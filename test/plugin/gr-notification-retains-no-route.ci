@@ -1,0 +1,100 @@
+# Test: Graceful Restart retains zero routes and creates no gr-state row when a
+# GR-capable peer terminates its session with a BGP NOTIFICATION (AC-11,
+# negative twin of gr-retained-count-on-tcp-loss.ci).
+#
+# RFC requirement: RFC4724-4.2-3 negative -- RFC 4724 Section 4: "It is noted that the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message." After the same GR-capable peer announces 10.87.1.0/24, 10.87.2.0/24 and 10.87.3.0/24, sends End-of-RIB, and terminates the session with a BGP NOTIFICATION, show bgp rib status reports routes-in=0, route-counts[127.0.0.1].in=0, stale-routes=0 and no gr-state row, and show bgp rib | received | count returns 0.
+#
+# One question: when the same GR-capable peer that advertised ipv4/unicast GR
+# closes its session with a BGP NOTIFICATION instead of a TCP drop, does Ze
+# release all three routes with no GR retention?
+# Why a unit test cannot decide it: proves the real reactor NOTIFICATION
+# decoding, peer-down reason propagation (`notification`), and bgp-gr/bgp-rib
+# normal teardown end to end over TCP.
+#
+# VALIDATES: AC-11 (routes-in=0, per-peer in=0, stale-routes=0, no gr-state
+# row, received RIB count=0 after BGP NOTIFICATION).
+# PREVENTS: bgp-gr activating retention on a NOTIFICATION close.
+
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=timeout:value=40s
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast:forward-state=true
+# Ze's initial End-of-RIB.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# Three ipv4/unicast routes (10.87.1.0/24, 10.87.2.0/24, 10.87.3.0/24) + End-of-RIB.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000240050400000064180A5701
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000240050400000064180A5702
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000240050400000064180A5703
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# Wait for observer release after Ze confirms all 3 fresh routes + EOR in bgp-rib.
+expect=bgp:conn=1:seq=2:announced=18C63364
+# Terminate with a BGP NOTIFICATION (RFC 4724 Section 4: normal BGP procedures).
+action=notification:conn=1:seq=3:text=peer-initiated shutdown
+EOF_SOURCE
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint observer {
+		external {
+			run "le test fixture plugin/gr-notification-retains-no-route";
+		}
+		encoding json;
+	}
+	hub {
+		server local {
+			ip 127.0.0.1;
+			port 0;
+			secret gr-notification-no-retain-secret-01;
+		}
+	}
+}
+
+bgp {
+	peer source {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 1
+				remote 1
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart {
+					short-lived {
+						restart-time 120
+					}
+				}
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+		timer { connect-retry 60; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=source
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=45s
+expect=exit:code=0
+expect=stderr:contains=OK: NOTIFICATION close retained 0 routes and created no gr-state row
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

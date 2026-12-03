@@ -1,0 +1,93 @@
+# Test: an unversioned accept-routes command sent after a route is withdrawn
+# reports dropped:true without buffering, leaving a later re-announcement
+# pending rather than silently installed as Valid (AC-3, AC-4).
+#
+# One question: when a peer announces and withdraws a prefix while validation
+# is enabled, does `request bgp adj-rib-in accept-routes` without a msgID
+# return dropped:true and refuse to buffer an early decision so a subsequent
+# re-announcement stays pending?
+# Why a unit test cannot decide it: proves the live daemon CLI/RPC command path
+# (`request bgp adj-rib-in accept-routes` -> AdjRIBInManager.acceptRoutesCommand)
+# wired to real BGP TCP UPDATE and withdrawal ingestion.
+#
+# VALIDATES: AC-3 (individual command returns dropped:true when no route is
+# present) and AC-4 (re-announced prefix stays pending, not installed as Valid
+# from the old verdict, and can still be accepted with a fresh NotFound verdict).
+# PREVENTS: unversioned msgID=0 validation verdicts buffering ahead of an
+# unknown future announcement and stamping it Valid without validating it.
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=30s
+option=linger:value=true
+# Ze's initial End-of-RIB.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# Observer release 1 (sent after enable-validation timeout 60).
+expect=bgp:conn=1:seq=2:announced=18C63364
+# Announce 10.0.1.0/24 (ORIGIN=IGP, empty AS_PATH, NEXT_HOP=10.0.0.2, LOCAL_PREF=100).
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000240050400000064180A0001
+# Withdraw 10.0.1.0/24 while it is pending.
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001B020004180A00010000
+# Observer release 2 (sent after unversioned accept-routes returned dropped:true).
+expect=bgp:conn=1:seq=5:announced=18C63365
+# Re-announce 10.0.1.0/24.
+action=send:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000240050400000064180A0001
+EOF_PEER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+	endpoint observer {
+		external {
+			run "le test fixture plugin/rpki-unversioned-decision-after-withdraw";
+		}
+		encoding json;
+	}
+	hub {
+		server local {
+			ip 127.0.0.1;
+			port 0;
+			secret rpki-unversioned-withdraw-secret-01;
+		}
+	}
+}
+
+bgp {
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 1
+				remote 1
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=40s
+expect=exit:code=0
+expect=stderr:contains=OK: unversioned accept-routes dropped after withdrawal and re-announcement stayed pending
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

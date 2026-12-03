@@ -1,0 +1,101 @@
+# Test: Graceful Restart retains all three received ipv4/unicast routes and
+# marks each stale when a GR-capable peer drops TCP without NOTIFICATION
+# (bgp-gr and bgp-rib internal, AC-9).
+#
+# RFC requirement: RFC4724-4.2-3 positive -- "When the Receiving Speaker detects termination of the TCP session for a BGP session with a peer that has advertised the Graceful Restart Capability, it MUST retain the routes received from the peer for all the address families that were previously received in the Graceful Restart Capability and MUST mark them as stale routing information." (Section 4.2): after a peer advertising GR for ipv4/unicast with the Forwarding State bit announces 10.87.1.0/24, 10.87.2.0/24 and 10.87.3.0/24, sends End-of-RIB, and closes TCP without NOTIFICATION, show bgp rib status reports routes-in=3, route-counts[127.0.0.1].in=3, stale-routes=3 and a gr-state row with restart-time=120, and each route in show bgp rib | received is marked stale (stale=true, stale-level=1).
+#
+# One question: after a GR-capable peer announces three ipv4/unicast routes,
+# sends End-of-RIB, and loses TCP with no NOTIFICATION, does Ze with internal
+# bgp-gr and bgp-rib retain all three routes marked stale in bgp-rib?
+# Why a unit test cannot decide it: proves the real reactor peer-down ordering
+# (`deliverPeerState` -> `bgp-gr` -> `request bgp rib source retain-routes` and
+# `mark-stale` -> `bgp-rib`) over a real TCP session drop.
+#
+# VALIDATES: AC-9 (routes-in=3, per-peer in=3, stale-routes=3, gr-state row
+# present, each received route marked stale=true at stale-level=1).
+# PREVENTS: bgp-rib releasing routes on peer-down before bgp-gr retains them
+# (routes-in=0 beside a gr-state row).
+
+stdin=source:terminator=EOF_SOURCE
+option=tcp_connections:value=1
+option=timeout:value=40s
+option=open:value=router-id:id=192.0.2.1
+option=open:value=graceful-restart:restart-time=120:family=ipv4/unicast:forward-state=true
+# Ze's initial End-of-RIB.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# Three ipv4/unicast routes (10.87.1.0/24, 10.87.2.0/24, 10.87.3.0/24) + End-of-RIB.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000240050400000064180A5701
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000240050400000064180A5702
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A00000240050400000064180A5703
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# Wait for observer release after Ze confirms all 3 fresh routes + EOR in bgp-rib.
+expect=bgp:conn=1:seq=2:announced=18C63364
+# Drop TCP without NOTIFICATION (RFC 4724 Section 4.2 trigger).
+action=close:conn=1:seq=3
+EOF_SOURCE
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint gr {
+		internal bgp-gr;
+	}
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint observer {
+		external {
+			run "le test fixture plugin/gr-retained-count-on-tcp-loss";
+		}
+		encoding json;
+	}
+	hub {
+		server local {
+			ip 127.0.0.1;
+			port 0;
+			secret gr-retained-count-internal-secret-01;
+		}
+	}
+}
+
+bgp {
+	peer source {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 1
+				remote 1
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart {
+					short-lived {
+						restart-time 120
+					}
+				}
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+		timer { connect-retry 60; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=source
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=45s
+expect=exit:code=0
+expect=stderr:contains=OK: GR retained 3 stale routes on TCP loss
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

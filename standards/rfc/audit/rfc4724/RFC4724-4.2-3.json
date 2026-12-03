@@ -1,27 +1,33 @@
 {
   "code": {
     "internal/component/bgp/plugins/gr/gr.go::handleStateEvent": "e7cb0b130901d0f5",
-    "internal/component/bgp/plugins/gr/gr.go::handleStructuredState": "f150c34a7f21ff3c",
+    "internal/component/bgp/plugins/gr/gr.go::handleStructuredState": "92f9179d6156e686",
     "internal/component/bgp/plugins/gr/gr.go::retainPeerFamilies": "067a99a6c2d18758",
-    "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.recordEarlierRetained": "ebaf3f84028316e0",
+    "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.recordEarlierRetained": "4d59a71ee6a4b6d0",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred": "4eb8f02d590623e5",
-    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "75fd43c28561b4b2"
+    "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "75fd43c28561b4b2",
+    "internal/component/bgp/plugins/rib/rib_source_commands.go::markPhysicalSourceCommand": "c0c219208dd66db5",
+    "internal/component/bgp/plugins/rib/rib_source_commands.go::retainPhysicalSourceCommand": "65c1175e676d414a"
   },
-  "note": "Independent re-audit after 26d70dfa0d against RFC 4724 Section 4.2. First DOWN: retainPeerFamilies sends the same retain-routes on-down families for every family of the received GR capability, now reading the RIB answer (an empty earlier-connections list records nothing), then handleStructuredState sends the same peer-wide mark-stale with the Restart Time. newGRWithRealRIB now passes the RIB's real answers, so TestRFC4724SessionDownRetainsAndMarksRoutesStale exercises the answer-reading path and still requires IPv4 kept at stale level 1 with unadvertised IPv6 deleted, and both families at level 1 when both are advertised; TestRFC4724SessionDownWithoutCapabilityRetainsNothing requires deletion without the capability; TestRFC4724RetentionCoversEveryAdvertisedFamily and the state-manager pair are unchanged controls. The commit also closes a consecutive-restart hole (routes a later connection sent for a family already in LLGR were retained unmarked), now marked by restalePreservedLLGR and proven by the untagged-for-this-row real-RIB root TestRFC9494ConsecutiveRestartMarksTheLaterConnectionsRoutes.",
+  "note": "Independent re-judgment against RFC 4724 Section 4.2 (TCP termination for GR-capable peer retains routes for all advertised GR families and marks them stale) and Section 4/5 (normal BGP route deletion on no GR capability or BGP NOTIFICATION). Verified producers (gr.go::handleStructuredState, handleStateEvent, retainPeerFamilies; gr_state.go::onSessionDownPlan, onSessionDownDeferred; gr_consecutive.go::grPlugin.recordEarlierRetained; rib_source_commands.go::retainPhysicalSourceCommand, markPhysicalSourceCommand) and all 4 tagged test files (7 tags). Positive end-to-end test/plugin/gr-retained-count-on-tcp-loss.ci proves real TCP loss with 0 NOTIFICATIONs retains all 3 ipv4/unicast routes (routes-in=3, per-peer in=3, stale-routes=3, gr-state restart-time=120) with each prefix marked stale=true at stale-level=1; negative end-to-end test/plugin/gr-notification-retains-no-route.ci proves the same GR-capable peer closing via BGP NOTIFICATION retains 0 routes, 0 stale-routes, no gr-state row, and received count 0. Real-RIB unit pair TestRFC4724SessionDownRetainsAndMarksRoutesStale (ipv4-only keeps ipv4 at stale-level 1 and deletes unadvertised ipv6; both-families keeps both at stale-level 1) and TestRFC4724SessionDownWithoutCapabilityRetainsNothing (deletes routes without GR capability), plus TestRFC4724RetentionCoversEveryAdvertisedFamily and the state-manager pair cover multi-family scope and non-GR exclusion. All Q1-Q4 and polarity checks pass.",
   "requirement_sha": "3a8fbfa725f71668",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerNoGRCapability": "9f3429deeea442b3",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerRouteRetention": "9f3429deeea442b3",
     "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724RetentionCoversEveryAdvertisedFamily": "398743d2d03dc53d",
     "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownRetainsAndMarksRoutesStale": "398743d2d03dc53d",
-    "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownWithoutCapabilityRetainsNothing": "398743d2d03dc53d"
+    "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownWithoutCapabilityRetainsNothing": "398743d2d03dc53d",
+    "test/plugin/gr-notification-retains-no-route.ci": "0ae59e7431f76b2f",
+    "test/plugin/gr-retained-count-on-tcp-loss.ci": "cc9ffb5f3d48c7e1"
   },
   "units": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerNoGRCapability": "c9bfe623166ef6b5",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerRouteRetention": "5ec332dd16d3b2f6",
     "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724RetentionCoversEveryAdvertisedFamily": "61d8e50836407665",
     "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownRetainsAndMarksRoutesStale": "9ecfff84c4bac597",
-    "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownWithoutCapabilityRetainsNothing": "ed8dd249f2c03168"
+    "internal/component/bgp/plugins/gr/rfc4724_retention_test.go::TestRFC4724SessionDownWithoutCapabilityRetainsNothing": "ed8dd249f2c03168",
+    "test/plugin/gr-notification-retains-no-route.ci": "0ae59e7431f76b2f",
+    "test/plugin/gr-retained-count-on-tcp-loss.ci": "cc9ffb5f3d48c7e1"
   },
   "verdict": "enforced"
 }

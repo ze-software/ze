@@ -20,5 +20,29 @@
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred",
     "producer-sha": "66354c4e54e26d40",
     "break": "body of onSessionDownDeferred replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC4724-4.2-3",
+    "polarity": "negative",
+    "unit": "test/plugin/gr-notification-retains-no-route.ci",
+    "unit-sha": "4bf792dd1058ca47",
+    "claim-sha": "da7d8d6abd118512",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/gr/gr.go::handleStructuredState",
+    "producer-sha": "e63e3ae32e87259c",
+    "break": "line 602: \"normalProcedures := rpc.ReasonForbidsRetention(reason)\" -\u003e \"normalProcedures := false; _ = reason\"",
+    "citation": "expect=stderr:contains=OK: NOTIFICATION close retained 0 routes and created no gr-state row"
+  },
+  {
+    "rid": "RFC4724-4.2-3",
+    "polarity": "positive",
+    "unit": "test/plugin/gr-retained-count-on-tcp-loss.ci",
+    "unit-sha": "7123197d8d020e2b",
+    "claim-sha": "47b7c6a2a5c972b8",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_source_commands.go::retainPhysicalSourceCommand",
+    "producer-sha": "1452d4f924eb3ef9",
+    "break": "line 158: \"r.retainedPeers[source.owner] = true\" -\u003e \"r.retainedPeers[source.owner] = false\"",
+    "citation": "expect=stderr:contains=OK: GR retained 3 stale routes on TCP loss"
   }
 ]
