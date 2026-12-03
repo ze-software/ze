@@ -223,7 +223,6 @@ var selectorDecisionCopies = struct {
 		"plan/release/fixes/spec-lifecycle-invariants.md":                                           true,
 		"plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md":                      true,
 		"plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md":                     true,
-		"plan/release/fixes/spec-plugin-runner-inertness.md":                                        true,
 		"plan/release/fixes/spec-review-sdk-boundary-versioning.md":                                 true,
 		"plan/release/fixes/spec-review-typed-config-decode.md":                                     true,
 		"plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md":                          true,
