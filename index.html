@@ -707,15 +707,11 @@ Keep the logs if a check fails.</code></pre>
                                 <div><dd>+<span data-ze-history="card:added">235</span></dd><dt>scenarios added since <span data-ze-history="card:quarter-day">1 October</span></dt></div>
                             </dl>
                         </div>
-                        <div class="scenario-images">
-                            <p class="scenario-images-title"><b><span data-ze-stat="interop.target_display">13</span></b> test images listed for <code>test/interop/</code></p>
-                            <div class="index4-image-list" aria-label="Listed test images"><span>BIRD</span><span>FRR</span><span>GoBGP</span><span>OpenBGPD</span><span>freeRtr</span><span>RustyBGP</span><span>rustbgpd</span><span>StayRTR</span><span>keepalived</span><span>dnsmasq</span><span>Kea</span><span>Knot DNS</span><span>Unbound</span></div>
-                            <p class="scenario-note">These test images are reused across many scenarios. Other labs and tools use additional images, including pmacct. <a href="#interop-targets">See the interoperability targets</a>.</p>
-                            <p class="scenario-note">A scenario can contain many checks, and many scenarios reuse the same peer implementation. These counts describe the inventory, not current passing runs or individual assertions.</p>
-                            <a class="index4-evidence-link" href="quality/qemu-interop-release/#docker-interop">Docker scenarios and peer checks →</a>
+                        <div class="scenario-summary">
+                            <div><p><strong><span data-ze-stat="interop.target_display">13</span></strong> test images in <code>test/interop/</code></p>
+                                <div class="scenario-links"><a class="index4-evidence-link" href="#interop-targets">Interoperability targets</a><a class="index4-evidence-link" href="quality/qemu-interop-release/#docker-interop">Docker scenarios and peer checks →</a></div></div>
+                            <p><strong><span data-ze-history="card:span">Daily scenario counts · 1 October to 2 December</span></strong></p>
                         </div>
-                        <p class="scenario-caption">Scenario inventory across <span data-ze-stat="interop.suite_count">8</span> lab suites. The shared suite is split by primary protocol; the two RADIUS suites are combined.</p>
-                        <p class="scenario-caption"><span data-ze-history="card:span">Each box graphs its area&#39;s scenarios per day, from 1 October to 2 December.</span></p>
                         <ul class="scenario-legend" aria-label="Families of protocols and test areas"><li class="scenario-family-routing">Routing</li><li class="scenario-family-access">Access</li><li class="scenario-family-security">Security</li><li class="scenario-family-services">Services</li><li class="scenario-family-multi-node">Multi-node</li></ul>
                         <p class="scenario-columns"><span>Protocol or test area</span><span>Scenarios</span><span>What the cases cover</span></p>
                         <ol class="scenario-areas">
@@ -818,10 +814,14 @@ Keep the logs if a check fails.</code></pre>
                         </span>
                     </div>
                 </div>
-                <div class="interop-strip" id="bgp-benchmarks" aria-label="Other routers in the BGP benchmarks">
+                <div class="interop-strip" id="bgp-benchmarks" aria-label="BGP benchmark peers">
                     <span class="interop-strip-label concept-evidence">BGP benchmarks</span>
                     <div class="interop-groups">
                         <span class="interop-group"><b>Other routers compared</b>
+                            <a class="concept-software" href="performance/">BIRD</a>
+                            <a class="concept-software" href="performance/">FRR</a>
+                            <a class="concept-software" href="performance/">GoBGP</a>
+                            <a class="concept-software" href="performance/">freeRtr</a>
                             <a class="concept-software" href="performance/">OpenBGPD</a>
                             <a class="concept-software" href="performance/">RustyBGP</a>
                             <a class="concept-software" href="performance/">rustbgpd</a>
@@ -1022,7 +1022,7 @@ Keep the logs if a check fails.</code></pre>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="license/">Ze is AGPLv3 open source.</a>
                     <a href="legal/">Legal notice</a>
-                    <span class="footer-published">Published 3 December 2026 16:53 UTC</span>
+                    <span class="footer-published">Published 3 December 2026 18:17 UTC</span>
                 </div>
             </div>
         </footer>
