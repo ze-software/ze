@@ -1,0 +1,24 @@
+# Question: on a live daemon running gNMI over TLS in auth-mode secret, when
+# SIGHUP reloads change environment gnmi auth-mode, secret, or tls cert/key
+# alongside an unrelated BGP router-id edit, does each reload refuse before any
+# plugin applies (naming the changed leaf and privilege.RestartRemedy(),
+# preserving the accepted config and boot secret/TLS identity), while an
+# unchanged gNMI config allows the control BGP reload?
+# Why a unit test cannot decide it: only a running daemon exercises SIGHUP
+# candidate staging, runReloadContext pre-apply ordering, live BGP plugin
+# isolation, and a live TLS gNMI listener enforcing its boot credentials.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-12
+# PREVENTS: SIGHUP reloads silently accepting immutable gNMI auth-mode, secret,
+# or TLS path changes while the running gNMI listener keeps its boot settings
+
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture reload/gnmi-auth-reload-refused $PORT:timeout=80s
+expect=exit:code=0
+expect=stderr:contains=OK: gNMI started over TLS in auth-mode secret and served boot router-id
+expect=stderr:contains=OK: gNMI auth-mode reload refused naming environment gnmi auth-mode and restart remedy
+expect=stderr:contains=OK: gNMI secret reload refused naming environment gnmi secret and restart remedy
+expect=stderr:contains=OK: gNMI TLS reload refused naming environment gnmi tls cert/key and restart remedy
+expect=stderr:contains=OK: unchanged gNMI settings allowed unrelated BGP reload
+reject=stderr:contains=ZE-OBSERVER-FAIL

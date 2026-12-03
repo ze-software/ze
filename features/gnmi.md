@@ -12,7 +12,7 @@
 | Real-path tests | test/plugin/gnmi-show.ci, test/plugin/mgmt-guard-gnmi-token-allowed.ci, test/plugin/mgmt-guard-gnmi-nonloopback-refused.ci, test/plugin/gnmi-tls-unreadable-cert-not-started.ci, test/plugin/gnmi-set-enum-refusal.ci |
 | Docs | docs/guide/gnmi.md |
 | Doc review | 2026-12-03: `Server.Serve` installs auth interceptors inside the panic boundary and enforces non-loopback TLS + authentication; `auth.go` implements `auth-mode` (`user` default via AAA chain + `login-service`, `secret` via constant-time `secret`, loopback `none`), per-RPC RBAC (`show config running` + `api.AuthorizeConfigWrite`), real-actor commit auditing, STREAM revocation, and per-IP refused-login rate limiting (`ze_gnmi_login_refused_total`). `show gnmi` reports `auth-mode` and `secret-set`. |
-| Defect review | 2026-12-03: `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md` implemented per-user AAA login, RBAC, real-actor audit, rate limiting, and explicit `auth-mode`; mutual TLS client certificates remain post-release (`plan/post-release/features/spec-mgmt-mtls-client-certificate.md`). |
+| Defect review | 2026-12-03: `spec-login-identity-for-looking-glass-and-gnmi` implemented per-user AAA login, RBAC, real-actor audit, rate limiting, and explicit `auth-mode`; mutual TLS client certificates remain post-release (`plan/post-release/features/spec-mgmt-mtls-client-certificate.md`). |
 | Extra criteria | supported: Capabilities, Get, Set and Subscribe STREAM against a running daemon = test/plugin/gnmi-get-set-subscribe.ci; supported: gnmic drives the daemon = test/interop/gnmi-gnmic.md |
 
 ## Description

@@ -59,8 +59,8 @@ The default configuration (a `0.0.0.0` listener with default `auth-mode user`)
 therefore requires TLS and AAA username/password authentication, or does not
 start. A listener the operator binds to loopback (`127.0.0.0/8`, `::1`) may
 omit TLS and may select `auth-mode none` (read-only): that is Thomas's decision
-D-5 in `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md`
-(commit `0969ff2894`), a deliberate divergence from the Encryption section that
+D-5 in `docs/architecture/api/architecture.md` (`## Design decisions`, 2026-11-24,
+commit `0969ff2894`), a deliberate divergence from the Encryption section that
 an operator selects by binding loopback, and it stays available. The rows below
 are assessed on the default configuration (`auth-mode user` with TLS).
 

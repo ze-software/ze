@@ -25,13 +25,13 @@ Written 2026-11-27 after completing Items 1 and 2 of Thomas's instruction ("You 
   - **Item 1 — Zero-question P0 release fixes (100% done):**
     - `spec-pki-show-private-key` (`ad2c5de4b7` + `0a2661a511`, on `origin/main`) — explicit RBAC (`RequireExplicitAuthz` / `ExplicitAuthorizer`), mandatory YANG `confirm`, redacted `pki-private-key-export` audit, fail-closed `redact.PrivateKeyPEM`, `test/plugin/pki-show-private-key.ci`.
     - `spec-login-service-authorisation` (`3f90b4e3f4` + `cb680096c3`, local `main`, unpushed) — stdlib-only `internal/component/config/loginservice` registry, 5 `register_login_service.go` surface self-registrations (`ssh`, `web`, `rest`, `grpc`, `mcp`), YANG `system/authorization/login-service` + leafrefs on `user`, `tacacs-profile`, and `radius`, fail-closed `aaa.CheckLoginService` / `CheckLoginSet` across all 6 authentication paths, live web cookie & MCP reload revocation, `doctor-aaa-all-accounts-excluded`, `ze_aaa_login_service_refused_total{service}`, 22 unit tests (`-race`), 20 promoted `.ci` tests (`90/90` stress, `16/16` discrimination), real FreeRADIUS interop `radius-admin-login-service-refused-freeradius` PASS, 2-round independent Review Gate CLEAN.
-    - `plan/release/fixes/spec-config-archive-location-credentials.md` (`02cb0f242f`, local `main`, unpushed) — upgraded from `skeleton` to full `design`, judged **APPROVE** (`digest f10224e6641b`, `ready to present`), ready for Thomas's approval.
+    - `spec-config-archive-location-credentials` (`02cb0f242f`, local `main`, unpushed) — upgraded from `skeleton` to full `design`, judged **APPROVE** (`digest f10224e6641b`, `ready to present`), ready for Thomas's approval.
 - **In progress:**
   - None. Zero active claims, zero uncommitted changes belonging to this session, zero running background tasks or subagents.
 - **Remaining:**
   - **8 open P0 specs in `plan/release/fixes/` (all need Thomas's approval or design rulings before implementation):**
-    1. `plan/release/fixes/spec-config-archive-location-credentials.md` (`design`, judged `APPROVE` at `f10224e6641b`) — 2 honest `departs` rows on `docs/guide/config-archive.md` (loopback-only `http://`, refuse userinfo in `location`) plus choices C-1 (flat `username`/`password` vs nested `authentication`) and C-2 (ignore vs refuse credentials on `file://`).
-    2. `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md` (`design`, judged `APPROVE` at `d2ea30c9a7b5`, `ready to present`) — aligned with landed `spec-login-service-authorisation` (`3f90b4e3f4`); carries 5 honest `departs` rows waiting for `./le spec design approve`.
+    1. `spec-config-archive-location-credentials` (`design`, judged `APPROVE` at `f10224e6641b`) — 2 honest `departs` rows on `docs/guide/config-archive.md` (loopback-only `http://`, refuse userinfo in `location`) plus choices C-1 (flat `username`/`password` vs nested `authentication`) and C-2 (ignore vs refuse credentials on `file://`).
+    2. `spec-login-identity-for-looking-glass-and-gnmi` (`design`, judged `APPROVE` at `d2ea30c9a7b5`, `ready to present`) — aligned with landed `spec-login-service-authorisation` (`3f90b4e3f4`); carries 5 honest `departs` rows waiting for `./le spec design approve`.
     3. `plan/release/fixes/spec-selfupdate-manifest-authenticity.md` (`ready`) — 1 `departs` row on `self-update.md` waiting for `./le spec design approve` (also note `./le spec design check` previously flagged a newly anchored row `docs/architecture/diagnostics/production-diagnostics.md` after a later commit).
     4. `plan/release/fixes/spec-fixit-ca-root-location.md` (`design`) — carries `departs` rows waiting for `./le spec design approve`.
     5. `plan/release/fixes/spec-plugin-runner-inertness.md` (`design`) — carries `departs` rows waiting for `./le spec design approve`.
@@ -42,7 +42,7 @@ Written 2026-11-27 after completing Items 1 and 2 of Thomas's instruction ("You 
     - `ready` (1): `spec-single-owner-lifecycle.md`
     - `design` (23): `spec-anomaly-shape-limit-drops-nothing.md`, `spec-bgp-add-peer-listener-defects.md`, `spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding.md`, `spec-bgp-import-prepend-guards.md`, `spec-bgp-ls-receiver-accept-and-limit-controls.md`, `spec-bgp-mup-segment-discovery-originator-checks.md`, `spec-bgp-prefix-count-mode-metric.md`, `spec-bgp-received-update-counter-counts-wire-messages.md`, `spec-bgp-rib-state-subtree-has-no-producer.md`, `spec-bgp-rpki-ov-community-ebgp-boundary.md`, `spec-config-yang-loader-structural-checks.md`, `spec-ipsec-lifetime-volume.md`, `spec-rsvp-routing-and-interface-integration.md`, `spec-rsvpte-non-rsvp-neighbors.md`, `spec-sflow-export-rfc-defects.md`, `spec-single-owner-reload-reconcile-2-iface-reconcile.md`, `spec-single-owner-reload-reconcile.md`, `spec-srv6-bestpath-resolvability.md`, `spec-typed-identity-keys.md`, `spec-vpp-interface-in-use.md`, `spec-vpp-reply-deadline-iface-fib-static.md`, `spec-yang-enum-vocabulary-agreement-gate.md`, `spec-yang-single-source-of-truth.md`.
 - **Not done, and the spec that owns each item:**
-  - Per-user identity and `"looking-glass"` / `"gnmi"` registration into `internal/component/config/loginservice` -> `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md`.
+  - Per-user identity and `"looking-glass"` / `"gnmi"` registration into `internal/component/config/loginservice` -> `spec-login-identity-for-looking-glass-and-gnmi`.
   - Remaining 5 post-release `error-dropped-below-warn` sites (3 dev tooling, 2 IKE MOBIKE) -> `plan/post-release/engineering/spec-dropped-error-10-dev-tooling.md` and `plan/post-release/features/spec-ipsec-11-mobike.md`.
   - Pushing local commits (`3f90b4e3f4`, `cb680096c3`, `02cb0f242f`, plus this handover) to `origin/main` -> awaits explicit owner authorization via `./le commit push`.
 
@@ -53,17 +53,17 @@ Written 2026-11-27 after completing Items 1 and 2 of Thomas's instruction ("You 
 - `internal/component/aaa/{types.go,login_profiles.go,doctor.go,register.go,register_doctor_codes.go}` — fail-closed `CheckLoginService` / `CheckLoginSet`, `ze_aaa_login_service_refused_total{service}`, and `doctor-aaa-all-accounts-excluded`.
 - `cmd/ze/hub/{aaa_lifecycle.go,api.go,main.go,main_reload.go,service_mcp.go,service_registry.go}` — atomic `acceptedLocalIdentityState.loginSets`, web fallback gate, and MCP `LoginServiceGate` wiring.
 - `test/interop-radius/Dockerfile.ze`, `internal/le/interoplab/radius/{radius.go,check_login_service.go}`, and `test/interop-radius/scenarios/radius-admin-login-service-refused-freeradius/` — real FreeRADIUS interop proof for `radius.login-service` using pre-initialized `/var/lib/ze-web-store`.
-- `plan/release/fixes/spec-config-archive-location-credentials.md` — fully designed and judged `APPROVE` (`f10224e6641b`); do not re-research before Thomas approves or modifies C-1/C-2.
+- `spec-config-archive-location-credentials` — fully designed and judged `APPROVE` (`f10224e6641b`); do not re-research before Thomas approves or modifies C-1/C-2.
 
 ### Edits
 
 No code edits are pending right now. Once Thomas replies, execute the matching branch below (at most 3 specs claimed at a time):
 
-EDIT 1: If Thomas approves `plan/release/fixes/spec-config-archive-location-credentials.md` (recording C-1 and C-2 via `./le spec design approve` on his terminal)
-- Action: Claim `plan/release/fixes/spec-config-archive-location-credentials.md` and implement `ze-system-conf.yang` (`username` and `password` with `ze:sensitive`), `ValidateArchiveLocation` (`validators_archive.go` reusing `loopbackFetchHosts`), `ArchiveConfig`/`ExtractConfigs`/`ToHTTP` (`archive/archive.go`), `config.RegisterServiceBlock("system/archive[*]", ...)` (`archive/register.go`), `test/ui/config-archive-credentials.ci`, and `docs/guide/config-archive.md`.
+EDIT 1: If Thomas approves `spec-config-archive-location-credentials` (recording C-1 and C-2 via `./le spec design approve` on his terminal)
+- Action: Claim `spec-config-archive-location-credentials` and implement `ze-system-conf.yang` (`username` and `password` with `ze:sensitive`), `ValidateArchiveLocation` (`validators_archive.go` reusing `loopbackFetchHosts`), `ArchiveConfig`/`ExtractConfigs`/`ToHTTP` (`archive/archive.go`), `config.RegisterServiceBlock("system/archive[*]", ...)` (`archive/register.go`), `test/ui/config-archive-credentials.ci`, and `docs/guide/config-archive.md`.
 
-EDIT 2: If Thomas approves `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md`
-- Action: Claim `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md` (now unblocked by `3f90b4e3f4`) and register `"looking-glass"` and `"gnmi"` in `internal/component/config/loginservice` using `register_login_service.go` (matching the `./le go style check` `init()` rule).
+EDIT 2: If Thomas approves `spec-login-identity-for-looking-glass-and-gnmi`
+- Action: Claim `spec-login-identity-for-looking-glass-and-gnmi` (now unblocked by `3f90b4e3f4`) and register `"looking-glass"` and `"gnmi"` in `internal/component/config/loginservice` using `register_login_service.go` (matching the `./le go style check` `init()` rule).
 
 EDIT 3: If Thomas answers A-1/A-4/A-5 on `plan/post-release/features/spec-ddos-direction-allowlist-deferred-flowspec-withdraw.md`
 - Action: Upgrade `plan/post-release/features/spec-ddos-direction-allowlist-deferred-flowspec-withdraw.md` from `skeleton` to `design` with his answers, judge via `ze-design-judge`, and commit the judged design spec.
@@ -77,8 +77,7 @@ Before starting the next spec in a fresh session, verify repo cleanliness and de
 
 ```bash
 ./le spec current && \
-./le spec design check spec plan/release/fixes/spec-config-archive-location-credentials.md && \
-./le spec design check spec plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md && \
+./le spec design check spec spec-config-archive-location-credentials && \
 git log --oneline origin/main..HEAD
 ```
 

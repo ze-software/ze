@@ -1,0 +1,118 @@
+# Test: invalid gNMI auth-mode, companion secret mismatches, and removed token names are refused
+# QUESTION: Does the real `ze config validate` binary refuse invalid
+# environment.gnmi auth-mode values, secret-mode without secret, user/none mode
+# with secret, and removed `token` / `auth-mode token` syntax while accepting a
+# valid loopback secret config?
+# WHY NOT UNIT: A unit test calls GNMIListenConfig.Validate directly; this
+# exercises the shipped YANG parser, scoped tree validator, and CLI validation
+# renderer end to end.
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-8, AC-30.
+# PREVENTS: silent mode inference, ignored secrets, or backward-compat aliases
+# surviving for the removed `token` leaf.
+
+stdin=secret-missing:terminator=EOF_SECRET_MISSING
+environment {
+	gnmi {
+		enabled true;
+		auth-mode secret;
+		server main {
+			ip 127.0.0.1;
+			port 9339;
+		}
+	}
+}
+EOF_SECRET_MISSING
+
+stdin=user-with-secret:terminator=EOF_USER_SECRET
+environment {
+	gnmi {
+		enabled true;
+		auth-mode user;
+		secret stray-secret;
+		server main {
+			ip 127.0.0.1;
+			port 9339;
+		}
+	}
+}
+EOF_USER_SECRET
+
+stdin=none-with-secret:terminator=EOF_NONE_SECRET
+environment {
+	gnmi {
+		enabled true;
+		auth-mode none;
+		secret stray-secret;
+		server main {
+			ip 127.0.0.1;
+			port 9339;
+		}
+	}
+}
+EOF_NONE_SECRET
+
+stdin=old-token-leaf:terminator=EOF_OLD_LEAF
+environment {
+	gnmi {
+		enabled true;
+		token old-secret;
+		server main {
+			ip 127.0.0.1;
+			port 9339;
+		}
+	}
+}
+EOF_OLD_LEAF
+
+stdin=old-auth-mode-token:terminator=EOF_OLD_ENUM
+environment {
+	gnmi {
+		enabled true;
+		auth-mode token;
+		secret old-secret;
+		server main {
+			ip 127.0.0.1;
+			port 9339;
+		}
+	}
+}
+EOF_OLD_ENUM
+
+stdin=valid-secret:terminator=EOF_VALID
+environment {
+	gnmi {
+		enabled true;
+		auth-mode secret;
+		secret valid-secret;
+		server main {
+			ip 127.0.0.1;
+			port 9339;
+		}
+	}
+}
+EOF_VALID
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=secret-missing
+expect=exit:code=1
+expect=stdout:contains=requires a non-empty secret
+expect=stdout:contains=ze.gnmi.secret
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=user-with-secret
+expect=exit:code=1
+expect=stdout:contains=secret is set while auth-mode is user
+expect=stdout:contains=delete environment gnmi secret
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=none-with-secret
+expect=exit:code=1
+expect=stdout:contains=secret is set while auth-mode is none
+expect=stdout:contains=delete environment gnmi secret
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=old-token-leaf
+expect=exit:code=1
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=old-auth-mode-token
+expect=exit:code=1
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=valid-secret
+expect=exit:code=0
+expect=stdout:contains=configuration valid

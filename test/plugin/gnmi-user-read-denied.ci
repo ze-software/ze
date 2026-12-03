@@ -1,0 +1,62 @@
+# Question: on a live daemon with gNMI auth-mode user, does a caller whose
+# authorization profile denies "show config running" succeed on Capabilities
+# while receiving PermissionDenied on Get, Subscribe ONCE, and Subscribe STREAM,
+# whereas an authorized caller reads running configuration cleanly?
+# Why a unit test cannot decide it: only a running daemon wires the compiled
+# authz.Store profile rules through hub AAA authentication into gNMI Get and
+# Subscribe read authorization.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-4
+# PREVENTS: gNMI Get or Subscribe disclosing running configuration and $9$
+# secrets to accounts whose authorization profile denies show config running
+
+option=timeout:value=45s
+option=storage:value=disk
+
+tmpfs=gnmi-user-read-denied.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ admin ]
+		}
+		user noread {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ no-running-read ]
+		}
+	}
+	authorization {
+		profile admin {
+			run { default-action allow; }
+			edit { default-action allow; }
+		}
+		profile no-running-read {
+			run {
+				default-action allow;
+				entry 10 { action deny; match "show config running"; }
+			}
+			edit { default-action deny; }
+		}
+	}
+}
+environment {
+	gnmi {
+		enabled true
+		auth-mode user
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+}
+bgp {
+	router-id 1.2.3.4
+	session {
+		asn { local 65000; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start gnmi-user-read-denied.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/gnmi-user-read-denied $PORT:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: gNMI denied Get and Subscribe for profile denying show config running while allowing Capabilities
+expect=stderr:contains=OK: authorized gNMI user read running configuration cleanly
+reject=stderr:contains=ZE-OBSERVER-FAIL

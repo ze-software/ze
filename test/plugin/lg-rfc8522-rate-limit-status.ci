@@ -1,0 +1,19 @@
+# Test: exceeding the RFC 8522 request-rate limit on a running daemon returns HTTP 400 JSend error
+#
+# ONE QUESTION: When a client exceeds the default per-IP request rate (60/min)
+# on /.well-known/looking-glass/v1/ over TLS on a running Ze daemon, do the
+# first 60 requests succeed with HTTP 200 JSend success and the 61st answer
+# HTTP 400 with a JSend error envelope (RFC8522-2.3.3-3)?
+# WHY NOT A UNIT TEST: Unit tests build LGServer in memory with a custom rate
+# limit; only a running daemon proves hub startup, TLS listener wiring, and the
+# default 60/min request-rate limiter end to end.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-25 (RFC8522-2.3.3-3).
+# PREVENTS: the RFC 8522 request-rate limit regressing to HTTP 429 on the default
+# open looking-glass path.
+
+option=timeout:value=120s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/lg-rfc8522-rate-limit-status:timeout=90s
+expect=exit:code=0
+expect=stderr:contains=OK: RFC 8522 request-rate limit answered 200 within budget and 400 JSend error when exceeded

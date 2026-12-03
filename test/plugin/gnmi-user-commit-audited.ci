@@ -1,0 +1,57 @@
+# Question: on a live daemon with gNMI auth-mode user, does a committed gNMI
+# Set record audit.ActionConfigCommit under surface gnmi with Actor equal to
+# the authenticated username rather than the hardcoded constant "gnmi"?
+# Why a unit test cannot decide it: only a running daemon proves caller identity
+# flows from the gNMI auth interceptor through Set, ConfigSessionManager, and
+# the hub audit log returned by show audit.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-5
+# PREVENTS: gNMI commits continuing to record the hardcoded "gnmi" actor instead
+# of the authenticated operator who committed the change
+
+option=timeout:value=45s
+option=storage:value=disk
+
+tmpfs=gnmi-user-commit-audited.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ admin ]
+		}
+		user alice {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ admin ]
+		}
+	}
+	authorization {
+		profile admin {
+			run { default-action allow; }
+			edit { default-action allow; }
+		}
+	}
+}
+environment {
+	gnmi {
+		enabled true
+		auth-mode user
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+bgp {
+	router-id 1.2.3.4
+	session {
+		asn { local 65000; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start gnmi-user-commit-audited.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/gnmi-user-commit-audited $PORT $PORT2:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: gNMI commit recorded config-commit audit under surface gnmi with authenticated actor alice
+reject=stderr:contains=ZE-OBSERVER-FAIL

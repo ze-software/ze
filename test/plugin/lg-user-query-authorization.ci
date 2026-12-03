@@ -1,0 +1,84 @@
+# Question: on a live daemon with looking-glass auth-mode user and restrictive
+# system authorization profiles, does a user whose profile allows only show bgp
+# receive 200 on BGP pages/APIs while degrading gracefully to bare ASNs when
+# resolve cymru asn-name is denied, and do profile-denied commands return HTTP
+# 403 across HTML, HTMX, Birdwatcher JSON, and RFC 8522 JSend?
+# Why a unit test cannot decide it: only a running daemon wires LG user-mode
+# authentication, per-request CallerIdentity propagation into plugin/server
+# RBAC dispatch, as_names bare-ASN degradation, and all four HTTP response
+# framings together.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-19 (D-4)
+# PREVENTS: LG user-mode bypassing RBAC, returning 502 instead of 403 on
+# permission denial, or breaking BGP pages when resolve cymru asn-name is denied
+
+option=timeout:value=45s
+
+tmpfs=lg-user-query-authz.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user bgponly {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ bgp-only ]
+		}
+		user locked {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ locked ]
+		}
+	}
+	authorization {
+		profile bgp-only {
+			run {
+				default-action deny
+				entry 10 { action allow; match "show bgp"; }
+			}
+			edit { default-action deny; }
+		}
+		profile locked {
+			run { default-action deny; }
+			edit { default-action deny; }
+		}
+	}
+}
+environment {
+	looking-glass {
+		enabled true
+		auth-mode user
+		server main {
+			ip 127.0.0.1
+			port $PORT
+			tls false
+		}
+	}
+}
+bgp {
+	router-id 10.0.0.1
+	session {
+		asn { local 65000; }
+	}
+	peer peer1 {
+		connection {
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+			remote {
+				ip 192.0.2.2
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65001
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start lg-user-query-authz.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/lg-user-query-authorization $PORT:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: bgp-only user received 200 on allowed BGP routes and degraded gracefully without asn-name permission
+expect=stderr:contains=OK: denied commands returned HTTP 403 on HTML, HTMX, Birdwatcher JSON, and RFC 8522 JSend
+reject=stderr:contains=ZE-OBSERVER-FAIL

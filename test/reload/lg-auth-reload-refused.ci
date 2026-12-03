@@ -1,0 +1,25 @@
+# Question: on a live daemon running the looking glass, when SIGHUP reloads
+# change environment looking-glass auth-mode or secret alongside an unrelated
+# BGP router-id edit, does each reload refuse before any plugin applies (naming
+# the changed leaf and privilege.RestartRemedy(), preserving the accepted
+# config and boot secret identity), while an unchanged open-mode looking glass
+# can still migrate to a public non-loopback address on reload?
+# Why a unit test cannot decide it: only a running daemon exercises SIGHUP
+# candidate staging, runReloadContext pre-apply ordering, live BGP plugin
+# isolation, register_lg.go boot snapshot wiring, and live listener migration
+# to a non-loopback address without tripping checkServiceExposure.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-12
+# PREVENTS: SIGHUP reloads silently accepting immutable looking-glass auth-mode
+# or secret changes, or blocking public address migration for auth-mode open
+
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture reload/lg-auth-reload-refused $PORT $PORT2:timeout=80s
+expect=exit:code=0
+expect=stderr:contains=OK: looking glass started in auth-mode secret and served boot router-id
+expect=stderr:contains=OK: looking-glass auth-mode reload refused naming environment looking-glass auth-mode and restart remedy
+expect=stderr:contains=OK: looking-glass secret reload refused naming environment looking-glass secret and restart remedy
+expect=stderr:contains=OK: unchanged looking-glass settings allowed unrelated BGP reload
+expect=stderr:contains=OK: unchanged open-mode looking glass migrated to public address 0.0.0.0 on reload
+reject=stderr:contains=ZE-OBSERVER-FAIL

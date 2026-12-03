@@ -163,13 +163,15 @@ Listener services (web, MCP, looking glass, API) use compound
 `ip:port` format (multiple endpoints comma-separated, IPv6 bracket
 notation supported). See [configuration.md](../../guide/configuration.md).
 
-| Family | Listen | Enabled | Secret | Class |
-|--------|--------|---------|--------|-------|
-| Web | `ze.web.listen` | `ze.web.enabled`, `ze.web.insecure` | - | YANG |
-| MCP | `ze.mcp.listen` | `ze.mcp.enabled` | `ze.mcp.secret` | YANG |
-| Looking glass | `ze.looking-glass.listen` | `ze.looking-glass.enabled` | `ze.looking-glass.token` | YANG |
-| API REST | `ze.api-server.rest.listen` | `ze.api-server.rest.enabled` | `ze.api-server.token` | YANG |
-| API gRPC | `ze.api-server.grpc.listen` | `ze.api-server.grpc.enabled` | `ze.api-server.token` | YANG |
+| Family | Listen | Enabled | Secret | Auth Mode | Class |
+|--------|--------|---------|--------|-----------|-------|
+| Web | `ze.web.listen` | `ze.web.enabled`, `ze.web.insecure` | - | - | YANG |
+| MCP | `ze.mcp.listen` | `ze.mcp.enabled` | `ze.mcp.secret` | `ze.mcp.auth-mode` | YANG |
+| gNMI | `ze.gnmi.listen` | `ze.gnmi.enabled` | `ze.gnmi.secret` | `ze.gnmi.auth-mode` | YANG |
+| Looking glass | `ze.looking-glass.listen` | `ze.looking-glass.enabled` | `ze.looking-glass.secret` | `ze.looking-glass.auth-mode` | YANG |
+| API REST | `ze.api-server.rest.listen` | `ze.api-server.rest.enabled` | `ze.api-server.token` | - | YANG |
+| API gRPC | `ze.api-server.grpc.listen` | `ze.api-server.grpc.enabled` | `ze.api-server.token` | - | YANG |
+<!-- source: internal/component/config/environment.go -- registerEnvironmentVariables -->
 
 ---
 

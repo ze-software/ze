@@ -11,7 +11,7 @@ All source files in `internal/component/web/` reference this document via `// De
 The four rows of 2026-11-24 are Thomas's decisions about looking-glass
 authentication, in the wording commit `0969ff2894` recorded. The four rows of
 2026-11-30 are his answers to choices of the design that implements them,
-`plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md`: how a
+`spec-login-identity-for-looking-glass-and-gnmi`: how a
 browser with no credential is answered, the name of the shared-secret
 mode, when the looking glass needs TLS, and that the RFC 8522 API follows the
 same TLS rule.

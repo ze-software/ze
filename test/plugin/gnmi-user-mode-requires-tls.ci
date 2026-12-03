@@ -1,0 +1,52 @@
+# Test: non-loopback gNMI in auth-mode user (explicit or unset default) requires TLS
+# QUESTION: Does a non-loopback environment.gnmi listener in auth-mode user
+# without TLS fail `ze config validate` with config-gnmi-invalid and stay down
+# at `ze start` under doctor-service-not-started while Ze keeps running?
+# WHY NOT UNIT: Only the real binary proves that validation, boot guard, and
+# service isolation agree for both explicit `auth-mode user` and unset default
+# `auth-mode` (C-4).
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-8, C-4.
+# PREVENTS: plaintext user passwords crossing a non-loopback gNMI listener or
+# a bad gNMI block killing `ze start`.
+
+stdin=explicit-user:refused=config-gnmi-invalid:terminator=EOF_EXPLICIT
+environment {
+	gnmi {
+		enabled true;
+		auth-mode user;
+		server main {
+			ip 0.0.0.0;
+			port $PORT;
+		}
+	}
+}
+EOF_EXPLICIT
+
+stdin=default-user:refused=config-gnmi-invalid:terminator=EOF_DEFAULT
+environment {
+	gnmi {
+		enabled true;
+		server main {
+			ip 0.0.0.0;
+			port $PORT;
+		}
+	}
+}
+EOF_DEFAULT
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=explicit-user
+expect=exit:code=1
+expect=stdout:contains=refusing to start gNMI on non-loopback listener
+expect=stdout:contains=without TLS
+expect=stdout:contains=set environment gnmi tls cert
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=default-user
+expect=exit:code=1
+expect=stdout:contains=refusing to start gNMI on non-loopback listener
+expect=stdout:contains=without TLS
+
+cmd=background:seq=3:name=daemon:exec=ze -:stdin=explicit-user:ready=Ze running
+expect=stderr:contains=without TLS
+expect=stderr:contains=code=doctor-service-not-started
+reject=stderr:contains=gNMI server listening
+cmd=stop:seq=4:name=daemon:signal=term

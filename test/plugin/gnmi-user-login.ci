@@ -1,0 +1,65 @@
+# Question: on a live daemon with gNMI auth-mode user, do valid username and
+# password gRPC metadata credentials succeed for Capabilities and Get, while
+# wrong password, unknown user, and missing metadata return identical
+# Unauthenticated errors and record audit.ActionAuthFail under surface gnmi
+# without logging password bytes?
+# Why a unit test cannot decide it: only a running daemon wires environment
+# gnmi auth-mode through YANG loading, hub AAA chain construction, gRPC
+# interceptors, and the live audit recorder queryable via show audit.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-1, AC-2
+# PREVENTS: gNMI auth-mode user failing to wire AAA chain login, leaking user
+# existence through distinct refusal text, or omitting gnmi auth-fail audit records
+
+option=timeout:value=45s
+option=storage:value=disk
+
+tmpfs=gnmi-user-login.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ admin ]
+		}
+		user alice {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ viewer ]
+		}
+	}
+	authorization {
+		profile admin {
+			run { default-action allow; }
+			edit { default-action allow; }
+		}
+		profile viewer {
+			run { default-action allow; }
+			edit { default-action deny; }
+		}
+	}
+}
+environment {
+	gnmi {
+		enabled true
+		auth-mode user
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+bgp {
+	router-id 1.2.3.4
+	session {
+		asn { local 65000; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start gnmi-user-login.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/gnmi-user-login $PORT $PORT2:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: gNMI user-mode Capabilities and Get succeeded for valid user
+expect=stderr:contains=OK: wrong password, unknown user, and missing metadata returned identical Unauthenticated
+expect=stderr:contains=OK: gNMI auth-fail audit entries recorded under surface gnmi without password bytes
+reject=stderr:contains=ZE-OBSERVER-FAIL

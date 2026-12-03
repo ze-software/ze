@@ -1,0 +1,58 @@
+# Question: on a live daemon with gNMI auth-mode secret, do requests carrying
+# authorization: Bearer <secret> succeed as ReservedSharedAPIUsername for
+# Capabilities, Get, and Set, are missing/wrong secrets and user metadata alone
+# refused with Unauthenticated and auth-fail audit records without leaking the
+# secret, and does show gnmi report auth-mode "secret" and secret-set true?
+# Why a unit test cannot decide it: only a running daemon wires YANG auth-mode
+# secret, gNMI interceptors, ConfigSessionManager commits, show audit, and
+# show gnmi together.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-6, AC-22
+# PREVENTS: auth-mode secret accepting username/password metadata, recording
+# the deleted "gnmi" actor on commits, or emitting legacy token-set in show gnmi
+
+option=timeout:value=45s
+option=storage:value=disk
+
+tmpfs=gnmi-token-mode.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ admin ]
+		}
+	}
+	authorization {
+		profile admin {
+			run { default-action allow; }
+			edit { default-action allow; }
+		}
+	}
+}
+environment {
+	gnmi {
+		enabled true
+		auth-mode secret
+		secret "phase4-shared-s3cret"
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+bgp {
+	router-id 1.2.3.4
+	session {
+		asn { local 65000; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start gnmi-token-mode.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/gnmi-token-mode $PORT $PORT2:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: gNMI auth-mode secret succeeded for valid bearer secret
+expect=stderr:contains=OK: gNMI auth-mode secret refused missing secret, wrong secret, and user metadata alone
+expect=stderr:contains=OK: gNMI auth-mode secret audit actor and show gnmi verified
+reject=stderr:contains=ZE-OBSERVER-FAIL

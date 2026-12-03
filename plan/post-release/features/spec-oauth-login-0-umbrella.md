@@ -8,7 +8,7 @@
 | Subsystem | mgmt-security |
 | Release reason | Thomas, 2026-11-08: "we should allow oauth for login, but after release". A new way to log in to management surfaces that already authenticate; no shipped surface is fail-open without it, so it is post-release feature work |
 | RFC gaps | - |
-| Depends | `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md`, `spec-login-service-authorisation` (closed in cb680096c3) |
+| Depends | `spec-login-identity-for-looking-glass-and-gnmi` (landed), `spec-login-service-authorisation` (closed in cb680096c3) |
 | Phase | umbrella: six children, all skeletons |
 | Handoff | - |
 | Updated | 2026-11-08 |
@@ -157,7 +157,7 @@ falls into:
 | Authorization profiles | `internal/component/authz` | Command authorization by profile | does not apply at umbrella level: child 2 maps claims to these profiles; no new authorization model |
 | API authentication seam | `internal/component/api/types.go` `Authentication`; `cmd/ze/hub/aaa_lifecycle.go` `liveAcceptedAPIAuthentication` | One per-generation authenticate function REST and gRPC call with the `Authorization` value | does not apply at umbrella level: child 3 fills it with the OAuth mode |
 | Login-service authorisation | `spec-login-service-authorisation` (closed in cb680096c3) | A named set of doors an account may use | Depends: child 2 applies it to every token login |
-| Per-user gNMI and looking-glass login | `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md` | Gives gNMI and the looking glass a username | Depends: child 3 needs that identity path |
+| Per-user gNMI and looking-glass login | `spec-login-identity-for-looking-glass-and-gnmi` (landed) | Gives gNMI and the looking glass a username | Depends: child 3 needs that identity path |
 | Web session store | `internal/component/web/auth.go` `SessionStore.createSession` | Cookie sessions from an `AuthResult` | does not apply at umbrella level: child 4 creates the same session |
 | SSH auth callbacks | `internal/component/ssh/ssh.go` `wish.WithPasswordAuth`, `wish.WithPublicKeyAuth` | SSH login through the AAA chain or a configured key | does not apply at umbrella level: child 5 adds keyboard-interactive beside them |
 | Mutual TLS client certificates | `plan/post-release/features/spec-mgmt-mtls-client-certificate.md` | Planned: client certificates on the same surfaces | referenced, not absorbed: child 6 depends on it |
@@ -291,7 +291,7 @@ falls into:
 
 1. **Child 1** - the verifier move and fail-closed fix; MCP green unchanged.
 2. **Child 2** - the mapping, after `spec-login-service-authorisation.md` lands.
-3. **Child 3** - bearer on REST, gRPC, gNMI, MCP and the looking glass, after `spec-login-identity-for-looking-glass-and-gnmi.md` lands.
+3. **Child 3** - bearer on REST, gRPC, gNMI, MCP and the looking glass, after `spec-login-identity-for-looking-glass-and-gnmi` lands.
 4. **Child 4** - web sign-in; may run beside child 3.
 5. **Child 5** - SSH device login, after child 4 (shared client registration).
 6. **Child 6** - certificate-bound tokens, after child 3 and `spec-mgmt-mtls-client-certificate.md`.

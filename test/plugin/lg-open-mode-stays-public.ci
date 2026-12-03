@@ -1,0 +1,39 @@
+# Question: on a live daemon with explicit looking-glass auth-mode open and no
+# authentication or authorization config, does the looking glass serve HTML
+# (/lg/peers), Birdwatcher JSON (/api/looking-glass/*), and RFC 8522 JSend
+# (/.well-known/looking-glass/v1/cmd) without credentials?
+# Why a unit test cannot decide it: only a running daemon wires YANG auth-mode
+# open, hub service_lg, and the live BGP/command dispatcher together.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-14, AC-31
+# PREVENTS: explicit auth-mode open unexpectedly requiring credentials or
+# refusing plaintext RFC 8522 requests on a tls-false listener
+
+option=timeout:value=45s
+
+tmpfs=lg-open-public.conf:terminator=EOF_CONF
+environment {
+	looking-glass {
+		enabled true
+		auth-mode open
+		server main {
+			ip 127.0.0.1
+			port $PORT
+			tls false
+		}
+	}
+}
+bgp {
+	router-id 10.0.0.1
+	session {
+		asn { local 65000; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start lg-open-public.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/lg-open-mode-stays-public $PORT:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: auth-mode open looking glass served /lg/peers HTML without credentials
+expect=stderr:contains=OK: auth-mode open looking glass served Birdwatcher and RFC 8522 APIs without credentials
+reject=stderr:contains=ZE-OBSERVER-FAIL

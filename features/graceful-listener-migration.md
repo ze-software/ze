@@ -12,7 +12,7 @@
 | Real-path tests | test/reload/listener-migration-web-lg-mcp.ci |
 | Docs | docs/architecture/web-interface.md, docs/guide/config-reload.md |
 | Doc review | 2026-11-28: `buildChanges` handles web, looking glass, MCP, REST, gRPC and SSH. `detectConflicts` sequences address handovers, and `rollbackAppliedListeners` restores listeners moved before a failure. |
-| Defect review | 2026-11-28: P0 plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md remains open. It changes the looking-glass reload exposure guard in listener_migrate.go to account for the configured login identity. |
+| Defect review | 2026-12-03: `spec-login-identity-for-looking-glass-and-gnmi` landed the looking-glass reload exposure guard (`checkLGTransport`, `checkLGAuthReload`) and removed LG from `checkServiceExposure` in `listener_migrate.go` so `auth-mode open` migrates cleanly while credential modes enforce non-loopback TLS; no open defect remains. |
 | Extra criteria | supported: a functional test moving the web and LG and MCP listeners on reload = test/reload/listener-migration-web-lg-mcp.ci; supported: a user page = docs/guide/config-reload.md |
 
 ## Description

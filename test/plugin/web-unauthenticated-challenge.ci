@@ -1,0 +1,40 @@
+# Question: on a running daemon with web authentication on, does an
+# unauthenticated request redirect 303 to /login?return_to=... without looping
+# (GET /login answers 200 with no Location or Set-Cookie), does a wrong Basic
+# credential answer 401 with WWW-Authenticate: Basic realm="ze web", does a
+# refused POST /login redirect 303 with failed=1, and does an unauthenticated
+# HTMX fragment request answer 200 with HX-Redirect derived from HX-Current-URL?
+# Why a unit test cannot decide it: only a running hub wires startWebServer,
+# serverHandler, GET /login outside authWrap, AuthMiddlewareWithAudit,
+# LoginHandlerWithAudit, and the TLS listener together on one server.
+#
+# VALIDATES: AC-23, AC-26 -- RFC 7235 Basic challenge on web 401s, 303/HX-Redirect and GET /login
+# PREVENTS: unauthenticated redirect loop on /login, missing WWW-Authenticate on Basic 401, or HTMX fragment return_to leak
+
+option=timeout:value=45s
+option=storage:value=disk
+
+tmpfs=web-challenge.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	web {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start web-challenge.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/web-unauthenticated-challenge $PORT:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: unauthenticated web request redirected to GET /login in two hops with no loop
+expect=stderr:contains=OK: wrong Basic Auth answered 401 with WWW-Authenticate Basic challenge
+expect=stderr:contains=OK: refused form login redirected with failed=1 and valid login landed on return_to
+expect=stderr:contains=OK: HTMX fragment request answered 200 HX-Redirect from HX-Current-URL and login landed on page
+reject=stderr:contains=ZE-OBSERVER-FAIL

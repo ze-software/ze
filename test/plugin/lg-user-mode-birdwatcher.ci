@@ -1,0 +1,56 @@
+# Question: on a live daemon with looking-glass auth-mode user, do Birdwatcher
+# (/api/looking-glass/*) and RFC 8522 (/.well-known/looking-glass/*) endpoints
+# return HTTP 401 with WWW-Authenticate: Basic realm="looking glass" and
+# JSON/JSend bodies without redirecting when unauthenticated, and return HTTP
+# 200 with HTTP Basic Auth (setting no cookie) or with a ze-lg-session cookie?
+# Why a unit test cannot decide it: only a running daemon wires LG user-mode
+# middleware, Birdwatcher JSON and RFC 8522 JSend framing, hub AAA chain
+# Basic Auth, and aaa/httpsession cookies together.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-20 (D-3, C-5)
+# PREVENTS: API routes redirecting to HTML login, omitting WWW-Authenticate
+# Basic challenge, issuing session cookies on Basic Auth, or rejecting cookies
+
+option=timeout:value=45s
+
+tmpfs=lg-user-birdwatcher.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user lguser {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ lg-viewer ]
+		}
+	}
+	authorization {
+		profile lg-viewer {
+			run { default-action allow; }
+			edit { default-action deny; }
+		}
+	}
+}
+environment {
+	looking-glass {
+		enabled true
+		auth-mode user
+		server main {
+			ip 127.0.0.1
+			port $PORT
+			tls false
+		}
+	}
+}
+bgp {
+	router-id 10.0.0.1
+	session {
+		asn { local 65000; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start lg-user-birdwatcher.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/lg-user-mode-birdwatcher $PORT:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: unauthenticated Birdwatcher and RFC 8522 API requests answered 401 with Basic challenge and JSON/JSend bodies
+expect=stderr:contains=OK: valid Basic Auth served Birdwatcher and RFC 8522 APIs with 200 and no session cookie
+expect=stderr:contains=OK: valid ze-lg-session cookie served Birdwatcher and RFC 8522 APIs with 200
+reject=stderr:contains=ZE-OBSERVER-FAIL

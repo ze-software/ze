@@ -1,0 +1,59 @@
+# Question: on a live daemon with gNMI auth-mode none on loopback and active
+# system authorization profiles, do unauthenticated Capabilities, Get, and
+# Subscribe ONCE succeed as ReservedSharedAPIUsername while Set is refused with
+# PermissionDenied and leaves running config unchanged?
+# Why a unit test cannot decide it: only a running daemon proves auth-mode none
+# stamps ReservedSharedAPIUsername through the live hub authorizer so reads stay
+# admitted under RBAC profiles while Set is refused before session creation.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-7, AC-22
+# PREVENTS: auth-mode none failing reads under authorization profiles or
+# permitting unauthenticated writes on loopback
+
+option=timeout:value=45s
+option=storage:value=disk
+
+tmpfs=gnmi-none-mode-read-only.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ admin ]
+		}
+	}
+	authorization {
+		profile admin {
+			run { default-action allow; }
+			edit { default-action allow; }
+		}
+		profile restricted {
+			run { default-action deny; }
+			edit { default-action deny; }
+		}
+	}
+}
+environment {
+	gnmi {
+		enabled true
+		auth-mode none
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+bgp {
+	router-id 1.2.3.4
+	session {
+		asn { local 65000; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start gnmi-none-mode-read-only.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/gnmi-none-mode-read-only $PORT $PORT2:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: gNMI auth-mode none served Capabilities, Get, and Subscribe ONCE without credentials
+expect=stderr:contains=OK: gNMI auth-mode none refused Set with PermissionDenied and kept config unchanged
+reject=stderr:contains=ZE-OBSERVER-FAIL

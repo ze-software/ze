@@ -1,0 +1,77 @@
+# Question: on a live daemon with gNMI auth-mode user and system authorization
+# login-service sets, does an account whose set includes gnmi succeed while an
+# account excluded from gnmi receives the exact same Unauthenticated refusal as
+# a wrong password, incrementing both ze_aaa_login_service_refused_total{service="gnmi"}
+# and ze_gnmi_login_refused_total{reason="credential"}, and does show gnmi report
+# auth-mode "user" and secret-set false without token-set?
+# Why a unit test cannot decide it: only a running daemon wires config/loginservice
+# registration for "gnmi", hub AAA login-service enforcement, Prometheus metrics,
+# and show gnmi together end-to-end.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-10, AC-22
+# PREVENTS: gNMI admitting login-service-excluded users, leaking policy via
+# differing error text, or omitting refusal counters and auth-mode status
+
+option=timeout:value=45s
+option=storage:value=disk
+option=env:var=ze.log.aaa:value=info
+
+tmpfs=gnmi-login-set-excludes.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ admin ]
+		}
+		user gnmiuser {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ admin ]
+			login-service gnmi-only
+		}
+		user nognmi {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ admin ]
+			login-service ssh-only
+		}
+	}
+	authorization {
+		login-service gnmi-only { service [ gnmi ] }
+		login-service ssh-only { service [ ssh ] }
+		profile admin {
+			run { default-action allow; }
+			edit { default-action allow; }
+		}
+	}
+}
+environment {
+	gnmi {
+		enabled true
+		auth-mode user
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+telemetry {
+	prometheus {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT3; }
+		netdata { enabled false; }
+	}
+}
+bgp {
+	router-id 1.2.3.4
+	session {
+		asn { local 65000; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start gnmi-login-set-excludes.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/gnmi-login-set-excludes $PORT $PORT2 $PORT3:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: gNMI login-service allowed included user and returned uniform Unauthenticated for excluded user
+expect=stderr:contains=OK: gNMI login-service refusal metrics and show gnmi auth-mode user verified
+reject=stderr:contains=ZE-OBSERVER-FAIL

@@ -100,7 +100,7 @@ move, never copied from this table.
 5. **Rewrite the citations by code** with that action: specs, docs, rules,
    code comments and the learned indexes.
 6. **The OpenConfig spec's citations.**
-   `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md` cites
+   `spec-login-identity-for-looking-glass-and-gnmi` cites
    `rfc/full/openconfig-gnmi-authentication.txt`,
    `rfc/full/openconfig-reference.LICENSE`,
    `rfc/short/openconfig-gnmi-authentication.md` and

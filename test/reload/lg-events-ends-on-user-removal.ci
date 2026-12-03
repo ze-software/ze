@@ -1,0 +1,21 @@
+# Question: on a live daemon with looking-glass auth-mode user, when a SIGHUP
+# reload removes one local user while leaving another unchanged, does the
+# removed user's open /lg/events SSE stream close promptly and their
+# ze-lg-session cookie stop working while the unaffected user keeps both?
+# Why a unit test cannot decide it: only a running daemon exercises SIGHUP
+# reload, hub stampLocalIdentityGeneration, liveAcceptedLocalUsers, aaa/httpsession
+# cookie validation, and live /lg/events SSE stream revocation together.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-18
+# PREVENTS: removed local users retaining open /lg/events SSE streams or active
+# ze-lg-session cookies after config reload, or unrelated reloads killing
+# surviving operators' sessions
+
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=le test fixture reload/lg-events-ends-on-user-removal $PORT:timeout=50s
+expect=exit:code=0
+expect=stderr:contains=OK: pre-reload /lg/events SSE streams opened and delivered initial events to alice and bob
+expect=stderr:contains=OK: removing local user alice closed her /lg/events SSE stream and invalidated her cookie
+expect=stderr:contains=OK: unaffected local user bob kept his /lg/events SSE stream and session cookie across reload
+reject=stderr:contains=ZE-OBSERVER-FAIL

@@ -1,0 +1,50 @@
+# Test: enabled looking glass with unset auth-mode (config or env) is refused
+# QUESTION: Does an enabled looking glass with auth-mode omitted fail
+# `ze config validate` with config-lg-invalid and stay down at `ze start` under
+# doctor-service-not-started while Ze keeps running, both when enabled in config
+# and when activated solely via ze.looking-glass.enabled=1?
+# WHY NOT UNIT: Only the real binary proves LoadConfigForStart block exclusion
+# and hub env-only mode refusal both keep LG down without stopping Ze.
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-17, D-1.
+# PREVENTS: an enabled looking glass silently starting open when auth-mode is
+# unset, or an env activation bypassing an excluded looking-glass block.
+
+option=env:var=ze.looking-glass.enabled:value=1
+
+stdin=config-enabled:refused=config-lg-invalid:terminator=EOF_CFG
+environment {
+	looking-glass {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+			tls false;
+		}
+	}
+}
+EOF_CFG
+
+stdin=env-only:refused=config-lg-invalid:terminator=EOF_ENV
+bus {
+}
+EOF_ENV
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=config-enabled
+expect=exit:code=1
+expect=stdout:contains=looking glass auth-mode is not configured
+expect=stdout:contains=set environment looking-glass auth-mode open|secret|user
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=env-only
+expect=exit:code=1
+expect=stdout:contains=looking glass auth-mode is not configured
+expect=stdout:contains=ze.looking-glass.auth-mode
+
+cmd=background:seq=3:name=daemon-cfg:exec=ze -:stdin=config-enabled:ready=Ze running
+expect=stderr:contains=code=doctor-service-not-started
+reject=stderr:contains=looking glass listening on
+cmd=stop:seq=4:name=daemon-cfg:signal=term
+
+cmd=background:seq=5:name=daemon-env:exec=ze -:stdin=env-only:ready=Ze running
+expect=stderr:contains=code=doctor-service-not-started
+reject=stderr:contains=looking glass listening on
+cmd=stop:seq=6:name=daemon-env:signal=term

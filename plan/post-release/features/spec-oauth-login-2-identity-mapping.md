@@ -131,7 +131,7 @@ through the surface children.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Every surface can resolve a subject against the accepted identity generation | `api/architecture.md`, "Identity and Authorization" | gNMI and web need their own lookup | `spec-login-identity-for-looking-glass-and-gnmi.md` lands first | unvalidated |
+| A-1 | Every surface can resolve a subject against the accepted identity generation | `api/architecture.md`, "Identity and Authorization" | gNMI and web need their own lookup | `spec-login-identity-for-looking-glass-and-gnmi` lands first | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |

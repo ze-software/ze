@@ -1,0 +1,91 @@
+# Question: on a live daemon with looking-glass auth-mode user, does GET
+# /lg/peers without credentials redirect 303 to /lg/login?return_to=/lg/peers,
+# does GET /lg/login serve the form, does POST /lg/login issue a ze-lg-session
+# cookie that serves pages and is revoked by POST /lg/logout, do wrong password,
+# unknown user, and a looking-glass-excluded login-service account receive
+# identical 303 form refusals and identical 401 Basic Auth challenges with
+# WWW-Authenticate: Basic realm="looking glass", and are audit.LookingGlass
+# auth-fail entries and refusal metrics recorded?
+# Why a unit test cannot decide it: only a running daemon wires YANG auth-mode,
+# loginservice registration for "looking-glass", hub AAA chain authentication,
+# aaa/httpsession cookies, audit.LookingGlass, and Prometheus metrics together.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-10, AC-16, AC-22
+# PREVENTS: LG user-mode login leaking user existence, serving unauthenticated
+# pages or challenge-less 401s, admitting excluded accounts, or skipping logout revocation
+
+option=timeout:value=45s
+option=storage:value=disk
+option=env:var=ze.log.aaa:value=info
+
+tmpfs=lg-user-login.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ admin ]
+		}
+		user lguser {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ lg-viewer ]
+			login-service lg-only
+		}
+		user nolg {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ lg-viewer ]
+			login-service ssh-only
+		}
+	}
+	authorization {
+		login-service ssh-only { service [ ssh ] }
+		login-service lg-only { service [ looking-glass ] }
+		profile admin {
+			run { default-action allow; }
+			edit { default-action allow; }
+		}
+		profile lg-viewer {
+			run { default-action allow; }
+			edit { default-action deny; }
+		}
+	}
+}
+environment {
+	looking-glass {
+		enabled true
+		auth-mode user
+		server main {
+			ip 127.0.0.1
+			port $PORT
+			tls false
+		}
+	}
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+telemetry {
+	prometheus {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT3; }
+		netdata { enabled false; }
+	}
+}
+bgp {
+	router-id 10.0.0.1
+	session {
+		asn { local 65000; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start lg-user-login.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/lg-user-login $PORT $PORT2 $PORT3:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: unauthenticated /lg/peers redirected 303 to /lg/login and served login form
+expect=stderr:contains=OK: wrong password, unknown user, and excluded account returned identical 303 form refusals
+expect=stderr:contains=OK: refused Authorization: Basic returned identical 401 with Basic challenge
+expect=stderr:contains=OK: POST /lg/login set ze-lg-session cookie and served /lg/peers
+expect=stderr:contains=OK: POST /lg/logout revoked ze-lg-session cookie
+expect=stderr:contains=OK: looking-glass audit records and refusal metrics verified
+reject=stderr:contains=ZE-OBSERVER-FAIL

@@ -1,0 +1,63 @@
+# Question: on a live daemon with looking-glass auth-mode user, after 10 refused
+# logins from one client IP within one minute, do subsequent attempts return
+# HTTP 429 with Retry-After and Cache-Control: no-store across Birdwatcher,
+# RFC 8522, and POST /lg/login without hitting the credential authenticator, and
+# does Prometheus expose ze_lg_login_refused_total{reason="credential"} = 10 and
+# ze_lg_login_refused_total{reason="limit"} >= 3?
+# Why a unit test cannot decide it: only a running daemon wires hub authlimit
+# limiter injection, LG authMiddleware 429 headers, and Prometheus counter
+# scraping together.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-13, AC-27 (RFC6585-4-1)
+# PREVENTS: unbounded login brute-force reaching bcrypt, 429 responses missing
+# Retry-After or Cache-Control: no-store, or missing limit refusal metrics
+
+option=timeout:value=45s
+
+tmpfs=lg-refused-limit.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user lguser {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ lg-viewer ]
+		}
+	}
+	authorization {
+		profile lg-viewer {
+			run { default-action allow; }
+			edit { default-action deny; }
+		}
+	}
+}
+environment {
+	looking-glass {
+		enabled true
+		auth-mode user
+		server main {
+			ip 127.0.0.1
+			port $PORT
+			tls false
+		}
+	}
+}
+telemetry {
+	prometheus {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT2; }
+		netdata { enabled false; }
+	}
+}
+bgp {
+	router-id 10.0.0.1
+	session {
+		asn { local 65000; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start lg-refused-limit.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/lg-refused-login-limit $PORT $PORT2:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: first 10 refused logins answered 401 and 11th+ answered 429 with Retry-After and Cache-Control: no-store
+expect=stderr:contains=OK: Prometheus metrics recorded credential=10 and limit>=3 refusals
+reject=stderr:contains=ZE-OBSERVER-FAIL

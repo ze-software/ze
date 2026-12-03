@@ -1,0 +1,58 @@
+# Question: on a live daemon with gNMI auth-mode user, after 10 refused logins
+# from one client IP within the rate-limit window, does the 11th attempt return
+# codes.ResourceExhausted and expose both ze_gnmi_login_refused_total{reason="credential"}
+# and ze_gnmi_login_refused_total{reason="limit"} on Prometheus?
+# Why a unit test cannot decide it: only a running daemon wires hub gNMI
+# authlimit.NewDefault(), gRPC peer remote address extraction, and live
+# Prometheus counter registration together.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-13, AC-22
+# PREVENTS: missing rate-limiter wiring in hub gNMI startup or unregistered
+# ze_gnmi_login_refused_total Prometheus counters
+
+option=timeout:value=45s
+option=storage:value=disk
+
+tmpfs=gnmi-refused-login-limit.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user alice {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ admin ]
+		}
+	}
+	authorization {
+		profile admin {
+			run { default-action allow; }
+			edit { default-action allow; }
+		}
+	}
+}
+environment {
+	gnmi {
+		enabled true
+		auth-mode user
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+}
+telemetry {
+	prometheus {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT2; }
+		netdata { enabled false; }
+	}
+}
+bgp {
+	router-id 1.2.3.4
+	session {
+		asn { local 65000; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start gnmi-refused-login-limit.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/gnmi-refused-login-limit $PORT $PORT2:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: gNMI refused-login rate limit returned ResourceExhausted on 11th failure
+expect=stderr:contains=OK: gNMI login refusal Prometheus counters recorded credential and limit reasons
+reject=stderr:contains=ZE-OBSERVER-FAIL

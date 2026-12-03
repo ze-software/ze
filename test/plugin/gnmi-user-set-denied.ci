@@ -1,0 +1,85 @@
+# Question: on a live daemon with gNMI auth-mode user, does a caller whose
+# authorization profile denies config set, config delete, or config commit
+# receive PermissionDenied with running config unchanged, while an authorized
+# user's Set commits and updates running config?
+# Why a unit test cannot decide it: only a running daemon connects the hub AAA
+# authorizer returned at login, gNMI Set pre-session api.AuthorizeConfigWrite,
+# and ConfigSessionManager against the live running config tree.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-3
+# PREVENTS: gNMI Set bypassing per-user authorization profiles or opening and
+# mutating a config session before every required config write permission passes
+
+option=timeout:value=45s
+option=storage:value=disk
+
+tmpfs=gnmi-user-set-denied.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ admin ]
+		}
+		user viewer {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ readonly ]
+		}
+		user nocommit {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ no-commit ]
+		}
+		user nodelete {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ no-delete ]
+		}
+	}
+	authorization {
+		profile admin {
+			run { default-action allow; }
+			edit { default-action allow; }
+		}
+		profile readonly {
+			run { default-action allow; }
+			edit { default-action deny; }
+		}
+		profile no-commit {
+			run { default-action allow; }
+			edit {
+				default-action allow;
+				entry 10 { action deny; match "config commit"; }
+			}
+		}
+		profile no-delete {
+			run { default-action allow; }
+			edit {
+				default-action allow;
+				entry 10 { action deny; match "config delete"; }
+			}
+		}
+	}
+}
+environment {
+	gnmi {
+		enabled true
+		auth-mode user
+		server main { ip 127.0.0.1; port $PORT; }
+	}
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+bgp {
+	router-id 1.2.3.4
+	session {
+		asn { local 65000; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start gnmi-user-set-denied.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/gnmi-user-set-denied $PORT $PORT2:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: unauthorized gNMI Set update/delete/commit refused with PermissionDenied and running config unchanged
+expect=stderr:contains=OK: authorized gNMI Set succeeded and updated running configuration
+reject=stderr:contains=ZE-OBSERVER-FAIL

@@ -8,7 +8,7 @@
 | Subsystem | mgmt-security |
 | Release reason | Post-release by Thomas's decision (umbrella Task). A further auth mode on surfaces that already authenticate; no shipped surface is fail-open without it |
 | RFC gaps | - |
-| Depends | `plan/post-release/features/spec-oauth-login-1-token-verifier.md`, `plan/post-release/features/spec-oauth-login-2-identity-mapping.md`, `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md` |
+| Depends | `plan/post-release/features/spec-oauth-login-1-token-verifier.md`, `plan/post-release/features/spec-oauth-login-2-identity-mapping.md`, `spec-login-identity-for-looking-glass-and-gnmi` (landed) |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-11-08 |
@@ -52,7 +52,7 @@ mTLS was off (GHSA-4w7q-wwx4-6973): AC-3.
 
 **Key insights:**
 - REST and gRPC already authenticate through one seam, `api.Authentication.Authenticate(authHeader)`, which the hub publishes per generation (`liveAcceptedAPIAuthentication`). The OAuth mode fills that seam; neither server gains its own verifier.
-- gNMI and the looking glass compare one shared token today and learn no username; `spec-login-identity-for-looking-glass-and-gnmi.md` gives them a per-user path first.
+- gNMI and the looking glass compare one shared token today and learn no username; `spec-login-identity-for-looking-glass-and-gnmi` gives them a per-user path first.
 
 ## Current Behavior (MANDATORY)
 
@@ -79,7 +79,7 @@ mTLS was off (GHSA-4w7q-wwx4-6973): AC-3.
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | API authentication seam | `internal/component/api/types.go` `Authentication`, `AuthenticationProvider`; `cmd/ze/hub/aaa_lifecycle.go` `liveAcceptedAPIAuthentication` | One per-generation authenticate function REST and gRPC call | Extends: the OAuth mode is one more answer from the same function, from the same generation |
 | Listener auth reload classification | `cmd/ze/hub/mgmt_auth_reload.go` `apiAuthReloader` | Decides whether a candidate exposure is authenticated | Extends: an OAuth mode counts as authenticated |
-| Per-user gNMI and looking-glass login | `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md` | Gives gNMI and the looking glass a username | Depends: OAuth on gNMI and the looking glass needs that identity path |
+| Per-user gNMI and looking-glass login | `spec-login-identity-for-looking-glass-and-gnmi` (landed) | Gives gNMI and the looking glass a username | Depends: OAuth on gNMI and the looking glass needs that identity path |
 | Shared verifier | `plan/post-release/features/spec-oauth-login-1-token-verifier.md` | One verifier in a core leaf | Extends: every surface here calls it |
 | Identity mapping | `plan/post-release/features/spec-oauth-login-2-identity-mapping.md` | Token to Ze user and profiles | Extends: every surface here calls it, MCP included |
 | MCP challenge and RFC 9728 route | `internal/component/mcp/oauth.go` `challengeError`, `writeResourceMetadata` | RFC 6750 challenge, protected-resource metadata | Does not apply as a change: preserved; whether other surfaces publish RFC 9728 metadata is decided at design against the `oauth-mgmt` summaries |

@@ -1,0 +1,21 @@
+# Question: on a live daemon with gNMI auth-mode user, when a SIGHUP reload
+# removes one local user while leaving another unchanged, does the removed
+# user's open gNMI Subscribe STREAM end promptly with codes.Unauthenticated
+# without delivering post-reload updates while the unaffected user's STREAM
+# keeps receiving updates?
+# Why a unit test cannot decide it: only a running daemon exercises SIGHUP
+# reload, hub stampLocalIdentityGeneration, liveAcceptedLocalUsers, and live
+# gNMI Subscribe STREAM revocation together.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-9
+# PREVENTS: removed local users retaining open gNMI STREAM subscriptions after
+# config reload or unrelated reloads killing surviving operators' streams
+
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=le test fixture reload/gnmi-stream-ends-on-user-removal $PORT:timeout=50s
+expect=exit:code=0
+expect=stderr:contains=OK: pre-reload gNMI STREAM subscriptions delivered live updates to alice and bob
+expect=stderr:contains=OK: removed local user gNMI STREAM ended promptly with Unauthenticated
+expect=stderr:contains=OK: unaffected local user gNMI STREAM stayed alive across reload
+reject=stderr:contains=ZE-OBSERVER-FAIL

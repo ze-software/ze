@@ -1,0 +1,16 @@
+# Question: on a live daemon with gNMI auth-mode user, after a SIGHUP reload
+# removes a local user from system authentication, are subsequent gNMI RPCs
+# from that deleted user refused with codes.Unauthenticated while surviving
+# local users continue authenticating?
+# Why a unit test cannot decide it: only a running daemon proves gNMI reads the
+# live accepted AAA generation across SIGHUP reload rather than a boot snapshot.
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-9
+# PREVENTS: deleted local users continuing to log into gNMI after config reload
+
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=le test fixture reload/gnmi-deleted-user-refused $PORT:timeout=50s
+expect=exit:code=0
+expect=stderr:contains=OK: deleted local user refused on gNMI after reload while surviving user succeeded
+reject=stderr:contains=ZE-OBSERVER-FAIL

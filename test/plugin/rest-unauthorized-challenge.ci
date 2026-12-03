@@ -1,0 +1,36 @@
+# Question: on a running daemon with REST authentication required, do requests
+# with no Authorization header and with a wrong Bearer credential both answer
+# HTTP 401 carrying WWW-Authenticate: Bearer realm="ze api" and the JSON error
+# body, while a valid Bearer credential answers HTTP 200?
+# Why a unit test cannot decide it: only a running daemon exercises the hub's
+# REST listener, buildAPIAuthentication, withAuth, and writeError together.
+#
+# VALIDATES: AC-24 -- RFC7235-3.1-1 WWW-Authenticate Bearer challenge on REST 401s
+# PREVENTS: REST 401 answers omitting WWW-Authenticate on live daemon
+
+option=timeout:value=45s
+
+tmpfs=rest-challenge.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	api-server {
+		rest {
+			enabled true
+			server main { ip 127.0.0.1; port $PORT; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start rest-challenge.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/rest-unauthorized-challenge $PORT:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: REST 401 refusals carried WWW-Authenticate Bearer realm="ze api" and JSON error body
+expect=stderr:contains=OK: REST accepted valid Bearer credential with 200
+reject=stderr:contains=ZE-OBSERVER-FAIL

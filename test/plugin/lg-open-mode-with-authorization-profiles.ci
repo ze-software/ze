@@ -1,0 +1,55 @@
+# Question: on a live daemon with restrictive system authorization profiles
+# active, does a looking glass configured with explicit auth-mode open still
+# serve both HTML (/lg/peers) and Birdwatcher API (/api/looking-glass/*) routes
+# without credentials?
+# Why a unit test cannot decide it: only a running daemon wires LG's open-mode
+# caller identity (aaa.ReservedSharedAPIUsername) through the real plugin/server
+# dispatcher and live authz.Store; at HEAD the zero-value CallerIdentity{} is
+# denied when authorization profiles exist (settles assumption A-6).
+#
+# VALIDATES: spec-login-identity-for-looking-glass-and-gnmi AC-14 (settles A-6)
+# PREVENTS: an explicit auth-mode open looking glass breaking whenever an
+# operator enables system authorization profiles on the router
+
+option=timeout:value=45s
+
+tmpfs=lg-open-profiles.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user restricted {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+			profile [ locked ]
+		}
+	}
+	authorization {
+		profile locked {
+			run { default-action deny; }
+			edit { default-action deny; }
+		}
+	}
+}
+environment {
+	looking-glass {
+		enabled true
+		auth-mode open
+		server main {
+			ip 127.0.0.1
+			port $PORT
+			tls false
+		}
+	}
+}
+bgp {
+	router-id 10.0.0.1
+	session {
+		asn { local 65000; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start lg-open-profiles.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture plugin/lg-open-mode-with-authorization-profiles $PORT:timeout=35s
+expect=exit:code=0
+expect=stderr:contains=OK: auth-mode open looking glass served /lg/peers HTML under authorization profiles
+expect=stderr:contains=OK: auth-mode open looking glass served Birdwatcher API routes under authorization profiles
+reject=stderr:contains=ZE-OBSERVER-FAIL

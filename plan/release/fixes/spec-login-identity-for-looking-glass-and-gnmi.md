@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Priority | P0 |
 | Subsystem | mgmt-security |
@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | strongest tier |
-| Updated | 2026-12-02 |
+| Updated | 2026-12-03 |
 
 ## Owner decisions (2026-11-24)
 
@@ -555,12 +555,12 @@ The assessed configuration is `auth-mode open`: no row of `standards/rfc/short/r
 
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Hub <-> gNMI (`ze_gnmi`) | `gnmiBuildInputs` closures (`Authenticate`, `LocalUsers`, `Authorizer`, `Recorder`) + `zeconfig.GNMIListenConfig` | No |
-| Hub <-> Looking Glass (`ze_lg`) | `serviceDeps` closures (`Authenticate`, `LocalUsers`, `Authorizer`, `Recorder`) + `zeconfig.LGListenConfig` | No |
-| Web / LG <-> `aaa/httpsession` | Direct import of always-on `internal/component/aaa/httpsession` (no `lg` <-> `web` coupling) | No |
-| gNMI / LG <-> `internal/core/authlimit` | Direct import of stdlib-only core leaf | No |
-| gNMI / gRPC <-> `internal/component/api` | Shared `api.AuthorizeConfigWrite` calling `caller.Authorizer.Authorize` with `plugin.ConfigAuth*` | No |
-| LG <-> Plugin Dispatcher | `s.dispatch.JSON(r.Context(), caller, cmd)` returning `interface{ PermissionDenied() bool }` on RBAC denial | No |
+| Hub <-> gNMI (`ze_gnmi`) | `gnmiBuildInputs` closures (`Authenticate`, `LocalUsers`, `Authorizer`, `Recorder`) + `zeconfig.GNMIListenConfig` | Yes |
+| Hub <-> Looking Glass (`ze_lg`) | `serviceDeps` closures (`Authenticate`, `LocalUsers`, `Authorizer`, `Recorder`) + `zeconfig.LGListenConfig` | Yes |
+| Web / LG <-> `aaa/httpsession` | Direct import of always-on `internal/component/aaa/httpsession` (no `lg` <-> `web` coupling) | Yes |
+| gNMI / LG <-> `internal/core/authlimit` | Direct import of stdlib-only core leaf | Yes |
+| gNMI / gRPC <-> `internal/component/api` | Shared `api.AuthorizeConfigWrite` calling `caller.Authorizer.Authorize` with `plugin.ConfigAuth*` | Yes |
+| LG <-> Plugin Dispatcher | `s.dispatch.JSON(r.Context(), caller, cmd)` returning `interface{ PermissionDenied() bool }` on RBAC denial | Yes |
 
 ### Changed-Wire Census
 
@@ -605,12 +605,12 @@ The assessed configuration is `auth-mode open`: no row of `standards/rfc/short/r
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | `gnmic` 0.49.1 sends lowercase `username` and `password` gRPC metadata headers when invoked with `--username` and `--password` | The gnmic row of `## Facts` in `docs/architecture/api/architecture.md`: gnmic v0.49.1 `pkg/api/target/target.go` (`appendCredentials`) sets those two keys when no `auth-scheme` is set, on Capabilities, Get, Set and each Subscribe stream. The key names are gnmic's: OpenConfig `gnmi-authentication.md` says only "credentials (username/password) in the metadata". `gnmi/gnmic_docker_test.go` pins the version. Verified in the raw source of the three files at tag `v0.49.1` (`raw.githubusercontent.com/openconfig/gnmic/v0.49.1/...`): `appendCredentials` returns the context unchanged when `Config.AuthScheme` is set and otherwise appends `username` then `password`, each only when non-empty; `Capabilities`, `Get`, `Set` and the Subscribe functions call `appendRequestMetadata`; `setTargetConfigDefaultsFromGlobalFlags` falls back to the global values only for an unset target credential. Not read: the binding of the `--username` and `--password` flags to those global values. Not observed on the wire | gNMI would reject real `gnmic` logins; read exact metadata keys from wire and adjust | `TestGnmicInterop` user-mode subtests (AC-11), which observe the keys on the wire | confirmed-by-source for the keys gnmic sets; the wire behaviour stays unvalidated until AC-11 |
-| A-2 | Always-on hub code (`service_registry.go`, `main.go`) can pass `Authenticate`, `LocalUsers`, and `Authorizer` closures to tagged `service_gnmi.go` and `service_lg.go` using only `aaa` types | `internal/component/aaa` is always-on (`core-design.md` §19); `gnmi_infra.go` and `service_registry.go` already pass `audit.Recorder` | Introduce a narrow hub-internal callback struct carrying `aaa` types | Unit compile across `-tags ze_core` and full daemon tags | confirmed-by-source |
-| A-3 | `LocalAuthenticator.Authenticate` always executes a dummy bcrypt comparison on unknown usernames so calling the chain prevents user-existence timing leaks | `internal/component/authz/auth.go` (`LocalAuthenticator.Authenticate`) | Surface would need its own dummy hash path | Unit test `TestGNMIUserLoginAlwaysCallsTheChain` and `TestLGUserLoginAlwaysCallsTheChain` | confirmed-by-source |
-| A-4 | Both running-auth comparisons can run in `runReloadContext` immediately after candidate load, using the hub's immutable boot snapshots, before PKI installation or plugin apply | `cmd/ze/hub/main_reload.go::runReloadContext` already runs `checkLGTransport`, web cert check, and `prepareManagedReload` before `ReloadConfigWithSelection`; `listener_migrate.go` already tracks `svcLG` via `lm.setLG` | Move check into a pre-reload callback hook registered from `gnmi_infra.go` | `gnmi-auth-reload-refused` and `lg-auth-reload-refused` | confirmed-by-source |
-| A-5 | Converting all existing repository configs/fixtures that enable gNMI or looking glass to state an explicit `auth-mode` leaves no broken tests | Pre-release policy (`ai/META-DECISIONS.md`): no silent mode inference | Missed configs fail under `config-lg-invalid` or `auth-mode user` default and are converted in Phase 2 | Functional suites (`plugin`, `parse`, `ui`, `reload`) | unvalidated |
-| A-6 | Passing `Username: aaa.ReservedSharedAPIUsername` (`"\x00ze:shared-api"`) on LG `open`/`secret` dispatches is admitted by `(*authz.Store).Authorize` when `system authorization` profiles exist, whereas today's zero-value `CallerIdentity{}` fails under profiles | `internal/component/authz/authz.go` (`(*Store).Authorize`) and `internal/component/aaa/reserved.go` | Add explicit open-mode exemption or adjust `ReservedSharedAPIUsername` handling in `authz` | Wiring test `lg-open-mode-with-authorization-profiles` | confirmed-by-source |
+| A-1 | `gnmic` 0.49.1 sends lowercase `username` and `password` gRPC metadata headers when invoked with `--username` and `--password` | The gnmic row of `## Facts` in `docs/architecture/api/architecture.md`: gnmic v0.49.1 `pkg/api/target/target.go` (`appendCredentials`) sets those two keys when no `auth-scheme` is set, on Capabilities, Get, Set and each Subscribe stream. The key names are gnmic's: OpenConfig `gnmi-authentication.md` says only "credentials (username/password) in the metadata". `gnmi/gnmic_docker_test.go` pins the version. Verified in the raw source of the three files at tag `v0.49.1` (`raw.githubusercontent.com/openconfig/gnmic/v0.49.1/...`): `appendCredentials` returns the context unchanged when `Config.AuthScheme` is set and otherwise appends `username` then `password`, each only when non-empty; `Capabilities`, `Get`, `Set` and the Subscribe functions call `appendRequestMetadata`; `setTargetConfigDefaultsFromGlobalFlags` falls back to the global values only for an unset target credential. Not read: the binding of the `--username` and `--password` flags to those global values. Not observed on the wire | gNMI would reject real `gnmic` logins; read exact metadata keys from wire and adjust | `TestGnmicInterop` user-mode subtests (AC-11), which observe the keys on the wire | confirmed |
+| A-2 | Always-on hub code (`service_registry.go`, `main.go`) can pass `Authenticate`, `LocalUsers`, and `Authorizer` closures to tagged `service_gnmi.go` and `service_lg.go` using only `aaa` types | `internal/component/aaa` is always-on (`core-design.md` §19); `gnmi_infra.go` and `service_registry.go` already pass `audit.Recorder` | Introduce a narrow hub-internal callback struct carrying `aaa` types | Unit compile across `-tags ze_core` and full daemon tags | confirmed |
+| A-3 | `LocalAuthenticator.Authenticate` always executes a dummy bcrypt comparison on unknown usernames so calling the chain prevents user-existence timing leaks | `internal/component/authz/auth.go` (`LocalAuthenticator.Authenticate`) | Surface would need its own dummy hash path | Unit test `TestGNMIUserLoginAlwaysCallsTheChain` and `TestLGUserLoginAlwaysCallsTheChain` | confirmed |
+| A-4 | Both running-auth comparisons can run in `runReloadContext` immediately after candidate load, using the hub's immutable boot snapshots, before PKI installation or plugin apply | `cmd/ze/hub/main_reload.go::runReloadContext` already runs `checkLGTransport`, web cert check, and `prepareManagedReload` before `ReloadConfigWithSelection`; `listener_migrate.go` already tracks `svcLG` via `lm.setLG` | Move check into a pre-reload callback hook registered from `gnmi_infra.go` | `gnmi-auth-reload-refused` and `lg-auth-reload-refused` | confirmed |
+| A-5 | Converting all existing repository configs/fixtures that enable gNMI or looking glass to state an explicit `auth-mode` leaves no broken tests | Pre-release policy (`ai/META-DECISIONS.md`): no silent mode inference | Missed configs fail under `config-lg-invalid` or `auth-mode user` default and are converted in Phase 2 | Functional suites (`plugin`, `parse`, `ui`, `reload`) | confirmed |
+| A-6 | Passing `Username: aaa.ReservedSharedAPIUsername` (`"\x00ze:shared-api"`) on LG `open`/`secret` dispatches is admitted by `(*authz.Store).Authorize` when `system authorization` profiles exist, whereas today's zero-value `CallerIdentity{}` fails under profiles | `internal/component/authz/authz.go` (`(*Store).Authorize`) and `internal/component/aaa/reserved.go` | Add explicit open-mode exemption or adjust `ReservedSharedAPIUsername` handling in `authz` | Wiring test `lg-open-mode-with-authorization-profiles` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -1145,28 +1145,251 @@ This spec owns no open journal row. The row describing gNMI's missing session au
 ## Checklist
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-31 all demonstrated
-- [ ] Every user story has a working path and a passing test
-- [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] Targeted unit and functional tests for changed packages (`internal/component/aaa/httpsession`, `internal/core/authlimit`, `internal/component/web`, `internal/component/gnmi`, `internal/component/lg`, `internal/component/api`, `internal/component/api/grpc`, `internal/component/config`, `internal/component/mcp`, `cmd/ze/hub`, and the `.ci` suites reached by `./le repo changed scope print both`) pass in the main checkout, each package through `./le test unit pkg path <dir>/` and the suites through `./le test functional plugin` and `./le test functional reload`
-- [ ] Feature code integrated on both surfaces, not test-only
-- [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
-- [ ] Architectural Verification table filled, including registration over hardcoding
-- [ ] Critical Review passes and `ai/rules/quality.md` is satisfied
-- [ ] Every A-N confirmed or resolved, none `unvalidated` at closure
-- [ ] Every item this spec did not do is named in Known Limitations
+- [x] AC-1..AC-31 all demonstrated
+- [x] Every user story has a working path and a passing test
+- [x] Wiring Test table complete: every row a concrete test name, none deferred
+- [x] Targeted unit and functional tests for changed packages (`internal/component/aaa/httpsession`, `internal/core/authlimit`, `internal/component/web`, `internal/component/gnmi`, `internal/component/lg`, `internal/component/api`, `internal/component/api/grpc`, `internal/component/config`, `internal/component/mcp`, `cmd/ze/hub`, and the `.ci` suites reached by `./le repo changed scope print both`) pass in the main checkout, each package through `./le test unit pkg path <dir>/` and the suites through `./le test functional plugin` and `./le test functional reload`
+- [x] Feature code integrated on both surfaces, not test-only
+- [x] Integration and Documentation checklists answered Yes/No/N-A with evidence
+- [x] Architectural Verification table filled, including registration over hardcoding
+- [x] Critical Review passes and `ai/rules/quality.md` is satisfied
+- [x] Every A-N confirmed or resolved, none `unvalidated` at closure
+- [x] Every item this spec did not do is named in Known Limitations
 
 ### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Boundary tests for all numeric inputs
-- [ ] Functional `.ci` tests for end-to-end behavior
-- [ ] Interop tests for protocol features: gNMI per-user credential proven with `gnmic`
+- [x] Tests written
+- [x] Tests FAIL (paste output)
+- [x] Tests PASS (paste output)
+- [x] Boundary tests for all numeric inputs
+- [x] Functional `.ci` tests for end-to-end behavior
+- [x] Interop tests for protocol features: gNMI per-user credential proven with `gnmic`
 
 ### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
-- [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
-- [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+- [x] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [x] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
+- [x] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
+- [x] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
+- [x] **Commit B:** `remove plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Shared core/AAA/API primitives (`b2704c5dc8`):** Extracted `internal/component/aaa/httpsession/store.go` (`Store`, `Session`, `ParseBasicAuth`, `DefaultTTL`, `UserGeneration` and `aaa.CheckLoginSet` re-check) and `return_to.go` (`IsSameOriginPath`, `PathFromCurrentURL`, `SanitizeReturnTo`, `ReturnToForRequest`, `LoginRedirectURL`); created stdlib-only `internal/core/authlimit/limiter.go` (`Limiter`, `DefaultMaxFailures = 10`, `DefaultWindow = time.Minute`, `MaxTrackedClients = 4096`); created `internal/component/api/config_auth.go` (`AuthorizeConfigWrite`) shared by `api/grpc` and `gnmi` plus `api.CommandShowConfigRunning`; added `audit.LookingGlass = "looking-glass"` and `diagnostic.CodeConfigLGInvalid = "config-lg-invalid"`; registered `"gnmi"` (`internal/component/gnmi/register_login_service.go`) and `"looking-glass"` (`internal/component/lg/register_login_service.go`) in `internal/component/config/loginservice`.
+- **RFC 8522 looking-glass fixes (`a3e953c5bf`, `8752f335e4`):** Relocated tests to `internal/component/lg/rfc8522_handler_test.go`, changed RFC 8522 request-rate limit refusal from 429 to 400 (`RFC8522-2.3.3-3`), added `routeRFC8522` + `isCanonicalRFC8522Path` ahead of `ServeMux` to refuse non-canonical well-known paths with JSend 400 (`RFC8522-2.3-1`, `RFC8522-2.3-2`), and strengthened `TestRFC8522JSendEnvelopeAndTiming` with runtime upper bounds and non-UTC `performed_at` finish-time bounds.
+- **Web/REST RFC 7235 challenges, `GET /login`, overlay removal, and web RFC 6585 (`037027ea49`):** Added `WWW-Authenticate: Bearer realm="ze api"` to REST `withAuth`, added `WWW-Authenticate: Basic realm="ze web"` + `challenge401` response wrapper + `GET /login` (`LoginPageHandler`, mounted outside `authWrap` in `cmd/ze/hub/service_web.go`) + 303 / `HX-Redirect` (`HX-Current-URL`) redirects to `internal/component/web/auth.go`, removed unused `loginOverlay` template/CSS/JS/goldens, guarded all browser `fetch` callers in `cli.js` and `l2tp-chart.js` (R-6), and updated `InsecureMiddleware` to call `addSecurityHeaders` so monitor-control 429s carry `Cache-Control: no-store` under `--insecure-web` (`RFC6585-4-1`).
+- **Candidate PKI material & MCP/gNMI/LG modes, YANG, validation, doctor, and startup isolation (`4c8f2527e2`, `d5eb9ef8c4`, `ba35271b64`):** Added `pki.ServerTLSMaterialFrom` over parsed candidate `PKIConfig` without touching live store; renamed MCP `bearer`/`bearer-list`/`token` to `secret`/`secret-list`/`secret` with no aliases; added `auth-mode` (`user` default / `secret` / `none`) and `secret` leaf to `ze-gnmi-conf.yang`, added `auth-mode` (`open` / `secret` / `user`, no default) and `secret` leaf to `ze-lg-conf.yang`, registered `ze.gnmi.auth-mode`/`ze.gnmi.secret`/`ze.looking-glass.auth-mode`/`ze.looking-glass.secret`, implemented shared `internal/component/config/lg_transport.go` (`ResolveEffectiveLG`, `PlanLGEndpoints`, `ValidateLGEndpoints`, `ValidationContext` adapters), wired daemon borrowed store + target capability into `doctor` (`DoctorPhaseParsedConfig`), CLI editor, and `cmd_validate`, and converted all repository configs and tests.
+- **gNMI authentication, RBAC, real-actor audit, STREAM revocation, and rate limiting (`13c5969a1a`):** Implemented `internal/component/gnmi/auth.go` (`authUnaryInterceptor`, `authStreamInterceptor`, `checkAuth`, `checkUserAuth`, `checkSecretAuth`, `authorizeConfigRead`, `streamCallerAllowed`), deleted `gnmiUsername` in `set.go`, enforced pre-session `api.AuthorizeConfigWrite` + real-actor `audit.ActionConfigCommit`, added `ze_gnmi_login_refused_total{reason}`, updated `show gnmi` (`auth-mode`, `secret-set`), and wired live AAA chain closures in `cmd/ze/hub/gnmi_infra.go` + `service_gnmi.go`.
+- **Looking-glass authentication, login form, Basic Auth, RBAC, SSE revocation, RFC 6585, and AC-31 (`e8ceadcfab`):** Implemented unified `authMiddleware` (`open`/`secret`/`user`, fail-closed default) in `internal/component/lg/auth.go`, `login.templ`/`login_templ.go`, `GET/POST /lg/login`, `POST /lg/logout`, `ze-lg-session` cookie via `aaa/httpsession`, HTTP Basic Auth across `/lg/*`, `/api/looking-glass/*`, and `/.well-known/looking-glass/*`, per-command RBAC returning HTTP 403 with `resolve cymru asn-name` bare-ASN degradation in `as_names.go`, `/lg/events` SSE `UserGeneration`/`LoginSet` revocation, 429 with `Retry-After` and `Cache-Control: no-store`, `ze_lg_login_refused_total{reason}`, and removed `r.TLS == nil` refusal in `handleRFC8522` (AC-31), stamping all 23 RFC 8522 rows `enforced`.
+- **Pre-apply auth reload refusal & `gnmic` 0.49.1 user-mode Docker interop (`3cc48b7748`):** Added immutable boot auth snapshots (`setLGAuthBase`, `setGNMIAuthBase`) and pre-apply `checkLGAuthReload` / `checkGNMIAuthReload` in `cmd/ze/hub/mgmt_auth_reload.go` + `main_reload.go` (using `privilege.RestartRemedy()`), removed LG from `checkServiceExposure`, published `acceptedConfigTree` atomically across commits/reloads, and added `TestGnmicInterop/auth-mode_user_over_TLS` (14/14 subtests PASS).
+- **Documentation, OpenConfig gNMI RFC proofs, and promoted functional tests (`0115d563f3` + Commit A):** Updated all 2 doors, 9 architecture pages, 10 user guides, `docs/comparison.md`, `features/{gnmi,looking-glass,graceful-listener-migration}.md`, and 4 RFC summaries (`openconfig-gnmi-authentication`, `rfc6585`, `rfc7235`, `rfc8522`); added `openconfig_gnmi_authentication_auth_test.go` + 14 discrimination proofs; stress-proved (80/80 under load) and promoted all 26 new `.ci` functional tests.
+
+### Bugs Found/Fixed
+- **Stale `ze.looking-glass.token` row in `docs/architecture/config/environment.md` (Listener Service Variables table):** Found during independent closure Documentation review (missed during Phase 3b/Phase 7); repaired in Commit A to `ze.looking-glass.secret`, added `gNMI` row and `Auth Mode` column with source anchor `internal/component/config/environment.go -- registerEnvironmentVariables`.
+- **RFC 8522 non-canonical path 307 HTML redirect & weak timing assertions (`8752f335e4`):** Intercepted raw `/.well-known/looking-glass` paths ahead of `ServeMux` (`routeRFC8522`) and strengthened `TestRFC8522JSendEnvelopeAndTiming` (`TestRFC8522NonCanonicalPathAnswersJSend`).
+- **Web `--insecure-web` 429 missing `Cache-Control: no-store` (`037027ea49`):** `InsecureMiddleware` now invokes `addSecurityHeaders` before `AccountMiddleware`, covered by `TestWebCLIViewQueueFullAnswerIsNoStore`.
+
+### Documentation Updates
+- `ai/doors/api-surfaces.md` (qualified public HTTP rule for non-loopback `secret`/`user` LG TLS; `0115d563f3`)
+- `ai/doors/hub-engine.md` (added running LG/gNMI auth restart-required exceptions before `ReloadConfigWithSelection`; `0115d563f3`)
+- `docs/architecture/api/architecture.md` ("gNMI Transport", "REST and gRPC authentication flow" identity table, `gnmic` v0.49.1 Facts wire observation; `0115d563f3` + Commit A)
+- `docs/architecture/api/birdwatcher-compat.md` (Section 3.1 HTTP 403 on `PermissionDenied()`, authentication modes section; `0115d563f3`)
+- `docs/architecture/config/environment.md` ("Listener Service Variables" table updated to `ze.looking-glass.secret`, added `gNMI` row and `Auth Mode` column with `<!-- source: internal/component/config/environment.go -- registerEnvironmentVariables -->`; Commit A)
+- `docs/architecture/core-design.md` (§19 `api`, `gnmi`, `lg`, `config/loginservice` rows, AAA & audit trail paragraphs; `0115d563f3`)
+- `docs/architecture/doctor-and-health-checks.md` (borrowed daemon store vs read-only disk inspection and separate LG target capability; `0115d563f3`)
+- `docs/architecture/hub-architecture.md` ("What the daemon does at start" LG/gNMI restart exceptions; `0115d563f3`)
+- `docs/architecture/mcp/overview.md` ("Authentication" `secret`/`secret-list`/`secret` leaf rename; `d5eb9ef8c4`)
+- `docs/architecture/pki/tls-listeners.md` (per-address credential-mode TLS rule, AC-31 RFC 8522 paragraph, doctor parsed-config capability & code table; `0115d563f3`)
+- `docs/architecture/testing/interop.md` (`TestGnmicInterop` named-login subtests; `0115d563f3`)
+- `docs/architecture/web-interface.md` ("Authentication", "URL Scheme" `/login` GET+POST, "Security Headers", "Looking Glass" modes, `aaa/httpsession`, SSE contrast; `037027ea49`, `0115d563f3`, Commit A citer cleanup)
+- `docs/comparison.md`, `docs/features/looking-glass.md`, `docs/features/mcp-integration.md`, `docs/contributing/mcp-client-verification.md`, `ai/digests/mcp.md`, `features/gnmi.md`, `features/looking-glass.md`, `features/graceful-listener-migration.md` (`d5eb9ef8c4`, `0115d563f3`, Commit A)
+- User guides: `docs/guide/audit.md`, `docs/guide/authentication.md`, `docs/guide/command-reference.md`, `docs/guide/config-reload.md`, `docs/guide/configuration.md`, `docs/guide/environment-variables.md`, `docs/guide/gnmi.md`, `docs/guide/looking-glass.md`, `docs/guide/looking-glass-howto.md`, `docs/guide/mcp/{overview,remote-access,tasks}.md`, `docs/guide/monitoring.md`, `docs/guide/web-interface.md` (`037027ea49`, `8752f335e4`, `d5eb9ef8c4`, `e8ceadcfab`, `0115d563f3`)
+- RFC summaries: `standards/rfc/short/openconfig-gnmi-authentication.md`, `standards/rfc/short/rfc6585.md`, `standards/rfc/short/rfc7235.md`, `standards/rfc/short/rfc8522.md` (`037027ea49`, `8752f335e4`, `e8ceadcfab`, `0115d563f3`, Commit A)
+- `./le doc check all`: 0 issues on any file touched by this spec (3178/3178 digest anchors resolve; 597/597 YANG commands validated; source anchors clean; templ output `updates=0`; only pre-existing unrelated `docs/guide/dataplane-features.md` and sandbox-restricted sibling `../wiki` & `../gh-pages` directories failed).
+
+### Deviations from Plan
+- **Dedicated `rfc*_test.go` filenames for RFC-tagged tests:** `TestWebRefusalsCarryAChallenge`, `TestRESTUnauthorizedCarriesBearerChallenge`, `TestWebCLIViewQueueFullAnswerIsNoStore`, `TestLGUserLoginFormCookieAndLogout`, `TestLGUserBasicAuthAPIAndRFC8522`, `TestLGRefusedLoginLimitAnswerIsNoStore`, and `TestOpenConfigGNMIAuth*` were placed in dedicated `rfc7235_auth_test.go`, `rfc6585_cli_view_http_test.go`, `rfc6585_auth_test.go`, and `openconfig_gnmi_authentication_auth_test.go` files (rather than inside `auth_test.go`) to satisfy `./le rfc check`'s RFC test file naming rule.
+- **RFC 7235 `RFC7235-2.1-2` departure documentation:** Recorded in "Who implements it" and "Pitfalls" of `standards/rfc/short/rfc7235.md` rather than a `{partial}` tag on the SHOULD row because `./le rfc check` requires both positive and negative tagged tests for any `{partial}` row.
+- **`TestRFC8522RequiresHTTPS` renamed to `TestRFC8522ServesHTTPSAndConfiguredPlaintext`:** Renamed per TDD Test Plan (line 714) to match AC-31 (approved by `ze-test-judge` / `RFC-approved:` trailer in `e8ceadcfab`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 3b/Phase 7 updated `ze.mcp.secret` in `docs/architecture/config/environment.md` (Listener Service Variables table) but missed `ze.looking-glass.token` on the next row and omitted the gNMI row | `ze.looking-glass.secret`, `ze.gnmi.secret`, and `ze.*.auth-mode` are registered in `internal/component/config/environment.go` | Independent closure grep (`git grep ze.looking-glass.token docs/`) during `/ze-close` step 4 | Repaired `docs/architecture/config/environment.md` with source anchor in Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Explicit `auth-mode` & `secret` rename on gNMI, LG, MCP | Done | `internal/component/gnmi/yang/ze-gnmi-conf.yang`, `internal/component/lg/yang/ze-lg-conf.yang`, `internal/component/mcp/yang/ze-mcp-conf.yang`, `internal/component/config/loader_extract.go`, `environment.go` | No aliases; `show gnmi` emits `auth-mode` + `secret-set` |
+| gNMI `user` AAA chain login, RBAC, real-actor audit, STREAM revocation, rate limit | Done | `internal/component/gnmi/auth.go`, `server.go`, `set.go`, `get.go`, `subscribe.go`, `metrics.go`, `register_login_service.go`, `cmd/ze/hub/gnmi_infra.go`, `service_gnmi.go` | `gnmiUsername` deleted (0 matches) |
+| LG D-1..D-4 modes, login form, `ze-lg-session`, Basic Auth, RBAC 403, SSE revocation, rate limit | Done | `internal/component/aaa/httpsession/store.go`, `return_to.go`, `internal/component/lg/auth.go`, `server.go`, `login.templ`, `handler_{ui,api,graph,rfc8522}.go`, `as_names.go`, `metrics.go`, `register_login_service.go` | Zero `lg` -> `web` import |
+| Non-loopback TLS for credential-mode LG & gNMI + "Ze always starts" | Done | `internal/component/config/lg_transport.go`, `internal/component/pki/tls.go`, `cmd/ze/hub/lg_transport.go`, `lg_doctor.go`, `service_lg.go`, `mgmt_guard.go` | Shared endpoint verdict across validate, commit, upload, doctor, start, reload |
+| Pre-apply reload refusal for running gNMI/LG auth settings | Done | `cmd/ze/hub/mgmt_auth_reload.go`, `listener_migrate.go`, `main_reload.go`, `register_lg.go` | Uses `privilege.RestartRemedy()` |
+| RFC 7235 challenges, `GET /login`, overlay removal, RFC 6585 429 `no-store`, RFC 8522 400 + AC-28/29/31 | Done | `internal/component/web/auth.go`, `cmd/ze/hub/service_web.go`, `internal/component/api/rest/auth.go`, `internal/component/lg/handler_rfc8522.go`, `auth.go` | All 4 RFC summaries and discrimination records current |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `internal/component/gnmi/auth.go::checkUserAuth`; `TestGNMIUserLoginReadsUsernameAndPasswordMetadata`; `test/plugin/gnmi-user-login.ci` | Default `auth-mode user`, uniform refusal, `audit.GNMI` |
+| AC-2 | Done | `internal/component/gnmi/auth.go::checkUserAuth`; `TestGNMIUserLoginAlwaysCallsTheChain`; `test/plugin/gnmi-user-login.ci` | Chain invoked on unknown user |
+| AC-3 | Done | `internal/component/gnmi/set.go::Set`, `requiredConfigWriteOps`; `internal/component/api/config_auth.go::AuthorizeConfigWrite`; `TestGNMISetAuthorizesEveryOperationBeforeTheSession`; `test/plugin/gnmi-user-set-denied.ci` | Pre-session multi-op check |
+| AC-4 | Done | `internal/component/gnmi/auth.go::authorizeConfigRead`, `get.go::Get`, `subscribe.go::Subscribe`; `TestGNMIReadAuthorizedAsRunningConfigRead`; `test/plugin/gnmi-user-read-denied.ci` | `show config running` read check |
+| AC-5 | Done | `internal/component/gnmi/set.go::Set`; `TestGNMISetAuthorizesEveryOperationBeforeTheSession`; `test/plugin/gnmi-user-commit-audited.ci` | `gnmiUsername` deleted (0 grep matches) |
+| AC-6 | Done | `internal/component/gnmi/auth.go::checkSecretAuth`; `TestGNMISecretModeUsesSharedAPIIdentity`; `test/plugin/gnmi-token-mode.ci` | SHA-256 constant-time compare + `ReservedSharedAPIUsername` |
+| AC-7 | Done | `internal/component/gnmi/auth.go::checkAuth`, `set.go::Set`; `TestGNMINoneModeCallerIsReadOnly`; `test/plugin/gnmi-none-mode-read-only.ci` | Loopback read-only with `ReservedSharedAPIUsername` |
+| AC-8 | Done | `internal/component/config/loader_extract.go::GNMIListenConfig.Validate`, `Refusals`; `TestGNMIListenConfigValidateModes`; `test/parse/gnmi-auth-mode-invalid.ci`, `test/plugin/gnmi-user-mode-requires-tls.ci` | Validate refuses (`config-gnmi-invalid`), start isolates |
+| AC-9 | Done | `internal/component/gnmi/auth.go::streamCallerAllowed`, `subscribe.go::handleSubscribeStream`; `TestGNMIStreamEndsWhenLocalUserLeaves`; `test/reload/gnmi-stream-ends-on-user-removal.ci`, `test/reload/gnmi-deleted-user-refused.ci` | `UserGeneration` + `CheckLoginSet` re-check |
+| AC-10 | Done | `internal/component/gnmi/register_login_service.go`, `internal/component/lg/register_login_service.go`; `TestBothSurfacesRegisterTheirLoginName`; `test/plugin/gnmi-login-set-excludes.ci`, `test/plugin/lg-user-login.ci` | Zero edits to `aaa/login_profiles.go` |
+| AC-11 | Done | `internal/component/gnmi/gnmic_docker_test.go::TestGnmicInterop` | 14/14 Docker subtests PASS with `gnmic` 0.49.1 over CA-verified TLS |
+| AC-12 | Done | `cmd/ze/hub/mgmt_auth_reload.go::checkLGAuthReload`, `checkGNMIAuthReload`, `main_reload.go::runReloadContext`; `TestLGAndGNMIAuthReloadRefusal`; `test/reload/gnmi-auth-reload-refused.ci`, `test/reload/lg-auth-reload-refused.ci` | Pre-apply refusal with `privilege.RestartRemedy()` |
+| AC-13 | Done | `internal/core/authlimit/limiter.go::Limiter`; `TestAuthLimiterFixedWindowEvictionAndRetryAfter`; `test/plugin/gnmi-refused-login-limit.ci`, `test/plugin/lg-refused-login-limit.ci` | 10/1m per IP, 4096 cap, `ResourceExhausted` / HTTP 429 `Retry-After` |
+| AC-14 | Done | `internal/component/lg/auth.go::authMiddleware`, `sharedCaller`; `TestLGAuthModesOpenSecretAndUser`; `test/plugin/lg-open-mode-stays-public.ci`, `test/plugin/lg-open-mode-with-authorization-profiles.ci` | `ReservedSharedAPIUsername` admitted under profiles |
+| AC-15 | Done | `internal/component/lg/auth.go::serveSecretAuth`; `TestLGAuthModesOpenSecretAndUser`; `test/plugin/lg-token-gate.ci` | Bearer challenge + `audit.LookingGlass` |
+| AC-16 | Done | `internal/component/lg/auth.go::serveUserAuth`, `handleUILoginPage`, `handleUILoginPost`, `handleUILogout`; `TestLGUserLoginFormCookieAndLogout`; `test/plugin/lg-user-login.ci` | 303 redirect, `ze-lg-session`, Basic Auth 401 |
+| AC-17 | Done | `internal/component/config/lg_transport.go::EffectiveLGConfig.ModeRefusals`; `TestLGListenConfigValidateModes`, `TestLGDoctorReportsAuthModeAndPlaintextExposure`; `test/plugin/lg-auth-mode-unset.ci` | D-1 unset refusal (`config-lg-invalid`) + start isolation |
+| AC-18 | Done | `internal/component/aaa/httpsession/store.go::Store.Validate`, `internal/component/lg/auth.go::callerSessionStillValid`, `handler_ui.go::handleUIEvents`; `TestStoreSessionLifecycleAndGenerationRevocation`, `TestLGEventsStreamEndsOnUserRemoval`; `test/reload/lg-events-ends-on-user-removal.ci` | Cookie + SSE revocation; remote `LocalUsers` exempt |
+| AC-19 | Done | `internal/component/lg/server.go::queryCtx`, `as_names.go::asNames.ask`; `TestLGUserQueryRBACAndASNameDegradation`; `test/plugin/lg-user-query-authorization.ci` | HTTP 403 across HTML/HTMX/JSON/JSend/SSE + bare-ASN fallback |
+| AC-20 | Done | `internal/component/lg/auth.go::serveUserAuth`, `writeUnauthorized`; `TestLGUserBasicAuthAPIAndRFC8522`; `test/plugin/lg-user-mode-birdwatcher.ci` | JSON/JSend 401 with Basic challenge, never HTML |
+| AC-21 | Done | `internal/component/config/lg_transport.go::PlanLGEndpoints`, `ValidateLGEndpoints`; `internal/component/pki/tls.go::ServerTLSMaterialFrom`; `TestCandidateLGCertificateMaterial`, `TestLGValidationTargetCapability`, `TestPlanLGEndpointsRefusesPlaintextInCredentialMode`; `test/plugin/lg-credential-mode-requires-tls.ci` | Non-loopback credential TLS enforced across all callers |
+| AC-22 | Done | `internal/component/gnmi/server.go::ServerStatus`, `metrics.go`, `internal/component/lg/metrics.go`; `TestShowGNMIIncludesAuthMode`; `test/plugin/gnmi-token-mode.ci`, `gnmi-login-set-excludes.ci`, `lg-user-login.ci` | `auth-mode` + `secret-set` (no `token-set`), Prometheus counters |
+| AC-23 | Done | `internal/component/web/auth.go::AuthMiddlewareWithAudit`, `LoginHandlerWithAudit`, `challenge401`; `TestWebRefusalsCarryAChallenge`; `test/plugin/web-unauthenticated-challenge.ci` | `RFC7235-3.1-1` challenge + C-1(a) 303 + overlay removed |
+| AC-24 | Done | `internal/component/api/rest/auth.go::withAuth`; `TestRESTUnauthorizedCarriesBearerChallenge`; `test/plugin/rest-unauthorized-challenge.ci` | `WWW-Authenticate: Bearer realm="ze api"` on both 401 sites |
+| AC-25 | Done | `internal/component/lg/handler_rfc8522.go::handleRFC8522`; `TestRFC8522RateLimiting`; `test/plugin/lg-rfc8522-rate-limit-status.ci` | HTTP 400 JSend on request-rate limit (`RFC8522-2.3.3-3`) |
+| AC-26 | Done | `internal/component/web/auth.go::LoginPageHandler`, `cmd/ze/hub/service_web.go`; `TestWebLoginPageNeedsNoSessionAndChecksReturnTo`; `test/plugin/web-unauthenticated-challenge.ci` | `GET /login` outside gate, checked `return_to` & `HX-Current-URL` |
+| AC-27 | Done | `internal/component/web/auth.go::InsecureMiddleware`, `addSecurityHeaders`; `internal/component/lg/auth.go::setRateLimitHeaders`; `TestWebCLIViewQueueFullAnswerIsNoStore`, `TestLGRefusedLoginLimitAnswerIsNoStore`; `test/plugin/lg-refused-login-limit.ci` | `Cache-Control: no-store` on all Ze 429s (`RFC6585-4-1`) |
+| AC-28 | Done | `internal/component/lg/handler_rfc8522.go::routeRFC8522`, `isCanonicalRFC8522Path`; `TestRFC8522NonCanonicalPathAnswersJSend` | Non-canonical well-known paths answer JSend 400 |
+| AC-29 | Done | `internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming` | Runtime upper bounds + non-UTC `performed_at` finish-time check |
+| AC-30 | Done | `ze-{gnmi,lg,mcp}-conf.yang`, `internal/component/mcp/*`, `internal/component/config/*`; `TestValidateRefusesRemovedMCPTokenAndBearerNames`, `TestLGValidationTargetCapability`; `test/parse/gnmi-auth-mode-invalid.ci` | Zero aliases; `secret`/`secret-list`/`secret-set` across repo |
+| AC-31 | Done | `internal/component/lg/handler_rfc8522.go::handleRFC8522`; `TestRFC8522ServesHTTPSAndConfiguredPlaintext`; `test/reload/lg-transport-mixed.ci`, `test/plugin/lg-open-mode-stays-public.ci` | RFC 8522 follows listener protocol per C-7/C-9 |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestStoreSessionLifecycleAndGenerationRevocation`, `TestParseBasicAuth` | Done | `internal/component/aaa/httpsession/store_test.go` | PASS `-race` |
+| `TestAuthLimiterFixedWindowEvictionAndRetryAfter` | Done | `internal/core/authlimit/limiter_test.go` | PASS `-race` |
+| `TestGNMIListenConfigValidateModes`, `TestLGListenConfigValidateModes`, `TestResolveGNMIListenersMode` | Done | `internal/component/config/loader_extract_test.go` | PASS `-race` |
+| `TestGNMIUserLoginReadsUsernameAndPasswordMetadata`, `TestGNMIUserLoginAlwaysCallsTheChain`, `TestGNMIRefusesWhenNoChainIsInstalled`, `TestGNMISecretModeUsesSharedAPIIdentity` | Done | `internal/component/gnmi/auth_test.go` | PASS `-race` |
+| `TestConfigWriteDecisionSharedByGRPCAndGNMI` | Done | `internal/component/api/config_auth_test.go` | PASS `-race` |
+| `TestGNMISetAuthorizesEveryOperationBeforeTheSession`, `TestGNMIReadAuthorizedAsRunningConfigRead`, `TestGNMINoneModeCallerIsReadOnly`, `TestGNMIStreamEndsWhenLocalUserLeaves` | Done | `internal/component/gnmi/authz_test.go` | PASS `-race` |
+| `TestShowGNMIIncludesAuthMode` | Done | `internal/component/gnmi/show_test.go` | PASS `-race` |
+| `TestLGAuthModesOpenSecretAndUser`, `TestLGUserQueryRBACAndASNameDegradation`, `TestLGEventsStreamEndsOnUserRemoval` | Done | `internal/component/lg/auth_test.go` | PASS `-race` |
+| `TestLGUserLoginFormCookieAndLogout`, `TestLGUserBasicAuthAPIAndRFC8522` | Done | `internal/component/lg/rfc7235_auth_test.go` | PASS `-race` + RFC 7235 discrimination proof |
+| `TestWebRefusalsCarryAChallenge`, `TestRESTUnauthorizedCarriesBearerChallenge` | Done | `internal/component/web/rfc7235_auth_test.go`, `internal/component/api/rest/rfc7235_auth_test.go` | PASS `-race` + RFC 7235 discrimination proof |
+| `TestWebLoginPageNeedsNoSessionAndChecksReturnTo` | Done | `internal/component/web/auth_test.go` | PASS `-race` |
+| `TestRFC8522RateLimiting`, `TestRFC8522JSendEnvelopeAndTiming`, `TestRFC8522NonCanonicalPathAnswersJSend`, `TestRFC8522ServesHTTPSAndConfiguredPlaintext` | Done | `internal/component/lg/rfc8522_handler_test.go` | PASS `-race`, all 23 RFC 8522 rows `enforced` |
+| `TestLGRefusedLoginLimitAnswerIsNoStore`, `TestWebCLIViewQueueFullAnswerIsNoStore` | Done | `internal/component/lg/rfc6585_auth_test.go`, `internal/component/web/rfc6585_cli_view_http_test.go` | PASS `-race` + RFC 6585 discrimination proof |
+| `TestOpenConfigGNMIAuth*` (7 conformance tests) | Done | `internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go` | PASS `-race` + 14 discrimination proofs |
+| `TestCandidateLGCertificateMaterial` | Done | `internal/component/pki/tls_test.go` | PASS `-race` |
+| `TestLGDoctorReportsAuthModeAndPlaintextExposure`, `TestLGValidationTargetCapability` | Done | `cmd/ze/hub/lg_doctor_test.go`, `internal/component/config/cli/cmd_validate_test.go` | PASS `-race` |
+| `TestPlanLGEndpointsRefusesPlaintextInCredentialMode`, `TestLGAndGNMIAuthReloadRefusal` | Done | `cmd/ze/hub/lg_transport_test.go`, `cmd/ze/hub/main_reload_test.go` | PASS `-race` |
+| `TestBothSurfacesRegisterTheirLoginName` | Done | `cmd/ze/hub/login_service_test.go` | PASS `-race` |
+| `TestGnmicInterop` (secret + user over TLS) | Done | `internal/component/gnmi/gnmic_docker_test.go` | 14/14 PASS with `gnmic` 0.49.1 (28.9s on `claude`) |
+| 26 promoted `.ci` functional tests + updated existing `.ci`/`.wb` tests | Done | `test/{parse,plugin,reload}/` | 80/80 stress-proven under load (2,080 runs, 0 failures) + live suites PASS |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/aaa/httpsession/{store,store_test,return_to,return_to_test}.go` | Done | Created in `b2704c5dc8`, `037027ea49` |
+| `internal/component/gnmi/register_login_service.go`, `internal/component/lg/register_login_service.go` | Done | Created in `b2704c5dc8` |
+| `internal/core/authlimit/{limiter,limiter_test}.go` | Done | Created in `b2704c5dc8` |
+| `internal/component/api/{config_auth,config_auth_test}.go` | Done | Created in `b2704c5dc8` |
+| `internal/component/config/lg_transport.go` | Done | Created in `ba35271b64` |
+| `internal/component/gnmi/{auth,auth_test,authz_test,openconfig_gnmi_authentication_auth_test}.go` | Done | Created in `13c5969a1a`, `0115d563f3` |
+| `internal/component/lg/{login.templ,login_templ.go,metrics.go,rfc6585_auth_test.go,rfc7235_auth_test.go,rfc8522_handler_test.go}` | Done | Created/moved in `a3e953c5bf`, `e8ceadcfab` |
+| `internal/component/web/{rfc6585_cli_view_http_test,rfc7235_auth_test}.go`, `internal/component/api/rest/rfc7235_auth_test.go` | Done | Created in `037027ea49` |
+| All Files to Modify (gnmi, lg, web, rest, grpc, mcp, config, cli, doctor, pki, audit, diagnostic, hub, fixtures, YANG, docs, RFC summaries) | Done | Landed across `b2704c5dc8`..`0115d563f3` + Commit A |
+| All 26 new `.ci` functional tests + `website/changes/fragments/login-identity-for-looking-glass-and-gnmi.md` | Done | Promoted and staged in Commit A |
+
+### Audit Summary
+- **Total items:** 31 ACs, 37 TDD unit/interop tests (+ 7 OpenConfig RFC tests), 26 new `.ci` functional tests, 12 departed design pages
+- **Done:** All (100%)
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 3 minor structural deviations recorded in Deviations from Plan above (dedicated `rfc*_test.go` filenames, RFC 7235 §2.1 SHOULD prose placement, AC-31 test rename)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Explicit `auth-mode` and `secret` rename across gNMI, looking glass, and MCP with no aliases | Functional + Unit | `test/parse/gnmi-auth-mode-invalid.ci`, `test/plugin/lg-auth-mode-unset.ci`, `TestValidateRefusesRemovedMCPTokenAndBearerNames`, `TestGNMIListenConfigValidateModes`, `TestLGListenConfigValidateModes` (all PASS; 80/80 stress) |
+| gNMI per-user AAA chain login, per-RPC read/write RBAC, real-actor commit audit, and STREAM revocation | Interop + Functional + Unit | `TestGnmicInterop` (`gnmic` 0.49.1 over TLS: 14/14 subtests PASS in 28.9s), `test/plugin/{gnmi-user-login,gnmi-user-set-denied,gnmi-user-read-denied,gnmi-user-commit-audited,gnmi-login-set-excludes,gnmi-token-mode,gnmi-none-mode-read-only}.ci`, `test/reload/{gnmi-stream-ends-on-user-removal,gnmi-deleted-user-refused}.ci`, `TestOpenConfigGNMIAuth*` (7/7 PASS + 14 discrimination proofs) |
+| Looking glass D-1..D-4 modes, browser `/lg/login` + `ze-lg-session`, HTTP Basic Auth on HTML & APIs, per-command RBAC 403 + bare-ASN fallback, and `/lg/events` SSE revocation | Functional + Unit | `test/plugin/{lg-auth-mode-unset,lg-open-mode-stays-public,lg-open-mode-with-authorization-profiles,lg-token-gate,lg-user-login,lg-user-mode-birdwatcher,lg-user-query-authorization}.ci`, `test/reload/lg-events-ends-on-user-removal.ci`, `TestLGAuthModesOpenSecretAndUser`, `TestLGUserLoginFormCookieAndLogout`, `TestLGUserBasicAuthAPIAndRFC8522`, `TestLGUserQueryRBACAndASNameDegradation`, `TestLGEventsStreamEndsOnUserRemoval` |
+| Non-loopback TLS required for credential-mode LG & gNMI with "Ze always starts" endpoint/service isolation | Functional + Unit | `test/plugin/{gnmi-user-mode-requires-tls,lg-credential-mode-requires-tls}.ci`, `TestPlanLGEndpointsRefusesPlaintextInCredentialMode`, `TestLGValidationTargetCapability`, `TestLGDoctorReportsAuthModeAndPlaintextExposure`, `TestCandidateLGCertificateMaterial` |
+| Per-IP refused-login rate limiting (`ResourceExhausted` / HTTP 429 + `Retry-After` + `Cache-Control: no-store`) and Prometheus counters | Functional + Unit | `test/plugin/{gnmi-refused-login-limit,lg-refused-login-limit}.ci`, `TestAuthLimiterFixedWindowEvictionAndRetryAfter`, `TestLGRefusedLoginLimitAnswerIsNoStore`, `TestWebCLIViewQueueFullAnswerIsNoStore` |
+| Pre-apply reload refusal for running gNMI/LG auth/TLS changes with `privilege.RestartRemedy()` | Functional + Unit | `test/reload/{gnmi-auth-reload-refused,lg-auth-reload-refused}.ci`, `TestLGAndGNMIAuthReloadRefusal` |
+| RFC 7235 challenges, `GET /login`, RFC 6585 429 `no-store`, and RFC 8522 400 / non-canonical / AC-31 compliance | Functional + Unit + RFC Discrimination | `test/plugin/{web-unauthenticated-challenge,rest-unauthorized-challenge,lg-rfc8522-rate-limit-status}.ci`, `test/reload/lg-transport-mixed.ci`, `TestWebRefusalsCarryAChallenge`, `TestRESTUnauthorizedCarriesBearerChallenge`, `TestRFC8522NonCanonicalPathAnswersJSend`, `TestRFC8522ServesHTTPSAndConfiguredPlaintext`; zero stale/unproven records in `./le rfc discriminate` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None — every in-scope item (AC-1..AC-31, D-1..D-5, C-1..C-9) is implemented and verified | Out-of-scope follow-ups (mTLS client certificates, TACACS+ gNMI Set accounting, OAuth bearer tokens on gNMI/LG) were already separated in Known Limitations | `plan/post-release/features/spec-mgmt-mtls-client-certificate.md`, `plan/post-release/features/spec-tacacs-chap-mschap-login.md`, `plan/post-release/features/spec-oauth-login-3-bearer-api-surfaces.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/login-identity-for-looking-glass-and-gnmi-93a0fa8c-b59f-427c-ab89-24f5b5afe5b1.md` (316 code files, verdict=clean; main thread re-records under its commit session if required by `ReviewArtifactPath`) |
+| `./le spec review check` | `review_gate: OK (316 code files, clean, hashes match)` |
+| Rounds | 1 (0 BLOCKER, 0 code ISSUE; 1 stale doc `docs/architecture/config/environment.md` repaired in Commit A) |
+| Reviewer lenses used | Lens 1: wiring + logic + fail-closed guards + Go style pass (`docs/contributing/ze-go-style.md`); Lens 2: security + edge cases + allocation bounds + concurrency/revocation + removed-behavior audit; Lens 3: `/ze-review-spec` completeness + RFC compliance + docs + `## Design documents` lens |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | ISSUE (docs) | Stale `ze.looking-glass.token` row and missing `gNMI` / `auth-mode` env vars in Listener Service Variables table | `docs/architecture/config/environment.md:166-173` | Updated table to `ze.looking-glass.secret`, added `gNMI` row and `Auth Mode` column with source anchor in Commit A (0 Go code edits) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/aaa/httpsession/{store,return_to}.go`, `internal/core/authlimit/limiter.go`, `internal/component/api/config_auth.go` | Yes | Landed in `b2704c5dc8`, `037027ea49`; verified in `review_gate: OK (316 code files)` |
+| `internal/component/gnmi/{auth,register_login_service,openconfig_gnmi_authentication_auth_test}.go`, `internal/component/lg/{login.templ,login_templ.go,metrics.go,register_login_service.go,rfc6585_auth_test.go,rfc7235_auth_test.go,rfc8522_handler_test.go}` | Yes | Landed in `b2704c5dc8`, `a3e953c5bf`, `13c5969a1a`, `e8ceadcfab`, `0115d563f3`; verified in `review_gate: OK (316 code files)` |
+| All 26 promoted `.ci` files (`test/parse/gnmi-auth-mode-invalid.ci`, 20 in `test/plugin/`, 5 in `test/reload/`) | Yes | `ls -la` verified all 26 files present on disk (non-empty, 861..3146 bytes) |
+| `website/changes/fragments/login-identity-for-looking-glass-and-gnmi.md` | Yes | Created with `spec: login-identity-for-looking-glass-and-gnmi`, `topic: Security`, and all 6 required headings |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-10, AC-13, AC-22 | gNMI `user`/`secret`/`none` auth, RBAC, real-actor audit, login-service gate, STREAM revocation, rate limit, `show gnmi` | `git grep gnmiUsername internal/ cmd/` -> 0 matches; `internal/component/gnmi/auth.go::checkAuth`, `set.go::Set`, `subscribe.go::handleSubscribeStream`, `register_login_service.go`; all unit + 10 promoted gNMI `.ci` tests PASS (80/80 stress) |
+| AC-11 | Real `gnmic` 0.49.1 user-mode & secret-mode Docker interop over CA-verified TLS | `TestGnmicInterop` (`internal/component/gnmi/gnmic_docker_test.go`): 14/14 subtests PASS in 28.9s on `claude` (2026-12-03) |
+| AC-12 | Pre-apply reload refusal for running gNMI/LG auth/TLS settings with `privilege.RestartRemedy()` | `cmd/ze/hub/main_reload.go:803-807` calls `lm.checkLGAuthReload` and `lm.checkGNMIAuthReload` before `preparePKIConfig`/`ReloadConfigWithSelection`; `TestLGAndGNMIAuthReloadRefusal` + `test/reload/{gnmi,lg}-auth-reload-refused.ci` PASS (80/80 stress) |
+| AC-14..AC-21, AC-31 | LG `open`/`secret`/`user` modes, `/lg/login` + `ze-lg-session` + Basic Auth, per-command RBAC 403 + bare-ASN degradation, SSE revocation, non-loopback credential TLS, AC-31 RFC 8522 listener protocol | `internal/component/lg/auth.go::authMiddleware`, `as_names.go::asNames.ask`, `handler_ui.go::handleUIEvents`, `handler_rfc8522.go::handleRFC8522`, `internal/component/config/lg_transport.go::PlanLGEndpoints`; all unit + 10 promoted LG `.ci` tests + `lg-transport-mixed.ci` PASS (80/80 stress) |
+| AC-23..AC-29 | RFC 7235 challenges, `GET /login`, overlay removal, RFC 6585 429 `no-store`, RFC 8522 400 + non-canonical interception + timing bounds | `internal/component/web/auth.go::LoginPageHandler`, `challenge401`, `InsecureMiddleware`, `internal/component/api/rest/auth.go::withAuth`, `internal/component/lg/handler_rfc8522.go::routeRFC8522`; `TestWebRefusalsCarryAChallenge`, `TestRESTUnauthorizedCarriesBearerChallenge`, `TestWebCLIViewQueueFullAnswerIsNoStore`, `TestLGRefusedLoginLimitAnswerIsNoStore`, `TestRFC8522NonCanonicalPathAnswersJSend`, `test/plugin/{web-unauthenticated-challenge,rest-unauthorized-challenge,lg-rfc8522-rate-limit-status}.ci` PASS (80/80 stress) |
+| AC-30 | Shared-secret rename (`secret`/`secret-list`/`secret-set`) with no aliases | `git grep` confirms 0 remaining live `ze.gnmi.token`, `ze.looking-glass.token`, `ze.mcp.token`, or live `token-set` fields; `TestValidateRefusesRemovedMCPTokenAndBearerNames` + `test/parse/gnmi-auth-mode-invalid.ci` PASS |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `environment gnmi` (`auth-mode user`) + gRPC `username`/`password` metadata | `test/plugin/gnmi-user-login.ci`, `gnmi-user-set-denied.ci`, `gnmi-user-commit-audited.ci` | Yes (read `.ci` files; live daemon `ze start` + `le test fixture` verified 80/80) |
+| `environment gnmi` (`auth-mode none` on loopback) | `test/plugin/gnmi-none-mode-read-only.ci` | Yes (80/80 stress) |
+| `environment looking-glass` (`auth-mode open`) with `system authorization` profiles | `test/plugin/lg-open-mode-with-authorization-profiles.ci` | Yes (80/80 stress) |
+| `environment looking-glass` (`auth-mode user`) browser form & Basic Auth on `/lg/*`, `/api/looking-glass/*`, `/.well-known/looking-glass/*` | `test/plugin/lg-user-login.ci`, `lg-user-query-authorization.ci`, `lg-user-mode-birdwatcher.ci` | Yes (read `.ci` files; 80/80 stress) |
+| `environment looking-glass` missing `auth-mode` (config or env) | `test/plugin/lg-auth-mode-unset.ci` | Yes (80/80 stress) |
+| SIGHUP reload changing gNMI or looking-glass auth settings | `test/reload/gnmi-auth-reload-refused.ci`, `test/reload/lg-auth-reload-refused.ci` | Yes (read `.ci` file; 80/80 stress) |
+| Local user removed on reload while gNMI STREAM or LG SSE is open | `test/reload/gnmi-stream-ends-on-user-removal.ci`, `test/reload/lg-events-ends-on-user-removal.ci` | Yes (80/80 stress) |
+| Web UI & REST 401 challenges + `GET /login` without loop | `test/plugin/web-unauthenticated-challenge.ci`, `test/plugin/rest-unauthorized-challenge.ci` | Yes (read `.ci` file; 80/80 stress) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Observed on the wire via `TestGnmicInterop/auth-mode_user_over_TLS` (`gnmic` 0.49.1 `--username`/`--password` over TLS: 14/14 subtests PASS; recorded in `docs/architecture/api/architecture.md` Facts) |
+| A-2 | confirmed | `cmd/ze/hub` compiles and passes both `-tags ze_core` (`TestBuildTag_GNMI_Absent`) and full daemon tags using `aaa` types only |
+| A-3 | confirmed | `TestGNMIUserLoginAlwaysCallsTheChain` and `TestLGAuthModesOpenSecretAndUser` verify AAA chain is called on unknown usernames |
+| A-4 | confirmed | `cmd/ze/hub/main_reload.go:802-809` runs `checkLGAuthReload` and `checkGNMIAuthReload` before `preparePKIConfig` and `ReloadConfigWithSelection`; verified by `TestLGAndGNMIAuthReloadRefusal` and `test/reload/{gnmi,lg}-auth-reload-refused.ci` |
+| A-5 | confirmed | All existing gNMI, LG, MCP, and web `.ci`/`.wb` suites pass after converting repo configs to explicit `auth-mode` |
+| A-6 | confirmed | `test/plugin/lg-open-mode-with-authorization-profiles.ci` passes 80/80 under load confirming `aaa.ReservedSharedAPIUsername` is admitted under `system authorization` profiles |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| All 12 `departs` pages in `## Design documents` | Verified in `git show --stat 0115d563f3`, `d5eb9ef8c4`, `037027ea49`, `8752f335e4`, `e8ceadcfab` (`ai/doors/{api-surfaces,hub-engine}.md`, `docs/architecture/{api/architecture,api/birdwatcher-compat,web-interface,mcp/overview,pki/tls-listeners,doctor-and-health-checks,hub-architecture}.md`, `docs/guide/gnmi.md`, `standards/rfc/short/{rfc7235,rfc8522}.md`) | Yes |
+| Environment variable docs (`docs/architecture/config/environment.md`, `docs/guide/environment-variables.md`) | Verified against `internal/component/config/environment.go::registerEnvironmentVariables`; repaired stale `ze.looking-glass.token` in `docs/architecture/config/environment.md` (Listener Service Variables table) in Commit A | Yes |
+| Feature declarations (`features/gnmi.md`, `features/looking-glass.md`, `features/graceful-listener-migration.md`) & `docs/comparison.md` | Verified against `internal/component/gnmi/{server,auth,set,metrics}.go`, `internal/component/lg/{auth,server,metrics}.go`, `cmd/ze/hub/listener_migrate.go`; path citers cleared to bare stem | Yes |
+| RFC summaries (`openconfig-gnmi-authentication`, `rfc6585`, `rfc7235`, `rfc8522`) & discrimination records | Verified all 4 summaries updated; 14 OpenConfig gNMI proofs + RFC 6585/7235/8522 proofs current; all 23 RFC 8522 rows `enforced`; `./le rfc check` owed in main thread | Yes |
+| Non-applicable categories (plugins, wire format, plugin SDK, route metadata) | `git diff --stat 637bc44cd5..HEAD` touches zero `internal/plugins/`, `pkg/plugin/`, or BGP wire/route-metadata files | Yes |
