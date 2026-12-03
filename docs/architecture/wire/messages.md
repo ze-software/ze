@@ -335,8 +335,10 @@ first metric without copying the attribute.
 
 `wireu.WireUpdate` exposes a callback-only `SentOrigin` view for a successfully
 buffered outgoing UPDATE. It is not a BGP wire attribute. The Session owns the
-view; the event producer copies the source-incarnation/local-origin scalars
-before the callback returns. Received ADD-PATH provenance uses an optional
+view; the event producer copies the source-incarnation, local-origin, and
+send-scoped provenance scalars (`ConfigStatic`, `NextHopSelf`, and `Selected`
+from the final writer's installed path record) onto `types.RawMessage` before
+the callback returns. Received ADD-PATH provenance uses an optional
 event-owned family/announcement-ordinal sidecar, preserving identifier zero
 independently of destination framing. `Snapshot` does not retain the borrowed
 view. Internal forwarding creates no generic metadata map for this receipt;

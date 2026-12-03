@@ -2,11 +2,13 @@ package update
 
 import (
 	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
@@ -523,4 +525,45 @@ func TestHandleUpdateHex_MixedAddDel(t *testing.T) {
 	// Both announce and withdraw should be called
 	require.Len(t, reactor.announcedBatches, 1)
 	require.Len(t, reactor.withdrawnBatches, 1)
+}
+
+// TestFormatAnnounceCommandHexNhopSelfRoundTrip verifies that
+// bgp.FormatAnnounceCommand on the update hex branch round-trips through
+// ParseUpdateWire / parseWireNhopSection preserving NextHop.IsSelf().
+//
+// VALIDATES: AC-6 — FormatAnnounceCommand -> parseWireNhopSection preserves
+// next-hop self intent for hex-encoded routes and keeps explicit IPs explicit.
+// PREVENTS: refeed-local dropping next-hop self on wire-format routes.
+func TestFormatAnnounceCommandHexNhopSelfRoundTrip(t *testing.T) {
+	selfRoute := &bgp.Route{
+		Family:   family.IPv6Unicast,
+		Prefix:   "2001:db8:1::/48",
+		NextHop:  "self",
+		RawAttrs: "40010100",
+	}
+	cmdSelf := bgp.FormatAnnounceCommand(selfRoute)
+	tokensSelf := strings.Fields(cmdSelf)
+	require.GreaterOrEqual(t, len(tokensSelf), 3)
+	require.Equal(t, []string{"update", "hex"}, tokensSelf[:2])
+
+	parsedSelf, err := ParseUpdateWire(tokensSelf[2:], plugin.WireEncodingHex)
+	require.NoError(t, err)
+	require.Len(t, parsedSelf.Groups, 1)
+	assert.True(t, parsedSelf.Groups[0].NextHop.IsSelf(), "nhop set self must round-trip as NextHopSelf")
+
+	explicitRoute := &bgp.Route{
+		Family:   family.IPv4Unicast,
+		Prefix:   "10.0.0.0/24",
+		NextHop:  "10.0.0.1",
+		RawAttrs: "40010100",
+	}
+	cmdExplicit := bgp.FormatAnnounceCommand(explicitRoute)
+	tokensExplicit := strings.Fields(cmdExplicit)
+	require.Equal(t, []string{"update", "hex"}, tokensExplicit[:2])
+
+	parsedExplicit, err := ParseUpdateWire(tokensExplicit[2:], plugin.WireEncodingHex)
+	require.NoError(t, err)
+	require.Len(t, parsedExplicit.Groups, 1)
+	assert.True(t, parsedExplicit.Groups[0].NextHop.IsExplicit())
+	assert.Equal(t, netip.MustParseAddr("10.0.0.1"), parsedExplicit.Groups[0].NextHop.Addr)
 }

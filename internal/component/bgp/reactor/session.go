@@ -460,6 +460,10 @@ type Session struct {
 	// until the Established callback starts it and for a peer with no reactor.
 	recovery    atomic.Pointer[recoveryWorker]
 	sentForward *fwdItem
+	// sentConfigStatic and sentNextHopSelf are send-scoped attribution booleans
+	// carried into wireu.SentOrigin under writeMu without allocating a metadata map.
+	sentConfigStatic bool
+	sentNextHopSelf  bool
 	// gateGeneration is the export generation of the facts the writer's own gate ran
 	// (Peer.egressGate), for the write it is judging. Guarded by writeMu; zero outside
 	// a write that ran the gate.

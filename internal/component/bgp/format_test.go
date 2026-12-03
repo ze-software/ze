@@ -209,3 +209,31 @@ func TestAddPathIdentifierZeroIsAnIdentifier(t *testing.T) {
 	raw := &Route{Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", RawNLRI: "000000001800a0000", AddPath: true}
 	assert.Contains(t, FormatWithdrawCommand(raw), "update hex nlri ipv4/unicast addpath del")
 }
+
+// TestFormatAnnounceCommand_HexNhopSelfAndExplicit verifies that update hex
+// formatting preserves next-hop self intent via "nhop set self" while keeping
+// explicit IP addresses hex-encoded.
+//
+// VALIDATES: AC-6 — FormatAnnounceCommand emits "nhop set self" on the update
+// hex branch when route.NextHop == "self", and leaves explicit IP hex intact.
+// PREVENTS: refeed-local dropping "self" on hex-encoded routes because
+// netip.ParseAddr("self") fails.
+func TestFormatAnnounceCommand_HexNhopSelfAndExplicit(t *testing.T) {
+	selfRoute := &Route{
+		Family:   family.IPv6Unicast,
+		Prefix:   "2001:db8:1::/48",
+		NextHop:  "self",
+		RawAttrs: "40010100",
+	}
+	cmdSelf := FormatAnnounceCommand(selfRoute)
+	assert.Contains(t, cmdSelf, "update hex attr set 40010100 nhop set self nlri ipv6/unicast add ")
+
+	explicitRoute := &Route{
+		Family:   family.IPv4Unicast,
+		Prefix:   "10.0.0.0/24",
+		NextHop:  "10.0.0.1",
+		RawAttrs: "40010100",
+	}
+	cmdExplicit := FormatAnnounceCommand(explicitRoute)
+	assert.Equal(t, "update hex attr set 40010100 nhop set 0a000001 nlri ipv4/unicast add 180a0000", cmdExplicit)
+}

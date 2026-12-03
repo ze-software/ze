@@ -69,6 +69,7 @@ type adjOutWrite struct {
 	policyEpoch   uint64
 	sourceReceipt uint64
 	sourceSet     bool
+	selected      bool
 	pathSources   []wireu.SentPathSource
 	raw           bool
 	ordinals      map[family.Family]uint32
@@ -212,6 +213,7 @@ func (w *adjOutWrite) release() {
 	w.source, w.pathSources = nil, nil
 	w.selectedRepeat = nil
 	w.sourceSet = false
+	w.selected = false
 	w.policyEpoch = 0
 	w.sourceReceipt = 0
 	w.announcedRoutes, w.withdrawnRoutes = 0, 0

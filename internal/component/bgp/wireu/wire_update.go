@@ -361,7 +361,12 @@ type SentOrigin struct {
 	SourceReceipt      uint64
 	SourceConnectionID uint64
 	Local              bool
-	Paths              []SentPathSource
+	// ConfigStatic, NextHopSelf and Selected are send-scoped receipt booleans
+	// populated under writeMu without allocating a generic metadata map.
+	ConfigStatic bool
+	NextHopSelf  bool
+	Selected     bool
+	Paths        []SentPathSource
 	// PrePolicyRail, PrePolicyASN4 and PrePolicyAttributes name the export
 	// input of this write: the producer that judged it, the AS_PATH width and
 	// the whole path-attribute section export policy read (MP attributes

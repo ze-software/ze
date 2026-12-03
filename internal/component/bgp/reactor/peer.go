@@ -535,12 +535,6 @@ type Peer struct {
 	// on the session (Session.sendingInitialRoutes, Session.initialSyncEOROwed).
 	establishedSession atomic.Pointer[Session]
 
-	// sendingConfigStatic is true while sendInitialRoutes sends config-originated
-	// static routes. notifyMessageReceiver tags sent events with config-static meta
-	// so the RIB retains them for refresh but skips peer-up replay: the current
-	// configuration sends them on every reconnection.
-	sendingConfigStatic atomic.Bool
-
 	// initialSyncEOR records, per family, that THIS session's automatic
 	// End-of-RIB is claimed: written, or queued to be. Ze sends one automatic
 	// marker per family per session (its own rule; RFC 4724 has no such
@@ -1909,20 +1903,28 @@ func (p *Peer) linkLocalOnlyNextHopPermitted(fam family.Family) bool {
 // asks for -- "If, after completing these procedures, there are no IPv6 next hop
 // addresses included in the next hop, the BGP route MUST not be advertised to
 // its peer" -- and each caller already logs the skip.
+// resolveNextHop resolves nh against session and fam.
 // The caller binds self to the session that will write the UPDATE.
 // Queued operations retain the policy, so reconnecting cannot replay an old
 // connection's resolved address as though it were an explicit next hop.
 func (p *Peer) resolveNextHop(session *Session, nh bgptypes.RouteNextHop, fam family.Family) (netip.Addr, error) {
-	var addr netip.Addr
+	addr, _, err := p.resolveNextHopIntent(session, nh, fam)
+	return addr, err
+}
+
+// resolveNextHopIntent resolves nh against session and fam, and also reports
+// whether the resolved origination intent was next-hop self (either explicitly
+// requested via NextHopSelf or selected by NextHopDefault).
+func (p *Peer) resolveNextHopIntent(session *Session, nh bgptypes.RouteNextHop, fam family.Family) (addr netip.Addr, self bool, err error) {
 	switch nh.Policy {
 	case bgptypes.NextHopDefault:
 		p.mu.RLock()
-		chosen, err := defaultOriginationNextHop(p.settings, nh.Addr)
+		chosen, chosenErr := defaultOriginationNextHop(p.settings, nh.Addr)
 		p.mu.RUnlock()
-		if err != nil {
-			return netip.Addr{}, err
+		if chosenErr != nil {
+			return netip.Addr{}, false, chosenErr
 		}
-		return p.resolveNextHop(session, chosen, fam)
+		return p.resolveNextHopIntent(session, chosen, fam)
 	case bgptypes.NextHopExplicit:
 		// An invalid explicit address is left to the wire builder, which refuses
 		// it (errAnnounceNextHopUnencodable). No builder knows the negotiated
@@ -1935,26 +1937,27 @@ func (p *Peer) resolveNextHop(session *Session, nh bgptypes.RouteNextHop, fam fa
 		// relevant AFI/SAFI pair."
 		// RFC 8950 Section 3: the gate covers only the families it extends.
 		if rfc8950Family(fam) && addr.Is6() && !p.canUseNextHopFor(addr, fam) {
-			return netip.Addr{}, p.nextHopIncompatible(session, addr, fam)
+			return netip.Addr{}, false, p.nextHopIncompatible(session, addr, fam)
 		}
 	case bgptypes.NextHopSelf:
+		self = true
 		addr = connectedLocalAddress(session)
 		if !addr.IsValid() {
-			return netip.Addr{}, ErrNextHopSelfNoLocal
+			return netip.Addr{}, false, ErrNextHopSelfNoLocal
 		}
 		if !p.canUseNextHopFor(addr, fam) {
-			return netip.Addr{}, p.nextHopIncompatible(session, addr, fam)
+			return netip.Addr{}, false, p.nextHopIncompatible(session, addr, fam)
 		}
 	case bgptypes.NextHopUnset:
-		return netip.Addr{}, ErrNextHopUnset
+		return netip.Addr{}, false, ErrNextHopUnset
 	default:
 		// API-supplied policies form an open set; unknown values remain unset errors.
-		return netip.Addr{}, ErrNextHopUnset
+		return netip.Addr{}, false, ErrNextHopUnset
 	}
 	if p.linkLocalOnlyNextHopRefused(addr, fam) {
-		return netip.Addr{}, ErrNextHopLinkLocalOnly
+		return netip.Addr{}, false, ErrNextHopLinkLocalOnly
 	}
-	return addr, nil
+	return addr, self, nil
 }
 
 // defaultOriginationNextHop chooses the policy for a locally originated route.

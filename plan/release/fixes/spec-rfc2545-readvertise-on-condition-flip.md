@@ -2,15 +2,15 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Priority | P1 |
 | Subsystem | bgp |
 | Release reason | Honor the explicit owner requirement to reconcile next hops after interface condition changes. |
 | Scope | protocol |
 | Depends | spec-command-failure-declarations |
-| Phase | ready |
+| Phase | 1/5 |
 | Handoff | - |
-| Updated | 2026-11-30 |
+| Updated | 2026-12-03 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 

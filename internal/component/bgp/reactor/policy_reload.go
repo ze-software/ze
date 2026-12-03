@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
+	"github.com/ze-software/ze/internal/component/bgp/message"
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -89,14 +91,16 @@ func (p *Peer) reconcileExportFinalKinds(changed exportFinalKinds) error {
 		p.staticMu.Lock()
 		if p.staticWire.session == session {
 			p.staticWire.routes = nil
+			p.staticWire.nextHops = nil
 		}
 		p.staticMu.Unlock()
 		p.deliverStaticRouteDelta(p.staticRoutes())
 		if negotiated := p.negotiated.Load(); negotiated != nil {
-			previous := p.sendingConfigStatic.Swap(true)
 			p.sendDefaultOriginateRoutes(session, negotiated)
-			p.sendPluginRoutesVia(session, session.SendUpdate)
-			p.sendingConfigStatic.Store(previous)
+			p.sendPluginRoutesVia(session, func(update *message.Update) error {
+				owner := fwdItem{peer: p, session: session, originated: true, configStatic: true}
+				return session.sendUpdateCounted(ctx, update, nil, bgptypes.ReplayNone, &owner, (*Session).writeUpdate)
+			})
 		}
 	}
 	if ordinarySelected {

@@ -158,27 +158,20 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 		routes := p.staticRoutes()
 		peerLogger().Debug("sendInitialRoutes sending static routes", "peer", addr, "count", len(routes))
 
-		// Mark static config routes so the RIB plugin skips ribOut storage.
-		// These routes are always re-sent from config on reconnection; storing
-		// them in ribOut would cause duplicates (config + replay).
-		// Uses atomic flag checked by notifyMessageReceiver to tag sent events.
-		p.sendingConfigStatic.Store(true)
-
-		sent := p.sendStaticRoutes(session, routes, p.settings.GroupUpdates, maxMsgSize, prefixSIDAllowed)
-		p.staticWire = staticWireSet{session: session, routes: sent}
+		// Configured static routes carry send-scoped configStatic provenance so
+		// the RIB retains them for refresh while skipping peer-up replay (config
+		// re-sends them on every reconnection).
+		sent, sentNH := p.sendStaticRoutesWithNextHops(session, routes, p.settings.GroupUpdates, maxMsgSize, prefixSIDAllowed)
+		p.staticWire = staticWireSet{session: session, routes: sent, nextHops: sentNH}
 		p.configuredRecipeEpoch.Add(1)
 	}()
 
 	// Send default routes for families with default-originate enabled.
 	// RFC 4271: default route is 0.0.0.0/0 (IPv4) or ::/0 (IPv6).
-	// Sent after static routes but still under config-static marker.
+	// Each default-originate send carries send-scoped configStatic provenance.
 	if len(p.settings.DefaultOriginate) > 0 {
 		p.sendDefaultOriginateRoutes(session, nc)
 	}
-
-	// Clear the config-static marker before opQueue drain so plugin-injected
-	// routes remain eligible for the RIB's peer-up replay.
-	p.sendingConfigStatic.Store(false)
 
 	// Hold the End-of-RIB until every plugin that registers this peer on the
 	// peer-up event has processed it, so "End-of-RIB sent" means "this peer is
@@ -268,9 +261,10 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 			// Send route, splitting if needed, on this sync's own session.
 			fam := op.Route.NLRI().Family()
 			nextHop := op.Route.NextHop()
+			nextHopSelf := false
 			if fam.NeedsNextHop() {
 				var err error
-				nextHop, err = p.resolveQueuedNextHop(session, op, fam)
+				nextHop, nextHopSelf, err = p.resolveQueuedNextHop(session, op, fam)
 				if err != nil {
 					p.recordRefusal(routeNextHopFailed, 1, refusalDetail{fix: staticNextHopFix})
 					routesLogger().Warn("queued next-hop resolution failed", "code", codeDoctorBGPRouteNotSent, "peer", addr, "error", err)
@@ -286,7 +280,8 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 			update := buildRIBRouteUpdateWithRedirect(attrHandle.Buf, op.Route, nextHop, p.settings.LocalAS, p.settings.IsIBGP(), p.asn4(), addPath, p.settings.FlowSpecRedirectNextHop)
 			p.mu.Unlock()
 			queueLocked = false
-			sendErr := session.sendUpdateWithSplit(context.Background(), update, opMaxMsgSize, addPath, op.Replay)
+			owner := fwdItem{peer: p, session: session, originated: true, nextHopSelf: nextHopSelf}
+			sendErr := session.sendUpdateOwnedWithSplit(context.Background(), update, opMaxMsgSize, addPath, op.Replay, &owner, (*Session).writeUpdate)
 			putBuildBuf(attrHandle)
 			if sendErr != nil {
 				p.recordOriginRefusal(sendErr, 1, routeWriteFailed)
@@ -611,9 +606,10 @@ func (p *Peer) drainAndCloseQueueGate(session *Session, addr string, opMaxMsgSiz
 			}
 			fam := op.Route.NLRI().Family()
 			nextHop := op.Route.NextHop()
+			nextHopSelf := false
 			if fam.NeedsNextHop() {
 				var err error
-				nextHop, err = p.resolveQueuedNextHop(session, op, fam)
+				nextHop, nextHopSelf, err = p.resolveQueuedNextHop(session, op, fam)
 				if err != nil {
 					p.recordRefusal(routeNextHopFailed, 1, refusalDetail{fix: staticNextHopFix})
 					routesLogger().Warn("queued next-hop resolution failed", "code", codeDoctorBGPRouteNotSent, "peer", addr, "error", err)
@@ -629,7 +625,8 @@ func (p *Peer) drainAndCloseQueueGate(session *Session, addr string, opMaxMsgSiz
 			update := buildRIBRouteUpdateWithRedirect(attrHandle.Buf, op.Route, nextHop, p.settings.LocalAS, p.settings.IsIBGP(), p.asn4(), addPath, p.settings.FlowSpecRedirectNextHop)
 			p.mu.Unlock()
 			queueLocked = false
-			sendErr := session.sendUpdateWithSplit(context.Background(), update, opMaxMsgSize, addPath, op.Replay)
+			owner := fwdItem{peer: p, session: session, originated: true, nextHopSelf: nextHopSelf}
+			sendErr := session.sendUpdateOwnedWithSplit(context.Background(), update, opMaxMsgSize, addPath, op.Replay, &owner, (*Session).writeUpdate)
 			putBuildBuf(attrHandle)
 			if sendErr != nil {
 				p.recordOriginRefusal(sendErr, 1, routeWriteFailed)
@@ -1272,16 +1269,25 @@ func defaultRouteForAFI(afi family.AFI, hint netip.Addr) (prefix netip.Prefix, n
 // Every route is resolved for and written on session, the caller's, never on
 // the session the peer holds by then.
 func (p *Peer) sendDefaultOriginateRoutes(session *Session, nc *NegotiatedCapabilities) {
-	p.sendDefaultOriginateRoutesWithMode(context.Background(), session, nc, false)
+	p.sendDefaultOriginateRoutesWithMode(context.Background(), session, nc, false, family.Family{})
+}
+
+// sendDefaultOriginateRoutesForFamily sends default routes restricted to
+// filterFamily (or all configured families when filterFamily is zero).
+// Used by the condition-flip static pass so only the affected family re-emits.
+func (p *Peer) sendDefaultOriginateRoutesForFamily(ctx context.Context, session *Session, nc *NegotiatedCapabilities, filterFamily family.Family) {
+	p.sendDefaultOriginateRoutesWithMode(ctx, session, nc, false, filterFamily)
 }
 
 // sendDefaultOriginateRoutesWithMode evaluates and advertises configured
-// default-originate routes on session. When reconcile is true, each route is
-// tagged for post-commit export reconciliation so genuine policy denial (or a
-// clean default-originate filter rejection) withdraws a previously advertised
-// local default route, unchanged advertisements are suppressed, and fail-closed
-// filter errors preserve existing advertisements.
-func (p *Peer) sendDefaultOriginateRoutesWithMode(ctx context.Context, session *Session, nc *NegotiatedCapabilities, reconcile bool) {
+// default-originate routes on session, carrying send-scoped configStatic
+// provenance on every write. When filterFamily is non-zero, only that family is
+// evaluated. When reconcile is true, each route is tagged for post-commit export
+// reconciliation so genuine policy denial (or a clean default-originate filter
+// rejection) withdraws a previously advertised local default route, unchanged
+// advertisements are suppressed, and fail-closed filter errors preserve existing
+// advertisements.
+func (p *Peer) sendDefaultOriginateRoutesWithMode(ctx context.Context, session *Session, nc *NegotiatedCapabilities, reconcile bool, filterFamily family.Family) {
 	addr := p.settings.Address.String()
 	refused := func(familyKey, cause string) {
 		session.recordDefaultOriginate(familyKey, defaultOriginateRefusal(p.settings, familyKey, "", cause))
@@ -1297,8 +1303,14 @@ func (p *Peer) sendDefaultOriginateRoutesWithMode(ctx context.Context, session *
 
 		fam, ok := family.LookupFamily(familyKey)
 		if !ok {
+			if filterFamily != (family.Family{}) {
+				continue
+			}
 			refused(familyKey, "the address family is unknown")
 			routesLogger().Debug("default-originate: unknown family", "peer", addr, "family", familyKey)
+			continue
+		}
+		if filterFamily != (family.Family{}) && fam != filterFamily {
 			continue
 		}
 
@@ -1321,7 +1333,7 @@ func (p *Peer) sendDefaultOriginateRoutesWithMode(ctx context.Context, session *
 		}
 		// RFC 8950 Section 4 and draft-ietf-idr-linklocal-capability Section 2:
 		// default routes use the same negotiated permission as static routes.
-		resolvedNextHop, err := p.resolveNextHop(session, nextHopPolicy, fam)
+		resolvedNextHop, nextHopSelf, err := p.resolveNextHopIntent(session, nextHopPolicy, fam)
 		if err != nil {
 			refused(familyKey, err.Error())
 			p.warnDefaultOriginateRefused(familyKey, defaultPrefix, nextHop, err)
@@ -1369,6 +1381,8 @@ func (p *Peer) sendDefaultOriginateRoutesWithMode(ctx context.Context, session *
 						peer:                p,
 						session:             session,
 						originated:          true,
+						configStatic:        true,
+						nextHopSelf:         nextHopSelf,
 						ownRouteWithdrawal:  true,
 						reconcileConfigured: true,
 					}
@@ -1390,17 +1404,16 @@ func (p *Peer) sendDefaultOriginateRoutesWithMode(ctx context.Context, session *
 			}
 		}
 		var sent updateSendCounts
-		var owner *fwdItem
-		if reconcile {
-			owner = &fwdItem{
-				peer:                p,
-				session:             session,
-				originated:          true,
-				ownRouteWithdrawal:  true,
-				reconcileConfigured: true,
-			}
+		owner := fwdItem{
+			peer:                p,
+			session:             session,
+			originated:          true,
+			configStatic:        true,
+			nextHopSelf:         nextHopSelf,
+			ownRouteWithdrawal:  reconcile,
+			reconcileConfigured: reconcile,
 		}
-		err = session.sendUpdateCounted(ctx, update, &sent, bgptypes.ReplayNone, owner, (*Session).writeUpdate)
+		err = session.sendUpdateCounted(ctx, update, &sent, bgptypes.ReplayNone, &owner, (*Session).writeUpdate)
 		message.PutUpdateBuilder(ub)
 		if err != nil {
 			refused(familyKey, err.Error())
@@ -1637,19 +1650,19 @@ func queuedNextHopPolicy(op peerOp) bgptypes.RouteNextHop {
 // resolveQueuedNextHop is called with p.mu held by either queue drain. Select
 // default policy from that protected configuration before entering the common
 // explicit/self resolver, so it never acquires p.mu again under the drain lock.
-func (p *Peer) resolveQueuedNextHop(session *Session, op peerOp, fam family.Family) (netip.Addr, error) {
+func (p *Peer) resolveQueuedNextHop(session *Session, op peerOp, fam family.Family) (netip.Addr, bool, error) {
 	policy := queuedNextHopPolicy(op)
 	if policy.Policy == bgptypes.NextHopDefault {
 		// RFC 4271 Section 5.1.3: select the default origination next hop.
 		chosen, err := defaultOriginationNextHop(p.settings, policy.Addr)
 		if err != nil {
-			return netip.Addr{}, err
+			return netip.Addr{}, false, err
 		}
 		policy = chosen
 	}
 	// RFC 4271 Section 5.1.3 and RFC 8950 Section 4: resolve the selected
 	// address using this session's next-hop capabilities.
-	return p.resolveNextHop(session, policy, fam)
+	return p.resolveNextHopIntent(session, policy, fam)
 }
 
 // configuredDefaultRecipeForKey verifies whether default-originate is still

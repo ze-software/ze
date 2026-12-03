@@ -79,8 +79,13 @@ separate mechanism.
 **Tracking is a generic `tag <key> <value>` annotation.** `track <name>` and
 `label <name>` were rejected. The plugin API already carries `Meta map[string]any`
 end to end, so a `tag.` prefix inside `Meta` gives cross-path tracking with no
-new RPC field. The `config-static` key is the only other `Meta` consumer, so the
-prefix cannot collide with it.
+new RPC field. `config-static` is no longer a `Meta` key: configured origin,
+next-hop-self intent, and the per-path selected marker travel as typed scalar
+fields of the sent receipt (`ConfigStatic`, `NextHopSelf`, `Selected` on
+`wireu.SentOrigin` and `types.RawMessage`), and the full JSON formatter emits
+their reserved `route-meta` keys (`config-static`, `next-hop-self`, `selected`)
+from those typed fields while skipping same-named entries in `Meta`. None of
+those keys begins with `tag.`, so the prefix cannot collide with them.
 
 **The registry owns in-memory tag and lifetime tracking around the announce
 call.** The reactor's separate current-origin issuer owns only admitted native

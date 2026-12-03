@@ -267,13 +267,13 @@ func isRouteScopedSendError(err error) bool {
 		errors.Is(err, message.ErrUnicastNextHopUnusable)
 }
 
-// sendBodyWithSplit reconstructs a *message.Update from a flat UPDATE body
+// sendBodyOwnedWithSplit reconstructs a *message.Update from a flat UPDATE body
 // (RFC 4271 Section 4.3: withdrawn-length + withdrawn + attr-length + attrs +
-// NLRI) and sends it with message splitting. Used by the LLGR stale-readvertise
-// path, which applies attribute modifications on the flat body (buildModifiedPayload)
-// and then needs the same size-aware split send as the batch announce rail. The
-// section slices are copied because the caller's flat body is pooled/transient.
-func (session *Session) sendBodyWithSplit(ctx context.Context, body []byte, maxSize int, addPath bool, replay bgptypes.ReplayKind) error {
+// NLRI) and sends it with message splitting and an explicit writer owner
+// (e.g. send-scoped configStatic attribution for configured static withdrawals).
+// The section slices are copied because the caller's flat body is
+// pooled/transient.
+func (session *Session) sendBodyOwnedWithSplit(ctx context.Context, body []byte, maxSize int, addPath bool, replay bgptypes.ReplayKind, owner *fwdItem) error {
 	sec, err := wire.ParseUpdateSections(body)
 	if err != nil {
 		return fmt.Errorf("parse modified update body: %w", err)
@@ -283,7 +283,7 @@ func (session *Session) sendBodyWithSplit(ctx context.Context, body []byte, maxS
 		PathAttributes:  append([]byte(nil), sec.Attrs(body)...),
 		NLRI:            append([]byte(nil), sec.NLRI(body)...),
 	}
-	return session.sendUpdateWithSplit(ctx, u, maxSize, addPath, replay)
+	return session.sendUpdateOwnedWithSplit(ctx, u, maxSize, addPath, replay, owner, (*Session).writeUpdate)
 }
 
 // pauseReading pauses reading from this peer's session.

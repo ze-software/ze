@@ -226,6 +226,9 @@ func (w *adjOutWrite) recordNLRI(raw []byte) bool {
 	} else if item == nil || item.authority != adjOutExpected {
 		w.table.setSelected(key, entry, selectedOutput{})
 	}
+	if entry.selection.owner.Done() != nil {
+		w.selected = true
+	}
 	if _, contested := w.contested[key]; contested {
 		entry.contested = true
 	}
@@ -235,13 +238,24 @@ func (w *adjOutWrite) recordNLRI(raw []byte) bool {
 		// not overridden by it: it decides an owed key itself.
 		w.table.removeOwed(key, w.table.owed[key])
 	}
-	if w.session.sentForward == nil || w.session.sentForward.authority != adjOutExpected {
-		if !metaReplayKind(w.session.sentMeta).IsReplay() || entry.revision == 0 {
+	isReplay := metaReplayKind(w.session.sentMeta).IsReplay()
+	switch {
+	case w.session.sentForward == nil || w.session.sentForward.authority != adjOutExpected:
+		// Non-Expected writes advance the revision unless they are replays of an
+		// already-numbered slot (initial replay overwrites below with its own token).
+		if !isReplay || entry.revision == 0 {
 			entry.revision = w.session.sentReceipt.MessageID()
 		}
-	} else if entry.revision == 0 {
-		// A re-installed released receipt keeps the revision its owner
-		// names, so the owner's later exact removal still matches it.
+	case !isReplay:
+		// A same-session Expected write that is not a replay (such as refeed-local
+		// rebuilding a direct row on a condition flip) keeps the slot's owner and
+		// advances its revision to this write's own receipt, so the RIB's row and
+		// the path record stay aligned.
+		entry.revision = w.session.sentReceipt.MessageID()
+	case entry.revision == 0:
+		// A replay re-installing a released receipt keeps the revision its owner
+		// names, so the owner's later exact removal still matches it; every other
+		// Expected replay preserves the slot's existing nonzero revision.
 		entry.revision = w.session.sentForward.expectedMessage
 	}
 	if item := w.session.sentForward; item != nil && item.authority == adjOutInitial {

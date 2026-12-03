@@ -145,6 +145,10 @@ type fwdItem struct {
 	// through the peer's export chain, so the worker writes it through
 	// writeUpdate, which runs that chain, and not writeUpdatePreFiltered.
 	originated bool
+	// configStatic and nextHopSelf carry send-scoped attribution into
+	// Session.sentConfigStatic and Session.sentNextHopSelf under writeMu.
+	configStatic bool
+	nextHopSelf  bool
 	// endOfRIB marks an End-of-RIB marker queued behind this destination's
 	// forwards (reactor_api_forward.go, AnnounceEOR). Its one update is the
 	// marker, and the worker meters or hands back its claim once the batch
@@ -389,6 +393,8 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 		session.sentAIGPRevision = 0
 		session.sentAIGPCostWithheld = false
 		session.sentForward = nil
+		session.sentConfigStatic = false
+		session.sentNextHopSelf = false
 		session.commitAIGPWrites(false)
 	}()
 
@@ -455,6 +461,8 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 			session.sentSourcePeerStr = item.sourcePeerStr
 			session.sentSourceMessageID = item.sourceMessageID
 			session.sentForward = item
+			session.sentConfigStatic = item.configStatic
+			session.sentNextHopSelf = item.nextHopSelf
 			item.writeBody = 0
 			// RFC 4271 Section 9.1.3: admit source removals before output or
 			// EOR. An active RIB owner may settle the wire decision later.

@@ -877,7 +877,7 @@ func appendFullFromResult(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMes
 	// event carries what the ingress steps decided (docs/architecture/meta/README.md,
 	// Key Registry). A value of a type appendRouteMetaValue cannot write drops its
 	// key: only a Ze defect puts one there, never external input.
-	hasMeta := len(msg.Meta) > 0 || msg.SourcePeerStr != "" || msg.SourceOwner != 0 || msg.SourceConnectionID != 0 || msg.SourceLocal || len(msg.SentPathSources) != 0
+	hasMeta := len(msg.Meta) > 0 || msg.SourcePeerStr != "" || msg.SourceOwner != 0 || msg.SourceConnectionID != 0 || msg.SourceLocal || msg.ConfigStatic || msg.NextHopSelf || msg.Selected || len(msg.SentPathSources) != 0
 	if hasMeta {
 		buf = append(buf, `,"route-meta":{`...)
 		first := true
@@ -928,6 +928,27 @@ func appendFullFromResult(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMes
 			buf = append(buf, `"source-local":true`...)
 			first = false
 		}
+		if msg.ConfigStatic {
+			if !first {
+				buf = append(buf, ',')
+			}
+			buf = append(buf, `"config-static":true`...)
+			first = false
+		}
+		if msg.NextHopSelf {
+			if !first {
+				buf = append(buf, ',')
+			}
+			buf = append(buf, `"next-hop-self":true`...)
+			first = false
+		}
+		if msg.Selected {
+			if !first {
+				buf = append(buf, ',')
+			}
+			buf = append(buf, `"selected":true`...)
+			first = false
+		}
 		if len(msg.SentPathSources) != 0 {
 			if !first {
 				buf = append(buf, ',')
@@ -952,6 +973,7 @@ func appendFullFromResult(buf []byte, peer *plugin.PeerInfo, msg bgptypes.RawMes
 			switch k {
 			case "source-peer", "source-message-id", "source-id",
 				bgptypes.SourceConnectionMeta, bgptypes.SourceOwnerMeta, bgptypes.SourceLocalMeta, bgptypes.SentPathSourcesMeta,
+				bgptypes.ConfigStaticMeta, bgptypes.NextHopSelfMeta, bgptypes.SelectedMeta,
 				"replay-transition", "replay-prior-receipt", "undrained-attributes":
 				continue // Transport provenance cannot be replaced by route policy.
 			}

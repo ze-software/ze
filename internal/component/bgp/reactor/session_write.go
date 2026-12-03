@@ -1208,6 +1208,9 @@ func (s *Session) writeUpdateBodyWithDrain(body []byte, raw bool, mode drainWrit
 		}
 		s.sentOrigin = wireu.SentOrigin{
 			Local:              ownership.sourceSet && ownership.source == nil,
+			ConfigStatic:       s.sentConfigStatic,
+			NextHopSelf:        s.sentNextHopSelf,
+			Selected:           ownership.selected,
 			Paths:              ownership.pathSources,
 			ReplayTransition:   s.activeReplayTransition(),
 			ReplayPriorReceipt: s.activeReplayPriorReceipt(),
@@ -1446,7 +1449,18 @@ func (s *Session) sendUpdateCounted(ctx context.Context, update *message.Update,
 	}
 	defer s.releaseWrites()
 	s.sentForward = owner
-	defer func() { s.sentForward = nil }()
+	if owner != nil {
+		s.sentConfigStatic = owner.configStatic
+		s.sentNextHopSelf = owner.nextHopSelf
+	} else {
+		s.sentConfigStatic = false
+		s.sentNextHopSelf = false
+	}
+	defer func() {
+		s.sentForward = nil
+		s.sentConfigStatic = false
+		s.sentNextHopSelf = false
+	}()
 
 	// Connection installation and clearing both hold writeMu. Reading it here
 	// avoids acquiring mu while the write lock is held or waiting behind close.

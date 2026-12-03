@@ -115,6 +115,8 @@ func fwdBucketMerge(items []fwdItem, maxBodySize int) []fwdItem {
 			items[j].sourcePolicyEpoch == items[i].sourcePolicyEpoch &&
 			items[j].sourceReceipt == items[i].sourceReceipt &&
 			items[j].exportGeneration == items[i].exportGeneration &&
+			items[j].configStatic == items[i].configStatic &&
+			items[j].nextHopSelf == items[i].nextHopSelf &&
 			parsed[j].parts.attrHash == parsed[i].parts.attrHash &&
 			bytes.Equal(parsed[j].parts.attrs, parsed[i].parts.attrs) {
 			j++

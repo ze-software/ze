@@ -176,6 +176,9 @@ type announceTarget struct {
 	// unowned stale batch (Stale > 0, SentOwnerMessage == 0, InitialReplay == 0),
 	// including non-opted peers that clear Stale before running full export policy.
 	forbidWithdrawals bool
+	// nextHopSelf records whether this target resolved its next hop from
+	// next-hop self intent (explicit NextHopSelf or NextHopDefault selecting self).
+	nextHopSelf bool
 }
 
 // nlriUnitLen is how many NLRIs of one batch a single UPDATE carries toward one
@@ -321,7 +324,7 @@ func (target announceTarget) sendBatchUpdate(ctx context.Context, update *messag
 // originated ownership or waive initial-replay admission.
 func (target announceTarget) initBatchOwner(ctx context.Context, owner *fwdItem, batch *bgptypes.NLRIBatch) error {
 	_, retirement := plugin.OriginRetirementFromContext(ctx)
-	*owner = fwdItem{peer: target.peer, session: target.session, originated: true, reconcile: batch.Reconcile, exportGeneration: target.exportGeneration, registryRetirement: retirement, forbidWithdrawals: target.forbidWithdrawals, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
+	*owner = fwdItem{peer: target.peer, session: target.session, originated: true, nextHopSelf: target.nextHopSelf || batch.NextHop.IsSelf(), reconcile: batch.Reconcile, exportGeneration: target.exportGeneration, registryRetirement: retirement, forbidWithdrawals: target.forbidWithdrawals, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
 	if batch.SentOwnerMessage != 0 {
 		owner.authority = adjOutExpected
 		owner.expectedMessage = batch.SentOwnerMessage
@@ -792,7 +795,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
 		var nextHop netip.Addr
 		if _, hasRawMP, _ := replayInputMPNextHop(&peerBatch); !hasRawMP {
 			var nhErr error
-			nextHop, nhErr = peer.resolveNextHop(target.session, peerBatch.NextHop, peerBatch.Family)
+			nextHop, target.nextHopSelf, nhErr = peer.resolveNextHopIntent(target.session, peerBatch.NextHop, peerBatch.Family)
 			if nhErr != nil && peerBatch.Family.NeedsNextHop() {
 				peer.recordRefusal(routeNextHopFailed, len(peerBatch.NLRIs), refusalDetail{fix: staticNextHopFix})
 				routesLogger().Debug("next-hop resolution failed", "peer", peer.Settings().Address, "error", nhErr)
@@ -863,13 +866,14 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
 				peerBatch.NextHop = replayInputNextHop(&peerBatch)
 				peerBatch.Wire = replayInputWire(&peerBatch)
 				if !hasRawMP {
-					nh, nhErr := peer.resolveNextHop(target.session, peerBatch.NextHop, peerBatch.Family)
+					nh, self, nhErr := peer.resolveNextHopIntent(target.session, peerBatch.NextHop, peerBatch.Family)
 					if nhErr != nil && peerBatch.Family.NeedsNextHop() {
 						peer.recordRefusal(routeNextHopFailed, len(peerBatch.NLRIs), refusalDetail{fix: staticNextHopFix})
 						lastErr = retainAnnounceError(lastErr, nhErr)
 						continue
 					}
 					nextHop = nh
+					target.nextHopSelf = self
 				}
 				partial = true
 			}
@@ -1181,7 +1185,7 @@ func (target announceTarget) queueBehindForwards(expectedMessage, sourcePolicyEp
 		s := message.GetSplitter()
 		defer message.PutSplitter(s)
 		return s.Split(update, maxMsgSize, func(family.Family) bool { return addPath }, func(chunk *message.Update) error {
-			item := fwdItem{updates: []*message.Update{chunk}, peer: target.peer, session: target.session, originated: true, reconcile: reconcile, registryRetirement: retirement, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
+			item := fwdItem{updates: []*message.Update{chunk}, peer: target.peer, session: target.session, originated: true, nextHopSelf: target.nextHopSelf, reconcile: reconcile, registryRetirement: retirement, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
 			if expectedMessage != 0 {
 				item.authority = adjOutExpected
 				item.expectedMessage = expectedMessage

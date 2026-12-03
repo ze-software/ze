@@ -457,7 +457,15 @@ A `sent` UPDATE produced by a refresh policy transition also carries two writer-
 | `replay-prior-receipt` | with `replay-transition`, when the prior sent receipt S is nonzero | numeric `uint64` message ID of the replaced/withdrawn receipt S, decoded losslessly in `bgp.ParseEvent` via `json.RawMessage` + `strconv.ParseUint` (exact for values above 2^53 such as `9007199254740993`) |
 
 The structured transport carries the same writer-owned fields as `RawMessage.ReplayTransition` and `RawMessage.ReplayPriorReceipt` (`internal/component/bgp/types/rawmessage.go`), and `bgp.ParseEvent` also decodes `bgp.route-meta.source-message-id` losslessly into `Event.SourceMessageID` (`uint64`) without rounding through `float64`.
-<!-- source: internal/component/bgp/format/text_update.go -- appendReplayTransitionJSON -->
+
+A `sent` UPDATE under `format=full` also carries three reserved boolean provenance keys inside `bgp.route-meta`, formatted directly from typed fields on `types.RawMessage` (`ConfigStatic`, `NextHopSelf`, `Selected`) and omitted when `false` (matching `source-local`). Same-named entries in `msg.Meta` are skipped at the formatter boundary so route policy cannot spoof them:
+
+| Key in `bgp.route-meta` | Present | Meaning |
+|-------------------------|---------|---------|
+| `config-static` | `true` when the send originated from static config, default-originate, or restoration plugin routes | Send-scoped configured-origin provenance (omitted when `false`) |
+| `next-hop-self` | `true` when origination resolved the next hop from next-hop-self intent | Preserves `self` intent separately from the emitted IP address (omitted when `false`) |
+| `selected` | `true` when the final writer's installed path record carries selected output authority | Distinguishes dispatcher-written selected paths from direct rows per path (omitted when `false`) |
+<!-- source: internal/component/bgp/format/text_update.go -- appendFullFromResult, appendReplayTransitionJSON -->
 <!-- source: internal/component/bgp/event.go -- parseRawFields, parseRouteMetaUint64 -->
 <!-- source: internal/component/bgp/server/events.go -- onMessageSent -->
 <!-- source: internal/component/bgp/reactor/replay_transition.go -- writeHeldReplayDenialWithdrawal, handleReplayCommit -->

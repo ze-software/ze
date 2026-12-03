@@ -24,7 +24,9 @@ func FormatAnnounceCommand(route *Route) string {
 	if route.RawAttrs != "" {
 		var b textbuf.Buffer
 		b.Str("update hex attr set ").Str(route.RawAttrs)
-		if nextHop, err := netip.ParseAddr(route.NextHop); err == nil {
+		if route.NextHop == "self" {
+			b.Str(" nhop set self")
+		} else if nextHop, err := netip.ParseAddr(route.NextHop); err == nil {
 			b.Str(" nhop set ").Str(hex.EncodeToString(nextHop.AsSlice()))
 		}
 		b.Str(" nlri ").Str(route.Family.String())

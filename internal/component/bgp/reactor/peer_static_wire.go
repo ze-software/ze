@@ -27,8 +27,44 @@ import (
 // now. Comparing the pointer is what retires the record, and it needs no hook on
 // teardown to do it.
 type staticWireSet struct {
-	session *Session
-	routes  []StaticRoute
+	session  *Session
+	routes   []StaticRoute
+	nextHops map[string]netip.Addr // Sent next hop per RouteKey(), used by withdrawStaticRoutes when resolution fails.
+}
+
+// recordStaticWireNextHops merges sentNH into Peer.staticWire.nextHops.
+// Caller MUST hold p.staticMu.
+func (p *Peer) recordStaticWireNextHops(sentNH map[string]netip.Addr) {
+	if len(sentNH) == 0 {
+		return
+	}
+	if p.staticWire.nextHops == nil {
+		p.staticWire.nextHops = make(map[string]netip.Addr, len(sentNH))
+	}
+	for k, nh := range sentNH {
+		if nh.IsValid() {
+			p.staticWire.nextHops[k] = nh
+		}
+	}
+}
+
+// staticWireNextHopsAfterDelta builds the next-hop map matching the surviving
+// routes after a static delta: newly sent routes use sentNH and surviving
+// unchanged routes keep their previously recorded sent next hop.
+func staticWireNextHopsAfterDelta(prev map[string]netip.Addr, surviving []StaticRoute, sentNH map[string]netip.Addr) map[string]netip.Addr {
+	if len(surviving) == 0 {
+		return nil
+	}
+	next := make(map[string]netip.Addr, len(surviving))
+	for i := range surviving {
+		key := surviving[i].RouteKey()
+		if nh, ok := sentNH[key]; ok && nh.IsValid() {
+			next[key] = nh
+		} else if nh, ok := prev[key]; ok && nh.IsValid() {
+			next[key] = nh
+		}
+	}
+	return next
 }
 
 // sendStaticRoutes writes routes to this peer and answers the ones that reached
@@ -49,25 +85,34 @@ type staticWireSet struct {
 // session establishment or once per reload, so this is a control-plane cost and
 // not a per-UPDATE one (ai/rules/performance.md).
 func (p *Peer) sendStaticRoutes(session *Session, routes []StaticRoute, group bool, maxMsgSize int, prefixSIDAllowed bool) []StaticRoute {
+	sent, _ := p.sendStaticRoutesWithNextHops(session, routes, group, maxMsgSize, prefixSIDAllowed)
+	return sent
+}
+
+// sendStaticRoutesWithNextHops writes routes with send-scoped configStatic
+// provenance and returns both the sent routes and the resolved next hop sent
+// for each route key.
+func (p *Peer) sendStaticRoutesWithNextHops(session *Session, routes []StaticRoute, group bool, maxMsgSize int, prefixSIDAllowed bool) ([]StaticRoute, map[string]netip.Addr) {
 	if len(routes) == 0 || session == nil {
-		return nil
+		return nil, nil
 	}
 	// RFC 4659 Section 3.4
 	routes = p.negotiatedStaticRoutes(routes)
 	if len(routes) == 0 {
-		return nil
+		return nil, nil
 	}
 	if group {
-		return p.sendStaticRoutesGrouped(session, routes, maxMsgSize, prefixSIDAllowed)
+		return p.sendStaticRoutesGroupedWithNextHops(session, routes, maxMsgSize, prefixSIDAllowed)
 	}
 
 	addr := p.addrString
 	sent := make([]StaticRoute, 0, len(routes))
+	sentNH := make(map[string]netip.Addr, len(routes))
 	for i := range routes {
 		route := &routes[i]
 		fam := route.Family()
 		// Resolve next-hop from RouteNextHop policy.
-		nextHop, nhErr := p.resolveNextHop(session, route.NextHop, fam)
+		nextHop, nextHopSelf, nhErr := p.resolveNextHopIntent(session, route.NextHop, fam)
 		if nhErr != nil {
 			p.warnStaticNextHopUnresolved(addr, route.Prefix, nhErr)
 			continue
@@ -81,7 +126,8 @@ func (p *Peer) sendStaticRoutes(session *Session, routes []StaticRoute, group bo
 			routesLogger().Warn("static route not sent", "code", codeDoctorBGPRouteNotSent, "peer", addr, "prefix", route.Prefix, "error", buildErr)
 			continue
 		}
-		err := session.sendUpdateWithSplit(context.Background(), update, maxMsgSize, addPath, bgptypes.ReplayNone)
+		owner := fwdItem{peer: p, session: session, originated: true, configStatic: true, nextHopSelf: nextHopSelf}
+		err := session.sendUpdateOwnedWithSplit(context.Background(), update, maxMsgSize, addPath, bgptypes.ReplayNone, &owner, (*Session).writeUpdate)
 		message.PutUpdateBuilder(ub)
 		if err != nil {
 			p.recordOriginRefusal(err, 1, routeWriteFailed)
@@ -89,12 +135,13 @@ func (p *Peer) sendStaticRoutes(session *Session, routes []StaticRoute, group bo
 			if isRouteScopedSendError(err) {
 				continue
 			}
-			return sent
+			return sent, sentNH
 		}
 		sent = append(sent, *route)
+		sentNH[route.RouteKey()] = nextHop
 		routesLogger().Debug("route sent", "peer", addr, "prefix", route.Prefix.String(), "nextHop", route.NextHop.String())
 	}
-	return sent
+	return sent, sentNH
 }
 
 // negotiatedStaticRoutes answers the routes whose family this session
@@ -138,17 +185,20 @@ func (p *Peer) negotiatedStaticRoutes(routes []StaticRoute) []StaticRoute {
 // reached the peer, and the safe reading of "unknown" is that none did: the
 // group is then left out of the answer, and a later reload announces it again
 // rather than suppressing a route the peer may not hold.
-func (p *Peer) sendStaticRoutesGrouped(session *Session, routes []StaticRoute, maxMsgSize int, prefixSIDAllowed bool) []StaticRoute {
+func (p *Peer) sendStaticRoutesGroupedWithNextHops(session *Session, routes []StaticRoute, maxMsgSize int, prefixSIDAllowed bool) ([]StaticRoute, map[string]netip.Addr) {
 	addr := p.addrString
 	sent := make([]StaticRoute, 0, len(routes))
+	sentNH := make(map[string]netip.Addr, len(routes))
 
 	for _, grouped := range groupRoutesByAttributes(routes) {
 		var params []message.UnicastParams
 		var included []StaticRoute
+		var includedNH []netip.Addr
+		groupedNextHopSelf := false
 		for i := range grouped {
 			route := &grouped[i]
 			fam := route.Family()
-			nextHop, nhErr := p.resolveNextHop(session, route.NextHop, fam)
+			nextHop, nextHopSelf, nhErr := p.resolveNextHopIntent(session, route.NextHop, fam)
 			if nhErr != nil {
 				p.warnStaticNextHopUnresolved(addr, route.Prefix, nhErr)
 				continue
@@ -163,9 +213,12 @@ func (p *Peer) sendStaticRoutesGrouped(session *Session, routes []StaticRoute, m
 				if params == nil {
 					params = make([]message.UnicastParams, 0, len(grouped))
 					included = make([]StaticRoute, 0, len(grouped))
+					includedNH = make([]netip.Addr, 0, len(grouped))
+					groupedNextHopSelf = nextHopSelf
 				}
 				params = append(params, toStaticRouteUnicastParams(route, nextHop, p.linkLocalNextHopFor(session, nextHop, fam), p.sendCtx.Load(), prefixSIDAllowed))
 				included = append(included, *route)
+				includedNH = append(includedNH, nextHop)
 				continue
 			}
 
@@ -178,7 +231,8 @@ func (p *Peer) sendStaticRoutesGrouped(session *Session, routes []StaticRoute, m
 				routesLogger().Warn("static route not sent", "code", codeDoctorBGPRouteNotSent, "peer", addr, "prefix", route.Prefix, "error", buildErr)
 				continue
 			}
-			err := session.sendUpdateWithSplit(context.Background(), update, maxMsgSize, addPath, bgptypes.ReplayNone)
+			owner := fwdItem{peer: p, session: session, originated: true, configStatic: true, nextHopSelf: nextHopSelf}
+			err := session.sendUpdateOwnedWithSplit(context.Background(), update, maxMsgSize, addPath, bgptypes.ReplayNone, &owner, (*Session).writeUpdate)
 			message.PutUpdateBuilder(ub)
 			if err != nil {
 				p.recordOriginRefusal(err, 1, routeWriteFailed)
@@ -186,9 +240,10 @@ func (p *Peer) sendStaticRoutesGrouped(session *Session, routes []StaticRoute, m
 				if isRouteScopedSendError(err) {
 					continue
 				}
-				return sent
+				return sent, sentNH
 			}
 			sent = append(sent, *route)
+			sentNH[route.RouteKey()] = nextHop
 			routesLogger().Debug("route sent", "peer", addr, "prefix", route.Prefix.String(), "nextHop", route.NextHop.String())
 		}
 
@@ -198,7 +253,11 @@ func (p *Peer) sendStaticRoutesGrouped(session *Session, routes []StaticRoute, m
 
 		// Only resolved legacy IPv4 unicast reaches the size-aware batch builder.
 		ub := message.GetUpdateBuilder(p.settings.LocalAS, p.IsIBGP(), p.asn4(), p.addPathFor(family.IPv4Unicast))
-		unsent, err := ub.BuildGroupedUnicastUnsent(params, maxMsgSize, session.SendUpdate)
+		sendConfigStatic := func(update *message.Update) error {
+			owner := fwdItem{peer: p, session: session, originated: true, configStatic: true, nextHopSelf: groupedNextHopSelf}
+			return session.sendUpdateCounted(context.Background(), update, nil, bgptypes.ReplayNone, &owner, (*Session).writeUpdate)
+		}
+		unsent, err := ub.BuildGroupedUnicastUnsent(params, maxMsgSize, sendConfigStatic)
 		message.PutUpdateBuilder(ub)
 		if err != nil {
 			p.recordOriginRefusal(err, unsent, routeWriteFailed)
@@ -206,14 +265,15 @@ func (p *Peer) sendStaticRoutesGrouped(session *Session, routes []StaticRoute, m
 			if isRouteScopedSendError(err) {
 				continue
 			}
-			return sent
+			return sent, sentNH
 		}
 		sent = append(sent, included...)
 		for i := range included {
+			sentNH[included[i].RouteKey()] = includedNH[i]
 			routesLogger().Debug("route sent", "peer", addr, "prefix", included[i].Prefix.String(), "nextHop", included[i].NextHop.String())
 		}
 	}
-	return sent
+	return sent, sentNH
 }
 
 // deliverStaticRouteDelta moves a running session from the static route set it
@@ -265,18 +325,14 @@ func (p *Peer) deliverStaticRouteDelta(wanted []StaticRoute) {
 	// forward_prefix_sid.go).
 	prefixSIDAllowed := p.prefixSIDAllowed()
 
-	// The same marker the initial send raises, for the same reason: these routes
-	// come from the configuration and are re-sent from it on every reconnection,
-	// so the RIB plugin must not store them in ribOut (handleSentStructured,
-	// plugins/rib/rib_structured.go). The previous value is restored rather than
-	// cleared, because the initial send's own span can still be open: it clears
-	// the marker after its default-originate routes, which is outside staticMu.
-	restore := p.sendingConfigStatic.Swap(true)
+	// Configured static sends and withdrawals carry send-scoped configStatic
+	// provenance so the RIB retains them for refresh while skipping peer-up
+	// replay (handleSentStructured, plugins/rib/rib_structured.go).
 	p.withdrawStaticRoutes(session, withdraw, maxMsgSize, prefixSIDAllowed)
-	sent := p.sendStaticRoutes(session, announce, p.settings.GroupUpdates, maxMsgSize, prefixSIDAllowed)
-	p.sendingConfigStatic.Store(restore)
+	sent, sentNH := p.sendStaticRoutesWithNextHops(session, announce, p.settings.GroupUpdates, maxMsgSize, prefixSIDAllowed)
 
 	p.staticWire.routes = staticWireAfterDelta(wanted, announce, sent)
+	p.staticWire.nextHops = staticWireNextHopsAfterDelta(p.staticWire.nextHops, p.staticWire.routes, sentNH)
 
 	routesLogger().Debug("static routes delivered on the running session",
 		"peer", p.addrString,
@@ -320,28 +376,24 @@ func (p *Peer) reconcileConfiguredRoutes(ctx context.Context, session *Session) 
 	maxMsgSize := int(message.MaxMessageLength(msgtype.TypeUPDATE, nc.ExtendedMessage))
 	prefixSIDAllowed := p.prefixSIDAllowed()
 
-	restore := p.sendingConfigStatic.Swap(true)
-	defer func() {
-		p.sendingConfigStatic.Store(restore)
-	}()
-
 	configured := p.negotiatedStaticRoutes(p.staticRoutes())
 	if len(configured) > 0 {
-		p.staticWire.routes = p.reconcileStaticRouteList(ctx, session, configured, p.staticWire.routes, maxMsgSize, prefixSIDAllowed)
+		surviving, sentNH := p.reconcileStaticRouteList(ctx, session, configured, p.staticWire.routes, maxMsgSize, prefixSIDAllowed)
+		p.staticWire.routes = surviving
+		p.staticWire.nextHops = staticWireNextHopsAfterDelta(p.staticWire.nextHops, surviving, sentNH)
 	}
 	if ctx.Err() != nil {
 		return
 	}
 	if len(p.settings.DefaultOriginate) > 0 {
-		p.sendDefaultOriginateRoutesWithMode(ctx, session, nc, true)
+		p.sendDefaultOriginateRoutesWithMode(ctx, session, nc, true, family.Family{})
 	}
 	if ctx.Err() != nil {
 		return
 	}
 	if len(p.settings.PluginRoutes) > 0 {
-		// Mirror sendInitialRoutes: plugin-registered routes are sent outside
-		// the sendingConfigStatic marker.
-		p.sendingConfigStatic.Store(restore)
+		// Mirror sendInitialRoutes: plugin-registered routes stay untagged
+		// (configStatic == false).
 		sendReconcile := func(update *message.Update) error {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -360,22 +412,24 @@ func (p *Peer) reconcileConfiguredRoutes(ctx context.Context, session *Session) 
 }
 
 // reconcileStaticRouteList re-evaluates each negotiated configured static route
-// individually under reconcileConfigured mode and returns the surviving set for
-// Peer.staticWire.routes. Caller MUST hold p.staticMu with sendingConfigStatic set.
-func (p *Peer) reconcileStaticRouteList(ctx context.Context, session *Session, routes, held []StaticRoute, maxMsgSize int, prefixSIDAllowed bool) []StaticRoute {
+// individually under reconcileConfigured mode with send-scoped configStatic
+// provenance and returns the surviving set and resolved next hops for
+// Peer.staticWire. Caller MUST hold p.staticMu.
+func (p *Peer) reconcileStaticRouteList(ctx context.Context, session *Session, routes, held []StaticRoute, maxMsgSize int, prefixSIDAllowed bool) ([]StaticRoute, map[string]netip.Addr) {
 	heldByKey := make(map[string]struct{}, len(held))
 	for i := range held {
 		heldByKey[held[i].RouteKey()] = struct{}{}
 	}
 	addr := p.addrString
 	surviving := make([]StaticRoute, 0, len(routes))
-	keepRemainingHeld := func(from int) []StaticRoute {
+	sentNH := make(map[string]netip.Addr, len(routes))
+	keepRemainingHeld := func(from int) ([]StaticRoute, map[string]netip.Addr) {
 		for j := from; j < len(routes); j++ {
 			if _, wasHeld := heldByKey[routes[j].RouteKey()]; wasHeld {
 				surviving = append(surviving, routes[j])
 			}
 		}
-		return surviving
+		return surviving, sentNH
 	}
 	for i := range routes {
 		if ctx.Err() != nil {
@@ -385,7 +439,7 @@ func (p *Peer) reconcileStaticRouteList(ctx context.Context, session *Session, r
 		key := route.RouteKey()
 		_, wasHeld := heldByKey[key]
 		fam := route.Family()
-		nextHop, nhErr := p.resolveNextHop(session, route.NextHop, fam)
+		nextHop, nextHopSelf, nhErr := p.resolveNextHopIntent(session, route.NextHop, fam)
 		if nhErr != nil {
 			p.warnStaticNextHopUnresolved(addr, route.Prefix, nhErr)
 			if wasHeld {
@@ -409,6 +463,8 @@ func (p *Peer) reconcileStaticRouteList(ctx context.Context, session *Session, r
 			peer:                p,
 			session:             session,
 			originated:          true,
+			configStatic:        true,
+			nextHopSelf:         nextHopSelf,
 			ownRouteWithdrawal:  true,
 			reconcileConfigured: true,
 		}
@@ -434,9 +490,10 @@ func (p *Peer) reconcileStaticRouteList(ctx context.Context, session *Session, r
 			// Genuine policy denial withdrew any held advertisement.
 		default:
 			surviving = append(surviving, *route)
+			sentNH[key] = nextHop
 		}
 	}
-	return surviving
+	return surviving, sentNH
 }
 
 // withdrawStaticRoutes takes routes back from a running session.
@@ -477,6 +534,12 @@ func (p *Peer) withdrawStaticRoutes(session *Session, routes []StaticRoute, maxM
 		fam := route.Family()
 		nextHop, nhErr := p.resolveNextHop(session, route.NextHop, fam)
 		if nhErr != nil {
+			if recorded, ok := p.staticWire.nextHops[route.RouteKey()]; ok && recorded.IsValid() {
+				nextHop = recorded
+				nhErr = nil
+			}
+		}
+		if nhErr != nil {
 			p.recordRefusal(routeNextHopFailed, 1, refusalDetail{fix: staticNextHopFix})
 			routesLogger().Warn("static route not withdrawn: its next hop no longer resolves",
 				"code", codeDoctorBGPRouteNotSent,
@@ -512,7 +575,8 @@ func (p *Peer) withdrawStaticRoutes(session *Session, routes []StaticRoute, maxM
 				"peer", p.addrString, "prefix", route.Prefix)
 			continue
 		}
-		if err := session.sendBodyWithSplit(context.Background(), withdrawn, maxMsgSize, addPath, bgptypes.ReplayNone); err != nil {
+		owner := fwdItem{peer: p, session: session, originated: true, configStatic: true}
+		if err := session.sendBodyOwnedWithSplit(context.Background(), withdrawn, maxMsgSize, addPath, bgptypes.ReplayNone, &owner); err != nil {
 			p.recordOriginRefusal(err, 1, routeWriteFailed)
 			routesLogger().Debug("withdraw send error", "peer", p.addrString, "prefix", route.Prefix, "error", err)
 			if isRouteScopedSendError(err) {

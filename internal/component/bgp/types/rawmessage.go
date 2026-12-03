@@ -51,6 +51,9 @@ type RawMessage struct {
 	SourceConnectionID uint64                    // Original received physical connection, independent of the event destination.
 	SourceOwner        uint64                    // Stable original Peer incarnation; received capture or borrowed sent provenance.
 	SourceLocal        bool                      // Explicit local announcement origin, never inferred from absent source metadata.
+	ConfigStatic       bool                      // Send-scoped configured-origin provenance (static, default-originate, or restoration plugin routes).
+	NextHopSelf        bool                      // Send-scoped origination next-hop-self intent.
+	Selected           bool                      // True when the final writer's installed path record carries selected output authority.
 	SentPathSources    []wireu.SentPathSource    // Owned conditional ADD-PATH sidecar for this emitted body.
 	// PrePolicy is the owned export input of a sent announcement: the bytes
 	// export policy read before it ran, so a refresh judges them once again

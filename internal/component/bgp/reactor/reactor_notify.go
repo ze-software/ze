@@ -8,7 +8,6 @@ package reactor
 
 import (
 	"bytes"
-	"maps"
 	"net/netip"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
@@ -718,21 +717,6 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 			copy(rawCopy, rawBytes)
 		}
 
-		// Tag config-static routes so the RIB skips only their peer-up replay.
-		// The sendingConfigStatic flag is set by sendInitialRoutes during
-		// static route sending and cleared before opQueue drain.
-		sentMeta := meta
-		if direction == rpc.DirectionSent && hasPeer && peer.sendingConfigStatic.Load() {
-			if sentMeta == nil {
-				sentMeta = map[string]any{"config-static": true}
-			} else {
-				merged := make(map[string]any, len(sentMeta)+1)
-				maps.Copy(merged, sentMeta)
-				merged["config-static"] = true
-				sentMeta = merged
-			}
-		}
-
 		// Source peer for ribOut stale-scoping on sent forward-pool writes. The value
 		// is captured at the sender's write site inside its writeMu critical section
 		// (session_write.go) and arrives as the sentSourcePeerStr argument. This
@@ -747,7 +731,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 			Timestamp:       timestamp,
 			Direction:       direction,
 			MessageID:       messageID,
-			Meta:            sentMeta,
+			Meta:            meta,
 			SourcePeerStr:   sentSourcePeerStr,
 			SourceMessageID: sourceMessageID,
 		}
@@ -759,6 +743,9 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 				msg.SourceReceipt = origin.SourceReceipt
 				msg.SourceConnectionID = origin.SourceConnectionID
 				msg.SourceLocal = origin.Local
+				msg.ConfigStatic = origin.ConfigStatic
+				msg.NextHopSelf = origin.NextHopSelf
+				msg.Selected = origin.Selected
 				msg.SentPathSources = origin.Paths
 				msg.ReplayTransition = origin.ReplayTransition
 				msg.ReplayPriorReceipt = origin.ReplayPriorReceipt

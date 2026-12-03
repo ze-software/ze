@@ -316,6 +316,9 @@ const (
 	SourceConnectionMeta     = "source-connection-id"
 	SourceOwnerMeta          = "source-owner"
 	SourceLocalMeta          = "source-local"
+	ConfigStaticMeta         = "config-static"
+	NextHopSelfMeta          = "next-hop-self"
+	SelectedMeta             = "selected"
 )
 
 // A replay of a held received route names the received revision it restates,

@@ -1399,9 +1399,15 @@ installed slot. Policy exclusion retires prior output and returns
 | What an operator sees | A session debug line naming the peer and suppressed path count, plus the existing per-peer suppression counter |
 
 `Replay` keeps an admitted resend reaching the wire instead of satisfying a
-refresh with duplicate suppression. It is not ownership authority. Same-session
-resend and ROUTE-REFRESH carry the stored sent-message receipt and preserve the
-current owner and revision. That holds on both rails a replay can take: a
+refresh with duplicate suppression. It is not ownership authority. A replay
+(the resend of `clear bgp rib out`, the answer to a ROUTE-REFRESH, the
+Configured phase of the selected refresh) carries the stored sent-message
+receipt and preserves the current owner and revision. A condition-flip rebuild
+of a direct row (`refeed-local`) also carries the stored sent-message receipt
+and preserves the current owner, but it is not a replay: the final writer sets
+the path record's revision to the rebuild's own receipt, and the RIB's row
+takes the new body, the new next hop and that receipt. For replays, preserving
+owner and revision holds on both rails a replay can take: a
 route the originate gate first judged is rebuilt on the announce rail, and a
 received route is relayed through the forwarding transformation of its source
 with every item fenced on the same receipt (`forwardSourceInfo.fenceHeld`,
@@ -1432,6 +1438,10 @@ The existing sent event also retains the stable source-Peer incarnation and
 received path identity needed when destination encoding removed it. Its scalar
 origin is body-common; extra family/announcement ordinals are emitted only for
 received ADD-PATH paths. Source attributes are not copied into the writer table.
+The sent receipt also carries three send-scoped boolean scalars populated under
+`writeMu` (`ConfigStatic`, `NextHopSelf`, and `Selected` from the installed path
+record's selected output state), copied directly onto `types.RawMessage` without
+allocating a generic metadata map.
 
 For `ReplayDrain` writes, `Session.writeUpdateBody` applies `f(U, scope)` once
 per write from the single scope loaded under `writeMu`. When `f`'s change under

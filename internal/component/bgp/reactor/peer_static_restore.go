@@ -70,12 +70,11 @@ func (p *Peer) restoreConfigured(withdrawn []nlri.NLRI) []nlri.NLRI {
 	}
 	maxMsgSize := int(message.MaxMessageLength(msgtype.TypeUPDATE, nc.ExtendedMessage))
 
-	// The marker every static send raises, for its reason: the route comes from
-	// the configuration, so the RIB plugin must not store it in ribOut
+	// Configured routes carry send-scoped configStatic provenance so the RIB
+	// retains them for refresh while skipping peer-up replay
 	// (deliverStaticRouteDelta).
-	restore := p.sendingConfigStatic.Swap(true)
-	sent := p.sendStaticRoutes(session, give, p.settings.GroupUpdates, maxMsgSize, p.prefixSIDAllowed())
-	p.sendingConfigStatic.Store(restore)
+	sent, sentNH := p.sendStaticRoutesWithNextHops(session, give, p.settings.GroupUpdates, maxMsgSize, p.prefixSIDAllowed())
+	p.recordStaticWireNextHops(sentNH)
 
 	routesLogger().Debug("configured routes given back in place of a withdrawal",
 		"peer", p.addrString,
@@ -145,9 +144,8 @@ func (p *Peer) restoreConfiguredOrigin(build *originBuildValue) {
 		return
 	}
 	maxMsgSize := int(message.MaxMessageLength(msgtype.TypeUPDATE, nc.ExtendedMessage))
-	restore := p.sendingConfigStatic.Swap(true)
-	p.sendStaticRoutes(session, []StaticRoute{match}, p.settings.GroupUpdates, maxMsgSize, p.prefixSIDAllowed())
-	p.sendingConfigStatic.Store(restore)
+	_, sentNH := p.sendStaticRoutesWithNextHops(session, []StaticRoute{match}, p.settings.GroupUpdates, maxMsgSize, p.prefixSIDAllowed())
+	p.recordStaticWireNextHops(sentNH)
 }
 
 func staticRouteNamesNLRI(r *StaticRoute, n nlri.NLRI) bool {
