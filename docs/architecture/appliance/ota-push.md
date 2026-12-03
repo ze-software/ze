@@ -39,11 +39,19 @@ The reboot response acknowledges an accepted request before supervised services
 stop. Ze can own the management interface, so waiting to send the response until
 after Ze stops can leave the client waiting on a connection the device has lost.
 The device still completes synchronous service shutdown and unmounts persistent
-storage before it performs the power operation. A successful push reports reboot
+storage before it performs the power operation. Because `ze appliance push` talks
+only to the gokrazy updater and holds no daemon client, the upgrade reboot
+reaches `ze` as gokrazy's plain `SIGTERM` to the service process group (with
+gokrazy's 100 s `defaultSignalDelay` before `SIGKILL`), not as `request reboot`:
+`ze` runs its normal `stop`-kind routing drain (bounded by the 60 s drain
+ceiling plus 30 s teardown margin, with external plugins isolated in their own
+process group) and then sends BGP Cease 6/2 rather than taking the BGP
+graceful-restart path. A successful push reports reboot
 acceptance, not a healthy restarted device. Verify management access, the running
 version and the retained configuration after restart. The QEMU OTA proof checks
 fresh authenticated status and SSH before it reports the updated runtime.
 <!-- source: gokrazy/modcache/github.com/gokrazy/gokrazy@v0.0.0-20260703061218-a4a45a20149d/update.go -- powerHandlerWithShutdown -->
+<!-- source: cmd/ze/hub/drain.go -- runStopDrain, stopDrainDeadline -->
 <!-- source: internal/appliance/cmd_push.go -- doPushUpdater -->
 <!-- source: internal/le/test/qemu/install_ota.go -- executeApplianceOTA, await -->
 

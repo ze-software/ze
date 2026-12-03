@@ -8,7 +8,7 @@
 | Subsystem | daemon |
 | Release reason | Three shipped-daemon defects in the BGP plugins: an unversioned validation verdict installs a later announcement without validating it, a forked `bgp-rib` cannot be stopped while it waits on the engine, and RFC 4724 route retention has no proof and one ordering hole when `bgp-gr` runs forked. Each is wrong behaviour of a capability Ze already ships. |
 | RFC gaps | RFC4724-4.2-3 |
-| Depends | `plan/release/fixes/spec-single-owner-lifecycle.md` (parent: the owner's decisions and the row routing; no code dependency). Coordinate, same files: `plan/release/fixes/spec-single-owner-lifecycle-1-plugin-process.md` and `plan/release/fixes/spec-daemon-drain-before-stop.md` both edit `internal/component/plugin/process` |
+| Depends | `plan/release/fixes/spec-single-owner-lifecycle.md` (parent: the owner's decisions and the row routing; no code dependency). Coordinate, same files: `plan/release/fixes/spec-single-owner-lifecycle-1-plugin-process.md` and `spec-daemon-drain-before-stop` (closed) both edit `internal/component/plugin/process` |
 | Phase | - |
 | Handoff | - |
 | Design tier | strongest tier |

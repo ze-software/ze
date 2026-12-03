@@ -12,7 +12,7 @@
 | Handoff | - |
 | Updated | 2026-10-14 |
 
-Dependencies: lands after `plan/release/fixes/spec-daemon-drain-before-stop.md`. That spec was amended on 2026-10-14 (runtime review r1 I-1) to build from the start the SDK drain worker per connection, the BGP drain scope {`router`, `epoch`, `replaced`}, the drain applied at write time as f(U, scope) in `Session.writeUpdateBody` with `ribOut` storing U (redesign 2026-10-14), and bgp-rib's per-epoch walk with its message-ID cut; this spec adds to those and replaces none of them.
+Dependencies: lands after `spec-daemon-drain-before-stop` (closed; see `features/daemon-drain-before-stop.md`). That spec was amended on 2026-10-14 (runtime review r1 I-1) to build from the start the SDK drain worker per connection, the BGP drain scope {`router`, `epoch`, `replaced`}, the drain applied at write time as f(U, scope) in `Session.writeUpdateBody` with `ribOut` storing U (redesign 2026-10-14), and bgp-rib's per-epoch walk with its message-ID cut; this spec adds to those and replaces none of them.
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -77,7 +77,7 @@ Answered by the owner on 2026-10-14: "Do what you think is right", which accepts
 
 ### Architecture Docs
 
-- [ ] `plan/release/fixes/spec-daemon-drain-before-stop.md` (read in full, 941 lines after the redesign round 1 edits, 2026-10-14) - the mechanism this spec extends
+- [ ] `features/daemon-drain-before-stop.md` (`spec-daemon-drain-before-stop`, closed) - the mechanism this spec extends
   → Constraint: the stop drain is one daemon-wide `drain` RPC (`rpc.DrainInput`/`DrainOutput`, fields kind, restart cause, deadline), fanned out by the plugin server (`internal/component/plugin/server/drain.go`, created by that spec) to every plugin that registered `OnDrain` and a `DrainBudget`. The runtime form reuses that fan-out and that RPC, adds one kind (`maintenance`) and one reverse RPC (`undrain`), and adds no second fan-out
   → Constraint: the stop spec (amended 2026-10-14) runs the drain handler on one long-lived drain worker per connection fed by a channel, with states `running` and `stopping`, and refuses a second stop-kind `drain` only in `stopping` (its AC-28). This spec adds the `maintenance` and `undrain` requests and the `undrained`/`drained` states to that worker; nothing of it is replaced (`ai/rules/no-layering.md`, `ai/rules/goroutine-lifecycle.md`)
   → Constraint: the stop spec's reactor holds a drain scope {`router`, `epoch`, `replaced`} behind one atomic pointer, replaced whole, every change incrementing the epoch and recording the scope it replaced; bgp-rib keeps "snapshot taken for epoch E" and refuses only a `request bgp rib drain-replay` of an older epoch; the writer treats a `drain`-kind write as a refresh only when the scope in force equals its own `replaced`, which holds only for the initial scope (epoch 0), because every change replaces the scope with a value that differs from it (design review round 4, ISSUE-1, amended in both specs: the stop spec's earlier wording, "with the reactor's drain flag clear", would demote every undrain walk and every peer-only walk, which all run with `router` clear). This spec adds the `peers` field to the scope, the `undrain` walk kind (demoted by the same rule) and the `unconfirmed` value of `replaced` (worker state machine, ISSUE-2), and changes none of the other rules
@@ -310,7 +310,7 @@ Epoch lifetime (design 6, NOTE-C). The BGP drain worker's counter is process sta
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | The stop drain lands as its spec designs it (server fan-out, SDK `OnDrain`, BGP verdict and walk, IGP drain state) | `plan/release/fixes/spec-daemon-drain-before-stop.md`, converged and committed; nothing implemented on 2026-10-14 | every Files row of this spec names a file that does not exist or has another shape | re-read the landed code before Phase 1 and correct this spec where it differs | unvalidated |
+| A-1 | The stop drain lands as its spec designs it (server fan-out, SDK `OnDrain`, BGP verdict and walk, IGP drain state) | `spec-daemon-drain-before-stop` (closed; see `features/daemon-drain-before-stop.md`) | every Files row of this spec names a file that does not exist or has another shape | re-read the landed code before Phase 1 and correct this spec where it differs | unvalidated |
 | A-2 | Deleted 2026-10-14 (redesign): no drain record exists, so nothing is written per admitted key | - | - | - | deleted |
 | A-3 | Deleted 2026-10-14 (redesign): the LOCAL_PREF f replaces is U's own, kept in `ribOut`, so no pre-verdict value is read on a rail | - | - | - | deleted |
 | A-4 | A late plugin answer after the server's deadline is still delivered on the request's own channel | stop spec A-11 (socket mux and bridge confirmed; the `pc.Conn` fallback unvalidated) | a pending row never resolves | `TestRuntimeDrainLateAnswerUpdatesRecord` | unvalidated |
@@ -344,7 +344,7 @@ Epoch lifetime (design 6, NOTE-C). The BGP drain worker's counter is process sta
 |----------|--------|
 | What breaks if this is wrong? | a router stays drained after undrain (traffic stays away), or an undrain re-advertises wrong attributes, or the stop drain regresses for a router never runtime-drained |
 | How is it reverted? | single commit revert; no config, no persisted state under Q-1 (a) |
-| Who else touches this path? | `plan/release/fixes/spec-daemon-drain-before-stop.md` (amended 2026-10-14 to build the worker, the scope with an epoch, f at the writer over U and the per-epoch walk; this spec lands after it and adds to them); `spec-bgp-rs-replacement-on-withdrawal` (its owed-key refusal covers `undrain`-kind receipts as it covers `drain` ones, since both are `adjOutExpected`); `plan/post-release/features/spec-ospf-max-metric-startup-shutdown-windows.md` (the drain state sits beside its `on-startup` input) |
+| Who else touches this path? | `spec-daemon-drain-before-stop` (closed; built the worker, the scope with an epoch, f at the writer over U and the per-epoch walk; this spec lands after it and adds to them); `spec-bgp-rs-replacement-on-withdrawal` (its owed-key refusal covers `undrain`-kind receipts as it covers `drain` ones, since both are `adjOutExpected`); `plan/post-release/features/spec-ospf-max-metric-startup-shutdown-windows.md` (the drain state sits beside its `on-startup` input) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 

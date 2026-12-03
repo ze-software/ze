@@ -125,7 +125,7 @@ choice went to the owner.
 
 Every child also names the system door and the le-tooling door (its tests).
 No child depends on another for code. Children 1 and 3 and
-`plan/release/fixes/spec-daemon-drain-before-stop.md` edit the same plugin
+`spec-daemon-drain-before-stop` (closed) edit the same plugin
 process and server packages: child 1 records the coordination in its Blast
 Radius (with `Depends: -`), and child 3 records it in its `Depends` row.
 

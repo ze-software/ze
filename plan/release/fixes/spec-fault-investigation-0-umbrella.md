@@ -93,7 +93,7 @@ None pending. The one question previously held here — whether AC-22, R-18 and 
 | `plan/post-release/features/spec-crash-capture-memory-image.md` | skeleton | kdump, already in Known Limitations |
 | `plan/release/validation/spec-plugin-smoke-run.md` | ready | Owns the journal row `recovered-panic-loses-its-value` (2026-11-01), and its D-3 moves the recover sites outside `taskguard` onto it: overlaps child 4 |
 | `plan/release/fixes/spec-single-owner-lifecycle-1-plugin-process.md` | ready | Plugin exit, `ReportCrash` and the failure policy: children 2 and 3 |
-| `plan/release/fixes/spec-daemon-drain-before-stop.md` | ready | The daemon stop path: child 2 |
+| `spec-daemon-drain-before-stop` | closed | The daemon stop path: child 2 |
 
 ## Task
 

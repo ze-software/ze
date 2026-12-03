@@ -35,7 +35,7 @@ design session asks the owner before writing `rfc/short/rfc5817.md`.
 
 - `docs/architecture/rsvpte/mpls-rsvp-te.md`
 - `docs/architecture/rsvpte/mpls-rsvp-te-fast-reroute.md`
-- `plan/release/fixes/spec-daemon-drain-before-stop.md` (Q-7, and the drain this spec extends)
+- `features/daemon-drain-before-stop.md` (`spec-daemon-drain-before-stop`, Q-7, and the drain this spec extends)
 
 ### RFC Summaries (Scope: protocol)
 

@@ -35,6 +35,8 @@
 1 internal/component/bgp/config/resolve.go
 2 internal/component/bgp/config/routeattr.go
 2 internal/component/bgp/config/routeattr_community.go
+# parseDrainUint32 reads bgp drain-on-shutdown, a number of seconds, not an AS number.
+1 internal/component/bgp/plugin/drain.go
 3 internal/component/bgp/plugins/adj_rib_in/rib_commands.go
 1 internal/component/bgp/plugins/adj_rib_in/rib_replay_path.go
 1 internal/component/bgp/plugins/bmp/sender_config.go
@@ -66,7 +68,8 @@
 1 internal/component/bgp/plugins/watchdog/server.go
 1 internal/component/bgp/policychain/external_attributes.go
 1 internal/component/bgp/policychain/sets_attribute_numbers.go
-1 internal/component/bgp/reactor/config.go
+# parseUint32Value reads bgp drain-on-shutdown, a number of seconds, alongside the existing non-AS parse.
+2 internal/component/bgp/reactor/config.go
 2 internal/component/bgp/route/route_flowspec.go
 2 internal/component/bgp/route/route_labeled.go
 # parseDeliveryQueueMax reads bus > endpoint > delivery-queue-max (a queue slot ceiling in 64..1048576), not an AS number.
