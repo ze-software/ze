@@ -42,13 +42,8 @@ func answerViaEntry(r *dns.Msg, src net.Addr) *dns.Msg {
 	return msg
 }
 
-// VALIDATES: geodns emits no ECS option in its response even when the query
-// carried none and geodns still produced a Tailored Response from the packet
-// source (RFC 7871 sections 7.2.1 and 7.2.2). The negative polarity is
-// unreachable: geodns adds no ECS option to any response (server.go
-// answerQuestions builds only A/AAAA/SRV/SOA/NS records), so a response with an
-// ECS option present when the query had none cannot be constructed -- annotated
-// {single-polarity: positive} in rfc/short/rfc7871.md.
+// VALIDATES: A query without an ECS option receives no ECS option in reply even
+// when its packet source selects a tailored answer (RFC 7871 Section 7.2.1).
 // PREVENTS: geodns fabricating an ECS option a downstream cache would treat as a
 // scoped answer for a client that never asked for one.
 func TestRFC7871_NoECSQueryNoECSResponse(t *testing.T) {
@@ -76,12 +71,8 @@ func TestRFC7871_NoECSQueryNoECSResponse(t *testing.T) {
 	}
 }
 
-// VALIDATES: a query whose ECS option provides 0 address bits (SOURCE
-// PREFIX-LENGTH 0, empty ADDRESS) is answered normally, never refused (RFC 7871
-// section 7.5). The negative polarity is unreachable: geodns refuses a query only
-// when the service is disabled (server.go answerQuery), never on ECS content, so
-// a refusal driven solely by 0 address bits cannot be constructed -- annotated
-// {single-polarity: positive} in rfc/short/rfc7871.md.
+// VALIDATES: A query with an ECS source prefix length of zero receives the
+// packet-source answer (RFC 7871 Section 7.5).
 // PREVENTS: geodns rejecting a privacy-masked (0-bit) client-subnet query that
 // should fall back to the packet source.
 func TestRFC7871_ZeroAddressBitsNotRefused(t *testing.T) {
