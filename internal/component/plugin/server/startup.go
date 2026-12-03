@@ -1030,6 +1030,12 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	// declaration is invisible to later startup phases. A failure in a LATER
 	// STAGE unwinds the same four through rollbackStartupProcess.
 	startupRegistrationMu.Lock()
+	if err := s.refuseStage1DependencyCycle(proc, reg); err != nil {
+		startupRegistrationMu.Unlock()
+		logger().Error("rpc startup: dependency cycle refused", "plugin", proc.Name(), "error", err,
+			"code", diagnostic.CodeDoctorPluginStopped)
+		return err
+	}
 	if err := s.registry.Register(reg); err != nil {
 		startupRegistrationMu.Unlock()
 		logger().Error("plugin registration conflict", "plugin", reg.Name, "error", err)

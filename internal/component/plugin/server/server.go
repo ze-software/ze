@@ -1162,6 +1162,26 @@ func (s *Server) stopUnderWay() bool {
 	}
 }
 
+// IsStopping reports whether the daemon has begun stopping (shutdown requested,
+// Stop entered, teardown running, or the server context canceled). Event
+// delivery paths check this before stopping a failed recipient so a failure
+// during the stop drain or teardown ends nothing. Safe for concurrent use.
+func (s *Server) IsStopping() bool {
+	if s.stopUnderWay() {
+		return true
+	}
+	if s.stopEntered.Load() {
+		return true
+	}
+	if s.stopping.Load() {
+		return true
+	}
+	if s.ctx == nil {
+		return false
+	}
+	return s.ctx.Err() != nil
+}
+
 // StopFailure answers the operator error of the first fatal plugin cause and
 // any resource cleanup failures, or nil when neither occurred. The daemon
 // prints it and exits 1 when it is set (runYANGConfig, cmd/ze/hub/main.go),

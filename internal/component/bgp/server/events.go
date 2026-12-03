@@ -786,14 +786,13 @@ func deliverToProcs(s *pluginserver.Server, procs []*process.Process, output, ev
 const externalIdentity = "external "
 
 // sortByReverseDependencyTier sorts processes so that plugins with MORE dependencies
-// (higher topological tier) come first. This ensures that dependent plugins (e.g., bgp-gr)
-// process events before the plugins they depend on (e.g., bgp-rib).
+// (higher topological tier) come first. This ensures that dependent plugins
+// process state and EOR events before the plugins they depend on.
 //
-// Used for state and EOR events where ordering matters for inter-plugin coordination
-// (e.g., bgp-gr must send retain-routes before bgp-rib processes peer-down).
-//
-// If TopologicalTiers fails (cycle or unknown plugins), falls back to name-based sort
-// for deterministic but arbitrary ordering.
+// If TopologicalGraphTiers fails (unreachable after Stage 1 cycle refusal,
+// guarded defensively here), logs at Error naming the recipients and falls back
+// to the compiled-in registry edges alone (which startupSelectedPhases proved
+// acyclic), never ascending process name order.
 func sortByReverseDependencyTier(procs []*process.Process) {
 	if len(procs) <= 1 {
 		return
@@ -805,17 +804,12 @@ func sortByReverseDependencyTier(procs []*process.Process) {
 	// same node twice. A compiled-in process takes its implementation's registry
 	// edges. A foreign external program borrows no edges from a same-named
 	// registration: it takes the edges its own Stage 1 declaration carries
-	// (plugin.PluginRegistration), under an identity no registry name can take,
-	// so a forked bgp-gr is ordered before bgp-rr and bgp-rs exactly as an
-	// internal one (D-11, the retention verdict queued ahead of their DOWN). A
-	// program that declared nothing stays at tier 0.
+	// (plugin.PluginRegistration), under an identity no registry name can take.
+	// A program that declared nothing stays at tier 0.
 	identity := make(map[*process.Process]string, len(procs))
 	declared := make(map[string][3][]string, len(procs))
 	// implements maps an implementation name to the external programs that
-	// run it (their Stage 1 registration name and endpoint name). An edge
-	// naming bgp-rr must hold whether bgp-rr runs compiled or external:
-	// bgp-gr's start-after bgp-rr is what queues its retention verdict ahead of
-	// a forked reflector's DOWN.
+	// run it (their Stage 1 registration name and endpoint name).
 	implements := make(map[string][]string, len(procs))
 	for _, p := range procs {
 		cfg := p.Config()
@@ -866,11 +860,14 @@ func sortByReverseDependencyTier(procs []*process.Process) {
 
 	tiers, err := registry.TopologicalGraphTiers(deps)
 	if err != nil {
-		// Fallback: sort by name for deterministic ordering.
-		sort.Slice(procs, func(i, j int) bool {
-			return procs[i].Name() < procs[j].Name()
-		})
-		return
+		reportStateOrderFailure(procs, err)
+		// RFC 4724 Section 4.2
+		tiers, err = compiledRegistryTiers(procs)
+		if err != nil {
+			// Compiled-in graph was proved acyclic at startup; never fall back
+			// to ascending process name order even if a test injects a cycle.
+			return
+		}
 	}
 
 	// Map implementation identity to tier; an undeclared program stays at tier 0.
@@ -889,6 +886,61 @@ func sortByReverseDependencyTier(procs []*process.Process) {
 		}
 		return procs[i].Name() < procs[j].Name() // Deterministic within tier
 	})
+}
+
+// compiledRegistryTiers computes topological tiers from compiled-in registry
+// edges alone, leaving out external programs' declared edges. startupSelectedPhases
+// proved the compiled-in graph acyclic before any plugin started.
+//
+// RFC 4724 Section 4.2: "When the Receiving Speaker detects termination of the TCP session for a BGP session with a peer that has advertised the Graceful Restart Capability, it MUST retain the routes received from the peer for all the address families that were previously received in the Graceful Restart Capability and MUST mark them as stale routing information."
+func compiledRegistryTiers(procs []*process.Process) ([][]string, error) {
+	declared := make(map[string][3][]string, len(procs))
+	for _, p := range procs {
+		cfg := p.Config()
+		if !cfg.IsCompiled() {
+			continue
+		}
+		name := cfg.CompiledIdentity()
+		if _, exists := declared[name]; exists {
+			continue
+		}
+		edges, _ := registry.StartOrderEdges(name)
+		declared[name] = edges
+	}
+	deps := make(map[string][]string, len(declared))
+	for name, edges := range declared {
+		deps[name] = nil
+		for _, list := range edges {
+			for _, dep := range list {
+				if _, selected := declared[dep]; selected {
+					deps[name] = append(deps[name], dep)
+				}
+			}
+		}
+	}
+	return registry.TopologicalGraphTiers(deps)
+}
+
+// reportStateOrderFailure logs at Error and raises a rate-bounded operational
+// report when state-event recipients cannot be ordered by their combined
+// dependency graph.
+func reportStateOrderFailure(procs []*process.Process, err error) {
+	names := make([]string, 0, len(procs))
+	for _, p := range procs {
+		names = append(names, p.Name())
+	}
+	logger().Error("peer-state delivery order is undefined because declared plugin dependencies form a cycle; using compiled-in registry order without external edges",
+		"recipients", names,
+		"err", err,
+		"code", diagnostic.CodeDoctorInternalDefect,
+		"fix", "ze show errors",
+	)
+	var message textbuf.Buffer
+	message.Str("Peer-state delivery order is undefined for recipients ").
+		Str(textbuf.Join(names, ", ")).
+		Str(" because declared dependencies form a cycle; using compiled-in registry order.")
+	report.RaiseErrorFixOnce(reportSourceBGP, diagnostic.CodeDoctorInternalDefect,
+		"peer-state-order", report.FitMessage(message.String()), "ze show errors", eventDeliveryReportWindow)
 }
 
 // procRequiresPeerUpBarrier reports whether proc runs a compiled-in plugin
@@ -1053,6 +1105,7 @@ func peerSessionFactValue(peer *plugin.PeerInfo, fact string) (string, bool) {
 // targeted up events start nothing and MUST NOT arm the barrier.
 func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*process.Process, unheldRoles []string, state rpc.SessionState, reason string, armBarrier bool, fmtCache *formatCache, scratch *[512]byte) {
 	peerAddr := peer.AddrStr()
+	// RFC 4724 Section 4.2: "When the Receiving Speaker detects termination of the TCP session for a BGP session with a peer that has advertised the Graceful Restart Capability, it MUST retain the routes received from the peer for all the address families that were previously received in the Graceful Restart Capability and MUST mark them as stale routing information."
 	// Sort by reverse dependency tier: dependents first, dependencies last.
 	sortByReverseDependencyTier(procs)
 
@@ -1148,8 +1201,11 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 			continue
 		}
 		r := <-results
-		if r.Err != nil && s.Context().Err() == nil {
-			reportProcessWriteFailure(s.Context(), slog.LevelWarn, "OnPeerStateChange", r.ProcName, r.Err)
+		if r.Err != nil {
+			if !s.IsStopping() {
+				// RFC 4724 Section 4.2
+				endFailedStateRecipient(proc, peerAddr, state, reason, r.Err)
+			}
 		}
 		// The result is the plugin's acknowledgement that its handler ran and
 		// returned without error: for bgp-rs that is the critical section which
@@ -1177,6 +1233,33 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 			"peer", peerAddr, "acknowledged", acknowledged, "expected", barrier)
 		reactor.SetPeerUpBarrier(peerAddr, acknowledged)
 	}
+}
+
+// endFailedStateRecipient stops a plugin generation whose peer-state delivery
+// failed while the daemon is running, so the supervisor raises the plugin-crash
+// report and applies its declared failure policy before delivery continues to
+// remaining recipients.
+//
+// RFC 4724 Section 4.2: "When the Receiving Speaker detects termination of the TCP session for a BGP session with a peer that has advertised the Graceful Restart Capability, it MUST retain the routes received from the peer for all the address families that were previously received in the Graceful Restart Capability and MUST mark them as stale routing information."
+func endFailedStateRecipient(proc *process.Process, peerAddr string, state rpc.SessionState, reason string, err error) {
+	name := proc.Name()
+	logger().Warn("stopping plugin after peer-state delivery failed; raise ze.plugin.delivery.timeout if a healthy external plugin timed out",
+		"plugin", name,
+		"peer", peerAddr,
+		"event", "peer-state",
+		"state", state.String(),
+		"reason", reason,
+		"timeout-env", "ze.plugin.delivery.timeout",
+		"err", err,
+		"code", CodeDoctorBGPPluginEventsUndelivered,
+		"fix", PluginEventsUndeliveredFix,
+	)
+	var message textbuf.Buffer
+	message.Str("Plugin ").Str(name).Str(" missed peer-state ").Str(state.String()).
+		Str(" for peer ").Str(peerAddr).Str(" and was stopped (adjust ze.plugin.delivery.timeout if slow): ").Err(err)
+	report.RaiseErrorFixOnce(reportSourceBGP, CodeDoctorBGPPluginEventsUndelivered,
+		fitReportSubject("process "+name), report.FitMessage(message.String()), PluginEventsUndeliveredFix, eventDeliveryReportWindow)
+	proc.Stop()
 }
 
 // onPeerUnbound tells the named processes that a live peer no longer feeds

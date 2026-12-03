@@ -392,7 +392,7 @@ var stage1Checks = []stage1Check{
 	},
 	{
 		name: "dependencies", section: sectionStage1, phase: stage1PhaseInline,
-		daemonState: "it looks each declared dependency up among the plugins the daemon configured or loaded",
+		daemonState: "it looks each declared dependency up among the plugins the daemon configured or loaded and checks that the declared ordering edges do not close a dependency cycle with the selected plugins",
 	},
 	{
 		name: "registration-conflicts", section: sectionStage1, phase: stage1PhaseInline,

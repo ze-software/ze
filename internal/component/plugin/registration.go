@@ -318,6 +318,14 @@ func (r *PluginRegistry) Unregister(pluginName string) {
 	}
 }
 
+// LookupRegistration returns the accepted Stage 1 registration for pluginName,
+// or nil if that plugin has not registered. Safe for concurrent use.
+func (r *PluginRegistry) LookupRegistration(pluginName string) *PluginRegistration {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.plugins[pluginName]
+}
+
 // LookupFamily finds which plugin registered to decode a family.
 // Returns empty string if no plugin registered for the family.
 // Family string is normalized to lowercase for lookup.

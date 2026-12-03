@@ -323,7 +323,8 @@ boundary, so `bgp-gr`, `bgp-rs` and `bgp-rr` may each run in a child process
 <!-- source: internal/component/bgp/plugins/gr/gr.go -- emitRetention -->
 <!-- source: internal/component/plugin/process/delivery.go -- deliverMixedBatch -->
 <!-- source: internal/component/bgp/plugins/rr/rr.go -- runRouteReflector, stopDepartures -->
-<!-- source: internal/component/bgp/server/events.go -- sortByReverseDependencyTier -->
+<!-- source: internal/component/bgp/server/events.go -- sortByReverseDependencyTier, compiledRegistryTiers, deliverPeerState, endFailedStateRecipient -->
+<!-- source: internal/component/plugin/server/stage1_cycle.go -- refuseStage1DependencyCycle -->
 <!-- source: internal/component/bgp/plugins/rs/server.go -- RunRouteServer -->
 <!-- source: internal/component/bgp/plugins/rs/server_handlers.go -- handleStateDown, enqueueDeparture, stopDepartures -->
 <!-- source: internal/component/bgp/plugins/rr/rr.go -- handleStateDown, enqueueDeparture -->
@@ -479,12 +480,34 @@ State and End-of-RIB events run in reverse implementation-dependency order:
 alias such as `gr` or `rib`. This lets GR request retention before the RIB
 processes peer-down. An external program does not inherit a compiled-in
 plugin's dependency edges merely by sharing its name: it is ordered by the
-edges its own Stage 1 declaration carries. `bgp-gr` declares the same edges
-at Stage 1 as in its registration, so the order a forked `bgp-gr` would take
-a DOWN in is the internal one: before `bgp-rr`, `bgp-rs` and `bgp-rib`, with
-its retention verdict queued ahead of their DOWN. The same order-only edges
-place GR ahead of `bgp-adj-rib-in` and `bgp-rpki` when either is loaded; enabling
-GR does not load optional receive validation.
+edges its own Stage 1 declaration carries, and Stage 1 refuses any declaration
+whose `dependencies`, `optional-dependencies`, or `start-after` edges close a
+dependency cycle with the daemon's selected plugins. `bgp-gr` declares the same
+edges at Stage 1 as in its registration, so the order a forked `bgp-gr` takes a
+DOWN in is the internal one: before `bgp-rr`, `bgp-rs` and `bgp-rib`, with its
+retention verdict queued ahead of their DOWN. The same order-only edges place
+GR ahead of `bgp-adj-rib-in` and `bgp-rpki` when either is loaded; enabling GR
+does not load optional receive validation.
+
+If a peer-state delivery to `bgp-gr` (or any other state-event recipient) fails
+while the daemon is running — because a forked plugin did not answer within
+`ze.plugin.delivery.timeout` (default `5s`), or because its handler returned an
+error or panicked — `deliverPeerState` logs a `Warn` naming the plugin, the
+peer, the missed state event, and `ze.plugin.delivery.timeout`, raises
+`doctor-bgp-plugin-events-undelivered`, and stops that failed plugin generation
+(`Process.Stop`). Stopping the generation triggers the plugin supervisor to
+raise the crash report (`ze doctor`) and apply the plugin's declared failure
+policy (`restart`, `ignore`, or `fatal`). Delivery then continues to the
+remaining recipients: when `bgp-gr` failed on a peer-down, `bgp-rib`, `bgp-rr`,
+and `bgp-rs` receive the DOWN without a retention verdict and release the
+peer's routes for that event, because holding routes stale with no live
+`bgp-gr` would leave nothing to purge them. Until `bgp-gr` is running again,
+subsequent peer-downs are not retained. Failures during daemon stop, or a
+refused enqueue for a plugin already stopping, end nothing. Peer-state ordering
+never falls back to ascending process name order: if a cycle still reaches
+`sortByReverseDependencyTier`, Ze logs an `Error` naming the recipients and
+orders them using the startup-verified compiled-in registry edges alone,
+leaving out external declared edges.
 
 A retained route keeps its original received validation outcome and cache
 revalidation inputs through the original GR family lifetime. Retention does not
@@ -505,7 +528,8 @@ attributes, including a community added by the import policy.
 <!-- source: internal/component/bgp/plugins/adj_rib_in/retained_validation.go -- handleRetainedValidationEvent, cleanupValidationConnectionLocked -->
 <!-- source: internal/component/plugin/server/emit_event_applied.go -- emitEventApplied -->
 <!-- source: internal/component/bgp/plugins/gr/register.go -- grDependencies, grOptionalDependencies, grStartAfter -->
-<!-- source: internal/component/bgp/server/events.go -- sortByReverseDependencyTier -->
+<!-- source: internal/component/bgp/server/events.go -- sortByReverseDependencyTier, compiledRegistryTiers, deliverPeerState, endFailedStateRecipient -->
+<!-- source: internal/component/plugin/server/stage1_cycle.go -- refuseStage1DependencyCycle -->
 <!-- source: internal/component/bgp/plugins/gr/gr.go -- handleStructuredState -->
 <!-- source: internal/component/bgp/plugins/rib/rib.go -- commandDecls declares the LLGR community mutation commands -->
 
