@@ -73,11 +73,11 @@ func TestStartMCPServerRejectsRemoteBearerWithoutTLS(t *testing.T) {
 		name string
 		cfg  zeconfig.MCPListenConfig
 	}{
-		{name: "bearer", cfg: zeconfig.MCPListenConfig{AuthMode: "bearer", Token: "secret"}},
-		{name: "inferred bearer from token", cfg: zeconfig.MCPListenConfig{Token: "secret"}},
-		{name: "bearer-list", cfg: zeconfig.MCPListenConfig{
-			AuthMode:   "bearer-list",
-			Identities: []zeconfig.MCPIdentity{{Name: "alice", Token: "alice-secret"}},
+		{name: "secret", cfg: zeconfig.MCPListenConfig{AuthMode: "secret", Secret: "s3cret"}},
+		{name: "inferred secret from secret leaf", cfg: zeconfig.MCPListenConfig{Secret: "s3cret"}},
+		{name: "secret-list", cfg: zeconfig.MCPListenConfig{
+			AuthMode:   "secret-list",
+			Identities: []zeconfig.MCPIdentity{{Name: "alice", Secret: "alice-secret"}},
 		}},
 	}
 	listeners := []struct {
@@ -97,7 +97,7 @@ func TestStartMCPServerRejectsRemoteBearerWithoutTLS(t *testing.T) {
 				cfg := mode.cfg
 				cfg.TLS = listener.tls
 				addrs := []string{listener.addr}
-				allowed, down := filterMgmtListener(mcpMgmtListener(addrs, true, cfg, cfg.Token))
+				allowed, down := filterMgmtListener(mcpMgmtListener(addrs, true, cfg, cfg.Secret))
 				if listener.refused {
 					require.Empty(t, allowed)
 					require.Len(t, down, 1)
@@ -108,7 +108,7 @@ func TestStartMCPServerRejectsRemoteBearerWithoutTLS(t *testing.T) {
 				}
 
 				svc, err := buildMCPService(&serviceDeps{MCP: &mcpServiceDeps{
-					Addrs: allowed, ConfigOK: true, Config: cfg, Token: cfg.Token,
+					Addrs: allowed, ConfigOK: true, Config: cfg, Secret: cfg.Secret,
 					Dispatch: mockMCPDispatch(), Commands: func() ([]commandMeta, error) { return nil, nil },
 				}})
 				require.NoError(t, err)
@@ -142,14 +142,14 @@ func TestMCPServerReconfigureRejectsRemoteBearerWithoutTLS(t *testing.T) {
 		cfg  zemcp.StreamableConfig
 	}{
 		{
-			name: "bearer",
-			cfg:  zemcp.StreamableConfig{AuthMode: zemcp.AuthBearer, Token: "secret"},
+			name: "secret",
+			cfg:  zemcp.StreamableConfig{AuthMode: zemcp.AuthSecret, Secret: "s3cret"},
 		},
 		{
-			name: "bearer-list",
+			name: "secret-list",
 			cfg: zemcp.StreamableConfig{
-				AuthMode:   zemcp.AuthBearerList,
-				BearerList: []zemcp.BearerListEntry{{Name: "alice", Token: "alice-secret"}},
+				AuthMode:   zemcp.AuthSecretList,
+				SecretList: []zemcp.SecretListEntry{{Name: "alice", Secret: "alice-secret"}},
 			},
 		},
 	}

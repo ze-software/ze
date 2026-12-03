@@ -818,9 +818,9 @@ func lsFixtureMCP(ctx context.Context, args []string) error {
 		tb.Str("\t}\n}\n")
 		tb.Str("environment {\n")
 		tb.Str("\tssh { enabled true; server main { ip 127.0.0.1; port ").Str(sshPort).Str("; } }\n")
-		tb.Str("\tmcp {\n\t\tenabled true;\n\t\tauth-mode bearer-list;\n")
-		tb.Str("\t\tidentity alice { token \"alice-mcp-token\"; }\n")
-		tb.Str("\t\tidentity bob { token \"bob-mcp-token\"; }\n")
+		tb.Str("\tmcp {\n\t\tenabled true;\n\t\tauth-mode secret-list;\n")
+		tb.Str("\t\tidentity alice { secret \"alice-mcp-token\"; }\n")
+		tb.Str("\t\tidentity bob { secret \"bob-mcp-token\"; }\n")
 		tb.Str("\t\tserver main { ip 127.0.0.1; port ").Str(mcpPort).Str("; }\n\t}\n}\n")
 		tb.Str("telemetry {\n\tprometheus {\n\t\tenabled true;\n")
 		tb.Str("\t\tserver main { ip 127.0.0.1; port ").Str(metricsPort).Str("; }\n")
@@ -841,9 +841,9 @@ func lsFixtureMCP(ctx context.Context, args []string) error {
 	}
 	daemon.stop()
 
-	// Part 2 (AC-20 survivor): anonymous single shared `bearer` token stays admitted
+	// Part 2 (AC-20 survivor): anonymous single shared `secret` stays admitted
 	// even when login-service sets exist and exclude mcp.
-	sharedDir := filepath.Join(workDir, "mcp-shared-bearer")
+	sharedDir := filepath.Join(workDir, "mcp-shared-secret")
 	if err := os.MkdirAll(sharedDir, 0o700); err != nil {
 		return err
 	}
@@ -854,8 +854,8 @@ func lsFixtureMCP(ctx context.Context, args []string) error {
 	sharedCfg.Str("\t}\n\tauthorization {\n")
 	sharedCfg.Str("\t\tlogin-service ssh-only { service [ ssh ]; }\n")
 	sharedCfg.Str("\t}\n}\n")
-	sharedCfg.Str("environment {\n\tmcp {\n\t\tenabled true;\n\t\tauth-mode bearer;\n")
-	sharedCfg.Str("\t\ttoken \"shared-anon-mcp-token\";\n")
+	sharedCfg.Str("environment {\n\tmcp {\n\t\tenabled true;\n\t\tauth-mode secret;\n")
+	sharedCfg.Str("\t\tsecret \"shared-anon-mcp-token\";\n")
 	sharedCfg.Str("\t\tserver main { ip 127.0.0.1; port ").Str(mcpPort).Str("; }\n\t}\n}\n")
 	if err := lsWriteFile(sharedCfgPath, sharedCfg.String()); err != nil {
 		return err
@@ -878,7 +878,7 @@ func lsFixtureMCP(ctx context.Context, args []string) error {
 	if !strings.Contains(anonResp.body, `"resultType":"complete"`) {
 		return fmt.Errorf("anonymous bearer MCP call did not complete: %s", anonResp.body)
 	}
-	fmt.Fprintln(os.Stderr, "OK: anonymous MCP bearer mode unaffected by login-service sets")
+	fmt.Fprintln(os.Stderr, "OK: anonymous MCP secret mode unaffected by login-service sets")
 	return nil
 }
 
@@ -940,7 +940,7 @@ func lsVerifyMCPBearerList(
 	if strings.Contains(refusedResp.body, "resultType") {
 		return fmt.Errorf("refused MCP POST executed a tool: %s", refusedResp.body)
 	}
-	fmt.Fprintln(os.Stderr, "OK: MCP refused excluded named bearer-list principal identically to invalid token")
+	fmt.Fprintln(os.Stderr, "OK: MCP refused excluded named secret-list principal identically to invalid secret")
 
 	// Alice still works on her included SSH door.
 	if _, err := lsExecSSHPassword(sshPort, lsUserAlice, lsTestPassword, lsCmdShowVersion); err != nil {

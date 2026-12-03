@@ -26,8 +26,8 @@ import (
 
 var (
 	errEnvironmentMcpBindRemoteRequiresAuth   = errors.New("environment.mcp: bind-remote requires auth-mode != none")
-	errEnvironmentMcpAuthModeBearerRequires   = errors.New("environment.mcp: auth-mode=bearer requires token")
-	errEnvironmentMcpAuthModeBearerList       = errors.New("environment.mcp: auth-mode=bearer-list requires at least one identity")
+	errEnvironmentMcpAuthModeSecretRequires   = errors.New("environment.mcp: auth-mode=secret requires secret")
+	errEnvironmentMcpAuthModeSecretList       = errors.New("environment.mcp: auth-mode=secret-list requires at least one identity")
 	errEnvironmentMcpIdentityEntryMissingName = errors.New("environment.mcp: identity entry missing name")
 	errEnvironmentMcpAuthModeOauthRequires    = errors.New("environment.mcp: auth-mode=oauth requires oauth.authorization-server")
 	errEnvironmentMcpAuthModeOauthRequires2   = errors.New("environment.mcp: auth-mode=oauth requires oauth.audience")
@@ -51,12 +51,12 @@ const loopbackIP = "127.0.0.1"
 const mcpDefaultPort = "8080"
 
 // MCP auth-mode YANG enumeration values. These are the raw string forms
-// parsed from YAML; typed enum lives in internal/component/mcp/auth.go.
+// parsed from YANG; typed enum lives in internal/component/mcp/auth.go.
 // enumeration: gated by TestMCPAuthModesMatchTheModel
 const (
 	mcpAuthNone       = "none"
-	mcpAuthBearer     = "bearer"
-	mcpAuthBearerList = "bearer-list"
+	mcpAuthSecret     = "secret"
+	mcpAuthSecretList = "secret-list"
 	mcpAuthOAuth      = "oauth"
 )
 
@@ -208,11 +208,11 @@ func HasWebConfig(tree *Tree) bool {
 	return ok
 }
 
-// MCPIdentity is one entry in the bearer-list identity table.
-// Token is sensitive; callers MUST NOT log it.
+// MCPIdentity is one entry in the secret-list identity table.
+// Secret is sensitive; callers MUST NOT log it.
 type MCPIdentity struct {
 	Name   string
-	Token  string
+	Secret string
 	Scopes []string
 }
 
@@ -238,8 +238,8 @@ type MCPTLSConfig struct {
 type MCPListenConfig struct {
 	Servers    []ServerEndpoint
 	BindRemote bool
-	AuthMode   string // Raw YANG value ("", "none", "bearer", "bearer-list", "oauth"); typed in mcp package
-	Token      string // Single-token path; used when AuthMode=="bearer"
+	AuthMode   string // Raw YANG value ("", "none", "secret", "secret-list", "oauth"); typed in mcp package
+	Secret     string // Single-secret path; used when AuthMode=="secret"
 	Identities []MCPIdentity
 	OAuth      MCPOAuthConfig
 	TLS        MCPTLSConfig
@@ -270,20 +270,20 @@ func (c MCPListenConfig) AnyListenerNonLoopback() bool {
 // MCPAuthFix and MCPTLSFix are the commands that close each MCP exposure. The
 // boot guard (cmd/ze/hub mgmt_guard.go), the listener migration, `ze config
 // validate` and `ze doctor` all print them through MCPExposure, so every
-// surface names the same fix. The auth fix sets the mode as well as the token:
-// an explicit `auth-mode none` makes the server ignore a token.
+// surface names the same fix. The auth fix sets the mode as well as the secret:
+// an explicit `auth-mode none` makes the server ignore a secret.
 const (
-	MCPAuthFix = "set environment mcp auth-mode bearer and set environment mcp token <token>"
+	MCPAuthFix = "set environment mcp auth-mode secret and set environment mcp secret <secret>"
 	MCPTLSFix  = "set environment mcp tls cert <cert.pem> and set environment mcp tls key <key.pem>"
 )
 
 // MCPAuthModeAuthenticates reports whether an effective MCP auth-mode gates
 // every request. "" and "none" select the accept-all authenticator
-// (internal/component/mcp), so they do not; bearer, bearer-list and oauth do.
+// (internal/component/mcp), so they do not; secret, secret-list and oauth do.
 // An unknown mode does not authenticate: Validate refuses it.
 func MCPAuthModeAuthenticates(mode string) bool {
 	switch mode {
-	case mcpAuthBearer, mcpAuthBearerList, mcpAuthOAuth:
+	case mcpAuthSecret, mcpAuthSecretList, mcpAuthOAuth:
 		return true
 	default:
 		return false
@@ -293,7 +293,7 @@ func MCPAuthModeAuthenticates(mode string) bool {
 // MCPExposure is the input of the one exposure rule (network.Exposure) for an
 // MCP listener: a non-loopback MCP listener MUST authenticate AND serve TLS.
 // TLS is required whatever the auth mode, because every mode that
-// authenticates (bearer, bearer-list, oauth) sends a credential on each
+// authenticates (secret, secret-list, oauth) sends a credential on each
 // request, and a mode that does not authenticate is refused off loopback by
 // the authentication half of the rule. authenticated is whether the
 // effective auth mode gates every request; tlsSet is whether both TLS files
@@ -313,18 +313,18 @@ func MCPExposure(addrs []string, authenticated, tlsSet bool) network.Exposure {
 // Refusals answers every exposure the config file asks for, one operator error
 // per breach, from the same rule the daemon refuses to boot on (MCPExposure).
 // The effective auth mode follows the server's precedence: an explicit
-// auth-mode wins, and a blank one with a token infers bearer.
+// auth-mode wins, and a blank one with a secret infers secret.
 //
 // It reads the config FILE alone: the servers it names (clamped to 127.0.0.1
-// unless bind-remote is set) and the token it carries. A daemon started with
-// `--mcp`, ze.mcp.listen or ze.mcp.token binds or authenticates from those as
+// unless bind-remote is set) and the secret it carries. A daemon started with
+// `--mcp`, ze.mcp.listen or ze.mcp.secret binds or authenticates from those as
 // well, and the boot guard judges that resolved listener.
 func (c MCPListenConfig) Refusals() []*opererr.Error {
 	addrs := make([]string, 0, len(c.Servers))
 	for _, s := range c.Servers {
 		addrs = append(addrs, s.Listen())
 	}
-	authenticated := c.Token != ""
+	authenticated := c.Secret != ""
 	if c.AuthMode != "" {
 		authenticated = MCPAuthModeAuthenticates(c.AuthMode)
 	}
@@ -346,7 +346,7 @@ func (c MCPListenConfig) Refusals() []*opererr.Error {
 // to a less-secure mode is never acceptable.
 func (c MCPListenConfig) Validate() error {
 	switch c.AuthMode {
-	case "", mcpAuthNone, mcpAuthBearer, mcpAuthBearerList, mcpAuthOAuth:
+	case "", mcpAuthNone, mcpAuthSecret, mcpAuthSecretList, mcpAuthOAuth:
 	default:
 		return fmt.Errorf("environment.mcp: auth-mode: unknown value %q", c.AuthMode)
 	}
@@ -356,35 +356,35 @@ func (c MCPListenConfig) Validate() error {
 	}
 
 	switch c.AuthMode {
-	case mcpAuthBearer:
-		if c.Token == "" {
-			return errEnvironmentMcpAuthModeBearerRequires
+	case mcpAuthSecret:
+		if c.Secret == "" {
+			return errEnvironmentMcpAuthModeSecretRequires
 		}
-	case mcpAuthBearerList:
+	case mcpAuthSecretList:
 		if len(c.Identities) == 0 {
-			return errEnvironmentMcpAuthModeBearerList
+			return errEnvironmentMcpAuthModeSecretList
 		}
 		seenNames := make(map[string]bool, len(c.Identities))
-		seenTokens := make(map[string]bool, len(c.Identities))
+		seenSecrets := make(map[string]bool, len(c.Identities))
 		for _, id := range c.Identities {
 			if id.Name == "" {
 				return errEnvironmentMcpIdentityEntryMissingName
 			}
-			if id.Token == "" {
-				return fmt.Errorf("environment.mcp.identity %q: token is required", id.Name)
+			if id.Secret == "" {
+				return fmt.Errorf("environment.mcp.identity %q: secret is required", id.Name)
 			}
 			if seenNames[id.Name] {
 				return fmt.Errorf("environment.mcp.identity %q: duplicate name", id.Name)
 			}
-			// Duplicate tokens across identities silently collapse at match
+			// Duplicate secrets across identities silently collapse at match
 			// time (first-match wins) -- the operator's intent for the
 			// second identity's scopes becomes unreachable. Reject early so
 			// the misconfiguration is visible.
-			if seenTokens[id.Token] {
-				return fmt.Errorf("environment.mcp.identity %q: token is shared with another identity", id.Name)
+			if seenSecrets[id.Secret] {
+				return fmt.Errorf("environment.mcp.identity %q: secret is shared with another identity", id.Name)
 			}
 			seenNames[id.Name] = true
-			seenTokens[id.Token] = true
+			seenSecrets[id.Secret] = true
 		}
 	case mcpAuthOAuth:
 		if c.OAuth.AuthorizationServer == "" {
@@ -448,7 +448,7 @@ func validateMCPOAuthURL(raw string) error {
 // because `ze --mcp <port>` and `ze.mcp.listen` also start the listener. One
 // answer for both questions meant that an operator who wrote
 //
-//	environment { mcp { auth-mode bearer; token secret; } }
+//	environment { mcp { auth-mode secret; secret my-secret; } }
 //
 // and started `ze --mcp 9718` got an UNAUTHENTICATED listener. ExtractMCPConfig
 // returned ok=false, so every caller skipped the config. AuthMode then stayed
@@ -521,13 +521,13 @@ func extractMCPBlock(tree *Tree) (MCPListenConfig, bool, bool) {
 		cfg.AuthMode = mode
 	}
 
-	if token, ok := mcp.Get("token"); ok {
-		cfg.Token = token
+	if secret, ok := mcp.Get("secret"); ok {
+		cfg.Secret = secret
 	}
 
-	// Token set without explicit auth-mode infers bearer.
-	if cfg.AuthMode == "" && cfg.Token != "" {
-		cfg.AuthMode = mcpAuthBearer
+	// Secret set without explicit auth-mode infers secret.
+	if cfg.AuthMode == "" && cfg.Secret != "" {
+		cfg.AuthMode = mcpAuthSecret
 	}
 
 	cfg.Identities = extractMCPIdentities(mcp)
@@ -579,8 +579,8 @@ func extractMCPIdentities(mcp *Tree) []MCPIdentity {
 	out := make([]MCPIdentity, 0, len(entries))
 	for _, entry := range entries {
 		id := MCPIdentity{Name: entry.Key}
-		if v, ok := entry.Value.Get("token"); ok {
-			id.Token = v
+		if v, ok := entry.Value.Get("secret"); ok {
+			id.Secret = v
 		}
 		id.Scopes = extractLeafList(entry.Value, "scope")
 		out = append(out, id)

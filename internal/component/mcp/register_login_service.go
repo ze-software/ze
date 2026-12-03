@@ -6,7 +6,7 @@ package mcp
 import "github.com/ze-software/ze/internal/component/config/loginservice"
 
 // loginServiceMCP is the registered login-service name for MCP Streamable HTTP
-// named-principal authentication (bearer-list and oauth).
+// named-principal authentication (secret-list and oauth).
 const loginServiceMCP = "mcp"
 
 func init() {

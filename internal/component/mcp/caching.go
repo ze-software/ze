@@ -97,7 +97,7 @@ const (
 //     a client and may be shared outside of the initial requests authorization
 //     context."
 //
-//   - The auth modes already carry per-identity scopes (BearerListEntry.Scopes,
+//   - The auth modes already carry per-identity scopes (SecretListEntry.Scopes,
 //     Identity.Scopes), and Identity.HasScope (auth.go) is the exact hook a
 //     scope-filtered tool list would use. MCP 2026-07-28 server/tools states
 //     the tool set "MAY vary by the authorization presented on the request", so

@@ -270,7 +270,7 @@ field. Because it is re-derived per request rather than bound to a session, any
 later request authenticating as the same principal sees the same tasks.
 
 Under `auth-mode none` every caller is the same anonymous principal, so there is
-no isolation to speak of. Use `bearer-list` or `oauth` if isolation matters.
+no isolation to speak of. Use `secret-list` or `oauth` if isolation matters.
 
 There is no way to enumerate tasks. `tasks/list` was removed in this revision,
 so a client tracks the ids it was given.

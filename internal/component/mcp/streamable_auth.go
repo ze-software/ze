@@ -1,4 +1,4 @@
-// Design: docs/architecture/mcp/overview.md -- OAuth/bearer authentication and origin validation
+// Design: docs/architecture/mcp/overview.md -- OAuth/secret authentication and origin validation
 // Related: streamable.go -- HTTP transport, streamable_tools.go -- tool dispatch
 
 package mcp
@@ -30,7 +30,7 @@ type authBuildResult struct {
 // AuthOAuth discovers metadata and signing keys before the MCP listener starts.
 func buildAuthForMode(mode AuthMode, cfg StreamableConfig) (authBuildResult, error) {
 	switch mode {
-	case AuthNone, AuthBearer, AuthBearerList:
+	case AuthNone, AuthSecret, AuthSecretList:
 		return authBuildResult{auth: buildAuthenticator(mode, cfg)}, nil
 	case AuthOAuth:
 		// Discovery below constructs the OAuth authenticator before serving.

@@ -26,15 +26,15 @@ var mcpGuardTLS = zeconfig.MCPTLSConfig{Cert: "/etc/ze/mcp.pem", Key: "/etc/ze/m
 func TestCheckMgmtListenersRefusesRemoteMCPWithoutTLS(t *testing.T) {
 	remote := []string{"192.0.2.1:8443"}
 	loopback := []string{"127.0.0.1:8443"}
-	bearer := zeconfig.MCPListenConfig{AuthMode: "bearer", Token: "s3cret"}
-	bearerTLS := zeconfig.MCPListenConfig{AuthMode: "bearer", Token: "s3cret", TLS: mcpGuardTLS}
-	certOnly := zeconfig.MCPListenConfig{AuthMode: "bearer", Token: "s3cret", TLS: zeconfig.MCPTLSConfig{Cert: "/etc/ze/mcp.pem"}}
+	secret := zeconfig.MCPListenConfig{AuthMode: "secret", Secret: "s3cret"}
+	secretTLS := zeconfig.MCPListenConfig{AuthMode: "secret", Secret: "s3cret", TLS: mcpGuardTLS}
+	certOnly := zeconfig.MCPListenConfig{AuthMode: "secret", Secret: "s3cret", TLS: zeconfig.MCPTLSConfig{Cert: "/etc/ze/mcp.pem"}}
 	wildcard := []string{"0.0.0.0:0"}
-	bearerList := zeconfig.MCPListenConfig{
-		AuthMode:   "bearer-list",
-		Identities: []zeconfig.MCPIdentity{{Name: "alice", Token: "alice-secret"}},
+	secretList := zeconfig.MCPListenConfig{
+		AuthMode:   "secret-list",
+		Identities: []zeconfig.MCPIdentity{{Name: "alice", Secret: "alice-secret"}},
 	}
-	inferredBearer := zeconfig.MCPListenConfig{Token: "s3cret"}
+	inferredSecret := zeconfig.MCPListenConfig{Secret: "s3cret"}
 
 	tests := []struct {
 		name        string
@@ -43,15 +43,15 @@ func TestCheckMgmtListenersRefusesRemoteMCPWithoutTLS(t *testing.T) {
 		wantAllowed []string
 		wantFix     string
 	}{
-		{"remote bearer without TLS refused", mcpMgmtListener(remote, true, bearer, "s3cret"), true, nil, zeconfig.MCPTLSFix},
-		{"remote bearer with cert only refused", mcpMgmtListener(remote, true, certOnly, "s3cret"), true, nil, zeconfig.MCPTLSFix},
-		{"remote env token with no block refused", mcpMgmtListener(remote, false, zeconfig.MCPListenConfig{}, "s3cret"), true, nil, zeconfig.MCPTLSFix},
-		{"wildcard bearer-list without TLS refused", mcpMgmtListener(wildcard, true, bearerList, ""), true, nil, zeconfig.MCPTLSFix},
-		{"wildcard blank auth-mode with token without TLS refused", mcpMgmtListener(wildcard, true, inferredBearer, "s3cret"), true, nil, zeconfig.MCPTLSFix},
-		{"wildcard bearer without TLS refused", mcpMgmtListener(wildcard, true, bearer, "s3cret"), true, nil, zeconfig.MCPTLSFix},
-		{"remote bearer with TLS accepted", mcpMgmtListener(remote, true, bearerTLS, "s3cret"), false, remote, ""},
-		{"loopback bearer without TLS accepted", mcpMgmtListener(loopback, true, bearer, "s3cret"), false, loopback, ""},
-		{"loopback env token with no block accepted", mcpMgmtListener(loopback, false, zeconfig.MCPListenConfig{}, "s3cret"), false, loopback, ""},
+		{"remote secret without TLS refused", mcpMgmtListener(remote, true, secret, "s3cret"), true, nil, zeconfig.MCPTLSFix},
+		{"remote secret with cert only refused", mcpMgmtListener(remote, true, certOnly, "s3cret"), true, nil, zeconfig.MCPTLSFix},
+		{"remote env secret with no block refused", mcpMgmtListener(remote, false, zeconfig.MCPListenConfig{}, "s3cret"), true, nil, zeconfig.MCPTLSFix},
+		{"wildcard secret-list without TLS refused", mcpMgmtListener(wildcard, true, secretList, ""), true, nil, zeconfig.MCPTLSFix},
+		{"wildcard blank auth-mode with secret without TLS refused", mcpMgmtListener(wildcard, true, inferredSecret, "s3cret"), true, nil, zeconfig.MCPTLSFix},
+		{"wildcard secret without TLS refused", mcpMgmtListener(wildcard, true, secret, "s3cret"), true, nil, zeconfig.MCPTLSFix},
+		{"remote secret with TLS accepted", mcpMgmtListener(remote, true, secretTLS, "s3cret"), false, remote, ""},
+		{"loopback secret without TLS accepted", mcpMgmtListener(loopback, true, secret, "s3cret"), false, loopback, ""},
+		{"loopback env secret with no block accepted", mcpMgmtListener(loopback, false, zeconfig.MCPListenConfig{}, "s3cret"), false, loopback, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -78,10 +78,10 @@ func TestCheckMgmtListenersRefusesRemoteMCPWithoutTLS(t *testing.T) {
 // drifts from the offline checks.
 func TestMcpMgmtListenerIsTheMCPExposure(t *testing.T) {
 	addrs := []string{"192.0.2.1:8443"}
-	decl := mcpMgmtListener(addrs, true, zeconfig.MCPListenConfig{AuthMode: "bearer", Token: "s3cret"}, "s3cret")
+	decl := mcpMgmtListener(addrs, true, zeconfig.MCPListenConfig{AuthMode: "secret", Secret: "s3cret"}, "s3cret")
 	assert.Equal(t, zeconfig.MCPExposure(addrs, true, false), decl.exposure())
 
-	// An explicit auth-mode none ignores a token, as the server does.
-	none := mcpMgmtListener(addrs, true, zeconfig.MCPListenConfig{AuthMode: "none", Token: "s3cret"}, "s3cret")
+	// An explicit auth-mode none ignores a secret, as the server does.
+	none := mcpMgmtListener(addrs, true, zeconfig.MCPListenConfig{AuthMode: "none", Secret: "s3cret"}, "s3cret")
 	assert.Equal(t, zeconfig.MCPExposure(addrs, false, false), none.exposure())
 }

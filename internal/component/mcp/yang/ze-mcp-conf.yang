@@ -8,9 +8,13 @@ module ze-mcp-conf {
 
     description "MCP (Model Context Protocol) server configuration for Ze";
 
+    revision 2026-12-02 {
+        description "Rename auth-mode values bearer/bearer-list to secret/secret-list
+                     and rename the shared and per-identity token leaves to secret.";
+    }
+
     revision 2026-04-19 {
-        description "Add bind-remote, auth-mode, oauth, tls, identity[]. Legacy
-                     token leaf preserved; maps to auth-mode=bearer for back-compat.";
+        description "Add bind-remote, auth-mode, oauth, tls, identity[].";
     }
 
     revision 2026-01-01 {
@@ -46,42 +50,41 @@ step rejects a config that does not meet that condition.";
                     enum none {
                         ze:help "No authentication, permitted on a loopback bind only.";
                     }
-                    enum bearer {
-                        ze:help "One shared bearer token, read from the token leaf.";
+                    enum secret {
+                        ze:help "One shared secret, read from the secret leaf.";
                     }
-                    enum bearer-list {
-                        ze:help "One bearer token for each entry of the identity list.";
+                    enum secret-list {
+                        ze:help "One secret for each entry of the identity list.";
                     }
                     enum oauth {
                         ze:help "OAuth 2.1 resource server.";
                     }
                 }
                 description "In oauth mode, Ze validates a token locally against the JWKS of
-the configured authorization server. If the token leaf is set and the auth-mode leaf is
-absent, Ze infers 'bearer' for backward compatibility. In every other case the default
-is 'none'.
+the configured authorization server. If the secret leaf is set and the auth-mode leaf is
+absent, Ze infers 'secret'. In every other case the default is 'none'.
 
-bearer is the legacy mode, which reads one shared token from the token leaf. bearer-list
-replaces it: each entry of the identity list names one principal and carries its own
-token.";
+secret reads one shared secret from the secret leaf. secret-list names one principal per
+entry of the identity list, each carrying its own secret. Overridden by ze.mcp.auth-mode.";
                 ze:help "Authentication strategy for the MCP server.";
             }
 
-            leaf token {
+            leaf secret {
                 type string;
                 ze:sensitive;
                 description "When this leaf is set and no auth-mode leaf is present, Ze infers
-auth-mode 'bearer'. Leave this leaf empty for bearer-list mode and for oauth mode.";
-                ze:help "Bearer token for auth-mode=bearer.";
+auth-mode 'secret'. Leave this leaf empty for secret-list mode and for oauth mode.
+Overridden by ze.mcp.secret.";
+                ze:help "Shared secret for auth-mode=secret.";
             }
 
             list identity {
                 key "name";
-                description "The token of each entry grants access to the named principal.
+                description "The secret of each entry grants access to the named principal.
 Authentication runs on every request, so the name and the scopes of the matching entry
-ride that one authenticated request. Changing an identity, its token or its scopes
+ride that one authenticated request. Changing an identity, its secret or its scopes
 requires a daemon restart.";
-                ze:help "Per-identity bearer entries, for auth-mode=bearer-list.";
+                ze:help "Per-identity secret entries, for auth-mode=secret-list.";
 
                 leaf name {
                     type string;
@@ -90,12 +93,12 @@ the entry authenticates.";
                     ze:help "Name of the principal this entry authenticates.";
                 }
 
-                leaf token {
+                leaf secret {
                     type string;
                     ze:sensitive;
-                    description "Ze compares the token in constant time, so the duration of a
+                    description "Ze compares the secret in constant time, so the duration of a
 comparison tells an attacker nothing about the value.";
-                    ze:help "Bearer token value of this identity.";
+                    ze:help "Secret value of this identity.";
                 }
 
                 leaf-list scope {
@@ -144,7 +147,7 @@ list. An empty leaf-list accepts any valid token.";
             }
 
             container tls {
-                description "This container is required when auth-mode is bearer, bearer-list,
+                description "This container is required when auth-mode is secret, secret-list,
 or oauth and a listen endpoint is not a loopback address. ze config verify rejects a config
 that leaves cert or key empty in that case, and one that sets cert without key.";
                 ze:help "TLS certificate that serves the MCP endpoint over HTTPS.";

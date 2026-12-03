@@ -542,7 +542,7 @@ func TestExtractMCPConfig_MultipleServers(t *testing.T) {
 environment {
 	mcp {
 		enabled true;
-		token abc-123;
+		secret abc-123;
 		server a {
 			ip 127.0.0.1;
 			port 8080;
@@ -562,7 +562,7 @@ environment {
 
 	cfg, ok := ExtractMCPConfig(tree)
 	require.True(t, ok)
-	assert.Equal(t, "abc-123", cfg.Token)
+	assert.Equal(t, "abc-123", cfg.Secret)
 	require.Len(t, cfg.Servers, 2)
 	assert.Equal(t, "127.0.0.1", cfg.Servers[0].Host)
 	assert.Equal(t, "8080", cfg.Servers[0].Port)
@@ -730,64 +730,74 @@ func TestMCPConfigValidate(t *testing.T) {
 			wantErr: "cert set without key",
 		},
 		{
-			name:    "bearer without token rejects",
-			cfg:     MCPListenConfig{Servers: loopback, AuthMode: "bearer"},
-			wantErr: "auth-mode=bearer requires token",
+			name:    "secret without secret leaf rejects",
+			cfg:     MCPListenConfig{Servers: loopback, AuthMode: "secret"},
+			wantErr: "auth-mode=secret requires secret",
 		},
 		{
-			name:    "bearer with token ok",
-			cfg:     MCPListenConfig{Servers: loopback, AuthMode: "bearer", Token: "secret"},
+			name:    "secret with secret leaf ok",
+			cfg:     MCPListenConfig{Servers: loopback, AuthMode: "secret", Secret: "s3cret"},
 			wantErr: "",
 		},
 		{
-			name:    "bearer-list empty rejects",
-			cfg:     MCPListenConfig{Servers: loopback, AuthMode: "bearer-list"},
+			name:    "secret-list empty rejects",
+			cfg:     MCPListenConfig{Servers: loopback, AuthMode: "secret-list"},
 			wantErr: "requires at least one identity",
 		},
 		{
-			name: "bearer-list missing token rejects",
+			name: "secret-list missing secret rejects",
 			cfg: MCPListenConfig{
 				Servers:    loopback,
-				AuthMode:   "bearer-list",
+				AuthMode:   "secret-list",
 				Identities: []MCPIdentity{{Name: "alice"}},
 			},
-			wantErr: "token is required",
+			wantErr: "secret is required",
 		},
 		{
-			name: "bearer-list duplicate name rejects",
+			name: "secret-list duplicate name rejects",
 			cfg: MCPListenConfig{
 				Servers:  loopback,
-				AuthMode: "bearer-list",
+				AuthMode: "secret-list",
 				Identities: []MCPIdentity{
-					{Name: "alice", Token: "t1"},
-					{Name: "alice", Token: "t2"},
+					{Name: "alice", Secret: "t1"},
+					{Name: "alice", Secret: "t2"},
 				},
 			},
 			wantErr: "duplicate name",
 		},
 		{
-			name: "bearer-list duplicate token rejects",
+			name: "secret-list duplicate secret rejects",
 			cfg: MCPListenConfig{
 				Servers:  loopback,
-				AuthMode: "bearer-list",
+				AuthMode: "secret-list",
 				Identities: []MCPIdentity{
-					{Name: "alice", Token: "shared"},
-					{Name: "bob", Token: "shared"},
+					{Name: "alice", Secret: "shared"},
+					{Name: "bob", Secret: "shared"},
 				},
 			},
 			wantErr: "shared with another identity",
 		},
 		{
-			name: "bearer-list ok",
+			name: "secret-list ok",
 			cfg: MCPListenConfig{
 				Servers:  loopback,
-				AuthMode: "bearer-list",
+				AuthMode: "secret-list",
 				Identities: []MCPIdentity{
-					{Name: "alice", Token: "t1"},
-					{Name: "bob", Token: "t2"},
+					{Name: "alice", Secret: "t1"},
+					{Name: "bob", Secret: "t2"},
 				},
 			},
 			wantErr: "",
+		},
+		{
+			name:    "removed auth-mode bearer rejects",
+			cfg:     MCPListenConfig{Servers: loopback, AuthMode: "bearer"},
+			wantErr: "unknown value",
+		},
+		{
+			name:    "removed auth-mode bearer-list rejects",
+			cfg:     MCPListenConfig{Servers: loopback, AuthMode: "bearer-list"},
+			wantErr: "unknown value",
 		},
 		{
 			name:    "unknown auth-mode rejects",
@@ -855,13 +865,13 @@ func TestMCPOAuthIdentifierValidation(t *testing.T) {
 // A partial certificate pair must never silently select plaintext for a
 // non-OAuth listener.
 func TestMCPTLSPairValidationAllModes(t *testing.T) {
-	for _, mode := range []string{"none", "bearer", "bearer-list"} {
+	for _, mode := range []string{"none", "secret", "secret-list"} {
 		t.Run(mode, func(t *testing.T) {
 			cfg := MCPListenConfig{
 				Servers:    []ServerEndpoint{{Host: "127.0.0.1", Port: "8080"}},
 				AuthMode:   mode,
-				Token:      "token",
-				Identities: []MCPIdentity{{Name: "alice", Token: "alice-token"}},
+				Secret:     "s3cret",
+				Identities: []MCPIdentity{{Name: "alice", Secret: "alice-secret"}},
 			}
 			cfg.TLS = MCPTLSConfig{Cert: "cert.pem"}
 			require.ErrorContains(t, cfg.Validate(), "cert set without key")
@@ -888,7 +898,7 @@ func TestMCPConfigValidate_RemoteBearerRequiresTLS(t *testing.T) {
 	loopback := []ServerEndpoint{{Host: "127.0.0.1", Port: "8080"}}
 	remote := []ServerEndpoint{{Host: "192.0.2.1", Port: "8443"}}
 	tlsPair := MCPTLSConfig{Cert: "/etc/ze/mcp.pem", Key: "/etc/ze/mcp.key"}
-	identities := []MCPIdentity{{Name: "alice", Token: "alice-secret"}}
+	identities := []MCPIdentity{{Name: "alice", Secret: "alice-secret"}}
 
 	cases := []struct {
 		name    string
@@ -896,43 +906,43 @@ func TestMCPConfigValidate_RemoteBearerRequiresTLS(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name:    "bearer remote with cert only rejects",
-			cfg:     MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "bearer", Token: "secret", TLS: MCPTLSConfig{Cert: "/etc/ze/mcp.pem"}},
+			name:    "secret remote with cert only rejects",
+			cfg:     MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "secret", Secret: "s3cret", TLS: MCPTLSConfig{Cert: "/etc/ze/mcp.pem"}},
 			wantErr: "cert set without key",
 		},
 		{
-			name:    "bearer remote with key only rejects",
-			cfg:     MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "bearer", Token: "secret", TLS: MCPTLSConfig{Key: "/etc/ze/mcp.key"}},
+			name:    "secret remote with key only rejects",
+			cfg:     MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "secret", Secret: "s3cret", TLS: MCPTLSConfig{Key: "/etc/ze/mcp.key"}},
 			wantErr: "key set without cert",
 		},
 		{
-			name:    "bearer loopback without TLS ok",
-			cfg:     MCPListenConfig{Servers: loopback, AuthMode: "bearer", Token: "secret"},
+			name:    "secret loopback without TLS ok",
+			cfg:     MCPListenConfig{Servers: loopback, AuthMode: "secret", Secret: "s3cret"},
 			wantErr: "",
 		},
 		{
-			name:    "bearer remote with TLS ok",
-			cfg:     MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "bearer", Token: "secret", TLS: tlsPair},
+			name:    "secret remote with TLS ok",
+			cfg:     MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "secret", Secret: "s3cret", TLS: tlsPair},
 			wantErr: "",
 		},
 		{
-			name:    "bearer-list remote with cert only rejects",
-			cfg:     MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "bearer-list", Identities: identities, TLS: MCPTLSConfig{Cert: "/etc/ze/mcp.pem"}},
+			name:    "secret-list remote with cert only rejects",
+			cfg:     MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "secret-list", Identities: identities, TLS: MCPTLSConfig{Cert: "/etc/ze/mcp.pem"}},
 			wantErr: "cert set without key",
 		},
 		{
-			name:    "bearer-list remote with key only rejects",
-			cfg:     MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "bearer-list", Identities: identities, TLS: MCPTLSConfig{Key: "/etc/ze/mcp.key"}},
+			name:    "secret-list remote with key only rejects",
+			cfg:     MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "secret-list", Identities: identities, TLS: MCPTLSConfig{Key: "/etc/ze/mcp.key"}},
 			wantErr: "key set without cert",
 		},
 		{
-			name:    "bearer-list loopback without TLS ok",
-			cfg:     MCPListenConfig{Servers: loopback, AuthMode: "bearer-list", Identities: identities},
+			name:    "secret-list loopback without TLS ok",
+			cfg:     MCPListenConfig{Servers: loopback, AuthMode: "secret-list", Identities: identities},
 			wantErr: "",
 		},
 		{
-			name:    "bearer-list remote with TLS ok",
-			cfg:     MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "bearer-list", Identities: identities, TLS: tlsPair},
+			name:    "secret-list remote with TLS ok",
+			cfg:     MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "secret-list", Identities: identities, TLS: tlsPair},
 			wantErr: "",
 		},
 		{
@@ -985,7 +995,7 @@ func TestMCPAuthModesMatchTheModel(t *testing.T) {
 
 	// The constants, never their spellings: the test reads what the code
 	// enforces rather than stating it a second time.
-	enforced := []string{mcpAuthNone, mcpAuthBearer, mcpAuthBearerList, mcpAuthOAuth}
+	enforced := []string{mcpAuthNone, mcpAuthSecret, mcpAuthSecretList, mcpAuthOAuth}
 
 	loopback := []ServerEndpoint{{Host: "127.0.0.1", Port: "8080"}}
 	for _, mode := range declared {
@@ -1016,8 +1026,8 @@ environment {
 	mcp {
 		enabled true;
 		bind-remote true;
-		auth-mode bearer;
-		token secret-1234;
+		auth-mode secret;
+		secret secret-1234;
 		server remote {
 			ip 192.0.2.1;
 			port 8443;
@@ -1034,25 +1044,25 @@ environment {
 	cfg, ok := ExtractMCPConfig(tree)
 	require.True(t, ok)
 	assert.True(t, cfg.BindRemote)
-	assert.Equal(t, "bearer", cfg.AuthMode)
-	assert.Equal(t, "secret-1234", cfg.Token)
+	assert.Equal(t, "secret", cfg.AuthMode)
+	assert.Equal(t, "secret-1234", cfg.Secret)
 	require.Len(t, cfg.Servers, 1)
 	assert.Equal(t, "192.0.2.1", cfg.Servers[0].Host)
 	assert.Equal(t, "8443", cfg.Servers[0].Port)
 }
 
-// TestExtractMCPConfig_TokenInfersBearer verifies a legacy config with token
-// set but no auth-mode still works: AuthMode is inferred as "bearer" so the
-// runtime dispatcher routes through the single-token path.
+// TestExtractMCPConfig_SecretInfersSecretMode verifies a config with secret
+// set but no auth-mode infers AuthMode as "secret" so the runtime dispatcher
+// routes through the single-secret path.
 //
-// VALIDATES: Existing (pre-Phase-2) configs do not break on upgrade.
-// PREVENTS: Silent auth downgrade when auth-mode is absent but token is set.
+// VALIDATES: secret without auth-mode infers auth-mode secret.
+// PREVENTS: Silent auth downgrade when auth-mode is absent but secret is set.
 func TestExtractMCPConfig_TokenInfersBearer(t *testing.T) {
 	input := `
 environment {
 	mcp {
 		enabled true;
-		token secret-legacy;
+		secret secret-legacy;
 		server main {
 			ip 127.0.0.1;
 			port 8080;
@@ -1068,27 +1078,27 @@ environment {
 
 	cfg, ok := ExtractMCPConfig(tree)
 	require.True(t, ok)
-	assert.Equal(t, "bearer", cfg.AuthMode, "token set without auth-mode should infer bearer")
-	assert.Equal(t, "secret-legacy", cfg.Token)
+	assert.Equal(t, "secret", cfg.AuthMode, "secret set without auth-mode should infer secret")
+	assert.Equal(t, "secret-legacy", cfg.Secret)
 }
 
 // TestExtractMCPConfig_IdentityList verifies the identity[] list is extracted
-// with name + token + scope leaf-list.
+// with name + secret + scope leaf-list.
 //
-// VALIDATES: Phase 2 bearer-list extraction (drives AC-10/AC-11 later).
+// VALIDATES: Phase 2 secret-list extraction.
 // PREVENTS: Silent loss of scopes or identity entries.
 func TestExtractMCPConfig_IdentityList(t *testing.T) {
 	input := `
 environment {
 	mcp {
 		enabled true;
-		auth-mode bearer-list;
+		auth-mode secret-list;
 		identity alice {
-			token alice-secret;
+			secret alice-secret;
 			scope [ mcp.read mcp.write ];
 		}
 		identity bob {
-			token bob-secret;
+			secret bob-secret;
 		}
 		server main {
 			ip 127.0.0.1;
@@ -1107,10 +1117,10 @@ environment {
 	require.True(t, ok)
 	require.Len(t, cfg.Identities, 2)
 	assert.Equal(t, "alice", cfg.Identities[0].Name)
-	assert.Equal(t, "alice-secret", cfg.Identities[0].Token)
+	assert.Equal(t, "alice-secret", cfg.Identities[0].Secret)
 	assert.Equal(t, []string{"mcp.read", "mcp.write"}, cfg.Identities[0].Scopes)
 	assert.Equal(t, "bob", cfg.Identities[1].Name)
-	assert.Equal(t, "bob-secret", cfg.Identities[1].Token)
+	assert.Equal(t, "bob-secret", cfg.Identities[1].Secret)
 	assert.Empty(t, cfg.Identities[1].Scopes)
 }
 
@@ -1283,8 +1293,8 @@ func TestExtractMCPSettings_AppliesWithoutEnabledOrPort(t *testing.T) {
 	tree := parseTreeForTest(t, `
 environment {
 	mcp {
-		auth-mode bearer;
-		token secret-1234;
+		auth-mode secret;
+		secret secret-1234;
 	}
 }
 `)
@@ -1295,32 +1305,32 @@ environment {
 	// But the settings are the operator's instruction and must survive.
 	cfg, ok := ExtractMCPSettings(tree)
 	require.True(t, ok, "settings must be returned whenever the mcp block exists")
-	assert.Equal(t, "bearer", cfg.AuthMode)
-	assert.Equal(t, "secret-1234", cfg.Token)
+	assert.Equal(t, "secret", cfg.AuthMode)
+	assert.Equal(t, "secret-1234", cfg.Secret)
 }
 
-// VALIDATES: the same for bearer-list, including the identity table, and for
+// VALIDATES: the same for secret-list, including the identity table, and for
 // oauth, so no auth mode is silently downgraded to accept-all.
 func TestExtractMCPSettings_AllAuthModesSurvive(t *testing.T) {
-	t.Run("bearer-list", func(t *testing.T) {
+	t.Run("secret-list", func(t *testing.T) {
 		tree := parseTreeForTest(t, `
 environment {
 	mcp {
-		auth-mode bearer-list;
+		auth-mode secret-list;
 		identity alice {
-			token alice-token;
+			secret alice-secret;
 			scope read;
 		}
 		identity bob {
-			token bob-token;
+			secret bob-secret;
 		}
 	}
 }
 `)
 		cfg, ok := ExtractMCPSettings(tree)
 		require.True(t, ok)
-		assert.Equal(t, "bearer-list", cfg.AuthMode)
-		require.Len(t, cfg.Identities, 2, "the identity table must survive; without it bearer-list authenticates nobody")
+		assert.Equal(t, "secret-list", cfg.AuthMode)
+		require.Len(t, cfg.Identities, 2, "the identity table must survive; without it secret-list authenticates nobody")
 	})
 
 	t.Run("oauth", func(t *testing.T) {
@@ -1362,8 +1372,8 @@ func TestExtractMCPConfig_EnabledPathUnchanged(t *testing.T) {
 environment {
 	mcp {
 		enabled true;
-		auth-mode bearer;
-		token secret-1234;
+		auth-mode secret;
+		secret secret-1234;
 		server a {
 			ip 127.0.0.1;
 			port 8080;
@@ -1373,8 +1383,8 @@ environment {
 `)
 	cfg, ok := ExtractMCPConfig(tree)
 	require.True(t, ok)
-	assert.Equal(t, "bearer", cfg.AuthMode)
-	assert.Equal(t, "secret-1234", cfg.Token)
+	assert.Equal(t, "secret", cfg.AuthMode)
+	assert.Equal(t, "secret-1234", cfg.Secret)
 	require.Len(t, cfg.Servers, 1)
 	assert.Equal(t, "8080", cfg.Servers[0].Port)
 }

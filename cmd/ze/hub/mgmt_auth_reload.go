@@ -146,28 +146,28 @@ func mcpAuthReloader(in mgmtAuthInputs) authReloader {
 		if !reflect.DeepEqual(boot, candidate) {
 			return authIntent{}, false, fmt.Errorf("mcp authentication or TLS settings cannot change while running; restart ze to apply them")
 		}
-		return authIntent{authenticated: mcpListenerAuthenticated(true, cfg.AuthMode, candidate.Token)}, true, nil
+		return authIntent{authenticated: mcpListenerAuthenticated(true, cfg.AuthMode, candidate.Secret)}, true, nil
 	}
 }
 
 // mcpFixedSettings excludes the fields the live listener migrator applies and
-// resolves the immutable flag/environment token with startup precedence.
-func mcpFixedSettings(cfg zeconfig.MCPListenConfig, token string) zeconfig.MCPListenConfig {
-	cfg = mcpEffectiveSettings(cfg, token)
+// resolves the immutable flag/environment secret with startup precedence.
+func mcpFixedSettings(cfg zeconfig.MCPListenConfig, secret string) zeconfig.MCPListenConfig {
+	cfg = mcpEffectiveSettings(cfg, secret)
 	cfg.Servers = nil
 	cfg.BindRemote = false
 	return cfg
 }
 
-// mcpEffectiveSettings resolves the same token and inferred auth mode for boot
+// mcpEffectiveSettings resolves the same secret and inferred auth mode for boot
 // validation and reload comparison. An explicit auth mode always wins.
-func mcpEffectiveSettings(cfg zeconfig.MCPListenConfig, token string) zeconfig.MCPListenConfig {
-	if token != "" {
-		cfg.Token = token
+func mcpEffectiveSettings(cfg zeconfig.MCPListenConfig, secret string) zeconfig.MCPListenConfig {
+	if secret != "" {
+		cfg.Secret = secret
 	}
 	if cfg.AuthMode == "" {
-		if cfg.Token != "" {
-			cfg.AuthMode = "bearer"
+		if cfg.Secret != "" {
+			cfg.AuthMode = "secret"
 		}
 	}
 	return cfg

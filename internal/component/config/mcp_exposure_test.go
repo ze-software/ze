@@ -21,7 +21,7 @@ const mcpRemoteHost = "192.0.2.1"
 // bind-remote is set whenever host is not loopback, because without it the
 // extractor clamps every entry to 127.0.0.1. authMode and token are written
 // only when non-empty; withTLS names both TLS files.
-func mcpTree(host, authMode, token string, withTLS bool) *Tree {
+func mcpTree(host, authMode, secret string, withTLS bool) *Tree {
 	tree := NewTree()
 	mcp := tree.GetOrCreateContainer("environment").GetOrCreateContainer("mcp")
 	mcp.Set("enabled", "true")
@@ -31,8 +31,8 @@ func mcpTree(host, authMode, token string, withTLS bool) *Tree {
 	if authMode != "" {
 		mcp.Set("auth-mode", authMode)
 	}
-	if token != "" {
-		mcp.Set("token", token)
+	if secret != "" {
+		mcp.Set("secret", secret)
 	}
 	if withTLS {
 		tls := mcp.GetOrCreateContainer("tls")
@@ -47,33 +47,33 @@ func mcpTree(host, authMode, token string, withTLS bool) *Tree {
 }
 
 // VALIDATES: the MCP inputs to the one exposure rule. A non-loopback MCP
-// listener that authenticates (bearer, bearer-list, oauth, or a token with no
+// listener that authenticates (secret, secret-list, oauth, or a secret with no
 // mode) and names no TLS, or only half of it, is refused with the TLS fix; the
 // same listener with both TLS files, and a loopback listener without TLS, pass.
 // A non-loopback listener that does not authenticate is refused for both.
 // PREVENTS: MCP judging remote exposure by a rule of its own that disagrees
-// with gNMI's, the defect where a remote bearer MCP listener without TLS was
+// with gNMI's, the defect where a remote secret MCP listener without TLS was
 // refused offline but only disabled at boot.
 func TestMCPListenConfigRefusalsRequireTLSOffLoopback(t *testing.T) {
 	remote := []ServerEndpoint{{Host: mcpRemoteHost, Port: "8443"}}
 	loopback := []ServerEndpoint{{Host: loopbackIP, Port: "8443"}}
 	tlsPair := MCPTLSConfig{Cert: "/etc/ze/mcp.pem", Key: "/etc/ze/mcp.key"}
 	oauth := MCPOAuthConfig{AuthorizationServer: "https://as.example/", Audience: "https://mcp.example/"}
-	identities := []MCPIdentity{{Name: "alice", Token: "alice-secret"}}
+	identities := []MCPIdentity{{Name: "alice", Secret: "alice-secret"}}
 
 	tests := []struct {
 		name     string
 		cfg      MCPListenConfig
 		wantFixs []string
 	}{
-		{"bearer remote without TLS", MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "bearer", Token: "s3cret"}, []string{MCPTLSFix}},
-		{"bearer remote with cert only", MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "bearer", Token: "s3cret", TLS: MCPTLSConfig{Cert: "/etc/ze/mcp.pem"}}, []string{MCPTLSFix}},
-		{"token without mode remote without TLS", MCPListenConfig{Servers: remote, BindRemote: true, Token: "s3cret"}, []string{MCPTLSFix}},
-		{"bearer-list remote without TLS", MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "bearer-list", Identities: identities}, []string{MCPTLSFix}},
+		{"secret remote without TLS", MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "secret", Secret: "s3cret"}, []string{MCPTLSFix}},
+		{"secret remote with cert only", MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "secret", Secret: "s3cret", TLS: MCPTLSConfig{Cert: "/etc/ze/mcp.pem"}}, []string{MCPTLSFix}},
+		{"secret without mode remote without TLS", MCPListenConfig{Servers: remote, BindRemote: true, Secret: "s3cret"}, []string{MCPTLSFix}},
+		{"secret-list remote without TLS", MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "secret-list", Identities: identities}, []string{MCPTLSFix}},
 		{"oauth remote without TLS", MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "oauth", OAuth: oauth}, []string{MCPTLSFix}},
-		{"none remote without TLS", MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "none", Token: "ignored"}, []string{MCPAuthFix, MCPTLSFix}},
-		{"bearer remote with TLS", MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "bearer", Token: "s3cret", TLS: tlsPair}, nil},
-		{"bearer loopback without TLS", MCPListenConfig{Servers: loopback, AuthMode: "bearer", Token: "s3cret"}, nil},
+		{"none remote without TLS", MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "none", Secret: "ignored"}, []string{MCPAuthFix, MCPTLSFix}},
+		{"secret remote with TLS", MCPListenConfig{Servers: remote, BindRemote: true, AuthMode: "secret", Secret: "s3cret", TLS: tlsPair}, nil},
+		{"secret loopback without TLS", MCPListenConfig{Servers: loopback, AuthMode: "secret", Secret: "s3cret"}, nil},
 		{"none loopback without TLS", MCPListenConfig{Servers: loopback}, nil},
 	}
 	for _, tt := range tests {
@@ -93,7 +93,7 @@ func TestMCPListenConfigRefusalsRequireTLSOffLoopback(t *testing.T) {
 	}
 }
 
-// VALIDATES: `ze doctor`'s route (ValidateSemantics) reports a remote bearer
+// VALIDATES: `ze doctor`'s route (ValidateSemantics) reports a remote secret
 // MCP listener without TLS as config-mcp-invalid carrying exactly the problem,
 // why and fix that MCPExposure answers, the declaration the boot guard reads,
 // and reports nothing once both TLS files are named.
@@ -104,7 +104,7 @@ func TestValidateSemanticsReportsMCPExposureFromTheRule(t *testing.T) {
 	require.Len(t, want, 1)
 
 	var got []diagnostic.Diagnostic
-	for _, d := range ValidateSemantics(mcpTree(mcpRemoteHost, "bearer", "s3cret", false)) {
+	for _, d := range ValidateSemantics(mcpTree(mcpRemoteHost, "secret", "s3cret", false)) {
 		if d.Code == diagnostic.CodeConfigMCPInvalid {
 			got = append(got, d)
 		}
@@ -115,7 +115,7 @@ func TestValidateSemanticsReportsMCPExposureFromTheRule(t *testing.T) {
 	assert.Equal(t, want[0].Fix(), got[0].Fix)
 	assert.Equal(t, diagnostic.SeverityError, got[0].Severity)
 
-	for _, d := range ValidateSemantics(mcpTree(mcpRemoteHost, "bearer", "s3cret", true)) {
+	for _, d := range ValidateSemantics(mcpTree(mcpRemoteHost, "secret", "s3cret", true)) {
 		assert.NotEqual(t, diagnostic.CodeConfigMCPInvalid, d.Code, "TLS secures the listener: %+v", d)
 	}
 }

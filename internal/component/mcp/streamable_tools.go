@@ -478,12 +478,12 @@ func (s *Streamable) findGeneratedTool(name string) (string, map[string]bool, bo
 }
 
 // enforcesIdentityScopes reports whether per-identity tool scopes apply to this
-// request. Only AuthBearerList identities that declare at least one scope are
+// request. Only AuthSecretList identities that declare at least one scope are
 // scope-gated here; identities with an empty scope list retain full access per
 // the optional `scope` leaf-list in ze-mcp-conf.yang. OAuth enforces its
 // configured required-scopes at authentication time, in oauth mode only.
 func (s *Streamable) enforcesIdentityScopes(id Identity) bool {
-	if s.authMode != AuthBearerList {
+	if s.authMode != AuthSecretList {
 		return false
 	}
 	return len(id.Scopes) > 0

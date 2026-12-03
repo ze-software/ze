@@ -49,7 +49,7 @@ func TestMCPStreamableLoginServiceGate(t *testing.T) {
 
 	errDenied := errors.New("login service denied")
 
-	t.Run("bearer-list named principal gated per POST with live reload", func(t *testing.T) {
+	t.Run("secret-list named principal gated per POST with live reload", func(t *testing.T) {
 		var allow atomic.Bool
 		var dispatchCalls atomic.Int32
 		var gotUser, gotService string
@@ -58,9 +58,9 @@ func TestMCPStreamableLoginServiceGate(t *testing.T) {
 		require.NoError(t, err)
 
 		srv, err := NewStreamable(StreamableConfig{
-			AuthMode: AuthBearerList,
-			BearerList: []BearerListEntry{
-				{Name: "alice", Token: "alice-secret-token"},
+			AuthMode: AuthSecretList,
+			SecretList: []SecretListEntry{
+				{Name: "alice", Secret: "alice-secret-token"},
 			},
 			AuditRecorder: recorder,
 			Dispatch: func(_ context.Context, _ plugin.CallerIdentity, _ string) (*plugin.Response, error) {
@@ -188,13 +188,13 @@ func TestMCPStreamableLoginServiceGate(t *testing.T) {
 		assert.Equal(t, int32(1), dispatchCalls.Load())
 	})
 
-	t.Run("anonymous single shared bearer skips login-service gate", func(t *testing.T) {
+	t.Run("anonymous single shared secret skips login-service gate", func(t *testing.T) {
 		var gateCalls atomic.Int32
 		var dispatchCalls atomic.Int32
 
 		srv, err := NewStreamable(StreamableConfig{
-			AuthMode: AuthBearer,
-			Token:    "shared-bearer-token",
+			AuthMode: AuthSecret,
+			Secret:   "shared-bearer-token",
 			Dispatch: func(_ context.Context, _ plugin.CallerIdentity, _ string) (*plugin.Response, error) {
 				dispatchCalls.Add(1)
 				return plugin.NewResponse(plugin.StatusDone, plugin.Map{"result": "ok"}), nil

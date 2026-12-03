@@ -164,8 +164,8 @@ func TestBuildAuthenticator_DispatchesPerMode(t *testing.T) {
 		wantType string
 	}{
 		{AuthNone, StreamableConfig{}, "noneAuthenticator"},
-		{AuthBearer, StreamableConfig{Token: "x"}, "bearerAuthenticator"},
-		{AuthBearerList, StreamableConfig{BearerList: []BearerListEntry{{Name: "a", Token: "t"}}}, "bearerListAuthenticator"},
+		{AuthSecret, StreamableConfig{Secret: "x"}, "bearerAuthenticator"},
+		{AuthSecretList, StreamableConfig{SecretList: []SecretListEntry{{Name: "a", Secret: "t"}}}, "bearerListAuthenticator"},
 		{AuthUnspecified, StreamableConfig{}, "noneAuthenticator"}, // zero mode falls to None
 	}
 	for _, tc := range cases {
@@ -200,10 +200,10 @@ func TestBuildAuthenticator_DispatchesPerMode(t *testing.T) {
 // client-supplied _meta.clientInfo field), and cross-principal task visibility.
 func TestStreamable_BearerListIdentityOnEveryRequest(t *testing.T) {
 	hs, cleanup := newTestStreamable(t, StreamableConfig{
-		AuthMode: AuthBearerList,
-		BearerList: []BearerListEntry{
-			{Name: "alice", Token: "alice-token", Scopes: []string{"mcp.read", "mcp.write"}},
-			{Name: "bob", Token: "bob-token"},
+		AuthMode: AuthSecretList,
+		SecretList: []SecretListEntry{
+			{Name: "alice", Secret: "alice-token", Scopes: []string{"mcp.read", "mcp.write"}},
+			{Name: "bob", Secret: "bob-token"},
 		},
 		// the inline `demo cmd` literal is replaced by the shared
 		// taskCapableCommands fixture, not deleted. Its TaskSupport was
@@ -263,8 +263,8 @@ func TestStreamable_BearerListIdentityOnEveryRequest(t *testing.T) {
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, Endpoint, http.NoBody)
 	req.Header.Set("Authorization", "Bearer alice-token")
 	srv, err := NewStreamable(StreamableConfig{
-		AuthMode:   AuthBearerList,
-		BearerList: []BearerListEntry{{Name: "alice", Token: "alice-token", Scopes: []string{"mcp.read"}}},
+		AuthMode:   AuthSecretList,
+		SecretList: []SecretListEntry{{Name: "alice", Secret: "alice-token", Scopes: []string{"mcp.read"}}},
 	})
 	if err != nil {
 		t.Fatalf("NewStreamable: %v", err)
@@ -284,9 +284,9 @@ func TestStreamable_BearerListIdentityOnEveryRequest(t *testing.T) {
 
 func TestStreamable_BearerListRejectsInvalidToken(t *testing.T) {
 	cfg := StreamableConfig{
-		AuthMode: AuthBearerList,
-		BearerList: []BearerListEntry{
-			{Name: "alice", Token: "alice-token"},
+		AuthMode: AuthSecretList,
+		SecretList: []SecretListEntry{
+			{Name: "alice", Secret: "alice-token"},
 		},
 	}
 	s, err := NewStreamable(cfg)
@@ -329,9 +329,9 @@ func TestStreamable_BearerListRejectsInvalidToken(t *testing.T) {
 // a revoked token staying usable until a session expires.
 func TestStreamable_BearerListReAuthsOnEverySubsequentRequest(t *testing.T) {
 	hs, cleanup := newTestStreamable(t, StreamableConfig{
-		AuthMode: AuthBearerList,
-		BearerList: []BearerListEntry{
-			{Name: "alice", Token: "alice-token"},
+		AuthMode: AuthSecretList,
+		SecretList: []SecretListEntry{
+			{Name: "alice", Secret: "alice-token"},
 		},
 	})
 	defer cleanup()
@@ -377,14 +377,14 @@ func TestStreamable_BearerListScopeEnforcement(t *testing.T) {
 		}, nil
 	}
 	srv, err := NewStreamable(StreamableConfig{
-		AuthMode: AuthBearerList,
-		BearerList: []BearerListEntry{
-			{Name: "reader", Token: "reader-token", Scopes: []string{ScopeRead}},
-			{Name: "writer", Token: "writer-token", Scopes: []string{ScopeWrite}},
-			{Name: "both", Token: "both-token", Scopes: []string{ScopeRead, ScopeWrite}},
-			{Name: "admin", Token: "admin-token", Scopes: []string{ScopeAdmin}},
-			{Name: "other", Token: "other-token", Scopes: []string{"custom.other"}},
-			{Name: "unscoped", Token: "unscoped-token"},
+		AuthMode: AuthSecretList,
+		SecretList: []SecretListEntry{
+			{Name: "reader", Secret: "reader-token", Scopes: []string{ScopeRead}},
+			{Name: "writer", Secret: "writer-token", Scopes: []string{ScopeWrite}},
+			{Name: "both", Secret: "both-token", Scopes: []string{ScopeRead, ScopeWrite}},
+			{Name: "admin", Secret: "admin-token", Scopes: []string{ScopeAdmin}},
+			{Name: "other", Secret: "other-token", Scopes: []string{"custom.other"}},
+			{Name: "unscoped", Secret: "unscoped-token"},
 		},
 		Commands: commands,
 		Dispatch: func(_ context.Context, _ plugin.CallerIdentity, cmd string) (*plugin.Response, error) {
@@ -511,10 +511,10 @@ func TestStreamable_BearerListScopeEnforcement(t *testing.T) {
 func TestStreamable_BearerListIgnoresOAuthRequiredScopes(t *testing.T) {
 	var dispatched atomic.Int32
 	hs, cleanup := newTestStreamable(t, StreamableConfig{
-		AuthMode: AuthBearerList,
-		BearerList: []BearerListEntry{
-			{Name: "reader", Token: "reader-token", Scopes: []string{ScopeRead}},
-			{Name: "unscoped", Token: "unscoped-token"},
+		AuthMode: AuthSecretList,
+		SecretList: []SecretListEntry{
+			{Name: "reader", Secret: "reader-token", Scopes: []string{ScopeRead}},
+			{Name: "unscoped", Secret: "unscoped-token"},
 		},
 		OAuth: OAuthConfig{RequiredScopes: []string{ScopeAdmin}},
 		Commands: func() ([]CommandInfo, error) {

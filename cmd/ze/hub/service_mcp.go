@@ -57,7 +57,7 @@ func buildMCPService(deps *serviceDeps) (Service, error) {
 	}
 
 	mcpStreamCfg := zemcp.StreamableConfig{
-		Token:            m.Token,
+		Secret:           m.Secret,
 		AuditRecorder:    m.Recorder,
 		LoginServiceGate: m.LoginServiceGate,
 	}
@@ -141,15 +141,15 @@ func mcpConfigToStreamable(cfg zeconfig.MCPListenConfig, base zemcp.StreamableCo
 		mode, _ := zemcp.ParseAuthMode(cfg.AuthMode)
 		base.AuthMode = mode
 	}
-	if base.Token == "" {
-		base.Token = cfg.Token
+	if base.Secret == "" {
+		base.Secret = cfg.Secret
 	}
-	if len(base.BearerList) == 0 && len(cfg.Identities) > 0 {
-		entries := make([]zemcp.BearerListEntry, len(cfg.Identities))
+	if len(base.SecretList) == 0 && len(cfg.Identities) > 0 {
+		entries := make([]zemcp.SecretListEntry, len(cfg.Identities))
 		for i, id := range cfg.Identities {
-			entries[i] = zemcp.BearerListEntry{Name: id.Name, Token: id.Token, Scopes: id.Scopes}
+			entries[i] = zemcp.SecretListEntry{Name: id.Name, Secret: id.Secret, Scopes: id.Scopes}
 		}
-		base.BearerList = entries
+		base.SecretList = entries
 	}
 	if base.OAuth.AuthorizationServer == "" {
 		base.OAuth.AuthorizationServer = cfg.OAuth.AuthorizationServer
@@ -196,8 +196,8 @@ func effectiveMCPAuthMode(cfg zemcp.StreamableConfig) zemcp.AuthMode {
 	if cfg.AuthMode != zemcp.AuthUnspecified {
 		return cfg.AuthMode
 	}
-	if cfg.Token != "" {
-		return zemcp.AuthBearer
+	if cfg.Secret != "" {
+		return zemcp.AuthSecret
 	}
 	return zemcp.AuthNone
 }
@@ -206,7 +206,7 @@ func effectiveMCPAuthMode(cfg zemcp.StreamableConfig) zemcp.AuthMode {
 // every request, the typed twin of zeconfig.MCPAuthModeAuthenticates.
 func mcpModeAuthenticates(mode zemcp.AuthMode) bool {
 	switch mode {
-	case zemcp.AuthBearer, zemcp.AuthBearerList, zemcp.AuthOAuth:
+	case zemcp.AuthSecret, zemcp.AuthSecretList, zemcp.AuthOAuth:
 		return true
 	case zemcp.AuthNone, zemcp.AuthUnspecified:
 		return false

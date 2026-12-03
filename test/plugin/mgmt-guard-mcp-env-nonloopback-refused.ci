@@ -22,7 +22,7 @@ EOF_CONF
 
 cmd=background:seq=1:name=daemon:exec=ze -:stdin=ze-bgp:ready=Ze running
 expect=stderr:contains=refusing to start MCP on non-loopback listener "0.0.0.0:18081" without authentication
-expect=stderr:contains=set environment mcp auth-mode bearer and set environment mcp token <token>
+expect=stderr:contains=set environment mcp auth-mode secret and set environment mcp secret <secret>
 expect=stderr:contains=refusing to start MCP on non-loopback listener "0.0.0.0:18081" without TLS
 expect=stderr:contains=set environment mcp tls cert <cert.pem> and set environment mcp tls key <key.pem>
 expect=stderr:contains=code=doctor-service-not-started

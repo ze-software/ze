@@ -30,8 +30,8 @@ environment {
 		# No `enabled true`, no `server` block: the listener comes from the
 		# --mcp flag on the command line below. These two leaves are the
 		# operator's authentication instruction and must survive that.
-		auth-mode bearer;
-		token mcp-secret-token;
+		auth-mode secret;
+		secret mcp-secret-token;
 	}
 }
 EOF_CONF

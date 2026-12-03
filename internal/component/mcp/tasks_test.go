@@ -211,10 +211,10 @@ func TestTaskConcurrencyCapIsPerPrincipal(t *testing.T) {
 	defer close(release)
 
 	hs, cleanup := newTestStreamable(t, StreamableConfig{
-		AuthMode: AuthBearerList,
-		BearerList: []BearerListEntry{
-			{Name: "alice", Token: "alice-token"},
-			{Name: "bob", Token: "bob-token"},
+		AuthMode: AuthSecretList,
+		SecretList: []SecretListEntry{
+			{Name: "alice", Secret: "alice-token"},
+			{Name: "bob", Secret: "bob-token"},
 		},
 		// A `required` command is now MANDATORY for this test, not a detail.
 		// The dispatcher below blocks until the test ends, which is what keeps

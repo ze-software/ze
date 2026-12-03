@@ -14,9 +14,11 @@ func TestAuthModeFromYANGString(t *testing.T) {
 	}{
 		{"empty returns unspecified", "", AuthUnspecified, false},
 		{"none", "none", AuthNone, false},
-		{"bearer", "bearer", AuthBearer, false},
-		{"bearer-list", "bearer-list", AuthBearerList, false},
+		{"secret", "secret", AuthSecret, false},
+		{"secret-list", "secret-list", AuthSecretList, false},
 		{"oauth", "oauth", AuthOAuth, false},
+		{"old bearer value rejects", "bearer", AuthUnspecified, true},
+		{"old bearer-list value rejects", "bearer-list", AuthUnspecified, true},
 		{"unknown value rejects", "weird", AuthUnspecified, true},
 		{"case sensitive: OAuth rejects", "OAuth", AuthUnspecified, true},
 	}
@@ -40,8 +42,8 @@ func TestAuthModeString(t *testing.T) {
 	}{
 		{AuthUnspecified, "unspecified"},
 		{AuthNone, "none"},
-		{AuthBearer, "bearer"},
-		{AuthBearerList, "bearer-list"},
+		{AuthSecret, "secret"},
+		{AuthSecretList, "secret-list"},
 		{AuthOAuth, "oauth"},
 	}
 	for _, tc := range cases {
@@ -63,7 +65,7 @@ func TestAuthModeStringRejectsInvalid(t *testing.T) {
 }
 
 func TestAuthModeRoundtripParseString(t *testing.T) {
-	for _, s := range []string{"none", "bearer", "bearer-list", "oauth"} {
+	for _, s := range []string{"none", "secret", "secret-list", "oauth"} {
 		m, err := ParseAuthMode(s)
 		if err != nil {
 			t.Fatalf("ParseAuthMode(%q): %v", s, err)

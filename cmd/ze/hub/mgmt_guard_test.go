@@ -148,16 +148,16 @@ func TestMcpListenerAuthenticated(t *testing.T) {
 		token    string
 		want     bool
 	}{
-		{"explicit none + token is NOT authenticated", true, "none", "x", false},
-		{"explicit none no token", true, "none", "", false},
-		{"explicit bearer authenticates", true, "bearer", "", true},
+		{"explicit none + secret is NOT authenticated", true, "none", "x", false},
+		{"explicit none no secret", true, "none", "", false},
+		{"explicit secret authenticates", true, "secret", "", true},
 		{"explicit oauth authenticates", true, "oauth", "", true},
-		{"blank auth-mode + token infers bearer", true, "", "x", true},
-		{"blank auth-mode no token", true, "", "", false},
-		{"no config block + env token infers bearer", false, "", "x", true},
-		{"no config block no token", false, "", "", false},
+		{"blank auth-mode + secret infers secret", true, "", "x", true},
+		{"blank auth-mode no secret", true, "", "", false},
+		{"no config block + env secret infers secret", false, "", "x", true},
+		{"no config block no secret", false, "", "", false},
 		// cfgOK=false must ignore any stray authMode string (only YANG sets it).
-		{"no config block ignores authMode arg", false, "bearer", "", false},
+		{"no config block ignores authMode arg", false, "secret", "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -169,8 +169,8 @@ func TestMcpListenerAuthenticated(t *testing.T) {
 func TestMcpAuthModeAuthenticates(t *testing.T) {
 	// VALIDATES: only a real auth-mode gates requests; "" and "none" select the
 	// accept-all authenticator so they must read as unauthenticated.
-	authed := []string{"bearer", "bearer-list", "oauth"}
-	unauthed := []string{"", "none", "unknown", "NONE"}
+	authed := []string{"secret", "secret-list", "oauth"}
+	unauthed := []string{"", "none", "bearer", "bearer-list", "unknown", "NONE"}
 	for _, m := range authed {
 		assert.Truef(t, mcpAuthModeAuthenticates(m), "%q should authenticate", m)
 	}
@@ -320,21 +320,21 @@ func TestFilterMgmtListener(t *testing.T) {
 			service:       "MCP",
 			addrs:         []string{"127.0.0.1:8080", "0.0.0.0:18081"},
 			authenticated: false,
-			remedy:        "set environment mcp auth-mode bearer and set environment mcp token <token>",
+			remedy:        zeconfig.MCPAuthFix,
 			requireTLS:    true,
 			tlsConfigured: false,
-			tlsRemedy:     "set environment mcp tls cert <cert.pem> and set environment mcp tls key <key.pem>",
+			tlsRemedy:     zeconfig.MCPTLSFix,
 		})
 		assert.Equal(t, []string{"127.0.0.1:8080"}, allowed)
 		require.Len(t, down, 2)
 		assert.Equal(t, "MCP", down[0].service)
 		assert.Equal(t, "the MCP listener 0.0.0.0:18081 is not started"+keepsRunning, down[0].effect)
 		assert.Equal(t, `refusing to start MCP on non-loopback listener "0.0.0.0:18081" without authentication`, down[0].problem.Problem())
-		assert.Equal(t, "set environment mcp auth-mode bearer and set environment mcp token <token>", down[0].problem.Fix())
+		assert.Equal(t, zeconfig.MCPAuthFix, down[0].problem.Fix())
 		assert.Equal(t, "MCP", down[1].service)
 		assert.Equal(t, "the MCP listener 0.0.0.0:18081 is not started"+keepsRunning, down[1].effect)
 		assert.Equal(t, `refusing to start MCP on non-loopback listener "0.0.0.0:18081" without TLS`, down[1].problem.Problem())
-		assert.Equal(t, "set environment mcp tls cert <cert.pem> and set environment mcp tls key <key.pem>", down[1].problem.Fix())
+		assert.Equal(t, zeconfig.MCPTLSFix, down[1].problem.Fix())
 	})
 }
 

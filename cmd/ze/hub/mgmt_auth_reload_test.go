@@ -85,14 +85,14 @@ func TestMCPAuthReloaderMirrorsServerPrecedence(t *testing.T) {
 	// with; changing between these modes is separately refused on reload.
 	reload = mcpAuthReloader(mgmtAuthInputs{
 		mcpTokenBase:  "flag-token",
-		mcpConfigBase: zeconfig.MCPListenConfig{AuthMode: "bearer"},
+		mcpConfigBase: zeconfig.MCPListenConfig{AuthMode: "secret"},
 	})
-	intent, _, err = reload(mcpSettingsTree("bearer"))
+	intent, _, err = reload(mcpSettingsTree("secret"))
 	require.NoError(t, err)
 	assert.True(t, intent.authenticated)
 
-	// A token supplied outside the config must also satisfy boot validation,
-	// including inferred bearer mode for a remote listener.
+	// A secret supplied outside the config must also satisfy boot validation,
+	// including inferred secret mode for a remote listener.
 	boot := mcpEffectiveSettings(zeconfig.MCPListenConfig{BindRemote: true}, "flag-token")
 	require.NoError(t, boot.Validate())
 	reload = mcpAuthReloader(mgmtAuthInputs{
@@ -122,11 +122,11 @@ func TestMCPAuthReloadRejectsFixedSettingsChanges(t *testing.T) {
 		mode   string
 		change func(*zeconfig.Tree)
 	}{
-		{"token", "bearer", func(m *zeconfig.Tree) { m.Set("token", "rotated-secret") }},
-		{"mode", "bearer", func(m *zeconfig.Tree) { m.Set("auth-mode", "none") }},
-		{"enabled", "bearer", func(m *zeconfig.Tree) { m.Set("enabled", "false") }},
-		{"identity", "bearer-list", func(m *zeconfig.Tree) {
-			m.GetList("identity")["alice"].Set("token", "rotated-secret")
+		{"secret", "secret", func(m *zeconfig.Tree) { m.Set("secret", "rotated-secret") }},
+		{"mode", "secret", func(m *zeconfig.Tree) { m.Set("auth-mode", "none") }},
+		{"enabled", "secret", func(m *zeconfig.Tree) { m.Set("enabled", "false") }},
+		{"identity", "secret-list", func(m *zeconfig.Tree) {
+			m.GetList("identity")["alice"].Set("secret", "rotated-secret")
 		}},
 		{"issuer", "oauth", func(m *zeconfig.Tree) {
 			m.GetOrCreateContainer("oauth").Set("authorization-server", "https://replacement.example/")
@@ -137,7 +137,7 @@ func TestMCPAuthReloadRejectsFixedSettingsChanges(t *testing.T) {
 		{"scopes", "oauth", func(m *zeconfig.Tree) {
 			m.GetOrCreateContainer("oauth").SetSlice("required-scopes", []string{"mcp.admin"})
 		}},
-		{"TLS", "bearer", func(m *zeconfig.Tree) {
+		{"TLS", "secret", func(m *zeconfig.Tree) {
 			pair := m.GetOrCreateContainer("tls")
 			pair.Set("cert", "replacement.pem")
 			pair.Set("key", "replacement.key")
@@ -147,11 +147,11 @@ func TestMCPAuthReloadRejectsFixedSettingsChanges(t *testing.T) {
 			tree := mcpSettingsTree(tc.mode)
 			mcp := tree.GetContainer("environment").GetContainer("mcp")
 			mcp.Set("enabled", "true")
-			mcp.Set("token", "original-secret")
+			mcp.Set("secret", "original-secret")
 			switch tc.mode {
-			case "bearer-list":
+			case "secret-list":
 				id := zeconfig.NewTree()
-				id.Set("token", "original-secret")
+				id.Set("secret", "original-secret")
 				mcp.AddListEntry("identity", "alice", id)
 			case "oauth":
 				oauth := mcp.GetOrCreateContainer("oauth")
@@ -225,13 +225,13 @@ func TestMCPAuthReloadEnvStartedIgnoresEnabledLeaf(t *testing.T) {
 // Flag precedence and absent blocks retain credentials, while an address-only
 // reload is still applied to the running MCP listener.
 func TestMCPAuthReloadPreservesFixedSettings(t *testing.T) {
-	tree := mcpSettingsTree("bearer")
+	tree := mcpSettingsTree("secret")
 	mcp := tree.GetContainer("environment").GetContainer("mcp")
 	mcp.Set("enabled", "true")
-	mcp.Set("token", "config-secret")
+	mcp.Set("secret", "config-secret")
 	boot, ok := zeconfig.ExtractMCPSettings(tree)
 	require.True(t, ok)
-	mcp.Set("token", "ignored-secret")
+	mcp.Set("secret", "ignored-secret")
 	server := zeconfig.NewTree()
 	server.Set("ip", "127.0.0.1")
 	server.Set("port", "18081")

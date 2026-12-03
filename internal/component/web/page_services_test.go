@@ -153,7 +153,7 @@ func TestBuildMCPFormData(t *testing.T) {
 	env := tree.GetOrCreateContainer("environment")
 	mcp := env.GetOrCreateContainer("mcp")
 	mcp.Set("enabled", "true")
-	mcp.Set("auth-mode", "bearer")
+	mcp.Set("auth-mode", "secret")
 
 	schema, err := config.YANGSchema()
 	require.NoError(t, err, "the YANG schema must load")
@@ -162,7 +162,7 @@ func TestBuildMCPFormData(t *testing.T) {
 	assert.Equal(t, "MCP Configuration", form.Title)
 	require.Len(t, form.Fields, 10)
 	assert.Equal(t, "true", form.Fields[0].Value)
-	assert.Equal(t, "bearer", form.Fields[2].Value)
+	assert.Equal(t, "secret", form.Fields[2].Value)
 	assert.Equal(t, "dropdown", form.Fields[2].Type)
 
 	// The dropdown offers what the leaf declares, read from the loaded model

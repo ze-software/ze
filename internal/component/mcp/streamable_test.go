@@ -713,7 +713,7 @@ func TestUnknownMethodReturns404(t *testing.T) {
 // PREVENTS: the pre-cutover shape returning, where identity was bound once and
 // later requests were trusted by an identifier's validity alone.
 func TestAuthRunsOnEveryRequest(t *testing.T) {
-	hs, cleanup := newTestStreamable(t, StreamableConfig{Token: "secret"})
+	hs, cleanup := newTestStreamable(t, StreamableConfig{Secret: "secret"})
 	defer cleanup()
 
 	// A valid credential first, so any state that a regression can bind is bound.
@@ -763,7 +763,7 @@ func TestAuthRunsOnEveryRequest(t *testing.T) {
 func TestProviderModeAuthenticatesLikeEveryOtherPath(t *testing.T) {
 	hs, cleanup := newTestStreamable(t, StreamableConfig{
 		Provider: fakeProvider{},
-		Token:    "secret",
+		Secret:   "secret",
 	})
 	defer cleanup()
 
@@ -914,7 +914,7 @@ func TestStreamableOriginAllowListAccepts(t *testing.T) {
 }
 
 func TestStreamableBearerAuthRejectsMissingToken(t *testing.T) {
-	hs, cleanup := newTestStreamable(t, StreamableConfig{Token: "secret"})
+	hs, cleanup := newTestStreamable(t, StreamableConfig{Secret: "secret"})
 	defer cleanup()
 
 	if status, _ := postMCP(t, hs, methodToolsList, capsNone, ""); status != http.StatusUnauthorized {
@@ -923,7 +923,7 @@ func TestStreamableBearerAuthRejectsMissingToken(t *testing.T) {
 }
 
 func TestStreamableBearerAuthAcceptsValidToken(t *testing.T) {
-	hs, cleanup := newTestStreamable(t, StreamableConfig{Token: "secret"})
+	hs, cleanup := newTestStreamable(t, StreamableConfig{Secret: "secret"})
 	defer cleanup()
 
 	if status, _ := postMCPAuth(t, hs, "secret", methodToolsList, capsNone, ""); status != http.StatusOK {
@@ -938,7 +938,7 @@ func TestStreamableBearerAuthFailureAuditRecord(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewMemory: %v", err)
 	}
-	srv, err := NewStreamable(StreamableConfig{Token: "secret", AuditRecorder: recorder})
+	srv, err := NewStreamable(StreamableConfig{Secret: "secret", AuditRecorder: recorder})
 	if err != nil {
 		t.Fatalf("NewStreamable: %v", err)
 	}

@@ -2,12 +2,13 @@
 // Related: streamable.go -- HTTP dispatcher; routes requests through Authenticate
 // Related: session.go -- session carries Identity after initialize
 
-// Authentication types and dispatcher for MCP 2025-06-18.
+// Authentication types and dispatcher for MCP.
 //
-// Four auth modes: none, bearer (single shared token), bearer-list (per-identity
-// tokens), oauth (OAuth 2.1 resource server with local JWT verify). The concrete
-// strategies live in bearer.go and oauth.go; this file holds the enum, the
-// Identity value type, and error sentinels shared across strategies.
+// Four auth modes: none, secret (single shared secret), secret-list
+// (per-identity secrets), oauth (OAuth 2.1 resource server with local JWT
+// verify). The concrete strategies live in bearer.go and oauth.go; this file
+// holds the enum, the Identity value type, and error sentinels shared across
+// strategies.
 
 package mcp
 
@@ -19,7 +20,7 @@ import (
 	"strings"
 )
 
-// Well-known MCP scope tokens enforced on bearer-list identities that declare
+// Well-known MCP scope tokens enforced on secret-list identities that declare
 // a non-empty scope list. ScopeRead authorizes read-only tools/commands,
 // ScopeWrite authorizes mutating tools/commands, and ScopeAdmin authorizes
 // both.
@@ -38,8 +39,8 @@ type AuthMode uint8
 const (
 	AuthUnspecified AuthMode = iota
 	AuthNone
-	AuthBearer
-	AuthBearerList
+	AuthSecret
+	AuthSecretList
 	AuthOAuth
 
 	// authModeCount is untyped: it bounds the declaration, not another mode.
@@ -56,10 +57,10 @@ func (m AuthMode) String() string {
 	switch m {
 	case AuthNone:
 		return "none"
-	case AuthBearer:
-		return "bearer"
-	case AuthBearerList:
-		return "bearer-list"
+	case AuthSecret:
+		return "secret"
+	case AuthSecretList:
+		return "secret-list"
 	case AuthOAuth:
 		return "oauth"
 	case AuthUnspecified:
@@ -81,10 +82,10 @@ func ParseAuthMode(s string) (AuthMode, error) {
 		return AuthUnspecified, nil
 	case "none":
 		return AuthNone, nil
-	case "bearer":
-		return AuthBearer, nil
-	case "bearer-list":
-		return AuthBearerList, nil
+	case "secret":
+		return AuthSecret, nil
+	case "secret-list":
+		return AuthSecretList, nil
 	case "oauth":
 		return AuthOAuth, nil
 	default:
@@ -135,7 +136,7 @@ type authenticator interface {
 // WWW-Authenticate header.
 type authError struct {
 	Status           int
-	Scheme           string // "Bearer" for bearer / bearer-list / oauth; empty for none-mode rejection
+	Scheme           string // "Bearer" for secret / secret-list / oauth; empty for none-mode rejection
 	Realm            string
 	ErrorCode        string // RFC 6750: invalid_request, invalid_token, insufficient_scope
 	ErrorDescription string

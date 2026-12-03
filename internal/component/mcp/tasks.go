@@ -487,12 +487,12 @@ func (r *taskRegistry) deleteLocked(id, identity string) {
 // PER PRINCIPAL bounds the map at principals x cap, and no principal can reach
 // another's entries. The multiplier is set by the auth mode, not by the caller:
 //
-//   - none and bearer both authenticate to the anonymous identity. Every
+//   - none and secret both authenticate to the anonymous identity. Every
 //     caller therefore collapses onto one key, and the bound is a hard cap.
 //     This is the default for `ze --mcp` and for le chaos run, and it is the
 //     deployment where the unbounded growth was reachable.
 //
-//   - bearer-list is bounded by the operator's configured identity list.
+//   - secret-list is bounded by the operator's configured identity list.
 //
 //   - oauth is bounded by the subjects the trusted issuer has signed tokens
 //     for. Admission there belongs to the authorization server, which Ze

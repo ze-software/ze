@@ -21,8 +21,8 @@ bus {
 environment {
     mcp {
         enabled true;
-        auth-mode bearer;
-        token "command-outcome-token";
+        auth-mode secret;
+        secret "command-outcome-token";
         server main { ip 127.0.0.1; port $PORT; }
     }
 }

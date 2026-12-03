@@ -344,7 +344,7 @@ A `login-service` set under `system authorization` limits which doors an account
 | Web login form, HTTP Basic Auth, and session cookie | `web` | Local users, TACACS+, and RADIUS |
 | REST per-user credentials | `rest` | Local users (shared-token and loopback no-auth modes carry no account) |
 | gRPC per-user credentials | `grpc` | Local users (shared-token and loopback no-auth modes carry no account) |
-| MCP named principals (`bearer-list`, `oauth`) | `mcp` | Principals matching a `system authentication user` record (`none` and single `bearer` stay anonymous) |
+| MCP named principals (`secret-list`, `oauth`) | `mcp` | Principals matching a `system authentication user` record (`none` and single `secret` stay anonymous) |
 
 Each surface registers its own name at startup. A build that compiles out a surface drops that name from config validation and editor completion.
 <!-- source: internal/component/config/loginservice/registry.go -- MustRegister, Names, Registered -->
@@ -459,7 +459,7 @@ before any covered listener binds:
 | Service | Authentication that permits a remote listener |
 |---------|------------------------------------------------|
 | Web in insecure mode | Disable insecure mode and configure users |
-| MCP | Configure a bearer token or another authenticated `auth-mode`, and TLS (`environment mcp tls cert` and `key`). A token alone does not permit a remote listener, whether it comes from the config, `--mcp-token` or `ze.mcp.token` |
+| MCP | Configure a shared secret or another authenticated `auth-mode`, and TLS (`environment mcp tls cert` and `key`). A secret alone does not permit a remote listener, whether it comes from the config, `--mcp-token` or `ze.mcp.secret` |
 | gNMI | Configure `ze.gnmi.token` (or `environment.gnmi token`) and TLS (`ze.gnmi.tls.cert`/`key` or `environment.gnmi tls`). A token alone does not permit a remote listener |
 | REST and gRPC API | Configure an API token, run `ze init`, or configure a `system.authentication.user` |
 
@@ -519,7 +519,7 @@ fix: set environment gnmi tls cert <cert.pem> and set environment gnmi tls key <
 Apply the fix, or bind the service to `127.0.0.1`.
 
 **A remote MCP listener without TLS is not started.** A non-loopback MCP
-listener with a bearer token, a `bearer-list` or `oauth`, and no TLS stays down
+listener with a shared `secret`, a `secret-list` or `oauth`, and no TLS stays down
 at start while ze keeps running, reported under `doctor-service-not-started`
 with the same block (`refusing to start MCP on non-loopback listener ...
 without TLS`) and the fix `set environment mcp tls cert <cert.pem> and set

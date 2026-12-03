@@ -60,12 +60,12 @@ stdin=ze-bgp:terminator=EOF_CONF
 environment {
 	mcp {
 		enabled true;
-		auth-mode bearer-list;
+		auth-mode secret-list;
 		identity alice {
-			token alice-token;
+			secret alice-token;
 		}
 		identity bob {
-			token bob-token;
+			secret bob-token;
 		}
 		server main {
 			ip 127.0.0.1;
@@ -121,6 +121,6 @@ expect=stdout:contains=task not found
 # Both principals were really authenticated. An unauthenticated listener would
 # have served both as the same anonymous identity and the test would be vacuous.
 reject=stdout:contains=code=-32021
-reject=stdout:contains=bearer token does not match
+reject=stdout:contains=secret does not match
 # Bob was not simply unable to reach the method.
 reject=stdout:contains=code=-32601

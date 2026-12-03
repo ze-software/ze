@@ -30,7 +30,7 @@ package.
 2. **Gated factory builds and mounts the server.** `buildMCPService` (`service_mcp.go`)
    converts the neutral deps. `mcpCommandLister` (`service_mcp.go`) maps each `commandMeta`
    to a `zemcp.CommandInfo`, and `mcpConfigToStreamable` (`service_mcp.go`) merges YANG
-   auth-mode/OAuth/bearer-list config into a `StreamableConfig`. `startMCPServer`
+   auth-mode/OAuth/secret-list config into a `StreamableConfig`. `startMCPServer`
    (`service_mcp.go`) calls `zemcp.NewStreamable(mcpCfg)` (`service_mcp.go`, defined
    `streamable.go`). That constructor picks the body cap (`streamable.go`), builds
    the origin allowlist (`buildOriginSet`, `streamable.go`, defined
@@ -269,7 +269,7 @@ package.
 | `headers.go` | `validateStandardHeaders`, `mcpNameSource`, the `=?base64?...?=` sentinel decoder, `Mcp-Param-*` field-value checks, `initializeEraError` |
 | `discover.go` | `server/discover`: `serverCapabilities`, `instructions`, `serverInfo`, the server name/version constants |
 | `streamable_tools.go` | `runMethod` method switch, the `requestScope` per-request value, `callTool`, `createTask`, `tasks/*` handlers, the JSON-RPC/MCP error codes, and the `ok`/`fail`/`failUnsupportedVersion`/`failMissingTasksCapability` response builders |
-| `streamable_auth.go` | `buildAuthForMode`: OAuth AS-metadata fetch + JWKS priming at startup, dispatch to bearer/none/oauth strategies, origin canonicalization, `writeAuthError` |
+| `streamable_auth.go` | `buildAuthForMode`: OAuth AS-metadata fetch + JWKS priming at startup, dispatch to secret/secret-list/none/oauth strategies, origin canonicalization, `writeAuthError` |
 | `tools.go` | JSON-RPC 2.0 wire types (`request`/`response`/`rpcError`/`callParams`), the `server` per-request runner, handcrafted tools (`ze_execute`, `ze_reference`), `ToolProvider` interface (the chaos orchestrator), plus command-registry to MCP tool auto-generation: `groupCommands`, `buildToolDef`, `dispatchGenerated` |
 | `tasks.go` | `taskRegistry` keyed by authenticated principal (`byIdentity`), per-principal concurrency cap, terminal-retention cap, TTL clamp and GC, `runTaskWorker` |
 | `resources.go` | `resources/list` / `resources/read`, MIME sniffer, `ui://` URI validator over the embedded FS |
@@ -279,9 +279,9 @@ package.
 | `apps.go` | The `io.modelcontextprotocol/ui` extension: `extensionUI`, `clientSupportsUIApps` (the five-case settings gate), `gateUIMeta`/`withoutUIMeta` (the `_meta.ui` strip) |
 | `ui/embed.go` | `//go:embed` of MCP Apps UI bundles |
 | `auth.go` | `AuthMode` enum, `Identity` value type, `authenticator` interface, RFC 6750/9728 `authError` |
-| `bearer.go`, `oauth.go`, `jwt.go`, `jwks.go`, `as_metadata.go` | Concrete auth strategies: shared token, per-identity bearer list, OAuth 2.1 resource-server JWT verification + JWKS cache + AS metadata fetch |
+| `bearer.go`, `oauth.go`, `jwt.go`, `jwks.go`, `as_metadata.go` | Concrete auth strategies: shared secret, per-identity secret list, OAuth 2.1 resource-server JWT verification + JWKS cache + AS metadata fetch |
 | `audit.go` | `recordMCPAuthFailure`: routes failed auth attempts to the shared `audit.Recorder` |
-| `internal/component/mcp/yang/ze-mcp-conf.yang` | YANG schema: MCP listener, auth-mode, bearer-list identities, OAuth |
+| `internal/component/mcp/yang/ze-mcp-conf.yang` | YANG schema: MCP listener, auth-mode, secret-list identities, OAuth |
 | `cmd/ze/hub/service_mcp.go` | Gated (`ze_mcp`) mount point: `buildMCPService`, `startMCPServer`, multi-listener bind/shutdown/`Reconfigure`, TLS loading |
 | `cmd/ze/hub/command_meta.go` | Neutral, always-on `commandMeta` source shared by the API and MCP command listers |
 | `cmd/ze/hub/main_servers.go` | `serverDispatcher`: adapts `pluginserver.Dispatcher` to the generic `CommandDispatcher` closure signature, tagging the audit surface |
@@ -360,7 +360,7 @@ package.
   `byIdentity` (`tasks.go`) is populated from `scope.Identity.Name`
   (`streamable_tools.go`), which comes from the per-request authenticator. That bounds the key
   space by the credential surface (one empty key under `auth-mode none`, the configured list under
-  bearer-list, whatever the AS issues under oauth), and `activeCount` (`tasks.go`) bounds each
+  secret-list, whatever the AS issues under oauth), and `activeCount` (`tasks.go`) bounds each
   key's contents at 8.
 - **The surviving bounds are per request and per principal, not per client.**
   - 1 MiB body (`tools.go`, enforced `streamable.go`).

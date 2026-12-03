@@ -266,8 +266,8 @@ func TestResourceMetadata_ExplicitMetadataResourceWins(t *testing.T) {
 // -----------------------------------------------------------------------------
 
 func TestStreamable_MetadataEndpoint_Gated(t *testing.T) {
-	// AuthMode=Bearer: metadata URL 404s.
-	s, err := NewStreamable(StreamableConfig{AuthMode: AuthBearer, Token: "x"})
+	// AuthMode=Secret: metadata URL 404s.
+	s, err := NewStreamable(StreamableConfig{AuthMode: AuthSecret, Secret: "x"})
 	if err != nil {
 		t.Fatalf("NewStreamable: %v", err)
 	}
@@ -275,9 +275,9 @@ func TestStreamable_MetadataEndpoint_Gated(t *testing.T) {
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, OAuthMetadataPath, http.NoBody)
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, req)
-	// Bearer mode does not publish an OAuth discovery document.
+	// Secret mode does not publish an OAuth discovery document.
 	if w.Code != http.StatusNotFound {
-		t.Fatalf("metadata status = %d for AuthMode=Bearer, want 404", w.Code)
+		t.Fatalf("metadata status = %d for AuthMode=Secret, want 404", w.Code)
 	}
 }
 

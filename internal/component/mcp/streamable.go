@@ -69,18 +69,18 @@ type StreamableConfig struct {
 	// per-request metadata and the same per-request authentication as every
 	// other caller.
 	Provider       ToolProvider
-	Token          string // AuthMode=Bearer: single shared secret
+	Secret         string // AuthMode=Secret: single shared secret
 	AllowedOrigins []string
 	// MaxBodyBytes caps one request body. Zero uses maxRequestBody (1 MB).
 	// This is the only per-request size bound the transport enforces.
 	MaxBodyBytes int64
 
 	// AuthMode selects the authentication strategy. AuthUnspecified is
-	// treated as AuthNone so existing callers (Phase 1) that leave this
-	// field zero get permissive behavior plus the legacy Token field.
+	// treated as AuthNone when Secret is empty, or inferred as AuthSecret
+	// when Secret is set.
 	AuthMode AuthMode
-	// BearerList is the per-identity token table (AuthMode=BearerList).
-	BearerList []BearerListEntry
+	// SecretList is the per-identity secret table (AuthMode=SecretList).
+	SecretList []SecretListEntry
 	// OAuth holds resource-server settings (AuthMode=OAuth). Phase F wires it.
 	OAuth OAuthConfig
 	// Tasks holds per-server task registry limits.
@@ -92,12 +92,12 @@ type StreamableConfig struct {
 	LoginServiceGate func(username, service string) error
 }
 
-// BearerListEntry is one row of the AuthMode=BearerList identity table.
-// Token is sensitive; NewStreamable copies it into the dispatcher and the
+// SecretListEntry is one row of the AuthMode=SecretList identity table.
+// Secret is sensitive; NewStreamable copies it into the dispatcher and the
 // caller is free to zero the slice afterwards.
-type BearerListEntry struct {
+type SecretListEntry struct {
 	Name   string
-	Token  string
+	Secret string
 	Scopes []string
 }
 
@@ -160,14 +160,14 @@ func NewStreamable(cfg StreamableConfig) (*Streamable, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Auth-mode inference for legacy callers: Token set with AuthMode zero
-	// means "single shared bearer" (the Phase-1 behavior).
+	// Auth-mode inference: Secret set with AuthMode zero means single shared
+	// secret (AuthSecret).
 	mode := cfg.AuthMode
 	if mode == AuthUnspecified {
-		if cfg.Token == "" {
+		if cfg.Secret == "" {
 			mode = AuthNone
 		} else {
-			mode = AuthBearer
+			mode = AuthSecret
 		}
 	}
 	authRes, err := buildAuthForMode(mode, cfg)
@@ -444,7 +444,7 @@ func (s *Streamable) loginServiceAuthError() *authError {
 		Scheme:           authSchemeBearer,
 		Realm:            mcpRealm,
 		ErrorCode:        errorCodeInvalidToken,
-		ErrorDescription: "bearer token does not match any identity",
+		ErrorDescription: errDescSecretIdentityMismatch,
 	}
 }
 

@@ -40,8 +40,8 @@ environment {
 		# writing it that way would make every credential assertion below
 		# vacuous while still looking like an auth test.
 		enabled true;
-		auth-mode bearer;
-		token mcp-secret-token;
+		auth-mode secret;
+		secret mcp-secret-token;
 		server main {
 			ip 127.0.0.1;
 			port $PORT;
@@ -82,5 +82,5 @@ expect=stdout:pattern="resultType":"complete"
 # Two credentialed calls accepted, then a wrongly-credentialed one refused --
 # in that order, on one client, with no reconnect in between.
 expect=stdout:pattern=(?s)probe status=200 code=ok.*probe status=200 code=ok.*probe status=401
-expect=stdout:contains=bearer token does not match
+expect=stdout:contains=secret does not match
 reject=stdout:contains=Mcp-Session-Id

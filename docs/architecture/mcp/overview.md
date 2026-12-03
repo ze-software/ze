@@ -49,7 +49,7 @@ caller.
 | `task_state.go` | Typed `TaskState uint8` enum with `MarshalText`/`UnmarshalText` for wire serialization. Four producible states. `input_required` is deliberately absent |
 | `tasks.go` | Task registry (`taskRegistry`) keyed by authenticated principal, worker goroutine orchestration, TTL GC, and the per-worker execution deadline |
 | `register_login_service.go` | Registers the `"mcp"` login-service name in `internal/component/config/loginservice` at `init()` |
-| `yang/ze-mcp-conf.yang` | YANG configuration: server listeners, auth mode, bearer-list identities, OAuth, TLS |
+| `yang/ze-mcp-conf.yang` | YANG configuration: server listeners, auth mode, secret-list identities, OAuth, TLS |
 
 ## Transport Shape
 
@@ -380,16 +380,16 @@ OAuth validates the signature, issuer, audience, timestamps and required
 scopes locally. It does not introspect tokens or observe individual revocation
 at the authorization server. Token expiry and successful signing-key refresh
 bound acceptance; an expired key cache never authorizes a request after a
-failed refresh. Static bearer identities and OAuth configuration remain fixed
+failed refresh. Static secret identities and OAuth configuration remain fixed
 until restart. Configuration reload rejects a change it cannot apply.
 
-Four modes are selected by `environment.mcp.auth-mode`: `none`, `bearer`,
-`bearer-list`, and `oauth`. `none` is not a bypass. It is an authenticator that
+Four modes are selected by `environment.mcp.auth-mode`: `none`, `secret`,
+`secret-list`, and `oauth`. `none` is not a bypass. It is an authenticator that
 accepts every request with a zero `Identity`. That is why `le chaos run`, which
-configures no token and no auth mode, reaches the same uniform path as every
+configures no secret and no auth mode, reaches the same uniform path as every
 other caller. It is not a carve-out.
 
-In `bearer-list` mode, an identity with a non-empty `scope` list is gated on
+In `secret-list` mode, an identity with a non-empty `scope` list is gated on
 the JSON-RPC request with `"method": "tools/call"` before synchronous dispatch or background task creation: `mcp.read`
 authorizes read-only tools and commands (`CommandInfo.ReadOnly`, `ze_reference`),
 `mcp.write` authorizes mutating tools and commands, and `mcp.admin` authorizes
@@ -397,7 +397,7 @@ both. Insufficient scope returns HTTP `403 Forbidden` with an RFC 6750
 `WWW-Authenticate: Bearer ... error="insufficient_scope"` challenge and records
 an audit denial. An identity with an empty `scope` list imposes no per-tool
 scope restriction. `oauth required-scopes` belongs to `oauth` mode alone: a
-bearer-list identity is gated only by its own `scope` list, whatever the
+secret-list identity is gated only by its own `scope` list, whatever the
 `oauth` container or `ze.mcp.oauth.required-scopes` holds.
 
 The scope decision is taken on the command line the call runs, never on a
@@ -420,27 +420,27 @@ with no scope rule of its own needs `mcp.admin`, and a provider tool needs
 
 `AuthMode.String` renders every declared mode, including `AuthUnspecified`;
 an unnamed internal value raises a BUG assertion. `NewStreamable` still
-infers `none` or `bearer` for an unspecified configuration. Unknown
+infers `none` or `secret` for an unspecified configuration. Unknown
 caller-supplied modes are rejected with an error by `buildAuthForMode`, before
 the server is constructed.
 <!-- source: internal/component/mcp/auth.go -- AuthMode.String -->
 <!-- source: internal/component/mcp/streamable.go -- NewStreamable -->
 
 An unknown auth mode prevents construction. An absent authenticator fails
-closed rather than acting as `none`. Failed bearer authentication records an
+closed rather than acting as `none`. Failed authentication records an
 audit event with the remote address and denied outcome but no actor: an
 unverified credential, including a colon-separated prefix, is not an identity.
 
-For named principals (`bearer-list` identity names and `oauth` JWT `sub` values
+For named principals (`secret-list` identity names and `oauth` JWT `sub` values
 where `Identity.Name != ""`), step 7 runs `StreamableConfig.LoginServiceGate`
-under the registered `"mcp"` service name right after token validation. The hub
+under the registered `"mcp"` service name right after credential validation. The hub
 wires `checkAcceptedLocalLoginService` through `mcpServiceDeps.LoginServiceGate`
 so `mcp` never imports `aaa` and always-on hub code never imports `mcp`. If the principal matches a `system.authentication.user` record whose
 `login-service` set excludes `"mcp"`, `Streamable.authenticate` refuses the POST
 with HTTP 401 `Bearer error="invalid_token"`. That refusal records one
 `audit.ActionAuthFail` and runs no method or tool. Because the callback reads the hub's live accepted generation,
 changes to `login-service` sets apply on reload with no restart. Anonymous modes
-(`none`, single shared `bearer`, and Provider mode) produce an empty
+(`none`, single shared `secret`, and Provider mode) produce an empty
 `Identity.Name` and skip the login-service check.
 
 <!-- source: internal/component/mcp/streamable.go -- StreamableConfig.LoginServiceGate, Streamable.authenticate -->
@@ -477,7 +477,7 @@ that user; the resolved file is a regular file owned by `root` or that user with
 no group or other permission bit (`0o077`). A dangling link, a link to a
 directory or a device, and a loop are refused, and each refusal names the
 entry, why it matters and the command that fixes it. A listener off
-loopback needs authentication (`bearer`, `bearer-list`, `oauth`) and TLS. The
+loopback needs authentication (`secret`, `secret-list`, `oauth`) and TLS. The
 rule is the management-listener exposure rule gNMI follows, declared for MCP
 once (`config.MCPExposure`): at start, the boot guard filters out each exposed
 address and reports it under `doctor-service-not-started` while safe addresses
@@ -791,8 +791,8 @@ negotiated.
   size bound the transport enforces, and `StreamableConfig.MaxBodyBytes` is its
   knob.
 - OAuth 2.1 resource-server semantics: RFC 9728 metadata, audience-bound tokens,
-  `WWW-Authenticate` on 401, and a per-identity bearer list as alternatives to
-  the shared token.
+  `WWW-Authenticate` on 401, and a per-identity secret list as alternatives to
+  the shared secret.
 
 There is no session cap, session TTL, or session lifetime bound, because there
 is no session to bound. The bounds that survive are per request (body size) and

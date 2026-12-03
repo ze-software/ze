@@ -58,13 +58,13 @@ var (
 	// MCP server.
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.listen", Type: env.TypeString, Default: "127.0.0.1:8080", Description: "MCP server listen address (ip:port)"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.enabled", Type: env.TypeBool, Description: "Enable MCP server"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.token", Type: env.TypeString, Description: "MCP bearer token (Authorization header)", Secret: true})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.secret", Type: env.TypeString, Description: "MCP shared secret (Authorization: Bearer header)", Secret: true})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.bind-remote", Type: env.TypeBool, Description: "Allow MCP to bind to non-loopback addresses (requires auth-mode != none)"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.auth-mode", Type: env.TypeString, Description: "MCP authentication mode: none, bearer, bearer-list, oauth"})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.auth-mode", Type: env.TypeString, Description: "MCP authentication mode: none, secret, secret-list, oauth"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.oauth.authorization-server", Type: env.TypeString, Description: "OAuth 2.1 authorization server URL (auth-mode=oauth)"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.oauth.audience", Type: env.TypeString, Description: "Canonical URL identifying this MCP resource (RFC 8707; auth-mode=oauth)"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.oauth.required-scopes", Type: env.TypeString, Description: "Space-separated scopes required on every accepted token (auth-mode=oauth)"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.tls.cert", Type: env.TypeString, Description: "PEM certificate file path (required on non-loopback listeners for bearer, bearer-list, and oauth)"})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.tls.cert", Type: env.TypeString, Description: "PEM certificate file path (required on non-loopback listeners for secret, secret-list, and oauth)"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.mcp.tls.key", Type: env.TypeString, Description: "PEM private-key file path", Secret: true})
 
 	// API (REST + gRPC).

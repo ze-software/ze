@@ -152,15 +152,15 @@ func mcpAuthModeAuthenticates(mode string) bool {
 // precedence EXACTLY (internal/component/mcp: mcpConfigToStreamable +
 // NewStreamable): base.AuthMode starts unspecified and env supplies no
 // auth-mode, so an explicit YANG auth-mode wins; only when the auth-mode is
-// unspecified does a token (env or YANG, already folded into token) infer the
-// single-shared-bearer mode. A token alongside an explicit "none" is IGNORED by
+// unspecified does a secret (env or YANG, already folded into secret) infer the
+// single-shared-secret mode. A secret alongside an explicit "none" is IGNORED by
 // the server (it builds the accept-all noneAuthenticator), so it must NOT read
 // as authenticated here -- that mismatch is the fail-open this guard prevents.
-func mcpListenerAuthenticated(cfgOK bool, authMode, token string) bool {
+func mcpListenerAuthenticated(cfgOK bool, authMode, secret string) bool {
 	if cfgOK && authMode != "" {
 		return mcpAuthModeAuthenticates(authMode)
 	}
-	return token != ""
+	return secret != ""
 }
 
 // serviceFactoryRegistered reports whether a construction-registry factory with

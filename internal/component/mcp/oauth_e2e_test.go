@@ -459,8 +459,8 @@ func TestStreamable_EndpointCORSPreflight(t *testing.T) {
 	// CORS preflight (OPTIONS). Phase 2 previously returned 405; the fix
 	// must accept preflight when Origin is allowlisted.
 	cfg := StreamableConfig{
-		AuthMode:       AuthBearerList,
-		BearerList:     []BearerListEntry{{Name: "alice", Token: "t"}},
+		AuthMode:       AuthSecretList,
+		SecretList:     []SecretListEntry{{Name: "alice", Secret: "t"}},
 		AllowedOrigins: []string{"https://app.example/"},
 	}
 	s, err := NewStreamable(cfg)
@@ -501,8 +501,8 @@ func TestStreamable_EndpointCORSPreflight_RejectsNonAllowlistedOrigin(t *testing
 	// check BEFORE reaching the OPTIONS dispatch (so the Origin guard
 	// protects preflight symmetry with the real request).
 	cfg := StreamableConfig{
-		AuthMode:       AuthBearerList,
-		BearerList:     []BearerListEntry{{Name: "alice", Token: "t"}},
+		AuthMode:       AuthSecretList,
+		SecretList:     []SecretListEntry{{Name: "alice", Secret: "t"}},
 		AllowedOrigins: []string{"https://app.example/"},
 	}
 	s, err := NewStreamable(cfg)
@@ -529,8 +529,8 @@ func TestStreamable_MainPathResponseCORSEchoesOrigin(t *testing.T) {
 	// so the browser surfaces the response and the JS caller can read
 	// WWW-Authenticate.
 	cfg := StreamableConfig{
-		AuthMode:       AuthBearerList,
-		BearerList:     []BearerListEntry{{Name: "alice", Token: "t"}},
+		AuthMode:       AuthSecretList,
+		SecretList:     []SecretListEntry{{Name: "alice", Secret: "t"}},
 		AllowedOrigins: []string{"https://app.example/"},
 	}
 	s, err := NewStreamable(cfg)
@@ -576,8 +576,8 @@ func TestStreamable_MainPath401CORSEchoesOrigin(t *testing.T) {
 	// expose WWW-Authenticate so the browser client can read the 401
 	// challenge URL and discover the authorization server.
 	cfg := StreamableConfig{
-		AuthMode:       AuthBearerList,
-		BearerList:     []BearerListEntry{{Name: "alice", Token: "t"}},
+		AuthMode:       AuthSecretList,
+		SecretList:     []SecretListEntry{{Name: "alice", Secret: "t"}},
 		AllowedOrigins: []string{"https://app.example/"},
 	}
 	s, err := NewStreamable(cfg)

@@ -140,12 +140,12 @@ type serviceDeps struct {
 
 // mcpServiceDeps carries everything the MCP factory needs, all generic-typed so
 // no internal/component/mcp type crosses the always-on registry boundary. The
-// always-on hub resolves these (listen addrs, token, the YANG MCPListenConfig,
+// always-on hub resolves these (listen addrs, secret, the YANG MCPListenConfig,
 // the MCP-surface dispatcher, the neutral command metadata source, and the
 // audit recorder); the gated factory converts them into zemcp types.
 type mcpServiceDeps struct {
 	Addrs            []string
-	Token            string
+	Secret           string
 	Config           zeconfig.MCPListenConfig
 	ConfigOK         bool
 	Dispatch         plugin.CommandDispatcher

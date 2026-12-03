@@ -38,9 +38,9 @@ once it updates.
 
 ## Steps
 
-### 1. Start a loopback daemon with a bearer token
+### 1. Start a loopback daemon with a shared secret
 
-Make a new token for each lane run, and discard it after the run. Pass it to
+Make a new secret for each lane run, and discard it after the run. Pass it to
 the daemon through the environment, not on the command line, so it is not in
 the process arguments:
 
@@ -50,26 +50,26 @@ The daemon needs its own config store, so run it from an empty directory that
 ```bash
 printf 'admin\nlanepass\n127.0.0.1\n12222\n' | ZE_CONFIG_DIR=. XDG_DATA_HOME=. ./ze init
 printf '# ze mcp lane\n' > lane.conf
-token=$(openssl rand -hex 32)
-ZE_CONFIG_DIR=. XDG_DATA_HOME=. ze_mcp_token="$token" ./ze start --mcp 9718 lane.conf &
+secret=$(openssl rand -hex 32)
+ZE_CONFIG_DIR=. XDG_DATA_HOME=. ze_mcp_secret="$secret" ./ze start --mcp 9718 lane.conf &
 ```
 
 `--mcp <port>` is a `ze start` option and binds `127.0.0.1:<port>`. The MCP endpoint is
-`http://127.0.0.1:9718/mcp`. A token with no `auth-mode` set selects the
-`bearer` mode, so every request must carry `Authorization: Bearer <token>`.
-The `--mcp-token <token>` flag and the config leaves `environment mcp
-auth-mode bearer` and `token` do the same, but the flag puts the token in the
+`http://127.0.0.1:9718/mcp`. A secret with no `auth-mode` set selects the
+`secret` mode, so every request must carry `Authorization: Bearer <secret>`.
+The `--mcp-token <secret>` flag and the config leaves `environment mcp
+auth-mode secret` and `secret` do the same, but the flag puts the secret in the
 process arguments. Use the same `<config>` for every run in one round, and
 record it in the notes.
 
 <!-- source: cmd/ze/ze_core_dispatch.go -- flagStartMCP, flagStartMCPToken -->
-<!-- source: cmd/ze/hub/main.go -- ze.mcp.token read in runYANGConfig -->
-<!-- source: internal/component/config/environment.go -- ze.mcp.token registration -->
-<!-- source: internal/component/mcp/streamable.go -- auth-mode inference from Token -->
-<!-- source: internal/component/mcp/yang/ze-mcp-conf.yang -- auth-mode, token -->
+<!-- source: cmd/ze/hub/main.go -- ze.mcp.secret read in runYANGConfig -->
+<!-- source: internal/component/config/environment.go -- ze.mcp.secret registration -->
+<!-- source: internal/component/mcp/streamable.go -- auth-mode inference from Secret -->
+<!-- source: internal/component/mcp/yang/ze-mcp-conf.yang -- auth-mode, secret -->
 
 Before you register a client, confirm the daemon answers. Put the line
-`Authorization: Bearer <token>` in a mode-0600 file, then send the request
+`Authorization: Bearer <secret>` in a mode-0600 file, then send the request
 from [the MCP guide](../guide/mcp/overview.md), "Protocol", with
 `--header @<file>`. The answer must be HTTP 200 with a `tools` result.
 
@@ -84,13 +84,13 @@ the client. Record the token usage the client reports. This is the baseline.
 
 ```bash
 claude mcp add --transport http ze http://127.0.0.1:9718/mcp \
-  --header "Authorization: Bearer $token"
+  --header "Authorization: Bearer $secret"
 ```
 
 Claude Code stores the header in its own configuration file. Remove the entry
 after the run with `claude mcp remove ze`.
 
-**Codex.** Add Ze's endpoint and the bearer token in the client's HTTP MCP
+**Codex.** Add Ze's endpoint and the shared secret in the client's HTTP MCP
 server configuration. This page does not give the exact syntax: it was not
 checked against a reliable source when the page was written. Use the Codex
 documentation of the version under test, and record that version in the row.
@@ -118,7 +118,7 @@ costs that client. If a client reports no usage, record the reason.
 
 ### 5. Clean up
 
-Remove Ze's server from each client, stop the daemon, and discard the token.
+Remove Ze's server from each client, stop the daemon, and discard the secret.
 
 ## What each run records
 
@@ -132,7 +132,7 @@ Remove Ze's server from each client, stop the daemon, and discard the token.
 | Ze commit | The commit the `ze` binary was built from |
 | Date | The date of the run |
 
-The bearer token never appears in a recorded result: not in a row, not in a
+The shared secret never appears in a recorded result: not in a row, not in a
 pasted log, not in a pasted client configuration. Remove it from any output
 before you paste it here.
 

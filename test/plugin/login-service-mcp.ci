@@ -14,7 +14,7 @@
 option=timeout:value=60s
 cmd=foreground:seq=1:exec=le test fixture plugin/login-service-mcp $PORT $PORT2 $PORT3:timeout=50s
 expect=exit:code=0
-expect=stderr:contains=OK: MCP refused excluded named bearer-list principal identically to invalid token
+expect=stderr:contains=OK: MCP refused excluded named secret-list principal identically to invalid secret
 expect=stderr:contains=OK: reload admitted alice on MCP without restart
-expect=stderr:contains=OK: anonymous MCP bearer mode unaffected by login-service sets
+expect=stderr:contains=OK: anonymous MCP secret mode unaffected by login-service sets
 reject=stderr:contains=ZE-OBSERVER-FAIL

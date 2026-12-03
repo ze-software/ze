@@ -24,8 +24,8 @@ environment {
 	}
 	mcp {
 		enabled true;
-		auth-mode bearer;
-		token "diag5-test-token";
+		auth-mode secret;
+		secret "diag5-test-token";
 		server main {
 			ip 127.0.0.1;
 			port $PORT3;

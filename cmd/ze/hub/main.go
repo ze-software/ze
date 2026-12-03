@@ -832,8 +832,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	if env.IsEnabled("ze.mcp.enabled") && len(mcpAddrs) == 0 {
 		mcpAddrs = []string{"127.0.0.1:8080"}
 	}
-	if token := env.Get("ze.mcp.token"); token != "" && mcpToken == "" {
-		mcpToken = token
+	if secret := env.Get("ze.mcp.secret"); secret != "" && mcpToken == "" {
+		mcpToken = secret
 	}
 
 	// Config file fills in whatever the env vars and CLI flags left blank.
@@ -921,19 +921,19 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		mcpAddrs = nil
 		mcpFollowsConfig = false
 	}
-	// SETTINGS (auth-mode, token, identities, oauth, tls) apply whenever the
+	// SETTINGS (auth-mode, secret, identities, oauth, tls) apply whenever the
 	// block exists, whatever supplied the address. Gating these on `enabled`
 	// silently discarded the operator's authentication instruction when the
 	// listener came from `--mcp <port>` or ze.mcp.listen, leaving an accept-all
 	// server (ai/rules/protocol.md).
-	// The flag and environment half of the MCP token, captured before the config
+	// The flag and environment half of the MCP secret, captured before the config
 	// block fills it in. A reload re-answers the config half against the same
 	// base, so the precedence has one implementation (mgmt_auth_reload.go).
 	mcpTokenBase := mcpToken
 	mcpCfg, mcpCfgOK := zeconfig.ExtractMCPSettings(loadResult.Tree)
 	if mcpCfgOK {
 		mcpCfg = mcpEffectiveSettings(mcpCfg, mcpTokenBase)
-		mcpToken = mcpCfg.Token
+		mcpToken = mcpCfg.Secret
 	}
 	// The looking-glass listeners and the certificate their TLS entries present.
 	// One function answers this for the startup path and the reload path, so a
@@ -1862,7 +1862,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		// linked.
 		MCP: &mcpServiceDeps{
 			Addrs:            mcpAddrs,
-			Token:            mcpToken,
+			Secret:           mcpToken,
 			Config:           mcpCfg,
 			ConfigOK:         mcpCfgOK,
 			Dispatch:         mcpDispatch,

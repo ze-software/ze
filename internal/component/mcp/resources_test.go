@@ -517,10 +517,10 @@ func TestResources_TriageScopeDenied(t *testing.T) {
 	var calls atomic.Int32
 	var lastCaller plugin.CallerIdentity
 	hs, cleanup := newTestStreamable(t, StreamableConfig{
-		AuthMode: AuthBearerList,
-		BearerList: []BearerListEntry{
-			{Name: "writer-only", Token: "writer-token", Scopes: []string{ScopeWrite}},
-			{Name: "reader", Token: "reader-token", Scopes: []string{ScopeRead}},
+		AuthMode: AuthSecretList,
+		SecretList: []SecretListEntry{
+			{Name: "writer-only", Secret: "writer-token", Scopes: []string{ScopeWrite}},
+			{Name: "reader", Secret: "reader-token", Scopes: []string{ScopeRead}},
 		},
 		Commands: func() ([]CommandInfo, error) {
 			return []CommandInfo{

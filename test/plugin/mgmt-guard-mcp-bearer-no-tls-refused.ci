@@ -20,8 +20,8 @@ environment {
 	mcp {
 		enabled true
 		bind-remote true
-		auth-mode bearer
-		token s3cret-token
+		auth-mode secret
+		secret s3cret-token
 		server main {
 			ip 0.0.0.0
 			port $PORT

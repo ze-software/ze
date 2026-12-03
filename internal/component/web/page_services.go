@@ -391,11 +391,11 @@ func buildMCPFormData(tree *config.Tree, schema *config.Schema) WorkbenchFormDat
 				Description: "Authentication strategy",
 			},
 			{
-				Name:        wbFormTokenField,
-				Label:       labelBearerToken,
+				Name:        "secret",
+				Label:       "Secret",
 				Type:        wbFormPasswordType,
-				Value:       getConfigValue(tree, "environment/mcp/token"),
-				Description: "Bearer token for auth-mode=bearer (sensitive)",
+				Value:       getConfigValue(tree, "environment/mcp/secret"),
+				Description: "Shared secret for auth-mode=secret (sensitive)",
 			},
 			{
 				Name:        wbFormServersField,
@@ -409,7 +409,7 @@ func buildMCPFormData(tree *config.Tree, schema *config.Schema) WorkbenchFormDat
 				Label:       "Identities",
 				Type:        wbFormListType,
 				Items:       getConfigListItems(tree, "environment/mcp", "identity"),
-				Description: "Per-identity bearer entries (auth-mode=bearer-list)",
+				Description: "Per-identity secret entries (auth-mode=secret-list)",
 			},
 			{
 				Name:        "oauth-authorization-server",
