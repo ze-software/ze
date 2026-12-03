@@ -1,7 +1,7 @@
 # The configure fragment leaves this same SSH candidate open after rollback.
-Type "show system host"
+Type "show system"
 Enter
-Wait+Screen /edge-original/
+Wait+Screen /(?m)^│(?:[+*] )?host edge-original *│$/
 Type "show | compare"
 Enter
 Wait+Screen /ze#/
@@ -27,9 +27,9 @@ Wait+Screen /Commit accepted/
 # window is longer than the trial's because the reading floor and the typing
 # of commit accept must fit inside it.
 Sleep 6s
-Type "show system host"
+Type "show system"
 Enter
-Wait+Screen /edge-confirmed/
+Wait+Screen /(?m)^│(?:[+*] )?host edge-confirmed *│$/
 Sleep 1500ms
 Type "exit"
 Enter

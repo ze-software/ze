@@ -159,18 +159,19 @@ $ ze cli -c 'show traffic usage name traffic0 | no-more'
 
 Confirmed commit rollback and explicit acceptance:
 $ ze-demo card topic-commit-confirmed lab
+ze# show system
 ze# load file absolute merge topics/commit-confirmed/1-trial-host.conf
 ze# show | compare
 ze# commit confirmed 15
-ze# show system host
-ze# show system host
+ze# show system
+ze# show system
 ze# show | compare
 ze# show | changes
 ze# load file absolute merge topics/commit-confirmed/2-confirmed-host.conf
 ze# show | compare
 ze# commit confirmed 15
 ze# commit accept
-ze# show system host
+ze# show system
 ze# exit
 ze> exit
 $ ze cli -c "show config history $ZE_CONFIG_DIR/ze.conf | yaml | no-more"

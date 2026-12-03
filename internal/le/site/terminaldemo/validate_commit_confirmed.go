@@ -26,15 +26,15 @@ func checkTopicCommitConfirmed() error {
 	// the session holds the confirm window open.
 	output, err := runPTYFixtureObserved(environ, awaitCommitConfirmedTrial,
 		flagDelay, "0.2", flagTimeout, "30",
-		flagCommand, "show system host",
+		flagCommand, "show system",
 		flagCommand, "load file absolute merge topics/commit-confirmed/1-trial-host.conf",
 		flagCommand, ptyWait("merged from"),
 		flagCommand, "show | compare",
 		flagCommand, "commit confirmed 15",
 		flagCommand, ptyWait("Confirm within"),
-		flagCommand, "show system host",
+		flagCommand, "show system",
 		flagCommand, ptyWait("automatically rolled back"),
-		flagCommand, "show system host",
+		flagCommand, "show system",
 		flagCommand, "show | compare",
 		flagCommand, "show | changes",
 		flagCommand, ptyWait("No pending changes"),
@@ -68,7 +68,7 @@ func checkTopicCommitConfirmed() error {
 		flagCommand, ptyWait("Commit accepted"),
 		// sleep(timer): commit confirmed 15 above sets the deadline the accepted value must survive.
 		flagCommand, ptySleep("16"),
-		flagCommand, "show system host",
+		flagCommand, "show system",
 		flagCommand, cliExitCommand, flagCommand, ptyWait(operationalModeLine), flagCommand, cliExitCommand,
 		"--", "sshpass", "-e", "ssh", "ze-demo")
 	if err != nil {
