@@ -31,5 +31,6 @@ func init() {
 		// all-HTTP looking glass would leave that reload accepted and applied
 		// to nothing.
 		lm.setLGTransport(lgSvc)
+		lm.setLGAuthBase(lgSvc.authMode, lgSvc.secret)
 	})
 }

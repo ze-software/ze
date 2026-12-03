@@ -38,9 +38,11 @@ import (
 	gpb "github.com/openconfig/gnmi/proto/gnmi"
 	gyang "github.com/openconfig/goyang/pkg/yang"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/api"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/le/interoplab"
 	"github.com/ze-software/ze/internal/le/interoplab/labtest"
 )
@@ -53,24 +55,30 @@ const (
 		"@sha256:d148508c7ab3e5fd446759648d529409c1e37c2cc99c8b681078d120ca1a302b"
 	// gnmicCertDirectory is where the client reads the test's CA certificate.
 	gnmicCertDirectory = "/certs"
-	// gnmicToken is the bearer token Ze's server requires.
-	gnmicToken = "ze-interop-gnmi-token-0123456789"
+	// gnmicSecret is the shared secret Ze's secret-mode server requires.
+	gnmicSecret = "ze-interop-gnmi-secret-0123456789" //nolint:gosec // test interop credential
+	// gnmicUser and gnmicPassword are the named-login credentials for AC-11.
+	gnmicUser     = "gnmiops"
+	gnmicPassword = "ze-interop-gnmi-password-0123456789" //nolint:gosec // test interop credential
 	// gnmicRouterID is the value the running tree holds at /bgp/router-id.
 	gnmicRouterID = "192.0.2.1"
-	// gnmicSetRouterID is the value gnmic's Set writes there.
+	// gnmicSetRouterID is the value gnmic's Set writes in secret mode.
 	gnmicSetRouterID = "198.51.100.7"
+	// gnmicUserSetRouterID is the value gnmic's Set writes in user mode.
+	gnmicUserSetRouterID = "198.51.100.8"
 	// gnmicTimeout bounds one client run, the image's start included.
 	gnmicTimeout = 60 * time.Second
 )
 
-// TestGnmicInterop drives Ze's gNMI server, in-process over TLS with a bearer
-// token, from gnmic in a container on the host network. Each subtest decodes
-// gnmic's protojson output into the gNMI messages and asserts what Ze sent:
-// the models and encodings it advertises, the value at a Get path, the
-// notification and the sync of a Subscribe ONCE, the result of a Set and the
-// commit it made, and the Unauthenticated status of a request with no token
-// or a wrong one. The CA gnmic verifies Ze's certificate against is written by
-// the test, so a server that served no TLS, or another certificate, fails the
+// TestGnmicInterop drives Ze's gNMI server, in-process over TLS in both
+// auth-mode secret (--token) and auth-mode user (--username/--password), from
+// gnmic in a container on the host network. Each subtest decodes gnmic's
+// protojson output into the gNMI messages and asserts what Ze sent: the models
+// and encodings it advertises, the value at a Get path, the notification and
+// the sync of a Subscribe ONCE, the result of a Set, the commit it made, the
+// recorded audit actor, and the Unauthenticated status of missing or wrong
+// credentials. The CA gnmic verifies Ze's certificate against is written by the
+// test, so a server that served no TLS, or another certificate, fails the
 // handshake.
 func TestGnmicInterop(t *testing.T) {
 	certs := t.TempDir()
@@ -93,13 +101,13 @@ func TestGnmicInterop(t *testing.T) {
 	if err := os.WriteFile(keyFile, keyPEM, 0o600); err != nil {
 		t.Fatalf("write server key: %v", err)
 	}
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: "secret", Secret: gnmicToken, CertFile: certFile, KeyFile: keyFile},
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeSecret, Secret: gnmicSecret, CertFile: certFile, KeyFile: keyFile},
 		treeFunc(tree), sessions, yangloader.DefaultLoader, nil)
 	startTestServer(t, srv)
 	address := srv.Address()
 
 	t.Run("capabilities advertise the loaded models, JSON and JSON_IETF", func(t *testing.T) {
-		result := runGnmic(t, certs, address, gnmicToken, "capabilities")
+		result := runGnmic(t, certs, address, gnmicSecret, "capabilities")
 		requireGnmicSuccess(t, result)
 		var answer gpb.CapabilityResponse
 		decodeGnmicOutput(t, result.Stdout, &answer)
@@ -117,7 +125,7 @@ func TestGnmicInterop(t *testing.T) {
 	})
 
 	t.Run("get answers the running value", func(t *testing.T) {
-		result := runGnmic(t, certs, address, gnmicToken, "get", "--encoding", "json_ietf", "--path", "/bgp/router-id")
+		result := runGnmic(t, certs, address, gnmicSecret, "get", "--encoding", "json_ietf", "--path", "/bgp/router-id")
 		requireGnmicSuccess(t, result)
 		var answer gpb.GetResponse
 		decodeGnmicOutput(t, result.Stdout, &answer)
@@ -129,7 +137,7 @@ func TestGnmicInterop(t *testing.T) {
 	})
 
 	t.Run("get in gnmic's default encoding answers the running value", func(t *testing.T) {
-		result := runGnmic(t, certs, address, gnmicToken, "get", "--path", "/bgp/router-id")
+		result := runGnmic(t, certs, address, gnmicSecret, "get", "--path", "/bgp/router-id")
 		requireGnmicSuccess(t, result)
 		var answer gpb.GetResponse
 		decodeGnmicOutput(t, result.Stdout, &answer)
@@ -141,17 +149,17 @@ func TestGnmicInterop(t *testing.T) {
 	})
 
 	t.Run("get of an absent path is NotFound", func(t *testing.T) {
-		result := runGnmic(t, certs, address, gnmicToken, "get", "--encoding", "json_ietf", "--path", "/bgp/no-such-leaf")
+		result := runGnmic(t, certs, address, gnmicSecret, "get", "--encoding", "json_ietf", "--path", "/bgp/no-such-leaf")
 		requireGnmicRefusal(t, result, "code = NotFound desc = path not found: /bgp/no-such-leaf")
 	})
 
 	t.Run("get in an encoding Ze does not advertise is Unimplemented", func(t *testing.T) {
-		result := runGnmic(t, certs, address, gnmicToken, "get", "--encoding", "proto", "--path", "/bgp/router-id")
+		result := runGnmic(t, certs, address, gnmicSecret, "get", "--encoding", "proto", "--path", "/bgp/router-id")
 		requireGnmicRefusal(t, result, "code = Unimplemented desc = encoding PROTO is not supported")
 	})
 
 	t.Run("subscribe once sends the value then the sync", func(t *testing.T) {
-		result := runGnmic(t, certs, address, gnmicToken, "subscribe", "--encoding", "json_ietf", "--mode", "once", "--path", "/bgp/router-id")
+		result := runGnmic(t, certs, address, gnmicSecret, "subscribe", "--encoding", "json_ietf", "--mode", "once", "--path", "/bgp/router-id")
 		requireGnmicSuccess(t, result)
 		responses := decodeGnmicSubscribeOutput(t, result.Stdout)
 		if len(responses) != 2 {
@@ -164,7 +172,7 @@ func TestGnmicInterop(t *testing.T) {
 	})
 
 	t.Run("set commits the update", func(t *testing.T) {
-		result := runGnmic(t, certs, address, gnmicToken, "set", "--update", "/bgp/router-id:::string:::"+gnmicSetRouterID)
+		result := runGnmic(t, certs, address, gnmicSecret, "set", "--update", "/bgp/router-id:::string:::"+gnmicSetRouterID)
 		requireGnmicSuccess(t, result)
 		var answer gpb.SetResponse
 		decodeGnmicOutput(t, result.Stdout, &answer)
@@ -183,25 +191,166 @@ func TestGnmicInterop(t *testing.T) {
 		}
 	})
 
-	t.Run("no token is Unauthenticated", func(t *testing.T) {
+	t.Run("no secret is Unauthenticated", func(t *testing.T) {
 		result := runGnmic(t, certs, address, "", "capabilities")
 		requireGnmicRefusal(t, result, "code = Unauthenticated desc = missing authorization")
 	})
 
-	t.Run("a wrong token is Unauthenticated", func(t *testing.T) {
-		result := runGnmic(t, certs, address, "not-"+gnmicToken, "capabilities")
-		requireGnmicRefusal(t, result, "code = Unauthenticated desc = invalid token")
+	t.Run("a wrong secret is Unauthenticated", func(t *testing.T) {
+		result := runGnmic(t, certs, address, "not-"+gnmicSecret, "capabilities")
+		requireGnmicRefusal(t, result, "code = Unauthenticated desc = invalid secret")
+	})
+
+	// AC-11: real gnmic 0.49.1 --username/--password over CA-verified TLS
+	// against Ze's auth-mode user server (Capabilities, Get, Subscribe ONCE,
+	// Set + commit audit actor, and wrong-password Unauthenticated refusal).
+	t.Run("auth-mode user over TLS", func(t *testing.T) {
+		recorder, err := audit.NewMemory(100)
+		if err != nil {
+			t.Fatalf("create audit recorder: %v", err)
+		}
+		userEditor := &configSessionEditor{values: make(map[string]string)}
+		userSessions := api.NewConfigSessionManager(func() (api.ConfigEditor, error) { return userEditor, nil })
+		userAuthz := &stubAuthorizer{name: "gnmic-interop-user"}
+		userAuth := &stubAuthenticator{
+			fn: func(req aaa.AuthRequest) (aaa.AuthResult, error) {
+				if req.Service != loginServiceGNMI {
+					return aaa.AuthResult{}, aaa.ErrAuthRejected
+				}
+				if req.Username == gnmicUser && req.Password == gnmicPassword {
+					return aaa.AuthResult{
+						Authenticated:  true,
+						Source:         aaa.SourceLocal,
+						UserGeneration: 1,
+						Authorizer:     userAuthz,
+					}, nil
+				}
+				return aaa.AuthResult{}, aaa.ErrAuthRejected
+			},
+		}
+		userSrv := NewServer(Config{
+			ListenAddr:    "127.0.0.1:0",
+			AuthMode:      zeconfig.GNMIAuthModeUser,
+			CertFile:      certFile,
+			KeyFile:       keyFile,
+			AuditRecorder: recorder,
+			Authenticator: userAuth,
+			LocalUsers: func() ([]aaa.UserCredential, error) {
+				return []aaa.UserCredential{{Name: gnmicUser, UserGeneration: 1}}, nil
+			},
+			Authorizer: userAuthz,
+		}, treeFunc(tree), userSessions, yangloader.DefaultLoader, nil)
+		startTestServer(t, userSrv)
+		userAddr := userSrv.Address()
+
+		t.Run("capabilities", func(t *testing.T) {
+			result := runGnmicUser(t, certs, userAddr, gnmicUser, gnmicPassword, "capabilities")
+			requireGnmicSuccess(t, result)
+			var answer gpb.CapabilityResponse
+			decodeGnmicOutput(t, result.Stdout, &answer)
+			if !slices.Equal(answer.GetSupportedEncodings(), []gpb.Encoding{gpb.Encoding_JSON, gpb.Encoding_JSON_IETF}) {
+				t.Errorf("supported encodings = %v, want [JSON JSON_IETF]", answer.GetSupportedEncodings())
+			}
+			if answer.GetGNMIVersion() != "0.10.0" {
+				t.Errorf("gNMI version = %q, want 0.10.0", answer.GetGNMIVersion())
+			}
+			got := modelKeys(answer.GetSupportedModels())
+			want := loadedModelKeys(t)
+			if !slices.Equal(got, want) {
+				t.Errorf("gnmic decoded %d models, the loader holds %d:\ngot  %v\nwant %v", len(got), len(want), got, want)
+			}
+		})
+
+		t.Run("get answers the running value", func(t *testing.T) {
+			result := runGnmicUser(t, certs, userAddr, gnmicUser, gnmicPassword, "get", "--encoding", "json_ietf", "--path", "/bgp/router-id")
+			requireGnmicSuccess(t, result)
+			var answer gpb.GetResponse
+			decodeGnmicOutput(t, result.Stdout, &answer)
+			notifications := answer.GetNotification()
+			if len(notifications) != 1 {
+				t.Fatalf("Get answered %d notifications, want 1: %s", len(notifications), result.Stdout)
+			}
+			requireRouterIDUpdate(t, notifications[0].GetUpdate(), gnmicRouterID)
+		})
+
+		t.Run("subscribe once sends the value then the sync", func(t *testing.T) {
+			result := runGnmicUser(t, certs, userAddr, gnmicUser, gnmicPassword, "subscribe", "--encoding", "json_ietf", "--mode", "once", "--path", "/bgp/router-id")
+			requireGnmicSuccess(t, result)
+			responses := decodeGnmicSubscribeOutput(t, result.Stdout)
+			if len(responses) != 2 {
+				t.Fatalf("Subscribe ONCE answered %d responses, want an update and the sync: %s", len(responses), result.Stdout)
+			}
+			requireRouterIDUpdate(t, responses[0].GetUpdate().GetUpdate(), gnmicRouterID)
+			if !responses[1].GetSyncResponse() {
+				t.Errorf("second response %v is not sync_response true", responses[1])
+			}
+		})
+
+		t.Run("set commits the update and audits under username", func(t *testing.T) {
+			result := runGnmicUser(t, certs, userAddr, gnmicUser, gnmicPassword, "set", "--update", "/bgp/router-id:::string:::"+gnmicUserSetRouterID)
+			requireGnmicSuccess(t, result)
+			var answer gpb.SetResponse
+			decodeGnmicOutput(t, result.Stdout, &answer)
+			results := answer.GetResponse()
+			if len(results) != 1 {
+				t.Fatalf("Set answered %d results, want 1: %s", len(results), result.Stdout)
+			}
+			if results[0].GetOp() != gpb.UpdateResult_UPDATE {
+				t.Errorf("Set result op = %v, want UPDATE", results[0].GetOp())
+			}
+			if path := gnmicPathNames(results[0].GetPath()); !slices.Equal(path, []string{"bgp", "router-id"}) {
+				t.Errorf("Set result path = %v, want [bgp router-id]", path)
+			}
+			if !strings.Contains(userEditor.committedContent, "bgp.router-id = "+gnmicUserSetRouterID) {
+				t.Errorf("committed content %q does not hold the router-id gnmic set", userEditor.committedContent)
+			}
+			commits := recorder.Query(audit.Filter{Action: audit.ActionConfigCommit})
+			if len(commits) != 1 {
+				t.Fatalf("recorded %d commit audit entries, want 1: %+v", len(commits), commits)
+			}
+			if commits[0].Actor != gnmicUser {
+				t.Errorf("commit audit actor = %q, want %q", commits[0].Actor, gnmicUser)
+			}
+			if commits[0].Surface != audit.GNMI {
+				t.Errorf("commit audit surface = %q, want %q", commits[0].Surface, audit.GNMI)
+			}
+		})
+
+		t.Run("wrong password is Unauthenticated", func(t *testing.T) {
+			result := runGnmicUser(t, certs, userAddr, gnmicUser, "not-"+gnmicPassword, "capabilities")
+			requireGnmicRefusal(t, result, "code = Unauthenticated desc = "+gnmiUserAuthProblem)
+		})
 	})
 }
 
 // runGnmic runs one gnmic command against address, verifying the server
-// against the test's CA, with token as the bearer token when it is not empty.
-func runGnmic(t *testing.T, certs, address, token string, command ...string) interoplab.CommandResult {
+// against the test's CA, with secret passed via gnmic's --token flag when not
+// empty.
+func runGnmic(t *testing.T, certs, address, secret string, command ...string) interoplab.CommandResult {
 	t.Helper()
 	arguments := []string{"--address", address, "--tls-ca", gnmicCertDirectory + "/ca.pem",
 		"--format", "protojson", "--timeout", "10s"}
-	if token != "" {
-		arguments = append(arguments, "--token", token)
+	if secret != "" {
+		arguments = append(arguments, "--token", secret)
+	}
+	return labtest.Run(t, labtest.Client{
+		Name: "gnmic", Image: gnmicImage, Command: append(arguments, command...), HostNetwork: true,
+		Mounts:  []interoplab.Mount{{Source: certs, Target: gnmicCertDirectory, ReadOnly: true}},
+		Timeout: gnmicTimeout,
+	})
+}
+
+// runGnmicUser runs one gnmic command against address over CA-verified TLS
+// using --username and --password metadata credentials (AC-11).
+func runGnmicUser(t *testing.T, certs, address, username, password string, command ...string) interoplab.CommandResult {
+	t.Helper()
+	arguments := []string{"--address", address, "--tls-ca", gnmicCertDirectory + "/ca.pem",
+		"--format", "protojson", "--timeout", "10s"}
+	if username != "" {
+		arguments = append(arguments, "--username", username)
+	}
+	if password != "" {
+		arguments = append(arguments, "--password", password)
 	}
 	return labtest.Run(t, labtest.Client{
 		Name: "gnmic", Image: gnmicImage, Command: append(arguments, command...), HostNetwork: true,

@@ -218,6 +218,9 @@ func sighupReload(ctx context.Context, reloads *sync.Mutex, s *pluginserver.Serv
 		return err
 	}
 	recordDaemonReloadAuditWithOp(recorder, "system", "signal", audit.System, trigger, opID)
+	if gnmiReloadNotify != nil {
+		gnmiReloadNotify()
+	}
 	reloadComplete()
 	return nil
 }
@@ -792,6 +795,18 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 	if capErr := kernelcap.Refuse(parsedTree); capErr != nil {
 		return withUnwind(fmt.Errorf("reload: kernel capability: %w", capErr), unwindStep{unwindCandidateCleanup, clearCandidate()})
 	}
+	// Refuse changes to immutable boot authentication/TLS settings on a running
+	// looking glass or gNMI server BEFORE candidate PKI installation and BEFORE
+	// ReloadConfigWithSelection so zero plugin callbacks run and accepted PKI,
+	// listeners, and credentials remain untouched (AC-12).
+	if lm != nil {
+		if err := lm.checkLGAuthReload(parsedTree); err != nil {
+			return withUnwind(fmt.Errorf("reload: %w", err), unwindStep{unwindCandidateCleanup, clearCandidate()})
+		}
+		if err := lm.checkGNMIAuthReload(parsedTree); err != nil {
+			return withUnwind(fmt.Errorf("reload: %w", err), unwindStep{unwindCandidateCleanup, clearCandidate()})
+		}
+	}
 
 	// Number this configuration the moment it is read. The acceptance tail uses
 	// the number to refuse a chain built from a configuration a later reload has
@@ -1175,6 +1190,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		if !installed && candidateBundle != nil {
 			closeRetiredAAABundle(candidateBundle, slogutil.Logger("hub.aaa"))
 		}
+		storeAcceptedConfigTree(parsedTree)
 		return acceptReload(true)
 	}
 	if filterRestore != nil {

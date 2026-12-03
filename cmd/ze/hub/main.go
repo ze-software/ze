@@ -1758,18 +1758,27 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		}
 	}
 
+	// Publish the boot-time parsed configuration tree so gNMI reads the latest
+	// accepted tree across commits and SIGHUP reloads.
+	storeAcceptedConfigTree(loadResult.Tree)
+
 	// Start gNMI through the compile-out seam (gnmi_infra.go). When ze_gnmi is
 	// absent, gnmiBuild is nil and gNMI is skipped without naming the package.
 	var gnmiSrv gnmiServer
 	if gnmiBuild != nil && gnmiAllowed {
 		gnmiSrv = gnmiBuild(&gnmiBuildInputs{
 			Tree:              loadResult.Tree,
-			TreeFn:            func() *zeconfig.Tree { return loadResult.Tree },
+			TreeFn:            liveAcceptedConfigTree,
 			Store:             store,
 			ConfigPath:        configPath,
 			ReloadAfterCommit: reloadAfterCommit,
 			Recorder:          auditLog,
 		})
+		if gnmiSrv != nil {
+			gnmiBootCfg, _ := zeconfig.ResolveGNMIConfig(loadResult.Tree)
+			_, gnmiConfigEnabled := zeconfig.ExtractGNMIConfig(loadResult.Tree)
+			lm.setGNMIAuthBase(gnmiBootCfg, !env.IsEnabled("ze.gnmi.enabled"), gnmiConfigEnabled)
+		}
 	}
 
 	// Signal handling (SIGINT and SIGTERM for shutdown, SIGHUP for config

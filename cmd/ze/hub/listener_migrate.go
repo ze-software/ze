@@ -145,6 +145,19 @@ type listenerMigrator struct {
 	// lgNextHopRanges is the running looking glass as the holder of the named
 	// next-hop ranges. Nil while no looking glass runs.
 	lgNextHopRanges nextHopRangesUpdatable
+	// lgAuthRunning and lgAuthBase record the immutable boot auth-mode and
+	// secret of a running looking glass so checkLGAuthReload refuses changes
+	// before candidate PKI load and plugin apply (AC-12).
+	lgAuthRunning bool
+	lgAuthBase    zeconfig.LGListenConfig
+	// gnmiRunning, gnmiAuthBase, gnmiFollowsConfig, and gnmiEnabledAtBoot
+	// record the immutable boot auth-mode, secret, TLS file paths, and
+	// config-driven enabled state of a running gNMI server using only zeconfig
+	// types so always-on hub code never imports internal/component/gnmi.
+	gnmiRunning       bool
+	gnmiAuthBase      zeconfig.GNMIListenConfig
+	gnmiFollowsConfig bool
+	gnmiEnabledAtBoot bool
 	// daemonStore is whether the daemon runs with the database store, told once
 	// at start (setDaemonStore). The reload gate reads it to judge the
 	// looking-glass entries of a config while no looking glass runs, which is
@@ -364,9 +377,35 @@ func listenerCertificateError(surface, certName string, err error) error {
 }
 
 // setLG updates the looking glass server reference.
+// The looking glass is deliberately NOT registered in authReporters or
+// classified by checkServiceExposure: `auth-mode open` may migrate to another
+// public address on reload, while immutable auth settings are guarded by
+// checkLGAuthReload and credential-mode TLS exposure by checkLGTransport.
 func (m *listenerMigrator) setLG(s Reconfigurable) {
 	m.lg = s
-	m.registerAuthReporter(svcLG, s)
+}
+
+// setLGAuthBase records the running looking glass's immutable boot auth-mode
+// and secret for checkLGAuthReload (AC-12).
+func (m *listenerMigrator) setLGAuthBase(authMode, secret string) {
+	m.lgAuthRunning = true
+	m.lgAuthBase = zeconfig.LGListenConfig{
+		AuthMode: authMode,
+		Secret:   secret,
+	}
+}
+
+// setGNMIAuthBase records the running gNMI server's immutable boot settings
+// for checkGNMIAuthReload (AC-12), using only always-on zeconfig types.
+func (m *listenerMigrator) setGNMIAuthBase(cfg zeconfig.GNMIListenConfig, followsConfig, enabledAtBoot bool) {
+	m.gnmiRunning = true
+	m.gnmiAuthBase = zeconfig.GNMIListenConfig{
+		AuthMode: cfg.EffectiveAuthMode(),
+		Secret:   cfg.Secret,
+		TLS:      cfg.TLS,
+	}
+	m.gnmiFollowsConfig = followsConfig
+	m.gnmiEnabledAtBoot = enabledAtBoot
 }
 
 // setLGTransport updates the looking glass's protocol and certificate

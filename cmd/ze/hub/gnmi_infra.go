@@ -8,11 +8,29 @@
 package hub
 
 import (
+	"sync/atomic"
+
 	"github.com/ze-software/ze/internal/component/aaa"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/audit"
 )
+
+// acceptedConfigTree holds the latest accepted parsed configuration tree so
+// services such as gNMI Get/Subscribe always read committed and reloaded state
+// rather than the boot-time tree snapshot.
+var acceptedConfigTree atomic.Pointer[zeconfig.Tree]
+
+func storeAcceptedConfigTree(tree *zeconfig.Tree) {
+	if tree == nil {
+		return
+	}
+	acceptedConfigTree.Store(tree)
+}
+
+func liveAcceptedConfigTree() *zeconfig.Tree {
+	return acceptedConfigTree.Load()
+}
 
 // tlsPathsConfigured reports whether both a certificate path and a private-key
 // path are configured. A half-named pair is never valid TLS.

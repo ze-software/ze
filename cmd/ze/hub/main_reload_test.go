@@ -23,11 +23,16 @@ import (
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	zepki "github.com/ze-software/ze/internal/component/pki"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginmgr "github.com/ze-software/ze/internal/component/plugin/manager"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/privilege"
+	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/zefs"
@@ -995,4 +1000,488 @@ func TestReloadJudgesTheLoaderSelection(t *testing.T) {
 	assert.True(t, startedTwo.Load(), "selection from diskConfigLoaders loadMap must reach Server and start ep-two")
 	assert.True(t, server.ProcessManager().GetProcess("ep-two") != nil, "ep-two must be running")
 	assert.True(t, server.ProcessManager().GetProcess("ep-one") == nil, "displaced ep-one must be stopped when replaced")
+}
+
+// authReloadTestLG implements Reconfigurable, lgTransportUpdatable, and
+// authReporter (returning false for open mode) so TestLGAndGNMIAuthReloadRefusal
+// proves both that setLG does not classify LG into checkServiceExposure and
+// that refused auth reloads never touch the listener.
+type authReloadTestLG struct {
+	addrs            []string
+	reconfigureCalls [][]string
+	tlsByAddr        map[string]bool
+}
+
+func (f *authReloadTestLG) Addresses() []string { return append([]string(nil), f.addrs...) }
+func (f *authReloadTestLG) Reconfigure(_ context.Context, newAddrs []string) error {
+	cp := append([]string(nil), newAddrs...)
+	f.reconfigureCalls = append(f.reconfigureCalls, cp)
+	f.addrs = cp
+	return nil
+}
+func (f *authReloadTestLG) Authenticated() bool                       { return false }
+func (f *authReloadTestLG) UpdateTLSCertificate([]byte, []byte) error { return nil }
+func (f *authReloadTestLG) selfSignedSource() (selfcert.CertStore, string) {
+	return nil, "127.0.0.1:8443"
+}
+func (f *authReloadTestLG) ListenerTLS() map[string]bool { return f.tlsByAddr }
+func (f *authReloadTestLG) UpdateListenerTLS(m map[string]bool) error {
+	f.tlsByAddr = m
+	return nil
+}
+
+// VALIDATES: AC-12 -- changing a running looking glass's auth-mode or secret,
+// or changing a running gNMI server's auth-mode, secret, tls.cert, tls.key, or
+// config-driven enabled state, is refused in runReloadContext BEFORE candidate
+// PKI installation and BEFORE ReloadConfigWithSelection: zero plugin
+// verify/apply/complete callbacks run, the staged candidate is cleared without
+// promoting, the installed PKI snapshot stays intact, and the refusal is an
+// *opererr.Error naming the exact changed leaf and privilege.RestartRemedy().
+// Meanwhile, unchanged auth settings allow control plugin edits, an unchanged
+// open-mode looking glass can migrate to a non-loopback address, env overrides
+// preserve boot precedence, and dormant (non-running) services do not block
+// reloads.
+// PREVENTS: reload silently accepting immutable gNMI/LG auth changes, mutating
+// PKI or plugins before rejecting, leaking secret values, or blocking public
+// open-mode LG address migration via checkServiceExposure.
+func TestLGAndGNMIAuthReloadRefusal(t *testing.T) {
+	resetAAABundleForTest(t)
+	t.Cleanup(func() { _ = zepki.Load(nil) })
+
+	clearLGAndGNMIEnv := func(t *testing.T) {
+		t.Helper()
+		for _, k := range []string{
+			"ze.looking-glass.enabled",
+			"ze.looking-glass.listen",
+			"ze.looking-glass.auth-mode",
+			"ze.looking-glass.secret",
+			"ze.looking-glass.certificate",
+			"ze.gnmi.enabled",
+			"ze.gnmi.listen",
+			"ze.gnmi.auth-mode",
+			"ze.gnmi.secret",
+			"ze.gnmi.tls.cert",
+			"ze.gnmi.tls.key",
+		} {
+			prev := env.Get(k)
+			require.NoError(t, env.Set(k, ""))
+			t.Cleanup(func() { _ = env.Set(k, prev) })
+		}
+	}
+
+	const probePlugin = "hub-auth-reload-probe"
+
+	type reloadHarness struct {
+		server        *pluginserver.Server
+		provider      *zeconfig.Provider
+		store         storage.Storage
+		configPath    string
+		activeStamp   string
+		verifyCalls   *atomic.Int64
+		applyCalls    *atomic.Int64
+		completeCalls *atomic.Int64
+	}
+
+	newHarness := func(t *testing.T) reloadHarness {
+		t.Helper()
+		snap := registry.Snapshot()
+		t.Cleanup(func() { registry.Restore(snap) })
+
+		var verifyCalls, applyCalls, completeCalls atomic.Int64
+		require.NoError(t, registry.Register(registry.Registration{
+			Name:        probePlugin,
+			Description: "counts config verify/apply/complete callbacks during AC-12 reload tests",
+			CLIHandler:  func([]string) int { return 0 },
+			RunEngine: func(conn net.Conn) int {
+				p := sdk.NewWithConn(probePlugin, conn)
+				p.OnConfigure(func([]sdk.ConfigSection) error { return nil })
+				p.OnConfigVerify(func([]sdk.ConfigSection) error {
+					verifyCalls.Add(1)
+					return nil
+				})
+				p.OnConfigApply(func([]sdk.ConfigDiffSection) error {
+					applyCalls.Add(1)
+					return nil
+				})
+				p.OnConfigComplete(func(context.Context, sdk.ConfigCompleteInput) error {
+					completeCalls.Add(1)
+					return nil
+				})
+				defer func() { _ = p.Close() }()
+				if err := p.Run(t.Context(), &sdk.Registration{WantsConfig: []string{probePlugin}}); err != nil {
+					return 1
+				}
+				return 0
+			},
+		}))
+
+		bootMap := map[string]any{probePlugin: map[string]any{"revision": "v1"}}
+		provider := zeconfig.NewProvider()
+		applyLoadedTreeToProvider(provider, bootMap)
+		reactor := &reloadTestReactor{tree: bootMap}
+		server, err := pluginserver.NewServer(&pluginserver.ServerConfig{
+			Plugins: []plugin.PluginConfig{{Name: probePlugin, Internal: true}},
+		}, reactor)
+		require.NoError(t, err)
+		manager := pluginmgr.NewManager()
+		require.NoError(t, manager.StartAll(t.Context(), server, provider))
+		server.SetProcessSpawner(manager)
+		t.Cleanup(func() {
+			server.Stop()
+			require.NoError(t, manager.StopAll(context.Background()))
+		})
+		require.NoError(t, server.StartWithContext(t.Context()))
+		require.NoError(t, server.WaitForStartupComplete(t.Context()))
+
+		dir := t.TempDir()
+		store := newTestStore(t, dir)
+		configPath := filepath.Join(dir, "auth-reload.conf")
+		activeStamp := "20261202-090000.000"
+		require.NoError(t, store.WriteVersion(configPath, []byte("active-v1"), mustParseReloadStamp(t, activeStamp)))
+		setConfigPointer(t, store, configPath, zefs.KeyConfigActive, activeStamp)
+
+		return reloadHarness{
+			server:        server,
+			provider:      provider,
+			store:         store,
+			configPath:    configPath,
+			activeStamp:   activeStamp,
+			verifyCalls:   &verifyCalls,
+			applyCalls:    &applyCalls,
+			completeCalls: &completeCalls,
+		}
+	}
+
+	stageCandidate := func(t *testing.T, h reloadHarness, stamp string) {
+		t.Helper()
+		_, err := storage.WriteCandidateVersion(h.store, h.configPath, []byte("candidate-"+stamp), mustParseReloadStamp(t, stamp))
+		require.NoError(t, err)
+	}
+
+	bootCA, bootChain, bootCert, bootKey := chainB64(t, "boot-cert-cn", 1)
+	bootPKITree, err := zeconfig.ParseTreeWithYANG(pkiChainConfig(bootCA, bootChain, bootCert, bootKey, "boot-cert"), nil)
+	require.NoError(t, err)
+	bootPKI, err := preparePKIConfig(bootPKITree)
+	require.NoError(t, err)
+
+	candCA, candChain, candCert, candKey := chainB64(t, "candidate-cert-cn", 2)
+	candPKITree, err := zeconfig.ParseTreeWithYANG(pkiChainConfig(candCA, candChain, candCert, candKey, "candidate-cert"), nil)
+	require.NoError(t, err)
+	candPKISubtree := candPKITree.GetContainer("pki")
+	require.NotNil(t, candPKISubtree)
+
+	installBootPKI := func(t *testing.T) {
+		t.Helper()
+		require.NoError(t, zepki.Load(bootPKI))
+	}
+
+	buildCandidateTree := func(rev string, lgBlock, gnmiBlock *zeconfig.Tree, withCandidatePKI bool) (map[string]any, *zeconfig.Tree) {
+		tree := zeconfig.NewTree()
+		probe := zeconfig.NewTree()
+		probe.Set("revision", rev)
+		tree.SetContainer(probePlugin, probe)
+
+		envBlock := zeconfig.NewTree()
+		if lgBlock != nil {
+			envBlock.SetContainer("looking-glass", lgBlock)
+		}
+		if gnmiBlock != nil {
+			envBlock.SetContainer("gnmi", gnmiBlock)
+		}
+		tree.SetContainer("environment", envBlock)
+
+		if withCandidatePKI {
+			tree.SetContainer("pki", candPKISubtree.Clone())
+		}
+		return tree.ToRunningMap(), tree
+	}
+
+	makeLGBlock := func(enabled, mode, secret, ip, port, tlsVal string) *zeconfig.Tree {
+		lg := zeconfig.NewTree()
+		if enabled != "" {
+			lg.Set("enabled", enabled)
+		}
+		if mode != "" {
+			lg.Set("auth-mode", mode)
+		}
+		if secret != "" {
+			lg.Set("secret", secret)
+		}
+		srv := zeconfig.NewTree()
+		srv.Set("ip", ip)
+		srv.Set("port", port)
+		if tlsVal != "" {
+			srv.Set("tls", tlsVal)
+		}
+		lg.AddListEntry("server", "main", srv)
+		return lg
+	}
+
+	makeGNMIBlock := func(enabled, mode, secret, cert, key string) *zeconfig.Tree {
+		gnmi := zeconfig.NewTree()
+		if enabled != "" {
+			gnmi.Set("enabled", enabled)
+		}
+		if mode != "" {
+			gnmi.Set("auth-mode", mode)
+		}
+		if secret != "" {
+			gnmi.Set("secret", secret)
+		}
+		if cert != "" || key != "" {
+			tlsBlock := zeconfig.NewTree()
+			if cert != "" {
+				tlsBlock.Set("cert", cert)
+			}
+			if key != "" {
+				tlsBlock.Set("key", key)
+			}
+			gnmi.SetContainer("tls", tlsBlock)
+		}
+		srv := zeconfig.NewTree()
+		srv.Set("ip", "127.0.0.1")
+		srv.Set("port", "9339")
+		gnmi.AddListEntry("server", "main", srv)
+		return gnmi
+	}
+
+	assertRefusedBeforeApply := func(t *testing.T, h reloadHarness, err error, wantLeaves []string, forbidden ...string) {
+		t.Helper()
+		require.Error(t, err)
+		var opErr *opererr.Error
+		require.ErrorAs(t, err, &opErr, "reload refusal must carry an *opererr.Error")
+		for _, leaf := range wantLeaves {
+			assert.Contains(t, err.Error(), leaf)
+		}
+		assert.Contains(t, err.Error(), privilege.RestartRemedy())
+		assert.NotContains(t, err.Error(), "ze signal restart")
+		for _, secret := range forbidden {
+			assert.NotContains(t, err.Error(), secret, "refusal must never leak secret values")
+		}
+		assert.Equal(t, int64(0), h.verifyCalls.Load(), "refusal must occur before plugin verify")
+		assert.Equal(t, int64(0), h.applyCalls.Load(), "refusal must occur before plugin apply")
+		assert.Equal(t, int64(0), h.completeCalls.Load(), "refusal must invoke zero plugin callbacks")
+
+		active, ok := configPointer(t, h.store, h.configPath, zefs.KeyConfigActive)
+		require.True(t, ok)
+		assert.Equal(t, h.activeStamp, active, "active pointer must stay unchanged")
+		_, hasCandidate := configPointer(t, h.store, h.configPath, zefs.KeyConfigCandidate)
+		assert.False(t, hasCandidate, "refused reload must clear staged candidate")
+
+		pkiSnap := zepki.Snapshot()
+		require.NotNil(t, pkiSnap)
+		_, hasBootCert := pkiSnap.Certificates["boot-cert"]
+		_, hasCandCert := pkiSnap.Certificates["candidate-cert"]
+		assert.True(t, hasBootCert, "installed boot PKI must remain intact")
+		assert.False(t, hasCandCert, "candidate PKI must not be installed before auth refusal")
+	}
+
+	t.Run("LG auth-mode change refused before PKI and plugin apply", func(t *testing.T) {
+		clearLGAndGNMIEnv(t)
+		installBootPKI(t)
+		h := newHarness(t)
+		stageCandidate(t, h, "20261202-100000.000")
+
+		lgSrv := &authReloadTestLG{addrs: []string{"127.0.0.1:8443"}, tlsByAddr: map[string]bool{"127.0.0.1:8443": false}}
+		lm := newListenerMigrator()
+		lm.setLG(lgSrv)
+		lm.setLGTransport(lgSrv)
+		lm.setLGAuthBase(zeconfig.LGAuthModeSecret, "boot-lg-secret")
+
+		candMap, candTree := buildCandidateTree("v2", makeLGBlock("true", zeconfig.LGAuthModeOpen, "", "127.0.0.1", "8443", "false"), nil, true)
+		load := func() (map[string]any, *zeconfig.Tree, reloadSelection, error) { return candMap, candTree, nil, nil }
+
+		err := runReloadContext(t.Context(), reloadSourceCommit, h.server, nil, h.provider, h.store, h.configPath, load, lm)
+		assertRefusedBeforeApply(t, h, err, []string{"environment looking-glass auth-mode"}, "boot-lg-secret")
+		assert.Empty(t, lgSrv.reconfigureCalls, "running LG listener must remain untouched")
+	})
+
+	t.Run("LG secret change refused before PKI and plugin apply", func(t *testing.T) {
+		clearLGAndGNMIEnv(t)
+		installBootPKI(t)
+		h := newHarness(t)
+		stageCandidate(t, h, "20261202-100100.000")
+
+		lgSrv := &authReloadTestLG{addrs: []string{"127.0.0.1:8443"}, tlsByAddr: map[string]bool{"127.0.0.1:8443": false}}
+		lm := newListenerMigrator()
+		lm.setLG(lgSrv)
+		lm.setLGTransport(lgSrv)
+		lm.setLGAuthBase(zeconfig.LGAuthModeSecret, "boot-lg-secret")
+
+		candMap, candTree := buildCandidateTree("v2", makeLGBlock("true", zeconfig.LGAuthModeSecret, "rotated-lg-secret", "127.0.0.1", "8443", "false"), nil, true)
+		load := func() (map[string]any, *zeconfig.Tree, reloadSelection, error) { return candMap, candTree, nil, nil }
+
+		err := runReloadContext(t.Context(), reloadSourceCommit, h.server, nil, h.provider, h.store, h.configPath, load, lm)
+		assertRefusedBeforeApply(t, h, err, []string{"environment looking-glass secret"}, "boot-lg-secret", "rotated-lg-secret")
+		assert.Empty(t, lgSrv.reconfigureCalls, "running LG listener must remain untouched")
+	})
+
+	t.Run("LG unchanged open mode migrates to public address", func(t *testing.T) {
+		clearLGAndGNMIEnv(t)
+		installBootPKI(t)
+		h := newHarness(t)
+		stageCandidate(t, h, "20261202-100200.000")
+
+		lgSrv := &authReloadTestLG{addrs: []string{"127.0.0.1:8443"}, tlsByAddr: map[string]bool{"127.0.0.1:8443": false}}
+		lm := newListenerMigrator()
+		lm.setLG(lgSrv)
+		lm.setLGTransport(lgSrv)
+		lm.setLGAuthBase(zeconfig.LGAuthModeOpen, "")
+
+		candMap, candTree := buildCandidateTree("v2", makeLGBlock("true", zeconfig.LGAuthModeOpen, "", "0.0.0.0", "8444", "false"), nil, false)
+		load := func() (map[string]any, *zeconfig.Tree, reloadSelection, error) { return candMap, candTree, nil, nil }
+
+		require.NoError(t, runReloadContext(t.Context(), reloadSourceCommit, h.server, nil, h.provider, h.store, h.configPath, load, lm))
+		assert.Equal(t, int64(1), h.verifyCalls.Load(), "control plugin edit must invoke verify")
+		assert.Equal(t, int64(1), h.applyCalls.Load(), "control plugin edit must invoke apply")
+		assert.Equal(t, []string{"0.0.0.0:8444"}, lgSrv.Addresses(), "unchanged open-mode LG must migrate to non-loopback address")
+	})
+
+	gnmiCases := []struct {
+		name       string
+		gnmiBlock  *zeconfig.Tree
+		wantLeaves []string
+		forbidden  []string
+	}{
+		{
+			name:       "auth-mode changed",
+			gnmiBlock:  makeGNMIBlock("true", zeconfig.GNMIAuthModeNone, "", "/boot/gnmi.pem", "/boot/gnmi.key"),
+			wantLeaves: []string{"environment gnmi auth-mode"},
+			forbidden:  []string{"boot-gnmi-secret"},
+		},
+		{
+			name:       "secret changed",
+			gnmiBlock:  makeGNMIBlock("true", zeconfig.GNMIAuthModeSecret, "rotated-gnmi-secret", "/boot/gnmi.pem", "/boot/gnmi.key"),
+			wantLeaves: []string{"environment gnmi secret"},
+			forbidden:  []string{"boot-gnmi-secret", "rotated-gnmi-secret"},
+		},
+		{
+			name:       "tls cert changed",
+			gnmiBlock:  makeGNMIBlock("true", zeconfig.GNMIAuthModeSecret, "boot-gnmi-secret", "/new/gnmi.pem", "/boot/gnmi.key"),
+			wantLeaves: []string{"environment gnmi tls cert"},
+			forbidden:  []string{"boot-gnmi-secret"},
+		},
+		{
+			name:       "tls key changed",
+			gnmiBlock:  makeGNMIBlock("true", zeconfig.GNMIAuthModeSecret, "boot-gnmi-secret", "/boot/gnmi.pem", "/new/gnmi.key"),
+			wantLeaves: []string{"environment gnmi tls key"},
+			forbidden:  []string{"boot-gnmi-secret"},
+		},
+		{
+			name:       "tls cert and key changed",
+			gnmiBlock:  makeGNMIBlock("true", zeconfig.GNMIAuthModeSecret, "boot-gnmi-secret", "/new/gnmi.pem", "/new/gnmi.key"),
+			wantLeaves: []string{"environment gnmi tls cert", "environment gnmi tls key"},
+			forbidden:  []string{"boot-gnmi-secret"},
+		},
+		{
+			name:       "config-driven enabled changed",
+			gnmiBlock:  makeGNMIBlock("false", zeconfig.GNMIAuthModeSecret, "boot-gnmi-secret", "/boot/gnmi.pem", "/boot/gnmi.key"),
+			wantLeaves: []string{"environment gnmi enabled"},
+			forbidden:  []string{"boot-gnmi-secret"},
+		},
+	}
+
+	for _, tc := range gnmiCases {
+		t.Run("gNMI "+tc.name+" refused before PKI and plugin apply", func(t *testing.T) {
+			clearLGAndGNMIEnv(t)
+			installBootPKI(t)
+			h := newHarness(t)
+			stageCandidate(t, h, "20261202-100300.000")
+
+			bootGNMI := zeconfig.GNMIListenConfig{
+				AuthMode: zeconfig.GNMIAuthModeSecret,
+				Secret:   "boot-gnmi-secret",
+			}
+			bootGNMI.TLS.Cert = "/boot/gnmi.pem"
+			bootGNMI.TLS.Key = "/boot/gnmi.key"
+
+			lm := newListenerMigrator()
+			lm.setGNMIAuthBase(bootGNMI, true, true)
+
+			candMap, candTree := buildCandidateTree("v2", nil, tc.gnmiBlock, true)
+			load := func() (map[string]any, *zeconfig.Tree, reloadSelection, error) { return candMap, candTree, nil, nil }
+
+			err := runReloadContext(t.Context(), reloadSourceCommit, h.server, nil, h.provider, h.store, h.configPath, load, lm)
+			assertRefusedBeforeApply(t, h, err, tc.wantLeaves, tc.forbidden...)
+		})
+	}
+
+	t.Run("unchanged LG and gNMI auth settings pass and invoke control plugin edit", func(t *testing.T) {
+		clearLGAndGNMIEnv(t)
+		installBootPKI(t)
+		h := newHarness(t)
+		candStamp := "20261202-100400.000"
+		stageCandidate(t, h, candStamp)
+
+		lgSrv := &authReloadTestLG{addrs: []string{"127.0.0.1:8443"}, tlsByAddr: map[string]bool{"127.0.0.1:8443": false}}
+		bootGNMI := zeconfig.GNMIListenConfig{
+			AuthMode: zeconfig.GNMIAuthModeSecret,
+			Secret:   "boot-gnmi-secret",
+		}
+		bootGNMI.TLS.Cert = "/boot/gnmi.pem"
+		bootGNMI.TLS.Key = "/boot/gnmi.key"
+
+		lm := newListenerMigrator()
+		lm.setLG(lgSrv)
+		lm.setLGTransport(lgSrv)
+		lm.setLGAuthBase(zeconfig.LGAuthModeSecret, "boot-lg-secret")
+		lm.setGNMIAuthBase(bootGNMI, true, true)
+
+		candMap, candTree := buildCandidateTree(
+			"v2",
+			makeLGBlock("true", zeconfig.LGAuthModeSecret, "boot-lg-secret", "127.0.0.1", "8443", "false"),
+			makeGNMIBlock("true", zeconfig.GNMIAuthModeSecret, "boot-gnmi-secret", "/boot/gnmi.pem", "/boot/gnmi.key"),
+			false,
+		)
+		load := func() (map[string]any, *zeconfig.Tree, reloadSelection, error) { return candMap, candTree, nil, nil }
+
+		require.NoError(t, runReloadContext(t.Context(), reloadSourceCommit, h.server, nil, h.provider, h.store, h.configPath, load, lm))
+		assert.Equal(t, int64(1), h.verifyCalls.Load(), "unchanged auth settings must let plugin verify run")
+		assert.Equal(t, int64(1), h.applyCalls.Load(), "unchanged auth settings must let plugin apply run")
+		active, ok := configPointer(t, h.store, h.configPath, zefs.KeyConfigActive)
+		require.True(t, ok)
+		assert.Equal(t, candStamp, active)
+	})
+
+	t.Run("non-running LG and gNMI do not block editing dormant blocks", func(t *testing.T) {
+		clearLGAndGNMIEnv(t)
+		installBootPKI(t)
+		h := newHarness(t)
+		stageCandidate(t, h, "20261202-100500.000")
+
+		lm := newListenerMigrator()
+		candMap, candTree := buildCandidateTree(
+			"v2",
+			makeLGBlock("false", zeconfig.LGAuthModeOpen, "", "127.0.0.1", "8443", "false"),
+			makeGNMIBlock("false", zeconfig.GNMIAuthModeNone, "", "/dormant/cert.pem", "/dormant/key.pem"),
+			false,
+		)
+		load := func() (map[string]any, *zeconfig.Tree, reloadSelection, error) { return candMap, candTree, nil, nil }
+
+		require.NoError(t, runReloadContext(t.Context(), reloadSourceCommit, h.server, nil, h.provider, h.store, h.configPath, load, lm))
+		assert.Equal(t, int64(1), h.verifyCalls.Load())
+		assert.Equal(t, int64(1), h.applyCalls.Load())
+	})
+
+	t.Run("env overrides preserve boot precedence over differing config leaves", func(t *testing.T) {
+		clearLGAndGNMIEnv(t)
+		require.NoError(t, env.Set("ze.looking-glass.secret", "env-lg-secret"))
+		require.NoError(t, env.Set("ze.gnmi.secret", "env-gnmi-secret"))
+
+		lm := newListenerMigrator()
+		lm.setLGAuthBase(zeconfig.LGAuthModeSecret, "env-lg-secret")
+		lm.setGNMIAuthBase(zeconfig.GNMIListenConfig{
+			AuthMode: zeconfig.GNMIAuthModeSecret,
+			Secret:   "env-gnmi-secret",
+		}, true, true)
+
+		_, candTree := buildCandidateTree(
+			"v2",
+			makeLGBlock("true", zeconfig.LGAuthModeSecret, "ignored-config-lg-secret", "127.0.0.1", "8443", "false"),
+			makeGNMIBlock("true", zeconfig.GNMIAuthModeSecret, "ignored-config-gnmi-secret", "", ""),
+			false,
+		)
+		require.NoError(t, lm.checkLGAuthReload(candTree))
+		require.NoError(t, lm.checkGNMIAuthReload(candTree))
+	})
 }

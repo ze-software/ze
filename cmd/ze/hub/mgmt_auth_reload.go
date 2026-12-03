@@ -21,6 +21,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/authz"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/privilege"
 )
 
 // mgmtAuthInputs carries boot precedence answers a reload cannot re-derive and
@@ -93,10 +95,14 @@ func markMgmtAuth(lm *listenerMigrator, classified map[string]bool) {
 // registerMgmtAuthReloaders teaches the listener migrator how to re-answer each
 // management surface's authentication question from a reloaded config tree.
 //
-// The looking glass is deliberately absent. It is an intentionally public
-// surface that the boot guard never declares (internal/component/lg/server.go),
-// so the reload guard has no record of it and leaves it alone, which is the
-// same answer boot gives.
+// The looking glass is deliberately absent from authReloaders and
+// checkServiceExposure: `auth-mode open` is an intentionally public surface
+// whose listeners may migrate to another public address on reload. Immutable
+// running looking-glass auth settings (`auth-mode`, `secret`) are refused
+// before PKI load and plugin apply by checkLGAuthReload, and non-loopback
+// credential-mode TLS exposure is enforced by checkLGTransport. Running gNMI
+// auth, TLS, and enabled settings are likewise checked before apply by
+// checkGNMIAuthReload.
 func registerMgmtAuthReloaders(lm *listenerMigrator, in mgmtAuthInputs) {
 	lm.setAuthReloader(svcWeb, webAuthReloader(in))
 	lm.setAuthReloader(svcMCP, mcpAuthReloader(in))
@@ -214,4 +220,91 @@ func candidateAPIToken(configToken string, blockPresent bool, retainedToken, env
 		return configToken
 	}
 	return environmentToken
+}
+
+const (
+	lgAuthReloadWhy   = "a running looking glass keeps its boot authentication settings until ze restarts"
+	gnmiAuthReloadWhy = "a running gNMI server keeps its boot authentication, TLS, and enabled settings until ze restarts"
+)
+
+func mgmtAuthReloadRefusal(leaf, service, why string) *opererr.Error {
+	return opererr.New(
+		leaf+" cannot change while "+service+" is running",
+		why,
+		privilege.RestartRemedy(),
+	)
+}
+
+// checkLGAuthReload refuses a reload that changes a running looking glass's
+// effective auth-mode or secret, before candidate PKI installation and before
+// any plugin receives verify/apply callbacks (AC-12). An absent block retains
+// the running listener's credentials, and an unchanged open-mode looking glass
+// remains free to migrate to another public address.
+func (m *listenerMigrator) checkLGAuthReload(tree *zeconfig.Tree) error {
+	if !m.lgAuthRunning {
+		return nil
+	}
+	if tree == nil {
+		return nil
+	}
+	_, hasBlock := zeconfig.ExtractLGSettings(tree)
+	// refuse-by-default: guards runReloadContext -- an absent environment looking-glass block retains the running listener's boot auth-mode and secret without stripping credentials, matching MCP and API absent-block retention
+	if !hasBlock {
+		return nil
+	}
+	eff, err := zeconfig.ResolveEffectiveLG(tree)
+	if err != nil {
+		return err
+	}
+	if eff.AuthMode != m.lgAuthBase.AuthMode {
+		return mgmtAuthReloadRefusal("environment looking-glass auth-mode", "looking glass", lgAuthReloadWhy)
+	}
+	if eff.Secret != m.lgAuthBase.Secret {
+		return mgmtAuthReloadRefusal("environment looking-glass secret", "looking glass", lgAuthReloadWhy)
+	}
+	return nil
+}
+
+// checkGNMIAuthReload refuses a reload that changes a running gNMI server's
+// effective auth-mode, secret, TLS file paths, or config-driven enabled state,
+// before candidate PKI installation and before any plugin receives verify/apply
+// callbacks (AC-12). When gNMI is not running, editing a dormant environment
+// gnmi block is permitted.
+func (m *listenerMigrator) checkGNMIAuthReload(tree *zeconfig.Tree) error {
+	if !m.gnmiRunning {
+		return nil
+	}
+	if tree == nil {
+		return nil
+	}
+	_, hasBlock := zeconfig.ExtractGNMISettings(tree)
+	// refuse-by-default: guards runReloadContext -- an absent environment gnmi block retains the running listener's boot auth-mode, secret, and TLS settings without stripping credentials, matching MCP and API absent-block retention
+	if !hasBlock {
+		return nil
+	}
+	candidate, _ := zeconfig.ResolveGNMIConfig(tree)
+	if m.gnmiFollowsConfig {
+		_, enabledNow := zeconfig.ExtractGNMIConfig(tree)
+		if enabledNow != m.gnmiEnabledAtBoot {
+			return mgmtAuthReloadRefusal("environment gnmi enabled", "gNMI", gnmiAuthReloadWhy)
+		}
+	}
+	if candidate.EffectiveAuthMode() != m.gnmiAuthBase.EffectiveAuthMode() {
+		return mgmtAuthReloadRefusal("environment gnmi auth-mode", "gNMI", gnmiAuthReloadWhy)
+	}
+	if candidate.Secret != m.gnmiAuthBase.Secret {
+		return mgmtAuthReloadRefusal("environment gnmi secret", "gNMI", gnmiAuthReloadWhy)
+	}
+	certChanged := candidate.TLS.Cert != m.gnmiAuthBase.TLS.Cert
+	keyChanged := candidate.TLS.Key != m.gnmiAuthBase.TLS.Key
+	if certChanged && keyChanged {
+		return mgmtAuthReloadRefusal("environment gnmi tls cert and environment gnmi tls key", "gNMI", gnmiAuthReloadWhy)
+	}
+	if certChanged {
+		return mgmtAuthReloadRefusal("environment gnmi tls cert", "gNMI", gnmiAuthReloadWhy)
+	}
+	if keyChanged {
+		return mgmtAuthReloadRefusal("environment gnmi tls key", "gNMI", gnmiAuthReloadWhy)
+	}
+	return nil
 }
