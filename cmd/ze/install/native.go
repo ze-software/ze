@@ -3,14 +3,19 @@
 package install
 
 // NativeService is the service owner's contribution to native installation.
-// Preflight MUST finish before Stop or binary replacement. Stop MUST finish
-// before Install; Uninstall MUST stop the daemon before removing its service.
+// Preflight MUST finish before Stop or service changes. Stop MUST finish
+// before Install; Uninstall MUST run only when the service is stopped.
 // Callers MUST release storage maintenance locks before Install takes ownership.
+// Running reports whether ze.service is currently active. ActiveExecutable
+// returns the resolved executable path of ze.service's main process, or empty
+// when the service is inactive.
 type NativeService interface {
 	Available() (bool, error)
 	Preflight(binary, configDir string) error
 	Stop(binary, configDir string) (StoppedService, error)
 	Uninstall(binary, configDir string) int
+	Running() (bool, error)
+	ActiveExecutable() (string, error)
 }
 
 // StoppedService retains the prior service state across a binary replacement.

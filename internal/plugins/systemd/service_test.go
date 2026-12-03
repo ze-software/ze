@@ -368,11 +368,15 @@ type fakeServiceOps struct {
 	runCalls         []string
 	runErrors        map[string]error
 	chownCalls       []string
+	chownTreeCalls   []string
 	activeConfigData [][]byte
 	activeConfigErr  error
 	transferErr      error
+	chownTreeErr     error
 	statModes        map[string]fs.FileMode
 	statUIDs         map[string]uint32
+	userUIDs         map[string]uint32
+	readlinks        map[string]string
 	directories      map[string][]os.DirEntry
 }
 
@@ -389,6 +393,8 @@ func newFakeServiceOps() *fakeServiceOps {
 		},
 		statModes:   map[string]fs.FileMode{"/": os.ModeDir | 0o755, "/usr": os.ModeDir | 0o755, "/usr/local": os.ModeDir | 0o755, "/usr/local/bin": os.ModeDir | 0o755},
 		statUIDs:    make(map[string]uint32),
+		userUIDs:    map[string]uint32{serviceUser: 999},
+		readlinks:   make(map[string]string),
 		directories: make(map[string][]os.DirEntry),
 		lookPaths: map[string]string{
 			"systemctl": "/bin/systemctl",
@@ -422,6 +428,13 @@ func (f *fakeServiceOps) isRoot() bool { return f.root }
 func (f *fakeServiceOps) executable() (string, error) { return f.executablePath, nil }
 
 func (f *fakeServiceOps) evalSymlinks(path string) (string, error) { return path, nil }
+
+func (f *fakeServiceOps) readlink(path string) (string, error) {
+	if target, ok := f.readlinks[path]; ok {
+		return target, nil
+	}
+	return "", os.ErrNotExist
+}
 
 func (f *fakeServiceOps) lookPath(name string) (string, error) {
 	if path, ok := f.lookPaths[name]; ok {
@@ -508,6 +521,16 @@ func (f *fakeServiceOps) output(name string, args ...string) ([]byte, error) {
 func (f *fakeServiceOps) transferOwnership(path, user, group string) error {
 	f.chownCalls = append(f.chownCalls, path+" "+user+":"+group)
 	return f.transferErr
+}
+
+func (f *fakeServiceOps) chownTree(path, user, group string) error {
+	f.chownTreeCalls = append(f.chownTreeCalls, path+" "+user+":"+group)
+	return f.chownTreeErr
+}
+
+func (f *fakeServiceOps) lookupUserUID(name string) (uint32, bool, error) {
+	uid, ok := f.userUIDs[name]
+	return uid, ok, nil
 }
 
 func (f *fakeServiceOps) activeConfigs(string) ([][]byte, error) {

@@ -3,6 +3,8 @@
 package main
 
 import (
+	"bytes"
+	"strings"
 	"testing"
 
 	cli "github.com/ze-software/ze/internal/component/cli/client"
@@ -67,5 +69,50 @@ func TestUpdateServeLocalRegistered(t *testing.T) {
 	want := []string{"--listen", ":9999"}
 	if len(rest) != len(want) || rest[0] != want[0] || rest[1] != want[1] {
 		t.Errorf("local handler remaining args = %v, want %v", rest, want)
+	}
+}
+
+// TestVersionRootRefusesUnknownWord verifies that `ze version` and
+// `ze version --extended` keep printing the running version while any unknown
+// word such as `ze version list` is refused with exit 1 naming
+// `ze show version list`.
+//
+// VALIDATES: spec-release-build AC-50.
+// PREVENTS: `ze version list` silently ignoring "list" and printing the single
+// running version with exit 0.
+func TestVersionRootRefusesUnknownWord(t *testing.T) {
+	ensureLocalCommandsRegistered()
+
+	var calls []bool
+	rctx := &registry.RuntimeContext{
+		PrintVersion: func(extended bool) {
+			calls = append(calls, extended)
+		},
+	}
+
+	var stderr bytes.Buffer
+	if code := dispatchVersionRoot(rctx, nil, &stderr); code != 0 {
+		t.Fatalf("ze version exit = %d, want 0 (stderr=%s)", code, stderr.String())
+	}
+	if code := dispatchVersionRoot(rctx, []string{"--extended"}, &stderr); code != 0 {
+		t.Fatalf("ze version --extended exit = %d, want 0 (stderr=%s)", code, stderr.String())
+	}
+	if len(calls) != 2 || calls[0] || !calls[1] {
+		t.Fatalf("PrintVersion calls = %v, want [false true]", calls)
+	}
+
+	for _, bad := range [][]string{{"list"}, {"uninstall", "26.11.28"}, {"--unknown"}} {
+		stderr.Reset()
+		before := len(calls)
+		code := dispatchVersionRoot(rctx, bad, &stderr)
+		if code != 1 {
+			t.Errorf("ze version %v exit = %d, want 1", bad, code)
+		}
+		if len(calls) != before {
+			t.Errorf("ze version %v called PrintVersion unexpectedly", bad)
+		}
+		if !strings.Contains(stderr.String(), "ze show version list") {
+			t.Errorf("ze version %v stderr %q does not name 'ze show version list'", bad, stderr.String())
+		}
 	}
 }

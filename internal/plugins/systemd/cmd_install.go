@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/paths"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -59,7 +60,12 @@ func (rt *serviceRuntime) cmdInstall(args []string) int {
 		return exitError
 	}
 
-	unit := buildUnitFile(unitSpec{BinaryPath: binaryPath, ConfigDir: configDir})
+	writableZeHome, hasWritableZeHome := rt.writableZeHome(binaryPath)
+	unit := BuildUnitFile(UnitSpec{
+		BinaryPath:     binaryPath,
+		ConfigDir:      configDir,
+		WritableZeHome: writableZeHome,
+	})
 	if dryRun {
 		_, err := io.WriteString(rt.stdout, unit)
 		if err != nil {
@@ -69,7 +75,10 @@ func (rt *serviceRuntime) cmdInstall(args []string) int {
 		return exitOK
 	}
 
-	if !rt.requireSystemd() || !rt.requireRoot() {
+	if !rt.requireSystemd() {
+		return exitError
+	}
+	if !rt.requireRoot() {
 		return exitError
 	}
 	if err := (nativeService{rt: rt}).trustedExecutable(binaryPath); err != nil {
@@ -97,6 +106,12 @@ func (rt *serviceRuntime) cmdInstall(args []string) int {
 	if err := rt.chownConfig(configDir); err != nil {
 		writef(rt.stderr, "error: %v\n", err)
 		return exitError
+	}
+	if hasWritableZeHome {
+		if err := rt.chownZeHome(writableZeHome); err != nil {
+			writef(rt.stderr, "error: %v\n", err)
+			return exitError
+		}
 	}
 	if err := rt.ops.writeFile(rt.unitPath, []byte(unit), 0o644); err != nil {
 		writef(rt.stderr, "error: writing %s: %v\n", rt.unitPath, err)
@@ -238,6 +253,42 @@ func (rt *serviceRuntime) chownConfig(configDir string) error {
 	return nil
 }
 
+// writableZeHome returns the Ze home (<prefix>/lib/ze) that the service user
+// should own and write on standalone installs (Q-3 (a), AC-44, AC-53). Package
+// prefixes (/usr, /) and prefixes with an install-method marker report false
+// because package managers own those files and self-update is refused there.
+func (rt *serviceRuntime) writableZeHome(binaryPath string) (string, bool) {
+	prefix, _, versioned := installlayout.PrefixFromBinary(binaryPath)
+	if !versioned {
+		return "", false
+	}
+	if prefix == "/usr" {
+		return "", false
+	}
+	if prefix == "/" {
+		return "", false
+	}
+	if _, err := rt.ops.lstat(installlayout.InstallMethodPath(prefix)); err == nil {
+		return "", false
+	}
+	return installlayout.ZeHome(prefix), true
+}
+
+// chownZeHome transfers an existing standalone Ze home (<prefix>/lib/ze) and
+// its installed version directories to ze:ze so the service can install updates
+// automatically (Q-3 (a), AC-53). If zeHome does not exist yet, it is a no-op.
+func (rt *serviceRuntime) chownZeHome(zeHome string) error {
+	if _, err := rt.ops.lstat(zeHome); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("inspect Ze home %s: %w", zeHome, err)
+	}
+	if err := rt.ops.chownTree(zeHome, serviceUser, serviceGroup); err != nil {
+		return fmt.Errorf("transfer Ze home %s to %s: %w", zeHome, serviceUser, err)
+	}
+	return nil
+}
+
 func (rt *serviceRuntime) warnDaemonUserConfig(configDir string) {
 	configs, err := rt.ops.activeConfigs(configDir)
 	if err != nil {
@@ -316,7 +367,7 @@ func installUsageTo(w io.Writer) {
 			}},
 		},
 		Examples: []string{
-			"sudo ze install systemd",
+			cmdInstallSystemd,
 			"sudo ze install systemd --start",
 			"sudo ze install systemd --config /opt/ze/etc/ze",
 			"ze install systemd --dry-run",

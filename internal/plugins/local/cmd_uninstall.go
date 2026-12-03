@@ -1,4 +1,4 @@
-// Design: docs/architecture/cli/plugin-modes.md — ze local uninstall: remove binary + config
+// Design: docs/architecture/cli/plugin-modes.md — ze uninstall local: remove config directory with --purge
 
 package local
 
@@ -12,12 +12,17 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/paths"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// cmdUninstall removes the selected config directory when --purge is requested.
+// Version directories and the launcher are removed by `ze uninstall version`
+// and `ze uninstall all` through the launcher (Q-1 (a), AC-52).
 func cmdUninstall(args []string) int {
-	fs := flag.NewFlagSet("local uninstall", flag.ContinueOnError)
+	fs := flag.NewFlagSet("uninstall local", flag.ContinueOnError)
 
 	prefix := fs.String("prefix", "", "Installation prefix to uninstall from")
 	purge := fs.Bool("purge", false, "Also remove config directory and database")
@@ -48,7 +53,7 @@ func cmdUninstall(args []string) int {
 		return dryRunUninstall(binPath, configDir, *purge)
 	}
 	if err := packageOwnership(binPath); err != nil {
-		fmt.Fprintln(os.Stderr, opererr.Wrap(err, "Local removal cannot change this executable", "Resolve package ownership before removing the selected installation.", "ze help uninstall"))
+		fmt.Fprintln(os.Stderr, opererr.Wrap(err, "Local removal cannot change this installation", "Resolve package ownership before removing the selected installation.", "ze help uninstall"))
 		return exitError
 	}
 	if *purge {
@@ -59,17 +64,11 @@ func cmdUninstall(args []string) int {
 	}
 
 	if !*yes {
-		if !confirmUninstall(binPath, configDir, *purge) {
+		if !confirmUninstall(configDir, *purge) {
 			fmt.Fprintf(os.Stderr, "aborted\n")
 			return exitError
 		}
 	}
-
-	if err := os.Remove(binPath); err != nil && !os.IsNotExist(err) {
-		fmt.Fprintf(os.Stderr, "error: removing %s: %v\n", binPath, err)
-		return exitError
-	}
-	fmt.Fprintf(os.Stderr, "removed %s\n", binPath)
 
 	if *purge && configDir != "" {
 		if err := os.RemoveAll(configDir); err != nil {
@@ -77,6 +76,8 @@ func cmdUninstall(args []string) int {
 			return exitError
 		}
 		fmt.Fprintf(os.Stderr, "removed %s\n", configDir)
+	} else {
+		_, _ = os.Stdout.WriteString("use 'ze uninstall version <release>' or 'ze uninstall all' to remove version directories and the launcher\n")
 	}
 
 	fmt.Fprintf(os.Stderr, "\nuninstall complete\n")
@@ -85,7 +86,7 @@ func cmdUninstall(args []string) int {
 
 func resolveBinPath(prefix string) (string, error) {
 	if prefix != "" {
-		return filepath.Join(prefix, "bin", "ze"), nil
+		return installlayout.LauncherPath(prefix), nil
 	}
 
 	self, err := os.Executable()
@@ -101,11 +102,12 @@ func resolveBinPath(prefix string) (string, error) {
 	return resolved, nil
 }
 
-func confirmUninstall(binPath, configDir string, purge bool) bool {
-	fmt.Fprintf(os.Stderr, "will remove:\n")
-	fmt.Fprintf(os.Stderr, "  %s\n", binPath)
+func confirmUninstall(configDir string, purge bool) bool {
 	if purge && configDir != "" {
+		fmt.Fprintf(os.Stderr, "will remove:\n")
 		fmt.Fprintf(os.Stderr, "  %s (purge)\n", configDir)
+	} else {
+		_, _ = os.Stdout.WriteString("no local state will be removed without --purge\n")
 	}
 	fmt.Fprintf(os.Stderr, "continue? [y/N]: ")
 
@@ -117,35 +119,41 @@ func confirmUninstall(binPath, configDir string, purge bool) bool {
 		return false
 	}
 	answer := strings.TrimSpace(strings.ToLower(scanner.Text()))
-	return answer == "y" || answer == "yes"
+	if answer == "y" {
+		return true
+	}
+	return answer == "yes"
 }
 
 func dryRunUninstall(binPath, configDir string, purge bool) int {
-	fmt.Fprintf(os.Stderr, "would remove %s\n", binPath)
+	var msg textbuf.Buffer
+	msg.Str("launcher path: ").Str(binPath).Str(" (removed by 'ze uninstall all')\n")
+	_, _ = os.Stdout.WriteString(msg.String())
 	if purge && configDir != "" {
-		fmt.Fprintf(os.Stderr, "would remove %s\n", configDir)
+		var purgeMsg textbuf.Buffer
+		purgeMsg.Str("would remove ").Str(configDir).Byte('\n')
+		_, _ = os.Stdout.WriteString(purgeMsg.String())
 	}
 	return exitOK
 }
 
 func uninstallUsage() {
 	p := helpfmt.Page{
-		Command:   "ze local uninstall",
-		ShortHelp: "Remove ze binary and optionally config directory",
-		Usage:     []string{"ze local uninstall [options]"},
+		Command:   "ze uninstall local",
+		ShortHelp: "Remove local config directory with --purge",
+		Usage:     []string{"ze uninstall local [options]"},
 		Sections: []helpfmt.HelpSection{
 			{Title: "Options", Entries: []helpfmt.HelpEntry{
 				{Name: "--prefix <path>", Desc: "Installation prefix (default: detect from running binary)"},
-				{Name: "--purge", Desc: "Also remove config directory and database"},
+				{Name: flagPurge, Desc: "Remove config directory and database"},
 				{Name: flagDryRun, Desc: "Print what would be done without making changes"},
-				{Name: "--yes", Desc: "Skip confirmation prompt"},
+				{Name: flagYes, Desc: "Skip confirmation prompt"},
 			}},
 		},
 		Examples: []string{
-			"ze local uninstall                 Remove binary only",
-			"ze local uninstall --purge         Also remove config and database",
-			"ze local uninstall --prefix /opt/ze",
-			"ze local uninstall --dry-run",
+			"ze uninstall local --purge         Remove config and database",
+			"ze uninstall local --prefix /opt/ze --purge",
+			"ze uninstall local --dry-run",
 		},
 	}
 	p.WriteErr()

@@ -67,6 +67,10 @@ func init() {
 			Handler:    handleShowVersion,
 		},
 		pluginserver.RPCRegistration{
+			WireMethod: "ze-cmd:show-version-list",
+			Handler:    handleShowVersionList,
+		},
+		pluginserver.RPCRegistration{
 			WireMethod: "ze-cmd:show-uptime",
 			Handler:    handleShowUptime,
 		},
@@ -163,6 +167,7 @@ func init() {
 		[]string{"show system bad-packets"},
 		protocolPipeFilter,
 	)
+	registerShowVersionList()
 }
 
 // handleShowEventDelivery returns the multi-namespace, origin-annotated bus

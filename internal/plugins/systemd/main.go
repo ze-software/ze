@@ -19,12 +19,23 @@ import (
 	"unicode"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
 	exitOK    = 0
 	exitError = 1
+
+	cmdInstallSystemd = "sudo ze install systemd"
+
+	unitStateActive       = "active"
+	unitStateActivating   = "activating"
+	unitStateReloading    = "reloading"
+	unitStateDeactivating = "deactivating"
+	unitStateInactive     = "inactive"
+	unitStateFailed       = "failed"
+	unitStateNotFound     = "not-found"
 )
 
 type serviceOps interface {
@@ -32,17 +43,20 @@ type serviceOps interface {
 	isRoot() bool
 	executable() (string, error)
 	evalSymlinks(string) (string, error)
+	readlink(string) (string, error)
 	lookPath(string) (string, error)
 	stat(string) (fs.FileInfo, error)
 	lstat(string) (fs.FileInfo, error)
 	readFile(string) ([]byte, error)
 	readDir(string) ([]os.DirEntry, error)
 	owner(fs.FileInfo) (uint32, error)
+	lookupUserUID(string) (uint32, bool, error)
 	writeFile(string, []byte, fs.FileMode) error
 	remove(string) error
 	run(string, ...string) error
 	output(string, ...string) ([]byte, error)
 	transferOwnership(string, string, string) error
+	chownTree(string, string, string) error
 	activeConfigs(string) ([][]byte, error)
 }
 
@@ -107,7 +121,7 @@ func (rt *serviceRuntime) resolveBinaryPath() (string, error) {
 		if containsUnitPathUnsafeChar(rt.binaryPath) {
 			return "", errors.New("installation binary path contains unsafe characters")
 		}
-		return rt.binaryPath, nil
+		return launcherForBinary(rt.binaryPath), nil
 	}
 	exe, err := rt.ops.executable()
 	if err != nil {
@@ -123,7 +137,18 @@ func (rt *serviceRuntime) resolveBinaryPath() (string, error) {
 	if containsUnitPathUnsafeChar(resolved) {
 		return "", errors.New("resolved binary path contains invalid characters (whitespace, control, or a character systemd or /bin/sh interprets)")
 	}
-	return resolved, nil
+	return launcherForBinary(resolved), nil
+}
+
+// launcherForBinary maps a versioned binary (<prefix>/lib/ze/<release>/ze) to
+// its prefix launcher (<prefix>/bin/ze) so ExecStart always executes the
+// launcher rather than pinning one release directory (AC-44).
+func launcherForBinary(binaryPath string) string {
+	prefix, release, ok := installlayout.PrefixFromBinary(binaryPath)
+	if ok && release != "" {
+		return installlayout.LauncherPath(prefix)
+	}
+	return binaryPath
 }
 
 // unitPathShellChars are the characters that systemd (% specifiers, $
@@ -152,6 +177,8 @@ func (r realServiceOps) executable() (string, error) { return os.Executable() }
 
 func (r realServiceOps) evalSymlinks(path string) (string, error) { return filepath.EvalSymlinks(path) }
 
+func (r realServiceOps) readlink(path string) (string, error) { return os.Readlink(path) }
+
 func (r realServiceOps) lookPath(name string) (string, error) { return exec.LookPath(name) }
 
 func (r realServiceOps) stat(path string) (fs.FileInfo, error) { return os.Stat(path) }
@@ -165,7 +192,38 @@ func (r realServiceOps) readFile(path string) ([]byte, error) {
 func (r realServiceOps) readDir(path string) ([]os.DirEntry, error) { return os.ReadDir(path) }
 
 func (r realServiceOps) writeFile(path string, data []byte, perm fs.FileMode) error {
-	return os.WriteFile(path, data, perm) // #nosec G306 - systemd unit files are world-readable by convention
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".ze-unit-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	committed := false
+	defer func() {
+		if !committed {
+			_ = os.Remove(tmpName) //nolint:errcheck // best-effort cleanup of staged unit
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close() //nolint:errcheck // already failing on write
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close() //nolint:errcheck // already failing on sync
+		return err
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close() //nolint:errcheck // already failing on chmod
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return err
+	}
+	committed = true
+	return nil
 }
 
 func (r realServiceOps) remove(path string) error { return os.Remove(path) }
@@ -185,24 +243,67 @@ func (r realServiceOps) output(name string, args ...string) ([]byte, error) {
 	return cmd.Output()
 }
 
-func (r realServiceOps) transferOwnership(path, username, groupname string) error {
+func (r realServiceOps) lookupUserUID(username string) (uint32, bool, error) {
 	account, err := user.Lookup(username)
 	if err != nil {
-		return fmt.Errorf("lookup service user %s: %w", username, err)
+		if _, ok := errors.AsType[user.UnknownUserError](err); ok {
+			return 0, false, nil
+		}
+		return 0, false, fmt.Errorf("lookup user %s: %w", username, err)
+	}
+	uid, err := strconv.ParseUint(account.Uid, 10, 32)
+	if err != nil {
+		return 0, false, fmt.Errorf("parse uid %q for %s: %w", account.Uid, username, err)
+	}
+	return uint32(uid), true, nil
+}
+
+func (r realServiceOps) transferOwnership(path, username, groupname string) error {
+	uid, gid, err := lookupUserAndGroup(username, groupname)
+	if err != nil {
+		return err
+	}
+	return storage.TransferOwnership(path, uid, gid)
+}
+
+// chownTree transfers ownership of root and its non-symlink descendants to
+// username:groupname without creating store lock files. Used for the Ze home
+// (<prefix>/lib/ze) so the ze user can stage and install new version
+// directories (Q-3 (a), AC-53). Symlinks anywhere under root are refused.
+func (r realServiceOps) chownTree(root, username, groupname string) error {
+	uid, gid, err := lookupUserAndGroup(username, groupname)
+	if err != nil {
+		return err
+	}
+	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("refusing to chown symbolic link %s", path)
+		}
+		return os.Lchown(path, uid, gid) //nolint:gosec // G122: symlinks are rejected above and zeHome is verified symlink-free by trustedExecutable before chown
+	})
+}
+
+func lookupUserAndGroup(username, groupname string) (uid, gid int, err error) {
+	account, err := user.Lookup(username)
+	if err != nil {
+		return 0, 0, fmt.Errorf("lookup service user %s: %w", username, err)
 	}
 	group, err := user.LookupGroup(groupname)
 	if err != nil {
-		return fmt.Errorf("lookup service group %s: %w", groupname, err)
+		return 0, 0, fmt.Errorf("lookup service group %s: %w", groupname, err)
 	}
-	uid, err := strconv.Atoi(account.Uid)
+	uid, err = strconv.Atoi(account.Uid)
 	if err != nil {
-		return fmt.Errorf("service uid %q: %w", account.Uid, err)
+		return 0, 0, fmt.Errorf("service uid %q: %w", account.Uid, err)
 	}
-	gid, err := strconv.Atoi(group.Gid)
+	gid, err = strconv.Atoi(group.Gid)
 	if err != nil {
-		return fmt.Errorf("service gid %q: %w", group.Gid, err)
+		return 0, 0, fmt.Errorf("service gid %q: %w", group.Gid, err)
 	}
-	return storage.TransferOwnership(path, uid, gid)
+	return uid, gid, nil
 }
 
 func newFlagSet(name string, stderr io.Writer, usage func()) *flag.FlagSet {

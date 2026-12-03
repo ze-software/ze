@@ -164,7 +164,20 @@ from stdin (`ze -`) is unaffected.
 | `-f <file>` | Start from an explicit config file |
 | `--plugin <name>` | Load plugin before starting a YANG/native config (repeatable). Hub/orchestrator configs reject this; use `bus { endpoint ... }` in the config instead. |
 | `--pprof <addr:port>` | Start pprof HTTP server |
-| `-V`, `--version` | Show version (also available as `ze show version`) |
+| `-V`, `--version` | Show version (also available as `ze show version`; `ze version` rejects unknown words and directs to `ze show version list`) |
+
+### Installed Version and Removal Commands
+
+| Command | Purpose |
+|---------|---------|
+| `ze show version list` | List installed Ze releases (`release`, `latest`, `selected`, `daemon-running`, `owner`, `path`); works locally and over the daemon RPC (`\| json` and `\| table` render identical rows). Shows one row on package installs and appliances. |
+| `ze install release <tarball>` | Verify a signed release tarball via the installed `ze` binary (`install verify-release`) and extract its version directory and launcher. |
+| `ze uninstall version <release>` | Remove one installed release directory. Refuses if a running daemon uses that release (naming `sudo systemctl stop ze.service`), on package installs (naming `apt`/`dnf`/`brew`), or on appliances (naming `ze appliance push <name>`). Removing the latest stopped release is allowed for rollback. |
+| `ze uninstall all` | Remove every installed release directory, the launcher, and the systemd service while preserving `/etc/ze` (pass `--purge` to also delete `/etc/ze`). Refuses while the service or a manual daemon runs. Bare `ze uninstall` is refused. |
+<!-- source: internal/component/cmd/show/version_list.go -- handleShowVersionList, showVersionListLocal -->
+<!-- source: internal/plugins/local/versions.go -- RunCheckUninstallVersion, RunUninstallVersion, RunInstallVerifyRelease -->
+<!-- source: internal/plugins/local/native.go -- RunBareUninstallRefusal, RunUninstallAll -->
+<!-- source: cmd/ze/ze_core_dispatch.go -- dispatchVersionRoot -->
 | `--chaos-seed <N>` | Enable chaos self-test mode |
 | `--chaos-rate <0-1>` | Fault probability per operation |
 | `--server <host:port>` | Override hub address for managed mode |

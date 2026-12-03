@@ -10,6 +10,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strconv"
@@ -497,8 +498,7 @@ func registerLocalCommands() {
 		Subs:      "--web <port>, --web-only, --insecure-web, --mcp <port>",
 	})
 	registry.MustRegisterRootHandler("version", func(rctx *registry.RuntimeContext, args []string) int {
-		rctx.PrintVersion(slices.Contains(args, "--extended"))
-		return 0
+		return dispatchVersionRoot(rctx, args, os.Stderr)
 	}, registry.Meta{
 		ShortHelp: "Show the running Ze version and build date",
 		Mode:      commandModeOffline,
@@ -536,6 +536,34 @@ func newZeRuntimeContext() *registry.RuntimeContext {
 		ChaosSeed:      zeFlags.chaosSeed,
 		ChaosRate:      zeFlags.chaosRate,
 	}
+}
+
+// dispatchVersionRoot handles `ze version [--extended]`. Any unknown word
+// (such as `ze version list`) is refused with exit 1 and an operator error
+// naming `ze show version list` (spec-release-build AC-50).
+func dispatchVersionRoot(rctx *registry.RuntimeContext, args []string, stderr io.Writer) int {
+	extended := false
+	for _, arg := range args {
+		switch arg {
+		case flagExtendedVersion:
+			extended = true
+		case "-h", "--help":
+			fmt.Fprintln(stderr, "usage: ze version [--extended]")
+			return 0
+		default:
+			var problem textbuf.Buffer
+			problem.Str("unknown 'ze version' argument '").Str(arg).Byte('\'')
+			err := opererr.New(
+				problem.String(),
+				"'ze version' prints the running release and only accepts --extended; installed releases are listed under 'show version list'",
+				"ze show version list",
+			)
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+	}
+	rctx.PrintVersion(extended)
+	return 0
 }
 
 // versionPrinter adapts printVersion (which returns an exit code) to the void

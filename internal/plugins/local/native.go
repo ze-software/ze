@@ -11,34 +11,42 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/cmd/ze/install"
 	"github.com/ze-software/ze/internal/component/command/registry"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/paths"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 type nativeRuntime struct {
-	source    string
-	stdin     io.Reader
-	stdout    io.Writer
-	stderr    io.Writer
-	bootstrap func(string) int
-	service   install.NativeService
-	operation string
-	configDir string
+	source         string
+	stdin          io.Reader
+	stdout         io.Writer
+	stderr         io.Writer
+	bootstrap      func(string) int
+	service        install.NativeService
+	detectPlatform func() (*host.PlatformInfo, error)
+	acquireLock    func(string) (io.Closer, error)
+	operation      string
+	configDir      string
 }
 
 type nativeTarget struct {
+	prefix    string
 	binary    string
+	zeHome    string
 	configDir string
 }
 
 func nativeInstallOptions() []helpfmt.HelpEntry   { return nativeOptions("install") }
-func nativeUninstallOptions() []helpfmt.HelpEntry { return nativeOptions("uninstall") }
+func nativeUninstallOptions() []helpfmt.HelpEntry { return nativeOptions("uninstall all") }
 
 func nativeOptions(path string) []helpfmt.HelpEntry {
 	flags := registry.CommandFlags(path)
@@ -49,7 +57,9 @@ func nativeOptions(path string) []helpfmt.HelpEntry {
 	return entries
 }
 
-// RunNativeInstall installs the daemon with the owners registered at startup.
+// RunNativeInstall initializes the host store and configures the service using
+// the owners registered at startup. Binary placement belongs to the release
+// tarball and launcher (Q-1 (a), AC-52).
 func RunNativeInstall(args []string) int {
 	rt, err := nativeDefaults()
 	if err != nil {
@@ -59,19 +69,36 @@ func RunNativeInstall(args []string) int {
 	return rt.install(args)
 }
 
-// RunNativeUninstall removes the selected runtime and preserves state by default.
-func RunNativeUninstall(args []string) int {
+// RunBareUninstallRefusal refuses bare `ze uninstall` and directs the operator
+// to the two explicit removal spellings (Q-8 (a)).
+func RunBareUninstallRefusal(args []string) int {
+	if len(args) > 0 && isHelpToken(args[0]) {
+		_, _ = os.Stdout.WriteString("usage: ze uninstall version <release> | ze uninstall all [options]\n")
+		return exitOK
+	}
+	fmt.Fprintln(os.Stderr, opererr.New(
+		"bare 'ze uninstall' is refused",
+		"specify whether to remove one release ('ze uninstall version <release>') or every release, the launcher, and the service ('ze uninstall all')",
+		"ze uninstall version <release>   (or: ze uninstall all)",
+	))
+	return exitError
+}
+
+// RunUninstallAll removes the systemd service (and optionally state with
+// --purge) once no daemon is running. The launcher removes every version
+// directory and itself after this command exits 0 (AC-43, AC-52, L-5).
+func RunUninstallAll(args []string) int {
 	rt, err := nativeDefaults()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, opererr.Wrap(err, "Native removal is unavailable", "Use a Linux host and the selected Ze executable.", "ze help uninstall"))
 		return exitError
 	}
-	return rt.uninstall(args)
+	return rt.uninstallAll(args)
 }
 
 func nativeDefaults() (*nativeRuntime, error) {
 	if runtime.GOOS != "linux" {
-		return nil, errors.New("native installation requires Linux; use ze install local to copy a binary on another host")
+		return nil, errors.New("native installation requires Linux; extract a release archive for your platform")
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -83,11 +110,46 @@ func nativeDefaults() (*nativeRuntime, error) {
 	}
 	bootstrap, _ := install.Bootstrap()
 	service, _ := install.Service()
-	return &nativeRuntime{source: source, stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, bootstrap: bootstrap, service: service}, nil
+	return &nativeRuntime{
+		source:         source,
+		stdin:          os.Stdin,
+		stdout:         os.Stdout,
+		stderr:         os.Stderr,
+		bootstrap:      bootstrap,
+		service:        service,
+		detectPlatform: host.DetectPlatform,
+		acquireLock:    storage.AcquireMaintenance,
+	}, nil
+}
+
+func (rt *nativeRuntime) detectAppliance() (bool, error) {
+	detect := rt.detectPlatform
+	if detect == nil {
+		detect = host.DetectPlatform
+	}
+	platform, err := detect()
+	if err != nil {
+		return false, err
+	}
+	if platform == nil {
+		return false, errors.New("platform detection returned no host information")
+	}
+	return platform.Type == host.PlatformGokrazy, nil
 }
 
 func (rt *nativeRuntime) install(args []string) (code int) {
 	rt.operation = "install"
+	appliance, platErr := rt.detectAppliance()
+	if platErr != nil {
+		return rt.refuse(platErr)
+	}
+	if appliance {
+		return rt.refuse(opererr.New(
+			"native installation is not available on an appliance",
+			"an appliance image holds one version and is replaced whole",
+			appliancePushFix,
+		))
+	}
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	fs.SetOutput(rt.stderr)
 	prefix := fs.String("prefix", "/usr/local", "Installation prefix")
@@ -108,8 +170,9 @@ func (rt *nativeRuntime) install(args []string) (code int) {
 	}
 	rt.configDir = target.configDir
 	if *dryRun {
-		fmt.Fprintln(rt.stdout, "install binary:", target.binary)
-		fmt.Fprintln(rt.stdout, "preserve or initialize state:", target.configDir)
+		_, _ = fmt.Fprintln(rt.stdout, "launcher:", target.binary)
+		_, _ = fmt.Fprintln(rt.stdout, "ze home:", target.zeHome)
+		_, _ = fmt.Fprintln(rt.stdout, "preserve or initialize state:", target.configDir)
 		return exitOK
 	}
 	existing, err := target.preflight(rt.source)
@@ -133,11 +196,6 @@ func (rt *nativeRuntime) install(args []string) (code int) {
 			return rt.refuse(err)
 		}
 	}
-	replacement, err := captureNativeReplacement(target)
-	if err != nil {
-		return rt.refuse(err)
-	}
-	defer replacement.close() //nolint:errcheck // Read-only inode retained until success or recovery.
 	var stopped install.StoppedService
 	if useService {
 		stopped, err = service.Stop(target.binary, target.configDir)
@@ -149,17 +207,14 @@ func (rt *nativeRuntime) install(args []string) (code int) {
 		if code == exitOK {
 			return
 		}
-		if err := rt.recoverInstall(replacement, service, stopped); err != nil {
-			rt.refuse(fmt.Errorf("installation recovery failed: %w; stop ze.service and reinstall the last known working executable", err))
+		if err := rt.recoverInstall(stopped); err != nil {
+			rt.refuse(fmt.Errorf("installation recovery failed: %w; inspect systemctl status ze.service", err))
 		}
 	}()
-	if err := os.MkdirAll(filepath.Dir(target.binary), 0o755); err != nil {
-		return rt.refuse(err)
-	}
 	// The service account must traverse a new prefix's config parent after
 	// ownership of the private config leaf transfers to it. MkdirAll leaves
 	// existing parent permissions unchanged.
-	if err := os.MkdirAll(filepath.Dir(target.configDir), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(target.configDir), 0o755); err != nil { //nolint:gosec // G301: config parent directory must remain traversable (0o755) by the ze service user
 		return rt.refuse(err)
 	}
 	if err := os.MkdirAll(target.configDir, 0o700); err != nil {
@@ -170,34 +225,34 @@ func (rt *nativeRuntime) install(args []string) (code int) {
 			return code
 		}
 	}
-	guard, err := storage.AcquireMaintenance(target.configDir)
-	if err != nil {
-		return rt.refuse(err)
-	}
-	copyErr := copyFile(rt.source, target.binary)
-	if copyErr == nil {
-		replacement.changed = true
-	}
-	if err := errors.Join(copyErr, guard.Close()); err != nil {
-		return rt.refuse(err)
-	}
 	if useService {
 		if code := stopped.Install(); code != exitOK {
 			return code
 		}
-		fmt.Fprintln(rt.stdout, "installed:", target.binary)
-		fmt.Fprintln(rt.stdout, "service status: systemctl status ze.service (a previously inactive service remains inactive)")
-		fmt.Fprintln(rt.stdout, "connect: sudo -u ze env ZE_CONFIG_DIR="+target.configDir+" XDG_RUNTIME_DIR=/run/ze "+target.binary+" cli")
+		_, _ = fmt.Fprintln(rt.stdout, "configured service for launcher:", target.binary)
+		_, _ = fmt.Fprintln(rt.stdout, "service status: systemctl status ze.service (a previously inactive service remains inactive)")
+		_, _ = fmt.Fprintln(rt.stdout, "connect: sudo -u ze env ZE_CONFIG_DIR="+target.configDir+" XDG_RUNTIME_DIR=/run/ze "+target.binary+" cli")
 		return exitOK
 	}
-	fmt.Fprintln(rt.stdout, "installed:", target.binary)
-	fmt.Fprintln(rt.stdout, "no service was installed; start in the foreground:", target.binary+" start")
+	_, _ = fmt.Fprintln(rt.stdout, "initialized state:", target.configDir)
+	_, _ = fmt.Fprintln(rt.stdout, "no service was installed; start in the foreground:", target.binary+" start")
 	return exitOK
 }
 
-func (rt *nativeRuntime) uninstall(args []string) int {
+func (rt *nativeRuntime) uninstallAll(args []string) int {
 	rt.operation = "uninstall"
-	fs := flag.NewFlagSet("uninstall", flag.ContinueOnError)
+	appliance, platErr := rt.detectAppliance()
+	if platErr != nil {
+		return rt.refuse(platErr)
+	}
+	if appliance {
+		return rt.refuse(opererr.New(
+			"complete removal is not available on an appliance",
+			"an appliance image holds one version and is replaced whole",
+			appliancePushFix,
+		))
+	}
+	fs := flag.NewFlagSet("uninstall all", flag.ContinueOnError)
 	fs.SetOutput(rt.stderr)
 	prefix := fs.String("prefix", "/usr/local", "Installation prefix")
 	noService := fs.Bool("no-service", false, "Remove a foreground installation without a service")
@@ -211,7 +266,7 @@ func (rt *nativeRuntime) uninstall(args []string) int {
 		return exitError
 	}
 	if fs.NArg() != 0 {
-		return rt.refuse(errors.New("unexpected removal argument; run ze uninstall --help"))
+		return rt.refuse(errors.New("unexpected removal argument; run ze uninstall all --help"))
 	}
 	target, err := selectNativeTarget(*prefix)
 	if err != nil {
@@ -219,11 +274,12 @@ func (rt *nativeRuntime) uninstall(args []string) int {
 	}
 	rt.configDir = target.configDir
 	if *dryRun {
-		fmt.Fprintln(rt.stdout, "remove binary:", target.binary)
-		fmt.Fprintln(rt.stdout, "state:", target.configDir, "purge:", *purge)
+		_, _ = fmt.Fprintln(rt.stdout, "remove versions:", target.zeHome)
+		_, _ = fmt.Fprintln(rt.stdout, "remove launcher:", target.binary)
+		_, _ = fmt.Fprintln(rt.stdout, "state:", target.configDir, "purge:", *purge)
 		return exitOK
 	}
-	existing, err := target.preflight("")
+	existing, err := target.preflight(rt.source)
 	if err != nil {
 		return rt.refuse(err)
 	}
@@ -240,58 +296,77 @@ func (rt *nativeRuntime) uninstall(args []string) int {
 		if err := service.Preflight(target.binary, target.configDir); err != nil {
 			return rt.refuse(err)
 		}
-	}
-	if !*yes {
-		fmt.Fprintln(rt.stderr, "remove binary:", target.binary, "(state purge:", *purge, ")")
-		fmt.Fprintln(rt.stderr, "continue? [y/N]")
-		scanner := bufio.NewScanner(rt.stdin)
-		if !scanner.Scan() {
-			return rt.refuse(errors.New("removal was not confirmed; rerun ze uninstall to select the installation"))
+		running, runErr := service.Running()
+		if runErr != nil {
+			return rt.refuse(opererr.Wrap(
+				runErr,
+				"cannot inspect whether ze.service is running",
+				"complete removal refuses to act unless ze.service is confirmed stopped",
+				serviceStopFix,
+			))
 		}
-		answer := strings.TrimSpace(strings.ToLower(scanner.Text()))
-		if answer != "y" {
-			if answer != "yes" {
-				return rt.refuse(errors.New("removal was not confirmed; rerun ze uninstall when ready"))
-			}
-		}
-	}
-	var stopped install.StoppedService
-	if useService {
-		stopped, err = service.Stop(target.binary, target.configDir)
-		if err != nil {
-			return rt.refuse(err)
+		if running {
+			return rt.refuse(opererr.New(
+				"cannot remove Ze while ze.service is running",
+				"complete removal does not stop the running service; stop it first and retry",
+				serviceStopFix,
+			))
 		}
 	}
 	var guard io.Closer
 	if existing {
-		guard, err = storage.AcquireMaintenance(target.configDir)
+		acquire := rt.acquireLock
+		if acquire == nil {
+			acquire = storage.AcquireMaintenance
+		}
+		guard, err = acquire(target.configDir)
 		if err != nil {
-			if stopped != nil {
-				err = errors.Join(err, stopped.Restore())
+			fix := manualDaemonStopFix
+			if useService {
+				fix = serviceStopFix
+			}
+			if errors.Is(err, storage.ErrBusy) {
+				return rt.refuse(opererr.New(
+					"cannot remove Ze while a daemon owns "+target.configDir,
+					"stop the running Ze daemon before removing this installation",
+					fix,
+				))
 			}
 			return rt.refuse(err)
 		}
 		defer guard.Close() //nolint:errcheck // The lock lifetime ends after removal; no store write needs flushing.
+	}
+	if !*yes {
+		_, _ = fmt.Fprintln(rt.stderr, "remove Ze installation:", target.zeHome, "and", target.binary, "(state purge:", *purge, ")")
+		_, _ = fmt.Fprintln(rt.stderr, "continue? [y/N]")
+		scanner := bufio.NewScanner(rt.stdin)
+		if !scanner.Scan() {
+			return rt.refuse(errors.New("removal was not confirmed; rerun ze uninstall all when ready"))
+		}
+		answer := strings.TrimSpace(strings.ToLower(scanner.Text()))
+		if answer != "y" {
+			if answer != "yes" {
+				return rt.refuse(errors.New("removal was not confirmed; rerun ze uninstall all when ready"))
+			}
+		}
 	}
 	if useService {
 		if code := service.Uninstall(target.binary, target.configDir); code != exitOK {
 			return code
 		}
 	}
-	if err := os.Remove(target.binary); err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			return rt.refuse(err)
-		}
-	}
 	if *purge {
+		if guard != nil {
+			_ = guard.Close() //nolint:errcheck // release lock before removing configDir
+		}
 		if err := os.RemoveAll(target.configDir); err != nil {
 			return rt.refuse(err)
 		}
-		fmt.Fprintln(rt.stdout, "removed state:", target.configDir)
+		_, _ = fmt.Fprintln(rt.stdout, "removed state:", target.configDir)
 	} else {
-		fmt.Fprintln(rt.stdout, "preserved state:", target.configDir)
+		_, _ = fmt.Fprintln(rt.stdout, "preserved state:", target.configDir)
 	}
-	fmt.Fprintln(rt.stdout, "removed:", target.binary)
+	_, _ = fmt.Fprintln(rt.stdout, "service removed; launcher will delete version directories in", target.zeHome)
 	return exitOK
 }
 
@@ -314,14 +389,14 @@ func (rt *nativeRuntime) selectedService(disabled bool) (install.NativeService, 
 
 func (rt *nativeRuntime) refuse(err error) int {
 	if operator, ok := errors.AsType[*opererr.Error](err); ok {
-		fmt.Fprintln(rt.stderr, operator)
+		_, _ = fmt.Fprintln(rt.stderr, operator)
 		return exitError
 	}
 	fix := "ze help " + rt.operation
 	if rt.configDir != "" {
 		fix = "env ZE_CONFIG_DIR=" + nativeShellWord(rt.configDir) + " ze doctor"
 	}
-	fmt.Fprintln(rt.stderr, opererr.Wrap(err, "Ze "+rt.operation+" did not finish", "Correct the reported path or service problem before retrying the operation.", fix))
+	_, _ = fmt.Fprintln(rt.stderr, opererr.Wrap(err, "Ze "+rt.operation+" did not finish", "Correct the reported path or service problem before retrying the operation.", fix))
 	return exitError
 }
 
@@ -337,10 +412,8 @@ func selectNativeTarget(prefix string) (nativeTarget, error) {
 	if strings.ContainsAny(prefix, " \t\r\n\x00'\"\\$%;&|<>()`*?[]") {
 		return nativeTarget{}, errors.New("installation prefix contains an unsafe character; choose an absolute path without whitespace or shell characters")
 	}
-	for _, part := range strings.Split(prefix, string(filepath.Separator)) {
-		if part == ".." {
-			return nativeTarget{}, errors.New("installation prefix contains ..; use its absolute path without parent components")
-		}
+	if slices.Contains(strings.Split(prefix, string(filepath.Separator)), "..") {
+		return nativeTarget{}, errors.New("installation prefix contains ..; use its absolute path without parent components")
 	}
 	prefix = filepath.Clean(prefix)
 	if prefix == "/usr" {
@@ -349,19 +422,31 @@ func selectNativeTarget(prefix string) (nativeTarget, error) {
 	if prefix == "/" {
 		return nativeTarget{}, errors.New("the system binary directories belong to the distribution; use --prefix /usr/local")
 	}
-	binary := filepath.Join(prefix, "bin", "ze")
-	return nativeTarget{binary: binary, configDir: paths.ConfigDirFromBinary(binary)}, nil
+	binary := installlayout.LauncherPath(prefix)
+	return nativeTarget{
+		prefix:    prefix,
+		binary:    binary,
+		zeHome:    installlayout.ZeHome(prefix),
+		configDir: paths.ConfigDirFromBinary(binary),
+	}, nil
 }
 
 func (target nativeTarget) preflight(source string) (bool, error) {
-	for _, path := range []string{target.binary, target.configDir} {
+	for _, path := range []string{target.binary, target.zeHome, target.configDir} {
 		if err := nativePath(path); err != nil {
 			return false, err
 		}
 	}
 	if info, err := os.Lstat(target.binary); err == nil {
 		if !info.Mode().IsRegular() {
-			return false, fmt.Errorf("selected binary %s is not a regular file; select a real installation path", target.binary)
+			return false, fmt.Errorf("selected launcher %s is not a regular file; select a real installation path", target.binary)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	if info, err := os.Lstat(target.zeHome); err == nil {
+		if !info.IsDir() {
+			return false, fmt.Errorf("selected Ze home %s is not a directory; select a real installation path", target.zeHome)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, err
@@ -436,30 +521,43 @@ func packageStateOwnership(configDir string) error {
 	if configDir != paths.ConfigDirFromBinary("/usr/bin/ze") {
 		return nil
 	}
-	return packageMarkerOwnership("/usr/share/ze/install-method")
+	return packageMarkerOwnership(installlayout.InstallMethodPath("/usr"))
 }
 
-// packageOwnership is shared by the native and explicit local operations.
+// packageOwnership checks whether any of the named Ze binaries (in either
+// <prefix>/bin/ze or <prefix>/lib/ze/<release>/ze) belongs to a package-managed
+// prefix (AC-45).
 func packageOwnership(binaries ...string) error {
 	for _, binary := range binaries {
 		if binary == "" {
 			continue
 		}
-		dir := filepath.Dir(binary)
-		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
-			dir = resolved
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if filepath.Base(dir) != "bin" {
+		prefix, ok := prefixForPackageMarker(binary)
+		if !ok {
 			continue
 		}
-		marker := filepath.Join(filepath.Dir(dir), "share", "ze", "install-method")
+		marker := installlayout.InstallMethodPath(prefix)
 		if err := packageMarkerOwnership(marker); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func prefixForPackageMarker(binary string) (string, bool) {
+	if prefix, _, ok := installlayout.PrefixFromBinary(binary); ok {
+		return prefix, true
+	}
+	dir := filepath.Dir(binary)
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		if prefix, _, ok := installlayout.PrefixFromBinary(filepath.Join(resolved, filepath.Base(binary))); ok {
+			return prefix, true
+		}
+		if filepath.Base(resolved) == "bin" {
+			return filepath.Dir(resolved), true
+		}
+	}
+	return "", false
 }
 
 func packageMarkerOwnership(marker string) error {
@@ -469,6 +567,20 @@ func packageMarkerOwnership(marker string) error {
 	}
 	if err != nil {
 		return fmt.Errorf("inspect package ownership %s: %w; repair access before installing", marker, err)
+	}
+	data, readErr := os.ReadFile(marker) //nolint:gosec // checked package ownership marker
+	if readErr == nil {
+		method := strings.TrimSpace(string(data))
+		switch method {
+		case installlayout.InstallMethodDeb, installlayout.InstallMethodRPM, installlayout.InstallMethodHomebrew:
+			var problem textbuf.Buffer
+			problem.Str("package-managed installation marker ").Str(marker).Str(" exists (").Str(method).Byte(')')
+			return opererr.New(
+				problem.String(),
+				"use the system package manager to upgrade or remove Ze",
+				packageRemoveCommand(method),
+			)
+		}
 	}
 	return fmt.Errorf("package-managed installation marker %s exists; use its package manager to upgrade or remove Ze", marker)
 }

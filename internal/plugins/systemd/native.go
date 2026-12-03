@@ -9,10 +9,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/cmd/ze/install"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 type nativeService struct{ rt *serviceRuntime }
@@ -78,14 +80,14 @@ func (service nativeService) Stop(binary, configDir string) (install.StoppedServ
 	}
 	plan := &nativeStoppedService{service: service, binary: binary, configDir: configDir}
 	switch strings.TrimSpace(string(state)) {
-	case "active", "activating", "reloading":
+	case unitStateActive, unitStateActivating, unitStateReloading:
 		if err := service.rt.ops.run("systemctl", "stop", serviceName); err != nil {
 			return nil, err
 		}
 		plan.start, plan.resume = true, true
-	case "inactive":
+	case unitStateInactive:
 		// Preserve an administrator's inactive service during replacement.
-	case "failed":
+	case unitStateFailed:
 		plan.start = true
 	default:
 		return nil, fmt.Errorf("ze.service state %q cannot be replaced safely; wait for a settled state and inspect systemctl status ze.service", strings.TrimSpace(string(state)))
@@ -140,6 +142,78 @@ func (service nativeService) Uninstall(binary, configDir string) int {
 	return service.rt.cmdUninstall(nil)
 }
 
+// Running reports whether ze.service is currently active or transitioning.
+func (service nativeService) Running() (bool, error) {
+	available, err := service.Available()
+	if err != nil {
+		return false, err
+	}
+	if !available {
+		return false, nil
+	}
+	out, err := service.rt.ops.output("systemctl", "show", "--property=ActiveState", "--value", serviceName)
+	if err != nil {
+		return false, fmt.Errorf("read ze.service state: %w", err)
+	}
+	state := strings.TrimSpace(string(out))
+	switch state {
+	case unitStateActive, unitStateActivating, unitStateReloading, unitStateDeactivating:
+		return true, nil
+	case unitStateInactive, unitStateFailed, unitStateNotFound, "":
+		return false, nil
+	default:
+		var tb textbuf.Buffer
+		tb.Str("unexpected ze.service state ").Str(state)
+		return false, errors.New(tb.String())
+	}
+}
+
+// ActiveExecutable returns the executable path of ze.service's running main
+// process by reading ActiveState and MainPID from systemd and /proc/<pid>/exe.
+// When ze.service is inactive or systemd is unavailable, it returns ("", nil).
+func (service nativeService) ActiveExecutable() (string, error) {
+	available, err := service.Available()
+	if err != nil {
+		return "", err
+	}
+	if !available {
+		return "", nil
+	}
+	out, err := service.rt.ops.output("systemctl", "show", "--property=ActiveState", "--property=MainPID", "--value", serviceName)
+	if err != nil {
+		return "", fmt.Errorf("read ze.service active process: %w", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) < 2 {
+		return "", errors.New("systemd did not report both ActiveState and MainPID for ze.service")
+	}
+	state := strings.TrimSpace(lines[0])
+	switch state {
+	case unitStateActive, unitStateActivating, unitStateReloading, unitStateDeactivating:
+	case unitStateInactive, unitStateFailed, unitStateNotFound, "":
+		return "", nil
+	default:
+		var tb textbuf.Buffer
+		tb.Str("unexpected ze.service state ").Str(state)
+		return "", errors.New(tb.String())
+	}
+	pidText := strings.TrimSpace(lines[1])
+	pid, err := strconv.Atoi(pidText)
+	if err != nil {
+		return "", fmt.Errorf("parse ze.service MainPID %q: %w", pidText, err)
+	}
+	if pid <= 0 {
+		return "", errors.New("ze.service is active without a MainPID")
+	}
+	var procPath textbuf.Buffer
+	procPath.Str("/proc/").Int(int64(pid)).Str("/exe")
+	target, err := service.rt.ops.readlink(procPath.String())
+	if err != nil {
+		return "", fmt.Errorf("read executable of ze.service pid %d: %w", pid, err)
+	}
+	return strings.TrimSuffix(target, " (deleted)"), nil
+}
+
 func (service nativeService) refuse(err error) int {
 	writeln(service.rt.stderr, opererr.Wrap(err, "The Ze service operation did not finish", "The existing unit and its policy require inspection before retrying.", "sudo systemctl status ze.service"))
 	return exitError
@@ -172,7 +246,12 @@ func (service nativeService) compatibleUnit(binary, configDir string) error {
 		if len(staticDropins) != 0 {
 			return errors.New("orphan Ze service drop-ins would change a fresh installation; preserve them and inspect systemctl cat ze.service")
 		}
-		data = []byte(buildUnitFile(unitSpec{BinaryPath: binary, ConfigDir: configDir}))
+		writableZeHome, _ := service.rt.writableZeHome(binary)
+		data = []byte(BuildUnitFile(UnitSpec{
+			BinaryPath:     binary,
+			ConfigDir:      configDir,
+			WritableZeHome: writableZeHome,
+		}))
 	} else {
 		if err != nil {
 			return err

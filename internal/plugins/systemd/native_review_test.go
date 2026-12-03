@@ -76,7 +76,7 @@ func TestNativeServiceRefusesIndirectConfigAndExecutionOwnership(t *testing.T) {
 	for _, directive := range []string{"EnvironmentFile=/etc/other-ze", "UnsetEnvironment=ZE_CONFIG_DIR", "RootDirectory=/other-root", "RootImage=/other-root.img", "BindPaths=/other:/etc/ze", "PassEnvironment=ZE_CONFIG_DIR"} {
 		t.Run(directive, func(t *testing.T) {
 			fake := newFakeServiceOps()
-			fake.files[defaultUnitPath] = buildUnitFile(unitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"}) + "\n[Service]\n" + directive + "\n"
+			fake.files[defaultUnitPath] = BuildUnitFile(UnitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"}) + "\n[Service]\n" + directive + "\n"
 			rt, _, _ := newTestRuntime(fake)
 			if err := (nativeService{rt: rt}).Preflight("/usr/local/bin/ze", "/etc/ze"); err == nil {
 				t.Fatal("indirect service owner accepted")
@@ -90,7 +90,7 @@ func TestNativeServiceRefusesIndirectConfigAndExecutionOwnership(t *testing.T) {
 
 func TestNativeServicePreservesCompatibleDropin(t *testing.T) {
 	fake := newFakeServiceOps()
-	fake.files[defaultUnitPath] = buildUnitFile(unitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"})
+	fake.files[defaultUnitPath] = BuildUnitFile(UnitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"})
 	path := defaultUnitPath + ".d/10-restart.conf"
 	original := "[Service]\nRestartSec=17\n"
 	fake.directories[defaultUnitPath+".d"] = []os.DirEntry{fakeDirEntry{name: "10-restart.conf"}}
@@ -118,7 +118,7 @@ func TestNativeServiceRefusesUnknownEffectiveFragment(t *testing.T) {
 
 func TestNativeServiceRefusesExplicitAlternateConfigInExecStart(t *testing.T) {
 	fake := newFakeServiceOps()
-	fake.files[defaultUnitPath] = strings.ReplaceAll(buildUnitFile(unitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"}), " start'", " start /etc/other/ze.conf'")
+	fake.files[defaultUnitPath] = strings.ReplaceAll(BuildUnitFile(UnitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"}), " start'", " start /etc/other/ze.conf'")
 	rt, _, _ := newTestRuntime(fake)
 	if err := (nativeService{rt: rt}).Preflight("/usr/local/bin/ze", "/etc/ze"); err == nil {
 		t.Fatal("alternate explicit config in start command was accepted")
@@ -127,7 +127,7 @@ func TestNativeServiceRefusesExplicitAlternateConfigInExecStart(t *testing.T) {
 
 func TestNativeServicePreservesEffectiveGlobalTuning(t *testing.T) {
 	fake := newFakeServiceOps()
-	fake.files[defaultUnitPath] = buildUnitFile(unitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"})
+	fake.files[defaultUnitPath] = BuildUnitFile(UnitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"})
 	path := "/usr/lib/systemd/system/service.d/10-timeout.conf"
 	original := "[Service]\nTimeoutStopSec=95s\n"
 	fake.files[path] = original

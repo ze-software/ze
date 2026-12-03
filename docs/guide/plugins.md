@@ -264,7 +264,7 @@ ze exits with status 75, which the unit restarts. A ze no unit started stays
 stopped after `ze signal restart`, so it is not one of the routes.
 <!-- source: pkg/plugin/sdk/restart_text.go -- RestartSteps, applianceRestartRoute -->
 <!-- source: internal/core/privilege/membership.go -- DaemonServiceMembership, RestartRemedy -->
-<!-- source: internal/plugins/systemd/unit.go -- buildUnitFile -->
+<!-- source: internal/plugins/systemd/unit.go -- BuildUnitFile -->
 <!-- source: pkg/plugin/rpc/drain.go -- DaemonRestartExitStatus -->
 
 ## Message Bus Routing

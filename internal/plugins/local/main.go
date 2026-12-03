@@ -6,9 +6,11 @@ const (
 	exitOK    = 0
 	exitError = 1
 
-	// flagDryRun is the one flag token the help pages and the completion
-	// inventory each spell.
+	// Shared flag tokens mirrored across help pages and completion registration.
 	flagDryRun = "--dry-run"
+	flagPrefix = "--prefix"
+	flagPurge  = "--purge"
+	flagYes    = "--yes"
 )
 
 func RunInstall(args []string) int   { return cmdInstall(args) }

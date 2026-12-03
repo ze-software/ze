@@ -1944,7 +1944,7 @@ exit; a foreground caller must start the next process itself.
 <!-- source: cmd/ze/hub/infra_setup.go -- infraSetup -->
 <!-- source: pkg/plugin/rpc/drain.go -- DaemonRestartExitStatus -->
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
-<!-- source: internal/plugins/systemd/unit.go -- buildUnitFile -->
+<!-- source: internal/plugins/systemd/unit.go -- BuildUnitFile -->
 
 Before whole-daemon shutdown closes any connection, the hub runs one drain
 phase: after config changes are fenced, the engine sends

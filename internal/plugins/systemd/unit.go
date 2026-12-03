@@ -33,7 +33,7 @@ func writeCapabilities(b *textbuf.Buffer) {
 // stopTimeoutSeconds is the TimeoutStopSec every ze unit needs: the drain
 // ceiling plus the teardown margin the daemon is held to (pkg/plugin/rpc,
 // drain.go), so systemd never kills ze while it drains or tears down. It is
-// derived, never copied: buildUnitFile writes it and checkServiceStop
+// derived, never copied: BuildUnitFile writes it and checkServiceStop
 // (doctor.go) refuses an effective value below it.
 const stopTimeoutSeconds = rpc.DrainCeilingSeconds + rpc.DrainTeardownMarginSeconds
 
@@ -44,18 +44,25 @@ const stopTimeoutSeconds = rpc.DrainCeilingSeconds + rpc.DrainTeardownMarginSeco
 // at the timeout for the whole cgroup.
 const stopKillMode = "mixed"
 
-type unitSpec struct {
-	BinaryPath string
-	ConfigDir  string
+// UnitSpec describes the paths written into a ze.service unit file.
+// BinaryPath MUST be the launcher path (<prefix>/bin/ze).
+// WritableZeHome, when non-empty on standalone /usr/local installs (never on
+// /usr package installs), emits ReadWritePaths=<WritableZeHome> so the ze
+// service user can install new version directories under ProtectSystem=true.
+type UnitSpec struct {
+	BinaryPath     string
+	ConfigDir      string
+	WritableZeHome string
 }
 
 // execStartShell is the shell that starts ze with SIGHUP ignored. ExecReload
 // runs it too, so the unit needs no program beyond it and ze.
 const execStartShell = "/bin/sh"
 
-func buildUnitFile(spec unitSpec) string {
+// BuildUnitFile renders the ze.service systemd unit file for spec.
+func BuildUnitFile(spec UnitSpec) string {
 	var b textbuf.Buffer
-	b.Grow(994 + len(spec.BinaryPath) + len(spec.ConfigDir)*2)
+	b.Grow(1024 + len(spec.BinaryPath) + len(spec.ConfigDir)*2 + len(spec.WritableZeHome))
 	b.Str("[Unit]\n")
 	b.Str("Description=Ze Network OS\n")
 	b.Str("After=network-online.target\n")
@@ -124,6 +131,11 @@ func buildUnitFile(spec unitSpec) string {
 	b.Str("# Add those capabilities only when the configured feature requires them.\n")
 	b.Str("NoNewPrivileges=true\n")
 	b.Str("ProtectSystem=true\n")
+	if spec.WritableZeHome != "" {
+		b.Str("ReadWritePaths=")
+		b.Str(spec.WritableZeHome)
+		b.Byte('\n')
+	}
 	b.Str("ProtectHome=true\n")
 	b.Str("RuntimeDirectory=ze\n")
 	b.Byte('\n')

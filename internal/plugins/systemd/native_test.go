@@ -1,6 +1,7 @@
 package systemd
 
 import (
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -8,7 +9,7 @@ import (
 
 func TestNativeServicePreflightRejectsConflictingUnit(t *testing.T) {
 	fake := newFakeServiceOps()
-	fake.files[defaultUnitPath] = buildUnitFile(unitSpec{BinaryPath: "/opt/other/bin/ze", ConfigDir: "/etc/ze"})
+	fake.files[defaultUnitPath] = BuildUnitFile(UnitSpec{BinaryPath: "/opt/other/bin/ze", ConfigDir: "/etc/ze"})
 	rt, _, _ := newTestRuntime(fake)
 	service := nativeService{rt: rt}
 	if err := service.Preflight("/usr/local/bin/ze", "/etc/ze"); err == nil {
@@ -21,7 +22,7 @@ func TestNativeServicePreflightRejectsConflictingUnit(t *testing.T) {
 
 func TestNativeServiceReusesCompatibleAdministratorUnit(t *testing.T) {
 	fake := newFakeServiceOps()
-	original := strings.ReplaceAll(buildUnitFile(unitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"}), "RestartSec=5", "RestartSec=12")
+	original := strings.ReplaceAll(BuildUnitFile(UnitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"}), "RestartSec=5", "RestartSec=12")
 	fake.files[defaultUnitPath] = original
 	rt, _, stderr := newTestRuntime(fake)
 	service := nativeService{rt: rt}
@@ -54,7 +55,7 @@ func TestNativeServiceRefusesPackagedVendorUnit(t *testing.T) {
 
 func TestNativeServicePreservesInactiveStateDuringUpgrade(t *testing.T) {
 	fake := newFakeServiceOps()
-	original := buildUnitFile(unitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"})
+	original := BuildUnitFile(UnitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"})
 	fake.files[defaultUnitPath] = original
 	fake.outputs["systemctl show --property=ActiveState --value ze.service"] = "inactive\n"
 	rt, _, stderr := newTestRuntime(fake)
@@ -76,7 +77,7 @@ func TestNativeServicePreservesInactiveStateDuringUpgrade(t *testing.T) {
 
 func TestNativeServiceFailureRecoveryRestartsOnlyPriorActiveService(t *testing.T) {
 	fake := newFakeServiceOps()
-	fake.files[defaultUnitPath] = buildUnitFile(unitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"})
+	fake.files[defaultUnitPath] = BuildUnitFile(UnitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"})
 	fake.outputs["systemctl show --property=ActiveState --value ze.service"] = "active\n"
 	rt, _, _ := newTestRuntime(fake)
 	stopped, err := (nativeService{rt: rt}).Stop("/usr/local/bin/ze", "/etc/ze")
@@ -88,5 +89,111 @@ func TestNativeServiceFailureRecoveryRestartsOnlyPriorActiveService(t *testing.T
 	}
 	if !reflect.DeepEqual(fake.runCalls, []string{"systemctl stop ze.service", "systemctl start ze.service"}) {
 		t.Fatalf("recovery actions=%v", fake.runCalls)
+	}
+}
+
+// TestInstallSystemdGivesHomeToZe proves that `ze install systemd` on a
+// standalone /usr/local install hands /usr/local/lib/ze to ze:ze after
+// creating the service account, writes ReadWritePaths=/usr/local/lib/ze in
+// the unit, and does NOT transfer /usr/lib/ze on a package install.
+//
+// VALIDATES: spec-release-build AC-53 and Q-3 (a).
+// PREVENTS: a standalone /usr/local install staying root-owned under
+// /usr/local/lib/ze so the ze service user cannot install updates.
+func TestInstallSystemdGivesHomeToZe(t *testing.T) {
+	fake := newFakeServiceOps()
+	fake.executablePath = "/usr/local/lib/ze/26.11.28/ze"
+	fake.files["/usr/local/bin/ze"] = "#!/bin/sh\n"
+	fake.files["/usr/local/lib"] = ""
+	fake.files["/usr/local/lib/ze"] = ""
+	fake.files["/usr/local/lib/ze/26.11.28"] = ""
+	fake.files["/usr/local/lib/ze/26.11.28/ze"] = "binary"
+	fake.statModes["/usr/local/bin/ze"] = 0o755
+	fake.statModes["/usr/local/lib"] = os.ModeDir | 0o755
+	fake.statModes["/usr/local/lib/ze"] = os.ModeDir | 0o755
+	fake.statModes["/usr/local/lib/ze/26.11.28"] = os.ModeDir | 0o755
+	fake.statModes["/usr/local/lib/ze/26.11.28/ze"] = 0o755
+
+	rt, _, stderr := newTestRuntime(fake)
+	if code := rt.cmdInstall(nil); code != 0 {
+		t.Fatalf("install exit = %d, stderr=%s", code, stderr.String())
+	}
+
+	assertCalls(t, fake.chownCalls, "/etc/ze ze:ze")
+	assertCalls(t, fake.chownTreeCalls, "/usr/local/lib/ze ze:ze")
+	assertContains(t, fake.files[defaultUnitPath], "ReadWritePaths=/usr/local/lib/ze\n")
+	assertContains(t, fake.files[defaultUnitPath], `ExecStart=/bin/sh -c 'trap "" HUP; exec /usr/local/bin/ze start'`)
+
+	// A package install under /usr must NOT hand /usr/lib/ze to ze:ze or add ReadWritePaths.
+	pkgFake := newFakeServiceOps()
+	pkgFake.executablePath = "/usr/lib/ze/26.11.28/ze"
+	pkgFake.files["/usr/bin"] = ""
+	pkgFake.files["/usr/bin/ze"] = "#!/bin/sh\n"
+	pkgFake.files["/usr/lib"] = ""
+	pkgFake.files["/usr/lib/ze"] = ""
+	pkgFake.files["/usr/lib/ze/26.11.28"] = ""
+	pkgFake.files["/usr/lib/ze/26.11.28/ze"] = "binary"
+	pkgFake.statModes["/usr/bin"] = os.ModeDir | 0o755
+	pkgFake.statModes["/usr/bin/ze"] = 0o755
+	pkgFake.statModes["/usr/lib"] = os.ModeDir | 0o755
+	pkgFake.statModes["/usr/lib/ze"] = os.ModeDir | 0o755
+	pkgFake.statModes["/usr/lib/ze/26.11.28"] = os.ModeDir | 0o755
+	pkgFake.statModes["/usr/lib/ze/26.11.28/ze"] = 0o755
+
+	pkgRT, _, pkgStderr := newTestRuntime(pkgFake)
+	if code := pkgRT.cmdInstall(nil); code != 0 {
+		t.Fatalf("pkg install exit = %d, stderr=%s", code, pkgStderr.String())
+	}
+	if len(pkgFake.chownTreeCalls) != 0 {
+		t.Fatalf("package install must not chown Ze home: %v", pkgFake.chownTreeCalls)
+	}
+	if strings.Contains(pkgFake.files[defaultUnitPath], "ReadWritePaths=") {
+		t.Fatalf("package install unit must not emit ReadWritePaths:\n%s", pkgFake.files[defaultUnitPath])
+	}
+}
+
+// TestNativeServiceRunningAndActiveExecutable verifies Running and
+// ActiveExecutable parse systemd state, MainPID, and /proc/<pid>/exe without
+// guessing when the service is inactive or unreadable.
+//
+// VALIDATES: spec-release-build AC-39, AC-40, AC-43.
+// PREVENTS: misidentifying which version directory the running ze.service uses.
+func TestNativeServiceRunningAndActiveExecutable(t *testing.T) {
+	fake := newFakeServiceOps()
+	fake.files["/run/systemd/system"] = ""
+	fake.statModes["/run/systemd/system"] = os.ModeDir | 0o755
+	fake.outputs["systemctl show --property=ActiveState --value ze.service"] = "active\n"
+	fake.outputs["systemctl show --property=ActiveState --property=MainPID --value ze.service"] = "active\n4321\n"
+	fake.readlinks["/proc/4321/exe"] = "/usr/local/lib/ze/26.12.03/ze"
+
+	rt, _, _ := newTestRuntime(fake)
+	svc := nativeService{rt: rt}
+
+	running, err := svc.Running()
+	if err != nil {
+		t.Fatalf("Running: %v", err)
+	}
+	if !running {
+		t.Fatal("Running = false, want true")
+	}
+
+	exe, err := svc.ActiveExecutable()
+	if err != nil {
+		t.Fatalf("ActiveExecutable: %v", err)
+	}
+	if exe != "/usr/local/lib/ze/26.12.03/ze" {
+		t.Fatalf("ActiveExecutable = %q, want /usr/local/lib/ze/26.12.03/ze", exe)
+	}
+
+	fake.outputs["systemctl show --property=ActiveState --value ze.service"] = "inactive\n"
+	fake.outputs["systemctl show --property=ActiveState --property=MainPID --value ze.service"] = "inactive\n0\n"
+
+	running, err = svc.Running()
+	if err != nil || running {
+		t.Fatalf("inactive Running = (%v, %v), want (false, nil)", running, err)
+	}
+	exe, err = svc.ActiveExecutable()
+	if err != nil || exe != "" {
+		t.Fatalf("inactive ActiveExecutable = (%q, %v), want (\"\", nil)", exe, err)
 	}
 }

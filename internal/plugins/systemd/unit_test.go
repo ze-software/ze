@@ -16,7 +16,7 @@ import (
 func TestUnitFileContent(t *testing.T) {
 	// VALIDATES: AC-8 generated unit file contains correct ExecStart and systemd targets.
 	// PREVENTS: shipping an unusable service unit with the wrong daemon command or boot target.
-	unit := buildUnitFile(unitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"})
+	unit := BuildUnitFile(UnitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"})
 
 	assertContains(t, unit, "[Unit]")
 	assertContains(t, unit, "Description=Ze Network OS")
@@ -31,7 +31,7 @@ func TestUnitFileContent(t *testing.T) {
 func TestUnitFileCustomConfig(t *testing.T) {
 	// VALIDATES: AC-6 --config override appears in WorkingDirectory and ZE_CONFIG_DIR.
 	// PREVENTS: silently ignoring the operator-selected config directory.
-	unit := buildUnitFile(unitSpec{BinaryPath: "/opt/ze/bin/ze", ConfigDir: "/custom/path"})
+	unit := BuildUnitFile(UnitSpec{BinaryPath: "/opt/ze/bin/ze", ConfigDir: "/custom/path"})
 
 	assertContains(t, unit, "WorkingDirectory=/custom/path")
 	assertContains(t, unit, "Environment=ZE_CONFIG_DIR=/custom/path")
@@ -41,7 +41,7 @@ func TestUnitFileCapabilities(t *testing.T) {
 	// VALIDATES: AC-10 generated unit file runs as ze with required network capabilities.
 	// PREVENTS: accidentally running the service as root or without BGP/network privileges.
 	// PREVENTS: a unit without CAP_BPF, under which the kernel refuses the eBPF loads of the IPsec ESP form fast path, the IPsec override guard and traffic-usage.
-	unit := buildUnitFile(unitSpec{BinaryPath: "/usr/bin/ze", ConfigDir: "/etc/ze"})
+	unit := BuildUnitFile(UnitSpec{BinaryPath: "/usr/bin/ze", ConfigDir: "/etc/ze"})
 
 	assertContains(t, unit, "User=ze")
 	assertContains(t, unit, "Group=ze")
@@ -52,7 +52,7 @@ func TestUnitFileCapabilities(t *testing.T) {
 func TestUnitFileHardening(t *testing.T) {
 	// VALIDATES: AC-10/AC-13 generated unit file includes hardening and runtime directory setup.
 	// PREVENTS: regressions that remove the service sandbox or /run/ze ownership setup.
-	unit := buildUnitFile(unitSpec{BinaryPath: "/usr/bin/ze", ConfigDir: "/etc/ze"})
+	unit := BuildUnitFile(UnitSpec{BinaryPath: "/usr/bin/ze", ConfigDir: "/etc/ze"})
 
 	assertContains(t, unit, "NoNewPrivileges=true")
 	assertContains(t, unit, "ProtectSystem=true")
@@ -69,7 +69,7 @@ func TestUnitFileHardening(t *testing.T) {
 // PREVENTS: a daemon whose pages the kernel can evict under memory pressure,
 // reported only as a doctor warning nobody reads.
 func TestUnitFileMemoryLock(t *testing.T) {
-	unit := buildUnitFile(unitSpec{BinaryPath: "/usr/bin/ze", ConfigDir: "/etc/ze"})
+	unit := BuildUnitFile(UnitSpec{BinaryPath: "/usr/bin/ze", ConfigDir: "/etc/ze"})
 
 	assertContains(t, unit, "LimitMEMLOCK=infinity")
 }
@@ -77,7 +77,7 @@ func TestUnitFileMemoryLock(t *testing.T) {
 func TestUnitFileRuntimeDir(t *testing.T) {
 	// VALIDATES: AC-13 generated unit file puts sockets and runtime files under /run/ze.
 	// PREVENTS: daemon sockets falling back to /tmp/ze.socket under the ze user.
-	unit := buildUnitFile(unitSpec{BinaryPath: "/usr/bin/ze", ConfigDir: "/etc/ze"})
+	unit := BuildUnitFile(UnitSpec{BinaryPath: "/usr/bin/ze", ConfigDir: "/etc/ze"})
 
 	assertContains(t, unit, "Environment=XDG_RUNTIME_DIR=/run/ze")
 	assertContains(t, unit, "RuntimeDirectory=ze")
@@ -86,7 +86,7 @@ func TestUnitFileRuntimeDir(t *testing.T) {
 func TestUnitFileNoPIDFile(t *testing.T) {
 	// VALIDATES: AC-14 generated unit file uses Type=simple and has no PIDFile directive.
 	// PREVENTS: adding a PIDFile line that systemd ignores for Type=simple.
-	unit := buildUnitFile(unitSpec{BinaryPath: "/usr/bin/ze", ConfigDir: "/etc/ze"})
+	unit := BuildUnitFile(UnitSpec{BinaryPath: "/usr/bin/ze", ConfigDir: "/etc/ze"})
 
 	assertContains(t, unit, "Type=simple")
 	if strings.Contains(unit, "PIDFile=") {
@@ -114,7 +114,7 @@ func TestUnitFileStartsZeWithSIGHUPIgnored(t *testing.T) {
 	if err := os.WriteFile(probe, []byte("#!/bin/sh\nkill -HUP $$\necho alive \"$1\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	unit := buildUnitFile(unitSpec{BinaryPath: probe, ConfigDir: "/etc/ze"})
+	unit := BuildUnitFile(UnitSpec{BinaryPath: probe, ConfigDir: "/etc/ze"})
 	var execStart string
 	for line := range strings.SplitSeq(unit, "\n") {
 		if value, ok := strings.CutPrefix(line, "ExecStart="); ok {
@@ -138,7 +138,7 @@ func TestUnitFileStartsZeWithSIGHUPIgnored(t *testing.T) {
 // VALIDATES: the doctor judges the ze binary the shell execs.
 // PREVENTS: the doctor checking /bin/sh and passing a unit whose ze is gone.
 func TestExecStartExecutableReadsTheInstalledWrapper(t *testing.T) {
-	unit := parseServiceUnit([]byte(buildUnitFile(unitSpec{BinaryPath: "/opt/ze/bin/ze", ConfigDir: "/etc/ze"})))
+	unit := parseServiceUnit([]byte(BuildUnitFile(UnitSpec{BinaryPath: "/opt/ze/bin/ze", ConfigDir: "/etc/ze"})))
 	if unit.execStart != "/opt/ze/bin/ze" {
 		t.Fatalf("execStart = %q, want /opt/ze/bin/ze", unit.execStart)
 	}
@@ -158,7 +158,7 @@ func TestExecStartExecutableReadsTheInstalledWrapper(t *testing.T) {
 // enforces, and a control-group kill that SIGTERMs every external plugin at the
 // start of the drain.
 func TestBuildUnitFileStopTimeoutDerivedFromCeiling(t *testing.T) {
-	unit := buildUnitFile(unitSpec{BinaryPath: "/usr/bin/ze", ConfigDir: "/etc/ze"})
+	unit := BuildUnitFile(UnitSpec{BinaryPath: "/usr/bin/ze", ConfigDir: "/etc/ze"})
 
 	settings := map[string]string{}
 	inService := false
@@ -194,7 +194,7 @@ func TestBuildUnitFileStopTimeoutDerivedFromCeiling(t *testing.T) {
 // DISCRIMINATES: put `/bin/kill -HUP $MAINPID` back and the executable check
 // fails; drop the `-HUP` and the stand-in dies of SIGTERM instead.
 func TestUnitFileReloadRunsOnlyTheShell(t *testing.T) {
-	unit := buildUnitFile(unitSpec{BinaryPath: "/usr/bin/ze", ConfigDir: "/etc/ze"})
+	unit := BuildUnitFile(UnitSpec{BinaryPath: "/usr/bin/ze", ConfigDir: "/etc/ze"})
 	if got := parseServiceUnit([]byte(unit)).execReload; len(got) != 1 || got[0] != execStartShell {
 		t.Fatalf("ExecReload executables = %q, want only %s, the shell ExecStart runs:\n%s", got, execStartShell, unit)
 	}
@@ -224,5 +224,47 @@ func TestUnitFileReloadRunsOnlyTheShell(t *testing.T) {
 	status, ok := exitErr.Sys().(syscall.WaitStatus)
 	if !ok || !status.Signaled() || status.Signal() != syscall.SIGHUP {
 		t.Fatalf("stand-in ended with %v, want death by SIGHUP", err)
+	}
+}
+
+// TestUnitRunsLauncher verifies that ze install systemd writes ExecStart for
+// the prefix launcher (<prefix>/bin/ze) even when running from a version
+// directory (<prefix>/lib/ze/<release>/ze), and emits ReadWritePaths for the
+// Ze home on standalone /usr/local installs while omitting it on /usr package
+// installs.
+//
+// VALIDATES: spec-release-build AC-44 and AC-14 (exported UnitSpec/BuildUnitFile).
+// PREVENTS: ExecStart pinning one release directory instead of the launcher, or
+// ProtectSystem=true blocking the ze user from installing updates in /usr/local/lib/ze.
+func TestUnitRunsLauncher(t *testing.T) {
+	fake := newFakeServiceOps()
+	fake.executablePath = "/usr/local/lib/ze/26.11.28/ze"
+	fake.files["/usr/local/lib"] = ""
+	fake.files["/usr/local/lib/ze"] = ""
+	fake.files["/usr/local/lib/ze/26.11.28"] = ""
+	fake.files["/usr/local/lib/ze/26.11.28/ze"] = "binary"
+	fake.statModes["/usr/local/lib"] = os.ModeDir | 0o755
+	fake.statModes["/usr/local/lib/ze"] = os.ModeDir | 0o755
+	fake.statModes["/usr/local/lib/ze/26.11.28"] = os.ModeDir | 0o755
+	fake.statModes["/usr/local/lib/ze/26.11.28/ze"] = 0o755
+
+	rt, stdout, stderr := newTestRuntime(fake)
+	if code := rt.cmdInstall([]string{"--dry-run"}); code != 0 {
+		t.Fatalf("dry-run exit = %d, stderr=%s", code, stderr.String())
+	}
+
+	unit := stdout.String()
+	assertContains(t, unit, `ExecStart=/bin/sh -c 'trap "" HUP; exec /usr/local/bin/ze start'`)
+	if strings.Contains(unit, "/usr/local/lib/ze/26.11.28/ze") {
+		t.Fatalf("unit must run the launcher, not a pinned release binary:\n%s", unit)
+	}
+	assertContains(t, unit, "ProtectSystem=true\n")
+	assertContains(t, unit, "ReadWritePaths=/usr/local/lib/ze\n")
+
+	pkgUnit := BuildUnitFile(UnitSpec{BinaryPath: "/usr/bin/ze", ConfigDir: "/etc/ze"})
+	assertContains(t, pkgUnit, `ExecStart=/bin/sh -c 'trap "" HUP; exec /usr/bin/ze start'`)
+	assertContains(t, pkgUnit, "ProtectSystem=true\n")
+	if strings.Contains(pkgUnit, "ReadWritePaths=") {
+		t.Fatalf("package unit must not emit ReadWritePaths:\n%s", pkgUnit)
 	}
 }

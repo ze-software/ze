@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/cmd/ze/install"
+	"github.com/ze-software/ze/internal/component/host"
 )
 
 type fakeNativeService struct {
@@ -19,6 +20,10 @@ type fakeNativeService struct {
 	preflightErr error
 	stopErr      error
 	available    bool
+	running      bool
+	runningErr   error
+	activeExe    string
+	activeErr    error
 }
 
 func (f *fakeNativeService) Available() (bool, error) { return f.available, nil }
@@ -52,6 +57,13 @@ func (f *fakeNativeService) Uninstall(string, string) int {
 	}
 	return 0
 }
+func (f *fakeNativeService) Running() (bool, error) {
+	*f.calls = append(*f.calls, "running")
+	return f.running, f.runningErr
+}
+func (f *fakeNativeService) ActiveExecutable() (string, error) {
+	return f.activeExe, f.activeErr
+}
 
 func nativeFixture(t *testing.T) (*nativeRuntime, *fakeNativeService, string, *[]string, *bytes.Buffer) {
 	t.Helper()
@@ -64,9 +76,12 @@ func nativeFixture(t *testing.T) (*nativeRuntime, *fakeNativeService, string, *[
 	calls := new([]string)
 	service := &fakeNativeService{calls: calls, available: true}
 	rt := &nativeRuntime{
-		source: source,
-		stdin:  strings.NewReader("y\n"), stdout: &output, stderr: &output,
-		service: service,
+		source:         source,
+		stdin:          strings.NewReader("y\n"),
+		stdout:         &output,
+		stderr:         &output,
+		service:        service,
+		detectPlatform: func() (*host.PlatformInfo, error) { return &host.PlatformInfo{Type: host.PlatformPlainLinux}, nil },
 		bootstrap: func(dir string) int {
 			*calls = append(*calls, "bootstrap")
 			if err := os.MkdirAll(filepath.Join(dir, "database"), 0o700); err != nil {
@@ -93,9 +108,9 @@ func TestNativeInstallBootstrapsThenStartsService(t *testing.T) {
 	if !reflect.DeepEqual(*calls, want) {
 		t.Fatalf("calls=%v want=%v", *calls, want)
 	}
-	data, err := os.ReadFile(filepath.Join(prefix, "bin", "ze"))
-	if err != nil || string(data) != "new-binary" {
-		t.Fatalf("binary=%q: %v", data, err)
+	// Go `ze install` no longer copies a binary to <prefix>/bin/ze (Q-1 (a), AC-52).
+	if _, err := os.Stat(filepath.Join(prefix, "bin", "ze")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("install unexpectedly wrote %s: err=%v", filepath.Join(prefix, "bin", "ze"), err)
 	}
 }
 
@@ -211,37 +226,101 @@ func TestNativeConflictRefusesBeforeReplacingBinary(t *testing.T) {
 	}
 }
 
-func TestNativeUninstallStopsBeforeRemovingBinaryAndPreservesStore(t *testing.T) {
+func TestNativeUninstallRemovesServiceWhenStoppedAndPreservesStore(t *testing.T) {
 	rt, _, prefix, calls, output := nativeFixture(t)
 	if code := rt.install([]string{"--prefix", prefix}); code != 0 {
 		t.Fatalf("install=%d: %s", code, output)
 	}
 	*calls = nil
-	if code := rt.uninstall([]string{"--prefix", prefix, "--yes"}); code != 0 {
-		t.Fatalf("uninstall=%d: %s", code, output)
+	if code := rt.uninstallAll([]string{"--prefix", prefix, "--yes"}); code != 0 {
+		t.Fatalf("uninstall all=%d: %s", code, output)
 	}
-	if !reflect.DeepEqual(*calls, []string{"preflight", "stop", "service-uninstall"}) {
+	if !reflect.DeepEqual(*calls, []string{"preflight", "running", "service-uninstall"}) {
 		t.Fatalf("uninstall calls=%v", *calls)
-	}
-	if _, err := os.Stat(filepath.Join(prefix, "bin", "ze")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("binary remains: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(prefix, "etc", "ze", "database", "credentials")); err != nil {
 		t.Fatalf("store removed: %v", err)
 	}
 }
 
-func TestNativeUninstallStopFailurePreservesBinary(t *testing.T) {
-	rt, service, prefix, _, output := nativeFixture(t)
+// TestUninstallAllRefusesRunningService proves AC-43 and L-5: `ze uninstall all`
+// refuses while ze.service is running, changes nothing (does not stop or remove
+// the service and leaves state untouched), and ends on `sudo systemctl stop ze.service`.
+//
+// VALIDATES: spec-release-build AC-43 and L-5.
+// PREVENTS: complete removal stopping a live daemon instead of refusing.
+func TestUninstallAllRefusesRunningService(t *testing.T) {
+	rt, service, prefix, calls, output := nativeFixture(t)
 	if code := rt.install([]string{"--prefix", prefix}); code != 0 {
 		t.Fatalf("install=%d: %s", code, output)
 	}
-	service.stopErr = errors.New("stop failed")
-	if code := rt.uninstall([]string{"--prefix", prefix, "--yes"}); code == 0 {
-		t.Fatal("failed stop succeeded")
+	launcher := filepath.Join(prefix, "bin", "ze")
+	if err := os.MkdirAll(filepath.Dir(launcher), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(prefix, "bin", "ze")); err != nil {
-		t.Fatalf("binary removed after failed stop: %v", err)
+	if err := os.WriteFile(launcher, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	*calls = nil
+	output.Reset()
+	service.running = true
+
+	if code := rt.uninstallAll([]string{"--prefix", prefix, "--yes"}); code == 0 {
+		t.Fatal("uninstall all succeeded while service was running")
+	}
+	if !reflect.DeepEqual(*calls, []string{"preflight", "running"}) {
+		t.Fatalf("running refusal mutated service: calls=%v", *calls)
+	}
+	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	if last := strings.TrimSpace(lines[len(lines)-1]); !strings.HasSuffix(last, serviceStopFix) {
+		t.Fatalf("last line = %q, want %q (full:\n%s)", last, serviceStopFix, output.String())
+	}
+	if _, err := os.Stat(launcher); err != nil {
+		t.Fatalf("running refusal removed launcher: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(prefix, "etc", "ze", "database", "credentials")); err != nil {
+		t.Fatalf("running refusal removed state: %v", err)
+	}
+}
+
+// TestPackageOwnershipVersionedBinary verifies AC-45: a binary under
+// <prefix>/lib/ze/<release>/ze finds <prefix>/share/ze/install-method and
+// refuses with the package manager's remove command.
+//
+// VALIDATES: spec-release-build AC-45.
+// PREVENTS: packageOwnership missing markers for versioned binaries.
+func TestPackageOwnershipVersionedBinary(t *testing.T) {
+	prefix := filepath.Join(t.TempDir(), "usr")
+	marker := filepath.Join(prefix, "share", "ze", "install-method")
+	verBin := filepath.Join(prefix, "lib", "ze", "26.12.03", "ze")
+	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(verBin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, []byte("deb\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(verBin, []byte("bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	err := packageOwnership(verBin)
+	assertOperErrFix(t, err, "sudo apt remove ze", marker)
+}
+
+// TestBareUninstallRefused verifies Q-8 (a): bare `ze uninstall` exits 1 and
+// names both explicit removal forms.
+//
+// VALIDATES: spec-release-build Q-8 (a).
+// PREVENTS: bare `ze uninstall` accidentally wiping an installation.
+func TestBareUninstallRefused(t *testing.T) {
+	if code := RunBareUninstallRefusal(nil); code != exitError {
+		t.Fatalf("bare uninstall exit = %d, want %d", code, exitError)
+	}
+	if code := RunBareUninstallRefusal([]string{"--help"}); code != exitOK {
+		t.Fatalf("bare uninstall --help exit = %d, want %d", code, exitOK)
 	}
 }
 

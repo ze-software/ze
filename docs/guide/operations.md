@@ -366,7 +366,7 @@ to `ze` alone rather than killing external plugins mid-drain. `ze doctor`
 verifies the effective unit settings (`systemctl show -p TimeoutStopUSec -p KillMode ze`)
 and warns under `doctor-service-stop` if `TimeoutStopUSec` is below 90 s or
 `KillMode` is not `mixed`.
-<!-- source: internal/plugins/systemd/unit.go -- stopTimeoutSeconds, stopKillMode, buildUnitFile -->
+<!-- source: internal/plugins/systemd/unit.go -- stopTimeoutSeconds, stopKillMode, BuildUnitFile -->
 <!-- source: internal/plugins/systemd/doctor.go -- checkServiceStop, checkServiceStopOutput -->
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- leaf drain-on-shutdown -->
 <!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- leaf drain-on-shutdown -->
@@ -632,16 +632,16 @@ sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze \
 sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze doctor
 ```
 
-The installer stops an active managed service before replacement and starts it
-afterward. A previously inactive service remains inactive. It retains the store
-and compatible administrator service settings. A failed replacement restores
-the prior executable and resumes a service that was previously active.
-The existing binary is replaced atomically. Preserve the backup executable
-until the new version and required routes are verified.
+The launcher keeps previous releases under `/usr/local/lib/ze/`. Install a new
+release tarball beside existing versions, restart `ze.service`, and verify
+routes; if a service install step fails after stopping an active service,
+recovery resumes the previously active service. To roll back to the previous
+release, stop `ze.service`, run `sudo ze uninstall version <bad-release>`, and
+start `ze.service`.
 <!-- source: internal/plugins/local/native.go -- nativeRuntime.install -->
-<!-- source: internal/plugins/local/cmd_install.go -- copyFile -->
+<!-- source: internal/plugins/local/versions.go -- RunUninstallVersion -->
 <!-- source: internal/plugins/systemd/native.go -- nativeService.Stop, nativeService.Install -->
-<!-- source: internal/plugins/local/native_replace.go -- nativeReplacement.restore, nativeRuntime.recoverInstall -->
+<!-- source: internal/plugins/local/native_replace.go -- nativeRuntime.recoverInstall -->
 
 To restore the previous executable with the current configuration, run its
 installer:
@@ -753,7 +753,7 @@ RuntimeDirectory=ze
 WantedBy=multi-user.target
 ```
 <!-- source: internal/plugins/systemd/cmd_install.go -- cmdInstall -->
-<!-- source: internal/plugins/systemd/unit.go -- buildUnitFile -->
+<!-- source: internal/plugins/systemd/unit.go -- BuildUnitFile -->
 
 `CAP_BPF` is granted for the eBPF programs of the IPsec ESP form fast path,
 the IPsec application override guard and traffic-usage, which the kernel

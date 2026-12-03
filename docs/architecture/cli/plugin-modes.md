@@ -445,39 +445,58 @@ Arguments are split by whitespace. The `--decode` flag is always appended last.
 
 ## Native installation commands
 
-The bare `ze install` and `ze uninstall` commands dispatch to defaults registered
-by the local plugin. Explicit targets remain separate operations. Help and
-unknown targets do not call the default. Offline options reach the default's
-flag parser. The registered default description appears with the target list.
+The bare `ze install` command dispatches to the default registered by the local
+plugin (host initialization and systemd service setup). Bare `ze uninstall` is
+refused and names both explicit forms: `ze uninstall version <release>` to
+remove one installed release and `ze uninstall all` to remove every installed
+release, the launcher, and the service while preserving `/etc/ze`. Help and
+unknown targets do not call the default. Offline options reach the target's
+flag parser. The launcher script at `<prefix>/bin/ze` handles file operations
+(`ze install release <tarball>`, `ze uninstall version <release>`, and `ze
+uninstall all`) and delegates verification, daemon/lock checks, and service
+management to the installed `ze` binary.
 <!-- source: internal/core/subdispatch/subdispatch.go -- RegisterDefault, Dispatch, usage -->
 <!-- source: internal/plugins/local/register.go -- init -->
+<!-- source: internal/core/installlayout/layout.go -- LauncherScript, PrefixFromBinary, ListVersions -->
 
 The install registry also holds the bootstrap and service owners. The init
 plugin registers the bootstrap callback. The systemd plugin registers service
-availability, preflight, stop and removal callbacks. A successful stop returns
-the installation and recovery operations bound to the prior service state.
-The local plugin
-invokes those registrations without importing either sibling plugin.
+availability, preflight, running-state, active-executable, stop, and removal
+callbacks. A successful stop returns the installation and recovery operations
+bound to the prior service state. The local plugin invokes those registrations
+without importing either sibling plugin.
 <!-- source: cmd/ze/install/native.go -- NativeService, RegisterBootstrap, RegisterService -->
 <!-- source: internal/plugins/init/register.go -- init -->
 <!-- source: internal/plugins/systemd/register.go -- init -->
 
-Native installation selects `/usr/local` unless `--prefix` supplies another
-absolute prefix. It refuses symlink paths, package ownership markers and
-conflicting services before copying the executable. A fresh private store
+Native installation (`ze install`) selects `/usr/local` unless `--prefix`
+supplies another absolute prefix. Go `ze install` no longer copies or replaces
+any executable: release versions arrive by extracting a release tarball or via
+`ze install release <tarball>` through the launcher (which runs `ze install
+verify-release` first when a `ze` is installed). `ze install` refuses symlink
+paths on the launcher, Ze home, or configuration directory, package ownership
+markers (resolved via `installlayout.PrefixFromBinary` for both `<prefix>/bin/ze`
+and `<prefix>/lib/ze/<release>/ze`), and conflicting services before
+initializing absent state or updating the service. A fresh private store
 contains prompted credentials and a loopback SSH listener, without discovered
 host interfaces, so it asks no interface question: `ze init --confirm` has no
-counterpart there. An existing store is retained. The binary copy takes the
-store's maintenance lock and releases it before the service owner starts Ze.
-<!-- source: internal/plugins/local/native.go -- nativeRuntime.install, selectNativeTarget, nativeTarget.preflight, nativePath -->
+counterpart there. An existing store is retained.
+<!-- source: internal/plugins/local/native.go -- nativeRuntime.install, selectNativeTarget, nativeTarget.preflight, nativePath, packageOwnership -->
+<!-- source: internal/plugins/local/versions.go -- RunInstallVerifyRelease, RunUninstallVersion, RunCheckUninstallVersion -->
 <!-- source: internal/plugins/init/main.go -- runInstallInit, runInitPublishedProfile -->
 
 On a running systemd host, the service owner records the selected service's
-active state before replacement. A compatible administrator unit and its drop-ins are retained.
-A previously inactive service remains inactive. An active service is stopped
-and started around replacement. A failed replacement restores the prior binary
-and resumes a service that was previously active.
-A fresh unit uses the existing service installer. Generated `ze.service` units
+active state before service setup. A compatible administrator unit and its
+drop-ins are retained. A previously inactive service remains inactive. If a
+service install fails after stopping an active service, recovery resumes the
+service that was previously active. A fresh unit uses `BuildUnitFile`, writing
+`ExecStart` for the launcher `<prefix>/bin/ze` (mapping a running
+`<prefix>/lib/ze/<release>/ze` back to `<prefix>/bin/ze`). On standalone
+`/usr/local` installs (never on `/usr` package installs), the unit adds
+`ReadWritePaths=<prefix>/lib/ze` alongside `ProtectSystem=true`, and
+`ze install systemd` transfers ownership of `<prefix>/lib/ze` and its version
+directories to `ze:ze` after creating the `ze` account so automatic updates
+can stage new version directories without root. Generated `ze.service` units
 set `TimeoutStopSec=90` (derived from `rpc.DrainCeilingSeconds +
 rpc.DrainTeardownMarginSeconds`: 60 s drain ceiling plus 30 s teardown margin)
 and `KillMode=mixed` so systemd sends `SIGTERM` to `ze` alone rather than
@@ -485,22 +504,26 @@ killing external plugins before the drain runs, while still sending `SIGKILL`
 to the whole cgroup on timeout. `ze doctor` inspects the effective unit values
 (`systemctl show -p TimeoutStopUSec -p KillMode ze`) and warns under
 `doctor-service-stop` if `TimeoutStopUSec` is below 90 s or `KillMode` is not
-`mixed`. Without a service manager,
-or with `--no-service`, installation prints the foreground start command.
-<!-- source: internal/plugins/systemd/unit.go -- buildUnitFile, stopTimeoutSeconds, stopKillMode -->
+`mixed`. Without a service manager, or with `--no-service`, installation prints
+the foreground start command.
+<!-- source: internal/plugins/systemd/unit.go -- UnitSpec, BuildUnitFile, stopTimeoutSeconds, stopKillMode -->
 <!-- source: internal/plugins/systemd/doctor.go -- checkServiceStop, checkServiceStopOutput -->
-<!-- source: internal/plugins/systemd/native.go -- nativeService.Available, nativeService.Preflight, nativeService.Stop, nativeService.installSelected, nativeStoppedService.Restore -->
-<!-- source: internal/plugins/local/native_replace.go -- captureNativeReplacement, nativeReplacement.restore, nativeRuntime.recoverInstall -->
+<!-- source: internal/plugins/systemd/native.go -- nativeService.Available, nativeService.Preflight, nativeService.Running, nativeService.ActiveExecutable, nativeService.Stop, nativeService.installSelected, nativeStoppedService.Restore -->
+<!-- source: internal/plugins/local/native_replace.go -- nativeRuntime.recoverInstall -->
 <!-- source: internal/plugins/local/native.go -- nativeRuntime.selectedService, nativeRuntime.install -->
 
-Service installation requires root ownership of the executable and every
-existing ancestor. Group or other write permission refuses the path before
-bootstrap, service stop or replacement. A missing suffix is created beneath
-the trusted parent. Foreground installation with `--no-service` retains support
-for a user-owned prefix. Explicit systemd installation applies the same guard.
-<!-- source: internal/plugins/systemd/native_trust.go -- nativeService.trustedExecutable, nativeService.trustedNode -->
+Service trust rules separate root-owned entry points from the writable Ze home.
+Unit files, drop-ins, the launcher `<prefix>/bin/ze`, and every directory above
+`<prefix>/lib/ze` require root ownership. Under `<prefix>/lib/ze` (the Ze home
+and every version directory and binary inside it), the owner may be `root` or
+the `ze` service user; any other owner is refused, naming the path and its
+owner. Symlinks and group or other write permissions (`0o022`) are refused
+everywhere before bootstrap, service stop, or unit installation. Foreground
+installation with `--no-service` retains support for a user-owned prefix.
+Explicit `ze install systemd` applies the same trust guard.
+<!-- source: internal/plugins/systemd/native_trust.go -- nativeService.trustedExecutable, nativeService.trustedVersionTree, nativeService.trustedNodeWithPolicy -->
 <!-- source: internal/plugins/systemd/native.go -- nativeService.Preflight -->
-<!-- source: internal/plugins/systemd/cmd_install.go -- serviceRuntime.cmdInstall -->
+<!-- source: internal/plugins/systemd/cmd_install.go -- serviceRuntime.cmdInstall, serviceRuntime.chownZeHome -->
 
 Preflight reads systemd's effective load state, fragment and ordered drop-in
 paths. Runtime units, masks, unsupported effective fragments and orphan
@@ -512,23 +535,26 @@ native path before mutation. Their administrator policy remains unchanged.
 <!-- source: internal/plugins/systemd/native.go -- nativeService.compatibleUnit -->
 <!-- source: internal/plugins/systemd/doctor.go -- parseServiceUnit -->
 
-Native removal first asks the service owner to stop the selected service.
-Service stop is nondestructive. Removal takes the maintenance lock
-before disabling or removing the service and executable. A busy store retains
-the unit, enablement, executable and state. The stop lease resumes only a
-previously active service when that lock refuses removal. State and the service
-account remain unless state removal is explicitly requested with `--purge`.
-Purge removes the selected config directory and retains the account.
-The system binary prefixes share `/etc/ze`. Before installation or purge, the
-local owner checks the distribution's canonical package marker independently
-of the selected binary's presence or the service manager. A marker under
-`/usr/share/ze` refuses adoption or deletion of that shared state. Explicit
-`ze uninstall local --purge` uses the same state ownership check before
-confirmation or file removal. Binary-only
-ordinary removal retains the state and its existing ownership checks. A custom
-prefix's separate state does not acquire the system package's ownership.
-<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstall -->
-<!-- source: internal/plugins/local/native.go -- nativeRuntime.install, packageStateOwnership -->
+Complete removal (`ze uninstall all`) never stops a running service. It checks
+`NativeService.Running()` and the store lifetime lock (`AcquireMaintenance`)
+before making any change: while `ze.service` is active it refuses, leaves the
+service and all files untouched, and prints `sudo systemctl stop ze.service` on
+its last line; while a manual daemon holds the store lock it refuses with the
+stop command. Once stopped, Go removes the systemd unit and preserves `/etc/ze`
+and the service account unless `--purge` is passed, and the launcher removes
+every version directory (atomically renamed to `.removing-*` first) and then
+itself. Single-version removal (`ze uninstall version <release>`) refuses only
+a version used by a running daemon (checked via `AcquireMaintenance` and
+`NativeService.ActiveExecutable()`), a package-managed install, an appliance, a
+missing or unknown release, or an unwritable directory; removing the latest or
+only stopped version is allowed. The default `/usr/local` prefix shares
+`/etc/ze` with distribution packages: before installation or purge, the local
+owner checks `/usr/share/ze/install-method` independently of the selected
+binary's presence or the service manager, refusing adoption or deletion of
+package-owned state. Explicit `ze uninstall local --purge` uses the same state
+ownership check.
+<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstallAll, RunBareUninstallRefusal, RunUninstallAll, packageStateOwnership -->
+<!-- source: internal/plugins/local/versions.go -- RunCheckUninstallVersion, RunUninstallVersion -->
 <!-- source: internal/plugins/local/cmd_uninstall.go -- cmdUninstall -->
 <!-- source: internal/plugins/systemd/cmd_uninstall.go -- serviceRuntime.cmdUninstall -->
 <!-- source: internal/plugins/systemd/native.go -- nativeStoppedService.Restore -->

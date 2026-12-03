@@ -131,8 +131,10 @@ func nativePurgeRunCases(t *testing.T, install, explicitLocal bool) {
 					}
 				}
 			} else {
-				if _, err := os.Lstat(nativePurgePath(root, target.binary)); !errors.Is(err, os.ErrNotExist) {
-					t.Errorf("standalone binary was not removed: %v", err)
+				// Go uninstall all / local no longer removes target.binary;
+				// launcher.sh deletes version directories and itself (Q-1 (a), AC-52).
+				if test.binaryPresent {
+					nativePurgeRetained(t, root, target.binary, "standalone-binary")
 				}
 				if test.purge {
 					if _, err := os.Lstat(nativePurgePath(root, target.configDir)); !errors.Is(err, os.ErrNotExist) {
@@ -187,7 +189,8 @@ func TestNativePurgeWorker(t *testing.T) {
 			args = append(args, "--dry-run")
 		}
 		var code int
-		if test.explicitLocal {
+		switch {
+		case test.explicitLocal:
 			args = []string{"--prefix", test.prefix, "--yes"}
 			if test.purge {
 				args = append(args, "--purge")
@@ -201,10 +204,10 @@ func TestNativePurgeWorker(t *testing.T) {
 			if test.refused {
 				explicitLocalPurgeRefusal(t, text, test.marker)
 			}
-		} else if test.install {
+		case test.install:
 			code = rt.install(args)
-		} else {
-			code = rt.uninstall(args)
+		default:
+			code = rt.uninstallAll(args)
 		}
 		if test.refused {
 			if code == exitOK {

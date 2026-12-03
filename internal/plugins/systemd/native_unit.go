@@ -53,7 +53,7 @@ func (service nativeService) effectiveUnit() (nativeUnitIdentity, error) {
 	}
 	identity := nativeUnitIdentity{fragment: fragment, dropins: strings.Fields(dropins)}
 	switch load {
-	case "not-found":
+	case unitStateNotFound:
 		identity.state = nativeUnitAbsent
 		if fragment != "" {
 			return nativeUnitIdentity{}, errors.New("systemd reports an absent Ze unit with an existing fragment; inspect systemctl show ze.service before retrying")

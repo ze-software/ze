@@ -3,8 +3,6 @@
 package local
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/ze-software/ze/cmd/ze/install"
@@ -15,6 +13,8 @@ type recoveringNativeService struct {
 	running   bool
 	failStart bool
 }
+
+func (f *recoveringNativeService) Running() (bool, error) { return f.running, nil }
 
 func (f *recoveringNativeService) Stop(binary, dir string) (install.StoppedService, error) {
 	previous := f.running
@@ -44,37 +44,20 @@ func (f *recoveringNativeService) Install(string, string) int {
 	return 0
 }
 
-func TestNativeCopyFailureRestoresPreviouslyRunningService(t *testing.T) {
+// VALIDATES: a failed service start during native install restores a previously
+// running service without modifying files (Q-1 (a), AC-52).
+// PREVENTS: leaving ze.service stopped after a failed reinstall.
+func TestNativeStartFailureRestoresPreviouslyRunningService(t *testing.T) {
 	rt, fake, prefix, _, output := nativeFixture(t)
 	if code := rt.install([]string{"--prefix", prefix}); code != 0 {
 		t.Fatalf("initial install=%d: %s", code, output)
 	}
-	service := &recoveringNativeService{fakeNativeService: fake, running: true}
+	service := &recoveringNativeService{fakeNativeService: fake, running: true, failStart: true}
 	rt.service = service
-	rt.source = filepath.Join(t.TempDir(), "missing-source")
-	if code := rt.install([]string{"--prefix", prefix}); code == 0 {
-		t.Fatal("failed replacement succeeded")
-	}
-	if !service.running {
-		t.Fatal("failed replacement left the prior daemon stopped")
-	}
-}
-
-func TestNativeStartFailureRestoresPreviousExecutable(t *testing.T) {
-	rt, fake, prefix, _, output := nativeFixture(t)
-	if code := rt.install([]string{"--prefix", prefix}); code != 0 {
-		t.Fatalf("initial install=%d: %s", code, output)
-	}
-	binary := filepath.Join(prefix, "bin", "ze")
-	if err := os.WriteFile(binary, []byte("known-working-binary"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	rt.service = &recoveringNativeService{fakeNativeService: fake, running: true, failStart: true}
 	if code := rt.install([]string{"--prefix", prefix}); code == 0 {
 		t.Fatal("failed service start succeeded")
 	}
-	data, err := os.ReadFile(binary)
-	if err != nil || string(data) != "known-working-binary" {
-		t.Fatalf("previous binary not restored: %q %v", data, err)
+	if !service.running {
+		t.Fatal("failed service install left the prior daemon stopped")
 	}
 }

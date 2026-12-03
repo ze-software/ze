@@ -131,7 +131,7 @@ func checkServiceInstall(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnos
 		var tb textbuf.Buffer
 		return []diagnostic.Diagnostic{{
 			Code:     codeDoctorServiceUnit,
-			Fix:      "sudo ze install systemd",
+			Fix:      cmdInstallSystemd,
 			Severity: diagnostic.SeverityWarning,
 			Message:  tb.Str("systemd service unit cannot be read: ").Str(unitPath).Str(": ").Err(err).String(),
 			Path:     unitPath,
@@ -252,7 +252,7 @@ func checkServiceExecutable(unitPath, directive, executable string) []diagnostic
 	if executable == "" {
 		return []diagnostic.Diagnostic{{
 			Code:     codeDoctorServiceExecutable,
-			Fix:      "sudo ze install systemd",
+			Fix:      cmdInstallSystemd,
 			Severity: diagnostic.SeverityError,
 			Message: tb.Str("systemd service unit has no ").Str(directive).Str(" command: ").Str(unitPath).
 				Str(serviceReinstallFix).String(),
@@ -262,7 +262,7 @@ func checkServiceExecutable(unitPath, directive, executable string) []diagnostic
 	if !filepath.IsAbs(executable) {
 		return []diagnostic.Diagnostic{{
 			Code:     codeDoctorServiceExecutable,
-			Fix:      "sudo ze install systemd",
+			Fix:      cmdInstallSystemd,
 			Severity: diagnostic.SeverityError,
 			Message: tb.Reset().Str("systemd service ").Str(directive).Str(" is not an absolute path: ").Str(executable).
 				Str(serviceReinstallFix).String(),
@@ -275,7 +275,7 @@ func checkServiceExecutable(unitPath, directive, executable string) []diagnostic
 	if err != nil {
 		return []diagnostic.Diagnostic{{
 			Code:     codeDoctorServiceExecutable,
-			Fix:      "sudo ze install systemd",
+			Fix:      cmdInstallSystemd,
 			Severity: diagnostic.SeverityError,
 			Message: tb.Reset().Str("systemd service ").Str(directive).Str(" runs ").Str(executable).
 				Str(", which cannot be found, so systemd refuses the command: ").Err(err).Str(serviceReinstallFix).String(),
@@ -404,7 +404,7 @@ func checkServiceStopOutput(unitPath string, output []byte) []diagnostic.Diagnos
 	if killMode != stopKillMode {
 		diags = append(diags, diagnostic.Diagnostic{
 			Code:     codeDoctorServiceStop,
-			Fix:      "sudo ze install systemd",
+			Fix:      cmdInstallSystemd,
 			Severity: diagnostic.SeverityWarning,
 			Message: tb.Reset().Str("systemd stops ").Str(serviceName).Str(" with KillMode=").Str(killMode).
 				Str(", which sends the stop SIGTERM to every external plugin before ze can drain it").
@@ -499,7 +499,7 @@ func judgeStopTimeout(unitPath, value string) (diagnostic.Diagnostic, bool) {
 	}
 	return diagnostic.Diagnostic{
 		Code:     codeDoctorServiceStop,
-		Fix:      "sudo ze install systemd",
+		Fix:      cmdInstallSystemd,
 		Severity: diagnostic.SeverityWarning,
 		Message: tb.Str("systemd kills ").Str(serviceName).Str(" ").Str(value).Str(" after the stop signal, below the ").
 			Int(stopTimeoutSeconds).Str(" s ze needs to drain (").Int(rpc.DrainCeilingSeconds).Str(" s) and tear down (").

@@ -17,7 +17,7 @@ import (
 // as sections and keys. Intentional exit 75 must be successful and forced to
 // restart; ordinary exit 0 stays stopped and genuine failures retain recovery.
 func TestUnitFileIntentionalRestartPolicy(t *testing.T) {
-	unit := buildUnitFile(unitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"})
+	unit := BuildUnitFile(UnitSpec{BinaryPath: "/usr/local/bin/ze", ConfigDir: "/etc/ze"})
 	sections := make(map[string]map[string]string)
 	section := ""
 	for line := range strings.SplitSeq(unit, "\n") {

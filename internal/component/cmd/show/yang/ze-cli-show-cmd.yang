@@ -29,6 +29,13 @@ module ze-cli-show-cmd {
             ze:command "ze-cmd:show-version";
             description "You can verify which release is deployed on this box.";
             ze:help "Show the running Ze version and build date.";
+
+            container list {
+                config false;
+                ze:command "ze-cmd:show-version-list";
+                description "Returns one row per installed Ze release with whether it is the latest, whether this command would run it, whether a daemon runs it, its owner, and its path. On a package install or appliance it returns one row.";
+                ze:help "List installed Ze releases and which one runs.";
+            }
         }
 
         container uptime {
