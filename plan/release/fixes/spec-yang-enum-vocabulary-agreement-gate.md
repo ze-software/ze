@@ -9,15 +9,17 @@
 | Release reason | Shipped YANG enumerations and the Go vocabularies that parse them disagree in both directions (`environment/log/backend` omits `kmsg`, `add-path/direction` has dead arm `receive/send`, `diag` capture raw `protocol` omits `bfd`), and the existing enumeration gate misses extra Go values and all 2-value enums. These are defects in shipped config/command surfaces, so they belong before the first release. |
 | RFC gaps | - |
 | Depends | Split on 2026-11-26 from `plan/release/fixes/spec-yang-single-source-of-truth.md` per owner decision T-1 (2026-11-24: Piece F lands independently of Piece E). Siblings: Piece D `plan/release/fixes/spec-yang-command-arguments-by-leaf-name.md`, Piece E `plan/release/fixes/spec-yang-single-source-of-truth.md`. `software-version/mode` runtime enforcement is owned by `plan/release/fixes/spec-software-version-mode-implements-two-of-four.md`. |
-| Phase | 4/4, focused Linux acceptance passed. Wider verification repairs approved on 2026-11-28. |
+| Phase | 4/4, closure review complete (Thomas approved closure 2026-12-03). |
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-29 |
+| Updated | 2026-12-03 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Blocker
+
+**Cleared (2026-12-03):** Thomas approved closing this spec now and homing the two remaining open 2026-11-29 defects from the wider verification pass in their own skeleton specs: `plan/release/fixes/spec-origin-admission-multicast-family.md` (IPv4 multicast redistribution admission) and `plan/release/fixes/spec-bgp-requested-eor-behind-retained-route.md` (requested End-of-RIB ordering and choice C-2). The other wider items recorded below (RFC 2545, route-refresh export, archive credentials, Looking Glass/gNMI login identity, and MRAI pacing) already have closed or active specs.
 
 On 2026-11-28 Thomas chose “Expand the work to repair the wider failures before closing”. The results below are the starting point for those repairs. Keep the implementation on branch `yang-enum-agreement-b53463c3` and test its commits on the Linux development server.
 
@@ -472,7 +474,7 @@ none
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
 | C-1 | Remaining `// enumeration: gated by TestX` annotations (82 in tree today; 76 outside this spec after migrating `capture_raw.go:21`) | (a) (Recommended) Keep `gated by TestX` accepted during transition, migrate `capture_raw.go:21` now since this spec edits `capture_raw.go`, and home the remaining 76 sites in `plan/post-release/engineering/spec-yang-enum-gated-marker-migration.md`; (b) Leave `capture_raw.go:21` on `gated by` too (77 remaining); (c) Expand this spec to migrate all 82 sites and remove `gated by TestX` now | Option (a) (Thomas, 2026-11-28) |
-| C-2 | How a requested End-of-RIB keeps behind the route its process announced first (`api-eor-during-initial-sync`; journal row 2026-11-29 in `plan/journal/marker-overtakes-the-queue-it-brackets.md`). Evidence: on the first repeat at `2165ba43d1` and at `d9a98daaf7` the peer received the 23-byte IPv4 End-of-RIB, then the 48-byte UPDATE for `1.1.0.0/24` via `101.1.101.1`, then Administrative Shutdown, although the process announced the route before requesting the marker. The RIB can acknowledge the retained route before its peer-UP callback admits the destination to the selected-output worker, and the marker goes through the peer's separate forward queue, so it can reach the socket first | (a) Admit the authenticated output owner for that exact session before UP delivery. UP callbacks run in reverse dependency order, and reordering them breaks that order. (b) Settle the requesting producer's earlier output before writing its marker. Waiting inside one UP callback for a later callback blocks the same delivery round, so the wait cannot sit in a callback | Open |
+| C-2 | How a requested End-of-RIB keeps behind the route its process announced first (`api-eor-during-initial-sync`; journal row 2026-11-29 in `plan/journal/marker-overtakes-the-queue-it-brackets.md`). Evidence: on the first repeat at `2165ba43d1` and at `d9a98daaf7` the peer received the 23-byte IPv4 End-of-RIB, then the 48-byte UPDATE for `1.1.0.0/24` via `101.1.101.1`, then Administrative Shutdown, although the process announced the route before requesting the marker. The RIB can acknowledge the retained route before its peer-UP callback admits the destination to the selected-output worker, and the marker goes through the peer's separate forward queue, so it can reach the socket first | (a) Admit the authenticated output owner for that exact session before UP delivery. UP callbacks run in reverse dependency order, and reordering them breaks that order. (b) Settle the requesting producer's earlier output before writing its marker. Waiting inside one UP callback for a later callback blocks the same delivery round, so the wait cannot sit in a callback | Moved to `plan/release/fixes/spec-bgp-requested-eor-behind-retained-route.md` (Thomas approved closure, 2026-12-03) |
 
 ## Implementation Steps
 
@@ -519,8 +521,6 @@ Moved here on 2026-11-26 from `plan/release/fixes/spec-yang-single-source-of-tru
 | `schema-omits-a-leaf-the-backend-supports.md` | 2026-09-14 | `environment/log/backend` enum omits `kmsg` |
 | `schema-omits-a-leaf-the-backend-supports.md` | 2026-09-11 | ADD-PATH `direction` enum omits `receive/send` |
 | `schema-omits-a-leaf-the-backend-supports.md` | 2026-09-14 | `diag` capture `protocol` enum omits `bfd` |
-| `schema-omits-a-leaf-the-backend-supports.md` | 2026-11-29 | redistribution admission refuses IPv4 multicast before dispatch (`forward-mpreach-nexthop-self-two-peer`) |
-| `marker-overtakes-the-queue-it-brackets.md` | 2026-11-29 | requested End-of-RIB overtakes the retained route (`api-eor-during-initial-sync`) |
 
 ## Key Design Decisions
 
@@ -624,19 +624,21 @@ All 22 planned modifications and both planned new files exist on the branch. The
 
 ## Work Not Done
 
-| Item | Destination spec |
-|------|------------------|
-| Migrate the remaining production `// enumeration: gated by TestX` sites across other packages onto `// enumeration: yang <module>/<leaf-path>` and retire `gated by TestX` | `plan/post-release/engineering/spec-yang-enum-gated-marker-migration.md` |
-| Enforce `require` and `refuse` on `software-version/mode` and annotate `softver.go` | `plan/release/fixes/spec-software-version-mode-implements-two-of-four.md` |
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Migrate the remaining production `// enumeration: gated by TestX` sites across other packages onto `// enumeration: yang <module>/<leaf-path>` and retire `gated by TestX` | Owner decision C-1 (2026-11-28) keeps `gated by TestX` during transition and scopes this spec to reactor, `slogutil`, and `diag` | `plan/post-release/engineering/spec-yang-enum-gated-marker-migration.md` |
+| Enforce `require` and `refuse` on `software-version/mode` and annotate `softver.go` | Runtime enforcement is owned separately | `plan/release/fixes/spec-software-version-mode-implements-two-of-four.md` |
+| Admit registered IP multicast families in accepted-redistribution admission (`forward-mpreach-nexthop-self-two-peer`, journal row 2026-11-29 in `schema-omits-a-leaf-the-backend-supports.md`) | Surfaced during wider Linux verification; Thomas approved homing it in its own spec on 2026-12-03 | `plan/release/fixes/spec-origin-admission-multicast-family.md` |
+| Keep requested End-of-RIB behind retained routes during initial sync (`api-eor-during-initial-sync`, journal row 2026-11-29 in `marker-overtakes-the-queue-it-brackets.md`, choice C-2) | Surfaced during wider Linux verification and needs C-2 design decision; Thomas approved homing it in its own spec on 2026-12-03 | `plan/release/fixes/spec-bgp-requested-eor-behind-retained-route.md` |
 
 ## Review Gate
 
 | Field | Value |
 |-------|-------|
-| Artifact | - |
-| `./le spec review check` | not run |
-| Rounds | 0 |
-| Reviewer lenses used | - |
+| Artifact | `tmp/review/yang-enum-vocabulary-agreement-gate-16fa8237-1882-4375-96e2-6359b7e33384.md` |
+| `./le spec review check` | `OK (225 code files, clean, hashes match)` |
+| Rounds | 1 (0 BLOCKER, 0 ISSUE; `./le go style check` OK across 11 Go files; `./le repo check` and `./le test weakened check` 0 findings in spec files) |
+| Reviewer lenses used | `logic+wiring, security+edge-cases, go-style, design-documents, spec-completeness` |
 
 ### Findings fixed
 
@@ -661,10 +663,10 @@ All 22 planned modifications and both planned new files exist on the branch. The
 | AC-1 | Compare only the vocabulary expressions in each marked unit. | `vocabularyExpressions` at `yang_mapping.go:200` selects case labels, map keys, list elements and const declarations. `checkMappings` publishes both set differences. |
 | AC-2 | A bad path or unattached marker names its fault and how to correct it. | `target` at `yang_mapping.go:106` resolves the AST unit. `checkMappings` emits `KindMarker` for a missing unit or a path absent from the enum index. |
 | AC-3 | The schema, setting and writer agree on `kmsg`. | `ze-hub-conf.yang:96` declares the backend. `ApplyLogConfig` publishes it and `writerForBackend` selects `openKmsg`. The two logging markers are on the backend constants and `validBackends`. |
-| AC-4 | Both ADD-PATH leaves take the same three directions. | `ze-bgp-conf.yang:1183` and `ze-bgp-conf.yang:1210` use `add-path-direction`. `parseAddPathDirection` at `config_capabilities.go:498` reads the same three words. |
-| AC-5 | BFD is selectable independently for raw capture. | `captureRawProtocols` includes BFD and `captureProtocols` contains BGP and L2TP. `captureRawStart` checks the BFD provider. The feature declaration uses scope `complete` and level `experimental`. |
-| AC-6 | All five reactor vocabularies use model mappings and retain behavioral coverage. | `TestShippedYANGMappingsDetectSchemaDrift` at `yang_shipped_test.go:18` identifies the actual declarations. The reactor tests check masks, direction modes and reconnect round trips. The shipped-tree gate passed at `8903dfe0dd`. |
-| AC-7 | A failed device open permits a later retry, and successful callers share the open file. | `openKmsg` at `slogutil.go:352` checks and updates the cached file under one mutex. `TestOpenKmsgRetriesAndSharesFile` compares pointers and reads a payload back through a temporary file. |
+| AC-4 | Both ADD-PATH leaves take the same three directions. | `ze-bgp-conf.yang` defines `typedef add-path-direction` used by both `add-path/direction` and `add-path/family/direction`. `parseAddPathDirection` in `config_capabilities.go` reads the same three words and drops `receive/send`. |
+| AC-5 | BFD is selectable independently for raw capture. | `captureRawProtocols` includes BFD and `captureProtocols` contains BGP and L2TP (`capture_common.go`). `captureRawStart` checks the BFD provider. `features/core-diagnostics.md` uses scope `complete` and level `experimental`. |
+| AC-6 | All five reactor vocabularies use model mappings and retain behavioral coverage. | `TestShippedYANGMappingsDetectSchemaDrift` in `yang_shipped_test.go` identifies all ten shipped declarations. The reactor tests check masks, direction modes and reconnect round trips. The shipped-tree gate passed at `8903dfe0dd`. |
+| AC-7 | A failed device open permits a later retry, and successful callers share the open file. | `openKmsg` in `slogutil.go` checks and updates the cached file under one mutex (`kmsgDevice.mu`). `TestOpenKmsgRetriesAndSharesFile` compares pointers and reads a payload back through a temporary file. |
 
 ### Wiring Verified (end-to-end)
 
@@ -689,7 +691,7 @@ All 22 planned modifications and both planned new files exist on the branch. The
 | CLI and production diagnostics | `docs/architecture/diagnostics/packet-capture.md`, `docs/guide/production-diagnostics.md` and `features/core-diagnostics.md` describe the protocol sets and the raw BFD start and dump behavior implemented in `capture_common.go` and `capture_raw.go`. | CLI grammar and the diagnostics feature report passed. At `447851fb7b` the feature gate accepted all four reviewed declarations associated with the guide. |
 | Development gate | `docs/architecture/config/yang-config-design.md` anchors the mapped declaration contract to `yangEnumerations`, `vocabularyExpressions` and `checkMappings`. | Source checked |
 | Wire, SDK, runtime inventory, metrics and comparison | The implementation changes schema values, Go parsing, logging initialization and development checks. The registered commands and protocols, their return types and their metrics stay the same. | Source and changed-file inventory checked |
-| Documentation checks | `./le doc check all` and `./le doc check links` | The link check passed after `694d84db41`. The complete Linux documentation gate passed again on `b547ca4bcc` after regenerating the discovery indexes. It checked 3,177 digest anchors. |
+| Documentation checks | `./le doc check all`, `./le doc check links`, `./le spec citation`, `./le spec journal check`, news fragment | News fragment `website/changes/fragments/yang-enum-vocabulary-agreement-gate.md` landed in `9d5146b46a` (`Spec-work: yang-enum-vocabulary-agreement-gate`). On 2026-12-03 `./le spec citation` passed (`675 specs`), all 597 YANG commands and 3,178 digest anchors resolved, and both updated journal shards passed `./le spec journal check`. |
 
 ## Checklist
 
