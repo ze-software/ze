@@ -116,6 +116,7 @@ type ldpSyncMachine struct {
 type ldpSyncManager struct {
 	mu       sync.Mutex
 	machines map[string]*ldpSyncMachine
+	stopped  bool
 
 	onChange  func()
 	now       func() time.Time
@@ -247,6 +248,10 @@ func (m *ldpSyncManager) reset(name string) {
 // LSInfinity until the timer expires (the estimate that all bindings are exchanged).
 func (m *ldpSyncManager) onSessionUp(name string) {
 	m.mu.Lock()
+	if m.stopped {
+		m.mu.Unlock()
+		return
+	}
 	mc, ok := m.machines[name]
 	if !ok {
 		m.mu.Unlock()
@@ -278,6 +283,10 @@ func (m *ldpSyncManager) onSessionUp(name string) {
 // fault, not bring-up) raises the RFC 5443 §3 alert.
 func (m *ldpSyncManager) onSessionDown(name string) {
 	m.mu.Lock()
+	if m.stopped {
+		m.mu.Unlock()
+		return
+	}
 	mc, ok := m.machines[name]
 	if !ok {
 		m.mu.Unlock()
@@ -305,6 +314,10 @@ func (m *ldpSyncManager) onSessionDown(name string) {
 // restored (computed at origination, so the stored cost is untouched -- R-2).
 func (m *ldpSyncManager) onHoldDownExpiry(name string, epoch uint64) {
 	m.mu.Lock()
+	if m.stopped {
+		m.mu.Unlock()
+		return
+	}
 	mc, ok := m.machines[name]
 	if !ok || mc.epoch != epoch || mc.state != ldpSyncHoldDown {
 		m.mu.Unlock()
@@ -322,6 +335,10 @@ func (m *ldpSyncManager) onHoldDownExpiry(name string, epoch uint64) {
 // (and was previously synchronized), raise the RFC 5443 §3 network-management alert.
 func (m *ldpSyncManager) onStuckTimer(name string, epoch uint64) {
 	m.mu.Lock()
+	if m.stopped {
+		m.mu.Unlock()
+		return
+	}
 	mc, ok := m.machines[name]
 	if !ok || mc.epoch != epoch || mc.state != ldpSyncNotSynchronized || !mc.wasSynced {
 		m.mu.Unlock()
@@ -492,10 +509,12 @@ func decodeLDPSessionInterface(payload any) (string, bool) {
 	return info.Interface, true
 }
 
-// stop unsubscribes from the event bus and stops every per-interface timer. Called on
-// engine shutdown/reconnect so no stale handler reads freed state (R-7).
+// stop marks the manager stopped, unsubscribes from the event bus, and stops
+// every per-interface timer. Called on engine shutdown/reconnect so no stale
+// handler reads freed state or re-arms timers on a stopped engine (R-7).
 func (m *ldpSyncManager) stop() {
 	m.mu.Lock()
+	m.stopped = true
 	unsub := m.unsub
 	m.unsub = nil
 	for _, mc := range m.machines {

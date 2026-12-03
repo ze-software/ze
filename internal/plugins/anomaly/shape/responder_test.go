@@ -387,3 +387,32 @@ func TestStatusSnapshotDoesNotAliasPublished(t *testing.T) {
 		t.Fatalf("a reader's write reached the published snapshot: statusSnapshot() now reports %+v", again)
 	}
 }
+
+// VALIDATES: once Stop retires a responder, late EventBus callbacks (onDetected,
+// onOngoing, onCleared) install no rules, apply no firewall tables, and arm no
+// timers.
+// PREVENTS: an in-flight callback racing reconfigure/shutdown from calling
+// reinstall() and clobbering the successor's "anomaly-shape" firewall table.
+func TestResponderRetiredIgnoresLateEvents(t *testing.T) {
+	tr := newTestResponder(t, armedCfg())
+	pfx := netip.MustParsePrefix("198.51.100.9/32")
+	tr.r.onDetected(&anomalyevent.AnomalyDetected{Entity: pfx})
+	tr.r.Stop()
+
+	appliesAfterStop := tr.applies
+	timersAfterStop := len(tr.timers)
+
+	tr.r.onDetected(&anomalyevent.AnomalyDetected{Entity: pfx})
+	tr.r.onOngoing(&anomalyevent.AnomalyOngoing{Entity: pfx})
+	tr.r.onCleared(&anomalyevent.AnomalyCleared{Entity: pfx})
+
+	if tr.applies != appliesAfterStop {
+		t.Errorf("retired responder applied firewall tables %d more time(s), want 0", tr.applies-appliesAfterStop)
+	}
+	if len(tr.timers) != timersAfterStop {
+		t.Errorf("retired responder armed %d more timer(s), want 0", len(tr.timers)-timersAfterStop)
+	}
+	if tr.termCount() != 0 || tr.r.armedCount != 0 {
+		t.Errorf("retired responder state: terms=%d armed=%d, want 0/0", tr.termCount(), tr.r.armedCount)
+	}
+}

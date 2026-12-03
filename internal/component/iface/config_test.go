@@ -241,6 +241,35 @@ func TestUnsubscribeOnShutdown(t *testing.T) {
 	require.False(t, fb.deleted["orphan-dum"], "handler must not fire after unsubscribe")
 }
 
+// VALIDATES: stopping the VPP reconcile worker via its stop channel leaves the
+// notify channel open so a late EventBus callback calling nonBlockingNotify
+// does not panic and runs no further work.
+// PREVENTS: shutdown closing vppReconcileCh while an in-flight VPP-ready
+// callback sends on it and panics the daemon.
+func TestVPPReconcileWorkerLateNotifyAfterStopDoesNotPanic(t *testing.T) {
+	ch := make(chan struct{}, 1)
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	var runs atomic.Int32
+	ran := make(chan struct{}, 1)
+
+	go runVPPReconcileWorker(ch, stop, done, func() {
+		runs.Add(1)
+		nonBlockingNotify(ran)
+	})
+
+	nonBlockingNotify(ch)
+	<-ran
+	close(stop)
+	<-done
+
+	// Simulate an EventBus callback that passed dispatch's retired check just
+	// before shutdown unsubscribed and now signals ch after the worker exited.
+	nonBlockingNotify(ch)
+	nonBlockingNotify(ch)
+	require.Equal(t, int32(1), runs.Load(), "worker must not run after stop")
+}
+
 // TestReconcileOnVPPReady_ReloadsBackend verifies AC-1: when
 // EventReconnected fires, reconcileOnVPPReady reloads the backend via
 // LoadBackend to clear stale state (dead GoVPP channel, stale name map,

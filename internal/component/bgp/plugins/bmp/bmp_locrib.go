@@ -566,6 +566,7 @@ func (bp *BMPPlugin) startLocRIB() {
 		bp.mu.Unlock()
 		return
 	}
+	bp.locRIBStopped = false
 	bp.locRIBInertReason = ""
 	bp.startDumpWorker()
 	// Subscribe to ReplayComplete before emitting any ReplayRequest so even a
@@ -915,6 +916,12 @@ func (bp *BMPPlugin) handleReplayComplete(req *replay.Request) {
 	if req == nil {
 		return
 	}
+	bp.mu.RLock()
+	stopped := bp.locRIBStopped
+	bp.mu.RUnlock()
+	if stopped {
+		return
+	}
 	scope, ok := bp.takeDumpScope(req.ReplayID)
 	if !ok {
 		return
@@ -968,6 +975,7 @@ func (bp *BMPPlugin) closeDumpFamilies(targets []locRIBDumpTarget) {
 // the dump idle-deadline worker.
 func (bp *BMPPlugin) stopLocRIB() {
 	bp.mu.Lock()
+	bp.locRIBStopped = true
 	unsub := bp.locRIBUnsub
 	completeUnsub := bp.locRIBCompleteUnsub
 	bp.locRIBUnsub = nil
@@ -1013,12 +1021,22 @@ func (bp *BMPPlugin) handleBestChange(batch *ribevents.BestChangeBatch) {
 	switch {
 	case !batch.IsReplay(), batch.ReplayID == replay.Broadcast:
 		bp.mu.RLock()
+		stopped := bp.locRIBStopped
 		senders = bp.senders
 		bp.mu.RUnlock()
+		if stopped {
+			return
+		}
 		if len(senders) == 0 {
 			return
 		}
 	default:
+		bp.mu.RLock()
+		stopped := bp.locRIBStopped
+		bp.mu.RUnlock()
+		if stopped {
+			return
+		}
 		var found bool
 		targets, found = bp.claimDumpScope(batch.ReplayID)
 		if !found {

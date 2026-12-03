@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
@@ -24,13 +25,22 @@ import (
 // propagate to the emitter.
 type EngineEventHandler func(payload any)
 
+// engineSubscription pairs a registered handler with a retired mark set
+// without blocking by unregister. dispatch checks retired immediately before
+// calling handler so a subscription retired after the snapshot was taken is
+// skipped without blocking unregister on any running handler.
+type engineSubscription struct {
+	handler EngineEventHandler
+	retired atomic.Bool
+}
+
 // engineEventSubscribers tracks engine-side subscriptions to stream events.
 // Parallel to SubscriptionManager (which tracks plugin-process subscriptions).
 // Engine handlers fire from deliverEvent in addition to plugin process delivery.
 type engineEventSubscribers struct {
 	mu       sync.RWMutex
 	nextID   uint64
-	handlers map[engineSubKey]map[uint64]EngineEventHandler
+	handlers map[engineSubKey]map[uint64]*engineSubscription
 	// panics are the recovered handler panics the doctor reads
 	// (doctor_delivery.go).
 	panics handlerPanicRecord
@@ -44,7 +54,7 @@ type engineSubKey struct {
 
 func newEngineEventSubscribers() *engineEventSubscribers {
 	return &engineEventSubscribers{
-		handlers: make(map[engineSubKey]map[uint64]EngineEventHandler),
+		handlers: make(map[engineSubKey]map[uint64]*engineSubscription),
 	}
 }
 
@@ -61,13 +71,14 @@ func (e *engineEventSubscribers) register(ns events.NamespaceID, et events.Event
 	id := e.nextID
 	key := engineSubKey{Namespace: ns, EventType: et}
 	if _, ok := e.handlers[key]; !ok {
-		e.handlers[key] = make(map[uint64]EngineEventHandler)
+		e.handlers[key] = make(map[uint64]*engineSubscription)
 	}
-	e.handlers[key][id] = handler
+	e.handlers[key][id] = &engineSubscription{handler: handler}
 	return id
 }
 
-// unregister removes a handler by id. No-op if id is unknown or zero.
+// unregister marks a handler retired and removes it by id without blocking on
+// any running handler invocation. No-op if id is unknown or zero.
 func (e *engineEventSubscribers) unregister(ns events.NamespaceID, et events.EventTypeID, id uint64) {
 	if id == 0 {
 		return
@@ -76,7 +87,10 @@ func (e *engineEventSubscribers) unregister(ns events.NamespaceID, et events.Eve
 	defer e.mu.Unlock()
 	key := engineSubKey{Namespace: ns, EventType: et}
 	if m, ok := e.handlers[key]; ok {
-		delete(m, id)
+		if sub, exists := m[id]; exists {
+			sub.retired.Store(true)
+			delete(m, id)
+		}
 		if len(m) == 0 {
 			delete(e.handlers, key)
 		}
@@ -85,14 +99,18 @@ func (e *engineEventSubscribers) unregister(ns events.NamespaceID, et events.Eve
 
 // dispatch invokes all handlers registered for (namespace, eventType).
 //
-// Handlers are copied to a local slice under read lock and invoked OUTSIDE
+// Subscriptions are copied to a local slice under read lock and invoked OUTSIDE
 // the lock so handler code can call register/unregister without deadlocking.
 //
-// Mid-dispatch contract: the local slice is taken at the moment dispatch
-// acquires the read lock. If a handler unregisters another handler during
-// the same dispatch, the unregistered handler IS still called once more
-// (because it is in the local slice). Effective semantics: register and
-// unregister take effect on the NEXT dispatch, not the current one.
+// Mid-dispatch contract: each subscription carries a retired mark set without
+// blocking by unregister, and dispatch checks that mark immediately before
+// calling each handler in the snapshot. A subscription retired before its turn
+// in the snapshot is skipped. An invocation already running when unsubscribe
+// returned finishes, and a call whose check passed just before unsubscribe
+// returned also runs, because waiting in unsubscribe deadlocks a
+// self-unsubscribing handler and any caller holding a lock the handler takes.
+// Subscribers that replace state their handler reads guard it under their own
+// lock.
 //
 // Each handler invocation is wrapped in a deferred recover so a single
 // panicking handler does not abort the loop or propagate the panic out
@@ -105,14 +123,17 @@ func (e *engineEventSubscribers) dispatch(ns events.NamespaceID, et events.Event
 		e.mu.RUnlock()
 		return
 	}
-	handlers := make([]EngineEventHandler, 0, len(m))
-	for _, h := range m {
-		handlers = append(handlers, h)
+	subs := make([]*engineSubscription, 0, len(m))
+	for _, sub := range m {
+		subs = append(subs, sub)
 	}
 	e.mu.RUnlock()
 
-	for _, h := range handlers {
-		e.invokeHandler(ns, et, payload, h)
+	for _, sub := range subs {
+		if sub.retired.Load() {
+			continue
+		}
+		e.invokeHandler(ns, et, payload, sub.handler)
 	}
 }
 
@@ -173,8 +194,10 @@ func (s *Server) Subscribe(namespace, eventType string, handler func(payload any
 }
 
 // SubscribeEngineEvent registers an engine-side handler for stream events
-// matching the given namespace and event type. The returned function
-// unregisters the handler when called; safe to call multiple times.
+// matching the given namespace and event type. The returned function marks the
+// subscription retired and removes it without blocking; safe to call multiple
+// times. A subscription retired before its turn in an in-progress dispatch is
+// skipped; an invocation already running when unsubscribe returned finishes.
 //
 // Handlers fire synchronously from deliverEvent. They must not block on
 // external I/O. The handler receives the publisher's typed payload via

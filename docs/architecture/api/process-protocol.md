@@ -4551,6 +4551,21 @@ yet know about the target command.
 registry after every phase completes, so the dispatch is guaranteed to resolve.
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go — OnStarted vs OnAllPluginsReady -->
 
+**Engine-event unsubscribe contract.** In-process subscribers registered via
+`Server.SubscribeEngineEvent` / `ze.EventBus.Subscribe` run synchronously in
+`engineEventSubscribers.dispatch` from a snapshot copied under read lock so
+handlers may subscribe or unsubscribe without deadlocking. Each subscription
+carries an atomic `retired` mark set without blocking by `unregister`, and
+`dispatch` checks that mark immediately before invoking each handler in the
+snapshot: a subscription retired before its turn in an in-progress snapshot is
+skipped. An invocation already running when `unsubscribe` returned finishes,
+and a call whose check passed just before `unsubscribe` returned also runs,
+because blocking in `unsubscribe` would deadlock self-unsubscribing handlers
+and callers holding a lock the handler takes. Subscribers that replace or close
+state their handler reads guard that state under their own lock.
+<!-- source: internal/component/plugin/server/engine_event.go -- engineSubscription, engineEventSubscribers.unregister, engineEventSubscribers.dispatch, Server.SubscribeEngineEvent -->
+<!-- source: pkg/ze/eventbus.go -- EventBus -->
+
 ### The Raw Body in filter-update
 
 A filter reads the route through the fields it declared (protocol.md, "The

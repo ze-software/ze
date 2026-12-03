@@ -77,6 +77,7 @@ type fibP4 struct {
 	installed map[string]string // prefix -> next-hop
 	backend   p4Backend
 	mu        sync.RWMutex
+	stopped   bool
 }
 
 func newFIBP4(backend p4Backend) *fibP4 {
@@ -95,6 +96,9 @@ func (f *fibP4) processEvent(batch *incomingBatch) {
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.stopped {
+		return
+	}
 
 	for i := range batch.Changes {
 		c := &batch.Changes[i]
@@ -133,7 +137,22 @@ func (f *fibP4) processEvent(batch *incomingBatch) {
 func (f *fibP4) flushRoutes() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.flushRoutesLocked()
+}
 
+// stop marks the FIB stopped under f.mu so a racing EventBus best-change
+// callback cannot install routes after shutdown, and optionally flushes
+// installed routes under the same lock acquisition.
+func (f *fibP4) stop(flush bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stopped = true
+	if flush {
+		f.flushRoutesLocked()
+	}
+}
+
+func (f *fibP4) flushRoutesLocked() {
 	for prefix := range f.installed {
 		if err := f.backend.delRoute(prefix); err != nil {
 			logger().Warn("fib-p4: flush del failed", "prefix", prefix, "error", err)
@@ -170,7 +189,6 @@ func (f *fibP4) run(ctx context.Context, flushOnStop bool) {
 	}
 
 	unsub := sysribevents.BestChange.Subscribe(eb, f.processEvent)
-	defer unsub()
 
 	// Request full-table replay from sysrib. Broadcast hop: the token addresses
 	// every consumer.
@@ -181,8 +199,7 @@ func (f *fibP4) run(ctx context.Context, flushOnStop bool) {
 	logger().Info("fib-p4: running")
 	<-ctx.Done()
 
-	if flushOnStop {
-		f.flushRoutes()
-	}
+	unsub()
+	f.stop(flushOnStop)
 	logger().Info("fib-p4: stopped")
 }

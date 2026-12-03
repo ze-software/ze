@@ -2,17 +2,15 @@ package fibp4
 
 import (
 	"encoding/json"
+	"net/netip"
 	"slices"
 	"sync"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"net/netip"
-
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 )
 
@@ -128,6 +126,28 @@ func TestFIBP4FlushOnStop(t *testing.T) {
 	f.flushRoutes()
 
 	assert.Len(t, backend.deleted, 2)
+	assert.Empty(t, f.installed)
+}
+
+// VALIDATES: once stop marks fibP4 stopped and flushes, a late processEvent
+// callback already in flight on the EventBus installs nothing into the backend
+// or the installed table.
+// PREVENTS: an in-flight best-change event racing shutdown and repopulating the
+// P4 switch after flushRoutes ran.
+func TestFIBP4StoppedIgnoresLateEvent(t *testing.T) {
+	backend := newMockBackend()
+	f := newFIBP4(backend)
+
+	f.processEvent(makeSysribPayload([]incomingChange{
+		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.0.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.1"), Protocol: "bgp"},
+	}))
+	f.stop(true)
+
+	f.processEvent(makeSysribPayload([]incomingChange{
+		{Action: routeaction.Add, Prefix: netip.MustParsePrefix("10.1.0.0/24"), NextHop: netip.MustParseAddr("192.168.1.2"), Protocol: "bgp"},
+	}))
+
+	assert.NotContains(t, backend.added, "10.1.0.0/24")
 	assert.Empty(t, f.installed)
 }
 

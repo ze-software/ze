@@ -65,8 +65,18 @@ type EventBus interface {
 	// payload, it must copy what it needs.
 	//
 	// Returns an unsubscribe function. Calling the returned function
-	// removes the handler. Safe to call multiple times: subsequent
-	// calls are no-ops.
+	// marks the subscription retired and removes the handler without
+	// blocking. Safe to call multiple times: subsequent calls are no-ops.
+	//
+	// Dispatch checks each subscription's retired mark immediately before
+	// invoking its handler, so a subscription retired before its turn in
+	// an in-progress snapshot is skipped. An invocation already running
+	// when unsubscribe returned finishes, and a call whose check passed
+	// just before unsubscribe returned also runs, because waiting in
+	// unsubscribe would deadlock self-unsubscribing handlers and callers
+	// holding a lock the handler takes. Subscribers that replace or close
+	// state their handler reads MUST guard that state under their own
+	// lock.
 	//
 	// A nil handler returns a no-op unsubscribe and registers nothing.
 	Subscribe(namespace, eventType string, handler func(payload any)) (unsubscribe func())

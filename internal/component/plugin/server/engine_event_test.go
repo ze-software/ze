@@ -113,39 +113,113 @@ func TestEngineSubscribersHandlerCanUnregisterDuringDispatch(t *testing.T) {
 	subs.dispatch(nsID("config"), etID("committed"), `payload`)
 }
 
-// VALIDATES: when handler A unregisters peer handler B during dispatch, B is
-// still called once this dispatch (it is in the local snapshot taken before
-// the lock was released). Locks in the documented contract: unregister takes
-// effect on the NEXT dispatch, not the current one.
-// PREVENTS: a future implementation change that makes unregister immediate
-// (skipping not-yet-invoked handlers in the current dispatch) without
-// updating the documented contract.
-func TestEngineSubscribersMidDispatchUnregisterTakesEffectNextDispatch(t *testing.T) {
-	subs := newEngineEventSubscribers()
-	var bID uint64
-	var bCalls int
+// VALIDATES: AC-6 — when two handlers unsubscribe each other during a single
+// dispatch, the retired mark checked immediately before each handler call skips
+// the second handler in the snapshot, so exactly one handler runs regardless of
+// map iteration order.
+// PREVENTS: a retired handler in an in-progress snapshot firing after its
+// unsubscribe already returned.
+func TestEngineEventUnsubscribedHandlerSkippedInSnapshot(t *testing.T) {
+	s := &Server{engineSubscribers: newEngineEventSubscribers()}
 
-	// Handler B records each invocation.
-	bID = subs.register(nsID("config"), etID("applied"), func(_ any) { bCalls++ })
+	// Run multiple rounds so Go's randomized map iteration exercises both orders.
+	for round := range 20 {
+		var callsA, callsB int
+		var unsubA, unsubB func()
+		unsubA = s.SubscribeEngineEvent(txevents.Namespace, "applied", func(_ any) {
+			callsA++
+			unsubB()
+		})
+		unsubB = s.SubscribeEngineEvent(txevents.Namespace, "applied", func(_ any) {
+			callsB++
+			unsubA()
+		})
 
-	// Handler A unregisters B when invoked.
-	subs.register(nsID("config"), etID("applied"), func(_ any) {
-		subs.unregister(nsID("config"), etID("applied"), bID)
+		s.dispatchEngineEvent(nsID("config"), etID("applied"), `payload`)
+		if callsA+callsB != 1 {
+			t.Fatalf("round %d: callsA=%d callsB=%d, want exactly one handler called", round, callsA, callsB)
+		}
+		// Clean up the surviving handler before the next round.
+		unsubA()
+		unsubB()
+	}
+}
+
+// VALIDATES: AC-6 — a handler that calls its own unsubscribe function returns
+// cleanly without deadlocking, and a subsequent emit does not call it again.
+// PREVENTS: blocking unsubscribe waiting on the currently executing handler and
+// deadlocking self-unsubscribing subscribers.
+func TestEngineEventSelfUnsubscribeReturns(t *testing.T) {
+	s := &Server{engineSubscribers: newEngineEventSubscribers()}
+
+	var calls int
+	var unsub func()
+	unsub = s.SubscribeEngineEvent(txevents.Namespace, "committed", func(_ any) {
+		calls++
+		unsub()
 	})
 
-	subs.dispatch(nsID("config"), etID("applied"), `payload`)
-	// During this single dispatch, both A and B were in the local snapshot.
-	// Even though A unregistered B, the snapshot still contained B, so B fired
-	// exactly once. Map iteration order is randomized, so we check the count
-	// rather than ordering.
-	if bCalls != 1 {
-		t.Errorf("first dispatch: expected B called once, got %d", bCalls)
+	s.dispatchEngineEvent(nsID("config"), etID("committed"), `first`)
+	if calls != 1 {
+		t.Fatalf("first dispatch: calls = %d, want 1", calls)
 	}
 
-	subs.dispatch(nsID("config"), etID("applied"), `payload`)
-	// On the second dispatch, B is gone from the registry; it should not fire.
-	if bCalls != 1 {
-		t.Errorf("second dispatch: expected B count still 1, got %d", bCalls)
+	s.dispatchEngineEvent(nsID("config"), etID("committed"), `second`)
+	if calls != 1 {
+		t.Errorf("second dispatch after self-unsubscribe: calls = %d, want 1", calls)
+	}
+	// Repeat unsubscribe must remain a safe no-op.
+	unsub()
+}
+
+// VALIDATES: AC-6 — unsubscribing one subscriber (either before dispatch or
+// from inside a handler during dispatch) does not prevent other live
+// subscribers from receiving the event.
+// PREVENTS: retiring one subscription accidentally skipping or dropping sibling
+// subscriptions in the same snapshot.
+func TestEngineEventOtherSubscribersStillCalled(t *testing.T) {
+	s := &Server{engineSubscribers: newEngineEventSubscribers()}
+
+	var liveBefore, liveMid, retiredBefore, retiredMid int
+	unsubBefore := s.SubscribeEngineEvent(txevents.Namespace, "verify-ok", func(_ any) {
+		retiredBefore++
+	})
+	defer s.SubscribeEngineEvent(txevents.Namespace, "verify-ok", func(_ any) {
+		liveBefore++
+	})()
+
+	unsubMid := s.SubscribeEngineEvent(txevents.Namespace, "verify-ok", func(_ any) {
+		retiredMid++
+	})
+	defer s.SubscribeEngineEvent(txevents.Namespace, "verify-ok", func(_ any) {
+		liveMid++
+		unsubMid()
+	})()
+
+	unsubBefore()
+	s.dispatchEngineEvent(nsID("config"), etID("verify-ok"), `first`)
+	if retiredBefore != 0 {
+		t.Errorf("pre-unsubscribed handler called %d times, want 0", retiredBefore)
+	}
+	if liveBefore != 1 {
+		t.Errorf("liveBefore called %d times, want 1", liveBefore)
+	}
+	if liveMid != 1 {
+		t.Errorf("liveMid called %d times, want 1", liveMid)
+	}
+
+	// Second dispatch: retiredMid was unsubscribed during the first dispatch,
+	// while both live subscribers continue to receive events.
+	prevRetiredMid := retiredMid
+	s.dispatchEngineEvent(nsID("config"), etID("verify-ok"), `second`)
+	if retiredMid != prevRetiredMid {
+		t.Errorf("mid-unsubscribed handler fired again on second dispatch: got %d, want %d", retiredMid, prevRetiredMid)
+	}
+	if liveBefore != 2 {
+		t.Errorf("liveBefore on second dispatch = %d, want 2", liveBefore)
+	}
+	if liveMid != 2 {
+		t.Errorf("liveMid on second dispatch = %d, want 2", liveMid)
 	}
 }
 

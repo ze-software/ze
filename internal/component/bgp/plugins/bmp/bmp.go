@@ -253,13 +253,17 @@ type BMPPlugin struct {
 
 	// Loc-RIB monitoring state (RFC 9069, PeerType=3). locRIBUnsub and
 	// locRIBCompleteUnsub are the EventBus unsubscribes for best-change and
-	// replay-complete (nil when not subscribed). locRIBUp records that Loc-RIB
-	// monitoring has been announced to at least one collector, which is what
-	// gates the Loc-RIB Peer Down on shutdown; the once-per-session guard for
-	// the Peer Up itself lives on the session (senderSession.locRIBUpSent),
+	// replay-complete (nil when not subscribed). locRIBStopped records that
+	// stopLocRIB ran, so a best-change or replay-complete callback already in
+	// flight when unsubscribe returned skips sending after sendLocRIBPeerDown;
+	// startLocRIB clears it when monitoring is enabled again. locRIBUp records
+	// that Loc-RIB monitoring has been announced to at least one collector,
+	// which is what gates the Loc-RIB Peer Down on shutdown; the once-per-session
+	// guard for the Peer Up itself lives on the session (senderSession.locRIBUpSent),
 	// because each BMP session needs its own. Protected by mu.
 	locRIBUnsub         func()
 	locRIBCompleteUnsub func()
+	locRIBStopped       bool
 	locRIBUp            bool
 	// locRIBInertReason records why Loc-RIB monitoring is inert (no event bus or
 	// Loc-RIB OPEN could not be built). Cleared when startLocRIB or OPEN build

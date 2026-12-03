@@ -170,10 +170,12 @@ func runEngine(conn net.Conn) int {
 	}); err != nil {
 		log.Error("ddos-flowtriq plugin failed", "error", err)
 		unsubscribe()
+		rep.swapClient(nil)
 		return 1
 	}
 
 	unsubscribe()
+	rep.swapClient(nil)
 	log.Info("ddos-flowtriq plugin stopped")
 	return 0
 }

@@ -59,7 +59,18 @@ The Bus was absorbed into the stream system behind a public `ze.EventBus`
 interface backed by `Server.Emit` and `Server.Subscribe`. The API shapes mapped
 one to one, so the migration was mechanical: `Publish` to `Emit`, `Subscribe` to
 `Subscribe`, and a topic string to a `(namespace, event-type)` pair.
-<!-- source: internal/component/plugin/server/engine_event.go -- Emit, Subscribe -->
+
+Calling the `unsubscribe` function returned by `Subscribe` marks the
+subscription retired and removes the handler without blocking. Dispatch checks
+that retired mark immediately before calling each handler in its snapshot, so a
+subscription retired before its turn in an in-progress dispatch is skipped. An
+invocation already running when `unsubscribe` returned finishes, and a call
+whose check passed just before `unsubscribe` returned also runs, because
+blocking in `unsubscribe` would deadlock self-unsubscribing handlers and callers
+holding a lock the handler takes; subscribers that replace or close state their
+handler reads guard that state under their own lock.
+<!-- source: pkg/ze/eventbus.go -- EventBus -->
+<!-- source: internal/component/plugin/server/engine_event.go -- Emit, Subscribe, engineEventSubscribers.dispatch -->
 <!-- source: internal/core/events/events.go -- namespace and event type registry -->
 
 ## What this buys

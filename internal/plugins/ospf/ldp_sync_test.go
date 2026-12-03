@@ -342,6 +342,34 @@ func TestLDPSyncUnsubscribesOnShutdown(t *testing.T) {
 	}
 }
 
+// VALIDATES: after stop(), late onSessionUp and onSessionDown callbacks already
+// in flight on the EventBus do not transition state, arm hold-down/stuck
+// timers, or invoke onChange on a stopped engine.
+// PREVENTS: a racing LDP session callback re-arming timers after shutdown.
+func TestLDPSyncStopPreventsLateCallbacksReArmingTimers(t *testing.T) {
+	var changes int
+	m, ft := newTestSyncManager()
+	m.onChange = func() { changes++ }
+	p2pMachine(m, "eth0", 10*time.Second, 10)
+	// Reach synchronized once so onSessionDown would arm a stuck timer if unguarded.
+	m.onSessionUp("eth0")
+	ft.fireLast(t)
+
+	m.stop()
+	changesAfterStop := changes
+	timersAfterStop := len(ft.armed)
+
+	m.onSessionDown("eth0")
+	m.onSessionUp("eth0")
+
+	if changes != changesAfterStop {
+		t.Errorf("onChange called %d time(s) after stop, want 0", changes-changesAfterStop)
+	}
+	if len(ft.armed) != timersAfterStop {
+		t.Errorf("armed %d timer(s) after stop, want 0", len(ft.armed)-timersAfterStop)
+	}
+}
+
 func TestLDPSyncStuckRaisesAlert(t *testing.T) {
 	// AC-12 / R-6: a persistent not-synchronized after having been synchronized raises
 	// the RFC 5443 §3 alert and records a stuck indicator.

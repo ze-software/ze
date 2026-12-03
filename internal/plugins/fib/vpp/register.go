@@ -97,23 +97,37 @@ func runFibVPPPlugin(conn net.Conn) int {
 	var fib *fibVPP
 	var unreachable error // why fib is nil after OnStarted; nil before it
 	var runCancel context.CancelFunc
+	var stopped bool
 
 	var vppUnsub func() // VPP reconnect subscription cleanup
 	var bestChangeUnsub func()
 	var labelEntryUnsub func()
 	defer func() {
 		fibMu.Lock()
-		defer fibMu.Unlock()
+		stopped = true
 		if fib != nil {
 			fib.mu.Lock()
 			fib.retired = true
 			fib.mu.Unlock()
 		}
-		if bestChangeUnsub != nil {
-			bestChangeUnsub()
+		if runCancel != nil {
+			runCancel()
 		}
-		if labelEntryUnsub != nil {
-			labelEntryUnsub()
+		vppU := vppUnsub
+		bestU := bestChangeUnsub
+		labelU := labelEntryUnsub
+		vppUnsub = nil
+		bestChangeUnsub = nil
+		labelEntryUnsub = nil
+		fibMu.Unlock()
+		if vppU != nil {
+			vppU()
+		}
+		if bestU != nil {
+			bestU()
+		}
+		if labelU != nil {
+			labelU()
 		}
 	}()
 
@@ -166,6 +180,9 @@ func runFibVPPPlugin(conn net.Conn) int {
 		restart := func() {
 			fibMu.Lock()
 			defer fibMu.Unlock()
+			if stopped {
+				return
+			}
 			if bestChangeUnsub == nil {
 				if eb := getEventBus(); eb != nil {
 					bestChangeUnsub = subscribeFibVPP(eb, &fibMu, &fib)
@@ -216,7 +233,15 @@ func runFibVPPPlugin(conn net.Conn) int {
 			unsub1 := eb.Subscribe(vppevents.Namespace, vppevents.EventConnected, onVPPReady)
 			unsub2 := eb.Subscribe(vppevents.Namespace, vppevents.EventReconnected, onVPPReady)
 			unsub3 := subscribeFibVPPWriterStopped(eb, &fibMu, &fib)
-			vppUnsub = func() { unsub1(); unsub2(); unsub3() }
+			combined := func() { unsub1(); unsub2(); unsub3() }
+			fibMu.Lock()
+			if stopped {
+				fibMu.Unlock()
+				combined()
+			} else {
+				vppUnsub = combined
+				fibMu.Unlock()
+			}
 		}
 
 		restart()
@@ -250,10 +275,6 @@ func runFibVPPPlugin(conn net.Conn) int {
 	if err != nil {
 		lg.Error("fib-vpp plugin failed", "error", err)
 		return 1
-	}
-
-	if vppUnsub != nil {
-		vppUnsub()
 	}
 
 	return 0

@@ -340,6 +340,27 @@ func nonBlockingNotify(ch chan<- struct{}) {
 	}
 }
 
+// runVPPReconcileWorker drains coalesced VPP-ready reconcile signals until stop
+// is closed. It closes done on exit. ch is never closed so an EventBus callback
+// already in flight when shutdown unsubscribes can still call nonBlockingNotify
+// without panicking on a closed channel.
+func runVPPReconcileWorker(ch, stop <-chan struct{}, done chan<- struct{}, work func()) {
+	defer close(done)
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ch:
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			work()
+		}
+	}
+}
+
 // subscribeReconcileOnReady registers the vpp lifecycle handlers that trigger
 // iface reconciliation once the vpp backend finishes its handshake. Subscribes
 // to EventConnected (first handshake after daemon start) and EventReconnected
@@ -437,8 +458,12 @@ func runEngine(conn net.Conn) int {
 	// one pending work item. The vppReadyWorker goroutine drains it and
 	// calls reconcileOnVPPReady so the actual GoVPP I/O runs outside the
 	// EventBus Emit caller (the VPPManager goroutine). Honors the
-	// pkg/ze/eventbus.go "handler MUST NOT block on I/O" contract.
+	// pkg/ze/eventbus.go "handler MUST NOT block on I/O" contract. The channel
+	// is never closed -- only vppReconcileStop is -- so an EventBus callback
+	// already in flight when shutdown unsubscribes can still send without
+	// panicking on a closed channel; the worker simply exits.
 	vppReconcileCh := make(chan struct{}, 1)
+	vppReconcileStop := make(chan struct{})
 	vppReconcileDone := make(chan struct{})
 	// vppReconnected records that an EventReconnected reached the coalescing
 	// channel, so the coalesced work item reloads the backend. A connect
@@ -524,9 +549,11 @@ func runEngine(conn net.Conn) int {
 			// Stop the RA RDNSS expiry timer; the records stay with the registry.
 			raRDNSSProducer.stop()
 
-			// Stop vpp-ready reconcile worker. Must happen after the vpp-events
-			// unsubscribers above have run so no further sends race the close.
-			close(vppReconcileCh)
+			// Stop vpp-ready reconcile worker via vppReconcileStop rather than
+			// closing vppReconcileCh: an in-flight EventBus callback that passed
+			// dispatch's retired check before unsubscribe returned can still
+			// call nonBlockingNotify(vppReconcileCh) without panicking.
+			close(vppReconcileStop)
 			<-vppReconcileDone
 
 			// Stop the registry reconcile worker. Deliberately does NOT call
@@ -656,16 +683,13 @@ func runEngine(conn net.Conn) int {
 		pppoeSet = set
 		activePPPoE, pppoeMu = set.active, set.mu
 
-		go func() {
-			defer close(vppReconcileDone)
-			for range vppReconcileCh {
-				if vppReconnected.Swap(false) {
-					reconcileOnVPPReady(&activeCfg)
-					continue
-				}
-				reconcileOnVPPConnected(&activeCfg)
+		go runVPPReconcileWorker(vppReconcileCh, vppReconcileStop, vppReconcileDone, func() {
+			if vppReconnected.Swap(false) {
+				reconcileOnVPPReady(&activeCfg)
+				return
 			}
-		}()
+			reconcileOnVPPConnected(&activeCfg)
+		})
 
 		go func() {
 			defer close(registryReconcileDone)

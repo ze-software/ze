@@ -703,3 +703,26 @@ func TestLocRIBIdentityChangeBouncesTheEmulatedPeer(t *testing.T) {
 		t.Errorf("Peer Up PeerAS = %d, want the NEW ASN 65044", pu.Peer.PeerAS)
 	}
 }
+
+// VALIDATES: once stopLocRIB runs, a racing handleBestChange callback sends no
+// Loc-RIB Peer Up or Route Monitoring messages to collector sessions.
+// PREVENTS: an EventBus callback already in flight when stopLocRIB unsubscribed
+// from emitting Loc-RIB updates after sendLocRIBPeerDown closed the peer.
+func TestHandleBestChangeAfterStopLocRIBSendsNothing(t *testing.T) {
+	bp, server := locRIBTestPlugin(t)
+	bp.stopLocRIB()
+
+	bp.handleBestChange(oneBestChange(0))
+
+	if err := server.SetReadDeadline(time.Now().Add(50 * time.Millisecond)); err != nil {
+		t.Fatalf("SetReadDeadline: %v", err)
+	}
+	var buf [1]byte
+	n, err := server.Read(buf[:])
+	if n > 0 {
+		t.Fatalf("handleBestChange wrote %d byte(s) after stopLocRIB, want 0", n)
+	}
+	if err == nil {
+		t.Fatal("expected read timeout with no bytes written after stopLocRIB")
+	}
+}

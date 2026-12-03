@@ -56,6 +56,7 @@ type responder struct {
 	armed      map[netip.Prefix]*armedRecord
 	armedCount int
 	killed     bool
+	retired    bool
 	gen        int // responder-level monotonic timer generation (globally unique)
 	afterFunc  func(time.Duration, func()) stopper
 	m          *shapeMetrics
@@ -105,6 +106,9 @@ func (r *responder) onDetected(e *anomalyevent.AnomalyDetected) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.retired {
+		return
+	}
 
 	entity := e.Entity
 	if r.killed || r.cfg.Mode == ModeShadow {
@@ -144,6 +148,9 @@ func (r *responder) onOngoing(e *anomalyevent.AnomalyOngoing) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.retired {
+		return
+	}
 	if rec, ok := r.armed[e.Entity]; ok {
 		r.rearm(e.Entity, rec)
 	}
@@ -159,6 +166,9 @@ func (r *responder) onCleared(e *anomalyevent.AnomalyCleared) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.retired {
+		return
+	}
 	if _, ok := r.armed[e.Entity]; ok {
 		r.withdraw(e.Entity)
 	}
@@ -184,6 +194,9 @@ func (r *responder) rearm(entity netip.Prefix, rec *armedRecord) {
 func (r *responder) autoRevertFire(entity netip.Prefix, gen int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.retired {
+		return
+	}
 	rec, ok := r.armed[entity]
 	if !ok || rec.gen != gen {
 		return // stale timer
@@ -219,11 +232,14 @@ func (r *responder) killSwitch() {
 	logger().Warn("anomaly-shape: kill-switch engaged, all actions reverted, forced to shadow")
 }
 
-// Stop withdraws all owner tables at plugin shutdown / reconfigure. Caller must
-// not hold mu.
+// Stop withdraws all owner tables at plugin shutdown / reconfigure and marks
+// this responder retired under mu so a racing EventBus callback cannot clobber
+// the shared "anomaly-shape" firewall table after a successor takes ownership.
+// Caller must not hold mu.
 func (r *responder) Stop() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.retired = true
 	r.revertAll()
 }
 
