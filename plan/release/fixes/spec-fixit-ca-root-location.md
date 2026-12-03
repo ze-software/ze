@@ -2,13 +2,13 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Priority | P0 |
 | Subsystem | mgmt-security |
 | Release reason | A source change or recovery must preserve the trust anchor already distributed to plugins and managed clients. |
 | Scope | config |
 | Depends | - |
-| Phase | revised design, native judge record and owner approval pending |
+| Phase | design approved, implementation pending |
 | Handoff | - |
 | Updated | 2026-12-03 |
 
@@ -537,9 +537,9 @@ another config only when it can keep the same CA.
 
 ### Choices for Thomas
 
-The 2026-12-03 reply `ok` is taken as direction to preserve CA A during
-automatic downgrade recovery. Terminal approval of this revised design is
-pending.
+The approved design preserves the selected CA during automatic downgrade
+recovery. Thomas recorded his approval on 2026-12-03 with the words
+“I approve the revised CA root location design”.
 
 ## Implementation Steps
 
