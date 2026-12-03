@@ -59,6 +59,9 @@ type linkEventValue struct {
 	// stores the reference, so a caller MUST NOT write to the map after the
 	// push.
 	carrier map[string]bool
+	// interfaces is the read-only listing used during resync to find
+	// missing configured addresses.
+	interfaces []InterfaceInfo
 }
 
 // linkEventEntry is one drained key and the value it ended with.
@@ -195,10 +198,12 @@ func blockedLabel(key linkEventKey) string {
 	return "(unnamed)"
 }
 
-// pushResync queues a comparison of acted-on route metric state against live
-// carrier state. The caller MUST NOT write to carrier after the call.
-func (q *linkEventQueue) pushResync(carrier map[string]bool) {
-	q.push(linkEventKey{class: linkEventResync}, linkEventValue{carrier: carrier})
+// pushResync queues a comparison of route metrics and configured addressing
+// against the interface sample. The caller MUST NOT write to ifs after the call.
+func (q *linkEventQueue) pushResync(ifs []InterfaceInfo) {
+	q.push(linkEventKey{class: linkEventResync}, linkEventValue{
+		carrier: carrierFromInterfaces(ifs), interfaces: ifs,
+	})
 }
 
 // drain removes every pending entry and returns it in arrival order of the

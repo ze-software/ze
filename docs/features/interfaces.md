@@ -521,7 +521,9 @@ device appears, and a config is validated on machines that will never run it.
   `backend` leaf selects the backend (default: `kernel`). DHCP is a separate plugin
   (`ifacedhcp`) that uses the backend for address operations.
 - **Pure netlink API, no shell-outs.** The kernel backend uses `github.com/vishvananda/netlink`.
-- **Event-driven.** Monitor publishes to bus; consumers subscribe and react. No polling.
+- **Event-driven.** The monitor publishes to the bus, and consumers react to
+  those events. The rate tracker also samples interfaces for counters, route
+  metric recovery and missing configured IPv6 addresses.
 - **Per-family addresses.** Addresses live inside `ipv4 { address [...]; }` and
   `ipv6 { address [...]; }` containers within each unit, following the Junos/Nokia model.
 - **DAD-aware.** IPv6 addresses with `IFA_F_TENTATIVE` flag are held until DAD completes.

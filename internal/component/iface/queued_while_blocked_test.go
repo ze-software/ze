@@ -43,7 +43,7 @@ func TestEventsQueuedWhileTheWorkerIsBlockedAreCounted(t *testing.T) {
 
 	// A resync arriving in the same window counts too, under its own label:
 	// the question is what ARRIVED during the hold, not what survived it.
-	queue.pushResync(map[string]bool{"eth0": true})
+	queue.pushResync([]InterfaceInfo{{Name: "eth0", State: LinkStateUp}})
 	if got := counter.value(resyncBlockedLabel); got != 1 {
 		t.Errorf("a resync queued while blocked counted %v under %q, want 1", got, resyncBlockedLabel)
 	}

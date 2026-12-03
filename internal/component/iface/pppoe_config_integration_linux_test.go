@@ -42,15 +42,12 @@ interface {
 }
 `
 
-// startPPPoEConfig delivers operator config through the registered server runner.
+// startInterfaceConfig delivers operator config through the registered server runner.
 // The caller MUST enter userns first and keep its peer alive until cleanup.
 // Each caller runs in its own child process, isolating plugin-owned globals.
 // The returned server takes a reload through ReloadConfig.
-func startPPPoEConfig(t *testing.T, input string) *pluginserver.Server {
+func startInterfaceConfig(t *testing.T, input string) *pluginserver.Server {
 	t.Helper()
-	if _, _, observed := iface.PPPoEStartupCountsForTest(); observed {
-		t.Fatal("PPPoE startup observer already holds a delivery; use a fresh userns child")
-	}
 	loaded, err := config.LoadConfig(input, "", nil)
 	if err != nil {
 		t.Fatalf("load operator config: %v", err)
@@ -114,6 +111,15 @@ func startPPPoEConfig(t *testing.T, input string) *pluginserver.Server {
 	if proc.Registration() == nil {
 		t.Fatal("interface plugin did not complete registration")
 	}
+	return srv
+}
+
+func startPPPoEConfig(t *testing.T, input string) *pluginserver.Server {
+	t.Helper()
+	if _, _, observed := iface.PPPoEStartupCountsForTest(); observed {
+		t.Fatal("PPPoE startup observer already holds a delivery; use a fresh userns child")
+	}
+	srv := startInterfaceConfig(t, input)
 	parsed, active, observed := iface.PPPoEStartupCountsForTest()
 	if !observed {
 		t.Fatal("registered interface config delivery did not reach PPPoE reconciliation")

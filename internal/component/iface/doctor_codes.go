@@ -101,8 +101,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 	{
 		Code:        codeDoctorIfaceAddressAdd,
-		Title:       "Configured interface address could not be added during deferred reconcile",
-		Description: "While full interface reconciliation was deferred because the backend was still connecting, the additive fallback attempted to install a configured IP address and the backend refused it for a reason other than not being ready. The configured address is absent from the device until a later apply or reconciliation succeeds. Inspect the interface with `ze show interface name <interface> detail` and reapply the configuration with `ze request reload`.",
+		Title:       "Configured interface address could not be restored",
+		Description: "Interface reconciliation could not install a configured address. This can happen while the backend is still connecting or when Linux drops a configured IPv6 address during an administrative down/up cycle. The event names the interface, address and backend error. Inspect the interface with `ze show interface name <interface> detail`. Ze retries missing static IPv6 addresses while the device is up.",
 		Examples:    []string{exampleShowDoctor, exampleShowErrors, "ze show interface name eth0 detail", "ze show diagnostic " + codeDoctorIfaceAddressAdd},
 	},
 	{

@@ -537,6 +537,16 @@ func runEngine(conn net.Conn) int {
 	// second channel would add interleaving without adding freshness.
 	setDeviceOwnerReconcileTrigger(func() { nonBlockingNotify(registryReconcileCh) })
 	linkQueue.start(func(key linkEventKey, value linkEventValue) {
+		// The next sample retries if a config transaction is still writing
+		// the dataplane. Take operationMu before dhcpMu, as config apply does.
+		if key.class == linkEventResync && operationMu.TryLock() {
+			if len(operationJournals) == 0 {
+				if backend, err := RequireActiveBackend("kernel"); err == nil {
+					restoreStaticIPv6(activeCfg.Load(), backend, value.interfaces)
+				}
+			}
+			operationMu.Unlock()
+		}
 		// TryLock first, purely to observe. A failure means the worker is about
 		// to WAIT for a config commit, which holds dhcpMu across DHCP client
 		// stop and start, and that wait is the pressure that used to drop link
@@ -565,13 +575,15 @@ func runEngine(conn net.Conn) int {
 	// DHCP clients, and blocking the ticker would stall rate collection for
 	// the whole commit. It pushes instead, and the worker does the comparison.
 	collectSubID := SubscribeCollectNotify(func(ifs []InterfaceInfo) {
-		linkQueue.pushResync(carrierFromInterfaces(ifs))
+		linkQueue.pushResync(ifs)
 	})
 
 	// unsubscribers tracks event bus subscriptions for cleanup.
 	var unsubscribers []func()
 
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		operationMu.Lock()
+		defer operationMu.Unlock()
 		cfg, err := parseResolvedIfaceSections(sections)
 		if err != nil {
 			return fmt.Errorf("interface config: %w", err)
@@ -894,6 +906,8 @@ func runEngine(conn net.Conn) int {
 	}
 
 	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
+		operationMu.Lock()
+		defer operationMu.Unlock()
 		j, err := applyPendingConfig()
 		if err != nil {
 			return err
@@ -906,6 +920,8 @@ func runEngine(conn net.Conn) int {
 	})
 
 	p.OnConfigRollback(func(_ string) error {
+		operationMu.Lock()
+		defer operationMu.Unlock()
 		pendingCfg = nil
 		j := activeJournal
 		activeJournal = nil
@@ -924,6 +940,8 @@ func runEngine(conn net.Conn) int {
 	})
 
 	p.OnConfigOperationApply(func(input sdk.ConfigOperationApplyInput) (*sdk.ConfigOperationApplyOutput, error) {
+		operationMu.Lock()
+		defer operationMu.Unlock()
 		b := GetBackend()
 		if b == nil {
 			return nil, errInterfaceConfigApplyNoBackendLoaded
@@ -942,9 +960,7 @@ func runEngine(conn net.Conn) int {
 		if err != nil {
 			return nil, err
 		}
-		operationMu.Lock()
 		operationJournals[operationJournalKey(input.TransactionID, input.Operation.ID)] = j
-		operationMu.Unlock()
 		return &sdk.ConfigOperationApplyOutput{Status: "ok"}, nil
 	})
 
@@ -968,6 +984,8 @@ func runEngine(conn net.Conn) int {
 	})
 
 	p.OnConfigOperationCommit(func(input sdk.ConfigOperationCommitInput) error {
+		operationMu.Lock()
+		defer operationMu.Unlock()
 		if pendingCfg != nil {
 			activeCfg.Store(pendingCfg)
 			pendingCfg = nil

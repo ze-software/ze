@@ -140,6 +140,17 @@ two definitely contradict each other. A recorded state of "unknown" is not a
 contradiction: a DHCP lease sets it on every renewal, and repairing it would
 re-install the route the client has just installed.
 
+## Restoring configured IPv6 addresses
+
+Linux can remove IPv6 addresses when a device is taken administratively down.
+Once the device is back up, Ze uses the rate tracker's existing interface scan
+to find missing static IPv6 addresses on enabled units. The worker rechecks
+the device before adding the missing addresses and waits for any interface
+configuration transaction to finish. DHCPv6 and SLAAC still manage their own
+addresses. An administrative bounce needs no configuration reload.
+
+<!-- source: internal/component/iface/static_ipv6.go -- restoreStaticIPv6, restoreIPv6Prefixes -->
+
 ## The resolver fan-out discards the oldest, never the newest
 
 A second subscriber reads the same three events: the logical-name resolver. It
