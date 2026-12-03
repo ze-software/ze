@@ -12,7 +12,8 @@ stdin=ze-bgp:terminator=EOF_CONF
 environment {
 	gnmi {
 		enabled true
-		token s3cret-gnmi-token
+		auth-mode secret
+		secret s3cret-gnmi-token
 		tls {
 			cert mgmt-guard-gnmi.pem
 			key mgmt-guard-gnmi.key

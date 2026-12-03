@@ -39,13 +39,15 @@ func TestGNMISchemaRegistered(t *testing.T) {
 
 			gnmiChild = true
 
-			var hasEnabled, hasToken, hasTLS, hasServer bool
+			var hasEnabled, hasAuthMode, hasSecret, hasTLS, hasServer bool
 			for _, leaf := range child.Leaf {
 				switch leaf.Name {
 				case "enabled":
 					hasEnabled = true
-				case "token":
-					hasToken = true
+				case "auth-mode":
+					hasAuthMode = true
+				case "secret":
+					hasSecret = true
 				}
 			}
 			for _, sub := range child.Container {
@@ -60,7 +62,8 @@ func TestGNMISchemaRegistered(t *testing.T) {
 			}
 
 			assert.True(t, hasEnabled, "gnmi.enabled leaf should exist")
-			assert.True(t, hasToken, "gnmi.token leaf should exist")
+			assert.True(t, hasAuthMode, "gnmi.auth-mode leaf should exist")
+			assert.True(t, hasSecret, "gnmi.secret leaf should exist")
 			assert.True(t, hasTLS, "gnmi.tls container should exist")
 			assert.True(t, hasServer, "gnmi.server list should exist")
 			break
@@ -113,15 +116,16 @@ func TestGNMISchemaTokenSensitive(t *testing.T) {
 	require.True(t, held)
 	assert.Equal(t, "urn:ze:gnmi:conf", owner.Namespace)
 
-	token := gnmi.Child("token")
-	require.NotNil(t, token, "token leaf should exist")
+	secretLeaf := gnmi.Child("secret")
+	require.NotNil(t, secretLeaf, "secret leaf should exist")
+	assert.Nil(t, gnmi.Child("token"), "removed token leaf must not exist")
 
 	var hasSensitive bool
-	for _, ext := range token.Extensions {
+	for _, ext := range secretLeaf.Extensions {
 		if ext.Name.Module == "ze-extensions" && ext.Name.Local == "sensitive" {
 			hasSensitive = true
 			break
 		}
 	}
-	assert.True(t, hasSensitive, "token leaf should have ze:sensitive extension")
+	assert.True(t, hasSensitive, "secret leaf should have ze:sensitive extension")
 }

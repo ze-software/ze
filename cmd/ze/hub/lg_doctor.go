@@ -20,45 +20,60 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// The doctor codes of the looking-glass listeners. Each names one answer
-// lgListenerConfigFrom or planLGTransports can give that an operator has to
-// act on.
+// The doctor codes of the looking-glass listeners. Shared with
+// internal/component/config so start, reload, validate, and doctor emit one
+// code per verdict.
 const (
-	// codeDoctorLGListenUnreadable: ze.looking-glass.listen does not parse, so
-	// a start runs without the looking glass and a reload is refused.
-	codeDoctorLGListenUnreadable = "doctor-lg-listen-unreadable"
-	// codeDoctorLGTLSUnservable: an entry asks for TLS and there is no
-	// certificate to present, so a start leaves that entry down and serves the
-	// others, and a reload is refused.
-	codeDoctorLGTLSUnservable = "doctor-lg-tls-unservable"
-	// codeDoctorLGPlainHTTP: an entry left tls unset and serves plain HTTP
-	// for want of a certificate.
-	codeDoctorLGPlainHTTP = "doctor-lg-plain-http"
+	codeDoctorLGListenUnreadable = zeconfig.CodeDoctorLGListenUnreadable
+	codeDoctorLGTLSUnservable    = zeconfig.CodeDoctorLGTLSUnservable
+	codeDoctorLGPlainHTTP        = zeconfig.CodeDoctorLGPlainHTTP
 )
 
-// lgListenerDiagnostics reports what the looking-glass listeners of tree
-// serve on a daemon that has a database store when hasStore is set. It asks
-// the functions the start path and the reload path ask (lgListenerConfigFrom,
-// planLGEndpoints), so `ze doctor` cannot disagree with what ze does with the
-// same config. A config that starts no looking glass reports nothing.
-//
-// Every entry a start would leave down is reported, each with its own address.
-// The named certificate is taken as presentable here: a name the pki block
-// does not define is reported by the looking glass's own reference check
-// (internal/component/lg/doctor.go), which reads the pki block of the same
-// tree and names the entries that stay down for it.
+// lgListenerDiagnostics reports what the looking-glass listeners of tree serve
+// on a target whose self-signed store availability is hasStore.
 func lgListenerDiagnostics(tree *zeconfig.Tree, hasStore bool) []diagnostic.Diagnostic {
-	cfg, err := lgListenerConfigFrom(tree)
+	target := zeconfig.LGTargetCapability{Store: zeconfig.LGStoreAbsent}
+	if hasStore {
+		target.Store = zeconfig.LGStorePresent
+	}
+	return lgListenerDiagnosticsWithTarget(tree, target)
+}
+
+// lgListenerDiagnosticsWithTarget reports looking-glass auth-mode errors,
+// AC-21 credential plaintext exposure (config-lg-invalid), unservable TLS
+// entries (doctor-lg-tls-unservable), and permitted inherited HTTP fallbacks
+// (doctor-lg-plain-http) using the shared config verdict. A config that starts
+// no looking glass reports nothing.
+//
+// Named certificates are treated as presentable here: broken PKI references
+// remain owned by internal/component/lg/doctor.go (doctor-tls-reference) so no
+// certificate fault is reported twice.
+func lgListenerDiagnosticsWithTarget(tree *zeconfig.Tree, target zeconfig.LGTargetCapability) []diagnostic.Diagnostic {
+	eff, err := zeconfig.ResolveEffectiveLG(tree)
 	if err != nil {
 		return []diagnostic.Diagnostic{lgListenerDiagnostic(codeDoctorLGListenUnreadable, diagnostic.SeverityError, err)}
 	}
-	plan := planLGEndpoints(cfg.listeners, cfg.certName, nil, hasStore)
-	diags := make([]diagnostic.Diagnostic, 0, len(plan.unservable)+len(plan.downgraded))
-	for _, down := range plan.unservable {
-		diags = append(diags, lgListenerDiagnostic(codeDoctorLGTLSUnservable, diagnostic.SeverityError, down.problem))
+	if !eff.Active {
+		return nil
 	}
-	for _, addr := range plan.downgraded {
-		diags = append(diags, lgListenerDiagnostic(codeDoctorLGPlainHTTP, diagnostic.SeverityWarning, lgDowngradeWarning(addr)))
+
+	var diags []diagnostic.Diagnostic
+	for _, refusal := range eff.ModeRefusals() {
+		diags = append(diags, lgListenerDiagnostic(diagnostic.CodeConfigLGInvalid, diagnostic.SeverityError, refusal))
+	}
+
+	plan := zeconfig.PlanLGEndpoints(zeconfig.LGEndpointPlanInput{
+		AuthMode:    eff.AuthMode,
+		Servers:     eff.Servers,
+		CertName:    eff.Certificate,
+		CertProblem: nil,
+		Target:      target,
+	})
+	for _, down := range plan.Unservable {
+		diags = append(diags, lgListenerDiagnostic(down.Code, diagnostic.SeverityError, down.Problem))
+	}
+	for _, addr := range plan.Downgraded {
+		diags = append(diags, lgListenerDiagnostic(codeDoctorLGPlainHTTP, diagnostic.SeverityWarning, zeconfig.LGDowngradeWarning(addr)))
 	}
 	return diags
 }

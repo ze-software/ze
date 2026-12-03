@@ -52,17 +52,17 @@ func TestServeNonLoopbackRequiresAuthAndTLS(t *testing.T) {
 		},
 		{
 			name:    "non-loopback with token but without TLS",
-			cfg:     Config{ListenAddr: "0.0.0.0:0", Token: "s3cret"},
+			cfg:     Config{ListenAddr: "0.0.0.0:0", Secret: "s3cret"},
 			wantSub: "requires TLS",
 		},
 		{
 			name:    "wildcard port-only without TLS",
-			cfg:     Config{ListenAddr: ":0", Token: "s3cret"},
+			cfg:     Config{ListenAddr: ":0", Secret: "s3cret"},
 			wantSub: "requires TLS",
 		},
 		{
 			name:    "hostname localhost without TLS fails closed",
-			cfg:     Config{ListenAddr: "localhost:0", Token: "s3cret"},
+			cfg:     Config{ListenAddr: "localhost:0", Secret: "s3cret"},
 			wantSub: "requires TLS",
 		},
 	}
@@ -106,7 +106,7 @@ func TestServeNonLoopbackRequiresAuthAndTLS(t *testing.T) {
 	t.Run("non-loopback with token and TLS is allowed", func(t *testing.T) {
 		srv := NewServer(Config{
 			ListenAddr: "0.0.0.0:0",
-			Token:      "s3cret",
+			Secret:     "s3cret",
 			CertFile:   certFile,
 			KeyFile:    keyFile,
 		}, treeFunc(zeconfig.NewTree()), nil, yangloader.DefaultLoader, nil)
@@ -205,7 +205,7 @@ func TestAuthenticatedSetAndAuthFailuresEmitAudit(t *testing.T) {
 	})
 	srv := NewServer(Config{
 		ListenAddr:    "127.0.0.1:0",
-		Token:         "audit-s3cret",
+		Secret:        "audit-s3cret",
 		AuditRecorder: recorder,
 	}, treeFunc(zeconfig.NewTree()), sessions, yangloader.DefaultLoader, nil)
 	startTestServer(t, srv)
@@ -299,7 +299,7 @@ func TestNilAuditRecorderFailsSafely(t *testing.T) {
 	})
 	srv := NewServer(Config{
 		ListenAddr: "127.0.0.1:0",
-		Token:      "nil-audit-s3cret",
+		Secret:     "nil-audit-s3cret",
 	}, treeFunc(zeconfig.NewTree()), sessions, yangloader.DefaultLoader, nil)
 	startTestServer(t, srv)
 

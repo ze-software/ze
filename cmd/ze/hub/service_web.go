@@ -449,7 +449,10 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	tree := committedBaselineTree(store, configPath)
 
 	// Create editor manager for config editing via web.
-	var editorMgr *zeweb.EditorManager = zeweb.NewEditorManager(store, configPath, schema, configOwner.editorFactory(zeconfigcmd.ValidateContent), newEditSessionFactory()) //nolint:modernize,staticcheck // inferdecl/QF1011: Keep the concrete editor-owner type so the error inventory can prove Diff's operator-error result.
+	webValidate := func(candidate, path string) error {
+		return zeconfigcmd.ValidateContentWithContext(candidate, path, zeconfig.DaemonValidationContext(store != nil))
+	}
+	var editorMgr *zeweb.EditorManager = zeweb.NewEditorManager(store, configPath, schema, configOwner.editorFactory(webValidate), newEditSessionFactory()) //nolint:modernize,staticcheck // inferdecl/QF1011: Keep the concrete editor-owner type so the error inventory can prove Diff's operator-error result.
 	var broker *zeweb.EventBroker
 	managerOwned := true
 	defer func() {
@@ -551,7 +554,7 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	// Upload validates through the same validator as commit and reloads on
 	// success. Both are audit-logged.
 	downloadHandler := zeweb.HandleConfigDownload(editorMgr, recorder)
-	uploadHandler := zeweb.HandleConfigUpload(editorMgr, zeconfigcmd.ValidateContent, configPath, authorizer, recorder)
+	uploadHandler := zeweb.HandleConfigUpload(editorMgr, webValidate, configPath, authorizer, recorder)
 
 	// Diff handler: returns the diff modal HTML (open, with content).
 	diffHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -182,25 +182,34 @@ func TestBuildMCPFormData_SensitiveFields(t *testing.T) {
 }
 
 func TestBuildLookingGlassFormDataListsServerEntries(t *testing.T) {
-	// VALIDATES: the form has three fields, the enable switch, the server
-	// entries by name and the token, and each entry's tls leaf is edited on the
-	// entry.
-	// PREVENTS: the form losing the server list when the block-wide TLS toggle
-	// went away.
+	// VALIDATES: the form has four fields, the enable switch, the server
+	// entries by name, the auth-mode dropdown from the schema, and the secret,
+	// and each entry's tls leaf is edited on the entry.
+	// PREVENTS: the form losing the server list or drifting from the YANG leaves.
 	tree := config.NewTree()
 	env := tree.GetOrCreateContainer("environment")
 	lg := env.GetOrCreateContainer("looking-glass")
 	lg.Set("enabled", "true")
+	lg.Set("auth-mode", "open")
 	public := config.NewTree()
 	public.Set("port", "80")
 	public.Set("tls", "false")
 	lg.AddListEntry("server", "public", public)
 
-	form := buildLookingGlassFormData(tree)
+	schema, err := config.YANGSchema()
+	require.NoError(t, err, "the YANG schema must load")
+
+	form := buildLookingGlassFormData(tree, schema)
 	assert.Equal(t, "Looking Glass Configuration", form.Title)
-	require.Len(t, form.Fields, 3)
+	require.Len(t, form.Fields, 4)
 	assert.Equal(t, "true", form.Fields[0].Value)
 	assert.Equal(t, []string{"public"}, form.Fields[1].Items, "the server entries are listed by name")
+	assert.Equal(t, "auth-mode", form.Fields[2].Name)
+	assert.Equal(t, "open", form.Fields[2].Value)
+	assert.Equal(t, "dropdown", form.Fields[2].Type)
+	leaf := findLeafNode(schema, lgAuthModeLeaf.path, lgAuthModeLeaf.leaf)
+	require.NotNil(t, leaf, "the schema must declare environment/looking-glass/auth-mode")
+	assert.Equal(t, leaf.Enums, form.Fields[2].Options)
 }
 
 func TestBuildLookingGlassFormDataHasNoBlockWideTLS(t *testing.T) {
@@ -214,20 +223,20 @@ func TestBuildLookingGlassFormDataHasNoBlockWideTLS(t *testing.T) {
 	lg := env.GetOrCreateContainer("looking-glass")
 	lg.Set("enabled", "true")
 
-	form := buildLookingGlassFormData(tree)
-	require.Len(t, form.Fields, 3)
+	form := buildLookingGlassFormData(tree, nil)
+	require.Len(t, form.Fields, 4)
 	for _, field := range form.Fields {
 		assert.NotEqual(t, "tls", field.Name, "the block-wide tls field was removed with its leaf")
 	}
 }
 
-func TestBuildLookingGlassFormDataTokenIsSensitive(t *testing.T) {
-	// The token gates every looking-glass route, so the form must offer it and
-	// must not render it as readable text.
-	form := buildLookingGlassFormData(nil)
-	require.Len(t, form.Fields, 3)
-	assert.Equal(t, "token", form.Fields[2].Name)
-	assert.Equal(t, "password", form.Fields[2].Type)
+func TestBuildLookingGlassFormDataSecretIsSensitive(t *testing.T) {
+	// The secret gates every looking-glass route in secret mode, so the form
+	// must offer it and must not render it as readable text.
+	form := buildLookingGlassFormData(nil, nil)
+	require.Len(t, form.Fields, 4)
+	assert.Equal(t, "secret", form.Fields[3].Name)
+	assert.Equal(t, "password", form.Fields[3].Type)
 }
 
 func TestBuildAPIFormData(t *testing.T) {

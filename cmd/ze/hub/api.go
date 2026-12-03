@@ -33,8 +33,13 @@ var errServerNotReady = errors.New("server not ready")
 // one non-loopback rule exists across every management surface.
 
 func configValidationHook(configPath string) api.ConfigValidationHook {
+	return configValidationHookWithStore(true, configPath)
+}
+
+func configValidationHookWithStore(hasStore bool, configPath string) api.ConfigValidationHook {
+	vctx := zeconfig.DaemonValidationContext(hasStore)
 	return func(previous, candidate string) error {
-		if err := zeconfigcmd.ValidateContent(candidate, configPath); err != nil {
+		if err := zeconfigcmd.ValidateContentWithContext(candidate, configPath, vctx); err != nil {
 			return err
 		}
 		return zeconfig.VerifyPluginConfigContentTransition(previous, candidate)
@@ -57,7 +62,7 @@ func buildAPIShared(in *apiBuildInputs) *apiShared {
 		}
 		return ed, nil
 	})
-	sessions.SetValidationHook(configValidationHook(in.ConfigPath))
+	sessions.SetValidationHook(configValidationHookWithStore(in.Store != nil, in.ConfigPath))
 	sessions.SetCommitHook(in.ReloadHook)
 	sessions.SetConfirmWindow(daemonConfirmWindow.Load)
 	if ctx := in.Server.Context(); ctx != nil {

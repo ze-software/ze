@@ -16,7 +16,7 @@ func startTokenTestServer(t *testing.T, token string) (string, *http.Client) {
 	srv, err := NewLGServer(LGConfig{
 		ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
 		Dispatch:    mockDispatch(),
-		Token:       token,
+		Secret:      token,
 	})
 	if err != nil {
 		t.Fatalf("NewLGServer: %v", err)

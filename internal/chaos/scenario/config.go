@@ -76,6 +76,7 @@ func GenerateConfig(params ConfigParams) string {
 		if params.LGPort > 0 {
 			b.Str("    looking-glass {\n")
 			b.Str("        enabled true;\n")
+			b.Str("        auth-mode open;\n")
 			b.Str("        server main {\n")
 			b.Str("            ip 127.0.0.1;\n")
 			b.Str("            port ").Int(int64(params.LGPort)).Str(";\n")

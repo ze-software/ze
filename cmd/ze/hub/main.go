@@ -32,10 +32,12 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	commandregistry "github.com/ze-software/ze/internal/component/command/registry"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
+	zeconfigcmd "github.com/ze-software/ze/internal/component/config/cli"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	storagecli "github.com/ze-software/ze/internal/component/config/storage/cli"
 	"github.com/ze-software/ze/internal/component/config/system"
 	"github.com/ze-software/ze/internal/component/config/transaction"
+	"github.com/ze-software/ze/internal/component/doctor"
 	"github.com/ze-software/ze/internal/component/engine"
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/iface"
@@ -535,6 +537,10 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// The record of the services this start leaves down is this start's own
 	// (service_not_started.go).
 	resetServicesNotStarted()
+	restoreDoctorStore := doctor.SetDaemonStore(store)
+	defer restoreDoctorStore()
+	restoreValidateCtx := zeconfigcmd.SetDaemonValidationContext(store != nil)
+	defer restoreValidateCtx()
 	pm := pluginmgr.NewManager()
 	var caRoot *zepki.Root
 	var declarations []pluginserver.EarlyDeclaration
@@ -688,7 +694,9 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		return 1
 	}
 
+	excludedBlocks := make(map[string]bool, len(loadResult.ExcludedBlocks))
 	for _, excl := range loadResult.ExcludedBlocks {
+		excludedBlocks[excl.Path] = true
 		reportServiceNotStarted(slogutil.Logger("hub.config"), os.Stderr,
 			notStarted(excl.Service, blockUnservable(excl.Service, configBlockDisplay(excl.Path), configPath, excl.Cause)))
 	}
@@ -779,7 +787,6 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		webAddrs []string
 		mcpAddrs []string
 	)
-	lgToken := env.Get("ze.looking-glass.token")
 	// Names the PKI store entry the HTTPS listener serves. Env first; the config
 	// file fills it in below only when the environment left it blank, matching
 	// the precedence every other web setting uses.
@@ -935,33 +942,29 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		mcpCfg = mcpEffectiveSettings(mcpCfg, mcpTokenBase)
 		mcpToken = mcpCfg.Secret
 	}
-	// The looking-glass listeners and the certificate their TLS entries present.
-	// One function answers this for the startup path and the reload path, so a
-	// restart and a reload cannot bind different addresses, serve a different
-	// protocol on one of them, or present different certificates from one
-	// config (lg_transport.go). Each server entry chooses HTTPS or HTTP in its
-	// own tls leaf, and no environment variable does. The name is empty when
-	// every listener serves HTTP, because none presents a certificate.
-	//
-	// A looking glass whose addresses cannot be read (ze.looking-glass.listen
-	// does not parse) is not started, and ze runs: no service's configuration
-	// stops the daemon, because an operator who cannot reach it cannot correct
-	// it (docs/architecture/core-design.md, "Design decisions"). The empty
-	// config below describes no listener, so nothing builds a looking glass.
-	lgConfig, lgConfigErr := lgListenerConfigFrom(loadResult.Tree)
-	if lgConfigErr != nil {
-		reportLGNotStarted(slogutil.Logger("lg.server"), os.Stderr, lgConfigErr)
-		lgConfig = lgListenerConfig{}
-	}
-	lgCertificate := lgConfig.certName
-	// The token is a SETTING: it applies whenever the block exists, whatever
-	// said START. Gating it on `enabled` left an open looking glass when
-	// ze.looking-glass.enabled or ze.looking-glass.listen started the server.
-	if lgCfg, ok := zeconfig.ExtractLGSettings(loadResult.Tree); ok {
-		if lgToken == "" {
-			lgToken = lgCfg.Token
+	// The looking-glass listeners, effective auth-mode/secret, and certificate.
+	// An excluded environment/looking-glass block stays down even when an
+	// environment override asks for a listener; an env-only bad mode or secret
+	// is isolated here via reportServiceNotStarted without stopping ze.
+	var lgConfig lgListenerConfig
+	if !excludedBlocks["environment/looking-glass"] {
+		effLG, lgConfigErr := zeconfig.ResolveEffectiveLG(loadResult.Tree)
+		if lgConfigErr != nil {
+			reportLGNotStarted(slogutil.Logger("lg.server"), os.Stderr, lgConfigErr)
+		} else if effLG.Active {
+			if refusals := effLG.ModeRefusals(); len(refusals) > 0 {
+				reportServiceNotStarted(slogutil.Logger("lg.server"), os.Stderr, notStarted("looking glass", refusals[0]))
+			} else {
+				lgConfig = lgListenerConfig{
+					listeners: lgListenersOf(effLG.Servers),
+					certName:  effLG.Certificate,
+					authMode:  effLG.AuthMode,
+					secret:    effLG.Secret,
+				}
+			}
 		}
 	}
+	lgCertificate := lgConfig.certName
 	// The names of next-hop ranges are read whatever said START and whatever
 	// the `enabled` leaf says: a looking glass started by ze.looking-glass.enabled
 	// or ze.looking-glass.listen shows them too. The reader takes no `enabled`
@@ -1458,7 +1461,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	setIdentityStore(store)
 	startUpdateChecker(&sc)
 	defer stopBackend()
-	startArchiveScheduler(loadResult.Tree, configPath, store, apiServer)
+	startArchiveGeneration(loadResult.Tree, configPath, store, apiServer, data, loadResult.ExcludedBlocks)
 	defer stopArchiveScheduler()
 
 	// Without BGP, main owns the AAA bundle for every management surface. Build
@@ -1613,15 +1616,20 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		}
 		mcpAddrs = allowed
 	}
-	gnmiAllowed := true
-	if gnmiBuild != nil {
-		if decl, ok := gnmiMgmtListener(loadResult.Tree); ok {
-			allowed, down := filterMgmtListener(decl)
-			for _, d := range down {
-				reportServiceNotStarted(slogutil.Logger("hub.gnmi"), os.Stderr, d)
-			}
-			if len(allowed) == 0 {
+	gnmiAllowed := !excludedBlocks["environment/gnmi"]
+	if gnmiBuild != nil && gnmiAllowed {
+		if gnmiCfg, gnmiEnabled := zeconfig.ResolveGNMIConfig(loadResult.Tree); gnmiEnabled {
+			if modeRefusals := gnmiCfg.ModeRefusals(); len(modeRefusals) > 0 {
+				reportServiceNotStarted(slogutil.Logger("hub.gnmi"), os.Stderr, notStarted("gNMI server", modeRefusals[0]))
 				gnmiAllowed = false
+			} else if decl, ok := gnmiMgmtListener(loadResult.Tree); ok {
+				allowed, down := filterMgmtListener(decl)
+				for _, d := range down {
+					reportServiceNotStarted(slogutil.Logger("hub.gnmi"), os.Stderr, d)
+				}
+				if len(allowed) == 0 {
+					gnmiAllowed = false
+				}
 			}
 		}
 	}
@@ -1824,7 +1832,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		Dispatch:        webDispatch,
 		Streams:         zePlugin.CommandStreamHandlers{Dispatch: serverStreamDispatcher(apiServer), Admit: serverStreamAdmission(apiServer)},
 		LGListeners:     lgConfig.listeners,
-		LGToken:         lgToken,
+		LGAuthMode:      lgConfig.authMode,
+		LGSecret:        lgConfig.secret,
 		LGCertificate:   lgCertificate,
 		LGNextHopRanges: lgNextHopRanges,
 		WebEnabled:      webEnabled,

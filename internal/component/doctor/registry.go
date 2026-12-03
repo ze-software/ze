@@ -35,11 +35,13 @@ const (
 // registry types Tree as any so internal/core/diagnostic needs no config
 // import; the runner knows the concrete type and converts once, here.
 type doctorCheckContext struct {
-	Tree      *config.Tree
-	ConfigDir string
-	Plugins   []zeplugin.PluginConfig
-	Store     storage.Storage
-	Platform  *host.PlatformInfo
+	Tree                  *config.Tree
+	ConfigDir             string
+	Plugins               []zeplugin.PluginConfig
+	Store                 storage.Storage
+	TargetStore           diagnostic.TargetStoreCapability
+	TargetStoreInspectErr error
+	Platform              *host.PlatformInfo
 
 	// PluginCheckCodes is the runtime phase's view of the plugin checks
 	// answered beside it (diagnostic.DoctorCheckContext.PluginCheckCodes).
@@ -59,11 +61,13 @@ func runRegisteredChecks(phase doctorCheckPhase, ctx doctorCheckContext) []diagn
 	registered := diagnostic.DoctorChecksForPhase(phase)
 
 	exportedCtx := diagnostic.DoctorCheckContext{
-		Tree:      ctx.Tree,
-		ConfigDir: ctx.ConfigDir,
-		Plugins:   ctx.Plugins,
-		Store:     ctx.Store,
-		Platform:  ctx.Platform,
+		Tree:                  ctx.Tree,
+		ConfigDir:             ctx.ConfigDir,
+		Plugins:               ctx.Plugins,
+		Store:                 ctx.Store,
+		TargetStore:           ctx.TargetStore,
+		TargetStoreInspectErr: ctx.TargetStoreInspectErr,
+		Platform:              ctx.Platform,
 
 		PluginCheckCodes: ctx.PluginCheckCodes,
 	}

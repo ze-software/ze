@@ -18,7 +18,8 @@ environment {
 	looking-glass {
 		# No `enabled true`: ze.looking-glass.enabled above starts the server,
 		# and these settings say how it serves and where it binds.
-		token lg-env-started-token
+		auth-mode secret
+		secret lg-env-started-token
 		server main {
 			ip 127.0.0.1
 			port 18447

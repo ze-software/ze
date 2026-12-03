@@ -224,7 +224,7 @@ func newLGGoldenServer(t *testing.T, token string) *LGServer {
 	srv, err := NewLGServer(LGConfig{
 		ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
 		Dispatch:    mockDispatch(),
-		Token:       token,
+		Secret:      token,
 		Hostname:    "golden-lg.example.net",
 	})
 	if err != nil {

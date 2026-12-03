@@ -426,6 +426,10 @@ func (m *listenerMigrator) setDaemonStore(hasStore bool) {
 // serve is still refused. A migrator nobody told about the store has no
 // looking glass to judge for, and refuses nothing.
 func (m *listenerMigrator) checkLGTransport(cfg lgListenerConfig) error {
+	return m.checkLGTransportWithCertProblem(cfg, nil)
+}
+
+func (m *listenerMigrator) checkLGTransportWithCertProblem(cfg lgListenerConfig, certProblem error) error {
 	hasStore := false
 	switch {
 	case m.lgTransport != nil:
@@ -437,7 +441,7 @@ func (m *listenerMigrator) checkLGTransport(cfg lgListenerConfig) error {
 	case m.daemonStore == storeUnspecified:
 		return nil
 	}
-	_, err := planLGTransports(cfg.listeners, cfg.certName, hasStore)
+	_, err := planLGTransports(cfg.authMode, cfg.listeners, cfg.certName, certProblem, hasStore)
 	return err
 }
 
@@ -470,7 +474,7 @@ func (m *listenerMigrator) updateLGTransport(cfg lgListenerConfig) error {
 		return nil
 	}
 	certStore, _ := m.lgTransport.selfSignedSource()
-	plan, err := planLGTransports(cfg.listeners, cfg.certName, certStore != nil)
+	plan, err := planLGTransports(cfg.authMode, cfg.listeners, cfg.certName, lgCertificateProblem(cfg.certName), certStore != nil)
 	if err != nil {
 		return err
 	}
@@ -494,7 +498,7 @@ func (m *listenerMigrator) restoreLGTransport(cfg lgListenerConfig) error {
 		return nil
 	}
 	certStore, _ := m.lgTransport.selfSignedSource()
-	plan := planLGEndpoints(cfg.listeners, cfg.certName, lgCertificateProblem(cfg.certName), certStore != nil)
+	plan := planLGEndpoints(cfg.authMode, cfg.listeners, cfg.certName, lgCertificateProblem(cfg.certName), certStore != nil)
 	return m.applyLGPlan(plan, cfg.certName)
 }
 

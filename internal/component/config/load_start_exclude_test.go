@@ -50,6 +50,7 @@ func TestLoadConfigForStartExcludesInvalidServiceBlock(t *testing.T) {
 	}
 	looking-glass {
 		enabled true;
+		auth-mode open;
 	}
 }
 `
@@ -112,6 +113,7 @@ func TestLoadConfigForStartLongestMatchScoping(t *testing.T) {
 	const cfg = `environment {
 	looking-glass {
 		enabled true;
+		auth-mode open;
 		next-hop-range 192.0.2.0/24 {
 			name ams-ix;
 		}
@@ -301,6 +303,7 @@ func TestLoadConfigForStartAncestorSubsumesDescendantInSamePass(t *testing.T) {
 	const cfg = `environment {
 	looking-glass {
 		enabled true;
+		auth-mode open;
 		certificate missing-lg-cert;
 		next-hop-range 192.0.2.0/24 {
 			name ams-ix;

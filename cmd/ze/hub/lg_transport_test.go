@@ -4,6 +4,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"maps"
 	"slices"
@@ -14,6 +15,7 @@ import (
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	zepki "github.com/ze-software/ze/internal/component/pki"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/selfcert"
 )
@@ -76,7 +78,7 @@ func TestPlanLGTransports(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			plan, err := planLGTransports(tc.listeners, tc.certName, tc.hasStore)
+			plan, err := planLGTransports(zeconfig.LGAuthModeOpen, tc.listeners, tc.certName, nil, tc.hasStore)
 			require.NoError(t, err)
 			require.Equal(t, tc.want, plan.tlsByAddr())
 			require.Equal(t, tc.downgraded, plan.downgraded)
@@ -88,7 +90,7 @@ func TestPlanLGTransports(t *testing.T) {
 	}
 
 	t.Run("a written tls true with nothing to present is refused", func(t *testing.T) {
-		plan, err := planLGTransports([]lgListener{off, required}, "", false)
+		plan, err := planLGTransports(zeconfig.LGAuthModeOpen, []lgListener{off, required}, "", nil, false)
 		require.Error(t, err)
 		require.Empty(t, plan.bindings, "a refused config yields no plan")
 		for _, want := range []string{secure, "looking glass", "tls true", "self-signed", "ze init", "tls false", "certificate"} {
@@ -173,7 +175,7 @@ func TestUpdateLGTransportAppliesThePlan(t *testing.T) {
 		lm := &listenerMigrator{logger: slog.New(slog.NewTextHandler(&logged, nil))}
 		lm.setLGTransport(fake)
 
-		cfg := lgListenerConfig{listeners: []lgListener{{addr: fakeListenAddr, tls: zeconfig.LGServerTLSInherited}}}
+		cfg := lgListenerConfig{authMode: zeconfig.LGAuthModeOpen, listeners: []lgListener{{addr: fakeListenAddr, tls: zeconfig.LGServerTLSInherited}}}
 		require.NoError(t, lm.checkLGTransport(cfg))
 		require.NoError(t, lm.updateLGTransport(cfg))
 		require.Zero(t, fake.calls, "a looking glass with no TLS listener is handed no certificate")
@@ -188,7 +190,7 @@ func TestUpdateLGTransportAppliesThePlan(t *testing.T) {
 		lm := &listenerMigrator{}
 		lm.setLGTransport(fake)
 
-		cfg := lgListenerConfig{listeners: []lgListener{{addr: fakeListenAddr, tls: zeconfig.LGServerTLSRequired}}}
+		cfg := lgListenerConfig{authMode: zeconfig.LGAuthModeOpen, listeners: []lgListener{{addr: fakeListenAddr, tls: zeconfig.LGServerTLSRequired}}}
 		checkErr := lm.checkLGTransport(cfg)
 		require.Error(t, checkErr, "the reload gate refuses before anything is applied")
 		err := lm.updateLGTransport(cfg)
@@ -205,6 +207,7 @@ func TestUpdateLGTransportAppliesThePlan(t *testing.T) {
 		lm.setLGTransport(fake)
 
 		require.NoError(t, lm.updateLGTransport(lgListenerConfig{
+			authMode: zeconfig.LGAuthModeOpen,
 			listeners: []lgListener{
 				{addr: other, tls: zeconfig.LGServerTLSOff},
 				{addr: fakeListenAddr, tls: zeconfig.LGServerTLSInherited},
@@ -222,6 +225,7 @@ func TestUpdateLGTransportAppliesThePlan(t *testing.T) {
 		lm.setLGTransport(fake)
 
 		require.NoError(t, lm.updateLGTransport(lgListenerConfig{
+			authMode:  zeconfig.LGAuthModeOpen,
 			listeners: []lgListener{{addr: fakeListenAddr, tls: zeconfig.LGServerTLSOff}},
 			certName:  "typo-cert",
 		}))
@@ -234,7 +238,7 @@ func TestUpdateLGTransportAppliesThePlan(t *testing.T) {
 		lm := &listenerMigrator{}
 		lm.setLGTransport(fake)
 
-		require.NoError(t, lm.updateLGTransport(lgListenerConfig{certName: "lg-cert"}))
+		require.NoError(t, lm.updateLGTransport(lgListenerConfig{authMode: zeconfig.LGAuthModeOpen, certName: "lg-cert"}))
 		require.Zero(t, fake.calls, "no running listener presents a certificate")
 		require.Empty(t, fake.requestedTLS, "the running listeners keep their protocol")
 	})
@@ -306,7 +310,8 @@ func TestReloadBindsAnAddedHTTPEntryOnHTTP(t *testing.T) {
 
 	const public = "127.0.0.1:3080"
 	tree := map[string]any{"environment": map[string]any{"looking-glass": map[string]any{
-		"enabled": "true",
+		"enabled":   "true",
+		"auth-mode": "open",
 		"server": map[string]any{
 			"secure": map[string]any{"ip": "127.0.0.1", "port": "3443"},
 			"public": map[string]any{"ip": "127.0.0.1", "port": "3080", "tls": "false"},
@@ -333,4 +338,106 @@ func TestReloadBindsAnAddedHTTPEntryOnHTTP(t *testing.T) {
 		"the added `tls false` entry must be bound on plain HTTP")
 	require.Equal(t, []string{public, fakeListenAddr}, slices.Sorted(slices.Values(running.addrs)),
 		"the reload moves the looking glass onto both entries")
+}
+
+// VALIDATES: AC-21 / D-5 -- PlanLGEndpoints refuses non-loopback plaintext
+// (explicit tls false and inherited no-store fallback) in secret and user modes
+// with config-lg-invalid naming the address, permits loopback plaintext in all
+// modes, keeps named-cert failure fatal without self-signed or HTTP fallback,
+// preserves open-mode behavior, and reportLGServerDown logs the refusal's own
+// diagnostic code rather than hardcoding doctor-lg-tls-unservable.
+// PREVENTS: credentials crossing the wire in plaintext on non-loopback LG
+// endpoints, or AC-21 refusals being mislogged under certificate codes.
+func TestPlanLGEndpointsRefusesPlaintextInCredentialMode(t *testing.T) {
+	const (
+		lo4  = "127.0.0.1:8443"
+		lo6  = "[::1]:8443"
+		any4 = "0.0.0.0:8443"
+		any6 = "[::]:8443"
+		wan4 = "192.0.2.1:8443"
+	)
+
+	for _, mode := range []string{zeconfig.LGAuthModeSecret, zeconfig.LGAuthModeUser} {
+		t.Run(mode+"/explicit tls false off loopback refused while loopback serves", func(t *testing.T) {
+			listeners := []lgListener{
+				{addr: lo4, tls: zeconfig.LGServerTLSOff},
+				{addr: lo6, tls: zeconfig.LGServerTLSOff},
+				{addr: any4, tls: zeconfig.LGServerTLSOff},
+				{addr: any6, tls: zeconfig.LGServerTLSOff},
+				{addr: wan4, tls: zeconfig.LGServerTLSOff},
+			}
+			plan := planLGEndpoints(mode, listeners, "", nil, true)
+			require.Equal(t, []lgBinding{{addr: lo4, tls: false}, {addr: lo6, tls: false}}, plan.bindings)
+			require.Len(t, plan.unservable, 3)
+			for i, wantAddr := range []string{any4, any6, wan4} {
+				require.Equal(t, wantAddr, plan.unservable[i].addr)
+				require.Equal(t, diagnostic.CodeConfigLGInvalid, plan.unservable[i].code)
+				require.Contains(t, plan.unservable[i].problem.Error(), wantAddr)
+			}
+		})
+
+		t.Run(mode+"/inherited TLS without store refused off loopback while loopback falls back with warning", func(t *testing.T) {
+			listeners := []lgListener{
+				{addr: lo4, tls: zeconfig.LGServerTLSInherited},
+				{addr: any4, tls: zeconfig.LGServerTLSInherited},
+			}
+			plan := planLGEndpoints(mode, listeners, "", nil, false)
+			require.Equal(t, []lgBinding{{addr: lo4, tls: false}}, plan.bindings)
+			require.Equal(t, []string{lo4}, plan.downgraded)
+			require.Len(t, plan.unservable, 1)
+			require.Equal(t, any4, plan.unservable[0].addr)
+			require.Equal(t, diagnostic.CodeConfigLGInvalid, plan.unservable[0].code)
+			require.Contains(t, plan.unservable[0].problem.Error(), any4)
+		})
+
+		t.Run(mode+"/inherited TLS with store or usable named cert serves HTTPS off loopback", func(t *testing.T) {
+			listeners := []lgListener{{addr: any4, tls: zeconfig.LGServerTLSInherited}}
+			withStore := planLGEndpoints(mode, listeners, "", nil, true)
+			require.Empty(t, withStore.unservable)
+			require.Equal(t, []lgBinding{{addr: any4, tls: true}}, withStore.bindings)
+
+			withCert := planLGEndpoints(mode, listeners, "lg-cert", nil, false)
+			require.Empty(t, withCert.unservable)
+			require.Equal(t, []lgBinding{{addr: any4, tls: true}}, withCert.bindings)
+		})
+
+		t.Run(mode+"/unusable named cert never falls back to self-signed or HTTP", func(t *testing.T) {
+			certErr := errors.New("certificate broken-cert has no private key")
+			listeners := []lgListener{
+				{addr: lo4, tls: zeconfig.LGServerTLSInherited},
+				{addr: any4, tls: zeconfig.LGServerTLSInherited},
+			}
+			plan := planLGEndpoints(mode, listeners, "broken-cert", certErr, true)
+			require.Empty(t, plan.bindings)
+			require.Empty(t, plan.downgraded)
+			require.Len(t, plan.unservable, 2)
+			for _, down := range plan.unservable {
+				require.Equal(t, codeDoctorLGTLSUnservable, down.code)
+				require.ErrorIs(t, down.problem, certErr)
+			}
+		})
+	}
+
+	t.Run("open mode keeps plaintext and no-store HTTP downgrade off loopback", func(t *testing.T) {
+		listeners := []lgListener{
+			{addr: any4, tls: zeconfig.LGServerTLSOff},
+			{addr: wan4, tls: zeconfig.LGServerTLSInherited},
+		}
+		plan := planLGEndpoints(zeconfig.LGAuthModeOpen, listeners, "", nil, false)
+		require.Empty(t, plan.unservable)
+		require.Equal(t, []string{wan4}, plan.downgraded)
+		require.Equal(t, []lgBinding{{addr: any4, tls: false}, {addr: wan4, tls: false}}, plan.bindings)
+	})
+
+	t.Run("reportLGServerDown logs the refusal's own code", func(t *testing.T) {
+		var logged, console strings.Builder
+		log := slog.New(slog.NewTextHandler(&logged, nil))
+		plan := planLGEndpoints(zeconfig.LGAuthModeUser, []lgListener{{addr: any4, tls: zeconfig.LGServerTLSOff}}, "", nil, true)
+		require.Len(t, plan.unservable, 1)
+
+		reportLGServerDown(log, &console, plan.unservable[0])
+		require.Contains(t, logged.String(), "code="+diagnostic.CodeConfigLGInvalid)
+		require.NotContains(t, logged.String(), "code="+codeDoctorLGTLSUnservable)
+		require.Contains(t, console.String(), any4)
+	})
 }

@@ -2,8 +2,8 @@
   "note": "TestRFC8522WellKnownPrefixAndRejections isolates the well-known prefix in both polarities: positive GET /.well-known/looking-glass/v1/routers over TLS asserts StatusOK and jsendSuccess, and negative GET /looking-glass/v1/routers (recOutside) asserts StatusNotFound.",
   "requirement_sha": "a1974089924a4797",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "0334fa05fd374b74",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "0334fa05fd374b74"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "0e5e3c9d01875069",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "0e5e3c9d01875069"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "627d40edd72fb0dd",

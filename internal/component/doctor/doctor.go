@@ -22,6 +22,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
@@ -46,16 +47,97 @@ func Run(validated command.ValidatedArgs) int {
 	return command.PrintLocalAnswerWith(doctorPath, command.AnswerLocal(answerLocal, validated), renderDoctor)
 }
 
+type daemonStoreState struct {
+	store    storage.Storage
+	hasStore bool
+}
+
+var daemonStoreOverride atomic.Pointer[daemonStoreState]
+
+// SetDaemonStore publishes the running daemon's borrowed lifetime store for
+// `show doctor` (daemon route). Doctor reads active config from the borrowed
+// store (including storage.CreateMemory()) without closing it, and passes the
+// daemon's target self-signed storage capability separately from any explicit
+// file read handle. Returns a restore function for shutdown and tests.
+func SetDaemonStore(store storage.Storage) func() {
+	prev := daemonStoreOverride.Swap(&daemonStoreState{
+		store:    store,
+		hasStore: store != nil,
+	})
+	return func() {
+		daemonStoreOverride.Store(prev)
+	}
+}
+
 // runChecks runs the config phases over the configuration at configPath and
 // answers their findings, with the tree the post-config phase judged. The tree
 // is nil when that phase did not run: the configuration is missing, does not
-// parse, or the loader refused it, and a finding above says which. The daemon
-// route hands it to the runtime phase (Answer, RunRuntimeChecks), so a runtime
-// check agrees with a config-phase check that read the same saved file.
+// parse, or the loader refused it, and a finding above says which.
 func runChecks(configPath string) (diags []diagnostic.Diagnostic, judged *config.Tree) {
-	store, storeDiags := resolveStorageWithDiag(configPath)
+	return runChecksWithDaemon(configPath, false)
+}
+
+func runChecksWithDaemon(configPath string, useDaemonStore bool) (diags []diagnostic.Diagnostic, judged *config.Tree) {
+	var (
+		store       storage.Storage
+		closeStore  bool
+		storeDiags  []diagnostic.Diagnostic
+		targetStore diagnostic.TargetStoreCapability
+		targetErr   error
+	)
+
+	daemonState := daemonStoreOverride.Load()
+	if useDaemonStore && daemonState != nil {
+		if daemonState.hasStore {
+			targetStore = diagnostic.TargetStorePresent
+		} else {
+			targetStore = diagnostic.TargetStoreAbsent
+		}
+		if configPath == "" {
+			// Daemon's own active config: read from the borrowed store without
+			// closing it (supports both disk and memory stores).
+			store = daemonState.store
+			closeStore = false
+			if store == nil {
+				storeDiags = []diagnostic.Diagnostic{{
+					Code:     diagnostic.CodeDoctorStorageUnavailable,
+					Severity: diagnostic.SeverityWarning,
+					Message:  storage.ErrNoStore.Error(),
+					Path:     resolve.StoreDir(""),
+					Fix:      "ze init",
+				}}
+			}
+		} else {
+			// Explicit confined file on daemon route: retain the confined file
+			// read and disk inspection handle while preserving the daemon's own
+			// target capability separately.
+			store, storeDiags, _ = resolveStorageWithDiagErr(configPath)
+			closeStore = store != nil
+		}
+	} else {
+		var openErr error
+		store, storeDiags, openErr = resolveStorageWithDiagErr(configPath)
+		closeStore = store != nil
+		switch {
+		case configPath != "" && !cliio.IsStdin(configPath):
+			// Local explicit file models `ze start <file>`, where
+			// openExplicitStore opens or creates a store.
+			targetStore = diagnostic.TargetStorePresent
+		case store != nil:
+			targetStore = diagnostic.TargetStorePresent
+		case errors.Is(openErr, storage.ErrNoStore):
+			targetStore = diagnostic.TargetStoreAbsent
+		default:
+			targetStore = diagnostic.TargetStoreInspectError
+			targetErr = openErr
+		}
+	}
+
 	diags = append(diags, storeDiags...)
 	defer func() {
+		if !closeStore {
+			return
+		}
 		if store == nil {
 			return
 		}
@@ -71,7 +153,13 @@ func runChecks(configPath string) (diags []diagnostic.Diagnostic, judged *config
 
 	platform, platformDiags := resolveDoctorPlatform()
 	diags = append(diags, platformDiags...)
-	baseCtx := doctorCheckContext{Store: store, ConfigDir: resolve.StoreDir(configPath), Platform: platform}
+	baseCtx := doctorCheckContext{
+		Store:                 store,
+		TargetStore:           targetStore,
+		TargetStoreInspectErr: targetErr,
+		ConfigDir:             resolve.StoreDir(configPath),
+		Platform:              platform,
+	}
 	diags = append(diags, runDoctorChecks(doctorCheckPhasePreConfig, baseCtx)...)
 
 	configData, configName, err := loadDoctorConfig(store, configPath)
@@ -150,11 +238,13 @@ func runChecks(configPath string) (diags []diagnostic.Diagnostic, judged *config
 
 	tree := result.Tree
 	checkCtx := doctorCheckContext{
-		Tree:      tree,
-		ConfigDir: result.ConfigDir,
-		Plugins:   result.Plugins,
-		Store:     store,
-		Platform:  platform,
+		Tree:                  tree,
+		ConfigDir:             result.ConfigDir,
+		Plugins:               result.Plugins,
+		Store:                 store,
+		TargetStore:           targetStore,
+		TargetStoreInspectErr: targetErr,
+		Platform:              platform,
 	}
 
 	diags = append(diags, runDoctorChecks(doctorCheckPhasePostConfig, checkCtx)...)
@@ -183,9 +273,14 @@ func configRefusalParts(refusal error, configName string) (message, fix string) 
 }
 
 func resolveStorageWithDiag(configPath string) (storage.Storage, []diagnostic.Diagnostic) {
+	s, diags, _ := resolveStorageWithDiagErr(configPath)
+	return s, diags
+}
+
+func resolveStorageWithDiagErr(configPath string) (storage.Storage, []diagnostic.Diagnostic, error) {
 	s, err := storage.OpenReadOnly(resolve.StoreDir(configPath), resolve.StoreDir(configPath))
 	if err == nil {
-		return s, nil
+		return s, nil, nil
 	}
 	code := diagnostic.CodeDoctorStorageUnavailable
 	severity := diagnostic.SeverityError
@@ -198,7 +293,7 @@ func resolveStorageWithDiag(configPath string) (storage.Storage, []diagnostic.Di
 	return nil, []diagnostic.Diagnostic{{
 		Code: code, Severity: severity, Message: err.Error(),
 		Path: resolve.StoreDir(configPath),
-	}}
+	}}, err
 }
 
 // loadDoctorConfig returns the config bytes for the doctor check: from configPath

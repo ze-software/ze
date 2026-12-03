@@ -30,7 +30,8 @@ bus {
 environment {
 	gnmi {
 		enabled true;
-		token "secret";
+		auth-mode secret;
+		secret "secret";
 		tls { cert "gnmi-door.pem"; key "gnmi-door.key"; }
 		server main { ip 127.0.0.1; port $PORT2; }
 	}

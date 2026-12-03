@@ -577,7 +577,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 		ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
 		Dispatch:    rfc8522MockDispatch(nil),
 		Hostname:    testRFC8522Hostname,
-		Token:       "rfc8522-secret-token",
+		Secret:      "rfc8522-secret-token",
 	})
 	if err != nil {
 		t.Fatalf("NewLGServer with auth: %v", err)

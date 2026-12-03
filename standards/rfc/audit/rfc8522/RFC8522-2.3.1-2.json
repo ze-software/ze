@@ -1,11 +1,11 @@
 {
-  "note": "TestRFC8522JSendEnvelopeAndTiming asserts a non-null JSON data object via assertJSendKeys on recOK, recRouteOK, recRouters, and recDetails, and verifies performed_at, runtime, router, format, and a non-empty output line array inside data on recOK. {single-polarity} holds at source: every writeRFC8522Success caller in handler_rfc8522.go populates data via rfc8522BaseData.",
+  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts a non-null JSON data object via assertJSendKeys on recOK, recRouteOK, recRouters, and recDetails, and checks performed_at, runtime, router, format, and non-empty output line array inside data on recOK. {single-polarity} holds at source: every writeRFC8522Success caller in handler_rfc8522.go supplies a map built by rfc8522BaseData.",
   "requirement_sha": "89b9c95dc2120d03",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0e5e3c9d01875069"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "3807d199a2d3113e"
   },
   "verdict": "enforced"
 }

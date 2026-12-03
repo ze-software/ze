@@ -118,7 +118,7 @@ func (o *configMutationOwner) Upload(ctx context.Context, content []byte) error 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := zeconfigcmd.ValidateContent(string(content), runtime.path); err != nil {
+	if err := zeconfigcmd.ValidateContentWithContext(string(content), runtime.path, zeconfig.DaemonValidationContext(runtime.store != nil)); err != nil {
 		// Parser errors can contain the input line, including secrets. Keep them
 		// on the operator's local validation path, never in the SSH receipt.
 		return opererr.New("configuration upload failed validation", "The configuration was refused before publication; validate the source locally to inspect its errors", uploadValidationFix())

@@ -10,6 +10,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/cli/contract"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -167,6 +168,9 @@ func (m *EditorManager) CommitNow(username string) (string, error) {
 func (m *EditorManager) validateTransition(ed contract.Editor) (cli.ConfigValidationResult, error) {
 	m.validatorOnce.Do(func() {
 		m.validator, m.validatorErr = cli.NewConfigValidator()
+		if m.validator != nil {
+			m.validator.SetValidationContext(config.DaemonValidationContext(m.store != nil))
+		}
 	})
 	if m.validatorErr != nil {
 		return cli.ConfigValidationResult{}, m.validatorErr

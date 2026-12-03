@@ -55,25 +55,44 @@ func init() {
 	}
 	if err := diagnostic.RegisterDoctorCheck(diagnostic.DoctorCheck{
 		Name:         "lg-listener-protocol",
-		Phase:        diagnostic.DoctorPhasePostConfig,
+		Phase:        diagnostic.DoctorPhaseParsedConfig,
 		Order:        728,
 		Component:    "lg",
 		Dependencies: []string{"storage"},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
-		Codes:        []string{codeDoctorLGListenUnreadable, codeDoctorLGTLSUnservable, codeDoctorLGPlainHTTP},
-		Check:        checkLGListeners,
+		Codes: []string{
+			diagnostic.CodeConfigLGInvalid,
+			codeDoctorLGListenUnreadable,
+			codeDoctorLGTLSUnservable,
+			codeDoctorLGPlainHTTP,
+			diagnostic.CodeDoctorStorageUnavailable,
+		},
+		Check: checkLGListeners,
 	}); err != nil {
 		panic("BUG: hub: looking-glass listener doctor registration refused: " + err.Error())
 	}
 }
 
-// checkLGListeners is the doctor check: the post-config phase hands it the
-// parsed tree, and the store doctor opened, which is absent exactly when the
-// daemon would run without one.
+// checkLGListeners is the parsed-config doctor check: it runs ahead of strict
+// ReadConfig so an invalid looking-glass auth-mode or AC-21 credential
+// exposure is reported under config-lg-invalid rather than hidden behind a
+// loader refusal. Target self-signed capability is passed separately from the
+// config read handle.
 func checkLGListeners(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	tree, isTree := ctx.Tree.(*zeconfig.Tree)
 	if !isTree {
 		panic("BUG: hub: the looking-glass listener doctor check ran without a parsed config tree")
 	}
-	return lgListenerDiagnostics(tree, ctx.Store != nil)
+	target := zeconfig.LGTargetCapability{
+		Store:      ctx.TargetStore,
+		InspectErr: ctx.TargetStoreInspectErr,
+	}
+	if target.Store == zeconfig.LGStoreUnknown {
+		if ctx.Store != nil {
+			target.Store = zeconfig.LGStorePresent
+		} else {
+			target.Store = zeconfig.LGStoreAbsent
+		}
+	}
+	return lgListenerDiagnosticsWithTarget(tree, target)
 }

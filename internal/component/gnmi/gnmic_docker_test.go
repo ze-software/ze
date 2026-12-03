@@ -93,7 +93,7 @@ func TestGnmicInterop(t *testing.T) {
 	if err := os.WriteFile(keyFile, keyPEM, 0o600); err != nil {
 		t.Fatalf("write server key: %v", err)
 	}
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", Token: gnmicToken, CertFile: certFile, KeyFile: keyFile},
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: "secret", Secret: gnmicToken, CertFile: certFile, KeyFile: keyFile},
 		treeFunc(tree), sessions, yangloader.DefaultLoader, nil)
 	startTestServer(t, srv)
 	address := srv.Address()

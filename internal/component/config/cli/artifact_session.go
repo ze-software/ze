@@ -11,6 +11,7 @@ import (
 
 	editor "github.com/ze-software/ze/internal/component/cli"
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/artifact"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -57,7 +58,7 @@ func artifactSessionOperation(action string) artifactOperation {
 				if len(candidate) > artifact.TextBytesMax {
 					return errors.New("the candidate exceeds the 4 MiB artifact text limit")
 				}
-				return ValidateContent(candidate, name)
+				return ValidateContentWithContext(candidate, name, config.DetachedValidationContext())
 			})
 			switch action {
 			case "resume", configVerbDiff, "changes", configVerbHistory:

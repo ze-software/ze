@@ -8,15 +8,19 @@ module ze-lg-conf {
 
     description "Looking glass configuration for Ze";
 
+    revision 2026-12-02 {
+        description "Add auth-mode leaf, rename token leaf to secret, and update tls description";
+    }
+
     revision 2026-01-01 {
         description "Initial revision";
     }
 
     augment "/hub:environment" {
         container looking-glass {
-            description "The container holds the enable switch, the listen endpoints, each
-                         with its own tls leaf, the certificate, the bearer token and the
-                         named next-hop ranges.";
+            description "The container holds the enable switch, the authentication mode, the
+                         listen endpoints (each with its own tls leaf), the certificate, the
+                         shared secret and the named next-hop ranges.";
             ze:help "Looking glass HTTP server settings.";
 
             leaf enabled {
@@ -25,6 +29,22 @@ module ze-lg-conf {
                 description "The looking glass does not start while this leaf is false,
                              and false is the default.";
                 ze:help "Enable the looking glass.";
+            }
+
+            leaf auth-mode {
+                type enumeration {
+                    enum open {
+                        description "Public read-only access with no authentication.";
+                    }
+                    enum secret {
+                        description "Require Authorization: Bearer <secret> against the secret leaf. Non-loopback endpoints require TLS.";
+                    }
+                    enum user {
+                        description "Authenticate named AAA users via browser login form and session cookie or HTTP Basic. Non-loopback endpoints require TLS.";
+                    }
+                }
+                description "Authentication mode of the looking glass. Must be configured explicitly when the looking glass is enabled; there is no default. Environment variable: ze.looking-glass.auth-mode.";
+                ze:help "Authentication mode of the looking glass (open, secret, user; required when enabled).";
             }
 
             list server {
@@ -56,19 +76,22 @@ module ze-lg-conf {
                     type boolean;
                     default true;
                     description "The endpoint serves HTTPS while this leaf is true, which
-                                 is the default, and plain HTTP when it is false. What a
-                                 looking glass publishes is public, so plain HTTP is a
-                                 normal choice, on port 80 or behind a proxy. HTTPS
-                                 serves the certificate the certificate leaf names, or a
-                                 self-signed one kept in the database store. On a daemon
-                                 with no database store and no named certificate, an
-                                 endpoint that leaves this leaf unset serves HTTP with a
-                                 warning, and an endpoint that says true stays down at
-                                 start while the other entries serve, and is refused at
-                                 reload. The RFC 8522 API under
-                                 /.well-known/looking-glass/ answers on HTTPS endpoints
-                                 only. No environment variable sets this leaf.";
-                    ze:help "Serve HTTPS on this endpoint (default); false serves plain HTTP.";
+                                 is the default, and plain HTTP when it is false. In open
+                                 mode, plain HTTP is permitted on any address (on port 80
+                                 or behind a proxy), and on a daemon with no database
+                                 store and no named certificate an endpoint that leaves
+                                 this leaf unset serves HTTP with a warning while an
+                                 endpoint that says true stays down at start and is
+                                 refused at reload. In secret or user mode, non-loopback
+                                 endpoints require TLS (both explicit tls false and
+                                 no-store HTTP fallback are refused off loopback; loopback
+                                 plaintext remains allowed). HTTPS serves the certificate
+                                 the certificate leaf names, or a self-signed one kept in
+                                 the database store. The RFC 8522 API under
+                                 /.well-known/looking-glass/ answers on HTTP or HTTPS in
+                                 open mode, and on TLS only off loopback in secret or user
+                                 mode. No environment variable sets this leaf.";
+                    ze:help "Serve HTTPS on this endpoint (default); false serves plain HTTP where permitted.";
                 }
             }
 
@@ -98,16 +121,15 @@ module ze-lg-conf {
                     "PKI store certificate served on the looking-glass listener (ze.looking-glass.certificate).";
             }
 
-            leaf token {
+            leaf secret {
                 type string;
                 ze:sensitive;
-                description "Ze compares the token in constant time, with sha256 and
-                             subtle.ConstantTimeCompare. An empty token leaves the
-                             looking glass open, and that is the default: a looking
-                             glass is a public read-only surface.";
-
-                ze:help "Bearer token checked on every /api/ and /lg/ route (ze.looking-glass.token).";
-
+                description "Shared secret checked on every looking-glass route when
+                             auth-mode is secret. Ze compares the secret in constant time,
+                             with sha256 and subtle.ConstantTimeCompare. Must be non-empty
+                             when auth-mode is secret and unset when auth-mode is open or
+                             user. Environment variable: ze.looking-glass.secret.";
+                ze:help "Shared secret checked on every /api/, /lg/, and /.well-known/looking-glass/ route in secret mode (ze.looking-glass.secret).";
             }
 
             list next-hop-range {

@@ -2,8 +2,8 @@
   "note": "TestRFC8522MandatoryCommands proves both polarities: positive recRoute4, recRoute6, and recLookup assert StatusOK, jsendSuccess, and route prefix/gateway in rfc8522OutputText, while recMissing and recLookupMissing return jsendFail; negative badRoute rejects malformed address and protocol mismatch with StatusBadRequest and jsendError.",
   "requirement_sha": "5f70b5ae9969ba35",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "0334fa05fd374b74",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "0334fa05fd374b74"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "0e5e3c9d01875069",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "0e5e3c9d01875069"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "c8d2a301ba39ceae",

@@ -63,6 +63,7 @@ type Editor struct {
 	offlinePromotion  bool                                 // onReload promotes in the editor's own store; no daemon.
 	onArchive         archive.Notifier                     // Optional: called after successful save to archive config
 	preCommitValidate func(candidate string) error         // Optional: validate candidate config before writing
+	validationCtx     config.ValidationContext             // Target deployment context for validation (zero = detached)
 	showColumns       map[string]bool                      // In-memory show column preferences (sticky per session)
 	diffGutter        bool                                 // Whether diff gutter (+/-) markers are shown (default true)
 	draftSaved        bool                                 // True when changes have been persisted to draft (reset on new edits)
@@ -95,6 +96,23 @@ type Editor struct {
 	lastBackupStamp time.Time
 }
 
+// SetValidationContext records the target deployment context (daemon, local
+// file, or detached) that Model.validator uses for commit verify and commit.
+func (e *Editor) SetValidationContext(vctx config.ValidationContext) {
+	if e == nil {
+		return
+	}
+	e.validationCtx = vctx
+}
+
+// ValidationContext returns the target deployment context for this editor.
+func (e *Editor) ValidationContext() config.ValidationContext {
+	if e == nil {
+		return config.DetachedValidationContext()
+	}
+	return e.validationCtx
+}
+
 // BackupInfo describes a backup file.
 type BackupInfo struct {
 	Path      string
@@ -116,6 +134,7 @@ func NewLooseFileEditor(store storage.Storage, configPath string) (*Editor, erro
 		return nil, err
 	}
 	ed.looseFile = true
+	ed.validationCtx = config.LocalFileValidationContext()
 	_, err = os.Stat(configPath + ".edit")
 	ed.hasPendingEdit = err == nil
 	return ed, nil

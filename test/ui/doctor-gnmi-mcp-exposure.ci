@@ -15,6 +15,7 @@ tmpfs=exposed.conf:refused=config-mcp-invalid:terminator=EOF_CONF
 environment {
     gnmi {
         enabled true
+        auth-mode none
     }
     mcp {
         enabled true
@@ -32,7 +33,8 @@ tmpfs=token-no-tls.conf:refused=config-gnmi-invalid:terminator=EOF_TOKEN_CONF
 environment {
     gnmi {
         enabled true
-        token s3cret-token
+        auth-mode secret
+        secret s3cret-token
         server main {
             ip 0.0.0.0
             port 19339

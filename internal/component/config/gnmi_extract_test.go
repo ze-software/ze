@@ -5,15 +5,16 @@ import "testing"
 // gnmiBlockTree builds an environment.gnmi block. Pass enabled="" to omit the
 // leaf entirely, and host="" to omit the server list, which is the case the
 // 0.0.0.0:9339 default governs.
-func gnmiBlockTree(enabled, host, token string) *Tree {
+func gnmiBlockTree(enabled, host, secret string) *Tree {
 	tree := NewTree()
 	env := tree.GetOrCreateContainer("environment")
 	gnmi := env.GetOrCreateContainer("gnmi")
 	if enabled != "" {
 		gnmi.Set("enabled", enabled)
 	}
-	if token != "" {
-		gnmi.Set("token", token)
+	if secret != "" {
+		gnmi.Set("auth-mode", GNMIAuthModeSecret)
+		gnmi.Set("secret", secret)
 	}
 	if host != "" {
 		srv := NewTree()
@@ -51,8 +52,11 @@ func TestExtractGNMISettingsSurviveDisabledBlock(t *testing.T) {
 	if !ok {
 		t.Fatal("settings must be available for any gnmi block")
 	}
-	if cfg.Token != "gnmi-s3cret" {
-		t.Fatalf("token must survive: got %q", cfg.Token)
+	if cfg.Secret != "gnmi-s3cret" {
+		t.Fatalf("secret must survive: got %q", cfg.Secret)
+	}
+	if cfg.AuthMode != GNMIAuthModeSecret {
+		t.Fatalf("auth-mode must survive: got %q", cfg.AuthMode)
 	}
 	if cfg.TLS.Cert != "/etc/ze/gnmi.pem" || cfg.TLS.Key != "/etc/ze/gnmi.key" {
 		t.Fatalf("tls must survive: cert=%q key=%q", cfg.TLS.Cert, cfg.TLS.Key)
@@ -81,7 +85,7 @@ func TestExtractGNMIConfigStillGatesOnEnabled(t *testing.T) {
 	if !ok {
 		t.Fatal("enabled true must ask for a listener")
 	}
-	if cfg.Token != "tok" || len(cfg.Servers) != 1 {
-		t.Fatalf("enabled block must carry its own servers and token: %+v", cfg)
+	if cfg.Secret != "tok" || len(cfg.Servers) != 1 {
+		t.Fatalf("enabled block must carry its own servers and secret: %+v", cfg)
 	}
 }

@@ -60,7 +60,8 @@ func TestValidateFlagsGnmiExposure(t *testing.T) {
 const gnmiTokenNoTLSConfig = `environment {
 	gnmi {
 		enabled true
-		token s3cret-token
+		auth-mode secret
+		secret s3cret-token
 	}
 }`
 
@@ -68,7 +69,8 @@ const gnmiTokenNoTLSConfig = `environment {
 const gnmiTokenTLSConfig = `environment {
 	gnmi {
 		enabled true
-		token s3cret-token
+		auth-mode secret
+		secret s3cret-token
 		tls {
 			cert /etc/ze/gnmi.crt
 			key /etc/ze/gnmi.key

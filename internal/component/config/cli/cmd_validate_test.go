@@ -3,9 +3,11 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,8 +18,10 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -737,4 +741,177 @@ func TestValidateReadsCommandLinePlugins(t *testing.T) {
 	res = runValidation(content, configPath)
 	assert.True(t, res.Valid, "runValidation must accept file with empty --plugin record: %+v", res.Diagnostics)
 	require.NoError(t, ValidateContent(content, configPath))
+}
+
+// VALIDATES: AC-17, AC-21, AC-30 -- looking-glass target capability resolution
+// distinguishes local file launch (store creatable), local stdin launch (read-only
+// store probe without opening a writer), storage inspection failure, daemon
+// capability (including memory-backed daemons where filename is only a label),
+// and detached backup/artifact editing (explicit plaintext refused, inherited
+// TLS emits SeverityInfo outside warnings); also verifies removed `token` leaf
+// and `auth-mode token` are refused on both gNMI and LG with no alias.
+// PREVENTS: false-green validation on storeless stdin credential-mode LG,
+// false-red validation on local file or memory-backed daemons, or silently
+// accepting removed pre-rename `token` syntax.
+func TestLGValidationTargetCapability(t *testing.T) {
+	const inheritedUserLG = `environment {
+	looking-glass {
+		enabled true;
+		auth-mode user;
+		server main {
+			ip 0.0.0.0;
+			port 8443;
+		}
+	}
+}
+`
+	const explicitPlaintextUserLG = `environment {
+	looking-glass {
+		enabled true;
+		auth-mode user;
+		server main {
+			ip 0.0.0.0;
+			port 8443;
+			tls false;
+		}
+	}
+}
+`
+	const unsetModeLG = `environment {
+	looking-glass {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port 8443;
+		}
+	}
+}
+`
+
+	isolateConfigDir := func(t *testing.T) string {
+		t.Helper()
+		dir := t.TempDir()
+		orig := env.Get("ze.config.dir")
+		require.NoError(t, env.Set("ze.config.dir", dir))
+		t.Cleanup(func() { _ = env.Set("ze.config.dir", orig) })
+		return dir
+	}
+
+	t.Run("local named file with absent database is allowed", func(t *testing.T) {
+		dir := isolateConfigDir(t)
+		cfgPath := filepath.Join(dir, "site.conf")
+		res := runValidation(inheritedUserLG, cfgPath)
+		assert.True(t, res.Valid, "local named file models openExplicitStore: %+v", res.Diagnostics)
+		_, statErr := os.Stat(filepath.Join(dir, "database"))
+		assert.True(t, os.IsNotExist(statErr), "validation must never create a store directory")
+	})
+
+	t.Run("local stdin with absent database refuses non-loopback credential inherited TLS", func(t *testing.T) {
+		dir := isolateConfigDir(t)
+		res := runValidation(inheritedUserLG, "-")
+		assert.False(t, res.Valid, "stdin without a store must refuse non-loopback inherited credential mode")
+		found := false
+		for i := range res.Diagnostics {
+			if res.Diagnostics[i].Code == diagnostic.CodeConfigLGInvalid && strings.Contains(res.Diagnostics[i].Message, "0.0.0.0:8443") {
+				found = true
+			}
+		}
+		assert.True(t, found, "expected config-lg-invalid naming 0.0.0.0:8443, got %+v", res.Diagnostics)
+		_, statErr := os.Stat(filepath.Join(dir, "database"))
+		assert.True(t, os.IsNotExist(statErr), "stdin validation must never create a store directory")
+	})
+
+	t.Run("local stdin storage inspection error is reported as storage unavailable", func(t *testing.T) {
+		inspectErr := errors.New("permission denied inspecting store")
+		vctx := config.LocalStdinValidationContext(func() config.LGTargetCapability {
+			return config.LGTargetCapability{Store: config.LGStoreInspectError, InspectErr: inspectErr}
+		})
+		res := runValidationWithContext(inheritedUserLG, "-", vctx)
+		assert.False(t, res.Valid)
+		found := false
+		for i := range res.Diagnostics {
+			if res.Diagnostics[i].Code == diagnostic.CodeDoctorStorageUnavailable && strings.Contains(res.Diagnostics[i].Message, "0.0.0.0:8443") {
+				found = true
+			}
+		}
+		assert.True(t, found, "expected doctor-storage-unavailable naming 0.0.0.0:8443, got %+v", res.Diagnostics)
+	})
+
+	t.Run("daemon memory store allows inherited TLS even with stdin label", func(t *testing.T) {
+		memStore := storage.CreateMemory()
+		defer func() { _ = memStore.Close() }()
+		t.Cleanup(SetDaemonValidationContext(memStore != nil))
+
+		// validationBytesAnswer uses daemonOrDetachedValidationContext(); filename is a label only.
+		res := runValidationWithContext(inheritedUserLG, "-", daemonOrDetachedValidationContext())
+		assert.True(t, res.Valid, "memory-backed daemon can store self-signed TLS: %+v", res.Diagnostics)
+	})
+
+	t.Run("storeless daemon refuses inherited TLS even with file path label", func(t *testing.T) {
+		t.Cleanup(SetDaemonValidationContext(false))
+
+		res := runValidationWithContext(inheritedUserLG, "/etc/ze/site.conf", daemonOrDetachedValidationContext())
+		assert.False(t, res.Valid, "storeless daemon must refuse even when label looks like a file path")
+		found := false
+		for i := range res.Diagnostics {
+			if res.Diagnostics[i].Code == diagnostic.CodeConfigLGInvalid {
+				found = true
+			}
+		}
+		assert.True(t, found, "expected config-lg-invalid, got %+v", res.Diagnostics)
+	})
+
+	t.Run("detached backup/artifact context enforces static faults and emits info notice for target-dependent inherited TLS", func(t *testing.T) {
+		resBad := runValidationWithContext(explicitPlaintextUserLG, "backup.conf", config.DetachedValidationContext())
+		assert.False(t, resBad.Valid, "explicit tls false on non-loopback credential mode must fail even when detached")
+
+		resInherited := runValidationWithContext(inheritedUserLG, "backup.conf", config.DetachedValidationContext())
+		assert.True(t, resInherited.Valid, "detached inherited TLS must stay publishable: %+v", resInherited.Diagnostics)
+		var infoCount, warnCount int
+		for i := range resInherited.Diagnostics {
+			switch resInherited.Diagnostics[i].Severity {
+			case diagnostic.SeverityInfo:
+				if strings.Contains(resInherited.Diagnostics[i].Message, "0.0.0.0:8443") {
+					infoCount++
+				}
+			case diagnostic.SeverityWarning:
+				warnCount++
+			}
+		}
+		assert.Equal(t, 1, infoCount, "detached inherited TLS must emit one SeverityInfo notice naming the address")
+		assert.Equal(t, 0, warnCount, "detached notice must not become a force-gated warning")
+		require.NoError(t, ValidateContent(inheritedUserLG, "backup.conf"))
+	})
+
+	t.Run("unset LG auth-mode preserves config-lg-invalid without duplicating", func(t *testing.T) {
+		res := runValidationWithContext(unsetModeLG, "site.conf", config.LocalFileValidationContext())
+		assert.False(t, res.Valid)
+		var count int
+		for i := range res.Diagnostics {
+			assert.NotEqual(t, "config-validator-unavailable", res.Diagnostics[i].Code,
+				"typed scoped LG validation refusal must not collapse to config-validator-unavailable")
+			if res.Diagnostics[i].Code == diagnostic.CodeConfigLGInvalid {
+				count++
+			}
+		}
+		assert.Equal(t, 1, count, "unset LG auth-mode must produce one config-lg-invalid diagnostic, got %+v", res.Diagnostics)
+	})
+
+	t.Run("removed token leaf and auth-mode token are refused with no alias (AC-30)", func(t *testing.T) {
+		cases := []struct {
+			name string
+			cfg  string
+		}{
+			{"gnmi token leaf", "environment { gnmi { enabled true; token old-secret; server main { ip 127.0.0.1; port 9339; } } }"},
+			{"gnmi auth-mode token", "environment { gnmi { enabled true; auth-mode token; secret s; server main { ip 127.0.0.1; port 9339; } } }"},
+			{"lg token leaf", "environment { looking-glass { enabled true; auth-mode secret; token old-secret; server main { ip 127.0.0.1; port 8443; } } }"},
+			{"lg auth-mode token", "environment { looking-glass { enabled true; auth-mode token; secret s; server main { ip 127.0.0.1; port 8443; } } }"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				res := runValidationWithContext(tc.cfg, "test.conf", config.LocalFileValidationContext())
+				assert.False(t, res.Valid, "%s must be refused by YANG validation", tc.name)
+			})
+		}
+	})
 }

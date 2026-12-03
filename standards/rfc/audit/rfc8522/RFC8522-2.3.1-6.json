@@ -1,13 +1,13 @@
 {
-  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts exact HTTP 200 on recOK, recRouteOK, recSlow, recBoundary, recFail, and recMiss. Negative: error responses assert exact non-200 codes (400 client error, 401 unauthorized, 500 marshal failure, 502 router error, 504 timeout).",
+  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts exact HTTP 200 on recOK, recRouteOK, recSlow, recBoundary, recFail, and recMiss. Negative: error paths assert exact non-200 HTTP codes (400 client error, 401 unauthorized, 500 marshal failure, 502 router error, 504 timeout).",
   "requirement_sha": "2e6f455c6152ae4a",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "0334fa05fd374b74"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0e5e3c9d01875069",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "0e5e3c9d01875069"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "ed59b03e1dd2e7b6"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "3807d199a2d3113e",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "3807d199a2d3113e"
   },
   "verdict": "enforced"
 }

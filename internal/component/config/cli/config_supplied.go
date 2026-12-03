@@ -102,8 +102,12 @@ func suppliedDump(args command.ValidatedArgs, data []byte, _ string) command.Loc
 	return command.LocalAnswer{Payload: result.dumpMap, Diagnostic: diag.String()}
 }
 
-func suppliedValidation(_ command.ValidatedArgs, data []byte, name string) command.LocalAnswer {
-	return validationBytesAnswer(data, name)
+func suppliedValidation(args command.ValidatedArgs, data []byte, name string) command.LocalAnswer {
+	vctx := config.DetachedValidationContext()
+	if !args.Route().CallerLocal() {
+		vctx = daemonOrDetachedValidationContext()
+	}
+	return validationBytesAnswerWithContext(data, name, vctx)
 }
 
 func suppliedFmt(args command.ValidatedArgs, data []byte, name string) command.LocalAnswer {

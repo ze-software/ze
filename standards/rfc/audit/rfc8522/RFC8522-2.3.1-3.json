@@ -1,11 +1,11 @@
 {
-  "note": "TestRFC8522JSendEnvelopeAndTiming pins time.Local to TEST+02 so dropping .UTC() fails assertRequiredDataFields' Z-suffix check, verifies RFC 3339 parsing and execution-window bounds across success, fail, and engine-error responses, and uses boundarySrv (sleeping past a UTC second boundary inside dispatch) to assert data.performed_at is not before finishBoundary, rejecting start-time stamps. {single-polarity} holds at source: rfc8522BaseData unconditionally formats time.Now().UTC() as RFC3339 at completion.",
+  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming pins time.Local to TEST+02 so omitting .UTC() fails assertRequiredDataFields' Z-suffix check, parses performed_at as RFC3339 within [before, after], and uses boundarySrv (sleeping past a UTC second boundary inside dispatch) to assert performed_at is not before finishBoundary, rejecting start-time stamps. {single-polarity} holds at source: rfc8522BaseData unconditionally formats time.Now().UTC() as RFC3339 at completion.",
   "requirement_sha": "270dcaff7399a43f",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0e5e3c9d01875069"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "3807d199a2d3113e"
   },
   "verdict": "enforced"
 }

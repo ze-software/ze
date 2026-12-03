@@ -185,6 +185,7 @@ func lgTLSDefaultOn09(ctx context.Context, _ []string) error {
 	defaultConfig := fmt.Sprintf(`environment {
 	looking-glass {
 		enabled true
+		auth-mode open
 		server main {
 			ip 127.0.0.1;
 			port %d;
@@ -195,6 +196,7 @@ func lgTLSDefaultOn09(ctx context.Context, _ []string) error {
 	plaintextConfig := fmt.Sprintf(`environment {
 	looking-glass {
 		enabled true
+		auth-mode open
 		server main {
 			ip 127.0.0.1;
 			port %d;
@@ -316,7 +318,8 @@ func lgTokenGate09(ctx context.Context, _ []string) error {
 	config := fmt.Sprintf(`environment {
 	looking-glass {
 		enabled true
-		token lg-s3cret-token
+		auth-mode secret
+		secret lg-s3cret-token
 		server main {
 			ip 127.0.0.1;
 			port %d;

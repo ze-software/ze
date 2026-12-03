@@ -117,7 +117,7 @@ func (e lgTransportEntry) protocol() string {
 func lgTransportConfig(chain *lgPKIChain, entries []lgTransportEntry) string {
 	var tb textbuf.Buffer
 	writeLGPKIStore(&tb, chain, []string{lgTransportStoreName})
-	tb.Str("\nenvironment {\n\tlooking-glass {\n\t\tenabled true\n")
+	tb.Str("\nenvironment {\n\tlooking-glass {\n\t\tenabled true\n\t\tauth-mode open\n")
 	tb.Str("\t\tcertificate ").Str(lgTransportStoreName).Byte('\n')
 	for _, entry := range entries {
 		tb.Str("\t\tserver ").Str(entry.name).Str(" {\n\t\t\tip ").Str(lgTransportHost)

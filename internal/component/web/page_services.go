@@ -453,9 +453,27 @@ func handleMCPPage(renderer *Renderer, viewTree *config.Tree, schema *config.Sch
 
 // --- Services > Looking Glass ---
 
+// lgAuthModeLeaf is the leaf whose enumeration the LG auth-mode dropdown offers.
+var lgAuthModeLeaf = struct {
+	path []string
+	leaf string
+}{path: []string{"environment", "looking-glass"}, leaf: "auth-mode"}
+
+// lgAuthModes answers the auth modes the schema declares for the looking-glass form.
+func lgAuthModes(schema *config.Schema) []string {
+	if schema == nil {
+		return nil
+	}
+	leaf := findLeafNode(schema, lgAuthModeLeaf.path, lgAuthModeLeaf.leaf)
+	if leaf == nil {
+		return nil
+	}
+	return leaf.Enums
+}
+
 // buildLookingGlassFormData constructs a WorkbenchFormData for the LG config.
 // Fields match environment/looking-glass in ze-lg-conf.yang.
-func buildLookingGlassFormData(tree *config.Tree) WorkbenchFormData {
+func buildLookingGlassFormData(tree *config.Tree, schema *config.Schema) WorkbenchFormData {
 	return WorkbenchFormData{
 		Title: "Looking Glass Configuration",
 		Fields: []WorkbenchFormField{
@@ -474,11 +492,19 @@ func buildLookingGlassFormData(tree *config.Tree) WorkbenchFormData {
 				Description: "Looking glass listen endpoints. Each entry serves HTTPS unless it says tls false",
 			},
 			{
-				Name:        wbFormTokenField,
-				Label:       labelBearerToken,
+				Name:        "auth-mode",
+				Label:       "Auth Mode",
+				Type:        "dropdown",
+				Value:       getConfigValue(tree, "environment/looking-glass/auth-mode"),
+				Options:     lgAuthModes(schema),
+				Description: "Authentication mode (open, secret, or user; required when enabled)",
+			},
+			{
+				Name:        "secret",
+				Label:       "Secret",
 				Type:        wbFormPasswordType,
-				Value:       getConfigValue(tree, "environment/looking-glass/token"),
-				Description: "Bearer token gating every route (sensitive). Empty leaves the looking glass open",
+				Value:       getConfigValue(tree, "environment/looking-glass/secret"),
+				Description: "Shared secret for auth-mode=secret (sensitive)",
 			},
 		},
 		SaveURL:    "/config/form/environment/looking-glass/",
@@ -487,8 +513,8 @@ func buildLookingGlassFormData(tree *config.Tree) WorkbenchFormData {
 }
 
 // handleLookingGlassPage renders the Looking Glass service configuration form.
-func handleLookingGlassPage(renderer *Renderer, viewTree *config.Tree) template.HTML {
-	formData := buildLookingGlassFormData(viewTree)
+func handleLookingGlassPage(renderer *Renderer, viewTree *config.Tree, schema *config.Schema) template.HTML {
+	formData := buildLookingGlassFormData(viewTree, schema)
 	return renderer.renderComponent("workbench_form", workbenchForm(formData))
 }
 

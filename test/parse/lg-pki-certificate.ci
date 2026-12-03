@@ -23,6 +23,7 @@ pki {
 environment {
 	looking-glass {
 		enabled true
+		auth-mode open
 		certificate public-lg
 	}
 }

@@ -59,14 +59,15 @@ func LookupServer() *Server {
 
 // Config holds gNMI server configuration.
 //
-// Non-loopback listeners MUST configure both Token and TLS (CertFile and
-// KeyFile). Loopback listeners (127.0.0.0/8, ::1) may omit TLS and Token; when
-// Token is empty, the server is read-only and refuses Set with PermissionDenied.
-// Naming either CertFile or KeyFile asks for TLS, and Serve then serves TLS or
-// nothing: it never falls back to clear text (tls.go).
+// Non-loopback listeners MUST configure an authenticating mode (user or secret)
+// and TLS (CertFile and KeyFile). Loopback listeners (127.0.0.0/8, ::1) may
+// omit TLS (D-5) and may run auth-mode none (read-only). Naming either CertFile
+// or KeyFile asks for TLS, and Serve then serves TLS or nothing: it never falls
+// back to clear text (tls.go).
 type Config struct {
 	ListenAddr    string
-	Token         string
+	AuthMode      string
+	Secret        string
 	CertFile      string
 	KeyFile       string
 	AuditRecorder audit.Recorder
@@ -84,13 +85,17 @@ func (c *Config) tlsNamed() bool {
 
 // checkGNMIListenAddr enforces defense-in-depth on non-loopback gNMI listeners
 // with the one rule the boot guard, `ze config validate` and `ze doctor` apply
-// (zeconfig.GNMIExposure): every non-loopback listener MUST gate requests with
-// Token and encrypt the transport with TLS, so credentials and configuration
-// never cross the network in clear text. Naming one TLS file counts as asking
-// for TLS here: loadTLSCredentials then refuses the half pair with its own
-// message, so Serve never falls back to clear text.
+// (zeconfig.GNMIExposure): every non-loopback listener MUST authenticate and
+// encrypt the transport with TLS, so credentials and configuration never cross
+// the network in clear text. Naming one TLS file counts as asking for TLS here:
+// loadTLSCredentials then refuses the half pair with its own message, so Serve
+// never falls back to clear text.
 func checkGNMIListenAddr(cfg Config) error {
-	refusals := zeconfig.GNMIExposure([]string{cfg.ListenAddr}, cfg.Token != "", cfg.tlsNamed()).Refusals()
+	authenticated := cfg.Secret != ""
+	if cfg.AuthMode != "" {
+		authenticated = zeconfig.GNMIAuthModeAuthenticates(cfg.AuthMode)
+	}
+	refusals := zeconfig.GNMIExposure([]string{cfg.ListenAddr}, authenticated, cfg.tlsNamed()).Refusals()
 	if len(refusals) == 0 {
 		return nil
 	}
@@ -145,7 +150,8 @@ type ServerStatus struct {
 	plugin.DataMarker
 	Enabled       bool   `json:"enabled"`
 	ListenAddress string `json:"listen-address"`
-	TokenSet      bool   `json:"token-set"`
+	AuthMode      string `json:"auth-mode,omitempty"`
+	SecretSet     bool   `json:"secret-set"`
 	TLSConfigured bool   `json:"tls-configured"`
 	Subscribers   int    `json:"subscribers"`
 }
@@ -155,7 +161,8 @@ func (s *Server) Status() ServerStatus {
 	st := ServerStatus{
 		Enabled:       true,
 		ListenAddress: s.Address(),
-		TokenSet:      s.config.Token != "",
+		AuthMode:      s.config.AuthMode,
+		SecretSet:     s.config.Secret != "",
 		TLSConfigured: s.config.tlsNamed(), // Serve refuses to listen on material it cannot load
 	}
 	if s.notifier != nil {
@@ -210,7 +217,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	// any chain, so a separate option would leave auth unguarded.
 	unary := []grpc.UnaryServerInterceptor{s.containUnaryPanic}
 	stream := []grpc.StreamServerInterceptor{s.containStreamPanic}
-	if s.config.Token != "" {
+	if s.config.Secret != "" {
 		unary = append(unary, s.authUnaryInterceptor)
 		stream = append(stream, s.authStreamInterceptor)
 	}
@@ -350,7 +357,7 @@ func gnmiAuthRefusal(problem string) error {
 }
 
 func (s *Server) checkAuth(ctx context.Context) error {
-	if s.config.Token == "" {
+	if s.config.Secret == "" {
 		return nil
 	}
 	md, ok := metadata.FromIncomingContext(ctx)
@@ -373,7 +380,7 @@ func (s *Server) checkAuth(ctx context.Context) error {
 		return gnmiAuthRefusal("invalid authorization format: expected 'Bearer <token>'")
 	}
 	got := sha256.Sum256([]byte(vals[0][len(prefix):]))
-	want := sha256.Sum256([]byte(s.config.Token))
+	want := sha256.Sum256([]byte(s.config.Secret))
 	if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
 		s.recordAuthFailure(ctx)
 		return gnmiAuthRefusal("invalid token: the bearer token does not match this server's token")

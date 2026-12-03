@@ -106,6 +106,7 @@ func lgFreeAddr(t *testing.T) string {
 // runs, at the address it is bound to, with the given tls leaf and name.
 func lgOneListener(lm *listenerMigrator, entryTLS zeconfig.LGServerTLS, certName string) lgListenerConfig {
 	return lgListenerConfig{
+		authMode:  zeconfig.LGAuthModeOpen,
 		listeners: []lgListener{{addr: lm.lg.Addresses()[0], tls: entryTLS}},
 		certName:  certName,
 	}
@@ -120,7 +121,8 @@ func TestBuildLGServiceServesHTTPAndHTTPSAtOnce(t *testing.T) {
 	loadLGPKIStore(t)
 
 	svc, err := buildLGService(&serviceDeps{
-		Dispatch: lgTestDispatch(),
+		Dispatch:   lgTestDispatch(),
+		LGAuthMode: zeconfig.LGAuthModeOpen,
 		LGListeners: []lgListener{
 			{addr: "127.0.0.1:0", tls: zeconfig.LGServerTLSOff},
 			{addr: "127.0.0.1:0", tls: zeconfig.LGServerTLSRequired},
@@ -316,7 +318,7 @@ func TestReloadAddsHTTPEntry(t *testing.T) {
 		maps.Copy(out, leaves)
 		return out
 	}
-	tree := lgEntriesTree(map[string]any{"enabled": "true", "certificate": "lg-cert"}, map[string]any{
+	tree := lgEntriesTree(map[string]any{"enabled": "true", "auth-mode": "open", "certificate": "lg-cert"}, map[string]any{
 		"secure": entry(secure, map[string]any{"tls": "true"}),
 		"public": entry(public, map[string]any{"tls": "false"}),
 	})

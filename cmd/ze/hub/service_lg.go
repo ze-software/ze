@@ -102,7 +102,7 @@ func startLGService(deps *serviceDeps, log *slog.Logger, console io.Writer) (Ser
 	// leaves every entry that asks for TLS down. A reload decides with the same
 	// function, and refuses what a start leaves down (listener_migrate.go,
 	// checkLGTransport).
-	plan := planLGEndpoints(deps.LGListeners, deps.LGCertificate, lgCertificateProblem(deps.LGCertificate), certStore != nil)
+	plan := planLGEndpoints(deps.LGAuthMode, deps.LGListeners, deps.LGCertificate, lgCertificateProblem(deps.LGCertificate), certStore != nil)
 	var down []error
 	for _, unservable := range plan.unservable {
 		reportLGServerDown(log, console, unservable)
@@ -123,7 +123,8 @@ func startLGService(deps *serviceDeps, log *slog.Logger, console io.Writer) (Ser
 
 	cfg := lg.LGConfig{
 		ListenAddrs: listen,
-		Token:       deps.LGToken,
+		AuthMode:    deps.LGAuthMode,
+		Secret:      deps.LGSecret,
 		// The names an operator gave to next-hop ranges. A reload replaces
 		// them through lgService.UpdateNextHopRanges (listener_migrate.go).
 		NextHopRanges: deps.LGNextHopRanges,

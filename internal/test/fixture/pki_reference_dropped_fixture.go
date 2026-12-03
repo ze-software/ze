@@ -54,6 +54,9 @@ func pkiDroppedConfig(listener pkiDroppedListener, chain *lgPKIChain, named bool
 	}
 	writeLGPKIStore(&tb, chain, []string{"dropped-cert"})
 	tb.Str("\nenvironment {\n\t").Str(listener.container).Str(" {\n\t\tenabled true\n")
+	if !listener.web {
+		tb.Str("\t\tauth-mode open\n")
+	}
 	if named {
 		tb.Str("\t\tcertificate dropped-cert\n")
 	}

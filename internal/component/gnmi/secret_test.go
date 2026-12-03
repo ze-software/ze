@@ -40,13 +40,13 @@ func secretTree(t *testing.T) (*zeconfig.Tree, string) {
 		t.Fatalf("schema: %v", err)
 	}
 	text := "bgp {\n peer peer1 {\n  connection {\n   md5 {\n    password \"" + md5Stored +
-		"\"\n   }\n  }\n }\n}\nenvironment {\n gnmi {\n  token key-" + tokenKeyTail + "\n }\n}\n"
+		"\"\n   }\n  }\n }\n}\nenvironment {\n gnmi {\n  auth-mode secret\n  secret key-" + tokenKeyTail + "\n }\n}\n"
 	tree, err := zeconfig.NewParser(schema).Parse(text)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	if got, _ := tree.GetContainer("environment").GetContainer("gnmi").Get("token"); got != "key-"+tokenKeyTail {
-		t.Fatalf("fixture: the tree holds token %q, not the decoded key, so this case proves nothing", got)
+	if got, _ := tree.GetContainer("environment").GetContainer("gnmi").Get("secret"); got != "key-"+tokenKeyTail {
+		t.Fatalf("fixture: the tree holds secret %q, not the decoded key, so this case proves nothing", got)
 	}
 	return tree, md5Stored
 }
@@ -95,7 +95,7 @@ func TestGetAnswersSecretsEncoded(t *testing.T) {
 		{Name: "connection"}, {Name: "md5"}, {Name: "password"},
 	}}
 	tokenPath := &gpb.Path{Elem: []*gpb.PathElem{
-		{Name: "environment"}, {Name: "gnmi"}, {Name: "token"},
+		{Name: "environment"}, {Name: "gnmi"}, {Name: "secret"},
 	}}
 
 	get := func(path *gpb.Path) *gpb.TypedValue {
@@ -198,12 +198,12 @@ func TestSetEchoesSecretsEncoded(t *testing.T) {
 		return editor, nil
 	})
 	notifier := NewChangeNotifier()
-	srv := NewServer(Config{Token: "test-secret"}, nil, sessions, nil, notifier)
+	srv := NewServer(Config{Secret: "test-secret"}, nil, sessions, nil, notifier)
 	ch := notifier.Subscribe()
 	t.Cleanup(func() { notifier.Unsubscribe(ch) })
 
 	_, err := srv.Set(t.Context(), &gpb.SetRequest{Update: []*gpb.Update{{
-		Path: &gpb.Path{Elem: []*gpb.PathElem{{Name: "environment"}, {Name: "gnmi"}, {Name: "token"}}},
+		Path: &gpb.Path{Elem: []*gpb.PathElem{{Name: "environment"}, {Name: "gnmi"}, {Name: "secret"}}},
 		Val:  &gpb.TypedValue{Value: &gpb.TypedValue_StringVal{StringVal: "key-" + tokenKeyTail}},
 	}}})
 	if err != nil {

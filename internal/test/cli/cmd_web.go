@@ -477,6 +477,7 @@ func zeTestEnv(vars []webtesting.WBEnvVar, extra ...string) []string {
 const lgConfigTemplate = `environment {
 	looking-glass {
 		enabled true
+		auth-mode open
 		server main {
 			ip 127.0.0.1
 			port $LG_PORT

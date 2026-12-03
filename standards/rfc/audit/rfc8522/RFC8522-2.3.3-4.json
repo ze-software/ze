@@ -1,13 +1,13 @@
 {
-  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts exact HTTP 504 with JSend error and a message containing timed out when dispatch blocks past runtime=0.02. Negative: non-timeout router dispatch failure (recRouter) asserts exact HTTP 502 rather than 504.",
+  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts exact HTTP 504 with JSend status \"error\" and message containing \"timed out\" when dispatch blocks past runtime=0.02. Negative: non-timeout router dispatch failure (recRouter) asserts exact HTTP 502 rather than 504.",
   "requirement_sha": "2eedc2112680dad8",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "0334fa05fd374b74"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0e5e3c9d01875069",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "0e5e3c9d01875069"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "ed59b03e1dd2e7b6"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "3807d199a2d3113e",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "3807d199a2d3113e"
   },
   "verdict": "enforced"
 }

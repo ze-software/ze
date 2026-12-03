@@ -451,6 +451,7 @@ func NewModel(ed *Editor, filesystemAuthority FilesystemAuthority) (Model, error
 	if err != nil {
 		return Model{}, fmt.Errorf("failed to create validator: %w", err)
 	}
+	val.SetValidationContext(ed.ValidationContext())
 
 	// Run initial validation against hierarchical content (matching viewport display)
 	// so line numbers align with what the user sees.

@@ -48,35 +48,38 @@ func disabledGNMIBlockTokenOnly(t *testing.T) *zeconfig.Tree {
 	tree := zeconfig.NewTree()
 	gnmi := tree.GetOrCreateContainer("environment").GetOrCreateContainer("gnmi")
 	gnmi.Set("enabled", "false")
-	gnmi.Set("token", "gnmi-s3cret")
+	gnmi.Set("auth-mode", zeconfig.GNMIAuthModeSecret)
+	gnmi.Set("secret", "gnmi-s3cret")
 	return tree
 }
 
-// VALIDATES: the token of an environment.gnmi block reaches the resolver even
+// VALIDATES: the secret of an environment.gnmi block reaches the resolver even
 // when the block does not say `enabled true`, so an env-started gNMI listener
 // authenticates the way the operator's config asked.
-// PREVENTS: a listener refusal an operator cannot act on. Reading the token
+// PREVENTS: a listener refusal an operator cannot act on. Reading the secret
 // through the enable gate discarded it, the resolver fell back to the
-// 0.0.0.0:9339 default with an empty token, and filterMgmtListener refused the
-// listener while telling the operator to set the very token they had written.
+// 0.0.0.0:9339 default with an empty secret, and filterMgmtListener refused the
+// listener while telling the operator to set the very secret they had written.
 func TestResolveGNMIListenersKeepsTokenFromDisabledBlock(t *testing.T) {
 	setGNMIEnv(t, "ze.gnmi.enabled", "1")
 	setGNMIEnv(t, "ze.gnmi.listen", "")
-	setGNMIEnv(t, "ze.gnmi.token", "")
+	setGNMIEnv(t, "ze.gnmi.auth-mode", "")
+	setGNMIEnv(t, "ze.gnmi.secret", "")
 
-	addr, token, enabled := zeconfig.ResolveGNMIListener(disabledGNMIBlockTokenOnly(t))
+	addr, authMode, secret, enabled := zeconfig.ResolveGNMIListener(disabledGNMIBlockTokenOnly(t))
 
 	assert.True(t, enabled, "ze.gnmi.enabled starts gNMI")
-	assert.Equal(t, "gnmi-s3cret", token, "the block's token must survive `enabled false`")
+	assert.Equal(t, zeconfig.GNMIAuthModeSecret, authMode, "the block's auth-mode must survive `enabled false`")
+	assert.Equal(t, "gnmi-s3cret", secret, "the block's secret must survive `enabled false`")
 	// The block names no server, so the synthesized default binds. With the
-	// token honored the guard passes it.
+	// secret honored the guard passes it.
 	assert.Equal(t, "0.0.0.0:9339", addr)
 	allowed, down := filterMgmtListener(mgmtListener{
 		service:       "gNMI",
 		addrs:         []string{addr},
-		authenticated: token != "",
+		authenticated: zeconfig.GNMIAuthModeAuthenticates(authMode),
 	})
-	assert.Empty(t, down, "a gNMI listener whose config named a token must not be refused")
+	assert.Empty(t, down, "a gNMI listener whose config named a secret must not be refused")
 	assert.Equal(t, []string{addr}, allowed)
 }
 
@@ -90,13 +93,15 @@ func TestResolveGNMIListenersKeepsTokenFromDisabledBlock(t *testing.T) {
 func TestResolveGNMIListenersKeepsAddressFromDisabledBlock(t *testing.T) {
 	setGNMIEnv(t, "ze.gnmi.enabled", "1")
 	setGNMIEnv(t, "ze.gnmi.listen", "")
-	setGNMIEnv(t, "ze.gnmi.token", "")
+	setGNMIEnv(t, "ze.gnmi.auth-mode", "")
+	setGNMIEnv(t, "ze.gnmi.secret", "")
 
-	addr, token, enabled := zeconfig.ResolveGNMIListener(disabledGNMIBlockWithToken(t))
+	addr, authMode, secret, enabled := zeconfig.ResolveGNMIListener(disabledGNMIBlockWithToken(t))
 
 	assert.True(t, enabled)
 	assert.Equal(t, "127.0.0.1:9339", addr, "the block's server must survive `enabled false`")
-	assert.Equal(t, "gnmi-s3cret", token)
+	assert.Equal(t, zeconfig.GNMIAuthModeSecret, authMode)
+	assert.Equal(t, "gnmi-s3cret", secret)
 }
 
 // VALIDATES: a block the operator did not enable, with nothing else asking for
@@ -105,65 +110,74 @@ func TestResolveGNMIListenersKeepsAddressFromDisabledBlock(t *testing.T) {
 func TestResolveGNMIListenersDormantBlockStartsNothing(t *testing.T) {
 	setGNMIEnv(t, "ze.gnmi.enabled", "")
 	setGNMIEnv(t, "ze.gnmi.listen", "")
-	setGNMIEnv(t, "ze.gnmi.token", "")
+	setGNMIEnv(t, "ze.gnmi.auth-mode", "")
+	setGNMIEnv(t, "ze.gnmi.secret", "")
 
-	addr, token, enabled := zeconfig.ResolveGNMIListener(disabledGNMIBlockWithToken(t))
+	addr, authMode, secret, enabled := zeconfig.ResolveGNMIListener(disabledGNMIBlockWithToken(t))
 
 	assert.False(t, enabled, "`enabled false` starts no gNMI listener")
 	assert.Empty(t, addr, "a dormant block supplies no address to bind")
-	assert.Equal(t, "gnmi-s3cret", token, "the token is read either way; nothing binds to use it")
+	assert.Equal(t, zeconfig.GNMIAuthModeSecret, authMode)
+	assert.Equal(t, "gnmi-s3cret", secret, "the secret is read either way; nothing binds to use it")
 }
 
-// VALIDATES: the same token reaches the resolver when ze.gnmi.listen supplies a
+// VALIDATES: the same secret reaches the resolver when ze.gnmi.listen supplies a
 // loopback address, and that address wins over the one the block names.
 // PREVENTS: an unauthenticated gNMI Set surface -- a full config-mutation API
 // (internal/component/gnmi/set.go) -- served over a config that asked for a
-// token. The guard cannot catch this one: loopback passes on address alone.
+// secret. The guard cannot catch this one: loopback passes on address alone.
 func TestResolveGNMIListenersKeepsTokenWithEnvListenAddress(t *testing.T) {
 	setGNMIEnv(t, "ze.gnmi.enabled", "1")
 	setGNMIEnv(t, "ze.gnmi.listen", "127.0.0.1:19339")
-	setGNMIEnv(t, "ze.gnmi.token", "")
+	setGNMIEnv(t, "ze.gnmi.auth-mode", "")
+	setGNMIEnv(t, "ze.gnmi.secret", "")
 
-	addr, token, enabled := zeconfig.ResolveGNMIListener(disabledGNMIBlockWithToken(t))
+	addr, authMode, secret, enabled := zeconfig.ResolveGNMIListener(disabledGNMIBlockWithToken(t))
 
 	assert.True(t, enabled)
 	assert.Equal(t, "127.0.0.1:19339", addr, "the env address wins over the block's server")
-	assert.Equal(t, "gnmi-s3cret", token, "the block's token must gate the env-supplied listener")
+	assert.Equal(t, zeconfig.GNMIAuthModeSecret, authMode)
+	assert.Equal(t, "gnmi-s3cret", secret, "the block's secret must gate the env-supplied listener")
 }
 
-// VALIDATES: the env token still wins over the config token, and an enabled
+// VALIDATES: the env secret still wins over the config secret, and an enabled
 // block still supplies its own address. The split must change which question
 // each extractor answers, nothing else.
 func TestResolveGNMIListenersPrecedenceUnchanged(t *testing.T) {
 	setGNMIEnv(t, "ze.gnmi.enabled", "")
 	setGNMIEnv(t, "ze.gnmi.listen", "")
-	setGNMIEnv(t, "ze.gnmi.token", "env-wins")
+	setGNMIEnv(t, "ze.gnmi.auth-mode", "")
+	setGNMIEnv(t, "ze.gnmi.secret", "env-wins")
 
 	tree := zeconfig.NewTree()
 	gnmi := tree.GetOrCreateContainer("environment").GetOrCreateContainer("gnmi")
 	gnmi.Set("enabled", "true")
-	gnmi.Set("token", "config-loses")
+	gnmi.Set("auth-mode", zeconfig.GNMIAuthModeSecret)
+	gnmi.Set("secret", "config-loses")
 	srv := zeconfig.NewTree()
 	srv.Set("ip", "10.0.0.1")
 	srv.Set("port", "9339")
 	gnmi.AddListEntry("server", "main", srv)
 
-	addr, token, enabled := zeconfig.ResolveGNMIListener(tree)
+	addr, authMode, secret, enabled := zeconfig.ResolveGNMIListener(tree)
 
 	assert.True(t, enabled, "an enabled block starts gNMI without any env var")
 	assert.Equal(t, "10.0.0.1:9339", addr, "an enabled block supplies its own address")
-	assert.Equal(t, "env-wins", token)
+	assert.Equal(t, zeconfig.GNMIAuthModeSecret, authMode)
+	assert.Equal(t, "env-wins", secret)
 }
 
 // VALIDATES: a tree with no gnmi block and no env var starts nothing.
 func TestResolveGNMIListenersDisabledByDefault(t *testing.T) {
 	setGNMIEnv(t, "ze.gnmi.enabled", "")
 	setGNMIEnv(t, "ze.gnmi.listen", "")
-	setGNMIEnv(t, "ze.gnmi.token", "")
+	setGNMIEnv(t, "ze.gnmi.auth-mode", "")
+	setGNMIEnv(t, "ze.gnmi.secret", "")
 
-	addr, token, enabled := zeconfig.ResolveGNMIListener(zeconfig.NewTree())
+	addr, authMode, secret, enabled := zeconfig.ResolveGNMIListener(zeconfig.NewTree())
 
 	assert.False(t, enabled)
 	assert.Empty(t, addr)
-	assert.Empty(t, token)
+	assert.Equal(t, zeconfig.GNMIAuthModeUser, authMode)
+	assert.Empty(t, secret)
 }

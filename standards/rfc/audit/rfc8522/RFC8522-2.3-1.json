@@ -1,12 +1,12 @@
 {
-  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming drives success (ping, show route, routers, routers/0, slow and boundary ping), fail (0% ping, missing route), 400 invalid ping host, 401 bearerAuth, 500 writeRFC8522JSON marshal fallback, 502 router error, and 504 timeout, asserting Content-Type application/json via decodeJSend and exact JSend Appendix A top-level key sets via assertJSendKeys. Negative: routeRFC8522 now intercepts every raw path under /.well-known/looking-glass ahead of http.ServeMux (with errorfragment.Middleware ignoring application/json and bearerAuth using isRFC8522Path), and TestRFC8522NonCanonicalPathAnswersJSend verifies repeated slashes, dot segments, trailing slash, and prefix traversal return HTTP 400 JSend JSON with no Location header or HTML body.",
+  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming verifies Content-Type application/json via decodeJSend and exact JSend Appendix A top-level keys via assertJSendKeys across success (ping, show route, routers, routers/0, slow ping, boundary ping), fail (0% ping, missing route), 400 client error, 401 unauthorized (LGConfig.Secret -> bearerAuth -> isRFC8522Path), 500 JSON marshal failure, 502 router error, and 504 timeout. Negative: TestRFC8522NonCanonicalPathAnswersJSend verifies five non-canonical paths under /.well-known/looking-glass/ are intercepted by routeRFC8522 ahead of ServeMux and return HTTP 400 JSend JSON with no Location header or HTML body (while errorfragment.Middleware passes application/json through untouched).",
   "requirement_sha": "3f75884c1455bda9",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend": "0334fa05fd374b74"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0e5e3c9d01875069",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend": "0e5e3c9d01875069"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "3807d199a2d3113e",
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend": "09b8d260ce851336"
   },
   "verdict": "enforced"

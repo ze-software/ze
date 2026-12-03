@@ -16,13 +16,14 @@ stdin=ze-bgp:refused=config-gnmi-invalid:terminator=EOF_CONF
 environment {
 	gnmi {
 		enabled true
+		auth-mode none
 	}
 }
 EOF_CONF
 
 cmd=background:seq=1:name=daemon:exec=ze -:stdin=ze-bgp:ready=Ze running
 expect=stderr:contains=refusing to start gNMI on non-loopback listener "0.0.0.0:9339" without authentication
-expect=stderr:contains=set environment gnmi token <token>
+expect=stderr:contains=set environment gnmi auth-mode user or set environment gnmi auth-mode secret and set environment gnmi secret <secret>
 expect=stderr:contains=code=doctor-service-not-started
 reject=stderr:contains=gNMI server listening
 cmd=stop:seq=2:name=daemon:signal=term

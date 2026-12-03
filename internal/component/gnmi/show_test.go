@@ -28,7 +28,8 @@ func TestShowGNMIStatus_NotRunning(t *testing.T) {
 func TestShowGNMIStatus_Running(t *testing.T) {
 	srv := NewServer(Config{
 		ListenAddr: "0.0.0.0:9339",
-		Token:      "secret",
+		AuthMode:   "secret",
+		Secret:     "secret",
 	}, nil, nil, nil, NewChangeNotifier())
 
 	RegisterGlobal(srv)
@@ -41,7 +42,8 @@ func TestShowGNMIStatus_Running(t *testing.T) {
 	st, ok := resp.Data.(ServerStatus)
 	require.True(t, ok)
 	assert.True(t, st.Enabled)
-	assert.True(t, st.TokenSet)
+	assert.Equal(t, "secret", st.AuthMode)
+	assert.True(t, st.SecretSet)
 	assert.False(t, st.TLSConfigured)
 	assert.Equal(t, 0, st.Subscribers)
 }

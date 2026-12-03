@@ -90,7 +90,7 @@ type readinessFunc func(request doctorRequest, configPath string) command.LocalA
 // (renderDoctor) exits 1 for it.
 func Answer(validated command.ValidatedArgs, runtime RuntimeChecks) command.LocalAnswer {
 	return answerDoctor(validated, func(request doctorRequest, configPath string) command.LocalAnswer {
-		diags, judged := runChecks(configPath)
+		diags, judged := runChecksWithDaemon(configPath, true)
 		if runtime != nil {
 			diags = append(diags, runtime(judged)...)
 		}

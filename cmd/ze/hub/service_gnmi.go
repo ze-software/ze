@@ -50,12 +50,11 @@ func gnmiBuildImpl(in *gnmiBuildInputs) gnmiServer {
 		return nil
 	}
 
-	// Resolve enable/address/token through the always-on shared resolver
-	// (gnmi_infra.go) so the boot-time management-listener guard and this
-	// builder agree on exactly the (address, token) pair that binds. The TLS
-	// pair comes from zeconfig.GNMITLSPaths, which the gnmi-tls-material
-	// doctor check reads too, so doctor judges the pair this builder loads.
-	gnmiAddr, gnmiToken, gnmiEnabled := zeconfig.ResolveGNMIListener(in.Tree)
+	// Resolve enable/address/auth-mode/secret through the always-on shared
+	// resolver so the boot-time management-listener guard and this builder
+	// agree on exactly what binds. The TLS pair comes from zeconfig.GNMITLSPaths,
+	// which the gnmi-tls-material doctor check reads too.
+	gnmiAddr, gnmiAuthMode, gnmiSecret, gnmiEnabled := zeconfig.ResolveGNMIListener(in.Tree)
 	gnmiTLSCert, gnmiTLSKey := zeconfig.GNMITLSPaths(in.Tree)
 
 	// The extra-listener warning belongs to the ADDRESS question: only a block
@@ -75,7 +74,8 @@ func gnmiBuildImpl(in *gnmiBuildInputs) gnmiServer {
 	// text over a config that asked for TLS.
 	gnmiCfg := zegnmi.Config{
 		ListenAddr:    gnmiAddr,
-		Token:         gnmiToken,
+		AuthMode:      gnmiAuthMode,
+		Secret:        gnmiSecret,
 		CertFile:      gnmiTLSCert,
 		KeyFile:       gnmiTLSKey,
 		AuditRecorder: in.Recorder,
@@ -180,7 +180,7 @@ func buildGNMISessionManager(store storage.Storage, configPath string, reloadAft
 		}
 		return ed, nil
 	})
-	sessions.SetValidationHook(configValidationHook(configPath))
+	sessions.SetValidationHook(configValidationHookWithStore(store != nil, configPath))
 	sessions.SetCommitHook(reloadAfterCommit)
 	sessions.SetConfirmWindow(daemonConfirmWindow.Load)
 	return sessions

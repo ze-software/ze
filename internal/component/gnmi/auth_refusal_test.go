@@ -29,7 +29,7 @@ import (
 func TestCheckAuthRefusalsNameReasonAndFix(t *testing.T) {
 	const configured = "configured-s3cret"
 	const presented = "presented-guess"
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", Token: configured},
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", Secret: configured},
 		treeFunc(zeconfig.NewTree()), nil, yangloader.DefaultLoader, nil)
 
 	withAuth := func(value string) context.Context {

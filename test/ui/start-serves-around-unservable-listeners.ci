@@ -48,6 +48,7 @@ environment {
 	}
 	looking-glass {
 		enabled true
+		auth-mode open
 		certificate lan
 		server public {
 			ip 127.0.0.1

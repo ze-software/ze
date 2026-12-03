@@ -167,6 +167,9 @@ func listenerMigrationConfig(services []*listenerMigrationService, moved bool) s
 			port = service.after
 		}
 		tb.Str("\t").Str(service.name).Str(" {\n\t\tenabled true\n")
+		if service.name == "looking-glass" {
+			tb.Str("\t\tauth-mode open\n")
+		}
 		tb.Str("\t\tserver main {\n\t\t\tip 127.0.0.1;\n\t\t\tport ").Int(int64(port)).Str(";\n\t\t}\n\t}\n")
 	}
 	tb.Str("}\n")

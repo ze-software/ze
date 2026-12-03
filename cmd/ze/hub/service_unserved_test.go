@@ -39,7 +39,7 @@ func TestPlanLGEndpointsLeavesUnservableEntriesDown(t *testing.T) {
 	required := lgListener{addr: strict, tls: zeconfig.LGServerTLSRequired}
 
 	t.Run("tls true with nothing to present stays down, its sibling serves", func(t *testing.T) {
-		plan := planLGEndpoints([]lgListener{off, required}, "", nil, false)
+		plan := planLGEndpoints(zeconfig.LGAuthModeOpen, []lgListener{off, required}, "", nil, false)
 		require.Equal(t, []lgBinding{{addr: public, tls: false}}, plan.bindings)
 		require.Len(t, plan.unservable, 1)
 		require.Equal(t, strict, plan.unservable[0].addr)
@@ -53,7 +53,7 @@ func TestPlanLGEndpointsLeavesUnservableEntriesDown(t *testing.T) {
 	t.Run("a named certificate that cannot be presented takes down every TLS entry", func(t *testing.T) {
 		// hasStore is set: the self-signed pair is available, and is never used
 		// in place of the named certificate.
-		plan := planLGEndpoints([]lgListener{off, inherited, required}, "typo-cert", errNameUnresolved, true)
+		plan := planLGEndpoints(zeconfig.LGAuthModeOpen, []lgListener{off, inherited, required}, "typo-cert", errNameUnresolved, true)
 		require.Equal(t, []lgBinding{{addr: public, tls: false}}, plan.bindings)
 		require.False(t, plan.servesTLS())
 		require.Empty(t, plan.downgraded, "an entry that left tls unset is not served on HTTP in place of a named certificate")
@@ -69,15 +69,15 @@ func TestPlanLGEndpointsLeavesUnservableEntriesDown(t *testing.T) {
 	})
 
 	t.Run("a named certificate that resolves serves every TLS entry", func(t *testing.T) {
-		plan := planLGEndpoints([]lgListener{off, inherited, required}, "lan", nil, false)
+		plan := planLGEndpoints(zeconfig.LGAuthModeOpen, []lgListener{off, inherited, required}, "lan", nil, false)
 		require.Empty(t, plan.unservable)
 		require.NoError(t, plan.refusal())
 		require.Equal(t, map[string]bool{public: false, secure: true, strict: true}, plan.tlsByAddr())
 	})
 
 	t.Run("a reload is refused over the entry a start leaves down, with the same words", func(t *testing.T) {
-		plan := planLGEndpoints([]lgListener{off, required}, "", nil, false)
-		strictPlan, refusal := planLGTransports([]lgListener{off, required}, "", false)
+		plan := planLGEndpoints(zeconfig.LGAuthModeOpen, []lgListener{off, required}, "", nil, false)
+		strictPlan, refusal := planLGTransports(zeconfig.LGAuthModeOpen, []lgListener{off, required}, "", nil, false)
 		require.Error(t, refusal)
 		require.Empty(t, strictPlan.bindings)
 		require.Equal(t, plan.unservable[0].problem.Error(), refusal.Error())
@@ -243,7 +243,7 @@ func TestLGListenerDiagnosticsReportEveryDownEntry(t *testing.T) {
 		"first":  map[string]any{"ip": "127.0.0.1", "port": "3443", "tls": "true"},
 		"second": map[string]any{"ip": "127.0.0.1", "port": "3444", "tls": "true"},
 	}
-	diags := lgListenerDiagnostics(lgEntriesTree(map[string]any{"enabled": "true"}, servers), false)
+	diags := lgListenerDiagnostics(lgEntriesTree(map[string]any{"enabled": "true", "auth-mode": "open"}, servers), false)
 
 	require.Len(t, diags, 2)
 	reported := make([]string, 0, len(diags))

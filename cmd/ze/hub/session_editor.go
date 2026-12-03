@@ -13,6 +13,7 @@ import (
 	"os"
 
 	"github.com/ze-software/ze/internal/component/cli"
+	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -42,6 +43,7 @@ func newSessionEditor(store storage.Storage, configPath, username, origin string
 	if err != nil {
 		return nil, err
 	}
+	ed.SetValidationContext(zeconfig.DaemonValidationContext(store != nil))
 	ed.SetSession(cli.NewEditSession(username, origin))
 	if ed.HasDraft() {
 		if !ed.LoadDraft() {

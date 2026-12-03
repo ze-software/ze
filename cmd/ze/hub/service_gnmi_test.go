@@ -70,7 +70,8 @@ func startGNMIWithTLS(t *testing.T, certFile, keyFile string) gnmiServer {
 	t.Helper()
 	setGNMIEnv(t, "ze.gnmi.enabled", "true")
 	setGNMIEnv(t, "ze.gnmi.listen", "127.0.0.1:0")
-	setGNMIEnv(t, "ze.gnmi.token", "gnmi-s3cret")
+	setGNMIEnv(t, "ze.gnmi.auth-mode", zeconfig.GNMIAuthModeSecret)
+	setGNMIEnv(t, "ze.gnmi.secret", "gnmi-s3cret")
 	setGNMIEnv(t, "ze.gnmi.tls.cert", certFile)
 	setGNMIEnv(t, "ze.gnmi.tls.key", keyFile)
 	oldNotifier := activeGNMINotifier

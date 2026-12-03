@@ -1,13 +1,13 @@
 {
-  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts HTTP 200 and exact status success via assertJSendKeys on reachable ping (recOK), found show route (recRouteOK), routers, routers/0, recSlow, and recBoundary. Negative: operational failures (0% ping recFail, missing route recMiss) assert exact status fail and error responses (400, 401, 500, 502, 504) assert exact status error rather than success.",
+  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts exact status \"success\" via assertJSendKeys on reachable ping (recOK), found show route (recRouteOK), routers, and routers/0. Negative: operational failures (0% ping recFail, missing route recMiss) assert exact status \"fail\" and error paths (400, 401, 500, 502, 504) assert exact status \"error\", failing if any non-success path sets status \"success\".",
   "requirement_sha": "51a432792cd45d53",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "0334fa05fd374b74"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0e5e3c9d01875069",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "0e5e3c9d01875069"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "ed59b03e1dd2e7b6"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "3807d199a2d3113e",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "3807d199a2d3113e"
   },
   "verdict": "enforced"
 }

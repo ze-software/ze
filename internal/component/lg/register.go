@@ -43,6 +43,12 @@ func init() {
 		panic("BUG: lg: next-hop range service block registration: " + err.Error())
 	}
 
+	zeconfig.RegisterLGCandidateCertResolver(resolveCandidateLGCertificate)
+
+	if err := zeconfig.RegisterScopedTreeValidator("lg-auth-config", "environment/looking-glass", validateLGAuthConfig); err != nil {
+		panic("BUG: lg: auth config validator registration: " + err.Error())
+	}
+
 	// The named next-hop ranges are refused at commit, by `ze config validate`,
 	// and on reload through this one validator (nexthop_ranges.go). At daemon
 	// start it is scoped to environment/looking-glass/next-hop-range so a

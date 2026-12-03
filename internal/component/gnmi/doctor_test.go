@@ -24,6 +24,9 @@ import (
 func clearGNMIEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("ze.gnmi.enabled", "")
+	t.Setenv("ze.gnmi.listen", "")
+	t.Setenv("ze.gnmi.auth-mode", "")
+	t.Setenv("ze.gnmi.secret", "")
 	t.Setenv("ze.gnmi.tls.cert", "")
 	t.Setenv("ze.gnmi.tls.key", "")
 	env.ResetCache()
@@ -199,7 +202,8 @@ func TestGNMIExposureFromEnvironment(t *testing.T) {
 		t.Helper()
 		clearGNMIEnv(t)
 		t.Setenv("ze.gnmi.enabled", "true")
-		t.Setenv("ze.gnmi.token", "s3cret-token")
+		t.Setenv("ze.gnmi.auth-mode", "secret")
+		t.Setenv("ze.gnmi.secret", "s3cret-token")
 		t.Setenv("ze.gnmi.listen", listen)
 		env.ResetCache()
 	}
@@ -233,7 +237,7 @@ func TestGNMIExposureFromEnvironment(t *testing.T) {
 
 	t.Run("file exposure left to config-gnmi-invalid", func(t *testing.T) {
 		clearGNMIEnv(t)
-		t.Setenv("ze.gnmi.token", "")
+		t.Setenv("ze.gnmi.secret", "")
 		t.Setenv("ze.gnmi.listen", "")
 		env.ResetCache()
 		if diags := runGNMITLSCheck(gnmiTLSTree(true, "", "")); len(diags) != 0 {

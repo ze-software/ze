@@ -11,6 +11,7 @@ import (
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/pkg/fleet"
 
 	// Blank imports trigger init() registration of service YANG modules so
@@ -1195,7 +1196,8 @@ func TestExtractGNMIConfig_FullConfig(t *testing.T) {
 environment {
 	gnmi {
 		enabled true;
-		token secret-token;
+		auth-mode secret;
+		secret secret-token;
 		tls {
 			cert /etc/ze/gnmi.crt;
 			key /etc/ze/gnmi.key;
@@ -1215,7 +1217,8 @@ environment {
 
 	cfg, ok := ExtractGNMIConfig(tree)
 	require.True(t, ok)
-	assert.Equal(t, "secret-token", cfg.Token)
+	assert.Equal(t, GNMIAuthModeSecret, cfg.AuthMode)
+	assert.Equal(t, "secret-token", cfg.Secret)
 	assert.Equal(t, "/etc/ze/gnmi.crt", cfg.TLS.Cert)
 	assert.Equal(t, "/etc/ze/gnmi.key", cfg.TLS.Key)
 	require.Len(t, cfg.Servers, 1)
@@ -1227,7 +1230,8 @@ func TestExtractGNMIConfig_Disabled(t *testing.T) {
 	input := `
 environment {
 	gnmi {
-		token secret-token;
+		auth-mode secret;
+		secret secret-token;
 	}
 }
 `
@@ -1540,5 +1544,228 @@ func TestExtractHubConfigHistory(t *testing.T) {
 				require.ErrorContains(t, err, tc.wantErr)
 			})
 		}
+	})
+}
+
+// VALIDATES: AC-8 / C-4 / D-5 -- gNMI auth-mode defaults to user when unset,
+// refuses unrecognized values and companion secret mismatches, enforces TLS on
+// non-loopback user/secret listeners, refuses non-loopback none listeners, and
+// permits loopback plaintext in all three modes.
+// PREVENTS: silent mode inference, unauthenticated remote gNMI, or ignored
+// secrets left configured outside auth-mode secret.
+func TestGNMIListenConfigValidateModes(t *testing.T) {
+	loopback := []ServerEndpoint{{Host: "127.0.0.1", Port: "9339"}}
+	loopbackV6 := []ServerEndpoint{{Host: "::1", Port: "9339"}}
+	remote := []ServerEndpoint{{Host: "0.0.0.0", Port: "9339"}}
+	tlsPair := struct{ Cert, Key string }{Cert: "/etc/ze/gnmi.crt", Key: "/etc/ze/gnmi.key"}
+
+	assert.Equal(t, GNMIAuthModeUser, (GNMIListenConfig{}).EffectiveAuthMode(), "unset gNMI auth-mode must default to user (C-4)")
+	assert.Equal(t, GNMIAuthModeSecret, (GNMIListenConfig{AuthMode: GNMIAuthModeSecret}).EffectiveAuthMode())
+	assert.Equal(t, GNMIAuthModeNone, (GNMIListenConfig{AuthMode: GNMIAuthModeNone}).EffectiveAuthMode())
+
+	valid := []struct {
+		name string
+		cfg  GNMIListenConfig
+	}{
+		{"unset defaults to user on loopback without TLS", GNMIListenConfig{Servers: loopback}},
+		{"user on IPv6 loopback without TLS", GNMIListenConfig{Servers: loopbackV6, AuthMode: GNMIAuthModeUser}},
+		{"secret on loopback without TLS", GNMIListenConfig{Servers: loopback, AuthMode: GNMIAuthModeSecret, Secret: "s3cret"}},
+		{"none on loopback without TLS", GNMIListenConfig{Servers: loopback, AuthMode: GNMIAuthModeNone}},
+		{"unset user on non-loopback with TLS", GNMIListenConfig{Servers: remote, TLS: tlsPair}},
+		{"user on non-loopback with TLS", GNMIListenConfig{Servers: remote, AuthMode: GNMIAuthModeUser, TLS: tlsPair}},
+		{"secret on non-loopback with TLS", GNMIListenConfig{Servers: remote, AuthMode: GNMIAuthModeSecret, Secret: "s3cret", TLS: tlsPair}},
+	}
+	for _, tc := range valid {
+		t.Run("valid/"+tc.name, func(t *testing.T) {
+			require.NoError(t, tc.cfg.Validate())
+		})
+	}
+
+	invalid := []struct {
+		name    string
+		cfg     GNMIListenConfig
+		wantSub string
+	}{
+		{"unrecognized mode", GNMIListenConfig{Servers: loopback, AuthMode: "token"}, "user, secret, or none"},
+		{"secret mode with empty secret", GNMIListenConfig{Servers: loopback, AuthMode: GNMIAuthModeSecret}, "ze.gnmi.secret"},
+		{"user mode with secret set", GNMIListenConfig{Servers: loopback, AuthMode: GNMIAuthModeUser, Secret: "leaked"}, "auth-mode is user"},
+		{"unset mode with secret set", GNMIListenConfig{Servers: loopback, Secret: "leaked"}, "auth-mode is user"},
+		{"none mode with secret set", GNMIListenConfig{Servers: loopback, AuthMode: GNMIAuthModeNone, Secret: "leaked"}, "auth-mode is none"},
+		{"none mode on non-loopback with TLS", GNMIListenConfig{Servers: remote, AuthMode: GNMIAuthModeNone, TLS: tlsPair}, "without authentication"},
+		{"user mode on non-loopback without TLS", GNMIListenConfig{Servers: remote, AuthMode: GNMIAuthModeUser}, "without TLS"},
+		{"unset user mode on non-loopback without TLS", GNMIListenConfig{Servers: remote}, "without TLS"},
+		{"secret mode on non-loopback without TLS", GNMIListenConfig{Servers: remote, AuthMode: GNMIAuthModeSecret, Secret: "s3cret"}, "without TLS"},
+	}
+	for _, tc := range invalid {
+		t.Run("invalid/"+tc.name, func(t *testing.T) {
+			err := tc.cfg.Validate()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantSub)
+		})
+	}
+}
+
+// VALIDATES: AC-17 / D-1 -- looking-glass refuses an unset auth-mode, refuses
+// unrecognized modes and companion secret mismatches, resolves env overrides
+// over config, and ignores inactive subtrees.
+// PREVENTS: an enabled looking glass silently starting open when auth-mode is
+// omitted, or an ignored secret staying configured in open/user mode.
+func TestLGListenConfigValidateModes(t *testing.T) {
+	resetLGEnv := func(t *testing.T) {
+		t.Helper()
+		for _, k := range []string{
+			"ze.looking-glass.enabled",
+			"ze.looking-glass.listen",
+			"ze.looking-glass.auth-mode",
+			"ze.looking-glass.secret",
+			"ze.looking-glass.certificate",
+		} {
+			orig := env.Get(k)
+			require.NoError(t, env.Set(k, ""))
+			t.Cleanup(func() { _ = env.Set(k, orig) })
+		}
+	}
+
+	valid := []struct {
+		name string
+		cfg  LGListenConfig
+	}{
+		{"open without secret", LGListenConfig{AuthMode: LGAuthModeOpen}},
+		{"user without secret", LGListenConfig{AuthMode: LGAuthModeUser}},
+		{"secret with non-empty secret", LGListenConfig{AuthMode: LGAuthModeSecret, Secret: "lg-s3cret"}},
+	}
+	for _, tc := range valid {
+		t.Run("valid/"+tc.name, func(t *testing.T) {
+			require.NoError(t, tc.cfg.Validate())
+		})
+	}
+
+	invalid := []struct {
+		name    string
+		cfg     LGListenConfig
+		wantSub string
+	}{
+		{"unset auth-mode refused (D-1)", LGListenConfig{}, "set environment looking-glass auth-mode open|secret|user"},
+		{"unrecognized auth-mode refused", LGListenConfig{AuthMode: "token"}, "open, secret, or user"},
+		{"secret mode without secret refused", LGListenConfig{AuthMode: LGAuthModeSecret}, "ze.looking-glass.secret"},
+		{"open mode with secret refused", LGListenConfig{AuthMode: LGAuthModeOpen, Secret: "oops"}, "auth-mode is open"},
+		{"user mode with secret refused", LGListenConfig{AuthMode: LGAuthModeUser, Secret: "oops"}, "auth-mode is user"},
+	}
+	for _, tc := range invalid {
+		t.Run("invalid/"+tc.name, func(t *testing.T) {
+			err := tc.cfg.Validate()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantSub)
+		})
+	}
+
+	t.Run("env overrides beat config and inactive block contributes nothing", func(t *testing.T) {
+		resetLGEnv(t)
+		schema, err := YANGSchema()
+		require.NoError(t, err)
+		tree, err := NewParser(schema).Parse(`environment {
+			inactive: looking-glass {
+				enabled true;
+				auth-mode secret;
+				secret ignored-secret;
+			}
+		}`)
+		require.NoError(t, err)
+		pruned := tree.Clone()
+		PruneInactive(pruned, schema)
+
+		eff, err := ResolveEffectiveLG(pruned)
+		require.NoError(t, err)
+		assert.False(t, eff.Active, "inactive looking-glass must not activate")
+		assert.Empty(t, eff.AuthMode)
+		assert.Empty(t, eff.Secret)
+
+		require.NoError(t, env.Set("ze.looking-glass.enabled", "true"))
+		require.NoError(t, env.Set("ze.looking-glass.auth-mode", "secret"))
+		require.NoError(t, env.Set("ze.looking-glass.secret", "env-secret"))
+		eff, err = ResolveEffectiveLG(pruned)
+		require.NoError(t, err)
+		assert.True(t, eff.Active, "env activation must still take effect after inactive pruning")
+		assert.Equal(t, LGAuthModeSecret, eff.AuthMode)
+		assert.Equal(t, "env-secret", eff.Secret)
+		require.Empty(t, eff.ModeRefusals())
+	})
+}
+
+// VALIDATES: AC-8 / C-4 -- ResolveGNMIListener and ResolveGNMIConfig apply
+// ze.gnmi.auth-mode and ze.gnmi.secret precedence over config, default unset
+// auth-mode to user, and preserve dormant block auth settings when env starts
+// the listener.
+// PREVENTS: env overrides being dropped or dormant block mode/secret being
+// lost on env-activated gNMI.
+func TestResolveGNMIListenersMode(t *testing.T) {
+	resetGNMIEnv := func(t *testing.T) {
+		t.Helper()
+		for _, k := range []string{
+			"ze.gnmi.enabled",
+			"ze.gnmi.listen",
+			"ze.gnmi.auth-mode",
+			"ze.gnmi.secret",
+			"ze.gnmi.tls.cert",
+			"ze.gnmi.tls.key",
+		} {
+			orig := env.Get(k)
+			require.NoError(t, env.Set(k, ""))
+			t.Cleanup(func() { _ = env.Set(k, orig) })
+		}
+	}
+
+	t.Run("unset mode defaults to user", func(t *testing.T) {
+		resetGNMIEnv(t)
+		tree := NewTree()
+		gnmi := tree.GetOrCreateContainer("environment").GetOrCreateContainer("gnmi")
+		gnmi.Set("enabled", "true")
+		srv := NewTree()
+		srv.Set("ip", "127.0.0.1")
+		srv.Set("port", "9339")
+		gnmi.AddListEntry("server", "main", srv)
+
+		addr, mode, secret, enabled := ResolveGNMIListener(tree)
+		assert.True(t, enabled)
+		assert.Equal(t, "127.0.0.1:9339", addr)
+		assert.Equal(t, GNMIAuthModeUser, mode)
+		assert.Empty(t, secret)
+	})
+
+	t.Run("env auth-mode and secret override config", func(t *testing.T) {
+		resetGNMIEnv(t)
+		require.NoError(t, env.Set("ze.gnmi.auth-mode", GNMIAuthModeSecret))
+		require.NoError(t, env.Set("ze.gnmi.secret", "env-s3cret"))
+
+		tree := NewTree()
+		gnmi := tree.GetOrCreateContainer("environment").GetOrCreateContainer("gnmi")
+		gnmi.Set("enabled", "true")
+		gnmi.Set("auth-mode", GNMIAuthModeUser)
+
+		_, mode, secret, enabled := ResolveGNMIListener(tree)
+		assert.True(t, enabled)
+		assert.Equal(t, GNMIAuthModeSecret, mode)
+		assert.Equal(t, "env-s3cret", secret)
+	})
+
+	t.Run("dormant block mode and secret survive env activation", func(t *testing.T) {
+		resetGNMIEnv(t)
+		require.NoError(t, env.Set("ze.gnmi.enabled", "true"))
+
+		tree := NewTree()
+		gnmi := tree.GetOrCreateContainer("environment").GetOrCreateContainer("gnmi")
+		gnmi.Set("enabled", "false")
+		gnmi.Set("auth-mode", GNMIAuthModeSecret)
+		gnmi.Set("secret", "cfg-s3cret")
+		srv := NewTree()
+		srv.Set("ip", "127.0.0.1")
+		srv.Set("port", "19339")
+		gnmi.AddListEntry("server", "main", srv)
+
+		cfg, ok := ResolveGNMIConfig(tree)
+		require.True(t, ok)
+		assert.Equal(t, GNMIAuthModeSecret, cfg.AuthMode)
+		assert.Equal(t, "cfg-s3cret", cfg.Secret)
+		require.NoError(t, cfg.Validate())
 	})
 }

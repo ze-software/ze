@@ -18,7 +18,8 @@ bus {
 environment {
     gnmi {
         enabled true;
-        token "secret";
+        auth-mode secret;
+        secret "secret";
         tls { cert "api-refusal.pem"; key "api-refusal.key"; }
         server main { ip 127.0.0.1; port $PORT2; }
     }

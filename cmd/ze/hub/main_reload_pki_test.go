@@ -268,6 +268,7 @@ func TestLGCertificateEnvWins(t *testing.T) {
 		caB64, certB64, keyB64 := caSignedB64(t, "config lg cert")
 		newTree := pkiLGTree(caB64, certB64, keyB64, "from-config", map[string]any{
 			"enabled":     "true",
+			"auth-mode":   "open",
 			"certificate": "from-config",
 		})
 
@@ -329,6 +330,7 @@ func TestReloadPlaintextLGKeepsCertificateInert(t *testing.T) {
 		"environment": map[string]any{
 			"looking-glass": map[string]any{
 				"enabled":     "true",
+				"auth-mode":   "open",
 				"certificate": "absent-cert",
 				"server": map[string]any{
 					"main": map[string]any{"ip": "127.0.0.1", "port": "3443", "tls": "false"},
@@ -344,6 +346,7 @@ func TestReloadPlaintextLGKeepsCertificateInert(t *testing.T) {
 		"environment": map[string]any{
 			"looking-glass": map[string]any{
 				"enabled":     "true",
+				"auth-mode":   "open",
 				"certificate": "absent-cert",
 				"server": map[string]any{
 					"public": map[string]any{"ip": "127.0.0.1", "port": "3080", "tls": "false"},
@@ -392,7 +395,7 @@ func TestReloadRejectsBrokenLGCertificateReference(t *testing.T) {
 	oldCA, oldCert, oldKey := caSignedB64(t, "old lg cert")
 	newCA, newCert, newKey := caSignedB64(t, "new lg cert")
 
-	priorTree := pkiLGTree(oldCA, oldCert, oldKey, "shared", map[string]any{"enabled": "true"})
+	priorTree := pkiLGTree(oldCA, oldCert, oldKey, "shared", map[string]any{"enabled": "true", "auth-mode": "open"})
 	priorPKI, err := preparePKIConfig(treeFromMap(priorTree))
 	require.NoError(t, err)
 	require.NoError(t, zepki.Load(priorPKI))
@@ -400,6 +403,7 @@ func TestReloadRejectsBrokenLGCertificateReference(t *testing.T) {
 
 	newTree := pkiLGTree(newCA, newCert, newKey, "shared", map[string]any{
 		"enabled":     "true",
+		"auth-mode":   "open",
 		"certificate": "absent-cert",
 	})
 

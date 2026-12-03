@@ -64,14 +64,13 @@ type serviceDeps struct {
 	// with the same trusted identity. Nil callbacks leave one-shot paths available.
 	Streams plugin.CommandStreamHandlers
 
-	// Looking-glass resolved binding (pilot). LGToken is a plain string (no lg
-	// import): empty leaves the looking glass open, which is its default
-	// posture as a public read-only surface.
-	//
-	// LGListeners is one entry per listener, with what its server entry says
-	// about TLS (lg_transport.go). Empty means nothing starts a looking glass.
+	// Looking-glass resolved binding. LGListeners is one entry per listener,
+	// with what its server entry says about TLS (lg_transport.go). Empty means
+	// nothing starts a looking glass. LGAuthMode is the validated mode ("open",
+	// "secret", "user") and LGSecret is the shared secret in secret mode.
 	LGListeners []lgListener
-	LGToken     string
+	LGAuthMode  string
+	LGSecret    string
 	// LGCertificate names an entry in the PKI store to serve on the looking
 	// glass listeners that serve TLS. Empty selects the self-signed certificate. A plain string (no pki
 	// type crosses this boundary); the factory resolves it through

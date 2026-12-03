@@ -69,7 +69,7 @@ func TestAuthInterceptor(t *testing.T) {
 	tree := zeconfig.NewTree()
 	srv := NewServer(Config{
 		ListenAddr: "127.0.0.1:0",
-		Token:      "test-secret",
+		Secret:     "test-secret",
 	}, treeFunc(tree), nil, nil, nil)
 	startTestServer(t, srv)
 

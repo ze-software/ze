@@ -101,11 +101,14 @@ type LGConfig struct {
 	// MUST NOT be nil.
 	Dispatch CommandDispatcher
 
-	// Token is an optional bearer token gating every route. Empty (the default)
-	// leaves the looking glass open, which is its normal posture: a public
-	// read-only surface. When set, every request must carry
-	// `Authorization: Bearer <Token>`; see auth.go.
-	Token string
+	// AuthMode is the effective looking-glass authentication mode ("open",
+	// "secret", or "user").
+	AuthMode string
+
+	// Secret is the shared secret gating every route in auth-mode secret. When
+	// set, every request must carry `Authorization: Bearer <Secret>`; see
+	// auth.go.
+	Secret string
 
 	// NextHopRanges names ranges of next-hop addresses, keyed by the range
 	// with its host bits cleared (zeconfig.ExtractLGNextHopRanges). The route
@@ -321,7 +324,7 @@ func NewLGServer(cfg LGConfig) (*LGServer, error) {
 	// rather than a bare status line. It is written ONCE here:
 	// handler_golden_test.go captures through this same chain, so the daemon and
 	// the capture cannot disagree about it.
-	s.server.Handler = securityHeaders(errorfragment.Middleware(bearerAuth(cfg.Token, s.routeRFC8522(mux))))
+	s.server.Handler = securityHeaders(errorfragment.Middleware(bearerAuth(cfg.Secret, s.routeRFC8522(mux))))
 
 	s.nextHopRanges.Store(ranges)
 

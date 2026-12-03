@@ -5,13 +5,16 @@ import "testing"
 // lgTree builds an enabled environment.looking-glass block with one server
 // entry. Pass tls="" to omit the entry's tls leaf entirely, which is the case
 // the TLS default governs.
-func lgTree(tls, token string) *Tree {
+func lgTree(tls, secret string) *Tree {
 	tree := NewTree()
 	env := tree.GetOrCreateContainer("environment")
 	lg := env.GetOrCreateContainer("looking-glass")
 	lg.Set("enabled", "true")
-	if token != "" {
-		lg.Set("token", token)
+	if secret != "" {
+		lg.Set("auth-mode", LGAuthModeSecret)
+		lg.Set("secret", secret)
+	} else {
+		lg.Set("auth-mode", LGAuthModeOpen)
 	}
 	srv := NewTree()
 	srv.Set("ip", "0.0.0.0")
@@ -167,8 +170,11 @@ func TestExtractLGSettingsSurviveDisabledBlock(t *testing.T) {
 	if got := lgServerTLS(t, cfg); got != LGServerTLSRequired {
 		t.Fatalf("explicit tls true must survive: got state %d, want LGServerTLSRequired", got)
 	}
-	if cfg.Token != "lg-s3cret" {
-		t.Fatalf("token must survive: got %q", cfg.Token)
+	if cfg.Secret != "lg-s3cret" {
+		t.Fatalf("secret must survive: got %q", cfg.Secret)
+	}
+	if cfg.AuthMode != LGAuthModeSecret {
+		t.Fatalf("auth-mode must survive: got %q", cfg.AuthMode)
 	}
 }
 
@@ -207,17 +213,16 @@ func TestExtractLGConfigTLSExplicitFlag(t *testing.T) {
 }
 
 func TestExtractLGConfigToken(t *testing.T) {
-	// VALIDATES: AC-5 -- the optional looking-glass bearer token is extracted so
-	// the hub can pass it to the server. Absent means open (the LG stays a
-	// public read-only surface by default).
+	// VALIDATES: AC-5 -- the looking-glass shared secret is extracted so the
+	// hub can pass it to the server. Absent means empty when auth-mode is open.
 	cfg, _ := ExtractLGConfig(lgTree("", "lg-s3cret"))
-	if cfg.Token != "lg-s3cret" {
-		t.Fatalf("token: got %q, want %q", cfg.Token, "lg-s3cret")
+	if cfg.Secret != "lg-s3cret" {
+		t.Fatalf("secret: got %q, want %q", cfg.Secret, "lg-s3cret")
 	}
 
 	open, _ := ExtractLGConfig(lgTree("", ""))
-	if open.Token != "" {
-		t.Fatalf("an absent token leaf must leave the looking glass open, got %q", open.Token)
+	if open.Secret != "" {
+		t.Fatalf("an absent secret leaf must leave the secret empty, got %q", open.Secret)
 	}
 }
 

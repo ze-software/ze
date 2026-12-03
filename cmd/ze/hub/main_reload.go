@@ -839,6 +839,26 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		priorPKI = zepki.Snapshot()
 	}
 
+	// Preflight looking-glass listener addresses, candidate certificate
+	// material (against the parsed candidate PKI config without touching the
+	// installed store), and per-endpoint transport verdict BEFORE zepki.Load or
+	// ReloadConfigWithSelection so a refused reload preserves accepted PKI,
+	// addresses, and protocols intact (AC-21).
+	lgConfig, lgConfigErr := lgListenerConfigFrom(parsedTree)
+	if lgConfigErr != nil {
+		return withUnwind(fmt.Errorf("reload: %w", lgConfigErr), unwindStep{unwindCandidateCleanup, clearCandidate()})
+	}
+	if len(lgConfig.listeners) > 0 && lgAsksForTLS(lgConfig.listeners) {
+		if lgCertErr := lgCandidateCertificateProblem(pkiConfig, lgConfig.certName); lgCertErr != nil {
+			return withUnwind(fmt.Errorf("reload: environment.looking-glass.certificate: %w", lgCertErr), unwindStep{unwindCandidateCleanup, clearCandidate()})
+		}
+	}
+	if lm != nil {
+		if err := lm.checkLGTransport(lgConfig); err != nil {
+			return withUnwind(fmt.Errorf("reload: %w", err), unwindStep{unwindCandidateCleanup, clearCandidate()})
+		}
+	}
+
 	// Install the new store BEFORE any consumer applies the new config. A
 	// reference-style leaf (`certificate <name>` -> store entry) only resolves
 	// within its own commit if the store is already the new one when the plugin
@@ -858,29 +878,6 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		if _, _, certErr := zepki.ServerTLSMaterial(webCertName); certErr != nil {
 			return restorePKIAfter(priorPKI, clearCandidate,
 				fmt.Errorf("reload: environment.web.certificate: %w", certErr))
-		}
-	}
-
-	// The same refusal for the looking glass, on its own name (AC-5, R-5). The
-	// looking glass is the surface a stranger visits, so a name that stopped
-	// resolving must stop the commit here rather than leave the listener on a
-	// certificate the config no longer describes.
-	lgConfig, lgConfigErr := lgListenerConfigFrom(parsedTree)
-	if lgConfigErr != nil {
-		return restorePKIAfter(priorPKI, clearCandidate, fmt.Errorf("reload: %w", lgConfigErr))
-	}
-	if lgConfig.certName != "" {
-		if _, _, certErr := zepki.ServerTLSMaterial(lgConfig.certName); certErr != nil {
-			return restorePKIAfter(priorPKI, clearCandidate,
-				fmt.Errorf("reload: environment.looking-glass.certificate: %w", certErr))
-		}
-	}
-	// A server entry that says `tls true` with no certificate to present is
-	// refused here, before anything is applied. A start leaves that entry down
-	// and serves the others; a reload keeps what runs and refuses the config.
-	if lm != nil {
-		if err := lm.checkLGTransport(lgConfig); err != nil {
-			return restorePKIAfter(priorPKI, clearCandidate, fmt.Errorf("reload: %w", err))
 		}
 	}
 
@@ -1159,7 +1156,7 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 		applyKernelHostnameFromMap(newTree)
 		applyConntrackFromMap(newTree, s)
 		applyUpdateCheckerFromMap(newTree)
-		startArchiveScheduler(parsedTree, configPath, store, s)
+		startArchiveGeneration(parsedTree, configPath, store, s, nil, nil)
 		applyResolvConf(parsedTree)
 		reloadSmartManager(parsedTree)
 		publishNameServers(parsedTree)

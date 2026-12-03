@@ -23,21 +23,74 @@ func checkLGTLSCertificate(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagn
 	return lgTLSDiagnostic(tree, time.Now())
 }
 
+// resolveCandidateLGCertificate checks whether certName resolves to a usable
+// TLS certificate+key pair in the candidate tree's `pki` section, without
+// reading or mutating the live installed PKI store. Registered with
+// zeconfig.RegisterLGCandidateCertResolver from register.go.
+func resolveCandidateLGCertificate(tree *zeconfig.Tree, certName string) error {
+	if certName == "" {
+		return nil
+	}
+	pkiCfg, err := pki.ParseConfig(tree)
+	if err != nil {
+		return err
+	}
+	_, _, err = pki.ServerTLSMaterialFrom(pkiCfg, certName)
+	return err
+}
+
+// validateLGAuthConfig is the scoped original-tree validator for
+// environment/looking-glass. It runs only when the block exists in tree,
+// refusing strict LoadConfig (reload/validate/commit) on missing or invalid
+// active auth-mode or companion secret mismatches while letting
+// LoadConfigForStart isolate only environment/looking-glass.
+func validateLGAuthConfig(tree *zeconfig.Tree) error {
+	if tree == nil {
+		return nil
+	}
+	envBlock := tree.GetContainer("environment")
+	if envBlock == nil {
+		return nil
+	}
+	if envBlock.GetContainer("looking-glass") == nil {
+		return nil
+	}
+	eff, err := zeconfig.ResolveEffectiveLG(tree)
+	if err != nil {
+		return &zeconfig.CodedError{
+			Code: zeconfig.CodeDoctorLGListenUnreadable,
+			Err:  err,
+		}
+	}
+	if !eff.Active {
+		return nil
+	}
+	refusals := eff.ModeRefusals()
+	if len(refusals) == 0 {
+		return nil
+	}
+	return &zeconfig.CodedError{
+		Code: diagnostic.CodeConfigLGInvalid,
+		Err:  refusals[0],
+	}
+}
+
 // lgTLSDiagnostic is the pure decision function. No reference configured means
 // the self-signed certificate serves, which is not a problem to report.
 //
-// Settings, not addresses: the check reads ExtractLGSettings, which returns on
-// the PRESENCE of the block, rather than ExtractLGConfig, which gates on
-// `enabled true`. ze.looking-glass.listen and ze.looking-glass.enabled both
-// start the listener with no `enabled` leaf in the block, and that listener
-// would serve this certificate. Gating on the leaf would stay silent for
-// exactly those deployments.
+// Reads the effective certificate name (env ze.looking-glass.certificate over
+// config, cleared when all active server entries say tls false).
 func lgTLSDiagnostic(tree *zeconfig.Tree, now time.Time) []diagnostic.Diagnostic {
 	if tree == nil {
 		return nil
 	}
-	cfg, ok := zeconfig.ExtractLGSettings(tree)
-	if !ok || cfg.Certificate == "" {
+	certName := ""
+	if eff, err := zeconfig.ResolveEffectiveLG(tree); err == nil {
+		certName = eff.Certificate
+	} else if cfg, ok := zeconfig.ExtractLGSettings(tree); ok {
+		certName = cfg.Certificate
+	}
+	if certName == "" {
 		return nil
 	}
 
@@ -46,7 +99,7 @@ func lgTLSDiagnostic(tree *zeconfig.Tree, now time.Time) []diagnostic.Diagnostic
 	// name resolves to nothing, which is the operator-visible consequence.
 	pkiCfg, _ := pki.ParseConfig(tree)
 
-	problems := pki.CheckCertReference(pkiCfg, cfg.Certificate, now)
+	problems := pki.CheckCertReference(pkiCfg, certName, now)
 	out := make([]diagnostic.Diagnostic, 0, len(problems))
 	var tb textbuf.Buffer
 	for _, p := range problems {
@@ -54,7 +107,7 @@ func lgTLSDiagnostic(tree *zeconfig.Tree, now time.Time) []diagnostic.Diagnostic
 		tb.Str("environment.looking-glass.certificate: ").Str(p.Message)
 		// An expired or soon-expiring certificate still serves: renewing it and
 		// committing installs it without a restart.
-		fix := "replace the material with `edit pki certificate " + cfg.Certificate + "`, then commit: the looking glass presents it at the next handshake"
+		fix := "replace the material with `edit pki certificate " + certName + "`, then commit: the looking glass presents it at the next handshake"
 		// A reference that cannot serve does not stop ze: the daemon starts
 		// and leaves down each looking-glass server that asks for TLS, so that
 		// the operator can still reach it and correct the name
@@ -62,7 +115,7 @@ func lgTLSDiagnostic(tree *zeconfig.Tree, now time.Time) []diagnostic.Diagnostic
 		// says so, with the fix.
 		if p.Code == diagnostic.CodeDoctorTLSReference {
 			tb.Str(". ").Str(lgReferenceEffect)
-			fix = lgReferenceFix(cfg.Certificate)
+			fix = lgReferenceFix(certName)
 		}
 		diag := diagnostic.Diagnostic{Code: p.Code, Severity: diagnostic.Severity(p.Severity), Message: tb.String(), Fix: fix}
 		out = append(out, diag)

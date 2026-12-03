@@ -13,6 +13,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/core/configtext"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -96,6 +97,17 @@ func (r *ConfigValidationResult) HasWarnings() bool {
 type ConfigValidator struct {
 	schema        *config.Schema
 	yangValidator *yang.Validator
+	validationCtx config.ValidationContext
+}
+
+// SetValidationContext configures the target deployment capability (daemon,
+// local file, or detached) used by Validate and ValidateTransition when
+// judging target-dependent checks such as looking-glass TLS.
+func (v *ConfigValidator) SetValidationContext(vctx config.ValidationContext) {
+	if v == nil {
+		return
+	}
+	v.validationCtx = vctx
 }
 
 // NewConfigValidator creates a new config validator.
@@ -206,13 +218,33 @@ func (v *ConfigValidator) sectionErrors(tree *config.Tree) []ConfigValidationErr
 	pruned := tree.Clone()
 	config.PruneInactive(pruned, v.schema)
 	failures, err := config.ValidateCustomSections(pruned)
-	if err != nil {
-		return []ConfigValidationError{{
-			Message:  "the section checks the daemon applies at load could not run, so the commit is refused: " + err.Error(),
-			Severity: severityError,
-		}}
-	}
 	var errs []ConfigValidationError
+	scopedGNMIReported := false
+	scopedLGReported := false
+	if err != nil {
+		if coded, isCoded := errors.AsType[*config.CodedError](err); isCoded {
+			if coded.Code == diagnostic.CodeConfigGNMIInvalid {
+				scopedGNMIReported = true
+			}
+			if coded.Code == diagnostic.CodeConfigLGInvalid {
+				scopedLGReported = true
+			}
+			errs = append(errs, ConfigValidationError{
+				Message:  coded.Err.Error(),
+				Severity: severityError,
+			})
+		} else if errors.Is(err, config.ErrCustomValidation) {
+			errs = append(errs, ConfigValidationError{
+				Message:  err.Error(),
+				Severity: severityError,
+			})
+		} else {
+			return []ConfigValidationError{{
+				Message:  "the section checks the daemon applies at load could not run, so the commit is refused: " + err.Error(),
+				Severity: severityError,
+			}}
+		}
+	}
 	for _, f := range failures {
 		if !editorReportsSectionFailure(f) {
 			continue
@@ -230,6 +262,33 @@ func (v *ConfigValidator) sectionErrors(tree *config.Tree) []ConfigValidationErr
 		errs = append(errs, ConfigValidationError{
 			Line:     f.Err.LineNumber,
 			Message:  f.Message(),
+			Severity: severityError,
+		})
+	}
+	if !scopedGNMIReported {
+		if gnmiCfg, ok := config.ResolveGNMIConfig(pruned); ok {
+			for _, refusal := range gnmiCfg.Refusals() {
+				errs = append(errs, ConfigValidationError{
+					Message:  refusal.Error(),
+					Severity: severityError,
+				})
+			}
+		}
+	}
+	for _, d := range config.ValidateLGEndpoints(pruned, v.validationCtx, !scopedLGReported) {
+		if d.Severity != diagnostic.SeverityError {
+			continue
+		}
+		var msg textbuf.Buffer
+		msg.Str(d.Message)
+		if d.Help != "" && d.Help != d.Fix {
+			msg.Byte('\n').Str(d.Help)
+		}
+		if d.Fix != "" {
+			msg.Str("\nfix: ").Str(d.Fix)
+		}
+		errs = append(errs, ConfigValidationError{
+			Message:  msg.String(),
 			Severity: severityError,
 		})
 	}

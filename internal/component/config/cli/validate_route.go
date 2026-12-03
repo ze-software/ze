@@ -66,17 +66,21 @@ func validationQuestion(input, path string) suppliedQuestion {
 // process's own (runValidation), which says why no ze answered beside the
 // refusal of a name no compiled-in schema defines.
 func judgeConfig(input, path, user string, ask daemonAsk) *validationResult {
+	return judgeConfigWithContext(input, path, user, ask, localSourceValidationContext(path))
+}
+
+func judgeConfigWithContext(input, path, user string, ask daemonAsk, vctx config.ValidationContext) *validationResult {
 	question := validationQuestion(input, path)
 	// A schema that does not build asks nobody: runValidation reports it.
 	if !question.needsDaemon([]config.ConfigSource{{Text: input, Path: path}}) {
-		return runValidation(input, path)
+		return runValidationWithContext(input, path, vctx)
 	}
 	result, err := askDaemonValidation(question, path, user, ask)
 	if err == nil {
 		return result
 	}
 	unanswered := question.unanswered(err)
-	return runValidationUnanswered(input, path, &unanswered)
+	return runValidationUnansweredWithContext(input, path, &unanswered, vctx)
 }
 
 // askDaemonValidation sends question to the running ze and answers its

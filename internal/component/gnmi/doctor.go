@@ -24,6 +24,73 @@ import (
 // operator knows which listener the certificate belongs to.
 const gnmiDoctorService = "gnmi"
 
+// gnmiAuthDoctorCheck validates effective gNMI auth-mode and companion secret
+// in DoctorPhaseParsedConfig, ahead of strict ReadConfig, so an invalid mode
+// or secret mismatch is reported under config-gnmi-invalid rather than hidden
+// behind a loader refusal.
+var gnmiAuthDoctorCheck = diagnostic.DoctorCheck{
+	Name:         "gnmi-auth-config",
+	Phase:        diagnostic.DoctorPhaseParsedConfig,
+	Order:        167,
+	Component:    "gnmi",
+	Dependencies: []string{"config-tree"},
+	Platforms:    []string{diagnostic.DoctorPlatformAny},
+	Codes:        []string{diagnostic.CodeConfigGNMIInvalid},
+	Check:        checkGNMIAuthConfig,
+}
+
+func checkGNMIAuthConfig(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+	tree, _ := ctx.Tree.(*zeconfig.Tree)
+	if !zeconfig.GNMIStarts(tree) {
+		return nil
+	}
+	cfg, _ := zeconfig.ResolveGNMIConfig(tree)
+	refusals := cfg.ModeRefusals()
+	if len(refusals) == 0 {
+		return nil
+	}
+	diags := make([]diagnostic.Diagnostic, 0, len(refusals))
+	for _, r := range refusals {
+		diags = append(diags, diagnostic.Diagnostic{
+			Code:     diagnostic.CodeConfigGNMIInvalid,
+			Severity: diagnostic.SeverityError,
+			Message:  r.Problem(),
+			Help:     r.Why(),
+			Fix:      r.Fix(),
+		})
+	}
+	return diags
+}
+
+// validateGNMIAuthConfig is the scoped original-tree validator for
+// environment/gnmi. It runs only when the block exists in tree, refusing
+// strict LoadConfig (reload/validate/commit) on invalid active mode or secret
+// mismatches while letting LoadConfigForStart drop only environment/gnmi.
+func validateGNMIAuthConfig(tree *zeconfig.Tree) error {
+	if tree == nil {
+		return nil
+	}
+	envBlock := tree.GetContainer("environment")
+	if envBlock == nil {
+		return nil
+	}
+	if envBlock.GetContainer("gnmi") == nil {
+		return nil
+	}
+	if !zeconfig.GNMIStarts(tree) {
+		return nil
+	}
+	cfg, _ := zeconfig.ResolveGNMIConfig(tree)
+	refusals := cfg.ModeRefusals()
+	if len(refusals) == 0 {
+		return nil
+	}
+	return &zeconfig.CodedError{
+		Code: diagnostic.CodeConfigGNMIInvalid,
+		Err:  refusals[0],
+	}
+}
+
 // gnmiTLSDoctorCheck describes the check. register.go registers it.
 //
 // Order 168 sorts it after the gRPC pair at 165
@@ -86,8 +153,12 @@ func gnmiExposureFindings(tree *zeconfig.Tree, tlsNamed bool) []diagnostic.Diagn
 			return nil
 		}
 	}
-	addr, token, _ := zeconfig.ResolveGNMIListener(tree)
-	refusals := zeconfig.GNMIExposure([]string{addr}, token != "", tlsNamed).Refusals()
+	cfg, _ := zeconfig.ResolveGNMIConfig(tree)
+	if len(cfg.ModeRefusals()) > 0 {
+		return nil
+	}
+	addr, authMode, _, _ := zeconfig.ResolveGNMIListener(tree)
+	refusals := zeconfig.GNMIExposure([]string{addr}, zeconfig.GNMIAuthModeAuthenticates(authMode), tlsNamed).Refusals()
 	diags := make([]diagnostic.Diagnostic, 0, len(refusals))
 	for _, r := range refusals {
 		diags = append(diags, diagnostic.Diagnostic{

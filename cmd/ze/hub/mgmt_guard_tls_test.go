@@ -138,7 +138,8 @@ func TestGNMIMgmtListenerDeclaration(t *testing.T) {
 		t.Helper()
 		setGNMIEnv(t, "ze.gnmi.enabled", "")
 		setGNMIEnv(t, "ze.gnmi.listen", "")
-		setGNMIEnv(t, "ze.gnmi.token", "")
+		setGNMIEnv(t, "ze.gnmi.auth-mode", "")
+		setGNMIEnv(t, "ze.gnmi.secret", "")
 		setGNMIEnv(t, "ze.gnmi.tls.cert", "")
 		setGNMIEnv(t, "ze.gnmi.tls.key", "")
 	}
@@ -149,12 +150,13 @@ func TestGNMIMgmtListenerDeclaration(t *testing.T) {
 		assert.False(t, ok)
 	})
 
-	t.Run("non-loopback with token and no TLS is refused", func(t *testing.T) {
+	t.Run("non-loopback with secret and no TLS is refused", func(t *testing.T) {
 		resetEnv(t)
 		tree := zeconfig.NewTree()
 		gnmi := tree.GetOrCreateContainer("environment").GetOrCreateContainer("gnmi")
 		gnmi.Set("enabled", "true")
-		gnmi.Set("token", "s3cret")
+		gnmi.Set("auth-mode", zeconfig.GNMIAuthModeSecret)
+		gnmi.Set("secret", "s3cret")
 
 		decl, ok := gnmiMgmtListener(tree)
 		require.True(t, ok)
@@ -165,12 +167,13 @@ func TestGNMIMgmtListenerDeclaration(t *testing.T) {
 		assert.NotEmpty(t, down)
 	})
 
-	t.Run("non-loopback with token and cert only is refused", func(t *testing.T) {
+	t.Run("non-loopback with secret and cert only is refused", func(t *testing.T) {
 		resetEnv(t)
 		tree := zeconfig.NewTree()
 		gnmi := tree.GetOrCreateContainer("environment").GetOrCreateContainer("gnmi")
 		gnmi.Set("enabled", "true")
-		gnmi.Set("token", "s3cret")
+		gnmi.Set("auth-mode", zeconfig.GNMIAuthModeSecret)
+		gnmi.Set("secret", "s3cret")
 		tlsBlock := gnmi.GetOrCreateContainer("tls")
 		tlsBlock.Set("cert", "/etc/ze/gnmi.pem")
 
@@ -182,12 +185,13 @@ func TestGNMIMgmtListenerDeclaration(t *testing.T) {
 		assert.NotEmpty(t, down)
 	})
 
-	t.Run("non-loopback with token and both TLS paths is allowed", func(t *testing.T) {
+	t.Run("non-loopback with secret and both TLS paths is allowed", func(t *testing.T) {
 		resetEnv(t)
 		tree := zeconfig.NewTree()
 		gnmi := tree.GetOrCreateContainer("environment").GetOrCreateContainer("gnmi")
 		gnmi.Set("enabled", "true")
-		gnmi.Set("token", "s3cret")
+		gnmi.Set("auth-mode", zeconfig.GNMIAuthModeSecret)
+		gnmi.Set("secret", "s3cret")
 		tlsBlock := gnmi.GetOrCreateContainer("tls")
 		tlsBlock.Set("cert", "/etc/ze/gnmi.pem")
 		tlsBlock.Set("key", "/etc/ze/gnmi.key")
@@ -204,7 +208,8 @@ func TestGNMIMgmtListenerDeclaration(t *testing.T) {
 	t.Run("non-loopback with env TLS overrides is allowed", func(t *testing.T) {
 		resetEnv(t)
 		setGNMIEnv(t, "ze.gnmi.enabled", "true")
-		setGNMIEnv(t, "ze.gnmi.token", "s3cret")
+		setGNMIEnv(t, "ze.gnmi.auth-mode", zeconfig.GNMIAuthModeSecret)
+		setGNMIEnv(t, "ze.gnmi.secret", "s3cret")
 		setGNMIEnv(t, "ze.gnmi.tls.cert", "/etc/ze/gnmi.pem")
 		setGNMIEnv(t, "ze.gnmi.tls.key", "/etc/ze/gnmi.key")
 
@@ -216,11 +221,12 @@ func TestGNMIMgmtListenerDeclaration(t *testing.T) {
 		assert.Empty(t, down)
 	})
 
-	t.Run("loopback without token or TLS is allowed", func(t *testing.T) {
+	t.Run("loopback without secret or TLS is allowed", func(t *testing.T) {
 		resetEnv(t)
 		tree := zeconfig.NewTree()
 		gnmi := tree.GetOrCreateContainer("environment").GetOrCreateContainer("gnmi")
 		gnmi.Set("enabled", "true")
+		gnmi.Set("auth-mode", zeconfig.GNMIAuthModeNone)
 		srv := zeconfig.NewTree()
 		srv.Set("ip", "127.0.0.1")
 		srv.Set("port", "9339")

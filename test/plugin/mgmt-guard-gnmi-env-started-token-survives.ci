@@ -25,9 +25,10 @@ stdin=ze-bgp:terminator=EOF_CONF
 environment {
 	gnmi {
 		# Neither `enabled true` nor a `server` block: ze.gnmi.enabled above
-		# starts the listener, ze.gnmi.listen says where, and this token and
+		# starts the listener, ze.gnmi.listen says where, and this secret and
 		# TLS pair are what stand between the guard and a refusal.
-		token s3cret-env-started-token
+		auth-mode secret
+		secret s3cret-env-started-token
 		tls {
 			cert mgmt-guard-gnmi-env.pem
 			key mgmt-guard-gnmi-env.key

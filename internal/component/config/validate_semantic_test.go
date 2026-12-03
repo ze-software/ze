@@ -4,13 +4,16 @@ import "testing"
 
 // gnmiTree builds an enabled environment.gnmi block with one server endpoint on
 // the default gNMI port.
-func gnmiTree(host, token string) *Tree {
+func gnmiTree(host, secret string) *Tree {
 	tree := NewTree()
 	env := tree.GetOrCreateContainer("environment")
 	gnmi := env.GetOrCreateContainer("gnmi")
 	gnmi.Set("enabled", "true")
-	if token != "" {
-		gnmi.Set("token", token)
+	if secret != "" {
+		gnmi.Set("auth-mode", GNMIAuthModeSecret)
+		gnmi.Set("secret", secret)
+	} else {
+		gnmi.Set("auth-mode", GNMIAuthModeNone)
 	}
 	srv := NewTree()
 	srv.Set("ip", host)

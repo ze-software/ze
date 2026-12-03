@@ -606,11 +606,66 @@ type LGListenConfig struct {
 	// transport. A block that names no server yields the default endpoint,
 	// 0.0.0.0:8443 with the tls leaf unset.
 	Servers []LGServerEndpoint
-	Token   string // Optional bearer token gating every route; empty leaves the LG open
+	// AuthMode is the raw YANG or env authentication mode ("open", "secret",
+	// "user"). Empty is refused when the looking glass is active (D-1).
+	AuthMode string
+	// Secret is the shared secret used only when AuthMode is "secret".
+	Secret string
 	// Certificate names an entry in the PKI store to serve on every endpoint
 	// that serves HTTPS. Empty selects the self-signed certificate. A non-empty
 	// name that does not resolve is a startup/reload error, never a fallback.
 	Certificate string
+}
+
+// ModeRefusals validates the looking-glass authentication mode and companion
+// secret leaf of an active looking glass.
+func (c LGListenConfig) ModeRefusals() []*opererr.Error {
+	switch c.AuthMode {
+	case "":
+		return []*opererr.Error{opererr.New(
+			"looking glass auth-mode is not configured",
+			"an enabled looking glass requires an explicit authentication mode (open, secret, or user); there is no default",
+			"set environment looking-glass auth-mode open|secret|user (or set ze.looking-glass.auth-mode)",
+		)}
+	case LGAuthModeOpen, LGAuthModeUser:
+		if c.Secret != "" {
+			return []*opererr.Error{opererr.New(
+				"looking glass secret is set while auth-mode is "+c.AuthMode,
+				"a shared secret is ignored outside auth-mode secret and must not be left configured",
+				"delete environment looking-glass secret (or unset ze.looking-glass.secret), or set environment looking-glass auth-mode secret",
+			)}
+		}
+		return nil
+	case LGAuthModeSecret:
+		if c.Secret == "" {
+			return []*opererr.Error{opererr.New(
+				"looking glass auth-mode secret requires a non-empty secret",
+				"auth-mode secret authenticates requests against the shared secret leaf or ze.looking-glass.secret",
+				"set environment looking-glass secret <secret> (or set ze.looking-glass.secret)",
+			)}
+		}
+		return nil
+	default:
+		return []*opererr.Error{opererr.New(
+			"looking glass auth-mode "+QuoteIfNeeded(c.AuthMode)+" is not valid",
+			"looking glass auth-mode must be open, secret, or user",
+			"set environment looking-glass auth-mode open|secret|user (or set ze.looking-glass.auth-mode)",
+		)}
+	}
+}
+
+// Validate returns the joined mode/companion-leaf refusals of an active looking
+// glass, or nil when valid.
+func (c LGListenConfig) Validate() error {
+	refusals := c.ModeRefusals()
+	if len(refusals) == 0 {
+		return nil
+	}
+	errs := make([]error, 0, len(refusals))
+	for _, r := range refusals {
+		errs = append(errs, r)
+	}
+	return errors.Join(errs...)
 }
 
 // Endpoints returns the listen endpoints of the block, in list order, without
@@ -734,14 +789,18 @@ func extractLGBlock(tree *Tree) (LGListenConfig, bool, bool) {
 	// Service must be explicitly enabled (default false) for config to START a
 	// looking glass. Reported, not enforced here: the settings below are parsed
 	// either way, so a looking glass an env var starts still gets the operator's
-	// server entries and token.
+	// server entries, auth-mode, secret, and certificate.
 	enabledLeaf, _ := lg.Get("enabled")
 	enabled := enabledLeaf == configTrue
 
 	cfg := LGListenConfig{Servers: extractLGServerList(lg)}
 
-	if v, ok := lg.Get("token"); ok {
-		cfg.Token = v
+	if v, ok := lg.Get("auth-mode"); ok {
+		cfg.AuthMode = v
+	}
+
+	if v, ok := lg.Get("secret"); ok {
+		cfg.Secret = v
 	}
 
 	if v, ok := lg.Get("certificate"); ok {
@@ -751,13 +810,42 @@ func extractLGBlock(tree *Tree) (LGListenConfig, bool, bool) {
 	return cfg, enabled, true
 }
 
+// gNMI auth-mode YANG enumeration values.
+const (
+	GNMIAuthModeUser   = "user"
+	GNMIAuthModeSecret = "secret"
+	GNMIAuthModeNone   = "none"
+)
+
 // GNMIListenConfig holds parsed environment.gnmi settings.
 type GNMIListenConfig struct {
-	Servers []ServerEndpoint
-	Token   string
-	TLS     struct {
+	Servers  []ServerEndpoint
+	AuthMode string // Raw YANG/env value ("", "user", "secret", "none"); empty defaults to "user"
+	Secret   string // Shared secret; used only when AuthMode == "secret"
+	TLS      struct {
 		Cert string
 		Key  string
+	}
+}
+
+// EffectiveAuthMode returns the effective gNMI authentication mode, defaulting
+// an empty leaf to "user" (behaves like SSH; C-4).
+func (c GNMIListenConfig) EffectiveAuthMode() string {
+	if c.AuthMode == "" {
+		return GNMIAuthModeUser
+	}
+	return c.AuthMode
+}
+
+// GNMIAuthModeAuthenticates reports whether an effective gNMI auth-mode
+// authenticates every RPC. "user" and "secret" authenticate; "none" and any
+// unrecognized mode do not (fail-closed).
+func GNMIAuthModeAuthenticates(mode string) bool {
+	switch mode {
+	case "", GNMIAuthModeUser, GNMIAuthModeSecret:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -773,19 +861,19 @@ func (c GNMIListenConfig) AnyListenerNonLoopback() bool {
 // config validate` and `ze doctor` all print them through GNMIExposure, so the
 // four surfaces name the same fix.
 const (
-	GNMIAuthFix = "set environment gnmi token <token>"
+	GNMIAuthFix = "set environment gnmi auth-mode user or set environment gnmi auth-mode secret and set environment gnmi secret <secret>"
 	GNMITLSFix  = "set environment gnmi tls cert <cert.pem> and set environment gnmi tls key <key.pem>"
 )
 
 // GNMIExposure is the input of the one exposure rule (network.Exposure) for a
-// gNMI listener: a non-loopback gNMI listener MUST authenticate with a token
-// AND serve TLS. tokenSet is whether a token gates every request; tlsSet is
-// whether the TLS material is configured.
-func GNMIExposure(addrs []string, tokenSet, tlsSet bool) network.Exposure {
+// gNMI listener: a non-loopback gNMI listener MUST authenticate (user or secret
+// mode) AND serve TLS. authenticated is whether the effective mode authenticates
+// every request; tlsSet is whether both TLS files are configured.
+func GNMIExposure(addrs []string, authenticated, tlsSet bool) network.Exposure {
 	return network.Exposure{
 		Service:       "gNMI",
 		Addrs:         addrs,
-		Authenticated: tokenSet,
+		Authenticated: authenticated,
 		AuthFix:       GNMIAuthFix,
 		RequireTLS:    true,
 		TLSConfigured: tlsSet,
@@ -793,33 +881,60 @@ func GNMIExposure(addrs []string, tokenSet, tlsSet bool) network.Exposure {
 	}
 }
 
-// Refusals answers every exposure the config file asks for, one operator error
-// per breach, from the same rule the daemon refuses to boot on
-// (GNMIExposure). A tokenless loopback listener is read-only (gNMI refuses Set
-// without a token), so it passes; a non-loopback listener needs a token and
-// both TLS files.
-//
-// It reads the config FILE alone. A deployment that supplies the token or the
-// TLS files through ze.gnmi.token or ze.gnmi.tls.cert and ze.gnmi.tls.key in
-// the daemon's environment boots and is still reported here; `ze doctor`
-// judges the resolved listener as the daemon binds it (gnmi-tls-material).
+// ModeRefusals validates gNMI's auth-mode value and companion secret leaf.
+func (c GNMIListenConfig) ModeRefusals() []*opererr.Error {
+	mode := c.EffectiveAuthMode()
+	switch mode {
+	case GNMIAuthModeUser, GNMIAuthModeNone:
+		if c.Secret != "" {
+			return []*opererr.Error{opererr.New(
+				"gNMI secret is set while auth-mode is "+mode,
+				"a shared secret is ignored outside auth-mode secret and must not be left configured",
+				"delete environment gnmi secret (or unset ze.gnmi.secret), or set environment gnmi auth-mode secret",
+			)}
+		}
+		return nil
+	case GNMIAuthModeSecret:
+		if c.Secret == "" {
+			return []*opererr.Error{opererr.New(
+				"gNMI auth-mode secret requires a non-empty secret",
+				"auth-mode secret authenticates callers against the shared secret leaf or ze.gnmi.secret",
+				"set environment gnmi secret <secret> (or set ze.gnmi.secret)",
+			)}
+		}
+		return nil
+	default:
+		return []*opererr.Error{opererr.New(
+			"gNMI auth-mode "+QuoteIfNeeded(c.AuthMode)+" is not valid",
+			"gNMI auth-mode must be user, secret, or none",
+			"set environment gnmi auth-mode user|secret|none (or set ze.gnmi.auth-mode)",
+		)}
+	}
+}
+
+// Refusals answers every mode/companion-leaf refusal and every non-loopback
+// exposure breach the gNMI configuration asks for, one operator error per
+// breach, from the same rules the daemon enforces at boot (ModeRefusals and
+// GNMIExposure).
 func (c GNMIListenConfig) Refusals() []*opererr.Error {
+	refusals := c.ModeRefusals()
+	mode := c.EffectiveAuthMode()
+	if mode != GNMIAuthModeUser && mode != GNMIAuthModeSecret && mode != GNMIAuthModeNone {
+		return refusals
+	}
 	addrs := make([]string, 0, len(c.Servers))
 	for _, s := range c.Servers {
 		addrs = append(addrs, s.Listen())
 	}
-	tlsSet := c.TLS.Cert != ""
-	if tlsSet {
-		tlsSet = c.TLS.Key != ""
-	}
-	return GNMIExposure(addrs, c.Token != "", tlsSet).Refusals()
+	tlsSet := c.TLS.Cert != "" && c.TLS.Key != ""
+	return append(refusals, GNMIExposure(addrs, GNMIAuthModeAuthenticates(mode), tlsSet).Refusals()...)
 }
 
-// Validate returns every exposure Refusals finds, joined, or nil. Called by
-// ValidateSemantics (which `ze doctor` reaches through checkSemanticValidation)
-// and by `ze config validate`, so a config the daemon refuses to boot on is
-// refused offline as well. Fail-closed per the exact-or-reject rule
-// (`ai/rules/protocol.md`).
+// Validate returns every mode and exposure refusal Refusals finds, joined, or
+// nil. Called by ValidateSemantics (which `ze doctor` reaches through
+// checkSemantics) and by `ze config validate`, so a config the daemon refuses
+// to boot on is refused offline as well. Fail-closed per the exact-or-reject
+// rule (`ai/rules/protocol.md`).
 func (c GNMIListenConfig) Validate() error {
 	refusals := c.Refusals()
 	if len(refusals) == 0 {
@@ -839,11 +954,6 @@ func (c GNMIListenConfig) Validate() error {
 // starts gNMI" -- see ExtractGNMIConfig for that half. The split matters
 // because ze.gnmi.enabled starts the server without any `enabled true` leaf
 // (ze.gnmi.listen only names an address; it starts nothing on its own).
-// Gating the settings on that leaf discarded the operator's token, TLS paths
-// and listen address, so a block that asked for a token produced either an
-// unauthenticated gNMI Set surface on loopback, or a boot refusal naming the
-// very token the operator had written (ai/rules/protocol.md; the same defect as
-// environment.mcp and environment.looking-glass).
 func ExtractGNMISettings(tree *Tree) (GNMIListenConfig, bool) {
 	cfg, _, present := extractGNMIBlock(tree)
 	if !present {
@@ -865,9 +975,9 @@ func ExtractGNMIConfig(tree *Tree) (GNMIListenConfig, bool) {
 
 // GNMIStarts answers whether gNMI starts: ze.gnmi.enabled is set, or the
 // config block asks for a listener. It is the one answer to that question,
-// read by ResolveGNMIListener, the resolver the hub binds gNMI with, and by
-// the gnmi-tls-material doctor check, so the
-// check never judges a listener the daemon would not start.
+// read by ResolveGNMIConfig, the resolver the hub binds gNMI with, and by the
+// gNMI doctor checks, so checks never judge a listener the daemon would not
+// start.
 func GNMIStarts(tree *Tree) bool {
 	if env.IsEnabled("ze.gnmi.enabled") {
 		return true
@@ -876,48 +986,62 @@ func GNMIStarts(tree *Tree) bool {
 	return ok
 }
 
-// ResolveGNMIListener resolves the gNMI enable flag, effective listen address,
-// and token from env vars and the config tree, applying the precedence and
-// 0.0.0.0:9339 default the gated builder (cmd/ze/hub service_gnmi.go) binds
-// with. The boot-time management-listener guard (cmd/ze/hub gnmiMgmtListener),
-// the gated builder and the gnmi-tls-material doctor check all call this ONE
-// resolver, so what the guard and doctor classify is what actually binds. Each
-// reads GNMITLSPaths beside it for the TLS pair.
-func ResolveGNMIListener(tree *Tree) (addr, token string, enabled bool) {
-	addr = env.Get("ze.gnmi.listen")
-	token = env.Get("ze.gnmi.token")
+// ResolveGNMIConfig resolves the effective gNMI configuration combining the
+// config tree with process environment overrides (ze.gnmi.enabled,
+// ze.gnmi.listen, ze.gnmi.auth-mode, ze.gnmi.secret, ze.gnmi.tls.cert,
+// ze.gnmi.tls.key).
+func ResolveGNMIConfig(tree *Tree) (GNMIListenConfig, bool) {
+	enabled := GNMIStarts(tree)
+	cfg := GNMIListenConfig{
+		AuthMode: env.Get("ze.gnmi.auth-mode"),
+		Secret:   env.Get("ze.gnmi.secret"),
+	}
+	cfg.TLS.Cert, cfg.TLS.Key = GNMITLSPaths(tree)
 
-	// Two questions, deliberately asked separately (see ExtractGNMISettings).
-	//
-	// START comes from ze.gnmi.enabled or from a config block that asks for a
-	// listener, so `enabled false` still means "config does not start gNMI".
-	// This question answers nothing else: a dormant block never turns itself
-	// into a listener. GNMIStarts is its one answer, which the
-	// gnmi-tls-material doctor check reads too.
-	enabled = GNMIStarts(tree)
-	// SETTINGS (token, and the address the block names) apply whenever the block
-	// exists, whatever said START. Gating them on `enabled` discarded the
-	// operator's instruction when ze.gnmi.enabled started the server: the daemon
-	// then refused to boot naming the token the operator had written, served an
-	// unauthenticated gNMI Set surface on loopback, or bound the 0.0.0.0:9339
-	// default over the loopback address the block named (ai/rules/protocol.md).
-	if settings, ok := ExtractGNMISettings(tree); ok {
-		if token == "" {
-			token = settings.Token
+	settings, hasBlock := ExtractGNMISettings(tree)
+	if hasBlock {
+		if cfg.AuthMode == "" {
+			cfg.AuthMode = settings.AuthMode
 		}
-		if enabled && addr == "" {
-			if len(settings.Servers) > 0 {
-				addr = settings.Servers[0].Listen()
+		if cfg.Secret == "" {
+			cfg.Secret = settings.Secret
+		}
+	}
+
+	if listen := env.Get("ze.gnmi.listen"); listen != "" {
+		if endpoints, err := ParseCompoundListen(listen); err == nil && len(endpoints) > 0 {
+			cfg.Servers = make([]ServerEndpoint, 0, len(endpoints))
+			for _, ep := range endpoints {
+				cfg.Servers = append(cfg.Servers, ServerEndpoint{Host: ep.IP, Port: itoaPort(ep.Port)})
 			}
+		} else {
+			cfg.Servers = []ServerEndpoint{{Host: listen}}
+		}
+	} else if enabled {
+		if hasBlock && len(settings.Servers) > 0 {
+			cfg.Servers = settings.Servers
+		} else {
+			cfg.Servers = []ServerEndpoint{{Host: "0.0.0.0", Port: "9339"}}
 		}
 	}
 
-	// No block at all, so nothing named an address: bind the same default
-	// extractServerList synthesizes for a block that names no server.
-	if enabled && addr == "" {
-		addr = "0.0.0.0:9339"
+	return cfg, enabled
+}
+
+// ResolveGNMIListener resolves the gNMI enable flag, effective listen address,
+// effective auth mode, and secret from env vars and the config tree, applying
+// the precedence and 0.0.0.0:9339 default the gated builder (cmd/ze/hub
+// service_gnmi.go) binds with.
+func ResolveGNMIListener(tree *Tree) (addr, authMode, secret string, enabled bool) {
+	cfg, enabled := ResolveGNMIConfig(tree)
+	if len(cfg.Servers) > 0 {
+		if cfg.Servers[0].Port != "" {
+			addr = cfg.Servers[0].Listen()
+		} else {
+			addr = cfg.Servers[0].Host
+		}
 	}
-	return addr, token, enabled
+	return addr, cfg.EffectiveAuthMode(), cfg.Secret, enabled
 }
 
 // GNMITLSPaths answers the certificate and key paths gNMI serves, each one
@@ -961,15 +1085,19 @@ func extractGNMIBlock(tree *Tree) (GNMIListenConfig, bool, bool) {
 
 	// Service must be explicitly enabled (default false) for config to START
 	// gNMI. Reported, not enforced here: the settings below are parsed either
-	// way, so an address supplied by an env var still gets the operator's token
-	// and TLS paths.
+	// way, so an address supplied by an env var still gets the operator's
+	// auth-mode, secret, and TLS paths.
 	enabledLeaf, _ := gnmi.Get("enabled")
 	enabled := enabledLeaf == configTrue
 
 	cfg := GNMIListenConfig{Servers: extractServerList(gnmi, "0.0.0.0", "9339")}
 
-	if v, ok := gnmi.Get("token"); ok {
-		cfg.Token = v
+	if v, ok := gnmi.Get("auth-mode"); ok {
+		cfg.AuthMode = v
+	}
+
+	if v, ok := gnmi.Get("secret"); ok {
+		cfg.Secret = v
 	}
 
 	if tls := gnmi.GetContainer("tls"); tls != nil {

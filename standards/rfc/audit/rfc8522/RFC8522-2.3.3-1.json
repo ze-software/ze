@@ -1,13 +1,13 @@
 {
-  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts exact status error and non-empty cause-specific message text (host on 400, unauthorized on 401, non-empty on 500, redacted engine error on 502, timed out on 504) with strict JSend error keys. Negative: success and operational-fail responses assert status success or fail, never error.",
+  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts exact status \"error\", strict JSend error keys, and meaningful cause-specific message text across client error (400 naming host), unauthorized (401 via LGConfig.Secret naming unauthorized), marshal failure (500 non-empty), router dispatch error (502 naming redacted engine error without leaking raw backend error), and timeout (504 naming timed out). Negative: success and operational-fail responses assert status \"success\" or \"fail\", never \"error\".",
   "requirement_sha": "d5b52909230dd933",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "0334fa05fd374b74"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0e5e3c9d01875069",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "0e5e3c9d01875069"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "ed59b03e1dd2e7b6"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "3807d199a2d3113e",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "3807d199a2d3113e"
   },
   "verdict": "enforced"
 }

@@ -6,7 +6,8 @@ stdin=ze-bgp:terminator=EOF_CONF
 environment {
     gnmi {
         enabled true;
-        token secret-token;
+        auth-mode secret;
+        secret secret-token;
         tls {
             cert /tmp/cert.pem;
             key /tmp/key.pem;

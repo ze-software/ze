@@ -48,7 +48,7 @@ func renderServicePageContent(renderer *Renderer, segment string, viewTree *conf
 	case segMCP:
 		return handleMCPPage(renderer, viewTree, schema), true
 	case segLG:
-		return handleLookingGlassPage(renderer, viewTree), true
+		return handleLookingGlassPage(renderer, viewTree, schema), true
 	case segAPI:
 		return handleAPIPage(renderer, viewTree), true
 	}

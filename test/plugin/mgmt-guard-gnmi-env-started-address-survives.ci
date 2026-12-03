@@ -16,8 +16,9 @@ stdin=ze-bgp:terminator=EOF_CONF
 environment {
 	gnmi {
 		# No `enabled true`: ze.gnmi.enabled above starts the listener, and
-		# these two settings say how it authenticates and where it binds.
-		token s3cret-env-started-token
+		# these settings say how it authenticates and where it binds.
+		auth-mode secret
+		secret s3cret-env-started-token
 		server main {
 			ip 127.0.0.1
 			port 19342

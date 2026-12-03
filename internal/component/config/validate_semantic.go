@@ -38,10 +38,11 @@ func ValidateSemantics(tree *Tree) []diagnostic.Diagnostic {
 		}
 	}
 
-	// A non-loopback gNMI listener needs a token and TLS, or the daemon refuses
-	// to boot (GNMIExposure, the one rule the boot guard applies). This reports
-	// each exposure offline, one finding per breach, so `ze doctor` and `ze
-	// config validate` see what boot would refuse.
+	// gNMI mode/companion-secret and non-loopback exposure validation
+	// (GNMIListenConfig.Refusals). Reports each refusal once under
+	// config-gnmi-invalid. Looking-glass auth-mode and endpoint exposure are
+	// owned by the parsed-config lg-listener-protocol check so doctor reports
+	// each address once without a duplicate post-config copy.
 	if gnmiCfg, ok := ExtractGNMIConfig(tree); ok {
 		for _, refusal := range gnmiCfg.Refusals() {
 			diags = append(diags, diagnostic.Diagnostic{

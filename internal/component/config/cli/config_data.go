@@ -260,13 +260,21 @@ func dataValidate(validated command.ValidatedArgs) command.LocalAnswer {
 		return command.LocalRefusal(exitError, command.LocalErrorLine(err))
 	}
 
-	return validationBytesAnswer(data, selected)
+	vctx := daemonOrDetachedValidationContext()
+	if validated.Route().CallerLocal() {
+		vctx = localSourceValidationContext(args[0])
+	}
+	return validationBytesAnswerWithContext(data, selected, vctx)
 }
 
 // validationBytesAnswer keeps the verdict and evidence identical for a file
 // and supplied bytes. The name labels diagnostics; it is never opened here.
 func validationBytesAnswer(data []byte, name string) command.LocalAnswer {
-	result := runValidation(string(data), name)
+	return validationBytesAnswerWithContext(data, name, daemonOrDetachedValidationContext())
+}
+
+func validationBytesAnswerWithContext(data []byte, name string, vctx config.ValidationContext) command.LocalAnswer {
+	result := runValidationWithContext(string(data), name, vctx)
 	payload := diagnostic.NewValidateResult(result.Path, result.Valid, result.Diagnostics, result.Config)
 	if result.Valid {
 		return command.LocalAnswer{Payload: payload, Code: exitOK}

@@ -10,8 +10,10 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/config/infra"
+	"github.com/ze-software/ze/internal/component/config/storage"
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
@@ -21,22 +23,71 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// ValidateContent runs the same validation as `ze config validate` and returns
-// an error containing all validation errors. Warnings do not fail validation,
-// matching the CLI command exit-code semantics.
-//
-// Each error is a block of its own, every line indented two spaces. An enum,
-// range, length or pattern refusal is written for a session, which holds no
-// file and no position: no line number, and its fix the `set` command from
-// the root (sessionFixRefusal), so each block ends with its own `fix:` line.
-// Any other finding that declares a why or a fix carries them under its
-// message in the same shape (writeFindingDetail). errors.As on the answer finds the first refusal's ValidationError and
-// operator error (contentRefusal).
+var daemonValidationCtx atomic.Pointer[config.ValidationContext]
+
+// SetDaemonValidationContext publishes the running daemon's target validation
+// capability (derived from its borrowed lifetime store, disk or memory) for
+// daemon-routed `show config validation` and `show config supplied validation`.
+// Returns a restore function for shutdown and tests.
+func SetDaemonValidationContext(hasStore bool) func() {
+	vctx := config.DaemonValidationContext(hasStore)
+	prev := daemonValidationCtx.Swap(&vctx)
+	return func() {
+		daemonValidationCtx.Store(prev)
+	}
+}
+
+func daemonOrDetachedValidationContext() config.ValidationContext {
+	if p := daemonValidationCtx.Load(); p != nil {
+		return *p
+	}
+	return config.DetachedValidationContext()
+}
+
+// localStdinLGStoreProbe inspects the local store directory for `ze config
+// validate -` read-only (never opening a writer), matching `ze start -`.
+func localStdinLGStoreProbe() config.LGTargetCapability {
+	dir := resolve.StoreDir("-")
+	s, err := storage.OpenReadOnly(dir, dir)
+	if err == nil {
+		_ = s.Close()
+		return config.LGTargetCapability{Store: config.LGStorePresent}
+	}
+	if errors.Is(err, storage.ErrNoStore) {
+		return config.LGTargetCapability{Store: config.LGStoreAbsent}
+	}
+	return config.LGTargetCapability{Store: config.LGStoreInspectError, InspectErr: err}
+}
+
+// localSourceValidationContext maps a local launch source path to its target
+// capability: stdin ("-") probes resolve.StoreDir("-") lazily read-only, while
+// an explicit file models `ze start <file>` (openExplicitStore opens or creates
+// a store).
+func localSourceValidationContext(configPath string) config.ValidationContext {
+	if cliio.IsStdin(configPath) {
+		return config.LocalStdinValidationContext(localStdinLGStoreProbe)
+	}
+	return config.LocalFileValidationContext()
+}
+
+// ValidateContent runs the same validation as `ze config validate` in a
+// detached context (no deployment target assumed) and returns an error
+// containing all validation errors. Callers with a known target (daemon
+// editors, uploads, API/gNMI sessions) use ValidateContentWithContext.
 func ValidateContent(input, path string) error {
-	result := runValidation(input, path)
+	return ValidateContentWithContext(input, path, config.DetachedValidationContext())
+}
+
+// ValidateContentWithContext runs the same validation as `ze config validate`
+// using the caller's target validation context and returns an error containing
+// all validation errors. Warnings and informational notices do not fail
+// validation, matching the CLI command exit-code semantics.
+func ValidateContentWithContext(input, path string, vctx config.ValidationContext) error {
+	result := runValidationWithContext(input, path, vctx)
 	if result.Valid {
 		return nil
 	}
@@ -366,7 +417,7 @@ func cmdValidate(args []string) int {
 	// The running ze judges a config that declares an external plugin, and
 	// this process judges every other config and any config no ze answered
 	// for (judgeConfig).
-	result := judgeConfig(string(data), configPath, *user, askOverSSH)
+	result := judgeConfigWithContext(string(data), configPath, *user, askOverSSH, localSourceValidationContext(configPath))
 
 	return outputValidateText(result, *verbose, *quiet)
 }
@@ -399,22 +450,32 @@ func validatePending(configPath, user string, verbose, quiet bool) int {
 		return 2
 	}
 
-	result := judgeConfig(string(data), selected, user, askOverSSH)
+	result := judgeConfigWithContext(string(data), selected, user, askOverSSH, config.LocalFileValidationContext())
 	return outputValidateText(result, verbose, quiet)
 }
 
 // runValidation judges input, the config named path, in this process, for a
 // caller that asked no running ze about it.
 func runValidation(input, path string) *validationResult {
-	return runValidationUnanswered(input, path, nil)
+	return runValidationWithContext(input, path, localSourceValidationContext(path))
+}
+
+func runValidationWithContext(input, path string, vctx config.ValidationContext) *validationResult {
+	return runValidationUnansweredWithContext(input, path, nil, vctx)
 }
 
 // runValidationUnanswered judges input, the config named path, in this
-// process. unanswered is why no running ze judged it, for the one caller that
-// asked one first (judgeConfig), and nil for a caller that asked none: the
-// refusal of a name only an external plugin's schema could define says which
-// of the two happened.
+// process with local source capability.
 func runValidationUnanswered(input, path string, unanswered *config.DaemonUnanswered) *validationResult {
+	return runValidationUnansweredWithContext(input, path, unanswered, localSourceValidationContext(path))
+}
+
+// runValidationUnansweredWithContext judges input, the config named path, in
+// this process using vctx. unanswered is why no running ze judged it, for the
+// one caller that asked one first (judgeConfig), and nil for a caller that
+// asked none: the refusal of a name only an external plugin's schema could
+// define says which of the two happened.
+func runValidationUnansweredWithContext(input, path string, unanswered *config.DaemonUnanswered, vctx config.ValidationContext) *validationResult {
 	result := &validationResult{
 		Path:  path,
 		Valid: true,
@@ -543,11 +604,34 @@ func runValidationUnanswered(input, path string, unanswered *config.DaemonUnansw
 	// different verdicts on the same bytes, which is what the upgrade note in
 	// docs/guide/configuration.md promises an operator.
 	failures, walkErr := config.ValidateCustomSections(tree)
+	scopedGNMIReported := false
+	scopedLGReported := false
 	if walkErr != nil {
-		// The old code skipped the whole walk when the validator would not
-		// build, and reported the config valid. A guard that cannot run must
-		// say so, not wave the config through.
-		result.addError("config-validator-unavailable", walkErr.Error())
+		if coded, ok := errors.AsType[*config.CodedError](walkErr); ok {
+			if coded.Code == diagnostic.CodeConfigGNMIInvalid {
+				scopedGNMIReported = true
+			}
+			if coded.Code == diagnostic.CodeConfigLGInvalid {
+				scopedLGReported = true
+			}
+			result.Valid = false
+			if opErr, isOp := errors.AsType[*opererr.Error](coded.Err); isOp {
+				result.Diagnostics = append(result.Diagnostics, diagnostic.Diagnostic{
+					Code:     coded.Code,
+					Severity: diagnostic.SeverityError,
+					Message:  opErr.Problem(),
+					Help:     opErr.Why(),
+					Fix:      opErr.Fix(),
+				})
+			} else {
+				result.addError(coded.Code, coded.Err.Error())
+			}
+		} else {
+			// The old code skipped the whole walk when the validator would not
+			// build, and reported the config valid. A guard that cannot run must
+			// say so, not wave the config through.
+			result.addError("config-validator-unavailable", walkErr.Error())
+		}
 	}
 	for _, f := range failures {
 		ve := f.Err
@@ -619,21 +703,32 @@ func runValidationUnanswered(input, path string, unanswered *config.DaemonUnansw
 		}
 	}
 
-	// gNMI semantic validation: a non-loopback listener needs a token and TLS.
-	// The daemon refuses to boot without them (config.GNMIExposure, the rule the
-	// boot guard applies), so validation reports each exposure, with its reason
-	// and fix, rather than let the operator find out at start.
-	if gnmiCfg, ok := config.ExtractGNMIConfig(tree); ok {
-		for _, refusal := range gnmiCfg.Refusals() {
-			result.Valid = false
-			result.Diagnostics = append(result.Diagnostics, diagnostic.Diagnostic{
-				Code:     "config-gnmi-invalid",
-				Severity: diagnostic.SeverityError,
-				Message:  refusal.Problem(),
-				Help:     refusal.Why(),
-				Fix:      refusal.Fix(),
-			})
+	// gNMI semantic validation: auth-mode, companion secret, and non-loopback
+	// authentication + TLS exposure (config.GNMIListenConfig.Refusals).
+	if !scopedGNMIReported {
+		if gnmiCfg, ok := config.ResolveGNMIConfig(tree); ok {
+			for _, refusal := range gnmiCfg.Refusals() {
+				result.Valid = false
+				result.Diagnostics = append(result.Diagnostics, diagnostic.Diagnostic{
+					Code:     diagnostic.CodeConfigGNMIInvalid,
+					Severity: diagnostic.SeverityError,
+					Message:  refusal.Problem(),
+					Help:     refusal.Why(),
+					Fix:      refusal.Fix(),
+				})
+			}
 		}
+	}
+
+	// Looking-glass semantic and per-endpoint transport validation: explicit
+	// auth-mode (D-1), companion secret, candidate PKI material, and
+	// non-loopback TLS enforcement in credential modes (AC-21) evaluated in
+	// the caller's target context.
+	for _, d := range config.ValidateLGEndpoints(tree, vctx, !scopedLGReported) {
+		if d.Severity == diagnostic.SeverityError {
+			result.Valid = false
+		}
+		result.Diagnostics = append(result.Diagnostics, d)
 	}
 
 	// Generic plugin config verification. VerifyPluginConfig also runs the

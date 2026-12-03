@@ -68,7 +68,7 @@ EOF_MARKER
 stdin=ze-bgp:terminator=EOF_CONF
 environment {
     cli { format { default yaml; } }
-    looking-glass { enabled true; server main { ip 127.0.0.1; port $PORT2; } }
+    looking-glass { enabled true; auth-mode open; server main { ip 127.0.0.1; port $PORT2; } }
 }
 bus {
     endpoint adj-rib-in {

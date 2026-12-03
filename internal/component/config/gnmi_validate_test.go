@@ -5,10 +5,15 @@ import (
 	"testing"
 )
 
-func gnmiCfg(host, token string) GNMIListenConfig {
+func gnmiCfg(host, secret string) GNMIListenConfig {
+	mode := GNMIAuthModeNone
+	if secret != "" {
+		mode = GNMIAuthModeSecret
+	}
 	return GNMIListenConfig{
-		Servers: []ServerEndpoint{{Host: host, Port: "9339"}},
-		Token:   token,
+		Servers:  []ServerEndpoint{{Host: host, Port: "9339"}},
+		AuthMode: mode,
+		Secret:   secret,
 	}
 }
 

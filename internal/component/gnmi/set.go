@@ -29,7 +29,7 @@ const gnmiUsername = "gnmi"
 // All updates, replaces, and deletes in a single SetRequest are applied
 // within one config session and committed together.
 //
-// An unauthenticated loopback server (Token == "") is read-only and refuses
+// An unauthenticated loopback server (Secret == "") is read-only and refuses
 // Set with codes.PermissionDenied, matching REST and gRPC. Committed sets
 // record an audit.ActionConfigCommit entry under audit.GNMI.
 func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse, error) {
@@ -37,7 +37,7 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 		s.metrics.requestsTotal.With("Set").Inc()
 	}
 
-	if s.config.Token == "" {
+	if s.config.Secret == "" {
 		s.recordError("Set", codes.PermissionDenied)
 		// gNMI is built once at daemon start and a reload does not rebuild it
 		// (cmd/ze/hub gnmiReloadNotify only notifies subscribers), so a token

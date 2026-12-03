@@ -35,6 +35,27 @@ const (
 // DoctorPlatformAny matches all platforms.
 const DoctorPlatformAny = "any"
 
+// TargetStoreCapability describes whether the target daemon or launch mode
+// can store a self-signed TLS certificate for an unnamed looking-glass
+// listener. It is passed separately from DoctorCheckContext.Store, which is
+// the read handle used to inspect configuration.
+type TargetStoreCapability uint8
+
+const (
+	// TargetStoreUnknown means no deployment target capability is known
+	// (detached editing/publication or a caller that did not specify one).
+	TargetStoreUnknown TargetStoreCapability = iota
+	// TargetStorePresent means the target has (or creates at start) a store
+	// capable of persisting a self-signed TLS certificate, including a memory
+	// store.
+	TargetStorePresent
+	// TargetStoreAbsent means the target runs without a store.
+	TargetStoreAbsent
+	// TargetStoreInspectError means inspecting local storage failed with an
+	// error other than ErrNoStore.
+	TargetStoreInspectError
+)
+
 // DoctorCheckContext is the runtime context passed to each doctor check.
 // Tree is typed as any to avoid a cycle between diagnostic and config;
 // check functions that need *config.Tree should type-assert.
@@ -54,12 +75,14 @@ const DoctorPlatformAny = "any"
 // reports a warning's state. Nil on every other route, and nil when no plugin
 // check answered.
 type DoctorCheckContext struct {
-	Tree             any
-	ConfigDir        string
-	Plugins          []zeplugin.PluginConfig
-	Store            storage.Storage
-	Platform         *host.PlatformInfo
-	PluginCheckCodes map[string]bool
+	Tree                  any
+	ConfigDir             string
+	Plugins               []zeplugin.PluginConfig
+	Store                 storage.Storage
+	TargetStore           TargetStoreCapability
+	TargetStoreInspectErr error
+	Platform              *host.PlatformInfo
+	PluginCheckCodes      map[string]bool
 }
 
 // DoctorCheckFunc is the signature of a doctor check function.

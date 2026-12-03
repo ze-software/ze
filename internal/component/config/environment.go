@@ -77,14 +77,16 @@ var (
 	// gNMI.
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.gnmi.enabled", Type: env.TypeBool, Description: "Enable gNMI server"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.gnmi.listen", Type: env.TypeString, Default: "0.0.0.0:9339", Description: "gNMI listen address (ip:port)"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.gnmi.token", Type: env.TypeString, Description: "gNMI bearer token", Secret: true})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.gnmi.auth-mode", Type: env.TypeString, Description: "gNMI authentication mode: user (default), secret, none"})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.gnmi.secret", Type: env.TypeString, Description: "gNMI shared secret (auth-mode=secret)", Secret: true})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.gnmi.tls.cert", Type: env.TypeString, Description: "gNMI TLS PEM certificate file path"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.gnmi.tls.key", Type: env.TypeString, Description: "gNMI TLS PEM private-key file path", Secret: true})
 
 	// Looking glass.
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.looking-glass.listen", Type: env.TypeString, Default: "0.0.0.0:8443", Description: "Looking glass listen address (ip:port)"})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.looking-glass.enabled", Type: env.TypeBool, Description: "Enable looking glass server"})
-	_ = env.MustRegister(env.EnvEntry{Key: "ze.looking-glass.token", Type: env.TypeString, Description: "Looking glass bearer token (empty leaves it open)", Secret: true})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.looking-glass.auth-mode", Type: env.TypeString, Description: "Looking glass authentication mode: open, secret, user (required when enabled)"})
+	_ = env.MustRegister(env.EnvEntry{Key: "ze.looking-glass.secret", Type: env.TypeString, Description: "Looking glass shared secret (auth-mode=secret)", Secret: true})
 	_ = env.MustRegister(env.EnvEntry{Key: "ze.looking-glass.certificate", Type: env.TypeString, Description: "Name of the PKI store certificate to serve on the looking glass (empty means self-signed)"})
 
 	// Gokrazy management proxy (mounted on ze web server at /gokrazy/).

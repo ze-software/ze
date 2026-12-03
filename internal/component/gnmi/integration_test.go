@@ -184,7 +184,7 @@ func TestGNMISetWiring(t *testing.T) {
 	sessions := api.NewConfigSessionManager(func() (api.ConfigEditor, error) {
 		return editor, nil
 	})
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", Token: "test-secret"}, nil, sessions, nil, nil)
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", Secret: "test-secret"}, nil, sessions, nil, nil)
 	startTestServer(t, srv)
 
 	conn, err := grpc.NewClient(srv.Address(), grpc.WithTransportCredentials(insecure.NewCredentials()))

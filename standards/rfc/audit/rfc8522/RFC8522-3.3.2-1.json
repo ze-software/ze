@@ -2,8 +2,8 @@
   "note": "TestRFC8522MandatoryCommands proves both polarities: positive recDetails (GET /v1/routers/0) asserts StatusOK, jsendSuccess, detailsData[\"name\"] == testRFC8522Hostname, and detailsData[\"id\"] == 0; negative badRouter rejects /v1/routers/1, /v1/routers/abc, and /v1/routers/0/extra with StatusBadRequest and jsendError.",
   "requirement_sha": "bff36ed856c5c998",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "0334fa05fd374b74",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "0334fa05fd374b74"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "0e5e3c9d01875069",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "0e5e3c9d01875069"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "c8d2a301ba39ceae",

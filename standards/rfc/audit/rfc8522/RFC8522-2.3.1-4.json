@@ -1,11 +1,11 @@
 {
-  "note": "TestRFC8522JSendEnvelopeAndTiming asserts numeric runtime >= 0 via assertRequiredDataFields and pins both lower and upper wallclock-second bounds: [0.01, measured+1ms] on the 15ms recSlow dispatch and [0.015, measured+1ms] on the 20ms recTimeout dispatch, catching missing values, zero, echoed 30s defaults, and millisecond-scale bugs. {single-polarity} holds at source: rfc8522BaseData unconditionally computes now.Sub(start).Seconds() rounded to milliseconds.",
+  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts numeric data.runtime >= 0 via assertRequiredDataFields and pins both lower and upper wallclock-second bounds: [0.01, measured+1ms] on a 15ms dispatch (recSlow) and [0.015, measured+1ms] on a 20ms timeout (recTimeout), catching missing, zero, echoed-default, or millisecond-scaled values. {single-polarity} holds at source: rfc8522BaseData unconditionally computes now.Sub(start).Seconds() rounded to milliseconds.",
   "requirement_sha": "a0d2a8cea1d16fab",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0334fa05fd374b74"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0e5e3c9d01875069"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "ed59b03e1dd2e7b6"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "3807d199a2d3113e"
   },
   "verdict": "enforced"
 }

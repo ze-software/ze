@@ -8,6 +8,10 @@ module ze-gnmi-conf {
 
     description "gNMI server configuration for Ze";
 
+    revision 2026-12-02 {
+        description "Add auth-mode leaf and rename token leaf to secret";
+    }
+
     revision 2026-05-28 {
         description "Initial revision";
     }
@@ -26,13 +30,28 @@ leaf is true.";
                 ze:help "Start the gNMI server.";
             }
 
-            leaf token {
+            leaf auth-mode {
+                type enumeration {
+                    enum user {
+                        description "Authenticate each call against Ze's AAA chain using username and password gRPC metadata.";
+                    }
+                    enum secret {
+                        description "Authenticate each call with authorization: Bearer <secret> against the secret leaf.";
+                    }
+                    enum none {
+                        description "Unauthenticated read-only access on loopback addresses only; Set is refused.";
+                    }
+                }
+                default user;
+                description "Authentication mode of the gNMI server. Defaults to user when unset. Environment variable: ze.gnmi.auth-mode.";
+                ze:help "Authentication mode of the gNMI server (user, secret, none).";
+            }
+
+            leaf secret {
                 type string;
                 ze:sensitive;
-                description "Ze hashes the token with sha256 and compares the hash through
-subtle.ConstantTimeCompare, so the comparison takes constant time. An empty token
-means that the gNMI server does no authentication.";
-                ze:help "Bearer token that authenticates a gNMI client.";
+                description "Shared secret checked on every gNMI call when auth-mode is secret. Ze hashes the secret with sha256 and compares the hash through subtle.ConstantTimeCompare, so the comparison takes constant time. Must be non-empty when auth-mode is secret and unset when auth-mode is user or none. Environment variable: ze.gnmi.secret.";
+                ze:help "Shared secret that authenticates a gNMI client in secret mode (ze.gnmi.secret).";
             }
 
             container tls {
