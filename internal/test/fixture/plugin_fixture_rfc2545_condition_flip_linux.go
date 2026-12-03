@@ -53,7 +53,7 @@ const (
 	rfc2545FlipControlV6Hex  = "3020010db85761"
 	rfc2545FlipControlV4Hex  = "18c63364"
 	rfc2545FlipHostMask      = "/128"
-	rfc2545FlipTriggerCmd    = "update text origin igp nhop 2001:db8:5759::1 nlri add 2001:db8:5799::/48"
+	rfc2545FlipTriggerCmd    = "update text origin igp nhop 2001:db8:5759::1 mp ipv6/unicast add 2001:db8:5799::/48"
 	rfc2545FlipDeadline      = 95 * time.Second
 )
 
