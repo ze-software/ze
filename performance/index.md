@@ -8,7 +8,7 @@ Benchmark numbers need context: these numbers measure one scenario, on one machi
 
 `BGP benchmark`
 
-`le perf` establishes two BGP sessions with a device under test: a sender injects 100,000 routes, a receiver times their arrival. The same harness runs unmodified against BIRD, FRR, GoBGP, RustyBGP, freeRtr, rustbgpd, and OpenBGPd, all in Docker on the same host.
+`le perf` establishes two BGP sessions with a device under test: a sender injects 100,000 routes, a receiver times their arrival. The harness runs each router separately in Docker on the same host. The benchmark covers Ze, BIRD, FRR, GoBGP, RustyBGP, freeRtr, rustbgpd and OpenBGPD.
 
 Go carries an estimated 10-15% CPU overhead against C/Rust implementations. That number comes from code-path analysis, not a measured benchmark -- Ze has not been benchmarked at DFZ scale (1M+ prefixes).
 
@@ -45,8 +45,8 @@ Where else the numbers show up.
 
 `Daemon` `Docker`
 
-- Same peer implementations as the benchmark: **FRR, BIRD, GoBGP**
-- Correctness first; the perf numbers above measure the same sessions
+- Ze exchanges routes with **FRR, BIRD and GoBGP** in the BGP lab.
+- The benchmarks time route propagation. The lab checks which routes and attributes each peer receives.
 
 ### [VPP Dataplane Evidence](https://ze-software.net/labs/vpp-dataplane/)
 

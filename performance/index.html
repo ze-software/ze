@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>Performance - Ze</title>
-        <meta name="description" content="Ze&#39;s BGP convergence and throughput measured against BIRD, FRR, GoBGP, RustyBGP, freeRtr, rustbgpd, and OpenBGPd -- plus every lab with performance evidence." />
+        <meta name="description" content="BGP convergence and throughput benchmarks for Ze, BIRD, FRR, GoBGP, RustyBGP, freeRtr, rustbgpd and OpenBGPD, plus performance evidence from the labs." />
         <meta property="og:title" content="Performance - Ze" />
-        <meta property="og:description" content="Ze&#39;s BGP convergence and throughput measured against BIRD, FRR, GoBGP, RustyBGP, freeRtr, rustbgpd, and OpenBGPd -- plus every lab with performance evidence." />
+        <meta property="og:description" content="BGP convergence and throughput benchmarks for Ze, BIRD, FRR, GoBGP, RustyBGP, freeRtr, rustbgpd and OpenBGPD, plus performance evidence from the labs." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="Performance - Ze" />
-        <meta name="twitter:description" content="Ze&#39;s BGP convergence and throughput measured against BIRD, FRR, GoBGP, RustyBGP, freeRtr, rustbgpd, and OpenBGPd -- plus every lab with performance evidence." />
+        <meta name="twitter:description" content="BGP convergence and throughput benchmarks for Ze, BIRD, FRR, GoBGP, RustyBGP, freeRtr, rustbgpd and OpenBGPD, plus performance evidence from the labs." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../assets/vendor/fonts/fonts.css" />
@@ -66,9 +66,9 @@
                             <code>le perf</code> establishes two BGP sessions
                             with a device under test: a sender injects
                             100,000 routes, a receiver times their arrival.
-                            The same harness runs unmodified against BIRD,
-                            FRR, GoBGP, RustyBGP, freeRtr, rustbgpd, and
-                            OpenBGPd, all in Docker on the same host.
+                            The harness runs each router separately in Docker
+                            on the same host. The benchmark covers Ze, BIRD,
+                            FRR, GoBGP, RustyBGP, freeRtr, rustbgpd and OpenBGPD.
                         </p>
                         <p>
                             Go carries an estimated 10-15% CPU overhead
@@ -162,8 +162,8 @@
                         <span class="card-label">Daemon</span>
                         <span class="card-label concept-software">Docker</span>
                         <ul>
-                            <li>Same peer implementations as the benchmark: <strong><span class="concept-software">FRR</span>, <span class="concept-software">BIRD</span>, <span class="concept-software">GoBGP</span></strong></li>
-                            <li>Correctness first; the perf numbers above measure the same sessions</li>
+                            <li>Ze exchanges routes with <strong><span class="concept-software">FRR</span>, <span class="concept-software">BIRD</span> and <span class="concept-software">GoBGP</span></strong> in the BGP lab.</li>
+                            <li>The benchmarks time route propagation. The lab checks which routes and attributes each peer receives.</li>
                         </ul>
                     </article>
                     <article class="card cat-services" data-cat="services">
@@ -228,7 +228,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../license/">Ze is AGPLv3 open source.</a>
                     <a href="../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 16:09 UTC</span>
+                    <span class="footer-published">Published 3 December 2026 16:38 UTC</span>
                 </div>
             </div>
         </footer>
