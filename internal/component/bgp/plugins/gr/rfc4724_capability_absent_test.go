@@ -68,8 +68,8 @@ func TestRFC4724ReestablishedWithoutCapabilityPurgesOnTheStructuredPath(t *testi
 				RawMessage: &bgptypes.RawMessage{RawBytes: tc.open}})
 			deliver(&rpc.StructuredEvent{EventType: rpc.EventKindState, State: rpc.SessionStateUp})
 
-			assert.ElementsMatch(t, []string{purgeIPv4, purgeIPv6}, rec.all()[before:],
-				"no Graceful Restart Capability in the re-established session: every retained family is purged")
+			assert.ElementsMatch(t, []string{purgeIPv4, purgeIPv6, "request bgp rib source release-routes owner 701 connection 41"}, rec.all()[before:],
+				"no Graceful Restart Capability in the re-established session: every retained family is purged and the cycle is released")
 		})
 	}
 }

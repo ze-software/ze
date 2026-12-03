@@ -478,17 +478,26 @@ func (m *grStateManager) startRestartTimer(source grSource, state *grPeerState) 
 // whether the stale routes are retained during the Restart Time period or the
 // Long-Lived Stale Time period".
 func (m *grStateManager) onSessionReestablished(source grSource, newCap *grPeerCap, newLLGRCap *llgrPeerCap) (grSource, []family.Family, bool) {
+	retainedSource, purged, wasInLLGR, _ := m.onSessionReestablishedComplete(source, newCap, newLLGRCap)
+	return retainedSource, purged, wasInLLGR
+}
+
+// onSessionReestablishedComplete is onSessionReestablished with a fourth result
+// reporting whether the re-establishment completed and deleted the peer's
+// retained GR/LLGR cycle (either because the new OPEN omitted GR or because
+// every remaining stale family was purged with none expired during sync).
+func (m *grStateManager) onSessionReestablishedComplete(source grSource, newCap *grPeerCap, newLLGRCap *llgrPeerCap) (grSource, []family.Family, bool, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	state, ok := m.peers[source.owner]
 	if !ok {
-		return grSource{}, nil, false // No retained obligation.
+		return grSource{}, nil, false, false // No retained obligation.
 	}
 
 	// The original physical connection cannot reestablish itself after DOWN.
 	if source.connectionID == state.source.connectionID {
-		return grSource{}, nil, false
+		return grSource{}, nil, false, false
 	}
 	retainedSource := state.source
 	state.reestablishedConnectionID = source.connectionID
@@ -509,12 +518,12 @@ func (m *grStateManager) onSessionReestablished(source grSource, newCap *grPeerC
 		state.restartTimer = nil
 	}
 
-	// No GR cap in new OPEN -> stop all LLST timers and purge all
+	// No GR cap in new OPEN -> stop all LLST timers and purge all.
 	if newCap == nil {
 		m.stopLLSTTimersLocked(state)
 		purged := m.allStaleFamiliesLocked(state)
 		m.deletePeerLocked(source.grPeer)
-		return retainedSource, purged, wasInLLGR
+		return retainedSource, purged, wasInLLGR, true
 	}
 
 	// RFC 4724 Section 4.2: the families the new GR capability lists with the
@@ -562,11 +571,13 @@ func (m *grStateManager) onSessionReestablished(source grSource, newCap *grPeerC
 	state.inLLGR = len(state.llgrFamilies) > 0
 
 	// If all families purged and none expired during sync, GR/LLGR is complete.
+	completed := false
 	if len(state.staleFamilies) == 0 && len(state.llstExpiredDuringSync) == 0 {
 		m.deletePeerLocked(source.grPeer)
+		completed = true
 	}
 
-	return retainedSource, purged, wasInLLGR
+	return retainedSource, purged, wasInLLGR, completed
 }
 
 // reconnectKeepsFamily answers whether a stale family survives the re-established
@@ -599,24 +610,30 @@ func reconnectKeepsFamily(fam family.Family, grForwarding, llgrForwarding, inLLG
 // RFC 4724 Section 4.2: On EOR receipt, immediately remove stale routes for that family.
 // RFC 9494: During LLGR, also stop the LLST timer for that family.
 func (m *grStateManager) onEORReceived(source grSource, fam family.Family) (grSource, bool) {
+	retainedSource, wasStale, _ := m.onEORReceivedComplete(source, fam)
+	return retainedSource, wasStale
+}
+
+// onEORReceivedComplete is onEORReceived with a third result reporting whether
+// this End-of-RIB completed and deleted the peer's retained GR/LLGR cycle.
+func (m *grStateManager) onEORReceivedComplete(source grSource, fam family.Family) (grSource, bool, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	state, ok := m.peers[source.owner]
 	if !ok {
-		return grSource{}, false
+		return grSource{}, false, false
 	}
 
-	// refuse-by-default: guards stale purge -- only the successor's EOR
-	// can complete the retained original physical source obligation.
+	// Only the successor's EOR can complete the retained original physical source obligation.
 	if state.reestablishedConnectionID != source.connectionID {
-		return grSource{}, false
+		return grSource{}, false, false
 	}
 	retainedSource := state.source
 	wasStale := state.staleFamilies[fam]
 	wasExpiredDuringSync := state.llstExpiredDuringSync[fam]
 	if !wasStale && !wasExpiredDuringSync {
-		return grSource{}, false
+		return grSource{}, false, false
 	}
 
 	delete(state.staleFamilies, fam)
@@ -630,16 +647,18 @@ func (m *grStateManager) onEORReceived(source grSource, fam family.Family) (grSo
 		state.inLLGR = len(state.llgrFamilies) > 0
 	}
 
-	// All families synchronized -> GR/LLGR complete
+	// All families synchronized -> GR/LLGR complete.
+	completed := false
 	if len(state.staleFamilies) == 0 && len(state.llstExpiredDuringSync) == 0 {
 		if state.restartTimer != nil {
 			state.restartTimer.Stop()
 		}
 		m.stopLLSTTimersLocked(state)
 		m.deletePeerLocked(source.grPeer)
+		completed = true
 	}
 
-	return retainedSource, wasStale
+	return retainedSource, wasStale, completed
 }
 
 // llgrPendingActions collects callbacks to fire after releasing the state manager lock.

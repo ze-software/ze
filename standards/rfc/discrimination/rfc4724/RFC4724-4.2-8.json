@@ -3,7 +3,7 @@
     "rid": "RFC4724-4.2-8",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/gr/rfc4724_capability_absent_test.go::TestRFC4724ReestablishedWithoutCapabilityPurgesOnTheStructuredPath",
-    "unit-sha": "de6f2d4783b5d836",
+    "unit-sha": "8bc35ef1a02094c3",
     "claim-sha": "b3edbaf0b1808355",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/gr/gr.go::forgetGRCapability",
@@ -17,19 +17,19 @@
     "unit-sha": "8ebf7fa7a4f78b7f",
     "claim-sha": "c0e1839ae4d92e79",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionReestablished",
-    "producer-sha": "15ea6fb7eca95bf0",
-    "break": "line 365: \"newCap == nil\" -\u003e \"true || newCap == nil\""
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionReestablishedComplete",
+    "producer-sha": "4de1846f3bf73404",
+    "break": "line 522: \"newCap == nil\" -\u003e \"true || newCap == nil\""
   },
   {
     "rid": "RFC4724-4.2-8",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithoutForwardingStatePurgesTheFamily",
-    "unit-sha": "33541abbc378403d",
+    "unit-sha": "5ff994a136dcd3ac",
     "claim-sha": "1841d76ee75c3e9b",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionReestablished",
-    "producer-sha": "15ea6fb7eca95bf0",
-    "break": "line 330: \"m.mu.Lock()\" -\u003e \"if source.connectionID != 0 { return grSource{}, nil, false }; m.mu.Lock()\""
+    "producer": "internal/component/bgp/plugins/gr/gr_state.go::onSessionReestablishedComplete",
+    "producer-sha": "4de1846f3bf73404",
+    "break": "line 490: \"m.mu.Lock()\" -\u003e \"if source.connectionID != 0 { return grSource{}, nil, false, false }; m.mu.Lock()\""
   }
 ]

@@ -184,7 +184,8 @@ func runGRPlugin(conn net.Conn) int {
 	p := sdk.NewWithConn("bgp-gr", conn)
 	defer func() { _ = p.Close() }()
 
-	issues := issuequeue.Start(p)
+	var issues *issuequeue.Queue
+	var issuesOnce sync.Once
 
 	// The LLGR procedures run in this process (evaluateGRFilter), beside
 	// the capability state they read, on both transports, and the retention
@@ -193,7 +194,6 @@ func runGRPlugin(conn net.Conn) int {
 
 	gp := &grPlugin{
 		sdk:          p,
-		issues:       issues,
 		peerCaps:     make(map[uint64]*grPeerCap),
 		peerLLGRCaps: make(map[uint64]*llgrPeerCap),
 	}
@@ -201,7 +201,9 @@ func runGRPlugin(conn net.Conn) int {
 	gp.wireStateCallbacks()
 	defer func() {
 		gp.state.stopAll()
-		issues.Stop()
+		if issues != nil {
+			issues.Stop()
+		}
 	}()
 
 	// The same refusal at the two points a configuration arrives, because
@@ -232,6 +234,10 @@ func runGRPlugin(conn net.Conn) int {
 	// not carry, install the active runtime capability omission snapshot, then
 	// install the LLGR egress filter state.
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
+		issuesOnce.Do(func() {
+			issues = issuequeue.Start(p)
+			gp.issues = issues
+		})
 		if err := cfgTx.Configure(sections); err != nil {
 			return err
 		}
@@ -677,9 +683,16 @@ func (gp *grPlugin) handleStructuredState(source grSource, state rpc.SessionStat
 		newLLGRCap := gp.exchangedLLGRLocked(source)
 		gp.mu.Unlock()
 
-		retainedSource, purged, _ := gp.state.onSessionReestablished(source, newCap, newLLGRCap)
+		retainedSource, purged, _, completed := gp.state.onSessionReestablishedComplete(source, newCap, newLLGRCap)
 		for _, fam := range purged {
 			gp.dispatchRetained(retainedSource, "request bgp rib source purge-stale", "family", fam.String())
+		}
+		if completed {
+			// RFC 4724 Section 4.2: every retained family was purged on
+			// re-establishment; release the retained original cycle so bgp-rib
+			// clears its gr-state, safety timer, and retainedPeers entry.
+			gp.dispatchRetained(retainedSource, "request bgp rib source release-routes")
+			gp.forgetEarlierRetained(retainedSource)
 		}
 	case rpc.SessionStateUnspecified, rpc.SessionStateCount:
 		// These states do not change graceful-restart state.
@@ -871,12 +884,19 @@ func (gp *grPlugin) handleEOREvent(source grSource, payload map[string]any) {
 		return
 	}
 
-	retainedSource, shouldPurge := gp.state.onEORReceived(source, fam)
+	retainedSource, shouldPurge, completed := gp.state.onEORReceivedComplete(source, fam)
 	if shouldPurge {
 		// RFC 4724: purge only stale routes for this family (selective, not
 		// nuclear), from every connection the retained cycle holds.
 		gp.dispatchRetained(retainedSource, "request bgp rib source purge-stale", "family", famStr)
 		logger().Debug("gr: EOR received, purging stale routes", "peer", source, "family", famStr)
+	}
+	if completed {
+		// RFC 4724 Section 4.2: every retained family has completed End-of-RIB;
+		// release the retained original cycle so bgp-rib clears its gr-state,
+		// safety timer, and retainedPeers entry.
+		gp.dispatchRetained(retainedSource, "request bgp rib source release-routes")
+		gp.forgetEarlierRetained(retainedSource)
 	}
 }
 

@@ -1,24 +1,27 @@
 {
   "code": {
     "internal/component/bgp/plugins/gr/gr.go::grPlugin.forgetGRCapability": "881090e441f66c11",
-    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onSessionReestablished": "5b7fc29551529f3d",
-    "internal/component/bgp/plugins/rib/rib_source_commands.go::RIBManager.purgePhysicalSourceCommand": "d0ef0dc53098389d"
+    "internal/component/bgp/plugins/gr/gr.go::grPlugin.handleStructuredState": "c60d21b8d91fcbe0",
+    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onSessionReestablished": "b7221332ee8e6135",
+    "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.onSessionReestablishedComplete": "a77af624aec9ed68",
+    "internal/component/bgp/plugins/rib/rib_source_commands.go::RIBManager.purgePhysicalSourceCommand": "d0ef0dc53098389d",
+    "internal/component/bgp/plugins/rib/rib_source_commands.go::RIBManager.releasePhysicalSourceCommand": "3c98f66ded222dd7"
   },
-  "note": "Independent re-audit against RFC 4724 Section 4.2 and current gr.go/gr_state.go (post-18b491ae23). Section 4.2 requires immediate removal of retained stale routes for a family on re-establishment when the new GR capability clears F, omits the family, or is absent altogether. In onSessionReestablished, newCap==nil stops all timers and purges every stale family, while reconnectKeepsFamily returns false whenever !grForwarding[fam], purging that family and stopping any LLST timer on it; handleStructuredState dispatches source purge-stale per purged family. All 5 tagged units verified: TestRFC4724ReestablishedWithoutForwardingStatePurgesTheFamily covers all three triggers (F clear, family omitted, cap 65 only) through JSON handleEvent OPEN + UP; TestRFC4724ReestablishedWithoutCapabilityPurgesOnTheStructuredPath covers cap-65-only and empty-optional-params on the structured OPEN/DOWN/OPEN/UP path; TestGRStateManagerReconnectFBitZero tests per-family F=0 purge vs F=1 keep; TestGRStateManagerReconnectWithFBit and TestRFC4724ReestablishedWithForwardingStateKeepsTheRoutes verify F=1 keeps stale routes with zero purges.",
+  "note": "Independent re-audit against RFC 4724 Section 4.2 (on re-establishment, immediately remove all retained stale routes for a family when F bit is clear, the family is omitted, or no GR capability is received at all) after handleStructuredState was updated to dispatch release-routes and forgetEarlierRetained when onSessionReestablishedComplete reports completed=true (all retained families purged) and the two capability-absent tests were updated with approved expectations. Verified producers (gr.go::grPlugin.handleStructuredState, forgetGRCapability; gr_state.go::grStateManager.onSessionReestablished, onSessionReestablishedComplete; rib_source_commands.go::RIBManager.purgePhysicalSourceCommand, releasePhysicalSourceCommand): release-routes is scoped to the old retained connection(s) via matchesReceived, leaving the successor connection's fresh routes untouched while clearing bgp-rib gr-state, safety timer, and retainedPeers. All 5 tagged units verified: TestRFC4724ReestablishedWithoutForwardingStatePurgesTheFamily covers all three triggers (F clear -> exact purgeIPv4; family omitted -> exact purgeIPv6; cap-65-only -> exact ElementsMatch of purgeIPv4, purgeIPv6, and release-routes for old connection 41) via handleEvent OPEN + UP; TestRFC4724ReestablishedWithoutCapabilityPurgesOnTheStructuredPath covers cap-65-only and empty-optional-params on the structured path with exact ElementsMatch of purgeIPv4, purgeIPv6, and release-routes; TestGRStateManagerReconnectFBitZero verifies per-family F=0 purge vs F=1 keep; negatives TestGRStateManagerReconnectWithFBit and TestRFC4724ReestablishedWithForwardingStateKeepsTheRoutes verify F=1 keeps stale routes with zero commands dispatched. All Q1-Q4 and polarity checks pass.",
   "requirement_sha": "53f5275147da817c",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerReconnectFBitZero": "9f3429deeea442b3",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerReconnectWithFBit": "9f3429deeea442b3",
-    "internal/component/bgp/plugins/gr/rfc4724_capability_absent_test.go::TestRFC4724ReestablishedWithoutCapabilityPurgesOnTheStructuredPath": "59fb39492924879f",
-    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithForwardingStateKeepsTheRoutes": "2de6d7536ea7370d",
-    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithoutForwardingStatePurgesTheFamily": "2de6d7536ea7370d"
+    "internal/component/bgp/plugins/gr/rfc4724_capability_absent_test.go::TestRFC4724ReestablishedWithoutCapabilityPurgesOnTheStructuredPath": "77fb237e944cf43a",
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithForwardingStateKeepsTheRoutes": "8cad4182f5cd12f0",
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithoutForwardingStatePurgesTheFamily": "8cad4182f5cd12f0"
   },
   "units": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerReconnectFBitZero": "890cfd8657d83ac5",
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerReconnectWithFBit": "de286e2a37ad3a5b",
-    "internal/component/bgp/plugins/gr/rfc4724_capability_absent_test.go::TestRFC4724ReestablishedWithoutCapabilityPurgesOnTheStructuredPath": "ad8e405d9f3d32ad",
+    "internal/component/bgp/plugins/gr/rfc4724_capability_absent_test.go::TestRFC4724ReestablishedWithoutCapabilityPurgesOnTheStructuredPath": "388daca60c326c7f",
     "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithForwardingStateKeepsTheRoutes": "461ac5f51ea24375",
-    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithoutForwardingStatePurgesTheFamily": "f33bbe27d3063746"
+    "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724ReestablishedWithoutForwardingStatePurgesTheFamily": "d34be30542dd1bfb"
   },
   "verdict": "enforced"
 }

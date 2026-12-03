@@ -197,7 +197,7 @@ func TestRFC4724ReestablishedWithoutForwardingStatePurgesTheFamily(t *testing.T)
 		// Restart Time 120, IPv4 unicast F set, IPv6 unicast absent.
 		{"family not included", `[{"code":64,"value":"007800010180"}]`, []string{purgeIPv6}},
 		// Four-octet AS 65001 only: no capability 64 at all.
-		{"capability not received", `[{"code":65,"value":"0000fde9"}]`, []string{purgeIPv4, purgeIPv6}},
+		{"capability not received", `[{"code":65,"value":"0000fde9"}]`, []string{purgeIPv4, purgeIPv6, "request bgp rib source release-routes owner 701 connection 41"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
