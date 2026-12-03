@@ -130,6 +130,7 @@ import (
 
 	// Event namespace packages -- events.RegisterNamespace registration.
 	_ "github.com/ze-software/ze/internal/component/command"
+	_ "github.com/ze-software/ze/internal/component/config/archive"
 	_ "github.com/ze-software/ze/internal/component/config/transaction"
 
 	// RPC command packages -- pluginserver.RegisterRPCs registration.
@@ -150,6 +151,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/mtu/cmd"
 	_ "github.com/ze-software/ze/internal/component/ping/cmd"
 	_ "github.com/ze-software/ze/internal/component/pki"
+	_ "github.com/ze-software/ze/internal/component/plugin/conformance"
 	_ "github.com/ze-software/ze/internal/component/resolve/cmd"
 	_ "github.com/ze-software/ze/internal/component/storage"
 	_ "github.com/ze-software/ze/internal/component/traceroute/cmd"
@@ -161,6 +163,5 @@ import (
 	_ "github.com/ze-software/ze/internal/component/doctor"
 	_ "github.com/ze-software/ze/internal/component/plugin"
 	_ "github.com/ze-software/ze/internal/component/plugin/cli"
-	_ "github.com/ze-software/ze/internal/component/plugin/conformance"
 	_ "github.com/ze-software/ze/internal/component/resolve/cli"
 )

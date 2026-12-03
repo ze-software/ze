@@ -1,19 +1,40 @@
-# Test: `ze config validate` refuses an archive entry whose location scheme Ze
-# cannot upload to, or whose timeout is not a positive Go duration, and accepts
-# an https location with a valid timeout.
+# Test: `ze config validate` refuses invalid archive locations, timeouts,
+# usernames, and passwords, and accepts valid HTTPS and loopback HTTP archive
+# entries with HTTP Basic credentials.
 #
 # VALIDATES: an archive entry is checked at config validation and commit, not
-#            only by the manual `ze config archive` command. A `trigger commit`
-#            entry with an ftp:// location used to commit clean, and then every
-#            later commit's archive failed at runtime. A timeout of
-#            "5 minutes" used to commit and run with a silent 30s.
-# PREVENTS:  `archive-location` and `archive-timeout` validators that never
-#            run: both leaves are `type string`, so YANG alone admits every
-#            value below.
+#            only by the manual `ze config archive` command. Refuses:
+#            - unsupported URL schemes (ftp://)
+#            - invalid or non-positive Go duration timeouts
+#            - URL userinfo in `location` (both user:pass@ and bare secret@),
+#              without echoing the secret
+#            - non-loopback plain `http://` locations
+#            - a colon in `username` (RFC 7617 Section 2)
+#            - a control character in `username` or `password` (RFC 7617
+#              Section 2), without echoing the password or collapsing to the
+#              generic sensitive-redacted placeholder
+#            Accepts:
+#            - `https://` with a valid timeout
+#            - loopback `http://127.0.0.1:8080/configs` with `username` and a
+#              `password` holding a colon
+# PREVENTS:  `archive-location`, `archive-timeout`, `archive-username`, or
+#            `archive-password` validators never running on `ze config validate`
+#            and commit, or a password refusal leaking the secret or hiding its
+#            operator fix.
 #
-# DISCRIMINATOR: remove `ze:validate "archive-location"` from the location leaf
-# in ze-system-conf.yang and step 1 exits 0; remove `ze:validate
-# "archive-timeout"` from the timeout leaf and steps 2 and 3 exit 0.
+# DISCRIMINATOR: remove `ze:validate "archive-location"` from `location` in
+# ze-system-conf.yang and steps 1, 5, 6, 7 exit 0; remove `ze:validate
+# "archive-timeout"` from `timeout` and steps 2 and 3 exit 0; remove
+# `ze:validate "archive-username"` from `username` and steps 9 and 10 exit 0;
+# remove `ze:validate "archive-password"` from `password` and step 11 exits 0.
+#
+# RFC requirement: RFC7617-2-4 negative -- `ze config validate -` refuses an
+# archive `username` ("back\tup") or `password` ("p4ssw0rd\tmarker") holding a
+# control character (tab U+0009) with the RFC 7617 Section 2 operator error,
+# without echoing the password.
+# RFC requirement: RFC7617-2-5 negative -- `ze config validate -` refuses an
+# archive `username` holding a colon ("backup:ops") with the RFC 7617 Section 2
+# colon separator operator error.
 
 stdin=ftp:terminator=EOF_FTP
 system {
@@ -52,11 +73,72 @@ system {
 }
 EOF_VALID
 
+stdin=userinfo:terminator=EOF_USERINFO
+system {
+	archive offsite {
+		location "https://backup:s3cret@archive.example.com/configs";
+	}
+}
+EOF_USERINFO
+
+stdin=bare_token:terminator=EOF_BARE_TOKEN
+system {
+	archive offsite {
+		location "https://tok3n@archive.example.com/configs";
+	}
+}
+EOF_BARE_TOKEN
+
+stdin=remote_http:terminator=EOF_REMOTE_HTTP
+system {
+	archive offsite {
+		location "http://archive.example.com/configs";
+	}
+}
+EOF_REMOTE_HTTP
+
+stdin=loopback_http:terminator=EOF_LOOPBACK_HTTP
+system {
+	archive offsite {
+		location "http://127.0.0.1:8080/configs";
+		username "backup";
+		password "s3cret:val";
+	}
+}
+EOF_LOOPBACK_HTTP
+
+stdin=user_colon:terminator=EOF_USER_COLON
+system {
+	archive offsite {
+		location "https://archive.example.com/configs";
+		username "backup:ops";
+	}
+}
+EOF_USER_COLON
+
+stdin=user_ctrl:terminator=EOF_USER_CTRL
+system {
+	archive offsite {
+		location "https://archive.example.com/configs";
+		username "back\tup";
+	}
+}
+EOF_USER_CTRL
+
+stdin=pass_ctrl:terminator=EOF_PASS_CTRL
+system {
+	archive offsite {
+		location "https://archive.example.com/configs";
+		password "p4ssw0rd\tmarker";
+	}
+}
+EOF_PASS_CTRL
+
 cmd=foreground:seq=1:exec=ze config validate -:stdin=ftp
 expect=exit:code=1
 expect=stdout:contains=system/archive[offsite]/location
 expect=stdout:contains=ftp
-expect=stdout:contains=file://, http:// or https://
+expect=stdout:contains=file://, https:// or loopback http://
 
 cmd=foreground:seq=2:exec=ze config validate -:stdin=words
 expect=exit:code=1
@@ -71,3 +153,54 @@ expect=stdout:contains=0s
 
 cmd=foreground:seq=4:exec=ze config validate -:stdin=valid
 expect=exit:code=0
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=userinfo
+expect=exit:code=1
+expect=stdout:contains=system/archive[offsite]/location
+expect=stdout:contains=carries a username and a password in the URL
+expect=stdout:contains=username
+expect=stdout:contains=password
+reject=stdout:contains=s3cret
+reject=stderr:pattern=s3cret
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=bare_token
+expect=exit:code=1
+expect=stdout:contains=system/archive[offsite]/location
+expect=stdout:contains=carries a username or a secret in the URL
+expect=stdout:contains=password
+reject=stdout:contains=tok3n
+reject=stderr:pattern=tok3n
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=remote_http
+expect=exit:code=1
+expect=stdout:contains=system/archive[offsite]/location
+expect=stdout:contains=https://archive.example.com/configs
+expect=stdout:contains=127.0.0.1
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=loopback_http
+expect=exit:code=0
+
+cmd=foreground:seq=9:exec=ze config validate -:stdin=user_colon
+expect=exit:code=1
+expect=stdout:contains=system/archive[offsite]/username
+expect=stdout:contains=holds a colon
+expect=stdout:contains=RFC 7617 Section 2
+expect=stdout:contains=set system archive offsite username <a username without a colon>
+
+cmd=foreground:seq=10:exec=ze config validate -:stdin=user_ctrl
+expect=exit:code=1
+expect=stdout:contains=system/archive[offsite]/username
+expect=stdout:contains=control character U+0009
+expect=stdout:contains=RFC 7617 Section 2
+expect=stdout:contains=set system archive offsite username <the username without control characters>
+
+cmd=foreground:seq=11:exec=ze config validate -:stdin=pass_ctrl
+expect=exit:code=1
+expect=stdout:contains=system/archive[offsite]/password
+expect=stdout:contains=archive password holds a control character
+expect=stdout:contains=RFC 7617 Section 2
+expect=stdout:contains=set system archive offsite password <the password without control characters>
+reject=stdout:contains=p4ssw0rd
+reject=stdout:contains=marker
+reject=stdout:contains=sensitive value redacted
+reject=stderr:pattern=p4ssw0rd|marker

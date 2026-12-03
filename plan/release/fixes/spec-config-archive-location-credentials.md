@@ -9,7 +9,7 @@
 | Release reason | Security: the archive destination's credentials are stored and displayed in clear, and the whole config, with its reversible `$9$` secrets, is uploaded over plain HTTP to any remote host the operator names. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 3/4 |
+| Phase | 4/4 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
@@ -312,7 +312,7 @@ credentials in their own `username` and `password` leaves, nested under an
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | No archive config in `test/`, `etc/`, or `docs/` requires plain `http://` to a remote host or URL userinfo | Full repo grep of `test/`, `etc/`, `docs/`, and `internal/` performed during design | Any existing test or doc depending on remote `http://` or userinfo would break until converted | Grep census above + running `parse` and `ui` functional suites and `internal/component/config/...` unit tests | validated (census found 0 `.ci` configs using remote `http://` or userinfo; 2 Go unit test literals and 1 `.ci` error-string assertion + `docs/guide/config-archive.md` are in `Files to Modify`) |
 | A-2 | Marking `system archive <name> password` with `ze:sensitive` introduces no new `SensitiveKeys` name collision | `git grep "leaf password" internal/` shows `password` is already `ze:sensitive` in `ze-bgp-conf.yang`, `ze-iface-conf.yang`, `ze-container-conf.yang`, `ze-ipsec-conf.yang`, `ze-l2tp-auth-local-conf.yang`, and `ze:bcrypt` in `ze-authz-conf.yang`/`ze-telemetry-conf.yang` (`cmd_dump.go` masks bcrypt first to avoid `$9$` collision) | Another leaf named `password` could be masked unexpectedly | `SensitiveKeys` and `cmd_dump.go:309-319` source read + config unit test suite | validated |
-| A-3 | Existing routers with legacy remote `http://` or userinfo archive URLs on disk must still boot after upgrading Ze | `docs/architecture/core-design.md` 2026-11-26 decision ("Ze always starts") | `ze start` would fail on upgrade and cut off network access to fix the config | Unit test of `LoadConfigForStart` with `system/archive[*]` registered showing invalid archive entry excluded and valid sibling kept | unvalidated (proven by new unit test in Phase 2) |
+| A-3 | Existing routers with legacy remote `http://` or userinfo archive URLs on disk must still boot after upgrading Ze | `docs/architecture/core-design.md` 2026-11-26 decision ("Ze always starts") | `ze start` would fail on upgrade and cut off network access to fix the config | Unit test of `LoadConfigForStart` with `system/archive[*]` registered showing invalid archive entry excluded and valid sibling kept | confirmed (proven by `TestLoadConfigForStartExcludesInvalidArchiveBlock` and `TestArchiveInvalidEntryKeepsHealthySiblings`) |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |

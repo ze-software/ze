@@ -42,5 +42,17 @@
     "producer": "internal/component/config/validators_archive.go::validateArchiveUsername",
     "producer-sha": "d81b6f245b6ebd88",
     "break": "line 309: \"firstControlRune(username); found\" -\u003e \"firstControlRune(username); false \u0026\u0026 found\""
+  },
+  {
+    "rid": "RFC7617-2-4",
+    "polarity": "negative",
+    "unit": "test/parse/cli-config-archive-invalid-refused.ci",
+    "unit-sha": "ba6fc13e41ace241",
+    "claim-sha": "a9e169a7c119202a",
+    "route": "mutant",
+    "producer": "internal/component/config/validators_archive.go::validateArchivePassword",
+    "producer-sha": "cc44190a5f38fd52",
+    "break": "line 342: \"firstControlRune(password); found\" -\u003e \"firstControlRune(password); false \u0026\u0026 found\"",
+    "citation": "expect=stdout:contains=archive password holds a control character"
   }
 ]

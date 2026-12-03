@@ -680,19 +680,7 @@ func runEditor(ed *cli.Editor, configPath, user string) int {
 			panic("BUG: unknown pending edit action")
 		}
 	}
-	if ed.Tree() != nil {
-		sys := system.ExtractSystemConfig(ed.Tree())
-		all, archiveErr := archive.ExtractConfigs(ed.Tree())
-		if archiveErr != nil {
-			var tb textbuf.Buffer
-			tb.Str("warning: commit archiving is off for this session: ").Err(archiveErr).Str("; correct the entry and restart the editor\n")
-			tb.StdErr() //nolint:errcheck // terminal output, the editor still starts
-		}
-		configs := archive.FilterByTrigger(all, archive.TriggerCommit)
-		if len(configs) > 0 {
-			ed.SetArchiveNotifier(archive.NewNotifier(configPath, configs, &sys, nil))
-		}
-	}
+	configureEditorArchiveNotifier(ed, configPath, os.Stderr)
 	cmdTree, err := buildEditorCommandTree()
 	if err != nil {
 		var tb textbuf.Buffer
@@ -710,4 +698,35 @@ func runEditor(ed *cli.Editor, configPath, user string) int {
 		wireSSHCommandExecutor(&m, creds, os.Getenv("USER"), net.JoinHostPort(creds.Host, creds.Port))
 	}
 	return runEditorProgram(&m)
+}
+
+// configureEditorArchiveNotifier wires the commit-triggered archive notifier
+// onto ed for every valid archive entry with trigger commit, reporting each
+// invalid archive entry individually to errOut without disabling healthy
+// siblings. Returns the installed notifier, or nil when no valid commit
+// archive entries are configured.
+func configureEditorArchiveNotifier(ed *cli.Editor, configPath string, errOut io.Writer) archive.Notifier {
+	if ed == nil {
+		return nil
+	}
+	tree := ed.Tree()
+	if tree == nil {
+		return nil
+	}
+	sys := system.ExtractSystemConfig(tree)
+	entries := archive.ExtractArchiveEntries(tree)
+	for _, inv := range entries.Invalid {
+		var tb textbuf.Buffer
+		tb.Str("warning: archive ").Str(inv.Name).Str(" is skipped for this session: ").Err(inv.Cause).Str("; correct the entry and restart the editor\n")
+		if errOut != nil {
+			io.WriteString(errOut, tb.String()) //nolint:errcheck // terminal output, the editor still starts
+		}
+	}
+	configs := archive.FilterByTrigger(entries.Valid, archive.TriggerCommit)
+	if len(configs) == 0 {
+		return nil
+	}
+	notifier := archive.NewNotifier(configPath, configs, &sys, nil)
+	ed.SetArchiveNotifier(notifier)
+	return notifier
 }

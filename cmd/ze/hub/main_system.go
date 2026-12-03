@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/command"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/archive"
+	archivecmd "github.com/ze-software/ze/internal/component/config/archive/cmd"
 	configstorage "github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/config/system"
 	"github.com/ze-software/ze/internal/component/host"
@@ -36,6 +38,7 @@ import (
 	coreenv "github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/identity"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -376,10 +379,15 @@ func startStandaloneTelemetry(tree *zeconfig.Tree) *standaloneTelemetry {
 	return &standaloneTelemetry{closer: closer}
 }
 
+const (
+	archiveBlockPathPrefix = "system/archive["
+	archiveStdinPath       = "-"
+)
+
 var (
 	archiveSchedulerMu sync.Mutex
-	// Nil means no scheduled archive worker owns a configuration borrower.
-	archiveSchedulerCurrent *archiveSchedulerRun
+	// Nil means no active archive generation owns a configuration borrower.
+	archiveGenerationCurrent *archiveGeneration
 )
 
 // archiveSchedulerRun owns one scheduler goroutine. Its caller MUST stop it
@@ -389,17 +397,76 @@ type archiveSchedulerRun struct {
 	done   <-chan struct{}
 }
 
-// stop cancels future runs and joins an in-flight read or archive. Safe for
-// concurrent use; every caller waits for the same worker to finish.
-func (s *archiveSchedulerRun) stop() {
-	s.cancel()
-	<-s.done
+// archiveGeneration owns the active archive generation for both scheduled
+// triggers and manual `ze config archive <name>` requests. Its caller MUST
+// call stop before releasing or replacing the configuration store it borrows.
+// Safe for concurrent use.
+type archiveGeneration struct {
+	mu        sync.Mutex
+	closed    bool
+	inFlight  sync.WaitGroup
+	scheduler *archiveSchedulerRun
+	snapshot  archivecmd.GenerationSnapshot
 }
 
-// startArchiveScheduler launches the background scheduler for time-based
-// archive triggers (daily/hourly). Replacement MUST join the previous worker
-// before acquiring another store borrower; shutdown MUST call stopArchiveScheduler.
+// acquire hands out the generation's snapshot for one manual archive request
+// while holding an in-flight lease so stop joins the request before releasing
+// the borrowed store. Safe for concurrent use.
+func (g *archiveGeneration) acquire() (archivecmd.GenerationSnapshot, bool) {
+	g.mu.Lock()
+	if g.closed {
+		g.mu.Unlock()
+		return archivecmd.GenerationSnapshot{}, false
+	}
+	g.inFlight.Add(1)
+	g.mu.Unlock()
+
+	snap := g.snapshot
+	var once sync.Once
+	snap.Release = func() {
+		once.Do(g.inFlight.Done)
+	}
+	return snap, true
+}
+
+// stop closes the generation to new manual requests, cancels any running
+// scheduler, and waits until every in-flight manual read and scheduled run
+// completes. Safe for concurrent use.
+func (g *archiveGeneration) stop() {
+	g.mu.Lock()
+	g.closed = true
+	g.mu.Unlock()
+
+	if g.scheduler != nil {
+		g.scheduler.cancel()
+	}
+	g.inFlight.Wait()
+	if g.scheduler != nil {
+		<-g.scheduler.done
+	}
+}
+
+// startArchiveScheduler launches the active archive generation for normal
+// starts and clean reloads. Replacement MUST join the previous worker and
+// in-flight manual readers before acquiring another store borrower; shutdown
+// MUST call stopArchiveScheduler.
 func startArchiveScheduler(tree *zeconfig.Tree, configPath string, store configstorage.Storage, srv *pluginserver.Server) {
+	startArchiveGeneration(tree, configPath, store, srv, nil, nil)
+}
+
+// startArchiveGeneration installs one accepted archive generation for manual
+// and scheduled triggers. When excludedBlocks includes any system/archive[*]
+// exclusion from startup, both manual and scheduled backups serialize and use
+// the immutable post-evolution running snapshot until a clean accepted reload
+// replaces the generation.
+func startArchiveGeneration(
+	tree *zeconfig.Tree,
+	configPath string,
+	store configstorage.Storage,
+	srv *pluginserver.Server,
+	rawSource []byte,
+	excludedBlocks []zeconfig.ExcludedBlock,
+) {
 	if tree == nil {
 		return
 	}
@@ -407,19 +474,18 @@ func startArchiveScheduler(tree *zeconfig.Tree, configPath string, store configs
 	archiveSchedulerMu.Lock()
 	defer archiveSchedulerMu.Unlock()
 
-	if archiveSchedulerCurrent != nil {
-		archiveSchedulerCurrent.stop()
-		archiveSchedulerCurrent = nil
+	if archiveGenerationCurrent != nil {
+		archiveGenerationCurrent.stop()
+		archiveGenerationCurrent = nil
 	}
 
-	configs, err := archive.ExtractConfigs(tree)
-	if err != nil {
-		slogutil.Logger("archive").Error("archive scheduler not started: an archive entry is invalid; correct it and reload",
-			"error", err, "check", "ze config validate")
-		return
-	}
-	if len(configs) == 0 {
-		return
+	entries := archive.ExtractArchiveEntries(tree)
+	for _, inv := range entries.Invalid {
+		slogutil.Logger("archive").Warn("archive entry is invalid and skipped by scheduler",
+			"archive", inv.Name,
+			"error", inv.Cause,
+			"code", archive.CodeDoctorArchiveScheduledFailed,
+			"fix", "ze config validate")
 	}
 
 	var eventFn archive.EventEmitter
@@ -429,41 +495,222 @@ func startArchiveScheduler(tree *zeconfig.Tree, configPath string, store configs
 		}
 	}
 
-	sched := archive.NewScheduler(configs, configPath, readConfigWithStorage(store, configPath), eventFn)
+	excludedArchives := excludedArchiveEntries(excludedBlocks)
+	gen := &archiveGeneration{}
+	var sched *archive.Scheduler
 
-	parent := context.Background()
-	if srv != nil {
-		parent = srv.Context()
+	if len(excludedArchives) > 0 {
+		prepared, prepErr := prepareExcludedArchiveSnapshot(tree, rawSource, excludedBlocks)
+		if prepErr != nil {
+			slogutil.Logger("archive").Error("archive generation snapshot preparation failed",
+				"error", prepErr,
+				"code", archive.CodeDoctorArchiveScheduledFailed,
+				"fix", "ze config validate")
+			gen.closed = true
+			archiveGenerationCurrent = gen
+			archivecmd.SetGenerationProvider(gen.acquire)
+			return
+		}
+		gen.snapshot = archivecmd.GenerationSnapshot{
+			ConfigPath: configPath,
+			Prepared:   prepared,
+			Tree:       tree,
+			Excluded:   excludedArchives,
+		}
+		if hasTimeBasedArchive(entries.Valid) {
+			sched = archive.NewSnapshotScheduler(entries.Valid, configPath, prepared, tree, eventFn)
+		}
+	} else {
+		readLive := readConfigWithStorage(store, configPath)
+		gen.snapshot = archivecmd.GenerationSnapshot{
+			ConfigPath: configPath,
+			ReadLive:   readLive,
+		}
+		if hasTimeBasedArchive(entries.Valid) {
+			sched = archive.NewScheduler(entries.Valid, configPath, readLive, eventFn)
+		}
 	}
 
-	ctx, cancel := context.WithCancel(parent)
-	done := make(chan struct{})
-	archiveSchedulerCurrent = &archiveSchedulerRun{cancel: cancel, done: done}
-	go func() {
-		defer close(done)
-		sched.Run(ctx)
-	}()
+	if sched != nil {
+		parent := context.Background()
+		if srv != nil {
+			parent = srv.Context()
+		}
+		ctx, cancel := context.WithCancel(parent)
+		done := make(chan struct{})
+		gen.scheduler = &archiveSchedulerRun{cancel: cancel, done: done}
+		go func() {
+			defer close(done)
+			sched.Run(ctx)
+		}()
+	}
+
+	archiveGenerationCurrent = gen
+	archivecmd.SetGenerationProvider(gen.acquire)
+}
+
+func hasTimeBasedArchive(configs []archive.ArchiveConfig) bool {
+	for _, ac := range configs {
+		if ac.Trigger == archive.TriggerDaily {
+			return true
+		}
+		if ac.Trigger == archive.TriggerHourly {
+			return true
+		}
+	}
+	return false
+}
+
+func excludedArchiveEntries(excluded []zeconfig.ExcludedBlock) []archive.InvalidArchiveEntry {
+	var result []archive.InvalidArchiveEntry
+	for _, eb := range excluded {
+		name, ok := excludedArchiveName(eb.Path)
+		if !ok {
+			continue
+		}
+		result = append(result, archive.InvalidArchiveEntry{
+			Name:  name,
+			Cause: eb.Cause,
+		})
+	}
+	return result
+}
+
+func excludedArchiveName(path string) (string, bool) {
+	trimmed := strings.TrimLeft(path, zeconfig.PathSep)
+	if !strings.HasPrefix(trimmed, archiveBlockPathPrefix) {
+		return "", false
+	}
+	if !strings.HasSuffix(trimmed, "]") {
+		return "", false
+	}
+	name := trimmed[len(archiveBlockPathPrefix) : len(trimmed)-1]
+	if name == "" {
+		return "", false
+	}
+	if strings.ContainsAny(name, "[]/") {
+		return "", false
+	}
+	return name, true
+}
+
+func prepareExcludedArchiveSnapshot(tree *zeconfig.Tree, rawSource []byte, excludedBlocks []zeconfig.ExcludedBlock) ([]byte, error) {
+	format := zeconfig.FormatHierarchical
+	if len(rawSource) > 0 {
+		format = zeconfig.DetectFormat(string(rawSource))
+	}
+	var meta *zeconfig.MetaTree
+	if format == zeconfig.FormatSetMeta {
+		schema, err := zeconfig.YANGSchema()
+		if err != nil {
+			return nil, fmt.Errorf("load schema: %w", err)
+		}
+		_, parsedMeta, parseErr := zeconfig.NewSetParser(schema).ParseWithMeta(string(rawSource))
+		if parseErr != nil {
+			return nil, fmt.Errorf("parse metadata: %w", parseErr)
+		}
+		for _, eb := range excludedBlocks {
+			pruneMetaPath(parsedMeta, eb.Path)
+		}
+		meta = parsedMeta
+	}
+	return archive.PrepareTreeContent(tree, format, meta)
+}
+
+func pruneMetaPath(meta *zeconfig.MetaTree, path string) {
+	if meta == nil {
+		return
+	}
+	trimmed := strings.TrimLeft(path, zeconfig.PathSep)
+	if trimmed == "" {
+		return
+	}
+	parts := strings.Split(trimmed, zeconfig.PathSep)
+	cur := meta
+	for i, part := range parts {
+		isLast := i == len(parts)-1
+		openIdx := strings.IndexByte(part, '[')
+		if openIdx > 0 && strings.HasSuffix(part, "]") {
+			listName := part[:openIdx]
+			key := part[openIdx+1 : len(part)-1]
+			if isLast {
+				cur.DeleteMetaListEntry(listName, key)
+				return
+			}
+			listContainer := cur.GetContainer(listName)
+			if listContainer == nil {
+				return
+			}
+			cur = listContainer.GetListEntry(key)
+			if cur == nil {
+				return
+			}
+			continue
+		}
+		if isLast {
+			cur.DeleteMetaContainer(part)
+			return
+		}
+		cur = cur.GetContainer(part)
+		if cur == nil {
+			return
+		}
+	}
+}
+
+func parseArchiveConfigBytes(data []byte) (*zeconfig.Tree, error) {
+	schema, schErr := zeconfig.YANGSchema()
+	if schErr != nil {
+		return nil, schErr
+	}
+
+	text := string(data)
+	switch zeconfig.DetectFormat(text) {
+	case zeconfig.FormatHierarchical:
+		return zeconfig.NewParser(schema).Parse(text)
+	case zeconfig.FormatSet:
+		return zeconfig.NewSetParser(schema).Parse(text)
+	case zeconfig.FormatSetMeta:
+		tree, _, parseErr := zeconfig.NewSetParser(schema).ParseWithMeta(text)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		return tree, nil
+	default:
+		panic("BUG: hub archive: unknown config format")
+	}
+}
+
+func stdinArchiveSourceError() *opererr.Error {
+	return opererr.New(
+		"stdin configuration has no rereadable source for archiving",
+		"a daemon started from stdin consumes its input once at boot, so manual and scheduled archiving cannot reread it",
+		"start ze from a configuration file or stored configuration",
+	)
 }
 
 // readConfigWithStorage reads the authority chosen at startup. A failed stored
-// read must not silently turn into a loose-file read.
+// read must not silently turn into a loose-file read, and stdin has no
+// rereadable source.
 func readConfigWithStorage(store configstorage.Storage, configPath string) func() ([]byte, *zeconfig.Tree, error) {
 	if store == nil {
+		if configPath == archiveStdinPath {
+			return func() ([]byte, *zeconfig.Tree, error) {
+				return nil, nil, stdinArchiveSourceError()
+			}
+		}
 		return archive.ReadConfigFromPath(configPath)
 	}
 	return func() ([]byte, *zeconfig.Tree, error) {
+		if configstorage.SourceMode(store) == configstorage.ConfigSourceStdin {
+			return nil, nil, stdinArchiveSourceError()
+		}
 		data, err := configstorage.ReadConfigSource(store, configPath)
 		if err != nil {
 			return nil, nil, err
 		}
 
-		schema, schErr := zeconfig.YANGSchema()
-		if schErr != nil {
-			return nil, nil, schErr
-		}
-
-		parser := zeconfig.NewParser(schema)
-		tree, parseErr := parser.Parse(string(data))
+		tree, parseErr := parseArchiveConfigBytes(data)
 		if parseErr != nil {
 			return nil, nil, parseErr
 		}
@@ -473,15 +720,17 @@ func readConfigWithStorage(store configstorage.Storage, configPath string) func(
 }
 
 // stopArchiveScheduler MUST finish before the borrowed configuration store
-// closes. Cancellation alone does not join an in-flight stored read or upload.
+// closes. Cancellation alone does not join an in-flight stored read, manual
+// archive request, or scheduled upload.
 func stopArchiveScheduler() {
 	archiveSchedulerMu.Lock()
 	defer archiveSchedulerMu.Unlock()
 
-	if archiveSchedulerCurrent != nil {
-		archiveSchedulerCurrent.stop()
-		archiveSchedulerCurrent = nil
+	if archiveGenerationCurrent != nil {
+		archiveGenerationCurrent.stop()
+		archiveGenerationCurrent = nil
 	}
+	archivecmd.SetGenerationProvider(nil)
 }
 
 var smartManager *zestorage.Manager

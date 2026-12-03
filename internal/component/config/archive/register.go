@@ -12,6 +12,7 @@ package archive
 import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/events"
 )
 
 func init() {
@@ -38,5 +39,11 @@ func init() {
 	// continue to refuse it.
 	if err := config.RegisterServiceBlock("system/archive[*]", "config archive"); err != nil {
 		panic("BUG: archive service block registration refused: " + err.Error())
+	}
+
+	// Register the config:archive event emitted after every successful manual
+	// or scheduled archive delivery so subscribers receive the archived bytes.
+	if err := events.RegisterNamespace("config", "archive"); err != nil {
+		panic("BUG: archive event namespace registration refused: " + err.Error())
 	}
 }

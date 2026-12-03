@@ -20,5 +20,17 @@
     "producer": "internal/component/config/validators_archive.go::validateArchiveUsername",
     "producer-sha": "d81b6f245b6ebd88",
     "break": "line 298: \"strings.Cut(username, \\\":\\\"); hasColon\" -\u003e \"strings.Cut(username, \\\":\\\"); false \u0026\u0026 hasColon\""
+  },
+  {
+    "rid": "RFC7617-2-5",
+    "polarity": "negative",
+    "unit": "test/parse/cli-config-archive-invalid-refused.ci",
+    "unit-sha": "ba6fc13e41ace241",
+    "claim-sha": "c466bedd125dc330",
+    "route": "mutant",
+    "producer": "internal/component/config/validators_archive.go::validateArchiveUsername",
+    "producer-sha": "d81b6f245b6ebd88",
+    "break": "line 298: \"strings.Cut(username, \\\":\\\"); hasColon\" -\u003e \"strings.Cut(username, \\\":\\\"); false \u0026\u0026 hasColon\"",
+    "citation": "expect=stdout:contains=holds a colon"
   }
 ]

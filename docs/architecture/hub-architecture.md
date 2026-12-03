@@ -262,9 +262,20 @@ crash records at daemon start; the hub names no plugin for it.
 
 The launch records a `ConfigSource` on the shared storage handle. Explicit-file
 starts always read that file and refresh stored history; bare starts read the
-stored active version. Reload, archive and BGP readers retain that decision.
-An SSH or web commit stages a candidate, then the hub compares the explicit
-file with the accepted bytes. An external change refuses the commit.
+stored active version. Reload, archive and BGP readers retain that decision,
+with one boot-upgrade exception for archiving: when startup excludes an invalid
+`system/archive[*]` block (`LoadConfigForStart`), manual and scheduled
+archiving for that generation serialize and back up the accepted post-evolution
+running configuration snapshot once (with sensitive leaves `$9$`-encoded,
+naming the omitted entry in manual diagnostics, and leaving the raw file or
+stored input untouched for repair) rather than rereading the rejected source.
+A failed reload retains that snapshot and its omissions; a clean reload that
+applies and promotes durably replaces the generation and returns archiving to
+the startup-selected source. Both shutdown and reload replacement drain
+in-flight manual archive reads and scheduled runs before releasing or replacing
+the borrowed store. An SSH or web commit stages a candidate, then the hub
+compares the explicit file with the accepted bytes. An external change refuses
+the commit.
 
 A SIGHUP, or a `request reload` (`ze config edit --reload`), stages the
 explicit file itself as the candidate. Both run one implementation, one reload
@@ -332,6 +343,7 @@ Unreadable persistent state never selects this mode.
 
 <!-- source: internal/component/config/storage/source.go -- ConfigSource, BindConfigSource, ReadConfigSource -->
 <!-- source: cmd/ze/hub/config_source.go -- initializeConfigSource, promoteConfigCandidate, recoverFileCommit -->
+<!-- source: cmd/ze/hub/main_system.go -- startArchiveGeneration, stopArchiveScheduler, readConfigWithStorage -->
 <!-- source: cmd/ze/hub/main.go -- run, runYANGConfig -->
 <!-- source: cmd/ze/ze_core_autoinit.go -- gokrazyAutoInit -->
 
