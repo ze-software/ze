@@ -550,6 +550,14 @@ also joins that waiter before delivery returns.
 <!-- test: internal/component/plugin/server/startup_route_view_test.go TestConfigureFailsWhenNestedReplyCannotEncode -->
 <!-- test: internal/component/plugin/ipc/configure_serving_test.go TestConfigureServingRetainsNextStage -->
 
+Stage 2 omits daemon-only config subtrees from every plugin's sections. For
+example, a plugin asking for `pki` or `*` receives named PKI entries without
+`pki/local-ca`. A request for `pki/local-ca` or one of its children yields no
+section.
+<!-- source: internal/component/config/plugin_verify.go -- ExtractConfigSubtree -->
+<!-- source: internal/component/pki/register_local_ca_projection.go -- init -->
+<!-- source: internal/component/plugin/server/startup.go -- deliverConfigRPCWithCoordinator -->
+
 **A Stage 2 error response is a REFUSAL, and a dead transport is not.** A
 plugin that cannot take the configuration it was sent answers `#<id> error`
 with the reason. The engine reads that response, stops the plugin, and stops ze
@@ -5517,6 +5525,15 @@ the target plugin with `args []string`.
 
 Config reload uses a two-phase verify/apply pattern:
 <!-- source: pkg/plugin/rpc/types.go -- ConfigVerifyInput, ConfigApplyInput -->
+
+The same daemon-only subtree rule applies during verify, apply, rollback,
+restore and operation decomposition. The engine removes these subtrees from
+both the active and candidate trees before constructing plugin diffs. Plugin
+diffs carry only changes that remain visible after that projection.
+<!-- source: internal/component/config/plugin_config_view.go -- DiffConfigViews -->
+<!-- source: internal/component/plugin/server/reload.go -- reloadConfig -->
+<!-- source: internal/component/plugin/server/reload_tx.go -- marshalOperationRoot -->
+<!-- source: internal/component/plugin/server/reload_compensation.go -- restoreReload -->
 
 **Phase 1: Verify** -- engine sends candidate config to all plugins for validation:
 

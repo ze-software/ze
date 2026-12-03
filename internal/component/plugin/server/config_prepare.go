@@ -106,7 +106,7 @@ func (s *Server) prepareConfig(ctx context.Context, tree map[string]any) ([]conf
 		return nil, nil //nolint:nilnil // No registered native owners need preparation.
 	}
 	s.txLock.configGeneration++
-	active := config.ActiveConfigMap(tree)
+	active := config.PluginConfigMap(tree)
 	prepared := make([]configPrepared, 0, len(registrations))
 	for _, registered := range registrations {
 		if err := context.Cause(ctx); err != nil {

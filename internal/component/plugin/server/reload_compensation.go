@@ -171,7 +171,7 @@ func (s *Server) reloadScopePendingBehind(scope *reloadAcceptance) bool {
 }
 
 func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensation) error {
-	diff := config.DiffMaps(undo.after, undo.before)
+	diff, pluginDiff := config.DiffConfigViews(undo.after, undo.before)
 	if len(diff.Added) == 0 && len(diff.Removed) == 0 && len(diff.Changed) == 0 {
 		if err := s.reactor.RestoreCreatedPeers(undo.before, undo.created); err != nil {
 			return err
@@ -229,7 +229,7 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 				continue
 			}
 			participant.proc = current
-			sections, err := reloadConfigSections(undo.before, diff, current.Registration())
+			sections, err := reloadConfigSections(undo.before, pluginDiff, current.Registration())
 			if err != nil {
 				return errors.Join(err, restoring.finishWithLock(false, false))
 			}
@@ -237,7 +237,7 @@ func (s *Server) restoreReload(pending *reloadAcceptance, undo *reloadCompensati
 			affected = append(affected, participant)
 		}
 		restoreCtx = context.WithValue(restoreCtx, retainedOperationRootsKey{}, retainedRoots)
-		if err := s.runTxCoordinator(restoreCtx, affected, diff, undo.after, undo.before); err != nil {
+		if err := s.runTxCoordinator(restoreCtx, affected, pluginDiff, undo.after, undo.before); err != nil {
 			return errors.Join(err, restoring.finishWithLock(false, false))
 		}
 		undo.restored, _ = restoreCtx.Value(reloadAcceptanceKey{}).(*reloadAcceptance)

@@ -1344,12 +1344,14 @@ decide for it. The reference walk asks the same predicate.
 
 A plugin declares `InProcessConfigVerifier` on its registration and receives its
 own config subtree, before and after, at `VerifyPluginConfig` and
-`VerifyPluginConfigContentTransition`. It sees every node under its root, so a
-rule comparing two leaves of that subtree lives here. It does NOT see the peer
-population and it does not run at daemon startup, which is the door a
-hand-edited file uses.
+`VerifyPluginConfigContentTransition`. It sees the active config under its root
+after the engine removes daemon-only subtrees such as `pki/local-ca`. A rule
+comparing two delivered leaves lives here. The verifier has no peer population.
+Static validation and config commits use it. Daemon startup uses the
+configuration callback for hand-edited files.
 
 <!-- source: internal/component/config/plugin_verify.go -- VerifyPluginConfig, VerifyPluginConfigContentTransition -->
+<!-- source: internal/component/config/plugin_config_view.go -- PluginConfigMap -->
 
 ### Layer 4: The BGP peer pipeline
 

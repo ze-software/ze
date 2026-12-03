@@ -56,8 +56,12 @@ in Stage 1 of the 5-stage startup protocol:
 
 A plugin that owns config (`ConfigRoots`) implicitly receives diffs for its own
 roots. `WantsConfig` lets a plugin request diffs for roots owned by other plugins.
-The plugin receives the actual config data, not just a notification -- it can
-read the other module's config to make decisions.
+The plugin receives configuration values it can use to make decisions. The
+engine removes daemon-only subtrees from both sides before computing plugin
+diffs. A reader of `pki` sees named PKI entries and a reader of `pki/local-ca`
+receives no section.
+<!-- source: internal/component/config/plugin_config_view.go -- DiffConfigViews -->
+<!-- source: internal/component/plugin/server/reload_compensation.go -- restoreReload, reloadConfigSections -->
 
 A plugin declares `WantsConfig` for any root it needs to read, regardless of
 ownership. This is how cross-plugin dependencies are expressed: the DHCP plugin
@@ -1544,11 +1548,13 @@ to break its config root into atomic operations registers a decomposer via
 | bgp | `bgp` | `decomposeBGPOperations` | `add-peer`, `remove-peer`, `modify-peer` per changed peer, plus a remove and an add for each peer bound to a disturbed address, plus one `reconcile-peers` for what those leave changed (peers, bgp-level leaves, group levels, dynamic groups) | a peer operation produces the peer and consumes the local address it binds; a peer that lets the kernel pick its source consumes every disturbed address, and nothing where none is disturbed; `reconcile-peers` consumes every peer the other operations produce and the local address of each peer it moves |
 
 A decomposer receives a `DecomposeRequest`. It carries the transaction ID, the
-config root name, the active and candidate root data (full JSON for that root),
-the diff, and the addresses this commit takes off the host. The decomposer
+config root name, the active and candidate JSON for that root, the diff, and the
+addresses this commit takes off the host. The daemon-only subtree rule applies
+to both root values and the diff. The decomposer
 returns a slice of `ConfigOperation` values. Each operation carries
 its `Owner` field so the executor knows which plugin to contact for apply and
 rollback.
+<!-- source: internal/component/plugin/server/reload_tx.go -- buildTxInputs, marshalOperationRoot -->
 
 Decomposers are selective: `decomposeIfaceOperations` returns nil unless the diff
 touches addresses or managed interface types. `decomposeBGPOperations` returns nil

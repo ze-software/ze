@@ -504,8 +504,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	// them in the tree that replaces this one.
 	running := s.reactor.ReloadRunning(newTree)
 
-	// Compute diff.
-	diff := config.DiffMaps(running, newTree)
+	diff, pluginDiff := config.DiffConfigViews(running, newTree)
 	hasDiff := len(diff.Added)+len(diff.Removed)+len(diff.Changed) > 0
 	if !hasDiff && len(inputOperations) == 0 {
 		if trace := reloadTraceFrom(ctx); trace != nil {
@@ -601,7 +600,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 				continue
 			}
 
-			sections, err := reloadConfigSections(newTree, diff, reg)
+			sections, err := reloadConfigSections(newTree, pluginDiff, reg)
 			if err != nil {
 				return errors.Join(err, s.autoStopPluginNames(autoLoaded))
 			}
@@ -674,7 +673,7 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	// (CodeBroken) acks; the orchestrator reacts to those acks via the
 	// same state machine it uses for real plugin-reported failures.
 	logger().InfoContext(ctx, "config reload: verify+apply phase", "plugins", len(affected))
-	if err := s.runTxCoordinator(ctx, affected, diff, running, newTree, inputOperations...); err != nil {
+	if err := s.runTxCoordinator(ctx, affected, pluginDiff, running, newTree, inputOperations...); err != nil {
 		if errors.Is(err, transaction.ErrShutdown) {
 			// Not a failure: Stop stood this transaction down. A WARN here
 			// would say the reload was refused when it was interrupted.

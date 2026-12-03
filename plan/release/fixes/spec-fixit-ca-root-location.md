@@ -2,13 +2,13 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Priority | P0 |
 | Subsystem | mgmt-security |
 | Release reason | A source change or recovery must preserve the trust anchor already distributed to plugins and managed clients. |
 | Scope | config |
 | Depends | - |
-| Phase | design approved, implementation pending |
+| Phase | 1/4 and 2/4, plugin delivery and CA source verification |
 | Handoff | - |
 | Updated | 2026-12-03 |
 
@@ -562,6 +562,17 @@ recovery. Thomas recorded his approval on 2026-12-03 with the words
 | Journal | Date | Occurrence | Closure evidence |
 |---------|------|------------|------------------|
 | `test-artifacts-land-in-the-repository-root.md` | 2026-09-03 | `lg-pki-certificate`, hub boot test producing loose CA material | Confirm the fixture uses a temporary owned tree and the retired loose-file backend cannot reproduce the output. Mark the row fixed with that evidence. Preserve the two existing ignored files for their owner. |
+
+## Critical Review Checklist
+
+| Area | What to verify |
+|------|----------------|
+| Correctness | Each CA source is selected and validated at startup. Rejected recovery candidates leave trust, configuration, history, and environment intact. |
+| Simplicity | CA consumers take the retained issuer through their existing inputs. |
+| Consistency | Boot, validation, and doctor distinguish absence, unsafe access, and damaged material. |
+| Completeness | Plugin payloads and diagnostics protect the signing key. Existing named PKI consumers still receive their inputs. |
+| Quality | Concurrent or interrupted publication preserves existing CA material. Operator messages identify the failing source and repair. |
+| Tests and style | Scoped tests cover real TLS, startup and recovery, and incomplete material. Changed Go follows Ze’s style guide. |
 
 ## Review Gate
 

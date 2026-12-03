@@ -264,8 +264,8 @@ func BuildPluginConfigSections(configTree map[string]any, roots []string) ([]rpc
 	return sections, nil
 }
 
-// ExtractConfigSubtree extracts a subtree from configTree and wraps it in its
-// full path, matching the runtime plugin server's ConfigSection shape.
+// ExtractConfigSubtree extracts a subtree visible to plugins and wraps it in
+// its full path, matching the runtime plugin server's ConfigSection shape.
 //
 // When the extracted node is itself a list whose order was lowered
 // (Tree.ToPluginMap), the order travels with it. The order of a list lives
@@ -274,8 +274,7 @@ func BuildPluginConfigSections(configTree map[string]any, roots []string) ([]rpc
 // it has to refuse. Every list NESTED in the extracted subtree already carries
 // its own order, because the subtree carries the container that holds both.
 func ExtractConfigSubtree(configTree map[string]any, path string) any {
-	// Running authority retains private inactive intent; public sections do not.
-	configTree = ActiveConfigMap(configTree)
+	configTree = PluginConfigMap(configTree)
 	if path == "*" {
 		return configTree
 	}
