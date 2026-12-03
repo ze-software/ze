@@ -136,7 +136,7 @@ func Build(ctx context.Context, opts *BuildOptions) (BuildResult, error) {
 		return BuildResult{}, err
 	}
 
-	artifacts, err := buildArtifacts(ctx, opts, meta, targets, outputDir)
+	artifacts, err := buildArtifacts(ctx, opts, meta, targets, outputDir, gpgSigner)
 	if err != nil {
 		return BuildResult{}, err
 	}
@@ -197,7 +197,7 @@ func Rebuild(ctx context.Context, opts *BuildOptions) (BuildResult, error) {
 	if err != nil {
 		return BuildResult{}, err
 	}
-	artifacts, err := buildArtifacts(ctx, opts, meta, targets, outputDir)
+	artifacts, err := buildArtifacts(ctx, opts, meta, targets, outputDir, nil)
 	if err != nil {
 		return BuildResult{}, err
 	}
@@ -283,6 +283,7 @@ func buildArtifacts(
 	meta TagMetadata,
 	targets []Target,
 	outputDir string,
+	rpmSigner GPGSigner,
 ) ([]ArtifactRecord, error) {
 	workDir, err := os.MkdirTemp("", "ze-release-*")
 	if err != nil {
@@ -315,6 +316,10 @@ func buildArtifacts(
 	if err != nil {
 		return nil, err
 	}
+	modulesBytes, err := readOptionalTaggedFile(srcDir, filepath.Join("vendor", "modules.txt"))
+	if err != nil {
+		return nil, err
+	}
 
 	if err := os.MkdirAll(outputDir, 0o755); err != nil { //nolint:gosec // release output directory must be readable
 		return nil, opererr.Wrap(
@@ -335,7 +340,7 @@ func buildArtifacts(
 	binRoot := filepath.Join(workDir, "bin")
 	binaries := make(map[string]string, len(targets))
 	archiveHashes := make(map[string]string, len(targets))
-	artifacts := make([]ArtifactRecord, 0, len(targets)+2)
+	artifacts := make([]ArtifactRecord, 0, len(targets)*3+2)
 
 	for i := range targets {
 		target := targets[i]
@@ -380,6 +385,53 @@ func buildArtifacts(
 			Arch:   target.Arch,
 			SHA256: sum,
 		})
+
+		if target.OS == osLinux {
+			pkgOpts := PackageOptions{
+				Tag:        meta.Tag,
+				Target:     target,
+				BinaryPath: binPath,
+				License:    licenseBytes,
+				Readme:     readmeBytes,
+				ModulesTxt: modulesBytes,
+				Launcher:   installlayout.LauncherScript,
+				CommitTime: meta.CommitTime,
+				GPGSigner:  rpmSigner,
+			}
+			debFile := DebName(meta.Tag, target)
+			debPath := filepath.Join(outputDir, debFile)
+			if err := WriteDebPackage(debPath, &pkgOpts); err != nil {
+				return nil, err
+			}
+			debSum, err := FileSHA256(debPath)
+			if err != nil {
+				return nil, err
+			}
+			artifacts = append(artifacts, ArtifactRecord{
+				Name:   debFile,
+				Kind:   artifactKindDeb,
+				OS:     target.OS,
+				Arch:   target.Arch,
+				SHA256: debSum,
+			})
+
+			rpmFile := RPMName(meta.Tag, target)
+			rpmPath := filepath.Join(outputDir, rpmFile)
+			if err := WriteRPMPackage(ctx, rpmPath, &pkgOpts); err != nil {
+				return nil, err
+			}
+			rpmSum, err := FileSHA256(rpmPath)
+			if err != nil {
+				return nil, err
+			}
+			artifacts = append(artifacts, ArtifactRecord{
+				Name:   rpmFile,
+				Kind:   artifactKindRPM,
+				OS:     target.OS,
+				Arch:   target.Arch,
+				SHA256: rpmSum,
+			})
+		}
 	}
 
 	if hasHomebrewTarget(targets) {
@@ -474,6 +526,14 @@ func readTaggedFile(srcDir, name string) ([]byte, error) {
 		)
 	}
 	return data, nil
+}
+
+func readOptionalTaggedFile(srcDir, name string) ([]byte, error) {
+	path := filepath.Join(srcDir, name)
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return os.ReadFile(path) //nolint:gosec // fixed repository filename inside extracted git archive
 }
 
 func buildReleaseBinary(

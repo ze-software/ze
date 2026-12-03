@@ -137,8 +137,14 @@ func TestReleaseBuildProducesEveryArtifact(t *testing.T) {
 	}
 
 	supported := SupportedTargets()
-	wantRebuildCount := len(supported) + 2 // archives + ze.rb + CHANGELOG.md
-	wantBuildCount := len(supported)*3 + 2 // archives + update statements + update sigs + ze.rb + CHANGELOG.md
+	linuxCount := 0
+	for i := range supported {
+		if supported[i].OS == osLinux {
+			linuxCount++
+		}
+	}
+	wantRebuildCount := len(supported) + linuxCount*2 + 2 // archives + debs + rpms + ze.rb + CHANGELOG.md
+	wantBuildCount := len(supported)*3 + linuxCount*2 + 2 // archives + debs + rpms + update statements + update sigs + ze.rb + CHANGELOG.md
 	if len(res.Artifacts) != wantBuildCount {
 		t.Fatalf("len(Artifacts) = %d, want %d", len(res.Artifacts), wantBuildCount)
 	}
@@ -146,6 +152,16 @@ func TestReleaseBuildProducesEveryArtifact(t *testing.T) {
 		wantFile := ArchiveName(testBuildTag, supported[i])
 		if _, err := os.Stat(filepath.Join(outDir, wantFile)); err != nil {
 			t.Errorf("missing expected archive %s: %v", wantFile, err)
+		}
+		if supported[i].OS == osLinux {
+			debFile := DebName(testBuildTag, supported[i])
+			if _, err := os.Stat(filepath.Join(outDir, debFile)); err != nil {
+				t.Errorf("missing expected deb %s: %v", debFile, err)
+			}
+			rpmFile := RPMName(testBuildTag, supported[i])
+			if _, err := os.Stat(filepath.Join(outDir, rpmFile)); err != nil {
+				t.Errorf("missing expected rpm %s: %v", rpmFile, err)
+			}
 		}
 		stmtFile := UpdateStatementName(testBuildTag, supported[i])
 		if _, err := os.Stat(filepath.Join(outDir, stmtFile)); err != nil {
@@ -251,11 +267,26 @@ func TestArtifactsReproducible(t *testing.T) {
 		t.Fatalf("artifact counts differ: %d vs %d", len(resA.Artifacts), len(resB.Artifacts))
 	}
 	for _, art := range resA.Artifacts {
-		bytesA, err := os.ReadFile(filepath.Join(outA, art.Name))
+		pathA := filepath.Join(outA, art.Name)
+		pathB := filepath.Join(outB, art.Name)
+		if strings.HasSuffix(art.Name, rpmFileSuffix) {
+			sumA, err := HashRPMFileWithoutSignatureHeader(pathA)
+			if err != nil {
+				t.Fatalf("HashRPMFileWithoutSignatureHeader A %s: %v", art.Name, err)
+			}
+			sumB, err := HashRPMFileWithoutSignatureHeader(pathB)
+			if err != nil {
+				t.Fatalf("HashRPMFileWithoutSignatureHeader B %s: %v", art.Name, err)
+			}
+			if sumA != sumB {
+				t.Errorf("RPM %s differs past signature header across directories/umasks: %s vs %s", art.Name, sumA, sumB)
+			}
+		}
+		bytesA, err := os.ReadFile(pathA)
 		if err != nil {
 			t.Fatalf("read A %s: %v", art.Name, err)
 		}
-		bytesB, err := os.ReadFile(filepath.Join(outB, art.Name))
+		bytesB, err := os.ReadFile(pathB)
 		if err != nil {
 			t.Fatalf("read B %s: %v", art.Name, err)
 		}

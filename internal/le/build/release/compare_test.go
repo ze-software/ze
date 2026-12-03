@@ -10,10 +10,8 @@ package buildrelease
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
 	"errors"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -144,42 +142,21 @@ func TestRPMHashSkipsSignatureHeader(t *testing.T) {
 func TestRebuildHashListMatchesBuild(t *testing.T) {
 	repoDir, commitSHA, commitTime := initTestGitRepo(t)
 
-	// Attach a synthetic RPM via PostArchiveHooks where Build writes a signed
-	// RPM and Rebuild writes an unsigned RPM with identical lead/main/payload.
-	leadBody := []byte("ze-26.12.03-1.x86_64")
-	mainIndex := make([]byte, rpmHeaderIndexSize)
-	mainData := []byte("ze-main-header")
-	payload := []byte("ze-rpm-payload")
-	rpmName := "ze-" + testBuildTag + "-1.x86_64.rpm"
-
-	unsignedRPM := buildSyntheticRPM(leadBody, make([]byte, rpmHeaderIndexSize), []byte("u"), mainIndex, mainData, payload)
-	signedRPM := buildSyntheticRPM(leadBody, make([]byte, 2*rpmHeaderIndexSize), bytes.Repeat([]byte("S"), 90), mainIndex, mainData, payload)
-
-	rpmHook := func(body []byte) PostArchiveHook {
-		return func(_ context.Context, pctx *PostArchiveContext) ([]ArtifactRecord, error) {
-			path := filepath.Join(pctx.OutputDir, rpmName)
-			if err := os.WriteFile(path, body, 0o600); err != nil {
-				return nil, err
-			}
-			sum, err := FileSHA256(path)
-			if err != nil {
-				return nil, err
-			}
-			return []ArtifactRecord{{Name: rpmName, Kind: "rpm", OS: osLinux, Arch: archAMD64, SHA256: sum}}, nil
-		}
-	}
-
+	// Build produces real OpenPGP-signed RPMs (via fakeGPGSigner) plus signed
+	// update statements and checksums.txt.asc; Rebuild produces real unsigned
+	// RPMs and hashes.json. CompareHashLists must match every artifact!
 	buildDir := filepath.Join(t.TempDir(), "build")
 	buildOpts := testBuildOptions(repoDir, commitSHA, commitTime, buildDir)
-	buildOpts.PostArchiveHooks = []PostArchiveHook{rpmHook(signedRPM)}
+	buildOpts.GPGSigner = &fakeGPGSigner{binarySig: bytes.Repeat([]byte{0x5a}, 128)}
 	if _, err := Build(t.Context(), &buildOpts); err != nil {
 		t.Fatalf("Build: %v", err)
 	}
 
 	rebuildDir := filepath.Join(t.TempDir(), "rebuild")
 	rebuildOpts := testBuildOptions(repoDir, commitSHA, commitTime, rebuildDir)
+	rebuildOpts.GPGSigner = nil
+	rebuildOpts.UpdateSigner = nil
 	rebuildOpts.RunID = "424242"
-	rebuildOpts.PostArchiveHooks = []PostArchiveHook{rpmHook(unsignedRPM)}
 	rebuildRes, err := Rebuild(t.Context(), &rebuildOpts)
 	if err != nil {
 		t.Fatalf("Rebuild: %v", err)
