@@ -287,6 +287,12 @@ func (p *Plugin) InjectWireRoute(protocol, peerKey string, updateBody []byte) er
 // forked transports so bus send authorization applies uniformly. Only an
 // isolated test DirectBridge with no DispatchRPC wired uses the legacy typed
 // slot.
+//
+// Validators answering a received UPDATE event MUST pass the event's non-zero
+// message ID (with paired PeerOwner and ConnectionID for an owned peer) so an
+// early verdict can wait for route ingestion. A decision with MsgID zero
+// applies only to a route already pending or installed and is otherwise dropped
+// and counted in BatchValidateResult.Dropped.
 func (p *Plugin) BatchValidate(ctx context.Context, decisions []rpc.ValidationDecision) (*rpc.BatchValidateResult, error) {
 	if p.bridge != nil && p.bridge.HasBatchValidate() {
 		return p.bridge.BatchValidate(decisions)

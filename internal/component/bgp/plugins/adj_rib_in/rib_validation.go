@@ -24,6 +24,17 @@ const (
 // defaultValidationTimeout is the fail-open timeout for pending routes.
 const defaultValidationTimeout = 30 * time.Second
 
+// decisionOutcome classifies the result of applying one validation decision.
+type decisionOutcome uint8
+
+const (
+	decisionOutcomeUnspecified decisionOutcome = iota
+	decisionApplied                            // Applied to a pending or installed route.
+	decisionIgnored                            // Ignored: stale generation, validation disabled, non-prefix family, or unadmitted source.
+	decisionEarly                              // Buffered ahead of its UPDATE (versioned, non-zero MsgID).
+	decisionDropped                            // Dropped: unversioned (MsgID == 0) with no pending or installed route stored.
+)
+
 // pendingRoute stores a route awaiting validation.
 type pendingRoute struct {
 	peerAddr   receivedPeer
@@ -50,8 +61,11 @@ func (r *AdjRIBInManager) promoteToInstalled(pr *pendingRoute, validationState u
 }
 
 // applyToInstalled applies a decision only to the matching UPDATE generation.
-// A newer decision waits for its route; the previous path becomes ineligible
-// immediately so a failed replacement cannot leave it active.
+// A newer versioned decision waits for its route and makes the previous path
+// ineligible immediately so a failed replacement cannot leave it active. An
+// unversioned decision (MsgID == 0) applies only to the currently installed
+// route of the matching connection and never marks another connection's route
+// ineligible.
 // Caller MUST hold mu and finish with unlockValidation.
 func (r *AdjRIBInManager) applyToInstalled(peerAddr receivedPeer, routeKey compactRouteKey, d *rpc.ValidationDecision) bool {
 	routes := r.ribIn[peerAddr]
@@ -66,17 +80,22 @@ func (r *AdjRIBInManager) applyToInstalled(peerAddr receivedPeer, routeKey compa
 		if d.ConnectionID < route.ConnectionID {
 			return true
 		}
-		route.Ineligible = true
-		r.noteValidationChange(peerAddr, routeKey)
-		return false
-	}
-	if d.MsgID != 0 && d.MsgID != route.MsgID {
-		if d.MsgID < route.MsgID {
-			return true
+		if d.MsgID == 0 {
+			return false
 		}
 		route.Ineligible = true
 		r.noteValidationChange(peerAddr, routeKey)
 		return false
+	}
+	if d.MsgID != 0 {
+		if d.MsgID != route.MsgID {
+			if d.MsgID < route.MsgID {
+				return true
+			}
+			route.Ineligible = true
+			r.noteValidationChange(peerAddr, routeKey)
+			return false
+		}
 	}
 	if route.ImportFiltered {
 		// RFC 7947 Section 2.1: an import-filtered route stays retained in the
@@ -106,35 +125,41 @@ func (r *AdjRIBInManager) applyToInstalled(peerAddr receivedPeer, routeKey compa
 }
 
 // applyDecision is shared by typed, batch-text and individual text commands.
-// It returns true only when the decision is buffered ahead of its UPDATE.
+// Versioned decisions (MsgID != 0) buffer ahead of their UPDATE and return
+// decisionEarly. Unversioned decisions (MsgID == 0) apply only to a pending
+// or installed route currently stored and otherwise return decisionDropped
+// without buffering.
 // Caller MUST hold mu and finish with unlockValidation.
-func (r *AdjRIBInManager) applyDecision(peer receivedPeer, key compactRouteKey, d *rpc.ValidationDecision) bool {
+func (r *AdjRIBInManager) applyDecision(peer receivedPeer, key compactRouteKey, d *rpc.ValidationDecision) decisionOutcome {
 	if !r.sourceDecisionAdmittedLocked(peer, key, d) {
-		return false
+		return decisionIgnored
 	}
-	if !r.validationEnabled || !isSimplePrefixFamily(key.Fam) {
-		return false
+	if !r.validationEnabled {
+		return decisionIgnored
+	}
+	if !isSimplePrefixFamily(key.Fam) {
+		return decisionIgnored
 	}
 	pKey := pendingKey(peer, key)
 	if newer := r.earlyDecisions[pKey]; newer != nil {
 		if receivedBefore(d.ConnectionID, d.MsgID, newer.connectionID, newer.msgID) {
-			return false
+			return decisionIgnored
 		}
 	}
 	if pr, ok := r.pending[pKey]; ok {
 		if d.ConnectionID != pr.route.ConnectionID {
 			if d.ConnectionID < pr.route.ConnectionID {
-				return false
+				return decisionIgnored
 			}
-			r.storeEarlyDecision(peer, key, d)
-			return true
+			return r.bufferOrDropEarlyLocked(peer, key, d)
 		}
-		if d.MsgID != 0 && d.MsgID != pr.route.MsgID {
-			if d.MsgID < pr.route.MsgID {
-				return false
+		if d.MsgID != 0 {
+			if d.MsgID != pr.route.MsgID {
+				if d.MsgID < pr.route.MsgID {
+					return decisionIgnored
+				}
+				return r.bufferOrDropEarlyLocked(peer, key, d)
 			}
-			r.storeEarlyDecision(peer, key, d)
-			return true
 		}
 		delete(r.pending, pKey)
 		if d.Accept || d.Ineligible {
@@ -143,13 +168,26 @@ func (r *AdjRIBInManager) applyDecision(peer receivedPeer, key compactRouteKey, 
 		} else {
 			r.removeInstalled(peer, key)
 		}
-		return false
+		return decisionApplied
 	}
 	if r.applyToInstalled(peer, key, d) {
-		return false
+		return decisionApplied
 	}
-	r.storeEarlyDecision(peer, key, d)
-	return true
+	return r.bufferOrDropEarlyLocked(peer, key, d)
+}
+
+// bufferOrDropEarlyLocked buffers a versioned decision through storeEarlyDecision
+// or drops an unversioned decision (MsgID == 0) and increments the status counter.
+// Caller MUST hold r.mu write lock.
+func (r *AdjRIBInManager) bufferOrDropEarlyLocked(peer receivedPeer, key compactRouteKey, d *rpc.ValidationDecision) decisionOutcome {
+	if r.storeEarlyDecision(peer, key, d) {
+		return decisionEarly
+	}
+	if d.MsgID == 0 {
+		r.droppedValidationDecisions++
+		return decisionDropped
+	}
+	return decisionIgnored
 }
 
 // sweepExpiredPending promotes pending routes that have exceeded the validation timeout.
@@ -162,17 +200,18 @@ func (r *AdjRIBInManager) sweepExpiredPending() {
 	}
 
 	for key, pr := range r.pending {
-		if now.Sub(pr.receivedAt) > timeout {
-			if ed := r.earlyDecisions[key]; ed != nil && receivedBefore(pr.route.ConnectionID, pr.route.MsgID, ed.connectionID, ed.msgID) {
-				continue
-			}
-			logger().Warn("validation timeout, promoting route (fail-open)",
-				"code", codeDoctorBGPValidationTimeout, "fix", fixShowRPKI,
-				"peer", pr.peerAddr.address, "peer-owner", pr.peerAddr.owner, "family", pr.family, "prefix", pr.prefix)
-			r.recordValidationTimeoutLocked(pr.peerAddr, now)
-			r.promoteToInstalled(pr, ValidationNotValidated)
-			delete(r.pending, key)
+		if now.Sub(pr.receivedAt) <= timeout {
+			continue
 		}
+		if ed := r.earlyDecisions[key]; ed != nil && receivedBefore(pr.route.ConnectionID, pr.route.MsgID, ed.connectionID, ed.msgID) {
+			continue
+		}
+		logger().Warn("validation timeout, promoting route (fail-open)",
+			"code", codeDoctorBGPValidationTimeout, "fix", fixShowRPKI,
+			"peer", pr.peerAddr.address, "peer-owner", pr.peerAddr.owner, "family", pr.family, "prefix", pr.prefix)
+		r.recordValidationTimeoutLocked(pr.peerAddr, now)
+		r.promoteToInstalled(pr, ValidationNotValidated)
+		delete(r.pending, key)
 	}
 }
 
@@ -242,8 +281,10 @@ const (
 // Expiry means the route never arrived, which indicates a bug.
 const earlyDecisionTimeout = 1 * time.Minute
 
-// applyEarlyDecision checks for a buffered decision and applies it to a
-// newly-pending route. Returns true if a decision was found and applied.
+// applyEarlyDecision checks for a buffered versioned decision matching pr's
+// exact connection and MsgID, and applies it to a newly-pending route.
+// storeEarlyDecision admits only non-zero MsgIDs, so matching compares MsgID
+// strictly by equality. Returns true if a decision was found and applied.
 // Caller must hold r.mu write lock.
 func (r *AdjRIBInManager) applyEarlyDecision(peerAddr receivedPeer, routeKey compactRouteKey, pr *pendingRoute) bool {
 	key := pendingKey(peerAddr, routeKey)
@@ -260,7 +301,7 @@ func (r *AdjRIBInManager) applyEarlyDecision(peerAddr receivedPeer, routeKey com
 		}
 		return false
 	}
-	if ed.msgID != 0 && ed.msgID != pr.route.MsgID {
+	if ed.msgID != pr.route.MsgID {
 		if ed.msgID < pr.route.MsgID {
 			delete(r.earlyDecisions, key)
 		}
@@ -282,13 +323,19 @@ func (r *AdjRIBInManager) applyEarlyDecision(peerAddr receivedPeer, routeKey com
 	return true
 }
 
-// storeEarlyDecision buffers a validation decision for a route not yet pending.
+// storeEarlyDecision buffers a versioned validation decision (non-zero MsgID)
+// for a route not yet pending. Unversioned decisions (MsgID == 0) are never
+// buffered and return false so the early-decision buffer never holds a zero
+// MsgID entry.
 // Caller must hold r.mu write lock.
-func (r *AdjRIBInManager) storeEarlyDecision(peerAddr receivedPeer, routeKey compactRouteKey, d *rpc.ValidationDecision) {
+func (r *AdjRIBInManager) storeEarlyDecision(peerAddr receivedPeer, routeKey compactRouteKey, d *rpc.ValidationDecision) bool {
+	if d.MsgID == 0 {
+		return false
+	}
 	key := pendingKey(peerAddr, routeKey)
 	if old := r.earlyDecisions[key]; old != nil {
 		if receivedBefore(d.ConnectionID, d.MsgID, old.connectionID, old.msgID) {
-			return
+			return false
 		}
 	}
 	action := earlyReject
@@ -301,11 +348,15 @@ func (r *AdjRIBInManager) storeEarlyDecision(peerAddr receivedPeer, routeKey com
 	r.earlyDecisions[key] = &earlyDecision{
 		action: action, state: d.ValState, msgID: d.MsgID, connectionID: d.ConnectionID, receivedAt: time.Now(),
 	}
+	return true
 }
 
 // sweepExpiredEarlyDecisions removes stale decisions without a predecessor.
 // A known replacement must keep blocking its predecessor until receive,
 // withdrawal, or session removal resolves it; expiration cannot revive it.
+// Every buffered entry carries a non-zero MsgID (storeEarlyDecision); the zero
+// guard in receivedBefore remains only for stored routes with MsgID 0 (R-4,
+// unreachable in a daemon because reactor.nextMsgID starts at 1).
 // Caller must hold r.mu write lock.
 func (r *AdjRIBInManager) sweepExpiredEarlyDecisions() {
 	now := time.Now()

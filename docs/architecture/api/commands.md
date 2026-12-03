@@ -2895,20 +2895,27 @@ message is rejected and the walk continues. That row reaches the operator under
 `errors`, beside the rows that were applied.
 <!-- source: internal/component/plugin/server/system.go -- handleSystemCommandList, commandRows -->
 
-### Show Neighbor
+### Show BGP peer detail
+
+`GET /api/v1/peers/rs1` dispatches `show bgp peer rs1 detail`. This excerpt
+from the response's `data` shows a peer waiting to retry after a refused TCP
+connection.
 
 ```json
 {
-  "neighbor": {
-    "address": "192.168.1.2",
-    "local-address": "192.168.1.1",
-    "local-as": 65001,
-    "peer-as": 65002,
-    "router-id": "1.1.1.1",
-    "state": "established"
+  "peers": {
+    "127.0.0.1": {
+      "state": "idle",
+      "peer-state": "connecting",
+      "state-reason": "connect-refused",
+      "reason-detail": "dial tcp 127.0.0.1:0->127.0.0.1:63459: connect: connection refused",
+      "next-retry": "2026-12-03T14:55:04.289040639Z"
+    }
   }
 }
 ```
+<!-- source: internal/component/api/rest/server.go -- RESTServer.handlePeerByName -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleBgpPeerDetail -->
 
 ### Show Adj-RIB
 

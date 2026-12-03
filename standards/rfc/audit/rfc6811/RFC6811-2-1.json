@@ -2,7 +2,7 @@
   "note": "Independent re-judgment at HEAD against RFC 6811 Section 2 ('The validation state of the Route MUST be set to reflect the result of the lookup.'). Verified rpki/rpki.go::validateNLRIs queries rp.cache.Validate(prefix, originAS) and forwards the lookup state in validationRequest to adj_rib_in, which records ValidationState on stored routes. Positives cover Route Origin ASN derivation from AS_PATH (TestRPKIOriginASFromASPathRFC6811), ROACache.Validate lookup (TestValidateValid), validateNLRIs setting returned and queued states for all three outcomes Valid/Invalid/NotFound (TestRouteStateIsSetFromTheLookup), and adj_rib_in preserving Valid and policy-accepted Invalid states on string and typed batch paths (TestBatchValidateTypedMatchesString). Negatives prove Invalid on unauthorized origin AS (TestValidateInvalid), AS_SET -> OriginNone and empty -> localAS (TestRPKIOriginASFromASPathRFC6811#2), and a VRP change flipping Valid to Invalid is not masked by prior state (TestRouteStateIsSetFromTheLookup#2). Q1-Q4 pass.",
   "requirement_sha": "d2e83be9aa782043",
   "tests": {
-    "internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_batch_test.go::TestBatchValidateTypedMatchesString": "c5211a49d4a227f4",
+    "internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_batch_test.go::TestBatchValidateTypedMatchesString": "4323f734f3a19b8f",
     "internal/component/bgp/plugins/rpki/rfc6811_validate_state_test.go::TestRouteStateIsSetFromTheLookup": "037579dfafce19ed",
     "internal/component/bgp/plugins/rpki/rfc6811_validate_state_test.go::TestRouteStateIsSetFromTheLookup#2": "037579dfafce19ed",
     "internal/component/bgp/plugins/rpki/rfc6811_validate_test.go::TestRPKIOriginASFromASPathRFC6811": "d7bdf61045b7c5bd",

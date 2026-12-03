@@ -70,3 +70,47 @@ func TestRouteMetricsRequiresOneDistancePerAddress(t *testing.T) {
 		t.Fatalf("unresolved next hop lost its explicit result: %+v", out)
 	}
 }
+
+// TestBatchValidateResultDecodesDropped verifies the SDK reads the dropped
+// counter when present and decodes it to 0 when an older payload omits it.
+//
+// VALIDATES: BatchValidateResult.Dropped decoding on the SDK boundary.
+// PREVENTS: Dropped counts being lost or breaking payloads without dropped.
+func TestBatchValidateResultDecodesDropped(t *testing.T) {
+	cases := []struct {
+		name        string
+		payload     string
+		wantDropped int
+	}{
+		{"with dropped", `{"accepted":2,"rejected":1,"early":0,"dropped":1}`, 1},
+		{"without dropped", `{"accepted":2,"rejected":1,"early":0}`, 0},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bridge := rpc.NewDirectBridge()
+			bridge.SetDispatchRPC(func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+				return json.RawMessage(tc.payload), nil
+			})
+			bridge.SetReady()
+			client, engine := net.Pipe()
+			p := NewWithConn("batch-result", rpc.NewBridgedConn(client, bridge))
+			t.Cleanup(func() {
+				if err := p.Close(); err != nil {
+					t.Error(err)
+				}
+				if err := engine.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+
+			out, err := p.BatchValidate(context.Background(), nil)
+			if err != nil {
+				t.Fatalf("BatchValidate failed: %v", err)
+			}
+			if out.Accepted != 2 || out.Rejected != 1 || out.Early != 0 || out.Dropped != tc.wantDropped {
+				t.Fatalf("got %+v, want accepted=2 rejected=1 early=0 dropped=%d", out, tc.wantDropped)
+			}
+		})
+	}
+}

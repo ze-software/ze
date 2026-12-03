@@ -6,12 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	bgp "github.com/ze-software/ze/internal/component/bgp"
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -315,10 +314,13 @@ func TestRevalidateInstalledRoute(t *testing.T) {
 	assert.Contains(t, string(mustMarshal(t, data)), "10.0.0.0/24", "revalidate should return route data")
 }
 
-// TestAcceptNonExistentRoute verifies early decision buffering.
+// TestAcceptNonExistentRoute verifies an unversioned accept-routes for a
+// non-existent route is dropped rather than buffered.
 //
-// VALIDATES: accept-routes for non-existent pending route buffers an early decision.
-// PREVENTS: Race between RPKI and adj-rib-in event delivery ordering.
+// VALIDATES: unversioned accept-routes for a non-existent route reports dropped
+// and buffers nothing.
+// PREVENTS: a late unversioned accept installing a future re-announcement
+// without validating it.
 func TestAcceptNonExistentRoute(t *testing.T) {
 	r := newTestManager(t)
 	r.validationEnabled = true
@@ -326,16 +328,15 @@ func TestAcceptNonExistentRoute(t *testing.T) {
 	status, data, err := r.handleCommand("request bgp adj-rib-in accept-routes", commandArgs("10.0.0.1 ipv4/unicast 10.0.0.0/24 0 1"), "")
 	assert.Equal(t, statusDone, status)
 	assert.NoError(t, err)
-	assert.Contains(t, data, "early")
+	assert.Contains(t, data, jsonKeyDropped)
+	assert.NotContains(t, data, jsonKeyEarly)
 
 	rKey := routeKeyFromStrings(family.IPv4Unicast, "10.0.0.0/24", 0)
 	key := pendingKey(receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, rKey)
 	r.mu.RLock()
-	ed, ok := r.earlyDecisions[key]
+	_, ok := r.earlyDecisions[key]
 	r.mu.RUnlock()
-	require.True(t, ok, "early decision should be buffered")
-	assert.Equal(t, earlyAccept, ed.action)
-	assert.Equal(t, ValidationValid, ed.state)
+	require.False(t, ok, "unversioned decision must not be buffered")
 }
 
 // TestRejectRemovesInstalledRoute verifies a reject for a route the RIB already holds removes it.
@@ -375,9 +376,9 @@ func TestRejectRemovesInstalledRoute(t *testing.T) {
 // RFC requirement: RFC6811-4-1 positive -- typed batch, text batch and accept-routes decisions
 // rewrite an installed route from NotFound to Valid; the typed rewrite preserves its replay
 // sequence, and an explicit discard (Accept=false, Ineligible=false) removes the stored route.
-// RFC requirement: RFC6811-4-1 negative -- re-validation acts only on routes the RIB holds: a
-// decision naming a prefix that is neither pending nor installed buffers as an early decision and
-// installs nothing, so a VRP change cannot conjure a route the peer never sent.
+// RFC requirement: RFC6811-4-1 negative -- re-validation acts only on routes the RIB holds: an
+// unversioned decision naming a prefix that is neither pending nor installed is dropped without
+// buffering and installs nothing, so a VRP change cannot conjure a route the peer never sent.
 //
 // VALIDATES: accept/reject decisions for installed routes update or remove them (typed and string
 // paths), and the installed route keeps its sequence number across a state rewrite.
@@ -474,16 +475,17 @@ func TestReValidationAppliesToInstalledRoutes(t *testing.T) {
 		assert.Empty(t, r.earlyDecisions)
 	})
 
-	// A prefix the RIB does not hold keeps the early-decision path: the decision waits for the
-	// route rather than inventing one.
-	t.Run("unknown prefix still buffers", func(t *testing.T) {
+	// An unversioned decision for a prefix the RIB does not hold is dropped
+	// without buffering and never invents a route.
+	t.Run("unknown prefix is dropped without installing", func(t *testing.T) {
 		r := install(t)
 		result, err := r.handleBatchValidateTyped([]rpc.ValidationDecision{{
 			Accept: true, PeerAddr: "10.0.0.1", Family: "ipv4/unicast",
 			Prefix: "192.168.1.0/24", PathID: 0, ValState: ValidationValid,
 		}})
 		require.NoError(t, err)
-		assert.Equal(t, 1, result.Early)
+		assert.Equal(t, 0, result.Early)
+		assert.Equal(t, 1, result.Dropped)
 
 		r.mu.RLock()
 		defer r.mu.RUnlock()
@@ -491,7 +493,7 @@ func TestReValidationAppliesToInstalledRoutes(t *testing.T) {
 		other := routeKeyFromStrings(family.IPv4Unicast, "192.168.1.0/24", 0)
 		_, installed := r.ribIn[receivedPeer{address: peer}].Get(other)
 		assert.False(t, installed, "an accept must not install a route the peer never sent")
-		assert.Len(t, r.earlyDecisions, 1)
+		assert.Empty(t, r.earlyDecisions)
 	})
 }
 
@@ -504,16 +506,16 @@ func TestEarlyDecisionAppliedOnArrival(t *testing.T) {
 	r := newTestManager(t)
 	r.validationEnabled = true
 
-	// Step 1: RPKI sends accept before the route exists.
-	status, _, err := r.handleCommand("request bgp adj-rib-in accept-routes", commandArgs("10.0.0.1 ipv4/unicast 192.168.1.0/24 0 1"), "")
+	// Step 1: RPKI sends versioned accept before the route exists.
+	status, _, err := r.handleCommand("request bgp adj-rib-in accept-routes", commandArgs("10.0.0.1 ipv4/unicast 192.168.1.0/24 0 1 42"), "")
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 
-	// Step 2: Route arrives and goes through the pending path.
+	// Step 2: Route arrives with matching MsgID and goes through the pending path.
 	rKey := routeKeyFromStrings(family.IPv4Unicast, "192.168.1.0/24", 0)
 	route := &RawRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
-		NHopHex: "0a000001", NLRIHex: "18c0a801",
+		NHopHex: "0a000001", NLRIHex: "18c0a801", MsgID: 42,
 	}
 	pr := &pendingRoute{
 		peerAddr: receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, family: family.IPv4Unicast,
@@ -543,14 +545,14 @@ func TestEarlyRejectDropsRoute(t *testing.T) {
 	r := newTestManager(t)
 	r.validationEnabled = true
 
-	status, _, err := r.handleCommand("request bgp adj-rib-in reject-routes", commandArgs("10.0.0.1 ipv4/unicast 172.16.0.0/24 0"), "")
+	status, _, err := r.handleCommand("request bgp adj-rib-in reject-routes", commandArgs("10.0.0.1 ipv4/unicast 172.16.0.0/24 0 42"), "")
 	require.NoError(t, err)
 	assert.Equal(t, statusDone, status)
 
 	rKey := routeKeyFromStrings(family.IPv4Unicast, "172.16.0.0/24", 0)
 	route := &RawRoute{
 		Family: family.IPv4Unicast, AttrHex: "40010100",
-		NHopHex: "0a000001", NLRIHex: "18ac1000",
+		NHopHex: "0a000001", NLRIHex: "18ac1000", MsgID: 42,
 	}
 	pr := &pendingRoute{
 		peerAddr: receivedPeer{address: netip.MustParseAddr("10.0.0.1")}, family: family.IPv4Unicast,

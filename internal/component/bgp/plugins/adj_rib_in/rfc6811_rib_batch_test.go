@@ -213,8 +213,8 @@ func TestBatchValidateEarlyDecisions(t *testing.T) {
 	r := newTestManager(t)
 	r.validationEnabled = true
 
-	args := []string{"a", "10.0.0.1", "ipv4/unicast", "10.0.0.0/24", "0", "1", "0", "0", "0",
-		"r", "10.0.0.1", "ipv4/unicast", "10.0.1.0/24", "0", "0", "0", "0", "0"}
+	args := []string{"a", "10.0.0.1", "ipv4/unicast", "10.0.0.0/24", "0", "1", "11", "0", "0",
+		"r", "10.0.0.1", "ipv4/unicast", "10.0.1.0/24", "0", "0", "12", "0", "0"}
 
 	status, data, err := r.handleCommand("request bgp adj-rib-in batch-validate", args, "")
 	require.NoError(t, err)
@@ -286,7 +286,7 @@ func TestBatchValidateAtMaxCount(t *testing.T) {
 	args := make([]string, 0, n*batchValidateStride)
 	for i := range n {
 		prefix := "10.0." + strconv.Itoa(i/256) + "." + strconv.Itoa(i%256) + "/32"
-		args = append(args, "a", "10.0.0.1", "ipv4/unicast", prefix, "0", "1", "0", "0", "0")
+		args = append(args, "a", "10.0.0.1", "ipv4/unicast", prefix, "0", "1", strconv.Itoa(i+1), "0", "0")
 	}
 
 	status, data, err := r.handleCommand("request bgp adj-rib-in batch-validate", args, "")

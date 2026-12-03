@@ -1180,6 +1180,16 @@ server, the route reflector and the RIB take theirs. An edge's target matches
 by registration identity as well as endpoint name, so the edge holds whether a
 compiled-in plugin runs in-daemon or with `process separate;`.
 
+Stage 1 also refuses any declaration whose `dependencies`,
+`optional-dependencies`, or `start-after` edges close a dependency cycle with
+the plugins this daemon selected (compiled-in plugins or other external
+programs already registered). The refusal is an operator error wrapping
+`registry.ErrCircularDependency` that names both plugins, the closing edge, and
+the fix (remove that edge from the plugin's declaration and restart `ze`), and
+that plugin does not start. Edges in `optional-dependencies` or `start-after`
+that name plugins not selected by this daemon are inert in
+`registry.TopologicalGraphTiers` and remain accepted.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `dependencies` | list | Plugins this plugin needs and is ordered after |
@@ -1188,6 +1198,7 @@ compiled-in plugin runs in-daemon or with `process separate;`.
 
 <!-- source: internal/component/plugin/server/startup.go -- registrationFromRPC, onRegistration, runPluginPhaseWithin -->
 <!-- source: internal/component/bgp/server/events.go -- sortByReverseDependencyTier -->
+<!-- source: internal/component/plugin/server/stage1_cycle.go -- refuseStage1DependencyCycle, stage1DependencyCycleError -->
 
 **Session-Ready Declaration (Stage 1):**
 
@@ -3865,13 +3876,19 @@ current-table behavior.
 generation. `peer-owner` and `connection-id` are decimal-string uint64 fields
 captured on that received source, never resolved by address when a callback
 arrives. Both must be supplied together; both zero identify observations only.
-A zero message ID selects the current or next generation within that exact
-source, never a same-address sibling. The explicit text batch command carries
-nine fields per decision: action, peer address, family, prefix, path ID, validation
-state, received message ID, original peer owner and original connection ID. A rejected route marked `Ineligible` remains stored for later
-validation; `Accept` and `Ineligible` cannot both be true. A successful call
-returns `BatchValidateResult`, including for an empty batch; an empty or null
-result is an error at the SDK boundary.
+A zero message ID selects only a route currently pending or installed within
+that exact source, never the next arrival and never a same-address sibling; when
+no route is stored, it is dropped without buffering and counted in
+`BatchValidateResult.Dropped` (`dropped`). Validators answering a received
+UPDATE event ahead of route ingestion must pass the event's non-zero message ID
+(with paired `peer-owner` and `connection-id` for an owned source) so the
+decision can wait for its UPDATE. The explicit text batch command carries nine
+fields per decision: action, peer address, family, prefix, path ID, validation
+state, received message ID, original peer owner and original connection ID. A
+rejected route marked `Ineligible` remains stored for later validation; `Accept`
+and `Ineligible` cannot both be true. A successful call returns
+`BatchValidateResult` (`accepted`, `rejected`, `early`, `dropped`), including
+for an empty batch; an empty or null result is an error at the SDK boundary.
 
 The engine sends each complete batch to the process that registered
 `request bgp adj-rib-in batch-validate`, using the existing nine-field command.

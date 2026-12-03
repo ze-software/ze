@@ -12,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -33,13 +34,26 @@ const (
 	replayKeyReplayed = "replayed"
 )
 
+const (
+	acceptRoutesUsage = "ze request bgp adj-rib-in accept-routes <peer> <family> <prefix> <pathID> <state> [<msgID> [<peerOwner> <connectionID>]]"
+	rejectRoutesUsage = "ze request bgp adj-rib-in reject-routes <peer> <family> <prefix> <pathID> [<msgID> [<peerOwner> <connectionID>]]"
+)
+
 var (
 	errAdjRibInReplayRequiresTarget         = errors.New("request bgp adj-rib-in replay requires target peer address")
 	errAdjRibInReplayRoutesArgs             = errors.New("request bgp adj-rib-in replay-routes requires <target> <from-index> [<max-msg-id>]")
-	errAcceptRoutesRequiresPeerFamilyPrefix = errors.New("accept-routes requires: <peer> <family> <prefix> <pathID> <state>")
-	errRejectRoutesRequiresPeerFamilyPrefix = errors.New("reject-routes requires: <peer> <family> <prefix> <pathID>")
-	errRevalidateRequiresFamilyPrefix       = errors.New("revalidate requires: <family> <prefix>")
-	errBatchValidateStride                  = errors.New("batch-validate requires args in groups of 9: action peer family prefix pathID state msgID peerOwner connectionID")
+	errAcceptRoutesRequiresPeerFamilyPrefix = opererr.New(
+		"accept-routes requires: <peer> <family> <prefix> <pathID> <state> [<msgID> [<peerOwner> <connectionID>]]",
+		"accept-routes needs the route target and validation state, with optional generation msgID and paired source provenance",
+		acceptRoutesUsage,
+	)
+	errRejectRoutesRequiresPeerFamilyPrefix = opererr.New(
+		"reject-routes requires: <peer> <family> <prefix> <pathID> [<msgID> [<peerOwner> <connectionID>]]",
+		"reject-routes needs the route target, with optional generation msgID and paired source provenance",
+		rejectRoutesUsage,
+	)
+	errRevalidateRequiresFamilyPrefix = errors.New("revalidate requires: <family> <prefix>")
+	errBatchValidateStride            = errors.New("batch-validate requires args in groups of 9: action peer family prefix pathID state msgID peerOwner connectionID")
 )
 
 // handleCommand processes command requests via SDK execute-command callback.
@@ -78,9 +92,133 @@ func (r *AdjRIBInManager) handleCommand(command string, args []string, peer stri
 
 // JSON keys of the adj-rib-in command responses.
 const (
-	jsonKeyEarly  = "early"
-	jsonKeyStatus = "status"
+	jsonKeyEarly                        = "early"
+	jsonKeyDropped                      = "dropped"
+	jsonKeyStatus                       = "status"
+	statusKeyValidationDecisionsDropped = "validation-decisions-dropped"
 )
+
+// parseDecisionMsgID parses a validation decision's decimal uint64 message ID.
+// Zero means an unversioned decision; values outside 0..2^64-1 are refused.
+func parseDecisionMsgID(raw string) (uint64, error) {
+	return strconv.ParseUint(raw, 10, 64)
+}
+
+// validateDecisionProvenance enforces that peerOwner and connectionID are either
+// both zero (observational) or both nonzero (owned physical source).
+func validateDecisionProvenance(owner, connection uint64) error {
+	if owner == 0 {
+		if connection != 0 {
+			return errors.New("source connection has no original owner; submit the received peer-owner")
+		}
+		return nil
+	}
+	if connection == 0 {
+		return errors.New("source owner has no original connection; submit the received connection-id")
+	}
+	return nil
+}
+
+// parseDecisionProvenance parses and validates the paired decimal uint64
+// (peerOwner, connectionID) tokens shared by batch-validate, accept-routes,
+// and reject-routes.
+func parseDecisionProvenance(ownerRaw, connectionRaw string) (uint64, uint64, error) {
+	owner, err := strconv.ParseUint(ownerRaw, 10, 64)
+	if err != nil {
+		return 0, 0, fmt.Errorf("invalid peerOwner %q: %w", ownerRaw, err)
+	}
+	connection, err := strconv.ParseUint(connectionRaw, 10, 64)
+	if err != nil {
+		return 0, 0, fmt.Errorf("invalid connectionID %q: %w", connectionRaw, err)
+	}
+	if err := validateDecisionProvenance(owner, connection); err != nil {
+		return 0, 0, err
+	}
+	return owner, connection, nil
+}
+
+// parseIndividualDecisionIdentity parses optional trailing
+// [<msgID> [<peerOwner> <connectionID>]] arguments for accept-routes and
+// reject-routes using the same uint64 and provenance-pairing rules as
+// batchValidateCommand.
+func parseIndividualDecisionIdentity(cmdName string, extra []string, usageErr error, fix string) (msgID, owner, connection uint64, err error) {
+	switch len(extra) {
+	case 0:
+		return 0, 0, 0, nil
+	case 1:
+		msgID, err = parseDecisionMsgID(extra[0])
+		if err != nil {
+			return 0, 0, 0, opererr.Wrap(err,
+				cmdName+": invalid msgID "+strconv.Quote(extra[0]),
+				"msgID must be an unsigned 64-bit integer from the received UPDATE event (or 0 for an unversioned decision)",
+				fix,
+			)
+		}
+		return msgID, 0, 0, nil
+	case 2:
+		return 0, 0, 0, opererr.New(
+			cmdName+": peerOwner requires connectionID",
+			"peerOwner and connectionID must be supplied together as a pair",
+			fix,
+		)
+	case 3:
+		msgID, err = parseDecisionMsgID(extra[0])
+		if err != nil {
+			return 0, 0, 0, opererr.Wrap(err,
+				cmdName+": invalid msgID "+strconv.Quote(extra[0]),
+				"msgID must be an unsigned 64-bit integer from the received UPDATE event (or 0 for an unversioned decision)",
+				fix,
+			)
+		}
+		owner, connection, err = parseDecisionProvenance(extra[1], extra[2])
+		if err != nil {
+			return 0, 0, 0, opererr.Wrap(err,
+				cmdName+": invalid source provenance",
+				"peerOwner and connectionID must be unsigned 64-bit integers supplied together (both 0 or both nonzero)",
+				fix,
+			)
+		}
+		return msgID, owner, connection, nil
+	default:
+		return 0, 0, 0, usageErr
+	}
+}
+
+// individualDecisionResponse builds the command payload for accept-routes and
+// reject-routes from an explicit decisionOutcome.
+func individualDecisionResponse(outcome decisionOutcome) map[string]any {
+	resp := map[string]any{jsonKeyStatus: "ok"}
+	switch outcome {
+	case decisionEarly:
+		resp[jsonKeyEarly] = true
+	case decisionDropped:
+		resp[jsonKeyDropped] = true
+	case decisionApplied, decisionIgnored:
+		// Applied to a present route or ignored as stale/unadmitted.
+	case decisionOutcomeUnspecified:
+		panic("BUG: adj-rib-in: unspecified validation decision outcome")
+	default:
+		panic("BUG: adj-rib-in: unexpected validation decision outcome")
+	}
+	return resp
+}
+
+// applyIndividualDecisionLocked dispatches an individual accept-routes or
+// reject-routes decision. Paired nonzero provenance routes directly through
+// applyDecision (subject to sourceDecisionAdmittedLocked). A nonzero MsgID
+// without provenance stays strictly observational (owner 0, connectionID 0) and
+// never matches an owned peer session. Unversioned decisions without provenance
+// use applyOperatorDecisionLocked to act on present routes only.
+// Caller MUST hold mu and finish with unlockValidationCommand.
+func (r *AdjRIBInManager) applyIndividualDecisionLocked(peerAddr netip.Addr, rKey compactRouteKey, d *rpc.ValidationDecision) decisionOutcome {
+	if d.PeerOwner != 0 {
+		return r.applyDecision(receivedPeerOf(peerAddr, d.PeerOwner, d.ConnectionID), rKey, d)
+	}
+	if d.MsgID != 0 {
+		return r.applyDecision(receivedPeer{address: peerAddr}, rKey, d)
+	}
+	return r.applyOperatorDecisionLocked(peerAddr, rKey, d)
+}
 
 const (
 	batchValidateStride   = 9
@@ -114,15 +252,8 @@ func (r *AdjRIBInManager) handleBatchValidateTyped(decisions []rpc.ValidationDec
 			decisions[i].ValState != ValidationInvalid {
 			return nil, fmt.Errorf("batch-validate: invalid validation state %d at index %d (expected 1=Valid, 2=NotFound, or 3=Invalid)", decisions[i].ValState, i)
 		}
-		if decisions[i].PeerOwner == 0 {
-			if decisions[i].ConnectionID != 0 {
-				return nil, fmt.Errorf("batch-validate: source connection at index %d has no original owner; submit the received peer-owner", i)
-			}
-		}
-		if decisions[i].PeerOwner != 0 {
-			if decisions[i].ConnectionID == 0 {
-				return nil, fmt.Errorf("batch-validate: source owner at index %d has no original connection; submit the received connection-id", i)
-			}
+		if err := validateDecisionProvenance(decisions[i].PeerOwner, decisions[i].ConnectionID); err != nil {
+			return nil, fmt.Errorf("batch-validate: index %d: %w", i, err)
 		}
 		addr, err := netip.ParseAddr(decisions[i].PeerAddr)
 		if err != nil {
@@ -134,14 +265,23 @@ func (r *AdjRIBInManager) handleBatchValidateTyped(decisions []rpc.ValidationDec
 	r.mu.Lock()
 	defer r.unlockValidationResult(&err)
 
-	var accepted, rejected, early int
+	var accepted, rejected, early, dropped int
 	for i := range decisions {
 		d := &decisions[i]
 		peerAddr := peerAddrs[i]
 		dFam, _ := family.LookupFamily(d.Family)
 		rKey := routeKeyFromStrings(dFam, d.Prefix, d.PathID)
-		if r.applyDecision(receivedPeerOf(peerAddr, d.PeerOwner, d.ConnectionID), rKey, d) {
+		switch r.applyDecision(receivedPeerOf(peerAddr, d.PeerOwner, d.ConnectionID), rKey, d) {
+		case decisionEarly:
 			early++
+		case decisionDropped:
+			dropped++
+		case decisionApplied, decisionIgnored:
+			// Applied to a present route or ignored as stale/unadmitted.
+		case decisionOutcomeUnspecified:
+			panic("BUG: adj-rib-in: unspecified validation decision outcome")
+		default:
+			panic("BUG: adj-rib-in: unexpected validation decision outcome")
 		}
 		if d.Accept {
 			accepted++
@@ -150,7 +290,12 @@ func (r *AdjRIBInManager) handleBatchValidateTyped(decisions []rpc.ValidationDec
 		}
 	}
 
-	return &rpc.BatchValidateResult{Accepted: accepted, Rejected: rejected, Early: early}, nil
+	return &rpc.BatchValidateResult{
+		Accepted: accepted,
+		Rejected: rejected,
+		Early:    early,
+		Dropped:  dropped,
+	}, nil
 }
 
 // batchValidateCommand processes multiple accept/reject decisions under a single lock.
@@ -186,17 +331,13 @@ func (r *AdjRIBInManager) batchValidateCommand(args []string) (string, any, erro
 				return statusError, "", err
 			}
 		}
-		msgID, err := strconv.ParseUint(args[off+6], 10, 64)
+		msgID, err := parseDecisionMsgID(args[off+6])
 		if err != nil {
 			return statusError, "", fmt.Errorf("batch-validate: invalid msgID %q at index %d: %w", args[off+6], off+6, err)
 		}
-		owner, err := strconv.ParseUint(args[off+7], 10, 64)
+		owner, connection, err := parseDecisionProvenance(args[off+7], args[off+8])
 		if err != nil {
-			return statusError, "", fmt.Errorf("batch-validate: original source owner: %w", err)
-		}
-		connection, err := strconv.ParseUint(args[off+8], 10, 64)
-		if err != nil {
-			return statusError, "", fmt.Errorf("batch-validate: original source connection: %w", err)
+			return statusError, "", fmt.Errorf("batch-validate: index %d: %w", i, err)
 		}
 		decisions[i] = rpc.ValidationDecision{
 			Accept: act == "a", Ineligible: act == "i", PeerAddr: args[off+1], Family: args[off+2],
@@ -208,7 +349,12 @@ func (r *AdjRIBInManager) batchValidateCommand(args []string) (string, any, erro
 	if err != nil {
 		return statusError, "", err
 	}
-	return statusDone, map[string]any{"accepted": result.Accepted, "rejected": result.Rejected, jsonKeyEarly: result.Early}, nil
+	return statusDone, map[string]any{
+		"accepted":     result.Accepted,
+		"rejected":     result.Rejected,
+		jsonKeyEarly:   result.Early,
+		jsonKeyDropped: result.Dropped,
+	}, nil
 }
 
 func showSelector(args []string, peer string) string {
@@ -241,10 +387,11 @@ func (r *AdjRIBInManager) status() any {
 	}
 
 	return map[string]any{
-		"running":         true,
-		"total-routes":    totalRoutes,
-		"filtered-routes": filteredRoutes,
-		"peers":           peers,
+		"running":                           true,
+		"total-routes":                      totalRoutes,
+		"filtered-routes":                   filteredRoutes,
+		statusKeyValidationDecisionsDropped: r.droppedValidationDecisions,
+		"peers":                             peers,
 	}
 }
 
@@ -456,7 +603,7 @@ func (r *AdjRIBInManager) enableValidationCommand(args []string) (status string,
 	return statusDone, answer, nil
 }
 
-// acceptRoutesCommand handles "request bgp adj-rib-in accept-routes <peer> <family> <prefix> <pathID> <state>".
+// acceptRoutesCommand handles "request bgp adj-rib-in accept-routes <peer> <family> <prefix> <pathID> <state> [<msgID> [<peerOwner> <connectionID>]]".
 // Promotes a pending route to installed with the given validation state.
 func (r *AdjRIBInManager) acceptRoutesCommand(args []string) (status string, data any, err error) {
 	if err := r.admitMutation(true); err != nil {
@@ -481,20 +628,30 @@ func (r *AdjRIBInManager) acceptRoutesCommand(args []string) (status string, dat
 	if err != nil {
 		return statusError, "", err
 	}
+	msgID, peerOwner, connectionID, err := parseIndividualDecisionIdentity(
+		"accept-routes", args[5:], errAcceptRoutesRequiresPeerFamilyPrefix, acceptRoutesUsage,
+	)
+	if err != nil {
+		return statusError, "", err
+	}
 
 	r.mu.Lock()
 	defer r.unlockValidationCommand(&status, &data, &err)
 
 	lookupFam, _ := family.LookupFamily(fam)
 	rKey := routeKeyFromStrings(lookupFam, prefix, uint32(pathID))
-	d := rpc.ValidationDecision{Accept: true, ValState: valState}
-	if r.applyOperatorDecisionLocked(peerAddr, rKey, &d) {
-		return statusDone, map[string]any{jsonKeyStatus: "ok", jsonKeyEarly: true}, nil
+	d := rpc.ValidationDecision{
+		Accept:       true,
+		ValState:     valState,
+		MsgID:        msgID,
+		PeerOwner:    peerOwner,
+		ConnectionID: connectionID,
 	}
-	return statusDone, map[string]any{jsonKeyStatus: "ok"}, nil
+	outcome := r.applyIndividualDecisionLocked(peerAddr, rKey, &d)
+	return statusDone, individualDecisionResponse(outcome), nil
 }
 
-// rejectRoutesCommand handles "request bgp adj-rib-in reject-routes <peer> <family> <prefix> <pathID>".
+// rejectRoutesCommand handles "request bgp adj-rib-in reject-routes <peer> <family> <prefix> <pathID> [<msgID> [<peerOwner> <connectionID>]]".
 // Discards a pending route (does not install it).
 func (r *AdjRIBInManager) rejectRoutesCommand(args []string) (status string, data any, err error) {
 	if err := r.admitMutation(true); err != nil {
@@ -515,18 +672,25 @@ func (r *AdjRIBInManager) rejectRoutesCommand(args []string) (status string, dat
 	if err != nil {
 		return statusError, "", fmt.Errorf("reject-routes: invalid pathID %q: %w", args[3], err)
 	}
+	msgID, peerOwner, connectionID, err := parseIndividualDecisionIdentity(
+		"reject-routes", args[4:], errRejectRoutesRequiresPeerFamilyPrefix, rejectRoutesUsage,
+	)
+	if err != nil {
+		return statusError, "", err
+	}
 
 	r.mu.Lock()
 	defer r.unlockValidationCommand(&status, &data, &err)
 
 	lookupFam, _ := family.LookupFamily(fam)
 	rKey := routeKeyFromStrings(lookupFam, prefix, uint32(pathID))
-	d := rpc.ValidationDecision{}
-	if r.applyOperatorDecisionLocked(peerAddr, rKey, &d) {
-		return statusDone, map[string]any{jsonKeyStatus: "ok", jsonKeyEarly: true}, nil
+	d := rpc.ValidationDecision{
+		MsgID:        msgID,
+		PeerOwner:    peerOwner,
+		ConnectionID: connectionID,
 	}
-
-	return statusDone, map[string]any{jsonKeyStatus: "ok"}, nil
+	outcome := r.applyIndividualDecisionLocked(peerAddr, rKey, &d)
+	return statusDone, individualDecisionResponse(outcome), nil
 }
 
 // revalidateCommand handles "request bgp adj-rib-in revalidate <family> <prefix>".

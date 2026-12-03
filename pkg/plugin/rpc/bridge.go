@@ -967,8 +967,10 @@ func (b *DirectBridge) HasInjectWireRoute() bool {
 
 // ValidationDecision carries a route-validation decision through typed or JSON RPC.
 // Ineligible retains a rejected route for re-evaluation; it MUST NOT accompany Accept.
-// MsgID scopes the decision to one received UPDATE. Zero explicitly means an
-// unversioned decision within its exact source, or its next route if none is stored.
+// MsgID scopes the decision to one received UPDATE. A non-zero MsgID may buffer
+// ahead of its UPDATE. Zero means an unversioned decision that applies only to a
+// pending or installed route currently stored for that exact source; when no route
+// is stored it is dropped without buffering and counted in BatchValidateResult.Dropped.
 type ValidationDecision struct {
 	Accept     bool
 	Ineligible bool
@@ -989,6 +991,7 @@ type BatchValidateResult struct {
 	Accepted int `json:"accepted"`
 	Rejected int `json:"rejected"`
 	Early    int `json:"early"`
+	Dropped  int `json:"dropped"`
 }
 
 // BatchValidateHandler is the typed handler for batch-validate via DirectBridge.

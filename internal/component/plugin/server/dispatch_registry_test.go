@@ -261,6 +261,56 @@ func TestEngineOpBatchValidateJSONFallback(t *testing.T) {
 	require.NoError(t, <-done)
 }
 
+// TestBatchValidateJSONReportsDroppedUnversionedDecision verifies that the
+// batch-validate JSON codec path preserves the additive dropped counter from
+// the registered receive-store owner on both socket and DirectBridge transports.
+//
+// VALIDATES: AC-3 JSON entry carries dropped across opBatchValidate and
+// dispatchBatchValidation.
+// PREVENTS: The engine RPC wrapper dropping the dropped counter on the wire.
+func TestBatchValidateJSONReportsDroppedUnversionedDecision(t *testing.T) {
+	for _, direct := range []bool{false, true} {
+		t.Run(fmt.Sprintf("direct=%t", direct), func(t *testing.T) {
+			s := &Server{dispatcher: NewDispatcher(), subscriptions: newSubscriptionManager()}
+			s.ctx, s.cancel = context.WithCancel(t.Context())
+			t.Cleanup(s.cancel)
+
+			proc := process.NewProcess(plugin.PluginConfig{Name: "batch-dropped"})
+			proc.SetRegistration(&plugin.PluginRegistration{Sends: []rpc.MessageSendDecl{{Message: busMsgBatchValidate}}})
+
+			done := registerExecuteCommandTarget(t, s.dispatcher, rpc.BatchValidateCommand, 1,
+				func(_ int, input *rpc.ExecuteCommandInput) (*rpc.ExecuteCommandOutput, error) {
+					if len(input.Args) != 9 {
+						return nil, fmt.Errorf("batch has %d fields, want 9", len(input.Args))
+					}
+					if input.Args[6] != "0" {
+						return nil, fmt.Errorf("expected unversioned msgID 0, got %q", input.Args[6])
+					}
+					return &rpc.ExecuteCommandOutput{
+						Status: rpc.StatusDone,
+						Data:   json.RawMessage(`{"accepted":1,"rejected":0,"early":0,"dropped":1}`),
+					}, nil
+				})
+
+			caller := batchValidationSDKCaller(t, s, proc, direct, 1)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+
+			result, err := caller.BatchValidate(ctx, []rpc.ValidationDecision{{
+				Accept:   true,
+				PeerAddr: "10.0.0.1",
+				Family:   "ipv4/unicast",
+				Prefix:   "10.0.0.0/24",
+				ValState: 1,
+				MsgID:    0,
+			}})
+			require.NoError(t, err)
+			require.Equal(t, &rpc.BatchValidateResult{Accepted: 1, Rejected: 0, Early: 0, Dropped: 1}, result)
+			require.NoError(t, <-done)
+		})
+	}
+}
+
 // TestDispatchCommandAlwaysAnswersRecords drives both dispatch ops with a peer
 // that named no protocol at Stage 3, and reads the bytes it is answered with.
 //

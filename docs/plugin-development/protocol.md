@@ -1237,6 +1237,25 @@ Plugins call the engine during runtime through these SDK methods:
 | `ze-plugin-engine:decode-mp-unreach` | `DecodeMPUnreach` | `DecodeMPUnreachInput` | `DecodeMPUnreachOutput` | Decode MP_UNREACH_NLRI |
 | `ze-plugin-engine:decode-update` | `DecodeUpdate` | `DecodeUpdateInput` | `DecodeUpdateOutput` | Decode a BGP UPDATE |
 
+### Batch validation decisions
+
+Validators answering a received UPDATE event MUST pass the event's non-zero
+message ID (`bgp.message.id` in JSON events, `StructuredEvent.MessageID` on
+`DirectBridge`), together with paired `peer-owner` and `connection-id` for an
+owned peer, in every `ValidationDecision` (and in optional trailing
+`<msgID> <peerOwner> <connectionID>` arguments on `accept-routes` /
+`reject-routes`). A decision carrying a non-zero message ID buffers ahead of
+its UPDATE if the validator runs ahead of `bgp-adj-rib-in` ingestion.
+
+A decision with `MsgID` zero is unversioned: it applies only to a pending or
+installed route currently stored for that source. When no route is stored, it is
+not buffered, is dropped, and is counted in `BatchValidateResult.Dropped`
+(`dropped`) and in `show bgp adj-rib-in status` (`validation-decisions-dropped`);
+any route arriving later resolves on its own verdict or the fail-open timeout.
+<!-- source: pkg/plugin/rpc/bridge.go -- ValidationDecision, BatchValidateResult -->
+<!-- source: pkg/plugin/sdk/sdk_engine.go -- BatchValidate -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib_validation.go -- storeEarlyDecision, applyDecision -->
+
 ### Applied event completion
 
 Use `EmitEventApplied` for lifecycle coordination that requires subscriber

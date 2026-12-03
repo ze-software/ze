@@ -1903,13 +1903,21 @@ still held by a sibling is not evidence that a removed path remains admitted.
 <!-- source: internal/component/bgp/plugins/rpki/rpki_reload.go -- configRouteSnapshot, revalidateConfigSnapshot -->
 
 `rpc.ValidationDecision.MsgID` identifies that generation. A stale decision is
-ignored; a decision for a newer UPDATE waits for its route and removes the
-previous path from selection immediately. Zero explicitly means an unversioned
-decision for the current route, or the next arrival if no route is stored. The
-text batch command uses nine fields per decision:
-`action peer family prefix pathID state msgID peerOwner connectionID`. Its actions are `a` (accept),
-`r` (remove), and `i` (retain ineligible); accepted and retained routes carry the
-origin state, 1 (Valid), 2 (NotFound), or 3 (Invalid).
+ignored; a versioned decision (non-zero `MsgID`) for a newer UPDATE waits for
+its route and removes the previous path from selection immediately. Zero means
+an unversioned decision that applies only to a pending or installed route
+currently stored; when no route is stored, it is not buffered, is dropped, and
+is counted in `dropped` (and in `show bgp adj-rib-in status` under
+`validation-decisions-dropped`). The text batch command uses nine fields per
+decision: `action peer family prefix pathID state msgID peerOwner connectionID`.
+Its actions are `a` (accept), `r` (remove), and `i` (retain ineligible);
+accepted and retained routes carry the origin state, 1 (Valid), 2 (NotFound), or
+3 (Invalid). The individual commands `accept-routes` and `reject-routes` take
+optional trailing `[<msgID> [<peerOwner> <connectionID>]]` using the same uint64
+and provenance-pairing parser: omitting `msgID` (or passing `0`) acts on present
+routes only and answers `dropped: true` when none is stored; passing a non-zero
+`<msgID> <peerOwner> <connectionID>` buffers ahead of an owned UPDATE; passing
+`<msgID>` alone stays observational and never matches an owned peer session.
 
 `enable-validation [refresh] [timeout seconds]` applies the configured timeout
 before taking a revalidation snapshot. The timeout accepts 1 through 65535 seconds

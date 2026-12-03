@@ -8,12 +8,14 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// applyOperatorDecisionLocked preserves the explicit operator address aggregate.
-// Every matching current owner is selected deliberately, then receives its own
-// captured physical facts. An empty address creates only an observational early
-// decision, never authority for an owner whose route has not arrived.
+// applyOperatorDecisionLocked preserves the explicit operator address aggregate
+// for unversioned commands without source provenance. Every matching current
+// owner is selected deliberately, then receives its own captured physical
+// facts. When no route is stored for address, an unversioned decision is
+// dropped without buffering and never grants authority for an owner whose route
+// has not arrived.
 // Caller MUST hold mu and finish with unlockValidationCommand.
-func (r *AdjRIBInManager) applyOperatorDecisionLocked(address netip.Addr, native compactRouteKey, decision *rpc.ValidationDecision) bool {
+func (r *AdjRIBInManager) applyOperatorDecisionLocked(address netip.Addr, native compactRouteKey, decision *rpc.ValidationDecision) decisionOutcome {
 	sources := make(map[receivedPeer]struct{})
 	for source, routes := range r.ribIn {
 		if source.address != address {
@@ -34,15 +36,15 @@ func (r *AdjRIBInManager) applyOperatorDecisionLocked(address netip.Addr, native
 	if len(sources) == 0 {
 		return r.applyDecision(receivedPeer{address: address}, native, decision)
 	}
-	early := false
+	outcome := decisionApplied
 	for source := range sources {
 		route := r.validationStoredRouteLocked(source, native)
 		exact := *decision
 		exact.PeerOwner = source.owner
 		exact.ConnectionID = route.ConnectionID
-		if r.applyDecision(source, native, &exact) {
-			early = true
+		if r.applyDecision(source, native, &exact) == decisionEarly {
+			outcome = decisionEarly
 		}
 	}
-	return early
+	return outcome
 }
