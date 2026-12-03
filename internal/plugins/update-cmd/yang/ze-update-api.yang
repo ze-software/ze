@@ -28,32 +28,33 @@ version and an update-available flag. Nothing is downloaded.";
         ze:help "Trigger immediate firmware version check.";
     }
     rpc system-firmware-download {
-        description "Ze fetches the new binary at once and skips the spread delay
+        description "Ze fetches the signed release archive at once and skips the spread delay
 and the maintenance window. It refuses the download when no newer version
 exists, and when the manifest names an intermediate minimum version. A
-checksum mismatch deletes the temporary file. The binary is held, and the
-running version does not change.";
+checksum mismatch deletes the temporary archive. The archive is held in the Ze
+home, and the running version does not change.";
         ze:help "Download firmware update now.";
     }
     rpc system-firmware-apply {
         description "This runs the whole cycle and skips every schedule. Ze
-downloads the binary, compares the SHA-256 hash with the manifest, stages the
-binary over the running path, and then restarts. The old binary is kept beside
-it with a .prev suffix, which is what 'system firmware rollback' restores. A
-failure at any step writes one history row.";
+downloads the signed release archive, compares its SHA-256 hash with the signed
+statement, unpacks the new release into a staging directory inside the Ze home,
+verifies its version, atomically renames it to its version directory beside the
+running version, and restarts through the prefix launcher. A failure at any step
+writes one history row.";
         ze:help "Full firmware update cycle: download+verify+stage+restart.";
     }
     rpc system-firmware-restart {
-        description "Ze restarts into the binary that an earlier stage put in
-place. With no staged version, the command fails with 'no staged version' and
-nothing restarts.";
+        description "Ze restarts through the prefix launcher with ZE_VERSION
+removed so the newly installed latest version runs. With no staged version, the
+command fails and nothing restarts.";
         ze:help "Restart into staged firmware version.";
     }
     rpc system-firmware-rollback {
-        description "Ze renames the .prev binary back over the running path and
-restarts into it. With no .prev file on the disk, the command fails with 'no
-previous version available'. Only one previous version is kept, so a second
-rollback cannot go back further.";
-        ze:help "Restore previous firmware version and restart.";
+        description "On versioned installs, in-place rollback is refused because a
+running daemon cannot remove the version directory it runs from. The refusal
+returns the three rollback commands: stop the service, remove the running
+release with 'ze uninstall version <release>', and start the service.";
+        ze:help "Show or run firmware rollback for the active update backend.";
     }
 }

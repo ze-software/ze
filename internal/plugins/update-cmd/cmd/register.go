@@ -66,8 +66,8 @@ func init() {
 	// does not take it over, since command.LookupLocal yields only to a deeper
 	// declared path (`update serve start`), which still reaches the daemon.
 	command.MustRegisterLocalMeta("update serve", runUpdateServe, registry.Meta{
-		ShortHelp: "Serve this binary and its version manifest for update checks.",
-		Description: "The server answers a version manifest, the running binary and its SHA-256 digest. " +
+		ShortHelp: "Serve a signed release archive and its version manifest for update checks.",
+		Description: "The server answers a signed version manifest, a release .tar.gz archive (via --archive or discovered beside the binary), and its SHA-256 digest. " +
 			"It is meant for build infrastructure rather than for a router in production.",
 		Mode: "offline",
 	})

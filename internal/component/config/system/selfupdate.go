@@ -19,7 +19,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/crashlog"
@@ -27,6 +26,7 @@ import (
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/fetch"
 	"github.com/ze-software/ze/internal/core/identity"
+	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/report"
@@ -93,16 +93,20 @@ type selfUpdater struct {
 	history   []UpdateEvent
 	historyMu sync.Mutex
 
-	targetPath string
-	identity   string
+	targetPath   string
+	zeHome       string
+	launcherPath string
+	identity     string
 
 	cancel context.CancelFunc
 	done   chan struct{}
 
-	store        identity.Storage
-	restartFunc  func(binPath string) error
-	nowFunc      func() time.Time
-	identityFunc func() string
+	store             identity.Storage
+	restartFunc       func(launcherPath string, environ []string) error
+	verifyBinaryFunc  func(ctx context.Context, binPath, expectedRelease string) error
+	nowFunc           func() time.Time
+	identityFunc      func() string
+	restartDrainDelay time.Duration
 }
 
 // newSelfUpdater creates a self-updater. Call Start to begin.
@@ -110,21 +114,30 @@ type selfUpdater struct {
 // nil is safe (falls back to filesystem sources).
 func newSelfUpdater(url string, intervalSecs uint32, cfg SelfUpdateConfig, store identity.Storage) *selfUpdater {
 	return &selfUpdater{
-		url:             url,
-		interval:        time.Duration(intervalSecs) * time.Second,
-		client:          newUpdateClient(),
-		cfg:             cfg,
-		done:            make(chan struct{}),
-		spreadDelay:     make(map[string]time.Duration),
-		spreadFirstSeen: make(map[string]time.Time),
-		restartFunc:     defaultRestart,
-		nowFunc:         time.Now,
-		store:           store,
+		url:               url,
+		interval:          time.Duration(intervalSecs) * time.Second,
+		client:            newUpdateClient(),
+		cfg:               cfg,
+		done:              make(chan struct{}),
+		spreadDelay:       make(map[string]time.Duration),
+		spreadFirstSeen:   make(map[string]time.Time),
+		restartFunc:       defaultRestart,
+		verifyBinaryFunc:  defaultVerifyStagedBinary,
+		nowFunc:           time.Now,
+		store:             store,
+		restartDrainDelay: drainDelay,
 	}
 }
 
-func defaultRestart(binPath string) error {
-	return crashlog.Exec(binPath, os.Args, os.Environ())
+func defaultRestart(launcherPath string, environ []string) error {
+	argv := make([]string, len(os.Args))
+	copy(argv, os.Args)
+	if len(argv) > 0 {
+		argv[0] = launcherPath
+	} else {
+		argv = []string{launcherPath}
+	}
+	return crashlog.Exec(launcherPath, argv, environ)
 }
 
 // Start begins the periodic check loop.
@@ -385,12 +398,16 @@ func (su *selfUpdater) download(ctx context.Context, verified verifiedManifest, 
 		return
 	}
 
-	tempPath, err := su.downloadBinary(ctx, downloadURL, stmt.Size)
+	tempPath, actualHash, err := su.downloadArchive(ctx, downloadURL, stmt.Size)
 	if err != nil {
-		logger.Warn("download failed", "code", codeUpdateCheckUnreachable, "url", redact.URL(downloadURL), "error", err)
+		if isUnwritableError(err) {
+			logger.Warn("download failed", "code", codeZeHomeNotWritable, "url", redact.URL(downloadURL), "error", err)
+		} else {
+			logger.Warn("download failed", "code", codeUpdateCheckUnreachable, "url", redact.URL(downloadURL), "error", err)
+		}
 		su.mu.Lock()
-		// The status names the reason, a refused redirect included: an
-		// operator reading `show system update` sees no log line.
+		// The status names the reason, a refused redirect or unwritable Ze home
+		// included: an operator reading `show system update` sees no log line.
 		var tb textbuf.Buffer
 		su.downloadStatus = tb.Str("error: download failed: ").Err(err).String()
 		su.mu.Unlock()
@@ -401,17 +418,6 @@ func (su *selfUpdater) download(ctx context.Context, verified verifiedManifest, 
 	su.mu.Lock()
 	su.downloadStatus = "verifying"
 	su.mu.Unlock()
-
-	actualHash, err := hashFile(tempPath)
-	if err != nil {
-		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup on hash failure
-		logger.Warn("hash computation failed", "code", codeUpdateSignatureInvalid, "error", err)
-		su.mu.Lock()
-		su.downloadStatus = "error: hash computation failed"
-		su.mu.Unlock()
-		su.recordEvent(running, stmt.Version, updateResultFailedChecksum)
-		return
-	}
 
 	if !strings.EqualFold(actualHash, stmt.SHA256) {
 		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup on mismatch
@@ -455,12 +461,12 @@ func (su *selfUpdater) attemptStage(ctx context.Context, verified verifiedManife
 		return
 	}
 
-	// Re-hash the held binary immediately before rename so a file modified on
-	// disk during the maintenance-window wait is never staged (AC-12).
+	// Re-hash the held archive immediately before unpacking so a file modified
+	// on disk during the maintenance-window wait is never unpacked (AC-46).
 	actualHash, hashErr := hashFile(tempPath)
 	if hashErr != nil {
-		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup of unreadable held file
-		slogutil.Logger("self-update").Warn("held binary re-hash failed before staging",
+		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup of unreadable held archive
+		slogutil.Logger("self-update").Warn("held archive re-hash failed before staging",
 			"code", codeUpdateSignatureInvalid, "error", hashErr)
 		su.mu.Lock()
 		su.downloadStatus = statusChecksumMismatch
@@ -471,8 +477,8 @@ func (su *selfUpdater) attemptStage(ctx context.Context, verified verifiedManife
 		return
 	}
 	if !strings.EqualFold(actualHash, stmt.SHA256) {
-		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup of tampered held file
-		slogutil.Logger("self-update").Warn("held binary checksum mismatch before staging",
+		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup of tampered held archive
+		slogutil.Logger("self-update").Warn("held archive checksum mismatch before staging",
 			"code", codeUpdateSignatureInvalid, "expected", stmt.SHA256, "actual", actualHash)
 		su.mu.Lock()
 		su.downloadStatus = statusChecksumMismatch
@@ -483,10 +489,19 @@ func (su *selfUpdater) attemptStage(ctx context.Context, verified verifiedManife
 		return
 	}
 
-	if err := su.stageBinary(tempPath); err != nil {
-		slogutil.Logger("self-update").Warn("stage failed", "code", codeUpdateSignatureInvalid, "error", err)
+	installedDir, err := su.stageVersionDirectory(ctx, tempPath, stmt.Version)
+	if err != nil {
+		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup of rejected held archive
+		if isUnwritableError(err) {
+			slogutil.Logger("self-update").Warn("stage failed", "code", codeZeHomeNotWritable, "error", err)
+		} else {
+			slogutil.Logger("self-update").Warn("stage failed", "code", codeUpdateSignatureInvalid, "error", err)
+		}
 		su.mu.Lock()
-		su.downloadStatus = "error: stage failed"
+		var tb textbuf.Buffer
+		su.downloadStatus = tb.Str("error: stage failed: ").Err(err).String()
+		su.heldVersion = ""
+		su.verifiedTempPath = ""
 		su.mu.Unlock()
 		su.recordEvent(running, stmt.Version, updateResultFailedStage)
 		return
@@ -494,7 +509,7 @@ func (su *selfUpdater) attemptStage(ctx context.Context, verified verifiedManife
 
 	su.mu.Lock()
 	su.stagedVersion = stmt.Version
-	su.stagedPath = su.targetPath
+	su.stagedPath = installedDir
 	su.downloadStatus = statusStaged
 	su.heldVersion = ""
 	su.verifiedTempPath = ""
@@ -509,6 +524,14 @@ func (su *selfUpdater) attemptStage(ctx context.Context, verified verifiedManife
 	su.handleRestart(ctx, stmt.Version)
 }
 
+func (su *selfUpdater) restart() error {
+	_, launcherPath, err := su.resolveLayout()
+	if err != nil {
+		return err
+	}
+	return su.restartFunc(launcherPath, envWithoutVersion(os.Environ()))
+}
+
 func (su *selfUpdater) handleRestart(ctx context.Context, newVer string) {
 	logger := slogutil.Logger("self-update")
 
@@ -518,14 +541,16 @@ func (su *selfUpdater) handleRestart(ctx context.Context, newVer string) {
 			"restarting into "+newVer+" in 5 seconds",
 			map[string]any{reportFieldNewVersion: newVer, reportFieldAction: "restart-immediate"})
 
-		select {
-		case <-time.After(drainDelay):
-		case <-ctx.Done():
-			return
+		if su.restartDrainDelay > 0 {
+			select {
+			case <-time.After(su.restartDrainDelay):
+			case <-ctx.Done():
+				return
+			}
 		}
 
-		if err := su.restartFunc(su.targetPath); err != nil {
-			logger.Warn("exec failed", "error", err)
+		if err := su.restart(); err != nil {
+			logger.Warn("exec failed", "code", codeZeHomeNotWritable, "error", err)
 		}
 		return
 	}
@@ -544,7 +569,7 @@ func (su *selfUpdater) waitForRestartTime(ctx context.Context, newVer string) {
 	logger := slogutil.Logger("self-update")
 	target, err := parseHHMM(su.cfg.RestartTime)
 	if err != nil {
-		logger.Warn("invalid restart time", "time", su.cfg.RestartTime, "error", err)
+		logger.Warn("invalid restart time", "code", selfUpdateCode, "time", su.cfg.RestartTime, "error", err)
 		return
 	}
 
@@ -563,8 +588,8 @@ func (su *selfUpdater) waitForRestartTime(ctx context.Context, newVer string) {
 		report.RaiseWarning(selfUpdateSource, selfUpdateCode, selfUpdateSubject,
 			"restarting into "+newVer+" (scheduled)",
 			map[string]any{reportFieldNewVersion: newVer, reportFieldAction: "restart-scheduled"})
-		if err := su.restartFunc(su.targetPath); err != nil {
-			logger.Warn("exec failed", "error", err)
+		if err := su.restart(); err != nil {
+			logger.Warn("exec failed", "code", codeZeHomeNotWritable, "error", err)
 		}
 	case <-ctx.Done():
 	}
@@ -609,22 +634,17 @@ func (su *selfUpdater) downloadAndVerifyManual(ctx context.Context, running stri
 		return verifiedManifest{}, "", err
 	}
 
-	tempPath, err := su.downloadBinary(ctx, downloadURL, stmt.Size)
+	tempPath, actualHash, err := su.downloadArchive(ctx, downloadURL, stmt.Size)
 	if err != nil {
+		su.recordEvent(running, stmt.Version, updateResultFailedDownload)
 		return verifiedManifest{}, "", err
 	}
 
-	actualHash, hashErr := hashFile(tempPath)
-	if hashErr != nil {
-		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup on hash failure
-		su.recordEvent(running, stmt.Version, updateResultFailedChecksum)
-		return verifiedManifest{}, "", fmt.Errorf("hash: %w", hashErr)
-	}
 	if !strings.EqualFold(actualHash, stmt.SHA256) {
 		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup on mismatch
 		su.recordEvent(running, stmt.Version, updateResultFailedChecksum)
 		return verifiedManifest{}, "", opererr.New(
-			"downloaded binary checksum mismatch for version "+stmt.Version,
+			"downloaded archive checksum mismatch for version "+stmt.Version,
 			"the downloaded bytes do not match the signed SHA-256 digest",
 			fixSignBinary,
 		)
@@ -665,15 +685,23 @@ func (su *selfUpdater) manualApply(ctx context.Context) (string, error) {
 	}
 	stmt := verified.statement
 
-	if err := su.stageBinary(tempPath); err != nil {
+	installedDir, err := su.stageVersionDirectory(ctx, tempPath, stmt.Version)
+	if err != nil {
 		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup on stage failure
+		su.mu.Lock()
+		su.heldVersion = ""
+		su.verifiedTempPath = ""
+		su.mu.Unlock()
 		su.recordEvent(running, stmt.Version, updateResultFailedStage)
+		if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+			return "", opErr
+		}
 		return "", fmt.Errorf("stage: %w", err)
 	}
 
 	su.mu.Lock()
 	su.stagedVersion = stmt.Version
-	su.stagedPath = su.targetPath
+	su.stagedPath = installedDir
 	su.downloadStatus = statusStaged
 	su.heldVersion = ""
 	su.verifiedTempPath = ""
@@ -686,46 +714,63 @@ func (su *selfUpdater) manualApply(ctx context.Context) (string, error) {
 		"restarting into "+stmt.Version,
 		map[string]any{reportFieldNewVersion: stmt.Version, reportFieldAction: "manual-apply"})
 
-	select {
-	case <-time.After(drainDelay):
-	case <-ctx.Done():
-		return stmt.Version, ctx.Err()
+	if su.restartDrainDelay > 0 {
+		select {
+		case <-time.After(su.restartDrainDelay):
+		case <-ctx.Done():
+			return stmt.Version, ctx.Err()
+		}
 	}
 
-	if err := su.restartFunc(su.targetPath); err != nil {
+	if err := su.restart(); err != nil {
 		return stmt.Version, fmt.Errorf("exec: %w", err)
 	}
 	return stmt.Version, nil
 }
 
-// manualRestart restarts into a staged version.
+// manualRestart restarts through the prefix launcher into a staged version.
 func (su *selfUpdater) manualRestart() error {
 	su.mu.RLock()
 	staged := su.stagedVersion
 	su.mu.RUnlock()
 
 	if staged == "" {
-		return errors.New("no staged version")
+		return opererr.New(
+			"no staged version is ready to activate",
+			"manual restart requires a newly installed version directory staged by self-update",
+			"update system firmware apply",
+		)
 	}
 
 	slogutil.Logger("self-update").Info("manual restart", "staged-ver", staged)
-	return su.restartFunc(su.targetPath)
+	return su.restart()
 }
 
-// Rollback restores the .prev binary and restarts.
+// Rollback refuses in-place rollback and returns the exact three-step rollback
+// sequence for versioned installs: stop the service, remove the running
+// release directory, and start the service (AC-47).
 func (su *selfUpdater) Rollback() error {
-	var tb textbuf.Buffer
-	prevPath := tb.Str(su.targetPath).Str(".prev").String()
-	if !fileExists(prevPath) {
-		return errors.New("no previous version available")
+	running := su.runningVersion()
+	if running == "" {
+		running = "<release>"
 	}
+	uninstallCmd := "ze uninstall version " + running
 
-	if err := os.Rename(prevPath, su.targetPath); err != nil {
-		return fmt.Errorf("rollback rename: %w", err)
-	}
+	var why textbuf.Buffer
+	why.Str("versioned installs keep prior releases beside the running one and never maintain a .prev backup; ")
+	why.Str("a running daemon cannot remove the version directory it runs from. Roll back with: ")
+	why.Str("1) sudo systemctl stop ze.service; ")
+	why.Str("2) ").Str(uninstallCmd).Str("; ")
+	why.Str("3) sudo systemctl start ze.service")
 
-	slogutil.Logger("self-update").Info("rolled back, restarting")
-	return su.restartFunc(su.targetPath)
+	var fix textbuf.Buffer
+	fix.Str("sudo systemctl stop ze.service && ").Str(uninstallCmd).Str(" && sudo systemctl start ze.service")
+
+	return opererr.New(
+		"in-place firmware rollback is not supported on versioned installs",
+		why.String(),
+		fix.String(),
+	)
 }
 
 // --- manifest fetch ---
@@ -752,29 +797,56 @@ func (su *selfUpdater) resolveDownloadURL(manifestDownloadURL string) (string, e
 	return tb.Str(su.url[:idx+1]).Str(runtime.GOOS).Byte('/').Str(runtime.GOARCH).String(), nil
 }
 
-// --- binary download ---
+// --- release archive download ---
 
-func (su *selfUpdater) downloadBinary(ctx context.Context, downloadURL string, expectedSize int64) (string, error) {
+func (su *selfUpdater) downloadArchive(ctx context.Context, downloadURL string, expectedSize int64) (string, string, error) {
 	if expectedSize < 1 {
 		var tb textbuf.Buffer
-		return "", opererr.New(
-			tb.Str("signed update statement has invalid binary size ").Int(expectedSize).String(),
-			"binary downloads require a positive signed byte length",
+		return "", "", opererr.New(
+			tb.Str("signed update statement has invalid archive size ").Int(expectedSize).String(),
+			"release archive downloads require a positive signed byte length",
 			fixSignBinary,
 		)
 	}
 	if expectedSize > downloadMaxBytes {
 		var tb textbuf.Buffer
-		return "", opererr.New(
+		return "", "", opererr.New(
 			tb.Str("signed update statement size ").Int(expectedSize).Str(" exceeds 500 MB limit").String(),
-			"Ze refuses binary downloads larger than 500 MB",
+			"Ze refuses release archive downloads larger than 500 MB",
 			fixSignBinary,
 		)
 	}
 
+	zeHome, _, err := su.resolveLayout()
+	if err != nil {
+		return "", "", err
+	}
+
+	tmpFile, err := os.CreateTemp(zeHome, archiveTempPrefix+"*")
+	if err != nil {
+		if isUnwritableError(err) {
+			return "", "", zeHomeUnwritableError(zeHome, err)
+		}
+		var problem textbuf.Buffer
+		problem.Str("cannot create temporary archive file in ").Str(zeHome)
+		return "", "", opererr.Wrap(
+			err,
+			problem.String(),
+			"self-update downloads signed release archives into a dot-prefixed file inside the Ze home",
+			"ze doctor",
+		)
+	}
+	tempPath := tmpFile.Name()
+
+	cleanup := func() {
+		tmpFile.Close()     //nolint:errcheck // best-effort close in cleanup
+		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup of temp file
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, http.NoBody)
 	if err != nil {
-		return "", redact.URLError(err)
+		cleanup()
+		return "", "", redact.URLError(err)
 	}
 	req.Header.Set("User-Agent", version.HTTPHeader())
 
@@ -784,53 +856,48 @@ func (su *selfUpdater) downloadBinary(ctx context.Context, downloadURL string, e
 	// (newUpdateClient).
 	resp, err := su.client.Do(req)
 	if err != nil {
-		return "", binaryFetchError(err, downloadURL, su.url)
+		cleanup()
+		return "", "", binaryFetchError(err, downloadURL, su.url)
 	}
 	defer resp.Body.Close() //nolint:errcheck // best-effort close on read path
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("HTTP %d from %s", resp.StatusCode, redact.URL(downloadURL))
+		cleanup()
+		var msg textbuf.Buffer
+		return "", "", errors.New(msg.Str("HTTP ").Int(int64(resp.StatusCode)).Str(" from ").Str(redact.URL(downloadURL)).String())
 	}
 
-	dir := filepath.Dir(su.targetPath)
-	base := filepath.Base(su.targetPath)
-	tmpFile, err := os.CreateTemp(dir, base+".update.")
-	if err != nil {
-		return "", fmt.Errorf("create temp: %w", err)
-	}
-	tempPath := tmpFile.Name()
-
-	cleanup := func() {
-		tmpFile.Close()     //nolint:errcheck // best-effort close in cleanup
-		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup of temp file
-	}
-
+	hasher := sha256.New()
 	limited := io.LimitReader(resp.Body, expectedSize+1)
-	n, err := io.Copy(tmpFile, limited)
+	n, err := io.Copy(io.MultiWriter(tmpFile, hasher), limited)
 	if err != nil {
 		cleanup()
-		return "", fmt.Errorf("download write: %w", err)
+		return "", "", fmt.Errorf("download write: %w", err)
 	}
 	if n > expectedSize {
 		cleanup()
 		var tb textbuf.Buffer
-		return "", opererr.New(
-			tb.Str("downloaded binary from ").Str(redact.URL(downloadURL)).
+		return "", "", opererr.New(
+			tb.Str("downloaded archive from ").Str(redact.URL(downloadURL)).
 				Str(" exceeds signed size of ").Int(expectedSize).Str(" bytes").String(),
 			"Ze stops reading past the signed statement size to reject oversized or modified payloads",
 			fixSignBinary,
 		)
 	}
 
+	if syncErr := tmpFile.Sync(); syncErr != nil {
+		cleanup()
+		return "", "", fmt.Errorf("sync temp: %w", syncErr)
+	}
 	if err = tmpFile.Close(); err != nil {
 		os.Remove(tempPath) //nolint:errcheck // best-effort cleanup of temp file
-		return "", fmt.Errorf("close temp: %w", err)
+		return "", "", fmt.Errorf("close temp: %w", err)
 	}
 
-	return tempPath, nil
+	return tempPath, hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
-// binaryFetchError is the error a failed binary request answers. A redirect
+// binaryFetchError is the error a failed archive request answers. A redirect
 // fetch.SameOrigin refused becomes an operator error naming the redirect
 // target and the fix; any other error keeps its text, with the URL net/http
 // attaches to it redacted.
@@ -846,8 +913,8 @@ func binaryFetchError(err error, downloadURL, manifestURL string) error {
 		binaryRedirectFix(refused, downloadURL, manifestURL))
 }
 
-// binaryRedirectFix names the manifest change that reaches the binary with no
-// redirect. The binary's location is the manifest's download-url, or one
+// binaryRedirectFix names the manifest change that reaches the archive with no
+// redirect. The archive's location is the manifest's download-url, or one
 // derived from the configured url, so the fix is on the update server: a
 // download-url over https names the target directly, and Ze refuses one over
 // plain http to any host but this one (resolveDownloadURL).
@@ -858,65 +925,26 @@ func binaryRedirectFix(refused *fetch.RedirectRefused, downloadURL, manifestURL 
 	return "serve the binary at " + redact.URL(downloadURL) + " over https, with no redirect"
 }
 
-// --- binary staging ---
-
-func (su *selfUpdater) stageBinary(tempPath string) error {
-	target := su.targetPath
-
-	// Pre-flight: verify writable filesystem
-	var tb textbuf.Buffer
-	testPath := tb.Str(target).Str(".writetest").String()
-	f, err := os.Create(testPath) //nolint:gosec // G304: path derived from os.Executable, not user input
-	if err != nil {
-		return fmt.Errorf("self-update not supported on read-only filesystem: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(testPath) //nolint:errcheck // best-effort cleanup of writetest on close failure
-		return fmt.Errorf("close writetest: %w", err)
-	}
-	os.Remove(testPath) //nolint:errcheck // best-effort cleanup of writetest
-
-	// Copy permissions from current binary
-	info, err := os.Stat(target)
-	if err != nil {
-		return fmt.Errorf("stat current binary: %w", err)
-	}
-	if err := os.Chmod(tempPath, info.Mode()); err != nil {
-		return fmt.Errorf("chmod temp: %w", err)
-	}
-
-	// Hard-link current binary to .prev for rollback
-	prevPath := tb.Reset().Str(target).Str(".prev").String()
-	os.Remove(prevPath) //nolint:errcheck // old .prev may not exist
-	if err := os.Link(target, prevPath); err != nil {
-		return fmt.Errorf("backup link: %w", err)
-	}
-
-	// Atomic rename
-	if err := os.Rename(tempPath, target); err != nil {
-		if errors.Is(err, syscall.EXDEV) {
-			return errors.New("binary and temp directory must be on the same filesystem")
-		}
-		return fmt.Errorf("atomic rename: %w", err)
-	}
-
-	return nil
-}
-
 // --- disk space ---
 
-func (su *selfUpdater) checkDiskSpace(binarySize int64) error {
-	dir := filepath.Dir(su.targetPath)
-	available, err := diskspace.Free(dir)
+func (su *selfUpdater) checkDiskSpace(archiveSize int64) error {
+	zeHome, _, err := su.resolveLayout()
 	if err != nil {
+		return err
+	}
+	available, err := diskspace.Free(zeHome)
+	if err != nil {
+		// refuse-by-default: guards selfUpdater.download -- statfs is unsupported on some virtual filesystems; downloadArchive still bounds bytes written
 		return nil //nolint:nilerr // skip check if statfs fails (unsupported FS)
 	}
-	needed := binarySize * 2
+	needed := archiveSize * 2
 	if needed < 0 {
-		return fmt.Errorf("insufficient disk space: binary size %d is out of range", binarySize)
+		var tb textbuf.Buffer
+		return errors.New(tb.Str("insufficient disk space: archive size ").Int(archiveSize).Str(" is out of range").String())
 	}
 	if available < uint64(needed) {
-		return fmt.Errorf("insufficient disk space: need %d bytes, have %d", needed, available)
+		var tb textbuf.Buffer
+		return errors.New(tb.Str("insufficient disk space: need ").Int(needed).Str(" bytes, have ").Uint(available).String())
 	}
 	return nil
 }
@@ -963,18 +991,49 @@ func (su *selfUpdater) resolvedIdentity() string {
 
 // --- target resolution ---
 
+func (su *selfUpdater) setPrefix(prefix string) {
+	su.zeHome = installlayout.ZeHome(prefix)
+	su.launcherPath = installlayout.LauncherPath(prefix)
+}
+
 func (su *selfUpdater) resolveTarget() {
-	exe, err := os.Executable()
+	if su.zeHome != "" {
+		if su.launcherPath != "" {
+			return
+		}
+	}
+	exe, err := resolveRunningBinary()
 	if err != nil {
 		su.targetPath = os.Args[0]
 		return
 	}
-	resolved, err := filepath.EvalSymlinks(exe)
-	if err != nil {
-		su.targetPath = exe
+	su.targetPath = exe
+	prefix, _, ok := installlayout.PrefixFromBinary(exe)
+	if !ok {
 		return
 	}
-	su.targetPath = resolved
+	su.setPrefix(prefix)
+}
+
+func (su *selfUpdater) resolveLayout() (zeHome, launcherPath string, err error) {
+	if su.zeHome == "" {
+		su.resolveTarget()
+	}
+	if su.zeHome == "" {
+		return "", "", opererr.New(
+			"running binary "+su.targetPath+" is not in a versioned Ze installation layout",
+			"self-update installs release directories into <prefix>/lib/ze beside the running version and restarts through <prefix>/bin/ze",
+			"ze doctor",
+		)
+	}
+	if su.launcherPath == "" {
+		return "", "", opererr.New(
+			"launcher path could not be resolved for Ze home "+su.zeHome,
+			"self-update requires the prefix launcher at <prefix>/bin/ze to activate newly installed releases",
+			"ze doctor",
+		)
+	}
+	return su.zeHome, su.launcherPath, nil
 }
 
 func (su *selfUpdater) resolveIdentity() {
@@ -984,18 +1043,23 @@ func (su *selfUpdater) resolveIdentity() {
 // --- stale temp cleanup ---
 
 func (su *selfUpdater) cleanStaleTempFiles() {
-	dir := filepath.Dir(su.targetPath)
-	base := filepath.Base(su.targetPath)
-	var tb textbuf.Buffer
-	pattern := tb.Str(base).Str(".update.").String()
+	zeHome := su.zeHome
+	if zeHome == "" {
+		return
+	}
 
-	entries, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(zeHome)
 	if err != nil {
 		return
 	}
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), pattern) {
-			os.Remove(filepath.Join(dir, e.Name())) //nolint:errcheck // best-effort stale temp cleanup
+		name := e.Name()
+		if strings.HasPrefix(name, archiveTempPrefix) {
+			os.Remove(filepath.Join(zeHome, name)) //nolint:errcheck // best-effort stale temp archive cleanup
+			continue
+		}
+		if strings.HasPrefix(name, stagingDirPrefix) {
+			os.RemoveAll(filepath.Join(zeHome, name)) //nolint:errcheck // best-effort stale staging dir cleanup
 		}
 	}
 }

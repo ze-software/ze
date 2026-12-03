@@ -261,7 +261,7 @@ func TestServeRefusesWithoutStatement(t *testing.T) {
 
 			var onStopCalled atomic.Bool
 			var owner updateServeOwner
-			_, err := owner.start(t.Context(), "127.0.0.1:0", func(func() error) (func(), error) {
+			_, err := owner.start(t.Context(), "127.0.0.1:0", "", func(func() error) (func(), error) {
 				onStopCalled.Store(true)
 				return func() {}, nil
 			})
@@ -309,7 +309,7 @@ func TestUpdateServeLifecycle(t *testing.T) {
 	daemon := testDaemon(t)
 	before := updateServeGoroutines()
 
-	started, err := owner.start(t.Context(), "127.0.0.1:0", daemon.OnStop)
+	started, err := owner.start(t.Context(), "127.0.0.1:0", "", daemon.OnStop)
 	require.NoError(t, err)
 	require.NotEqual(t, "127.0.0.1:0", started.Listen, "start must answer the bound address")
 	assert.False(t, started.Paused)
@@ -332,7 +332,7 @@ func TestUpdateServeLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, testServeVersion, verified.Statement.Version)
 
-	_, err = owner.start(t.Context(), "127.0.0.1:0", daemon.OnStop)
+	_, err = owner.start(t.Context(), "127.0.0.1:0", "", daemon.OnStop)
 	require.Error(t, err, "a second start must be refused")
 	assert.Contains(t, err.Error(), started.Listen)
 	assert.Contains(t, err.Error(), "'update serve stop'")
@@ -376,7 +376,7 @@ func TestUpdateServeLifecycle(t *testing.T) {
 	require.ErrorIs(t, err, errNoUpdateServer)
 	assert.Contains(t, errNoUpdateServer.Error(), "'update serve start'")
 
-	restarted, err := owner.start(t.Context(), "127.0.0.1:0", daemon.OnStop)
+	restarted, err := owner.start(t.Context(), "127.0.0.1:0", "", daemon.OnStop)
 	require.NoError(t, err, "a stopped server must leave room for a new start")
 	_, err = owner.stop()
 	require.NoError(t, err)
@@ -421,7 +421,7 @@ func TestUpdateServeEndsWithDaemonStop(t *testing.T) {
 	t.Run("daemon stop ends a running server", func(t *testing.T) {
 		var owner updateServeOwner
 		daemon := testDaemon(t)
-		started, err := owner.start(t.Context(), "127.0.0.1:0", daemon.OnStop)
+		started, err := owner.start(t.Context(), "127.0.0.1:0", "", daemon.OnStop)
 		require.NoError(t, err)
 		resp := testGet(t, "http://"+started.Listen+"/version.json")
 		resp.Body.Close() //nolint:errcheck // test cleanup
@@ -442,11 +442,11 @@ func TestUpdateServeEndsWithDaemonStop(t *testing.T) {
 	t.Run("operator stop first leaves the daemon nothing to end", func(t *testing.T) {
 		var owner updateServeOwner
 		daemon := testDaemon(t)
-		started, err := owner.start(t.Context(), "127.0.0.1:0", daemon.OnStop)
+		started, err := owner.start(t.Context(), "127.0.0.1:0", "", daemon.OnStop)
 		require.NoError(t, err)
 		_, err = owner.stop()
 		require.NoError(t, err)
-		restarted, err := owner.start(t.Context(), "127.0.0.1:0", daemon.OnStop)
+		restarted, err := owner.start(t.Context(), "127.0.0.1:0", "", daemon.OnStop)
 		require.NoError(t, err)
 
 		daemon.Stop()
@@ -458,7 +458,7 @@ func TestUpdateServeEndsWithDaemonStop(t *testing.T) {
 		var owner updateServeOwner
 		daemon := testDaemon(t)
 		daemon.Stop()
-		_, err := owner.start(t.Context(), "127.0.0.1:0", daemon.OnStop)
+		_, err := owner.start(t.Context(), "127.0.0.1:0", "", daemon.OnStop)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "the daemon is stopping")
 		assert.Nil(t, owner.running, "a refused start must leave no server")
@@ -502,7 +502,7 @@ func TestUpdateServeStatus(t *testing.T) {
 	assert.Empty(t, before.Listen)
 
 	daemon := testDaemon(t)
-	started, err := updateServer.start(t.Context(), "127.0.0.1:0", daemon.OnStop)
+	started, err := updateServer.start(t.Context(), "127.0.0.1:0", "", daemon.OnStop)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		updateServer.stop() //nolint:errcheck // the test stops it first; this only covers a failed assertion
@@ -524,4 +524,148 @@ func TestUpdateServeStatus(t *testing.T) {
 	stopped := status()
 	assert.False(t, stopped.Running, "after stop no server runs")
 	assert.Empty(t, stopped.Listen)
+}
+
+func setupSignedServeArchive(t *testing.T, archivePath string, payload []byte) (pub updatesig.PublicKey) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(archivePath, payload, 0o644))
+
+	sum := sha256.Sum256(payload)
+	var priv []byte
+	var err error
+	pub, priv, err = updatesig.GenerateKey()
+	require.NoError(t, err)
+
+	stmtBytes, err := json.Marshal(updatesig.BinaryStatement{
+		Format:  updatesig.FormatBinary,
+		Version: testServeVersion,
+		OS:      runtime.GOOS,
+		Arch:    runtime.GOARCH,
+		Flavor:  updatesig.FlavorDistro,
+		SHA256:  hex.EncodeToString(sum[:]),
+		Size:    int64(len(payload)),
+		Issued:  time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC),
+	})
+	require.NoError(t, err)
+	sigBytes, err := updatesig.Sign(stmtBytes, updatesig.NamespaceBinary, priv)
+	require.NoError(t, err)
+
+	require.NoError(t, os.WriteFile(archivePath+".statement", stmtBytes, 0o644))
+	require.NoError(t, os.WriteFile(archivePath+".statement.sig", sigBytes, 0o644))
+	return pub
+}
+
+// VALIDATES: Phase 7 of spec-release-build -- `ze update serve --archive <path>`
+// and daemon `update serve start archive <path>` validate <archive>.statement,
+// <archive>.statement.sig, and SHA-256 before listening, serve the signed
+// manifest at /version.json, and serve the release .tar.gz archive with
+// application/gzip content type and attachment filename at /<os>/<arch>.
+// PREVENTS: update serve only serving its own single binary and failing to
+// publish signed release archives for versioned installs.
+func TestUpdateServeArchiveExplicit(t *testing.T) {
+	dir := t.TempDir()
+	archiveName := "ze_" + testServeVersion + "_" + runtime.GOOS + "_" + runtime.GOARCH + ".tar.gz"
+	archivePath := filepath.Join(dir, archiveName)
+	archiveBytes := []byte("signed release tar.gz payload for update serve test")
+	pub := setupSignedServeArchive(t, archivePath, archiveBytes)
+
+	var owner updateServeOwner
+	daemon := testDaemon(t)
+	started, err := owner.start(t.Context(), "127.0.0.1:0", archivePath, daemon.OnStop)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		owner.stop() //nolint:errcheck // best-effort cleanup
+	})
+
+	manifestResp := testGet(t, "http://"+started.Listen+"/version.json")
+	defer manifestResp.Body.Close() //nolint:errcheck // test cleanup
+	require.Equal(t, http.StatusOK, manifestResp.StatusCode)
+
+	var m updatesig.BinaryManifest
+	require.NoError(t, json.NewDecoder(manifestResp.Body).Decode(&m))
+	stmtBytes, err := base64.StdEncoding.DecodeString(m.Statement)
+	require.NoError(t, err)
+	verified, err := updatesig.VerifyBinary(stmtBytes, []byte(m.Signature), []updatesig.PublicKey{pub})
+	require.NoError(t, err)
+	assert.Equal(t, testServeVersion, verified.Statement.Version)
+
+	archURL := "http://" + started.Listen + "/" + runtime.GOOS + "/" + runtime.GOARCH
+	dlResp := testGet(t, archURL)
+	defer dlResp.Body.Close() //nolint:errcheck // test cleanup
+	require.Equal(t, http.StatusOK, dlResp.StatusCode)
+	assert.Equal(t, "application/gzip", dlResp.Header.Get("Content-Type"))
+	assert.Contains(t, dlResp.Header.Get("Content-Disposition"), archiveName)
+
+	gotBody, err := io.ReadAll(dlResp.Body)
+	require.NoError(t, err)
+	assert.Equal(t, archiveBytes, gotBody)
+
+	shaResp := testGet(t, archURL+"/sha256")
+	defer shaResp.Body.Close() //nolint:errcheck // test cleanup
+	shaBody, err := io.ReadAll(shaResp.Body)
+	require.NoError(t, err)
+	assert.Equal(t, verified.Statement.SHA256, strings.TrimSpace(string(shaBody)))
+}
+
+// VALIDATES: Phase 7 of spec-release-build -- when <exec>.tar.gz and its signed
+// sidecars exist beside the running binary, update serve discovers and serves
+// that release archive automatically.
+// PREVENTS: update serve ignoring a colocated release archive when --archive is
+// omitted.
+func TestUpdateServeArchiveDiscovery(t *testing.T) {
+	dir := t.TempDir()
+	binPath := filepath.Join(dir, "ze-test")
+	require.NoError(t, os.WriteFile(binPath, []byte("plain binary"), 0o755))
+
+	archivePath := binPath + ".tar.gz"
+	archiveBytes := []byte("discovered release archive bytes")
+	setupSignedServeArchive(t, archivePath, archiveBytes)
+
+	prev := resolveUpdateServeBinary
+	resolveUpdateServeBinary = func() (string, error) { return binPath, nil }
+	t.Cleanup(func() { resolveUpdateServeBinary = prev })
+
+	content, err := newUpdateServeContent()
+	require.NoError(t, err)
+	assert.True(t, content.isArchive)
+	assert.Equal(t, archivePath, content.execPath)
+}
+
+// VALIDATES: Phase 7 of spec-release-build -- update serve refuses an explicit
+// --archive path when the archive file is missing, when either signed sidecar
+// is absent, or when the archive bytes do not match the signed statement SHA-256,
+// returning an *opererr.Error before opening a listener.
+// PREVENTS: update serve binding a port over a missing, unsigned, or tampered
+// release archive.
+func TestUpdateServeArchiveRefusesMissingOrTampered(t *testing.T) {
+	t.Run("missing archive file", func(t *testing.T) {
+		missing := filepath.Join(t.TempDir(), "does-not-exist.tar.gz")
+		_, err := newUpdateServeContentForArchive(missing)
+		require.Error(t, err)
+		var opErr *opererr.Error
+		require.True(t, errors.As(err, &opErr))
+		assert.Contains(t, opErr.Problem(), missing)
+	})
+
+	t.Run("missing sidecars for archive", func(t *testing.T) {
+		archivePath := filepath.Join(t.TempDir(), "ze_26.12.03_linux_amd64.tar.gz")
+		require.NoError(t, os.WriteFile(archivePath, []byte("unsigned archive"), 0o644))
+		_, err := newUpdateServeContentForArchive(archivePath)
+		require.Error(t, err)
+		var opErr *opererr.Error
+		require.True(t, errors.As(err, &opErr))
+		assert.Contains(t, opErr.Problem(), ".statement")
+		assert.Contains(t, opErr.Fix(), "ze appliance sign binary")
+	})
+
+	t.Run("tampered archive digest mismatch", func(t *testing.T) {
+		archivePath := filepath.Join(t.TempDir(), "ze_26.12.03_linux_amd64.tar.gz")
+		setupSignedServeArchive(t, archivePath, []byte("original signed archive"))
+		require.NoError(t, os.WriteFile(archivePath, []byte("tampered archive bytes"), 0o644))
+		_, err := newUpdateServeContentForArchive(archivePath)
+		require.Error(t, err)
+		var opErr *opererr.Error
+		require.True(t, errors.As(err, &opErr))
+		assert.Contains(t, opErr.Problem(), "digest does not match")
+	})
 }

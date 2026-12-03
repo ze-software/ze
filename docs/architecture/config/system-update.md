@@ -100,9 +100,11 @@ that guard every comparison in a development or test build would fail.
 
 **Each request carries an `X-Ze-Arch` header**, so the server answers 404 for a
 mismatched architecture. `ze update serve` is the build-infrastructure side: it
-reads `.statement` and `.statement.sig` beside its binary, refuses to start
-without them, and serves `/version.json` with arch validation and
-`/<goos>/<goarch>` for the binary.
+serves a signed release `.tar.gz` archive (given via `--archive` / daemon
+`archive`, or discovered at `<exec>.tar.gz`, falling back to `<exec>`) together
+with its `.statement` and `.statement.sig` sidecars, refuses to start without
+them, and serves `/version.json` with arch validation and `/<goos>/<goarch>` for
+the release archive that the self-updater unpacks into a version directory.
 
 **The router's web UI does not expose its version.** This is deliberate
 hardening against fingerprinting.

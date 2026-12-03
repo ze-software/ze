@@ -683,23 +683,26 @@ The remote endpoint must serve a JSON object with a `version` field:
 |------|---------|-------------|
 | `url` | (none, feature disabled) | HTTPS URL of the version manifest. HTTP allowed only for localhost. |
 | `interval` | 86400 (daily) | Check interval in seconds (range: 60 to 604800). |
-| `auto-apply` | false | Enable automated download, SHA-256 verification, and binary staging. |
+| `auto-apply` | false | Enable automated signed release archive download, SHA-256 verification, and version-directory staging. |
 | `spread` | 3600 | Maximum random delay in seconds before download (deterministic per device+version). |
-| `maintenance-window/start` | (none) | Start of binary replacement window (HH:MM). |
-| `maintenance-window/end` | (none) | End of binary replacement window (HH:MM). Midnight crossing is valid. |
+| `maintenance-window/start` | (none) | Start of version-directory installation window (HH:MM). |
+| `maintenance-window/end` | (none) | End of version-directory installation window (HH:MM). Midnight crossing is valid. |
 | `restart/time` | (none) | Scheduled restart time (HH:MM). Use `restart { immediate; }` for immediate. |
 
 When a newer version is detected, a warning appears in `show warnings` and `show system update`.
 With `auto-apply false` (default), Ze only reports availability. With `auto-apply true`, Ze downloads
-the binary, verifies its SHA-256, and atomically replaces itself via rename with a `.prev` rollback backup.
-See [guide/self-update.md](guide/self-update.md) for the full guide.
+the signed release archive into `<prefix>/lib/ze/`, verifies its SHA-256, unpacks and atomically
+publishes a new version directory at `<prefix>/lib/ze/<release>/` beside the running version (with no
+in-place replacement and no `.prev` backup), and restarts through `<prefix>/bin/ze` with `ZE_VERSION`
+removed. To roll back, stop the service, remove the unwanted release with `ze uninstall version <release>`,
+and start the service. See [guide/self-update.md](guide/self-update.md) for the full guide.
 
 ### Serving Updates
 
-Ze includes a built-in command to serve the version manifest and binary from build/release infrastructure:
+Ze includes a built-in command to serve a signed version manifest and release archive from build/release infrastructure:
 
 ```
-ze update serve --listen :8080
+ze update serve --archive /path/to/ze_26.12.03_linux_amd64.tar.gz --listen :8080
 ```
 
 This starts a minimal HTTP server with three endpoints:
@@ -707,8 +710,8 @@ This starts a minimal HTTP server with three endpoints:
 | Endpoint | Description |
 |----------|-------------|
 | `GET /` | Index page showing version, architecture, and available endpoints |
-| `GET /version.json` | Version manifest (`{"version":"26.05.17"}`). Returns 404 if the request's `X-Ze-Arch` header does not match the server's architecture. |
-| `GET /<goos>/<goarch>` | The running binary (e.g., `GET /linux/arm64`) |
+| `GET /version.json` | Signed manifest envelope (`statement`, `signature`, `paused`). Returns 404 if the request's `X-Ze-Arch` header does not match the server's architecture. |
+| `GET /<goos>/<goarch>` | The signed release archive (`.tar.gz`) for that platform (e.g., `GET /linux/arm64`) |
 
 The architecture check ensures a router only sees an update when a matching binary is
 available. A mismatched request (e.g., `arm64` router checking an `amd64` server) gets

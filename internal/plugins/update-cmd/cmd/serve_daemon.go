@@ -81,12 +81,14 @@ type updateServeState struct {
 	Stopped bool   `json:"stopped,omitempty"`
 }
 
-// start opens listen and serves the running binary on it. The listener is
-// opened before start returns, so the address it answers already accepts
-// connections, the bound port included when listen asked for port 0. The
-// server's end is registered with onStop before its goroutine starts, so a
-// daemon that refuses the hook (it is already stopping) starts no server.
-func (o *updateServeOwner) start(ctx context.Context, listen string, onStop daemonStop) (updateServeState, error) {
+// start opens listen and serves archivePath (or the default payload — a
+// discovered <exec>.tar.gz release archive or the running binary — when
+// archivePath is empty). The listener is opened before start returns, so the
+// address it answers already accepts connections, the bound port included when
+// listen asked for port 0. The server's end is registered with onStop before
+// its goroutine starts, so a daemon that refuses the hook (it is already
+// stopping) starts no server.
+func (o *updateServeOwner) start(ctx context.Context, listen, archivePath string, onStop daemonStop) (updateServeState, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
@@ -96,7 +98,7 @@ func (o *updateServeOwner) start(ctx context.Context, listen string, onStop daem
 			Str(", and a daemon runs one at a time: stop it first with 'update serve stop'").String())
 	}
 
-	content, err := newUpdateServeContent()
+	content, err := newUpdateServeContentForArchive(archivePath)
 	if err != nil {
 		return updateServeState{}, err
 	}
@@ -212,19 +214,20 @@ func (o *updateServeOwner) status() updateServeStatus {
 
 var errNoUpdateServer = errors.New("no update server is running: start one with 'update serve start'")
 
-// handleUpdateServeStart answers `update serve start [listen <host:port>]`.
+// handleUpdateServeStart answers `update serve start [listen <host:port>] [archive <path>]`.
 func handleUpdateServeStart(ctx *pluginserver.CommandContext, args command.ValidatedArgs) (*plugin.Response, error) {
 	listen, found := args.Value("listen")
 	if !found {
 		listen = updateServeListenDefault
 	}
+	archivePath, _ := args.Value("archive")
 	if ctx == nil {
 		return updateServeResponse(updateServeState{}, errNoDaemonOwner)
 	}
 	if ctx.Server == nil {
 		return updateServeResponse(updateServeState{}, errNoDaemonOwner)
 	}
-	return updateServeResponse(updateServer.start(reqCtx(ctx), listen, ctx.Server.OnStop))
+	return updateServeResponse(updateServer.start(reqCtx(ctx), listen, archivePath, ctx.Server.OnStop))
 }
 
 // errNoDaemonOwner refuses a start no daemon server dispatched: nothing would

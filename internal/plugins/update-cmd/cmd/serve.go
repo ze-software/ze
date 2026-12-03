@@ -44,11 +44,12 @@ const (
 var resolveUpdateServeBinary = os.Executable
 
 // updateServeContent is what an update server answers, loaded and validated
-// once when it starts: the binary, its signed statement and SSHSIG sidecars,
-// its digest, and the paths it serves.
+// once when it starts: the release archive (or standalone binary), its signed
+// statement and SSHSIG sidecars, its digest, and the paths it serves.
 type updateServeContent struct {
 	execPath     string
 	binaryDir    string
+	isArchive    bool
 	selfArch     string
 	archPath     string
 	binaryHash   string
@@ -57,13 +58,48 @@ type updateServeContent struct {
 	stmtVersion  string
 }
 
-// newUpdateServeContent reads the running binary and its required .statement
-// and .statement.sig sidecars, refusing to start when either sidecar is
-// missing or invalid.
+// newUpdateServeContent locates the signed release archive (<exec>.tar.gz when
+// present, otherwise the running executable) and its required .statement and
+// .statement.sig sidecars, refusing to start when either sidecar is missing or
+// invalid.
 func newUpdateServeContent() (*updateServeContent, error) {
+	return newUpdateServeContentForArchive("")
+}
+
+// newUpdateServeContentForArchive loads an explicit release archive path when
+// archivePath is non-empty, or discovers <exec>.tar.gz (falling back to <exec>)
+// when archivePath is empty.
+func newUpdateServeContentForArchive(archivePath string) (*updateServeContent, error) {
+	if archivePath != "" {
+		present, err := sidecarPresent(archivePath)
+		if err != nil {
+			return nil, opererr.Wrap(
+				err,
+				"update serve cannot start: unreadable release archive "+archivePath,
+				"update serve requires a readable release archive file",
+				"ze update serve --archive <path-to-tar.gz> --listen 127.0.0.1:8080",
+			)
+		}
+		if !present {
+			return nil, opererr.New(
+				"update serve cannot start: release archive "+archivePath+" does not exist",
+				"specify the path to an existing signed release .tar.gz archive",
+				"ze update serve --archive <path-to-tar.gz> --listen 127.0.0.1:8080",
+			)
+		}
+		return newUpdateServeContentForPath(archivePath)
+	}
+
 	execPath, err := resolveUpdateServeBinary()
 	if err != nil {
 		return nil, fmt.Errorf("cannot determine executable path: %w", err)
+	}
+	archiveCandidate := execPath + ".tar.gz"
+	present, statErr := sidecarPresent(archiveCandidate)
+	if statErr == nil {
+		if present {
+			return newUpdateServeContentForPath(archiveCandidate)
+		}
 	}
 	return newUpdateServeContentForPath(execPath)
 }
@@ -72,13 +108,18 @@ func newUpdateServeContentForPath(execPath string) (*updateServeContent, error) 
 	stmtPath := execPath + ".statement"
 	sigPath := execPath + ".statement.sig"
 	signFix := "ze appliance sign binary " + execPath + " version <v>"
+	isArchive := strings.HasSuffix(execPath, ".tar.gz")
+	payloadKind := "binary"
+	if isArchive {
+		payloadKind = "release archive"
+	}
 
 	stmtPresent, err := sidecarPresent(stmtPath)
 	if err != nil {
 		return nil, opererr.Wrap(
 			err,
 			"update serve cannot start: unreadable statement file "+stmtPath,
-			"update serve must inspect both .statement and .statement.sig beside the binary",
+			"update serve must inspect both .statement and .statement.sig beside the "+payloadKind,
 			signFix,
 		)
 	}
@@ -87,28 +128,28 @@ func newUpdateServeContentForPath(execPath string) (*updateServeContent, error) 
 		return nil, opererr.Wrap(
 			err,
 			"update serve cannot start: unreadable signature file "+sigPath,
-			"update serve must inspect both .statement and .statement.sig beside the binary",
+			"update serve must inspect both .statement and .statement.sig beside the "+payloadKind,
 			signFix,
 		)
 	}
 	if !stmtPresent && !sigPresent {
 		return nil, opererr.New(
 			"update serve cannot start: missing signed statement files "+stmtPath+" and "+sigPath,
-			"Ze update clients refuse unsigned manifests, so update serve requires both .statement and .statement.sig beside the binary",
+			"Ze update clients refuse unsigned manifests, so update serve requires both .statement and .statement.sig beside the "+payloadKind,
 			signFix,
 		)
 	}
 	if !stmtPresent {
 		return nil, opererr.New(
 			"update serve cannot start: missing signed statement file "+stmtPath,
-			"Ze update clients refuse unsigned manifests, so update serve requires both .statement and .statement.sig beside the binary",
+			"Ze update clients refuse unsigned manifests, so update serve requires both .statement and .statement.sig beside the "+payloadKind,
 			signFix,
 		)
 	}
 	if !sigPresent {
 		return nil, opererr.New(
 			"update serve cannot start: missing signature file "+sigPath,
-			"Ze update clients refuse unsigned manifests, so update serve requires both .statement and .statement.sig beside the binary",
+			"Ze update clients refuse unsigned manifests, so update serve requires both .statement and .statement.sig beside the "+payloadKind,
 			signFix,
 		)
 	}
@@ -152,12 +193,12 @@ func newUpdateServeContentForPath(execPath string) (*updateServeContent, error) 
 
 	binaryHash, err := computeBinaryHash(execPath)
 	if err != nil {
-		return nil, fmt.Errorf("cannot compute binary hash: %w", err)
+		return nil, fmt.Errorf("cannot compute payload hash: %w", err)
 	}
 	if !strings.EqualFold(binaryHash, stmt.SHA256) {
 		return nil, opererr.New(
-			"update serve cannot start: binary "+execPath+" digest does not match "+stmtPath,
-			"the binary on disk changed after it was signed, so clients would reject the download",
+			"update serve cannot start: "+payloadKind+" "+execPath+" digest does not match "+stmtPath,
+			"the "+payloadKind+" on disk changed after it was signed, so clients would reject the download",
 			"ze appliance sign binary "+execPath+" version "+stmt.Version,
 		)
 	}
@@ -167,6 +208,7 @@ func newUpdateServeContentForPath(execPath string) (*updateServeContent, error) 
 	return &updateServeContent{
 		execPath:     execPath,
 		binaryDir:    filepath.Dir(execPath),
+		isArchive:    isArchive,
 		selfArch:     selfArch,
 		archPath:     tb.Reset().Byte('/').Str(selfArch).String(),
 		binaryHash:   binaryHash,
@@ -278,8 +320,13 @@ func (c *updateServeContent) handler(heldPaused func() bool) http.Handler {
 	})
 
 	mux.HandleFunc("GET "+c.archPath, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Disposition", "attachment; filename=ze")
+		if c.isArchive {
+			w.Header().Set("Content-Type", "application/gzip")
+			w.Header().Set("Content-Disposition", "attachment; filename="+filepath.Base(c.execPath))
+		} else {
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Disposition", "attachment; filename=ze")
+		}
 		http.ServeFile(w, r, c.execPath)
 	})
 
@@ -293,11 +340,15 @@ func (c *updateServeContent) handler(heldPaused func() bool) http.Handler {
 // runUpdateServe is `ze update serve`: a minimal HTTP server in this process,
 // in the foreground until SIGINT or SIGTERM. It serves:
 //   - GET /version.json           — signed update manifest envelope
-//   - GET /<goos>/<goarch>        — the running binary for download
-//   - GET /<goos>/<goarch>/sha256 — hex SHA-256 digest of the binary
+//   - GET /<goos>/<goarch>        — the signed release archive (or binary) for download
+//   - GET /<goos>/<goarch>/sha256 — hex SHA-256 digest of the payload
+//
+// Options:
+//   - --listen <host:port> — TCP listen address (default :8080)
+//   - --archive <path>     — path to a signed release .tar.gz archive
 //
 // Pause mechanisms (ORed):
-//   - File: create `update-paused` in the binary's directory
+//   - File: create `update-paused` in the payload's directory
 //   - Signal: SIGUSR1 toggles in-memory pause state
 //
 // The daemon runs the same server with a lifecycle of its own instead
@@ -306,9 +357,31 @@ func (c *updateServeContent) handler(heldPaused func() bool) http.Handler {
 func runUpdateServe(validated command.ValidatedArgs) int {
 	args := validated.Tokens()
 	listen := updateServeListenDefault
-	for i := range len(args) - 1 {
-		if args[i] == "--listen" {
+	archivePath := ""
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--listen":
+			if i+1 >= len(args) {
+				writeUpdateServeError(opererr.New(
+					"--listen requires a host:port value",
+					"provide a TCP listen address after --listen",
+					"ze update serve --listen 127.0.0.1:8080",
+				))
+				return 1
+			}
 			listen = args[i+1]
+			i++
+		case "--archive":
+			if i+1 >= len(args) {
+				writeUpdateServeError(opererr.New(
+					"--archive requires a release archive file path",
+					"provide the path to a signed release .tar.gz archive after --archive",
+					"ze update serve --archive <path-to-tar.gz> --listen 127.0.0.1:8080",
+				))
+				return 1
+			}
+			archivePath = args[i+1]
+			i++
 		}
 	}
 
@@ -317,7 +390,7 @@ func runUpdateServe(validated command.ValidatedArgs) int {
 		return 1
 	}
 
-	content, err := newUpdateServeContent()
+	content, err := newUpdateServeContentForArchive(archivePath)
 	if err != nil {
 		writeUpdateServeError(err)
 		return 1
@@ -337,10 +410,14 @@ func runUpdateServe(validated command.ValidatedArgs) int {
 
 	go watchUpdateServeSignals(sigCh, srv, &signalPaused)
 
+	payloadKind := "binary"
+	if content.isArchive {
+		payloadKind = "archive"
+	}
 	var tb textbuf.Buffer
 	tb.Str("serving update on ").Str(listen).Str(" (version ").Str(content.stmtVersion).
-		Str(", binary at ").Str(content.archPath).Str(", sha256 ").Str(content.binaryHash[:12]).Str("...)\n")
-	os.Stderr.WriteString(tb.String()) //nolint:errcheck // best-effort operator notice
+		Str(", ").Str(payloadKind).Str(" at ").Str(content.archPath).Str(", sha256 ").Str(content.binaryHash[:12]).Str("...)\n")
+	os.Stdout.WriteString(tb.String()) //nolint:errcheck // best-effort startup status banner
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		writeUpdateServeError(err)
 		return 1

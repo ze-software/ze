@@ -13,20 +13,21 @@ module ze-update-serve-cmd {
         container serve {
             config false;
             ze:command "ze-update:update-serve";
-            description "The daemon serves its running binary and a version manifest for update checks,
+            description "The daemon serves a signed release archive (or binary) and a version manifest for update checks,
 until it is told to stop. A daemon runs one such server at a time. Through the daemon,
 'update serve' alone answers that server's status: whether it runs, the address it
-listens on and whether it is paused. The foreground 'ze update serve', given the
-address to listen on, runs the same server in the operator's own process instead.";
+listens on and whether it is paused. The foreground 'ze update serve', given a listen
+address and an optional archive path, runs the same server in the operator's own process instead.";
             ze:help "Show the update server's status, or start, stop and pause it.";
 
             container start {
                 config false;
                 ze:command "ze-update:update-serve-start";
                 description "The answer names the address the server listens on, the bound port included
-when the listen leaf asked for port 0. A second start while one server runs is refused:
-stop it first with 'update serve stop'. Meant for build infrastructure rather than for a
-router in production.";
+when the listen leaf asked for port 0. Pass archive to serve an explicit signed release
+.tar.gz archive with its .statement and .statement.sig sidecars. A second start while
+one server runs is refused: stop it first with 'update serve stop'. Meant for build
+infrastructure rather than for a router in production.";
                 ze:help "Start the update server and answer its listen address.";
 
                 leaf listen {
@@ -37,6 +38,17 @@ router in production.";
                     description "The address the server listens on, as host:port, an IPv6 host in brackets.
 An empty host listens on every address. Without it, the server listens on :8080.";
                     ze:help "Listen on this host:port (default :8080).";
+                }
+
+                leaf archive {
+                    type string {
+                        length "1..4096";
+                        pattern '[^\r\n\t]+';
+                    }
+                    description "Path to a signed release archive (.tar.gz) to serve together with its
+<archive>.statement and <archive>.statement.sig sidecars. When omitted, update serve
+looks for <executable>.tar.gz and falls back to the running executable.";
+                    ze:help "Serve this signed release archive path.";
                 }
             }
 

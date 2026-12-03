@@ -1,13 +1,18 @@
-# Self-update: the device pulls its own binary
+# Self-update: the device pulls its own release archive
 
-`selfUpdater` verifies a signed update statement, downloads the `ze` binary
-bounded to its signed length, verifies its SHA-256, replaces the running binary
-atomically, and optionally restarts. It targets standalone Linux deployments. A
-gokrazy appliance has its own update mechanism.
+`selfUpdater` verifies a signed update statement, downloads the signed release
+`.tar.gz` archive bounded to its signed length into a dot-prefixed file inside
+the Ze home (`<prefix>/lib/ze/`), verifies its SHA-256, unpacks a new version
+directory (`<prefix>/lib/ze/<release>/`) beside the running version without
+touching any running file or the installed launcher, and optionally restarts
+through the prefix launcher (`<prefix>/bin/ze`). It targets direct `/usr/local`
+Linux deployments; package-managed installs refuse self-update, and a gokrazy
+appliance has its own update mechanism.
 
-<!-- source: internal/component/config/system/selfupdate.go -- selfUpdater, download, verify, stage, restart -->
+<!-- source: internal/component/config/system/selfupdate.go -- selfUpdater, downloadArchive, attemptStage, restart, Rollback -->
+<!-- source: internal/component/config/system/selfupdate_archive.go -- stageVersionDirectory, extractReleaseArchive, defaultVerifyStagedBinary -->
 <!-- source: internal/component/config/system/update_verify.go -- fetchAndVerifyManifest, verifyManifestResponse, resolveTrustedKeys -->
-<!-- source: internal/plugins/update-cmd/cmd/serve.go -- the standalone update server that publishes the signed manifest; it answers each path itself and sends no redirect to another origin -->
+<!-- source: internal/plugins/update-cmd/cmd/serve.go -- the standalone update server that publishes the signed manifest and release archive; it answers each path itself and sends no redirect to another origin -->
 <!-- source: internal/plugins/update-cmd/cmd/firmware.go -- update system firmware CLI handlers -->
 <!-- source: internal/plugins/update-cmd/cmd/show.go -- update status CLI handler -->
 
@@ -22,16 +27,35 @@ gokrazy appliance has its own update mechanism.
   spread. The delay is stable across restarts for one device and version pair,
   so a restart loop cannot collapse a fleet onto the same instant. Device
   identity comes from `/etc/machine-id`, then the hostname, then crypto-random.
-- **The maintenance window gates the binary replacement only.** Download and
-  verification run at any time, so the binary is ready the moment the window
-  opens. `attemptStage` re-hashes the held file immediately before renaming it
-  onto the running binary, refusing with `failed-checksum` and removing the
-  held file if it changed on disk during the wait.
-- **Replacement is a hard link then a rename.** The current binary is hard-linked
-  to a `.prev` backup, then the temporary file is renamed over the target. The
-  target path is never absent during the operation. A cross-filesystem rename
-  (`EXDEV`) is reported as a config error, because it means the staging
-  directory is on the wrong filesystem.
+- **The maintenance window gates version-directory installation only.** Download
+  and verification run at any time into a dot-prefixed temp file inside the Ze
+  home, so the archive is ready the moment the window opens. `attemptStage`
+  re-hashes the held archive immediately before unpacking it, refusing with
+  `failed-checksum` and removing the held file if it changed on disk during the
+  wait.
+- **Updates install a version directory beside the running version, with no
+  `.prev` backup.** `stageVersionDirectory` unpacks only members under
+  `usr/local/lib/ze/<release>/` (or `lib/ze/<release>/`) into a dot-prefixed
+  staging directory inside `<prefix>/lib/ze/`, skipping the archive's
+  `usr/local/bin/ze` launcher member so the unprivileged daemon never writes the
+  root-owned launcher (Q-6 (a)). Any member outside the version directory
+  (traversal, absolute path, wrong release), any symlink or hardlink, any device
+  node or FIFO, any setuid (`04000`) or setgid (`02000`) mode bit, or a missing
+  or version-mismatched `ze` binary (verified by running `<staging>/ze version`)
+  is refused before any directory takes a version name, removing the staging
+  directory and recording `failed-stage` in history. Valid archives are
+  published atomically via `os.Rename` from the staging directory to
+  `<prefix>/lib/ze/<release>`, leaving every file of the running version
+  untouched. An unwritable Ze home stops after manifest verification, records
+  the failure in history, and returns an operator error naming the Ze home, its
+  owner, `sudo ze install systemd`, and `ze doctor`. Restart re-executes the
+  prefix launcher `<prefix>/bin/ze` with `ZE_VERSION` removed from the
+  environment so the restarted daemon runs the latest installed release. No
+  `.prev` file is ever created; `update system firmware rollback` returns an
+  operator error naming the three rollback commands (`sudo systemctl stop
+  ze.service`, `ze uninstall version <running>`, `sudo systemctl start
+  ze.service`), because a running daemon cannot remove the version directory it
+  runs from.
 - History is a circular buffer of 20 events, published through the daemon's
   owning store under `meta/config/update-history`. Startup reads the same key
   from the selected tree. A missing or malformed value starts empty. Signature
@@ -52,29 +76,33 @@ gokrazy appliance has its own update mechanism.
   and `download-url` outside the signed statement (`statement` base64 bytes +
   `signature` armored SSHSIG); downloads are bounded to `size + 1` bytes and
   refused if oversized.
-- **`ze update serve` serves pre-signed `.statement` and `.statement.sig`
-  sidecars beside the binary.** It validates both files and the binary's SHA-256
-  before opening any listener and refuses to start without them, naming
+- **`ze update serve` serves a signed release archive (with its `.statement` and
+  `.statement.sig` sidecars) for version-directory self-updates.** Pass
+  `--archive <path>` (or daemon `update serve start archive <path>`) to serve an
+  explicit `.tar.gz` release archive, or place `<exec>.tar.gz` beside the binary
+  for automatic discovery (falling back to `<exec>` when no archive is present).
+  It validates both sidecars and the payload's SHA-256 before opening any
+  listener and refuses to start without them, naming
   `ze appliance sign binary <path> version <v>`.
 - **Every update request follows a redirect only within the scheme and host it
-  started at.** The manifest and binary requests share `newUpdateClient` with
+  started at.** The manifest and archive requests share `newUpdateClient` with
   the version checker, whose `CheckRedirect` is `fetch.SameOrigin`, the policy
   the installer and `ze init --from` already held. net/http's default follows a
   redirect to any host and from `https` to `http`, so a server, or anyone able
   to answer for it, could send the request and the configured url's userinfo
   to a host nobody configured, or take the TLS away from the bytes about to
-  replace the running binary. Ze refuses such a redirect before the target receives a
+  stage a new release. Ze refuses such a redirect before the target receives a
   request. The refusal is an operator error naming the redirect target
   (userinfo redacted) and the fix. For the manifest the fix is
-  `set system update-check url <target>`. For the binary it is the manifest
-  naming the target as its `download-url`, because the binary's location is
+  `set system update-check url <target>`. For the archive it is the manifest
+  naming the target as its `download-url`, because the archive's location is
   the server's to publish. A target over `http` gets neither: the fix asks the
   server to answer over `https` with no redirect. A same-origin redirect is
   followed, up to ten. The automatic check reports the refusal as the last
-  error (manifest) or in the download status (binary); the manual commands
+  error (manifest) or in the download status (archive); the manual commands
   return it.
 <!-- source: internal/component/config/system/update.go -- newUpdateClient, manifestFetchError, manifestRedirectFix, updateRedirectWhy -->
-<!-- source: internal/component/config/system/selfupdate.go -- fetchManifest, downloadBinary, binaryFetchError, binaryRedirectFix -->
+<!-- source: internal/component/config/system/selfupdate.go -- fetchManifest, downloadArchive, binaryFetchError, binaryRedirectFix -->
 <!-- source: internal/core/fetch/fetch.go -- SameOrigin, RedirectRefused -->
 
 The restart fixture generates an ephemeral Ed25519 key pair, configures it via

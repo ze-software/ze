@@ -3,7 +3,9 @@
 package system
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -23,6 +25,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/statestore"
@@ -30,22 +33,114 @@ import (
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
+type tarTestEntry struct {
+	hdr  tar.Header
+	body []byte
+}
+
 func computeSHA256(data []byte) string {
 	h := sha256.Sum256(data)
 	return hex.EncodeToString(h[:])
 }
 
-func newTestBinary(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	target := filepath.Join(dir, "ze-test")
-	if err := os.WriteFile(target, []byte("old binary content for testing"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return target
+func makeFakeZeScript(release string) []byte {
+	return []byte("#!/bin/sh\nprintf 'ze " + release + " (built test)\\n'\n")
 }
 
-func newSignedTestServer(t *testing.T, manifest updatesig.BinaryManifest, binaryContent []byte) *httptest.Server {
+// buildTestArchive encodes entries into a deterministic .tar.gz buffer.
+func buildTestArchive(t *testing.T, entries []tarTestEntry) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for i := range entries {
+		entry := &entries[i]
+		hdr := entry.hdr
+		if hdr.Typeflag == 0 {
+			hdr.Typeflag = tar.TypeReg
+		}
+		if hdr.Typeflag == tar.TypeReg {
+			hdr.Size = int64(len(entry.body))
+		}
+		if err := tw.WriteHeader(&hdr); err != nil {
+			t.Fatalf("write tar header %s: %v", hdr.Name, err)
+		}
+		if hdr.Typeflag == tar.TypeReg && len(entry.body) > 0 {
+			if _, err := tw.Write(entry.body); err != nil {
+				t.Fatalf("write tar body %s: %v", hdr.Name, err)
+			}
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("close tar writer: %v", err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatalf("close gzip writer: %v", err)
+	}
+	return buf.Bytes()
+}
+
+// makeTestReleaseArchive builds a valid Ze release .tar.gz matching AC-13:
+// launcher at usr/local/bin/ze, LICENSE, README.md, and executable ze last.
+func makeTestReleaseArchive(t *testing.T, release string, launcherBody, zeBody []byte) []byte {
+	t.Helper()
+	if launcherBody == nil {
+		launcherBody = []byte("#!/bin/sh\n# archive launcher for " + release + "\n")
+	}
+	if zeBody == nil {
+		zeBody = makeFakeZeScript(release)
+	}
+	verPrefix := "usr/local/lib/ze/" + release + "/"
+	return buildTestArchive(t, []tarTestEntry{
+		{
+			hdr:  tar.Header{Name: "usr/local/bin/ze", Mode: 0o755, Typeflag: tar.TypeReg},
+			body: launcherBody,
+		},
+		{
+			hdr:  tar.Header{Name: verPrefix + "LICENSE", Mode: 0o644, Typeflag: tar.TypeReg},
+			body: []byte("BSD-3-Clause test license\n"),
+		},
+		{
+			hdr:  tar.Header{Name: verPrefix + "README.md", Mode: 0o644, Typeflag: tar.TypeReg},
+			body: []byte("Ze release " + release + "\n"),
+		},
+		{
+			hdr:  tar.Header{Name: verPrefix + "ze", Mode: 0o755, Typeflag: tar.TypeReg},
+			body: zeBody,
+		},
+	})
+}
+
+// newTestPrefix creates a versioned scratch installation prefix with
+// <prefix>/bin/ze (launcher) and <prefix>/lib/ze/26.01.01/ze (running binary).
+func newTestPrefix(t *testing.T) (prefix, runningBin string) {
+	t.Helper()
+	prefix = t.TempDir()
+	launcher := installlayout.LauncherPath(prefix)
+	if err := os.MkdirAll(filepath.Dir(launcher), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(launcher, []byte("#!/bin/sh\n# original installed launcher\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	verDir := installlayout.VersionDir(prefix, "26.01.01")
+	if err := os.MkdirAll(verDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runningBin = filepath.Join(verDir, installlayout.BinaryName)
+	if err := os.WriteFile(runningBin, makeFakeZeScript("26.01.01"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return prefix, runningBin
+}
+
+func newTestBinary(t *testing.T) string {
+	t.Helper()
+	_, runningBin := newTestPrefix(t)
+	return runningBin
+}
+
+func newSignedTestServer(t *testing.T, manifest updatesig.BinaryManifest, archiveContent []byte) *httptest.Server {
 	t.Helper()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "version.json") {
@@ -55,7 +150,7 @@ func newSignedTestServer(t *testing.T, manifest updatesig.BinaryManifest, binary
 			}
 			return
 		}
-		if _, err := w.Write(binaryContent); err != nil {
+		if _, err := w.Write(archiveContent); err != nil {
 			return
 		}
 	}))
@@ -85,7 +180,11 @@ func newTestUpdater(t *testing.T, serverURL, target string, cfg SelfUpdateConfig
 	su.running = "26.01.01"
 	su.flavor = updatesig.FlavorDistro
 	su.targetPath = target
-	su.restartFunc = func(string) error { return nil }
+	if prefix, _, ok := installlayout.PrefixFromBinary(target); ok {
+		su.setPrefix(prefix)
+	}
+	su.restartFunc = func(string, []string) error { return nil }
+	su.restartDrainDelay = 0
 	su.nowFunc = func() time.Time { return time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC) }
 	su.identityFunc = func() string { return "test-device-1" }
 	su.identity = "test-device-1"
@@ -94,16 +193,21 @@ func newTestUpdater(t *testing.T, serverURL, target string, cfg SelfUpdateConfig
 
 func TestSelfUpdateFullCycle(t *testing.T) {
 	pub, priv := testSigningKeyPair(t)
-	target := newTestBinary(t)
-	newBinary := []byte("new binary content v2")
-	newHash := computeSHA256(newBinary)
+	prefix, target := newTestPrefix(t)
+	origRunning, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newZe := makeFakeZeScript("26.05.20")
+	archiveBytes := makeTestReleaseArchive(t, "26.05.20", nil, newZe)
+	newHash := computeSHA256(archiveBytes)
 
 	manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
 		Version: "26.05.20",
 		SHA256:  newHash,
-		Size:    int64(len(newBinary)),
+		Size:    int64(len(archiveBytes)),
 	}, false)
-	ts := newSignedTestServer(t, manifest, newBinary)
+	ts := newSignedTestServer(t, manifest, archiveBytes)
 
 	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
 		AutoApply:   true,
@@ -113,7 +217,7 @@ func TestSelfUpdateFullCycle(t *testing.T) {
 	su.check(context.Background())
 
 	st := su.extendedStatus()
-	if st.DownloadStatus != "staged" {
+	if st.DownloadStatus != statusStaged {
 		t.Errorf("expected status staged, got %q (last error %q)", st.DownloadStatus, st.LastError)
 	}
 	if st.StagedVersion != "26.05.20" {
@@ -123,36 +227,44 @@ func TestSelfUpdateFullCycle(t *testing.T) {
 		t.Errorf("SigningKeyFingerprint = %q, want %q", st.SigningKeyFingerprint, pub.Fingerprint())
 	}
 
-	prevPath := target + ".prev"
-	if !fileExists(prevPath) {
-		t.Error(".prev backup not created")
+	if fileExists(target + ".prev") {
+		t.Error(".prev backup must never be created on versioned installs")
 	}
 
-	staged, err := os.ReadFile(target)
+	afterRunning, err := os.ReadFile(target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(staged, newBinary) {
-		t.Error("staged binary content mismatch")
+	if !bytes.Equal(afterRunning, origRunning) {
+		t.Error("running version binary must remain untouched")
+	}
+
+	installedBin := filepath.Join(installlayout.VersionDir(prefix, "26.05.20"), installlayout.BinaryName)
+	staged, err := os.ReadFile(installedBin)
+	if err != nil {
+		t.Fatalf("read installed version binary %s: %v", installedBin, err)
+	}
+	if !bytes.Equal(staged, newZe) {
+		t.Error("installed version binary content mismatch")
 	}
 
 	events := su.History()
-	if len(events) != 1 || events[0].Result != "success" {
+	if len(events) != 1 || events[0].Result != updateResultSuccess {
 		t.Errorf("expected 1 success event, got %v", events)
 	}
 }
 
 func TestSelfUpdateChecksumMismatch(t *testing.T) {
 	pub, priv := testSigningKeyPair(t)
-	target := newTestBinary(t)
-	newBinary := []byte("new binary content")
+	prefix, target := newTestPrefix(t)
+	archiveBytes := makeTestReleaseArchive(t, "26.05.20", nil, nil)
 
 	manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
 		Version: "26.05.20",
 		SHA256:  strings.Repeat("0", 64),
-		Size:    int64(len(newBinary)),
+		Size:    int64(len(archiveBytes)),
 	}, false)
-	ts := newSignedTestServer(t, manifest, newBinary)
+	ts := newSignedTestServer(t, manifest, archiveBytes)
 
 	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
 		AutoApply:   true,
@@ -167,16 +279,15 @@ func TestSelfUpdateChecksumMismatch(t *testing.T) {
 	}
 
 	events := su.History()
-	if len(events) != 1 || events[0].Result != "failed-checksum" {
+	if len(events) != 1 || events[0].Result != updateResultFailedChecksum {
 		t.Errorf("expected failed-checksum event, got %v", events)
 	}
 
-	// Verify no temp files left
-	dir := filepath.Dir(target)
-	entries, _ := os.ReadDir(dir)
+	// Verify no temp archive files left in Ze home
+	entries, _ := os.ReadDir(installlayout.ZeHome(prefix))
 	for _, e := range entries {
-		if strings.Contains(e.Name(), ".update.") {
-			t.Errorf("temp file not cleaned up: %s", e.Name())
+		if strings.HasPrefix(e.Name(), archiveTempPrefix) {
+			t.Errorf("temp archive not cleaned up: %s", e.Name())
 		}
 	}
 }
@@ -233,15 +344,15 @@ func TestSelfUpdateSpreadDeterministic(t *testing.T) {
 func TestSelfUpdateMaintenanceWindow(t *testing.T) {
 	pub, priv := testSigningKeyPair(t)
 	target := newTestBinary(t)
-	newBinary := []byte("new binary v2")
-	newHash := computeSHA256(newBinary)
+	archiveBytes := makeTestReleaseArchive(t, "26.05.20", nil, nil)
+	newHash := computeSHA256(archiveBytes)
 
 	manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
 		Version: "26.05.20",
 		SHA256:  newHash,
-		Size:    int64(len(newBinary)),
+		Size:    int64(len(archiveBytes)),
 	}, false)
-	ts := newSignedTestServer(t, manifest, newBinary)
+	ts := newSignedTestServer(t, manifest, archiveBytes)
 
 	// Outside window: 12:00, window is 02:00-06:00
 	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
@@ -256,7 +367,7 @@ func TestSelfUpdateMaintenanceWindow(t *testing.T) {
 	su.check(context.Background())
 
 	st := su.extendedStatus()
-	if st.DownloadStatus != "waiting for maintenance window" {
+	if st.DownloadStatus != statusWaitingMaintenance {
 		t.Errorf("expected waiting for maintenance window, got %q (last error %q)", st.DownloadStatus, st.LastError)
 	}
 
@@ -274,7 +385,7 @@ func TestSelfUpdateMaintenanceWindow(t *testing.T) {
 	su2.check(context.Background())
 
 	st2 := su2.extendedStatus()
-	if st2.DownloadStatus != "staged" {
+	if st2.DownloadStatus != statusStaged {
 		t.Errorf("expected staged (inside window), got %q (last error %q)", st2.DownloadStatus, st2.LastError)
 	}
 }
@@ -344,14 +455,11 @@ func TestSelfUpdateMinimumVersion(t *testing.T) {
 }
 
 func TestSelfUpdateDiskSpaceCheck(t *testing.T) {
-	dir := t.TempDir()
-	target := filepath.Join(dir, "ze-test")
-	if err := os.WriteFile(target, []byte("x"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	prefix, target := newTestPrefix(t)
 
 	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, nil)
 	su.targetPath = target
+	su.setPrefix(prefix)
 
 	// Should not error for reasonable size (disk is not full)
 	err := su.checkDiskSpace(1024)
@@ -361,94 +469,105 @@ func TestSelfUpdateDiskSpaceCheck(t *testing.T) {
 }
 
 func TestSelfUpdateAtomicRename(t *testing.T) {
-	target := newTestBinary(t)
+	prefix, target := newTestPrefix(t)
+	origRunning, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, nil)
 	su.targetPath = target
+	su.setPrefix(prefix)
 
-	// Create a temp file to stage
-	dir := filepath.Dir(target)
-	newContent := []byte("new binary for atomic test")
-	tmpPath := filepath.Join(dir, "ze-test.update.test123")
-	if err := os.WriteFile(tmpPath, newContent, 0o644); err != nil {
+	newZe := makeFakeZeScript("26.05.20")
+	archiveBytes := makeTestReleaseArchive(t, "26.05.20", nil, newZe)
+	tmpPath := filepath.Join(installlayout.ZeHome(prefix), archiveTempPrefix+"atomic-test")
+	if err := os.WriteFile(tmpPath, archiveBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := su.stageBinary(tmpPath); err != nil {
-		t.Fatalf("stageBinary failed: %v", err)
+	installedDir, err := su.stageVersionDirectory(context.Background(), tmpPath, "26.05.20")
+	if err != nil {
+		t.Fatalf("stageVersionDirectory failed: %v", err)
+	}
+	wantDir := installlayout.VersionDir(prefix, "26.05.20")
+	if installedDir != wantDir {
+		t.Fatalf("installedDir = %q, want %q", installedDir, wantDir)
 	}
 
-	// Verify target has new content
-	data, err := os.ReadFile(target)
+	// Verify installed version directory has the new binary
+	data, err := os.ReadFile(filepath.Join(wantDir, installlayout.BinaryName))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(data, newContent) {
-		t.Error("target content mismatch after stage")
+	if !bytes.Equal(data, newZe) {
+		t.Error("installed version binary content mismatch after stage")
 	}
 
-	// Verify .prev exists with old content
-	prevData, err := os.ReadFile(target + ".prev")
+	// Verify running version is untouched and no .prev exists
+	runningData, err := os.ReadFile(target)
 	if err != nil {
-		t.Fatal(".prev not created")
+		t.Fatal(err)
 	}
-	if string(prevData) != "old binary content for testing" {
-		t.Error(".prev content mismatch")
+	if !bytes.Equal(runningData, origRunning) {
+		t.Error("running version binary was modified during stage")
+	}
+	if fileExists(target + ".prev") {
+		t.Error(".prev must not be created on versioned installs")
 	}
 }
 
 func TestSelfUpdateRollback(t *testing.T) {
-	target := newTestBinary(t)
-
-	// Create .prev
-	prevContent := []byte("previous version binary")
-	if err := os.WriteFile(target+".prev", prevContent, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	prefix, target := newTestPrefix(t)
 
 	restarted := false
 	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, nil)
+	su.running = "26.05.20"
 	su.targetPath = target
-	su.restartFunc = func(string) error { restarted = true; return nil }
+	su.setPrefix(prefix)
+	su.restartFunc = func(string, []string) error { restarted = true; return nil }
 
-	if err := su.Rollback(); err != nil {
-		t.Fatalf("Rollback failed: %v", err)
+	err := su.Rollback()
+	if err == nil {
+		t.Fatal("Rollback must refuse on versioned installs and return the three commands")
 	}
-
-	if !restarted {
-		t.Error("restart not called after rollback")
+	if restarted {
+		t.Error("restart must not be called when Rollback refuses")
 	}
-
-	data, err := os.ReadFile(target)
-	if err != nil {
-		t.Fatal(err)
+	var opErr *opererr.Error
+	if !errors.As(err, &opErr) {
+		t.Fatalf("expected *opererr.Error, got %T: %v", err, err)
 	}
-	if !bytes.Equal(data, prevContent) {
-		t.Error("target should have .prev content after rollback")
-	}
-
-	if fileExists(target + ".prev") {
-		t.Error(".prev should not exist after rollback (renamed to target)")
+	for _, cmd := range []string{
+		"sudo systemctl stop ze.service",
+		"ze uninstall version 26.05.20",
+		"sudo systemctl start ze.service",
+	} {
+		if !strings.Contains(opErr.Error(), cmd) {
+			t.Errorf("Rollback error missing %q:\n%s", cmd, opErr.Error())
+		}
 	}
 }
 
 func TestSelfUpdateRollbackNoPrev(t *testing.T) {
-	dir := t.TempDir()
-	target := filepath.Join(dir, "ze-test")
-	if err := os.WriteFile(target, []byte("current"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	prefix, target := newTestPrefix(t)
 
 	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, nil)
+	su.running = "26.01.01"
 	su.targetPath = target
-	su.restartFunc = func(string) error { return nil }
+	su.setPrefix(prefix)
+	su.restartFunc = func(string, []string) error { return nil }
 
 	err := su.Rollback()
 	if err == nil {
-		t.Fatal("expected error when no .prev")
+		t.Fatal("expected refusal from Rollback")
 	}
-	if !strings.Contains(err.Error(), "no previous version") {
-		t.Errorf("unexpected error: %v", err)
+	var opErr *opererr.Error
+	if !errors.As(err, &opErr) {
+		t.Fatalf("expected *opererr.Error, got %T: %v", err, err)
+	}
+	if !strings.Contains(opErr.Error(), "ze uninstall version 26.01.01") {
+		t.Errorf("Rollback refusal did not name ze uninstall version 26.01.01: %v", err)
 	}
 }
 
@@ -656,17 +775,13 @@ func TestSelfUpdateHeldTempSkipsRedownload(t *testing.T) {
 
 func TestSelfUpdateHeldTempDiscardedOnNewVersion(t *testing.T) {
 	pub, priv := testSigningKeyPair(t)
-	dir := t.TempDir()
-	target := filepath.Join(dir, "ze-test")
-	if err := os.WriteFile(target, []byte("original"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	target := newTestBinary(t)
 
-	newBinary := []byte("binary v20")
+	newArchive := makeTestReleaseArchive(t, "26.05.20", nil, nil)
 	manifest1 := makeSignedManifest(t, priv, updatesig.BinaryStatement{
 		Version: "26.05.20",
-		SHA256:  computeSHA256(newBinary),
-		Size:    int64(len(newBinary)),
+		SHA256:  computeSHA256(newArchive),
+		Size:    int64(len(newArchive)),
 	}, false)
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -675,7 +790,7 @@ func TestSelfUpdateHeldTempDiscardedOnNewVersion(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(manifest1)
 			return
 		}
-		_, _ = w.Write(newBinary)
+		_, _ = w.Write(newArchive)
 	}))
 	t.Cleanup(ts.Close)
 
@@ -702,11 +817,11 @@ func TestSelfUpdateHeldTempDiscardedOnNewVersion(t *testing.T) {
 	}
 
 	// Server publishes v21
-	newBinary2 := []byte("binary v21")
+	newArchive2 := makeTestReleaseArchive(t, "26.05.21", nil, nil)
 	manifest2 := makeSignedManifest(t, priv, updatesig.BinaryStatement{
 		Version: "26.05.21",
-		SHA256:  computeSHA256(newBinary2),
-		Size:    int64(len(newBinary2)),
+		SHA256:  computeSHA256(newArchive2),
+		Size:    int64(len(newArchive2)),
 	}, false)
 	ts.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "version.json") {
@@ -714,7 +829,7 @@ func TestSelfUpdateHeldTempDiscardedOnNewVersion(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(manifest2)
 			return
 		}
-		_, _ = w.Write(newBinary2)
+		_, _ = w.Write(newArchive2)
 	})
 
 	su.check(context.Background())
@@ -961,9 +1076,9 @@ func TestManualPathsShareVerification(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-7 and download-body boundary tests -- downloadBinary stops at
+// VALIDATES: AC-7 and download-body boundary tests -- downloadArchive stops at
 // signed size+1 and refuses an oversized body, while a truncated (size-1) body
-// fails checksum verification and removes its temp file.
+// fails checksum verification and removes its temp archive file.
 // PREVENTS: an update server streaming an oversized payload past the signed size.
 func TestDownloadStopsAtSignedSize(t *testing.T) {
 	pub, priv := testSigningKeyPair(t)
@@ -976,7 +1091,7 @@ func TestDownloadStopsAtSignedSize(t *testing.T) {
 	manifest := makeSignedManifest(t, priv, stmt, false)
 
 	t.Run("size plus one refused", func(t *testing.T) {
-		target := newTestBinary(t)
+		prefix, target := newTestPrefix(t)
 		oversized := append(append([]byte(nil), exactPayload...), 'X')
 		ts := newSignedTestServer(t, manifest, oversized)
 		su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
@@ -989,16 +1104,16 @@ func TestDownloadStopsAtSignedSize(t *testing.T) {
 		if !strings.Contains(err.Error(), "exceeds signed size") {
 			t.Errorf("error = %v, want exceeds signed size", err)
 		}
-		entries, _ := os.ReadDir(filepath.Dir(target))
+		entries, _ := os.ReadDir(installlayout.ZeHome(prefix))
 		for _, e := range entries {
-			if strings.Contains(e.Name(), ".update.") {
+			if strings.HasPrefix(e.Name(), archiveTempPrefix) {
 				t.Errorf("temp file left behind after size overflow: %s", e.Name())
 			}
 		}
 	})
 
 	t.Run("size minus one fails checksum", func(t *testing.T) {
-		target := newTestBinary(t)
+		prefix, target := newTestPrefix(t)
 		truncated := exactPayload[:len(exactPayload)-1]
 		ts := newSignedTestServer(t, manifest, truncated)
 		su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
@@ -1011,35 +1126,36 @@ func TestDownloadStopsAtSignedSize(t *testing.T) {
 		if !strings.Contains(err.Error(), "checksum mismatch") {
 			t.Errorf("error = %v, want checksum mismatch", err)
 		}
-		entries, _ := os.ReadDir(filepath.Dir(target))
+		entries, _ := os.ReadDir(installlayout.ZeHome(prefix))
 		for _, e := range entries {
-			if strings.Contains(e.Name(), ".update.") {
+			if strings.HasPrefix(e.Name(), archiveTempPrefix) {
 				t.Errorf("temp file left behind after truncated download: %s", e.Name())
 			}
 		}
 	})
 }
 
-// VALIDATES: AC-12 -- attemptStage re-hashes the held file before staging; if
-// modified on disk during the maintenance-window wait, staging is refused with
-// checksum mismatch, the tampered file is removed, failed-checksum is recorded,
-// and both the running binary and .prev stay untouched.
-// PREVENTS: a held binary replaced on disk before the maintenance window opens
-// from being renamed onto the running binary.
+// VALIDATES: AC-12, AC-46 -- attemptStage re-hashes the held archive before
+// unpacking; if modified on disk during the maintenance-window wait, staging is
+// refused with checksum mismatch, the tampered file is removed, failed-checksum
+// is recorded, no version directory is created, and the running version stays
+// untouched.
+// PREVENTS: a held archive replaced on disk before the maintenance window opens
+// from being unpacked into a version directory.
 func TestStageRehashesHeldFile(t *testing.T) {
 	pub, priv := testSigningKeyPair(t)
-	target := newTestBinary(t)
+	prefix, target := newTestPrefix(t)
 	origBytes, err := os.ReadFile(target)
 	if err != nil {
 		t.Fatal(err)
 	}
-	newBinary := []byte("legitimate signed binary v20")
+	archiveBytes := makeTestReleaseArchive(t, "26.05.20", nil, nil)
 	manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
 		Version: "26.05.20",
-		SHA256:  computeSHA256(newBinary),
-		Size:    int64(len(newBinary)),
+		SHA256:  computeSHA256(archiveBytes),
+		Size:    int64(len(archiveBytes)),
 	}, false)
-	ts := newSignedTestServer(t, manifest, newBinary)
+	ts := newSignedTestServer(t, manifest, archiveBytes)
 
 	su := newTestUpdater(t, ts.URL, target, SelfUpdateConfig{
 		AutoApply:        true,
@@ -1048,7 +1164,7 @@ func TestStageRehashesHeldFile(t *testing.T) {
 		MaintenanceEnd:   "06:00",
 		TrustedKeys:      []string{pub.AuthorizedKey()},
 	})
-	// Download outside window so the binary is held on disk.
+	// Download outside window so the archive is held on disk.
 	su.nowFunc = func() time.Time { return time.Date(2026, 5, 21, 12, 0, 0, 0, time.UTC) }
 	su.check(context.Background())
 
@@ -1059,8 +1175,8 @@ func TestStageRehashesHeldFile(t *testing.T) {
 		t.Fatalf("expected held temp file (status %q, last error %q)", su.extendedStatus().DownloadStatus, su.Status().LastError)
 	}
 
-	// Tamper with the held file before the maintenance window opens.
-	if err := os.WriteFile(heldTemp, []byte("tampered binary during wait"), 0o755); err != nil {
+	// Tamper with the held archive before the maintenance window opens.
+	if err := os.WriteFile(heldTemp, []byte("tampered archive during wait"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1075,8 +1191,8 @@ func TestStageRehashesHeldFile(t *testing.T) {
 	if fileExists(heldTemp) {
 		t.Errorf("tampered held file %s was not removed", heldTemp)
 	}
-	if fileExists(target + ".prev") {
-		t.Error(".prev should not be created when re-hash refuses staging")
+	if fileExists(installlayout.VersionDir(prefix, "26.05.20")) {
+		t.Error("version directory should not be created when re-hash refuses staging")
 	}
 	afterBytes, err := os.ReadFile(target)
 	if err != nil {
@@ -1218,31 +1334,35 @@ func TestConfiguredKeyReplacesReleaseKeys(t *testing.T) {
 }
 
 func TestSelfUpdateStaleCleanup(t *testing.T) {
-	dir := t.TempDir()
-	target := filepath.Join(dir, "ze-test")
-	if err := os.WriteFile(target, []byte("binary"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	prefix, target := newTestPrefix(t)
+	zeHome := installlayout.ZeHome(prefix)
 
-	// Create stale temp files
-	stale1 := filepath.Join(dir, "ze-test.update.abc123")
-	stale2 := filepath.Join(dir, "ze-test.update.def456")
-	if err := os.WriteFile(stale1, []byte("stale1"), 0o644); err != nil {
+	// Create stale dot-prefixed temp archive and staging directory inside Ze home
+	staleArchive := filepath.Join(zeHome, archiveTempPrefix+"abc123")
+	staleStageDir := filepath.Join(zeHome, stagingDirPrefix+"26.05.20-xyz")
+	if err := os.WriteFile(staleArchive, []byte("stale-archive"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(stale2, []byte("stale2"), 0o644); err != nil {
+	if err := os.MkdirAll(staleStageDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(staleStageDir, "ze"), []byte("partial"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
 	su := newSelfUpdater("http://localhost/version.json", 86400, SelfUpdateConfig{}, nil)
 	su.targetPath = target
+	su.setPrefix(prefix)
 	su.cleanStaleTempFiles()
 
-	if fileExists(stale1) {
-		t.Error("stale1 not cleaned")
+	if fileExists(staleArchive) {
+		t.Error("stale temp archive not cleaned")
 	}
-	if fileExists(stale2) {
-		t.Error("stale2 not cleaned")
+	if fileExists(staleStageDir) {
+		t.Error("stale staging dir not cleaned")
+	}
+	if !fileExists(target) {
+		t.Error("running version binary must not be removed by stale cleanup")
 	}
 }
 
@@ -1526,34 +1646,35 @@ func TestRedirectLeavingOriginRefused(t *testing.T) {
 	}
 }
 
-// VALIDATES: a redirect of the manifest and of the binary within the scheme
+// VALIDATES: a redirect of the manifest and of the archive within the scheme
 // and host of the configured url is still followed, and the update stages.
 // PREVENTS: a redirect policy that refuses every redirect, which would break
 // an update server that moves its files on the same host.
 func TestRedirectWithinOriginFollowed(t *testing.T) {
 	pub, priv := testSigningKeyPair(t)
-	binary := []byte("new binary behind a same-origin redirect")
+	newZe := makeFakeZeScript("26.05.20")
+	archiveBytes := makeTestReleaseArchive(t, "26.05.20", nil, newZe)
 	manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
 		Version: "26.05.20",
-		SHA256:  computeSHA256(binary),
-		Size:    int64(len(binary)),
+		SHA256:  computeSHA256(archiveBytes),
+		Size:    int64(len(archiveBytes)),
 	}, false)
-	// The configured url is under /old, so the binary path derived from it
+	// The configured url is under /old, so the archive path derived from it
 	// is too, and the server moved both.
-	oldBinaryPath := "/old/" + runtime.GOOS + "/" + runtime.GOARCH
-	files := updateFiles(manifest, binary)
+	oldArchivePath := "/old/" + runtime.GOOS + "/" + runtime.GOARCH
+	files := updateFiles(manifest, archiveBytes)
 	origin, _ := newCountingServer(t, true, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/old/version.json":
 			http.Redirect(w, r, "/version.json", http.StatusFound)
-		case oldBinaryPath:
-			http.Redirect(w, r, "/files/ze", http.StatusFound)
+		case oldArchivePath:
+			http.Redirect(w, r, "/files/ze.tar.gz", http.StatusFound)
 		default:
 			files(w, r)
 		}
 	})
 
-	target := newTestBinary(t)
+	prefix, target := newTestPrefix(t)
 	su := newTestUpdater(t, origin.URL+"/old", target, SelfUpdateConfig{
 		AutoApply:   true,
 		TrustedKeys: []string{pub.AuthorizedKey()},
@@ -1565,12 +1686,13 @@ func TestRedirectWithinOriginFollowed(t *testing.T) {
 	if st.DownloadStatus != statusStaged {
 		t.Fatalf("download status = %q, want %q (last error %q)", st.DownloadStatus, statusStaged, st.LastError)
 	}
-	staged, err := os.ReadFile(target)
+	installedBin := filepath.Join(installlayout.VersionDir(prefix, "26.05.20"), installlayout.BinaryName)
+	staged, err := os.ReadFile(installedBin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(staged, binary) {
-		t.Error("staged binary is not the one behind the same-origin redirect")
+	if !bytes.Equal(staged, newZe) {
+		t.Error("staged version binary is not the one behind the same-origin redirect")
 	}
 }
 
@@ -1696,5 +1818,490 @@ func TestSelfUpdateSaveHistoryFailureWarnsAndRaisesEvent(t *testing.T) {
 	}
 	if afterCount != 1 {
 		t.Errorf("report.Errors count after immediate retry = %d, want 1 (deduplicated)", afterCount)
+	}
+}
+
+// VALIDATES: AC-23 and Q-6 (a) -- self-update downloads a signed release
+// .tar.gz archive, unpacks <prefix>/lib/ze/<new>/ (ze, LICENSE, README.md)
+// beside the running version, leaves every file of the running version and the
+// installed launcher at <prefix>/bin/ze untouched, creates no .prev file, and
+// restarts through <prefix>/bin/ze with ZE_VERSION removed from the environment.
+// Also validates that an unwritable Ze home stops after verification, records
+// history, and returns an operator error naming the Ze home, owner, and fix.
+// PREVENTS: in-place replacement of a running version, daemon overwriting the
+// root-owned launcher, or restarting pinned to the old ZE_VERSION.
+func TestUpdateInstallsVersionDirectory(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
+	prefix, runningBin := newTestPrefix(t)
+	launcherPath := installlayout.LauncherPath(prefix)
+
+	origRunning, err := os.ReadFile(runningBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origLauncher, err := os.ReadFile(launcherPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const newVer = "26.12.03"
+	newZe := makeFakeZeScript(newVer)
+	newerLauncher := []byte("#!/bin/sh\n# newer launcher shipped in release archive\n")
+	archiveBytes := makeTestReleaseArchive(t, newVer, newerLauncher, newZe)
+	manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
+		Version: newVer,
+		SHA256:  computeSHA256(archiveBytes),
+		Size:    int64(len(archiveBytes)),
+	}, false)
+	ts := newSignedTestServer(t, manifest, archiveBytes)
+
+	t.Setenv("ZE_VERSION", "26.01.01")
+
+	var gotRestartPath string
+	var gotRestartEnv []string
+	restartCalls := 0
+
+	su := newTestUpdater(t, ts.URL, runningBin, SelfUpdateConfig{
+		AutoApply:        true,
+		RestartImmediate: true,
+		Spread:           0,
+		TrustedKeys:      []string{pub.AuthorizedKey()},
+	})
+	su.restartFunc = func(path string, environ []string) error {
+		restartCalls++
+		gotRestartPath = path
+		gotRestartEnv = append([]string(nil), environ...)
+		return nil
+	}
+
+	su.check(context.Background())
+
+	st := su.extendedStatus()
+	if st.DownloadStatus != statusStaged {
+		t.Fatalf("DownloadStatus = %q, want %q (LastError=%q)", st.DownloadStatus, statusStaged, st.LastError)
+	}
+	if st.StagedVersion != newVer {
+		t.Errorf("StagedVersion = %q, want %q", st.StagedVersion, newVer)
+	}
+	wantDir := installlayout.VersionDir(prefix, newVer)
+	if st.StagedPath != wantDir {
+		t.Errorf("StagedPath = %q, want %q", st.StagedPath, wantDir)
+	}
+
+	// Verify the new version directory contains ze, LICENSE, and README.md.
+	gotZe, err := os.ReadFile(filepath.Join(wantDir, installlayout.BinaryName))
+	if err != nil {
+		t.Fatalf("read installed ze: %v", err)
+	}
+	if !bytes.Equal(gotZe, newZe) {
+		t.Error("installed ze bytes do not match archive member")
+	}
+	for _, extra := range []string{"LICENSE", "README.md"} {
+		if !fileExists(filepath.Join(wantDir, extra)) {
+			t.Errorf("installed version directory missing %s", extra)
+		}
+	}
+
+	// Running version and installed launcher must be untouched (AC-23, Q-6 (a)).
+	afterRunning, err := os.ReadFile(runningBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(afterRunning, origRunning) {
+		t.Error("running version binary was modified during update")
+	}
+	afterLauncher, err := os.ReadFile(launcherPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(afterLauncher, origLauncher) {
+		t.Error("installed launcher was overwritten by daemon; daemon must skip launcher member")
+	}
+	if fileExists(runningBin + ".prev") {
+		t.Error(".prev file must never be created")
+	}
+
+	// Restart must invoke the prefix launcher with ZE_VERSION removed.
+	if restartCalls != 1 {
+		t.Fatalf("restartCalls = %d, want 1", restartCalls)
+	}
+	if gotRestartPath != launcherPath {
+		t.Errorf("restart path = %q, want launcher %q", gotRestartPath, launcherPath)
+	}
+	for _, entry := range gotRestartEnv {
+		if strings.HasPrefix(entry, envPrefixZeVersion) {
+			t.Errorf("restart environment still carries %q; ZE_VERSION must be stripped", entry)
+		}
+	}
+
+	events := su.History()
+	if len(events) != 1 || events[0].Result != updateResultSuccess || events[0].ToVersion != newVer {
+		t.Errorf("History = %+v, want 1 success event for %s", events, newVer)
+	}
+
+	// Unwritable Ze home stops after verification and names the directory, owner, and fixes.
+	t.Run("unwritable ze home refused after verification", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root bypasses directory permission checks")
+		}
+		roPrefix, roRunning := newTestPrefix(t)
+		roHome := installlayout.ZeHome(roPrefix)
+		if err := os.Chmod(roHome, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(roHome, 0o755) })
+
+		roUpdater := newTestUpdater(t, ts.URL, roRunning, SelfUpdateConfig{
+			AutoApply:   true,
+			Spread:      0,
+			TrustedKeys: []string{pub.AuthorizedKey()},
+		})
+		_, err := roUpdater.manualApply(context.Background())
+		if err == nil {
+			t.Fatal("manualApply succeeded on unwritable Ze home")
+		}
+		var opErr *opererr.Error
+		if !errors.As(err, &opErr) {
+			t.Fatalf("expected *opererr.Error, got %T: %v", err, err)
+		}
+		msg := opErr.Error()
+		for _, wantSub := range []string{roHome, fixInstallSystemd, "ze doctor"} {
+			if !strings.Contains(msg, wantSub) {
+				t.Errorf("unwritable Ze home error missing %q:\n%s", wantSub, msg)
+			}
+		}
+		if fileExists(installlayout.VersionDir(roPrefix, newVer)) {
+			t.Error("version directory must not exist on unwritable Ze home")
+		}
+		hist := roUpdater.History()
+		if len(hist) != 1 || hist[0].Result != updateResultFailedDownload {
+			t.Errorf("History = %+v, want 1 failed-download event", hist)
+		}
+	})
+}
+
+// VALIDATES: AC-46 -- self-update refuses archives carrying a member outside
+// the version directory (traversal, absolute path, wrong release), a symlink or
+// hardlink, a device node or FIFO, a setuid or setgid mode bit, a missing ze
+// binary, or a ze binary reporting the wrong version; removes the staging
+// directory before any directory takes a version name; records failed-stage in
+// history; and leaves the running version untouched.
+// PREVENTS: malicious or malformed release archives writing outside the version
+// directory or planting unsafe special files and privilege-escalation bits.
+func TestUpdateRefusesUnsafeArchive(t *testing.T) {
+	const newVer = "26.12.03"
+	verPrefix := "usr/local/lib/ze/" + newVer + "/"
+	validZeEntry := tarTestEntry{
+		hdr:  tar.Header{Name: verPrefix + "ze", Mode: 0o755, Typeflag: tar.TypeReg},
+		body: makeFakeZeScript(newVer),
+	}
+
+	cases := []struct {
+		name    string
+		entries []tarTestEntry
+		wantSub string
+	}{
+		{
+			name: "path traversal member",
+			entries: []tarTestEntry{
+				validZeEntry,
+				{
+					hdr:  tar.Header{Name: verPrefix + "../../etc/evil", Mode: 0o644, Typeflag: tar.TypeReg},
+					body: []byte("pwn"),
+				},
+			},
+			wantSub: "traversal",
+		},
+		{
+			name: "absolute path member",
+			entries: []tarTestEntry{
+				validZeEntry,
+				{
+					hdr:  tar.Header{Name: "/etc/evil", Mode: 0o644, Typeflag: tar.TypeReg},
+					body: []byte("pwn"),
+				},
+			},
+			wantSub: "absolute",
+		},
+		{
+			name: "member outside version directory",
+			entries: []tarTestEntry{
+				validZeEntry,
+				{
+					hdr:  tar.Header{Name: "usr/local/lib/ze/99.01.01/ze", Mode: 0o755, Typeflag: tar.TypeReg},
+					body: []byte("wrong-release"),
+				},
+			},
+			wantSub: "outside the version directory",
+		},
+		{
+			name: "escaping symlink",
+			entries: []tarTestEntry{
+				validZeEntry,
+				{
+					hdr: tar.Header{
+						Name:     verPrefix + "escape",
+						Typeflag: tar.TypeSymlink,
+						Linkname: "/etc/passwd",
+						Mode:     0o777,
+					},
+				},
+			},
+			wantSub: "link",
+		},
+		{
+			name: "hardlink",
+			entries: []tarTestEntry{
+				validZeEntry,
+				{
+					hdr: tar.Header{
+						Name:     verPrefix + "hard",
+						Typeflag: tar.TypeLink,
+						Linkname: "/etc/passwd",
+						Mode:     0o644,
+					},
+				},
+			},
+			wantSub: "link",
+		},
+		{
+			name: "character device node",
+			entries: []tarTestEntry{
+				validZeEntry,
+				{
+					hdr: tar.Header{
+						Name:     verPrefix + "devnull",
+						Typeflag: tar.TypeChar,
+						Devmajor: 1,
+						Devminor: 3,
+						Mode:     0o666,
+					},
+				},
+			},
+			wantSub: "special file",
+		},
+		{
+			name: "FIFO node",
+			entries: []tarTestEntry{
+				validZeEntry,
+				{
+					hdr: tar.Header{
+						Name:     verPrefix + "pipe",
+						Typeflag: tar.TypeFifo,
+						Mode:     0o644,
+					},
+				},
+			},
+			wantSub: "special file",
+		},
+		{
+			name: "setuid bit",
+			entries: []tarTestEntry{
+				{
+					hdr:  tar.Header{Name: verPrefix + "ze", Mode: 0o4755, Typeflag: tar.TypeReg},
+					body: makeFakeZeScript(newVer),
+				},
+			},
+			wantSub: "setuid",
+		},
+		{
+			name: "setgid bit",
+			entries: []tarTestEntry{
+				{
+					hdr:  tar.Header{Name: verPrefix + "ze", Mode: 0o2755, Typeflag: tar.TypeReg},
+					body: makeFakeZeScript(newVer),
+				},
+			},
+			wantSub: "setgid",
+		},
+		{
+			name: "missing ze executable",
+			entries: []tarTestEntry{
+				{
+					hdr:  tar.Header{Name: verPrefix + "LICENSE", Mode: 0o644, Typeflag: tar.TypeReg},
+					body: []byte("license only\n"),
+				},
+			},
+			wantSub: "executable ze",
+		},
+		{
+			name: "unpacked ze reports wrong version",
+			entries: []tarTestEntry{
+				{
+					hdr:  tar.Header{Name: verPrefix + "ze", Mode: 0o755, Typeflag: tar.TypeReg},
+					body: makeFakeZeScript("26.01.02"),
+				},
+			},
+			wantSub: "expected " + newVer,
+		},
+	}
+
+	pub, priv := testSigningKeyPair(t)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			prefix, runningBin := newTestPrefix(t)
+			origRunning, err := os.ReadFile(runningBin)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			archiveBytes := buildTestArchive(t, tc.entries)
+			manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
+				Version: newVer,
+				SHA256:  computeSHA256(archiveBytes),
+				Size:    int64(len(archiveBytes)),
+			}, false)
+			ts := newSignedTestServer(t, manifest, archiveBytes)
+
+			su := newTestUpdater(t, ts.URL, runningBin, SelfUpdateConfig{
+				AutoApply:   true,
+				Spread:      0,
+				TrustedKeys: []string{pub.AuthorizedKey()},
+			})
+			su.check(context.Background())
+
+			st := su.extendedStatus()
+			if st.StagedVersion != "" {
+				t.Fatalf("unsafe archive staged version %q, want empty", st.StagedVersion)
+			}
+			if !strings.Contains(strings.ToLower(st.DownloadStatus), strings.ToLower(tc.wantSub)) {
+				t.Errorf("DownloadStatus = %q, want substring %q", st.DownloadStatus, tc.wantSub)
+			}
+			if fileExists(installlayout.VersionDir(prefix, newVer)) {
+				t.Errorf("version directory %s must not exist after unsafe archive refusal", newVer)
+			}
+
+			entries, err := os.ReadDir(installlayout.ZeHome(prefix))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range entries {
+				if strings.HasPrefix(e.Name(), stagingDirPrefix) {
+					t.Errorf("staging directory %s was not cleaned up", e.Name())
+				}
+				if strings.HasPrefix(e.Name(), archiveTempPrefix) {
+					t.Errorf("held archive %s was not cleaned up", e.Name())
+				}
+			}
+
+			afterRunning, err := os.ReadFile(runningBin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(afterRunning, origRunning) {
+				t.Error("running version binary was modified on unsafe archive")
+			}
+
+			events := su.History()
+			if len(events) != 1 || events[0].Result != updateResultFailedStage {
+				t.Errorf("History = %+v, want 1 %s event", events, updateResultFailedStage)
+			}
+		})
+	}
+}
+
+// VALIDATES: AC-46 -- a held release archive modified on disk between download
+// and the maintenance window opening is refused on re-hash before unpacking,
+// removed from disk, recorded as failed-checksum, and never creates a version
+// directory or staging directory.
+// PREVENTS: TOCTOU modification of a held archive during a maintenance-window wait.
+func TestUpdateRehashesHeldArchive(t *testing.T) {
+	pub, priv := testSigningKeyPair(t)
+	prefix, runningBin := newTestPrefix(t)
+	const newVer = "26.12.03"
+	archiveBytes := makeTestReleaseArchive(t, newVer, nil, nil)
+	manifest := makeSignedManifest(t, priv, updatesig.BinaryStatement{
+		Version: newVer,
+		SHA256:  computeSHA256(archiveBytes),
+		Size:    int64(len(archiveBytes)),
+	}, false)
+	ts := newSignedTestServer(t, manifest, archiveBytes)
+
+	su := newTestUpdater(t, ts.URL, runningBin, SelfUpdateConfig{
+		AutoApply:        true,
+		Spread:           0,
+		MaintenanceStart: "02:00",
+		MaintenanceEnd:   "06:00",
+		TrustedKeys:      []string{pub.AuthorizedKey()},
+	})
+	su.nowFunc = func() time.Time { return time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC) }
+	su.check(context.Background())
+
+	su.mu.RLock()
+	heldArchive := su.verifiedTempPath
+	su.mu.RUnlock()
+	if heldArchive == "" {
+		t.Fatalf("expected held archive path (status=%q)", su.extendedStatus().DownloadStatus)
+	}
+	if !strings.HasPrefix(filepath.Base(heldArchive), archiveTempPrefix) {
+		t.Errorf("held archive %q must be dot-prefixed inside Ze home", heldArchive)
+	}
+
+	// Replace the held archive with a different valid archive before the window opens.
+	tampered := makeTestReleaseArchive(t, newVer, nil, makeFakeZeScript(newVer))
+	tampered = append(tampered, 0x00)
+	if err := os.WriteFile(heldArchive, tampered, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	su.nowFunc = func() time.Time { return time.Date(2026, 12, 3, 3, 0, 0, 0, time.UTC) }
+	su.check(context.Background())
+
+	if fileExists(heldArchive) {
+		t.Errorf("tampered held archive %s was not removed", heldArchive)
+	}
+	if fileExists(installlayout.VersionDir(prefix, newVer)) {
+		t.Errorf("version directory %s must not be created from tampered held archive", newVer)
+	}
+	events := su.History()
+	if len(events) != 1 || events[0].Result != updateResultFailedChecksum {
+		t.Fatalf("History = %+v, want 1 %s event", events, updateResultFailedChecksum)
+	}
+}
+
+// VALIDATES: AC-47 -- Rollback() refuses in-place rollback with an *opererr.Error
+// naming all three commands of the decided rollback path (stop, uninstall
+// version <running>, start), does not restart, and no .prev file exists at any
+// point during an update or rollback.
+// PREVENTS: legacy .prev rollback surviving beside versioned installs.
+func TestRollbackAnswersTheThreeCommands(t *testing.T) {
+	prefix, runningBin := newTestPrefix(t)
+	restarted := false
+
+	su := newTestUpdater(t, "http://127.0.0.1", runningBin, SelfUpdateConfig{})
+	su.running = "26.12.03"
+	su.restartFunc = func(string, []string) error {
+		restarted = true
+		return nil
+	}
+
+	err := su.Rollback()
+	if err == nil {
+		t.Fatal("Rollback() = nil, want operator refusal")
+	}
+	if restarted {
+		t.Error("Rollback() must not invoke restartFunc")
+	}
+	var opErr *opererr.Error
+	if !errors.As(err, &opErr) {
+		t.Fatalf("Rollback() error = %T (%v), want *opererr.Error", err, err)
+	}
+
+	full := opErr.Error()
+	for _, wantCmd := range []string{
+		"sudo systemctl stop ze.service",
+		"ze uninstall version 26.12.03",
+		"sudo systemctl start ze.service",
+	} {
+		if !strings.Contains(full, wantCmd) {
+			t.Errorf("Rollback() error missing command %q:\n%s", wantCmd, full)
+		}
+	}
+
+	if fileExists(runningBin + ".prev") {
+		t.Error(".prev file must not exist")
+	}
+	if fileExists(filepath.Join(installlayout.ZeHome(prefix), ".prev")) {
+		t.Error(".prev file must not exist in Ze home")
 	}
 }
