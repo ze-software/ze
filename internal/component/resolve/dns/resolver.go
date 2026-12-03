@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"slices"
 	"sync/atomic"
@@ -545,26 +546,26 @@ func (r *Resolver) queryServer(ctx context.Context, server, name string, qtype u
 		return nil, 0, status, nil
 	}
 
-	records, ttl := extractRecords(resp)
+	records, ttl := extractRecords(resp, qtype)
 	return records, ttl, status, nil
 }
 
-// extractRecords pulls string values and minimum TTL from DNS answer records.
-// Returns TTL=0 when answers have TTL=0 (caller should not cache per RFC 1035).
-//
-// It cannot fail: a record type it does not recognize is skipped rather than
-// refused, because a server is free to answer with more than was asked for.
-// So it returns no error, and a caller has no failure branch to write.
-func extractRecords(resp *mdns.Msg) ([]string, uint32) {
+// extractRecords returns values of the queried type, or every supported type
+// for ANY. It uses the minimum TTL in the answer so a cached result expires
+// when a CNAME it depends on expires. A zero TTL prevents caching.
+func extractRecords(resp *mdns.Msg, qtype uint16) ([]string, uint32) {
+	if len(resp.Answer) == 0 {
+		return nil, 300
+	}
 	var records []string
-	var minTTL uint32
-	hasAnswers := false
+	minTTL := uint32(math.MaxUint32)
 
 	for _, rr := range resp.Answer {
-		hasAnswers = true
 		hdr := rr.Header()
-		if minTTL == 0 || hdr.Ttl < minTTL {
-			minTTL = hdr.Ttl
+		minTTL = min(minTTL, hdr.Ttl)
+		requested := hdr.Rrtype == qtype || qtype == mdns.TypeANY
+		if !requested {
+			continue
 		}
 
 		switch v := rr.(type) {
@@ -586,12 +587,6 @@ func extractRecords(resp *mdns.Msg) ([]string, uint32) {
 			var bSrv textbuf.Buffer
 			records = append(records, bSrv.Reset().Str(v.Target).Byte(':').Uint16(v.Port).String())
 		}
-	}
-
-	// Only apply a default TTL when there were no answers at all.
-	// When answers have TTL=0, the server explicitly says "do not cache."
-	if !hasAnswers && minTTL == 0 {
-		minTTL = 300
 	}
 
 	return records, minTTL
