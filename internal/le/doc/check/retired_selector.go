@@ -282,6 +282,12 @@ var retiredSelectorLiterals = [...]retiredSelectorException{
 		why:   "the injected error reading a kernel tunnel's live parameters",
 	},
 	{
+		file:  "internal/component/plugin/all/runner_inertness_test.go",
+		old:   selectorValNetlink,
+		lines: []string{`"textbuf", "tx", "errors", "issuequeue", "locrib", "netlink",`},
+		why:   "Go package identifier for vishvananda/netlink in the AST receiver classifier",
+	},
+	{
 		file:  "internal/component/plugin/server/fleet_report_test.go",
 		old:   selectorValNetlink,
 		lines: []string{`fleet.HealthComponent{Name: "kernel", Status: fleet.HealthStatusDown, Reason: "netlink lost", CheckedAt: "2026-06-03T08:03:00Z"},`},
