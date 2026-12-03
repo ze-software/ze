@@ -1,0 +1,16 @@
+{
+  "code": {
+    "internal/plugins/dnsresolver/forward.go::upstreamQuery": "26bd82c1636e08e5"
+  },
+  "note": "Tested: the ECS option in a response packet MUST contain the full FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH fields from the corresponding query. The authoritative tests check these values in decoded replies for distinct IPv4 and IPv6 queries and check that SCOPE comes from the response even though the other three fields match. Gap: Intermediate Nameservers processing a response MUST verify that these match. internal/plugins/dnsresolver/forward.go::upstreamQuery sends an EDNS0 OPT with no ECS option, so the forwarding resolver performs no corresponding ECS response verification.",
+  "requirement_sha": "9e6928b1d69971ce",
+  "tests": {
+    "internal/plugins/geodns/rfc7871_echo_negative_test.go::TestRFC7871_EchoMatchesOnlyTheThreeFields": "973fe3678b8e48a4",
+    "internal/plugins/geodns/rfc7871_echo_test.go::TestRFC7871_ECSQueryEchoesOption": "9bf49bc912f77915"
+  },
+  "units": {
+    "internal/plugins/geodns/rfc7871_echo_negative_test.go::TestRFC7871_EchoMatchesOnlyTheThreeFields": "b93485447d98939c",
+    "internal/plugins/geodns/rfc7871_echo_test.go::TestRFC7871_ECSQueryEchoesOption": "bd93f3ccfcbe3f29"
+  },
+  "verdict": "partial"
+}

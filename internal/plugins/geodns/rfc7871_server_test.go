@@ -96,7 +96,6 @@ func TestRFC7871_ZeroAddressBitsNotRefused(t *testing.T) {
 
 	msg := answerViaEntry(r, &net.UDPAddr{IP: net.ParseIP("203.0.113.7"), Port: 5353})
 
-	// RFC requirement: RFC7871-7.5-6 positive -- this in-zone query provides zero address bits and is not refused.
 	if msg.Rcode == dns.RcodeRefused {
 		t.Errorf("query with 0 address bits was REFUSED; want a normal answer (rcode=%s)", dns.RcodeToString[msg.Rcode])
 	}

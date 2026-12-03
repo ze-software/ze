@@ -2,12 +2,23 @@
   {
     "rid": "RFC7871-7.5-6",
     "polarity": "positive",
-    "unit": "internal/plugins/geodns/rfc7871_server_test.go::TestRFC7871_ZeroAddressBitsNotRefused",
-    "unit-sha": "8c971cf7629356bd",
-    "claim-sha": "56ca08ff0b6d2b31",
+    "unit": "internal/plugins/dnsresolver/rfc7871_resolver_test.go::TestRFC7871ZeroPrefixClientAllowed",
+    "unit-sha": "7635d3f776232b21",
+    "claim-sha": "7324d08192187315",
     "route": "mutant",
-    "producer": "internal/core/dnsserver/client.go::checkSubnet",
-    "producer-sha": "ecfa8f06d685143f",
-    "break": "line 151: \"int(subnet.SourceNetmask) \u003e width\" -\u003e \"int(subnet.SourceNetmask) \u003e width || subnet.SourceNetmask == 0\""
+    "producer": "internal/plugins/dnsresolver/server.go::answer",
+    "producer-sha": "7c98aa151453bae5",
+    "break": "line 38: \"if !q.RecursionDesired {\" -\u003e \"if !q.RecursionDesired || func() bool { opt := q.IsEdns0(); if opt == nil { return false }; for _, option := range opt.Option { if subnet, ok := option.(*dns.EDNS0_SUBNET); ok \u0026\u0026 subnet.SourceNetmask == 0 { return true } }; return false }() {\""
+  },
+  {
+    "rid": "RFC7871-7.5-6",
+    "polarity": "negative",
+    "unit": "internal/plugins/dnsresolver/rfc7871_resolver_test.go::TestRFC7871ZeroPrefixClientRefusedByACL",
+    "unit-sha": "8e77d42546083875",
+    "claim-sha": "a30286b3f8422446",
+    "route": "mutant",
+    "producer": "internal/plugins/dnsresolver/server.go::admit",
+    "producer-sha": "5b295aaf02d0f08a",
+    "break": "line 97: \"if _, ok := pol.allow.Lookup(source); !ok {\" -\u003e \"if _, ok := pol.allow.Lookup(source); !ok \u0026\u0026 source.IsLoopback() {\""
   }
 ]

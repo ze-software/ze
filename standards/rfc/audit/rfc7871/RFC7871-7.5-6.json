@@ -1,11 +1,13 @@
 {
-  "note": "Section 7.5 qualifies an Intermediate Nameserver's refusal policy with the prohibition on refusing solely because a query provides zero address bits. TestRFC7871_ZeroAddressBitsNotRefused proves that the authoritative GeoDNS service returns its packet-source A for a zero-prefix in-zone query. It never enters Ze's LAN forwarding resolver, which is the Intermediate Nameserver this passage discusses.",
+  "note": "The tests drive the LAN forwarder's recursive handler with the same valid IPv4 zero-prefix ECS query. The admitted source reaches the upstream once and receives its A record with NOERROR. The source outside allow-from receives REFUSED with no answer or upstream query, and the ACL refusal counter advances. The independent ACL condition supplies the permitted refusal contrast.",
   "requirement_sha": "071c929f39c0da9a",
   "tests": {
-    "internal/plugins/geodns/rfc7871_server_test.go::TestRFC7871_ZeroAddressBitsNotRefused": "ef86b586ae793d58"
+    "internal/plugins/dnsresolver/rfc7871_resolver_test.go::TestRFC7871ZeroPrefixClientAllowed": "494adc91c0701780",
+    "internal/plugins/dnsresolver/rfc7871_resolver_test.go::TestRFC7871ZeroPrefixClientRefusedByACL": "494adc91c0701780"
   },
   "units": {
-    "internal/plugins/geodns/rfc7871_server_test.go::TestRFC7871_ZeroAddressBitsNotRefused": "e4b054739077247c"
+    "internal/plugins/dnsresolver/rfc7871_resolver_test.go::TestRFC7871ZeroPrefixClientAllowed": "ab94a935c15e6b70",
+    "internal/plugins/dnsresolver/rfc7871_resolver_test.go::TestRFC7871ZeroPrefixClientRefusedByACL": "a6be27bd8793d58c"
   },
-  "verdict": "wrong"
+  "verdict": "enforced"
 }

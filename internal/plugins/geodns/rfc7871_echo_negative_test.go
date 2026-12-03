@@ -56,6 +56,7 @@ func TestRFC7871_EchoMatchesOnlyTheThreeFields(t *testing.T) {
 	// not bind differs from the query's: the query's SCOPE PREFIX-LENGTH is 0,
 	// and the reply's is 24, the configured source prefix the answer came
 	// from, while FAMILY, SOURCE PREFIX-LENGTH and ADDRESS equal the query's.
+	// RFC requirement: RFC7871-11.2-1 negative -- SCOPE is the response's own prefix while FAMILY, ADDRESS, and SOURCE PREFIX-LENGTH match the query.
 	if echo.SourceScope != 24 {
 		t.Errorf("echo SCOPE PREFIX-LENGTH %d, want 24, not the query's %d", echo.SourceScope, query.SourceScope)
 	}

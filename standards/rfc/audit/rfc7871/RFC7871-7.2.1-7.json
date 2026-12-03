@@ -3,7 +3,7 @@
   "requirement_sha": "c331aee86a557250",
   "tests": {
     "internal/plugins/geodns/rfc7871_echo_test.go::TestRFC7871_ECSQueryEchoesOption": "9bf49bc912f77915",
-    "internal/plugins/geodns/rfc7871_server_test.go::TestRFC7871_NoECSQueryNoECSResponse": "ef86b586ae793d58"
+    "internal/plugins/geodns/rfc7871_server_test.go::TestRFC7871_NoECSQueryNoECSResponse": "3094faa17a551555"
   },
   "units": {
     "internal/plugins/geodns/rfc7871_echo_test.go::TestRFC7871_ECSQueryEchoesOption": "bd93f3ccfcbe3f29",
