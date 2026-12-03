@@ -1,6 +1,6 @@
 {
   "generated-by": "./le deps credits update",
-  "declaration-sha256": "a9dd81204684295677d478c1f7c757f1a7604421c9fc52be33df4cf35a25d0d3",
+  "declaration-sha256": "f4e363bd44cf5665a12b1f2d962a658c90d55761a85eaeb32e9f106ce74706c6",
   "groups": [
     "Terminal, Web & SSH Interfaces",
     "Networking & Protocols",
