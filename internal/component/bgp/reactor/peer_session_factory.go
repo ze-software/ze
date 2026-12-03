@@ -74,6 +74,7 @@ func (p *Peer) newSessionWithEpoch(epoch negotiationEpoch) *Session {
 	// starts. Selection activates a file without replacing the reader's input.
 	p.attachStatsCallbacks(session)
 	p.prepareSessionCapture(session)
+	session.onDialFailure = func(err error) { p.recordDialFailure(session, err) }
 	session.onTCPConnected = func() { p.emitConnected(session) }
 	if p.reactor != nil {
 		settings := p.settingsSnapshot()

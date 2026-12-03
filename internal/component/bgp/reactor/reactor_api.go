@@ -187,7 +187,6 @@ func (a *reactorAPIAdapter) peerSnapshots() ([]plugin.PeerInfo, []netip.AddrPort
 		peerAS := p.PeerAS()
 		description := p.Description()
 		prefixUpdated := p.oldestPrefixUpdated()
-		stats := p.Stats()
 		// The one rule (session_as_migration.go, isIBGPWith), taken over the guarded peerAS
 		// snapshot rather than off the shared settings. A session running under the RFC 7705
 		// Section 4.2 migration ASN reports internal here for the same reason it takes the
@@ -204,11 +203,16 @@ func (a *reactorAPIAdapter) peerSnapshots() ([]plugin.PeerInfo, []netip.AddrPort
 		p.mu.RLock()
 		session := p.session
 		incomingQueueUpdates := len(p.deliverChan)
-		p.mu.RUnlock()
+		stats := p.Stats()
 		fsmState := fsm.StateIdle
 		if session != nil {
 			fsmState = session.State()
 		}
+		state := p.State()
+		adminDown := p.adminDown.Load()
+		bfdSubState := p.bfdSubState()
+		reason, reasonDetail, nextRetry := p.stateReasonLocked(state, fsmState, bfdSubState, &stats)
+		p.mu.RUnlock()
 		info := plugin.PeerInfo{
 			PeerOwner:            p.sourceOwner,
 			Address:              s.Address,
@@ -228,14 +232,16 @@ func (a *reactorAPIAdapter) peerSnapshots() ([]plugin.PeerInfo, []netip.AddrPort
 			ConnectRetry:         s.ConnectRetry,
 			Connect:              s.Connection.Connect,
 			Accept:               s.Connection.Accept,
-			State:                p.State().PluginState(),
+			State:                state.PluginState(),
 			FSMState:             fsmState,
-			StateReason:          plugin.PeerStateReasonNone,
-			AdministrativeDown:   p.AdminDown(),
+			StateReason:          reason,
+			ReasonDetail:         reasonDetail,
+			NextRetry:            nextRetry,
+			AdministrativeDown:   adminDown,
 			ConfiguredFamilies:   p.offeredFamilies(),
 			HasEstablished:       stats.ConnectionsEstablished > 0,
 			InitialReplay:        p.initialReplayToken(),
-			BFDSubState:          p.bfdSubState(),
+			BFDSubState:          bfdSubState,
 			UpdatesReceived:      stats.UpdatesReceived,
 			UpdatesSent:          stats.UpdatesSent,
 			KeepalivesReceived:   stats.KeepalivesReceived,

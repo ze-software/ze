@@ -1,0 +1,141 @@
+// Design: docs/architecture/behavior/peer-lifecycle.md — current state reasons.
+// Related: peer_run.go — owns the session cycles and retry waits.
+
+package reactor
+
+import (
+	"context"
+	"errors"
+	"net"
+	"os"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf8"
+
+	"github.com/ze-software/ze/internal/component/bgp/fsm"
+	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/component/plugin"
+)
+
+// dialErrorDetailBytesMax bounds the OS diagnostic retained per peer.
+const dialErrorDetailBytesMax = 256
+
+type peerDialFailure struct {
+	reason plugin.PeerStateReason
+	detail string
+	at     time.Time
+}
+
+type peerRetryWait struct {
+	deadline time.Time
+	prefix   *prefixLimitError // Only the dedicated prefix-limit reconnect timer carries a cause.
+}
+
+// stateReasonLocked derives the current reason beside the selected session's
+// FSM. The caller MUST hold p.mu and supply state, sub-state and stats read in
+// that hold. A fixed local close can win last-error independently of the
+// NOTIFICATION selected here.
+func (p *Peer) stateReasonLocked(state PeerState, sessionState fsm.State, bfdSubState string, stats *PeerStats) (plugin.PeerStateReason, string, time.Time) {
+	if p.adminDown.Load() {
+		return plugin.PeerStateReasonOperatorShutdown, p.shutdownMessage, time.Time{}
+	}
+	if hold := p.prefixHold.Load(); hold != nil {
+		return plugin.PeerStateReasonPrefixLimit, hold.Family, time.Time{}
+	}
+	if sessionState == fsm.StateEstablished {
+		return plugin.PeerStateReasonNone, "", time.Time{}
+	}
+	retry := p.retryWait.deadline
+	if !retry.IsZero() && retry.Before(p.clock.Now()) {
+		retry = time.Time{}
+	}
+	if prefix := p.retryWait.prefix; prefix != nil {
+		return plugin.PeerStateReasonPrefixLimit, prefix.Family, retry
+	}
+	if bfdSubState != "" {
+		// The reason applies to pending BFD during the OPEN exchange.
+		//exhaustive:ignore
+		switch sessionState {
+		case fsm.StateOpenSent, fsm.StateOpenConfirm:
+			return plugin.PeerStateReasonBFDWait, bfdSubState, retry
+		}
+	}
+	if !stats.LastNotifTime.Before(p.dialFailure.at) {
+		notification := message.Notification{
+			ErrorCode:    message.NotifyErrorCode(stats.LastNotifCode),
+			ErrorSubcode: stats.LastNotifSubcode,
+		}
+		switch stats.LastNotifDirection {
+		case plugin.NotifReceived:
+			return plugin.PeerStateReasonNotificationReceived, notification.String(), retry
+		case plugin.NotifSent:
+			return plugin.PeerStateReasonNotificationSent, notification.String(), retry
+		case plugin.NotifSendFailed:
+			return plugin.PeerStateReasonNotificationSent, notification.String() + " (not sent)", retry
+		case plugin.NotifNone:
+			// No NOTIFICATION exists for this peer yet.
+		}
+	}
+	if !p.dialFailure.at.IsZero() {
+		return p.dialFailure.reason, p.dialFailure.detail, retry
+	}
+	if state == PeerStatePassive && sessionState == fsm.StateActive && p.settings.Connection.IsPassive() {
+		// Active can also hold an accepted TCP socket during DelayOpen.
+		if p.session.transport.Load() == nil {
+			return plugin.PeerStateReasonPassiveWait, "", retry
+		}
+	}
+	return plugin.PeerStateReasonNone, "", retry
+}
+
+// recordDialFailure retains only errors from the selected session's outbound
+// TCP dial. The caller keeps the original error for its own return path.
+func (p *Peer) recordDialFailure(session *Session, err error) {
+	detail := err.Error()
+	if len(detail) > dialErrorDetailBytesMax {
+		cut := dialErrorDetailBytesMax
+		for cut > 0 && !utf8.RuneStart(detail[cut]) {
+			cut--
+		}
+		detail = strings.Clone(detail[:cut])
+	}
+	reason := classifyDialError(err)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.session != session {
+		return
+	}
+	p.dialFailure = peerDialFailure{reason: reason, detail: detail, at: p.clock.Now()}
+}
+
+func classifyDialError(err error) plugin.PeerStateReason {
+	switch {
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return plugin.PeerStateReasonConnectRefused
+	case errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH):
+		return plugin.PeerStateReasonConnectUnreachable
+	case errors.Is(err, syscall.ETIMEDOUT), errors.Is(err, context.DeadlineExceeded), errors.Is(err, os.ErrDeadlineExceeded):
+		return plugin.PeerStateReasonConnectTimeout
+	}
+	if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
+		return plugin.PeerStateReasonConnectTimeout
+	}
+	return plugin.PeerStateReasonConnectFailed
+}
+
+// startRetryWait records the deadline for the exact duration passed to the
+// timer. The run loop MUST call clearRetryWait on every exit from the wait.
+func (p *Peer) startRetryWait(wait time.Duration, prefix *prefixLimitError) <-chan time.Time {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.retryWait = peerRetryWait{deadline: p.clock.Now().Add(wait), prefix: prefix}
+	return p.clock.After(wait)
+}
+
+// clearRetryWait retires the wait before the run loop attempts another cycle.
+func (p *Peer) clearRetryWait() {
+	p.mu.Lock()
+	p.retryWait = peerRetryWait{}
+	p.mu.Unlock()
+}

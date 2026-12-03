@@ -86,6 +86,33 @@ The peer state transitions are driven from `peer_run.go`:
 <!-- source: internal/component/bgp/reactor/peer_run.go — fsm.SetCallback closure -->
 <!-- source: internal/component/bgp/reactor/peer_run.go — cleanup -->
 
+### Current state reason
+
+The peer command snapshot chooses `state-reason` in this order. A session
+that reaches Established reports `none` and clears its previous dial error.
+
+| Reason | When it appears | `reason-detail` |
+|--------|-----------------|-----------------|
+| `operator-shutdown` | An administrative hold is active. | The exact message supplied with the hold, if one was supplied. |
+| `prefix-limit` | A family has exceeded its maximum and the peer is held or waiting on that family's reconnect timer. | The family, such as `ipv4/unicast`. |
+| `bfd-wait` | A session in OpenSent or OpenConfirm is waiting on a BFD sub-state. | The BFD sub-state name. |
+| `notification-received` or `notification-sent` | The peer has a NOTIFICATION record at least as recent as its last dial failure. | The recorded code and subcode names, with ` (not sent)` if the write failed. |
+| `connect-refused`, `connect-timeout`, `connect-unreachable` or `connect-failed` | The outbound TCP dial failed. | The OS error, limited to 256 bytes. |
+| `passive-wait` | The passive session is Active and waiting for the remote peer to connect. | |
+| `none` | No current reason applies. | |
+
+<!-- source: internal/component/bgp/reactor/peer_reason.go -- stateReasonLocked, recordDialFailure, classifyDialError -->
+<!-- source: internal/component/bgp/reactor/peer_run.go -- runOnce -->
+
+`next-retry` appears while an ordinary backoff or a prefix-limit reconnect
+timer is pending. It is cleared when the wait ends. An administrative hold
+or an indefinite prefix-limit hold has no retry deadline. The summary
+`last-error` still describes the latest NOTIFICATION or fixed local close.
+It can report a local close while `reason-detail` describes the selected
+NOTIFICATION.
+<!-- source: internal/component/bgp/reactor/peer_reason.go -- stateReasonLocked, startRetryWait, clearRetryWait -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- lastErrorString -->
+
 ## Entry points
 
 | API | Purpose |

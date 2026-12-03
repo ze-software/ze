@@ -290,9 +290,14 @@ session {
 
 `reconnect` with no value means `timer` when `idle-timeout` is above zero, and
 `never` when it is zero. With neither setting configured, the peer stays down
-after a teardown. The peer commands report `state: idle` and
-`peer-state: idle-hold` until an operator restarts it. `ze show warnings`
-carries the prefix-hold warning for the whole hold.
+after a teardown. The peer commands report `state: idle`,
+`peer-state: idle-hold`, and `state-reason: prefix-limit` until an operator
+restarts it. `reason-detail` names the family, such as `ipv4/unicast`. A peer
+waiting on a prefix reconnect timer reports the same reason and includes
+`next-retry`. `ze show warnings` carries the prefix-hold warning for the
+whole hold.
+<!-- source: internal/component/bgp/reactor/peer_run.go -- holdDownAfterPrefixTeardown, run -->
+<!-- source: internal/component/bgp/reactor/peer_reason.go -- stateReasonLocked -->
 
 Both reconnect waits forget their history after a stable session. Ze waits 5 seconds before it redials a peer whose session failed, and doubles the wait after each new failure, up to 60 seconds. A `timer` wait doubles the same way, up to one hour. When a session stayed established for at least 60 seconds before it ended, the next wait starts again from 5 seconds, and the `timer` wait from `idle-timeout`. A session that ends sooner keeps the longer wait, so a peer that flaps is still slowed down. A teardown you request and an inbound connection from the peer still redial at once.
 
@@ -413,6 +418,13 @@ Check that:
 3. Prefix counts remain below the configured limits.
 4. Capabilities such as ADD-PATH, Graceful Restart, and BGP Role were negotiated rather than merely configured locally.
 5. `show warnings` and `show errors` are clean.
+
+If the session is down, run `show bgp peer transit-a detail | json` and read
+`state-reason`. For example, `connect-refused` includes the socket error and
+the deadline while Ze waits to retry. `operator-shutdown` includes the
+message supplied when the hold began, when one was supplied.
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleBgpPeerDetail -->
+<!-- source: internal/component/bgp/reactor/peer_reason.go -- stateReasonLocked -->
 
 If the daemon reports `doctor-bgp-peers-not-started` in `show doctor`, read
 the configured family, the peer list and the editor command in the finding.

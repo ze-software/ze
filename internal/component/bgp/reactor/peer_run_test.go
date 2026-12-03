@@ -11,8 +11,12 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bfd/api"
 	"github.com/ze-software/ze/internal/component/bfd/packet"
@@ -31,6 +35,100 @@ import (
 	"github.com/ze-software/ze/internal/exabgp/bridge"
 	"github.com/ze-software/ze/internal/test/sim"
 )
+
+// VALIDATES: The retry deadline describes the actual wait, disappears when
+// the wait ends or is canceled, and establishment discards the earlier dial error.
+func TestBackoffDeadlineStoredAndCleared(t *testing.T) {
+	for _, transition := range []string{"timer", "cancellation"} {
+		t.Run(transition, func(t *testing.T) {
+			settings := lowLiveSettings("192.0.2.1", 65000, 65001)
+			settings.Connection = ConnectionActive
+			peer := NewPeer(settings)
+			adapter := peerReasonAdapter(peer)
+			clk := newBackoffClock()
+			peer.SetClock(clk)
+			local, remote := net.Pipe()
+			wire := &lowLivePeer{peer: peer, remote: remote, stopped: make(chan struct{})}
+			wire.startCapture(t)
+			t.Cleanup(func() {
+				_ = remote.Close()
+				_ = local.Close()
+				<-wire.stopped
+			})
+			attempts := 0
+			peer.SetDialer(reasonDialer(func(ctx context.Context) (net.Conn, error) {
+				attempts++
+				switch attempts {
+				case 1:
+					return nil, syscall.ECONNREFUSED
+				case 2:
+					return local, nil
+				default:
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
+			}))
+			stop := startAndStop(t, peer)
+			t.Cleanup(stop)
+
+			wait := clk.awaitWait(t)
+			info := onlyPeerReason(t, adapter)
+			assert.Equal(t, fsm.StateIdle, info.FSMState)
+			assert.Equal(t, plugin.PeerStateReasonConnectRefused, info.StateReason)
+			assert.Equal(t, clk.Now().Add(wait), info.NextRetry)
+
+			if transition == "cancellation" {
+				stop()
+				assert.True(t, onlyPeerReason(t, adapter).NextRetry.IsZero())
+				return
+			}
+			clk.advance(wait)
+			clk.release()
+			lowEventually(t, func() bool { return peer.SessionState() == fsm.StateOpenSent }, "next attempt sent OPEN")
+			info = onlyPeerReason(t, adapter)
+			assert.True(t, info.NextRetry.IsZero())
+			assert.Equal(t, plugin.PeerStateReasonConnectRefused, info.StateReason)
+
+			open := &message.Open{Version: 4, MyAS: 65001, HoldTime: 90, BGPIdentifier: 0xc0000201}
+			wire.send(t, message.PackTo(open, nil))
+			wire.send(t, message.PackTo(message.NewKeepalive(), nil))
+			lowEventually(t, func() bool { return peer.State() == PeerStateEstablished }, "peer established")
+			info = onlyPeerReason(t, adapter)
+			assert.Equal(t, fsm.StateEstablished, info.FSMState)
+			assert.Equal(t, plugin.PeerStateReasonNone, info.StateReason)
+			assert.True(t, info.NextRetry.IsZero())
+			peer.mu.RLock()
+			dialFailure := peer.dialFailure
+			peer.mu.RUnlock()
+			assert.True(t, dialFailure.at.IsZero(), "the earlier attempt's failure was discarded")
+			require.Empty(t, dialFailure.detail)
+		})
+	}
+}
+
+// VALIDATES: When an actual prefix-limit teardown enters the family's retry
+// timer, the native peer snapshot reports that family and the same deadline.
+func TestPrefixLimitRetryDeadline(t *testing.T) {
+	neighbor, clk := startBackoffNeighbor(t, time.Minute, backoffPrefixTimer)
+	adapter := peerReasonAdapter(neighbor.peer)
+	conn := neighbor.accept(t)
+	backoffEstablish(t, neighbor, clk, conn)
+	backoffPrefixOverflow(t, conn)
+	require.Equal(t, backoffPrefixIdle, clk.awaitWait(t))
+
+	info := onlyPeerReason(t, adapter)
+	assert.Equal(t, fsm.StateIdle, info.FSMState)
+	assert.Equal(t, plugin.PeerStateReasonPrefixLimit, info.StateReason)
+	assert.Equal(t, "ipv4/unicast", info.ReasonDetail)
+	assert.Equal(t, clk.Now().Add(backoffPrefixIdle), info.NextRetry)
+
+	clk.advance(backoffPrefixIdle)
+	clk.release()
+	neighbor.accept(t)
+	info = onlyPeerReason(t, adapter)
+	assert.NotEqual(t, plugin.PeerStateReasonPrefixLimit, info.StateReason)
+	assert.True(t, info.NextRetry.IsZero())
+}
 
 // downOrderReceiver wraps the reactor's receiver. For the held source it
 // blocks each batch until release closes, then publishes it and counts the

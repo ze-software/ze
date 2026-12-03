@@ -1,0 +1,63 @@
+# Test: does a peer held down by a real prefix-limit teardown report which
+# family triggered the hold? A unit test cannot prove an UPDATE drives the
+# run loop and the resulting hold reaches the native summary command.
+# VALIDATES: spec-bgp-peer-state-fsm-and-reason AC-6 via `show bgp`.
+
+# Use prefix-teardown-holds-peer-down.ci's peer stimulus: two IPv4 routes
+# against a maximum of one, with the resulting Cease verified on the wire.
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=20s
+option=asn:value=65001
+option=update:value=send-route:prefix=10.0.0.0/24:next-hop=10.0.0.1
+option=update:value=send-route:prefix=10.0.1.0/24:next-hop=10.0.0.1
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001C03060100010100000001
+EOF_PEER
+
+stdin=config:terminator=EOF_CONFIG
+bus {
+	endpoint engine-steps {
+		external {
+			run "le mock engine-steps ./engine-steps.json";
+		}
+		encoding json;
+	}
+}
+
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 10.0.0.1
+			family {
+				ipv4/unicast {
+					prefix { maximum 1; reconnect never; }
+				}
+			}
+		}
+	}
+}
+EOF_CONFIG
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze -:stdin=config:timeout=25s
+
+command=show bgp
+expect=output:json=peers.0.state-reason=prefix-limit:timeout=12s
+expect=output:json=peers.0.address=127.0.0.1
+expect=output:json=peers.0.state=idle
+expect=output:json=peers.0.peer-state=idle-hold
+expect=output:json=peers.0.reason-detail=ipv4/unicast
+# Check omission only after the peer row has been positively matched.
+expect=output:absent="next-retry"
+expect=exit:code=0
+expect=stderr:contains=engine-steps: all steps passed
+reject=stderr:pattern=ZE-OBSERVER-FAIL

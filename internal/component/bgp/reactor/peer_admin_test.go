@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 )
 
@@ -153,4 +154,39 @@ func TestAdminShutdownChangeFollowsPresenceOnly(t *testing.T) {
 	require.NoError(t, peer.Disable(""))
 	peer.applyAdminShutdownChange(AdminShutdown{Held: true}, AdminShutdown{})
 	assert.False(t, peer.AdminDown(), "a commit removing the container releases the peer")
+}
+
+// VALIDATES: A shutdown reason carries the message supplied when the hold
+// began, and release clears it before any new connection attempt.
+func TestAdminShutdownReasonCarriesActiveHoldMessage(t *testing.T) {
+	settings := NewPeerSettings(mustParseAddr("192.0.2.8"), 65000, 65001, 0x01010101)
+	startup := AdminShutdown{Held: true, Message: "startup maintenance"}
+	settings.AdminShutdown = startup
+	peer := NewPeer(settings)
+	adapter := peerReasonAdapter(peer)
+	check := func(reason plugin.PeerStateReason, message string) {
+		t.Helper()
+		info := onlyPeerReason(t, adapter)
+		assert.Equal(t, reason, info.StateReason)
+		assert.Equal(t, message, info.ReasonDetail)
+		assert.True(t, info.NextRetry.IsZero())
+	}
+	check(plugin.PeerStateReasonOperatorShutdown, startup.Message)
+	peer.Enable()
+	check(plugin.PeerStateReasonNone, "")
+
+	reload := AdminShutdown{Held: true, Message: "line card replacement"}
+	peer.applyAdminShutdownChange(AdminShutdown{}, reload)
+	check(plugin.PeerStateReasonOperatorShutdown, reload.Message)
+	peer.applyAdminShutdownChange(reload, startup)
+	check(plugin.PeerStateReasonOperatorShutdown, reload.Message)
+	peer.applyAdminShutdownChange(startup, AdminShutdown{})
+	check(plugin.PeerStateReasonNone, "")
+
+	const runtimeMessage = " drain overnight "
+	require.NoError(t, peer.Disable(runtimeMessage))
+	check(plugin.PeerStateReasonOperatorShutdown, runtimeMessage)
+	peer.Enable()
+	require.NoError(t, peer.Disable(""))
+	check(plugin.PeerStateReasonOperatorShutdown, "")
 }

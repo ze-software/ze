@@ -913,6 +913,9 @@ type Session struct {
 	// Set by Peer in runOnce() for Prometheus notification counter.
 	onNotifRecv func(code, subcode uint8)
 
+	// onDialFailure reports a failed outbound TCP dial before session setup.
+	onDialFailure func(error)
+
 	// onOpenSent is called after an OPEN message is sent.
 	onOpenSent func()
 

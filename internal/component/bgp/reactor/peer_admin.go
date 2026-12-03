@@ -38,6 +38,7 @@ type AdminShutdown struct {
 // Safe for concurrent use.
 func (p *Peer) Disable(shutdownMsg string) error {
 	p.mu.Lock()
+	p.shutdownMessage = shutdownMsg
 	p.adminDown.Store(true)
 	session := p.session
 	p.mu.Unlock()
@@ -57,7 +58,10 @@ func (p *Peer) Disable(shutdownMsg string) error {
 // Enable releases an administrative hold, so the peer connects straight away.
 // Enabling a peer that is not held changes nothing. Safe for concurrent use.
 func (p *Peer) Enable() {
+	p.mu.Lock()
+	p.shutdownMessage = ""
 	p.adminDown.Store(false)
+	p.mu.Unlock()
 	p.wakeAdmin()
 }
 

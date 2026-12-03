@@ -58,6 +58,9 @@ func (s *Session) Connect(ctx context.Context) error {
 
 	conn, err := s.dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
+		if s.onDialFailure != nil && ctx.Err() == nil {
+			s.onDialFailure(err)
+		}
 		s.logFSMEvent(fsm.EventTCPConnectionFails)
 		return fmt.Errorf("connect to %s: %w", addr, err)
 	}

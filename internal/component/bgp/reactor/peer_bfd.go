@@ -192,10 +192,9 @@ func (p *Peer) bfdSessionState() (api.State, time.Time, bool) {
 // It answers the empty string where there is nothing to show, which is every
 // peer that is not waiting for BFD, so a display renders the sub-state only
 // where one exists rather than printing NONE against every peer in the table.
+// The caller MUST hold p.mu to sample the same session as the peer state.
 func (p *Peer) bfdSubState() string {
-	p.mu.RLock()
 	session := p.session
-	p.mu.RUnlock()
 	if session == nil {
 		return ""
 	}

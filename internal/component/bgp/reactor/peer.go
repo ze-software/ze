@@ -484,6 +484,8 @@ type Peer struct {
 	// reads it in the p.mu hold that publishes a session, and Disable writes it
 	// in a p.mu hold, so a session can never start unseen by a Disable.
 	adminDown atomic.Bool
+	// shutdownMessage belongs to the current administrative hold, under p.mu.
+	shutdownMessage string
 	// adminWake carries one token to the run loop when adminDown changes.
 	adminWake chan struct{}
 
@@ -491,6 +493,9 @@ type Peer struct {
 	// publishes it for doctor during the wait in holdDownAfterPrefixTeardown.
 	// The report bus serves prefix warnings to show warnings and the login banner.
 	prefixHold atomic.Pointer[prefixLimitError]
+	// The peer run loop publishes these facts under p.mu for command snapshots.
+	dialFailure peerDialFailure
+	retryWait   peerRetryWait
 
 	// notificationExchanged is set true by incrNotificationSent / incrNotificationReceived
 	// when a NOTIFICATION is sent or received during the current session lifecycle.
@@ -839,6 +844,9 @@ func NewPeer(settings *PeerSettings) *Peer {
 	p.advanceSourcePolicyEpoch()
 
 	p.adminDown.Store(settings.AdminShutdown.Held)
+	if settings.AdminShutdown.Held {
+		p.shutdownMessage = settings.AdminShutdown.Message
+	}
 	p.resolvedPeerAS.Store(settings.PeerAS)
 
 	// A dynamic peer's template pair is captured here, before the peer starts,

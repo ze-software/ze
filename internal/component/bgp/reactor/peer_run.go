@@ -159,11 +159,14 @@ func (p *Peer) run() {
 						"teardown_count", p.prefixTeardownCount,
 					)
 					p.setState(PeerStateConnecting)
+					waitDone := p.startRetryWait(plan.Delay, plan.Cause)
 					select {
 					case <-p.ctx.Done():
+						p.clearRetryWait()
 						return
-					case <-p.clock.After(plan.Delay):
+					case <-waitDone:
 					}
+					p.clearRetryWait()
 					continue
 				case PrefixReconnectBackoff, PrefixReconnectUnset:
 					// The operator asked for the usual backoff, which is the
@@ -193,15 +196,19 @@ func (p *Peer) run() {
 				"wait", wait,
 			)
 
+			waitDone := p.startRetryWait(wait, nil)
 			select {
 			case <-p.ctx.Done():
+				p.clearRetryWait()
 				return
-			case <-p.clock.After(wait):
+			case <-waitDone:
 			case <-p.adminWake:
+				p.clearRetryWait()
 				// Disable during the backoff parks now; Enable retries now.
 				delay = p.reconnectMin
 				continue
 			case <-p.inboundNotify:
+				p.clearRetryWait()
 				// Inbound connection arrived while session was nil.
 				// Restart runOnce immediately without doubling delay.
 				if p.reactor != nil && p.reactor.rmetrics != nil {
@@ -210,6 +217,7 @@ func (p *Peer) run() {
 				delay = p.reconnectMin
 				continue
 			}
+			p.clearRetryWait()
 
 			if p.reactor != nil && p.reactor.rmetrics != nil {
 				p.reactor.rmetrics.peerBackoffSeconds.With(peerLabel).Observe(p.clock.Now().Sub(backoffStart).Seconds())
@@ -370,6 +378,12 @@ func (p *Peer) runOnce() (runErr error) {
 		}
 
 		if to == fsm.StateEstablished {
+			// This connection resolved any previously recorded dial failure.
+			p.mu.Lock()
+			if p.session == session {
+				p.dialFailure = peerDialFailure{}
+			}
+			p.mu.Unlock()
 			// Pre-compute negotiated capabilities for O(1) access during route sending
 			neg := session.Negotiated()
 			p.negotiated.Store(NewNegotiatedCapabilities(neg))
@@ -948,8 +962,14 @@ func prefixReconnectDecision(settings *PeerSettings, err error, count uint32) (p
 // family. Doctor reads the decision for as long as the hold lasts.
 func (p *Peer) holdDownAfterPrefixTeardown(cause *prefixLimitError) {
 	fam := cause.Family
+	p.mu.Lock()
 	p.prefixHold.Store(cause)
-	defer p.prefixHold.Store(nil)
+	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		p.prefixHold.Store(nil)
+		p.mu.Unlock()
+	}()
 	p.setState(PeerStateIdleHold)
 	raisePrefixHold(p.peerAddrLabel(), peerListenOwner(p.settings), fam)
 	peerLogger().Error("prefix limit teardown, peer held down",

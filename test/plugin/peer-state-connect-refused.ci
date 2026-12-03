@@ -1,0 +1,36 @@
+# Test: does a live peer's refused TCP dial reach both native status answers
+# with the OS reason and a future retry deadline? Unit tests cannot prove the
+# dial error travels from the run loop through both command producers.
+# VALIDATES: spec-bgp-peer-state-fsm-and-reason AC-3 via peer list and summary.
+
+stdin=config:terminator=EOF_CONFIG
+bus {
+	endpoint peer-state-connect-refused {
+		external {
+			run "le test fixture plugin/peer-state-connect-refused";
+		}
+		encoding json;
+	}
+}
+
+bgp {
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; port $PORT; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 10.0.0.1
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+		}
+	}
+}
+EOF_CONFIG
+
+# The runner probes and leases $PORT for this case. No test process listens
+# there, and accept=false prevents the daemon from opening a BGP listener.
+cmd=foreground:seq=1:exec=ze -:stdin=config:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=peer-state-connect-refused: list and summary verified
+reject=stderr:pattern=ZE-OBSERVER-FAIL

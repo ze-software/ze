@@ -127,11 +127,9 @@ type peerCounters struct {
 	connectionsDropped     atomic.Uint32
 	lastEstablishedExit    atomic.Int64 // UnixNano; maintained across reconnects.
 
-	// Last notification details (not reset by ClearStats).
-	lastNotifCode      atomic.Uint32 // uint8 stored in uint32
-	lastNotifSubcode   atomic.Uint32
-	lastNotifDirection atomic.Uint32 // plugin.NotifDirection stored in uint32
-	lastNotifTime      atomic.Int64  // UnixNano
+	// One immutable record gives the writers and the command snapshot a
+	// coherent direction, code, subcode and time without shared locks.
+	lastNotification atomic.Pointer[peerNotification]
 
 	// Last close with no NOTIFICATION built (not reset by ClearStats).
 	lastCloseCause     atomic.Uint32 // plugin.CloseCause stored in uint32
@@ -140,6 +138,13 @@ type peerCounters struct {
 	// Activity timestamps.
 	lastReadTime  atomic.Int64 // UnixNano
 	lastWriteTime atomic.Int64 // UnixNano
+}
+
+type peerNotification struct {
+	direction plugin.NotifDirection
+	code      uint8
+	subcode   uint8
+	at        time.Time
 }
 
 // wireMessageCounts counts complete transport frames, regardless of their type.
@@ -166,13 +171,13 @@ func (p *Peer) Stats() PeerStats {
 		ConnectionsEstablished: p.counters.connectionsEstablished.Load(),
 		ConnectionsDropped:     p.counters.connectionsDropped.Load(),
 		ConnectRetryCounter:    p.connectRetryCounter.Load(),
-		LastNotifCode:          uint8(p.counters.lastNotifCode.Load()),
-		LastNotifSubcode:       uint8(p.counters.lastNotifSubcode.Load()),
-		LastNotifDirection:     plugin.NotifDirection(p.counters.lastNotifDirection.Load()),
 		LastCloseCause:         plugin.CloseCause(p.counters.lastCloseCause.Load()),
 	}
-	if ns := p.counters.lastNotifTime.Load(); ns != 0 {
-		stats.LastNotifTime = time.Unix(0, ns)
+	if notification := p.counters.lastNotification.Load(); notification != nil {
+		stats.LastNotifCode = notification.code
+		stats.LastNotifSubcode = notification.subcode
+		stats.LastNotifDirection = notification.direction
+		stats.LastNotifTime = notification.at
 	}
 	if ns := p.counters.lastCloseCauseTime.Load(); ns != 0 {
 		stats.LastCloseCauseTime = time.Unix(0, ns)
@@ -360,10 +365,12 @@ func (p *Peer) recordWriteBudgetClose() {
 }
 
 func (p *Peer) recordNotification(code, subcode uint8, direction plugin.NotifDirection) {
-	p.counters.lastNotifCode.Store(uint32(code))
-	p.counters.lastNotifSubcode.Store(uint32(subcode))
-	p.counters.lastNotifDirection.Store(uint32(direction))
-	p.counters.lastNotifTime.Store(p.clock.Now().UnixNano())
+	p.counters.lastNotification.Store(&peerNotification{
+		direction: direction,
+		code:      code,
+		subcode:   subcode,
+		at:        p.clock.Now(),
+	})
 }
 
 // closingNotification answers the NOTIFICATION that closed this session: the
@@ -371,14 +378,17 @@ func (p *Peer) recordNotification(code, subcode uint8, direction plugin.NotifDir
 // could not send (NotifSendFailed) told the peer nothing, so it answers
 // NotifNone rather than a direction the peer never saw.
 func (p *Peer) closingNotification() plugin.CloseNotification {
-	direction := plugin.NotifDirection(p.counters.lastNotifDirection.Load())
-	if direction != plugin.NotifSent && direction != plugin.NotifReceived {
+	notification := p.counters.lastNotification.Load()
+	if notification == nil {
+		return plugin.CloseNotification{Direction: plugin.NotifNone}
+	}
+	if notification.direction != plugin.NotifSent && notification.direction != plugin.NotifReceived {
 		return plugin.CloseNotification{Direction: plugin.NotifNone}
 	}
 	return plugin.CloseNotification{
-		Direction: direction,
-		Code:      uint8(p.counters.lastNotifCode.Load()),
-		Subcode:   uint8(p.counters.lastNotifSubcode.Load()),
+		Direction: notification.direction,
+		Code:      notification.code,
+		Subcode:   notification.subcode,
 	}
 }
 
