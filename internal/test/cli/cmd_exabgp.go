@@ -736,6 +736,11 @@ func runOneExaBGPTest(ctx context.Context, test *exabgpTestEntry, cli exabgpCLI)
 		rec.Error = err
 		return false, detail
 	}
+	if configs.tempDir != "" {
+		defer func() {
+			_ = os.RemoveAll(configs.tempDir) //nolint:errcheck // best-effort cleanup of per-test temporary config directory after client exits
+		}()
+	}
 	defer stopExaProcess(client)
 	if cli.dut == exabgpDUTExaBGP {
 		go deliverExaBGPDaemonSignals(events.signal, client)
@@ -923,6 +928,11 @@ func runExaBGPClientForeground(test *exabgpTestEntry, port int, zeBinary string)
 	if err != nil {
 		return err
 	}
+	if config.tempDir != "" {
+		defer func() {
+			_ = os.RemoveAll(config.tempDir) //nolint:errcheck // best-effort cleanup of foreground temporary config directory after client exits
+		}()
+	}
 	cmd := exec.CommandContext(context.Background(), zeBinary, "start", config.path) //nolint:gosec // zeBinary is the ze under test, named on this runner's own command line
 	cmd.Dir = filepath.Dir(config.path)
 	leBinary, err := runningLE()
@@ -966,11 +976,13 @@ func startExaBGPClient(
 	}
 	leBinary, err := runningLE()
 	if err != nil {
+		_ = os.RemoveAll(config.tempDir) //nolint:errcheck // best-effort cleanup of temporary config directory on startup failure
 		return nil, exabgpClientConfigs{}, err
 	}
 	client, err := startExaProcess(ctx, "client", zeBinary, filepath.Dir(config.path),
 		[]string{"start", config.path}, exaBGPClientEnv(test, port, zeBinary, leBinary, config.path), nil)
 	if err != nil {
+		_ = os.RemoveAll(config.tempDir) //nolint:errcheck // best-effort cleanup of temporary config directory on startup failure
 		return nil, exabgpClientConfigs{}, err
 	}
 	return client, config, nil
@@ -1115,7 +1127,10 @@ func exaBGPFixtureEnv(environ, settings []string) []string {
 // first, so api-reload.1.conf's two static routes became one and the withdrawal
 // its fixture expects on reload could never happen (ai/rules/principles.md).
 type exabgpClientConfigs struct {
-	path    string
+	path string
+	// tempDir is set only when the runner created a temporary directory for
+	// this test's migrated config; empty for unmigrated ExaBGP DUT configs.
+	tempDir string
 	reloads []string
 }
 
@@ -1152,6 +1167,7 @@ func exaBGPClientConfig(ctx context.Context, test *exabgpTestEntry, zeBinary str
 	// one spends its startup minting them: conf-watchdog, which runs a plugin
 	// over that CA, timed out waiting for a daemon busy doing it.
 	if err := copyConfigDir(paths.ConfigDirFromBinary(zeBinary), directory); err != nil {
+		_ = os.RemoveAll(directory) //nolint:errcheck // best-effort cleanup of temporary config directory on setup failure
 		return exabgpClientConfigs{}, err
 	}
 	// NOT ze.conf. That is the name the blob store adopts as its active config
@@ -1160,9 +1176,10 @@ func exaBGPClientConfig(ctx context.Context, test *exabgpTestEntry, zeBinary str
 	// out waiting for a daemon busy doing it.
 	path := filepath.Join(directory, "migrated.conf")
 	if err := os.WriteFile(path, []byte(native[0]), 0o600); err != nil {
+		_ = os.RemoveAll(directory) //nolint:errcheck // best-effort cleanup of temporary config directory on setup failure
 		return exabgpClientConfigs{}, err
 	}
-	return exabgpClientConfigs{path: path, reloads: native[1:]}, nil
+	return exabgpClientConfigs{path: path, tempDir: directory, reloads: native[1:]}, nil
 }
 
 // absoluteBridgeRun rewrites the ExaBGP bridge's run command to an absolute

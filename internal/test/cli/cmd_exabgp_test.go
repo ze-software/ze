@@ -63,6 +63,94 @@ esac
 	})
 }
 
+// VALIDATES: exaBGPClientConfig resolves a relative TMPDIR into an absolute
+// path inside that directory, and runExaBGPClientForeground removes the
+// per-run ze-exabgp-native-* temporary directory once the client exits.
+// PREVENTS: a relative TMPDIR breaking the child's config lookup after cmd.Dir
+// changes, or leaking per-test temporary directories on disk.
+func TestExaBGPClientConfigRelativeTMPDIRCleanup(t *testing.T) {
+	base := t.TempDir()
+	const relTmp = "reltmp"
+	if err := os.Mkdir(filepath.Join(base, relTmp), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(base)
+	t.Setenv("TMPDIR", relTmp)
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRoot := filepath.Join(cwd, relTmp)
+
+	fixtureDir := t.TempDir()
+	ze := filepath.Join(fixtureDir, "ze")
+	const probe = `#!/bin/sh
+case "$1" in
+    exabgp) printf 'bgp {}\n' ;;
+    start)
+        case "$2" in
+            /*) ;;
+            *)
+                printf 'config path is not absolute: %s\n' "$2" >&2
+                exit 2
+                ;;
+        esac
+        config_dir=$(CDPATH= cd "${2%/*}" && pwd -P) || exit 3
+        actual=$(pwd -P) || exit 4
+        if [ "$actual" != "$config_dir" ]; then
+            printf 'client cwd is %s, want %s\n' "$actual" "$config_dir" >&2
+            exit 5
+        fi
+        test -f "$2"
+        ;;
+    *) exit 6 ;;
+esac
+`
+	if err := os.WriteFile(ze, []byte(probe), 0o700); err != nil { //nolint:gosec // the launch probe is executable test code.
+		t.Fatal(err)
+	}
+	test := &exabgpTestEntry{configs: []string{filepath.Join(fixtureDir, "fixture.conf")}}
+
+	configs, err := exaBGPClientConfig(t.Context(), test, ze)
+	if err != nil {
+		t.Fatalf("exaBGPClientConfig: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = os.RemoveAll(configs.tempDir) //nolint:errcheck // best-effort cleanup on test failure
+	})
+	if !filepath.IsAbs(configs.path) {
+		t.Fatalf("configs.path = %q, want absolute path", configs.path)
+	}
+	if configs.tempDir != filepath.Dir(configs.path) {
+		t.Fatalf("configs.tempDir = %q, want %q", configs.tempDir, filepath.Dir(configs.path))
+	}
+	if filepath.Dir(configs.tempDir) != wantRoot {
+		t.Fatalf("temp dir parent = %q, want %q", filepath.Dir(configs.tempDir), wantRoot)
+	}
+	if !strings.HasPrefix(filepath.Base(configs.tempDir), "ze-exabgp-native-") {
+		t.Fatalf("temp dir name = %q, want ze-exabgp-native-* prefix", filepath.Base(configs.tempDir))
+	}
+	if err := os.RemoveAll(configs.tempDir); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := runExaBGPClientForeground(test, 17900, ze); err != nil {
+		t.Fatalf("runExaBGPClientForeground: %v", err)
+	}
+	entries, err := os.ReadDir(wantRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		names := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		t.Fatalf("leaked temporary directories in %s: %v", wantRoot, names)
+	}
+}
+
 // VALIDATES: the draft switch selects draft cases with their release's configs.
 // PREVENTS: a draft proving another fixture, or running the wrong helper
 // because its release's etc directory was looked up under the draft tree.

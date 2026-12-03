@@ -1,6 +1,7 @@
 package reactor
 
 import (
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -327,7 +328,9 @@ func TestPeerFSMStateGauge(t *testing.T) {
 	require.NotContains(t, response, firstSeries, "removed peer's callback cannot recreate the series")
 	require.Contains(t, response, secondSeries+"1\n", "same address, different port")
 
-	require.NoError(t, r.AddPeer(first))
+	readded := NewPeerSettings(addr, 65000, 65001, 0x01010101)
+	readded.AdminShutdown.Held = true
+	require.NoError(t, r.AddPeer(readded))
 	// A delayed event from the removed peer still carries its old session.
 	// Its physical FSM now says Connect, which the new idle peer must ignore.
 	require.NoError(t, candidate.fsm.Event(fsm.EventManualStart))
@@ -345,6 +348,60 @@ func TestPeerFSMStateGauge(t *testing.T) {
 	r.mu.Unlock()
 	r.completeRemovals(removal)
 	require.NotContains(t, scrapePromMetrics(t, reg), dynamicSeries, "learned peer removal deletes its series")
+}
+
+// VALIDATES: Stopping a started reactor (cleanup) and aborting startup
+// (abortStartup) delete ze_peer_fsm_state series from a shared Prometheus
+// registry and revoke peer gauge references.
+// PREVENTS: Stopped or failed-start reactors leaking stale ze_peer_fsm_state
+// series on a shared registry across reloads or restarts.
+func TestPeerFSMStateGaugeDeletedOnStopAndAbortStartup(t *testing.T) {
+	reg := metrics.NewPrometheusRegistry()
+
+	t.Run("stop deletes series from shared registry", func(t *testing.T) {
+		r := New(&Config{ListenAddr: "127.0.0.1:0", Standalone: true})
+		r.SetMetricsRegistry(reg)
+		settings := NewPeerSettings(netip.MustParseAddr("192.0.2.10"), 65000, 65001, 0x01010101)
+		settings.AdminShutdown.Held = true
+		require.NoError(t, r.AddPeer(settings))
+		require.NoError(t, r.StartWithContext(t.Context()))
+
+		const series = `ze_peer_fsm_state{peer="192.0.2.10:179"} `
+		require.Contains(t, scrapePromMetrics(t, reg), series+"1\n", "started reactor publishes peer series")
+		peer := r.Peers()[0]
+
+		stopAndWait(t, r)
+		require.NotContains(t, scrapePromMetrics(t, reg), series, "cleanup must delete peer FSM state series")
+		peer.mu.RLock()
+		gauge := peer.fsmStateGauge
+		peer.mu.RUnlock()
+		assert.Nil(t, gauge, "cleanup must revoke the peer gauge reference")
+	})
+
+	t.Run("abortStartup deletes series from shared registry", func(t *testing.T) {
+		busy, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
+		require.NoError(t, err)
+		t.Cleanup(func() { busy.Close() }) //nolint:errcheck // test cleanup
+
+		r := New(&Config{ListenAddr: busy.Addr().String(), Standalone: true})
+		r.SetMetricsRegistry(reg)
+		settings := NewPeerSettings(netip.MustParseAddr("192.0.2.11"), 65000, 65001, 0x01010101)
+		settings.AdminShutdown.Held = true
+		require.NoError(t, r.AddPeer(settings))
+
+		// StartWithContext binds peer FSM gauges before binding the global
+		// listener; the occupied address forces abortStartup.
+		require.Error(t, r.StartWithContext(t.Context()))
+		require.NotNil(t, r.rmetrics, "startup must have initialized metrics before aborting")
+
+		const series = `ze_peer_fsm_state{peer="192.0.2.11:179"} `
+		require.NotContains(t, scrapePromMetrics(t, reg), series, "abortStartup must delete peer FSM state series")
+		peer := r.Peers()[0]
+		peer.mu.RLock()
+		gauge := peer.fsmStateGauge
+		peer.mu.RUnlock()
+		assert.Nil(t, gauge, "abortStartup must revoke the peer gauge reference")
+	})
 }
 
 // TestUpdatePeriodicMetrics_SetsOverflowGauges verifies that updatePeriodicMetrics
@@ -564,6 +621,7 @@ func TestMetricNames_MatchRegistration(t *testing.T) {
 	expectedGaugeVecs := []string{
 		"ze_info",
 		"ze_peer_state",
+		"ze_peer_fsm_state",
 		"ze_bgp_overflow_items",
 		"ze_bgp_overflow_ratio",
 		"ze_peer_session_duration_seconds",

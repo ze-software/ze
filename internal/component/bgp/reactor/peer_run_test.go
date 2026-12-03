@@ -37,7 +37,8 @@ import (
 )
 
 // VALIDATES: The retry deadline describes the actual wait, disappears when
-// the wait ends or is canceled, and establishment discards the earlier dial error.
+// the wait ends or is canceled, and TCP connection or establishment discards
+// the earlier dial error.
 func TestBackoffDeadlineStoredAndCleared(t *testing.T) {
 	for _, transition := range []string{"timer", "cancellation"} {
 		t.Run(transition, func(t *testing.T) {
@@ -87,7 +88,7 @@ func TestBackoffDeadlineStoredAndCleared(t *testing.T) {
 			lowEventually(t, func() bool { return peer.SessionState() == fsm.StateOpenSent }, "next attempt sent OPEN")
 			info = onlyPeerReason(t, adapter)
 			assert.True(t, info.NextRetry.IsZero())
-			assert.Equal(t, plugin.PeerStateReasonConnectRefused, info.StateReason)
+			assert.Equal(t, plugin.PeerStateReasonNone, info.StateReason)
 
 			open := &message.Open{Version: 4, MyAS: 65001, HoldTime: 90, BGPIdentifier: 0xc0000201}
 			wire.send(t, message.PackTo(open, nil))
@@ -128,6 +129,65 @@ func TestPrefixLimitRetryDeadline(t *testing.T) {
 	info = onlyPeerReason(t, adapter)
 	assert.NotEqual(t, plugin.PeerStateReasonPrefixLimit, info.StateReason)
 	assert.True(t, info.NextRetry.IsZero())
+}
+
+// VALIDATES: Disable interrupts a PrefixReconnectTimer wait and parks the peer
+// in idle-hold with operator-shutdown and no next-retry, while a no-op Enable
+// leaves the prefix-limit timer running.
+// PREVENTS: An operator shutdown being delayed until the prefix-limit timer
+// expires, or a no-op Enable cutting short the prefix-limit reconnect wait.
+func TestPrefixLimitReconnectTimerHonorsAdminDisable(t *testing.T) {
+	const (
+		prefixFamily = "ipv4/unicast"
+		prefixIdle   = 10 * time.Minute
+	)
+	neighbor, clk := startBackoffNeighbor(t, time.Minute, func(settings *PeerSettings) {
+		backoffPrefixTimer(settings)
+		settings.PrefixIdleTimeout[prefixFamily] = uint16(prefixIdle / time.Second)
+	})
+	adapter := peerReasonAdapter(neighbor.peer)
+	conn := neighbor.accept(t)
+	backoffEstablish(t, neighbor, clk, conn)
+	backoffPrefixOverflow(t, conn)
+	require.Equal(t, prefixIdle, clk.awaitWait(t))
+
+	deadline := clk.Now().Add(prefixIdle)
+	info := onlyPeerReason(t, adapter)
+	assert.Equal(t, plugin.PeerStateConnecting, info.State)
+	assert.Equal(t, plugin.PeerStateReasonPrefixLimit, info.StateReason)
+	assert.Equal(t, prefixFamily, info.ReasonDetail)
+	assert.Equal(t, deadline, info.NextRetry)
+
+	// A no-op Enable while not disabled wakes adminWake without ending the wait.
+	neighbor.peer.Enable()
+	require.Eventually(t, func() bool {
+		return len(neighbor.peer.adminWake) == 0
+	}, 2*time.Second, time.Millisecond, "run loop must consume the no-op admin wake")
+	info = onlyPeerReason(t, adapter)
+	assert.Equal(t, plugin.PeerStateConnecting, info.State)
+	assert.Equal(t, fsm.StateIdle, info.FSMState)
+	assert.Equal(t, plugin.PeerStateReasonPrefixLimit, info.StateReason)
+	assert.Equal(t, prefixFamily, info.ReasonDetail)
+	assert.Equal(t, deadline, info.NextRetry)
+	clk.requireNoWait(t, "Enable must not cut short the prefix-limit reconnect timer")
+
+	// Disable during the wait exits immediately, clears retryWait and parks in idle-hold.
+	const reason = "maintenance"
+	require.NoError(t, neighbor.peer.Disable(reason))
+	require.Eventually(t, func() bool {
+		return neighbor.peer.State() == PeerStateIdleHold
+	}, 2*time.Second, time.Millisecond, "Disable during prefix-limit wait must park in idle-hold")
+	info = onlyPeerReason(t, adapter)
+	assert.Equal(t, plugin.PeerStateIdleHold, info.State)
+	assert.Equal(t, fsm.StateIdle, info.FSMState)
+	assert.Equal(t, plugin.PeerStateReasonOperatorShutdown, info.StateReason)
+	assert.Equal(t, reason, info.ReasonDetail)
+	assert.True(t, info.NextRetry.IsZero())
+	neighbor.peer.mu.RLock()
+	retryWait := neighbor.peer.retryWait
+	neighbor.peer.mu.RUnlock()
+	assert.True(t, retryWait.deadline.IsZero(), "retry deadline must be cleared on Disable")
+	assert.Nil(t, retryWait.prefix, "prefix retry cause must be cleared on Disable")
 }
 
 // downOrderReceiver wraps the reactor's receiver. For the held source it

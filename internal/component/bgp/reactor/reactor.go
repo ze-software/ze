@@ -1939,6 +1939,11 @@ func (r *Reactor) abortStartup() {
 	for _, peer := range r.peers {
 		discardInbound(peer.takeUnstartedInbound())
 	}
+	if r.rmetrics != nil {
+		for key, peer := range r.peers {
+			r.rmetrics.deletePeerFSMStateGauge(key, peer)
+		}
+	}
 	r.recentUpdates.Stop()
 	if r.cancel != nil {
 		r.cancel()
@@ -2522,6 +2527,11 @@ func (r *Reactor) cleanup() {
 	waitCancel()
 
 	// Phase 3: Cleanup remaining resources.
+	if r.rmetrics != nil {
+		for key, peer := range r.peers {
+			r.rmetrics.deletePeerFSMStateGauge(key, peer)
+		}
+	}
 	r.recentUpdates.Stop()
 
 	r.running = false

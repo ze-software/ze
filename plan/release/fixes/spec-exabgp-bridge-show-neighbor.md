@@ -8,7 +8,7 @@
 | Subsystem | bgp |
 | Release reason | Migrated ExaBGP scripts cannot inspect their BGP peers through the bridge. The wrapper refuses the existing process API command. |
 | RFC gaps | - |
-| Depends | `spec-bgp-peer-state-fsm-and-reason.md` |
+| Depends | - |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-12-03 |
@@ -35,7 +35,7 @@ to the peers and fields exposed to the requesting script.
   → Constraint: API detection is per script and has levels 4 and 6. Command replies use the command's format rules. The event encoder alone cannot select the reply format.
 - [ ] [API commands](../../../docs/architecture/api/commands.md), “Peer Commands”
   → Constraint: the external endpoint obtains its structured result through the command dispatcher. Keep ExaBGP formatting outside the Ze command and its API clients.
-- [ ] [BGP peer state and reason](spec-bgp-peer-state-fsm-and-reason.md), requirement E-6
+- [ ] [Peer lifecycle and current state reasons](../../../docs/architecture/behavior/peer-lifecycle.md) (`spec-bgp-peer-state-fsm-and-reason`, closed)
   → Decision: render the agreed FSM state and operator-shutdown mapping from the producer's fields.
 
 ## Current Behavior

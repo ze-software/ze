@@ -2,6 +2,8 @@ package lg
 
 import (
 	"testing"
+
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 )
 
 // every test here used to reach its function through a cloned
@@ -33,6 +35,43 @@ func TestStateClass(t *testing.T) {
 		t.Run("state_"+tt.state, func(t *testing.T) {
 			if got := stateClass(tt.state); got != tt.want {
 				t.Errorf("stateClass(%q) = %q, want %q", tt.state, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestStateClassCoversEveryFSMState(t *testing.T) {
+	// VALIDATES: stateClass maps every RFC 4271 state from fsmstate via
+	// LowerString and maps Ze lifecycle labels outside that set to
+	// state-unknown.
+	// PREVENTS: an FSM state falling through to state-unknown or a Ze
+	// lifecycle label rendering as an FSM up/down state.
+	fsmStates := []struct {
+		state fsmstate.State
+		want  string
+	}{
+		{fsmstate.Idle, "state-down"},
+		{fsmstate.Connect, "state-down"},
+		{fsmstate.Active, "state-down"},
+		{fsmstate.OpenSent, "state-down"},
+		{fsmstate.OpenConfirm, "state-down"},
+		{fsmstate.Established, "state-up"},
+	}
+
+	for _, tt := range fsmStates {
+		name := tt.state.LowerString()
+		t.Run("fsm_"+name, func(t *testing.T) {
+			if got := stateClass(name); got != tt.want {
+				t.Errorf("stateClass(%q) = %q, want %q", name, got, tt.want)
+			}
+		})
+	}
+
+	lifecycleStates := []string{"stopped", "connecting", "passive", "idle-hold"}
+	for _, label := range lifecycleStates {
+		t.Run("lifecycle_"+label, func(t *testing.T) {
+			if got := stateClass(label); got != "state-unknown" {
+				t.Errorf("stateClass(%q) = %q, want %q", label, got, "state-unknown")
 			}
 		})
 	}

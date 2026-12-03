@@ -54,10 +54,10 @@ func (p *Peer) stateReasonLocked(state PeerState, sessionState fsm.State, bfdSub
 		return plugin.PeerStateReasonPrefixLimit, prefix.Family, retry
 	}
 	if bfdSubState != "" {
-		// The reason applies to pending BFD during the OPEN exchange.
+		// The reason applies to pending BFD during DelayOpen or the OPEN exchange.
 		//exhaustive:ignore
 		switch sessionState {
-		case fsm.StateOpenSent, fsm.StateOpenConfirm:
+		case fsm.StateConnect, fsm.StateActive, fsm.StateOpenSent, fsm.StateOpenConfirm:
 			return plugin.PeerStateReasonBFDWait, bfdSubState, retry
 		}
 	}
@@ -77,16 +77,35 @@ func (p *Peer) stateReasonLocked(state PeerState, sessionState fsm.State, bfdSub
 			// No NOTIFICATION exists for this peer yet.
 		}
 	}
-	if !p.dialFailure.at.IsZero() {
+	if !p.dialFailure.at.IsZero() && !p.sessionTransportConnectedLocked() {
 		return p.dialFailure.reason, p.dialFailure.detail, retry
 	}
 	if state == PeerStatePassive && sessionState == fsm.StateActive && p.settings.Connection.IsPassive() {
 		// Active can also hold an accepted TCP socket during DelayOpen.
-		if p.session.transport.Load() == nil {
+		if p.session != nil && p.session.transport.Load() == nil {
 			return plugin.PeerStateReasonPassiveWait, "", retry
 		}
 	}
 	return plugin.PeerStateReasonNone, "", retry
+}
+
+// sessionTransportConnectedLocked reports whether the selected session already
+// holds a live TCP transport. The caller MUST hold p.mu.
+func (p *Peer) sessionTransportConnectedLocked() bool {
+	if p.session == nil {
+		return false
+	}
+	return p.session.transport.Load() != nil
+}
+
+// clearDialFailure discards any stored dial error once the selected session
+// connects over TCP or reaches Established.
+func (p *Peer) clearDialFailure(session *Session) {
+	p.mu.Lock()
+	if p.session == session {
+		p.dialFailure = peerDialFailure{}
+	}
+	p.mu.Unlock()
 }
 
 // recordDialFailure retains only errors from the selected session's outbound

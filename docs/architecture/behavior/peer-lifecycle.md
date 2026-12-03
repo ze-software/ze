@@ -89,19 +89,20 @@ The peer state transitions are driven from `peer_run.go`:
 ### Current state reason
 
 The peer command snapshot chooses `state-reason` in this order. A session
-that reaches Established reports `none` and clears its previous dial error.
+that connects over TCP, reaches Established, or is enabled clears its previous
+dial error; an Established session reports `none`.
 
 | Reason | When it appears | `reason-detail` |
 |--------|-----------------|-----------------|
 | `operator-shutdown` | An administrative hold is active. | The exact message supplied with the hold, if one was supplied. |
 | `prefix-limit` | A family has exceeded its maximum and the peer is held or waiting on that family's reconnect timer. | The family, such as `ipv4/unicast`. |
-| `bfd-wait` | A session in OpenSent or OpenConfirm is waiting on a BFD sub-state. | The BFD sub-state name. |
+| `bfd-wait` | A session in Connect, Active, OpenSent or OpenConfirm is waiting on a BFD sub-state. | The BFD sub-state name. |
 | `notification-received` or `notification-sent` | The peer has a NOTIFICATION record at least as recent as its last dial failure. | The recorded code and subcode names, with ` (not sent)` if the write failed. |
 | `connect-refused`, `connect-timeout`, `connect-unreachable` or `connect-failed` | The outbound TCP dial failed. | The OS error, limited to 256 bytes. |
 | `passive-wait` | The passive session is Active and waiting for the remote peer to connect. | |
 | `none` | No current reason applies. | |
 
-<!-- source: internal/component/bgp/reactor/peer_reason.go -- stateReasonLocked, recordDialFailure, classifyDialError -->
+<!-- source: internal/component/bgp/reactor/peer_reason.go -- stateReasonLocked, recordDialFailure, clearDialFailure, classifyDialError -->
 <!-- source: internal/component/bgp/reactor/peer_run.go -- runOnce -->
 
 `next-retry` appears while an ordinary backoff or a prefix-limit reconnect
@@ -141,7 +142,7 @@ steps in order:
 | 2 | One cycle | `err := safeRunOnce()`, one session lifecycle. The context is checked again after it |
 | 3 | Stable session | When `err` is not nil and `cycleStayedEstablished` holds (the cycle reached Established and stayed there at least `reconnectMax`), `delay` is reset to `reconnectMin` and `prefixTeardownCount` to 0 |
 | 4 | Local teardown | `ErrTeardown`: `delay` is reset to `reconnectMin` and the loop redials at once, with no wait |
-| 5 | Prefix teardown | The mode of the family that overflowed decides. `never` (the default) holds the peer down until it stops. `timer` increments `prefixTeardownCount` and waits `idle-timeout * 2^(count-1)`, capped at one hour. `backoff` goes on to step 6 |
+| 5 | Prefix teardown | The mode of the family that overflowed decides. `never` (the default) holds the peer down until it stops. `timer` increments `prefixTeardownCount` and waits `idle-timeout * 2^(count-1)`, capped at one hour; an administrative hold ends the wait early and parks in `holdAdminDown`, while a no-op `Enable` leaves the wait running. `backoff` goes on to step 6 |
 | 6 | Any other error | A transport failure in Active, or in Connect while DelayOpen holds its socket, waits only the remainder of its actual restarted FSM retry deadline. Other errors wait `fsm.Jitter(delay)` and double `delay` after a full wait, capped at `reconnectMax`. Administrative wake or inbound connection ends either wait early and resets `delay` to `reconnectMin` |
 | 7 | No error | `runOnce` returns nil only when the peer is stopping or held administratively down when it would publish the session. `delay` is reset to `reconnectMin` and `prefixTeardownCount` to 0, and step 1 ends or parks the loop |
 
@@ -1413,11 +1414,13 @@ route is still queued.
 | FSM state-change callback | `internal/component/bgp/reactor/peer_run.go` | `SetCallback` closure inside `runOnce` |
 | Initial route synchronization and panic unwind | `internal/component/bgp/reactor/peer_initial_sync.go` | `spawnInitialSync`, `runInitialSync`, `sendInitialRoutes`, `drainAndCloseQueueGate`, `endSessionAfterSyncPanic` |
 | Cleanup on peer stop | `internal/component/bgp/reactor/peer_run.go` | `cleanup` |
+| Current state reasons and retry waits | `internal/component/bgp/reactor/peer_reason.go` | `stateReasonLocked`, `recordDialFailure`, `clearDialFailure`, `classifyDialError`, `startRetryWait`, `clearRetryWait` |
 | Inbound connection buffering | `internal/component/bgp/reactor/peer_connection.go` | `setInboundConnection`, `takeInboundConnection` |
 | RFC 6.8 collision resolution | `internal/component/bgp/reactor/incoming_candidate.go` | `handlePendingCollision`, `resolveIncoming`, `finishIncomingHandoff` |
 
 <!-- source: internal/component/bgp/reactor/peer.go — Peer, NewPeer, PeerState, Start, Stop, Teardown, setReconnectDelay, DefaultReconnectMin, DefaultReconnectMax -->
 <!-- source: internal/component/bgp/reactor/peer_run.go — run, safeRunOnce, runOnce, cleanup -->
+<!-- source: internal/component/bgp/reactor/peer_reason.go — stateReasonLocked, recordDialFailure, clearDialFailure, classifyDialError, startRetryWait, clearRetryWait -->
 <!-- source: internal/component/bgp/reactor/peer_connection.go — setInboundConnection, takeInboundConnection, setPendingConnection, storeInboundLocked -->
 <!-- source: internal/component/bgp/reactor/incoming_candidate.go -- handlePendingCollision, resolveIncoming, finishIncomingHandoff -->
 

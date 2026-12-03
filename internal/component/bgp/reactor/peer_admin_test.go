@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"strconv"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -189,4 +190,38 @@ func TestAdminShutdownReasonCarriesActiveHoldMessage(t *testing.T) {
 	peer.Enable()
 	require.NoError(t, peer.Disable(""))
 	check(plugin.PeerStateReasonOperatorShutdown, "")
+}
+
+// VALIDATES: Disable followed by Enable discards any dial failure recorded
+// before the administrative hold.
+// PREVENTS: A re-enabled peer from reporting a stale connect-refused reason
+// before its next outbound dial attempt completes.
+func TestAdminEnableClearsStaleDialFailure(t *testing.T) {
+	settings := NewPeerSettings(mustParseAddr("192.0.2.9"), 65000, 65001, 0x01010101)
+	peer := NewPeer(settings)
+	adapter := peerReasonAdapter(peer)
+
+	session := peer.newSession()
+	t.Cleanup(session.timers.StopAll)
+	peer.session = session
+	peer.recordDialFailure(session, syscall.ECONNREFUSED)
+
+	info := onlyPeerReason(t, adapter)
+	require.Equal(t, plugin.PeerStateReasonConnectRefused, info.StateReason)
+	require.Equal(t, syscall.ECONNREFUSED.Error(), info.ReasonDetail)
+
+	require.NoError(t, peer.Disable("maintenance"))
+	info = onlyPeerReason(t, adapter)
+	assert.Equal(t, plugin.PeerStateReasonOperatorShutdown, info.StateReason)
+	assert.Equal(t, "maintenance", info.ReasonDetail)
+
+	peer.Enable()
+	info = onlyPeerReason(t, adapter)
+	assert.Equal(t, plugin.PeerStateReasonNone, info.StateReason)
+	assert.Empty(t, info.ReasonDetail)
+	peer.mu.RLock()
+	dialFailure := peer.dialFailure
+	peer.mu.RUnlock()
+	assert.True(t, dialFailure.at.IsZero(), "Enable must clear stored dialFailure")
+	assert.Empty(t, dialFailure.detail)
 }

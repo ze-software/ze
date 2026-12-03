@@ -52,6 +52,7 @@ func TestPeerReasonPrecedence(t *testing.T) {
 	check(plugin.PeerStateReasonPassiveWait, "", time.Time{})
 	session.transport.Store(&sessionTransport{})
 	check(plugin.PeerStateReasonNone, "", time.Time{})
+	session.transport.Store(nil)
 
 	peer.recordDialFailure(session, syscall.ECONNREFUSED)
 	check(plugin.PeerStateReasonConnectRefused, syscall.ECONNREFUSED.Error(), time.Time{})
@@ -103,6 +104,158 @@ func TestPeerReasonPrecedence(t *testing.T) {
 	check(plugin.PeerStateReasonOperatorShutdown, shutdownMessage, time.Time{})
 	peer.Enable()
 	check(plugin.PeerStateReasonPrefixLimit, family, time.Time{})
+}
+
+// VALIDATES: Once TCP connects on the selected session, an earlier
+// connect-refused dial failure is suppressed while connected and cleared by
+// clearDialFailure / session.onTCPConnected.
+// PREVENTS: A peer that has already connected TCP and entered OpenSent from
+// displaying a stale connect-refused reason from a previous attempt.
+func TestDialFailureClearedOnTCPConnect(t *testing.T) {
+	t.Run("connected transport suppresses stale dial failure and clearDialFailure clears it", func(t *testing.T) {
+		settings := NewPeerSettings(mustParseAddr("192.0.2.2"), 65000, 65001, 0x01010101)
+		peer := NewPeer(settings)
+		adapter := peerReasonAdapter(peer)
+
+		session := peer.newSession()
+		t.Cleanup(session.timers.StopAll)
+		peer.session = session
+		require.NoError(t, session.Start())
+
+		peer.recordDialFailure(session, syscall.ECONNREFUSED)
+		info := onlyPeerReason(t, adapter)
+		assert.Equal(t, plugin.PeerStateReasonConnectRefused, info.StateReason)
+		assert.Equal(t, syscall.ECONNREFUSED.Error(), info.ReasonDetail)
+
+		// A candidate session's clearDialFailure must not touch the selected session's record.
+		candidate := peer.newIncomingSession()
+		t.Cleanup(candidate.timers.StopAll)
+		peer.clearDialFailure(candidate)
+		info = onlyPeerReason(t, adapter)
+		assert.Equal(t, plugin.PeerStateReasonConnectRefused, info.StateReason)
+
+		// While the selected session holds a connected transport in OpenSent,
+		// stateReasonLocked suppresses any stale dialFailure even before clear runs.
+		session.transport.Store(&sessionTransport{})
+		require.NoError(t, session.fsm.Event(fsm.EventTCPConnectionConfirmed))
+		info = onlyPeerReason(t, adapter)
+		assert.Equal(t, fsm.StateOpenSent, info.FSMState)
+		assert.Equal(t, plugin.PeerStateReasonNone, info.StateReason)
+		assert.Empty(t, info.ReasonDetail)
+
+		peer.clearDialFailure(session)
+		peer.mu.RLock()
+		dialFailure := peer.dialFailure
+		peer.mu.RUnlock()
+		assert.True(t, dialFailure.at.IsZero())
+		assert.Empty(t, dialFailure.detail)
+	})
+
+	t.Run("Connect callback clears earlier dial failure on TCP connect", func(t *testing.T) {
+		settings := NewPeerSettings(mustParseAddr("192.0.2.3"), 65000, 65001, 0x01010101)
+		peer := NewPeer(settings)
+		adapter := peerReasonAdapter(peer)
+
+		local, remote := net.Pipe()
+		t.Cleanup(func() { local.Close() })  //nolint:errcheck // test cleanup
+		t.Cleanup(func() { remote.Close() }) //nolint:errcheck // test cleanup
+		// Drain the local OPEN written during Connect so net.Pipe does not block.
+		go func() {
+			buf := make([]byte, 512)
+			for {
+				if _, err := remote.Read(buf); err != nil {
+					return
+				}
+			}
+		}()
+
+		session := peer.newSession()
+		t.Cleanup(session.timers.StopAll)
+		peer.session = session
+		require.NoError(t, session.Start())
+
+		peer.recordDialFailure(session, syscall.ECONNREFUSED)
+		require.Equal(t, plugin.PeerStateReasonConnectRefused, onlyPeerReason(t, adapter).StateReason)
+
+		session.SetDialer(reasonDialer(func(context.Context) (net.Conn, error) { return local, nil }))
+		require.NoError(t, session.Connect(t.Context()))
+
+		info := onlyPeerReason(t, adapter)
+		assert.Equal(t, fsm.StateOpenSent, info.FSMState)
+		assert.Equal(t, plugin.PeerStateReasonNone, info.StateReason)
+		assert.Empty(t, info.ReasonDetail)
+		peer.mu.RLock()
+		dialFailure := peer.dialFailure
+		peer.mu.RUnlock()
+		assert.True(t, dialFailure.at.IsZero())
+		assert.Empty(t, dialFailure.detail)
+	})
+
+	t.Run("passive state with nil session does not panic", func(t *testing.T) {
+		settings := NewPeerSettings(mustParseAddr("192.0.2.4"), 65000, 65001, 0x01010101)
+		settings.Connection = ConnectionPassive
+		peer := NewPeer(settings)
+		peer.mu.RLock()
+		reason, detail, retry := peer.stateReasonLocked(PeerStatePassive, fsm.StateActive, "", &PeerStats{})
+		peer.mu.RUnlock()
+		assert.Equal(t, plugin.PeerStateReasonNone, reason)
+		assert.Empty(t, detail)
+		assert.True(t, retry.IsZero())
+	})
+}
+
+// VALIDATES: DelayOpen strict BFD-pending sub-states in Connect and Active
+// report bfd-wait with the exact sub-state name.
+// PREVENTS: A DelayOpen peer waiting on strict BFD Up from reporting none or
+// passive-wait instead of bfd-wait.
+func TestPeerReasonBFDWaitInDelayOpenStates(t *testing.T) {
+	cases := []struct {
+		name       string
+		connection ConnectionMode
+		peerState  PeerState
+		wantFSM    fsm.State
+		wantSub    string
+	}{
+		{
+			name:       "Connect DelayOpen BFD pending",
+			connection: ConnectionActive,
+			peerState:  PeerStateConnecting,
+			wantFSM:    fsm.StateConnect,
+			wantSub:    "CONNECT-DELAYOPEN-BFD-UP-PENDING",
+		},
+		{
+			name:       "Active DelayOpen BFD pending",
+			connection: ConnectionPassive,
+			peerState:  PeerStatePassive,
+			wantFSM:    fsm.StateActive,
+			wantSub:    "ACTIVE-DELAYOPEN-BFD-UP-PENDING",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := NewPeerSettings(mustParseAddr("192.0.2.5"), 65000, 65001, 0x01010101)
+			settings.Connection = tc.connection
+			settings.DelayOpen = 30 * time.Second
+			settings.BFD = &BFDSettings{Enabled: true, Strict: true}
+			peer := NewPeer(settings)
+			adapter := peerReasonAdapter(peer)
+
+			session := peer.newSession()
+			t.Cleanup(session.timers.StopAll)
+			peer.session = session
+			peer.setState(tc.peerState)
+			require.NoError(t, session.Start())
+			session.fsm.SetBFDStrict(true)
+			require.NoError(t, session.fsm.Event(fsm.EventTCPConnectionConfirmed))
+			require.NoError(t, session.fsm.EnterDelayOpenBfdUpPending())
+
+			info := onlyPeerReason(t, adapter)
+			assert.Equal(t, tc.wantFSM, info.FSMState)
+			assert.Equal(t, tc.wantSub, info.BFDSubState)
+			assert.Equal(t, plugin.PeerStateReasonBFDWait, info.StateReason)
+			assert.Equal(t, tc.wantSub, info.ReasonDetail)
+		})
+	}
 }
 
 // VALIDATES: Only an error returned by DialContext records a TCP failure.

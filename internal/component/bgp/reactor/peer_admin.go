@@ -60,6 +60,7 @@ func (p *Peer) Disable(shutdownMsg string) error {
 func (p *Peer) Enable() {
 	p.mu.Lock()
 	p.shutdownMessage = ""
+	p.dialFailure = peerDialFailure{}
 	p.adminDown.Store(false)
 	p.mu.Unlock()
 	p.wakeAdmin()

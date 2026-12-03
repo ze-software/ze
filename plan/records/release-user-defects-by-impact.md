@@ -128,7 +128,7 @@ Excludes non-runtime release work: 4 parent umbrellas (`spec-bgp-one-off-defects
 
 | # | Spec | Priority | Status | User impact |
 | ---: | --- | --- | --- | --- |
-| 86 | [spec-bgp-peer-state-fsm-and-reason](../release/fixes/spec-bgp-peer-state-fsm-and-reason.md) | P1 | in-progress | BGP peer views show Ze lifecycle names instead of RFC 4271 FSM states (`active` means the opposite of RFC Active) and hide idle/connect-failure reasons. |
+| 86 | `spec-bgp-peer-state-fsm-and-reason` | P1 | done | BGP peer views show Ze lifecycle names instead of RFC 4271 FSM states (`active` means the opposite of RFC Active) and hide idle/connect-failure reasons. |
 | 87 | [spec-bgp-received-update-counter-counts-wire-messages](../release/fixes/spec-bgp-received-update-counter-counts-wire-messages.md) | P1 | design | BGP received UPDATE counter under-counts when the read path coalesces messages, looking like packet/update loss. |
 | 88 | [spec-bgp-per-peer-received-counter](../release/fixes/spec-bgp-per-peer-received-counter.md) | P1 | design | Per-peer `routes-received` fails to distinguish truthful pre-policy received counts from post-policy accepted counts under `count installed`. |
 | 89 | [spec-improve-2-gnmi-state](../release/fixes/spec-improve-2-gnmi-state.md) | P1 | skeleton | gNMI `Get` does not honor `DataType` or the declared operational-state contract. |

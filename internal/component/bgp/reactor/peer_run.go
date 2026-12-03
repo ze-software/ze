@@ -159,12 +159,20 @@ func (p *Peer) run() {
 						"teardown_count", p.prefixTeardownCount,
 					)
 					p.setState(PeerStateConnecting)
+					if p.adminDown.Load() {
+						continue
+					}
 					waitDone := p.startRetryWait(plan.Delay, plan.Cause)
-					select {
-					case <-p.ctx.Done():
-						p.clearRetryWait()
-						return
-					case <-waitDone:
+				prefixWait:
+					for !p.adminDown.Load() {
+						select {
+						case <-p.ctx.Done():
+							p.clearRetryWait()
+							return
+						case <-waitDone:
+							break prefixWait
+						case <-p.adminWake:
+						}
 					}
 					p.clearRetryWait()
 					continue
@@ -380,11 +388,7 @@ func (p *Peer) runOnce() (runErr error) {
 
 		if to == fsm.StateEstablished {
 			// This connection resolved any previously recorded dial failure.
-			p.mu.Lock()
-			if p.session == session {
-				p.dialFailure = peerDialFailure{}
-			}
-			p.mu.Unlock()
+			p.clearDialFailure(session)
 			// Pre-compute negotiated capabilities for O(1) access during route sending
 			neg := session.Negotiated()
 			p.negotiated.Store(NewNegotiatedCapabilities(neg))

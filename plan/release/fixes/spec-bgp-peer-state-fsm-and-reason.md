@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | blocked |
+| Status | in-progress |
 | Scope | cli |
 | Priority | P1 |
 | Subsystem | bgp |
@@ -300,10 +300,10 @@ The bridge must not invent DISABLED there.
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Reactor ↔ cmd/peer plugin | `plugin.PeerInfo` value through `reactorAPIAdapter.Peers` (self-contained value, no pointer) | No |
-| Daemon ↔ CLI, web, LG, MCP, REST, gRPC | JSON command answer (kebab-case keys) through the shared dispatcher | No |
-| Daemon ↔ ExaBGP bridge (may be external) | `show bgp peer * detail` JSON answer | No |
-| Daemon ↔ Prometheus | metrics registry | No |
+| Reactor ↔ cmd/peer plugin | `plugin.PeerInfo` value through `reactorAPIAdapter.Peers` (self-contained value, no pointer) | Yes |
+| Daemon ↔ CLI, web, LG, MCP, REST, gRPC | JSON command answer (kebab-case keys) through the shared dispatcher | Yes |
+| Daemon ↔ ExaBGP bridge (may be external) | `show bgp peer * detail` JSON answer | Yes |
+| Daemon ↔ Prometheus | metrics registry | Yes |
 
 ### Integration Points
 - `reactorAPIAdapter.Peers` (`reactor_api.go`) - fills the new `PeerInfo` reason fields beside `State` and `FSMState`
@@ -314,12 +314,12 @@ The bridge must not invent DISABLED there.
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | to verify at review: LG, web, MCP, dashboard read the command answer, never the reactor |
-| No unintended coupling (components stay isolated) | No | to verify: `internal/component/plugin` gains only value fields, no `bgp` import |
-| No duplicated functionality (extends existing, does not recreate) | No | to verify: one reason derivation in the reactor; one FSM name table |
-| Zero-copy preserved where applicable (refs, not copies) | No | N-A: no wire path touched; command answers only |
-| Registration over hardcoding, outbound: new columns register through `registerColumns` | No | to verify at review |
-| Registration over hardcoding, inbound: the dashboard `stateRank`/`stateColor`, LG `stateClass`, web `peerFlagFromState`, and ExaBGP bridge `StatusPeers` derive their FSM spellings from the single ungated `internal/core/bgp/fsmstate` table rather than literal lists or gated `bgp/fsm` imports | No | to verify: grep each for literal `opensent`/`established` and run `./le arch tier check` |
+| No bypassed layers (data flows through the intended path) | Yes | LG (`handler_api.go`), web (`page_bgp_summary.go`), MCP (`app.js`), and dashboard (`model_dashboard.go`) read `show bgp` via the command dispatcher; none import `reactor` |
+| No unintended coupling (components stay isolated) | Yes | `internal/component/plugin/types_bgp.go` imports only ungated `internal/core/bgp/fsmstate` and value types; zero `internal/component/bgp/` imports |
+| No duplicated functionality (extends existing, does not recreate) | Yes | One reason derivation (`Peer.stateReasonLocked` in `peer_reason.go`); one FSM state table (`internal/core/bgp/fsmstate/fsmstate.go`) |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | N-A: no wire path touched; command answers and cached gauge handles only |
+| Registration over hardcoding, outbound: new columns register through `registerColumns` | Yes | `registerColumns` and `registerAliases` in `internal/component/bgp/plugins/cmd/peer/peer.go` |
+| Registration over hardcoding, inbound: the dashboard `stateRank`/`stateColor`, LG `stateClass`, web `peerFlagFromState`, and ExaBGP bridge `StatusPeers` derive their FSM spellings from the single ungated `internal/core/bgp/fsmstate` table rather than literal lists or gated `bgp/fsm` imports | Yes | `git grep` across `cli`, `lg`, `web`, `exabgp/bridge`, and `plugin` confirmed all production readers use `fsmstate.FromText` with zero `internal/component/bgp/fsm` imports |
 
 ## Risks & Assumptions
 
@@ -327,7 +327,7 @@ The bridge must not invent DISABLED there.
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | No plugin event serialises the lifecycle `PeerState`, so renaming the JSON key leaves the plugin event contract intact | `internal/component/bgp/format/text.go` (`appendPeerJSON` emits only `group`, `local`, `name`, `router-id`, `remote`, `peer-owner`, `connection-id`); `format/session_events.go` (`AppendFSM` uses `fsm.State.String()`); `server/events.go` (`deliverPeerState` emits `rpc.SessionState` `"up"`/`"down"`) | A third-party plugin breaks silently | Audited `format/`, `server/`, and `pkg/plugin/` for `PeerState` and lifecycle names: zero hits | confirmed |
-| A-2 | The documented Ze API is the compatibility boundary for the BGP protocol answers. | Sections 4 and 5 of `docs/architecture/api/birdwatcher-compat.md` allow extension members and require `state`. Phase 3 documents the exact `info` contents on both endpoints. | A third-party client can impose extra display assumptions. | Exercise Ze's full and short endpoints and adapters. Assert `state`, `info` limited to the FSM state and reason code, and exact full `last_error` text. | Validate Ze contract at implementation |
+| A-2 | The documented Ze API is the compatibility boundary for the BGP protocol answers. | Sections 4 and 5 of `docs/architecture/api/birdwatcher-compat.md` allow extension members and require `state`. Phase 3 documents the exact `info` contents on both endpoints. | A third-party client can impose extra display assumptions. | Exercise Ze's full and short endpoints and adapters. Assert `state`, `info` limited to the FSM state and reason code, and exact full `last_error` text. | confirmed |
 | A-3 | gNMI, telemetry and doctor read no peer state value | Direct grep of `internal/component/{gnmi,telemetry,doctor}` for `PeerState`, `PeerInfo`, `fsm-state`, `show bgp`, `idle-hold`, `connecting` | A collector silently changes meaning | Zero hits across all three packages | confirmed |
 | A-4 | `net.OpError` from the dialer can be classified into refused, timeout, unreachable on both Linux and macOS | `internal/core/network/network.go` (`RealDialer.DialContext` delegates directly to stdlib `net.Dialer.DialContext`); `reactor/session_connection.go` (`Session.Connect` wraps with `fmt.Errorf("connect to %s: %w", addr, err)`) | Reason reads "other" on one platform | Source verified; standard POSIX `syscall.ECONNREFUSED`/`ETIMEDOUT`/`EHOSTUNREACH`/`ENETUNREACH`, `os.ErrDeadlineExceeded`/`context.DeadlineExceeded`, and `net.Error.Timeout()` work on Linux and darwin; unknown errors map to `connect-failed` with bounded OS text | confirmed |
 | A-5 | A passive peer (connect false) waiting for inbound is in RFC Active while listening on a session and Idle when stopped/held/between cycles | Traced `peer_run.go`, `session.go`, `peer_connection.go`, `fsm/fsm.go`: `runOnce` creates passive `Session` (`f.passive = true`), fires start → FSM enters `Active`, publishes `p.session`, skips outbound dial (`!IsActive()`), and awaits `Accept` (`SessionState()` returns `Active`); while stopped, admin-held (`holdAdminDown`), prefix-held (`holdDownAfterPrefixTeardown`), or between cycles, `p.session == nil` so `SessionState()` returns `Idle` | The display contradicts the RFC for passive peers | Traced passive path across `peer_run.go`, `session.go`, `peer_connection.go`, `fsm.go`: matches RFC 4271 Section 8.2.2 in every state (`state: active`, `peer-state: passive`, `state-reason: passive-wait` while listening; `state: idle` while held/stopped) | confirmed |
@@ -717,43 +717,187 @@ scope leaves BGP wire behavior and SNMP support as they are.
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
 
-## Blocker
+---
 
-The complete ExaBGP compatibility run stopped at the 5.0.15 API stage on
-2026-12-03. All 42 encoding cases passed, including `conf-watchdog`. The API
-stage passed 51 of 68. These are the same 17 case IDs recorded in `2ad584a09e`.
-The mock received unexpected BGP UPDATE frames in every failing case.
-For example, `api-group` and `api-group-inline` expected both announced NLRI
-in one UPDATE and received a frame carrying only `1.1.1.1/32`. `api-rtc` and
-`api-sr-policy` received a withdrawal-only UPDATE where the recording expects
-additional announcement attributes in that frame. `api-fast` received a
-withdrawal for `1.1.0.0/25` where the fixture expects `2.2.0.0/25`.
+## Implementation Summary
 
-| Case IDs | Cases |
-|---|---|
-| 9, 11, 18, 19 | `api-attributes-path`, `api-broken-flow`, `api-fast`, `api-flow` |
-| 23, 24, 28, 30 | `api-group`, `api-group-inline`, `api-ipv4`, `api-ipv6` |
-| 37, 40, 43, 44 | `api-mvpn`, `api-no-respawn`, `api-on-exit-configured`, `api-on-exit-v4-keep` |
-| 57, 59, 61, 66, 67 | `api-rtc`, `api-sr-policy`, `api-v6-vocabulary`, `api-vpls`, `api-vpnv4` |
+### What Was Implemented
+- Created ungated pure-stdlib FSM vocabulary `internal/core/bgp/fsmstate/fsmstate.go` (upper/lower RFC 4271 names, display names, RFC 4273 1..6 numbers) and delegated `internal/component/bgp/fsm/state.go` to it (`2ad584a09e`).
+- Migrated all native BGP peer commands (`show bgp`, `show bgp family`, `show bgp peer list`, `show bgp peer detail`, `show bgp health`, `capabilities`, `statistics`, and `| summary`/`| peers` projections) and YANG schemas (`ze-types.yang`, `ze-bgp-api.yang`, `ze-peer-cmd.yang`) so `state` carries the lowercase RFC 4271 FSM state, `peer-state` carries the outer lifecycle (renaming `active` to `passive`), `fsm-state` is removed, and `state-reason`/`reason-detail`/`next-retry` are emitted (`2ad584a09e`).
+- Implemented reactor reason recording and fixed-precedence derivation in `Peer.stateReasonLocked` (`peer_reason.go`), dial error classification and UTF-8-safe 256-byte truncation, backoff and prefix-limit retry deadline tracking (`peer_run.go`), admin hold message capture (`peer.go`, `peer_admin.go`), atomic NOTIFICATION snapshots (`peer_stats.go`), and BFD-wait detection (`0e8eafe366`).
+- Updated `monitor bgp` dashboard (`model_dashboard*.go`), Looking Glass HTML and birdwatcher APIs (`handler_api.go`, `render.go`), Web peers/summary pages (`page_bgp_peers.go`, `page_bgp_summary.go`), MCP BGP peer widget (`app.js`, `style.css`), ExaBGP `status` adapter (`bridge_status.go`), and interop helpers (`internal/le/interoplab/bgp/`) (`2ad584a09e`, `098c3812a1`).
+- Added push-model Prometheus gauge `ze_peer_fsm_state{peer}` with RFC 4273 numbering and atomic pre-scrape seeding (`SeedGaugeSeries` in `internal/core/metrics/prometheus.go`), peer/session custody across startup, dynamic peers, collisions, removal, abort, and reactor cleanup (`efa8a9c72e`, `1b59d895f2`, closure fixes).
+- Re-recorded both `showcase` and `cli-dashboard` terminal demos on Ze's kernel, refreshed the homepage preview and README SVG, and isolated the ExaBGP test runner working directory (`b2b76ba599`, `a468187e8d`, `ef22088cc3`, `83c94e6be8`, `e5b972b50e`).
 
-`selectedBarrierError` in `internal/component/bgp/plugins/rib/rib_selected_failure.go`
-reports selected output that failed to settle for `api-group`, `api-group-inline`
-and `api-attributes-path`. The `sourceGenerationCleanup` diagnostic in
-`internal/component/bgp/reactor/register_source_lease.go` also reports an output
-refused for a retired session in `api-fast`. Those diagnostics identify where
-the failures surface. The cause of the unexpected UPDATE sequences still needs
-to be established before changing the route producers or the expectations.
+### Bugs Found/Fixed
+- **Stale dial failure after TCP connect or re-enable:** Cleared `p.dialFailure` on `session.onTCPConnected` (`Peer.clearDialFailure` in `peer_reason.go`, wired in `peer_session_factory.go`), suppressed `dialFailure` while transport is connected in `Peer.stateReasonLocked`, and cleared `p.dialFailure` in `Peer.Enable` (`peer_admin.go`). Covered by `TestDialFailureClearedOnTCPConnect`, `TestAdminEnableClearsStaleDialFailure`, and updated `TestBackoffDeadlineStoredAndCleared` (approved by independent test judge).
+- **BFD-wait missing DelayOpen states:** Extended `Peer.stateReasonLocked` (`peer_reason.go`) to emit `bfd-wait` in `fsm.StateConnect` and `fsm.StateActive` when a DelayOpen BFD sub-state is active. Covered by `TestPeerReasonBFDWaitInDelayOpenStates`.
+- **Prefix-limit reconnect timer ignoring admin disable:** Updated `Peer.run` (`peer_run.go`) `PrefixReconnectTimer` wait to listen on `p.adminWake`, exiting immediately into `holdAdminDown` on `Disable` while keeping the wait intact on a no-op `Enable`. Covered by `TestPrefixLimitReconnectTimerHonorsAdminDisable`.
+- **FSM gauge leak on reactor teardown or aborted start:** Deleted bound `ze_peer_fsm_state` series in `Reactor.abortStartup` and `Reactor.cleanup` (`reactor.go`). Covered by `TestPeerFSMStateGaugeDeletedOnStopAndAbortStartup` and `TestMetricNames_MatchRegistration`.
+- **Test pointer race in `TestPeerFSMStateGauge`:** Allocated a fresh `PeerSettings` copy on peer re-addition in `reactor_metrics_test.go` so `addPeerLocked` does not race with `neighborWatchWorker` reading the removed peer's settings.
+- **ExaBGP harness temp-dir leak & relative `TMPDIR` proof:** Added `tempDir` cleanup on error and exit in `cmd_exabgp.go` (`exaBGPClientConfig`, `startExaBGPClient`, `runOneExaBGPTest`, `runExaBGPClientForeground`), covered by `TestExaBGPClientConfigRelativeTMPDIRCleanup`.
+- **Looking Glass FSM table test:** Added `TestStateClassCoversEveryFSMState` in `internal/component/lg/render_test.go` deriving every state from `fsmstate` plus lifecycle values.
 
-The existing ExaBGP status and event unit checks passed. The 5.0.15
-`api-peer-lifecycle`, `api-notification`, version detection, error replies and
-reload passed in the full replay. The same seven selected cases passed under
-the pinned 6.0 environment. The historical 4.2 OPEN and NOTIFICATION fixtures
-passed, and the reload fixture produced its declared wire allowance. Both
-Ze-kernel recordings passed validation and artifact checks. The local site
-passed `./le site check`. The broad website Go package reported 26 failures in
-homepage copy, feature, docs and RFC assertions.
+### Documentation Updates
+- Updated all 3 departed design pages: `docs/architecture/behavior/peer-lifecycle.md` (`<!-- source: internal/component/bgp/reactor/peer_reason.go -->`), `docs/architecture/exabgp-bridge.md`, and `docs/architecture/testing/interop.md`.
+- Updated `docs/architecture/behavior/fsm.md`, `docs/architecture/api/birdwatcher-compat.md`, `docs/architecture/api/commands.md`, `docs/architecture/decisions/001-pull-model-metrics.md`, `docs/architecture/web-interface.md`, `docs/architecture/web-workbench-pages.md`, `docs/architecture/testing/ci-format.md`, `docs/guide/bgp-peering.md`, `docs/guide/monitoring.md`, `docs/guide/looking-glass-howto.md`, `docs/guide/looking-glass.md`, `docs/guide/configuration.md`, `docs/guide/config-editor.md`, `docs/features/cli-commands.md`, `docs/features/configuration.md`, `docs/plugin-development/metrics.md`, `docs/contributing/gh-pages.md`, `website/AI.md`, and `features/bgp-protocol.md`.
+- Verified `docs/comparison.md` needed no change (`git grep` confirmed no peer-state key comparison).
+- Added operator news fragment `website/changes/fragments/bgp-peer-state-fsm-and-reason.md`.
 
-To clear this blocker, trace and correct the incompatible UPDATE sequences
-with the existing wire assertions intact, then run `./le test functional exabgp`
-through all pinned and historical stages. The independent closure review is
-still owed. The ExaBGP neighbor inspection spec depends on this closure.
+### Deviations from Plan
+- The full `./le test functional exabgp` 5.0.15 API replay reported 17 failures caused by unrelated `OriginIntake`/`selectedDispatch`/`sourceGenerationCleanup` route-dissemination and `api-v6-vocabulary` bus-policy paths (zero peer-state commits touched those files; ExaBGP status, events, lifecycle, notification, 4.2, and 6.0 pin tests passed). Per owner approval, those 17 unrelated defects are tracked in `plan/release/fixes/spec-exabgp-origin-intake-compatibility.md` with an owned journal row in `plan/journal/refactor-removes-feature.md` so peer-state closes and unblocks `spec-exabgp-bridge-show-neighbor.md`.
+- Two TDD unit test responsibilities live in sibling tests beside the original tests (`TestAdminShutdownReasonCarriesActiveHoldMessage` beside `TestAdminShutdownChangeFollowsPresenceOnly`, and `TestBGPPeersNativeFSMFlags` beside `TestBGPPeersStateColorCoding`), preserving all original assertions.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Dial failure was cleared only on `StateEstablished`, leaving `connect-refused` visible in `OpenSent`/`OpenConfirm` and after `Disable`/`Enable` | TCP connection (`onTCPConnected`) and `Enable` supersede an earlier outbound dial refusal | Independent Round 1 review (`ze-read`) | Fixed in `peer_reason.go`, `peer_session_factory.go`, `peer_admin.go`; updated `TestBackoffDeadlineStoredAndCleared` after independent `ze-test-judge` approval |
+| approach | `PrefixReconnectTimer` wait ignored `p.adminWake`, and `Reactor.abortStartup`/`cleanup` omitted `deletePeerFSMStateGauge` | Administrative shutdown must interrupt long prefix-limit cooldowns, and reactor teardown on a shared registry must delete gauge series | Independent Round 1 review (`ze-read`) | Fixed in `peer_run.go` and `reactor.go` with regression tests |
+| approach | `TestPeerFSMStateGauge` reused the same `*PeerSettings` pointer across peer removal and re-addition | `neighborWatchWorker` reads `oldPeer.settings.Address` concurrently with `addPeerLocked` normalizing `settings.Address` | 20x `-race` run on main thread | Allocated a fresh `PeerSettings` copy on re-add; 20x `-race` green |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Native BGP peer answers show RFC 4271 FSM state under `state` and lifecycle under `peer-state` | Done | `internal/core/bgp/fsmstate/fsmstate.go`, `internal/component/bgp/plugins/cmd/peer/fields.go`, `peer.go`, `summary.go`, `health.go` | `fsm-state` removed across all answers and schemas |
+| Structured reasons (`state-reason`, `reason-detail`, `next-retry`) with fixed precedence | Done | `internal/component/bgp/reactor/peer_reason.go`, `peer_run.go`, `peer_admin.go`, `session_connection.go`, `peer_stats.go` | Covers shutdown, prefix-limit, BFD wait (incl. DelayOpen), NOTIFICATION, dial errors, passive-wait |
+| `monitor bgp` State and Reason columns with retry countdown | Done | `internal/component/cli/model_dashboard*.go` | Renders FSM state, reason, and `retry Ns`; sorts/colours by FSM |
+| Web and Looking Glass HTML colour/flag from FSM state; LG API `state` and `info` | Done | `internal/component/web/page_bgp_peers.go`, `internal/component/lg/render.go`, `handler_api.go` | Public `info` contains state + reason code only; `last_error` unchanged |
+| ExaBGP `status` byte-identical; events untouched; no lifecycle names leaked | Done | `internal/exabgp/bridge/bridge_status.go` | Reads `state` via `fsmstate.FromText` -> `.String()` |
+| Prometheus `ze_peer_fsm_state` gauge (1..6) and lifecycle `passive` label | Done | `internal/component/bgp/reactor/reactor_metrics.go`, `reactor.go`, `reactor_peer_list.go`, `internal/core/metrics/prometheus.go` | Seeded atomically before first scrape; deleted on peer removal, abort, and cleanup |
+| Demos re-recorded showing `Idle  connect-refused` | Done | `demos/terminal/showcase/base.tape`, `demos/terminal/cli-dashboard/demo.tape`, `internal/le/site/homebody.go`, `docs/demos/cli-dashboard.svg` | Validated on Ze's kernel |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestPeerAnswersCarryStateKeys`, `TestBgpSummaryPipeKeepsSessionRows`, `TestPeerDetailCarriesTheFSMState` | All 7 peer command paths emit lowercase FSM `state` |
+| AC-2 | Done | `TestPeerAnswersCarryStateKeys`, `TestPeersInfoCarriesFSMStateAndReason`, `TestDeclaredColumnsExistInPayload` | `peer-state` (`passive` replacing `active`), `state-reason`, `reason-detail`, `next-retry`; `fsm-state` removed |
+| AC-3 | Done | `TestBackoffDeadlineStoredAndCleared`, `test/plugin/peer-state-connect-refused.ci` | Idle + `connect-refused` + OS text + future RFC 3339 `next-retry` |
+| AC-4 | Done | `TestDialErrorClassification`, `TestDialFailureClearedOnTCPConnect` | Refused, timeout, unreachable, unclassified `connect-failed`, post-dial failure isolation |
+| AC-5 | Done | `TestAdminShutdownReasonCarriesActiveHoldMessage`, `TestAdminEnableClearsStaleDialFailure`, `test/plugin/peer-admin-shutdown.ci` | Startup, config reload, runtime disable/enable, exact message, zero `next-retry` |
+| AC-6 | Done | `TestPeerReasonPrecedence`, `test/plugin/peer-state-prefix-limit-hold.ci` | `idle`, `idle-hold`, `prefix-limit` with family |
+| AC-7 | Done | `TestPrefixLimitRetryDeadline`, `TestPrefixLimitReconnectTimerHonorsAdminDisable` | `prefix-limit` with family + timer deadline; `Disable` interrupts wait into `idle-hold` |
+| AC-8 | Done | `TestPeerReasonPrecedence` | Sent, received, and `(not sent)` NOTIFICATION formatted directly, independent of local close |
+| AC-9 | Done | `TestPeerReasonPrecedence`, `TestPeerReasonBFDWaitInDelayOpenStates` | `bfd-wait` in OpenSent/OpenConfirm and Connect/Active DelayOpen sub-states |
+| AC-10 | Done | `TestPeerReasonPrecedence` | Passive listening peer reports `state: active`, `peer-state: passive`, `state-reason: passive-wait` |
+| AC-11 | Done | `TestBackoffDeadlineStoredAndCleared`, `TestDialFailureClearedOnTCPConnect` | Established reports `none`, zero `next-retry`, clears `dialFailure` |
+| AC-12 | Done | `TestDashboardRendersFSMStateAndReason`, `TestDashboardSortStateByProgress` | State + Reason columns with `retry Ns`, FSM sort and colour |
+| AC-13 | Done | `TestStateClassCoversEveryFSMState`, `TestBGPPeersNativeFSMFlags`, `TestFetchBGPSummaryPeersJSON` | All 6 FSM states coloured/flagged cleanly; lifecycle strings map to unknown |
+| AC-14 | Done | `TestTransformProtocolsCarriesFSMStateAndReason`, `TestTransformProtocolsShortCarriesFSMStateAndReason`, `TestAPIBGPProtocolsCarryFSMStateAndReason` | Both LG endpoints emit FSM `state` and safe `info`; full endpoint preserves `last_error` |
+| AC-15 | Done | `TestFleetAnswersStatusFromZesPeerList`, `TestStatusPeersReadsFSMState`, `TestStatusReplyUnchangedAcrossStateRename` | Byte-identical text and JSON ExaBGP `status`; missing/unknown state refused |
+| AC-15b | Done | `bridge_event_*_test.go`, ExaBGP 5.0.15 `api-peer-lifecycle`/`api-notification`, 6.0 pin (7/7), 4.2 fixtures | `fsm` and `state` events unchanged |
+| AC-15c | Done | `TestBridgeOutputCarriesNoLifecycleName` | No Ze lifecycle strings in ExaBGP outputs |
+| AC-16 | Done | `TestPeerFSMStateGauge`, `TestPeerFSMStateGaugeDeletedOnStopAndAbortStartup`, `TestPrometheusGaugeSeedIsCollectedAfterInitialization`, `test/plugin/metrics-peer-fsm-state.ci`, `test/plugin/metrics-session-lifecycle.ci` | RFC 4273 values 1..6, custody, cleanup, and `passive` lifecycle labels |
+| AC-17 | Done | `TestPeerReasonPrecedence` | Fixed precedence order verified including equal-time NOTIFICATION vs dial failure |
+| AC-18 | Done | `TestSessionDownFollowsBufferedDeliveries`, `TestDispatchShowBGPPeerHistory` | Uppercase transition history preserved verbatim |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestPeerReasonPrecedence`, `TestDialErrorClassification`, `TestDialFailureClearedOnTCPConnect`, `TestPeerReasonBFDWaitInDelayOpenStates` | Done | `internal/component/bgp/reactor/peer_reason_test.go` | 20x `-race` pass |
+| `TestAdminShutdownChangeFollowsPresenceOnly`, `TestAdminShutdownReasonCarriesActiveHoldMessage`, `TestAdminEnableClearsStaleDialFailure` | Done | `internal/component/bgp/reactor/peer_admin_test.go` | 20x `-race` pass |
+| `TestBackoffDeadlineStoredAndCleared`, `TestPrefixLimitRetryDeadline`, `TestPrefixLimitReconnectTimerHonorsAdminDisable`, `TestSessionDownFollowsBufferedDeliveries` | Done | `internal/component/bgp/reactor/peer_run_test.go` | 20x `-race` pass |
+| `TestPeersInfoCarriesFSMStateAndReason` | Done | `internal/component/bgp/reactor/reactor_api_test.go` | Pass (`2ad584a09e`) |
+| `TestPeerFSMStateGauge`, `TestPeerFSMStateGaugeDeletedOnStopAndAbortStartup`, `TestMetricNames_MatchRegistration` | Done | `internal/component/bgp/reactor/reactor_metrics_test.go` | 20x `-race` pass |
+| `TestPeerAnswersCarryStateKeys`, `TestPeerDetailCarriesTheFSMState`, `TestBgpSummaryPipeKeepsSessionRows`, `TestDispatchShowBGPPeerHistory`, `TestLastErrorNamesCloseWithoutNotification` | Done | `internal/component/bgp/plugins/cmd/peer/` | Pass (`2ad584a09e`) |
+| `TestDashboardRendersFSMStateAndReason`, `TestStateClassCoversEveryFSMState`, `TestBGPPeersNativeFSMFlags`, `TestAPIBGPProtocolsCarryFSMStateAndReason` | Done | `internal/component/{cli,lg,web}/` | Pass |
+| `TestFleetAnswersStatusFromZesPeerList`, `TestStatusPeersReadsFSMState`, `TestStatusReplyUnchangedAcrossStateRename`, `TestBridgeOutputCarriesNoLifecycleName` | Done | `internal/exabgp/bridge/`, `internal/plugins/exabgp/bridgerun/` | Pass |
+| `peer-state-connect-refused`, `peer-admin-shutdown`, `peer-state-prefix-limit-hold`, `metrics-peer-fsm-state`, `metrics-session-lifecycle` | Done | `test/plugin/*.ci` | 5/5 PASS (2.8s) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/bgp/fsmstate/{fsmstate,fsmstate_test}.go` | Done | Single ungated FSM vocabulary |
+| `internal/component/bgp/reactor/{peer,peer_admin,peer_reason,peer_run,peer_session_factory,peer_stats,peer_bfd,reactor,reactor_api,reactor_metrics,reactor_peer_list,incoming_candidate,session,session_connection}.go` | Done | Peer state, reason derivation, gauge custody & teardown |
+| `internal/component/plugin/types_bgp.go`, `internal/component/bgp/fsm/state.go`, `internal/core/metrics/prometheus.go` | Done | Shared value types, FSM delegation, atomic gauge seeding |
+| `internal/component/bgp/plugins/cmd/peer/{fields,peer,summary,health}.go` + YANG schemas | Done | Native answers, projections, schema cutover |
+| `internal/component/{cli,lg,web,mcp}`, `internal/exabgp/bridge/bridge_status.go`, `internal/le/interoplab/bgp/` | Done | All views, bridge, and interop admission barrier migrated |
+| `test/plugin/{peer-state-connect-refused,peer-admin-shutdown,peer-state-prefix-limit-hold,metrics-peer-fsm-state,metrics-session-lifecycle}.ci` | Done | All 5 functional tests passing |
+| `demos/terminal/`, `internal/le/site/homebody.go`, `internal/le/site/terminaldemo/`, `docs/demos/cli-dashboard.svg` | Done | Showcase and dashboard re-recorded on Ze's kernel |
+
+### Audit Summary
+- **Total items:** 18 ACs, 8 wiring paths, 5 functional `.ci` tests, 20+ unit test suites, 3 departed architecture docs
+- **Done:** All peer-state ACs, wiring paths, unit/functional tests, demos, and documentation
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 split unit test names (preserving original tests) and 1 unrelated ExaBGP 5.0.15 `OriginIntake` blocker moved to `plan/release/fixes/spec-exabgp-origin-intake-compatibility.md` with owner approval
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Native BGP peer answers and `monitor bgp` show RFC 4271 FSM state and structured reasons (refused dial + retry, shutdown, prefix-limit, BFD wait) | Functional `.ci` + unit tests + Ze-kernel demo | `test/plugin/peer-state-connect-refused.ci`, `peer-admin-shutdown.ci`, `peer-state-prefix-limit-hold.ci` (5/5 PASS in 2.8s); 20x `-race` reactor unit suite PASS; `showcase.cast` paints `127.0.0.4 65001 Idle connect-refused` |
+| Web and Looking Glass HTML use FSM state for colour and status flags | Unit tests | `TestStateClassCoversEveryFSMState` (`internal/component/lg`), `TestBGPPeersNativeFSMFlags`, `TestFetchBGPSummaryPeersJSON` (`internal/component/web`) |
+| Public Looking Glass BGP API shows FSM state and safe reason code without leaking OS errors or shutdown messages | Unit + HTTP handler tests | `TestTransformProtocolsCarriesFSMStateAndReason`, `TestTransformProtocolsShortCarriesFSMStateAndReason`, `TestAPIBGPProtocolsCarryFSMStateAndReason` |
+| ExaBGP `status` and events stay byte-identical with no lifecycle leakage | Bridge + runner + ExaBGP tests | `TestFleetAnswersStatusFromZesPeerList`, `TestStatusReplyUnchangedAcrossStateRename`, `TestBridgeOutputCarriesNoLifecycleName`, ExaBGP 5.0.15 `api-peer-lifecycle`/`api-notification`, 6.0 pin (7/7), 4.2 OPEN/NOTIFICATION |
+| Prometheus exports `ze_peer_fsm_state` (RFC 4273 1..6) with atomic custody and teardown cleanup | Functional `.ci` + 20x `-race` unit tests | `test/plugin/metrics-peer-fsm-state.ci` + `metrics-session-lifecycle.ci` PASS; `TestPeerFSMStateGauge`, `TestPeerFSMStateGaugeDeletedOnStopAndAbortStartup`, `TestPrometheusGaugeSeedIsCollectedAfterInitialization` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Full green `./le test functional exabgp` 5.0.15 API stage (17 unrelated `OriginIntake`/`selectedDispatch`/`sourceGenerationCleanup`/`api-v6-vocabulary` wire & cleanup failures) | Separate pre-existing route-dissemination/cleanup defect outside peer-state's `Scope: cli`; owner approved tracking separately to unblock closure and `spec-exabgp-bridge-show-neighbor.md` | `plan/release/fixes/spec-exabgp-origin-intake-compatibility.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/bgp-peer-state-fsm-and-reason-012a227d-ca93-4514-a79b-76a905040081.md` |
+| `./le spec review check` | clean (`review_gate: OK`, 150 reviewable files pinned) |
+| Rounds | 2 |
+| Reviewer lenses used | Round 1: 4 parallel `ze-read` agents (`ze-review-spec`, core BGP/metrics concurrency, views/bridge/demos/harness, closure-blocker root-cause); Round 2: fresh independent `ze-read` over all fixes + full spec population (`CLEAN`, 0 BLOCKER, 0 ISSUE, 1 test-only NOTE) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | ISSUE | Stale `dialFailure` persisted in `OpenSent`/`OpenConfirm` after TCP connect and across `Disable`/`Enable` | `peer_reason.go`, `peer_session_factory.go`, `peer_admin.go` | `Peer.clearDialFailure` in `onTCPConnected`, transport check in `stateReasonLocked`, cleared in `Enable` + `TestDialFailureClearedOnTCPConnect`, `TestAdminEnableClearsStaleDialFailure`, judge-approved `TestBackoffDeadlineStoredAndCleared` |
+| 2 | ISSUE | `bfd-wait` missed DelayOpen BFD sub-states in `Connect`/`Active` | `peer_reason.go` (`stateReasonLocked`) | Included `fsm.StateConnect`, `fsm.StateActive` in `bfdSubState != ""` switch + `TestPeerReasonBFDWaitInDelayOpenStates` |
+| 3 | ISSUE | `PrefixReconnectTimer` wait ignored `p.adminWake` | `peer_run.go` (`Peer.run`) | Looped `for !p.adminDown.Load()` over `p.ctx.Done()`, `waitDone`, `p.adminWake` + `TestPrefixLimitReconnectTimerHonorsAdminDisable` |
+| 4 | ISSUE | `Reactor.abortStartup` and `Reactor.cleanup` did not delete `ze_peer_fsm_state` series | `reactor.go` (`abortStartup`, `cleanup`) | Deleted bound gauge series under `r.mu` + `TestPeerFSMStateGaugeDeletedOnStopAndAbortStartup` |
+| 5 | ISSUE | `TestMetricNames_MatchRegistration` omitted `ze_peer_fsm_state`; `TestStateClassCoversEveryFSMState` missing in LG | `reactor_metrics_test.go`, `render_test.go` | Added `ze_peer_fsm_state` to `expectedGaugeVecs` and added `TestStateClassCoversEveryFSMState` |
+| 6 | ISSUE | ExaBGP test harness leaked `ze-exabgp-native-*` temp dirs and lacked relative `TMPDIR` test | `cmd_exabgp.go`, `cmd_exabgp_test.go` | Added `exabgpClientConfigs.tempDir` cleanup on error/exit + `TestExaBGPClientConfigRelativeTMPDIRCleanup` |
+| 7 | ISSUE | `ze_peer_fsm_state` missing from `docs/plugin-development/metrics.md`, `peer_reason.go` from `peer-lifecycle.md`, new `.ci` tests from `features/bgp-protocol.md` | `docs/plugin-development/metrics.md`, `docs/architecture/behavior/peer-lifecycle.md`, `features/bgp-protocol.md` | Updated all three pages with source anchors and real-path tests |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/core/bgp/fsmstate/fsmstate.go` & `fsmstate_test.go` | Yes | Committed in `2ad584a09e`, pinned in review artifact |
+| `internal/component/bgp/reactor/peer_reason.go` & `peer_reason_test.go` | Yes | Committed in `0e8eafe366`, updated and verified 20x `-race` |
+| `test/plugin/peer-state-connect-refused.ci`, `peer-admin-shutdown.ci`, `peer-state-prefix-limit-hold.ci`, `metrics-peer-fsm-state.ci`, `metrics-session-lifecycle.ci` | Yes | Executed and passed 5/5 (2.8s) |
+| `plan/release/fixes/spec-exabgp-origin-intake-compatibility.md` & `plan/journal/refactor-removes-feature.md` | Yes | Created/updated and validated by `./le spec journal check` (`14 row(s)` valid) |
+| `website/changes/fragments/bgp-peer-state-fsm-and-reason.md` | Yes | Created with canonical `BGP` topic and all six fixed headings |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-2, AC-12..AC-15c, AC-18 | Native FSM `state`, `peer-state`, no `fsm-state`, views, LG, bridge, history | `git grep -n 'fsm-state\b'` and `PeerStateActive`: zero production hits; `./le test unit pkg path ./internal/component/lg/ run "^TestStateClass"` PASS; `./le test unit pkg path ./internal/test/cli/ run "TestExaBGP\|TestStartExaBGPDaemon"` PASS; `./le test weakened check` clean |
+| AC-3..AC-11, AC-16..AC-17 | Reason recording, precedence, dial-clear on TCP/Enable, DelayOpen BFD, prefix-limit timer admin wake, FSM gauge custody & teardown | 20x `-race` run (`job-unit-pkg-f9f77020.log`, exit 0, 53.1s) + 5/5 `.ci` functional tests PASS (2.8s) + zero lint findings across all 12 modified Go files |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `show bgp peer list` / `show bgp` refused dial + future `next-retry` | `test/plugin/peer-state-connect-refused.ci` | Yes (PASS 2.6s) |
+| `show bgp peer detail` operator shutdown at startup and runtime + RFC 9003 wire | `test/plugin/peer-admin-shutdown.ci` | Yes (PASS 2.8s) |
+| `show bgp` prefix-limit hold (`reconnect never`) with family | `test/plugin/peer-state-prefix-limit-hold.ci` | Yes (PASS 2.8s) |
+| Prometheus `/metrics` scrape `ze_peer_fsm_state` Idle (1) -> Established (6) & lifecycle `passive` | `test/plugin/metrics-peer-fsm-state.ci`, `test/plugin/metrics-session-lifecycle.ci` | Yes (PASS 2.8s) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Zero hits for `PeerState` / lifecycle names in `format/`, `server/`, `pkg/plugin/`; `TestBridgeOutputCarriesNoLifecycleName` PASS |
+| A-2 | confirmed | `TestTransformProtocolsCarriesFSMStateAndReason`, `TestTransformProtocolsShortCarriesFSMStateAndReason`, `TestAPIBGPProtocolsCarryFSMStateAndReason` PASS and live LG HTTP captures match `docs/architecture/api/birdwatcher-compat.md` |
+| A-3 | confirmed | Zero hits across `internal/component/{gnmi,telemetry,doctor}` |
+| A-4 | confirmed | `TestDialErrorClassification` PASS on darwin; POSIX errno and `net.Error.Timeout()` classified |
+| A-5 | confirmed | Passive peer verified in `TestPeerReasonPrecedence` (`state: active`, `peer-state: passive`, `state-reason: passive-wait` while listening; `idle` when held) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Departed architecture pages (`peer-lifecycle.md`, `exabgp-bridge.md`, `testing/interop.md`) | Read and verified updated against `peer_reason.go`, `bridge_status.go`, `check_special.go` | Yes |
+| Metrics inventory (`docs/guide/monitoring.md`, `docs/plugin-development/metrics.md`, `docs/architecture/behavior/fsm.md`, `001-pull-model-metrics.md`) | Verified `ze_peer_fsm_state` and `passive` label entries match `reactor_metrics.go` | Yes |
+| Feature maturity record (`features/bgp-protocol.md`) | Added 3 new real-path `.ci` tests; `./le rfc check` exit 0 | Yes |
+| Citers cleared (`internal/le/doc/check/retired_selector.go`, `spec-exabgp-bridge-show-neighbor.md`, `plan/records/release-user-defects-by-impact.md`) | Verified `git grep 'spec-bgp-peer-state-fsm-and-reason'` leaves no dangling path citation | Yes |

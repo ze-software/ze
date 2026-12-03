@@ -75,7 +75,10 @@ func (p *Peer) newSessionWithEpoch(epoch negotiationEpoch) *Session {
 	p.attachStatsCallbacks(session)
 	p.prepareSessionCapture(session)
 	session.onDialFailure = func(err error) { p.recordDialFailure(session, err) }
-	session.onTCPConnected = func() { p.emitConnected(session) }
+	session.onTCPConnected = func() {
+		p.clearDialFailure(session)
+		p.emitConnected(session)
+	}
 	if p.reactor != nil {
 		settings := p.settingsSnapshot()
 		wirePeer := plugin.PeerInfo{
