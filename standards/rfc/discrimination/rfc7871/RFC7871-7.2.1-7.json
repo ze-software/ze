@@ -1,6 +1,17 @@
 [
   {
     "rid": "RFC7871-7.2.1-7",
+    "polarity": "negative",
+    "unit": "internal/plugins/geodns/rfc7871_echo_test.go::TestRFC7871_ECSQueryEchoesOption",
+    "unit-sha": "10deb34bbde196fe",
+    "claim-sha": "6e3ad17ae261fb77",
+    "route": "mutant",
+    "producer": "internal/core/dnsserver/client.go::EchoSubnet",
+    "producer-sha": "630a0a9e8ea59492",
+    "break": "line 237: \"if c.Subnet == nil {\" -\u003e \"if true {\""
+  },
+  {
+    "rid": "RFC7871-7.2.1-7",
     "polarity": "positive",
     "unit": "internal/plugins/geodns/rfc7871_server_test.go::TestRFC7871_NoECSQueryNoECSResponse",
     "unit-sha": "4734110d872e6ab0",

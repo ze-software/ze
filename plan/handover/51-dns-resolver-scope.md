@@ -40,6 +40,9 @@ its body does not say so.
   approval. With only the echo disabled in a private source overlay, the
   tailored answer still arrived and the test failed on the missing option.
   The check passed again against the unchanged producer.
+- RFC7871-7.2.1-7 now has both proofs. An ECS-less query gets a tailored
+  answer with no ECS option. Queries carrying ECS get an echo. The second
+  test failed with the echo disabled, and the independent audit covers both.
 - The RFC 7534 empty-zone recommendation is now `SHOULD NOT`. Authoritative
   answering remains required because RFC 7534 defines it as part of the
   AS112 nameserver role. See `standards/rfc/corrections/rfc7534.md`.
@@ -50,5 +53,5 @@ its body does not say so.
 
 | Item | State |
 |------|-------|
-| RFC 7871 complementary proof | The ECS echo test exercises the complementary case for RFC7871-7.2.1-7. Its tag and proof are currently filed under RFC7871-7.2.1-5. Add the complementary proof under the former ID and correct its stale no-echo explanation. `rfc check` also reports a missing negative for RFC7871-11.2-1. The inline RFC7871-7.5-6 tag overstates when GeoDNS returns REFUSED. Narrow it to the tested in-zone query and refresh its proof. |
+| RFC 7871 resolver proof | The RFC7871-7.5-6 audit found that the GeoDNS test proves zero-prefix behavior for an authoritative server. The section's refusal rule concerns the LAN forwarder's role as an Intermediate Nameserver. Test the forwarder directly, with an admitted zero-prefix query and a separately refused query. RFC7871-11.2-1 has proof of the authoritative echo fields alone. Its Intermediate Nameserver response verification is part of the resolver-side ECS work, and the checklist still lacks a negative under that ID. |
 | Authoritative DNSSEC negative answers | RFC2308-3-2 is about producing negative answers for a signed authoritative zone. GeoDNS and AS112 serve unsigned zones. Revisit this row against the owner's DNS role rule. |

@@ -1,11 +1,13 @@
 {
-  "note": "Re-judged 2026-09-30: the unit changed only by dropping the retired RFC7871-7.2.2-1 tag and its duplicate assertion; the 7.2.1-7 assertion is unchanged. TestRFC7871_NoECSQueryNoECSResponse sends an ECS-less query whose packet source selects a tailored A (asserted 10.0.0.5), then asserts the response carries no EDNS0_SUBNET option; adding an ECS option to any geodns response turns it red. Negative polarity is unconstructible (geodns emits no ECS), as the single-polarity marker states.",
+  "note": "TestRFC7871_NoECSQueryNoECSResponse checks that an ECS-less query still gets its packet-source tailored A and carries no EDNS0_SUBNET. TestRFC7871_ECSQueryEchoesOption varies the guard condition with valid IPv4 and IPv6 ECS queries and checks that the replies carry ECS, so blanket omission cannot pass the pair.",
   "requirement_sha": "c331aee86a557250",
   "tests": {
-    "internal/plugins/geodns/rfc7871_server_test.go::TestRFC7871_NoECSQueryNoECSResponse": "b338a2dbdddaac09"
+    "internal/plugins/geodns/rfc7871_echo_test.go::TestRFC7871_ECSQueryEchoesOption": "9bf49bc912f77915",
+    "internal/plugins/geodns/rfc7871_server_test.go::TestRFC7871_NoECSQueryNoECSResponse": "ef86b586ae793d58"
   },
   "units": {
-    "internal/plugins/geodns/rfc7871_server_test.go::TestRFC7871_NoECSQueryNoECSResponse": "b05957a61bf89dcb"
+    "internal/plugins/geodns/rfc7871_echo_test.go::TestRFC7871_ECSQueryEchoesOption": "bd93f3ccfcbe3f29",
+    "internal/plugins/geodns/rfc7871_server_test.go::TestRFC7871_NoECSQueryNoECSResponse": "8656df82c139188d"
   },
   "verdict": "enforced"
 }

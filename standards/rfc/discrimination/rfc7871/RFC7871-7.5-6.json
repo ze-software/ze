@@ -4,7 +4,7 @@
     "polarity": "positive",
     "unit": "internal/plugins/geodns/rfc7871_server_test.go::TestRFC7871_ZeroAddressBitsNotRefused",
     "unit-sha": "8c971cf7629356bd",
-    "claim-sha": "cb632ac6fbb80fb3",
+    "claim-sha": "56ca08ff0b6d2b31",
     "route": "mutant",
     "producer": "internal/core/dnsserver/client.go::checkSubnet",
     "producer-sha": "ecfa8f06d685143f",

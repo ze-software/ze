@@ -115,6 +115,7 @@ func TestRFC7871_ECSQueryEchoesOption(t *testing.T) {
 		}
 		echo := replySubnet(reply)
 		// RFC requirement: RFC7871-7.2.1-5 positive -- a query carrying an ECS option, IPv4 or IPv6, draws a reply that carries an ECS option.
+		// RFC requirement: RFC7871-7.2.1-7 negative -- queries carrying an ECS option receive one in reply.
 		if echo == nil {
 			t.Fatalf("option %s: the reply carries no ECS option", query)
 		}
