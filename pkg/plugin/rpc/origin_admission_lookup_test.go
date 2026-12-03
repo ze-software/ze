@@ -169,3 +169,66 @@ func TestOriginAdmissionLookupRequiresExplicitSourceFacts(t *testing.T) {
 		require.Error(t, json.Unmarshal(invalid, &decoded), name)
 	}
 }
+
+// VALIDATES: OriginAdmissionLookupInput.Validate and Output.Validate admit canonical
+// IPv4 and IPv6 multicast prefixes while refusing address-kind mismatches, IPv4-mapped
+// IPv6 prefixes, host bits, and non-IP or unknown families.
+// PREVENTS: multicast redistribution failing lookup validation or bypassing address-kind guards.
+func TestOriginAdmissionLookupMulticastFamily(t *testing.T) {
+	const (
+		famV4Mcast = "ipv4/multicast"
+		famV6Mcast = "ipv6/multicast"
+		pfxV4Mcast = "224.1.1.0/24"
+		pfxV6Mcast = "ff00::/8"
+	)
+
+	for _, tc := range []struct {
+		name   string
+		family string
+		prefix string
+	}{
+		{name: "ipv4-multicast", family: famV4Mcast, prefix: pfxV4Mcast},
+		{name: "ipv6-multicast", family: famV6Mcast, prefix: pfxV6Mcast},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input, output := originAdmissionLookupFixture()
+			input.Family, input.Prefix = tc.family, tc.prefix
+			output.Family, output.Prefix = tc.family, tc.prefix
+			require.NoError(t, input.Validate(time.Now()))
+			require.NoError(t, output.Validate(input))
+			raw, err := json.Marshal(output)
+			require.NoError(t, err)
+			var decoded OriginAdmissionLookupOutput
+			require.NoError(t, json.Unmarshal(raw, &decoded))
+			require.NoError(t, decoded.Validate(input))
+			require.Equal(t, output, decoded)
+		})
+	}
+
+	rejects := []struct {
+		name   string
+		family string
+		prefix string
+	}{
+		{name: "ipv4-multicast-with-ipv6-prefix", family: famV4Mcast, prefix: pfxV6Mcast},
+		{name: "ipv4-multicast-with-4in6-prefix", family: famV4Mcast, prefix: "::ffff:224.1.1.0/120"},
+		{name: "ipv6-multicast-with-ipv4-prefix", family: famV6Mcast, prefix: pfxV4Mcast},
+		{name: "ipv6-multicast-with-4in6-prefix", family: famV6Mcast, prefix: "::ffff:224.1.1.0/120"},
+		{name: "ipv4-multicast-host-bits", family: famV4Mcast, prefix: "224.1.1.1/24"},
+		{name: "ipv6-multicast-host-bits", family: famV6Mcast, prefix: "ff00::1/8"},
+		{name: "unknown-family-evpn", family: "l2vpn/evpn", prefix: pfxV4Mcast},
+		{name: "unknown-family-labeled-unicast", family: "ipv4/labeled-unicast", prefix: pfxV4Mcast},
+	}
+	for _, tc := range rejects {
+		t.Run(tc.name, func(t *testing.T) {
+			input, _ := originAdmissionLookupFixture()
+			input.Family, input.Prefix = tc.family, tc.prefix
+			require.Error(t, input.Validate(time.Now()))
+		})
+	}
+
+	input, output := originAdmissionLookupFixture()
+	input.Family, input.Prefix = famV4Mcast, pfxV4Mcast
+	output.Family, output.Prefix = "ipv4/unicast", pfxV4Mcast
+	require.Error(t, output.Validate(input))
+}

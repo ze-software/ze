@@ -3076,10 +3076,11 @@ grants no publisher, source or peer permission.
 
 The engine queries its captured original accepting connection with
 `ze-plugin-callback:origin-admission-lookup`. Each query names one opaque
-`admission-id` and a canonical `ipv4/unicast` or `ipv6/unicast` family and prefix.
-It also names the concrete destination, Peer owner, operation and deadline. A reply
-echoes that identity exactly. Missing or stale records return an error. A
-retiring record answers only its exact withdrawal, never another announcement.
+`admission-id` and a canonical `ipv4/unicast`, `ipv6/unicast`, `ipv4/multicast`,
+or `ipv6/multicast` family and prefix. It also names the concrete destination,
+Peer owner, operation and deadline. A reply echoes that identity exactly.
+Missing or stale records return an error. A retiring record answers only its
+exact withdrawal, never another announcement.
 <!-- source: pkg/plugin/rpc/origin_admission_lookup.go -- OriginAdmissionLookupInput, OriginAdmissionLookupOutput, Validate -->
 
 The snapshot preserves original protocol, BGP source class, instance, table and

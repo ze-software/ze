@@ -41,31 +41,35 @@ func originAdmissionPrefix(n nlri.NLRI) (netip.Prefix, error) {
 	if len(native) != 1+(bits+7)/8 {
 		return netip.Prefix{}, errors.New("accepted-origin prefix encoding has another native route or is truncated")
 	}
-	if n.Family() == family.IPv4Unicast {
+	switch n.Family() {
+	case family.IPv4Unicast, family.IPv4Multicast:
 		if bits > 32 {
-			return netip.Prefix{}, errors.New("accepted-origin IPv4 prefix length exceeds32")
+			return netip.Prefix{}, errors.New("accepted-origin IPv4 prefix length exceeds 32")
 		}
-		var bytes [4]byte
-		copy(bytes[:], native[1:])
-		prefix := netip.PrefixFrom(netip.AddrFrom4(bytes), bits)
+		var raw [4]byte
+		copy(raw[:], native[1:])
+		prefix := netip.PrefixFrom(netip.AddrFrom4(raw), bits)
 		if prefix != prefix.Masked() {
 			return netip.Prefix{}, errors.New("accepted-origin IPv4 prefix has host bits")
 		}
 		return prefix, nil
+	case family.IPv6Unicast, family.IPv6Multicast:
+		if bits > 128 {
+			return netip.Prefix{}, errors.New("accepted-origin IPv6 prefix length exceeds 128")
+		}
+		var raw [16]byte
+		copy(raw[:], native[1:])
+		prefix := netip.PrefixFrom(netip.AddrFrom16(raw), bits)
+		if prefix != prefix.Masked() {
+			return netip.Prefix{}, errors.New("accepted-origin IPv6 prefix has host bits")
+		}
+		if prefix.Addr().Is4In6() {
+			return netip.Prefix{}, errors.New("accepted-origin IPv6 prefix is IPv4-mapped")
+		}
+		return prefix, nil
+	default:
+		return netip.Prefix{}, errors.New("accepted redistribution uses only native IPv4 or IPv6 unicast or multicast prefixes")
 	}
-	if n.Family() != family.IPv6Unicast {
-		return netip.Prefix{}, errors.New("accepted redistribution uses only native unicast prefixes")
-	}
-	if bits > 128 {
-		return netip.Prefix{}, errors.New("accepted-origin IPv6 prefix length exceeds128")
-	}
-	var bytes [16]byte
-	copy(bytes[:], native[1:])
-	prefix := netip.PrefixFrom(netip.AddrFrom16(bytes), bits)
-	if prefix != prefix.Masked() {
-		return netip.Prefix{}, errors.New("accepted-origin IPv6 prefix has host bits")
-	}
-	return prefix, nil
 }
 
 func originSourceFromAdmission(ctx context.Context, producer originProducer, id uint64, n nlri.NLRI, build *originBuildValue, peer *Peer, operation rpc.OriginIntakeOperation) (*originSource, error) {

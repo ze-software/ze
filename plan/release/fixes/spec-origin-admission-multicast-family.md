@@ -188,3 +188,127 @@ Assess the fix on the default configuration path, preserve explicit options and 
 - [ ] Tests PASS (paste output)
 - [ ] Scoped verification run by main thread: `./le test unit pkg path ./pkg/plugin/rpc/ ./internal/component/bgp/redistribute/ ./internal/component/bgp/reactor/ ./internal/core/ipc/yang/` and `./le test plugin forward-mpreach-nexthop-self-two-peer`
 - [ ] Closure: append `plan/templates/TEMPLATE-CLOSURE.md`, complete `/ze-review` gate, land Commit A + Commit B (`remove plan/release/fixes/spec-origin-admission-multicast-family.md`)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Widened `grouping origin-admission-identity` `leaf family` in `internal/core/ipc/yang/ze-plugin-callback.yang` (`length "12..14"`, `pattern "ipv[46]/(unicast|multicast)"`) and regenerated `internal/core/ipc/yang/compiled.go` via `./le yang glue update`.
+- Widened `pkg/plugin/rpc/origin_admission_lookup.go` (`OriginAdmissionLookupInput.Validate`), `internal/component/bgp/redistribute/admission.go` (`bgpAcceptedSource`), and `internal/component/bgp/reactor/origin_admission.go` (`originAdmissionPrefix`) to admit `ipv4/multicast` and `ipv6/multicast` with the same canonical prefix, address-kind, and non-4-in-6 checks used for unicast.
+- Added unit tests in `origin_admission_lookup_schema_test.go`, `origin_admission_lookup_test.go`, `accepted_source_test.go`, and `origin_admission_test.go`, proving identical-prefix unicast/multicast isolation across offer, lookup, and withdrawal.
+
+### Bugs Found/Fixed
+- Resolved the 2026-11-29 journal row in `plan/journal/schema-omits-a-leaf-the-backend-supports.md` (`forward-mpreach-nexthop-self-two-peer` now passes 1/1 in 2.5s).
+
+### Documentation Updates
+- Updated `docs/architecture/api/process-protocol.md` ("Original redistribution admission lookup") to name `ipv4/unicast`, `ipv6/unicast`, `ipv4/multicast`, and `ipv6/multicast`, keeping its `<!-- source: ... -->` anchor intact.
+- Added operator news fragment `website/changes/fragments/origin-admission-multicast-family.md`.
+
+### Deviations from Plan
+- Implemented directly on owner order ("please implement the follow up defects") without entering a separate design-approval phase.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Admit IPv4/IPv6 multicast in YANG callback schema | Done | `internal/core/ipc/yang/ze-plugin-callback.yang`, `compiled.go` | Regenerated via `./le yang glue update`; verified by `TestOriginAdmissionLookupFamilySchemaAdmitsMulticast` |
+| Admit IPv4/IPv6 multicast in RPC validator | Done | `pkg/plugin/rpc/origin_admission_lookup.go` `OriginAdmissionLookupInput.Validate` | Verified by `TestOriginAdmissionLookupMulticastFamily` |
+| Admit IPv4/IPv6 multicast in redistribute admission store | Done | `internal/component/bgp/redistribute/admission.go` `bgpAcceptedSource` | Verified by `TestBGPAcceptedRecordsUnicastMulticastIsolation` |
+| Decode native IPv4/IPv6 multicast NLRI in reactor | Done | `internal/component/bgp/reactor/origin_admission.go` `originAdmissionPrefix` | Verified by `TestOriginAdmissionPrefixMulticast` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `test/plugin/forward-mpreach-nexthop-self-two-peer.ci` | Passed 1/1 in 2.5s; both peers received MP_REACH `224.1.1.0/24` with per-session next hops `127.0.0.4` and `127.0.0.5` |
+| AC-2 | Done | `TestBGPAcceptedRecordsUnicastMulticastIsolation` | Passed in `internal/component/bgp/redistribute/` (`30.7s`) |
+| AC-3 | Done | `TestOriginAdmissionLookupMulticastFamily`, `TestOriginAdmissionPrefixMulticast`, `TestBGPAcceptedRecordsUnicastMulticastIsolation` | All malformed/mismatched/4-in-6/host-bits/ADD-PATH inputs fail closed |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestOriginAdmissionLookupFamilySchemaAdmitsMulticast` | Done | `internal/core/ipc/yang/origin_admission_lookup_schema_test.go` | Passed (`13.1s`) |
+| `TestOriginAdmissionLookupMulticastFamily` | Done | `pkg/plugin/rpc/origin_admission_lookup_test.go` | Passed (`4.7s`) |
+| `TestBGPAcceptedRecordsUnicastMulticastIsolation` | Done | `internal/component/bgp/redistribute/accepted_source_test.go` | Passed (`30.7s`) |
+| `TestOriginAdmissionPrefixMulticast` | Done | `internal/component/bgp/reactor/origin_admission_test.go` | Passed (`66.3s` combined reactor run) |
+| `forward-mpreach-nexthop-self-two-peer` | Done | `test/plugin/forward-mpreach-nexthop-self-two-peer.ci` | Passed 1/1 (`2.5s`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/ipc/yang/ze-plugin-callback.yang`, `compiled.go`, `origin_admission_lookup_schema_test.go` | Done | Schema widened and glue regenerated |
+| `pkg/plugin/rpc/origin_admission_lookup.go`, `origin_admission_lookup_test.go` | Done | Validator widened and tested |
+| `internal/component/bgp/redistribute/admission.go`, `accepted_source_test.go` | Done | Admission store widened and isolation proven |
+| `internal/component/bgp/reactor/origin_admission.go`, `origin_admission_test.go` | Done | Reactor prefix decoder widened and tested |
+| `docs/architecture/api/process-protocol.md` | Done | Updated family list under "Original redistribution admission lookup" |
+
+### Audit Summary
+- **Total items:** 5
+- **Done:** 5
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Redistributed `ipv4/multicast` reaches BGP peers with per-session MP_REACH next hops | Functional test | `./le test bgp plugin -v forward-mpreach-nexthop-self-two-peer`: pass 1/1 (`2.5s`), verifying wire hex and JSON for both peers |
+| Identical prefix under unicast and multicast keeps distinct accepted records across offer, lookup, and withdrawal | Unit test | `./le test unit pkg path ./internal/component/bgp/redistribute/` (`TestBGPAcceptedRecordsUnicastMulticastIsolation`): exit 0 (`30.7s`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None | All acceptance criteria implemented and verified | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/origin-admission-multicast-family-16fa8237-1882-4375-96e2-6359b7e33384.md` |
+| `./le spec review check` | `clean` (8 files, hashes match) |
+| Rounds | 1 (0 BLOCKER, 0 ISSUE) |
+| Reviewer lenses used | `independent ze-read (logic+wiring, security+edge-cases, go-style, docs)` |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | - | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/plugin/forward-mpreach-nexthop-self-two-peer.ci` | Yes | Tracked functional test passed 1/1 (`2.5s`) |
+| `website/changes/fragments/origin-admission-multicast-family.md` | Yes | Created operator news fragment |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Multicast redistribution delivers MP_REACH to both peers | `forward-mpreach-nexthop-self-two-peer` passed 1/1 (`2.5s`) |
+| AC-2 | Unicast and multicast records stay isolated | `TestBGPAcceptedRecordsUnicastMulticastIsolation` passed (`30.7s`) |
+| AC-3 | Malformed/mismatched/4-in-6/host-bits/ADD-PATH inputs fail closed | `TestOriginAdmissionLookupMulticastFamily`, `TestOriginAdmissionPrefixMulticast`, and `TestOriginAdmissionLookupFamilySchemaAdmitsMulticast` passed |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| L2TP redistribution of `224.1.1.0/24` under `ipv4/multicast` | `test/plugin/forward-mpreach-nexthop-self-two-peer.ci` | Verified live: both peers received expected MP_REACH hex and JSON (`2.5s`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `bgpAcceptedKey` carries `family.Family`, proven by `TestBGPAcceptedRecordsUnicastMulticastIsolation` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/api/process-protocol.md` ("Original redistribution admission lookup") | Anchored to `pkg/plugin/rpc/origin_admission_lookup.go` `OriginAdmissionLookupInput`, `OriginAdmissionLookupOutput`, `Validate` | Verified by independent `ze-read` reviewer and `./le doc check all` (0 findings on edited file) |

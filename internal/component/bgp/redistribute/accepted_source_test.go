@@ -321,3 +321,110 @@ func seedBGPAcceptedRemoval(t *testing.T, consumer *BGPConsumer, fam family.Fami
 	_, _, err := consumer.accepted.offer(fam, configredist.RouteEntry{Prefix: removal.Prefix, Protocol: removal.Protocol, SourceInstance: removal.SourceInstance, Table: removal.Table})
 	require.NoError(t, err)
 }
+
+// VALIDATES: bgpAcceptedRecords keeps distinct records for an identical prefix admitted
+// under IPv4 unicast and IPv4 multicast across offer, lookup, retiring, and withdrawal;
+// admits IPv6 multicast; and refuses address-kind mismatches, 4-in-6, and non-IP families.
+// PREVENTS: multicast redistribution failing bgpAcceptedSource or colliding with unicast records.
+func TestBGPAcceptedRecordsUnicastMulticastIsolation(t *testing.T) {
+	t.Cleanup(redistevents.PreserveForTest())
+	const (
+		sharedV4Prefix = "224.1.1.0/24"
+		mcastV6Prefix  = "ff00::/8"
+	)
+
+	records := newBGPAcceptedRecords()
+	unicastEntry := bgpAcceptedFixtureEntry(t)
+	unicastEntry.Prefix = sharedV4Prefix
+	unicastEntry.SourceMetric = 10
+
+	multicastEntry := unicastEntry
+	multicastEntry.SourceMetric = 20
+
+	unicastRec, old, err := records.offer(family.IPv4Unicast, unicastEntry)
+	require.NoError(t, err)
+	require.Empty(t, old)
+
+	multicastRec, old, err := records.offer(family.IPv4Multicast, multicastEntry)
+	require.NoError(t, err)
+	require.Empty(t, old)
+	require.NotEqual(t, unicastRec.id, multicastRec.id)
+
+	outUni, err := records.lookup(t.Context(), bgpAcceptedFixtureQuery(unicastRec, rpc.OriginIntakeAnnounce))
+	require.NoError(t, err)
+	require.Equal(t, family.IPv4Unicast.String(), outUni.Family)
+	require.Equal(t, uint32(10), outUni.Snapshot.SourceMetric)
+
+	outMcast, err := records.lookup(t.Context(), bgpAcceptedFixtureQuery(multicastRec, rpc.OriginIntakeAnnounce))
+	require.NoError(t, err)
+	require.Equal(t, family.IPv4Multicast.String(), outMcast.Family)
+	require.Equal(t, uint32(20), outMcast.Snapshot.SourceMetric)
+
+	mismatchMcastAsUni := bgpAcceptedFixtureQuery(multicastRec, rpc.OriginIntakeAnnounce)
+	mismatchMcastAsUni.Family = family.IPv4Unicast.String()
+	_, err = records.lookup(t.Context(), mismatchMcastAsUni)
+	require.Error(t, err)
+
+	mismatchUniAsMcast := bgpAcceptedFixtureQuery(unicastRec, rpc.OriginIntakeAnnounce)
+	mismatchUniAsMcast.Family = family.IPv4Multicast.String()
+	_, err = records.lookup(t.Context(), mismatchUniAsMcast)
+	require.Error(t, err)
+
+	removal := configredist.RouteRemoval{
+		Prefix:         sharedV4Prefix,
+		Protocol:       unicastEntry.Protocol,
+		SourceInstance: unicastEntry.SourceInstance,
+		Table:          unicastEntry.Table,
+	}
+	retiringUni, err := records.retiring(family.IPv4Unicast, removal)
+	require.NoError(t, err)
+	require.Equal(t, []*bgpAcceptedRecord{unicastRec}, retiringUni)
+	_, err = records.lookup(t.Context(), bgpAcceptedFixtureQuery(unicastRec, rpc.OriginIntakeAnnounce))
+	require.Error(t, err)
+	_, err = records.lookup(t.Context(), bgpAcceptedFixtureQuery(unicastRec, rpc.OriginIntakeWithdraw))
+	require.NoError(t, err)
+	records.withdrawn(unicastRec)
+
+	// Withdrawing unicast leaves the multicast record intact and current.
+	stillMcast, err := records.lookup(t.Context(), bgpAcceptedFixtureQuery(multicastRec, rpc.OriginIntakeAnnounce))
+	require.NoError(t, err)
+	require.Equal(t, uint32(20), stillMcast.Snapshot.SourceMetric)
+
+	retiringMcast, err := records.retiring(family.IPv4Multicast, removal)
+	require.NoError(t, err)
+	require.Equal(t, []*bgpAcceptedRecord{multicastRec}, retiringMcast)
+	records.withdrawn(multicastRec)
+	require.Empty(t, records.ids)
+
+	// IPv6 multicast acceptance.
+	v6Entry := unicastEntry
+	v6Entry.Prefix = mcastV6Prefix
+	v6Entry.NextHop = "2001:db8::1"
+	v6Rec, old, err := records.offer(family.IPv6Multicast, v6Entry)
+	require.NoError(t, err)
+	require.Empty(t, old)
+	outV6, err := records.lookup(t.Context(), bgpAcceptedFixtureQuery(v6Rec, rpc.OriginIntakeAnnounce))
+	require.NoError(t, err)
+	require.Equal(t, family.IPv6Multicast.String(), outV6.Family)
+
+	// Address-kind mismatch, IPv4-mapped IPv6, and unsupported family refusals.
+	badCases := []struct {
+		name   string
+		fam    family.Family
+		prefix string
+	}{
+		{name: "v4-multicast-with-v6-prefix", fam: family.IPv4Multicast, prefix: mcastV6Prefix},
+		{name: "v6-multicast-with-v4-prefix", fam: family.IPv6Multicast, prefix: sharedV4Prefix},
+		{name: "v6-multicast-with-4in6-prefix", fam: family.IPv6Multicast, prefix: "::ffff:224.1.1.0/120"},
+		{name: "v6-unicast-with-4in6-prefix", fam: family.IPv6Unicast, prefix: "::ffff:10.0.0.0/120"},
+		{name: "unsupported-family", fam: family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIMPLSLabel}, prefix: sharedV4Prefix},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := unicastEntry
+			bad.Prefix = tc.prefix
+			_, _, err := records.offer(tc.fam, bad)
+			require.Error(t, err)
+		})
+	}
+}

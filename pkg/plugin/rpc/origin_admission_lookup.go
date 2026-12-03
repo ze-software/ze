@@ -188,14 +188,15 @@ func (input OriginAdmissionLookupInput) Validate(now time.Time) error {
 	if prefix.Masked() != prefix {
 		return errors.New("origin-admission-lookup prefix has host bits; use the original network prefix")
 	}
-	// This callback serves the current unicast-prefix redistribution feed. The
-	// public family set is open: other native families require their own carrier.
+	// This callback serves the current IPv4 and IPv6 unicast and multicast
+	// prefix redistribution feeds. The public family set is open: other native
+	// families require their own carrier.
 	switch input.Family {
-	case "ipv4/unicast":
+	case "ipv4/unicast", "ipv4/multicast":
 		if !prefix.Addr().Is4() {
 			return errors.New("origin-admission-lookup IPv4 family has an IPv6 prefix; use the original family")
 		}
-	case "ipv6/unicast":
+	case "ipv6/unicast", "ipv6/multicast":
 		if !prefix.Addr().Is6() {
 			return errors.New("origin-admission-lookup IPv6 family has an IPv4 prefix; use the original family")
 		}
@@ -203,7 +204,7 @@ func (input OriginAdmissionLookupInput) Validate(now time.Time) error {
 			return errors.New("origin-admission-lookup IPv6 prefix is IPv4-mapped; use the original IPv4 prefix and family")
 		}
 	default:
-		return errors.New("origin-admission-lookup family is not a unicast prefix family; use the original IPv4 or IPv6 unicast family")
+		return errors.New("origin-admission-lookup family is not an IPv4 or IPv6 unicast or multicast prefix family; use the original IPv4 or IPv6 unicast or multicast family")
 	}
 	// The operation is external and unknown values are refused.
 	switch input.Operation {

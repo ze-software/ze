@@ -3,6 +3,7 @@ package yang
 
 import (
 	"reflect"
+	"regexp"
 	"testing"
 
 	goyang "github.com/openconfig/goyang/pkg/yang"
@@ -31,4 +32,28 @@ func TestOriginAdmissionLookupSchemaMatchesPublicValues(t *testing.T) {
 	support := identitySchemaChild(t, input.SubStatements(), "leaf", "origin-admission-lookup")
 	identitySchemaChild(t, support.SubStatements(), "type", "boolean")
 	identitySchemaChild(t, support.SubStatements(), "default", "false")
+}
+
+// VALIDATES: origin-admission-identity leaf family admits IPv4 and IPv6 unicast
+// and multicast families and rejects other family strings.
+// PREVENTS: YANG schema drifting back to unicast-only length or pattern bounds.
+func TestOriginAdmissionLookupFamilySchemaAdmitsMulticast(t *testing.T) {
+	statements, err := goyang.Parse(ZePluginCallback.SourceText(), "ze-plugin-callback.yang")
+	require.NoError(t, err)
+	module := identitySchemaChild(t, statements, "module", "ze-plugin-callback")
+	identity := identitySchemaChild(t, module.SubStatements(), "grouping", "origin-admission-identity")
+	famLeaf := identitySchemaChild(t, identity.SubStatements(), "leaf", "family")
+	famType := identitySchemaChild(t, famLeaf.SubStatements(), "type", "string")
+	identitySchemaChild(t, famType.SubStatements(), "length", "12..14")
+	patStmt := identitySchemaChild(t, famType.SubStatements(), "pattern", "ipv[46]/(unicast|multicast)")
+	re, err := regexp.Compile("^(" + patStmt.Argument + ")$")
+	require.NoError(t, err)
+	for _, valid := range []string{"ipv4/unicast", "ipv6/unicast", "ipv4/multicast", "ipv6/multicast"} {
+		require.True(t, re.MatchString(valid), valid)
+		require.GreaterOrEqual(t, len(valid), 12)
+		require.LessOrEqual(t, len(valid), 14)
+	}
+	for _, invalid := range []string{"ipv4/labeled-unicast", "l2vpn/evpn", "ipv4/flowspec", ""} {
+		require.False(t, re.MatchString(invalid), invalid)
+	}
 }

@@ -182,3 +182,86 @@ func TestOriginAcceptedEngineDerivesOriginalSource(t *testing.T) {
 	_, err = originSourceFromAdmission(t.Context(), producer, 51, wrong, build, f.peer, rpc.OriginIntakeAnnounce)
 	require.Error(t, err)
 }
+
+// VALIDATES: originAdmissionPrefix decodes IPv4 and IPv6 multicast native NLRI,
+// round-trips through originSourceFromAdmission with exact multicast family and prefix,
+// and rejects host bits, IPv4-mapped IPv6 prefixes, ADD-PATH identity, and non-IP families.
+// PREVENTS: reactor admission lookup refusing redistributed multicast NLRI.
+func TestOriginAdmissionPrefixMulticast(t *testing.T) {
+	t.Cleanup(redistevents.PreserveForTest())
+	v4Prefix := netip.MustParsePrefix("224.1.1.0/24")
+	v6Prefix := netip.MustParsePrefix("ff00::/8")
+
+	gotV4, err := originAdmissionPrefix(nlri.NewINET(family.IPv4Multicast, v4Prefix, 0, false))
+	require.NoError(t, err)
+	require.Equal(t, v4Prefix, gotV4)
+
+	gotV6, err := originAdmissionPrefix(nlri.NewINET(family.IPv6Multicast, v6Prefix, 0, false))
+	require.NoError(t, err)
+	require.Equal(t, v6Prefix, gotV6)
+
+	// Negative cases: host bits in wire NLRI, 4-in-6, ADD-PATH, unsupported family, nil.
+	rejects := []struct {
+		name string
+		n    nlri.NLRI
+	}{
+		{name: "nil-nlri", n: nil},
+		{name: "v4-multicast-host-bits", n: nlri.NewINET(family.IPv4Multicast, netip.MustParsePrefix("224.1.1.0/20"), 0, false)},
+		{name: "v6-multicast-host-bits", n: nlri.NewINET(family.IPv6Multicast, netip.MustParsePrefix("ff01::/12"), 0, false)},
+		{name: "v6-multicast-4in6", n: nlri.NewINET(family.IPv6Multicast, netip.MustParsePrefix("::ffff:224.1.1.0/120"), 0, false)},
+		{name: "v4-multicast-add-path", n: nlri.NewINET(family.IPv4Multicast, v4Prefix, 7, true)},
+		{name: "v6-multicast-add-path", n: nlri.NewINET(family.IPv6Multicast, v6Prefix, 0, true)},
+		{name: "unsupported-family", n: nlri.NewINET(family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIMPLSLabel}, v4Prefix, 0, false)},
+	}
+	for _, tc := range rejects {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := originAdmissionPrefix(tc.n)
+			require.Error(t, err)
+		})
+	}
+
+	// Round-trip through originSourceFromAdmission for both IPv4 and IPv6 multicast.
+	f, _, original, _, _ := originReceiptFixture(t)
+	protocol := redistevents.RegisterProtocol("l2tp")
+	snapshot := rpc.OriginAdmissionSnapshot{
+		Protocol:       "l2tp",
+		SourceInstance: 3,
+		Table:          0,
+		SourceMetric:   5,
+		PeerScope:      rpc.OriginAdmissionAllPeers,
+	}
+	for _, tc := range []struct {
+		name   string
+		fam    family.Family
+		prefix netip.Prefix
+	}{
+		{name: "roundtrip-ipv4-multicast", fam: family.IPv4Multicast, prefix: v4Prefix},
+		{name: "roundtrip-ipv6-multicast", fam: family.IPv6Multicast, prefix: v6Prefix},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var seenFamily, seenPrefix string
+			owner, err := original.owner.WithOriginAdmissionLookup(func(_ context.Context, input rpc.OriginAdmissionLookupInput) (*rpc.OriginAdmissionLookupOutput, error) {
+				seenFamily = input.Family
+				seenPrefix = input.Prefix
+				return originAcceptedAnswer(input, rpc.OriginAdmissionCurrent, snapshot), nil
+			})
+			require.NoError(t, err)
+			producer, err := newProcessOriginProducer(owner)
+			require.NoError(t, err)
+			buildInput := originBuildFixture()
+			buildInput.family = tc.fam
+			buildInput.hasPathID = false
+			buildInput.attributes = []byte{0x40, 1, 1, 2}
+			native := nlri.NewINET(tc.fam, tc.prefix, 0, false)
+			buildInput.native = native.Bytes()
+			build, err := newOriginBuildValue(buildInput)
+			require.NoError(t, err)
+			source, err := originSourceFromAdmission(t.Context(), producer, 61, native, build, f.peer, rpc.OriginIntakeAnnounce)
+			require.NoError(t, err)
+			require.Equal(t, tc.fam.String(), seenFamily)
+			require.Equal(t, tc.prefix.String(), seenPrefix)
+			require.Equal(t, originSourceRedistributed, source.identity.kind)
+			require.Equal(t, protocol, source.identity.protocol)
+		})
+	}
+}

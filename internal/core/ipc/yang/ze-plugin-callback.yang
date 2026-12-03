@@ -139,10 +139,10 @@ module ze-plugin-callback {
             description "One opaque identity allocated before the original synchronous consumer call. It is not an origin receipt.";
         }
         leaf family {
-            type string { length "12..12"; pattern "ipv[46]/unicast"; }
+            type string { length "12..14"; pattern "ipv[46]/(unicast|multicast)"; }
             mandatory true;
-            ze:help "Original unicast prefix family";
-            description "Only the current IPv4 or IPv6 unicast redistribution feed is represented.";
+            ze:help "Original IPv4 or IPv6 unicast or multicast prefix family";
+            description "Only IPv4 and IPv6 unicast and multicast redistribution feeds are represented.";
         }
         leaf prefix {
             type string { length "1..43"; }

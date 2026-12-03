@@ -92,16 +92,20 @@ func bgpAcceptedSource(fam family.Family, entry configredist.RouteEntry) (bgpAcc
 		DistanceOverride: entry.DistanceOverride, HasDistanceOverride: entry.HasDistanceOverride, NextHop: entry.NextHop, OriginASN: entry.OriginASN,
 		Community: slices.Clone(entry.Community), Tag: entry.Tag, Metric: entry.Metric, HasMetric: entry.HasMetric, RuleGeneration: entry.AdmissionGeneration,
 		PeerScope: scope, Peer: entry.Peer}
-	if fam == family.IPv4Unicast {
+	switch fam {
+	case family.IPv4Unicast, family.IPv4Multicast:
 		if !prefix.Addr().Is4() {
 			return bgpAcceptedKey{}, rpc.OriginAdmissionSnapshot{}, errors.New("accepted IPv4 source has an IPv6 prefix")
 		}
-	} else if fam == family.IPv6Unicast {
+	case family.IPv6Unicast, family.IPv6Multicast:
 		if !prefix.Addr().Is6() {
 			return bgpAcceptedKey{}, rpc.OriginAdmissionSnapshot{}, errors.New("accepted IPv6 source has an IPv4 prefix")
 		}
-	} else {
-		return bgpAcceptedKey{}, rpc.OriginAdmissionSnapshot{}, errors.New("accepted redistribution requires an IPv4 or IPv6 unicast prefix")
+		if prefix.Addr().Is4In6() {
+			return bgpAcceptedKey{}, rpc.OriginAdmissionSnapshot{}, errors.New("accepted IPv6 source has an IPv4-mapped prefix")
+		}
+	default:
+		return bgpAcceptedKey{}, rpc.OriginAdmissionSnapshot{}, errors.New("accepted redistribution requires an IPv4 or IPv6 unicast or multicast prefix")
 	}
 	if err := snapshot.Validate(entry.Peer); err != nil {
 		return bgpAcceptedKey{}, rpc.OriginAdmissionSnapshot{}, err
