@@ -1,0 +1,215 @@
+# Test: `respawn false` on a `restart` plugin leaves it down after exit, and
+#       `ze signal reload` starts it again.
+#
+# Question: when an external plugin declaring `failure-policy: restart` runs
+#   under `external { respawn false; }` and exits, does it stay down without
+#   automatic respawn (command answers `unknown command`, `show doctor` names
+#   it under `doctor-plugin-stopped`), and does `ze signal reload` start
+#   generation 2 so its command answers again and `doctor-plugin-stopped` clears?
+# Why not a unit test: only a live daemon proves the interaction between the
+#   config `respawn false` leaf, Stage 1 `failure-policy: restart`, forked
+#   process exit retirement, SSH command dispatch, and `ze signal reload`
+#   restarting generation 2 over TLS connect-back.
+#
+# Spec: spec-single-owner-lifecycle-1-plugin-process AC-1, AC-3, AC-5
+# VALIDATES: `respawn false` overrides automatic respawn on exit to retire the
+#   plugin and record `doctor-plugin-stopped`, while a subsequent `ze signal
+#   reload` starts generation 2 through `restartPluginReplacement`.
+# PREVENTS: `respawn false` either still auto-respawning on exit or blocking
+#   explicit config reloads from bringing the plugin back.
+
+option=timeout:value=60s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=respawn-false.py:mode=755:terminator=EOF_PLUGIN
+#!/usr/bin/env -S python3 -I
+import json, os, socket, ssl, sys
+
+DECL = {
+    "protocol-version": 1,
+    "failure-policy": "restart",
+    "commands": [
+        {"name": "show respawn-false status", "short-help": "Show generation status."},
+        {"name": "request respawn-false exit", "short-help": "Exit this plugin generation."},
+    ],
+}
+
+if os.environ.get("ZE_PLUGIN_MODE") == "declare":
+    print("#1 ze-plugin-engine:declare-registration " + json.dumps(DECL, separators=(",", ":")))
+    sys.exit(0)
+
+MARKER = "respawn-false.generations"
+
+def next_generation():
+    prev = b""
+    if os.path.exists(MARKER):
+        with open(MARKER, "rb") as f:
+            prev = f.read()
+    with open(MARKER, "wb") as f:
+        f.write(prev + b"x")
+    return len(prev) + 1
+
+host = os.environ["ZE_PLUGIN_HUB_HOST"]
+ctx = ssl.create_default_context(cadata=os.environ["ZE_PLUGIN_CA_PEM"])
+ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+raw = socket.create_connection((host, int(os.environ["ZE_PLUGIN_HUB_PORT"])), timeout=30)
+conn = ctx.wrap_socket(raw, server_hostname=host)
+conn.settimeout(None)
+reader = conn.makefile("rb")
+
+def send(line):
+    conn.sendall(line.encode() + b"\n")
+
+def recv():
+    line = reader.readline()
+    if not line:
+        return None
+    return line.decode().rstrip("\n")
+
+def split(line):
+    ident, _, rest = line.partition(" ")
+    verb, _, payload = rest.partition(" ")
+    return ident, verb, payload
+
+gen = 0
+
+def reply_doc(ident, payload):
+    doc = json.dumps(payload, separators=(",", ":")).encode()
+    conn.sendall(
+        (ident + " top doc 0: 0:\n").encode()
+        + (ident + " row %d:" % len(doc)).encode() + doc + b"\n"
+        + (ident + " end 1 0 0:\n").encode()
+    )
+
+def answer(line):
+    global gen
+    ident, verb, payload = split(line)
+    if ":" not in verb:
+        return
+    if verb == "ze-plugin-callback:execute-command":
+        req = json.loads(payload)
+        cmd = req.get("command", "")
+        if cmd == "show respawn-false status":
+            reply_doc(ident, {"status": "respawn-false-gen-%d" % gen})
+            return
+        if cmd == "request respawn-false exit":
+            reply_doc(ident, {"message": "respawn-false generation %d exiting" % gen})
+            conn.close()
+            sys.exit(0)
+        send(ident + ' error {"message":"unknown command"}')
+        return
+    send(ident + " ok")
+    if verb == "ze-plugin-callback:post-startup":
+        gen = next_generation()
+        return
+    if verb == "ze-plugin-callback:bye":
+        sys.exit(0)
+
+def await_request(method):
+    while True:
+        line = recv()
+        if line is None:
+            sys.exit(1)
+        answer(line)
+        if split(line)[1] == method:
+            return
+
+def call(n, method, params):
+    send("#%d %s %s" % (n, method, json.dumps(params, separators=(",", ":"))))
+    while True:
+        line = recv()
+        if line is None:
+            sys.exit(1)
+        ident, verb, payload = split(line)
+        if ident == "#%d" % n and verb in ("ok", "error"):
+            return verb, payload
+        answer(line)
+
+verb, _ = call(0, "auth", {"token": os.environ["ZE_PLUGIN_HUB_TOKEN"], "name": os.environ["ZE_PLUGIN_NAME"]})
+if verb != "ok":
+    sys.exit(1)
+verb, _ = call(1, "ze-plugin-engine:declare-registration", DECL)
+if verb != "ok":
+    sys.exit(1)
+await_request("ze-plugin-callback:configure")
+call(2, "ze-plugin-engine:declare-capabilities", {"capabilities": []})
+await_request("ze-plugin-callback:share-registry")
+call(3, "ze-plugin-engine:ready", {})
+
+while True:
+    line = recv()
+    if line is None:
+        sys.exit(0)
+    answer(line)
+EOF_PLUGIN
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint respawn-false-plugin {
+		external {
+			run "python3 respawn-false.py";
+			respawn false;
+		}
+		encoding json;
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# State 1: generation 1 is running and serves its status command.
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer respawn-false-gen-1 "show respawn-false status":exit=0
+
+# Trigger exit of generation 1; `respawn false` overrides `failure-policy: restart` so it stays down.
+cmd=foreground:seq=3:exec=ze cli -c "request respawn-false exit":exit=0
+expect=stdout:contains=respawn-false generation 1 exiting
+
+# State 2: generation 1 retired and raised doctor-plugin-stopped without auto-respawn.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer doctor-plugin-stopped "show warnings | json":exit=0
+
+cmd=foreground:seq=5:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="code": "doctor-plugin-stopped"
+expect=stdout:contains=configured plugin respawn-false-plugin is not running
+expect=stdout:contains=failure policy ignore
+expect=stdout:contains="fix": "ze request plugin restart respawn-false-plugin"
+
+# AC-1: retired plugin's command answers unknown command.
+cmd=foreground:seq=6:exec=ze cli -c "show respawn-false status":exit=1
+expect=stderr:contains=unknown command
+
+# AC-3: `ze signal reload` restarts generation 2 through restartPluginReplacement.
+cmd=foreground:seq=7:exec=ze signal reload:exit=0
+
+# Generation 2 reached StageRunning before reload answered; await post-startup generation bump.
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer respawn-false-gen-2 "show respawn-false status":exit=0
+reject=stdout:contains=respawn-false-gen-1
+
+# AC-5: ClearStoppedForRunning clears doctor-plugin-stopped and restores plugins health.
+cmd=foreground:seq=9:exec=le test fixture daemon/await-absent doctor-plugin-stopped "show warnings | json":exit=0
+
+cmd=foreground:seq=10:exec=ze cli -c "show doctor | json":exit=0
+reject=stdout:contains=doctor-plugin-stopped
+
+cmd=foreground:seq=11:exec=ze cli -c "show health | json":exit=0
+expect=stdout:pattern="name":\s*"plugins",\s*"status":\s*"healthy"
+
+cmd=stop:seq=12:name=daemon:signal=term

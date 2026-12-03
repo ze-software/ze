@@ -1266,20 +1266,26 @@ A plugin CAN set `failure-policy` in its `declare-registration` to say what its
 own failure means. The engine applies it when the plugin's process ends, and
 when the plugin fails a startup stage after it has declared.
 
-| Value | On plugin failure | May the plugin be restarted? |
-|-------|-------------------|------------------------------|
-| `restart` | The engine starts the plugin again | Yes |
-| `ignore` | The engine logs and carries on without it | No |
-| `fatal` | The daemon stops, and `ze` exits 1 | No |
+| Value | Automatic recovery on plugin exit | Explicit reload or `request plugin restart`? |
+|-------|-----------------------------------|----------------------------------------------|
+| `restart` | The engine starts the plugin again (within respawn bounds) | Yes |
+| `ignore` | The engine retires the dead generation, records it stopped, and carries on without it | Yes, while the plugin remains configured |
+| `fatal` | The daemon stops, and `ze` exits 1 | N-A (the daemon is stopping) |
 
 The declaration is VOLUNTARY. A plugin that omits the field is read as `ignore`,
 which is what the engine did before the field existed, so silence is never read
-as consent to a restart. A value that is none of the three fails the whole
-registration: the engine does not guess.
+as consent to automatic respawn. A value that is none of the three fails the
+whole registration: the engine does not guess.
 
-One value answers two questions, because the engine starts a plugin again for
-exactly one reason. `restart` is also the plugin's statement that it MAY be
-started again, and the other two are its statement that it must not be.
+`failure-policy` governs automatic recovery when a generation exits (`restart`
+auto-restarts on exit, `ignore` retires the generation and leaves the plugin
+down, `fatal` stops `ze`), and determines whether a configuration block MAY ask
+for automatic `respawn true`. An explicit configuration reload (for any
+configured down plugin not removed by the candidate, not a never-started
+boot-dropped optional-only plugin in `optionalLeftOut`, and not disabled by the
+respawn limit) and an operator's `ze request plugin restart <name>` both start a
+configured down plugin again through `restartPluginReplacement` /
+`restartPluginReplacementReenabled`.
 
 The `respawn` leaf of a `bus { endpoint <name> { external { ... } } }` block is
 the operator's request inside that declaration. It can ask for less and never
@@ -1376,6 +1382,27 @@ recorded stopped process finishes its cleanup (`cleanupProcess` /
 `lateCleanupOwed`), `ClearStoppedCleanupOwed` refreshes the bus warning to drop
 the cleanup-owed notice while keeping the warning active until the plugin runs
 again.
+
+Every configuration reload (`reloadConfig`), with or without a configuration
+difference, also checks the process manager's stop records
+(`ProcessManager.StoppedNames`) before taking the no-change fast path or
+building the affected transaction set. Excluding plugins the candidate removes
+(`collectReloadStopProcesses`), plugins already holding a live slot, and
+never-started boot-dropped optional-only plugins (`optionalLeftOut`, which stay
+on the optional-drop path until a reload needs them), `reloadRestartDownNames`
+orders the remaining configured down plugins in dependency tiers and
+`restartDownPluginsForReload` restarts each through `restartPluginReplacement`
+(`reenable = false`). A restarted plugin completes the five stages with the
+running configuration, clears its stop record (`ClearStoppedForRunning`), and
+then participates in verify and apply of any candidate diff. A reload never
+lifts a respawn-limit disable (only `ze request plugin restart <name>` does),
+and honors the late-cleanup refusal (`lateCleanupOwed`). If any down plugin
+cannot start, the reload is refused as a whole before anything of the candidate
+is applied, raising `doctor-config-reload-refused` with
+`ze request plugin restart <name>` as its fix while leaving the plugin's stop
+record reflecting the current cause.
+<!-- source: internal/component/plugin/process/stopped.go -- (*ProcessManager).StoppedNames -->
+<!-- source: internal/component/plugin/server/reload.go -- (*Server).reloadConfig, (*Server).reloadRestartDownNames, (*Server).restartDownPluginsForReload, reloadDownPluginFailure -->
 
 When a configured plugin that validates OPEN messages (`WantsValidateOpen`) and
 declared per-peer capabilities exits, fails a restart, or is in a restart

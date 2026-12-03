@@ -18,7 +18,9 @@ import (
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	plugin "github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -507,11 +509,25 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	diff, pluginDiff := config.DiffConfigViews(running, newTree)
 	hasDiff := len(diff.Added)+len(diff.Removed)+len(diff.Changed) > 0
 	if !hasDiff && len(inputOperations) == 0 {
+		downPlugins, err := s.reloadRestartDownNames(s.procManager.Load(), nil)
+		if err != nil {
+			return fmt.Errorf("config reload: order down plugins: %w", err)
+		}
+		if len(downPlugins) == 0 {
+			if trace := reloadTraceFrom(ctx); trace != nil {
+				trace.recordTx("no-op", nil)
+			}
+			logger().InfoContext(ctx, "config reload: no changes")
+			return nil // No changes
+		}
+		if err := s.restartDownPluginsForReload(ctx, downPlugins); err != nil {
+			return err
+		}
 		if trace := reloadTraceFrom(ctx); trace != nil {
 			trace.recordTx("no-op", nil)
 		}
-		logger().InfoContext(ctx, "config reload: no changes")
-		return nil // No changes
+		logger().InfoContext(ctx, "config reload: restarted down plugins", "plugins", downPlugins)
+		return nil
 	}
 
 	if trace := reloadTraceFrom(ctx); trace != nil {
@@ -551,6 +567,20 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	preflightStopped := s.collectReloadStopProcesses(running, newTree, addedKeys, removedKeys, candidateSelection, hasSelection)
 	if caller := reloadCallerFromContext(ctx); caller != nil && preflightStopped[caller.Name()] {
 		return fmt.Errorf("config reload would stop calling plugin %q", caller.Name())
+	}
+
+	// Restart configured down plugins not removed by the candidate before
+	// building the affected set, so each participates in verify and apply of
+	// any change to its config roots. A failure refuses the reload before
+	// anything of the candidate is applied.
+	downPlugins, err := s.reloadRestartDownNames(s.procManager.Load(), preflightStopped)
+	if err != nil {
+		return fmt.Errorf("config reload: order down plugins: %w", err)
+	}
+	if len(downPlugins) > 0 {
+		if err := s.restartDownPluginsForReload(ctx, downPlugins); err != nil {
+			return err
+		}
 	}
 
 	// Read before auto-load, whose startup can publish a runtime and so drop
@@ -738,6 +768,156 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	s.RefreshDeliveryGraph()
 	logger().InfoContext(ctx, "config reload completed")
 	return nil
+}
+
+// reloadRestartDownNames returns the configured down plugins that reloadConfig
+// restarts before verifying and applying the candidate, ordered by dependency
+// tiers (selectedPluginGraph + registry.TopologicalGraphTiers).
+//
+// A plugin holding a stop record is excluded when:
+//   - removed includes it (the candidate removes the plugin);
+//   - a live process already holds its manager slot;
+//   - it is a never-started boot-dropped optional-only plugin still listed in
+//     s.optionalLeftOut (stays on the optional-drop path unless the candidate
+//     needs it via configuredDownEndpoint / autoLoadForReload).
+func (s *Server) reloadRestartDownNames(pm *process.ProcessManager, removed map[string]bool) ([]string, error) {
+	// refuse-by-default: guards reloadConfig -- a server without a process manager holds no down plugins to restart
+	if pm == nil {
+		return nil, nil
+	}
+	stopped := pm.StoppedNames()
+	// refuse-by-default: guards reloadConfig -- with no stop records every configured plugin is already running
+	if len(stopped) == 0 {
+		return nil, nil
+	}
+	configs := pm.ConfiguredConfigs()
+	configByName := make(map[string]plugin.PluginConfig, len(configs))
+	for _, cfg := range configs {
+		configByName[cfg.Name] = cfg
+	}
+	selected := make([]plugin.PluginConfig, 0, len(stopped))
+	for _, name := range stopped {
+		if removed[name] {
+			continue
+		}
+		if pm.GetProcess(name) != nil {
+			continue
+		}
+		if s.isNeverStartedBootOptionalDrop(pm, name) {
+			continue
+		}
+		cfg, configured := configByName[name]
+		if !configured {
+			continue
+		}
+		selected = append(selected, cfg)
+	}
+	// refuse-by-default: guards reloadConfig -- every stop record belonged to a removed, running, or boot-dropped optional plugin
+	if len(selected) == 0 {
+		return nil, nil
+	}
+	tiers, err := registry.TopologicalGraphTiers(selectedPluginGraph(selected))
+	if err != nil {
+		return nil, err
+	}
+	ordered := make([]string, 0, len(selected))
+	for _, tier := range tiers {
+		ordered = append(ordered, tier...)
+	}
+	return ordered, nil
+}
+
+// isNeverStartedBootOptionalDrop reports whether name is a boot-dropped
+// optional-only plugin still carrying its initial boot handshake-failure stop
+// record. Such a plugin stays on the optional-drop path until a reload needs
+// it or an operator restarts it.
+func (s *Server) isNeverStartedBootOptionalDrop(pm *process.ProcessManager, name string) bool {
+	if !s.inOptionalLeftOut(name) {
+		return false
+	}
+	stop, down := pm.Stopped(name)
+	if !down {
+		return false
+	}
+	return stop.Cause == process.StopHandshakeFailed
+}
+
+// inOptionalLeftOut reports whether boot left out name as an optional-only
+// plugin (startup_optional.go).
+func (s *Server) inOptionalLeftOut(name string) bool {
+	for _, left := range s.optionalLeftOut {
+		if left.name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// restartDownPluginsForReload restarts every configured down plugin in names
+// through restartPluginReplacement (reenable = false). A respawn-limit disable
+// is never lifted by a reload. On any failure it logs and raises
+// doctor-config-reload-refused and returns an operator error naming the
+// plugin, why, and `ze request plugin restart <name>`.
+func (s *Server) restartDownPluginsForReload(ctx context.Context, names []string) error {
+	pm := s.procManager.Load()
+	for _, name := range names {
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		replacement, err := s.restartPluginReplacement(name)
+		if err != nil {
+			if errors.Is(err, process.ErrDaemonStopping) {
+				logger().InfoContext(ctx, "config reload: down plugin restart canceled by shutdown",
+					"plugin", name, "error", err)
+				return err
+			}
+			refusal := reloadDownPluginFailure(name, err)
+			logger().WarnContext(ctx, "config reload: restarting down plugin failed",
+				"plugin", name, "error", refusal, "code", CodeDoctorConfigReloadRefused)
+			raiseReloadRefused(reloadRefusalMessage(
+				"down plugin "+name+" could not be started, so ze keeps the configuration it was running",
+				[]string{name}, refusal), refusal)
+			return refusal
+		}
+		if pm != nil {
+			if replacement != nil {
+				pm.ClearStoppedForRunning(replacement)
+			}
+		}
+	}
+	return nil
+}
+
+// reloadDownPluginFailure builds the operator error for a down plugin that
+// reloadConfig could not start, preserving err in its chain and naming the
+// plugin, why, and `ze request plugin restart <name>`.
+func reloadDownPluginFailure(name string, err error) *opererr.Error {
+	if errors.Is(err, errReplacedCleanupLate) {
+		return opererr.Wrap(err,
+			"config reload refused: down plugin "+name+" cannot be started while its stopped process still owes cleanup",
+			"a new process cannot take the plugin's name until its stopped process finishes cleanup, so ze keeps the configuration it was running; "+
+				process.DaemonRestartLastResort(),
+			process.RestartCommand(name))
+	}
+	if errors.Is(err, process.ErrProcessDisabled) {
+		return reloadDownPluginRespawnLimitFailure(name, err)
+	}
+	if errors.Is(err, process.ErrRespawnLimitExceeded) {
+		return reloadDownPluginRespawnLimitFailure(name, err)
+	}
+	return opererr.Wrap(err,
+		"config reload refused: down plugin "+name+" did not start",
+		"ze refuses to commit a configuration while a configured plugin cannot start, so ze keeps the configuration it was running; "+
+			"correct the failure and run the restart command, or remove the plugin from the configuration",
+		process.RestartCommand(name))
+}
+
+func reloadDownPluginRespawnLimitFailure(name string, err error) *opererr.Error {
+	return opererr.Wrap(err,
+		"config reload refused: down plugin "+name+" is disabled by the respawn limit",
+		"a config reload never lifts a respawn-limit disable, so ze keeps the configuration it was running; "+
+			"correct why the plugin exited and run the restart command, or remove the plugin from the configuration",
+		process.RestartCommand(name))
 }
 
 func changedRootsFromDiff(diff *config.ConfigDiff) []string {

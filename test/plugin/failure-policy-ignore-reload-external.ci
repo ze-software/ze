@@ -1,0 +1,99 @@
+# Test: a forked external plugin declaring failure-policy ignore retires on exit
+#       and restarts on a no-diff `ze signal reload`.
+#
+# Question: when a forked plugin under `bus { endpoint ... { external { run ...; } } }`
+#   declaring `failure-policy: ignore` and a command exits, does its command
+#   answer `unknown command`, does `show doctor` name it under
+#   `doctor-plugin-stopped`, and does a no-diff `ze signal reload` start
+#   generation 2 over TLS connect-back so its command answers again and
+#   `doctor-plugin-stopped` clears?
+# Why not a unit test: only a live daemon with an explicit `external { run ... }`
+#   endpoint proves the forked process lifecycle across TLS connect-back,
+#   superviseProcess -> applyFailurePolicy -> retire -> RecordStopped -> SSH
+#   command dispatch -> `ze signal reload` -> restartPluginReplacement ->
+#   fork + five-stage handshake -> ClearStoppedForRunning.
+#
+# Spec: spec-single-owner-lifecycle-1-plugin-process AC-1, AC-3, AC-4, AC-5
+# VALIDATES: a forked `ignore` plugin retires cleanly on exit and records
+#   `doctor-plugin-stopped`; a no-diff `ze signal reload` forks and handshakes
+#   generation 2 through `restartPluginReplacement`, restores its command, and
+#   clears `doctor-plugin-stopped` and the `plugins` health row.
+# PREVENTS: forked `ignore` plugins staying dead across config reloads or
+#   keeping stale registrations after their subprocess exits.
+
+option=timeout:value=60s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint fake-lifecycle-ignore {
+		external {
+			run "ze plugin fake-lifecycle-ignore";
+		}
+		encoding json;
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# State 1: forked generation 1 is running over TLS connect-back and serves its command.
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer lifecycle-ignore-1 "show test lifecycle-ignore status":exit=0
+
+# Trigger a clean exit of forked generation 1 (failure-policy: ignore).
+cmd=foreground:seq=3:exec=ze cli -c "request test lifecycle-ignore exit":exit=0
+expect=stdout:contains=lifecycle-ignore generation 1 exiting
+
+# State 2: applyFailurePolicy retired generation 1 and raised doctor-plugin-stopped.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer doctor-plugin-stopped "show warnings | json":exit=0
+
+cmd=foreground:seq=5:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="code": "doctor-plugin-stopped"
+expect=stdout:contains=configured plugin fake-lifecycle-ignore is not running
+expect=stdout:contains=failure policy ignore
+expect=stdout:contains="fix": "ze request plugin restart fake-lifecycle-ignore"
+
+cmd=foreground:seq=6:exec=ze cli -c "show health | json":exit=0
+expect=stdout:pattern="name":\s*"plugins",\s*"reason":\s*"configured plugin fake-lifecycle-ignore is not running: [^"]*\(failure policy ignore\)[^"]*",\s*"status":\s*"down"
+
+# AC-1: retired forked plugin's command answers unknown command.
+cmd=foreground:seq=7:exec=ze cli -c "show test lifecycle-ignore status":exit=1
+expect=stderr:contains=unknown command
+
+# AC-3: a no-diff reload forks and handshakes generation 2 through restartPluginReplacement.
+cmd=foreground:seq=8:exec=ze signal reload:exit=0
+
+# Generation 2 reached StageRunning before reload answered, so its command answers immediately.
+cmd=foreground:seq=9:exec=ze cli -c "show test lifecycle-ignore status":exit=0
+expect=stdout:contains=lifecycle-ignore-2
+reject=stdout:contains=lifecycle-ignore-1
+
+# AC-5: ClearStoppedForRunning clears doctor-plugin-stopped and restores plugins health.
+cmd=foreground:seq=10:exec=le test fixture daemon/await-absent doctor-plugin-stopped "show warnings | json":exit=0
+
+cmd=foreground:seq=11:exec=ze cli -c "show doctor | json":exit=0
+reject=stdout:contains=doctor-plugin-stopped
+
+cmd=foreground:seq=12:exec=ze cli -c "show health | json":exit=0
+expect=stdout:pattern="name":\s*"plugins",\s*"status":\s*"healthy"
+
+cmd=stop:seq=13:name=daemon:signal=term

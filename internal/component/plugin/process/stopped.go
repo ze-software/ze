@@ -349,6 +349,19 @@ func (pm *ProcessManager) Stopped(name string) (PluginStop, bool) {
 	return stop, down
 }
 
+// StoppedNames answers the names of every configured plugin currently holding a
+// stop record, sorted deterministically. Safe for concurrent use.
+func (pm *ProcessManager) StoppedNames() []string {
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+	names := make([]string, 0, len(pm.stopped))
+	for name := range pm.stopped {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
 // ClearStopped removes the stop record of name and its bus warning, whatever
 // process holds the name. A generation that reaches running clears through
 // ClearStoppedForRunning instead, which judges that generation. Safe for
