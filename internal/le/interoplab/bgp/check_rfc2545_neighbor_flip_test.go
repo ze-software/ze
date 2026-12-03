@@ -252,3 +252,133 @@ func TestRFC2545NeighborFlipControlRefusesSubject(t *testing.T) {
 		t.Fatalf("the refused subject still ran %d commands", lab.reads)
 	}
 }
+
+const (
+	neighborFlipTestZeAddress  = "fd00:1e:0::2"
+	neighborFlipTestEnhancedRR = `"enhancedRouteRefresh":"advertisedAndReceived"`
+)
+
+func neighborFlipFRRNeighborFixture(routeRefreshRecv string) string {
+	return `{"` + neighborFlipTestZeAddress + `":{` +
+		`"bgpState":"Established",` +
+		`"neighborCapabilities":{` +
+		neighborFlipTestEnhancedRR + `,` +
+		`"multiprotocolExtensions":{"ipv6Unicast":{"advertisedAndReceived":true}},` +
+		`"gracefulRestart":"advertisedAndReceived",` +
+		`"addressFamiliesByPeer":{"ipv6Unicast":{}}` +
+		`},` +
+		`"gracefulRestartInfo":{"endOfRibRecv":{"ipv6Unicast":true}},` +
+		`"messageStats":{"updatesRecv":3,"routeRefreshSent":0,"routeRefreshRecv":` + routeRefreshRecv + `}` +
+		`}}`
+}
+
+// VALIDATES: requireNeighborFlipRefreshCapabilities accepts valid FRR 10.7.1
+// neighbor JSON and returns messageStats.routeRefreshRecv, while refusing any
+// missing or one-sided capability, missing GR IPv6 family, unreceived EoR,
+// missing counter, wrong neighbor key, or invalid JSON.
+// PREVENTS: evaluating post-refresh control routes when FRR's per-family nsf
+// flag is clear or BoRR would be ignored before End-of-RIB.
+func TestRFC2545NeighborFlipRefreshCapabilities(t *testing.T) {
+	validZero := neighborFlipFRRNeighborFixture("0")
+	gotZero, err := requireNeighborFlipRefreshCapabilities(validZero, neighborFlipTestZeAddress)
+	require.NoError(t, err)
+	require.Equal(t, uint64(0), gotZero)
+
+	validFour := neighborFlipFRRNeighborFixture("4")
+	gotFour, err := requireNeighborFlipRefreshCapabilities(validFour, neighborFlipTestZeAddress)
+	require.NoError(t, err)
+	require.Equal(t, uint64(4), gotFour)
+
+	for name, output := range map[string]string{
+		"empty":                                  "",
+		"null":                                   "null",
+		"invalid JSON":                           `not JSON`,
+		"wrong neighbor address":                 strings.Replace(validZero, neighborFlipTestZeAddress, "fd00:1e:0::9", 1),
+		"missing neighborCapabilities":           `{"` + neighborFlipTestZeAddress + `":{"gracefulRestartInfo":{"endOfRibRecv":{"ipv6Unicast":true}},"messageStats":{"routeRefreshRecv":0}}}`,
+		"missing enhancedRouteRefresh":           strings.Replace(validZero, neighborFlipTestEnhancedRR+",", "", 1),
+		"one-sided enhancedRouteRefresh adv":     strings.Replace(validZero, neighborFlipTestEnhancedRR, `"enhancedRouteRefresh":"advertised"`, 1),
+		"one-sided enhancedRouteRefresh rcv":     strings.Replace(validZero, neighborFlipTestEnhancedRR, `"enhancedRouteRefresh":"received"`, 1),
+		"missing multiprotocol ipv6Unicast":      strings.Replace(validZero, `"ipv6Unicast":{"advertisedAndReceived":true}`, `"ipv4Unicast":{"advertisedAndReceived":true}`, 1),
+		"null multiprotocol ipv6Unicast":         strings.Replace(validZero, `"ipv6Unicast":{"advertisedAndReceived":true}`, `"ipv6Unicast":null`, 1),
+		"multiprotocol ipv6Unicast false":        strings.Replace(validZero, `"advertisedAndReceived":true`, `"advertisedAndReceived":false`, 1),
+		"multiprotocol ipv6Unicast omitted flag": strings.Replace(validZero, `"advertisedAndReceived":true`, `"advertised":true`, 1),
+		"missing gracefulRestart":                strings.Replace(validZero, `"gracefulRestart":"advertisedAndReceived",`, "", 1),
+		"one-sided gracefulRestart adv":          strings.Replace(validZero, `"gracefulRestart":"advertisedAndReceived"`, `"gracefulRestart":"advertised"`, 1),
+		"one-sided gracefulRestart rcv":          strings.Replace(validZero, `"gracefulRestart":"advertisedAndReceived"`, `"gracefulRestart":"received"`, 1),
+		"missing addressFamiliesByPeer":          strings.Replace(validZero, `,"addressFamiliesByPeer":{"ipv6Unicast":{}}`, "", 1),
+		"missing addressFamiliesByPeer ipv6":     strings.Replace(validZero, `"addressFamiliesByPeer":{"ipv6Unicast":{}}`, `"addressFamiliesByPeer":{"ipv4Unicast":{}}`, 1),
+		"missing gracefulRestartInfo":            strings.Replace(validZero, `"gracefulRestartInfo":{"endOfRibRecv":{"ipv6Unicast":true}},`, "", 1),
+		"missing endOfRibRecv ipv6Unicast":       strings.Replace(validZero, `"endOfRibRecv":{"ipv6Unicast":true}`, `"endOfRibRecv":{"ipv4Unicast":true}`, 1),
+		"endOfRibRecv ipv6Unicast false":         strings.Replace(validZero, `"endOfRibRecv":{"ipv6Unicast":true}`, `"endOfRibRecv":{"ipv6Unicast":false}`, 1),
+		"missing messageStats":                   strings.Replace(validZero, `,"messageStats":{"updatesRecv":3,"routeRefreshSent":0,"routeRefreshRecv":0}`, "", 1),
+		"missing messageStats routeRefreshRecv":  strings.Replace(validZero, `,"routeRefreshRecv":0`, "", 1),
+		"null messageStats routeRefreshRecv":     strings.Replace(validZero, `"routeRefreshRecv":0`, `"routeRefreshRecv":null`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := requireNeighborFlipRefreshCapabilities(output, neighborFlipTestZeAddress); err == nil {
+				t.Fatalf("accepted invalid FRR neighbor JSON (%s): %s", name, output)
+			}
+		})
+	}
+}
+
+// VALIDATES: requireNeighborFlipRefreshBracket requires routeRefreshRecv to
+// advance by at least two messages (BoRR and EoRR) from the pre-flip baseline
+// while keeping all capability and End-of-RIB preconditions intact.
+// PREVENTS: reading FRR's control routes before EoRR triggers stale-path purge.
+func TestRFC2545NeighborFlipRefreshBracket(t *testing.T) {
+	for name, tc := range map[string]struct {
+		before    uint64
+		output    string
+		wantError bool
+	}{
+		"no messages yet":          {before: 0, output: neighborFlipFRRNeighborFixture("0"), wantError: true},
+		"only BoRR received":       {before: 0, output: neighborFlipFRRNeighborFixture("1"), wantError: true},
+		"BoRR and EoRR from zero":  {before: 0, output: neighborFlipFRRNeighborFixture("2"), wantError: false},
+		"BoRR and EoRR after two":  {before: 2, output: neighborFlipFRRNeighborFixture("4"), wantError: false},
+		"more than two after two":  {before: 2, output: neighborFlipFRRNeighborFixture("5"), wantError: false},
+		"only one after two":       {before: 2, output: neighborFlipFRRNeighborFixture("3"), wantError: true},
+		"counter decreased":        {before: 2, output: neighborFlipFRRNeighborFixture("1"), wantError: true},
+		"lost capability at EoRR":  {before: 0, output: strings.Replace(neighborFlipFRRNeighborFixture("2"), neighborFlipTestEnhancedRR, `"enhancedRouteRefresh":"advertised"`, 1), wantError: true},
+		"missing routeRefreshRecv": {before: 0, output: strings.Replace(neighborFlipFRRNeighborFixture("2"), `,"routeRefreshRecv":2`, "", 1), wantError: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := requireNeighborFlipRefreshBracket(tc.output, neighborFlipTestZeAddress, tc.before)
+			if tc.wantError {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
+// VALIDATES: waitNeighborFlipRefreshBracket queries FRR's neighbor JSON alone
+// and never issues any Ze command during the read-only observation window.
+// PREVENTS: a Ze command inside the bracket wait masking a missing refresh.
+func TestRFC2545NeighborFlipWaitRefreshBracketNeverSendsZeCommand(t *testing.T) {
+	for _, complete := range []bool{false, true} {
+		t.Run(fmt.Sprint(complete), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			output := neighborFlipFRRNeighborFixture("1")
+			if complete {
+				output = neighborFlipFRRNeighborFixture("2")
+			}
+			lab := &neighborFlipObservationLab{
+				output:     output,
+				afterQuery: cancel,
+			}
+			err := waitNeighborFlipRefreshBracket(ctx, lab, neighborFlipTestZeAddress, 0)
+			if complete {
+				require.NoError(t, err)
+			}
+			if !complete {
+				require.Error(t, err)
+			}
+			require.Equal(t, []string{peerFRR}, lab.peers)
+			want := [][]string{{cmdVtysh, "-c", "show bgp neighbors " + neighborFlipTestZeAddress + " json"}}
+			require.Equal(t, want, lab.commands)
+		})
+	}
+}

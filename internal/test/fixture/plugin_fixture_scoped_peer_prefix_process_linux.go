@@ -87,7 +87,9 @@ func (o *scopedPrefixLog) removed(index int) bool {
 // scopedPrefixRun keeps every source and the recipient alive until all three
 // subject/control pairs and the final public status read are complete. No
 // source withdrawal or reconnect is allowed to substitute for prefix refresh.
-func scopedPrefixRun(ctx context.Context, plan *netnsRunPlan, path *clampedPath, orig netns.NsHandle) error {
+// When fenceFlip is true, the loss and restore phases also wait for the
+// recipient's condition-flip wire fence before starting the next source.
+func scopedPrefixRun(ctx context.Context, plan *netnsRunPlan, path *clampedPath, orig netns.NsHandle, fenceFlip bool) error {
 	watched := &watchedProcesses{exits: make(chan processExit, 5)}
 	defer watched.stop()
 	var outputs [4]jointSubnetOutput
@@ -134,6 +136,14 @@ func scopedPrefixRun(ctx context.Context, plan *netnsRunPlan, path *clampedPath,
 				return fmt.Errorf("scoped-prefix no post-refresh listener fence for %s: %w", sentinel, err)
 			}
 			netnsSay("REFRESH-FENCED: ", sentinel)
+			if fenceFlip {
+				flipWireFile := scopedPrefixFlipWireFiles[phase-1]
+				if err := scopedPrefixAwait(ctx, watched, func() (bool, error) {
+					return peerFileExists(flipWireFile)
+				}); err != nil {
+					return fmt.Errorf("scoped-prefix phase %d flip wire fence %s: %w", phase+1, flipWireFile, err)
+				}
+			}
 		}
 		if err := startJointSubnetPeer(ctx, source, path.far, orig, &outputs[phase+1], watched); err != nil {
 			return err

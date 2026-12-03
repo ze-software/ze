@@ -1,7 +1,8 @@
 // Design: docs/architecture/testing/interop.md -- real daemon neighbor-watch and FRR observations.
 // Related: check_rfc2545_third_party.go -- topology, kernel identity and foreign decoder helpers.
+// Related: docs/architecture/bgp/interface-event-reactions.md -- FRR 10.7.1 BoRR/EoRR and nsf facts.
 // Related: plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md -- the re-advertisement owner.
-// RFC naming: untagged -- the missing watch-triggered re-advertisement remains a defect probe.
+// RFC naming: untagged -- live neighbor-watch re-advertisement and BoRR/EoRR survival checker; RFC tagging awaits its discrimination record.
 package bgp
 
 import (
@@ -22,21 +23,26 @@ import (
 )
 
 const (
-	rfc2545NeighborFlipScenario = "bgp-rfc2545-neighbor-condition-flip-frr"
-	neighborFlipUniqueControl   = "2001:db8:5640::/48"
-	neighborFlipAmbigControl    = "2001:db8:5641::/48"
-	neighborFlipSubject         = "2001:db8:5642::/48"
-	neighborFlipFreshControl    = "2001:db8:5643::/48"
-	neighborFlipDevice          = "eth0"
-	neighborFlipIPNeighbor      = "neigh"
-	neighborFlipFRRRoutes       = "show ipv6 route bgp json"
+	rfc2545NeighborFlipScenario   = "bgp-rfc2545-neighbor-condition-flip-frr"
+	neighborFlipUniqueControl     = "2001:db8:5640::/48"
+	neighborFlipAmbigControl      = "2001:db8:5641::/48"
+	neighborFlipSubject           = "2001:db8:5642::/48"
+	neighborFlipFreshControl      = "2001:db8:5643::/48"
+	neighborFlipDevice            = "eth0"
+	neighborFlipIPNeighbor        = "neigh"
+	neighborFlipFRRRoutes         = "show ipv6 route bgp json"
+	neighborFlipFRRRoutePrefix    = "show bgp ipv6 unicast "
+	neighborFlipFRRNeighborPrefix = "show bgp neighbors "
+	neighborFlipFRRFamilyKey      = "ipv6Unicast"
 )
 
 // checkRFC2545NeighborConditionFlip sends the subject exactly once, while two
 // real link-local neighbors make its third-party identity ambiguous. Removing
 // the extra identity must update that retained route through the real watch,
-// without another subject command or a session reset. Distinct setup controls
-// may be repeated; only FRR queries run during the decisive transition wait.
+// without another subject command or a session reset, and complete a BoRR/EoRR
+// refresh bracket that leaves the setup controls installed in FRR. Distinct
+// setup controls may be repeated; only FRR queries run during the decisive
+// transition wait.
 func checkRFC2545NeighborConditionFlip(ctx context.Context, check *interoplab.CheckContext) error {
 	fail := func(assertion int, cause error) error {
 		return checkerFailure(ctx, check.Lab, rfc2545NeighborFlipScenario, assertion, cause)
@@ -52,6 +58,15 @@ func checkRFC2545NeighborConditionFlip(ctx context.Context, check *interoplab.Ch
 	generation, err := queryFRRSessionGeneration(ctx, check.Lab, zeAddress)
 	if err != nil {
 		return fail(1, err)
+	}
+	if _, err := untilDecoded(ctx, func() (uint64, error) {
+		output, err := queryNeighborFlipFRRNeighbor(ctx, check.Lab, zeAddress)
+		if err != nil {
+			return 0, err
+		}
+		return requireNeighborFlipRefreshCapabilities(output, zeAddress)
+	}); err != nil {
+		return fail(1, fmt.Errorf("FRR pre-flip refresh and graceful-restart preconditions: %w", err))
 	}
 	global := netip.MustParseAddr(networkHostAddress6(check.Network, extendedSinkHost))
 	linkLocal, mac, err := thirdPartyIdentity(ctx, check.Lab, neighborFlipDevice)
@@ -125,6 +140,15 @@ func checkRFC2545NeighborConditionFlip(ctx context.Context, check *interoplab.Ch
 		return fail(7, fmt.Errorf("the daemon retained no sent subject for re-advertisement: %w", err))
 	}
 
+	preFlipNeighbor, err := queryNeighborFlipFRRNeighbor(ctx, check.Lab, zeAddress)
+	if err != nil {
+		return fail(8, fmt.Errorf("pre-flip FRR neighbor query: %w", err))
+	}
+	rrBefore, err := requireNeighborFlipRefreshCapabilities(preFlipNeighbor, zeAddress)
+	if err != nil {
+		return fail(8, fmt.Errorf("pre-flip FRR route-refresh counter: %w", err))
+	}
+
 	if err := neighborFlipExec(ctx, check.Lab, peerFRRSink,
 		[]string{"ip", "-6", ipObjectAddr, ipRouteDelete, secondary.String() + "/64", ipOptionDevice, neighborFlipDevice}); err != nil {
 		return fail(8, err)
@@ -144,6 +168,10 @@ func checkRFC2545NeighborConditionFlip(ctx context.Context, check *interoplab.Ch
 	// No Ze command, route injection, reload or callback call occurs while
 	// waiting for this transition. A new API send must not mask missing replay.
 	transitionErr := waitNeighborFlipRoute(ctx, check.Lab, neighborFlipSubject, global, linkLocal)
+	var refreshErr error
+	if transitionErr == nil {
+		refreshErr = waitNeighborFlipRefreshBracket(ctx, check.Lab, zeAddress, rrBefore)
+	}
 	// Run this independent control even after a transition red. Its pair proves
 	// the daemon's current watched facts can construct the new form; it cannot
 	// count as the retained subject's re-advertisement.
@@ -160,12 +188,29 @@ func checkRFC2545NeighborConditionFlip(ctx context.Context, check *interoplab.Ch
 	if transitionErr != nil {
 		return fail(9, fmt.Errorf("the retained subject stayed global-only after the neighbor became unique, while the fresh control acquired its pair: %w", transitionErr))
 	}
+	if refreshErr != nil {
+		return fail(9, fmt.Errorf("the flip did not complete a BoRR/EoRR refresh bracket at FRR: %w", refreshErr))
+	}
+	for _, control := range []string{neighborFlipUniqueControl, neighborFlipAmbigControl} {
+		answer, err := queryNeighborFlipFRRRoute(ctx, check.Lab, control)
+		if err != nil {
+			return fail(12, fmt.Errorf("post-refresh BGP table query for %s: %w", control, err))
+		}
+		if err := requireNeighborFlipRoute(answer, control, global, linkLocal); err != nil {
+			return fail(12, fmt.Errorf("post-refresh setup control %s did not survive BoRR/EoRR with the unique pair: %w", control, interoplab.WithSearchedOutput(err, answer)))
+		}
+	}
 	if _, err := untilDecoded(ctx, func() (struct{}, error) {
 		routes, err := check.Lab.Query(ctx, peerFRR, []string{cmdVtysh, "-c", neighborFlipFRRRoutes}, nil)
 		if err != nil {
 			return struct{}{}, err
 		}
-		return struct{}{}, requireRouteInstalledVia(routes, neighborFlipSubject, linkLocal.String(), "bgp")
+		for _, prefix := range []string{neighborFlipSubject, neighborFlipUniqueControl, neighborFlipAmbigControl} {
+			if err := requireRouteInstalledVia(routes, prefix, linkLocal.String(), "bgp"); err != nil {
+				return struct{}{}, err
+			}
+		}
+		return struct{}{}, nil
 	}); err != nil {
 		return fail(12, err)
 	}
@@ -194,6 +239,14 @@ func announceNeighborFlipRoute(ctx context.Context, lab interoplab.CheckerLab, p
 	return err
 }
 
+func queryNeighborFlipFRRNeighbor(ctx context.Context, lab interoplab.CheckerLab, zeAddress string) (string, error) {
+	return lab.Query(ctx, peerFRR, []string{cmdVtysh, "-c", neighborFlipFRRNeighborPrefix + zeAddress + " json"}, nil)
+}
+
+func queryNeighborFlipFRRRoute(ctx context.Context, lab interoplab.CheckerLab, prefix string) (string, error) {
+	return lab.Query(ctx, peerFRR, []string{cmdVtysh, "-c", neighborFlipFRRRoutePrefix + prefix + " json"}, nil)
+}
+
 // neighborFlipControl repeats only a distinct control prefix while the kernel
 // watch publishes its facts. It is never called with neighborFlipSubject.
 func neighborFlipControl(ctx context.Context, lab interoplab.CheckerLab, prefix string, global, linkLocal netip.Addr) error {
@@ -204,7 +257,7 @@ func neighborFlipControl(ctx context.Context, lab interoplab.CheckerLab, prefix 
 		if err := announceNeighborFlipRoute(ctx, lab, prefix, global); err != nil {
 			return struct{}{}, err
 		}
-		answer, err := lab.Query(ctx, peerFRR, []string{cmdVtysh, "-c", "show bgp ipv6 unicast " + prefix + " json"}, nil)
+		answer, err := queryNeighborFlipFRRRoute(ctx, lab, prefix)
 		if err != nil {
 			return struct{}{}, err
 		}
@@ -220,10 +273,29 @@ func waitNeighborFlipRoute(ctx context.Context, lab interoplab.CheckerLab, prefi
 		Timeout: 30 * time.Second, Interval: time.Second,
 		Description: "FRR's retained next-hop transition for " + prefix,
 	}, func(probe context.Context) (string, error) {
-		return lab.Query(probe, peerFRR, []string{cmdVtysh, "-c", "show bgp ipv6 unicast " + prefix + " json"}, nil)
+		return queryNeighborFlipFRRRoute(probe, lab, prefix)
 	}, func(output string) bool { return requireNeighborFlipRoute(output, prefix, global, linkLocal) == nil })
 	if err != nil {
 		return neighborFlipWaitFailure(err, requireNeighborFlipRoute(answer, prefix, global, linkLocal))
+	}
+	return nil
+}
+
+// waitNeighborFlipRefreshBracket is observation only. It polls FRR's neighbor
+// JSON until both BoRR and EoRR from the flip's refresh bracket have been
+// counted (routeRefreshRecv >= before + 2), without sending any Ze command.
+func waitNeighborFlipRefreshBracket(ctx context.Context, lab interoplab.CheckerLab, zeAddress string, before uint64) error {
+	answer, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
+		Timeout:     30 * time.Second,
+		Interval:    time.Second,
+		Description: "FRR's BoRR/EoRR refresh bracket for " + zeAddress,
+	}, func(probe context.Context) (string, error) {
+		return queryNeighborFlipFRRNeighbor(probe, lab, zeAddress)
+	}, func(output string) bool {
+		return requireNeighborFlipRefreshBracket(output, zeAddress, before) == nil
+	})
+	if err != nil {
+		return neighborFlipWaitFailure(err, requireNeighborFlipRefreshBracket(answer, zeAddress, before))
 	}
 	return nil
 }
@@ -353,6 +425,107 @@ func requireNeighborFlipRetained(output, peer string, global netip.Addr) error {
 	}
 	if count != 1 {
 		return fmt.Errorf("the daemon retains %d sent subject entries for FRR, want exactly 1", count)
+	}
+	return nil
+}
+
+// neighborFlipFRRNeighbor is the part of FRR 10.7.1's `show bgp neighbors
+// <address> json` answer that proves FRR's per-family nsf flag is set for IPv6
+// unicast (the EoRR stale-path purge precondition) and reads the received
+// ROUTE-REFRESH counter. Pointer fields fail closed when FRR omits an object
+// or counter instead of reading zero.
+type neighborFlipFRRNeighbor struct {
+	Capabilities        *neighborFlipFRRCapabilities `json:"neighborCapabilities"`
+	GracefulRestartInfo *neighborFlipFRRGRInfo       `json:"gracefulRestartInfo"`
+	MessageStats        *neighborFlipFRRMessageStats `json:"messageStats"`
+}
+
+type neighborFlipFRRCapabilities struct {
+	EnhancedRouteRefresh    string                             `json:"enhancedRouteRefresh"`
+	GracefulRestart         string                             `json:"gracefulRestart"`
+	MultiprotocolExtensions map[string]*neighborFlipFRRMPEntry `json:"multiprotocolExtensions"`
+	AddressFamiliesByPeer   map[string]json.RawMessage         `json:"addressFamiliesByPeer"`
+}
+
+type neighborFlipFRRMPEntry struct {
+	AdvertisedAndReceived bool `json:"advertisedAndReceived"`
+}
+
+type neighborFlipFRRGRInfo struct {
+	EndOfRIBRecv map[string]bool `json:"endOfRibRecv"`
+}
+
+type neighborFlipFRRMessageStats struct {
+	RouteRefreshRecv *uint64 `json:"routeRefreshRecv"`
+}
+
+// requireNeighborFlipRefreshCapabilities validates FRR 10.7.1's `show bgp
+// neighbors <zeAddress> json` output for the IPv6 unicast Enhanced Route
+// Refresh and Graceful Restart preconditions (FRR's per-family nsf flag and
+// End-of-RIB received) and returns messageStats.routeRefreshRecv.
+func requireNeighborFlipRefreshCapabilities(output, zeAddress string) (uint64, error) {
+	var peers map[string]neighborFlipFRRNeighbor
+	if err := json.Unmarshal([]byte(output), &peers); err != nil {
+		return 0, fmt.Errorf("decode FRR neighbor JSON: %w", err)
+	}
+	peer, found := peers[zeAddress]
+	if !found {
+		return 0, fmt.Errorf("FRR neighbor JSON omits %s", zeAddress)
+	}
+	if peer.Capabilities == nil {
+		return 0, errors.New("FRR neighbor JSON omits neighborCapabilities")
+	}
+	if peer.Capabilities.EnhancedRouteRefresh != frrCapabilityNegotiated {
+		return 0, fmt.Errorf("FRR enhancedRouteRefresh capability is %q, want %s", peer.Capabilities.EnhancedRouteRefresh, frrCapabilityNegotiated)
+	}
+	mp, hasMP := peer.Capabilities.MultiprotocolExtensions[neighborFlipFRRFamilyKey]
+	if !hasMP {
+		return 0, errors.New("FRR multiprotocolExtensions omits ipv6Unicast")
+	}
+	if mp == nil {
+		return 0, errors.New("FRR multiprotocolExtensions.ipv6Unicast is null")
+	}
+	if !mp.AdvertisedAndReceived {
+		return 0, errors.New("FRR multiprotocolExtensions.ipv6Unicast.advertisedAndReceived is false")
+	}
+	if peer.Capabilities.GracefulRestart != frrCapabilityNegotiated {
+		return 0, fmt.Errorf("FRR gracefulRestart capability is %q, want %s", peer.Capabilities.GracefulRestart, frrCapabilityNegotiated)
+	}
+	if _, hasGRFamily := peer.Capabilities.AddressFamiliesByPeer[neighborFlipFRRFamilyKey]; !hasGRFamily {
+		return 0, errors.New("FRR addressFamiliesByPeer omits ipv6Unicast")
+	}
+	if peer.GracefulRestartInfo == nil {
+		return 0, errors.New("FRR neighbor JSON omits gracefulRestartInfo")
+	}
+	eorRecv, hasEoR := peer.GracefulRestartInfo.EndOfRIBRecv[neighborFlipFRRFamilyKey]
+	if !hasEoR {
+		return 0, errors.New("FRR gracefulRestartInfo.endOfRibRecv omits ipv6Unicast")
+	}
+	if !eorRecv {
+		return 0, errors.New("FRR gracefulRestartInfo.endOfRibRecv.ipv6Unicast is false")
+	}
+	if peer.MessageStats == nil {
+		return 0, errors.New("FRR neighbor JSON omits messageStats")
+	}
+	if peer.MessageStats.RouteRefreshRecv == nil {
+		return 0, errors.New("FRR messageStats omits routeRefreshRecv")
+	}
+	return *peer.MessageStats.RouteRefreshRecv, nil
+}
+
+// requireNeighborFlipRefreshBracket confirms FRR processed at least two
+// additional ROUTE-REFRESH messages (BoRR and EoRR) since before while
+// retaining every refresh and graceful-restart precondition.
+func requireNeighborFlipRefreshBracket(output, zeAddress string, before uint64) error {
+	now, err := requireNeighborFlipRefreshCapabilities(output, zeAddress)
+	if err != nil {
+		return err
+	}
+	if now < before {
+		return fmt.Errorf("FRR routeRefreshRecv dropped to %d from %d before the flip", now, before)
+	}
+	if now-before < 2 {
+		return fmt.Errorf("FRR routeRefreshRecv is %d, was %d before the flip: want at least two more for BoRR and EoRR", now, before)
 	}
 	return nil
 }

@@ -19,13 +19,16 @@ import (
 )
 
 const (
-	scopedPrefixPeer       = "fe80::2%sp"
-	scopedPrefixLocal      = "fe80::1%sp"
-	scopedPrefixBound      = "fe80::1/128"
-	scopedPrefixCover      = "fe80::100/64"
-	scopedPrefixWireFile   = "scope-wire-"
-	scopedPrefixStatusFile = "scope-status-"
+	scopedPrefixPeer         = "fe80::2%sp"
+	scopedPrefixLocal        = "fe80::1%sp"
+	scopedPrefixBound        = "fe80::1/128"
+	scopedPrefixCover        = "fe80::100/64"
+	scopedPrefixWireFile     = "scope-wire-"
+	scopedPrefixStatusFile   = "scope-status-"
+	scopedPrefixFenceFlipArg = "fence-flip"
 )
+
+var scopedPrefixFlipWireFiles = [2]string{"scope-wire-loss", "scope-wire-restore"}
 
 // scopedPrefixDriver changes a real connected prefix without deleting the
 // socket's bound address or the explicit link route that carries its TCP.
@@ -33,6 +36,13 @@ const (
 func scopedPrefixDriver(ctx context.Context, args []string) error {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
+	fenceFlip := false
+	if len(args) > 0 {
+		if args[0] == scopedPrefixFenceFlipArg {
+			fenceFlip = true
+			args = args[1:]
+		}
+	}
 	plan, err := parseNetnsRunArgs(args)
 	if err != nil {
 		return err
@@ -62,7 +72,7 @@ func scopedPrefixDriver(ctx context.Context, args []string) error {
 	if err := scopedPrefixTopology(&topology.path); err != nil {
 		return err
 	}
-	return scopedPrefixRun(ctx, plan, &topology.path, orig)
+	return scopedPrefixRun(ctx, plan, &topology.path, orig, fenceFlip)
 }
 
 // scopedPrefixTopology keeps the only covering link-local prefix on sp under
