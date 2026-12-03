@@ -274,7 +274,7 @@ func TestPrepare(t *testing.T) {
 	}
 
 	// The gokrazy runtime module retains its tracked upstream require and gains
-	// only the ze.invalid/updatesig bridge replace.
+	// only the ze.invalid/updatesig bridge require and replace.
 	gokData, err := os.ReadFile(preparedGokMod)
 	if err != nil {
 		t.Fatalf("read prepared gokrazy go.mod: %v", err)
@@ -283,8 +283,19 @@ func TestPrepare(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse prepared gokrazy go.mod: %v", err)
 	}
-	if len(gokFile.Require) != 1 || gokFile.Require[0].Mod.Path != gokrazyRuntimeModule {
-		t.Errorf("gokrazy go.mod requires changed:\n%s", gokData)
+	var hasGokReq, hasUpdatesigReq bool
+	for _, r := range gokFile.Require {
+		switch r.Mod.Path {
+		case gokrazyRuntimeModule:
+			hasGokReq = true
+		case UpdatesigModule:
+			if r.Mod.Version == updatesigVersion {
+				hasUpdatesigReq = true
+			}
+		}
+	}
+	if len(gokFile.Require) != 2 || !hasGokReq || !hasUpdatesigReq {
+		t.Errorf("gokrazy go.mod requires unexpected (want %s + %s %s):\n%s", gokrazyRuntimeModule, UpdatesigModule, updatesigVersion, gokData)
 	}
 	if len(gokFile.Replace) != 1 || gokFile.Replace[0].Old.Path != UpdatesigModule {
 		t.Errorf("gokrazy go.mod replaces unexpected:\n%s", gokData)
@@ -715,6 +726,15 @@ func TestPrepareAssemblesUpdatesigBridge(t *testing.T) {
 		f, err := modfile.Parse(modPath, data, nil)
 		if err != nil {
 			t.Fatalf("parse prepared %s/go.mod: %v", rel, err)
+		}
+		var updatesigReqVersion string
+		for _, r := range f.Require {
+			if r.Mod.Path == UpdatesigModule {
+				updatesigReqVersion = r.Mod.Version
+			}
+		}
+		if updatesigReqVersion != updatesigVersion {
+			t.Errorf("%s require %s = %q, want %q", rel, UpdatesigModule, updatesigReqVersion, updatesigVersion)
 		}
 		var updatesigTarget string
 		for _, r := range f.Replace {

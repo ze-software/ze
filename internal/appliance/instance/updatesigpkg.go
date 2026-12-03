@@ -27,6 +27,7 @@ const UpdatesigModule = "ze.invalid/updatesig"
 
 const (
 	updatesigPackageDir  = "updatesig"
+	updatesigVersion     = "v0.0.0"
 	gokrazyRuntimeModule = "github.com/gokrazy/gokrazy"
 )
 
@@ -166,6 +167,12 @@ func replaceUpdatesig(buildDir, pkg string) error {
 		}
 		if !referencesGokrazyRuntime(f) {
 			return nil
+		}
+		// Go reads a cached dependency's go.mod from GOMODCACHE/cache/download/.../@v/*.mod
+		// (the unpatched upstream manifest), not the unpacked patched go.mod, so
+		// the builddir module MUST require UpdatesigModule alongside replacing it.
+		if err := f.AddRequire(UpdatesigModule, updatesigVersion); err != nil {
+			return fmt.Errorf("updatesig bridge: require %s in %s: %w", UpdatesigModule, path, err)
 		}
 		if err := f.AddReplace(UpdatesigModule, "", pkg, ""); err != nil {
 			return fmt.Errorf("updatesig bridge: replace %s in %s: %w", UpdatesigModule, path, err)

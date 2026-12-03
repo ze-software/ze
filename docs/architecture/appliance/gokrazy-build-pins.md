@@ -260,20 +260,25 @@ private copy, and refuses to prepare an instance without a resolved kernel.
 The same `.invalid` bridge pattern connects the patched gokrazy runtime to
 stdlib-only `pkg/updatesig`. Preparation assembles `<prepared>/updatesig` with
 `module ze.invalid/updatesig` (zero external requires), hardlinks every regular
-non-test `.go` file from `pkg/updatesig/`, and injects
+non-test `.go` file from `pkg/updatesig/`, and injects both
+`require ze.invalid/updatesig v0.0.0` and
 `replace ze.invalid/updatesig => <prepared>/updatesig` into every prepared
-builddir module that references `github.com/gokrazy/gokrazy`. Because
-`github.com/gokrazy/gokrazy` never replaces `github.com/ze-software/ze`,
-`bindVendoredModules` stays scoped strictly to `github.com/ze-software/ze`, all
-seven other builddir modules keep their upstream system and kernel pins
-unchanged, and `TestPreparedModulesResolveIdenticallyToTracked` still compares
-their full upstream dependency graphs (binding only the local
-`ze.invalid/updatesig` bridge on a temporary copy of the tracked baseline).
+builddir module that references `github.com/gokrazy/gokrazy` (Go reads a cached
+module's `go.mod` from `GOMODCACHE/cache/download/.../@v/*.mod`, which is the
+unpatched upstream manifest, so the prepared builddir module carries the
+`require` alongside the `replace`). Because `github.com/gokrazy/gokrazy` never
+replaces `github.com/ze-software/ze`, `bindVendoredModules` stays scoped
+strictly to `github.com/ze-software/ze`, all seven other builddir modules keep
+their upstream system and kernel pins unchanged, and
+`TestPreparedModulesResolveIdenticallyToTracked` still compares their full
+upstream dependency graphs (binding only the local `ze.invalid/updatesig`
+bridge on a temporary copy of the tracked baseline).
 
 <!-- source: internal/appliance/instance/kernelpkg.go -- KernelModule, assembleKernelPackage -->
 <!-- source: internal/appliance/instance/updatesigpkg.go -- UpdatesigModule, assembleUpdatesigPackage, replaceUpdatesig -->
 <!-- source: internal/appliance/instance/prepare.go -- Prepare, replaceKernel -->
 <!-- source: internal/appliance/instance/prepare_test.go -- TestPrepareAssemblesUpdatesigBridge -->
+<!-- source: internal/appliance/instance/prepare_repo_test.go -- TestPreparedGokrazyRuntimeBuildsOffline -->
 <!-- source: internal/le/setup/install.go -- downloadApplianceDeps -->
 
 The eighth, `github.com/ze-software/ze`, has a tracked `replace ze => <repo root>`.

@@ -303,6 +303,9 @@ func baselineModuleDir(t *testing.T, srcDir, updatesigPkg string) string {
 	if !referencesGokrazyRuntime(f) {
 		return srcDir
 	}
+	if err := f.AddRequire(UpdatesigModule, updatesigVersion); err != nil {
+		t.Fatalf("add baseline %s require: %v", UpdatesigModule, err)
+	}
 	if err := f.AddReplace(UpdatesigModule, "", updatesigPkg, ""); err != nil {
 		t.Fatalf("add baseline %s replace: %v", UpdatesigModule, err)
 	}
@@ -322,6 +325,54 @@ func baselineModuleDir(t *testing.T, srcDir, updatesigPkg string) string {
 		}
 	}
 	return dir
+}
+
+// TestPreparedGokrazyRuntimeBuildsOffline verifies that the patched
+// github.com/gokrazy/gokrazy runtime (including signed_update.go importing
+// ze.invalid/updatesig) compiles offline inside the prepared builddir against
+// the real gokrazy/modcache download cache.
+//
+// VALIDATES: A-2 -- the prepared ze.invalid/updatesig require + replace bridge
+// compiles github.com/gokrazy/gokrazy end-to-end offline.
+// PREVENTS: Go reading the unpatched upstream .mod from GOMODCACHE/cache/download
+// and failing with "ze.invalid/updatesig is replaced but not required".
+func TestPreparedGokrazyRuntimeBuildsOffline(t *testing.T) {
+	root := repoRoot(t)
+	if root == "" {
+		t.Skip("checked-in gokrazy instance not found; not a full checkout")
+	}
+	modcache := filepath.Join(root, "gokrazy", "modcache")
+	if _, err := os.Stat(filepath.Join(modcache, "cache", "download")); err != nil {
+		t.Skip("gokrazy/modcache download cache not populated; run ./le setup install")
+	}
+
+	prepared, cleanup, err := Prepare(filepath.Join(root, "gokrazy"), testOptions(t))
+	if err != nil {
+		t.Fatalf("Prepare the real instance: %v", err)
+	}
+	defer cleanup()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "go", "build", gokrazyRuntimeModule)
+	cmd.Dir = filepath.Join(prepared, Name, buildDirName, filepath.FromSlash(gokrazyRuntimeModule))
+	var tb textbuf.Buffer
+	cmd.Env = append(os.Environ(),
+		"GOOS=linux",
+		"GOARCH=amd64",
+		"CGO_ENABLED=0",
+		"GOPROXY=off",
+		tb.Str("GOMODCACHE=").Str(modcache).String(),
+		"GOFLAGS=-modcacherw",
+		"GODEBUG=goindex=0",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		if strings.Contains(string(out), "toolchain not available") {
+			t.Skipf("go toolchain pinned by the builddir modules is unavailable offline:\n%s", out)
+		}
+		t.Fatalf("offline build of %s in prepared builddir failed: %v\n%s", gokrazyRuntimeModule, err, out)
+	}
 }
 
 // TestPrepareRealInstanceLeavesTrackedTreeClean verifies preparing the real
