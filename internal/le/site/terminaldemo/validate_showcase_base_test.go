@@ -28,16 +28,16 @@ func TestShowcaseBaseTreeAcceptsActualBaseline(t *testing.T) {
 	if err := requireShowcaseBaseTree(tree); err != nil {
 		t.Fatalf("actual showcase base rejected: %v", err)
 	}
-	// Subscription order is not part of the baseline contract.
-	rib := tree.GetContainer("bgp").GetList("peer")["transit"].GetContainer("attach").GetList("process")["bgp-rib"]
+	// The legacy attachment guard accepts transit subscriptions in any order.
+	rib := addShowcaseLegacyRIB(tree, "transit")
 	rib.SetSlice("receive", []string{"refresh", "update", "state"})
 	if err := requireShowcaseBaseTree(tree); err != nil {
-		t.Fatalf("reordered baseline subscriptions rejected: %v", err)
+		t.Fatalf("reordered legacy subscriptions rejected: %v", err)
 	}
 }
 
 // PREVENTS: broadening the RIB exception to other peers, subscriptions or
-// plugin implementations, and losing the topic/BFD/VRRP/XFRM absence guards.
+// endpoint owners, and losing the topic/BFD/VRRP/XFRM absence guards.
 func TestShowcaseBaseTreeRejectsPreconfiguredTopics(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -55,42 +55,41 @@ func TestShowcaseBaseTreeRejectsPreconfiguredTopics(t *testing.T) {
 			tree.GetContainer("bgp").GetList("peer")["frr"].GetContainer("connection").Set("bfd", "showcase")
 		}, "peer frr already configures BFD"},
 		{"topic binding", func(tree *config.Tree) {
-			tree.GetContainer("bgp").GetList("peer")["transit"].GetContainer("attach").AddListEntry("process", "bgp-rpki", config.NewTree())
+			peer := tree.GetContainer("bgp").GetList("peer")["transit"]
+			peer.GetOrCreateContainer("attach").AddListEntry("process", "bgp-rpki", config.NewTree())
 		}, "peer transit pre-binds bgp-rpki"},
 		{"customer RIB", func(tree *config.Tree) {
-			peers := tree.GetContainer("bgp").GetList("peer")
-			peers["customer"].GetContainer("attach").AddListEntry("process", "bgp-rib", peers["transit"].GetContainer("attach").GetList("process")["bgp-rib"])
+			addShowcaseLegacyRIB(tree, "customer")
 		}, "peer customer pre-binds bgp-rib"},
 		{"FRR RIB", func(tree *config.Tree) {
-			peers := tree.GetContainer("bgp").GetList("peer")
-			peers["frr"].GetContainer("attach").AddListEntry("process", "bgp-rib", peers["transit"].GetContainer("attach").GetList("process")["bgp-rib"])
+			addShowcaseLegacyRIB(tree, "frr")
 		}, "peer frr pre-binds bgp-rib"},
 		{"RIB missing refresh", func(tree *config.Tree) {
-			tree.GetContainer("bgp").GetList("peer")["transit"].GetContainer("attach").GetList("process")["bgp-rib"].SetSlice("receive", []string{"update", "state"})
+			addShowcaseLegacyRIB(tree, "transit").SetSlice("receive", []string{"update", "state"})
 		}, "non-baseline bgp-rib subscriptions"},
 		{"RIB extra receive", func(tree *config.Tree) {
-			tree.GetContainer("bgp").GetList("peer")["transit"].GetContainer("attach").GetList("process")["bgp-rib"].SetSlice("receive", []string{"update", "state", "refresh", "update-received"})
+			addShowcaseLegacyRIB(tree, "transit").SetSlice("receive", []string{"update", "state", "refresh", "update-received"})
 		}, "non-baseline bgp-rib subscriptions"},
 		{"RIB wrong receive", func(tree *config.Tree) {
-			tree.GetContainer("bgp").GetList("peer")["transit"].GetContainer("attach").GetList("process")["bgp-rib"].SetSlice("receive", []string{"update", "state", "update-received"})
+			addShowcaseLegacyRIB(tree, "transit").SetSlice("receive", []string{"update", "state", "update-received"})
 		}, "non-baseline bgp-rib subscriptions"},
 		{"RIB no send", func(tree *config.Tree) {
-			tree.GetContainer("bgp").GetList("peer")["transit"].GetContainer("attach").GetList("process")["bgp-rib"].SetSlice("send", nil)
+			addShowcaseLegacyRIB(tree, "transit").SetSlice("send", nil)
 		}, "non-baseline bgp-rib subscriptions"},
 		{"RIB extra send", func(tree *config.Tree) {
-			tree.GetContainer("bgp").GetList("peer")["transit"].GetContainer("attach").GetList("process")["bgp-rib"].SetSlice("send", []string{"update", "refresh"})
+			addShowcaseLegacyRIB(tree, "transit").SetSlice("send", []string{"update", "refresh"})
 		}, "non-baseline bgp-rib subscriptions"},
 		{"RIB wrong send", func(tree *config.Tree) {
-			tree.GetContainer("bgp").GetList("peer")["transit"].GetContainer("attach").GetList("process")["bgp-rib"].SetSlice("send", []string{"refresh"})
+			addShowcaseLegacyRIB(tree, "transit").SetSlice("send", []string{"refresh"})
 		}, "non-baseline bgp-rib subscriptions"},
-		{"topic plugin", func(tree *config.Tree) {
-			plugin := config.NewTree()
-			plugin.Set("use", "bgp-rpki")
-			tree.GetContainer("plugin").AddListEntry("internal", "bgp-rpki", plugin)
-		}, "preconfigures plugin bgp-rpki"},
-		{"topic behind RIB name", func(tree *config.Tree) {
-			tree.GetContainer("plugin").GetList("internal")["bgp-rib"].Set("use", "bgp-rpki")
-		}, "bgp-rib uses"},
+		{"non-baseline endpoint", func(tree *config.Tree) {
+			endpoint := config.NewTree()
+			endpoint.Set("internal", "bgp-rpki")
+			tree.GetContainer("bus").AddListEntry("endpoint", "bgp-rpki", endpoint)
+		}, "preconfigures endpoint bgp-rpki"},
+		{"wrong RIB endpoint owner", func(tree *config.Tree) {
+			tree.GetContainer("bus").GetList("endpoint")["bgp-rib"].Set("internal", "bgp-rpki")
+		}, `endpoint bgp-rib uses "bgp-rpki", not bgp-rib`},
 		{"XFRM", func(tree *config.Tree) {
 			tree.GetContainer("interface").AddListEntry("xfrm", "vpn-xfrm", config.NewTree())
 		}, "XFRM interface"},
@@ -142,4 +141,14 @@ func readShowcaseBaseTree(t *testing.T) *config.Tree {
 		t.Fatalf("parse actual showcase base: %v", err)
 	}
 	return tree
+}
+
+// addShowcaseLegacyRIB supplies the attachment inputs the bus fixture no longer carries.
+func addShowcaseLegacyRIB(tree *config.Tree, peerName string) *config.Tree {
+	rib := config.NewTree()
+	rib.SetSlice("receive", []string{"update", "state", "refresh"})
+	rib.SetSlice("send", []string{"update"})
+	peer := tree.GetContainer("bgp").GetList("peer")[peerName]
+	peer.GetOrCreateContainer("attach").AddListEntry("process", "bgp-rib", rib)
+	return rib
 }
