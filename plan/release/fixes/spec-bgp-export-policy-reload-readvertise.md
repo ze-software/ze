@@ -234,10 +234,10 @@ Goal (Option A, chosen by Thomas on 2026-12-03): on a committed reload that chan
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Filter plugin ↔ Engine (`bgp:filter-definition-changed`) | `sdk.Plugin.EmitEvent` (DirectBridge internal, `emit-event` RPC forked), authorized by existing `filterapi.DefinitionSends()` dual `Sends` declaration | No: proven by `TestDefinitionPublisherCommitAndRollback` and `test/reload/bgp-filter-export-reload-readvertise.ci` |
-| Engine ↔ Selecting RIB (`OnPeerExportPolicy`) | Existing `ReasonExportPolicyAll` delivery over structured / JSON transport + `SelectRoutes` RPC | No: proven by `TestExportPolicyReloadReconcilesSelectedDestination` and `test/reload/bgp-rib-export-policy-reload-readvertise.ci` |
-| Engine ↔ Receive store (`bgp-adj-rib-in`) | Existing `ribevents.ReplayRoutesCommand` via `ForwardToPlugin` + `RelayStoredRoute` | No: proven by `TestExportPolicyReloadReconcilesRSRoutes` and `test/reload/bgp-filter-export-reload-readvertise.ci` |
-| Engine ↔ RIB (non-selected local `ribOut`) | Hidden plugin command `ribevents.ReconcileExportLocalCommand` via `ForwardToPlugin` + `update-route` with `metaKeyReconcile` and `SentOwnerMessageMeta` | No: proven by `TestReconcileExportLocalReplaysOnlyNonSelectedLocal` |
+| Filter plugin ↔ Engine (`bgp:filter-definition-changed`) | `sdk.Plugin.EmitEvent` (DirectBridge internal, `emit-event` RPC forked), authorized by existing `filterapi.DefinitionSends()` dual `Sends` declaration | Yes: proven by `TestDefinitionPublisherCommitAndRollback`, `TestFilterCommunityEmitsScopedOnCommitOnly`, `TestRoleFilterDefinitionCommitAndRollback`, and `test/reload/bgp-filter-export-reload-readvertise.ci` |
+| Engine ↔ Selecting RIB (`OnPeerExportPolicy`) | Existing `ReasonExportPolicyAll` delivery over structured / JSON transport + `SelectRoutes` RPC | Yes: proven by `TestExportPolicyReloadReconcilesSelectedDestination` and `test/reload/bgp-rib-export-policy-reload-readvertise.ci` |
+| Engine ↔ Receive store (`bgp-adj-rib-in`) | Existing `ribevents.ReplayRoutesCommand` via `ForwardToPlugin` + `RelayStoredRoute` | Yes: proven by `TestExportPolicyReloadReconcilesRSRoutes` and `test/reload/bgp-filter-export-reload-readvertise.ci` |
+| Engine ↔ RIB (non-selected local `ribOut`) | Hidden plugin command `ribevents.ReconcileExportLocalCommand` via `ForwardToPlugin` + `update-route` with `metaKeyReconcile` and `SentOwnerMessageMeta` | Yes: proven by `TestReconcileExportLocalReplaysOnlyNonSelectedLocal` and `cmd/update` reconcile meta tests |
 
 ### Changed-Wire Census
 
@@ -277,10 +277,10 @@ Goal (Option A, chosen by Thomas on 2026-12-03): on a committed reload that chan
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | `spec-bgp-refresh-reapplies-export-policy` landed before this spec and delivered fail-closed pre-policy Adj-RIB-Out storage (`InputKind`/`InputHandle`, `stampReplayInput`), `writeHeldReplayDenialWithdrawal`, `filterapi.DefinitionPublisher` across all 5 egress filter plugins, and lock-free `r.publishedPeers()` in `onFilterDefinitionChanged` | Verified on HEAD (`rib_sent_input.go`, `rib_replay_input.go`, `definition_notice.go`, `reactor_filter_events.go`) | Would require implementing prerequisite storage/event plumbing first | Source-verified on HEAD 2026-12-03 | confirmed |
-| A-2 | `RelayStoredRoute` with `InitialUpdate: true` runs under `authority = adjOutForwarded`, so it updates modified attributes, withdraws newly denied held routes, and stays silent on never-advertised denials | Verified on HEAD at `reactor_api_forward.go:1466`, `reactor_api_relay.go:376`, and `session_ownership.go:444-481` | Would silently drop updates/withdrawals if routed to `adjOutInitial` | `TestExportPolicyReloadReconcilesRSRoutes` | unvalidated |
-| A-3 | `OnConfigCommitted` runs synchronously in `dispatchCommitted` with a 5-second timeout (`config_tx_bridge.go:816`), so enqueuing onto `exportReconcileWorker` must be non-blocking | `internal/component/plugin/server/config_tx_bridge.go:816` | Blocking `OnConfigCommitted` on full-table replay would time out at 5 seconds and trip `CodeDoctorPluginConfigUnapplied` | `TestExportReconcileWorkerCoalesceCancelAndNonBlocking` | unvalidated |
-| A-4 | All 5 egress `filter-update` plugins (`filter_community`, `filter_modify`, `filter_remove_private_as`, `filter_family`, `role`) receive `OnConfigCommitted` on committed reloads and `OnConfigRollback` on aborted reloads | `pkg/plugin/sdk/sdk_callbacks.go`, `internal/component/bgp/plugins/role/config_tx.go` | A plugin not receiving `OnConfigCommitted` would never trigger commit reconciliation | `TestDefinitionPublisherCommitAndRollback`, `TestFilterCommunityEmitsScopedOnCommitOnly`, `test/reload/bgp-filter-export-reload-readvertise.ci` | unvalidated |
-| A-5 | Re-advertising unchanged forwarded routes on an affected RS/RR or selected peer (for which `adjOut` deliberately holds no forwarded attribute signature) is RFC-compliant and acceptable; unaffected peers receive zero traffic | RFC 4271 Section 3.1 (idempotent replacement) and `adj_rib_out.go:422` (deliberate memory invariant); RFC 4271 Section 9.2 is `SHOULD NOT` | Full-table re-send on affected peer only; mitigated by scoping `"peers"`/`"groups"` on `bgp:filter-definition-changed` and matching only affected peers | `TestExportPolicyReloadUnaffectedPeerSilent` | unvalidated |
+| A-2 | `RelayStoredRoute` with `InitialUpdate: true` runs under `authority = adjOutForwarded`, so it updates modified attributes, withdraws newly denied held routes, and stays silent on never-advertised denials | Verified on HEAD at `reactor_api_forward.go:1466`, `reactor_api_relay.go:376`, and `session_ownership.go:444-481` | Would silently drop updates/withdrawals if routed to `adjOutInitial` | `TestExportPolicyReloadReconcilesRSRoutes` (`-race` PASS) and `test/reload/bgp-filter-export-reload-readvertise.ci` (80/80 stress-repro + promoted PASS) | confirmed |
+| A-3 | `OnConfigCommitted` runs synchronously in `dispatchCommitted` with a 5-second timeout (`config_tx_bridge.go:816`), so enqueuing onto `exportReconcileWorker` must be non-blocking | `internal/component/plugin/server/config_tx_bridge.go:816` | Blocking `OnConfigCommitted` on full-table replay would time out at 5 seconds and trip `CodeDoctorPluginConfigUnapplied` | `TestExportReconcileWorkerCoalesceCancelAndNonBlocking` (`-race` PASS; `enqueueExportReconcile` returns immediately on buffered wake channel while hook blocks) | confirmed |
+| A-4 | All 5 egress `filter-update` plugins (`filter_community`, `filter_modify`, `filter_remove_private_as`, `filter_family`, `role`) receive `OnConfigCommitted` on committed reloads and `OnConfigRollback` on aborted reloads | `pkg/plugin/sdk/sdk_callbacks.go`, `internal/component/bgp/plugins/role/config_tx.go` | A plugin not receiving `OnConfigCommitted` would never trigger commit reconciliation | `TestDefinitionPublisherCommitAndRollback`, `TestFilterCommunityEmitsScopedOnCommitOnly`, `TestRoleFilterDefinitionCommitAndRollback`, `TestModifyConfigTxCommitAndRollback`, `TestFamilyConfigTxCommitAndRollback`, `TestRemovePrivateASConfigTxCommitAndRollback`, and `test/reload/bgp-filter-export-reload-readvertise.ci` + `bgp-role-export-reload.ci` + `bgp-rib-export-policy-reload-readvertise.ci` | confirmed |
+| A-5 | Re-advertising unchanged forwarded routes on an affected RS/RR or selected peer (for which `adjOut` deliberately holds no forwarded attribute signature) is RFC-compliant and acceptable; unaffected peers receive zero traffic | RFC 4271 Section 3.1 (idempotent replacement) and `adj_rib_out.go:422` (deliberate memory invariant); RFC 4271 Section 9.2 is `SHOULD NOT` | Full-table re-send on affected peer only; mitigated by scoping `"peers"`/`"groups"` on `bgp:filter-definition-changed` and matching only affected peers | `TestExportPolicyReloadUnaffectedPeerSilent` (`-race` PASS) and `test/reload/bgp-filter-export-reload-readvertise.ci` (unaffected peer C stays at `updates-sent:2`) | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -338,18 +338,18 @@ Goal (Option A, chosen by Thomas on 2026-12-03): on a committed reload that chan
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestDefinitionPublisherCommitAndRollback` | `internal/component/bgp/filterapi/definition_notice_test.go` | AC-1, AC-5: `Publish` emits `phase: "apply"` / `"rollback"` synchronously preserving rollback-on-emit-failure; `Committed` emits `phase: "commit"` once with optional peer/group scope; rollback clears pending commit state | |
-| `TestExportPolicyReloadCommitEnqueuesAndRollbackDiscards` | `internal/component/bgp/reactor/policy_reload_reconcile_test.go` | AC-2, AC-5: operation and section commits enqueue affected peers; rollbacks discard pending set and emit nothing; `apply`/`rollback` notices bump watermarks without enqueuing | |
-| `TestExportPolicyReloadReconcilesSelectedDestination` | `internal/component/bgp/reactor/policy_reload_reconcile_test.go` | AC-2: ordinary selected peer receives `ReasonExportPolicyAll`, emits updated attributes, and withdraws newly rejected routes | |
-| `TestExportPolicyReloadReconcilesRSRoutes` | `internal/component/bgp/reactor/policy_reload_reconcile_test.go` | AC-1, AC-9: RS/RR peer updates modified routes, withdraws held newly rejected routes, stays silent on never-advertised rejections, triggers recovery on contested keys, and logs WARN when `bgp-adj-rib-in` is absent | |
-| `TestExportPolicyReloadReconcilesConfiguredStatic` | `internal/component/bgp/reactor/policy_reload_reconcile_test.go` | AC-3: static/default/plugin routes update on change, suppress when unchanged, withdraw held routes on genuine policy reject (`!failed`), preserve on fail-closed error (`failed == true`), and update `staticWire.routes` | |
-| `TestExportPolicyReloadUnaffectedPeerSilent` | `internal/component/bgp/reactor/policy_reload_reconcile_test.go` | AC-6: peer-scoped/group-scoped `bgp:filter-definition-changed` and single-peer chain edits leave unrelated peers untouched | |
-| `TestExportPolicyReloadDynamicGroupTemplate` | `internal/component/bgp/reactor/policy_reload_reconcile_test.go` | AC-7: dynamic group template export edit reconciles running dynamic peers in place | |
-| `TestExportReconcileWorkerCoalesceCancelAndNonBlocking` | `internal/component/bgp/reactor/policy_reload_reconcile_test.go` | AC-8: single worker coalesces overlapping triggers (including combined BGP + filter-plugin commit), runs one trailing pass on re-mark, cancels cleanly on session close or `Reactor.Stop`, never blocks `OnConfigCommitted`, and `onFilterDefinitionChanged` takes no `r.mu` | |
-| `TestExportPolicyReloadExternalFilterEvent` | `internal/component/bgp/reactor/policy_reload_reconcile_test.go` | AC-10: external `<plugin>:<filter>` event (both `phase: "commit"` and empty `phase`) triggers reconciliation for matching peers identically to in-tree filters | |
-| `TestReconcileExportLocalReplaysOnlyNonSelectedLocal` | `internal/component/bgp/plugins/rib/rib_reconcile_local_test.go` | AC-4: hidden `reconcile-export-local` replays only `LocalOrigin && !ConfigStatic` non-selected entries via `stampReplayInput` with `metaKeyReconcile`, fails closed on `ribOutInputUnrecorded`, suppresses unchanged signatures, and withdraws genuine policy denials | |
-| `TestRoleFilterDefinitionCommitAndRollback` | `internal/component/bgp/plugins/role/filter_event_test.go` | AC-1, AC-5: `bgp-role` emits `phase: "apply"` / `"rollback"` during `Apply`/`Rollback` and `phase: "commit"` on `OnConfigCommitted`, discarding pending commit refs on rollback | |
-| `TestFilterCommunityEmitsScopedOnCommitOnly` | `internal/component/bgp/plugins/filter_community/config_tx_test.go` | AC-1, AC-5, AC-6: `filter_community` computes affected refs and optional peer/group scopes, emits `phase: "apply"` / `"rollback"` for watermarks and `phase: "commit"` on `OnConfigCommitted` only | |
+| `TestDefinitionPublisherCommitAndRollback` | `internal/component/bgp/filterapi/definition_notice_test.go` | AC-1, AC-5: `Publish` emits `phase: "apply"` / `"rollback"` synchronously preserving rollback-on-emit-failure; `Committed` emits `phase: "commit"` once with optional peer/group scope; rollback clears pending commit state | PASS |
+| `TestExportPolicyReloadCommitEnqueuesAndRollbackDiscards` | `internal/component/bgp/reactor/policy_reload_reconcile_test.go` | AC-2, AC-5: operation and section commits enqueue affected peers; rollbacks discard pending set and emit nothing; `apply`/`rollback` notices bump watermarks without enqueuing | PASS |
+| `TestExportPolicyReloadReconcilesSelectedDestination` | `internal/component/bgp/reactor/policy_reload_reconcile_test.go` | AC-2: ordinary selected peer receives `ReasonExportPolicyAll`, emits updated attributes, and withdraws newly rejected routes | PASS |
+| `TestExportPolicyReloadReconcilesRSRoutes` | `internal/component/bgp/reactor/policy_reload_reconcile_test.go` | AC-1, AC-9: RS/RR peer updates modified routes, withdraws held newly rejected routes, stays silent on never-advertised rejections, triggers recovery on contested keys, and logs WARN when `bgp-adj-rib-in` is absent | PASS |
+| `TestExportPolicyReloadReconcilesConfiguredStatic` | `internal/component/bgp/reactor/policy_reload_reconcile_test.go` | AC-3: static/default/plugin routes update on change, suppress when unchanged, withdraw held routes on genuine policy reject (`!failed`), preserve on fail-closed error (`failed == true`), and update `staticWire.routes` | PASS |
+| `TestExportPolicyReloadUnaffectedPeerSilent` | `internal/component/bgp/reactor/policy_reload_reconcile_test.go` | AC-6: peer-scoped/group-scoped `bgp:filter-definition-changed` and single-peer chain edits leave unrelated peers untouched | PASS |
+| `TestExportPolicyReloadDynamicGroupTemplate` | `internal/component/bgp/reactor/policy_reload_reconcile_test.go` | AC-7: dynamic group template export edit reconciles running dynamic peers in place | PASS |
+| `TestExportReconcileWorkerCoalesceCancelAndNonBlocking` | `internal/component/bgp/reactor/policy_reload_reconcile_test.go` | AC-8: single worker coalesces overlapping triggers (including combined BGP + filter-plugin commit), runs one trailing pass on re-mark, cancels cleanly on session close or `Reactor.Stop`, never blocks `OnConfigCommitted`, and `onFilterDefinitionChanged` takes no `r.mu` | PASS |
+| `TestExportPolicyReloadExternalFilterEvent` | `internal/component/bgp/reactor/policy_reload_reconcile_test.go` | AC-10: external `<plugin>:<filter>` event (both `phase: "commit"` and empty `phase`) triggers reconciliation for matching peers identically to in-tree filters | PASS |
+| `TestReconcileExportLocalReplaysOnlyNonSelectedLocal` | `internal/component/bgp/plugins/rib/rib_reconcile_local_test.go` | AC-4: hidden `reconcile-export-local` replays only `LocalOrigin && !ConfigStatic` non-selected entries via `stampReplayInput` with `metaKeyReconcile`, fails closed on `ribOutInputUnrecorded`, suppresses unchanged signatures, and withdraws genuine policy denials | PASS |
+| `TestRoleFilterDefinitionCommitAndRollback` | `internal/component/bgp/plugins/role/filter_event_test.go` | AC-1, AC-5: `bgp-role` emits `phase: "apply"` / `"rollback"` during `Apply`/`Rollback` and `phase: "commit"` on `OnConfigCommitted`, discarding pending commit refs on rollback | PASS |
+| `TestFilterCommunityEmitsScopedOnCommitOnly` | `internal/component/bgp/plugins/filter_community/config_tx_test.go` | AC-1, AC-5, AC-6: `filter_community` computes affected refs and optional peer/group scopes, emits `phase: "apply"` / `"rollback"` for watermarks and `phase: "commit"` on `OnConfigCommitted` only | PASS |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -359,16 +359,16 @@ Goal (Option A, chosen by Thomas on 2026-12-03): on a committed reload that chan
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `bgp-filter-export-reload-readvertise` | `test/reload/bgp-filter-export-reload-readvertise.ci` | AC-1, AC-6: RS peer B receives re-advertised U1 with edited community `65000:2` and withdrawal when prefix-list rejects, with zero new UPDATE from source A; unaffected peer C receives nothing | |
-| `bgp-filter-export-reload-next-update-only` | `test/reload/bgp-filter-export-reload-next-update-only.ci` | AC-1 (updated under `ze-test-judge`): confirms U1 re-advertises with `65000:2` on reload and U2/U3 also carry `65000:2` | |
-| `bgp-role-export-reload` | `test/reload/bgp-role-export-reload.ci` | AC-1 (updated under `ze-test-judge`): confirms U1 re-advertises when `role { export ... }` widens on reload while learned roles stay intact | |
-| `bgp-filter-community-reload` | `test/reload/bgp-filter-community-reload.ci` | AC-1 (updated under `ze-test-judge`): confirms U1 `10.0.0.0/24` re-advertises with `65000:2` at `seq=2` and U2 `10.0.1.0/24` arrives at `seq=3` | |
-| `bgp-rib-export-policy-reload-readvertise` | `test/reload/bgp-rib-export-policy-reload-readvertise.ci` | AC-2, AC-3: ordinary selected `bgp-rib` peer receives updated attributes for learned and static routes and withdraws newly rejected routes on committed reload without session reset | |
+| `bgp-filter-export-reload-readvertise` | `test/reload/bgp-filter-export-reload-readvertise.ci` | AC-1, AC-6: RS peer B receives re-advertised U1 with edited community `65000:2` and withdrawal when prefix-list rejects, with zero new UPDATE from source A; unaffected peer C receives nothing | PASS (80/80 stress-repro + promoted) |
+| `bgp-filter-export-reload-next-update-only` | `test/reload/bgp-filter-export-reload-next-update-only.ci` | AC-1 (updated under `ze-test-judge`): confirms U1 re-advertises with `65000:2` on reload and U2/U3 also carry `65000:2` | PASS |
+| `bgp-role-export-reload` | `test/reload/bgp-role-export-reload.ci` | AC-1 (updated under `ze-test-judge`): confirms U1 re-advertises when `role { export ... }` widens on reload while learned roles stay intact | PASS |
+| `bgp-filter-community-reload` | `test/reload/bgp-filter-community-reload.ci` | AC-1 (updated under `ze-test-judge`): confirms U1 `10.0.0.0/24` re-advertises with `65000:2` at `seq=2` and U2 `10.0.1.0/24` arrives at `seq=3` | PASS |
+| `bgp-rib-export-policy-reload-readvertise` | `test/reload/bgp-rib-export-policy-reload-readvertise.ci` | AC-2, AC-3: ordinary selected `bgp-rib` peer receives updated attributes for learned and static routes and withdraws newly rejected routes on committed reload without session reset | PASS (80/80 stress-repro + promoted) |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `bgp-export-policy-reload-readvertise-frr` | `test/interop/scenarios/bgp-export-policy-reload-readvertise-frr/` | FRR | FRR's `show bgp ipv4 unicast json` observes updated community/MED attributes on an already-advertised route AND route removal when an export filter tightens after a committed Ze reload, while the BGP session uptime stays continuous (no reset); verified RED on revert | |
+| `bgp-export-policy-reload-readvertise-frr` | `test/interop/scenarios/bgp-export-policy-reload-readvertise-frr/` | FRR | FRR's `show bgp ipv4 unicast json` observes updated community/MED attributes on an already-advertised route AND route removal when an export filter tightens after a committed Ze reload, while the BGP session uptime stays continuous (no reset); verified RED on revert | PASS (`claude` 3m52s GREEN; revert RED at assertion 6) |
 
 ## Subsystems changed
 - `internal/core/bgp/events` - add additive `Phase`, `Peers`, and `Groups` fields to `FilterDefinitionChanged`
@@ -562,12 +562,6 @@ Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code.
 | RFC 4271 Section 9.2 | Unchanged locally originated routes are suppressed on re-evaluation via `adjOut` signature comparison | Normal RFC 2918 ROUTE-REFRESH (`metaKeyReplay` without `metaKeyReconcile`) continues forcing re-advertisement | `TestExportPolicyReloadReconcilesConfiguredStatic`, `TestReconcileExportLocalReplaysOnlyNonSelectedLocal` | `spec-bgp-refresh-reapplies-export-policy` refresh tests |
 | RFC 9234 Section 5 | Committed `role { export ... }` changes re-evaluate OTC egress policy across destination peers without dropping learned roles | Learned role retention on edits that remove no peer (`bgp-role-export-reload.ci`) | `TestRoleFilterDefinitionCommitAndRollback` | `test/reload/bgp-role-export-reload.ci` |
 
-## Review Gate
-
-### Run 1
-| Finding | Severity | Location | Resolution |
-|---------|----------|----------|------------|
-
 ## Checklist
 
 ### Pre-Spec Verification (before the design is presented)
@@ -609,3 +603,195 @@ Add `// RFC NNNN Section X.Y: "<quoted requirement>"` above enforcing code.
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + operator news fragment + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/release/fixes/spec-bgp-export-policy-reload-readvertise.md` only
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Commit `b941c9ee13` (Phases 1–2a):** Extended `bgpevents.FilterDefinitionChanged` (`internal/core/bgp/events/events.go`) with additive `Phase` (`apply`, `rollback`, `commit`) and optional `Peers`/`Groups` scoping; extended `filterapi.DefinitionPublisher` and added `filterapi.DefinitionTx` (`internal/component/bgp/filterapi/definition_notice.go`) so `Publish` emits synchronous `apply`/`rollback` watermarks (preserving rollback-on-emit-failure) and `Committed` emits `phase: "commit"` once from `OnConfigCommitted` across all 5 egress filter plugins (`filter_community` with peer/group scoping, `filter_family`, `filter_modify`, `filter_remove_private_as`, `role`); added `ribevents.ReconcileExportLocalCommand` (`internal/core/bgp/ribevents/replay.go`), dual-registered hidden `request bgp rib reconcile-export-local` in `bgp-rib` (`internal/component/bgp/plugins/rib/rib_reconcile_local.go`, `rib.go`, `rib_commands.go`) using fail-closed `stampReplayInput` + `replayRequestMeta` and `bgptypes.ReconcileMeta` (`internal/component/bgp/types/types.go`, `internal/component/bgp/plugins/cmd/update/update_text.go`).
+- **Commit `12708ed264` (Phases 2b–3):** Added one long-lived coalescing `exportReconcileWorker` on `Reactor` (`internal/component/bgp/reactor/policy_reload_reconcile.go`, `reactor.go`) with leaf mutex `exportReconcile.mu` and zero-goroutine per-session cancellation via `context.AfterFunc` (`session.go`, `session_connection.go`, `session_flow.go`); staged affected peers on hot-swapped `ExportPolicy` edits (`peer_settings_apply.go`, `source_policy_relax.go`, `source_policy_reload.go`, `reactor_api.go`) and flushed on commit / discarded on rollback (`internal/component/bgp/plugin/register.go`, `operation.go`); extended lock-free `Reactor.onFilterDefinitionChanged` (`reactor_filter_events.go`, reading `r.publishedPeers()` with zero `r.mu`) for `apply`/`rollback`/`commit`/empty phases and optional peer/group scoping; implemented four-class per-peer reconciliation (`reconcileConfiguredRoutes` / `reconcileStaticRouteList` in `peer_static_wire.go` and `sendDefaultOriginateRoutesWithMode` in `peer_initial_sync.go` with explicit fail-closed `gateFailed` in `egress_inject_filter.go` and `session_write.go`, `reconcileSelectedExport`, `replayNonSelectedRoutes` in `policy_reload.go` with coded WARN when `bgp-adj-rib-in` is absent, and `reconcileLocalRIBOutExport` + `metaKeyReconcile` duplicate suppression in `session_ownership.go`).
+- **Commit `2681120c93` (Departed & affected docs):** Updated all 6 departed documentation pages (`docs/architecture/core-design.md`, `docs/guide/config-reload.md`, `docs/guide/bgp-policy.md`, `docs/architecture/api/process-protocol.md`, `docs/architecture/api/architecture.md`, `docs/plugin-development/handlers.md`) plus `docs/architecture/plugin/plugin-relationships.md` and `docs/architecture/meta/filter-community.md` (alongside `docs/architecture/meta/README.md` and `docs/architecture/plugin/rib-storage-design.md` in `b941c9ee13`).
+- **Commit `52c8a64960` + Commit A (Tests, FRR interop, lint fixes, closure):** Added `test/reload/bgp-filter-export-reload-readvertise.ci` and `test/reload/bgp-rib-export-policy-reload-readvertise.ci` (80/80 stress-repro each under load), updated the 3 boundary `.ci` tests (`bgp-filter-export-reload-next-update-only.ci`, `bgp-role-export-reload.ci`, `bgp-filter-community-reload.ci`) under independent `ze-test-judge` approval, added FRR interop scenario `test/interop/scenarios/bgp-export-policy-reload-readvertise-frr/` + typed checker in `internal/le/interoplab/bgp/` (verified GREEN and revert-RED on `claude`), updated `docs/architecture/testing/interop.md` row 78, cleaned 4 scoped lint findings in `rib_reconcile_local.go` and `filter_community/config_tx_test.go`, and added operator news fragment `website/changes/fragments/bgp-export-policy-reload-readvertise.md`.
+
+### Bugs Found/Fixed
+- **4 scoped `golangci-lint` items in `rib_reconcile_local.go` and `filter_community/config_tx_test.go`:** Simplified `replayDestination(req)` conversion, replaced value-copy range over `dest.inFlight` with index iteration, replaced `len(entry.NativeNLRI) > 0` with `entry.NativeNLRI != ""`, and removed constant unused parameter `p2Tag` in `scopedCommunitySection`. Re-verified with `go test -race -tags ze_core,ze_bgp` on `rib` (`1.528s`) and `filter_community` (`1.419s`) and scoped `golangci-lint` (0 findings).
+
+### Documentation Updates
+- `docs/architecture/core-design.md` (Section 18a + Policy Filter Chain, commit `2681120c93`) — source anchors: `policy_reload_reconcile.go`, `reactor_filter_events.go`, `definition_notice.go`, `peer_static_wire.go`, `rib_reconcile_local.go`.
+- `docs/guide/config-reload.md` ("What Can Change Live", commit `2681120c93`) — source anchors: `definition_notice.go`, `reactor_filter_events.go`, `policy_reload_reconcile.go`, `policy_reload.go`, `peer_static_wire.go`, `rib_reconcile_local.go`.
+- `docs/guide/bgp-policy.md` ("Policy model", "Conditional defaults and stale readvertisement", "Ingress community rules" blackhole reload, commit `2681120c93`) — source anchors: `policy_reload.go`, `policy_final_kinds.go`, `policy_reload_reconcile.go`, `reactor_filter_events.go`, `definition_notice.go`.
+- `docs/architecture/api/process-protocol.md` ("Filter Insertion" + "Export filter definition change", commit `2681120c93`) — source anchors: `definition_notice.go`, `events.go`, `reactor_filter_events.go`, `policy_reload_reconcile.go`, `replay.go`, `rib_reconcile_local.go`.
+- `docs/architecture/api/architecture.md` ("Data Flow: Config to Delivery", commit `2681120c93`) — source anchors: `reactor_filter_events.go`, `policy_reload.go`, `policy_reload_reconcile.go`, `replay.go`.
+- `docs/plugin-development/handlers.md` ("EmitEvent", commit `2681120c93`) — source anchors: `definition_notice.go`, `events.go`, `reactor_filter_events.go`.
+- `docs/architecture/plugin/plugin-relationships.md`, `docs/architecture/meta/filter-community.md`, `docs/architecture/meta/README.md`, `docs/architecture/plugin/rib-storage-design.md` (commits `b941c9ee13` & `2681120c93`) — updated `bgp:filter-definition-changed` phases, `ReconcileMeta`, and `reconcile-export-local` design notes.
+- `docs/architecture/testing/interop.md` (Commit A) — row 78 for `bgp-export-policy-reload-readvertise-frr` with verified FRR 10.7.1 image SHA, GREEN/RED discrimination evidence, and source anchors (`check_export_policy_reload.go`, `check_export_policy_reload_predicate.go`, `register_export_policy_reload.go`).
+- `./le doc check all`: validated all 597 YANG commands, source anchors, and 3,178 digest anchors across 23 digests with 0 errors in any Spec 2 file (only unrelated pre-existing `docs/guide/dataplane-features.md` drift and sandbox `../wiki`/`../gh-pages` stat notices).
+
+### Deviations from Plan
+- Added `internal/component/bgp/types/types.go` (`ReconcileMeta`, `NLRIBatch.Reconcile`) and `internal/component/bgp/plugins/cmd/update/update_text.go` (`reconcileFromMeta`) to carry and validate `meta["reconcile"]` across the `update-route` boundary for AC-4 (the spec named `metaKeyReconcile` in the reactor/RIB; placing the canonical constant in `bgptypes` and validating it in `cmd/update` keeps the contract fail-closed across both internal and forked transports).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Non-`final` export chain edits reconcile previously advertised routes on commit without session flap | Done | `internal/component/bgp/reactor/peer_settings_apply.go:704`, `policy_reload_reconcile.go:200`, `internal/component/bgp/plugin/register.go:498`, `source_policy_reload.go:1085` | Stages peers on `SameDecisions` diff; drains on commit, discards on rollback |
+| All 5 external egress filter plugins trigger reconciliation on commit (and keep synchronous Apply/Rollback watermarks) | Done | `internal/component/bgp/filterapi/definition_notice.go:199,214,311`, `plugins/{filter_community,filter_family,filter_modify,filter_remove_private_as,role}/*` | `DefinitionTx` wires `Apply`/`Rollback`/`Committed`; `filter_community` adds peer/group scoping |
+| Commit-boundary safety & 2026-11-30 lock-free `onFilterDefinitionChanged` ruling | Done | `internal/component/bgp/reactor/reactor_filter_events.go:70-141`, `policy_reload_reconcile.go:28-241` | `r.publishedPeers()` with zero `r.mu`; leaf `exportReconcile.mu`; single coalescing worker |
+| Full four-route-class coverage (configured local, ordinary selected, RS/RR `bgp-adj-rib-in`+FlowSpec, non-selected local `ribOut`) | Done | `internal/component/bgp/reactor/policy_reload_reconcile.go:288-391`, `peer_static_wire.go:297-440`, `policy_reload.go:121-260`, `plugins/rib/rib_reconcile_local.go:41-483` | Explicit fail-closed `gateFailed` (`egress_inject_filter.go:98`, `session_write.go:644`) and `ribOutInputUnrecorded` fail-closed |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestDefinitionPublisherCommitAndRollback`, `TestRoleFilterDefinitionCommitAndRollback`, `TestFilterCommunityEmitsScopedOnCommitOnly`, `TestExportPolicyReloadReconcilesRSRoutes`, `test/reload/bgp-filter-export-reload-readvertise.ci`, `test/reload/bgp-role-export-reload.ci`, `test/reload/bgp-filter-community-reload.ci`, `test/reload/bgp-filter-export-reload-next-update-only.ci` | All 5 egress filter plugins emit `apply`/`rollback` watermarks and `commit` reconciliation; lock-free `onFilterDefinitionChanged` |
+| AC-2 | Done | `TestExportPolicyReloadReconcilesSelectedDestination`, `test/reload/bgp-rib-export-policy-reload-readvertise.ci`, `bgp-export-policy-reload-readvertise-frr` | Ordinary selected `bgp-rib` peer receives updated attributes and withdrawals without session restart |
+| AC-3 | Done | `TestExportPolicyReloadReconcilesConfiguredStatic`, `test/reload/bgp-rib-export-policy-reload-readvertise.ci`, `bgp-export-policy-reload-readvertise-frr` | Static/default/plugin routes update, suppress unchanged, withdraw on genuine reject (`!failed`), preserve on fail-closed (`failed == true`), update `staticWire.routes` |
+| AC-4 | Done | `TestReconcileExportLocalReplaysOnlyNonSelectedLocal`, `internal/component/bgp/plugins/cmd/update/update_text_test.go` (`reconcileFromMeta` tests), `./le plugin declarations check` | Hidden `request bgp rib reconcile-export-local` dual-registered; replays only `LocalOrigin && !ConfigStatic` non-selected entries with fail-closed `stampReplayInput` + `ReconcileMeta` |
+| AC-5 | Done | `TestDefinitionPublisherCommitAndRollback`, `TestExportPolicyReloadCommitEnqueuesAndRollbackDiscards`, `TestFilterCommunityEmitsScopedOnCommitOnly`, `TestRoleFilterDefinitionCommitAndRollback`, `TestBGPExportReconcileSectionCompletion` | Rollbacks advance Apply/Rollback watermarks and discard pending commit state; zero UPDATEs/withdrawals emitted |
+| AC-6 | Done | `TestExportPolicyReloadUnaffectedPeerSilent`, `TestFilterCommunityEmitsScopedOnCommitOnly`, `test/reload/bgp-filter-export-reload-readvertise.ci` | Peer-scoped and single-peer edits leave unaffected peer C at zero extra frames (`updates-sent:2`) |
+| AC-7 | Done | `TestExportPolicyReloadDynamicGroupTemplate`, `TestFilterCommunityEmitsScopedOnCommitOnly` | Dynamic group template export edits reconcile running dynamic peers in place |
+| AC-8 | Done | `TestExportReconcileWorkerCoalesceCancelAndNonBlocking`, `TestFilterDefinitionEventTakesNoReactorLock` | Coalescing single worker, one trailing re-pass on overlap, clean cancel on session close / `Reactor.Stop`, non-blocking enqueue, zero `r.mu` |
+| AC-9 | Done | `TestExportPolicyReloadReconcilesRSRoutes` (missing `bgp-adj-rib-in` subtest) | Logs coded WARN (`codeDoctorBGPConfigNotInEffect`) with exact `bus { endpoint adj-rib-in { internal bgp-adj-rib-in; } }` fix while still reconciling configured and FlowSpec routes |
+| AC-10 | Done | `TestExportPolicyReloadExternalFilterEvent` | External `<plugin>:<filter>` notices work identically for both `phase: "commit"` and legacy empty `phase` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestDefinitionPublisherCommitAndRollback` | Done | `internal/component/bgp/filterapi/definition_notice_test.go:36` | `-race` PASS (`1.41s`) |
+| `TestExportPolicyReloadCommitEnqueuesAndRollbackDiscards` | Done | `internal/component/bgp/reactor/policy_reload_reconcile_test.go:174` | `-race` PASS (`10.89s` suite, 20x stress 0 races) |
+| `TestExportPolicyReloadReconcilesSelectedDestination` | Done | `internal/component/bgp/reactor/policy_reload_reconcile_test.go:292` | `-race` PASS |
+| `TestExportPolicyReloadReconcilesRSRoutes` | Done | `internal/component/bgp/reactor/policy_reload_reconcile_test.go:476` | `-race` PASS |
+| `TestExportPolicyReloadReconcilesConfiguredStatic` | Done | `internal/component/bgp/reactor/policy_reload_reconcile_test.go:649` | `-race` PASS |
+| `TestExportPolicyReloadUnaffectedPeerSilent` | Done | `internal/component/bgp/reactor/policy_reload_reconcile_test.go:767` | `-race` PASS |
+| `TestExportPolicyReloadDynamicGroupTemplate` | Done | `internal/component/bgp/reactor/policy_reload_reconcile_test.go:862` | `-race` PASS |
+| `TestExportReconcileWorkerCoalesceCancelAndNonBlocking` | Done | `internal/component/bgp/reactor/policy_reload_reconcile_test.go:962` | `-race` PASS |
+| `TestExportPolicyReloadExternalFilterEvent` | Done | `internal/component/bgp/reactor/policy_reload_reconcile_test.go:1104` | `-race` PASS |
+| `TestReconcileExportLocalReplaysOnlyNonSelectedLocal` | Done | `internal/component/bgp/plugins/rib/rib_reconcile_local_test.go:44` | `-race` PASS (`1.528s`) |
+| `TestRoleFilterDefinitionCommitAndRollback` | Done | `internal/component/bgp/plugins/role/filter_event_test.go:29` | `-race` PASS (`2.34s`) |
+| `TestFilterCommunityEmitsScopedOnCommitOnly` | Done | `internal/component/bgp/plugins/filter_community/config_tx_test.go:128` | `-race` PASS (`1.419s`) |
+| `bgp-filter-export-reload-readvertise` | Done | `test/reload/bgp-filter-export-reload-readvertise.ci` | 80/80 stress-repro + promoted PASS |
+| `bgp-rib-export-policy-reload-readvertise` | Done | `test/reload/bgp-rib-export-policy-reload-readvertise.ci` | 80/80 stress-repro + promoted PASS |
+| `bgp-filter-export-reload-next-update-only` | Done | `test/reload/bgp-filter-export-reload-next-update-only.ci` | Updated under `ze-test-judge`; PASS |
+| `bgp-role-export-reload` | Done | `test/reload/bgp-role-export-reload.ci` | Updated under `ze-test-judge`; PASS |
+| `bgp-filter-community-reload` | Done | `test/reload/bgp-filter-community-reload.ci` | Updated under `ze-test-judge`; PASS |
+| `bgp-export-policy-reload-readvertise-frr` | Done | `test/interop/scenarios/bgp-export-policy-reload-readvertise-frr/`, `internal/le/interoplab/bgp/check_export_policy_reload.go` | Live FRR 10.7.1 GREEN (3m52s) and revert RED at assertion 6 on `claude` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/core/bgp/events/events.go` | Done | Additive `Phase`, `Peers`, `Groups` on `FilterDefinitionChanged` (`b941c9ee13`) |
+| `internal/core/bgp/ribevents/replay.go` | Done | `ReconcileExportLocalCommand` constant (`b941c9ee13`) |
+| `internal/component/bgp/filterapi/definition_notice.go` & `definition_notice_test.go` | Done | `DefinitionChange`, `DefinitionPublisher.Committed`, `DefinitionTx` (`b941c9ee13`) |
+| `internal/component/bgp/types/types.go` & `plugins/cmd/update/update_text.go` | Done | `ReconcileMeta`, `NLRIBatch.Reconcile`, `reconcileFromMeta` (`b941c9ee13`; Deviation recorded above) |
+| `internal/component/bgp/plugins/{filter_community,filter_family,filter_modify,filter_remove_private_as,role}/*` | Done | `DefinitionTx` + `OnConfigCommitted` wiring and unit tests (`b941c9ee13` + Commit A lint fix) |
+| `internal/component/bgp/plugins/rib/{rib.go,rib_commands.go,rib_reconcile_local.go,rib_reconcile_local_test.go}` | Done | Dual-registered hidden `reconcile-export-local` (`b941c9ee13` + Commit A lint fix) |
+| `internal/component/bgp/reactor/{policy_reload_reconcile.go,policy_reload_reconcile_test.go,reactor_filter_events.go,peer_settings_apply.go,peer_static_wire.go,peer_initial_sync.go,policy_reload.go,egress_inject_filter.go,session_write.go,session_ownership.go,replay_transition.go,adj_rib_out.go,forward_pool.go,reactor.go,reactor_api.go,reactor_api_batch.go,session.go,session_connection.go,session_flow.go,source_policy_relax.go,source_policy_reload.go}` | Done | Worker, commit staging, lock-free subscriber, four-class reconciliation, fail-closed safety (`12708ed264`) |
+| `internal/component/bgp/plugin/{register.go,operation.go,operation_complete_test.go}` | Done | `OnConfigCommitted` / `OnConfigRollback` section wiring (`12708ed264`) |
+| `internal/le/interoplab/bgp/{bgp_test.go,check_export_policy_reload.go,check_export_policy_reload_predicate.go,check_export_policy_reload_test.go,register_export_policy_reload.go}` | Done | Typed FRR interop checker and unit tests (`52c8a64960`) |
+| `test/reload/{bgp-filter-export-reload-readvertise,bgp-rib-export-policy-reload-readvertise,bgp-filter-export-reload-next-update-only,bgp-role-export-reload,bgp-filter-community-reload}.ci` | Done | 2 new + 3 judged reload `.ci` tests (`52c8a64960`) |
+| `test/interop/scenarios/bgp-export-policy-reload-readvertise-frr/{ze.conf,ze-reload.conf,frr.conf}` | Done | Declarative Ze + FRR configs (`52c8a64960`) |
+| `docs/{architecture/core-design.md,guide/config-reload.md,guide/bgp-policy.md,architecture/api/process-protocol.md,architecture/api/architecture.md,plugin-development/handlers.md,architecture/plugin/plugin-relationships.md,architecture/meta/filter-community.md,architecture/meta/README.md,architecture/plugin/rib-storage-design.md,architecture/testing/interop.md}` | Done | All departed and affected doc pages updated (`b941c9ee13`, `2681120c93`, Commit A) |
+| `website/changes/fragments/bgp-export-policy-reload-readvertise.md` | Done | Operator news fragment (Commit A) |
+
+### Audit Summary
+- **Total items:** 32 (4 Task requirements, 10 ACs, 18 TDD/functional/interop tests)
+- **Done:** 32
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (additive `bgptypes.ReconcileMeta` + `cmd/update` validation recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Committed reload editing an egress filter definition or export chain reconciles previously advertised routes on affected RS/RR peers without session restart or new source UPDATE, keeping unaffected peers silent | Functional `.ci` + Unit `-race` | `test/reload/bgp-filter-export-reload-readvertise.ci` (80/80 `stress-repro` under load `burners=32 parallel=8`, promoted PASS `3.0s`): peer B receives re-tagged `10.0.0.0/24` (`65000:2`) then withdrawal on prefix-list tighten while peer A stays at `updates-received:1`, peer B stays at `connections-established:1`/`connections-dropped:0`, and unaffected peer C stays at `updates-sent:2`; `TestExportPolicyReloadReconcilesRSRoutes` + `TestExportPolicyReloadUnaffectedPeerSilent` PASS under `-race` |
+| Committed reload editing export policy reconciles ordinary selected `bgp-rib` and peer-configured static routes without session restart, updating attributes in place and withdrawing newly denied prefixes | Functional `.ci` + Live FRR 10.7.1 Interop (GREEN & RED revert) | `test/reload/bgp-rib-export-policy-reload-readvertise.ci` (80/80 `stress-repro`, promoted PASS `2.6s`) proves both learned `10.0.0.0/24` and static `10.99.0.0/24` update MED `100 -> 200` and `10.0.0.0/24` withdraws on prefix-list tighten with `connections-established:1`/`connections-dropped:0`; live FRR 10.7.1 (`quay.io/frrouting/frr@sha256:e995beaa50fdc9edb35eadcfefa29b7f062cc06f2b812613789b68fa541554d2`) interop `bgp-export-policy-reload-readvertise-frr` on `claude`: GREEN in `3m52s` (`1 passed, 0 failed`), revert discrimination (early return in `Reactor.reconcilePeerExportPolicy`) RED at assertion 6 (`route 10.85.1.0/24 MED is 100, want 200`, community `65001:1`) |
+| Commit-boundary safety (zero wire emission on rolled-back reloads while preserving AC-8 synchronous Apply/Rollback watermarks and lock-free `onFilterDefinitionChanged`) | Unit `-race` + 20x `-race` stress | `TestDefinitionPublisherCommitAndRollback`, `TestFilterCommunityEmitsScopedOnCommitOnly`, `TestRoleFilterDefinitionCommitAndRollback`, `TestExportPolicyReloadCommitEnqueuesAndRollbackDiscards`, `TestExportReconcileWorkerCoalesceCancelAndNonBlocking`, `TestFilterDefinitionEventTakesNoReactorLock` (reactor `-race` `10.89s`, 20x stress `16.11s`, 0 races) |
+| Full route-class coverage including fail-closed filter safety and non-selected local `bgp-rib` `ribOut` reconciliation | Unit `-race` + Declarations/Boundary gates | `TestExportPolicyReloadReconcilesConfiguredStatic` (static/default/plugin + fail-closed `failed == true` preservation), `TestReconcileExportLocalReplaysOnlyNonSelectedLocal` (`1.528s`, fail-closed `ribOutInputUnrecorded` + `ReconcileMeta` duplicate suppression), `./le plugin declarations check` clean, `./le plugin boundary check` OK |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None — every in-scope item (AC-1..AC-10, all 4 route classes, all 5 egress filter plugins, 2 new + 3 judged `.ci` tests, live FRR interop with revert discrimination, and all departed docs) is implemented and verified. Out-of-scope import policy re-evaluation remains in its existing spec. | Out of scope per Task | `plan/post-release/features/spec-bgp-filtered-route-storage.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/bgp-export-policy-reload-readvertise-4e9a13f7-e52d-42fd-9c35-652724d82815.md` |
+| `./le spec review check` | clean |
+| Rounds | 1 |
+| Reviewer lenses used | Lens 1 (logic, wiring, removed-behavior, lock-safety), Lens 2 (security, edge-cases, concurrency, allocations, 7-question Go style pass), Lens 3 (spec completeness AC-1..AC-10, all 9 departed design documents, RFC 4271/7911/7947/9234, docs & test coverage) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | NOTE | `parseBGPBlackhole` returns `(bgpBlackholeConfig, bool, error)` where its sole caller ignores the `bool` presence flag (return width style note; no correctness/safety impact) | `internal/component/bgp/plugins/filter_community/filter_community.go:552` | Recorded as non-blocking NOTE |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/bgp/filterapi/definition_notice.go`, `definition_notice_test.go` | Yes | `ls -l`: 14731 bytes, 8816 bytes (2026-12-03) |
+| `internal/component/bgp/plugins/rib/rib_reconcile_local.go`, `rib_reconcile_local_test.go` | Yes | `ls -l`: 15363 bytes, 14637 bytes (2026-12-03) |
+| `internal/component/bgp/plugins/role/filter_event_test.go` | Yes | `ls -l`: 5516 bytes (2026-12-03) |
+| `internal/component/bgp/reactor/policy_reload_reconcile.go`, `policy_reload_reconcile_test.go` | Yes | `ls -l`: 10797 bytes, 47678 bytes (2026-12-03) |
+| `internal/le/interoplab/bgp/{check_export_policy_reload.go,check_export_policy_reload_predicate.go,check_export_policy_reload_test.go,register_export_policy_reload.go}` | Yes | `ls -l`: 6867, 8586, 13142, 403 bytes (2026-12-03) |
+| `test/interop/scenarios/bgp-export-policy-reload-readvertise-frr/{ze.conf,ze-reload.conf,frr.conf}` | Yes | `ls -l`: 2343, 1632, 1036 bytes (2026-12-03) |
+| `test/reload/{bgp-filter-export-reload-readvertise,bgp-rib-export-policy-reload-readvertise,bgp-filter-export-reload-next-update-only,bgp-role-export-reload,bgp-filter-community-reload}.ci` | Yes | `ls -l`: 11532, 10264, 8859, 11757, 6848 bytes (2026-12-03) |
+| `website/changes/fragments/bgp-export-policy-reload-readvertise.md` | Yes | Created in Commit A with valid front matter (`spec`, `topic: BGP`, `feature: bgp-protocol`, `found-by: review`) and all 6 headings |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | External egress filter edits emit `apply`/`rollback` watermarks and `commit` reconciliation on RS/RR peers without taking `r.mu` | Source verified: `filterapi/definition_notice.go:214,316`, `reactor/reactor_filter_events.go:70-141`, `plugins/{filter_community,filter_family,filter_modify,filter_remove_private_as,role}/*`; `-race` PASS + `bgp-filter-export-reload-readvertise.ci` (80/80 stress-repro) + `bgp-role-export-reload.ci` + `bgp-filter-community-reload.ci` + `bgp-filter-export-reload-next-update-only.ci` |
+| AC-2 | Non-`final` `ExportPolicy` edits reconcile ordinary selected `bgp-rib` peers without session flap | Source verified: `reactor/peer_settings_apply.go:704`, `policy_reload_reconcile.go:211,315`; `TestExportPolicyReloadReconcilesSelectedDestination` `-race` PASS, `bgp-rib-export-policy-reload-readvertise.ci` (80/80 stress-repro), FRR interop GREEN (`3m52s`) & revert RED |
+| AC-3 | Peer-configured static/default/plugin routes reconcile, suppress unchanged, withdraw on genuine reject (`!failed`), preserve on fail-closed (`failed == true`) | Source verified: `reactor/peer_static_wire.go:297-440`, `peer_initial_sync.go:1284`, `egress_inject_filter.go:98`, `session_write.go:644`; `TestExportPolicyReloadReconcilesConfiguredStatic` `-race` PASS, `bgp-rib-export-policy-reload-readvertise.ci`, FRR interop |
+| AC-4 | Hidden `reconcile-export-local` replays non-selected non-config-static `LocalOrigin` `ribOut` entries via fail-closed `stampReplayInput` + `ReconcileMeta` | Source verified: `plugins/rib/rib_reconcile_local.go:41-483`, `rib.go:2189`, `rib_commands.go:230`, `cmd/update/update_text.go:1400`, `reactor/session_ownership.go:678`; `TestReconcileExportLocalReplaysOnlyNonSelectedLocal` `-race` PASS (`1.528s`), `./le plugin declarations check` clean |
+| AC-5 | Rolled-back reloads preserve Apply/Rollback watermarks and emit zero UPDATEs/withdrawals | Source verified: `filterapi/definition_notice.go:239,267`, `reactor/policy_reload_reconcile.go:122`, `plugin/register.go:474,486`; `TestDefinitionPublisherCommitAndRollback`, `TestExportPolicyReloadCommitEnqueuesAndRollbackDiscards`, `TestFilterCommunityEmitsScopedOnCommitOnly`, `TestRoleFilterDefinitionCommitAndRollback` `-race` PASS |
+| AC-6 | Peer/group-scoped filter edits and single-peer edits leave unaffected peers silent | Source verified: `plugins/filter_community/filter_community.go:396-547`, `reactor/reactor_filter_events.go:104-200`; `TestExportPolicyReloadUnaffectedPeerSilent` `-race` PASS, `bgp-filter-export-reload-readvertise.ci` (peer C `updates-sent:2`) |
+| AC-7 | Dynamic group template export edits reconcile running dynamic peers in place | Source verified: `reactor/reactor_dynamic.go:367-395`, `peer_settings_apply.go:704`; `TestExportPolicyReloadDynamicGroupTemplate` `-race` PASS |
+| AC-8 | Single coalescing worker handles overlapping commits, session/reactor stop cancellation, non-blocking enqueue, zero `r.mu` | Source verified: `reactor/policy_reload_reconcile.go:28-277`, `reactor.go:1694`, `session.go:1002`, `session_connection.go:442`; `TestExportReconcileWorkerCoalesceCancelAndNonBlocking` + `TestFilterDefinitionEventTakesNoReactorLock` `-race` PASS (20x stress 0 races) |
+| AC-9 | Explicit RS/RR peer lacking `bgp-adj-rib-in` reconciles configured & FlowSpec routes and logs coded WARN with exact fix | Source verified: `reactor/policy_reload.go:138-145`, `adj_rib_out.go:585`; `TestExportPolicyReloadReconcilesRSRoutes` `-race` PASS |
+| AC-10 | Third-party external filter plugin emitting `bgp:filter-definition-changed` (`phase: "commit"` or empty `phase`) reconciles matching peers identically | Source verified: `reactor/reactor_filter_events.go:72-82`; `TestExportPolicyReloadExternalFilterEvent` `-race` PASS |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Committed reload editing `community` tag on an RS peer -> `filter_community` `OnConfigCommitted` -> `exportReconcileWorker` -> `RelayStoredRoute` | `test/reload/bgp-filter-export-reload-readvertise.ci` | Read file lines 1-431: reloads `config2.conf` (peer-b tag `TAG1 -> TAG2`) and `config3.conf` (`DENY-10-MATCH`), asserts B re-tag (`FDE80002`) and withdrawal (`180A0000`) while A has `updates-received:1` and unaffected C stays at `updates-sent:2`; 80/80 stress-repro + promoted PASS |
+| Committed reload editing export filter chain on an ordinary selected `bgp-rib` peer -> `completeBGPTransaction` / `OnConfigCommitted` -> `reconcileSelectedExport` + `reconcileConfiguredRoutes` | `test/reload/bgp-rib-export-policy-reload-readvertise.ci` | Read file lines 1-384: reloads `config2.conf` (`modify EXPORT-ATTRS` MED `100 -> 200`) and `config3.conf` (`EXPORT-ALLOW` rejects `10.0.0.0/24`), asserts both learned and static routes update and `10.0.0.0/24` withdraws without session reset; 80/80 stress-repro + promoted PASS |
+| Committed reload editing `role { export ... }` -> `role` `OnConfigCommitted` -> `bgp-role:otc-egress` `phase: "commit"` -> destination reconciliation | `test/reload/bgp-role-export-reload.ci` | Read diff in `52c8a64960`: asserts U1 re-advertises at `seq=2` after `config2.conf` while keeping pre-reload suppression, never-withdrawn reject, and learned-role preservation across `config3.conf`; `ze-test-judge` approved, PASS |
+| Committed reload editing export filter on a peer with configured static routes -> `reconcileConfiguredRoutes` -> FRR wire observation | `test/interop/scenarios/bgp-export-policy-reload-readvertise-frr/` + `test/reload/bgp-rib-export-policy-reload-readvertise.ci` | Read `check_export_policy_reload.go` & `check_export_policy_reload_predicate.go` + `bgp-rib-export-policy-reload-readvertise.ci`; verified live on FRR 10.7.1 (GREEN 3m52s, revert RED at assertion 6) and in `TestExportPolicyReloadReconcilesConfiguredStatic` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | Prerequisite storage/event/lock-free plumbing verified on HEAD (`rib_sent_input.go`, `rib_replay_input.go`, `definition_notice.go`, `reactor_filter_events.go`) |
+| A-2 | confirmed | `RelayStoredRoute` (`InitialUpdate: true`, `authority: adjOutForwarded`) proven in `TestExportPolicyReloadReconcilesRSRoutes` and `test/reload/bgp-filter-export-reload-readvertise.ci` |
+| A-3 | confirmed | Non-blocking buffered enqueue proven in `TestExportReconcileWorkerCoalesceCancelAndNonBlocking` (`-race` PASS) |
+| A-4 | confirmed | All 5 egress filter plugins wired via `filterapi.DefinitionTx` / `OnConfigCommitted` and proven in unit tests (`filterapi`, `filter_community`, `filter_family`, `filter_modify`, `filter_remove_private_as`, `role`) and reload `.ci` suite |
+| A-5 | confirmed | Unaffected peer silence proven in `TestExportPolicyReloadUnaffectedPeerSilent` and `test/reload/bgp-filter-export-reload-readvertise.ci` (peer C `updates-sent:2`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/core-design.md` (Section 18a & Policy Filter Chain — 2 `departs` rows) | Read lines 2070-2135 & 4240-4300; both sections updated in `2681120c93` with source anchors to `policy_reload_reconcile.go`, `reactor_filter_events.go`, `definition_notice.go` | Yes |
+| `docs/guide/config-reload.md` ("What Can Change Live" — 1 `departs` row) | Read lines 25-120; updated in `2681120c93` with source anchors for committed egress reconciliation, apply/rollback watermarks, and `bgp-adj-rib-in` requirement | Yes |
+| `docs/guide/bgp-policy.md` ("Policy model", "Conditional defaults", "Ingress community rules" — 2 `departs` rows) | Read lines 125-160, 285-330, 595-640; updated in `2681120c93` including peer-scoped RFC 7999 `blackhole` reload reconciliation | Yes |
+| `docs/architecture/api/process-protocol.md` ("Filter Insertion" & "Export filter definition change" — 2 `departs` rows) | Read lines 990-1030 & 4050-4150; updated in `2681120c93` with `phase`, `peers`, `groups`, and hidden `reconcile-export-local` | Yes |
+| `docs/architecture/api/architecture.md` ("Data Flow: Config to Delivery" — 1 `departs` row) | Verified diff in `2681120c93` lines 491-528; updated with commit-phase reconciliation and source anchors | Yes |
+| `docs/plugin-development/handlers.md` ("EmitEvent" — 1 `departs` row) | Verified diff in `2681120c93` lines 754-798; updated with two-phase `apply`/`rollback` + `commit` protocol and legacy empty-phase guidance | Yes |
+| `docs/architecture/plugin/plugin-relationships.md`, `docs/architecture/meta/{README,filter-community}.md`, `docs/architecture/plugin/rib-storage-design.md`, `docs/architecture/testing/interop.md` | Updated in `b941c9ee13`, `2681120c93`, and Commit A (interop row 78 with verified FRR 10.7.1 SHA and GREEN/RED discrimination); `./le doc check all` validated all source & digest anchors with 0 Spec 2 errors | Yes |
+| Categories answered No (config syntax, CLI commands, wire format, RFC status, metrics, comparison) | Grep confirms zero YANG schema edits, zero new operator CLI commands, zero new metrics, and no `docs/comparison.md` or `standards/rfc/short/` claim contradicted | Yes |
+
+## Core Insight
+Separating `bgp:filter-definition-changed` by transaction phase (`"apply"`/`"rollback"` synchronously for AC-8 watermarks vs `"commit"` asynchronously with optional `"peers"`/`"groups"` scoping for wire reconciliation) lets a single backward-compatible event preserve synchronous rollback safety, lock-free `r.publishedPeers()` handling, and non-blocking `OnConfigCommitted` execution simultaneously without inventing a second bus event or duplicating RIB state in the reactor.

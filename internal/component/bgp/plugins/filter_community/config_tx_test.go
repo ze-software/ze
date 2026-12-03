@@ -95,8 +95,8 @@ func TestConfigTxRemovedCommunitiesUnconfigure(t *testing.T) {
 // 192.0.2.1, p2 at 192.0.2.2) and one dynamic group (ix) so tests can move one
 // peer, one dynamic group, a shared community definition, or the bgp-level
 // egress default independently.
-func scopedCommunitySection(tVal, p1Tag, p2Tag, ixTag, bgpTag string, p2Blackhole bool) []sdk.ConfigSection {
-	p2 := `"connection":{"remote":{"ip":"192.0.2.2"}},"filter":{"egress":{"community":{"tag":["` + p2Tag + `"]}}}`
+func scopedCommunitySection(tVal, p1Tag, ixTag, bgpTag string, p2Blackhole bool) []sdk.ConfigSection {
+	p2 := `"connection":{"remote":{"ip":"192.0.2.2"}},"filter":{"egress":{"community":{"tag":["t"]}}}`
 	if p2Blackhole {
 		p2 += `,"blackhole":{"communities":["blackhole"]}`
 	}
@@ -135,12 +135,12 @@ func TestFilterCommunityEmitsScopedOnCommitOnly(t *testing.T) {
 
 	notifier := &filterapitest.Notifier{}
 	tx := newCommunityConfigTx(notifier)
-	require.NoError(t, tx.Configure(scopedCommunitySection("65001:1", "t", "t", "t", "", false)))
+	require.NoError(t, tx.Configure(scopedCommunitySection("65001:1", "t", "t", "", false)))
 	require.NoError(t, tx.Committed(ctx))
 	assert.Empty(t, notifier.Events(), "boot configure must emit nothing")
 
 	// 1. Peer-scoped egress tag edit on p1 (192.0.2.1).
-	require.NoError(t, tx.Verify(scopedCommunitySection("65001:1", "u", "t", "t", "", false)))
+	require.NoError(t, tx.Verify(scopedCommunitySection("65001:1", "u", "t", "", false)))
 	require.NoError(t, tx.Apply())
 	require.Len(t, notifier.Events(), 1)
 	assert.Equal(t, bgpevents.FilterDefinitionChanged{
@@ -161,7 +161,7 @@ func TestFilterCommunityEmitsScopedOnCommitOnly(t *testing.T) {
 	assert.Len(t, notifier.Events(), 2)
 
 	// 2. Peer-scoped blackhole agreement edit on p2 (192.0.2.2).
-	require.NoError(t, tx.Verify(scopedCommunitySection("65001:1", "u", "t", "t", "", true)))
+	require.NoError(t, tx.Verify(scopedCommunitySection("65001:1", "u", "t", "", true)))
 	require.NoError(t, tx.Apply())
 	require.NoError(t, tx.Committed(ctx))
 	require.Len(t, notifier.Events(), 4)
@@ -176,7 +176,7 @@ func TestFilterCommunityEmitsScopedOnCommitOnly(t *testing.T) {
 	}, notifier.Events()[3])
 
 	// 3. Dynamic-group-scoped egress tag edit on group ix.
-	require.NoError(t, tx.Verify(scopedCommunitySection("65001:1", "u", "t", "u", "", true)))
+	require.NoError(t, tx.Verify(scopedCommunitySection("65001:1", "u", "u", "", true)))
 	require.NoError(t, tx.Apply())
 	require.NoError(t, tx.Committed(ctx))
 	require.Len(t, notifier.Events(), 6)
@@ -187,7 +187,7 @@ func TestFilterCommunityEmitsScopedOnCommitOnly(t *testing.T) {
 	}, notifier.Events()[5])
 
 	// 4. Shared community definition edit leaves Peers and Groups empty.
-	require.NoError(t, tx.Verify(scopedCommunitySection("65001:9", "u", "t", "u", "", true)))
+	require.NoError(t, tx.Verify(scopedCommunitySection("65001:9", "u", "u", "", true)))
 	require.NoError(t, tx.Apply())
 	require.NoError(t, tx.Committed(ctx))
 	require.Len(t, notifier.Events(), 8)
@@ -197,7 +197,7 @@ func TestFilterCommunityEmitsScopedOnCommitOnly(t *testing.T) {
 	}, notifier.Events()[7])
 
 	// 5. Global bgp-level egress edit leaves Peers and Groups empty.
-	require.NoError(t, tx.Verify(scopedCommunitySection("65001:9", "u", "t", "u", "t", true)))
+	require.NoError(t, tx.Verify(scopedCommunitySection("65001:9", "u", "u", "t", true)))
 	require.NoError(t, tx.Apply())
 	require.NoError(t, tx.Committed(ctx))
 	require.Len(t, notifier.Events(), 10)
@@ -207,7 +207,7 @@ func TestFilterCommunityEmitsScopedOnCommitOnly(t *testing.T) {
 	}, notifier.Events()[9])
 
 	// 6. Rolled-back peer edit emits apply then rollback and discards commit.
-	require.NoError(t, tx.Verify(scopedCommunitySection("65001:9", "t", "t", "u", "t", true)))
+	require.NoError(t, tx.Verify(scopedCommunitySection("65001:9", "t", "u", "t", true)))
 	require.NoError(t, tx.Apply())
 	require.NoError(t, tx.Rollback())
 	require.NoError(t, tx.Committed(ctx))

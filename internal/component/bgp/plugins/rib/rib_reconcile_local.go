@@ -112,7 +112,7 @@ func (r *RIBManager) reconcileExportLocal(req reconcileExportLocalRequest) map[s
 		return reconcileExportLocalResult(0, 0, skippedUnrecorded)
 	}
 
-	target := replayDestination{peer: req.peer, owner: req.owner, session: req.session}
+	target := replayDestination(req)
 	replayed, refused := r.resendReconcileLocalGroups(target, groups)
 	return reconcileExportLocalResult(replayed, refused, skippedUnrecorded)
 }
@@ -178,8 +178,8 @@ func (d *selectedDispatch) selectedKeysForDestination(peer netip.Addr, owner, se
 		for key := range dest.pending {
 			owned[key] = struct{}{}
 		}
-		for _, item := range dest.inFlight {
-			owned[item.key] = struct{}{}
+		for i := range dest.inFlight {
+			owned[dest.inFlight[i].key] = struct{}{}
 		}
 	}
 	return owned
@@ -192,7 +192,7 @@ func ribOutAdvertiseKey(fam family.Family, key ribOutKey, entry ribOutEntry) (ad
 	if key.Prefix.IsValid() {
 		return advertiseKey{family: fam, prefix: key.Prefix}, true
 	}
-	if len(entry.NativeNLRI) > 0 {
+	if entry.NativeNLRI != "" {
 		raw := []byte(entry.NativeNLRI)
 		if entry.AddPath {
 			if len(raw) < 4 {
