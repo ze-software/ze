@@ -17,6 +17,7 @@
 package adj_rib_in
 
 import (
+	"encoding/binary"
 	"encoding/hex"
 	"net"
 	"net/netip"
@@ -197,6 +198,62 @@ func mpReachNextHopHex(attrHex string) (string, family.Family) {
 	}
 	packed, err := hex.DecodeString(attrHex)
 	if err != nil {
+		return "", family.Family{}
+	}
+	return mpReachNextHopFromPacked(packed)
+}
+
+// mpReachNextHopHexFromUpdate reports the MP_REACH_NLRI next-hop field from a
+// headerless BGP UPDATE body (raw.update in format=full JSON events), together
+// with the family that attribute carries.
+//
+// Real format=full JSON events exclude MP_REACH_NLRI (14) and MP_UNREACH_NLRI
+// (15) from raw.attributes (appendAttrHexFilterMP, format/text_update.go), while
+// raw.update preserves the complete UPDATE body verbatim.
+//
+// Wire layout of a headerless BGP UPDATE body (RFC 4271 Section 4.3):
+//
+//	 0                   1
+//	 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5
+//	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+//	|   Withdrawn Routes Length (2) |  offset 0..1
+//	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+//	|   Withdrawn Routes (variable) |  offset 2..2+withdrawnLen-1
+//	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+//	| Total Path Attribute Length(2)|  offset 2+withdrawnLen..3+withdrawnLen
+//	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+//	|   Path Attributes (variable)  |  offset 4+withdrawnLen..4+withdrawnLen+attrLen-1
+//	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+//	|   NLRI (variable)             |  offset 4+withdrawnLen+attrLen..end
+//	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+//
+// Returns ("", zero family) when body is empty, truncated, malformed, or carries
+// no MP_REACH_NLRI attribute.
+func mpReachNextHopHexFromUpdate(body []byte) (string, family.Family) {
+	if len(body) < 4 {
+		return "", family.Family{}
+	}
+	withdrawnLen := int(binary.BigEndian.Uint16(body[0:2]))
+	attrLenOff := 2 + withdrawnLen
+	if attrLenOff+2 > len(body) {
+		return "", family.Family{}
+	}
+	attrLen := int(binary.BigEndian.Uint16(body[attrLenOff : attrLenOff+2]))
+	if attrLen == 0 {
+		return "", family.Family{}
+	}
+	attrStart := attrLenOff + 2
+	attrEnd := attrStart + attrLen
+	if attrEnd > len(body) {
+		return "", family.Family{}
+	}
+	return mpReachNextHopFromPacked(body[attrStart:attrEnd])
+}
+
+// mpReachNextHopFromPacked extracts the verbatim MP_REACH_NLRI next-hop field
+// and family from packed path attributes.
+func mpReachNextHopFromPacked(packed []byte) (string, family.Family) {
+	if len(packed) == 0 {
 		return "", family.Family{}
 	}
 	idx, err := attribute.BuildSpanIndex(packed)

@@ -9,10 +9,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	bgp "github.com/ze-software/ze/internal/component/bgp"
+	"github.com/ze-software/ze/internal/component/bgp/format"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	"github.com/ze-software/ze/internal/component/plugin"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -363,4 +366,157 @@ func TestMPReachNextHopHexRefusesWhatItCannotRead(t *testing.T) {
 			assert.Equal(t, family.Family{}, famOut)
 		})
 	}
+}
+
+// TestMPReachNextHopHexFromUpdate verifies extracting the verbatim MP_REACH_NLRI
+// next-hop field from a headerless BGP UPDATE body (raw.update), covering
+// 32-octet RFC 2545 IPv6 pairs (with and without withdrawn routes), 48-octet
+// RD-framed VPNv6 pairs, and malformed/truncated bodies.
+//
+// VALIDATES: mpReachNextHopHexFromUpdate parses the UPDATE body's path-attribute
+// section safely and preserves the entire MP_REACH_NLRI next-hop field verbatim.
+// PREVENTS: forked JSON bgp-adj-rib-in losing the link-local half of a 32-octet
+// IPv6 next hop or RD bytes of VPN next hops because raw.attributes excludes
+// MP_REACH_NLRI (14).
+func TestMPReachNextHopHexFromUpdate(t *testing.T) {
+	attrHex, nextHop32, _ := rfc2545Attrs()
+	attrBytes, err := hex.DecodeString(attrHex)
+	require.NoError(t, err)
+
+	// 1. 32-octet IPv6 global + link-local pair with no withdrawn routes.
+	bodyNoWd := append([]byte{0x00, 0x00, byte(len(attrBytes) >> 8), byte(len(attrBytes))}, attrBytes...)
+	got, fam := mpReachNextHopHexFromUpdate(bodyNoWd)
+	assert.Equal(t, nextHop32, got)
+	assert.Len(t, got, 64)
+	assert.Equal(t, family.IPv6Unicast, fam)
+
+	// 2. Same attributes preceded by a 4-byte withdrawn route (10.0.0.0/24).
+	wd := []byte{0x18, 0x0a, 0x00, 0x00}
+	bodyWithWd := make([]byte, 0, 2+len(wd)+2+len(attrBytes))
+	bodyWithWd = append(bodyWithWd, 0x00, byte(len(wd)))
+	bodyWithWd = append(bodyWithWd, wd...)
+	bodyWithWd = append(bodyWithWd, byte(len(attrBytes)>>8), byte(len(attrBytes)))
+	bodyWithWd = append(bodyWithWd, attrBytes...)
+	gotWd, famWd := mpReachNextHopHexFromUpdate(bodyWithWd)
+	assert.Equal(t, nextHop32, gotWd)
+	assert.Equal(t, family.IPv6Unicast, famWd)
+
+	// 3. 48-octet RD-framed VPNv6 next-hop pair (RD+global + RD+link-local).
+	const (
+		rdZero    = "0000000000000000"
+		nhGlobal  = "20010db8000000000000000000000001"
+		nhLocal   = "fe800000000000000000000000000001"
+		nextHop48 = rdZero + nhGlobal + rdZero + nhLocal
+	)
+	// AFI 2, SAFI 128 (0x80), NextHopLen 48 (0x30), 48-octet next hop, Reserved, 1B NLRI.
+	vpnMPValue := "0002" + "80" + "30" + nextHop48 + "00" + "00"
+	// 4 + 48 + 1 + 1 = 54 octets (0x36).
+	vpnAttrs, err := hex.DecodeString("40010100" + "800e36" + vpnMPValue)
+	require.NoError(t, err)
+	vpnBody := append([]byte{0x00, 0x00, byte(len(vpnAttrs) >> 8), byte(len(vpnAttrs))}, vpnAttrs...)
+	gotVPN, famVPN := mpReachNextHopHexFromUpdate(vpnBody)
+	assert.Equal(t, nextHop48, gotVPN)
+	assert.Len(t, gotVPN, 96, "48 octets = 96 hex chars")
+	assert.Equal(t, family.Family{AFI: family.AFIIPv6, SAFI: family.SAFIVPN}, famVPN)
+
+	// 4. Truncated, malformed, or non-MP UPDATE bodies return empty cleanly.
+	noMPAttrs, err := hex.DecodeString("40010100" + "4003040a000001")
+	require.NoError(t, err)
+	noMPBody := append([]byte{0x00, 0x00, 0x00, byte(len(noMPAttrs))}, noMPAttrs...)
+	for _, tc := range []struct {
+		name string
+		body []byte
+	}{
+		{"nil", nil},
+		{"short-header", []byte{0x00, 0x00, 0x00}},
+		{"empty-eor", []byte{0x00, 0x00, 0x00, 0x00}},
+		{"withdrawn-past-end", []byte{0x00, 0x10, 0x00, 0x00}},
+		{"attr-len-past-end", []byte{0x00, 0x00, 0x00, 0x20, 0x40, 0x01}},
+		{"no-mp-reach", noMPBody},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hexOut, famOut := mpReachNextHopHexFromUpdate(tc.body)
+			assert.Empty(t, hexOut)
+			assert.Equal(t, family.Family{}, famOut)
+		})
+	}
+}
+
+// TestFullJSONRoundTripPreservesRFC2545NextHop proves the real producer-to-consumer
+// format=full JSON path preserves all 32 octets of an RFC 2545 IPv6 next hop
+// through storage and replayRoutesCommand.
+//
+// Method: encode a received IPv6 UPDATE carrying 2001:db8:5750::9 + fe80::9
+// with format.AppendMessage(..., FormatFull), parse it with bgp.ParseEvent,
+// ingest it into AdjRIBInManager.handleReceived, and read it back via
+// replayRoutesCommand.
+//
+// VALIDATES: real format=full JSON strips MP_REACH_NLRI from raw.attributes and
+// emits it inside raw.update; bgp.ParseEvent + handleReceived recover all 32
+// octets from raw.update and replayRoutesCommand returns NextHopHex of length 64.
+// PREVENTS: a forked bgp-adj-rib-in truncating 32-octet IPv6 next hops to 16
+// octets on live format=full JSON events while synthetic raw.attributes tests stay green.
+func TestFullJSONRoundTripPreservesRFC2545NextHop(t *testing.T) {
+	const (
+		nhGlobal   = "20010db8575000000000000000000009" // 2001:db8:5750::9
+		nhLocal    = "fe800000000000000000000000000009" // fe80::9
+		nextHopHex = nhGlobal + nhLocal
+		nlriHex    = "3020010db80001" // 2001:db8:1::/48
+	)
+	// AFI 2, SAFI 1, Next Hop Length 32, the 32-octet pair, Reserved, NLRI.
+	mpValue := "0002" + "01" + "20" + nextHopHex + "00" + nlriHex
+	// 4 + 32 + 1 + 7 = 44 octets (0x2c).
+	attrBytes, err := hex.DecodeString("40010100" + "40020602010000fde9" + "800e2c" + mpValue)
+	require.NoError(t, err)
+	body := append([]byte{0x00, 0x00, byte(len(attrBytes) >> 8), byte(len(attrBytes))}, attrBytes...)
+
+	ctxID, regErr := bgpctx.Registry.Register(bgpctx.EncodingContextForASN4(true))
+	require.NoError(t, regErr)
+	wu := wireu.NewWireUpdate(body, ctxID)
+	attrsWire, err := wu.Attrs()
+	require.NoError(t, err)
+
+	peer := plugin.PeerInfo{
+		Address:      netip.MustParseAddr("2001:db8:5750::9"),
+		LocalAddress: netip.MustParseAddr("2001:db8:5750::1"),
+		LocalAS:      65000,
+		PeerAS:       rpc.RemoteASOf(65001),
+	}
+	msg := bgptypes.RawMessage{
+		Type:       msgtype.TypeUPDATE,
+		RawBytes:   body,
+		AttrsWire:  attrsWire,
+		WireUpdate: wu,
+		MessageID:  201,
+		Direction:  rpc.DirectionReceived,
+	}
+	rawJSON := format.AppendMessage(nil, &peer, msg, bgptypes.ContentConfig{
+		Encoding: plugin.EncodingJSON,
+		Format:   plugin.FormatFull,
+	})
+
+	event, err := bgp.ParseEvent(rawJSON)
+	require.NoError(t, err)
+	require.NotEmpty(t, event.GetRawAttributesHex())
+	require.Equal(t, body, event.GetRawUpdateBytes())
+
+	// Prove raw.attributes itself does NOT carry MP_REACH_NLRI on real format=full output.
+	attrOnlyNH, _ := mpReachNextHopHex(event.GetRawAttributesHex())
+	require.Empty(t, attrOnlyNH, "format=full strips MP_REACH_NLRI from raw.attributes")
+
+	r := newTestManager(t)
+	r.handleReceived(event)
+
+	status, data, err := r.replayRoutesCommand([]string{"fe80::2%sp", "0"})
+	require.NoError(t, err)
+	assert.Equal(t, statusDone, status)
+
+	page, ok := data.(ribevents.ReplayPage)
+	require.True(t, ok, "replayRoutesCommand must return ribevents.ReplayPage")
+	require.Len(t, page.Routes, 1)
+	assert.Equal(t, "2001:db8:5750::9", page.Routes[0].SourcePeer)
+	assert.Equal(t, "ipv6/unicast", page.Routes[0].Family)
+	assert.Equal(t, nextHopHex, page.Routes[0].NextHopHex)
+	assert.Len(t, page.Routes[0].NextHopHex, 64, "replayed NextHopHex must keep all 32 octets")
+	assert.Equal(t, nlriHex, page.Routes[0].NLRIHex)
 }

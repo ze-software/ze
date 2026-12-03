@@ -94,7 +94,8 @@ func setLogger(l *slog.Logger) {
 //
 // NHopHex is the WHOLE next-hop field as the source framed it, not a decoded
 // address. A family whose next hop arrives in MP_REACH_NLRI stores the Network
-// Address of Next Hop field verbatim (mpReachNextHopHex, nlri_hex.go).
+// Address of Next Hop field verbatim (mpReachNextHopHexFromUpdate and
+// mpReachNextHopHex, nlri_hex.go).
 // RFC 2545 Section 3 form 2 therefore stores 32 octets. Those are a global
 // address followed by a link-local one.
 //
@@ -1114,16 +1115,21 @@ func (r *AdjRIBInManager) handleReceived(event *bgp.Event) {
 	defer r.rememberValidationPeer(source, event.ConnectionID, peer)
 
 	// The event's own next-hop is an address STRING, so it cannot express the
-	// two-address form RFC 2545 Section 3 defines for an IPv6 next hop. The raw
-	// attribute block CAN: it carries the MP_REACH_NLRI field verbatim. Read it
-	// once here, because one UPDATE carries at most one MP_REACH and the block is
-	// the whole UPDATE's (RFC2545-3-1, RFC2545-3-2).
+	// two-address form RFC 2545 Section 3 defines for an IPv6 next hop or the
+	// RD-framed next hops of VPN families. On real format=full JSON events,
+	// raw.attributes strips MP_REACH_NLRI (14), while raw.update carries the
+	// headerless BGP UPDATE body with MP_REACH_NLRI verbatim. Read raw.update
+	// first, falling back to raw.attributes when an event supplies MP_REACH_NLRI
+	// inline there (RFC2545-3-1, RFC2545-3-2).
 	importFiltered := event.GetEventType() == rpc.EventKindUpdateFiltered
 	filterStep := ""
 	if importFiltered {
 		filterStep = event.FilterStep
 	}
-	mpNhopHex, mpFam := mpReachNextHopHex(event.GetRawAttributesHex())
+	mpNhopHex, mpFam := mpReachNextHopHexFromUpdate(event.GetRawUpdateBytes())
+	if mpNhopHex == "" {
+		mpNhopHex, mpFam = mpReachNextHopHex(event.GetRawAttributesHex())
+	}
 
 	for fam, ops := range event.FamilyOps {
 		// Split raw NLRI hex into individual prefixes for simple families.

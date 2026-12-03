@@ -210,8 +210,8 @@ func (a *reactorAPIAdapter) relayStoredRoutes(ctx context.Context, destination n
 	}
 
 	// Resolve the destination once, reusing the batch resolver so this call
-	// matches ForwardUpdatesDirect's semantics (Addr-based match, zone stripped,
-	// established peers only).
+	// matches ForwardUpdatesDirect's semantics (Addr-based match, preserving
+	// zone scope when specified).
 	matchingPeers, err := a.relayDestinationPeers(destination, sender, bound, permissionRoutes{routes: len(routes)})
 	if err != nil {
 		fwdLogger().Debug("relay-stored-route: destination did not resolve",

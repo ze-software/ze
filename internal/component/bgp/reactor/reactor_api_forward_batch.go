@@ -276,20 +276,26 @@ func (a *reactorAPIAdapter) ackBatch(updateIDs []uint64, pluginName string) {
 	}
 }
 
-// resolveDestinationPeers maps destination addresses to established peers under
-// a single r.mu.RLock. Returns errNoDestinations when no valid destination
-// addresses are provided. The returned slice is a batch-level snapshot.
+// resolveDestinationPeers maps destination addresses to peers under a single
+// r.mu.RLock. Returns errNoDestinations when no valid destination addresses
+// are provided. The returned slice is a batch-level snapshot.
+//
+// Zone-scoped IPv6 destinations (e.g. fe80::2%sp) preserve their zone and
+// match only peers on the same transport scope, never another interface's
+// peer with the same link-local address. Unscoped destinations match peers
+// by their zone-stripped address.
 func (a *reactorAPIAdapter) resolveDestinationPeers(destinations []netip.AddrPort) ([]*Peer, error) {
 	if len(destinations) == 0 {
 		return nil, errNoDestinations
 	}
 
 	// Dedup destination addresses. Port is ignored (match by Addr only).
-	// Zone-scoped IPv6 destinations are stripped to their unscoped form.
+	// Zone-scoped IPv6 destinations retain their zone so peers on distinct
+	// interfaces with the same link-local address stay separate.
 	var addrsBuf [16]netip.Addr
 	addrs := addrsBuf[:0]
 	for _, d := range destinations {
-		addr := d.Addr().WithZone("")
+		addr := d.Addr().Unmap()
 		if !addr.IsValid() {
 			continue
 		}
@@ -306,7 +312,7 @@ func (a *reactorAPIAdapter) resolveDestinationPeers(destinations []netip.AddrPor
 	var peersBuf [16]*Peer
 	matched := peersBuf[:0]
 	for _, peer := range a.r.peers {
-		if slices.Contains(addrs, peer.Settings().Address) {
+		if a.r.matchesAnyDestination(addrs, peer.Settings().Address) {
 			matched = append(matched, peer)
 		}
 	}
@@ -320,6 +326,27 @@ func (a *reactorAPIAdapter) resolveDestinationPeers(destinations []netip.AddrPor
 	result := make([]*Peer, len(matched))
 	copy(result, matched)
 	return result, nil
+}
+
+// matchesAnyDestination reports whether peerAddr matches any deduplicated
+// destination address. When both peerAddr and dest carry a zone, they must
+// name the same transport scope (so fe80::2%sp matches fe80::2%sp and never
+// fe80::2%other); when either side is unscoped, the address matches without
+// its zone (preserving legacy unscoped peers and unscoped callers).
+func (r *Reactor) matchesAnyDestination(destinations []netip.Addr, peerAddr netip.Addr) bool {
+	peerAddr = peerAddr.Unmap()
+	for _, dest := range destinations {
+		if dest.Zone() != "" && peerAddr.Zone() != "" {
+			if r.sameTransportAddress(peerAddr, dest) == transportAddressSame {
+				return true
+			}
+			continue
+		}
+		if peerAddr.WithZone("") == dest.WithZone("") {
+			return true
+		}
+	}
+	return false
 }
 
 // resolveSourceInfo builds a forwardSourceInfo for the given source peer

@@ -289,6 +289,7 @@ func parseAttributes(event *Event, attrsData json.RawMessage) {
 func parseRawFields(event *Event, rawData json.RawMessage) {
 	var rawFields struct {
 		Attributes string            `json:"attributes,omitempty"`
+		Update     string            `json:"update,omitempty"`
 		NLRI       map[string]string `json:"nlri,omitempty"`
 		Withdrawn  map[string]string `json:"withdrawn,omitempty"`
 		AddPath    map[string]bool   `json:"add-path,omitempty"` // RFC 7911: per-family ADD-PATH flags
@@ -325,6 +326,12 @@ func parseRawFields(event *Event, rawData json.RawMessage) {
 			event.RawAttributes = rawFields.Attributes
 			if b, err := hex.DecodeString(rawFields.Attributes); err == nil {
 				event.RawAttributeBytes = b
+			}
+		}
+		if rawFields.Update != "" {
+			event.RawUpdate = rawFields.Update
+			if b, err := hex.DecodeString(rawFields.Update); err == nil {
+				event.RawUpdateBytes = b
 			}
 		}
 		if len(rawFields.NLRI) > 0 {
@@ -513,8 +520,8 @@ func parseFamilyOps(event *Event, data []byte) {
 // Event represents a JSON event from ze.
 // Handles both sent events (flat format) and received events (nested format).
 // Event is single-owner: each instance is consumed by one goroutine.
-// Lazy accessors (GetRawAttributesHex, GetRawNLRIHex) cache derived values
-// by mutating string fields. Do not share an Event across goroutines.
+// Lazy accessors (GetRawAttributesHex, GetRawNLRIHex, GetRawUpdateBytes) cache
+// derived values by mutating fields. Do not share an Event across goroutines.
 type Event struct {
 	// Sent events use top-level type (string: may carry non-BGP event types like "cache", "request").
 	Type              string        `json:"type"`
@@ -594,6 +601,7 @@ type Event struct {
 	// typed family.Family keys; ParseEvent resolves JSON "afi/safi" strings via
 	// family.LookupFamily and drops entries whose family is not registered.
 	RawAttributes string                   `json:"raw-attributes,omitempty"` // Path attributes (without MP_REACH/UNREACH)
+	RawUpdate     string                   `json:"-"`                        // Hex-encoded headerless BGP UPDATE body (raw.update)
 	RawNLRI       map[family.Family]string `json:"-"`                        // family -> hex bytes; populated by ParseEvent
 	RawWithdrawn  map[family.Family]string `json:"-"`                        // family -> hex bytes; populated by ParseEvent
 
@@ -601,6 +609,7 @@ type Event struct {
 	// hex encode/decode round-trip. Accessors return these when present,
 	// falling back to hex decoding the string fields for JSON-sourced events.
 	RawAttributeBytes       []byte                   `json:"-"`
+	RawUpdateBytes          []byte                   `json:"-"`
 	RawNLRIBytes            map[family.Family][]byte `json:"-"`
 	RawWithdrawnBytes       map[family.Family][]byte `json:"-"`
 	UndrainedAttributes     string                   `json:"-"` // Hex-encoded undrained egress path attributes U (sent events only)
@@ -832,6 +841,24 @@ func (e *Event) GetRawAttributesHex() string {
 		return e.RawAttributes
 	}
 	return ""
+}
+
+// GetRawUpdateBytes returns the decoded headerless BGP UPDATE body bytes from
+// raw.update (format=full). If only RawUpdate hex is set, it decodes and caches
+// the bytes lazily. Returns nil when absent or not valid hex.
+func (e *Event) GetRawUpdateBytes() []byte {
+	if len(e.RawUpdateBytes) > 0 {
+		return e.RawUpdateBytes
+	}
+	if e.RawUpdate == "" {
+		return nil
+	}
+	b, err := hex.DecodeString(e.RawUpdate)
+	if err != nil {
+		return nil
+	}
+	e.RawUpdateBytes = b
+	return b
 }
 
 // GetRawNLRIHex returns the hex-encoded NLRI string for a specific family.

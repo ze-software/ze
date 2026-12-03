@@ -1,6 +1,7 @@
 package bgp
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"testing"
 
@@ -631,4 +632,40 @@ func TestParseEvent_LosslessUint64ReplayTransition(t *testing.T) {
 		assert.Empty(t, event.ReplayTransition)
 		assert.Zero(t, event.ReplayPriorReceipt)
 	})
+}
+
+// TestParseEventRawUpdateBytes verifies that format=full JSON events decode
+// raw.update into Event.RawUpdate and Event.GetRawUpdateBytes(), and that
+// GetRawUpdateBytes handles lazy decoding, absence, and invalid hex cleanly.
+//
+// VALIDATES: raw.update hex is decoded and exposed by GetRawUpdateBytes so
+// forked JSON consumers can read the verbatim UPDATE body (including
+// MP_REACH_NLRI stripped from raw.attributes).
+// PREVENTS: raw.update being silently discarded by parseRawFields.
+func TestParseEventRawUpdateBytes(t *testing.T) {
+	t.Parallel()
+
+	const updateHex = "00000008400101004003040a000001180a0000"
+	wantBytes, err := hex.DecodeString(updateHex)
+	require.NoError(t, err)
+
+	input := `{"type":"bgp","bgp":{
+		"message":{"type":"update","id":7,"direction":"received"},
+		"peer":{"local":{"address":"10.0.0.2","as":65002},"remote":{"address":"10.0.0.1","as":65001}},
+		"update":{"attr":{"origin":"igp"},"nlri":{"ipv4/unicast":[{"next-hop":"10.0.0.1","action":"add","nlri":["10.0.0.0/24"]}]}},
+		"raw":{"attributes":"400101004003040a000001","nlri":{"ipv4/unicast":"180a0000"},"update":"` + updateHex + `"}
+	}}`
+	event, err := ParseEvent([]byte(input))
+	require.NoError(t, err)
+	assert.Equal(t, updateHex, event.RawUpdate)
+	assert.Equal(t, wantBytes, event.GetRawUpdateBytes())
+
+	// Direct struct construction with only RawUpdate hex decodes lazily.
+	lazy := &Event{RawUpdate: updateHex}
+	assert.Equal(t, wantBytes, lazy.GetRawUpdateBytes())
+	assert.Equal(t, wantBytes, lazy.RawUpdateBytes)
+
+	// Absent or invalid hex returns nil without panicking.
+	assert.Nil(t, (&Event{}).GetRawUpdateBytes())
+	assert.Nil(t, (&Event{RawUpdate: "not-hex"}).GetRawUpdateBytes())
 }

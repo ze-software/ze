@@ -1751,3 +1751,166 @@ func TestRFC2545ScopedRSWithoutReceiveStoreControl(t *testing.T) {
 	peer.clearEncodingContexts()
 	assert.Empty(t, readvertiseDiagnostics(), "session reset must clear active readvertise warning")
 }
+
+// TestResolveDestinationPeersAndRelayStoredRouteZoneScoped verifies that
+// resolveDestinationPeers and RelayStoredRoute preserve IPv6 interface zones
+// when matching peers.
+//
+// VALIDATES: a zone-scoped destination (fe80::2%sp) matches only the peer on
+// that scope and never another interface's peer at the same link-local address
+// (fe80::2%other), while unscoped destinations still match unscoped and scoped
+// peers sharing the IP address.
+// PREVENTS: resolveDestinationPeers stripping zones via WithZone("") before
+// comparing against PeerSettings.Address (which retains its zone), which made
+// RelayStoredRoute and ForwardUpdatesDirect return errNoPeersMatch for every
+// zone-scoped IPv6 peer.
+func TestResolveDestinationPeersAndRelayStoredRouteZoneScoped(t *testing.T) {
+	ctx := bgpctx.EncodingContextForASN4(true)
+	ctxID, regErr := bgpctx.Registry.Register(ctx)
+	require.NoError(t, regErr)
+
+	makeIPv6Peer := func(addr string, peerAS uint32) *Peer {
+		p, _ := newEstablishedIPv6TestPeer(t, addr, family.IPv6Unicast)
+		p.settings.LocalAS = 65000
+		p.settings.PeerAS = peerAS
+		p.settings.GlobalLocalAS = 65000
+		p.resolvedPeerAS.Store(peerAS)
+		p.setTestInitialSync(0, false)
+		p.settings.RSClient = true
+		p.settings.RSFastPath = true
+		p.settings.ImportPolicy = mustPolicy(t, nil, routepolicy.FinalAccept)
+		p.settings.ExportPolicy = mustPolicy(t, nil, routepolicy.FinalAccept)
+		p.sendCtx.Store(ctx)
+		p.sendCtxID = ctxID
+		p.recvCtxID = ctxID
+		p.currentSession().setSendCtxID(ctxID)
+		negotiateForwardTestFamilies(p, family.IPv6Unicast)
+		return p
+	}
+
+	const (
+		srcAddrStr    = "2001:db8:1::9"
+		dstSPAddrStr  = "fe80::2%sp"
+		dstOthAddrStr = "fe80::2%other"
+		dstGlbAddrStr = "2001:db8:1::2"
+	)
+	src := makeIPv6Peer(srcAddrStr, 65001)
+	dstSP := makeIPv6Peer(dstSPAddrStr, 65002)
+	dstOther := makeIPv6Peer(dstOthAddrStr, 65003)
+	dstGlobal := makeIPv6Peer(dstGlbAddrStr, 65004)
+
+	var dispatched []fwdItem
+	var dispatchedKeys []fwdKey
+	var mu sync.Mutex
+	done := make(chan struct{}, 8)
+
+	pool := newFwdPool(func(key fwdKey, items []fwdItem) {
+		mu.Lock()
+		for i := range items {
+			item := items[i]
+			bodies := make([][]byte, len(item.rawBodies))
+			for j, body := range item.rawBodies {
+				bodies[j] = append([]byte(nil), body...)
+			}
+			item.rawBodies = bodies
+			dispatched = append(dispatched, item)
+			dispatchedKeys = append(dispatchedKeys, key)
+		}
+		mu.Unlock()
+		for i := range items {
+			if items[i].done != nil {
+				items[i].done()
+			}
+			done <- struct{}{}
+		}
+	}, fwdPoolConfig{chanSize: 8, idleTimeout: time.Second})
+	t.Cleanup(pool.Stop)
+
+	cache := newRecentUpdateCache(100)
+	r := &Reactor{
+		attrModHandlers: attrModHandlersWithDefaults(),
+		recentUpdates:   cache,
+		clock:           clock.RealClock{},
+		readInterfaces: func() ([]net.Interface, error) {
+			return []net.Interface{
+				{Index: 11, Name: "sp"},
+				{Index: 12, Name: "other"},
+			}, nil
+		},
+		peers: map[netip.AddrPort]*Peer{
+			src.Settings().PeerKey():       src,
+			dstSP.Settings().PeerKey():     dstSP,
+			dstOther.Settings().PeerKey():  dstOther,
+			dstGlobal.Settings().PeerKey(): dstGlobal,
+		},
+		fwdPool: pool,
+	}
+	src.reactor = r
+	dstSP.reactor = r
+	dstOther.reactor = r
+	dstGlobal.reactor = r
+	src.refreshForwardFacts()
+	dstSP.refreshForwardFacts()
+	dstOther.refreshForwardFacts()
+	dstGlobal.refreshForwardFacts()
+	api := &reactorAPIAdapter{r: r}
+
+	t.Run("scoped destination matches only its own zone", func(t *testing.T) {
+		matched, err := api.resolveDestinationPeers([]netip.AddrPort{
+			netip.AddrPortFrom(netip.MustParseAddr(dstSPAddrStr), 0),
+		})
+		require.NoError(t, err)
+		require.Len(t, matched, 1)
+		assert.Equal(t, netip.MustParseAddr(dstSPAddrStr), matched[0].Settings().Address)
+
+		matchedOther, err := api.resolveDestinationPeers([]netip.AddrPort{
+			netip.AddrPortFrom(netip.MustParseAddr(dstOthAddrStr), 0),
+		})
+		require.NoError(t, err)
+		require.Len(t, matchedOther, 1)
+		assert.Equal(t, netip.MustParseAddr(dstOthAddrStr), matchedOther[0].Settings().Address)
+	})
+
+	t.Run("unscoped destination matches unscoped and zone-scoped peers", func(t *testing.T) {
+		matchedGlobal, err := api.resolveDestinationPeers([]netip.AddrPort{
+			netip.AddrPortFrom(netip.MustParseAddr(dstGlbAddrStr), 0),
+		})
+		require.NoError(t, err)
+		require.Len(t, matchedGlobal, 1)
+		assert.Equal(t, netip.MustParseAddr(dstGlbAddrStr), matchedGlobal[0].Settings().Address)
+
+		matchedLL, err := api.resolveDestinationPeers([]netip.AddrPort{
+			netip.AddrPortFrom(netip.MustParseAddr("fe80::2"), 0),
+		})
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []*Peer{dstSP, dstOther}, matchedLL)
+	})
+
+	t.Run("RelayStoredRoute delivers only to matching scoped peer", func(t *testing.T) {
+		stored := rpc.StoredRoute{
+			SourcePeer:    srcAddrStr,
+			Family:        "ipv6/unicast",
+			AttrHex:       "40010100" + "40020602010000fde9",
+			NextHopHex:    "20010db8000000000000000000000009" + "fe800000000000000000000000000009",
+			NLRIHex:       "3020010db80001",
+			NLRIFraming:   rpc.NLRIFramingPrefixOnly,
+			InitialUpdate: true,
+		}
+		err := api.RelayStoredRoute(netip.MustParseAddr(dstSPAddrStr), []rpc.StoredRoute{stored}, plugin.OperatorSender())
+		require.NoError(t, err)
+
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("relayed route never reached the forward pool for %s", dstSPAddrStr)
+		}
+
+		mu.Lock()
+		require.Len(t, dispatched, 1, "only the matching scoped peer must receive the relayed route")
+		assert.Equal(t, dstSP.Settings().PeerKey(), dispatchedKeys[0].peerAddr)
+		assert.Same(t, dstSP, dispatched[0].peer)
+		assert.True(t, len(dispatched[0].rawBodies) > 0 || len(dispatched[0].updates) > 0,
+			"relayed item must carry either rawBodies or updates")
+		mu.Unlock()
+	})
+}
