@@ -57,9 +57,10 @@ func TestTheScenarioCardCarriesWhatTheInteropCardHeld(t *testing.T) {
 	section, _ := homeScenarioSection(t)
 	moved := []string{
 		`</dl>`,
-		`<b>` + markedFact("interop.target_display", "13") + `</b> test images listed`,
+		`<b>` + markedFact("interop.target_display", "13") + `</b> test images listed for <code>test/interop/</code>`,
 		`<div class="index4-image-list" aria-label="Listed test images">`,
 		`These test images are reused across many scenarios. Other labs and tools use additional images, including pmacct.`,
+		`href="#interop-targets">See the interoperability targets</a>`,
 		`A scenario can contain many checks, and many scenarios reuse the same peer implementation. ` +
 			`These counts describe the inventory, not current passing runs or individual assertions.`,
 		`href="quality/qemu-interop-release/#docker-interop">Docker scenarios and peer checks →</a>`,

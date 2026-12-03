@@ -1338,7 +1338,10 @@ or heading above its total. It shows:
   test images (`interopTestImages`) with their count (`interop.target_display`),
   the sentence that they are reused across scenarios and that other labs use
   more, the caveat that the counts describe the inventory and not passing runs
-  or assertions, and the link to the Docker scenarios and peer checks.
+  or assertions, and the link to the Docker scenarios and peer checks. The
+  count covers `test/interop/`. The card links to the wider set of peers in
+  `homeTemplate`, where each name links to its evidence. Routers used only for
+  BGP comparisons are listed under BGP benchmarks.
 - the caption of the table it replaced, a sentence saying which days the
   graphs cover, a legend of the families, and the three column names.
 - one row per area in two columns, most scenarios first and then by label.

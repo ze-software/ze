@@ -7,12 +7,12 @@
         <title>Performance - Ze</title>
         <meta
             name="description"
-            content="Ze's BGP convergence and throughput measured against BIRD, FRR, GoBGP, RustyBGP, freeRtr, rustbgpd, and OpenBGPd -- plus every lab with performance evidence."
+            content="BGP convergence and throughput benchmarks for Ze, BIRD, FRR, GoBGP, RustyBGP, freeRtr, rustbgpd and OpenBGPD, plus performance evidence from the labs."
         />
         <meta property="og:title" content="Performance - Ze" />
         <meta
             property="og:description"
-            content="Ze's BGP convergence and throughput measured against BIRD, FRR, GoBGP, RustyBGP, freeRtr, rustbgpd, and OpenBGPd -- plus every lab with performance evidence."
+            content="BGP convergence and throughput benchmarks for Ze, BIRD, FRR, GoBGP, RustyBGP, freeRtr, rustbgpd and OpenBGPD, plus performance evidence from the labs."
         />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
@@ -69,9 +69,9 @@
                             <code>le perf</code> establishes two BGP sessions
                             with a device under test: a sender injects
                             100,000 routes, a receiver times their arrival.
-                            The same harness runs unmodified against BIRD,
-                            FRR, GoBGP, RustyBGP, freeRtr, rustbgpd, and
-                            OpenBGPd, all in Docker on the same host.
+                            The harness runs each router separately in Docker
+                            on the same host. The benchmark covers Ze, BIRD,
+                            FRR, GoBGP, RustyBGP, freeRtr, rustbgpd and OpenBGPD.
                         </p>
                         <p>
                             Go carries an estimated 10-15% CPU overhead
@@ -165,8 +165,8 @@
                         <span class="card-label">Daemon</span>
                         <span class="card-label concept-software">Docker</span>
                         <ul>
-                            <li>Same peer implementations as the benchmark: <strong><span class="concept-software">FRR</span>, <span class="concept-software">BIRD</span>, <span class="concept-software">GoBGP</span></strong></li>
-                            <li>Correctness first; the perf numbers above measure the same sessions</li>
+                            <li>Ze exchanges routes with <strong><span class="concept-software">FRR</span>, <span class="concept-software">BIRD</span> and <span class="concept-software">GoBGP</span></strong> in the BGP lab.</li>
+                            <li>The benchmarks time route propagation. The lab checks which routes and attributes each peer receives.</li>
                         </ul>
                     </article>
                     <article class="card cat-services" data-cat="services">

@@ -342,14 +342,16 @@ func interopMarkup(areas *interopAreas, rows []interopRow, snapshot siteFactSnap
 	// the listed test images, how they are reused, what the counts do not say,
 	// and the link to the peer checks.
 	b.Str("                        <div class=\"scenario-images\">\n")
-	b.Str("                            <p class=\"scenario-images-title\"><b>").Str(images).Str("</b> test images listed</p>\n")
+	b.Str("                            <p class=\"scenario-images-title\"><b>").Str(images).
+		Str("</b> test images listed for <code>test/interop/</code></p>\n")
 	b.Str("                            <div class=\"index4-image-list\" aria-label=\"Listed test images\">")
 	for _, image := range interopTestImages {
 		b.Str("<span>").Str(html.EscapeString(image)).Str("</span>")
 	}
 	b.Str("</div>\n")
 	b.Str("                            <p class=\"scenario-note\">These test images are reused across many scenarios. " +
-		"Other labs and tools use additional images, including pmacct.</p>\n")
+		"Other labs and tools use additional images, including pmacct. " +
+		"<a href=\"#interop-targets\">See the interoperability targets</a>.</p>\n")
 	b.Str("                            <p class=\"scenario-note\">A scenario can contain many checks, and many scenarios reuse the same peer implementation. " +
 		"These counts describe the inventory, not current passing runs or individual assertions.</p>\n")
 	b.Str("                            <a class=\"index4-evidence-link\" href=\"quality/qemu-interop-release/#docker-interop\">Docker scenarios and peer checks →</a>\n")

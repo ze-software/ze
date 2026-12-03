@@ -87,18 +87,33 @@ func TestHomeCompactLabelsCarryTheirMeaning(t *testing.T) {
 	if got := strings.Count(page, `class="index4-badge concept-evidence"`); got != 5 {
 		t.Errorf("the homepage marks %d proof labels, want 5", got)
 	}
-	strip := sliceBetween(t, page, `<div class="interop-strip"`, "</section>")
-	for _, name := range []string{"FRR", "BIRD", "GoBGP", "OpenBGPd", "FreeRtr", "RustyBGP", "rustbgpd",
-		"ExaBGP", "StayRTR", "pmacct", "strongSwan", "accel-ppp", "xl2tpd", "kl2tpd", "FreeRADIUS", "keepalived"} {
-		link := regexp.MustCompile(`<a class="concept-software" href="[^"]+">` + regexp.QuoteMeta(name) + `</a>`)
-		if !link.MatchString(strip) {
-			t.Errorf("the interop strip lost the software link %q", name)
+	for _, group := range []struct {
+		id    string
+		end   string
+		names []string
+	}{
+		{
+			id:  "interop-targets",
+			end: `<div class="interop-strip" id="bgp-benchmarks"`,
+			names: []string{"FRR", "BIRD", "GoBGP", "ExaBGP", "StayRTR", "pmacct", "freeRtr",
+				"strongSwan", "Linux WireGuard", "accel-ppp", "pppd", "xl2tpd", "kl2tpd", "FreeRADIUS",
+				"tac_plus-ng", "keepalived", "dnsmasq", "Kea", "Knot DNS", "Unbound", "dhcpcd",
+				"tftp-hpa", "curl", "nfdump (nfcapd)", "sflowtool", "chrony", "gnmic"},
+		},
+		{id: "bgp-benchmarks", end: "</section>", names: []string{"OpenBGPD", "RustyBGP", "rustbgpd"}},
+	} {
+		strip := sliceBetween(t, page, `<div class="interop-strip" id="`+group.id+`"`, group.end)
+		for _, name := range group.names {
+			link := regexp.MustCompile(`<a class="concept-software" href="[^"]+">` + regexp.QuoteMeta(name) + `</a>`)
+			if !link.MatchString(strip) {
+				t.Errorf("%s lost the software link %q", group.id, name)
+			}
+		}
+		if got := strings.Count(strip, `class="concept-software"`); got != len(group.names) {
+			t.Errorf("%s marks %d software labels, want %d", group.id, got, len(group.names))
 		}
 	}
-	if got := strings.Count(strip, `class="concept-software"`); got != 16 {
-		t.Errorf("the interop strip marks %d software labels, want all 16", got)
-	}
-	if !strings.Contains(strip, `<b>BGP</b>`) {
+	if !strings.Contains(page, `<span class="interop-group"><b>BGP</b>`) {
 		t.Error("the software role reached a protocol heading")
 	}
 	if strings.Contains(page, `<strong class="concept-`) {

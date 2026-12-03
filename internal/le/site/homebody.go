@@ -542,14 +542,74 @@ Keep the logs if a check fails.</code></pre>
                 {test_layers}
                 <p class="index4-development-note">Ze is written with AI agents working under a quality process based on ISO management systems.
                     <a href="project/ai-development/">How Ze is developed with AI</a> explains the process.</p>
-                <div class="interop-strip" aria-label="Implementations Ze is tested against">
+                <div class="interop-strip" id="interop-targets" aria-label="Implementations Ze is tested against">
                     <span class="interop-strip-label concept-evidence">Tested against</span>
                     <div class="interop-groups">
-                        <span class="interop-group"><b>BGP</b><a class="concept-software" href="labs/bgp-interop/">FRR</a><a class="concept-software" href="labs/bgp-interop/">BIRD</a><a class="concept-software" href="labs/bgp-interop/">GoBGP</a><a class="concept-software" href="quality/qemu-interop-release/#docker-interop">OpenBGPd</a><a class="concept-software" href="quality/qemu-interop-release/#docker-interop">FreeRtr</a><a class="concept-software" href="quality/qemu-interop-release/#docker-interop">RustyBGP</a><a class="concept-software" href="quality/qemu-interop-release/#docker-interop">rustbgpd</a><a class="concept-software" href="features/exabgp-compatibility/">ExaBGP</a></span>
-                        <span class="interop-group"><b>BGP support</b><a class="concept-software" href="quality/qemu-interop-release/#docker-interop">StayRTR</a><a class="concept-software" href="quality/qemu-interop-release/#docker-interop">pmacct</a></span>
-                        <span class="interop-group"><b>VPN</b><a class="concept-software" href="labs/ipsec-interop/">strongSwan</a></span>
-                        <span class="interop-group"><b>Access</b><a class="concept-software" href="labs/pppoe-interop/">accel-ppp</a><a class="concept-software" href="labs/l2tp-interop/">xl2tpd</a><a class="concept-software" href="quality/qemu-interop-release/#docker-interop">kl2tpd</a><a class="concept-software" href="quality/qemu-interop-release/#docker-interop">FreeRADIUS</a></span>
-                        <span class="interop-group"><b>Redundancy</b><a class="concept-software" href="quality/qemu-interop-release/#docker-interop">keepalived</a></span>
+                        <span class="interop-group"><b>BGP</b>
+                            <a class="concept-software" href="labs/bgp-interop/">FRR</a>
+                            <a class="concept-software" href="labs/bgp-interop/">BIRD</a>
+                            <a class="concept-software" href="labs/bgp-interop/">GoBGP</a>
+                        </span>
+                        <span class="interop-group"><b>Process API</b>
+                            <a class="concept-software" href="features/exabgp-compatibility/">ExaBGP</a>
+                        </span>
+                        <span class="interop-group"><b>RTR / BMP</b>
+                            <a class="concept-software" href="architecture/testing/interop/#tested-daemons">StayRTR</a>
+                            <a class="concept-software" href="architecture/testing/interop/#tested-daemons">pmacct</a>
+                        </span>
+                        <span class="interop-group"><b>RSVP-TE</b>
+                            <a class="concept-software" href="architecture/testing/interop/#the-freerouter-rsvp-te-suite">freeRtr</a>
+                        </span>
+                        <span class="interop-group"><b>VPN</b>
+                            <a class="concept-software" href="labs/ipsec-interop/">strongSwan</a>
+                            <a class="concept-software" href="use-cases/site-to-site-vpn/#lab-evidence">Linux WireGuard</a>
+                        </span>
+                        <span class="interop-group"><b>PPPoE / PPP</b>
+                            <a class="concept-software" href="labs/pppoe-interop/">accel-ppp</a>
+                            <a class="concept-software" href="labs/pppoe-interop/">pppd</a>
+                        </span>
+                        <span class="interop-group"><b>L2TP</b>
+                            <a class="concept-software" href="labs/l2tp-interop/">xl2tpd</a>
+                            <a class="concept-software" href="labs/l2tp-interop/">kl2tpd</a>
+                        </span>
+                        <span class="interop-group"><b>RADIUS / TACACS+</b>
+                            <a class="concept-software" href="architecture/testing/interop/#the-freeradius-admin-login-suite">FreeRADIUS</a>
+                            <a class="concept-software" href="guides/tacacs/#authentication-flow">tac_plus-ng</a>
+                        </span>
+                        <span class="interop-group"><b>VRRP</b>
+                            <a class="concept-software" href="use-cases/igp-edge/">keepalived</a>
+                        </span>
+                        <span class="interop-group"><b>DNS / DHCP</b>
+                            <a class="concept-software" href="architecture/testing/interop/#live-interop-tests-testinterop">dnsmasq</a>
+                            <a class="concept-software" href="architecture/testing/interop/#live-interop-tests-testinterop">Kea</a>
+                            <a class="concept-software" href="architecture/testing/interop/#tested-daemons">Knot DNS</a>
+                            <a class="concept-software" href="architecture/testing/interop/#tested-daemons">Unbound</a>
+                            <a class="concept-software" href="architecture/testing/interop/#tested-daemons">dhcpcd</a>
+                        </span>
+                        <span class="interop-group"><b>TFTP</b>
+                            <a class="concept-software" href="architecture/testing/interop/#zes-tftp-server-against-tftp-hpa-and-curl-options">tftp-hpa</a>
+                            <a class="concept-software" href="architecture/testing/interop/#zes-tftp-server-against-tftp-hpa-and-curl-options">curl</a>
+                        </span>
+                        <span class="interop-group"><b>Flow export</b>
+                            <a class="concept-software" href="architecture/testing/interop/#a-package-tests-own-server-container-labtest">nfdump (nfcapd)</a>
+                            <a class="concept-software" href="architecture/testing/interop/#a-package-tests-own-server-container-labtest">sflowtool</a>
+                        </span>
+                        <span class="interop-group"><b>NTP</b>
+                            <a class="concept-software" href="architecture/testing/interop/#a-package-tests-own-server-container-labtest">chrony</a>
+                        </span>
+                        <span class="interop-group"><b>gNMI</b>
+                            <a class="concept-software" href="architecture/testing/interop/#a-package-tests-own-server-container-labtest">gnmic</a>
+                        </span>
+                    </div>
+                </div>
+                <div class="interop-strip" id="bgp-benchmarks" aria-label="Other routers in the BGP benchmarks">
+                    <span class="interop-strip-label concept-evidence">BGP benchmarks</span>
+                    <div class="interop-groups">
+                        <span class="interop-group"><b>Other routers compared</b>
+                            <a class="concept-software" href="performance/">OpenBGPD</a>
+                            <a class="concept-software" href="performance/">RustyBGP</a>
+                            <a class="concept-software" href="performance/">rustbgpd</a>
+                        </span>
                     </div>
                 </div>
             </section>
