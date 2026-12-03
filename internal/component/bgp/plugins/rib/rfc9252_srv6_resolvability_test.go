@@ -789,6 +789,7 @@ func TestForkedRIBSRv6SIDResolvability(t *testing.T) {
 
 	r := newRIBManager(client)
 	r.forkRIB = &remoteRIB{
+		ctx:    t.Context(),
 		client: client,
 		costs:  make(map[netip.Addr]igpcost.Distance),
 	}

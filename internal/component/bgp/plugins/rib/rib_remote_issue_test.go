@@ -96,7 +96,7 @@ func TestRemoteMetricWorkerRaisesAndClearsBothTransports(t *testing.T) {
 			}
 			client := sdk.NewWithConn("bgp-rib", conn)
 			manager = newRIBManager(client)
-			manager.setupRemoteRIB()
+			manager.setupRemoteRIB(ctx)
 			workerDone := make(chan struct{})
 			t.Cleanup(func() {
 				cancel()
@@ -153,7 +153,7 @@ func TestRemoteMetricRevisionFeedUnansweredRequestIsBounded(t *testing.T) {
 	client := sdk.NewWithConn("bgp-rib", clientSide)
 	engine := rpc.NewMuxConn(rpc.NewConn(engineSide, engineSide))
 	manager := newRIBManager(client)
-	manager.setupRemoteRIB()
+	manager.setupRemoteRIB(ctx)
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)

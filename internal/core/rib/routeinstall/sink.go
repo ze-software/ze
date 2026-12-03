@@ -1,13 +1,14 @@
 // Design: docs/architecture/forked-route-install.md -- forked route install via Loc-RIB RPC
 //
 // Package routeinstall provides the RouteSink a FORKED route-installing plugin
-// (OSPF, IS-IS) uses in place of a direct Loc-RIB write. In-process, an installer
-// writes locrib.Default() directly; in a forked subprocess locrib.Default() is nil
-// (default.go, guarded on ze.plugin.hub.token), so the installer holds one of these
-// sinks instead and each insert/remove is shipped to the engine over the
-// ze-plugin-engine:route-install / :route-remove RPC. The engine re-resolves the
-// protocol NAME to its own ProtocolID (redistevents IDs are per-process) and
-// applies the op to its real Loc-RIB, where sysrib programs the kernel.
+// (BGP RIB, OSPF, IS-IS, static, connected) uses in place of a direct Loc-RIB
+// write. In-process, an installer writes locrib.Default() directly; in a forked
+// subprocess locrib.Default() is nil (default.go, guarded on ze.plugin.hub.token),
+// so the installer holds one of these sinks instead and each insert/remove is
+// shipped to the engine over the ze-plugin-engine:route-install / :route-remove
+// RPC. The engine re-resolves the protocol NAME to its own ProtocolID
+// (redistevents IDs are per-process) and applies the op to its real Loc-RIB,
+// where sysrib programs the kernel.
 package routeinstall
 
 import (
@@ -56,10 +57,16 @@ type Sink struct {
 // maxFlushAttempts bounds the per-batch RPC retries in Flush (transient tolerance).
 const maxFlushAttempts = 3
 
-// New builds a Sink that dispatches over client using ctx for every RPC. The
-// forked OSPF/IS-IS wiring passes context.Background(). RPC retries are bounded;
-// a persistent failure closes the client to force engine-side route withdrawal.
+// New builds a Sink that dispatches over client using ctx for every RPC.
+// The caller MUST pass the plugin's run context (never context.Background())
+// so stopping the plugin unblocks any in-flight route-install or route-remove
+// RPC. RPC retries are bounded; a persistent failure while ctx is live closes
+// the client to force engine-side route withdrawal, whereas cancellation of
+// ctx ends the flush quietly without treating orderly shutdown as a failure.
 func New(ctx context.Context, client Client) *Sink {
+	if ctx == nil {
+		panic("BUG: routeinstall.New: nil context")
+	}
 	return &Sink{ctx: ctx, client: client}
 }
 
@@ -124,10 +131,12 @@ func (s *Sink) Remove(fam family.Family, prefix netip.Prefix, source redistevent
 // swap against a future off-thread caller, not ordering across concurrent flushes).
 //
 // A transient RPC error is retried up to maxFlushAttempts (engine busy / timeout on
-// the local mux). A persistent error closes the client so the plugin's read loop
-// exits and engine-side disconnect cleanup withdraws its routes. An RPC refusal
-// does not itself mean the connection is dead. Without the explicit close a
-// failed withdrawal could leave a stale route indefinitely.
+// the local mux). A persistent error while the Sink's run context is still live
+// closes the client so the plugin's read loop exits and engine-side disconnect
+// cleanup withdraws its routes. An RPC refusal does not itself mean the connection
+// is dead; without the explicit close a failed withdrawal could leave a stale route
+// indefinitely. When the Sink's own run context has ended, Flush stops quietly
+// without retrying or closing the client.
 func (s *Sink) Flush() {
 	s.mu.Lock()
 	installs := s.installs
@@ -153,12 +162,19 @@ func (s *Sink) Flush() {
 }
 
 // send runs fn up to maxFlushAttempts times, tolerating a transient error. See
-// Flush for the persistent-failure recovery contract.
+// Flush for the persistent-failure recovery contract. Ending because s.ctx was
+// canceled is an orderly plugin stop, never a persistent RPC failure.
 func (s *Sink) send(op string, n int, fn func() error) bool {
+	if s.ctx.Err() != nil {
+		return false
+	}
 	var err error
 	for attempt := 1; attempt <= maxFlushAttempts; attempt++ {
 		if err = fn(); err == nil {
 			return true
+		}
+		if s.ctx.Err() != nil {
+			return false
 		}
 	}
 	logger().Warn("forked route flush failed after retries", "op", op, "routes", n, "attempts", maxFlushAttempts, "error", err)

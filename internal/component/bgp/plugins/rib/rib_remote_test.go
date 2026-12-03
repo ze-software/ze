@@ -87,7 +87,7 @@ func TestSocketMetricFeedReselectsRetainedRoutes(t *testing.T) {
 	}()
 	t.Cleanup(func() { cancel(); _ = client.Close(); _ = engine.Close(); <-serverDone })
 	r := newRIBManager(client)
-	r.setupRemoteRIB()
+	r.setupRemoteRIB(ctx)
 	pollStopped := make(chan struct{})
 	go func() { defer close(pollStopped); r.runAIGPSelection(ctx) }()
 	t.Cleanup(func() {
@@ -122,4 +122,187 @@ func TestSocketMetricFeedReselectsRetainedRoutes(t *testing.T) {
 	awaitPath("198.51.100.1")
 	metric("198.51.100.1", 30)
 	awaitPath("198.51.100.2")
+}
+
+// VALIDATES: ending bgp-rib's plugin run context unblocks an in-flight forked
+// route-install Sink.Flush without waiting for transport teardown (AC-7).
+// PREVENTS: forked bgp-rib hanging on stop while waiting for an unanswered
+// route-install RPC.
+func TestRemoteSinkStopsWithPluginContext(t *testing.T) {
+	clientSide, engineSide := net.Pipe()
+	client := sdk.NewWithConn("bgp-rib", clientSide)
+	engine := rpc.NewMuxConn(rpc.NewConn(engineSide, engineSide))
+
+	runCtx, cancelRun := context.WithCancel(context.Background())
+	installSeen := make(chan struct{})
+	serverDone := make(chan struct{})
+	go func() {
+		defer close(serverDone)
+		for req := range engine.Requests() {
+			if req.Method == rpc.MethodRouteInstall {
+				// Leave the RPC unanswered so Sink.Flush blocks until runCtx ends.
+				close(installSeen)
+				return
+			}
+		}
+	}()
+
+	r := newRIBManager(client)
+	r.setupRemoteRIB(runCtx)
+
+	t.Cleanup(func() {
+		cancelRun()
+		_ = client.Close()
+		_ = engine.Close()
+		<-serverDone
+	})
+
+	flushDone := make(chan struct{})
+	go func() {
+		defer close(flushDone)
+		r.insertLocRIB(family.IPv4Unicast, netip.MustParsePrefix("10.20.0.0/24"), locrib.Path{
+			Source:   bgpProtocolID,
+			Instance: bgpLocRIBInstance,
+			NextHop:  netip.MustParseAddr("198.51.100.1"),
+			IsBGP:    true,
+		}, nil)
+	}()
+
+	select {
+	case <-installSeen:
+	case <-time.After(2 * time.Second):
+		t.Fatal("forked bgp-rib never sent route-install RPC")
+	}
+
+	cancelRun()
+
+	select {
+	case <-flushDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Sink.Flush did not return after bgp-rib's run context was canceled")
+	}
+}
+
+// VALIDATES: ending bgp-rib's plugin run context unblocks an in-flight
+// RIBManager.igpDistance lookup promptly, returns an unresolved distance,
+// records the lookup failure once, and leaves cached distances readable (AC-8).
+// PREVENTS: forked bgp-rib stalling up to nextHopMetricTimeout (5s) on shutdown
+// while waiting for an unanswered route-metrics RPC.
+func TestIGPDistanceStopsWithPluginContext(t *testing.T) {
+	clientSide, engineSide := net.Pipe()
+	client := sdk.NewWithConn("bgp-rib", clientSide)
+	engine := rpc.NewMuxConn(rpc.NewConn(engineSide, engineSide))
+
+	runCtx, cancelRun := context.WithCancel(context.Background())
+	metricsSeen := make(chan struct{})
+	serverDone := make(chan struct{})
+	go func() {
+		defer close(serverDone)
+		for req := range engine.Requests() {
+			if req.Method == rpc.MethodRouteMetrics {
+				// Leave the lookup unanswered so igpDistance blocks on its context.
+				close(metricsSeen)
+				return
+			}
+		}
+	}()
+
+	r := newRIBManager(client)
+	r.setupRemoteRIB(runCtx)
+	cachedAddr := netip.MustParseAddr("198.51.100.2")
+	r.forkRIB.costs[cachedAddr] = igpcost.Distance{Cost: 7, Resolved: true}
+
+	t.Cleanup(func() {
+		cancelRun()
+		_ = client.Close()
+		_ = engine.Close()
+		<-serverDone
+	})
+
+	resultCh := make(chan igpcost.Distance, 1)
+	go func() {
+		resultCh <- r.igpDistance(netip.MustParseAddr("198.51.100.9"))
+	}()
+
+	select {
+	case <-metricsSeen:
+	case <-time.After(2 * time.Second):
+		t.Fatal("RIBManager.igpDistance never sent route-metrics RPC")
+	}
+
+	cancelRun()
+
+	select {
+	case got := <-resultCh:
+		require.False(t, got.Resolved, "canceled lookup must return unresolved distance")
+	case <-time.After(2 * time.Second):
+		t.Fatal("RIBManager.igpDistance did not unblock when bgp-rib's run context ended")
+	}
+	require.True(t, r.forkRIB.metricFailureActive(), "canceled lookup must record failure state")
+	// Cached entry continues to be served without issuing an engine RPC.
+	cached := r.igpDistance(cachedAddr)
+	require.True(t, cached.Resolved)
+	require.Equal(t, uint64(7), cached.Cost)
+}
+
+// VALIDATES: ending bgp-rib's plugin run context unblocks an in-flight
+// remoteRIB.prospectiveDistance lookup promptly, returns an unresolved
+// distance, and records the lookup failure (AC-8).
+// PREVENTS: forked bgp-rib stalling up to nextHopMetricTimeout (5s) on shutdown
+// while waiting for an unanswered prospective route-metrics RPC.
+func TestProspectiveDistanceStopsWithPluginContext(t *testing.T) {
+	clientSide, engineSide := net.Pipe()
+	client := sdk.NewWithConn("bgp-rib", clientSide)
+	engine := rpc.NewMuxConn(rpc.NewConn(engineSide, engineSide))
+
+	runCtx, cancelRun := context.WithCancel(context.Background())
+	metricsSeen := make(chan struct{})
+	serverDone := make(chan struct{})
+	go func() {
+		defer close(serverDone)
+		for req := range engine.Requests() {
+			if req.Method == rpc.MethodRouteMetrics {
+				// Leave the prospective lookup unanswered until runCtx ends.
+				close(metricsSeen)
+				return
+			}
+		}
+	}()
+
+	r := newRIBManager(client)
+	r.setupRemoteRIB(runCtx)
+
+	t.Cleanup(func() {
+		cancelRun()
+		_ = client.Close()
+		_ = engine.Close()
+		<-serverDone
+	})
+
+	path := locrib.Path{
+		Source:   bgpProtocolID,
+		Instance: bgpLocRIBInstance,
+		NextHop:  netip.MustParseAddr("198.51.100.9"),
+		IsBGP:    true,
+	}
+	resultCh := make(chan igpcost.Distance, 1)
+	go func() {
+		resultCh <- r.forkRIB.prospectiveDistance(family.IPv4Unicast, netip.MustParsePrefix("10.30.0.0/24"), path)
+	}()
+
+	select {
+	case <-metricsSeen:
+	case <-time.After(2 * time.Second):
+		t.Fatal("remoteRIB.prospectiveDistance never sent route-metrics RPC")
+	}
+
+	cancelRun()
+
+	select {
+	case got := <-resultCh:
+		require.False(t, got.Resolved, "canceled prospective lookup must return unresolved distance")
+	case <-time.After(2 * time.Second):
+		t.Fatal("remoteRIB.prospectiveDistance did not unblock when bgp-rib's run context ended")
+	}
+	require.True(t, r.forkRIB.metricFailureActive(), "canceled prospective lookup must record failure state")
 }

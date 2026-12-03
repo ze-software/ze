@@ -75,7 +75,7 @@ func newForkedForwardabilityHarness(t *testing.T) *forkedForwardabilityHarness {
 	r := newRIBManager(client)
 	require.Nil(t, r.locRIB.Load(), "forked proof must not use an in-process Loc-RIB")
 	r.sourceLeases = newRIBSourceLeases(r)
-	r.setupRemoteRIB()
+	r.setupRemoteRIB(ctx)
 	d, err := newSelectedDispatch(ctx, client.SelectRoutes, nil, nil)
 	require.NoError(t, err)
 	r.selectedDispatch = d

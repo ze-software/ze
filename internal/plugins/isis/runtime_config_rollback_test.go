@@ -240,7 +240,7 @@ func startISISRuntimeRollbackPlugin(t *testing.T, bridged bool, initial string) 
 func startISISRuntimeRollbackPluginWithBackend(t *testing.T, bridged bool, initial string, backend transport.Backend) (*engine, func(string, any) error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	previousClient := routeInstallClient()
+	previousClient := routeInstallPtr.Load()
 	previousExport := isisredistribute.ExportChain()
 	previousConsumer, hadConsumer := configredist.LookupConsumer(isisredistribute.ConsumerName)
 	pluginEnd, engineEnd := net.Pipe()
@@ -267,12 +267,12 @@ func startISISRuntimeRollbackPluginWithBackend(t *testing.T, bridged bool, initi
 		conn = rpc.NewBridgedConn(pluginEnd, bridge)
 	}
 	p := sdk.NewWithConn(componentName, conn)
-	setRouteInstallClient(p)
+	setRouteInstallClient(ctx, p)
 	eng := newEngine(transport.New(backend))
 	pluginDone := make(chan struct{})
 	go func() {
 		defer close(pluginDone)
-		runISISPlugin(p, eng)
+		runISISPlugin(ctx, p, eng)
 	}()
 	t.Cleanup(func() {
 		cancel()

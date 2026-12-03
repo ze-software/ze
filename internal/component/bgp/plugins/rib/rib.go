@@ -923,7 +923,7 @@ func runRIBPlugin(conn net.Conn) int {
 	r.SetLocRIB(locrib.Default())
 	defer r.SetLocRIB(nil) // SDK Run MUST drain event delivery before this detach.
 	if r.locRIB.Load() == nil {
-		r.setupRemoteRIB()
+		r.setupRemoteRIB(ctx)
 	}
 	rpc.RegisterRouteInjector(r.handleInjectWireRoute)
 

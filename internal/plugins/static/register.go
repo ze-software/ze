@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/core/rib/routeinstall"
@@ -442,6 +443,15 @@ func warnIfExternal(isInternal bool) {
 }
 
 func runStaticPlugin(conn net.Conn) int {
+	ctx, cancel := sdk.SignalContext()
+	defer cancel()
+	return runStaticPluginWithContext(ctx, conn, locrib.Default())
+}
+
+// runStaticPluginWithContext runs the static plugin bound to ctx and loc. When
+// loc is nil (forked subprocess), main-table routes ship to the engine over a
+// routeinstall.Sink bound to ctx so stopping the plugin unblocks pending RPCs.
+func runStaticPluginWithContext(ctx context.Context, conn net.Conn, loc *locrib.RIB) int {
 	logger().Debug("static plugin starting (RPC)")
 
 	p := sdk.NewWithConn(pluginName, conn)
@@ -457,10 +467,9 @@ func runStaticPlugin(conn net.Conn) int {
 	// shared Loc-RIB; forked, locrib.Default() answers nil and the operations
 	// travel to the engine over the route-install RPC, which rebuilds the Path in
 	// the engine's own Loc-RIB (internal/component/plugin/server/dispatch_route.go).
-	loc := locrib.Default()
 	var remote routeSink
 	if loc == nil {
-		remote = routeinstall.New(context.Background(), p)
+		remote = routeinstall.New(ctx, p)
 	}
 	rm.setLocRIB(loc, remote)
 	// Publish the live route manager so the static-route-skipped doctor check can
@@ -486,11 +495,13 @@ func runStaticPlugin(conn net.Conn) int {
 			data := rm.showRoutes()
 			return "done", data, nil
 		}
-		return "error", "", fmt.Errorf("unknown command: %s", command)
+		return "error", "", opererr.New(
+			"unknown command: "+command,
+			"The static plugin handles only show static.",
+			"ze show static",
+		)
 	})
 
-	ctx, cancel := sdk.SignalContext()
-	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
 		// The "interface" root is requested so verify can classify an
 		// interface next-hop against the candidate interface section

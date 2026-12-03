@@ -69,9 +69,16 @@ because it would change a core contract and cross the module tiers.
 
 The sink buffers and flushes once per SPF apply, so a delta costs one install
 RPC and one remove RPC, with a bounded retry on a transient error.
-A persistent install or remove failure closes the SDK connection. A live
-connection with a rejected RPC is not sufficient for recovery: disconnect is
-what triggers the engine's withdrawal of that producer's routes.
+Every caller of `routeinstall.New` (`bgp-rib`, `ospf`, `isis`, `static`, and
+`connected`) passes the plugin's own run context rather than a background
+context, so stopping a forked plugin unblocks any in-flight `route-install` or
+`route-remove` RPC immediately.
+A persistent install or remove failure while the plugin's run context is live
+closes the SDK connection. A live connection with a rejected RPC is not
+sufficient for recovery: disconnect is what triggers the engine's withdrawal of
+that producer's routes. Ending because the sink's own run context was canceled
+is an orderly plugin stop, so `Sink.send` exits quietly without retrying or
+closing the client.
 
 <!-- source: internal/component/sysrib/sysrib_forked_withdraw_test.go -- withdrawal on plugin disconnect -->
 
@@ -94,8 +101,9 @@ withdrawal.
 
 The route-install transport is used by forked installers. In-process plugins
 hold a non-nil Loc-RIB and use it directly; the registered RPC also supports
-Direct dispatch. The static plugin and BGP RIB install a `routeinstall.Sink`
-when `locrib.Default()` is nil.
+Direct dispatch. All five route-installing plugins (`bgp-rib`, `ospf`, `isis`,
+`static`, and `connected`) install a `routeinstall.Sink` bound to their plugin
+run context when `locrib.Default()` is nil.
 
 Static validates and retains its initial route set during configuration, then
 applies it from `OnAllPluginsReady`, after its BFD setup and all startup
@@ -107,7 +115,10 @@ transactions apply immediately through the same route manager.
 The BGP RIB also reads the engine's `ze-plugin-engine:route-metrics` RPC. Each
 reply contains a routing revision and resolved next-hop distances, including
 received AIGP along recursive BGP paths. A missing AIGP is reported separately
-from unresolved reachability. A one-second revision poll clears cached distances
+from unresolved reachability. Both on-demand lookups (`RIBManager.igpDistance`
+and `remoteRIB.prospectiveDistance`) derive their five-second timeout from the
+plugin's run context so stopping a forked `bgp-rib` cancels unanswered lookups
+promptly. A one-second revision poll clears cached distances
 and reruns selection without another BGP UPDATE. The feed is mandatory in a
 forked RIB: startup refuses an unavailable RPC, and a failed live poll closes
 the plugin connection so engine-side disconnect cleanup removes its routes.

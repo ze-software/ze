@@ -11,7 +11,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
@@ -249,5 +251,85 @@ func TestSinkInsertForwardCarriesFilterFields(t *testing.T) {
 	}
 	if got[1].Tag != 0 || !got[1].HasTag {
 		t.Errorf("zero tag = %d (has-tag %v), want tag 0 carried", got[1].Tag, got[1].HasTag)
+	}
+}
+
+type blockingClient struct {
+	entered      chan struct{}
+	installCalls atomic.Int32
+	removeCalls  atomic.Int32
+	closed       atomic.Bool
+}
+
+func (c *blockingClient) RouteInstall(ctx context.Context, _ []rpc.RouteInstallEntry) (uint32, error) {
+	if c.installCalls.Add(1) == 1 {
+		close(c.entered)
+	}
+	<-ctx.Done()
+	return 0, ctx.Err()
+}
+
+func (c *blockingClient) RouteRemove(ctx context.Context, _ []rpc.RouteRemoveEntry) (uint32, error) {
+	c.removeCalls.Add(1)
+	<-ctx.Done()
+	return 0, ctx.Err()
+}
+
+func (c *blockingClient) Close() error {
+	c.closed.Store(true)
+	return nil
+}
+
+// VALIDATES: canceling the Sink's own run context ends an in-flight Flush
+// immediately without retrying, without sending subsequent buffered batches,
+// and without closing the client as a persistent failure (R-10).
+// PREVENTS: an orderly plugin shutdown triggering spurious persistent-failure
+// retries and connection-close errors on every stop.
+func TestSinkFlushEndedByItsContextIsNotAPersistentFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	bc := &blockingClient{entered: make(chan struct{})}
+	sink := New(ctx, bc)
+	src := redistevents.RegisterProtocol("routeinstall-test-cancel")
+	sink.InsertForward(v4u(), netip.MustParsePrefix("10.17.0.0/24"), locrib.Path{Source: src})
+	sink.Remove(v4u(), netip.MustParsePrefix("10.18.0.0/24"), src, 0)
+
+	flushed := make(chan struct{})
+	go func() {
+		defer close(flushed)
+		sink.Flush()
+	}()
+
+	select {
+	case <-bc.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Flush did not enter RouteInstall")
+	}
+
+	cancel()
+
+	select {
+	case <-flushed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Flush did not return after its context was canceled")
+	}
+
+	if got := bc.installCalls.Load(); got != 1 {
+		t.Errorf("RouteInstall calls = %d, want 1 (no retries after run context ends)", got)
+	}
+	if got := bc.removeCalls.Load(); got != 0 {
+		t.Errorf("RouteRemove calls = %d, want 0 (no follow-up RPC after run context ends)", got)
+	}
+	if bc.closed.Load() {
+		t.Fatal("orderly context cancellation closed the client as a persistent failure")
+	}
+
+	// A flush attempted after ctx has already ended also exits quietly.
+	sink.InsertForward(v4u(), netip.MustParsePrefix("10.19.0.0/24"), locrib.Path{Source: src})
+	sink.Flush()
+	if got := bc.installCalls.Load(); got != 1 {
+		t.Errorf("RouteInstall calls after canceled flush = %d, want 1", got)
+	}
+	if bc.closed.Load() {
+		t.Fatal("post-cancel Flush closed the client as a persistent failure")
 	}
 }

@@ -60,11 +60,16 @@ func isisReceives() []rpc.MessageReceiveDecl {
 	}
 }
 
+type routeInstallTarget struct {
+	ctx    context.Context
+	client *sdk.Plugin
+}
+
 var (
 	loggerPtr       atomic.Pointer[slog.Logger]
 	eventBusPtr     atomic.Pointer[ze.EventBus]
 	metricsPtr      atomic.Pointer[metrics.Registry]
-	routeInstallPtr atomic.Pointer[sdk.Plugin]
+	routeInstallPtr atomic.Pointer[routeInstallTarget]
 )
 
 func init() {
@@ -124,18 +129,35 @@ func setMetricsRegistry(reg metrics.Registry) {
 	}
 }
 
-// setRouteInstallClient records the SDK plugin handle SPF uses to ship computed
-// routes to the engine when IS-IS runs FORKED (locrib.Default() is nil in a
-// subprocess). Set once at engine start, before initSPF builds the installers.
-// In-process this stays nil and installers write the local Loc-RIB.
-func setRouteInstallClient(p *sdk.Plugin) {
-	if p != nil {
-		routeInstallPtr.Store(p)
+// setRouteInstallClient records the plugin run context and SDK handle SPF uses
+// to ship computed routes to the engine when IS-IS runs FORKED (locrib.Default()
+// is nil in a subprocess). Set once at engine start, before initSPF builds the
+// installers. Returns a cleanup that clears this binding when the engine stops.
+// In-process this stays unused and installers write the local Loc-RIB.
+func setRouteInstallClient(ctx context.Context, p *sdk.Plugin) func() {
+	if p == nil {
+		routeInstallPtr.Store(nil)
+		return func() {}
+	}
+	if ctx == nil {
+		panic("BUG: isis: route-install client registered with nil context")
+	}
+	target := &routeInstallTarget{ctx: ctx, client: p}
+	routeInstallPtr.Store(target)
+	return func() {
+		routeInstallPtr.CompareAndSwap(target, nil)
 	}
 }
 
-// routeInstallClient returns the forked route-install SDK handle, or nil in-process.
-func routeInstallClient() *sdk.Plugin { return routeInstallPtr.Load() }
+// routeInstallClient returns the forked route-install run context and SDK
+// handle, or (nil, nil) when unset.
+func routeInstallClient() (context.Context, *sdk.Plugin) {
+	t := routeInstallPtr.Load()
+	if t == nil {
+		return nil, nil
+	}
+	return t.ctx, t.client
+}
 
 func getMetricsRegistry() metrics.Registry {
 	p := metricsPtr.Load()
@@ -301,21 +323,25 @@ func toConfigSections(sections []sdk.ConfigSection) []configSection {
 // the verify/configure/apply/start/command callbacks and runs the plugin until
 // shutdown, then tears the engine down cleanly.
 func runISISEngine(conn net.Conn) int {
+	ctx, cancel := sdk.SignalContext()
+	defer cancel()
+
 	p := sdk.NewWithConn(componentName, conn)
 
 	// Ship SPF routes to the engine over RPC when IS-IS runs FORKED (locrib.Default()
 	// is nil in a subprocess). No-op in-process. Set before newEngine builds the SPF
 	// installers via initSPF. (spec-forked-route-install)
-	setRouteInstallClient(p)
+	clearRouteInstall := setRouteInstallClient(ctx, p)
+	defer clearRouteInstall()
 
 	eng := newEngine(transport.New(transport.NewBackend()))
-	return runISISPlugin(p, eng)
+	return runISISPlugin(ctx, p, eng)
 }
 
 // runISISPlugin binds the SDK lifecycle to the engine whose transport its owner
 // selected. The production entry creates the native transport; lifecycle tests
 // supply a fake raw backend while exercising the same callbacks and SDK gate.
-func runISISPlugin(p *sdk.Plugin, eng *engine) int {
+func runISISPlugin(ctx context.Context, p *sdk.Plugin, eng *engine) int {
 	log := logger()
 	log.Debug("isis engine starting")
 	defer func() { _ = p.Close() }()
@@ -516,8 +542,6 @@ func runISISPlugin(p *sdk.Plugin, eng *engine) int {
 		}
 	})
 
-	ctx, cancel := sdk.SignalContext()
-	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:  []string{configRoot, policy.RootName},
 		VerifyBudget: 1,

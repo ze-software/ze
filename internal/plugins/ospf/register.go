@@ -37,11 +37,16 @@ import (
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
+type routeInstallTarget struct {
+	ctx    context.Context
+	client *sdk.Plugin
+}
+
 var (
 	loggerPtr       atomic.Pointer[slog.Logger]
 	eventBusPtr     atomic.Pointer[ze.EventBus]
 	metricsPtr      atomic.Pointer[metrics.Registry]
-	routeInstallPtr atomic.Pointer[sdk.Plugin]
+	routeInstallPtr atomic.Pointer[routeInstallTarget]
 )
 
 func init() {
@@ -90,18 +95,36 @@ func getMetricsRegistry() metrics.Registry {
 	return *p
 }
 
-// setRouteInstallClient records the SDK plugin handle SPF uses to ship computed
-// routes to the engine when OSPF runs FORKED (locrib.Default() is nil in a
-// subprocess). Set once at engine start, before the engines build their SPF
-// installers. In-process this stays nil and installers write the local Loc-RIB.
-func setRouteInstallClient(p *sdk.Plugin) {
-	if p != nil {
-		routeInstallPtr.Store(p)
+// setRouteInstallClient records the plugin run context and SDK handle SPF uses
+// to ship computed routes to the engine when OSPF runs FORKED (locrib.Default()
+// is nil in a subprocess). Set once at engine start, before the engines build
+// their SPF installers. Returns a cleanup that clears this binding when the
+// engine stops. In-process this stays unused and installers write the local
+// Loc-RIB.
+func setRouteInstallClient(ctx context.Context, p *sdk.Plugin) func() {
+	if p == nil {
+		routeInstallPtr.Store(nil)
+		return func() {}
+	}
+	if ctx == nil {
+		panic("BUG: ospf: route-install client registered with nil context")
+	}
+	target := &routeInstallTarget{ctx: ctx, client: p}
+	routeInstallPtr.Store(target)
+	return func() {
+		routeInstallPtr.CompareAndSwap(target, nil)
 	}
 }
 
-// routeInstallClient returns the forked route-install SDK handle, or nil in-process.
-func routeInstallClient() *sdk.Plugin { return routeInstallPtr.Load() }
+// routeInstallClient returns the forked route-install run context and SDK
+// handle, or (nil, nil) when unset.
+func routeInstallClient() (context.Context, *sdk.Plugin) {
+	t := routeInstallPtr.Load()
+	if t == nil {
+		return nil, nil
+	}
+	return t.ctx, t.client
+}
 
 func ospfSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
@@ -430,6 +453,9 @@ func runOSPFEngine(conn net.Conn) int {
 	log := logger()
 	log.Debug("ospf engine starting")
 
+	ctx, cancel := sdk.SignalContext()
+	defer cancel()
+
 	p := sdk.NewWithConn(Namespace, conn)
 	defer func() { _ = p.Close() }()
 	// OSPF's problems reach the daemon's report bus through p behind the plugin
@@ -444,7 +470,8 @@ func runOSPFEngine(conn net.Conn) int {
 	// Ship SPF routes to the engine over RPC when OSPF runs FORKED (locrib.Default()
 	// is nil in a subprocess). No-op in-process, where the installer writes the local
 	// Loc-RIB directly. Set before wireV4Engine builds the SPF installer. (spec-forked-route-install)
-	setRouteInstallClient(p)
+	clearRouteInstall := setRouteInstallClient(ctx, p)
+	defer clearRouteInstall()
 
 	// wireV4Engine builds a fresh OSPFv2 engine over its own raw transport and applies the
 	// shared metrics/event-bus and opaque-consumer wiring. RFC 6549 multi-instance stands up
@@ -869,8 +896,6 @@ func runOSPFEngine(conn net.Conn) int {
 		return drainOSPF(drainCtx, input, collectDrainEngines(instances, v6set), waitSec)
 	})
 
-	ctx, cancel := sdk.SignalContext()
-	defer cancel()
 	err := p.Run(ctx, &sdk.Registration{
 		WantsConfig:  []string{Namespace, policy.RootName},
 		VerifyBudget: 1,

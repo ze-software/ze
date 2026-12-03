@@ -390,7 +390,7 @@ func configureISISStartupLevels(t *testing.T, sections []rpc.ConfigSection) erro
 func startISISLevelPlugin(t *testing.T) (*isisRollbackEngine, context.Context) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	previousClient := routeInstallClient()
+	previousClient := routeInstallPtr.Load()
 	previousExport := isisredistribute.ExportChain()
 	pluginEnd, engineEnd := net.Pipe()
 	eng := &isisRollbackEngine{mux: rpc.NewMuxConn(rpc.NewConn(engineEnd, engineEnd)), seen: make(chan string, 64)}

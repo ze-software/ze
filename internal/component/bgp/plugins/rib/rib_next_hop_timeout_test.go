@@ -54,7 +54,7 @@ func TestProspectiveMetricUnansweredRequestIsBounded(t *testing.T) {
 		}
 		serverResult <- engine.SendResult(ctx, second.ID, &rpc.RouteMetricsOutput{Distances: []rpc.RouteMetric{{Resolved: true}}})
 	}()
-	remote := &remoteRIB{client: client}
+	remote := &remoteRIB{ctx: ctx, client: client}
 	path := locrib.Path{Source: bgpProtocolID, Instance: bgpLocRIBInstance, IsBGP: true,
 		NextHop: netip.MustParseAddr("198.51.100.1")}
 	prefix := netip.MustParsePrefix("10.48.0.0/24")

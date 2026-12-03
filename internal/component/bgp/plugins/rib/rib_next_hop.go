@@ -269,7 +269,7 @@ func (remote *remoteRIB) prospectiveDistance(fam family.Family, prefix netip.Pre
 	if distance, found := remote.prospective[key]; found {
 		return distance
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), nextHopMetricTimeout)
+	ctx, cancel := context.WithTimeout(remote.ctx, nextHopMetricTimeout)
 	defer cancel()
 	out, err := remote.client.RouteMetricsProspective(ctx, []string{path.NextHop.String()}, []rpc.RouteInstallEntry{{
 		Protocol: protocolNameBGP, AFI: uint16(fam.AFI), SAFI: uint8(fam.SAFI), Prefix: prefix.String(),

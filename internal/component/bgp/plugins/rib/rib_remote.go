@@ -26,6 +26,7 @@ import (
 // way. Its size is bounded by the selected routes installed in the engine.
 type remoteRIB struct {
 	mu                  sync.Mutex
+	ctx                 context.Context
 	client              *sdk.Plugin
 	sink                *routeinstall.Sink
 	revision            uint64
@@ -63,7 +64,7 @@ func (r *RIBManager) igpDistance(addr netip.Addr) igpcost.Distance {
 	if d, ok := remote.costs[addr]; ok {
 		return d
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), nextHopMetricTimeout)
+	ctx, cancel := context.WithTimeout(remote.ctx, nextHopMetricTimeout)
 	defer cancel()
 	out, err := remote.client.RouteMetrics(ctx, []string{addr.String()})
 	// refuse-by-default: guards candidateNextHopResolved -- Resolved=false excludes a non-CIDR candidate; the failed lookup is recorded, reported and not cached.
@@ -95,10 +96,16 @@ func (remote *remoteRIB) igpDistanceCached(addr netip.Addr) igpcost.Distance {
 	return distance
 }
 
-func (r *RIBManager) setupRemoteRIB() {
+// setupRemoteRIB binds the forked route-install Sink and remote metric lookups
+// to the plugin run context so stopping bgp-rib unblocks pending engine RPCs.
+func (r *RIBManager) setupRemoteRIB(ctx context.Context) {
+	if ctx == nil {
+		panic("BUG: bgp-rib: setupRemoteRIB called with nil context")
+	}
 	r.forkRIB = &remoteRIB{
+		ctx:       ctx,
 		client:    r.plugin,
-		sink:      routeinstall.New(context.Background(), r.plugin),
+		sink:      routeinstall.New(ctx, r.plugin),
 		costs:     make(map[netip.Addr]igpcost.Distance),
 		installed: make(map[remoteRoute]locrib.Path),
 	}

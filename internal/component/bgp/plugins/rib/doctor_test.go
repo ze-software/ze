@@ -736,7 +736,7 @@ func TestDoctorNextHopMetrics(t *testing.T) {
 	})
 
 	r := newRIBManager(p)
-	r.setupRemoteRIB()
+	r.setupRemoteRIB(t.Context())
 
 	dist := r.igpDistance(netip.MustParseAddr("198.51.100.5"))
 	assert.False(t, dist.Resolved)

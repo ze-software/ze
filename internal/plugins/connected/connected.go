@@ -350,6 +350,16 @@ func (o *routeObserver) reemitAll(replayID uint64) error {
 }
 
 func runConnectedPlugin(conn net.Conn) int {
+	ctx, cancel := sdk.SignalContext()
+	defer cancel()
+	return runConnectedPluginWithContext(ctx, conn, locrib.Default())
+}
+
+// runConnectedPluginWithContext runs the connected plugin bound to ctx and loc.
+// When loc is nil (forked subprocess), connected prefixes ship to the engine
+// over a routeinstall.Sink bound to ctx so stopping the plugin unblocks pending
+// RPCs.
+func runConnectedPluginWithContext(ctx context.Context, conn net.Conn, loc *locrib.RIB) int {
 	p := sdk.NewWithConn(pluginName, conn)
 	defer func() { _ = p.Close() }()
 
@@ -360,15 +370,13 @@ func runConnectedPlugin(conn net.Conn) int {
 	// is locrib.Default(); forked, it answers nil and the operations travel to
 	// the engine over the route-install RPC, which rebuilds the Path in the
 	// engine's own Loc-RIB.
-	loc := locrib.Default()
 	var remote routeSink
 	if loc == nil {
-		remote = routeinstall.New(context.Background(), p)
+		remote = routeinstall.New(ctx, p)
 	}
 	obs.setLocRIB(loc, remote)
 	defer obs.withdrawLocalPaths()
 
-	ctx := context.Background()
 	followInterfaceAddresses(ctx, p, obs)
 
 	// The connected container is empty: the plugin keeps WantsConfig so the
