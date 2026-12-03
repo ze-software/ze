@@ -478,6 +478,9 @@ client that must tell "no routes" from "unknown" reads
 `routes_counts_available`, never a count of `0` on its own. The normative
 statement is [Birdwatcher compatibility](../architecture/api/birdwatcher-compat.md),
 Section 7.2.
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- fetchRIBSummary, mergeRibRouteCounts -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- status per-peer route-counts -->
+<!-- source: internal/component/lg/handler_api.go -- routeCountsAvailable -->
 
 Every route carries `age`, the whole seconds since the route last changed, and
 `age_available`. A route Ze holds a change time for answers its age and
@@ -492,10 +495,7 @@ again from zero when the daemon restarts. The normative statement is Section
 
 <!-- source: internal/component/lg/handler_api.go -- transformRoutes -->
 <!-- source: internal/component/lg/handler_ui.go -- routeAgeFrom -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- fetchRibRouteCounts, mergeRibRouteCounts -->
-<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- status per-peer route-counts -->
 <!-- source: internal/component/lg/handler_api.go -- API handlers and birdwatcher transform -->
-<!-- source: internal/component/lg/handler_api.go -- routeCountsAvailable -->
 
 ## RFC 8522 Looking Glass Command Set API
 
