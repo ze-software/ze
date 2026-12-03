@@ -1,0 +1,23 @@
+# Test: package-managed Ze installation refuses self-update and reports its install method in ze doctor
+# QUESTION: when a scratch versioned install prefix carries <prefix>/share/ze/install-method
+#   holding "deb", does ze doctor report install method deb, does the daemon select the
+#   package-managed backend even with no update-check url configured, and do firmware check,
+#   download, and apply refuse with the deb upgrade command without touching the binary?
+# WHY NOT A UNIT TEST: unit tests in internal/component/config/system exercise NewBackend and
+#   checkInstallMethod directly; this .ci test exercises the real POSIX sh launcher, the real
+#   ze binary resolving its own os.Executable() prefix, ze doctor, hub backend selection, and
+#   SSH CLI firmware command error rendering end-to-end.
+# VALIDATES: spec-release-build AC-21 and AC-24.
+# PREVENTS: packaged Ze installations attempting self-update, falling back to "updates managed
+#   by gokrazy" or "not configured", or failing to report their install method in ze doctor.
+
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=le test fixture ui/update-refused-package-managed:timeout=55s
+expect=exit:code=0
+expect=stdout:contains=doctor-install-method: deb
+expect=stdout:contains=backend: package-managed
+expect=stdout:contains=status: managed by deb
+expect=stdout:contains=sudo apt install ./ze_<version>_<arch>.deb
+expect=stdout:contains=binary-unchanged:
+reject=stdout:contains=updates managed by gokrazy

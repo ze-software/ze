@@ -4,6 +4,9 @@
 package fixture
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -29,6 +32,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/updatesig"
 )
@@ -55,6 +59,7 @@ const (
 	selfUpdateKeyFingerprintPrefix = "SHA256:"
 	selfUpdateEnvXDGDataHome       = "XDG_DATA_HOME"
 	selfUpdateEnvRunningVersion    = storageHistoryRunningVersionEnv
+	envZeVersion                   = "ZE_VERSION"
 )
 
 // writeFixtureFileAtomic publishes data to path by writing to a private temp
@@ -281,13 +286,14 @@ func startZEDaemonWithBinary(
 // runSelfUpdateScenario dispatches the plugin/self-update-scenario modes.
 func runSelfUpdateScenario(ctx context.Context, args []string) error {
 	if len(args) != 1 {
-		return fmt.Errorf("self-update-scenario requires one mode: signed-download, unsigned-refused, wrong-key-refused, or downgrade-refused")
+		return fmt.Errorf("self-update-scenario requires one mode: signed-download, install-version-directory, unsigned-refused, wrong-key-refused, or downgrade-refused")
 	}
 	modes := map[string]func(context.Context, string) error{
-		"signed-download":   selfUpdateSignedDownload,
-		"unsigned-refused":  selfUpdateUnsignedRefused,
-		"wrong-key-refused": selfUpdateWrongKeyRefused,
-		"downgrade-refused": selfUpdateDowngradeRefused,
+		"signed-download":           selfUpdateSignedDownload,
+		"install-version-directory": selfUpdateInstallVersionDirectory,
+		"unsigned-refused":          selfUpdateUnsignedRefused,
+		"wrong-key-refused":         selfUpdateWrongKeyRefused,
+		"downgrade-refused":         selfUpdateDowngradeRefused,
 	}
 	fn, ok := modes[args[0]]
 	if !ok {
@@ -430,22 +436,97 @@ func buildSignedBinaryManifestBytes(releaseVersion string, priv ed25519.PrivateK
 	})
 }
 
+func makeFixtureZeWrapper(releaseVersion, realZeBin string) []byte {
+	var tb textbuf.Buffer
+	tb.Str("#!/bin/sh\n")
+	tb.Str("if [ \"${1:-}\" = \"version\" ]; then\n")
+	tb.Str("  printf 'ze ").Str(releaseVersion).Str(" (built fixture)\\n'\n")
+	tb.Str("  exit 0\n")
+	tb.Str("fi\n")
+	tb.Str("exec ").Str(strconv.Quote(realZeBin)).Str(" \"$@\"\n")
+	return []byte(tb.String())
+}
+
+// buildFixtureReleaseArchive writes a release .tar.gz archive at archivePath
+// matching AC-13 (usr/local/bin/ze, LICENSE, README.md, and ze last) via atomic
+// rename and returns its SHA-256 hex digest and byte length.
+func buildFixtureReleaseArchive(archivePath, releaseVersion string, launcherBody, zeBody []byte) (string, int64, error) {
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	verPrefix := "usr/local/lib/ze/" + releaseVersion + "/"
+
+	entries := []struct {
+		name string
+		mode int64
+		body []byte
+	}{
+		{name: "usr/local/bin/ze", mode: 0o755, body: launcherBody},
+		{name: verPrefix + "LICENSE", mode: 0o644, body: []byte("BSD-3-Clause fixture license\n")},
+		{name: verPrefix + "README.md", mode: 0o644, body: []byte("Ze release " + releaseVersion + "\n")},
+		{name: verPrefix + "ze", mode: 0o755, body: zeBody},
+	}
+
+	for _, entry := range entries {
+		hdr := &tar.Header{
+			Name:     entry.name,
+			Mode:     entry.mode,
+			Size:     int64(len(entry.body)),
+			Typeflag: tar.TypeReg,
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			return "", 0, fmt.Errorf("write tar header %s: %w", entry.name, err)
+		}
+		if _, err := tw.Write(entry.body); err != nil {
+			return "", 0, fmt.Errorf("write tar body %s: %w", entry.name, err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return "", 0, fmt.Errorf("close tar writer: %w", err)
+	}
+	if err := gz.Close(); err != nil {
+		return "", 0, fmt.Errorf("close gzip writer: %w", err)
+	}
+
+	archiveBytes := buf.Bytes()
+	if err := writeFixtureFileAtomic(archivePath, archiveBytes, 0o644); err != nil {
+		return "", 0, err
+	}
+	sum := sha256.Sum256(archiveBytes)
+	return hex.EncodeToString(sum[:]), int64(len(archiveBytes)), nil
+}
+
 // selfUpdateSignedDownload proves AC-1, AC-2, and Story 1 end-to-end:
-// `ze appliance sign binary` -> daemon `update serve start` -> second daemon
-// configured with `trusted-key` downloads, verifies, and stages the binary and
-// reports both the staged version and the signing key fingerprint in
-// `show system update`.
+// `ze appliance sign binary` -> daemon `update serve start archive <tar.gz>` ->
+// second daemon configured with `trusted-key` downloads, verifies, and stages
+// the release version directory and reports both the staged version and the
+// signing key fingerprint in `show system update`.
 func selfUpdateSignedDownload(ctx context.Context, dir string) error {
 	zeBin, err := uiZEBinary()
 	if err != nil {
 		return err
 	}
 	serverBin := filepath.Join(dir, "server", "bin", "ze")
-	clientBin := filepath.Join(dir, "client", "bin", "ze")
+	clientPrefix := filepath.Join(dir, "client")
+	clientLauncher := installlayout.LauncherPath(clientPrefix)
+	clientBin := filepath.Join(installlayout.VersionDir(clientPrefix, selfUpdateRunningOld), installlayout.BinaryName)
 	if _, _, err := copyExecutableAndHash(zeBin, serverBin); err != nil {
 		return err
 	}
+	if err := writeFixtureFileAtomic(clientLauncher, installlayout.LauncherScript, 0o755); err != nil {
+		return err
+	}
 	if _, _, err := copyExecutableAndHash(zeBin, clientBin); err != nil {
+		return err
+	}
+
+	archivePath := filepath.Join(dir, "server", "ze_"+selfUpdateSignedVersion+"_"+runtime.GOOS+"_"+runtime.GOARCH+".tar.gz")
+	if _, _, err := buildFixtureReleaseArchive(
+		archivePath,
+		selfUpdateSignedVersion,
+		installlayout.LauncherScript,
+		makeFixtureZeWrapper(selfUpdateSignedVersion, zeBin),
+	); err != nil {
 		return err
 	}
 
@@ -458,7 +539,7 @@ func selfUpdateSignedDownload(ctx context.Context, dir string) error {
 		return err
 	}
 
-	signCmd := exec.CommandContext(ctx, zeBin, applianceSubcommand, "sign", "binary", serverBin, //nolint:gosec // fixture runs real ze appliance sign binary
+	signCmd := exec.CommandContext(ctx, zeBin, applianceSubcommand, "sign", "binary", archivePath, //nolint:gosec // fixture runs real ze appliance sign binary
 		"version", selfUpdateSignedVersion,
 		"os", runtime.GOOS,
 		"arch", runtime.GOARCH,
@@ -483,7 +564,8 @@ func selfUpdateSignedDownload(ctx context.Context, dir string) error {
 		return err
 	}
 	listenAddr := selfUpdateLoopbackColon + strconv.Itoa(servePort)
-	startOut, err := extra1Command(serverSSHPort, valueTestUser, valueTestPassword, "update serve start listen "+listenAddr)
+	startCmd := "update serve start listen " + listenAddr + " archive " + archivePath
+	startOut, err := extra1Command(serverSSHPort, valueTestUser, valueTestPassword, startCmd)
 	if err != nil {
 		return fmt.Errorf("update serve start failed: %w (%s)", err, startOut)
 	}
@@ -509,7 +591,7 @@ func selfUpdateSignedDownload(ctx context.Context, dir string) error {
 
 	clientConf := selfUpdateDaemonConfig(manifestURL, pub.AuthorizedKey(), true)
 	clientDaemon, clientSSHPort, err := startZEDaemonWithBinary(
-		ctx, clientBin, filepath.Join(dir, "client"), "client.conf", "client.log",
+		ctx, clientBin, clientPrefix, "client.conf", "client.log",
 		clientConf, map[string]string{selfUpdateEnvRunningVersion: selfUpdateRunningOld},
 	)
 	if err != nil {
@@ -586,6 +668,205 @@ func selfUpdateSignedDownload(ctx context.Context, dir string) error {
 	var tb textbuf.Buffer
 	return tb.Str("OK: self-update signed-download verified staged=").Str(selfUpdateSignedVersion).
 		Str(" signer=").Str(wantFP).Byte('\n').StdErr()
+}
+
+// selfUpdateInstallVersionDirectory proves AC-23, Q-6 (a), AC-47, and Story 8
+// end-to-end: a daemon running from <prefix>/lib/ze/26.01.01/ze downloads a
+// signed release archive from a fixture server, installs
+// <prefix>/lib/ze/99.12.31/{ze,LICENSE,README.md} beside the running version,
+// leaves both the running version and <prefix>/bin/ze launcher byte-identical,
+// leaves no .prev file, makes `<prefix>/bin/ze version` run 99.12.31, and
+// refuses `update system firmware rollback` with the three rollback commands.
+func selfUpdateInstallVersionDirectory(ctx context.Context, dir string) error {
+	zeBin, err := uiZEBinary()
+	if err != nil {
+		return err
+	}
+
+	prefix := filepath.Join(dir, "prefix")
+	launcherPath := installlayout.LauncherPath(prefix)
+	runningBin := filepath.Join(installlayout.VersionDir(prefix, selfUpdateRunningOld), installlayout.BinaryName)
+
+	if err := writeFixtureFileAtomic(launcherPath, installlayout.LauncherScript, 0o755); err != nil {
+		return err
+	}
+	runningDigestBefore, _, err := copyExecutableAndHash(zeBin, runningBin)
+	if err != nil {
+		return err
+	}
+	launcherSum := sha256.Sum256(installlayout.LauncherScript)
+	launcherDigestBefore := hex.EncodeToString(launcherSum[:])
+
+	archivePath := filepath.Join(dir, "ze_"+selfUpdateSignedVersion+"_"+runtime.GOOS+"_"+runtime.GOARCH+".tar.gz")
+	differentLauncher := []byte("#!/bin/sh\n# newer launcher in release archive — must NOT overwrite installed launcher\n")
+	archiveDigest, archiveSize, err := buildFixtureReleaseArchive(
+		archivePath,
+		selfUpdateSignedVersion,
+		differentLauncher,
+		makeFixtureZeWrapper(selfUpdateSignedVersion, zeBin),
+	)
+	if err != nil {
+		return err
+	}
+	archiveBytes, err := os.ReadFile(archivePath) //nolint:gosec // fixture-owned release archive
+	if err != nil {
+		return err
+	}
+
+	pub, priv, err := updatesig.GenerateKey()
+	if err != nil {
+		return fmt.Errorf("generate signing key: %w", err)
+	}
+	stmtBytes, err := json.Marshal(updatesig.BinaryStatement{
+		Format:  updatesig.FormatBinary,
+		Version: selfUpdateSignedVersion,
+		OS:      runtime.GOOS,
+		Arch:    runtime.GOARCH,
+		Flavor:  updatesig.FlavorDistro,
+		SHA256:  archiveDigest,
+		Size:    archiveSize,
+		Issued:  time.Now().UTC(),
+	})
+	if err != nil {
+		return fmt.Errorf("marshal statement: %w", err)
+	}
+	sigBytes, err := updatesig.Sign(stmtBytes, updatesig.NamespaceBinary, priv)
+	if err != nil {
+		return fmt.Errorf("sign statement: %w", err)
+	}
+	manifestBytes, err := json.Marshal(updatesig.BinaryManifest{
+		Statement: base64.StdEncoding.EncodeToString(stmtBytes),
+		Signature: string(sigBytes),
+	})
+	if err != nil {
+		return fmt.Errorf("marshal manifest: %w", err)
+	}
+
+	archPath := "/" + runtime.GOOS + "/" + runtime.GOARCH
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", selfUpdateLoopbackColon+"0")
+	if err != nil {
+		return err
+	}
+	server := &http.Server{
+		ReadHeaderTimeout: 5 * time.Second,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == selfUpdatePathVersionJSON {
+				w.Header().Set(headerContentType, mediaTypeJSON)
+				_, _ = w.Write(manifestBytes)
+				return
+			}
+			if r.URL.Path == archPath {
+				w.Header().Set(headerContentType, "application/gzip")
+				_, _ = w.Write(archiveBytes)
+				return
+			}
+			http.NotFound(w, r)
+		}),
+	}
+	go serveDelegationFiles(server, listener)
+	defer server.Close() //nolint:errcheck // fixture server
+
+	manifestURL := selfUpdateURLHTTPPrefix + listener.Addr().String() + selfUpdatePathVersionJSON
+	clientConf := selfUpdateDaemonConfig(manifestURL, pub.AuthorizedKey(), true)
+	clientDaemon, clientSSHPort, err := startZEDaemonWithBinary(
+		ctx, runningBin, filepath.Join(dir, "daemon"), "daemon.conf", "daemon.log",
+		clientConf, map[string]string{
+			selfUpdateEnvRunningVersion: selfUpdateRunningOld,
+			envZeVersion:                selfUpdateRunningOld,
+		},
+	)
+	if err != nil {
+		return fmt.Errorf("start client daemon: %w", err)
+	}
+	defer clientDaemon.stop()
+
+	var status selfUpdateStatusJSON
+	var pollErr error
+	if !Poll(ctx, 120, 100*time.Millisecond, func() bool {
+		pollErr = selfUpdateQueryJSON(clientSSHPort, selfUpdateCmdShow, &status)
+		if pollErr != nil {
+			return false
+		}
+		return status.StagedVersion == selfUpdateSignedVersion
+	}) {
+		return fmt.Errorf("daemon never staged version directory %s: status=%+v err=%w\n%s",
+			selfUpdateSignedVersion, status, pollErr, clientDaemon.contents())
+	}
+
+	newDir := installlayout.VersionDir(prefix, selfUpdateSignedVersion)
+	for _, member := range []string{installlayout.BinaryName, "LICENSE", "README.md"} {
+		if _, statErr := os.Stat(filepath.Join(newDir, member)); statErr != nil {
+			return fmt.Errorf("installed version directory missing %s: %w", member, statErr)
+		}
+	}
+
+	// Verify running version binary is untouched (AC-23).
+	runningAfterBytes, err := os.ReadFile(runningBin) //nolint:gosec // fixture verification
+	if err != nil {
+		return err
+	}
+	runningAfterSum := sha256.Sum256(runningAfterBytes)
+	if hex.EncodeToString(runningAfterSum[:]) != runningDigestBefore {
+		return fmt.Errorf("running version binary %s was modified during update", runningBin)
+	}
+
+	// Verify installed launcher was NOT overwritten by the daemon (Q-6 (a)).
+	launcherAfterBytes, err := os.ReadFile(launcherPath) //nolint:gosec // fixture verification
+	if err != nil {
+		return err
+	}
+	launcherAfterSum := sha256.Sum256(launcherAfterBytes)
+	if hex.EncodeToString(launcherAfterSum[:]) != launcherDigestBefore {
+		return fmt.Errorf("installed launcher %s was modified by daemon", launcherPath)
+	}
+
+	// Verify no .prev file exists anywhere under prefix (AC-47).
+	if walkErr := filepath.WalkDir(prefix, func(path string, _ os.DirEntry, wErr error) error {
+		if wErr != nil {
+			return wErr
+		}
+		if strings.HasSuffix(filepath.Base(path), ".prev") {
+			return fmt.Errorf("unexpected .prev file created at %s", path)
+		}
+		return nil
+	}); walkErr != nil {
+		return walkErr
+	}
+
+	// Verify invoking the prefix launcher without ZE_VERSION runs the new release (AC-23).
+	verCmd := exec.CommandContext(ctx, launcherPath, "version") //nolint:gosec // fixture runs installed launcher
+	verCmd.Env = extra1Environment(map[string]string{envZeVersion: ""})
+	verOut, err := verCmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("launcher version check failed: %w\n%s", err, verOut)
+	}
+	if !strings.Contains(string(verOut), "ze "+selfUpdateSignedVersion) {
+		return fmt.Errorf("launcher version output = %q, want ze %s", strings.TrimSpace(string(verOut)), selfUpdateSignedVersion)
+	}
+
+	// Verify `update system firmware rollback` refuses with the three rollback commands (AC-47).
+	cliDir := filepath.Join(dir, "cli")
+	if err := os.MkdirAll(cliDir, 0o750); err != nil {
+		return err
+	}
+	rbOut, rbErr := selfUpdateRunCLI(ctx, zeBin, cliDir, clientSSHPort, "update system firmware rollback")
+	if rbErr == nil {
+		return fmt.Errorf("update system firmware rollback unexpectedly succeeded: %s", rbOut)
+	}
+	combined := rbOut + "\n" + rbErr.Error()
+	for _, wantCmd := range []string{
+		"sudo systemctl stop ze.service",
+		"ze uninstall version " + selfUpdateRunningOld,
+		"sudo systemctl start ze.service",
+	} {
+		if !strings.Contains(combined, wantCmd) {
+			return fmt.Errorf("rollback refusal missing %q: %s", wantCmd, combined)
+		}
+	}
+
+	var tb textbuf.Buffer
+	return tb.Str("OK: selfupdate-installs-version-directory installed=").Str(selfUpdateSignedVersion).
+		Str(" launcher_version=ze ").Str(selfUpdateSignedVersion).Byte('\n').StdErr()
 }
 
 // selfUpdateUnsignedRefused proves AC-3, AC-13, and Story 2 end-to-end:

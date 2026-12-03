@@ -1,0 +1,28 @@
+# Test: versioned install launcher runs the latest installed release and switches automatically when a newer release arrives
+# QUESTION: when a scratch root holds usr/local/bin/ze (the real POSIX sh launcher)
+#   and one version directory 26.11.28, does invoking the launcher run 26.11.28;
+#   and after adding 26.12.03 beside it without moving or modifying 26.11.28,
+#   does invoking the launcher run 26.12.03 while leaving 26.11.28 intact?
+# WHY NOT A UNIT TEST: unit tests in internal/core/installlayout exercise the
+#   launcher from Go; this .ci test exercises the launcher end-to-end as a user
+#   invoking usr/local/bin/ze from a scratch install root through the runner.
+# VALIDATES: spec-release-build AC-32 and AC-35.
+# PREVENTS: the launcher failing to discover a newly added version directory or
+#   requiring a current symlink/marker file to switch to a newer release.
+
+option=timeout:value=60s
+option=env:var=ZE_VERSION:value=
+
+cmd=foreground:seq=1:exec=le test fixture ui/install-launcher setup . 26.11.28:exit=0
+
+cmd=foreground:seq=2:exec=./usr/local/bin/ze version before:exit=0
+expect=stdout:contains=ze 26.11.28 (ZE_VERSION=26.11.28) args=version before
+reject=stdout:contains=ze 26.12.03 (ZE_VERSION=26.12.03) args=version before
+
+cmd=foreground:seq=3:exec=le test fixture ui/install-launcher add-version . 26.12.03:exit=0
+
+cmd=foreground:seq=4:exec=./usr/local/bin/ze version after:exit=0
+expect=stdout:contains=ze 26.12.03 (ZE_VERSION=26.12.03) args=version after
+reject=stdout:contains=ze 26.11.28 (ZE_VERSION=26.11.28) args=version after
+
+expect=file:path=usr/local/lib/ze/26.11.28/ze:contains=26.11.28

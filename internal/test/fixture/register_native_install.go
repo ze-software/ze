@@ -62,8 +62,18 @@ func nativeInstallLifecycle(ctx context.Context, args []string) (lifecycleErr er
 	if err := os.Mkdir(runtimeDir, 0o700); err != nil {
 		return err
 	}
+	zeSource, err := uiZEBinary()
+	if err != nil {
+		return err
+	}
+	if resolved, rErr := filepath.EvalSymlinks(zeSource); rErr == nil {
+		zeSource = resolved
+	}
+	if err := stageLauncherAndRealVersions(prefix, zeSource, []string{pkgManagedRelease}); err != nil {
+		return err
+	}
 	input := "native-admin\nnative-test-secret\n127.0.0.1\n" + args[0] + "\nnative-edge\n"
-	installed := nativeInstallCommand(ctx, started, nil, input, "ze", "install", "--prefix", prefix, "--no-service")
+	installed := nativeInstallCommand(ctx, started, nil, input, binary, "install", "--prefix", prefix, "--no-service")
 	if installed.code != 0 {
 		return fmt.Errorf("native install failed: %s%s", installed.stdout, installed.stderr)
 	}
@@ -78,7 +88,7 @@ func nativeInstallLifecycle(ctx context.Context, args []string) (lifecycleErr er
 	if err := nativeInstalledLogin(ctx, started, binary, remote); err != nil {
 		return err
 	}
-	reinstalled := nativeInstallCommand(ctx, started, nil, "", "ze", "install", "--prefix", prefix, "--no-service")
+	reinstalled := nativeInstallCommand(ctx, started, nil, "", binary, "install", "--prefix", prefix, "--no-service")
 	if reinstalled.code != 0 {
 		return fmt.Errorf("reinstall without bootstrap input failed: %s%s", reinstalled.stdout, reinstalled.stderr)
 	}
@@ -92,21 +102,24 @@ func nativeInstallLifecycle(ctx context.Context, args []string) (lifecycleErr er
 	if err := nativeInstalledLogin(ctx, started, binary, remote); err != nil {
 		return err
 	}
-	removed := nativeInstallCommand(ctx, started, nil, "", "ze", "uninstall", "--prefix", prefix, "--no-service", "--yes")
+	removed := nativeInstallCommand(ctx, started, nil, "", binary, "uninstall", "all", "--prefix", prefix, "--no-service", "--yes")
 	if removed.code != 0 {
-		return fmt.Errorf("native uninstall failed: %s%s", removed.stdout, removed.stderr)
+		return fmt.Errorf("native uninstall all failed: %s%s", removed.stdout, removed.stderr)
 	}
 	_, err = os.Stat(binary)
 	if err == nil {
-		return errors.New("uninstall did not remove installed binary")
+		return errors.New("uninstall all did not remove installed launcher")
 	}
 	if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("uninstall did not remove installed binary: %w", err)
+		return fmt.Errorf("uninstall all did not remove installed launcher: %w", err)
 	}
 	if _, err := os.Stat(filepath.Join(configDir, "database")); err != nil {
-		return fmt.Errorf("ordinary uninstall removed state: %w", err)
+		return fmt.Errorf("ordinary uninstall all removed state: %w", err)
 	}
-	purged := nativeInstallCommand(ctx, started, nil, "", "ze", "uninstall", "--prefix", prefix, "--no-service", "--yes", "--purge")
+	if err := stageLauncherAndRealVersions(prefix, zeSource, []string{pkgManagedRelease}); err != nil {
+		return err
+	}
+	purged := nativeInstallCommand(ctx, started, nil, "", binary, "uninstall", "all", "--prefix", prefix, "--no-service", "--yes", "--purge")
 	if purged.code != 0 {
 		return fmt.Errorf("explicit purge failed: %s%s", purged.stdout, purged.stderr)
 	}
@@ -165,9 +178,9 @@ func nativeInstalledLogin(ctx context.Context, started time.Time, binary string,
 		return nativeLoginFailure(&output, last, err)
 	}
 	prefix := filepath.Dir(filepath.Dir(binary))
-	busy := nativeInstallCommand(ctx, started, nil, "", "ze", "uninstall", "--prefix", prefix, "--no-service", "--yes")
+	busy := nativeInstallCommand(ctx, started, nil, "", binary, "uninstall", "all", "--prefix", prefix, "--no-service", "--yes")
 	if busy.code == 0 {
-		return errors.New("uninstall removed a live unmanaged daemon")
+		return errors.New("uninstall all removed a live unmanaged daemon")
 	}
 	if _, err := os.Stat(binary); err != nil {
 		return fmt.Errorf("busy refusal removed installed binary: %w", err)
