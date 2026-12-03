@@ -2,8 +2,8 @@
   "note": "Independent source rejudgment 2026-11-25 against RFC 7950 Section 8.1 (rfc/full/rfc7950.txt): \"The running configuration datastore MUST always be valid.\" Verified all five tagged units after e0d8562d69, 2210546edb, 1f82b2727d, and the repair to cmd/ze/hub/rfc7950_web_commit_validation_test.go: rfc7950_datastore_test.go uses validRunningConfig with backend kernel (matching ze-iface-conf.yang) and bus/endpoint/p1 internal (matching ze-plugin-conf.yang ze:validate \"internal-plugin-name\"); rfc7950_reload_validation_test.go drives diskConfigLoaders and doReload with bus/endpoint/p1 internal and verifies ErrCustomValidation naming no-such-plugin-here while the reactor retains reload-valid-host; TestRFC7950WebCommitRefusesAConstraintViolation now targets bus/endpoint/p1 internal (previously retired plugin/internal/p1 use), so SetValue passes YANG string typing and CommitNow refuses via validateTransition/ValidateContent leaving the config file byte-identical. Residual unchanged: SSH session editor pre-commit and gNMI/API configValidationHook routes are not driven by a tagged unit. Verdict: enforced. Source rejudgment only; no test or gate executed.",
   "requirement_sha": "ac895bc9c1082f2f",
   "tests": {
-    "cmd/ze/hub/rfc7950_reload_validation_test.go::TestRFC7950ReloadInstallsAValidConfig": "68218f22c3a3aa2b",
-    "cmd/ze/hub/rfc7950_reload_validation_test.go::TestRFC7950ReloadRefusesAConstraintViolation": "68218f22c3a3aa2b",
+    "cmd/ze/hub/rfc7950_reload_validation_test.go::TestRFC7950ReloadInstallsAValidConfig": "c33b595396989765",
+    "cmd/ze/hub/rfc7950_reload_validation_test.go::TestRFC7950ReloadRefusesAConstraintViolation": "c33b595396989765",
     "cmd/ze/hub/rfc7950_web_commit_validation_test.go::TestRFC7950WebCommitRefusesAConstraintViolation": "5de0d20da5c1602c",
     "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreAcceptsAValidConfig": "b2af7db5141d35cf",
     "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreRefusesAViolationAfterParse": "b2af7db5141d35cf"

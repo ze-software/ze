@@ -26,29 +26,35 @@ const (
 	localCAKeyFile  = "ca-key.pem"
 )
 
-func inspectLocalCADirectory(path string) (root *Root, retErr error) {
+func inspectLocalCADirectory(path string) (root *Root, present bool, retErr error) {
 	directory, err := zefs.OpenDirectory(path, false)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, inspectMissingLocalCADirectory(path, err)
+		if err := inspectMissingLocalCADirectory(path, err); err != nil {
+			return nil, false, err
+		}
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, localCADirectoryError(path, err)
+		return nil, false, localCADirectoryError(path, err)
 	}
 	defer func() { retErr = errors.Join(retErr, directory.Close()) }()
 	if err := validateLocalCANode(directory, unix.S_IFDIR); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err := lockLocalCADirectory(directory, unix.LOCK_SH); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	root, err = readLocalCADirectory(directory)
+	root, present, err = readLocalCADirectory(directory)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if root != nil {
-		return root, nil
+	if present {
+		return root, true, nil
 	}
-	return nil, checkLocalCAGenerationAccess(directory)
+	if err := checkLocalCAGenerationAccess(directory); err != nil {
+		return nil, false, err
+	}
+	return nil, false, nil
 }
 
 // The walker names the existing parent of the first missing component. Pin
@@ -89,11 +95,11 @@ func activateLocalCADirectory(path string) (root *Root, retErr error) {
 	if err := lockLocalCADirectory(directory, unix.LOCK_EX); err != nil {
 		return nil, err
 	}
-	root, err = readLocalCADirectory(directory)
+	root, present, err := readLocalCADirectory(directory)
 	if err != nil {
 		return nil, err
 	}
-	if root != nil {
+	if present {
 		return root, nil
 	}
 	if err := checkLocalCAGenerationAccess(directory); err != nil {
@@ -146,29 +152,39 @@ func lockLocalCADirectory(directory *os.File, mode int) error {
 	return nil
 }
 
-func readLocalCADirectory(directory *os.File) (*Root, error) {
+// readLocalCADirectory reports presence only for a complete, verified pair.
+// When both files are absent it returns no root and no error.
+func readLocalCADirectory(directory *os.File) (root *Root, present bool, err error) {
 	pair, err := readLocalCAPair(func(name string) ([]byte, error) {
 		return readLocalCAFile(directory, filepath.Base(name))
 	}, filepath.Join(directory.Name(), localCACertFile), filepath.Join(directory.Name(), localCAKeyFile), false)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if pair.absent {
-		return nil, nil // refuse-by-default: guards Activate -- only both absent names permit first creation
+		return nil, false, nil
 	}
 	cert, certRest := decodeLocalCAPEM(pair.cert)
 	key, keyRest := decodeLocalCAPEM(pair.key)
 	if !expectedLocalCABlock(cert, certRest, pemBlockCertificate) {
-		return nil, localCADirectoryError(directory.Name(), fmt.Errorf("%s does not contain exactly one certificate PEM block", localCACertFile))
+		return nil, false, localCADirectoryError(directory.Name(), fmt.Errorf("%s does not contain exactly one certificate PEM block", localCACertFile))
 	}
 	if !expectedLocalCABlock(key, keyRest, pemBlockPrivateKey) {
-		return nil, localCADirectoryError(directory.Name(), fmt.Errorf("%s does not contain exactly one PKCS#8 private key PEM block", localCAKeyFile))
+		return nil, false, localCADirectoryError(directory.Name(), fmt.Errorf("%s does not contain exactly one PKCS#8 private key PEM block", localCAKeyFile))
 	}
-	root, err := parseRootBlocks(cert, key)
+	root, err = parseRootBlocks(cert, key)
 	if err != nil {
-		return nil, localCADirectoryError(directory.Name(), err)
+		return nil, false, localCADirectoryError(directory.Name(), err)
 	}
-	return explicitLocalCA(root)
+	root, err = explicitLocalCA(root)
+	if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+		return nil, false, opererr.Wrap(refusal.Unwrap(), refusal.Problem()+" at "+directory.Name(),
+			refusal.Why(), refusal.Fix())
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return root, true, nil
 }
 
 func readLocalCAFile(directory *os.File, name string) (data []byte, retErr error) {

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -91,8 +92,8 @@ func TestLocalCADirectoryInitialGenerationNeedsWriteAccess(t *testing.T) {
 	if err := os.Chmod(path, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	root, err := inspectLocalCADirectory(path)
-	if err != nil || root == nil {
+	root, present, err := inspectLocalCADirectory(path)
+	if err != nil || root == nil || !present {
 		t.Fatalf("complete pair requires generation access: %v", err)
 	}
 	if os.Geteuid() == 0 {
@@ -111,7 +112,7 @@ func TestLocalCADirectoryInitialGenerationNeedsWriteAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, target := range []string{path, filepath.Join(path, "missing", "nested")} {
-		if _, err := inspectLocalCADirectory(target); !errors.Is(err, fs.ErrPermission) {
+		if _, present, err := inspectLocalCADirectory(target); present || !errors.Is(err, fs.ErrPermission) {
 			t.Fatalf("read-only path %s was eligible for generation: %v", target, err)
 		}
 	}
@@ -207,6 +208,28 @@ func testPrivateLocalCADir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// VALIDATES: a profile error on a configured directory preserves both the
+// source name and its typed validity evidence for boot and doctor.
+func TestLocalCADirectoryProfileRefusalNamesSource(t *testing.T) {
+	path := testPrivateLocalCADir(t)
+	template := testLocalCATemplate()
+	template.NotAfter = template.NotBefore.Add(time.Minute)
+	cert, key := testLocalCAPair(t, template)
+	if err := os.WriteFile(filepath.Join(path, localCACertFile), cert, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, localCAKeyFile), key, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := testParseLocalCA(t, "location", path).Inspect(nil)
+	if _, ok := errors.AsType[*localCAValidityError](err); !ok {
+		t.Fatalf("directory error lost the CA validity reason: %v", err)
+	}
+	if strings.Count(err.Error(), path) != 1 {
+		t.Fatalf("directory error must name the source once: %v", err)
+	}
 }
 
 // VALIDATES: historical checks refuse a linked ancestor and any entry at a retired name.

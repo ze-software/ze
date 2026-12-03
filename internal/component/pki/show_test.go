@@ -44,10 +44,15 @@ func exportedRoot(t *testing.T, args []string) plugin.Map {
 
 func TestExportRootPrintsTheCertificateOnly(t *testing.T) {
 	store, _ := newRootStore(t)
+	previous := loadedRoot()
 	root, err := LoadOrGenerateRoot(store)
 	if err != nil {
 		t.Fatalf("LoadOrGenerateRoot: %v", err)
 	}
+	if loadedRoot() != previous {
+		t.Fatal("constructing an issuer changed the active export")
+	}
+	t.Cleanup(PublishLocalCARoot(root))
 
 	data := exportedRoot(t, nil)
 
@@ -159,9 +164,11 @@ func TestExportRootDiagnosesUnavailableSource(t *testing.T) {
 
 func TestExportRootRefusesAnUnexpectedArgument(t *testing.T) {
 	store, _ := newRootStore(t)
-	if _, err := LoadOrGenerateRoot(store); err != nil {
+	root, err := LoadOrGenerateRoot(store)
+	if err != nil {
 		t.Fatalf("LoadOrGenerateRoot: %v", err)
 	}
+	t.Cleanup(PublishLocalCARoot(root))
 
 	resp, err := handleShowPKILocalCAPEM(nil, commandtest.Args("garbage"))
 	if err != nil {

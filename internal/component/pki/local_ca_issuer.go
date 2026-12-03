@@ -7,7 +7,6 @@ import (
 	"crypto/x509"
 	"encoding/asn1"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -106,7 +105,19 @@ func (r *Root) verifyLocalCALeaf(der []byte, hosts []string, now time.Time) erro
 }
 
 func localCALeafError(err error) error {
-	return opererr.Wrap(fmt.Errorf("%w: %w", ErrLocalCAIssuer, err), "local CA leaf verification failed",
+	return opererr.Wrap(&localCALeafVerifierError{cause: err}, "local CA leaf verification failed",
 		"the issued certificate must verify against the CA for all listener names",
 		"configure pki local-ca with a CA that permits these listener names and TLS server authentication")
 }
+
+// localCALeafVerifierError carries errors derived only from public certificate
+// material and listener names. Doctor can reproduce that verifier's reason.
+type localCALeafVerifierError struct {
+	cause error
+}
+
+func (e *localCALeafVerifierError) Error() string { return e.cause.Error() }
+
+func (e *localCALeafVerifierError) Unwrap() error { return e.cause }
+
+func (e *localCALeafVerifierError) Is(target error) bool { return target == ErrLocalCAIssuer }

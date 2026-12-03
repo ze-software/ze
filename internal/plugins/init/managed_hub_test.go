@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/pki"
@@ -36,9 +37,9 @@ func hubRootPEM(t *testing.T) []byte {
 		t.Fatalf("create store: %v", err)
 	}
 	t.Cleanup(func() { store.Close() }) //nolint:errcheck // test cleanup
-	root, err := pki.LoadOrGenerateRoot(store)
+	root, err := pki.LoadOrGenerateRootFor(store, 48*time.Hour)
 	if err != nil {
-		t.Fatalf("LoadOrGenerateRoot: %v", err)
+		t.Fatalf("LoadOrGenerateRootFor: %v", err)
 	}
 	return root.CertificatePEM()
 }

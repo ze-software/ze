@@ -8,7 +8,7 @@
 | Release reason | A source change or recovery must preserve the trust anchor already distributed to plugins and managed clients. |
 | Scope | config |
 | Depends | - |
-| Phase | 4/4, stress checks passed and scenarios promoted. |
+| Phase | 4/4, scenarios promoted and independent review passed. |
 | Handoff | - |
 | Updated | 2026-12-03 |
 
@@ -591,17 +591,29 @@ ran from the main checkout.
 | Quality | Concurrent or interrupted publication preserves existing CA material. Operator messages identify the failing source and repair. |
 | Tests and style | Scoped tests cover real TLS, startup and recovery, and incomplete material. Changed Go follows Ze’s style guide. |
 
-## Review Gate
+## Deliverables Checklist
 
-### Round 1
+| Deliverable | Verification method |
+|-------------|---------------------|
+| Default ZeFS authority persists across working directories and explicit store import. Eligible storeless stdin generates a process-local issuer (AC-1, AC-2). | Run `./le test unit pkg path ./internal/component/pki/ run TestLocalCADefaultPersistsAcrossWorkingDirectories` and `./le test unit pkg path ./internal/component/pki/ run TestLocalCAStorelessStartUsesNewIssuer`. |
+| Configured location preserves an existing pair, creates a protected first pair, and gives source-specific readiness and repair diagnostics (AC-3, AC-4). | Run `./le test unit pkg path ./internal/component/pki/ run TestLocalCADirectory`, `./le test unit pkg path ./internal/component/pki/ run TestLocalCAPartialPublicationPreservesSurvivor`, and `./le test ui doctor-pki-ca-root-configured`. |
+| Both configuration formats and set metadata carry the selected source. Inline material round-trips as a secret, and plugin delivery keeps the daemon-only block private while retaining named PKI entries (AC-5, AC-6, AC-7). | Run `./le test unit pkg path ./internal/component/pki/ run TestInlineLocalCAConfigRoundTrip`, `./le test unit pkg path ./internal/component/pki/ run TestLocalCASubtreeDoesNotReachPluginSections`, `./le test unit pkg path ./internal/component/plugin/server/ run TestReloadProjectsDaemonOnlyConfigFromPluginPayloads`, `./le test unit pkg path ./internal/component/config/ run TestFirstPassKeepsPKISiblingAugment`, `./le test unit pkg path ./internal/component/config/yang/ run TestJoinFirstPassNested`, and `./le test bgp parse pki-local-ca-validation`. |
+| The accepted authority signs plugin and unnamed managed traffic, the named managed certificate keeps precedence, and unusable configured issuers fail before serving (AC-7, AC-11, AC-14). | Run `./le test bgp plugin pki-local-ca-boot`, `./le test managed managed-hub-ca-trust`, `./le test managed fleet-reload-certificate-rotated`, `./le test unit pkg path ./cmd/ze/hub/ run TestBootLocalCAOwnsPluginAndManagedTrust`, `./le test unit pkg path ./cmd/ze/hub/ run TestBootRejectsUnusableConfiguredLocalCA`, and `./le test unit pkg path ./internal/component/pki/ run TestConfiguredLocalCAIssuer`. |
+| First generation stops at a legacy loose CA path and a verified matching pair can recover the original trust (AC-8). | Run `./le test bgp plugin pki-local-ca-legacy-recovery` and `./le test unit pkg path ./internal/component/pki/ run TestLocalCALegacyUnsafeNames`. |
+| Automatic downgrade admits only compatible trust before promotion, and live reload preserves the boot declaration before environment publication (AC-9, AC-10, AC-11). | Run `./le test unit pkg path ./cmd/ze/hub/ run TestDowngrade`, `./le test unit pkg path ./cmd/ze/hub/ run TestNewerStampWithEmptyLocalCARefusesBeforeFork`, and `./le test unit pkg path ./cmd/ze/hub/ run TestReloadRefusesLocalCAChangeBeforeApply`. |
+| Doctor distinguishes source readiness, retained runtime state, and failed startup. Export carries only the accepted public certificate (AC-12). | Run `./le test ui doctor-pki-ca-root-configured`, `./le test ui doctor-without-store`, `./le test bgp plugin pki-ca-root-export`, `./le test unit pkg path ./internal/component/pki/ run TestDoctor`, and `./le test unit pkg path ./internal/component/pki/ run TestLocalCAStartupFailureRetainsDiagnostic`. |
+| The API boot fixture produces the expected warning without writing loose CA files into the checkout (AC-13). | Run `./le test unit pkg path ./cmd/ze/hub/ run '^TestAPIBootWarnsExactlyWhenNoUsersAndNoToken$'` and check the evidence on the owned `test-artifacts-land-in-the-repository-root.md` journal row. |
 
-| # | Severity | Finding | Location | Fixed by |
-|---|----------|---------|----------|----------|
+## Security Review Checklist
 
-### Round 2
-
-| # | Severity | Finding | Location | Fixed by |
-|---|----------|---------|----------|----------|
+| Check | What to look for |
+|-------|-----------------|
+| Declaration validation and bounded PEM input (AC-4, AC-6, AC-14) | `ParseLocalCASource` rejects contradictory selections and unsafe paths before activation. Check the directory and inline readers enforce the material limit and accept only the required PEM blocks and matching key. An invalid explicit declaration cannot activate a default issuer. |
+| Safe file traversal, ownership, and publication (AC-3, AC-4, AC-8, R-3) | Check that directory and PEM operations use pinned descriptors, refuse symlinks and unsafe owner, type, or mode, and serialize first creation. Publication preserves a surviving half and checks retired loose names without reading their contents. Review the concurrency, unsafe-file, and partial-publication tests. |
+| Inline key confinement (AC-5, AC-6, R-4) | Trace the daemon-only projection through startup, verify, apply, rollback, diff, restore, and plugin inspection. Check wildcard, ancestor, and exact-path views omit the bundle while named entries reach their readers. Verify display and diagnostic redaction, authorized `$9$` config round-trips, and certificate-only export on a synthetic key. |
+| Issuer suitability and independent TLS consumers (AC-7, AC-11, AC-14, R-1, R-5) | Check allowed signing usage, validity, critical extensions, listener name and TLS server-use checks, and prepared subject-DN comparison. Verify that a required plugin cannot start under substitute trust and that a valid named managed listener remains independent of the local CA. |
+| Trust continuity and publication order (AC-9, AC-10, AC-11, R-1, R-2) | Trace downgrade admission and reload candidate preparation before backup, promotion, environment publication, or plugin startup requiring a new issuer. Rejection preserves the running trust and state. Explicit whole-store restore still uses its existing restart and import path. |
+| Diagnostic caller authority (AC-12, A-2) | Check offline readiness reads under the caller's effective UID and reports inaccessible storage as such. On the daemon route, verify that doctor and validation use the retained boot result and give alternate sources an unverified host verdict without opening their directories. |
 
 ## Disposition
 
@@ -655,3 +667,249 @@ source is valid, and with the CA dependency before Stage 1.
 **Question raised at the checkpoint.** If the active config selects root A and a compatible
 downgrade rollback selects root B after a plugin received root A, when may Ze
 accept that rollback and change the trust anchor?
+
+## Implementation Summary
+
+### What Was Implemented
+
+- The compiled first pass reads `pki local-ca` before external schema discovery. The full parse keeps ownership of validation and persistence. Plugin delivery uses the registered view that omits the signing subtree.
+- Startup inspects and activates the selected CA once. The external plugin acceptor, unnamed managed listeners and public CA export use the retained issuer. The default stays in the owned ZeFS store, with the existing storeless stdin path.
+- The protected directory reader classifies both halves before publication. Automatic first generation checks historical loose paths. An incomplete pair retains its surviving material.
+- Downgrade admission compares public certificates before backup and promotion. A live config change compares its declaration with the accepted startup source before applying settings.
+- Offline doctor checks the selected source as the caller. Runtime doctor and export answer from the accepted startup result.
+
+### Bugs Found/Fixed
+
+- `TestAPIBootWarnsExactlyWhenNoUsersAndNoToken` checks the boot warning and the absence of loose CA output from an isolated working directory. The 2026-09-03 journal row records its scoped pass.
+- `TestReloadProjectsDaemonOnlyConfigFromPluginPayloads` checks the actual apply and compensation inputs for signing material and the canonical inputs for preservation.
+- `TestDowngradeHistoryExhaustionReportsRecoveryChoice` checks that unusable history reports the recovery instruction through actual startup and leaves the managed config callback alone.
+- `TestLocalCADirectoryProfileRefusalNamesSource` and `TestLocalCALeafFailureReportsVerificationReason` check that the source and failed listener verification survive the error boundaries.
+- `TestLocalCAInlineNoticeOnlyOnAcceptedActivation` checks that the signing-key notice is visible with default logging and carries no PEM data.
+
+### Documentation Updates
+
+- `776822ac13` describes the scoped first pass in `docs/architecture/config/syntax.md`. `eae826bf9d` describes the provider and transaction views in `docs/architecture/config/transaction-protocol.md`, `docs/architecture/config/yang-config-design.md` and `docs/architecture/api/process-protocol.md`.
+- `abd057761f` documents source selection and publication in `docs/architecture/pki/pki-store.md` and the configured issuer's subject and validity in `standards/rfc/short/rfc5280.md`.
+- `8c3c0b6a04` documents startup and downgrade admission, reload refusal, CA export, listener selection, operator recovery and doctor reporting. The operator entry points are in `docs/guide/configuration.md` and `docs/guide/command-reference.md`. `6e19181b80` documents the absent-store doctor's warning.
+- Closure documents the default inline activation warning, updates the owning PKI and ZeFS anchors and the local CA row in `docs/guide/status.md`, and refreshes the source declaration's Doc review. The derived `docs/features.md` has no tracked copy.
+- `le doc check all` reported 35 drift issues in the shared checkout. Its output named no changed CA guide or architecture page as an issue. `le spec citation check` exited 0 with the citer changes in place.
+
+### Deviations from Plan
+
+- The planned `TestStartLocalCALegacyRecovery` is the functional case `test/plugin/pki-local-ca-legacy-recovery.ci`. It checks the direct process refusal, the untouched paths, the offline diagnostic and the original public certificate after recovery.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | The transaction test read the mock's configured input to assert that the accepted tree had been applied. | The mock records the accepted tree in its `SetConfigTree` and `ApplyConfigDiff` calls. | The transaction assertion saw the original tree after apply. | Read the actual calls during apply and compensation. |
+| approach | The publication fixture used a temporary directory whose permissions vary by host. | The directory reader accepts only owner-controlled material. | The fixture refused before reaching partial-pair publication. | Create a private directory in the fixture and keep the unsafe-permissions check separate. |
+| approach | The first SIGHUP fixture expected a config-sourced process value to change after a second load. | `ApplyEnvConfig` keeps a populated process value. The runner owns the PID marker used to send the signal. | The fixture reached both SIGHUP requests and the accepted request left the existing value in effect. | Leave the sentinel unset at boot. Assert that the refused request leaves it unset and the accepted request supplies the value. Keep the test daemon's normal shutdown path. |
+| approach | The first inline scenario used a launcher built before the fixture acquired its PKI projection probe. | The executable must contain the probe for the external plugin to start and configure. | The daemon timed out waiting for the inline fixture to become ready. | Rebuild the task launcher, then verify the fixture's named public CA and the absence of the daemon-only block. |
+
+## Implementation Audit
+
+### Requirements from Task
+
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Select an explicit directory or inline bundle, with persistent and ephemeral defaults. | Done | `internal/component/pki/local_ca_config.go` `ParseLocalCASource`, `internal/component/pki/local_ca_source.go` `LocalCASource.Inspect` and `LocalCAInspection.Activate` | Parsing and readiness inspection leave the source unchanged. |
+| Select one authority before external discovery and retain it for managed TLS and export. | Done | `cmd/ze/hub/main.go` `runYANGConfig`, `internal/component/plugin/server/managed_serve.go` `managedCertificate`, `internal/component/pki/show.go` `handleShowPKILocalCAPEM` | Receipt of the certificate by the external child precedes its Stage 1 request. |
+| Preserve trust when source selection fails or the daemon considers downgrade history. | Done | `cmd/ze/hub/local_ca.go` `recoverBootConfig` and `inspectRecoveryLocalCA`, `internal/component/config/stamp.go` `RecoverConfig` | Candidate admission precedes backup and promotion. |
+
+### Acceptance Criteria
+
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestLocalCADefaultPersistsAcrossWorkingDirectories` and `managed-hub-ca-trust.ci` | Verifies reopen and import against original DER, absence of loose files and successful TLS after restart. |
+| AC-2 | Done | `TestLocalCAStorelessStartUsesNewIssuer` and `pki-ca-root-export.ci` | Independent storeless activations produce distinct process-lifetime issuers. The functional scenario reaches export from a daemon started on stdin. |
+| AC-3 | Done | `TestLocalCADirectoryLifecycle` and `pki-local-ca-boot.ci` | Concurrent activation yields one pair with owner-only modes. Both listener handshakes verify on each start. |
+| AC-4 | Done | `TestLocalCAPartialPublicationPreservesSurvivor`, `TestLocalCADirectoryRejectsUnsafeFiles` and `doctor-pki-ca-root-configured.ci` | Preserves the survivor and names the exact file to restore. Validates the same path locally. |
+| AC-5 | Done | `TestInlineLocalCAConfigRoundTrip`, `TestLocalCASubtreeDoesNotReachPluginSections`, `TestReloadProjectsDaemonOnlyConfigFromPluginPayloads` and `pki-local-ca-inline.ci` | Checks masking and exact persistence, named entries, wildcard and ancestor views, exact-path omission, and no signing value in operation snapshots. The running daemon supplies real TLS and omits signing material from the external plugin configuration. |
+| AC-6 | Done | `TestLocalCAExplicitSourceRequired`, `TestLocalCAValidationAgreesAcrossEntryPoints` and `pki-local-ca-validation.ci` | Required type, mutual exclusion and invalid material preserve source refusal and redact the input. |
+| AC-7 | Done | `pki-local-ca-boot.ci`, `TestBootLocalCAOwnsPluginAndManagedTrust`, `TestManagedCertificateRepairMergesCandidate` and `TestJoinFirstPassNestedRefusesChange` | Verifies real TLS with the chosen root, external schema admission, and a named certificate bound during a local CA failure. |
+| AC-8 | Done | `pki-local-ca-legacy-recovery.ci`, `TestLocalCALegacyUnsafeNames`, `TestLocalCASelectedSourceLifecycle` and `TestLocalCAStorelessStartUsesNewIssuer` | Checks name-only generation refusal, restoration of the known pair, and valid selected CA reuse. |
+| AC-9 | Done | `TestDowngradeSkipsDifferentLocalCA` and `TestStartEvolvesARecoveredRollback` | Promotes the same-DER candidate and applies its environment. The boot producer sends the accepted selection to doctor and reload and retains the existing early issuer. |
+| AC-10 | Done | `TestDowngradeCARejectionLeavesBootInputsUntouched`, `TestDowngradeHistoryExhaustionReportsRecoveryChoice` and `TestNewerStampWithEmptyLocalCARefusesBeforeFork` | Checks candidate, original pair and early-generation refusals, and allows generation after same-destination admission. |
+| AC-11 | Done | `pki-local-ca-reload.ci`, `TestReloadRefusesLocalCAChangeBeforeApply`, `TestManagedColdStartWithBrokenAuthority`, `TestManagedCertificateRepairMergesCandidate` and `TestBootRejectsUnusableConfiguredLocalCA` | Checks reload guard, named listener preservation, unavailable unnamed listener, and required plugin refusal. |
+| AC-12 | Done | `doctor-pki-ca-root-configured.ci`, `TestDoctorClassifiesInactiveAndExpiredLocalCA` and `TestLocalCAStartupFailureRetainsDiagnostic` | Checks offline UID and repair, retained runtime readiness and refusal, and no host readiness verdict for an alternate source. |
+| AC-13 | Done | `TestAPIBootWarnsExactlyWhenNoUsersAndNoToken` and `pki-local-ca-legacy-recovery.ci` | Checks the expected warning and both absent loose paths. The owned journal row records the result. |
+| AC-14 | Done | `TestConfiguredLocalCAIssuerProfile`, `TestConfiguredLocalCAIssuerName`, `TestInlineLocalCAConfigRoundTrip` and `TestBootRejectsUnusableConfiguredLocalCA` | Checks signing usage, validity, extensions and TLS certificate constraints. The real handshake verifies an issuer with a distinct full DN. |
+
+### Tests from TDD Plan
+
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| PKI source, publication and profile | Done | `internal/component/pki/local_ca_test.go`, `internal/component/pki/local_ca_directory_test.go` | All three named TDD tests exist. Separate table cases cover directory modes, malformed source input, default persistence and inline formats. |
+| First-pass and validation agreement | Done | `internal/component/config/first_pass_test.go`, `internal/component/config/yang/join_first_pass_test.go`, `internal/component/pki/doctor_test.go` | Both named tests exist. Projection and real CLI tests cover the complementary configuration paths. |
+| Recovery and reload | Done | `cmd/ze/hub/local_ca_test.go` | All three named TDD tests exist. The test for exhausted history reaches the actual startup error boundary. |
+| Legacy boot recovery | Changed | `test/plugin/pki-local-ca-legacy-recovery.ci` | Replaces the planned Go test name with an executable startup and repair scenario. |
+| Other functional paths | Done | `test/plugin/pki-local-ca-boot.ci`, `test/parse/pki-local-ca-validation.ci`, `test/ui/doctor-pki-ca-root-configured.ci` | These cover the listener trust chain, safe validation error and separation of offline readiness from active state. Closure added live inline trust and SIGHUP cases to check the default notice, key confinement and unchanged running state after refusal. |
+
+### Files from Plan
+
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/pki`, `internal/component/config` | Done | Source validation, inspection, compiled projection, secret view, recovery and doctor. |
+| `internal/component/plugin/manager`, `internal/component/plugin/server`, `cmd/ze/hub` | Done | Issuer inputs, early TLS, restricted plugin operations, failure record and live selection guard. |
+| `internal/component/plugin/doctor/check_lifecycle_local.go` | Done | The existing last-stop reader renders the new dependency refusal written for offline doctor. |
+| `test/plugin`, `test/parse`, `test/ui`, `test/reload`, `internal/test/fixture/pki_local_ca_tls.go` | Done | Public boot, validation, doctor and reload scenarios and the TLS probe they drive. |
+
+### Audit Summary
+
+- **Total items:** 26 grouped entries.
+- **Done:** 25.
+- **Partial:** 0.
+- **Skipped:** 0.
+- **Changed:** 1 test moved to the functional runner.
+
+## Goal Validation
+
+| Goal | Evidence type | Concrete evidence |
+|------|---------------|-------------------|
+| Select an explicit local CA and keep the default storage and stdin behavior. | Functional and scoped PKI tests | `pki-local-ca-boot.ci` starts twice and compares the certificates. `pki-local-ca-inline.ci` checks both set formats then starts from brace form. `TestLocalCADefaultPersistsAcrossWorkingDirectories` checks reopen and import, and `TestLocalCAStorelessStartUsesNewIssuer` checks separate ephemeral roots. |
+| Use the same CA across external plugin startup, unnamed managed TLS and export. | Functional TLS | `pki-local-ca-boot.ci` verifies both listeners against the exported CA using a TLS 1.3 client. The external schema is active and the public root survives restart. |
+| Protect existing trust through refusal and recovery. | Functional refusal and scoped recovery tests | `pki-local-ca-legacy-recovery.ci` proves no fork or CA write on refusal, then compares the export with the surviving certificate after repair. `pki-local-ca-reload.ci` compares running configuration, environment and CA after both SIGHUP outcomes. `TestDowngradeSkipsDifferentLocalCA` checks same-DER admission. `TestDowngradeCARejectionLeavesBootInputsUntouched` compares the active file, history and surviving CA. |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None | | |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/fixit-ca-root-location-01a23c1a-11f3-7b00-bf6c-c0f36991f677.md` |
+| `./le spec review check` | CLEAN. The native check matched the content hash and mode for all 90 reviewable files. |
+| Rounds | 5. The final round had 0 BLOCKER and 0 ISSUE. |
+| Reviewer lenses used | Entry points and test proof, trust and secret boundaries, source safety and design alignment. |
+
+### Findings fixed
+
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | ISSUE | Exhausted history without a parsed candidate fell through to ordinary config refusal and could invoke the managed cache callback. | `cmd/ze/hub/local_ca.go` `recoverBootConfig` | Return a typed recovery refusal with the operator's recovery choices. Exercise the actual startup path with empty and schema-invalid history and the ordinary refusal control. |
+| 2 | ISSUE | Inline source activation omitted the single recoverability notice. Logging the first repair at Info still hid it at the default log level. | `internal/component/pki/local_ca_observation.go` `PublishLocalCAObservation` | Report once at Warn after selecting the usable inline authority. Verify under default logging. |
+| 3 | ISSUE | A directory profile refusal omitted the source path, and doctor lost the public leaf-verification cause from typed errors. | `internal/component/pki/local_ca_directory_unix.go` `readLocalCADirectory`, `internal/component/pki/doctor.go` `localCAFailure` | Keep the directory profile's type and source. Copy the typed public verifier cause into the diagnostic. |
+| 4 | ISSUE | The old daemon CA constructor exports were reachable only from tests and published before selection. Absence was implicit in two pair readers. | `internal/component/pki/ca.go` and `internal/component/pki/local_ca_source.go` | Keep the daemon constructors private and publish only through the retained root. Distinguish pair absence explicitly from read and validation failures. Preserve the appliance entry point and existing tagged assertion. |
+| 5 | ISSUE | The guide and storage anchors still described only the retired constructor, and the feature's Doc review dated from before the change. | `docs/guide/status.md`, `docs/architecture/zefs-format.md`, `docs/architecture/pki/pki-store.md`, `features/pki-certificate-store.md` | Point the guides and architecture to current producers and verify the canonical feature declaration through the native feature report. |
+| 6 | BLOCKER | The tests did not exercise a real inline daemon start with the default notice and a consuming external plugin. | `cmd/ze/hub/main.go` `runYANGConfig` and `internal/component/config/plugin_verify.go` `BuildPluginConfigSections` | `test/plugin/pki-local-ca-inline.ci` checks both TLS listeners, the external plugin's named CA and omission of the signing block, the masked running config, and one startup notice. |
+| 7 | BLOCKER | The reload unit called the loader directly, leaving the real SIGHUP refusal and retained runtime state untested. | `cmd/ze/hub/main_reload.go` `handleSIGHUPReload` and `parseReloadConfigText` | `test/reload/pki-local-ca-reload.ci` checks completed failed and applied signal reloads through the live daemon. |
+| 8 | ISSUE | Recovery used a pair of nils for a startup that never attempts recovery. Lint also found a context-free TLS test dial, a string conversion for byte comparison and a fixture parameter every caller passed as nil. | `cmd/ze/hub/local_ca.go` `recoverBootConfig` and `cmd/ze/hub/local_ca_test.go` | Keep recovery eligibility at `runYANGConfig`, and use direct byte comparison, a context-aware TLS dial and the actual fixture inputs. The tagged reload test bodies retain their assertions. |
+| 9 | ISSUE | Commit preflight refused both reuse branches because each tested the negation of an absence flag before returning its root. | `internal/component/pki/ca.go` `loadOrGenerateStoredLocalCA` and `internal/component/pki/local_ca_directory_unix.go` `activateLocalCADirectory` | Return positive presence only for a complete, verified pair and check it after the error. Both absent names still permit guarded first generation. Partial and unreadable pairs still refuse it. |
+
+## Pre-Commit Verification
+
+The closure draft and stress runs used the current main checkout for all CA
+files. To isolate the concurrent reactor edits, they substituted the corresponding
+`ab179d630c` content of `peer.go`, `peer_forward_facts.go`,
+`peer_static_wire.go`, `policy_final_kinds.go` and `reactor_readvertise_test.go`
+under `internal/component/bgp/reactor/`, and excluded the untracked
+`reactor_readvertise.go` in that directory. The five substituted file hashes
+matched that commit. The overlay left the working files in place.
+
+Both closure functional drafts passed and each produced 80 named PASS results
+under `any-failure iterations 80 parallel 4 burners 2`. The stress runner
+reported no reproduction. The promoted files retained the tested SHA-256 values:
+
+- `test/plugin/pki-local-ca-inline.ci` `cf7163c97f80d30ad4693b5c0a9dd558be5123ba14cf82c486e17f6d286508a3`
+- `test/reload/pki-local-ca-reload.ci` `0c5dd9c36eecb7a98b52adb012a4dfdeaf13e48847e24db5378335de6db66352`
+
+The promoted cases passed in the normal working tree with no Go overlay.
+`pki-local-ca-inline` passed as plugin test 1006. `pki-local-ca-reload`
+passed as reload test 111.
+
+The final named unit run passed in `cmd/ze`, `cmd/ze/hub`,
+`internal/appliance` and `internal/test/fixture` with no Go overlay.
+It included downgrade exhaustion and trust continuity, the reload guard,
+both tagged RFC 7950 reload cases, and the affected boot, managed and
+appliance fixtures. The prior scoped run passed in PKI, SDK, managed client,
+plugin, IPC and init. That run included the default notice, both default
+source paths, certificate-only export and the TLS client trust controls.
+The named hub run passed again after moving recovery eligibility to the
+caller and simplifying the reload test fixture. Both tagged reload cases ran.
+
+The repository and test-relaxation scans reported no findings in the CA change.
+The broader hub sweep reported missing runc symbols, an unavailable Darwin
+interface backend, and the non-Linux `writeResolvFile` stub. The scoped package
+and functional evidence covers the CA paths.
+The final scoped hub lint removed all five CA findings. It still reported
+22 unrelated issues in each of the host, Linux integration, capability and
+appliance passes, and 21 in compile-out.
+After the pair readers switched to positive presence, the named PKI,
+appliance and hub tests passed. The PKI lint reported zero findings for
+host and Linux integration. `le arch refuse-by-default check` inspected 79
+Go files and refused none.
+
+`le rfc update` regenerated the local RFC indexes from 236 shards.
+`le rfc check` exited 1 on corpus findings outside the CA changes. It
+reported no fault for RFC7950-8.1-2 or any RFC 5280 row. The two stale
+RFC 7950 audit verdicts concern `sectionErrors` in the CLI validator and
+`compileFiles` and `CheckDaemonYANGInputs` in the glue tool.
+
+### Files Exist
+
+| File | Exists | Evidence |
+|------|--------|----------|
+| `cmd/ze/hub/local_ca.go`, `cmd/ze/hub/local_ca_test.go` | Yes | `ls -l` showed 7,407 and 15,261 bytes. |
+| `internal/component/config/plugin_config_view.go`, `internal/component/config/target_validators.go` | Yes | `ls -l` showed 3,823 and 2,575 bytes. |
+| `internal/component/pki/local_ca_config.go`, `local_ca_source.go`, `local_ca_issuer.go`, `local_ca_validation.go`, `local_ca_observation.go` under the same package | Yes | `ls -l` found all five source, verifier and observation files. |
+| `internal/component/pki/local_ca_directory_unix.go`, `local_ca_directory_other.go`, `local_ca_legacy_unix.go` under the same package | Yes | `ls -l` found the Unix reader and writer, the unsupported-platform stub and the legacy name guard. |
+| `internal/component/pki/register_local_ca_validation.go`, `register_local_ca_projection.go` under the same package | Yes | `ls -l` showed the two registrations at 537 and 358 bytes. |
+| `internal/component/pki/local_ca_test.go`, `local_ca_directory_test.go`, `local_ca_projection_test.go` under the same package | Yes | `ls -l` found the source, publication and plugin tests. |
+| `internal/component/plugin/server/reload_plugin_projection_test.go`, `internal/test/fixture/pki_local_ca_tls.go` | Yes | `ls -l` showed 3,607 and 3,510 bytes. |
+| `test/parse/pki-local-ca-validation.ci`, `test/plugin/pki-local-ca-boot.ci`, `test/plugin/pki-local-ca-legacy-recovery.ci`, `test/ui/doctor-pki-ca-root-configured.ci` | Yes | `ls -l` showed 2,312, 2,814, 3,579 and 3,825 bytes. |
+| `test/plugin/pki-local-ca-inline.ci`, `test/reload/pki-local-ca-reload.ci` | Yes | `ls -l` showed 5,115 and 4,407 bytes. Both SHA-256 values match the stress inputs. |
+
+### AC Verified
+
+| AC ID | Claim | Fresh evidence |
+|-------|-------|----------------|
+| AC-1 | The stored pair survives a working-directory change and import. | The source reads `zefs.KeyCACert` and `zefs.KeyCAKey` through the borrowed store. `TestLocalCADefaultPersistsAcrossWorkingDirectories` compares DER and completes a TLS handshake after reopening and importing. |
+| AC-2 | Storeless stdin uses a distinct ephemeral issuer per start. | `run` refuses storage errors except `ErrNoStore` on stdin. The ephemeral branch of `LocalCAInspection.Activate` logs the changed lifetime and `TestLocalCAStorelessStartUsesNewIssuer` compares successive DER values. |
+| AC-3 | Directory startup safely creates and reuses the pair. | `activateLocalCADirectory` holds the exclusive directory lock, stages and syncs each file and publishes with `zefs.RenameNoReplace`. The live boot scenario compares both exports. |
+| AC-4 | Read failures preserve material and explain the remedy. | `readLocalCAPair` checks both read outcomes before classifying absence. `doctor-pki-ca-root-configured.ci` compares the surviving file and proves local validation names the missing key. |
+| AC-5 | Inline signing material stays out of plugin delivery and display. | `ExtractConfigSubtree` and `DiffConfigViews` omit the registered subtree. `operationPlan.decomposeRoots` reaches that extractor through `marshalOperationRoot`. The inline boot case checks the external plugin callback and the masked running config. The transaction case covers verify, apply, operation and compensation views. |
+| AC-6 | A malformed explicit source is refused. | `validateLocalCASource` registers as an unscoped tree validator. `loadConfig` refuses it at startup and the parse scenario checks three malformed forms with a redaction sentinel. |
+| AC-7 | The selected issuer supplies external and managed TLS. | `startChildCmd` passes the acceptor's public PEM. `managedCertificate` resolves a named certificate first or calls `NewServingLeaf` with the injected authority. The boot case asserts a working external schema before checking both TLS sockets. |
+| AC-8 | Retired names stop first generation without mutation. | `CheckLegacyLocalCA` reads historical names with `Fstatat` and no-follow flags. The legacy scenario checks the refused child exits before the configured directory or plugin marker exists. |
+| AC-9 | A historical file can change the source path while preserving the CA. | `inspectRecoveryLocalCA` compares DER and `RecoverConfig` writes the backup only after admission. The accepted `recovered.source` feeds `PublishLocalCAObservation` and `diskConfigLoaders`. |
+| AC-10 | Exhausted history and early empty trust refuse. | `localCAForEarlyPlugins` rejects the newer-stamped empty pair before `PrepareDeclaredTransport`. `TestDowngradeHistoryExhaustionReportsRecoveryChoice` checks file, history, environment, callback and last-stop against the real startup path. |
+| AC-11 | Live source changes are refused before settings change. | `parseReloadConfigText` calls `refuseLocalCAReload` before `LoadReloadConfig`. The live reload case verifies the failed SIGHUP leaves the sentinel unset and the accepted same-source SIGHUP applies it. Both return the original root. |
+| AC-12 | Online doctor uses boot evidence. | `checkCARoot` returns before host inspection when the daemon has an observation. The UI scenario moves the accepted key away, then checks SSH doctor still shows the active source and marks a different directory unverified. |
+| AC-13 | API startup warning remains and the fixture produces no loose CA. | `TestAPIBootWarnsExactlyWhenNoUsersAndNoToken` changes to a temporary working directory and checks the expected warning and both old paths. |
+| AC-14 | The authority and each explicit TLS leaf meet their profiles. | `checkLocalCAProfile` guards signing eligibility. `Root.verifyLocalCALeaf` verifies server use and host identities. The profile, same-DN and extra-DN tests exercise both refusal and verified TLS. |
+
+### Wiring Verified
+
+| Entry point | Functional or wiring test | Verified |
+|-------------|---------------------------|----------|
+| `ze start` with configured issuer | `test/plugin/pki-local-ca-boot.ci`, `test/plugin/pki-local-ca-legacy-recovery.ci` and `TestBootRejectsUnusableConfiguredLocalCA` | The named scenarios start real daemons, verify external config and compare the installed public issuer. The unit checks that an unusable early issuer cannot start the transport. |
+| First pass and full parse | `test/parse/pki-local-ca-validation.ci` and `TestFirstPassKeepsPKISiblingAugment` | The CLI check selects each format. The first-pass case retains the known subtree and joins a separate PKI sibling. |
+| Store import and directory creation | `test/plugin/pki-local-ca-boot.ci`, `TestLocalCADefaultPersistsAcrossWorkingDirectories` and `TestLocalCAPartialPublicationPreservesSurvivor` | Deferred directory creation appears on live boot. Tests compare the imported pair and the preserved half after interrupted publication. |
+| Downgrade startup | `TestStartEvolvesARecoveredRollback`, `TestDowngradeSkipsDifferentLocalCA`, `TestDowngradeCARejectionLeavesBootInputsUntouched` and `TestDowngradeHistoryExhaustionReportsRecoveryChoice` | The hub enters recovery in real startup. The focused tests verify same-DER admission and protect rejected state. |
+| Commit and reload | `test/reload/pki-local-ca-reload.ci`, `TestReloadRefusesLocalCAChangeBeforeApply` and `test/managed/fleet-reload-certificate-rotated.ci` | The live test waits for each SIGHUP's completed reload record and reads the running state. The managed control changes a named listener certificate through its existing live route. |
+| Doctor and certificate export | `test/ui/doctor-pki-ca-root-configured.ci` and `test/plugin/pki-ca-root-export.ci` | Offline and SSH doctor exercise distinct readiness paths. The plugin receives certificate-only export through the command RPC. |
+
+### Assumptions Resolved
+
+| ID | Final status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestJoinFirstPassNestedAllowsSibling` joins an external PKI sibling. `TestJoinFirstPassNestedRefusesChange` refuses augment and deviation of the reserved subtree. |
+| A-2 | confirmed | `TestLocalCAValidationAgreesAcrossEntryPoints` contrasts the UID-scoped local refusal with the daemon's unverified alternate location. `doctor-pki-ca-root-configured.ci` checks the UID label and active snapshot through CLI and SSH. |
+| A-3 | confirmed | `TestLocalCALegacyUnsafeNames` covers inconclusive historical names. `pki-local-ca-legacy-recovery.ci` checks a real retired path before generation and verifies the original trust after repair. |
+
+### Documentation Verified
+
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature level | `features/pki-certificate-store.md`, `le feature report feature pki-certificate-store` | Experimental. The report has no Doc review refusals. |
+| Operator source, restart and recovery syntax | `docs/guide/configuration.md`, `docs/guide/command-reference.md`, `docs/architecture/config/syntax.md` | `ParseLocalCASource`, `refuseLocalCAReload` and `handleShowPKILocalCAPEM` agree with the examples and commands. |
+| Process startup, TLS, managed, storage and doctor | `docs/architecture/hub-architecture.md`, `docs/architecture/pki/pki-store.md`, `docs/architecture/pki/tls-listeners.md`, `docs/architecture/fleet-config.md`, `docs/architecture/storage-backends.md`, `docs/architecture/doctor-and-health-checks.md` | `runYANGConfig`, `managedCertificate`, `LocalCAInspection.Activate` and `checkRuntimeCARoot` select and report the retained source. |
+| PKI source boundaries and API | `docs/architecture/api/process-protocol.md`, `docs/architecture/config/transaction-protocol.md` | `startChildCmd` still sends public PEM in the same environment field. `ExtractConfigSubtree` keeps the existing config section envelope. |
+| Certificate requirements | `standards/rfc/short/rfc5280.md` | `Root.IssueLeafFor` compares the selected issuer DN and clamps the issued leaf's expiry. The generated CA retains its existing profile and tagged proofs. |
+| YANG running configuration proof | `standards/rfc/audit/rfc7950/RFC7950-8.1-2.json` | The untagged `reloadThroughDisk` helper changed to use the live CA-aware loader. Guarded reseal advanced the two enclosing file hashes to `c33b595396989765` after the final fixture change. The five tagged unit and requirement fingerprints stayed the same. |
+| No SDK, wire, route metadata or metric changes | The spec commits contain no files under `pkg/plugin`, the wire reference or route metadata. The changed Go introduces no metric registrations. | Existing ABI and wire consumers retain their shapes. |
+| Source discovery and citations | `ai/INDEX.md`, `plan/post-release/engineering/spec-test-sandbox.md`, `plan/records/release-user-defects-by-impact.md` | The live reference points to its owning page. The dated snapshot retains the historical spec stem without linking to the file removed by closure. |

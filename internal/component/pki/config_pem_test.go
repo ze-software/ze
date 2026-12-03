@@ -187,6 +187,7 @@ func TestExportedRootPastesIntoAPKICABlock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadOrGenerateRoot: %v", err)
 	}
+	t.Cleanup(PublishLocalCARoot(root))
 
 	exported, ok := exportedRoot(t, nil)[fieldPEM].(string)
 	if !ok {

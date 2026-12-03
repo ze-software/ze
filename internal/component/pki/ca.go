@@ -134,7 +134,7 @@ func (r *Root) CertificatePEM() []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: pemBlockCertificate, Bytes: r.cert.Raw})
 }
 
-// LoadOrGenerateRoot returns the daemon's certificate authority at the default
+// loadOrGenerateLocalCA returns the daemon's certificate authority at the default
 // root lifetime, reading the root from the store when one is present and
 // generating and persisting it once when none is. A daemon that restarts
 // presents the same root, so every copy an operator already distributed keeps
@@ -143,25 +143,19 @@ func (r *Root) CertificatePEM() []byte {
 // Persistent callers use this constructor. A caller that must choose the
 // lifetime itself calls LoadOrGenerateRootFor; the appliance build host needs
 // its root to outlive the leaf it signs. Truly storeless stdin startup uses
-// NewEphemeralRoot explicitly rather than falling back after an error here.
-func LoadOrGenerateRoot(store RootStore) (*Root, error) {
-	return LoadOrGenerateRootFor(store, rootValidity)
+// newEphemeralLocalCA explicitly rather than falling back after an error here.
+func loadOrGenerateLocalCA(store RootStore) (*Root, error) {
+	return loadOrGenerateStoredLocalCA(store, rootValidity, CheckLegacyLocalCA)
 }
 
-// NewEphemeralRoot explicitly creates a process-lifetime authority without
+// newEphemeralLocalCA explicitly creates a process-lifetime authority without
 // writing any key material. It is only for genuinely storeless stdin startup,
 // never a fallback for an unreadable persistent authority. The caller MUST
 // retain this root for every listener, plugin trust anchor and renewal.
-func NewEphemeralRoot() (*Root, error) {
-	root, err := generateEphemeralLocalCA()
-	if err != nil {
+func newEphemeralLocalCA() (*Root, error) {
+	if err := CheckLegacyLocalCA(); err != nil {
 		return nil, err
 	}
-	currentRoot.Store(root)
-	return root, nil
-}
-
-func generateEphemeralLocalCA() (*Root, error) {
 	rootGenerationMu.Lock()
 	defer rootGenerationMu.Unlock()
 	root, _, _, err := generateRoot(rootValidity)
@@ -172,7 +166,7 @@ func generateEphemeralLocalCA() (*Root, error) {
 	return root, nil
 }
 
-// LoadOrGenerateRootFor is LoadOrGenerateRoot with the root's lifetime named at
+// LoadOrGenerateRootFor selects an authority with the root's lifetime named at
 // the call site. The validity applies to a root this call GENERATES; a root the
 // store already holds is returned with the lifetime it was created with, so
 // changing the value never shortens or extends a root already distributed.
@@ -180,6 +174,12 @@ func generateEphemeralLocalCA() (*Root, error) {
 // It reads before it writes, and generation is serialized in-process, so
 // concurrent callers agree on one root.
 func LoadOrGenerateRootFor(store RootStore, validity time.Duration) (*Root, error) {
+	// The appliance owns its source entirely and has no daemon working-directory
+	// legacy paths to inspect before generation.
+	return loadOrGenerateStoredLocalCA(store, validity, nil)
+}
+
+func loadOrGenerateStoredLocalCA(store RootStore, validity time.Duration, beforeGenerate func() error) (*Root, error) {
 	if store == nil {
 		return nil, errRootStoreMissing
 	}
@@ -190,18 +190,19 @@ func LoadOrGenerateRootFor(store RootStore, validity time.Duration) (*Root, erro
 	rootGenerationMu.Lock()
 	defer rootGenerationMu.Unlock()
 
-	root, err := inspectStoredLocalCA(store)
+	root, present, err := inspectStoredLocalCA(store)
 	if err != nil {
 		return nil, err
 	}
-	if root == nil {
-		root, err = generateStoredLocalCA(store, validity)
-		if err != nil {
+	if present {
+		return root, nil
+	}
+	if beforeGenerate != nil {
+		if err := beforeGenerate(); err != nil {
 			return nil, err
 		}
 	}
-	currentRoot.Store(root)
-	return root, nil
+	return generateStoredLocalCA(store, validity)
 }
 
 func generateStoredLocalCA(store RootStore, validity time.Duration) (*Root, error) {

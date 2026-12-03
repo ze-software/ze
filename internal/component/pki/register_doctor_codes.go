@@ -12,6 +12,8 @@ const (
 	codeDoctorPKICARootRecovery = "doctor-pki-ca-root-recovery"
 	codeDoctorPKICert           = "doctor-pki-cert"
 	exampleDoctorJSON           = "ze doctor --json"
+	showLocalCARootCommand      = "show pki local-ca pem"
+	showPKICertificatesCommand  = "ze show pki certificates"
 )
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -21,8 +23,8 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "Selected local certificate authority pair is absent",
 		Description: "No certificate or key exists at the selected local CA source. An eligible start generates the pair after checking the retired working-directory paths. " +
 			"Every copy of the previous root that an operator distributed stops working at that point, because the leaves the new root issues carry a different issuer. " +
-			"Export the new root with `show pki local-ca pem` and give it to each client configured to trust this node.",
-		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-pki-ca-root-missing", "show pki local-ca pem"},
+			"Export the new root with `" + showLocalCARootCommand + "` and give it to each client configured to trust this node.",
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-pki-ca-root-missing", showLocalCARootCommand},
 		RelatedCodes: []string{codeDoctorPKICARootExpiry},
 	},
 	{
@@ -31,14 +33,14 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "The selected local certificate authority root expires within 90 days, or is already outside its validity period. " +
 			"The window is 90 days rather than the 30 a configured certificate gets, because the root has to be replaced on every client that trusts it and Ze distributes it by hand. " +
 			"An expired root is an error: every leaf it issued is refused, so plugin and fleet connections fail.",
-		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-pki-ca-root-expiry", "show pki local-ca pem"},
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-pki-ca-root-expiry", showLocalCARootCommand},
 		RelatedCodes: []string{codeDoctorPKICARootMissing},
 	},
 	{
 		Code:        codeDoctorPKICARootStatus,
 		Title:       "Selected local certificate authority inspection",
 		Description: "Offline doctor inspects the selected source under the caller's privileges. A running daemon reports its retained CA and marks the host readiness of a different request source as unverified.",
-		Examples:    []string{exampleDoctorJSON, "show pki local-ca pem"},
+		Examples:    []string{exampleDoctorJSON, showLocalCARootCommand},
 	},
 	{
 		Code:        codeDoctorPKICARootLegacy,

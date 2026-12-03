@@ -1,0 +1,107 @@
+# Question: does a SIGHUP that changes the local CA leave the running issuer,
+# configuration and environment intact while a later reload retaining that
+# CA can apply another setting? Unit tests judge the loader. This drives two
+# real signals against the same daemon and checks its completed reloads and
+# the state it serves after each signal.
+# VALIDATES: local CA selection is restart-only (AC-11).
+
+option=timeout:value=60s
+option=storage:value=disk
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+# ApplyEnvConfig preserves a populated process value. An empty key makes
+# accidental publication by the refused candidate observable in show env get.
+option=env:var=ze.pid.file:value=
+
+tmpfs=reload-bus.conf:terminator=EOF_BUS
+bus {
+    endpoint live-stages {
+        external { run "le test fixture reload/live-stages stages.script"; }
+        encoding json;
+    }
+}
+EOF_BUS
+
+tmpfs=make-reload-case.py:terminator=EOF_SETUP
+import json
+from pathlib import Path
+import sys
+
+base = Path.cwd().resolve()
+issuer_a, issuer_b = base / "issuer-a", base / "issuer-b"
+
+def local_ca(path):
+    return "pki { local-ca { type location; location " + json.dumps(str(path)) + "; } }\n"
+
+def certificate(path):
+    return (path / "ca-cert.pem").read_text()
+
+def write_config(file, issuer, pid):
+    environment = f"environment {{ daemon {{ pid {pid}; }} }}\n" if pid is not None else ""
+    Path(file).write_text(local_ca(issuer) + environment + Path("reload-bus.conf").read_text())
+
+if sys.argv[1] == "seed":
+    Path("seed-a.conf").write_text(local_ca(issuer_a))
+    Path("seed-b.conf").write_text(local_ca(issuer_b))
+    sys.exit(0)
+
+root_a, root_b = certificate(issuer_a), certificate(issuer_b)
+if root_a == root_b:
+    sys.exit("The two generated CA sources share a certificate")
+
+for marker in ("daemon.pid", "daemon.ready"):
+    Path(marker).unlink(missing_ok=True)
+
+write_config("ze-bgp.conf", issuer_a, None)
+write_config("changed-ca.conf", issuer_b, "refused.pid")
+write_config("retained-ca.conf", issuer_a, "accepted.pid")
+
+def state(pid):
+    if pid is None:
+        config_check = 'lacks show config running => "pid":'
+        current = "-"
+    else:
+        config_check = 'has show config running => "pid":' + json.dumps(pid)
+        current = pid
+    return [
+        "has show pki local-ca pem => \"pem\":" + json.dumps(root_a),
+        "has show config running => \"location\":" + json.dumps(str(issuer_a)),
+        config_check,
+        "has show env get ze.pid.file => \"current\":" + json.dumps(current),
+    ]
+
+steps = state(None) + [
+    "reload changed-ca.conf",
+    'has show system reload status => "last-outcome":"failed"',
+] + state(None) + [
+    "say The refused SIGHUP preserved the boot issuer, running config and process environment",
+    "reload retained-ca.conf",
+    'has show system reload status => "last-outcome":"applied"',
+] + state("accepted.pid") + [
+    "say The corrected SIGHUP kept the issuer and published the new config and environment",
+]
+Path("stages.script").write_text("\n".join(steps) + "\n")
+EOF_SETUP
+
+# Seed independent disposable signing pairs through Ze's location bootstrap.
+cmd=foreground:seq=1:exec=python3 make-reload-case.py seed:exit=0
+cmd=background:seq=2:exec=ze start seed-a.conf:name=seed-a:ready=Ze running.
+cmd=stop:seq=3:name=seed-a:signal=term
+cmd=background:seq=4:exec=ze start seed-b.conf:name=seed-b:ready=Ze running.
+cmd=stop:seq=5:name=seed-b:signal=term
+cmd=foreground:seq=6:exec=python3 make-reload-case.py run:exit=0
+
+# reload/live-stages writes each candidate over ze-bgp.conf, sends SIGHUP,
+# and waits for the daemon's reload generation to advance before reading it.
+# It requests shutdown after the final checks. The embedded bus config lets
+# the runner recognize that it should wait for that exit.
+cmd=foreground:seq=7:exec=ze start ze-bgp.conf:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=reload error
+expect=stderr:contains=the reload would change pki local-ca
+expect=stderr:contains=/issuer-b
+expect=stderr:pattern=(?m)^fix: [^\r\n]*(ze signal stop, then start ze again|sudo systemctl restart ze)
+expect=stderr:contains=The refused SIGHUP preserved the boot issuer, running config and process environment
+expect=stderr:contains=sighup reload complete
+expect=stderr:contains=The corrected SIGHUP kept the issuer and published the new config and environment
+reject=stderr:pattern=ZE-OBSERVER-FAIL

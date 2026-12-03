@@ -39,6 +39,12 @@ func PublishLocalCAObservation(source LocalCASource, root *Root, failure error) 
 	localCAObservation.Store(observation)
 	if failure != nil {
 		logLocalCAFailure(localCAFailure(source.Description(), failure))
+	} else if root != nil {
+		if source.UsesInline() {
+			caLog().Warn("anyone who can read the configuration or its backup can recover the local CA signing key from its $9$ value",
+				"code", codeDoctorPKICARootStatus,
+				"fix", "restrict access to the configuration and its backups, or configure pki local-ca type location with a private directory")
+		}
 	}
 	return func() { localCAObservation.CompareAndSwap(observation, nil) }
 }
@@ -89,7 +95,7 @@ var caRootRuntimeDoctorCheck = diagnostic.DoctorCheck{
 	Name:         "pki-ca-root-runtime",
 	Phase:        diagnostic.DoctorPhaseRuntime,
 	Order:        731,
-	Component:    "pki",
+	Component:    reportSource,
 	Dependencies: []string{"daemon-state"},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
 	Codes: []string{

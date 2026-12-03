@@ -53,7 +53,7 @@ func sdkTestRoot(t *testing.T) *zepki.Root {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
-	root, err := zepki.LoadOrGenerateRoot(store)
+	root, err := zepki.LoadOrGenerateRootFor(store, 48*time.Hour)
 	require.NoError(t, err)
 	return root
 }

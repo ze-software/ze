@@ -54,7 +54,7 @@ and a check after each test refuses one that touched anything outside it.
 - [ ] `docs/architecture/testing/interop.md` "Crash-safe teardown" (from spec-lab-docker-cleanup-and-go-test-containers, closed 2026-11-09) - run-owned Docker labels and cleanup
   -> Decision: orphaned lab networks are that spec's cleanup; this spec only leases the subnet so two live runs cannot pick the same one.
 - [ ] `plan/post-release/engineering/spec-fixit-netns-test-dut-tags.md` - the netns-test vehicle
-- [ ] `plan/release/fixes/spec-fixit-ca-root-location.md` - product use of `DefaultConfigDir`; not changed here
+- [ ] `docs/architecture/hub-architecture.md`, "Store ownership and configuration authority" - how the daemon resolves the store used by the local CA
 
 ## Current Behavior (MANDATORY)
 

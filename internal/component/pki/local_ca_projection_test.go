@@ -36,7 +36,10 @@ func TestLocalCASubtreeDoesNotReachPluginSections(t *testing.T) {
 	sections, err := config.BuildPluginConfigSections(tree, []string{"pki/local-ca", "/pki/local-ca/blob"})
 	require.NoError(t, err)
 	require.Empty(t, sections)
-	ca := tree["pki"].(map[string]any)["local-ca"].(map[string]any)
+	pki, ok := tree["pki"].(map[string]any)
+	require.True(t, ok, "the canonical tree keeps the PKI container")
+	ca, ok := pki["local-ca"].(map[string]any)
+	require.True(t, ok, "the canonical tree keeps the daemon-only container")
 	require.Equal(t, "inline-ca-test-sentinel", ca["blob"], "the canonical tree keeps the authored input")
 
 	emptyPKI := map[string]any{"pki": map[string]any{}}

@@ -7,8 +7,10 @@
 package pki
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,6 +23,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/pkg/zefs"
 )
@@ -343,6 +346,66 @@ func TestLocalCAStartupFailureRetainsDiagnostic(t *testing.T) {
 	}
 	if !strings.Contains(entry.Detail, source) || entry.Fix != fix {
 		t.Fatalf("last-stop lost recovery context: %+v", entry)
+	}
+}
+
+// VALIDATES: the inline key notice is emitted once, when the accepted issuer
+// becomes available, and carries no configured material.
+func TestLocalCAInlineNoticeOnlyOnAcceptedActivation(t *testing.T) {
+	var output bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slogutil.DefaultLevel}))
+	previous := caLog
+	caLog = func() *slog.Logger { return logger }
+	t.Cleanup(func() { caLog = previous })
+
+	cert, key := testLocalCAPair(t, testLocalCATemplate())
+	source := testParseLocalCA(t, "blob", string(cert)+string(key))
+	inspection, err := source.Inspect(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if output.Len() != 0 {
+		t.Fatalf("inspection emitted an activation notice: %s", output.String())
+	}
+	t.Cleanup(PublishLocalCAObservation(source, inspection.Root(), nil))
+
+	log := output.String()
+	if strings.Count(log, "can recover the local CA signing key from its $9$ value") != 1 || !strings.Contains(log, "configuration or its backup") {
+		t.Fatalf("activation did not emit one recoverability notice: %s", log)
+	}
+	if !strings.Contains(log, "level=WARN") || !strings.Contains(log, codeDoctorPKICARootStatus) || !strings.Contains(log, "restrict access to the configuration and its backups") {
+		t.Fatalf("activation notice lacked default visibility, a diagnostic code, or a fix: %s", log)
+	}
+	if strings.Contains(log, pemBlockPrivateKey) || strings.Contains(log, string(cert)) {
+		t.Fatal("activation notice contained configured PEM material")
+	}
+}
+
+// VALIDATES: runtime doctor retains the public verification reason from the
+// leaf that the accepted authority could not supply for a listener.
+func TestLocalCALeafFailureReportsVerificationReason(t *testing.T) {
+	template := testLocalCATemplate()
+	template.PermittedDNSDomains = []string{"example.org"}
+	cert, key := testLocalCAPair(t, template)
+	source := testParseLocalCA(t, "blob", string(cert)+string(key))
+	inspection, err := source.Inspect(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := inspection.Root()
+	t.Cleanup(PublishLocalCAObservation(source, root, nil))
+	_, err = root.IssueLeaf("listener", []string{"ze.example.net"})
+	if !errors.Is(err, ErrLocalCAIssuer) {
+		t.Fatalf("the location outside permitted names was accepted: %v", err)
+	}
+	verifier, ok := errors.AsType[*localCALeafVerifierError](err)
+	if !ok || !strings.Contains(verifier.Error(), "ze.example.net") {
+		t.Fatalf("issuer error did not carry the rejected name: %v", err)
+	}
+	ReportLocalCAConsumerFailure(err)
+	findings := checkRuntimeCARoot(diagnostic.DoctorCheckContext{})
+	if len(findings) == 0 || findings[0].Code != diagnostic.CodeDoctorTLSInvalid || !strings.Contains(findings[0].Help, verifier.Error()) {
+		t.Fatalf("runtime doctor omitted the verification reason: %+v", findings)
 	}
 }
 

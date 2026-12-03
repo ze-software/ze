@@ -39,13 +39,9 @@ func localCAForEarlyPlugins(source zepki.LocalCASource, store storage.Storage, d
 	return activateBootLocalCA(source, inspection)
 }
 
+// recoverBootConfig attempts recovery after a newer-stamped config fails to
+// load. The caller MUST pass its persistent store and newer-stamped input.
 func recoverBootConfig(store storage.Storage, path string, current []byte, plugins []string, earlyRoot *zepki.Root) (*recoveredBootConfig, error) {
-	if store == nil {
-		return nil, nil // Storeless startup has no history to recover.
-	}
-	if !newerConfig(current) {
-		return nil, nil // The ordinary parse refusal owns this outcome.
-	}
 	originalRoot := earlyRoot
 	var original zepki.LocalCAInspection
 	if originalRoot == nil {
@@ -86,7 +82,10 @@ func recoverBootConfig(store storage.Storage, path string, current []byte, plugi
 		return nil, localCARecoveryRefusal(err, "the rollback history could not be read or promoted safely")
 	}
 	if loaded == nil {
-		return nil, caRefusal
+		if caRefusal != nil {
+			return nil, caRefusal
+		}
+		return nil, localCARecoveryRefusal(nil, "rollback history contains no configuration this Ze build can validate")
 	}
 	recovered.config = loaded
 	return recovered, nil

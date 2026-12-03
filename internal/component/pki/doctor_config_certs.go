@@ -39,7 +39,7 @@ var configCertDoctorCheck = diagnostic.DoctorCheck{
 	Name:         "pki-configured-certificates",
 	Phase:        diagnostic.DoctorPhasePostConfig,
 	Order:        180,
-	Component:    "pki",
+	Component:    reportSource,
 	Dependencies: []string{"config-tree"},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
 	Codes:        []string{codeDoctorPKICert},
@@ -54,7 +54,7 @@ func checkConfiguredCertificates(ctx diagnostic.DoctorCheckContext) []diagnostic
 	if !ok || tree == nil {
 		return nil
 	}
-	pki := tree.GetContainer("pki")
+	pki := tree.GetContainer(reportSource)
 	if pki == nil {
 		return nil
 	}
@@ -75,7 +75,7 @@ func configCertEntries(pki *config.Tree, list, label string) []diagnostic.Diagno
 		if !ok || material == "" {
 			diags = append(diags, diagnostic.Diagnostic{
 				Code:     codeDoctorPKICert,
-				Fix:      "ze show pki certificates",
+				Fix:      showPKICertificatesCommand,
 				Severity: diagnostic.SeverityError,
 				Message:  tb.Reset().Str(label).Byte(' ').Str(entry.Key).Str(": certificate missing").String(),
 				Path:     path,
@@ -101,7 +101,7 @@ func checkBase64DERCert(service, path, value string) []diagnostic.Diagnostic {
 	if err != nil {
 		return []diagnostic.Diagnostic{{
 			Code:     codeDoctorPKICert,
-			Fix:      "ze show pki certificates",
+			Fix:      showPKICertificatesCommand,
 			Severity: diagnostic.SeverityError,
 			Message:  tb.Str(service).Str(": certificate is not base64 DER: ").Err(err).String(),
 			Path:     path,
@@ -112,7 +112,7 @@ func checkBase64DERCert(service, path, value string) []diagnostic.Diagnostic {
 	if err != nil {
 		return []diagnostic.Diagnostic{{
 			Code:     codeDoctorPKICert,
-			Fix:      "ze show pki certificates",
+			Fix:      showPKICertificatesCommand,
 			Severity: diagnostic.SeverityError,
 			Message:  tb.Reset().Str(service).Str(": cannot parse certificate: ").Err(err).String(),
 			Path:     path,
@@ -124,7 +124,7 @@ func checkBase64DERCert(service, path, value string) []diagnostic.Diagnostic {
 	if now.After(cert.NotAfter) {
 		return []diagnostic.Diagnostic{{
 			Code:     codeDoctorPKICert,
-			Fix:      "ze show pki certificates",
+			Fix:      showPKICertificatesCommand,
 			Severity: diagnostic.SeverityError,
 			Message:  tb.Reset().Str(service).Str(": certificate expired on ").Str(notAfter).String(),
 			Path:     path,
@@ -136,7 +136,7 @@ func checkBase64DERCert(service, path, value string) []diagnostic.Diagnostic {
 		notBefore := cert.NotBefore.Format(time.RFC3339)
 		return []diagnostic.Diagnostic{{
 			Code:     codeDoctorPKICert,
-			Fix:      "ze show pki certificates",
+			Fix:      showPKICertificatesCommand,
 			Severity: diagnostic.SeverityError,
 			Message:  tb.Reset().Str(service).Str(": certificate not yet valid (starts ").Str(notBefore).Byte(')').String(),
 			Path:     path,
@@ -147,7 +147,7 @@ func checkBase64DERCert(service, path, value string) []diagnostic.Diagnostic {
 	if daysLeft < configCertExpiryWarnDays {
 		return []diagnostic.Diagnostic{{
 			Code:     codeDoctorPKICert,
-			Fix:      "ze show pki certificates",
+			Fix:      showPKICertificatesCommand,
 			Severity: diagnostic.SeverityWarning,
 			Message: tb.Reset().Str(service).Str(": certificate expires in ").Int(int64(daysLeft)).
 				Str(" days (").Str(notAfter).Byte(')').String(),

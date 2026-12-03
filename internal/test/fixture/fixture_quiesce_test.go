@@ -103,7 +103,7 @@ func testObserverQuiesce(t *testing.T, driver Driver, routes int, failure, warni
 					t.Error(err)
 				}
 			})
-			root, err := zepki.LoadOrGenerateRoot(store)
+			root, err := zepki.LoadOrGenerateRootFor(store, 48*time.Hour)
 			if err != nil {
 				t.Fatal(err)
 			}

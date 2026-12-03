@@ -49,9 +49,9 @@ func (m memRootStore) Exists(name string) bool {
 // testRoot returns a freshly generated certificate authority.
 func testRoot(t *testing.T) *pki.Root {
 	t.Helper()
-	root, err := pki.LoadOrGenerateRoot(memRootStore{})
+	root, err := pki.LoadOrGenerateRootFor(memRootStore{}, 48*time.Hour)
 	if err != nil {
-		t.Fatalf("LoadOrGenerateRoot: %v", err)
+		t.Fatalf("LoadOrGenerateRootFor: %v", err)
 	}
 	return root
 }

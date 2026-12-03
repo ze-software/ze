@@ -12,12 +12,14 @@ import (
 // An ephemeral authority signs renewable leaves from one retained root, while
 // another construction (the next process lifetime) has a different trust anchor.
 func TestEphemeralRootLifetime(t *testing.T) {
+	t.Chdir(t.TempDir())
 	previous := currentRoot.Load()
 	t.Cleanup(func() { currentRoot.Store(previous) })
-	first, err := NewEphemeralRoot()
+	first, err := newEphemeralLocalCA()
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(PublishLocalCARoot(first))
 	for range 2 {
 		material, err := first.IssueLeaf("plugin", []string{"127.0.0.1"})
 		if err != nil {
@@ -31,13 +33,17 @@ func TestEphemeralRootLifetime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	second, err := NewEphemeralRoot()
+	second, err := newEphemeralLocalCA()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Equal(first.CertificatePEM(), second.CertificatePEM()) {
 		t.Fatal("ephemeral authority survived a new lifetime")
 	}
+	if loadedRoot() != first {
+		t.Fatal("creating another issuer changed the active export")
+	}
+	t.Cleanup(PublishLocalCARoot(second))
 	if loadedRoot() != second {
 		t.Fatal("active CA export does not name the selected authority")
 	}

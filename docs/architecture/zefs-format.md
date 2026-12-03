@@ -449,16 +449,15 @@ store is 0600 from the moment it is created.
 <!-- source: pkg/zefs/store.go -- BlobStore.WriteFile, atomicWrite -->
 <!-- source: pkg/zefs/file.go -- storeFileInfo.Mode -->
 
-Two registered keys hold the daemon's own certificate authority. `meta/ca/cert`
-is the root certificate, which is public material an operator copies into a
-peer's trust anchor, so it stays listable. `meta/ca/key` is the root private key
-and is Private.
+The daemon's default certificate authority uses two registered keys.
+`meta/ca/cert` holds the public root certificate, which an operator copies into
+a peer's trust anchors. `meta/ca/key` holds the signing key and is Private.
 <!-- source: pkg/zefs/keys.go -- KeyCACert, KeyCAKey -->
-<!-- source: internal/component/pki/ca.go -- LoadOrGenerateRoot -->
 
-Both are written once, on the first daemon start that finds no root, and read on
-every start after it. A restart therefore presents the same root, so a copy an
-operator already distributed keeps working.
+An eligible start using the default source creates the pair when both keys
+are absent. Later starts using that source read the same pair from the owned
+store. A partial pair needs explicit repair.
+<!-- source: internal/component/pki/local_ca_source.go -- LocalCASource.Inspect, LocalCAInspection.Activate, inspectStoredLocalCA -->
 
 ## In-place writes
 

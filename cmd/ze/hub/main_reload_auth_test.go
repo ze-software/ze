@@ -735,7 +735,7 @@ func TestReloadHashesPlaintextPassword(t *testing.T) {
 `
 	require.NoError(t, os.WriteFile(configPath, []byte(config), 0o600))
 
-	_, loadBoth := diskConfigLoadersForTest(t, store, configPath, nil, nil)
+	_, loadBoth := diskConfigLoadersForTest(t, store, configPath, nil)
 
 	treeMap, tree, _, err := loadBoth()
 	require.NoError(t, err)

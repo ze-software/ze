@@ -4,6 +4,7 @@
 package hub
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -25,6 +26,7 @@ import (
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -51,10 +53,15 @@ func TestBootLocalCAOwnsPluginAndManagedTrust(t *testing.T) {
 	require.NotNil(t, managed)
 	t.Cleanup(managed.Stop)
 	require.Len(t, managed.Addrs(), 1)
+	dialer := &tls.Dialer{
+		NetDialer: &net.Dialer{Timeout: time.Second},
+		Config:    &tls.Config{RootCAs: trust, MinVersion: tls.VersionTLS13},
+	}
 	for _, addr := range []string{acceptor.Addr().String(), managed.Addrs()[0].String()} {
-		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: time.Second}, "tcp", addr,
-			&tls.Config{RootCAs: trust, MinVersion: tls.VersionTLS13})
+		connection, err := dialer.DialContext(t.Context(), "tcp", addr)
 		require.NoError(t, err)
+		conn, ok := connection.(*tls.Conn)
+		require.True(t, ok, "TLS dial returned %T", connection)
 		chains := conn.ConnectionState().VerifiedChains
 		require.NoError(t, conn.Close())
 		require.NotEmpty(t, chains)
@@ -131,7 +138,7 @@ func TestDowngradeSkipsDifferentLocalCA(t *testing.T) {
 	for _, version := range versions {
 		disk, readErr := store.ReadVersion(path, version.Stamp)
 		require.NoError(t, readErr)
-		if string(disk) == string(refused) {
+		if bytes.Equal(disk, refused) {
 			refusedVersions++
 		}
 	}
@@ -193,6 +200,74 @@ func TestDowngradeCARejectionLeavesBootInputsUntouched(t *testing.T) {
 	}
 }
 
+// VALIDATES: a startup that exhausts downgrade history reports recovery and
+// preserves the file, history, and environment. An ordinary refusal still
+// invokes the configuration callback.
+func TestDowngradeHistoryExhaustionReportsRecoveryChoice(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		newer          bool
+		invalidHistory bool
+	}{
+		{name: "empty history", newer: true},
+		{name: "schema-invalid history", newer: true, invalidHistory: true},
+		{name: "ordinary parse refusal"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			clearBootCAEnv(t)
+			dir := privateBootCADir(t)
+			createBootTestRoot(t, dir)
+			active := bootCARollbackConfig(dir, "original.pid", tc.newer)
+			if !tc.newer {
+				active = append(active, "set unknown-current-leaf value\n"...)
+			}
+			var history [][]byte
+			if tc.invalidHistory {
+				historical := bootCARollbackConfig(dir, "historical.pid", false)
+				history = append(history, append(historical, "set unknown-historical-leaf value\n"...))
+			}
+			store, path := newBootRecoveryFixture(t, active, history...)
+			before, err := store.ListVersions(path)
+			require.NoError(t, err)
+			previousStore := statestore.Store()
+			statestore.SetStore(store)
+			t.Cleanup(func() { statestore.SetStore(previousStore) })
+			previousCallback := ConfigRefused
+			var callbacks []error
+			ConfigRefused = func(err error) { callbacks = append(callbacks, err) }
+			t.Cleanup(func() { ConfigRefused = previousCallback })
+
+			var exit int
+			output := captureHubStderr(t, func() {
+				exit = runYANGConfig(store, path, active, nil, 0, -1, false, false, "", false, "", "", false, nil)
+			})
+			require.Equal(t, 1, exit)
+			if tc.newer {
+				require.Empty(t, callbacks, "recovery failure must preserve the managed cache")
+				require.Contains(t, output, "rollback history contains no configuration this Ze build can validate")
+				require.Contains(t, output, "run the newer Ze binary or start Ze explicitly with a verified compatible configuration file")
+				record, found, err := pluginserver.ReadLastStopFrom(store)
+				require.NoError(t, err)
+				require.True(t, found)
+				require.Len(t, record.Entries, 1)
+				require.Equal(t, "doctor-pki-ca-root-recovery", record.Entries[0].DiagnosticCode)
+			} else {
+				require.Len(t, callbacks, 1)
+				require.ErrorContains(t, callbacks[0], "unknown-current-leaf")
+				require.NotContains(t, output, "automatic configuration recovery")
+			}
+			current, err := os.ReadFile(path)
+			require.NoError(t, err)
+			require.Equal(t, active, current)
+			after, err := store.ListVersions(path)
+			require.NoError(t, err)
+			require.Equal(t, before, after)
+			require.Empty(t, env.Get(bootCAEnvKey))
+		})
+	}
+}
+
 // VALIDATES: a newer-stamped file cannot generate the CA it would give an
 // early plugin, while an ordinary start can generate the selected pair.
 func TestNewerStampWithEmptyLocalCARefusesBeforeFork(t *testing.T) {
@@ -242,11 +317,11 @@ func clearBootCAEnv(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, env.Set(bootCAEnvKey, prior)) })
 }
 
-func diskConfigLoadersForTest(t *testing.T, store storage.Storage, path string, plugins []string, started []zePlugin.PluginConfig) (
+func diskConfigLoadersForTest(t *testing.T, store storage.Storage, path string, started []zePlugin.PluginConfig) (
 	pluginserver.ConfigLoader, func() (map[string]any, *zeconfig.Tree, []zePlugin.PluginConfig, error),
 ) {
 	t.Helper()
-	return diskConfigLoaders(store, path, plugins, started, nil, defaultLocalCASourceForTest(t))
+	return diskConfigLoaders(store, path, nil, started, nil, defaultLocalCASourceForTest(t))
 }
 
 func defaultLocalCASourceForTest(t *testing.T) zepki.LocalCASource {

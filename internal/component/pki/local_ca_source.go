@@ -39,27 +39,27 @@ func (s LocalCASource) Inspect(store RootStore) (LocalCAInspection, error) {
 		if store == nil {
 			return LocalCAInspection{source: s, state: localCAEphemeral}, nil
 		}
-		root, err := inspectStoredLocalCA(store)
-		return s.inspection(store, root, err)
+		root, present, err := inspectStoredLocalCA(store)
+		return s.inspection(store, root, present, err)
 	case localCASourceDirectory:
-		root, err := inspectLocalCADirectory(s.directory)
-		return s.inspection(nil, root, err)
+		root, present, err := inspectLocalCADirectory(s.directory)
+		return s.inspection(nil, root, present, err)
 	case localCASourceInline:
 		root, err := explicitLocalCA(s.inline)
-		return s.inspection(nil, root, err)
+		return s.inspection(nil, root, err == nil, err)
 	case localCASourceUnknown:
 		return LocalCAInspection{}, errLocalCAUnresolved
 	}
 	return LocalCAInspection{}, errLocalCAUnresolved
 }
 
-func (s LocalCASource) inspection(store RootStore, root *Root, err error) (LocalCAInspection, error) {
+func (s LocalCASource) inspection(store RootStore, root *Root, present bool, err error) (LocalCAInspection, error) {
 	if err != nil {
 		return LocalCAInspection{}, err
 	}
-	state := localCAPresent
-	if root == nil {
-		state = localCAEmpty
+	state := localCAEmpty
+	if present {
+		state = localCAPresent
 	}
 	return LocalCAInspection{source: s, store: store, root: root, state: state}, nil
 }
@@ -92,43 +92,30 @@ func (i LocalCAInspection) Activate() (*Root, error) {
 		if i.source.UsesLocation() {
 			return activateLocalCADirectory(i.source.directory)
 		}
-		return activateStoredLocalCA(i.store)
+		return loadOrGenerateLocalCA(i.store)
 	case localCAEphemeral:
-		if err := CheckLegacyLocalCA(); err != nil {
-			return nil, err
-		}
-		return generateEphemeralLocalCA()
+		return newEphemeralLocalCA()
 	case localCAUninspected:
 		return nil, errLocalCAUnresolved
 	}
 	return nil, errLocalCAUnresolved
 }
 
-func activateStoredLocalCA(store RootStore) (*Root, error) {
-	rootGenerationMu.Lock()
-	defer rootGenerationMu.Unlock()
-	root, err := inspectStoredLocalCA(store)
-	if err != nil {
-		return nil, err
-	}
-	if root != nil {
-		return root, nil
-	}
-	if err := CheckLegacyLocalCA(); err != nil {
-		return nil, err
-	}
-	return generateStoredLocalCA(store, rootValidity)
-}
-
-func inspectStoredLocalCA(store RootStore) (*Root, error) {
+// inspectStoredLocalCA reports presence only for a complete, parsed pair.
+// When both keys are absent it returns no root and no error.
+func inspectStoredLocalCA(store RootStore) (root *Root, present bool, err error) {
 	pair, err := readLocalCAPair(store.ReadFile, zefs.KeyCACert.Pattern, zefs.KeyCAKey.Pattern, true)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if pair.absent {
-		return nil, nil // refuse-by-default: guards Activate -- absence is authorized only after reading both keys
+		return nil, false, nil
 	}
-	return parseRootMaterial(pair.cert, pair.key)
+	root, err = parseRootMaterial(pair.cert, pair.key)
+	if err != nil {
+		return nil, false, err
+	}
+	return root, true, nil
 }
 
 type localCAPair struct {

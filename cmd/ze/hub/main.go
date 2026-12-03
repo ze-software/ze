@@ -629,7 +629,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	var recovered *recoveredBootConfig
 	loadResult, err := zeconfig.ReadConfigForStart(string(data), configPath, plugins)
 	if err != nil {
-		if recoverableLoadError(err) {
+		if recoverableLoadError(err) && store != nil && newerConfig(data) {
 			var recoveryErr error
 			recovered, recoveryErr = recoverBootConfig(store, configPath, data, plugins, caRoot)
 			if recoveryErr != nil {

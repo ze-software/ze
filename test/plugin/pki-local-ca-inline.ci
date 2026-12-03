@@ -1,0 +1,121 @@
+# Question: can a daemon boot with an inline signing pair, use it on both TLS
+# transports, and keep the private material out of plugin config and displays?
+# Unit tests check parsing and projection. This drives the actual boot,
+# Stage 2 config request, operator export, handshakes and SSH readback.
+# VALIDATES: explicit inline CA activation, confinement and notice (AC-5, AC-7).
+
+option=timeout:value=60s
+option=storage:value=disk
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ZE_SSH_PORT:value=$PORT3
+option=env:var=ZE_SSH_PASSWORD:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+tmpfs=make-inline-case.py:terminator=EOF_SETUP
+import json
+import os
+from pathlib import Path
+import sys
+
+os.umask(0o077)
+issuer = Path.cwd().resolve() / "issuer"
+if sys.argv[1] == "seed":
+    location = json.dumps(str(issuer))
+    Path("seed.conf").write_text(f"pki {{ local-ca {{ type location; location {location}; }} }}\n")
+    sys.exit(0)
+
+certificate = (issuer / "ca-cert.pem").read_text()
+key = (issuer / "ca-key.pem").read_text()
+bundle = certificate + key
+set_lines = ["set pki local-ca type blob", "set pki local-ca blob " + json.dumps(bundle)]
+Path("plain-set.conf").write_text("\n".join(set_lines) + "\n")
+Path("meta-set.conf").write_text("".join("#test @local %2026-12-03T12:00:00Z " + line + "\n" for line in set_lines))
+
+Path("inline.conf").write_text(f'''pki {{
+    local-ca {{ type blob; blob "{bundle}"; }}
+    ca public-control {{ certificate "{certificate}"; }}
+}}
+''' + '''system {
+    authentication {
+        user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; }
+    }
+}
+environment {
+    ssh { enabled true; server main { ip 127.0.0.1; port $PORT3; } }
+}
+bus {
+    hub {
+        server local { ip 127.0.0.1; port $PORT; secret "synthetic-plugin-hub-secret-for-tests"; }
+        server remote-fleet {
+            ip 127.0.0.1; port $PORT2; secret "synthetic-managed-hub-secret-for-tests";
+            client edge { secret "synthetic-managed-client-secret-for-tests"; }
+        }
+    }
+    endpoint ca-export {
+        external { run "le test fixture managed/hub-ca-export -out exported.pem -expect-pki-ca public-control"; }
+        encoding json;
+    }
+}
+''')
+EOF_SETUP
+
+tmpfs=check-inline-case.py:terminator=EOF_CHECK
+import json
+from pathlib import Path
+import sys
+
+notice = "anyone who can read the configuration or its backup can recover the local CA signing key from its $9$ value"
+log = Path("inline.stderr").read_text()
+if log.count(notice) != 1:
+    sys.exit(f"Expected one inline CA startup notice, saw {log.count(notice)}")
+if "The external plugin received the named CA without the local signing block" not in log:
+    sys.exit("The external plugin did not confirm its projected PKI configuration")
+if "ZE-OBSERVER-FAIL" in log:
+    sys.exit("The external observer reported a failure")
+
+running = Path("running.json").read_text()
+if json.loads(running)["pki"]["local-ca"]["blob"] != "/* SECRET-DATA */":
+    sys.exit("The running configuration did not mask the inline CA bundle")
+
+key_prefix = Path("issuer/ca-key.pem").read_text().splitlines()[1]
+for source, content in (("daemon stderr", log), ("running config", running)):
+    if "PRIVATE KEY" in content or key_prefix in content:
+        sys.exit(f"The inline signing key reached {source}")
+print("The daemon logged one inline CA notice and kept its signing key private")
+EOF_CHECK
+
+# Generate disposable original material in a private directory, then re-use
+# it only as authored inline PEM in a fresh daemon process.
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=python3 make-inline-case.py seed:exit=0
+cmd=background:seq=3:exec=ze start seed.conf:name=seed:ready=Ze running.
+cmd=stop:seq=4:name=seed:signal=term
+cmd=foreground:seq=5:exec=python3 make-inline-case.py run:exit=0
+
+cmd=foreground:seq=6:exec=ze config validate plain-set.conf:exit=0
+expect=stdout:contains=configuration valid: plain-set.conf
+reject=stdout:contains=PRIVATE KEY
+cmd=foreground:seq=7:exec=ze config validate meta-set.conf:exit=0
+expect=stdout:contains=configuration valid: meta-set.conf
+reject=stdout:contains=PRIVATE KEY
+
+# Redirect only the inline daemon's own stderr so the notice can be counted.
+cmd=background:seq=8:exec=sh -c "exec ze start inline.conf 2> inline.stderr":name=inline:ready=Ze running.
+reject=stdout:contains=PRIVATE KEY
+cmd=foreground:seq=9:exec=le test fixture plugin/bus-wait-file exported.pem:exit=0
+cmd=foreground:seq=10:exec=le test fixture plugin/pki-local-ca-tls issuer exported.pem $PORT $PORT2:exit=0
+expect=stdout:contains=The exported local CA verified the plugin and managed TLS listeners
+cmd=foreground:seq=11:exec=sh -c "ze cli -c 'show config running | json' > running.json":exit=0
+cmd=stop:seq=12:name=inline:signal=term
+cmd=foreground:seq=13:exec=python3 check-inline-case.py:exit=0
+expect=stdout:contains=The daemon logged one inline CA notice and kept its signing key private
+
+expect=key:path=meta/ca/cert:absent=true
+expect=key:path=meta/ca/key:absent=true

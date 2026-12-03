@@ -39,9 +39,9 @@ func caRoot(t *testing.T) (*pki.Root, *x509.Certificate, *x509.CertPool) {
 		}
 	})
 
-	root, err := pki.LoadOrGenerateRoot(store)
+	root, err := pki.LoadOrGenerateRootFor(store, 48*time.Hour)
 	if err != nil {
-		t.Fatalf("LoadOrGenerateRoot: %v", err)
+		t.Fatalf("LoadOrGenerateRootFor: %v", err)
 	}
 
 	rootPEM, err := store.ReadFile(zefs.KeyCACert.Pattern)

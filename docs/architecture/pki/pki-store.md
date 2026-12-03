@@ -15,7 +15,7 @@ A TLS listener that serves one of these certificates with its full chain is
 [`tls-listeners.md`](tls-listeners.md).
 
 <!-- source: internal/component/pki/store.go -- Load, Validate, GetCA, GetCertificate, CertCN, CAPool, IntermediatePool, ExportPEM, CleanupPEM -->
-<!-- source: internal/component/pki/ca.go -- RootStore, Root, LoadOrGenerateRoot, LoadOrGenerateRootFor, Root.IssueLeaf, Root.IssueLeafFor, Root.CertificatePEM, loadedRoot -->
+<!-- source: internal/component/pki/ca.go -- RootStore, Root, LoadOrGenerateRootFor, Root.IssueLeaf, Root.IssueLeafFor, Root.CertificatePEM, loadedRoot -->
 <!-- source: internal/component/pki/local_ca_config.go -- ParseLocalCASource, LocalCASource -->
 <!-- source: internal/component/pki/local_ca_source.go -- LocalCASource.Inspect, LocalCAInspection.Activate -->
 <!-- source: internal/component/pki/local_ca_directory_unix.go -- readLocalCAFile, publishLocalCAFile -->
@@ -162,7 +162,9 @@ setting for one PEM CA certificate and one matching ECDSA PKCS#8 PEM private
 key in either order. The blob has a 1 MiB limit. Configuration displays mask
 it and plugin config views omit the whole `local-ca` block. Authorized config
 files and backups can carry the reversible `$9$` encoding, so readers with
-access to those bytes can recover the key.
+access to those bytes can recover the key. Ze warns once when startup accepts
+an inline authority and tells the operator to restrict access to those files.
+<!-- source: internal/component/pki/local_ca_observation.go -- PublishLocalCAObservation -->
 
 **Inspection reads both halves before activation.** A valid pair is reused.
 An unreadable or incomplete pair blocks that source and preserves any

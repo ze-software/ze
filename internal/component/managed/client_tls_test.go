@@ -42,9 +42,9 @@ func testRoot(t *testing.T) *pki.Root {
 		}
 	})
 
-	root, err := pki.LoadOrGenerateRoot(store)
+	root, err := pki.LoadOrGenerateRootFor(store, 48*time.Hour)
 	if err != nil {
-		t.Fatalf("LoadOrGenerateRoot: %v", err)
+		t.Fatalf("LoadOrGenerateRootFor: %v", err)
 	}
 	if _, readErr := store.ReadFile(zefs.KeyCACert.Pattern); readErr != nil {
 		t.Fatalf("the generated root was not stored: %v", readErr)

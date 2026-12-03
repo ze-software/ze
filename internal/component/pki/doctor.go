@@ -26,7 +26,7 @@ var caRootDoctorCheck = diagnostic.DoctorCheck{
 	Name:         "pki-ca-root",
 	Phase:        diagnostic.DoctorPhaseParsedConfig,
 	Order:        731,
-	Component:    "pki",
+	Component:    reportSource,
 	Dependencies: []string{"config-tree", "storage"},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
 	Codes: []string{
@@ -40,7 +40,7 @@ var caRootMissingConfigDoctorCheck = diagnostic.DoctorCheck{
 	Name:         "pki-ca-root-without-config",
 	Phase:        diagnostic.DoctorPhaseMissingConfig,
 	Order:        731,
-	Component:    "pki",
+	Component:    reportSource,
 	Dependencies: []string{"storage"},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
 	Codes:        []string{codeDoctorPKICARootMissing, codeDoctorPKICARootExpiry, diagnostic.CodeDoctorTLSInvalid},
@@ -104,7 +104,7 @@ func inspectDoctorLocalCA(source LocalCASource, store RootStore) []diagnostic.Di
 			Severity: diagnostic.SeverityWarning,
 			Message:  "no local CA pair at " + observation,
 			Help:     "an eligible start generates a root. Export and distribute the new certificate to each client that trusts this node",
-			Fix:      "show pki local-ca pem",
+			Fix:      showLocalCARootCommand,
 		}}
 	}
 	return localCARootFindings(observation, root.Certificate(), source.UsesLocation() || source.UsesInline())
@@ -140,6 +140,10 @@ func localCAFailure(observation string, err error) diagnostic.Diagnostic {
 			if cause, ok := errors.AsType[*opererr.Error](opErr.Unwrap()); ok {
 				help += ": " + cause.Problem()
 			}
+		}
+	case errors.Is(err, ErrLocalCAIssuer):
+		if reason, ok := errors.AsType[*localCALeafVerifierError](err); ok {
+			help += ": " + reason.Error()
 		}
 	default:
 		if validity, ok := errors.AsType[*localCAValidityError](err); ok {
@@ -186,6 +190,6 @@ func localCARootFindings(observation string, cert *x509.Certificate, showReady b
 		Code:     codeDoctorPKICARootStatus,
 		Severity: diagnostic.SeverityInfo,
 		Message:  message.Str(" is valid through ").Str(date).String(),
-		Fix:      "show pki local-ca pem",
+		Fix:      showLocalCARootCommand,
 	}}
 }

@@ -4,6 +4,7 @@ package fixture
 
 import (
 	"context"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"flag"
@@ -377,6 +378,7 @@ func caTrustForeignRootPEM() ([]byte, error) {
 func managedHubCAExportDriver(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("managed/hub-ca-export", flag.ContinueOnError)
 	out := flags.String("out", "", "where to write the exported root")
+	publicCA := flags.String("expect-pki-ca", "", "request the pki block and check that it contains this public CA and no local signing material")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -390,15 +392,52 @@ func managedHubCAExportDriver(ctx context.Context, args []string) error {
 	}
 	defer plugin.Close() //nolint:errcheck // the run result carries the useful transport error
 
+	registration := &sdk.Registration{Sends: []sdk.MessageSendDecl{{Message: "cli:show pki"}}}
+	if *publicCA != "" {
+		registration.WantsConfig = []string{"pki"}
+		plugin.OnConfigure(func(sections []sdk.ConfigSection) error {
+			return checkPublicCAConfig(sections, *publicCA)
+		})
+	}
 	plugin.OnAllPluginsReady(func() error {
 		go caTrustExportRoot(ctx, plugin, *out)
 		return nil
 	})
 	// The hub stays up for the client to reach, so this returns only when the
 	// daemon stops. It never asks for a shutdown.
-	return plugin.Run(ctx, &sdk.Registration{
-		Sends: []sdk.MessageSendDecl{{Message: "cli:show pki"}},
-	})
+	return plugin.Run(ctx, registration)
+}
+
+func checkPublicCAConfig(sections []sdk.ConfigSection, name string) error {
+	if len(sections) != 1 {
+		return fmt.Errorf("the external plugin received %d config sections for its pki request, want one", len(sections))
+	}
+	section := sections[0]
+	if section.Root != "pki" {
+		return fmt.Errorf("the external plugin received config root %q, want pki", section.Root)
+	}
+	if strings.Contains(section.Data, "PRIVATE KEY") {
+		return errors.New("the external plugin received private PEM in the pki config")
+	}
+	var view struct {
+		PKI struct {
+			LocalCA json.RawMessage `json:"local-ca"`
+			CAs     map[string]struct {
+				Certificate string `json:"certificate"`
+			} `json:"ca"`
+		} `json:"pki"`
+	}
+	if err := json.Unmarshal([]byte(section.Data), &view); err != nil {
+		return errors.New("the external plugin received malformed pki configuration")
+	}
+	if view.PKI.LocalCA != nil {
+		return errors.New("the external plugin received the daemon-only local-ca block")
+	}
+	if view.PKI.CAs[name].Certificate == "" {
+		return fmt.Errorf("the external plugin did not receive the named CA %q in pki config", name)
+	}
+	_, err := fmt.Fprintln(os.Stderr, "The external plugin received the named CA without the local signing block")
+	return err
 }
 
 // caTrustExportRoot dispatches the export command and writes its PEM field.

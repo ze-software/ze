@@ -19,8 +19,8 @@ Excludes non-runtime release work: 4 parent umbrellas (`spec-bgp-one-off-defects
 
 | # | Spec | Priority | Status | User impact |
 | ---: | --- | --- | --- | --- |
-| 1 | [spec-fixit-ca-root-location](../release/fixes/spec-fixit-ca-root-location.md) | P0 | in-progress | Private CA key and cert follow the process working directory, breaking router identity and client trust across restarts. |
-| 2 | [spec-plugin-runner-inertness](../release/fixes/spec-plugin-runner-inertness.md) | P0 | in-progress | Failed plugin startup mutates host state, leaks kernel handles or goroutines, or clobbers live process globals. |
+| 1 | `spec-fixit-ca-root-location` | P0 | in-progress | Private CA key and cert follow the process working directory, breaking router identity and client trust across restarts. |
+| 2 | `spec-plugin-runner-inertness` | P0 | closed | Failed plugin startup mutates host state, leaks kernel handles or goroutines, or clobbers live process globals. |
 | 3 | [spec-privilege-drop-keeps-capabilities](../release/fixes/spec-privilege-drop-keeps-capabilities.md) | P1 | skeleton | Starting Ze as root with `ze.user` drops every Linux capability, breaking all privileged routing and interface features. |
 | 4 | [spec-pki-certificate-issuance-rfc5280](../release/fixes/spec-pki-certificate-issuance-rfc5280.md) | P1 | skeleton | Self-signed web and local CA certificates violate RFC 5280 requirements and can be rejected by strict TLS clients. |
 | 5 | [spec-daemon-runtime-one-off-defects-6-provision-ipxe](../release/fixes/spec-daemon-runtime-one-off-defects-6-provision-ipxe.md) | P1 | design | `ze install remote` stages 28-byte placeholder iPXE files into TFTP so remote PXE boot fails. |

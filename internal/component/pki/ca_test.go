@@ -39,6 +39,12 @@ func newRootStore(t *testing.T) (storage.Storage, string) {
 	return store, path
 }
 
+// LoadOrGenerateRoot keeps the established fixture entry point for the CA
+// tests, including the RFC 5280 serial uniqueness proof.
+func LoadOrGenerateRoot(store RootStore) (*Root, error) {
+	return loadOrGenerateLocalCA(store)
+}
+
 func TestRootIsGeneratedOnceAndReused(t *testing.T) {
 	store, path := newRootStore(t)
 

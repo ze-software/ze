@@ -29,9 +29,10 @@ import (
 )
 
 const (
-	bootClient = "edge-01"
-	bootToken  = "edge-01-secret-of-at-least-32-chars"
-	bootConfig = "bgp { router-id 192.0.2.1; }\n"
+	bootClient       = "edge-01"
+	bootToken        = "edge-01-secret-of-at-least-32-chars"
+	bootConfig       = "bgp { router-id 192.0.2.1; }\n"
+	bootRootValidity = 48 * time.Hour
 )
 
 // bootStore creates an empty live store for one test.
@@ -64,7 +65,7 @@ func bootHub(t *testing.T) (string, *pki.Root) {
 // readConfig returns, when it returns.
 func bootHubReading(t *testing.T, readConfig func(string) ([]byte, error)) (string, *pki.Root) {
 	t.Helper()
-	root, err := pki.LoadOrGenerateRoot(bootStore(t))
+	root, err := pki.LoadOrGenerateRootFor(bootStore(t), bootRootValidity)
 	if err != nil {
 		t.Fatalf("hub authority: %v", err)
 	}
@@ -351,7 +352,7 @@ func mustRead(t *testing.T, store storage.Storage, key string) []byte {
 // authority, so a hub that presents its certificate alone gives nothing to
 // keep and is refused, before the secret is sent.
 func TestFirstUseRefusesAHubThatPresentsNoAuthority(t *testing.T) {
-	root, err := pki.LoadOrGenerateRoot(bootStore(t))
+	root, err := pki.LoadOrGenerateRootFor(bootStore(t), bootRootValidity)
 	if err != nil {
 		t.Fatalf("authority: %v", err)
 	}
@@ -490,7 +491,7 @@ func TestBaselineStableAcrossRestart(t *testing.T) {
 // admitted session and returns its address and CA root.
 func chainBootHub(t *testing.T, onFetch func(fleet.ConfigFetchRequest) fleet.ConfigFetchResponse, onUnexpected func(method string)) (string, *pki.Root) {
 	t.Helper()
-	root, err := pki.LoadOrGenerateRoot(bootStore(t))
+	root, err := pki.LoadOrGenerateRootFor(bootStore(t), bootRootValidity)
 	if err != nil {
 		t.Fatalf("hub authority: %v", err)
 	}
