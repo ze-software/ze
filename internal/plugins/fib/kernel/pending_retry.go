@@ -96,10 +96,14 @@ func (f *fibKernel) nextPendingRetry() (time.Time, bool) {
 	return earliest, hasNext
 }
 
-// runRetryLoop runs bounded retries for failed FIB installs on the caller's
-// goroutine until ctx is canceled. It uses one reusable timer armed to the
-// earliest eligible entry's nextRetry.
+// runRetryLoop retries failed FIB installs and checks for silent kernel route
+// loss on the caller's goroutine until ctx is canceled. Its reusable retry
+// timer is armed to the earliest eligible entry's nextRetry.
 func (f *fibKernel) runRetryLoop(ctx context.Context) {
+	recovery := time.NewTicker(routeRecoveryInterval)
+	defer recovery.Stop()
+	defer report.ClearWarning(reportSourceFIB, reportCodeFIBSyncFailure, routeRecoverySubject)
+
 	var timer *time.Timer
 	defer func() {
 		if timer != nil {
@@ -132,6 +136,8 @@ func (f *fibKernel) runRetryLoop(ctx context.Context) {
 		case <-f.retryWake:
 		case <-timerC:
 			f.retryDuePending(time.Now())
+		case <-recovery.C:
+			f.recoverMissingRoutes(ctx)
 		}
 	}
 }

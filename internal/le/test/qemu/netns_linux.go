@@ -69,6 +69,7 @@ var netnsSelections = map[string][]string{
 		// option=netns-link: the namespace is the only box that receives
 		// nothing, so the zero-traffic finding forms only here.
 		"ddos-detect-internal-blind",
+		"fib-link-flap",
 		// Route policy and system-RIB placement. A -forked case runs the
 		// system RIB as an external `ze plugin rib` process beside the
 		// internal base case; the rib-import-tag four cross the static and

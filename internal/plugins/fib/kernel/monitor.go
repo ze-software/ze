@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/routewatch"
 	"github.com/ze-software/ze/internal/core/rtproto"
 	fibevents "github.com/ze-software/ze/internal/plugins/fib/kernel/events"
@@ -50,14 +51,19 @@ func (f *fibKernel) handleExternalChange(ev routewatch.RouteEvent) {
 		return
 	}
 	change := f.forwarding[prefix]
-	table, priority := change.TableID, change.Metric
+	if change.Action.Verb() == routeaction.VerbRemove {
+		f.mu.Unlock()
+		return
+	}
+	table := change.TableID
 	if table == 0 {
 		table = 254 // Linux RT_TABLE_MAIN.
 	}
-	if change.Prefix.Addr().Is6() && priority == 0 {
-		priority = 1024 // Linux's default priority for an IPv6 user route.
+	if ev.TableID != table {
+		f.mu.Unlock()
+		return
 	}
-	if ev.TableID != table || ev.Metric != priority {
+	if ev.Metric != kernelRoutePriority(&change) {
 		f.mu.Unlock()
 		return
 	}

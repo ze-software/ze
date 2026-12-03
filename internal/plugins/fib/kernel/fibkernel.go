@@ -162,6 +162,7 @@ type installedRoute struct {
 	prefix  string
 	nextHop string
 	table   uint32
+	metric  uint32
 }
 
 // incomingBatch aliases the (system-rib, best-change) payload type.
@@ -475,6 +476,11 @@ func (f *fibKernel) addChange(c *incomingChange, pfx string, rb richRouteBackend
 	if f.ownsSlotLocked(pfx, c.TableID) {
 		return f.replaceChange(c, pfx, rb)
 	}
+	return f.addExclusive(c, pfx, rb)
+}
+
+// addExclusive creates a route without replacing a route already in the slot.
+func (f *fibKernel) addExclusive(c *incomingChange, pfx string, rb richRouteBackend) error {
 	if len(c.Labels) > 0 {
 		if err := mplsfibevents.ValidateOutLabels(c.Labels); err != nil {
 			return err
@@ -684,6 +690,11 @@ func (f *fibKernel) processEvent(batch *incomingBatch) {
 			// a withdrawn prefix is never resurrected by retry.
 			delete(f.pendingChanges, pfx)
 			if err := f.delChange(c, pfx, rb); err != nil {
+				// Keep ownership for cleanup, but do not reinstall a withdrawn route.
+				if previous, known := f.forwarding[pfx]; known {
+					previous.Action = c.Action
+					f.forwarding[pfx] = previous
+				}
 				logger().Error("fib-kernel: del route failed", "prefix", c.Prefix, "error", err, "code", reportCodeFIBSyncFailure)
 				if m := fibMetricsPtr.Load(); m != nil {
 					m.errors.With("delete").Inc()

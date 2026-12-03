@@ -1,0 +1,26 @@
+# Test: does the kernel FIB restore a single-path route and both ECMP next
+# hops after Linux flushes them on link-down, with their RIB winners intact?
+# Only a real link flap proves the kernel can flush the routes and that the
+# running daemon restores them without a withdrawal or another announcement.
+option=needs-linux:caps=net-admin
+option=netns-link:name=zefibflap:address=192.0.2.2/24
+
+stdin=ze-conf:terminator=EOF_CONF
+bus {
+	endpoint rib { internal rib; }
+	endpoint fib-kernel { internal fib-kernel; }
+	endpoint fib-link-flap-test {
+		external {
+			run "le test fixture plugin/fib-link-flap";
+		}
+		encoding json;
+	}
+}
+static { }
+fib { kernel { flush-on-stop true; } }
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=75s
+expect=exit:code=0
+expect=stderr:contains=OK: single-path and both ECMP next hops recovered after link-up without a route announcement
+reject=stderr:pattern=ZE-OBSERVER-FAIL

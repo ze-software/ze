@@ -3555,6 +3555,13 @@ Route writes and ownership changes hold the same lock as recovery, so a queued
 notification sees completed withdrawals and priority migrations. The monitor
 therefore leaves withdrawn routes and superseded priorities retired.
 
+Linux can flush IPv4 routes on link-down without announcing each deletion.
+Every 30 seconds, `fib-kernel` checks for missing routes from its current
+forwarding state. It uses exclusive adds with the saved next hops and route
+attributes. It leaves routes already present alone and retries on the next
+pass if a next hop is still unreachable.
+<!-- source: internal/plugins/fib/kernel/route_recovery.go -- recoverMissingRoutes -->
+
 A withdraw the kernel answers with ESRCH is complete, not a `fib-sync-failure`:
 the route is already gone, typically flushed by the kernel with the device it
 went through, as when a pppoe-client session drops. Static's named-table

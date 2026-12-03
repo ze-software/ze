@@ -285,7 +285,10 @@ func (n *netlinkBackend) listZeRoutes() ([]installedRoute, error) {
 		if table&mplsContextMask == mplsContextMark {
 			continue
 		}
-		ir := installedRoute{prefix: routes[i].Dst.String(), table: forwardingTable(table)}
+		ir := installedRoute{
+			prefix: routes[i].Dst.String(), table: forwardingTable(table),
+			metric: uint32(routes[i].Priority), //nolint:gosec // netlink decodes RTA_PRIORITY from a uint32.
+		}
 		if routes[i].Gw != nil {
 			ir.nextHop = routes[i].Gw.String()
 		}
