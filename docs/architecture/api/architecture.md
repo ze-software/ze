@@ -491,24 +491,39 @@ reannounce if rejection removed its output.
 Explicit RS/RR forwarding and authorized Adj-RIB-In self-replay retain the
 legacy replay path described above. For their non-FlowSpec families, the receive
 store must first apply its queued UPDATE events. During retained-source replay,
-the live session holds source updates until the last page reaches the writer;
-a concurrent source withdrawal therefore follows an older page, including an
+the live session holds source updates until the last page reaches the writer.
+A concurrent source withdrawal therefore follows an older page, including an
 ADD-PATH withdrawal from the same source session. Their FlowSpec restoration
 reads the selecting RIB's authorized keys and current paths through the actual
 owner's send grant, so a FlowSpec-only destination needs no optional receive
 store. Required reconciliation errors propagate through the reload transaction
-and its inverse. A filter-definition change re-evaluates no existing route by
-itself. A filter plugin that changed an export definition tells the reactor with
-`bgp:filter-definition-changed` before it acknowledges the apply or rollback
-(`process-protocol.md`, "Export filter definition change"), and every peer whose
-export chain runs that filter has its export watermark raised, so a held route
-re-judges whole-chain when it is next reoffered.
+and its inverse.
+
+During apply and rollback, an egress filter plugin tells the reactor with
+`bgp:filter-definition-changed` (`phase: "apply"` or `"rollback"`) before it
+acknowledges (`process-protocol.md`, "Export filter definition change"). That
+notice advances each matching peer's export watermark synchronously and sends
+no UPDATEs. A held route re-judges whole-chain when next reoffered, and a
+rolled-back reload sends nothing.
+
+Once the reload commits (`config-committed` or
+`config-complete(accepted=true)`), BGP drains its staged export-policy peers
+(`CompleteExportReconcileTx`). Egress filter plugins emit
+`bgp:filter-definition-changed` with `phase: "commit"` (optionally narrowed by
+`"peers"` or `"groups"`). The reactor enqueues each affected established peer
+onto its single long-lived coalescing worker (`runExportReconcileWorker`). That
+enqueue returns at once and never takes `r.mu`. The worker reconciles
+configured local routes, ordinary selected destinations (`bgp-rib`),
+non-selected RS/RR destinations (`bgp-adj-rib-in` plus FlowSpec), and
+non-selected local `bgp-rib` `ribOut` entries (`request bgp rib
+reconcile-export-local`).
 <!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- onFilterDefinitionChanged -->
-<!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds, policyReplayOwner, flushPolicyReplay -->
+<!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds, replayNonSelectedRoutes, policyReplayOwner, flushPolicyReplay -->
 <!-- source: internal/component/bgp/reactor/policy_final_kinds.go -- reconcileSelectedExport -->
+<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- runExportReconcileWorker, reconcilePeerExportPolicy, reconcileLocalRIBOutExport, CompleteExportReconcileTx -->
 <!-- source: internal/component/bgp/server/export_policy_event.go -- OnPeerExportPolicy -->
 <!-- source: internal/component/bgp/reactor/forward_pool.go -- requeueForwardHold -->
-<!-- source: internal/core/bgp/ribevents/replay.go -- ReplayRoutesCommand, RelayReplay, ReplayPathCommand, RelayReplayPath -->
+<!-- source: internal/core/bgp/ribevents/replay.go -- ReplayRoutesCommand, RelayReplay, ReplayPathCommand, RelayReplayPath, ReconcileExportLocalCommand -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/replay_page.go -- replayRoutesCommand, buildReplayPage -->
 <!-- source: internal/component/bgp/plugins/rr/rr.go -- replayForPeer -->
 <!-- source: internal/component/bgp/plugins/rs/server_handlers.go -- replayForPeer -->

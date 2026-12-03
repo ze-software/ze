@@ -754,23 +754,45 @@ error means they acted; `delivered` counts only the plugin processes the event
 was queued for.
 
 A filter plugin whose export filter definitions can change in its own config
-emits `bgp:filter-definition-changed` from its `OnConfigApply` and
-`OnConfigRollback` handlers, after it installed the changed definition and
-before it answers, naming each changed filter as `<plugin>:<filter>`:
+emits `bgp:filter-definition-changed` in two phases, naming each changed filter
+as `<plugin>:<filter>`:
+
+1. Inside `OnConfigApply` (`phase: "apply"`) and `OnConfigRollback` (`phase:
+   "rollback"`), install or restore the definition first, then emit a
+   watermark-only notice before you return. The reactor advances matching
+   peers' export watermarks and sends no UPDATEs during an uncommitted
+   transaction:
 
 ```go
 _, err := p.EmitEvent(ctx, "bgp", "filter-definition-changed", "", "",
-	`{"refs":["my-filter:EXPORT"]}`)
+	`{"refs":["my-filter:EXPORT"],"phase":"apply"}`)
 ```
 
-The BGP reactor then re-judges, on their next reoffer, the routes it sent
-through that filter. A failed emit leaves the reactor judging by the old
-definition: put it back, emit the same refs again, and answer the error
-(`docs/architecture/api/process-protocol.md`, "Export filter definition
-change"). The in-tree filters do this through `filterapi.DefinitionPublisher`.
-A plugin that never emits leaves those routes judged by its old definition
-until their source sends them again.
-<!-- source: internal/component/bgp/filterapi/definition_notice.go -- DefinitionPublisher.Publish -->
+2. Inside `OnConfigCommitted`, after the transaction commits (and never on
+   rollback), emit `phase: "commit"`. The reactor then reconciles previously
+   advertised routes on matching established peers asynchronously. Include
+   optional `"peers"` (peer IP addresses or names) or `"groups"` (dynamic group
+   names) arrays when the edit affects only specific peers or groups:
+
+```go
+_, err := p.EmitEvent(ctx, "bgp", "filter-definition-changed", "", "",
+	`{"refs":["my-filter:EXPORT"],"phase":"commit","peers":["192.0.2.2"]}`)
+```
+
+A bare `{"refs":["my-filter:EXPORT"]}` notice with no `"phase"` triggers both
+watermark advancement and export reconciliation at once. Emit bare notices only
+outside tentative `OnConfigApply` (for example after commit or on an
+out-of-band update). Never emit a bare notice from tentative apply, where a
+rollback can discard the candidate. If an apply emit fails, restore the old
+definition, emit `"phase":"rollback"` for those refs, clear any pending commit
+notice, and return the error (`docs/architecture/api/process-protocol.md`,
+"Export filter definition change"). In-tree filters wire this lifecycle through
+`filterapi.DefinitionPublisher` and `filterapi.DefinitionTx`. A plugin that
+never emits leaves advertised routes judged by its old definition until their
+source sends them again.
+<!-- source: internal/component/bgp/filterapi/definition_notice.go -- DefinitionPublisher.Publish, DefinitionPublisher.Committed, DefinitionTx -->
+<!-- source: internal/core/bgp/events/events.go -- FilterDefinitionChanged, FilterDefinitionPhaseApply, FilterDefinitionPhaseRollback, FilterDefinitionPhaseCommit -->
+<!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- onFilterDefinitionChanged -->
 
 ### UnsubscribeEvents
 

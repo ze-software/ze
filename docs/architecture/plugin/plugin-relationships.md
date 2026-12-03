@@ -49,8 +49,9 @@ These are top-level plugins that own config roots and manage OS or routing resou
 |--------|-----------|
 | `interface/` | `addr/added` (start listener), `addr/removed` (stop listener) |
 | `locator-origin/snapshot` | Updates the read-locked in-daemon SRv6 locator-originator index consulted by BGP-MUP receive checks |
-| `bgp:filter-definition-changed` | Raises the export generation and watermark of each peer whose export chain runs a named `<plugin>:<filter>`, inside the emit (`onFilterDefinitionChanged`) |
+| `bgp:filter-definition-changed` | On `apply`/`rollback`, raises the export generation and watermark of each matching peer and sends no UPDATEs. On `commit`, enqueues matching established peers (optionally narrowed by `peers`/`groups`) onto the export-reconcile worker. On empty `phase`, does both. Runs inside the emit and never takes `r.mu` (`onFilterDefinitionChanged`) |
 <!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- subscribeFilterDefinitions, onFilterDefinitionChanged -->
+<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- enqueueExportReconcile, runExportReconcileWorker -->
 
 ---
 
@@ -360,7 +361,7 @@ There `bgp-rib` starts after `connected`, and every plugin that depends on
 stays in tier 0. When the config writes neither a `connected { }` nor an
 `interface { }` block and either plugin fails to start at boot, ze starts
 without it and reports it under `doctor-plugin-stopped`, and `bgp-rib` runs on
-without connected routes (`api/process-protocol.md`, "Tier-Ordered Startup").
+without connected routes (`docs/architecture/api/process-protocol.md`, "Tier-Ordered Startup").
 A written block keeps its owner's failure fatal to the start.
 <!-- source: internal/component/plugin/server/startup_optional.go -- optionalOnlyStartups -->
 <!-- source: internal/component/bgp/plugins/rib/register_connected_linux.go -- ribOptionalDependencies -->
@@ -501,7 +502,7 @@ startup dependencies in the `Dependencies` field.
 | bgp-bmp | `bgp-rib/best-change` | bgp-rib | Sends RFC 9069 Loc-RIB Route Monitoring to BMP collectors, when `loc-rib true` |
 | bgp-bmp | `bgp-rib/replay-complete` | bgp-rib | Closes the Loc-RIB dump with its End-of-RIB markers, when `loc-rib true` |
 | flow-export | `bgp-rib/best-change` | bgp-rib | Rebuilds the prefix-to-AS tree that enriches exported flow records |
-| BGP reactor | `bgp:filter-definition-changed` | bgp-filter-community, bgp-filter-family, bgp-filter-modify, bgp-filter-remove-private-as, bgp-role, any third-party export filter | Each declares the message in `Sends` and emits it from its config apply and rollback for the export members the commit changed; the reactor moves the matching peers' export watermarks before the emit returns |
+| BGP reactor | `bgp:filter-definition-changed` | bgp-filter-community, bgp-filter-family, bgp-filter-modify, bgp-filter-remove-private-as, bgp-role, any third-party export filter | Each declares the message in `Sends`. During `config-apply` and `config-rollback`, it emits `phase: "apply"` or `"rollback"` so the reactor advances matching peers' export watermarks synchronously before the emit returns. On `config-committed`, it emits `phase: "commit"` (optionally scoped by `peers` or `groups`) so the reactor enqueues matching established peers onto its export-reconcile worker and never takes `r.mu`. Third-party plugins emitting an empty `phase` trigger both |
 | fib-kernel | `system-rib/best-change` | rib | Programs OS routing table |
 | fib-p4 | `system-rib/best-change` | rib | Programs P4 switch entries |
 | fib-dummy | `system-rib/best-change` | rib | Holds selected routes in memory and programs none |
@@ -519,6 +520,9 @@ startup dependencies in the `Dependencies` field.
 <!-- source: internal/component/bgp/reactor/register_locator_origin.go -- subscribeLocatorOrigins, requestLocatorOriginReplay, locatorOriginGenerationCleanup -->
 <!-- source: internal/component/bgp/plugins/bmp/bmp_locrib.go -- BMPPlugin.startLocRIB, BMPPlugin.handleReplayComplete -->
 <!-- source: internal/component/bgp/plugins/rib/register.go -- ribBusSends -->
+<!-- source: internal/component/bgp/filterapi/definition_notice.go -- DefinitionPublisher.Publish, DefinitionPublisher.Committed, DefinitionSends -->
+<!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- onFilterDefinitionChanged -->
+<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- enqueueExportReconcile, runExportReconcileWorker -->
 
 ---
 

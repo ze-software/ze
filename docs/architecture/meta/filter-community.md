@@ -117,13 +117,18 @@ restores the previous value. A miss, the empty cache included, means "not
 agreed".
 
 Each apply and rollback after the boot install publishes through
-`filterapi.DefinitionPublisher` and tells the reactor, in one
-`bgp:filter-definition-changed`, which export members the swap changed
-(`changedCommunityExports`): `blackhole-agreement` when the agreements
-changed, and `egress` when the agreements, the community definitions or any
-peer's egress tag or strip list changed. An edit of only the ingress side
-tells nothing. When the reactor does not take the notice, the previous value is
-swapped back, the same members are told again, and the apply is refused
+`filterapi.DefinitionPublisher` (bound via `filterapi.DefinitionTx`) and tells
+the reactor, in one `bgp:filter-definition-changed` with `phase` `"apply"` or
+`"rollback"`, which export members the swap changed (`changedCommunityExports`):
+`blackhole-agreement` when the agreements changed, and `egress` when the
+agreements, the community definitions or any peer's egress tag or strip list
+changed. Once the transaction commits, `OnConfigCommitted` emits the same
+changed members with `phase` `"commit"`, narrowed to `peers` and/or `groups` for
+peer- or dynamic-group-scoped edits and unscoped for shared community definition
+or global `bgp`-level edits; a rollback discards the pending commit notice. An
+edit of only the ingress side tells nothing. When the reactor does not take the
+apply notice, the previous value is swapped back, the same members are told
+again with `phase` `"rollback"`, and the apply is refused
 (`docs/architecture/core-design.md`, "Policy Filter Chain").
 
 <!-- source: internal/component/bgp/plugins/filter_community/blackhole.go -- blackholeReadvertiseRefused, blackholeAgreements -->

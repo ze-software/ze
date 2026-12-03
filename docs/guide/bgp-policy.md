@@ -135,9 +135,20 @@ FlowSpec restoration reads the selecting RIB's currently authorized paths
 through the same owner's grant, so a FlowSpec-only destination needs no optional
 receive store. A failed required reconciliation returns an error and rolls back
 the policy. Explicit withdrawals remain effective under `final reject`.
-Arbitrary filter-definition changes do not generally re-evaluate existing routes.
-<!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds, policyReplayOwner -->
+
+Committed non-`final` export-policy edits (filter chains, built-in `next-hop:*`
+steps, compiled conditions, or `defaults attribute`) and external egress
+filter-definition edits reconcile previously advertised routes on affected
+established peers asynchronously and keep sessions up. Reconciliation covers
+configured local routes, ordinary selected destinations (`bgp-rib`),
+non-selected RS/RR destinations (`bgp-adj-rib-in` for ordinary families plus
+FlowSpec), and non-selected local `bgp-rib` `ribOut` entries. Import-policy
+edits still apply only to routes received after the reload. Rolled-back reloads
+send no UPDATEs or withdrawals, and unaffected peers stay silent.
+<!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds, replayNonSelectedRoutes, policyReplayOwner -->
 <!-- source: internal/component/bgp/reactor/policy_final_kinds.go -- exportFinalDisposition, reconcileSelectedExport -->
+<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- runExportReconcileWorker, reconcilePeerExportPolicy, CompleteExportReconcileTx -->
+<!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- onFilterDefinitionChanged -->
 <!-- source: internal/component/bgp/reactor/origin_grants.go -- replayPeerOrigins -->
 
 ## A chain that names a plugin filter
@@ -295,18 +306,27 @@ The exception is a route sent before the peer's export policy last changed,
 whether by a reload that changed it, by an external filter plugin emitting
 `bgp:filter-definition-changed` for a member the peer's export chain runs, or
 by the peer being restarted, and a route whose earlier send cannot be
-identified. It runs the whole export policy and its final once over each
-route's recorded pre-policy export input rather than over the already-sent
-bytes, because the policy that passed it is no longer the one in force, with
-the members that opted in running last and additive edits such as AS-path
-prepend never doubling. A reload that leaves the export policy as it was does
-not trigger this. A rejection withdraws the route from the peer when a sent
-receipt identifies the held route, since leaving it would keep a copy with no
-LLGR_STALE mark until the purge. A stale route whose earlier send cannot be
-identified (`SentOwnerMessage == 0`) fails closed and emits no withdrawal,
-sparing whatever route holds the prefix (received, selected local, or
-originated).
+identified. During apply and rollback, filter plugins emit
+`bgp:filter-definition-changed` with `phase: "apply"` or `"rollback"`
+synchronously. That notice advances matching peers' export watermarks and sends
+no UPDATEs. Once the reload commits, those plugins emit `phase: "commit"`
+(optionally narrowed to affected peers or groups) to enqueue post-commit export
+reconciliation on affected established peers. A bare legacy notice with no
+`phase` does both.
+
+On a stale readvertisement pass, a route older than the watermark runs the
+whole export policy and its final once over its recorded pre-policy export
+input rather than over already-sent bytes. The members that opted in run last,
+and additive edits such as AS-path prepend never double. A reload that leaves
+the export policy as it was does not trigger this. A rejection withdraws the
+route from the peer when a sent receipt identifies the held route, since
+leaving it would keep a copy with no LLGR_STALE mark until the purge. A stale
+route whose earlier send cannot be identified (`SentOwnerMessage == 0`) fails
+closed and emits no withdrawal, sparing whatever route holds the prefix
+(received, selected local, or originated).
+<!-- source: internal/component/bgp/filterapi/definition_notice.go -- DefinitionPublisher.Publish, DefinitionPublisher.Committed -->
 <!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- Reactor.onFilterDefinitionChanged -->
+<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- runExportReconcileWorker, reconcilePeerExportPolicy -->
 <!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- staleChainForBatch, evaluateStaleForwardWholeChain -->
 
 When `bgp-gr` runs, its required `llgr-egress` member answers again on a route
@@ -610,12 +630,19 @@ On egress, a route carrying BLACKHOLE is withheld from an eBGP peer whose
 container does not list it, and when the peer held an earlier generation of the
 route it is withdrawn. iBGP sessions (an RFC 7705 migration session included)
 and route-server clients still receive it: an iBGP session is one network, and
-Section 3.1 hands the multilateral case to the operator's policy. A reload that
-changes a `blackhole` container takes effect on the next UPDATE of the route;
-it does not re-judge what a peer already holds.
+Section 3.1 hands the multilateral case to the operator's policy.
+
+When a committed reload edits a peer's or dynamic group's `blackhole`
+container, `bgp-filter-community` emits a scoped
+`bgp:filter-definition-changed` (`phase: "commit"`) notice (or an unscoped
+notice for a global `bgp`-level `blackhole` edit). The reactor then re-judges
+what affected established peers already hold. It withdraws BLACKHOLE routes
+when agreement is removed and advertises eligible routes when agreement is
+added. A rolled-back reload advances watermarks on apply and rollback and sends
+no UPDATEs or withdrawals.
 
 <!-- source: internal/component/bgp/plugins/filter_community/blackhole.go -- blackholeReadvertiseRefused -->
-<!-- source: internal/component/bgp/plugins/filter_community/filter_community.go -- egressFilter, newCommunityConfigTx, publishCommunityConfig -->
+<!-- source: internal/component/bgp/plugins/filter_community/filter_community.go -- egressFilter, newCommunityConfigTx, publishCommunityConfig, changedCommunityExports -->
 <!-- source: internal/component/bgp/plugins/filter_community/yang/ze-filter-community.yang -- community-filter-fields -->
 <!-- source: internal/component/bgp/plugins/filter_community/filter.go -- applyIngressFilter, applyRelationTag -->
 <!-- source: internal/component/bgp/plugins/filter_community/scrub.go -- scrubOwnGACommunities -->

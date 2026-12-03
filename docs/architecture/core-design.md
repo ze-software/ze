@@ -2071,8 +2071,9 @@ A change inside an external plugin's own data leaves the chain text, and so
 plugin whose export definitions can change declares
 `{Message: "bgp:filter-definition-changed"}` in `Sends`, in its compiled
 `registry.Registration` and its Stage 1 `sdk.Registration` alike, and emits
-`bgp:filter-definition-changed` with `{"refs":["<plugin>:<filter>", ...]}` after
-it installed or restored a changed definition. The five in-tree senders with
+`bgp:filter-definition-changed` with `{"refs":["<plugin>:<filter>", ...], "phase": ...}` after
+it installed, restored, or committed a changed definition (optionally narrowed
+by `"peers"` or `"groups"`). The five in-tree senders with
 mutable export definitions are `bgp-filter-community`, `bgp-filter-family`,
 `bgp-filter-modify`, `bgp-filter-remove-private-as` and `bgp-role` (for
 `otc-egress` and `upstream-asn`); a third-party filter plugin uses the same
@@ -2080,44 +2081,73 @@ declaration and emit. The event is tagless and its payload type is registered
 (`bgpevents.FilterDefinitionChanged`), so a payload that does not decode refuses
 the emit to its emitter. The reactor's engine subscriber
 (`onFilterDefinitionChanged`), installed before the listeners and peers start,
-runs synchronously inside the emit, before it returns: it raises
-`exportGeneration` and `exportPolicyFrom` once on each peer whose installed
-`ExportPolicy` runs any named member as an active external one
-(`Policy.NamesExternalFilter`: the active external text ref, or a library chain's
-own external member), so the emitter's Apply or rollback acknowledges only after
-the matching watermarks moved. Ordinary process observers have only queue
-admission at that point. An inactive ref, an unrelated or unknown ref and a ref
-with no plugin move nothing, and the notice schedules no RIB scan and sends no
-UPDATE: the stale routes re-judge whole-chain on their next pass.
-The subscriber never takes the reactor lock `r.mu`. The emit can arrive from the
-plugin's `config-apply` while a reload waits on `r.mu` as writer, behind a refresh
-that holds `r.mu` as reader across a session write that waits on the same plugin's
-`filter-update`; a subscriber queued on `r.mu` closes that cycle, and after
-`rpc.FilterUpdateTimeout` the member's `on-error` rejects an unrelated route. The
-reactor therefore keeps a published peer list, `Reactor.peerList`: an atomic
-pointer to an immutable slice of every peer in `r.peers`, configured and dynamic.
-Every production insert into `r.peers` goes through `putPeerLocked` and every delete
-through `dropPeerLocked`, each called with `r.mu` held for writing, and each stores a
-fresh slice rather than changing the old one; `New` stores the empty list. The
-subscriber loads the list (`publishedPeers`) and takes only each peer's own `p.mu`.
-A peer added after the load starts with its watermark raised to the next message
-id and has sent nothing, so it owes no raise; a peer removed after the load is
-raised to no effect (Design decisions, 2026-11-30). `TestPublishedPeerListEqualsPeerMap`
-compares the list with `r.peers` after every mutation path,
-`TestPeerMapWritesGoThroughThePublishers` refuses a write to `r.peers` anywhere else,
-and `TestFilterDefinitionEventTakesNoReactorLock` recreates the cycle and requires
-the notice to return while a writer waits on `r.mu`.
-The in-tree senders publish through `filterapi.DefinitionPublisher`. Its first
-install, the Stage 2 boot delivery, tells nothing, since no peer was judged by a
-definition the plugin published. A refused notice puts the previous definitions
-back, tells the same refs again and refuses the apply, because a filter call may
-already have read the new ones. When that second notice fails too, the plugin
-answers its running config lost (`sdk.RunningConfigLost`), and the refs stay
-owed to the repair install the transaction makes next.
-<!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- onFilterDefinitionChanged, noteFilterDefinitionsChanged -->
+runs synchronously inside the emit, before it returns:
+- On `phase: "apply"` and `phase: "rollback"`, it raises `exportGeneration` and
+  `exportPolicyFrom` once on each peer whose installed `ExportPolicy` runs any
+  named member as an active external one (`Policy.NamesExternalFilter`: the
+  active external text ref, or a library chain's own external member) and
+  matches any optional `peers`/`groups` scope, scheduling no reconciliation so a
+  rolled-back commit emits zero UPDATEs.
+- On `phase: "commit"`, it enqueues each matching established peer onto the
+  reactor's single long-lived coalescing `exportReconcileWorker`
+  (`enqueueExportReconcile`) and returns at once.
+- On empty `phase` (legacy third-party filter plugins), it advances matching
+  watermarks and enqueues matching established peers.
+- Any unknown `phase` value, inactive ref, unrelated ref, or malformed ref
+  without non-empty `<plugin>:<filter>` is ignored cleanly.
+
+Ordinary process observers have only queue admission during `apply` and
+`rollback`. After commit, `exportReconcileWorker` reconciles each queued peer
+across four route classes. It re-evaluates peer-configured local routes
+(static, default-originate, and registered plugin routes), ordinary selected
+destinations (`reconcileSelectedExport`) or non-selected RS/RR routes
+(`replayNonSelectedRoutes`), and non-selected local `bgp-rib` `ribOut` entries
+(`reconcileLocalRIBOutExport`). Unchanged local advertisements are suppressed
+(`bgptypes.ReconcileMeta`), and fail-closed filter errors preserve held routes.
+BGP's own hot-swapped `ExportPolicy` edits stage affected peers per transaction
+(`recordPendingExportReconcile`). They enqueue those peers only on commit
+(`CompleteExportReconcileTx`), and rollback discards them.
+
+The subscriber never takes the reactor lock `r.mu`. The emit can arrive from
+the plugin's `config-apply` while a reload waits on `r.mu` as writer, behind a
+refresh that holds `r.mu` as reader across a session write that waits on the
+same plugin's `filter-update`. A subscriber queued on `r.mu` closes that cycle,
+and after `rpc.FilterUpdateTimeout` the member's `on-error` rejects an
+unrelated route. The reactor therefore keeps a published peer list,
+`Reactor.peerList`, an atomic pointer to an immutable slice of every peer in
+`r.peers`, configured and dynamic. Every production insert into `r.peers` goes
+through `putPeerLocked` and every delete through `dropPeerLocked`, each called
+with `r.mu` held for writing, storing a fresh slice rather than changing the
+old one (`New` stores the empty list). The subscriber loads `publishedPeers`,
+locks each peer's own `p.mu` (`matchFilterDefinitionsChanged`), releases
+`p.mu`, and then enqueues matching established peers under the leaf
+`exportReconcile.mu`.
+
+A peer added after the load starts with its watermark raised to the next
+message id and has sent nothing, so it owes no raise. A peer removed after the
+load is raised to no effect (Design decisions, 2026-11-30).
+`TestPublishedPeerListEqualsPeerMap` compares the list with `r.peers` after
+every mutation path, `TestPeerMapWritesGoThroughThePublishers` refuses a write
+to `r.peers` anywhere else, and `TestFilterDefinitionEventTakesNoReactorLock`
+recreates the cycle and requires the notice to return while a writer waits on
+`r.mu`.
+
+The in-tree senders publish through `filterapi.DefinitionPublisher`, wired into
+the config transaction by `filterapi.DefinitionTx`. Its first install, the
+Stage 2 boot delivery, tells nothing, since no peer was judged by a definition
+the plugin published. During `OnConfigApply`, `Publish` emits `phase: "apply"`
+synchronously and records changed filters (with optional peer or group scope)
+for `OnConfigCommitted`, where `Committed` emits `phase: "commit"`. During
+`OnConfigRollback`, `RollbackWith` emits `phase: "rollback"` and clears the
+pending commit notice. A refused notice puts the previous definitions back,
+tells the same refs again with `phase: "rollback"`, and refuses the apply. When
+that second notice fails too, the plugin answers `sdk.RunningConfigLost`, and
+the refs stay owed to the repair install the transaction makes next.
+<!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- onFilterDefinitionChanged, matchFilterDefinitionsChanged -->
+<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- runExportReconcileWorker, reconcilePeerExportPolicy, CompleteExportReconcileTx -->
 <!-- source: internal/component/bgp/reactor/reactor.go -- Reactor.peers, Reactor.peerList -->
 <!-- source: internal/component/bgp/reactor/reactor_peer_list.go -- putPeerLocked, dropPeerLocked, publishPeersLocked, publishedPeers -->
-<!-- source: internal/component/bgp/filterapi/definition_notice.go -- DefinitionPublisher.Publish -->
+<!-- source: internal/component/bgp/filterapi/definition_notice.go -- DefinitionPublisher.Publish, DefinitionPublisher.Committed, DefinitionTx -->
 <!-- source: internal/component/bgp/filterapi/policy.go -- Policy.NamesExternalFilter -->
 
 The engine holds nothing of its own for what a filter owes a route. When an export
@@ -4246,19 +4276,43 @@ candidate cannot silently become the selected offer after the reload.
 <!-- source: internal/component/bgp/reactor/session_handlers.go -- validateOpenLocked -->
 <!-- source: internal/component/bgp/reactor/session_open_admission.go -- selectNegotiationEpoch -->
 
-An import-policy change applies to routes received AFTER the swap; it does not
+An import-policy change applies to routes received AFTER the swap and does not
 re-run policy over already-imported routes. An export-final transition also
-reconciles affected route kinds through `reconcileExportFinalKinds`. The ordinary
-selecting owner reoffers current learned selections and settles final receipts.
-A learned-only rejection retires recorded learned output while local origins
-remain untouched. A local disposition change also rechecks admitted local
-selections and reconciles configured routes.
-Explicit RS/RR and authorized Adj-RIB-In self-replay keep their retained-source
-restoration path. Arbitrary filter-definition changes do not generally
-re-evaluate existing routes.
-<!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- applyHotSwappableSettings -->
-<!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds -->
+reconciles affected route kinds through `reconcileExportFinalKinds`. The
+ordinary selecting owner reoffers current learned selections and settles final
+receipts. A learned-only rejection retires recorded learned output while local
+origins remain untouched. A local disposition change also rechecks admitted
+local selections and reconciles configured routes. Explicit RS/RR and
+authorized Adj-RIB-In self-replay keep their retained-source restoration path.
+
+Committed export-policy edits (filter chains, built-in `next-hop:*` steps,
+compiled conditions, or `defaults attribute`) and external egress
+filter-definition edits reconcile previously advertised routes on affected
+established peers and keep sessions up. During apply and rollback, BGP advances
+export watermarks synchronously and stages affected peers per transaction
+(`recordPendingExportReconcile`). Egress filter plugins emit
+`bgp:filter-definition-changed` with `phase: "apply"` or `"rollback"` to
+advance watermarks and send no UPDATEs. Once the reload commits
+(`CompleteExportReconcileTx` or commit-phase `bgp:filter-definition-changed`),
+the reactor enqueues each affected established peer onto its single long-lived
+coalescing worker (`runExportReconcileWorker` in `policy_reload_reconcile.go`).
+
+The worker reconciles four route classes for each queued peer:
+- Peer-configured local routes (`reconcileConfiguredRoutes`).
+- Ordinary selected destinations (`reconcileSelectedExport` in `bgp-rib`).
+- Non-selected RS/RR destinations (`replayNonSelectedRoutes` over
+  `bgp-adj-rib-in` and FlowSpec).
+- Non-selected local `bgp-rib` `ribOut` entries (`reconcileLocalRIBOutExport`
+  through hidden `request bgp rib reconcile-export-local`).
+
+Rolled-back reloads discard staged peers and send no UPDATEs. Unaffected peers
+stay silent, and fail-closed filter errors preserve held routes.
+<!-- source: internal/component/bgp/reactor/peer_settings_apply.go -- applyHotSwappableSettings, applyHotSwappableSettingsTracked -->
+<!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds, replayNonSelectedRoutes -->
 <!-- source: internal/component/bgp/reactor/policy_final_kinds.go -- reconcileSelectedExport -->
+<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- runExportReconcileWorker, reconcilePeerExportPolicy, reconcileLocalRIBOutExport, CompleteExportReconcileTx -->
+<!-- source: internal/component/bgp/reactor/peer_static_wire.go -- reconcileConfiguredRoutes -->
+<!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- onFilterDefinitionChanged -->
 
 ## 19. Component Boundaries
 
