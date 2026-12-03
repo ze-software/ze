@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | in-progress |
+| Status | blocked |
 | Scope | cli |
 | Priority | P1 |
 | Subsystem | bgp |
@@ -716,3 +716,44 @@ scope leaves BGP wire behavior and SNMP support as they are.
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+## Blocker
+
+The complete ExaBGP compatibility run stopped at the 5.0.15 API stage on
+2026-12-03. All 42 encoding cases passed, including `conf-watchdog`. The API
+stage passed 51 of 68. These are the same 17 case IDs recorded in `2ad584a09e`.
+The mock received unexpected BGP UPDATE frames in every failing case.
+For example, `api-group` and `api-group-inline` expected both announced NLRI
+in one UPDATE and received a frame carrying only `1.1.1.1/32`. `api-rtc` and
+`api-sr-policy` received a withdrawal-only UPDATE where the recording expects
+additional announcement attributes in that frame. `api-fast` received a
+withdrawal for `1.1.0.0/25` where the fixture expects `2.2.0.0/25`.
+
+| Case IDs | Cases |
+|---|---|
+| 9, 11, 18, 19 | `api-attributes-path`, `api-broken-flow`, `api-fast`, `api-flow` |
+| 23, 24, 28, 30 | `api-group`, `api-group-inline`, `api-ipv4`, `api-ipv6` |
+| 37, 40, 43, 44 | `api-mvpn`, `api-no-respawn`, `api-on-exit-configured`, `api-on-exit-v4-keep` |
+| 57, 59, 61, 66, 67 | `api-rtc`, `api-sr-policy`, `api-v6-vocabulary`, `api-vpls`, `api-vpnv4` |
+
+`selectedBarrierError` in `internal/component/bgp/plugins/rib/rib_selected_failure.go`
+reports selected output that failed to settle for `api-group`, `api-group-inline`
+and `api-attributes-path`. The `sourceGenerationCleanup` diagnostic in
+`internal/component/bgp/reactor/register_source_lease.go` also reports an output
+refused for a retired session in `api-fast`. Those diagnostics identify where
+the failures surface. The cause of the unexpected UPDATE sequences still needs
+to be established before changing the route producers or the expectations.
+
+The existing ExaBGP status and event unit checks passed. The 5.0.15
+`api-peer-lifecycle`, `api-notification`, version detection, error replies and
+reload passed in the full replay. The same seven selected cases passed under
+the pinned 6.0 environment. The historical 4.2 OPEN and NOTIFICATION fixtures
+passed, and the reload fixture produced its declared wire allowance. Both
+Ze-kernel recordings passed validation and artifact checks. The local site
+passed `./le site check`. The broad website Go package reported 26 failures in
+homepage copy, feature, docs and RFC assertions.
+
+To clear this blocker, trace and correct the incompatible UPDATE sequences
+with the existing wire assertions intact, then run `./le test functional exabgp`
+through all pinned and historical stages. The independent closure review is
+still owed. The ExaBGP neighbor inspection spec depends on this closure.
