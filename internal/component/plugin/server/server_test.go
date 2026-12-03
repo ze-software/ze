@@ -703,7 +703,11 @@ func TestByNameSendersRefuseHandshakingProcess(t *testing.T) {
 	})
 	bridge.SetRuntimeInspect(func(_ context.Context, input rpc.RuntimeInspectInput) (*rpc.RuntimeInspectOutput, error) {
 		inspectCalls.Add(1)
-		return &rpc.RuntimeInspectOutput{Kind: input.Kind, PID: os.Getpid()}, nil
+		return &rpc.RuntimeInspectOutput{
+			Kind:         input.Kind,
+			PID:          os.Getpid(),
+			RuntimeStats: &rpc.RuntimeInspectStats{NumGoroutines: 1},
+		}, nil
 	})
 	bridge.SetReady()
 	conn.SetBridge(bridge)
