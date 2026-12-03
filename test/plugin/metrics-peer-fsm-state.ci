@@ -1,0 +1,56 @@
+# Test: does the real Prometheus endpoint publish the configured peer's FSM
+# gauge as Idle before the first session and as Established after enable?
+# VALIDATES: spec-bgp-peer-state-fsm-and-reason AC-16, the same address-and-port
+# series changes from RFC 4273 Idle (1) to Established (6) on the wire session.
+# A unit test cannot prove the daemon seeds the collector on configuration
+# startup and publishes its samples through the real HTTP listener.
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=25s
+option=linger:value=true
+# Initial IPv4 unicast End-of-RIB. Linger keeps the session up while scraped.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+stdin=config:terminator=EOF_CONFIG
+bus {
+	endpoint metrics-peer-fsm-state {
+		external {
+			run "le test fixture plugin/metrics-peer-fsm-state $PORT $PORT2";
+		}
+		encoding json;
+	}
+}
+
+telemetry {
+	prometheus {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+
+bgp {
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; port $PORT; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 1; remote 1; }
+			router-id 1.2.3.4
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		shutdown {
+		}
+	}
+}
+EOF_CONFIG
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze -:stdin=config:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=metrics-peer-fsm-state: scraped Idle 1 then Established 6
+reject=stderr:pattern=ZE-OBSERVER-FAIL
