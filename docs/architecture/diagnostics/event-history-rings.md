@@ -6,7 +6,7 @@ no debug logging and no external tooling. Three rings supply it.
 | Ring | Records | Command |
 |------|---------|---------|
 | global event ring | every event that reaches `deliverEvent()` | `show event recent [count N] [namespace X] [\| operation <id>]`, `show event namespaces` |
-| per-peer BGP FSM | peer state transitions | `show bgp peer <sel> history` |
+| per-peer BGP FSM | session FSM transitions | `show bgp peer <sel> history` |
 | per-tunnel and per-session L2TP FSM | tunnel and session state transitions | `show l2tp tunnel history <tid>`, `show l2tp session history <sid>` |
 
 <!-- source: internal/component/plugin/server/event_ring.go -- EventRing, Append, EventRecord, AppendWithMeta, appendWithOp, SnapshotWithOp -->
@@ -39,10 +39,12 @@ the ring by operation via `show event recent | operation <id>` (over MCP:
 path allocates nothing. Capacity is fixed at compile time per ring type, and the
 oldest entries are overwritten in silence.
 
-**BGP history records `PeerState`, not the internal `fsm.State`.** `PeerState`
-is the state an operator observes, and it carries fewer values than the FSM's
-own. The transition is appended where the peer's state actually changes.
-<!-- source: internal/component/bgp/reactor/peer_run.go -- the FSMTransition append site -->
+**BGP history records session FSM transitions.** The command returns uppercase
+`fsm.State` names in `from` and `to`, with the recorded `reason`. When a session
+leaves `ESTABLISHED`, Ze appends the row after draining the receive delivery worker.
+<!-- source: internal/component/bgp/reactor/peer_run.go -- Peer.runOnce -->
+<!-- source: internal/component/bgp/reactor/peer_session_end.go -- Peer.leaveSession, Peer.sessionDown -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handlePeerHistory -->
 
 **L2TP reuses the same ring.** The tunnel and the session each own one, and a
 transition is recorded where the state actually changes.
@@ -59,3 +61,9 @@ add it back and the history starts fresh, because the old struct is collected.
 
 **L2TP rings hold 16 entries per tunnel and per session.** A tunnel handshake
 produces 3 to 5 transitions, so a ring covers several lifecycle iterations.
+
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| `show bgp peer <sel> history` returns uppercase session FSM names in `from` and `to`, together with the recorded `reason`. | internal/component/bgp/reactor/peer_run.go Peer.runOnce, internal/component/bgp/reactor/peer_session_end.go Peer.leaveSession, internal/component/bgp/reactor/peer_session_end.go Peer.sessionDown, internal/component/bgp/plugins/cmd/peer/peer.go handlePeerHistory | verified: traced the transition producers and command serializer | 2026-12-03 |

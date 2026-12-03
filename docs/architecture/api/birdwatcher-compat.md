@@ -293,7 +293,7 @@ with 400, and the same check decides which rows `protocols/bmp` lists.
 | `neighbor_address` | string | MUST be present |
 | `neighbor_as` | number | MUST be present. The `bgp { as-notation }` leaf does NOT reach it. The value is the AS number itself, read whatever notation wrote the peer row. A row carrying no readable AS number writes 0 and logs at WARN, because the field is mandatory (`setNeighborAS`, `internal/component/lg/handler_api.go`) |
 | `description` | string | MUST be present, MAY be empty |
-| `last_error` | string | MUST be present, and MUST be empty when there is no error. The value names the NOTIFICATION code and subcode that ended the session, for example "Cease/BFD Down". A reason ze built and could not write carries the " (not sent)" qualifier: RFC 9384 Section 4 asks for the reason in operational state even where the Cease could not be sent, and this schema holds one string, so the qualifier goes in it. `show bgp peer <address>` carries the same fact structured, as `last-notification.direction` |
+| `last_error` | string | MUST be present. The value is the BGP summary's `last-error`. A recorded local close without a NOTIFICATION built supplies a fixed cause string. The local close wins when no NOTIFICATION exists or the close is at least as recent. Otherwise, the value names the NOTIFICATION code and subcode, for example "Cease/BFD Down". The value MUST be empty when neither record exists. |
 | `table` | string | MUST be `master` for a BGP session and `bmp` for a BMP-monitored peer |
 | `uptime` | number | Seconds. MUST be present |
 | `routes_received` | number | See Section 7 |
@@ -305,6 +305,13 @@ with 400, and the same check decides which rows `protocols/bmp` lists.
 
 The server MUST emit both the flat counts and the nested `routes` object, because
 clients differ in which they read.
+
+If the selected NOTIFICATION could not be written, its text ends with
+` (not sent)`. RFC 9384 Section 4 recommends reporting the BFD Down reason in
+operational state even when Ze could not send the Cease. The command
+`show bgp peer <address> detail` also reports `last-notification.direction`.
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- lastErrorString, closedWithoutNotification -->
+<!-- source: internal/component/lg/handler_api.go -- transformProtocols -->
 
 ## 6. Route object
 
@@ -434,10 +441,10 @@ Because that zero is not a measurement, the server MUST also emit
 
 <!-- source: internal/component/lg/handler_api.go -- routeCountsAvailable -->
 
-The producer already draws this distinction and the server MUST preserve it:
-`fetchRibRouteCounts` omits the count keys when the `bgp-rib` plugin is not
-loaded, recording that they are "never faked to 0".
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- fetchRibRouteCounts -->
+The server MUST preserve the producer's distinction. When `bgp-rib` is
+unavailable, `fetchRIBSummary` returns an empty snapshot and
+`mergeRibRouteCounts` leaves the per-peer count keys absent.
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- fetchRIBSummary, mergeRibRouteCounts -->
 
 For a BMP-monitored peer the server MUST report `routes_counts_available` as
 `false`: no source is consulted for those four members at all.
@@ -550,3 +557,9 @@ The AS path is a field of the search page only. No endpoint of Section 3
 takes one, so the end anchor adds nothing to this API.
 <!-- source: internal/component/lg/ribfake_test.go -- fakeRIBPipeline, fakeRowSelected, fakeSelectedAnswer, fakePathPatternBody, fakeMatchASPath -->
 <!-- source: internal/component/lg/handler_ui.go -- normalizeBestPathRows -->
+
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| The BGP Looking Glass `last_error` copies the peer summary's `last-error` without a change to its text. | internal/component/bgp/plugins/cmd/peer/summary.go lastErrorString, internal/component/lg/handler_api.go transformProtocols | verified: traced the producer and adapter | 2026-12-03 |
