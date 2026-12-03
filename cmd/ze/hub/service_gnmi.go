@@ -17,12 +17,14 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/api"
+	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/cli"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
 	zegnmi "github.com/ze-software/ze/internal/component/gnmi"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -68,6 +70,21 @@ func gnmiBuildImpl(in *gnmiBuildInputs) gnmiServer {
 		return nil
 	}
 
+	localUsers := in.LocalUsers
+	if localUsers == nil {
+		localUsers = liveAcceptedLocalUsers
+	}
+	authenticator := in.Authenticate
+	if authenticator == nil {
+		authenticator = liveAAABundleAuthenticator{
+			fallback: &authz.LocalAuthenticator{UsersFunc: localUsers},
+		}
+	}
+	authorizer := in.Authorizer
+	if authorizer == nil {
+		authorizer = liveAAABundleAuthorizer{}
+	}
+
 	// The server reads the TLS files itself, before it listens, and refuses to
 	// serve when they cannot be read or parsed (zegnmi tls.go). Reading them
 	// here left an empty PEM on a read error, and the server then served clear
@@ -79,6 +96,10 @@ func gnmiBuildImpl(in *gnmiBuildInputs) gnmiServer {
 		CertFile:      gnmiTLSCert,
 		KeyFile:       gnmiTLSKey,
 		AuditRecorder: in.Recorder,
+		Authenticator: authenticator,
+		LocalUsers:    localUsers,
+		Authorizer:    authorizer,
+		RateLimiter:   authlimit.NewDefault(),
 	}
 
 	gnmiCtx, gnmiCancel := context.WithCancel(context.Background())

@@ -8,6 +8,7 @@
 package hub
 
 import (
+	"github.com/ze-software/ze/internal/component/aaa"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/audit"
@@ -50,6 +51,9 @@ type gnmiBuildInputs struct {
 	ConfigPath        string
 	ReloadAfterCommit func() error
 	Recorder          audit.Recorder
+	Authenticate      aaa.Authenticator
+	LocalUsers        func() ([]aaa.UserCredential, error)
+	Authorizer        aaa.Authorizer
 }
 
 // gnmiBuild builds and starts gNMI, returning an opaque handle. Nil means

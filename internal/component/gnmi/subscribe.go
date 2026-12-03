@@ -15,6 +15,7 @@ import (
 	gpb "github.com/openconfig/gnmi/proto/gnmi"
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 const (
@@ -118,6 +119,11 @@ func (s *Server) Subscribe(stream gpb.GNMI_SubscribeServer) error {
 		return err
 	}
 
+	cc, authErr := s.authorizeConfigRead(stream.Context(), "Subscribe")
+	if authErr != nil {
+		return authErr
+	}
+
 	sub := req.GetSubscribe()
 	if sub == nil {
 		s.recordError("Subscribe", codes.InvalidArgument)
@@ -137,7 +143,7 @@ func (s *Server) Subscribe(stream gpb.GNMI_SubscribeServer) error {
 	case gpb.SubscriptionList_ONCE:
 		return s.handleSubscribeOnce(stream, sub, encoding)
 	case gpb.SubscriptionList_STREAM:
-		return s.handleSubscribeStream(stream, encoding)
+		return s.handleSubscribeStream(stream, cc, encoding)
 	case gpb.SubscriptionList_POLL:
 		s.recordError("Subscribe", codes.Unimplemented)
 		return status.Error(codes.Unimplemented, "POLL subscribe mode not supported")
@@ -216,7 +222,7 @@ func (s *Server) handleSubscribeOnce(stream gpb.GNMI_SubscribeServer, sub *gpb.S
 	})
 }
 
-func (s *Server) handleSubscribeStream(stream gpb.GNMI_SubscribeServer, encoding answerEncoding) error {
+func (s *Server) handleSubscribeStream(stream gpb.GNMI_SubscribeServer, cc callerContext, encoding answerEncoding) error {
 	if s.notifier == nil {
 		s.recordError("Subscribe", codes.Unavailable)
 		return status.Error(codes.Unavailable, "change notifications not available")
@@ -234,14 +240,40 @@ func (s *Server) handleSubscribeStream(stream gpb.GNMI_SubscribeServer, encoding
 		defer s.metrics.subscribeActive.Dec()
 	}
 
+	if s.streamNeedsRevocationCheck(cc) {
+		if !s.streamCallerAllowed(cc) {
+			return s.streamRevokedError()
+		}
+	}
+
+	var tickCh <-chan time.Time
+	if s.streamNeedsRevocationCheck(cc) {
+		period := s.streamRevocationPeriod
+		if period <= 0 {
+			period = defaultStreamRevocationInterval
+		}
+		ticker := time.NewTicker(period)
+		defer ticker.Stop()
+		tickCh = ticker.C
+	}
+
 	ctx := stream.Context()
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-tickCh:
+			if !s.streamCallerAllowed(cc) {
+				return s.streamRevokedError()
+			}
 		case n, ok := <-ch:
 			if !ok {
 				return nil
+			}
+			if s.streamNeedsRevocationCheck(cc) {
+				if !s.streamCallerAllowed(cc) {
+					return s.streamRevokedError()
+				}
 			}
 			if sendErr := stream.Send(&gpb.SubscribeResponse{
 				Response: &gpb.SubscribeResponse_Update{Update: encoding.notification(n)},
@@ -250,4 +282,13 @@ func (s *Server) handleSubscribeStream(stream gpb.GNMI_SubscribeServer, encoding
 			}
 		}
 	}
+}
+
+func (s *Server) streamRevokedError() error {
+	s.recordError("Subscribe", codes.Unauthenticated)
+	return status.Error(codes.Unauthenticated, opererr.New(
+		"gNMI subscription ended: caller authentication is no longer valid",
+		"the authenticated user was removed, its credentials or profiles changed, or its login-service policy no longer permits gnmi",
+		"reconnect and authenticate with a currently authorized gNMI account",
+	).Error())
 }

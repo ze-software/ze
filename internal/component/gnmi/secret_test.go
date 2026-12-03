@@ -100,7 +100,7 @@ func TestGetAnswersSecretsEncoded(t *testing.T) {
 
 	get := func(path *gpb.Path) *gpb.TypedValue {
 		t.Helper()
-		resp, err := srv.Get(t.Context(), &gpb.GetRequest{Encoding: gpb.Encoding_JSON_IETF, Path: []*gpb.Path{path}})
+		resp, err := srv.Get(testReadCallerContext(t.Context()), &gpb.GetRequest{Encoding: gpb.Encoding_JSON_IETF, Path: []*gpb.Path{path}})
 		if err != nil {
 			t.Fatalf("Get: %v", err)
 		}
@@ -163,7 +163,7 @@ func subscribeOnce(t *testing.T, srv *Server, subs []*gpb.Subscription) []string
 // PREVENTS: a subscriber reading the keys Get no longer shows.
 func TestSubscribeOnceAnswersSecretsEncoded(t *testing.T) {
 	tree, md5Stored := secretTree(t)
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0"}, treeFunc(tree), nil, nil, nil)
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone}, treeFunc(tree), nil, nil, nil)
 	startTestServer(t, srv)
 
 	whole := subscribeOnce(t, srv, nil)
@@ -186,10 +186,10 @@ func TestSubscribeOnceAnswersSecretsEncoded(t *testing.T) {
 }
 
 // TestSetEchoesSecretsEncoded subscribes in STREAM mode, then sets the gNMI
-// token in clear through Set: the server tells every subscriber what a Set
+// secret in clear through Set: the server tells every subscriber what a Set
 // changed.
 //
-// VALIDATES: the change notification carries the token in a $9$ form that
+// VALIDATES: the change notification carries the secret in a $9$ form that
 // decodes to the key set, never the key in clear.
 // PREVENTS: one client's Set publishing a credential to every other client.
 func TestSetEchoesSecretsEncoded(t *testing.T) {
@@ -198,11 +198,11 @@ func TestSetEchoesSecretsEncoded(t *testing.T) {
 		return editor, nil
 	})
 	notifier := NewChangeNotifier()
-	srv := NewServer(Config{Secret: "test-secret"}, nil, sessions, nil, notifier)
+	srv := NewServer(Config{AuthMode: zeconfig.GNMIAuthModeSecret, Secret: "test-secret"}, nil, sessions, nil, notifier)
 	ch := notifier.Subscribe()
 	t.Cleanup(func() { notifier.Unsubscribe(ch) })
 
-	_, err := srv.Set(t.Context(), &gpb.SetRequest{Update: []*gpb.Update{{
+	_, err := srv.Set(testWriteCallerContext(t.Context()), &gpb.SetRequest{Update: []*gpb.Update{{
 		Path: &gpb.Path{Elem: []*gpb.PathElem{{Name: "environment"}, {Name: "gnmi"}, {Name: "secret"}}},
 		Val:  &gpb.TypedValue{Value: &gpb.TypedValue_StringVal{StringVal: "key-" + tokenKeyTail}},
 	}}})

@@ -21,7 +21,7 @@ func TestGetLeafValue(t *testing.T) {
 
 	srv := NewServer(Config{}, treeFunc(tree), nil, nil, nil)
 
-	resp, err := srv.Get(context.Background(), &gpb.GetRequest{
+	resp, err := srv.Get(testReadCallerContext(context.Background()), &gpb.GetRequest{
 		Encoding: gpb.Encoding_JSON_IETF,
 		Path: []*gpb.Path{{
 			Elem: []*gpb.PathElem{
@@ -55,7 +55,7 @@ func TestGetContainer(t *testing.T) {
 
 	srv := NewServer(Config{}, treeFunc(tree), nil, nil, nil)
 
-	resp, err := srv.Get(context.Background(), &gpb.GetRequest{
+	resp, err := srv.Get(testReadCallerContext(context.Background()), &gpb.GetRequest{
 		Encoding: gpb.Encoding_JSON_IETF,
 		Path: []*gpb.Path{{
 			Elem: []*gpb.PathElem{{Name: "bgp"}},
@@ -77,7 +77,7 @@ func TestGetNotFound(t *testing.T) {
 	tree := zeconfig.NewTree()
 	srv := NewServer(Config{}, treeFunc(tree), nil, nil, nil)
 
-	_, err := srv.Get(context.Background(), &gpb.GetRequest{
+	_, err := srv.Get(testReadCallerContext(context.Background()), &gpb.GetRequest{
 		Encoding: gpb.Encoding_JSON_IETF,
 		Path: []*gpb.Path{{
 			Elem: []*gpb.PathElem{
@@ -94,7 +94,7 @@ func TestGetNotFound(t *testing.T) {
 func TestGetEmptyPath(t *testing.T) {
 	srv := NewServer(Config{}, treeFunc(zeconfig.NewTree()), nil, nil, nil)
 
-	_, err := srv.Get(context.Background(), &gpb.GetRequest{Encoding: gpb.Encoding_JSON_IETF})
+	_, err := srv.Get(testReadCallerContext(context.Background()), &gpb.GetRequest{Encoding: gpb.Encoding_JSON_IETF})
 	if err == nil {
 		t.Fatal("expected error for empty path list")
 	}
@@ -115,7 +115,7 @@ func TestGetRefusesUnadvertisedEncoding(t *testing.T) {
 	path := []*gpb.Path{{Elem: []*gpb.PathElem{{Name: "bgp"}, {Name: "router-id"}}}}
 
 	for _, encoding := range []gpb.Encoding{gpb.Encoding_BYTES, gpb.Encoding_PROTO, gpb.Encoding_ASCII, gpb.Encoding(99)} {
-		_, err := srv.Get(context.Background(), &gpb.GetRequest{Path: path, Encoding: encoding})
+		_, err := srv.Get(testReadCallerContext(context.Background()), &gpb.GetRequest{Path: path, Encoding: encoding})
 		if status.Code(err) != codes.Unimplemented {
 			t.Fatalf("encoding %s: code = %v (err %v), want Unimplemented", encoding, status.Code(err), err)
 		}
@@ -145,7 +145,7 @@ func TestGetAnswersEachJSONEncoding(t *testing.T) {
 
 	answer := func(request *gpb.GetRequest) *gpb.TypedValue {
 		t.Helper()
-		resp, err := srv.Get(context.Background(), request)
+		resp, err := srv.Get(testReadCallerContext(context.Background()), request)
 		if err != nil {
 			t.Fatalf("encoding %s: %v", request.GetEncoding(), err)
 		}

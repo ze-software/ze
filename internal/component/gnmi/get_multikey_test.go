@@ -48,7 +48,7 @@ func TestGetSelectsEachOfTwoMultiLeafKeyEntries(t *testing.T) {
 	srv := NewServer(Config{}, treeFunc(tree), nil, nil, nil)
 	get := func(p *gpb.Path) *gpb.Update {
 		t.Helper()
-		resp, getErr := srv.Get(context.Background(), &gpb.GetRequest{Encoding: gpb.Encoding_JSON_IETF, Path: []*gpb.Path{p}})
+		resp, getErr := srv.Get(testReadCallerContext(context.Background()), &gpb.GetRequest{Encoding: gpb.Encoding_JSON_IETF, Path: []*gpb.Path{p}})
 		if getErr != nil {
 			t.Fatalf("Get(%v): %v", p, getErr)
 		}
@@ -83,7 +83,7 @@ func TestGetSelectsEachOfTwoMultiLeafKeyEntries(t *testing.T) {
 		t.Errorf("Get of the key leaf = %q, want zbl1, read from the zbl1 entry", got)
 	}
 
-	setErr := srv.applyUpdate(schema, "", &gpb.Update{
+	setErr := srv.applyUpdate(schema, "alice", "", &gpb.Update{
 		Path: sessionPath(map[string]string{"peer": "fe80::b", "interface": "zbl1"}, "interface"),
 		Val:  &gpb.TypedValue{Value: &gpb.TypedValue_StringVal{StringVal: "zbl2"}},
 	})

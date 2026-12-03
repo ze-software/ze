@@ -11,41 +11,77 @@ import (
 	"time"
 
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
 	gpb "github.com/openconfig/gnmi/proto/gnmi"
 
 	"github.com/ze-software/ze/internal/component/api"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-const gnmiUsername = "gnmi"
+// requiredConfigWriteOps returns the exact list of plugin.ConfigAuth*
+// permissions required to execute req before opening a config session.
+func requiredConfigWriteOps(req *gpb.SetRequest) []string {
+	ops := make([]string, 0, 4)
+	ops = append(ops, plugin.ConfigAuthEdit)
+	hasWrite := len(req.GetUpdate()) > 0
+	if !hasWrite {
+		hasWrite = len(req.GetReplace()) > 0
+	}
+	if hasWrite {
+		ops = append(ops, plugin.ConfigAuthSet)
+	}
+	if len(req.GetDelete()) > 0 {
+		ops = append(ops, plugin.ConfigAuthDelete)
+	}
+	ops = append(ops, plugin.ConfigAuthCommit)
+	return ops
+}
 
 // Set applies config modifications atomically via a ConfigSessionManager.
 // All updates, replaces, and deletes in a single SetRequest are applied
 // within one config session and committed together.
 //
-// An unauthenticated loopback server (Secret == "") is read-only and refuses
-// Set with codes.PermissionDenied, matching REST and gRPC. Committed sets
-// record an audit.ActionConfigCommit entry under audit.GNMI.
+// Set authorizes every required config write permission via shared
+// api.AuthorizeConfigWrite before entering a session. Read-only callers
+// (auth-mode none) and unauthorized profiles receive codes.PermissionDenied
+// with running configuration unchanged. Committed sets record
+// audit.ActionConfigCommit under audit.GNMI with the authenticated actor.
 func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse, error) {
 	if s.metrics != nil {
 		s.metrics.requestsTotal.With("Set").Inc()
 	}
 
-	if s.config.Secret == "" {
+	cc, ok := callerFromContext(ctx)
+	if !ok {
+		s.recordError("Set", codes.Unauthenticated)
+		return nil, status.Error(codes.Unauthenticated, opererr.New(
+			"unauthenticated gNMI Set request",
+			"no authenticated caller identity was attached to this request",
+			"authenticate with gNMI user credentials or shared secret before sending Set",
+		).Error())
+	}
+	caller := cc.Caller
+
+	if authErr := api.AuthorizeConfigWrite(caller, requiredConfigWriteOps(req)...); authErr != nil {
 		s.recordError("Set", codes.PermissionDenied)
-		// gNMI is built once at daemon start and a reload does not rebuild it
-		// (cmd/ze/hub gnmiReloadNotify only notifies subscribers), so a token
-		// set now takes effect only after a restart: the fix says so.
+		if caller.ReadOnly {
+			// gNMI is built once at daemon start and a reload does not rebuild
+			// it, so switching auth-mode takes effect only after a restart.
+			return nil, status.Error(codes.PermissionDenied, opererr.New(
+				"read-only gNMI caller cannot modify configuration without authentication",
+				"this gNMI server runs in auth-mode none, so it serves reads only, and only on loopback",
+				"set environment gnmi auth-mode user, commit"+thenRestart(),
+			).Error())
+		}
 		return nil, status.Error(codes.PermissionDenied, opererr.New(
-			"read-only gNMI caller cannot modify configuration without authentication",
-			"this gNMI server has no token, so it serves reads only, and only on loopback",
-			"set environment gnmi token <token>, commit"+thenRestart(),
+			"gNMI caller is not authorized to modify configuration",
+			"the caller's authorization profile does not permit the requested configuration write operations",
+			"grant the required config edit/set/delete/commit permissions in system authorization profile, or authenticate as an authorized user",
 		).Error())
 	}
 
@@ -70,17 +106,21 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 		).Error())
 	}
 
-	sessionID, err := s.sessions.Enter(gnmiUsername)
+	sessionID, err := s.sessions.Enter(caller.Username)
 	if err != nil {
 		s.recordError("Set", codes.Internal)
-		return nil, status.Errorf(codes.Internal, "create config session: %v", err)
+		return nil, status.Error(codes.Internal, opererr.Wrap(err,
+			"cannot create gNMI configuration session",
+			"the daemon could not open an editing session for this gNMI Set request",
+			"ze show doctor",
+		).Error())
 	}
 	// Every way out but a commit discards the draft, a contained panic
 	// included (panic_guard.go), so no failed Set leaves its edits behind.
 	committed := false
 	defer func() {
 		if !committed {
-			s.discardSession(ctx, sessionID)
+			s.discardSession(ctx, caller.Username, sessionID)
 		}
 	}()
 
@@ -100,7 +140,7 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 			s.recordError("Set", codes.InvalidArgument)
 			return nil, status.Error(codes.InvalidArgument, "empty delete path")
 		}
-		deleteErr := s.sessions.DeleteSegments(gnmiUsername, sessionID, segments)
+		deleteErr := s.sessions.DeleteSegments(caller.Username, sessionID, segments)
 		if deleteErr != nil {
 			s.recordError("Set", codes.InvalidArgument)
 			return nil, status.Error(codes.InvalidArgument, opererr.Wrap(deleteErr,
@@ -116,7 +156,7 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 	}
 
 	for _, replace := range req.GetReplace() {
-		if replaceErr := s.applyUpdate(schema, sessionID, replace); replaceErr != nil {
+		if replaceErr := s.applyUpdate(schema, caller.Username, sessionID, replace); replaceErr != nil {
 			s.recordError("Set", codes.InvalidArgument)
 			return nil, replaceErr
 		}
@@ -127,7 +167,7 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 	}
 
 	for _, update := range req.GetUpdate() {
-		if updateErr := s.applyUpdate(schema, sessionID, update); updateErr != nil {
+		if updateErr := s.applyUpdate(schema, caller.Username, sessionID, update); updateErr != nil {
 			s.recordError("Set", codes.InvalidArgument)
 			return nil, updateErr
 		}
@@ -140,12 +180,12 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 	// Best-effort audit diff matching REST/gRPC; commit audit still records
 	// with empty detail if Diff fails.
 	detail, _ := s.sessions.Diff(&api.ConfigDiffRequest{ //nolint:errcheck // best-effort audit diff; matches REST/gRPC commit audit
-		Username:  gnmiUsername,
+		Username:  caller.Username,
 		SessionID: sessionID,
 	})
 
 	commitErr := s.sessions.Commit(&api.ConfigCommitRequest{
-		Username:  gnmiUsername,
+		Username:  caller.Username,
 		SessionID: sessionID,
 	})
 	if commitErr != nil {
@@ -154,17 +194,17 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 	}
 	committed = true
 
-	auditEntry := audit.Entry{
-		Actor:   gnmiUsername,
-		Surface: audit.GNMI,
-		Action:  audit.ActionConfigCommit,
-		Detail:  detail,
-		Outcome: audit.OutcomeSuccess,
+	remoteAddr := caller.RemoteAddr
+	if remoteAddr == "" {
+		remoteAddr = peerRemoteAddr(ctx)
 	}
-	if p, ok := peer.FromContext(ctx); ok {
-		if p.Addr != nil {
-			auditEntry.RemoteAddr = p.Addr.String()
-		}
+	auditEntry := audit.Entry{
+		Actor:      caller.Username,
+		RemoteAddr: remoteAddr,
+		Surface:    audit.GNMI,
+		Action:     audit.ActionConfigCommit,
+		Detail:     detail,
+		Outcome:    audit.OutcomeSuccess,
 	}
 	s.recordAudit(auditEntry)
 
@@ -183,7 +223,7 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 // value are read together, as the CLI's `set` reads its tokens: a key leaf of
 // the addressed entry is part of its address, so setting it names the key
 // leaf twice and is refused, and nothing changes.
-func (s *Server) applyUpdate(schema *zeconfig.Schema, sessionID string, update *gpb.Update) error {
+func (s *Server) applyUpdate(schema *zeconfig.Schema, username, sessionID string, update *gpb.Update) error {
 	segments, err := pathToSegments(schema, update.GetPath())
 	if err != nil {
 		return status.Errorf(codes.InvalidArgument, "update path: %v", err)
@@ -204,7 +244,7 @@ func (s *Server) applyUpdate(schema *zeconfig.Schema, sessionID string, update *
 	// type, a malformed path), so the client is told its argument is wrong. A
 	// raw error reaches the client as Unknown. The refusal's own text is the
 	// message, unprefixed, so its fix stays the last line.
-	if err := s.sessions.SetSegments(gnmiUsername, sessionID, segments, value); err != nil {
+	if err := s.sessions.SetSegments(username, sessionID, segments, value); err != nil {
 		return status.Error(codes.InvalidArgument, updateRefusal(err, segments).Error())
 	}
 	return nil
@@ -250,9 +290,9 @@ func typedValueToString(tv *gpb.TypedValue) (string, error) {
 	}
 }
 
-func (s *Server) discardSession(_ context.Context, sessionID string) {
+func (s *Server) discardSession(_ context.Context, username, sessionID string) {
 	_ = s.sessions.Discard(&api.ConfigDiscardRequest{
-		Username:  gnmiUsername,
+		Username:  username,
 		SessionID: sessionID,
 	})
 }

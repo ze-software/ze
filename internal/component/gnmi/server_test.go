@@ -1,6 +1,7 @@
 package gnmi
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -10,11 +11,34 @@ import (
 
 	gpb "github.com/openconfig/gnmi/proto/gnmi"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/audit"
 )
 
 func treeFunc(t *zeconfig.Tree) func() *zeconfig.Tree { return func() *zeconfig.Tree { return t } }
+
+func testReadCallerContext(ctx context.Context) context.Context {
+	return withCallerContext(ctx, callerContext{
+		Caller: plugin.CallerIdentity{
+			Username: aaa.ReservedSharedAPIUsername,
+			Surface:  audit.GNMI,
+			ReadOnly: true,
+		},
+	})
+}
+
+func testWriteCallerContext(ctx context.Context) context.Context {
+	return withCallerContext(ctx, callerContext{
+		Caller: plugin.CallerIdentity{
+			Username: aaa.ReservedSharedAPIUsername,
+			Surface:  audit.GNMI,
+			ReadOnly: false,
+		},
+	})
+}
 
 // startTestServer starts a gNMI server on a random port and waits for it to bind.
 func startTestServer(t *testing.T, srv *Server) {
@@ -51,7 +75,7 @@ func dialTestServer(t *testing.T, addr string) gpb.GNMIClient {
 
 func TestGNMICapabilitiesWiring(t *testing.T) {
 	tree := zeconfig.NewTree()
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0"}, treeFunc(tree), nil, yangloader.DefaultLoader, nil)
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone}, treeFunc(tree), nil, yangloader.DefaultLoader, nil)
 	startTestServer(t, srv)
 
 	ctx := t.Context()
@@ -69,6 +93,7 @@ func TestAuthInterceptor(t *testing.T) {
 	tree := zeconfig.NewTree()
 	srv := NewServer(Config{
 		ListenAddr: "127.0.0.1:0",
+		AuthMode:   zeconfig.GNMIAuthModeSecret,
 		Secret:     "test-secret",
 	}, treeFunc(tree), nil, nil, nil)
 	startTestServer(t, srv)

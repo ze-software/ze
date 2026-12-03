@@ -23,7 +23,7 @@ func TestGNMIGetWiring(t *testing.T) {
 	bgp.Set("router-id", "1.2.3.4")
 	tree.SetContainer("bgp", bgp)
 
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0"}, treeFunc(tree), nil, nil, nil)
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone}, treeFunc(tree), nil, nil, nil)
 	startTestServer(t, srv)
 
 	conn, err := grpc.NewClient(srv.Address(), grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -58,7 +58,7 @@ func TestGNMIGetWiring(t *testing.T) {
 
 func TestGNMIGetNotFoundWiring(t *testing.T) {
 	tree := zeconfig.NewTree()
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0"}, treeFunc(tree), nil, nil, nil)
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone}, treeFunc(tree), nil, nil, nil)
 	startTestServer(t, srv)
 
 	conn, err := grpc.NewClient(srv.Address(), grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -95,7 +95,7 @@ func TestGNMISubscribeOnceWiring(t *testing.T) {
 	tree := zeconfig.NewTree()
 	tree.Set("hostname", "ze-test")
 
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0"}, treeFunc(tree), nil, nil, nil)
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone}, treeFunc(tree), nil, nil, nil)
 	startTestServer(t, srv)
 
 	conn, err := grpc.NewClient(srv.Address(), grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -143,7 +143,7 @@ func TestGNMISubscribeOnceWiring(t *testing.T) {
 }
 
 func TestGNMICapabilitiesModelsWiring(t *testing.T) {
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0"}, treeFunc(zeconfig.NewTree()), nil, yangloader.DefaultLoader, nil)
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeNone}, treeFunc(zeconfig.NewTree()), nil, yangloader.DefaultLoader, nil)
 	startTestServer(t, srv)
 
 	conn, err := grpc.NewClient(srv.Address(), grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -184,7 +184,7 @@ func TestGNMISetWiring(t *testing.T) {
 	sessions := api.NewConfigSessionManager(func() (api.ConfigEditor, error) {
 		return editor, nil
 	})
-	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", Secret: "test-secret"}, nil, sessions, nil, nil)
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeSecret, Secret: "test-secret"}, nil, sessions, nil, nil)
 	startTestServer(t, srv)
 
 	conn, err := grpc.NewClient(srv.Address(), grpc.WithTransportCredentials(insecure.NewCredentials()))

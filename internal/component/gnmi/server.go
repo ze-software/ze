@@ -1,4 +1,5 @@
 // Design: docs/architecture/api/architecture.md -- gNMI transport for YANG-modeled config
+// Related: auth.go -- authentication, authorization, rate limiting, and stream revocation
 // Related: capabilities.go -- Capabilities RPC handler
 // Related: get.go -- Get RPC handler
 // Related: set.go -- Set RPC handler
@@ -11,28 +12,25 @@ package gnmi
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"net"
 	"sync"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
-	"google.golang.org/grpc/peer"
-	"google.golang.org/grpc/status"
 
 	gpb "github.com/openconfig/gnmi/proto/gnmi"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/api"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/metrics"
-	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -71,6 +69,10 @@ type Config struct {
 	CertFile      string
 	KeyFile       string
 	AuditRecorder audit.Recorder
+	Authenticator aaa.Authenticator
+	LocalUsers    func() ([]aaa.UserCredential, error)
+	Authorizer    aaa.Authorizer
+	RateLimiter   *authlimit.Limiter
 }
 
 // tlsNamed reports whether the config names any TLS material, so the
@@ -83,6 +85,21 @@ func (c *Config) tlsNamed() bool {
 	return c.KeyFile != ""
 }
 
+// authenticates reports whether the server configuration enforces client
+// authentication (user mode or secret mode with a non-empty secret). Empty,
+// none, or unrecognized modes do not authenticate.
+func (c *Config) authenticates() bool {
+	switch c.AuthMode {
+	case zeconfig.GNMIAuthModeUser:
+		return true
+	case zeconfig.GNMIAuthModeSecret:
+		return c.Secret != ""
+	default:
+		// Open set: empty, "none", or unrecognized auth-mode does not authenticate.
+		return false
+	}
+}
+
 // checkGNMIListenAddr enforces defense-in-depth on non-loopback gNMI listeners
 // with the one rule the boot guard, `ze config validate` and `ze doctor` apply
 // (zeconfig.GNMIExposure): every non-loopback listener MUST authenticate and
@@ -91,11 +108,7 @@ func (c *Config) tlsNamed() bool {
 // loadTLSCredentials then refuses the half pair with its own message, so Serve
 // never falls back to clear text.
 func checkGNMIListenAddr(cfg Config) error {
-	authenticated := cfg.Secret != ""
-	if cfg.AuthMode != "" {
-		authenticated = zeconfig.GNMIAuthModeAuthenticates(cfg.AuthMode)
-	}
-	refusals := zeconfig.GNMIExposure([]string{cfg.ListenAddr}, authenticated, cfg.tlsNamed()).Refusals()
+	refusals := zeconfig.GNMIExposure([]string{cfg.ListenAddr}, cfg.authenticates(), cfg.tlsNamed()).Refusals()
 	if len(refusals) == 0 {
 		return nil
 	}
@@ -110,17 +123,20 @@ func checkGNMIListenAddr(cfg Config) error {
 type Server struct {
 	gpb.UnimplementedGNMIServer
 
-	config        Config
-	tree          func() *zeconfig.Tree
-	sessions      *api.ConfigSessionManager
-	loader        func() (*yangloader.Resolved, error)
-	notifier      *ChangeNotifier
-	auditRecorder audit.Recorder
-	srv           *grpc.Server
-	listener      net.Listener
-	mu            sync.Mutex
-	stopped       bool
-	metrics       *gnmiMetrics
+	config                 Config
+	tree                   func() *zeconfig.Tree
+	sessions               *api.ConfigSessionManager
+	loader                 func() (*yangloader.Resolved, error)
+	notifier               *ChangeNotifier
+	auditRecorder          audit.Recorder
+	rateLimiter            *authlimit.Limiter
+	now                    func() time.Time
+	streamRevocationPeriod time.Duration
+	srv                    *grpc.Server
+	listener               net.Listener
+	mu                     sync.Mutex
+	stopped                bool
+	metrics                *gnmiMetrics
 
 	modelsOnce sync.Once
 	models     []*gpb.ModelData
@@ -184,13 +200,20 @@ const moduleSetKeeperName = "the gNMI server's config schema and model list"
 // (yang.PublishExternalModules), it MUST be called after that publish.
 func NewServer(cfg Config, tree func() *zeconfig.Tree, sessions *api.ConfigSessionManager, loader func() (*yangloader.Resolved, error), notifier *ChangeNotifier) *Server {
 	yangloader.KeepsModuleSet(moduleSetKeeperName)
+	limiter := cfg.RateLimiter
+	if limiter == nil {
+		limiter = authlimit.NewDefault()
+	}
 	return &Server{
-		config:        cfg,
-		tree:          tree,
-		sessions:      sessions,
-		loader:        loader,
-		notifier:      notifier,
-		auditRecorder: cfg.AuditRecorder,
+		config:                 cfg,
+		tree:                   tree,
+		sessions:               sessions,
+		loader:                 loader,
+		notifier:               notifier,
+		auditRecorder:          cfg.AuditRecorder,
+		rateLimiter:            limiter,
+		now:                    time.Now,
+		streamRevocationPeriod: defaultStreamRevocationInterval,
 	}
 }
 
@@ -214,13 +237,11 @@ func (s *Server) Serve(ctx context.Context) error {
 
 	// One chain per kind, the panic boundary first: grpc-go runs a chain's
 	// first interceptor outermost, and places a plain UnaryInterceptor outside
-	// any chain, so a separate option would leave auth unguarded.
-	unary := []grpc.UnaryServerInterceptor{s.containUnaryPanic}
-	stream := []grpc.StreamServerInterceptor{s.containStreamPanic}
-	if s.config.Secret != "" {
-		unary = append(unary, s.authUnaryInterceptor)
-		stream = append(stream, s.authStreamInterceptor)
-	}
+	// any chain, so a separate option would leave auth unguarded. Both auth
+	// interceptors are always installed regardless of auth-mode so every RPC
+	// and stream receives a validated callerContext (or fails closed).
+	unary := []grpc.UnaryServerInterceptor{s.containUnaryPanic, s.authUnaryInterceptor}
+	stream := []grpc.StreamServerInterceptor{s.containStreamPanic, s.authStreamInterceptor}
 	opts := []grpc.ServerOption{
 		grpc.ChainUnaryInterceptor(unary...),
 		grpc.ChainStreamInterceptor(stream...),
@@ -291,22 +312,6 @@ func (s *Server) Address() string {
 	return s.listener.Addr().String()
 }
 
-// authUnaryInterceptor validates bearer token on unary RPCs.
-func (s *Server) authUnaryInterceptor(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-	if err := s.checkAuth(ctx); err != nil {
-		return nil, err
-	}
-	return handler(ctx, req)
-}
-
-// authStreamInterceptor validates bearer token on streaming RPCs.
-func (s *Server) authStreamInterceptor(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
-	if err := s.checkAuth(ss.Context()); err != nil {
-		return err
-	}
-	return handler(srv, ss)
-}
-
 func (s *Server) recordError(rpc string, code codes.Code) {
 	if s.metrics != nil {
 		s.metrics.errorsTotal.With(rpc, code.String()).Inc()
@@ -320,70 +325,4 @@ func (s *Server) recordAudit(entry audit.Entry) {
 	if err := s.auditRecorder.Record(entry); err != nil {
 		logger.Warn("gNMI audit record failed", "code", "doctor-audit-record-failed", "action", entry.Action, "actor", entry.Actor, "error", err)
 	}
-}
-
-// recordAuthFailure writes an auth-fail audit entry for a rejected bearer
-// token. An opaque bearer token carries no trustworthy actor name, so no part
-// of the rejected credential is written into the audit log.
-func (s *Server) recordAuthFailure(ctx context.Context) {
-	entry := audit.Entry{
-		Surface: audit.GNMI,
-		Action:  audit.ActionAuthFail,
-		Outcome: audit.OutcomeDenied,
-	}
-	if p, ok := peer.FromContext(ctx); ok {
-		if p.Addr != nil {
-			entry.RemoteAddr = p.Addr.String()
-		}
-	}
-	s.recordAudit(entry)
-}
-
-// The refusals checkAuth answers share one reason and one fix. Each names what
-// was wrong with the request, and a wrong token is only said not to match:
-// never whether it was close, nor anything about the configured token beyond
-// the fact that the server requires one, which the Unauthenticated code
-// already tells the caller. Each problem keeps its historic first words
-// ("missing authorization", "invalid token"), which gNMI clients and
-// gnmic_docker_test.go match on.
-const (
-	gnmiAuthWhy = "this gNMI server accepts only requests that carry its bearer token"
-	gnmiAuthFix = "send gRPC metadata 'authorization: Bearer <token>' with the token set by environment gnmi token on the router"
-)
-
-// gnmiAuthRefusal answers one Unauthenticated refusal with its reason and fix.
-func gnmiAuthRefusal(problem string) error {
-	return status.Error(codes.Unauthenticated, opererr.New(problem, gnmiAuthWhy, gnmiAuthFix).Error())
-}
-
-func (s *Server) checkAuth(ctx context.Context) error {
-	if s.config.Secret == "" {
-		return nil
-	}
-	md, ok := metadata.FromIncomingContext(ctx)
-	if !ok {
-		s.recordAuthFailure(ctx)
-		return gnmiAuthRefusal("missing metadata: the gNMI request carries no gRPC metadata")
-	}
-	vals := md.Get("authorization")
-	if len(vals) == 0 {
-		s.recordAuthFailure(ctx)
-		return gnmiAuthRefusal("missing authorization: the gNMI request carries no authorization metadata")
-	}
-	const prefix = "Bearer "
-	if len(vals[0]) <= len(prefix) {
-		s.recordAuthFailure(ctx)
-		return gnmiAuthRefusal("invalid authorization format: expected 'Bearer <token>'")
-	}
-	if vals[0][:len(prefix)] != prefix {
-		s.recordAuthFailure(ctx)
-		return gnmiAuthRefusal("invalid authorization format: expected 'Bearer <token>'")
-	}
-	got := sha256.Sum256([]byte(vals[0][len(prefix):]))
-	want := sha256.Sum256([]byte(s.config.Secret))
-	if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
-		s.recordAuthFailure(ctx)
-		return gnmiAuthRefusal("invalid token: the bearer token does not match this server's token")
-	}
-	return nil
 }

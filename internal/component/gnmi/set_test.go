@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/ze-software/ze/internal/component/api"
+	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
 
@@ -144,9 +145,9 @@ func TestGNMISetCommitsConfigSession(t *testing.T) {
 	sessions := api.NewConfigSessionManager(func() (api.ConfigEditor, error) {
 		return editor, nil
 	})
-	srv := NewServer(Config{Secret: "test-secret"}, nil, sessions, nil, nil)
+	srv := NewServer(Config{AuthMode: zeconfig.GNMIAuthModeSecret, Secret: "test-secret"}, nil, sessions, nil, nil)
 
-	_, err := srv.Set(t.Context(), &gpb.SetRequest{
+	_, err := srv.Set(testWriteCallerContext(t.Context()), &gpb.SetRequest{
 		Update: []*gpb.Update{{
 			Path: &gpb.Path{Elem: []*gpb.PathElem{
 				{Name: "bgp"},
@@ -179,9 +180,9 @@ func TestSetUpdateRefusalIsInvalidArgument(t *testing.T) {
 	sessions := api.NewConfigSessionManager(func() (api.ConfigEditor, error) {
 		return editor, nil
 	})
-	srv := NewServer(Config{Secret: "test-secret"}, nil, sessions, nil, nil)
+	srv := NewServer(Config{AuthMode: zeconfig.GNMIAuthModeSecret, Secret: "test-secret"}, nil, sessions, nil, nil)
 
-	_, err := srv.Set(t.Context(), &gpb.SetRequest{
+	_, err := srv.Set(testWriteCallerContext(t.Context()), &gpb.SetRequest{
 		Update: []*gpb.Update{{
 			Path: &gpb.Path{Elem: []*gpb.PathElem{
 				{Name: "bgp"},

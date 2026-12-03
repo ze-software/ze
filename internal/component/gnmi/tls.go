@@ -20,11 +20,11 @@ import (
 const (
 	tlsCertSetting = "environment gnmi tls cert (or ze.gnmi.tls.cert)"
 	tlsKeySetting  = "environment gnmi tls key (or ze.gnmi.tls.key)"
-	tlsNoClearText = "the config asks gNMI for TLS, and gNMI never serves its token and config in clear text"
+	tlsNoClearText = "the config asks gNMI for TLS, and gNMI never serves its credentials and config in clear text"
 )
 
 // thenRestart answers the tail of every fix line whose change gNMI reads only
-// when it starts: the TLS files Serve loads, and the token Set's read-only
+// when it starts: the TLS files Serve loads, and the auth-mode Set's read-only
 // refusal asks for (gNMI is built once at daemon start, and a reload does not
 // rebuild it). `ze signal restart` exits without starting a new process, so
 // privilege.RestartRemedy words the restart for this process: systemctl only

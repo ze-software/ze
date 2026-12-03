@@ -18,9 +18,13 @@ import (
 )
 
 // Get reads config state from the running tree and returns it as TypedValue.
-func (s *Server) Get(_ context.Context, req *gpb.GetRequest) (*gpb.GetResponse, error) {
+func (s *Server) Get(ctx context.Context, req *gpb.GetRequest) (*gpb.GetResponse, error) {
 	if s.metrics != nil {
 		s.metrics.requestsTotal.With("Get").Inc()
+	}
+
+	if _, authErr := s.authorizeConfigRead(ctx, "Get"); authErr != nil {
+		return nil, authErr
 	}
 
 	tree := s.tree()
