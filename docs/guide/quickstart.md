@@ -9,7 +9,109 @@ router or development test peer. Ze is pre-release software; use an isolated lab
 To run Ze as a service, in a container or as an appliance instead, see
 [Choose a deployment path](ze-install.md#choose-a-deployment-path).
 
-## Build
+## Install
+
+Download release artifacts from the [GitHub Releases](https://github.com/ze-software/ze/releases)
+page (version format `YY.MM.DD` or `YY.MM.DD.N`, for example `26.12.03`). Every
+Linux and macOS release channel uses the same versioned layout: a POSIX sh
+launcher at `<prefix>/bin/ze` and one directory per release under
+`<prefix>/lib/ze/<release>/ze`.
+
+### Debian and Ubuntu (`.deb`)
+
+Download `ze_<release>_<arch>.deb` (`amd64` or `arm64`) from the release page:
+
+```bash
+sudo apt install ./ze_<release>_amd64.deb
+ze version
+sudo ze init
+sudo systemctl enable --now ze
+```
+
+The package creates a locked `ze` user and group, creates `/etc/ze` (mode
+`0700`, owned by `ze`), installs `/usr/bin/ze`, `/usr/lib/ze/<release>/ze`,
+`/usr/lib/systemd/system/ze.service`, and `/usr/share/ze/install-method`
+(`deb`), and leaves the service stopped until you run `ze init`. Future
+upgrades use `sudo apt install ./ze_<new>_<arch>.deb`; removing the package
+(`sudo apt remove ze`) keeps `/etc/ze` and the `ze` user intact.
+
+### Fedora and RPM-based Linux (`.rpm`)
+
+Import the Ze release GPG signing key once, then install the signed `.rpm`
+(`x86_64` or `aarch64`):
+
+```bash
+sudo rpm --import https://ze-software.net/release/ze-release.asc
+sudo dnf install ./ze-<release>-1.x86_64.rpm
+ze version
+sudo ze init
+sudo systemctl enable --now ze
+```
+
+Fedora 45 and RPM 6.0 enforce package signature checks by default and refuse
+unsigned `.rpm` files. Package installation creates the locked `ze` account and
+`/etc/ze`, leaves `ze.service` stopped until `ze init`, and keeps `/etc/ze` on
+removal (`sudo dnf remove ze`).
+
+### Linux and macOS tarball (direct versioned install)
+
+Release archives contain final paths under `usr/local/` (`usr/local/bin/ze`
+and `usr/local/lib/ze/<release>/ze`, `LICENSE`, `README.md`).
+
+On a fresh host with no Ze installed yet, download the release archive,
+`checksums.txt`, `checksums.txt.asc`, and the release GPG key, and verify both
+signature and SHA-256 before extracting:
+
+```bash
+curl -fsSLO https://ze-software.net/release/ze-release.asc
+gpg --dearmor -o ze-release.gpg ze-release.asc
+gpgv --keyring ./ze-release.gpg checksums.txt.asc checksums.txt
+sha256sum --ignore-missing -c checksums.txt
+```
+
+Once both checks succeed, extract the archive at `/` (before the first start,
+or while `ze.service` is stopped) and run `ze version`:
+
+```bash
+sudo tar -C / -xzf ze_<release>_linux_amd64.tar.gz
+ze version
+```
+
+Once one Ze release is installed, you can install subsequent releases through
+the launcher so the installed `ze` verifies the release before placing it:
+
+```bash
+sudo ze install release ze_<new>_linux_amd64.tar.gz
+```
+
+Multiple releases stay side by side under `/usr/local/lib/ze/`; `ze` always
+runs the newest release unless `ZE_VERSION=<release>` selects another installed
+release. To set up the `ze` service account, systemd unit, and writable Ze home
+for automatic updates, run `sudo ze init` followed by `sudo ze install systemd`.
+
+> **macOS note:** Direct macOS tarball downloads are not notarized by Apple and
+> are quarantined by macOS Gatekeeper when fetched via a browser. Prefer
+> Homebrew below, or clear the quarantine attribute after verifying the
+> checksum (`xattr -dr com.apple.quarantine /usr/local/lib/ze/<release>/ze`).
+
+### Homebrew (macOS and Linux)
+
+```bash
+brew install ze-software/tap/ze
+ze version
+ze init
+brew services start ze
+```
+
+Homebrew formula downloads are not quarantined by macOS Gatekeeper. Ze resolves
+its configuration directory to `<brew>/etc/ze` (outside the versioned Cellar
+keg, so upgrades preserve configuration), and `ZE_CONFIG_DIR` still overrides
+it. Upgrade with `brew upgrade ze`.
+<!-- source: internal/core/installlayout/layout.go -- LauncherScript, ZeHome, InstallMethod -->
+<!-- source: internal/core/paths/paths.go -- ConfigDirFromBinary, homebrewPrefix -->
+<!-- source: internal/le/site/build.go -- publishReleaseKey -->
+
+## Build (from source)
 
 ```bash
 git clone https://github.com/ze-software/ze.git

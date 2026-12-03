@@ -134,7 +134,7 @@ Unit tests run with the race detector enabled (`-race`). Functional, browser, an
 | TTL security | Parsed from config but enforcement not yet wired to socket options |
 | macOS MD5 | TCP MD5 auth returns "not supported" on Darwin (kernel limitation, not a bug) |
 | Error messages | Some parse errors could be more specific about what went wrong |
-| Packaging | Docker build support and install commands exist; binary release and package-manager workflows are still pre-release. |
+| Packaging | Versioned install layout (`<prefix>/bin/ze` launcher + `<prefix>/lib/ze/<release>/ze`), package-managed update backend, and `./le build release` (tarballs, `.deb`, signed `.rpm`, Homebrew formula, signed update statements, and news-fragment changelog) are implemented; first public release signing key publication and APT/DNF repository hosting remain pre-release. |
 <!-- source: internal/component/bgp/ -- FSM, wire layer, reactor implementation -->
 
 ### API stability

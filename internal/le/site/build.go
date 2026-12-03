@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/le/derived"
 	docyangcontract "github.com/ze-software/ze/internal/le/doc/yangcontract"
 	"github.com/ze-software/ze/internal/le/feature"
@@ -117,6 +118,9 @@ func Build(ctx context.Context, options BuildOptions) (BuildReport, error) {
 		return BuildReport{}, err
 	}
 	if err := stageSources(paths.Source, paths.Output, files); err != nil {
+		return BuildReport{}, err
+	}
+	if err := publishReleaseKey(paths); err != nil {
 		return BuildReport{}, err
 	}
 	// Retirement MUST follow media seeding, and precede every page consumer.
@@ -706,10 +710,80 @@ func removeSourceOnly(root string) error {
 	return nil
 }
 
-// The output keyword this build accepts, and the repository metadata directory
-// it preserves inside an artifact tree.
+// The output keyword this build accepts, the repository metadata directory it
+// preserves inside an artifact tree, and the release public key path published
+// under the site output.
 const (
-	keywordOutput  = "output"
-	keywordInput   = "input"
-	gitMetadataDir = ".git"
+	keywordOutput     = "output"
+	keywordInput      = "input"
+	gitMetadataDir    = ".git"
+	releaseKeyRelPath = "release/ze-release.asc"
 )
+
+// publishReleaseKey stages website/release/ze-release.asc into
+// <output>/release/ze-release.asc when the release public key is present in
+// the website sources (spec-release-build AC-31). When no key file exists yet,
+// publishReleaseKey skips cleanly so unrelated site builds keep working. It
+// never writes install.sh (which is also excluded by sourceOnlyFiles).
+func publishReleaseKey(paths Paths) error {
+	sourceRoot, err := os.OpenRoot(paths.Source)
+	if err != nil {
+		return opererr.Wrap(
+			err,
+			"cannot open website source root "+paths.Source,
+			"Site builds read the release public key through the website source root.",
+			"check permissions on "+paths.Source,
+		)
+	}
+	defer sourceRoot.Close() //nolint:errcheck // The rooted read owns its verdict.
+
+	relPath := filepath.FromSlash(releaseKeyRelPath)
+	info, err := sourceRoot.Lstat(relPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return opererr.Wrap(
+			err,
+			"cannot inspect release key "+filepath.Join(paths.Source, relPath),
+			"Site builds verify website/release/ze-release.asc before publishing it.",
+			"check permissions on website/release/ze-release.asc",
+		)
+	}
+	if !info.Mode().IsRegular() {
+		return opererr.New(
+			"website/release/ze-release.asc is not a regular file",
+			"Site builds refuse to publish symlinks or directories as the release GPG public key.",
+			"replace website/release/ze-release.asc with the armored GPG public key file",
+		)
+	}
+
+	targetRoot, err := os.OpenRoot(paths.Output)
+	if err != nil {
+		return opererr.Wrap(
+			err,
+			"cannot open site output root "+paths.Output,
+			"Site builds publish the release key through the output root.",
+			"check permissions on "+paths.Output,
+		)
+	}
+	defer targetRoot.Close() //nolint:errcheck // The rooted write owns its verdict.
+
+	if err := checkCopyParent(targetRoot, filepath.Dir(relPath)); err != nil {
+		return opererr.Wrap(
+			err,
+			"cannot prepare release directory in "+paths.Output,
+			"The site output release directory must stay inside the output root without symlink escapes.",
+			"remove any non-directory release entry under "+paths.Output,
+		)
+	}
+	if err := copyPath(sourceRoot, relPath, targetRoot, relPath); err != nil {
+		return opererr.Wrap(
+			err,
+			"cannot publish release key to "+filepath.Join(paths.Output, relPath),
+			"Site builds atomically publish website/release/ze-release.asc into release/ze-release.asc.",
+			"check write permissions on "+paths.Output,
+		)
+	}
+	return nil
+}
