@@ -1,0 +1,57 @@
+# Test: `request shutdown` on a reactorless (OSPF-only) daemon runs the OSPF stop drain
+# QUESTION: On a daemon configured with OSPF only (no `bgp { }` block), does
+# `request shutdown` enter the hub drain via shutdownFunc, run the OSPF stop
+# drain (`show ospf` stub-router `active: true`), log "drain started" and
+# "drain finished" naming `ospf`, and exit 0? A unit test cannot prove the full
+# reactorless hub -> shutdownFunc -> OSPF plugin drain -> CLI show path.
+# Exercises: `request shutdown` -> handleDaemonShutdown shutdownFunc branch
+#            (internal/component/plugin/server/system.go) -> runStopDrain
+#            (cmd/ze/hub/drain.go) -> OSPF OnDrain -> drainOSPFStop ->
+#            `show ospf` stub-router active=true observed by drain-observe.
+# VALIDATES: spec-daemon-drain-before-stop AC-8 (reactorless daemon half).
+# PREVENTS:  `request shutdown` on a reactorless daemon bypassing hub drain or
+#            exiting before OSPF activates MaxLinkMetric stub-router state.
+
+# External-plugin daemon test: the ospf suite does not provision the hub TLS
+# acceptor natively on darwin (mirrors ospf-ldp-sync-show.ci).
+option=skip-os:value=darwin
+option=env:var=ze.log.plugin.server:value=info
+option=env:var=ze.log.ospf:value=info
+
+stdin=ze-conf:terminator=EOF_CONF
+bus {
+	endpoint drain-observe {
+		external {
+			run "le test fixture plugin/drain-observe-reactorless ospf-stub";
+		}
+		encoding json;
+	}
+}
+
+ospf {
+	router-id 10.0.0.1
+	drain-on-shutdown 2
+	areas {
+		area 0.0.0.0 {
+			area-type normal
+		}
+	}
+	interfaces {
+		interface eth0 {
+			area 0.0.0.0
+			passive true
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=drain-fixture: sent request shutdown status=done error=none
+expect=stderr:contains=drain-fixture: observed ospf-stub stub-router active=true
+expect=stderr:contains=drain started
+expect=stderr:pattern=drain finished.*plugin=ospf
+expect=stderr:contains=ospf drain: stop drain finished
+reject=stderr:contains=drain-fixture: FAIL
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

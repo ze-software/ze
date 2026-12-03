@@ -1,0 +1,72 @@
+# Test: committing ospf drain-on-shutdown above the OSPF drain budget is refused
+# QUESTION: Does a live CLI commit setting `ospf drain-on-shutdown 61` (above
+# OSPF's 60 s Stage 1 drain budget) fail at verify naming the leaf path, the
+# value, and the limit? A unit test cannot prove the CLI editor -> config
+# transaction -> OSPF plugin OnConfigVerify refusal path end-to-end.
+# Exercises: `ze config edit` -> `set ospf drain-on-shutdown 61` -> `commit now`
+#            -> config transaction verify -> OSPF plugin OnConfigVerify ->
+#            validateConfigAF (internal/plugins/ospf/config.go).
+# VALIDATES: spec-daemon-drain-before-stop AC-5 (OSPF): commit refused at verify
+#            naming `ospf drain-on-shutdown`, value `61`, and limit `60`.
+# PREVENTS:  an operator committing an OSPF drain wait above the daemon drain
+#            budget.
+
+option=skip-os:value=darwin
+option=storage:value=disk
+option=timeout:value=30s
+
+tmpfs=ospf-drain-budget.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+
+fib {
+	dummy { }
+}
+
+ospf {
+	router-id 10.0.0.1
+	areas {
+		area 0.0.0.0 {
+			area-type normal
+		}
+	}
+	interfaces {
+		interface eth0 {
+			area 0.0.0.0
+			passive true
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=ospf-drain-budget.script:terminator=EOF_SCRIPT
+cli show ospf
+has 10.0.0.1
+send set ospf drain-on-shutdown 61
+wait set ospf drain-on-shutdown 61
+send commit now
+wait commit blocked:
+send show | errors
+wait ospf drain-on-shutdown 61 s exceeds the OSPF drain budget of 60 s
+kill
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze start ospf-drain-budget.conf:timeout=30s
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT2 ospf-drain-budget.conf ospf-drain-budget.script:timeout=30s
+expect=exit:code=0
+reject=stderr:contains=ZE-OBSERVER-FAIL

@@ -1,0 +1,53 @@
+# Test: SIGTERM with ospf drain-on-shutdown activates stub-router state during the wait
+# QUESTION: On SIGTERM with `ospf { drain-on-shutdown 2; }`, does OSPF activate
+# stub-router mode (`show ospf` `stub-router.active == true`) while the drain
+# waits, log "drain started" and "drain finished", and finish cleanly? A unit
+# test cannot prove the live SIGTERM -> hub -> OSPF plugin drain -> CLI show path.
+# Exercises: SIGTERM -> runStopDrain (cmd/ze/hub/drain.go) -> OSPF OnDrain ->
+#            drainOSPFStop -> activateStopDrain -> `show ospf` stub-router.active.
+# VALIDATES: spec-daemon-drain-before-stop AC-11 (OSPFv2 CLI and log half;
+#            Router-LSA 0xffff on the wire is proven by ospf-drain-on-shutdown-frr).
+# PREVENTS:  OSPF stop drain not activating MaxLinkMetric stub-router state on
+#            SIGTERM or replying immediately without waiting.
+
+option=skip-os:value=darwin
+option=env:var=ze.log.plugin.server:value=info
+option=env:var=ze.log.ospf:value=info
+
+stdin=ze-conf:terminator=EOF_CONF
+bus {
+	endpoint drain-observe {
+		external {
+			run "le test fixture plugin/drain-observe ospf-stub";
+		}
+		encoding json;
+	}
+}
+
+ospf {
+	router-id 10.0.0.1
+	drain-on-shutdown 2
+	areas {
+		area 0.0.0.0 {
+			area-type normal
+		}
+	}
+	interfaces {
+		interface eth0 {
+			area 0.0.0.0
+			passive true
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=daemon:exec=ze -:stdin=ze-conf:ready=drain-fixture: ready
+expect=stderr:contains=drain-fixture: drain received kind=stop
+expect=stderr:contains=drain-fixture: observed ospf-stub stub-router active=true
+expect=stderr:contains=drain started
+expect=stderr:pattern=drain finished.*plugin=ospf
+expect=stderr:contains=ospf drain: stop drain finished
+reject=stderr:contains=drain-fixture: FAIL
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+cmd=stop:seq=2:name=daemon:signal=term

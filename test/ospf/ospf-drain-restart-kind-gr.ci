@@ -1,0 +1,82 @@
+# Test: SSH `restart` with OSPF restarter enabled enters planned GR without stub-router
+# QUESTION: On SSH `restart` with OSPF `graceful-restart { restarter { support
+# planned; } }` and `drain-on-shutdown 3`, does OSPF prepare a planned restart
+# (`show ospf graceful-restart` shows `restarting: true`, `reason: 1` software
+# restart) with NO stub-router activation (`show ospf` `stub-router.active:
+# false`) and exit 75? A unit test cannot prove live SSH restart -> hub ->
+# OSPF GR prepareRestart -> persistent state -> CLI show -> exit 75.
+# Exercises: SSH `restart` -> stopForRestart -> runStopDrain (kind=restart
+#            cause=in-place) -> drainOSPFRestart -> prepareRestart(1) ->
+#            `show ospf graceful-restart` + `show ospf` observed by drain-observe.
+# VALIDATES: spec-daemon-drain-before-stop AC-25 (a) (CLI and log half; wire
+#            Grace-LSA and helper ack are proven by ospf-graceful-restart-on-restart-frr).
+# PREVENTS:  OSPF activating MaxLinkMetric stub-router on a GR-enabled planned
+#            restart or failing to record planned restart reason 1.
+
+option=skip-os:value=darwin
+option=storage:value=disk
+option=env:var=ze.log.plugin.server:value=info
+option=env:var=ze.log.ospf:value=info
+
+tmpfs=ze-ospf.conf:terminator=EOF_CONF
+bus {
+	endpoint drain-observe {
+		external {
+			run "le test fixture plugin/drain-observe ospf-gr";
+		}
+		encoding json;
+	}
+}
+
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+
+ospf {
+	router-id 10.0.0.1
+	drain-on-shutdown 3
+	graceful-restart {
+		restarter {
+			support planned
+			restart-interval 120
+		}
+	}
+	areas {
+		area 0.0.0.0 {
+			area-type normal
+		}
+	}
+	interfaces {
+		interface eth0 {
+			area 0.0.0.0
+			passive true
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test fixture plugin/drain-ssh-restart $PORT2:timeout=30s
+cmd=foreground:seq=2:exec=ze start ze-ospf.conf:timeout=30s
+expect=exit:code=75
+expect=stderr:contains=drain-fixture: sent restart output=message  restart initiated error=none
+expect=stderr:contains=drain-fixture: drain received kind=restart cause=in-place
+expect=stderr:contains=drain-fixture: observed ospf-gr restarting=true reason=1 stub-router=false
+expect=stderr:contains=ospf drain: graceful restart Grace-LSA wait finished
+expect=stderr:pattern=drain finished.*plugin=ospf
+reject=stderr:contains=drain-fixture: FAIL
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
