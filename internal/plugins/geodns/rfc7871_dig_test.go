@@ -2,6 +2,7 @@
 
 // Design: docs/architecture/dns/server-harness.md -- authoritative UDP listener.
 // Related: rfc2181_server_test.go -- freePort and resolveTestConfig.
+// RFC naming: untagged -- BIND client interoperability. The individual requirement proofs are in rfc7871_echo_test.go and rfc7871_server_test.go.
 package geodns
 
 import (

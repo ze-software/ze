@@ -7,11 +7,11 @@
 | Priority | P3 |
 | Subsystem | services |
 | Release reason | Optional DNSSEC work: the fttx-edge profile lists RFC 4033, 4034 and 4035 under `Optional use cases` only, `rfc/short/rfc4034.md` records the owner ruling that DNSSEC is not urgent and optional only, and `ai/META-DECISIONS.md` counts an optional RFC only once Thomas brings it into scope. This spec runs only once he brings DNSSEC into scope. |
-| RFC gaps | RFC2181-5.4.1-8, RFC4035-3-5, RFC4035-3.1.6-6, RFC4035-3.2.1-1, RFC4035-3.2.1-2, RFC4035-3.2.1-3, RFC4035-3.2.2-1, RFC4035-3.2.2-4, RFC4035-3.2.3-2, RFC4035-4.2-1, RFC4035-4.2-3, RFC4035-4.2-5, RFC4035-4.2-6, RFC4035-4.3-1, RFC4035-4.4-1, RFC4035-4.7-2, RFC4035-4.7-3, RFC4035-4.7-7, RFC4035-4.8-1, RFC4035-5-1, RFC4035-5-2, RFC4035-5-3, RFC4035-5.2-1, RFC4035-5.2-3, RFC4035-5.3.1-1, RFC4035-5.3.1-2, RFC4035-5.3.1-3, RFC4035-5.3.1-4, RFC4035-5.3.1-5, RFC4035-5.3.1-6, RFC4035-5.3.1-7, RFC4035-5.3.1-8, RFC4035-5.3.1-9, RFC4035-5.3.1-10, RFC4035-5.3.2-1, RFC4035-5.3.2-2, RFC4035-5.3.2-3, RFC4035-5.3.3-1, RFC4035-5.3.3-2, RFC4035-5.4-1, RFC4035-5.4-2, RFC4035-5.4-3, RFC4035-5.4-4, RFC4035-5.5-2, RFC4035-5.5-3 |
+| RFC gaps | RFC2181-5.4.1-8, RFC2308-5-2, RFC2308-5-3, RFC2308-6-2, RFC4035-3-5, RFC4035-3.1.6-6, RFC4035-3.2.1-1, RFC4035-3.2.1-2, RFC4035-3.2.1-3, RFC4035-3.2.2-1, RFC4035-3.2.2-4, RFC4035-3.2.3-2, RFC4035-4.2-1, RFC4035-4.2-3, RFC4035-4.2-5, RFC4035-4.2-6, RFC4035-4.3-1, RFC4035-4.4-1, RFC4035-4.7-2, RFC4035-4.7-3, RFC4035-4.7-7, RFC4035-4.8-1, RFC4035-5-1, RFC4035-5-2, RFC4035-5-3, RFC4035-5.2-1, RFC4035-5.2-3, RFC4035-5.3.1-1, RFC4035-5.3.1-2, RFC4035-5.3.1-3, RFC4035-5.3.1-4, RFC4035-5.3.1-5, RFC4035-5.3.1-6, RFC4035-5.3.1-7, RFC4035-5.3.1-8, RFC4035-5.3.1-9, RFC4035-5.3.1-10, RFC4035-5.3.2-1, RFC4035-5.3.2-2, RFC4035-5.3.2-3, RFC4035-5.3.3-1, RFC4035-5.3.3-2, RFC4035-5.4-1, RFC4035-5.4-2, RFC4035-5.4-3, RFC4035-5.4-4, RFC4035-5.5-2, RFC4035-5.5-3 |
 | Depends | - (spec-lan-dns-resolver closed 2026-10-28) |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-10-27 |
+| Updated | 2026-12-03 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -22,6 +22,12 @@ a security-aware, validating recursive server (RFC 4033, 4034, 4035), with Ze's
 own Go validator in `internal/core/dnssec`, which
 `plan/post-release/features/spec-firewall-dnssec-membership-validation.md` also
 consumes.
+
+Extend the LAN resolver's negative cache to retain and replay validated denial
+records alongside the SOA. RFC 2308 Sections 5 and 6 cover retention and replay.
+The resolver side of RFC2308-5-3 applies to cached exact-name NODATA proofs.
+Authoritative signed-zone responses under RFC2308-3-2 belong to the
+authoritative service.
 
 This spec was split out of `spec-lan-dns-resolver` on 2026-10-27, when its
 D-1 was answered (b) by existing owner rulings: the LAN resolver ships
@@ -53,6 +59,7 @@ scope:
 - [ ] `rfc/short/rfc4034.md` - record formats the validator parses (exists, not enrolled)
 - [ ] `rfc/short/rfc4033.md` - terms only (foundation)
 - [ ] `rfc/short/rfc2181.md` - RFC2181-5.4.1-8 ("When DNS security ... is in use"), rewritten `excluded-kind: feature-out-of-scope` by the LAN resolver spec, closed here
+- [ ] `standards/rfc/short/rfc2308.md` and `standards/rfc/full/rfc2308.txt` Sections 5 and 6. The original text describes NXT and SIG. Follow the DNSSEC validation and response rules for NSEC, NSEC3 and RRSIG.
 
 ## Current Behavior (MANDATORY)
 
@@ -62,6 +69,11 @@ scope:
 - [ ] `internal/test/mock/dns/server.go`, `zone.go` - the functional-test upstream; it signs nothing
 
 Carried from the previous draft and to be re-verified at the producers when this spec is designed.
+
+The LAN resolver's `storeNegative` retains only the SOA. Both the NXDOMAIN and
+NODATA paths in `lookup` replay the stored authority records, so neither can
+return the upstream denial records on a cache hit. The producers are
+`internal/plugins/dnsresolver/resolve.go` and `internal/plugins/dnsresolver/cache.go`.
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -124,7 +136,7 @@ gains the BAD cache entry count, anchor key tags and validation outcome counts.
 
 ## Acceptance Criteria
 
-Moved verbatim from `spec-lan-dns-resolver` (its Validation ACs).
+V-1 through V-15 came from the validation criteria of `spec-lan-dns-resolver`.
 
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
@@ -143,6 +155,7 @@ Moved verbatim from `spec-lan-dns-resolver` (its Validation ACs).
 | V-13 | (with recursion, O-2) DS for a child is asked of the parent's servers | RFC4035-4.2-6, 5.2-1 |
 | V-14 | Upstream reply in forward mode carries AD=1 for an unsigned zone | Ze's reply AD=0 (validated locally; upstream queried with CD=1) |
 | V-15 | Wildcard-expanded signed answer; DNAME-synthesized CNAME | Validated (RFC4035-4.2-3, 4.8-1) |
+| V-16 | Repeat a DO=1 query after caching a validated NXDOMAIN or exact-name NODATA answer from a signed zone | The cache hit returns the original response code and the SOA and authenticated denial records in the authority section. In the exact-name NSEC NODATA case, the NSEC owner is the queried name. |
 
 ## End-to-End User Stories
 
