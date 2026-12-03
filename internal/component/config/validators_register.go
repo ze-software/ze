@@ -36,6 +36,8 @@ func RegisterValidators(reg *yang.ValidatorRegistry) {
 	reg.Register("external-plugin-name", ExternalPluginNameValidator())
 	reg.Register("delegation-source-url", DelegationSourceValidator())
 	reg.Register("archive-location", ArchiveLocationValidator())
+	reg.Register("archive-username", ArchiveUsernameValidator())
+	reg.Register("archive-password", ArchivePasswordValidator())
 	reg.Register("archive-timeout", ArchiveTimeoutValidator())
 	reg.Register("resolv-conf-path", ResolvConfPathValidator())
 	// The interface unit `vrf` leaf has no reader, so the refusal below is what

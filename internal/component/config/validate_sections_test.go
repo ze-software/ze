@@ -6,6 +6,9 @@ import (
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config/yang"
+	"github.com/ze-software/ze/internal/component/config/yang/compiler"
+	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // TestLoadConfigRefusesAnInvalidCustomValidatorValue is AC-1: LoadConfig applies
@@ -222,4 +225,151 @@ func TestValidatedSectionsIncludesService(t *testing.T) {
 		return
 	}
 	t.Error("\"service\" is absent from validatedSections, so every ze:validate under it is inert")
+}
+
+// TestSectionValidationErrorKeepsSecretRedactedCustomValidator proves that
+// CustomValidator.RedactsSecret is fail-closed across applyCustomValidators and
+// SectionValidationError.Message on a ze:sensitive leaf.
+//
+// VALIDATES: (1) RedactsSecret: true with a secret-safe opererr refusal keeps
+// its full problem/why/fix text through applyCustomValidators and Message;
+// (2) RedactsSecret: false still fails closed to the generic redacted message;
+// (3) RedactsSecret: true whose error accidentally echoes the non-empty secret
+// still fails closed to the generic redacted message.
+// PREVENTS: a sensitive custom-validator refusal either losing its operator fix
+// or leaking a plaintext secret into CLI output or startup logs.
+func TestSectionValidationErrorKeepsSecretRedactedCustomValidator(t *testing.T) {
+	const (
+		module = `module ze-secret-custom-validator-conf {
+		namespace "urn:ze:secret-custom-validator:conf";
+		prefix scv;
+		import ze-extensions { prefix ze; }
+		container probe {
+			leaf secret-token {
+				type string;
+				ze:sensitive;
+				ze:validate "probe-secret-check";
+			}
+		}
+	}`
+		secretInput     = "s3\tcret-value"
+		genericRedacted = "type validation failed (sensitive value redacted)"
+	)
+
+	loader := compiler.NewLoader()
+	if err := loader.AddModuleSources(coreyang.ZeTypes, coreyang.ZeExtensions); err != nil {
+		t.Fatalf("load embedded YANG: %v", err)
+	}
+	if err := loader.AddModuleFromText("ze-secret-custom-validator-conf.yang", module); err != nil {
+		t.Fatalf("add local sensitive validator module: %v", err)
+	}
+	resolved, err := loader.Resolve()
+	if err != nil {
+		t.Fatalf("resolve local sensitive validator module: %v", err)
+	}
+
+	safeRefusal := opererr.New(
+		"probe secret holds a control character",
+		"control characters cannot be sent over the wire",
+		"set probe secret-token <a secret without control characters>",
+	)
+	leakyRefusal := opererr.New(
+		"probe secret "+secretInput+" is rejected",
+		"the value failed validation",
+		"set probe secret-token <a valid secret>",
+	)
+
+	cases := []struct {
+		name           string
+		cv             yang.CustomValidator
+		wantRedactedOK bool
+		wantContains   []string
+		wantAbsent     []string
+	}{
+		{
+			name: "redacts_secret_true_preserves_safe_opererr",
+			cv: yang.CustomValidator{
+				RedactsSecret: true,
+				ValidateFn: func(_ string, _ any) error {
+					return safeRefusal
+				},
+			},
+			wantRedactedOK: true,
+			wantContains: []string{
+				"probe: probe/secret-token: ",
+				safeRefusal.Error(),
+			},
+			wantAbsent: []string{
+				secretInput,
+				genericRedacted,
+			},
+		},
+		{
+			name: "redacts_secret_false_fails_closed",
+			cv: yang.CustomValidator{
+				RedactsSecret: false,
+				ValidateFn: func(_ string, _ any) error {
+					return leakyRefusal
+				},
+			},
+			wantRedactedOK: false,
+			wantContains: []string{
+				"probe: probe/secret-token: " + genericRedacted,
+			},
+			wantAbsent: []string{
+				secretInput,
+				"is rejected",
+			},
+		},
+		{
+			name: "redacts_secret_true_leaking_plaintext_fails_closed",
+			cv: yang.CustomValidator{
+				RedactsSecret: true,
+				ValidateFn: func(_ string, _ any) error {
+					return leakyRefusal
+				},
+			},
+			wantRedactedOK: false,
+			wantContains: []string{
+				"probe: probe/secret-token: " + genericRedacted,
+			},
+			wantAbsent: []string{
+				secretInput,
+				"is rejected",
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			reg := yang.NewValidatorRegistry()
+			reg.Register("probe-secret-check", tc.cv)
+			validator := yang.NewValidator(resolved)
+			validator.SetRegistry(reg)
+
+			errs := validator.ValidateTreeAllModules("probe", map[string]any{"secret-token": secretInput})
+			if len(errs) != 1 {
+				t.Fatalf("ValidateTreeAllModules returned %d errors, want 1: %v", len(errs), errs)
+			}
+			if errs[0].HoldsOperatorError() {
+				t.Errorf("ErrTypeType custom validator must keep HoldsOperatorError() false")
+			}
+			if got := errs[0].SecretRedacted(); got != tc.wantRedactedOK {
+				t.Errorf("SecretRedacted() = %v, want %v", got, tc.wantRedactedOK)
+			}
+
+			sectionErr := SectionValidationError{Section: "probe", Sensitive: true, Err: errs[0]}
+			msg := sectionErr.Message()
+			for _, want := range tc.wantContains {
+				if !strings.Contains(msg, want) {
+					t.Errorf("Message() missing %q:\n%s", want, msg)
+				}
+			}
+			for _, forbidden := range tc.wantAbsent {
+				if strings.Contains(msg, forbidden) {
+					t.Errorf("Message() must not contain %q:\n%s", forbidden, msg)
+				}
+			}
+		})
+	}
 }

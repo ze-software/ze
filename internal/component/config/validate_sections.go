@@ -112,7 +112,8 @@ type SectionValidationError struct {
 // replaced by the error type when the leaf is sensitive, so a refusal never
 // prints a password or a key into a startup log. A missing leaf holds no value
 // to leak, so its reason, which names the leaf and the command that sets it,
-// is kept.
+// is kept. A custom validator that declared RedactsSecret and withheld the
+// input value (ValidationError.SecretRedacted) also keeps its reason.
 //
 // An enum, range, length or pattern refusal renders as its operator error
 // after the section: it names the path itself and already masks a secret
@@ -124,13 +125,23 @@ func (e SectionValidationError) Message() string {
 		return tb.Str(e.Section).Str(": ").Str(e.Err.Error()).String()
 	}
 	msg := e.Err.Message
-	if e.Sensitive && e.Err.Type != yang.ErrTypeMissing {
+	if e.shouldRedactMessage() {
 		msg = tb.Str(e.Err.Type.String()).Str(" validation failed (sensitive value redacted)").String()
 	}
 	if e.Err.Path != "" {
 		msg = tb.Reset().Str(e.Err.Path).Str(": ").Str(msg).String()
 	}
 	return tb.Reset().Str(e.Section).Str(": ").Str(msg).String()
+}
+
+func (e SectionValidationError) shouldRedactMessage() bool {
+	if !e.Sensitive {
+		return false
+	}
+	if e.Err.Type == yang.ErrTypeMissing {
+		return false
+	}
+	return !e.Err.SecretRedacted()
 }
 
 // ValidateCustomSections first applies registered original-tree validators, then

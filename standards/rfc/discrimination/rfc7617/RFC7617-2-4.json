@@ -1,0 +1,46 @@
+[
+  {
+    "rid": "RFC7617-2-4",
+    "polarity": "positive",
+    "unit": "internal/component/config/rfc7617_archive_credentials_test.go::TestValidateArchivePassword",
+    "unit-sha": "80bc79801559e355",
+    "claim-sha": "db9b0187697f0f3f",
+    "route": "mutant",
+    "producer": "internal/component/config/validators_archive.go::validateArchivePassword",
+    "producer-sha": "cc44190a5f38fd52",
+    "break": "line 342: \"firstControlRune(password); found\" -\u003e \"firstControlRune(password); !found\""
+  },
+  {
+    "rid": "RFC7617-2-4",
+    "polarity": "negative",
+    "unit": "internal/component/config/rfc7617_archive_credentials_test.go::TestValidateArchivePassword",
+    "unit-sha": "80bc79801559e355",
+    "claim-sha": "809a4497a06479c2",
+    "route": "mutant",
+    "producer": "internal/component/config/validators_archive.go::validateArchivePassword",
+    "producer-sha": "cc44190a5f38fd52",
+    "break": "line 342: \"firstControlRune(password); found\" -\u003e \"firstControlRune(password); false \u0026\u0026 found\""
+  },
+  {
+    "rid": "RFC7617-2-4",
+    "polarity": "positive",
+    "unit": "internal/component/config/rfc7617_archive_credentials_test.go::TestValidateArchiveUsername",
+    "unit-sha": "d0f97576a543ed5d",
+    "claim-sha": "7635896d6c6b0cc4",
+    "route": "mutant",
+    "producer": "internal/component/config/validators_archive.go::validateArchiveUsername",
+    "producer-sha": "d81b6f245b6ebd88",
+    "break": "line 309: \"firstControlRune(username); found\" -\u003e \"firstControlRune(username); !found\""
+  },
+  {
+    "rid": "RFC7617-2-4",
+    "polarity": "negative",
+    "unit": "internal/component/config/rfc7617_archive_credentials_test.go::TestValidateArchiveUsername",
+    "unit-sha": "d0f97576a543ed5d",
+    "claim-sha": "71ef500cd8890133",
+    "route": "mutant",
+    "producer": "internal/component/config/validators_archive.go::validateArchiveUsername",
+    "producer-sha": "d81b6f245b6ebd88",
+    "break": "line 309: \"firstControlRune(username); found\" -\u003e \"firstControlRune(username); false \u0026\u0026 found\""
+  }
+]

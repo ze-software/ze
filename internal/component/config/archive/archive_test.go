@@ -18,7 +18,9 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/archive"
+	"github.com/ze-software/ze/internal/component/config/secret"
 	"github.com/ze-software/ze/internal/component/config/system"
+	"github.com/ze-software/ze/internal/core/redact"
 )
 
 // --- FormatFilename tests ---
@@ -145,7 +147,11 @@ func TestToHTTP(t *testing.T) {
 	defer server.Close()
 
 	content := []byte("bgp { local-as 65000; }")
-	err := archive.ToHTTP(content, "backup", server.URL, "test-router1-20260309-143045.conf", 5*time.Second)
+	err := archive.ToHTTP(content, &archive.ArchiveConfig{
+		Name:     "backup",
+		Location: server.URL,
+		Timeout:  5 * time.Second,
+	}, "test-router1-20260309-143045.conf")
 	require.NoError(t, err)
 
 	assert.Equal(t, "POST", receivedMethod)
@@ -164,17 +170,25 @@ func TestToHTTP_ServerError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	err := archive.ToHTTP([]byte("data"), "backup", server.URL, "test.conf", 5*time.Second)
+	err := archive.ToHTTP([]byte("data"), &archive.ArchiveConfig{
+		Name:     "backup",
+		Location: server.URL,
+		Timeout:  5 * time.Second,
+	}, "test.conf")
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "500")
 }
 
 // TestToHTTP_Unreachable verifies error on connection failure.
 //
-// VALIDATES: Unreachable HTTP server produces timeout/connection error.
+// VALIDATES: Unreachable HTTPS server produces timeout/connection error.
 // PREVENTS: Hanging on unreachable servers.
 func TestToHTTP_Unreachable(t *testing.T) {
-	err := archive.ToHTTP([]byte("data"), "backup", "http://192.0.2.1:9999/archive", "test.conf", 100*time.Millisecond)
+	err := archive.ToHTTP([]byte("data"), &archive.ArchiveConfig{
+		Name:     "backup",
+		Location: "https://192.0.2.1:9999/archive",
+		Timeout:  100 * time.Millisecond,
+	}, "test.conf")
 	assert.Error(t, err)
 }
 
@@ -243,7 +257,11 @@ func TestToHTTP_RefusesRedirect(t *testing.T) {
 			}
 			wantTarget = archive.RedactURL(wantTarget)
 
-			err := archive.ToHTTP(content, "backup", origin.URL+"/upload", "test.conf", 5*time.Second)
+			err := archive.ToHTTP(content, &archive.ArchiveConfig{
+				Name:     "backup",
+				Location: origin.URL + "/upload",
+				Timeout:  5 * time.Second,
+			}, "test.conf")
 			require.Error(t, err, "a redirect must refuse the upload, never follow it")
 
 			assert.Equal(t, string(content), originBody.Load(), "the configured server received the upload")
@@ -280,7 +298,7 @@ func TestNewNotifier(t *testing.T) {
 	}
 
 	notifier := archive.NewNotifier("test.conf", configs, &sys, nil)
-	errs := notifier([]byte("config content"))
+	errs := notifier([]byte("system host myhost\n"))
 	assert.Empty(t, errs)
 
 	entries, readErr := os.ReadDir(destDir)
@@ -315,11 +333,11 @@ func TestNewNotifier_EventEmission(t *testing.T) {
 	}
 
 	notifier := archive.NewNotifier("test.conf", configs, &sys, eventFn)
-	errs := notifier([]byte("config data"))
+	errs := notifier([]byte("system host evhost\n"))
 	assert.Empty(t, errs)
 	assert.Equal(t, "ev-test", emittedName)
 	assert.Equal(t, "ev-test.conf", emittedFilename)
-	assert.Equal(t, []byte("config data"), emittedContent)
+	assert.Equal(t, []byte("system host evhost\n"), emittedContent)
 }
 
 // --- ExtractConfigs tests ---
@@ -727,7 +745,7 @@ func TestArchiveMatcher_InvalidUTF8(t *testing.T) {
 	dir := t.TempDir()
 	foreign := writeForeignConfs(t, dir)
 	configs := []archive.ArchiveConfig{{Name: "backup", Location: "file://" + dir, Filename: "{date}-{host}", Trigger: archive.TriggerCommit}}
-	errs := archive.NewNotifier("ze.conf", configs, &sys, nil)([]byte("config"))
+	errs := archive.NewNotifier("ze.conf", configs, &sys, nil)([]byte("system host r1\n"))
 	require.Len(t, errs, 1)
 
 	probeErr := os.WriteFile(filepath.Join(t.TempDir(), sys.Host), nil, 0o600)
@@ -756,7 +774,7 @@ func TestNewNotifier_Prunes(t *testing.T) {
 	copies := writeArchiveCopies(t, dir, "{date}-{time}-{host}", &sys, "backup")
 	configs := []archive.ArchiveConfig{{Name: "backup", Location: "file://" + dir, Filename: "{date}-{time}-{host}", Trigger: archive.TriggerCommit}}
 
-	errs := archive.NewNotifier("ze.conf", configs, &sys, nil)([]byte("config"))
+	errs := archive.NewNotifier("ze.conf", configs, &sys, nil)([]byte("system host r1\n"))
 	require.Empty(t, errs)
 
 	names := dirNames(t, dir)
@@ -898,32 +916,34 @@ func TestPruneFileArchives_EmptyDir(t *testing.T) {
 
 // --- RedactURL tests ---
 
-// TestRedactURL_WithCredentials verifies password is replaced with xxxxx.
+// TestRedactURL_WithCredentials verifies all userinfo is replaced with <redacted>.
 //
-// VALIDATES: AC-1 -- URLs with embedded credentials are sanitized.
-// PREVENTS: Credential leak in error/log output.
+// VALIDATES: URLs with embedded user:pass or bare secrets are sanitized via redact.URL.
+// PREVENTS: Password or bare-token credential leak in error/log output.
 func TestRedactURL_WithCredentials(t *testing.T) {
 	tests := []struct {
 		name string
 		url  string
 		want string
 	}{
-		{"https with userinfo", "https://admin:s3cret@host.example.com/archive", "https://admin:xxxxx@host.example.com/archive"},
-		{"http with userinfo", "http://user:pass@10.0.0.1:8080/path", "http://user:xxxxx@10.0.0.1:8080/path"},
-		{"user only no password", "https://user@host.example.com/path", "https://user@host.example.com/path"},
+		{"https with userinfo", "https://admin:s3cret@host.example.com/archive", "https://<redacted>@host.example.com/archive"},
+		{"http with userinfo", "http://user:pass@10.0.0.1:8080/path", "http://<redacted>@10.0.0.1:8080/path"},
+		{"user only no password", "https://baresecret@host.example.com/path", "https://<redacted>@host.example.com/path"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := archive.RedactURL(tt.url)
 			assert.Equal(t, tt.want, got)
+			assert.NotContains(t, got, "xxxxx")
+			assert.NotContains(t, got, "baresecret")
 		})
 	}
 }
 
 // TestRedactURL_WithoutCredentials verifies URLs without credentials pass through unchanged.
 //
-// VALIDATES: AC-2 -- URLs without credentials are not modified.
+// VALIDATES: URLs without credentials are not modified.
 // PREVENTS: Unnecessary URL mutation breaking error message clarity.
 func TestRedactURL_WithoutCredentials(t *testing.T) {
 	tests := []struct {
@@ -943,23 +963,590 @@ func TestRedactURL_WithoutCredentials(t *testing.T) {
 	}
 }
 
-// TestRedactURL_InvalidURL verifies fallback to raw string on parse failure.
+// TestRedactURL_InvalidURL verifies fail-closed redaction on parse failure.
 //
-// VALIDATES: RedactURL does not panic on unparseable input.
-// PREVENTS: Panic or empty string from malformed URL.
+// VALIDATES: RedactURL fails closed to <redacted> on unparseable input.
+// PREVENTS: Unparseable URL echoing embedded credentials or panicking.
 func TestRedactURL_InvalidURL(t *testing.T) {
 	raw := "://bad"
 	got := archive.RedactURL(raw)
-	assert.Equal(t, raw, got)
+	assert.Equal(t, redact.Placeholder, got)
 }
 
-// TestToHTTP_RedactsCredentials verifies HTTP error messages do not leak passwords.
+// TestToHTTP_RedactsCredentials verifies ToHTTP refuses URL userinfo
+// immediately without opening a socket and redacts the secret.
 //
-// VALIDATES: AC-1 -- HTTP upload error output sanitizes credentials.
-// PREVENTS: Password appearing in HTTP upload error message.
+// VALIDATES: AC-3 -- URL userinfo is refused immediately with <redacted>.
+// PREVENTS: Opening a socket or leaking a URL password in upload errors.
 func TestToHTTP_RedactsCredentials(t *testing.T) {
-	err := archive.ToHTTP([]byte("data"), "backup", "https://admin:s3cret@192.0.2.1:9999/archive", "test.conf", 100*time.Millisecond)
+	start := time.Now()
+	err := archive.ToHTTP([]byte("data"), &archive.ArchiveConfig{
+		Name:     "backup",
+		Location: "https://admin:s3cret@192.0.2.1:9999/archive",
+		Timeout:  5 * time.Second,
+	}, "test.conf")
+	elapsed := time.Since(start)
 	require.Error(t, err)
+	assert.Less(t, elapsed, time.Second, "userinfo refusal must happen before dialing")
 	assert.NotContains(t, err.Error(), "s3cret")
-	assert.Contains(t, err.Error(), "xxxxx")
+	assert.Contains(t, err.Error(), redact.Placeholder)
+	assert.Contains(t, err.Error(), "set system archive backup location https://192.0.2.1:9999/archive")
+}
+
+// --- Credentials, hardened validation, Basic auth, and payload tests ---
+
+// TestExtractConfigs_CredentialsAndLocationValidation verifies ExtractConfigs
+// and ExtractArchiveEntries decode credentials and isolate invalid entries.
+//
+// VALIDATES: AC-1, AC-3, AC-4 -- Username and decoded $9$ Password are
+// extracted; remote http://, URL userinfo, invalid credentials, and malformed
+// timeouts are reported per entry while valid siblings remain usable in order.
+// PREVENTS: Dropping valid sibling destinations or accepting unsafe URLs.
+func TestExtractConfigs_CredentialsAndLocationValidation(t *testing.T) {
+	encodedPass, err := secret.Encode("s3cr:et")
+	require.NoError(t, err)
+
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+
+	cfg := `system {
+	archive first {
+		location "https://archive.example.com/first"
+		username "backup-ops"
+		password "` + encodedPass + `"
+		trigger commit
+	}
+	archive bad-http {
+		location "http://archive.example.com/clear"
+	}
+	archive bad-userinfo {
+		location "https://u:supersecret@archive.example.com/configs"
+	}
+	archive bad-timeout {
+		location "https://archive.example.com/bad-timeout"
+		timeout "5 minutes"
+	}
+	archive second {
+		location "http://127.0.0.1:8080/configs"
+		trigger daily
+	}
+}
+`
+	tree, err := config.NewParser(schema).Parse(cfg)
+	require.NoError(t, err)
+
+	entries := archive.ExtractArchiveEntries(tree)
+	require.Len(t, entries.Valid, 2)
+	assert.Equal(t, "first", entries.Valid[0].Name)
+	assert.Equal(t, "https://archive.example.com/first", entries.Valid[0].Location)
+	assert.Equal(t, "backup-ops", entries.Valid[0].Username)
+	assert.Equal(t, "s3cr:et", entries.Valid[0].Password)
+	assert.Equal(t, "second", entries.Valid[1].Name)
+	assert.Equal(t, "http://127.0.0.1:8080/configs", entries.Valid[1].Location)
+
+	require.Len(t, entries.Invalid, 3)
+	assert.Equal(t, "bad-http", entries.Invalid[0].Name)
+	assert.Contains(t, entries.Invalid[0].Cause.Error(), "https://")
+	assert.Equal(t, "bad-userinfo", entries.Invalid[1].Name)
+	assert.NotContains(t, entries.Invalid[1].Cause.Error(), "supersecret")
+	assert.Contains(t, entries.Invalid[1].Cause.Error(), redact.Placeholder)
+	assert.Equal(t, "bad-timeout", entries.Invalid[2].Name)
+	assert.Contains(t, entries.Invalid[2].Cause.Error(), "5 minutes")
+
+	configs, extractErr := archive.ExtractConfigs(tree)
+	require.Error(t, extractErr)
+	assert.Len(t, configs, 2)
+	assert.Contains(t, extractErr.Error(), "archive bad-http")
+	assert.Contains(t, extractErr.Error(), "archive bad-userinfo")
+	assert.Contains(t, extractErr.Error(), "archive bad-timeout")
+	assert.NotContains(t, extractErr.Error(), "supersecret")
+}
+
+// TestToHTTP_BasicAuth verifies RFC 7617 Basic authentication header combinations.
+//
+// VALIDATES: AC-1 -- ToHTTP sends matching Authorization: Basic for
+// username+password (including colon in password), username-only, and
+// password-only, and omits Authorization when both are empty.
+// PREVENTS: Missing or malformed Basic auth headers on archive uploads.
+func TestToHTTP_BasicAuth(t *testing.T) {
+	tests := []struct {
+		name     string
+		username string
+		password string
+		wantAuth bool
+	}{
+		{"username and password with colon", "backup", "s3cr:et", true},
+		{"username only", "backup", "", true},
+		{"password only", "", "s3cret-token", true},
+		{"unauthenticated", "", "", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var gotAuthHeader string
+			var gotUser, gotPass string
+			var gotBasicOK bool
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotAuthHeader = r.Header.Get("Authorization")
+				gotUser, gotPass, gotBasicOK = r.BasicAuth()
+				io.Copy(io.Discard, r.Body) //nolint:errcheck // drain body
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer srv.Close()
+
+			ac := &archive.ArchiveConfig{
+				Name:     "offsite",
+				Location: srv.URL + "/upload",
+				Username: tt.username,
+				Password: tt.password,
+				Timeout:  5 * time.Second,
+			}
+			err := archive.ToHTTP([]byte("system host r1\n"), ac, "r1.conf")
+			require.NoError(t, err)
+
+			if !tt.wantAuth {
+				assert.Empty(t, gotAuthHeader, "unauthenticated upload must omit Authorization")
+				assert.False(t, gotBasicOK)
+				return
+			}
+			assert.True(t, strings.HasPrefix(gotAuthHeader, "Basic "))
+			require.True(t, gotBasicOK)
+			assert.Equal(t, tt.username, gotUser)
+			assert.Equal(t, tt.password, gotPass)
+		})
+	}
+}
+
+// TestToHTTP_TLSWithBasicAuth verifies HTTPS upload with Basic auth over TLS.
+//
+// VALIDATES: AC-1 -- ToHTTP over https:// delivers Authorization: Basic,
+// X-Archive-Filename, Content-Type: text/plain, and config body.
+// PREVENTS: TLS upload regressions when attaching Basic auth credentials.
+func TestToHTTP_TLSWithBasicAuth(t *testing.T) {
+	var gotUser, gotPass, gotFilename, gotCT, gotBody string
+	var gotBasicOK bool
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUser, gotPass, gotBasicOK = r.BasicAuth()
+		gotFilename = r.Header.Get("X-Archive-Filename")
+		gotCT = r.Header.Get("Content-Type")
+		body, readErr := io.ReadAll(r.Body)
+		if readErr != nil {
+			t.Errorf("read body: %v", readErr)
+		}
+		gotBody = string(body)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	archive.WithArchiveClientForTest(t, srv.Client())
+
+	payload := []byte("system host tls-router\n")
+	ac := &archive.ArchiveConfig{
+		Name:     "tls-offsite",
+		Location: srv.URL + "/configs",
+		Username: "tls-user",
+		Password: "tls:password",
+		Timeout:  5 * time.Second,
+	}
+	err := archive.ToHTTP(payload, ac, "tls-router.conf")
+	require.NoError(t, err)
+
+	require.True(t, gotBasicOK)
+	assert.Equal(t, "tls-user", gotUser)
+	assert.Equal(t, "tls:password", gotPass)
+	assert.Equal(t, "tls-router.conf", gotFilename)
+	assert.Equal(t, "text/plain", gotCT)
+	assert.Equal(t, string(payload), gotBody)
+}
+
+// TestToHTTP_RedirectDoesNotForwardAuth verifies 307 and 308 redirects never
+// receive requests or Authorization headers.
+//
+// VALIDATES: AC-1 -- archiveClient refuses redirects with credentials set and
+// sends zero requests and zero Authorization headers to the redirect target.
+// PREVENTS: Leaking Basic auth credentials to a redirect target.
+func TestToHTTP_RedirectDoesNotForwardAuth(t *testing.T) {
+	for _, status := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			var targetHits atomic.Int32
+			var targetSawAuth atomic.Bool
+			target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				targetHits.Add(1)
+				if r.Header.Get("Authorization") != "" {
+					targetSawAuth.Store(true)
+				}
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer target.Close()
+
+			var originSawAuth atomic.Bool
+			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				u, p, ok := r.BasicAuth()
+				if ok && u == "backup" && p == "s3cret" {
+					originSawAuth.Store(true)
+				}
+				w.Header().Set("Location", target.URL+"/steal")
+				w.WriteHeader(status)
+			}))
+			defer origin.Close()
+
+			ac := &archive.ArchiveConfig{
+				Name:     "offsite",
+				Location: origin.URL + "/upload",
+				Username: "backup",
+				Password: "s3cret",
+				Timeout:  5 * time.Second,
+			}
+			err := archive.ToHTTP([]byte("system host r1\n"), ac, "r1.conf")
+			require.Error(t, err)
+			assert.True(t, originSawAuth.Load(), "configured server received Basic auth")
+			assert.Zero(t, targetHits.Load(), "redirect target must receive zero requests")
+			assert.False(t, targetSawAuth.Load(), "redirect target must never see Authorization")
+		})
+	}
+}
+
+// TestToHTTP_RefusesRemoteHTTPAndUserinfo verifies direct ToHTTP calls refuse
+// remote plain HTTP, empty-host HTTPS, and URL userinfo before dialing.
+//
+// VALIDATES: AC-3, AC-4 -- defense-in-depth validation in ToHTTP refuses
+// remote http:// and userinfo URLs with credentials redacted.
+// PREVENTS: Direct callers bypassing config validation to leak configs or secrets.
+func TestToHTTP_RefusesRemoteHTTPAndUserinfo(t *testing.T) {
+	tests := []struct {
+		name      string
+		location  string
+		secret    string
+		wantInErr string
+	}{
+		{"remote plain http", "http://archive.example.com/configs", "", "https://"},
+		{"remote ip plain http", "http://192.0.2.1/configs", "", "127.0.0.1"},
+		{"userinfo password", "https://user:topsecret@archive.example.com/configs", "topsecret", redact.Placeholder},
+		{"userinfo bare secret", "https://baresecret@archive.example.com/configs", "baresecret", redact.Placeholder},
+		{"https missing host", "https:///configs", "", "no host"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ac := &archive.ArchiveConfig{
+				Name:     "offsite",
+				Location: tt.location,
+				Timeout:  5 * time.Second,
+			}
+			err := archive.ToHTTP([]byte("system host r1\n"), ac, "r1.conf")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.wantInErr)
+			if tt.secret != "" {
+				assert.NotContains(t, err.Error(), tt.secret)
+			}
+		})
+	}
+}
+
+// TestArchiveRedirectTargetRedacted verifies redirect targets holding
+// user:pass or bare-token userinfo are redacted in uploader errors and fixes.
+//
+// VALIDATES: core redact.URL removes all userinfo (including bare secrets)
+// from server-supplied redirect Location headers.
+// PREVENTS: Redirect Location credentials leaking into errors or fix lines.
+func TestArchiveRedirectTargetRedacted(t *testing.T) {
+	tests := []struct {
+		name     string
+		location string
+		leaks    []string
+	}{
+		{"user and password", "https://alice:topsecret@target.example.com/configs", []string{"alice", "topsecret"}},
+		{"bare secret", "https://baresecret@target.example.com/configs", []string{"baresecret"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Location", tt.location)
+				w.WriteHeader(http.StatusPermanentRedirect)
+			}))
+			defer origin.Close()
+
+			ac := &archive.ArchiveConfig{
+				Name:     "offsite",
+				Location: origin.URL + "/upload",
+				Timeout:  5 * time.Second,
+			}
+			err := archive.ToHTTP([]byte("system host r1\n"), ac, "r1.conf")
+			require.Error(t, err)
+			msg := err.Error()
+			assert.Contains(t, msg, "https://"+redact.Placeholder+"@target.example.com/configs")
+			for _, leak := range tt.leaks {
+				assert.NotContains(t, msg, leak)
+			}
+		})
+	}
+}
+
+// TestLoadConfigForStartExcludesInvalidArchiveBlock proves AC-5: startup
+// isolates invalid system/archive[*] entries individually while preserving
+// valid sibling entries.
+//
+// VALIDATES: AC-5 -- remote http://, userinfo location, invalid username, and
+// invalid password archive entries are excluded into ExcludedBlocks with
+// redacted causes while a healthy sibling stays in the running tree.
+// PREVENTS: A legacy invalid archive block blocking ze start on upgrade.
+func TestLoadConfigForStartExcludesInvalidArchiveBlock(t *testing.T) {
+	badPassEncoded, err := secret.Encode("bad\tsecretpass")
+	require.NoError(t, err)
+	goodPassEncoded, err := secret.Encode("good:pass")
+	require.NoError(t, err)
+
+	cfg := `system {
+	host edge-01
+	archive healthy {
+		location "https://archive.example.com/configs"
+		username "backup"
+		password "` + goodPassEncoded + `"
+		trigger commit
+	}
+	archive legacy-http {
+		location "http://archive.example.com/configs"
+	}
+	archive legacy-userinfo {
+		location "https://admin:urlsecret99@archive.example.com/configs"
+	}
+	archive bad-user {
+		location "https://archive.example.com/u"
+		username "bad:user"
+	}
+	archive bad-pass {
+		location "https://archive.example.com/p"
+		password "` + badPassEncoded + `"
+	}
+}
+`
+	res, err := config.LoadConfigForStart(cfg, filepath.Join(t.TempDir(), "ze.conf"), nil)
+	require.NoError(t, err, "LoadConfigForStart must succeed when only archive blocks fail")
+
+	require.Len(t, res.ExcludedBlocks, 4)
+	byPath := make(map[string]config.ExcludedBlock, len(res.ExcludedBlocks))
+	for _, blk := range res.ExcludedBlocks {
+		byPath[blk.Path] = blk
+		assert.NotContains(t, blk.Cause.Error(), "urlsecret99")
+		assert.NotContains(t, blk.Cause.Error(), "bad\tsecretpass")
+		assert.NotContains(t, blk.Cause.Error(), "secretpass")
+	}
+
+	require.Contains(t, byPath, "system/archive[legacy-http]")
+	assert.Equal(t, "config archive legacy-http", byPath["system/archive[legacy-http]"].Service)
+	assert.Contains(t, byPath["system/archive[legacy-http]"].Cause.Error(), "https://")
+
+	require.Contains(t, byPath, "system/archive[legacy-userinfo]")
+	assert.Equal(t, "config archive legacy-userinfo", byPath["system/archive[legacy-userinfo]"].Service)
+	assert.Contains(t, byPath["system/archive[legacy-userinfo]"].Cause.Error(), redact.Placeholder)
+
+	require.Contains(t, byPath, "system/archive[bad-user]")
+	assert.Contains(t, byPath["system/archive[bad-user]"].Cause.Error(), "colon")
+
+	require.Contains(t, byPath, "system/archive[bad-pass]")
+	assert.Contains(t, byPath["system/archive[bad-pass]"].Cause.Error(), "control character")
+
+	entries := archive.ExtractArchiveEntries(res.Tree)
+	assert.Empty(t, entries.Invalid)
+	require.Len(t, entries.Valid, 1)
+	assert.Equal(t, "healthy", entries.Valid[0].Name)
+	assert.Equal(t, "backup", entries.Valid[0].Username)
+	assert.Equal(t, "good:pass", entries.Valid[0].Password)
+}
+
+// TestArchiveContentAcrossTriggers verifies secret-aware preparation and
+// identical payload delivery across file, HTTP POST, and archive events for
+// hierarchical, set, and set-with-metadata inputs.
+//
+// VALIDATES: AC-1 -- plaintext passwords are $9$-encoded before fan-out,
+// existing $9$ spellings, comments, and session metadata are preserved, file,
+// HTTP POST, and event receive byte-identical restorable payloads, and
+// preparation errors abort with zero writes, posts, or events.
+// PREVENTS: Plaintext secrets leaking into archived files, HTTP bodies, or events.
+func TestArchiveContentAcrossTriggers(t *testing.T) {
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+
+	storedPass, err := secret.Encode("already-encoded-pass")
+	require.NoError(t, err)
+	const plainPass = "plaintext-archive-secret"
+	const prevPass = "previous-meta-secret"
+
+	formats := []struct {
+		name         string
+		format       config.ConfigFormat
+		raw          string
+		wantContains []string
+	}{
+		{
+			name:   "hierarchical",
+			format: config.FormatHierarchical,
+			raw: `# router backup comment
+system {
+	host edge-01
+	archive plain-dst {
+		location "https://archive.example.com/plain"
+		username "ops"
+		password "` + plainPass + `"
+	}
+	archive enc-dst {
+		location "https://archive.example.com/enc"
+		username "ops"
+		password "` + storedPass + `"
+	}
+}
+`,
+			wantContains: []string{"# router backup comment", storedPass},
+		},
+		{
+			name:   "set",
+			format: config.FormatSet,
+			raw: `comment head "set header comment"
+set system host edge-01
+set system archive plain-dst location https://archive.example.com/plain
+set system archive plain-dst username ops
+set system archive plain-dst password ` + plainPass + `
+set system archive enc-dst location https://archive.example.com/enc
+set system archive enc-dst username ops
+set system archive enc-dst password ` + storedPass + `
+`,
+			wantContains: []string{"comment head \"set header comment\"", storedPass},
+		},
+		{
+			name:   "set-with-metadata",
+			format: config.FormatSetMeta,
+			raw: `comment head "meta header comment"
+#alice @local %2026-12-03T01:00:00Z set system host edge-01
+#alice @local %2026-12-03T01:00:00Z set system archive plain-dst location https://archive.example.com/plain
+#alice @local %2026-12-03T01:00:00Z set system archive plain-dst username ops
+#alice @local %2026-12-03T01:00:00Z ^` + prevPass + ` set system archive plain-dst password ` + plainPass + `
+#alice @local %2026-12-03T01:00:00Z set system archive enc-dst location https://archive.example.com/enc
+#alice @local %2026-12-03T01:00:00Z set system archive enc-dst username ops
+#alice @local %2026-12-03T01:00:00Z set system archive enc-dst password ` + storedPass + `
+`,
+			wantContains: []string{"comment head \"meta header comment\"", "#alice @local %2026-12-03T01:00:00Z", storedPass},
+		},
+	}
+
+	for _, tc := range formats {
+		t.Run(tc.name, func(t *testing.T) {
+			destDir := t.TempDir()
+			var httpBody []byte
+			var httpHits atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				httpHits.Add(1)
+				data, readErr := io.ReadAll(r.Body)
+				if readErr != nil {
+					t.Errorf("read HTTP body: %v", readErr)
+				}
+				httpBody = data
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer srv.Close()
+
+			var events [][]byte
+			eventFn := func(_, _ string, content []byte) {
+				events = append(events, append([]byte(nil), content...))
+			}
+
+			sys := system.SystemConfig{Host: "edge-01"}
+			configs := []archive.ArchiveConfig{
+				{Name: "local", Location: "file://" + destDir, Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerCommit},
+				{Name: "http", Location: srv.URL + "/upload", Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerCommit},
+			}
+
+			errs := archive.NewNotifier("ze.conf", configs, &sys, eventFn)([]byte(tc.raw))
+			require.Empty(t, errs)
+
+			fileBytes, readErr := os.ReadFile(filepath.Join(destDir, "local.conf"))
+			require.NoError(t, readErr)
+			require.Equal(t, int32(1), httpHits.Load())
+			require.Len(t, events, 2)
+
+			assert.Equal(t, fileBytes, httpBody, "file and HTTP POST must carry identical bytes")
+			assert.Equal(t, fileBytes, events[0], "file archive event must match delivered bytes")
+			assert.Equal(t, httpBody, events[1], "HTTP archive event must match delivered bytes")
+
+			rendered := string(fileBytes)
+			assert.Equal(t, tc.format, config.DetectFormat(rendered))
+			assert.NotContains(t, rendered, plainPass)
+			assert.NotContains(t, rendered, prevPass)
+			for _, want := range tc.wantContains {
+				assert.Contains(t, rendered, want)
+			}
+
+			var reparsed *config.Tree
+			switch tc.format {
+			case config.FormatHierarchical:
+				reparsed, err = config.NewParser(schema).Parse(rendered)
+			case config.FormatSet:
+				reparsed, err = config.NewSetParser(schema).Parse(rendered)
+			case config.FormatSetMeta:
+				var reparsedMeta *config.MetaTree
+				reparsed, reparsedMeta, err = config.NewSetParser(schema).ParseWithMeta(rendered)
+				require.NotNil(t, reparsedMeta)
+			}
+			require.NoError(t, err)
+
+			extracted := archive.ExtractArchiveEntries(reparsed)
+			assert.Empty(t, extracted.Invalid)
+			require.Len(t, extracted.Valid, 2)
+			assert.Equal(t, plainPass, extracted.Valid[0].Password)
+			assert.Equal(t, "already-encoded-pass", extracted.Valid[1].Password)
+		})
+	}
+
+	t.Run("prepare failure aborts before any delivery or event", func(t *testing.T) {
+		destDir := t.TempDir()
+		var httpHits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			httpHits.Add(1)
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer srv.Close()
+
+		var eventHits atomic.Int32
+		eventFn := func(_, _ string, _ []byte) { eventHits.Add(1) }
+
+		sys := system.SystemConfig{Host: "edge-01"}
+		configs := []archive.ArchiveConfig{
+			{Name: "local", Location: "file://" + destDir, Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerCommit},
+			{Name: "http", Location: srv.URL + "/upload", Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerCommit},
+		}
+
+		errs := archive.NewNotifier("ze.conf", configs, &sys, eventFn)([]byte("not-a-valid-keyword { broken"))
+		require.Len(t, errs, 1)
+		assert.Empty(t, dirNames(t, destDir))
+		assert.Zero(t, httpHits.Load())
+		assert.Zero(t, eventHits.Load())
+	})
+
+	t.Run("PrepareTreeContent and NewPreparedNotifier preserve encoded snapshot", func(t *testing.T) {
+		raw := "system {\n\thost snap-01\n\tarchive dst {\n\t\tlocation \"https://archive.example.com/s\"\n\t\tpassword \"" + plainPass + "\"\n\t}\n}\n"
+		tree, parseErr := config.NewParser(schema).Parse(raw)
+		require.NoError(t, parseErr)
+
+		prepared, prepErr := archive.PrepareTreeContent(tree, config.FormatHierarchical, nil)
+		require.NoError(t, prepErr)
+		assert.NotContains(t, string(prepared), plainPass)
+
+		destDir := t.TempDir()
+		var emitted []byte
+		sys := system.SystemConfig{Host: "snap-01"}
+		configs := []archive.ArchiveConfig{
+			{Name: "local", Location: "file://" + destDir, Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerManual},
+		}
+		errs := archive.NewPreparedNotifier("ze.conf", configs, &sys, func(_, _ string, content []byte) {
+			emitted = append([]byte(nil), content...)
+		})(prepared)
+		require.Empty(t, errs)
+
+		written, readErr := os.ReadFile(filepath.Join(destDir, "local.conf"))
+		require.NoError(t, readErr)
+		assert.Equal(t, prepared, written)
+		assert.Equal(t, prepared, emitted)
+	})
 }

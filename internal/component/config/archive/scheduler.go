@@ -4,6 +4,7 @@
 package archive
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"os"
@@ -34,10 +35,18 @@ const subjectConfig = "config"
 // The reasons a scheduled failure gives the operator, one per step that can
 // fail. Each run tries every step again, so none of them is permanent.
 const (
-	whyReadFailed  = "the daily and hourly archives copy the config file, so a file that cannot be read or parsed leaves nothing to copy; the next run tries again"
-	whyWriteFailed = "this run left no copy of the config at the archive location; the next run tries again"
-	whyPruneFailed = "the new copy is stored, but the copies past commit-revisions stay at the archive location, which keeps growing until the directory or file the error names can be read and removed"
+	whyReadFailed    = "the daily and hourly archives copy the config file, so a file that cannot be read or parsed leaves nothing to copy; the next run tries again"
+	whyPrepareFailed = "the archive payload must be parsed and secret-encoded before delivery, so a config that cannot be prepared leaves nothing safe to copy; the next run tries again"
+	whyWriteFailed   = "this run left no copy of the config at the archive location; the next run tries again"
+	whyPruneFailed   = "the new copy is stored, but the copies past commit-revisions stay at the archive location, which keeps growing until the directory or file the error names can be read and removed"
 )
+
+// snapshotPayload holds an already-prepared running configuration snapshot for
+// a generation where startup excluded an invalid archive entry.
+type snapshotPayload struct {
+	prepared []byte
+	tree     *iconfig.Tree
+}
 
 // Scheduler runs time-based archive triggers (daily/hourly).
 // It fires all matching archives on boot, then on interval.
@@ -48,6 +57,7 @@ type Scheduler struct {
 	tracker    *ChangeTracker
 	configPath string
 	readConfig func() ([]byte, *iconfig.Tree, error)
+	snapshot   *snapshotPayload
 	eventFn    EventEmitter
 }
 
@@ -66,23 +76,44 @@ type scheduledFailure struct {
 	fix     string // the exact command that fixes it
 }
 
-// NewScheduler creates a scheduler for time-based archive configs.
-// readConfig returns the current config content and parsed tree.
-// eventFn is called after each successful archive (may be nil).
-func NewScheduler(configs []ArchiveConfig, configPath string, readConfig func() ([]byte, *iconfig.Tree, error), eventFn EventEmitter) *Scheduler {
+func filterTimeBasedConfigs(configs []ArchiveConfig) []ArchiveConfig {
 	timeBased := make([]ArchiveConfig, 0, len(configs))
 	for _, ac := range configs {
 		if ac.Trigger == TriggerDaily || ac.Trigger == TriggerHourly {
 			timeBased = append(timeBased, ac)
 		}
 	}
+	return timeBased
+}
 
+// NewScheduler creates a scheduler for time-based archive configs.
+// readConfig returns the current config content and parsed tree.
+// eventFn is called after each successful archive (may be nil).
+func NewScheduler(configs []ArchiveConfig, configPath string, readConfig func() ([]byte, *iconfig.Tree, error), eventFn EventEmitter) *Scheduler {
 	return &Scheduler{
-		configs:    timeBased,
+		configs:    filterTimeBasedConfigs(configs),
 		tracker:    NewChangeTracker(),
 		configPath: configPath,
 		readConfig: readConfig,
 		eventFn:    eventFn,
+	}
+}
+
+// NewSnapshotScheduler creates a scheduler backed by an immutable,
+// already-prepared snapshot produced by PrepareTreeContent (for example, when
+// daemon startup excluded an invalid archive block). Each run delivers the
+// prepared snapshot without re-parsing the source file and tracks on-change
+// against the stable snapshot digest.
+func NewSnapshotScheduler(configs []ArchiveConfig, configPath string, prepared []byte, tree *iconfig.Tree, eventFn EventEmitter) *Scheduler {
+	return &Scheduler{
+		configs:    filterTimeBasedConfigs(configs),
+		tracker:    NewChangeTracker(),
+		configPath: configPath,
+		snapshot: &snapshotPayload{
+			prepared: bytes.Clone(prepared),
+			tree:     tree,
+		},
+		eventFn: eventFn,
 	}
 }
 
@@ -114,24 +145,42 @@ func (s *Scheduler) Run(ctx context.Context) {
 	}
 }
 
-func (s *Scheduler) fireAll(ctx context.Context) {
-	content, tree, err := s.readConfig()
+func (s *Scheduler) loadRunPayload(run string) (source, prepared []byte, tree *iconfig.Tree, ok bool) {
+	if s.snapshot != nil {
+		return s.snapshot.prepared, s.snapshot.prepared, s.snapshot.tree, true
+	}
+
+	content, parsedTree, err := s.readConfig()
 	if err != nil {
-		reportScheduled(s.readFailure(runBoot), err)
+		reportScheduled(s.readFailure(run), err)
+		return nil, nil, nil, false
+	}
+
+	encoded, prepErr := PrepareContent(content)
+	if prepErr != nil {
+		reportScheduled(s.prepareFailure(run), prepErr)
+		return nil, nil, nil, false
+	}
+
+	return content, encoded, parsedTree, true
+}
+
+func (s *Scheduler) fireAll(ctx context.Context) {
+	sourceBytes, prepared, tree, ok := s.loadRunPayload(runBoot)
+	if !ok {
 		return
 	}
 
 	sys := system.ExtractSystemConfig(tree)
 	ts := time.Now()
 
-	for _, ac := range s.configs {
+	for i := range s.configs {
 		if ctx.Err() != nil {
 			return
 		}
-		s.tracker.HasChanged(ac.Name, content)
-
+		ac := &s.configs[i]
 		filename := FormatFilename(ac.Filename, s.configPath, &sys, ac.Name, ts)
-		if archErr := archiveToLocation(content, ac.Name, ac.Location, filename, ac.Timeout); archErr != nil {
+		if archErr := archiveToLocation(prepared, ac, filename); archErr != nil {
 			reportScheduled(scheduledFailure{
 				problem: "archive scheduler: the boot archive could not be written",
 				subject: ac.Name, run: runBoot, why: whyWriteFailed, fix: archiveFix(ac.Name),
@@ -139,10 +188,11 @@ func (s *Scheduler) fireAll(ctx context.Context) {
 			continue
 		}
 
+		s.tracker.Record(ac.Name, sourceBytes)
 		if s.eventFn != nil {
-			s.eventFn(ac.Name, filename, content)
+			s.eventFn(ac.Name, filename, prepared)
 		}
-		if pruneErr := pruneAfterWrite(ac, s.configPath, &sys); pruneErr != nil {
+		if pruneErr := pruneAfterWrite(*ac, s.configPath, &sys); pruneErr != nil {
 			reportScheduled(scheduledFailure{
 				problem: "archive scheduler: the boot archive was written, but older copies could not be removed",
 				subject: ac.Name, run: runBoot, why: whyPruneFailed, fix: archiveFix(ac.Name),
@@ -152,31 +202,28 @@ func (s *Scheduler) fireAll(ctx context.Context) {
 }
 
 func (s *Scheduler) fireByTrigger(ctx context.Context, trigger string) {
-	content, tree, err := s.readConfig()
-	if err != nil {
-		reportScheduled(s.readFailure(trigger), err)
+	sourceBytes, prepared, tree, ok := s.loadRunPayload(trigger)
+	if !ok {
 		return
 	}
 
 	sys := system.ExtractSystemConfig(tree)
 	ts := time.Now()
 
-	for _, ac := range s.configs {
+	for i := range s.configs {
 		if ctx.Err() != nil {
 			return
 		}
+		ac := &s.configs[i]
 		if ac.Trigger != trigger {
 			continue
 		}
-		if ac.OnChange && !s.tracker.HasChanged(ac.Name, content) {
+		if ac.OnChange && !s.tracker.IsChanged(ac.Name, sourceBytes) {
 			continue
-		}
-		if !ac.OnChange {
-			s.tracker.HasChanged(ac.Name, content)
 		}
 
 		filename := FormatFilename(ac.Filename, s.configPath, &sys, ac.Name, ts)
-		if archErr := archiveToLocation(content, ac.Name, ac.Location, filename, ac.Timeout); archErr != nil {
+		if archErr := archiveToLocation(prepared, ac, filename); archErr != nil {
 			reportScheduled(scheduledFailure{
 				problem: "archive scheduler: the scheduled archive could not be written",
 				subject: ac.Name, run: trigger, why: whyWriteFailed, fix: archiveFix(ac.Name),
@@ -184,10 +231,11 @@ func (s *Scheduler) fireByTrigger(ctx context.Context, trigger string) {
 			continue
 		}
 
+		s.tracker.Record(ac.Name, sourceBytes)
 		if s.eventFn != nil {
-			s.eventFn(ac.Name, filename, content)
+			s.eventFn(ac.Name, filename, prepared)
 		}
-		if pruneErr := pruneAfterWrite(ac, s.configPath, &sys); pruneErr != nil {
+		if pruneErr := pruneAfterWrite(*ac, s.configPath, &sys); pruneErr != nil {
 			reportScheduled(scheduledFailure{
 				problem: "archive scheduler: the scheduled archive was written, but older copies could not be removed",
 				subject: ac.Name, run: trigger, why: whyPruneFailed, fix: archiveFix(ac.Name),
@@ -204,6 +252,18 @@ func (s *Scheduler) readFailure(run string) scheduledFailure {
 		subject: subjectConfig,
 		run:     run,
 		why:     whyReadFailed,
+		fix:     "ze config validate " + s.configPath,
+	}
+}
+
+// prepareFailure is the failure of a run whose config could not be parsed and
+// secret-encoded before delivery.
+func (s *Scheduler) prepareFailure(run string) scheduledFailure {
+	return scheduledFailure{
+		problem: "archive scheduler: the config could not be prepared, so no scheduled archive was written",
+		subject: subjectConfig,
+		run:     run,
+		why:     whyPrepareFailed,
 		fix:     "ze config validate " + s.configPath,
 	}
 }
@@ -242,8 +302,7 @@ func ReadConfigFromPath(configPath string) func() ([]byte, *iconfig.Tree, error)
 			return nil, nil, schErr
 		}
 
-		parser := iconfig.NewParser(schema)
-		tree, parseErr := parser.Parse(string(data))
+		tree, _, _, parseErr := parseArchiveContent(data, schema)
 		if parseErr != nil {
 			return nil, nil, parseErr
 		}

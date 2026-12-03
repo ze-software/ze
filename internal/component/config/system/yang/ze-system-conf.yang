@@ -966,10 +966,39 @@ module ze-system-conf {
             leaf location {
                 type string;
                 ze:validate "archive-location";
-                description "A file:// URL writes to the local filesystem. An http:// or
-                             https:// URL uploads the config with an HTTP request. Any
-                             other scheme is refused when the config is validated.";
-                ze:help "Archive destination URL (file://, http://, https://).";
+                description "A file:// URL writes to the local filesystem. An https:// URL
+                             uploads the config over TLS, and an http:// URL is accepted only
+                             for loopback hosts (127.0.0.1, ::1, localhost). Embedded
+                             credentials in the URL are refused; set username and password
+                             instead.";
+                ze:help "Archive destination URL (file://, https://, or loopback http://).";
+            }
+
+            leaf username {
+                type string {
+                    length "1..255";
+                }
+                ze:validate "archive-username";
+                description "HTTP Basic authentication username sent on HTTP and HTTPS
+                             uploads (ignored for file:// destinations). Colons (:) and
+                             control characters are forbidden (RFC 7617 Section 2). This leaf
+                             is stored, shown, and archived in clear; put a single shared
+                             secret in password instead.";
+                ze:help "HTTP Basic authentication username (stored and shown in clear).";
+            }
+
+            leaf password {
+                type string {
+                    length "1..4096";
+                }
+                ze:sensitive;
+                ze:validate "archive-password";
+                description "HTTP Basic authentication password sent on HTTP and HTTPS
+                             uploads (ignored for file:// destinations). Stored $9$-encoded
+                             and masked on display as /* SECRET-DATA */. Control characters
+                             are forbidden (RFC 7617 Section 2); colons are allowed. Use this
+                             leaf for a single shared secret when no username is set.";
+                ze:help "HTTP Basic authentication password ($9$-encoded, masked on display).";
             }
 
             leaf filename {

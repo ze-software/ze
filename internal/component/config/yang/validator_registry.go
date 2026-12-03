@@ -25,6 +25,12 @@ type CustomValidator struct {
 	ValidateFn func(path string, value any) error
 	CompleteFn func() []string           // nil if no completion support
 	DescribeFn func(value string) string // nil if a value needs no help text
+	// RedactsSecret declares that ValidateFn's refusal messages withhold or
+	// redact the input value, so SectionValidationError.Message may display
+	// them on a ze:sensitive leaf without collapsing to
+	// "type validation failed (sensitive value redacted)". Defaults to false
+	// (fail-closed): set true only when every refusal branch is secret-safe.
+	RedactsSecret bool
 }
 
 // ValidatorRegistry stores custom validators registered via init().

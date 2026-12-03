@@ -1,4 +1,4 @@
-// Design: docs/guide/config-archive.md -- doctor check and scheduled-failure event code registration for the archive component
+// Design: docs/guide/config-archive.md -- doctor check, scheduled-failure event code, and service block registration for the archive component
 // Related: doctor.go -- checkArchiveDestinations, the check registered here
 //
 // The archive component is not a plugin, so it registers through the
@@ -10,6 +10,7 @@
 package archive
 
 import (
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -29,5 +30,13 @@ func init() {
 	// registered here. codes.go describes it, which the registration requires.
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: CodeDoctorArchiveScheduledFailed}); err != nil {
 		panic("BUG: archive scheduled-failure event code registration refused: " + err.Error())
+	}
+
+	// system/archive[*] is an additional management service, so an invalid
+	// archive entry is isolated individually at ze start under
+	// doctor-service-not-started while ze config validate, commit, and reload
+	// continue to refuse it.
+	if err := config.RegisterServiceBlock("system/archive[*]", "config archive"); err != nil {
+		panic("BUG: archive service block registration refused: " + err.Error())
 	}
 }

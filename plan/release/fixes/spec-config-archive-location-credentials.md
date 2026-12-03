@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Priority | P0 |
 | Subsystem | mgmt-security |
 | Release reason | Security: the archive destination's credentials are stored and displayed in clear, and the whole config, with its reversible `$9$` secrets, is uploaded over plain HTTP to any remote host the operator names. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 3/4 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |

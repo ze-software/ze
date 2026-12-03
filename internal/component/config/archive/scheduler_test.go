@@ -3,7 +3,10 @@ package archive_test
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync"
@@ -16,6 +19,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/archive"
+	"github.com/ze-software/ze/internal/component/config/secret"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/report"
 )
@@ -49,7 +53,7 @@ func TestScheduler_BootFire(t *testing.T) {
 		},
 	}
 
-	content := []byte("bgp { local-as 65000; }")
+	content := []byte("system host testhost\n")
 	s := archive.NewScheduler(configs, "test.conf", makeReadConfig(content), nil)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
@@ -74,7 +78,7 @@ func TestScheduler_FiltersNonTimeBased(t *testing.T) {
 		{Name: "commit", Location: "file://" + destDir, Trigger: archive.TriggerCommit, Timeout: 5 * time.Second},
 	}
 
-	content := []byte("config data")
+	content := []byte("system host testhost\n")
 	s := archive.NewScheduler(configs, "test.conf", makeReadConfig(content), nil)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
@@ -104,7 +108,7 @@ func TestScheduler_OnChangeSkipsUnchanged(t *testing.T) {
 		},
 	}
 
-	content := []byte("static config")
+	content := []byte("system host testhost\n")
 	readConfig := makeReadConfig(content)
 
 	s := archive.NewScheduler(configs, "test.conf", readConfig, nil)
@@ -140,7 +144,7 @@ func TestScheduler_EventEmission(t *testing.T) {
 		eventCount.Add(1)
 	}
 
-	content := []byte("config data")
+	content := []byte("system host testhost\n")
 	s := archive.NewScheduler(configs, "test.conf", makeReadConfig(content), eventFn)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
@@ -292,7 +296,7 @@ func TestSchedulerFailuresNameTheirDoctorCode(t *testing.T) {
 	t.Run("write", func(t *testing.T) {
 		capture := captureWarns(t)
 		configs := []archive.ArchiveConfig{{Name: "offsite", Location: "ftp://archive.example/ze", Timeout: 5 * time.Second, Trigger: archive.TriggerHourly}}
-		runBootOnce(configs, makeReadConfig([]byte("config data")))
+		runBootOnce(configs, makeReadConfig([]byte("system host testhost\n")))
 		requireScheduledFailure(t, capture,
 			"archive scheduler: the boot archive could not be written",
 			"offsite", "ze config archive offsite")
@@ -307,7 +311,7 @@ func TestSchedulerFailuresNameTheirDoctorCode(t *testing.T) {
 			sys := tree.GetOrCreateContainer("system")
 			sys.Set("host", host)
 			sys.Set("commit-revisions", "1")
-			return []byte("config data"), tree, nil
+			return []byte("system host testhost\n"), tree, nil
 		})
 		// A filesystem that refuses a name that is not valid UTF-8 (APFS) fails
 		// the write before the prune runs, and the write's failure is then the
@@ -328,4 +332,247 @@ func TestReadConfigFromPath_FileNotFound(t *testing.T) {
 	readFn := archive.ReadConfigFromPath(filepath.Join(t.TempDir(), "missing.conf"))
 	_, _, err := readFn()
 	assert.Error(t, err)
+}
+
+// TestArchiveContentAcrossTriggers_Scheduler verifies scheduled (boot and
+// hourly/daily) archives encode secrets once before dispatch, match file/POST/
+// event bytes, skip unchanged plaintext sources on-change, retry after a failed
+// delivery, keep successful delivery recorded when pruning fails, and support
+// immutable accepted snapshots.
+//
+// VALIDATES: AC-1 -- scheduled triggers never leak plaintext secrets, keep
+// file/POST/event payloads identical, track on-change by source digest after
+// delivery success, and retry failed deliveries on the next tick.
+// PREVENTS: Plaintext leakage on scheduled runs, false on-change drift from
+// fresh $9$ salts, and suppressed retries after transient upload failure.
+func TestArchiveContentAcrossTriggers_Scheduler(t *testing.T) {
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+
+	storedPass, err := secret.Encode("stored-sched-pass")
+	require.NoError(t, err)
+	const plainPass = "plaintext-sched-pass"
+
+	rawConfig := []byte(`system {
+	host sched-r1
+	archive plain-dst {
+		location "https://archive.example.com/plain"
+		username "ops"
+		password "` + plainPass + `"
+	}
+	archive enc-dst {
+		location "https://archive.example.com/enc"
+		username "ops"
+		password "` + storedPass + `"
+	}
+}
+`)
+	tree, err := config.NewParser(schema).Parse(string(rawConfig))
+	require.NoError(t, err)
+
+	t.Run("boot and hourly parity plus on-change skip for plaintext source", func(t *testing.T) {
+		destDir := t.TempDir()
+		var httpHits atomic.Int32
+		var mu sync.Mutex
+		var httpBodies [][]byte
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			httpHits.Add(1)
+			body, readErr := io.ReadAll(r.Body)
+			if readErr != nil {
+				t.Errorf("read HTTP body: %v", readErr)
+			}
+			mu.Lock()
+			httpBodies = append(httpBodies, body)
+			mu.Unlock()
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer srv.Close()
+
+		var eventMu sync.Mutex
+		var events [][]byte
+		eventFn := func(_, _ string, content []byte) {
+			eventMu.Lock()
+			events = append(events, append([]byte(nil), content...))
+			eventMu.Unlock()
+		}
+
+		configs := []archive.ArchiveConfig{
+			{Name: "local", Location: "file://" + destDir, Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerHourly, OnChange: true},
+			{Name: "http", Location: srv.URL + "/upload", Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerHourly, OnChange: true},
+		}
+
+		s := archive.NewScheduler(configs, "ze.conf", func() ([]byte, *config.Tree, error) {
+			return rawConfig, tree, nil
+		}, eventFn)
+
+		ctx := context.Background()
+		s.FireAllForTest(ctx)
+
+		fileBytes, readErr := os.ReadFile(filepath.Join(destDir, "local.conf"))
+		require.NoError(t, readErr)
+		require.Equal(t, int32(1), httpHits.Load())
+		require.Len(t, events, 2)
+
+		assert.Equal(t, fileBytes, httpBodies[0], "file and HTTP POST must match")
+		assert.Equal(t, fileBytes, events[0], "file event must match delivered bytes")
+		assert.Equal(t, httpBodies[0], events[1], "HTTP event must match delivered bytes")
+		assert.NotContains(t, string(fileBytes), plainPass)
+		assert.Contains(t, string(fileBytes), storedPass)
+
+		reparsed, parseErr := config.NewParser(schema).Parse(string(fileBytes))
+		require.NoError(t, parseErr)
+		extracted := archive.ExtractArchiveEntries(reparsed)
+		require.Len(t, extracted.Valid, 2)
+		assert.Equal(t, plainPass, extracted.Valid[0].Password)
+		assert.Equal(t, "stored-sched-pass", extracted.Valid[1].Password)
+
+		// Next hourly tick with identical plaintext source bytes MUST skip
+		// despite re-encoding plaintext producing a different $9$ salt.
+		s.FireByTriggerForTest(ctx, archive.TriggerHourly)
+		assert.Equal(t, int32(1), httpHits.Load(), "unchanged plaintext source must not re-upload on-change")
+		assert.Len(t, events, 2)
+	})
+
+	t.Run("failed delivery retries on next tick and emits no event on failure", func(t *testing.T) {
+		capture := captureWarns(t)
+		var failNext atomic.Bool
+		failNext.Store(true)
+		var httpHits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			httpHits.Add(1)
+			io.Copy(io.Discard, r.Body) //nolint:errcheck // drain body
+			if failNext.Load() {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer srv.Close()
+
+		var eventHits atomic.Int32
+		eventFn := func(_, _ string, _ []byte) { eventHits.Add(1) }
+
+		configs := []archive.ArchiveConfig{
+			{Name: "http", Location: srv.URL + "/upload", Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerHourly, OnChange: true},
+		}
+		s := archive.NewScheduler(configs, "ze.conf", func() ([]byte, *config.Tree, error) {
+			return rawConfig, tree, nil
+		}, eventFn)
+
+		ctx := context.Background()
+		s.FireAllForTest(ctx)
+		assert.Equal(t, int32(1), httpHits.Load())
+		assert.Zero(t, eventHits.Load(), "failed delivery must not emit archive event")
+		assert.Len(t, capture.logged(), 1)
+
+		// Server recovers; next tick with unchanged source MUST retry because
+		// boot failed and did not record the source digest.
+		failNext.Store(false)
+		s.FireByTriggerForTest(ctx, archive.TriggerHourly)
+		assert.Equal(t, int32(2), httpHits.Load(), "next tick must retry after failed delivery")
+		assert.Equal(t, int32(1), eventHits.Load())
+
+		// Subsequent tick with unchanged source MUST skip now that delivery succeeded.
+		s.FireByTriggerForTest(ctx, archive.TriggerHourly)
+		assert.Equal(t, int32(2), httpHits.Load(), "recorded success must suppress duplicate upload")
+	})
+
+	t.Run("pruning error keeps successful delivery recorded", func(t *testing.T) {
+		capture := captureWarns(t)
+		destDir := t.TempDir()
+		oldTS := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		for i, name := range []string{"local-20260101-000000.conf", "local-20260102-000000.conf"} {
+			p := filepath.Join(destDir, name)
+			require.NoError(t, os.WriteFile(p, []byte("old"), 0o600))
+			ts := oldTS.Add(time.Duration(i) * 24 * time.Hour)
+			require.NoError(t, os.Chtimes(p, ts, ts))
+		}
+
+		var eventHits atomic.Int32
+		configs := []archive.ArchiveConfig{
+			{Name: "local", Location: "file://" + destDir, Filename: "{archive}-{date}-{time}", Timeout: 5 * time.Second, Trigger: archive.TriggerHourly, OnChange: true},
+		}
+		s := archive.NewScheduler(configs, "ze.conf", func() ([]byte, *config.Tree, error) {
+			pruneTree := config.NewTree()
+			sys := pruneTree.GetOrCreateContainer("system")
+			sys.Set("host", "sched-r1")
+			sys.Set("commit-revisions", "1")
+			return rawConfig, pruneTree, nil
+		}, func(_, _ string, _ []byte) {
+			eventHits.Add(1)
+			// Remove directory after delivery succeeds so pruneAfterWrite fails
+			// deterministically under every UID (including root).
+			require.NoError(t, os.RemoveAll(destDir))
+		})
+
+		ctx := context.Background()
+		s.FireAllForTest(ctx)
+		require.NoError(t, os.MkdirAll(destDir, 0o700))
+		assert.Equal(t, int32(1), eventHits.Load(), "delivery succeeded before prune failed")
+		requireScheduledFailure(t, capture,
+			"archive scheduler: the boot archive was written, but older copies could not be removed",
+			"local", "ze config archive local")
+
+		// Unchanged source on next tick MUST NOT duplicate the delivery.
+		s.FireByTriggerForTest(ctx, archive.TriggerHourly)
+		assert.Equal(t, int32(1), eventHits.Load(), "prune failure must leave successful delivery recorded")
+	})
+
+	t.Run("prepare failure reports scheduled error with zero deliveries or events", func(t *testing.T) {
+		capture := captureWarns(t)
+		destDir := t.TempDir()
+		var eventHits atomic.Int32
+		configs := []archive.ArchiveConfig{
+			{Name: "local", Location: "file://" + destDir, Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerHourly},
+		}
+		s := archive.NewScheduler(configs, "ze.conf", makeReadConfig([]byte("invalid-root { broken")), func(_, _ string, _ []byte) {
+			eventHits.Add(1)
+		})
+
+		s.FireAllForTest(context.Background())
+		entries, readErr := os.ReadDir(destDir)
+		require.NoError(t, readErr)
+		assert.Empty(t, entries)
+		assert.Zero(t, eventHits.Load())
+		requireScheduledFailure(t, capture,
+			"archive scheduler: the config could not be prepared, so no scheduled archive was written",
+			"config", "ze config validate ze.conf")
+	})
+
+	t.Run("snapshot scheduler delivers immutable prepared bytes and skips unchanged", func(t *testing.T) {
+		prepared, prepErr := archive.PrepareTreeContent(tree, config.FormatHierarchical, nil)
+		require.NoError(t, prepErr)
+		assert.NotContains(t, string(prepared), plainPass)
+
+		var httpHits atomic.Int32
+		var gotBody []byte
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			httpHits.Add(1)
+			body, readErr := io.ReadAll(r.Body)
+			if readErr != nil {
+				t.Errorf("read body: %v", readErr)
+			}
+			gotBody = body
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer srv.Close()
+
+		var eventBody []byte
+		configs := []archive.ArchiveConfig{
+			{Name: "http", Location: srv.URL + "/upload", Filename: "{archive}", Timeout: 5 * time.Second, Trigger: archive.TriggerHourly, OnChange: true},
+		}
+		s := archive.NewSnapshotScheduler(configs, "ze.conf", prepared, tree, func(_, _ string, content []byte) {
+			eventBody = append([]byte(nil), content...)
+		})
+
+		ctx := context.Background()
+		s.FireAllForTest(ctx)
+		require.Equal(t, int32(1), httpHits.Load())
+		assert.Equal(t, prepared, gotBody)
+		assert.Equal(t, prepared, eventBody)
+
+		s.FireByTriggerForTest(ctx, archive.TriggerHourly)
+		assert.Equal(t, int32(1), httpHits.Load(), "snapshot on-change must skip unchanged snapshot")
+	})
 }

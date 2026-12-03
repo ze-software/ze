@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC7617-2-5",
+    "polarity": "positive",
+    "unit": "internal/component/config/rfc7617_archive_credentials_test.go::TestValidateArchiveUsername",
+    "unit-sha": "d0f97576a543ed5d",
+    "claim-sha": "cdc413d753a26c15",
+    "route": "mutant",
+    "producer": "internal/component/config/validators_archive.go::validateArchiveUsername",
+    "producer-sha": "d81b6f245b6ebd88",
+    "break": "line 298: \"strings.Cut(username, \\\":\\\"); hasColon\" -\u003e \"strings.Cut(username, \\\":\\\"); !hasColon\""
+  },
+  {
+    "rid": "RFC7617-2-5",
+    "polarity": "negative",
+    "unit": "internal/component/config/rfc7617_archive_credentials_test.go::TestValidateArchiveUsername",
+    "unit-sha": "d0f97576a543ed5d",
+    "claim-sha": "0001eb213095c8b9",
+    "route": "mutant",
+    "producer": "internal/component/config/validators_archive.go::validateArchiveUsername",
+    "producer-sha": "d81b6f245b6ebd88",
+    "break": "line 298: \"strings.Cut(username, \\\":\\\"); hasColon\" -\u003e \"strings.Cut(username, \\\":\\\"); false \u0026\u0026 hasColon\""
+  }
+]

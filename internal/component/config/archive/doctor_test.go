@@ -19,6 +19,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/redact"
 )
 
 // withDestinationProbe stands in the HTTP HEAD probe for one test and records
@@ -134,4 +135,129 @@ func TestArchiveDoctorCheckRegistered(t *testing.T) {
 	assert.NotNil(t, diagnostic.Lookup(codeArchiveUnreachable), "diagnostic code %q is not registered", codeArchiveUnreachable)
 	assert.NotNil(t, diagnostic.Lookup(codeArchiveRedirected), "diagnostic code %q is not registered", codeArchiveRedirected)
 	assert.Contains(t, found.Codes, codeArchiveRedirected, "the check must declare the redirect code it emits")
+}
+
+// TestDoctorArchiveDestinations_InvalidLocation verifies invalid archive
+// entries emit doctor-archive-invalid without being probed while valid HTTP(S)
+// siblings are still probed.
+//
+// VALIDATES: AC-3, AC-4 -- remote plain http://, URL userinfo, and malformed
+// timeout entries each emit doctor-archive-invalid with redacted cause and
+// zero probes for the invalid entry, while healthy siblings before and after
+// them are still probed.
+// PREVENTS: One invalid archive entry suppressing doctor reachability checks
+// for healthy sibling destinations or leaking credentials into findings.
+func TestDoctorArchiveDestinations_InvalidLocation(t *testing.T) {
+	t.Run("remote http alone runs zero probes", func(t *testing.T) {
+		asked := withDestinationProbe(t, nil)
+
+		diags := checkArchiveDestinations(diagnostic.DoctorCheckContext{
+			Tree: archiveTree("clear-remote", "http://archive.example.com/configs"),
+		})
+		require.Len(t, diags, 1)
+		assert.Equal(t, codeArchiveInvalid, diags[0].Code)
+		assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
+		assert.Contains(t, diags[0].Message, "clear-remote")
+		assert.Contains(t, diags[0].Message, "https://")
+		assert.Empty(t, *asked, "invalid destination must not be probed")
+	})
+
+	t.Run("invalid entry between valid siblings keeps probing siblings", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			location string
+			timeout  string
+			secret   string
+			wantText string
+		}{
+			{"userinfo location", "https://admin:s3cret99@archive.example.com/bad", "", "s3cret99", redact.Placeholder},
+			{"remote http location", "http://archive.example.com/bad", "", "", "https://"},
+			{"malformed timeout", "https://archive.example.com/bad-timeout", "5 minutes", "", "5 minutes"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				asked := withDestinationProbe(t, nil)
+
+				tree := config.NewTree()
+				sys := tree.GetOrCreateContainer("system")
+
+				first := config.NewTree()
+				first.Set("location", "https://first.example.invalid/configs")
+				sys.AddListEntry("archive", "first-valid", first)
+
+				broken := config.NewTree()
+				broken.Set("location", tc.location)
+				if tc.timeout != "" {
+					broken.Set("timeout", tc.timeout)
+				}
+				sys.AddListEntry("archive", "middle-broken", broken)
+
+				second := config.NewTree()
+				second.Set("location", "https://second.example.invalid/configs")
+				sys.AddListEntry("archive", "second-valid", second)
+
+				diags := checkArchiveDestinations(diagnostic.DoctorCheckContext{Tree: tree})
+				require.Len(t, diags, 1)
+				assert.Equal(t, codeArchiveInvalid, diags[0].Code)
+				assert.Contains(t, diags[0].Message, "middle-broken")
+				assert.Contains(t, diags[0].Message, tc.wantText)
+				if tc.secret != "" {
+					assert.NotContains(t, diags[0].Message, tc.secret)
+				}
+				assert.Equal(t, []string{
+					"https://first.example.invalid/configs",
+					"https://second.example.invalid/configs",
+				}, *asked, "both valid siblings must be probed and the invalid entry skipped")
+			})
+		}
+	})
+}
+
+// TestArchiveRedirectTargetRedacted verifies doctor redirect findings and fixes
+// strip both password and bare-token userinfo from server-supplied redirect
+// targets.
+//
+// VALIDATES: core redact.URL removes all userinfo from redirect Location
+// headers before doctor constructs its message or fix command.
+// PREVENTS: Redirect Location credentials leaking into doctor findings or fixes.
+func TestArchiveRedirectTargetRedacted(t *testing.T) {
+	tests := []struct {
+		name     string
+		location string
+		leaks    []string
+	}{
+		{"user and password", "https://alice:topsecret@target.example.com/configs", []string{"alice", "topsecret"}},
+		{"bare secret", "https://baresecret@target.example.com/configs", []string{"baresecret"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var sawAuth atomic.Bool
+			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "" {
+					sawAuth.Store(true)
+				}
+				w.Header().Set("Location", tt.location)
+				w.WriteHeader(http.StatusPermanentRedirect)
+			}))
+			defer origin.Close()
+
+			tree := archiveTree("remote-backup", origin.URL+"/configs")
+			tree.GetContainer("system").GetList("archive")["remote-backup"].Set("username", "ops")
+			tree.GetContainer("system").GetList("archive")["remote-backup"].Set("password", "localpass")
+
+			diags := checkArchiveDestinations(diagnostic.DoctorCheckContext{Tree: tree})
+			require.Len(t, diags, 1)
+			assert.Equal(t, codeArchiveRedirected, diags[0].Code)
+			assert.False(t, sawAuth.Load(), "passive HEAD probe must omit Authorization")
+
+			wantRedacted := "https://" + redact.Placeholder + "@target.example.com/configs"
+			assert.Contains(t, diags[0].Message, wantRedacted)
+			assert.Equal(t, "set system archive remote-backup location "+wantRedacted, diags[0].Fix)
+			for _, leak := range tt.leaks {
+				assert.NotContains(t, diags[0].Message, leak)
+				assert.NotContains(t, diags[0].Fix, leak)
+				assert.NotContains(t, diags[0].Path, leak)
+			}
+		})
+	}
 }

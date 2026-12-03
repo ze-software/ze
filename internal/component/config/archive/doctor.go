@@ -20,6 +20,8 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/redact"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -32,14 +34,16 @@ const codeArchiveUnreachable = "doctor-archive-unreachable"
 // probe with a redirect. ToHTTP follows none, so every upload to it fails.
 const codeArchiveRedirected = "doctor-archive-redirected"
 
-// codeArchiveInvalid names an archive entry ExtractConfigs refuses, which a
-// validated config cannot hold. The check reports it rather than probing
-// nothing in silence.
+// codeArchiveInvalid names an archive entry ExtractArchiveEntries refuses, which
+// a validated config cannot hold. The check reports each invalid entry without
+// probing it and continues probing valid siblings.
 const codeArchiveInvalid = "doctor-archive-invalid"
 
 // archiveProbeTimeout bounds one destination probe. DoctorProbeTimeout can
 // only shorten it.
 const archiveProbeTimeout = 5 * time.Second
+
+const archiveDiagPrefix = "archive "
 
 // archiveHTTPHead is the probe checkArchiveDestinations runs. It is a variable
 // so a test can stand in an unreachable destination; nothing else assigns it.
@@ -57,11 +61,11 @@ func probeArchiveDestination(location string, timeout time.Duration) error {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, location, http.NoBody)
 	if err != nil {
-		return err
+		return redact.URLError(err)
 	}
 	resp, err := archiveClient.Do(req)
 	if err != nil {
-		return err
+		return redact.URLError(err)
 	}
 	resp.Body.Close() //nolint:errcheck // a HEAD answer has no body to lose
 	if redirect, ok := redirectOf(resp); ok {
@@ -111,18 +115,24 @@ func checkArchiveDestinations(ctx diagnostic.DoctorCheckContext) []diagnostic.Di
 		return nil
 	}
 
-	configs, err := ExtractConfigs(tree)
-	if err != nil {
-		var tb textbuf.Buffer
-		return []diagnostic.Diagnostic{{
-			Code:     codeArchiveInvalid,
-			Severity: diagnostic.SeverityWarning,
-			Message:  tb.Err(err).Str("; run `ze config validate` on the config and correct the entry it names").String(),
-		}}
-	}
+	entries := ExtractArchiveEntries(tree)
 
 	var diags []diagnostic.Diagnostic
-	for _, ac := range configs {
+	for _, inv := range entries.Invalid {
+		var tb textbuf.Buffer
+		fix := "ze config validate"
+		if opErr, ok := errors.AsType[*opererr.Error](inv.Cause); ok && opErr.Fix() != "" {
+			fix = opErr.Fix()
+		}
+		diags = append(diags, diagnostic.Diagnostic{
+			Code:     codeArchiveInvalid,
+			Severity: diagnostic.SeverityWarning,
+			Message:  tb.Str(archiveDiagPrefix).Str(inv.Name).Str(": ").Err(inv.Cause).Str("; run `ze config validate` on the config and correct the entry it names").String(),
+			Fix:      fix,
+		})
+	}
+
+	for _, ac := range entries.Valid {
 		if ac.Location == "" {
 			continue
 		}
@@ -138,7 +148,7 @@ func checkArchiveDestinations(ctx diagnostic.DoctorCheckContext) []diagnostic.Di
 			diags = append(diags, diagnostic.Diagnostic{
 				Code:     codeArchiveRedirected,
 				Severity: diagnostic.SeverityWarning,
-				Message: tb.Str("archive ").Str(ac.Name).Str(": location ").Str(RedactURL(ac.Location)).Str(" ").Err(err).
+				Message: tb.Str(archiveDiagPrefix).Str(ac.Name).Str(": location ").Str(RedactURL(ac.Location)).Str(" ").Err(err).
 					Str("; Ze follows no redirect when it uploads the config, because the upload carries its reversible $9$ secrets, so every upload to this location fails").String(),
 				Path: RedactURL(ac.Location),
 				Fix:  "set system archive " + ac.Name + " location " + redirected.redirect.target,
@@ -149,8 +159,9 @@ func checkArchiveDestinations(ctx diagnostic.DoctorCheckContext) []diagnostic.Di
 		diags = append(diags, diagnostic.Diagnostic{
 			Code:     codeArchiveUnreachable,
 			Severity: diagnostic.SeverityWarning,
-			Message:  tb.Str("archive ").Str(ac.Name).Str(": location unreachable: ").Err(err).String(),
+			Message:  tb.Str(archiveDiagPrefix).Str(ac.Name).Str(": location unreachable: ").Err(err).String(),
 			Path:     RedactURL(ac.Location),
+			Fix:      archiveFix(ac.Name),
 		})
 	}
 	return diags

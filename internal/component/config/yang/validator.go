@@ -887,6 +887,7 @@ func (v *Validator) applyCustomValidators(path string, child Cursor, value any, 
 		return
 	}
 	var lastErr error
+	var lastRedactsSecret bool
 	for _, validatorName := range names {
 		cv := v.registry.Get(validatorName)
 		if cv == nil {
@@ -902,17 +903,36 @@ func (v *Validator) applyCustomValidators(path string, child Cursor, value any, 
 		cvErr := cv.ValidateFn(path, value)
 		if cvErr == nil {
 			lastErr = nil
+			lastRedactsSecret = false
 			break
 		}
 		lastErr = cvErr
+		lastRedactsSecret = cv.RedactsSecret
 	}
 	if lastErr != nil {
+		msg := lastErr.Error()
 		*errs = append(*errs, ValidationError{
-			Path:    path,
-			Type:    ErrTypeType,
-			Message: lastErr.Error(),
+			Path:           path,
+			Type:           ErrTypeType,
+			Message:        msg,
+			secretRedacted: customValidatorRedactsSecret(lastRedactsSecret, value, msg),
 		})
 	}
+}
+
+// customValidatorRedactsSecret reports whether a custom validator's error text
+// may be shown on a ze:sensitive leaf. The validator must opt in through
+// RedactsSecret, and a non-empty string input must not appear verbatim in msg.
+func customValidatorRedactsSecret(declared bool, value any, msg string) bool {
+	if !declared {
+		return false
+	}
+	if str, ok := value.(string); ok {
+		if str != "" {
+			return !strings.Contains(msg, str)
+		}
+	}
+	return true
 }
 
 // leafListItems flattens the shapes a leaf-list takes in the config tree map

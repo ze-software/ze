@@ -1121,16 +1121,20 @@ leaf name {
 }
 ```
 
-In Go, each validator registers a `CustomValidator` with three functions. They
-are independent, and a validator carries any subset of them:
+In Go, each validator registers a `CustomValidator` with three functions and an
+optional secret-redaction declaration. The functions are independent, and a
+validator carries any subset of them:
 
-| Function | Purpose |
-|----------|---------|
+| Field | Purpose |
+|-------|---------|
 | `ValidateFn(path, value) error` | Validates a value at parse/commit time |
 | `CompleteFn() []string` | Returns valid values for CLI completion (optional) |
 | `DescribeFn(value) string` | Says what one offered value means, for the dropdown (optional) |
+| `RedactsSecret bool` | Declares that `ValidateFn`'s refusal messages withhold or redact the input value, so `SectionValidationError.Message` keeps them on a `ze:sensitive` leaf instead of collapsing to `type validation failed (sensitive value redacted)`. Defaults to `false` (fail-closed); `applyCustomValidators` still falls back to redaction if a non-empty string input appears verbatim in the error text |
 
 <!-- source: internal/component/config/yang/validator_registry.go -- CustomValidator, ValidatorRegistry -->
+<!-- source: internal/component/config/yang/validator_error.go -- ValidationError.SecretRedacted -->
+<!-- source: internal/component/config/validate_sections.go -- SectionValidationError.Message -->
 
 ### Completion-Only Validators
 

@@ -66,6 +66,11 @@ type ValidationError struct {
 	// for a kind that holds no operator error. Immutable once set: WithFix
 	// and WithPath answer a copy with new facts.
 	facts *refusalFacts
+
+	// secretRedacted reports whether the custom validator that produced this
+	// ErrTypeType refusal declared RedactsSecret and passed the
+	// non-disclosure guard in applyCustomValidators.
+	secretRedacted bool
 }
 
 func (e *ValidationError) Error() string {
@@ -86,4 +91,12 @@ func (e *ValidationError) Unwrap() error {
 		return nil
 	}
 	return e.facts.refusal
+}
+
+// SecretRedacted reports whether the custom validator that produced this error
+// declared RedactsSecret and withheld the input value, so sensitive-leaf
+// rendering may preserve Message instead of collapsing to the generic redacted
+// text.
+func (e *ValidationError) SecretRedacted() bool {
+	return e.secretRedacted
 }

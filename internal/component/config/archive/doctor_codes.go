@@ -27,7 +27,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeArchiveInvalid,
 		Title:       "Archive entry invalid",
-		Description: "A system archive entry holds a value the uploader cannot use, such as a timeout that is not a positive Go duration, so no destination of the config was probed. Correct the entry the message names; `ze config validate` reports the same refusal.",
+		Description: "A system archive entry holds a value the uploader cannot use, such as a remote plain http:// location, URL userinfo, invalid credentials, or a timeout that is not a positive Go duration, so that destination was not probed while valid siblings were still checked. Correct the entry the message names; `ze config validate` reports the same refusal.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-archive-invalid"},
 	},
 	{
