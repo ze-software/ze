@@ -266,7 +266,7 @@ separate feature. It needs its own spec before it can be an obligation.
 | `plan/post-release/features/spec-bcp194-2-role-policy.md` | role-derived policy | P4, P5, P6, P9 |
 | spec-bcp194-3-session, closed (`plan/learned/041-bcp194-session-protection.md`) | RFC 7454 §4 and §5 | S1, S2 |
 | `plan/post-release/features/spec-bcp194-4-prefix.md` | RFC 7454 §6.1 and §8 | P1, P2, P3, P8 |
-| `plan/proposals/spec-bcp194-5-damping.md` | RFC 7454 §7 | P7 |
+| spec-bcp194-5-damping (CLOSED 2026-12-03, declined: Ze excludes BGP route-flap dampening including opt-in; see `docs/architecture/bgp/interface-event-reactions.md`) | RFC 7454 §7 | P7 |
 | spec-bcp194-6-blackhole (CLOSED 2026-08-13) | RFC 7999 §3.3 and §4 | B2, delivered. RFC 7999 is enrolled and every MUST-level row carries both polarities: `rfc/short/rfc7999.md`, `rfc/enrolled.txt` |
 | spec-bcp194-7-transit-asn (CLOSED 2026-09-03) | RFC 7454 §9's named-ASN filter, both directions | P10, delivered. The filter type is `reject-asn`, the plugin is `bgp-filter-path-asn`, and the design is `docs/architecture/bgp/filter-path-asn.md`. A peer with a declared RFC 9234 role must name such a filter in each chain the role binds, or name one prefixed with `inactive:` |
 
@@ -443,7 +443,7 @@ is listed there.
 
 - `rfc/not-enrolled.txt` - the two disposition rows, applied by child 1
 - `docs/features/rfc-status.md` - the RFC 7947 conditional note, applied by child 1
-- spec-bcp194-1-communities, closed (`plan/learned/039-bcp194-communities.md`) through `plan/proposals/spec-bcp194-5-damping.md` -
+- spec-bcp194-1-communities, closed (`plan/learned/039-bcp194-communities.md`) through spec-bcp194-5-damping (closed, declined) -
   status transitions as each child starts
 
 ### Files to Create

@@ -16,7 +16,7 @@ claim is made.
 
 | RIPE-378 section | Recommendation | Ze status | Mechanism and default |
 |------------------|----------------|-----------|-----------------------|
-| §4.0 Recommendation | Do not apply BGP route-flap dampening (RFC 2439) in ISP networks; obsoletes RIPE-178, RIPE-210, RIPE-229 | Followed | Ze excludes BGP route-flap dampening, including opt-in support (`docs/architecture/bgp/interface-event-reactions.md`, `plan/proposals/spec-bcp194-5-damping.md`). No route-flap dampening code exists in Ze's BGP engine. |
+| §4.0 Recommendation | Do not apply BGP route-flap dampening (RFC 2439) in ISP networks; obsoletes RIPE-178, RIPE-210, RIPE-229 | Followed | Ze excludes BGP route-flap dampening, including opt-in support (`docs/architecture/bgp/interface-event-reactions.md`, `spec-bcp194-5-damping`). No route-flap dampening code exists in Ze's BGP engine. |
 | §5.0 Conclusion | Encourage viewing prefix flap statistics without applying flap damping | Open gap (no owning spec) | Ze tracks per-peer session flap counts (`sessionHealth.FlapCount`, `doctor-bgp-session-flap`), not per-prefix route flap counts. |
 <!-- source: internal/component/bgp/reactor/session_health.go -- sessionHealth.FlapCount, sessionHealth.onStateChange -->
 
