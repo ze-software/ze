@@ -1,0 +1,431 @@
+# QUESTION: Does a committed per-peer egress community edit and export prefix-list tighten re-advertise and withdraw an already-advertised route on an RS peer without touching an unaffected peer or restarting sessions?
+# A unit test cannot decide live SIGHUP config-committed delivery across bgp-filter-community, bgp-adj-rib-in, bgp-rs, and real BGP TCP frames on three peers.
+#
+# Test: on a route-server setup (bgp-adj-rib-in, bgp-rs, bgp-filter-community),
+#       a committed reload that edits peer B's egress community tag re-advertises
+#       the already-advertised route 10.0.0.0/24 with the new community while
+#       unaffected peer C receives zero extra UPDATEs, and a second committed
+#       reload that tightens peer B's export filter to reject 10.0.0.0/24
+#       withdraws it from peer B with zero new UPDATE from source A and zero
+#       session restarts.
+# Topology (bgp-rs, ze AS 65000):
+#   - A 127.0.0.1 AS 65001 sources U1 (10.0.0.0/24) ONCE at session up.
+#   - B 127.0.0.2 AS 65002 tags egress with TAG1 (65000:1), then TAG2 (65000:2),
+#     then adds DENY-10-MATCH rejecting 10.0.0.0/24.
+#   - C 127.0.0.3 AS 65003 tags egress with TAGC (65000:99) throughout and is
+#     unaffected by both reloads.
+# Stages (ordered by reload/live-stages; zero arbitrary sleeps):
+# 1. A sends U1 (10.0.0.0/24) once. B receives EOR + U1 (65000:1); C receives
+#    EOR + U1 (65000:99). Both write their initial markers; C has updates-sent=2.
+# 2. Reload config2.conf: ONLY peer-b's egress community tag changes from TAG1
+#    to TAG2 (TAG1/TAG2/TAGC definitions stay unchanged, so bgp-filter-community
+#    emits a peer-scoped commit notice for peer-b). Without any new UPDATE from
+#    A, B receives re-advertised 10.0.0.0/24 with 65000:2 (FDE80002), while C
+#    stays at updates-sent=2.
+# 3. Reload config3.conf: peer-b's export chain adds DENY-10-MATCH rejecting
+#    10.0.0.0/24. Without any new UPDATE from A, B receives a withdrawal of
+#    10.0.0.0/24, C stays at updates-sent=2, A stays at updates-received=1, and
+#    both B and C stay at connections-established=1 / connections-dropped=0.
+# 4. Stages sends a final fence route 10.0.2.0/24 to C: C receives it as seq=2
+#    immediately after seq=1, proving zero unannounced extra UPDATEs arrived on
+#    C's TCP stream during either reload.
+#
+# VALIDATES: spec-bgp-export-policy-reload-readvertise AC-1, AC-6.
+# PREVENTS: export filter reloads that only affect future UPDATEs (leaving old
+#           routes stale or un-withdrawn), and unscoped re-advertisement that
+#           floods unaffected peers on per-peer community edits.
+#
+# U1: ORIGIN IGP, AS_PATH [65001], NEXT_HOP 1.1.1.1, NLRI 10.0.0.0/24
+option=timeout:value=60s
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=50s
+option=linger:value=true
+option=asn:value=65001
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+stdin=destb:terminator=EOF_DESTB
+option=tcp_connections:value=1
+option=timeout:value=50s
+option=linger:value=true
+option=asn:value=65002
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:announced=180A0000:attribute=8,FDE80001
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=b-initial
+expect=bgp:conn=1:seq=2:announced=180A0000:attribute=8,FDE80002
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=b-retagged
+expect=bgp:conn=1:seq=3:withdrawn=180A0000
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=b-withdrawn
+EOF_DESTB
+
+stdin=destc:terminator=EOF_DESTC
+option=tcp_connections:value=1
+option=timeout:value=50s
+option=linger:value=true
+option=asn:value=65003
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:announced=180A0000:attribute=8,FDE80063
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=c-initial
+expect=bgp:conn=1:seq=2:announced=180A0002
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=c-fence
+reject=bgp:conn=1:pattern=FDE80002
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0000
+EOF_DESTC
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+await-file b-initial
+await-file c-initial
+has show bgp peer 127.0.0.3 detail => "updates-sent":2,
+reload config2.conf
+await-file b-retagged
+has show bgp peer 127.0.0.3 detail => "updates-sent":2,
+reload config3.conf
+await-file b-withdrawn
+has show bgp peer 127.0.0.3 detail => "updates-sent":2,
+has show bgp peer 127.0.0.1 detail => "updates-received":1,
+has show bgp peer 127.0.0.2 detail => "connections-established":1,
+has show bgp peer 127.0.0.2 detail => "connections-dropped":0,
+has show bgp peer 127.0.0.3 detail => "connections-established":1,
+has show bgp peer 127.0.0.3 detail => "connections-dropped":0,
+route 127.0.0.3 update text nhop 10.0.0.1 nlri add 10.0.2.0/24
+await-file c-fence
+say EXPORT-RELOAD-READVERTISE: B re-advertised and withdrew without new source UPDATE; C stayed silent
+EOF_SCRIPT
+
+# Startup: peer-b tags TAG1 (65000:1), peer-c tags TAGC (65000:99).
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+	endpoint rs {
+		internal bgp-rs;
+	}
+	endpoint stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { filters [ bgp-filter-community:egress ]; final accept; }
+	}
+	community {
+		standard TAG1 {
+			value [ 65000:1 ]
+		}
+		standard TAG2 {
+			value [ 65000:2 ]
+		}
+		standard TAGC {
+			value [ 65000:99 ]
+		}
+	}
+	peer peer-a {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			rs-client true;
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+	}
+	peer peer-b {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.2; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true;
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		filter {
+			export {
+				filters [ next-hop:unchanged ]
+				final accept
+			}
+			egress {
+				community {
+					tag [ TAG1 ]
+				}
+			}
+		}
+	}
+	peer peer-c {
+		connection {
+			remote { ip 127.0.0.3; }
+			local { ip 127.0.0.3; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65003; }
+			rs-client true;
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		filter {
+			export {
+				filters [ next-hop:unchanged ]
+				final accept
+			}
+			egress {
+				community {
+					tag [ TAGC ]
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+# Reload 1: ONLY peer-b's egress tag changes (TAG1 -> TAG2).
+tmpfs=config2.conf:terminator=EOF_CONF2
+bus {
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+	endpoint rs {
+		internal bgp-rs;
+	}
+	endpoint stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { filters [ bgp-filter-community:egress ]; final accept; }
+	}
+	community {
+		standard TAG1 {
+			value [ 65000:1 ]
+		}
+		standard TAG2 {
+			value [ 65000:2 ]
+		}
+		standard TAGC {
+			value [ 65000:99 ]
+		}
+	}
+	peer peer-a {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			rs-client true;
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+	}
+	peer peer-b {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.2; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true;
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		filter {
+			export {
+				filters [ next-hop:unchanged ]
+				final accept
+			}
+			egress {
+				community {
+					tag [ TAG2 ]
+				}
+			}
+		}
+	}
+	peer peer-c {
+		connection {
+			remote { ip 127.0.0.3; }
+			local { ip 127.0.0.3; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65003; }
+			rs-client true;
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		filter {
+			export {
+				filters [ next-hop:unchanged ]
+				final accept
+			}
+			egress {
+				community {
+					tag [ TAGC ]
+				}
+			}
+		}
+	}
+}
+EOF_CONF2
+
+# Reload 2: peer-b's export filter tightens to reject 10.0.0.0/24; peer-c is unchanged.
+tmpfs=config3.conf:terminator=EOF_CONF3
+bus {
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+	endpoint rs {
+		internal bgp-rs;
+	}
+	endpoint stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	prefix-list DENY-10 {
+		entry 10.0.0.0/24 {
+			action reject;
+		}
+	}
+	match DENY-10-MATCH {
+		prefix-list DENY-10;
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { filters [ bgp-filter-community:egress ]; final accept; }
+	}
+	community {
+		standard TAG1 {
+			value [ 65000:1 ]
+		}
+		standard TAG2 {
+			value [ 65000:2 ]
+		}
+		standard TAGC {
+			value [ 65000:99 ]
+		}
+	}
+	peer peer-a {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			rs-client true;
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+	}
+	peer peer-b {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.2; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			rs-client true;
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		filter {
+			export {
+				filters [ DENY-10-MATCH next-hop:unchanged ]
+				final accept
+			}
+			egress {
+				community {
+					tag [ TAG2 ]
+				}
+			}
+		}
+	}
+	peer peer-c {
+		connection {
+			remote { ip 127.0.0.3; }
+			local { ip 127.0.0.3; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65003; }
+			rs-client true;
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		filter {
+			export {
+				filters [ next-hop:unchanged ]
+				final accept
+			}
+			egress {
+				community {
+					tag [ TAGC ]
+				}
+			}
+		}
+	}
+}
+EOF_CONF3
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=destb
+cmd=background:seq=3:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=destc
+cmd=foreground:seq=4:exec=ze --plugin ze.bgp-filter-community -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=EXPORT-RELOAD-READVERTISE: B re-advertised and withdrew without new source UPDATE; C stayed silent
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+reject=stderr:pattern=policy filter failed
+reject=stderr:pattern=peer restart required

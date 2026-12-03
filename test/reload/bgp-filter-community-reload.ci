@@ -9,12 +9,12 @@
 # Stages (the live-stages fixture orders them, the reload waits until processed):
 # 1. A sends U1 (10.0.0.0/24). B receives it with COMMUNITY 65000:1 (FDE80001).
 # 2. reload config2: TAG's value becomes 65000:2. Nothing else changes: B's
-#    egress block still names TAG.
-# 3. route to A fences A's next UPDATE behind the processed reload; A sends U2
-#    (10.0.1.0/24). B receives it with 65000:2 (FDE80002), which it can only do
-#    when the plugin installed the edited definition at config-apply.
-# Not claimed: whether U1 is re-sent to B with the new tag
-# (spec-bgp-export-policy-reload-readvertise owns that).
+#    egress block still names TAG. Under spec-bgp-export-policy-reload-readvertise
+#    (AC-1), committing the community edit re-advertises U1 (10.0.0.0/24) to B
+#    with 65000:2 (FDE80002) without any new UPDATE from A.
+# 3. route to A fences A's next UPDATE behind B's receipt of re-advertised U1;
+#    A sends U2 (10.0.1.0/24). B receives it with 65000:2 (FDE80002), confirming
+#    later UPDATEs also carry the edited definition.
 #
 # VALIDATES: spec-plugin-reload-applies-or-refuses AC-1 for bgp-filter-community
 #            (user story 2).
@@ -55,8 +55,10 @@ option=asn:value=65002
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 expect=bgp:conn=1:seq=1:announced=180A0000:attribute=8,FDE80001
 action=rewrite:conn=1:seq=1:source=marker.txt:dest=b-first
-expect=bgp:conn=1:seq=2:announced=180A0001:attribute=8,FDE80002
-action=rewrite:conn=1:seq=2:source=marker.txt:dest=b-second
+expect=bgp:conn=1:seq=2:announced=180A0000:attribute=8,FDE80002
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=b-readvertised
+expect=bgp:conn=1:seq=3:announced=180A0001:attribute=8,FDE80002
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=b-second
 EOF_DESTB
 
 tmpfs=marker.txt:terminator=EOF_MARKER
@@ -66,6 +68,7 @@ EOF_MARKER
 tmpfs=stages.script:terminator=EOF_SCRIPT
 await-file b-first
 reload config2.conf
+await-file b-readvertised
 route 127.0.0.1 update text nhop 10.0.0.1 nlri add 192.168.1.0/24
 await-file b-second
 say COMMUNITY-RELOAD: the UPDATE after the reload carries the edited tag

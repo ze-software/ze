@@ -1,0 +1,384 @@
+# QUESTION: Does a committed export modify edit and export prefix-list tighten reconcile both learned selected routes and configured static routes on an ordinary bgp-rib peer without a new source UPDATE or session restart?
+# A unit test cannot decide live SIGHUP commit delivery across bgp-filter-modify, bgp-rib selectedDispatch, configured static reconciliation, and real BGP TCP frames.
+#
+# Test: on an ordinary selected bgp-rib setup where peer B holds both a learned
+#       route from peer A (10.0.0.0/24) and a peer-configured static route
+#       (10.99.0.0/24), a committed reload that edits export modify (MED 100 ->
+#       200, community 65000:1 -> 65000:2) re-advertises both routes with the
+#       new attributes without any new UPDATE from A, and a second committed
+#       reload that tightens the export prefix-list to reject 10.0.0.0/24
+#       withdraws 10.0.0.0/24 while leaving 10.99.0.0/24 intact and keeping the
+#       BGP session continuously up.
+# Topology (ordinary selected bgp-rib, ze AS 65000):
+#   - A 127.0.0.1 AS 65001 announces U1 (10.0.0.0/24, NEXT_HOP 1.1.1.1) ONCE at
+#     session up.
+#   - B 127.0.0.2 AS 65002 receives both learned 10.0.0.0/24 (from bgp-rib) and
+#     peer-configured static 10.99.0.0/24 through export chain
+#     [ EXPORT-PREFIX modify:EXPORT-ATTRS next-hop:self ].
+# Stages (ordered by reload/live-stages; zero arbitrary sleeps):
+# 1. A sends U1 (10.0.0.0/24) once. B receives EOR, learned 10.0.0.0/24 with
+#    MED 100 (00000064), and static 10.99.0.0/24 with MED 100 (00000064).
+# 2. Reload config2.conf: ONLY modify EXPORT-ATTRS changes (med 100 -> 200,
+#    community-add 65000:1 -> 65000:2). Without any new UPDATE from A, B
+#    receives replacement UPDATEs for BOTH 10.0.0.0/24 and 10.99.0.0/24 with
+#    MED 200 (000000C8).
+# 3. Reload config3.conf: ONLY prefix-list EXPORT-ALLOW tightens to reject
+#    10.0.0.0/24 while continuing to accept 10.99.0.0/24 with unchanged
+#    attributes. Without any new UPDATE from A, B receives a withdrawal for
+#    10.0.0.0/24 while 10.99.0.0/24 is neither withdrawn nor re-sent, 10.0.0.0/24
+#    stays selected in Ze's Loc-RIB, A stays at updates-received=1, and B stays
+#    at connections-established=1 / connections-dropped=0.
+#
+# VALIDATES: spec-bgp-export-policy-reload-readvertise AC-2, AC-3.
+# PREVENTS: export policy reloads leaving ordinary selected bgp-rib routes or
+#           peer-configured static routes stale on the wire, or failing to
+#           withdraw newly denied routes.
+#
+# U1: ORIGIN IGP, AS_PATH [65001], NEXT_HOP 1.1.1.1, NLRI 10.0.0.0/24
+option=timeout:value=60s
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=50s
+option=linger:value=true
+option=asn:value=65001
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE940030401010101180A0000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+stdin=destb:terminator=EOF_DESTB
+option=tcp_connections:value=1
+option=timeout:value=50s
+option=linger:value=true
+option=asn:value=65002
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:announced=180A0000:attribute=4,00000064
+expect=bgp:conn=1:seq=1:announced=180A6300:attribute=4,00000064
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=b-initial
+expect=bgp:conn=1:seq=2:announced=180A0000:attribute=4,000000C8
+expect=bgp:conn=1:seq=2:announced=180A6300:attribute=4,000000C8
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=b-modified
+expect=bgp:conn=1:seq=3:withdrawn=180A0000
+action=rewrite:conn=1:seq=3:source=marker.txt:dest=b-withdrawn
+reject=bgp:conn=1:scope=withdrawn:pattern=180A6300
+EOF_DESTB
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+marker
+EOF_MARKER
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+cover 1.1.1.1
+await-file b-initial
+reload config2.conf
+await-file b-modified
+reload config3.conf
+await-file b-withdrawn
+has show bgp rib best => 10.0.0.0/24
+has show bgp peer 127.0.0.1 detail => "updates-received":1,
+has show bgp peer 127.0.0.2 detail => "connections-established":1,
+has show bgp peer 127.0.0.2 detail => "connections-dropped":0,
+say RIB-EXPORT-RELOAD-READVERTISE: learned and static routes re-advertised and newly denied prefix withdrew without session reset
+EOF_SCRIPT
+
+# Startup: EXPORT-ALLOW permits both 10.0.0.0/24 and 10.99.0.0/24; EXPORT-ATTRS sets MED 100 and 65000:1.
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint rib {
+		internal bgp-rib;
+		send {
+			message bgp:update {
+				to [ /bgp/peer/peer-b ];
+			}
+		}
+	}
+	endpoint bgp-filter-modify {
+		internal bgp-filter-modify;
+	}
+	endpoint sysrib {
+		internal rib;
+	}
+	endpoint stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	prefix-list EXPORT-ALLOW {
+		entry 10.0.0.0/24 {
+			action accept;
+		}
+		entry 10.99.0.0/24 {
+			action accept;
+		}
+	}
+	match EXPORT-PREFIX {
+		prefix-list EXPORT-ALLOW;
+	}
+	modify EXPORT-ATTRS {
+		set {
+			med 100;
+			community-add [ 65000:1 ];
+		}
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer-a {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peer-b {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.5; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			export {
+				filters [ EXPORT-PREFIX modify:EXPORT-ATTRS next-hop:self ]
+				final accept
+			}
+		}
+		update {
+			attribute {
+				origin igp;
+				next-hop 127.0.0.5;
+			}
+			nlri {
+				ipv4/unicast add 10.99.0.0/24;
+			}
+		}
+	}
+}
+EOF_CONF
+
+# Reload 1: ONLY modify EXPORT-ATTRS changes (med 100 -> 200, 65000:1 -> 65000:2).
+tmpfs=config2.conf:terminator=EOF_CONF2
+bus {
+	endpoint rib {
+		internal bgp-rib;
+		send {
+			message bgp:update {
+				to [ /bgp/peer/peer-b ];
+			}
+		}
+	}
+	endpoint bgp-filter-modify {
+		internal bgp-filter-modify;
+	}
+	endpoint sysrib {
+		internal rib;
+	}
+	endpoint stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	prefix-list EXPORT-ALLOW {
+		entry 10.0.0.0/24 {
+			action accept;
+		}
+		entry 10.99.0.0/24 {
+			action accept;
+		}
+	}
+	match EXPORT-PREFIX {
+		prefix-list EXPORT-ALLOW;
+	}
+	modify EXPORT-ATTRS {
+		set {
+			med 200;
+			community-add [ 65000:2 ];
+		}
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer-a {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peer-b {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.5; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			export {
+				filters [ EXPORT-PREFIX modify:EXPORT-ATTRS next-hop:self ]
+				final accept
+			}
+		}
+		update {
+			attribute {
+				origin igp;
+				next-hop 127.0.0.5;
+			}
+			nlri {
+				ipv4/unicast add 10.99.0.0/24;
+			}
+		}
+	}
+}
+EOF_CONF2
+
+# Reload 2: ONLY prefix-list EXPORT-ALLOW tightens to reject 10.0.0.0/24 while keeping 10.99.0.0/24 permitted.
+tmpfs=config3.conf:terminator=EOF_CONF3
+bus {
+	endpoint rib {
+		internal bgp-rib;
+		send {
+			message bgp:update {
+				to [ /bgp/peer/peer-b ];
+			}
+		}
+	}
+	endpoint bgp-filter-modify {
+		internal bgp-filter-modify;
+	}
+	endpoint sysrib {
+		internal rib;
+	}
+	endpoint stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+}
+policy {
+	prefix-list EXPORT-ALLOW {
+		entry 10.0.0.0/24 {
+			action reject;
+		}
+		entry 10.99.0.0/24 {
+			action accept;
+		}
+	}
+	match EXPORT-PREFIX {
+		prefix-list EXPORT-ALLOW;
+	}
+	modify EXPORT-ATTRS {
+		set {
+			med 200;
+			community-add [ 65000:2 ];
+		}
+	}
+}
+bgp {
+	# RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer-a {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.4; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peer-b {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.5; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			export {
+				filters [ EXPORT-PREFIX modify:EXPORT-ATTRS next-hop:self ]
+				final accept
+			}
+		}
+		update {
+			attribute {
+				origin igp;
+				next-hop 127.0.0.5;
+			}
+			nlri {
+				ipv4/unicast add 10.99.0.0/24;
+			}
+		}
+	}
+}
+EOF_CONF3
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=destb
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=60s
+expect=exit:code=0
+expect=stderr:contains=RIB-EXPORT-RELOAD-READVERTISE: learned and static routes re-advertised and newly denied prefix withdrew without session reset
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+reject=stderr:pattern=LIVE-STAGES line
+reject=stderr:pattern=policy filter failed
+reject=stderr:pattern=peer restart required
