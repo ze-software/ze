@@ -82,6 +82,7 @@ type PostArchiveHook func(ctx context.Context, pctx *PostArchiveContext) ([]Arti
 // BuildOptions configures one release build or unsigned CI rebuild.
 type BuildOptions struct {
 	RepoRoot         string
+	Repo             string
 	Tag              string
 	OutputDir        string
 	Targets          []string
@@ -286,7 +287,8 @@ func buildArtifacts(
 
 	binRoot := filepath.Join(workDir, "bin")
 	binaries := make(map[string]string, len(targets))
-	artifacts := make([]ArtifactRecord, 0, len(targets))
+	archiveHashes := make(map[string]string, len(targets))
+	artifacts := make([]ArtifactRecord, 0, len(targets)+2)
 
 	for i := range targets {
 		target := targets[i]
@@ -323,6 +325,7 @@ func buildArtifacts(
 		if err != nil {
 			return nil, err
 		}
+		archiveHashes[archiveFile] = sum
 		artifacts = append(artifacts, ArtifactRecord{
 			Name:   archiveFile,
 			Kind:   artifactKindArchive,
@@ -331,6 +334,48 @@ func buildArtifacts(
 			SHA256: sum,
 		})
 	}
+
+	if hasHomebrewTarget(targets) {
+		formulaPath := filepath.Join(outputDir, FormulaFile)
+		if err := WriteFormula(formulaPath, &FormulaOptions{
+			Tag:     meta.Tag,
+			Repo:    opts.Repo,
+			Targets: targets,
+			Hashes:  archiveHashes,
+		}); err != nil {
+			return nil, err
+		}
+		formulaSum, err := FileSHA256(formulaPath)
+		if err != nil {
+			return nil, err
+		}
+		artifacts = append(artifacts, ArtifactRecord{
+			Name:   FormulaFile,
+			Kind:   artifactKindFormula,
+			SHA256: formulaSum,
+		})
+	}
+
+	changelogBody, err := GenerateChangelog(ctx, &ChangelogOptions{
+		RepoRoot: opts.RepoRoot,
+		Tag:      meta.Tag,
+	})
+	if err != nil {
+		return nil, err
+	}
+	changelogPath := filepath.Join(outputDir, ChangelogFile)
+	if err := WriteChangelog(changelogPath, changelogBody); err != nil {
+		return nil, err
+	}
+	changelogSum, err := FileSHA256(changelogPath)
+	if err != nil {
+		return nil, err
+	}
+	artifacts = append(artifacts, ArtifactRecord{
+		Name:   ChangelogFile,
+		Kind:   artifactKindChangelog,
+		SHA256: changelogSum,
+	})
 
 	for _, hook := range opts.PostArchiveHooks {
 		if hook == nil {
@@ -353,6 +398,21 @@ func buildArtifacts(
 	}
 
 	return artifacts, nil
+}
+
+func hasHomebrewTarget(targets []Target) bool {
+	for i := range targets {
+		if !targets[i].Supported {
+			continue
+		}
+		if targets[i].OS == osDarwin {
+			return true
+		}
+		if targets[i].OS == osLinux {
+			return true
+		}
+	}
+	return false
 }
 
 func readTaggedFile(srcDir, name string) ([]byte, error) {

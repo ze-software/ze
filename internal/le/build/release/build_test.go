@@ -119,8 +119,9 @@ func TestReleaseBuildProducesEveryArtifact(t *testing.T) {
 	}
 
 	supported := SupportedTargets()
-	if len(res.Artifacts) != len(supported) {
-		t.Fatalf("len(Artifacts) = %d, want %d", len(res.Artifacts), len(supported))
+	wantArtifactCount := len(supported) + 2 // archives + ze.rb + CHANGELOG.md
+	if len(res.Artifacts) != wantArtifactCount {
+		t.Fatalf("len(Artifacts) = %d, want %d", len(res.Artifacts), wantArtifactCount)
 	}
 	for i := range supported {
 		wantFile := ArchiveName(testBuildTag, supported[i])
@@ -128,8 +129,19 @@ func TestReleaseBuildProducesEveryArtifact(t *testing.T) {
 			t.Errorf("missing expected archive %s: %v", wantFile, err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(outDir, ChecksumsFile)); err != nil {
-		t.Errorf("missing %s: %v", ChecksumsFile, err)
+	for _, extraFile := range []string{FormulaFile, ChangelogFile, ChecksumsFile} {
+		if _, err := os.Stat(filepath.Join(outDir, extraFile)); err != nil {
+			t.Errorf("missing %s: %v", extraFile, err)
+		}
+	}
+	checksumsBytes, err := os.ReadFile(filepath.Join(outDir, ChecksumsFile))
+	if err != nil {
+		t.Fatalf("read %s: %v", ChecksumsFile, err)
+	}
+	for _, listed := range []string{FormulaFile, ChangelogFile} {
+		if !strings.Contains(string(checksumsBytes), "  "+listed+"\n") {
+			t.Errorf("%s missing %s:\n%s", ChecksumsFile, listed, checksumsBytes)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(outDir, "install.sh")); err == nil {
 		t.Errorf("dist directory must not contain withdrawn install.sh")
@@ -176,8 +188,8 @@ func TestReleaseBuildProducesEveryArtifact(t *testing.T) {
 	if hl.Tag != testBuildTag || hl.Commit != commitSHA || hl.RunID != "987654321" || hl.GoVersion == "" {
 		t.Errorf("unexpected HashList header: %+v", hl)
 	}
-	if len(hl.Hashes) != len(supported) {
-		t.Errorf("len(HashList.Hashes) = %d, want %d", len(hl.Hashes), len(supported))
+	if len(hl.Hashes) != wantArtifactCount {
+		t.Errorf("len(HashList.Hashes) = %d, want %d", len(hl.Hashes), wantArtifactCount)
 	}
 }
 

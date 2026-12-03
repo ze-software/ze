@@ -20,16 +20,28 @@ import (
 // newsFragmentDirectory holds one news fragment per change: the operator facts
 // the weekly update and the release notes start from. The site does not
 // publish it (website/changes/fragments/README.md).
-const newsFragmentDirectory = "website/changes/fragments/"
+const (
+	newsFragmentDirectory = "website/changes/fragments/"
+	// NewsFragmentDirectory is the repository-relative directory holding news fragments.
+	NewsFragmentDirectory = newsFragmentDirectory
+)
 
 // newsFragmentReadme is the format page beside the fragments. It is not a
 // fragment, so the gate never judges it as one.
-const newsFragmentReadme = newsFragmentDirectory + "README.md"
+const (
+	newsFragmentReadme = newsFragmentDirectory + "README.md"
+	// NewsFragmentReadme is the format documentation file excluded from fragment parsing.
+	NewsFragmentReadme = newsFragmentReadme
+)
 
 // newsTopicsPath is the vocabulary a fragment's topic is judged against. The
 // gate reads it from the tree the commit produces, so a family the same
 // commit adds is already known.
-const newsTopicsPath = "website/" + topics.File
+const (
+	newsTopicsPath = "website/" + topics.File
+	// NewsTopicsPath is the repository-relative path of the controlled topic vocabulary.
+	NewsTopicsPath = newsTopicsPath
+)
 
 // newsFrontMatterFence opens and closes a fragment's front matter.
 const newsFrontMatterFence = "---"
@@ -70,6 +82,19 @@ const (
 	newsHeadingExposure = "Exposure"
 	newsHeadingUpstream = "Upstream"
 	newsHeadingAskedBy  = "Asked by"
+
+	// NewsHeadingBefore names the Before section of a news fragment.
+	NewsHeadingBefore = newsHeadingBefore
+	// NewsHeadingAfter names the After section of a news fragment.
+	NewsHeadingAfter = newsHeadingAfter
+	// NewsHeadingCorrects names the Corrects section of a news fragment.
+	NewsHeadingCorrects = newsHeadingCorrects
+	// NewsHeadingExposure names the Exposure section of a news fragment.
+	NewsHeadingExposure = newsHeadingExposure
+	// NewsHeadingUpstream names the Upstream section of a news fragment.
+	NewsHeadingUpstream = newsHeadingUpstream
+	// NewsHeadingAskedBy names the Asked by section of a news fragment.
+	NewsHeadingAskedBy = newsHeadingAskedBy
 )
 
 // newsHeadings is the one declaration of a fragment's six headings, in the
@@ -323,12 +348,10 @@ func newsFragmentNameProblem(path string) string {
 		newsFragmentDirectory + ", so move it there with that name, or leave it out of this commit"
 }
 
-// newsFragment is one news fragment whose front matter and headings passed
-// every check parseNewsFragment makes. Only parseNewsFragment builds one, so a
-// value in hand is a valid fragment; the zero value is no fragment. The weekly
-// event report reads it from inside this package (weekly_source.go); a reader
-// outside it (the release notes) exports what it needs when it lands.
-type newsFragment struct {
+// NewsFragment is one news fragment whose front matter and headings passed
+// every check ParseNewsFragment makes. Only ParseNewsFragment builds one, so a
+// value in hand is a valid fragment; the zero value is no fragment.
+type NewsFragment struct {
 	path     string
 	spec     string
 	journal  string
@@ -338,19 +361,40 @@ type newsFragment struct {
 	sections map[string]string
 }
 
+type newsFragment = NewsFragment
+
+// Path answers the repository-relative path of the fragment file.
+func (fragment NewsFragment) Path() string { return fragment.path }
+
 // Spec answers the spec stem the fragment closes, or "" for a fix outside a
 // spec, which names a journal row instead.
-func (fragment newsFragment) Spec() string { return fragment.spec }
+func (fragment NewsFragment) Spec() string { return fragment.spec }
 
 // Journal answers the journal row a fix outside a spec closes, or "" for a
 // spec closure, which names a spec instead.
-func (fragment newsFragment) Journal() string { return fragment.journal }
+func (fragment NewsFragment) Journal() string { return fragment.journal }
+
+// Topic answers the controlled topic family from website/data/topics.json.
+func (fragment NewsFragment) Topic() string { return fragment.topic }
+
+// Feature answers the optional feature identifier declared in front matter.
+func (fragment NewsFragment) Feature() string { return fragment.feature }
+
+// FoundBy answers the optional found-by classification declared in front matter.
+func (fragment NewsFragment) FoundBy() string { return fragment.foundBy }
 
 // Section answers the trimmed text under one of the six headings, and false
 // for a name that is not one of them.
-func (fragment newsFragment) Section(name string) (string, bool) {
+func (fragment NewsFragment) Section(name string) (string, bool) {
 	text, known := fragment.sections[name]
 	return text, known
+}
+
+// ParseNewsFragment parses and validates one news fragment against vocabulary,
+// using the single authoritative parser shared by commit gates, weekly reports,
+// and release changelog generation.
+func ParseNewsFragment(path, text string, vocabulary map[string]string) (NewsFragment, error) {
+	return parseNewsFragment(path, text, vocabulary)
 }
 
 // parseNewsFragment reads one fragment and judges its shape: the front matter
