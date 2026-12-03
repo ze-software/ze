@@ -243,8 +243,8 @@ func TestReleaseActionsDispatch(t *testing.T) {
 		}
 	}
 
-	// Phase 8 verbs (build, rebuild) dispatch through real tag validation.
-	for _, verb := range []string{"build", "rebuild"} {
+	// All tag-bearing release verbs dispatch through real CalVer tag validation.
+	for _, verb := range []string{"build", "rebuild", "draft", "publish", "smoke"} {
 		stderr, exitCode := captureStderr(t, func() int {
 			_, got := Answer([]string{verb, "tag", "not-a-calver"})
 			return got
@@ -257,23 +257,6 @@ func TestReleaseActionsDispatch(t *testing.T) {
 		}
 		if !strings.Contains(stderr, "fix: ") {
 			t.Errorf("%q stderr missing 'fix: ' line:\n%s", verb, stderr)
-		}
-	}
-
-	// Phase 11 verbs remain stubs until Phase 11 lands.
-	for _, verb := range []string{"draft", "publish", "smoke"} {
-		stderr, exitCode := captureStderr(t, func() int {
-			_, got := Answer([]string{verb, "tag", "26.12.03"})
-			return got
-		})
-		if exitCode == 0 {
-			t.Errorf("Answer([%s tag 26.12.03]) exited 0, want non-zero stub refusal", verb)
-		}
-		if !strings.Contains(stderr, "not yet implemented") {
-			t.Errorf("stub %q stderr missing 'not yet implemented':\n%s", verb, stderr)
-		}
-		if !strings.Contains(stderr, "fix: ") {
-			t.Errorf("stub %q stderr missing 'fix: ' line:\n%s", verb, stderr)
 		}
 	}
 

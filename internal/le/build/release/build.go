@@ -59,6 +59,7 @@ type BuildResult struct {
 	BuildDate    string           `json:"build-date"`
 	OutputDir    string           `json:"output-dir"`
 	Checksums    string           `json:"checksums,omitempty"`
+	ChecksumsSig string           `json:"checksums-sig,omitempty"`
 	HashListPath string           `json:"hash-list,omitempty"`
 	Artifacts    []ArtifactRecord `json:"artifacts"`
 }
@@ -88,6 +89,8 @@ type BuildOptions struct {
 	Targets          []string
 	RunID            string
 	GateDeps         GateDeps
+	GPGSigner        GPGSigner
+	UpdateSigner     UpdateSigner
 	ExtractArchive   func(ctx context.Context, repoRoot, tag, destDir string) error
 	BuildBinary      func(ctx context.Context, srcDir string, meta TagMetadata, target Target, outputPath string) error
 	PostArchiveHooks []PostArchiveHook
@@ -95,9 +98,10 @@ type BuildOptions struct {
 
 // Build runs the full local release build pipeline for a signed CalVer tag:
 // validates requested targets (AC-2), enforces every AC-8 pre-build gate,
-// extracts a clean git archive of the tag, cross-compiles each target under
-// reproducible flags, assembles deterministic archives (AC-12, AC-13, AC-56),
-// runs any registered post-archive hooks, and writes checksums.txt (AC-18).
+// verifies signing keys are reachable (R-10), extracts a clean git archive of
+// the tag, cross-compiles each target under reproducible flags, assembles
+// deterministic archives (AC-12, AC-13, AC-56), emits signed SSHSIG update
+// statements (AC-57), writes checksums.txt, and signs checksums.txt.asc (AC-18).
 func Build(ctx context.Context, opts *BuildOptions) (BuildResult, error) {
 	if opts == nil {
 		return BuildResult{}, opererr.New(
@@ -115,21 +119,56 @@ func Build(ctx context.Context, opts *BuildOptions) (BuildResult, error) {
 	if err != nil {
 		return BuildResult{}, err
 	}
+
+	gpgSigner := opts.GPGSigner
+	if gpgSigner == nil {
+		gpgSigner = NewExecGPGSigner("")
+	}
+	if err := gpgSigner.CheckSigningKey(ctx); err != nil {
+		return BuildResult{}, err
+	}
+
+	updateSigner := opts.UpdateSigner
+	if updateSigner == nil {
+		updateSigner = NewSSHAgentUpdateSigner("", nil)
+	}
+	if _, err := updateSigner.CheckKey(ctx); err != nil {
+		return BuildResult{}, err
+	}
+
 	artifacts, err := buildArtifacts(ctx, opts, meta, targets, outputDir)
 	if err != nil {
 		return BuildResult{}, err
 	}
+
+	updateArtifacts, err := EmitUpdateStatements(ctx, &UpdateStatementOptions{
+		Tag:        meta.Tag,
+		CommitTime: meta.CommitTime,
+		OutputDir:  outputDir,
+		Targets:    targets,
+		Signer:     updateSigner,
+	})
+	if err != nil {
+		return BuildResult{}, err
+	}
+	artifacts = append(artifacts, updateArtifacts...)
+
 	checksumsPath, err := WriteChecksums(outputDir, artifactNames(artifacts))
 	if err != nil {
 		return BuildResult{}, err
 	}
+	checksumsSigPath, err := SignChecksums(ctx, gpgSigner, checksumsPath)
+	if err != nil {
+		return BuildResult{}, err
+	}
 	return BuildResult{
-		Tag:       meta.Tag,
-		Commit:    meta.Commit,
-		BuildDate: meta.CommitTime.Format(time.RFC3339),
-		OutputDir: outputDir,
-		Checksums: checksumsPath,
-		Artifacts: artifacts,
+		Tag:          meta.Tag,
+		Commit:       meta.Commit,
+		BuildDate:    meta.CommitTime.Format(time.RFC3339),
+		OutputDir:    outputDir,
+		Checksums:    checksumsPath,
+		ChecksumsSig: checksumsSigPath,
+		Artifacts:    artifacts,
 	}, nil
 }
 
@@ -169,6 +208,14 @@ func Rebuild(ctx context.Context, opts *BuildOptions) (BuildResult, error) {
 
 	hashMap := make(map[string]string, len(artifacts))
 	for _, art := range artifacts {
+		if strings.HasSuffix(art.Name, rpmFileSuffix) {
+			sum, hashErr := HashRPMFileWithoutSignatureHeader(filepath.Join(outputDir, art.Name))
+			if hashErr != nil {
+				return BuildResult{}, hashErr
+			}
+			hashMap[art.Name] = sum
+			continue
+		}
 		hashMap[art.Name] = art.SHA256
 	}
 	hashList := HashList{

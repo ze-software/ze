@@ -6,9 +6,9 @@ package buildrelease
 import (
 	"context"
 	"errors"
+	"os"
 
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/textbuf"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
@@ -100,9 +100,7 @@ var actions = leaction.New(area,
 				Requirement: leaction.Optional,
 			},
 		},
-		AnswerArgs: func(_ leaction.Arguments) (any, int) {
-			return stubNotImplemented("draft", "Phase 11")
-		},
+		AnswerArgs: answerDraft,
 	},
 	leaction.Action{
 		Verb:    "rebuild",
@@ -164,9 +162,7 @@ var actions = leaction.New(area,
 				Requirement: leaction.Optional,
 			},
 		},
-		AnswerArgs: func(_ leaction.Arguments) (any, int) {
-			return stubNotImplemented("publish", "Phase 11")
-		},
+		AnswerArgs: answerPublish,
 	},
 	leaction.Action{
 		Verb:    "smoke",
@@ -190,9 +186,7 @@ var actions = leaction.New(area,
 				Requirement: leaction.Optional,
 			},
 		},
-		AnswerArgs: func(_ leaction.Arguments) (any, int) {
-			return stubNotImplemented("smoke", "Phase 11")
-		},
+		AnswerArgs: answerSmoke,
 	},
 )
 
@@ -273,12 +267,109 @@ func answerRebuild(args leaction.Arguments) (any, int) {
 		RepoRoot:  root,
 		Tag:       tag,
 		OutputDir: args.One(kwOutput),
+		RunID:     os.Getenv("GITHUB_RUN_ID"),
 	})
 	if err != nil {
 		leaction.ReportError(asOperatorError(
 			err,
 			"release rebuild failed for tag "+tag,
 			"Resolve the reported release tag, archive, or compiler error before retrying.",
+			fix,
+		))
+		return nil, 1
+	}
+	return result, 0
+}
+
+// answerDraft creates or updates the draft GitHub release for `le build release draft`.
+func answerDraft(args leaction.Arguments) (any, int) {
+	tag := args.One(kwTag)
+	fix := "./le build release draft tag " + tag
+	root, err := lepath.Root()
+	if err != nil {
+		leaction.ReportError(opererr.Wrap(
+			err,
+			"release draft cannot locate the Ze repository checkout",
+			"Run this command inside the Ze git checkout or pass 'dir <directory>'.",
+			fix,
+		))
+		return nil, 1
+	}
+	result, err := Draft(context.Background(), &DraftOptions{
+		RepoRoot: root,
+		Tag:      tag,
+		Repo:     args.One(kwRepo),
+		Dir:      args.One(kwDir),
+	})
+	if err != nil {
+		leaction.ReportError(asOperatorError(
+			err,
+			"release draft failed for tag "+tag,
+			"Resolve the reported GitHub authentication, artifact, or draft release error before retrying.",
+			fix,
+		))
+		return nil, 1
+	}
+	return result, 0
+}
+
+// answerPublish compares local and CI hashes and publishes the release and Homebrew tap.
+func answerPublish(args leaction.Arguments) (any, int) {
+	tag := args.One(kwTag)
+	fix := "./le build release publish tag " + tag
+	root, err := lepath.Root()
+	if err != nil {
+		leaction.ReportError(opererr.Wrap(
+			err,
+			"release publish cannot locate the Ze repository checkout",
+			"Run this command inside the Ze git checkout so tag metadata can be resolved.",
+			fix,
+		))
+		return nil, 1
+	}
+	result, err := Publish(context.Background(), &PublishOptions{
+		RepoRoot: root,
+		Tag:      tag,
+		Repo:     args.One(kwRepo),
+		TapRepo:  args.One(kwTap),
+		Dir:      args.One(kwDir),
+	})
+	if err != nil {
+		leaction.ReportError(asOperatorError(
+			err,
+			"release publish failed for tag "+tag,
+			"Resolve the reported CI hash comparison, draft asset, or Homebrew tap error before retrying.",
+			fix,
+		))
+		return nil, 1
+	}
+	return result, 0
+}
+
+// answerSmoke runs Debian 12, Fedora 45, tarball, and macOS Homebrew smoke checks.
+func answerSmoke(args leaction.Arguments) (any, int) {
+	tag := args.One(kwTag)
+	fix := "./le build release smoke tag " + tag
+	root, err := lepath.Root()
+	if err != nil {
+		leaction.ReportError(opererr.Wrap(
+			err,
+			"release smoke cannot locate the Ze repository checkout",
+			"Run this command inside the Ze git checkout or pass 'dir <directory>'.",
+			fix,
+		))
+		return nil, 1
+	}
+	result, err := Smoke(context.Background(), &SmokeOptions{
+		RepoRoot: root,
+		Tag:      tag,
+		Dir:      args.One(kwDir),
+	})
+	if err != nil {
+		leaction.ReportError(asOperatorError(
+			err,
+			"release smoke checks failed for tag "+tag,
+			"Inspect the failing package, tarball, or formula smoke check output before retrying.",
 			fix,
 		))
 		return nil, 1
@@ -293,15 +384,4 @@ func asOperatorError(err error, problem, why, fix string) *opererr.Error {
 		return opErr
 	}
 	return opererr.Wrap(err, problem, why, fix)
-}
-
-// stubNotImplemented reports a Phase 1 wiring stub error for verbs whose
-// implementation lands in later phases of spec-release-build.
-func stubNotImplemented(verb, phase string) (any, int) {
-	var problem textbuf.Buffer
-	problem.Str("le build release ").Str(verb).Str(" is not yet implemented")
-	var why textbuf.Buffer
-	why.Str("Phase 1 wires the command surface; ").Str(verb).Str(" lands in ").Str(phase).Str(" of spec-release-build.")
-	leaction.ReportError(opererr.New(problem.String(), why.String(), targetsCommand))
-	return nil, 1
 }

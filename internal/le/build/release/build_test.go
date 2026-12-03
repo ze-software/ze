@@ -11,6 +11,7 @@ package buildrelease
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"os"
@@ -22,11 +23,12 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/pkg/updatesig"
 )
 
 const testBuildTag = "26.12.03"
 
-func initTestGitRepo(t *testing.T, tag string) (repoDir, commitSHA string, commitTime time.Time) {
+func initTestGitRepo(t *testing.T) (repoDir, commitSHA string, commitTime time.Time) {
 	t.Helper()
 	repoDir = t.TempDir()
 	commitTime = time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
@@ -63,8 +65,8 @@ func initTestGitRepo(t *testing.T, tag string) (repoDir, commitSHA string, commi
 		"GIT_COMMITTER_DATE=" + commitTime.Format(time.RFC3339),
 	}
 	runGit(dateEnv, "commit", "-m", "initial release fixture")
-	runGit(dateEnv, "tag", tag)
-	commitSHA = runGit(nil, "rev-parse", tag+"^{commit}")
+	runGit(dateEnv, "tag", testBuildTag)
+	commitSHA = runGit(nil, "rev-parse", testBuildTag+"^{commit}")
 	return repoDir, commitSHA, commitTime
 }
 
@@ -75,6 +77,20 @@ func fakeDeterministicBuilder(_ context.Context, srcDir string, meta TagMetadata
 	}
 	content := "ze-binary:" + meta.Tag + ":" + meta.Commit + ":" + target.Pair() + "\n"
 	return os.WriteFile(outputPath, []byte(content), 0o755) //nolint:gosec // synthetic executable fixture
+}
+
+func deterministicFakeUpdateSigner() *fakeUpdateSigner {
+	seed := make([]byte, ed25519.SeedSize)
+	for i := range seed {
+		seed[i] = byte(i + 1)
+	}
+	priv := ed25519.NewKeyFromSeed(seed)
+	edPub, _ := priv.Public().(ed25519.PublicKey)
+	pub, err := updatesig.PublicKeyFromEd25519(edPub, "ze-test-release")
+	if err != nil {
+		panic("BUG: deterministicFakeUpdateSigner: " + err.Error())
+	}
+	return &fakeUpdateSigner{pub: pub, priv: priv}
 }
 
 func testBuildOptions(repoDir, commitSHA string, commitTime time.Time, outputDir string) BuildOptions {
@@ -90,12 +106,14 @@ func testBuildOptions(repoDir, commitSHA string, commitTime time.Time, outputDir
 			ResolveTag:   func(context.Context, string, string) (string, time.Time, error) { return commitSHA, commitTime, nil },
 			VerifyCommit: func(context.Context, string, string) error { return nil },
 		},
-		BuildBinary: fakeDeterministicBuilder,
+		GPGSigner:    &fakeGPGSigner{},
+		UpdateSigner: deterministicFakeUpdateSigner(),
+		BuildBinary:  fakeDeterministicBuilder,
 	}
 }
 
 func TestReleaseBuildProducesEveryArtifact(t *testing.T) {
-	repoDir, commitSHA, commitTime := initTestGitRepo(t, testBuildTag)
+	repoDir, commitSHA, commitTime := initTestGitRepo(t)
 
 	// Add an untracked file in working tree (with fake clean gate) to confirm
 	// git archive extraction excludes untracked files from the build tree.
@@ -119,20 +137,32 @@ func TestReleaseBuildProducesEveryArtifact(t *testing.T) {
 	}
 
 	supported := SupportedTargets()
-	wantArtifactCount := len(supported) + 2 // archives + ze.rb + CHANGELOG.md
-	if len(res.Artifacts) != wantArtifactCount {
-		t.Fatalf("len(Artifacts) = %d, want %d", len(res.Artifacts), wantArtifactCount)
+	wantRebuildCount := len(supported) + 2 // archives + ze.rb + CHANGELOG.md
+	wantBuildCount := len(supported)*3 + 2 // archives + update statements + update sigs + ze.rb + CHANGELOG.md
+	if len(res.Artifacts) != wantBuildCount {
+		t.Fatalf("len(Artifacts) = %d, want %d", len(res.Artifacts), wantBuildCount)
 	}
 	for i := range supported {
 		wantFile := ArchiveName(testBuildTag, supported[i])
 		if _, err := os.Stat(filepath.Join(outDir, wantFile)); err != nil {
 			t.Errorf("missing expected archive %s: %v", wantFile, err)
 		}
+		stmtFile := UpdateStatementName(testBuildTag, supported[i])
+		if _, err := os.Stat(filepath.Join(outDir, stmtFile)); err != nil {
+			t.Errorf("missing expected update statement %s: %v", stmtFile, err)
+		}
+		sigFile := UpdateStatementSigName(testBuildTag, supported[i])
+		if _, err := os.Stat(filepath.Join(outDir, sigFile)); err != nil {
+			t.Errorf("missing expected update statement sig %s: %v", sigFile, err)
+		}
 	}
-	for _, extraFile := range []string{FormulaFile, ChangelogFile, ChecksumsFile} {
+	for _, extraFile := range []string{FormulaFile, ChangelogFile, ChecksumsFile, ChecksumsSigFile} {
 		if _, err := os.Stat(filepath.Join(outDir, extraFile)); err != nil {
 			t.Errorf("missing %s: %v", extraFile, err)
 		}
+	}
+	if res.ChecksumsSig != filepath.Join(outDir, ChecksumsSigFile) {
+		t.Errorf("ChecksumsSig = %q, want %q", res.ChecksumsSig, filepath.Join(outDir, ChecksumsSigFile))
 	}
 	checksumsBytes, err := os.ReadFile(filepath.Join(outDir, ChecksumsFile))
 	if err != nil {
@@ -169,9 +199,11 @@ func TestReleaseBuildProducesEveryArtifact(t *testing.T) {
 		t.Errorf("refusal does not name windows/amd64:\n%s", err.Error())
 	}
 
-	// Rebuild produces identical checksums and hashes.json.
+	// Rebuild produces unsigned artifacts and hashes.json without requiring signing keys.
 	rebuildDir := filepath.Join(t.TempDir(), "rebuild")
 	rebuildOpts := testBuildOptions(repoDir, commitSHA, commitTime, rebuildDir)
+	rebuildOpts.GPGSigner = nil
+	rebuildOpts.UpdateSigner = nil
 	rebuildOpts.RunID = "987654321"
 	rebuildRes, err := Rebuild(t.Context(), &rebuildOpts)
 	if err != nil {
@@ -188,13 +220,13 @@ func TestReleaseBuildProducesEveryArtifact(t *testing.T) {
 	if hl.Tag != testBuildTag || hl.Commit != commitSHA || hl.RunID != "987654321" || hl.GoVersion == "" {
 		t.Errorf("unexpected HashList header: %+v", hl)
 	}
-	if len(hl.Hashes) != wantArtifactCount {
-		t.Errorf("len(HashList.Hashes) = %d, want %d", len(hl.Hashes), wantArtifactCount)
+	if len(hl.Hashes) != wantRebuildCount {
+		t.Errorf("len(HashList.Hashes) = %d, want %d", len(hl.Hashes), wantRebuildCount)
 	}
 }
 
 func TestArtifactsReproducible(t *testing.T) {
-	repoDir, commitSHA, commitTime := initTestGitRepo(t, testBuildTag)
+	repoDir, commitSHA, commitTime := initTestGitRepo(t)
 
 	outA := filepath.Join(t.TempDir(), "dir-alpha", testBuildTag)
 	outB := filepath.Join(t.TempDir(), "dir-beta-longer-path", testBuildTag)
@@ -246,7 +278,7 @@ func TestArtifactsReproducible(t *testing.T) {
 }
 
 func TestReleaseArtifactsCarryNoVPP(t *testing.T) {
-	repoDir, commitSHA, commitTime := initTestGitRepo(t, testBuildTag)
+	repoDir, commitSHA, commitTime := initTestGitRepo(t)
 	outDir := filepath.Join(t.TempDir(), "dist", testBuildTag)
 	opts := testBuildOptions(repoDir, commitSHA, commitTime, outDir)
 

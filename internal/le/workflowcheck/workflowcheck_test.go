@@ -19,6 +19,7 @@ import (
 
 	_ "github.com/ze-software/ze/internal/le/build/hostdriver"
 	_ "github.com/ze-software/ze/internal/le/build/preview"
+	_ "github.com/ze-software/ze/internal/le/build/release"
 	_ "github.com/ze-software/ze/internal/le/go/stdpatch"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	_ "github.com/ze-software/ze/internal/le/perf"
@@ -1116,5 +1117,72 @@ func TestCodeQLKeepsOnlyTheShippedLanguagePopulation(t *testing.T) {
 	}
 	if !strings.Contains(source, "./le repo feature-tags update") {
 		t.Error("CodeQL tag provenance must name the current native producer")
+	}
+}
+
+// TestReleaseWorkflowCallsRegisteredActions pins the read-only CI witness
+// contract of `.github/workflows/release-rebuild.yml` (spec-release-build AC-27).
+// VALIDATES: tag trigger, top-level `contents: read` permission only with no
+// job overrides, zero `secrets.` references, verdict preservation on every job,
+// `release-hashes` upload of `hashes.json`, and every `./le` invocation
+// resolving to a registered action in leroot.
+// PREVENTS: privilege creep in the untrusted tag-triggered rebuild workflow or
+// a broken CLI spelling that silently fails during a release.
+func TestReleaseWorkflowCallsRegisteredActions(t *testing.T) {
+	const name = "release-rebuild.yml"
+	source := workflowSource(t, name)
+	stripped := stripComments(source)
+
+	var doc struct {
+		On struct {
+			Push struct {
+				Tags []string `yaml:"tags"`
+			} `yaml:"push"`
+		} `yaml:"on"`
+		Permissions map[string]string `yaml:"permissions"`
+		Jobs        map[string]struct {
+			Permissions map[string]string `yaml:"permissions"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(source), &doc); err != nil {
+		t.Fatalf("parse %s: %v", name, err)
+	}
+
+	wantTagPattern := "[0-9][0-9].[0-9][0-9].[0-9][0-9]*"
+	if !slices.Contains(doc.On.Push.Tags, wantTagPattern) {
+		t.Errorf("%s push.tags = %v, want %q", name, doc.On.Push.Tags, wantTagPattern)
+	}
+
+	if len(doc.Permissions) != 1 || doc.Permissions["contents"] != "read" {
+		t.Errorf("%s top-level permissions = %v, want only contents: read (AC-27)", name, doc.Permissions)
+	}
+	for jobName, job := range doc.Jobs {
+		if len(job.Permissions) > 0 {
+			t.Errorf("%s job %q declares extra permissions %v; only top-level contents: read is permitted", name, jobName, job.Permissions)
+		}
+	}
+	if strings.Contains(stripped, "secrets.") {
+		t.Errorf("%s must not reference any secrets (AC-27)", name)
+	}
+
+	requireEveryJobStatesItsOwnVerdict(t, name)
+
+	actions := nativeActions(t, name)
+	wantActions := []string{"build release/rebuild", "build release/smoke"}
+	if !slices.Equal(actions, wantActions) {
+		t.Fatalf("%s native actions = %v, want %v", name, actions, wantActions)
+	}
+	for _, identity := range actions {
+		actionExists(t, identity)
+	}
+
+	for _, required := range []string{
+		"name: release-hashes",
+		"hashes.json",
+		"if-no-files-found: error",
+	} {
+		if !strings.Contains(stripped, required) {
+			t.Errorf("%s missing %q", name, required)
+		}
 	}
 }
