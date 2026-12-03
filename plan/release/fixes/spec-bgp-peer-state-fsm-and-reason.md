@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | cli |
 | Priority | P1 |
 | Subsystem | bgp |
