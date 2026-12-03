@@ -38,6 +38,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/report"
@@ -251,6 +252,7 @@ type Peer struct {
 	clock                clock.Clock
 	dialer               network.Dialer
 	session              *Session
+	fsmStateGauge        metrics.Gauge // Protected by mu. Nil when the peer owns no series.
 
 	// defaultOriginateRefusalLog bounds the Warn for a default-originate route
 	// the builder refuses to one line per second for this peer. The refusal

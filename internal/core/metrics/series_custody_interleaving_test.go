@@ -8,7 +8,46 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
+
+// VALIDATES: a seeded gauge's initial value is present in its first scrape
+// and the registered collector shares the lock that serializes seeding.
+// PREVENTS: a native GaugeVec exposing a default zero before the first Set.
+func TestPrometheusGaugeSeedIsCollectedAfterInitialization(t *testing.T) {
+	reg := NewPrometheusRegistry()
+	vector, ok := reg.GaugeVec("seeded_gauge", "Gauge with a seed.", []string{"peer"}).(*promGaugeVec)
+	if !ok {
+		t.Fatal("Prometheus did not register its gauge vector")
+	}
+	SeedGaugeSeries(vector, 4, "first")
+	SeedGaugeSeries(vector, 1, "second")
+	firstScrape := custodyScrape(t, reg)
+	for _, sample := range []string{`seeded_gauge{peer="first"} 4`, `seeded_gauge{peer="second"} 1`} {
+		if !strings.Contains(firstScrape, sample) {
+			t.Fatalf("initial scrape is missing %s: %s", sample, firstScrape)
+		}
+	}
+
+	samples := make(chan prometheus.Metric)
+	go func() {
+		defer close(samples)
+		reg.registry.Collect(samples)
+	}()
+	if _, ok := <-samples; !ok {
+		t.Fatal("collector did not emit the first sample")
+	}
+	// The remaining sample cannot be sent until this test receives it. The
+	// collector must still hold its read lock, even between sample sends.
+	if vector.seedMu.TryLock() {
+		vector.seedMu.Unlock()
+		t.Error("registered collector can interleave with gauge seeding")
+	}
+	for range samples {
+		// Join the collector before returning.
+	}
+}
 
 // TestSeriesCustodySerializesLastDelete proves a successor admission cannot
 // overtake the original final deletion. Channels hold deletion in flight; the

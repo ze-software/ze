@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp/fsm"
+	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/metrics"
 )
@@ -246,6 +248,104 @@ func (r *spyRegistry) counterVec(name string) *spyCounterVec {
 }
 
 // --- Tests ---
+
+// VALIDATES: AC-16 exposes the current session state for each published endpoint.
+// PREVENTS: an IP-only label joining separate sessions, or a queued callback
+// reporting a state that belongs to a candidate, retired session or removed peer.
+func TestPeerFSMStateGauge(t *testing.T) {
+	reg := metrics.NewPrometheusRegistry()
+	r := New(&Config{ListenAddr: "127.0.0.1:0", Standalone: true})
+	r.SetMetricsRegistry(reg)
+	addr := netip.MustParseAddr("2001:db8::7")
+	first := NewPeerSettings(addr, 65000, 65001, 0x01010101)
+	first.AdminShutdown.Held = true
+	second := NewPeerSettings(addr, 65000, 65001, 0x01010101)
+	second.Port = 1179
+	second.AdminShutdown.Held = true
+	group := newTestDynamicGroup("metrics", []string{"198.51.100.0/24"}, 1)
+	group.Settings.AdminShutdown.Held = true
+	r.SetDynamicGroups([]*DynamicGroupConfig{group})
+	require.NoError(t, r.AddPeer(first))
+	require.NoError(t, r.StartWithContext(t.Context()))
+	t.Cleanup(func() { stopAndWait(t, r) })
+
+	const firstSeries = `ze_peer_fsm_state{peer="[2001:db8::7]:179"} `
+	const secondSeries = `ze_peer_fsm_state{peer="[2001:db8::7]:1179"} `
+	require.Contains(t, scrapePromMetrics(t, reg), firstSeries+"1\n", "peer present before metrics bind")
+	peers := r.Peers()
+	require.Len(t, peers, 1)
+	peer := peers[0]
+	require.NoError(t, r.AddPeer(second))
+	require.Contains(t, scrapePromMetrics(t, reg), secondSeries+"1\n", "peer published after metrics bind")
+
+	attach := func(session *Session) {
+		peer.mu.Lock()
+		defer peer.mu.Unlock()
+		peer.setSessionLocked(session)
+	}
+	selected := NewSession(first)
+	selected.fsm.SetTimers(nil)
+	t.Cleanup(selected.cancelSession)
+	require.NoError(t, selected.fsm.Event(fsm.EventManualStart))
+	require.NoError(t, selected.fsm.Event(fsm.EventTCPConnectionConfirmed))
+	attach(selected)
+	require.Contains(t, scrapePromMetrics(t, reg), firstSeries+"4\n", "seed the already advanced selected session")
+
+	candidate := NewSession(first)
+	candidate.fsm.SetTimers(nil)
+	t.Cleanup(candidate.cancelSession)
+	candidate.fsm.SetCallback(func(_, _ fsm.State, _ fsm.Event) {
+		peer.observeSessionFSMState(candidate)
+	})
+	require.NoError(t, candidate.fsm.Event(fsm.EventManualStart))
+	require.Contains(t, scrapePromMetrics(t, reg), firstSeries+"4\n", "candidate's Connect leaves selected OpenSent intact")
+
+	selected.fsm.SetCallback(func(_, to fsm.State, _ fsm.Event) {
+		if to == fsm.StateOpenConfirm {
+			// Queue an advancement before this callback samples the state.
+			// The FSM drains the Established callback only after this one returns.
+			require.NoError(t, selected.fsm.Event(fsm.EventKeepaliveMsg))
+			peer.observeSessionFSMState(selected)
+			require.Contains(t, scrapePromMetrics(t, reg), firstSeries+"6\n", "sample the physical state before draining the next callback")
+			return
+		}
+		peer.observeSessionFSMState(selected)
+	})
+	require.NoError(t, selected.fsm.Event(fsm.EventBGPOpen))
+	require.Contains(t, scrapePromMetrics(t, reg), firstSeries+"6\n", "the selected session moved to Established")
+	attach(nil)
+	peer.observeSessionFSMState(selected)
+	require.Contains(t, scrapePromMetrics(t, reg), firstSeries+"1\n", "release restores Idle despite a late Established callback")
+	attach(candidate)
+	peer.observeSessionFSMState(selected)
+	require.Contains(t, scrapePromMetrics(t, reg), firstSeries+"2\n", "only the now selected candidate owns the successor state")
+
+	require.NoError(t, r.RemovePeer(addr))
+	require.Equal(t, fsm.StateIdle, candidate.State(), "removal stopped the old session")
+	peer.observeSessionFSMState(candidate)
+	response := scrapePromMetrics(t, reg)
+	require.NotContains(t, response, firstSeries, "removed peer's callback cannot recreate the series")
+	require.Contains(t, response, secondSeries+"1\n", "same address, different port")
+
+	require.NoError(t, r.AddPeer(first))
+	// A delayed event from the removed peer still carries its old session.
+	// Its physical FSM now says Connect, which the new idle peer must ignore.
+	require.NoError(t, candidate.fsm.Event(fsm.EventManualStart))
+	require.Equal(t, fsm.StateConnect, candidate.State(), "the retired observer received a real transition")
+	response = scrapePromMetrics(t, reg)
+	require.Contains(t, response, firstSeries+"1\n", "the new peer independently owns its endpoint")
+	require.Contains(t, response, secondSeries+"1\n", "the other port retains its series")
+
+	const dynamicSeries = `ze_peer_fsm_state{peer="198.51.100.7:179"} `
+	member := r.tryCreateDynamicPeer(netip.MustParseAddr("198.51.100.7"))
+	require.NotNil(t, member)
+	require.Contains(t, scrapePromMetrics(t, reg), dynamicSeries+"1\n", "learned peer starts at Idle")
+	r.mu.Lock()
+	removal := r.removeDynamicPeer(member, message.NotifyCeasePeerDeconfigured)
+	r.mu.Unlock()
+	r.completeRemovals(removal)
+	require.NotContains(t, scrapePromMetrics(t, reg), dynamicSeries, "learned peer removal deletes its series")
+}
 
 // TestUpdatePeriodicMetrics_SetsOverflowGauges verifies that updatePeriodicMetrics
 // reads forward pool state and sets the corresponding Prometheus gauges.

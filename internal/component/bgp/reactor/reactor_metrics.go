@@ -6,15 +6,17 @@
 package reactor
 
 import (
+	"net/netip"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/metrics"
 )
 
 // Prometheus label NAMES. These name the dimension a metric is sliced by, and
 // they are not the label values: metricLabelPeer is the string "peer" that
-// heads the column, while the value in that column is a peer address. A label
+// heads the column, while the value identifies the peer. A label
 // name is part of the metric's published contract, so an operator's query
 // breaks when one changes.
 const (
@@ -52,8 +54,9 @@ type reactorMetrics struct {
 	forwardWorkersActive metrics.Gauge
 	poolUsedRatio        metrics.Gauge // AC-18: overflow pool utilization (0.0 to 1.0)
 
-	// Per-peer (labeled by peer address)
+	// Per-peer
 	peerState     metrics.GaugeVec
+	peerFSMState  metrics.GaugeVec   // The peer label is the full remote endpoint.
 	peerMsgRecv   metrics.CounterVec // labels: peer, type
 	peerMsgSent   metrics.CounterVec // labels: peer, type
 	overflowItems metrics.GaugeVec   // AC-17: per-destination overflow depth
@@ -197,6 +200,7 @@ func initReactorMetrics(reg metrics.Registry, version, routerID, localAS string)
 		poolUsedRatio:        reg.Gauge("ze_bgp_pool_used_ratio", "Overflow pool utilization (0.0 = empty, 1.0 = full)."),
 
 		peerState:     reg.GaugeVec("ze_peer_state", "Peer lifecycle state (0=stopped, 1=connecting, 2=passive, 3=established, 4=idle-hold).", []string{metricLabelPeer}),
+		peerFSMState:  reg.GaugeVec("ze_peer_fsm_state", "BGP session FSM state (RFC 4273 bgpPeerState).", []string{metricLabelPeer}),
 		peerMsgRecv:   reg.CounterVec("ze_peer_messages_received_total", "BGP messages received from peer.", []string{metricLabelPeer, metricLabelType}),
 		peerMsgSent:   reg.CounterVec("ze_peer_messages_sent_total", "BGP messages sent to peer.", []string{metricLabelPeer, metricLabelType}),
 		overflowItems: reg.GaugeVec("ze_bgp_overflow_items", "Items in per-destination overflow buffer.", []string{metricLabelPeer}),
@@ -293,6 +297,63 @@ func initReactorMetrics(reg metrics.Registry, version, routerID, localAS string)
 		// draft-abraitis-idr-addpath-paths-limit Section 1: the send election
 		pathsLimitElectionFailed: reg.CounterVec("ze_bgp_paths_limit_election_failed_total", "Contested routes sent in arrival order because the RIB could not rank their paths under the peer's PATHS-LIMIT.", []string{metricLabelPeer, metricLabelFamily}),
 	}
+}
+
+// bindPeerFSMStateGauge gives the published peer its series with its current
+// value. The caller MUST hold r.mu so publication and removal are serialized.
+func (m *reactorMetrics) bindPeerFSMStateGauge(key netip.AddrPort, peer *Peer) {
+	peer.mu.Lock()
+	defer peer.mu.Unlock()
+	peer.fsmStateGauge = metrics.SeedGaugeSeries(m.peerFSMState, peer.fsmStateGaugeValueLocked(), key.String())
+}
+
+// deletePeerFSMStateGauge revokes writes before deleting the series. The
+// caller MUST hold r.mu so the key cannot be published again during deletion.
+func (m *reactorMetrics) deletePeerFSMStateGauge(key netip.AddrPort, peer *Peer) {
+	peer.mu.Lock()
+	defer peer.mu.Unlock()
+	peer.fsmStateGauge = nil
+	m.peerFSMState.Delete(key.String())
+}
+
+// setSessionLocked publishes or releases the peer's selected session and its
+// gauge together. The caller MUST hold p.mu for writing.
+func (p *Peer) setSessionLocked(session *Session) {
+	p.session = session
+	p.updateFSMStateGaugeLocked()
+}
+
+// observeSessionFSMState answers a transition only for the selected session.
+// A callback can wait in the FSM's queue, so read the FSM's current state
+// while holding p.mu, which also serializes session changes and peer removal.
+func (p *Peer) observeSessionFSMState(session *Session) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.session == session {
+		p.updateFSMStateGaugeLocked()
+	}
+}
+
+// updateFSMStateGaugeLocked writes only a series the peer still owns.
+// The caller MUST hold p.mu for writing.
+func (p *Peer) updateFSMStateGaugeLocked() {
+	if p.fsmStateGauge != nil {
+		p.fsmStateGauge.Set(p.fsmStateGaugeValueLocked())
+	}
+}
+
+// fsmStateGaugeValueLocked returns the RFC number for the current session or
+// Idle while none is attached. The caller MUST hold p.mu.
+func (p *Peer) fsmStateGaugeValueLocked() float64 {
+	state := fsmstate.Idle
+	if p.session != nil {
+		state = p.session.State()
+	}
+	value, valid := state.Number()
+	if !valid {
+		panic("BUG: session FSM reported an unknown state")
+	}
+	return float64(value)
 }
 
 // metricsUpdateLoop periodically refreshes gauges that are read from snapshots

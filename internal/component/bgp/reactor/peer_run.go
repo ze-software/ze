@@ -361,6 +361,7 @@ func (p *Peer) runOnce() (runErr error) {
 		// The engine's own facts first, so a process reads the transition
 		// before any event the new state produces (peer_fsm_events.go).
 		p.emitFSMEvents(from, to)
+		p.observeSessionFSMState(session)
 
 		transitionReason := from.String() + " -> " + to.String()
 
@@ -508,7 +509,7 @@ func (p *Peer) runOnce() (runErr error) {
 			// The next accept cannot see this Session until both are ready.
 			session.fsm.SetCallback(publishTransition)
 		}
-		p.session = session
+		p.setSessionLocked(session)
 		published = true
 		// Both candidate receipts already own a validated remote
 		// identifier; advancement does not validate it a second time.
@@ -569,7 +570,7 @@ func (p *Peer) runOnce() (runErr error) {
 		//
 		// The unlocked read of p.session here is safe because:
 		//   1. We are inside runOnce's deferred function, running in the SAME
-		//      goroutine that wrote p.session at line 201.
+		//      goroutine that published p.session above.
 		//   2. The session's read goroutine has already exited by the time the
 		//      defer runs (Session.Run has returned), so prefixCounts.warned is
 		//      no longer being mutated. See ClearReportedWarnings godoc.
@@ -592,7 +593,7 @@ func (p *Peer) runOnce() (runErr error) {
 		// join, so no claim of this session's sync lands after the reset.
 		p.resetInitialSyncEOR()
 		p.mu.Lock()
-		p.session = nil
+		p.setSessionLocked(nil)
 		// The phase belongs to the session that ended. A reload compares the
 		// session pointer as well, so this write needs no reactor lock.
 		p.upSession = nil

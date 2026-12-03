@@ -163,8 +163,8 @@ func (r *PrometheusRegistry) GaugeVec(name, help string, labelNames []string) Ga
 		Name: name,
 		Help: help,
 	}, labelNames)
-	r.registry.MustRegister(gv)
 	wrapped := &promGaugeVec{gv: gv, labelCount: len(labelNames)}
+	r.registry.MustRegister(wrapped)
 	r.gaugeVecs[name] = wrapped
 	r.shapes[name] = Shape{Kind: KindGaugeVec, LabelNames: slices.Clone(labelNames)}
 
@@ -312,6 +312,30 @@ type promGaugeVec struct {
 	gv         *prometheus.GaugeVec
 	custody    SeriesCustody
 	labelCount int
+	seedMu     sync.RWMutex
+}
+
+// SeedGaugeSeries sets a gauge series to value and returns its handle. A
+// Prometheus scrape cannot observe the default zero while this call creates
+// and seeds a series. Other backends keep their existing With and Set behavior.
+func SeedGaugeSeries(vec GaugeVec, value float64, labelValues ...string) Gauge {
+	if native, ok := vec.(*promGaugeVec); ok {
+		native.seedMu.Lock()
+		defer native.seedMu.Unlock()
+	}
+	gauge := vec.With(labelValues...)
+	gauge.Set(value)
+	return gauge
+}
+
+func (v *promGaugeVec) Describe(ch chan<- *prometheus.Desc) {
+	v.gv.Describe(ch)
+}
+
+func (v *promGaugeVec) Collect(ch chan<- prometheus.Metric) {
+	v.seedMu.RLock()
+	defer v.seedMu.RUnlock()
+	v.gv.Collect(ch)
 }
 
 func (v *promGaugeVec) With(labelValues ...string) Gauge {

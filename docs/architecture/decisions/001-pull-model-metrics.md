@@ -173,6 +173,11 @@ no-effect retention behavior.
 <!-- source: internal/core/metrics/series_custody.go -- SeriesCustody.Retain, seriesLabelsKey -->
 <!-- source: internal/core/metrics/nop.go -- nopGaugeVec.RetainSeries, nopHistogramVec.RetainSeries -->
 
+`SeedGaugeSeries` sets the first value of a gauge series before the Prometheus
+collector can include it in a scrape. The producer keeps the returned handle
+and pushes later values through `Set`.
+<!-- source: internal/core/metrics/prometheus.go -- SeedGaugeSeries, promGaugeVec.Collect -->
+
 ## Facts
 
 | Fact | Source | Status | Date |

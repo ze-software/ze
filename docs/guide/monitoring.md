@@ -534,8 +534,16 @@ suppression counts as a completed batch because its old output was retired.
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
 | `ze_peer_state` | gauge | `peer` | Peer lifecycle (0=stopped, 1=connecting, 2=passive, 3=established, 4=idle-hold) |
+| `ze_peer_fsm_state` | gauge | `peer` | BGP session state using RFC 4273 numbering (1=Idle, 2=Connect, 3=Active, 4=OpenSent, 5=OpenConfirm, 6=Established) |
 | `ze_peer_messages_received_total` | counter | `peer`, `type` | Messages received (type: update, keepalive, open, notification, refresh, eor) |
 | `ze_peer_messages_sent_total` | counter | `peer`, `type` | Messages sent (type: update, keepalive, open, notification, refresh, eor) |
+
+The `ze_peer_fsm_state` label identifies the remote endpoint, including the BGP
+port (`192.0.2.7:179` or `[2001:db8::7]:179`). A configured or learned peer
+without an attached session reports Idle. Ze removes its series when the peer
+leaves the reactor.
+<!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics, bindPeerFSMStateGauge, deletePeerFSMStateGauge -->
+<!-- source: internal/core/bgp/fsmstate/fsmstate.go -- State.Number -->
 
 #### Session Lifecycle
 

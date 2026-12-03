@@ -54,6 +54,13 @@ buffering, and the replacement for RFC 4271's `ConnectRetryTimer`), see
 | ESTABLISHED | 0x20 | `established` | 6 | Session established, exchanging routes |
 <!-- source: internal/core/bgp/fsmstate/fsmstate.go -- Idle, Active, Connect, OpenSent, OpenConfirm, Established, stateSpecs, State.String, State.LowerString, State.Number -->
 
+Prometheus publishes the RFC 4273 numbers in `ze_peer_fsm_state`. The gauge
+starts at Idle for a peer without a session. Once the reactor attaches a
+session, its observer samples that session's current FSM state when each
+callback runs. On release the gauge returns to Idle, and peer removal deletes
+the series.
+<!-- source: internal/component/bgp/reactor/reactor_metrics.go -- bindPeerFSMStateGauge, deletePeerFSMStateGauge, observeSessionFSMState -->
+
 ---
 
 ## State Transitions

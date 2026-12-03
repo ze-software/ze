@@ -237,6 +237,9 @@ func (r *Reactor) handlePendingCollision(peer *Peer, conn net.Conn) {
 
 	go candidate.watchFailure(ctx)
 	candidate.session.fsm.SetCallback(func(_, _ fsm.State, _ fsm.Event) {
+		// A retained session can transition after the peer publishes it and
+		// before adoptIncoming replaces this callback.
+		peer.observeSessionFSMState(session)
 		select {
 		case candidate.progress <- struct{}{}:
 		default: // One wakeup already represents the latest FSM state.
