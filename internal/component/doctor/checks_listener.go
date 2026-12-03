@@ -27,6 +27,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -125,7 +126,7 @@ func collectAllListeners(tree *config.Tree) ([]serviceListener, error) {
 	return dedupeListeners(listeners), schemaErr
 }
 
-func checkListeners(tree *config.Tree) []diagnostic.Diagnostic {
+func checkListeners(tree *config.Tree, daemonConfig bool) []diagnostic.Diagnostic {
 	var tb textbuf.Buffer
 	var diags []diagnostic.Diagnostic
 
@@ -134,9 +135,16 @@ func checkListeners(tree *config.Tree) []diagnostic.Diagnostic {
 		diags = append(diags, listenerSetUnknown(schemaErr))
 	}
 	for _, l := range listeners {
-		if err := listenerProbe(l); err != nil {
-			diags = append(diags, listenerProbeFinding(&tb, l, err))
+		err := listenerProbe(l)
+		if err == nil {
+			continue
 		}
+		// The daemon's own serving endpoints refuse a second bind. When
+		// checking its config, let the service report its own bind failures.
+		if daemonConfig && errors.Is(err, syscall.EADDRINUSE) {
+			continue
+		}
+		diags = append(diags, listenerProbeFinding(&tb, l, err))
 	}
 
 	return diags

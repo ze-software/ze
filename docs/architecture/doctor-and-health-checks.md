@@ -1080,12 +1080,10 @@ so an idle receiver still reports a missing capability or absent TCX support.
 so `show doctor` reaches the engine's recorded override state and refusal in
 internal and forked modes alike, while an offline local run never reads empty
 engine state as healthy.
-A bind probe MUST NOT judge a port
-its own running daemon holds, because inside the daemon that bind fails on
-every healthy box. The listener probe (`checkListeners`) does not tell the
-routes apart yet: on the daemon route it reports each port the daemon serves
-as a bind failure. `plan/release/validation/spec-doctor-coverage-11-hub-engine.md`
-(AC-1) owns that repair.
+When the daemon checks its own configuration, its listener probe ignores
+address-in-use errors. A second bind fails on a port the daemon already serves.
+The serving component reports its own bind failures. An offline run or a check
+of an explicit candidate configuration still reports occupied endpoints.
 <!-- source: internal/component/doctor/doctor.go -- runChecks -->
 <!-- source: internal/component/doctor/answer.go -- Answer -->
 <!-- source: internal/component/ike/engine/doctor_runtime.go -- engineDoctorChecks, answerDoctorCheck, answerESPFormFastPath -->
@@ -1135,9 +1133,8 @@ holder; for an address no interface holds, the address list. When the start
 cannot be read, the finding says the port may need the capability rather than
 asserting it. A permission refusal depends on the process that bound, so the
 finding names the pid and uid the probe ran as, which is the daemon only when
-the daemon answered the request. The probe still reads a port the running
-daemon holds as a failure on the daemon route (above, and
-`plan/release/validation/spec-doctor-coverage-11-hub-engine.md` AC-1).
+the daemon answered the request. The probe reports occupied ports when it checks
+a candidate configuration or runs offline.
 
 <!-- source: internal/component/config/listener_defaults.go -- builtin listener defaults -->
 <!-- source: internal/component/doctor/checks_listener.go -- collectSchemaListeners, listenerSetUnknown, listenerProbeFinding -->

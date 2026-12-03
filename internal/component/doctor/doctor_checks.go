@@ -302,7 +302,7 @@ func doctorCheckWritableDestinations(ctx diagnostic.DoctorCheckContext) []diagno
 }
 
 func doctorCheckListeners(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	return checkListeners(doctorTree(ctx))
+	return checkListeners(doctorTree(ctx), ctx.DaemonConfig)
 }
 
 func doctorCheckConfigClaims(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {

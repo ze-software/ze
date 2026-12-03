@@ -38,7 +38,7 @@ func TestDoctorRefusesUnderivableListenerSet(t *testing.T) {
 	assert.Equal(t, cause, err.Error())
 	assert.Empty(t, listeners, "an underivable listener set must yield no listener, not a guessed list")
 
-	diags := checkListeners(tree)
+	diags := checkListeners(tree, false)
 	var refusal *diagnostic.Diagnostic
 	for i := range diags {
 		if diags[i].Code == codeDoctorListenerSetUnknown {
@@ -70,7 +70,7 @@ func TestDoctorSchemaWithNoListenerServiceIsAnAnswer(t *testing.T) {
 	require.NoError(t, err, "a schema that loaded is an answer, even with no listener service")
 	assert.Empty(t, listeners)
 
-	for _, d := range checkListeners(tree) {
+	for _, d := range checkListeners(tree, false) {
 		assert.NotEqual(t, codeDoctorListenerSetUnknown, d.Code, "a loaded schema must not be refused: %v", d)
 	}
 	assert.NotContains(t, *probed, "ssh", "a schema without the ssh service yields no ssh probe")

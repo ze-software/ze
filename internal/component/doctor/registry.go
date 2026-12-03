@@ -42,6 +42,7 @@ type doctorCheckContext struct {
 	TargetStore           diagnostic.TargetStoreCapability
 	TargetStoreInspectErr error
 	Platform              *host.PlatformInfo
+	DaemonConfig          bool
 
 	// PluginCheckCodes is the runtime phase's view of the plugin checks
 	// answered beside it (diagnostic.DoctorCheckContext.PluginCheckCodes).
@@ -68,6 +69,7 @@ func runRegisteredChecks(phase doctorCheckPhase, ctx doctorCheckContext) []diagn
 		TargetStore:           ctx.TargetStore,
 		TargetStoreInspectErr: ctx.TargetStoreInspectErr,
 		Platform:              ctx.Platform,
+		DaemonConfig:          ctx.DaemonConfig,
 
 		PluginCheckCodes: ctx.PluginCheckCodes,
 	}

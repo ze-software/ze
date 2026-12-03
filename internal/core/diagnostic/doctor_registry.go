@@ -83,6 +83,9 @@ type DoctorCheckContext struct {
 	TargetStoreInspectErr error
 	Platform              *host.PlatformInfo
 	PluginCheckCodes      map[string]bool
+	// DaemonConfig is true when the daemon checks its own configuration.
+	// An explicit candidate and the offline route leave it false.
+	DaemonConfig bool
 }
 
 // DoctorCheckFunc is the signature of a doctor check function.

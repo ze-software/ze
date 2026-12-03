@@ -279,7 +279,7 @@ func assertDiagCode(t *testing.T, diags []diagnostic.Diagnostic, code string) {
 
 func TestCheckListeners_FreePort(t *testing.T) {
 	tree := config.NewTree()
-	diags := checkListeners(tree)
+	diags := checkListeners(tree, false)
 	assert.Empty(t, diags, "empty tree should produce no listener diagnostics")
 }
 
@@ -301,7 +301,7 @@ func TestCheckListeners_PortInUse(t *testing.T) {
 	srv.Set("port", port)
 	web.AddListEntry("server", "s1", srv)
 
-	diags := checkListeners(tree)
+	diags := checkListeners(tree, false)
 	require.Len(t, diags, 1)
 	assert.Equal(t, "doctor-listen-unavailable", diags[0].Code)
 	assert.Contains(t, diags[0].Message, "web")
@@ -317,7 +317,7 @@ func TestCheckListeners_SSH(t *testing.T) {
 	srv.Set("port", "0")
 	ssh.AddListEntry("server", "s1", srv)
 
-	diags := checkListeners(tree)
+	diags := checkListeners(tree, false)
 	assert.Empty(t, diags, "port 0 should bind successfully")
 }
 
@@ -340,7 +340,7 @@ func TestCheckListeners_API(t *testing.T) {
 	srv.Set("port", port)
 	rest.AddListEntry("server", "s1", srv)
 
-	diags := checkListeners(tree)
+	diags := checkListeners(tree, false)
 	require.Len(t, diags, 1)
 	assert.Equal(t, "doctor-listen-unavailable", diags[0].Code)
 	assert.Contains(t, diags[0].Message, "api-server-rest")
@@ -371,7 +371,7 @@ func TestCheckListeners_BGP(t *testing.T) {
 	asn.Set("remote", "65001")
 	bgp.AddListEntry("peer", "p1", peer)
 
-	diags := checkListeners(tree)
+	diags := checkListeners(tree, false)
 	requireDiag(t, diags, "doctor-bgp-listen", diagnostic.SeverityWarning)
 }
 
@@ -405,7 +405,7 @@ func TestCheckListeners_ServicePorts(t *testing.T) {
 	ntp := env.GetOrCreateContainer("ntp")
 	ntp.Set("enabled", "true")
 
-	diags := checkListeners(tree)
+	diags := checkListeners(tree, false)
 	requireDiag(t, diags, "doctor-bfd-port", diagnostic.SeverityWarning)
 	requireDiag(t, diags, "doctor-ipsec-listen", diagnostic.SeverityWarning)
 	requireDiag(t, diags, "doctor-tftp-listen", diagnostic.SeverityWarning)
