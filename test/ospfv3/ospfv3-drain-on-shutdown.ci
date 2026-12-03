@@ -1,0 +1,62 @@
+# Test: SIGTERM with OSPFv3 drain-on-shutdown re-originates Router-LSA with link metrics at 65535
+# QUESTION: On SIGTERM with OSPFv3 enabled and `ospf { drain-on-shutdown 2; }`,
+# does `show ospf ipv6 database router detail` show Ze's local-originated
+# Router-LSA transition from configured cost 10 to metric 65535 (0xffff) while
+# the drain waits? A unit test cannot prove live SIGTERM -> hub -> OSPFv3
+# engine v6OriginateSelf -> `show ospf ipv6 database router detail` end-to-end.
+# Exercises: SIGTERM -> runStopDrain -> OSPF OnDrain -> drainOSPFStop ->
+#            v6OriginateSelf (maxMetric=true, maxMetricStub=true) ->
+#            `show ospf ipv6 database router detail` observed by drain-observe.
+# VALIDATES: spec-daemon-drain-before-stop AC-11 (OSPFv3 CLI and log half; wire
+#            flooding is proven by interop ospfv3-drain-on-shutdown-frr).
+# PREVENTS:  OSPF stop drain touching only OSPFv2 and leaving OSPFv3 Router-LSA
+#            link metrics at their configured cost during shutdown.
+
+# PLATFORM: needs-linux -- OSPFv3 raw IPv6 socket and dummy netns interface are Linux-only.
+option=needs-linux:caps=net-admin
+option=netns-link:name=eth0:address=2001:db8:1::1/64
+option=env:var=ze.log.plugin.server:value=info
+option=env:var=ze.log.ospf:value=info
+
+stdin=ze-conf:terminator=EOF_CONF
+bus {
+	endpoint drain-observe {
+		external {
+			run "le test fixture plugin/drain-observe ospfv3-router-lsa";
+		}
+		encoding json;
+	}
+}
+
+ospf {
+	router-id 10.0.0.1
+	drain-on-shutdown 2
+	address-family {
+		ipv6 {
+			areas {
+				area 0.0.0.0 { }
+			}
+			interfaces {
+				interface eth0 {
+					area 0.0.0.0
+					network-type broadcast
+					hello-interval 1
+					dead-interval 1
+					cost 10
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:name=daemon:exec=ze -:stdin=ze-conf:ready=drain-fixture: ready
+expect=stderr:contains=drain-fixture: drain received kind=stop
+expect=stderr:contains=drain-fixture: observed ospfv3-router-lsa links=1 metric=65535
+expect=stderr:contains=drain started
+expect=stderr:pattern=drain finished.*plugin=ospf
+expect=stderr:contains=ospf drain: stop drain finished
+reject=stderr:contains=drain-fixture: FAIL
+reject=stderr:contains=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+cmd=stop:seq=2:name=daemon:signal=term
