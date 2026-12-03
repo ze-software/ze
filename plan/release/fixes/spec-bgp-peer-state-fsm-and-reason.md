@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | design |
 | Scope | cli |
 | Priority | P1 |
 | Subsystem | bgp |
@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-26 |
+| Updated | 2026-12-03 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -560,6 +560,23 @@ none
 | 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
 
 ## Design Insights
+
+## Disposition
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-12-03 |
+| Checked at | `5fa19234f0` |
+| Verdict | REWORK |
+| Summary answers | `cf5795bee0` added `fsm-state` to global and family summaries. Include those projections in the key migration. |
+| Peer history | `Peer.runOnce`, `Peer.prepareSessionLeave` and `handlePeerHistory` already record and return the session FSM transitions. Preserve the uppercase states. |
+| Last error | `lastErrorString` returns an at-least-as-recent local close cause or the last NOTIFICATION. The Looking Glass passes that value through. Preserve both branches. |
+| Design gate | The specification has stale architecture citations and no current native judgment or terminal approval. |
+
+The BGP peer-state and reason fields are still required by the approved
+[bridge neighbor inspection spec](spec-exabgp-bridge-show-neighbor.md).
+Refresh the acceptance criteria and design evidence against the current
+producers, then obtain a current judgment and owner approval.
 
 ## Owned journal rows
 | Class file | Date | Surface (short) |
