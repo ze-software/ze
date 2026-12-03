@@ -141,6 +141,11 @@ type PluginDoctorState struct {
 	// restart and every start of the name is refused until it has, so the
 	// restart command is not yet a fix that works.
 	CleanupOwed bool
+	// OpenPolicyOwed is true while the plugin holds kept per-peer OPEN-policy
+	// declarations in openPolicyOwed: ze still advertises those capabilities
+	// and refuses incoming OPENs for matching peers until a running generation
+	// takes over or an accepted reload removes the plugin.
+	OpenPolicyOwed bool
 	// Records is the process's registration and delivery records
 	// (process.DoctorRecord), with delivery problems over the window ending
 	// at the snapshot; zero when HasProcess is false.
@@ -236,6 +241,7 @@ func (s *Server) pluginDoctorState(name string, configured bool) PluginDoctorSta
 		Disabled:         pm.Disabled(name),
 	}
 	state.CleanupOwed = s.lateCleanupOwed(name)
+	state.OpenPolicyOwed = s.openPolicyOwed.owed(name)
 	state.Stop, state.Down = pm.Stopped(name)
 	state.Enrichers = enricherFailures(name)
 	state.EnrichersDropped = enricherFailuresDropped(name)

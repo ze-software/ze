@@ -57,23 +57,30 @@ func pluginStoppedRows(snapshot *server.DoctorSnapshot) []diagnostic.Diagnostic 
 		if state.Running {
 			continue
 		}
-		rows = append(rows, pluginStoppedRow(state.Name, &state.Stop, state.CleanupOwed))
+		rows = append(rows, pluginStoppedRow(state.Name, &state.Stop, state.CleanupOwed, state.OpenPolicyOwed))
 	}
 	return rows
 }
 
 // pluginStoppedRow is the row for one down plugin, rendered from the shared
 // process.StoppedMessage and process.StoppedFix declaration so ze show doctor
-// and the doctor-plugin-stopped report-bus warning always agree.
-func pluginStoppedRow(name string, stop *process.PluginStop, cleanupOwed bool) diagnostic.Diagnostic {
+// and the doctor-plugin-stopped report-bus warning always agree. When
+// openPolicyOwed is true, it adds a sentence stating that peers configured
+// with this plugin's OPEN policy are refused until it runs again.
+func pluginStoppedRow(name string, stop *process.PluginStop, cleanupOwed, openPolicyOwed bool) diagnostic.Diagnostic {
 	effective := *stop
 	if cleanupOwed {
 		effective.CleanupOwed = true
 	}
+	var msg textbuf.Buffer
+	msg.Str(process.StoppedMessage(name, &effective))
+	if openPolicyOwed {
+		msg.Str("; peers configured with this plugin's OPEN policy are refused until it runs again")
+	}
 	return diagnostic.Diagnostic{
 		Code:     diagnostic.CodeDoctorPluginStopped,
 		Severity: diagnostic.SeverityError,
-		Message:  process.StoppedMessage(name, &effective),
+		Message:  msg.String(),
 		Fix:      process.StoppedFix(name, &effective),
 	}
 }

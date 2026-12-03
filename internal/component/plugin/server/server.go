@@ -239,6 +239,10 @@ type Server struct {
 	// lateCleanups holds each replaced process whose runtime cleanup outlived
 	// its restart's wait, until that cleanup has run (restart.go).
 	lateCleanups lateCleanupRecord
+	// openPolicyOwed holds each configured OPEN-policy validator whose
+	// per-peer capability declarations remain injected while no running
+	// generation answers validate-open (restart.go).
+	openPolicyOwed openPolicyOwedRecord
 	// restartControllers reserves a name through replacement cleanup and startup.
 	restartControllers restartControllerSet
 	// capabilityRestore is the latest failed capability restore since the
@@ -1348,29 +1352,30 @@ func (s *Server) GetPluginCapabilitiesForSelectors(selectors ...string) []plugin
 // bgp-softver declare per-peer capabilities and validate no OPEN, so a per-peer
 // declaration alone does not make a plugin an OPEN validator.
 //
-// Reading the registration through the live processes cannot report a departed plugin as
-// present policy: releasePluginRegistrations (restart.go) removes a stopped plugin's
-// capabilities and its registration together, so a name absent from the process list is
-// absent from the injector too.
+// This producer reads BOTH live slots (pm.AllProcesses, intentionally never restricted
+// to running-only processes) AND openPolicyOwed: when a configured OPEN-policy validator
+// exits, fails a restart, or is mid-restart, releasePluginRegistrations and
+// applyFailurePolicy keep its per-peer capability declarations injected and record its
+// name in openPolicyOwed (RFC 9234 Sections 4.1 and 4.2). The record clears only when a
+// replacement reaches StageRunning or an accepted reload removes the plugin.
 //
-// broadcastValidateOpen (internal/component/bgp/server/validate.go) requires an answer
-// from every name this returns, and refuses the OPEN when one does not answer.
+// broadcastStampedValidateOpen (internal/component/bgp/server/validate.go) requires an
+// answer from every name this returns, and refuses the OPEN fail-closed when one does
+// not answer.
 func (s *Server) PluginsWithPerPeerOpenPolicy(selectors ...string) []string {
 	if s.capInjector == nil {
 		return nil
 	}
 
-	pm := s.ProcessManager()
-	if pm == nil {
-		return nil
-	}
-
 	validators := make(map[string]bool)
-	for _, proc := range pm.AllProcesses() {
-		if reg := proc.Registration(); reg != nil && reg.WantsValidateOpen {
-			validators[proc.Name()] = true
+	if pm := s.ProcessManager(); pm != nil {
+		for _, proc := range pm.AllProcesses() {
+			if reg := proc.Registration(); reg != nil && reg.WantsValidateOpen {
+				validators[proc.Name()] = true
+			}
 		}
 	}
+	s.openPolicyOwed.addTo(validators)
 	if len(validators) == 0 {
 		return nil
 	}

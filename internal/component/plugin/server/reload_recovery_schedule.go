@@ -87,6 +87,7 @@ func (s *Server) restoreOriginalJournals(pending *reloadAcceptance, undo *reload
 		if err != nil {
 			return errors.Join(consumed, err)
 		}
+		entries = s.filterHeldDownRecoveryEntries(pending, entries)
 		s.recordAutoLoadReasons(entries)
 		recovery = autoLoadedConfigs(entries)
 	}
@@ -95,6 +96,46 @@ func (s *Server) restoreOriginalJournals(pending *reloadAcceptance, undo *reload
 		return errors.Join(consumed, err)
 	}
 	return errors.Join(consumed, s.runRecoverySchedule(ctx, pending, undo, schedule, tree))
+}
+
+// filterHeldDownRecoveryEntries omits plugins that were already configured and
+// down when pending began (heldDownOnReject / unconfigureOnAccept). Reload
+// compensation restarts owners that the rejected reload stopped, never a
+// plugin that was already down before the reload started: starting it during
+// rollback would erase its stop record, respawn-limit disable, and owed
+// OPEN-policy state (or fail rollback if it cannot start).
+func (s *Server) filterHeldDownRecoveryEntries(pending *reloadAcceptance, entries []AutoLoadedEndpoint) []AutoLoadedEndpoint {
+	if pending == nil {
+		return entries
+	}
+	if len(entries) == 0 {
+		return entries
+	}
+	s.removalMu.Lock()
+	held := s.heldDownOnReject[pending]
+	unconfig := s.unconfigureOnAccept[pending]
+	var skip map[string]bool
+	if len(held) > 0 || len(unconfig) > 0 {
+		skip = make(map[string]bool, len(held)+len(unconfig))
+		for name := range held {
+			skip[name] = true
+		}
+		for name := range unconfig {
+			skip[name] = true
+		}
+	}
+	s.removalMu.Unlock()
+	if len(skip) == 0 {
+		return entries
+	}
+	kept := entries[:0]
+	for i := range entries {
+		if skip[entries[i].Config.Name] {
+			continue
+		}
+		kept = append(kept, entries[i])
+	}
+	return kept
 }
 
 // inverseChain answers the retained inverses still owed, in exact reverse

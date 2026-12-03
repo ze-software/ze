@@ -178,11 +178,13 @@ func (s *Server) recordUnconfigureOnAccept(scope *reloadAcceptance, name string)
 	s.removalMu.Unlock()
 }
 
-// unconfigureProcessless drops name from the process manager's configured set
-// and server loaded marks when no live process currently holds the slot.
+// unconfigureProcessless drops name from the process manager's configured set,
+// clears any kept OPEN-policy owed record and capabilities, and drops server
+// loaded marks when no live process currently holds the slot.
 func (s *Server) unconfigureProcessless(name string) {
 	pm := s.procManager.Load()
 	if pm == nil {
+		s.clearOpenPolicyOwed(name)
 		s.unmarkPluginLoaded(name)
 		return
 	}
@@ -194,6 +196,7 @@ func (s *Server) unconfigureProcessless(name string) {
 	if pm.GetProcess(name) != nil {
 		return
 	}
+	s.clearOpenPolicyOwed(name)
 	s.unmarkPluginLoaded(name)
 	if regName != "" && regName != name && len(pm.BlocksServing(regName)) == 0 {
 		s.unmarkPluginLoaded(regName)
@@ -222,6 +225,7 @@ func (s *Server) stopProcessRemoval(proc *process.Process, provisional bool) err
 			if pm := s.procManager.Load(); pm != nil {
 				pm.UnconfigureProcess(proc.Name())
 			}
+			s.clearOpenPolicyOwed(proc.Name())
 		}
 		return nil
 	}
@@ -303,6 +307,7 @@ func (s *Server) notifyPluginRemoval(proc *process.Process, provisional bool) er
 				if pm := s.procManager.Load(); pm != nil {
 					pm.UnconfigureProcess(proc.Name())
 				}
+				s.clearOpenPolicyOwed(proc.Name())
 				return nil
 			}
 			return fmt.Errorf("plugin %q removal has no live callback connection", proc.Name())
@@ -338,6 +343,7 @@ func (s *Server) notifyPluginRemoval(proc *process.Process, provisional bool) er
 			if pm := s.procManager.Load(); pm != nil {
 				pm.UnconfigureProcess(proc.Name())
 			}
+			s.clearOpenPolicyOwed(proc.Name())
 		}
 		return nil
 	case <-ctx.Done():
@@ -370,9 +376,10 @@ func (s *Server) finishFailedPluginRemoval(proc *process.Process, attempt *plugi
 // finishRemovalScope is called before the outer reload releases its completion
 // barrier. Successful removals (with or without a live process) are final only
 // if the whole reload was accepted; each finalized removal's name leaves the
-// process manager's configured set. Rejected scopes discard pending
-// process-less unconfigure entries so already-down plugins stay configured and
-// reported down.
+// process manager's configured set and clears any OPEN-policy owed record and
+// kept capability declarations. Rejected scopes discard pending process-less
+// unconfigure entries so already-down plugins stay configured, reported down,
+// and retain any owed OPEN-policy declarations.
 func (s *Server) finishRemovalScope(scope *reloadAcceptance, accepted bool) {
 	s.removalMu.Lock()
 	var finalized []string
@@ -399,6 +406,9 @@ func (s *Server) finishRemovalScope(scope *reloadAcceptance, accepted bool) {
 			for _, name := range finalized {
 				pm.UnconfigureProcess(name)
 			}
+		}
+		for _, name := range finalized {
+			s.clearOpenPolicyOwed(name)
 		}
 	}
 	if accepted && len(pendingUnconfigure) > 0 {
@@ -534,6 +544,7 @@ func (s *Server) restoreRemovedPlugin(ctx context.Context, proc *process.Process
 		if pm := s.procManager.Load(); pm != nil {
 			pm.UnconfigureProcess(proc.Name())
 		}
+		s.clearOpenPolicyOwed(proc.Name())
 		return nil
 	}
 	if attempt.err == nil {
@@ -582,6 +593,7 @@ func (s *Server) restoreRemovedPlugin(ctx context.Context, proc *process.Process
 				return err
 			}
 			pm.UnconfigureProcess(proc.Name())
+			s.clearOpenPolicyOwed(proc.Name())
 		}
 		return nil
 	}

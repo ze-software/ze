@@ -735,6 +735,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 		if pm.GetProcess(proc.Name()) != proc {
 			continue
 		}
+		s.clearOpenPolicyOwedForRunning(proc)
 		s.wg.Go(func() {
 			s.superviseProcess(proc)
 		})
@@ -764,6 +765,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 			phaseErr = errors.Join(phaseErr, err)
 			if candidateReload {
 				pm.UnconfigureProcess(proc.Name())
+				s.clearOpenPolicyOwed(proc.Name())
 				s.unmarkPluginLoaded(proc.Name())
 			} else {
 				pm.RecordStopped(proc.Name(), process.PluginStop{Cause: process.StopHandshakeFailed, Detail: err.Error()})
@@ -1112,7 +1114,11 @@ func (e *engineStartupSink) deliverConfig(ctx context.Context) error {
 }
 
 // OnCapabilities converts and registers the plugin's declared capabilities into
-// the capability injector. A conflict returns the exact plugin-facing message.
+// the capability injector, replacing any kept declarations from a previous
+// generation of the same plugin atomically (so a restarted OPEN-policy
+// validator replaces its predecessor's kept declarations without self-conflict
+// and drops stale peer entries). A conflict with another plugin returns the
+// exact plugin-facing message and leaves kept declarations untouched.
 //
 // Stage 3 records no answer shape. One answer has one encoding, so a command
 // answer is a head, its records and a terminator whatever this plugin declared
@@ -1121,7 +1127,7 @@ func (e *engineStartupSink) onCapabilities(input *rpc.DeclareCapabilitiesInput) 
 	caps := capabilitiesFromRPC(input)
 	caps.PluginName = e.proc.Config().Name
 	e.proc.SetCapabilities(caps)
-	if err := e.s.capInjector.AddPluginCapabilities(caps); err != nil {
+	if err := e.s.capInjector.ReplacePluginCapabilities(map[string]*plugin.PluginCapabilities{caps.PluginName: caps}); err != nil {
 		logger().Error("plugin capability conflict", "plugin", caps.PluginName, "error", err)
 		return fmt.Errorf("capability conflict: %w", err)
 	}

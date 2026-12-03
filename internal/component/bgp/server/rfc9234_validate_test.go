@@ -1,19 +1,25 @@
 package server
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugipc "github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // TestOpenValidationError verifies the OpenValidationError type.
@@ -308,4 +314,122 @@ func TestAskOpenValidatorsLeavesASilentPluginPending(t *testing.T) {
 			assert.Error(t, unansweredOpenValidation("10.0.0.1", pending))
 		})
 	}
+}
+
+// RFC requirement: RFC9234-4.2-2 positive -- when a plugin holding per-peer
+// BGP Role OPEN policy exits under failure-policy ignore and is no longer
+// running, PluginsWithPerPeerOpenPolicy still names it via openPolicyOwed and
+// broadcastValidateOpen rejects an incoming OPEN for that peer with
+// OpenValidationUnavailableError carrying NOTIFICATION code 2, subcode 11
+// (Role Mismatch), while a peer with no per-peer OPEN policy still passes.
+//
+// VALIDATES: spec-single-owner-lifecycle-1-plugin-process AC-11 (D-A) -- end-to-end
+// plugin server owed record feeding BGP OPEN validation refusal (code 2, subcode 11).
+// PREVENTS: a peer whose BGP Role validator exited establishing fail-open
+// without Role validation.
+func TestOpenRefusedWhileValidatorDown(t *testing.T) {
+	snapshot := registry.Snapshot()
+	t.Cleanup(func() { registry.Restore(snapshot) })
+
+	const (
+		validatorName = "rfc9234-down-validator"
+		rolePeerAddr  = "10.0.0.1"
+		plainPeerAddr = "10.0.0.2"
+	)
+
+	crash := make(chan struct{})
+	require.NoError(t, registry.Register(registry.Registration{
+		Name:        validatorName,
+		Description: "RFC 9234 down-validator OPEN refusal test plugin",
+		CLIHandler:  func([]string) int { return 0 },
+		RunEngine: func(conn net.Conn) int {
+			p := sdk.NewWithConn(validatorName, conn)
+			defer p.Close() //nolint:errcheck // Test connection teardown.
+			runCtx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			go func() {
+				<-crash
+				cancel()
+			}()
+			p.DeclareCapabilitiesFrom(func([]sdk.ConfigSection) (sdk.CapabilityDeclaration, error) {
+				return sdk.CapabilityDeclaration{
+					Capabilities: []sdk.CapabilityDecl{{
+						Code:     9,
+						Encoding: sdk.CapEncodingHex,
+						Payload:  "00",
+						Peers:    []string{rolePeerAddr},
+					}},
+				}, nil
+			})
+			p.OnValidateOpen(func(*sdk.ValidateOpenInput) *sdk.ValidateOpenOutput {
+				return &sdk.ValidateOpenOutput{Accept: true}
+			})
+			if err := p.Run(runCtx, &sdk.Registration{FailurePolicy: sdk.FailureIgnore}); err != nil {
+				return 1
+			}
+			return 0
+		},
+	}))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	plugins := []plugin.PluginConfig{{
+		Name:     validatorName,
+		Internal: true,
+		Run:      "ze." + validatorName,
+		Encoder:  plugin.EncodingJSON,
+	}}
+	srv, err := pluginserver.NewServer(&pluginserver.ServerConfig{
+		Plugins:         plugins,
+		ConfigNeedHolds: config.ConfigNeedHolds(map[string]any{}),
+	}, nil)
+	require.NoError(t, err)
+	srv.SetProcessSpawner(&openObserverSpawner{ctx: ctx})
+	require.NoError(t, srv.StartWithContext(ctx))
+	t.Cleanup(srv.Stop)
+	require.NoError(t, srv.WaitForStartupComplete(ctx))
+
+	// While running, matching Provider (0) / Customer (3) OPEN pair succeeds.
+	runningPolicy := srv.PluginsWithPerPeerOpenPolicy(rolePeerAddr)
+	require.Equal(t, []string{validatorName}, runningPolicy)
+	require.NoError(t, broadcastValidateOpen(srv, rolePeerAddr, "", runningPolicy, roleOpen(0), roleOpen(3)))
+
+	// Validator exits under failure-policy ignore and stays down.
+	close(crash)
+	pm := srv.ProcessManager()
+	require.NotNil(t, pm)
+	require.Eventually(t, func() bool {
+		_, down := pm.Stopped(validatorName)
+		return down
+	}, 10*time.Second, 10*time.Millisecond, "validator must record stopped after exit")
+
+	// RFC 9234 S4.1: Role capability stays injected while validator is down.
+	injected := srv.GetPluginCapabilitiesForSelectors(rolePeerAddr)
+	var hasRoleCap bool
+	for _, c := range injected {
+		if c.Plugin == validatorName && c.Code == 9 && len(c.Value) == 1 && c.Value[0] == 0x00 {
+			hasRoleCap = true
+		}
+	}
+	assert.True(t, hasRoleCap, "Role capability must stay injected while validator is down")
+
+	// RFC 9234 S4.2: incoming OPEN for the role-configured peer is refused with 2/11.
+	downPolicy := srv.PluginsWithPerPeerOpenPolicy(rolePeerAddr)
+	require.Equal(t, []string{validatorName}, downPolicy)
+
+	err = broadcastValidateOpen(srv, rolePeerAddr, "", downPolicy, roleOpen(0), roleOpen(3))
+	require.Error(t, err)
+	var unavailable *OpenValidationUnavailableError
+	require.ErrorAs(t, err, &unavailable)
+	assert.Equal(t, rolePeerAddr, unavailable.Peer)
+	assert.Equal(t, []string{validatorName}, unavailable.Plugins)
+	code, sub := unavailable.NotifyCodes()
+	assert.Equal(t, uint8(message.NotifyOpenMessage), code)
+	assert.Equal(t, message.NotifyOpenRoleMismatch, sub)
+
+	// A peer with no per-peer OPEN policy is unaffected.
+	plainPolicy := srv.PluginsWithPerPeerOpenPolicy(plainPeerAddr)
+	assert.Empty(t, plainPolicy)
+	assert.NoError(t, broadcastValidateOpen(srv, plainPeerAddr, "", plainPolicy, roleOpen(0), roleOpen(3)))
 }

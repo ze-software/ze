@@ -253,3 +253,44 @@ func TestStoppedBusWarningMatchesDoctorRowWhileCleanupOwed(t *testing.T) {
 		})
 	}
 }
+
+// TestPluginStoppedRowWhileOpenPolicyOwed verifies that a down OPEN-policy
+// validator's doctor row states that peers configured with its OPEN policy are
+// refused until it runs again, while keeping the restart command alone as Fix,
+// and omits that sentence when OpenPolicyOwed is false.
+//
+// VALIDATES: spec-single-owner-lifecycle-1-plugin-process AC-11 --
+// PluginDoctorState.OpenPolicyOwed surfaces in pluginStoppedRow.
+// PREVENTS: an operator seeing a down policy plugin without knowing that
+// matching peer OPENs are refused fail-closed until it restarts.
+func TestPluginStoppedRowWhileOpenPolicyOwed(t *testing.T) {
+	const openPolicyClause = "peers configured with this plugin's OPEN policy are refused until it runs again"
+	stop := process.PluginStop{
+		Cause:      process.StopPolicyExit,
+		Policy:     "ignore",
+		ExitStatus: process.ExitedWith("exit code 0"),
+	}
+
+	owed := pluginStoppedRows(&server.DoctorSnapshot{Plugins: []server.PluginDoctorState{
+		{Name: "role-validator", Configured: true, Down: true, Stop: stop, OpenPolicyOwed: true},
+	}})
+	if len(owed) != 1 {
+		t.Fatalf("rows = %d, want 1: %+v", len(owed), owed)
+	}
+	if !strings.Contains(owed[0].Message, openPolicyClause) {
+		t.Errorf("message %q does not contain %q", owed[0].Message, openPolicyClause)
+	}
+	if owed[0].Fix != process.RestartCommand("role-validator") {
+		t.Errorf("fix %q, want %q", owed[0].Fix, process.RestartCommand("role-validator"))
+	}
+
+	ordinary := pluginStoppedRows(&server.DoctorSnapshot{Plugins: []server.PluginDoctorState{
+		{Name: "ordinary-plugin", Configured: true, Down: true, Stop: stop, OpenPolicyOwed: false},
+	}})
+	if len(ordinary) != 1 {
+		t.Fatalf("rows = %d, want 1: %+v", len(ordinary), ordinary)
+	}
+	if strings.Contains(ordinary[0].Message, openPolicyClause) {
+		t.Errorf("ordinary stopped plugin message unexpectedly contains OPEN policy clause: %q", ordinary[0].Message)
+	}
+}

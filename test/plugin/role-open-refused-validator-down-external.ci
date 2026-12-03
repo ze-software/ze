@@ -1,0 +1,114 @@
+# Test: a peer with per-peer OPEN policy is refused fail-closed with
+#       NOTIFICATION 2/11 (Role Mismatch) while its forked policy plugin
+#       (`process separate`) is down, Ze's OPEN still carries the Role
+#       capability (code 9), and the peer establishes once the policy plugin
+#       restarts.
+#
+# Question: when a forked plugin (`process separate`) holding per-peer OPEN
+#   policy (Stage 3 Role capability code 9 + WantsValidateOpen) exits under
+#   `failure-policy: ignore`, does Ze still advertise the Role capability
+#   (RFC 9234 S4.1) in its outgoing OPEN, report in `show doctor` that peers
+#   configured with this plugin's OPEN policy are refused until it runs again,
+#   reject an incoming peer OPEN with exact NOTIFICATION 2/11 (RFC 9234 S4.2),
+#   and let the same peer establish once `request plugin restart` brings
+#   generation 2 to running over TLS connect-back?
+# Why not a unit test: only a live daemon with `process separate` proves the
+#   end-to-end TLS connect-back lifecycle, wire OPEN, CapabilityInjector
+#   retention across forked plugin exit, PluginsWithPerPeerOpenPolicy owed
+#   record, real TCP NOTIFICATION 2/11 refusal, and Stage 3 capability
+#   replacement on restart against a real BGP FSM session.
+#
+# Spec: spec-single-owner-lifecycle-1-plugin-process AC-11 (D-A), RFC 9234 S4.1/S4.2
+# VALIDATES: a retired forked OPEN-policy plugin keeps its per-peer Role
+#   capability injected and keeps incoming peer OPENs failing closed with
+#   NOTIFICATION 2/11 until a running forked generation replaces its
+#   declarations and validates the OPEN.
+# PREVENTS: fail-open session establishment when a forked OPEN policy plugin
+#   has exited or is down.
+
+option=timeout:value=60s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=running.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint fake-open-policy {
+		internal fake-open-policy;
+		process separate;
+	}
+}
+bgp {
+	peer peer1 {
+		connection {
+			local { ip 127.0.0.1; port $PORT2; }
+			remote { ip 127.0.0.2; connect false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start running.conf:name=daemon:ready=Ze running.
+
+# State 1: generation 1 of forked fake-open-policy is running and peer1 is Active.
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer open-policy-1 "show test open-policy status":exit=0
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer active "show bgp peer 127.0.0.2 detail | json":exit=0
+
+# Trigger generation 1 exit (failure-policy: ignore -> plugin stays down).
+cmd=foreground:seq=4:exec=ze cli -c "request test open-policy exit":exit=0
+expect=stdout:contains=open-policy generation 1 exiting
+
+# State 2: fake-open-policy is recorded stopped under doctor-plugin-stopped.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer doctor-plugin-stopped "show warnings | json":exit=0
+
+cmd=foreground:seq=6:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="code": "doctor-plugin-stopped"
+expect=stdout:contains=configured plugin fake-open-policy is not running
+expect=stdout:contains=failure policy ignore
+expect=stdout:contains=peers configured with this plugin's OPEN policy are refused until it runs again
+
+# AC-11 (RFC 9234 S4.1 + S4.2): even with a matching Customer (3) OPEN, Ze MUST
+# still advertise local Provider (0) Role capability and refuse with NOTIFICATION 2/11.
+cmd=foreground:seq=7:exec=le test fixture plugin/bgp-role-open-probe refused 127.0.0.1:$PORT2 127.0.0.2 65001 0 3:exit=0
+expect=stdout:contains=OK: ze OPEN carried Role capability 0 and refused peer OPEN with NOTIFICATION 2/11
+
+# Restart fake-open-policy so generation 2 takes over Stage 3 declarations and OPEN checks.
+cmd=foreground:seq=8:exec=ze cli -c "request plugin restart fake-open-policy | json":exit=0
+expect=stdout:contains=plugin fake-open-policy started again
+expect=stdout:pattern="was-running":\s*false
+
+cmd=foreground:seq=9:exec=ze cli -c "show test open-policy status":exit=0
+expect=stdout:contains=open-policy-2
+reject=stdout:contains=open-policy-1
+
+cmd=foreground:seq=10:exec=le test fixture daemon/await-absent doctor-plugin-stopped "show warnings | json":exit=0
+cmd=foreground:seq=11:exec=le test fixture daemon/await-answer active "show bgp peer 127.0.0.2 detail | json":exit=0
+
+# With generation 2 running, the same matching Customer (3) OPEN establishes.
+cmd=foreground:seq=12:exec=le test fixture plugin/bgp-role-open-probe establish 127.0.0.1:$PORT2 127.0.0.2 65001 0 3:exit=0
+expect=stdout:contains=OK: ze OPEN carried Role capability 0 and session established
+
+cmd=stop:seq=13:name=daemon:signal=term

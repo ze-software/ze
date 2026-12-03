@@ -1974,8 +1974,14 @@ in flight (or after a rejected reload recovers its removals), the name remains
 configured until the scope settles. A plugin that was already down when a
 reload removes its config roots or displaces its FIB selection is recorded on
 the reload acceptance scope and dropped by `ProcessManager.UnconfigureProcess`
-when the reload is accepted, clearing its configured entry, stop record, and
-`doctor-plugin-stopped` row; a rejected reload preserves them. A candidate
+when the reload is accepted, clearing its configured entry, stop record,
+`doctor-plugin-stopped` row, and any owed per-peer OPEN-policy record and kept
+capability declarations (`clearOpenPolicyOwed`); a rejected reload preserves
+all of them. While a stopped configured plugin holds kept per-peer OPEN-policy
+declarations (`openPolicyOwedRecord`, surfaced as `PluginDoctorState.OpenPolicyOwed`),
+`pluginStoppedRow` appends a sentence stating that peers configured with this
+plugin's OPEN policy are refused until it runs again, while keeping
+`ze request plugin restart <name>` alone as `Fix`. A candidate
 plugin that a refused reload auto-loaded and whose startup failed at any stage
 (below `StageRunning` or during generation readiness) is unconfigured
 immediately without recording a stop, so neither `ConfiguredNames` nor
@@ -2017,12 +2023,13 @@ remains owned by that original resource until its recovery is confirmed.
 <!-- source: internal/component/plugin/server/startup_autoload.go -- collectProcessesForRemovedConfigPaths, stopCollectedProcesses -->
 <!-- source: internal/component/plugin/server/startup_removal.go -- finishRemovalScope, rollbackStartupProcess -->
 <!-- source: internal/component/plugin/server/reload_dataplane_writer.go -- judgeReloadWriters -->
-<!-- source: internal/component/plugin/server/restart.go -- lateCleanupRecord, lateCleanupOwed -->
+<!-- source: internal/component/plugin/server/restart.go -- lateCleanupRecord, lateCleanupOwed, openPolicyOwedRecord, clearOpenPolicyOwed -->
+<!-- source: internal/component/plugin/server/doctor_snapshot.go -- PluginDoctorState, pluginDoctorState -->
 <!-- source: internal/component/plugin/doctor/checks_runtime.go -- pluginStoppedRow -->
 
 | Check | Phase | Code | Reports | Fix |
 |-------|-------|------|---------|-----|
-| `plugin-stopped` | runtime | `doctor-plugin-stopped` (error) | each configured plugin recorded down, with the cause, policy, exit status and time | `ze request plugin restart <name>`; while a stopped process of it owes its cleanup, the same command once that cleanup has finished, with a restart of the ze daemon named in the row as the last resort |
+| `plugin-stopped` | runtime | `doctor-plugin-stopped` (error) | each configured plugin recorded down, with the cause, policy, exit status and time, plus whether peers configured with its OPEN policy are refused until it runs again | `ze request plugin restart <name>`; while a stopped process of it owes its cleanup, the same command once that cleanup has finished, with a restart of the ze daemon named in the row as the last resort |
 | `recent-events` | runtime | `doctor-plugin-crashed` (event) | each unasked exit, with its exit status (or, for a plugin that closed its connection and whose process had not ended within the wait, that it had not ended) and the policy ze applied | `ze show errors` |
 | `plugin-fatal-stop` | pre-config | `doctor-plugin-fatal-stop` (error) | each `fatal-policy` or `boot-refused` entry of the last-stop record, with plugin, detail and time | the plugin's log lines before that time, then its config change; for an entry that names no plugin (a boot refusal other than a missing dependency), ze's log before that time, with no grep |
 | `plugin-fatal-stop` | pre-config | `doctor-plugin-schema-refused` (error) | each `schema-refused` entry of the last-stop record: the start ended because ze refused the YANG module an external plugin declared, with the time and the refusal's own text | the command the refusal named (the conformance check of the plugin's run line); ze's log before that time when it named none |

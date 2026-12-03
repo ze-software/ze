@@ -227,6 +227,162 @@ func (s *Server) lateCleanupOwed(name string) bool {
 	return stillOwed
 }
 
+// openPolicyOwedRecord holds the configured plugins whose per-peer OPEN-policy
+// capability declarations remain injected while no running generation serves
+// them (for example after an ignore exit, a failed restart, or during a restart
+// window). Its zero value is empty and ready. Safe for concurrent use.
+type openPolicyOwedRecord struct {
+	mu    sync.RWMutex
+	names map[string]struct{}
+}
+
+// owe records name as owing per-peer OPEN-policy validation while down or
+// restarting.
+func (r *openPolicyOwedRecord) owe(name string) {
+	if name == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.names == nil {
+		r.names = make(map[string]struct{})
+	}
+	r.names[name] = struct{}{}
+}
+
+// clear removes name from the owed set and reports whether it was present.
+func (r *openPolicyOwedRecord) clear(name string) bool {
+	if name == "" {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.names[name]; !ok {
+		return false
+	}
+	delete(r.names, name)
+	return true
+}
+
+// owed reports whether name currently owes per-peer OPEN-policy validation.
+func (r *openPolicyOwedRecord) owed(name string) bool {
+	if name == "" {
+		return false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	_, ok := r.names[name]
+	return ok
+}
+
+// addTo inserts every currently owed plugin name into dst.
+func (r *openPolicyOwedRecord) addTo(dst map[string]bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for name := range r.names {
+		dst[name] = true
+	}
+}
+
+// pluginHasPerPeerCapabilities reports whether capInjector currently holds at
+// least one per-peer (non-global) capability declaration owned by name.
+func (s *Server) pluginHasPerPeerCapabilities(name string) bool {
+	if s.capInjector == nil {
+		return false
+	}
+	for _, cap := range s.capInjector.AllCapabilities() {
+		if cap.Plugin == name && cap.PeerAddr != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// keepsPerPeerOpenPolicy reports whether proc's plugin must keep its per-peer
+// OPEN-policy capability declarations injected when this generation ends while
+// the plugin stays configured.
+//
+// RFC 9234 Section 4.1: "If the BGP Role is locally configured, the eBGP
+// speaker MUST advertise the BGP Role Capability in the BGP OPEN message."
+//
+// Derived solely from what the plugin declared (Stage 1 WantsValidateOpen and
+// Stage 3 per-peer capabilities in capInjector), never from a plugin name. If
+// an earlier generation already placed name in openPolicyOwed (for example a
+// failed restart whose replacement never reached Stage 1), its kept
+// declarations stay protected too.
+func (s *Server) keepsPerPeerOpenPolicy(proc *process.Process) bool {
+	if proc == nil {
+		return false
+	}
+	name := proc.Name()
+	if !s.pluginHasPerPeerCapabilities(name) {
+		return false
+	}
+	if s.openPolicyOwed.owed(name) {
+		return true
+	}
+	reg := proc.Registration()
+	return reg != nil && reg.WantsValidateOpen
+}
+
+// releaseOrKeepOpenPolicyCapabilities keeps a configured OPEN-policy
+// validator's per-peer capability declarations injected and records it in
+// openPolicyOwed, or removes a non-validator's capabilities from capInjector.
+//
+// RFC 9234 Section 4.1: "If the BGP Role is locally configured, the eBGP
+// speaker MUST advertise the BGP Role Capability in the BGP OPEN message."
+//
+// An accepted reload removal or non-provisional final stop clears both the
+// owed record and the kept declarations via clearOpenPolicyOwed.
+func (s *Server) releaseOrKeepOpenPolicyCapabilities(proc *process.Process) {
+	if s.capInjector == nil {
+		return
+	}
+	name := proc.Name()
+	if s.keepsPerPeerOpenPolicy(proc) {
+		s.openPolicyOwed.owe(name)
+		return
+	}
+	s.capInjector.RemovePluginCapabilities(name)
+	s.publishCapabilities([]string{name})
+}
+
+// clearOpenPolicyOwedForRunning clears proc's name from openPolicyOwed once
+// proc has reached StageRunning and still holds its live manager slot.
+// Checking the slot prevents a late-starting supervisor from erasing an owed
+// record written after this generation was already replaced or stopped.
+func (s *Server) clearOpenPolicyOwedForRunning(proc *process.Process) {
+	if proc == nil {
+		return
+	}
+	pm := s.procManager.Load()
+	if pm == nil {
+		return
+	}
+	if pm.GetProcess(proc.Name()) != proc {
+		return
+	}
+	if proc.Stage() < plugin.StageRunning {
+		return
+	}
+	s.openPolicyOwed.clear(proc.Name())
+}
+
+// clearOpenPolicyOwed drops name from openPolicyOwed and removes any kept
+// capability declarations from capInjector. Callers invoke this only when name
+// leaves the configured set (an accepted reload removal or a non-provisional
+// final stop of a rolled-back candidate start), never on a rejected reload or
+// while the plugin stays configured.
+func (s *Server) clearOpenPolicyOwed(name string) {
+	if !s.openPolicyOwed.clear(name) {
+		return
+	}
+	if s.capInjector != nil {
+		s.capInjector.RemovePluginCapabilities(name)
+		s.publishCapabilities([]string{name})
+	}
+}
+
 // releasePluginRegistrations removes every engine-side registration a stopped
 // process made, and nothing else. The caller MUST have stopped proc first: the
 // runtime wait below is what orders the removal against the plugin's own exit
@@ -237,13 +393,21 @@ func (s *Server) lateCleanupOwed(name string) bool {
 // respawn has already put the replacement process there, and keeps the plugin
 // marked loaded, because it never stopped being part of this daemon.
 //
-// Everything removed here is keyed by the plugin NAME, so it MUST run before the
-// replacement declares the same names: PluginRegistry.Register refuses a name it
-// already holds, with no exemption for the same plugin registering again.
-// Runtime cleanup also removes name-owned routes, reports and hook state.
-// A replacement MUST wait for that cleanup before registering its state.
-// RunRuntimeCleanupOnce prevents the old exit path from repeating that cleanup
-// after the replacement starts.
+// When proc belongs to a configured OPEN-policy validator (WantsValidateOpen
+// with per-peer capabilities in capInjector), its per-peer capability
+// declarations stay injected and its name enters openPolicyOwed so ze keeps
+// advertising the capability (RFC 9234 Section 4.1) and refusing peer OPENs
+// fail-closed (RFC 9234 Section 4.2) until a running replacement takes over or
+// an accepted reload removes the plugin via clearOpenPolicyOwed. Non-validator
+// plugins release their capabilities here as before.
+//
+// Everything else removed here is keyed by the plugin NAME, so it MUST run
+// before the replacement declares the same names: PluginRegistry.Register
+// refuses a name it already holds, with no exemption for the same plugin
+// registering again. Runtime cleanup also removes name-owned routes, reports
+// and hook state. A replacement MUST wait for that cleanup before registering
+// its state. RunRuntimeCleanupOnce prevents the old exit path from repeating
+// that cleanup after the replacement starts.
 func (s *Server) releasePluginRegistrations(proc *process.Process) {
 	if proc.Stage() >= plugin.StageRunning {
 		proc.WaitRuntimeCleanup()
@@ -256,10 +420,7 @@ func (s *Server) releasePluginRegistrations(proc *process.Process) {
 	}
 	s.unregisterDeclaredBusSends(proc.Name())
 	s.unregisterPluginDriftSubsystems(proc)
-	if s.capInjector != nil {
-		s.capInjector.RemovePluginCapabilities(proc.Name())
-		s.publishCapabilities([]string{proc.Name()})
-	}
+	s.releaseOrKeepOpenPolicyCapabilities(proc)
 	s.removePluginFamilies(proc.Name())
 	// The pipe aliases leave with the plugin, on all three paths that reach
 	// here: a startup that failed at any stage, a running plugin the operator
@@ -327,6 +488,7 @@ func (s *Server) restartHandshake(ctx context.Context, proc *process.Process, bu
 		return err
 	}
 
+	s.clearOpenPolicyOwedForRunning(proc)
 	s.wg.Go(func() { s.superviseProcess(proc) })
 	return nil
 }

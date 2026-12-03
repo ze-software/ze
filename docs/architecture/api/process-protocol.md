@@ -575,13 +575,19 @@ only a response line can produce.
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- serveOne, handleConfigure -->
 
 **Stage 3 names no wire shape.** `DeclareCapabilitiesInput` carries the BGP
-capabilities the plugin injects into OPEN and nothing else. A command answer has
+capabilities the plugin injects into OPEN and nothing else. Stage 3 installs
+the plugin's capabilities via whole-owner replacement
+(`CapabilityInjector.ReplacePluginCapabilities`), so a restarted generation
+replaces any kept declarations from its predecessor atomically without
+self-conflict and drops stale peer entries while still refusing conflicts with
+other plugins. A command answer has
 one encoding on every connection, so a plugin READS the record answer form of
 `dispatch-command` and `dispatch-command-args`, and it WRITES that form for
 `execute-command`, without asking for either.
 <!-- source: pkg/plugin/rpc/types.go -- DeclareCapabilitiesInput, CapabilityDecl -->
 <!-- source: pkg/plugin/sdk/sdk.go -- Plugin.Run, Stage 3 declare-capabilities -->
-<!-- source: internal/component/plugin/server/startup.go -- engineStartupSink -->
+<!-- source: internal/component/plugin/server/startup.go -- engineStartupSink, onCapabilities -->
+<!-- source: internal/component/plugin/registration.go -- CapabilityInjector.ReplacePluginCapabilities -->
 
 **A reload replaces the Stage 3 declaration through the config-verify answer.**
 The engine holds the declaration for every OPEN. A config-verify answer may
@@ -1344,6 +1350,32 @@ recorded stopped process finishes its cleanup (`cleanupProcess` /
 `lateCleanupOwed`), `ClearStoppedCleanupOwed` refreshes the bus warning to drop
 the cleanup-owed notice while keeping the warning active until the plugin runs
 again.
+
+When a configured plugin that validates OPEN messages (`WantsValidateOpen`) and
+declared per-peer capabilities exits, fails a restart, or is in a restart
+window, the server keeps its per-peer capability declarations in
+`CapabilityInjector` and records its name in `openPolicyOwedRecord`
+(`releaseOrKeepOpenPolicyCapabilities`, `keepsPerPeerOpenPolicy`). The engine
+derives this solely from those Stage 1 and Stage 3 declarations and never from
+a plugin name. `PluginsWithPerPeerOpenPolicy` reads both live slots and
+`openPolicyOwedRecord`, so Ze continues advertising the declared per-peer
+capability in outgoing OPEN messages (RFC 9234 Section 4.1) and rejecting
+incoming peer OPENs fail-closed with NOTIFICATION code 2, subcode 11
+(`OpenValidationUnavailableError`, RFC 9234 Section 4.2) while no running
+generation answers; `plugin-stopped` also reports that peers configured with
+the plugin's OPEN policy are refused until it runs again. Capabilities of a
+plugin that does not validate OPEN are still released immediately. The owed
+record clears only when a replacement generation reaches `StageRunning`
+(`clearOpenPolicyOwedForRunning`, after Stage 3 replaced its declarations via
+`ReplacePluginCapabilities`), or when an accepted reload removes the plugin
+(`finishRemovalScope` / `unconfigureProcessless` calling `clearOpenPolicyOwed`,
+preserving both the owed record and kept declarations if the reload is
+rejected).
+<!-- source: internal/component/plugin/server/restart.go -- openPolicyOwedRecord, keepsPerPeerOpenPolicy, releaseOrKeepOpenPolicyCapabilities, clearOpenPolicyOwedForRunning, clearOpenPolicyOwed, releasePluginRegistrations -->
+<!-- source: internal/component/plugin/server/server.go -- PluginsWithPerPeerOpenPolicy -->
+<!-- source: internal/component/plugin/server/startup_removal.go -- finishRemovalScope, unconfigureProcessless -->
+<!-- source: internal/component/plugin/server/doctor_snapshot.go -- PluginDoctorState, pluginDoctorState -->
+<!-- source: internal/component/plugin/doctor/checks_runtime.go -- pluginStoppedRow -->
 
 Each configured name has one restart controller through process replacement,
 outgoing cleanup, startup, and result recording. An operator or rollback restart

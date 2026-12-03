@@ -215,10 +215,16 @@ When `encoding json`:
 
 1. **Timeout**: Default 5s per stage, configurable per-plugin via `timeout` keyword
 2. **Startup**: All-or-nothing (any process failure = reactor fails)
-3. **Respawn**: Re-confirm capability on every spawn
-4. **RIB in API**: Engine has NO route storage - API owns all
-5. **Cache Control**: API decides cache lifetime via `bgp cache` commands
-6. **Polyglot**: API can be Go, Python, Rust, etc.
+3. **Respawn**: Re-confirm capability on every spawn. Stage 3 installs capabilities via `CapabilityInjector.ReplacePluginCapabilities`, so a restarted generation replaces any kept declarations from its predecessor atomically without self-conflict and drops stale peer entries.
+4. **OPEN-policy survival while down**: When a configured plugin that declared `WantsValidateOpen` and per-peer capabilities exits, fails a restart, or is mid-restart, its per-peer capability declarations remain injected and its name is recorded in `openPolicyOwedRecord` (`releaseOrKeepOpenPolicyCapabilities`). `PluginsWithPerPeerOpenPolicy` reads both live slots and that record so Ze still advertises the declared capability (RFC 9234 Section 4.1) and refuses incoming peer OPENs fail-closed with NOTIFICATION 2/11 (RFC 9234 Section 4.2) until a replacement reaches `StageRunning` (`clearOpenPolicyOwedForRunning`) or an accepted reload removes the plugin (`finishRemovalScope` / `unconfigureProcessless` via `clearOpenPolicyOwed`; a rejected reload preserves both). Non-validator plugins release their capabilities immediately at retire.
+5. **RIB in API**: Engine has NO route storage - API owns all
+6. **Cache Control**: API decides cache lifetime via `bgp cache` commands
+7. **Polyglot**: API can be Go, Python, Rust, etc.
+<!-- source: internal/component/plugin/server/startup.go -- engineStartupSink.onCapabilities -->
+<!-- source: internal/component/plugin/registration.go -- CapabilityInjector.ReplacePluginCapabilities -->
+<!-- source: internal/component/plugin/server/restart.go -- openPolicyOwedRecord, releaseOrKeepOpenPolicyCapabilities, clearOpenPolicyOwedForRunning, clearOpenPolicyOwed -->
+<!-- source: internal/component/plugin/server/server.go -- PluginsWithPerPeerOpenPolicy -->
+<!-- source: internal/component/plugin/server/startup_removal.go -- finishRemovalScope, unconfigureProcessless -->
 
 ---
 

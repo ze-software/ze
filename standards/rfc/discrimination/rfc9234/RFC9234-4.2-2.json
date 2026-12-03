@@ -1,6 +1,17 @@
 [
   {
     "rid": "RFC9234-4.2-2",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/server/rfc9234_validate_test.go::TestOpenRefusedWhileValidatorDown",
+    "unit-sha": "7fb37ff220a95eb3",
+    "claim-sha": "ee7a5f8ec9025325",
+    "route": "revert",
+    "producer": "internal/component/plugin/server/server.go::PluginsWithPerPeerOpenPolicy",
+    "producer-sha": "295d56bc086080fe",
+    "break": "body of PluginsWithPerPeerOpenPolicy replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC9234-4.2-2",
     "polarity": "negative",
     "unit": "test/plugin/peer-open-role-complement.ci",
     "unit-sha": "ca02d2302ca98605",
