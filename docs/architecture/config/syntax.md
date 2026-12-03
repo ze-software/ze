@@ -778,7 +778,7 @@ comment above it.
 ### Schema Stamp
 
 Committed config files carry a schema stamp as the first line, naming the Ze
-release that wrote them (`YY.MM.DD`):
+release that wrote them (`YY.MM.DD`, or `YY.MM.DD.N` with a same-day counter):
 
 ```
 # ze-schema: 26.10.07
@@ -793,8 +793,8 @@ in the YANG tree. A writer of the hierarchical form goes through
 rather than adding a second one, so a file names one release, the one that
 wrote it. `ScanStampRelease` reads it back from the first line, and a
 file without a stamp yields an empty release. `version.CompareReleases` sorts
-an empty or unparseable release (such as a dev build's `dev`) as older than
-every dated one, so an unstamped file is never "newer" than the binary.
+an empty or unparseable release (such as a dev build's `dev` or `dev-YY.MM.DD`)
+as older than every dated one, so an unstamped file is never "newer" than the binary.
 
 <!-- source: internal/component/config/stamp.go -- FormatSchemaStamp, SerializeStamped, ScanStampRelease -->
 <!-- source: internal/core/version/version.go -- CompareReleases, IsNewerRelease -->

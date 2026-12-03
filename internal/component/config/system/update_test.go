@@ -205,7 +205,7 @@ func TestUpdateCheckEvent(t *testing.T) {
 	pub, priv := testSigningKeyPair(t)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeSignedVersionJSON(t, w, "99.99.99", priv)
+		writeSignedVersionJSON(t, w, "99.12.31", priv)
 	}))
 	defer srv.Close()
 
@@ -216,10 +216,10 @@ func TestUpdateCheckEvent(t *testing.T) {
 
 	st := uc.Status()
 	if !st.UpdateAvailable {
-		t.Error("expected UpdateAvailable = true for version 99.99.99")
+		t.Error("expected UpdateAvailable = true for version 99.12.31")
 	}
-	if st.RemoteVersion != "99.99.99" {
-		t.Errorf("RemoteVersion = %q, want %q", st.RemoteVersion, "99.99.99")
+	if st.RemoteVersion != "99.12.31" {
+		t.Errorf("RemoteVersion = %q, want %q", st.RemoteVersion, "99.12.31")
 	}
 	if st.SigningKeyFingerprint != pub.Fingerprint() {
 		t.Errorf("SigningKeyFingerprint = %q, want %q", st.SigningKeyFingerprint, pub.Fingerprint())
@@ -243,7 +243,7 @@ func TestUpdateCheckNoEvent(t *testing.T) {
 	pub, priv := testSigningKeyPair(t)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeSignedVersionJSON(t, w, "00.00.01", priv)
+		writeSignedVersionJSON(t, w, "00.01.01", priv)
 	}))
 	defer srv.Close()
 
@@ -268,7 +268,7 @@ func TestUpdateCheckNoEvent(t *testing.T) {
 func TestUpdateCheckStartStop(t *testing.T) {
 	pub, priv := testSigningKeyPair(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeSignedVersionJSON(t, w, "99.99.99", priv)
+		writeSignedVersionJSON(t, w, "99.12.31", priv)
 	}))
 	defer srv.Close()
 
@@ -297,7 +297,7 @@ func TestIsNewer(t *testing.T) {
 		{"26.05.17", "26.05.17", false},
 		{"26.04.01", "26.05.17", false},
 		{"dev", "26.05.17", false},
-		{"99.99.99", "dev", false},
+		{"99.12.31", "dev", false},
 		{"27.01.01", "26.12.31", true},
 		{"26.05.17.1", "26.05.17", true},
 		{"26.05.17.2", "26.05.17.1", true},
@@ -677,5 +677,53 @@ func TestUpdateCheckRedirectWithinOriginFollowed(t *testing.T) {
 	}
 	if ver != "26.06.01" {
 		t.Errorf("fetchVersion() = %q, want %q", ver, "26.06.01")
+	}
+}
+
+// TestIsNewerReleaseAndDevGuard verifies that isNewerRelease orders YY.MM.DD
+// and YY.MM.DD.N numerically, enforces strict calendar and counter bounds on
+// both sides, and refuses upgrades whenever either side is a non-release stamp
+// ("dev", "dev-YY.MM.DD", or "unknown").
+//
+// VALIDATES: spec-release-build AC-3, AC-4, AC-5, AC-6, and AC-7 (Q-9).
+// PREVENTS: a development build (dev or dev-YY.MM.DD) self-upgrading, a
+// same-day counter ordering lexicographically, or an invalid calendar date
+// passing as a newer release.
+func TestIsNewerReleaseAndDevGuard(t *testing.T) {
+	cases := []struct {
+		name    string
+		remote  string
+		running string
+		want    bool
+	}{
+		// Numeric YY.MM.DD and YY.MM.DD.N ordering.
+		{"absent counter before .1", "26.09.28.1", "26.09.28", true},
+		{"counter 2 > 1", "26.09.28.2", "26.09.28.1", true},
+		{"counter 10 > 2 numeric", "26.09.28.10", "26.09.28.2", true},
+		{"counter 2 not newer than 10", "26.09.28.2", "26.09.28.10", false},
+		{"counter 999 > 10", "26.09.28.999", "26.09.28.10", true},
+		{"next day > .999", "26.09.29", "26.09.28.999", true},
+		{"leap day 28.02.29 > 28.02.28", "28.02.29", "28.02.28", true},
+		{"year 00.01.01 older than 26.01.01", "26.01.01", "00.01.01", true},
+		// Non-release dev and dev-YY.MM.DD guards on either side.
+		{"dev running never upgrades", "99.12.31", "dev", false},
+		{"dev-dated running never upgrades", "99.12.31", "dev-26.12.03", false},
+		{"unknown running never upgrades", "99.12.31", "unknown", false},
+		{"dev remote never newer", "dev", "26.09.28", false},
+		{"dev-dated remote never newer", "dev-26.12.03", "26.09.28", false},
+		// Strict calendar and counter refusals on either side.
+		{"invalid calendar month/day remote", "99.99.99", "26.09.28", false},
+		{"non-leap feb 29 remote", "26.02.29", "26.02.28", false},
+		{"counter 0 remote", "26.09.28.0", "26.09.28", false},
+		{"counter 1000 remote", "26.09.28.1000", "26.09.28.999", false},
+		{"four-digit year remote", "2026.09.29", "26.09.28", false},
+		{"invalid calendar running", "26.09.29", "26.02.29", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isNewerRelease(tc.remote, tc.running); got != tc.want {
+				t.Errorf("isNewerRelease(%q, %q) = %v, want %v", tc.remote, tc.running, got, tc.want)
+			}
+		})
 	}
 }

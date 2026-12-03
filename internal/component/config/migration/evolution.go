@@ -15,12 +15,12 @@ import (
 )
 
 var (
-	errInvalidRelease  = errors.New("invalid evolution release format (want YY.MM.DD)")
+	errInvalidRelease  = errors.New("invalid evolution release format (want YY.MM.DD or YY.MM.DD.N)")
 	errDuplicateEvolve = errors.New("duplicate evolution registration")
 )
 
 // Evolution defines a single Ze-to-Ze schema change.
-// Each evolution is tagged with the Ze release (YY.MM.DD) that introduced the change.
+// Each evolution is tagged with the Ze release (YY.MM.DD or YY.MM.DD.N) that introduced the change.
 // On startup, evolutions with Release > the stamp's release are applied in order.
 type Evolution struct {
 	Release     string
@@ -129,8 +129,9 @@ func Evolve(tree *config.Tree, stampRelease string) (*EvolveResult, error) {
 }
 
 // applicableEvolutions returns evolutions newer than stampRelease, sorted.
-// When stampRelease is empty or unparseable (e.g. "dev"), every evolution applies
-// except a StampedOnly one, which needs a dated stamp to know the file is old.
+// When stampRelease is empty or unparseable (e.g. "dev" or "dev-YY.MM.DD"), every
+// evolution applies except a StampedOnly one, which needs a dated stamp to know
+// the file is old.
 func applicableEvolutions(stampRelease string) []Evolution {
 	evolutionMu.RLock()
 	defer evolutionMu.RUnlock()

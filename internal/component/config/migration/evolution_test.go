@@ -425,3 +425,70 @@ func TestEvolveCarriesTheNoticeOfABehaviorChange(t *testing.T) {
 		t.Errorf("notices %v, want %v", result.Notices, want)
 	}
 }
+
+// TestEvolveDayCounterAndDevDatedStamp verifies that evolutions accept
+// YY.MM.DD.N releases, order them numerically, refuse invalid calendar dates
+// with an error naming YY.MM.DD or YY.MM.DD.N, and treat dev-YY.MM.DD stamps
+// like dev (skipping StampedOnly evolutions while applying shape evolutions).
+//
+// VALIDATES: spec-release-build AC-3, AC-4, AC-5, AC-6, and AC-7 (Q-9).
+// PREVENTS: same-day counter evolutions ordering lexicographically or
+// dev-YY.MM.DD stamps triggering StampedOnly default-preservation migrations.
+func TestEvolveDayCounterAndDevDatedStamp(t *testing.T) {
+	evolutionMu.Lock()
+	saved := evolutions
+	evolutions = nil
+	evolutionMu.Unlock()
+	t.Cleanup(func() {
+		evolutionMu.Lock()
+		evolutions = saved
+		evolutionMu.Unlock()
+	})
+
+	// Invalid calendar date refused with expected form in error.
+	if err := RegisterEvolution(Evolution{
+		Release: "26.02.29",
+		Name:    "bad-leap",
+		Detect:  func(*config.Tree) bool { return false },
+		Apply:   func(t *config.Tree) (*config.Tree, error) { return t, nil },
+	}); err == nil {
+		t.Fatal("RegisterEvolution accepted invalid non-leap date 26.02.29")
+	}
+
+	var order []string
+	record := func(name string) func(*config.Tree) (*config.Tree, error) {
+		return func(t *config.Tree) (*config.Tree, error) {
+			order = append(order, name)
+			return t.Clone(), nil
+		}
+	}
+
+	for _, e := range []Evolution{
+		{Release: "26.09.28.10", Name: "tenth", Detect: func(*config.Tree) bool { return true }, Apply: record("tenth")},
+		{Release: "26.09.28.2", Name: "second", Detect: func(*config.Tree) bool { return true }, Apply: record("second")},
+		{Release: "26.09.28.1", Name: "stamped-only", StampedOnly: true, Detect: func(*config.Tree) bool { return true }, Apply: record("stamped-only")},
+	} {
+		if err := RegisterEvolution(e); err != nil {
+			t.Fatalf("RegisterEvolution(%s): %v", e.Release, err)
+		}
+	}
+
+	// From 26.09.28, all three apply in numeric order: .1, .2, .10.
+	res, err := Evolve(config.NewTree(), "26.09.28")
+	if err != nil {
+		t.Fatalf("Evolve(26.09.28): %v", err)
+	}
+	if res == nil || !slices.Equal(order, []string{"stamped-only", "second", "tenth"}) {
+		t.Errorf("Evolve(26.09.28) order = %v, want [stamped-only second tenth]", order)
+	}
+
+	// From dev-26.12.03, StampedOnly is skipped while shape evolutions run in numeric order.
+	order = nil
+	res, err = Evolve(config.NewTree(), "dev-26.12.03")
+	if err != nil {
+		t.Fatalf("Evolve(dev-26.12.03): %v", err)
+	}
+	if res == nil || !slices.Equal(order, []string{"second", "tenth"}) {
+		t.Errorf("Evolve(dev-26.12.03) order = %v, want [second tenth]", order)
+	}
+}

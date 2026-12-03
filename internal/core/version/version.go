@@ -12,27 +12,59 @@ package version
 import (
 	"cmp"
 	"encoding/json"
-	"math"
 	"os"
 	"runtime"
 	"runtime/debug"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+const (
+	unknownValue  = "unknown"
+	commitLenMax  = 12
+	maxDayCounter = 999
+	baseYear      = 2000
+
+	releaseFormHint = "YY.MM.DD or YY.MM.DD.N"
+	releaseFormWhy  = "Ze releases use a two-digit year (00-99), two-digit calendar month (01-12), two-digit calendar day, and optional dot-separated same-day counter (1-999)"
+	releaseFormFix  = "use a valid calendar version in YY.MM.DD or YY.MM.DD.N form (for example 26.09.28 or 26.09.28.1)"
 )
 
 var (
 	mu        sync.RWMutex
 	release   = "dev"
-	buildDate = "unknown"
+	buildDate = unknownValue
+	commit    = ""
 )
 
 // Stamp stores the release version and build date (called from main via ldflags).
+// Safe for concurrent use.
 func Stamp(v, d string) {
 	mu.Lock()
 	release = v
 	buildDate = d
+	mu.Unlock()
+}
+
+// SetCommit stores the VCS commit hash stamped at build time (called from main
+// via -X main.commit). Values longer than 12 characters are truncated to 12.
+// Passing "" or "unknown" clears the stamped commit so callers fall back to
+// debug.ReadBuildInfo's vcs.revision. Safe for concurrent use.
+func SetCommit(c string) {
+	c = strings.TrimSpace(c)
+	if c == unknownValue {
+		c = ""
+	}
+	if len(c) > commitLenMax {
+		c = c[:commitLenMax]
+	}
+	mu.Lock()
+	commit = c
 	mu.Unlock()
 }
 
@@ -56,8 +88,8 @@ var readInfo = sync.OnceValue(func() info {
 		switch s.Key {
 		case "vcs.revision":
 			i.commit = s.Value
-			if len(i.commit) > 12 {
-				i.commit = i.commit[:12]
+			if len(i.commit) > commitLenMax {
+				i.commit = i.commit[:commitLenMax]
 			}
 		case "vcs.modified":
 			i.modified = s.Value == "true"
@@ -70,16 +102,39 @@ var readInfo = sync.OnceValue(func() info {
 	return i
 })
 
+func resolvedCommit(i info) (string, bool) {
+	mu.RLock()
+	c := commit
+	mu.RUnlock()
+	if c != "" {
+		return c, false
+	}
+	return i.commit, i.modified
+}
+
+// Release returns the stamped release version string. Safe for concurrent use.
 func Release() string {
 	mu.RLock()
 	defer mu.RUnlock()
 	return release
 }
 
+// BuildDate returns the stamped build timestamp string. Safe for concurrent use.
 func BuildDate() string {
 	mu.RLock()
 	defer mu.RUnlock()
 	return buildDate
+}
+
+// Commit returns the 12-character VCS commit hash, preferring the value
+// stamped at build time via SetCommit over debug.ReadBuildInfo's vcs.revision.
+// Returns "unknown" when neither is set. Safe for concurrent use.
+func Commit() string {
+	rev, _ := resolvedCommit(readInfo())
+	if rev == "" {
+		return unknownValue
+	}
+	return rev
 }
 
 // Flavor returns the compiled-in build flavor ("distro", "appliance", or "dev").
@@ -97,27 +152,31 @@ func Answer(extended bool) string {
 	return Short()
 }
 
-// Short returns the single-line version string: "ze 26.04.05 (built 2026-04-05T...)".
+// Short returns the single-line version string: "ze 26.04.05 (built 2026-04-05T...)"
+// when no commit was stamped via SetCommit, or
+// "ze 26.04.05 abcdef012345 (built 2026-04-05T...)" when a commit was stamped.
 func Short() string {
 	mu.RLock()
-	v, d := release, buildDate
+	v, c, d := release, commit, buildDate
 	mu.RUnlock()
 	var tb textbuf.Buffer
-	return tb.Str("ze ").Str(v).Str(" (built ").Str(d).Byte(')').String()
+	tb.Str("ze ").Str(v)
+	if c != "" {
+		tb.Byte(' ').Str(c)
+	}
+	return tb.Str(" (built ").Str(d).Byte(')').String()
 }
 
 // Extended returns multi-line version details including VCS and build metadata.
 func Extended() string {
-	mu.RLock()
-	v, d := release, buildDate
-	mu.RUnlock()
 	i := readInfo()
+	rev, mod := resolvedCommit(i)
 
 	var b textbuf.Buffer
-	b.Str("ze ").Str(v).Str(" (built ").Str(d).Str(")\n")
-	if i.commit != "" {
-		b.Str("  commit:   ").Str(i.commit)
-		if i.modified {
+	b.Str(Short()).Byte('\n')
+	if rev != "" {
+		b.Str("  commit:   ").Str(rev)
+		if mod {
 			b.Str(" (modified)")
 		}
 		b.Byte('\n')
@@ -189,12 +248,13 @@ func BuildIdentity() Identity {
 	v, d := release, buildDate
 	mu.RUnlock()
 	i := readInfo()
+	rev, mod := resolvedCommit(i)
 
 	id := Identity{
 		Release:   v,
 		BuildDate: d,
-		Commit:    i.commit,
-		Modified:  i.modified,
+		Commit:    rev,
+		Modified:  mod,
 		VCSTime:   i.vcsTime,
 		Go:        i.goVer,
 		OS:        runtime.GOOS,
@@ -237,36 +297,168 @@ func ReadManifestFile(path string) (ImageInfo, bool) {
 	return m, true
 }
 
-type releaseVersion struct {
+// ParsedRelease is a validated Ze CalVer release in YY.MM.DD or YY.MM.DD.N form.
+// Its zero value is invalid; construct only through ParseRelease.
+type ParsedRelease struct {
 	year    int
 	month   int
 	day     int
 	counter int
 }
 
+// Year returns the two-digit calendar year (0..99, representing 2000..2099).
+func (r ParsedRelease) Year() int { return r.year }
+
+// Month returns the calendar month (1..12).
+func (r ParsedRelease) Month() int { return r.month }
+
+// Day returns the calendar day of the month (1..daysInMonth).
+func (r ParsedRelease) Day() int { return r.day }
+
+// Counter returns the optional same-day counter (0 when absent, 1..999 when present).
+func (r ParsedRelease) Counter() int { return r.counter }
+
+// Compare orders r against other numerically by year, month, day, then counter
+// (an absent counter sorts before .1).
+func (r ParsedRelease) Compare(other ParsedRelease) int {
+	return cmp.Or(
+		cmp.Compare(r.year, other.year),
+		cmp.Compare(r.month, other.month),
+		cmp.Compare(r.day, other.day),
+		cmp.Compare(r.counter, other.counter),
+	)
+}
+
+// String formats r as YY.MM.DD or YY.MM.DD.N.
+func (r ParsedRelease) String() string {
+	var tb textbuf.Buffer
+	writeTwoDigits(&tb, r.year)
+	tb.Byte('.')
+	writeTwoDigits(&tb, r.month)
+	tb.Byte('.')
+	writeTwoDigits(&tb, r.day)
+	if r.counter > 0 {
+		tb.Byte('.').Int(int64(r.counter))
+	}
+	return tb.String()
+}
+
+func writeTwoDigits(tb *textbuf.Buffer, n int) {
+	if n < 10 {
+		tb.Byte('0')
+	}
+	tb.Int(int64(n))
+}
+
+// ParseRelease parses a strict Ze CalVer release string in YY.MM.DD or
+// YY.MM.DD.N form, enforcing two-digit year (00-99, interpreted as 2000-2099),
+// calendar month (01-12), calendar day (01 through the actual last day of that
+// month including leap years), and an optional same-day counter (1-999 with no
+// leading zero). Invalid inputs return an operator error naming the expected form.
+func ParseRelease(v string) (ParsedRelease, error) {
+	if len(v) < 8 {
+		return ParsedRelease{}, invalidReleaseError(v, "")
+	}
+	if v[2] != '.' {
+		return ParsedRelease{}, invalidReleaseError(v, "")
+	}
+	if v[5] != '.' {
+		return ParsedRelease{}, invalidReleaseError(v, "")
+	}
+	year, ok := parseTwoDigits(v[0:2])
+	if !ok {
+		return ParsedRelease{}, invalidReleaseError(v, "year must be two ASCII digits 00-99")
+	}
+	month, ok := parseTwoDigits(v[3:5])
+	if !ok {
+		return ParsedRelease{}, invalidReleaseError(v, "month must be two ASCII digits 01-12")
+	}
+	if month < 1 {
+		return ParsedRelease{}, invalidReleaseError(v, "month must be 01-12")
+	}
+	if month > 12 {
+		return ParsedRelease{}, invalidReleaseError(v, "month must be 01-12")
+	}
+	day, ok := parseTwoDigits(v[6:8])
+	if !ok {
+		return ParsedRelease{}, invalidReleaseError(v, "day must be two ASCII digits")
+	}
+	maxDay := daysInMonth(baseYear+year, month)
+	if day < 1 {
+		return ParsedRelease{}, invalidReleaseError(v, "day must be 01-"+strconv.Itoa(maxDay)+" for that month")
+	}
+	if day > maxDay {
+		return ParsedRelease{}, invalidReleaseError(v, "day must be 01-"+strconv.Itoa(maxDay)+" for that month")
+	}
+	if len(v) == 8 {
+		return ParsedRelease{year: year, month: month, day: day}, nil
+	}
+	if v[8] != '.' {
+		return ParsedRelease{}, invalidReleaseError(v, "")
+	}
+	counter, ok := parseDayCounter(v[9:])
+	if !ok {
+		return ParsedRelease{}, invalidReleaseError(v, "same-day counter must be 1-999 with no leading zero")
+	}
+	return ParsedRelease{year: year, month: month, day: day, counter: counter}, nil
+}
+
+func invalidReleaseError(v, reason string) *opererr.Error {
+	var tb textbuf.Buffer
+	tb.Str("invalid release version ").Str(strconv.Quote(v))
+	if reason == "" {
+		tb.Str(": expected ").Str(releaseFormHint)
+	} else {
+		tb.Str(": ").Str(reason).Str("; expected ").Str(releaseFormHint)
+	}
+	return opererr.New(tb.String(), releaseFormWhy, releaseFormFix)
+}
+
+func isLeapYear(fullYear int) bool {
+	if fullYear%400 == 0 {
+		return true
+	}
+	if fullYear%100 == 0 {
+		return false
+	}
+	return fullYear%4 == 0
+}
+
+func daysInMonth(fullYear, month int) int {
+	switch month {
+	case 1, 3, 5, 7, 8, 10, 12:
+		return 31
+	case 4, 6, 9, 11:
+		return 30
+	case 2:
+		if isLeapYear(fullYear) {
+			return 29
+		}
+		return 28
+	default:
+		return 0
+	}
+}
+
 // CompareReleases compares two Ze releases (YY.MM.DD or YY.MM.DD.N format).
 // Returns -1 if a < b, 0 if a == b, 1 if a > b.
-// Unparseable releases (e.g. "dev", "") sort as infinitely old (-1 against any valid release).
+// Unparseable releases (e.g. "dev", "dev-26.12.03", "") sort as infinitely old
+// (-1 against any valid release).
 func CompareReleases(a, b string) int {
-	av, aok := parseRelease(a)
-	bv, bok := parseRelease(b)
+	av, aerr := ParseRelease(a)
+	bv, berr := ParseRelease(b)
 
-	if !aok {
-		if !bok {
+	if aerr != nil {
+		if berr != nil {
 			return 0
 		}
 		return -1
 	}
-	if !bok {
+	if berr != nil {
 		return 1
 	}
 
-	return cmp.Or(
-		cmp.Compare(av.year, bv.year),
-		cmp.Compare(av.month, bv.month),
-		cmp.Compare(av.day, bv.day),
-		cmp.Compare(av.counter, bv.counter),
-	)
+	return av.Compare(bv)
 }
 
 // IsNewerRelease returns true if candidate release is newer than base.
@@ -275,46 +467,11 @@ func IsNewerRelease(candidate, base string) bool {
 	return CompareReleases(candidate, base) > 0
 }
 
-// IsValidRelease reports whether v matches YY.MM.DD (two ASCII digits per field)
-// or YY.MM.DD.N (where N is a positive base-10 integer with no leading zero).
+// IsValidRelease reports whether v is a valid Ze release in YY.MM.DD or
+// YY.MM.DD.N form with calendar date bounds and same-day counter 1-999.
 func IsValidRelease(v string) bool {
-	_, ok := parseRelease(v)
-	return ok
-}
-
-func parseRelease(v string) (releaseVersion, bool) {
-	if len(v) < 8 {
-		return releaseVersion{}, false
-	}
-	if v[2] != '.' {
-		return releaseVersion{}, false
-	}
-	if v[5] != '.' {
-		return releaseVersion{}, false
-	}
-	year, ok := parseTwoDigits(v[0:2])
-	if !ok {
-		return releaseVersion{}, false
-	}
-	month, ok := parseTwoDigits(v[3:5])
-	if !ok {
-		return releaseVersion{}, false
-	}
-	day, ok := parseTwoDigits(v[6:8])
-	if !ok {
-		return releaseVersion{}, false
-	}
-	if len(v) == 8 {
-		return releaseVersion{year: year, month: month, day: day}, true
-	}
-	if v[8] != '.' {
-		return releaseVersion{}, false
-	}
-	counter, ok := parseDayCounter(v[9:])
-	if !ok {
-		return releaseVersion{}, false
-	}
-	return releaseVersion{year: year, month: month, day: day, counter: counter}, true
+	_, err := ParseRelease(v)
+	return err == nil
 }
 
 func parseTwoDigits(s string) (int, bool) {
@@ -340,6 +497,9 @@ func parseDayCounter(s string) (int, bool) {
 	if s == "" {
 		return 0, false
 	}
+	if len(s) > 3 {
+		return 0, false
+	}
 	if s[0] < '1' {
 		return 0, false
 	}
@@ -355,10 +515,10 @@ func parseDayCounter(s string) (int, bool) {
 		if b > '9' {
 			return 0, false
 		}
-		if counter > (math.MaxInt-9)/10 {
-			return 0, false
-		}
 		counter = counter*10 + int(b-'0')
+	}
+	if counter > maxDayCounter {
+		return 0, false
 	}
 	return counter, true
 }
@@ -370,12 +530,13 @@ func HTTPHeader() string {
 	v := release
 	mu.RUnlock()
 	i := readInfo()
+	rev, mod := resolvedCommit(i)
 
 	var tb textbuf.Buffer
 	tb.Str("ze/").Str(v).Str(" (")
-	if i.commit != "" {
-		tb.Str(i.commit)
-		if i.modified {
+	if rev != "" {
+		tb.Str(rev)
+		if mod {
 			tb.Byte('+')
 		}
 		tb.Str("; ")

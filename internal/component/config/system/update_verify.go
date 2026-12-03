@@ -283,8 +283,9 @@ func mapVerifyBinaryError(err error, manifestURL string) *opererr.Error {
 
 // isNewerRelease reports whether remote is a strictly newer valid Ze release
 // than running using version.IsValidRelease and version.CompareReleases.
-// Non-release running builds (such as "dev" or "unknown") return false so test
-// builds never self-upgrade unless overridden via ze.test.update.running.version.
+// Non-release builds (such as "dev", "dev-YY.MM.DD", or "unknown") and invalid
+// calendar dates return false so development and test builds never self-upgrade
+// unless overridden via ze.test.update.running.version.
 func isNewerRelease(remote, running string) bool {
 	if !version.IsValidRelease(running) {
 		return false

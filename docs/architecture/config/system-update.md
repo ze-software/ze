@@ -74,10 +74,13 @@ report bus with its fix.
 `signing-key-fingerprint`) all surface it with no extra wiring.
 
 **Version comparison uses `version.IsValidRelease` and `version.CompareReleases`.**
-Ze releases are `YY.MM.DD` or `YY.MM.DD.N` (numeric day counter). Unparseable
-versions on either side, such as the `dev` or `unknown` of a test build,
-short-circuit to "not newer" via `version.IsValidRelease`. Without that guard
-every comparison in a test build would fail.
+Ze releases are `YY.MM.DD` or `YY.MM.DD.N` (strict calendar dates with two-digit
+year `00-99`, month `01-12`, real days per month including leap years, and
+optional same-day counter `1-999` with no leading zero), compared numerically
+part by part with an absent counter sorting before `.1`. Unparseable versions on
+either side, such as `dev`, `dev-YY.MM.DD`, or `unknown` on a development or
+test build, short-circuit to "not newer" via `version.IsValidRelease`. Without
+that guard every comparison in a development or test build would fail.
 
 **Each request carries an `X-Ze-Arch` header**, so the server answers 404 for a
 mismatched architecture. `ze update serve` is the build-infrastructure side: it

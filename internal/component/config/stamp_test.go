@@ -256,3 +256,60 @@ func TestRecoverConfigNoStamp(t *testing.T) {
 		t.Error("RecoverConfig should return false when no stamp")
 	}
 }
+
+// TestRecoverConfigWithDevDatedAndCounterStamps verifies RecoverConfig handles
+// non-release dev-YY.MM.DD stamps and YY.MM.DD.N same-day counter stamps.
+//
+// VALIDATES: spec-release-build AC-5, AC-6, and AC-7 (Q-9) in config recovery.
+// PREVENTS: a dev-YY.MM.DD config stamp triggering false recovery on a release
+// binary or a same-day counter config failing to compare numerically.
+func TestRecoverConfigWithDevDatedAndCounterStamps(t *testing.T) {
+	t.Cleanup(func() { version.Stamp("dev", "unknown") })
+
+	// Release binary accepts a config stamped by a non-release dev-YY.MM.DD build
+	// without entering recovery (dev sorts oldest).
+	version.Stamp("26.09.29", "2026-09-29")
+	devStamped := []byte("# ze-schema: dev-26.12.03\nset bgp router-id 1.2.3.4\n")
+	if res, ok := RecoverConfig(nil, "/nonexistent", devStamped, nil, nil); ok || res != nil {
+		t.Error("RecoverConfig should not trigger for a dev-YY.MM.DD stamped config on a release binary")
+	}
+
+	// Same-day counter binary 26.09.28.10 accepts 26.09.28.2 without recovery.
+	version.Stamp("26.09.28.10", "2026-09-28")
+	olderCounter := []byte("# ze-schema: 26.09.28.2\nset bgp router-id 1.2.3.4\n")
+	if res, ok := RecoverConfig(nil, "/nonexistent", olderCounter, nil, nil); ok || res != nil {
+		t.Error("RecoverConfig should not trigger when stamp 26.09.28.2 < binary 26.09.28.10")
+	}
+
+	// Dev-dated binary recovers an unstamped rollback when active config is a
+	// future release.
+	version.Stamp("dev-26.12.03", "2026-12-03")
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.conf")
+	store, err := storage.Create(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	futureConfig := []byte("# ze-schema: 99.12.31\nset unknown-future-leaf value\n")
+	if err := store.WriteFile(configPath, futureConfig, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	devRollback := []byte("# ze-schema: dev-26.12.03\nset bgp router-id 1.2.3.4\nset bgp session asn local 65000\n")
+	if err := store.WriteVersion(configPath, devRollback, time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+
+	var published []byte
+	res, ok := RecoverConfig(store, configPath, futureConfig, nil, func(content []byte) error {
+		published = content
+		return nil
+	})
+	if !ok || res == nil {
+		t.Fatal("dev-26.12.03 binary did not recover compatible dev-26.12.03 rollback")
+	}
+	if got := ScanStampRelease(published); got != "dev-26.12.03" {
+		t.Errorf("published stamp = %q, want dev-26.12.03", got)
+	}
+}

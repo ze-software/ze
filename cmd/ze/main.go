@@ -55,6 +55,7 @@ import (
 
 var (
 	version   = "dev"
+	commit    = ""
 	buildDate = "unknown"
 )
 

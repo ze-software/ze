@@ -75,7 +75,9 @@ import (
 
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/hostload"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/internal/core/version"
 	"github.com/ze-software/ze/internal/le/go/stdpatch/gen"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
@@ -162,9 +164,13 @@ type Toolchain struct {
 	Procs int
 	// Timeout is the per-test-binary timeout.
 	Timeout string
-	// Version is the release identity every built binary carries.
+	// Version is the release or development identity every built binary carries.
 	Version string
-	// BuildDate is when this invocation started, in UTC, to the second.
+	// Commit is the 12-character VCS revision stamped into a release binary via
+	// -X main.commit. Empty for non-release development builds.
+	Commit string
+	// BuildDate is when this invocation started (or the tagged commit's UTC
+	// committer time for a release build), in UTC, to the second.
 	BuildDate string
 	// LintMemLimit is the soft heap ceiling a golangci-lint run gets.
 	LintMemLimit string
@@ -216,11 +222,80 @@ func New(root string) (Toolchain, error) {
 		GoToolchain:  pin,
 		Procs:        testProcs(),
 		Timeout:      timeoutFromEnv(),
-		Version:      now.Format("06.01.02"),
+		Version:      "dev-" + now.Format("06.01.02"),
 		BuildDate:    now.UTC().Format("2006-01-02T15:04:05Z"),
 		LintMemLimit: lintMemLimit(),
 		ExtraTags:    extraTags(),
 	}, nil
+}
+
+// NewRelease returns a Toolchain configured for a reproducible release build
+// stamped from explicit tag metadata rather than the host clock.
+//
+// releaseVersion must parse as a strict YY.MM.DD or YY.MM.DD.N release, commit
+// must carry at least 12 hexadecimal characters (normalized to 12 lowercase
+// characters), and buildDate must be an RFC3339 timestamp (normalized to UTC).
+func NewRelease(root, releaseVersion, commit, buildDate string) (Toolchain, error) {
+	parsed, err := version.ParseRelease(releaseVersion)
+	if err != nil {
+		return Toolchain{}, err
+	}
+	shortCommit, err := validateReleaseCommit(commit)
+	if err != nil {
+		return Toolchain{}, err
+	}
+	parsedDate, err := time.Parse(time.RFC3339, strings.TrimSpace(buildDate))
+	if err != nil {
+		return Toolchain{}, opererr.Wrap(
+			err,
+			"invalid release build date "+buildDate,
+			"reproducible release builds require the tagged commit's RFC3339 UTC timestamp",
+			"pass the commit timestamp in RFC3339 UTC format (for example 2026-11-28T12:00:00Z)",
+		)
+	}
+	tc, err := New(root)
+	if err != nil {
+		return Toolchain{}, err
+	}
+	tc.Version = parsed.String()
+	tc.Commit = shortCommit
+	tc.BuildDate = parsedDate.UTC().Format("2006-01-02T15:04:05Z")
+	return tc, nil
+}
+
+// releaseCommitLen is the 12-character short commit SHA length stamped into
+// release binaries.
+const releaseCommitLen = 12
+
+func validateReleaseCommit(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) < releaseCommitLen {
+		return "", opererr.New(
+			"invalid release commit "+raw+": must be at least 12 hexadecimal characters",
+			"release binaries stamp the 12-character git commit SHA under -buildvcs=false",
+			"pass the commit SHA from `git rev-parse --short=12 <tag>^{commit}`",
+		)
+	}
+	for i := range len(trimmed) {
+		if !isHexDigit(trimmed[i]) {
+			return "", opererr.New(
+				"invalid release commit "+raw+": contains non-hexadecimal character",
+				"release binaries stamp a hexadecimal git commit SHA under -buildvcs=false",
+				"pass the commit SHA from `git rev-parse --short=12 <tag>^{commit}`",
+			)
+		}
+	}
+	return strings.ToLower(trimmed[:releaseCommitLen]), nil
+}
+
+func isHexDigit(b byte) bool {
+	if b >= '0' && b <= '9' {
+		return true
+	}
+	if b >= 'a' && b <= 'f' {
+		return true
+	}
+	return b >= 'A' && b <= 'F'
 }
 
 // goProgram is the program every argv this package builds starts with.
@@ -542,15 +617,28 @@ func launcherNameCharacter(character rune) bool {
 		character >= '0' && character <= '9' || character == '.' || character == '_' || character == '-'
 }
 
-// LDFlags answers the linker flags every released binary carries.
+// LDFlags answers the linker flags every built binary carries.
 //
 // One string, because that is how `go build -ldflags` takes it. A binary built
 // without these reports an empty version, which is indistinguishable from a
-// binary somebody built by hand.
+// binary somebody built by hand. When Commit is set (release builds),
+// -X main.commit is included so binaries built with -buildvcs=false carry
+// their 12-character revision.
 func (t Toolchain) LDFlags() string {
 	var tb textbuf.Buffer
-	return tb.Str("-X main.version=").Str(t.Version).
-		Str(" -X main.buildDate=").Str(t.BuildDate).String()
+	tb.Str("-X main.version=").Str(t.Version)
+	if t.Commit != "" {
+		tb.Str(" -X main.commit=").Str(t.Commit)
+	}
+	return tb.Str(" -X main.buildDate=").Str(t.BuildDate).String()
+}
+
+// ReleaseBuildFlags answers the reproducible Go build flags every release
+// binary carries: -trimpath so no host directory enters the binary,
+// -buildvcs=false so Go stamps no host VCS metadata, and -ldflags carrying
+// main.version, main.commit, and main.buildDate.
+func (t Toolchain) ReleaseBuildFlags() []string {
+	return []string{trimpathFlag, "-buildvcs=false", "-ldflags", t.LDFlags()}
 }
 
 // TestTags answers the tag set a normal build and test carries: core, every

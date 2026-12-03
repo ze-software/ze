@@ -17,7 +17,8 @@ import (
 const schemaStampPrefix = "# ze-schema: "
 
 // FormatSchemaStamp returns the stamp header line for a config file.
-// Format: "# ze-schema: <release>\n" where release is YY.MM.DD.
+// Format: "# ze-schema: <release>\n" where release is YY.MM.DD or YY.MM.DD.N
+// (or a non-release dev build stamp such as "dev" or "dev-YY.MM.DD").
 func FormatSchemaStamp() string {
 	return schemaStampPrefix + version.Release() + "\n"
 }

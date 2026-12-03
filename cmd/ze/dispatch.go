@@ -149,6 +149,7 @@ func dispatchMain(args []string) int {
 		crashlog.Init()
 	}
 	zeversion.Stamp(version, buildDate)
+	zeversion.SetCommit(commit)
 
 	// A binary that is not the build the caller named answers nothing. See
 	// le_build_name.go for what the root launcher's --name option promises.

@@ -27,6 +27,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/version"
 	"github.com/ze-software/ze/internal/le/go/stdpatch/gen"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
@@ -922,5 +923,101 @@ func TestEnvironmentWithoutAGoAnswerRunsAndWarnsOnce(t *testing.T) {
 	}
 	if !strings.Contains(string(warning), "go env GOFLAGS") {
 		t.Fatalf("the warning names no command to run:\n%s", warning)
+	}
+}
+
+// TestReleaseToolchainStampsFromTag verifies that NewRelease validates the
+// CalVer tag, commit SHA, and UTC build timestamp, sets explicit stamps rather
+// than using the host clock, includes main.commit in LDFlags, and exposes
+// -trimpath and -buildvcs=false in ReleaseBuildFlags.
+//
+// VALIDATES: spec-release-build AC-10 and AC-11.
+// PREVENTS: release builds stamping the host clock, omitting main.commit under
+// -buildvcs=false, or accepting invalid release tags or timestamps.
+func TestReleaseToolchainStampsFromTag(t *testing.T) {
+	root := fixture(t, goodManifest, goodGoMod)
+
+	tc, err := NewRelease(root, "26.11.28", "0123456789ABCDEF0123456789abcdef01234567", "2026-11-28T14:30:00+02:00")
+	if err != nil {
+		t.Fatalf("NewRelease(valid) failed: %v", err)
+	}
+	if tc.Version != "26.11.28" {
+		t.Errorf("Version = %q, want 26.11.28", tc.Version)
+	}
+	if tc.Commit != "0123456789ab" {
+		t.Errorf("Commit = %q, want 0123456789ab", tc.Commit)
+	}
+	if tc.BuildDate != "2026-11-28T12:30:00Z" {
+		t.Errorf("BuildDate = %q, want 2026-11-28T12:30:00Z", tc.BuildDate)
+	}
+	wantLDFlags := "-X main.version=26.11.28 -X main.commit=0123456789ab -X main.buildDate=2026-11-28T12:30:00Z"
+	if got := tc.LDFlags(); got != wantLDFlags {
+		t.Errorf("LDFlags() = %q, want %q", got, wantLDFlags)
+	}
+	wantFlags := []string{"-trimpath", "-buildvcs=false", "-ldflags", wantLDFlags}
+	if got := tc.ReleaseBuildFlags(); !slices.Equal(got, wantFlags) {
+		t.Errorf("ReleaseBuildFlags() = %v, want %v", got, wantFlags)
+	}
+
+	// Same-day counter tag is accepted.
+	tcCounter, err := NewRelease(root, "26.11.28.2", "abcdef012345", "2026-11-28T15:00:00Z")
+	if err != nil {
+		t.Fatalf("NewRelease(counter) failed: %v", err)
+	}
+	if tcCounter.Version != "26.11.28.2" {
+		t.Errorf("counter Version = %q, want 26.11.28.2", tcCounter.Version)
+	}
+
+	// Invalid tags, commits, and build dates are refused.
+	badCases := []struct {
+		name    string
+		ver     string
+		commit  string
+		date    string
+		wantSub string
+	}{
+		{"four-digit year", "2026.11.28", "abcdef012345", "2026-11-28T12:00:00Z", "YY.MM.DD"},
+		{"non-leap feb 29", "26.02.29", "abcdef012345", "2026-11-28T12:00:00Z", "YY.MM.DD"},
+		{"dev stamp", "dev-26.11.28", "abcdef012345", "2026-11-28T12:00:00Z", "YY.MM.DD"},
+		{"short commit", "26.11.28", "abcdef", "2026-11-28T12:00:00Z", "12 hexadecimal"},
+		{"non-hex commit", "26.11.28", "zzzzzzzzzzzz", "2026-11-28T12:00:00Z", "non-hexadecimal"},
+		{"bad build date", "26.11.28", "abcdef012345", "not-a-date", "RFC3339"},
+	}
+	for _, bc := range badCases {
+		t.Run(bc.name, func(t *testing.T) {
+			_, err := NewRelease(root, bc.ver, bc.commit, bc.date)
+			if err == nil {
+				t.Fatalf("NewRelease(%q, %q, %q) succeeded, want refusal", bc.ver, bc.commit, bc.date)
+			}
+			if !strings.Contains(err.Error(), bc.wantSub) {
+				t.Errorf("error = %q, want substring %q", err.Error(), bc.wantSub)
+			}
+		})
+	}
+}
+
+// TestDevToolchainStampIsNotARelease verifies Q-9 / AC-7: a non-release
+// development toolchain stamps dev-YY.MM.DD, which fails version.IsValidRelease
+// and omits -X main.commit.
+//
+// VALIDATES: spec-release-build AC-7 (Q-9).
+// PREVENTS: a development build made on the day of a release being mistaken
+// for that release by the launcher, version installer, or update checker.
+func TestDevToolchainStampIsNotARelease(t *testing.T) {
+	tc, err := New(fixture(t, goodManifest, goodGoMod))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if !strings.HasPrefix(tc.Version, "dev-") {
+		t.Errorf("New().Version = %q, want prefix dev-", tc.Version)
+	}
+	if version.IsValidRelease(tc.Version) {
+		t.Errorf("New().Version = %q parsed as a valid release, want non-release dev stamp", tc.Version)
+	}
+	if tc.Commit != "" {
+		t.Errorf("New().Commit = %q, want empty", tc.Commit)
+	}
+	if strings.Contains(tc.LDFlags(), "-X main.commit=") {
+		t.Errorf("dev LDFlags() unexpectedly carries main.commit: %q", tc.LDFlags())
 	}
 }

@@ -1,0 +1,22 @@
+# Test: le build release targets lists the release target matrix through le's dispatch
+# QUESTION: does `le build release targets` reach the registered build release
+#   area through the compiled le binary, exit 0, and render the target matrix
+#   with supported and unsupported entries while omitting excluded pairs?
+# WHY NOT A UNIT TEST: unit tests in internal/le/build/release call Answer
+#   directly; this test proves the package is blank-imported into internal/le's
+#   composition root and dispatched end-to-end by the compiled le binary.
+# VALIDATES: spec-release-build AC-1 (Wiring Test row 1) through the real entry
+#   point.
+
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=le build release targets:exit=0
+expect=exit:code=0
+expect=stdout:contains=linux
+expect=stdout:contains=amd64
+expect=stdout:contains=darwin
+expect=stdout:contains=arm64
+expect=stdout:contains=windows
+expect=stdout:contains=supported
+expect=stdout:contains=unsupported
+reject=stdout:contains=windows/arm
