@@ -847,6 +847,7 @@ func transformProtocols(ze map[string]any) map[string]any {
 
 		addr := peerAddress(peer)
 		name := protocolID(peer)
+		state := getStr(peer, fieldState)
 
 		received := getNum(peer, "routes-received")
 		accepted := getNum(peer, "routes-accepted")
@@ -855,7 +856,8 @@ func transformProtocols(ze map[string]any) map[string]any {
 
 		protocol := map[string]any{
 			"bird_protocol":    name,
-			fieldState:         getStr(peer, fieldState),
+			fieldState:         state,
+			"info":             bgpProtocolInfo(state, peer),
 			"state_changed":    getStr(peer, "state-changed"),
 			"neighbor_address": addr,
 			"description":      getStr(peer, "description"),
@@ -898,17 +900,32 @@ func transformProtocolsShort(ze map[string]any) map[string]any {
 		}
 
 		name := protocolID(peer)
+		state := getStr(peer, fieldState)
 
 		protocols[name] = map[string]any{
 			"proto":    "BGP",
 			fieldTable: "master",
-			fieldState: getStr(peer, fieldState),
+			fieldState: state,
 			"since":    getStr(peer, "state-changed"),
-			"info":     getStr(peer, fieldState),
+			"info":     bgpProtocolInfo(state, peer),
 		}
 	}
 
 	return apiEnvelope("protocols", protocols)
+}
+
+// bgpProtocolInfo publishes the FSM state and stable reason code. The reason
+// detail can include OS diagnostics and an operator's shutdown message.
+func bgpProtocolInfo(state string, peer map[string]any) string {
+	if state == "" {
+		return ""
+	}
+	reason := getStr(peer, "state-reason")
+	if reason == "" {
+		return state
+	}
+	var tb textbuf.Buffer
+	return tb.Str(state).Byte(' ').Str(reason).String()
 }
 
 // transformRoutes converts Ze route data to birdwatcher routes format.

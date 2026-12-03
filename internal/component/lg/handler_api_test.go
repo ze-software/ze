@@ -202,6 +202,123 @@ func TestTransformProtocolsShortRealSummaryShape(t *testing.T) {
 	}
 }
 
+const bgpSummaryReasonJSON = `{"peers":[
+	{"name":"dial","address":"192.0.2.1","remote-as":65001,
+	 "state":"idle","peer-state":"connecting","state-reason":"connect-refused",
+	 "reason-detail":"dial tcp 192.0.2.1:179: connect: connection refused",
+	 "next-retry":"2026-12-03T12:30:12Z","last-error":""},
+	{"name":"shutdown","address":"192.0.2.2","remote-as":65002,
+	 "state":"idle","peer-state":"idle-hold","state-reason":"operator-shutdown",
+	 "reason-detail":"private maintenance note",
+	 "last-error":"peer accepted no data for the write budget (no NOTIFICATION sent)"},
+	{"name":"sent","address":"192.0.2.3","remote-as":65003,
+	 "state":"idle","peer-state":"connecting","state-reason":"notification-sent",
+	 "reason-detail":"Cease/Administrative Shutdown","last-error":"Cease/Administrative Shutdown"},
+	{"name":"unsent","address":"192.0.2.4","remote-as":65004,
+	 "state":"idle","peer-state":"connecting","state-reason":"notification-sent",
+	 "reason-detail":"Cease/BFD Down (not sent)","last-error":"Cease/BFD Down (not sent)"},
+	{"name":"healthy","address":"192.0.2.5","remote-as":65005,
+	 "state":"established","peer-state":"established","state-reason":"none","last-error":""}
+]}`
+
+// VALIDATES: the full adapter copies the native state and exact last-error and
+// reports the FSM state and reason code in info.
+// PREVENTS: losing a fixed local close, a sent or unsent NOTIFICATION, or the
+// explicit empty last_error, and exposing raw reason details in info.
+func TestTransformProtocolsCarriesFSMStateAndReason(t *testing.T) {
+	checkBGPProtocolReasons(t, transformProtocols(bgpSummaryReasonInput(t)), true)
+}
+
+// VALIDATES: the short adapter reports the same FSM state and reason code.
+// PREVENTS: using the lifecycle state or publishing raw reason detail in info.
+func TestTransformProtocolsShortCarriesFSMStateAndReason(t *testing.T) {
+	checkBGPProtocolReasons(t, transformProtocolsShort(bgpSummaryReasonInput(t)), false)
+}
+
+// VALIDATES: both public protocol endpoints source their BGP rows from the
+// native summary and publish the same safe info over HTTP.
+// PREVENTS: exposing dial diagnostics or administrative text in the public API.
+func TestAPIBGPProtocolsCarryFSMStateAndReason(t *testing.T) {
+	dispatch := func(_ context.Context, _ plugin.CallerIdentity, cmd string) (*plugin.Response, error) {
+		if cmd != "show bgp" {
+			return nil, errUnknownCommand
+		}
+		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(bgpSummaryReasonJSON)), nil
+	}
+	for _, endpoint := range []struct {
+		name string
+		full bool
+	}{
+		{"bgp", true},
+		{"short", false},
+	} {
+		t.Run(endpoint.name, func(t *testing.T) {
+			target := "/api/looking-glass/protocols/" + endpoint.name
+			rec := apiRequest(t, dispatch, target)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s: status %d, body %s", target, rec.Code, rec.Body.String())
+			}
+			var body map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("GET %s: decode: %v", target, err)
+			}
+			checkBGPProtocolReasons(t, body, endpoint.full)
+			for _, private := range []string{
+				"dial tcp 192.0.2.1:179: connect: connection refused",
+				"private maintenance note",
+				"2026-12-03T12:30:12Z",
+			} {
+				if strings.Contains(rec.Body.String(), private) {
+					t.Errorf("GET %s exposed %q", target, private)
+				}
+			}
+		})
+	}
+}
+
+func bgpSummaryReasonInput(t *testing.T) map[string]any {
+	t.Helper()
+	var summary map[string]any
+	if err := json.Unmarshal([]byte(bgpSummaryReasonJSON), &summary); err != nil {
+		t.Fatalf("decode summary: %v", err)
+	}
+	return summary
+}
+
+func checkBGPProtocolReasons(t *testing.T, answer map[string]any, full bool) {
+	t.Helper()
+	protocols, ok := answer["protocols"].(map[string]any)
+	if !ok {
+		t.Fatalf("missing protocols object in %#v", answer)
+	}
+	for _, want := range []struct {
+		name      string
+		state     string
+		info      string
+		lastError string
+	}{
+		{"dial", "idle", "idle connect-refused", ""},
+		{"shutdown", "idle", "idle operator-shutdown",
+			"peer accepted no data for the write budget (no NOTIFICATION sent)"},
+		{"sent", "idle", "idle notification-sent", "Cease/Administrative Shutdown"},
+		{"unsent", "idle", "idle notification-sent", "Cease/BFD Down (not sent)"},
+		{"healthy", "established", "established none", ""},
+	} {
+		peer := lgProtocol(t, protocols, want.name)
+		if got := peer["state"]; got != want.state {
+			t.Errorf("%s state = %#v, want %q", want.name, got, want.state)
+		}
+		if got := peer["info"]; got != want.info {
+			t.Errorf("%s info = %#v, want %q", want.name, got, want.info)
+		}
+		if full {
+			if got := peer["last_error"]; got != want.lastError {
+				t.Errorf("%s last_error = %#v, want %q", want.name, got, want.lastError)
+			}
+		}
+	}
+}
+
 // TestUptimeSecondsFormats verifies uptime coercion across both producer shapes.
 //
 // VALIDATES: Go duration strings convert to seconds; numeric input passes through.

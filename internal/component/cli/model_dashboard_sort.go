@@ -23,6 +23,7 @@ const (
 	sortColumnAddress dashboardSortColumn = iota
 	sortColumnASN
 	sortColumnState
+	sortColumnReason
 	sortColumnUptime
 	sortColumnRx
 	sortColumnTx
@@ -37,7 +38,7 @@ func (c dashboardSortColumn) next() dashboardSortColumn {
 
 // String returns the column display name.
 func (c dashboardSortColumn) String() string {
-	names := [numSortColumns]string{"Peer", "ASN", "State", "Uptime", "Rx", "Tx", "Rate"}
+	names := [numSortColumns]string{"Peer", "ASN", "State", "Reason", "Uptime", "Rx", "Tx", "Rate"}
 	if c >= 0 && c < numSortColumns {
 		return names[c]
 	}
@@ -84,6 +85,8 @@ func comparePeers(a, b dashboardPeer, col dashboardSortColumn, rate rateLookup) 
 		order = cmp.Compare(a.RemoteAS.Value(), b.RemoteAS.Value())
 	case sortColumnState:
 		order = cmp.Compare(stateRank(a.State), stateRank(b.State))
+	case sortColumnReason:
+		order = strings.Compare(a.StateReason, b.StateReason)
 	case sortColumnUptime:
 		order = compareUptime(a.Uptime, b.Uptime)
 	case sortColumnRx:

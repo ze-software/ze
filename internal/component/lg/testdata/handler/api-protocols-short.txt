@@ -13,7 +13,7 @@ header: X-Ze-Version: <VERSION>
   },
   "protocols": {
     "peer1": {
-      "info": "established",
+      "info": "established none",
       "proto": "BGP",
       "since": "2026-01-15T10:00:00Z",
       "state": "established",

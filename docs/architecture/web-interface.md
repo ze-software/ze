@@ -1631,6 +1631,12 @@ The search result panel offers the mode as the third button of
 All BGP data is queried via `CommandDispatcher` (`askCtx`/`queryCtx` calling `CommandDispatcher.JSON` with `r.Context()` and the request's authenticated `plugin.CallerIdentity`, always `ReadOnly: true`). The LG never imports RIB or peer plugin packages. The dispatcher routes commands to the engine and evaluates the caller's RBAC authorization profile (D-4), preserving plugin isolation. When a caller's profile denies a command (`PermissionDenied()`), the looking glass answers HTTP `403 Forbidden` across HTML, HTMX, JSON (`/api/looking-glass/*`), JSend (`/.well-known/looking-glass/*`), and SSE (`/lg/events`).
 <!-- source: internal/component/lg/server.go -- askCtx, queryCtx, isPermissionDenied, engineRefusal -->
 
+Both BGP protocol APIs read `show bgp` through the dispatcher. Their `info`
+field contains the lowercase session state and reason code separated by one
+space. The full BGP response also copies the summary's `last-error` text into
+`last_error`.
+<!-- source: internal/component/lg/handler_api.go -- handleAPIProtocols, handleAPIProtocolsShort, bgpProtocolInfo -->
+
 #### LG AS names
 
 The name of an AS, on the peer tables, a peer's detail and the

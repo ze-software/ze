@@ -11,11 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ze-software/ze/internal/core/bgp/asn"
-
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/ze-software/ze/internal/component/cli/contract"
+	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -65,6 +64,8 @@ type dashboardPeer struct {
 	// notation of its own.
 	RemoteAS           asn.Number
 	State              string
+	StateReason        string
+	NextRetry          time.Time
 	Uptime             string
 	UpdatesReceived    uint32
 	UpdatesSent        uint32
@@ -97,6 +98,8 @@ func parseDashboardSnapshot(data string) (*dashboardSnapshot, error) {
 			Address            string     `json:"address"`
 			RemoteAS           asn.Number `json:"remote-as"`
 			State              string     `json:"state"`
+			StateReason        string     `json:"state-reason"`
+			NextRetry          time.Time  `json:"next-retry"`
 			Uptime             string     `json:"uptime"`
 			UpdatesReceived    uint32     `json:"updates-received"`
 			UpdatesSent        uint32     `json:"updates-sent"`
@@ -124,6 +127,8 @@ func parseDashboardSnapshot(data string) (*dashboardSnapshot, error) {
 			Address:            p.Address,
 			RemoteAS:           p.RemoteAS,
 			State:              p.State,
+			StateReason:        p.StateReason,
+			NextRetry:          p.NextRetry,
 			Uptime:             p.Uptime,
 			UpdatesReceived:    p.UpdatesReceived,
 			UpdatesSent:        p.UpdatesSent,

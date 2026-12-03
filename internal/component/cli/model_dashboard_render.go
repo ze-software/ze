@@ -8,6 +8,7 @@ package cli
 import (
 	"image/color"
 	"strconv"
+	"time"
 
 	"charm.land/lipgloss/v2"
 
@@ -37,18 +38,21 @@ var (
 type dashboardColumnDef struct {
 	col      dashboardSortColumn
 	width    int
-	priority int // 1=never drop, 7=first to drop
+	priority int
 }
+
+const dashboardColumnSeparator = "  "
 
 // dashboardColumns defines the table columns in display order.
 var dashboardColumns = []dashboardColumnDef{
 	{col: sortColumnAddress, width: 16, priority: 1},
 	{col: sortColumnASN, width: 8, priority: 2},
 	{col: sortColumnState, width: 12, priority: 3},
-	{col: sortColumnUptime, width: 10, priority: 4},
-	{col: sortColumnRx, width: 8, priority: 5},
-	{col: sortColumnTx, width: 8, priority: 6},
-	{col: sortColumnRate, width: 8, priority: 7},
+	{col: sortColumnReason, width: 34, priority: 4},
+	{col: sortColumnUptime, width: 10, priority: 5},
+	{col: sortColumnRx, width: 8, priority: 6},
+	{col: sortColumnTx, width: 8, priority: 7},
+	{col: sortColumnRate, width: 8, priority: 8},
 }
 
 // renderDashboardHeader renders the 1-line header bar.
@@ -97,9 +101,9 @@ func visibleColumns(width int) []dashboardColumnDef {
 	// counted before any column is judged to fit. Leaving it out let the table
 	// run selectionMarkerWidth past the terminal, and the wrapped tail then
 	// overwrote the line under it.
-	total := selectionMarkerWidth
+	total := selectionMarkerWidth + (len(cols)-1)*len(dashboardColumnSeparator)
 	for _, c := range cols {
-		total += c.width + 2 // 2 for spacing
+		total += c.width
 	}
 
 	// Drop columns from highest priority number (least important) first.
@@ -112,7 +116,7 @@ func visibleColumns(width int) []dashboardColumnDef {
 				maxIdx = i
 			}
 		}
-		total -= cols[maxIdx].width + 2
+		total -= cols[maxIdx].width + len(dashboardColumnSeparator)
 		cols = append(cols[:maxIdx], cols[maxIdx+1:]...)
 	}
 
@@ -164,7 +168,7 @@ func renderTableHeader(cols []dashboardColumnDef, sortCol dashboardSortColumn, s
 	}
 	// selectionMarkerWidth of leading blanks keeps the headers over the cells
 	// the marker shifts right.
-	return dashHeaderStyle.Render(tb.Reset().Repeat(" ", selectionMarkerWidth).Str(textbuf.Join(parts, "  ")).String())
+	return dashHeaderStyle.Render(tb.Reset().Repeat(" ", selectionMarkerWidth).Str(textbuf.Join(parts, dashboardColumnSeparator)).String())
 }
 
 // renderPeerRow renders a single peer row.
@@ -176,12 +180,17 @@ func renderTableHeader(cols []dashboardColumnDef, sortCol dashboardSortColumn, s
 // Padding a cell that already carried an ANSI escape counted the escape as
 // content. The count exceeded the column, so PadRight added nothing. Every
 // column after State then sat left of its header
-// for `established` and eight left for `idle`.
+// for Established and eight left for Idle.
 func renderPeerRow(p dashboardPeer, cols []dashboardColumnDef, ds *dashboardState, selected bool) string {
 	var tb textbuf.Buffer
 	parts := make([]string, 0, len(cols))
 	for _, c := range cols {
 		val := peerColumnValue(p, c.col, ds)
+		if c.col == sortColumnReason {
+			if len(val) > c.width {
+				val = truncateAtWidth(val, c.width)
+			}
+		}
 		tb.Reset().PadRight(val, c.width)
 		cell := tb.String()
 
@@ -209,7 +218,7 @@ func renderPeerRow(p dashboardPeer, cols []dashboardColumnDef, ds *dashboardStat
 	if selected {
 		marker = dashSelectedStyle.Render("> ")
 	}
-	return tb.Reset().Str(marker).Str(textbuf.Join(parts, "  ")).String()
+	return tb.Reset().Str(marker).Str(textbuf.Join(parts, dashboardColumnSeparator)).String()
 }
 
 // selectionMarkerWidth is the gutter renderPeerRow writes the selection marker
@@ -225,7 +234,9 @@ func peerColumnValue(p dashboardPeer, col dashboardSortColumn, ds *dashboardStat
 	case sortColumnASN:
 		return p.RemoteAS.String()
 	case sortColumnState:
-		return p.State
+		return dashboardStateName(p.State)
+	case sortColumnReason:
+		return dashboardReason(p, ds.lastPollTime)
 	case sortColumnUptime:
 		return p.Uptime
 	case sortColumnRx:
@@ -239,6 +250,33 @@ func peerColumnValue(p dashboardPeer, col dashboardSortColumn, ds *dashboardStat
 	default:
 		panic("BUG: invalid dashboard column")
 	}
+}
+
+// dashboardStateName uses the shared display spelling for a recognized FSM state.
+func dashboardStateName(state string) string {
+	if sessionState, ok := fsmstate.FromText(state); ok {
+		return sessionState.DisplayName()
+	}
+	return state
+}
+
+// dashboardReason measures the deadline at the last poll, which drives the
+// table's other time-dependent values as well.
+func dashboardReason(peer dashboardPeer, polledAt time.Time) string {
+	if peer.StateReason == "" {
+		return "--"
+	}
+	if polledAt.IsZero() {
+		return peer.StateReason
+	}
+	remaining := peer.NextRetry.Sub(polledAt)
+	if remaining <= 0 {
+		return peer.StateReason
+	}
+	// A positive wait below one second still has a retry ahead.
+	seconds := (remaining-1)/time.Second + 1
+	var tb textbuf.Buffer
+	return tb.Str(peer.StateReason).Str(" (retry ").Int(int64(seconds)).Str("s)").String()
 }
 
 // stateColor returns the color a peer state is shown in, and whether it has one.
@@ -270,11 +308,12 @@ func stateColor(state string) (color.Color, bool) {
 // uses it: that surface renders one field at a time and has no row style for the
 // color to be merged into.
 func stateStyled(state string) string {
+	name := dashboardStateName(state)
 	fg, ok := stateColor(state)
 	if !ok {
-		return state
+		return name
 	}
-	return lipgloss.NewStyle().Foreground(fg).Render(state)
+	return lipgloss.NewStyle().Foreground(fg).Render(name)
 }
 
 // renderDashboardDetail renders the detail view for a single peer.

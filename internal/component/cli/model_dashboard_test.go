@@ -246,7 +246,10 @@ func TestDashboardSortPeers(t *testing.T) {
 
 	// Test column cycling.
 	col := sortColumnAddress
-	for _, expected := range []dashboardSortColumn{sortColumnASN, sortColumnState, sortColumnUptime, sortColumnRx, sortColumnTx, sortColumnRate, sortColumnAddress} {
+	for _, expected := range []dashboardSortColumn{
+		sortColumnASN, sortColumnState, sortColumnReason, sortColumnUptime,
+		sortColumnRx, sortColumnTx, sortColumnRate, sortColumnAddress,
+	} {
 		col = col.next()
 		if col != expected {
 			t.Errorf("cycle: got %d, want %d", col, expected)
@@ -340,7 +343,7 @@ func TestDashboardRenderPeerTable(t *testing.T) {
 	}
 
 	table := renderDashboardPeerTable(peers, ds, sortColumnAddress, true, 120, 0)
-	for _, want := range []string{"10.0.0.1", "65001", "established", "1h0m0s", "100", "50", "5.0/s"} {
+	for _, want := range []string{"10.0.0.1", "65001", "Established", "1h0m0s", "100", "50", "5.0/s"} {
 		if !strings.Contains(table, want) {
 			t.Errorf("table missing %q", want)
 		}
@@ -348,6 +351,117 @@ func TestDashboardRenderPeerTable(t *testing.T) {
 	// Sort indicator should be present on Peer column.
 	if !strings.Contains(table, "Peer") {
 		t.Errorf("table missing Peer header")
+	}
+}
+
+// VALIDATES: the dashboard renders the session FSM and the stable reason from
+// show bgp, with a countdown for a future retry.
+// PREVENTS: displaying lifecycle strings, raw reason text, or expired retries.
+func TestDashboardRendersFSMStateAndReason(t *testing.T) {
+	const input = `{"peers":[
+		{"address":"192.0.2.1","remote-as":65001,"state":"idle","peer-state":"connecting","uptime":"0s",
+		 "state-reason":"connect-refused","reason-detail":"dial tcp: connection refused",
+		 "next-retry":"2026-12-03T12:30:12Z"},
+		{"address":"192.0.2.2","remote-as":65001,"state":"idle","peer-state":"connecting","uptime":"0s",
+		 "state-reason":"connect-timeout","next-retry":"2026-12-03T12:29:59Z"},
+		{"address":"192.0.2.3","remote-as":65001,"state":"idle","peer-state":"idle-hold","uptime":"0s",
+		 "state-reason":"operator-shutdown","reason-detail":"private maintenance note"},
+		{"address":"192.0.2.4","remote-as":65001,"state":"established","peer-state":"established",
+		 "state-reason":"none","uptime":"1h0m0s"},
+		{"address":"192.0.2.5","remote-as":65001,"state":"idle","peer-state":"connecting","uptime":"0s",
+		 "state-reason":"notification-received","next-retry":"2026-12-03T12:31:00Z"},
+		{"address":"192.0.2.6","remote-as":65001,"state":"opensent","peer-state":"connecting","uptime":"0s",
+		 "state-reason":"bfd-wait"},
+		{"address":"192.0.2.7","remote-as":65001,"state":"openconfirm","peer-state":"connecting","uptime":"0s",
+		 "state-reason":"bfd-wait"}
+	]}`
+	snapshot, err := parseDashboardSnapshot(input)
+	if err != nil {
+		t.Fatalf("parse show bgp: %v", err)
+	}
+	ds := &dashboardState{
+		snapshot:     snapshot,
+		lastPollTime: time.Date(2026, time.December, 3, 12, 30, 0, 0, time.UTC),
+	}
+	const width = 120
+	table := renderDashboardPeerTable(snapshot.Peers, ds, sortColumnAddress, true, width, 0)
+	lines := strings.Split(zzAnsiRe.ReplaceAllString(table, ""), "\n")
+
+	want := []struct {
+		state  string
+		reason string
+		uptime string
+	}{
+		{"Idle", "connect-refused (retry 12s)", "0s"},
+		{"Idle", "connect-timeout", "0s"},
+		{"Idle", "operator-shutdown", "0s"},
+		{"Established", "none", "1h0m0s"},
+		{"Idle", "notification-received (retry 60s)", "0s"},
+		{"OpenSent", "bfd-wait", "0s"},
+		{"OpenConfirm", "bfd-wait", "0s"},
+	}
+	if len(lines) != len(want)+1 {
+		t.Fatalf("table has %d lines, want a header and %d rows: %q", len(lines), len(want), table)
+	}
+	for _, line := range lines {
+		if len(line) > width {
+			t.Errorf("table line is %d columns wide, want at most %d: %q", len(line), width, line)
+		}
+	}
+	stateStart := strings.Index(lines[0], "State")
+	if stateStart < 0 {
+		t.Fatalf("State column missing: %q", lines[0])
+	}
+	reasonStart := strings.Index(lines[0], "Reason")
+	if reasonStart <= stateStart {
+		t.Fatalf("Reason column missing or preceding State: %q", lines[0])
+	}
+	uptimeStart := strings.Index(lines[0], "Uptime")
+	if uptimeStart <= reasonStart {
+		t.Fatalf("Uptime column missing or preceding Reason: %q", lines[0])
+	}
+	for i, peer := range want {
+		row := lines[i+1]
+		if len(row) <= uptimeStart {
+			t.Fatalf("row %d ends before its Uptime cell: %q", i+1, row)
+		}
+		if got := strings.TrimSpace(row[stateStart:reasonStart]); got != peer.state {
+			t.Errorf("row %d State = %q, want %q", i+1, got, peer.state)
+		}
+		if got := strings.TrimSpace(row[reasonStart:uptimeStart]); got != peer.reason {
+			t.Errorf("row %d Reason = %q, want %q", i+1, got, peer.reason)
+		}
+		if !strings.HasPrefix(row[uptimeStart:], peer.uptime+" ") {
+			t.Errorf("row %d Uptime is misaligned: %q", i+1, row)
+		}
+	}
+}
+
+// VALIDATES: the Reason column keeps the complete countdown on an 80-column
+// terminal, accounting for the margin in the full-screen view.
+func TestDashboardReasonFitsNarrowTerminal(t *testing.T) {
+	const contentWidth = 79
+	snapshot, err := parseDashboardSnapshot(`{"peers":[{
+		"address":"192.0.2.1","remote-as":65001,"state":"idle","peer-state":"connecting",
+		"state-reason":"notification-received","next-retry":"2026-12-03T12:31:00Z"
+	}]}`)
+	if err != nil {
+		t.Fatalf("parse show bgp: %v", err)
+	}
+	poll := time.Date(2026, time.December, 3, 12, 30, 0, 0, time.UTC)
+	ds := &dashboardState{snapshot: snapshot, lastPollTime: poll}
+	table := renderDashboardPeerTable(snapshot.Peers, ds, sortColumnAddress, true, contentWidth, 0)
+	plain := zzAnsiRe.ReplaceAllString(table, "")
+	for _, want := range []string{"Reason", "notification-received (retry 60s)"} {
+		if !strings.Contains(plain, want) {
+			t.Errorf("narrow table is missing %q: %q", want, plain)
+		}
+	}
+	for _, line := range strings.Split(plain, "\n") {
+		if len(line) > contentWidth {
+			t.Errorf("narrow table line is %d columns wide, want at most %d: %q",
+				len(line), contentWidth, line)
+		}
 	}
 }
 
@@ -364,10 +478,10 @@ func TestDashboardRenderZeroPeers(t *testing.T) {
 // VALIDATES: AC-17 -- columns dropped at narrow terminal widths.
 // PREVENTS: table overflowing narrow terminal.
 func TestDashboardRenderNarrowTerminal(t *testing.T) {
-	// Full width: all 7 columns visible.
+	// Full width: all 8 columns visible.
 	fullCols := visibleColumns(120)
-	if len(fullCols) != 7 {
-		t.Errorf("full width: got %d columns, want 7", len(fullCols))
+	if len(fullCols) != 8 {
+		t.Errorf("full width: got %d columns, want 8", len(fullCols))
 	}
 
 	// Narrow: should drop some columns.

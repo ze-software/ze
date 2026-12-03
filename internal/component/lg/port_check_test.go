@@ -4,6 +4,10 @@
 package lg
 
 import (
+	"bytes"
+	"maps"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -236,7 +240,39 @@ var lgPortHandlers = map[string]string{
 // PREVENTS: a re-baselined fixture hiding a change an operator would see.
 func TestLGTemplPortFidelity(t *testing.T) {
 	ref := golden.PortRef()
+	handlerRoot := filepath.Join("testdata", lgHandlerFixtures)
 
 	golden.AssertPortFidelity(t, ref, filepath.Join("testdata", "golden"), golden.PortMarkup, lgPortTemplates)
-	golden.AssertPortFidelity(t, ref, filepath.Join("testdata", lgHandlerFixtures), golden.PortResponse, lgPortHandlers)
+	golden.AssertPortFidelity(t, ref, handlerRoot, golden.PortResponse, lgPortResponseReasons(t, ref, handlerRoot))
+}
+
+// lgPortResponseReasons admits the short BGP info change only after checking
+// the rest of its captured response byte for byte against the historical ref.
+func lgPortResponseReasons(t *testing.T, ref, root string) map[string]string {
+	t.Helper()
+	const fixture = "api-protocols-short.txt"
+	path := filepath.Join(root, fixture)
+	before, err := exec.CommandContext(t.Context(), "git", "show", "--end-of-options",
+		ref+":./"+filepath.ToSlash(path)).Output()
+	if err != nil {
+		t.Fatalf("read %s at %s: %v", path, ref, err)
+	}
+	current, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read current %s: %v", path, err)
+	}
+	if bytes.Equal(before, current) {
+		return lgPortHandlers
+	}
+	oldInfo := []byte("      \"info\": \"established\",\n")
+	newInfo := []byte("      \"info\": \"established none\",\n")
+	if bytes.Count(before, oldInfo) != 1 {
+		t.Fatalf("%s at %s must contain exactly one old BGP info line", path, ref)
+	}
+	if !bytes.Equal(bytes.Replace(before, oldInfo, newInfo, 1), current) {
+		t.Fatalf("%s changed beyond its BGP info value since %s", path, ref)
+	}
+	explained := maps.Clone(lgPortHandlers)
+	explained[fixture] = "short BGP protocol info adds the session state reason code"
+	return explained
 }

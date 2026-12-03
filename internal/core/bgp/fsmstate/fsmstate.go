@@ -26,24 +26,36 @@ const (
 )
 
 type stateSpec struct {
-	lower  string
-	upper  string
-	number uint8
+	display string
+	lower   string
+	upper   string
+	number  uint8
 }
 
-// stateSpecs binds the command spellings and RFC 4273 bgpPeerState codes
-// to the internal state. Build the history spellings once from those names.
+// stateSpecs binds the display names and RFC 4273 bgpPeerState codes to the
+// internal state. The command and history spellings derive from these names.
 var stateSpecs = map[State]stateSpec{
-	Idle:        namedState("idle", 1),
-	Connect:     namedState("connect", 2),
-	Active:      namedState("active", 3),
-	OpenSent:    namedState("opensent", 4),
-	OpenConfirm: namedState("openconfirm", 5),
-	Established: namedState("established", 6),
+	Idle:        namedState("Idle", 1),
+	Connect:     namedState("Connect", 2),
+	Active:      namedState("Active", 3),
+	OpenSent:    namedState("OpenSent", 4),
+	OpenConfirm: namedState("OpenConfirm", 5),
+	Established: namedState("Established", 6),
 }
 
-func namedState(lower string, number uint8) stateSpec {
-	return stateSpec{lower: lower, upper: strings.ToUpper(lower), number: number}
+func namedState(display string, number uint8) stateSpec {
+	return stateSpec{
+		display: display,
+		lower:   strings.ToLower(display),
+		upper:   strings.ToUpper(display),
+		number:  number,
+	}
+}
+
+// DisplayName returns the session state as presented to an operator, or an
+// empty string for an unknown state.
+func (s State) DisplayName() string {
+	return stateSpecs[s].display
 }
 
 // String returns the uppercase state name used in events and history.

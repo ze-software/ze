@@ -289,6 +289,7 @@ with 400, and the same check decides which rows `protocols/bmp` lists.
 |--------|------|-------------|
 | `bird_protocol` | string | MUST equal the key this object is stored under |
 | `state` | string | MUST be present. In `protocols/bgp` and the BGP entries of `protocols/short`, the value is the native BGP summary's lowercase session state: `idle`, `connect`, `active`, `opensent`, `openconfirm` or `established`. |
+| `info` | string | MUST be present for BGP entries in `protocols/bgp` and `protocols/short`. It contains exactly the lowercase session state, one ASCII space, and the summary's `state-reason` code, for example `idle connect-refused` or `established none`. |
 | `state_changed` | string | RFC 3339 timestamp of the last transition. MUST be present, MAY be empty |
 | `neighbor_address` | string | MUST be present |
 | `neighbor_as` | number | MUST be present. The `bgp { as-notation }` leaf does NOT reach it. The value is the AS number itself, read whatever notation wrote the peer row. A row carrying no readable AS number writes 0 and logs at WARN, because the field is mandatory (`setNeighborAS`, `internal/component/lg/handler_api.go`) |
@@ -311,7 +312,7 @@ If the selected NOTIFICATION could not be written, its text ends with
 operational state even when Ze could not send the Cease. The command
 `show bgp peer <address> detail` also reports `last-notification.direction`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- lastErrorString, closedWithoutNotification -->
-<!-- source: internal/component/lg/handler_api.go -- transformProtocols -->
+<!-- source: internal/component/lg/handler_api.go -- transformProtocols, transformProtocolsShort, bgpProtocolInfo -->
 
 ## 6. Route object
 

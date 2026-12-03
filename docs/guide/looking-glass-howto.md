@@ -141,13 +141,15 @@ Additional endpoints exist for filtered, exported, and no-export routes, route c
 
 The BGP protocol entry is keyed by the configured peer name. It includes the
 lowercase BGP session FSM state, the last state transition, the last session
-error, and live route counts.
+error, and live route counts. In both the full and short protocol lists,
+`info` contains the session state and the reason code separated by one space.
 
 ```json
 {
   "protocols": {
     "rs1": {
       "state": "established",
+      "info": "established none",
       "state_changed": "2026-07-15T10:30:00Z",
       "last_error": "",
       "routes_received": 600,

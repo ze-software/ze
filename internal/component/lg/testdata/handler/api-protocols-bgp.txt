@@ -15,6 +15,7 @@ header: X-Ze-Version: <VERSION>
     "peer1": {
       "bird_protocol": "peer1",
       "description": "",
+      "info": "established none",
       "last_error": "",
       "neighbor_address": "10.0.0.1",
       "neighbor_as": 65001,
