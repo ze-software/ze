@@ -2,6 +2,7 @@
 package lepath
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -36,21 +37,63 @@ func knownSessionID(root string, process sessionProcess) (string, error) {
 	return id, nil
 }
 
-// harnessSessionEnvVars lists the session-identity environment variables
-// exported by supported agent harnesses, in precedence order.
-var harnessSessionEnvVars = [...]string{
-	"CLAUDE_CODE_SESSION_ID",
-	"ANTIGRAVITY_CONVERSATION_ID",
-	"CODEX_THREAD_ID",
+const (
+	claudeSessionEnvVar        = "CLAUDE_CODE_SESSION_ID"
+	antigravityConversationEnv = "ANTIGRAVITY_CONVERSATION_ID"
+	antigravitySourceMetadata  = "ANTIGRAVITY_SOURCE_METADATA"
+	codexThreadEnvVar          = "CODEX_THREAD_ID"
+)
+
+// antigravityIdentity resolves the harness session id and optional subagent id
+// exported by Antigravity. A subagent receives its own conversation id in
+// ANTIGRAVITY_CONVERSATION_ID and its parent's rootConversationId in
+// ANTIGRAVITY_SOURCE_METADATA, so the subagent shares its parent's harness
+// session (review artifacts, session directory, parent claim fallback) while
+// keeping its own agent identity (commit namespace, per-agent claim marker).
+func antigravityIdentity() (session, agent string, ok bool, err error) {
+	convID := os.Getenv(antigravityConversationEnv)
+	if convID == "" {
+		return "", "", false, nil
+	}
+	if !safeSessionID(convID) {
+		return "", "", false, fmt.Errorf("session scratch: unsafe session id %q", convID)
+	}
+	rawMeta := os.Getenv(antigravitySourceMetadata)
+	if rawMeta == "" {
+		return convID, "", true, nil
+	}
+	var meta struct {
+		RootConversationID string `json:"rootConversationId"`
+	}
+	if err := json.Unmarshal([]byte(rawMeta), &meta); err != nil {
+		return "", "", false, fmt.Errorf("session scratch: malformed %s: %w", antigravitySourceMetadata, err)
+	}
+	if meta.RootConversationID == "" {
+		return convID, "", true, nil
+	}
+	if meta.RootConversationID == convID {
+		return convID, "", true, nil
+	}
+	if !safeSessionID(meta.RootConversationID) {
+		return "", "", false, fmt.Errorf("session scratch: unsafe session id %q", meta.RootConversationID)
+	}
+	return meta.RootConversationID, convID, true, nil
 }
 
 // sessionIDFromContext is the shared precedence before any identity is minted.
 func sessionIDFromContext(process sessionProcess) (string, error) {
-	for _, key := range harnessSessionEnvVars {
-		raw := os.Getenv(key)
-		if raw == "" {
-			continue
+	if raw := os.Getenv(claudeSessionEnvVar); raw != "" {
+		if !safeSessionID(raw) {
+			return "", fmt.Errorf("session scratch: unsafe session id %q", raw)
 		}
+		return raw, nil
+	}
+	if session, _, ok, err := antigravityIdentity(); err != nil {
+		return "", err
+	} else if ok {
+		return session, nil
+	}
+	if raw := os.Getenv(codexThreadEnvVar); raw != "" {
 		if !safeSessionID(raw) {
 			return "", fmt.Errorf("session scratch: unsafe session id %q", raw)
 		}

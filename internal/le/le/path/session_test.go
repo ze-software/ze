@@ -72,6 +72,7 @@ func TestSessionIDFromContextReadsAntigravityAndCodex(t *testing.T) {
 	process := fixtureSessionProcess{pid: 30, parents: map[int]int{30: 1}}
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
 	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "")
+	t.Setenv("ANTIGRAVITY_SOURCE_METADATA", "")
 	t.Setenv("CODEX_THREAD_ID", "")
 	t.Setenv("CLAUDE_CODE_SESSION_ACCESS_TOKEN", "")
 
@@ -91,6 +92,62 @@ func TestSessionIDFromContextReadsAntigravityAndCodex(t *testing.T) {
 	if _, err := sessionIDFromContext(process); err == nil {
 		t.Fatal("unsafe ANTIGRAVITY_CONVERSATION_ID was accepted")
 	}
+}
+
+// VALIDATES: Antigravity subagents resolve rootConversationId from
+// ANTIGRAVITY_SOURCE_METADATA as their shared harness session id, while a main
+// thread (rootConversationId equal to ANTIGRAVITY_CONVERSATION_ID or absent)
+// keeps its own conversation id, and malformed or unsafe metadata is refused.
+// PREVENTS: Antigravity subagents writing review artifacts or session state
+// under a separate session id that their parent session cannot read.
+func TestAntigravitySourceMetadataResolvesRootSessionAndRefusesBadValues(t *testing.T) {
+	process := fixtureSessionProcess{pid: 30, parents: map[int]int{30: 1}}
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	t.Setenv("CODEX_THREAD_ID", "")
+	t.Setenv("CLAUDE_CODE_SESSION_ACCESS_TOKEN", "")
+
+	t.Run("main thread keeps conversation id", func(t *testing.T) {
+		t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "agy-root-1")
+		t.Setenv("ANTIGRAVITY_SOURCE_METADATA", `{"conversationId":"agy-root-1","rootConversationId":"agy-root-1"}`)
+		id, err := sessionIDFromContext(process)
+		if err != nil || id != "agy-root-1" {
+			t.Fatalf("main thread session = %q, %v; want agy-root-1", id, err)
+		}
+	})
+
+	t.Run("subagent shares rootConversationId", func(t *testing.T) {
+		t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "agy-sub-1")
+		t.Setenv("ANTIGRAVITY_SOURCE_METADATA", `{"conversationId":"agy-sub-1","rootConversationId":"agy-root-1"}`)
+		id, err := sessionIDFromContext(process)
+		if err != nil || id != "agy-root-1" {
+			t.Fatalf("subagent session = %q, %v; want agy-root-1", id, err)
+		}
+	})
+
+	t.Run("missing rootConversationId falls back to conversation id", func(t *testing.T) {
+		t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "agy-only-1")
+		t.Setenv("ANTIGRAVITY_SOURCE_METADATA", `{"conversationId":"agy-only-1"}`)
+		id, err := sessionIDFromContext(process)
+		if err != nil || id != "agy-only-1" {
+			t.Fatalf("fallback session = %q, %v; want agy-only-1", id, err)
+		}
+	})
+
+	t.Run("malformed metadata is refused", func(t *testing.T) {
+		t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "agy-sub-1")
+		t.Setenv("ANTIGRAVITY_SOURCE_METADATA", `{not-json`)
+		if _, err := sessionIDFromContext(process); err == nil {
+			t.Fatal("malformed ANTIGRAVITY_SOURCE_METADATA was accepted")
+		}
+	})
+
+	t.Run("unsafe rootConversationId is refused", func(t *testing.T) {
+		t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "agy-sub-1")
+		t.Setenv("ANTIGRAVITY_SOURCE_METADATA", `{"rootConversationId":"../escape"}`)
+		if _, err := sessionIDFromContext(process); err == nil {
+			t.Fatal("unsafe rootConversationId was accepted")
+		}
+	})
 }
 
 // VALIDATES: sessionCLIAncestor finds Claude, Codex, and Antigravity

@@ -66,10 +66,10 @@ const agentSeparator = "+"
 // commitSessionPrefix starts every commit-namespace file under tmp/.
 const commitSessionPrefix = "commit-session-id-"
 
-// Agent answers the subagent identity of this process, or "" for a main
-// thread. An unsafe value is an error rather than "": falling back to the
-// parent's identity is the sharing this exists to end.
-func Agent() (string, error) {
+// ExplicitAgent answers the explicit ZE_AGENT_ID of this process, or "" when
+// unset. Callers that distinguish Claude Code's ZE_AGENT_ID from Antigravity's
+// conversation hierarchy (such as the design judge) read this directly.
+func ExplicitAgent() (string, error) {
 	agent := env.Get(agentEntry.Key)
 	if agent == "" {
 		return "", nil
@@ -78,6 +78,30 @@ func Agent() (string, error) {
 		return "", fmt.Errorf("agent identity: unsafe agent id %q", agent)
 	}
 	return agent, nil
+}
+
+// Agent answers the subagent identity of this process, or "" for a main
+// thread. An explicit ZE_AGENT_ID wins; otherwise an Antigravity subagent
+// (ANTIGRAVITY_CONVERSATION_ID differing from ANTIGRAVITY_SOURCE_METADATA's
+// rootConversationId, with CLAUDE_CODE_SESSION_ID unset) answers its own
+// conversation id. An unsafe value is an error rather than "": falling back to
+// the parent's identity is the sharing this exists to end.
+func Agent() (string, error) {
+	agent, err := ExplicitAgent()
+	if err != nil {
+		return "", err
+	}
+	if agent != "" {
+		return agent, nil
+	}
+	if os.Getenv(claudeSessionEnvVar) != "" {
+		return "", nil
+	}
+	_, agyAgent, _, err := antigravityIdentity()
+	if err != nil {
+		return "", err
+	}
+	return agyAgent, nil
 }
 
 // ValidAgentID reports whether agent can name a per-agent file. It is the one

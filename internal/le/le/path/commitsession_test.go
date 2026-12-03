@@ -158,3 +158,62 @@ func TestSessionCommitSessionIsTheMainThreadsFromAnyAgent(t *testing.T) {
 		t.Fatalf("SessionCommitSession under an agent = %q, %v; want %s", got, err, parent)
 	}
 }
+
+// VALIDATES: Antigravity sibling subagents share their parent's session id and
+// SessionCommitSession through ANTIGRAVITY_SOURCE_METADATA.rootConversationId,
+// while each subagent resolves its own Agent() id and distinct CommitSession
+// and keeps ExplicitAgent() empty.
+// PREVENTS: Antigravity subagents colliding on one commit namespace or missing
+// their parent's shared session identity and owner approvals.
+func TestAntigravitySubagentsShareRootSessionWithDistinctCommitNamespaces(t *testing.T) {
+	root := t.TempDir()
+	runAgy := func(convID, rootID string) {
+		t.Helper()
+		t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+		t.Setenv("ZE_AGENT_ID", "")
+		t.Setenv("ANTIGRAVITY_CONVERSATION_ID", convID)
+		t.Setenv("ANTIGRAVITY_SOURCE_METADATA", `{"conversationId":"`+convID+`","rootConversationId":"`+rootID+`"}`)
+		env.ResetCache()
+		t.Cleanup(env.ResetCache)
+	}
+
+	runAgy("agy-root", "agy-root")
+	parentSession, err := ResolveSessionID(root)
+	if err != nil || parentSession != "agy-root" {
+		t.Fatalf("parent session = %q, %v; want agy-root", parentSession, err)
+	}
+	if agent, err := Agent(); err != nil || agent != "" {
+		t.Fatalf("parent Agent() = %q, %v; want empty", agent, err)
+	}
+	parentNS, err := CommitSession(root, "")
+	if err != nil {
+		t.Fatalf("parent CommitSession: %v", err)
+	}
+
+	runAgy("agy-sub-1", "agy-root")
+	if sid, err := ResolveSessionID(root); err != nil || sid != "agy-root" {
+		t.Fatalf("sub-1 session = %q, %v; want agy-root", sid, err)
+	}
+	if explicit, err := ExplicitAgent(); err != nil || explicit != "" {
+		t.Fatalf("sub-1 ExplicitAgent() = %q, %v; want empty", explicit, err)
+	}
+	if agent, err := Agent(); err != nil || agent != "agy-sub-1" {
+		t.Fatalf("sub-1 Agent() = %q, %v; want agy-sub-1", agent, err)
+	}
+	sub1NS, err := CommitSession(root, "")
+	if err != nil {
+		t.Fatalf("sub-1 CommitSession: %v", err)
+	}
+	if sharedNS, err := SessionCommitSession(root); err != nil || sharedNS != parentNS {
+		t.Fatalf("sub-1 SessionCommitSession = %q, %v; want %s", sharedNS, err, parentNS)
+	}
+
+	runAgy("agy-sub-2", "agy-root")
+	sub2NS, err := CommitSession(root, "")
+	if err != nil {
+		t.Fatalf("sub-2 CommitSession: %v", err)
+	}
+	if sub1NS == parentNS || sub2NS == parentNS || sub1NS == sub2NS {
+		t.Fatalf("namespaces parent=%s sub1=%s sub2=%s, want three distinct", parentNS, sub1NS, sub2NS)
+	}
+}

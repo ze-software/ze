@@ -35,6 +35,7 @@ func useAntigravity(t *testing.T, appDataDir, convID string) {
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
 	t.Setenv("ZE_AGENT_ID", "")
 	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", convID)
+	t.Setenv("ANTIGRAVITY_SOURCE_METADATA", "")
 	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", appDataDir)
 	env.ResetCache()
 }
@@ -513,5 +514,26 @@ func TestAntigravityJudgeResolvesWithInheritedClaudeSession(t *testing.T) {
 		}
 		requireContains(t, "self-edit refusal", text, "edited "+widgetSpec)
 		requireAbsent(t, root, judgedRecord)
+	})
+
+	t.Run("subagent with distinct rootConversationId still verifies its own transcript", func(t *testing.T) {
+		_ = os.Remove(filepath.Join(root, filepath.FromSlash(judgedRecord)))
+		appData := t.TempDir()
+		useAntigravity(t, appData, agyConvID)
+		t.Setenv("ANTIGRAVITY_SOURCE_METADATA", `{"conversationId":"`+agyConvID+`","rootConversationId":"parent-root-conversation"}`)
+		writeAgyTranscript(t, appData, "transcript_full.jsonl", []agyTestCall{
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetDoor)), content: agyFormatWhole(string(doorText))},
+			{name: "read_file", path: filepath.Join(root, filepath.FromSlash(widgetPage)), content: agyFormatWhole(widgetPageText)},
+		}, false)
+
+		text, code := runJudge(t, "approve", "subagent read every cited section")
+		if code != 0 {
+			t.Fatalf("antigravity subagent judge answered %d, want 0:\n%s", code, text)
+		}
+		body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(judgedRecord)))
+		if err != nil {
+			t.Fatalf("read judge record: %v", err)
+		}
+		requireContains(t, "judge fingerprint", string(body), "Judge: antigravity+"+agyConvID)
 	})
 }

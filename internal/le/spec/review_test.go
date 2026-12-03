@@ -307,6 +307,42 @@ func TestReviewRejectsAnUnsafeSessionID(t *testing.T) {
 	}
 }
 
+func TestReviewRecordedByAntigravitySubagentVerifiesInParent(t *testing.T) {
+	// VALIDATES: an independent review recorded inside an Antigravity subagent
+	// resolves its parent's rootConversationId so the parent session's check
+	// and closure commit find and verify that exact artifact.
+	// PREVENTS: Antigravity closures failing with "no independent-review
+	// artifact" when the closing subagent has a distinct ANTIGRAVITY_CONVERSATION_ID.
+	root := reviewFixture(t)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	t.Setenv("CODEX_THREAD_ID", "")
+	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "agy-reviewer-subagent")
+	t.Setenv("ANTIGRAVITY_SOURCE_METADATA", `{"conversationId":"agy-reviewer-subagent","rootConversationId":"agy-parent-session"}`)
+
+	artifact, err := recordReview(root, reviewRecord{
+		Spec: "demo", Verdict: "clean", Rounds: 1,
+		Files: []string{"pkg/a.go"}, Model: "antigravity-test",
+		Now: time.Date(2026, 12, 3, 19, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("subagent recordReview: %v", err)
+	}
+	if !strings.HasSuffix(filepath.ToSlash(artifact.Path), "tmp/review/demo-agy-parent-session.md") {
+		t.Fatalf("subagent artifact path = %s, want demo-agy-parent-session.md", artifact.Path)
+	}
+
+	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", "agy-parent-session")
+	t.Setenv("ANTIGRAVITY_SOURCE_METADATA", `{"conversationId":"agy-parent-session","rootConversationId":"agy-parent-session"}`)
+
+	check, err := CheckReview(root, "demo", "", []string{"pkg/a.go"})
+	if err != nil {
+		t.Fatalf("parent CheckReview: %v", err)
+	}
+	if check.Blocked || check.Verdict != "clean" {
+		t.Fatalf("parent CheckReview = %#v, want clean and unblocked", check)
+	}
+}
+
 func reviewFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()

@@ -810,11 +810,20 @@ they are.
 ## Session identity, and what each agent owns
 
 Every `./le` command resolves one harness session id: `CLAUDE_CODE_SESSION_ID`
-first, then `ANTIGRAVITY_CONVERSATION_ID`, then `CODEX_THREAD_ID`, then the
-`--session-id` of an ancestor process, then the access token, and last a minted
-id pinned to the nearest Claude, Codex, or Antigravity ancestor process
-(`resolveSessionID`, `internal/le/le/path/session.go`). The id owns one session
+first, then Antigravity (`ANTIGRAVITY_SOURCE_METADATA`'s `rootConversationId`
+when present, else `ANTIGRAVITY_CONVERSATION_ID`), then `CODEX_THREAD_ID`, then
+the `--session-id` of an ancestor process, then the access token, and last a
+minted id pinned to the nearest Claude, Codex, or Antigravity ancestor process
+(`resolveSessionID`, `internal/le/le/path/session.go`; `antigravityIdentity`,
+`internal/le/le/path/known_session.go`). An Antigravity subagent whose
+`ANTIGRAVITY_CONVERSATION_ID` differs from `rootConversationId` therefore
+shares its parent's harness session (session directory, review artifact, and
+parent claim fallback) and reports its own `ANTIGRAVITY_CONVERSATION_ID` as its
+subagent id when `ZE_AGENT_ID` is unset (`Agent`,
+`internal/le/le/path/commitsession.go`). The id owns one session
 directory, `tmp/session/<YYYY-MM-DD>-<HHMMSS>/`, and its `scratch/`.
+<!-- source: internal/le/le/path/known_session.go -- antigravityIdentity, sessionIDFromContext -->
+<!-- source: internal/le/le/path/commitsession.go -- ExplicitAgent, Agent -->
 
 The directory is named by the local time at which it was first created, so
 `2026-10-30-142305`. A second session created in the same second gets

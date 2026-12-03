@@ -433,7 +433,7 @@ func documentsReads(root string, spec specFile, derived derivation) (documentsAn
 // else Antigravity for one with an Antigravity conversation id, else Claude
 // Code, the harness of a main thread, whose Read offset and limit it prints.
 func adviceHarness() judgeHarness {
-	agent, err := lepath.Agent()
+	agent, err := lepath.ExplicitAgent()
 	if err != nil {
 		return judgeHarnessClaude
 	}
@@ -493,7 +493,7 @@ func (a judgeAnswer) Text() string {
 // ANTIGRAVITY_APP_DATA_DIR (even when an outer shell inherited
 // CLAUDE_CODE_SESSION_ID); a process with neither is refused.
 func resolveJudgeCaller(root string) (judgeCaller, []string) {
-	agent, err := lepath.Agent()
+	agent, err := lepath.ExplicitAgent()
 	if err != nil {
 		return judgeCaller{}, []string{
 			"refused: " + err.Error(),
