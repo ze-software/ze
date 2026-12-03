@@ -955,7 +955,7 @@ func TestReloadJudgesTheLoaderSelection(t *testing.T) {
 	cfgOne := "bus { endpoint ep-one { internal " + fibOne + "; } }\n"
 	require.NoError(t, store.WriteFile(configPath, []byte(cfgOne), 0o600))
 
-	loadMap, loadBoth := diskConfigLoaders(store, configPath, nil, nil)
+	loadMap, loadBoth := diskConfigLoadersForTest(t, store, configPath, nil, nil)
 
 	treeMap, tree, selBoth, err := loadBoth()
 	require.NoError(t, err)

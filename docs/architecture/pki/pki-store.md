@@ -182,7 +182,7 @@ If only one file was published, the next start reports the missing half and
 requires the matching backup or a known complete pair.
 
 **The authority borrows the daemon's owned handle through a narrow interface.**
-`RootStore` names `ReadFile`, `WriteFile` and `Exists`, which `storage.Storage`
+`RootStore` names `ReadFile` and `WriteFile`, which `storage.Storage`
 satisfies, so the daemon passes its own handle with no adapter. A certificate
 authority has no business reaching a config path, a write lock, or a version
 history, so it is given none.
@@ -200,19 +200,27 @@ authority it passes to its listeners and clears it at daemon teardown.
 `show pki local-ca pem` presents its certificate, subject and expiry. The root
 key stays inside the authority for signing.
 
-**The doctor check reads the store, because `ze doctor` is a different
-process.** It runs pre-config, since the root depends on no config and a daemon
-whose config is broken still owes the operator the state of its authority. An
-absent root and an expiring one take separate codes, because the operator answer
-differs: `doctor-pki-ca-root-missing` says the next start generates a root that
-every peer has to be given, and `doctor-pki-ca-root-expiry` says the root
-serving today runs out. A stored pair that will not load takes
-`doctor-tls-invalid`, the code every other Ze surface already reports for
-certificate material that does not parse. A host with no store at all gets
-neither: the root check refuses by name (`local certificate authority root:
-refused, this doctor run resolved no storage`) as a `doctor-storage-unavailable`
-WARNING and the run exits 0, while a store the process cannot read stays an
-ERROR (`docs/architecture/doctor-and-health-checks.md`).
+**Doctor checks the selected local CA source after parsing.** Offline doctor
+inspects it read-only and identifies the effective UID of the caller. An
+eligible source with both halves absent reports `doctor-pki-ca-root-missing`.
+A partial pair, unsafe permissions or unreadable material reports
+`doctor-tls-invalid` with the remedy for that source. Keep any surviving half
+and recover its match. Store open failures keep their storage diagnostics.
+Where the configuration is missing, doctor can inspect the default pair if
+it has resolved a store.
+
+**The daemon answers from the start it accepted.** Runtime doctor reports the
+retained public certificate fingerprint and expiry or the startup failure,
+even after privileges have dropped. A diagnostic request that names another
+source gets a structural verdict and `doctor-pki-ca-root-status` reports that
+host readiness is unverified. Fatal startup failures also reach the last-stop
+record. `doctor-pki-ca-root-legacy` names the loose path found during startup,
+and `doctor-pki-ca-root-recovery` names a rollback that could not preserve
+trust. The legacy guard uses the working directory of the attempted start.
+
+<!-- source: internal/component/pki/doctor.go -- caRootDoctorCheck, checkCARoot, checkCARootWithoutConfig -->
+<!-- source: internal/component/pki/local_ca_observation.go -- checkRuntimeCARoot, RecordLocalCAStartupFailure -->
+<!-- test: internal/component/pki/doctor_test.go TestDoctorUsesSelectedLocalCASource -->
 
 **The doctor warns 90 days ahead of the root's expiry, where a configured
 certificate gets 30.** A configured certificate is replaced on the router that

@@ -111,6 +111,7 @@ type managedLifetimeHub struct {
 
 func startManagedLifetimeHub(t *testing.T, store storage.Storage, client *managed.ClientConfig, extra string) *managedLifetimeHub {
 	t.Helper()
+	t.Chdir(t.TempDir())
 	resetAAABundleForTest(t)
 	clearAPIEnv(t)
 	withCleanRegistry(t)

@@ -49,14 +49,15 @@ self-signed certificate while the config names a real one looks like a working
 deployment until a client rejects it.
 
 With an empty name, the web and looking glass use their self-signed pair at
-startup and after a reload. The managed fleet listener uses the leaf issued
-by the daemon authority, at a reload too. The hub declares each of its two
-precedences once: `listenerTLSMaterial` for the web and looking glass listeners,
-and `managedCertificate` for the managed listener. Each is called by its
-listener's start and by its reload, so neither two surfaces nor a start and a
-reload can disagree about which certificate a resolvable config asks a listener
-for (the unresolved-name startup/reload difference for the managed listener is
-stated under "Decision: rotation does not rebind the hub listeners").
+startup and after a reload. The managed fleet listener issues its unnamed
+leaf with the same [local CA](pki-store.md) that the plugin acceptor uses.
+The daemon retains that issuer across reloads. A valid named managed chain
+can serve independently of this CA. Startup and reload share
+`listenerTLSMaterial` for web and looking glass and `managedCertificate` for
+the managed listener.
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- source: cmd/ze/hub/managed_server.go -- startManagedServer -->
+<!-- source: internal/component/plugin/server/managed_serve.go -- managedCertificate -->
 
 The self-signed branch alone needs the `database/` store, because that is where
 the generated pair is persisted. The looking glass therefore applies its
@@ -336,6 +337,15 @@ restart with the same configuration, whereas an unresolved managed certificate
 name differs: at startup the daemon keeps running with its managed addresses
 unbound and reports them in doctor, while a reload naming an unresolved managed
 certificate is refused and keeps the previous configuration.
+
+The daemon checks `pki local-ca` before applying a reload. Changing the
+authority requires an explicit start. When a configured CA issues a listener
+leaf, Ze verifies that leaf for TLS server authentication and its listening
+names before enabling the socket. The early plugin acceptor performs this
+check before any plugin fork. An unnamed managed listener that cannot get a
+verifiable leaf stays unbound and reports the cause in doctor.
+<!-- source: cmd/ze/hub/local_ca.go -- localCAForEarlyPlugins, refuseLocalCAReload -->
+<!-- source: internal/component/pki/local_ca_issuer.go -- verifyLocalCALeaf -->
 
 | Reloaded managed listener configuration | What the next handshake presents |
 |--------------------------------|----------------------------------|

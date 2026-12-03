@@ -3,10 +3,14 @@
 
 package cli
 
-import "slices"
+import (
+	"slices"
 
-// ConfigHandlerPaths returns the handler paths the internal schema registry
-// binds, sorted.
+	"github.com/ze-software/ze/internal/component/config"
+)
+
+// ConfigHandlerPaths returns the hub's schema handler and direct daemon claim
+// paths, sorted.
 //
 // Hub.RouteCommand resolves a config path to a subsystem with
 // SchemaRegistry.FindHandler (internal/component/plugin/server/hub.go,
@@ -14,18 +18,19 @@ import "slices"
 // plugin declares it as a config root. That makes this the second claim surface
 // a config-completeness check has to union in.
 //
-// The paths are DERIVED from buildSchemaRegistry, the same producer behind
-// `ze schema handlers`. Nothing here restates them.
+// Handler paths come from buildSchemaRegistry, the producer behind `ze schema
+// handlers`. Components that reserve a subtree for daemon-only consumption
+// claim it through RegisterDaemonConfigSubtree.
 func ConfigHandlerPaths() ([]string, error) {
 	registry, err := buildSchemaRegistry(nil)
 	if err != nil {
 		return nil, err
 	}
 	handlers := registry.ListHandlers()
-	paths := make([]string, 0, len(handlers))
+	paths := config.DaemonConfigSubtreePaths()
 	for path := range handlers {
 		paths = append(paths, path)
 	}
 	slices.Sort(paths)
-	return paths, nil
+	return slices.Compact(paths), nil
 }

@@ -105,7 +105,7 @@ func TestFleetManyClientsPerf(t *testing.T) {
 		}},
 	}
 
-	srv := startManagedServer(t.Context(), store, hubConfig)
+	srv := startManagedTestServer(t, store, hubConfig)
 	if srv == nil {
 		t.Fatal("startManagedServer returned nil")
 	}

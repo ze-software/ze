@@ -56,23 +56,16 @@ type reloadSelection = []zePlugin.PluginConfig
 // started holds the external plugins the daemon booted with, as the first pass
 // answered them (zeconfig.FirstPass, External). Every reload reads the config
 // through this loader, so it is where a reload whose config declares other
-// external plugins is refused, whole, before the full parse: a plugin, its
-// declaration and its config schema change only when ze restarts (owner
-// ruling), while every other part of the config reloads. plugins is the
+// external plugins is refused, whole, before the full parse. The same
+// boundary rejects changes to the boot CA selection before applying the
+// environment. plugins is the
 // command line's list, the same for boot and for every reload, so a
 // command-line plugin never differs.
 //
 // This is a named function rather than a closure inside runYANGConfig so a test
 // can drive the loader the daemon actually uses. A test that builds its own
 // closure proves only that the test can call LoadConfig.
-func diskConfigLoaders(store storage.Storage, configPath string, plugins []string, started []zePlugin.PluginConfig) (
-	loadMap pluginserver.ConfigLoader,
-	loadBoth func() (map[string]any, *zeconfig.Tree, []zePlugin.PluginConfig, error),
-) {
-	return diskConfigLoadersWithRunning(store, configPath, plugins, started, nil)
-}
-
-func diskConfigLoadersWithRunning(store storage.Storage, configPath string, plugins []string, started []zePlugin.PluginConfig, running func() map[string]any) (
+func diskConfigLoaders(store storage.Storage, configPath string, plugins []string, started []zePlugin.PluginConfig, running func() map[string]any, bootCA zepki.LocalCASource) (
 	loadMap pluginserver.ConfigLoader,
 	loadBoth func() (map[string]any, *zeconfig.Tree, []zePlugin.PluginConfig, error),
 ) {
@@ -85,7 +78,7 @@ func diskConfigLoadersWithRunning(store storage.Storage, configPath string, plug
 		if running != nil {
 			accepted = running()
 		}
-		return parseReloadConfigText(string(reloadData), configPath, plugins, started, accepted)
+		return parseReloadConfigText(string(reloadData), configPath, plugins, started, accepted, bootCA)
 	}
 	loadBoth = func() (map[string]any, *zeconfig.Tree, []zePlugin.PluginConfig, error) {
 		result, err := readAndParse()
@@ -103,7 +96,7 @@ func diskConfigLoadersWithRunning(store storage.Storage, configPath string, plug
 	return loadMap, loadBoth
 }
 
-func parseReloadConfigText(text, configPath string, plugins []string, started []zePlugin.PluginConfig, accepted map[string]any) (*zeconfig.LoadConfigResult, error) {
+func parseReloadConfigText(text, configPath string, plugins []string, started []zePlugin.PluginConfig, accepted map[string]any, bootCA zepki.LocalCASource) (*zeconfig.LoadConfigResult, error) {
 	// The declarations precede full parsing, so a newly declared external
 	// section receives the existing restart refusal even without its schema.
 	firstPass, firstPassErr := zeconfig.FirstPass(text, configPath, plugins)
@@ -111,6 +104,9 @@ func parseReloadConfigText(text, configPath string, plugins []string, started []
 		if refusal := pluginserver.RefuseChangedDeclarations(started, firstPass.External); refusal != nil {
 			return nil, refusal
 		}
+	}
+	if refusal := refuseLocalCAReload(bootCA, text, firstPass); refusal != nil {
+		return nil, refusal
 	}
 	result, err := zeconfig.LoadReloadConfig(text, configPath, plugins, accepted)
 	if err != nil {

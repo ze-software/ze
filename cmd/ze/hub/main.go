@@ -525,8 +525,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// that declares no external plugin forks nothing, waits for nothing and
 	// publishes nothing here.
 	//
-	// The certificate authority is loaded here only when a plugin is forked,
-	// and kept: the block below that loads it for every boot reuses it.
+	// A plugin forked here takes the configured authority. The daemon keeps
+	// that issuer for its lifetime, including after compatible recovery.
 	//
 	// Before any of it, the build itself is judged: a compiled-in module that
 	// names a validator or a reference source this ze does not hold ends the
@@ -543,6 +543,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	defer restoreValidateCtx()
 	pm := pluginmgr.NewManager()
 	var caRoot *zepki.Root
+	var earlyCASource zepki.LocalCASource
 	var declarations []pluginserver.EarlyDeclaration
 	// startedExternal is the external plugins this daemon starts with, as the
 	// first pass answers them. A reload whose config declares others is
@@ -551,16 +552,20 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	firstPass, firstPassErr := zeconfig.FirstPass(string(data), configPath, plugins)
 	if firstPassErr == nil {
 		startedExternal = firstPass.External
+		var caConfigErr, earlyCAErr error
 		var joinErr error
 		declarations, joinErr = joinDeclaredPlugins(context.Background(), firstPass, pm, func() error {
-			root, rootErr := loadHubAuthority(store)
-			if rootErr != nil {
-				return fmt.Errorf("local certificate authority: %w", rootErr)
+			earlyCASource, caConfigErr = zepki.ParseLocalCASource(firstPass.EarlyConfig())
+			if caConfigErr != nil {
+				return caConfigErr
 			}
-			caRoot = root
-			pm.SetHubAuthority(root)
+			caRoot, earlyCAErr = localCAForEarlyPlugins(earlyCASource, store, data)
+			if earlyCAErr != nil {
+				return earlyCAErr
+			}
+			pm.SetHubAuthority(localCAAuthority(caRoot))
 			pm.SetHubConfig(&firstPass.Hub)
-			return nil
+			return pm.PrepareDeclaredTransport(firstPass.External)
 		})
 		if len(firstPass.External) > 0 {
 			// Every return below, until the engine owns the manager, leaves
@@ -570,10 +575,19 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			defer pm.StopAll(context.Background()) //nolint:errcheck // pm is the concrete plugin manager, whose StopAll answers nil on every path; the error result exists for ze.PluginManager, and a late stop is logged by the process manager under its own code
 		}
 		if joinErr != nil {
+			if earlyCAErr != nil {
+				return refuseBootLocalCA(joinErr)
+			}
+			if localCAIssuerRefused(joinErr) {
+				return refuseBootLocalCA(joinErr)
+			}
 			var tb textbuf.Buffer
 			tb.Str("error: external plugin schema: ").Err(joinErr).Byte('\n')
 			tb.StdErr() //nolint:errcheck // the process is exiting on the next line
 			logStartupFailure("external plugin schema", joinErr)
+			if caConfigErr != nil && ConfigRefused != nil {
+				ConfigRefused(caConfigErr)
+			}
 			// declarations is set when the plugins ran and their modules
 			// were refused, which is a verdict on the config; it is nil when
 			// nothing could be forked, which is not.
@@ -610,26 +624,19 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// after the load, and the boot goes on as it did before the first pass
 	// existed, with no plugin run early.
 
-	// Phase 1: Parse config and resolve plugins.
-	loadResult, err := zeconfig.LoadConfigForStart(string(data), configPath, plugins)
+	// Phase 1: Parse without publishing either the original or a candidate's
+	// environment until the daemon has selected the configuration it can run.
+	var recovered *recoveredBootConfig
+	loadResult, err := zeconfig.ReadConfigForStart(string(data), configPath, plugins)
 	if err != nil {
-		var recovered *zeconfig.LoadConfigResult
-		ok := false
-		if recoverableLoadError(err) && store != nil {
-			var publicationErr error
-			recovered, ok = zeconfig.RecoverConfig(store, configPath, data, plugins, func(content []byte) error {
-				publicationErr = publishRecoveredConfig(store, configPath, data, content)
-				if publicationErr == nil {
-					data = content
-				}
-				return publicationErr
-			})
-			if publicationErr != nil {
-				fmt.Fprintf(os.Stderr, "error: publish recovered config: %v\n", publicationErr)
-				return 1
+		if recoverableLoadError(err) {
+			var recoveryErr error
+			recovered, recoveryErr = recoverBootConfig(store, configPath, data, plugins, caRoot)
+			if recoveryErr != nil {
+				return refuseBootLocalCA(recoveryErr)
 			}
 		}
-		if !ok {
+		if recovered == nil {
 			fmt.Fprintf(os.Stderr, "error: load config: %v\n", err)
 			// A section that only an external plugin's schema defines is an
 			// unknown keyword when ze holds no schema of that plugin: name
@@ -660,7 +667,8 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			return 1
 		}
 
-		loadResult = recovered
+		loadResult = recovered.config
+		data = recovered.data
 		// The daemon runs the recovered config, and a reload is compared
 		// with the plugins that config declares.
 		if recoveredPass, passErr := zeconfig.FirstPass(string(data), configPath, plugins); passErr == nil {
@@ -693,6 +701,24 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 			slog.String("stage", "plugin hub config"))...)
 		return 1
 	}
+	var caSource zepki.LocalCASource
+	if recovered != nil {
+		caSource = recovered.source
+	} else {
+		var sourceErr error
+		caSource, sourceErr = zepki.ParseLocalCASource(loadResult.Tree)
+		if sourceErr != nil {
+			if ConfigRefused != nil {
+				ConfigRefused(sourceErr)
+			}
+			return refuseBootLocalCA(sourceErr)
+		}
+		if caRoot != nil && !caSource.Equal(earlyCASource) {
+			return refuseBootLocalCA(opererr.New("the startup parsers selected different pki local-ca sources",
+				"the early plugins already trust the CA used at fork", "contact your Ze maintainer for a corrected build"))
+		}
+	}
+	zeconfig.PublishEnvironment(loadResult.Tree)
 
 	excludedBlocks := make(map[string]bool, len(loadResult.ExcludedBlocks))
 	for _, excl := range loadResult.ExcludedBlocks {
@@ -1095,30 +1121,37 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		// //go:build ze_bgp can drop MRT from the binary.
 	})
 
-	// Load the daemon's certificate authority, generating it on first start.
-	// Every internal listener that has no operator-named certificate takes its
-	// leaf from this root, so a failure here is a startup failure: without a
-	// root the plugin hub can serve nothing a plugin can validate.
-	//
-	// A boot that forked a declared external plugin before the full parse
-	// loaded the root then, and the plugin was told to trust that one: it is
-	// kept, never loaded a second time.
+	// Activate the accepted source when no early plugin already received its
+	// trust anchor. Independent listeners can start when the issuer is unavailable.
 	var caErr error
 	if caRoot == nil {
-		caRoot, caErr = loadHubAuthority(store)
+		if recovered != nil {
+			caRoot, caErr = activateBootLocalCA(caSource, recovered.inspection)
+		} else {
+			inspection, inspectErr := caSource.Inspect(store)
+			if inspectErr != nil {
+				caErr = localCASourceFailure(caSource, inspectErr)
+			} else {
+				caRoot, caErr = activateBootLocalCA(caSource, inspection)
+			}
+		}
 	}
-	if caErr != nil {
-		var tb textbuf.Buffer
-		tb.Str("error: local certificate authority: ").Str(caErr.Error()).Byte('\n')
-		tb.StdErr() //nolint:errcheck // the process is exiting on the next line
-		logStartupFailure("local certificate authority", caErr)
-		return 1
-	}
+	restoreLocalCARoot := zepki.PublishLocalCARoot(caRoot)
+	defer restoreLocalCARoot()
+	restoreLocalCAObservation := zepki.PublishLocalCAObservation(caSource, caRoot, caErr)
+	defer restoreLocalCAObservation()
 
-	// The manager was built before the first pass. Setting the authority and
-	// the hub again is the same values for a boot that forked a plugin early:
-	// the root is the kept one, and the hub is the same `plugin hub` block.
-	pm.SetHubAuthority(caRoot)
+	// Both the acceptor and the managed server borrow this issuer. A required
+	// or later fork fails closed while an explicit standalone acceptor may stay down.
+	authority := localCAAuthority(caRoot)
+	pm.SetHubAuthority(authority)
+	pm.SetHubAuthorityFailure(caErr, func(err error) bool {
+		if caErr == nil && !localCAIssuerRefused(err) {
+			return false
+		}
+		zepki.ReportLocalCAConsumerFailure(err)
+		return true
+	})
 
 	// Wire hub config into process manager for external plugin startup.
 	if len(hubConfig.Servers) > 1 {
@@ -1256,7 +1289,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	var loadConfigFromDisk pluginserver.ConfigLoader
 	var loadBoth func() (map[string]any, *zeconfig.Tree, []zePlugin.PluginConfig, error)
 	if configPath != "" && configPath != "-" {
-		loadConfigFromDisk, loadBoth = diskConfigLoadersWithRunning(store, configPath, plugins, startedExternal, coordinator.GetConfigTree)
+		loadConfigFromDisk, loadBoth = diskConfigLoaders(store, configPath, plugins, startedExternal, coordinator.GetConfigTree, caSource)
 		apiServer.SetConfigLoader(loadConfigFromDisk)
 	}
 
@@ -1349,7 +1382,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	if store != nil {
 		dataTarget = &storagecli.DataRPCTarget{
 			Store: store, ConfigPath: configPath, Reload: reloadAfterCommitContext, Window: daemonConfirmWindow.Load,
-			RestoreWithInputs: newLiveFilterRestoreFunc(apiServer, store, configPath, plugins, startedExternal, sessionMutations, signalReloads),
+			RestoreWithInputs: newLiveFilterRestoreFunc(apiServer, store, configPath, plugins, startedExternal, sessionMutations, signalReloads, caSource),
 		}
 		storagecli.InstallDataRPC(dataTarget)
 		defer storagecli.InstallDataRPC(nil)
@@ -1395,6 +1428,12 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		return 1
 	}
 	if err := eng.Start(startCtx); err != nil {
+		if localCAIssuerRefused(err) {
+			return refuseBootLocalCA(err)
+		}
+		if caErr != nil && errors.Is(err, caErr) {
+			return refuseBootLocalCA(err)
+		}
 		fmt.Fprintf(os.Stderr, "error starting engine: %v\n", err)
 		logStartupFailure("starting engine", err)
 		return 1
@@ -1906,7 +1945,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// including when it has no clients. Only serving blocks need a listener
 	// and certificate. A live config restore uses this server to find a served
 	// client, and live reloads update its listeners and certificate through lm.
-	if managedServer := startManagedServer(managedCtx, store, &hubConfig); managedServer != nil {
+	if managedServer := startManagedServer(managedCtx, store, &hubConfig, authority, caErr); managedServer != nil {
 		// The hub MUST join this server before returning the borrowed store.
 		defer managedServer.Stop()
 		lm.setManaged(managedServer)

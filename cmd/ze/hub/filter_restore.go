@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/component/kernelcap"
+	zepki "github.com/ze-software/ze/internal/component/pki"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 )
@@ -76,7 +77,7 @@ func liveFilterRestoreFrom(ctx context.Context) *liveFilterRestore {
 	return restore
 }
 
-func newLiveFilterRestoreFunc(s *pluginserver.Server, store storage.Storage, path string, plugins []string, started []zePlugin.PluginConfig, mutations *configMutationOwner, signalReloads *sync.Mutex) func(context.Context, storage.RestoreSelection) (string, error) {
+func newLiveFilterRestoreFunc(s *pluginserver.Server, store storage.Storage, path string, plugins []string, started []zePlugin.PluginConfig, mutations *configMutationOwner, signalReloads *sync.Mutex, bootCA zepki.LocalCASource) func(context.Context, storage.RestoreSelection) (string, error) {
 	return func(ctx context.Context, selection storage.RestoreSelection) (string, error) {
 		ctx, leave, admitted := mutations.gate.admit(ctx)
 		if !admitted {
@@ -103,7 +104,7 @@ func newLiveFilterRestoreFunc(s *pluginserver.Server, store storage.Storage, pat
 			return "", errConfigRuntimeStarting
 		}
 		previous := s.Reactor().GetConfigTree()
-		candidate, err := parseReloadConfigText(string(selection.Data()), path, plugins, started, previous)
+		candidate, err := parseReloadConfigText(string(selection.Data()), path, plugins, started, previous, bootCA)
 		if err != nil {
 			return "", err
 		}

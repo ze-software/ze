@@ -76,10 +76,13 @@ func handleShowPKILocalCAPEM(_ *pluginserver.CommandContext, validated command.V
 
 	root := loadedRoot()
 	if root == nil {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "pki: this daemon has loaded no local certificate authority root",
-		}, nil
+		why := "a public trust anchor can only be exported after startup loads an issuer"
+		if observation := localCAObservation.Load(); observation != nil && observation.failure != nil {
+			why = localCAFailure(observation.source.Description(), observation.failure).Message
+		}
+		return plugin.OperatorErrorResponse(opererr.New(
+			"this daemon has loaded no local certificate authority root", why, "show doctor",
+		)), nil
 	}
 
 	cert := root.Certificate()

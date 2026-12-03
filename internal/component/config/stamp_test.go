@@ -98,18 +98,18 @@ func TestRecoverConfigFindsCompatibleRollback(t *testing.T) {
 			if err := store.WriteVersion(configPath, []byte(compatibleConfig), time.Date(2026, 5, 20, 12, 0, 0, 0, time.Local)); err != nil {
 				t.Fatal(err)
 			}
-			result, ok := RecoverConfig(store, configPath, []byte(futureConfig), nil, func(content []byte) error {
+			result, recoverErr := RecoverConfig(store, configPath, []byte(futureConfig), nil, nil, func(content []byte) error {
 				if reject {
 					return errors.New("publication refused")
 				}
 				return store.WriteFile(configPath, content, 0o600)
 			})
 			if reject {
-				if ok || result != nil {
+				if recoverErr == nil || result != nil {
 					t.Fatal("failed publication reported successful recovery")
 				}
-			} else if !ok || result == nil {
-				t.Fatal("compatible rollback was not recovered")
+			} else if recoverErr != nil || result == nil {
+				t.Fatalf("compatible rollback was not recovered: %v", recoverErr)
 			}
 			written, readErr := store.ReadFile(configPath)
 			if readErr != nil {
@@ -180,12 +180,12 @@ func TestRecoverConfigAnswersTheRollbacksOwnStamp(t *testing.T) {
 	}
 
 	var published []byte
-	result, ok := RecoverConfig(store, configPath, future, nil, func(content []byte) error {
+	result, recoverErr := RecoverConfig(store, configPath, future, nil, nil, func(content []byte) error {
 		published = content
 		return nil
 	})
-	if !ok {
-		t.Fatalf("the %s rollback was not recovered", rollbackRelease)
+	if recoverErr != nil || result == nil {
+		t.Fatalf("the %s rollback was not recovered: %v", rollbackRelease, recoverErr)
 	}
 	if got := ScanStampRelease(published); got != binaryRelease {
 		t.Fatalf("published stamp %q, want this binary's %q", got, binaryRelease)
@@ -240,9 +240,9 @@ func TestRecoverConfigSkipsWhenStampCompatible(t *testing.T) {
 	defer version.Stamp("dev", "unknown")
 
 	currentData := []byte("# ze-schema: 26.05.26\nset bgp router-id 1.2.3.4\n")
-	result, ok := RecoverConfig(nil, "/nonexistent", currentData, nil, nil)
-	if ok || result != nil {
-		t.Error("RecoverConfig should return false when stamp <= binary release")
+	result, err := RecoverConfig(nil, "/nonexistent", currentData, nil, nil, nil)
+	if err != nil || result != nil {
+		t.Errorf("RecoverConfig should skip when stamp <= binary release: %v", err)
 	}
 }
 
@@ -251,9 +251,9 @@ func TestRecoverConfigNoStamp(t *testing.T) {
 	defer version.Stamp("dev", "unknown")
 
 	currentData := []byte("set bgp router-id 1.2.3.4\n")
-	result, ok := RecoverConfig(nil, "/nonexistent", currentData, nil, nil)
-	if ok || result != nil {
-		t.Error("RecoverConfig should return false when no stamp")
+	result, err := RecoverConfig(nil, "/nonexistent", currentData, nil, nil, nil)
+	if err != nil || result != nil {
+		t.Errorf("RecoverConfig should skip when there is no stamp: %v", err)
 	}
 }
 
@@ -270,14 +270,14 @@ func TestRecoverConfigWithDevDatedAndCounterStamps(t *testing.T) {
 	// without entering recovery (dev sorts oldest).
 	version.Stamp("26.09.29", "2026-09-29")
 	devStamped := []byte("# ze-schema: dev-26.12.03\nset bgp router-id 1.2.3.4\n")
-	if res, ok := RecoverConfig(nil, "/nonexistent", devStamped, nil, nil); ok || res != nil {
+	if res, err := RecoverConfig(nil, "/nonexistent", devStamped, nil, nil, nil); err != nil || res != nil {
 		t.Error("RecoverConfig should not trigger for a dev-YY.MM.DD stamped config on a release binary")
 	}
 
 	// Same-day counter binary 26.09.28.10 accepts 26.09.28.2 without recovery.
 	version.Stamp("26.09.28.10", "2026-09-28")
 	olderCounter := []byte("# ze-schema: 26.09.28.2\nset bgp router-id 1.2.3.4\n")
-	if res, ok := RecoverConfig(nil, "/nonexistent", olderCounter, nil, nil); ok || res != nil {
+	if res, err := RecoverConfig(nil, "/nonexistent", olderCounter, nil, nil, nil); err != nil || res != nil {
 		t.Error("RecoverConfig should not trigger when stamp 26.09.28.2 < binary 26.09.28.10")
 	}
 
@@ -302,12 +302,12 @@ func TestRecoverConfigWithDevDatedAndCounterStamps(t *testing.T) {
 	}
 
 	var published []byte
-	res, ok := RecoverConfig(store, configPath, futureConfig, nil, func(content []byte) error {
+	res, recoverErr := RecoverConfig(store, configPath, futureConfig, nil, nil, func(content []byte) error {
 		published = content
 		return nil
 	})
-	if !ok || res == nil {
-		t.Fatal("dev-26.12.03 binary did not recover compatible dev-26.12.03 rollback")
+	if recoverErr != nil || res == nil {
+		t.Fatalf("dev-26.12.03 binary did not recover compatible dev-26.12.03 rollback: %v", recoverErr)
 	}
 	if got := ScanStampRelease(published); got != "dev-26.12.03" {
 		t.Errorf("published stamp = %q, want dev-26.12.03", got)

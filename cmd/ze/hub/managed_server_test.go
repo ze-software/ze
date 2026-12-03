@@ -63,7 +63,7 @@ func TestStartManagedServerServesBlobConfig(t *testing.T) {
 		}},
 	}
 
-	srv := startManagedServer(t.Context(), store, hubConfig)
+	srv := startManagedTestServer(t, store, hubConfig)
 	if srv == nil {
 		t.Fatal("startManagedServer returned nil; expected a server for a hub with client entries")
 	}
@@ -113,6 +113,7 @@ func TestStartManagedServerServesBlobConfig(t *testing.T) {
 // TestStartManagedServerWithoutClients checks the empty registry is available
 // for the reload that declares the first device.
 func TestStartManagedServerWithoutClients(t *testing.T) {
+	t.Chdir(t.TempDir())
 	dir := t.TempDir()
 	store, err := storage.Create(dir)
 	if err != nil {
@@ -122,7 +123,8 @@ func TestStartManagedServerWithoutClients(t *testing.T) {
 		Servers: []zePlugin.HubServerConfig{{Name: "local", Host: "127.0.0.1", Port: 0}},
 	}
 	defer store.Close() //nolint:errcheck // test cleanup
-	srv := startManagedServer(t.Context(), store, hubConfig)
+	root := createBootTestRoot(t, privateBootCADir(t))
+	srv := startManagedServer(t.Context(), store, hubConfig, root, nil)
 	if srv == nil {
 		t.Fatal("no managed server to receive the first serving block on reload")
 	}
@@ -189,7 +191,7 @@ func TestPrepareManagedReloadReadsCandidate(t *testing.T) {
 	store, err := storage.Create(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
-	srv := startManagedServer(t.Context(), store, &zePlugin.HubConfig{})
+	srv := startManagedTestServer(t, store, &zePlugin.HubConfig{})
 	require.NotNil(t, srv)
 	t.Cleanup(srv.Stop)
 	root, hub, bus := zeconfig.NewTree(), zeconfig.NewTree(), zeconfig.NewTree()
@@ -210,7 +212,7 @@ func TestPrepareManagedReloadReadsCandidate(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, srv.Addrs(), "preparation must not bind the candidate address")
 	_, err = store.ReadKey(zefs.KeyCACert.Pattern)
-	require.NoError(t, err, "preparing the first serving block needs the durable root")
+	require.NoError(t, err, "the first serving block uses the retained durable root")
 	srv.ApplyManagedListeners(plan)
 	devices, err := pluginserver.ManagedRegistrySnapshot()
 	require.NoError(t, err)
@@ -234,7 +236,7 @@ func TestManagedServerStartupFailurePublished(t *testing.T) {
 	closed, err := storage.Create(t.TempDir())
 	require.NoError(t, err)
 	require.NoError(t, closed.Close())
-	require.Nil(t, startManagedServer(t.Context(), closed, &zePlugin.HubConfig{}))
+	require.Nil(t, startManagedTestServer(t, closed, &zePlugin.HubConfig{}))
 	t.Cleanup(func() { pluginserver.RecordManagedStartupFailure(nil) })
 	_, err = pluginserver.ManagedDoctorSnapshot()
 	require.ErrorIs(t, err, fs.ErrClosed)
@@ -244,7 +246,7 @@ func TestManagedServerStartupFailurePublished(t *testing.T) {
 	store, err := storage.Create(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
-	srv := startManagedServer(t.Context(), store, &zePlugin.HubConfig{})
+	srv := startManagedTestServer(t, store, &zePlugin.HubConfig{})
 	require.NotNil(t, srv)
 	t.Cleanup(srv.Stop)
 	record, err := pluginserver.ManagedDoctorSnapshot()
@@ -279,7 +281,7 @@ func TestManagedServerStopDetachesItsWriteObserver(t *testing.T) {
 	cfg := &zePlugin.HubConfig{Servers: []zePlugin.HubServerConfig{{
 		Name: "central", Host: "127.0.0.1", Clients: map[string]string{"edge": secret},
 	}}}
-	first := startManagedServer(t.Context(), store, cfg)
+	first := startManagedTestServer(t, store, cfg)
 	require.NotNil(t, first)
 	t.Cleanup(first.Stop)
 	write := func() {
@@ -305,7 +307,7 @@ func TestManagedServerStopDetachesItsWriteObserver(t *testing.T) {
 	require.False(t, history.LastSeen.IsZero())
 	require.Equal(t, pluginserver.ManagedFetchServed, history.LastFetchResult)
 
-	second := startManagedServer(t.Context(), store, cfg)
+	second := startManagedTestServer(t, store, cfg)
 	require.NotNil(t, second)
 	t.Cleanup(second.Stop)
 	device, err := pluginserver.ManagedDeviceByName("edge")
@@ -322,8 +324,8 @@ func TestManagedServerStopDetachesItsWriteObserver(t *testing.T) {
 }
 
 // The durable CA is needed at startup only for managed listeners that use it.
-// Keep the store error and the operator repair available to doctor even though
-// construction stopped before a managed server was published.
+// VALIDATES: a partial CA keeps the managed registry available without binding
+// the issuer-dependent socket. Doctor names the half to recover.
 func TestManagedColdStartWithBrokenAuthority(t *testing.T) {
 	store, err := storage.Create(t.TempDir())
 	require.NoError(t, err)
@@ -333,19 +335,34 @@ func TestManagedColdStartWithBrokenAuthority(t *testing.T) {
 	cfg := &zePlugin.HubConfig{Servers: []zePlugin.HubServerConfig{{
 		Name: "central", Host: "127.0.0.1", Clients: map[string]string{"device": "device-secret"},
 	}}}
-	require.Nil(t, startManagedServer(t.Context(), store, cfg))
+	srv := startManagedTestServer(t, store, cfg)
+	require.NotNil(t, srv)
+	t.Cleanup(srv.Stop)
+	require.Empty(t, srv.Addrs())
 	snapshot, err := pluginserver.ManagedDoctorSnapshot()
-	var problem *opererr.Error
-	require.ErrorAs(t, err, &problem)
-	require.Equal(t, err, snapshot.StartupFailure)
-	require.ErrorIs(t, err, fs.ErrNotExist)
-	require.Equal(t, "ze data check", problem.Fix())
-	require.Contains(t, problem.Why(), "meta/ca/cert and meta/ca/key")
+	require.NoError(t, err)
+	require.Len(t, snapshot.Unbound, 1)
+	require.Contains(t, snapshot.Unbound[0].Error, "the surviving CA material is in ZeFS key "+zefs.KeyCACert.Pattern)
+	require.Contains(t, snapshot.Unbound[0].Error, "the local CA private key is missing from ZeFS key "+zefs.KeyCAKey.Pattern)
+	require.Contains(t, snapshot.Unbound[0].Fix, "restore the verified matching private key using ze data write "+zefs.KeyCAKey.Pattern+" <file>")
 	surviving, err := store.ReadFile(zefs.KeyCACert.Pattern)
 	require.NoError(t, err)
 	require.Equal(t, "original root", string(surviving))
 	_, err = store.ReadFile(zefs.KeyCAKey.Pattern)
 	require.ErrorIs(t, err, fs.ErrNotExist)
+}
+
+func startManagedTestServer(t *testing.T, store storage.Storage, cfg *zePlugin.HubConfig) *pluginserver.ManagedServer {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	source, err := zepki.ParseLocalCASource(nil)
+	require.NoError(t, err)
+	inspection, err := source.Inspect(store)
+	if err != nil {
+		return startManagedServer(t.Context(), store, cfg, nil, localCASourceFailure(source, err))
+	}
+	root, err := activateBootLocalCA(source, inspection)
+	return startManagedServer(t.Context(), store, cfg, localCAAuthority(root), err)
 }
 
 // A failed move from a named certificate to the local CA must give a repair
@@ -366,7 +383,7 @@ func TestManagedCertificateRepairMergesCandidate(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	require.NoError(t, store.WriteFile(zefs.KeyCACert.Pattern, []byte("original root"), 0o600))
-	srv := startManagedServer(t.Context(), store, &zePlugin.HubConfig{Servers: []zePlugin.HubServerConfig{{
+	srv := startManagedTestServer(t, store, &zePlugin.HubConfig{Servers: []zePlugin.HubServerConfig{{
 		Name: "central", Host: "127.0.0.1", Certificate: "web-cert",
 		Clients: map[string]string{"edge-01": "old-device-secret-at-least-32-characters"},
 	}}})

@@ -8,7 +8,7 @@
 | Release reason | A source change or recovery must preserve the trust anchor already distributed to plugins and managed clients. |
 | Scope | config |
 | Depends | - |
-| Phase | 2/4, CA sources verified. Hub and CLI suites pending. |
+| Phase | 4/4, boot and source units passed. Functional scenarios in draft. |
 | Handoff | - |
 | Updated | 2026-12-03 |
 

@@ -7,14 +7,21 @@
 package pki
 
 import (
+	"errors"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/statestore"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -191,4 +198,151 @@ func TestCARootDoctorCheckRegistered(t *testing.T) {
 			t.Errorf("the check does not declare code %q", code)
 		}
 	}
+}
+
+// VALIDATES: local doctor inspects only the selected source and only as a
+// reader. Runtime doctor uses the boot result even after the files disappear.
+func TestDoctorUsesSelectedLocalCASource(t *testing.T) {
+	path := filepath.Join(doctorCAParent(t), "issuer")
+	tree := doctorLocalCASource(path)
+	ctx := diagnostic.DoctorCheckContext{Tree: tree}
+	requireFinding := func(findings []diagnostic.Diagnostic, code, messagePart string) {
+		t.Helper()
+		if len(findings) != 1 || findings[0].Code != code || !strings.Contains(findings[0].Message, messagePart) {
+			t.Fatalf("findings = %+v, want %s mentioning %q", findings, code, messagePart)
+		}
+	}
+
+	requireFinding(checkCARoot(ctx), codeDoctorPKICARootMissing, path)
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("doctor created the selected directory: stat = %v", err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	template := testLocalCATemplate()
+	template.NotAfter = template.NotBefore.Add(2 * caRootExpiryWarnWindow)
+	certPEM, keyPEM := testLocalCAPair(t, template)
+	certPath := filepath.Join(path, "ca-cert.pem")
+	keyPath := filepath.Join(path, "ca-key.pem")
+	if err := os.WriteFile(certPath, certPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	requireFinding(checkCARoot(ctx), diagnostic.CodeDoctorTLSInvalid, keyPath)
+	if err := os.WriteFile(keyPath, keyPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	source, err := ParseLocalCASource(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inspection, err := source.Inspect(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireFinding(checkCARoot(ctx), codeDoctorPKICARootStatus, path)
+	t.Cleanup(PublishLocalCAObservation(source, inspection.Root(), nil))
+	if err := os.Chmod(path, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if findings := checkCARoot(ctx); len(findings) != 0 {
+		t.Fatalf("parsed-config doctor reopened the accepted source: %+v", findings)
+	}
+	requireFinding(checkRuntimeCARoot(diagnostic.DoctorCheckContext{}), codeDoctorPKICARootStatus, path)
+	other := filepath.Join(path, "operator-supplied")
+	ctx.Tree = doctorLocalCASource(other)
+	requireFinding(checkCARoot(ctx), codeDoctorPKICARootStatus, "host readiness is unverified")
+}
+
+// PREVENTS: a running daemon without an issuer authorizing a read of another
+// directory on the daemon validation route.
+func TestLocalCAValidationAgreesAcrossEntryPoints(t *testing.T) {
+	path := doctorCAParent(t)
+	if err := os.Chmod(path, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	tree := doctorLocalCASource(path)
+	local := validateLocalCATarget(tree, "router.conf", config.LocalFileValidationContext())
+	if len(local) != 1 || local[0].Severity != diagnostic.SeverityError || !strings.Contains(local[0].Message, path) {
+		t.Fatalf("local readiness = %+v, want a refusal naming the directory", local)
+	}
+	if findings := config.ValidateTarget(tree, "router.conf", config.DetachedValidationContext()); len(findings) != 0 {
+		t.Fatalf("detached validation inspected the location: %+v", findings)
+	}
+	active, err := ParseLocalCASource(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(PublishLocalCAObservation(active, nil, errors.New("synthetic CA boot refusal")))
+	remote := config.ValidateTarget(tree, "router.conf", config.DaemonValidationContext(false))
+	if len(remote) != 1 || remote[0].Severity != diagnostic.SeverityInfo || !strings.Contains(remote[0].Message, "host readiness is unverified") {
+		t.Fatalf("daemon readiness = %+v, want a structural verdict with no host file read", remote)
+	}
+}
+
+// VALIDATES: a parsed-config doctor recognizes inactive declarations before
+// pruning and gives expiry the same diagnostic code for an explicit source.
+func TestDoctorClassifiesInactiveAndExpiredLocalCA(t *testing.T) {
+	template := testLocalCATemplate()
+	template.NotAfter = time.Now().Add(-time.Hour)
+	template.NotBefore = template.NotAfter.Add(-time.Hour)
+	cert, key := testLocalCAPair(t, template)
+	tree := config.NewTree()
+	selection := tree.GetOrCreateContainer("pki").GetOrCreateContainer("local-ca")
+	selection.Set("type", "blob")
+	selection.Set("blob", string(cert)+string(key))
+	ctx := diagnostic.DoctorCheckContext{Tree: tree}
+	findings := checkCARoot(ctx)
+	if len(findings) != 1 || findings[0].Code != codeDoctorPKICARootExpiry || findings[0].Severity != diagnostic.SeverityError {
+		t.Fatalf("explicit expired CA findings = %+v", findings)
+	}
+	if !strings.Contains(findings[0].Message, "offline caller (effective UID") || strings.Contains(findings[0].Help, pemBlockPrivateKey) {
+		t.Fatalf("explicit expiry finding lacked inspection context or disclosed a key: %+v", findings[0])
+	}
+	ctx.TargetStore = diagnostic.TargetStoreAbsent
+	selection.SetInactive(true)
+	if findings := checkCARoot(ctx); len(findings) != 0 {
+		t.Fatalf("inactive CA was inspected instead of an eligible storeless default: %+v", findings)
+	}
+}
+
+// VALIDATES: a fatal recovery decision survives in the existing last-stop
+// record with the owning code, the refused source and the operator's fix.
+func TestLocalCAStartupFailureRetainsDiagnostic(t *testing.T) {
+	store, _ := newRootStore(t)
+	previous := statestore.Store()
+	statestore.SetStore(store)
+	t.Cleanup(func() { statestore.SetStore(previous) })
+	const source = "/test/incompatible-authority"
+	const fix = "run ze start <verified-config>"
+	RecordLocalCAStartupFailure(opererr.Wrap(ErrLocalCARecovery,
+		"automatic recovery refused", "the CA selected at "+source+" would change client trust", fix))
+	record, found, err := server.ReadLastStopFrom(store)
+	if err != nil || !found || len(record.Entries) != 1 {
+		t.Fatalf("last-stop = %+v, found %v, err %v", record, found, err)
+	}
+	entry := record.Entries[0]
+	if entry.Reason != server.LastStopDependencyRefused || entry.DiagnosticCode != codeDoctorPKICARootRecovery {
+		t.Fatalf("last-stop reason = %+v", entry)
+	}
+	if !strings.Contains(entry.Detail, source) || entry.Fix != fix {
+		t.Fatalf("last-stop lost recovery context: %+v", entry)
+	}
+}
+
+func doctorLocalCASource(path string) *config.Tree {
+	tree := config.NewTree()
+	localCA := tree.GetOrCreateContainer("pki").GetOrCreateContainer("local-ca")
+	localCA.Set("type", "location")
+	localCA.Set("location", path)
+	return tree
+}
+
+func doctorCAParent(t *testing.T) string {
+	t.Helper()
+	path, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

@@ -78,6 +78,8 @@ func fatalStopRows(record *server.LastStop) []diagnostic.Diagnostic {
 			rows = append(rows, schemaUndeclaredRow(entry))
 		case server.LastStopBuildRegistrationUnheld:
 			rows = append(rows, buildRegistrationUnheldRow(entry))
+		case server.LastStopDependencyRefused:
+			rows = append(rows, dependencyRefusedRow(entry))
 		case server.LastStopUnspecified:
 			// RecordLastStop refuses an unspecified reason.
 		default:
@@ -91,6 +93,20 @@ func fatalStopRows(record *server.LastStop) []diagnostic.Diagnostic {
 		last.Message = tail.String()
 	}
 	return rows
+}
+
+func dependencyRefusedRow(entry *server.LastStopEntry) diagnostic.Diagnostic {
+	code := entry.DiagnosticCode
+	if diagnostic.Lookup(code) == nil {
+		code = entry.Reason.Code() // The installed build may not own this stored code.
+	}
+	at := entry.Time.UTC().Format(time.RFC3339)
+	return diagnostic.Diagnostic{
+		Code:     code,
+		Severity: diagnostic.SeverityError,
+		Message:  "ze refused to start at " + at + ": " + entry.Detail,
+		Fix:      schemaStopFix(entry, at),
+	}
 }
 
 // fatalStopRow writes one recorded stop: which plugin, why and when, and the

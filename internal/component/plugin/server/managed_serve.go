@@ -128,6 +128,11 @@ type ManagedServerConfig struct {
 	// A leaf nothing issued is one a client can neither validate nor rotate.
 	Authority plugin.Authority
 
+	// AuthorityError is the daemon's retained boot refusal. An unnamed
+	// listener stays down with this cause while the registry remains available
+	// for a reload that selects a named certificate.
+	AuthorityError error
+
 	// LoadAuthority opens the durable authority on demand when no Authority was injected.
 	LoadAuthority func() (plugin.Authority, error)
 
@@ -274,7 +279,7 @@ func NewManagedServer(cfg ManagedServerConfig) (*ManagedServer, error) {
 	if errors.Is(certErr, errManagedAuthorityLoad) {
 		return nil, managedAuthorityFailure(certErr)
 	}
-	if certErr != nil && (cfg.Certificate == "" && cfg.Authority == nil && cfg.LoadAuthority == nil || cfg.Certificate != "" && cfg.TLSMaterialResolver == nil) {
+	if certErr != nil && (cfg.Certificate == "" && cfg.Authority == nil && cfg.AuthorityError == nil && cfg.LoadAuthority == nil || cfg.Certificate != "" && cfg.TLSMaterialResolver == nil) {
 		return nil, certErr
 	}
 	listens := cloneManagedListeners(cfg.Listeners)
@@ -326,7 +331,7 @@ func NewManagedServer(cfg ManagedServerConfig) (*ManagedServer, error) {
 		now:               cfg.Clock.Now,
 		source:            source,
 		initialCertErr:    certErr,
-		certConfig:        ManagedServerConfig{Certificate: cfg.Certificate, Authority: cfg.Authority, LoadAuthority: cfg.LoadAuthority, TLSMaterialResolver: cfg.TLSMaterialResolver, Clock: cfg.Clock},
+		certConfig:        ManagedServerConfig{Certificate: cfg.Certificate, Authority: cfg.Authority, AuthorityError: cfg.AuthorityError, LoadAuthority: cfg.LoadAuthority, TLSMaterialResolver: cfg.TLSMaterialResolver, Clock: cfg.Clock},
 		acceptor:          cfg.Acceptor,
 		pending:           make(map[string]struct{}),
 		pushing:           make(map[string]struct{}),
@@ -449,6 +454,9 @@ func managedCertificate(cfg ManagedServerConfig, current *managedCertSource) (*m
 			return nil, fmt.Errorf("certificate %s material does not parse: %w", cfg.Certificate, err)
 		}
 		return &managedCertSource{name: cfg.Certificate, get: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return &pair, nil }}, nil
+	}
+	if cfg.AuthorityError != nil {
+		return nil, cfg.AuthorityError
 	}
 
 	addrs := make([]string, 0, len(cfg.Listeners))

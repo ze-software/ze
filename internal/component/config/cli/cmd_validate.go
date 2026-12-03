@@ -730,6 +730,14 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 		}
 		result.Diagnostics = append(result.Diagnostics, d)
 	}
+	if walkErr == nil && len(failures) == 0 {
+		for _, d := range config.ValidateTarget(tree, path, vctx) {
+			if d.Severity == diagnostic.SeverityError {
+				result.Valid = false
+			}
+			result.Diagnostics = append(result.Diagnostics, d)
+		}
+	}
 
 	// Generic plugin config verification. VerifyPluginConfig also runs the
 	// loader-level plugin extraction (ExtractPluginsFromTree), the same static
@@ -1073,17 +1081,8 @@ func outputValidateText(result *validationResult, verbose, quiet bool) int {
 			}
 		}
 
-		warnings := diagsBySeverity(result.Diagnostics, diagnostic.SeverityWarning)
-		if len(warnings) > 0 {
-			fmt.Fprintln(os.Stdout)              //nolint:errcheck // output
-			fmt.Fprintln(os.Stdout, "Warnings:") //nolint:errcheck // output
-			for i := range warnings {
-				var line textbuf.Buffer
-				line.Str("  warning: ").Str(warnings[i].Message)
-				writeFindingDetail(&line, &warnings[i], findingDetailIndent)
-				fmt.Fprintln(os.Stdout, line.String()) //nolint:errcheck // output
-			}
-		}
+		writeValidationFindings("Warnings:", "warning", diagsBySeverity(result.Diagnostics, diagnostic.SeverityWarning))
+		writeValidationFindings("Notices:", "info", diagsBySeverity(result.Diagnostics, diagnostic.SeverityInfo))
 
 		return 0
 	}
@@ -1115,6 +1114,20 @@ func outputValidateText(result *validationResult, verbose, quiet bool) int {
 		fmt.Fprintln(os.Stdout, line.String()) //nolint:errcheck // output
 	}
 	return 1
+}
+
+func writeValidationFindings(heading, label string, findings []diagnostic.Diagnostic) {
+	if len(findings) == 0 {
+		return
+	}
+	fmt.Fprintln(os.Stdout)          //nolint:errcheck // output
+	fmt.Fprintln(os.Stdout, heading) //nolint:errcheck // output
+	for i := range findings {
+		var line textbuf.Buffer
+		line.Str("  ").Str(label).Str(": ").Str(findings[i].Message)
+		writeFindingDetail(&line, &findings[i], findingDetailIndent)
+		fmt.Fprintln(os.Stdout, line.String()) //nolint:errcheck // output
+	}
 }
 
 // peerSummaryLine renders one built peer: its name, address and remote AS,

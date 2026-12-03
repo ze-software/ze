@@ -735,7 +735,7 @@ func TestReloadHashesPlaintextPassword(t *testing.T) {
 `
 	require.NoError(t, os.WriteFile(configPath, []byte(config), 0o600))
 
-	_, loadBoth := diskConfigLoaders(store, configPath, nil, nil)
+	_, loadBoth := diskConfigLoadersForTest(t, store, configPath, nil, nil)
 
 	treeMap, tree, _, err := loadBoth()
 	require.NoError(t, err)
@@ -918,7 +918,7 @@ func TestDiskConfigLoadersKeepAcceptedPasswordVerifier(t *testing.T) {
 	require.NoError(t, err)
 	coordinator := plugin.NewCoordinator(boot.Tree.ToRunningMap())
 	first := reloadUserPassword(t, coordinator.GetConfigTree(), "lab")
-	_, load := diskConfigLoadersWithRunning(store, path, nil, nil, coordinator.GetConfigTree)
+	_, load := diskConfigLoaders(store, path, nil, nil, coordinator.GetConfigTree, defaultLocalCASourceForTest(t))
 	reloaded, _, _, err := load()
 	require.NoError(t, err)
 	assert.Equal(t, first, reloadUserPassword(t, reloaded, "lab"))

@@ -66,7 +66,7 @@ bus { hub {
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	hubCfg, err := zeconfig.ExtractHubConfig(bootTree)
 	require.NoError(t, err)
-	managed := startManagedServer(t.Context(), store, &hubCfg)
+	managed := startManagedTestServer(t, store, &hubCfg)
 	require.NotNil(t, managed)
 	t.Cleanup(managed.Stop)
 	require.Len(t, managed.Addrs(), 1)
@@ -134,7 +134,7 @@ bus { hub {
 
 	hubCfg, err := zeconfig.ExtractHubConfig(bootTree)
 	require.NoError(t, err)
-	managed := startManagedServer(t.Context(), store, &hubCfg)
+	managed := startManagedTestServer(t, store, &hubCfg)
 	require.NotNil(t, managed)
 	t.Cleanup(managed.Stop)
 	require.Len(t, managed.Addrs(), 1)
@@ -176,7 +176,7 @@ func TestReloadRefusedWhileBootCertificateUnresolved(t *testing.T) {
 		Name: "central", Host: "127.0.0.1", Certificate: "fleet-hub",
 		Clients: map[string]string{"edge-01": "edge-01-secret-at-least-32-characters"},
 	}}}
-	managed := startManagedServer(t.Context(), store, bootCfg)
+	managed := startManagedTestServer(t, store, bootCfg)
 	require.NotNil(t, managed)
 	t.Cleanup(managed.Stop)
 	require.Empty(t, managed.Addrs())
@@ -219,7 +219,7 @@ func TestReloadAppliesManagedListenerClientsLive(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	require.NoError(t, store.WriteFile(pluginserver.ClientConfigKey("edge-01"), []byte("cfg"), 0o600))
 
-	managed := startManagedServer(t.Context(), store, &zePlugin.HubConfig{})
+	managed := startManagedTestServer(t, store, &zePlugin.HubConfig{})
 	require.NotNil(t, managed)
 	t.Cleanup(managed.Stop)
 	require.Empty(t, managed.Addrs())

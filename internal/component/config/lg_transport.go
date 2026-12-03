@@ -93,6 +93,7 @@ type LGTargetCapability struct {
 // and other provable faults are refused while target-dependent inherited TLS
 // produces an informational notice outside force-gated warnings.
 type ValidationContext struct {
+	target            validationTarget
 	LGStore           LGStoreCapability
 	LGStoreInspectErr error
 	// ProbeLGStore, when non-nil and LGStore is LGStoreUnknown, is called
@@ -104,28 +105,28 @@ type ValidationContext struct {
 // DetachedValidationContext returns the detached context for backup editing,
 // supplied edits, and artifact publication where no deployment target exists.
 func DetachedValidationContext() ValidationContext {
-	return ValidationContext{LGStore: LGStoreUnknown}
+	return ValidationContext{target: validationTargetDetached, LGStore: LGStoreUnknown}
 }
 
 // LocalFileValidationContext returns the local file launch context modeling
 // `ze start <file>`, where openExplicitStore opens or creates a store.
 func LocalFileValidationContext() ValidationContext {
-	return ValidationContext{LGStore: LGStorePresent}
+	return ValidationContext{target: validationTargetLocal, LGStore: LGStorePresent}
 }
 
 // DaemonValidationContext returns the live daemon capability derived from its
 // borrowed lifetime store (disk or memory store = present; nil = absent).
 func DaemonValidationContext(hasStore bool) ValidationContext {
 	if hasStore {
-		return ValidationContext{LGStore: LGStorePresent}
+		return ValidationContext{target: validationTargetDaemon, LGStore: LGStorePresent}
 	}
-	return ValidationContext{LGStore: LGStoreAbsent}
+	return ValidationContext{target: validationTargetDaemon, LGStore: LGStoreAbsent}
 }
 
 // LocalStdinValidationContext returns a local stdin launch context that probes
 // read-only storage lazily only when the verdict depends on storage.
 func LocalStdinValidationContext(probe func() LGTargetCapability) ValidationContext {
-	return ValidationContext{LGStore: LGStoreUnknown, ProbeLGStore: probe}
+	return ValidationContext{target: validationTargetLocal, LGStore: LGStoreUnknown, ProbeLGStore: probe}
 }
 
 // ResolveLGTarget resolves the target's self-signed storage capability, calling

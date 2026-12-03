@@ -848,36 +848,30 @@ the old shape.
 
 #### Downgrade Recovery
 
-When ze starts and `LoadConfig` fails on the active config, the hub calls
-`RecoverConfig`, unless the failure is a `ze:validate` refusal
-(`ErrCustomValidation`): a value the rules refuse is reported, never answered
-by starting on an older config. Recovery needs the persistent store, so a
-config read from stdin is not recovered.
-
-`RecoverConfig` acts only when the stamp on the failing config names a newer
-release than the binary's own, meaning the binary was downgraded. It then walks
-the config's history in the store (`ListVersions`, newest first), skips each
-version whose stamp is also newer than the binary, and attempts a full parse on
-the rest. The first version that parses becomes the running config.
+Automatic recovery applies at boot when a persistent configuration stamped by
+a newer Ze release fails to load. A `ze:validate` refusal is reported directly.
+Before trying older versions Ze identifies the current `pki local-ca` source
+from the issuer already given to early plugins, or by inspecting the active
+configuration's selection without generating a CA.
 
 | Step | What happens |
 |------|-------------|
-| 1 | `LoadConfig` fails, the failure is not `ErrCustomValidation`, and a store is open |
-| 2 | The stamp on the failing config is newer than `version.Release()`; otherwise ze refuses to start with the load error |
-| 3 | Walk history newest first, skip versions stamped newer than the binary |
-| 4 | Full parse on each candidate (the stamp is a hint, the parse is the gate) |
-| 5 | First success: the failing config is written into history (`WriteVersion`), so it is kept, not lost |
-| 6 | The recovered tree, re-stamped with this binary's release, is published through the store as a candidate and promoted to active; with an explicit config file the commit also writes that file |
-| 7 | If no version parses, or publication fails, ze refuses to start with a clear error |
+| 1 | Check the stamp and identify the current CA without publishing config environment settings |
+| 2 | Walk stored history newest first and skip versions stamped by newer releases |
+| 3 | Parse each candidate without publishing its environment. Verify that it preserves the current CA by comparing public certificates. A verified pair at another directory can match |
+| 4 | With no early fork and an empty persistent source, admit a candidate only if it keeps the same generation destination and the legacy guard permits generation |
+| 5 | Back up the failing config after admission, then re-stamp and promote the accepted version. An explicit configuration file is also updated. Publication refuses if the active configuration changed during recovery |
+| 6 | Apply the accepted daemon environment after promotion. Any held external plugin keeps its original environment and issuer |
 
-Publication refuses when the active config changed while recovery ran
-("configuration changed externally during schema recovery").
-
-Recovery runs at startup only, not on SIGHUP reload. A reload failure during
-runtime surfaces as an error rather than silently reverting to old config.
+A newer-stamped config that needs an early plugin and has no verified CA pair
+stops before the fork or generation. If Ze cannot establish trust continuity,
+it reports the source or cause and leaves the active configuration in place.
+Restore a matching CA pair, use the newer binary, or start Ze explicitly with a
+verified compatible configuration file.
 
 <!-- source: internal/component/config/stamp.go -- RecoverConfig -->
-<!-- source: cmd/ze/hub/main.go -- recoverableLoadError, startup LoadConfig failure branch -->
+<!-- source: cmd/ze/hub/main.go -- recoverableLoadError, runYANGConfig -->
+<!-- source: cmd/ze/hub/local_ca.go -- recoverBootConfig, localCAForEarlyPlugins -->
 <!-- source: cmd/ze/hub/config_source.go -- publishRecoveredConfig, promoteConfigCandidate -->
 
 ---

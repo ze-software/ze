@@ -66,7 +66,7 @@ func prepareManagedReload(tree *zeconfig.Tree, srv *pluginserver.ManagedServer) 
 // listeners, but Stop also joins requests and notifications already reading it.
 // It is independent of the outbound managed client
 // (RunManagedClient): a hub can serve clients, be a managed client, or both.
-func startManagedServer(ctx context.Context, store storage.Storage, hubConfig *zePlugin.HubConfig) *pluginserver.ManagedServer {
+func startManagedServer(ctx context.Context, store storage.Storage, hubConfig *zePlugin.HubConfig, authority zePlugin.Authority, authorityErr error) *pluginserver.ManagedServer {
 	if hubConfig == nil || store == nil {
 		return nil
 	}
@@ -93,9 +93,8 @@ func startManagedServer(ctx context.Context, store storage.Storage, hubConfig *z
 		// operator exports into each client's pki ca block.
 		Certificate:         certificate,
 		TLSMaterialResolver: zepki.ServerTLSMaterial,
-		LoadAuthority: func() (zePlugin.Authority, error) {
-			return zepki.LoadOrGenerateRoot(store)
-		},
+		Authority:           authority,
+		AuthorityError:      authorityErr,
 		// The plugin acceptor binds the first server block (hubAcceptorServer),
 		// so a managed address colliding with it is the collision the local
 		// hub-managed-listener check reports, not an unbound listener.

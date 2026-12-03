@@ -815,6 +815,15 @@ Ze validates configuration trees in four layers. The first two are declared in
 YANG and reach one value at a time. The other two run over whole subtrees, which
 is what a rule needs when its answer depends on two sibling nodes.
 
+The validation command also runs deployment checks registered by the feature
+owner. Checks can inspect the target host read-only for a local start under
+the caller's privileges. A running daemon answers from its retained startup
+state and can report that a different supplied source still needs a host check.
+Detached validation has no target host and checks only inputs it already holds.
+
+<!-- source: internal/component/config/target_validators.go -- RegisterTargetValidator, ValidateTarget -->
+<!-- source: internal/component/config/cli/cmd_validate.go -- runValidationUnansweredWithContext -->
+
 ### Layer 1: Validation of YANG constraints
 
 `ValidateTree` recursively walks the config tree against YANG schema entries,
@@ -1390,14 +1399,17 @@ Validation says a config value is well formed. It does not say the value reaches
 anything. Delivery is claimed per path: `Server.reloadConfig` selects the plugins
 whose `WantsConfigRoots` match the changed paths, and those hold both the roots a
 plugin owns (`ConfigRoots`) and the roots it only reads (`ConfigReads`), so a
-read root such as `pki` claims its subtree for every reader. `Hub.RouteCommand` resolves
-a path to a subsystem through `SchemaRegistry.FindHandler`. A path matched by
-neither is stored and delivered nowhere, with one Info log line.
+read root such as `pki` claims its subtree for every reader. `Hub.RouteCommand`
+resolves a path to a subsystem through `SchemaRegistry.FindHandler`. A daemon
+component can also register a direct claim when it reserves a subtree for its
+own consumption. For example, PKI registers `pki/local-ca` even on a build with
+no plugins that request the `pki` root. An unmatched path is stored and
+delivered nowhere, with one Info log line.
 
 `TestConfigSchemaRootsClaimed` closes that hole at build time. It resolves the
-full config schema through the YANG loader, unions the claims from the plugin
-registry and the schema registry, and fails when a config subtree is covered by
-neither. `TestConfigRootsPhantomClaims` runs the inverse: a declared config root
+full config schema through the YANG loader, joins plugin paths, schema handler
+paths and direct daemon claims, and fails when the union leaves a subtree
+unclaimed. `TestConfigRootsPhantomClaims` runs the inverse: a declared config root
 that names no schema node never matches, so the plugin that declared it is never
 selected. Both inventories are read live, so neither can drift from a list.
 
@@ -1420,6 +1432,8 @@ candidate for "delivered but never read". The signal is a heuristic, so it exits
 0 and sits in no verify stage.
 
 <!-- source: internal/component/config/claims/claims.go -- Audit -->
+<!-- source: internal/component/config/schema/cli/claims.go -- ConfigHandlerPaths -->
+<!-- source: internal/component/config/plugin_config_view.go -- DaemonConfigSubtreePaths -->
 <!-- source: internal/component/plugin/all/config_claims_test.go -- TestConfigSchemaRootsClaimed -->
 <!-- source: internal/component/doctor/checks_config_claims.go -- checkConfigClaims -->
 

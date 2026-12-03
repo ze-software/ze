@@ -9,9 +9,7 @@ import (
 	"context"
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
-	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/component/config/yang"
-	zepki "github.com/ze-software/ze/internal/component/pki"
 	zePlugin "github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -27,18 +25,6 @@ import (
 //
 // MUST be set before Run or RunWithManagedClient is called, and never after.
 var ConfigRefused func(err error)
-
-// loadHubAuthority answers the certificate authority the plugin hub takes its
-// leaf from: the root in the store, generated on first start, or a root for
-// the life of the process when the daemon has no store. Boot MUST call it
-// once and keep the answer: a second storeless call would answer another
-// root than the one the forked plugins were told to trust.
-func loadHubAuthority(store storage.Storage) (*zepki.Root, error) {
-	if store == nil {
-		return zepki.NewEphemeralRoot()
-	}
-	return zepki.LoadOrGenerateRoot(store)
-}
 
 // pluginServerConfigs answers plugins as the plugin server and the process
 // manager take them: each with workDir as the directory its run string
@@ -84,9 +70,9 @@ func joinDeclaredPlugins(ctx context.Context, firstPass *zeconfig.FirstPassResul
 		return nil, err
 	}
 	// The `environment` block reaches each forked plugin here, in the child's
-	// environment alone. The daemon's own is written by the full parse and no
-	// earlier: a block applied now would outlive a config that parse refuses,
-	// and its values would then win over the recovered config's.
+	// environment alone. The daemon applies the accepted configuration's block
+	// after the full parse and any rollback promotion, so a refused config
+	// cannot leave settings that win over those of the accepted configuration.
 	declarations := pluginserver.HoldDeclaredPlugins(ctx, spawner,
 		pluginServerConfigs(firstPass.External, firstPass.ConfigDir),
 		zeconfig.EnvironmentEntries(firstPass.Environment))

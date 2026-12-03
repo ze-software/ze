@@ -46,7 +46,7 @@ func TestManagedServerStopJoinsStoredRead(t *testing.T) {
 	release := make(chan struct{})
 	held := &managedHeldRead{Storage: base, name: key, entered: make(chan struct{}),
 		release: release, finished: make(chan struct{})}
-	srv := startManagedServer(t.Context(), held, &plugin.HubConfig{Servers: []plugin.HubServerConfig{
+	srv := startManagedTestServer(t, held, &plugin.HubConfig{Servers: []plugin.HubServerConfig{
 		{Name: "local", Host: "127.0.0.1", Port: 0},
 		{Name: "central", Host: "127.0.0.2", Port: 0,
 			Clients: map[string]string{name: "edge01-secret-that-is-at-least-32ch"}},

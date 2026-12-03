@@ -111,16 +111,22 @@ the hub:
 <!-- source: cmd/ze/hub/main_reload.go -- runReloadContext -->
 <!-- source: internal/component/plugin/server/managed_apply.go -- PrepareManagedListeners, ApplyManagedListeners -->
 
-Start the hub with `ze start`. It also needs the root of its certificate
-authority later, in step 3. Print it now and save it to a file:
+Start the hub with `ze start`. A managed listener with no configured
+`certificate` uses this daemon's local CA. Export that CA's public certificate
+for provisioning in step 3.
 
 ```bash
 ze show pki local-ca pem > hub-root.pem
 ```
 
-The hub makes this authority at its first start and keeps it. The root is
-public: it holds no private key.
+Ze keeps the default authority in its store. To retain the same CA when
+moving a hub to another host, select a protected directory with the existing
+matching certificate and key. Use the public certificate for clients. If the
+listener names a `certificate`, provide the CA that issued that named
+certificate instead. See [Local certificate authority](configuration.md#local-certificate-authority).
+
 <!-- source: internal/component/pki/show.go -- handleShowPKILocalCAPEM -->
+<!-- source: internal/component/plugin/server/managed_serve.go -- managedCertificate -->
 
 ## 2. Write Each Client's Configuration
 
@@ -961,6 +967,11 @@ closing sessions already open.
      and last-seen device names.
 <!-- source: internal/component/managed/client.go -- adoptEndpoint, errEndpointChanged -->
 <!-- source: internal/component/plugin/server/managed_apply.go -- PrepareManagedListeners, ApplyManagedListeners -->
+
+Changing `pki local-ca` requires an explicit restart. To move an existing CA to a
+new source, verify the same public certificate and matching key before restarting
+the hub. To change the CA itself, arrange trust updates for all affected devices
+before they reconnect.
 
 ## Troubleshooting
 

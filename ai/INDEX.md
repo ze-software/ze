@@ -669,6 +669,7 @@ Aggregates: `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `
 | conntrack, connection tracking | `internal/component/config/system/conntrack.go`, `ze-system-conf.yang` |
 | archive, config backup, revision | `internal/component/config/archive/`, `ze-system-conf.yang` |
 | SSH, authentication, user, public-key | `internal/component/ssh/`, `ze-ssh-conf.yang` |
+| PKI, local CA, local-ca location, inline CA bundle, CA recovery | `docs/guide/configuration.md#local-certificate-authority`, `docs/architecture/pki/pki-store.md`, `internal/component/pki/` |
 | IPsec, IKE, IKEv2, SA, child SA | `ai/digests/ipsec-ike.md`, `internal/component/ike/` |
 | EAP, NAT-T, MOBIKE | `ai/digests/ipsec-ike.md`, `internal/component/ike/` |
 | virtual IP, CFG_REQUEST, CFG_REPLY, Configuration payload, remote-access pool, virtual-ip-pool | `internal/component/ike/engine/cp.go`, `internal/component/ike/engine/virtual_ip.go`, `internal/core/eap/pool.go`, `docs/architecture/ike/ipsec-14-responder.md`, `docs/guide/ipsec.md` |

@@ -59,6 +59,9 @@ const (
 	// ze:validate function or a ze:reference source this ze does not hold, so
 	// ze did not start (RecordUnheldRegistrationStop).
 	LastStopBuildRegistrationUnheld
+	// LastStopDependencyRefused retains a fatal startup diagnostic supplied by
+	// the component that owns the unavailable dependency.
+	LastStopDependencyRefused
 )
 
 // lastStopEntriesMax bounds the record. The first entries of the run are
@@ -73,10 +76,11 @@ const lastStopEntriesMax = 16
 // process gets its own.
 var lastStopRun = time.Now().UTC()
 
-// Code is the doctor code that reports an entry of this reason.
+// Code is the default doctor code for this reason. A dependency refusal
+// carries its owning component's code on the entry when available.
 func (r LastStopReason) Code() string {
 	switch r {
-	case LastStopFatalPolicy, LastStopBootRefused:
+	case LastStopFatalPolicy, LastStopBootRefused, LastStopDependencyRefused:
 		return CodeDoctorPluginFatalStop
 	case LastStopCleanupLate:
 		return process.CodeDoctorPluginStopCleanupLate
@@ -111,6 +115,8 @@ func (r LastStopReason) MarshalText() ([]byte, error) {
 		return []byte("shutdown-order-failed"), nil
 	case LastStopBuildRegistrationUnheld:
 		return []byte("build-registration-unheld"), nil
+	case LastStopDependencyRefused:
+		return []byte("dependency-refused"), nil
 	case LastStopUnspecified:
 		return nil, errors.New("last-stop reason is unspecified")
 	}
@@ -135,6 +141,8 @@ func (r *LastStopReason) UnmarshalText(text []byte) error {
 		*r = LastStopShutdownOrder
 	case "build-registration-unheld":
 		*r = LastStopBuildRegistrationUnheld
+	case "dependency-refused":
+		*r = LastStopDependencyRefused
 	default:
 		return fmt.Errorf("last-stop reason %q is unknown", text)
 	}
@@ -144,6 +152,8 @@ func (r *LastStopReason) UnmarshalText(text []byte) error {
 // LastStopEntry is one recorded reason.
 type LastStopEntry struct {
 	Reason LastStopReason `json:"reason"`
+	// DiagnosticCode is set by the dependency owner for LastStopDependencyRefused.
+	DiagnosticCode string `json:"diagnostic_code,omitempty"`
 	// Plugin names the plugin, or for a late cleanup the owner, that caused
 	// the entry. A boot refusal names it when the refusal is a missing
 	// dependency (registry.MissingDependencyError); any other refusal leaves
@@ -186,6 +196,11 @@ func recordLastStopIn(run time.Time, entry LastStopEntry) error {
 	}
 	if entry.Detail == "" {
 		return errors.New("last-stop entry has no detail")
+	}
+	if entry.Reason == LastStopDependencyRefused {
+		if diagnostic.Lookup(entry.DiagnosticCode) == nil {
+			return fmt.Errorf("unregistered startup dependency diagnostic code %q", entry.DiagnosticCode)
+		}
 	}
 	// The detail is bounded as the report bus bounds a message, and cut at a
 	// rune boundary: the doctor row carries it.

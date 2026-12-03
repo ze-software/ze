@@ -4168,6 +4168,43 @@ neither is set, `show mtu` refuses to run and names both leaves; `show mtu host
 <!-- source: internal/component/command/pipe.go -- configuredDefault -->
 <!-- source: internal/component/cli/transcript.go -- TranscriptWriter, OpenTranscriptFile -->
 
+### Local certificate authority
+
+Ze normally keeps its local CA in the daemon store. To choose an existing
+pair or preserve the CA outside the store, set an absolute directory path.
+
+```
+pki {
+    local-ca {
+        type location;
+        location "/etc/ze/local-ca";
+    }
+}
+```
+
+Use a directory with mode `0700`, owned by the daemon's startup account. Put the
+certificate in `ca-cert.pem` and the matching ECDSA PKCS#8 private key in
+`ca-key.pem`, with mode `0600` on both. A secure empty directory is eligible for
+initial generation. If one file is missing, restore its matching half from a
+verified backup before starting. Keep the surviving file.
+
+`type blob` takes the same two PEM blocks in the `blob` leaf. Treat every copy
+of this configuration as private because it carries the signing key, including
+copies serialized with `$9$`.
+
+Run `ze config validate <config-file>` and `ze doctor config <config-file>` on
+the target as its startup user to check directory readiness. The checks do not
+create files. `show doctor` on the running daemon reports the authority it
+accepted at start. If a remote request names a different directory, host
+readiness is unverified. To change the CA selection, start Ze explicitly with
+the validated file and distribute the new public CA from `show pki local-ca pem`
+to clients that trust this router.
+
+<!-- source: internal/component/pki/local_ca_config.go -- ParseLocalCASource -->
+<!-- source: internal/component/pki/local_ca_validation.go -- validateLocalCATarget -->
+<!-- source: internal/component/pki/doctor.go -- checkCARoot -->
+<!-- source: internal/component/pki/local_ca_observation.go -- checkRuntimeCARoot -->
+
 ### TLS Certificates From the PKI Store
 
 Four TLS listeners can serve a certificate held in the `pki {}` store instead

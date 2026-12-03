@@ -19,6 +19,9 @@ func TestPKICodesRegistered(t *testing.T) {
 	codes := []string{
 		codeDoctorPKICARootMissing,
 		codeDoctorPKICARootExpiry,
+		codeDoctorPKICARootStatus,
+		codeDoctorPKICARootLegacy,
+		codeDoctorPKICARootRecovery,
 		diagnostic.CodeDoctorTLSInvalid,
 		diagnostic.CodeDoctorTLSReference,
 		diagnostic.CodeDoctorTLSExpired,

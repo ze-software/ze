@@ -5,6 +5,8 @@
 package config
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -76,24 +78,24 @@ func firstLine(raw []byte) string {
 // RecoverConfig attempts to load config from rollback history when the current
 // config was written by a newer binary (its stamp release > this binary's release).
 // It walks rollback versions newest-first, skipping those from newer binaries,
-// and attempts a full parse on each candidate. The first version that parses
-// successfully is published through the caller's authority-aware transaction
-// (re-stamped with this binary's release) before it is returned.
+// and attempts a full parse on each candidate without publishing its environment.
+// It runs admit on the parsed tree before the backup write. The first version
+// that passes both checks is published through the caller's transaction
+// (re-stamped with this binary's release) before it is returned. A nil admit
+// applies only the schema checks. The caller owns environment publication.
 //
-// Returns the loaded result and true if recovery succeeded, or nil and false
-// if no compatible rollback was found.
-func RecoverConfig(store storage.Storage, configPath string, currentData []byte, cliPlugins []string, publish func([]byte) error) (*LoadConfigResult, bool) {
+// A nil result with no error means there was no compatible rollback.
+func RecoverConfig(store storage.Storage, configPath string, currentData []byte, cliPlugins []string, admit func(*Tree) bool, publish func([]byte) error) (*LoadConfigResult, error) {
 	logger := slogutil.Logger("config.recover")
 
 	configRelease := ScanStampRelease(currentData)
 	binaryRelease := version.Release()
 
 	if !version.IsNewerRelease(configRelease, binaryRelease) {
-		return nil, false
+		return nil, nil
 	}
 	if store == nil || publish == nil {
-		logger.Error("config recovery requires persistent history and a publication handler")
-		return nil, false
+		return nil, errors.New("config recovery requires persistent history and a publication handler")
 	}
 
 	logger.Warn("config from newer binary",
@@ -103,13 +105,14 @@ func RecoverConfig(store storage.Storage, configPath string, currentData []byte,
 
 	versions, err := store.ListVersions(configPath)
 	if err != nil {
-		logger.Error("list rollback versions", "error", err)
-		return nil, false
+		return nil, fmt.Errorf("list rollback versions: %w", err)
 	}
 
+	var unreadVersion error
 	for _, v := range versions {
 		raw, readErr := store.ReadVersion(configPath, v.Stamp)
 		if readErr != nil {
+			unreadVersion = readErr
 			continue
 		}
 		rollbackRelease := ScanStampRelease(raw)
@@ -117,30 +120,32 @@ func RecoverConfig(store storage.Storage, configPath string, currentData []byte,
 			continue
 		}
 
-		result, loadErr := LoadConfig(string(raw), configPath, cliPlugins)
+		result, loadErr := ReadConfig(string(raw), configPath, cliPlugins)
 		if loadErr != nil {
 			continue
 		}
+		if admit != nil {
+			if !admit(result.Tree) {
+				continue // The admission owner reports why it skipped this candidate.
+			}
+		}
 
 		if backupErr := store.WriteVersion(configPath, currentData, time.Now()); backupErr != nil {
-			logger.Error("backup current config before recovery", "error", backupErr)
-			return nil, false
+			return nil, fmt.Errorf("back up current config before recovery: %w", backupErr)
 		}
 		schema, schemaErr := YANGSchema()
 		if schemaErr != nil {
-			logger.Error("load schema for recovered config", "error", schemaErr)
-			return nil, false
+			return nil, fmt.Errorf("load schema for recovered config: %w", schemaErr)
 		}
 		stamped := FormatSchemaStamp() + SerializeSetWithMeta(result.Tree, NewMetaTree(), schema)
 		if publishErr := publish([]byte(stamped)); publishErr != nil {
-			logger.Error("publish recovered config", "error", publishErr)
-			return nil, false
+			return nil, fmt.Errorf("publish recovered config: %w", publishErr)
 		}
 		logger.Warn("recovered config from rollback",
 			"rollback-release", rollbackRelease,
 			"rollback-date", v.Date.Format("2006-01-02 15:04:05"))
 
-		return result, true
+		return result, nil
 	}
 
 	logger.Error("no compatible config found in rollback history",
@@ -148,5 +153,8 @@ func RecoverConfig(store storage.Storage, configPath string, currentData []byte,
 		"binary-release", binaryRelease,
 		"versions-checked", len(versions))
 
-	return nil, false
+	if unreadVersion != nil {
+		return nil, fmt.Errorf("read rollback history: %w", unreadVersion)
+	}
+	return nil, nil
 }

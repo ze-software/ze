@@ -101,9 +101,6 @@ type RootStore interface {
 
 	// WriteFile stores data under name with owner-only permissions.
 	WriteFile(name string, data []byte, perm fs.FileMode) error
-
-	// Exists reports whether name holds a value.
-	Exists(name string) bool
 }
 
 // Root is the certificate authority Ze issues its own components' certificates
@@ -254,23 +251,6 @@ func PublishLocalCARoot(root *Root) func() {
 // Safe for concurrent use.
 func loadedRoot() *Root {
 	return currentRoot.Load()
-}
-
-// loadRoot reads and validates the persisted pair. A stored root that does not
-// parse, is not a CA, or does not match its key is an error: a CA that cannot
-// sign, or one that signs with the wrong key, produces certificates no peer
-// accepts, and the operator needs to be told which.
-func loadRoot(store RootStore, certKey, keyKey string) (*Root, error) {
-	certPEM, err := store.ReadFile(certKey)
-	if err != nil {
-		return nil, fmt.Errorf("pki: read root certificate: %w", err)
-	}
-	keyPEM, err := store.ReadFile(keyKey)
-	if err != nil {
-		return nil, fmt.Errorf("pki: read root private key: %w", err)
-	}
-
-	return parseRootMaterial(certPEM, keyPEM)
 }
 
 func parseRootMaterial(certPEM, keyPEM []byte) (*Root, error) {

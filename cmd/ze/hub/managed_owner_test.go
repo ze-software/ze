@@ -70,7 +70,7 @@ func TestOwnerStopEndsLiveConnection(t *testing.T) {
 	const secret = "edge01-secret-that-is-at-least-32ch"
 	store := newTestStore(t)
 	require.NoError(t, store.WriteFile(pluginserver.ClientConfigKey(name), []byte("system {}"), 0o600))
-	srv := startManagedServer(t.Context(), store, &plugin.HubConfig{Servers: []plugin.HubServerConfig{
+	srv := startManagedTestServer(t, store, &plugin.HubConfig{Servers: []plugin.HubServerConfig{
 		{Name: "local", Host: "127.0.0.1", Port: 0},
 		{Name: "central", Host: "127.0.0.2", Port: 0, Clients: map[string]string{name: secret}},
 	}})

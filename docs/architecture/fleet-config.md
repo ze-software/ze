@@ -1751,16 +1751,14 @@ bus {
 }
 ```
 
-The name wins whenever it is set, and a name that resolves to nothing is an
-error rather than a fallback. With no `certificate` the listener serves a leaf
-the daemon's own certificate authority issued. A managed registry with no
-serving addresses loads neither a root nor a leaf. Preparing the first managed
-address with no named certificate opens the durable authority, generating the
-root on first use. The managed server keeps the loaded authority in memory, including when a new serving address needs a different leaf. The
-listener reissues the leaf as it ages, and a restart mints another. A client
-anchored on the root needs no change for either. Every server block that accepts managed clients serves one
-certificate: a config where two of them name different certificates is refused
-at load.
+The name wins whenever it is set. An unresolved name leaves the affected
+listener down. With no `certificate`, the listener serves a leaf issued by the
+daemon's [local CA](pki/pki-store.md). Boot retains the same CA for plugin TLS
+and for every unnamed managed listener, including one added on reload. The
+managed registry prepares a leaf when it has a serving address. The listener
+reissues the leaf as it ages, and a restart mints another leaf. Clients that
+trust the same CA keep working. All server blocks that accept managed clients
+must agree on the named certificate when they specify one.
 
 At startup an unresolved certificate leaves the managed server built with
 nothing bound and each affected address reported unbound in doctor. Use
@@ -1770,14 +1768,13 @@ reload binds the addresses and serves the configured certificate without a
 restart. While the name remains unresolved, any reload that still names it is
 refused at the certificate gate.
 
-If the hub needs its own authority at startup and cannot load it, the managed
-server stays unavailable. `ze data check` checks the store's integrity. A
-clean result can still accompany a missing key or a mismatched pair. Restore
-the original `meta/ca/cert` and `meta/ca/key` from a trusted copy, or contact
-the CA administrator if recovery requires a trust change. Restart the hub
-after the repair. A signer that loaded but failed to issue a leaf reports its
-signing error on each affected address. `ze show pki local-ca pem` exports
-the public issuer for comparison with the root trusted by the clients.
+If the selected CA is unavailable, unnamed managed addresses stay unbound
+and doctor reports the cause and repair. The managed registry remains running
+so a reload can select a valid named certificate. A CA that fails to issue a
+verifiable leaf reports its signing error on each affected address. Repair
+the selected pair and restart to use it. `ze show pki local-ca pem` exports
+the public issuer retained by the daemon for comparison with the root clients
+trust.
 
 Config reloads update the managed client set, serving addresses and managed
 certificate without restarting the hub. At the certificate gate before any
@@ -1794,6 +1791,7 @@ keep their sockets and the certificate they negotiated; the next handshake
 presents the new certificate. If leaf issuance fails for an added host while
 already serving the issued leaf, the existing leaf stays and the added address
 is left unbound and reported in doctor.
+Changing the `pki local-ca` selection requires an explicit start.
 
 <!-- source: cmd/ze/hub/managed_server.go -- startManagedServer, prepareManagedReload -->
 <!-- source: cmd/ze/hub/main_reload.go -- runReloadContext -->

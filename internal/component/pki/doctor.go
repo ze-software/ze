@@ -1,163 +1,188 @@
-// Design: docs/architecture/pki/pki-store.md -- the readiness check over the
-// local certificate authority root
-// Related: ca.go -- LoadOrGenerateRoot, which writes the pair this check reads
-// Related: register.go -- registers this check via diagnostic.RegisterDoctorCheck
-//
-// The root is a runtime dependency of every internal listener that has no
-// operator-named certificate, so the pki component owns its doctor check
-// (ai/rules/repo-maintenance.md, ownership). `ze doctor` runs as a separate
-// process from the daemon, so this check reads the two stored keys rather than
-// the root the daemon loaded in memory.
+// Design: docs/architecture/pki/pki-store.md -- doctor inspects the selected local CA.
+// Related: local_ca_source.go -- read-only inspection shared with startup.
+// Related: local_ca_observation.go -- the daemon's retained startup verdict.
 
 package pki
 
 import (
+	"crypto/x509"
+	"errors"
+	"os"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
-	"github.com/ze-software/ze/pkg/zefs"
 )
 
-// caRootExpiryWarnWindow is how far ahead of NotAfter the root is reported.
-//
-// It is 90 days where certExpiryWarnWindow is 30. A configured certificate is
-// replaced on the router that serves it, so a month of notice is enough. The
-// root has to be replaced on every peer that trusts it, by hand, because Ze
-// distributes it manually and holds no revocation. Ninety days is the runway
-// that visit needs.
+// A root has to be replaced on every peer that trusts it, so give operators
+// more time than the 30 days a configured listener certificate gets.
 const caRootExpiryWarnWindow = 90 * 24 * time.Hour
 
-// caRootNow is the clock this check reads. It is a var so the expiry boundary
-// can be driven in a test without minting a certificate the production path
-// would never issue. It is not a config surface.
 var caRootNow = time.Now
 
-// caRootDoctorCheck is the registration installed from register.go. It reads the
-// store and no config, so it runs before the config is loaded: a daemon whose
-// config is broken still owes the operator the state of its certificate
-// authority.
 var caRootDoctorCheck = diagnostic.DoctorCheck{
 	Name:         "pki-ca-root",
-	Phase:        diagnostic.DoctorPhasePreConfig,
+	Phase:        diagnostic.DoctorPhaseParsedConfig,
 	Order:        731,
 	Component:    "pki",
-	Dependencies: []string{"storage"},
+	Dependencies: []string{"config-tree", "storage"},
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
-	// A root that is not PEM, is not a CA, or does not match its key reports
-	// CodeDoctorTLSInvalid, the code every Ze surface already reports for
-	// certificate material that will not load. One finding takes one code
-	// rather than a third spelling of one concept (ai/rules/writing.md,
-	// habit 1). The missing and the expiry codes stay distinct because the
-	// operator answer differs: a missing root is regenerated at the next start
-	// and then redistributed, where an expiring one is still serving.
 	Codes: []string{
-		codeDoctorPKICARootMissing,
-		codeDoctorPKICARootExpiry,
-		diagnostic.CodeDoctorTLSInvalid,
+		codeDoctorPKICARootMissing, codeDoctorPKICARootExpiry, codeDoctorPKICARootStatus,
+		diagnostic.CodeDoctorTLSInvalid, diagnostic.CodeDoctorStorageUnavailable,
 	},
 	Check: checkCARoot,
 }
 
-// checkCARoot reports the state of the stored root: absent, unloadable, or near
-// expiry. A root that loads and has more than caRootExpiryWarnWindow left
-// reports nothing.
+var caRootMissingConfigDoctorCheck = diagnostic.DoctorCheck{
+	Name:         "pki-ca-root-without-config",
+	Phase:        diagnostic.DoctorPhaseMissingConfig,
+	Order:        731,
+	Component:    "pki",
+	Dependencies: []string{"storage"},
+	Platforms:    []string{diagnostic.DoctorPlatformAny},
+	Codes:        []string{codeDoctorPKICARootMissing, codeDoctorPKICARootExpiry, diagnostic.CodeDoctorTLSInvalid},
+	Check:        checkCARootWithoutConfig,
+}
+
 func checkCARoot(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
-	// A run with no store refuses this feature by name in one warning. The
-	// storage diagnostic above it already carries the severity of the absence.
-	if ctx.Store == nil {
+	tree, _ := ctx.Tree.(*config.Tree)
+	source, err := ParseLocalCASource(tree)
+	if err != nil {
+		return []diagnostic.Diagnostic{localCAFailure("", err)}
+	}
+	if active := localCAObservation.Load(); active != nil {
+		if !source.Equal(active.source) {
+			return []diagnostic.Diagnostic{localCAUnverified(source)}
+		}
+		// The runtime check reports this source from the startup snapshot.
+		return nil
+	}
+	if !source.UsesLocation() && !source.UsesInline() && ctx.Store == nil {
+		if ctx.TargetStore == diagnostic.TargetStoreAbsent {
+			return nil // Storeless stdin remains eligible for a process-memory CA.
+		}
 		return []diagnostic.Diagnostic{{
 			Code:     diagnostic.CodeDoctorStorageUnavailable,
 			Severity: diagnostic.SeverityWarning,
-			Message:  "local certificate authority root: refused, this doctor run resolved no storage",
-			Help:     "check the storage diagnostic reported above this one",
+			Message:  "local certificate authority root could not be inspected by " + localCAInspectionAuthority(),
+			Help:     "the default source requires the store resolved for this start",
+			Fix:      "check the storage diagnostic reported by ze doctor",
 		}}
 	}
+	return inspectDoctorLocalCA(source, ctx.Store)
+}
 
-	certKey := zefs.KeyCACert.Pattern
-	keyKey := zefs.KeyCAKey.Pattern
-	certStored := ctx.Store.Exists(certKey)
-	keyStored := ctx.Store.Exists(keyKey)
+func checkCARootWithoutConfig(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+	if localCAObservation.Load() != nil {
+		return nil // The daemon reports its accepted source at runtime.
+	}
+	if ctx.Store == nil {
+		return nil // No selected default store to inspect on this route.
+	}
+	return inspectDoctorLocalCA(LocalCASource{kind: localCASourceDefault}, ctx.Store)
+}
 
-	if !certStored && !keyStored {
+func localCAInspectionAuthority() string {
+	var message textbuf.Buffer
+	return message.Str("offline caller (effective UID ").Int(int64(os.Geteuid())).Byte(')').String()
+}
+
+func inspectDoctorLocalCA(source LocalCASource, store RootStore) []diagnostic.Diagnostic {
+	observation := source.Description() + " inspected by " + localCAInspectionAuthority()
+	inspection, err := source.Inspect(store)
+	if err != nil {
+		return []diagnostic.Diagnostic{localCAFailure(observation, err)}
+	}
+	root := inspection.Root()
+	if root == nil {
 		return []diagnostic.Diagnostic{{
 			Code:     codeDoctorPKICARootMissing,
-			Fix:      "ze start",
 			Severity: diagnostic.SeverityWarning,
-			Message:  "no local certificate authority root is stored",
-			Help:     "the daemon generates one at its next start. Every copy of the previous root stops working, so export the new one with `show pki local-ca pem` and give it to each client that trusts this node",
+			Message:  "no local CA pair at " + observation,
+			Help:     "an eligible start generates a root. Export and distribute the new certificate to each client that trusts this node",
+			Fix:      "show pki local-ca pem",
 		}}
 	}
-	if !certStored || !keyStored {
-		return []diagnostic.Diagnostic{caRootHalfWritten(certStored)}
-	}
-
-	root, err := loadRoot(ctx.Store, certKey, keyKey)
-	if err != nil {
-		var tb textbuf.Buffer
-		return []diagnostic.Diagnostic{{
-			Code:     diagnostic.CodeDoctorTLSInvalid,
-			Severity: diagnostic.SeverityError,
-			Message:  tb.Str("the stored local certificate authority root does not load: ").Err(err).String(),
-			Help:     "the daemon refuses to start on this root. Remove both stored halves so the next start generates a root, then redistribute it",
-		}}
-	}
-
-	return caRootExpiry(root.Certificate().NotAfter)
+	return localCARootFindings(observation, root.Certificate(), source.UsesLocation() || source.UsesInline())
 }
 
-// caRootHalfWritten answers a store holding one half of the pair. The daemon
-// treats it as no root at all and generates a replacement, so the operator is
-// told which half survived before that happens.
-func caRootHalfWritten(certStored bool) diagnostic.Diagnostic {
-	// The two halves the root is stored as, named for a reader rather than by
-	// their zefs key.
-	const (
-		halfCert = "certificate"
-		halfKey  = "private key"
-	)
-
-	present, absent := halfCert, halfKey
-	if !certStored {
-		present, absent = halfKey, halfCert
-	}
-	var tb textbuf.Buffer
+func localCAUnverified(source LocalCASource) diagnostic.Diagnostic {
 	return diagnostic.Diagnostic{
-		Code:     diagnostic.CodeDoctorTLSInvalid,
-		Severity: diagnostic.SeverityError,
-		Message: tb.Str("the stored local certificate authority root holds a ").Str(present).
-			Str(" and no ").Str(absent).String(),
-		Help: "the next start generates a new root and replaces the surviving half, so every distributed copy of the old root stops working",
+		Code:     codeDoctorPKICARootStatus,
+		Severity: diagnostic.SeverityInfo,
+		Message:  "local CA source " + source.Description() + " passed structural checks; host readiness is unverified",
+		Help:     "the request names a source other than the daemon's accepted start selection",
+		Fix:      "run ze config validate <config-file> on the target host as the startup user",
 	}
 }
 
-// caRootExpiry reports the root as expired, as near expiry, or not at all.
-func caRootExpiry(notAfter time.Time) []diagnostic.Diagnostic {
+func localCAFailure(observation string, err error) diagnostic.Diagnostic {
+	code := diagnostic.CodeDoctorTLSInvalid
+	switch {
+	case errors.Is(err, ErrLegacyLocalCA):
+		code = codeDoctorPKICARootLegacy
+	case errors.Is(err, ErrLocalCARecovery):
+		code = codeDoctorPKICARootRecovery
+	default:
+		if _, ok := errors.AsType[*localCAValidityError](err); ok {
+			code = codeDoctorPKICARootExpiry
+		}
+	}
+	message := err.Error()
+	help := "the selected source could not supply the configured signing pair"
+	fix := "check ownership and permissions or configure pki local-ca with a verified complete pair"
+	if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+		message = opErr.Problem()
+		help = opErr.Why()
+		fix = opErr.Fix()
+		if code == codeDoctorPKICARootRecovery {
+			if cause, ok := errors.AsType[*opererr.Error](opErr.Unwrap()); ok {
+				help += ": " + cause.Problem()
+			}
+		}
+	}
+	if observation != "" {
+		message += " (" + observation + ")"
+	}
+	return diagnostic.Diagnostic{Code: code, Severity: diagnostic.SeverityError, Message: message, Help: help, Fix: fix}
+}
+
+func localCARootFindings(observation string, cert *x509.Certificate, showReady bool) []diagnostic.Diagnostic {
+	notAfter := cert.NotAfter.UTC()
 	now := caRootNow()
 	remaining := notAfter.Sub(now)
-
+	date := notAfter.Format(time.RFC3339)
+	var message textbuf.Buffer
+	message.Str("local CA at ").Str(observation)
+	const replace = "configure pki local-ca with a current complete pair and update trust on every client"
 	if remaining <= 0 {
-		var tb textbuf.Buffer
 		return []diagnostic.Diagnostic{{
 			Code:     codeDoctorPKICARootExpiry,
-			Fix:      "ze show pki local-ca pem",
 			Severity: diagnostic.SeverityError,
-			Message: tb.Str("the local certificate authority root expired on ").
-				Str(notAfter.UTC().Format(time.RFC3339)).String(),
-			Help: "every leaf it issued is refused. Remove both stored halves so the next start generates a root, then redistribute it",
+			Message:  message.Str(" expired on ").Str(date).String(),
+			Help:     "clients reject the expired authority even when the daemon still holds it",
+			Fix:      replace,
 		}}
 	}
-	if remaining >= caRootExpiryWarnWindow {
-		return nil
+	if remaining < caRootExpiryWarnWindow {
+		return []diagnostic.Diagnostic{{
+			Code:     codeDoctorPKICARootExpiry,
+			Severity: diagnostic.SeverityWarning,
+			Message:  message.Str(" expires in ").Int(int64(daysUntil(now, notAfter))).Str(" days on ").Str(date).String(),
+			Help:     "each client trusting this node needs the replacement root before the current one expires",
+			Fix:      replace,
+		}}
 	}
-
-	var tb textbuf.Buffer
+	if !showReady {
+		return nil // A healthy default store needs no offline finding.
+	}
 	return []diagnostic.Diagnostic{{
-		Code:     codeDoctorPKICARootExpiry,
-		Fix:      "ze show pki local-ca pem",
-		Severity: diagnostic.SeverityWarning,
-		Message: tb.Str("the local certificate authority root expires in ").
-			Int(int64(daysUntil(now, notAfter))).Str(" days").String(),
-		Help: "each client trusting this node needs the replacement root before then, so plan the visit now",
+		Code:     codeDoctorPKICARootStatus,
+		Severity: diagnostic.SeverityInfo,
+		Message:  message.Str(" is valid through ").Str(date).String(),
+		Fix:      "show pki local-ca pem",
 	}}
 }

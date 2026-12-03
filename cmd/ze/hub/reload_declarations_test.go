@@ -44,7 +44,7 @@ func TestReloadLoaderRefusesChangedPluginDeclarations(t *testing.T) {
 	store := newTestFileStore(t, configPath)
 
 	require.NoError(t, os.WriteFile(configPath, []byte(reloadAddsPlugin), 0o600))
-	_, loadBoth := diskConfigLoaders(store, configPath, nil, nil)
+	_, loadBoth := diskConfigLoadersForTest(t, store, configPath, nil, nil)
 	treeMap, tree, _, err := loadBoth()
 	require.Error(t, err, "a reload that adds an external plugin was loaded")
 	assert.Nil(t, treeMap)
@@ -56,7 +56,7 @@ func TestReloadLoaderRefusesChangedPluginDeclarations(t *testing.T) {
 
 	require.NoError(t, os.WriteFile(configPath, []byte(reloadValidHost), 0o600))
 	started := []zePlugin.PluginConfig{{Name: "acme-monitor", Run: "./acme-monitor"}}
-	_, loadBoth = diskConfigLoaders(store, configPath, nil, started)
+	_, loadBoth = diskConfigLoadersForTest(t, store, configPath, nil, started)
 	_, _, _, err = loadBoth()
 	require.Error(t, err, "a reload that removes an external plugin was loaded")
 	refusal, operator = errors.AsType[*opererr.Error](err)
@@ -78,7 +78,7 @@ func TestReloadLoaderLoadsWhenTheDeclarationsAreUnchanged(t *testing.T) {
 	store := newTestFileStore(t, configPath)
 	require.NoError(t, os.WriteFile(configPath, []byte(reloadValidHost), 0o600))
 
-	_, loadBoth := diskConfigLoaders(store, configPath, nil, nil)
+	_, loadBoth := diskConfigLoadersForTest(t, store, configPath, nil, nil)
 	treeMap, tree, _, err := loadBoth()
 	require.NoError(t, err)
 	require.NotNil(t, tree)

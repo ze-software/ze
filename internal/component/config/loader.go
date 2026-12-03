@@ -64,7 +64,7 @@ type LoadConfigResult struct {
 // command, a doctor or support report, a candidate's validation) calls
 // ReadConfig instead, or a read changes the running process's settings.
 func LoadConfig(input, configPath string, cliPlugins []string) (*LoadConfigResult, error) {
-	return loadConfig(input, configPath, cliPlugins, applyParsedEnvironment, false, generatePasswordHash)
+	return loadConfig(input, configPath, cliPlugins, PublishEnvironment, false, generatePasswordHash)
 }
 
 // LoadReloadConfig keeps an accepted verifier when the same plaintext input
@@ -73,7 +73,7 @@ func LoadReloadConfig(input, configPath string, cliPlugins []string, running map
 	hash := func(path []string, plaintext string) (string, error) {
 		return reusePasswordHash(runningVerifier(running, path), path, plaintext)
 	}
-	return loadConfig(input, configPath, cliPlugins, applyParsedEnvironment, false, hash)
+	return loadConfig(input, configPath, cliPlugins, PublishEnvironment, false, hash)
 }
 
 // LoadConfigForStart parses and validates config for daemon startup. Unlike
@@ -86,7 +86,14 @@ func LoadReloadConfig(input, configPath string, cliPlugins []string, running map
 // selectors, fib dummy conflicts, empty-backend host verdicts) still refuse
 // the load with the same error LoadConfig returns.
 func LoadConfigForStart(input, configPath string, cliPlugins []string) (*LoadConfigResult, error) {
-	return loadConfig(input, configPath, cliPlugins, applyParsedEnvironment, true, generatePasswordHash)
+	return loadConfig(input, configPath, cliPlugins, PublishEnvironment, true, generatePasswordHash)
+}
+
+// ReadConfigForStart uses the daemon's startup validation and service exclusions
+// without publishing environment settings. The caller MUST publish only the
+// configuration selected for startup, after any recovery promotion.
+func ReadConfigForStart(input, configPath string, cliPlugins []string) (*LoadConfigResult, error) {
+	return loadConfig(input, configPath, cliPlugins, nil, true, generatePasswordHash)
 }
 
 // ReadConfig answers what LoadConfig answers for the same input, through the
@@ -122,7 +129,7 @@ func LoadRunningConfig(running map[string]any, configPath string, cliPlugins []s
 	return result, nil
 }
 
-// loadConfig is the one body of LoadConfig, LoadConfigForStart, and ReadConfig.
+// loadConfig is the shared parser and finalizer for file configuration.
 // publish is called with the validated tree at the point where refusal by the
 // validators is no longer possible; nil publishes nothing, which is
 // ReadConfig's whole difference. When startMode is true, failures scoped to a
@@ -307,16 +314,14 @@ func ParseTreeWithYANG(input string, resolved *yang.Resolved) (*Tree, error) {
 		return nil, err
 	}
 
-	applyParsedEnvironment(tree)
+	PublishEnvironment(tree)
 
 	return tree, nil
 }
 
-// applyParsedEnvironment pushes the tree's environment block into the log and
-// env layers. LoadConfig and ParseTreeWithYANG do it, and they must do the
-// same thing: LoadConfig cannot go through ParseTreeWithYANG because it needs
-// the schema that parse built. ReadConfig is the parse that skips it.
-func applyParsedEnvironment(tree *Tree) {
+// PublishEnvironment pushes the selected tree's environment block into the
+// process's log and environment layers.
+func PublishEnvironment(tree *Tree) {
 	envValues := ExtractEnvironment(tree)
 	slogutil.ApplyLogConfig(envValues)
 	ApplyEnvConfig(envValues)

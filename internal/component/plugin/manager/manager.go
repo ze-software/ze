@@ -60,7 +60,9 @@ type Manager struct {
 	// internal/component/pki already reaches internal/component/plugin, so this
 	// package cannot import it. nil means no acceptor can be built, and
 	// ensureAcceptor says so rather than self-signing.
-	hubAuthority parent.Authority
+	hubAuthority                  parent.Authority
+	hubAuthorityFailure           error
+	reportOptionalAcceptorFailure func(error) bool
 
 	// Single shared ProcessManager — every spawn phase appends to the same
 	// pm.processes map so AllProcesses returns every running plugin regardless
@@ -118,6 +120,24 @@ func (m *Manager) SetHubConfig(cfg *parent.HubConfig) {
 // no peer can validate.
 func (m *Manager) SetHubAuthority(ca parent.Authority) {
 	m.hubAuthority = ca
+}
+
+// SetHubAuthorityFailure records a failed source inspection and provides the
+// daemon's policy for reporting authority failures of a standalone acceptor.
+// The reporter returns true when an acceptor failure can leave the daemon
+// serving its independent listeners. It MUST be installed before StartAll.
+func (m *Manager) SetHubAuthorityFailure(failure error, reportOptional func(error) bool) {
+	m.hubAuthorityFailure = failure
+	m.reportOptionalAcceptorFailure = reportOptional
+}
+
+// PrepareDeclaredTransport binds and validates the acceptor's actual TLS
+// identity before the first plugin can be forked. The caller owns StopAll
+// from here, even if it abandons the rest of startup.
+func (m *Manager) PrepareDeclaredTransport(configs []parent.PluginConfig) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.ensureAcceptor(configs)
 }
 
 // SetMetricsRegistry stores the registry and forwards it to an existing
@@ -460,6 +480,9 @@ func (m *Manager) ensureAcceptor(configs []parent.PluginConfig) error {
 	if !hasForked && !hasExplicitHub {
 		return nil
 	}
+	if m.hubAuthorityFailure != nil {
+		return m.refuseAcceptor(m.hubAuthorityFailure, hasForked)
+	}
 
 	// Creation (auto-generated server block, issued leaf, listener, per-client
 	// secret lookup, accept loop) is shared with the subsystem path -- see
@@ -468,11 +491,18 @@ func (m *Manager) ensureAcceptor(configs []parent.PluginConfig) error {
 	// when the served leaf is reissued, and a daemon runs on wall time.
 	acceptor, err := parent.NewHubAcceptor(m.hubConfig, m.hubAuthority, clock.RealClock{})
 	if err != nil {
-		return fmt.Errorf("plugin TLS acceptor: %w", err)
+		return m.refuseAcceptor(err, hasForked)
 	}
 	m.acceptor = acceptor
 
 	return nil
+}
+
+func (m *Manager) refuseAcceptor(err error, hasForked bool) error {
+	if !hasForked && m.reportOptionalAcceptorFailure != nil && m.reportOptionalAcceptorFailure(err) {
+		return nil // The explicitly configured listener stays down; no plugin needs it.
+	}
+	return fmt.Errorf("plugin TLS acceptor: %w", err)
 }
 
 // GetProcessManager returns the shared ProcessManager that holds every plugin

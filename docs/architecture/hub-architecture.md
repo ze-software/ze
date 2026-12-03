@@ -693,15 +693,22 @@ plugins a config declares. The names below are the code.
 
 | Step | What runs | Where |
 |------|-----------|-------|
-| 1. Read the plugin declarations | The first pass parses the `plugin` and `environment` blocks alone and skips every other section, then merges the plugins named on the command line. A plugin compiled into `ze` is not in its answer: its module is already registered | `config.FirstPass` |
-| 2. Run each declared external plugin | The plugin manager forks them before the engine starts. A plugin that cannot be run is kept as an outcome with its reason; it stops nothing else | `Manager.StartDeclared`, `ProcessManager.StartEach` |
+| 1. Read the startup declarations | The first pass reads plugin declarations, environment settings and `pki local-ca`, then merges the plugins named on the command line. It skips other config for the full parse after Stage 1 | `config.FirstPass` |
+| 2. Run each declared external plugin | Ze activates the selected CA and prepares the actual TLS acceptor before the manager forks any external plugin. An unusable issuer stops this start before any plugin receives its public certificate. The manager records other individual fork failures with their causes | `localCAForEarlyPlugins`, `Manager.PrepareDeclaredTransport`, `Manager.StartDeclared` |
 | 3. Stage 1 and the barrier | The daemon reads each plugin's Stage 1 request and keeps it unanswered. The plugin waits for that answer: this is the barrier, and no stage timer measures it, because no startup tier exists yet. A plugin that connected and stays silent is stopped after its stage timeout (`timeout` of its block, else `ze.plugin.stage.timeout`) | `pluginserver.HoldDeclaredPlugins`, `PluginConn.HoldStartupRequest` |
 | 4. Join and publish | The modules the declarations carry are joined to the compiled-in set and published to the process, once. A module that does not compile or clashes refuses the start, naming the plugin | `joinDeclaredPlugins`, `config.PublishExternalModules` |
-| 5. Full parse | The config is parsed against the joined schema. When it is refused, each declared plugin that gave no declaration is named beside the refusal, with why and the command that fixes it | `runYANGConfig`, `undeclaredPluginLines` |
+| 5. Full parse | Ze parses config against the joined schema. Downgrade recovery may select a compatible version that preserves the same trust anchor. The accepted config supplies the daemon environment. A config that required no early fork activates its CA after the full parse | `runYANGConfig`, `recoverBootConfig` |
 | 6. Stage 2 and later | The plugin's startup tier takes the held process, forks nothing, reads the kept Stage 1 request, runs every Stage 1 check and answers it; the stages after it are unchanged. A plugin that did not declare is refused there with the kept reason, and is not run a second time | `Manager.SpawnMore`, `runStartupHandshake` |
 
-A config that declares no external plugin runs step 1 and nothing else of
-steps 2 to 4: nothing is forked, waited for or published.
+A config that declares no external plugin skips steps 2 through 4. Ze takes
+the same issuer from boot to shutdown. The plugin acceptor and unnamed
+managed listener use that issuer, while a valid named managed certificate
+supplies its own identity. If the local CA is unavailable, an explicit plugin
+acceptor and an unnamed managed listener stay down and report the cause.
+Independent services can start when plugin startup has no transport dependency.
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- source: cmd/ze/hub/managed_server.go -- startManagedServer -->
+<!-- source: internal/component/plugin/manager/manager.go -- ensureAcceptor -->
 
 The `environment` block reaches a plugin forked in step 2 although the daemon
 applies the block to its own environment only in step 5, once the config is
@@ -727,15 +734,15 @@ edge fetches on first boot are judged by boot, and a refusal there undoes
 their application through `hub.ConfigRefused` and ends the process, because
 the plugins a config declares change only when `ze` restarts.
 
-That rule is enforced while the daemon runs, in two places for external
-plugins and their modules, plus a pre-apply reload gate for running
-management-service authentication settings (looking-glass `auth-mode` and
-`secret`; gNMI `enabled`, `auth-mode`, `secret`, `tls cert`, and `tls key`):
-every other part of the config reloads without a restart.
+External plugin declarations and the `pki local-ca` selection are fixed for
+the running daemon. To change the issuer, validate a startup configuration
+with the desired selection and start Ze explicitly with it. Live reloads also
+protect the restart-only looking-glass and gNMI settings listed below.
 
 | What changes | What ze does | Where |
 |--------------|--------------|-------|
 | A reload (SIGHUP, `request reload`, a commit, a managed push) reads a config whose external plugins differ from the ones the daemon started with: one added, one removed, or one whose `run`, `encoding`, `respawn`, `timeout`, `on-exit`, or `delivery-queue-max` changed | The reload is refused whole, before the full parse, with one operator error that names each plugin and what changed, and whose fix is `restart ze`. It is logged and raised as `doctor-config-reload-refused`, the running config is unchanged, and nothing else in the same config is applied. A reload that leaves those declarations as they were is not affected. The plugins named on the command line are the same at boot and at every reload | `diskConfigLoaders`, `pluginserver.RefuseChangedDeclarations` |
+| A reload changes or cannot read `pki local-ca` | The whole candidate is refused before publishing environment settings. The daemon retains the issuer and CA declaration selected at boot, including a compatible downgrade recovery | `parseReloadConfigText`, `refuseLocalCAReload` |
 | A reload changes the running looking glass's `environment looking-glass auth-mode` or `secret`, or the running gNMI server's `environment gnmi enabled` (when config-driven), `auth-mode`, `secret`, `tls cert`, or `tls key` | The reload is refused before candidate PKI installation (`zepki.Load`) and before `ReloadConfigWithSelection`, naming the changed leaf and the platform restart remedy (`privilege.RestartRemedy()`), clearing the staged candidate with zero plugin callbacks and leaving running listeners, PKI, and request identity intact. An unchanged `auth-mode open` looking glass remains free to migrate to another public address on reload | `runReloadContext`, `checkLGAuthReload`, `checkGNMIAuthReload` |
 | A plugin the daemon starts again (a respawn, `request plugin restart`) declares other YANG modules (config, command or rpc modules) than the ones boot published for it | The plugin is refused at Stage 1 and is not run, with an operator error that says what differs and whose fix is `restart ze`. The warning `doctor-plugin-schema-changed` names it. The published set, the running config and every other plugin are unchanged; a later start that declares the published modules is accepted and clears the warning | `refuseChangedSchema`, the `schema-unchanged` entry of `stage1Checks` |
 | An external plugin brings a command module with a `ze:command` node that is not routed to a command it declares at Stage 1: the dispatcher sends a line to the longest registered command it starts with on a word boundary (`longestReach`), among the names `Register` accepts (`commandNameRefusal`), so a node is served only when that command is the plugin's; the daemon counts the builtins and the commands other plugins registered before this Stage 1, and `ze show plugin conformance run`, which runs one program, judges the declaration alone | The plugin is refused at Stage 1, at its first start as at a restart, with an operator error that names the plugin, the command and the module, and whose fix adds the command to its declaration. This is the rule `./le doc yang-contract command-contract` holds a compiled-in module to when ze is built (every `ze:command` node has a handler). A declared command with no node of its own is accepted, as it is for a compiled-in plugin | `refuseUnservedCommandNodes`, the `command-nodes-served` entry of `stage1Checks`, judged in isolation |

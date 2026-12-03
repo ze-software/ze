@@ -2218,19 +2218,19 @@ Certificate-only `show pki certificate name <name> pem` needs neither grant nor
 **`show pki certificate name <name> fingerprint [sha256|sha384|sha512]`**
 returns the DER fingerprint as colon-separated hex. Defaults to SHA-256.
 
-**`show pki local-ca pem`** returns the root certificate of the local
-certificate authority, which ze generates at its first start and signs
-its own components' certificates with. The answer carries the PEM, the
-subject, and the expiry date. It never carries the root private key.
+**`show pki local-ca pem`** returns the public certificate of the local
+authority selected at daemon startup, with its subject and expiry date.
+`pki local-ca` can select a directory or an inline bundle. With the block
+omitted, a normal persistent start uses the daemon's ZeFS store. If the
+command reports that the daemon has no local authority, run `ze doctor`
+for the source and repair instructions.
 
-This root is not one of the certificates the `pki {}` section configures,
-and it has no name. Give the PEM to each node that must trust this one,
-in that node's `pki { ca <name> { certificate <base64> } }` block. The
-client then validates the ISSUER, so it keeps working when this node
-issues itself a new leaf.
+Give the PEM to each node that must trust this one and place it in that
+node's `pki { ca <name> { certificate ... } }` block. The client trusts the
+issuer, so it can verify new listener certificates issued by the same CA.
 
 <!-- source: internal/component/pki/show.go -- handleShowPKICertificates, handleShowPKICertificate, handleShowPKICertificatePEM, handleShowPKICertificateBundlePEM, handleShowPKICertificateFingerprint, handleShowPKILocalCAPEM -->
-<!-- source: internal/component/pki/ca.go -- LoadOrGenerateRoot, Root.CertificatePEM -->
+<!-- source: internal/component/pki/ca.go -- PublishLocalCARoot, Root.CertificatePEM -->
 
 ### show firewall
 

@@ -248,6 +248,7 @@ func TestAPIBootUsersFailClosed(t *testing.T) {
 // down and reported, so a registered service ends the daemon through
 // `request shutdown` and the test asserts the clean exit and the REST record.
 func TestAPIBootWarnsExactlyWhenNoUsersAndNoToken(t *testing.T) {
+	t.Chdir(t.TempDir())
 	resetAAABundleForTest(t)
 	resetServicesNotStarted()
 	clearAPIEnv(t)
@@ -318,6 +319,8 @@ func TestAPIBootWarnsExactlyWhenNoUsersAndNoToken(t *testing.T) {
 	assert.Contains(t, strings.Split(stderr, "\n"),
 		"warning: API auth mode: NONE (no users, no token) -- set ze.api-server.token or run ze init",
 		"boot must emit the complete operator-facing warning as one unchanged line")
+	assert.NoFileExists(t, "meta/ca/cert", "the daemon must keep the CA certificate in its owned store")
+	assert.NoFileExists(t, "meta/ca/key", "the daemon must keep the CA key in its owned store")
 }
 
 func TestAPIAcceptedAuthenticationFollowsIdentityPublication(t *testing.T) {

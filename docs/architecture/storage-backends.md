@@ -885,6 +885,19 @@ the reason are in `fleet-config.md`, "The freeze".
 <!-- source: internal/component/config/storage/pointer.go -- WriteCandidateVersionWithGuard, StageMachineCandidate, StageSourceCandidate, stageCandidateLocked -->
 <!-- source: internal/component/config/storage/freeze.go -- refuseFrozenConfigLocked, ErrConfigFrozen -->
 
+At a downgrade start, Ze reads versions without applying their environment.
+A candidate must preserve the issuer already given to early plugins or the
+issuer verified from the current configuration's source. An eligible empty
+persistent source can keep its original generation destination when no early
+fork was needed. Ze checks this before backing up the active configuration
+or staging a candidate. It checks that the active configuration still matches
+the original bytes before promotion. A successful promotion supplies the
+daemon's environment. An explicit full-store restore follows its restart and
+import contract, so the next daemon starts with the restored selection.
+<!-- source: cmd/ze/hub/local_ca.go -- recoverBootConfig, inspectRecoveryLocalCA -->
+<!-- source: cmd/ze/hub/config_source.go -- publishRecoveredConfig -->
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+
 ### The boot record
 
 A daemon no longer records the configuration it booted from (for an explicit

@@ -999,6 +999,19 @@ The BGP filter-reference check uses this phase so a loader refusal cannot hide
 `doctor-config-reference`. `ReadConfig` still runs all load validation; a refusal
 remains an error and prevents every `post-config` check from running.
 
+The local CA source check also runs after parsing. Offline doctor shares the
+CA startup inspector and reports the effective UID that inspected the pair.
+On the daemon route the parsed check compares the supplied source with the
+accepted declaration. For a different source it reports host readiness as
+unverified. The runtime check shows the accepted CA fingerprint, expiry or
+startup refusal from retained evidence, including after privileges drop.
+Legacy and downgrade-recovery startup refusals also carry their PKI code in
+the last-stop record so offline doctor can show the reason after a failed start.
+
+<!-- source: internal/component/pki/doctor.go -- checkCARoot, inspectDoctorLocalCA, localCAUnverified -->
+<!-- source: internal/component/pki/local_ca_observation.go -- checkRuntimeCARoot, RecordLocalCAStartupFailure -->
+<!-- source: internal/component/plugin/doctor/check_lifecycle_local.go -- dependencyRefusedRow -->
+
 A config phase runs in whichever process answers: the operator's own process
 on the local route, and the daemon on the daemon route, where `doctor.Answer`
 runs `runChecks` too. So a check registers at the phase whose process holds
@@ -2294,6 +2307,19 @@ Restarting the BGP subsystem cannot repair that clock; the fix is
 the same owned code with its precise cause on the bounded recent-events bus and
 closes that connection before UP is published. A healthy issuer returns no
 runtime finding.
+
+The BGP reactor also registers `bgp-next-hop-readvertise` (`Order: 737`,
+`Phase: runtime`, component `bgp`) declaring code
+`doctor-bgp-next-hop-readvertise`. When an in-place IPv6 link-local next-hop
+re-advertisement pass fails on a destination peer (for example, an absent
+receive store, a drain or refresh barrier timeout, or a failed refeed command),
+`raiseReadvertiseWarning` raises one active warning per destination peer on the
+report bus (`report.RaiseWarningFix`) and logs one coded `Warn` with `code` and
+`fix` only when the failure begins or its cause changes. `clearReadvertiseWarning`
+clears the warning on subsequent pass success, session reset
+(`clearEncodingContexts`), or reactor stop (`cleanup`).
+<!-- source: internal/component/bgp/reactor/readvertise_diagnostic.go -- CodeDoctorBGPNextHopReadvertise, Peer.raiseReadvertiseWarning, Peer.clearReadvertiseWarning, readvertiseDiagnostics -->
+<!-- test: internal/component/bgp/reactor/reactor_readvertise_test.go TestRFC2545ReadvertiseDiagnosticRaiseAndClear -->
 
 ### BGP graceful-restart storage failures
 

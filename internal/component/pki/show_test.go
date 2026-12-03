@@ -19,6 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -130,6 +131,29 @@ func TestExportRootRefusesWhenNoRootIsLoaded(t *testing.T) {
 	}
 	if resp.Data != nil {
 		t.Fatalf("a refused export carries a payload: %v", resp.Data)
+	}
+	if !strings.Contains(resp.Error, "loaded no local certificate authority root") || !strings.HasSuffix(resp.Error, "fix: show doctor") {
+		t.Fatalf("a refused export should explain the missing root and how to diagnose it: %s", resp.Error)
+	}
+}
+
+// VALIDATES: an unavailable local CA export answers from the boot verdict.
+// PREVENTS: trying to reopen private material on a daemon request.
+func TestExportRootDiagnosesUnavailableSource(t *testing.T) {
+	loaded := currentRoot.Load()
+	currentRoot.Store(nil)
+	t.Cleanup(func() { currentRoot.Store(loaded) })
+	const path = "/test/selected-local-ca"
+	source := testParseLocalCA(t, "location", path)
+	t.Cleanup(PublishLocalCAObservation(source, nil, opererr.New(
+		"the private key is missing", "the certificate remains intact", "restore the matching private key",
+	)))
+	resp, err := handleShowPKILocalCAPEM(nil, commandtest.Args())
+	if err != nil || resp.Status != plugin.StatusError || resp.Data != nil {
+		t.Fatalf("unavailable-source response = %+v, %v", resp, err)
+	}
+	if !strings.Contains(resp.Error, path) || !strings.Contains(resp.Error, "the private key is missing") {
+		t.Fatalf("export lost the boot reason: %s", resp.Error)
 	}
 }
 

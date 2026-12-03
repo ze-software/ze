@@ -192,6 +192,9 @@ func managedAuthorityFailure(err error) *opererr.Error {
 			"first check store integrity. A clean store can still hold an invalid certificate or mismatched key. Restore meta/ca/cert and meta/ca/key from a trusted copy of this authority before retrying. If the original pair is unavailable, contact the CA administrator to coordinate a trust change",
 			"ze data check")
 	}
+	if problem, ok := errors.AsType[*opererr.Error](err); ok {
+		return problem // Boot already diagnosed the exact selected source and remedy.
+	}
 	return opererr.Wrap(err, "the local certificate authority could not issue the managed listener certificate",
 		"compare the public root with the issuer trusted by the clients. Correct the reported signing error or give it to the CA administrator, then retry issuance by restarting the hub",
 		"ze show pki local-ca pem")

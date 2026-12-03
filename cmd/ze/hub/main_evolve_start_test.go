@@ -121,6 +121,7 @@ type evolveStart struct {
 // until the BNG registration seam, and answers what the start ran on.
 func startUntilBNG(t *testing.T, store storage.Storage, configPath string, data []byte) evolveStart {
 	t.Helper()
+	t.Chdir(t.TempDir())
 	resetAAABundleForTest(t)
 	clearAPIEnv(t)
 	withCleanRegistry(t)
