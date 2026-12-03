@@ -11,7 +11,7 @@
 | Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the doctor-coverage gate, the `recent-events` check: landed in commits ce58dddf53 and fc96556110); `spec-doctor-coverage-12-plugin-infra` (closed: its spec removed in commit 2aad3e85eb, its work landed in e5251fb9bf and before) for the cross-cutting codes (`doctor-internal-defect`, `doctor-plugin-stopped`, `doctor-plugin-crashed`, `doctor-plugin-config-unapplied`, `doctor-plugin-external-unsupported`, `doctor-plugin-stop-cleanup-late`), the transient-code registration and a raise carrying its fix, and the route for a forked plugin to raise on the daemon's report bus (`internal/component/plugin/issuequeue`, a queue over `sdk.Plugin`): all exist today; the dependency on `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` moved there with AC-85 (its section "Moved from the release specs"), by the ruling in `ai/META-DECISIONS.md`, "Goal and scope"; no child 14 site is an `init()` registration failure, so this spec needs no `doctor-plugin-setup-failed`; `plan/release/validation/spec-doctor-coverage-10-forwarding.md` for `doctor-firewall-drift` and `doctor-firewall-apply-behind`; `plan/release/validation/spec-doctor-coverage-5-appliance.md` for the `doctor-dns-source-*` check and the `ConsumerSelection` fields of its AC-19 (AC-31, AC-32) |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-30 |
+| Updated | 2026-12-03 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
