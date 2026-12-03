@@ -89,7 +89,7 @@ uses the script's acknowledgment mode.
 | Bridge query and answer path | `internal/plugins/exabgp/bridgerun` `scriptRunner.Status`, `internal/exabgp/bridge` `ScriptLines.Batch` and `AnswerBatch` | Dispatches a typed local query, writes the response to the requesting script, and applies acknowledgment policy. | Extend the existing query and reply seam with a peer inspection request. |
 | Structured peer data | `internal/component/bgp/plugins/cmd/peer` `handleBgpPeerDetail` | The dispatcher supplies a peer snapshot in structured rows. | Reuse peer snapshot data. Identify a producer for the additional fields and a peer-level authorization check for the new read. |
 | Peer-level authorization | `internal/component/plugin/server` `CompiledBus.MaySend`, `internal/component/bgp/reactor` `deliveryPeerPathForSettings`, `internal/plugins/exabgp/bridgerun` `deriveSendScope` | The compiled graph evaluates a message for a canonical target. The wrapper's route scope prioritizes the `cli:send bgp` rule. The `PermitSenderPeer` helper accepts an IP only. | Use the graph and the canonical peer path in the producer. The exact show target grant controls the result. |
-| Command-owned data operation | `internal/component/command` `RegisterPipeFilters` and `ValidatedArgs.PipeOperations`, `internal/component/plugin/server` `ReadDispatchLine` and `partitionPipeChain` | The dispatcher recognizes a declared operation and passes it to the command handler with validated arguments. | Use the existing registration and argument path to select the scoped projection before the answer records are serialized. |
+| Command-owned data operation | `internal/component/command` `RegisterPipeFilters`, `ReadDispatchLine`, `partitionPipeChain`, and `ValidatedArgs.PipeOperations` | The plugin server's dispatcher calls the command parser and passes the declared operation to the handler with validated arguments. | Use the existing registration and argument path to select the scoped projection before the answer records are serialized. |
 | Applied BGP settings | `internal/component/bgp/reactor` `GetConfigTree` and `PeersAndSkippedFromTree` | The running tree represents the applied configuration. The reactor snapshot walks built peers. The compiler reads resolved valid peer settings and separately reports skipped peers. | Join the authorized, resolved peer settings with the live snapshot to retain applicable configured-only rows. |
 | Read-only graph preview | `internal/component/plugin/server` `PreviewDeliveryGraph`, `BuildDeliveryGraph` and `txLock`, `internal/component/bgp/config` `disseminationPeersFromTree` | The configuration resolver produces canonical participant inputs. The preview delegates to the bus compiler. The server's transaction admission guard protects reload and rollback. | Compile an unpublished read graph from captured peer and bus inputs. Reuse the transaction guard to capture applied bus configuration and match the sender to its current endpoint declaration. |
 | Standalone response reader | `internal/exabgp/bridge` `muxRunner.Status` | Reads a verdict for standalone dispatch and gives a named refusal for a query that needs payload data. | Retain the named refusal pattern unless the design calls for adding standalone payload handling. |
@@ -566,8 +566,8 @@ collision, End-of-RIB and reconnect. AC-8 adds the proof for staged and
 rolled-back grants and for an ambiguous secondary IP alias. The independent
 reviewer verified the targeted corrections in follow-up review.
 
-Record an independent judgment in a harness that supplies the native judge's
-section-read evidence, then present the design for Thomas's terminal
-approval. The native judge reported 24 missing section-read records in
-Codex when the independent reviewer tried to record its initial verdict.
-The peer-state producer dependency remains open.
+Antigravity recorded an independent approval on 2026-12-03 for digest
+`1b7572fde4c0ad1eb3cc762b06b49d864f0d549a87dcdb88269a81866b5fc701`.
+Ze's native design check reports that the spec is ready to present.
+The next step is Thomas's terminal approval. The peer-state producer
+dependency still needs its own current design judgment and approval.
