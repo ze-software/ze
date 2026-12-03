@@ -128,7 +128,7 @@ func TestSubsystemRowIsStillJudgedAsProse(t *testing.T) {
 }
 
 // TestSubsystemConflictResolutionPassesEachSpecGate is the defect a rebase met:
-// plan/release/fixes/spec-config-archive-location-credentials.md gained a
+// spec-config-archive-location-credentials gained a
 // different Subsystem row on each side, and keeping one of them was refused
 // for doors, sources and mechanisms the row does not touch. Method: each gate
 // alone over a spec whose header table holds that conflict block, written back

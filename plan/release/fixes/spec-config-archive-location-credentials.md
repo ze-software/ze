@@ -748,3 +748,183 @@ Ze cannot tell it from a secret.
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/release/fixes/spec-config-archive-location-credentials.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **YANG schema & service-block registration (`9177f87969`):** Added optional `username` (`length "1..255"`, `ze:validate "archive-username"`, stored and shown in clear) and `password` (`length "1..4096"`, `ze:sensitive`, `ze:validate "archive-password"`) leaves under `list archive` in `internal/component/config/system/yang/ze-system-conf.yang`, updated `location` description/`ze:help`, and registered `system/archive[*]` as a start-time service block (`config.RegisterServiceBlock("system/archive[*]", "config archive")`) plus the `config:archive` event namespace (`events.RegisterNamespace("config", "archive")`, `0c41a281ea`) in `internal/component/config/archive/register.go` (wired into `internal/component/plugin/all/all.go`).
+- **Fail-closed sensitive custom-validator refusals (`9177f87969`):** Added `RedactsSecret bool` opt-in on `yang.CustomValidator` (`validator_registry.go`), `ValidationError.SecretRedacted()` (`validator_error.go`), fail-closed plaintext-leak check `customValidatorRedactsSecret` in `applyCustomValidators` (`validator.go`), and `SectionValidationError.shouldRedactMessage` (`validate_sections.go`).
+- **Hardened archive validators (`9177f87969`):** Hardened `ValidateArchiveLocation` / `ArchiveLocationValidator` (`validators_archive.go`) to reuse `loopbackFetchHosts`, refuse URL userinfo across all shapes on every scheme with `redact.URL` and shape-specific fixes (upgrading remote plain `http://` to `https://` and hostless HTTP/HTTPS to `https://<archive server>/<path>`), refuse empty hosts on `http://`/`https://`, and refuse non-loopback plain `http://` (`RFC7617-4-1`); added `ArchiveUsernameValidator` (`RFC7617-2-5` colon + `RFC7617-2-4` C0/C1 control checks) and `ArchivePasswordValidator` (`RedactsSecret: true`, `RFC7617-2-4` C0/C1 control check), registered in `validators_register.go`.
+- **Hardened uploader, secret-aware preparation, change tracking, and doctor (`9177f87969`):** Added `Username`/`Password` to `ArchiveConfig`, delegated `RedactURL` to `redact.URL`, made `ToFile` atomic (`CreateTemp`/`Chmod(0o600)`/`Sync`/`Rename`/`syncDir`), hardened `ToHTTP` and `archiveToLocation` to validate location and credentials and attach `req.SetBasicAuth` only on non-redirecting `archiveClient`, added `ExtractArchiveEntries` (`ArchiveEntries`, `InvalidArchiveEntry`), `PrepareContent`, `PrepareTreeContent`, `NewPreparedNotifier`, `NewSnapshotScheduler`, split `ChangeTracker` into `IsChanged`/`Record` (recording only after successful delivery), and updated `checkArchiveDestinations` (`doctor.go`, `doctor_codes.go`) to report per-entry `doctor-archive-invalid` while probing healthy siblings.
+- **Hub generations, manual CLI, editor, functional tests, docs, and RFC 7617 (`0c41a281ea` + `cmd/ze/hub/main.go:1464`, `cmd/ze/hub/main_reload.go:1174`):** Added `archiveGeneration`, `startArchiveGeneration`, `stopArchiveScheduler`, `prepareExcludedArchiveSnapshot`, and `readConfigWithStorage` in `cmd/ze/hub/main_system.go` (wired at boot and post-promotion reload), bound `handleArchiveTrigger` (`archive/cmd/archive.go`) to the active generation with `SetGenerationProvider`, updated `configureEditorArchiveNotifier` (`config/cli/cmd_edit.go`), added `test/ui/config-archive-credentials.ci` (`internal/test/fixture/config_archive_credentials_fixture.go`, `register_config_archive_credentials.go`), extended `test/parse/cli-config-archive-invalid-refused.ci`, recorded all RFC 7617 discrimination proofs (`standards/rfc/discrimination/rfc7617/RFC7617-2-4.json`, `RFC7617-2-5.json`), and cleared the `{gap}` annotations in `standards/rfc/short/rfc7617.md`.
+
+### Bugs Found/Fixed
+- **Missing `events.RegisterNamespace("config", "archive")` (`0c41a281ea`):** `config:archive` events emitted by manual and scheduled archives were previously dropped because the `config/archive` namespace was unregistered. Registered in `internal/component/config/archive/register.go:46` with blank import in `internal/component/plugin/all/all.go:133`; proven by `TestHandleArchiveTrigger_InvalidEntryKeepsHealthySiblings`, `TestHandleArchiveTrigger_ExcludedBootSnapshot`, and `TestArchiveInvalidEntryKeepsHealthySiblings`.
+- **`ChangeTracker.HasChanged` recorded hash before delivery (`9177f87969`):** `Scheduler.fireAll` and `fireByTrigger` previously recorded the config hash before `archiveToLocation` ran, skipping retries after a failed delivery (`plan/journal/record-written-before-the-operation-succeeds.md`, 2026-11-10). Split into `IsChanged`/`Record` (`archive/archive.go:729-749`) called only after delivery succeeds; proven by `TestArchiveContentAcrossTriggers_Scheduler` (`scheduler_test.go:437-520`).
+
+### Documentation Updates
+- `docs/guide/config-archive.md` (`0c41a281ea`): updated `Fields`, `Location Schemes`, `Validation`, `Triggers`, `CLI Usage`, `Exit Codes`, `Change Detection`, `Authenticated HTTPS archive`, `Multiple destinations`, and `HTTP receiver` with verified source anchors (`internal/component/config/validators_archive.go`, `internal/component/config/archive/archive.go`, `scheduler.go`, `doctor.go`, `register.go`, `archive/cmd/archive.go`, `cmd/ze/hub/main_system.go`).
+- `docs/architecture/hub-architecture.md` (`0c41a281ea`): updated `Boot effects` for the approved boot-exclusion archive snapshot exception, clean-reload restoration, and in-flight drain contract (`<!-- source: cmd/ze/hub/main_system.go -- startArchiveGeneration, stopArchiveScheduler, readConfigWithStorage -->`).
+- `docs/architecture/config/yang-config-design.md` (`9177f87969`): documented `CustomValidator.RedactsSecret` under `Layer 2: Custom Validators` (`<!-- source: internal/component/config/yang/validator_registry.go -- CustomValidator, ValidatorRegistry -->`, `validator_error.go -- ValidationError.SecretRedacted`, `validate_sections.go -- SectionValidationError.Message`).
+- `standards/rfc/short/rfc7617.md` (`0c41a281ea`): cleared `{gap}` annotations on `RFC7617-2-4` and `RFC7617-2-5`; updated `Meta`, `Who implements it`, and `Errata` row 9174; `./le rfc update` confirmed `docs/features/rfc-status.md` (`2 of 6 MUST proven`, `functional 2`) and `standards/rfc/requirements/rfc7617.md` are current.
+- `features/archive-pruning.md` (Commit A): updated `Defect review` row to close the resolved defects and replace the deleted spec path with the bare stem `spec-config-archive-location-credentials`.
+- `./le doc check all`: Source anchors, YANG/handler contract (597 YANG commands), Command usage contract, Command help shape, Rules render/round-trip/gate-map/format/digest, Discovery index, Problem journal, and Digest anchors (3178 anchors) all PASS; only 3 unrelated failures (`docs/guide/dataplane-features.md` pre-existing drift and sandbox-restricted `../wiki` and `../gh-pages`).
+
+### Deviations from Plan
+- Placed `TestValidateArchiveUsername` and `TestValidateArchivePassword` in `internal/component/config/rfc7617_archive_credentials_test.go` (same package `config`) instead of `internal/component/config/validators_archive_test.go` to keep RFC 7617-tagged tests isolated for discrimination recording.
+- Added `internal/component/config/archive/export_test.go` (test-only helpers `WithArchiveClientForTest`, `FireAllForTest`, `FireByTriggerForTest`) so `archive_test` can exercise TLS client injection and synchronous scheduler ticks cleanly.
+- Registered `events.RegisterNamespace("config", "archive")` in `internal/component/config/archive/register.go` (updating generated `internal/component/plugin/all/all.go`) after discovering `config:archive` events were silently dropped without registration.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Assumed `config:archive` event namespace was already registered because `archive/cmd/archive.go` and `cmd/ze/hub/main_system.go` called `EmitEngineEvent("config", "archive", ...)` | `config:archive` had no `events.RegisterNamespace("config", "archive")` call, so subscribers received nothing | Phase 3b unit tests subscribing to `config:archive` | Added `events.RegisterNamespace("config", "archive")` in `internal/component/config/archive/register.go:46` and refreshed `internal/component/plugin/all/all.go:133` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Dedicated `username` and `ze:sensitive` `password` leaves under `system archive` | Done | `internal/component/config/system/yang/ze-system-conf.yang:977-1002` | `username` `1..255` clear; `password` `1..4096` `ze:sensitive` |
+| Refuse URL userinfo in `location` (redacted, naming credential leaves) | Done | `internal/component/config/validators_archive.go:79-81,130-199` | All 4 userinfo shapes + empty userinfo, all schemes, upgrades remote HTTP to `https://` |
+| Refuse non-loopback plain `http://` and empty HTTP/HTTPS hosts | Done | `internal/component/config/validators_archive.go:86-128` | Reuses `loopbackFetchHosts` (`validators.go:924`) via `parsed.Hostname()` |
+| Enforce RFC 7617 Section 2 colon & C0/C1 control rules with secret-safe `password` refusal | Done | `internal/component/config/validators_archive.go:282-374`, `yang/validator.go:881-936`, `validate_sections.go:122-145` | `RedactsSecret: true` with fail-closed leak guard |
+| Send HTTP Basic auth via non-redirecting `archiveClient` + `$9$` secret-aware payloads | Done | `internal/component/config/archive/archive.go:98-211,352-477` | `ToHTTP`, `PrepareContent`, `PrepareTreeContent`, atomic `ToFile` |
+| Register `system/archive[*]` as start-time service block and back up running snapshot omitting excluded entry | Done | `internal/component/config/archive/register.go:40-42`, `cmd/ze/hub/main_system.go:462-659`, `archive/cmd/archive.go:62-230` | Preserves raw file on disk, retains snapshot across refused reloads, restores live reads on clean reload |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestToHTTP_BasicAuth`, `TestToHTTP_TLSWithBasicAuth`, `TestToHTTP_RedirectDoesNotForwardAuth`, `TestArchiveContentAcrossTriggers`, `TestArchiveContentAcrossTriggers_Scheduler`, `test/ui/config-archive-credentials.ci` | Basic auth header, `$9$` body parity across file/HTTP/event, 3xx no-auth forwarding |
+| AC-2 | Done | `TestArchivePasswordSensitiveSurfaces`, `TestArchiveCredentialLengthBounds`, `test/ui/config-archive-credentials.ci` | `/* SECRET-DATA */` in `show`/`running`/`MaskSecrets`, `$9$` in `Serialize`/`SerializeSet`/`fmt`/`EncodeSecrets`, `RejectMaskedSecretLeaves` |
+| AC-3 | Done | `TestValidateArchiveLocation_RefusesUserinfo`, `TestToHTTP_RedactsCredentials`, `TestToHTTP_RefusesRemoteHTTPAndUserinfo`, `test/parse/cli-config-archive-invalid-refused.ci` | All 4 userinfo shapes, `file://`/`http://`/`https://`, combined remote HTTP & empty host, `<redacted>` |
+| AC-4 | Done | `TestValidateArchiveLocation_Valid`, `TestValidateArchiveLocation_RefusesRemoteHTTP`, `TestDoctorArchiveDestinations_InvalidLocation`, `test/parse/cli-config-archive-invalid-refused.ci`, `test/ui/config-archive-credentials.ci` | Remote HTTP & lookalikes refused, loopback `127.0.0.1`/`::1`/`localhost` accepted |
+| AC-5 | Done | `TestLoadConfigForStartExcludesInvalidArchiveBlock`, `TestArchiveInvalidEntryKeepsHealthySiblings`, `TestHandleArchiveTrigger_ExcludedBootSnapshot`, `TestArchiveGenerationSetMetaExclusionPrunesMeta` | Boot isolation, omitted-entry reporting, unapplied edit & refused reload invariance, clean reload switch |
+| AC-6 | Done | `docs/guide/config-archive.md`, `docs/architecture/hub-architecture.md`, `docs/architecture/config/yang-config-design.md`, `standards/rfc/short/rfc7617.md`, `git grep -n "location.*http\|location.*@" -- test/ docs/ etc/` | Zero unmigrated remote `http://` or userinfo archive configs |
+| AC-7 | Done | `TestValidateArchiveUsername`, `TestValidateArchivePassword`, `TestSectionValidationErrorKeepsSecretRedactedCustomValidator`, `test/parse/cli-config-archive-invalid-refused.ci`, `standards/rfc/discrimination/rfc7617/RFC7617-2-{4,5}.json` | Colon & C0/C1 controls refused, colon in password accepted, `$9$` decoded before check |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestValidateArchiveLocation_Valid` | Done | `internal/component/config/validators_archive_test.go:15` | Covers `file://`, `https://`, loopback `http://` |
+| `TestValidateArchiveLocation_RefusesUserinfo` | Done | `internal/component/config/validators_archive_test.go:121` | All 9 userinfo cases and exact fix suffixes |
+| `TestValidateArchiveLocation_RefusesRemoteHTTP` | Done | `internal/component/config/validators_archive_test.go:260` | Remote domain/IP, lookalike, empty host |
+| `TestValidateArchiveLocation_Invalid` & `_RedactsCredentials` | Done | `internal/component/config/validators_archive_test.go:36,61` | Updated accepted-forms text and redaction |
+| `TestValidateArchiveUsername` | Done (moved) | `internal/component/config/rfc7617_archive_credentials_test.go:42` | Tagged `RFC7617-2-5` & `RFC7617-2-4` pos/neg |
+| `TestValidateArchivePassword` | Done (moved) | `internal/component/config/rfc7617_archive_credentials_test.go:140` | Tagged `RFC7617-2-4` pos/neg, plaintext + `$9$` |
+| `TestSectionValidationErrorKeepsSecretRedactedCustomValidator` | Done | `internal/component/config/validate_sections_test.go:241` | 3 subtests proving opt-in + fail-closed leak guard |
+| `TestArchivePasswordSensitiveSurfaces` | Done | `internal/component/config/archive_secret_test.go:70` | Also `TestArchiveCredentialLengthBounds` at `:168` |
+| `TestExtractConfigs_CredentialsAndLocationValidation` | Done | `internal/component/config/archive/archive_test.go:1005` | Order-preserving extraction + invalid isolation |
+| `TestToHTTP_BasicAuth` | Done | `internal/component/config/archive/archive_test.go:1071` | Both, user-only, pass-only, unauthenticated |
+| `TestArchiveInvalidEntryKeepsHealthySiblings` | Done | `cmd/ze/hub/archive_generation_test.go:98` | Plus per-consumer tests in `cmd/archive_test.go:63`, `cmd_edit_archive_test.go:25`, `doctor_test.go:165` |
+| `TestArchiveContentAcrossTriggers` | Done | `internal/component/config/archive/archive_test.go:1369` | Plus `TestArchiveContentAcrossTriggers_Scheduler` in `scheduler_test.go:348` |
+| `TestArchiveRedirectTargetRedacted` | Done | `internal/component/config/archive/archive_test.go:1254`, `doctor_test.go:222` | Both uploader and doctor redirect redaction |
+| `TestToHTTP_TLSWithBasicAuth` | Done | `internal/component/config/archive/archive_test.go:1126` | TLS upload with Basic auth |
+| `TestToHTTP_RedirectDoesNotForwardAuth` | Done | `internal/component/config/archive/archive_test.go:1170` | 307/308 zero target hits and zero auth forwarded |
+| `TestToHTTP_RefusesRemoteHTTPAndUserinfo` | Done | `internal/component/config/archive/archive_test.go:1217` | Defense-in-depth direct caller refusals |
+| `TestDoctorArchiveDestinations_InvalidLocation` | Done | `internal/component/config/archive/doctor_test.go:150` | `doctor-archive-invalid` + valid sibling probes |
+| `TestLoadConfigForStartExcludesInvalidArchiveBlock` | Done | `internal/component/config/archive/archive_test.go:1296` | Excludes 4 invalid variants, preserves healthy sibling |
+| `cli-config-archive-invalid-refused.ci` | Done | `test/parse/cli-config-archive-invalid-refused.ci` | 11 sequences, tagged `RFC7617-2-4` & `RFC7617-2-5` neg |
+| `config-archive-credentials.ci` | Done | `test/ui/config-archive-credentials.ci` | Live daemon fixture `ui/config-archive-credentials` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 21 planned modified files (`ze-system-conf.yang`, `validators_archive.go`, `validators_register.go`, `yang/validator*.go`, `validate_sections*.go`, `archive/{archive,scheduler,doctor,doctor_codes,register}*`, `archive/cmd/archive.go`, `config/cli/cmd_edit.go`, `cmd/ze/hub/main*.go`, `cli-config-archive-invalid-refused.ci`, `docs/guide/config-archive.md`, `docs/architecture/{hub-architecture,config/yang-config-design}.md`, `standards/rfc/short/rfc7617.md`) | Done | Landed across `9177f87969` and `0c41a281ea` (plus hub callsites `main.go:1464`, `main_reload.go:1174`) |
+| All 4 planned created files (`archive_secret_test.go`, `config_archive_credentials_fixture.go`, `register_config_archive_credentials.go`, `test/ui/config-archive-credentials.ci`) | Done | Plus supporting test files (`rfc7617_archive_credentials_test.go`, `export_test.go`, `archive/cmd/archive_test.go`, `cmd/ze/hub/archive_generation_test.go`, `cmd_edit_archive_test.go`) and RFC 7617 discrimination records |
+
+### Audit Summary
+- **Total items:** 26 (6 task requirements + 7 ACs + 20 TDD tests, mapped cleanly across all planned files)
+- **Done:** 26
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 3 (recorded in Deviations: separate `rfc7617_archive_credentials_test.go`, test-only `export_test.go`, and pre-existing `events.RegisterNamespace("config", "archive")` bug fix)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Credentials live in `username` and `ze:sensitive` `password` leaves, masked on display and `$9$`-encoded on serialization/archive | Unit + Functional `.ci` | `TestArchivePasswordSensitiveSurfaces` (`archive_secret_test.go:70`), `TestArchiveContentAcrossTriggers` (`archive_test.go:1369`), `test/ui/config-archive-credentials.ci` (`config_archive_credentials_fixture.go:86`) |
+| `location` carrying userinfo is refused at verify (redacted, naming `username`/`password`) and in uploader | Unit + Functional `.ci` | `TestValidateArchiveLocation_RefusesUserinfo` (`validators_archive_test.go:121`), `TestToHTTP_RedactsCredentials` (`archive_test.go:981`), `test/parse/cli-config-archive-invalid-refused.ci` seq 5–6, `test/ui/config-archive-credentials.ci` |
+| Non-loopback `http://` is refused by the shared `loopbackFetchHosts` rule | Unit + Functional `.ci` | `TestValidateArchiveLocation_RefusesRemoteHTTP` (`validators_archive_test.go:260`), `TestToHTTP_RefusesRemoteHTTPAndUserinfo` (`archive_test.go:1217`), `TestDoctorArchiveDestinations_InvalidLocation` (`doctor_test.go:150`), `test/parse/cli-config-archive-invalid-refused.ci` seq 7–8 |
+| RFC 7617 Section 2 colon and control-character rules enforced at verify without secret disclosure | Unit + Functional `.ci` + RFC discrimination | `TestValidateArchiveUsername` (`rfc7617_archive_credentials_test.go:42`), `TestValidateArchivePassword` (`:140`), `TestSectionValidationErrorKeepsSecretRedactedCustomValidator` (`validate_sections_test.go:241`), `test/parse/cli-config-archive-invalid-refused.ci` seq 9–11, `standards/rfc/discrimination/rfc7617/RFC7617-2-{4,5}.json` |
+| `system/archive[*]` isolates legacy invalid entries at `ze start`, backs up running config omitting the rejected block, names the omission, and preserves original file for repair | Unit (hub + manual CLI + loader) | `TestLoadConfigForStartExcludesInvalidArchiveBlock` (`archive_test.go:1296`), `TestArchiveInvalidEntryKeepsHealthySiblings` (`cmd/ze/hub/archive_generation_test.go:98`), `TestHandleArchiveTrigger_ExcludedBootSnapshot` (`archive/cmd/archive_test.go:174`), `TestArchiveGenerationSetMetaExclusionPrunesMeta` (`cmd/ze/hub/archive_generation_test.go:372`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| none | All in-scope requirements, tests, RFC 7617 proofs, and documentation updates are complete. | none |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/config-archive-location-credentials-3251cc2d-a37a-4e31-888c-26936ccabfae.md` (from independent `/ze-close` agent `723097a3-7cc4-488d-bc4b-9be00f9cc3fd`) |
+| `./le spec review check` | clean (`review_gate: OK (32 code files, clean, hashes match tmp/review/config-archive-location-credentials-3251cc2d-a37a-4e31-888c-26936ccabfae.md)`) |
+| Rounds | 1 (0 BLOCKER, 0 ISSUE, 1 NOTE) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-docs+style+rfc7617, spec-completeness |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | NOTE | `TestValidateArchiveUsername` and `TestValidateArchivePassword` live in `internal/component/config/rfc7617_archive_credentials_test.go` (same package `config`) rather than `validators_archive_test.go` | `internal/component/config/rfc7617_archive_credentials_test.go` | Recorded in Deviations & Implementation Audit; no code defect |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/config/archive_secret_test.go` | Yes | `ls -la`: `-rw-r--r--@ 7069 internal/component/config/archive_secret_test.go` |
+| `internal/component/config/rfc7617_archive_credentials_test.go` | Yes | `ls -la`: `-rw-r--r--@ 8682 internal/component/config/rfc7617_archive_credentials_test.go` |
+| `internal/component/config/archive/export_test.go` | Yes | `ls -la`: `-rw-r--r--@ 839 internal/component/config/archive/export_test.go` |
+| `internal/component/config/archive/cmd/archive_test.go` | Yes | `ls -la`: `-rw-r--r--@ 11911 internal/component/config/archive/cmd/archive_test.go` |
+| `cmd/ze/hub/archive_generation_test.go` | Yes | `ls -la`: `-rw-r--r--@ 15537 cmd/ze/hub/archive_generation_test.go` |
+| `internal/component/config/cli/cmd_edit_archive_test.go` | Yes | `ls -la`: `-rw-r--r--@ 3970 internal/component/config/cli/cmd_edit_archive_test.go` |
+| `internal/test/fixture/config_archive_credentials_fixture.go` | Yes | `ls -la`: `-rw-r--r--@ 10819 internal/test/fixture/config_archive_credentials_fixture.go` |
+| `internal/test/fixture/register_config_archive_credentials.go` | Yes | `ls -la`: `-rw-r--r--@ 473 internal/test/fixture/register_config_archive_credentials.go` |
+| `test/parse/cli-config-archive-invalid-refused.ci` | Yes | `ls -la`: `-rw-r--r--@ 6625 test/parse/cli-config-archive-invalid-refused.ci` |
+| `test/ui/config-archive-credentials.ci` | Yes | `ls -la`: `-rw-r--r--@ 1386 test/ui/config-archive-credentials.ci` |
+| `standards/rfc/discrimination/rfc7617/RFC7617-2-4.json` | Yes | `ls -la`: `-rw-r--r--@ 2635 standards/rfc/discrimination/rfc7617/RFC7617-2-4.json` |
+| `standards/rfc/discrimination/rfc7617/RFC7617-2-5.json` | Yes | `ls -la`: `-rw-r--r--@ 1628 standards/rfc/discrimination/rfc7617/RFC7617-2-5.json` |
+| `website/changes/fragments/config-archive-location-credentials.md` | Yes | Created in Commit A matching `newsFragmentPath("config-archive-location-credentials")` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Basic auth on `archiveClient`, `$9$` payload parity, no redirect auth leak | Read `archive/archive.go:352-418` (`ToHTTP`, `req.SetBasicAuth`, `archiveClient`/`refuseArchiveRedirect`, `PrepareContent`), `archive_test.go:1071-1210,1369`, `config_archive_credentials_fixture.go:117-168` |
+| AC-2 | `password` carries `ze:sensitive`, masked in `show`/`running`, `$9$` in `Serialize`/`fmt`/`EncodeSecrets` | Read `ze-system-conf.yang:990-1002`, `archive_secret_test.go:70-160`, `config_archive_credentials_fixture.go:170-225` |
+| AC-3 | Userinfo refused on all schemes/shapes with `<redacted>` and per-shape fixes | Read `validators_archive.go:79-81,130-199`, `validators_archive_test.go:121-250`, `test/parse/cli-config-archive-invalid-refused.ci:76-90,157-172` |
+| AC-4 | Remote plain `http://` & empty host refused via shared `loopbackFetchHosts` | `git grep -n "loopbackFetchHosts" internal/component/config/` -> `validators.go:924`, `validators_archive.go:106,193`; read `validators_archive_test.go:260-345`, `doctor_test.go:150-213` |
+| AC-5 | `system/archive[*]` isolated at boot; healthy siblings archive accepted running snapshot; refused reload retains snapshot | Read `archive/register.go:40-42`, `cmd/ze/hub/main.go:1464`, `cmd/ze/hub/main_reload.go:1174`, `cmd/ze/hub/main_system.go:462-659`, `archive_generation_test.go:98-273` |
+| AC-6 | Zero unmigrated remote `http://` or userinfo archive configs in repo; docs updated | `git grep -n "location.*http\|location.*@" -- test/ docs/ etc/` returned only valid `https://`, loopback `http://127.0.0.1:8080/configs`, intentional refusal test cases (`seq 5-7`), and refusal examples in `docs/guide/config-archive.md` |
+| AC-7 | RFC 7617 Section 2 colon & C0/C1 control checks + fail-closed `RedactsSecret` | Read `validators_archive.go:282-374`, `yang/validator.go:881-936`, `validate_sections.go:122-145`, `rfc7617_archive_credentials_test.go:42-224`, `cli-config-archive-invalid-refused.ci:110-135,183-206`; `./le rfc tree` reports `rfc7617 MUST 6 kept: Ze proven 2, proof pending 0` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `system archive` with `username`/`password` + `ze config archive` -> `ToHTTP` Basic auth | `test/ui/config-archive-credentials.ci` | Verified by reading `test/ui/config-archive-credentials.ci` -> `le test fixture ui/config-archive-credentials $PORT` -> `config_archive_credentials_fixture.go:117-168` |
+| `system archive` `password` -> `ze config show`, `show config running`, `ze config fmt` | `test/ui/config-archive-credentials.ci` | Verified by reading `config_archive_credentials_fixture.go:170-225` (`/* SECRET-DATA */`, `$9$`, no plaintext) |
+| `system archive <name> location` with userinfo -> `ValidateCustomSections` -> `ValidateArchiveLocation` | `test/parse/cli-config-archive-invalid-refused.ci` | Verified by reading `cli-config-archive-invalid-refused.ci:76-90,157-172` (seq 5–6, `reject=` secret) |
+| `system archive <name> location` with remote `http://` & RFC 7617 credential rules | `test/parse/cli-config-archive-invalid-refused.ci`, `test/ui/config-archive-credentials.ci` | Verified by reading `cli-config-archive-invalid-refused.ci:92-135,174-206` (seq 7–11) & `config_archive_credentials_fixture.go:227-262` |
+| `ze start` (`LoadConfigForStart`) with invalid `system/archive[*]` entry | `TestLoadConfigForStartExcludesInvalidArchiveBlock` + `TestArchiveInvalidEntryKeepsHealthySiblings` | Verified in `archive/register.go:40-42`, `cmd/ze/hub/main.go:1464`, `cmd/ze/hub/main_reload.go:1174`, `cmd/ze/hub/main_system.go:462-550` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `git grep -n "location.*http\|location.*@" -- test/ docs/ etc/` confirmed zero unmigrated `.ci` or `etc/` configs; `cli-config-archive-invalid-refused.ci` and `docs/guide/config-archive.md` updated in `0c41a281ea` |
+| A-2 | confirmed | `ze-system-conf.yang:990-1002` adds `ze:sensitive` on `leaf password`; `TestArchivePasswordSensitiveSurfaces` (`archive_secret_test.go:70`) confirms no `SensitiveKeys` collision |
+| A-3 | confirmed | `archive/register.go:40-42` registers `system/archive[*]`; `TestLoadConfigForStartExcludesInvalidArchiveBlock` (`archive_test.go:1296`) and `TestArchiveInvalidEntryKeepsHealthySiblings` (`cmd/ze/hub/archive_generation_test.go:98`) prove boot isolation and healthy sibling preservation |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/guide/config-archive.md` (Fields, Location Schemes, Validation, CLI Usage, Multiple destinations, HTTP receiver, Change Detection) | Matches `ze-system-conf.yang:966-1002`, `validators_archive.go`, `archive.go`, `scheduler.go`, `doctor.go`, `archive/cmd/archive.go`, `main_system.go`; `./le doc check all` source anchors PASS | Yes |
+| `docs/architecture/hub-architecture.md` (`Boot effects`) | Matches `cmd/ze/hub/main.go:1464`, `main_reload.go:1174`, `main_system.go:462-659`; source anchor passes `./le doc check all` | Yes |
+| `docs/architecture/config/yang-config-design.md` (`CustomValidator.RedactsSecret`) | Matches `yang/validator_registry.go:28-33`, `yang/validator.go:923-936`, `validate_sections.go:122-145`; source anchors pass `./le doc check all` | Yes |
+| `standards/rfc/short/rfc7617.md` & `docs/features/rfc-status.md` | `{gap}` cleared on `RFC7617-2-4` and `RFC7617-2-5`; `./le rfc tree` + `./le rfc update` report `2 of 6 MUST proven`, `functional 2` | Yes |
+| `features/archive-pruning.md` (`Defect review`) | Updated to close resolved archive defects and replace deleted spec path with bare stem `spec-config-archive-location-credentials` | Yes |
+| Unaffected categories (CLI command grammar, API/RPC, Plugin SDK, Wire format, Comparison, Metrics) | Verified via `./le doc check all` (YANG/handler contract 597 commands PASS, command usage PASS, command help shape PASS) and `git grep` over `docs/` | Yes |
