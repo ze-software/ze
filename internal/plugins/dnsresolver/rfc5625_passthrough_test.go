@@ -78,7 +78,7 @@ func (u *tsigUpstream) seen() (verdicts []error, signed []bool, extra [][]dns.RR
 
 // listeningResolver binds a resolver forwarding to up on a loopback listener
 // and returns the listener's address.
-func listeningResolver(t *testing.T, up netip.AddrPort) (*resolver, string) {
+func listeningResolver(t *testing.T, up netip.AddrPort) string {
 	t.Helper()
 	cfg := defaultConfig()
 	cfg.Enabled = true
@@ -94,7 +94,7 @@ func listeningResolver(t *testing.T, up netip.AddrPort) (*resolver, string) {
 	if err := in.install(cfg); err != nil {
 		t.Fatalf("install: %v", err)
 	}
-	return res, net.JoinHostPort(listen.IP.String(), strconv.Itoa(int(listen.Port)))
+	return net.JoinHostPort(listen.IP.String(), strconv.Itoa(int(listen.Port)))
 }
 
 // tkeyRR is a GSS-API mode TKEY record owned by passKey, as RFC 2930
@@ -132,7 +132,7 @@ func TestRFC5625SignedQueryForwardedUnchanged(t *testing.T) {
 		}
 		return m
 	})
-	_, addr := listeningResolver(t, up.addr)
+	addr := listeningResolver(t, up.addr)
 
 	asked := 0
 	for _, network := range []string{"udp", "tcp"} {
@@ -199,7 +199,7 @@ func TestRFC5625TKEYQueryProxied(t *testing.T) {
 		}
 		return m
 	})
-	_, addr := listeningResolver(t, up.addr)
+	addr := listeningResolver(t, up.addr)
 
 	for _, network := range []string{"udp", "tcp"} {
 		client := &dns.Client{Net: network, Timeout: 3 * time.Second}

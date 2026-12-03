@@ -3,7 +3,7 @@
     "rid": "RFC5625-4.5-1",
     "polarity": "positive",
     "unit": "internal/plugins/dnsresolver/rfc5625_passthrough_test.go::TestRFC5625SignedQueryForwardedUnchanged",
-    "unit-sha": "397b41a34890584c",
+    "unit-sha": "4183e20d0bf0153f",
     "claim-sha": "f399b123a15ed57f",
     "route": "mutant",
     "producer": "internal/core/dnsserver/signed.go::passWire",
