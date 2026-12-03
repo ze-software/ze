@@ -555,13 +555,20 @@ func (s *Server) runPluginPhase(plugins []plugin.PluginConfig) error {
 // does. A recovery phase inside reload compensation passes the shared rollback
 // context, so startup itself obeys that deadline rather than only checking it
 // before blocking. An expired ctx fails the handshake through the ordinary
-// failed-startup rollback.
+// failed-startup rollback. Once BeginDrain has sealed post-fence admission or
+// Stop has entered, new phases are refused with transaction.ErrShutdown.
 func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.PluginConfig, selected configureConfig) error {
 	if len(plugins) == 0 {
 		return nil
 	}
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("plugin startup not begun: %w", err)
+	}
+	if s.stopEntered.Load() {
+		return transaction.ErrShutdown
+	}
+	if s.drainBegan.Load() {
+		return transaction.ErrShutdown
 	}
 
 	// A process of the plugin that a restart stopped and could not wait for
@@ -580,9 +587,6 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 	}
 
 	// Step (a): Spawn processes via PluginManager (ProcessSpawner).
-	if s.stopEntered.Load() {
-		return transaction.ErrShutdown
-	}
 	if s.spawner == nil {
 		return errNoProcessspawnerSetCallSetprocessspawner
 	}

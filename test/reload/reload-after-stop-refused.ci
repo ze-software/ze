@@ -1,0 +1,75 @@
+# Test: a reload sent after the stop signal while a drain holds the stop open starts nothing and ze exits 0
+#
+# Question: when a configured plugin is down with doctor-plugin-stopped and a
+#   stop drain holds the daemon stop open after BeginDrain, does a `request
+#   reload` (and SIGHUP) carrying a config change get refused as shutting down,
+#   start or restart no plugin, and let ze exit 0?
+# Why not a unit test: only the live daemon proves SIGTERM -> fenceCommitReloads
+#   -> BeginDrain -> OnDrain holding the stop open -> `request reload` and
+#   SIGHUP arriving during the drain -> refusal without restarting the down
+#   plugin -> clean exit 0.
+#
+# Spec: spec-single-owner-lifecycle-1-plugin-process AC-15
+# VALIDATES: once BeginDrain runs after the config fence, reload admission is
+#   sealed so neither a config diff nor a configured down plugin starts or
+#   restarts anything, and the daemon finishes its drain and exits 0.
+# PREVENTS: a reload arriving during the stop drain restarting a down plugin
+#   or applying candidate config after the config fence closed.
+
+option=env:var=ze.log.plugin.server:value=info
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+bus {
+	endpoint fake-lifecycle-ignore {
+		internal fake-lifecycle-ignore;
+	}
+	endpoint drain-reload-refused {
+		external {
+			run "le test fixture plugin/drain-reload-refused ze-bgp.conf";
+		}
+		encoding json;
+	}
+}
+
+bgp {
+	router-id 1.2.3.4
+	session {
+		asn {
+			local 1
+		}
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				remote 1
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze start ze-bgp.conf:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=drain-reload-fixture: down plugin retired, sent SIGTERM
+expect=stderr:contains=drain-reload-fixture: drain received kind=stop
+expect=stderr:contains=drain-reload-fixture: reload refused during drain and down plugin stayed down
+expect=stderr:contains=drain-reload-fixture: drain answered
+reject=stderr:contains=config reload: restarted down plugins
+reject=stderr:contains=drain-reload-fixture: FAIL
+reject=stderr:contains=ZE-OBSERVER-FAIL

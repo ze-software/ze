@@ -462,8 +462,10 @@ graceful restart, and refuse until the BGP reactor has started; on a daemon
 whose config holds no `bgp` block, `runYANGConfig` installs both actions at
 boot, and they record the cause and stop no session. After teardown a reboot
 calls the host reboot, with or without BGP, and the daemon exits as an
-ordinary stop does. From the start of the drain the stop is terminal: a
-plugin that exits is not started again.
+ordinary stop does. From the stop signal (`SignalShutdownRequested`), a plugin
+that exits during the config fence, the drain, or teardown is not started
+again; already-admitted commit reloads finish during the config fence, and once
+`BeginDrain` runs no reload or startup phase starts.
 <!-- source: internal/component/plugin/server/daemon_restart.go -- handleDaemonRestart -->
 <!-- source: internal/component/plugin/server/system.go -- handleDaemonReboot -->
 <!-- source: cmd/ze/hub/infra_setup.go -- infraSetup -->

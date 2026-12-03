@@ -134,6 +134,7 @@ type Server struct {
 	running             atomic.Bool
 	lifecycleMu         sync.Mutex  // Serializes Start, final startup publication and terminal Stop admission.
 	stopEntered         atomic.Bool // Reentrant Stop never waits for its own engine.
+	drainBegan          atomic.Bool // Post-fence stop drain began; seals reload and startup-phase admission.
 	releaseRuntimeSeams []func()    // Owned runtime lookups; Stop MUST release them. Guarded by lifecycleMu.
 	stopping            atomic.Bool // Full teardown only; a drain still records real plugin exits.
 
@@ -1170,9 +1171,13 @@ func (s *Server) SignalShutdownRequested() {
 }
 
 // stopUnderWay reports whether the daemon's stop has begun: shutdownRequested
-// is closed (SignalShutdownRequested). A plugin that fails after that point is
-// one of the stop's effects, never its cause, so the failure policy does not
-// record it as a fatal stop (stopDaemonForPlugin). Safe for concurrent use.
+// is closed (SignalShutdownRequested). Once true (across the config fence, the
+// stop drain, and teardown), a plugin that fails is an effect of the stop
+// rather than its cause (stopDaemonForPlugin), applyFailurePolicy skips
+// retiring ended generations, and restartPluginProcess refuses respawns with
+// transaction.ErrRestartRefused wrapping process.ErrDaemonStopping. Already-
+// admitted reloads still finish during the config fence until BeginDrain seals
+// post-fence admission. Safe for concurrent use.
 func (s *Server) stopUnderWay() bool {
 	if s.shutdownRequested == nil {
 		return false

@@ -1,0 +1,82 @@
+# Test: a restart plugin that exits after SIGTERM and before BeginDrain is refused without retiring or writing a stop record
+#
+# Question: when SIGTERM arrives while a live SIGHUP config reload holds the
+#   config fence open (after SignalShutdownRequested and before BeginDrain),
+#   and a failure-policy: restart plugin exits before the drain begins, does
+#   ze refuse its respawn with `respawn refused: ze is stopping`, leave its
+#   slot and registrations unretired, write no stop record, finish the fenced
+#   reload and drain cleanly, and exit 0?
+# Why not a unit test: only the live daemon proves OS SIGTERM -> hub
+#   SignalShutdownRequested -> announceSignal -> awaitReloadWorker config
+#   fence -> external plugin exit -> superviseProcess -> applyFailurePolicy ->
+#   restartPluginAfterExitWithStatus -> BeginDrain -> clean exit 0 end to end.
+#
+# Spec: spec-single-owner-lifecycle-1-plugin-process AC-2, AC-8, AC-15
+# VALIDATES: stopUnderWay refuses respawns and suppresses retirement during
+#   the config fence (between SIGTERM and BeginDrain) while the fenced reload
+#   completes cleanly, no stop record is written, and ze exits 0.
+# PREVENTS: respawning a crashed plugin during the config fence before
+#   BeginDrain runs, retiring closing-session registrations mid-stop, or
+#   writing a spurious doctor-plugin-stopped warning on shutdown refusal.
+
+option=env:var=ze.log.plugin.server:value=info
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+bus {
+	endpoint stop-fence-holder {
+		external {
+			run "le test fixture plugin/stop-fence-holder ze-bgp.conf";
+		}
+		encoding json;
+	}
+	endpoint stop-fence-exits {
+		external {
+			run "le test fixture plugin/stop-fence-exits";
+		}
+		encoding json;
+	}
+}
+
+bgp {
+	router-id 1.2.3.4
+	session {
+		asn {
+			local 1
+		}
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 127.0.0.1
+			}
+			local {
+				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				remote 1
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+		}
+		behavior {
+			group-updates disable
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze start ze-bgp.conf:timeout=30s
+expect=exit:code=0
+expect=stderr:contains=stop-fence-fixture: SIGTERM announced during config fence, exiting
+expect=stderr:contains=plugin exited, starting it again
+expect=stderr:pattern=could not be started again.*respawn refused: ze is stopping
+expect=stderr:contains=stop-fence-fixture: verified no retire and no stop record during fence
+expect=stderr:contains=stop-fence-fixture: drain answered
+reject=stderr:contains=configured plugin is not running
+reject=stderr:contains=stop-fence-fixture: FAIL
+reject=stderr:contains=ZE-OBSERVER-FAIL

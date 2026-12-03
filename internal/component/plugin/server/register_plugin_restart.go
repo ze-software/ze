@@ -15,10 +15,12 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -148,6 +150,14 @@ func handlePluginRestart(ctx *CommandContext, validated command.ValidatedArgs) (
 			process.RestartCommand(name))), nil
 	}
 	if !ctx.Server.txLock.tryAcquire() {
+		if ctx.Server.stopUnderWay() {
+			return plugin.OperatorErrorResponse(pluginRestartFailure(name,
+				fmt.Errorf("respawn %s: %w: %w", name, transaction.ErrRestartRefused, process.ErrDaemonStopping))), nil
+		}
+		if errors.Is(ctx.Server.txLock.admissionError(), transaction.ErrShutdown) {
+			return plugin.OperatorErrorResponse(pluginRestartFailure(name,
+				fmt.Errorf("respawn %s: %w: %w", name, transaction.ErrRestartRefused, process.ErrDaemonStopping))), nil
+		}
 		return plugin.OperatorErrorResponse(opererr.New("plugin "+name+" was not restarted: a config transaction is in flight",
 			"a restart replaces the process the reload or commit is talking to, which would fail it",
 			process.RestartCommand(name)+", once the reload or commit in flight has answered")), nil

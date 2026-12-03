@@ -1498,10 +1498,19 @@ then records its status and the policy ze applies.
 <!-- source: internal/component/plugin/process/manager.go -- ReportCrash -->
 <!-- source: internal/component/plugin/server/failure_policy.go -- superviseProcess, applyFailurePolicy -->
 
-A stop ends every restart. From the start of the stop drain (`BeginDrain`), the
-manager refuses each respawn with `respawn refused: ze is stopping`, so a plugin
-that exits during the drain or teardown stays down: the daemon is going away and
-a new generation would only be torn down again.
+A stop ends every restart. From the stop signal (`SignalShutdownRequested`,
+`stopUnderWay`), `restartPluginProcess` refuses each respawn with
+`respawn refused: ze is stopping` (without writing a stop record), so a plugin
+that exits during the config fence, the stop drain, or teardown stays down: the
+daemon is going away and a new generation would only be torn down again.
+Already-admitted commit reloads finish during the config fence, and once
+`BeginDrain` runs after the fence it calls `ProcessManager.RefuseRespawns` as
+the manager's own guard and seals reload and startup-phase admission so nothing
+starts during the drain.
+<!-- source: internal/component/plugin/server/reload_tx.go -- restartPluginProcess, restartPluginAfterExitWithStatus -->
+<!-- source: internal/component/plugin/server/drain.go -- BeginDrain -->
+<!-- source: internal/component/plugin/server/reload.go -- reloadConfig -->
+<!-- source: internal/component/plugin/server/startup.go -- runPluginPhaseWithin -->
 
 `fatal` is open to any plugin, whether ze ships it or an operator wrote it
 (owner directive, 2026-09-06). Configuring a plugin is accepting its terms.

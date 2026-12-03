@@ -1185,10 +1185,21 @@ func (s *Server) restartPluginAfterExit(outgoing *process.Process) error {
 // ended generation's exit status so a pre-spawn refusal (for example respawn
 // limit or disabled) can retire outgoing under txLock and the restart
 // controller and preserve or record its stop with that exit status.
+//
+// Once daemon shutdown has been signaled (stopUnderWay, covering the config
+// fence as well as the stop drain and teardown), it refuses immediately with
+// transaction.ErrRestartRefused wrapping process.ErrDaemonStopping without
+// blocking on a fenced commit holding txLock or writing a stop record.
 func (s *Server) restartPluginAfterExitWithStatus(outgoing *process.Process, exitStatus process.ProcessExit) error {
 	name := outgoing.Name()
+	if s.stopUnderWay() {
+		return fmt.Errorf("respawn %s: %w: %w", name, transaction.ErrRestartRefused, process.ErrDaemonStopping)
+	}
 	ctx := s.Context()
 	if err := s.txLock.acquire(ctx); err != nil {
+		if s.stopUnderWay() && errors.Is(err, transaction.ErrShutdown) {
+			return fmt.Errorf("respawn %s: %w: %w", name, transaction.ErrRestartRefused, process.ErrDaemonStopping)
+		}
 		return err
 	}
 	defer s.txLock.release()
@@ -1289,8 +1300,15 @@ func (s *Server) restartReplacementWithin(pluginName string, handshake handshake
 	return replacement, err
 }
 
-// restartPluginProcess is the restart itself. Once Respawn succeeds, every
-// answer retains that exact lifetime, including an error after its disposal.
+// restartPluginProcess is the restart itself. Once stopUnderWay is true
+// (from SignalShutdownRequested through the config fence, stop drain, and
+// teardown), it refuses before calling ProcessManager.Respawn or
+// RespawnReenabled with transaction.ErrRestartRefused wrapping
+// process.ErrDaemonStopping (which restartReplacementWithin handles without
+// writing a stop record). A restart whose Respawn had already returned before
+// SignalShutdownRequested completes its handshake cleanly. Once Respawn
+// succeeds, every answer retains that exact lifetime, including an error after
+// its disposal.
 func (s *Server) restartPluginProcess(pluginName string, handshake handshakeScope, reenable bool) (*process.Process, error) {
 	if s.spawner == nil {
 		return nil, fmt.Errorf("no plugin spawner available to restart %s", pluginName)
@@ -1298,6 +1316,12 @@ func (s *Server) restartPluginProcess(pluginName string, handshake handshakeScop
 	pm := s.procManager.Load()
 	if pm == nil {
 		return nil, fmt.Errorf("no process manager available to restart %s", pluginName)
+	}
+
+	// Refuse any respawn once daemon stop began (config fence, drain, or
+	// teardown), before checking late cleanup or calling ProcessManager.Respawn.
+	if s.stopUnderWay() {
+		return nil, fmt.Errorf("respawn %s: %w: %w", pluginName, transaction.ErrRestartRefused, process.ErrDaemonStopping)
 	}
 
 	// A process an earlier restart stopped and could not wait for still owes

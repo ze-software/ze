@@ -63,9 +63,11 @@ var (
 	ErrRespawnLimitExceeded = errors.New("respawn limit exceeded")
 	ErrProcessDisabled      = errors.New("process disabled due to respawn limit")
 	ErrProcessNotFound      = errors.New("process not found")
-	// ErrDaemonStopping refuses a respawn once the stop drain has begun: the
-	// stop is terminal, and a respawned plugin would announce again what its
-	// drain just made unattractive.
+	// ErrDaemonStopping refuses a respawn once daemon stop is under way:
+	// Server.restartPluginProcess returns it from SignalShutdownRequested
+	// onward (covering the config fence, stop drain, and teardown), and
+	// ProcessManager.Respawn returns it once RefuseRespawns or terminal stop
+	// has begun. The stop is terminal, so a plugin that exits stays down.
 	ErrDaemonStopping = errors.New("respawn refused: ze is stopping")
 	// ErrManagerNotStarted refuses a respawn before StartWithContext has run.
 	ErrManagerNotStarted = errors.New("process manager not started")
@@ -192,15 +194,19 @@ type ProcessManager struct {
 	// terminal stop. Its bounded operator message is protected by mu.
 	shutdownOrderFailure *opererr.Error
 
-	// respawnRefused is set once by RefuseRespawns when the daemon's stop
-	// drain begins, and never cleared: the stop is terminal.
+	// respawnRefused is set once by RefuseRespawns when BeginDrain runs after
+	// the config fence, and never cleared: the stop is terminal. Server-level
+	// respawn refusal already starts earlier at SignalShutdownRequested
+	// (restartPluginProcess).
 	respawnRefused atomic.Bool
 }
 
 // RefuseRespawns makes every later Respawn fail with ErrDaemonStopping. It is
-// the manager's stop-drain guard, called by BeginDrain so a plugin that exits
-// during the drain stays down until teardown. It MUST be called only on the
-// stop path: nothing clears it. Safe for concurrent use.
+// the manager's own terminal stop-drain guard, called by BeginDrain beside
+// restartPluginProcess's stopUnderWay refusal (which already ends respawns
+// from SignalShutdownRequested across the config fence, drain, and teardown).
+// It MUST be called only on the stop path: nothing clears it. Safe for
+// concurrent use.
 func (pm *ProcessManager) RefuseRespawns() {
 	pm.respawnRefused.Store(true)
 }

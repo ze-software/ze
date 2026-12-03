@@ -862,3 +862,149 @@ func TestReloadLeavesBootOptionalDropDownWhenNotNeeded(t *testing.T) {
 	assertRunning(t, pm, optLater)
 	assertLeftOut(t, pm, optProvider)
 }
+
+// TestReloadAfterDrainBeganRefused verifies AC-15 at reloadConfig: once
+// BeginDrain has sealed post-fence admission (while s.ctx is still live and
+// s.stopping / s.stopEntered are false), ReloadConfig returns
+// transaction.ErrShutdown and starts or restarts no plugin, even when a
+// configured plugin is down with a stop record.
+//
+// VALIDATES: AC-15 -- post-fence drain seal refuses reloads (empty-diff and
+// with-diff) before Server.Stop runs.
+// PREVENTS: a reload during the stop drain restarting a down plugin or
+// applying a candidate config before teardown.
+func TestReloadAfterDrainBeganRefused(t *testing.T) {
+	snap := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snap) })
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+
+	const (
+		downName = "reload-after-drain-down"
+		downRoot = "reload-after-drain-down-root"
+		liveName = "reload-after-drain-live"
+		liveRoot = "reload-after-drain-live-root"
+	)
+
+	crash := make(chan struct{})
+	var liveVerifyCalls, liveApplyCalls atomic.Int64
+
+	downStarts := registerReloadDownPlugin(t, reloadDownPluginOpts{
+		name:             downName,
+		wantsConfigRoots: []string{downRoot},
+		policy:           rpc.FailureIgnore,
+		crashGen1:        crash,
+	})
+	registerReloadDownPlugin(t, reloadDownPluginOpts{
+		name:             liveName,
+		wantsConfigRoots: []string{liveRoot},
+		policy:           rpc.FailureIgnore,
+		onVerify:         func(int64, []sdk.ConfigSection) { liveVerifyCalls.Add(1) },
+		onApply:          func(int64, []sdk.ConfigDiffSection) { liveApplyCalls.Add(1) },
+	})
+
+	runningTree := map[string]any{
+		downRoot: map[string]any{reloadDownKeyMode: reloadDownValOld},
+		liveRoot: map[string]any{reloadDownKeyMode: reloadDownValOld},
+	}
+	candidateTree := map[string]any{
+		downRoot: map[string]any{reloadDownKeyMode: reloadDownValOld},
+		liveRoot: map[string]any{reloadDownKeyMode: "new"},
+	}
+
+	s, spawner, reactor := newReloadDownServer(t, runningTree)
+	require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{
+		{Name: downName, Internal: true, Encoder: plugin.EncodingJSON},
+		{Name: liveName, Internal: true, Encoder: plugin.EncodingJSON},
+	}))
+
+	close(crash)
+	waitPluginRetired(t, spawner.pm, downName, process.StopPolicyExit)
+	require.Equal(t, int64(1), downStarts.Load())
+
+	// Seal post-fence admission via BeginDrain while s.ctx is still live.
+	s.BeginDrain()
+	require.True(t, s.drainBegan.Load())
+	require.NoError(t, s.ctx.Err(), "s.ctx must stay live during drain")
+	require.False(t, s.stopping.Load(), "s.stopping must stay false during drain")
+	require.False(t, s.stopEntered.Load(), "s.stopEntered must stay false before Server.Stop")
+
+	for _, tc := range []struct {
+		label string
+		tree  map[string]any
+	}{
+		{label: "empty-diff", tree: runningTree},
+		{label: "with-diff", tree: candidateTree},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			err := s.ReloadConfig(t.Context(), tc.tree)
+			require.ErrorIs(t, err, transaction.ErrShutdown)
+			assert.Equal(t, int64(1), downStarts.Load(), "refused reload must not restart down plugin")
+			assert.Nil(t, spawner.pm.GetProcess(downName), "down plugin must stay out of slot")
+			assert.Equal(t, int64(0), liveVerifyCalls.Load(), "refused reload must not run verify")
+			assert.Equal(t, int64(0), liveApplyCalls.Load(), "refused reload must not run apply")
+			assert.Equal(t, runningTree, reactor.GetConfigTree(), "running config tree must stay unchanged")
+		})
+	}
+}
+
+// TestFencedReloadCompletesAfterStopSignalBeforeDrain verifies the config-fence
+// half of AC-15: after SignalShutdownRequested() and BEFORE BeginDrain(), an
+// admitted ReloadConfig is NOT aborted by stopUnderWay() and completes its
+// verify and apply cleanly, committing its diff; once BeginDrain() runs
+// afterward, a subsequent ReloadConfig is refused with transaction.ErrShutdown.
+//
+// VALIDATES: AC-15 -- config-fence preservation between SignalShutdownRequested
+// and BeginDrain, followed by post-fence admission seal at BeginDrain.
+// PREVENTS: gating reloadConfig on stopUnderWay(), which would abort already-
+// admitted commit reloads and confirmed-commit reverts during the config fence.
+func TestFencedReloadCompletesAfterStopSignalBeforeDrain(t *testing.T) {
+	snap := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snap) })
+
+	const (
+		name = "reload-fenced-completes"
+		root = "reload-fenced-completes-root"
+	)
+
+	var verifyCalls, applyCalls atomic.Int64
+	registerReloadDownPlugin(t, reloadDownPluginOpts{
+		name:             name,
+		configRoots:      []string{root},
+		wantsConfigRoots: []string{root},
+		policy:           rpc.FailureIgnore,
+		onVerify:         func(int64, []sdk.ConfigSection) { verifyCalls.Add(1) },
+		onApply:          func(int64, []sdk.ConfigDiffSection) { applyCalls.Add(1) },
+	})
+
+	runningTree := map[string]any{root: map[string]any{reloadDownKeyMode: "v1"}}
+	fencedTree := map[string]any{root: map[string]any{reloadDownKeyMode: "v2"}}
+	postDrainTree := map[string]any{root: map[string]any{reloadDownKeyMode: "v3"}}
+
+	s, _, reactor := newReloadDownServer(t, runningTree)
+	require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{
+		{Name: name, Internal: true, Encoder: plugin.EncodingJSON},
+	}))
+
+	// Enter the config fence: SignalShutdownRequested ran, BeginDrain has not.
+	s.SignalShutdownRequested()
+	require.True(t, s.stopUnderWay(), "stopUnderWay must be true in the config fence")
+	require.False(t, s.drainBegan.Load(), "BeginDrain must not have run yet")
+	require.NoError(t, s.ctx.Err(), "s.ctx must stay live in the config fence")
+
+	require.NoError(t, s.ReloadConfig(t.Context(), fencedTree),
+		"an admitted reload during the config fence before BeginDrain must complete cleanly")
+	assert.Equal(t, int64(1), verifyCalls.Load(), "fenced reload must run verify")
+	assert.Equal(t, int64(1), applyCalls.Load(), "fenced reload must run apply")
+	assert.Equal(t, fencedTree, reactor.GetConfigTree(), "fenced reload must commit its diff")
+
+	// Once BeginDrain seals post-fence admission, later reloads are refused.
+	s.BeginDrain()
+	err := s.ReloadConfig(t.Context(), postDrainTree)
+	require.ErrorIs(t, err, transaction.ErrShutdown)
+	assert.Equal(t, int64(1), verifyCalls.Load(), "post-drain reload must not run verify")
+	assert.Equal(t, int64(1), applyCalls.Load(), "post-drain reload must not run apply")
+	assert.Equal(t, fencedTree, reactor.GetConfigTree(), "post-drain reload must leave committed tree intact")
+}

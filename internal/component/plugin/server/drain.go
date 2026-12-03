@@ -127,15 +127,19 @@ type DrainRound struct {
 // logs read the same on every stop. A plugin whose process has exited is not
 // in the snapshot.
 //
-// It also ends respawning: from here the stop is terminal, so a plugin that
-// exits during the drain stays down until teardown (ProcessManager.Respawn
-// answers ErrDaemonStopping), rather than coming back and announcing again
-// what its drain made unattractive. It marks the stop as under way
-// (SignalShutdownRequested), so a fatal plugin that exits during the drain is
-// not read as the cause of the stop (stopUnderWay). The hub MUST call it
-// once, on the stop path, before it runs or skips the round.
+// The hub calls BeginDrain once on the stop path, after the config fence
+// (awaitReloadWorker and fenceCommitReloads) and before running or skipping
+// the drain round. Respawn refusal and retirement suppression already began at
+// SignalShutdownRequested (stopUnderWay, covering the config fence as well as
+// the drain and teardown); BeginDrain ensures SignalShutdownRequested has run,
+// seals post-fence reload and startup-phase admission (drainBegan and
+// txLock.closeAdmission, so reloadConfig and runPluginPhaseWithin refuse with
+// transaction.ErrShutdown and start or restart no plugin), and calls
+// ProcessManager.RefuseRespawns as the manager's own terminal stop-drain guard.
 func (s *Server) BeginDrain() *DrainRound {
 	s.SignalShutdownRequested()
+	s.drainBegan.Store(true)
+	_, _ = s.txLock.closeAdmission()
 	if pm := s.procManager.Load(); pm != nil {
 		pm.RefuseRespawns()
 	}

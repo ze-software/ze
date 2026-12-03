@@ -7,6 +7,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -1370,4 +1372,76 @@ func TestDrainedByResolvedAtStartup(t *testing.T) {
 		})
 		require.NoError(t, err)
 	})
+}
+
+// TestPluginPhaseRefusedOnceDrainBegan verifies AC-15 at runPluginPhaseWithin:
+// during the config fence (after SignalShutdownRequested and before
+// BeginDrain), a startup phase still runs so a fenced reload can finish; once
+// BeginDrain has sealed post-fence admission (while s.ctx is still live and
+// s.stopping / s.stopEntered are false), runPluginPhaseWithin returns
+// transaction.ErrShutdown and starts no plugin.
+//
+// VALIDATES: AC-15 -- post-fence drain seal refuses new startup phases before
+// Server.Stop runs, while preserving phases during the config fence.
+// PREVENTS: starting new plugin phases during the stop drain, or aborting a
+// fenced reload's auto-load before BeginDrain.
+func TestPluginPhaseRefusedOnceDrainBegan(t *testing.T) {
+	snap := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snap) })
+
+	const (
+		beforeDrainPlugin = "phase-before-drain"
+		afterDrainPlugin  = "phase-after-drain"
+	)
+
+	var beforeStarts, afterStarts atomic.Int64
+	registerLifecyclePlugin(t, beforeDrainPlugin, nil, func(conn net.Conn) int {
+		beforeStarts.Add(1)
+		p := sdk.NewWithConn(beforeDrainPlugin, conn)
+		if err := p.Run(context.Background(), &sdk.Registration{}); err != nil {
+			return 1
+		}
+		return 0
+	})
+	registerLifecyclePlugin(t, afterDrainPlugin, nil, func(conn net.Conn) int {
+		afterStarts.Add(1)
+		p := sdk.NewWithConn(afterDrainPlugin, conn)
+		if err := p.Run(context.Background(), &sdk.Registration{}); err != nil {
+			return 1
+		}
+		return 0
+	})
+
+	s, spawner := newLifecycleStartupServer(t)
+
+	// Config-fence window: SignalShutdownRequested has run, BeginDrain has not.
+	s.SignalShutdownRequested()
+	require.True(t, s.stopUnderWay())
+	require.False(t, s.drainBegan.Load())
+	require.NoError(t, s.ctx.Err())
+	require.False(t, s.stopping.Load())
+	require.False(t, s.stopEntered.Load())
+
+	require.NoError(t, s.runPluginPhaseWithin(t.Context(), []plugin.PluginConfig{
+		{Name: beforeDrainPlugin, Internal: true, Encoder: plugin.EncodingJSON},
+	}, s.currentConfigureConfig()), "phase during config fence before BeginDrain must still be admitted")
+	assert.Equal(t, int64(1), beforeStarts.Load())
+	require.NotNil(t, spawner.pm)
+	require.NotNil(t, spawner.pm.GetProcess(beforeDrainPlugin))
+
+	// Post-fence drain seal: BeginDrain seals startup-phase admission while
+	// s.ctx is still live and Server.Stop has not entered.
+	s.BeginDrain()
+	require.True(t, s.drainBegan.Load())
+	require.NoError(t, s.ctx.Err(), "s.ctx must stay live during drain")
+	require.False(t, s.stopping.Load(), "s.stopping must stay false during drain")
+	require.False(t, s.stopEntered.Load(), "s.stopEntered must stay false before Server.Stop")
+
+	err := s.runPluginPhaseWithin(t.Context(), []plugin.PluginConfig{
+		{Name: afterDrainPlugin, Internal: true, Encoder: plugin.EncodingJSON},
+	}, s.currentConfigureConfig())
+	require.ErrorIs(t, err, transaction.ErrShutdown)
+	assert.Equal(t, int64(0), afterStarts.Load(), "refused phase after BeginDrain must start no plugin")
+	assert.Nil(t, spawner.pm.GetProcess(afterDrainPlugin), "refused phase must not register a process")
 }

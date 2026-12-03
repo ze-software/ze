@@ -394,6 +394,9 @@ func (s *Server) stopTransaction(grace time.Duration) {
 // s.config.Plugins.
 func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candidateSelection []plugin.PluginConfig, hasSelection bool, inputOperations []transaction.ConfigOperation) (result error) {
 	restore := restoreReloadFrom(ctx)
+	if s.drainBegan.Load() {
+		return transaction.ErrShutdown
+	}
 	// Prevent concurrent reloads via transaction lock.
 	if !s.txLock.tryAcquire() {
 		return s.txLock.admissionError()

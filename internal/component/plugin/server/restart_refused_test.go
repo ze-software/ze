@@ -5,6 +5,7 @@ import (
 	"net"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,6 +16,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -192,4 +194,149 @@ func TestBrokenRestartRefusedKeepsRegistrations(t *testing.T) {
 
 	checkRefusalKeepsAll(process.ErrRespawnLimitExceeded)
 	checkRefusalKeepsAll(process.ErrProcessDisabled)
+}
+
+// TestRestartRefusedOnceStopBegan verifies AC-8 in the config-fence window:
+//  1. A restart whose Respawn had already returned before
+//     SignalShutdownRequested completes its handshake cleanly (AC-8 survivor).
+//  2. Once SignalShutdownRequested has run (with NO BeginDrain and a live
+//     s.ctx), restartPluginReplacement, restartPluginReplacementReenabled, and
+//     failure-policy restart after an unexpected exit are each refused with
+//     transaction.ErrRestartRefused wrapping process.ErrDaemonStopping
+//     ("respawn refused: ze is stopping"), write NO stop record, and start no
+//     replacement.
+//
+// VALIDATES: AC-8 and its survivor -- stopUnderWay refuses new respawns from
+// the stop signal onward without aborting a replacement already spawned.
+// PREVENTS: respawning a plugin during the config fence before BeginDrain runs,
+// or writing a spurious doctor-plugin-stopped record on shutdown refusal.
+func TestRestartRefusedOnceStopBegan(t *testing.T) {
+	snap := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snap) })
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+
+	const name = "restart-stop-began"
+	starts := &atomic.Int64{}
+	gen2InConfigure := make(chan struct{})
+	gen2Proceed := make(chan struct{})
+	crashGen2 := make(chan struct{})
+
+	require.NoError(t, registry.Register(registry.Registration{
+		Name:        name,
+		Description: "AC-8 stop-signal restart refusal test plugin",
+		RunEngine: func(conn net.Conn) int {
+			gen := starts.Add(1)
+			p := sdk.NewWithConn(name, conn)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			if gen == 2 {
+				go crashOnSignal(crashGen2, cancel)
+				p.OnConfigure(func([]sdk.ConfigSection) error {
+					close(gen2InConfigure)
+					select {
+					case <-gen2Proceed:
+						return nil
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				})
+			}
+			if err := p.Run(ctx, &sdk.Registration{FailurePolicy: sdk.FailureRestart}); err != nil {
+				return 1
+			}
+			return 0
+		},
+		CLIHandler: func([]string) int { return 0 },
+	}))
+
+	s, _ := newLifecycleStartupServer(t)
+	require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{
+		{Name: name, Internal: true, Encoder: plugin.EncodingJSON},
+	}))
+	pm := s.procManager.Load()
+	require.NotNil(t, pm)
+	require.Equal(t, int64(1), starts.Load())
+
+	// AC-8 survivor: start a restart before SignalShutdownRequested; once
+	// Respawn has returned and generation 2 is inside Stage 2 Configure,
+	// signal shutdown (without calling BeginDrain) and let generation 2 finish.
+	restartErrCh := make(chan error, 1)
+	go func() {
+		restartErrCh <- s.restartPlugin(name)
+	}()
+
+	select {
+	case <-gen2InConfigure:
+	case <-time.After(failureWait):
+		t.Fatal("generation 2 never reached Stage 2 Configure before stop signal")
+	}
+
+	s.SignalShutdownRequested()
+	require.True(t, s.stopUnderWay(), "stopUnderWay must be true after SignalShutdownRequested")
+	require.False(t, s.drainBegan.Load(), "BeginDrain must not have run in the config-fence window")
+	require.NoError(t, s.ctx.Err(), "server context must still be live in the config-fence window")
+	require.False(t, s.stopping.Load(), "full teardown must not have begun")
+
+	close(gen2Proceed)
+	select {
+	case err := <-restartErrCh:
+		require.NoError(t, err, "AC-8 survivor: a restart whose Respawn returned before the stop signal must complete its handshake")
+	case <-time.After(failureWait):
+		t.Fatal("in-flight restart did not complete after releasing Stage 2 Configure")
+	}
+
+	gen2 := pm.GetProcess(name)
+	require.NotNil(t, gen2)
+	assert.Equal(t, plugin.StageRunning, gen2.Stage())
+	assert.Equal(t, int64(2), starts.Load())
+	_, down := pm.Stopped(name)
+	assert.False(t, down, "completed survivor restart must leave no stop record")
+
+	// AC-8 refusal: both normal and reenabled restarts are refused at
+	// restartPluginProcess with ErrRestartRefused + ErrDaemonStopping, start no
+	// replacement, and write no stop record.
+	for _, tc := range []struct {
+		label string
+		call  func() (*process.Process, error)
+	}{
+		{
+			label: "restartPluginReplacement",
+			call:  func() (*process.Process, error) { return s.restartPluginReplacement(name) },
+		},
+		{
+			label: "restartPluginReplacementReenabled",
+			call:  func() (*process.Process, error) { return s.restartPluginReplacementReenabled(name) },
+		},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			proc, err := tc.call()
+			require.Error(t, err)
+			assert.Nil(t, proc, "pre-spawn stop refusal must return no replacement process")
+			assert.ErrorIs(t, err, transaction.ErrRestartRefused)
+			assert.ErrorIs(t, err, process.ErrDaemonStopping)
+			assert.Contains(t, err.Error(), process.ErrDaemonStopping.Error())
+			assert.Same(t, gen2, pm.GetProcess(name), "refused restart must leave current process in slot")
+			assert.Equal(t, int64(2), starts.Load(), "refused restart must spawn no replacement")
+			_, stopped := pm.Stopped(name)
+			assert.False(t, stopped, "refused restart during stop must write no stop record")
+		})
+	}
+
+	// AC-8 crash-triggered exit during the config fence: generation 2 exits
+	// while stopUnderWay is true (no BeginDrain, live s.ctx). Crash report is
+	// raised, respawn is refused without writing a stop record, and no
+	// generation 3 starts.
+	close(crashGen2)
+	require.Eventually(t, func() bool { return crashReported(name) }, failureWait, 10*time.Millisecond,
+		"crash report must still be raised when a restart plugin exits after stop began")
+	assert.Never(t, func() bool {
+		return starts.Load() != 2 || pm.GetProcess(name) != gen2
+	}, failureSettle, 50*time.Millisecond, "AC-8: no replacement may spawn and slot must stay intact after stop began")
+
+	_, stopped := pm.Stopped(name)
+	assert.False(t, stopped, "AC-8: crash-triggered respawn refusal during stop must write no stop record")
+	assert.Nil(t, s.StopFailure(), "AC-8: clean stop must retain no stop failure")
 }
