@@ -63,6 +63,7 @@ const scanFloor = 500
 // carries its own entry, and doctor stopped resolving. Both are gone. The gate
 // asks for the entry back, with a fresh reason, the day the call returns.
 var allowlist = map[string]string{
+	"internal/test/fixture/fib_link_flap_linux.go":                       "compiled FIB link-flap fixture toggling the literal zefibflap dummy link its .ci declares with netns-link inside the test's own namespace; the name is fixture topology, and the fixture process has no Ze interface backend or logical selector.",
 	"internal/test/fixture/iface_mirror_fixture_linux.go":                "compiled mirror fixtures querying literal veth and dummy devices they create, plus the expected VLAN the daemon creates on the selected capture device, to inspect traffic-control target ifindexes and clean up; these are independent kernel-topology observations, never operator logical selectors.",
 	"internal/le/interoplab/ipsec/peerform/probe_linux.go":               "standalone ipsec-peerform helper in the strongSwan lab peer; probe receives the harness's kernel eth0 name, reads its ifindex for AF_PACKET and binds the echo socket to the same device. No Ze interface backend or logical-interface configuration is loaded.",
 	"internal/component/ike/dataplane/espform_tun_linux.go":              "configure reads back the literal ze-espform TUN device it just created with TUNSETIFF, to address it and set its MTU; this is an owned kernel device, not an operator's logical interface selector.",

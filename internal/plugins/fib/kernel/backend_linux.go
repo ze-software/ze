@@ -285,9 +285,13 @@ func (n *netlinkBackend) listZeRoutes() ([]installedRoute, error) {
 		if table&mplsContextMask == mplsContextMark {
 			continue
 		}
+		liveHops, degraded := listedNextHops(&routes[i])
 		ir := installedRoute{
-			prefix: routes[i].Dst.String(), table: forwardingTable(table),
-			metric: uint32(routes[i].Priority), //nolint:gosec // netlink decodes RTA_PRIORITY from a uint32.
+			prefix:   routes[i].Dst.String(),
+			table:    forwardingTable(table),
+			metric:   uint32(routes[i].Priority), //nolint:gosec // netlink decodes RTA_PRIORITY from a uint32.
+			nextHops: liveHops,
+			degraded: degraded,
 		}
 		if routes[i].Gw != nil {
 			ir.nextHop = routes[i].Gw.String()
@@ -295,6 +299,30 @@ func (n *netlinkBackend) listZeRoutes() ([]installedRoute, error) {
 		result = append(result, ir)
 	}
 	return result, nil
+}
+
+// listedNextHops counts the live next hops carried by one listed kernel route
+// and reports whether the kernel marked any next hop dead (RTNH_F_DEAD).
+func listedNextHops(route *netlink.Route) (int, bool) {
+	if len(route.MultiPath) > 0 {
+		live := 0
+		degraded := false
+		for _, hop := range route.MultiPath {
+			if hop == nil {
+				continue
+			}
+			if hop.Flags&unix.RTNH_F_DEAD != 0 {
+				degraded = true
+				continue
+			}
+			live++
+		}
+		return live, degraded
+	}
+	if route.Flags&unix.RTNH_F_DEAD != 0 {
+		return 0, true
+	}
+	return 1, false
 }
 
 // close removes private routes/selectors even when ordinary routes survive

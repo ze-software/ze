@@ -20,6 +20,10 @@ import (
 	fibevents "github.com/ze-software/ze/internal/plugins/fib/kernel/events"
 )
 
+// rtprotKernel is Linux's RTPROT_KERNEL (connected/subnet routes installed by
+// the kernel when an interface comes up or acquires an address).
+const rtprotKernel = 2
+
 // externalChangeEvent is the JSON payload for (fib, external-change).
 type externalChangeEvent struct {
 	Prefix           string `json:"prefix"`
@@ -37,6 +41,14 @@ func (f *fibKernel) handleExternalChange(ev routewatch.RouteEvent) {
 	if rtproto.IsZe(ev.Protocol) {
 		if ev.Protocol != rtproto.FIBKernel || ev.Action != routewatch.ActionRemove {
 			return
+		}
+	}
+	// When an interface comes back up, Linux re-adds its kernel connected route
+	// (RTPROT_KERNEL). Wake recovery promptly even if the interface plugin is
+	// not loaded.
+	if ev.Action == routewatch.ActionAdd {
+		if ev.Protocol == rtprotKernel {
+			f.wakeRecovery()
 		}
 	}
 	prefix := ev.Prefix.String()
@@ -73,6 +85,7 @@ func (f *fibKernel) handleExternalChange(ev routewatch.RouteEvent) {
 	reassertErr := f.replaceChange(&change, prefix, f.asRichBackend())
 	if reassertErr == nil {
 		f.forgetSupersededTableLocked(prefix, change.TableID)
+		f.markForwardingMutatedLocked(prefix)
 	}
 	if partial, ok := errors.AsType[*supersededDeleteError](reassertErr); ok {
 		f.recordSupersededTableLocked(prefix, partial.table, partial.count)

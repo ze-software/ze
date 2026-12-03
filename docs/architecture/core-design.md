@@ -3555,11 +3555,15 @@ Route writes and ownership changes hold the same lock as recovery, so a queued
 notification sees completed withdrawals and priority migrations. The monitor
 therefore leaves withdrawn routes and superseded priorities retired.
 
-Linux can flush IPv4 routes on link-down without announcing each deletion.
-Every 30 seconds, `fib-kernel` checks for missing routes from its current
-forwarding state. It uses exclusive adds with the saved next hops and route
-attributes. It leaves routes already present alone and retries on the next
-pass if a next hop is still unreachable.
+Linux can flush IPv4 routes on link-down without announcing each deletion, and
+can drop one next hop of a multi-interface ECMP group while keeping the others.
+`fib-kernel` wakes route recovery after a short debounce whenever an interface
+comes back up (`interface:up`) or the kernel restores a connected route
+(`RTPROT_KERNEL`), and runs a 30-second periodic pass as a fallback. Each pass
+dumps Ze's kernel routes once, skips prefixes mutated after the dump began,
+restores missing slots with exclusive adds, repairs degraded ECMP groups with
+ownership-checked replaces, retries pending changes whose backoff budget ran out
+while the link was down, and records recovery logs, metrics, and warnings.
 <!-- source: internal/plugins/fib/kernel/route_recovery.go -- recoverMissingRoutes -->
 
 A withdraw the kernel answers with ESRCH is complete, not a `fib-sync-failure`:

@@ -6,6 +6,7 @@
 // Detail: monitor_linux.go -- Linux netlink route monitor
 // Detail: monitor_other.go -- noop monitor for non-Linux
 // Detail: pending_retry.go -- bounded backoff retry for pending FIB installs
+// Detail: route_recovery.go -- link-up and periodic kernel route recovery
 //
 // fib-kernel subscribes to (sysrib, best-change) on the EventBus and
 // programs OS routes via netlink (Linux) or route socket (Darwin). Uses a
@@ -33,6 +34,7 @@ import (
 	sysctlevents "github.com/ze-software/ze/internal/component/sysctl/events"
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
 	"github.com/ze-software/ze/internal/core/metrics"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/replay"
@@ -61,6 +63,8 @@ const (
 	labelOperation = "operation"
 	keyOperation   = "operation"
 	keyPrefix      = "prefix"
+	opAdd          = "add"
+	opReplace      = "replace"
 )
 
 // fibMetricsPtr stores fib-kernel metrics, set by SetMetricsRegistry.
@@ -157,12 +161,16 @@ type routeBackend interface {
 
 // installedRoute represents a route installed in the OS kernel. table is the
 // routing table in the form a change's TableID carries it: 0 for the main
-// table (forwardingTable), any other ID as itself.
+// table (forwardingTable), any other ID as itself. nextHops holds the live
+// next-hop count of this listed entry (0 defaults to 1 for synthetic mocks),
+// and degraded reports whether the kernel marked any next hop RTNH_F_DEAD.
 type installedRoute struct {
-	prefix  string
-	nextHop string
-	table   uint32
-	metric  uint32
+	prefix   string
+	nextHop  string
+	table    uint32
+	metric   uint32
+	nextHops int
+	degraded bool
 }
 
 // incomingBatch aliases the (system-rib, best-change) payload type.
@@ -201,6 +209,10 @@ type fibKernel struct {
 	installed map[string]string // prefix -> next-hop
 	// forwarding owns the complete last successful FIB description for reassertion.
 	forwarding map[string]incomingChange
+	// routeEpoch advances on each forwarding mutation or monitor reassertion so
+	// recoverMissingRoutes skips entries written after its kernel dump began.
+	routeEpoch      uint64
+	forwardingEpoch map[string]uint64
 	// retained records startup ownership without marking a stale route refreshed.
 	// Replay can replace these entries; untouched ones still reach sweepStale.
 	retained map[string]bool
@@ -237,6 +249,7 @@ type fibKernel struct {
 	retryMaxDelay    time.Duration
 	retryMaxAttempts int
 	retryWake        chan struct{}
+	recoveryWake     chan struct{}
 	// labelReplayToken is the targeted (mpls-fib, replay-request) token this
 	// writer draws on creation; a replay batch carrying another token belongs
 	// to another writer. Set in newFIBKernel, then read only.
@@ -258,6 +271,7 @@ func newFIBKernel(backend routeBackend) *fibKernel {
 	return &fibKernel{
 		installed:        make(map[string]string),
 		forwarding:       make(map[string]incomingChange),
+		forwardingEpoch:  make(map[string]uint64),
 		retained:         make(map[string]bool),
 		staleTables:      make(map[string][]uint32),
 		supersededTables: make(map[string][]uint32),
@@ -270,6 +284,7 @@ func newFIBKernel(backend routeBackend) *fibKernel {
 		retryMaxDelay:    defaultRetryMaxDelay,
 		retryMaxAttempts: defaultRetryMaxAttempts,
 		retryWake:        make(chan struct{}, 1),
+		recoveryWake:     make(chan struct{}, 1),
 		labelReplayToken: mplsfibevents.NewReplayToken(),
 		backend:          backend,
 	}
@@ -538,6 +553,14 @@ func (f *fibKernel) raiseSyncFailure(op, pfx, msg string) {
 		map[string]any{keyOperation: op, keyPrefix: pfx})
 }
 
+// markForwardingMutatedLocked advances the forwarding epoch for pfx so an
+// in-flight kernel dump skips entries modified after the dump started. Caller
+// MUST hold f.mu.
+func (f *fibKernel) markForwardingMutatedLocked(pfx string) {
+	f.routeEpoch++
+	f.forwardingEpoch[pfx] = f.routeEpoch
+}
+
 // recordInstalledLocked updates fibKernel's ownership state and gauges after a
 // route has been installed in the kernel. countOperation is true only when the
 // install or replace completed without a partial-apply error. Caller MUST hold
@@ -545,6 +568,7 @@ func (f *fibKernel) raiseSyncFailure(op, pfx, msg string) {
 func (f *fibKernel) recordInstalledLocked(pfx string, c *incomingChange, isReplace, countOperation bool) {
 	f.installed[pfx] = c.NextHop.String()
 	f.forwarding[pfx] = cloneForwardingChange(c)
+	f.markForwardingMutatedLocked(pfx)
 	f.forgetStaleTableLocked(pfx, c.TableID)
 	delete(f.retained, pfx)
 	f.trackBackupLocked(pfx, c)
@@ -593,9 +617,9 @@ func (f *fibKernel) cleanupAfterInstallLocked(pfx string, currentTable uint32, m
 // ordering across table moves and preserves ownership on partial apply
 // (*supersededDeleteError). Caller MUST hold f.mu.
 func (f *fibKernel) programRouteLocked(c *incomingChange, pfx string, replayID uint64, isReplace bool, rb richRouteBackend) (string, error) {
-	op := "add"
+	op := opAdd
 	if isReplace {
-		op = "replace"
+		op = opReplace
 	}
 	prevFwd, hadPrevFwd := f.forwarding[pfx]
 	_, wasInstalled := f.installed[pfx]
@@ -694,6 +718,7 @@ func (f *fibKernel) processEvent(batch *incomingBatch) {
 				if previous, known := f.forwarding[pfx]; known {
 					previous.Action = c.Action
 					f.forwarding[pfx] = previous
+					f.markForwardingMutatedLocked(pfx)
 				}
 				logger().Error("fib-kernel: del route failed", "prefix", c.Prefix, "error", err, "code", reportCodeFIBSyncFailure)
 				if m := fibMetricsPtr.Load(); m != nil {
@@ -704,6 +729,7 @@ func (f *fibKernel) processEvent(batch *incomingBatch) {
 			}
 			delete(f.installed, pfx)
 			delete(f.forwarding, pfx)
+			delete(f.forwardingEpoch, pfx)
 			delete(f.retained, pfx)
 			delete(f.pending, pfx)
 			delete(f.backups, pfx)
@@ -827,6 +853,7 @@ func (f *fibKernel) flushRoutes() {
 
 	f.installed = make(map[string]string)
 	clear(f.forwarding)
+	clear(f.forwardingEpoch)
 	clear(f.retained)
 	clear(f.staleTables)
 	clear(f.supersededTables)
@@ -1127,6 +1154,7 @@ func (f *fibKernel) sweepStale(stale map[string]string) {
 		// stays retained, so the stop flush owns it and tries again.
 		delete(f.installed, prefix)
 		delete(f.forwarding, prefix)
+		delete(f.forwardingEpoch, prefix)
 		delete(f.backups, prefix)
 		if err != nil {
 			f.retained[prefix] = true
@@ -1201,6 +1229,13 @@ func (f *fibKernel) run(ctx context.Context, flushOnStop bool, ready chan<- erro
 		f.emitLabelReplayRequest(eb)
 	})
 	defer unsubWriterStopped()
+
+	// Link-up events wake route recovery promptly instead of waiting for the
+	// periodic fallback pass when an interface returns after a flap.
+	unsubIfaceUp := eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventUp, func(_ any) {
+		f.wakeRecovery()
+	})
+	defer unsubIfaceUp()
 	ready <- nil
 
 	// Request full-table replay from sysrib so we populate even if sysrib

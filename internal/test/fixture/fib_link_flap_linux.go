@@ -19,12 +19,13 @@ import (
 
 func fibLinkFlap(ctx context.Context, plugin *sdk.Plugin) error {
 	const (
-		device  = "zefibflap"
-		oneHop  = "198.18.1.0/26"
-		twoHops = "203.0.113.80/32"
-		first   = "192.0.2.11"
-		second  = "192.0.2.12"
-		metric  = 7
+		device   = "zefibflap"
+		oneHop   = "198.18.1.0/26"
+		plainHop = "198.18.2.0/26"
+		twoHops  = "203.0.113.80/32"
+		first    = "192.0.2.11"
+		second   = "192.0.2.12"
+		metric   = 7
 	)
 	link, err := netlink.LinkByName(device)
 	if err != nil {
@@ -32,6 +33,7 @@ func fibLinkFlap(ctx context.Context, plugin *sdk.Plugin) error {
 	}
 	if err := sysribInstall(ctx, plugin,
 		rpc.RouteInstallEntry{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: oneHop, NextHop: first, Interface: device, OnLink: true, Metric: metric},
+		rpc.RouteInstallEntry{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: plainHop, NextHop: first},
 		rpc.RouteInstallEntry{Protocol: protocolStatic, AFI: 1, SAFI: 1, Prefix: twoHops, NextHop: first, Interface: device, OnLink: true, Metric: metric,
 			ECMP: []rpc.RouteNextHop{{NextHop: second, Interface: device, OnLink: true}}},
 	); err != nil {
@@ -43,21 +45,25 @@ func fibLinkFlap(ctx context.Context, plugin *sdk.Plugin) error {
 		if err != nil {
 			return err
 		}
-		var single, multipath []string
+		var single, plain, multipath []string
 		for i := range routes {
 			route := &routes[i]
 			if route.Dst == nil {
 				continue
 			}
-			if route.Priority != metric {
-				continue
-			}
 			switch route.Dst.String() {
 			case oneHop:
-				if route.LinkIndex == link.Attrs().Index {
+				if route.Priority == metric && route.LinkIndex == link.Attrs().Index {
 					single = append(single, route.Gw.String())
 				}
+			case plainHop:
+				if route.Priority == 0 && route.LinkIndex == link.Attrs().Index {
+					plain = append(plain, route.Gw.String())
+				}
 			case twoHops:
+				if route.Priority != metric {
+					continue
+				}
 				for _, hop := range route.MultiPath {
 					if hop.LinkIndex != link.Attrs().Index {
 						return fmt.Errorf("ECMP next hop %s uses link index %d, want %d", hop.Gw, hop.LinkIndex, link.Attrs().Index)
@@ -70,6 +76,9 @@ func fibLinkFlap(ctx context.Context, plugin *sdk.Plugin) error {
 		if !slices.Equal(single, []string{first}) {
 			return fmt.Errorf("kernel route %s on %s has next hops %v, want %s", oneHop, device, single, first)
 		}
+		if !slices.Equal(plain, []string{first}) {
+			return fmt.Errorf("kernel route %s on %s has next hops %v, want %s", plainHop, device, plain, first)
+		}
 		if !slices.Equal(multipath, []string{first, second}) {
 			return fmt.Errorf("kernel route %s on %s has next hops %v, want %s and %s", twoHops, device, multipath, first, second)
 		}
@@ -81,7 +90,7 @@ func fibLinkFlap(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := netlink.LinkSetDown(link); err != nil {
 		return err
 	}
-	for _, prefix := range []string{oneHop, twoHops} {
+	for _, prefix := range []string{oneHop, plainHop, twoHops} {
 		if err := importKernel(ctx, prefix, 0); err != nil {
 			return fmt.Errorf("link-down did not flush %s: %w", prefix, err)
 		}

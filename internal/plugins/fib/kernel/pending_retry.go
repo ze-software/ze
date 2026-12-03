@@ -54,6 +54,19 @@ func (f *fibKernel) wakeRetryLoop() {
 	}
 }
 
+func (f *fibKernel) wakeRecovery() {
+	if f.stopped.Load() {
+		return
+	}
+	if f.recoveryWake == nil {
+		return
+	}
+	select {
+	case f.recoveryWake <- struct{}{}:
+	default:
+	}
+}
+
 // retryBackoff doubles retryBaseDelay for each failed retry attempt up to
 // retryMaxDelay without overflowing time.Duration.
 func (f *fibKernel) retryBackoff(attempts int) time.Duration {
@@ -98,7 +111,9 @@ func (f *fibKernel) nextPendingRetry() (time.Time, bool) {
 
 // runRetryLoop retries failed FIB installs and checks for silent kernel route
 // loss on the caller's goroutine until ctx is canceled. Its reusable retry
-// timer is armed to the earliest eligible entry's nextRetry.
+// timer is armed to the earliest eligible entry's nextRetry, link-up signals
+// coalesce through a short debounce timer, and a periodic ticker runs as a
+// fallback.
 func (f *fibKernel) runRetryLoop(ctx context.Context) {
 	recovery := time.NewTicker(routeRecoveryInterval)
 	defer recovery.Stop()
@@ -108,6 +123,14 @@ func (f *fibKernel) runRetryLoop(ctx context.Context) {
 	defer func() {
 		if timer != nil {
 			timer.Stop()
+		}
+	}()
+
+	var debounce *time.Timer
+	var debounceC <-chan time.Time
+	defer func() {
+		if debounce != nil {
+			debounce.Stop()
 		}
 	}()
 
@@ -136,7 +159,24 @@ func (f *fibKernel) runRetryLoop(ctx context.Context) {
 		case <-f.retryWake:
 		case <-timerC:
 			f.retryDuePending(time.Now())
+		case <-f.recoveryWake:
+			if debounceC == nil {
+				if debounce == nil {
+					debounce = time.NewTimer(routeRecoveryDebounce)
+				} else {
+					debounce.Reset(routeRecoveryDebounce)
+				}
+				debounceC = debounce.C
+			}
+		case <-debounceC:
+			debounceC = nil
+			f.recoverMissingRoutes(ctx)
+			recovery.Reset(routeRecoveryInterval)
 		case <-recovery.C:
+			if debounce != nil {
+				debounce.Stop()
+				debounceC = nil
+			}
 			f.recoverMissingRoutes(ctx)
 		}
 	}
