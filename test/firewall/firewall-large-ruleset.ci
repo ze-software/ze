@@ -1,0 +1,52 @@
+# VALIDATES: Ze starts with the 600- and 1,200-term rulesets from issue #48,
+# and the kernel holds every TCP destination-port rule in order.
+# A mocked netlink socket cannot reproduce Linux's batch socket pressure.
+option=needs-linux:caps=net-admin
+
+tmpfs=generate.sh:terminator=END_GENERATE
+set -eu
+awk -v terms="$1" 'BEGIN {
+    print "firewall { table scale { family inet; chain input {"
+    print "type filter; hook input; priority 0; policy accept;"
+    for (i = 1; i <= terms; i++) {
+        printf "term t%d { from { protocol tcp; destination-port %d; } then { accept; } }\n", i, 1000 + i
+    }
+    print "} } }"
+}' > "scale-$1.conf"
+END_GENERATE
+
+tmpfs=check.sh:terminator=END_CHECK
+set -eu
+rules=$(nft list chain inet ze_scale input)
+printf '%s\n' "$rules" | awk -v terms="$1" '
+    NR <= 8 { sample = sample $0 "\n" }
+    $NF == "accept" {
+        for (i = 2; i < NF; i++) {
+            if ($i != "dport") continue
+            if ($(i - 1) == "tcp" || ($(i - 1) == "th" && /meta l4proto tcp/)) {
+                count++
+                if ($(i + 1) != 1000 + count) invalid = 1
+            }
+        }
+    }
+    END {
+        if (invalid || count != terms) {
+            printf "Expected %d ordered rules, saw %d\n%s", terms, count, sample
+            exit 1
+        }
+        printf "Kernel holds all %d rules in order\n", count
+    }
+'
+END_CHECK
+
+cmd=foreground:seq=1:exec=sh generate.sh 600:exit=0
+cmd=background:seq=2:exec=ze start scale-600.conf:name=medium:ready=Ze running.
+cmd=foreground:seq=3:exec=sh check.sh 600:exit=0
+expect=stdout:contains=Kernel holds all 600 rules in order
+cmd=stop:seq=4:name=medium:signal=term
+
+cmd=foreground:seq=5:exec=sh generate.sh 1200:exit=0
+cmd=background:seq=6:exec=ze start scale-1200.conf:name=large:ready=Ze running.
+cmd=foreground:seq=7:exec=sh check.sh 1200:exit=0
+expect=stdout:contains=Kernel holds all 1200 rules in order
+cmd=stop:seq=8:name=large:signal=term

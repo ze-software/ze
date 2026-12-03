@@ -1,5 +1,6 @@
 // Design: docs/architecture/core-design.md -- nftables backend Linux implementation
 // Related: backend_linux.go -- newBackend, which installs this deadline on every dial
+// Upstream: https://github.com/google/nftables v0.3.0 and https://github.com/mdlayher/netlink v1.11.2.
 
 //go:build linux
 
@@ -35,6 +36,13 @@ const (
 	// constant, so raising one here alone would silently push every
 	// max-deadline timeout into +Inf (firewall.MaxBackendDeadline).
 	maxNetlinkTimeout = firewall.MaxBackendDeadline
+
+	// Flush sends the whole transaction in one datagram. Linux then queues
+	// per-operation ACKs and rule echoes before Flush can drain the socket.
+	// The receive budget is larger because Linux accounts for each reply's
+	// packet overhead. These limits apply only to transient writer sockets.
+	netlinkBatchSendBytes    = 4 << 20
+	netlinkBatchReceiveBytes = 8 << 20
 )
 
 var _ = env.MustRegister(env.EnvEntry{
@@ -72,6 +80,18 @@ func netlinkDeadlineOption(d time.Duration) nftables.SockOption {
 	return func(c *netlink.Conn) error {
 		return c.SetDeadline(time.Now().Add(d))
 	}
+}
+
+func netlinkBatchBuffers(c *netlink.Conn) error {
+	// The setters try the privileged Linux options first and fall back to
+	// the regular socket options, which are capped by the host's sysctls.
+	if err := c.SetWriteBuffer(netlinkBatchSendBytes); err != nil {
+		return errors.Join(err, c.Close())
+	}
+	if err := c.SetReadBuffer(netlinkBatchReceiveBytes); err != nil {
+		return errors.Join(err, c.Close())
+	}
+	return nil
 }
 
 // asKernelTimeout tags a deadline-exceeded netlink error as

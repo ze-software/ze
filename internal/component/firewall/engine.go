@@ -98,7 +98,7 @@ func (c *firewallConfig) desiredTables() []Table {
 }
 
 // registerConfigTables registers both of the engine's table owners for cfg
-// and reconciles. A failure while helpers are listed names the helper fixes.
+// and reconciles. A possible helper refusal names the helper fixes.
 func registerConfigTables(cfg *firewallConfig) error {
 	if err := RegisterTables("firewall", cfg.Tables); err != nil {
 		return err

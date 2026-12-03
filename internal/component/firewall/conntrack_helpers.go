@@ -7,10 +7,12 @@ package firewall
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/ze-software/ze/internal/component/config/system"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -139,11 +141,14 @@ func addConntrackHelper(t *Table, helper *system.ConntrackHelper) {
 }
 
 // conntrackHelperApplyError explains a reconcile that failed while helpers
-// were listed. The kernel refuses a ct helper object whose helper it does not
-// provide, and the reconcile cannot tell which owner's table it refused, so
-// the message names that cause as a possibility and gives both fixes.
+// were listed. A missing helper is one possible cause of a kernel refusal.
 func conntrackHelperApplyError(modules []string, err error) error {
 	if len(modules) == 0 {
+		return err
+	}
+	// Buffer errors and a missing reply give no evidence about helper support.
+	switch {
+	case errors.Is(err, syscall.ENOBUFS), errors.Is(err, syscall.EMSGSIZE), errors.Is(err, ErrKernelTimeout):
 		return err
 	}
 	var b textbuf.Buffer

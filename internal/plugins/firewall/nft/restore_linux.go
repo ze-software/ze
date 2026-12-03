@@ -150,7 +150,7 @@ func buildNftRestoreBatch(deletes []*nftables.Table, desired []firewall.Table, i
 	var deadline time.Time
 	conn, err := nftables.New(nftables.WithSockOptions(func(c *netlink.Conn) error {
 		return c.SetDeadline(deadline)
-	}))
+	}, netlinkBatchBuffers))
 	if err != nil {
 		return nftRestoreBatch{}, err
 	}

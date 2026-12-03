@@ -4,8 +4,10 @@ package firewall
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -217,6 +219,30 @@ func TestHelperApplyFailureNamesTheFix(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q lacks %q", err, want)
 		}
+	}
+}
+
+// VALIDATES: a failed netlink exchange preserves its cause and gives no
+// conntrack module instructions even when the config lists helpers.
+func TestHelperApplyTransportFailureOmitsModuleHint(t *testing.T) {
+	for _, cause := range []error{syscall.ENOBUFS, syscall.EMSGSIZE, ErrKernelTimeout} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			b, _ := helperBackend(t, "helper-transport-failure")
+			b.applyErr = fmt.Errorf("firewallnft: flush: %w", cause)
+			cfg, err := parseConfigSections([]sdk.ConfigSection{
+				conntrackSection(`{"system":{"conntrack":{"module":["ftp"]}}}`),
+			}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = registerConfigTables(cfg)
+			if !errors.Is(err, cause) {
+				t.Fatalf("error %v does not wrap %v", err, cause)
+			}
+			if strings.Contains(err.Error(), "modprobe") || strings.Contains(err.Error(), "delete system conntrack") {
+				t.Fatalf("transport failure suggests changing conntrack helpers: %v", err)
+			}
+		})
 	}
 }
 

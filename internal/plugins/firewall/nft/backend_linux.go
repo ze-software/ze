@@ -1,19 +1,24 @@
 // Design: docs/architecture/core-design.md -- nftables backend Linux implementation
 // Related: readback_linux.go -- ListTables' kernel read-back path
 // Related: lower_linux.go -- forward lowering helpers
+// Upstream: https://github.com/google/nftables v0.3.0 and https://github.com/mdlayher/netlink v1.11.2.
 
 //go:build linux
 
 package firewallnft
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/google/nftables"
 	"github.com/google/nftables/expr"
+	"github.com/mdlayher/netlink"
+	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/firewall"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // zeTablePrefix is the ownership prefix for ze-managed tables in the kernel.
@@ -39,7 +44,10 @@ func newBackend() (firewall.Backend, error) {
 	if err != nil {
 		return nil, fmt.Errorf("firewallnft: open netlink socket: %w", err)
 	}
-	return &backend{conn: conn, newBatchConn: newConn, applied: make(map[string]struct{})}, nil
+	newBatchConn := func() (*nftables.Conn, error) {
+		return nftables.New(withNetlinkDeadline(netlinkTimeout()), nftables.WithSockOptions(netlinkBatchBuffers))
+	}
+	return &backend{conn: conn, newBatchConn: newBatchConn, applied: make(map[string]struct{})}, nil
 }
 
 // Apply receives the full desired state and reconciles against the kernel.
@@ -112,10 +120,24 @@ func (b *backend) Apply(desired []firewall.Table) error {
 
 	// Commit all changes atomically.
 	if err := batch.conn.Flush(); err != nil {
-		return fmt.Errorf("firewallnft: flush: %w", asKernelTimeout(err))
+		return nftApplyBatchError(err)
 	}
 	b.applied = desiredNames
 	return nil
+}
+
+func nftApplyBatchError(err error) error {
+	if errors.Is(err, unix.ENOBUFS) {
+		// A receive syscall failure has no sequence number. A kernel error
+		// reply can carry the same errno with the rejected request's sequence.
+		if op, ok := errors.AsType[*netlink.OpError](err); ok && op.Op == "receive" && op.Sequence == 0 {
+			return opererr.Wrap(err, "Ze could not confirm the firewall update.",
+				"The netlink receive buffer overflowed. The new rules may already be active. "+
+					"Check the active rules before you retry",
+				"sudo nft list ruleset")
+		}
+	}
+	return fmt.Errorf("firewallnft: flush: %w", asKernelTimeout(err))
 }
 
 // isLegacyTable reports whether a kernel table is one an earlier ze build wrote
