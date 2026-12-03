@@ -5,575 +5,573 @@
 | Status | design |
 | Priority | P0 |
 | Subsystem | mgmt-security |
-| Release reason | Private CA identity storage must not depend on the process working directory. |
+| Release reason | A source change or recovery must preserve the trust anchor already distributed to plugins and managed clients. |
 | Scope | config |
 | Depends | - |
-| Phase | startup and storage research recorded, CA trust policy during downgrade recovery open |
+| Phase | revised design, native judge record and owner approval pending |
 | Handoff | - |
 | Updated | 2026-12-03 |
 
-Recovery after compaction: `.claude/rules/post-compaction.md`.
-
-The September design below records the original proposal. See [Disposition](#disposition)
-for the current behavior and the scope that still needs design.
-
 ## Task
 
-The daemon's certificate authority root private key is written to a path that
-depends on the process working directory.
+Let the operator choose the daemon's local certificate authority (CA) in
+`pki local-ca`, using either a private absolute directory or an inline PEM
+bundle. With the block absent, use the authority in the already opened ZeFS
+live tree. A genuinely storeless stdin start with the block absent retains
+its process-lifetime CA.
 
-`LoadOrGenerateRootFor` (`internal/component/pki/ca.go`) passes the two
-registered ZeFS key names, `meta/ca/cert` and `meta/ca/key`, straight to
-`store.WriteFile`. Those names are RELATIVE keys. `filesystemStorage.WriteFile`
-(`internal/component/config/storage/storage.go`) hands the name verbatim to
-`atomicWriteFile`, which calls `os.MkdirAll` on its directory part. The package
-doc of `storage` states the contract this breaks: "All callers use absolute
-filesystem paths as names". So on a filesystem-backed store the root private key
-lands in `<cwd>/meta/ca/key`.
-
-That store is reachable in production. `resolve.Storage`
-(`internal/core/resolve/resolve.go`) returns a filesystem store when
-`ze.storage.blob` is `false`, when `paths.DefaultConfigDir()` is empty, and when
-the blob cannot be opened. `ze start <config-file>` replaces the blob store with
-a filesystem store when the blob does not hold the named config
-(`cmd/ze/ze_core_start.go`). The consequence is worse than an odd file location:
-the daemon's IDENTITY follows its working directory, so the same daemon started
-from two directories presents two different certificate authorities, and every
-client that trusted the first one is refused by the second.
-
-`TestAPIBootWarnsExactlyWhenNoUsersAndNoToken`
-(`cmd/ze/hub/main_servers_test.go`) recreates both files under `cmd/ze/hub/` on
-its own. `plan/journal/test-artifacts-land-in-the-repository-root.md` carries
-the 2026-09-03 row for that artifact, records the `.gitignore` that hides it,
-and names the producer as unfixed.
-
-The goal is the owner's decision of 2026-09-03, whose config shape he settled on
-2026-09-04: the operator chooses where the root lives, and says which choice he
-made. A `local-ca` block carries three leaves. `type` names the arm, `location`
-carries a filesystem directory, and `blob` carries the root material itself. Ze
-uses the store it already resolves when the operator writes no block. The
-working directory is never one of those locations, and a root already sitting in
-one stops the daemon rather than being read or replaced.
+Select one authority for the process. External plugins must receive its public
+certificate before their Stage 1 discovery runs. The managed listener that
+needs a locally issued certificate and `show pki local-ca pem` use that same
+authority. A rejected source or an automatic downgrade rollback cannot replace
+the trust anchor clients already hold.
 
 ## Required Reading
 
-### Architecture Docs
-- [ ] `docs/architecture/pki/pki-store.md` - the local certificate authority, its store contract and its doctor check
-  → Decision: `RootStore` is three methods (`ReadFile`, `WriteFile`, `Exists`) so that a certificate authority reaches no config path, no write lock and no version history. Any new location arm implements those three and nothing more.
-  → Decision: "The root lives in ZeFS, not in config" and "a private key cannot live in config either" are the two sentences this spec overturns on the owner's instruction. They are edited in the same work as the code.
-  → Constraint: the doctor check reads the STORE rather than the loaded root, because `ze doctor` is a different process, and it runs pre-config so a daemon with a broken config still reports its authority. A config-driven location contradicts the second half.
-  → Constraint: there is no accessor for the root private key and there will be none. It leaves the package only into a signing operation, so no arm may expose it through a show command or a JSON payload.
-- [ ] `docs/architecture/pki/tls-listeners.md` - the consumers of an issued leaf, and the doctor precedent for config-driven material
-  → Decision: "doctor reads the parsed config, not the live store" is already how `CheckCertReference` works, so a check that reads a configured location follows an established shape rather than inventing one.
-  → Constraint: a configured name that does not resolve returns an error and no material, and the daemon refuses to start. The new location arms fail the same way.
-- [ ] `docs/architecture/zefs-format.md` - the key registry, the Private flag and the mode that protects stored keys
-  → Constraint: ZeFS has no per-key mode. `BlobStore.WriteFile` accepts `perm` and ignores it, and `storeFileInfo.Mode()` is a constant `0o444`. The protection is the blob file's own 0600, created by `os.CreateTemp` inside `atomicWrite`. A filesystem arm therefore owes its own mode enforcement, because nothing under it supplies one.
-  → Constraint: the page states that `meta/ca/cert` and `meta/ca/key` are "written once, on the first daemon start that finds no root". That sentence is true only for a blob-backed store and needs the qualifier this spec adds.
-- [ ] `docs/architecture/fleet-config.md` - the managed config server, the second caller of the root loader
-  → Constraint: the managed server calls `LoadOrGenerateRoot` a second time and the comment calls it "a load and never a second root". That holds only while both calls resolve the same store, so the second call takes the loaded root instead.
-- [ ] `docs/architecture/hub-architecture.md` - where the store handle, the parsed tree and the plugin manager meet
-  → Decision: `runYANGConfig` is where the root is loaded and the issuer injected, so it is where the resolved location is chosen. `preparePKIConfig` already parses the `pki` block earlier in the same function, so the parsed location is in hand before the root is loaded.
-- [ ] `docs/architecture/appliance/builder.md` - the appliance certificate authority, which already stores a root in two files
-  → Constraint: `applianceRootStore` maps the two registered key names onto `ca-cert.pem` and `ca-key.pem` (`internal/appliance/ca.go`, `caCertFileName` and `caKeyFileName`) and refuses any other name. Those two names are the established spelling for a root on disk, so the `location` arm writes the same two names inside the configured directory.
-  → Constraint: the appliance encrypts the private half with the appliance passphrase and the daemon does not. `internal/appliance/ca.go` is not modified by this spec, so the appliance keeps its own store, its own encryption and its own page.
-- [ ] `ai/patterns/config-option.md` - the structural template for a YANG leaf
-  → Constraint: container names are singular nouns with no `-config` suffix, leaf names are kebab-case with no abbreviation, and every added node carries both a `description` under 96 characters and a distinct `ze:help`.
-  → Decision: the decision table answers YANG rather than env var on three rows: an operator sets it, it belongs in `show configuration` and in a backup, and it is not a debug or bootstrap knob.
-  → Decision: a value from a known set is an `enumeration`, so `type` is an enum and the schema refuses an unknown word with the valid list before any Go code runs. A `leaf type` carrying an enumeration is the shape `internal/component/ssh/yang/ze-ssh-conf.yang` already uses for a public key algorithm.
-  → Constraint: an optional block is declared with `presence`, and a leaf required once the block is written carries `mandatory true`. `type` takes both halves of that pair, so the block stays optional and the discriminator is never absent inside it.
-- [ ] `ai/rules/evidence.md` - guards fail closed
-  → Constraint: a guard that cannot answer says so. A permission test that cannot read the owner of a file refuses rather than passing, and a location that does not resolve refuses rather than inventing one.
-- [ ] `ai/rules/simplicity.md` - the simplest fully correct answer
-  → Constraint: correctness is not what simplicity cuts. The refusal arms and the permission guards stay whatever they cost in lines.
+- [ ] `docs/architecture/pki/pki-store.md`
+  → Constraint: Read both stored halves. A partial pair is damage, not first boot. Keep certificate-only export.
+- [ ] `docs/architecture/hub-architecture.md`
+  → Constraint: The pre-fork scan and the full configuration parse share a compiled model and the held Stage 1 process.
+- [ ] `docs/architecture/config/syntax.md`
+  → Constraint: Join external schema before the full parse. Reuse the syntax of brace, set, and set-with-metadata input.
+- [ ] `docs/architecture/storage-backends.md`
+  → Constraint: Borrow the live tree from its writer. Import an old ZeFS artifact explicitly before boot.
+- [ ] `docs/architecture/pki/tls-listeners.md`
+  → Decision: Named listener certificates take precedence. Prepare reload before applying it.
+- [ ] `docs/architecture/doctor-and-health-checks.md`
+  → Constraint: Offline checks inspect inputs without applying them. Runtime checks can report the authority actually in use.
+- [ ] `standards/rfc/short/rfc5280.md` requirements RFC5280-4.1.2.6-5 and RFC5280-7.1-2
+  → Constraint: An issuer and its leaf need distinct subject DNs. Use the existing prepared comparison for matching DN string attributes.
 
-### RFC Summaries (Scope: protocol)
-- N-A. No wire protocol changes. The root is Ze's own trust anchor, distributed by hand, and the certificates it issues are unchanged.
+## Current Behavior
 
-**Key insights:** (minimal context to resume after compaction)
-- The defect is a relative ZeFS key handed to a store that resolves names as filesystem paths. Both halves are correct on their own; the pairing is the defect.
-- `pointerPath` (`internal/component/config/storage/pointer.go`) already solves the same problem for config pointers, by branching on `IsBlobStorage` and building an explicit path for the filesystem arm. Its filesystem arm is rooted at the config file's directory, which is what puts `meta/` in the source tree.
-- `ResolveSSHStorage` (`internal/component/config/infra/ssh.go`) and `NewServer` (`internal/component/ssh/ssh.go`) are the closest precedent: an operator leaf, a derived default, and a refusal when neither resolves.
-- `resolveKey` (`internal/component/config/storage/blob.go`) passes a `meta/`-prefixed name through unchanged, which is what makes the default arm safe today.
-- The owner settled the config shape on 2026-09-04: one `type` leaf naming the arm, one `location` leaf, one `blob` leaf. Nothing is inferred from a value's contents, so no code reads a string to decide what kind of thing it is.
-- Terminology, because one word does two jobs in this area. Inside `local-ca`, `blob` is the leaf carrying the root material. The ZeFS store is called the store, and its arm is the default arm. This spec never calls the store's arm the blob arm.
-- Ze is pre-release, so a root under a working-directory path is unlikely rather than impossible. The startup guard costs one stat and is the only thing between such a file and a silent rotation, so it is written unconditionally.
+The loose-file backend that created `meta/ca/` under the working directory
+has been removed. `internal/core/resolve/resolve.go` `StorageFor` returns the
+owned live tree. `internal/component/pki/ca.go` `LoadOrGenerateRootFor` reads
+the two registered keys and refuses partial and unreadable pairs.
 
-## Current Behavior (MANDATORY)
-
-**Source files read:** (must read BEFORE you write this spec)
-- [ ] `internal/component/pki/ca.go` - `LoadOrGenerateRootFor` reads `zefs.KeyCACert.Pattern` and `zefs.KeyCAKey.Pattern` through the `RootStore` interface, generates and writes the pair when either half is absent, and publishes the result in `currentRoot`. Generation is serialized in-process by `rootGenerationMu`.
-- [ ] `internal/component/pki/doctor.go` - `checkCARoot` reads the same two key names from `ctx.Store`, in the pre-config phase, and reports missing, half-written, unloadable and expiring roots.
-- [ ] `internal/component/pki/config.go` - `ParseConfig` builds `PKIConfig` from the `pki` block: a `ca` list and a `certificate` list, each value read as PEM or as base64 DER. There is no `local-ca` node.
-- [ ] `internal/component/pki/yang/ze-pki-conf.yang` - the `pki` container holds `ca` and `certificate` lists only. Certificate material is inline, and no leaf anywhere in the module names a filesystem path.
-- [ ] `internal/component/pki/types.go` - `PKIConfig` holds `CACerts` and `Certificates` maps and nothing about the authority.
-- [ ] `internal/component/config/storage/storage.go` - `filesystemStorage.WriteFile` calls `atomicWriteFile(name, ...)`, which runs `os.MkdirAll(filepath.Dir(path), 0o700)` and writes the file with the caller's perm. The package doc says every caller passes an absolute path.
-- [ ] `internal/component/config/storage/blob.go` - `resolveKey` returns a `meta/` or `file/` prefixed name unchanged, and maps anything else to `file/active/<basename>`. This is why the default arm addresses a blob key and never a file.
-- [ ] `internal/component/config/storage/pointer.go` - `pointerPath` branches on `IsBlobStorage` and joins the config file's directory with `meta/config/<pointer>` for the filesystem arm. The existing two-arm shape for the same problem.
-- [ ] `internal/core/resolve/resolve.go` - `Storage` returns the blob at `<DefaultConfigDir>/database.zefs`, and a filesystem store when `ze.storage.blob` is false, when `DefaultConfigDir` is empty, or when the blob will not open.
-- [ ] `cmd/ze/ze_core_start.go` - `resolveStorage` prints a warning and returns the filesystem store on a blob error. The `ze start <file>` branch replaces the blob store with a filesystem store when the blob does not hold the named config and the file exists on disk.
-- [ ] `cmd/ze/hub/main.go` - `runYANGConfig` parses the `pki` block through `preparePKIConfig`, then loads the authority with `LoadOrGenerateRoot(store)` and injects it into the plugin manager. A failure is a startup failure.
-- [ ] `cmd/ze/hub/managed_server.go` - `startManagedServer` calls `LoadOrGenerateRoot(store)` a second time, on the same store handle.
-- [ ] `internal/component/config/infra/ssh.go` - `ResolveSSHStorage` returns the main store when it is blob-backed, otherwise opens `database.zefs` under the config directory and then under `DefaultConfigDir`, and falls back to the main store when neither opens.
-- [ ] `internal/component/ssh/ssh.go` - `NewServer` defaults `HostKeyPath` to `<ConfigDir or DefaultConfigDir>/ssh_host_ed25519_key` and returns `errHostKeyPathCannotBeResolved` when neither directory resolves.
-- [ ] `internal/component/config/loader.go` - `LoadConfig` sets `ConfigDir` to the config file's directory, and to the working directory when the config arrives on stdin.
-- [ ] `internal/core/paths/paths.go` - `DefaultConfigDir` honors `ze.config.dir`, then maps the running binary's location to `/etc/ze`, `/perm/ze` or `<prefix>/etc/ze`, and returns an empty string for an unknown layout.
-- [ ] `internal/component/config/yang/validator.go` - `walkTree` reports a missing `mandatory true` child only for a container that is present in the data, and recurses into a child only when the data carries it. A mandatory leaf inside an absent container is therefore never reported, which is what lets `local-ca` stay optional while `type` is required inside it.
-- [ ] `internal/component/config/yang_schema.go` - `hasPresenceStatement` reads the YANG `presence` statement into `ContainerNode.Presence`, which is how an optional block is declared to the editor and the schema.
-- [ ] `internal/appliance/ca.go` - `applianceRootStore` satisfies `RootStore` over two files named by `caCertFileName` (`ca-cert.pem`) and `caKeyFileName` (`ca-key.pem`), refuses any name that is not one of the two registered keys, and puts the private half through the appliance passphrase. This spec does not modify it.
-- [ ] `pkg/zefs/keys.go` - `KeyCACert` is `meta/ca/cert`, `KeyCAKey` is `meta/ca/key` and is registered `Private: true`.
-- [ ] `pkg/zefs/store.go` - `atomicWrite` creates the blob with `os.CreateTemp`, which is 0600, and installs it by rename.
-- [ ] `internal/core/diagnostic/codes.go` - `doctor-pki-ca-root-missing` and `doctor-pki-ca-root-expiry` carry the operator text for the two existing findings.
-- [ ] `test/managed/managed-hub-ca-trust.ci` - the two-daemon test that proves a client validates a chain against the exported root. It is the functional shape a location test follows.
-
-**Behavior to preserve:** (unless the user explicitly said to change it)
-- A deployment whose store is blob-backed keeps its root, at `meta/ca/cert` and `meta/ca/key`, with the same bytes and the same issuer. No restart may rotate it.
-- `RootStore` stays three methods. Nothing gains a config path, a lock or a version history.
-- `LoadOrGenerateRootFor` keeps its signature and its read-before-write order, and the appliance keeps calling it with its own store and its own validity.
-- Root generation stays serialized in-process, and stays unserialized across processes (`plan/journal/store-serializes-in-process-only.md`).
-- The root private key stays unreachable outside a signing operation. No arm adds an accessor, a show command or a JSON field for it.
-- `show pki local-ca pem` keeps answering from the root this process loaded.
-- The existing `pki ca` and `pki certificate` lists are untouched.
-
-**Behavior to change:**
-- The location of the root becomes an operator choice, declared by a `type` leaf inside a `local-ca` block: `location` for a directory on the filesystem, `blob` for the root material written into the config. An absent block keeps the store Ze already resolves.
-- A `local-ca` block whose `type` and leaves disagree is refused at parse time: an arm named with no leaf set for it, and a leaf set that the named arm does not read.
-- A filesystem-backed config store is no longer a location for the root. The working directory is never a location.
-- A daemon that can resolve no location refuses to start, where today it writes into the working directory.
-- A daemon that finds `cert` or `key` under `<cwd>/meta/ca/` refuses to start on every arm, where today it reads or replaces that pair.
-- The doctor check reads the configured location, so it moves from the pre-config phase to the post-config phase.
-- `startManagedServer` takes the loaded root rather than resolving one.
+`cmd/ze/hub/main.go` `runYANGConfig` loads the authority before an early fork
+when a plugin needs it. The full parse runs after schema publication and can
+invoke `internal/component/config/stamp.go` `RecoverConfig`. That helper
+reads compatible history, applies candidate environment, backs up the current
+bytes, and promotes the first candidate the parser accepts.
+`cmd/ze/hub/managed_server.go` `startManagedServer` supplies a separate lazy
+authority loader. `internal/component/pki/doctor.go` `checkCARoot` uses
+`Exists`, whose live-tree implementation can turn an open error into absence.
+Doctor currently says an incomplete pair will be replaced at the next start.
 
 ## Existing Mechanisms
 
-| Mechanism | Where | What it does today | Relationship to the remaining work |
-|-----------|-------|--------------------|------------------------------------|
-| Live database and explicit blob import | `internal/core/resolve/resolve.go` `StorageFor`, `internal/component/config/storage/open.go` `Open`, `internal/component/config/storage/import.go` `ImportBlob` and `buildStage` | Daemon writes go through the owned `database/` tree. Legacy blobs are imported explicitly, including their registered CA keys. | Extends the owned live-store path for the default authority. Automatic opening of a legacy blob is obsolete. |
-| File ownership and private writes | `internal/component/config/storage/tree.go` `openNode` and `secureNode`, `pkg/zefs` `OpenDirectory`, `internal/appliance/ca.go` `applianceRootStore` | The live tree opens descriptor-relative paths and checks node type, mode and owner. The appliance already maps the CA pair to `ca-cert.pem` and `ca-key.pem` and encrypts its key. | Reuse the path safety and pair-naming precedents when judging the directory option. Keep the appliance's separate storage and encryption contract. |
-| First-pass schema and hub authority | `internal/component/config/first_pass.go` `FirstPass`, `internal/component/config/yang_schema.go` `PluginOnlySchema`, `cmd/ze/hub/declared_plugins.go` `loadHubAuthority` | Boot selects the authority before forking declared external plugins and retains it through the full parse. The first pass uses roots registered in the schema. | Extends the existing first pass where needed for configured authority selection. Check the restrictions on plugin augmentations before choosing the first-pass boundary. |
-| Root load, lifetime and export | `internal/component/pki/ca.go` `LoadOrGenerateRootFor`, `NewEphemeralRoot` and `loadedRoot` | Reads and retains a stored pair, refuses a partial or unreadable pair, or creates a process-lifetime root for eligible storeless startup. Certificate export reads the root the daemon actually loaded. | Extends authority selection while preserving existing trust and certificate-only export. Reconcile the September storeless refusal with the current explicit ephemeral mode. |
-| Managed listener issuance | `internal/component/plugin/server/managed_serve.go` `managedCertificate`, `cmd/ze/hub/managed_server.go` `startManagedServer` | Named certificates take precedence. Unnamed listeners accept an injected authority, and the hub currently supplies a lazy loader. | Extends the existing injection point so unnamed listeners use the boot-selected authority, including on reload. |
-| PKI diagnostics | `internal/component/pki/doctor.go` `checkCARoot`, `internal/component/pki/tls.go` `CheckCertReference`, `docs/architecture/doctor-and-health-checks.md` | The CA check reads the store before config validation. The certificate reference check already uses parsed config. Doctor can answer in the daemon or through its local fallback. | Extends PKI's registered checks using the information each route holds. Both routes need to distinguish a genuinely absent pair from a partial pair that blocks startup. |
+| Mechanism | Where | What it does today | Reuse |
+|-----------|-------|-------------------|-------|
+| Early schema projection | `internal/component/config/first_pass.go` `FirstPass`, `internal/component/config/yang_schema.go` `PluginOnlySchema`, `internal/component/config/yang/join.go` `refuseFirstPassAddition` | Shares compiled schema and normal parsers, selects annotated roots, and reserves those roots before external augments. | Extend projection to an owned subtree; reserve only that subtree, leaving existing destinations for external augmentation valid. |
+| Root storage and publication | `internal/component/pki/ca.go` `LoadOrGenerateRootFor`, `NewEphemeralRoot`, `loadedRoot` | Loads durable or ephemeral authority and publishes the selected object for certificate-only export. | Share the read-only pair check across sources; activate only the root selected for the daemon. |
+| Safe directory and file access | `pkg/zefs` `OpenDirectory`, `internal/component/config/storage/tree.go` `openNode`, `secureNode`; `internal/appliance/ca.go` `applianceRootStore` | Opens data without following symlinks, checks the open file, and establishes the two CA PEM filenames. | Apply the existing guard and publication patterns to the configured directory. Keep the appliance storage contract. |
+| Trust and issuance injection | `cmd/ze/hub/declared_plugins.go` `loadHubAuthority`, `internal/component/plugin/acceptor.go` `NewHubAcceptor`, `internal/component/plugin/server/managed_serve.go` `managedCertificate` | The plugin acceptor takes an injected issuer. The managed listener can take that issuer and gives a named certificate priority. | Pass the one boot authority through both existing inputs. |
+| Config history and promotion | `internal/component/config/stamp.go` `RecoverConfig`, `internal/component/config/loader.go` `ReadConfig`, `cmd/ze/hub/config_source.go` `publishRecoveredConfig` | Reads rollback candidates, saves prior bytes, and publishes against the expected active configuration. | Add candidate admission to this loop. Use its read-only parser for inspection and keep the comparison at promotion. |
+| Existing validator and delivery | `internal/component/config/tree_validators.go` `RegisterTreeValidator`, `internal/component/config/plugin_verify.go` `BuildPluginConfigSections` | Runs owner-registered checks on the parsed tree and projects roots for plugin delivery. | Register structural PKI validation once. Keep it unscoped so startup cannot prune an invalid explicit source and select the default. Register a daemon-only projection for the new block so plugin config delivery cannot copy the signing key. |
+| Preparation and diagnostics | `cmd/ze/hub/main_reload.go` `diskConfigLoaders`, `internal/component/pki/doctor.go` `checkCARoot` | The reload loader has the candidate and running configuration before publication. Registered doctor checks declare their phase. | Compare boot-only CA selection before apply and present the same read outcomes in doctor. |
+| Existing storage import and recovery | `internal/component/config/storage/import.go` `ImportBlob`, `RestoreBlob`; `internal/component/config/storage/cli/main.go` `writeKey` | Imports a full artifact or writes one offline key. | Keep full import and restore semantics. For a partial pair, describe how to restore the missing verified half or select a valid complete pair. |
 
-## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
+## Design documents
 
-### Entry Point
-- The `pki { local-ca { ... } }` block in the operator's configuration file, parsed by the YANG-driven config parser into a `*config.Tree`. The block is a `presence` container holding three leaves and nothing else.
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|------------------------------------|
+| docs/architecture/core-design.md | Design decisions | 2026-11-23 | "A commit fails when it configures a feature that" | agrees | Data-plane capability admission keeps the existing verdict. |
+| docs/architecture/core-design.md | Design decisions | 2026-11-23 | "A configuration that holds such a mismatch is refused" | agrees | Data-plane refusal and its subsequent service-exclusion rule keep their current scope. |
+| docs/architecture/core-design.md | Design decisions | 2026-11-23 | "The VPP firewall verifier, not a YANG annotation, decides" | agrees | The firewall verifier retains its VPP policy checks. |
+| docs/architecture/core-design.md | Design decisions | 2026-11-23 | "Every data-plane selector names the plane it programs, `kernel`" | agrees | The configuration backend selectors retain their existing names and meanings. |
+| docs/architecture/core-design.md | Design decisions | 2026-11-23 | "BGP egress next-hop rewriting belongs exclusively in the export" | agrees | Routing continues to configure next hop through the export chain. |
+| docs/architecture/core-design.md | Design decisions | 2026-11-23 | "Egress export chains configure next-hop rewriting through one underlying" | agrees | The two next-hop authoring forms keep their shared route-policy intent. |
+| docs/architecture/core-design.md | Design decisions | 2026-11-23 | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps" | agrees | Built-in next-hop stages remain in the BGP engine. |
+| docs/architecture/core-design.md | Design decisions | 2026-11-23 | "Within an export chain, explicit next-hop sets (`self`, `unchanged`," | agrees | Export-chain folding and trailing automatic rewrite keep their priority. |
+| docs/architecture/core-design.md | Design decisions | 2026-11-23 | "Explicit next-hop addresses in" | agrees | The route-policy codec retains its IPv4 and IPv6 next-hop handling. |
+| docs/architecture/core-design.md | Design decisions | 2026-11-23 | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and" | agrees | Locally originated routes retain their originator-selected next hop. |
+| docs/architecture/core-design.md | Design decisions | 2026-11-23 | "Every automatic filter-chain member Ze inserts — both built-in" | agrees | The configuration display continues to expose automatic filter members with their origin. |
+| docs/architecture/core-design.md | Design decisions | 2026-11-26 | "Ze always starts. The configuration of one service never" | agrees | An independent boot keeps usable services while CA-dependent listeners report the cause. |
+| docs/architecture/core-design.md | Design decisions | 2026-11-26 | "The rule of 2026-11-23 above, that a configuration which" | agrees | Existing startup handling of a data-plane mismatch retains its pre-apply guard. |
+| docs/architecture/core-design.md | Design decisions | 2026-11-29 | "The two rows of 2026-11-26 above hold for the" | agrees | The CA path leaves essential-service admission in charge of who may enter service. |
+| docs/architecture/core-design.md | Design decisions | 2026-11-30 | "When a plugin whose `mandatory` value is `yes` fails" | agrees | The existing post-release management-only lifecycle retains ownership of failed required plugin startup. |
+| docs/architecture/core-design.md | Design decisions | 2026-11-30 | "The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers" | agrees | The reactor keeps its independently published peer list. |
+| docs/architecture/core-design.md | Design decisions | 2026-12-01 | "An incomplete BGP peer definition, an undecodable peer family" | agrees | The peer-specific refusal and continued BGP operation retain their scope. |
+| docs/architecture/core-design.md | Design decisions | 2026-12-01 | "An accepted configuration commit retries every BGP neighbour whose" | agrees | An ordinary accepted non-CA change still runs the existing commit and peer-retry path. |
+| docs/architecture/fleet-config.md | Design decisions | 2026-11-23 | "A reload that changes the certificate a serving hub's" | agrees | Changing a named managed listener certificate still follows normal live preparation and apply. The separate issuer selection is boot configuration. |
+| docs/architecture/fleet-config.md | Design decisions | 2026-11-25 | "Thomas chose “Allow first provisioning and later edits from" | agrees | Authorized per-device configuration keeps the existing editing and delivery contract. |
+| docs/architecture/pki/tls-listeners.md | Design decisions | 2026-11-23 | "The looking glass may serve plain HTTP, because what" | agrees | Web and looking glass listener protocols retain their modeled selection. |
+| docs/architecture/pki/tls-listeners.md | Design decisions | 2026-11-23 | "The web and looking glass use the shared `listenerTLSMaterial`" | agrees | The managed server takes the boot authority through the shared issuance path. Named material keeps precedence. |
+| docs/architecture/pki/tls-listeners.md | Design decisions | 2026-11-26 | "A certificate that cannot be presented never stops ze" | agrees | An unservable optional listener stays down, while an independent named listener can still serve. |
+| docs/architecture/pki/tls-listeners.md | Design decisions | 2026-11-30 | "In `open` mode the RFC 8522 API under `/.well-known/looking-glass/`" | agrees | The RFC 8522 API retains its existing authentication and transport policy. |
+| docs/architecture/api/commands.md | Design decisions | 2026-08-21 | "The pipe wins: a command path names the subject" | agrees | Local CA export retains its command path and pipe behavior. |
+| docs/architecture/api/commands.md | Design decisions | 2026-11-30 | "A pipe operation works on the answer of the" | agrees | Command output continues through its existing pipe handlers. |
+| docs/architecture/api/commands.md | Design decisions | 2026-12-01 | "When BGP graceful restart is enabled, reserve storage for" | agrees | Restart and restore retain their current graceful-restart marker admission. |
+| docs/architecture/web-interface.md | Design decisions | 2026-11-24 | "No default: refuse to start Looking Glass unless auth-mode" | agrees | The CA selection neither enables nor supplies looking-glass authentication. |
+| docs/architecture/web-interface.md | Design decisions | 2026-11-24 | "Login form + session cookie (matching the web UI)," | agrees | The login and script authentication mechanisms keep their existing inputs. |
+| docs/architecture/web-interface.md | Design decisions | 2026-11-24 | "Gate the JSON API under the same per-user authentication" | agrees | JSON and HTML continue to use the same authorization requirements. |
+| docs/architecture/web-interface.md | Design decisions | 2026-11-24 | "Enforce each authenticated user's RBAC profile against the underlying" | agrees | Looking-glass commands keep their per-user RBAC checks. |
+| docs/architecture/web-interface.md | Design decisions | 2026-11-30 | "A browser that presents no credential to the web" | agrees | Unauthenticated browser requests keep their existing login behavior. |
+| docs/architecture/web-interface.md | Design decisions | 2026-11-30 | "The shared-secret authentication mode, and the leaf that holds" | agrees | The existing shared-secret configuration vocabulary still applies. |
+| docs/architecture/web-interface.md | Design decisions | 2026-11-30 | "The looking glass is a public service that needs" | agrees | Open-mode listeners retain their explicit transport rules. |
+| docs/architecture/web-interface.md | Design decisions | 2026-11-30 | "The RFC 8522 API follows the same rule as" | agrees | The RFC 8522 API keeps the transport policy of its enclosing listener. |
+| docs/architecture/storage-backends.md | Design decisions | 2026-12-01 | "Configuration restore uses the active saved filter records in" | agrees | Automatic downgrade config admission does not modify explicit saved filter restore checks. |
+| docs/architecture/storage-backends.md | Design decisions | 2026-12-01 | "During a live configuration restore, stage the selected configuration" | agrees | An accepted unrelated live config restore keeps the existing config and filter transaction. |
+| docs/architecture/storage-backends.md | Design decisions | 2026-12-01 | "Keep the BGP graceful-restart marker beside the database: a" | agrees | The local CA keys stay in the existing tree and are separate from the BGP restart marker. |
+| docs/architecture/api/architecture.md | Design decisions | 2026-11-23 | "When `\| implied` modifies an existing config line (such" | agrees | The CA setting uses standard YANG completion and does not insert any implied line. |
+| docs/architecture/api/architecture.md | Design decisions | 2026-11-23 | "Everything on the bus is a participant named by" | agrees | No new bus participant is registered. |
+| docs/architecture/api/architecture.md | Design decisions | 2026-11-23 | "A `send > to` list written on a participant" | agrees | The send override rule remains part of the existing delivery graph. |
+| docs/architecture/api/architecture.md | Design decisions | 2026-11-23 | "A `receive > from` list limits who may address" | agrees | Receive-source admission stays in the delivery graph. |
+| docs/architecture/api/architecture.md | Design decisions | 2026-11-23 | "A send and a receive allow-list of message names" | agrees | Message allow-lists keep their current absence and empty-list semantics. |
+| docs/architecture/api/architecture.md | Design decisions | 2026-11-23 | "What is written on the participant and what is" | agrees | Participant filter construction and conflict handling keep their current inputs. |
+| docs/architecture/api/architecture.md | Design decisions | 2026-11-23 | "The bus does not arbitrate between participants: no exclusive-role" | agrees | The operation does not assign or arbitrate a bus role. |
+| docs/architecture/api/architecture.md | Design decisions | 2026-11-23 | "One display shows every registered default beside what the" | agrees | Existing implied defaults and their operator display retain their source and text. |
+| docs/architecture/api/architecture.md | Design decisions | 2026-11-24 | "Keep allowing plaintext gNMI on loopback (127.0.0.1 / ::1)" | agrees | Named and default PKI sourcing leaves gNMI transport and loopback rules in place. |
+| docs/architecture/config/yang-config-design.md | Design decisions | 2026-12-01 | "we should use/store the hash of the yang we" | agrees | The pre-fork model keeps using the compiled schema cache and its hash. |
+| docs/architecture/config/yang-config-design.md | Design decisions | 2026-12-01 | "A fresh download generates the built-in YANG cache on" | agrees | The YANG source compiles through the existing first-build generator. |
+| docs/architecture/config/yang-config-design.md | Design decisions | 2026-12-02 | "The interactive CLI and config editor follow shell key" | agrees | Config editor key behavior remains in the existing editor. |
+| docs/architecture/plugin/plugin-system.md | Design decisions | 2026-12-01 | "With no daemon running, a command that parses a" | agrees | The early PKI projection starts no plugin. Offline commands retain the existing declare-only schema path. |
+| docs/architecture/testing/interop.md | Design decisions | 2026-11-23 | "Each Docker interop suite and scenario checks only the" | agrees | CA readiness uses scoped product tests and does not add interop capability requirements. |
+| docs/architecture/testing/interop.md | Design decisions | 2026-11-30 | "End the historical 4.2 api-flow comparison when the first" | agrees | The historical API-flow comparison retains its existing completion rule. |
+| docs/architecture/testing/interop.md | Design decisions | 2026-11-30 | "Repair the scoped VPN helper startup race in spec" | agrees | VPN helper startup remains with its existing spec. |
+| docs/architecture/api/process-protocol.md | Design decisions | 2026-11-23 | "Every engine operation names the message it carries or" | agrees | No new engine operation or authorization decision is introduced. Config projection uses existing request paths. |
+| docs/architecture/api/process-protocol.md | Design decisions | 2026-11-25 | "Engine-to-plugin event delivery never drops events on queue overflow;" | agrees | The TLS/source change leaves event queues and delivery semantics intact. |
+| docs/architecture/api/process-protocol.md | Design decisions | 2026-11-28 | "At boot, a plugin that only an optional dependency" | agrees | A failure of an existing optional dependency still uses its current startup handling. |
+| docs/architecture/route-selection.md | Design decisions | 2026-11-28 | "The BGP RIB resolves next hops against directly connected" | agrees | The configuration projection keeps normal admin and startup selections for route providers. |
+| docs/architecture/fleet-alarms.md | Design decisions | 2026-11-25 | "For a declared device that has never connected, Thomas" | agrees | Device presence timing and its alarm remain owned by the existing fleet flow. |
+| docs/architecture/config/system-update.md | Design decisions | 2026-11-28 | "A Ze release is named by calendar version with" | agrees | Downgrade admission keeps the existing stamp and release ordering. |
+| docs/architecture/appliance/self-update.md | Design decisions | 2026-11-28 | "The automatic update is for Linux only. The appliance" | agrees | The appliance image and the Linux update policy keep their existing scope. |
+| docs/features/interfaces.md | Design decisions | 2026-11-22 | "`ze init` claims every discovered device by default, including" | agrees | The installer retains its default claim-all behavior. |
+| docs/features/interfaces.md | Design decisions | 2026-11-22 | "`ze init --confirm` takes only an explicit answer: `yes`," | agrees | The interactive device confirmation keeps its accepted words and retry behavior. |
+| docs/architecture/exabgp-bridge.md | Design decisions | 2026-12-03 | "Use the 5.0 format for API 4 neighbor inspection." | agrees | Neighbor inspection keeps its selected ExaBGP API format. |
+| docs/architecture/exabgp-bridge.md | Design decisions | 2026-11-23 | "An ExaBGP script is an ordinary bus endpoint that" | agrees | The wrapper remains an ordinary external bus endpoint. |
+| docs/architecture/exabgp-bridge.md | Design decisions | 2026-11-27 | "ExaBGP wrapper endpoints request `base64` (`plugin.FormatBase64`) UPDATE delivery at" | agrees | The wrapper retains its configured delivery and UPDATE wire grammar. |
+| docs/architecture/cli/command-namespacing.md | Design decisions | 2026-12-01 | "An operational command token position after a shared prefix" | agrees | The BGP family selector and summary pipe retain their paths. |
+| docs/architecture/cli/command-namespacing.md | Design decisions | 2026-12-01 | "The BGP Egress Peer Engineering and link-state exporter configuration" | agrees | The BGP EPE and link-state exporter keep their modeled paths. |
+| docs/architecture/bgp/structural-forwarding.md | Design decisions | 2026-12-01 | "Record the exact count, latest reason and time for" | agrees | CA diagnostics add no work to per-route refusal tracking or accepted routes. |
+| docs/architecture/fleet-interface.md | Design decisions | 2026-11-25 | "The proposed alarm defaults apply together. A missing relay" | agrees | Fleet alarm defaults remain in the fleet implementation. |
+| docs/architecture/fleet-interface.md | Design decisions | 2026-11-25 | "Thomas chose the following rule for Resource high at" | agrees | Reconnect retains the existing fresh alarm sample rule. |
+| docs/architecture/fleet-interface.md | Design decisions | 2026-11-25 | "When a critical alarm becomes visible again after its" | agrees | Visible fleet alarms keep their existing notification behavior. |
+| docs/architecture/fleet-interface.md | Design decisions | 2026-11-25 | "For Force complete on a staged rollout, Thomas chose" | agrees | A forced fleet rollout keeps its existing target semantics. |
+| docs/architecture/fleet-interface.md | Design decisions | 2026-11-25 | "Thomas chose “Add the device Alarms tab”. The post-release" | agrees | The Alarms tab continues to use the existing authorized alarm data. |
+| docs/architecture/pki/pki-store.md | Decisions | PKI authority | "The root is persistent runtime state." | departs | Add explicit sources while retaining the default tree and keys. |
+| docs/architecture/pki/pki-store.md | Decisions | Boot failure | "including a partial pair, stops startup" | departs | Keep the pair untouched. Fully valid configurations without a required CA-dependent startup path still serve independently. |
+| docs/architecture/pki/pki-store.md | Decisions | Doctor phase | "It runs pre-config, since the root depends on no config" | departs | Inspect the selected source after parsing. Runtime checks use retained boot evidence. |
+| docs/architecture/pki/pki-store.md | Decisions | Trust export | "The export command answers from the root this process loaded" | agrees | All accepted activation paths publish only the retained process issuer for the existing export. |
+| docs/architecture/pki/pki-store.md | Decisions | Owned tree | "The authority borrows the daemon's owned handle through a narrow interface." | agrees | Default source continues to borrow the sole writer handle. |
+| docs/architecture/pki/pki-store.md | Decisions | Stdin behavior | "Storeless stdin selects an ephemeral authority explicitly." | agrees | Keep the eligible absent-block path, subject to the legacy generation guard. |
+| docs/architecture/config/syntax.md | The first pass: plugin declarations before the full parse | Early source | "The skip covers the top level of a whole file only." | departs | Allow sibling skips solely on ancestors of a compiled pre-fork subtree. Preserve strictness inside the selected subtree and in full parsing. |
+| docs/architecture/config/syntax.md | Downgrade Recovery | History admission | "The first version that parses becomes the running config." | departs | The first compatible candidate that preserves the verified trust anchor becomes the running config. |
+| docs/architecture/hub-architecture.md | What the daemon does at start | Startup order | "The daemon reads each plugin's Stage 1 request and keeps it unanswered." | agrees | Decide the CA before the fork and continue to hold the Stage 1 declaration through the existing barrier. |
+| docs/architecture/hub-architecture.md | What the daemon does at start | Reload scope | "every other part of the config reloads without a restart." | departs | A change to the local CA selection requires an explicit start. Ordinary reloads and named listener certificate changes keep their existing path. |
+| docs/architecture/hub-architecture.md | Store ownership and configuration authority | Open live tree | "The daemon owns one writable tree at" | agrees | Default issuance and rollback reuse the existing writer and source binding. |
+| docs/architecture/doctor-and-health-checks.md | The phase decides what a check may read | Doctor context | "These checks must accept invalid semantics and must not apply config." | agrees | Structure and permitted source reads use parsed config. Active authority is runtime state. |
+| docs/architecture/api/process-protocol.md | Mode 2: Subprocess (TLS connect-back) | TLS verifier | "builds the client config from `ZE_PLUGIN_CA_PEM` alone." | agrees | The variable continues to contain the certificate PEM of the one issuer. |
+| docs/architecture/storage-backends.md | Opening and ownership | Open and import | "A second writer receives `ErrBusy`, including during startup and replacement." | agrees | Do not add another writer or turn a failed open into an ephemeral CA. |
+| docs/architecture/storage-backends.md | Facts | File publication | "A file write can become visible before it is durable. A failed sync leaves durability uncertain, and a rename needs a successful sync of the containing directory for the new name to survive a crash." | agrees | Sync each staged file before publication and its containing directory afterward. Diagnose an interrupted pair. |
+| standards/rfc/short/rfc5280.md | Compliance Checklist | Issuer subject | "[RFC5280-4.1.2.6-5] [MUST] The DN MUST be unique for each subject entity certified by the one CA as defined by the issuer field. (§4.1.2.6)" | agrees | Compare the actual issuer subject DN to each requested local leaf subject DN. |
+| standards/rfc/short/rfc5280.md | Compliance Checklist | Prepared DN comparison | "[RFC5280-7.1-2] [MUST] Conforming implementations MUST use the LDAP StringPrep profile (including insignificant space handling), as specified in [RFC4518], as the basis for comparison of distinguished name attributes encoded in either PrintableString or UTF8String. (§7.1) {gap: Go crypto/x509 chains names by comparing the DER bytes of issuer and subject, and performs no RFC 4518 string preparation or caseIgnoreMatch; internal/component/ike/engine/cert_payload.go::getRemoteCert}" | agrees | Retain the existing prepared comparison for local issuance. The IKE peer-verification gap is outside this source change. |
 
-| Node | Type | Required | What it carries |
-|------|------|----------|-----------------|
-| `local-ca` | `container`, `presence` | No | The whole block. Absent means the default arm, which is the store Ze already resolves |
-| `type` | `enumeration` of `location` and `blob` | `mandatory true` inside the block | Which arm is in use. Each value is the name of the leaf that arm reads, so an error can name that leaf verbatim |
-| `location` | `string`, `pattern` requiring a leading slash | Only when `type` is `location` | An absolute directory Ze owns, holding `ca-cert.pem` and `ca-key.pem` |
-| `blob` | `string`, `ze:sensitive` | Only when `type` is `blob` | One PEM document holding both the CERTIFICATE block and the PRIVATE KEY block of the root |
+## Data Flow
 
-- The daemon's storage handle, chosen by `resolve.Storage` and possibly replaced by the `ze start <file>` branch in `cmd/ze/ze_core_start.go`.
-- `paths.DefaultConfigDir()`, which reads `ze.config.dir` or the running binary's location.
+### Parse and protect the source
 
-### Transformation Path
-1. `LoadConfig` (`internal/component/config/loader.go`) parses the file into a tree.
-2. `preparePKIConfig` (`cmd/ze/hub/main_pki.go`) calls `pki.ParseConfig`, which now also reads the `local-ca` container into a `LocalCASource` value on `PKIConfig`: the arm named by `type`, plus the directory or the root material that arm requires. A block whose `type` and leaves disagree is an error here, and the error names the leaf.
-3. `runYANGConfig` (`cmd/ze/hub/main.go`) calls `pki.ResolveRootStore(source, store)`. It refuses when `cert` or `key` sits under `<cwd>/meta/ca/`, and otherwise returns the `RootStore` for the named arm or an error. The default arm resolves in two steps: the daemon's own store when it is blob-backed, and otherwise a blob opened at `<paths.DefaultConfigDir()>/database.zefs`. Neither step reads the working directory, and when neither resolves the arm returns an error.
-4. `pki.LoadOrGenerateRoot(rootStore)` reads the pair, or generates and writes it, exactly as it does today.
-5. The loaded `*Root` is injected into the plugin manager and passed to `startManagedServer`.
-6. `ze doctor` runs `checkCARoot` in the post-config phase, resolving the same location from the parsed tree and the store it holds.
+| Operator input | Source | Behavior |
+|----------------|--------|----------|
+| No `pki local-ca` block with an open persistent store | `meta/ca/cert` and `meta/ca/key` on the borrowed handle | Reuse the pair. Generate on normal first boot only after both reads establish absence and the legacy guard passes. |
+| No block on eligible storeless stdin | Memory for this process | Preserve existing ephemeral eligibility. Its existing lifetime warning applies. A store that failed to open does not become storeless. |
+| `type location` with an absolute `location` | `ca-cert.pem` and `ca-key.pem` in that directory | Load an existing pair. On first boot, a missing directory or a secure directory with neither file may receive a new pair. Guard the legacy files first. |
+| `type blob` with a `blob` leaf | One `CERTIFICATE` PEM block and one matching ECDSA PKCS#8 `PRIVATE KEY` PEM block | Load the configured pair. Missing or extra blocks, a non-CA, and a mismatching key are validation errors. Write no CA file or store key. |
 
-### Boundaries Crossed
-| Boundary | How | Verified |
-|----------|-----|----------|
-| Config tree ↔ pki | `ParseConfig` reads the `local-ca` container and returns one arm name, one directory string and one PEM bundle | No |
-| pki ↔ storage | The default arm passes the daemon's `storage.Storage`, which satisfies `RootStore` with no adapter | No |
-| pki ↔ filesystem | The location arm owns its own `os` calls, its directory creation at 0700 and its mode and ownership guards. The stray-root guard owns one `os.Getwd` and two `os.Stat` calls | No |
-| Hub ↔ managed server | The loaded `*Root` is passed as an argument instead of being resolved a second time | No |
-| Daemon ↔ doctor | `ze doctor` is a separate process and resolves the location from the parsed config plus its own store handle | No |
+`local-ca` is optional. Its `type` is a mandatory enumeration. It selects
+exactly the leaf of the same name and excludes the other leaf. The single
+PKI-owned structural check validates the shape, absolute path, and inline
+material. Verification and offline configuration validation perform no CA
+generation, file creation, or activation. Startup and local validation of the
+same start target use the shared read-only inspector for directory readiness.
+Offline validation states which process ran the check. A remote validation
+request for a different source checks its configuration and reports host
+readiness as unverified. A daemon query must not open a new operator-supplied
+path. A missing pair is eligible only when that source permits initial
+generation. Commit and reload only accept the active CA
+selection. Keep a changed selection in the operator's candidate when it is
+refused, and explain how to validate and explicitly boot the intended file.
 
-### Integration Points
-- `pki.ParseConfig` and `pki.PKIConfig` - gain the parsed arm, so every existing caller of `ParseConfig` keeps working unchanged.
-- `pki.LoadOrGenerateRootFor` - unchanged, and still the only constructor. The resolution happens before it.
-- `internal/core/diagnostic/codes.go` - two new codes, both `config-` prefixed because each is a startup refusal rather than a doctor finding: one for a location Ze refuses, one for a root found in the working directory. `config-bgp-peer` and the `config-yang-*` set are the precedent for the prefix.
+Mark the `local-ca` subtree as a pre-fork input in the compiled model.
+Extend the first-pass projection to select that path without reserving its
+siblings. Both parser formats skip sibling statements in the partial view and
+apply strict syntax and schema inside the selected subtree. The full parser
+still judges the entire config. External modules adding unrelated PKI
+children keep their current behavior. Augments inside the reserved subtree
+are refused when modules are joined. The config loader discovers pre-fork
+paths from declarations. It does not name PKI fields.
 
-### Architectural Verification
-| Check | Holds? | Evidence |
-|-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | |
-| No unintended coupling (components stay isolated) | No | |
-| No duplicated functionality (extends existing, does not recreate) | No | |
-| Zero-copy preserved where applicable (refs, not copies) | No | |
-| Registration over hardcoding: new commands, views, families, and handlers register, and the core discovers them. No per-feature field, switch case, or factory is added to a core/shared package (`ai/rules/plugins.md`) | No | |
+Inline material is sensitive. Follow the established `$9$` serialization
+and masked display paths. A config-file owner or backup reader that can
+decode `$9$` can recover the key. The activation notice says so once.
+Declare the whole `local-ca` subtree daemon-only for plugin config projection
+at boot, verify, apply, rollback, diff, restore, and plugin inspection.
+Project the full candidate and the previous tree before building sections or
+diffs. Apply the same policy to exact, ancestor, wildcard, and path-based
+plugin config reads. Keep named `pki` entries needed by IKE, RPKI and other
+registered consumers. A plugin asking for the exact daemon-only path receives
+no value. The public trust anchor in the existing plugin TLS
+launch environment and the managed TLS chain remains certificate-only.
+Authored config persistence, explicit ownership-scoped backup and per-device
+config distribution continue to carry their input under existing permissions.
+Redact inline values in all diagnostics, including parse refusal and rollback.
+The restricted views also feed ordered-operation decomposition and the
+snapshot used for reconfiguration and compensation. These paths can transmit
+whole previous and candidate roots in addition to transaction diffs.
+
+### Inspect and activate
+
+Read each candidate pair once from its selected source. Distinguish absence,
+partial pair, inaccessible source, and invalid material. Use the same existing
+parse and expiry diagnostic policy for roots in the default live tree. For
+operator-supplied material from either explicit source, check that it is a
+currently valid CA with a matching signing key, that key usage permits
+certificate signing if a Key Usage extension is present, and that it has no
+unhandled critical extensions. Keep these checks read-only.
+
+For an explicit CA, validate the first leaf produced by the existing issuer
+for each selected CA-dependent listener. Use that listener's actual subject
+and host names and verify the leaf as a TLS server certificate against the
+selected public CA. This also checks constraints such as permitted names and
+server authentication usage. Before an early plugin fork, perform this check
+for the acceptor it will use. Apply the same check before enabling an unnamed
+managed listener, including on reload. Name the unavailable consumer and the
+reason for refusal before it serves or hands a plugin its trust anchor.
+Host-aware local validation can use the same issuer to check an unpublished
+leaf in memory. It writes no certificate, key, or runtime state.
+
+The leaf uniqueness guard in `Root.IssueLeafFor` compares the leaf's DN with
+the actual selected CA subject DN. Use the existing prepared string comparison
+for matching attributes. A configured CA with just the normalized
+`ze-plugin-hub` or `ze-managed-hub` CN collides with that consumer's CN-only
+leaf. A root with the same CN and a different complete DN can serve. The
+generated CA keeps its existing subject and uniqueness guard.
+
+The path reader pins an
+absolute directory descriptor and checks each opened file's owner, regular
+type and mode. Refuse symlinks, devices, FIFOs, foreign ownership, group or
+other access, and ambiguous read failures. Creation uses mode `0700` for the
+directory and `0600` for each staged file, with durable atomic publication per
+file. Serialize selection and publication for one location, including starts
+sharing that directory. A partial publication remains a diagnosed partial pair
+on retry. No caller repairs it by replacing the surviving half.
+
+Before any automatic initial generation, check the historical loose paths
+`<cwd>/meta/ca/cert` and `<cwd>/meta/ca/key` by name without opening file
+contents. A found object or an inconclusive lookup blocks that generation.
+Explain how to keep the pair, verify that both halves match, and install them
+under a protected `type location` directory. For an incomplete pair, recover
+the missing half from a matching backup. An already verified stored or
+explicit pair can serve despite stray entries. Leave those entries untouched.
+The normal store remains bound to the resolved configuration folder.
+
+Load and retain the selected authority before any CA-dependent plugin fork.
+If no such fork is needed, a successful full parse precedes activation. Pass
+the retained issuer to the hub acceptor and to the managed listener via its
+`Authority` input. Publish the same object to the show command, and clear the
+publication on daemon teardown. In-place renewal continues to sign with that
+object. The named managed certificate path remains an independent choice.
+
+An invalid declared configuration is refused by the same rules as a normal
+config validation. An unavailable operational source makes the CA-dependent
+startup stage unavailable. No alternate CA is selected. A configuration
+requiring Stage 1 external schemas still cannot enter service without the
+authenticated startup path. In a fully validated config whose plugin startup
+can run without that transport, keep independently configured services
+serving, including a managed listener with a valid named certificate. The
+unavailable plugin acceptor and issuer-dependent managed listeners stay down
+and report the cause. Retain the pre-release startup refusal when a required
+external plugin cannot authenticate. The broader management-plane fallback
+for mandatory plugin failures belongs to
+[the existing mandatory boot spec](../../post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md).
+
+### Downgrade recovery
+
+Keep the current downgrade trigger and newest-first history order. Determine
+the original authority from the object already given to the early plugin or,
+if there was no early fork, from a read-only inspection of the active config's
+selected source. In the latter case use the scoped parse even if a separate
+early-pass section or the full parse failed. An unresolved original source or
+a broken pair blocks automatic recovery. For a genuinely empty persistent
+source, a compatible candidate may keep the exact same safely resolved
+generation destination when no early fork was required. The legacy guard must
+already permit generation. A config with a newer stamp can start a pre-fork
+plugin only with an existing verified pair. With an empty pair, refuse before
+creating CA files or forking a plugin and name the compatible-file recovery
+path. This case refuses even when the newer-stamped config could have parsed
+against the joined schema. A console operator can restore the existing
+matching pair, run the newer binary, or explicitly start a reviewed compatible
+file. Storeless stdin has no persistent rollback history.
+
+Parse the original config and each historical candidate without publishing
+environment until a fully validated configuration has been selected. Before
+the backup write, inspect the candidate's pair without generating one. Admit
+the candidate only when the validated public certificate DER is identical, or
+when both policies select the same admissible empty destination with no early
+root in use. A different path containing the same verified pair is valid.
+Skip another CA, an unreadable or missing replacement, and any source whose
+identity cannot be established. Retain existing promotion concurrency checks.
+Apply the selected candidate's daemon environment only after successful
+promotion. Each held external child keeps the environment that the original
+first pass supplied at fork, as it does today. Reuse the early issuer if it
+exists. Baseline the live configuration guard and tell doctor the source
+declaration from the final accepted config, even when its source path differs
+from the early one. If no candidate qualifies, preserve the
+active configuration and history, stop held plugins, and print an explicit
+recovery choice. A trust mismatch or read failure here is not grounds to
+invalidate a managed cache or invoke `ConfigRefused`.
+
+### Validation, reload and doctor
+
+Reuse the registered PKI validator for CLI and configuration transaction
+input. A valid CA selection can be staged for an explicit restart through
+the file-based configuration path. Live commits, SIGHUP reload, managed push
+and live config restore keep the boot selection. A candidate that changes the
+selection or whose scoped CA parse cannot complete is refused before loading
+the candidate with environment publication enabled. Use the existing reload
+boundary that checks external declarations before `LoadReloadConfig`. A
+corrected candidate with the same selection may apply. Compare the declaration to the retained boot
+snapshot. Retain the issuer when the location's files change outside Ze.
+Changes to the contents of the inline bundle must pass CA comparison in
+candidate preparation. Keep the online check independent of file ownership
+changes caused by the process dropping privileges after boot.
+
+An explicit whole-store restore applies through the existing restart and
+import contract. The next process accepts the restored source as the
+operator's selected start. The automatic downgrade guard does not authorize
+or change that explicit restore.
+
+Move the source-check part of `pki-ca-root` to parsed configuration and
+check it without writing anything. Invalid explicit sources must not produce
+a default-source result. Online doctor uses the retained activation record
+for the current source, before and after privilege drop. A different location
+in a diagnostic request is checked structurally and named as unverified.
+It never authorizes opening an operator-supplied path in the daemon. The
+authorized offline doctor can read the location as its caller and attributes
+permission failures accordingly. Use the daemon runtime view to report the
+currently active certificate and any CA startup refusal. An offline check with no
+configuration can inspect the default store only when it can reasonably
+identify that start route. A guard that depends on boot working directory
+is reported through the startup diagnostic and last-stop evidence, not a
+probe of the directory where the operator ran `ze doctor`.
+
+| Outcome | Diagnostic | Operator remedy |
+|---------|------------|-----------------|
+| Entire eligible pair absent | `doctor-pki-ca-root-missing` | Identify the location and tell the operator that an eligible start will generate a root. Describe the need to distribute its certificate. |
+| Partial, unsafe or invalid selected source | `doctor-tls-invalid` | Name the failed guard or missing half. Restore the matching missing half offline, repair the permissions, or select a valid complete pair. Preserve the existing material. |
+| Near or past expiry | `doctor-pki-ca-root-expiry` | Report the existing window and date. Arrange replacement and client trust update explicitly. |
+| Legacy loose material blocks generation | `doctor-pki-ca-root-legacy` | Report the absolute path and a path-specific recovery procedure using a secure `location`. |
+| Automatic rollback cannot retain trust | `doctor-pki-ca-root-recovery` | Identify the incompatible selection by source or public fingerprint. Return to the newer binary or start explicitly with a verified compatible config. |
+| Source changed in the candidate | `doctor-config-reload-refused` | Keep this process's CA. Direct the operator to validate the chosen startup config and restart explicitly. |
+
+The [access-security doctor spec](../validation/spec-doctor-coverage-3-access-security.md)
+owns the new runtime warning for an already active ephemeral root. A failed
+storage open continues to report under storage's own codes.
+
+### Boundaries crossed
+
+| Boundary | Contract |
+|----------|----------|
+| Parser to PKI | Scoped configuration values only; PKI owns source validation and secret contents. |
+| PKI to hub and managed server | Process-local issuing interface and public certificate. |
+| Hub to plugin TLS | Existing `ZE_PLUGIN_CA_PEM` producer `startChildCmd` and existing TLS verifiers. No field or format changes. |
+| Plugin configuration projection | Existing ConfigSection map, operation envelope, and wire format. Startup, verification, reconfiguration, apply, rollback, compensation, inspection, and restore omit only the new local signing subtree. The diff and ordered-operation paths use the same restricted views. The receiver controls remain existing IKE/RPKI consumers of named entries. |
+| Managed config and TLS | Existing config-file permissions and existing public certificate chain. Host key delivery to a remote managed client uses only explicitly authored data for that device. |
+
+The source census covers `cmd`, `internal`, `pkg` and `test`, including
+non-Go fixtures, searched for `ZE_PLUGIN_CA_PEM`, `meta/ca/cert`,
+`meta/ca/key`, `BuildPluginConfigSections`, `ExtractConfigSubtree`,
+`buildTxInputs`, `rootValue`, `decomposeRoot`, `compensateReload`, and
+`show pki local-ca pem`.
+Controls are `internal/component/plugin/process/process.go` `startChildCmd`
+and `test/plugin/pki-ca-root-export.ci`. Default ZeFS keys, the public
+launch environment, TLS wire and command grammar stay compatible. Use the
+same projection for both initial and transition plugin config builders.
 
 ## Risks & Assumptions
 
-### Assumptions
-| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
-|----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | A `meta/`-prefixed name reaches a blob key and never a filesystem path | `resolveKey` and `isNamespaced` (`internal/component/config/storage/blob.go`) | The default arm carries the same defect as a filesystem-backed store | `TestDefaultArmWritesNoFileBesideTheStore` | unvalidated |
-| A-2 | The blob file is 0600 by construction, so the default arm needs no mode enforcement of its own | `atomicWrite` uses `os.CreateTemp` (`pkg/zefs/store.go`), stated in `docs/architecture/zefs-format.md` | The default arm needs the same mode guard as the location arm | existing `TestRootKeyIsWrittenPrivate` | unvalidated |
-| A-3 | `LoadConfigResult.ConfigDir` is the working directory in stdin mode, so it is never a safe candidate | `LoadConfig` (`internal/component/config/loader.go`) | A candidate list that includes it reintroduces the defect for `ze start -` | `TestWorkingDirectoryIsNeverACandidate` | unvalidated |
-| A-4 | `mandatory true` on `type` fires only when the operator writes the `local-ca` block, so the block stays optional | `walkTree` and `validateContainerEntry` (`internal/component/config/yang/validator.go`) report a mandatory child only for a container present in the data | Every existing config without a `local-ca` block fails validation, which breaks every deployment at once | `test/parse/pki-local-ca-absent-block-is-valid.ci` | unvalidated |
-| A-5 | Only a root held in the store needs to keep its identity across this change. A root under a working directory is stopped rather than adopted | `CLAUDE.md`, owner directive 2026-08-30, plus the owner's instruction of 2026-09-04 to guard unconditionally | An operator with a working root is stopped and must move two files by hand, which is the intended cost of never rotating in silence | `TestStrayRootErrorNamesTheFileAndBothArms` | unvalidated |
-| A-6 | The three hub boot tests already set `ze.config.dir` to a temporary directory, so the default arm's second step opens a blob there and none of them needs an edit | `cmd/ze/hub/main_servers_test.go` and `cmd/ze/hub/service_grpc_test.go` each set `ze.config.dir` and then pass `storage.NewFilesystem()` to `runYANGConfig`, so the first step cannot resolve and the second must | Those tests fail closed at boot and each needs a location written into it | running them | unvalidated |
-| A-7 | File ownership is readable through `os.Stat` on every platform Ze builds for | `internal/appliance/crypto.go` writes secrets with no ownership test today | The ownership guard needs a platform split, or it refuses everywhere | `TestLocationArmRefusesAForeignOwner` | unvalidated |
-| A-8 | The process working directory at startup is the directory the defect wrote into, so `<cwd>/meta/ca/` is where a stray root sits | `atomicWriteFile` (`internal/component/config/storage/storage.go`) resolves a relative name against the process working directory, and `LoadOrGenerateRootFor` passes the two registered key names unchanged | The guard looks in the wrong place and a stray root is still rotated in silence | `TestStrayRootInTheWorkingDirectoryRefusesStartup` | unvalidated |
-| A-9 | A PEM document holding a CERTIFICATE block and a PRIVATE KEY block is what an operator can produce for the `blob` leaf | `ParseConfig` (`internal/component/pki/config.go`) already reads a PEM document for `ca` and `certificate`, and `show pki local-ca pem` prints the certificate half in that encoding | The `blob` arm cannot be filled from what Ze itself prints, so the operator has no route into it | `TestBlobArmReadsABundleZeItselfCanPrint` | unvalidated |
+| ID | Assumption and basis | If wrong | Validation |
+|----|----------------------|----------|------------|
+| A-1 | Existing external users may augment `pki` siblings; the join rule reserves a whole marked root today. | Marking `pki` as a whole would break those external configs. | Join a fixture that augments a sibling. Refuse an augment under `local-ca`. |
+| A-2 | Host files may be unreadable to an offline doctor process with different privileges. | A read refusal could wrongly be called a missing pair or a daemon failure. | Test permission failure and report which process inspected it. |
+| A-3 | There can be prior trust even without durable keys in the selected source, as shown by the historical loose-file producer. | Generating a fresh CA silently would break clients. | With a missing pair, put each legacy object at its old path and verify generation is blocked. |
 
-### Risks
-| ID | Risk | Early signal | Mitigation / fallback |
-|----|------|--------------|----------------------|
-| R-1 | The daemon refuses to start where it used to start, because no location resolves | A `ze start` that exits 1 with the new error | The error names both leaves and `ze.config.dir`, and the change note says so. Refusing is the decision: a location Ze invents is what caused the defect |
-| R-2 | The doctor's move to the post-config phase loses the authority report for a daemon whose config is broken | `ze doctor` prints nothing about the root on a config that fails to parse | Accepted and stated in `pki-store.md`. A daemon with a broken config does not start, so it has no authority to report on |
-| R-3 | `type` names one arm while the other arm's leaf is the one that is set, and Ze reads the wrong one | A daemon that starts with a `blob` in the config and presents a certificate that is not it | `ParseConfig` refuses the disagreement and names the leaf. The resolver never reads a leaf the named arm does not own, so a value that is present and unused cannot reach a store |
-| R-4 | A second caller resolves its own store and generates a second root | Two roots in one daemon, or a managed client refused by a hub it trusts | `startManagedServer` takes the loaded root as an argument, and `LoadOrGenerateRoot` keeps exactly one caller |
-| R-5 | An operator writes a directory on a shared or world-readable volume | None at runtime, which is why the guard is at startup | Ze refuses a directory with any group or other permission bit, and refuses a key file that is not a regular file owned by the process user |
-| R-6 | The blob arm puts a root private key into `show configuration` and into every backup | Nothing fails; the exposure is silent | The `blob` leaf is `ze:sensitive`, so the config file holds `$9$` and the display masks it. The daemon logs one line at load naming the exposure, in the shape `warnPlaintextOnDisk` already uses |
-| R-7 | A reload changes the `local-ca` block and the running root no longer matches the config | A config the operator believes is in force | The reload path logs that the change takes effect at the next start and leaves the root in force, which is what SSH already does for its host key |
-| R-8 | Two daemons share one blob and each replaces the other's keys | State that was written and is no longer there | Out of scope and already recorded in `plan/journal/store-serializes-in-process-only.md`. This spec neither widens nor narrows it |
-| R-9 | The stray-root guard stops a daemon that started yesterday, on a machine where a previous run left `meta/ca/` behind | A `ze start` that exits 1 naming `<cwd>/meta/ca/key` | The error names the file, says Ze will not read or replace it, and names the two arms that can home it. Ze never deletes, moves or rotates the file it found |
-| R-10 | The guard fires inside `go test ./cmd/ze/hub/...` on a developer machine that already holds the artifact `TestAPIBootWarnsExactlyWhenNoUsersAndNoToken` used to create | A hub test that exits with the stray-root refusal rather than its own assertion | That leftover is untracked and hidden by a `.gitignore` line, so it is deleted by hand once. The producing test is fixed in this spec's phase 1 so no run recreates it, which closes the row in `plan/journal/test-artifacts-land-in-the-repository-root.md` |
-
-## Blast Radius
-
-| Question | Answer |
-|----------|--------|
-| What breaks if this is wrong? | Every internal TLS listener that has no operator-named certificate: the plugin hub acceptor, the managed config server, and any client that trusts an exported root. A wrong location either rotates the authority, which refuses every client that trusted the old one, or writes a private key somewhere unsafe |
-| How is it reverted? | A single commit revert. The default arm keeps the same keys and the same bytes, so a reverted daemon reads the root the fixed daemon wrote. A root generated into a configured directory is not visible to a reverted daemon, which would generate a new one |
-| Who else touches this path? | `internal/appliance` (a second `RootStore` implementation, unmodified by this spec), `cmd/ze/hub` (two call sites), `internal/component/plugin` and `internal/component/managed` (consumers of the issued leaf). `spec-local-ca` closed on 2026-09-04 and is the spec that built this surface |
-
-## Wiring Test (MANDATORY -- NOT deferrable)
-
-| Entry Point | → | Feature Code | Test |
-|-------------|---|--------------|------|
-| `pki { local-ca { type location; location "/abs/dir"; } }` in a config file | → | `pki.ResolveRootStore` returns the location store, which writes `ca-cert.pem` and `ca-key.pem` inside that directory | `TestConfiguredDirectoryHoldsTheRoot` |
-| `pki { local-ca { type blob; blob "<PEM bundle>"; } }` | → | `pki.ResolveRootStore` returns the blob store, `LoadOrGenerateRoot` reads it and writes nothing | `TestBlobArmIsUsedAndNothingIsWritten` |
-| A `local-ca` block whose `type` and leaves disagree | → | `pki.ParseConfig` returns an error naming the leaf, and the config load stops | `TestTypeAndLeafMustAgree` |
-| No `local-ca` block, blob-backed daemon | → | `pki.ResolveRootStore` returns the daemon's store, keys unchanged | `TestDefaultArmKeepsTheStoreKeys` |
-| No `local-ca` block, no store reachable | → | `pki.ResolveRootStore` returns an error and `runYANGConfig` exits 1 | `TestRefusesWhenNoLocationResolves` |
-| A root sits at `<cwd>/meta/ca/key` | → | `pki.ResolveRootStore` refuses on every arm and `runYANGConfig` exits 1 | `TestStrayRootInTheWorkingDirectoryRefusesStartup` |
-| `ze start <config>` run from a scratch working directory | → | `runYANGConfig` → `ResolveRootStore` → `LoadOrGenerateRoot` | `test/plugin/pki-root-never-lands-in-the-working-directory.ci` |
-| `ze doctor` on a config that names a directory | → | `checkCARoot` in the post-config phase reads that directory | `test/ui/doctor-pki-ca-root-configured-directory.ci` |
+| ID | Failure | Early signal | Mitigation |
+|----|---------|--------------|------------|
+| R-1 | Startup scans one source and full config selects another. | Source and validated certificate differ. | Before further use refuse ambiguity. Keep one active root. |
+| R-2 | Candidate rollback changes configuration, environment or trust before admission. | Rejected candidate writes settings, history or root keys. | Parse read-only, check compatibility, then compare and promote. |
+| R-3 | Location race or crash yields a partial pair. | One surviving half or directory identity changes. | Secure descriptor-relative I/O, serialize creation, classify absence separately, preserve both files on refusal. |
+| R-4 | Private material reaches logs, plugin payload or certificate export. | Synthetic key sentinel appears outside its approved config/backup. | Mask errors and display, project out the subtree at plugin delivery, export certificate only. |
+| R-5 | Early issuer unavailable with a declared external module. | Full parser cannot judge sections that require its schema. | Refuse authenticated plugin startup with the source repair, and keep unaffected services in runs that can validate without it. |
 
 ## Acceptance Criteria
 
-| AC ID | Input / Condition | Expected Behavior |
-|-------|-------------------|-------------------|
-| AC-1 | A daemon starts from an arbitrary working directory, with a filesystem-backed config store and no `local-ca` block | Nothing is created in that working directory. No `meta` directory, no key, no certificate |
-| AC-2 | A daemon with a blob-backed store and no `local-ca` block starts, stops and starts again | The root is read from `meta/ca/cert` and `meta/ca/key` of that blob, and the second start presents the same certificate, with the same serial. A config written before this change needs no edit to keep its root |
-| AC-3 | `type location` and a `location` naming an absolute directory that does not exist | Ze creates it with mode 0700, writes `ca-cert.pem` and `ca-key.pem` with mode 0600, and a restart presents the same root |
-| AC-4 | `location` names a relative path | The daemon refuses to start. The error names the leaf, the value it was given, and that the path must be absolute |
-| AC-5 | `location` names an existing directory whose mode carries any group or other bit | The daemon refuses to start. The error names the directory and its mode |
-| AC-6 | The configured directory holds a `ca-key.pem` that is not a regular file, carries a group or other permission bit, or is owned by another user | The daemon refuses to start, naming which of the three it found. A guard that cannot read the mode or the owner refuses rather than passing |
-| AC-7 | `type blob` and a `blob` holding a CERTIFICATE block and a PRIVATE KEY block | The daemon issues from that root: an issued leaf's issuer common name and authority key identifier match the configured certificate. No file and no store key is written |
-| AC-8 | `blob` holds one PEM block only, either the certificate or the private key | The config is refused at parse time, naming the block that is missing |
-| AC-9 | `type` names one arm and the leaf that is set belongs to the other, in each direction | The config is refused at parse time. The error names the `type` value, the leaf that arm requires, and the leaf that must not be set |
-| AC-10 | No `local-ca` block, no blob-backed store, and `ze.config.dir` unset with the binary in an unknown layout | The daemon refuses to start. The error names `type location`, `type blob` and `ze.config.dir` |
-| AC-11 | `ze doctor` runs against a config that names each arm in turn | The report describes the root at the configured location: absent, unloadable, or expiring, with the same codes as today plus the location in the message |
-| AC-12 | A reload changes the `local-ca` block | The root in force does not change, and one log line says the change takes effect at the next start |
-| AC-13 | A daemon starts the managed config server | The server uses the root the hub loaded. `LoadOrGenerateRoot` has exactly one caller in `cmd/ze` |
-| AC-14 | `show pki local-ca pem` runs on a daemon using each arm in turn | The printed certificate is the one at the configured location |
-| AC-15 | The blob arm is in force | One log line at startup names the exposure: the root private key is in the config file and in every backup of it |
-| AC-16 | A `local-ca` block is written with no `type` leaf | The config is refused by the schema, naming `type` as mandatory and listing `location` and `blob` as its values |
-| AC-17 | `type` names an arm and that arm's leaf is absent, in each direction | The config is refused at parse time, naming the `type` value and the leaf it requires |
-| AC-18 | A file exists at `<cwd>/meta/ca/cert` or `<cwd>/meta/ca/key` when the daemon starts, on any arm including the default | The daemon refuses to start and names the absolute path of the file it found. It does not read, move, delete or replace that file, and it generates no new root |
+| ID | Input | Observable outcome |
+|----|-------|--------------------|
+| AC-1 | Start twice from different directories with the same owned store and no block. | One stored CA certificate, same public DER after restart, and successful initial TLS issuance. No `meta/ca` is created under either working directory. An imported ZeFS artifact retains the same stored key pair. |
+| AC-2 | Eligible stdin startup with no store and no block. | TLS uses one process-local root. Restart issues a different ephemeral root and the existing warning explains why. An inaccessible store is still refused. |
+| AC-3 | Valid absolute `location` with an existing pair, or missing directory. | Existing bytes are preserved and their certificate is served. A genuinely new location creates mode `0700` and two mode `0600` files, then reuses that certificate after restart. |
+| AC-4 | Partial, unreadable, unsafe, or mismatched pair in a persistent source. | The failing outcome identifies its source and gives matching-half or permission recovery. Local validation under the daemon's startup identity gives the same readiness outcome. The surviving bytes stay intact. An ordinary absent pair still generates under the conditions of AC-1/3. |
+| AC-5 | Valid inline PEM in brace, set, and set-with-metadata input. A plugin requests `*`, `pki`, or `pki/local-ca`. | The certificate issues TLS and matches the public export. Config display masks the bundle and authored saved config round-trips it as sensitive. No plugin receives the block through startup, verify, apply, rollback, diff, restore or inspection. An IKE or RPKI fixture still gets its named PKI entries. |
+| AC-6 | Missing, contradictory or malformed source settings with a usable durable default. | Validation, commit and boot reject the same explicit path and cause without echoing private data. Boot does not prune the explicit declaration or fall back to the usable default. Omitted block and an authorized valid source still parse. |
+| AC-7 | A custom explicit CA with a distinct DN, an external Stage 1 schema, hub TLS, an unnamed managed listener and a named managed certificate fixture. | Real plugin and unnamed managed client TLS handshakes succeed using the configured public CA, and export matches. A valid named managed cert still wins. A sibling augment joins and an augment of reserved `local-ca` is refused. |
+| AC-8 | A loose cert or key exists before first generation, including ephemeral startup. | Refuse creating a replacement, report the exact path, and preserve bytes. With the matching pair explicitly installed in a secure directory, startup uses the old certificate. An existing valid selected pair can serve despite the unrelated loose entry. |
+| AC-9 | Downgrade candidates B, then A via another directory, with active authority A and distinct daemon environment values. | Admit and publish the compatible A candidate, retain the early issuer, apply only the selected daemon environment, and keep plugin TLS working. Skip B before backup or publication. Doctor shows the accepted location and a subsequent reload of that accepted declaration succeeds. |
+| AC-10 | Downgrade with only B, an unreadable original source, or a newer-stamped, otherwise valid config with an empty pair and a required early fork. | Reject automatic recovery and report why. No rejected candidate changes the active file, history, environment or CA material. The empty-pair case forks no plugin and reports explicit compatible-file recovery. With no early fork, an eligible same-destination first generation after acceptance and a compatible non-CA downgrade still work. Existing concurrent promotion refusal remains. |
+| AC-11 | Invalid selected pair, or a live candidate changes CA selection and an environment value. | With valid config and no required plugin control dependency, an independently configured listener and a valid named managed TLS endpoint remain usable. An unnamed issuer-dependent managed endpoint stays down and reports the CA cause in its own fixture. A required plugin transport cannot start with substitute trust. SIGHUP rejects the whole change and leaves the environment sentinel and active configuration in effect. Normal non-CA updates still apply. |
+| AC-12 | Online and offline doctor inspect absent, partial, invalid, expiring and valid sources. Test post-drop permissions and a daemon request with another location. | Offline doctor reports the selected source, inspection privileges and applicable recovery steps with no mutation. Runtime export and diagnostics use the boot record even if the service user cannot reopen the protected files. A daemon request naming another directory receives a structural verdict without causing a host file read. |
+| AC-13 | Run the hub boot regression `TestAPIBootWarnsExactlyWhenNoUsersAndNoToken`. Give the fixture a temporary working directory as well as its temporary owned tree. | It emits its expected warning and creates no package-directory CA material. The legacy-specific fixture covers the old path guard. Record the scoped proof against the owned journal row. |
+| AC-14 | Try an explicit CA that lacks certificate-signing usage, is expired or not yet valid, carries an unhandled critical extension, cannot verify the listener's names or server use, or has the same prepared DN as that listener's leaf. | Local inspection or listener preparation identifies the cause before serving. A failed early hub check starts no plugin under that CA, and an unusable managed leaf never becomes ready. A CA with the same CN and an additional DN attribute passes the relevant real TLS handshake. Existing stored roots retain their load and expiry diagnostics. |
 
-## End-to-End User Stories
+## Wiring Test
 
-| # | User does | Path through system | Test proving it works |
-|---|-----------|--------------------|-----------------------|
-| 1 | Keeps the root on an encrypted volume, away from the config | config `type location` plus `location` → `ParseConfig` → `ResolveRootStore` → location store → `LoadOrGenerateRoot` | `test/plugin/pki-local-ca-location.ci` |
-| 2 | Holds one root centrally and pastes it into each router's config | config `type blob` plus `blob` → blob store → `LoadOrGenerateRoot` | `test/plugin/pki-local-ca-blob.ci` |
-| 3 | Writes nothing and keeps the root Ze already generated | no block → the store Ze already resolves → same two keys | `TestDefaultArmKeepsTheStoreKeys`, `test/managed/managed-hub-ca-trust.ci` unchanged and still green |
-| 4 | Runs `ze start` from a checkout or a scratch directory | no block → resolved store → nothing in the working directory | `test/plugin/pki-root-never-lands-in-the-working-directory.ci` |
-| 5 | Runs `ze doctor` before starting the daemon | parsed config → configured location → diagnostics | `test/ui/doctor-pki-ca-root-configured-directory.ci` |
-| 6 | Upgrades a daemon that once ran from a directory holding `meta/ca/` | startup → stray-root guard → refusal naming the file | `test/plugin/pki-stray-root-in-working-directory-refused.ci` |
+| Public entry point | Proof |
+|--------------------|-------|
+| `ze start` with configured source | `TestBootLocalCAOwnsPluginAndManagedTrust`, `TestStartLocalCALegacyRecovery`, `TestBootRejectsUnusableConfiguredLocalCA` |
+| First-pass and full validation | `TestFirstPassKeepsPKISiblingAugment`, `TestLocalCAValidationAgreesAcrossEntryPoints` |
+| Stored source and directory creation | `TestLocalCASelectedSourceLifecycle`, `TestLocalCAPartialPublicationPreservesSurvivor` |
+| Automatic downgrade startup | `TestDowngradeSkipsDifferentLocalCA`, `TestDowngradeCARejectionLeavesBootInputsUntouched` |
+| Commit and reload | `TestReloadRefusesLocalCAChangeBeforeApply` |
+| `ze doctor` and public CA export | `TestDoctorUsesSelectedLocalCASource`, `TestExportRootPrintsTheCertificateOnly` |
 
 ## 🧪 TDD Test Plan
 
-### Unit Tests
-| Test | File | Validates | Status |
-|------|------|-----------|--------|
-| `TestDefaultArmKeepsTheStoreKeys` | `internal/component/pki/rootstore_test.go` | With no config block and a blob-backed store, the resolved store reads and writes `meta/ca/cert` and `meta/ca/key` (AC-2) | |
-| `TestRefusesWhenNoLocationResolves` | `internal/component/pki/rootstore_test.go` | No block, no blob-backed store, no config dir: an error, and no file created anywhere (AC-10) | |
-| `TestWorkingDirectoryIsNeverACandidate` | `internal/component/pki/rootstore_test.go` | The resolver is driven from a temporary working directory and creates nothing in it, on every arm (AC-1, A-3) | |
-| `TestStrayRootInTheWorkingDirectoryRefusesStartup` | `internal/component/pki/rootstore_test.go` | A `meta/ca/cert` or `meta/ca/key` planted in the working directory makes every arm refuse, and the planted bytes are unchanged after the call (AC-18, A-8) | |
-| `TestStrayRootErrorNamesTheFileAndBothArms` | `internal/component/pki/rootstore_test.go` | The refusal carries the absolute path it found, and names `type location` and `type blob` as the two ways to home it (AC-18, A-5) | |
-| `TestConfiguredDirectoryHoldsTheRoot` | `internal/component/pki/rootstore_test.go` | Generation into a configured directory: 0700 directory, `ca-cert.pem` and `ca-key.pem` at 0600, second load reads the same root (AC-3) | |
-| `TestLocationArmRefusesARelativeDirectory` | `internal/component/pki/rootstore_test.go` | A relative value is an error naming the leaf and the value (AC-4) | |
-| `TestLocationArmRefusesAGroupReadableDirectory` | `internal/component/pki/rootstore_test.go` | Modes 0750, 0705 and 0777 are each refused, 0700 is accepted (AC-5) | |
-| `TestLocationArmRefusesAnUnsafeKeyFile` | `internal/component/pki/rootstore_test.go` | A key file that is a symlink, a directory, or carries a group or other bit is refused (AC-6) | |
-| `TestLocationArmRefusesAForeignOwner` | `internal/component/pki/rootstore_test.go` | A key file owned by another user is refused, and a guard that cannot read the owner refuses too (AC-6, A-7) | |
-| `TestBlobArmIsUsedAndNothingIsWritten` | `internal/component/pki/rootstore_test.go` | The blob arm loads the configured pair, and its `WriteFile` returns an error rather than persisting (AC-7) | |
-| `TestBlobArmReadsABundleZeItselfCanPrint` | `internal/component/pki/config_test.go` | A bundle built from what `show pki local-ca pem` prints, plus the matching key, parses into both halves (A-9) | |
-| `TestBlobArmRefusesAHalfBundle` | `internal/component/pki/config_test.go` | A certificate with no key block, and a key with no certificate block, are each refused by the name of the missing block (AC-8) | |
-| `TestTypeAndLeafMustAgree` | `internal/component/pki/config_test.go` | `type location` with only `blob` set, and `type blob` with only `location` set, are each refused naming both leaves (AC-9) | |
-| `TestTypeRequiresItsOwnLeaf` | `internal/component/pki/config_test.go` | `type location` with no `location`, and `type blob` with no `blob`, are each refused naming the leaf the type requires (AC-17) | |
-| `TestDefaultArmWritesNoFileBesideTheStore` | `internal/component/pki/rootstore_test.go` | After a generation through the default arm, the blob's own directory holds only the blob file (A-1) | |
-| `TestDoctorReadsTheConfiguredLocation` | `internal/component/pki/doctor_test.go` | The check reports a missing, unloadable and expiring root at a configured directory, and the message names the location (AC-11) | |
-| `TestReloadDoesNotRotateTheRoot` | `cmd/ze/hub/main_reload_test.go` | A reload that changes the block leaves the loaded root in place and logs the restart requirement (AC-12) | |
-| `TestManagedServerTakesTheLoadedRoot` | `cmd/ze/hub/managed_server_test.go` | The server is constructed with the hub's root, and no second resolution happens (AC-13) | |
-| `TestAbsentBlockNeedsNoTypeLeaf` | `internal/component/config/yang/validator_test.go` | A config with no `local-ca` block validates, so `mandatory true` on `type` does not make the block mandatory (A-4) | |
+| Scope | Test | Checks |
+|-------|------|--------|
+| PKI unit | `TestLocalCASelectedSourceLifecycle`, `TestLocalCAPartialPublicationPreservesSurvivor`, `TestConfiguredLocalCAIssuerProfile` | AC-1–AC-5 and AC-14. Include invalid-PEM, non-CA, key mismatch, symlink, FIFO, owner/mode and interrupted writes. Exercise signing usage, validity bounds, critical extensions, and actual prepared DN matching. Keep the generated CA test for DN uniqueness. |
+| Config unit | `TestFirstPassKeepsPKISiblingAugment`, `TestLocalCAValidationAgreesAcrossEntryPoints` | AC-5–AC-7. Run both forms, skipped siblings, inactive input, exact-path request and existing named PKI delivery in initial and transition output. |
+| Hub unit | `TestDowngradeSkipsDifferentLocalCA`, `TestDowngradeCARejectionLeavesBootInputsUntouched`, `TestReloadRefusesLocalCAChangeBeforeApply` | AC-9–AC-11. Use different environment sentinels. Verify the allowed first-generation and invalid original cases with and without an early fork. |
+| Functional | `test/plugin/pki-local-ca-boot.ci`, `test/plugin/pki-local-ca-legacy-recovery.ci`, `test/parse/pki-local-ca-validation.ci`, `test/ui/doctor-pki-ca-root-configured.ci` | Prove usable transport and certificate continuity, and compare refusal and recovery through real CLI routes. Existing managed CA trust and named certificate tests cover precedence. |
+| Interop | N-A | Existing TLS verifiers and carried certificate remain unchanged. |
 
-### Boundary Tests (numeric inputs)
-| Field | Range | Last Valid | Invalid Below | Invalid Above |
-|-------|-------|------------|---------------|---------------|
-| Directory mode | 0700 only | 0700 | N/A | 0701, 0710, 0750, 0777 each refused |
-| Key file mode | 0600 and 0400 | 0600 | N/A | 0601, 0640, 0644 each refused |
-| Certificate file mode | any mode readable by the process | 0644 | N/A | N/A, the certificate is public material |
+## Subsystems changed
 
-### Functional Tests
-| Test | Location | End-User Scenario | Status |
-|------|----------|-------------------|--------|
-| `pki-root-never-lands-in-the-working-directory` | `test/plugin/*.ci` | A daemon started from a scratch working directory leaves it empty (AC-1) | |
-| `pki-local-ca-location` | `test/plugin/*.ci` | The operator points the root at a directory, restarts, and gets the same root (AC-3, story 1) | |
-| `pki-local-ca-blob` | `test/plugin/*.ci` | The operator pastes a root into the config and the daemon issues from it (AC-7, story 2) | |
-| `pki-stray-root-in-working-directory-refused` | `test/plugin/*.ci` | A daemon started beside a `meta/ca/` pair refuses and leaves the files untouched (AC-18, story 6) | |
-| `pki-local-ca-relative-location-refused` | `test/parse/*.ci` | A relative directory is refused with a message that names the leaf (AC-4) | |
-| `pki-local-ca-type-and-leaf-must-agree` | `test/parse/*.ci` | Each disagreement between `type` and the leaves is refused, and a block with no `type` is refused by the schema (AC-9, AC-16, AC-17) | |
-| `pki-local-ca-absent-block-is-valid` | `test/parse/*.ci` | A config with no `local-ca` block validates and keeps the default arm (AC-2, A-4) | |
-| `doctor-pki-ca-root-configured-directory` | `test/ui/*.ci` | `ze doctor` reports the root at the configured directory (AC-11) | |
-| `managed-hub-ca-trust` | `test/managed/*.ci` | The existing two-daemon trust test still passes, unchanged (AC-2, story 3) | |
-
-### Interop Tests (Scope: protocol)
-| Scenario | Directory | Peer Daemon | What It Proves | Status |
-|----------|-----------|-------------|----------------|--------|
-| N-A | N-A | N-A | No wire-visible change. The certificates Ze issues, and the chain a peer validates, are byte-identical whatever arm holds the root. The two-daemon `managed-hub-ca-trust` test is the closest thing to an interop proof this surface has, and it stays green | |
-
-## Files to Modify
-- `internal/component/pki/ca.go` - `LoadOrGenerateRootFor` keeps its shape; the file gains nothing but a doc pointer to the resolver
-- `internal/component/pki/config.go` - `ParseConfig` reads the `local-ca` container, refuses a `type` that disagrees with the leaves and a `blob` carrying one PEM block, and returns the parsed source
-- `internal/component/pki/types.go` - `PKIConfig` gains the parsed arm as a value type
-- `internal/component/pki/doctor.go` - the check moves to the post-config phase and resolves the configured location
-- `internal/component/pki/yang/ze-pki-conf.yang` - the `local-ca` presence container, its `type`, `location` and `blob` leaves, and their `description` and `ze:help` texts
-- `cmd/ze/hub/main.go` - resolve the location before loading the root, and pass the loaded root to the managed server
-- `cmd/ze/hub/managed_server.go` - take the root as an argument
-- `cmd/ze/hub/main_reload.go` - warn when a reload changes the block
-- `internal/core/diagnostic/codes.go` - the two new refusal codes and their operator text
-- `docs/architecture/pki/pki-store.md` - the two decisions this spec overturns, the three arms and their discriminator, the guards, the stray-root refusal, and the doctor phase
-- `docs/architecture/zefs-format.md` - qualify "written once on the first daemon start" with the arm it describes
-- `docs/architecture/hub-architecture.md` - the resolution step between the config parse and the root load
-- `docs/architecture/fleet-config.md` - the managed server takes the loaded root
-- `docs/guide/configuration.md` - the `local-ca` block in the PKI Certificate Store section
-- `docs/config-reference.md` - the `local-ca` syntax
-- `docs/features.md` - the operator can choose where the root lives
-
-## Files to Create
-- `internal/component/pki/rootstore.go` - `ResolveRootStore`, the blob store, the location store, the stray-root guard and the permission guards
-- `internal/component/pki/rootstore_test.go` - the unit tests above
-- `test/plugin/pki-root-never-lands-in-the-working-directory.ci` - the defect's functional proof
-- `test/plugin/pki-local-ca-location.ci` - story 1
-- `test/plugin/pki-local-ca-blob.ci` - story 2
-- `test/plugin/pki-stray-root-in-working-directory-refused.ci` - AC-18, story 6
-- `test/parse/pki-local-ca-relative-location-refused.ci` - AC-4
-- `test/parse/pki-local-ca-type-and-leaf-must-agree.ci` - AC-9, AC-16, AC-17
-- `test/parse/pki-local-ca-absent-block-is-valid.ci` - AC-2, A-4
-- `test/ui/doctor-pki-ca-root-configured-directory.ci` - AC-11
+- `internal/component/pki` – source parsing, inspection, publication, and diagnostics.
+- `internal/component/config` – scoped first pass, plugin projection, and recovery admission.
+- `internal/component/plugin/manager` – keep the plugin acceptor down when its authority is unavailable and no plugin needs it.
+- `internal/component/plugin/server` – apply the restricted configuration view to plugin transaction and inspection paths.
+- `cmd/ze/hub` – wire the boot authority into startup, managed and reload paths.
+- `test/plugin` – prove boot and legacy recovery through the external plugin path.
+- `test/parse` – prove source declarations through configuration validation.
+- `test/ui` – prove doctor outcomes through the operator command.
 
 ### Integration Checklist
-| Integration Point | Applies? | File / reason |
-|-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | Yes | `internal/component/pki/yang/ze-pki-conf.yang`, a `local-ca` presence container inside the existing `pki` container, holding `type`, `location` and `blob` |
-| YANG validation constraints | Yes | `type` is an `enumeration` of `location` and `blob`, so an unknown word is refused with the valid list, and it carries `mandatory true` so the block cannot exist without a discriminator. The `location` leaf takes `type string` with a `pattern` that requires a leading slash, so a relative value is refused by the schema before any code runs. The `blob` leaf carries `ze:sensitive` |
-| YANG custom validators | No | Neither arm needs a runtime set, and the agreement between `type` and the leaves spans two nodes, which a per-leaf `ze:validate` cannot see. `ParseConfig` refuses it instead, naming the leaf. Absoluteness is a pattern, and the permission tests are startup guards over the live filesystem rather than config validation |
-| CLI commands/flags | No | No new command. `show pki local-ca pem` already prints the loaded root and keeps working on every arm |
-| CLI grammar (keyword before value) | N-A | No command is added |
-| Editor autocomplete | Yes | Automatic for the new leaves from their YANG types, and the `type` enum offers its two values as completion rows. The `location` leaf offers no dynamic completion, because a path on the router's filesystem is not enumerable from the editor's process |
-| Functional test for new RPC/API | Yes | `test/plugin/pki-local-ca-location.ci` and `test/plugin/pki-local-ca-blob.ci` |
-| Pipe completeness | N-A | No new command output |
-| Env var registration | N-A | Nothing lands under `environment/`. The decision table in `ai/patterns/config-option.md` answers YANG on three rows: an operator sets it, it belongs in `show configuration` and in a backup, and it is not a debug or bootstrap knob |
-| Doctor check for runtime dependencies | Yes | The existing `pki-ca-root` check moves phase and gains the configured location. Two new codes in `internal/core/diagnostic/codes.go`: `config-pki-ca-root-location` for a location Ze refuses, and `config-pki-ca-root-stray` for a root found in the working directory. Both take the `config-` prefix because each is a startup refusal rather than a doctor finding, which is how `config-bgp-peer` and the `config-yang-*` set are already named. Unit test in `internal/component/pki/doctor_test.go`, functional test in `test/ui/doctor-pki-ca-root-configured-directory.ci` |
-| Prometheus counters/metrics | No | The root's state is a doctor and health concern, and both surfaces already report it. A counter of a value that changes once per decade earns nothing |
-| BGP family surface (new SAFI / capability / attribute) | N-A | No BGP surface |
+
+| Integration | Applies? | Evidence or reason |
+|-------------|----------|--------------------|
+| YANG schema and constraints | Yes | `ze-pki-conf.yang` owns the optional block, mandatory enum and sensitive leaf. |
+| Custom validation | Yes | PKI registers the cross-leaf check through the shared tree-validator registry. |
+| CLI command and grammar | Yes | Existing `set`, `edit`, and `show pki local-ca pem` paths cover the new leaves. Use the existing CA export RPC for unavailable-source evidence. |
+| Editor completion | Yes | Model enumerates source choices. |
+| Functional RPC proof | Yes | Boot and existing export command are exercised in the plugin tests. |
+| Pipe completeness | N-A | Output schema and pipe behavior stay the same. |
+| Environment registration | N-A | `local-ca` is a PKI setting. |
+| Doctor and publication codes | Yes | Registered check, legacy and downgrade recovery cases, and existing source and reload codes follow the diagnostic table. |
+| Metrics | N-A | Source failures use existing doctor and log surfaces. |
+| BGP family | N-A | BGP wire and capability handling are unchanged. |
 
 ### Documentation Update Checklist
-| # | Question | Applies? | File to update |
-|---|----------|----------|---------------|
-| 1 | New user-facing feature? | Yes | `docs/features.md`, the line that names where the local certificate authority root lives |
-| 2 | Config syntax changed? | Yes | `docs/guide/configuration.md` (PKI Certificate Store section), `docs/config-reference.md` |
-| 3 | CLI command added/changed? | No | No command is added or changed |
-| 4 | API/RPC added/changed? | No | No RPC is added or changed |
-| 5 | Plugin added/changed? | No | The plugin hub is a consumer of the issued leaf and is unaffected |
-| 6 | Has a user guide page? | Yes | `docs/guide/configuration.md` |
-| 7 | Wire format changed? | No | No wire format is touched |
-| 8 | Plugin SDK/protocol changed? | No | The SDK reads the root certificate from its environment slot, unchanged |
-| 9 | RFC behavior implemented, changed, or newly proven? | No | No RFC requirement changes |
-| 10 | Test infrastructure changed? | No | The new tests use the existing `.ci` runner and fixture shapes |
-| 11 | Affects daemon comparison? | No | `docs/comparison.md` names no certificate authority behavior |
-| 12 | Internal architecture changed? | Yes | `docs/architecture/pki/pki-store.md`, `docs/architecture/zefs-format.md`, `docs/architecture/hub-architecture.md`, `docs/architecture/fleet-config.md`. `docs/architecture/appliance/builder.md` is NOT edited: `internal/appliance/ca.go` is unmodified, so every sentence on that page stays true |
-| 13 | Route metadata keys added/changed? | No | No route metadata |
-| 14 | Prometheus counters added/changed? | No | No counter is added |
-| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | The two new diagnostic codes are inventory. `docs/guide/status.md` lists the pki doctor codes |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | DERIVED: run `./le spec citation anchors spec plan/release/fixes/spec-fixit-ca-root-location.md`. The `// Design:` headers of the files named above declare `docs/architecture/pki/pki-store.md`, `docs/architecture/pki/tls-listeners.md`, `docs/architecture/hub-architecture.md`, `docs/architecture/fleet-config.md` and `docs/architecture/zefs-format.md`. Three are named as UNAFFECTED. `docs/architecture/pki/tls-listeners.md`: `internal/component/pki/tls.go` is not modified, and the named-certificate path it describes outranks issuance on every arm, unchanged. `docs/architecture/appliance/builder.md`: `internal/appliance/ca.go` is not modified, so the appliance keeps its own store, its own two file names and its own passphrase. `docs/features/ai-first.md`: `internal/core/resolve/resolve.go` was read for how the daemon's store is chosen and is not modified, because the CA resolution sits above it and reads its result |
-| 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/configuration.md` shows a `pki` block. The example gains the new container, and the pki-store page's claim that the root cannot live in config is corrected rather than left beside the new leaf |
+
+| # | Applies? | Evidence or planned update |
+|---|----------|----------------------------|
+| 1 | Yes | `features/pki-certificate-store.md` documents local sources and verification evidence. |
+| 2 | Yes | Add modeled config in `docs/guide/configuration.md` and first-pass/downgrade rules in `docs/architecture/config/syntax.md`. |
+| 3 | Yes | `docs/guide/command-reference.md` explains CA export on a configured or unavailable source. |
+| 4 | N-A | API and RPC schemas are unchanged. |
+| 5 | N-A | Existing plugin registry entries remain. |
+| 6 | Yes | Configuration guide includes repair and restart examples. |
+| 7 | N-A | Wire format stays unchanged. |
+| 8 | N-A | SDK and protocol stay unchanged. |
+| 9 | Yes | Review the RFC 5280 DN uniqueness and prepared comparison evidence against configured roots. Update the affected summary and rejudge or record any changed tagged proof through the existing RFC workflow. Certificate encoding and TLS wire stay unchanged. |
+| 10 | N-A | Existing functional test runners are reused. |
+| 11 | N-A | This work changes Ze's internal source policy. |
+| 12 | Yes | Update boot, authority, TLS, managed, storage recovery and doctor behavior in their architecture pages. The PKI page owns source selection, guarding, and recovery examples. |
+| 13 | N-A | Route metadata unchanged. |
+| 14 | N-A | No metrics added. |
+| 15 | N-A | Existing commands and plugins are reused. |
+| 16 | Yes | Run the spec citation inventory and verify changed claims against `pki-store.md`, `hub-architecture.md`, `config/syntax.md`, `tls-listeners.md`, `fleet-config.md`, and `doctor-and-health-checks.md`. |
+| 17 | Yes | Verify both new source examples through the modeled parser. |
+
+Update the PKI keyword in `ai/INDEX.md`. The compiled model and diagnostic
+registry are the source of completion and doctor discovery. Scoped tests and
+the existing architecture doctor coverage check verify the bindings.
+
+## Design presentation
+
+### What changes
+
+`pki local-ca` can select an absolute private directory or a sensitive
+bundle. Without the block, the opened live store still supplies the root,
+with the existing ephemeral exception for truly storeless stdin. Ze keeps
+one issuing authority for its process. Automatic downgrade recovery accepts
+another config only when it can keep the same CA.
+
+### Before and after
+
+| Operator situation | Before | After |
+|--------------------|--------|-------|
+| Start with an existing private CA in `/etc/ze/ca-current` | The daemon opens its own store authority. | A `location` selection reads the protected directory and exports the same certificate the process uses. |
+| The latest parseable downgrade version points to `/etc/ze/ca-previous` with another CA | Config recovery may publish the version after plugin setup. | Skip it. An older candidate that can keep the active CA still works. If none qualifies, the operator gets an explicit recovery choice. |
+| A newer-stamped config requires an external plugin before full parsing, and there is no existing root to give it | Boot can generate a root before deciding whether the config can run. | Ze stops before the fork and file writes. Start the newer binary, restore the known matching pair, or deliberately start a validated compatible config. |
+| The live tree holds only the root certificate | Doctor says the next start replaces it. Startup refuses the incomplete pair. | Doctor identifies the missing key and directs the operator to its matching backup or a known complete pair. Startup retains the surviving certificate. |
+| A reload changes `pki local-ca location` | That source selection does not exist. The hub reload contract reserves restarts for its listed settings. | Ze refuses the candidate as a whole and keeps the active CA and listeners. The operator can validate the new source and start explicitly. A named listener certificate still changes through its existing live path. |
+
+### Alternatives set aside
+
+| Alternative | Consequence |
+|-------------|-------------|
+| Reserve the whole `pki` root during the first pass | Simpler projection, with a wider ban on external YANG extensions. The narrower projection keeps sibling extensions available. |
+| Reload or cleanly restart automatic recovery with another CA | The new process could use consistent TLS material, but managed devices would lose trust until they install the replacement certificate. |
+| Create a provisional in-memory authority for a newer-stamped config with an empty source | This would keep a possible start available. It also adds provisional issuer publication and crash handling after plugin authentication. Require a verified issuer or explicit operator start for this case. |
+| Continue on the default root when a selected source fails | Keeps some listeners running by swapping the identity the operator selected. Keep a refusal and recovery path instead. |
+
+### Documents departed from
+
+| Document | Before | After |
+|----------|--------|-------|
+| `docs/architecture/pki/pki-store.md` | The only persistent source is the live tree, an unreadable root stops startup, and doctor checks the store before config. | The operator can use a protected directory or inline material. An unreadable root leaves independent services available where the config and control transport allow. Doctor checks the selected source and reports the boot issuer in the daemon. |
+| `docs/architecture/config/syntax.md` | Stage 1 reads whole known roots. Downgrade recovery promotes the first version the full parser accepts. | The partial parser reads the declared startup subtree and the full parse still checks every sibling. Before promotion, the first passing historical candidate must also preserve the existing CA. |
+| `docs/architecture/hub-architecture.md` | The current startup section promises that configuration outside its listed exceptions reloads without a restart. | Add `pki local-ca` to those exceptions. The daemon uses one issuer for its lifetime, and an explicit start activates a changed selection. |
+
+### Choices for Thomas
+
+The 2026-12-03 reply `ok` is taken as direction to preserve CA A during
+automatic downgrade recovery. Terminal approval of this revised design is
+pending.
 
 ## Implementation Steps
 
-1. **Phase: Wiring (MANDATORY FIRST)** - the location reaches the loader, and the working directory stops being one
-   - Tests: `TestDefaultArmKeepsTheStoreKeys`, `TestRefusesWhenNoLocationResolves`, `TestWorkingDirectoryIsNeverACandidate`, `TestStrayRootInTheWorkingDirectoryRefusesStartup`, `TestStrayRootErrorNamesTheFileAndBothArms`
-   - Files: `internal/component/pki/rootstore.go` with the resolver, the default arm, the stray-root guard and the refusal only, `internal/component/pki/types.go`, `cmd/ze/hub/main.go`, `internal/core/diagnostic/codes.go`
-   - Verify: a blob-backed daemon behaves exactly as before, a filesystem-backed daemon refuses instead of writing into the working directory, a planted `meta/ca/key` stops every arm and is left byte-identical, and the tests fail before the resolver exists
-2. **Phase: The location arm** - a directory the operator names
-   - Tests: `TestConfiguredDirectoryHoldsTheRoot`, `TestLocationArmRefusesARelativeDirectory`, `TestLocationArmRefusesAGroupReadableDirectory`, `TestLocationArmRefusesAnUnsafeKeyFile`, `TestLocationArmRefusesAForeignOwner`
-   - Files: `internal/component/pki/rootstore.go`
-   - Verify: each guard is proven by a test that constructs the unsafe state and reads the refusal, and the two file names match `caCertFileName` and `caKeyFileName` in `internal/appliance/ca.go`
-3. **Phase: The YANG and the parser** - the operator can write the block
-   - Tests: `TestBlobArmRefusesAHalfBundle`, `TestBlobArmReadsABundleZeItselfCanPrint`, `TestTypeAndLeafMustAgree`, `TestTypeRequiresItsOwnLeaf`, `TestAbsentBlockNeedsNoTypeLeaf`, `test/parse/pki-local-ca-relative-location-refused.ci`, `test/parse/pki-local-ca-type-and-leaf-must-agree.ci`, `test/parse/pki-local-ca-absent-block-is-valid.ci`
-   - Files: `internal/component/pki/yang/ze-pki-conf.yang`, `internal/component/pki/config.go`
-   - Verify: `ze config validate` accepts each arm written whole, refuses every disagreement between `type` and the leaves, refuses a block with no `type`, and still accepts a config with no block at all
-4. **Phase: The blob arm** - a root in the config file
-   - Tests: `TestBlobArmIsUsedAndNothingIsWritten`, `test/plugin/pki-local-ca-blob.ci`
-   - Files: `internal/component/pki/rootstore.go`, `cmd/ze/hub/main.go`
-   - Verify: the daemon issues from the configured root, writes nothing, and logs the exposure line once
-5. **Phase: The second caller and the reload** - one resolution per daemon
-   - Tests: `TestManagedServerTakesTheLoadedRoot`, `TestReloadDoesNotRotateTheRoot`
-   - Files: `cmd/ze/hub/managed_server.go`, `cmd/ze/hub/main.go`, `cmd/ze/hub/main_reload.go`
-   - Verify: `LoadOrGenerateRoot` has one caller under `cmd/ze`, and a reload leaves the root in force
-6. **Phase: The doctor** - the check reads the configured location
-   - Tests: `TestDoctorReadsTheConfiguredLocation`, `test/ui/doctor-pki-ca-root-configured-directory.ci`
-   - Files: `internal/component/pki/doctor.go`, `internal/core/diagnostic/codes.go`
-   - Verify: each arm produces a report that names the location it read
-7. **Phase: The functional proof and the pages** - the defect is closed and the documentation matches
-   - Tests: `test/plugin/pki-root-never-lands-in-the-working-directory.ci`, `test/plugin/pki-local-ca-location.ci`, `test/plugin/pki-stray-root-in-working-directory-refused.ci`
-   - Files: every page in Files to Modify
-   - Verify: the functional test goes red against the current binary and green against the fixed one, and every page that described the old behavior is corrected
+1. Add the modeled source and PKI-owned validation and projection. Show that
+   full parse, partial parse and plugin delivery handle the same declarations
+   without exposing the inline key.
+2. Add read-only source inspection, guarded location bootstrap and legacy
+   classification. Use one activation after decision and the original
+   persistent/ephemeral selection rules. Exercise permission, crash, issuer
+   profile and actual DN collision cases.
+3. Connect the boot issuer to its existing consumer inputs. Admit downgrade
+   candidates before side effects and guard live config changes. Prove trust
+   against real startup certificates and both recovery outcomes.
+4. Wire doctor and error messages to inspection results. Update the owning
+   guides, use the existing discovery maps and run scoped PKI, config and hub
+   units plus the named functional scenarios.
 
-### Critical Review Checklist
-| Check | What to verify for this spec |
-|-------|------------------------------|
-| Completeness | Every AC-N has an implementation at file:line, and AC-1 has a functional test rather than a unit test |
-| Feature completeness | Each of the three arms reaches `LoadOrGenerateRoot` from a real config file, not from a test constructor alone. The default arm's config file is one carrying no `local-ca` block |
-| Correctness | The working directory appears in no candidate list, on any arm, in any order. `LoadConfigResult.ConfigDir` is not read by the resolver |
-| Correctness | A blob-backed deployment reads the same two keys and presents the same certificate before and after the change |
-| Naming | The YANG leaf names, the Go field names and the documentation use one spelling for the container, the file names match the appliance's `ca-cert.pem` and `ca-key.pem`, and each `type` value is spelled exactly like the leaf it activates |
-| Naming | `blob` names the config leaf holding the root material and nothing else. No comment, message, test name or page calls the ZeFS store's arm the blob arm |
-| Data flow | The location is resolved exactly once per daemon, and the resolved store is not rebuilt by any second caller |
-| Rule: `ai/rules/evidence.md` | Every guard fails closed. A permission or ownership test that cannot read what it needs refuses rather than passing, and a `type` that names an arm whose leaf is absent is an error rather than a fall back to another arm |
-| Rule: `ai/rules/no-layering.md` | The working directory is deleted as a location, not kept as a last resort behind the new arms. No code path reaches `LoadOrGenerateRootFor` without going through `ResolveRootStore` |
-| Rule: `ai/rules/stale-comments.md` | The comment in `managed_server.go` calling the second load "a load and never a second root" is corrected or removed with the call it describes |
+## Owned journal rows
 
-### Deliverables Checklist
-| Deliverable | Verification method |
-|-------------|---------------------|
-| No key is written relative to the working directory | `test/plugin/pki-root-never-lands-in-the-working-directory.ci`, and `go test ./cmd/ze/hub/...` followed by `git status --porcelain cmd/ze/hub` reporting nothing |
-| One caller of the root loader in the daemon | `grep -rn 'LoadOrGenerateRoot(' cmd/ | grep -v _test` returns one line |
-| The two file names have one spelling | `grep -rln 'ca-key.pem' internal/ | grep -v _test` returns exactly `internal/appliance/ca.go` and `internal/component/pki/rootstore.go`, and no third file |
-| The default arm is unchanged for an existing store | `test/managed/managed-hub-ca-trust.ci` passes with no edit, and no config file under `test/` gains a `local-ca` block to keep working |
-| A root in the working directory stops the daemon | `test/plugin/pki-stray-root-in-working-directory-refused.ci`, and the planted files compare byte-identical after the run |
-| Every new node carries both texts | `./le doc yang-contract help-shape` |
-| The pages match the code | `./le spec citation anchors spec plan/release/fixes/spec-fixit-ca-root-location.md` reports no unnamed owner |
-
-### Security Review Checklist
-| Check | What to look for |
-|-------|-----------------|
-| Input validation | The `location` value is operator input that becomes a filesystem path. It must be absolute, must not be resolved through a symlink into another user's directory, and must never be joined with anything derived from a peer. Ze appends only the two constant file names to it |
-| Input validation | `type` is an enum, so an unknown word is refused by the schema. No code infers an arm from the shape of a value, and no arm is reached by a leaf being set on its own |
-| Permissions | The directory is created 0700 and refused when it exists with any group or other bit. The key file is written 0600 and refused when it carries a group or other bit, is not a regular file, or is owned by another user |
-| Fail closed | Every guard that cannot answer refuses. A stat that fails, an owner that cannot be read, a location that does not resolve, a `type` whose leaf is absent: each is an error and never a permissive default |
-| Fail closed | A root found under the working directory stops startup on every arm. Ze never reads it, never adopts it and never replaces it, because a silent rotation refuses every client that trusted the old authority |
-| Error leakage | A refusal names the path and the mode, which the operator needs, and never the key material. The stray-root refusal names the file it found and not its contents |
-| Exposure | The blob arm puts a private key in the config file, in `show configuration` output and in every backup. The `blob` leaf is `ze:sensitive` and the daemon says so once at startup |
-| Authorization that could fail open | The root private key gains no accessor. `show pki local-ca pem` prints the certificate only, on every arm |
-
-### Failure Routing
-| Failure | Route To |
-|---------|----------|
-| Compilation error | Fix in the phase that introduced it |
-| Test fails for the wrong reason | Fix the test assertion or setup |
-| Test fails on behavior mismatch | Re-read the source in Current Behavior. If misunderstood → RESEARCH |
-| Lint failure | Fix inline. If architectural → DESIGN |
-| Functional test fails | Check the AC: wrong AC → DESIGN, correct AC → IMPLEMENT |
-| Audit finds a missing AC | Back to the relevant phase and implement |
-| 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
-
-## Design Insights
-
-- The defect is not a bug in either half. `filesystemStorage` documents that its names are absolute paths, and the ZeFS key registry documents that its patterns are relative keys. The defect is one caller pairing them, and the same pairing exists wherever a registered key reaches a store that may be filesystem-backed. `pointerPath` is the one place that already branches on `IsBlobStorage` to avoid it.
-- The SSH host key is the same problem solved a year earlier and solved differently: it carries an absolute PATH from config or from the config directory, so both backends can serve it, and it refuses when neither resolves. Its refusal, `errHostKeyPathCannotBeResolved`, is the precedent for AC-10.
-- `ResolveSSHStorage` ends with `return mainStore`, a fallback to the store that may be filesystem-backed. For an SSH host key that is survivable because the path is absolute. For a registered ZeFS key it is the defect, so the CA resolver refuses where the SSH one falls back.
-- The doctor's pre-config phase was a deliberate decision, and a config-driven location contradicts it. The contradiction is the price of the operator's choice, and `tls-listeners.md` already documents a check that reads the parsed config for the same reason.
-- An explicit discriminator makes two shapes writable that a mutually exclusive schema construct could not express: a `type` naming one arm while the other arm's leaf is the one that is set, and a `type` naming an arm with no leaf set for it. Both are now the spec's to refuse, at parse time and by name, which is what AC-9 and AC-17 exist for. The gain is that no code reads a value to decide what kind of thing it is.
-- The stray-root guard is the only place in this change where Ze looks at the working directory, and it looks there to REFUSE. Every other path treats the working directory as absent.
-
-## Key Design Decisions
-
-| Decision | Alternatives Considered | Rationale |
-|----------|------------------------|-----------|
-| Three leaves and an explicit discriminator: `type`, `location`, `blob` | - | The owner's decision of 2026-09-04. Nothing is inferred from a value's contents, so no code reads a string to decide what kind of thing it is |
-| The `type` values are `location` and `blob`, spelled exactly like the leaves they activate | `file` and `inline`, which describe the arm rather than naming its leaf | The value names the leaf that carries the answer, so a refusal can quote a word the operator finds in his own config, and completion offers the same two words at both nodes. It also removes the second question an operator would otherwise ask, which is which leaf `type file` reads |
-| `blob` inside `local-ca` never means the ZeFS store | Naming the store's arm as a third `type` value | The store arm is the ABSENT block, so it carries no name inside this container and the word `blob` there can only mean the material. A third value would give the absent case two spellings, and an operator writing the block to say "use the default" gains nothing over writing nothing |
-| `type` is an `enumeration` carrying `mandatory true`, inside a `presence` container | A `string` leaf with a runtime validator | The schema refuses an unknown word with the valid list before any Go code runs. `presence` keeps the block optional, and `walkTree` reports a mandatory child only for a container the data carries, so the two statements together do not make every existing config invalid |
-| The `location` arm names a DIRECTORY holding `ca-cert.pem` and `ca-key.pem` | Two leaves, one for each file | A CA root is a certificate AND a private key, and one leaf cannot name two files unless it names their directory. A directory Ze creates is also the only shape where Ze can guarantee 0700 on the container as well as 0600 on the key. The file names are the appliance's (`caCertFileName`, `caKeyFileName`), so one concept keeps one spelling |
-| The `blob` leaf carries ONE PEM document holding both blocks | Two leaves, a certificate and a private key | The same reading as the directory, in the other arm: one leaf, both halves. A PEM document concatenating a CERTIFICATE block and a PRIVATE KEY block is the ordinary bundle, and the certificate half is exactly what `show pki local-ca pem` prints, so the operator can build the value from Ze's own output |
-| A `type` that disagrees with the leaves is refused at parse time, by name | Reading the leaf the `type` names and ignoring the other | An ignored leaf is a config the operator believes is in force, which is the silently-wrong value `ai/rules/principles.md` bans. The refusal names the `type` value, the leaf that arm requires and the leaf that must not be set, so the operator is told which line to delete |
-| The default arm is the store, resolved without the working directory, in two steps: the daemon's store when it is blob-backed, then a blob at `<DefaultConfigDir>/database.zefs` | Deriving a path from `LoadConfigResult.ConfigDir`, the way `pointerPath` does | `ConfigDir` is the working directory in stdin mode, so it reintroduces the defect for `ze start -`. It also ties the authority's identity to where the config file sits, so moving a config file rotates the CA. The two-step shape is `ResolveSSHStorage`'s, minus its final fall back to a store that may be filesystem-backed |
-| No location resolves means the daemon refuses to start | Generating an in-memory root and warning; writing under the config file's directory | A root that changes at every restart refuses every client that trusted the last one, and a warning does not stop that. `pki-store.md` already refuses a nil issuer for the same reason: a certificate nothing issued is one no peer can validate |
-| The managed server takes the loaded root | Leaving its own `LoadOrGenerateRoot` call | Once the location is config-driven, a second resolution can disagree with the first and generate a second root. Passing the value removes the possibility rather than documenting it |
-| The doctor check moves to the post-config phase | Keeping it pre-config and reporting only the default arm; registering two checks | A check that reads the wrong location reports a missing root for a deployment that configured one, which is worse than reporting nothing. Two checks spend registry surface on a case that cannot arise: a daemon with a broken config does not start |
-| A root found under `<cwd>/meta/ca/` stops startup, on every arm, and is left untouched | Reading it and adopting it as the root; deleting it; moving it into the resolved location; warning and generating a new one | This is the one path where the change could rotate an authority in silence and refuse every client that trusted it. Adopting the file keeps the defect the spec exists to remove, and moving or deleting a private key without being asked is destructive. Refusing costs one `os.Getwd` and two `os.Stat` calls at startup, names the file, and leaves the operator to place it under `location` or paste it into `blob` |
-| The stray-root guard is a startup refusal, not a doctor check | Adding a third doctor code and reporting it from `ze doctor` | `ze doctor` is a separate process with its own working directory, so it would report on a directory the daemon never uses. The guard belongs where the daemon's own working directory is the one that matters |
-
-## Known Limitations
-
-- A change to the `local-ca` block takes effect at the next start. The root in force is not swapped by a reload, which is what SSH already does for its host key.
-- The blob arm stores a private key in the configuration file. The `$9$` encoding is obfuscation and decodes back, so the key is recoverable from the config and from every backup of it. This is the owner's decision of 2026-09-03, and the daemon states it once at startup rather than hiding it.
-- The stray-root guard looks in the process working directory alone. A root the defect wrote while the daemon ran from a different directory is not found, and the daemon starts normally on the resolved arm. The guard covers the directory the daemon is starting in, which is the one it would have written into again.
-- The root key is protected by file permissions and nothing else on every arm: no passphrase, no hardware key store, no encryption at rest beyond what the filesystem gives. That is the posture every TLS key in Ze already has.
-- Two daemons sharing one blob still replace each other's state. That exposure predates this spec and is recorded in `plan/journal/store-serializes-in-process-only.md`.
-- The ownership guard reads the file's owner through the operating system. A filesystem that reports no owner is refused rather than trusted, so a store on such a filesystem needs the blob arm.
-
-## RFC Documentation (Scope: protocol)
-
-N-A. No protocol requirement is implemented or changed. The certificates the authority issues are unchanged in content and in encoding.
-
-## Checklist
-
-### Pre-Spec Verification (before the design is presented)
-- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
-- [ ] `ai/INDEX.md` keyword table checked
-- [ ] An `rfc/short/` summary exists for every RFC referenced
-- [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
-- [ ] No code snippets
-- [ ] Files to Modify names feature code, not only tests
-- [ ] Current Behavior and Data Flow sections completed
-- [ ] AC-N rows carry testable assertions
-- [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
-- [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
-- [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
-
-### Goal Gates (MUST pass)
-- [ ] AC-1..AC-18 all demonstrated
-- [ ] Every user story has a working path and a passing test
-- [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] Scoped tests demonstrate the affected paths. GitHub CI records release verification against the pushed commit, per `ai/rules/precommit-verify.md`.
-- [ ] Feature code integrated (`internal/*`, `cmd/*`), not library-only
-- [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
-- [ ] Architectural Verification table filled, including registration over hardcoding
-- [ ] Critical Review passes (all 6 checks in `ai/rules/quality.md`)
-- [ ] Every A-N confirmed or broken, none `unvalidated`
-- [ ] Every item this spec did not do is a spec of its own, named here, in its own bucket
-
-### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Boundary tests for all numeric inputs
-- [ ] Functional `.ci` tests for end-to-end behavior
-- [ ] Interop tests for protocol features (or N-A with a reason)
-
-### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/session/review.go`
-- [ ] Learned summary written to `plan/learned/NNN-<name>.md`
-- [ ] **Commit A:** code + tests + docs + spec + learned summary
-- [ ] **Commit B:** `git rm plan/<spec>` only (commit A preserves the spec in history)
+| Journal | Date | Occurrence | Closure evidence |
+|---------|------|------------|------------------|
+| `test-artifacts-land-in-the-repository-root.md` | 2026-09-03 | `lg-pki-certificate`, hub boot test producing loose CA material | Confirm the fixture uses a temporary owned tree and the retired loose-file backend cannot reproduce the output. Mark the row fixed with that evidence. Preserve the two existing ignored files for their owner. |
 
 ## Review Gate
 
-<!-- Filled at implementation time by /ze-review, per ai/rules/planning.md.
-     Round 1 covers the whole diff with at least two lenses; round N+1 covers
-     only the fixes round N made plus the sibling call sites they touched. -->
-
 ### Round 1
+
 | # | Severity | Finding | Location | Fixed by |
 |---|----------|---------|----------|----------|
 
 ### Round 2
+
 | # | Severity | Finding | Location | Fixed by |
 |---|----------|---------|----------|----------|
 
@@ -626,6 +624,6 @@ The rework must reconcile that ruling with the old unconditional refusal for
 loose files in the working directory, including when an explicit or stored
 source is valid, and with the CA dependency before Stage 1.
 
-**Open design question.** If the active config selects root A and a compatible
+**Question raised at the checkpoint.** If the active config selects root A and a compatible
 downgrade rollback selects root B after a plugin received root A, when may Ze
 accept that rollback and change the trust anchor?
