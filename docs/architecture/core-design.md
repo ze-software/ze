@@ -4268,17 +4268,19 @@ Cross-component coupling follows a strict hierarchy:
 | Component | Allowed imports (other components) |
 |-----------|-----------------------------------|
 | aaa | config, config/loginservice, plugin/registry |
-| api | audit, config/loginservice, config/yang |
+| api | aaa, audit, command, config, config/confirm, config/loginservice, config/yang, plugin |
 | authz | aaa, config/yang (schema registration) |
 | bgp | config, plugin (no cli, ssh, web, iface) |
 | cli | audit, command, config, plugin/server |
 | cmd (protocol-agnostic) | audit, config/yang, plugin, plugin/server |
 | config | config/loginservice, plugin, plugin/registry, command |
-| config/loginservice | none (stdlib-only leaf: login-service name registry imported by `aaa`, `internal/component/api/rest`, `internal/component/api/grpc`, `config`, `mcp`, `ssh`, `web`) |
+| config/loginservice | none (stdlib-only leaf: login-service name registry imported by `aaa`, `internal/component/api/rest`, `internal/component/api/grpc`, `config`, `gnmi`, `lg`, `mcp`, `ssh`, `web`) |
+| gnmi | aaa, api, audit, command, config, config/loginservice, config/yang, plugin, plugin/server |
 | hub | everything (orchestrator) |
 | iface | config/yang, plugin, plugin/registry |
 | ike | command, config (and config/yang, config/secret, config/redistribute), firewall (the tunnel-source guard's nft table), iface, kernelcap, pki (callbacks), plugin, plugin/registry, plugin/server (CLI RPCs), vpp; publishes its live tunnels through the `internal/core/ipsecinventory` leaf and its padded path probe through the `internal/core/ikeprobe` leaf rather than being imported for either; writes the tunnel-source guard's fib rules and table routes through the `internal/core/iprule` leaf |
 | l2tp | config/yang, plugin/server (CLI RPCs), events (observer, route-change), web (handler_l2tp) |
+| lg | aaa, aaa/httpsession, audit, config, config/loginservice, config/yang, pki, plugin, plugin/registry |
 | mcp | audit, config/loginservice |
 | mtu | command, config/yang (the two YANG modules register), iface (dispatch calls only), plugin, plugin/server (CLI RPC), sysctl (`Read`), ike/crypto and ike/ipsec (untagged leaves, for the transform ids); reads live tunnels through the `internal/core/ipsecinventory` leaf, probes through `internal/core/probe`, asks a live SA to confirm a figure through the `internal/core/ikeprobe` leaf, and never imports `ike/engine` |
 | plugin/server | aaa, audit |
@@ -4344,45 +4346,50 @@ password checks and profile-based command authorization.
 
 The hub resolves configured users over the zefs bootstrap users, pairs that
 credential set with its authorization store, and publishes one accepted
-generation. SSH, web, REST, and gRPC read the accepted live users, while command
-authorization reads the policy from the same generation. Reload retains the
-previous generation until the candidate succeeds.
+generation. SSH, web, REST, gRPC, gNMI, and the looking glass read the accepted
+live users, while command and config authorization read the policy from the same
+generation. Reload retains the previous generation until the candidate succeeds.
 
 **Login-service sets and name registry.** `acceptedLocalIdentityState` also
 carries `loginSets` extracted from `system.authorization.login-service` and
 publishes them atomically with users and policy through
 `aaa.SetAcceptedLoginSets`. `internal/component/config/loginservice` is a
 stdlib-only leaf registry (`Register`, `MustRegister`, `Names`, `Registered`,
-`Lookup`). Each login surface (`ssh`, `web`, `internal/component/api/rest`, `internal/component/api/grpc`, `mcp`) registers its
-own name in `register_login_service.go` at `init()`. Compiling out a surface
-removes its name from config validation and editor completion with no upward
-imports.
+`Lookup`). Each login surface (`ssh`, `web`, `internal/component/api/rest`,
+`internal/component/api/grpc`, `gnmi`, `lg`, `mcp`) registers its own name in
+`register_login_service.go` at `init()`. Compiling out a surface removes its
+name from config validation and editor completion with no upward imports.
 <!-- source: internal/component/config/loginservice/registry.go -- Register, MustRegister, Names, Registered, Lookup -->
 <!-- source: internal/component/aaa/login_profiles.go -- SetAcceptedLoginSets, CheckLoginService, CheckLoginSet -->
 
 **Pluggable AAA backends.** `internal/component/aaa` defines the
 `Authenticator`, `Authorizer`, and `Accountant` interfaces and a
 backend registry (`aaa.Default`). Each backend (local bcrypt, TACACS+,
-future RADIUS/LDAP) self-registers via `init()` and implements `Build()`
+RADIUS) self-registers via `init()` and implements `Build()`
 to translate the YANG config tree into a `Contribution` (one bridge per
 function it provides). The hub's `infra_setup.buildAAABundle` calls
 `aaa.Default.Build()` to compose a `ChainAuthenticator` ordered by
-backend priority (TACACS+ = 100, local bcrypt = 200). The chain
-distinguishes explicit rejection (`ErrAuthRejected` -> stop) from
-connection error (-> next backend), so a wrong TACACS+ password cannot
-silently fall through to a stale local hash. The composed bundle is
-swapped atomically on every config reload (`aaaBundle atomic.Pointer`)
-and `Close()`d so backend workers (e.g. TACACS+ accounting) drain
-cleanly. The TACACS+ accountant hooks into `Dispatcher.Dispatch()` so
+backend priority (TACACS+ = 100, local bcrypt = 200), which SSH, web, REST,
+gRPC, gNMI (`auth-mode user`), and the looking glass (`auth-mode user`) all
+authenticate against. The chain distinguishes explicit rejection
+(`ErrAuthRejected` -> stop) from connection error (-> next backend), so a wrong
+TACACS+ password cannot silently fall through to a stale local hash. On reload,
+`aaaAuthenticationChanged` compares the running and candidate `system
+authentication` subtrees: when AAA inputs change, an installed chain is rebuilt
+and swapped atomically alongside the new local identity generation at final
+acceptance (`acceptReloadedAAA`), and the retired bundle is `Close()`d once
+outstanding accounting commands finish; an unrelated accepted edit retains the
+installed chain without bouncing live RADIUS sockets or TACACS+ accounting
+workers. The TACACS+ accountant hooks into `Dispatcher.Dispatch()` so
 START/STOP records cover SSH exec, interactive TUI, and local CLI
 commands through a single point.
 
 **Audit trail.** `internal/core/audit` owns the local structured audit
 log and exposes a small `Recorder` interface. Transport components accept
 that interface for user-facing failures or direct config mutations: SSH, web,
-REST, gRPC, MCP, and the dispatcher record through it, while the hub owns log
-creation and provider registration for `show audit`. Components do not open
-audit files themselves.
+REST, gRPC, gNMI, looking glass, MCP, and the dispatcher record through it,
+while the hub owns log creation and provider registration for `show audit`.
+Components do not open audit files themselves.
 
 **Infrastructure wiring** (SSH server creation, command executor, monitor
 factory, login warnings) is handled by the hub via `bgpconfig.InfraHook`.
@@ -4402,7 +4409,8 @@ This avoids bgp importing ssh, cli, or web.
 <!-- source: internal/core/audit/audit.go -- Recorder and Entry -->
 <!-- source: internal/component/cmd/show/audit.go -- RegisterAuditProvider -->
 <!-- source: internal/component/tacacs/register.go -- tacacsBackend.Build, AAA registration -->
-<!-- source: cmd/ze/hub/aaa_lifecycle.go -- atomic bundle swap on reload -->
+<!-- source: cmd/ze/hub/aaa_lifecycle.go -- acceptReloadedAAA, closeRetiredAAABundle -->
+<!-- source: cmd/ze/hub/main_reload.go -- aaaAuthenticationChanged -->
 <!-- source: cmd/ze/hub/infra_setup.go -- buildAAABundle, SSH wiring, accountant hook installation -->
 <!-- source: internal/component/bgp/config/infra_hook.go -- LoginWarning, the BGP-side alias -->
 <!-- source: internal/component/config/infra/hook.go -- SSHExtractedConfig, HookParams, Hook, SetHook -->

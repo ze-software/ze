@@ -368,18 +368,22 @@ their corresponding behavior was not verified.
 
 **Boot-time management-plane exposure guard:** Ze refuses to bind any
 management listener on a non-loopback address with no authentication. The
-check covers the web server in insecure mode, MCP, gNMI, and the API server that
-serves REST and gRPC. It runs once, after every address and credential is
+check covers the web server in insecure mode, MCP, gNMI, the API server that
+serves REST and gRPC, and looking-glass endpoints in credential modes (`secret`
+and `user`, while `looking-glass` requires an explicit `auth-mode` with no
+default). It runs once, after every address and credential is
 resolved and before anything binds: exposed addresses stay down and are
 reported under `doctor-service-not-started` with their fix, while loopback or
 protected addresses and the rest of ze keep running. A wildcard address, an
 empty address, a DNS name, and
 `localhost` all count as non-loopback, and a surface that declares itself
 unauthenticated with no resolved address is refused rather than passed. A
-non-loopback MCP or gNMI listener must also serve TLS: without both TLS files it
-is refused even when it authenticates. A reload re-runs the same check against
+non-loopback MCP, gNMI, or credential-mode (`secret`/`user`) looking-glass
+listener must also serve TLS: without TLS it is refused even when it
+authenticates. A reload re-runs the same check against
 the rebuilt authentication and rejects an unsafe migration.
 <!-- source: internal/component/config/loader_extract.go -- MCPExposure, GNMIExposure -->
+<!-- source: internal/component/config/lg_transport.go -- ResolveEffectiveLG, PlanLGEndpoints -->
 
 The web listener also serves a certificate named in the PKI store rather than a
 self-signed one. It sends the leaf certificate and every stored intermediate, it
@@ -491,7 +495,7 @@ without maintaining a second protocol stack to do it.
 
 | Feature | Ze | BIRD 3 | BIRD 2 | FRR | OpenBGPd | GoBGP | bio-rd | ExaBGP | RustyBGP | rustbgpd | freeRtr |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| gNMI | Yes | No | No | Partial | No | No | No | No | No | No | No |
+| gNMI | Yes (`auth-mode user` AAA/RBAC default, `secret`, loopback `none`) | No | No | Partial | No | No | No | No | No | No | No |
 | gRPC API | Yes | No | No | Partial | No | Yes | Yes | No | Yes | Yes | No |
 | REST API | Yes | No | No | Partial | No | No | No | No | No | Partial | No |
 | YANG model | Yes | No | No | Partial | No | No | No | No | No | No | No |
@@ -566,7 +570,7 @@ one.
 | Route server mode | Yes | Yes | Yes | Yes | Yes | Yes | Yes | No | No | Yes | Yes |
 | Route server pre-policy Adj-RIB-In (RFC 7947 §2.1) | Yes (`rs-client true`) <!-- source: internal/component/bgp/reactor/reactor_notify.go -- retainDeniedIngress, enqueueFilteredIngress --> | Yes | Yes | Yes | Yes | Yes | Unclear | No | No | Yes | Unclear |
 | Dynamic neighbors | Yes | Yes | Yes | Yes | No | Yes | No | No | Yes | No | Yes |
-| Looking glass | Yes | Yes | Yes | No | Yes | No | Yes | No | No | Yes | Yes |
+| Looking glass | Yes (explicit `open`, `secret`, or `user` AAA/RBAC with TLS enforcement) | Yes | Yes | No | Yes | No | Yes | No | No | Yes | Yes |
 | Multicast RPF lookup | Yes | No | No | Yes | No | No | No | No | No | No | Yes |
 | BFD integration | Partial | Yes | Yes | Yes | No | No | No | No | No | No | Yes |
 | Firewall (nftables) | Yes | No | No | Yes | Yes | No | No | No | No | No | Yes |

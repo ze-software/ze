@@ -48,7 +48,7 @@ kill -HUP $(pidof ze)               # Direct signal
 | A peer capability ze builds into the OPEN itself changed | The peer's session restarts to renegotiate it, unless the change leaves what the two speakers negotiate the same, when the session takes it without a restart |
 | A capability a plugin adds to the OPEN (`bgp-softver`, `bgp-hostname`, `bgp-role`, `bgp-llnh`, `bgp-gr`) added, changed or removed, a peer's `role` value included, or a peer added that carries one | The plugin answers the reload with its new declaration and ze installs it when the reload commits. A peer the reload adds sends its first OPEN with its capabilities. A running session whose capability changed restarts when its peer advertised that capability code, and otherwise keeps running and sends the new value in its next OPEN. A reload that does not commit puts the previous declaration back. Details are in [plugins](plugins.md), "When a Reload Changes a Plugin's Capability" |
 | A user given a new `plaintext-password` | Ze hashes the leaf during the load, and the user logs in with the new password |
-| A user removed | The user stops authenticating at once on the web password, the web session cookie, the SSH password, the SSH public key, and `Bearer <user>:<pass>` over REST and gRPC |
+| A user removed | The user stops authenticating at once on the web password, the web session cookie (`ze-session`), the looking-glass login form, HTTP Basic Auth, and `ze-lg-session` cookie, the SSH password, the SSH public key, `Bearer <user>:<pass>` over REST and gRPC, and `username`/`password` metadata on gNMI. Open gNMI `Subscribe` `STREAM` subscriptions and looking-glass `/lg/events` SSE streams for that local user terminate promptly without delivering post-reload updates |
 | An API token added, rotated, or removed | The running REST and gRPC servers rebuild their credentials without rebinding |
 | A web `certificate` reference changed | The listener serves the new chain on the next handshake with no rebind |
 | A looking-glass `certificate` reference changed | The same, on the looking-glass listener. A name the new store does not define refuses the whole commit and puts the prior store back |
@@ -128,7 +128,7 @@ environment {
 | An address that is already in use | The bind fails, the reload fails, and the service keeps every listener it had |
 | One service fails after another moved | Ze moves the services that already moved back to their old addresses, and the whole reload fails |
 | One service takes an address another gives up | Ze moves those two services last and logs `sequenced listener migration (brief gap expected)`. An address cannot be bound before it is released, so a bind that fails here fails the reload as above |
-| A web, MCP, REST or gRPC server with no authentication | The reload is refused if it would move that server to a non-loopback address. The looking glass is public, so this check does not apply to it |
+| A web, MCP, REST or gRPC server with no authentication | The reload is refused if it would move that server to a non-loopback address. An unchanged `auth-mode open` looking glass may migrate to public listen addresses; a `secret` or `user` looking glass requires TLS on every non-loopback address |
 <!-- source: internal/component/web/server.go -- WebServer.Reconfigure -->
 <!-- source: internal/component/lg/server.go -- LGServer.Reconfigure -->
 <!-- source: cmd/ze/hub/service_mcp.go -- mcpServerHandle.Reconfigure -->
@@ -153,13 +153,22 @@ the new values. A reload that fails restores the previous values.
 | Hub listen address/port | Listener cannot be changed at runtime |
 | SSH server settings other than its `server` addresses | A reload moves only the SSH listeners (`Server.Reconfigure`); every other SSH setting is read when the server is built |
 | The web or MCP authentication MODE | Both choose it once, when they are built. A reload that asks for a different mode fails the whole commit before anything is applied |
+| Running gNMI `auth-mode`, `secret`, `tls.cert`, `tls.key`, or config-driven `enabled` state | A running gNMI server keeps its boot authentication, TLS, and enabled settings until `ze` restarts. A reload that changes any of them is refused before PKI install or plugin apply, naming the changed leaf and the restart remedy (`cmd/ze/hub/mgmt_auth_reload.go` `checkGNMIAuthReload`) |
+| Running looking-glass `auth-mode` or `secret` | A running looking glass keeps its boot `auth-mode` and `secret` until `ze` restarts. A reload that changes either is refused before PKI install or plugin apply, naming the changed leaf and the restart remedy (`cmd/ze/hub/mgmt_auth_reload.go` `checkLGAuthReload`). An unchanged `open`-mode looking glass can still migrate its listen addresses live |
 | Adding, removing, or changing an external bus endpoint (`bus { endpoint <name> { external { run ... } } }`), including ExaBGP scripts run via `ze exabgp plugin` | External endpoint declarations and their YANG modules are fixed until `ze` restarts. The reload is refused under `doctor-config-reload-refused` |
 
-A user removal governs NEW connections. An open SSH session and an open SSE
-stream both survive it by design, because an operator may be editing their own
-user. A session a remote backend granted (RADIUS, TACACS+) is not revoked by the
-local user list, which never authenticated it.
+A user removal governs NEW connections on every surface, and additionally
+terminates open gNMI `Subscribe` `STREAM` subscriptions and looking-glass
+`/lg/events` SSE streams promptly without delivering post-reload updates (the
+same applies on local `UserGeneration` rotation or `login-service` exclusion).
+An open SSH session and an open web UI SSE stream still survive user removal by
+design, because an operator may be editing their own user. A session a remote
+backend granted (RADIUS, TACACS+) is not revoked by the local user list, which
+never authenticated it, and is re-checked only against its `login-service` set.
 <!-- source: cmd/ze/hub/main_servers.go -- liveLocalUsers -->
+<!-- source: cmd/ze/hub/mgmt_auth_reload.go -- checkGNMIAuthReload, checkLGAuthReload -->
+<!-- source: internal/component/gnmi/auth.go -- Server.streamCallerAllowed -->
+<!-- source: internal/component/lg/auth.go -- LGServer.callerSessionStillValid -->
 <!-- source: internal/component/web/auth.go -- SessionStore.validateToken, webSession -->
 <!-- source: internal/component/ssh/pubkey.go -- authenticatePublicKeyResult -->
 

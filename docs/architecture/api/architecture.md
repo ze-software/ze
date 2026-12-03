@@ -815,23 +815,24 @@ carry no user account and bypass the login-service check.
 <!-- source: internal/component/api/grpc/register_login_service.go -- loginServiceGRPC -->
 <!-- source: internal/component/aaa/login_profiles.go -- WithProfileAuthorizer, AuthorizerForResult, CheckLoginService, SetAcceptedLoginSets -->
 
-REST and gRPC use the same authentication precedence and authorization
+REST, gRPC, and gNMI use the same authentication precedence and authorization
 identities:
 
 | Mode | Transport producer | Authorization identity | Authority |
 |------|--------------------|------------------------|-----------|
-| Per-user | REST `withAuth`, gRPC `checkAuth` | Authenticated username and result authorizer | Assigned or authentication-resolved profiles |
-| Shared token | REST `withAuth`, gRPC `checkAuth` | `ReservedSharedAPIUsername` | Read and write |
-| No auth | REST `withAuth`, gRPC `checkAuth` | `ReservedSharedAPIUsername` | Read-only |
+| Per-user | REST `withAuth`, gRPC `checkAuth`, gNMI `checkAuth` (`auth-mode user`) | Authenticated username and result authorizer | Assigned or authentication-resolved profiles |
+| Shared token | REST `withAuth`, gRPC `checkAuth`, gNMI `checkAuth` (`auth-mode secret`) | `ReservedSharedAPIUsername` | Read and write |
+| No auth | REST `withAuth`, gRPC `checkAuth`, gNMI `checkAuth` (`auth-mode none`) | `ReservedSharedAPIUsername` | Read-only |
 
 REST `callerIdentity` publishes the trusted request identity and its authorizer.
-gRPC returns the same classification from `checkAuth`. Both transports attach
-that identity to the request context before command dispatch. Concurrent
-requests with the same username cannot replace each other's authorization
-view. The read-only check rejects no-auth writes before `Store.Authorize`
-permits the shared identity.
+gRPC and gNMI return the same classification from their `checkAuth`
+interceptors. All three transports attach that identity to the request context
+before command or config dispatch. Concurrent requests with the same username
+cannot replace each other's authorization view. The read-only check rejects
+no-auth writes before `Store.Authorize` permits the shared identity.
 <!-- source: internal/component/api/rest/auth.go -- RESTServer.withAuth, RESTServer.callerIdentity -->
 <!-- source: internal/component/api/grpc/server.go -- GRPCServer.checkAuth -->
+<!-- source: internal/component/gnmi/auth.go -- Server.checkAuth -->
 <!-- source: internal/component/plugin/dispatch.go -- WithCallerAuthorizer, CallerAuthorizer -->
 <!-- source: internal/component/aaa/reserved.go -- ReservedSharedAPIUsername -->
 <!-- source: internal/component/authz/authz.go -- Store.Authorize, Store.AuthorizeWithProfiles -->
@@ -894,10 +895,10 @@ and every surface that changes configuration asks with them:
 
 | String | Asked by |
 |--------|----------|
-| `config edit` | REST and gRPC, opening a config session |
-| `config set` | REST and gRPC set; the web editor; `set` and `activate` in the web terminal and the SSH session editor |
-| `config delete` | REST and gRPC delete; the web editor; `delete` and `deactivate` in the terminal and the editor |
-| `config commit` | REST and gRPC commit; the web editor; `commit` in the terminal and the editor; the SSH config upload |
+| `config edit` | REST, gRPC, and gNMI (`Set`), opening a config session |
+| `config set` | REST, gRPC, and gNMI (`Set` update/replace); the web editor; `set` and `activate` in the web terminal and the SSH session editor |
+| `config delete` | REST, gRPC, and gNMI (`Set` delete); the web editor; `delete` and `deactivate` in the terminal and the editor |
+| `config commit` | REST, gRPC, and gNMI (`Set`); the web editor; `commit` in the terminal and the editor; the SSH config upload |
 | `config discard` | REST and gRPC discard; the web editor; `discard` and `disconnect` in the terminal and the editor |
 | `config add` | The web editor's new entry; `copy` and `insert` in the terminal and the editor |
 | `config rename` | The web editor's rename; `rename` in the terminal and the editor |
@@ -2202,9 +2203,22 @@ The gNMI transport is default-on but compile-out-able behind `ze_gnmi`. The hub 
 The gNMI server runs on a separate port (default 9339) with independent TLS and auth configuration. It supports Capabilities, Get, Set, and Subscribe (ONCE + STREAM) RPCs. Set operations use segment-based config paths through `ConfigSessionManager.SetSegments`/`DeleteSegments` to preserve IP addresses in list keys (Ze's dot-separated `splitPath` would break on IPs). An update the session refuses (a list key outside its type, a path the schema does not hold) ends the Set with `InvalidArgument`, its message the operator error unchanged so its fix stays the last line (`updateRefusal`); a value refusal surfaces at commit, through the validation hook REST and gRPC share (`ValidateContent`), as `Aborted` (`commit: config validation failed: ...`). The refusal's shape is "Value refusals" in `docs/architecture/config/yang-config-design.md`.
 <!-- source: internal/component/gnmi/set.go -- applyUpdate, updateRefusal -->
 
-Configuration is YANG-modeled under `environment { gnmi { enabled; token; tls { cert; key; } server <name> { ip; port; } } }` with env var overrides (`ze.gnmi.enabled`, `ze.gnmi.listen`, `ze.gnmi.token`, `ze.gnmi.tls.cert`, `ze.gnmi.tls.key`). Non-loopback listeners require both authentication (`token`) and TLS (`cert` and `key`), enforced in `Server.Serve` (`checkGNMIListenAddr`) as defense in depth alongside the boot-time management-listener guard (`cmd/ze/hub/mgmt_guard.go`), matching gRPC's `checkGRPCListenAddr`. Loopback listeners (`127.0.0.0/8`, `::1`) may omit TLS and `token`; when `token` is empty, `Set` is refused with `PermissionDenied` so unauthenticated loopback callers are read-only. Naming either TLS file asks for TLS: `Server.Serve` loads the pair before it listens (`internal/component/gnmi/tls.go`), and a half-named pair, an unreadable file or an invalid pair returns an operator error and binds nothing, so gNMI never serves clear text over a config that named TLS. The hub then starts no gNMI and the daemon keeps running. Rejected bearer tokens record `auth-fail` audit entries (never logging rejected token material) and committed `Set` operations record `config-commit` entries under surface `gnmi`.
-<!-- source: internal/component/gnmi/server.go -- checkGNMIListenAddr, checkAuth, recordAuthFailure -->
-<!-- source: internal/component/gnmi/set.go -- Set read-only refusal and config-commit audit -->
+Configuration is YANG-modeled under `environment { gnmi { enabled; auth-mode; secret; tls { cert; key; } server <name> { ip; port; } } }` with env var overrides (`ze.gnmi.enabled`, `ze.gnmi.listen`, `ze.gnmi.auth-mode`, `ze.gnmi.secret`, `ze.gnmi.tls.cert`, `ze.gnmi.tls.key`). The shared-secret leaf is `secret` with no `token` alias. `auth-mode` selects one of three modes (default `user`):
+
+- **`user` (default)**: authenticates each RPC or stream through the live AAA chain (`Service: "gnmi"`, registered via `internal/component/gnmi/register_login_service.go`) using lowercase `username` and `password` gRPC metadata keys (what `gnmic --username --password` sends). Missing metadata, unknown users, wrong passwords, and `login-service` exclusions all answer one uniform `Unauthenticated` message so accounts and policies cannot be enumerated.
+- **`secret`**: requires `authorization: Bearer <secret>` metadata (case-insensitive `Bearer` scheme, constant-time SHA-256 comparison against `environment gnmi secret`) and attaches `ReservedSharedAPIUsername` with read/write authority.
+- **`none`**: loopback-only unauthenticated access attaching `ReservedSharedAPIUsername` with `ReadOnly: true`, so `Set` is refused with `PermissionDenied`.
+
+Non-loopback listeners require both an authenticating mode (`user` or `secret`) and TLS (`cert` and `key`), enforced in `Server.Serve` (`checkGNMIListenAddr`) as defense in depth alongside the boot-time management-listener guard (`cmd/ze/hub/mgmt_guard.go`), matching gRPC's `checkGRPCListenAddr`. Per design decision D-5, plaintext gNMI remains permitted on loopback (`127.0.0.0/8`, `::1`) only; non-loopback listeners always require TLS. Naming either TLS file asks for TLS: `Server.Serve` loads the pair before it listens (`internal/component/gnmi/tls.go`), and a half-named pair, an unreadable file or an invalid pair returns an operator error and binds nothing, so gNMI never serves clear text over a config that named TLS. The hub then starts no gNMI and the daemon keeps running.
+
+Every RPC enforces per-operation authorization against the authenticated caller's authorizer before reading or editing configuration: `Get` and `Subscribe` require `show config running` (`api.CommandShowConfigRunning`), and `Set` checks every required `plugin.ConfigAuth*` permission (`config edit`, `config set` for updates/replaces, `config delete` for deletes, and `config commit`) through shared `api.AuthorizeConfigWrite` before opening a session with `Sessions.Enter`. Open `Subscribe` STREAM subscriptions for local users (and remote users carrying a `LoginSet`) periodically and before each notification re-verify `LocalUsers`, `UserGeneration`, and `aaa.CheckLoginSet(..., "gnmi")`, ending the stream with `Unauthenticated` when the local user is removed or edited or `"gnmi"` is withdrawn from its login-service set.
+
+Both `user` and `secret` modes apply per-remote-IP refused-login rate limiting (`internal/core/authlimit`, default 10 failures per minute), answering `ResourceExhausted` once exceeded and incrementing `ze_gnmi_login_refused_total{reason}` (`reason` in `{"credential", "limit"}`). Rejected credentials record `auth-fail` audit entries (naming the attempted username in `user` mode and never logging passwords or secrets), and committed `Set` operations record `config-commit` entries under surface `gnmi` with the authenticated caller's `Username` as actor.
+<!-- source: internal/component/gnmi/server.go -- checkGNMIListenAddr -->
+<!-- source: internal/component/gnmi/auth.go -- Server.checkAuth, Server.authorizeConfigRead, Server.streamCallerAllowed, Server.recordAuthFailure -->
+<!-- source: internal/component/gnmi/set.go -- requiredConfigWriteOps, Server.Set -->
+<!-- source: internal/component/gnmi/register_login_service.go -- loginServiceGNMI -->
+<!-- source: internal/component/api/config_auth.go -- AuthorizeConfigWrite -->
 
 Ze serialises config one way, as JSON, and answers in either JSON encoding: Capabilities advertises JSON and JSON_IETF. The gNMI specification puts no constraint on `JSON` beyond being valid JSON, and Section 2.3.1 says "Both the client and target MUST support the `JSON` encoding as a minimum." So one serialisation serves both, and only the TypedValue member differs: `json_val` for JSON, `json_ietf_val` for JSON_IETF. JSON is the proto3 zero value, so a request that leaves `encoding` unset is answered in JSON (Section 3.3.1: "If the encoding is not specified, JSON MUST be used."), and gnmic's default `--encoding json` works with no flag. A STREAM subscriber in JSON receives a copy of each shared change notification with its values rewrapped as `json_val`, never a mix of the two. A Get or a Subscribe that asks for BYTES, PROTO, ASCII or an encoding number this build does not name is refused with `Unimplemented` naming the requested encoding and the fix, as Section 3.3.1 requires.
 <!-- source: internal/component/gnmi/capabilities.go -- answerEncodingFor, supportedEncodings, answerEncoding.typedValue, answerEncoding.notification -->
@@ -2218,14 +2232,16 @@ A `ze:sensitive` leaf reaches a gNMI client only in its `$9$` form. The running 
 <!-- source: internal/component/cli/editor_commands.go -- decodeSecretValue, keepStoredSecret -->
 <!-- source: internal/component/config/secret_text.go -- EncodeSecrets, SecretValueAtPath, DecodeSecretText -->
 
-Prometheus counters: `ze_gnmi_requests_total{rpc}`, `ze_gnmi_subscribe_active`, `ze_gnmi_errors_total{rpc,code}`.
+Prometheus counters: `ze_gnmi_requests_total{rpc}`, `ze_gnmi_subscribe_active`, `ze_gnmi_errors_total{rpc,code}`, `ze_gnmi_login_refused_total{reason}` (`reason` in `{"credential", "limit"}`).
 
-`Serve` installs one unary and one stream interceptor chain, and the panic boundary is the first link of each, outside the token check: grpc-go recovers nothing, and a plain `grpc.UnaryInterceptor` would sit outside any chain. A Ze defect met in one call or stream ends that call with `Internal` and a plain message; the panic is logged, counted in `ze_task_panics_total{component="gnmi",task="rpc"}` and crash-recorded, and the listener and every other call keep running. Every Subscribe mode runs on the stream handler's goroutine, so the boundary covers the whole stream. Set discards its config session on every way out but a commit, the contained panic included.
+`Serve` installs one unary and one stream interceptor chain regardless of `auth-mode`, and the panic boundary is the first link of each, outside `authUnaryInterceptor`/`authStreamInterceptor`: grpc-go recovers nothing, and a plain `grpc.UnaryInterceptor` would sit outside any chain. A Ze defect met in one call or stream ends that call with `Internal` and a plain message; the panic is logged, counted in `ze_task_panics_total{component="gnmi",task="rpc"}` and crash-recorded, and the listener and every other call keep running. Every Subscribe mode runs on the stream handler's goroutine, so the boundary covers the whole stream. Set discards its config session on every way out but a commit, the contained panic included.
 <!-- source: internal/component/gnmi/panic_guard.go -- containUnaryPanic, containStreamPanic -->
 <!-- source: internal/component/gnmi/server.go -- Serve -->
+<!-- source: internal/component/gnmi/metrics.go -- initGNMIMetrics -->
 
-CLI: when `ze_gnmi` is compiled in, `show gnmi` returns server status (enabled, listen address, auth, TLS, active subscribers).
+CLI: when `ze_gnmi` is compiled in, `show gnmi` returns server status (`enabled`, `listen-address`, `auth-mode`, `secret-set`, `tls-configured`, `subscribers`).
 <!-- source: internal/component/gnmi/show.go -- handleShowGNMI -->
+<!-- source: internal/component/gnmi/server.go -- ServerStatus, Server.Status -->
 
 ## Files
 

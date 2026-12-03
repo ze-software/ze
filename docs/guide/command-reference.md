@@ -5120,6 +5120,12 @@ Streaming command: use in interactive `ze cli` or via SSH. Press Esc to stop.
 | `show metrics list` | read-only | List metric names |
 | `show metrics pool` | read-only | Per-attribute-pool occupancy, dedup rates, and aggregate totals (13 BGP pools) <!-- source: internal/component/cmd/metrics/ -- show metrics values/list/pool RPCs --> |
 
+### gNMI
+
+| Command | Access | Purpose |
+|---------|--------|---------|
+| `show gnmi` | read-only | Show live gNMI server status when `ze_gnmi` is compiled in: `enabled`, `listen-address`, `auth-mode` (`user`, `secret`, or `none`), `secret-set` (replaces `token-set`), `tls-configured`, and `subscribers` <!-- source: internal/component/gnmi/show.go -- handleShowGNMI; internal/component/gnmi/server.go -- ServerStatus --> |
+
 ### Logging
 
 | Command | Access | Purpose |

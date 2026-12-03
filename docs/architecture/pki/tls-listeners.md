@@ -61,31 +61,41 @@ stated under "Decision: rotation does not rebind the hub listeners").
 The self-signed branch alone needs the `database/` store, because that is where
 the generated pair is persisted. The looking glass therefore applies its
 store rule to an EMPTY name only, and applies it to each `server` entry, because
-each entry chooses HTTPS or HTTP in its own `tls` leaf.
+each entry chooses HTTPS or HTTP in its own `tls` leaf. Plaintext HTTP (whether
+explicit `tls false` or an inherited no-store fallback) is permitted only in
+`auth-mode open` or on a loopback address: in `auth-mode secret` or `auth-mode
+user`, every non-loopback endpoint requires TLS and refuses plaintext with
+`config-lg-invalid`.
 
-| Looking glass entry, no store, no named certificate | Result |
-|------------------------------------------------------|--------|
-| `tls true` written by the operator | at start that entry stays down, is reported, and the other entries serve; a reload is refused |
-| `tls` left unset, so the default, true | a warning, and plain HTTP on that entry |
-| `tls false` | plain HTTP, with no warning |
+| Looking glass entry, no store, no named certificate | Result (`auth-mode open` or loopback) | Result (`auth-mode secret` / `user`, non-loopback) |
+|------------------------------------------------------|---------------------------------------|----------------------------------------------------|
+| `tls true` written by the operator | at start that entry stays down (`doctor-lg-tls-unservable`), is reported, and the other entries serve; a reload is refused | at start that entry stays down (`doctor-lg-tls-unservable`), is reported, and the other entries serve; a reload is refused |
+| `tls` left unset, so the default, true | a warning (`doctor-lg-plain-http`), and plain HTTP on that entry | refused (`config-lg-invalid`): at start that entry stays down and the other entries serve; validate, commit, and reload refuse it |
+| `tls false` | plain HTTP, with no warning | refused (`config-lg-invalid`): at start that entry stays down and the other entries serve; validate, commit, and reload refuse it |
 
 With a named certificate every entry but a `tls false` one serves the named
 chain over TLS, store or no store. When that name does not resolve, every entry
 but a `tls false` one stays down at start, store or no store: the self-signed
 pair and plain HTTP are never served in place of a named certificate.
 
-`planLGEndpoints` is the one place this rule is written. It answers a plan: the
-protocol of each entry that is served, the entries that serve HTTP for want of a
-certificate, and the entries that cannot be served, each with the operator
-error that names it and its fix. The start path, the reload path and `ze doctor`
-all read that plan, and they differ only in what they do with an entry that
-cannot be served:
+`zeconfig.PlanLGEndpoints` (wrapped in the hub by `planLGEndpoints`) is the one
+place this rule is written. It takes the auth mode, endpoints, named certificate
+and candidate/live certificate check result, and the target's self-signed store
+capability (`LGTargetCapability`), and answers a plan: the protocol of each
+entry that is served, the entries that serve HTTP for want of a certificate
+(permitted in `open` mode or on loopback only), and the entries that cannot be
+served, each with its diagnostic code (`config-lg-invalid` for credential
+exposure, `doctor-lg-tls-unservable` for certificate/store failures, or
+`doctor-storage-unavailable` for store inspection errors) and operator error
+naming it and its fix. The start path, the reload path, config validation, and
+`ze doctor` all read that plan, and they differ only in what they do with an
+entry that cannot be served:
 
 | Reader | An entry that cannot be served |
 |--------|--------------------------------|
-| Start (`startLGService`) | stays down and is reported; the other entries are bound and serve. When no entry can be served, no looking glass is built |
+| Start (`startLGService`) | stays down and is reported under its own code (`reportLGServerDown`); the other entries are bound and serve. When no entry can be served, no looking glass is built |
 | Reload (`checkLGTransport`, through `planLGTransports`) | refuses the reload as a whole; the running listeners keep what they serve |
-| `ze doctor` (`lgListenerDiagnostics`) | one `doctor-lg-tls-unservable` finding for each such entry |
+| `ze doctor` (`lgListenerDiagnosticsWithTarget`) | one finding per such entry under its own code (`config-lg-invalid`, `doctor-lg-tls-unservable`, or `doctor-storage-unavailable`) |
 
 The reload gate reads the store of the running looking glass. When no looking
 glass runs, which is what a start leaves when it could serve no entry, the gate
@@ -95,7 +105,8 @@ the config that start could not serve is still refused.
 The web server is not started without the store, for the whole listener, earlier still.
 Its credentials and its config live there whatever it serves.
 
-<!-- source: cmd/ze/hub/lg_transport.go -- planLGEndpoints, planLGTransports, lgTLSNeedsCertificate, lgCertificateUnpresentable, resolveLGListeners -->
+<!-- source: internal/component/config/lg_transport.go -- PlanLGEndpoints, LGTargetCapability -->
+<!-- source: cmd/ze/hub/lg_transport.go -- planLGEndpoints, planLGTransports, lgTLSNeedsCertificate, lgCertificateUnpresentable, resolveLGListeners, reportLGServerDown -->
 <!-- source: cmd/ze/hub/service_lg.go -- startLGService, the plan applied at start -->
 <!-- source: cmd/ze/hub/listener_migrate.go -- checkLGTransport, setDaemonStore -->
 
@@ -142,11 +153,11 @@ looking glass does not hold yet.
 
 <!-- source: internal/component/config/loader.go -- LoadConfigForStart, LoadConfig, ReadConfig, LoadConfigResult.ExcludedBlocks -->
 <!-- source: internal/component/config/service_blocks.go -- RegisterServiceBlock, excludeInvalidServiceBlocks -->
-<!-- source: cmd/ze/hub/main.go -- runYANGConfig, LoadConfigForStart, webCertificateProblem, lgListenerConfigFrom -->
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig, LoadConfigForStart, webCertificateProblem -->
 <!-- source: cmd/ze/hub/main_evolve.go -- applyEvolutions, unsavedExcludedEvolution -->
 <!-- source: cmd/ze/hub/service_not_started.go -- reportServiceNotStarted, blockUnservable -->
 <!-- source: cmd/ze/hub/service_tls.go -- webCertificateProblem, reportWebNotStarted -->
-<!-- source: cmd/ze/hub/lg_transport.go -- lgCertificateProblem, reportLGServerDown, reportLGNotStarted -->
+<!-- source: cmd/ze/hub/lg_transport.go -- lgListenerConfigFrom, lgCertificateProblem, reportLGServerDown, reportLGNotStarted -->
 
 ## Decision: a reload refuses what a start leaves down
 
@@ -211,6 +222,7 @@ One looking glass therefore serves both at once:
 environment {
     looking-glass {
         enabled true
+        auth-mode open
         server public { ip 0.0.0.0; port 80; tls false; }
         server secure { ip 0.0.0.0; port 8443; }
     }
@@ -227,23 +239,21 @@ An address that has no entry takes the default, HTTPS: the addresses of
 `ze.looking-glass.listen`, and the `0.0.0.0:8443` endpoint of a looking glass
 that `ze.looking-glass.enabled` starts with no block. No environment variable
 chooses the protocol. A deployment that wants HTTP writes the `server` entry
-with `tls false`.
+with `tls false` (permitted in `auth-mode open` or on loopback; refused with
+`config-lg-invalid` on non-loopback `secret` or `user` listeners).
 
-Today the RFC 8522 API under `/.well-known/looking-glass/` is refused on a
-connection that is not TLS, whatever else the same looking glass serves.
-`http.Server` sets `Request.TLS` from the connection it was handed, so the
-check is per connection. Thomas's ruling of 2026-11-30 (`## Design decisions`)
-removes that refusal: in `open` mode the API answers on every listener, HTTP or
-HTTPS, and the people calling it choose which, while in `secret` or `user` mode
-a listener on a non-loopback address serves TLS only. The API then follows the
-protocol of the listener it arrives on, as the HTML pages and
-`/api/looking-glass/` already do, and the work that implements the ruling
-deletes the check.
+The RFC 8522 API under `/.well-known/looking-glass/` follows the same rule as
+the rest of the looking glass (owner ruling of 2026-11-30 in `## Design
+decisions`): in `auth-mode open` it answers on every listener the operator
+configures, HTTP or HTTPS, and in `auth-mode secret` or `auth-mode user` a
+non-loopback listener serves TLS only. The API therefore follows the protocol of
+the listener it arrives on, as the HTML pages and `/api/looking-glass/` do, with
+no separate per-connection plaintext refusal in `handleRFC8522`.
 
 <!-- source: internal/component/lg/yang/ze-lg-conf.yang -- leaf tls of list server -->
 <!-- source: internal/component/config/loader_extract.go -- LGServerTLS, extractLGServerList -->
 <!-- source: internal/component/lg/server.go -- ListenAddr, transportListener, UpdateListenerTLS -->
-<!-- source: internal/component/lg/handler_rfc8522.go -- handleRFC8522, the plaintext refusal -->
+<!-- source: internal/component/lg/handler_rfc8522.go -- handleRFC8522, routeRFC8522 -->
 
 ## Decision: a looking glass with no TLS entry makes the leaf inert
 
@@ -292,7 +302,8 @@ protocol they started with, and its next connection takes the new one.
 | A name the new store defines | that chain |
 | A name the new store does not define | the reload is refused, the previous certificate stays |
 | No name, a store | the self-signed pair, loaded from the store or generated into it |
-| No name, no store, a looking-glass entry that left `tls` unset | nothing: that listener serves plain HTTP from its next connection, and Ze logs a warning that names the entry and the fix |
+| No name, no store, a looking-glass entry that left `tls` unset (`auth-mode open` or loopback) | nothing: that listener serves plain HTTP from its next connection, and Ze logs a warning that names the entry and the fix |
+| No name, no store, a looking-glass entry that left `tls` unset (`auth-mode secret` or `user`, non-loopback) | the reload is refused (`config-lg-invalid`), the previous certificate and protocol stay |
 | No name, no store, a looking-glass entry that says `tls true` | the reload is refused, the previous certificate and protocol stay |
 | A name added, on a looking-glass entry that served HTTP for want of a certificate | that chain, over TLS, from the listener's next connection |
 | `tls` changed on a looking-glass entry | the listener serves the new protocol from its next connection |
@@ -381,30 +392,41 @@ committed. It emits `doctor-tls-reference` for a name the pki block does not
 define and `doctor-tls-expired` for an expired certificate, and it warns 30 days
 ahead of `NotAfter`. That window and the expired code match the file-based DoT
 and DoH check, because the operator fix is the same whatever the source of the
-certificate.
+certificate. Candidate validation and reload preflight likewise resolve named
+certificate material from the explicit parsed candidate `PKIConfig` via
+`pki.ServerTLSMaterialFrom` (sharing the lookup, private-key, and chain checks
+of `pki.ServerTLSMaterial` without reading or mutating the installed live PKI
+store).
 
 Each consumer registers its own check, and each prefixes its messages with the
 leaf it read, so `ze doctor` names the listener the operator must fix. The web
 and looking-glass findings of `doctor-tls-reference` also say what ze does with
 the name, which is to start without that listener, and carry the fix.
 
-The looking glass has a second check, `lg-listener-protocol`, which reports
-what each listener serves on this box. It asks the functions the start and
-reload paths ask (`lgListenerConfigFrom`, `planLGEndpoints`), with the store
-doctor opened standing for the daemon's store, so it cannot disagree with what
-ze does with the same config. It takes the named certificate as presentable:
-the reference check above reports a name the pki block does not define, and
-its finding says which listeners stay down for it and gives the fix.
+The looking glass has a second check, `lg-listener-protocol`, registered in
+`DoctorPhaseParsedConfig` ahead of strict `ReadConfig` so auth-mode and
+credential-exposure errors are reported under `config-lg-invalid` rather than
+hidden behind a loader refusal. It feeds `zeconfig.PlanLGEndpoints` the target's
+ability to store a self-signed pair (`config.LGTargetCapability` /
+`diagnostic.TargetStoreCapability`, passed separately from the configuration
+read handle `ctx.Store`), so start, reload, validation, and doctor share one
+verdict across disk, memory, local, and explicit-file targets. It takes a named
+certificate as presentable: `internal/component/lg/doctor.go` still owns
+`doctor-tls-reference` for a name the `pki` block does not define, so no
+certificate fault is reported twice.
 
 | Code | Severity | When |
 |------|----------|------|
-| `doctor-lg-plain-http` | warning | an entry left `tls` unset, no certificate is named and there is no `database/` store, so it serves plain HTTP. The start path prints the same warning, and a reload logs it under this code |
-| `doctor-lg-tls-unservable` | error | an entry says `tls true` with no certificate to present, one finding for each such entry: ze starts and leaves that entry down, the other entries serve, and a reload is refused. The start path logs each entry it leaves down under this code, also when the cause is a named certificate that does not resolve |
+| `doctor-lg-plain-http` | warning | an entry left `tls` unset in `auth-mode open` or on loopback, no certificate is named, and the target has no store, so it serves plain HTTP. The start path prints the same warning, and a reload logs it under this code |
+| `doctor-lg-tls-unservable` | error | a certificate or store failure: an entry says `tls true` with no certificate to present (no named cert and no store), or a named certificate cannot be presented. One finding per entry: ze starts and leaves that entry down, the other entries serve, and a reload is refused |
+| `config-lg-invalid` | error | an invalid or missing looking-glass `auth-mode` / companion `secret`, or credential exposure on a non-loopback listener in `auth-mode secret` or `user` (explicit `tls false`, or `tls` left unset with no named certificate and no store). At start an exposed address stays down under this code while safe siblings serve; validate, commit, and reload refuse it |
 | `doctor-lg-listen-unreadable` | error | `ze.looking-glass.listen` does not parse: ze starts without the looking glass, and a reload is refused |
 
+<!-- source: internal/component/pki/tls.go -- ServerTLSMaterialFrom, CheckCertReference -->
+<!-- source: internal/component/config/lg_transport.go -- PlanLGEndpoints, LGTargetCapability -->
 <!-- source: internal/component/web/doctor.go -- the web certificate reference check -->
-<!-- source: internal/component/lg/doctor.go -- the looking-glass certificate reference check -->
-<!-- source: cmd/ze/hub/lg_doctor.go -- lgListenerDiagnostics, the looking-glass listener protocol report -->
+<!-- source: internal/component/lg/doctor.go -- checkLGTLSCertificate, resolveCandidateLGCertificate, validateLGAuthConfig -->
+<!-- source: cmd/ze/hub/lg_doctor.go -- lgListenerDiagnostics, lgListenerDiagnosticsWithTarget -->
 <!-- source: cmd/ze/hub/register_lg_doctor.go -- checkLGListeners, the lg-listener-protocol registration -->
 <!-- source: internal/core/dnsserver/certcheck.go -- the file-based equivalent -->
 

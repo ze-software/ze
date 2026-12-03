@@ -2,7 +2,7 @@
 
 Use this when you want a read-only HTTP looking glass for BGP peers, route lookup, prefix search, and AS-path graphs.
 
-The service is read-only, and open by default because a looking glass is a public surface. Put it on an address where that is acceptable, or publish it through a reverse proxy that provides the access control you need. To gate it yourself, set `environment looking-glass token <secret>`: every `/api/` and `/lg/` route then needs `Authorization: Bearer <secret>`, and a request without it gets `401`.
+The service is read-only and requires an explicit `auth-mode` whenever it is enabled — there is no default. Use `auth-mode open` for a public looking glass (on an address where public access is acceptable, or behind a reverse proxy). To gate it with a shared secret, set `auth-mode secret` and `environment looking-glass secret <secret>` (every `/api/`, `/lg/`, and `/.well-known/looking-glass/` route then needs `Authorization: Bearer <secret>`). To require per-user AAA login (browser login form + `ze-lg-session` cookie, HTTP Basic Auth on APIs, and per-command RBAC), set `auth-mode user`. Non-loopback endpoints in `secret` or `user` mode require TLS.
 
 <!-- source: internal/component/lg/yang/ze-lg-conf.yang -- environment looking-glass config -->
 <!-- source: internal/component/lg/server.go -- looking glass HTTP routes -->
@@ -38,6 +38,7 @@ sudo /usr/local/bin/ze config cat edge-01.conf | /usr/local/bin/ze config migrat
 
 cat >>"$CONFIG_SET" <<'EOF'
 set environment looking-glass enabled enable
+set environment looking-glass auth-mode open
 set environment looking-glass server public ip 0.0.0.0
 set environment looking-glass server public port 8443
 set environment looking-glass server public tls false
@@ -199,12 +200,13 @@ The looking glass is read-only, but it still publishes topology and routing info
 | Reverse proxy on the same host | `ip 127.0.0.1`, proxy handles TLS and policy |
 | Internal only | bind to a management address and filter at the network edge |
 
-Ze terminates TLS itself on every server entry that does not set `tls false`. The self-signed certificate needs the `database/` store to hold it, so create one first with `ze init` (see [Build and install Ze on Ubuntu](ubuntu-build-install.md)). Without a store, an explicit `tls true` fails with `looking glass TLS requires persistent storage (run ze init first)`, while the default falls back to plaintext and prints a warning naming the same remedy. Set `certificate <name>` to serve a certificate from the `pki {}` container instead: that material needs no store, and the listener sends the full chain (see [Looking Glass](looking-glass.md)).
+Ze terminates TLS itself on every server entry that does not set `tls false`. In `auth-mode secret` or `auth-mode user`, non-loopback entries require TLS (both `tls false` and storeless HTTP fallback are refused off loopback). The self-signed certificate needs the `database/` store to hold it, so create one first with `ze init` (see [Build and install Ze on Ubuntu](ubuntu-build-install.md)). Without a store, an explicit `tls true` fails with `looking glass TLS requires persistent storage (run ze init first)`, while in `auth-mode open` an omitted `tls` leaf falls back to plaintext and prints a warning naming the same remedy. Set `certificate <name>` to serve a certificate from the `pki {}` container instead: that material needs no store, and the listener sends the full chain (see [Looking Glass](looking-glass.md)).
 
 ```text
 environment {
     looking-glass {
         enabled true
+        auth-mode open
         server public {
             ip 0.0.0.0
             port 8443

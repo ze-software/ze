@@ -14,8 +14,7 @@ authentication, in the wording commit `0969ff2894` recorded. The four rows of
 `plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md`: how a
 browser with no credential is answered, the name of the shared-secret
 mode, when the looking glass needs TLS, and that the RFC 8522 API follows the
-same TLS rule. Until that design lands, the "Looking Glass" and "Authentication"
-sections below describe the code as it is.
+same TLS rule.
 
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
@@ -464,7 +463,7 @@ next request.
 <!-- source: internal/component/aaa/login_profiles.go -- CheckLoginSet -->
 <!-- source: cmd/ze/hub/main_servers.go -- liveLocalUsers, liveConfigUsers -->
 
-An SSE stream that is already open survives a user removal or a withdrawn `"web"` door until the client disconnects: it authenticates at connect and then blocks for the life of the connection, so no later request exists to refuse. Every mutation route is a fresh request and is refused.
+An SSE stream that is already open on the web UI survives a user removal or a withdrawn `"web"` door until the client disconnects: it authenticates at connect and then blocks for the life of the connection, so no later request exists to refuse. Every mutation route is a fresh request and is refused. By contrast, the looking glass's `/lg/events` SSE stream in `auth-mode user` periodically re-verifies `UserGeneration` and `aaa.CheckLoginSet(..., "looking-glass")` (`callerSessionStillValid`) and closes when a local user is removed or edited or `"looking-glass"` is withdrawn from its login-service set.
 
 ## Per-User Editor
 
@@ -1319,7 +1318,7 @@ and an authorization refusal does not expose attached diagnostic data.
 
 ## Looking Glass
 
-The looking glass is a separate HTTP server (`internal/component/lg/`) that provides public, read-only access to BGP state. It runs on its own port (default 8443), independent from the authenticated web UI.
+The looking glass is a separate HTTP server (`internal/component/lg/`) that provides read-only access to BGP state under an explicitly configured authentication mode (`open` for public access, `secret` for shared-secret access, or `user` for per-user AAA login). It runs on its own port (default 8443), independent from the authenticated web UI.
 
 All source files in `internal/component/lg/` reference this document via `// Design:` comments.
 
@@ -1327,7 +1326,7 @@ All source files in `internal/component/lg/` reference this document via `// Des
 
 | File | Responsibility |
 |------|---------------|
-| `server.go` | HTTP server lifecycle, mux setup, TLS, CommandDispatcher. `NewLGServer` builds the one handler chain: security headers over `errorfragment.Middleware` over the bearer gate over the mux |
+| `server.go` | HTTP server lifecycle, mux setup, TLS, CommandDispatcher. `NewLGServer` builds the one handler chain: `securityHeaders` over `errorfragment.Middleware` over `authMiddleware` over `routeRFC8522` over the mux |
 | `handler_api.go` | Birdwatcher-compatible REST API (JSON, snake_case), input validation |
 | `handler_ui.go` | HTMX pages (peers, lookup, search), SSE events, asset serving |
 | `handler_graph.go` | AS path topology SVG endpoint |
@@ -1336,9 +1335,10 @@ All source files in `internal/component/lg/` reference this document via `// Des
 | `layout.go` | Layered layout algorithm, SVG rendering |
 | `render.go` | templ component rendering, page vs fragment detection |
 | `view.go` | One named view-model struct per page, which the components take |
-| `*.templ` | The markup, compiled into `*_templ.go` by `./le repo update` |
+| `*.templ` | The markup (`login.templ`, peers, search, help, route tables), compiled into `*_templ.go` by `./le repo update` |
 | `embed.go` | Embedded assets (CSS, HTMX, SSE) via go:embed |
-| `auth.go` | Optional bearer-token gate over the whole mux |
+| `auth.go` | Unified mode gate (`open`, `secret`, `user`) over the whole mux, `GET`/`POST /lg/login` and `POST /lg/logout` handlers, shared `internal/component/aaa/httpsession` (`ze-lg-session` cookie + HTTP Basic Auth), `authlimit` refused-login rate limiting, `audit.LookingGlass`, and SSE session re-check (`callerSessionStillValid`) |
+| `register_login_service.go` | Registers the `"looking-glass"` login-service name in `internal/component/config/loginservice` at `init()` |
 
 <!-- source: internal/component/lg/server.go -- LGServer, NewLGServer -->
 <!-- source: internal/component/lg/handler_api.go -- API handlers, birdwatcher transform -->
@@ -1404,19 +1404,40 @@ element the request named. Everything else is untouched: the JSON API refuses
 through `writeJSONError`, and a plain browser or a script still reads the status
 line. `.error-fragment` in `assets/style.css` is what an operator sees.
 
-### LG Bearer Token
+### LG Authentication
 
-The looking glass is open by default, because it is a public read-only surface.
-When `token` is set, `bearerAuth` wraps the mux before the security headers, so
-a route added later is gated by construction. A request with no
-`Authorization` header, a different scheme, or a wrong token gets `401` with
-`WWW-Authenticate: Bearer realm="looking glass"`. The compare is
-`subtle.ConstantTimeCompare` over SHA-256 digests, so neither the token length
-nor its content leaks through timing. RFC 7235 Section 2.1 makes the scheme
-case-insensitive, so `bearer <token>` is accepted. The token itself stays
-case-sensitive.
+An enabled looking glass requires an explicit `auth-mode` (`open`, `secret`, or
+`user`) with no default (D-1); `authMiddleware` wraps the entire mux inside
+`securityHeaders` and `errorfragment.Middleware` so every route is gated by
+construction, and an empty or unrecognized mode fails closed with HTTP `401`.
 
-<!-- source: internal/component/lg/auth.go -- bearerAuth, bearerTokenMatches -->
+| `auth-mode` | Credential mechanism | Unauthenticated / refused response | Non-loopback TLS |
+|-------------|----------------------|------------------------------------|------------------|
+| `open` | None | Not applicable (read-only shared identity) | Optional per `server` entry `tls` leaf (HTML, `/api/looking-glass/*`, and `/.well-known/looking-glass/*` all follow the listener's protocol) |
+| `secret` | `Authorization: Bearer <secret>` (case-insensitive `Bearer` scheme per RFC 7235 Section 2.1; case-sensitive secret compared via `subtle.ConstantTimeCompare` over SHA-256 digests) | `401 Unauthorized` with `WWW-Authenticate: Bearer realm="looking glass"` (JSON on `/api/looking-glass/*`, JSend on `/.well-known/looking-glass/*`, plain text / HTMX error fragment on `/lg/*`) | Required (`config-lg-invalid` refuses non-loopback plaintext) |
+| `user` | Browser login form (`GET`/`POST /lg/login`) issuing `ze-lg-session` cookie via shared `internal/component/aaa/httpsession` (`serviceName: "looking-glass"`), plus HTTP Basic Auth (`Authorization: Basic ...`, per-request AAA without creating a cookie) across HTML, `/api/looking-glass/*`, and `/.well-known/looking-glass/*` (D-2, D-3) | On `/lg/*`: browser navigation with no credential redirects `303 See Other` to `/lg/login?return_to=<sanitized>` (`200 OK` with `HX-Redirect` for HTMX); refused `POST /lg/login` redirects `303` with `failed=1` (fixed notice); refused Basic credentials answer `401` with `WWW-Authenticate: Basic realm="looking glass"`. On `/api/looking-glass/*` and `/.well-known/looking-glass/*`: JSON/JSend `401` with `WWW-Authenticate: Basic realm="looking glass"` and no browser redirects | Required (`config-lg-invalid` refuses non-loopback plaintext) |
+
+In `user` mode, `GET /lg/login`, `POST /lg/login`, `POST /lg/logout`, and
+`/lg/assets/` bypass the session requirement; in `open` and `secret` modes,
+`/lg/login` and `/lg/logout` return `404`. `ze-lg-session` shares the
+`aaa/httpsession.Store` validation contract with the web UI's `ze-session`
+cookie: local sessions re-check live `LocalUsers`, `UserGeneration`, and
+`aaa.CheckLoginSet(..., "looking-glass")` (exempting local recovery profiles),
+while remote sessions carrying a `LoginSet` re-check `aaa.CheckLoginSet` without
+consulting `LocalUsers`. Open `/lg/events` SSE streams also run
+`callerSessionStillValid` periodically and close when a local user is removed or
+edited or `"looking-glass"` is withdrawn from its login-service set.
+
+Both `secret` and `user` modes enforce per-remote-IP refused-login rate limiting
+(`internal/core/authlimit`, default 10 failures per minute), returning HTTP `429`
+with `Retry-After` (delay-seconds) and `Cache-Control: no-store`, incrementing
+`ze_lg_login_refused_total{reason}` (`reason` in `{"credential", "limit"}`), and
+recording `auth-fail` audit entries under `audit.LookingGlass` (never logging
+passwords or secrets).
+
+<!-- source: internal/component/lg/auth.go -- authMiddleware, serveSecretAuth, serveUserAuth, handleUILoginPage, handleUILoginPost, handleUILogout, callerSessionStillValid, bearerTokenMatches -->
+<!-- source: internal/component/aaa/httpsession/store.go -- Store.Create, Store.Validate, ParseBasicAuth -->
+<!-- source: internal/component/lg/register_login_service.go -- loginServiceLG -->
 
 ### LG URL Scheme
 
@@ -1428,6 +1449,9 @@ case-sensitive.
 /api/looking-glass/routes/table/X      Best routes by family (JSON)
 /api/looking-glass/routes/filtered/X   Filtered routes per peer (JSON)
 /api/looking-glass/routes/search?prefix=X  Exact prefix lookup, or every route covering an address (JSON)
+/.well-known/looking-glass/v1/...      RFC 8522 Looking Glass Command Set API (JSend JSON)
+/lg/login                              Browser sign-in form (GET, unauthenticated) and login (POST) in auth-mode user
+/lg/logout                             Session sign-out (POST) in auth-mode user
 /lg/peers                              Peer dashboard (HTML)
 /lg/lookup                             Route lookup form (HTML)
 /lg/search                             Unified search: prefix, AS path, community (HTML)
@@ -1604,7 +1628,8 @@ The search result panel offers the mode as the third button of
 
 ### LG Data Access
 
-All BGP data is queried via `CommandDispatcher` (same `func(string) (string, error)` as the web UI's admin handlers). The LG never imports RIB or peer plugin packages. The dispatcher routes commands to the engine, preserving plugin isolation.
+All BGP data is queried via `CommandDispatcher` (`askCtx`/`queryCtx` calling `CommandDispatcher.JSON` with `r.Context()` and the request's authenticated `plugin.CallerIdentity`, always `ReadOnly: true`). The LG never imports RIB or peer plugin packages. The dispatcher routes commands to the engine and evaluates the caller's RBAC authorization profile (D-4), preserving plugin isolation. When a caller's profile denies a command (`PermissionDenied()`), the looking glass answers HTTP `403 Forbidden` across HTML, HTMX, JSON (`/api/looking-glass/*`), JSend (`/.well-known/looking-glass/*`), and SSE (`/lg/events`).
+<!-- source: internal/component/lg/server.go -- askCtx, queryCtx, isPermissionDenied, engineRefusal -->
 
 #### LG AS names
 
@@ -1637,16 +1662,19 @@ from the hub's Team Cymru client, which caches each name for an hour
   number, `node AS<n> <name> layer=N`, the trace adds `name=<name>` to an AS
   line, and the next-hop graph writes an AS outside as `node AS<n> layer=N
   outside`, with no name. The birdwatcher API answers no name.
-- **Three answers.** A name is shown on mouse-over. `(unknown)`, the
+- **Three answers (and graceful RBAC degradation).** A name is shown on mouse-over. `(unknown)`, the
   command's answer for an AS Team Cymru names nothing for (every private and
-  documentation AS number), shows the number alone, with no tooltip. A
+  documentation AS number), shows the number alone, with no tooltip. When the
+  caller's RBAC profile denies `resolve cymru asn-name` (`PermissionDenied()`),
+  `asNames.ask` degrades gracefully to bare AS numbers without failing the page
+  or raising a `doctor-dns-resolver` warning. Any other
   failure (the name servers did not answer, the budget was spent, the answer
   was unreadable) also shows the number alone, and is reported once per page part: one WARN
   line under the doctor code `doctor-dns-resolver`, and one warning on the
   report bus (`show warnings`, source `lg`, subject `as-names`) whose fix is
   the command for the first AS that failed. The next part that names an AS
   with no failure clears the warning.
-<!-- source: internal/component/lg/as_names.go -- asNames, asNameCommand, asNameBudget, asNames.done -->
+<!-- source: internal/component/lg/as_names.go -- asNames, asNameCommand, asNameBudget, asNames.ask, asNames.done -->
 <!-- source: internal/component/lg/layout.go -- computeLayout, formatNodeLabel, asNodeTooltip -->
 <!-- source: internal/component/lg/peers.templ -- peersTableBody, bmpPeersContent: the AS name as title -->
 
@@ -1731,8 +1759,15 @@ The birdwatcher API uses `snake_case` JSON keys (`router_id`, `neighbor_address`
 
 | Method | Config |
 |--------|--------|
-| Config | `environment { looking-glass { enabled true; server main { ip 0.0.0.0; port 8443; } } }`. Each `server` entry carries its own `tls` leaf (default true) |
-| Env vars | `ze.looking-glass.listen=ip:port`, `ze.looking-glass.enabled=true`, `ze.looking-glass.token=<token>`. No variable switches TLS: only the `tls` leaf of a server entry does |
+| Config | `environment { looking-glass { enabled true; auth-mode open; server main { ip 0.0.0.0; port 8443; } } }`. `auth-mode` (`open`, `secret`, or `user`) is required with no default (D-1). Each `server` entry carries its own `tls` leaf (default true); non-loopback addresses in `secret` or `user` mode require TLS |
+| Env vars | `ze.looking-glass.listen=ip:port`, `ze.looking-glass.enabled=true`, `ze.looking-glass.auth-mode=open\|secret\|user`, `ze.looking-glass.secret=<secret>`. No variable switches TLS: only the `tls` leaf of a server entry does |
+
+When the looking glass is enabled without an explicit `auth-mode`, `ze config
+validate`, commit, and reload refuse it with `config-lg-invalid`, while `ze
+start` keeps the looking glass unstarted under `doctor-service-not-started` so
+the rest of Ze keeps running. Changing a running looking glass's `auth-mode` or
+`secret` on reload is refused before candidate PKI installation and plugin
+apply, naming the changed leaf and `privilege.RestartRemedy()`.
 
 The hub builds the looking-glass service with `buildLGService` and starts its
 server with `serveLG` in `cmd/ze/hub/service_lg.go`.

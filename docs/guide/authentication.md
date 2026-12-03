@@ -13,9 +13,10 @@ connecting with the `ze` CLI.
 | YANG users | `system.authentication.user <name>` | Config edit | Day-to-day operators, auditors, scripts |
 
 At boot, the daemon resolves both sources and publishes the merged users with
-their authorization policy as one accepted generation. SSH, web, REST, and
-gRPC read that live generation. During reload, the old generation remains
-active through every fallible step; a failed candidate is never published.
+their authorization policy as one accepted generation. SSH, web, REST, gRPC,
+gNMI (`auth-mode user`), and looking glass (`auth-mode user`) read that live
+generation. During reload, the old generation remains active through every
+fallible step; a failed candidate is never published.
 
 When a YANG user has the same name as the zefs super-admin, the YANG entry
 takes precedence and the zefs entry is dropped. This lets operators override
@@ -321,16 +322,24 @@ Removal is the same reload, in the other direction. A user the reload
 deletes stops authenticating at once on every credential surface:
 
 - the web password
-- the web session cookie the browser still holds
+- the web session cookie (`ze-session`) the browser still holds
+- the looking-glass login form, HTTP Basic Auth, and session cookie (`ze-lg-session`)
 - the SSH password
 - the SSH public key
 - `Bearer <user>:<pass>` over REST and gRPC
+- `username`/`password` gRPC metadata on gNMI (`auth-mode user`)
 
 The daemon does not restart. The 24h session TTL is a ceiling, never the
-only test. A connection already open outlives the removal until it closes.
+only test. An open SSH session, gRPC stream, or web SSE stream outlives the
+removal until it closes; an open gNMI `Subscribe` `STREAM` or looking-glass
+`/lg/events` SSE stream for a removed or credential-rotated local user is
+terminated promptly without delivering post-reload updates.
 
 <!-- source: cmd/ze/hub/aaa_lifecycle.go -- liveAcceptedLocalUsers -->
+<!-- source: internal/component/aaa/httpsession/store.go -- Store.Validate -->
 <!-- source: internal/component/web/auth.go -- SessionStore.validateToken -->
+<!-- source: internal/component/lg/auth.go -- LGServer.callerSessionStillValid -->
+<!-- source: internal/component/gnmi/auth.go -- Server.streamCallerAllowed -->
 <!-- source: internal/component/ssh/pubkey.go -- authenticatePublicKeyResult -->
 
 ## Login-service authorization
@@ -341,13 +350,17 @@ A `login-service` set under `system authorization` limits which doors an account
 |---------|--------------|------------|
 | SSH password and public key | `ssh` | Local users, TACACS+, and RADIUS |
 | `ze cli` | `ssh` | Loopback SSH login (`ze cli` is an SSH login, so excluding `ssh` closes `ze cli`) |
-| Web login form, HTTP Basic Auth, and session cookie | `web` | Local users, TACACS+, and RADIUS |
+| Web login form, HTTP Basic Auth, and session cookie (`ze-session`) | `web` | Local users, TACACS+, and RADIUS |
+| Looking glass login form, HTTP Basic Auth, and session cookie (`ze-lg-session`) | `looking-glass` | Local users, TACACS+, and RADIUS in `auth-mode user` (`open` and `secret` carry no named account) |
 | REST per-user credentials | `rest` | Local users (shared-token and loopback no-auth modes carry no account) |
 | gRPC per-user credentials | `grpc` | Local users (shared-token and loopback no-auth modes carry no account) |
+| gNMI `username`/`password` metadata | `gnmi` | Local users, TACACS+, and RADIUS in `auth-mode user` (`secret` and `none` carry no named account) |
 | MCP named principals (`secret-list`, `oauth`) | `mcp` | Principals matching a `system authentication user` record (`none` and single `secret` stay anonymous) |
 
 Each surface registers its own name at startup. A build that compiles out a surface drops that name from config validation and editor completion.
 <!-- source: internal/component/config/loginservice/registry.go -- MustRegister, Names, Registered -->
+<!-- source: internal/component/gnmi/register_login_service.go -- init registers "gnmi" -->
+<!-- source: internal/component/lg/register_login_service.go -- init registers "looking-glass" -->
 <!-- source: internal/component/aaa/login_profiles.go -- CheckLoginService, CheckLoginSet -->
 
 Omitting `login-service` on a user, `tacacs-profile`, or `radius` block admits that account on every door. Referencing a `login-service` set with no `service` entries denies every checked door.
@@ -356,7 +369,7 @@ Omitting `login-service` on a user, `tacacs-profile`, or `radius` block admits t
 system {
     authorization {
         login-service api-only {
-            service [ rest grpc ]
+            service [ rest grpc gnmi ]
         }
         login-service disabled {
         }
@@ -382,13 +395,26 @@ The stored recovery account stays exempt from `login-service` checks while no co
 <!-- source: internal/component/aaa/login_profiles.go -- CheckLoginService -->
 <!-- source: cmd/ze/hub/main_servers.go -- mergeAuthUsers, usersFromStore -->
 
-Editing a `login-service` set or changing an account's `login-service` reference takes effect on reload with no restart. Open SSH sessions, open gRPC streams, and open web SSE streams survive until the connection closes. A web `ze-session` cookie is refused on the next request, and the next MCP POST is refused at once.
+Editing a `login-service` set or changing an account's `login-service` reference takes effect on reload with no restart. Open SSH sessions, open gRPC streams, and open web SSE streams survive until the connection closes. A web `ze-session` cookie or looking-glass `ze-lg-session` cookie is refused on the next request, an open gNMI `Subscribe` `STREAM` or looking-glass `/lg/events` SSE stream for a newly excluded user is terminated promptly, and the next MCP POST is refused at once.
+<!-- source: internal/component/aaa/httpsession/store.go -- Store.Validate -->
 <!-- source: internal/component/web/auth.go -- SessionStore.validateToken -->
+<!-- source: internal/component/lg/auth.go -- LGServer.callerSessionStillValid -->
+<!-- source: internal/component/gnmi/auth.go -- Server.streamCallerAllowed -->
 <!-- source: internal/component/mcp/streamable.go -- Streamable.authenticate -->
 
-`ze doctor` reports `doctor-aaa-all-accounts-excluded` when every configured account is excluded from every registered door. Each refused attempt logs the account, service, and reason and increments `ze_aaa_login_service_refused_total{service}`.
+`ze doctor` reports `doctor-aaa-all-accounts-excluded` when every configured account is excluded from every registered door. Each refused attempt logs the account, service, and reason and increments `ze_aaa_login_service_refused_total{service}` (`ssh`, `web`, `looking-glass`, `rest`, `grpc`, `gnmi`, `mcp`, or `unknown`).
 <!-- source: internal/component/aaa/doctor.go -- checkAAAAllAccountsExcluded -->
 <!-- source: internal/component/aaa/login_profiles.go -- refuseLoginService, bindAAAMetrics -->
+
+### Refused-login rate limiting (gNMI and looking glass)
+
+Both gNMI (`auth-mode user` and `secret`) and the looking glass (`auth-mode user` and `secret`) enforce a per-remote-IP refused-login rate limit (`internal/core/authlimit`, default 10 failures per minute per client IP, up to 4,096 tracked IPs). Successful logins do not consume failure budget. Once an IP exceeds the limit, subsequent attempts are rejected before calling the AAA chain:
+
+- **gNMI** answers gRPC `ResourceExhausted` and increments `ze_gnmi_login_refused_total{reason="limit"}` (invalid credentials increment `reason="credential"`).
+- **Looking glass** answers HTTP `429 Too Many Requests` with `Retry-After` and `Cache-Control: no-store` (on `/lg/login`, `/api/looking-glass/*`, and `/.well-known/looking-glass/*`) and increments `ze_lg_login_refused_total{reason="limit"}` (invalid credentials increment `reason="credential"`).
+<!-- source: internal/core/authlimit/limiter.go -- Limiter -->
+<!-- source: internal/component/gnmi/auth.go -- checkUserAuth, checkSecretAuth -->
+<!-- source: internal/component/lg/auth.go -- serveSecretAuth, serveUserAuth, handleUILoginPost -->
 
 ## Logging in as a YANG user
 
@@ -459,8 +485,9 @@ before any covered listener binds:
 | Service | Authentication that permits a remote listener |
 |---------|------------------------------------------------|
 | Web in insecure mode | Disable insecure mode and configure users |
-| MCP | Configure a shared secret or another authenticated `auth-mode`, and TLS (`environment mcp tls cert` and `key`). A secret alone does not permit a remote listener, whether it comes from the config, `--mcp-token` or `ze.mcp.secret` |
-| gNMI | Configure `ze.gnmi.token` (or `environment.gnmi token`) and TLS (`ze.gnmi.tls.cert`/`key` or `environment.gnmi tls`). A token alone does not permit a remote listener |
+| MCP | Configure `auth-mode` (`secret` with `secret`, `secret-list` with `identity`, or `oauth`) and TLS (`environment mcp tls cert` and `key`). A secret alone does not permit a remote listener, whether it comes from the config, `--mcp-token`, or `ze.mcp.secret` |
+| gNMI | Configure an authenticating `auth-mode` (`user`, the default, or `secret` with `environment gnmi secret` / `ze.gnmi.secret`) and TLS (`ze.gnmi.tls.cert`/`key` or `environment gnmi tls`). `auth-mode none` is loopback-only, and authentication alone without TLS does not permit a remote listener |
+| Looking glass | Configure an explicit `auth-mode` (`open`, `secret` with `secret`, or `user`; no default). In `secret` or `user` mode, every non-loopback endpoint requires TLS (both `tls false` and storeless HTTP fallback are refused off loopback) |
 | REST and gRPC API | Configure an API token, run `ze init`, or configure a `system.authentication.user` |
 
 Literal addresses in `127.0.0.0/8` and `::1` count as loopback. Wildcard
@@ -470,16 +497,20 @@ when it cannot prove an address is local.
 
 An unsafe web, MCP, REST, or gRPC listener migration on reload is rejected
 before any listener changes; the service keeps its previous addresses. The
-public Looking Glass is a separate, intentionally unauthenticated read-only
-service. Its deployment guidance is in [Public looking glass](looking-glass-howto.md);
-it serves TLS by default and takes an optional bearer token.
+Looking Glass requires an explicit `auth-mode`: `auth-mode open` is an
+intentionally public read-only service whose listeners may migrate to public
+addresses, whereas `secret` and `user` modes require TLS on every non-loopback
+endpoint. Its deployment guidance is in [Looking Glass](looking-glass.md) and
+[Public looking glass](looking-glass-howto.md).
 
 `ze doctor --json` and `ze config validate` report the same exposure offline,
 so you find it before you deploy. They apply the same rule as the boot guard
-and print the same problem, reason and fix. A non-loopback gNMI listener with
-no token, or with a token and no TLS, gives `config-gnmi-invalid`, and an MCP
-block that asks for a remote bind with no authentication, or with
-authentication and no TLS, gives `config-mcp-invalid`. `ze doctor` also judges the gNMI listener as the daemon
+and print the same problem, reason and fix. A non-loopback gNMI listener in
+`auth-mode none` or without TLS gives `config-gnmi-invalid`, a looking-glass
+config with missing/inconsistent `auth-mode` or non-loopback plaintext in
+`secret`/`user` mode gives `config-lg-invalid`, and an MCP block that asks for
+a remote bind with no authentication, or with authentication and no TLS, gives
+`config-mcp-invalid`. `ze doctor` also judges the gNMI listener as the daemon
 resolves it, environment variables included, and reports an exposure that only
 the environment creates under `doctor-gnmi-tls-material`. Neither command can
 read the daemon's own environment, only the one it runs in, so a listener
@@ -504,13 +535,13 @@ normally so networking stays reachable, leaves only the exposed listener down,
 and logs and prints one block of three lines per breach under
 `doctor-service-not-started`: the problem with the service and the address, the
 reason, and the fix. Safe loopback listeners and other services keep running. A
-gNMI listener on the `0.0.0.0:9339` default with neither a token nor TLS gets
+gNMI listener on the `0.0.0.0:9339` default with `auth-mode none` and no TLS gets
 two blocks:
 
 ```
 refusing to start gNMI on non-loopback listener "0.0.0.0:9339" without authentication
 a management listener reachable from the network requires authentication, or anyone who reaches it can use it; a listener on 127.0.0.1 or ::1 alone needs none
-fix: set environment gnmi token <token>
+fix: set environment gnmi auth-mode user (or auth-mode secret with environment gnmi secret <secret>)
 refusing to start gNMI on non-loopback listener "0.0.0.0:9339" without TLS
 a management listener reachable from the network requires TLS, or its credentials and configuration cross the network in clear text; a listener on 127.0.0.1 or ::1 alone needs none
 fix: set environment gnmi tls cert <cert.pem> and set environment gnmi tls key <key.pem>
@@ -565,8 +596,12 @@ Add a token, rotate it, remove it, or edit the user list, and the change takes
 effect on the next reload. The daemon does not restart and the listeners do not
 rebind, so open connections keep working.
 
-The web and MCP servers choose their authentication once, when they are built.
-A reload that asks either of them for a different mode fails the whole commit:
+The web, MCP, gNMI, and looking-glass servers choose their authentication
+settings once, when they are built. A reload that changes web or MCP
+authentication mode, a running gNMI server's `auth-mode`, `secret`, `tls.cert`,
+`tls.key`, or config-driven `enabled` state, or a running looking glass's
+`auth-mode` or `secret`, fails the whole commit before anything is applied and
+names the restart remedy:
 
 ```
 <service> cannot change its authentication while running: it is serving
@@ -574,7 +609,10 @@ A reload that asks either of them for a different mode fails the whole commit:
 ```
 
 The reload is refused before anything is applied. No listener moves and no
-credential changes. Restart ze to apply that edit.
+credential changes. Restart ze to apply that edit. An unchanged `open`-mode
+looking glass can still migrate its listen addresses live, and live user,
+profile, and `login-service` edits apply on reload to every surface without
+restarting.
 
 The MCP `enabled` leaf is fixed in the same way when the config block started
 MCP: a reload that flips it fails with `mcp enabled cannot change while running`.

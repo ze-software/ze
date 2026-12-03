@@ -5896,10 +5896,14 @@ such as a CA certificate (`OneShotContainer.Mounts`). The machine states in the
 table below are handled as `Start` handles them; a run the docker client did
 not finish (`interoplab.OneShotDidNotExit`), or an exit code `docker run` keeps
 for its own failure (125 to 127), fails the test. The gNMI server tests run
-gnmic this way (`internal/component/gnmi/gnmic_docker_test.go`, tag `docker`):
-Capabilities, Get, Subscribe ONCE and Set over TLS with a bearer token,
-decoded from gnmic's protojson output, and a request with no token or a wrong
-one refused `Unauthenticated`.
+gnmic this way (`internal/component/gnmi/gnmic_docker_test.go`, tag `docker`),
+exercising both authentication modes over CA-verified TLS: in `auth-mode
+secret` (`--token`), Capabilities, Get, Subscribe ONCE (`subscribe --mode
+once`), and Set decoded from gnmic's protojson output, plus missing-secret and
+wrong-secret requests refused `Unauthenticated`; and in `auth-mode user`
+(`--username`/`--password`), `capabilities`, `get`, `subscribe --mode once`,
+and `set` (asserting the committed value and `audit.ActionConfigCommit` actor),
+plus a wrong-password request refused `Unauthenticated`.
 
 `labtest` runs no Docker host kernel check: Ze runs in the test process on the
 host, and that check guards a containerised Ze. A peer that needs a Ze-kernel

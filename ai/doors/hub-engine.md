@@ -69,9 +69,18 @@ repeat it.
   (`cmd/ze/hub/main_reload.go`). A new trigger joins it rather than building a
   second path. Every reload reads the config through `diskConfigLoaders`,
   which refuses a config whose external plugins differ from the ones the
-  daemon started with: they change only when `ze` restarts, and nothing else
-  in the config needs one (`docs/architecture/hub-architecture.md`, "What the
-  daemon does at start").
+  daemon started with: they change only when `ze` restarts. Two running
+  management surfaces carry narrow restart exceptions checked up front in
+  `runReloadContext` (`checkLGAuthReload`, `checkGNMIAuthReload` in
+  `cmd/ze/hub/mgmt_auth_reload.go`): changing a running looking glass's
+  `auth-mode` or `secret`, or changing a running gNMI server's `auth-mode`,
+  `secret`, `tls.cert`, `tls.key`, or config-driven `enabled` state, refuses
+  the reload before candidate PKI installation and before
+  `ReloadConfigWithSelection` runs. That pre-apply refusal runs zero plugin
+  callbacks, preserves the running services, PKI, and credentials intact, and
+  returns an operator error naming the changed leaf with
+  `privilege.RestartRemedy()` (`docs/architecture/hub-architecture.md`, "What
+  the daemon does at start").
 - **`Coordinator.postStartup` holds one closure** (`internal/component/plugin/coordinator.go`
   `OnPostStartup`). A second caller replaces BGP's deferred peer start.
 

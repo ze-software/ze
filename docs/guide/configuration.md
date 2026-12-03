@@ -3781,7 +3781,7 @@ the local audit log. See [audit.md](audit.md) for storage and query details.
 
 ### Login-service authorization
 
-Named `login-service` sets under `system authorization` restrict which doors (`ssh`, `web`, `rest`, `grpc`, `mcp`) an account can log in through. Local users (`system authentication user`), TACACS+ privilege mappings (`system authentication tacacs-profile`), and RADIUS admin config (`system authentication radius`) each take an optional `login-service` leafref pointing at a declared set.
+Named `login-service` sets under `system authorization` restrict which doors (`ssh`, `web`, `looking-glass`, `rest`, `grpc`, `gnmi`, `mcp`) an account can log in through. Local users (`system authentication user`), TACACS+ privilege mappings (`system authentication tacacs-profile`), and RADIUS admin config (`system authentication radius`) each take an optional `login-service` leafref pointing at a declared set.
 
 ```
 system {
@@ -4197,6 +4197,7 @@ environment {
     }
     looking-glass {
         enabled true;
+        auth-mode open;
         certificate lan;
     }
 }
@@ -4220,7 +4221,7 @@ no intermediate serves the leaf alone.
 |------|--------|
 | Default | No `certificate` leaf means ze generates and serves a self-signed certificate, which is the behavior of every release before this leaf existed. |
 | Fail closed | A `certificate` that names no store entry, or names one with no `private { key }`, stops the listener. ze never falls back to a self-signed certificate for a name the operator configured. Web: ze starts without the web server, reports it in the log and in `ze doctor` under `doctor-tls-reference` with the fix, and keeps its other services running. Looking glass: ze starts, each `server` entry that asks for TLS stays down and is reported, and the `tls false` entries serve. A reload naming a bad certificate is rejected, and the running listeners keep what they serve. A name that no `pki certificate` entry defines is refused earlier, when the configuration is validated. DoT/DoH: the secure listeners do not start, the error is logged, and cleartext DNS is unaffected. |
-| Plain HTTP | Each looking-glass `server` entry chooses HTTPS or plain HTTP in its own `tls` leaf (default true), so one looking glass serves both at once. An entry with `tls false` presents no certificate. When every entry says `tls false` the `certificate` leaf is inert: the daemon starts and reloads with the name unread, rather than failing over a name nothing serves. |
+| Plain HTTP | Each looking-glass `server` entry chooses HTTPS or plain HTTP in its own `tls` leaf (default true), so one `auth-mode open` looking glass serves both at once. An entry with `tls false` presents no certificate. In `auth-mode secret` or `auth-mode user`, non-loopback entries require TLS (`tls false` and storeless HTTP fallback are refused off loopback; loopback plaintext remains allowed). When every entry says `tls false` the `certificate` leaf is inert: the daemon starts and reloads with the name unread, rather than failing over a name nothing serves. |
 | Mutually exclusive | In a `tls {}` container, `certificate` and `cert-file`/`key-file` are two sources of the same material. Setting both is rejected at commit. |
 | Name | 1 to 255 characters, `A-Z a-z 0-9 . _ -`. It is a store key, never a file path. |
 | Rotation | Changing the referenced certificate's material and reloading rotates it live. The web listener and the looking glass serve the new chain from the next handshake without rebinding, so an open SSE stream and a viewer's open connection both survive. DoT/DoH rebind, because their listener signature folds in the certificate fingerprint. |
@@ -4249,6 +4250,8 @@ graph.
 ```
 environment {
     looking-glass {
+        enabled true;
+        auth-mode open;
         next-hop-range 198.51.100.0/24 {
             name ams-ix-lan
         }
@@ -4271,6 +4274,49 @@ hops and peers".
 <!-- source: internal/component/lg/yang/ze-lg-conf.yang -- list next-hop-range -->
 <!-- source: internal/component/config/lg_next_hop_ranges.go -- ExtractLGNextHopRanges -->
 <!-- source: cmd/ze/hub/listener_migrate.go -- updateLGNextHopRanges (the reload seam) -->
+
+### Management Service Authentication Modes (`gnmi`, `looking-glass`, `mcp`)
+
+gNMI, the looking glass, and MCP each declare an explicit `auth-mode` enumeration leaf and a `secret` leaf (marked `ze:sensitive`) under `environment`:
+
+| Surface | Path | `auth-mode` values | Default | Shared secret leaf |
+|---------|------|--------------------|---------|--------------------|
+| gNMI | `environment gnmi` | `user`, `secret`, `none` | `user` | `environment gnmi secret` (`ze.gnmi.secret`); required in `secret`, forbidden in `user`/`none` |
+| Looking glass | `environment looking-glass` | `open`, `secret`, `user` | *(required when enabled)* | `environment looking-glass secret` (`ze.looking-glass.secret`); required in `secret`, forbidden in `open`/`user` |
+| MCP | `environment mcp` | `none`, `secret`, `secret-list`, `oauth` | `secret` if `secret` is set, else `none` | `environment mcp secret` (`ze.mcp.secret`) for `secret`, or `identity <name> secret` for `secret-list` |
+
+- **gNMI (`environment gnmi`)**: `auth-mode user` (default) authenticates `username`/`password` gRPC metadata via the live AAA chain (`Service: "gnmi"`). `auth-mode secret` verifies `authorization: Bearer <secret>` in constant time. `auth-mode none` is loopback-only and read-only (`Set` returns `PermissionDenied`). Non-loopback listeners require `user` or `secret` and TLS (`environment gnmi tls cert` and `key`).
+- **Looking glass (`environment looking-glass`)**: `auth-mode` has no default when enabled; omitting it fails validation (`config-lg-invalid`) and leaves the looking glass unstarted at `ze start`. `open` serves public read-only pages and APIs; `secret` requires `Authorization: Bearer <secret>`; `user` authenticates AAA users via browser login form (`ze-lg-session` cookie) or HTTP Basic Auth and enforces per-command RBAC. Non-loopback endpoints in `secret` or `user` mode require TLS.
+- **MCP (`environment mcp`)**: uses `secret` (one shared secret in `environment mcp secret`) or `secret-list` (per-identity `identity <name> secret` entries) alongside `oauth` and loopback-only `none`. Non-loopback binds (`bind-remote true`) require an authenticating mode and TLS (`environment mcp tls cert` and `key`).
+
+```
+environment {
+    gnmi {
+        enabled true;
+        auth-mode user;
+        tls {
+            cert /etc/ze/gnmi.pem;
+            key /etc/ze/gnmi.key;
+        }
+        server main {
+            ip 0.0.0.0;
+            port 9339;
+        }
+    }
+    looking-glass {
+        enabled true;
+        auth-mode user;
+        certificate lan;
+        server main {
+            ip 0.0.0.0;
+            port 8443;
+        }
+    }
+}
+```
+<!-- source: internal/component/gnmi/yang/ze-gnmi-conf.yang -- leaf auth-mode, leaf secret -->
+<!-- source: internal/component/lg/yang/ze-lg-conf.yang -- leaf auth-mode, leaf secret -->
+<!-- source: internal/component/mcp/yang/ze-mcp-conf.yang -- leaf auth-mode, leaf secret, list identity -->
 
 ### Named Listeners
 

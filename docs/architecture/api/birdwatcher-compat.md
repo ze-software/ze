@@ -41,6 +41,32 @@ own `kebab-case` convention, because the client vocabulary is birdwatcher's.
 Translation between the two is the responsibility of the `transform*` functions.
 <!-- source: internal/component/lg/handler_api.go -- transformProtocols -->
 
+### 2.1 Authentication
+
+`/api/looking-glass/*` is gated by the looking glass's explicit `auth-mode`
+(`open`, `secret`, or `user`, configured under `environment looking-glass
+auth-mode` or `ze.looking-glass.auth-mode`; there is no default). Every
+authentication and rate-limit refusal on `/api/looking-glass/*` MUST answer
+with a JSON `{"error": ...}` body and MUST NOT issue a browser redirect
+(`303`) to `/lg/login` or return HTML markup.
+
+| `auth-mode` | Accepted credentials | Unauthenticated / invalid credential answer | Non-loopback TLS |
+|-------------|----------------------|---------------------------------------------|------------------|
+| `open` | None required | Not applicable | Optional per `server` entry `tls` leaf |
+| `secret` | `Authorization: Bearer <secret>` (case-insensitive scheme per RFC 7235 Section 2.1; case-sensitive secret compared in constant time over SHA-256 digests) | JSON `401 Unauthorized` (`{"error":"unauthorized"}`) with `WWW-Authenticate: Bearer realm="looking glass"` | Required |
+| `user` | HTTP Basic Auth (`Authorization: Basic ...`, authenticated per request against the live AAA chain under `Service: "looking-glass"`, creating no cookie) or a valid `ze-lg-session` cookie issued by `POST /lg/login` | JSON `401 Unauthorized` (`{"error":"unauthorized"}`) with `WWW-Authenticate: Basic realm="looking glass"` | Required |
+
+In `user` mode, every underlying `show` command dispatched for an endpoint runs
+under the authenticated caller's `CallerIdentity` and authorization profile; a
+command the profile denies returns JSON `403 Forbidden` (Section 3.1).
+
+In `secret` and `user` modes, refused logins are rate-limited per remote IP
+(`internal/core/authlimit`, 10 failures per minute by default). Once the limit
+is exceeded, `/api/looking-glass/*` answers JSON `429 Too Many Requests` with
+`Retry-After` (delay-seconds) and `Cache-Control: no-store` headers and
+increments `ze_lg_login_refused_total{reason="limit"}`.
+<!-- source: internal/component/lg/auth.go -- authMiddleware, serveSecretAuth, serveUserAuth, writeUnauthorized, writeRateLimited, setRateLimitHeaders -->
+
 ## 3. Endpoints
 
 The server MUST expose the following. All are relative to
@@ -80,19 +106,23 @@ identity: `show bgp` answers the router id, `show version` the release,
 change. Every one of them MUST answer. The server MUST NOT build a status
 object from a command that failed.
 
-The server MUST answer `502 Bad Gateway` when the engine returns an error, and
-`503 Service Unavailable` when the engine returns nothing the server can parse.
+The server MUST answer `403 Forbidden` when the dispatcher refuses the command
+for caller authorization (`PermissionDenied()`), `502 Bad Gateway` when the
+engine returns another error, and `503 Service Unavailable` when the engine
+returns nothing the server can parse.
 The body MUST be a JSON object carrying `error`, and that message MUST name the
 command that failed. It is an operator error of three lines. The first names
-the command as `<command>: <class>`, where the class is `engine error` (the
-dispatch failed, or the engine answered its error object), `engine unavailable`
-(the engine answered nothing) or `unreadable reply` (the answer is not a JSON
-object). The second says why there is no answer. The last is
-`fix: ze show log recent level warn component lg.server`, the command that
-shows the full reason, which the server logs. The message MUST NOT carry the
-dispatcher's own error: this API answers anybody who can reach it, and that
-text can name a socket path or another detail of the host.
-<!-- source: internal/component/lg/server.go -- ask, engineRefusal, failureWhy -->
+the command as `<command>: <class>`, where the class is `permission denied`
+(the authenticated account's authorization profile denies the command),
+`engine error` (the dispatch failed, or the engine answered its error object),
+`engine unavailable` (the engine answered nothing) or `unreadable reply` (the
+answer is not a JSON object). The second says why there is no answer. The last
+is `fix: ze show system authorization` for `permission denied`, and
+`fix: ze show log recent level warn component lg.server` for engine or
+transport failures, the command that shows the full reason, which the server
+logs. The message MUST NOT carry the dispatcher's own error: that text can
+name a socket path or another detail of the host.
+<!-- source: internal/component/lg/server.go -- askCtx, queryCtx, engineRefusal, failureWhy, isPermissionDenied -->
 
 Before 2026-09-20 the endpoint asked for `bgp status`, which the daemon does not
 serve. The dispatch failed on every request, and the endpoint answered 200 with
@@ -122,7 +152,7 @@ They answer 404 when the engine's answer is an error object, which is how
 `bgp-rib` refuses a command it cannot parse, and that body carries the
 engine's own refusal: it is the engine's verdict on the request, not a
 transport error.
-<!-- source: internal/component/lg/server.go -- query, ask -->
+<!-- source: internal/component/lg/server.go -- queryCtx, askCtx -->
 <!-- source: internal/component/lg/handler_api.go -- engineAnswer, peerRoutesAnswer -->
 <!-- source: internal/component/lg/handler_api.go -- handleAPIRoutesTable, handleAPIRoutesCount -->
 

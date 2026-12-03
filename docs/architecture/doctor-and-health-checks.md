@@ -1180,8 +1180,9 @@ checking the `Close()` error, otherwise a failing close leaks the file.
 
 ## A run with no store warns and exits 0; a store it cannot read errors
 
-`ze doctor` opens the store read-only before any check runs. When the folder
-holds no store at all (`storage.ErrNoStore`) the run reports
+On the local route (`ze doctor` with no running daemon), `runChecks` opens the
+store read-only (`resolveStorageWithDiagErr`) before any check runs. When the
+folder holds no store at all (`storage.ErrNoStore`) the run reports
 `doctor-storage-unavailable` as a WARNING naming the folder, and each check that
 needs the store then refuses its own feature by name under the same code (`local
 certificate authority root: refused, this doctor run resolved no storage`, `web
@@ -1191,7 +1192,31 @@ a store the process cannot read stays an ERROR: `doctor-store-permissions` for a
 permission refusal, `doctor-storage-unavailable` for any other open failure, and
 a corrupt key inside an open store is `doctor-store-integrity`.
 
-<!-- source: internal/component/doctor/doctor.go -- resolveStorageWithDiag -->
+On the daemon route (`show doctor` through `doctor.Answer` ->
+`runChecksWithDaemon(configPath, true)`), the daemon publishes its borrowed
+lifetime store via `doctor.SetDaemonStore` — covering a disk store, an in-memory
+store (`storage.CreateMemory()`), or `nil` when started without a store. Doctor
+distinguishes the configuration read handle (`ctx.Store`) from the target's
+self-signed certificate storage capability (`ctx.TargetStore` /
+`ctx.TargetStoreInspectErr`, consumed by `checkLGListeners` as
+`config.LGTargetCapability`):
+
+| Route and input | Config read handle (`ctx.Store`) | Target capability (`ctx.TargetStore` / `LGTargetCapability`) |
+|-----------------|----------------------------------|--------------------------------------------------------------|
+| Daemon route, active config (`configPath == ""`) | Daemon's borrowed store (disk or memory), never closed by doctor; if `nil`, emits `doctor-storage-unavailable` WARNING | `TargetStorePresent` when the daemon holds a store (disk or memory); `TargetStoreAbsent` when storeless |
+| Daemon route, explicit confined `config <file>` | Read-only disk store opened beside the file (`resolveStorageWithDiagErr`, closed on return) | Preserves the running daemon's own `TargetStorePresent` or `TargetStoreAbsent` independently of the disk read handle |
+| Local route, explicit non-stdin `config <file>` | Read-only disk store opened beside the file | `TargetStorePresent` (models `ze start <file>`, which opens or creates a store) |
+| Local route, default active config or stdin (`-`) | Read-only disk store opened at `resolve.StoreDir(configPath)` | `TargetStorePresent` when open, `TargetStoreAbsent` on `storage.ErrNoStore`, or `TargetStoreInspectError` (carrying `InspectErr`) on any other open failure |
+
+Keeping the read handle and `LGTargetCapability` separate ensures that a daemon
+serving HTTPS from an in-memory store inspects its active configuration and
+never reports a false inherited-HTTP downgrade or `config-lg-invalid` error just
+because no on-disk `database/` folder exists.
+
+<!-- source: internal/component/doctor/doctor.go -- SetDaemonStore, runChecksWithDaemon, resolveStorageWithDiag, resolveStorageWithDiagErr -->
+<!-- source: internal/component/doctor/answer.go -- Answer -->
+<!-- source: cmd/ze/hub/register_lg_doctor.go -- checkLGListeners -->
+<!-- source: internal/component/config/lg_transport.go -- LGTargetCapability -->
 <!-- source: internal/component/pki/doctor.go -- checkCARoot, the no-store refusal -->
 <!-- source: internal/component/web/doctor_material.go -- webTLSMaterialDiagnostics, the no-store refusal -->
 

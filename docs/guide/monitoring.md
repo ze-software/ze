@@ -478,14 +478,18 @@ hidden path is and which chain hid it: `show rib candidates prefix <prefix>`
 | `ze_rib_policy_rejected_total` | counter | `source`, `chain` (`source` or `central`) | Rejections. Every route a protocol offers that a chain rejects counts once; a reload counts a stored path again only when its verdict changes |
 <!-- source: internal/core/rib/locrib/policy_metrics.go -- SetPolicyMetricsRegistry, accountStored, accountRemoved -->
 
-### AAA Login-Service Metrics
+### AAA Login-Service and Management Login Refusal Metrics
 
-Ze counts every login attempt refused by `system authorization login-service` so operators can spot misconfigured sets or blocked automation directly.
+Ze counts every login attempt refused by `system authorization login-service` as well as per-surface credential and rate-limit refusals on gNMI and the looking glass, so operators can spot misconfigured sets, blocked automation, or online credential-guessing directly.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_aaa_login_service_refused_total` | counter | `service` | Login attempts refused by `system/authorization/login-service`, labeled by target login service (`ssh`, `web`, `rest`, `grpc`, `mcp`, or `unknown` when unnamed) |
+| `ze_aaa_login_service_refused_total` | counter | `service` | Login attempts refused by `system/authorization/login-service`, labeled by target login service (`ssh`, `web`, `looking-glass`, `rest`, `grpc`, `gnmi`, `mcp`, or `unknown` when unnamed) |
+| `ze_gnmi_login_refused_total` | counter | `reason` | Total gNMI login attempts refused, labeled by `reason` (`credential` for missing/malformed/invalid credentials or login-service exclusion, `limit` for per-IP refused-login rate limit `ResourceExhausted`) |
+| `ze_lg_login_refused_total` | counter | `reason` | Total looking-glass login attempts refused, labeled by `reason` (`credential` for wrong secret/password, unknown user, or login-service exclusion, `limit` for per-IP refused-login rate limit HTTP `429`) |
 <!-- source: internal/component/aaa/login_profiles.go -- registerAAAMetrics, bindAAAMetrics, countLoginServiceRefused, refuseLoginService -->
+<!-- source: internal/component/gnmi/metrics.go -- initGNMIMetrics, loginRefusedTotal -->
+<!-- source: internal/component/lg/metrics.go -- bindLGMetrics, countLGLoginRefused -->
 
 ### BGP Metrics
 <!-- source: internal/component/bgp/reactor/reactor_metrics.go -- initReactorMetrics -->

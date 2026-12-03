@@ -6,7 +6,7 @@ Ze keeps a local structured audit log for operator actions that change state or 
 
 | Action | Surfaces |
 |--------|----------|
-| `config-commit` | SSH/CLI config editor, web config editor, REST config sessions, gRPC config sessions, gNMI Set |
+| `config-commit` | SSH/CLI config editor, web config editor, REST config sessions, gRPC config sessions, gNMI Set (audited under the authenticated caller's username in `auth-mode user`, or `api` in `auth-mode secret`, never a hardcoded `"gnmi"` actor) |
 | `config-discard` | SSH/CLI config editor, web config editor (the Discard button, the web terminal and the CLI bar, `discard <path>` included), REST config sessions, gRPC config sessions. A `rollback` in the SSH editor or the web terminal also writes one |
 | `config-download` | web `GET /config/download` |
 | `config-upload` | web `POST /config/upload`, once the uploaded config is applied |
@@ -14,7 +14,7 @@ Ze keeps a local structured audit log for operator actions that change state or 
 | `data-key-change` | `delete data key` and `update data key` through the daemon on any surface, which `ze data rm` and `ze data write` also send while ze runs |
 | `data-config-import` | `update data config` through the daemon on any surface, which `ze data import` also sends while ze runs. The detail holds the name and the placeholder in place of the content |
 | `pki-private-key-export` | `show pki certificate name <name> bundle pem confirm` through the daemon on any surface. Records `success`, `denied` (authorization refusal or missing `confirm`), and `error` outcomes with redacted command detail and zero private-key bytes |
-| `auth-fail` | SSH, web, REST, gRPC, gNMI, MCP |
+| `auth-fail` | SSH, web, REST, gRPC, gNMI (`gnmi`), looking glass (`looking-glass`), MCP. Records the attempted username for named-user logins and an empty actor for shared-secret refusals; password and secret bytes are never written to the audit log |
 
 Each entry has `timestamp`, `actor`, `remote-addr`, `surface`, `action`, `detail`, and `outcome` fields. `detail` carries the config diff for commit and discard records when Ze has one.
 
@@ -49,8 +49,9 @@ that user.
 <!-- source: internal/component/web/cli.go -- HandleCLICommandWithAuthorizerAndAudit, dispatchCLICommand, discardAuditDetail -->
 <!-- source: internal/component/api/rest/server.go -- REST config and auth-fail audit recording -->
 <!-- source: internal/component/api/grpc/server.go -- gRPC config and auth-fail audit recording -->
-<!-- source: internal/component/gnmi/server.go -- gNMI auth-fail audit recording -->
-<!-- source: internal/component/gnmi/set.go -- gNMI config-commit audit recording -->
+<!-- source: internal/component/gnmi/auth.go -- gNMI auth-fail audit recording -->
+<!-- source: internal/component/gnmi/set.go -- gNMI real-actor config-commit audit recording -->
+<!-- source: internal/component/lg/auth.go -- looking-glass auth-fail audit recording -->
 <!-- source: internal/component/mcp/audit.go -- MCP auth-fail audit recording -->
 <!-- source: internal/component/plugin/server/command.go -- recordCommandAudit, recordCommandAuditOutcome -->
 <!-- source: internal/core/audit/action_pki_private_key.go -- ActionPKIPrivateKeyExport -->
@@ -94,7 +95,7 @@ The response is structured data with `entries` and `count`. Filters can be combi
 
 Web config mutations now use the same profile authorizer as SSH, API, and MCP command dispatch. A read-only user can still open `/show/` pages, but `POST /config/set/`, add, delete, rename, commit, and discard are denied before the draft is changed.
 
-REST and gRPC without a configured token or per-user authenticator use the built-in `api` identity in read-only mode. Read commands work. Command writes and config sessions return 403. Likewise, unauthenticated loopback gNMI allows `Capabilities`, `Get`, and `Subscribe`, and refuses `Set` with `PermissionDenied`.
+REST and gRPC without a configured token or per-user authenticator use the built-in `api` identity in read-only mode. Read commands work. Command writes and config sessions return 403. Likewise, loopback gNMI in `auth-mode none` allows `Capabilities`, `Get`, and `Subscribe`, and refuses `Set` with `PermissionDenied`, while `auth-mode user` enforces `show config running` on `Get`/`Subscribe` and `config edit`/`set`/`delete`/`commit` on `Set`. The looking glass is always read-only; in `auth-mode user`, every dispatched command is checked against the caller's authorization profile and returns HTTP 403 when denied (except `resolve cymru asn-name`, which degrades gracefully to bare ASNs).
 
 <!-- source: internal/component/web/handler_config.go -- authorizeWebConfigMutation -->
 <!-- source: internal/component/api/engine.go -- read-only caller enforcement -->

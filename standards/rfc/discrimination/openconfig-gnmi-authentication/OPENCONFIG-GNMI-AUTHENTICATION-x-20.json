@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-20",
+    "polarity": "positive",
+    "unit": "internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go::TestOpenConfigGNMIAuthUsesLocalAAAConfig",
+    "unit-sha": "ccc8dd823399759d",
+    "claim-sha": "113f6942f2439b2a",
+    "route": "revert",
+    "producer": "internal/component/aaa/types.go::ChainAuthenticator.Authenticate",
+    "producer-sha": "8c6a2bc99c85eb1d",
+    "break": "body of ChainAuthenticator.Authenticate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-20",
+    "polarity": "negative",
+    "unit": "internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go::TestOpenConfigGNMIAuthUsesLocalAAAConfig",
+    "unit-sha": "ccc8dd823399759d",
+    "claim-sha": "8485901e218d4d3f",
+    "route": "revert",
+    "producer": "internal/component/aaa/types.go::ChainAuthenticator.Authenticate",
+    "producer-sha": "8c6a2bc99c85eb1d",
+    "break": "body of ChainAuthenticator.Authenticate replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

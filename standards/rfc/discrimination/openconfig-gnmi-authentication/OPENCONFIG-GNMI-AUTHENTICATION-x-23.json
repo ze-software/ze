@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-23",
+    "polarity": "positive",
+    "unit": "internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go::TestOpenConfigGNMIAuthSubscribeRequiresMetadata",
+    "unit-sha": "ca3af2dc42cd82e3",
+    "claim-sha": "3787442cedca5ff0",
+    "route": "revert",
+    "producer": "internal/component/gnmi/auth.go::Server.authStreamInterceptor",
+    "producer-sha": "d3de528626eb328a",
+    "break": "body of Server.authStreamInterceptor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-23",
+    "polarity": "negative",
+    "unit": "internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go::TestOpenConfigGNMIAuthSubscribeRequiresMetadata",
+    "unit-sha": "ca3af2dc42cd82e3",
+    "claim-sha": "efd89a5480453717",
+    "route": "revert",
+    "producer": "internal/component/gnmi/auth.go::Server.authStreamInterceptor",
+    "producer-sha": "d3de528626eb328a",
+    "break": "body of Server.authStreamInterceptor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

@@ -49,10 +49,17 @@ exporter (`telemetry`). Their wiring lives in `cmd/ze/hub` (`hub-engine.md`).
 
 Each surface carries its own authentication and TLS. A listener that serves
 without it is a security defect, not a default (`plan/journal/enabled-gate-discards-settings.md`).
-The looking glass is the one surface an operator may serve over plain HTTP,
-because what it publishes is public: each of its `server` entries chooses in its
-own `tls` leaf, default true, by an owner ruling
-(`docs/architecture/pki/tls-listeners.md`, "Design decisions").
+The looking glass is the one surface an operator may serve over plain HTTP on
+non-loopback addresses, and only in `auth-mode open`, where what it publishes is
+public: each of its `server` entries chooses in its own `tls` leaf (default
+true), and in `open` mode the HTML UI, `/api/looking-glass/`, and the RFC 8522
+API under `/.well-known/looking-glass/` all follow that listener's protocol.
+In `auth-mode secret` or `auth-mode user`, every non-loopback looking-glass
+address MUST serve TLS (plaintext is allowed on loopback only; explicit or
+inherited HTTP on a non-loopback credential-mode listener is refused with
+`config-lg-invalid`), by owner rulings
+(`docs/architecture/pki/tls-listeners.md`, "Design decisions";
+`docs/architecture/web-interface.md`, "Design decisions").
 
 ## Boundaries
 

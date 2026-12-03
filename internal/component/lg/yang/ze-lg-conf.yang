@@ -129,7 +129,7 @@ module ze-lg-conf {
                              with sha256 and subtle.ConstantTimeCompare. Must be non-empty
                              when auth-mode is secret and unset when auth-mode is open or
                              user. Environment variable: ze.looking-glass.secret.";
-                ze:help "Shared secret checked on every /api/, /lg/, and /.well-known/looking-glass/ route in secret mode (ze.looking-glass.secret).";
+                ze:help "Shared secret checked on all looking-glass routes in secret mode (ze.looking-glass.secret).";
             }
 
             list next-hop-range {

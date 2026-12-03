@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-19",
+    "polarity": "positive",
+    "unit": "internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go::TestOpenConfigGNMIAuthSetAuthorizesViaAAA",
+    "unit-sha": "21e23b8df49d0865",
+    "claim-sha": "f399d951d2500fff",
+    "route": "revert",
+    "producer": "internal/component/api/config_auth.go::AuthorizeConfigWrite",
+    "producer-sha": "adf6ad1a682d1619",
+    "break": "body of AuthorizeConfigWrite replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-19",
+    "polarity": "negative",
+    "unit": "internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go::TestOpenConfigGNMIAuthSetAuthorizesViaAAA",
+    "unit-sha": "21e23b8df49d0865",
+    "claim-sha": "c7a7bbb61fec2a3b",
+    "route": "revert",
+    "producer": "internal/component/api/config_auth.go::AuthorizeConfigWrite",
+    "producer-sha": "adf6ad1a682d1619",
+    "break": "body of AuthorizeConfigWrite replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]
