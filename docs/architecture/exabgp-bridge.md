@@ -13,6 +13,16 @@ also remains for operators testing a script by hand.
 <!-- source: internal/plugins/exabgp/main_sdk.go -- runSDKMode -->
 <!-- source: internal/plugins/exabgp/bridgerun/fleet.go -- Fleet, Script, Broadcast -->
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| ExaBGP 4.2.25 and 5.0.15 serve `show neighbor` with three text modes. The 4.2.25 summary lists established peers. The 5.0.15 summary lists all reactor peers. An explicit `json` word in 5.0.15 requests an array of reactor peers regardless of mode or address. | https://github.com/Exa-Networks/exabgp ee02a9e87d3e0a10d33231bf9b67bc4c3a0e496b lib/exabgp/reactor/api/command/neighbor.py show_neighbor, https://github.com/Exa-Networks/exabgp b70054ffdf210e3a6001e1dd282d08309d4552dd src/exabgp/reactor/api/command/neighbor.py show_neighbor | verified: read the callback branches and their peer iterators at the 4.2.25 and 5.0.15 tags | 2026-12-03 |
+| ExaBGP API 6 answers `peer show` with one JSON array for every mode. API 4 on the same daemon requests JSON with a trailing `json`. The API 6 array includes configured neighbors without a live peer and uses an `fsm` field for the FSM label of each live peer. | https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/reactor/api/__init__.py API._answers_in_json, https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/reactor/api/command/neighbor.py _show_json, https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/bgp/neighbor/neighbor.py NeighborTemplate.as_dict | verified: traced format selection and both configured-neighbor branches at the 6.0 compatibility pin | 2026-12-03 |
+| ExaBGP 6.0 supplies `DISABLED` as the FSM label when the operator has disabled an Idle peer. ExaBGP 4.2.25 and 5.0.15 supply the FSM name in every case. | https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/reactor/peer/peer.py, https://github.com/Exa-Networks/exabgp b70054ffdf210e3a6001e1dd282d08309d4552dd src/exabgp/reactor/peer.py, https://github.com/Exa-Networks/exabgp ee02a9e87d3e0a10d33231bf9b67bc4c3a0e496b lib/exabgp/reactor/peer.py | verified: compared the expressions that supply the FSM label to the neighbor template | 2026-12-03 |
+| The legacy `configuration` text reply can include the configured MD5 password and omits static routes. | https://github.com/Exa-Networks/exabgp ee02a9e87d3e0a10d33231bf9b67bc4c3a0e496b lib/exabgp/bgp/neighbor.py Neighbor.__str__, https://github.com/Exa-Networks/exabgp b70054ffdf210e3a6001e1dd282d08309d4552dd src/exabgp/bgp/neighbor.py Neighbor.__str__ | verified: followed the configuration callback through the string renderer and checked the route and MD5 branches | 2026-12-03 |
+| A bare ExaBGP 6.0 `peer show` can enumerate all configured neighbors. An explicit API 6 selector is resolved against the requesting service's peers. | https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/reactor/api/dispatch/v6.py dispatch_v6, https://github.com/Exa-Networks/exabgp f9bfb853b924e97deba646b0bd50693ab07c4f3e src/exabgp/reactor/api/command/neighbor.py _selected | verified: traced dispatch with and without a peer selector | 2026-12-03 |
+
 ## The bridge translates in two directions
 
 An ExaBGP script writes text commands down to ze, and ze sends events up to the
@@ -499,13 +509,13 @@ lists its peers in configuration order; ze's answer is a map keyed by address,
 so the bridge lists them by address. A row without its state answers the line
 with `error`, never with a guessed state.
 
-Only the exabgp-bridge plugin answers it. The standalone runner, `ze exabgp
-plugin`, reads ok or an error from each dispatch and only the answer's first
-record, never ze's peer list, so it refuses `status` by name in its log and
-answers `error`.
+The bus endpoint wrapper answers this query. The standalone runner reads the
+verdict from the dispatch terminator and discards the response records. It
+refuses `status` by name in its log and answers `error`.
 
 <!-- source: internal/exabgp/bridge/bridge_status.go -- StatusPeers, StatusReply, StatusInJSON, errStatusStandalone -->
 <!-- source: internal/plugins/exabgp/bridgerun/script.go -- script.status -->
+<!-- source: internal/exabgp/bridge/bridge.go -- Bridge.eventLoop, muxRunner.Status -->
 
 <!-- source: internal/component/command/grammar/checker.go -- bridgeSurface, ExemptCategory -->
 
@@ -1342,5 +1352,6 @@ none; }`). Every run completed with `0` lost routes.
 
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
+| Use the 5.0 format for API 4 neighbor inspection. | A separate 4.2 format setting or automatic detection of a 4.2 response profile | plan/release/fixes/spec-exabgp-bridge-show-neighbor.md | 2026-12-03 |
 | An ExaBGP script is an ordinary bus endpoint that runs the wrapper; the bridge config section and the internal bridge mode do not exist | A second config root or a second runner for ExaBGP scripts | plan/release/fixes/spec-explicit-plugin-and-attach-config.md | 2026-11-23 |
 | ExaBGP wrapper endpoints request `base64` (`plugin.FormatBase64`) UPDATE delivery at Stage 5 `ready` using Ze's positional wire grammar (`upd <flags> <local-as> <remote-as> <conn-id> <peer> <local> <router-id> <extra-addpath> <n>:<b64-body>`, zero key names, `-` for absent metadata tokens, `0:` for an empty body) over pooled `WriteBatchFrame` `MuxConn` batching while keeping low-frequency control/session events as JSON; `ze exabgp plugin` renders hot IPv4/IPv6 unicast UPDATEs directly into a `[]byte` buffer from wire bytes and falls back to the wire-backed `Event` renderer for non-unicast families and error cases | Requiring operator config changes for raw UPDATE transport, keyword-value wire headers on the UPDATE hot path, netstring `<n>:` length prefixes on short bounded metadata tokens, adding a duplicate `raw-b64` wire-format enum beside `base64`, or routing high-volume unicast UPDATEs through `FormatFull` JSON and `map[string]any` reflection | website/changes/fragments/exabgp-raw-text-event-transport.md | 2026-11-27 |
