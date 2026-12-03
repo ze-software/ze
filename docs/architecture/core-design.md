@@ -4492,10 +4492,11 @@ The system update surface is a single registered backend interface in `internal/
 <!-- source: internal/component/config/system/backend.go -- UpdateBackend, ActiveBackend, SetActiveBackend, NewBackend -->
 <!-- source: cmd/ze/hub/main_system.go -- startBackend platform selection -->
 
-The `ze-self-update` backend delegates to the existing passive `UpdateChecker` when only version checking is configured, and to `selfUpdater` when auto-apply or restart policy is configured. This preserves the existing download, verification, staging, restart, and history code path.
+The `ze-self-update` backend delegates to the existing passive `UpdateChecker` when only version checking is configured, and to `selfUpdater` when auto-apply or restart policy is configured. For direct versioned installs, `selfUpdater` verifies signed release archive statements, unpacks the archive into a dot-prefixed staging directory under `<prefix>/lib/ze/`, atomically renames the new version directory `<prefix>/lib/ze/<release>/` into place without overwriting the running version or `<prefix>/bin/ze` launcher, and restarts through the launcher; `update system firmware rollback` refuses with the three explicit stop / `ze uninstall version <bad>` / start commands instead of renaming a `.prev` file.
 <!-- source: internal/component/config/system/backend_ze_distro.go -- newZeBackend -->
 <!-- source: internal/component/config/system/update.go -- UpdateChecker -->
 <!-- source: internal/component/config/system/selfupdate.go -- selfUpdater -->
+<!-- source: internal/component/config/system/selfupdate_archive.go -- extractReleaseArchive -->
 
 The `package-managed` backend refuses all update check, download, apply, restart, and rollback operations with an operator error (`*opererr.Error`) naming the install method (`deb`, `rpm`, or `homebrew`) and the upgrade path (the GitHub release page and `apt`/`dnf` command for `deb`/`rpm`, or `brew upgrade ze` for `homebrew`), or the marker file path and value/read error when the marker is unrecognized or unreadable. Its `Status()` carries populated `StatusText` and `Message` so the hub keeps it active even when `system update-check url` is unset.
 <!-- source: internal/component/config/system/backend_package.go -- packageManagedBackend, newPackageManagedBackend -->

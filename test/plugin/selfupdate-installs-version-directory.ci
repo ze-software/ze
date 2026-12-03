@@ -8,7 +8,7 @@
 # Why not a unit test: proves real daemon startup from a versioned directory, HTTP manifest
 #   and archive download, SSHSIG verification, live archive unpacking, launcher selection of
 #   the installed release, and SSH CLI rollback refusal across live processes.
-# VALIDATES: AC-23, AC-47, Q-6 (a), and Story 8 of plan/release/delivery/spec-release-build.md.
+# VALIDATES: AC-23, AC-47, Q-6 (a), and Story 8 of spec-release-build.
 # PREVENTS: self-update overwriting the running version or launcher, creating `.prev`, or
 #   failing to stage a version directory selectable by the prefix launcher.
 

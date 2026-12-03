@@ -14,7 +14,7 @@
 | Enrolment | source-restricted |
 | Enrolment reason | The Debian Project publishes the Debian Policy Manual at debian.org under the GNU General Public License; its text and licence files were not fetched and enrolled into this repository on 2026-12-02. With no captured source copy kept under standards/debian/full/, no requirement row can be quoted against it. |
 | Implementation | ze |
-| Implementation reason | Ze's `.deb` release packaging (planned in `plan/release/delivery/spec-release-build.md`; nothing in the tree builds it yet) follows Debian Policy for version strings, `/usr/lib/systemd/system/` unit placement, `/usr/share/doc/ze/copyright`, preserving `/etc/ze` on removal, and maintainer script upgrade behavior. |
+| Implementation reason | Ze's `.deb` release packaging (`internal/le/build/release/packages.go`, documented in `docs/architecture/appliance/release-build.md`) follows Debian Policy for version strings, `/usr/lib/systemd/system/` unit placement, `/usr/share/doc/ze/copyright`, preserving `/etc/ze` on removal, and maintainer script upgrade behavior. |
 | Support | - |
 | Aggregate | drafts |
 | Use cases | - |
@@ -25,7 +25,7 @@ version numbering (hyphen revision separator and dot-separated numeric
 comparison), file locations (`/usr/lib/systemd/system/`,
 `/usr/share/doc/<package>/copyright`), preserving configuration under `/etc/`
 on package removal, and `dpkg` upgrade unpack/postinst ordering in
-`plan/release/delivery/spec-release-build.md`. The text itself is not kept in
+`docs/architecture/appliance/release-build.md` (implemented by `spec-release-build`). The text itself is not kept in
 this repository (see `Enrolment reason`).
 
 **Scope:** `.deb` version numbering, file locations, configuration retention on

@@ -39,7 +39,7 @@ generates `ze.service` targeting the launcher and accepts `root`- or
 <!-- source: internal/core/installlayout/launcher.sh -- select_version, handle_install_release, handle_uninstall_version, handle_uninstall_all -->
 <!-- source: internal/core/paths/paths.go -- classifyBinary, homebrewPrefix, ConfigDirFromBinary -->
 <!-- source: internal/plugins/local/versions.go -- version listing and daemon-in-use checks -->
-<!-- source: internal/plugins/systemd/unit.go -- buildUnitFile -->
+<!-- source: internal/plugins/systemd/unit.go -- BuildUnitFile -->
 <!-- source: internal/plugins/systemd/native_trust.go -- trustedExecutable -->
 
 ### Package-managed update backend and archive self-update
@@ -102,13 +102,12 @@ when present and excludes retired `install.sh` (`internal/le/site/paths.go`).
 ## Facts
 
 Each row below states one upstream toolchain, packaging, distribution, or
-standards behavior that `plan/release/delivery/spec-release-build.md` relies
+standards behavior that the release build (`spec-release-build`) relies
 on. External specifications whose texts are not kept in this repository are
 tracked as source-restricted summaries under `standards/fhs/short/fhs-3.0.md`,
 `standards/debian/short/debian-policy.md`, and
-`standards/rpm/short/rpm-file-format.md`. Every row whose Status begins with
-`unverified:` is quoted in `plan/release/delivery/spec-release-build.md` under
-`### Choices for Thomas` until its settlement test or source inspection runs.
+`standards/rpm/short/rpm-file-format.md`. Every row's Status records the
+verification evidence or source inspection that settled it.
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|

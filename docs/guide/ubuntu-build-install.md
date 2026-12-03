@@ -139,16 +139,17 @@ gives the command, what the installer refuses, and the checks to run after it.
 ### Remove Ze
 
 ```bash
-# Remove the service and executable, retaining configuration and credentials.
-sudo /usr/local/bin/ze uninstall
+# Stop the service, then remove the service, version directories, and launcher, retaining configuration.
+sudo systemctl stop ze.service
+sudo /usr/local/bin/ze uninstall all
 ```
 
-Removal stops the service before deleting the executable. State is retained by
-default; add `--purge` only when you intend to discard the selected installation's
-state. [Uninstalling](ze-install.md#uninstalling) lists the flags, the prefix
-choice and the package-ownership refusals. For reloads, backups and recovery, see
-[Lifecycle](lifecycle.md).
-<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstall -->
+Removal refuses while the service is running so state is not disrupted in
+flight. Configuration is retained by default; add `--purge` only when you
+intend to discard the selected installation's state. [Uninstalling](ze-install.md#uninstalling)
+lists the flags, the prefix choice and the package-ownership refusals. For
+reloads, backups and recovery, see [Lifecycle](lifecycle.md).
+<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstallAll -->
 
 ## Manual setup: install only the binary
 

@@ -14,7 +14,7 @@
 | Enrolment | source-restricted |
 | Enrolment reason | The Linux Foundation publishes FHS 3.0 at refspecs.linuxfoundation.org under its own copyright and licence notices, which were not fetched and verified for verbatim redistribution in this repository on 2026-12-02. With no captured source copy kept under standards/fhs/full/, no requirement row can be quoted against it. |
 | Implementation | ze |
-| Implementation reason | Ze's Linux tarball, `.deb`, `.rpm`, path classifier (`internal/core/paths`), and planned versioned layout (`plan/release/delivery/spec-release-build.md`) place locally installed files under `/usr/local`, packaged files under `/usr`, and host configuration under `/etc/ze`; nothing in the tree builds the versioned layout yet. |
+| Implementation reason | Ze's Linux tarball, `.deb`, `.rpm`, path classifier (`internal/core/paths`), and versioned layout (`internal/core/installlayout`, documented in `docs/architecture/appliance/release-build.md`) place locally installed files under `/usr/local`, packaged files under `/usr`, and host configuration under `/etc/ze`. |
 | Support | - |
 | Aggregate | drafts |
 | Use cases | - |
@@ -24,7 +24,7 @@
 for locally installed software (`/usr/local/bin`, `/usr/local/lib/ze`),
 package-managed software (`/usr/bin`, `/usr/lib/ze`, `/usr/share/ze`), and
 host-specific configuration (`/etc/ze`) in
-`plan/release/delivery/spec-release-build.md`. The text itself is not kept in
+`docs/architecture/appliance/release-build.md` (implemented by `spec-release-build`). The text itself is not kept in
 this repository (see `Enrolment reason`).
 
 **Scope:** directory hierarchy placement for `/etc`, `/usr`, and `/usr/local`.

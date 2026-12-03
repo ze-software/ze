@@ -567,7 +567,7 @@ sudo ./ze install --prefix /opt/ze
 Without a running systemd manager, the installer also prints the foreground
 start command. A foreground daemon must be stopped before replacement or
 removal. `--no-service` does not bypass the store ownership lock.
-<!-- source: internal/plugins/local/native.go -- nativeRuntime.install, nativeRuntime.selectedService, nativeRuntime.uninstall -->
+<!-- source: internal/plugins/local/native.go -- nativeRuntime.install, nativeRuntime.selectedService, nativeRuntime.uninstallAll -->
 <!-- source: internal/plugins/systemd/native.go -- nativeService.Available -->
 
 A service installation needs a root-owned executable path. Existing ancestors
@@ -580,33 +580,33 @@ changing files or service state.
 <!-- source: internal/plugins/systemd/native.go -- nativeService.Preflight, nativeService.compatibleUnit -->
 <!-- source: internal/plugins/systemd/native_unit.go -- nativeService.effectiveUnit, validateNativePolicy -->
 
-To remove the default installation, run:
+To remove a standalone installation completely, stop the service first and run:
 
 ```bash
-sudo ze uninstall
+sudo systemctl stop ze.service
+sudo ze uninstall all
 ```
 
-Removal asks for confirmation, stops and removes the selected service, and
-removes the executable. It retains `/etc/ze` and the service account.
-A stop failure retains the executable and service. Use the installation's
-prefix when removing a custom installation. `--yes` confirms removal in scripts.
-<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstall -->
+Removal asks for confirmation, removes the selected service, every installed
+version directory, and the launcher. It retains `/etc/ze` and the service
+account. Use `ze uninstall version <release>` to remove a single installed
+release instead, and pass `--prefix` when targeting a custom installation.
+`--yes` confirms removal in scripts.
+<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstallAll -->
 <!-- source: internal/plugins/systemd/cmd_uninstall.go -- serviceRuntime.cmdUninstall -->
 
-A foreground process that still owns the selected store also refuses removal.
-The installer takes the store lock before disabling or deleting the unit.
-That refusal preserves the previous service policy and resumes only a service
-that was active before the attempt.
-<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstall -->
+A running service or a foreground process that still owns the selected store
+refuses removal before changing files or unit state.
+<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstallAll -->
 <!-- source: internal/plugins/systemd/native.go -- nativeService.Stop, nativeStoppedService.Restore -->
 
 Explicit purge also removes the selected config directory, including its
 backups. Copy required backups elsewhere first. The service account remains.
 
 ```bash
-sudo ze uninstall --prefix /opt/ze --purge
+sudo ze uninstall all --prefix /opt/ze --purge
 ```
-<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstall -->
+<!-- source: internal/plugins/local/native.go -- nativeRuntime.uninstallAll -->
 
 ### Upgrade and recover a standalone installation
 

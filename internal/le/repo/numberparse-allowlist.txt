@@ -80,6 +80,8 @@
 # extractHubHistoryConfig and extractHubAlarmsConfig read bus hub history and alarm numeric settings, not AS numbers.
 3 internal/component/config/loader_extract.go
 1 internal/component/config/schema.go
+# lookupUIDAndGID parses Unix numeric UID and GID strings from user.Lookup, not AS numbers.
+2 internal/component/config/system/doctor_owner_unix.go
 1 internal/component/config/validators.go
 1 internal/component/config/yang/compiler/enum_assignment.go
 2 internal/component/doctor/checks_as112_coordination.go
@@ -139,6 +141,8 @@
 1 internal/plugins/irr/config.go
 1 internal/plugins/ospf/config.go
 2 internal/plugins/policyroute/config.go
+# resolveUserUID parses the Unix numeric UID from user.Lookup for chown, not an AS number.
+1 internal/plugins/systemd/main.go
 1 internal/plugins/trafficusage/config.go
 1 internal/test/cli/cmd_bgp.go
 1 internal/test/dhcpprobe/step.go

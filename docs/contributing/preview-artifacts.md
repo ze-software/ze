@@ -124,4 +124,4 @@ The authenticated stable artifact and distribution contracts remain owned by
 the release-build and release-distribution specifications. A prepared preview
 must stay labeled preview until the owner authorizes the separate publication
 step; website links must name artifacts that are actually available.
-<!-- source: plan/release/delivery/spec-release-build.md -- Owner Direction; plan/release/delivery/spec-release-distribution.md -- owner amendments -->
+<!-- source: docs/architecture/appliance/release-build.md -- release build contract; plan/release/delivery/spec-release-distribution.md -- owner amendments -->

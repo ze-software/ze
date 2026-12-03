@@ -14,7 +14,7 @@
 | Enrolment | source-restricted |
 | Enrolment reason | RPM Software Management publishes the RPM Reference Manual at rpm-software-management.github.io under its upstream copyright and licence notices, which were not fetched and enrolled into this repository on 2026-12-02. With no captured source copy kept under standards/rpm/full/, no requirement row can be quoted against it. |
 | Implementation | ze |
-| Implementation reason | Ze's `.rpm` release packaging and CI hash verifier (planned in `plan/release/delivery/spec-release-build.md`; nothing in the tree builds it yet) assemble signed RPMs through nFPM/`google/rpmpack`, skip the RPM signature header when comparing signed local RPMs against unsigned CI rebuilds, avoid hyphens in the Version tag, and rely on RPM upgrade scriptlet ordering. |
+| Implementation reason | Ze's `.rpm` release packaging and CI hash verifier (`internal/le/build/release/`, documented in `docs/architecture/appliance/release-build.md`) assemble signed RPMs through vendored `google/rpmpack`, skip the RPM signature header when comparing signed local RPMs against unsigned CI rebuilds, avoid hyphens in the Version tag, and rely on RPM upgrade scriptlet ordering. |
 | Support | - |
 | Aggregate | drafts |
 | Use cases | - |
@@ -25,7 +25,7 @@
 comparison hashes the lead, main header, and payload past the signature
 header), RPM 6.0 / Fedora 45 default refusal of unsigned packages, Version tag
 character rules, and upgrade file-unpack and `%post` scriptlet ordering in
-`plan/release/delivery/spec-release-build.md`. The text itself is not kept in
+`docs/architecture/appliance/release-build.md` (implemented by `spec-release-build`). The text itself is not kept in
 this repository (see `Enrolment reason`).
 
 **Scope:** RPM package binary layout, signature header boundary, signature

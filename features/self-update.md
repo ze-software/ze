@@ -12,7 +12,7 @@
 | Real-path tests | test/ui/update-serve.ci, test/ui/update-serve-daemon.ci, test/ui/update-serve-requires-statement.ci, test/ui/doctor-update-unverified.ci, test/plugin/self-update-signed-download.ci, test/plugin/self-update-unsigned-refused.ci, test/plugin/self-update-wrong-key-refused.ci, test/plugin/self-update-downgrade-refused.ci, test/appliance/build-writes-signed-statement.ci |
 | Docs | docs/guide/self-update.md |
 | Doc review | 2026-12-03: Verified signed manifest verification in internal/component/config/system/update_verify.go, package-managed backend selection and fail-closed refusal in backend.go/backend_package.go, archive-based versioned directory self-update in selfupdate.go, update serve signed release-archive serving, and gokrazy OTA verification against docs/guide/self-update.md and docs/architecture/appliance/self-update.md. |
-| Defect review | 2026-12-03: closed: spec-selfupdate-manifest-authenticity; in-progress: plan/release/delivery/spec-release-build.md (package-managed backend, archive-based versioned self-update, release build and site key publication) |
+| Defect review | 2026-12-03: closed: spec-selfupdate-manifest-authenticity, spec-release-build (package-managed backend, archive-based versioned self-update, release build and site key publication); skeleton: plan/release/delivery/spec-first-release-rehearsal.md (production signing keys and first-release rehearsal) |
 | Extra criteria | supported: functional tests for check and download and apply and rollback = none yet; supported: gokrazy A/B update proof = none yet |
 
 ## Description

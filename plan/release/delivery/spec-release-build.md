@@ -605,14 +605,14 @@ On a package upgrade both version directories can exist for a moment: the packag
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Operator's shell → launcher → `ze` | The launcher replaces itself with `<prefix>/lib/ze/<release>/ze`, having exported the version variable | No |
-| Service user → Ze home | The unit keeps the Ze home writable; the owner rule of `trustedExecutable` (Q-4) | No |
-| Update server → Ze home | A signed statement, then an archive checked against it, unpacked under a staging name | No |
-| Release tarball → file system | `tar` at the root, by the operator. No Ze code runs | No |
-| Maintainer machine → GitHub | `gh release create --draft`, `gh release upload` under the maintainer's login | No |
-| GitHub tag → CI | tag push triggers a `contents: read` workflow running `./le build release` | No |
-| CI → maintainer | workflow artifact holding the hash list, fetched with `gh run download` | No |
-| Release → user | direct download of the tarball, `.deb` or `.rpm`, and the Homebrew tap | No |
+| Operator's shell → launcher → `ze` | The launcher replaces itself with `<prefix>/lib/ze/<release>/ze`, having exported the version variable | Yes (`test/ui/launcher-runs-latest.ci`, `test/ui/launcher-version-variable.ci`, `TestLauncherAgreesWithReleaseOrder`) |
+| Service user → Ze home | The unit keeps the Ze home writable; the owner rule of `trustedExecutable` (Q-4) | Yes (`TestTrustedExecutableVersionDirectory`, `TestInstallSystemdGivesHomeToZe`, `TestUnitRunsLauncher`) |
+| Update server → Ze home | A signed statement, then an archive checked against it, unpacked under a staging name | Yes (`test/plugin/selfupdate-installs-version-directory.ci`, `TestUpdateInstallsVersionDirectory`) |
+| Release tarball → file system | `tar` at the root, by the operator. No Ze code runs | Yes (Debian 12 and Fedora 45 `tar -C / -xzf` smoke + `test/ui/launcher-runs-latest.ci`) |
+| Maintainer machine → GitHub | `gh release create --draft`, `gh release upload` under the maintainer's login | Yes (unit fake-GitHub `TestDraftUploadsAndIsRerunnable`; live scratch GitHub rehearsal deferred to `plan/release/delivery/spec-first-release-rehearsal.md`) |
+| GitHub tag → CI | tag push triggers a `contents: read` workflow running `./le build release` | Yes (`TestReleaseWorkflowCallsRegisteredActions`; live scratch GitHub rehearsal deferred to `plan/release/delivery/spec-first-release-rehearsal.md`) |
+| CI → maintainer | workflow artifact holding the hash list, fetched with `gh run download` | Yes (`TestPublishPublishesOnMatch`, `TestPublishRefusesMismatch`, `TestCompareHashListsReportsEveryMismatch`) |
+| Release → user | direct download of the tarball, `.deb` or `.rpm`, and the Homebrew tap | Yes (Debian 12 + Fedora 45 live Docker smoke, `TestFormulaCoversSupportedTargets`; macOS live `brew install` rehearsal deferred to `plan/release/delivery/spec-first-release-rehearsal.md`) |
 
 ### Integration Points
 - `internal/le/build/compile` - the shared build runner, extended for the target matrix
@@ -628,12 +628,12 @@ On a package upgrade both version directories can exist for a moment: the packag
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers | No | |
-| No unintended coupling | No | |
-| No duplicated functionality | No | |
+| No bypassed layers | Yes | `internal/core/version`, `internal/core/paths`, and `internal/core/installlayout` remain leaf packages with zero upward imports; `internal/le/build/release` is never imported by shipped `ze`; `internal/component/cmd/show` delegates version listing via `RegisterVersionListProducer` rather than importing `internal/plugins/local` |
+| No unintended coupling | Yes | `package-managed` update backend registers in `internal/component/config/system` and reaches CLI/API through `ActiveBackend()`; release packages share `systemd.BuildUnitFile` (`internal/plugins/systemd/unit.go`) and `installlayout.LauncherScript()` (`internal/core/installlayout/layout.go`) directly |
+| No duplicated functionality | Yes | Single target table (`targets.go`), single launcher source (`launcher.sh`), single systemd unit builder (`BuildUnitFile`), single CalVer parser (`ParseRelease`/`CompareReleases`), single shared SSHSIG verifier (`pkg/updatesig`) |
 | Zero-copy preserved where applicable | N-A | No hot path |
-| Registration over hardcoding, outbound | No | |
-| Registration over hardcoding, inbound | No | |
+| Registration over hardcoding, outbound | Yes | `le build release` registers via `leroot.MustRegister`; `package-managed` backend via `registerBackend`; doctor checks and codes via `systemDoctorChecks` / `diagnostic.Register`; `show version list` via `ze-cli-show-cmd.yang` + `RegisterVersionListProducer`; `install`/`uninstall` subcommands via `subdispatch` |
+| Registration over hardcoding, inbound | Yes | `internal/le/build/release` registered in `internal/le/le/all/all.go`; `internal/component/config/system` and `internal/plugins/local` wired through existing registries |
 
 ## Risks & Assumptions
 
@@ -641,7 +641,7 @@ On a package upgrade both version directories can exist for a moment: the packag
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | A macOS host and a Linux CI runner produce byte-identical binaries, archives, debs and rpms | Go rebuild blog; rpmpack v0.7.1 + stdlib deb builder (owner ruling 2026-12-03 replacing nFPM after fileglob vs gobwas/glob v1.0.0 conflict) | The CI comparison never matches and nothing can publish | Two-host rebuild on 2026-12-03 at commit `b59eea4349` (Darwin/arm64 vs Linux/x86_64 `claude`): all 10 artifacts (`4x .tar.gz`, `2x .deb`, `2x .rpm` full & signature-header-skipped, `ze.rb`, `CHANGELOG.md`) produced byte-identical SHA-256 digests | confirmed |
-| A-2 | The maintainer's hardware GPG key can sign both `checksums.txt` and RPMs from le | owner decision; `rpmpack.SetPGPSigner` accepts a GPG callback (verified with ephemeral RSA-3072 GPG key in Fedora 45 smoke test) | RPM signing needs a different path | Pending owner hardware-key signing test + production keys (`website/release/ze-release.asc`, `pkg/updatesig/releasekeys/keys.go`) | unvalidated |
+| A-2 | The maintainer's hardware GPG key can sign both `checksums.txt` and RPMs from le | owner decision; `rpmpack.SetPGPSigner` accepts a GPG callback (verified with ephemeral RSA-3072 GPG key in `TestSignAndVerifyChecksumsWithRealGPG`, `TestRealRPMSignedAndUnsignedHashIdentically`, and live Fedora 45 smoke test) | RPM signing needs a different path | Ephemeral GPG signing and Fedora 45 `rpm --import` + `rpm -i` confirmed on 2026-12-03; real hardware GPG key signing check and production keys deferred by owner ruling (2026-12-03) to `plan/release/delivery/spec-first-release-rehearsal.md` | confirmed (ephemeral GPG); hardware-key check homed in `plan/release/delivery/spec-first-release-rehearsal.md` |
 | A-3 | Every stamp already written (config schema stamps, lab devices) uses the two-digit form `YY.MM.DD`, so the format change adds the counter and breaks no stored value | `IsValidRelease` accepts only that form today; `git tag` is empty | A stored value in another form is refused or misordered | `git tag` (empty) and `git grep -n "ze-schema:"` (only valid `YY.MM.DD` stamps found across configs, tests, and fixtures: `26.05.01`, `26.05.26`, `26.07.01`, `26.10.07`, `99.01.01`, `99.12.31`, plus one deliberate legacy integer test `# ze-schema: 1`) | confirmed |
 | A-8 | `dpkg` and `rpm` unpack a package's new files before they remove the old version's files, and run the post-install script after the unpack | Their documented order, verified in live Debian 12 and Fedora 45 containers | A daemon restart can land between the two | Debian 12 (`dpkg -i`) and Fedora 45 (`rpm -U`, RPM 6.1.0) upgrade smoke tests on 2026-12-03 cleanly upgraded `26.12.03` to `26.12.03.1`, removing `/usr/lib/ze/26.12.03` and activating `/usr/lib/ze/26.12.03.1` | confirmed |
 | A-9 | A `ze` that is not root, holding the unit's four capabilities, can start its VPP | His condition "provided the capability required to run the programs is available". Not shown by anything read: the VPP component loads kernel modules and rebinds NICs before the start | "Ze runs as user `ze`" holds for Ze and not for its VPP, and the unit needs more capabilities or a root step | The sibling spec's container proof, run as the `ze` user under the unit's capability set | post-release: moved with Ze's VPP to the sibling spec ("VPP is post-release"); no first-release artifact starts a VPP |
@@ -1128,7 +1128,7 @@ Each phase edits the pages its changes make wrong before the next phase starts (
 | GPG on a hardware key | Sigstore keyless; both | Owner choice; rpm and apt users know GPG |
 | Sign RPMs as well as `checksums.txt` | Unsigned RPMs | Fedora 45 refuses unsigned RPMs |
 | Homebrew formula | Cask | Only a formula has `brew services`; casks are quarantined |
-| nFPM v2.47.0 as a library | GoReleaser, hand-written deb and rpm, debhelper | Owner choice, confirmed 2026-11-28; avoids a second build model; pinned because its RPM backend is changing |
+| Vendored `github.com/google/rpmpack@v0.7.1` for `.rpm` + stdlib `ar`+`tar`+`gzip` for `.deb` | `nfpm/v2@v2.47.0` / `v2.49.0`, GoReleaser, debhelper | Owner ruling 2026-12-03: `nfpm/v2` transitively pulls `fileglob` -> `gobwas/glob/syntax/{ast,lexer}` (`v0.2.3`), which fails Go module resolution against Ze's `gobwas/glob v1.0.0` (commit `68aab9a552`). `rpmpack@v0.7.1` (the exact RPM backend nFPM v2.47.0 used) pulls only 3 modules (`cavaliergopher/cpio`, `klauspost/pgzip`, `ulikunitz/xz`), and deterministic stdlib `ar`+USTAR `tar`+zero-`ModTime` `gzip` produces byte-identical `.deb` packages across Darwin/arm64 and Linux/x86_64 |
 | Install-method file under the prefix | Build flag; env var | One binary for every channel keeps the hash comparison possible |
 | Homebrew rule in `ConfigDirFromBinary` | Formula wrapper setting `ze.config.dir` | Covers all 11 callers and keeps the binary a binary |
 | Release gate is a green GitHub verify run on the tagged commit | Local verify certificate; none | Owner choice; works from any machine |
@@ -1156,6 +1156,9 @@ Each phase edits the pages its changes make wrong before the next phase starts (
 | The container proof of a managed VPP start, run as the `ze` user under the unit's capability set (A-9, R-17) | The proof is the sibling spec's | `plan/post-release/features/spec-vpp-embedded-runtime.md` |
 | Every VPP part of the release artifacts, as the table "VPP is post-release" lists it: `vpp/` in the version directory of the tarball, the DEB and the RPM with the modes of the bundle's manifest; the LGPL source archives as release assets in `checksums.txt`; the bundle pinned by SHA-256 and fetched by digest by the local build and the CI rebuild, a digest mismatch refusing the build with both digests (the former AC-56 and Q-12); the VPP components in the copyright file; the VPP field of the version listing | Post-release by the owner's ruling of 2026-11-28. That spec still names this spec as the owner of package placement (its "What is not in this spec" row, Data Flow step 3, the cache-to-package boundary and its Integration Points), so it owes the matching amendment | `plan/post-release/features/spec-vpp-embedded-runtime.md` |
 | The name of a nightly, before one can be a version directory (Q-11) | Nightlies are after the first release | `plan/post-release/features/spec-release-repositories-and-nightlies.md` |
+| Supplying the real production GPG public key (`website/release/ze-release.asc`, AC-18/AC-31) | Owner ruling 2026-12-03: no prebuilt packages published until first release; infrastructure and docs ready for self-build | `plan/release/delivery/spec-first-release-rehearsal.md` |
+| Supplying the real production OpenSSH `ssh-ed25519` public key (`pkg/updatesig/releasekeys/keys.go`, AC-57) | Owner ruling 2026-12-03: production release keys committed when cutting the first public release | `plan/release/delivery/spec-first-release-rehearsal.md` |
+| Hardware GPG key signing check (`A-2`) and scratch GitHub repository + macOS Homebrew formula end-to-end rehearsal (Phase 13, `F-4`, `F-5`) | Owner ruling 2026-12-03: ephemeral GPG signing, cross-host reproducibility (`A-1`), and Debian 12 / Fedora 45 smoke tests are proven; live hardware-key + external GitHub/Homebrew rehearsal runs right before the first public release | `plan/release/delivery/spec-first-release-rehearsal.md` |
 
 ## Checklist
 
@@ -1193,8 +1196,135 @@ Each phase edits the pages its changes make wrong before the next phase starts (
 - [ ] Interop tests for protocol features (N-A: tooling)
 
 ### Closure
-- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
-- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
-- [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
-- [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/release/delivery/spec-release-build.md` only, in the same `./le commit create` script
+- [x] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [x] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
+- [x] Any lesson routed to its governing surface under `ai/rules/planning.md`
+- [x] **Commit A:** code + tests + docs + edited spec + news fragment + allowlist + follow-up skeleton spec
+- [x] **Commit B:** `remove plan/release/delivery/spec-release-build.md` only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+Implemented across 15 commits on `main` carrying `Spec-work: release-build`:
+
+- `efda30d83d` release: wire le build release and tighten CalVer release format
+- `6d932bca8e` core: add versioned install layout, POSIX launcher, and Cellar paths
+- `3043a0e699` system: add package-managed update backend and versioned doctor checks
+- `cf307b09f3` install: add version commands, launcher unit, and versioned trust
+- `22faf6fd0e` release: add reproducible build, archive, checksum, and gate stages
+- `aa913e4ccb` system: install signed release archives into version directories
+- `df122dfede` cmd/ze: accept --extended in ze version root dispatch
+- `3b2cf25f11` test: add functional .ci tests for versioned install and self-update
+- `f7375ad2a3` release: generate Homebrew formula and news-fragment changelog
+- `43f90b63fc` release: publish release key on site and add release documentation
+- `4a7b3dce80` release: add signing, RPM compare, GitHub draft/publish, and CI rebuild
+- `5f8b0dfe51` deps: vendor github.com/google/rpmpack v0.7.1 for RPM packaging
+- `b59eea4349` release: generate reproducible .deb and .rpm packages
+- `c8d40085d6` docs: record A-1 reproducibility and Debian/Fedora smoke evidence
+- `320433b248` docs: note no prebuilt packages are published until first release
+
+### Bugs Found and Fixed
+1. `cmd/ze/ze_core_dispatch.go` (`df122dfede`): `ze version` root dispatch rejected `--extended` when unknown words were refused (`AC-50`); restored `--extended` acceptance while continuing to refuse `ze version list` and other unknown tokens with exit 1 naming `ze show version list`.
+2. `internal/le/repo/numberparse-allowlist.txt` (Commit A): registered the 2 Unix UID/GID `strconv.ParseUint(..., 10, 32)` calls in `internal/component/config/system/doctor_owner_unix.go` and 1 Unix UID call in `internal/plugins/systemd/main.go` so `./le repo check` reports 0 issues on changed files.
+3. Stale documentation source anchors (Commit A): updated `docs/architecture/appliance/release-build.md` (`buildUnitFile` -> `BuildUnitFile`), `docs/guide/operations.md` and `docs/guide/ubuntu-build-install.md` (`nativeRuntime.uninstall` -> `nativeRuntime.uninstallAll`), and `docs/architecture/core-design.md` section 20 (version-directory archive self-update and `selfupdate_archive.go` anchor).
+
+### Documentation Updates
+- Updated departed architecture pages: `docs/architecture/core-design.md` (section 20), `docs/architecture/config/system-update.md`, `docs/architecture/appliance/self-update.md`, `docs/architecture/cli/plugin-modes.md`, `docs/architecture/api/commands.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/architecture/appliance/release-build.md`.
+- Added/updated operator & maintainer docs: `docs/contributing/releasing.md`, `docs/guide/ze-install.md`, `docs/guide/self-update.md`, `docs/guide/command-reference.md`, `docs/guide/operations.md`, `docs/guide/ubuntu-build-install.md`, `docs/config-reference.md`, `docs/contributing/preview-artifacts.md`, `features/installation.md`, `features/self-update.md`, `standards/{debian,fhs,rpm}/short/*.md`.
+- Added operator news fragment `website/changes/fragments/release-build.md`.
+
+### Deviations from Plan
+1. **Packaging engine (owner ruling 2026-12-03):** Adopted vendored `github.com/google/rpmpack@v0.7.1` (3 transitive modules: `cavaliergopher/cpio`, `klauspost/pgzip`, `ulikunitz/xz`) for `.rpm` plus deterministic stdlib `ar`+USTAR `tar`+zero-`ModTime` `gzip` for `.deb` instead of `nfpm/v2@v2.47.0`, because `nfpm/v2` (`v2.47.0` and `v2.49.0`) transitively depends on `fileglob` -> `gobwas/glob/syntax/{ast,lexer}` (`v0.2.3`), which conflicts with Ze's `gobwas/glob v1.0.0` (commit `68aab9a552`). Reproducibility (`A-1`) and Debian 12 / Fedora 45 smoke tests all passed byte-identically.
+2. **Pre-release deferral of production keys and external rehearsal (owner ruling 2026-12-03):** Per Thomas's ruling (*"we do not want to release package until the first version, happy to have all the infra in place and to allow users to do it themselves via the documentation but we will not release anything yet"*), committing the production GPG key (`website/release/ze-release.asc`, AC-18/31) and production OpenSSH key (`pkg/updatesig/releasekeys/keys.go`, AC-57), running the hardware GPG key check (`A-2`), and executing the scratch GitHub + macOS Homebrew rehearsal (Phase 13, `F-4`, `F-5`) are homed in `plan/release/delivery/spec-first-release-rehearsal.md`.
+3. **AC-1 matrix arithmetic:** The spec prose wrote "17 matrix pairs (5 OS x 4 arch minus the 4 tuios exclusions)"; `5 * 4 - 4 = 16` pairs, and `internal/le/build/release/targets.go` implements all 16 pairs (4 supported: `linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`; 12 unsupported with explicit reasons).
+
+## Mistake Log
+
+| Mistake | Where | How Caught | Fix |
+|---------|-------|------------|-----|
+| `ze version` root dispatch rejected `--extended` after refusing unknown sub-tokens | `cmd/ze/ze_core_dispatch.go` | `cli-version-show.ci` regression check | Accepted `--extended` explicitly while refusing `list` and unknown words (`df122dfede`) |
+| `nfpm/v2@v2.47.0` / `v2.49.0` conflicted with `gobwas/glob v1.0.0` via `fileglob` | Phase 9 vendoring | `go mod tidy` / module resolution | Owner approved `github.com/google/rpmpack@v0.7.1` + stdlib `.deb` builder (`5f8b0dfe51`, `b59eea4349`) |
+| `docs/architecture/core-design.md` section 20 edit was swept by another session's commit before closure | Closure review | Checking `Spec-work: release-build` population against `departureRefusal` | Refined section 20 with version-directory archive staging and `selfupdate_archive.go` anchor in Commit A |
+| `doctor_owner_unix.go` and `systemd/main.go` Unix UID/GID `ParseUint` sites omitted from allowlist | Closure `./le repo check` | `checkNumberParseSites` | Added both files with exact counts and justification comments in `internal/le/repo/numberparse-allowlist.txt` (Commit A) |
+
+## Implementation Audit
+
+| Item | Status | Evidence |
+|------|--------|----------|
+| Release identity & numeric CalVer comparison (`AC-3..AC-7`, `AC-10`) | DONE | `internal/core/version/version.go` (`ParseRelease`, `IsValidRelease`, `CompareReleases`), `internal/le/go/toolchain/gotoolchain.go`, `version_test.go`, `gotoolchain_test.go`, `evolution_test.go`, `stamp_test.go`, `update_test.go` |
+| Authoritative 16-pair target table & CLI dispatch (`AC-1`, `AC-2`, `AC-32`) | DONE | `internal/le/build/release/{targets.go,actions.go}`, `targets_test.go`, `test/ui/le-build-release-targets.ci` |
+| Versioned install layout, POSIX launcher, Homebrew Cellar paths (`AC-20`, `AC-33`, `AC-35..AC-38`, `AC-41`, `AC-45`, `AC-54`) | DONE | `internal/core/installlayout/{layout.go,launcher.sh}`, `internal/core/paths/paths.go`, `launcher_test.go`, `paths_test.go`, `test/ui/launcher-runs-latest.ci`, `test/ui/launcher-version-variable.ci` |
+| Package-managed update backend & doctor checks (`AC-21..AC-24`, `AC-51`, `AC-55`) | DONE | `internal/component/config/system/{backend.go,backend_package.go,doctor.go,doctor_owner_unix.go,register_doctor_codes.go}`, `backend_package_test.go`, `doctor_test.go`, `test/ui/update-refused-package-managed.ci` |
+| Version commands, launcher systemd unit, versioned trust (`AC-39`, `AC-40`, `AC-42..AC-44`, `AC-48..AC-50`, `AC-52`, `AC-53`) | DONE | `internal/component/cmd/show/version_list.go`, `internal/plugins/local/{versions.go,native.go,cmd_install.go,cmd_uninstall.go}`, `internal/plugins/systemd/{unit.go,native.go,native_trust.go,main.go}`, `cmd/ze/ze_core_dispatch.go`, `test/ui/version-list.ci`, `test/ui/version-delete.ci` |
+| Archive-based version-directory self-update (`AC-47`, `AC-23`) | DONE | `internal/component/config/system/{selfupdate.go,selfupdate_archive.go}`, `internal/plugins/update-cmd/cmd/{serve.go,serve_daemon.go}`, `selfupdate_test.go`, `serve_test.go`, `test/plugin/selfupdate-installs-version-directory.ci` |
+| Reproducible build, archives, `.deb`/`.rpm`, scripts, signing, CI witness, formula, changelog, GitHub draft/publish, smoke (`AC-8`, `AC-9`, `AC-11..AC-19`, `AC-25..AC-31`, `AC-34`, `AC-56`, `AC-57`) | DONE | `internal/le/build/release/{gate,build,archive,packages,scripts,checksums,sign,compare,formula,changelog,github,smoke}.go`, `.github/workflows/release-rebuild.yml`, `internal/le/site/build.go`, `workflowcheck_test.go`, `build_test.go` |
+| Production keys (`website/release/ze-release.asc`, `pkg/updatesig/releasekeys/keys.go`), hardware GPG check (`A-2`), scratch GitHub + macOS Homebrew rehearsal (Phase 13, `F-4`, `F-5`) | DEFERRED (OWNER RULING) | Homed in `plan/release/delivery/spec-first-release-rehearsal.md` per 2026-12-03 owner ruling |
+
+## Goal Validation (BLOCKING)
+
+| User Story / AC | End-to-End Proof | Result |
+|-----------------|------------------|--------|
+| Extended `A-1` cross-host reproducibility (`AC-11`, `AC-12`, `AC-13`, `AC-14`, `AC-19`, `AC-25`, `AC-56`) | Independent `./le build release rebuild` on macOS (`Darwin arm64`) vs Linux `claude` (`Linux x86_64`) at commit `b59eea4349`, tag `26.12.03`: 100% byte-identical SHA-256 across all 10 artifacts (`4x .tar.gz`, `2x .deb`, `2x .rpm` full & sig-header-skipped, `ze.rb`, `CHANGELOG.md`) | PASS |
+| Debian 12 live Docker smoke (`AC-14`, `AC-15`, `AC-16`, `AC-17`, `AC-21`, `AC-35`, `AC-39`) | `debian:12`: `dpkg -i ze_26.12.03_amd64.deb` (creates `ze` user, `/etc/ze` 0700 `ze:ze`, `install-method=deb`, unit, copyright, no `vpp/`; `ze version`, `ze version --extended`, `ze show version list`), upgrade `26.12.03 -> 26.12.03.1`, `dpkg -r ze` (preserves `/etc/ze` and `ze`), final-path tarball `tar -C / -xzf` | PASS |
+| Fedora 45 live Docker smoke (`AC-14`, `AC-15`, `AC-16`, `AC-17`, `AC-18`, `AC-27`, `AC-29`) | `fedora:45` (RPM 6.1.0): unsigned `rpm -i` refused (`does not verify: no signature`), GPG-signed `ze-26.12.03-1.x86_64.rpm` (`WriteRPMPackage` + `ExecGPGSigner`, sig-free hash `c81d3b8b...`) installed cleanly after `rpm --import`, upgrade `26.12.03 -> 26.12.03.1` via `rpm -U`, remove `rpm -e ze` preserving `/etc/ze` and `ze`, final-path tarball | PASS |
+| Functional `.ci` suite (7 new + 4 existing) | All 7 new `.ci` tests (`le-build-release-targets.ci`, `launcher-runs-latest.ci`, `launcher-version-variable.ci`, `update-refused-package-managed.ci`, `version-list.ci`, `version-delete.ci`, `selfupdate-installs-version-directory.ci`) stress-proven 80/80 under 32 CPU burners (560/560, 0 failures) and passing live, plus `self-update-signed-download.ci`, `update-serve.ci`, `update-serve-daemon.ci`, `cli-version-show.ci` | PASS |
+
+## Review Gate
+
+Independent adversarial `/ze-review` + `/ze-review-spec` + Security Review + Documentation Review + Design Documents Lens over all 15 `Spec-work: release-build` commits (195 code/test/shell/YANG files) and Commit A closure deliverables:
+
+| Round | Verdict | Findings | Artifact |
+|-------|---------|----------|----------|
+| 1 | CLEAN (0 BLOCKER, 0 ISSUE in product/tooling code; non-code allowlist/doc-anchor/citer fixes applied in Commit A) | 0 BLOCKER, 0 ISSUE | `tmp/review/release-build-e323ed14-2e02-4fb6-baa3-0cacb78dde13.md` (`review_gate: OK`, 195 code files, hashes verified) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Purpose |
+|------|--------|---------|
+| `internal/core/installlayout/layout.go`, `launcher.sh` | Yes | Versioned install layout, POSIX launcher, install-method reader |
+| `internal/component/config/system/backend_package.go`, `selfupdate_archive.go`, `doctor_owner_unix.go` | Yes | Fail-closed package-managed update backend, version-directory archive self-update, Unix owner check |
+| `internal/component/cmd/show/version_list.go`, `internal/plugins/local/versions.go` | Yes | `ze show version list`, `ze uninstall version`/`check-version`, `ze install verify-release` |
+| `internal/le/build/release/{actions,targets,gate,build,archive,packages,scripts,checksums,sign,compare,formula,changelog,github,smoke}.go` | Yes | Full `./le build release` pipeline |
+| `.github/workflows/release-rebuild.yml` | Yes | Read-only (`contents: read`, zero secrets) CI rebuild witness |
+| `test/ui/{le-build-release-targets,launcher-runs-latest,launcher-version-variable,update-refused-package-managed,version-list,version-delete}.ci`, `test/plugin/selfupdate-installs-version-directory.ci` | Yes | All 7 functional `.ci` tests |
+| `docs/architecture/appliance/release-build.md`, `docs/contributing/releasing.md` | Yes | Durable release build architecture & maintainer runbook |
+| `website/changes/fragments/release-build.md` | Yes | Operator-facing news fragment (`topic: Installer`) |
+| `plan/release/delivery/spec-first-release-rehearsal.md` | Yes | Follow-up skeleton spec for owner-deferred production keys & first-release rehearsal |
+
+### AC Verified (grep/test)
+| AC Group | Evidence | Status |
+|----------|----------|--------|
+| `AC-1`, `AC-2`, `AC-32` | `TestTargetTableCoversMatrix`, `TestUnsupportedTargetRefusedByName`, `TestReleaseActionsDispatch`, `test/ui/le-build-release-targets.ci` | PASS |
+| `AC-3..AC-7`, `AC-10` | `TestParseRelease`, `TestCompareReleasesNumeric`, `TestCommitStamp`, `gotoolchain_test.go`, `evolution_test.go`, `stamp_test.go`, `update_test.go` | PASS |
+| `AC-8`, `AC-9`, `AC-11..AC-19`, `AC-25..AC-31`, `AC-34`, `AC-56`, `AC-57` | `gate_test.go`, `build_test.go`, `archive_test.go`, `packages_test.go`, `scripts_test.go`, `checksums_test.go`, `sign_test.go`, `compare_test.go`, `formula_test.go`, `changelog_test.go`, `github_test.go`, `smoke_test.go`, `workflowcheck_test.go`, `internal/le/site/build_test.go`, live cross-host A-1 + Debian 12 + Fedora 45 smoke (production keys/hardware GPG/GitHub+macOS rehearsal deferred to `spec-first-release-rehearsal`) | PASS |
+| `AC-20..AC-24`, `AC-51`, `AC-55` | `TestConfigDirFromBinaryHomebrewCellar`, `TestNewBackendSelectsPackageManaged`, `TestPackageManagedRefusesUnknownMethod`, `TestDoctorReportsInstallMethod`, `TestDoctorReportsUnwritableHome`, `TestDoctorReportsOlderLauncher`, `test/ui/update-refused-package-managed.ci` | PASS |
+| `AC-33`, `AC-35..AC-50`, `AC-52..AC-54` | `launcher_test.go`, `versions_test.go`, `native_test.go`, `native_trust_test.go`, `unit_test.go`, `ze_core_dispatch_test.go`, `selfupdate_test.go`, `serve_test.go`, `test/ui/{launcher-runs-latest,launcher-version-variable,version-list,version-delete}.ci`, `test/plugin/selfupdate-installs-version-directory.ci` | PASS |
+
+### Wiring Verified (end-to-end)
+| Entry Point | Verified Path | Result |
+|-------------|---------------|--------|
+| `./le build release` | `internal/le/le/all/all.go` -> `internal/le/build/release/actions.go` -> `targets`/`build`/`rebuild`/`draft`/`publish`/`smoke` | PASS (`test/ui/le-build-release-targets.ci`, `TestReleaseActionsDispatch`, live `rebuild`) |
+| `<prefix>/bin/ze` launcher -> `<prefix>/lib/ze/<release>/ze` | POSIX launcher numeric selection, `ZE_VERSION`, `ze show version list`, `ze uninstall version`/`all`, `ze install release` | PASS (`launcher-runs-latest.ci`, `launcher-version-variable.ci`, `version-list.ci`, `version-delete.ci`) |
+| `system.NewBackend` -> `package-managed` / `ze-self-update` | Marker detection -> fail-closed refusal or signed release archive extraction into `<prefix>/lib/ze/<release>/` | PASS (`update-refused-package-managed.ci`, `selfupdate-installs-version-directory.ci`) |
+| `.github/workflows/release-rebuild.yml` | Tag push -> `contents: read` -> `./le build release rebuild` + `./le build release smoke` -> `release-hashes` artifact | PASS (`TestReleaseWorkflowCallsRegisteredActions`) |
+
+### Assumptions Resolved
+| Assumption | Outcome | Evidence |
+|------------|---------|----------|
+| `A-1` | confirmed | Darwin/arm64 vs Linux/x86_64 rebuild on 2026-12-03 (`b59eea4349`, tag `26.12.03`): all 10 artifacts byte-identical |
+| `A-2` | confirmed (ephemeral GPG); hardware-key check deferred to `plan/release/delivery/spec-first-release-rehearsal.md` | `TestSignAndVerifyChecksumsWithRealGPG`, `TestRealRPMSignedAndUnsignedHashIdentically`, Fedora 45 `rpm --import` + `rpm -i` |
+| `A-3` | confirmed | `git tag` empty; `git grep -n "ze-schema:"` shows only valid `YY.MM.DD` stamps |
+| `A-8` | confirmed | Live Debian 12 (`dpkg -i`) and Fedora 45 (`rpm -U`) upgrades `26.12.03 -> 26.12.03.1` |
+| `A-9` | post-release (moved to `plan/post-release/features/spec-vpp-embedded-runtime.md`) | Owner ruling 2026-11-28 ("VPP is for post-release") |
+| `A-10` | confirmed | Design approved 2026-12-03; `tar -C / -xzf` verified in Debian 12 and Fedora 45 smoke tests |
+
+### Documentation Verified
+| Check | Command / Evidence | Result |
+|-------|--------------------|--------|
+| Departed architecture pages updated | `docs/architecture/{core-design,config/system-update,appliance/self-update,cli/plugin-modes,api/commands,doctor-and-health-checks,appliance/release-build}.md` all updated in `Spec-work: release-build` + Commit A | PASS |
+| Source anchors & links on changed docs | `./le doc check all` (0 broken anchors on our symbols; `buildUnitFile` and `nativeRuntime.uninstall` fixed in Commit A) | PASS |
+| Repository policy & style checks | `./le go style check path` (all 39 non-vendor changed Go files OK); `./le repo check` (0 issues on our files after `numberparse-allowlist.txt` update); `./le test weakened check base efda30d83d~1` (clean) | PASS |
+| Operator news fragment | `website/changes/fragments/release-build.md` (`spec: release-build`, `topic: Installer`, all 6 headings) | PASS |
+| Spec citations & Design decisions `Source` repoint | All non-spec citers cleared in Commit A; post-Commit-B closed-citation repair (`spec-release-build (closed in <B-SHA>)`) for 3 sibling specs and owner-terminal `decision-change` repoint for 4 `Design decisions` `Source` rows documented in closure handoff | PASS |
