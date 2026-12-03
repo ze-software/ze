@@ -39,7 +39,9 @@ This format suits a kernel API wrapper or package integration test. A `.ci` tran
 
 ## Docker interop
 
-Docker interop tests protocol behavior against real implementations. Ze runs BGP scenarios against FRR, BIRD, GoBGP, OpenBGPD, RustyBGP, freeRouter, and related peers. Other labs cover IPsec, L2TP, PPPoE, deployment, and live checks where the target behavior depends on an external daemon or service.
+Docker interop tests protocol behavior against real implementations. Ze exchanges BGP routes with FRR, BIRD and GoBGP, and RSVP-TE messages with freeRtr. Other labs cover IPsec with strongSwan, L2TP with xl2tpd and kl2tpd, PPPoE with accel-ppp and pppd, and RADIUS with FreeRADIUS. The [homepage lists the test peers by protocol](https://ze-software.net/#interop-targets).
+
+The [BGP benchmarks](https://ze-software.net/performance/) run each router separately and also include OpenBGPD, RustyBGP, rustbgpd and freeRtr.
 
 | Evidence | Command | What it tests |
 | --- | --- | --- |
