@@ -6,7 +6,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | design |
 | Scope | cli |
 | Priority | P1 |
 | Subsystem | config-cli |
@@ -15,7 +15,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-30 |
+| Updated | 2026-12-03 |
 
 Scope is `cli`: the declaration is part of the command model and of the
 help and documentation surfaces derived from it. No wire protocol, so the
@@ -39,11 +39,14 @@ gate refuses a command that has none. Work that adds a command, or that finds
 a way an existing command fails, records that failure in the command's
 declaration, so the commands gain theirs as work reaches them.
 
-Scope: an optional per-command failure declaration in the command registry
-and in the Stage 1 `CommandDecl`, read by the help catalog and the docs
-generator. The mechanism (the declaration's fields, the registry that holds
-it, how help and the generated docs render it) is designed in a later phase
-of this spec, not here.
+Scope: an optional per-command failure declaration held once in the command
+registry (for built-in commands and for running plugins via Stage 1
+`CommandDecl`) and in compiled-in plugin registrations (`Registration.Commands`),
+validated at Stage 1 and at `init()` with shared bounds and control-character
+checks, and read by every command help surface (`show command help`, `system
+command help`, `plugin command help`, `ze <verb> ... --help`, `ze help command`)
+and every generated documentation surface (`./le cli catalog`, `./le cli list`,
+`./le doc yang-contract`, and `./le site`).
 
 First consumer: `plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md`
 (its AC-12). Its new commands `request bgp rib refresh-selected` and
@@ -51,43 +54,137 @@ First consumer: `plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.m
 `request bgp adj-rib-in replay-routes`, record their failures; all three are
 hidden. It also records the failure it found in the existing command
 `clear bgp rib out-excluding-owner`, which is not hidden. Its tests read each
-declaration from the command registry.
+declaration from the command registry (`command.DeclaredForCommand` offline and
+`command.FailuresForCommand` when registered into the live registry).
+
+### Designed Mechanism
+
+#### 1. Declaration Shape and Wire Contract
+
+One value type describes a single declared failure mode, carrying what the
+operator sees, an optional explanation of why it happens or matters (matching
+`opererr.Error`), and the exact command or action that fixes it.
+
+| Go Type (Package) | Field | Type | JSON Key | Requirement and Rule |
+|-------------------|-------|------|----------|----------------------|
+| `CommandFailureDecl` (`pkg/plugin/rpc`, re-exported as `sdk.CommandFailureDecl` in `pkg/plugin/sdk`) | `Message` | `string` | `message` | Required, non-empty after trim, one line (no control characters including newline, CR, tab, ESC, DEL), at most 512 bytes (`command.MaxFailureMessageBytes`) |
+| `CommandFailureDecl` | `Why` | `string` | `why,omitempty` | Optional (Choice C-2); when present, non-empty after trim, one line (no control characters), at most 512 bytes (`command.MaxFailureWhyBytes`) |
+| `CommandFailureDecl` | `Fix` | `string` | `fix` | Required, non-empty after trim, one line (no control characters), at most 512 bytes (`command.MaxFailureFixBytes`); the exact command or corrective action alone without a leading `fix: ` prefix, matching `opererr.New` and `rpc.DoctorCheckDiagnostic.Fix` |
+| `CommandDecl` (`pkg/plugin/rpc`) | `Failures` | `[]CommandFailureDecl` | `failures,omitempty` | Optional, at most 64 entries per command (`command.MaxFailuresPerCommand`), no exact duplicate `(Message, Why, Fix)` entries within one command; absent or empty means the command declares no failures |
+| `CommandFailure` (`internal/component/command`) | `Message`, `Why`, `Fix` | `string` | `message`, `why,omitempty`, `fix` | Internal command-model twin of `CommandFailureDecl`, used by `failureRegistry`, `Declared.Failures`, help surfaces, and catalog generators |
+
+In `internal/core/ipc/yang/ze-plugin-engine.yang`, `declare-registration` ->
+`list command` gains an optional `list failures` (`ordered-by user`,
+`max-elements 64`) with leaves `message` (mandatory), `why` (optional), and
+`fix` (mandatory).
+
+#### 2. Sixth Per-Command Registry: Exact-Path Semantics
+
+`failureRegistry` sits beside the five existing per-command registries in
+`internal/component/command`, implemented with the same
+`declarationRegistry[[]CommandFailure]` in `column_order.go`:
+
+| Property | Behavior | Why |
+|----------|----------|-----|
+| Backing structure | `newDeclarationRegistry("command failures", func(f []CommandFailure) bool { return len(f) == 0 })` | Reuses `declare`, `declareFor`, `withdraw`, `ownerOf`, `reset`, and `emptyForTest` with zero duplicated registry code |
+| Lookup semantics | **Exact command path** (`failureRegistry.get(command)`), normalized lowercase with single spaces; **no prefix inheritance** and no `RegisterChildBoundary` needed | A failure mode belongs to one command's handler alone. A child command such as `show bgp rib status` must never inherit failures declared on `show bgp rib`, and AC-12's bidirectional test requires exact handler-to-declaration correspondence |
+| In-tree built-in write | `command.RegisterFailures(commands []string, failures ...CommandFailure)` called from `init()` | Validates with the shared `ValidateCommandFailures` helper and calls `failureRegistry.declare`; panics with `BUG:` on invalid input or conflicting non-empty declarations for the same path, matching `RegisterShape` and `RegisterColumns` |
+| Plugin Stage 1 write | `command.PluginFailuresFromDecls(commands []rpc.CommandDecl)` + `command.RegisterPluginFailures(owner string, declared []PluginFailures)` | Validates without panicking; writes via `failureRegistry.declareFor(owner, path, copy)` and rolls back all entries of that call on first conflict, matching `RegisterPluginShapes` |
+| Plugin stop / rollback | `command.UnregisterPluginFailures(owner string)` | Calls `failureRegistry.withdraw(owner)`, restoring any prior path state on Stage 1 failure rollback, plugin stop, or plugin restart, matching `UnregisterPluginShapes` |
+| Live daemon read | `command.FailuresForCommand(name string) []CommandFailure` | Reads `failureRegistry.get(name)` and returns a defensive clone (or `nil` when absent or empty) |
+| Offline / compiled-tree read | `command.DeclaredForCommand(name string) Declared` (gaining `Failures []CommandFailure`) | Joins exact-path `failureRegistry.get(name)` with exact-path compiled-in `pluginregistry.All()` `Registration.Commands` (same `declarationSite` precedence at equal path: non-empty in-tree registry entry wins over plugin entry; empty floor yields to non-empty plugin entry; absent yields to plugin entry) |
+
+#### 3. Stage 1 Validation, Conformance, and Compiled-Tree Checks
+
+1. `internal/component/command` exports `ValidateCommandFailures(commandName string, failures []CommandFailure) error` (checking non-empty command path when `len(failures) > 0`, count bound `<= 64`, each `Message` and `Fix` non-empty after trim, each `Why` either empty or non-empty after trim, byte lengths `<= 512`, one-line control-character ban `c >= 0x20 && c != 0x7f`, and no duplicate `(Message, Why, Fix)` entries).
+2. `internal/component/plugin/server/startup.go` adds `validateFailureDecls(commands []rpc.CommandDecl) error` calling the shared validation rules and clamping untrusted strings in error messages via `clampDeclared`.
+3. `internal/component/plugin/server/stage1_checks.go` registers `"command-failures"` in `stage1Checks` (`stage1PhaseSink`, `isolated`, right after `"help-texts"`), so both the running daemon and offline conformance (`JudgeDeclaration` / `./le plugin conformance check` / `ze show plugin conformance run`) enforce the exact same check.
+4. `internal/component/plugin/server/startup.go` (`onRegistration`) calls `registerPluginFailures(reg.Name, input.Commands)` right after `registerPluginShapes` under `startupRegistrationMu`, unwinding earlier writes on failure and unwinding `command.UnregisterPluginFailures(reg.Name)` on any later Stage 1 failure. `restart.go` (`releasePluginRegistrations`) calls `command.UnregisterPluginFailures(proc.Name())` beside `command.UnregisterPluginShapes(proc.Name())`.
+5. `internal/component/plugin/all/all_test.go` adds `TestEveryDeclaredFailureIsOneStage1Accepts` beside `TestEveryDeclaredShapeIsOneStage1Accepts`, checking every compiled-in plugin's `Registration.Commands` against the Stage 1 failure validator.
+6. `./le plugin declarations check` (`internal/le/plugin/declarations`) already compares every field set on `CommandDecl` literals generically via `entryFields` and verifies shared `commandDecls()` calls, so compiled-in vs Stage 1 drift on `Failures` is caught automatically with no edit to that checker.
+7. `registry.Register` deep-clones `Registration` via reflection (`cloneRegistration` in `registration_clone.go`), so `CommandDecl.Failures` is deep-copied automatically with no edit to `registry`.
+
+#### 4. Help and Generated Documentation Surfaces
+
+Every reader derives from the one declaration; no surface holds a second copy,
+and any command with no failure declaration produces byte-for-byte identical
+output to today.
+
+| Surface | Reader | Visible command with failures | Visible command without failures | Hidden command with failures (AC-2) |
+|---------|--------|-------------------------------|----------------------------------|-------------------------------------|
+| Daemon per-command help (`show command help`, `system command help`, `plugin command help`, MCP `show_command_help`) | `pluginserver.BuildCommandHelp` reading `command.FailuresForCommand(cmd.Name)` | Emits `"failures"` key (`[]command.CommandFailure`) in response payload | Key omitted (unchanged) | Answered when looked up by exact name (matching existing `Lookup` behavior); remains hidden from `command list` and completion |
+| Offline CLI help (`ze <verb> ... --help`) | `cmd/ze/command_help_page.go` `commandHelpPage` reading `command.DeclaredForCommand(cmdPath).Failures` -> `helpfmt.Page.Failures` | Renders a `Failures:` section below usage/subcommands (problem line, optional indented why, `fix: <command>` line, wrapped at `Page.Width`, respecting `NO_COLOR`) | No `Failures:` section (unchanged) | Hidden from parent subcommand listings; renders if exact path is queried |
+| Live command catalog (`ze help command`, `--verbose`, `--json`, `show command catalog`) | `internal/plugins/help/help_command.go` reading `command.DeclaredForCommand(path).Failures` | Carries `failures` (`omitempty`) in `--json` and renders `failures:` block in `--verbose` | Key and block omitted (unchanged) | Kept hidden from `ze help command` (operator listing stays unchanged per AC-2 Permitted Survivors) |
+| Generated Markdown catalog (`./le cli catalog update/check`) | `internal/le/cli/catalog` (`Collect`, `CollectHiddenFailures`, `Render`) | Renders `**Failures:**` table (`\| Error \| Why \| Fix \|`) inside the command's `###` detail section | No `**Failures:**` table (unchanged) | Under Choice C-1 Option (a) (recommended): rendered in a dedicated `## Hidden commands` section at the end of the generated catalog (only when at least one hidden command declares failures; omitted from verb summary tables and operator command total) |
+| Command inventory (`./le cli list`) | `internal/le/cli/list` reading `command.DeclaredForCommand(entry.Path).Failures` | Carries `failures` (`omitempty`) in JSON output | Key omitted (unchanged) | Already included in `./le cli list`; carries `failures` (`omitempty`) in JSON output |
+| Contract validator (`./le doc yang-contract`) | `internal/le/doc/yangcontract` (`publishedCommand`, `command_render.go`, `command_surfaces.go`) | Decodes `failures`, renders in contract fixtures, and validates wiki and website surfaces against them | Unchanged | Validates the `## Hidden commands` section (Option (a)) against `CollectHiddenFailures()` |
+| Website (`./le site build`, `TestEveryPublishedCatalogFieldReachesAReader`) | `internal/le/site` (`catalog.go`, `commands.go`, `equivalentdetail.go`, `derived.go`, `catalogfields_test.go`) | Renders declared failures on CLI Reference, Command Equivalents Detail pages (HTML + Markdown mirrors), and `llms.txt` | Unchanged | Under Choice C-1 Option (a): renders collapsible "Hidden commands with declared failures" section at the bottom of the CLI Reference page (HTML + Markdown mirror), fed from `data/hidden-command-failures.json` |
+| MCP `tools/list` | `cmd/ze/hub/command_meta.go` | Unchanged (compact tool descriptions stay lean; MCP callers inspect full failures via `show_command_help`, consistent with `answer-shape`, `column-orders`, `address-fields`, and `pipe-operations`) | Unchanged | Hidden commands remain omitted from `tools/list` |
 
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `docs/architecture/api/commands.md` - "Per-command declarations: what a command says about itself", the five registries a failure declaration would sit beside
-  → Constraint: a per-command declaration is keyed by command path and resolved by `commandRegistry[T]` to the longest registered prefix; absent and empty are different answers
+- [ ] `docs/architecture/api/commands.md` - "Per-command declarations: what a command says about itself", the five registries a failure declaration sits beside
+  -> Constraint: `commandRegistry[T]` and `declarationRegistry[T]` in `column_order.go` own the per-command registries; failure declarations use `declarationRegistry[[]CommandFailure]` with exact-path `get` (no prefix inheritance) so a subcommand never inherits its parent's handler failures
 - [ ] `docs/architecture/plugin/plugin-system.md` - "The process boundary": a command declared to one reader only
-  → Constraint: `Registration.Commands` and the Stage 1 declaration must agree, or the catalog and the daemon differ
+  -> Constraint: `Registration.Commands` and the Stage 1 `sdk.Registration.Commands` must come from one `commandDecls()` function so compiled-tree catalog readers and the running daemon agree, enforced by `./le plugin declarations check`
 - [ ] `docs/architecture/api/process-protocol.md` - Stage 1 declaration of commands
-  → Constraint: an `rpc` field name is wire; a third-party plugin in any language declares through it
+  -> Constraint: an `rpc` JSON tag is wire for third-party plugins in any language; `failures` is optional (`omitempty`) so existing plugins keep working unchanged, and every text field is bounded and control-character free at Stage 1
+- [ ] `docs/architecture/cli/error-surface.md` - "The operator error"
+  -> Constraint: an operator error has problem, why, and `fix: <command>` alone on the last line; the failure declaration's `fix` field stores the command alone without a leading `fix: ` label, matching `opererr.New` and `rpc.DoctorCheckDiagnostic.Fix`
+- [ ] `docs/plugin-development/protocol.md` - Stage 1 `commands` table and Query Mode
+  -> Constraint: external plugin authors declare failures through the same pure Stage 1 `CommandDecl` value written in `ZE_PLUGIN_MODE=declare`
 
 **Key insights:**
-- No failure declaration exists today, on any reader.
-- Help, usage and completion are derived from the owner's registration and schema, never written in a second place (`ai/doors/commands-cli.md`, Boundaries).
+- Assumption A-1 validated by grep: no failure declaration exists today on any reader.
+- Help, usage, completion, and generated docs derive from the owner's registration and schema, never written in a second place (`ai/doors/commands-cli.md`, Boundaries).
+- `TestEveryPublishedCatalogFieldReachesAReader` (`internal/le/site/catalogfields_test.go`) inspects `internal/plugins/help/help_command.go` `commandEntry` by AST and requires every published JSON key on `ze help command --json` to be modeled and rendered on the website surfaces, so `internal/le/site` and `internal/le/doc/yangcontract` must land in the same work.
 
 ## Current Behavior (MANDATORY)
 
 **Source files read:**
-- [ ] `pkg/plugin/rpc/types.go` - `CommandDecl` carries `Name`, `ShortHelp`, `Description`, `RetiredHelp`, `Args`, `Completable`, `Hidden`, `DeprecatedNames`, `Shape`, `Columns` and `AddressFields`; no field declares a failure
-- [ ] `internal/component/command/column_order.go` - `commandRegistry[T]` resolves the per-command registries by longest path prefix; none holds failures
-- [ ] `docs/architecture/api/commands.md` - "Per-command declarations" lists five registries (`RegisterShape`, `RegisterColumns`, `RegisterAddressFields`, `RegisterPipeFilters`, `RegisterAliases`), none for failures
+- [ ] `pkg/plugin/rpc/types.go` - `CommandDecl` carries `Name`, `ShortHelp`, `Description`, `RetiredHelp`, `Args`, `Completable`, `Hidden`, `DeprecatedNames`, `Shape`, `Columns`, and `AddressFields`; no field declares a failure. `DoctorCheckDiagnostic` uses `Message` (`json:"message"`) and `Fix` (`json:"fix,omitempty"`)
+- [ ] `pkg/plugin/sdk/sdk_types.go` - re-exports `rpc.CommandDecl`, `rpc.PipeDecl`, `rpc.DoctorCheckDiagnostic` as type aliases
+- [ ] `internal/core/ipc/yang/ze-plugin-engine.yang` - `declare-registration` `list command` models `name`, `description`, `args`, `completable`; no `list failures`
+- [ ] `internal/component/command/column_order.go` - `commandRegistry[T]` and `declarationRegistry[T]` resolve per-command declarations (`declare`, `declareFor`, `withdraw`, `get`, `lookup`, `lookupPath`, `reset`, `emptyForTest`); none holds failures
+- [ ] `internal/component/command/answer_shape.go` - `PluginShapesFromDecls`, `RegisterPluginShapes`, `UnregisterPluginShapes` convert and manage Stage 1 `CommandDecl` answer shapes with atomic rollback on conflict
+- [ ] `internal/component/command/declared.go` - `Declared` and `DeclaredForCommand` join the in-tree `command` registries with compiled-in `pluginregistry.All()` `Registration.Commands` for offline catalog/help readers
+- [ ] `internal/component/plugin/registry/registry.go` and `registration_clone.go` - `Registration.Commands` holds `[]rpc.CommandDecl`; `cloneRegistration` deep-copies every nested slice and struct via reflection
+- [ ] `internal/component/plugin/server/startup.go`, `stage1_checks.go`, `restart.go` - `stage1Checks` runs `validateShapeDecls` and `validateHelpDecls` (`validateDeclaredText`, `clampDeclared`) before `onRegistration` writes `registerPluginShapes`; `releasePluginRegistrations` calls `command.UnregisterPluginShapes`
+- [ ] `internal/component/plugin/server/system.go` and `plugin_rpc.go` - `BuildCommandHelp` populates `answer-shape`, `column-orders`, `address-fields`, and `pipe-operations` from `command.*ForCommand` for `show command help`, `system command help`, and `plugin command help`
+- [ ] `internal/component/plugin/all/all_test.go` - `TestEveryDeclaredShapeIsOneStage1Accepts` validates every compiled-in plugin's `Registration.Commands` shapes against Stage 1 rules
+- [ ] `internal/core/helpfmt/helpfmt.go` and `cmd/ze/command_help_page.go` - `commandHelpPage` builds `helpfmt.Page` for `ze <verb> ... --help` with `ShortHelp`, `Description`, `Usage`, and `Sections`; no failure rendering
+- [ ] `internal/plugins/help/help_command.go` - `collectCommands` and `appendPluginCommands` read `command.DeclaredForCommand`, omit hidden commands (`HiddenAtPath` and `decl.Hidden`), and publish `ze help command` (`--json` and `--verbose`)
+- [ ] `internal/le/cli/catalog/catalog.go`, `render.go`, `report.go` - collects the same visible catalog as `ze help command --json`, skips hidden commands, and renders the Markdown Command Catalog
+- [ ] `internal/le/cli/list/commandlist.go` and `report.go` - collects all registered commands including hidden plugin commands and reads `command.DeclaredForCommand`
+- [ ] `internal/le/doc/yangcontract/command_surfaces.go` and `command_render.go` - decodes `ze help command --json` strictly (rejecting unknown fields), checks `clicatalog.Collect` parity (`compareWikiCatalogProducer`), and validates generated wiki and website command surfaces
+- [ ] `internal/le/site/catalog.go`, `commands.go`, `equivalentdetail.go`, `catalogfields_test.go`, `plugindetail.go`, `build.go` - renders `data/cli-commands.json` on CLI Reference and Command Equivalents Detail pages; `TestEveryPublishedCatalogFieldReachesAReader` fails on any field of `commandEntry` that is not mapped and rendered
+- [ ] `internal/le/plugin/declarations/plugindeclarations.go` - `entryFields` compares every set field of `CommandDecl` literals generically between `sdk.Registration` and `registry.Registration`
+- [ ] `internal/core/opererr/opererr.go` - `opererr.New(problem, why, fix)` holds Problem, Why, and Fix (without `fix: ` prefix)
 
 **Behavior to preserve:**
-- A command with no failure declaration behaves, answers and documents exactly as today: no gate, check or catalog refuses it.
-- The existing `CommandDecl` keys and the five registries keep their wire spelling and semantics.
+- A command with no failure declaration behaves, answers, helps, and documents byte-for-byte as today: no gate, check, or catalog refuses it.
+- Existing `CommandDecl` wire keys and the five existing per-command registries keep their spelling, inheritance rules, and semantics.
+- Hidden commands (`Hidden: true` or schema-hidden) remain hidden from `ze help command`, interactive completion, `VisibleCommandEntries`, MCP `tools/list`, REST/gRPC command lists, and the vendor command equivalents map.
 
 **Behavior to change:**
-- A command may declare its failures; the help catalog and the generated docs show a declared failure with its operator text and its fix.
+- A command (built-in or plugin, internal or external, visible or hidden) may declare its failures in its registration (`command.RegisterFailures` or `CommandDecl.Failures`).
+- Invalid plugin failure declarations (past bounds, empty message/fix, whitespace-only why, control characters, duplicate entries, or nameless command) are refused at Stage 1 (`command-failures` check) before storage.
+- Per-command help (`show command help`, `system command help`, `plugin command help`, `ze <verb> ... --help`, `ze help command --verbose` and `--json`) and generated documentation (`./le cli catalog`, `./le cli list`, `./le doc yang-contract`, and `./le site`) render each declared failure with what the operator sees, optional why, and its fix, read from the single declaration.
+- Hidden commands that declare failures have their failures rendered in generated documentation (AC-2, exact placement confirmed by Thomas in Choice C-1).
 
 ## Existing Mechanisms (MANDATORY)
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| The five per-command registries | `internal/component/command/column_order.go` `commandRegistry[T]`; `docs/architecture/api/commands.md`, "Per-command declarations: what a command says about itself" | Hold shape, column order, address fields, pipe filters and aliases per command path, resolved by longest prefix | Expected to extend: a failure declaration is one more thing a command says about itself; decided in the design phase |
-| Stage 1 command declaration | `pkg/plugin/rpc/types.go` `CommandDecl` | Carries what a plugin declares about each of its commands at Stage 1 | Expected to extend: an optional field so an external plugin declares its failures too, over both transports; decided in the design phase |
-| Help and catalog derivation | `docs/architecture/api/commands.md` (the two help texts); `./le cli catalog check` | Help, usage and the command catalog are derived from the registries and the schema, and the catalog check compares them with the live registries | Expected to extend: the declared failures reach help and the generated docs from the one declaration; decided in the design phase |
+| Per-command declaration registries | `internal/component/command/column_order.go` `declarationRegistry[T]`, `commandRegistry[T].get`; `answer_shape.go` `RegisterPluginShapes`, `UnregisterPluginShapes`; `docs/architecture/api/commands.md`, "Per-command declarations: what a command says about itself" | Holds shape, column order, address fields, pipe filters, and aliases per command path, with panic-on-conflict for in-tree `init()` (`declare`), error-on-conflict + owner rollback for Stage 1 plugins (`declareFor`/`withdraw`), and longest-prefix lookup | Extends: adds `failureRegistry` as a sixth `declarationRegistry[[]CommandFailure]`, reusing `declare`, `declareFor`, `withdraw`, `reset`, and `emptyForTest`, and reading via existing exact-path `commandRegistry[T].get` (no prefix inheritance, because failures belong to one handler) |
+| Offline/compiled-tree declaration join | `internal/component/command/declared.go` `Declared`, `DeclaredForCommand`, `declarationSite` | Joins in-tree `command` registries with compiled-in `pluginregistry.All()` `Registration.Commands` so offline readers (`ze help command`, `./le cli catalog`, `./le cli list`, unit tests) answer without starting a daemon | Extends: adds `Failures []CommandFailure` to `Declared` and exact-path merge of `failureRegistry.get` with `pluginregistry.All()` `Registration.Commands` |
+| Stage 1 `CommandDecl` and SDK re-exports | `pkg/plugin/rpc/types.go` `CommandDecl`; `pkg/plugin/sdk/sdk_types.go`; `internal/core/ipc/yang/ze-plugin-engine.yang` `declare-registration` `list command` | Carries command metadata (`ShortHelp`, `Description`, `Shape`, `Columns`, `AddressFields`, `Hidden`, ...) from compiled-in and external plugins over both transports and query mode | Extends: adds `CommandFailureDecl` (re-exported in `sdk`) and optional `Failures []CommandFailureDecl` (`json:"failures,omitempty"`) on `CommandDecl`, plus `list failures` in `ze-plugin-engine.yang` |
+| Stage 1 validation table and conformance judge | `internal/component/plugin/server/stage1_checks.go` `stage1Checks`, `JudgeDeclaration`; `startup.go` `validateShapeDecls`, `validateHelpDecls`, `validateDeclaredText`, `clampDeclared`, `onRegistration`; `restart.go` `releasePluginRegistrations`; `internal/component/plugin/all/all_test.go` `TestEveryDeclaredShapeIsOneStage1Accepts` | Validates plugin declarations before storage, rolls back on startup failure or plugin stop/restart, and drives `./le plugin conformance check` and compiled-tree tests | Extends: adds isolated `command-failures` check (`validateFailureDecls`), wires `registerPluginFailures` and `UnregisterPluginFailures` on rollback/stop/restart, and adds `TestEveryDeclaredFailureIsOneStage1Accepts` |
+| Plugin declaration parity checker | `internal/le/plugin/declarations/plugindeclarations.go` `entryFields`, `compareChannel` | Compares every set field of `CommandDecl` between `sdk.Registration` and `registry.Registration` | Reuses unchanged: `entryFields` already compares all fields on `CommandDecl` literals generically |
+| Registration deep-clone | `internal/component/plugin/registry/registration_clone.go` `cloneRegistration`, `deepCopyInto` | Deep-copies `Registration` including nested slices on `CommandDecl` via reflection | Reuses unchanged: reflection copies `CommandDecl.Failures` automatically |
+| Per-command daemon and CLI help | `internal/component/plugin/server/system.go` `BuildCommandHelp`; `cmd/ze/command_help_page.go` `commandHelpPage`; `internal/core/helpfmt/helpfmt.go` `Page.WriteTo`; `internal/plugins/help/help_command.go` `commandEntry`, `printCommandVerbose` | Renders per-command help and the live command catalog from the registries | Extends: adds `"failures"` (`omitempty`) to `BuildCommandHelp` and `commandEntry`, `Failures` section on `helpfmt.Page`, and `failures:` block in `ze help command --verbose` |
+| Generated docs and catalog contract checks | `internal/le/cli/catalog` (`Collect`, `Render`, `Check`, `Update`); `internal/le/cli/list`; `internal/le/doc/yangcontract` (`publishedCommand`, `command_surfaces.go`, `command_render.go`); `internal/le/site` (`catalog.go`, `commands.go`, `equivalentdetail.go`, `derived.go`, `catalogfields_test.go`) | Generates Markdown Command Catalog, command inventory, and website CLI Reference / Command Equivalents Detail / `llms.txt`, verifying field-by-field parity | Extends: renders `failures` for visible commands across all generated docs and adds `CollectHiddenFailures()` + dedicated `## Hidden commands` section (Option (a), Choice C-1) for hidden commands with declared failures |
 
 ## Design documents
 
@@ -95,260 +192,451 @@ declaration from the command registry.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `ai/doors/system.md` | Ze is a platform, and other people's code runs against it | the door every change reads | "A change under `pkg/` is a change to a published contract." | agrees | The optional field on `rpc.CommandDecl` is a deliberate change to the plugin contract, made with its page (`docs/architecture/api/process-protocol.md`), and absent keeps today's declaration valid |
-| `ai/doors/commands-cli.md` | Boundaries | the door covering `internal/component/command` | "from the owner's registration and schema, never written in a second place." | agrees | The failures are declared once, in the command's registration, and help and the generated docs derive from it |
-| `ai/doors/plugin-infra.md` | Who depends on it from outside | the door covering `pkg/plugin/rpc` | "A field or method name in `rpc` is wire, not Go: renaming a JSON tag breaks" | agrees | The spec adds one optional key and renames none; its spelling is fixed in the design phase |
-| `docs/architecture/api/commands.md` | Per-command declarations: what a command says about itself | `// Design:` page of `internal/component/command` | "One implementation resolves all five: `commandRegistry[T]` in `column_order.go`." | agrees | Expected to extend this mechanism; whether failures become a sixth registry on `commandRegistry[T]` is decided in the design phase, and this page gains the row then |
-| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-08-21 | "The pipe wins: a command path names the subject and stops" | agrees | A failure declaration is registration data; it adds no path word, argument or subcommand |
-| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-20 | "A command may override any generic pipe operation that acts on its data" | agrees | No pipe operation or override changes |
-| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-23 | "A pipe operation works on the answer of the command before it." | agrees | No pipe operation changes |
-| `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-23 | "Every engine operation names the message it carries or `none` with a reason" | agrees | No engine operation is added: the field rides the existing Stage 1 declaration |
+| `ai/doors/system.md` | Ze is a platform, and other people's code runs against it | the door every change reads | "A change under `pkg/` is a change to a published contract." | agrees | Adding optional `Failures` (`json:"failures,omitempty"`) and `CommandFailureDecl` under `pkg/plugin/rpc` and `pkg/plugin/sdk` is a deliberate contract extension documented in `docs/architecture/api/process-protocol.md` and `docs/plugin-development/protocol.md`; omitting the field keeps all existing plugins valid |
+| `ai/doors/commands-cli.md` | Boundaries | the door covering `internal/component/command` | "from the owner's registration and schema, never written in a second place." | agrees | Failure modes are declared once per command (in-tree `RegisterFailures` or plugin `CommandDecl.Failures`), and every help surface and generated doc derives from that declaration |
+| `ai/doors/plugin-infra.md` | Who depends on it from outside | the door covering `pkg/plugin/rpc`, `pkg/plugin/sdk`, `internal/component/plugin` | "A field or method name in `rpc` is wire, not Go: renaming a JSON tag breaks every plugin written in another language." | agrees | No existing JSON tag is renamed; the new optional key `failures` and its child keys `message`, `why`, `fix` are lowercase kebab-case and additive |
+| `ai/doors/core.md` | Boundaries | the door covering `internal/core/ipc/yang` and `internal/core/helpfmt` | "Never import upward." | agrees | `internal/core/helpfmt` takes a self-contained value type (`helpfmt.FailureEntry`) and never imports `internal/component/command`; `cmd/ze/command_help_page.go` adapts `command.CommandFailure` into `helpfmt.FailureEntry` |
+| `ai/doors/hub-engine.md` | Boundaries | the door covering `cmd/ze` | "`ze` never links `internal/le`." | agrees | `cmd/ze/command_help_page.go` reads `command.DeclaredForCommand` only; `internal/le` packages read `command` and `plugin/all` in the opposite direction |
+| `ai/doors/system-plugins.md` | Boundaries | the door covering `internal/plugins/help` | "A declaration is a pure value." | agrees | `CommandDecl.Failures` is a pure slice of strings, safe to emit in `ZE_PLUGIN_MODE=declare` with zero side effects |
+| `ai/doors/le-tooling.md` | Boundaries | the door covering `internal/le/cli/catalog`, `internal/le/cli/list`, `internal/le/doc/yangcontract`, `internal/le/site` | "Never import `internal/le` from product code" | agrees | All shared types (`CommandFailure`, `ValidateCommandFailures`, `DeclaredForCommand`) live in `internal/component/command` and `pkg/plugin/rpc`; no product package imports `internal/le` |
+| `docs/architecture/api/commands.md` | Per-command declarations: what a command says about itself | `// Design:` page of `internal/component/command` | "One implementation resolves all five: `commandRegistry[T]` in `column_order.go`." | agrees | The sixth registry (`failureRegistry`) uses `declarationRegistry[[]CommandFailure]` in `column_order.go` and reads exact paths via `commandRegistry[T].get` so subcommands never inherit parent handler failures; this page gains the sixth row in the same work |
+| `docs/architecture/cli/error-surface.md` | The operator error | section this design relies on | "The fix is always the last line, so a layer that prepends context to line 1 never moves it." | agrees | Every failure declaration carries `fix` as the exact command alone without a leading `fix: ` prefix, and every help/doc renderer prints `fix: <command>` on its own last line or column |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-08-21 | "The pipe wins: a command path names the subject and stops" | agrees | Failure declarations are registration metadata; no command path word, argument, or subcommand is added |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-30 | "A pipe operation works on the answer of the command before it." | agrees | No pipe operation or override changes |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-01 | "When BGP graceful restart is enabled, reserve storage for its restart marker" | agrees | No graceful-restart marker or storage behavior changes |
+| `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-23 | "Every engine operation names the message it carries or `none` with a reason" | agrees | No new engine operation is added; `failures` rides the existing Stage 1 `declare-registration` command declaration |
 | `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-25 | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | No event delivery changes |
-| `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-28 | "At boot, a plugin that only an optional dependency edge loads" | agrees | No startup or boot-failure policy changes; a command with no failure declaration is never refused |
-| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "it keeps the line intact" | agrees | No config display changes |
-| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "Everything on the bus is a participant named by its configuration path." | agrees | No bus participant or registration of messages changes |
+| `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-28 | "At boot, a plugin that only an optional dependency edge loads" | agrees | No boot-failure or optional-dependency policy changes; omitting `failures` is never refused, and an invalid Stage 1 `failures` payload follows the existing Stage 1 refusal path |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-01 | "With no daemon running, a command that parses a config starts each declared external program in query mode" | agrees | `CommandDecl.Failures` is a pure value written in query mode (`ZE_PLUGIN_MODE=declare`) with no side effects |
+| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "it keeps the line intact" | agrees | No config `| implied` display changes |
+| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "Everything on the bus is a participant named by its configuration path." | agrees | No bus participant or message registration changes |
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "A `send > to` list written on a participant replaces the destinations its messages have by registration" | agrees | No destination list changes |
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "A `receive > from` list limits who may address a participant." | agrees | No receive list changes |
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "A send and a receive allow-list of message names" | agrees | No allow-list changes |
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "compile into one filter per participant" | agrees | No participant filter changes |
-| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "The bus does not arbitrate between participants" | agrees | No arbitration is added |
+| `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "The bus does not arbitrate between participants" | agrees | No bus arbitration is added |
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-23 | "One display shows every registered default beside what the operator wrote" | agrees | No implied display changes |
 | `docs/architecture/api/architecture.md` | Design decisions | decision of 2026-11-24 | "Keep allowing plaintext gNMI on loopback" | agrees | No gNMI listener changes |
-| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-11-23 | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | No ExaBGP bridge change |
-| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-11-27 | "ExaBGP wrapper endpoints request `base64`" | agrees | No UPDATE delivery change |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | No data-plane or commit verdict change |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A configuration that holds such a mismatch is refused at daemon start" | agrees | No data-plane verdict change |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "The VPP firewall verifier, not a YANG annotation, decides" | agrees | No firewall verifier change |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Every data-plane selector names the plane it programs" | agrees | No selector change |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | No next-hop rewriting change |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Egress export chains configure next-hop rewriting through one underlying" | agrees | No export chain change |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "are BGP engine steps compiled into `policychain.Chain`" | agrees | No chain step change |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Within an export chain, explicit next-hop sets" | agrees | No folding change |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | No next-hop set change |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes" | agrees | No next-hop change |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Every automatic filter-chain member Ze inserts" | agrees | No filter insertion change |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "Ze always starts." | agrees | A failure declaration is documentation the command carries; no start, reload or service verdict depends on it |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "is superseded for the start: ze starts, that feature stays off" | agrees | No start verdict change |
-| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-23 | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires" | agrees | No interop suite change; the spec owes no interop test (no wire protocol) |
-| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "No default: refuse to start Looking Glass unless auth-mode" | agrees | No looking-glass change |
-| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Login form + session cookie (matching the web UI)" | agrees | No authentication change |
-| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Gate the JSON API under the same per-user authentication as HTML pages." | agrees | No API gate change |
-| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Enforce each authenticated user's RBAC profile" | agrees | No RBAC change; a failure declaration authorizes nothing |
-| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "An install of Ze that is not a package lives under /usr/local" | agrees | No install layout change |
-| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The launcher runs the latest installed version" | agrees | No launcher change |
-| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The systemd unit that ze install systemd writes runs the launcher." | agrees | No unit change |
-| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "Old versions are kept: installing a version removes no other." | agrees | No version removal change |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-01 | "An operational command token position after a shared prefix accepts fixed keywords or operator-supplied values." | agrees | No command grammar token position changes |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-01 | "The BGP Egress Peer Engineering and link-state exporter configuration paths are `bgp epe` and `bgp ls-export`." | agrees | No BGP config path changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "An install of Ze that is not a package lives under /usr/local" | agrees | No install layout changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The launcher runs the latest installed version" | agrees | No launcher changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The systemd unit that ze install systemd writes runs the launcher." | agrees | No systemd unit changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "Old versions are kept: installing a version removes no other." | agrees | No version removal changes |
 | `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "The version commands take the spelling the CLI grammar requires" | agrees | No command is added or renamed |
-| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "There is no install.sh." | agrees | No release artifact change |
-| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "Ze does not require root to run." | agrees | No privilege change |
-| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "A first-release version directory holds ze alone" | agrees | No version directory change |
-| `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-11-23 | "With no daemon running, a command that parses a config starts each declared external program in query mode" | agrees | A failure declared at Stage 1 is read from the same declaration query mode already writes; query mode stays pure |
-| `docs/architecture/cli/command-completion.md` | The producers | derived from `## Subsystems changed` | "" | silent | Completion candidates do not change; the design phase confirms whether a failure line reaches any completion producer |
-| `docs/architecture/cli/command-verbs.md` | The axis: does the command change the system | derived from `## Subsystems changed` | "" | silent | No verb is added or moved |
-| `docs/architecture/ssh/fixit-bcrypt-hash-credential.md` | Decisions | derived from `## Subsystems changed` | "" | silent | No SSH credential change |
-| `docs/architecture/mcp/overview.md` | Protocol Profile | derived from `## Subsystems changed` | "" | silent | MCP derives its tools from the registry; whether a tool description carries the declared failures is decided in the design phase |
-| `docs/architecture/config/yang-config-design.md` | 1. Key Principle | derived from `## Subsystems changed` | "" | silent | No YANG or config schema change is planned at skeleton |
-| `docs/architecture/api/ipc_protocol.md` | Overview | derived from `## Subsystems changed` | "" | silent | No answer framing change |
-| `docs/architecture/bgp/on-demand-origination.md` | The decisions | derived from `## Subsystems changed` | "" | silent | No BGP origination change |
-| `docs/architecture/api/json-format.md` | Overview | derived from `## Subsystems changed` | "" | silent | No answer envelope change; the help JSON key, if any, is named in the design phase |
-| `docs/architecture/cli/command-namespacing.md` | The question | derived from `## Subsystems changed` | "" | silent | No root or namespace change |
-| `docs/architecture/cli/root-namespace-grammar.md` | The command shape, and what each feeder checks | derived from `## Subsystems changed` | "" | silent | No grammar change |
-| `docs/architecture/doctor-and-health-checks.md` | BGP policy absences in the supplied configuration | derived from `## Subsystems changed` | "" | silent | No doctor check is added; a declared failure may name a doctor code as its fix, which the design phase settles |
-| `docs/guide/config-editor.md` | Usage | derived from `## Subsystems changed` | "" | silent | No editor behavior change |
-| `docs/architecture/config/syntax.md` | TL;DR (Read This First) | derived from `## Subsystems changed` | "" | silent | No config syntax change |
-| `docs/architecture/api/wire-format.md` | Transport | derived from `## Subsystems changed` | "" | silent | No event wire change |
-| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Redistribution source identity | derived from `## Subsystems changed` | "" | silent | No IKE change |
-| `docs/architecture/plugin/show-enrichers.md` | The decisions | derived from `## Subsystems changed` | "" | silent | No show enricher change |
-| `docs/architecture/plugin/rib-storage-design.md` | Overview | derived from `## Subsystems changed` | "" | silent | No RIB storage change |
-| `docs/plugin-development/protocol.md` | Wire Format | derived from `## Subsystems changed` | "" | silent | The guide for plugin authors gains the optional key once the design phase names it; the line format does not change |
-| `docs/architecture/behavior/peer-lifecycle.md` | TL;DR | derived from `## Subsystems changed` | "" | silent | No peer lifecycle change |
-| `docs/architecture/resolve.md` | Structure | derived from `## Subsystems changed` | "" | silent | No resolver change |
-| `docs/architecture/rib/unified-locrib.md` | Owner requirement: internal and external system RIB | derived from `## Subsystems changed` | "" | silent | No Loc-RIB change |
-| `docs/architecture/zefs-format.md` | Netcapstring | derived from `## Subsystems changed` | "" | silent | No persisted state |
-| `docs/architecture/config/apply-ordering.md` | The requirement | derived from `## Subsystems changed` | "" | silent | No apply ordering change |
-| `docs/architecture/config/transaction-protocol.md` | 1. Design Principles | derived from `## Subsystems changed` | "" | silent | No config transaction change |
-| `docs/architecture/firewall/firewall-irr.md` | Decisions | derived from `## Subsystems changed` | "" | silent | No firewall change |
-| `docs/architecture/forked-route-install.md` | The wire carries a name, the engine resolves it | derived from `## Subsystems changed` | "" | silent | No route install change |
-| `docs/architecture/plugin-manager-wiring.md` | Problem | derived from `## Subsystems changed` | "" | silent | No plugin manager wiring change |
-| `docs/architecture/system-architecture.md` | System RIB process boundary | derived from `## Subsystems changed` | "" | silent | No system RIB change |
-| `docs/architecture/update-cache.md` | Purpose | derived from `## Subsystems changed` | "" | silent | No update cache change |
-| `docs/architecture/wire/nlri.md` | TL;DR (Read This First) | derived from `## Subsystems changed` | "" | silent | No NLRI change |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "There is no install.sh." | agrees | No release artifact changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "Ze does not require root to run." | agrees | No privilege changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | decision of 2026-11-28 | "A first-release version directory holds ze alone" | agrees | No version directory changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "we should use/store the hash of the yang we pre-compiled" | agrees | The IPC YANG edit (`ze-plugin-engine.yang`) follows the existing YANG hash/cache build flow |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "A fresh download generates the built-in YANG cache on its first build." | agrees | No generated YANG cache files are checked into Git |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-02 | "The interactive CLI and config editor follow shell key conventions" | agrees | No editor key handling changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | No data-plane or commit verdict changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A configuration that holds such a mismatch is refused at daemon start" | agrees | No data-plane verdict changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "The VPP firewall verifier, not a YANG annotation, decides" | agrees | No firewall verifier changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Every data-plane selector names the plane it programs" | agrees | No selector changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | No next-hop rewriting changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Egress export chains configure next-hop rewriting through one underlying" | agrees | No export chain changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "are BGP engine steps compiled into `policychain.Chain`" | agrees | No chain step changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Within an export chain, explicit next-hop sets" | agrees | No folding changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "support both IPv4 (attr 3) and IPv6/MP_REACH" | agrees | No next-hop set changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes" | agrees | No next-hop changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Every automatic filter-chain member Ze inserts" | agrees | No filter insertion changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "Ze always starts." | agrees | A failure declaration is optional command metadata; omitting it never stops startup |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "is superseded for the start: ze starts, that feature stays off" | agrees | No start verdict changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-29 | "The essential services, which are the interfaces, the firewall, the FIB, the RIB, the IGPs (OSPF, IS-IS), BGP, static routes and every BGP filter, hold the boot" | agrees | No boot-hold policy changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-30 | "When a plugin whose `mandatory` value is `yes` fails at boot, ze keeps only the management plane running" | agrees | No boot-failure mode changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-30 | "The reactor's subscriber of `bgp:filter-definition-changed`" | agrees | No reactor subscriber changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 | "An incomplete BGP peer definition, an undecodable peer family or a dynamic group that cannot construct its members is reported" | agrees | No peer startup reporting changes |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 | "An accepted configuration commit retries every BGP neighbour whose effective definition requires re-establishment" | agrees | No peer reload retry changes |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-12-03 | "Use the 5.0 format for API 4 neighbor inspection." | agrees | No ExaBGP bridge changes |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-11-23 | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | No ExaBGP bridge changes |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-11-27 | "ExaBGP wrapper endpoints request `base64`" | agrees | No UPDATE delivery changes |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-23 | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires" | agrees | No interop suite changes; no wire protocol so no interop test owed |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "End the historical 4.2 api-flow comparison when the first route has been added back" | agrees | No ExaBGP interop changes |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "Repair the scoped VPN helper startup race in spec #4." | agrees | No VPN helper changes |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "No default: refuse to start Looking Glass unless auth-mode" | agrees | No looking-glass changes |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Login form + session cookie (matching the web UI)" | agrees | No authentication changes |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Gate the JSON API under the same per-user authentication as HTML pages." | agrees | No API gate changes |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-24 | "Enforce each authenticated user's RBAC profile" | agrees | No RBAC changes; failure declarations authorize nothing |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "A browser that presents no credential to the web UI, or to a looking glass in `user` mode, is sent to the login page" | agrees | No browser login redirect changes |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "The shared-secret authentication mode, and the leaf that holds its value, are both named `secret`" | agrees | No auth-mode naming changes |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "The looking glass is a public service that needs neither TLS nor authentication." | agrees | No looking-glass transport changes |
+| `docs/architecture/web-interface.md` | Design decisions | decision of 2026-11-30 | "The RFC 8522 API follows the same rule as the rest of the looking glass" | agrees | No looking-glass API transport changes |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-23 | "A reload that changes the certificate a serving hub's managed listener presents installs it on the running listener at that reload" | agrees | No managed listener certificate reload changes |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-25 | "Allow first provisioning and later edits from the device’s web Config tab" | agrees | No fleet web Config tab changes |
+| `docs/architecture/route-selection.md` | Design decisions | decision of 2026-11-28 | "The BGP RIB resolves next hops against directly connected networks without the operator writing a `connected { }` block." | agrees | No BGP RIB or connected-routes dependency changes |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "`ze init` claims every discovered device by default, including the ones another program owns." | agrees | No `ze init` behavior changes |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "`ze init --confirm` takes only an explicit answer: `yes`, `y`, `no` or `n`." | agrees | No `ze init --confirm` prompt changes |
+| `docs/architecture/fleet-alarms.md` | Design decisions | decision of 2026-11-25 | "After the configured offline grace period from declaration" | agrees | No fleet alarm grace-period changes |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-23 | "The looking glass may serve plain HTTP, because what it publishes is public" | agrees | No looking-glass TLS listener changes |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-23 | "The web and looking glass use the shared `listenerTLSMaterial` precedence." | agrees | No TLS certificate selection changes |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-26 | "A certificate that cannot be presented never stops ze from starting." | agrees | No certificate startup handling changes |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | decision of 2026-11-30 | "In `open` mode the RFC 8522 API under `/.well-known/looking-glass/` answers on every listener the operator configures" | agrees | No looking-glass API listener changes |
+| `docs/architecture/bgp/structural-forwarding.md` | Design decisions | decision of 2026-12-01 | "Record the exact count, latest reason and time for each peer and route refusal class." | agrees | No BGP forwarding or route refusal accounting changes |
+| `docs/architecture/fleet-interface.md` | Design decisions | decision of 2026-11-25 | "The proposed alarm defaults apply together." | agrees | No fleet UI alarm defaults changes |
+| `docs/architecture/fleet-interface.md` | Design decisions | decision of 2026-11-25 | "End the old occurrence. Show a new alarm only if fresh samples qualify." | agrees | No fleet UI resource-high alarm changes |
+| `docs/architecture/fleet-interface.md` | Design decisions | decision of 2026-11-25 | "When a critical alarm becomes visible again after its cause clears, show its toast" | agrees | No fleet UI toast changes |
+| `docs/architecture/fleet-interface.md` | Design decisions | decision of 2026-11-25 | "Leave unstarted devices on their prior version" | agrees | No fleet staged-rollout changes |
+| `docs/architecture/fleet-interface.md` | Design decisions | decision of 2026-11-25 | "Add the device Alarms tab" | agrees | No fleet device Alarms tab changes |
+| `docs/architecture/storage-backends.md` | Design decisions | decision of 2026-12-01 | "Configuration restore uses the active saved filter records in an existing backup." | agrees | No configuration restore changes |
+| `docs/architecture/storage-backends.md` | Design decisions | decision of 2026-12-01 | "During a live configuration restore, stage the selected configuration with its filter inputs." | agrees | No live restore staging changes |
+| `docs/architecture/storage-backends.md` | Design decisions | decision of 2026-12-01 | "Keep the BGP graceful-restart marker beside the database" | agrees | No graceful-restart marker storage changes |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-11-29 | "Every Ze installer (the ISO, PXE and ONIE installers), run on a disk that already holds a finished Ze install, updates it" | agrees | No installer or partition behavior changes |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-11-28 | "The ext4 format of the persistent partition carries metadata checksums (`metadata_csum`)" | agrees | No persistent partition format changes |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-11-29 | "Every Ze installer (the ISO, PXE and ONIE installers) installs the A/B layout" | agrees | No installer partition layout changes |
+| `docs/architecture/appliance/on-device-installer.md` | Design decisions | decision of 2026-11-29 | "An installer never reformats the persistent partition without telling the operator first." | agrees | No installer reformat prompt changes |
+| `docs/architecture/third-party-credits.md` | Design decisions | decision of 2026-11-20 | "Credit what ships: Go's own library, the third-party Go modules linked into a shipped `ze`" | agrees | No third-party dependency or credits changes |
+| `docs/architecture/third-party-credits.md` | Design decisions | decision of 2026-11-20 | "Each credit carries name, version, licence, copyright holder and the why sentence" | agrees | No credits fields changes |
+| `docs/architecture/third-party-credits.md` | Design decisions | decision of 2026-11-20 | "The curated list stays `website/data/dependencies.json`, and the binary carries a generated copy" | agrees | No dependencies list changes |
+| `docs/architecture/third-party-credits.md` | Design decisions | decision of 2026-11-20 | "The appliance image's own contents are a spec of their own" | agrees | No appliance credits changes |
+| `docs/architecture/third-party-credits.md` | Design decisions | decision of 2026-11-20 | "The router's web interface gets no dedicated page; it reaches the daemon form of the command" | agrees | No web credits route added |
+| `docs/architecture/third-party-credits.md` | Design decisions | decision of 2026-11-20 | "The commands are spelled `ze thanks` and `ze thanks licence`" | agrees | No `ze thanks` command changes |
+| `docs/architecture/third-party-credits.md` | Design decisions | decision of 2026-11-20 | "The traffic-usage plugin is Ze's own code: it is not a third-party work" | agrees | No traffic-usage attribution changes |
+| `docs/architecture/third-party-credits.md` | Design decisions | decision of 2026-11-20 | "The root certificate data inside `golang.org/x/crypto/x509roots/fallback` is credited under that Go module only" | agrees | No root certificate credit changes |
+| `docs/architecture/third-party-credits.md` | Design decisions | decision of 2026-11-20 | "Where upstream does not state all of a licence, the credit states only what is known" | agrees | No licence note changes |
+| `docs/architecture/third-party-credits.md` | Design decisions | decision of 2026-11-20 | "What the licence is matters more than who holds the copyright" | agrees | No copyright display changes |
+| `docs/architecture/third-party-credits.md` | Design decisions | decision of 2026-11-20 | "`NOTICE` carries no per-work attribution" | agrees | No `NOTICE` changes |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-- A command's registration: `init()` of an internal owner, or a plugin's Stage 1 declaration.
+1. **Built-in command registration:** an owning command package calls `command.RegisterFailures([]string{path}, ...)` from `init()`.
+2. **Plugin command registration (compiled-in and external):** a plugin includes optional `Failures: []sdk.CommandFailureDecl{...}` on an entry in its `commandDecls()` slice (used for both `registry.Registration.Commands` on compiled-in plugins and `sdk.Registration.Commands` at Stage 1 on both compiled-in and external plugins).
 
 ### Transformation Path
-1. Designed in the design phase.
+1. **Validation:**
+   - In-tree built-ins: `command.RegisterFailures` validates via `command.ValidateCommandFailures` (bounds, required non-empty `Message` and `Fix`, optional non-whitespace-only `Why`, one-line control-character check, no duplicate entries) and stores into `failureRegistry` via `declarationRegistry.declare` (panicking with `BUG:` on invalid input or conflicting non-empty declarations).
+   - Plugins at Stage 1: `stage1Checks` runs `"command-failures"` -> `validateFailureDecls(input.Commands)` (same bounds and control-character checks, clamping strings with `clampDeclared`) before storage. Refusal fails the plugin's Stage 1 handshake cleanly without panicking.
+2. **Storage & Lifecycle:**
+   - Inside a running daemon: `onRegistration` (`internal/component/plugin/server/startup.go`) calls `registerPluginFailures(reg.Name, input.Commands)` -> `command.PluginFailuresFromDecls` -> `command.RegisterPluginFailures(owner, declared)`, storing normalized exact paths in `failureRegistry` via `declareFor`. On Stage 1 rollback, plugin stop, or plugin restart, `command.UnregisterPluginFailures(owner)` calls `failureRegistry.withdraw(owner)`.
+   - Without a running daemon (offline CLI, catalog generators, unit tests): `command.DeclaredForCommand(path)` merges exact-path `failureRegistry.get(path)` with compiled-in `pluginregistry.All()` `Registration.Commands` (same `declarationSite` precedence at equal path, no prefix inheritance).
+3. **Consumption:**
+   - Daemon per-command help (`show command help`, `system command help`, `plugin command help`): `pluginserver.BuildCommandHelp` reads `command.FailuresForCommand(cmd.Name)` and sets `"failures"` when non-empty.
+   - Offline CLI per-command help (`ze <verb> ... --help`): `cmd/ze/command_help_page.go` `commandHelpPage` reads `command.DeclaredForCommand(cmdPath).Failures` and sets `page.Failures`, rendered by `helpfmt.Page.WriteTo`.
+   - Live command catalog (`ze help command`, `--verbose`, `--json`, `show command catalog`): `internal/plugins/help/help_command.go` populates `commandEntry.Failures` from `command.DeclaredForCommand(path).Failures` for visible commands only.
+   - Generated Markdown Command Catalog (`./le cli catalog update/check`): `internal/le/cli/catalog` populates `Entry.Failures` for visible commands and collects hidden commands with non-empty declared failures via `CollectHiddenFailures()`, rendering `**Failures:**` tables in visible detail sections and (under Choice C-1 Option (a)) a dedicated `## Hidden commands` section at the end.
+   - Command inventory (`./le cli list`): `internal/le/cli/list` populates `Command.Failures` from `command.DeclaredForCommand(entry.Path).Failures` for every registered command (visible and hidden).
+   - Contract validator and website (`./le doc yang-contract`, `./le site`): decode `failures` on `publishedCommand` / `catalogCommand`, render declared failures on the CLI Reference, Command Equivalents Detail pages (HTML and Markdown mirrors), and `llms.txt`, and verify parity against `ze help command --json` and `clicatalog.Render` (including the hidden-commands section under Choice C-1 Option (a)).
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Engine ↔ Plugin | Stage 1 `CommandDecl` (optional field, designed later) | No |
+| Engine <-> External or internal plugin (Stage 1) | Optional `failures` array on `rpc.CommandDecl` in `ze-plugin-engine:declare-registration`, serialized over JSON-RPC (`MuxConn` / TLS connect-back) and in-process `DirectBridge`, and emitted in `ZE_PLUGIN_MODE=declare` query mode | Yes (read `pkg/plugin/rpc/types.go`, `pkg/plugin/sdk/sdk_types.go`, `internal/component/plugin/server/startup.go`) |
+| `internal/component/command` -> `internal/core/helpfmt` | `cmd/ze/command_help_page.go` converts `command.CommandFailure` to `helpfmt.FailureEntry` value slice; `internal/core/helpfmt` never imports upward | Yes (read `ai/doors/core.md`, `internal/core/helpfmt/helpfmt.go`, `cmd/ze/command_help_page.go`) |
+| Shipped `ze` <-> `internal/le` tooling | `internal/le/cli/catalog`, `internal/le/cli/list`, and `internal/le/doc/yangcontract` read `command.DeclaredForCommand` and `ze help command --json`; shipped `ze` never imports `internal/le` | Yes (read `ai/doors/le-tooling.md`, `internal/le/cli/catalog/catalog.go`, `internal/le/site/build.go`) |
 
 ### Changed-Wire Census
 
-**Search evidence:** owed in the design phase, when the field is named.
+**Search evidence:** `git grep -n "CommandDecl" -- '*.go'`, `git grep -n "address-fields\|column-orders" -- '*.go' '*.yang'`, and `git grep -n "BuildCommandHelp\|DeclaredForCommand" -- '*.go'` on 2026-12-03.
 
 | Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
-| [format] | [role] | [source site] | [search finding] | [change or preserve] |
+| Stage 1 `declare-registration` `commands[].failures` | Writer (SDK / plugins / YANG schema) | `pkg/plugin/rpc/types.go` `CommandDecl`, `CommandFailureDecl`; `pkg/plugin/sdk/sdk_types.go` `CommandFailureDecl`; `internal/core/ipc/yang/ze-plugin-engine.yang` `rpc declare-registration` `list command`; plugin `commandDecls()` functions | `CommandDecl` marshals optional fields with `omitempty`; all existing plugins omit `Failures`; `ze-plugin-engine.yang` models `list command` input fields | Preserve existing plugins (optional `omitempty`); extend `list command` with optional `list failures` (`message`, `why`, `fix`); new/updated plugins populate `Failures` |
+| Stage 1 `declare-registration` `commands[].failures` | Reader (daemon + conformance judge) | `internal/component/plugin/server/stage1_checks.go` `stage1Checks`, `startup.go` `validateFailureDecls`, `onRegistration`, `registerPluginFailures` | `stage1Checks` validates `input.Commands` before `onRegistration` writes registries | Extend with `command-failures` check and `registerPluginFailures` / `UnregisterPluginFailures` |
+| `show/system/plugin command help` JSON response | Writer (daemon) | `internal/component/plugin/server/system.go` `BuildCommandHelp`; `plugin_rpc.go` field constants | Builds `plugin.Map` from `command.*ForCommand`; omits keys when empty | Extend with `fieldFailures = "failures"` (`omitempty` behavior: key set only when non-empty) |
+| `show/system/plugin command help` JSON response | Reader (CLI, SSH, REST, gRPC, MCP `show_command_help`, external API clients) | `internal/component/command/render_records.go` `renderDocument`; `internal/component/mcp/tools_help.go` `show_command_help`; external JSON clients | Generic document renderers print all keys returned in the map; external clients ignore unknown additive keys | Preserve existing consumers (`failures` omitted when empty); surfaces automatically render `failures` when declared |
+| `ze help command --json` (`data/cli-commands.json`) | Writer (`ze`) | `internal/plugins/help/help_command.go` `commandEntry`, `collectCommands`, `appendPluginCommands` | Publishes visible command catalog JSON read by website and contract checks | Extend `commandEntry` with `Failures []command.CommandFailure` (`json:"failures,omitempty"`); hidden commands stay omitted |
+| `ze help command --json` (`data/cli-commands.json`) | Reader (`le` strict decoders) | `internal/le/cli/catalog/catalog.go` `Entry`; `internal/le/doc/yangcontract/command_surfaces.go` `publishedCommand`; `internal/le/site/catalog.go` `catalogCommand`; `internal/le/site/catalogfields_test.go` `catalogFieldRenderings` | `parseCommandCatalog` rejects unknown JSON fields; `TestEveryPublishedCatalogFieldReachesAReader` inspects `commandEntry` by AST and fails on unmapped fields | Change all four readers in the same work so every published field decodes and renders |
+| `./le cli list \| json` | Writer (`le`) | `internal/le/cli/list/report.go` `Command`; `commandlist.go` `Collect` | Publishes all registered commands (visible and hidden) from `command.DeclaredForCommand` | Extend `Command` with `Failures []command.CommandFailure` (`json:"failures,omitempty"`) |
+| `./le cli list \| json` | Reader (operator / developer scripts & CI tooling) | Shell/JSON consumers reading `./le cli list \| json` output | Additive optional `failures` key omitted when empty | Preserve existing consumers; readers inspecting `failures` see declared failures for visible and hidden commands |
 
 ### Integration Points
-- Designed in the design phase.
+- `internal/component/command`: `failureRegistry` + `Declared.Failures` + `ValidateCommandFailures` (the single source of truth for all readers).
+- `internal/component/plugin/server`: Stage 1 check `command-failures`, `onRegistration` registration + rollback, `releasePluginRegistrations` cleanup, and `BuildCommandHelp`.
+- `internal/core/helpfmt` and `cmd/ze`: offline `ze <verb> ... --help` rendering.
+- `internal/plugins/help`: `ze help command` (`--json` and `--verbose`).
+- `internal/le/cli/catalog`, `internal/le/cli/list`, `internal/le/doc/yangcontract`, `internal/le/site`: generated Markdown docs, command inventory, contract validation, and website pages.
+- `internal/component/plugin/all`: `TestEveryDeclaredFailureIsOneStage1Accepts` compiled-tree gate.
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | |
-| No unintended coupling (components stay isolated) | No | |
-| No duplicated functionality (extends existing, does not recreate) | No | |
-| Zero-copy preserved where applicable (refs, not copies) | No | |
-| Registration over hardcoding, outbound | No | |
-| Registration over hardcoding, inbound | No | |
+| No bypassed layers (data flows through the intended path) | Yes | Built-ins register via `command.RegisterFailures`; plugins declare via `CommandDecl.Failures` validated by `stage1Checks` and written into `failureRegistry` via `RegisterPluginFailures`; every help and doc surface reads `FailuresForCommand` or `DeclaredForCommand` |
+| No unintended coupling (components stay isolated) | Yes | `internal/core/helpfmt` takes its own value type and does not import `internal/component/command`; `cmd/ze` never imports `internal/le`; `command` holds no plugin-specific names |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Extends `declarationRegistry[T]` (`column_order.go`), `DeclaredForCommand` (`declared.go`), `CommandDecl` (`pkg/plugin/rpc`), `stage1Checks` (`stage1_checks.go`), `BuildCommandHelp` (`system.go`), `commandHelpPage`, `clicatalog`, and `site` |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | Not on any packet/UPDATE hot path; registration happens once at `init()` or Stage 1, and reads return defensive slices to prevent registry mutation |
+| Registration over hardcoding, outbound | Yes | Every help surface, catalog, and website renderer iterates the command's declared `Failures` slice from the registry; no hardcoded command or failure list exists anywhere |
+| Registration over hardcoding, inbound | Yes | Plugins and built-in command owners register their own failures; no central switch or table enumerates commands that have failure declarations |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | No failure declaration exists on any reader today | `pkg/plugin/rpc/types.go` `CommandDecl`; `docs/architecture/api/commands.md`, "Per-command declarations" | The design extends that mechanism instead | Grep in the design phase | unvalidated |
+| A-1 | No failure declaration exists on any reader today | `pkg/plugin/rpc/types.go` `CommandDecl`; `docs/architecture/api/commands.md`, "Per-command declarations" | The design extends that mechanism instead | `git grep -ni "failure"` across `internal/component/command/`, `internal/plugins/help/`, `internal/le/cli/catalog/`, `pkg/plugin/rpc/types.go` on 2026-12-03 confirmed zero existing failure-declaration fields or registries | confirmed |
+| A-2 | `internal/le/plugin/declarations` and `internal/component/plugin/registry/registration_clone.go` handle an added field on `rpc.CommandDecl` without edits | `plugindeclarations.go` `entryFields` iterates all `KeyValueExpr` on `CommandDecl`; `registration_clone.go` `deepCopyInto` clones structs/slices by reflection | Both packages would need explicit field handling | Read both files on 2026-12-03; unit tests confirm both handle `CommandDecl.Failures` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | The declaration is held by one reader only, so help and the daemon differ | `./le cli catalog check` or `./le plugin declarations check` disagree | One declaration, every reader derived from it |
+| R-1 | The declaration is held by one reader only, so help, the daemon, and generated docs disagree | `./le cli catalog check`, `./le plugin declarations check`, or `compareWikiCatalogProducer` fails | One `failureRegistry` + `DeclaredForCommand` reader; `commandDecls()` shared by `registry.Registration` and `sdk.Registration`, checked by `./le plugin declarations check` and `TestEveryDeclaredFailureIsOneStage1Accepts` |
+| R-2 | Prefix inheritance leaks a parent command's declared failures onto a child command whose handler never produces them | Child command help or AC-12's bidirectional failure test reports parent failures on a subcommand | `failureRegistry` reads via exact-path `commandRegistry[T].get`, never prefix `lookup`, and `DeclaredForCommand` matches exact normalized command paths only |
+| R-3 | Untrusted external plugin sends unbounded or control-character-bearing failure strings (ANSI escape injection, broken Markdown tables, oversized daemon memory) | Stage 1 acceptance of malformed `CommandDecl.Failures` | Shared `ValidateCommandFailures` enforces max 64 failures per command, max 512 bytes per field, required non-empty `Message` and `Fix`, one-line control-character ban (`0x20..0x7e` / non-DEL), and `clampDeclared` on refusal logs, registered as isolated Stage 1 check `command-failures` |
+| R-4 | A stopped, failed, or restarted plugin leaves stale failure declarations in `failureRegistry` and blocks its own restart with a conflict | Plugin restart fails Stage 1 on `RegisterPluginFailures` conflict | `onRegistration` unwinds `UnregisterPluginFailures` on every later Stage 1 failure, and `releasePluginRegistrations` calls `UnregisterPluginFailures` beside `UnregisterPluginShapes` |
+| R-5 | Adding `failures` to `ze help command --json` breaks strict catalog decoders or `TestEveryPublishedCatalogFieldReachesAReader` | `internal/le/doc/yangcontract` or `internal/le/site` tests fail on unknown JSON field or unmapped AST field | Update `publishedCommand` (`yangcontract`), `Entry` (`clicatalog`), `catalogCommand` and `catalogFieldRenderings` (`site`) in the same work |
+| R-6 | Rendering hidden commands' declared failures (AC-2) accidentally leaks hidden commands into operator listings (`ze help command`, completion, MCP, vendor equivalents) | `TestCommandCatalogOmitsSchemaHiddenPaths`, `TestCollectOmitsHiddenSchemaCommands`, or `TestEveryCommandOnEverySurface` goes red | Keep `ze help command`, `VisibleCommandEntries`, `buildCommandMeta`, and `clicatalog.Collect` strictly visible-only; collect hidden commands with declared failures through a separate `CollectHiddenFailures()` path rendered in its own section (Option (a)) |
 
 ## Blast Radius
 
 | Question | Answer |
 |----------|--------|
-| What breaks if this is wrong? | Help and generated docs of a command that declares failures; nothing for a command that declares none |
-| How is it reverted? | Single commit revert |
-| Who else touches this path? | `plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md` (first consumer) |
+| What breaks if this is wrong? | Help output, Stage 1 plugin registration for plugins declaring `Failures`, and generated command catalogs/website pages; commands that declare no failures remain unaffected |
+| How is it reverted? | Single commit revert (no persisted state, no config syntax change, optional additive wire field) |
+| Who else touches this path? | `plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md` (AC-12, first consumer; depends on this spec) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
-| Entry Point | → | Feature Code | Test |
+| Entry Point | -> | Feature Code | Test |
 |-------------|---|--------------|------|
-| A command registers a failure declaration | → | help catalog and docs generator | [test name, design phase] |
+| Built-in `command.RegisterFailures` and plugin Stage 1 `CommandDecl.Failures` (`onRegistration`) | -> | `failureRegistry` -> `pluginserver.BuildCommandHelp` (`show command help`) | `TestCommandHelpIncludesDeclaredFailures` (`internal/component/plugin/server/startup_test.go`) |
+| `CommandDecl.Failures` on compiled-in plugin / built-in `RegisterFailures` | -> | `command.DeclaredForCommand` -> `cmd/ze/commandHelpPage` (`ze <verb> ... --help`) and `ze help command` (`--json` / `--verbose`) | `TestCommandHelpPageRendersDeclaredFailures` (`cmd/ze/command_help_page_test.go`), `TestHelpCommandIncludesDeclaredFailures` (`internal/plugins/help/help_command_test.go`) |
+| Visible and hidden commands with `CommandDecl.Failures` | -> | `clicatalog.Collect` / `CollectHiddenFailures` -> `clicatalog.Render`, `docyangcontract`, and `site` | `TestRenderIncludesDeclaredFailuresAndHiddenSection` (`internal/le/cli/catalog/render_test.go`), `TestEveryPublishedCatalogFieldReachesAReader` (`internal/le/site/catalogfields_test.go`) |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | A command declares a failure, internal or through a plugin's Stage 1 declaration; a second command declares none | The declared failure shows in the command's help and in its generated docs, with what the operator sees and the command that fixes it. The command with no declaration behaves, answers and documents as today | A command with no declaration has no failure section and no gate refuses it: the declaration is optional by Thomas's rule, and commands gain theirs progressively |
-| AC-2 | A hidden command (`Hidden: true`) declares a failure, as the first consumer's `refresh-selected`, `refeed-local` and `replay-routes` do | The declared failure, with what the operator sees and the command that fixes it, is rendered in the generated documentation, read from the one declaration. Where it is rendered (the command's own generated page, a section for hidden commands, or the documentation of the plugin that owns it) is an open point of this spec's design phase | The operator's help listing keeps hiding the command, as `Hidden` does today: AC-2 is about the generated documentation, not about the help a hidden command is left out of |
+| AC-1 | A visible command declares one or more failures (built-in via `command.RegisterFailures`, or plugin via `CommandDecl.Failures` over compiled-in `Registration.Commands` and Stage 1); a second visible command declares none | The declared failures (each with `message`, optional `why`, and `fix`) are readable from the command registry (`command.FailuresForCommand` when live and `command.DeclaredForCommand` offline), shown in daemon help (`show command help`, `system command help`, `plugin command help`), in CLI help (`ze <verb> ... --help`, `ze help command --verbose` and `--json`), in `./le cli list`, in the generated Markdown Command Catalog (`./le cli catalog`), and on the website CLI Reference and Command Equivalents Detail pages (`./le site`). The command with no declaration behaves, answers, helps, and documents byte-for-byte as today, and no gate refuses it | A command with no declaration has no failure key or section and no gate refuses it: the declaration is optional by Thomas's rule, and commands gain theirs progressively |
+| AC-2 | A hidden command (`Hidden: true` or schema-hidden) declares one or more failures, as the first consumer's `request bgp rib refresh-selected`, `request bgp rib refeed-local`, and `request bgp adj-rib-in replay-routes` do; a second hidden command declares none | Each declared failure (operator text, optional why, and fix) is readable from the command registry (`command.DeclaredForCommand` and live `command.FailuresForCommand`) and rendered in the generated documentation at the placement Thomas chooses in C-1 (recommended: a dedicated `## Hidden commands` section at the end of the generated Command Catalog and website CLI Reference, omitted when no hidden command declares failures). A hidden command with no failure declaration is not listed there | The operator's help listings (`ze help command`, completion, `VisibleCommandEntries`, MCP `tools/list`, REST/gRPC lists, vendor command equivalents) keep hiding every hidden command, as `Hidden` does today |
+| AC-3 | A parent command declares failures and a child command declares none | `command.FailuresForCommand(child)` and `command.DeclaredForCommand(child).Failures` both return empty (`nil`): failure declarations match exact normalized command paths and never inherit from an ancestor | None |
+| AC-4 | A plugin sends an invalid `CommandDecl.Failures` at Stage 1 (empty `message`, empty `fix`, whitespace-only `why`, control character in any field, byte length over 512, more than 64 entries, duplicate entry, or failures on an empty command path), or restarts after registering failures | The isolated Stage 1 check `command-failures` (enforced by both the daemon and `JudgeDeclaration` / `./le plugin conformance check`) refuses the invalid declaration before storage with a clamped error naming the command and defect, rolling back earlier Stage 1 writes; on plugin stop or restart, `UnregisterPluginFailures` removes the plugin's declarations so its replacement registers cleanly without conflict | None |
 
 ## End-to-End User Stories
 
 | # | User does | Path through system | Test proving it works |
 |---|-----------|--------------------|-----------------------|
-| 1 | Reads the help of a command that declares its failures | registration → help catalog → help output | [test name, design phase] |
+| 1 | Runs `ze show command help name "<cmd>"` against a running daemon whose plugin declared failures at Stage 1 | plugin Stage 1 `CommandDecl.Failures` -> `stage1Checks` (`command-failures`) -> `registerPluginFailures` -> `failureRegistry` -> `BuildCommandHelp` -> CLI / JSON answer | `TestCommandHelpIncludesDeclaredFailures` (`internal/component/plugin/server/startup_test.go`) and `test/plugin/command-failure-declarations.ci` |
+| 2 | Runs `ze <verb> ... --help` or `ze help command --verbose` / `--json` offline for a command that declares failures | `RegisterFailures` or `Registration.Commands` -> `command.DeclaredForCommand` -> `commandHelpPage` (`helpfmt.Page`) / `help_command.go` -> terminal output | `TestCommandHelpPageRendersDeclaredFailures` (`cmd/ze/command_help_page_test.go`), `TestHelpCommandIncludesDeclaredFailures` (`internal/plugins/help/help_command_test.go`) |
+| 3 | Runs `./le cli catalog update file <path>` or `./le site build` when visible and hidden commands declare failures | `Registration.Commands` / `failureRegistry` -> `command.DeclaredForCommand` -> `clicatalog.Collect` + `CollectHiddenFailures` -> `clicatalog.Render` / `site` renderers -> generated docs | `TestRenderIncludesDeclaredFailuresAndHiddenSection` (`internal/le/cli/catalog/render_test.go`), `TestEveryPublishedCatalogFieldReachesAReader` (`internal/le/site/catalogfields_test.go`) |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| [design phase] | AC-1, AC-2 | |
+| `TestCommandDeclFailuresRoundTripAndOmitEmpty` (`pkg/plugin/rpc/types_test.go`) | AC-1 wire JSON keys (`failures`, `message`, `why`, `fix`), `omitempty` on absent `Failures` and `Why` | Planned |
+| `TestFailureRegistryExactPathNoInheritance` (`internal/component/command/failure_test.go`) | AC-1, AC-3 exact-path `RegisterFailures` / `FailuresForCommand`, child does not inherit parent, panic on conflicting non-empty in-tree declarations, idempotent on equal | Planned |
+| `TestPluginFailuresRegisterWithdrawAndRollback` (`internal/component/command/failure_test.go`) | AC-1, AC-4 `PluginFailuresFromDecls`, `RegisterPluginFailures` conflict error + atomic rollback, `UnregisterPluginFailures` restores prior state | Planned |
+| `TestDeclaredForCommandMergesFailuresWithoutInheritance` (`internal/component/command/declared_test.go`) | AC-1, AC-2, AC-3 offline `DeclaredForCommand` merges in-tree `failureRegistry` and compiled-in `Registration.Commands` (visible and hidden) with exact-path matching | Planned |
+| `TestValidateFailureDeclsBoundsAndControlChars` (`internal/component/plugin/server/startup_test.go`) | AC-4 Stage 1 check `command-failures` in `stage1Checks` and `JudgeDeclaration`: empty message/fix, whitespace-only why, control chars (`\n`, `\r`, `\t`, `0x1b`, `0x7f`), >512 bytes, >64 entries, duplicate entry, empty command name | Planned |
+| `TestCommandHelpIncludesDeclaredFailures` (`internal/component/plugin/server/startup_test.go`) | AC-1, AC-2, AC-4 end-to-end Stage 1 -> `BuildCommandHelp` includes `"failures"`, omits key for undeclared command, removes on `releasePluginRegistrations`, and re-registers cleanly on restart | Planned |
+| `TestEveryDeclaredFailureIsOneStage1Accepts` (`internal/component/plugin/all/all_test.go`) | AC-4 every compiled-in plugin's `Registration.Commands` passes Stage 1 failure validation | Planned |
+| `TestHelpFmtRendersFailuresSection` (`internal/core/helpfmt/helpfmt_test.go`) | AC-1 `helpfmt.Page.WriteTo` renders `Failures:` (with and without `Why`, wrapped at `Width`, with and without color) and omits section when empty | Planned |
+| `TestCommandHelpPageRendersDeclaredFailures` (`cmd/ze/command_help_page_test.go`) | AC-1 `commandHelpPage` populates `Page.Failures` from `command.DeclaredForCommand` and omits for undeclared commands | Planned |
+| `TestHelpCommandIncludesDeclaredFailures` (`internal/plugins/help/help_command_test.go`) | AC-1, AC-2 `ze help command --json` and `--verbose` include declared failures for visible commands, omit key when empty, and continue hiding `Hidden: true` commands | Planned |
+| `TestRenderIncludesDeclaredFailuresAndHiddenSection` (`internal/le/cli/catalog/render_test.go`) | AC-1, AC-2 `clicatalog.Render` emits `**Failures:**` table for visible commands, omits for undeclared, emits `## Hidden commands` section only when hidden commands declare failures, and keeps hidden commands out of verb tables and operator count | Planned |
+| `TestCommandListIncludesDeclaredFailures` (`internal/le/cli/list/commandlist_test.go`) | AC-1, AC-2 `./le cli list` carries `failures` (`omitempty`) on visible and hidden commands | Planned |
+| `TestCommandSurfacesValidateDeclaredFailures` (`internal/le/doc/yangcontract/command_surfaces_test.go`) | AC-1, AC-2 strict catalog decode, wiki parity (`compareWikiCatalogProducer`), and rendered surface verification for failures and hidden-command section | Planned |
+| `TestEveryPublishedCatalogFieldReachesAReader` (`internal/le/site/catalogfields_test.go`) | AC-1, AC-2 website CLI Reference, Command Equivalents Detail (HTML + Markdown mirrors), and `llms.txt` render `failures.message`, `failures.why`, `failures.fix` | Planned |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
 |-------|-------|------------|---------------|---------------|
-| [design phase] | | | | |
+| `len(CommandDecl.Failures)` | `0..64` | `64` | N/A (slice len >= 0; 0 is valid optional absence) | `65` |
+| `len(CommandFailureDecl.Message)` (bytes) | `1..512` | `512` | `0` (or whitespace-only) | `513` |
+| `len(CommandFailureDecl.Why)` (bytes) | `0..512` | `512` (and `0` when omitted) | whitespace-only non-empty string | `513` |
+| `len(CommandFailureDecl.Fix)` (bytes) | `1..512` | `512` | `0` (or whitespace-only) | `513` |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| [design phase] | `test/.../*.ci` | An operator reads a declared failure in help | |
+| `command-failure-declarations` | `test/plugin/command-failure-declarations.ci` | Starts a daemon with a plugin declaring command failures (both visible and hidden commands, plus an undeclared command) over real Stage 1; verifies `ze show command help name "<cmd>" \| json` returns the declared `message`, `why`, and `fix` for declared commands, omits `failures` for undeclared commands, and keeps hidden commands out of `ze show command list` while answering `show command help` by exact name | Planned |
 
 ## Subsystems changed
-- `internal/component/command` - the optional per-command failure declaration in the command registry, read by help and the catalog
-- `pkg/plugin/rpc` - an optional failure field on `CommandDecl`, so an external plugin declares its failures too
+- `pkg/plugin/rpc` - adds `CommandFailureDecl` and optional `Failures` (`json:"failures,omitempty"`) on `CommandDecl`
+- `pkg/plugin/sdk` - re-exports `CommandFailureDecl` as a type alias beside `CommandDecl`
+- `internal/core/ipc/yang` - models optional `list failures` (`message`, `why`, `fix`) under `declare-registration` `list command` in `ze-plugin-engine.yang`
+- `internal/component/command` - adds exact-path `failureRegistry` on `declarationRegistry[[]CommandFailure]`, shared validation, `RegisterFailures`, `FailuresForCommand`, `PluginFailuresFromDecls`, `RegisterPluginFailures`, `UnregisterPluginFailures`, and `Declared.Failures` in `DeclaredForCommand`
+- `internal/component/plugin/server` - adds isolated Stage 1 check `command-failures`, wires `registerPluginFailures` and rollback/cleanup `UnregisterPluginFailures`, and adds `"failures"` to `BuildCommandHelp`
+- `internal/component/plugin/all` - adds compiled-tree validation test ensuring every compiled-in plugin's declared command failures pass Stage 1 validation
+- `internal/core/helpfmt` - adds optional `Failures` rendering block on `helpfmt.Page`
+- `cmd/ze` - populates `page.Failures` in `commandHelpPage` from `command.DeclaredForCommand`
+- `internal/plugins/help` - carries `failures` on `ze help command` (`--json` and `--verbose`) from `command.DeclaredForCommand` for visible commands while keeping hidden commands hidden
+- `internal/le/cli/catalog` - carries `failures` on catalog entries, adds `CollectHiddenFailures()`, and renders visible failure tables plus (under C-1 Option (a)) the `## Hidden commands` section
+- `internal/le/cli/list` - carries `failures` (`omitempty`) on `./le cli list` command rows
+- `internal/le/doc/yangcontract` - decodes and validates `failures` and the hidden-command failures section across wiki and website command contract checks
+- `internal/le/site` - decodes and renders `failures` on CLI Reference, Command Equivalents Detail (HTML and Markdown mirrors), `llms.txt`, and `catalogfields_test.go`, plus hidden-command failures per C-1
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | | design phase |
-| YANG validation constraints | | design phase |
-| YANG custom validators | | design phase |
-| CLI commands/flags | | design phase |
-| CLI grammar (keyword before value) | | design phase |
-| Editor autocomplete | | design phase |
-| Functional test for new RPC/API | | design phase |
-| Pipe completeness | | design phase |
-| Env var registration | | design phase |
-| Doctor check for runtime dependencies | | design phase |
-| Doctor code per problem class | | design phase |
-| Prometheus counters/metrics | | design phase |
-| BGP family surface (new SAFI / capability / attribute) | | design phase |
+| YANG schema (new RPCs/config) | Yes | `internal/core/ipc/yang/ze-plugin-engine.yang`: optional `list failures` on Stage 1 `declare-registration` `list command` (no operator config YANG change) |
+| YANG validation constraints | No | Stage 1 validation runs in `command.ValidateCommandFailures` and `stage1Checks` (`command-failures`), matching `short-help`, `description`, `shape`, `columns`, and `address-fields` |
+| YANG custom validators | No | No config YANG leaf added |
+| CLI commands/flags | No | No new CLI command, verb, or flag added; extends existing help output (`show command help`, `ze <verb> ... --help`, `ze help command`) |
+| CLI grammar (keyword before value) | No | No command path or argument grammar changes |
+| Editor autocomplete | No | Completion candidates read `ShortHelp` only; failure declarations never enter completion |
+| Functional test for new RPC/API | Yes | `test/plugin/command-failure-declarations.ci` exercises Stage 1 declaration through `show command help` on a live daemon |
+| Pipe completeness | No | `BuildCommandHelp` already returns `plugin.Map` routed through `ApplyPipes` |
+| Env var registration | No | No new environment variable |
+| Doctor check for runtime dependencies | No | No runtime host dependency |
+| Doctor code per problem class | No | Stage 1 refusal logs under existing `diagnostic.CodeDoctorPluginStopped` via `stage1Checks` |
+| Prometheus counters/metrics | No | Pure registration/help metadata |
+| BGP family surface (new SAFI / capability / attribute) | No | Protocol-agnostic command infrastructure |
 
 ### Documentation Update Checklist (BLOCKING)
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
-| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | | design phase |
-| 3 | CLI command added/changed? | | design phase |
-| 4 | API/RPC added/changed? | | `docs/architecture/api/commands.md` |
-| 8 | Plugin SDK/protocol changed? | | `ai/rules/plugins.md`, `docs/architecture/api/process-protocol.md` |
-| 16 | Any changed source file referenced by existing doc source anchors? | | DERIVED: `./le spec citation anchors spec plan/release/fixes/spec-command-failure-declarations.md` |
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | No | Infrastructure for progressive command failure documentation; no new maturity-declared feature |
+| 3 | CLI command added/changed? | No | No CLI command path or grammar changes |
+| 4 | API/RPC added/changed? | Yes | `docs/architecture/api/commands.md` ("Per-command declarations: what a command says about itself" — add sixth registry `RegisterFailures`, exact-path lookup rule, and `"failures"` key on `show command help` and `ze help command --json`) |
+| 8 | Plugin SDK/protocol changed? | Yes | `docs/architecture/api/process-protocol.md` (Stage 1 `commands[].failures` wire schema and validation bounds), `docs/plugin-development/protocol.md` (`CommandDecl` table row for `failures`), and `ai/rules/plugins.md` (mention `validateFailureDecls` beside `validateHelpDecls` for Stage 1 declared text bounds) |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | DERIVED: `./le spec citation anchors spec plan/release/fixes/spec-command-failure-declarations.md` — check and update anchors in the touched doc pages during implementation and run `./le doc check all` |
 
 ## Design presentation
 
 ### What changes
 
-[design phase]
+Every command in Ze — built-in or plugin, internal or external, visible or
+hidden — can optionally declare the ways it can fail, in one place: its own
+registration (`command.RegisterFailures` for built-ins, or
+`CommandDecl.Failures` for plugins, sent at Stage 1 and mirrored in
+`Registration.Commands`). Each declared failure carries three strings:
+`message` (what the operator sees, required), `why` (why it happens or matters,
+optional — see Choice C-2), and `fix` (the exact command or corrective action
+that fixes it, required, without a leading `fix: ` prefix).
+
+The command package holds these declarations in a sixth per-command registry
+(`failureRegistry`, built on the existing `declarationRegistry[T]` in
+`column_order.go`) with **exact-path lookup** (`get`, never longest-prefix
+inheritance), so a subcommand never inherits failures from its parent. Stage 1
+validates plugin-supplied failure strings before storing them (max 64 entries
+per command, max 512 bytes per field, no control characters, no duplicates,
+non-empty `message` and `fix`) through the same `stage1Checks` table that
+drives `./le plugin conformance check`, and unwinds them cleanly on rollback,
+stop, or restart.
+
+All help and documentation surfaces derive from that single declaration:
+- Daemon per-command help (`show command help`, `system command help`, `plugin command help`) emits `"failures"` when non-empty.
+- Offline CLI help (`ze <verb> ... --help`) renders a `Failures:` block when non-empty.
+- `ze help command` (`--json` and `--verbose`) carries `failures` for visible commands while continuing to hide `Hidden: true` commands.
+- `./le cli catalog`, `./le cli list`, `./le doc yang-contract`, and `./le site` render declared failures for visible commands, and render hidden commands' declared failures at the placement Thomas selects in Choice C-1 (recommended: a dedicated `## Hidden commands` section at the end of the generated Command Catalog and website CLI Reference, listing only hidden commands that declare failures).
+- Commands with no failure declaration are never refused and render identically to today.
 
 ### Before and after
 
-[design phase]
+**1. Visible command declaring failures (`clear bgp rib out-excluding-owner`, from AC-12 of `spec-rfc2545-readvertise-on-condition-flip.md`)**
+
+Before — `ze clear bgp rib out-excluding-owner --help` shows only summary,
+description, and usage:
+
+> ze clear bgp rib out-excluding-owner - Resend Adj-RIB-Out excluding one owner
+>
+> Usage:
+>   ze clear bgp rib out-excluding-owner owner <owner> [family <afi/safi>]
+
+After — `ze clear bgp rib out-excluding-owner --help` appends a `Failures:`
+section derived directly from the command's registration:
+
+> ze clear bgp rib out-excluding-owner - Resend Adj-RIB-Out excluding one owner
+>
+> Usage:
+>   ze clear bgp rib out-excluding-owner owner <owner> [family <afi/safi>]
+>
+> Failures:
+>   an ordinary destination has no deciding refresh worker
+>     fix: ze show bgp rib status
+>   selected output dispatcher failed fatally
+>     The dispatcher stopped deciding output for every destination, so no refresh can settle.
+>     fix: ze request plugin restart bgp-rib
+
+**2. Visible command declaring no failures (for example `show version`)**
+
+Before and after are byte-for-byte identical: no `Failures:` section in CLI
+help, no `"failures"` key in `show command help` or `ze help command --json`,
+no `**Failures:**` table in generated docs, and no gate refusal.
+
+**3. Generated Markdown Command Catalog (`./le cli catalog`)**
+
+Before — `### \`clear bgp rib out-excluding-owner\`` lists description, mode,
+wire method, answer shape, arguments, and pipes; hidden commands such as
+`request bgp rib refresh-selected` appear nowhere in generated docs.
+
+After (under Choice C-1 Option (a)):
+- Inside `### \`clear bgp rib out-excluding-owner\``, a `**Failures:**` table
+  appears with columns `Error`, `Why`, and `Fix`, populated from the command's
+  declaration.
+- At the end of the generated catalog (only when at least one hidden command
+  declares failures), a `## Hidden commands` section lists
+  `request bgp rib refresh-selected`, `request bgp rib refeed-local`, and
+  `request bgp adj-rib-in replay-routes` with their owning plugin and their
+  `**Failures:**` tables, without adding them to the operator verb tables,
+  operator command total, `ze help command`, completion, or vendor equivalents.
 
 ### Alternatives set aside
 
 | Alternative | Why set aside |
 |-------------|---------------|
-| A gate that refuses a command with no failure declaration | Thomas's rule: the declaration is optional, and commands gain theirs as work reaches them |
-| A sweep that declares the failures of every command now | Thomas's rule: backfill is progressive |
+| A gate that refuses a command with no failure declaration | Thomas's rule (2026-11-30): the declaration is optional, and commands gain theirs progressively as work reaches them |
+| A sweep that declares the failures of every command now | Thomas's rule (2026-11-30): backfill is progressive |
+| Longest-prefix inheritance on `failureRegistry` (matching `shapeRegistry` / `columnRegistry`) | A command's failure modes belong to that command's own handler; inheriting `show bgp rib`'s failures onto `show bgp rib status` would lie to operators and break bidirectional handler-to-declaration tests (AC-12) |
+| Duplicating declared failures into MCP `tools/list` descriptions | `tools/list` loads into every MCP session's context; MCP already exposes `show_command_help`, which serves `"failures"` alongside `answer-shape`, `column-orders`, `address-fields`, and `pipe-operations` |
+| Adding a new `--hidden-failures` CLI flag on `ze help command` | Unnecessary CLI surface: `./le cli catalog` and `./le cli list` already link `plugin/all` and read `command.DeclaredForCommand` in-process, and the website can consume the same hidden-failures data without adding a new flag to `ze` |
 
 ### Documents departed from
 
-[design phase]
+None. Every derived door, section, and design decision row agrees.
 
 ### Choices for Thomas
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | [design phase] | | |
+| C-1 | Where should a **hidden command's** declared failures (AC-2, e.g. `request bgp rib refresh-selected`, `request bgp rib refeed-local`, `request bgp adj-rib-in replay-routes`) be rendered in generated documentation? Operator listings (`ze help command`, tab completion, MCP, vendor equivalents) continue hiding them in all options. | **(a) Dedicated `Hidden commands` section at the end of the generated Command Catalog (Recommended):** `./le cli catalog` Markdown and the website CLI Reference append a `Hidden commands` section only when at least one hidden command declares failures, listing only hidden commands with failures (owner plugin/builtin, short help, and failures table), outside the operator verb tables and command count. One place to search every command's documented failures, works for built-in and plugin hidden commands alike. **(b) Owning plugin's generated page only:** render hidden-command failures on the plugin detail page (`internal/le/site/plugindetail.go`) instead of the Command Catalog. Requires extending the currently AST-only plugin registry generator to read runtime `commandDecls()`, leaves hidden built-in commands with no home, and omits hidden commands from the wiki Command Catalog (`./le cli catalog`). **(c) One generated page per hidden command with declared failures:** a new internal-commands page family outside vendor equivalents. Adds a new URL namespace and index generator for a small set of internal commands. | Pending Thomas |
+| C-2 | Should each declared failure carry an optional `why` field beside required `message` and `fix`? | **(a) Three fields: required `message`, optional `why` (`omitempty`), required `fix` (Recommended):** matches `opererr.Error` (Problem / Why / Fix) and lets rich runtime failures like AC-12's fatal dispatcher failure declare their `why` separately while simple argument refusals write only `message` and `fix`. **(b) Two fields only: required `message` and required `fix`:** simpler wire type, but forces handlers with a three-part `opererr.Error` to either flatten `why` into `message` or omit it from the declaration. | Pending Thomas |
 
 ## Implementation Steps
 
-1. **Phase: Wiring (MANDATORY FIRST)** -- designed in the design phase.
+1. **Phase: Wiring (MANDATORY FIRST)**
+   - Add `CommandFailureDecl` and optional `Failures` (`json:"failures,omitempty"`) to `pkg/plugin/rpc` (`CommandDecl`), re-export `CommandFailureDecl` in `pkg/plugin/sdk`, and add `list failures` to `internal/core/ipc/yang/ze-plugin-engine.yang`.
+   - Add `CommandFailure`, bounds constants (`MaxFailuresPerCommand`, `MaxFailureMessageBytes`, `MaxFailureWhyBytes`, `MaxFailureFixBytes`), `ValidateCommandFailures`, `failureRegistry` (on `declarationRegistry[[]CommandFailure]` with exact-path `get`), `RegisterFailures`, `FailuresForCommand`, `PluginFailuresFromDecls`, `RegisterPluginFailures`, `UnregisterPluginFailures`, and `Declared.Failures` in `internal/component/command`.
+   - Wire Stage 1 validation (`command-failures` in `stage1Checks`, `validateFailureDecls`), `registerPluginFailures` + rollback in `startup.go`, `UnregisterPluginFailures` in `restart.go`, `"failures"` in `BuildCommandHelp` (`system.go`, `plugin_rpc.go`), and `TestEveryDeclaredFailureIsOneStage1Accepts` in `internal/component/plugin/all`.
+2. **Phase: Help & Catalog Surfaces**
+   - Add optional `Failures` rendering on `internal/core/helpfmt` (`Page.WriteTo`) and wire `cmd/ze/command_help_page.go` (`commandHelpPage`) to read `command.DeclaredForCommand`.
+   - Extend `internal/plugins/help` (`help_command.go`) to carry `failures` (`omitempty`) on `ze help command --json` and render `failures:` in `--verbose` while keeping hidden commands omitted.
+   - Extend `internal/le/cli/catalog` (`Collect`, `CollectHiddenFailures`, `Render`, `Check`, `Update`) and `internal/le/cli/list` (`Command`, `Collect`) according to Thomas's C-1 decision.
+3. **Phase: Contract Checks, Website, Functional Test & Docs**
+   - Extend `internal/le/doc/yangcontract` (`publishedCommand`, `command_render.go`, `command_surfaces.go`) and `internal/le/site` (`catalog.go`, `commands.go`, `equivalentdetail.go`, `derived.go`, `catalogfields_test.go`, `build.go`) so every published catalog field reaches readers on HTML, Markdown mirrors, and `llms.txt`, and hidden-command failures render per C-1.
+   - Add functional test `test/plugin/command-failure-declarations.ci` proving Stage 1 declaration through live `show command help`.
+   - Update `docs/architecture/api/commands.md`, `docs/architecture/api/process-protocol.md`, `docs/plugin-development/protocol.md`, and `ai/rules/plugins.md`, checking all source anchors with `./le doc check all`.
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | Every AC-N has an implementation at file:line |
-| Rule: optional declaration | No gate, check or catalog refuses a command that declares no failure |
-| Rule: one declaration | Help and the generated docs read the one declaration; neither holds a second copy |
+| Completeness | Every AC-1 through AC-4 has an implementation and passing tests |
+| Rule: optional declaration | No gate, check, or catalog refuses a command that declares no failure; undeclared command outputs stay unchanged |
+| Rule: one declaration | Help, daemon, catalog, and website all read the one declaration; none holds a second copy |
+| Rule: exact-path lookup | Child commands never inherit a parent's declared failures |
+| Rule: Stage 1 safety | Unbounded or control-character failure strings from a plugin are refused at Stage 1 before storage, and cleanup runs on rollback, stop, and restart |
 
 ### Deliverables Checklist
 | Deliverable | Verification method |
 |-------------|---------------------|
-| [design phase] | |
+| Wire contract & SDK type (`pkg/plugin/rpc`, `pkg/plugin/sdk`, `internal/core/ipc/yang`) | `TestCommandDeclFailuresRoundTripAndOmitEmpty` and IPC YANG parse tests |
+| Command failure registry & offline join (`internal/component/command`) | `TestFailureRegistryExactPathNoInheritance`, `TestPluginFailuresRegisterWithdrawAndRollback`, `TestDeclaredForCommandMergesFailuresWithoutInheritance` |
+| Stage 1 validation, lifecycle, and daemon help (`internal/component/plugin/server`, `internal/component/plugin/all`) | `TestValidateFailureDeclsBoundsAndControlChars`, `TestCommandHelpIncludesDeclaredFailures`, `TestEveryDeclaredFailureIsOneStage1Accepts`, `test/plugin/command-failure-declarations.ci` |
+| Offline CLI help & catalog (`internal/core/helpfmt`, `cmd/ze`, `internal/plugins/help`) | `TestHelpFmtRendersFailuresSection`, `TestCommandHelpPageRendersDeclaredFailures`, `TestHelpCommandIncludesDeclaredFailures` |
+| Generated docs, inventory, contract check & website (`internal/le/cli/catalog`, `internal/le/cli/list`, `internal/le/doc/yangcontract`, `internal/le/site`) | `TestRenderIncludesDeclaredFailuresAndHiddenSection`, `TestCommandListIncludesDeclaredFailures`, `TestCommandSurfacesValidateDeclaredFailures`, `TestEveryPublishedCatalogFieldReachesAReader`, `./le cli catalog check`, `./le plugin declarations check` |
+| Architecture & protocol documentation | Updated `docs/architecture/api/commands.md`, `docs/architecture/api/process-protocol.md`, `docs/plugin-development/protocol.md`, `ai/rules/plugins.md`, verified with `./le doc check all` |
 
 ### Security Review Checklist
 | Check | What to look for |
 |-------|-----------------|
-| Input validation | A plugin-supplied failure text is bounded and control-character free, like the other Stage 1 help text |
+| Input validation | Plugin-supplied `Failures` bounded (max 64 entries, max 512 bytes per field) and control-character free (`textOneLine`, refusing `\n`, `\r`, `\t`, ESC, DEL) before storage in `stage1Checks` (`command-failures`), with `clampDeclared` on refusal messages |
+| Lifecycle isolation | `UnregisterPluginFailures` runs on Stage 1 rollback, plugin stop, and plugin restart so a stopped plugin cannot leave stale failure text or block its replacement |
+| Output escaping | Markdown catalog uses `markdownLiteralProse` + `writeCodeSpan`, website uses `html.EscapeString`, JSON uses `encoding/json` |
 
 ### Failure Routing
 
 | Failure | Route To |
 |---------|----------|
-| Test fails on behavior mismatch | Re-read the source in Current Behavior. If misunderstood → RESEARCH |
+| Test fails on behavior mismatch | Re-read the source in Current Behavior. If misunderstood -> RESEARCH |
+| `TestEveryPublishedCatalogFieldReachesAReader` fails | Check `internal/le/site/catalogfields_test.go` and ensure every JSON tag of `commandEntry.Failures` is mapped and rendered on both Reference and Detail surfaces |
+| `compareWikiCatalogProducer` fails | Confirm `internal/plugins/help/help_command.go` and `internal/le/cli/catalog/catalog.go` both populate `Failures` from `command.DeclaredForCommand` identically |
 
 ## Design Insights
+
+- Unlike the five existing per-command registries (which inherit along the longest matching path prefix so `show bgp rib best` can inherit `show bgp rib`'s columns unless blocked), failure declarations must resolve by **exact command path** (`commandRegistry[T].get`): handler error returns are never inherited by subcommands.
+- Because `internal/le/site/catalogfields_test.go` AST-inspects `internal/plugins/help/help_command.go` `commandEntry` and `internal/le/doc/yangcontract` strictly decodes `ze help command --json`, extending the command catalog JSON requires updating `clicatalog`, `yangcontract`, and `site` together.
 
 ## Owned journal rows
 | Class file | Date | Surface (short) |
@@ -358,6 +646,9 @@ declaration from the command registry.
 | Decision | Alternatives Considered | Rationale |
 |----------|------------------------|-----------|
 | The declaration is optional | A required declaration with a gate | Thomas, 2026-11-30 (voice-transcribed): "Make it optional and record it for the new command." |
+| Exact-path lookup (`commandRegistry[T].get`) with no prefix inheritance | Longest-prefix inheritance with `RegisterChildBoundary` | Failure modes belong to one handler; inheriting parent failures onto subcommands lies to operators and breaks exact handler-to-declaration tests (AC-12) |
+| Shared Stage 1 + in-tree validator (`command.ValidateCommandFailures`) wired into `stage1Checks` (`command-failures`) | Separate Stage 1 and in-tree checks | One bound and control-character rule across built-ins, running plugins, `./le plugin conformance check`, and compiled-tree tests (`TestEveryDeclaredFailureIsOneStage1Accepts`) |
+| Keep hidden commands out of `ze help command` and render their declared failures via `CollectHiddenFailures()` | Adding hidden commands to `ze help command` or adding a new CLI flag | Preserves operator help hiding (`TestCommandCatalogOmitsSchemaHiddenPaths`, AC-2 Permitted Survivors) without expanding CLI flag surface |
 
 ## Known Limitations
 - Backfill is progressive: no sweep over every command is owed. A command
