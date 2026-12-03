@@ -4105,7 +4105,7 @@ peer's routes. A row operator keeps the spelling it was given, so
 `show bgp adj-rib-in | first 1` answers one peer's routes under that peer's
 address. Each route object carries `filtered` (`bool`) and, when denied on
 ingress for an `rs-client` peer, `filter-step` (the denying ingress step name);
-`show bgp adj-rib-in status` reports `filtered-routes` alongside `total-routes`.
+`show bgp adj-rib-in status` reports `filtered-routes` and `validation-decisions-dropped` alongside `total-routes`.
 A map that mixes an object with a list under different keys is one
 document, because its keys are field names rather than identities.
 <!-- source: internal/component/command/answer_shape.go -- rowSet, identityValuesShareOneShape, selectRows -->
@@ -4694,7 +4694,15 @@ Two rules govern what such an entry carries.
   daemon already keeps one out of `VisibleCommandEntries` and out of completion.
   `./le cli list` keeps it, because that inventory answers what ze
   REGISTERS. The plugin-to-plugin plumbing is hidden this way, for example
-  `request bgp adj-rib-in claim-replay`; `./le cli list` names every one.
+  `request bgp adj-rib-in claim-replay` and `request bgp adj-rib-in replay-routes`;
+  `./le cli list` names every one. `request bgp adj-rib-in replay-routes`
+  accepts its legacy sequence-paged forms (`<peer> <from-index> [<max-msg-id>]`),
+  the independent source-progress projection (`<peer> 0 source-progress <json>`),
+  and optional trailing `family <afi/safi>` on route-page forms
+  (`<peer> 0|<msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>`),
+  validating `<afi/safi>` through `family.LookupFamily` and returning
+  `(MsgID, store sequence)`-ordered pages with an echoed `family` and separate
+  `last-cursor` tuple.
 - The YANG node WINS wherever one exists. A plugin command can be modeled and
   still carry no wire method, `show vrrp interface` among them, so it arrives
   with an authored summary, long help and grammar already written. For a command

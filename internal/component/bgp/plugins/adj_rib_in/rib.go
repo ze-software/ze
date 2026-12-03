@@ -142,7 +142,8 @@ type RawRoute struct {
 	// maxMsgID bound and rs PeerState.ForwardFrom.
 	//
 	// Zero means the producer supplied no generation. Validation decisions with
-	// MsgID zero apply to the current route, or buffer until its arrival.
+	// MsgID zero apply only to a pending or installed route currently stored;
+	// when no route is stored they are dropped without buffering.
 	MsgID uint64
 	// SourcePolicyEpoch remains the epoch captured when these bytes arrived.
 	// Zero is unrecorded, not permission to load the source's current epoch.
@@ -182,8 +183,14 @@ type AdjRIBInManager struct {
 	// pending stores routes awaiting RPKI validation.
 	pending map[compactPendingKey]*pendingRoute
 
-	// earlyDecisions buffers RPKI decisions that arrived before the route.
+	// earlyDecisions buffers versioned RPKI decisions (non-zero MsgID) that
+	// arrived before the route.
 	earlyDecisions map[compactPendingKey]*earlyDecision
+
+	// droppedValidationDecisions counts unversioned (MsgID == 0) validation
+	// decisions dropped because no pending or installed route existed for their
+	// key. Guarded by mu.
+	droppedValidationDecisions uint64
 
 	// validationEnabled is set by "request bgp adj-rib-in enable-validation".
 	// When true, received routes are stored as pending instead of installed.
@@ -360,8 +367,9 @@ func commandDecls() []sdk.CommandDecl {
 		{
 			Name:      "show bgp adj-rib-in status",
 			ShortHelp: "Show whether the Adj-RIB-In runs, its total route count, and the count for each peer.",
-			// status (rib_commands.go) writes "running", "total-routes" and
-			// "peers". "peers" maps a peer address to a route COUNT, and rowSet
+			// status (rib_commands.go) writes "running", "total-routes",
+			// "filtered-routes", "validation-decisions-dropped", and "peers".
+			// "peers" maps a peer address to a route COUNT, and rowSet
 			// (internal/component/command/answer_shape.go) reads a map as rows
 			// only when every value is an object, so a scalar leaves this answer
 			// one document.
@@ -387,13 +395,15 @@ func commandDecls() []sdk.CommandDecl {
 			Name:      "request bgp adj-rib-in replay",
 			ShortHelp: "Replay the stored routes of every other peer to one target peer.",
 		},
-		// Plugin-to-plugin plumbing: the replay owner (bgp-rr, bgp-rs) reads
-		// the routes a peer-up replay owes, page by page, and relays them under
-		// its own send grant (ribevents.ReplayRoutesCommand).
+		// Plugin-to-plugin plumbing: the replay owner (bgp-rr, bgp-rs) or the
+		// reactor reads the routes a replay owes, page by page, and relays them
+		// under the caller's send grant (ribevents.ReplayRoutesCommand).
 		{
-			Name:      ribevents.ReplayRoutesCommand,
-			ShortHelp: "Answer one page of the stored routes a peer-up replay owes one target peer.",
-			Hidden:    true,
+			Name:        ribevents.ReplayRoutesCommand,
+			ShortHelp:   "Answer one page of stored routes for one target peer, optionally scoped to one address family.",
+			Description: "Returns one bounded ReplayPage for a target peer: legacy sequence pages (<peer> <from-index> [<max-msg-id>]), the source-progress projection (<peer> 0 source-progress <json>), or family-scoped tuple pages (<peer> 0|<msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>).",
+			Args:        []string{"<peer>", "<cursor>", "[<max-msg-id>]", "[family <afi/safi>]"},
+			Hidden:      true,
 		},
 		// Plugin-to-plugin plumbing: bgp-rr and bgp-rs read one source path's
 		// state after its validation changed and relay it under their own send

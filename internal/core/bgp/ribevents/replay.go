@@ -1,5 +1,5 @@
 // Design: docs/architecture/api/architecture.md -- the send half of an attach block, owner-relayed peer-up replay
-// Related: ../../../component/bgp/plugins/adj_rib_in/rib_commands.go -- replayRoutesCommand, the store that answers pages
+// Related: ../../../component/bgp/plugins/adj_rib_in/replay_page.go -- replayRoutesCommand, the store that answers pages
 // Related: ../../../component/bgp/plugins/rr/rr.go -- replayForPeer, an owner that relays them
 // Related: ../../../component/bgp/plugins/rs/server_handlers.go -- replayForPeer, the other owner
 // Related: ../../../component/bgp/plugins/adj_rib_in/rib_replay_path.go -- replayPathCommand, the store that answers one path
@@ -8,17 +8,21 @@
 package ribevents
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // ReplayRoutesCommand asks the receive store (bgp-adj-rib-in) for the stored
-// routes a peer-up replay owes one destination, as one bounded page per call.
+// routes a replay owes one destination, as one bounded page per call.
 //
 // The store ANSWERS the routes and relays nothing. The replay owner (bgp-rr,
 // bgp-rs) relays each page itself, under its own name, because the
@@ -27,10 +31,18 @@ import (
 // grant, and the operator gives the store none. A relay sent by the store is
 // judged on the store's own grant and refused.
 //
-// Arguments: "<destination> <from-index> [<max-msg-id>]", the same cursor and
-// cut as `request bgp adj-rib-in replay`. The projection-only form is
-// "<destination> 0 source-progress <json>", which answers ReplaySourceProgress.
+// Legacy sequence-paged form: "<destination> <from-index> [<max-msg-id>]", the
+// same cursor and cut as `request bgp adj-rib-in replay`. The projection-only
+// form is "<destination> 0 source-progress <json>", which answers
+// ReplaySourceProgress. The family-scoped form is
+// "<destination> 0 [<max-msg-id>] family <afi/safi>" for the first page and
+// "<destination> <msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>"
+// to resume.
 const ReplayRoutesCommand = "request bgp adj-rib-in replay-routes"
+
+// ReplayFamilyArgument introduces the optional trailing address-family selector
+// on route-page forms of ReplayRoutesCommand.
+const ReplayFamilyArgument = "family"
 
 // ReplayPathCommand asks the receive store for the current state of one source
 // path after its validation changed, for one destination: the stored path
@@ -65,13 +77,21 @@ const ReconcileExportLocalCommand = "request bgp rib reconcile-export-local"
 
 // ReplayPage is one answer to ReplayRoutesCommand or ReplayPathCommand.
 //
-// Routes are in ascending store sequence, and LastIndex is the sequence of the
-// last route in this page, or 0 when the page is empty. More is true when the
-// store held routes past LastIndex that this page left out to stay inside
-// ReplayPageBudget: the caller asks again from LastIndex. More can be true with
-// nothing left to send, when the routes the page left out are deleted before
-// the next read; the caller then reads one empty page with More false, which
-// costs one round trip and loses nothing.
+// For legacy sequence-paged reads, Routes are in ascending store sequence,
+// LastIndex is the sequence of the last route in this page (or 0 when empty),
+// and Family and LastCursor are omitted. For family-scoped reads, Family echoes
+// the requested canonical "<afi>/<safi>" even on an empty final page, Routes
+// are in ascending (MsgID, store sequence) order, LastCursor holds the last
+// emitted "<msg-id>:<store-sequence>" tuple when Routes is non-empty, and
+// LastIndex stays 0 so legacy sequence callers and scoped callers never share
+// cursor fields.
+//
+// More is true when the store held routes past the page cursor that this page
+// left out to stay inside ReplayPageBudget: the caller asks again from
+// LastIndex (sequence mode) or LastCursor (family mode). More can be true with
+// nothing left to send when the omitted routes are deleted before the next
+// read; the caller then reads one empty page with More false, which costs one
+// round trip and loses nothing.
 //
 // IngestedMsgID is the store's ingest position, a pointer so "untracked"
 // (omitted) stays distinct from the real position 0. bgp-rs waits on it before
@@ -81,6 +101,79 @@ type ReplayPage struct {
 	LastIndex     uint64            `json:"last-index"`
 	More          bool              `json:"more"`
 	IngestedMsgID *uint64           `json:"ingested-msg-id,omitempty"`
+	Family        string            `json:"family,omitempty"`
+	LastCursor    string            `json:"last-cursor,omitempty"`
+}
+
+// ReplayTupleCursor is the (MsgID, Sequence) resume position of a family-scoped
+// ReplayRoutesCommand walk. Its zero value starts a walk before any route and
+// formats as "0". A resume cursor carries a nonzero MsgID and nonzero Sequence
+// and formats as "<msg-id>:<store-sequence>".
+type ReplayTupleCursor struct {
+	MsgID    uint64
+	Sequence uint64
+}
+
+// IsZero reports whether the cursor is the start-of-walk position (0, 0).
+func (c ReplayTupleCursor) IsZero() bool {
+	if c.MsgID != 0 {
+		return false
+	}
+	return c.Sequence == 0
+}
+
+// Compare orders two tuple cursors lexicographically by MsgID, then Sequence.
+func (c ReplayTupleCursor) Compare(other ReplayTupleCursor) int {
+	if c.MsgID != other.MsgID {
+		return cmp.Compare(c.MsgID, other.MsgID)
+	}
+	return cmp.Compare(c.Sequence, other.Sequence)
+}
+
+// Format encodes the cursor for the ReplayRoutesCommand wire argument and
+// ReplayPage.LastCursor: "0" for the zero start cursor, or
+// "<msg-id>:<store-sequence>" otherwise.
+func (c ReplayTupleCursor) Format() string {
+	if c.IsZero() {
+		return "0"
+	}
+	var tb textbuf.Buffer
+	return tb.Uint(c.MsgID).Byte(':').Uint(c.Sequence).String()
+}
+
+// ParseReplayTupleCursor parses a family-scoped ReplayRoutesCommand cursor
+// argument: "0" for the first page, or "<msg-id>:<store-sequence>" with both
+// components nonzero to resume.
+func ParseReplayTupleCursor(raw string) (ReplayTupleCursor, error) {
+	if raw == "0" {
+		return ReplayTupleCursor{}, nil
+	}
+	return ParseReplayResumeCursor(raw)
+}
+
+// ParseReplayResumeCursor parses a non-zero family-scoped resume tuple cursor
+// of the form "<msg-id>:<store-sequence>" where both components are positive
+// decimal uint64 values.
+func ParseReplayResumeCursor(raw string) (ReplayTupleCursor, error) {
+	msgRaw, seqRaw, ok := strings.Cut(raw, ":")
+	if !ok {
+		return ReplayTupleCursor{}, fmt.Errorf("invalid family replay cursor %q (expected 0 or <msg-id>:<store-sequence>)", raw)
+	}
+	msgID, err := strconv.ParseUint(msgRaw, 10, 64)
+	if err != nil {
+		return ReplayTupleCursor{}, fmt.Errorf("invalid family replay cursor msg-id %q: %w", msgRaw, err)
+	}
+	if msgID == 0 {
+		return ReplayTupleCursor{}, fmt.Errorf("invalid family replay cursor %q: msg-id must be nonzero", raw)
+	}
+	seq, err := strconv.ParseUint(seqRaw, 10, 64)
+	if err != nil {
+		return ReplayTupleCursor{}, fmt.Errorf("invalid family replay cursor sequence %q: %w", seqRaw, err)
+	}
+	if seq == 0 {
+		return ReplayTupleCursor{}, fmt.Errorf("invalid family replay cursor %q: sequence must be nonzero", raw)
+	}
+	return ReplayTupleCursor{MsgID: msgID, Sequence: seq}, nil
 }
 
 // ReplayPageBudget bounds the serialized size of the routes one ReplayPage
@@ -110,10 +203,136 @@ type ReplayProgress struct {
 	IngestedMsgID *uint64
 }
 
+// ReplayFamilyProgress is what one RelayReplayFamily call delivered.
+type ReplayFamilyProgress struct {
+	// LastCursor is the highest (MsgID, Sequence) tuple relayed, or zero when
+	// nothing was relayed.
+	LastCursor ReplayTupleCursor
+	// Replayed counts the routes relayed, across every page.
+	Replayed int
+	// IngestedMsgID is the store's ingest position from the last page, or nil
+	// when the store tracks none (normal for a forked store).
+	IngestedMsgID *uint64
+}
+
 // errReplayPageStalled reports a page that claims more routes but does not move
 // the cursor, which would ask for the same page forever.
 var errReplayPageStalled = errors.New("replay-routes: the store answered more routes without advancing " +
 	"last-index, so the replay stopped rather than ask for the same page again")
+
+var (
+	// errReplayFamilyMissing refuses a scoped reply that omits the echoed family,
+	// so an older store that ignores the family suffix cannot supply unfiltered
+	// routes silently.
+	errReplayFamilyMissing = errors.New("replay-routes: family-scoped answer omitted echoed family")
+	// errReplayFamilyMismatch refuses a scoped reply whose echoed family or route
+	// family disagrees with the requested family.
+	errReplayFamilyMismatch = errors.New("replay-routes: family-scoped answer family mismatch")
+	// errReplayCursorInvalid refuses a non-empty scoped page whose last-cursor is
+	// missing or malformed.
+	errReplayCursorInvalid = errors.New("replay-routes: family-scoped answer returned invalid last-cursor")
+	// errReplayTupleStalled refuses a scoped page that fails to advance its
+	// (MsgID, sequence) tuple cursor strictly past the previous page.
+	errReplayTupleStalled = errors.New("replay-routes: the store did not advance its family replay tuple cursor")
+)
+
+// RelayReplayFamily walks the store's family-scoped replay for destination and
+// fam, page by page, and relays every page through relay before it asks for the
+// next one. cut is the max-msg-id argument, or "" for an unbounded replay.
+//
+// The first page sends "<destination> 0 [<cut>] family <afi/safi>" and every
+// subsequent page resumes at "<destination> <msg-id>:<seq> [<cut>] family <afi/safi>".
+// Every page (including an empty final page) MUST echo fam before any route is
+// relayed, and every non-empty page MUST carry a strictly advancing
+// (MsgID, sequence) tuple cursor.
+//
+// Safe for concurrent use when dispatch and relay are.
+func RelayReplayFamily(ctx context.Context, dispatch ReplayDispatch, relay ReplayRelay,
+	destination string, fam family.Family, cut string) (ReplayFamilyProgress, error) {
+	var progress ReplayFamilyProgress
+	famName := fam.String()
+	resolved, ok := family.LookupFamily(famName)
+	if !ok {
+		return progress, fmt.Errorf("replay-routes: unregistered family %q", famName)
+	}
+	if resolved != fam {
+		return progress, fmt.Errorf("replay-routes: unregistered family %q", famName)
+	}
+	if cut != "" {
+		if _, err := strconv.ParseUint(cut, 10, 64); err != nil {
+			return progress, fmt.Errorf("replay-routes: invalid max-msg-id %q: %w", cut, err)
+		}
+	}
+
+	var cursor ReplayTupleCursor
+	for {
+		args := []string{destination, cursor.Format()}
+		if cut != "" {
+			args = append(args, cut)
+		}
+		args = append(args, ReplayFamilyArgument, famName)
+
+		page, err := readReplayPage(ctx, dispatch, ReplayRoutesCommand, args...)
+		if err != nil {
+			return progress, err
+		}
+		if err := validateScopedReplayFamily(&page, fam, famName); err != nil {
+			return progress, err
+		}
+		progress.IngestedMsgID = page.IngestedMsgID
+
+		if len(page.Routes) == 0 {
+			if page.More {
+				return progress, errReplayTupleStalled
+			}
+			return progress, nil
+		}
+
+		nextCursor, err := ParseReplayResumeCursor(page.LastCursor)
+		if err != nil {
+			return progress, fmt.Errorf("%w: %w", errReplayCursorInvalid, err)
+		}
+		if nextCursor.Compare(cursor) <= 0 {
+			return progress, errReplayTupleStalled
+		}
+
+		if err := relay(ctx, destination, page.Routes); err != nil {
+			return progress, fmt.Errorf("relay of %d replayed %s routes to %s: %w", len(page.Routes), famName, destination, err)
+		}
+		progress.Replayed += len(page.Routes)
+		progress.LastCursor = nextCursor
+		cursor = nextCursor
+
+		if !page.More {
+			return progress, nil
+		}
+	}
+}
+
+// validateScopedReplayFamily checks that a family-scoped ReplayPage echoed the
+// requested family and that every route in the page belongs to that family.
+func validateScopedReplayFamily(page *ReplayPage, want family.Family, wantName string) error {
+	if page.Family == "" {
+		return errReplayFamilyMissing
+	}
+	echoFam, ok := family.LookupFamily(page.Family)
+	if !ok {
+		return fmt.Errorf("%w: got %q, want %s", errReplayFamilyMismatch, page.Family, wantName)
+	}
+	if echoFam != want {
+		return fmt.Errorf("%w: got %q, want %s", errReplayFamilyMismatch, page.Family, wantName)
+	}
+	for i := range page.Routes {
+		rtFam, rtOK := family.LookupFamily(page.Routes[i].Family)
+		if !rtOK {
+			return fmt.Errorf("%w: route %d carried %q, want %s", errReplayFamilyMismatch, i, page.Routes[i].Family, wantName)
+		}
+		if rtFam != want {
+			return fmt.Errorf("%w: route %d carried %q, want %s", errReplayFamilyMismatch, i, page.Routes[i].Family, wantName)
+		}
+	}
+	return nil
+}
 
 // RelayReplay walks the store's replay for destination from fromIndex, page by
 // page, and relays every page through relay before it asks for the next one.

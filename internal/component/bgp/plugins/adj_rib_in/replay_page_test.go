@@ -10,17 +10,24 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/netip"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/seqmap"
+	"github.com/ze-software/ze/internal/test/pluginengine"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -376,4 +383,440 @@ func BenchmarkBuildReplayPageManySmallSources(b *testing.B) {
 			}
 		})
 	}
+}
+
+func mpReachIPv6Update(nlriBytes ...[]byte) []byte {
+	var nlriPayload []byte
+	for _, p := range nlriBytes {
+		nlriPayload = append(nlriPayload, p...)
+	}
+	mpValLen := 2 + 1 + 1 + 16 + 1 + len(nlriPayload)
+	totalAttrLen := 4 + 3 + 3 + mpValLen
+	body := make([]byte, 0, 4+totalAttrLen)
+	body = append(body,
+		0x00, 0x00, // Withdrawn Routes Length = 0
+		byte(totalAttrLen>>8), byte(totalAttrLen),
+		0x40, 0x01, 0x01, 0x00, // ORIGIN = IGP
+		0x40, 0x02, 0x00, // AS_PATH = empty
+		0x80, 0x0e, byte(mpValLen), // MP_REACH_NLRI
+		0x00, 0x02, // AFI = IPv6
+		0x01, // SAFI = unicast
+		0x10, // Next-Hop length = 16
+		0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01,
+		0x00, // Reserved
+	)
+	return append(body, nlriPayload...)
+}
+
+func adjTransportReceivedIPv6(t *testing.T, peer string, owner, connID, id uint64, nlriHex string, prefixes []string) string {
+	t.Helper()
+	prefJSON, err := json.Marshal(prefixes)
+	require.NoError(t, err)
+	return fmt.Sprintf(`{"type":"bgp","bgp":{"message":{"type":"update","id":%d,"direction":"received"},`+
+		`"peer":{"address":%q,"remote":{"address":%q,"as":65001}},"connection-id":%q,"peer-owner":%d,"source-policy-epoch":5,`+
+		`"raw":{"attributes":"40010100","nlri":{"ipv6/unicast":%q}},`+
+		`"update":{"attr":{"origin":"igp"},"ipv6/unicast":[{"next-hop":"2001:db8::1","action":"add","nlri":%s}]}}}`,
+		id, peer, peer, strconv.FormatUint(connID, 10), owner, nlriHex, string(prefJSON))
+}
+
+func ipv6TestRoute(index byte, attrHex string, msgID uint64) (compactRouteKey, *RawRoute) {
+	prefix := fmt.Sprintf("2001:db8:%x::/48", index)
+	nlriHex := fmt.Sprintf("3020010db800%02x", index)
+	return routeKeyFromStrings(family.IPv6Unicast, prefix, 0), &RawRoute{
+		Family:  family.IPv6Unicast,
+		AttrHex: attrHex,
+		NHopHex: "20010db8000000000000000000000001",
+		NLRIHex: nlriHex,
+		MsgID:   msgID,
+	}
+}
+
+// TestAdjRIBInReplayRoutesFamilySelector covers the additive trailing
+// "family <afi/safi>" selector on request bgp adj-rib-in replay-routes and the
+// ribevents.RelayReplayFamily walk across both DirectBridge and forked JSON
+// transports.
+//
+// VALIDATES: all three legacy forms (2-arg sequence, 3-arg sequence+cut, 4-arg
+// source-progress) remain unchanged; family filtering runs before page
+// budgeting; multi-page tuple walks order strictly by (MsgID, store sequence)
+// across interleaved sources, reversed sequence-vs-MsgID order, equal MsgIDs
+// split across a page boundary, decreasing store sequences on resume, and an
+// oversized single row; unknown families, malformed family/source-progress
+// combinations, and eligible routes with MsgID == 0 fail closed naming the
+// source; both DirectBridge structured ingest and forked MuxConn JSON ingest
+// preserve real MsgIDs, acknowledge application before read, satisfy
+// ReadReplaySourceProgress, and relay exact family-scoped pages.
+// PREVENTS: legacy callers breaking, unrelated families leaking or consuming
+// page budget, sequence-based early stops skipping higher-MsgID/lower-sequence
+// routes, or routes with missing receive IDs silently corrupting causal order.
+func TestAdjRIBInReplayRoutesFamilySelector(t *testing.T) {
+	t.Run("legacy_forms_preserved", func(t *testing.T) {
+		r := newTestManager(t)
+		srcAddr := netip.MustParseAddr("10.0.0.1")
+		src := receivedPeer{address: srcAddr, owner: 11}
+		m := seqmap.New[compactRouteKey, *RawRoute]()
+		k4, rt4 := replayTestRoute(1, "40010100")
+		rt4.MsgID = 10
+		k6, rt6 := ipv6TestRoute(1, "40010100", 20)
+		m.Put(k4, 1, rt4)
+		m.Put(k6, 2, rt6)
+		r.ribIn[src] = m
+		r.sourceLive = map[uint64]sourceLive{
+			11: {address: srcAddr, connectionID: 41, processedMsgID: 20},
+		}
+
+		// Form 1: 2-arg legacy sequence page returns all families with LastIndex.
+		status, data, err := r.handleCommand(ribevents.ReplayRoutesCommand, []string{"127.0.0.2", "0"}, "")
+		require.NoError(t, err)
+		require.Equal(t, statusDone, status)
+		page, ok := data.(ribevents.ReplayPage)
+		require.True(t, ok)
+		assert.Len(t, page.Routes, 2)
+		assert.Equal(t, uint64(2), page.LastIndex)
+		assert.Empty(t, page.Family)
+		assert.Empty(t, page.LastCursor)
+
+		// Form 2: 3-arg legacy sequence page with max-msg-id cut.
+		status, data, err = r.handleCommand(ribevents.ReplayRoutesCommand, []string{"127.0.0.2", "0", "15"}, "")
+		require.NoError(t, err)
+		require.Equal(t, statusDone, status)
+		page, ok = data.(ribevents.ReplayPage)
+		require.True(t, ok)
+		require.Len(t, page.Routes, 1)
+		assert.Equal(t, rt4.NLRIHex, page.Routes[0].NLRIHex)
+		assert.Equal(t, uint64(1), page.LastIndex)
+		assert.Empty(t, page.Family)
+		assert.Empty(t, page.LastCursor)
+
+		// Form 3: 4-arg source-progress projection remains independent.
+		payload, err := json.Marshal([]ribevents.ReplaySource{{
+			Address: srcAddr, PeerOwner: 11, ConnectionID: 41, MessageID: 20,
+		}})
+		require.NoError(t, err)
+		status, data, err = r.handleCommand(ribevents.ReplayRoutesCommand, []string{"127.0.0.2", "0", ribevents.ReplaySourceProgressArgument, string(payload)}, "")
+		require.NoError(t, err)
+		require.Equal(t, statusDone, status)
+		progress, ok := data.(ribevents.ReplaySourceProgress)
+		require.True(t, ok)
+		require.NotNil(t, progress.Covered)
+		assert.True(t, *progress.Covered)
+	})
+
+	t.Run("bounded_multipage_tuple_order_filtering_and_oversized", func(t *testing.T) {
+		const budget = 2200
+		smallAttr := strings.Repeat("ab", 200)     // ~790 bytes with fixed overhead -> fits 2 per page
+		hugeIPv4Attr := strings.Repeat("cd", 5000) // ~10 KB -> would blow budget if not filtered before budgeting
+		oversizedAttr := strings.Repeat("ef", budget)
+
+		target := netip.MustParseAddr("127.0.0.2")
+		for round := range 16 {
+			r := newTestManager(t)
+			srcA := seqmap.New[compactRouteKey, *RawRoute]()
+			srcB := seqmap.New[compactRouteKey, *RawRoute]()
+			selfSrc := seqmap.New[compactRouteKey, *RawRoute]()
+			r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = srcA
+			r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.3")}] = srcB
+			r.ribIn[receivedPeer{address: target}] = selfSrc
+
+			// Target's own route (even with MsgID 0) must be excluded.
+			kSelf, rtSelf := ipv6TestRoute(99, smallAttr, 0)
+			selfSrc.Put(kSelf, 1, rtSelf)
+
+			// Ineligible and import-filtered IPv6 routes (even with MsgID 0) must be skipped without failing.
+			kInelig, rtInelig := ipv6TestRoute(98, smallAttr, 0)
+			rtInelig.Ineligible = true
+			srcA.Put(kInelig, 90, rtInelig)
+			kFilt, rtFilt := ipv6TestRoute(97, smallAttr, 0)
+			rtFilt.ImportFiltered = true
+			srcB.Put(kFilt, 91, rtFilt)
+
+			// Interleaved huge IPv4 routes (even with MsgID 0) must be filtered BEFORE budgeting and never fail IPv6 walk.
+			for i := range 6 {
+				k4, rt4 := replayTestRoute(i, hugeIPv4Attr)
+				srcA.Put(k4, uint64(100+i), rt4)
+			}
+
+			// Six eligible IPv6 routes with reversed seq-vs-MsgID, equal MsgIDs split across
+			// a page boundary, decreasing seq on resume, and one oversized row:
+			// Expected order by (MsgID, seq):
+			//   1: (10, 50) idx 1 on srcA
+			//   2: (10, 60) idx 2 on srcB  <- equal MsgID=10
+			//   3: (10, 70) idx 3 on srcA  <- equal MsgID=10 split onto page 2!
+			//   4: (20,  5) idx 4 on srcB  <- seq DECREASES from 70 to 5 while MsgID rises 10 -> 20!
+			//   5: (25,  4) idx 5 on srcA  <- oversized (> budget), must still advance alone!
+			//   6: (30,  2) idx 6 on srcB  <- seq DECREASES again after oversized row!
+			type entry struct {
+				src    *seqmap.Map[compactRouteKey, *RawRoute]
+				idx    byte
+				attr   string
+				msgID  uint64
+				seq    uint64
+				nlri   string
+				cursor string
+			}
+			specs := []entry{
+				{src: srcA, idx: 1, attr: smallAttr, msgID: 10, seq: 50, cursor: "10:50"},
+				{src: srcB, idx: 2, attr: smallAttr, msgID: 10, seq: 60, cursor: "10:60"},
+				{src: srcA, idx: 3, attr: smallAttr, msgID: 10, seq: 70, cursor: "10:70"},
+				{src: srcB, idx: 4, attr: smallAttr, msgID: 20, seq: 5, cursor: "20:5"},
+				{src: srcA, idx: 5, attr: oversizedAttr, msgID: 25, seq: 4, cursor: "25:4"},
+				{src: srcB, idx: 6, attr: smallAttr, msgID: 30, seq: 2, cursor: "30:2"},
+			}
+			wantNLRIs := make([]string, len(specs))
+			for i := range specs {
+				k, rt := ipv6TestRoute(specs[i].idx, specs[i].attr, specs[i].msgID)
+				specs[i].src.Put(k, specs[i].seq, rt)
+				specs[i].nlri = rt.NLRIHex
+				wantNLRIs[i] = rt.NLRIHex
+			}
+
+			var relayed []string
+			var cursors []ribevents.ReplayTupleCursor
+			var cursor ribevents.ReplayTupleCursor
+			pages := 0
+			sawSeqDecrease := false
+			sawOversizedSolo := false
+			for {
+				page, err := r.buildFamilyReplayPage(target, cursor, unboundedReplay(), family.IPv6Unicast, budget)
+				require.NoError(t, err, "round %d", round)
+				pages++
+				require.Less(t, pages, 20, "round %d: walk must terminate", round)
+				assert.Equal(t, family.IPv6Unicast.String(), page.Family)
+				assert.Zero(t, page.LastIndex, "family pages must leave legacy LastIndex zero")
+				require.NotEmpty(t, page.Routes, "round %d page %d", round, pages)
+
+				nextCursor, err := ribevents.ParseReplayResumeCursor(page.LastCursor)
+				require.NoError(t, err)
+				assert.Greater(t, nextCursor.Compare(cursor), 0, "tuple cursor must strictly advance")
+				if !cursor.IsZero() && nextCursor.Sequence < cursor.Sequence {
+					sawSeqDecrease = true
+				}
+				octets := 0
+				for i := range page.Routes {
+					assert.Equal(t, family.IPv6Unicast.String(), page.Routes[i].Family)
+					octets += relayRouteJSONMax(&page.Routes[i])
+					relayed = append(relayed, page.Routes[i].NLRIHex)
+				}
+				if len(page.Routes) == 1 && octets > budget {
+					sawOversizedSolo = true
+				}
+				if len(page.Routes) > 1 {
+					assert.LessOrEqual(t, octets, budget, "multi-route page must stay inside budget")
+				}
+				cursors = append(cursors, nextCursor)
+				cursor = nextCursor
+				if !page.More {
+					break
+				}
+			}
+
+			require.Equal(t, wantNLRIs, relayed, "round %d: exact ascending (MsgID, seq) order with zero skips or duplicates", round)
+			require.GreaterOrEqual(t, pages, 4, "round %d: must span multiple pages (splitting equal MsgID=10 and oversized row)", round)
+			assert.True(t, sawSeqDecrease, "round %d: resume cursor must traverse decreasing store sequence as MsgID increases", round)
+			assert.True(t, sawOversizedSolo, "round %d: oversized single route must advance in its own page", round)
+			assert.Equal(t, ribevents.ReplayTupleCursor{MsgID: 30, Sequence: 2}, cursors[len(cursors)-1])
+
+			// Bounded cut (max-msg-id=20) stops at (20, 5) and excludes MsgID 25 and 30.
+			cutPage, err := r.buildFamilyReplayPage(target, ribevents.ReplayTupleCursor{}, replayUpTo(20), family.IPv6Unicast, ribevents.ReplayPageBudget)
+			require.NoError(t, err)
+			assert.False(t, cutPage.More)
+			assert.Equal(t, family.IPv6Unicast.String(), cutPage.Family)
+			assert.Equal(t, "20:5", cutPage.LastCursor)
+			require.Len(t, cutPage.Routes, 4)
+
+			// Empty family still echoes the requested family.
+			emptyPage, err := r.buildFamilyReplayPage(target, ribevents.ReplayTupleCursor{}, unboundedReplay(), family.IPv6Multicast, ribevents.ReplayPageBudget)
+			require.NoError(t, err)
+			assert.Empty(t, emptyPage.Routes)
+			assert.False(t, emptyPage.More)
+			assert.Equal(t, family.IPv6Multicast.String(), emptyPage.Family)
+			assert.Empty(t, emptyPage.LastCursor)
+			assert.Zero(t, emptyPage.LastIndex)
+		}
+	})
+
+	t.Run("error_paths_and_missing_receive_id", func(t *testing.T) {
+		r := newTestManager(t)
+		badCases := []struct {
+			name string
+			args []string
+		}{
+			{name: "unknown family without cut", args: []string{"127.0.0.2", "0", "family", "bogus/family"}},
+			{name: "unknown family with cut", args: []string{"127.0.0.2", "0", "10", "family", "bogus/family"}},
+			{name: "missing family value without cut", args: []string{"127.0.0.2", "0", "family"}},
+			{name: "missing family value with cut", args: []string{"127.0.0.2", "0", "10", "family"}},
+			{name: "trailing arg after family without cut", args: []string{"127.0.0.2", "0", "family", "ipv6/unicast", "extra"}},
+			{name: "trailing arg after family with cut", args: []string{"127.0.0.2", "0", "10", "family", "ipv6/unicast", "extra"}},
+			{name: "wrong keyword at position 2", args: []string{"127.0.0.2", "0", "bogus", "ipv6/unicast"}},
+			{name: "wrong keyword at position 3", args: []string{"127.0.0.2", "0", "10", "bogus", "ipv6/unicast"}},
+			{name: "source-progress combined with family", args: []string{"127.0.0.2", "0", "source-progress", "[]", "family", "ipv6/unicast"}},
+			{name: "truncated source-progress", args: []string{"127.0.0.2", "0", "source-progress"}},
+			{name: "bare nonzero integer cursor in family mode", args: []string{"127.0.0.2", "5", "family", "ipv6/unicast"}},
+			{name: "zero msg-id tuple cursor", args: []string{"127.0.0.2", "0:5", "family", "ipv6/unicast"}},
+			{name: "zero sequence tuple cursor", args: []string{"127.0.0.2", "5:0", "family", "ipv6/unicast"}},
+			{name: "tuple cursor in legacy sequence mode", args: []string{"127.0.0.2", "1:2"}},
+			{name: "invalid cut in family mode", args: []string{"127.0.0.2", "0", "badcut", "family", "ipv6/unicast"}},
+		}
+		for _, tc := range badCases {
+			t.Run(tc.name, func(t *testing.T) {
+				status, _, err := r.handleCommand(ribevents.ReplayRoutesCommand, tc.args, "")
+				require.Error(t, err, "args %v must be rejected", tc.args)
+				assert.Equal(t, statusError, status)
+			})
+		}
+
+		// Eligible route missing MsgID fails the requested family's walk and names the source peer,
+		// while another family whose eligible routes all have MsgIDs succeeds cleanly.
+		srcGood := seqmap.New[compactRouteKey, *RawRoute]()
+		k4, rt4 := replayTestRoute(1, "40010100")
+		rt4.MsgID = 11
+		srcGood.Put(k4, 1, rt4)
+		r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = srcGood
+
+		srcMissing := seqmap.New[compactRouteKey, *RawRoute]()
+		k6, rt6 := ipv6TestRoute(1, "40010100", 0) // MsgID == 0
+		srcMissing.Put(k6, 2, rt6)
+		r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.9")}] = srcMissing
+
+		status, _, err := r.handleCommand(ribevents.ReplayRoutesCommand, []string{"127.0.0.2", "0", "family", "ipv6/unicast"}, "")
+		require.Error(t, err)
+		assert.Equal(t, statusError, status)
+		assert.Contains(t, err.Error(), "10.0.0.9", "error must identify the source peer missing a receive ID")
+
+		status, data, err := r.handleCommand(ribevents.ReplayRoutesCommand, []string{"127.0.0.2", "0", "family", "ipv4/unicast"}, "")
+		require.NoError(t, err)
+		assert.Equal(t, statusDone, status)
+		page, ok := data.(ribevents.ReplayPage)
+		require.True(t, ok)
+		require.Len(t, page.Routes, 1)
+		assert.Equal(t, "ipv4/unicast", page.Family)
+		assert.Equal(t, "11:1", page.LastCursor)
+	})
+
+	t.Run("both_transports_structured_and_json", func(t *testing.T) {
+		for _, transport := range pluginengine.Transports() {
+			t.Run(transport.String(), func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+				defer cancel()
+				engine := pluginengine.Start(t, transport, runAdjRIBInPlugin)
+
+				// Deliver two sources with reversed arrival-vs-MsgID order and equal MsgIDs:
+				//   - Source 1 (10.0.0.1, owner 1, conn 41):
+				//       IPv4 MsgID=100 (10.1.0.0/24)
+				//       IPv6 MsgID=105 (two prefixes in one UPDATE: 2001:db8:1::/48, 2001:db8:2::/48)
+				//   - Source 2 (10.0.0.2, owner 2, conn 41):
+				//       IPv6 MsgID=102 (2001:db8:3::/48) -- arrives AFTER MsgID=105, so higher seq, lower MsgID!
+				//       IPv4 MsgID=108 (10.2.0.0/24)
+				if transport == pluginengine.TransportBridge {
+					ctxID, err := bgpctx.Registry.Register(bgpctx.EncodingContextForASN4(true))
+					require.NoError(t, err)
+
+					deliverState := func(peer string, owner uint64) {
+						require.NoError(t, engine.DeliverStructured([]any{&rpc.StructuredEvent{
+							EventType: rpc.EventKindState, PeerAddress: peer,
+							State: rpc.SessionStateUp, PeerOwner: owner, ConnectionID: 41,
+						}}))
+					}
+					deliverUpdate := func(peer string, owner, id uint64, body []byte) {
+						u := wireu.NewWireUpdate(body, ctxID)
+						attrs, err := u.Attrs()
+						require.NoError(t, err)
+						require.NoError(t, engine.DeliverStructured([]any{&rpc.StructuredEvent{
+							EventType: rpc.EventKindUpdate, PeerAddress: peer,
+							PeerOwner: owner, ConnectionID: 41, SourcePolicyEpoch: 5,
+							RawMessage: &bgptypes.RawMessage{
+								Type: msgtype.TypeUPDATE, MessageID: id,
+								WireUpdate: u, AttrsWire: attrs,
+								SourceOwner: owner, SourcePolicyEpoch: 5,
+							},
+						}}))
+					}
+
+					deliverState(adjTransportSource, 1)
+					deliverState(adjTransportOther, 2)
+					deliverState(adjTransportTarget, 3)
+
+					deliverUpdate(adjTransportSource, 1, 100, rfc4271Announce(1, 24, 10, 1, 0))
+					deliverUpdate(adjTransportSource, 1, 105, mpReachIPv6Update(
+						[]byte{48, 0x20, 0x01, 0x0d, 0xb8, 0x00, 0x01},
+						[]byte{48, 0x20, 0x01, 0x0d, 0xb8, 0x00, 0x02},
+					))
+					deliverUpdate(adjTransportOther, 2, 102, mpReachIPv6Update(
+						[]byte{48, 0x20, 0x01, 0x0d, 0xb8, 0x00, 0x03},
+					))
+					deliverUpdate(adjTransportOther, 2, 108, rfc4271Announce(2, 24, 10, 2, 0))
+				} else {
+					for _, event := range []string{
+						adjTransportStateUp(adjTransportSource, 1),
+						adjTransportStateUp(adjTransportOther, 2),
+						adjTransportStateUp(adjTransportTarget, 3),
+						adjTransportReceived(adjTransportSource, 1, 100, "10.1.0.0/24", "180a0100"),
+						adjTransportReceivedIPv6(t, adjTransportSource, 1, 41, 105, "3020010db800013020010db80002", []string{"2001:db8:1::/48", "2001:db8:2::/48"}),
+						adjTransportReceivedIPv6(t, adjTransportOther, 2, 41, 102, "3020010db80003", []string{"2001:db8:3::/48"}),
+						adjTransportReceived(adjTransportOther, 2, 108, "10.2.0.0/24", "180a0200"),
+					} {
+						require.NoError(t, engine.Deliver(ctx, event))
+					}
+				}
+
+				dispatch := func(callCtx context.Context, command string, args ...string) (string, json.RawMessage, error) {
+					doc, err := engine.Execute(callCtx, command, args)
+					if err != nil {
+						return statusError, nil, err
+					}
+					return statusDone, doc, nil
+				}
+
+				// Both transports acknowledge application before read and satisfy ReadReplaySourceProgress.
+				covered, err := ribevents.ReadReplaySourceProgress(ctx, dispatch, adjTransportTarget, []ribevents.ReplaySource{
+					{Address: netip.MustParseAddr(adjTransportSource), PeerOwner: 1, ConnectionID: 41, MessageID: 105},
+					{Address: netip.MustParseAddr(adjTransportOther), PeerOwner: 2, ConnectionID: 41, MessageID: 108},
+				})
+				require.NoError(t, err)
+				require.True(t, covered, "source progress must cover both live sources on %s", transport)
+
+				// Family-scoped replay of ipv6/unicast must order MsgID 102 (higher seq) before MsgID 105 (both NLRIs).
+				var relayedV6 []rpc.StoredRoute
+				relayV6 := func(_ context.Context, dest string, routes []rpc.StoredRoute) error {
+					assert.Equal(t, adjTransportTarget, dest)
+					relayedV6 = append(relayedV6, routes...)
+					return nil
+				}
+				progV6, err := ribevents.RelayReplayFamily(ctx, dispatch, relayV6, adjTransportTarget, family.IPv6Unicast, "")
+				require.NoError(t, err)
+				require.Equal(t, 3, progV6.Replayed)
+				require.Len(t, relayedV6, 3)
+				assert.Equal(t, uint64(102), relayedV6[0].MsgID)
+				assert.Equal(t, "3020010db80003", relayedV6[0].NLRIHex)
+				assert.Equal(t, uint64(105), relayedV6[1].MsgID)
+				assert.Equal(t, "3020010db80001", relayedV6[1].NLRIHex)
+				assert.Equal(t, uint64(105), relayedV6[2].MsgID)
+				assert.Equal(t, "3020010db80002", relayedV6[2].NLRIHex)
+				for i := range relayedV6 {
+					assert.Equal(t, "ipv6/unicast", relayedV6[i].Family)
+				}
+				if transport == pluginengine.TransportWire {
+					assert.Nil(t, progV6.IngestedMsgID, "forked store omits aggregate ingest watermark")
+				} else {
+					require.NotNil(t, progV6.IngestedMsgID)
+					assert.Equal(t, uint64(108), *progV6.IngestedMsgID)
+				}
+
+				// Family-scoped replay of ipv4/unicast returns only the 2 IPv4 routes in MsgID order (100, 108).
+				var relayedV4 []rpc.StoredRoute
+				relayV4 := func(_ context.Context, _ string, routes []rpc.StoredRoute) error {
+					relayedV4 = append(relayedV4, routes...)
+					return nil
+				}
+				progV4, err := ribevents.RelayReplayFamily(ctx, dispatch, relayV4, adjTransportTarget, family.IPv4Unicast, "")
+				require.NoError(t, err)
+				require.Equal(t, 2, progV4.Replayed)
+				require.Len(t, relayedV4, 2)
+				assert.Equal(t, uint64(100), relayedV4[0].MsgID)
+				assert.Equal(t, "180a0100", relayedV4[0].NLRIHex)
+				assert.Equal(t, uint64(108), relayedV4[1].MsgID)
+				assert.Equal(t, "180a0200", relayedV4[1].NLRIHex)
+			})
+		}
+	})
 }

@@ -101,6 +101,18 @@ overwrite a later advertisement.
 <!-- test: internal/component/bgp/plugins/rib/rib_refresh_prepolicy_test.go TestRefreshPolicyDenialAndRestorationFeedback -->
 <!-- test: internal/component/bgp/plugins/rib/rib_selected_retired_test.go TestReplayRetiredSessionCauseSettlesAsNonDelivery -->
 
+A condition-flip rebuild of a direct row (`request bgp rib refeed-local`) is a
+different member of the same-session writes that carry the stored sent receipt.
+Unlike positive replay maintenance (which carries the replay marker and keeps
+the slot's revision unchanged while policy permits the route), the rebuild
+carries the stored sent receipt and no replay marker. The final writer still
+admits it only while the path record holds that receipt, keeps the slot's
+original source/path owner, and sets the slot's revision to the rebuild's own
+receipt. Because its sent feedback carries no replay marker, the RIB applies it
+like any advertisement's, moving the row's body, next hop, and receipt to the
+rebuild's values; a stale command captured before the rebuild is then left off
+the wire just like one captured before a newer advertisement.
+
 Peer-up replay is a different authority, not an absent-owner exception to that
 maintenance check. The peer-UP event carries the new Session's lossless
 `initial-replay` token. The writer requires that token while the initial EOR is
@@ -232,3 +244,42 @@ that an external SDK process, every GR/LLGR lifecycle, or a runtime race gate ha
 been exercised.
 <!-- source: internal/component/bgp/plugins/cmd/update/update_text.go -- staleLevelFromMeta -->
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- sendStaleReadvertiseUnit, decideStaleReadvertise -->
+
+## Family-scoped Adj-RIB-In replay paging
+
+`request bgp adj-rib-in replay-routes` keeps its two legacy sequence-paged forms
+(`<peer> <from-index>` and `<peer> <from-index> <max-msg-id>`, resuming from
+`ReplayPage.LastIndex` in ascending store sequence via `ribevents.RelayReplay`)
+and its independent four-argument source-progress projection
+(`<peer> 0 source-progress <json>`, dispatched before optional family parsing
+and refusing any combined `family` argument).
+
+When a caller appends `family <afi/safi>` to a route-page form —
+`<peer> 0 [<max-msg-id>] family <afi/safi>` for the first page and
+`<peer> <msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>` to resume —
+the store validates `<afi/safi>` through `family.LookupFamily`, filters to that
+family before budgeting, and walks every live entry across all other sources
+without `Since(previousSequence)` or the sequence walk's per-source early stop
+(a route stored at a lower sequence can carry a higher `RawRoute.MsgID` and
+still be owed on a later page). A bounded max-heap (`replayTupleHeap`) keeps the
+lowest `(RawRoute.MsgID, store sequence)` tuples strictly greater than the
+cursor that fit `ReplayPageBudget`, allowing a single oversized route to
+advance. If any eligible route of the requested family lacks a receive message
+ID (`RawRoute.MsgID == 0`), the scoped walk fails closed and names the source
+peer.
+
+Every family-scoped `ReplayPage` echoes its canonical `Family` (including on an
+empty final page), carries the last emitted `<msg-id>:<store-sequence>` tuple
+in `LastCursor` on non-empty pages, and leaves legacy `LastIndex` zero.
+`ribevents.RelayReplayFamily` checks the echoed `Family` and every route's
+family on each page before relaying and requires a strictly advancing
+`(MsgID, sequence)` tuple on every non-empty page, so an older store that
+ignores the trailing suffix cannot silently supply unfiltered routes. Both
+DirectBridge (structured ingest) and forked MuxConn (JSON `format=full` ingest)
+preserve real per-route `MsgID` values, record per-source progress, and serve
+the same family-scoped pages; only the optional aggregate `IngestedMsgID`
+watermark is omitted on the forked transport.
+<!-- source: internal/core/bgp/ribevents/replay.go -- ReplayFamilyArgument, ReplayPage, ReplayTupleCursor, ParseReplayTupleCursor, ParseReplayResumeCursor, RelayReplayFamily -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/replay_page.go -- replayRoutesCommand, buildFamilyReplayPage, replayTupleHeap -->
+<!-- test: internal/core/bgp/ribevents/replay_test.go TestAdjRIBInReplayRoutesFamilySelector -->
+<!-- test: internal/component/bgp/plugins/adj_rib_in/replay_page_test.go TestAdjRIBInReplayRoutesFamilySelector -->
