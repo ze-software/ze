@@ -206,6 +206,8 @@ eligible source with both halves absent reports `doctor-pki-ca-root-missing`.
 A partial pair, unsafe permissions or unreadable material reports
 `doctor-tls-invalid` with the remedy for that source. Keep any surviving half
 and recover its match. Store open failures keep their storage diagnostics.
+An absent default store warns that doctor cannot inspect the CA, while an
+eligible storeless stdin start can still generate a process-local authority.
 Where the configuration is missing, doctor can inspect the default pair if
 it has resolved a store.
 

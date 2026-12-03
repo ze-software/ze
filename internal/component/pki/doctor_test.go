@@ -306,8 +306,19 @@ func TestDoctorClassifiesInactiveAndExpiredLocalCA(t *testing.T) {
 	}
 	ctx.TargetStore = diagnostic.TargetStoreAbsent
 	selection.SetInactive(true)
-	if findings := checkCARoot(ctx); len(findings) != 0 {
-		t.Fatalf("inactive CA was inspected instead of an eligible storeless default: %+v", findings)
+	findings = checkCARoot(ctx)
+	if len(findings) != 1 || findings[0].Code != diagnostic.CodeDoctorStorageUnavailable || findings[0].Severity != diagnostic.SeverityWarning {
+		t.Fatalf("inactive CA should report only the default store warning: %+v", findings)
+	}
+	finding := findings[0]
+	if !strings.Contains(finding.Message, "certificate authority root: refused") || !strings.Contains(finding.Help, "storeless stdin start can create a process-local CA") {
+		t.Fatalf("default store warning should explain the inspection refusal and eligible start: %+v", finding)
+	}
+	text := finding.Message + finding.Help + finding.Fix
+	for _, inactive := range []string{"pki local-ca blob", template.NotAfter.UTC().Format(time.RFC3339), pemBlockPrivateKey} {
+		if strings.Contains(text, inactive) {
+			t.Fatalf("inactive CA content reached the default warning: %+v", finding)
+		}
 	}
 }
 

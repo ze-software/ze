@@ -572,6 +572,8 @@ generation (A-2 and A-3). Synthetic plugin payload checks covered wildcard,
 ancestor and exact-path requests through apply and compensation. Hub checks
 covered certificate continuity, recovery admission and live reload refusal.
 The API boot fixture passed its warning and loose-file absence assertions.
+Both configured-source and absent-store doctor scenarios passed in the live
+UI runner.
 
 The four named functional scenarios passed in draft and each passed 80 stress
 invocations before promotion. The hub and functional runs used the committed

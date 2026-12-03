@@ -61,14 +61,15 @@ func checkCARoot(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 		return nil
 	}
 	if !source.UsesLocation() && !source.UsesInline() && ctx.Store == nil {
+		help := "the default source requires the store resolved for this start"
 		if ctx.TargetStore == diagnostic.TargetStoreAbsent {
-			return nil // Storeless stdin remains eligible for a process-memory CA.
+			help = "an eligible storeless stdin start can create a process-local CA. Doctor checks this source read-only"
 		}
 		return []diagnostic.Diagnostic{{
 			Code:     diagnostic.CodeDoctorStorageUnavailable,
 			Severity: diagnostic.SeverityWarning,
-			Message:  "local certificate authority root could not be inspected by " + localCAInspectionAuthority(),
-			Help:     "the default source requires the store resolved for this start",
+			Message:  "local certificate authority root: refused, this doctor run resolved no storage for " + localCAInspectionAuthority(),
+			Help:     help,
 			Fix:      "check the storage diagnostic reported by ze doctor",
 		}}
 	}
