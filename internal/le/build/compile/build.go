@@ -13,11 +13,14 @@ package buildcompile
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -25,6 +28,7 @@ import (
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
+	repofeaturetags "github.com/ze-software/ze/internal/le/repo/featuretags"
 	yangglue "github.com/ze-software/ze/internal/le/yang/glue"
 	"github.com/ze-software/ze/internal/test/runner"
 )
@@ -39,9 +43,12 @@ const (
 
 	installerTags = "ze_installer"
 
+	goBinary       = "go"
 	goBuildCommand = "build"
 	goTagsFlag     = "-tags"
 	goLDFlagsFlag  = "-ldflags"
+	goOutputFlag   = "-o"
+	cmdZePkg       = "./cmd/ze"
 	linuxOS        = "linux"
 )
 
@@ -154,11 +161,11 @@ func hostPlan(root string, toolchain gotoolchain.Toolchain) buildPlan {
 	return buildPlan{
 		action: hostAction,
 		command: []string{
-			"go", goBuildCommand,
+			goBinary, goBuildCommand,
 			goTagsFlag, HostTags,
 			goLDFlagsFlag, toolchain.LDFlags(),
-			"-o", output,
-			"./cmd/ze",
+			goOutputFlag, output,
+			cmdZePkg,
 		},
 		// Pin both host values. Inherited GOOS or GOARCH can name an appliance
 		// target, and an executable for that target cannot run on this host.
@@ -175,15 +182,194 @@ func installerPlan(_ string, toolchain gotoolchain.Toolchain, arch string) build
 	return buildPlan{
 		action: action,
 		command: []string{
-			"go", goBuildCommand,
+			goBinary, goBuildCommand,
 			goTagsFlag, installerTags,
 			goLDFlagsFlag, toolchain.LDFlags(),
-			"-o", output,
+			goOutputFlag, output,
 			"./cmd/ze-installer",
 		},
 		environ: gotoolchain.EnvOptions{GOOS: linuxOS, GOARCH: arch},
 		output:  output,
 	}
+}
+
+// ReleaseTarget identifies one OS/architecture pair and its microarchitecture
+// pin for a reproducible release binary build.
+type ReleaseTarget struct {
+	GOOS      string
+	GOARCH    string
+	GOAMD64   string
+	GOARM     string
+	GOARM64   string
+	GO386     string
+	CacheRoot string
+}
+
+// ReleaseBuildPlan describes the exact compiler invocation and environment
+// overrides for one reproducible release binary build.
+type ReleaseBuildPlan struct {
+	Action  string
+	Command []string
+	Environ gotoolchain.EnvOptions
+	Output  string
+}
+
+// ReleasePlan builds the deterministic compiler invocation for one release
+// target inside srcDir. It includes -mod=vendor when srcDir carries a vendor
+// directory, the caller's daemon build tags, tc.ReleaseBuildFlags()
+// (-trimpath, -buildvcs=false, -ldflags), and pins CGO_ENABLED=0 plus the
+// target's GOOS, GOARCH, microarchitecture level, and shared CacheRoot.
+func ReleasePlan(tc gotoolchain.Toolchain, srcDir string, target ReleaseTarget, outputPath, tags string) (ReleaseBuildPlan, error) {
+	vendored, err := hasVendorDir(srcDir)
+	if err != nil {
+		return ReleaseBuildPlan{}, opererr.Wrap(
+			err,
+			"cannot inspect vendor directory in "+srcDir,
+			"Release builds check whether the tagged tree carries vendored dependencies before invoking go build.",
+			"check permissions on "+filepath.Join(srcDir, "vendor"),
+		)
+	}
+
+	var tb textbuf.Buffer
+	action := tb.Str("release-").Str(target.GOOS).Byte('-').Str(target.GOARCH).String()
+
+	cmd := make([]string, 0, 14)
+	cmd = append(cmd, goBinary, goBuildCommand)
+	if vendored {
+		cmd = append(cmd, "-mod=vendor")
+	}
+	cmd = append(cmd, goTagsFlag, tags)
+	cmd = append(cmd, tc.ReleaseBuildFlags()...)
+	cmd = append(cmd, goOutputFlag, outputPath, cmdZePkg)
+
+	return ReleaseBuildPlan{
+		Action:  action,
+		Command: cmd,
+		Environ: gotoolchain.EnvOptions{
+			GOOS:      target.GOOS,
+			GOARCH:    target.GOARCH,
+			GOAMD64:   target.GOAMD64,
+			GOARM:     target.GOARM,
+			GOARM64:   target.GOARM64,
+			GO386:     target.GO386,
+			CacheRoot: target.CacheRoot,
+		},
+		Output: outputPath,
+	}, nil
+}
+
+// BuildRelease compiles a reproducible static release binary for target from
+// srcDir (typically an extracted git archive of the release tag) into
+// outputPath, reusing the daemon tag set from srcDir/feature-gates.txt and
+// ensuring srcDir's compiled YANG cache is fresh before compilation.
+func BuildRelease(
+	ctx context.Context,
+	srcDir string,
+	tc gotoolchain.Toolchain,
+	target ReleaseTarget,
+	outputPath string,
+) (BuildReport, error) {
+	if target.GOOS == "" {
+		return BuildReport{}, opererr.New(
+			"release target GOOS is empty",
+			"A release build must name an explicit target operating system.",
+			"./le build release targets",
+		)
+	}
+	if target.GOARCH == "" {
+		return BuildReport{}, opererr.New(
+			"release target GOARCH is empty",
+			"A release build must name an explicit target architecture.",
+			"./le build release targets",
+		)
+	}
+	tags, err := repofeaturetags.DaemonBuildTags(srcDir, repofeaturetags.DaemonBase)
+	if err != nil {
+		return BuildReport{}, opererr.Wrap(
+			err,
+			"cannot read daemon build tags from "+srcDir,
+			"Release binaries derive their feature tags from feature-gates.txt inside the tagged tree.",
+			"verify feature-gates.txt is present in the tagged commit",
+		)
+	}
+	rplan, err := ReleasePlan(tc, srcDir, target, outputPath, tags)
+	if err != nil {
+		return BuildReport{}, err
+	}
+	plan := buildPlan{
+		action:  rplan.Action,
+		command: rplan.Command,
+		environ: rplan.Environ,
+		output:  rplan.Output,
+		daemon:  true,
+	}
+	report, code := execute(ctx, plan, tc, srcDir, func(action string, argv []string, dir string, environ []string) int {
+		return runHostBuild(ctx, action, argv, dir, releaseEnvironment(environ, target))
+	})
+	if code != 0 {
+		var problem textbuf.Buffer
+		problem.Str("release build for ").Str(target.GOOS).Byte('/').Str(target.GOARCH).
+			Str(" failed with exit ").Int(int64(code))
+		return report, opererr.New(
+			problem.String(),
+			"Every supported target must compile cleanly under CGO_ENABLED=0 and reproducible flags.",
+			"./le build release targets",
+		)
+	}
+	return report, nil
+}
+
+func hasVendorDir(srcDir string) (bool, error) {
+	info, err := os.Stat(filepath.Join(srcDir, "vendor"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return info.IsDir(), nil
+}
+
+// releaseEnvironment strips ambient Go settings that can vary across build
+// hosts (workspace, go env file, experiments, unrelated microarchitecture
+// variables) and pins deterministic overrides for target.
+func releaseEnvironment(environ []string, target ReleaseTarget) []string {
+	stripped := map[string]bool{
+		"GOFLAGS":      true,
+		"GOWORK":       true,
+		"GOENV":        true,
+		"GOEXPERIMENT": true,
+		"GOAMD64":      true,
+		"GOARM":        true,
+		"GOARM64":      true,
+		"GO386":        true,
+	}
+	result := make([]string, 0, len(environ)+8)
+	for _, entry := range environ {
+		key, _, _ := strings.Cut(entry, "=")
+		if stripped[key] {
+			continue
+		}
+		result = append(result, entry)
+	}
+	result = append(result, "GOFLAGS=-trimpath", "GOWORK=off", "GOENV=off", "GOEXPERIMENT=")
+	var tb textbuf.Buffer
+	if target.GOAMD64 != "" {
+		result = append(result, tb.Str("GOAMD64=").Str(target.GOAMD64).String())
+	}
+	if target.GOARM != "" {
+		tb.Reset()
+		result = append(result, tb.Str("GOARM=").Str(target.GOARM).String())
+	}
+	if target.GOARM64 != "" {
+		tb.Reset()
+		result = append(result, tb.Str("GOARM64=").Str(target.GOARM64).String())
+	}
+	if target.GO386 != "" {
+		tb.Reset()
+		result = append(result, tb.Str("GO386=").Str(target.GO386).String())
+	}
+	return result
 }
 
 func execute(

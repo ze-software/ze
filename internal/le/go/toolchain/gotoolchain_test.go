@@ -959,6 +959,49 @@ func TestReleaseToolchainStampsFromTag(t *testing.T) {
 		t.Errorf("ReleaseBuildFlags() = %v, want %v", got, wantFlags)
 	}
 
+	// Microarchitecture pins and shared CacheRoot are emitted deterministically
+	// with CGO_ENABLED=0 after GOARCH.
+	sharedRoot := filepath.Join(t.TempDir(), "shared-checkout")
+	overAMD64 := tc.Overrides(EnvOptions{
+		GOOS:      "linux",
+		GOARCH:    "amd64",
+		GOAMD64:   "v1",
+		CacheRoot: sharedRoot,
+	})
+	for _, want := range []string{
+		"GOCACHE=" + GoCache(sharedRoot),
+		"CGO_ENABLED=0",
+		"GOOS=linux",
+		"GOARCH=amd64",
+		"GOAMD64=v1",
+	} {
+		if !slices.Contains(overAMD64, want) {
+			t.Errorf("Overrides(amd64) missing %q: %v", want, overAMD64)
+		}
+	}
+	for _, unwanted := range []string{"GOARM=", "GOARM64=", "GO386="} {
+		if slices.ContainsFunc(overAMD64, func(entry string) bool { return strings.HasPrefix(entry, unwanted) }) {
+			t.Errorf("Overrides(amd64) unexpectedly set %s: %v", unwanted, overAMD64)
+		}
+	}
+
+	overAllPins := tc.Overrides(EnvOptions{
+		GOOS:    "linux",
+		GOARCH:  "arm64",
+		GOAMD64: "v1",
+		GOARM:   "7",
+		GOARM64: "v8.0",
+		GO386:   "sse2",
+	})
+	idxArch := slices.Index(overAllPins, "GOARCH=arm64")
+	idxAMD64 := slices.Index(overAllPins, "GOAMD64=v1")
+	idxARM := slices.Index(overAllPins, "GOARM=7")
+	idxARM64 := slices.Index(overAllPins, "GOARM64=v8.0")
+	idx386 := slices.Index(overAllPins, "GO386=sse2")
+	if idxArch < 0 || idxArch >= idxAMD64 || idxAMD64 >= idxARM || idxARM >= idxARM64 || idxARM64 >= idx386 {
+		t.Errorf("microarchitecture pins out of order after GOARCH: %v", overAllPins)
+	}
+
 	// Same-day counter tag is accepted.
 	tcCounter, err := NewRelease(root, "26.11.28.2", "abcdef012345", "2026-11-28T15:00:00Z")
 	if err != nil {

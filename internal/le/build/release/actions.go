@@ -4,9 +4,13 @@
 package buildrelease
 
 import (
+	"context"
+	"errors"
+
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	leaction "github.com/ze-software/ze/internal/le/le/action"
+	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
 const (
@@ -65,9 +69,7 @@ var actions = leaction.New(area,
 				Repeat:      true,
 			},
 		},
-		AnswerArgs: func(_ leaction.Arguments) (any, int) {
-			return stubNotImplemented("build", "Phase 8 and Phase 9")
-		},
+		AnswerArgs: answerBuild,
 	},
 	leaction.Action{
 		Verb:    "draft",
@@ -125,9 +127,7 @@ var actions = leaction.New(area,
 				Requirement: leaction.Optional,
 			},
 		},
-		AnswerArgs: func(_ leaction.Arguments) (any, int) {
-			return stubNotImplemented("rebuild", "Phase 8 and Phase 11")
-		},
+		AnswerArgs: answerRebuild,
 	},
 	leaction.Action{
 		Verb:    "publish",
@@ -221,6 +221,78 @@ func answerTargets() (any, int) {
 		Unsupported: len(all) - supported,
 		Targets:     all,
 	}, 0
+}
+
+// answerBuild runs the local release build pipeline for `le build release build`.
+func answerBuild(args leaction.Arguments) (any, int) {
+	tag := args.One(kwTag)
+	fix := "./le build release build tag " + tag
+	root, err := lepath.Root()
+	if err != nil {
+		leaction.ReportError(opererr.Wrap(
+			err,
+			"release build cannot locate the Ze repository checkout",
+			"Run this command inside the Ze git checkout containing go.mod and feature-gates.txt.",
+			fix,
+		))
+		return nil, 1
+	}
+	result, err := Build(context.Background(), &BuildOptions{
+		RepoRoot:  root,
+		Tag:       tag,
+		OutputDir: args.One(kwOutput),
+		Targets:   args.Values(kwTarget),
+	})
+	if err != nil {
+		leaction.ReportError(asOperatorError(
+			err,
+			"release build failed for tag "+tag,
+			"Resolve the reported release gate, archive, or compiler error before retrying.",
+			fix,
+		))
+		return nil, 1
+	}
+	return result, 0
+}
+
+// answerRebuild runs the unsigned deterministic rebuild for `le build release rebuild`.
+func answerRebuild(args leaction.Arguments) (any, int) {
+	tag := args.One(kwTag)
+	fix := "./le build release rebuild tag " + tag
+	root, err := lepath.Root()
+	if err != nil {
+		leaction.ReportError(opererr.Wrap(
+			err,
+			"release rebuild cannot locate the Ze repository checkout",
+			"Run this command inside the Ze git checkout containing go.mod and feature-gates.txt.",
+			fix,
+		))
+		return nil, 1
+	}
+	result, err := Rebuild(context.Background(), &BuildOptions{
+		RepoRoot:  root,
+		Tag:       tag,
+		OutputDir: args.One(kwOutput),
+	})
+	if err != nil {
+		leaction.ReportError(asOperatorError(
+			err,
+			"release rebuild failed for tag "+tag,
+			"Resolve the reported release tag, archive, or compiler error before retrying.",
+			fix,
+		))
+		return nil, 1
+	}
+	return result, 0
+}
+
+// asOperatorError preserves an existing *opererr.Error (retaining its specific
+// fix line) and wraps any lower-level error into a typed *opererr.Error.
+func asOperatorError(err error, problem, why, fix string) *opererr.Error {
+	if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+		return opErr
+	}
+	return opererr.Wrap(err, problem, why, fix)
 }
 
 // stubNotImplemented reports a Phase 1 wiring stub error for verbs whose

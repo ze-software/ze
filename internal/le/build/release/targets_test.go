@@ -243,7 +243,25 @@ func TestReleaseActionsDispatch(t *testing.T) {
 		}
 	}
 
-	for _, verb := range []string{"build", "draft", "rebuild", "publish", "smoke"} {
+	// Phase 8 verbs (build, rebuild) dispatch through real tag validation.
+	for _, verb := range []string{"build", "rebuild"} {
+		stderr, exitCode := captureStderr(t, func() int {
+			_, got := Answer([]string{verb, "tag", "not-a-calver"})
+			return got
+		})
+		if exitCode == 0 {
+			t.Errorf("Answer([%s tag not-a-calver]) exited 0, want non-zero gate refusal", verb)
+		}
+		if !strings.Contains(stderr, "invalid release version") {
+			t.Errorf("%q stderr missing 'invalid release version':\n%s", verb, stderr)
+		}
+		if !strings.Contains(stderr, "fix: ") {
+			t.Errorf("%q stderr missing 'fix: ' line:\n%s", verb, stderr)
+		}
+	}
+
+	// Phase 11 verbs remain stubs until Phase 11 lands.
+	for _, verb := range []string{"draft", "publish", "smoke"} {
 		stderr, exitCode := captureStderr(t, func() int {
 			_, got := Answer([]string{verb, "tag", "26.12.03"})
 			return got

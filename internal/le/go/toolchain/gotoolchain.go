@@ -692,18 +692,29 @@ type EnvOptions struct {
 	// inherits the machine's.
 	GOOS   string
 	GOARCH string
+	// GOAMD64, GOARM, GOARM64, and GO386 pin the target microarchitecture level
+	// for reproducible cross-builds (spec-release-build AC-11). Each is emitted
+	// in Overrides only when non-empty.
+	GOAMD64 string
+	GOARM   string
+	GOARM64 string
+	GO386   string
+	// CacheRoot overrides Toolchain.Root when resolving GOCACHE and
+	// GOLANGCI_LINT_CACHE, so a build running inside an extracted git archive
+	// directory can share the main checkout's build cache.
+	CacheRoot string
 }
 
 // Overrides returns the variables that this toolchain SETS: GOCACHE and
-// GOLANGCI_LINT_CACHE always, each spelled where a link inside the root
+// GOLANGCI_LINT_CACHE always, each spelled where a link inside the cache root
 // carries it, CGO_ENABLED always, GOTMPDIR on a test run when
-// TestTempDir has one, and GOMAXPROCS, GOMEMLIMIT, GOOS and GOARCH when opts
-// asks. Like GOCACHE, a GOTMPDIR the caller exported is overridden: the
-// test temp dir is the one place the store trim reaps. It returns KEY=VALUE
-// entries in a fixed order. The test temp dir is resolved here, on the first
-// test run, so a process that starts no test never creates it. It sets no
-// GOROOT and no GOTOOLCHAIN: the process environment holds
-// both, set by gen.Activate, and a second declaration here could only
+// TestTempDir has one, and GOMAXPROCS, GOMEMLIMIT, GOOS, GOARCH, GOAMD64,
+// GOARM, GOARM64 and GO386 when opts asks. Like GOCACHE, a GOTMPDIR the caller
+// exported is overridden: the test temp dir is the one place the store trim
+// reaps. It returns KEY=VALUE entries in a fixed order. The test temp dir is
+// resolved here, on the first test run, so a process that starts no test never
+// creates it. It sets no GOROOT and no GOTOOLCHAIN: the process environment
+// holds both, set by gen.Activate, and a second declaration here could only
 // disagree with it.
 //
 // Overrides is separate from Environment so that a test can verify
@@ -711,13 +722,18 @@ type EnvOptions struct {
 // does not describe the port.
 func (t Toolchain) Overrides(opts EnvOptions) []string {
 	var tb textbuf.Buffer
-	over := make([]string, 0, 8)
+	over := make([]string, 0, 12)
 
+	cacheRoot := t.Root
+	if opts.CacheRoot != "" {
+		cacheRoot = opts.CacheRoot
+	}
 	// Each cache is named where its link lands (gen.Landing), so two verify
-	// worktrees of one commit hand their children the same value.
-	over = append(over, tb.Str("GOCACHE=").Str(gen.Landing(t.Root, GoCache(t.Root))).String())
+	// worktrees of one commit (or an extracted archive using CacheRoot) hand
+	// their children the same value.
+	over = append(over, tb.Str("GOCACHE=").Str(gen.Landing(cacheRoot, GoCache(cacheRoot))).String())
 	tb.Reset()
-	over = append(over, tb.Str("GOLANGCI_LINT_CACHE=").Str(gen.Landing(t.Root, LintCache(t.Root))).String())
+	over = append(over, tb.Str("GOLANGCI_LINT_CACHE=").Str(gen.Landing(cacheRoot, LintCache(cacheRoot))).String())
 
 	if opts.CGO {
 		over = append(over, "CGO_ENABLED=1")
@@ -745,6 +761,22 @@ func (t Toolchain) Overrides(opts EnvOptions) []string {
 	if opts.GOARCH != "" {
 		tb.Reset()
 		over = append(over, tb.Str("GOARCH=").Str(opts.GOARCH).String())
+	}
+	if opts.GOAMD64 != "" {
+		tb.Reset()
+		over = append(over, tb.Str("GOAMD64=").Str(opts.GOAMD64).String())
+	}
+	if opts.GOARM != "" {
+		tb.Reset()
+		over = append(over, tb.Str("GOARM=").Str(opts.GOARM).String())
+	}
+	if opts.GOARM64 != "" {
+		tb.Reset()
+		over = append(over, tb.Str("GOARM64=").Str(opts.GOARM64).String())
+	}
+	if opts.GO386 != "" {
+		tb.Reset()
+		over = append(over, tb.Str("GO386=").Str(opts.GO386).String())
 	}
 	return over
 }
