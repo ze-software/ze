@@ -5,6 +5,7 @@
 package pki
 
 import (
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -20,6 +21,10 @@ import (
 // internal/core/diagnostic/doctor_cert.go so every TLS surface warns at the
 // same point.
 const certExpiryWarnWindow = 30 * 24 * time.Hour
+
+// pkiCertErrPrefix prefixes every named certificate-material error in this
+// file.
+const pkiCertErrPrefix = "pki: certificate "
 
 // errServerTLSNoName is the only fixed error here; the rest name the
 // certificate the operator wrote, so they are built per call.
@@ -40,33 +45,68 @@ var errServerTLSNoName = errors.New("pki: server TLS material requires a certifi
 // must never end up serving a different one: an operator who configured their
 // own chain would see a working HTTPS listener and never learn that ze fell back
 // to a self-signed certificate.
+//
+// Safe for concurrent use; reads the atomically published live store snapshot.
 func ServerTLSMaterial(name string) (certPEM, keyPEM []byte, err error) {
+	return serverTLSMaterial(get().certificates, name)
+}
+
+// ServerTLSMaterialFrom returns the PEM material a TLS server would serve for
+// name from an explicit parsed candidate PKIConfig, using the same lookup,
+// private-key, and chain-assembly checks as ServerTLSMaterial without reading
+// or mutating the installed live PKI store.
+//
+// Validation and reload-preflight callers use this to inspect a candidate
+// certificate before Load installs the candidate store, preserving the live
+// serving material when the candidate is rejected. A nil cfg is treated as an
+// empty certificate set and fails closed.
+//
+// Safe for concurrent use while the caller does not mutate cfg.
+func ServerTLSMaterialFrom(cfg *PKIConfig, name string) (certPEM, keyPEM []byte, err error) {
+	var certificates map[string]*CertificateEntry
+	if cfg != nil {
+		certificates = cfg.Certificates
+	}
+	return serverTLSMaterial(certificates, name)
+}
+
+func serverTLSMaterial(certificates map[string]*CertificateEntry, name string) (certPEM, keyPEM []byte, err error) {
 	if name == "" {
 		return nil, nil, errServerTLSNoName
 	}
 
-	s := get()
-	entry, ok := s.certificates[name]
-	if !ok {
+	entry := certificates[name]
+	if entry == nil {
 		var tb textbuf.Buffer
-		tb.Str("pki: certificate ").Str(name).Str(" not found")
-		if names := certificateNames(s); len(names) > 0 {
+		tb.Str(pkiCertErrPrefix).Str(name).Str(" not found")
+		if names := certificateNames(certificates); len(names) > 0 {
 			tb.Str(" (available: ").Join(names, ", ").Byte(')')
 		}
 		return nil, nil, errors.New(tb.String())
 	}
 	if entry.PrivateKey == nil {
 		var tb textbuf.Buffer
-		return nil, nil, errors.New(tb.Str("pki: certificate ").Str(name).Str(" has no private key").String())
+		return nil, nil, errors.New(tb.Str(pkiCertErrPrefix).Str(name).Str(" has no private key").String())
+	}
+	if len(entry.Raw) == 0 {
+		var tb textbuf.Buffer
+		return nil, nil, errors.New(tb.Str(pkiCertErrPrefix).Str(name).Str(" has no certificate material").String())
 	}
 
 	keyDER, err := x509.MarshalPKCS8PrivateKey(entry.PrivateKey)
 	if err != nil {
 		var tb textbuf.Buffer
-		return nil, nil, errors.New(tb.Str("pki: certificate ").Str(name).Str(": marshal private key: ").Err(err).String())
+		return nil, nil, errors.New(tb.Str(pkiCertErrPrefix).Str(name).Str(": marshal private key: ").Err(err).String())
 	}
 
-	return chainPEM(entry), pem.EncodeToMemory(&pem.Block{Type: pemBlockPrivateKey, Bytes: keyDER}), nil
+	certPEM = chainPEM(entry)
+	keyPEM = pem.EncodeToMemory(&pem.Block{Type: pemBlockPrivateKey, Bytes: keyDER})
+	if _, err := tls.X509KeyPair(certPEM, keyPEM); err != nil {
+		var tb textbuf.Buffer
+		return nil, nil, errors.New(tb.Str(pkiCertErrPrefix).Str(name).Str(": invalid TLS key pair: ").Err(err).String())
+	}
+
+	return certPEM, keyPEM, nil
 }
 
 // chainPEM concatenates the leaf certificate and every stored intermediate into
@@ -80,11 +120,14 @@ func chainPEM(entry *CertificateEntry) []byte {
 	return out
 }
 
-// certificateNames returns the sorted device-certificate names in the store.
-func certificateNames(s *storeState) []string {
-	names := make([]string, 0, len(s.certificates))
-	for n := range s.certificates {
-		names = append(names, n)
+// certificateNames returns the sorted device-certificate names present in
+// certificates.
+func certificateNames(certificates map[string]*CertificateEntry) []string {
+	names := make([]string, 0, len(certificates))
+	for n, entry := range certificates {
+		if entry != nil {
+			names = append(names, n)
+		}
 	}
 	slices.Sort(names)
 	return names
@@ -126,7 +169,7 @@ func CheckCertReference(cfg *PKIConfig, name string, now time.Time) []CertProble
 		var tb textbuf.Buffer
 		tb.Str("certificate ").Str(name).Str(" is referenced but the pki block defines no certificate with that name")
 		if cfg != nil {
-			if names := configCertificateNames(cfg); len(names) > 0 {
+			if names := certificateNames(cfg.Certificates); len(names) > 0 {
 				tb.Str(" (defined: ").Join(names, ", ").Byte(')')
 			}
 		}
@@ -205,15 +248,4 @@ func verifyEntryChain(cfg *PKIConfig, entry *CertificateEntry, now time.Time) er
 		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
 	})
 	return err
-}
-
-// configCertificateNames returns the sorted certificate names a parsed config
-// defines.
-func configCertificateNames(cfg *PKIConfig) []string {
-	names := make([]string, 0, len(cfg.Certificates))
-	for n := range cfg.Certificates {
-		names = append(names, n)
-	}
-	slices.Sort(names)
-	return names
 }

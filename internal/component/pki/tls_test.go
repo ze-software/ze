@@ -3,6 +3,7 @@
 package pki
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -10,6 +11,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"strings"
 	"testing"
@@ -263,6 +265,257 @@ func TestServerTLSMaterialEmptyName(t *testing.T) {
 	_, _, err := ServerTLSMaterial("")
 	if err == nil {
 		t.Fatal("expected an error for an empty certificate name")
+	}
+}
+
+func TestCandidateLGCertificateMaterial(t *testing.T) {
+	// VALIDATES: AC-21 -- ServerTLSMaterialFrom resolves a candidate-only
+	// certificate chain, rejects a live-only certificate name and a candidate
+	// certificate missing its private key (or holding a mismatched key pair),
+	// and never mutates the installed live PKI store.
+	// PREVENTS: config validation or reload preflight from either consulting
+	// stale live certificates or replacing live serving material before apply.
+	notAfter := time.Now().Add(365 * 24 * time.Hour)
+	liveCfg := namedChainPKIConfig(t, "live", "live-only", "", notAfter)
+	candCfg := namedChainPKIConfig(t, "candidate", "cand-only", "cand-keyless", notAfter)
+
+	wrongKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candEntry := candCfg.Certificates["cand-only"]
+	candCfg.Certificates["cand-mismatched"] = &CertificateEntry{
+		Name:             "cand-mismatched",
+		Certificate:      candEntry.Certificate,
+		Raw:              candEntry.Raw,
+		PrivateKey:       wrongKey,
+		Intermediates:    candEntry.Intermediates,
+		RawIntermediates: candEntry.RawIntermediates,
+	}
+
+	if err := Load(liveCfg); err != nil {
+		t.Fatalf("Load(liveCfg): %v", err)
+	}
+	t.Cleanup(func() { _ = Load(nil) })
+
+	wantLiveCertPEM, wantLiveKeyPEM, err := ServerTLSMaterial("live-only")
+	if err != nil {
+		t.Fatalf("baseline ServerTLSMaterial(live-only): %v", err)
+	}
+	if _, err := tls.X509KeyPair(wantLiveCertPEM, wantLiveKeyPEM); err != nil {
+		t.Fatalf("baseline tls.X509KeyPair: %v", err)
+	}
+
+	assertLiveIntact := func(step string) {
+		t.Helper()
+		gotCertPEM, gotKeyPEM, liveErr := ServerTLSMaterial("live-only")
+		if liveErr != nil {
+			t.Fatalf("%s: ServerTLSMaterial(live-only) failed: %v", step, liveErr)
+		}
+		if !bytes.Equal(gotCertPEM, wantLiveCertPEM) {
+			t.Fatalf("%s: live certificate PEM changed", step)
+		}
+		if !bytes.Equal(gotKeyPEM, wantLiveKeyPEM) {
+			t.Fatalf("%s: live private key PEM changed", step)
+		}
+		if strayCert, strayKey, strayErr := ServerTLSMaterial("cand-only"); strayErr == nil || strayCert != nil || strayKey != nil {
+			t.Fatalf("%s: candidate-only certificate leaked into live store: err=%v", step, strayErr)
+		}
+	}
+
+	// 1. Resolve a candidate-only certificate name.
+	candCertPEM, candKeyPEM, err := ServerTLSMaterialFrom(candCfg, "cand-only")
+	if err != nil {
+		t.Fatalf("ServerTLSMaterialFrom(candCfg, cand-only): %v", err)
+	}
+	if got := pemBlockCount(candCertPEM, "CERTIFICATE"); got != 2 {
+		t.Fatalf("candidate certificate PEM holds %d CERTIFICATE blocks, want 2", got)
+	}
+	if bytes.Equal(candCertPEM, wantLiveCertPEM) {
+		t.Fatal("candidate certificate PEM unexpectedly matched installed live PEM")
+	}
+	pair, err := tls.X509KeyPair(candCertPEM, candKeyPEM)
+	if err != nil {
+		t.Fatalf("tls.X509KeyPair(candidate): %v", err)
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leaf.Subject.CommonName != "candidate leaf" {
+		t.Fatalf("candidate leaf CN = %q, want %q", leaf.Subject.CommonName, "candidate leaf")
+	}
+	inter, err := x509.ParseCertificate(pair.Certificate[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inter.Subject.CommonName != "candidate intermediate" {
+		t.Fatalf("candidate intermediate CN = %q, want %q", inter.Subject.CommonName, "candidate intermediate")
+	}
+	assertLiveIntact("after candidate-only resolution")
+
+	// 2. Reject a live-only certificate name absent from the candidate.
+	gotCertPEM, gotKeyPEM, err := ServerTLSMaterialFrom(candCfg, "live-only")
+	if err == nil {
+		t.Fatal("expected live-only name to be rejected against candidate")
+	}
+	if gotCertPEM != nil || gotKeyPEM != nil {
+		t.Fatal("no material may be returned when candidate lookup fails")
+	}
+	if !strings.Contains(err.Error(), "live-only") {
+		t.Fatalf("error %q does not name the missing certificate", err)
+	}
+	if !strings.Contains(err.Error(), "cand-only") {
+		t.Fatalf("error %q does not list candidate certificate names", err)
+	}
+	assertLiveIntact("after live-only rejection")
+
+	// 3. Reject a candidate certificate missing its private key.
+	gotCertPEM, gotKeyPEM, err = ServerTLSMaterialFrom(candCfg, "cand-keyless")
+	if err == nil {
+		t.Fatal("expected keyless candidate certificate to be rejected")
+	}
+	if gotCertPEM != nil || gotKeyPEM != nil {
+		t.Fatal("no material may be returned for a keyless candidate certificate")
+	}
+	if !strings.Contains(err.Error(), "cand-keyless") || !strings.Contains(err.Error(), "private key") {
+		t.Fatalf("error %q does not report missing private key for cand-keyless", err)
+	}
+	assertLiveIntact("after keyless candidate rejection")
+
+	// 4. Reject a candidate certificate whose private key does not match its leaf.
+	gotCertPEM, gotKeyPEM, err = ServerTLSMaterialFrom(candCfg, "cand-mismatched")
+	if err == nil {
+		t.Fatal("expected mismatched candidate key pair to be rejected")
+	}
+	if gotCertPEM != nil || gotKeyPEM != nil {
+		t.Fatal("no material may be returned for a mismatched candidate key pair")
+	}
+	if !strings.Contains(err.Error(), "cand-mismatched") {
+		t.Fatalf("error %q does not name cand-mismatched", err)
+	}
+	assertLiveIntact("after mismatched candidate key rejection")
+
+	// 5. Reject a nil candidate without falling back to the installed store.
+	gotCertPEM, gotKeyPEM, err = ServerTLSMaterialFrom(nil, "live-only")
+	if err == nil {
+		t.Fatal("expected nil candidate to reject live-only name")
+	}
+	if gotCertPEM != nil || gotKeyPEM != nil {
+		t.Fatal("no material may be returned for a nil candidate")
+	}
+	assertLiveIntact("after nil candidate rejection")
+
+	// 6. Reject an empty certificate name.
+	gotCertPEM, gotKeyPEM, err = ServerTLSMaterialFrom(candCfg, "")
+	if !errors.Is(err, errServerTLSNoName) {
+		t.Fatalf("ServerTLSMaterialFrom(candCfg, \"\") error = %v, want %v", err, errServerTLSNoName)
+	}
+	if gotCertPEM != nil || gotKeyPEM != nil {
+		t.Fatal("no material may be returned for an empty certificate name")
+	}
+	assertLiveIntact("after empty name rejection")
+}
+
+// namedChainPKIConfig builds a distinct root -> intermediate -> leaf PKI set
+// labeled by label so tests can verify complete isolation between installed
+// and candidate certificate stores.
+func namedChainPKIConfig(t *testing.T, label, certName, keylessName string, notAfter time.Time) *PKIConfig {
+	t.Helper()
+
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(101),
+		Subject:               pkix.Name{CommonName: label + " root"},
+		NotBefore:             time.Now().Add(-2 * time.Hour),
+		NotAfter:              time.Now().Add(365 * 24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		SubjectKeyId:          []byte(label + "-ca"),
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caCert, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	interKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	interTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(201),
+		Subject:               pkix.Name{CommonName: label + " intermediate"},
+		NotBefore:             time.Now().Add(-2 * time.Hour),
+		NotAfter:              time.Now().Add(365 * 24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		SubjectKeyId:          []byte(label + "-inter"),
+	}
+	interDER, err := x509.CreateCertificate(rand.Reader, interTmpl, caCert, &interKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	interCert, err := x509.ParseCertificate(interDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	devKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	devTmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(301),
+		Subject:      pkix.Name{CommonName: label + " leaf"},
+		NotBefore:    time.Now().Add(-2 * time.Hour),
+		NotAfter:     notAfter,
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:     []string{label + ".example"},
+	}
+	devDER, err := x509.CreateCertificate(rand.Reader, devTmpl, interCert, &devKey.PublicKey, interKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	devCert, err := x509.ParseCertificate(devDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	certs := map[string]*CertificateEntry{
+		certName: {
+			Name:             certName,
+			Certificate:      devCert,
+			Raw:              devDER,
+			PrivateKey:       devKey,
+			Intermediates:    []*x509.Certificate{interCert},
+			RawIntermediates: [][]byte{interDER},
+		},
+	}
+	if keylessName != "" {
+		certs[keylessName] = &CertificateEntry{
+			Name:             keylessName,
+			Certificate:      devCert,
+			Raw:              devDER,
+			Intermediates:    []*x509.Certificate{interCert},
+			RawIntermediates: [][]byte{interDER},
+		}
+	}
+
+	return &PKIConfig{
+		CACerts: map[string]*CACertEntry{
+			label + "-ca": {Name: label + "-ca", Certificate: caCert, Raw: caDER},
+		},
+		Certificates: certs,
 	}
 }
 
