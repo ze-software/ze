@@ -433,6 +433,9 @@ func (p *Peer) effectiveLinkScopeChanged(prevScope, nextScope *linkScope, prevFa
 	if prevOnLink != nextOnLink {
 		return true
 	}
+	if !peerConnectedPrefixesEqual(prevScope, nextScope) {
+		return true
+	}
 	if prevFacts != nil && nextFacts != nil {
 		if prevFacts.selfMode != nextFacts.selfMode {
 			return true
@@ -477,6 +480,54 @@ func (p *Peer) effectiveLinkScopeChanged(prevScope, nextScope *linkScope, prevFa
 			return true
 		}
 		if prevScope.thirdPartyAnswer(global) != nextScope.thirdPartyAnswer(global) {
+			return true
+		}
+	}
+	return false
+}
+
+// peerConnectedPrefixesEqual reports whether prevScope and nextScope contain
+// the same set of connected prefixes matching ls.peer, independent of slice
+// order or unrelated interfaces. This detects an interface prefix length change
+// that changes sameLinkLayerSegment or shared-subnet membership while keeping
+// peerOnLink true, without firing on unrelated interfaces or table reorders.
+func peerConnectedPrefixesEqual(prevScope, nextScope *linkScope) bool {
+	if !peerConnectedPrefixesSubset(prevScope, nextScope) {
+		return false
+	}
+	return peerConnectedPrefixesSubset(nextScope, prevScope)
+}
+
+func peerConnectedPrefixesSubset(a, b *linkScope) bool {
+	if a == nil {
+		return true
+	}
+	if !a.peer.IsValid() {
+		return true
+	}
+	for _, pa := range a.connected {
+		if !pa.Contains(a.peer) {
+			continue
+		}
+		if !scopeContainsMaskedPeerPrefix(b, pa.Masked()) {
+			return false
+		}
+	}
+	return true
+}
+
+func scopeContainsMaskedPeerPrefix(s *linkScope, want netip.Prefix) bool {
+	if s == nil {
+		return false
+	}
+	if !s.peer.IsValid() {
+		return false
+	}
+	for _, pb := range s.connected {
+		if !pb.Contains(s.peer) {
+			continue
+		}
+		if pb.Masked() == want {
 			return true
 		}
 	}

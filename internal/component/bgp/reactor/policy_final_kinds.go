@@ -9,7 +9,15 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/opererr"
+)
+
+var errOrdinaryOwnerLost = errors.New("destination lost its ordinary selecting owner")
+
+const (
+	errOrdinaryOwnerWhy = "Selected output requires its exact current selecting process"
+	fixOrdinaryReload   = "ze request reload"
 )
 
 // exportFinalKinds records dispositions, or changed kinds, using the same
@@ -47,51 +55,96 @@ type peerExportPolicyEvents interface {
 	OnPeerExportPolicy(context.Context, *plugin.PeerInfo, plugin.SelectedOwner, bool) error
 }
 
+// authenticatedOrdinaryOwner resolves and authenticates this destination's
+// current ordinary selecting owner for session. Returns
+// errRecoveryDestinationClosed when session or its dissemination snapshot is
+// no longer current.
+func (p *Peer) authenticatedOrdinaryOwner(session *Session) (*process.Process, plugin.SelectedOwner, *disseminationSnapshot, error) {
+	snapshot := p.selectedOwnerSnapshot()
+	if snapshot == nil {
+		return nil, plugin.SelectedOwner{}, nil, errOrdinaryOwnerLost
+	}
+	if snapshot.err != nil {
+		return nil, plugin.SelectedOwner{}, nil, errOrdinaryOwnerLost
+	}
+	if !snapshot.owner.IsSet() {
+		return nil, plugin.SelectedOwner{}, nil, errOrdinaryOwnerLost
+	}
+	if snapshot.owner.Explicit() {
+		return nil, plugin.SelectedOwner{}, nil, errOrdinaryOwnerLost
+	}
+	if snapshot.session != session {
+		return nil, plugin.SelectedOwner{}, nil, errRecoveryDestinationClosed
+	}
+	if p.currentSession() != session {
+		return nil, plugin.SelectedOwner{}, nil, errRecoveryDestinationClosed
+	}
+	if p.reactor == nil {
+		return nil, plugin.SelectedOwner{}, nil, opererr.New("destination has no reactor for selecting owner lookup", errOrdinaryOwnerWhy, fixOrdinaryReload)
+	}
+	if p.reactor.api == nil {
+		return nil, plugin.SelectedOwner{}, nil, opererr.New("destination has no plugin server for selecting owner lookup", errOrdinaryOwnerWhy, fixOrdinaryReload)
+	}
+	manager := p.reactor.api.ProcessManager()
+	if manager == nil {
+		return nil, plugin.SelectedOwner{}, nil, opererr.New("destination has no selecting process manager", errOrdinaryOwnerWhy, fixOrdinaryReload)
+	}
+	proc := manager.GetProcess(snapshot.owner.Name())
+	if proc == nil {
+		return nil, plugin.SelectedOwner{}, nil, opererr.New("destination selecting process has ended", errOrdinaryOwnerWhy, fixOrdinaryReload)
+	}
+	owner, err := proc.SelectedOwner()
+	if err != nil {
+		return nil, plugin.SelectedOwner{}, nil, err
+	}
+	kind, err := snapshot.ExportKind(owner, true)
+	if err != nil {
+		return nil, plugin.SelectedOwner{}, nil, err
+	}
+	if kind != filterapi.ExportOrdinaryLearned {
+		return nil, plugin.SelectedOwner{}, nil, opererr.New("destination lost its ordinary learned output authority", errOrdinaryOwnerWhy, fixOrdinaryReload)
+	}
+	if p.currentSession() != session {
+		return nil, plugin.SelectedOwner{}, nil, errRecoveryDestinationClosed
+	}
+	if p.selectedOwnerSnapshot() != snapshot {
+		return nil, plugin.SelectedOwner{}, nil, errRecoveryDestinationClosed
+	}
+	return proc, owner, snapshot, nil
+}
+
 // reconcileSelectedExport asks the existing owner to reoffer its current selections.
 // An absent-policy change that keeps local output eligible MUST reoffer learned
 // routes only. Settlement joins final output and earlier admitted work.
 func (p *Peer) reconcileSelectedExport(ctx context.Context, session *Session, includeLocal bool) error {
-	snapshot := p.selectedOwnerSnapshot()
-	if snapshot == nil || snapshot.err != nil || !snapshot.owner.IsSet() || snapshot.owner.Explicit() {
-		return errors.New("export final reconciliation lost its ordinary selecting owner")
-	}
-	if snapshot.session != session || p.currentSession() != session {
-		return errRecoveryDestinationClosed
+	_, owner, snapshot, err := p.authenticatedOrdinaryOwner(session)
+	if err != nil {
+		return err
 	}
 	dispatcher, ok := p.reactor.bindEvents.(peerExportPolicyEvents)
 	if !ok {
 		return errors.New("export final reconciliation needs the selecting owner's policy event dispatcher")
 	}
 	peer := establishedPeerInfo(p)
-	if peer.DestinationSession == 0 || peer.SelectedOwner != snapshot.owner.Name() {
+	if peer.DestinationSession == 0 {
 		return errors.New("export final reconciliation lost its captured destination authority")
 	}
-	manager := p.reactor.api.ProcessManager()
-	if manager == nil {
-		return opererr.New("export final reconciliation has no selecting process manager", "The policy reoffer requires its exact current selecting process", "ze request reload")
+	if peer.SelectedOwner != snapshot.owner.Name() {
+		return errors.New("export final reconciliation lost its captured destination authority")
 	}
-	proc := manager.GetProcess(snapshot.owner.Name())
-	if proc == nil {
-		return opererr.New("export final reconciliation selecting process has ended", "The policy reoffer requires its exact current selecting process", "ze request reload")
+	if p.currentSession() != session {
+		return errRecoveryDestinationClosed
 	}
-	owner, err := proc.SelectedOwner()
-	if err != nil {
-		return err
-	}
-	kind, err := snapshot.ExportKind(owner, true)
-	if err != nil {
-		return err
-	}
-	if kind != filterapi.ExportOrdinaryLearned {
-		return opererr.New("export final reconciliation lost its ordinary learned output authority", "The policy reoffer requires its exact current selecting process", "ze request reload")
-	}
-	if p.currentSession() != session || p.selectedOwnerSnapshot() != snapshot {
+	if p.selectedOwnerSnapshot() != snapshot {
 		return errRecoveryDestinationClosed
 	}
 	if err := dispatcher.OnPeerExportPolicy(ctx, &peer, owner, includeLocal); err != nil {
 		return fmt.Errorf("export final selected reconciliation: %w", err)
 	}
-	if p.currentSession() != session || p.selectedOwnerSnapshot() != snapshot {
+	if p.currentSession() != session {
+		return errRecoveryDestinationClosed
+	}
+	if p.selectedOwnerSnapshot() != snapshot {
 		return errRecoveryDestinationClosed
 	}
 	return nil

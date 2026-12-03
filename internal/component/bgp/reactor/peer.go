@@ -803,12 +803,18 @@ type Peer struct {
 	// readvertiseWake carries one pending signal to this peer's coalescing
 	// readvertise worker. Capacity 1; senders never block.
 	readvertiseWake chan struct{}
+	// readvertiseCooldown overrides defaultReadvertiseCooldown for this peer
+	// when positive (unit tests). Zero uses defaultReadvertiseCooldown.
+	readvertiseCooldown time.Duration
 	// readvertiseAllFamilies records that a stale-stamp write or unnarrowed
 	// flip requires re-advertising every IPv6-capable candidate family.
 	readvertiseAllFamilies atomic.Bool
 	// readvertiseSignalHook is nil in production; unit tests install it to
 	// observe readvertise signals directly.
 	readvertiseSignalHook atomic.Pointer[func(session *Session, allCandidates bool)]
+	// readvertisePassHook is nil in production; unit tests install it to
+	// observe or synchronize per-peer readvertise passes deterministically.
+	readvertisePassHook atomic.Pointer[func(context.Context)]
 	// readvertiseDiag tracks this peer's active doctor-bgp-next-hop-readvertise
 	// warning state for coded-Warn deduplication (readvertise_diagnostic.go).
 	readvertiseDiag readvertiseDiagState
@@ -2246,6 +2252,7 @@ func (p *Peer) StartWithContext(ctx context.Context) {
 		return // Already running
 	}
 	p.ctx, p.cancel = context.WithCancel(ctx)
+	runCtx := p.ctx
 	p.mu.Unlock()
 
 	// The next connection cycle is the operator's start, so runOnce fires
@@ -2264,8 +2271,9 @@ func (p *Peer) StartWithContext(ctx context.Context) {
 	// during plugin startup used to be answered by re-opening the outbound rail
 	// on a peer the stop had already marked and notified.
 
-	p.wg.Add(1)
+	p.wg.Add(2)
 	go p.run()
+	go p.readvertiseWorker(runCtx)
 }
 
 // ConnectRetryCounter returns RFC 4271 §8.1.1 mandatory session attribute 2:

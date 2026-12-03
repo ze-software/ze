@@ -10,10 +10,13 @@
 package reactor
 
 import (
+	"bufio"
+	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"log/slog"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -21,25 +24,32 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/selector"
+	"github.com/ze-software/ze/internal/test/sim"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
+	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // TestRFC2545ConfigStaticAttributionOverlap proves Issue 5 / AC-7 under -race:
@@ -1226,4 +1236,518 @@ func TestRFC2545ReadvertiseDiagnosticRaiseAndClear(t *testing.T) {
 	require.Len(t, foundCheck.Check(diagnostic.DoctorCheckContext{}), 1)
 	r.cleanup()
 	assert.Empty(t, foundCheck.Check(diagnostic.DoctorCheckContext{}), "reactor stop must clear active readvertise warning")
+}
+
+type readvertiseChannelTimer struct {
+	clock.Timer
+	ch <-chan time.Time
+}
+
+func (t *readvertiseChannelTimer) C() <-chan time.Time {
+	return t.ch
+}
+
+// readvertiseTestClock wraps sim.FakeClock so NewTimer fires deterministically
+// via AfterFunc when Add advances simulated time (sim.FakeClock.NewTimer is
+// intentionally inert).
+type readvertiseTestClock struct {
+	*sim.FakeClock
+}
+
+func newReadvertiseTestClock() *readvertiseTestClock {
+	return &readvertiseTestClock{
+		FakeClock: sim.NewFakeClock(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)),
+	}
+}
+
+func (c *readvertiseTestClock) NewTimer(d time.Duration) clock.Timer {
+	ch := make(chan time.Time, 1)
+	timer := c.FakeClock.AfterFunc(d, func() {
+		select {
+		case ch <- c.Now():
+		default:
+		}
+	})
+	return &readvertiseChannelTimer{Timer: timer, ch: ch}
+}
+
+// newEstablishedIPv6TestPeer builds an established IPv6 eBGP peer with a
+// recording socket for unit-testing family-scoped static passes and
+// readvertise orchestration without TCP sockets.
+func newEstablishedIPv6TestPeer(t *testing.T, addr string, families ...family.Family) (*Peer, *recordingConn) {
+	t.Helper()
+	settings := NewPeerSettings(netip.MustParseAddr(addr), 65000, 65001, 0x0a000001)
+	settings.LocalAddress = netip.MustParseAddr("2001:db8:1::1")
+	settings.LinkLocal = netip.MustParseAddr("fe80::1")
+	settings.ExportPolicy = mustPolicy(t, nil, routepolicy.FinalAccept)
+
+	peer := NewPeer(settings)
+	peer.state.Store(int32(PeerStateEstablished))
+
+	session := NewSession(settings)
+	session.adjOut = &peer.adjOut
+	session.initialReplay.Store(1)
+	session.transport.Store(&sessionTransport{local: netip.MustParseAddr("2001:db8:1::1")})
+	require.NoError(t, session.fsm.Event(fsm.EventManualStart))
+	require.NoError(t, session.fsm.Event(fsm.EventTCPConnectionConfirmed))
+	require.NoError(t, session.fsm.Event(fsm.EventBGPOpen))
+	require.NoError(t, session.fsm.Event(fsm.EventKeepaliveMsg))
+	require.Equal(t, fsm.StateEstablished, session.fsm.State())
+
+	conn := &recordingConn{}
+	session.mu.Lock()
+	session.conn = conn
+	session.bufWriter = bufio.NewWriterSize(conn, 4096)
+	session.mu.Unlock()
+
+	peer.mu.Lock()
+	peer.session = session
+	peer.upSession = session
+	peer.upPhase = sessionUpDelivered
+	peer.mu.Unlock()
+
+	negotiateForwardTestFamilies(peer, families...)
+	peer.setTestInitialSync(1, true)
+	return peer, conn
+}
+
+// TestRFC2545ReadvertiseBurstCoalescing verifies 1A per-peer coalescing:
+//   - When idle, the first effective flip executes immediately (0 ms delay).
+//   - A 5-event burst during the 1 s cooldown collapses into at most 1 trailing
+//     pass after the cooldown expires.
+//   - Unrelated neighbor entries, table reorders, unrelated interface prefixes,
+//     and watch-status-only updates trigger 0 passes, while a prefix change
+//     affecting the peer's own subnet (keeping peerOnLink true) triggers a pass.
+//   - A slow pass on Peer A does not block Peer B's per-peer worker.
+//   - Shutdown while idle or in cooldown joins cleanly, and stopping/retired
+//     sessions emit no passes or warnings.
+//
+// VALIDATES: AC-3 / 1A burst coalescing, per-peer worker isolation, effective
+// change filtering, and clean worker lifecycle.
+// PREVENTS: Issue 3 whole-table resend storms on link flap, cross-peer
+// head-of-line blocking, spurious passes on table noise, and goroutine leaks.
+func TestRFC2545ReadvertiseBurstCoalescing(t *testing.T) {
+	t.Run("burst-coalescing-and-noise-filtering", func(t *testing.T) {
+		r, peer, curAddrs, curNeighbors := newIPv6ScopePeer(t, true)
+		clk := newReadvertiseTestClock()
+		peer.SetClock(clk)
+		// Hold the dial loop administratively idle so only readvertiseWorker
+		// arms timers on clk.
+		peer.adminDown.Store(true)
+
+		var passCount atomic.Int32
+		passCh := make(chan int32, 16)
+		hook := func(context.Context) {
+			n := passCount.Add(1)
+			passCh <- n
+		}
+		peer.readvertisePassHook.Store(&hook)
+
+		peer.StartWithContext(t.Context())
+		t.Cleanup(func() {
+			peer.Stop()
+			waitCtx, waitCancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer waitCancel()
+			require.NoError(t, peer.Wait(waitCtx))
+		})
+
+		// 1. First effective flip while idle runs immediately (0 ms settle delay).
+		offLink := []netip.Prefix{netip.MustParsePrefix("2001:db8:1::1/128")}
+		curAddrs.Store(&offLink)
+		r.refreshPeerLinkScopes()
+
+		select {
+		case n := <-passCh:
+			assert.Equal(t, int32(1), n)
+		case <-time.After(2 * time.Second):
+			t.Fatal("first effective flip did not execute immediately")
+		}
+		require.True(t, clk.AwaitTimers(1, 2*time.Second), "worker must arm 1s cooldown timer after pass")
+
+		// 2. Five rapid effective flips during cooldown collapse into at most 1 trailing pass.
+		onLink := []netip.Prefix{netip.MustParsePrefix("2001:db8:1::/64")}
+		for i := range 5 {
+			if i%2 == 0 {
+				curAddrs.Store(&onLink)
+			} else {
+				curAddrs.Store(&offLink)
+			}
+			r.refreshPeerLinkScopes()
+		}
+
+		// Halfway through cooldown: still only the initial pass.
+		clk.Add(500 * time.Millisecond)
+		assert.Equal(t, int32(1), passCount.Load(), "burst during cooldown must not run before cooldown expires")
+
+		// Expire the 1 s cooldown: exactly 1 trailing pass runs.
+		clk.Add(600 * time.Millisecond)
+		select {
+		case n := <-passCh:
+			assert.Equal(t, int32(2), n)
+		case <-time.After(2 * time.Second):
+			t.Fatal("trailing pass did not run after cooldown expired")
+		}
+
+		// Expire the trailing pass's cooldown with no further flips -> returns to idle.
+		require.True(t, clk.AwaitTimers(1, 2*time.Second), "worker must arm cooldown timer after trailing pass")
+		clk.Add(defaultReadvertiseCooldown + time.Millisecond)
+		assert.Equal(t, int32(2), passCount.Load(), "quiet cooldown expiry must not trigger another pass")
+
+		// 3. Unrelated neighbor, unrelated interface prefix, table reorder, and
+		// watch-status-only changes trigger 0 passes.
+		unrelatedNeigh := []network.Neighbor{{
+			Address:     netip.MustParseAddr("2001:db8:99::9"),
+			LinkAddress: "02:00:00:00:00:99",
+			Device:      "eth9",
+			Binding:     network.NeighborBindingValid,
+		}, {
+			Address:     netip.MustParseAddr("fe80::99"),
+			LinkAddress: "02:00:00:00:00:99",
+			Device:      "eth9",
+			Binding:     network.NeighborBindingValid,
+		}}
+		curNeighbors.Store(&unrelatedNeigh)
+		r.refreshPeerLinkScopes()
+
+		withUnrelatedA := []netip.Prefix{
+			netip.MustParsePrefix("2001:db8:1::/64"),
+			netip.MustParsePrefix("2001:db8:99::/64"),
+		}
+		curAddrs.Store(&withUnrelatedA)
+		r.refreshPeerLinkScopes()
+
+		withUnrelatedReordered := []netip.Prefix{
+			netip.MustParsePrefix("2001:db8:99::/64"),
+			netip.MustParsePrefix("2001:db8:1::/64"),
+		}
+		curAddrs.Store(&withUnrelatedReordered)
+		r.refreshPeerLinkScopes()
+
+		// Watch-status-only update with identical connected prefixes and neighbor links.
+		storedScope := peer.llScope.Load()
+		require.NotNil(t, storedScope)
+		stoppedView := storedScope.neighbors
+		stoppedView.watch.status = neighborWatchStopped
+		peer.refreshForwardFactsIfLiveSeq(storedScope.connected, stoppedView, 0)
+
+		assert.Equal(t, int32(2), passCount.Load(), "unrelated neighbor, table reorder, and watch-status-only changes must trigger 0 passes")
+
+		// 4. Changing a peer-containing prefix while keeping peerOnLink == true
+		// (e.g. /64 -> /112 affecting sameLinkLayerSegment) MUST trigger a pass.
+		narrowedPeerPrefix := []netip.Prefix{
+			netip.MustParsePrefix("2001:db8:99::/64"),
+			netip.MustParsePrefix("2001:db8:1::/112"),
+		}
+		curAddrs.Store(&narrowedPeerPrefix)
+		r.refreshPeerLinkScopes()
+
+		select {
+		case n := <-passCh:
+			assert.Equal(t, int32(3), n)
+		case <-time.After(2 * time.Second):
+			t.Fatal("prefix change affecting peer's subnet did not trigger a pass")
+		}
+	})
+
+	t.Run("slow-peer-does-not-block-fast-peer", func(t *testing.T) {
+		clkA := newReadvertiseTestClock()
+		clkB := newReadvertiseTestClock()
+
+		peerA := NewPeer(NewPeerSettings(netip.MustParseAddr("2001:db8:1::10"), 65000, 65001, 0x0a000001))
+		peerB := NewPeer(NewPeerSettings(netip.MustParseAddr("2001:db8:1::11"), 65000, 65002, 0x0a000001))
+		peerA.SetClock(clkA)
+		peerB.SetClock(clkB)
+		peerA.adminDown.Store(true)
+		peerB.adminDown.Store(true)
+
+		peerAStarted := make(chan struct{})
+		peerARelease := make(chan struct{})
+		peerADone := make(chan struct{})
+		peerBDone := make(chan struct{})
+
+		hookA := func(context.Context) {
+			close(peerAStarted)
+			<-peerARelease
+			close(peerADone)
+		}
+		hookB := func(context.Context) {
+			close(peerBDone)
+		}
+		peerA.readvertisePassHook.Store(&hookA)
+		peerB.readvertisePassHook.Store(&hookB)
+
+		peerA.StartWithContext(t.Context())
+		peerB.StartWithContext(t.Context())
+		t.Cleanup(func() {
+			select {
+			case <-peerARelease:
+			default:
+				close(peerARelease)
+			}
+			peerA.Stop()
+			peerB.Stop()
+			waitCtx, waitCancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer waitCancel()
+			require.NoError(t, peerA.Wait(waitCtx))
+			require.NoError(t, peerB.Wait(waitCtx))
+		})
+
+		peerA.scheduleReadvertise(nil, false)
+		select {
+		case <-peerAStarted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("peer A pass did not start")
+		}
+
+		// Peer B runs and finishes while Peer A is still blocked inside its pass.
+		peerB.scheduleReadvertise(nil, false)
+		select {
+		case <-peerBDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("slow Peer A blocked Peer B's readvertise worker")
+		}
+
+		close(peerARelease)
+		select {
+		case <-peerADone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("peer A did not finish after release")
+		}
+	})
+
+	t.Run("clean-shutdown-and-retired-session", func(t *testing.T) {
+		report.ResetForTest()
+		t.Cleanup(report.ResetForTest)
+
+		clk := newReadvertiseTestClock()
+		peer := NewPeer(NewPeerSettings(netip.MustParseAddr("2001:db8:1::12"), 65000, 65001, 0x0a000001))
+		peer.SetClock(clk)
+		peer.adminDown.Store(true)
+
+		passed := make(chan struct{}, 2)
+		hook := func(context.Context) {
+			passed <- struct{}{}
+		}
+		peer.readvertisePassHook.Store(&hook)
+
+		peer.StartWithContext(t.Context())
+		peer.scheduleReadvertise(nil, false)
+		select {
+		case <-passed:
+		case <-time.After(2 * time.Second):
+			t.Fatal("initial pass did not run")
+		}
+		require.True(t, clk.AwaitTimers(1, 2*time.Second), "worker must enter cooldown before Stop")
+
+		// Stop while worker is parked in cooldown; Wait must join cleanly.
+		peer.stopping.Store(true)
+		peer.Stop()
+		waitCtx, waitCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer waitCancel()
+		require.NoError(t, peer.Wait(waitCtx))
+
+		// Retired / non-established peer with no hook runs quietly with no warning.
+		idlePeer := NewPeer(NewPeerSettings(netip.MustParseAddr("2001:db8:1::13"), 65000, 65001, 0x0a000001))
+		idlePeer.reactor = New(&Config{LocalAS: 65000})
+		idlePeer.runReadvertisePass(t.Context())
+		assert.Empty(t, readvertiseDiagnostics(), "non-established peer pass must not raise a warning")
+	})
+}
+
+// TestRFC2545StaticPassKeepsOtherFamilies verifies that the family-scoped
+// static re-advertisement pass:
+//   - Re-advertises only the requested candidate family (IPv6 unicast) with the
+//     updated link-local next hop while emitting no IPv4 unicast UPDATE.
+//   - Leaves IPv4 unicast intact in staticWire.routes and staticWire.nextHops.
+//   - Sends nothing on an unchanged config reload and withdraws IPv4 cleanly
+//     when a later reload removes it.
+//   - Withdraws a held IPv6 route via staticWire.nextHops when its next hop
+//     stops resolving, removing only that route from staticWire.
+//
+// VALIDATES: family-scoped Peer.readvertiseStaticRoutesForFamily isolation and
+// staticWire next-hop fallback withdrawal.
+// PREVENTS: cross-family staticWire clobbering, duplicate IPv4 sends on IPv6
+// flips, or dropped withdrawals after static pass.
+func TestRFC2545StaticPassKeepsOtherFamilies(t *testing.T) {
+	peer, conn := newEstablishedIPv6TestPeer(t, "2001:db8:1::2", family.IPv4Unicast, family.IPv6Unicast)
+	peer.refreshLinkScopeWith([]netip.Prefix{netip.MustParsePrefix("2001:db8:1::1/128")}, neighborView{})
+	peer.refreshForwardFactsFrom(linkTableRead{
+		connected: []netip.Prefix{netip.MustParsePrefix("2001:db8:1::1/128")},
+	})
+
+	v4Route := staticRouteAt("198.51.100.0/24", "192.0.2.1")
+	v6Route := StaticRoute{
+		Prefix:  netip.MustParsePrefix("2001:db8:200::/48"),
+		NextHop: bgptypes.NewNextHopSelf(),
+	}
+	peer.settings.StaticRoutes = []StaticRoute{v4Route, v6Route}
+	peer.runInitialSyncNow()
+
+	peer.staticMu.Lock()
+	require.Len(t, peer.staticWire.routes, 2)
+	require.Equal(t, netip.MustParseAddr("192.0.2.1"), peer.staticWire.nextHops[v4Route.RouteKey()])
+	require.Equal(t, netip.MustParseAddr("2001:db8:1::1"), peer.staticWire.nextHops[v6Route.RouteKey()])
+	peer.staticMu.Unlock()
+
+	// Flip to shared /64 subnet and run the static pass for IPv6 unicast only.
+	peer.refreshLinkScopeWith([]netip.Prefix{netip.MustParsePrefix("2001:db8:1::/64")}, neighborView{})
+	before := len(conn.written())
+	peer.readvertiseStaticRoutesForFamily(t.Context(), peer.session, family.IPv6Unicast)
+
+	bodies := updateBodies(t, conn.written()[before:])
+	require.Len(t, bodies, 1, "IPv6 static pass must emit only the IPv6 route")
+	upd, err := message.UnpackUpdate(bodies[0])
+	require.NoError(t, err)
+	assert.Empty(t, upd.NLRI, "IPv6 static pass must not emit legacy IPv4 NLRI")
+	assert.Empty(t, upd.WithdrawnRoutes)
+	_, _, reachRaw, found := attribute.AttrFind(upd.PathAttributes, attribute.AttrMPReachNLRI)
+	require.True(t, found, "IPv6 static pass must emit MP_REACH_NLRI")
+	mpReach, err := attribute.ParseMPReachNLRI(reachRaw)
+	require.NoError(t, err)
+	assert.Equal(t, attribute.AFIIPv6, mpReach.AFI)
+	assert.Equal(t, attribute.SAFIUnicast, mpReach.SAFI)
+	assert.Equal(t, []netip.Addr{
+		netip.MustParseAddr("2001:db8:1::1"),
+		netip.MustParseAddr("fe80::1"),
+	}, mpReach.NextHops.Slice(), "re-advertised IPv6 static route must carry global + link-local next hop")
+
+	// IPv4 unicast entry must remain intact in staticWire.routes and nextHops.
+	peer.staticMu.Lock()
+	require.Len(t, peer.staticWire.routes, 2)
+	assert.Equal(t, netip.MustParseAddr("192.0.2.1"), peer.staticWire.nextHops[v4Route.RouteKey()])
+	assert.Equal(t, netip.MustParseAddr("2001:db8:1::1"), peer.staticWire.nextHops[v6Route.RouteKey()])
+	peer.staticMu.Unlock()
+
+	// Unchanged reload must send nothing.
+	beforeReload := len(conn.written())
+	peer.deliverStaticRouteDelta([]StaticRoute{v4Route, v6Route})
+	assert.Equal(t, beforeReload, len(conn.written()), "unchanged reload after IPv6 static pass must emit nothing")
+
+	// Removing IPv4 route on reload must withdraw IPv4 cleanly.
+	beforeRemove := len(conn.written())
+	peer.deliverStaticRouteDelta([]StaticRoute{v6Route})
+	removeBodies := updateBodies(t, conn.written()[beforeRemove:])
+	require.Len(t, removeBodies, 1)
+	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}, updatePrefixes(t, removeBodies[0], true))
+
+	// Re-add IPv4, then drop local IPv6 endpoint so IPv6 NextHopSelf fails:
+	// IPv6 pass must withdraw IPv6 using staticWire.nextHops while keeping IPv4.
+	peer.deliverStaticRouteDelta([]StaticRoute{v4Route, v6Route})
+	peer.settings.StaticRoutes = []StaticRoute{v4Route, v6Route}
+	peer.session.transport.Store(&sessionTransport{})
+	peer.settings.LocalAddress = netip.Addr{}
+
+	beforeLoss := len(conn.written())
+	peer.readvertiseStaticRoutesForFamily(t.Context(), peer.session, family.IPv6Unicast)
+	lossBodies := updateBodies(t, conn.written()[beforeLoss:])
+	require.Len(t, lossBodies, 1, "unresolvable held IPv6 static route must be withdrawn")
+	lossUpd, err := message.UnpackUpdate(lossBodies[0])
+	require.NoError(t, err)
+	_, _, unreachRaw, unreachFound := attribute.AttrFind(lossUpd.PathAttributes, attribute.AttrMPUnreachNLRI)
+	require.True(t, unreachFound, "IPv6 static loss must emit MP_UNREACH_NLRI")
+	mpUnreach, err := attribute.ParseMPUnreachNLRI(unreachRaw)
+	require.NoError(t, err)
+	assert.Equal(t, attribute.AFIIPv6, mpUnreach.AFI)
+	assert.Equal(t, attribute.SAFIUnicast, mpUnreach.SAFI)
+	assert.NotEmpty(t, mpUnreach.NLRI)
+
+	peer.staticMu.Lock()
+	require.Len(t, peer.staticWire.routes, 1, "withdrawn IPv6 route must be removed while IPv4 stays held")
+	assert.Equal(t, v4Route.RouteKey(), peer.staticWire.routes[0].RouteKey())
+	assert.Equal(t, netip.MustParseAddr("192.0.2.1"), peer.staticWire.nextHops[v4Route.RouteKey()])
+	_, v6StillRecorded := peer.staticWire.nextHops[v6Route.RouteKey()]
+	assert.False(t, v6StillRecorded)
+	peer.staticMu.Unlock()
+}
+
+// TestRFC2545ScopedRSWithoutReceiveStoreControl verifies AC-8 / fail-closed
+// behavior when an explicit route-server owner serves an IPv6 peer without a
+// receive store (no replay-routes command registered):
+//   - The first condition flip raises 1 active doctor-bgp-next-hop-readvertise
+//     warning and 1 coded Warn log, and emits 0 guessed UPDATEs to the peer.
+//   - A repeated flip neither duplicates the warning nor emits a second Warn.
+//   - Session reset clears the active warning.
+//
+// VALIDATES: AC-8 absent-receive-store failure diagnostic, deduplication,
+// fail-closed silence, and session-reset clearing.
+// PREVENTS: silent dropped re-advertisements, guessed reads from bgp-rib, or
+// log spam on repeated flips without bgp-adj-rib-in.
+func TestRFC2545ScopedRSWithoutReceiveStoreControl(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+
+	sink := &syncBuffer{}
+	lg := slog.New(slog.NewTextHandler(sink, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	savedLogger := reactorLogger
+	reactorLogger = func() *slog.Logger { return lg }
+	t.Cleanup(func() { reactorLogger = savedLogger })
+
+	const rsOwnerName = "test-rfc2545-scoped-rs-no-store"
+	regSnap := registry.Snapshot()
+	t.Cleanup(func() { registry.Restore(regSnap) })
+	require.NoError(t, registry.Register(registry.Registration{
+		Name:              rsOwnerName,
+		Description:       "Test explicit RS owner without receive store",
+		Claims:            []string{"bgp-peer-up-replay"},
+		ClaimSessionScope: []rpc.FilterSessionFact{{Fact: "rs-client", Values: []string{"true"}}},
+		Sends:             testAllBGPSendDecls(),
+		Receives:          testAllBGPReceiveDecls(),
+		RunEngine: func(conn net.Conn) int {
+			p := sdk.NewWithConn(rsOwnerName, conn)
+			if err := p.Run(context.Background(), &sdk.Registration{
+				Claims:   []string{"bgp-peer-up-replay"},
+				Sends:    testAllBGPSendDecls(),
+				Receives: testAllBGPReceiveDecls(),
+			}); err != nil {
+				return 1
+			}
+			return 0
+		},
+		CLIHandler: func([]string) int { return 0 },
+	}))
+
+	r := New(&Config{LocalAS: 65000})
+	peer, conn := newEstablishedIPv6TestPeer(t, "2001:db8:1::2", family.IPv6Unicast)
+	peer.settings.RSClient = true
+	peer.reactor = r
+	r.mu.Lock()
+	r.peers[peer.settings.PeerKey()] = peer
+	r.mu.Unlock()
+
+	srv := policyFinalPluginServer(t, r, rsOwnerName)
+	require.Nil(t, srv.Dispatcher().Registry().Lookup(ribevents.ReplayRoutesCommand),
+		"receive store must be absent in this control test")
+
+	peer.refreshForwardFactsFrom(linkTableRead{
+		connected: []netip.Prefix{netip.MustParsePrefix("2001:db8:1::/64")},
+	})
+	require.False(t, peer.ordinarySelectedExport(), "RS peer must use explicit-role path")
+	require.Len(t, peer.policyReplayOwners(), 1, "explicit RS owner must be resolved from delivery graph")
+
+	countWarnLines := func() int {
+		return strings.Count(sink.String(), "code="+CodeDoctorBGPNextHopReadvertise)
+	}
+
+	before := len(conn.written())
+
+	// 1. First flip pass raises 1 active warning and 1 coded Warn log, with 0 wire writes.
+	peer.runReadvertisePass(t.Context())
+	rows := readvertiseDiagnostics()
+	require.Len(t, rows, 1)
+	assert.Equal(t, CodeDoctorBGPNextHopReadvertise, rows[0].Code)
+	assert.Contains(t, rows[0].Message, "2001:db8:1::2")
+	assert.Contains(t, rows[0].Message, "receive store unavailable")
+	assert.Contains(t, rows[0].Fix, "bgp-adj-rib-in")
+	assert.Equal(t, 1, countWarnLines())
+	assert.Equal(t, before, len(conn.written()), "absent receive store must emit no guessed routes")
+
+	// 2. Repeated flip must not duplicate the active warning or Warn log.
+	peer.runReadvertisePass(t.Context())
+	assert.Len(t, readvertiseDiagnostics(), 1)
+	assert.Equal(t, 1, countWarnLines(), "repeated flip with same absent-store cause must not duplicate Warn log")
+	assert.Equal(t, before, len(conn.written()))
+
+	// 3. Session reset clears the active warning.
+	peer.clearEncodingContexts()
+	assert.Empty(t, readvertiseDiagnostics(), "session reset must clear active readvertise warning")
 }

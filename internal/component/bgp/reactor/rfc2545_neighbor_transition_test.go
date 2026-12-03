@@ -195,7 +195,7 @@ func TestRFC2545WatchReplayConcurrentWithdrawalEndsWithdrawn(t *testing.T) {
 				t.Fatal("neighbor watch did not dispatch its retained-route replay to the destination worker")
 			}
 			source.send(t, message.PackTo(&message.Update{PathAttributes: mixedAttr(15, mixedUnreachValue(2, 1, mustHex(t, "4020010db857090000")))}, nil))
-			transitionNeighborSourceWithdrawn(t, source.peer)
+			transitionNeighborSourceWithdrawn(t, source.peer, destination.peer)
 			close(release)
 			forwardSocketBarrier(t, source.peer.reactor)
 			// Source withdrawal joined both stores above, and the writer
@@ -262,12 +262,12 @@ func transitionNeighborSubjectReach(attrs []byte) bool {
 	return bytes.Equal(reach[5+n:], []byte{0x40, 0x20, 0x01, 0x0d, 0xb8, 0x57, 0x09, 0, 0})
 }
 
-func transitionNeighborSourceWithdrawn(t *testing.T, source *Peer) {
+func transitionNeighborSourceWithdrawn(t *testing.T, source, destination *Peer) {
 	t.Helper()
 	lowEventually(t, func() bool {
 		owner := ribevents.RecoveryProvider()
 		require.NotNil(t, owner)
-		answers, err := owner.Lookup(ribevents.RecoveryRequest{Destination: netip.MustParseAddr("2001:db8:1::2"), Family: family.IPv6Unicast,
+		answers, err := owner.Lookup(ribevents.RecoveryRequest{Destination: netip.MustParseAddr("2001:db8:1::2"), DestinationOwner: destination.sourceOwner, Family: family.IPv6Unicast,
 			Keys: []ribevents.RecoveryKey{{NLRI: mustHex(t, "4020010db857090000")}}})
 		require.NoError(t, err)
 		require.Len(t, answers, 1)

@@ -505,6 +505,149 @@ func (p *Peer) reconcileStaticRouteList(ctx context.Context, session *Session, r
 	return surviving, sentNH
 }
 
+// readvertiseStaticRoutesForFamily re-evaluates configured static routes of
+// fam on session after an RFC 2545 / RFC 4659 next-hop condition flip while
+// leaving Peer.staticWire entries for every other family untouched.
+//
+// RFC 2545 Section 3: "The link-local address shall be included in the Next Hop
+// field if and only if the BGP speaker shares a common subnet with the entity
+// identified by the global IPv6 address carried in the Network Address of Next
+// Hop field and the peer the route is being advertised to."
+//
+// If next-hop resolution now fails for a previously held route of fam, the
+// route is withdrawn via withdrawStaticRoutes (falling back to its recorded
+// staticWire.nextHops address) and removed from staticWire. Otherwise each
+// route of fam is rebuilt with the current link-scope generation and sent with
+// send-scoped configStatic and nextHopSelf provenance.
+func (p *Peer) readvertiseStaticRoutesForFamily(ctx context.Context, session *Session, fam family.Family) {
+	if p == nil {
+		return
+	}
+	if session == nil {
+		return
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	p.staticMu.Lock()
+	defer p.staticMu.Unlock()
+
+	if p.currentSession() != session {
+		return
+	}
+	if p.staticWire.session != session {
+		return
+	}
+	nc := p.negotiated.Load()
+	if nc == nil {
+		return
+	}
+	if !nc.Has(fam) {
+		return
+	}
+
+	otherRoutes := make([]StaticRoute, 0, len(p.staticWire.routes))
+	heldFamByKey := make(map[string]StaticRoute)
+	for i := range p.staticWire.routes {
+		rt := p.staticWire.routes[i]
+		if rt.Family() == fam {
+			heldFamByKey[rt.RouteKey()] = rt
+			continue
+		}
+		otherRoutes = append(otherRoutes, rt)
+	}
+
+	allConfigured := p.staticRoutes()
+	configuredFam := make([]StaticRoute, 0, len(allConfigured))
+	for i := range allConfigured {
+		if allConfigured[i].Family() == fam {
+			configuredFam = append(configuredFam, allConfigured[i])
+		}
+	}
+	if len(configuredFam) == 0 && len(heldFamByKey) == 0 {
+		return
+	}
+
+	maxMsgSize := int(message.MaxMessageLength(msgtype.TypeUPDATE, nc.ExtendedMessage))
+	prefixSIDAllowed := p.prefixSIDAllowed()
+	addr := p.addrString
+
+	survivingFam := make([]StaticRoute, 0, len(configuredFam))
+	sentFamNH := make(map[string]netip.Addr, len(configuredFam))
+
+	keepRemainingHeld := func(from int) {
+		for j := from; j < len(configuredFam); j++ {
+			if _, wasHeld := heldFamByKey[configuredFam[j].RouteKey()]; wasHeld {
+				survivingFam = append(survivingFam, configuredFam[j])
+			}
+		}
+	}
+
+	for i := range configuredFam {
+		if ctx.Err() != nil {
+			keepRemainingHeld(i)
+			break
+		}
+		route := &configuredFam[i]
+		key := route.RouteKey()
+		_, wasHeld := heldFamByKey[key]
+
+		nextHop, nextHopSelf, nhErr := p.resolveNextHopIntent(session, route.NextHop, fam)
+		if nhErr != nil {
+			p.warnStaticNextHopUnresolved(addr, route.Prefix, nhErr)
+			if wasHeld {
+				p.withdrawStaticRoutes(session, []StaticRoute{*route}, maxMsgSize, prefixSIDAllowed)
+			}
+			continue
+		}
+
+		addPath := p.addPathFor(fam)
+		scopeGen := p.scopeGeneration.Load()
+		ub := message.GetUpdateBuilder(p.settings.LocalAS, p.IsIBGP(), p.asn4(), addPath)
+		update, buildErr := buildStaticRouteUpdateNew(ub, route, nextHop, p.linkLocalNextHopFor(session, nextHop, fam), p.sendCtx.Load(), prefixSIDAllowed)
+		if buildErr != nil {
+			message.PutUpdateBuilder(ub)
+			p.recordOriginFailure(buildErr, 1)
+			routesLogger().Warn("static route not sent", "code", codeDoctorBGPRouteNotSent, "peer", addr, "prefix", route.Prefix, "error", buildErr)
+			if wasHeld {
+				survivingFam = append(survivingFam, *route)
+			}
+			continue
+		}
+
+		owner := fwdItem{
+			peer:            p,
+			session:         session,
+			originated:      true,
+			configStatic:    true,
+			nextHopSelf:     nextHopSelf,
+			scopeGeneration: scopeGen,
+		}
+		err := session.sendUpdateOwnedWithSplit(ctx, update, maxMsgSize, addPath, bgptypes.ReplayNone, &owner, (*Session).writeUpdate)
+		message.PutUpdateBuilder(ub)
+		if err != nil {
+			p.recordOriginRefusal(err, 1, routeWriteFailed)
+			routesLogger().Debug("static route readvertise send error", "peer", addr, "prefix", route.Prefix, "error", err)
+			if isRouteScopedSendError(err) {
+				if wasHeld {
+					survivingFam = append(survivingFam, *route)
+				}
+				continue
+			}
+			keepRemainingHeld(i)
+			break
+		}
+		survivingFam = append(survivingFam, *route)
+		sentFamNH[key] = nextHop
+	}
+
+	combined := make([]StaticRoute, 0, len(otherRoutes)+len(survivingFam))
+	combined = append(combined, otherRoutes...)
+	combined = append(combined, survivingFam...)
+	p.staticWire.routes = combined
+	p.staticWire.nextHops = staticWireNextHopsAfterDelta(p.staticWire.nextHops, combined, sentFamNH)
+}
+
 // withdrawStaticRoutes takes routes back from a running session.
 //
 // The withdrawal is built from the ANNOUNCEMENT the peer received, and then
