@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -136,9 +137,24 @@ func declaredPolicyName(declared rpc.FailurePolicy) string {
 // from inside it: releasePluginRegistrations waits on the runtime cleanup that
 // function defers, so calling it earlier waits for a cleanup that cannot run.
 //
+// Once daemon shutdown has been requested (stopUnderWay, from
+// SignalShutdownRequested through the config fence, drain, and teardown), an
+// unexpected exit still raises its crash report and logs its policy line, and
+// skips retirement so closing sessions keep their families and capabilities
+// until the process exits.
+//
+// When shutdown is not under way, every ended generation that leaves the name
+// with no successor (policy ignore, unspecified, unknown, or policy restart
+// whose restart was refused before Respawn stopped anything) is retired through
+// the shared retire path (retireEndedGeneration -> rollbackReplacement): slot
+// removed by pointer comparison, process stopped and joined within its stop
+// bound, name-keyed registrations released via releasePluginRegistrations, and
+// loaded mark cleared, followed by RecordStopped after slot removal.
+//
 // An acknowledged removal and these states are not failures:
 //
-//   - The daemon is stopping. Every plugin exits then, and none of them failed.
+//   - Full teardown has begun (stopping or ended server context). Every plugin
+//     exits then, and none of them failed.
 //   - The manager no longer holds this process under this name. A config reload
 //     that removed the plugin, and a startup rollback, both take the slot away
 //     (rollbackStartupProcess, startup.go).
@@ -146,8 +162,9 @@ func declaredPolicyName(declared rpc.FailurePolicy) string {
 //     which is the live one.
 func (s *Server) applyFailurePolicy(proc *process.Process) {
 	// Full teardown closes generations in dependency order while the server
-	// context still serves their dependencies. A drain is distinct: genuine
-	// exits during it retain their crash report and existing policy handling.
+	// context still serves their dependencies. The config fence and drain are
+	// distinct: genuine exits during them retain their crash report and policy
+	// log line, while stopUnderWay suppresses retirement and fatal stops.
 	if s.stopping.Load() {
 		return
 	}
@@ -176,24 +193,141 @@ func (s *Server) applyFailurePolicy(proc *process.Process) {
 	switch policy {
 	case rpc.FailureRestart:
 		logger().Warn("plugin exited, starting it again", "plugin", name, "code", diagnostic.CodeDoctorPluginCrashed)
-		// The restart records the stop itself when it fails. It acquires
-		// txLock before the per-name restart controller and bounds the
+		// The restart records the stop itself when it fails after spawn. It
+		// acquires txLock before the per-name restart controller and bounds the
 		// replacement's handshake with boundedRestartHandshake
-		// (restartPluginAfterExit).
-		if err := s.restartPluginAfterExit(proc); err != nil {
+		// (restartPluginAfterExitWithStatus). When a pre-spawn refusal leaves
+		// this ended generation in its slot and shutdown is not under way, that
+		// call retires it under those reservations and preserves its stop
+		// record.
+		if err := s.restartPluginAfterExitWithStatus(proc, exitStatus); err != nil {
 			logger().Error("plugin exited and could not be started again, so it stays down",
 				"plugin", name, "error", err, "code", diagnostic.CodeDoctorPluginStopped)
 		}
 	case rpc.FailureFatal:
 		s.stopDaemonForPlugin(name, pluginStopFatalPolicy, "the plugin declares that its failure stops ze")
 	case rpc.FailureIgnore, rpc.FailureUnspecified:
-		s.releaseOrKeepOpenPolicyCapabilities(proc)
-		pm.RecordStopped(name, process.PluginStop{Cause: process.StopPolicyExit, Policy: policy.String(), ExitStatus: exitStatus})
+		s.retirePolicyExit(proc, policy, exitStatus)
 	default:
 		// Typed plugin registrations are open; unknown policies do not authorize a restart.
-		s.releaseOrKeepOpenPolicyCapabilities(proc)
-		pm.RecordStopped(name, process.PluginStop{Cause: process.StopPolicyExit, Policy: policy.String(), ExitStatus: exitStatus})
+		s.retirePolicyExit(proc, policy, exitStatus)
 	}
+}
+
+// retirePolicyExit retires an ended generation whose policy does not restart
+// it (ignore, unspecified, or unknown) and records StopPolicyExit after its
+// slot is removed. Once shutdown is under way (stopUnderWay), it logs the
+// policy line and leaves the slot, registrations, and loaded mark untouched
+// until teardown.
+func (s *Server) retirePolicyExit(proc *process.Process, policy rpc.FailurePolicy, exitStatus process.ProcessExit) {
+	name := proc.Name()
+	if s.stopUnderWay() {
+		logger().Info("plugin exited while ze was already stopping, leaving its registrations intact until teardown",
+			"plugin", name, "policy", policy.String())
+		return
+	}
+	controller, err := s.restartControllers.wait(s.ctx, name)
+	if err != nil {
+		return
+	}
+	defer controller.release()
+	s.retireEndedGeneration(proc, process.PluginStop{
+		Cause:      process.StopPolicyExit,
+		Policy:     policy.String(),
+		ExitStatus: exitStatus,
+	})
+}
+
+// retireRefusedExit retires an ended generation whose failure-policy restart
+// was refused before Respawn stopped anything (for example, respawn limit or
+// disabled). It MUST be called while holding txLock and name's restart
+// controller (restartPluginAfterExitWithStatus). A refusal caused by daemon
+// shutdown leaves the slot and registrations intact until teardown.
+func (s *Server) retireRefusedExit(outgoing *process.Process, pm *process.ProcessManager, err error, exitStatus process.ProcessExit) {
+	if err == nil {
+		return
+	}
+	if !errors.Is(err, transaction.ErrRestartRefused) {
+		return
+	}
+	if errors.Is(err, process.ErrDaemonStopping) {
+		return
+	}
+	if s.stopUnderWay() {
+		return
+	}
+	name := outgoing.Name()
+	if pm.GetProcess(name) != outgoing {
+		return
+	}
+	// Snapshot any stop record Respawn or an earlier refusal already wrote
+	// (such as StopRespawnLimit) before RemoveProcess clears pm.stopped[name].
+	stop, hadStop := pm.Stopped(name)
+	if !hadStop {
+		stop = refusedExitStop(err, exitStatus, s.lateCleanupOwed(name))
+	} else if stop.ExitStatus == (process.ProcessExit{}) {
+		stop.ExitStatus = exitStatus
+	}
+	s.retireEndedGeneration(outgoing, stop)
+	if stop.CleanupOwed {
+		if !s.lateCleanupOwed(name) {
+			pm.ClearStoppedCleanupOwed(name)
+		}
+	}
+}
+
+// refusedExitStop builds the stop record for an ended generation whose
+// post-exit restart was refused without an existing stop record in pm.
+func refusedExitStop(err error, exitStatus process.ProcessExit, cleanupOwed bool) process.PluginStop {
+	if errors.Is(err, process.ErrProcessDisabled) {
+		return process.PluginStop{
+			Cause:      process.StopRespawnLimit,
+			Detail:     err.Error(),
+			ExitStatus: exitStatus,
+		}
+	}
+	if errors.Is(err, process.ErrRespawnLimitExceeded) {
+		return process.PluginStop{
+			Cause:      process.StopRespawnLimit,
+			Detail:     err.Error(),
+			ExitStatus: exitStatus,
+		}
+	}
+	return process.PluginStop{
+		Cause:       process.StopRestartFailed,
+		Detail:      err.Error(),
+		ExitStatus:  exitStatus,
+		CleanupOwed: cleanupOwed,
+	}
+}
+
+// retireEndedGeneration retires an ended plugin generation that leaves its
+// name with no successor, then records why the plugin is down.
+//
+// Order:
+//  1. Skip everything once stopUnderWay() is true.
+//  2. Compare pointers against the live slot so a successor already in the
+//     slot keeps its slot, registrations, loaded mark, and stop state.
+//  3. Run rollbackReplacement(proc): remove the slot by pointer comparison,
+//     stop and join proc within its StopJoinBound, release its name-keyed
+//     registrations via releasePluginRegistrations (keeping OPEN-policy
+//     declarations when owed), and clear its loaded mark.
+//  4. Record the stop via pm.RecordStopped AFTER slot removal, because
+//     RemoveProcess clears the stop record and its bus warning.
+func (s *Server) retireEndedGeneration(proc *process.Process, stop process.PluginStop) {
+	if s.stopUnderWay() {
+		return
+	}
+	pm := s.procManager.Load()
+	if pm == nil {
+		return
+	}
+	name := proc.Name()
+	if pm.GetProcess(name) != proc {
+		return
+	}
+	s.rollbackReplacement(proc)
+	pm.RecordStopped(name, stop)
 }
 
 // applyRemovalFailurePolicy settles a pending removal against its actual Bye

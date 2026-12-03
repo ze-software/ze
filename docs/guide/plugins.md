@@ -168,9 +168,9 @@ what its own failure means, and ze does that.
 | The plugin declares | What ze does when it fails |
 |---------------------|----------------------------|
 | `restart` | starts the plugin again, up to 5 times in 60 seconds and 20 in the life of the daemon |
-| `ignore` | logs it and carries on without the plugin |
+| `ignore` | retires the ended process and its commands, families, pipe aliases, and answer shapes, records `doctor-plugin-stopped`, and carries on without the plugin |
 | `fatal` | stops ze, which exits 1 so a service manager sees a failure |
-| nothing | logs it and carries on, the same as `ignore` |
+| nothing | retires the ended process and carries on, the same as `ignore` |
 
 `fatal` is open to any plugin, including one you wrote or one you downloaded.
 Running a plugin is accepting its terms. If you disagree with a plugin's policy,
@@ -182,7 +182,7 @@ permits and never for more:
 | You write | The plugin declares | Result |
 |-----------|---------------------|--------|
 | nothing | anything | the plugin's declaration decides |
-| `respawn false` | `restart` | the plugin is left stopped when it exits |
+| `respawn false` | `restart` | the ended process is retired and left stopped when it exits |
 | `respawn true` | `restart` | the plugin is started again, which it already was |
 | `respawn true` | `ignore`, `fatal`, or nothing | **ze does not start.** The error names the plugin and the policy it declared |
 
@@ -194,11 +194,26 @@ declares `restart`.
 The leaf is spelled the way ExaBGP spells it, because an ExaBGP process block
 carries the same option and a migrated configuration keeps working.
 
-Past the restart bound the plugin is disabled, `show health` reports
-`doctor-plugin-stopped` for it, and ze carries on. A plugin left stopped this
-way, or by `respawn false`, comes back with `ze request plugin restart <name>`
-without restarting ze; the order lifts the restart bound
-([command reference](command-reference.md#request-plugin-restart)).
+When a plugin ends without a successor (`ignore`, undeclared policy, `respawn
+false`, or past its restart bound), ze retires the ended generation: its dead
+slot and loaded mark are cleared, its commands answer as unknown, and its
+families, pipe aliases, pipe filters, answer shapes, and non-OPEN-policy
+capabilities are released. If the plugin validates per-peer OPEN policy (such as
+`bgp-role`), ze keeps its per-peer capability declarations so peers with that
+policy still fail closed until the plugin runs again or an accepted reload
+removes it. The plugin stays configured, its `doctor-plugin-crashed` error event
+remains in `show errors`, and `show doctor` / `show health` report
+`doctor-plugin-stopped`.
+
+There are two ways back without restarting ze:
+
+- `ze request plugin restart <name>` starts any configured down plugin again
+  and is the only action that lifts a respawn-limit disable
+  ([command reference](command-reference.md#request-plugin-restart)).
+- A configuration reload (`ze signal reload` or `commit`) starts a configured
+  down plugin that is not disabled by the respawn limit (or removes it cleanly
+  if the candidate configuration no longer needs it).
+<!-- source: internal/component/plugin/server/failure_policy.go -- applyFailurePolicy, retirePolicyExit, retireRefusedExit, retireEndedGeneration -->
 <!-- source: internal/component/plugin/server/register_plugin_restart.go -- handlePluginRestart -->
 <!-- source: internal/component/plugin/process/stopped.go -- Reenable -->
 

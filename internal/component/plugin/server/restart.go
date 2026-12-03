@@ -110,11 +110,13 @@ func (s *Server) boundedRestartHandshake(proc *process.Process, budget restartSt
 	return context.WithTimeout(s.ctx, restartStartupHandshakeBound(proc, budget))
 }
 
-// rollbackReplacement stops and releases a replacement a restart could not
-// bring into the engine: its handshake failed, the process it replaces still
-// owed cleanup, or its changed declarations could not be reconciled. A process
-// that reached Running already has a runtime cleanup supervisor; an earlier
-// failure is cleaned by releasePluginRegistrations itself.
+// rollbackReplacement stops and releases a generation that leaves its plugin
+// name with no running successor: a replacement a restart could not bring into
+// the engine (handshake failed, predecessor still owed cleanup, or changed
+// declarations could not be reconciled), a failed startup rollback, or an ended
+// generation retired by failure policy (retireEndedGeneration). A process that
+// reached Running already has a runtime cleanup supervisor; an earlier failure
+// is cleaned by releasePluginRegistrations itself.
 //
 // The wait for its end is bounded by its own stop bound (StopJoinBound), as
 // Respawn's join of the process it replaces is, because the operator's
@@ -130,10 +132,12 @@ func (s *Server) boundedRestartHandshake(proc *process.Process, budget restartSt
 // keeps running until it returns, because nothing ends a goroutine from
 // outside, and only a restart of the ze daemon ends it then.
 //
-// The failure policy's restart takes the same bound. For it the bound
-// changes only a rollback whose process never ends: it is released and
-// recorded stopped at the bound, where it used to wait until the daemon
-// stopped, and was never recorded stopped.
+// The failure policy's restart and ended-generation retire take the same bound.
+// For a restart rollback whose process never ends, it is released and recorded
+// stopped at the bound rather than waiting until the daemon stops; for an
+// ended generation, its runtime cleanup has already finished before
+// retireEndedGeneration calls here, and the caller records the stop afterward
+// because takeAndStopProcess removes the slot and clears stop records.
 func (s *Server) rollbackReplacement(proc *process.Process) {
 	s.takeAndStopProcess(proc)
 	bound := proc.StopJoinBound()
@@ -141,7 +145,7 @@ func (s *Server) rollbackReplacement(proc *process.Process) {
 	err := proc.Wait(ctx)
 	cancel()
 	if err != nil {
-		logger().Warn("plugin restart: the new process ze stopped did not end within its stop bound, so ze releases it without waiting",
+		logger().Warn("plugin stop: the process ze stopped did not end within its stop bound, so ze releases it without waiting",
 			"plugin", proc.Name(), "bound", bound, "error", err, "code", diagnostic.CodeDoctorPluginStopped)
 	}
 	s.releaseStoppedProcess(proc)
@@ -422,16 +426,17 @@ func (s *Server) releasePluginRegistrations(proc *process.Process) {
 	s.unregisterPluginDriftSubsystems(proc)
 	s.releaseOrKeepOpenPolicyCapabilities(proc)
 	s.removePluginFamilies(proc.Name())
-	// The pipe aliases leave with the plugin, on all three paths that reach
-	// here: a startup that failed at any stage, a running plugin the operator
-	// removed from the config, and a plugin being restarted. A name that
-	// outlived its plugin answers a command nobody serves, and it refuses that
-	// plugin its own name when it starts again.
+	// The pipe aliases leave with the plugin on every path that reaches here:
+	// a startup that failed at any stage, a running plugin the operator
+	// removed from the config, a plugin being restarted, and an ended
+	// generation retired with no successor. A name that outlived its plugin
+	// answers a command nobody serves, and it refuses that plugin its own name
+	// when it starts again.
 	command.UnregisterPluginAliases(proc.Name())
-	// The declared pipe operations leave on the same three paths, so a command
+	// The declared pipe operations leave on the same four paths, so a command
 	// path returns to the operation set it held before the plugin declared.
 	command.UnregisterPluginPipeFilters(proc.Name())
-	// The answer shapes leave on the same three paths, and each command path
+	// The answer shapes leave on the same four paths, and each command path
 	// returns to what it held before the plugin declared. A shape that outlived
 	// its plugin publishes operators for an answer nobody produces, and it
 	// refuses that plugin its own declaration when it starts again.
@@ -456,8 +461,9 @@ func (s *Server) runUnbarrieredStartupHandshake(ctx context.Context, proc *proce
 }
 
 // restartHandshake brings a respawned process into the engine: it runs the
-// 5-stage handshake, then starts the runtime handler that serves the plugin's
-// engine-bound RPCs.
+// 5-stage handshake, clears any owed OPEN-policy record, restores the plugin's
+// loaded mark (which a prior retire or rollback cleared), and starts the
+// runtime handler that serves the plugin's engine-bound RPCs.
 //
 // Without it a respawn produces a process the engine never speaks to. Stage 1
 // is what records the plugin's registration, Stage 2 is what delivers its config
@@ -489,6 +495,7 @@ func (s *Server) restartHandshake(ctx context.Context, proc *process.Process, bu
 	}
 
 	s.clearOpenPolicyOwedForRunning(proc)
+	s.markPluginConfigLoaded(proc.Config())
 	s.wg.Go(func() { s.superviseProcess(proc) })
 	return nil
 }

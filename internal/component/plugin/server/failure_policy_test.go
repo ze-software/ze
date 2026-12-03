@@ -13,10 +13,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -175,14 +177,18 @@ func TestPluginThatExitsStaysDownWhenItDeclaredNothing(t *testing.T) {
 
 	pm := s.procManager.Load()
 	require.NotNil(t, pm)
-	first := pm.GetProcess(name)
-	require.NotNil(t, first)
+	require.NotNil(t, pm.GetProcess(name))
 
 	close(crash)
 
+	require.Eventually(t, func() bool { return pm.GetProcess(name) == nil }, failureWait, 10*time.Millisecond,
+		"an undeclared-policy exit must retire the ended generation's slot")
 	assert.Never(t, func() bool { return starts.Load() != 1 }, failureSettle, 50*time.Millisecond,
 		"the plugin was started again although it declared nothing")
-	assert.Same(t, first, pm.GetProcess(name), "the manager must keep the stopped process")
+	assert.Contains(t, pm.ConfiguredNames(), name, "the plugin must remain configured after retirement")
+	stop, down := pm.Stopped(name)
+	require.True(t, down, "the retired plugin must carry a stop record")
+	assert.Equal(t, process.StopPolicyExit, stop.Cause)
 	assert.False(t, stopped(), "an ignored failure must not stop the daemon")
 	assert.Nil(t, s.StopFailure(), "an ignored failure must not make the daemon exit 1")
 }
@@ -804,4 +810,582 @@ func TestSuperviseStaleProcessDoesNotClearStopped(t *testing.T) {
 	require.True(t, down, "stale superviseProcess erased the stop record")
 	assert.Equal(t, process.StopRestartFailed, stop.Cause)
 	assert.Equal(t, failureDetail, stop.Detail)
+}
+
+type retireTestPluginSpec struct {
+	name        string
+	commandName string
+	aliasName   string
+	filterName  string
+	familyName  string
+	familySAFI  uint8
+	peerAddr    string
+	policy      rpc.FailurePolicy
+	crashGen    int64 // 0 means crash generation 1 when crash closes; >0 crashes that specific generation
+}
+
+// registerRetireTestPlugin registers an internal plugin declaring a command
+// with an answer shape, a pipe alias, a pipe filter operation, a runtime
+// family, and a non-OPEN-policy per-peer capability so retire tests verify
+// every name-keyed release flows through releasePluginRegistrations.
+func registerRetireTestPlugin(t *testing.T, spec retireTestPluginSpec, crash <-chan struct{}) *atomic.Int64 {
+	t.Helper()
+	t.Cleanup(func() {
+		command.UnregisterPluginAliases(spec.name)
+		command.UnregisterPluginPipeFilters(spec.name)
+		command.UnregisterPluginShapes(spec.name)
+		if spec.familyName != "" {
+			family.UnregisterFamilyBatch([]family.FamilyRegistration{{
+				AFI:      family.AFIIPv4,
+				SAFI:     family.SAFI(spec.familySAFI),
+				AFIName:  "ipv4",
+				SAFIName: spec.familyName[len("ipv4/"):],
+			}})
+		}
+	})
+
+	starts := &atomic.Int64{}
+	crashTarget := spec.crashGen
+	if crashTarget == 0 {
+		crashTarget = 1
+	}
+
+	require.NoError(t, registry.Register(registry.Registration{
+		Name:        spec.name,
+		Description: "retire-lifecycle test plugin",
+		RunEngine: func(conn net.Conn) int {
+			gen := starts.Add(1)
+			p := sdk.NewWithConn(spec.name, conn)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if crash != nil && gen == crashTarget {
+				go crashOnSignal(crash, cancel)
+			}
+			if spec.peerAddr != "" {
+				p.DeclareCapabilitiesFrom(func([]sdk.ConfigSection) (sdk.CapabilityDeclaration, error) {
+					return sdk.CapabilityDeclaration{Capabilities: []sdk.CapabilityDecl{{
+						Code:     openPolicyGRCode,
+						Encoding: sdk.CapEncodingHex,
+						Payload:  "0078",
+						Peers:    []string{spec.peerAddr},
+					}}}, nil
+				})
+			}
+			reg := &sdk.Registration{
+				FailurePolicy: spec.policy,
+				Commands: []sdk.CommandDecl{{
+					Name:          spec.commandName,
+					Shape:         "tab",
+					Columns:       []string{"item"},
+					AddressFields: []string{"item"},
+				}},
+			}
+			if spec.aliasName != "" {
+				reg.Pipes = append(reg.Pipes, sdk.PipeDecl{
+					Command:     spec.commandName,
+					Name:        spec.aliasName,
+					Description: "retire test alias",
+					Expansion:   "display item",
+				})
+			}
+			if spec.filterName != "" {
+				reg.Pipes = append(reg.Pipes, sdk.PipeDecl{
+					Command:     spec.commandName,
+					Name:        spec.filterName,
+					Description: "retire test filter",
+					Argument:    "none",
+				})
+			}
+			if spec.familyName != "" {
+				reg.Families = []sdk.FamilyDecl{{
+					Name: spec.familyName,
+					Mode: "both",
+					AFI:  uint16(family.AFIIPv4),
+					SAFI: spec.familySAFI,
+				}}
+			}
+			if err := p.Run(ctx, reg); err != nil {
+				return 1
+			}
+			return 0
+		},
+		CLIHandler: func([]string) int { return 0 },
+	}))
+
+	return starts
+}
+
+func pluginLoadedMark(s *Server, name string) bool {
+	s.loadedPluginsMu.Lock()
+	defer s.loadedPluginsMu.Unlock()
+	return s.loadedPlugins[name]
+}
+
+func stoppedWarningActive(name string) bool {
+	warnings := report.Warnings()
+	for i := range warnings {
+		if warnings[i].Code == diagnostic.CodeDoctorPluginStopped && warnings[i].Subject == name {
+			return true
+		}
+	}
+	return false
+}
+
+// TestIgnoredExitRetiresGeneration verifies that when a plugin declaring
+// failure-policy ignore exits outside shutdown, its runtime cleanup finishes
+// before release, its slot and loaded mark clear, every name-keyed registration
+// (registry row, command, families, pipe aliases, pipe filters, answer shapes,
+// non-OPEN capabilities) is released, the crash event stays listed in the
+// report ring, and a later restart succeeds cleanly with no dead slot to stop.
+//
+// VALIDATES: AC-1, AC-4, A-1, A-9 -- full retire on an ignore exit in the
+// shared release order, preserving historical crash reports.
+// PREVENTS: a dead ignore-policy plugin keeping its slot, commands, families,
+// aliases, shapes, and loaded mark after exit, or erasing its crash report.
+func TestIgnoredExitRetiresGeneration(t *testing.T) {
+	snap := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snap) })
+	keepCleanupHooks(t)
+
+	spec := retireTestPluginSpec{
+		name:        "retire-ignore-gen",
+		commandName: "show retire ignore gen",
+		aliasName:   "retire-alias",
+		filterName:  "retire-filter",
+		familyName:  "ipv4/retire-ignore-211",
+		familySAFI:  211,
+		peerAddr:    "10.10.1.1",
+		policy:      rpc.FailureIgnore,
+	}
+	crash := make(chan struct{})
+	starts := registerRetireTestPlugin(t, spec, crash)
+
+	s, _ := newLifecycleStartupServer(t)
+
+	// Record A-1 order: cleanup hook runs inside cleanupProcess before
+	// applyFailurePolicy releases name-keyed registrations.
+	var cleanupRan atomic.Bool
+	var registryPresentDuringCleanup atomic.Bool
+	RegisterProcessCleanup(func(processName string) {
+		if processName != spec.name {
+			return
+		}
+		if cleanupRan.CompareAndSwap(false, true) {
+			registryPresentDuringCleanup.Store(s.registry.LookupRegistration(spec.name) != nil)
+		}
+	})
+
+	require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{
+		{Name: spec.name, Internal: true, Encoder: plugin.EncodingJSON},
+	}))
+	pm := s.procManager.Load()
+	require.NotNil(t, pm)
+	require.NotNil(t, pm.GetProcess(spec.name))
+	require.NotNil(t, s.registry.LookupRegistration(spec.name))
+	require.NotNil(t, s.dispatcher.Registry().Lookup(spec.commandName))
+	require.NotEmpty(t, command.AliasesForCommand(spec.commandName))
+	require.NotEmpty(t, command.PipeFiltersForCommand(spec.commandName))
+	_, shapeDeclared := command.ShapeForCommand(spec.commandName)
+	require.True(t, shapeDeclared)
+	_, familyPresent := family.LookupFamily(spec.familyName)
+	require.True(t, familyPresent)
+	require.NotEmpty(t, s.GetPluginCapabilitiesForSelectors(spec.peerAddr))
+	require.True(t, s.isPluginLoaded(spec.name))
+	require.True(t, pluginLoadedMark(s, spec.name))
+
+	close(crash)
+
+	require.Eventually(t, func() bool {
+		_, down := pm.Stopped(spec.name)
+		return pm.GetProcess(spec.name) == nil && down
+	}, failureWait, 10*time.Millisecond, "ignore exit did not retire generation and record stopped")
+
+	assert.True(t, cleanupRan.Load(), "A-1: runtime cleanup hook must run on generation end")
+	assert.True(t, registryPresentDuringCleanup.Load(), "A-1: cleanup hook must complete before release removes registry row")
+
+	assert.Nil(t, pm.GetProcess(spec.name), "AC-4: manager slot must be empty after retire")
+	assert.Contains(t, pm.ConfiguredNames(), spec.name, "AC-4: plugin must remain configured")
+	assert.False(t, s.isPluginLoaded(spec.name), "AC-4: loaded state must be clear after retire")
+	assert.False(t, pluginLoadedMark(s, spec.name), "AC-4: loadedPlugins map entry must be clear after retire")
+
+	assert.Nil(t, s.registry.LookupRegistration(spec.name), "AC-1: registry row must be released")
+	assert.Empty(t, s.registry.LookupCommand(spec.commandName), "AC-1: registry command index must be cleared")
+	assert.Nil(t, s.dispatcher.Registry().Lookup(spec.commandName), "AC-1: command must answer as unknown")
+	assert.Empty(t, command.AliasesForCommand(spec.commandName), "AC-1: pipe aliases must be released")
+	assert.Empty(t, command.PipeFiltersForCommand(spec.commandName), "AC-1: pipe filters must be released")
+	_, shapeDeclared = command.ShapeForCommand(spec.commandName)
+	assert.False(t, shapeDeclared, "AC-1: answer shapes must be released")
+	_, familyPresent = family.LookupFamily(spec.familyName)
+	assert.False(t, familyPresent, "AC-1: runtime families must be released")
+	assert.Empty(t, s.GetPluginCapabilitiesForSelectors(spec.peerAddr), "AC-1: non-OPEN capabilities must be released")
+	assert.True(t, crashReported(spec.name), "A-9: doctor-plugin-crashed event must survive retirement in report ring")
+	assert.Equal(t, int64(1), starts.Load())
+
+	// AC-4: restarting the retired plugin starts a fresh generation with no
+	// dead process left to stop first.
+	require.NoError(t, s.txLock.acquire(t.Context()))
+	replacement, err := s.restartPluginReplacement(spec.name)
+	s.txLock.release()
+	require.NoError(t, err)
+	require.NotNil(t, replacement)
+	assert.Equal(t, int64(2), starts.Load())
+	assert.Same(t, replacement, pm.GetProcess(spec.name))
+	assert.NotNil(t, s.dispatcher.Registry().Lookup(spec.commandName))
+}
+
+// TestRetireRecordsStopAfterSlotRemoval verifies that retiring an ended
+// generation writes its stop record AFTER removing the slot, so RemoveProcess
+// does not wipe the stop record or its doctor-plugin-stopped report-bus warning.
+//
+// VALIDATES: AC-4 -- stop record (cause, policy, exit status) and report-bus
+// warning stand after slot removal.
+// PREVENTS: calling RecordStopped before RemoveProcess, which silently clears
+// pm.stopped[name] and the doctor-plugin-stopped bus warning.
+func TestRetireRecordsStopAfterSlotRemoval(t *testing.T) {
+	snap := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snap) })
+
+	const name = "retire-record-after-remove"
+	const cmdName = "show retire record after remove"
+	crash := make(chan struct{})
+	registerCrashingPlugin(t, name, cmdName, rpc.FailureIgnore, crash)
+
+	s, _ := newLifecycleStartupServer(t)
+	require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{
+		{Name: name, Internal: true, Encoder: plugin.EncodingJSON},
+	}))
+	pm := s.procManager.Load()
+	require.NotNil(t, pm)
+	require.NotNil(t, pm.GetProcess(name))
+
+	close(crash)
+
+	require.Eventually(t, func() bool {
+		_, down := pm.Stopped(name)
+		return pm.GetProcess(name) == nil && down
+	}, failureWait, 10*time.Millisecond, "retired plugin must have empty slot and standing stop record")
+
+	stop, down := pm.Stopped(name)
+	require.True(t, down, "stop record must stand after slot removal")
+	assert.Equal(t, process.StopPolicyExit, stop.Cause)
+	assert.Equal(t, rpc.FailureIgnore.String(), stop.Policy)
+	assert.NotEqual(t, process.ProcessExit{}, stop.ExitStatus, "exit status must be recorded")
+	assert.True(t, stoppedWarningActive(name), "doctor-plugin-stopped report-bus warning must stand after slot removal")
+}
+
+// TestRefusedRestartAfterExitRetiresGeneration verifies that when a plugin
+// declaring failure-policy restart exits and its post-exit restart is refused
+// before Respawn stops anything (respawn limit exceeded or already disabled),
+// the ended generation is retired via the shared path and its StopRespawnLimit
+// record and bus warning survive slot removal.
+//
+// VALIDATES: AC-1, AC-4 -- pre-spawn refused post-exit restart retires the
+// ended generation and preserves StopRespawnLimit after RemoveProcess.
+// PREVENTS: a crash-looping plugin that hits the respawn limit leaving its
+// dead process, commands, families, aliases, shapes, and loaded mark published,
+// or RemoveProcess wiping out StopRespawnLimit.
+func TestRefusedRestartAfterExitRetiresGeneration(t *testing.T) {
+	t.Run("respawn limit exceeded", func(t *testing.T) {
+		snap := registry.Snapshot()
+		registry.Reset()
+		t.Cleanup(func() { registry.Restore(snap) })
+
+		spec := retireTestPluginSpec{
+			name:        "retire-respawn-limit",
+			commandName: "show retire respawn limit",
+			aliasName:   "limit-alias",
+			filterName:  "limit-filter",
+			familyName:  "ipv4/retire-limit-212",
+			familySAFI:  212,
+			peerAddr:    "10.10.2.1",
+			policy:      rpc.FailureRestart,
+			crashGen:    int64(process.RespawnLimit + 1),
+		}
+		crash := make(chan struct{})
+		starts := registerRetireTestPlugin(t, spec, crash)
+
+		s, _ := newLifecycleStartupServer(t)
+		require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{
+			{Name: spec.name, Internal: true, Encoder: plugin.EncodingJSON},
+		}))
+		pm := s.procManager.Load()
+		require.NotNil(t, pm)
+
+		// Exhaust RespawnLimit restarts so the next exit hits ErrRespawnLimitExceeded.
+		for range process.RespawnLimit {
+			require.NoError(t, s.txLock.acquire(t.Context()))
+			err := s.restartPlugin(spec.name)
+			s.txLock.release()
+			require.NoError(t, err)
+		}
+		require.Equal(t, int64(process.RespawnLimit+1), starts.Load())
+		require.False(t, pm.Disabled(spec.name))
+
+		// Generation 6 exits -> Respawn refuses with ErrRespawnLimitExceeded
+		// -> retireRefusedExit retires generation 6 and keeps StopRespawnLimit.
+		close(crash)
+
+		require.Eventually(t, func() bool {
+			stop, down := pm.Stopped(spec.name)
+			return pm.GetProcess(spec.name) == nil && down && stop.Cause == process.StopRespawnLimit
+		}, failureWait, 10*time.Millisecond, "refused post-exit restart must retire slot and preserve StopRespawnLimit")
+
+		assert.True(t, pm.Disabled(spec.name), "respawn-limit disable must stay set")
+		assert.Contains(t, pm.ConfiguredNames(), spec.name, "plugin must remain configured")
+		assert.False(t, s.isPluginLoaded(spec.name), "loaded state must be clear after retire")
+		assert.False(t, pluginLoadedMark(s, spec.name), "loadedPlugins map entry must be clear after retire")
+		assert.Nil(t, s.registry.LookupRegistration(spec.name))
+		assert.Nil(t, s.dispatcher.Registry().Lookup(spec.commandName))
+		assert.Empty(t, command.AliasesForCommand(spec.commandName))
+		assert.Empty(t, command.PipeFiltersForCommand(spec.commandName))
+		_, shapeDeclared := command.ShapeForCommand(spec.commandName)
+		assert.False(t, shapeDeclared)
+		_, familyPresent := family.LookupFamily(spec.familyName)
+		assert.False(t, familyPresent)
+		assert.Empty(t, s.GetPluginCapabilitiesForSelectors(spec.peerAddr))
+
+		stop, down := pm.Stopped(spec.name)
+		require.True(t, down)
+		assert.Equal(t, process.StopRespawnLimit, stop.Cause)
+		assert.Contains(t, stop.Detail, "per-window limit")
+		assert.NotEqual(t, process.ProcessExit{}, stop.ExitStatus)
+		assert.True(t, stoppedWarningActive(spec.name), "doctor-plugin-stopped warning must stand")
+		assert.True(t, crashReported(spec.name), "crash event must stay in report ring")
+	})
+
+	t.Run("already disabled", func(t *testing.T) {
+		snap := registry.Snapshot()
+		registry.Reset()
+		t.Cleanup(func() { registry.Restore(snap) })
+
+		spec := retireTestPluginSpec{
+			name:        "retire-already-disabled",
+			commandName: "show retire already disabled",
+			aliasName:   "disabled-alias",
+			familyName:  "ipv4/retire-disabled-213",
+			familySAFI:  213,
+			policy:      rpc.FailureRestart,
+			crashGen:    int64(process.RespawnLimit + 1),
+		}
+		crash := make(chan struct{})
+		registerRetireTestPlugin(t, spec, crash)
+
+		s, _ := newLifecycleStartupServer(t)
+		require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{
+			{Name: spec.name, Internal: true, Encoder: plugin.EncodingJSON},
+		}))
+		pm := s.procManager.Load()
+		require.NotNil(t, pm)
+
+		for range process.RespawnLimit {
+			require.NoError(t, s.txLock.acquire(t.Context()))
+			err := s.restartPlugin(spec.name)
+			s.txLock.release()
+			require.NoError(t, err)
+		}
+		// Trigger one refused restart while generation 6 still runs, disabling
+		// the plugin while keeping generation 6 live in the slot.
+		require.NoError(t, s.txLock.acquire(t.Context()))
+		refuseErr := s.restartPlugin(spec.name)
+		s.txLock.release()
+		require.ErrorIs(t, refuseErr, process.ErrRespawnLimitExceeded)
+		require.True(t, pm.Disabled(spec.name))
+		require.NotNil(t, pm.GetProcess(spec.name))
+
+		// Now generation 6 exits -> Respawn returns ErrProcessDisabled ->
+		// retireRefusedExit retires generation 6 and keeps StopRespawnLimit.
+		close(crash)
+
+		require.Eventually(t, func() bool {
+			stop, down := pm.Stopped(spec.name)
+			return pm.GetProcess(spec.name) == nil && down && stop.Cause == process.StopRespawnLimit
+		}, failureWait, 10*time.Millisecond, "exit of an already-disabled plugin must retire its slot and keep StopRespawnLimit")
+
+		assert.False(t, s.isPluginLoaded(spec.name))
+		assert.Nil(t, s.registry.LookupRegistration(spec.name))
+		assert.Nil(t, s.dispatcher.Registry().Lookup(spec.commandName))
+		assert.Empty(t, command.AliasesForCommand(spec.commandName))
+		_, familyPresent := family.LookupFamily(spec.familyName)
+		assert.False(t, familyPresent)
+		assert.True(t, stoppedWarningActive(spec.name))
+	})
+}
+
+// TestRetireLeavesReplacementSlot verifies that pointer comparison in
+// retireEndedGeneration and applyFailurePolicy never removes a successor
+// already holding the manager slot, never strips its registrations or loaded
+// mark, and never records it stopped.
+//
+// VALIDATES: AC-4 survivor -- pointer comparison protects a replacement
+// generation already occupying the plugin's slot.
+// PREVENTS: a delayed retire of an older generation removing the live
+// successor from pm.processes or releasing its name-keyed registrations.
+func TestRetireLeavesReplacementSlot(t *testing.T) {
+	snap := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snap) })
+
+	spec := retireTestPluginSpec{
+		name:        "retire-keeps-successor",
+		commandName: "show retire keeps successor",
+		aliasName:   "successor-alias",
+		familyName:  "ipv4/retire-successor-214",
+		familySAFI:  214,
+		policy:      rpc.FailureIgnore,
+	}
+	registerRetireTestPlugin(t, spec, nil)
+
+	s, _ := newLifecycleStartupServer(t)
+	require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{
+		{Name: spec.name, Internal: true, Encoder: plugin.EncodingJSON},
+	}))
+	pm := s.procManager.Load()
+	require.NotNil(t, pm)
+	first := pm.GetProcess(spec.name)
+	require.NotNil(t, first)
+
+	// Restart into generation 2 so first is superseded in pm.
+	require.NoError(t, s.txLock.acquire(t.Context()))
+	second, err := s.restartPluginReplacement(spec.name)
+	s.txLock.release()
+	require.NoError(t, err)
+	require.NotNil(t, second)
+	require.NotSame(t, first, second)
+	require.Same(t, second, pm.GetProcess(spec.name))
+
+	// Both retireEndedGeneration and applyFailurePolicy for the stale generation
+	// must leave generation 2 completely untouched.
+	s.retireEndedGeneration(first, process.PluginStop{Cause: process.StopPolicyExit, Policy: rpc.FailureIgnore.String()})
+	s.applyFailurePolicy(first)
+
+	assert.Same(t, second, pm.GetProcess(spec.name), "retire of stale generation must leave replacement in slot")
+	assert.True(t, second.Running(), "replacement must stay running")
+	assert.NotNil(t, s.registry.LookupRegistration(spec.name), "replacement registry row must stay")
+	assert.NotNil(t, s.dispatcher.Registry().Lookup(spec.commandName), "replacement command must stay")
+	assert.NotEmpty(t, command.AliasesForCommand(spec.commandName), "replacement pipe alias must stay")
+	_, shapeDeclared := command.ShapeForCommand(spec.commandName)
+	assert.True(t, shapeDeclared, "replacement answer shape must stay")
+	_, familyPresent := family.LookupFamily(spec.familyName)
+	assert.True(t, familyPresent, "replacement family must stay")
+	assert.True(t, s.isPluginLoaded(spec.name), "replacement must remain marked loaded")
+	assert.True(t, pluginLoadedMark(s, spec.name), "replacement loadedPlugins entry must stay")
+	_, down := pm.Stopped(spec.name)
+	assert.False(t, down, "retire of stale generation must not record the live replacement stopped")
+}
+
+// TestRestartOfRetiredPluginMarksItLoaded verifies A-6: retiring an ended
+// generation clears its loaded mark, and restarting that plugin restores both
+// isPluginLoaded and the server's loadedPlugins map entry once the replacement
+// reaches StageRunning.
+//
+// VALIDATES: A-6 -- restartHandshake restores markPluginConfigLoaded when a
+// retired plugin comes back to StageRunning.
+// PREVENTS: a restarted plugin appearing unloaded to dependency checks,
+// auto-load selection, claim resolution, or cycle detection.
+func TestRestartOfRetiredPluginMarksItLoaded(t *testing.T) {
+	snap := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snap) })
+
+	const name = "retire-loaded-mark"
+	const cmdName = "show retire loaded mark"
+	crash := make(chan struct{})
+	registerCrashingPlugin(t, name, cmdName, rpc.FailureIgnore, crash)
+
+	s, _ := newLifecycleStartupServer(t)
+	require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{
+		{Name: name, Internal: true, Encoder: plugin.EncodingJSON},
+	}))
+	pm := s.procManager.Load()
+	require.NotNil(t, pm)
+	require.True(t, s.isPluginLoaded(name))
+	require.True(t, pluginLoadedMark(s, name))
+
+	close(crash)
+	require.Eventually(t, func() bool {
+		return pm.GetProcess(name) == nil && !s.isPluginLoaded(name)
+	}, failureWait, 10*time.Millisecond, "retire must clear the plugin's loaded mark")
+	assert.False(t, pluginLoadedMark(s, name), "loadedPlugins map entry must be cleared by retire")
+
+	require.NoError(t, s.txLock.acquire(t.Context()))
+	replacement, err := s.restartPluginReplacement(name)
+	s.txLock.release()
+	require.NoError(t, err)
+	require.NotNil(t, replacement)
+	require.Equal(t, plugin.StageRunning, replacement.Stage())
+
+	assert.True(t, s.isPluginLoaded(name), "restarted plugin must report loaded")
+	assert.True(t, pluginLoadedMark(s, name), "A-6: restartHandshake must restore loadedPlugins map entry")
+}
+
+// TestExitAfterStopBeganRetiresNothing verifies AC-2: once SignalShutdownRequested
+// has been called (while the server context is still live during the config
+// fence and drain), an exiting ignore-policy plugin still raises its crash
+// report, and skips all retirement so its slot, name-keyed registrations,
+// capabilities, and loaded mark stay intact until teardown.
+//
+// VALIDATES: AC-2 -- stopUnderWay suppresses retire while s.ctx is still live,
+// preserving the crash report and leaving closing-session state untouched.
+// PREVENTS: retiring families or capabilities during the config fence or stop
+// drain, which could alter what closing BGP sessions send.
+func TestExitAfterStopBeganRetiresNothing(t *testing.T) {
+	snap := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snap) })
+
+	spec := retireTestPluginSpec{
+		name:        "retire-after-stop-signal",
+		commandName: "show retire after stop signal",
+		aliasName:   "stop-alias",
+		filterName:  "stop-filter",
+		familyName:  "ipv4/retire-stop-215",
+		familySAFI:  215,
+		peerAddr:    "10.10.5.1",
+		policy:      rpc.FailureIgnore,
+	}
+	crash := make(chan struct{})
+	registerRetireTestPlugin(t, spec, crash)
+
+	s, _ := newLifecycleStartupServer(t)
+	require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{
+		{Name: spec.name, Internal: true, Encoder: plugin.EncodingJSON},
+	}))
+	pm := s.procManager.Load()
+	require.NotNil(t, pm)
+	first := pm.GetProcess(spec.name)
+	require.NotNil(t, first)
+
+	// Signal stop without canceling s.ctx or setting s.stopping: this is the
+	// exact config-fence / stop-drain window AC-2 guards.
+	s.SignalShutdownRequested()
+	require.True(t, s.stopUnderWay())
+	require.NoError(t, s.ctx.Err(), "server context must still be live in the fence/drain window")
+	require.False(t, s.stopping.Load(), "full teardown must not have started yet")
+
+	close(crash)
+
+	// Wait for applyFailurePolicy to handle the exit and raise the crash report.
+	require.Eventually(t, func() bool { return crashReported(spec.name) }, failureWait, 10*time.Millisecond,
+		"AC-2: crash report must still be raised when a plugin exits after stop began")
+
+	assert.Never(t, func() bool {
+		return pm.GetProcess(spec.name) != first
+	}, failureSettle, 50*time.Millisecond, "AC-2: slot must stay intact after stop began")
+
+	assert.Same(t, first, pm.GetProcess(spec.name), "AC-2: slot must keep the exited process until teardown")
+	assert.NotNil(t, s.registry.LookupRegistration(spec.name), "AC-2: registry row must stay until teardown")
+	assert.NotEmpty(t, command.AliasesForCommand(spec.commandName), "AC-2: pipe aliases must stay until teardown")
+	assert.NotEmpty(t, command.PipeFiltersForCommand(spec.commandName), "AC-2: pipe filters must stay until teardown")
+	_, shapeDeclared := command.ShapeForCommand(spec.commandName)
+	assert.True(t, shapeDeclared, "AC-2: answer shapes must stay until teardown")
+	_, familyPresent := family.LookupFamily(spec.familyName)
+	assert.True(t, familyPresent, "AC-2: families must stay until teardown")
+	assert.NotEmpty(t, s.GetPluginCapabilitiesForSelectors(spec.peerAddr), "AC-2: capabilities must stay until teardown")
+	assert.True(t, s.isPluginLoaded(spec.name), "AC-2: loaded state must stay until teardown")
+	assert.True(t, pluginLoadedMark(s, spec.name), "AC-2: loadedPlugins map entry must stay until teardown")
+	_, down := pm.Stopped(spec.name)
+	assert.False(t, down, "AC-2: stop record must not be written after stop began")
+	assert.Nil(t, s.StopFailure(), "AC-2: daemon exit must stay clean (0)")
 }

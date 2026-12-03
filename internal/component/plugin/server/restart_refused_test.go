@@ -9,10 +9,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -117,4 +120,76 @@ func TestRestartPluginFailedHandshakeIsNotARefusal(t *testing.T) {
 	err := s.restartPlugin(name)
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, transaction.ErrRestartRefused)
+}
+
+// TestBrokenRestartRefusedKeepsRegistrations verifies the AC-1 survivor: when
+// the config transaction orchestrator requests a restart of a running plugin
+// that reported CodeBroken (via restartPluginFn -> restartPlugin) and Respawn
+// refuses before stopping anything (respawn limit exceeded or disabled), the
+// running generation keeps its slot, loaded mark, registry row, command, pipe
+// aliases, pipe filters, answer shapes, runtime families, and capabilities.
+//
+// VALIDATES: AC-1 survivor -- a CodeBroken restart refused before stopping the
+// running process never retires its registrations or slot.
+// PREVENTS: retiring a still-running generation whose restart was refused,
+// which would strip a live plugin's commands, families, and capabilities.
+func TestBrokenRestartRefusedKeepsRegistrations(t *testing.T) {
+	snap := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snap) })
+
+	spec := retireTestPluginSpec{
+		name:        "broken-restart-refused",
+		commandName: "show broken restart refused",
+		aliasName:   "broken-alias",
+		filterName:  "broken-filter",
+		familyName:  "ipv4/broken-refused-216",
+		familySAFI:  216,
+		peerAddr:    "10.10.6.1",
+		policy:      rpc.FailureRestart,
+	}
+	registerRetireTestPlugin(t, spec, nil)
+
+	s, _ := newLifecycleStartupServer(t)
+	require.NoError(t, s.runPluginPhase([]plugin.PluginConfig{
+		{Name: spec.name, Internal: true, Encoder: plugin.EncodingJSON},
+	}))
+	pm := s.procManager.Load()
+	require.NotNil(t, pm)
+
+	// Exhaust RespawnLimit restarts so the next CodeBroken restart hits the
+	// respawn limit while generation 6 is still running.
+	restartFn := s.restartPluginFn()
+	require.NotNil(t, restartFn)
+	for range process.RespawnLimit {
+		require.NoError(t, restartFn(spec.name))
+	}
+
+	checkRefusalKeepsAll := func(want error) {
+		t.Helper()
+		before := pm.GetProcess(spec.name)
+		require.NotNil(t, before)
+		require.True(t, before.Running())
+
+		err := restartFn(spec.name)
+		require.ErrorIs(t, err, want)
+		require.ErrorIs(t, err, transaction.ErrRestartRefused)
+
+		assert.Same(t, before, pm.GetProcess(spec.name), "refused CodeBroken restart must keep the running process in its slot")
+		assert.True(t, before.Running(), "refused CodeBroken restart must keep the process running")
+		assert.NotNil(t, s.registry.LookupRegistration(spec.name), "registry row must stay")
+		assert.NotNil(t, s.dispatcher.Registry().Lookup(spec.commandName), "command must stay resolvable")
+		assert.NotEmpty(t, command.AliasesForCommand(spec.commandName), "pipe aliases must stay")
+		assert.NotEmpty(t, command.PipeFiltersForCommand(spec.commandName), "pipe filters must stay")
+		_, shapeDeclared := command.ShapeForCommand(spec.commandName)
+		assert.True(t, shapeDeclared, "answer shapes must stay")
+		_, familyPresent := family.LookupFamily(spec.familyName)
+		assert.True(t, familyPresent, "runtime families must stay")
+		assert.NotEmpty(t, s.GetPluginCapabilitiesForSelectors(spec.peerAddr), "capabilities must stay")
+		assert.True(t, s.isPluginLoaded(spec.name), "loaded state must stay")
+		assert.True(t, pluginLoadedMark(s, spec.name), "loadedPlugins map entry must stay")
+	}
+
+	checkRefusalKeepsAll(process.ErrRespawnLimitExceeded)
+	checkRefusalKeepsAll(process.ErrProcessDisabled)
 }

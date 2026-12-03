@@ -1325,7 +1325,33 @@ Every path that leaves a configured plugin down records why and raises the
 | Its startup handshake did not reach running, and ze runs without it | its startup handshake failed, with the error |
 
 The warning clears when the plugin runs again, and when a reload removes it from
-the configuration. `request plugin restart <name>` starts a configured plugin
+the configuration.
+
+When a generation ends with no successor (`ignore`, unspecified, unknown, or a
+post-exit `restart` refused before `Respawn` stopped anything) while daemon stop
+is not under way (`!stopUnderWay`), the supervisor retires it after its runtime
+cleanup finishes (`retireEndedGeneration` -> `rollbackReplacement`): the manager
+slot is removed by pointer comparison (`takeAndStopProcess`), the process is
+stopped and joined within its stop bound (`StopJoinBound`), name-keyed
+registrations are released through `releasePluginRegistrations` (registry row,
+declared bus sends, drift subsystems, families, pipe aliases, pipe operations,
+answer shapes, and non-OPEN-policy capabilities), the loaded mark is cleared
+(`unmarkPluginConfigLoaded`), and `RecordStopped` is written AFTER slot removal
+so `RemoveProcess` does not clear the stop record or its `doctor-plugin-stopped`
+warning (historical `doctor-plugin-crashed` error events remain in the report
+ring). A `CodeBroken` restart refused before stopping keeps the running
+generation's slot and registrations untouched. Once the stop signal has arrived
+(`stopUnderWay`), an exiting generation still raises its crash report and logs
+its policy line, and skips retirement so closing sessions keep their families
+and capabilities until teardown. When a retired plugin is later restarted and
+reaches `StageRunning`, `restartHandshake` restores its loaded mark
+(`markPluginConfigLoaded`).
+<!-- source: internal/component/plugin/server/failure_policy.go -- (*Server).applyFailurePolicy, (*Server).retirePolicyExit, (*Server).retireRefusedExit, (*Server).retireEndedGeneration -->
+<!-- source: internal/component/plugin/server/reload_tx.go -- (*Server).restartPluginAfterExit, (*Server).restartPluginAfterExitWithStatus -->
+<!-- source: internal/component/plugin/server/restart.go -- (*Server).rollbackReplacement, (*Server).releasePluginRegistrations, (*Server).restartHandshake -->
+<!-- source: internal/component/plugin/server/startup_removal.go -- (*Server).takeAndStopProcess, (*Server).releaseStoppedProcess -->
+
+`request plugin restart <name>` starts a configured plugin
 again, stopping it first when it runs; the operator's order lifts a
 respawn-limit disable atomically only after every pre-spawn refusal passes, and
 the command refuses while plugin startup is still in progress (before

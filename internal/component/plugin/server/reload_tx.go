@@ -1178,6 +1178,14 @@ func (s *Server) restartPluginReplacementMode(pluginName string, reenable bool) 
 // any deferred peer-declaration admission or refusal inside txLock.release can
 // acquire the per-name restart controller without inverting locks.
 func (s *Server) restartPluginAfterExit(outgoing *process.Process) error {
+	return s.restartPluginAfterExitWithStatus(outgoing, process.ProcessExit{})
+}
+
+// restartPluginAfterExitWithStatus is restartPluginAfterExit carrying the
+// ended generation's exit status so a pre-spawn refusal (for example respawn
+// limit or disabled) can retire outgoing under txLock and the restart
+// controller and preserve or record its stop with that exit status.
+func (s *Server) restartPluginAfterExitWithStatus(outgoing *process.Process, exitStatus process.ProcessExit) error {
 	name := outgoing.Name()
 	ctx := s.Context()
 	if err := s.txLock.acquire(ctx); err != nil {
@@ -1220,7 +1228,11 @@ func (s *Server) restartPluginAfterExit(outgoing *process.Process) error {
 	if pm.GetProcess(name) != outgoing {
 		return nil
 	}
-	return s.restartPluginWithin(name, s.boundedRestartHandshake)
+	err = s.restartPluginWithin(name, s.boundedRestartHandshake)
+	if err != nil {
+		s.retireRefusedExit(outgoing, pm, err, exitStatus)
+	}
+	return err
 }
 
 // restartPluginWithin is the restart both entry points run, with the
