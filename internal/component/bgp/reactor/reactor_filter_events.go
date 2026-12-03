@@ -1,11 +1,13 @@
 // Design: docs/architecture/core-design.md -- Policy Filter Chain, external filter definition change
 // Related: stale_readvertise_chain.go -- noteExportPolicyChangeLocked, the watermark it raises
+// Related: policy_reload_reconcile.go -- enqueueExportReconcile, post-commit per-peer reconciliation
 // Related: ../filterapi/policy.go -- Policy.NamesExternalFilter, the match
 // Related: reactor_peer_list.go -- publishedPeers, the peer list read without r.mu
 
 package reactor
 
 import (
+	"net/netip"
 	"strings"
 
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
@@ -25,11 +27,12 @@ type filterDefinitionRef struct {
 }
 
 // subscribeFilterDefinitions makes a filter plugin's definition change reach
-// the export watermark. A change inside an external plugin's own data leaves
-// the chain text, and so Policy.SameDecisions, unchanged, so only the plugin can
-// say it happened. Must be called after SetEventBus and before StartWithContext
-// starts the listeners and peers, so every active policy is covered; the
-// unsubscribe is kept with eventBusUnsubs.
+// the export watermark and post-commit export reconciliation worker. A change
+// inside an external plugin's own data leaves the chain text, and so
+// Policy.SameDecisions, unchanged, so only the plugin can say it happened.
+// Must be called after SetEventBus and before StartWithContext starts the
+// listeners and peers, so every active policy is covered; the unsubscribe is
+// kept with eventBusUnsubs.
 func (r *Reactor) subscribeFilterDefinitions() {
 	if r.eventBus == nil {
 		return
@@ -38,32 +41,58 @@ func (r *Reactor) subscribeFilterDefinitions() {
 	r.eventBusUnsubs = append(r.eventBusUnsubs, unsubscribe)
 }
 
-// onFilterDefinitionChanged raises the export generation and watermark of every
-// peer whose installed export policy runs a named member, so its stale routes
-// re-judge whole-chain on their next pass. It schedules no RIB scan and sends no
-// UPDATE.
+// onFilterDefinitionChanged handles bgp:filter-definition-changed notices:
+//   - "apply" and "rollback": advance the export generation and watermark of
+//     matching peers only, with zero reconciliation enqueued (so rolled-back
+//     transactions never emit UPDATEs).
+//   - "commit": enqueue matching established peers onto the long-lived
+//     coalescing exportReconcileWorker without blocking.
+//   - "" (legacy third-party filter plugin): advance watermarks and enqueue
+//     matching established peers.
+//   - Any other phase value: ignored cleanly.
+//
+// When notice.Peers or notice.Groups is non-empty, matching is narrowed to
+// peers whose canonical address or name appears in notice.Peers, or whose
+// GroupName appears in notice.Groups.
 //
 // It runs synchronously on the engine side of the emit (the plugin server's
-// dispatchEngineEvent), so the emitting plugin's EmitEvent returns, and its
-// Apply or rollback acknowledges, only after every matching watermark moved.
-// It therefore reads only resolved member identities and moves counters: it
-// runs no evaluator and does no I/O.
+// dispatchEngineEvent), so it reads only resolved member identities, moves
+// counters, and enqueues onto the leaf-locked worker queue without running any
+// evaluator or doing I/O.
 //
-// It never takes r.mu: it reads the published peer list (publishedPeers) and
-// takes each peer's p.mu only for its own match. The emit can arrive from a
-// filter plugin's config-apply while a reload waits on r.mu as writer, behind a
-// route refresh that holds r.mu as reader across a session write waiting on
-// that plugin's filter-update. Queued on r.mu here, the emit would close that
-// cycle until rpc.FilterUpdateTimeout. A peer added after the load starts with
-// its watermark raised (raiseExportPolicyFrom) and has sent nothing, so it owes
-// no raise; a peer removed after the load is raised to no effect.
+// It NEVER takes r.mu: it reads the published peer list (publishedPeers),
+// takes each peer's p.mu only for its own match, and enqueues under the leaf
+// exportReconcile.mu after releasing p.mu. The emit can arrive from a filter
+// plugin's config-apply while a reload waits on r.mu as writer, behind a route
+// refresh that holds r.mu as reader across a session write waiting on that
+// plugin's filter-update. Queued on r.mu here, the emit would close that cycle
+// until rpc.FilterUpdateTimeout.
 func (r *Reactor) onFilterDefinitionChanged(notice bgpevents.FilterDefinitionChanged) {
+	var bumpWatermark, enqueue bool
+	switch notice.Phase {
+	case bgpevents.FilterDefinitionPhaseApply, bgpevents.FilterDefinitionPhaseRollback:
+		bumpWatermark = true
+	case bgpevents.FilterDefinitionPhaseCommit:
+		enqueue = true
+	case "":
+		bumpWatermark = true
+		enqueue = true
+	default:
+		return
+	}
+
 	refs := make([]filterDefinitionRef, 0, len(notice.Refs))
 	for _, ref := range notice.Refs {
 		plugin, filter, named := strings.Cut(ref, ":")
-		// A ref without a plugin names no external member, so no policy can
-		// run it: like an unknown ref, it changes nothing.
+		// A ref without both a non-empty plugin and filter names no external
+		// member, so no policy can run it: like an unknown ref, it changes nothing.
 		if !named {
+			continue
+		}
+		if plugin == "" {
+			continue
+		}
+		if filter == "" {
 			continue
 		}
 		refs = append(refs, filterDefinitionRef{plugin: plugin, filter: filter})
@@ -71,26 +100,101 @@ func (r *Reactor) onFilterDefinitionChanged(notice bgpevents.FilterDefinitionCha
 	if len(refs) == 0 {
 		return
 	}
+
+	scoped := len(notice.Peers) > 0 || len(notice.Groups) > 0
+	var peerScope, groupScope map[string]struct{}
+	if scoped {
+		if len(notice.Peers) > 0 {
+			peerScope = make(map[string]struct{}, len(notice.Peers))
+			for _, raw := range notice.Peers {
+				if raw == "" {
+					continue
+				}
+				peerScope[raw] = struct{}{}
+				if addr, err := netip.ParseAddr(raw); err == nil {
+					peerScope[addr.Unmap().String()] = struct{}{}
+				}
+			}
+		}
+		if len(notice.Groups) > 0 {
+			groupScope = make(map[string]struct{}, len(notice.Groups))
+			for _, grp := range notice.Groups {
+				if grp != "" {
+					groupScope[grp] = struct{}{}
+				}
+			}
+		}
+	}
+
+	var toEnqueue []*Peer
 	for _, peer := range r.publishedPeers() {
-		peer.noteFilterDefinitionsChanged(refs)
+		if !peer.matchFilterDefinitionsChanged(refs, bumpWatermark, scoped, peerScope, groupScope) {
+			continue
+		}
+		if enqueue && peer.State() == PeerStateEstablished {
+			toEnqueue = append(toEnqueue, peer)
+		}
+	}
+	if len(toEnqueue) > 0 {
+		r.enqueueExportReconcile(toEnqueue...)
 	}
 }
 
-// noteFilterDefinitionsChanged raises p's export generation and watermark once
-// when its installed export policy runs any of refs, however many it runs. A
-// dynamic peer's installed policy is its resolved one, so a notice for one
-// concrete instance moves only the peers that resolved to it. Safe for
-// concurrent use: it takes p.mu for writing, as every export policy publish
-// does (noteExportPolicyChangeLocked).
-func (p *Peer) noteFilterDefinitionsChanged(refs []filterDefinitionRef) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+// matchFilterDefinitionsChanged checks whether p's installed export policy
+// runs any of refs (and matches the optional peer/group scope). When
+// bumpWatermark is true and p matches, it raises p's export generation and
+// watermark once. A dynamic peer's installed policy is its resolved one, so a
+// notice for one concrete instance matches only the peers that resolved to it.
+// Safe for concurrent use: it takes p.mu without ever acquiring Reactor.mu.
+func (p *Peer) matchFilterDefinitionsChanged(refs []filterDefinitionRef, bumpWatermark, scoped bool, peerScope, groupScope map[string]struct{}) bool {
+	if bumpWatermark {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+	} else {
+		p.mu.RLock()
+		defer p.mu.RUnlock()
+	}
+	matchedRef := false
 	for _, ref := range refs {
 		if p.settings.ExportPolicy.NamesExternalFilter(ref.plugin, ref.filter) {
-			// By analogy with RFC 2918 Section 4 (runStaleChain): the routes
-			// already sent were judged by the definition this notice replaced.
-			p.noteExportPolicyChangeLocked()
-			return
+			matchedRef = true
+			break
 		}
 	}
+	if !matchedRef {
+		return false
+	}
+	if scoped && !p.matchesDefinitionScopeLocked(peerScope, groupScope) {
+		return false
+	}
+	if bumpWatermark {
+		// By analogy with RFC 2918 Section 4 (runStaleChain): the routes
+		// already sent were judged by the definition this notice replaced.
+		p.noteExportPolicyChangeLocked()
+	}
+	return true
+}
+
+func (p *Peer) matchesDefinitionScopeLocked(peerScope, groupScope map[string]struct{}) bool {
+	if len(peerScope) > 0 {
+		if _, ok := peerScope[p.addrString]; ok {
+			return true
+		}
+		if p.settings.Address.IsValid() {
+			if _, ok := peerScope[p.settings.Address.Unmap().String()]; ok {
+				return true
+			}
+		}
+		if p.settings.Name != "" {
+			if _, ok := peerScope[p.settings.Name]; ok {
+				return true
+			}
+		}
+	}
+	if len(groupScope) > 0 && p.settings.GroupName != "" {
+		if _, ok := groupScope[p.settings.GroupName]; ok {
+			return true
+		}
+	}
+	return false
 }

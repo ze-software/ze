@@ -307,7 +307,7 @@ func (target announceTarget) sendBatchUpdate(ctx context.Context, update *messag
 	if target.queueExpectedBatch(batch.InitialReplay, batch.SentOwnerMessage) {
 		// RFC 8212 Section 3 (sentOwnerCurrent): the queued item
 		// carries the request's epoch to the same final writer.
-		return target.queueBehindForwards(batch.SentOwnerMessage, batch.SourcePolicyEpoch, batch.Replay)(ctx, update, maxSize, addPath)
+		return target.queueBehindForwards(batch.SentOwnerMessage, batch.SourcePolicyEpoch, batch.Replay, batch.Reconcile)(ctx, update, maxSize, addPath)
 	}
 	var owner fwdItem
 	if err := target.initBatchOwner(ctx, &owner, &batch); err != nil {
@@ -321,7 +321,7 @@ func (target announceTarget) sendBatchUpdate(ctx context.Context, update *messag
 // originated ownership or waive initial-replay admission.
 func (target announceTarget) initBatchOwner(ctx context.Context, owner *fwdItem, batch *bgptypes.NLRIBatch) error {
 	_, retirement := plugin.OriginRetirementFromContext(ctx)
-	*owner = fwdItem{peer: target.peer, session: target.session, originated: true, exportGeneration: target.exportGeneration, registryRetirement: retirement, forbidWithdrawals: target.forbidWithdrawals, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
+	*owner = fwdItem{peer: target.peer, session: target.session, originated: true, reconcile: batch.Reconcile, exportGeneration: target.exportGeneration, registryRetirement: retirement, forbidWithdrawals: target.forbidWithdrawals, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
 	if batch.SentOwnerMessage != 0 {
 		owner.authority = adjOutExpected
 		owner.expectedMessage = batch.SentOwnerMessage
@@ -399,6 +399,9 @@ func (target announceTarget) sendBatchUpdatePreFiltered(ctx context.Context, upd
 		}
 		if batch.Replay.IsReplay() {
 			owner.meta = map[string]any{metaKeyReplay: batch.Replay.MetaValue()}
+			if batch.Reconcile {
+				owner.meta[bgptypes.ReconcileMeta] = true
+			}
 		}
 		sendErr = target.queueBatchBodyPreFiltered(ctx, update, body, maxSize, addPath, &owner)
 	} else {
@@ -1134,7 +1137,7 @@ func (a *reactorAPIAdapter) withdrawBatchFromPeers(ctx context.Context, peers []
 				behind = target.queueExpectedWrite()
 			}
 			if behind {
-				sendErr = target.queueBehindForwards(batch.SentOwnerMessage, batch.SourcePolicyEpoch, batch.Replay)(ctx, update, maxMsgSize, facts.addPath)
+				sendErr = target.queueBehindForwards(batch.SentOwnerMessage, batch.SourcePolicyEpoch, batch.Replay, batch.Reconcile)(ctx, update, maxMsgSize, facts.addPath)
 			} else {
 				sendErr = target.sendBatchUpdate(ctx, update, maxMsgSize, facts.addPath, batch)
 			}
@@ -1171,14 +1174,14 @@ var errForwardPoolStopped = errors.New("forward pool stopped: update not queued"
 //
 // The write happens later on the worker, which logs a failure: a nil answer
 // means queued, as a forwarded UPDATE's does.
-func (target announceTarget) queueBehindForwards(expectedMessage, sourcePolicyEpoch uint64, replay bgptypes.ReplayKind) func(context.Context, *message.Update, int, bool) error {
+func (target announceTarget) queueBehindForwards(expectedMessage, sourcePolicyEpoch uint64, replay bgptypes.ReplayKind, reconcile bool) func(context.Context, *message.Update, int, bool) error {
 	return func(ctx context.Context, update *message.Update, maxMsgSize int, addPath bool) error {
 		_, retirement := plugin.OriginRetirementFromContext(ctx)
 		key := fwdKey{peerAddr: target.peer.settings.PeerKey()}
 		s := message.GetSplitter()
 		defer message.PutSplitter(s)
 		return s.Split(update, maxMsgSize, func(family.Family) bool { return addPath }, func(chunk *message.Update) error {
-			item := fwdItem{updates: []*message.Update{chunk}, peer: target.peer, session: target.session, originated: true, registryRetirement: retirement, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
+			item := fwdItem{updates: []*message.Update{chunk}, peer: target.peer, session: target.session, originated: true, reconcile: reconcile, registryRetirement: retirement, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
 			if expectedMessage != 0 {
 				item.authority = adjOutExpected
 				item.expectedMessage = expectedMessage
@@ -1186,6 +1189,9 @@ func (target announceTarget) queueBehindForwards(expectedMessage, sourcePolicyEp
 			}
 			if replay.IsReplay() {
 				item.meta = map[string]any{metaKeyReplay: replay.MetaValue()}
+				if reconcile {
+					item.meta[bgptypes.ReconcileMeta] = true
+				}
 			}
 			if !target.peer.reactor.fwdPool.dispatchOverflow(key, &item) {
 				return errForwardPoolStopped

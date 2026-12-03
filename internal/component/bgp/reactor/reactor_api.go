@@ -1192,9 +1192,11 @@ func (a *reactorAPIAdapter) reconcilePeers(newPeers []*PeerSettings, globals Glo
 			a.r.RecordRollbackFailure()
 			reactorLogger().Error(label+": rollback errors", "code", codeDoctorBGPConfigNotInEffect, "count", len(rollbackErrs))
 		}
+		a.r.CompleteExportReconcileTx("", false)
 		return err
 	}
 	j.Discard()
+	a.r.CompleteExportReconcileTx("", true)
 	return nil
 }
 

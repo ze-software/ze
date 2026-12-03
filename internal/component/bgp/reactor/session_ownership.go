@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sync"
 
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
@@ -674,13 +675,39 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 				w.suppressed++
 				return false, nil
 			}
-		} else if !w.sourceBound() {
+		} else if w.suppressesLocalDuplicate() {
+			// RFC 4271 Section 9.2: "a BGP speaker SHOULD NOT advertise a
+			// route to a peer if it has already advertised the same route
+			// with identical attributes".
 			w.suppressed++
 			return false, nil
 		}
 	}
 	w.owners[key] = owner
 	return true, nil
+}
+
+// suppressesLocalDuplicate reports whether a non-selected local write whose
+// final wire signature matches the existing Adj-RIB-Out entry may be suppressed.
+func (w *adjOutWrite) suppressesLocalDuplicate() bool {
+	if !w.sourceBound() {
+		return true
+	}
+	return w.isReconcileLocal()
+}
+
+// metaReconcile reports whether sent-event metadata marks a post-commit export
+// reconciliation refresh of a non-selected local Adj-RIB-Out route.
+func metaReconcile(meta map[string]any) bool {
+	v, ok := meta[bgptypes.ReconcileMeta].(bool)
+	return ok && v
+}
+
+// isReconcileLocal reports whether this write carries the local export
+// reconciliation marker so holdsLocal suppresses unchanged local routes even
+// when authority is adjOutExpected (sourceBound).
+func (w *adjOutWrite) isReconcileLocal() bool {
+	return w.session != nil && metaReconcile(w.session.sentMeta)
 }
 
 // noteSuppressed counts each withheld path once, after a complete filter pass.
@@ -715,7 +742,7 @@ func (w *adjOutWrite) holdsLocal(key adjOutKey, entry *adjRIBOutRoute, raw []byt
 	if _, announced := w.owners[key]; announced {
 		return false
 	}
-	if metaReplayKind(w.session.sentMeta).IsReplay() {
+	if metaReplayKind(w.session.sentMeta).IsReplay() && !w.isReconcileLocal() {
 		return false
 	}
 	return sig.equal(entry.signature) && adjOutExactNLRI(entry, key, raw)
@@ -1170,7 +1197,7 @@ func (w *adjOutWrite) filter(dst, body []byte) (int, error) {
 	// attribute filtering determines the final offset; filtering never grows it.
 	var sig adjRIBOutSignature
 	var readable bool
-	if !w.sourceBound() || w.selectedRepeat != nil {
+	if !w.sourceBound() || w.selectedRepeat != nil || w.isReconcileLocal() {
 		sig, readable = announceSignature(attrs, family.IPv4Unicast, len(sec.NLRI(body)), false)
 	}
 	legacyOffset := len(body) - len(sec.NLRI(body))
@@ -1198,7 +1225,7 @@ func (w *adjOutWrite) filter(dst, body []byte) (int, error) {
 		}
 		var sig adjRIBOutSignature
 		var readable bool
-		if reach && (!w.sourceBound() || w.selectedRepeat != nil) {
+		if reach && (!w.sourceBound() || w.selectedRepeat != nil || w.isReconcileLocal()) {
 			sig, readable = announceSignature(attrs, fam, len(value)-off, true)
 		}
 		header := end - start - len(value)

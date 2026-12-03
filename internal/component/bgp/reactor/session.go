@@ -464,6 +464,16 @@ type Session struct {
 	// (Peer.egressGate), for the write it is judging. Guarded by writeMu; zero outside
 	// a write that ran the gate.
 	gateGeneration uint64
+	// gateFailed records whether Peer.egressGate failed closed (transient filter error
+	// or unresolved policy state) for the write it is judging. Guarded by writeMu;
+	// cleared before and after every egressRouteFilter call so fail-closed never
+	// synthesizes a withdrawal.
+	gateFailed bool
+	// sessionCtx is canceled when this session seals, closes admission, or exits Run.
+	// Background per-session work (such as export policy reconciliation) derives its
+	// context from sessionCtx via context.AfterFunc without spawning extra goroutines.
+	sessionCtx    context.Context
+	sessionCancel context.CancelFunc
 	// The callback borrows scalar IDs and this typed, reusable origin receipt.
 	sentReceipt wireu.WireUpdate
 	sentOrigin  wireu.SentOrigin
@@ -989,6 +999,8 @@ func NewSession(settings *PeerSettings) *Session {
 		dialer.OutTTL = settings.OutTTL
 	}
 
+	sessionCtx, sessionCancel := context.WithCancel(context.Background())
+
 	s := &Session{
 		forwardCondition: new(forwardCondition),
 		negotiationEpoch: localNegotiationEpoch{},
@@ -1002,6 +1014,8 @@ func NewSession(settings *PeerSettings) *Session {
 		errChan:          make(chan error, 2),          // Buffer 2: normal error + teardown
 		done:             make(chan struct{}),
 		initialSyncDone:  make(chan struct{}),
+		sessionCtx:       sessionCtx,
+		sessionCancel:    sessionCancel,
 		prefixCounts:     newPrefixCounts(settings),
 		coalesceEnabled:  coalesceEnabled(),
 		addrLabel:        settings.Address.String(),
@@ -1575,6 +1589,7 @@ func (s *Session) describeCancel() taskguard.Context {
 // what runs outside Run (dial, OPEN setup).
 func (s *Session) Run(ctx context.Context) (runErr error) {
 	defer close(s.done)
+	defer s.cancelSession()
 
 	// When the read loop exits the session is finished, so retire its timers: no keepalive,
 	// hold, or send-hold goroutine may outlive Run. The message-driven teardown paths

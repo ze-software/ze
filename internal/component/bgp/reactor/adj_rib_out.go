@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
 )
 
@@ -577,6 +578,28 @@ func (a *adjRIBOut) suppressedCount() uint64 {
 // warning withdrawBatchFromPeers writes.
 func (a *adjRIBOut) withheldCount() uint64 {
 	return a.withheld.Load()
+}
+
+// hasSourceOwnedOrdinary reports whether this destination session's Adj-RIB-Out
+// currently holds at least one source-owned non-FlowSpec route.
+func (a *adjRIBOut) hasSourceOwnedOrdinary(session *Session) bool {
+	if a == nil {
+		return false
+	}
+	if session == nil {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.session != session {
+		return false
+	}
+	for key, entry := range a.routes {
+		if entry != nil && entry.owner.source != nil && !ribevents.IsFlowSpec(key.path.family) {
+			return true
+		}
+	}
+	return false
 }
 
 // recordWithheld counts routes a withdrawal did not take from one peer.

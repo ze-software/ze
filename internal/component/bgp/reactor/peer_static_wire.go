@@ -285,6 +285,160 @@ func (p *Peer) deliverStaticRouteDelta(wanted []StaticRoute) {
 		"held", len(p.staticWire.routes))
 }
 
+// reconcileConfiguredRoutes re-evaluates peer-configured local routes (static
+// routes, default-originate, and registered plugin routes) against this peer's
+// current export policy on session. Changed attributes emit replacement UPDATEs,
+// unchanged routes are suppressed by Adj-RIB-Out signature equality, genuine
+// policy denial synthesizes an ownRouteWithdrawal and updates staticWire.routes,
+// and fail-closed filter errors preserve existing advertisements.
+//
+// RFC 4271 Section 9.1.3: "All routes in the Loc-RIB are processed into
+// Adj-RIBs-Out according to configured policy."
+func (p *Peer) reconcileConfiguredRoutes(ctx context.Context, session *Session) {
+	if p == nil {
+		return
+	}
+	if session == nil {
+		return
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	p.staticMu.Lock()
+	defer p.staticMu.Unlock()
+
+	if p.currentSession() != session {
+		return
+	}
+	if p.staticWire.session != session {
+		return
+	}
+	nc := p.negotiated.Load()
+	if nc == nil {
+		return
+	}
+	maxMsgSize := int(message.MaxMessageLength(msgtype.TypeUPDATE, nc.ExtendedMessage))
+	prefixSIDAllowed := p.prefixSIDAllowed()
+
+	restore := p.sendingConfigStatic.Swap(true)
+	defer func() {
+		p.sendingConfigStatic.Store(restore)
+	}()
+
+	configured := p.negotiatedStaticRoutes(p.staticRoutes())
+	if len(configured) > 0 {
+		p.staticWire.routes = p.reconcileStaticRouteList(ctx, session, configured, p.staticWire.routes, maxMsgSize, prefixSIDAllowed)
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if len(p.settings.DefaultOriginate) > 0 {
+		p.sendDefaultOriginateRoutesWithMode(ctx, session, nc, true)
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if len(p.settings.PluginRoutes) > 0 {
+		// Mirror sendInitialRoutes: plugin-registered routes are sent outside
+		// the sendingConfigStatic marker.
+		p.sendingConfigStatic.Store(restore)
+		sendReconcile := func(update *message.Update) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			owner := fwdItem{
+				peer:                p,
+				session:             session,
+				originated:          true,
+				ownRouteWithdrawal:  true,
+				reconcileConfigured: true,
+			}
+			return session.sendUpdateCounted(ctx, update, nil, bgptypes.ReplayNone, &owner, (*Session).writeUpdate)
+		}
+		p.sendPluginRoutesVia(session, sendReconcile)
+	}
+}
+
+// reconcileStaticRouteList re-evaluates each negotiated configured static route
+// individually under reconcileConfigured mode and returns the surviving set for
+// Peer.staticWire.routes. Caller MUST hold p.staticMu with sendingConfigStatic set.
+func (p *Peer) reconcileStaticRouteList(ctx context.Context, session *Session, routes, held []StaticRoute, maxMsgSize int, prefixSIDAllowed bool) []StaticRoute {
+	heldByKey := make(map[string]struct{}, len(held))
+	for i := range held {
+		heldByKey[held[i].RouteKey()] = struct{}{}
+	}
+	addr := p.addrString
+	surviving := make([]StaticRoute, 0, len(routes))
+	keepRemainingHeld := func(from int) []StaticRoute {
+		for j := from; j < len(routes); j++ {
+			if _, wasHeld := heldByKey[routes[j].RouteKey()]; wasHeld {
+				surviving = append(surviving, routes[j])
+			}
+		}
+		return surviving
+	}
+	for i := range routes {
+		if ctx.Err() != nil {
+			return keepRemainingHeld(i)
+		}
+		route := &routes[i]
+		key := route.RouteKey()
+		_, wasHeld := heldByKey[key]
+		fam := route.Family()
+		nextHop, nhErr := p.resolveNextHop(session, route.NextHop, fam)
+		if nhErr != nil {
+			p.warnStaticNextHopUnresolved(addr, route.Prefix, nhErr)
+			if wasHeld {
+				surviving = append(surviving, *route)
+			}
+			continue
+		}
+		addPath := p.addPathFor(fam)
+		ub := message.GetUpdateBuilder(p.settings.LocalAS, p.IsIBGP(), p.asn4(), addPath)
+		update, buildErr := buildStaticRouteUpdateNew(ub, route, nextHop, p.linkLocalNextHopFor(session, nextHop, fam), p.sendCtx.Load(), prefixSIDAllowed)
+		if buildErr != nil {
+			message.PutUpdateBuilder(ub)
+			p.recordOriginFailure(buildErr, 1)
+			routesLogger().Warn("static route not sent", "code", codeDoctorBGPRouteNotSent, "peer", addr, "prefix", route.Prefix, "error", buildErr)
+			if wasHeld {
+				surviving = append(surviving, *route)
+			}
+			continue
+		}
+		owner := fwdItem{
+			peer:                p,
+			session:             session,
+			originated:          true,
+			ownRouteWithdrawal:  true,
+			reconcileConfigured: true,
+		}
+		err := session.sendUpdateOwnedWithSplit(ctx, update, maxMsgSize, addPath, bgptypes.ReplayNone, &owner, (*Session).writeUpdate)
+		message.PutUpdateBuilder(ub)
+		if err != nil {
+			p.recordOriginRefusal(err, 1, routeWriteFailed)
+			routesLogger().Debug("static route reconcile send error", "peer", addr, "prefix", route.Prefix, "error", err)
+			if isRouteScopedSendError(err) {
+				if wasHeld {
+					surviving = append(surviving, *route)
+				}
+				continue
+			}
+			return keepRemainingHeld(i)
+		}
+		switch {
+		case owner.reconcileFailed:
+			if wasHeld {
+				surviving = append(surviving, *route)
+			}
+		case owner.reconcileDenied:
+			// Genuine policy denial withdrew any held advertisement.
+		default:
+			surviving = append(surviving, *route)
+		}
+	}
+	return surviving
+}
+
 // withdrawStaticRoutes takes routes back from a running session.
 //
 // The withdrawal is built from the ANNOUNCEMENT the peer received, and then

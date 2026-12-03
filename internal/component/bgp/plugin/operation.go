@@ -113,6 +113,16 @@ func completeBGPSourcePolicy(ctx context.Context, txID string, accepted bool, ha
 	return adapter.CompleteSourcePolicyTx(ctx, txID, accepted)
 }
 
+// completeBGPExportReconcileSection finalizes pending export-policy
+// reconciliations recorded during a section-level OnConfigApply.
+func completeBGPExportReconcileSection(handle registry.BGPReactorHandle, accepted bool) {
+	completer, ok := handle.(interface{ CompleteExportReconcileTx(string, bool) })
+	if !ok {
+		return
+	}
+	completer.CompleteExportReconcileTx("", accepted)
+}
+
 // completeBGPTransaction is the BGP plugin's config-complete receipt for
 // txID. journals holds every operation journal still recorded, keyed by
 // operationJournalKey; the caller holds the lock that guards it.

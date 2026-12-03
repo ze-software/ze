@@ -1272,12 +1272,25 @@ func defaultRouteForAFI(afi family.AFI, hint netip.Addr) (prefix netip.Prefix, n
 // Every route is resolved for and written on session, the caller's, never on
 // the session the peer holds by then.
 func (p *Peer) sendDefaultOriginateRoutes(session *Session, nc *NegotiatedCapabilities) {
+	p.sendDefaultOriginateRoutesWithMode(context.Background(), session, nc, false)
+}
+
+// sendDefaultOriginateRoutesWithMode evaluates and advertises configured
+// default-originate routes on session. When reconcile is true, each route is
+// tagged for post-commit export reconciliation so genuine policy denial (or a
+// clean default-originate filter rejection) withdraws a previously advertised
+// local default route, unchanged advertisements are suppressed, and fail-closed
+// filter errors preserve existing advertisements.
+func (p *Peer) sendDefaultOriginateRoutesWithMode(ctx context.Context, session *Session, nc *NegotiatedCapabilities, reconcile bool) {
 	addr := p.settings.Address.String()
 	refused := func(familyKey, cause string) {
 		session.recordDefaultOriginate(familyKey, defaultOriginateRefusal(p.settings, familyKey, "", cause))
 	}
 
 	for familyKey, enabled := range p.settings.DefaultOriginate {
+		if ctx.Err() != nil {
+			return
+		}
 		if !enabled {
 			continue
 		}
@@ -1351,6 +1364,20 @@ func (p *Peer) sendDefaultOriginateRoutes(session *Session, nc *NegotiatedCapabi
 			p.mu.RUnlock()
 			accepted, reason := p.defaultOriginateFilterDecision(filterName, defaultRouteWire(update, sendCtxID))
 			if !accepted {
+				if reconcile && reason == "" {
+					owner := fwdItem{
+						peer:                p,
+						session:             session,
+						originated:          true,
+						ownRouteWithdrawal:  true,
+						reconcileConfigured: true,
+					}
+					// refuse-by-default: guards Session.sendUpdateCounted -- a write or teardown failure is handled by session retirement; reconciliation stops if the session closed
+					if wdErr := session.sendUpdateCounted(ctx, update, nil, bgptypes.ReplayNone, &owner, (*Session).writeConfiguredReconcileDenialWithdrawal); wdErr != nil {
+						routesLogger().Debug("default-originate: reconcile withdrawal failed",
+							"peer", addr, "family", familyKey, "error", wdErr)
+					}
+				}
 				message.PutUpdateBuilder(ub)
 				if reason == "" {
 					session.recordDefaultOriginate(familyKey, ConfigFinding{})
@@ -1363,7 +1390,17 @@ func (p *Peer) sendDefaultOriginateRoutes(session *Session, nc *NegotiatedCapabi
 			}
 		}
 		var sent updateSendCounts
-		err = session.sendUpdateCounted(context.Background(), update, &sent, bgptypes.ReplayNone, nil, (*Session).writeUpdate)
+		var owner *fwdItem
+		if reconcile {
+			owner = &fwdItem{
+				peer:                p,
+				session:             session,
+				originated:          true,
+				ownRouteWithdrawal:  true,
+				reconcileConfigured: true,
+			}
+		}
+		err = session.sendUpdateCounted(ctx, update, &sent, bgptypes.ReplayNone, owner, (*Session).writeUpdate)
 		message.PutUpdateBuilder(ub)
 		if err != nil {
 			refused(familyKey, err.Error())

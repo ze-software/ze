@@ -401,7 +401,8 @@ type Reactor struct {
 	// giving up update groups.
 	forwardDedupOff bool
 
-	aigp aigpState
+	aigp            aigpState
+	exportReconcile exportReconcileState
 
 	// Immutable running authority, including private inactive member intent.
 	configTree map[string]any
@@ -1690,6 +1691,7 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 	r.mu.Lock()
 	r.running = true
 	r.wg.Go(func() { r.runAIGPAdvertisements(r.ctx) })
+	r.wg.Go(func() { r.runExportReconcileWorker(r.ctx) })
 
 	// Monitor context for shutdown
 	r.wg.Add(1)

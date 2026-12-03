@@ -309,6 +309,7 @@ func (s *Session) signalAdmissionLocked() {
 
 // stopAdmission wakes waiters on real session loss without releasing any owner.
 func (s *Session) stopAdmission() {
+	s.cancelSession()
 	s.pauseMu.Lock()
 	s.admissionClosed = true
 	s.signalAdmissionLocked()

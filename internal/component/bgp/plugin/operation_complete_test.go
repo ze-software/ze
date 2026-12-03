@@ -66,9 +66,37 @@ func TestBGPIncompleteOperationRollbackIsReported(t *testing.T) {
 	require.Equal(t, 1, owner.failures)
 }
 
+// VALIDATES: AC-2, AC-5. Section-level commit/rollback completion forwards to
+// the reactor's CompleteExportReconcileTx("", accepted) when supported and is a
+// safe no-op for stub handles that do not implement it.
+// PREVENTS: section-level OnConfigApply export policy changes from leaking
+// pending peers on rollback or failing to reconcile on OnConfigCommitted.
+func TestBGPExportReconcileSectionCompletion(t *testing.T) {
+	owner := &rollbackRecordingReactor{}
+	completeBGPExportReconcileSection(owner, false)
+	completeBGPExportReconcileSection(owner, true)
+	require.Equal(t, []exportReconcileCall{
+		{txID: "", accepted: false},
+		{txID: "", accepted: true},
+	}, owner.reconcileCalls)
+
+	// Nil handle and handles without the optional method must not panic.
+	completeBGPExportReconcileSection(nil, true)
+}
+
+type exportReconcileCall struct {
+	txID     string
+	accepted bool
+}
+
 type rollbackRecordingReactor struct {
 	registry.BGPReactorHandle
-	failures int
+	failures       int
+	reconcileCalls []exportReconcileCall
 }
 
 func (r *rollbackRecordingReactor) RecordRollbackFailure() { r.failures++ }
+
+func (r *rollbackRecordingReactor) CompleteExportReconcileTx(txID string, accepted bool) {
+	r.reconcileCalls = append(r.reconcileCalls, exportReconcileCall{txID: txID, accepted: accepted})
+}

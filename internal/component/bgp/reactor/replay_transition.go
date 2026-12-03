@@ -270,6 +270,50 @@ func (s *Session) writeHeldReplayDenialWithdrawal(update *message.Update) error 
 	return nil
 }
 
+func (s *Session) isConfiguredReconcile() bool {
+	return s.sentForward != nil &&
+		s.sentForward.reconcileConfigured &&
+		s.sentForward.ownRouteWithdrawal
+}
+
+// writeConfiguredReconcileDenialWithdrawal synthesizes and emits one bare
+// withdrawal for a peer-configured local route whose post-commit export policy
+// reconciliation produced a genuine policy denial. Caller MUST hold writeMu
+// with s.sentForward carrying reconcileConfigured and ownRouteWithdrawal.
+// adjOutWrite.allow spares never-advertised routes, received routes, and
+// RIB-selected local outputs.
+//
+// RFC 4271 Section 9.1.3: "All routes in the Loc-RIB are processed into
+// Adj-RIBs-Out according to configured policy."
+func (s *Session) writeConfiguredReconcileDenialWithdrawal(update *message.Update) error {
+	if update == nil {
+		return nil
+	}
+	if !s.isConfiguredReconcile() {
+		return nil
+	}
+	handle := getBuildBuf()
+	defer putBuildBuf(handle)
+
+	body, ok := updateBody(handle.Buf, update)
+	if !ok {
+		return message.ErrAttributesTooLarge
+	}
+	if len(body) == 0 {
+		return nil
+	}
+	withdrawals := message.SynthesizeWithdrawFamilies(body, nil, s.mpAddPathSendWire)
+	if len(withdrawals) == 0 {
+		return nil
+	}
+	for _, withdrawal := range withdrawals {
+		if err := s.writeRawUpdateBody(withdrawal); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ensureReplayMACKeyLocked lazily initializes this Session's random 32-byte
 // HMAC-SHA256 key. Caller MUST hold writeMu.
 func (s *Session) ensureReplayMACKeyLocked() error {
@@ -2223,7 +2267,10 @@ func (a *reactorAPIAdapter) evaluateOriginatedUpdatePlan(
 
 	facts, pending := peer.exportGateFacts()
 	exportGen := facts.exportGeneration
-	suppress, override, _ := a.r.exportFilterFromFacts(peer, facts, pending, body)
+	suppress, failed, override, _ := a.r.exportFilterFromFactsDetailed(peer, facts, pending, body)
+	if failed {
+		return nil, false, 0, errors.New("export policy evaluation failed")
+	}
 	if suppress {
 		return nil, true, exportGen, nil
 	}

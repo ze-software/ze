@@ -222,6 +222,7 @@ func (p *Peer) enterEstablished(session *Session) {
 // (purgeRetained). An Established peer takes the in-place invalidation, whose
 // pause covers every admission from here on.
 func (a *reactorAPIAdapter) swapImportFalling(peer *Peer, next *PeerSettings, apply settingsCopier, previous *PeerSettings, j configJournal) error {
+	txID := exportReconcileTxID(j)
 	peer.establishGate.Lock()
 	if peer.State() != PeerStateEstablished {
 		if importSwapGateHook != nil {
@@ -229,12 +230,16 @@ func (a *reactorAPIAdapter) swapImportFalling(peer *Peer, next *PeerSettings, ap
 		}
 		err := j.Record(
 			func() error {
-				if err := peer.applyHotSwappableSettings(next, apply); err != nil {
+				if err := peer.applyHotSwappableSettingsTracked(next, apply, nil, txID, true); err != nil {
+					a.r.dropPendingExportReconcile(txID, peer)
 					return errors.Join(err, peer.restoreHotSwappableSettings(previous, apply))
 				}
 				return nil
 			},
-			func() error { return peer.restoreHotSwappableSettings(previous, apply) },
+			func() error {
+				a.r.dropPendingExportReconcile(txID, peer)
+				return peer.restoreHotSwappableSettings(previous, apply)
+			},
 		)
 		peer.establishGate.Unlock()
 		if err != nil {
@@ -1077,6 +1082,7 @@ func (r *Reactor) CompleteSourcePolicyTx(ctx context.Context, txID string, accep
 		}
 		result = errors.Join(result, inv.rejectNotUndone(ctx))
 	}
+	r.CompleteExportReconcileTx(txID, accepted)
 	return errors.Join(append([]error{result}, r.sourcePolicy.takeExpired(txID)...)...)
 }
 

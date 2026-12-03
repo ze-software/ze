@@ -632,8 +632,13 @@ func (s *Session) writeUpdateGated(update *message.Update, gate bool) error {
 		input = s.capturePrePolicy(body, s.sendASN4())
 	}
 	if gate && s.egressRouteFilter != nil && !update.IsEndOfRIBAnyFamily() {
-		defer func() { s.gateGeneration = 0 }() // the gate stamped it for this write alone
+		s.gateFailed = false
+		defer func() {
+			s.gateGeneration = 0
+			s.gateFailed = false
+		}() // the gate stamped it for this write alone
 		suppress, override, follow := s.egressRouteFilter(body)
+		failed := s.gateFailed
 		if override != nil {
 			body = override
 			overridden = true
@@ -646,11 +651,24 @@ func (s *Session) writeUpdateGated(update *message.Update, gate bool) error {
 			}
 		}
 		if suppress {
+			if failed {
+				if s.isConfiguredReconcile() {
+					s.sentForward.reconcileFailed = true
+				}
+				return nil
+			}
 			if s.isHeldReplay() {
 				return s.writeHeldReplayDenialWithdrawal(update)
 			}
+			if s.isConfiguredReconcile() {
+				s.sentForward.reconcileDenied = true
+				return s.writeConfiguredReconcileDenialWithdrawal(update)
+			}
 			// Only actual preceding withdrawals earn a SendHold restart.
 			return nil
+		}
+		if s.isConfiguredReconcile() && overridden && !bodyIsReachable(body) {
+			s.sentForward.reconcileDenied = true
 		}
 	}
 	// Installed after every nested write the gate made, and restored on
@@ -1463,7 +1481,11 @@ func (s *Session) sendUpdateCounted(ctx context.Context, update *message.Update,
 	// RIB plugin; it is not a new plugin-owned replacement of a config-static
 	// route.
 	if replay.IsReplay() {
-		s.sentMeta = map[string]any{metaKeyReplay: replay.MetaValue()}
+		meta := map[string]any{metaKeyReplay: replay.MetaValue()}
+		if owner != nil && owner.reconcile {
+			meta[bgptypes.ReconcileMeta] = true
+		}
+		s.sentMeta = meta
 		defer func() { s.sentMeta = nil }()
 	}
 	before := s.updateSendTotals
@@ -1666,7 +1688,11 @@ func (s *Session) SendAnnounce(route bgptypes.RouteSpec, linkLocalNextHop netip.
 	// filter's nested write can reuse s.writeBuf.
 	input := s.capturePrePolicy(body, asn4)
 	if s.egressRouteFilter != nil {
-		defer func() { s.gateGeneration = 0 }() // the gate stamped it for this write alone
+		s.gateFailed = false
+		defer func() {
+			s.gateGeneration = 0
+			s.gateFailed = false
+		}() // the gate stamped it for this write alone
 		suppress, override, follow := s.egressRouteFilter(body)
 		if override != nil {
 			body = override

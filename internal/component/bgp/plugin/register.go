@@ -471,6 +471,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 				recordBGPRollbackFailure(bgpReactor)
 				log.Error("bgp apply: rollback errors", "code", configop.CodeDoctorBGPConfigNotInEffect, "fix", "ze show config diff", "count", len(rollbackErrs))
 			}
+			completeBGPExportReconcileSection(bgpReactor, false)
 			return fmt.Errorf("bgp apply: %w", err)
 		}
 		activeJournal = j
@@ -482,6 +483,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 		pendingTree = nil
 		j := activeJournal
 		activeJournal = nil
+		completeBGPExportReconcileSection(bgpReactor, false)
 		if j == nil {
 			return nil
 		}
@@ -490,6 +492,12 @@ func runBGPEngine(conn net.Conn) (result int) {
 			return fmt.Errorf("bgp rollback: %d errors", len(errs))
 		}
 		log.Info("bgp config rolled back")
+		return nil
+	})
+
+	p.OnConfigCommitted(func(_ string) error {
+		activeJournal = nil
+		completeBGPExportReconcileSection(bgpReactor, true)
 		return nil
 	})
 

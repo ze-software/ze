@@ -205,9 +205,13 @@ func (a *reactorAPIAdapter) swapImportRising(peer *Peer, next *PeerSettings, app
 	if tx, ok := j.(sourcePolicyTransaction); ok {
 		txID, deadline = tx.SourcePolicyTransaction()
 	}
-	undo := func() error { return a.undoImportRelaxation(peer, apply, previous, txID, deadline) }
+	undo := func() error {
+		a.r.dropPendingExportReconcile(txID, peer)
+		return a.undoImportRelaxation(peer, apply, previous, txID, deadline)
+	}
 	publish := func() error {
-		if err := peer.applyHotSwappableSettings(next, apply); err != nil {
+		if err := peer.applyHotSwappableSettingsTracked(next, apply, nil, txID, true); err != nil {
+			a.r.dropPendingExportReconcile(txID, peer)
 			return errors.Join(err, peer.restoreHotSwappableSettings(previous, apply))
 		}
 		return nil

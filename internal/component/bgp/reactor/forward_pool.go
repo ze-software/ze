@@ -85,6 +85,18 @@ type fwdItem struct {
 	// non-selected local route (adjOutWrite.allow), sparing both received
 	// routes and RIB-selected local outputs.
 	ownRouteWithdrawal bool
+	// reconcile marks a post-commit export-policy reconciliation write for a
+	// non-selected local route replayed from bgp-rib's ribOut. It stamps
+	// bgptypes.ReconcileMeta on sentMeta so adjOutWrite.allow suppresses
+	// unchanged local advertisements by signature equality.
+	reconcile bool
+	// reconcileConfigured marks a post-commit export-policy reconciliation write
+	// for a peer-configured local route (static, default-originate, or plugin
+	// route). Genuine policy denial synthesizes an ownRouteWithdrawal while a
+	// fail-closed filter error sets reconcileFailed and leaves the held route intact.
+	reconcileConfigured bool
+	reconcileDenied     bool
+	reconcileFailed     bool
 	// forbidWithdrawals blocks every withdrawal in adjOutWrite.allow for an
 	// unowned stale batch (Stale > 0, authority == adjOutUnspecified), sparing
 	// received, selected, fresher local, and empty keys alike.

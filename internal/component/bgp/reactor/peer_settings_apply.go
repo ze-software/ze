@@ -331,6 +331,14 @@ func (a *reactorAPIAdapter) swapPeerJournaled(peer *Peer, next *PeerSettings, ap
 	return a.swapPeerJournaledWithGraphDiff(peer, next, apply, unresolved, nil, j)
 }
 
+func exportReconcileTxID(j configJournal) string {
+	if tx, ok := j.(sourcePolicyTransaction); ok {
+		txID, _ := tx.SourcePolicyTransaction()
+		return txID
+	}
+	return ""
+}
+
 func (a *reactorAPIAdapter) swapPeerJournaledWithGraphDiff(peer *Peer, next *PeerSettings, apply settingsCopier, unresolved bool, effDiff *effectivePeerBusDiff, j configJournal) error {
 	previous := peer.hotSwappableSnapshot(apply)
 	// RFC 8212 Section 3
@@ -349,16 +357,19 @@ func (a *reactorAPIAdapter) swapPeerJournaledWithGraphDiff(peer *Peer, next *Pee
 	if rises {
 		return a.swapImportRising(peer, next, apply, previous, j)
 	}
+	txID := exportReconcileTxID(j)
 	return j.Record(
 		func() error {
-			if err := peer.applyHotSwappableSettingsWithGraphDiff(next, apply, effDiff); err != nil {
+			if err := peer.applyHotSwappableSettingsTracked(next, apply, effDiff, txID, true); err != nil {
 				// A failed apply is not journaled, so undo this attempted
 				// transition before returning the failure to the transaction.
+				a.r.dropPendingExportReconcile(txID, peer)
 				return errors.Join(err, peer.restoreHotSwappableSettings(previous, apply))
 			}
 			return nil
 		},
 		func() error {
+			a.r.dropPendingExportReconcile(txID, peer)
 			return peer.restoreHotSwappableSettings(previous, apply)
 		},
 	)
@@ -387,10 +398,13 @@ func (a *reactorAPIAdapter) swapImportInvalidating(peer *Peer, next *PeerSetting
 	if err != nil {
 		return err
 	}
-	restore := func() error { return peer.restoreHotSwappableSettings(previous, apply) }
+	restore := func() error {
+		a.r.dropPendingExportReconcile(txID, peer)
+		return peer.restoreHotSwappableSettings(previous, apply)
+	}
 	return j.Record(
 		func() error {
-			return inv.apply(func() error { return peer.applyHotSwappableSettings(next, apply) }, restore)
+			return inv.apply(func() error { return peer.applyHotSwappableSettingsTracked(next, apply, nil, txID, true) }, restore)
 		},
 		func() error { return inv.undo(restore) },
 	)
@@ -481,10 +495,14 @@ func (p *Peer) hotSwappableSnapshot(copy settingsCopier) *PeerSettings {
 // ones caught up (Peer.catchUpBoundProcesses), each step with the locks
 // released, because each can block on a plugin or on the peer's socket.
 func (p *Peer) applyHotSwappableSettings(next *PeerSettings, copy settingsCopier) error {
-	return p.applyHotSwappableSettingsWithGraphDiff(next, copy, nil)
+	return p.applyHotSwappableSettingsTracked(next, copy, nil, "", false)
 }
 
 func (p *Peer) applyHotSwappableSettingsWithGraphDiff(next *PeerSettings, copy settingsCopier, effDiff *effectivePeerBusDiff) error {
+	return p.applyHotSwappableSettingsTracked(next, copy, effDiff, "", false)
+}
+
+func (p *Peer) applyHotSwappableSettingsTracked(next *PeerSettings, copy settingsCopier, effDiff *effectivePeerBusDiff, txID string, recordExportReconcile bool) error {
 	// Step 1, no write yet: the session the delivery is judged against, whether
 	// it is up, and which processes the copy attaches and detaches. The copy runs
 	// onto a probe holding the running bindings, so it decides exactly as it
@@ -598,10 +616,12 @@ func (p *Peer) applyHotSwappableSettingsWithGraphDiff(next *PeerSettings, copy s
 	settingsAfter := *p.settings
 	settingsAfter.Bus = p.settings.Bus.Clone()
 	after := p.settings.StaticRoutes
-	finalChanged := acceptedBefore.changed(exportFinalDisposition(p.settings.ExportPolicy, p.settings.IsEBGP(), ordinary))
+	exportAfter := p.settings.ExportPolicy
+	acceptedAfter := exportFinalDisposition(exportAfter, p.settings.IsEBGP(), ordinary)
+	finalChanged := acceptedBefore.changed(acceptedAfter)
 	// A reload rebuilds every chain, so this asks what the chain decides and not
 	// whether it is the same value (filterapi.Policy.SameDecisions).
-	if !exportBefore.SameDecisions(p.settings.ExportPolicy) {
+	if !exportBefore.SameDecisions(exportAfter) {
 		// By analogy with RFC 2918 Section 4 (runStaleChain).
 		p.noteExportPolicyChangeLocked()
 	}
@@ -680,7 +700,12 @@ func (p *Peer) applyHotSwappableSettingsWithGraphDiff(next *PeerSettings, copy s
 	p.applyBFDOptInChange(&bfd)
 	// Step 6: the administrative hold follows the shutdown container.
 	p.applyAdminShutdownChange(shutdownBefore, next.AdminShutdown)
-	return errors.Join(originErr, reconcileErr)
+	applyErr := errors.Join(originErr, reconcileErr)
+	if applyErr == nil && recordExportReconcile && r != nil &&
+		needsPostCommitExportReconcile(exportBefore, exportAfter, finalChanged, acceptedAfter) {
+		r.recordPendingExportReconcile(txID, p)
+	}
+	return applyErr
 }
 
 // restoreHotSwappableSettings is the inverse of a journaled apply. A failed

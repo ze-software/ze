@@ -105,11 +105,26 @@ func (p *Peer) reconcileExportFinalKinds(changed exportFinalKinds) error {
 		}
 		return nil
 	}
-	if r.api == nil {
+	return p.replayNonSelectedRoutes(ctx, session, true)
+}
+
+// replayNonSelectedRoutes replays received ordinary routes from bgp-adj-rib-in
+// and authoritative FlowSpec routes through this peer's current export policy
+// on session. When requireReceiveStore is true (final-only restoration), a
+// missing receive store for negotiated ordinary families returns an error.
+// When requireReceiveStore is false (post-commit export reconciliation), a
+// missing receive store logs a structured warning if adjOut holds source-owned
+// ordinary routes and continues to reconcile FlowSpec routes.
+//
+// RFC 4271 Section 9.1.3: "All routes in the Loc-RIB are processed into
+// Adj-RIBs-Out according to configured policy."
+func (p *Peer) replayNonSelectedRoutes(ctx context.Context, session *Session, requireReceiveStore bool) error {
+	r := p.reactor
+	// refuse-by-default: guards Peer.reconcileExportFinalKinds -- a standalone peer without a reactor has no receive store or API server to replay from
+	if r == nil {
 		return nil
 	}
-	owners := p.policyReplayOwners()
-	if len(owners) == 0 {
+	if r.api == nil {
 		return nil
 	}
 	negotiated := p.negotiated.Load()
@@ -120,14 +135,30 @@ func (p *Peer) reconcileExportFinalKinds(changed exportFinalKinds) error {
 		}
 	}
 	receiveStore := r.api.Dispatcher().Registry().Lookup(ribevents.ReplayRoutesCommand)
+	if ordinary && receiveStore == nil && !requireReceiveStore && p.adjOut.hasSourceOwnedOrdinary(session) {
+		reactorLogger().Warn("export policy reload: received routes cannot be re-evaluated without bgp-adj-rib-in",
+			"code", codeDoctorBGPConfigNotInEffect,
+			"peer", p.addrString,
+			"why", "the peer's Adj-RIB-Out holds received routes that require bgp-adj-rib-in to replay through the updated export policy",
+			"fix", "bus { endpoint adj-rib-in { internal bgp-adj-rib-in; } }")
+		ordinary = false
+	}
+	owners := p.policyReplayOwners()
+	if len(owners) == 0 {
+		return nil
+	}
 	if ordinary && receiveStore == nil {
-		return errors.New("export final restoration of negotiated ordinary families needs the receive store: load bgp-adj-rib-in and attach it to route sources")
+		if requireReceiveStore {
+			return errors.New("export final restoration of negotiated ordinary families needs the receive store: load bgp-adj-rib-in and attach it to route sources")
+		}
+		ordinary = false
 	}
 	if ordinary {
 		if err := drainReceiveStore(ctx, receiveStore); err != nil {
 			return err
 		}
 	}
+	adapter := &reactorAPIAdapter{r: r}
 	// This is a live session, unlike peer-up replay. Join every admitted writer
 	// while raising the existing live-order hold. Writers recheck it under the
 	// same lock, so even work queued before this transition rejoins overflow.
@@ -161,6 +192,9 @@ func (p *Peer) reconcileExportFinalKinds(changed exportFinalKinds) error {
 		relay := func(_ context.Context, _ string, routes []rpc.StoredRoute) error {
 			if p.currentSession() != session {
 				return errRecoveryDestinationClosed
+			}
+			for i := range routes {
+				routes[i].InitialUpdate = true
 			}
 			if len(owners) == 1 {
 				return adapter.RelayStoredRoute(p.Settings().Address, routes, owner)

@@ -439,9 +439,17 @@ func (s *Session) teardownAutomatic(subcode uint8, shutdownMsg string) error {
 // so it cannot rely on notified teardown to seal those sessions.
 func (s *Session) seal() {
 	s.tearingDown.Store(true)
+	s.cancelSession()
 	// Every teardown path seals, so every one of them stops the recovery
 	// worker; stop never waits. runOnce's defer joins it.
 	s.stopRecovery()
+}
+
+// cancelSession cancels the session's lifecycle context, if initialized.
+func (s *Session) cancelSession() {
+	if s != nil && s.sessionCancel != nil {
+		s.sessionCancel()
+	}
 }
 
 func (s *Session) teardown(subcode uint8, shutdownMsg string, stopEvent fsm.Event) error {

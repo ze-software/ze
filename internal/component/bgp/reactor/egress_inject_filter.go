@@ -58,7 +58,9 @@ func (p *Peer) egressGate(session *Session) func(body []byte) (suppress bool, ov
 	return func(body []byte) (bool, []byte, [][]byte) {
 		facts, pending := p.exportGateFacts()
 		session.gateGeneration = facts.exportGeneration
-		return p.reactor.exportFilterFromFacts(p, facts, pending, body)
+		suppress, failed, override, follow := p.reactor.exportFilterFromFactsDetailed(p, facts, pending, body)
+		session.gateFailed = failed
+		return suppress, override, follow
 	}
 }
 
@@ -84,13 +86,23 @@ func (p *Peer) egressGate(session *Session) func(body []byte) (suppress bool, ov
 // it never contends for this peer's writeMu; the only serialized writes are this
 // peer's own keepalives/routes, which writeMu serializes regardless.
 func (r *Reactor) exportFilterFromFacts(peer *Peer, facts *peerForwardFacts, pending bool, body []byte) (suppress bool, override []byte, follow [][]byte) {
+	suppress, _, override, follow = r.exportFilterFromFactsDetailed(peer, facts, pending, body)
+	return suppress, override, follow
+}
+
+// exportFilterFromFactsDetailed evaluates the destination peer's export filter
+// chain and reports failed=true when suppression came from a fail-closed error
+// (transient filter RPC failure, unresolved policy state, or attribute rebuild
+// error) rather than a genuine policy denial. Callers reconciling held routes
+// MUST NOT synthesize withdrawals when failed is true.
+func (r *Reactor) exportFilterFromFactsDetailed(peer *Peer, facts *peerForwardFacts, pending bool, body []byte) (suppress, failed bool, override []byte, follow [][]byte) {
 	if pending {
 		if facts.exportPolicy.RequiresIngress() {
-			return true, nil, nil
+			return true, true, nil, nil
 		}
 		if facts.peerAS == 0 {
 			withdrawals := policyWithdrawals(body)
-			return withdrawals == nil, withdrawals, nil
+			return withdrawals == nil, withdrawals == nil, withdrawals, nil
 		}
 	}
 	// RFC 8671 Section 5.2: emit pre-policy Adj-RIB-Out candidate before export policy runs.
@@ -121,10 +133,10 @@ func (r *Reactor) exportFilterFromFacts(peer *Peer, facts *peerForwardFacts, pen
 			if !res.failed && !facts.exportPolicy.AcceptsExportAtEnd(facts.isEBGP, filterapi.ExportExplicit) {
 				withdrawals := policyWithdrawals(body)
 				if withdrawals != nil {
-					return false, withdrawals, nil
+					return false, false, withdrawals, nil
 				}
 			}
-			return true, nil, nil
+			return true, res.failed, nil, nil
 		}
 		egressNH = res.nextHop
 		egressRawOverride = res.rawOverride
@@ -137,7 +149,7 @@ func (r *Reactor) exportFilterFromFacts(peer *Peer, facts *peerForwardFacts, pen
 	} else {
 		if !facts.exportPolicy.AcceptsExportAtEnd(facts.isEBGP, filterapi.ExportExplicit) { // RFC 8212 Section 3.
 			withdrawals := policyWithdrawals(body)
-			return withdrawals == nil, withdrawals, nil
+			return withdrawals == nil, false, withdrawals, nil
 		}
 		if facts.hasStaticNextHop {
 			egressNH = facts.staticNextHop
@@ -155,11 +167,11 @@ func (r *Reactor) exportFilterFromFacts(peer *Peer, facts *peerForwardFacts, pen
 		}
 		r.recordModifyFailureAddr(fail, modifySiteExportChain, facts.addr)
 		if fail.failed() {
-			return true, nil, follow
+			return true, true, nil, follow
 		}
 		if withheld {
 			withdrawals := policyWithdrawals(body)
-			return withdrawals == nil, withdrawals, follow
+			return withdrawals == nil, false, withdrawals, follow
 		}
 		if rewritten != nil {
 			override = rewritten
@@ -173,11 +185,11 @@ func (r *Reactor) exportFilterFromFacts(peer *Peer, facts *peerForwardFacts, pen
 		}
 		r.recordModifyFailureAddr(fail, modifySiteExportChain, facts.addr)
 		if fail.failed() {
-			return true, nil, follow
+			return true, true, nil, follow
 		}
 		if withheld {
 			withdrawals := policyWithdrawals(body)
-			return withdrawals == nil, withdrawals, follow
+			return withdrawals == nil, false, withdrawals, follow
 		}
 		if rewritten != nil {
 			override = rewritten
@@ -194,23 +206,23 @@ func (r *Reactor) exportFilterFromFacts(peer *Peer, facts *peerForwardFacts, pen
 	}
 	r.recordModifyFailureAddr(fail, modifySiteExportChain, facts.addr)
 	if fail.failed() {
-		return true, nil, follow
+		return true, true, nil, follow
 	}
 	if normalized != nil {
 		// The nil-pool rebuild owns this result; no second copy is needed.
-		return false, normalized, follow
+		return false, false, normalized, follow
 	}
 	if override == nil {
-		return false, nil, follow
+		return false, false, nil, follow
 	}
 	if overrideOwned {
-		return false, override, follow
+		return false, false, override, follow
 	}
 	// A raw policy override may alias the session's writeBuf. Only copy when
 	// normalization did not already rebuild it into independently owned bytes.
 	out := make([]byte, len(override))
 	copy(out, override)
-	return false, out, follow
+	return false, false, out, follow
 }
 
 // originatedIntentUsesSelf reports whether intent demands rewriting an
@@ -457,7 +469,7 @@ func (r *Reactor) normalizeOrdinaryNextHop(peer *Peer, facts *peerForwardFacts, 
 // body the conversion refuses (malformed) is suppressed, and the refusal is
 // logged at WARN, because the withdraw then could not be honored. The results
 // are owned, as the caller's override contract asks.
-func egressInjectedWithdrawal(peer *Peer, body []byte, facts *peerForwardFacts, member string) (suppress bool, override []byte, follow [][]byte) {
+func egressInjectedWithdrawal(peer *Peer, body []byte, facts *peerForwardFacts, member string) (suppress, failed bool, override []byte, follow [][]byte) {
 	// One allocation for both halves: each MUST hold len(body)+4 octets.
 	buf := make([]byte, 2*(len(body)+4))
 	first, second := buf[:len(body)+4], buf[len(body)+4:]
@@ -469,10 +481,10 @@ func egressInjectedWithdrawal(peer *Peer, body []byte, facts *peerForwardFacts, 
 		fwdLogger().Warn("export filter: a withdraw verdict cannot be applied to this UPDATE -- route suppressed",
 			"code", codeDoctorBGPRouteNotSent,
 			"peer", facts.addrStr)
-		return true, nil, nil
+		return true, true, nil, nil
 	}
 	if secondN > 0 {
 		follow = [][]byte{second[:secondN]}
 	}
-	return false, first[:firstN], follow
+	return false, false, first[:firstN], follow
 }
