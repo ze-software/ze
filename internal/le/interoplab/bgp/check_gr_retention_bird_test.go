@@ -1,0 +1,266 @@
+// Design: docs/architecture/testing/interop.md -- unit tests for BIRD 3 Graceful Restart retention predicates and preparation.
+// Related: check_gr_retention_bird_predicate.go -- the predicates these tests exercise in both polarities.
+// Related: prepare_gr_retention_bird.go -- the peer preparation verified here.
+package bgp
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/ze-software/ze/internal/le/interoplab"
+)
+
+const grRetentionTestBIRDAddr = "172.30.0.4"
+
+// grRetentionBIRDCheckerBranches drives every predicate branch of
+// bgp-gr-retention-bird in both polarities.
+// VALIDATES: peer detail decoding rejects missing counters and NOTIFICATION
+// closes; Ze log verification requires tcp-failure close and rejects any
+// NOTIFICATION line; RIB status rejects wrong routes-in, stale-routes, per-peer
+// count, or gr-state presence/absence; received RIB rows require exact stale
+// marking during restart and exact fresh set with the 3rd route purged after
+// End-of-RIB.
+// PREVENTS: vacuous passes where BIRD closed with NOTIFICATION, routes were
+// dropped instead of marked stale, the 3rd route survived End-of-RIB, or stale
+// flags remained set after re-announcement.
+func grRetentionBIRDCheckerBranches(t *testing.T) {
+	t.Run("peer-detail", grRetentionPeerDetailBranches)
+	t.Run("clean-drop-logs", grRetentionCleanDropLogsBranches)
+	t.Run("rib-status", grRetentionRIBStatusBranches)
+	t.Run("received-routes", grRetentionReceivedRoutesBranches)
+	t.Run("prepare", grRetentionPrepareBranches)
+}
+
+func grRetentionPeerDetailBranches(t *testing.T) {
+	const valid = `{"peers":{"172.30.0.4":{"state":"established","peer-state":"established","connections-established":1,"connections-dropped":0,"eor-received":1,"messages":{"received":{"notifications":0},"sent":{"notifications":0}},"capabilities":{"graceful-restart":{"restart-time":120}}}}}`
+	detail, err := decodeGRRetentionPeerDetail(valid, grRetentionTestBIRDAddr)
+	if err != nil {
+		t.Fatalf("valid peer detail refused: %v", err)
+	}
+	if detail.state != peerStateEstablished || detail.established != 1 || detail.dropped != 0 || detail.eorReceived != 1 || !detail.hasGR || detail.grRestartTime != 120 {
+		t.Fatalf("decoded peer detail = %+v", detail)
+	}
+	if err := requireGRRetentionNoNotification(detail); err != nil {
+		t.Fatalf("zero-notification peer detail refused: %v", err)
+	}
+
+	// Legacy shape without peer-state (only state) still decodes.
+	legacy := strings.Replace(valid, `"peer-state":"established",`, "", 1)
+	if got, err := decodeGRRetentionPeerDetail(legacy, grRetentionTestBIRDAddr); err != nil || got.state != peerStateEstablished {
+		t.Fatalf("legacy peer detail = %+v, %v", got, err)
+	}
+
+	// NOTIFICATION received, sent, or recorded in last-notification must fail.
+	for _, tc := range []struct {
+		name   string
+		output string
+		reason string
+	}{
+		{"received notification", strings.Replace(valid, `"received":{"notifications":0}`, `"received":{"notifications":1}`, 1), "received 1 NOTIFICATION"},
+		{"sent notification", strings.Replace(valid, `"sent":{"notifications":0}`, `"sent":{"notifications":1}`, 1), "sent 1 NOTIFICATION"},
+		{"last-notification present", strings.Replace(valid, `"capabilities":`, `"last-notification":{"direction":"received","code":6,"subcode":2},"capabilities":`, 1), "last-notification"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, decErr := decodeGRRetentionPeerDetail(tc.output, grRetentionTestBIRDAddr)
+			if decErr != nil {
+				t.Fatalf("decode failed: %v", decErr)
+			}
+			err := requireGRRetentionNoNotification(got)
+			if err == nil {
+				t.Fatal("accepted NOTIFICATION close")
+			}
+			if !strings.Contains(err.Error(), tc.reason) {
+				t.Fatalf("refused for %q, want %q", err, tc.reason)
+			}
+		})
+	}
+
+	// Omitted required fields fail closed.
+	for _, tc := range []struct {
+		name   string
+		output string
+		reason string
+	}{
+		{"wrong peer", strings.Replace(valid, grRetentionTestBIRDAddr, "172.30.0.9", 1), "omits peer"},
+		{"missing peers map", `{}`, "omits peers map"},
+		{"missing state", strings.Replace(strings.Replace(valid, `"state":"established",`, "", 1), `"peer-state":"established",`, "", 1), "omits state"},
+		{"missing connections-established", strings.Replace(valid, `"connections-established":1,`, "", 1), "connections-established"},
+		{"missing connections-dropped", strings.Replace(valid, `"connections-dropped":0,`, "", 1), "connections-dropped"},
+		{"missing eor-received", strings.Replace(valid, `"eor-received":1,`, "", 1), "eor-received"},
+		{"missing messages", strings.Replace(valid, `"messages":{"received":{"notifications":0},"sent":{"notifications":0}},`, "", 1), "omits messages"},
+		{"missing received notifications", strings.Replace(valid, `"notifications":0`, `"opens":1`, 1), "messages.received.notifications"},
+		{"not JSON", "peer detail error", "decode ze peer detail JSON"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := decodeGRRetentionPeerDetail(tc.output, grRetentionTestBIRDAddr)
+			if err == nil {
+				t.Fatal("accepted malformed peer detail")
+			}
+			if !strings.Contains(err.Error(), tc.reason) {
+				t.Fatalf("refused for %q, want %q", err, tc.reason)
+			}
+		})
+	}
+}
+
+func grRetentionCleanDropLogsBranches(t *testing.T) {
+	const clean = "level=INFO msg=\"session established\" peer=172.30.0.4 localAS=65001 peerAS=65002\n" +
+		"level=INFO msg=\"session closed\" peer=172.30.0.4 reason=tcp-failure\n"
+	if err := requireGRRetentionCleanTCPDropLogs(clean, grRetentionTestBIRDAddr); err != nil {
+		t.Fatalf("clean tcp-failure close was refused: %v", err)
+	}
+	quoted := strings.Replace(clean, "reason=tcp-failure", `reason="tcp-failure"`, 1)
+	if err := requireGRRetentionCleanTCPDropLogs(quoted, grRetentionTestBIRDAddr); err != nil {
+		t.Fatalf("quoted clean tcp-failure close was refused: %v", err)
+	}
+	for _, tc := range []struct {
+		name   string
+		logs   string
+		reason string
+	}{
+		{"no session closed line", "level=INFO msg=\"session established\" peer=172.30.0.4\n", "no tcp-failure session closed"},
+		{"wrong peer closed", "level=INFO msg=\"session closed\" peer=172.30.0.9 reason=tcp-failure\n", "no tcp-failure session closed"},
+		{"closed with notification reason", "level=INFO msg=\"session closed\" peer=172.30.0.4 reason=notification\n", "with NOTIFICATION"},
+		{"received notification logged", "level=WARN msg=\"notification received\" peer=172.30.0.4\n" + clean, "received NOTIFICATION"},
+		{"sent notification logged", "level=WARN msg=\"notification sent\" peer=172.30.0.4\n" + clean, "sent NOTIFICATION"},
+		{"sent NOTIFICATION uppercase logged", "level=INFO msg=\"sent NOTIFICATION\" code=Cease\n" + clean, "sent NOTIFICATION"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := requireGRRetentionCleanTCPDropLogs(tc.logs, grRetentionTestBIRDAddr)
+			if err == nil {
+				t.Fatal("accepted invalid close logs")
+			}
+			if !strings.Contains(err.Error(), tc.reason) {
+				t.Fatalf("refused for %q, want %q", err, tc.reason)
+			}
+		})
+	}
+}
+
+func grRetentionRIBStatusBranches(t *testing.T) {
+	const staleStatus = `{"running":true,"peers":0,"routes-in":3,"routes-out":0,"stale-routes":3,"route-counts":{"172.30.0.4":{"in":3,"out":0}},"gr-state":{"1":{"peer-address":"172.30.0.4","restart-time":120}}}`
+	status, err := decodeGRRetentionRIBStatus(staleStatus, grRetentionTestBIRDAddr)
+	if err != nil {
+		t.Fatalf("stale rib status refused: %v", err)
+	}
+	if err := requireGRRetentionRIBStatus(status, 3, 3, true, 120); err != nil {
+		t.Fatalf("valid stale rib status refused: %v", err)
+	}
+
+	const afterStatus = `{"running":true,"peers":1,"routes-in":2,"routes-out":0,"stale-routes":0,"route-counts":{"172.30.0.4":{"in":2,"out":0}}}`
+	after, err := decodeGRRetentionRIBStatus(afterStatus, grRetentionTestBIRDAddr)
+	if err != nil {
+		t.Fatalf("post-EOR rib status refused: %v", err)
+	}
+	if err := requireGRRetentionRIBStatus(after, 2, 0, false, 0); err != nil {
+		t.Fatalf("valid post-EOR rib status refused: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name            string
+		output          string
+		wantRoutes      int
+		wantStale       int
+		wantGR          bool
+		wantRestartTime uint16
+		reason          string
+	}{
+		{"routes dropped on TCP loss", strings.Replace(strings.Replace(staleStatus, `"routes-in":3`, `"routes-in":0`, 1), `"stale-routes":3`, `"stale-routes":0`, 1), 3, 3, true, 120, "routes-in = 0, want 3"},
+		{"stale count zero during GR", strings.Replace(staleStatus, `"stale-routes":3`, `"stale-routes":0`, 1), 3, 3, true, 120, "stale-routes = 0, want 3"},
+		{"missing gr-state during GR", strings.Replace(staleStatus, `,"gr-state":{"1":{"peer-address":"172.30.0.4","restart-time":120}}`, "", 1), 3, 3, true, 120, "omits gr-state"},
+		{"wrong restart-time in gr-state", strings.Replace(staleStatus, `"restart-time":120`, `"restart-time":60`, 1), 3, 3, true, 120, "restart-time = 60, want 120"},
+		{"stale remaining after EOR", strings.Replace(afterStatus, `"stale-routes":0`, `"stale-routes":1`, 1), 2, 0, false, 0, "stale-routes = 1, want 0"},
+		{"gr-state still present after EOR", strings.Replace(afterStatus, `}}}`, `}},"gr-state":{"1":{"peer-address":"172.30.0.4","restart-time":120}}}`, 1), 2, 0, false, 0, "still holds gr-state"},
+		{"per-peer count mismatch", strings.Replace(afterStatus, `"in":2`, `"in":1`, 1), 2, 0, false, 0, "route-counts[bird].in = 1, want 2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			decoded, decErr := decodeGRRetentionRIBStatus(tc.output, grRetentionTestBIRDAddr)
+			if decErr != nil {
+				t.Fatalf("decode failed: %v", decErr)
+			}
+			err := requireGRRetentionRIBStatus(decoded, tc.wantRoutes, tc.wantStale, tc.wantGR, tc.wantRestartTime)
+			if err == nil {
+				t.Fatal("accepted bad rib status")
+			}
+			if !strings.Contains(err.Error(), tc.reason) {
+				t.Fatalf("refused for %q, want %q", err, tc.reason)
+			}
+		})
+	}
+}
+
+func grRetentionReceivedRoutesBranches(t *testing.T) {
+	const staleRows = `{"pipe":[{"op":"received"}],"routes":[` +
+		`{"peer":"172.30.0.4","direction":"received","prefix":"10.47.1.0/24","family":"ipv4/unicast","stale":true,"stale-level":1},` +
+		`{"peer":"172.30.0.4","direction":"received","prefix":"10.47.2.0/24","family":"ipv4/unicast","stale":true,"stale-level":1},` +
+		`{"peer":"172.30.0.4","direction":"received","prefix":"10.47.3.0/24","family":"ipv4/unicast","stale":true,"stale-level":1}` +
+		`]}`
+	if err := requireGRRetentionReceivedRoutes(staleRows, grRetentionTestBIRDAddr, grRetentionInitialPrefixes, true, nil); err != nil {
+		t.Fatalf("3 stale routes refused: %v", err)
+	}
+
+	const afterRows = `{"pipe":[{"op":"received"}],"routes":[` +
+		`{"peer":"172.30.0.4","direction":"received","prefix":"10.47.1.0/24","family":"ipv4/unicast"},` +
+		`{"peer":"172.30.0.4","direction":"received","prefix":"10.47.2.0/24","family":"ipv4/unicast"}` +
+		`]}`
+	if err := requireGRRetentionReceivedRoutes(afterRows, grRetentionTestBIRDAddr, grRetentionAfterPrefixes, false, []string{grRetentionPrefix3}); err != nil {
+		t.Fatalf("2 fresh routes with 3rd purged refused: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name       string
+		output     string
+		want       []string
+		wantStale  bool
+		wantAbsent []string
+		reason     string
+	}{
+		{"missing stale mark during GR", strings.Replace(staleRows, `,"stale":true,"stale-level":1`, "", 1), grRetentionInitialPrefixes, true, nil, "not marked stale"},
+		{"wrong stale-level during GR", strings.Replace(staleRows, `"stale-level":1`, `"stale-level":2`, 1), grRetentionInitialPrefixes, true, nil, "stale-level=2, want 1"},
+		{"missing 3rd route during GR", `{"pipe":[{"op":"received"}],"routes":[{"peer":"172.30.0.4","direction":"received","prefix":"10.47.1.0/24","family":"ipv4/unicast","stale":true,"stale-level":1},{"peer":"172.30.0.4","direction":"received","prefix":"10.47.2.0/24","family":"ipv4/unicast","stale":true,"stale-level":1}]}`, grRetentionInitialPrefixes, true, nil, "missing 10.47.3.0/24"},
+		{"un-purged 3rd route after EOR", `{"pipe":[{"op":"received"}],"routes":[{"peer":"172.30.0.4","direction":"received","prefix":"10.47.1.0/24","family":"ipv4/unicast"},{"peer":"172.30.0.4","direction":"received","prefix":"10.47.2.0/24","family":"ipv4/unicast"},{"peer":"172.30.0.4","direction":"received","prefix":"10.47.3.0/24","family":"ipv4/unicast"}]}`, grRetentionAfterPrefixes, false, []string{grRetentionPrefix3}, "un-purged route 10.47.3.0/24"},
+		{"route still stale after EOR", strings.Replace(afterRows, `"family":"ipv4/unicast"}`, `"family":"ipv4/unicast","stale":true,"stale-level":1}`, 1), grRetentionAfterPrefixes, false, []string{grRetentionPrefix3}, "still marked stale"},
+		{"unchained bare array rejected", `[{"peer":"172.30.0.4","direction":"received","prefix":"10.47.1.0/24","family":"ipv4/unicast"}]`, grRetentionAfterPrefixes, false, []string{grRetentionPrefix3}, "not the"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := requireGRRetentionReceivedRoutes(tc.output, grRetentionTestBIRDAddr, tc.want, tc.wantStale, tc.wantAbsent)
+			if err == nil {
+				t.Fatal("accepted invalid received routes")
+			}
+			if !strings.Contains(err.Error(), tc.reason) {
+				t.Fatalf("refused for %q, want %q", err, tc.reason)
+			}
+		})
+	}
+}
+
+func grRetentionPrepareBranches(t *testing.T) {
+	rendered := t.TempDir()
+	afterPath := filepath.Join(rendered, grRetentionBIRDAfterFile)
+	if err := os.WriteFile(afterPath, []byte("protocol device {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	peers := []interoplab.PeerConfig{
+		{Name: "ze", Host: zeHostNumber},
+		{Name: peerBIRD, Host: grRetentionBIRDHost},
+	}
+	prepared, err := prepareGRRetentionBIRD(peers, rendered)
+	if err != nil {
+		t.Fatalf("prepareGRRetentionBIRD failed: %v", err)
+	}
+	bird := prepared[1]
+	if len(bird.Mounts) != 1 || bird.Mounts[0].Target != grRetentionBIRDMountedAfter || !bird.Mounts[0].ReadOnly {
+		t.Fatalf("BIRD mounts = %+v, want read-only %s", bird.Mounts, grRetentionBIRDMountedAfter)
+	}
+	if len(bird.Command) != 2 || !strings.Contains(bird.Command[1], "exec bird -f -R -c "+grRetentionBIRDRunningConfig) {
+		t.Fatalf("BIRD command = %v, want -R recovery wrapper", bird.Command)
+	}
+	if _, err := prepareGRRetentionBIRD([]interoplab.PeerConfig{{Name: "ze", Host: zeHostNumber}}, rendered); err == nil {
+		t.Fatal("missing BIRD peer was accepted")
+	}
+	if _, err := prepareGRRetentionBIRD(peers, t.TempDir()); err == nil {
+		t.Fatal("missing bird-after.conf was accepted")
+	}
+}

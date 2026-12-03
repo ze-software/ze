@@ -2,8 +2,8 @@
   "note": "Independent re-judgment against RFC 6811 Section 4 ('When a mapping is added or deleted, the implementation MUST re-validate any affected prefixes and run the BGP decision process if needed.'). Verified producers (rpki/rpki.go::handleROAChange, rpki/origin_tracker.go::revalidate, adj_rib_in/rib_validation.go::applyDecision and applyToInstalled) and all 4 tagged test files (6 tags): TestReValidationAppliesToInstalledRoutes verifies direct ValidationDecision rewrites/removals on installed routes (preserving replay sequence) and its updated negative subtest verifies an unversioned (MsgID==0) decision for an unknown prefix is dropped without buffering and installs nothing; TestHandleROAChangeReValidates tests rp.cache.Add and unchanged-cache negative; test/plugin/rpki-revalidate-late-sync.ci tests VRP addition into Adj-RIB-In only; test/plugin/rpki-revalidate-selected-route.ci tests VRP addition removing an Invalid route from BGP best, Loc-RIB candidates, and system view while keeping a Valid control selected. Q4 fails: no tagged test exercises mapping DELETION (removing a VRP and verifying re-validation and BGP decision process re-run for affected prefixes), so the verdict remains weak.",
   "requirement_sha": "cc59fbb90d854f3f",
   "tests": {
-    "internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go::TestReValidationAppliesToInstalledRoutes": "318b45b2ec5f6baa",
-    "internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go::TestReValidationAppliesToInstalledRoutes#2": "318b45b2ec5f6baa",
+    "internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go::TestReValidationAppliesToInstalledRoutes": "ce0d69bd2e7e0f13",
+    "internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_validation_test.go::TestReValidationAppliesToInstalledRoutes#2": "ce0d69bd2e7e0f13",
     "internal/component/bgp/plugins/rpki/rfc6811_origin_tracker_test.go::TestHandleROAChangeReValidates": "520744101a1f0499",
     "internal/component/bgp/plugins/rpki/rfc6811_origin_tracker_test.go::TestHandleROAChangeReValidates#2": "520744101a1f0499",
     "test/plugin/rpki-revalidate-late-sync.ci": "91279031ddeeccb8",
