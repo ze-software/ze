@@ -2,6 +2,8 @@
 
 Choose the comparison lens before jumping into the tables. The BGP page compares Ze with BGP daemon implementations. It also carries an OSPF table against FRR and BIRD. The Network OS page compares Ze with VyOS and freeRtr as full router operating systems.
 
+> **AI-generated comparisons.** We apologise for any inaccuracies. We welcome reports of errors or misrepresentations and will correct confirmed mistakes. Please include the affected claim and a source if you have one. [Report a correction on GitHub](https://github.com/ze-software/ze/issues).
+
 **BGP**
 
 ### [BGP daemon comparison](https://ze-software.net/compare/bgp/)
