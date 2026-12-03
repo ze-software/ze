@@ -2184,6 +2184,8 @@ func commandDecls() []sdk.CommandDecl {
 		{Name: "request bgp rib recovery", Hidden: true, Shape: shapeMap},
 		// BGP stop-drain Adj-RIB-Out replay; the BGP plugin orders it with DrainEventsApplied.
 		{Name: cmdDrainReplay, Hidden: true, Shape: shapeMap},
+		// Committed export-policy reconciliation of non-selected local Adj-RIB-Out entries.
+		{Name: ribevents.ReconcileExportLocalCommand, Hidden: true, Shape: shapeMap},
 		// Plugin-to-plugin plumbing: a process that cannot read this RIB's
 		// FlowSpec lookup in memory asks it here (flowSpecGateCommand).
 		{Name: flowSpecGateCommand, Hidden: true, Shape: shapeMap},

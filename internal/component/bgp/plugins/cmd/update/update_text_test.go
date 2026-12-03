@@ -4351,3 +4351,144 @@ func TestUpdateTextReplayKindMeta(t *testing.T) {
 		})
 	}
 }
+
+// TestUpdateTextReconcileMeta verifies reconcileFromMeta and DispatchNLRIGroups
+// across update text, update hex, and update cursor on both in-process and JSON
+// transports: meta["reconcile"] == true alongside replay=true and a nonzero
+// sent-owner-message sets NLRIBatch.Reconcile, absent or false leaves it false,
+// and malformed or out-of-scope values are refused.
+//
+// VALIDATES: AC-4 (spec-bgp-export-policy-reload-readvertise) — meta["reconcile"]
+// travels through DispatchNLRIGroups onto NLRIBatch.Reconcile on every update
+// rail (including cursor and hex used by bgp-rib reconcile-export-local) and
+// refuses non-boolean values, non-refresh replays, missing sent receipts, and
+// withdrawals.
+// PREVENTS: meta["reconcile"] being silently dropped at DispatchNLRIGroups so
+// the reactor never sees it, or malformed reconcile metadata bypassing RFC 2918
+// refresh semantics.
+func TestUpdateTextReconcileMeta(t *testing.T) {
+	textArgs := []string{
+		"origin", "igp",
+		"nhop", "10.0.0.1",
+		"nlri", "add", "10.0.0.0/24",
+	}
+	hexArgs := []string{
+		"attr", "set", "40010100",
+		"nhop", "set", "0a000001",
+		"nlri", "ipv4/unicast", "add", "180a0000",
+	}
+	cursorArgs := []string{
+		"origin", "igp",
+		"next-hop", "10.0.0.1",
+		"nlri", "add", "10.0.0.0/24",
+	}
+	withdrawArgs := []string{
+		"nlri", "del", "10.0.0.0/24",
+	}
+
+	validReconcileMeta := func() map[string]any {
+		return map[string]any{
+			"replay":                      true,
+			bgptypes.SentOwnerMessageMeta: "21",
+			bgptypes.ReconcileMeta:        true,
+		}
+	}
+
+	accepted := []struct {
+		name      string
+		meta      map[string]any
+		want      bool
+		wantOwner uint64
+	}{
+		{name: "absent", meta: nil, want: false},
+		{name: "false", meta: map[string]any{bgptypes.ReconcileMeta: false}, want: false},
+		{name: "refresh without reconcile", meta: map[string]any{"replay": true, bgptypes.SentOwnerMessageMeta: "21"}, want: false, wantOwner: 21},
+		{name: "reconcile in-process", meta: validReconcileMeta(), want: true, wantOwner: 21},
+		{name: "reconcile json round-trip", meta: jsonRoundTrip(t, validReconcileMeta()), want: true, wantOwner: 21},
+	}
+
+	rails := []struct {
+		name string
+		run  func(ctx *pluginserver.CommandContext) (*plugin.Response, error)
+	}{
+		{name: "update-text", run: func(ctx *pluginserver.CommandContext) (*plugin.Response, error) {
+			return handleUpdateText(ctx, textArgs)
+		}},
+		{name: "update-hex", run: func(ctx *pluginserver.CommandContext) (*plugin.Response, error) {
+			return handleUpdateHex(ctx, hexArgs)
+		}},
+		{name: "update-cursor", run: func(ctx *pluginserver.CommandContext) (*plugin.Response, error) {
+			t.Cleanup(func() { clearProcessCursors("") })
+			return handleUpdateCursor(ctx, cursorArgs)
+		}},
+	}
+
+	for _, rail := range rails {
+		t.Run(rail.name, func(t *testing.T) {
+			for _, tc := range accepted {
+				t.Run(tc.name, func(t *testing.T) {
+					reactor := &mockReactorBatch{}
+					ctx := &pluginserver.CommandContext{
+						Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
+						Peer:   "192.0.2.1",
+						Meta:   tc.meta,
+					}
+					resp, err := rail.run(ctx)
+					require.NoError(t, err)
+					require.NotNil(t, resp)
+					assert.Equal(t, plugin.StatusDone, resp.Status)
+					require.Len(t, reactor.announceCalls, 1)
+					assert.Equal(t, tc.want, reactor.announceCalls[0].Reconcile)
+					if tc.want {
+						assert.Equal(t, bgptypes.ReplayRefresh, reactor.announceCalls[0].Replay)
+						assert.Equal(t, tc.wantOwner, reactor.announceCalls[0].SentOwnerMessage)
+					}
+				})
+			}
+
+			refused := []struct {
+				name string
+				meta map[string]any
+			}{
+				{name: "string value", meta: map[string]any{"replay": true, bgptypes.SentOwnerMessageMeta: "21", bgptypes.ReconcileMeta: "true"}},
+				{name: "int value", meta: map[string]any{"replay": true, bgptypes.SentOwnerMessageMeta: "21", bgptypes.ReconcileMeta: 1}},
+				{name: "missing replay", meta: map[string]any{bgptypes.SentOwnerMessageMeta: "21", bgptypes.ReconcileMeta: true}},
+				{name: "drain replay", meta: map[string]any{"replay": bgptypes.MetaReplayDrain, bgptypes.SentOwnerMessageMeta: "21", bgptypes.ReconcileMeta: true}},
+				{name: "missing sent-owner-message", meta: map[string]any{"replay": true, bgptypes.ReconcileMeta: true}},
+			}
+			for _, tc := range refused {
+				t.Run("refuse/"+tc.name, func(t *testing.T) {
+					reactor := &mockReactorBatch{}
+					ctx := &pluginserver.CommandContext{
+						Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
+						Peer:   "192.0.2.1",
+						Meta:   tc.meta,
+					}
+					resp, err := rail.run(ctx)
+					if err == nil && resp != nil {
+						assert.Equal(t, plugin.StatusError, resp.Status, "invalid reconcile metadata must be refused")
+					} else {
+						require.Error(t, err)
+					}
+					assert.Empty(t, reactor.announceCalls, "refused reconcile metadata must not dispatch announce batch")
+				})
+			}
+		})
+	}
+
+	t.Run("refuse/withdrawal", func(t *testing.T) {
+		reactor := &mockReactorBatch{}
+		ctx := &pluginserver.CommandContext{
+			Server: mustNewServer(&pluginserver.ServerConfig{}, reactor),
+			Peer:   "192.0.2.1",
+			Meta:   validReconcileMeta(),
+		}
+		resp, err := handleUpdateText(ctx, withdrawArgs)
+		if err == nil && resp != nil {
+			assert.Equal(t, plugin.StatusError, resp.Status, "reconcile metadata on a withdrawal must be refused")
+		} else {
+			require.Error(t, err)
+		}
+		assert.Empty(t, reactor.withdrawCalls, "refused reconcile metadata must not dispatch withdraw batch")
+	})
+}

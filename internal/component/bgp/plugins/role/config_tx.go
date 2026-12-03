@@ -53,22 +53,24 @@ type roleConfig struct {
 	roleless []string
 }
 
-// roleConfigTx is the role plugin's config transaction. It differs from a
-// plain sdk.ConfigTx in one step: the prune of roles learned from OPENs for
-// peers the config no longer names. That state is not part of any config
-// snapshot, so a rollback could not restore it; the prune therefore runs only
-// at Stage 2, where no transaction follows, and at config-committed.
+// roleConfigTx is the role plugin's config transaction. Beyond the
+// filterapi.DefinitionTx apply/rollback/commit notification lifecycle, it
+// prunes roles learned from OPENs for peers the config no longer names. That
+// state is not part of any config snapshot, so a rollback could not restore
+// it; the prune therefore runs only at Stage 2, where no transaction follows,
+// and at config-committed.
 type roleConfigTx struct {
-	tx *sdk.ConfigTx[roleConfig]
+	tx *filterapi.DefinitionTx[roleConfig]
 }
 
 // newRoleConfigTx returns the transaction over the package filter state.
-// notifier tells the reactor which of the two export members an apply or a
-// rollback changed (bgp:filter-definition-changed, changedRoleExports).
+// notifier tells the reactor which of the two export members an apply,
+// rollback, or commit changed (bgp:filter-definition-changed,
+// changedRoleExports).
 func newRoleConfigTx(notifier filterapi.DefinitionNotifier) *roleConfigTx {
 	published := filterapi.NewDefinitionPublisher(notifier, rolePluginName, changedRoleExports, publishRoleConfig)
 	install := func(cfg roleConfig) error { return installRoleConfig(published, cfg) }
-	return &roleConfigTx{tx: sdk.NewConfigTx(roleConfig{}, parseRoleConfig, install)}
+	return &roleConfigTx{tx: filterapi.NewDefinitionTx(roleConfig{}, parseRoleConfig, published, install)}
 }
 
 // installRoleConfig is the transaction's install: it reports which peers have
@@ -141,10 +143,11 @@ func (t *roleConfigTx) configure(sections []sdk.ConfigSection) error {
 }
 
 // committed prunes the learned roles once the reload that may have removed
-// their peers is permanent.
+// their peers is permanent, and emits the commit-phase definition notice so
+// affected destination peers reconcile their advertised routes.
 func (t *roleConfigTx) committed(_ string) error {
 	pruneLearnedRoles()
-	return nil
+	return t.tx.Committed(context.Background())
 }
 
 // parseRoleConfig reads the role config from the bgp section of one delivery.

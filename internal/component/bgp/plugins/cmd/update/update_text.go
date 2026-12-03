@@ -1397,6 +1397,22 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 	if replayCtrlErr != nil {
 		return updateRouteAdmissionFailure(announced, withdrawn, warnings, admissions, replayCtrlErr)
 	}
+	reconcile, reconcileErr := reconcileFromMeta(ctx.Meta, replay, sentOwnerMessage)
+	if reconcileErr != nil {
+		return updateRouteAdmissionFailure(announced, withdrawn, warnings, admissions, reconcileErr)
+	}
+	if reconcile {
+		if replayControl.Action != bgptypes.ReplayActionNone {
+			err := errors.New(`meta["reconcile"] reconciles a held announcement and cannot ride a replay control`)
+			return updateRouteAdmissionFailure(announced, withdrawn, warnings, admissions, err)
+		}
+		for _, group := range groups {
+			if len(group.Withdraw) > 0 {
+				err := errors.New(`meta["reconcile"] reconciles a held announcement and cannot ride a withdrawal`)
+				return updateRouteAdmissionFailure(announced, withdrawn, warnings, admissions, err)
+			}
+		}
+	}
 	// RFC 2918 Section 4: "the BGP speaker shall re-advertise to that peer the
 	// Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its
 	// outbound route filtering policy." A replay hands back the input that
@@ -1485,6 +1501,7 @@ func DispatchNLRIGroups(ctx *pluginserver.CommandContext, groups []bgptypes.NLRI
 				OriginAS:             group.OriginAS,
 				Stale:                staleLevel,
 				Replay:               replay,
+				Reconcile:            reconcile,
 				ReplayControl:        replayControl,
 				SentOwnerMessage:     sentOwnerMessage,
 				DestinationOwner:     destinationOwner,
@@ -1655,6 +1672,38 @@ func replayFromMeta(meta map[string]any) (bgptypes.ReplayKind, error) {
 		return bgptypes.ReplayNone, errors.New(`meta["replay"] must be a boolean or "drain"`)
 	}
 	return kind, nil
+}
+
+// reconcileFromMeta decodes meta["reconcile"] for committed export-policy
+// reconciliation replays (request bgp rib reconcile-export-local).
+//
+// Absent or false returns false. Boolean true is accepted only on a held
+// refresh replay (meta["replay"] == true with a nonzero sent-owner-message
+// receipt). Any non-boolean value or out-of-scope use is refused so malformed
+// metadata never silently alters Adj-RIB-Out duplicate suppression.
+func reconcileFromMeta(meta map[string]any, replay bgptypes.ReplayKind, sentOwnerMessage uint64) (bool, error) {
+	if meta == nil {
+		return false, nil
+	}
+	v, present := meta[bgptypes.ReconcileMeta]
+	// refuse-by-default: guards DispatchNLRIGroups -- ordinary announcements and RFC 2918 refreshes omit meta["reconcile"]
+	if !present {
+		return false, nil
+	}
+	reconcile, ok := v.(bool)
+	if !ok {
+		return false, errors.New(`meta["reconcile"] must be a boolean`)
+	}
+	if !reconcile {
+		return false, nil
+	}
+	if replay != bgptypes.ReplayRefresh {
+		return false, errors.New(`meta["reconcile"] is accepted only on a held refresh replay`)
+	}
+	if sentOwnerMessage == 0 {
+		return false, errors.New(`meta["reconcile"] requires the sent receipt of the advertisement it reconciles`)
+	}
+	return true, nil
 }
 
 func destinationOwnerFromMeta(meta map[string]any) (uint64, error) {

@@ -8,7 +8,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/policy"
-	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 // pluginName is the name the filter's refs carry ("bgp-filter-family:<name>").
@@ -19,17 +18,18 @@ const pluginName = "bgp-filter-family"
 // stores them whole, so a filter-update reads the old set or the new one and
 // never a mix. Its verify is the parse, so a tear-down instance in an export
 // chain (AC-7) is refused before any participant applies. Before any install
-// none is defined. notifier tells the reactor which instances an apply or a
-// rollback changed (bgp:filter-definition-changed): the instances serve export
-// chains too (FilterBoth), and their definitions are invisible to the chain text.
-func newFamilyConfigTx(notifier filterapi.DefinitionNotifier) *sdk.ConfigTx[familyConfigState] {
+// none is defined. notifier tells the reactor which instances an apply,
+// rollback, or commit changed (bgp:filter-definition-changed): the instances
+// serve export chains too (FilterBoth), and their definitions are invisible to
+// the chain text.
+func newFamilyConfigTx(notifier filterapi.DefinitionNotifier) *filterapi.DefinitionTx[familyConfigState] {
 	parse := policy.SectionsParser("filter-family", errFilterFamilyInvalidBgpConfigJSON, configRootBGP, parseFamilyConfigState)
 	definitions := filterapi.NewDefinitionPublisher(notifier, pluginName,
 		changedFamilyDefinitions, publishFamilyState)
 	install := func(state familyConfigState) error {
 		return installFamilyFilters(definitions, state)
 	}
-	return sdk.NewConfigTx(familyConfigState{}, parse, install)
+	return filterapi.NewDefinitionTx(familyConfigState{}, parse, definitions, install)
 }
 
 func changedFamilyDefinitions(prev, next familyConfigState) []string {

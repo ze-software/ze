@@ -3,15 +3,20 @@
 package filter_family
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"slices"
 	"testing"
 	"unsafe"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/filterapi/filterapitest"
 	"github.com/ze-software/ze/internal/component/policy"
+	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -27,7 +32,7 @@ func familyInstanceSection(family string) []sdk.ConfigSection {
 }
 
 // applyFamily verifies and applies sections, failing the test on a refusal.
-func applyFamily(t *testing.T, tx *sdk.ConfigTx[familyConfigState], sections []sdk.ConfigSection) {
+func applyFamily(t *testing.T, tx *filterapi.DefinitionTx[familyConfigState], sections []sdk.ConfigSection) {
 	t.Helper()
 	if err := tx.Verify(sections); err != nil {
 		t.Fatalf("verify: %v", err)
@@ -149,4 +154,57 @@ func TestFamilyConfigTxRestoresOnLostNotice(t *testing.T) {
 	if notifier.Refused() != 3 {
 		t.Fatalf("refused %d notices, want 3", notifier.Refused())
 	}
+}
+
+// VALIDATES: spec-bgp-export-policy-reload-readvertise AC-1 and AC-5 for
+// bgp-filter-family: boot Configure plus Committed emits nothing; Apply emits
+// phase "apply" synchronously; Committed emits phase "commit" once; Rollback
+// emits phase "rollback" and discards pending commit state; unchanged reloads
+// emit nothing.
+// PREVENTS: a rolled-back family-filter reload leaking a commit-phase
+// reconciliation or a committed edit failing to emit phase "commit".
+// Not parallel: instancesByName is package state.
+func TestFamilyConfigTxCommitAndRollback(t *testing.T) {
+	t.Cleanup(func() { instancesByName.Store(nil) })
+	ctx := context.Background()
+	const refA, refB = "bgp-filter-family:A", "bgp-filter-family:B"
+
+	notifier := &filterapitest.Notifier{}
+	tx := newFamilyConfigTx(notifier)
+	require.NoError(t, tx.Configure(familyFilterSection("A")))
+	require.NoError(t, tx.Committed(ctx))
+	assert.Empty(t, notifier.Events())
+
+	// Apply emits phase "apply"; Committed emits phase "commit" once.
+	applyFamily(t, tx, familyFilterSection("A", "B"))
+	assert.Equal(t, []bgpevents.FilterDefinitionChanged{
+		{Refs: []string{refB}, Phase: bgpevents.FilterDefinitionPhaseApply},
+	}, notifier.Events())
+	require.NoError(t, tx.Committed(ctx))
+	assert.Equal(t, []bgpevents.FilterDefinitionChanged{
+		{Refs: []string{refB}, Phase: bgpevents.FilterDefinitionPhaseApply},
+		{Refs: []string{refB}, Phase: bgpevents.FilterDefinitionPhaseCommit},
+	}, notifier.Events())
+	require.NoError(t, tx.Committed(ctx))
+	assert.Len(t, notifier.Events(), 2)
+
+	// Rolled-back edit emits apply then rollback and clears pending commit.
+	applyFamily(t, tx, familyInstanceSection("ipv6/flow"))
+	require.NoError(t, tx.Rollback())
+	require.NoError(t, tx.Committed(ctx))
+	events := notifier.Events()
+	require.Len(t, events, 4)
+	assert.Equal(t, bgpevents.FilterDefinitionChanged{
+		Refs:  []string{refA, refB},
+		Phase: bgpevents.FilterDefinitionPhaseApply,
+	}, events[2])
+	assert.Equal(t, bgpevents.FilterDefinitionChanged{
+		Refs:  []string{refA, refB},
+		Phase: bgpevents.FilterDefinitionPhaseRollback,
+	}, events[3])
+
+	// Unchanged reload emits nothing on Apply or Committed.
+	applyFamily(t, tx, withOtherPeer(t, familyFilterSection("A", "B"), "unrelated"))
+	require.NoError(t, tx.Committed(ctx))
+	assert.Len(t, notifier.Events(), 4)
 }

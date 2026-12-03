@@ -20,15 +20,15 @@ import (
 // refuses.
 var ErrNoticeRefused = errors.New("filterapitest: the definition notice was refused")
 
-// Notifier records each bgp:filter-definition-changed it accepts, as the refs
-// of the notice, and refuses as many emits as FailNext asked for. An emit of
-// any other event, with a direction or a peer, or with a payload that does not
-// decode strictly, is answered with an error and recorded nowhere, so a test
-// sees only notices the reactor's subscriber would read. The zero value accepts
-// everything. Safe for concurrent use.
+// Notifier records each bgp:filter-definition-changed it accepts, and refuses
+// as many emits as FailNext asked for. An emit of any other event, with a
+// direction or a peer, or with a payload that does not decode strictly, is
+// answered with an error and recorded nowhere, so a test sees only notices the
+// reactor's subscriber would read. The zero value accepts everything. Safe for
+// concurrent use.
 type Notifier struct {
 	mu       sync.Mutex
-	accepted [][]string
+	accepted []bgpevents.FilterDefinitionChanged
 	refused  int
 	failNext int
 }
@@ -67,7 +67,12 @@ func (n *Notifier) EmitEvent(_ context.Context, namespace, eventType, direction,
 		n.refused++
 		return 0, ErrNoticeRefused
 	}
-	n.accepted = append(n.accepted, notice.Refs)
+	n.accepted = append(n.accepted, bgpevents.FilterDefinitionChanged{
+		Refs:   append([]string(nil), notice.Refs...),
+		Phase:  notice.Phase,
+		Peers:  append([]string(nil), notice.Peers...),
+		Groups: append([]string(nil), notice.Groups...),
+	})
 	return 1, nil
 }
 
@@ -76,10 +81,26 @@ func (n *Notifier) Notices() [][]string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	notices := make([][]string, len(n.accepted))
-	for i, refs := range n.accepted {
-		notices[i] = append([]string(nil), refs...)
+	for i, notice := range n.accepted {
+		notices[i] = append([]string(nil), notice.Refs...)
 	}
 	return notices
+}
+
+// Events answers every accepted FilterDefinitionChanged payload, oldest first.
+func (n *Notifier) Events() []bgpevents.FilterDefinitionChanged {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	events := make([]bgpevents.FilterDefinitionChanged, len(n.accepted))
+	for i, notice := range n.accepted {
+		events[i] = bgpevents.FilterDefinitionChanged{
+			Refs:   append([]string(nil), notice.Refs...),
+			Phase:  notice.Phase,
+			Peers:  append([]string(nil), notice.Peers...),
+			Groups: append([]string(nil), notice.Groups...),
+		}
+	}
+	return events
 }
 
 // Refused answers how many emits FailNext refused.

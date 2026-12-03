@@ -3,6 +3,7 @@
 // Related: ../../../component/bgp/plugins/rr/rr.go -- replayForPeer, an owner that relays them
 // Related: ../../../component/bgp/plugins/rs/server_handlers.go -- replayForPeer, the other owner
 // Related: ../../../component/bgp/plugins/adj_rib_in/rib_replay_path.go -- replayPathCommand, the store that answers one path
+// Related: ../../../component/bgp/plugins/rib/rib_reconcile_local.go -- reconcileExportLocalCommand, local Adj-RIB-Out export reconciliation
 
 package ribevents
 
@@ -44,6 +45,23 @@ const ReplayRoutesCommand = "request bgp adj-rib-in replay-routes"
 // Arguments: "<destination> <source> <family> <prefix> <path-id> <peer-owner> <connection-id>".
 // The final values are the immutable originals carried by ValidationRoute.
 const ReplayPathCommand = "request bgp adj-rib-in replay-path"
+
+// ReconcileExportLocalCommand asks bgp-rib to replay non-selected,
+// non-config-static locally originated Adj-RIB-Out entries for one destination
+// peer session after a committed export-policy change.
+//
+// Arguments: "<destination> <peer-owner> <session-id>", where <destination> is
+// a valid IP address, <peer-owner> is a nonzero unsigned integer identifying
+// the configured peer owner, and <session-id> is an unsigned integer (nonzero
+// restricts replay to entries stamped with that live DestinationSession and
+// binds every update-route request to that session; zero runs unbound when no
+// captured session exists).
+//
+// Answer: JSON map {"replayed": N, "refused": R, "skipped_unrecorded": M}.
+// Entries whose export input was not recorded (ribOutInputUnrecorded) fail
+// closed under doctor-bgp-selected-output and are counted in skipped_unrecorded
+// rather than replaying post-policy attributes.
+const ReconcileExportLocalCommand = "request bgp rib reconcile-export-local"
 
 // ReplayPage is one answer to ReplayRoutesCommand or ReplayPathCommand.
 //

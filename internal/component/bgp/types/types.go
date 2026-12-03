@@ -390,6 +390,15 @@ const (
 // graceful-shutdown drain re-advertisement.
 const MetaReplayDrain = "drain"
 
+// ReconcileMeta marks a held Adj-RIB-Out replay issued for committed
+// export-policy reconciliation (request bgp rib reconcile-export-local). The
+// value is the bool true. Carried alongside meta["replay"] == true and
+// SentOwnerMessageMeta, it tells the reactor's adjOut ownership boundary to
+// suppress unchanged local wire signatures (RFC 4271 Section 9.2) while
+// withdrawing genuine policy denials (RFC 4271 Section 9.1.3). Absent on normal
+// RFC 2918 refreshes so those continue forcing re-advertisement.
+const ReconcileMeta = "reconcile"
+
 // ReplayKind distinguishes why an announce batch re-advertises a route the
 // destination peer may already hold. Zero is an ordinary announcement.
 type ReplayKind uint8
@@ -577,6 +586,14 @@ type NLRIBatch struct {
 	RestoreConfigured    bool
 	InitialLocal         bool
 	InitialSourceAddPath bool
+	// Reconcile marks a held local Adj-RIB-Out replay issued for committed
+	// export-policy reconciliation (meta["reconcile"] == true alongside
+	// ReplayRefresh and SentOwnerMessage). Unlike an RFC 2918 refresh that
+	// forces wire re-advertisement, Reconcile permits the reactor's adjOut
+	// ownership boundary to suppress unchanged local wire signatures
+	// (RFC 4271 Section 9.2) while withdrawing genuine policy denials
+	// (RFC 4271 Section 9.1.3).
+	Reconcile bool
 	// Stale is the LLGR stale level (RFC 9494) carried from the RIB
 	// readvertise producer (meta["stale"]). When >0, AnnounceNLRIBatch runs the
 	// registered readvertise egress filters per destination peer so stale routes

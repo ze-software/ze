@@ -3,12 +3,18 @@
 package filter_remove_private_as
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/filterapi/filterapitest"
 	"github.com/ze-software/ze/internal/component/policy"
+	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -21,7 +27,7 @@ func replacingSection() []sdk.ConfigSection {
 
 // applyRemovePrivateAS verifies and applies sections, failing the test on a
 // refusal.
-func applyRemovePrivateAS(t *testing.T, tx *sdk.ConfigTx[map[string]*removePrivateASDef], sections []sdk.ConfigSection) {
+func applyRemovePrivateAS(t *testing.T, tx *filterapi.DefinitionTx[map[string]*removePrivateASDef], sections []sdk.ConfigSection) {
 	t.Helper()
 	if err := tx.Verify(sections); err != nil {
 		t.Fatalf("verify: %v", err)
@@ -104,4 +110,57 @@ func TestRemovePrivateASConfigTxRestoresOnLostNotice(t *testing.T) {
 		t.Fatalf("a refused notice left %d definitions installed, want the 1 running", n)
 	}
 	requireRemovePrivateASNotices(t, notifier, []string{"bgp-filter-remove-private-as:B"})
+}
+
+// VALIDATES: spec-bgp-export-policy-reload-readvertise AC-1 and AC-5 for
+// bgp-filter-remove-private-as: boot Configure plus Committed emits nothing;
+// Apply emits phase "apply" synchronously; Committed emits phase "commit"
+// once; Rollback emits phase "rollback" and discards pending commit state;
+// unchanged reloads emit nothing.
+// PREVENTS: a rolled-back remove-private-as reload leaking a commit-phase
+// reconciliation or a committed edit failing to emit phase "commit".
+// Not parallel: defsByName is package state.
+func TestRemovePrivateASConfigTxCommitAndRollback(t *testing.T) {
+	t.Cleanup(func() { defsByName.Store(nil) })
+	ctx := context.Background()
+	const refA, refB = "bgp-filter-remove-private-as:A", "bgp-filter-remove-private-as:B"
+
+	notifier := &filterapitest.Notifier{}
+	tx := newRemovePrivateASConfigTx(notifier)
+	require.NoError(t, tx.Configure(definitionsSection("A")))
+	require.NoError(t, tx.Committed(ctx))
+	assert.Empty(t, notifier.Events())
+
+	// Apply emits phase "apply"; Committed emits phase "commit" once.
+	applyRemovePrivateAS(t, tx, definitionsSection("A", "B"))
+	assert.Equal(t, []bgpevents.FilterDefinitionChanged{
+		{Refs: []string{refB}, Phase: bgpevents.FilterDefinitionPhaseApply},
+	}, notifier.Events())
+	require.NoError(t, tx.Committed(ctx))
+	assert.Equal(t, []bgpevents.FilterDefinitionChanged{
+		{Refs: []string{refB}, Phase: bgpevents.FilterDefinitionPhaseApply},
+		{Refs: []string{refB}, Phase: bgpevents.FilterDefinitionPhaseCommit},
+	}, notifier.Events())
+	require.NoError(t, tx.Committed(ctx))
+	assert.Len(t, notifier.Events(), 2)
+
+	// Rolled-back edit emits apply then rollback and clears pending commit.
+	applyRemovePrivateAS(t, tx, replacingSection())
+	require.NoError(t, tx.Rollback())
+	require.NoError(t, tx.Committed(ctx))
+	events := notifier.Events()
+	require.Len(t, events, 4)
+	assert.Equal(t, bgpevents.FilterDefinitionChanged{
+		Refs:  []string{refA},
+		Phase: bgpevents.FilterDefinitionPhaseApply,
+	}, events[2])
+	assert.Equal(t, bgpevents.FilterDefinitionChanged{
+		Refs:  []string{refA},
+		Phase: bgpevents.FilterDefinitionPhaseRollback,
+	}, events[3])
+
+	// Unchanged reload emits nothing on Apply or Committed.
+	applyRemovePrivateAS(t, tx, withOtherPolicyList(t, definitionsSection("A", "B"), "unrelated"))
+	require.NoError(t, tx.Committed(ctx))
+	assert.Len(t, notifier.Events(), 4)
 }

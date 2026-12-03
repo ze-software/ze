@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/filterapi/filterapitest"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -34,7 +35,7 @@ func communityNotice(value, egressTag string, ingress, blackhole bool) []sdk.Con
 }
 
 // applyCommunity verifies and applies sections, failing the test on a refusal.
-func applyCommunity(t *testing.T, tx *sdk.ConfigTx[communityConfig], sections []sdk.ConfigSection) {
+func applyCommunity(t *testing.T, tx *filterapi.DefinitionTx[communityConfig], sections []sdk.ConfigSection) {
 	t.Helper()
 	if err := tx.Verify(sections); err != nil {
 		t.Fatalf("verify: %v", err)

@@ -79,10 +79,10 @@ func parseModifySectionObject(data, root string) (map[string]any, error) {
 // modify definitions are its config, and an install stores them with one
 // pointer, so a route reads the modifiers of one config and never a mix.
 // Before any install none is defined and every route fails (evaluateModify).
-// notifier tells the reactor which definitions an apply or a rollback changed
-// (bgp:filter-definition-changed): a definition serves export chains too
-// (FilterBoth), and its body is invisible to the chain text.
-func newModifyConfigTx(notifier filterapi.DefinitionNotifier) *sdk.ConfigTx[map[string]*modifyDef] {
+// notifier tells the reactor which definitions an apply, rollback, or commit
+// changed (bgp:filter-definition-changed): a definition serves export chains
+// too (FilterBoth), and its body is invisible to the chain text.
+func newModifyConfigTx(notifier filterapi.DefinitionNotifier) *filterapi.DefinitionTx[map[string]*modifyDef] {
 	definitions := filterapi.NewDefinitionPublisher(notifier, pluginName,
 		filterapi.ChangedDefinitions[*modifyDef], publishModifyDefs)
 	install := func(defs map[string]*modifyDef) error {
@@ -92,7 +92,7 @@ func newModifyConfigTx(notifier filterapi.DefinitionNotifier) *sdk.ConfigTx[map[
 		logger().Debug("configured", "modifiers", len(defs))
 		return nil
 	}
-	return sdk.NewConfigTx(map[string]*modifyDef(nil), parseModifySections, install)
+	return filterapi.NewDefinitionTx(map[string]*modifyDef(nil), parseModifySections, definitions, install)
 }
 
 // verifyModifyConfig is the plugin's side-effect-free in-process config

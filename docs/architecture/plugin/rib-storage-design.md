@@ -821,6 +821,37 @@ To sweep held `ribOut` routes across all up peers on a drain scope transition,
 <!-- source: internal/component/bgp/plugins/rib/rib_structured.go -- RIBManager.handleSentStructured -->
 <!-- test: internal/component/bgp/plugins/rib/rib_drain_test.go -- TestRIBDrainReplayCommand, TestRIBDrainWalkIncludesIneligible, TestRIBOutInternsUndrainedAttrs -->
 
+### Committed export-policy local Adj-RIB-Out reconciliation
+
+To reconcile non-selected, non-config-static locally originated Adj-RIB-Out
+entries after a committed export-policy reload without duplicating ordinary
+selected output or configured static routes, `bgp-rib` registers the hidden
+internal command `request bgp rib reconcile-export-local <destination>
+<peer-owner> <session-id>` (`ribevents.ReconcileExportLocalCommand`, declared
+with `Hidden: true` and `Shape: shapeMap` in `commandDecls()`, no YANG RPC):
+
+- Snapshots `selectedDispatch` ownership outside `peerMu` (preserving the
+  `d.mu` / `peerMu` non-nesting order) and checks peer liveness and session
+  match under `peerMu.RLock()`.
+- Collects only `ribOut` entries for `<peer-owner>` where `LocalOrigin` is
+  true, `ConfigStatic` is false, `DestinationSession == <session-id>` (when
+  `<session-id>` is nonzero), and the entry's `advertiseKey` is not owned by
+  `selectedDispatch`.
+- Fails closed on entries with `ribOutInputUnrecorded` (or unreadable pooled
+  export input) via `stampReplayInput` under `doctor-bgp-selected-output`,
+  never falling back to post-policy sent `AttrHandle` bytes.
+- Dispatches each recorded group over the cross-boundary `update-route` path
+  bound to `(owner, session-id)` carrying `replayRequestMeta`
+  (`SentOwnerMessageMeta`, `replay: true`, `pre-policy-*`) plus
+  `bgptypes.ReconcileMeta` (`reconcile: true`), and returns
+  `{"replayed": N, "refused": R, "skipped_unrecorded": M}`.
+<!-- source: internal/core/bgp/ribevents/replay.go -- ReconcileExportLocalCommand -->
+<!-- source: internal/component/bgp/types/types.go -- ReconcileMeta, NLRIBatch -->
+<!-- source: internal/component/bgp/plugins/cmd/update/update_text.go -- DispatchNLRIGroups, reconcileFromMeta -->
+<!-- source: internal/component/bgp/plugins/rib/rib_reconcile_local.go -- reconcileExportLocalCommand, collectReconcileExportLocalLocked, resendReconcileLocalGroups -->
+<!-- test: internal/component/bgp/plugins/rib/rib_reconcile_local_test.go -- TestReconcileExportLocalReplaysOnlyNonSelectedLocal -->
+<!-- test: internal/component/bgp/plugins/cmd/update/update_text_test.go -- TestUpdateTextReconcileMeta -->
+
 ### Source-DOWN replacement and sent ordering
 
 RS drains the departed source's workers and submits its existing native/text

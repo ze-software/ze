@@ -28,19 +28,41 @@ const (
 	EventFSM                = "fsm"                 // BGP reactor: a peer's FSM moved from one RFC 4271 state to another
 	EventSignal             = "signal"              // BGP reactor: the daemon took an operating-system signal, told per peer
 	// EventFilterDefinitionChanged is emitted by a filter plugin, in-tree or
-	// third-party, after it installed or restored a definition of an export
-	// filter it serves, with a FilterDefinitionChanged payload. The reactor
-	// raises the export generation and watermark of every peer whose export
-	// policy runs a named member, so its stale routes re-judge whole-chain. It
-	// is tagless: no direction and no peer.
+	// third-party, after it installed, restored, or committed a definition of
+	// an export filter it serves, with a FilterDefinitionChanged payload. On
+	// apply and rollback phases the reactor raises the export generation and
+	// watermark of matching peers without scheduling re-advertisement; on the
+	// commit phase (or empty phase for third-party plugins) it reconciles
+	// matching established peers. It is tagless: no direction and no peer.
 	EventFilterDefinitionChanged = "filter-definition-changed"
 )
 
+// FilterDefinitionPhase values identify which config-transaction phase emitted
+// EventFilterDefinitionChanged. An empty phase (omitted on the wire) is
+// accepted from third-party external filter plugins emitting bare
+// {"refs":[...]} notices and triggers both watermark advancement and export
+// reconciliation.
+const (
+	FilterDefinitionPhaseApply    = "apply"
+	FilterDefinitionPhaseRollback = "rollback"
+	FilterDefinitionPhaseCommit   = "commit"
+)
+
 // FilterDefinitionChanged is the JSON payload of EventFilterDefinitionChanged:
-// {"refs":["<plugin>:<filter>", ...]}, each ref an export filter whose
-// definition changed. A ref naming no member any peer runs changes nothing.
+// {"refs":["<plugin>:<filter>", ...], "phase":"apply|rollback|commit",
+// "peers":[...], "groups":[...]}, each ref an export filter whose definition
+// changed. A ref naming no member any peer runs changes nothing.
+//
+// Phase separates synchronous watermark-only notices ("apply" and "rollback")
+// from post-commit export reconciliation triggers ("commit"). When Peers or
+// Groups is non-empty, commit-phase reconciliation narrows to peers matching
+// one of those peer identifiers (remote IP address or peer name) or group
+// names; when both are empty, every peer running a named ref matches.
 type FilterDefinitionChanged struct {
-	Refs []string `json:"refs"`
+	Refs   []string `json:"refs"`
+	Phase  string   `json:"phase,omitempty"`
+	Peers  []string `json:"peers,omitempty"`
+	Groups []string `json:"groups,omitempty"`
 }
 
 // Built-in BGP send message kinds. Under the unified bus message registry

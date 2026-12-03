@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"reflect"
 	"strings"
 	"sync"
@@ -29,6 +30,8 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
@@ -58,24 +61,35 @@ var (
 	communityIssues atomic.Pointer[issuequeue.Queue]
 )
 
+// bgpBlackholeConfig records the bgp-level blackhole block so a global edit
+// emits an unscoped commit notice rather than a per-peer one.
+type bgpBlackholeConfig struct {
+	communities []attribute.Community
+	authorized  []netip.Prefix
+}
+
 // communityConfig is everything the filter reads from the bgp subtree: one
 // value, installed whole under mu, so a filter call sees the definitions, the
 // per-peer configs and the agreements of one config and never a mix.
 type communityConfig struct {
-	definitions communityDefs
-	peerConfigs map[string]filterConfig
-	agreements  *blackholeAgreements
+	definitions  communityDefs
+	peerConfigs  map[string]filterConfig
+	peerAddrs    map[string]string
+	agreements   *blackholeAgreements
+	bgpEgress    egressSide
+	bgpBlackhole bgpBlackholeConfig
 }
 
 // newCommunityConfigTx is the plugin's side of the config transaction: Stage 2
 // installs the parsed config, a reload's verify parses the candidate, apply
-// installs it and keeps the replaced one, and rollback installs that back.
-// Before any install no community is defined and no session agreed.
-// notifier tells the reactor which export members an apply or a rollback
-// changed (bgp:filter-definition-changed, changedCommunityExports).
-func newCommunityConfigTx(notifier filterapi.DefinitionNotifier) *sdk.ConfigTx[communityConfig] {
+// installs it and keeps the replaced one, rollback installs that back, and
+// committed emits the scoped commit-phase definition notice. Before any
+// install no community is defined and no session agreed. notifier tells the
+// reactor which export members an apply, rollback, or commit changed
+// (bgp:filter-definition-changed, changedCommunityExports).
+func newCommunityConfigTx(notifier filterapi.DefinitionNotifier) *filterapi.DefinitionTx[communityConfig] {
 	parse := configjson.BGPSectionParser("filter-community", errFilterCommunityInvalidBgpConfigJson, parseCommunityConfig)
-	published := filterapi.NewDefinitionPublisher(notifier, "bgp-filter-community",
+	published := filterapi.NewScopedDefinitionPublisher(notifier, "bgp-filter-community",
 		changedCommunityExports, publishCommunityConfig)
 	install := func(cfg communityConfig) error {
 		if err := published.Publish(context.Background(), cfg); err != nil {
@@ -87,7 +101,7 @@ func newCommunityConfigTx(notifier filterapi.DefinitionNotifier) *sdk.ConfigTx[c
 		)
 		return nil
 	}
-	return sdk.NewConfigTx(communityConfig{}, parse, install)
+	return filterapi.NewDefinitionTx(communityConfig{}, parse, published, install)
 }
 
 // publishCommunityConfig makes cfg what every later filter call reads. It
@@ -101,22 +115,191 @@ func publishCommunityConfig(cfg communityConfig) {
 }
 
 // changedCommunityExports answers the export members whose decisions differ
-// between two configs. The egress member reads the community definitions, the
-// blackhole agreements and each peer's egress tag and strip lists
-// (egressFilter); the blackhole-agreement member reads the agreements alone
-// (evaluateCommunityFilter). An edit of only the ingress side changes neither.
-func changedCommunityExports(before, after communityConfig) []string {
-	var changed []string
-	agreementsChanged := !reflect.DeepEqual(before.agreements, after.agreements)
+// between two configs, together with the affected peer or dynamic-group scopes
+// when the edit is scoped rather than global. The egress member reads the
+// community definitions, the blackhole agreements, and each peer's egress tag
+// and strip lists (egressFilter); the blackhole-agreement member reads the
+// agreements alone (evaluateCommunityFilter). Global bgp-level or shared
+// community definition edits leave Peers and Groups empty so every peer
+// referencing the changed member reconciles; peer-scoped and dynamic-group
+// edits populate Peers and/or Groups. An edit of only the ingress side changes
+// neither member.
+func changedCommunityExports(before, after communityConfig) filterapi.DefinitionChange {
+	var filters []string
+	var peers []string
+	var groups []string
+	unscoped := false
+
+	bgpBlackholeChanged := !reflect.DeepEqual(before.bgpBlackhole, after.bgpBlackhole)
+	agrChanged, agrPeers, agrGroups := changedBlackholeAgreements(before.agreements, after.agreements)
+	agreementsChanged := bgpBlackholeChanged || agrChanged
 	if agreementsChanged {
-		changed = append(changed, blackholeFilterName)
+		filters = append(filters, blackholeFilterName)
+		if bgpBlackholeChanged {
+			unscoped = true
+		} else {
+			peers = append(peers, agrPeers...)
+			groups = append(groups, agrGroups...)
+		}
 	}
-	egressChanged := agreementsChanged || !reflect.DeepEqual(before.definitions, after.definitions) ||
-		!reflect.DeepEqual(egressSides(before.peerConfigs), egressSides(after.peerConfigs))
+
+	defsChanged := !reflect.DeepEqual(before.definitions, after.definitions)
+	bgpEgressChanged := !reflect.DeepEqual(before.bgpEgress, after.bgpEgress)
+	sidePeers, sideGroups := changedEgressSideScopes(
+		egressSides(before.peerConfigs), egressSides(after.peerConfigs),
+		before.peerAddrs, after.peerAddrs,
+	)
+	egressChanged := agreementsChanged || defsChanged || bgpEgressChanged ||
+		len(sidePeers) > 0 || len(sideGroups) > 0
 	if egressChanged {
-		changed = append(changed, egressFilterName)
+		filters = append(filters, egressFilterName)
+		if defsChanged || bgpEgressChanged {
+			unscoped = true
+		} else {
+			peers = append(peers, sidePeers...)
+			groups = append(groups, sideGroups...)
+		}
 	}
-	return changed
+
+	if len(filters) == 0 {
+		return filterapi.DefinitionChange{}
+	}
+	if unscoped {
+		return filterapi.DefinitionChange{Filters: filters}
+	}
+	return filterapi.DefinitionChange{Filters: filters, Peers: peers, Groups: groups}
+}
+
+// changedEgressSideScopes reports the peers and dynamic groups whose projected
+// egressSide changed between before and after.
+func changedEgressSideScopes(before, after map[string]egressSide,
+	beforeAddrs, afterAddrs map[string]string,
+) (peers, groups []string) {
+	addScope := func(key string) {
+		if group, isGroup := strings.CutPrefix(key, configjson.GroupKeyPrefix); isGroup {
+			groups = append(groups, group)
+			return
+		}
+		peers = append(peers, peerScopeID(key, afterAddrs, beforeAddrs))
+	}
+	for key, was := range before {
+		now, kept := after[key]
+		if !kept {
+			addScope(key)
+			continue
+		}
+		if !reflect.DeepEqual(was, now) {
+			addScope(key)
+		}
+	}
+	for key := range after {
+		if _, had := before[key]; !had {
+			addScope(key)
+		}
+	}
+	return peers, groups
+}
+
+// peerScopeID returns the peer's canonical remote IP when known, falling back
+// to its config name.
+func peerScopeID(key string, afterAddrs, beforeAddrs map[string]string) string {
+	if addr := afterAddrs[key]; addr != "" {
+		return addr
+	}
+	if addr := beforeAddrs[key]; addr != "" {
+		return addr
+	}
+	return key
+}
+
+// changedBlackholeAgreements reports whether any peer or dynamic-group
+// blackhole agreement changed, and which peer addresses or group names
+// differed.
+func changedBlackholeAgreements(before, after *blackholeAgreements) (changed bool, peers, groups []string) {
+	var beforeAddr, afterAddr map[netip.Addr]blackholecfg.Rule
+	var beforeTmpl, afterTmpl map[configjson.PeerConfigKey]blackholecfg.Rule
+	if before != nil {
+		beforeAddr = before.byAddress
+		beforeTmpl = before.byTemplate
+	}
+	if after != nil {
+		afterAddr = after.byAddress
+		afterTmpl = after.byTemplate
+	}
+	for addr, was := range beforeAddr {
+		now, kept := afterAddr[addr]
+		if !kept {
+			peers = append(peers, addr.String())
+			changed = true
+			continue
+		}
+		if !reflect.DeepEqual(was, now) {
+			peers = append(peers, addr.String())
+			changed = true
+		}
+	}
+	for addr := range afterAddr {
+		if _, had := beforeAddr[addr]; !had {
+			peers = append(peers, addr.String())
+			changed = true
+		}
+	}
+	addTemplate := func(key configjson.PeerConfigKey) {
+		if key.Template {
+			groups = append(groups, key.ID)
+			return
+		}
+		peers = append(peers, key.ID)
+	}
+	for key, was := range beforeTmpl {
+		now, kept := afterTmpl[key]
+		if !kept {
+			addTemplate(key)
+			changed = true
+			continue
+		}
+		if !reflect.DeepEqual(was, now) {
+			addTemplate(key)
+			changed = true
+		}
+	}
+	for key := range afterTmpl {
+		if _, had := beforeTmpl[key]; !had {
+			addTemplate(key)
+			changed = true
+		}
+	}
+	return changed, peers, groups
+}
+
+// parseBGPBlackhole extracts the bgp-level blackhole block so global edits are
+// distinguished from peer- or group-scoped edits. The second return value is
+// false when no bgp-level blackhole container is present.
+func parseBGPBlackhole(bgpCfg map[string]any) (bgpBlackholeConfig, bool, error) {
+	raw, present := bgpCfg["blackhole"]
+	if !present {
+		return bgpBlackholeConfig{}, false, nil
+	}
+	block, ok := raw.(map[string]any)
+	if !ok {
+		return bgpBlackholeConfig{}, false, fmt.Errorf("blackhole: bgp-level blackhole block is not an object")
+	}
+	var out bgpBlackholeConfig
+	for _, s := range configvalue.LeafList(block["communities"]) {
+		v, err := attribute.ParseCommunity(s)
+		if err != nil {
+			return bgpBlackholeConfig{}, false, fmt.Errorf("blackhole: bgp-level communities %q: %w", s, err)
+		}
+		out.communities = append(out.communities, attribute.Community(v))
+	}
+	for _, s := range configvalue.LeafList(block["prefixes"]) {
+		pfx, err := netip.ParsePrefix(s)
+		if err != nil {
+			return bgpBlackholeConfig{}, false, fmt.Errorf("blackhole: bgp-level prefixes %q: %w", s, err)
+		}
+		out.authorized = append(out.authorized, pfx.Masked())
+	}
+	return out, true, nil
 }
 
 // egressSide is what the egress member reads of one peer's filter config.
@@ -195,6 +378,7 @@ func parseCommunityConfig(bgpCfg map[string]any) (communityConfig, error) {
 
 	// Parse per-peer filter configs, accumulating bgp + group + peer levels.
 	configs := make(map[string]filterConfig)
+	peerAddrs := make(map[string]string)
 	var memberErr error
 	configjson.ForEachPeer(bgpCfg, func(peerName string, peerMap, groupMap map[string]any, origin configjson.PeerOrigin) {
 		// Layer 1: BGP-level defaults.
@@ -234,6 +418,13 @@ func parseCommunityConfig(bgpCfg map[string]any) (communityConfig, error) {
 		// from that template, which carries the group's name and nothing else the
 		// config document holds.
 		configs[subject] = fc
+		if !origin.Template {
+			if ipStr := configjson.PeerRemoteIP(peerMap, groupMap); ipStr != "" {
+				if addr, parseErr := netip.ParseAddr(ipStr); parseErr == nil {
+					peerAddrs[subject] = addr.Unmap().String()
+				}
+			}
+		}
 	})
 	if memberErr != nil {
 		return communityConfig{}, memberErr
@@ -255,7 +446,18 @@ func parseCommunityConfig(bgpCfg map[string]any) (communityConfig, error) {
 	if err != nil {
 		return communityConfig{}, err
 	}
-	return communityConfig{definitions: defs, peerConfigs: configs, agreements: agreed}, nil
+	bgpBlackhole, _, err := parseBGPBlackhole(bgpCfg)
+	if err != nil {
+		return communityConfig{}, err
+	}
+	return communityConfig{
+		definitions:  defs,
+		peerConfigs:  configs,
+		peerAddrs:    peerAddrs,
+		agreements:   agreed,
+		bgpEgress:    egressSide{tag: bgpFilter.egressTag, strip: bgpFilter.egressStrip},
+		bgpBlackhole: bgpBlackhole,
+	}, nil
 }
 
 // configLabel names the config object an error is about, reading the key back.
