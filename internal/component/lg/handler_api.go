@@ -13,6 +13,7 @@
 package lg
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -93,20 +94,21 @@ const (
 // Every one of them must answer. The router id and the version ARE the
 // identity this endpoint publishes, so an answer that carries neither is a
 // refusal rather than a status object (ai/rules/principles.md).
-func (s *LGServer) handleAPIStatus(w http.ResponseWriter, _ *http.Request) {
-	overview, ok := s.engineAnswer(w, cmdBGPOverview)
+func (s *LGServer) handleAPIStatus(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	overview, ok := s.engineAnswer(ctx, w, cmdBGPOverview)
 	if !ok {
 		return
 	}
-	release, ok := s.engineAnswer(w, cmdShowVersion)
+	release, ok := s.engineAnswer(ctx, w, cmdShowVersion)
 	if !ok {
 		return
 	}
-	started, ok := s.engineAnswer(w, cmdShowUptime)
+	started, ok := s.engineAnswer(ctx, w, cmdShowUptime)
 	if !ok {
 		return
 	}
-	reloaded, ok := s.engineAnswer(w, cmdShowReloadStatus)
+	reloaded, ok := s.engineAnswer(ctx, w, cmdShowReloadStatus)
 	if !ok {
 		return
 	}
@@ -138,8 +140,8 @@ func (s *LGServer) handleAPIStatus(w http.ResponseWriter, _ *http.Request) {
 // over it. This writes the refusal itself and reports false, naming the command
 // that failed so an operator reading the body knows which one
 // (ai/rules/principles.md).
-func (s *LGServer) engineAnswer(w http.ResponseWriter, command string) (map[string]any, bool) {
-	ze, failure := s.ask(command)
+func (s *LGServer) engineAnswer(ctx context.Context, w http.ResponseWriter, command string) (map[string]any, bool) {
+	ze, failure := s.askCtx(ctx, command)
 	if failure != nil {
 		writeEngineFailure(w, failure)
 		return nil, false
@@ -151,11 +153,11 @@ func (s *LGServer) engineAnswer(w http.ResponseWriter, command string) (map[stri
 // writeEngineFailure writes the refusal one failed command owes: its status,
 // and a body whose error is the operator error engineRefusal builds: the
 // command and the failure class, why there is no answer, and the command that
-// shows the full reason, never the dispatcher's own error.
+// shows the full reason or policy, never the dispatcher's own error.
 //
-// The two codes name two different failures. 503 says the engine produced
-// nothing this server could parse. 502 says the engine answered, and its answer
-// was an error.
+// 403 says the caller's authorization profile denies the command. 503 says the
+// engine produced nothing this server could parse. 502 says the engine
+// answered, and its answer was an error.
 func writeEngineFailure(w http.ResponseWriter, failure *engineFailure) {
 	writeJSONError(w, failure.status, engineRefusal(failure).Error())
 }
@@ -165,10 +167,10 @@ func writeEngineFailure(w http.ResponseWriter, failure *engineFailure) {
 //
 // An error envelope answers 404 carrying the engine's refusal: bgp-rib refuses
 // with one, and these endpoints have always read that refusal as the named
-// peer having nothing to list. Any other failure is an engine failure and
-// answers as engineAnswer does.
-func (s *LGServer) peerRoutesAnswer(w http.ResponseWriter, command string) (map[string]any, bool) {
-	ze, failure := s.ask(command)
+// peer having nothing to list. Any other failure is an engine or permission
+// failure and answers as engineAnswer does.
+func (s *LGServer) peerRoutesAnswer(ctx context.Context, w http.ResponseWriter, command string) (map[string]any, bool) {
+	ze, failure := s.askCtx(ctx, command)
 	if failure == nil {
 		return ze, true
 	}
@@ -183,8 +185,8 @@ func (s *LGServer) peerRoutesAnswer(w http.ResponseWriter, command string) (map[
 }
 
 // handleAPIProtocols returns the peer list in birdwatcher format (GET /api/looking-glass/protocols/bgp).
-func (s *LGServer) handleAPIProtocols(w http.ResponseWriter, _ *http.Request) {
-	zeData, ok := s.engineAnswer(w, cmdBGPOverview)
+func (s *LGServer) handleAPIProtocols(w http.ResponseWriter, r *http.Request) {
+	zeData, ok := s.engineAnswer(r.Context(), w, cmdBGPOverview)
 	if !ok {
 		return
 	}
@@ -193,8 +195,8 @@ func (s *LGServer) handleAPIProtocols(w http.ResponseWriter, _ *http.Request) {
 }
 
 // handleAPIProtocolsShort returns short protocol status in birdwatcher format.
-func (s *LGServer) handleAPIProtocolsShort(w http.ResponseWriter, _ *http.Request) {
-	zeData, ok := s.engineAnswer(w, cmdBGPOverview)
+func (s *LGServer) handleAPIProtocolsShort(w http.ResponseWriter, r *http.Request) {
+	zeData, ok := s.engineAnswer(r.Context(), w, cmdBGPOverview)
 	if !ok {
 		return
 	}
@@ -218,7 +220,7 @@ func (s *LGServer) serveRoutesForPeer(w http.ResponseWriter, r *http.Request, pe
 	}
 
 	var tb textbuf.Buffer
-	zeData, ok := s.peerRoutesAnswer(w, tb.Str(cmdRIBReceived).Str(pipePeer).Str(peer).String())
+	zeData, ok := s.peerRoutesAnswer(r.Context(), w, tb.Str(cmdRIBReceived).Str(pipePeer).Str(peer).String())
 	if !ok {
 		return
 	}
@@ -243,7 +245,7 @@ func (s *LGServer) handleAPIRoutesProtocol(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	address, ok := s.protocolSession(w, name)
+	address, ok := s.protocolSession(r.Context(), w, name)
 	if !ok {
 		return
 	}
@@ -266,8 +268,8 @@ func (s *LGServer) handleAPIRoutesProtocol(w http.ResponseWriter, r *http.Reques
 // built its URL from the address keeps working. When a configured name equals
 // another session's address, the name wins: it is the id protocols/bgp lists.
 // An id matching neither is 404 naming it.
-func (s *LGServer) protocolSession(w http.ResponseWriter, id string) (string, bool) {
-	overview, ok := s.engineAnswer(w, cmdBGPOverview)
+func (s *LGServer) protocolSession(ctx context.Context, w http.ResponseWriter, id string) (string, bool) {
+	overview, ok := s.engineAnswer(ctx, w, cmdBGPOverview)
 	if !ok {
 		return "", false
 	}
@@ -347,7 +349,7 @@ func (s *LGServer) handleAPIRoutesTable(w http.ResponseWriter, r *http.Request) 
 	// operation (parseBestPipelineOperations): a word after `best` on the
 	// command path is refused.
 	var tb textbuf.Buffer
-	zeData, ok := s.engineAnswer(w, tb.Str(cmdRIBBestFamily).Str(fam).String())
+	zeData, ok := s.engineAnswer(r.Context(), w, tb.Str(cmdRIBBestFamily).Str(fam).String())
 	if !ok {
 		return
 	}
@@ -360,8 +362,8 @@ func (s *LGServer) handleAPIRoutesTable(w http.ResponseWriter, r *http.Request) 
 }
 
 // handleAPIBMPProtocols returns BMP-monitored peers (GET /api/looking-glass/protocols/bmp).
-func (s *LGServer) handleAPIBMPProtocols(w http.ResponseWriter, _ *http.Request) {
-	zeData, ok := s.engineAnswer(w, cmdShowBMPPeers)
+func (s *LGServer) handleAPIBMPProtocols(w http.ResponseWriter, r *http.Request) {
+	zeData, ok := s.engineAnswer(r.Context(), w, cmdShowBMPPeers)
 	if !ok {
 		return
 	}
@@ -410,7 +412,7 @@ func (s *LGServer) handleAPIBMPRoutes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var tb textbuf.Buffer
-	zeData, ok := s.peerRoutesAnswer(w, tb.Str(cmdRIBBMPPeer).Str(name).String())
+	zeData, ok := s.peerRoutesAnswer(r.Context(), w, tb.Str(cmdRIBBMPPeer).Str(name).String())
 	if !ok {
 		return
 	}
@@ -502,13 +504,13 @@ func (s *LGServer) handleAPIRoutesExport(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	address, ok := s.protocolSession(w, name)
+	address, ok := s.protocolSession(r.Context(), w, name)
 	if !ok {
 		return
 	}
 
 	var tb textbuf.Buffer
-	zeData, ok := s.peerRoutesAnswer(w, tb.Str(cmdRIBSent).Str(pipePeer).Str(address).String())
+	zeData, ok := s.peerRoutesAnswer(r.Context(), w, tb.Str(cmdRIBSent).Str(pipePeer).Str(address).String())
 	if !ok {
 		return
 	}
@@ -540,7 +542,7 @@ func (s *LGServer) handleAPIRoutesCount(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	address, ok := s.protocolSession(w, name)
+	address, ok := s.protocolSession(r.Context(), w, name)
 	if !ok {
 		return
 	}
@@ -549,7 +551,7 @@ func (s *LGServer) handleAPIRoutesCount(w http.ResponseWriter, r *http.Request) 
 	// (parsePipelineOperations), so the scope and the peer selector come first.
 	var tb textbuf.Buffer
 	command := tb.Str(cmdRIBReceived).Str(pipePeer).Str(address).Str(pipeCount).String()
-	zeData, ok := s.engineAnswer(w, command)
+	zeData, ok := s.engineAnswer(r.Context(), w, command)
 	if !ok {
 		return
 	}
@@ -599,7 +601,7 @@ func (s *LGServer) handleAPIRoutesPrefix(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	zeData, ok := s.engineAnswer(w, lookup.receivedCommand())
+	zeData, ok := s.engineAnswer(r.Context(), w, lookup.receivedCommand())
 	if !ok {
 		return
 	}

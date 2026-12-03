@@ -73,6 +73,7 @@ func TestBuildLGService_NamesASThroughTheDispatcher(t *testing.T) {
 
 	svc, err := buildLGService(&serviceDeps{
 		Dispatch:    dispatch,
+		LGAuthMode:  zeconfig.LGAuthModeOpen,
 		LGListeners: lgTestListeners(zeconfig.LGServerTLSOff),
 	})
 	if err != nil {
@@ -135,6 +136,7 @@ func TestBuildLGService_ExplicitTLSWithoutBlobStorageFails(t *testing.T) {
 	// the operator explicitly demanded.
 	svc, err := buildLGService(&serviceDeps{
 		Dispatch:    lgTestDispatch(),
+		LGAuthMode:  zeconfig.LGAuthModeOpen,
 		LGListeners: lgTestListeners(zeconfig.LGServerTLSRequired),
 		Store:       nil,
 	})
@@ -159,6 +161,7 @@ func TestBuildLGService_DefaultTLSWithoutBlobStorageServesPlaintext(t *testing.T
 	warned := captureStderrFile(t, func() {
 		svc, err = buildLGService(&serviceDeps{
 			Dispatch:    lgTestDispatch(),
+			LGAuthMode:  zeconfig.LGAuthModeOpen,
 			LGListeners: lgTestListeners(zeconfig.LGServerTLSInherited),
 			Store:       nil,
 		})

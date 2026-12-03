@@ -71,7 +71,7 @@ func TestEngineUnavailableReachesTheBrowser(t *testing.T) {
 			return nil, errTestEngineDown
 		})
 
-		body, err := srv.peerStreamBody()
+		body, err := srv.peerStreamBody(t.Context())
 		if err != nil {
 			t.Fatalf("peerStreamBody: %v", err)
 		}
@@ -112,7 +112,7 @@ func TestEngineUnavailableReachesTheBrowser(t *testing.T) {
 			return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"peers":[{"address":"192.0.2.1","state":"established"}]}`)), nil
 		})
 
-		body, err := srv.peerStreamBody()
+		body, err := srv.peerStreamBody(t.Context())
 		if err != nil {
 			t.Fatalf("peerStreamBody: %v", err)
 		}
@@ -133,14 +133,14 @@ func TestExtractPeers(t *testing.T) {
 	srv := testServer()
 
 	t.Run("nil input", func(t *testing.T) {
-		if got := srv.extractPeers(nil); got != nil {
+		if got := srv.extractPeers(t.Context(), nil); got != nil {
 			t.Errorf("expected nil, got %v", got)
 		}
 	})
 
 	t.Run("empty peers array", func(t *testing.T) {
 		ze := map[string]any{"peers": []any{}}
-		got := srv.extractPeers(ze)
+		got := srv.extractPeers(t.Context(), ze)
 		if len(got) != 0 {
 			t.Errorf("expected 0 peers, got %d", len(got))
 		}
@@ -163,7 +163,7 @@ func TestExtractPeers(t *testing.T) {
 			},
 		}
 
-		peers := srv.extractPeers(ze)
+		peers := srv.extractPeers(t.Context(), ze)
 		if len(peers) != 1 {
 			t.Fatalf("expected 1 peer, got %d", len(peers))
 		}
@@ -200,7 +200,7 @@ func TestExtractPeers(t *testing.T) {
 				},
 			},
 		}
-		peers := srv.extractPeers(ze)
+		peers := srv.extractPeers(t.Context(), ze)
 		if len(peers) != 1 {
 			t.Fatalf("expected 1 peer, got %d", len(peers))
 		}
@@ -216,7 +216,7 @@ func TestExtractPeers(t *testing.T) {
 		ze := map[string]any{
 			"peers": []any{"not-a-map", map[string]any{"peer-address": "10.0.0.1"}},
 		}
-		peers := srv.extractPeers(ze)
+		peers := srv.extractPeers(t.Context(), ze)
 		if len(peers) != 1 {
 			t.Errorf("expected 1 peer (skip non-map), got %d", len(peers))
 		}
@@ -239,7 +239,7 @@ func TestExtractPeersReadsHistory(t *testing.T) {
 
 	rowOf := func(t *testing.T, peer map[string]any) peerRow {
 		t.Helper()
-		peers := srv.extractPeers(map[string]any{"peers": []any{peer}})
+		peers := srv.extractPeers(t.Context(), map[string]any{"peers": []any{peer}})
 		if len(peers) != 1 {
 			t.Fatalf("expected 1 peer, got %d", len(peers))
 		}
@@ -355,7 +355,7 @@ func TestPeerStreamCarriesHistory(t *testing.T) {
 	})
 
 	for _, want := range []string{"1", "2"} {
-		body, err := srv.peerStreamBody()
+		body, err := srv.peerStreamBody(t.Context())
 		if err != nil {
 			t.Fatalf("peerStreamBody: %v", err)
 		}
@@ -463,7 +463,7 @@ func TestExtractPeersWithASNNames(t *testing.T) {
 		},
 	}
 
-	peers := srv.extractPeers(ze)
+	peers := srv.extractPeers(t.Context(), ze)
 	if len(peers) != 1 {
 		t.Fatalf("expected 1 peer, got %d", len(peers))
 	}
@@ -656,7 +656,7 @@ func TestAsk(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := testServerWithDispatch(tt.dispatch)
-			ze, failure := srv.ask("show bgp")
+			ze, failure := srv.askCtx(t.Context(), "show bgp")
 			if ze != nil {
 				t.Errorf("answer = %v, want none", ze)
 			}
@@ -677,7 +677,7 @@ func TestAsk(t *testing.T) {
 
 	t.Run("answer", func(t *testing.T) {
 		srv := testServerWithDispatch(answering(`{"router-id":"1.2.3.4"}`))
-		ze, failure := srv.ask("show bgp")
+		ze, failure := srv.askCtx(t.Context(), "show bgp")
 		if failure != nil {
 			t.Fatalf("failure = %+v, want none", *failure)
 		}
@@ -705,7 +705,7 @@ func TestDecorateGraphNodes(t *testing.T) {
 		},
 	}
 
-	srv.decorateGraphNodes(g)
+	srv.decorateGraphNodes(t.Context(), g)
 
 	if g.Nodes[0].Name != "Acme Corp" {
 		t.Errorf("Node[0].Name = %q, want %q", g.Nodes[0].Name, "Acme Corp")
@@ -726,7 +726,7 @@ func TestExtractPeersSortOrder(t *testing.T) {
 		},
 	}
 
-	peers := srv.extractPeers(ze)
+	peers := srv.extractPeers(t.Context(), ze)
 	if len(peers) != 3 {
 		t.Fatalf("expected 3 peers, got %d", len(peers))
 	}
@@ -1077,7 +1077,7 @@ func TestRouteDetailAsksForExactlyThePrefix(t *testing.T) {
 		answer := fakeSelectedAnswer(rib, "routes", "peer", query)
 		return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(answer)), nil
 	}
-	srv, err := NewLGServer(LGConfig{ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}}, Dispatch: dispatch})
+	srv, err := NewLGServer(LGConfig{ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}}, Dispatch: dispatch, AuthMode: "open"})
 	if err != nil {
 		t.Fatalf("new lg server: %v", err)
 	}

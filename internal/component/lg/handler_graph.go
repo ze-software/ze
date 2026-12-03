@@ -10,6 +10,7 @@
 package lg
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -74,7 +75,8 @@ func (s *LGServer) handleGraph(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	zeData, failure := s.ask(lookup.receivedCommand())
+	ctx := r.Context()
+	zeData, failure := s.askCtx(ctx, lookup.receivedCommand())
 	if failure != nil {
 		// A refusal is not an empty graph: "No routes found" over a failed
 		// dispatch would tell the operator the prefix is absent.
@@ -85,17 +87,17 @@ func (s *LGServer) handleGraph(w http.ResponseWriter, r *http.Request) {
 
 	switch mode {
 	case graphModeNextHop:
-		s.handleNextHopGraph(w, routes, format)
+		s.handleNextHopGraph(ctx, w, routes, format)
 	case graphModeTrace:
-		s.handleTraceGraph(w, routes, format)
+		s.handleTraceGraph(ctx, w, routes, format)
 	default:
 		// handleGraph refused every word but the three above.
-		s.handleASPathGraph(w, routes, format)
+		s.handleASPathGraph(ctx, w, routes, format)
 	}
 }
 
 // handleASPathGraph renders the AS path topology graph.
-func (s *LGServer) handleASPathGraph(w http.ResponseWriter, routes []any, format string) {
+func (s *LGServer) handleASPathGraph(ctx context.Context, w http.ResponseWriter, routes []any, format string) {
 	graph := buildGraph(routes)
 
 	if len(graph.Nodes) == 0 {
@@ -107,7 +109,7 @@ func (s *LGServer) handleASPathGraph(w http.ResponseWriter, routes []any, format
 		return
 	}
 
-	s.decorateGraphNodes(graph)
+	s.decorateGraphNodes(ctx, graph)
 
 	if format == graphFormatText {
 		writeText(w, renderGraphText(graph))
@@ -124,8 +126,8 @@ func (s *LGServer) handleASPathGraph(w http.ResponseWriter, routes []any, format
 // routes is the answer of the one RIB query handleGraph made. The peers
 // outside the AS come from the peer summary, as the routers of the trace do
 // (handleTraceGraph), so the mode adds no RIB query and no command.
-func (s *LGServer) handleNextHopGraph(w http.ResponseWriter, routes []any, format string) {
-	summary, failure := s.ask(cmdBGPOverview)
+func (s *LGServer) handleNextHopGraph(ctx context.Context, w http.ResponseWriter, routes []any, format string) {
+	summary, failure := s.askCtx(ctx, cmdBGPOverview)
 	if failure != nil {
 		// As for the RIB query: a refusal is not a graph of addresses.
 		http.Error(w, engineRefusal(failure).Error(), failure.status)
@@ -146,7 +148,7 @@ func (s *LGServer) handleNextHopGraph(w http.ResponseWriter, routes []any, forma
 	}
 
 	graph := buildNextHopGraph(routes, outside)
-	s.nameNextHopNodes(graph)
+	s.nameNextHopNodes(ctx, graph)
 
 	if len(graph.Nodes) == 0 {
 		writeEmpty(w, format, "No routes found")
@@ -172,8 +174,8 @@ func (s *LGServer) handleNextHopGraph(w http.ResponseWriter, routes []any, forma
 // routes is the answer of the one RIB query handleGraph made. The routers of
 // the AS come from the peer summary the peers page already reads, so the mode
 // adds no RIB query and no command.
-func (s *LGServer) handleTraceGraph(w http.ResponseWriter, routes []any, format string) {
-	summary, failure := s.ask(cmdBGPOverview)
+func (s *LGServer) handleTraceGraph(ctx context.Context, w http.ResponseWriter, routes []any, format string) {
+	summary, failure := s.askCtx(ctx, cmdBGPOverview)
 	if failure != nil {
 		// As for the RIB query: a refusal is not a graph with no router.
 		http.Error(w, engineRefusal(failure).Error(), failure.status)
@@ -199,7 +201,7 @@ func (s *LGServer) handleTraceGraph(w http.ResponseWriter, routes []any, format 
 		return
 	}
 
-	asNames := s.asNames()
+	asNames := s.asNames(ctx)
 	defer asNames.done()
 	names := s.traceNames(asNames)
 	if format == graphFormatText {
@@ -267,8 +269,8 @@ func (s *LGServer) traceNames(names *asNames) traceNames {
 
 // decorateGraphNodes names the AS of every graph node, under one lookup
 // budget for the graph (as_names.go).
-func (s *LGServer) decorateGraphNodes(g *Graph) {
-	names := s.asNames()
+func (s *LGServer) decorateGraphNodes(ctx context.Context, g *Graph) {
+	names := s.asNames(ctx)
 	defer names.done()
 	for i := range g.Nodes {
 		g.Nodes[i].Name = names.name(textbuf.StringUint32(g.Nodes[i].ASN))

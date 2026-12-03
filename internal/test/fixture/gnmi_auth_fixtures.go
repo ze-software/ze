@@ -582,14 +582,16 @@ func gaFixtureGNMIStreamEndsOnUserRemoval(ctx context.Context, args []string) er
 	}
 	defer bobCancel()
 
-	// Confirm both streams are registered and receiving live updates before reload.
+	// Confirm both streams are registered and receive the Set update (draining
+	// any preceding "config-reload" notification from Commit->ReloadAfterCommit)
+	// before triggering the user-removal reload.
 	if err := liGNMISetRouterID(ctx, client, liUserAdmin, lsTestPassword, gaRouterIDStream1); err != nil {
 		return fmt.Errorf("pre-reload admin Set failed: %w", err)
 	}
-	if _, err := aliceStream.Recv(); err != nil {
+	if err := gaRecvUntilRouterID(aliceStream, gaRouterIDStream1); err != nil {
 		return fmt.Errorf("alice pre-reload stream Recv failed: %w", err)
 	}
-	if _, err := bobStream.Recv(); err != nil {
+	if err := gaRecvUntilRouterID(bobStream, gaRouterIDStream1); err != nil {
 		return fmt.Errorf("bob pre-reload stream Recv failed: %w", err)
 	}
 	fmt.Fprintln(os.Stderr, "OK: pre-reload gNMI STREAM subscriptions delivered live updates to alice and bob")
@@ -619,15 +621,26 @@ func gaFixtureGNMIStreamEndsOnUserRemoval(ctx context.Context, args []string) er
 	if err := liGNMISetRouterID(ctx, client, liUserAdmin, lsTestPassword, gaRouterIDStream2); err != nil {
 		return fmt.Errorf("post-reload admin Set failed: %w", err)
 	}
-	bobMsg, bobErr := bobStream.Recv()
-	if bobErr != nil {
-		return fmt.Errorf("unaffected bob stream Recv after reload failed: %w", bobErr)
-	}
-	if bobMsg.GetUpdate() == nil {
-		return fmt.Errorf("unaffected bob stream Recv after reload returned non-update %v", bobMsg)
+	if err := gaRecvUntilRouterID(bobStream, gaRouterIDStream2); err != nil {
+		return fmt.Errorf("unaffected bob stream Recv after reload failed: %w", err)
 	}
 	fmt.Fprintln(os.Stderr, "OK: unaffected local user gNMI STREAM stayed alive across reload")
 	return nil
+}
+
+func gaRecvUntilRouterID(stream gpb.GNMI_SubscribeClient, want string) error {
+	for range 4 {
+		msg, err := stream.Recv()
+		if err != nil {
+			return err
+		}
+		for _, upd := range msg.GetUpdate().GetUpdate() {
+			if upd.GetVal().GetStringVal() == want {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("did not observe router-id update %q within 4 stream messages", want)
 }
 
 func gaRecvStreamErr(stream gpb.GNMI_SubscribeClient, done chan<- error) {

@@ -1,11 +1,11 @@
 {
-  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts extra command fields (min, avg, max, rate on ping; routers on /routers; id and name on /routers/0) reside inside data and are absent at top level, and assertJSendKeys rejects any success/fail response with top-level keys other than status and data. {single-polarity} holds at source: writeRFC8522Success and writeRFC8522Fail emit a fixed two-key top-level map.",
+  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts extra command fields (min, avg, max, rate on ping; routers on /routers; id and name on /routers/0) reside inside data and are absent at top level, and assertJSendKeys rejects any success/fail response with top-level keys other than status and data. {single-polarity: positive} holds against source: writeRFC8522Success and writeRFC8522Fail emit a fixed two-key top-level map.",
   "requirement_sha": "2ede2194d0cbc386",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0e5e3c9d01875069"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "bb403d4ad4cc6472"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "3807d199a2d3113e"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "b0452396c9d80a94"
   },
   "verdict": "enforced"
 }

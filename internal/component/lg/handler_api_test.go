@@ -911,6 +911,7 @@ func lgServeAPI(t *testing.T, target string) map[string]any {
 	srv, err := NewLGServer(LGConfig{
 		ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
 		Dispatch:    lgCountsDispatch(),
+		AuthMode:    "open",
 	})
 	if err != nil {
 		t.Fatalf("new lg server: %v", err)

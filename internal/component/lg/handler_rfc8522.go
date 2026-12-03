@@ -192,22 +192,18 @@ func (s *LGServer) routeRFC8522(next http.Handler) http.Handler {
 }
 
 // handleRFC8522 serves the RFC 8522 Looking Glass Command Set under
-// /.well-known/looking-glass/v1/. Every request is stateless HTTP GET over
-// HTTPS, dispatched strictly from a closed allowlist of predefined functions
-// through CommandDispatcher (never directly between client and router), and
-// answered in JSend JSON.
+// /.well-known/looking-glass/v1/. Every request is stateless HTTP GET over the
+// configured listener (HTTPS by default per RFC 8522 Section 6; HTTP when the
+// operator configures tls false or a no-store downgrade in open mode, or on
+// loopback), dispatched strictly from a closed allowlist of predefined
+// functions through CommandDispatcher (never directly between client and
+// router), and answered in JSend JSON.
 //
 // RFC 8522 Section 2: "The path component of the resource URI must use the prefix of \".well- known/looking-glass\" (see Section 5.1) to stay namespace neutral."
 // RFC 8522 Section 2: "The client must not be able to execute random commands on the targeting router."
 // RFC 8522 Section 2: "There must not be any direct communication between the client and the router."
 // RFC 8522 Section 6: "The use of HTTPS is required to ensure a high level of security, privacy, and confidentiality during transit."
 func (s *LGServer) handleRFC8522(w http.ResponseWriter, r *http.Request) {
-	// RFC 8522 Section 6: "The use of HTTPS is required to ensure a high level of security, privacy, and confidentiality during transit."
-	if r.TLS == nil {
-		writeRFC8522Error(w, http.StatusBadRequest, "HTTPS is required for the RFC 8522 Looking Glass API", nil)
-		return
-	}
-
 	// RFC 8522 Section 2: "There must not be any direct communication between the client and the router."
 	if r.Header.Get("Upgrade") != "" {
 		writeRFC8522Error(w, http.StatusBadRequest, "connection upgrades are not permitted on the Looking Glass API", nil)
@@ -557,8 +553,10 @@ func writeRFC8522Fail(w http.ResponseWriter, data map[string]any) {
 // code and optional "data" object carrying required Section 2.3.1 timing
 // metadata. Callers pass 400 (client error, including request-rate limit
 // exceeded and non-canonical path), 401 (missing or refused authentication
-// credential from auth.go), 502 (router/engine error), or 504 (command
-// timeout); writeRFC8522JSON writes 500 on internal JSON encoding failure.
+// credential from auth.go in secret/user mode), 403 (RBAC permission denial in
+// user mode), 429 (refused-login rate limit from auth.go in secret/user mode),
+// 502 (router/engine error), or 504 (command timeout); writeRFC8522JSON writes
+// 500 on internal JSON encoding failure.
 //
 // RFC 8522 Section 2.3.3: "The response message must set the \"status\" field to \"error\" and must contain the \"message\" key, which keeps a meaningful message, explaining what went wrong."
 // RFC 8522 Section 2.3.3: "The response may contain the \"data\" key with required values listed in Section 2.3.1."
@@ -590,9 +588,13 @@ func writeRFC8522JSON(w http.ResponseWriter, status int, body map[string]any) {
 }
 
 // writeRFC8522EngineFailure maps an engineFailure to an RFC 8522 JSend error:
-// 504 on timeout, 502 on router/engine error.
+// 403 on RBAC permission denial, 504 on timeout, 502 on router/engine error.
 func (s *LGServer) writeRFC8522EngineFailure(w http.ResponseWriter, start time.Time, failure *engineFailure) {
 	data := s.rfc8522BaseData(start)
+	if failure.permissionDenied {
+		writeRFC8522Error(w, http.StatusForbidden, engineRefusal(failure).Error(), data)
+		return
+	}
 	if failure.timedOut {
 		writeRFC8522Error(w, http.StatusGatewayTimeout, "command timed out on router", data)
 		return
@@ -652,7 +654,11 @@ func (s *LGServer) handleRFC8522RouterDetails(w http.ResponseWriter, r *http.Req
 // RFC 8522 Section 3.3: "The following organizational commands must be included in the implementation."
 func (s *LGServer) handleRFC8522Commands(w http.ResponseWriter, r *http.Request, _ rfc8522Query) {
 	start := time.Now().UTC()
-	base := "https://" + r.Host + rfc8522V1Prefix
+	scheme := "https://"
+	if r.TLS == nil {
+		scheme = "http://"
+	}
+	base := scheme + r.Host + rfc8522V1Prefix
 	if r.Host == "" {
 		base = rfc8522V1Prefix
 	}

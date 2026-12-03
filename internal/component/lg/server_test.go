@@ -108,6 +108,7 @@ func startTestServer(t *testing.T) (*LGServer, string, *http.Client) {
 	srv, err := NewLGServer(LGConfig{
 		ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
 		Dispatch:    mockDispatch(),
+		AuthMode:    "open",
 	})
 	if err != nil {
 		t.Fatalf("NewLGServer: %v", err)
@@ -134,6 +135,7 @@ func TestNewLGServer(t *testing.T) {
 	srv, err := NewLGServer(LGConfig{
 		ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
 		Dispatch:    mockDispatch(),
+		AuthMode:    "open",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -753,6 +755,7 @@ func TestLGServer_MultiListener(t *testing.T) {
 	srv, err := NewLGServer(LGConfig{
 		ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}, {Addr: "127.0.0.1:0"}},
 		Dispatch:    mockDispatch(),
+		AuthMode:    "open",
 	})
 	if err != nil {
 		t.Fatalf("NewLGServer: %v", err)

@@ -35,6 +35,7 @@ func statusRequest(t *testing.T, dispatch CommandDispatcher) *httptest.ResponseR
 	srv, err := NewLGServer(LGConfig{
 		ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
 		Dispatch:    dispatch,
+		AuthMode:    "open",
 	})
 	if err != nil {
 		t.Fatalf("new lg server: %v", err)

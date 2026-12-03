@@ -1,0 +1,37 @@
+// Design: docs/architecture/web-interface.md -- looking glass login page
+
+package lg
+
+// loginPage renders the standalone looking-glass sign-in page.
+templ loginPage(v loginView) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8">
+			<meta name="viewport" content="width=device-width, initial-scale=1">
+			<title>Sign In - Ze Looking Glass</title>
+			<link rel="stylesheet" href="/lg/assets/style.css">
+			<script src="/lg/assets/theme.js"></script>
+		</head>
+		<body>
+			<div class="login-page">
+				<div class="login-card">
+					<h2>Ze Looking Glass</h2>
+					if v.Error != "" {
+						<div class="login-error">{ v.Error }</div>
+					}
+					<form method="POST" action="/lg/login">
+						if v.ReturnTo != "" {
+							<input type="hidden" name="return_to" value={ v.ReturnTo }>
+						}
+						<label for="username">Username</label>
+						<input type="text" id="username" name="username" required autofocus>
+						<label for="password">Password</label>
+						<input type="password" id="password" name="password" required>
+						<button type="submit" class="login-submit">Sign In</button>
+					</form>
+				</div>
+			</div>
+		</body>
+	</html>
+}

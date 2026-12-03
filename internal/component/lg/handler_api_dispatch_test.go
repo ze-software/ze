@@ -27,6 +27,7 @@ func apiRequest(t *testing.T, dispatch CommandDispatcher, target string) *httpte
 	srv, err := NewLGServer(LGConfig{
 		ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
 		Dispatch:    dispatch,
+		AuthMode:    "open",
 	})
 	if err != nil {
 		t.Fatalf("new lg server: %v", err)
@@ -366,6 +367,7 @@ func TestAPIBMPProtocolsListsOnlyNamesRoutesAnswers(t *testing.T) {
 	srv, err := NewLGServer(LGConfig{
 		ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
 		Dispatch:    dispatch,
+		AuthMode:    "open",
 		Logger:      slog.New(slog.NewTextHandler(&logged, nil)),
 	})
 	if err != nil {

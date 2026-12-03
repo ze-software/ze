@@ -13,6 +13,28 @@
   {
     "rid": "RFC7235-3.1-1",
     "polarity": "positive",
+    "unit": "internal/component/lg/rfc7235_auth_test.go::TestLGUserBasicAuthAPIAndRFC8522",
+    "unit-sha": "ff43f52e8fe9bfdc",
+    "claim-sha": "9ef254eb2c6e7665",
+    "route": "revert",
+    "producer": "internal/component/lg/auth.go::LGServer.writeUnauthorized",
+    "producer-sha": "e94225b37ce63474",
+    "break": "body of LGServer.writeUnauthorized replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7235-3.1-1",
+    "polarity": "positive",
+    "unit": "internal/component/lg/rfc7235_auth_test.go::TestLGUserLoginFormCookieAndLogout",
+    "unit-sha": "b65aedb00d93cbfb",
+    "claim-sha": "b3fc3e45d3b63b4e",
+    "route": "revert",
+    "producer": "internal/component/lg/auth.go::LGServer.writeUnauthorized",
+    "producer-sha": "e94225b37ce63474",
+    "break": "body of LGServer.writeUnauthorized replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7235-3.1-1",
+    "polarity": "positive",
     "unit": "internal/component/web/rfc7235_auth_test.go::TestWebRefusalsCarryAChallenge",
     "unit-sha": "3a3495026fba062c",
     "claim-sha": "1e49ed0509230a8a",

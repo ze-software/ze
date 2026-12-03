@@ -244,3 +244,10 @@ type routeDetailView struct {
 	// Route is nil when no route matched the prefix and peer.
 	Route *routeRow
 }
+
+// loginView is the standalone sign-in page rendered for GET /lg/login and for
+// rate-limited POST /lg/login in auth-mode user.
+type loginView struct {
+	ReturnTo string
+	Error    string
+}

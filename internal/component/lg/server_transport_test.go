@@ -25,6 +25,7 @@ func startTransportTestServer(t *testing.T, certPEM, keyPEM []byte, listen ...Li
 		CertPEM:     certPEM,
 		KeyPEM:      keyPEM,
 		Dispatch:    mockDispatch(),
+		AuthMode:    "open",
 	})
 	if err != nil {
 		t.Fatalf("NewLGServer: %v", err)
@@ -124,10 +125,10 @@ const (
 func TestLGServerServesHTTPAndHTTPSAtOnce(t *testing.T) {
 	// VALIDATES: one looking glass serves HTTP on one listener and HTTPS on
 	// another at the same time, each answering on its own protocol, and the
-	// RFC 8522 API is refused on the HTTP listener of that same server.
+	// RFC 8522 API answers 200 on both the configured HTTP and HTTPS listeners
+	// in auth-mode open.
 	// PREVENTS: one server-wide protocol, where a second listener silently takes
-	// the first one's, and an RFC 8522 answer in the clear on a server that also
-	// serves TLS.
+	// the first one's, or refusing RFC 8522 on an operator-configured HTTP listener.
 	chainPEM, keyPEM := testChain(t, "both at once")
 	srv := startTransportTestServer(t, chainPEM, keyPEM,
 		ListenAddr{Addr: "127.0.0.1:0"},
@@ -151,12 +152,13 @@ func TestLGServerServesHTTPAndHTTPSAtOnce(t *testing.T) {
 		t.Errorf("HTTPS listener leaf: got %q, want the configured leaf", name)
 	}
 
-	// RFC 8522 Section 6 on each connection: HTTPS answers, HTTP is refused.
+	// AC-31 (Thomas, 2026-11-30, C-7): in auth-mode open, the RFC 8522 API
+	// answers 200 on both HTTPS and operator-configured plain-HTTP listeners.
 	if got := statusOf(t, insecureHTTPSClient(), "https://"+tlsAddr+rfc8522Path); got != http.StatusOK {
 		t.Errorf("RFC 8522 over the HTTPS listener: status %d, want 200", got)
 	}
-	if got := statusOf(t, plainHTTPClient(), "http://"+plainAddr+rfc8522Path); got != http.StatusBadRequest {
-		t.Errorf("RFC 8522 over the HTTP listener: status %d, want 400", got)
+	if got := statusOf(t, plainHTTPClient(), "http://"+plainAddr+rfc8522Path); got != http.StatusOK {
+		t.Errorf("RFC 8522 over the HTTP listener: status %d, want 200", got)
 	}
 
 	want := map[string]bool{plainAddr: false, tlsAddr: true}

@@ -15,15 +15,17 @@
 # VALIDATES: at start public answers a plain GET with 200 and refuses a TLS
 # handshake, secure completes a handshake verified against the operator's root
 # and gives a plain GET no 200, and the RFC 8522 API
-# (/.well-known/looking-glass/v1/cmd) answers 400 "HTTPS is required" on public
-# and 200 on secure. A reload writing `tls true` on public turns it to HTTPS and
-# leaves secure on HTTPS; a reload writing `tls false` on secure turns it to
-# HTTP and leaves public on HTTPS; neither adds a listener banner, and the
-# RFC 8522 check holds again once the protocols have traded places.
+# (/.well-known/looking-glass/v1/cmd) answers 200 with JSend success on both
+# public (HTTP) and secure (HTTPS) in open mode. A reload writing `tls true` on
+# public turns it to HTTPS and leaves secure on HTTPS; a reload writing
+# `tls false` on secure turns it to HTTP and leaves public on HTTPS; neither
+# adds a listener banner, and the RFC 8522 check holds again once the protocols
+# have traded places.
 # PREVENTS: one protocol for every listener of the looking glass, a reload that
 # leaves a listener on the protocol a restart with the same config would not
 # serve, a protocol change that rebinds the socket, a `tls false` entry warned
-# about as a downgrade, and the RFC 8522 API served over plain HTTP.
+# about as a downgrade, and the RFC 8522 API refusing an operator-selected plain
+# HTTP listener in open mode.
 #
 # The assertions are in the compiled fixture
 # (internal/test/fixture/lg_transport_fixture.go): the observer sandbox cannot
@@ -39,7 +41,7 @@ expect=exit:code=0
 expect=stderr:contains=OK: the looking glass bound one listener per server entry and warned of no downgrade
 expect=stderr:contains=OK: at start, server public serves plain HTTP: a GET answers 200 and a TLS handshake fails
 expect=stderr:contains=OK: at start, server secure serves HTTPS: a handshake verified against the operator root answers 200 and a plain GET does not
-expect=stderr:contains=OK: at start, the RFC 8522 API answers 400, HTTPS required, on HTTP server public
+expect=stderr:contains=OK: at start, the RFC 8522 API answers 200 on HTTP server public
 expect=stderr:contains=OK: at start, the RFC 8522 API answers 200 on HTTPS server secure
 expect=stderr:contains=OK: the reload turned server public to HTTPS with no rebind: listener banners before and after: 2
 expect=stderr:contains=OK: after public turned to tls true, server public serves HTTPS: a handshake verified against the operator root answers 200 and a plain GET does not
@@ -48,5 +50,5 @@ expect=stderr:contains=OK: the reload turned server secure to HTTP with no rebin
 expect=stderr:contains=OK: after secure turned to tls false, server public serves HTTPS: a handshake verified against the operator root answers 200 and a plain GET does not
 expect=stderr:contains=OK: after secure turned to tls false, server secure serves plain HTTP: a GET answers 200 and a TLS handshake fails
 expect=stderr:contains=OK: after secure turned to tls false, the RFC 8522 API answers 200 on HTTPS server public
-expect=stderr:contains=OK: after secure turned to tls false, the RFC 8522 API answers 400, HTTPS required, on HTTP server secure
+expect=stderr:contains=OK: after secure turned to tls false, the RFC 8522 API answers 200 on HTTP server secure
 expect=stderr:contains=sighup reload complete

@@ -89,6 +89,7 @@ func TestUISearchBannerNamesTheFailure(t *testing.T) {
 	srv, err := NewLGServer(LGConfig{
 		ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
 		Dispatch:    failingDispatch,
+		AuthMode:    "open",
 	})
 	if err != nil {
 		t.Fatalf("new lg server: %v", err)

@@ -6,4 +6,4 @@ header: X-Content-Type-Options: nosniff
 header: X-Frame-Options: DENY
 header: X-Ze-Version: <VERSION>
 
-{"message":"HTTPS is required for the RFC 8522 Looking Glass API","status":"error"}
+{"message":"unknown Looking Glass API path; expected /.well-known/looking-glass/v1/\u003cfunction\u003e","status":"error"}

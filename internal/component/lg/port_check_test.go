@@ -159,6 +159,12 @@ const (
 	lgPortAPIAgeAvailable = "each route carries age_available beside age, false where the engine sent no age"
 )
 
+// The one below is spec-login-identity-for-looking-glass-and-gnmi: in secret
+// mode a refused request to /lg/* answers with an operator error in text/plain
+// (or an error fragment for HTMX), reserving JSON for /api/looking-glass/* and
+// JSend for /.well-known/looking-glass/*.
+const lgPortSecretUIRefusal = "secret mode refuses /lg/* with plain operator error text instead of JSON"
+
 var lgPortTemplates = map[string]string{
 	"layout--peers.html":  lgPortGraphScript + ", " + lgPortSSEAsset,
 	"layout--search.html": lgPortGraphScript + ", " + lgPortPageAssets,
@@ -205,14 +211,15 @@ var lgPortHandlers = map[string]string{
 	"ui-search-invalid.txt": lgPortSearchBanner + ", " + lgPortGraphScript + ", " + lgPortPageAssets + ", " + lgPortPrefixRefusal + ", " + lgPortASPathTitle,
 	"ui-search-result.txt":  lgPortSearchBanner + ", " + lgPortGraphScript + ", " + lgPortPageAssets + ", " + lgPortASPathTitle,
 
-	"gated-peers-authorized.txt": lgPortGraphScript + ", " + lgPortSSEAsset + ", " + lgPortSSEAttribute + ", " + lgPortPeerHistoryColumns + ", " + lgPortPeerHistoryCells + ", " + lgPortSummaryProducer,
-	"ui-help.txt":                lgPortGraphScript + ", " + lgPortPageAssets + ", " + lgPortSearchHelp + ", " + lgPortFeatureHelp,
-	"ui-peer-routes.txt":         lgPortGraphScript + ", " + lgPortPageAssets + ", " + lgPortPeerCounts + ", " + lgPortPeerHeaderHistory + ", " + lgPortRouteAge,
-	"ui-peers.txt":               lgPortGraphScript + ", " + lgPortSSEAsset + ", " + lgPortSSEAttribute + ", " + lgPortPeerHistoryColumns + ", " + lgPortPeerHistoryCells + ", " + lgPortSummaryProducer,
-	"ui-graph-aspath.txt":        lgPortASNameOnHover,
-	"ui-graph-nexthop.txt":       lgPortOutsideAsAS + ", " + lgPortASNameOnHover,
-	"ui-route-detail.txt":        lgPortRouteDetailSpan,
-	"ui-search-form.txt":         lgPortGraphScript + ", " + lgPortPageAssets + ", " + lgPortASPathTitle,
+	"gated-peers-authorized.txt":   lgPortGraphScript + ", " + lgPortSSEAsset + ", " + lgPortSSEAttribute + ", " + lgPortPeerHistoryColumns + ", " + lgPortPeerHistoryCells + ", " + lgPortSummaryProducer,
+	"gated-peers-unauthorized.txt": lgPortSecretUIRefusal,
+	"ui-help.txt":                  lgPortGraphScript + ", " + lgPortPageAssets + ", " + lgPortSearchHelp + ", " + lgPortFeatureHelp,
+	"ui-peer-routes.txt":           lgPortGraphScript + ", " + lgPortPageAssets + ", " + lgPortPeerCounts + ", " + lgPortPeerHeaderHistory + ", " + lgPortRouteAge,
+	"ui-peers.txt":                 lgPortGraphScript + ", " + lgPortSSEAsset + ", " + lgPortSSEAttribute + ", " + lgPortPeerHistoryColumns + ", " + lgPortPeerHistoryCells + ", " + lgPortSummaryProducer,
+	"ui-graph-aspath.txt":          lgPortASNameOnHover,
+	"ui-graph-nexthop.txt":         lgPortOutsideAsAS + ", " + lgPortASNameOnHover,
+	"ui-route-detail.txt":          lgPortRouteDetailSpan,
+	"ui-search-form.txt":           lgPortGraphScript + ", " + lgPortPageAssets + ", " + lgPortASPathTitle,
 }
 
 // TestLGTemplPortFidelity compares every captured unit against the bytes it

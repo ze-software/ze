@@ -1,11 +1,11 @@
 {
-  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming verifies the optional MAY permission on router-failure (recRouter 502) and timeout (recTimeout 504) error responses, asserting data contains valid UTC RFC3339 performed_at within the execution window and numeric runtime (bounded in [0.015, measured+1ms] on timeout). {single-polarity} fits an optional MAY permission.",
+  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming verifies the optional MAY permission on router-failure (recRouter 502) and timeout (recTimeout 504) error responses, asserting data contains valid UTC RFC3339 performed_at within the execution window and numeric runtime (bounded in [0.015, measured+1ms] on timeout). {single-polarity: positive} fits an optional MAY permission.",
   "requirement_sha": "d3f6aa4e20c32a07",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0e5e3c9d01875069"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "bb403d4ad4cc6472"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "3807d199a2d3113e"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "b0452396c9d80a94"
   },
   "verdict": "enforced"
 }

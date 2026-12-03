@@ -209,7 +209,7 @@ func TestPeersPageShowsDescriptionAndGroup(t *testing.T) {
 		map[string]any{"address": "192.0.2.2", "remote-as": "65002", "description": "", "group": "members"},
 		map[string]any{"address": "192.0.2.3", "remote-as": "65003", "description": "", "group": ""},
 	}}
-	peers := testServer().extractPeers(summary)
+	peers := testServer().extractPeers(t.Context(), summary)
 	if len(peers) != 3 {
 		t.Fatalf("peers = %d, want 3", len(peers))
 	}

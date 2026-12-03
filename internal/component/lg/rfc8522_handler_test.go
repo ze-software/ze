@@ -16,12 +16,15 @@ import (
 	"testing"
 	"time"
 
-	// Schema-only leaves declaring every daemon command handler_rfc8522.go dispatches.
+	// Schema-only leaves declaring every daemon command handler_rfc8522.go dispatches,
+	// plus the looking-glass config schema for default-TLS endpoint planning.
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/peer/yang"
 	_ "github.com/ze-software/ze/internal/component/iface/yang"
+	_ "github.com/ze-software/ze/internal/component/lg/yang"
 	_ "github.com/ze-software/ze/internal/component/ping/yang"
 	_ "github.com/ze-software/ze/internal/component/traceroute/yang"
 
+	zeconfig "github.com/ze-software/ze/internal/component/config"
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 )
@@ -118,6 +121,7 @@ func newRFC8522TestServer(t *testing.T, dispatch CommandDispatcher, rateLimit in
 	srv, err := NewLGServer(LGConfig{
 		ListenAddrs:            []ListenAddr{{Addr: "127.0.0.1:0"}},
 		Dispatch:               dispatch,
+		AuthMode:               "open",
 		Hostname:               testRFC8522Hostname,
 		RFC8522RateLimitPerMin: rateLimit,
 	})
@@ -576,6 +580,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	authSrv, err := NewLGServer(LGConfig{
 		ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
 		Dispatch:    rfc8522MockDispatch(nil),
+		AuthMode:    "secret",
 		Hostname:    testRFC8522Hostname,
 		Secret:      "rfc8522-secret-token",
 	})
@@ -893,20 +898,81 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 	assertJSendKeys(t, decodeJSend(t, recNoNbr), jsendFail)
 }
 
-// TestRFC8522RequiresHTTPS proves over real TCP listeners that the RFC 8522 API
-// is served over HTTPS and refused over plaintext HTTP.
+// TestRFC8522ServesHTTPSAndConfiguredPlaintext proves over real TCP listeners
+// that the RFC 8522 API serves over HTTPS (the default assessed configuration)
+// and also answers over plaintext HTTP when configured (open mode, and loopback
+// secret mode with credential, per owner ruling AC-31).
 //
-// VALIDATES: a live TLS listener answers GET /.well-known/looking-glass/v1/routers
-// with HTTP 200 JSend success, while a plaintext HTTP listener refuses the same
-// path with HTTP 400 JSend error naming HTTPS.
-// PREVENTS: serving RFC 8522 Looking Glass API calls in plaintext.
+// VALIDATES: the default looking-glass configuration (tls leaf omitted on a
+// store-backed daemon) plans a TLS listener via ResolveEffectiveLG and
+// PlanLGEndpoints, answers live HTTPS GET /.well-known/looking-glass/v1/routers
+// with HTTP 200 JSend success, and rejects plaintext HTTP on that TLS listener;
+// an explicitly configured plaintext HTTP listener in open mode answers HTTP
+// 200 JSend success, and a loopback plaintext listener in secret mode requires
+// its Bearer secret and answers HTTP 200 JSend success with it (AC-31).
+// PREVENTS: default TLS silently flipping to plaintext HTTP, breaking HTTPS
+// RFC 8522 serving, serving plaintext HTTP on a TLS listener, or regressing to
+// the removed plaintext refusal on explicitly configured HTTP endpoints.
 //
-// RFC requirement: RFC8522-6-1 positive -- live HTTPS request to /.well-known/looking-glass/v1/routers succeeds with HTTP 200 and JSend success.
-// RFC requirement: RFC8522-6-1 negative -- live plaintext HTTP request to /.well-known/looking-glass/v1/routers is rejected with HTTP 400 and JSend error requiring HTTPS.
-func TestRFC8522RequiresHTTPS(t *testing.T) {
-	// Positive: real TLS server answers RFC 8522 over HTTPS.
+// RFC requirement: RFC8522-6-1 positive -- default looking-glass config (tls leaf omitted on a store-backed daemon) plans a TLS listener through ResolveEffectiveLG and PlanLGEndpoints and answers live HTTPS GET /.well-known/looking-glass/v1/routers with HTTP 200 and JSend success.
+// RFC requirement: RFC8522-6-1 negative -- plaintext HTTP GET /.well-known/looking-glass/v1/routers sent to that default TLS listener is rejected by the TLS listener rather than returning HTTP 200 JSend success.
+func TestRFC8522ServesHTTPSAndConfiguredPlaintext(t *testing.T) {
+	// Positive: default looking-glass config (no tls leaf written) on a
+	// store-backed daemon resolves to TLS via ResolveEffectiveLG + PlanLGEndpoints
+	// and answers RFC 8522 over HTTPS.
+	schema, err := zeconfig.YANGSchema()
+	if err != nil {
+		t.Fatalf("load YANG schema: %v", err)
+	}
+	tree, err := zeconfig.NewParser(schema).Parse(`environment {
+		looking-glass {
+			enabled true;
+			auth-mode open;
+			server default {
+				ip 127.0.0.1;
+				port 0;
+			}
+		}
+	}`)
+	if err != nil {
+		t.Fatalf("parse default looking-glass config: %v", err)
+	}
+	eff, err := zeconfig.ResolveEffectiveLG(tree)
+	if err != nil {
+		t.Fatalf("ResolveEffectiveLG: %v", err)
+	}
+	plan := zeconfig.PlanLGEndpoints(zeconfig.LGEndpointPlanInput{
+		AuthMode: eff.AuthMode,
+		Servers:  eff.Servers,
+		Target:   zeconfig.LGTargetCapability{Store: zeconfig.LGStorePresent},
+	})
+	if len(plan.Bindings) != 1 || !plan.Bindings[0].TLS {
+		t.Fatalf("default LG plan = %+v, want 1 TLS binding", plan.Bindings)
+	}
+
 	certPEM, keyPEM := testChain(t, "rfc8522-lg")
-	tlsSrv := startTLSTestServer(t, certPEM, keyPEM)
+	tlsSrv, err := NewLGServer(LGConfig{
+		ListenAddrs: []ListenAddr{{Addr: plan.Bindings[0].Addr, TLS: plan.Bindings[0].TLS}},
+		AuthMode:    eff.AuthMode,
+		Dispatch:    mockDispatch(),
+		CertPEM:     certPEM,
+		KeyPEM:      keyPEM,
+	})
+	if err != nil {
+		t.Fatalf("NewLGServer default TLS: %v", err)
+	}
+	t.Cleanup(func() {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = tlsSrv.Shutdown(shutCtx)
+	})
+	go func() { _ = tlsSrv.ListenAndServe(context.Background()) }()
+	readyCtx, readyCancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer readyCancel()
+	if err := tlsSrv.WaitReady(readyCtx); err != nil {
+		t.Fatalf("default TLS WaitReady: %v", err)
+	}
+
 	tlsClient := &http.Client{
 		Timeout: 10 * time.Second,
 		Transport: &http.Transport{
@@ -924,7 +990,25 @@ func TestRFC8522RequiresHTTPS(t *testing.T) {
 	}
 	assertJSendKeys(t, httpsBody, jsendSuccess)
 
-	// Negative: plaintext HTTP server refuses RFC 8522.
+	// Negative: plaintext HTTP request to that same default TLS listener MUST NOT
+	// receive HTTP 200 JSend success (the TLS listener rejects plain HTTP).
+	plainToTLSClient := &http.Client{Timeout: 5 * time.Second}
+	plainReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+tlsSrv.Address()+"/.well-known/looking-glass/v1/routers", http.NoBody)
+	if err != nil {
+		t.Fatalf("NewRequest plain-to-TLS: %v", err)
+	}
+	plainToTLSResp, plainToTLSErr := plainToTLSClient.Do(plainReq)
+	if plainToTLSErr == nil {
+		defer plainToTLSResp.Body.Close() //nolint:errcheck // test
+		if plainToTLSResp.StatusCode == http.StatusOK {
+			t.Fatalf("plaintext HTTP to default TLS listener answered 200, want TLS rejection")
+		}
+		if plainToTLSResp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("plaintext HTTP to default TLS listener status = %d, want 400 TLS mismatch or transport error", plainToTLSResp.StatusCode)
+		}
+	}
+
+	// AC-31: plaintext HTTP server in open mode answers 200 JSend success.
 	plainSrv, plainBase, plainClient := startTestServer(t)
 	defer func() {
 		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -933,17 +1017,50 @@ func TestRFC8522RequiresHTTPS(t *testing.T) {
 	}()
 	respHTTP := doGet(t, plainClient, plainBase+"/.well-known/looking-glass/v1/routers")
 	defer respHTTP.Body.Close() //nolint:errcheck // test
-	if respHTTP.StatusCode != http.StatusBadRequest {
-		t.Fatalf("plaintext HTTP RFC 8522 status = %d, want 400", respHTTP.StatusCode)
+	if respHTTP.StatusCode != http.StatusOK {
+		t.Fatalf("plaintext HTTP RFC 8522 open status = %d, want 200", respHTTP.StatusCode)
 	}
 	var httpBody map[string]any
 	if err := json.NewDecoder(respHTTP.Body).Decode(&httpBody); err != nil {
 		t.Fatalf("decode plaintext body: %v", err)
 	}
-	assertJSendKeys(t, httpBody, jsendError)
-	if !strings.Contains(httpBody["message"].(string), "HTTPS") {
-		t.Fatalf("plaintext refusal %q does not mention HTTPS", httpBody["message"])
+	assertJSendKeys(t, httpBody, jsendSuccess)
+
+	// AC-31: loopback plaintext HTTP server in secret mode requires Bearer secret
+	// and answers 200 JSend success with it.
+	const secret = "loopback-rfc8522-secret"
+	secretBase, secretClient := startTokenTestServer(t, secret)
+	unauthReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, secretBase+"/.well-known/looking-glass/v1/routers", http.NoBody)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
 	}
+	respUnauth, err := secretClient.Do(unauthReq)
+	if err != nil {
+		t.Fatalf("GET secret unauth: %v", err)
+	}
+	defer respUnauth.Body.Close() //nolint:errcheck // test
+	if respUnauth.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("loopback secret RFC 8522 unauth status = %d, want 401", respUnauth.StatusCode)
+	}
+
+	authReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, secretBase+"/.well-known/looking-glass/v1/routers", http.NoBody)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	authReq.Header.Set("Authorization", "Bearer "+secret)
+	respAuth, err := secretClient.Do(authReq)
+	if err != nil {
+		t.Fatalf("GET secret auth: %v", err)
+	}
+	defer respAuth.Body.Close() //nolint:errcheck // test
+	if respAuth.StatusCode != http.StatusOK {
+		t.Fatalf("loopback secret RFC 8522 auth status = %d, want 200", respAuth.StatusCode)
+	}
+	var secretBody map[string]any
+	if err := json.NewDecoder(respAuth.Body).Decode(&secretBody); err != nil {
+		t.Fatalf("decode loopback secret body: %v", err)
+	}
+	assertJSendKeys(t, secretBody, jsendSuccess)
 }
 
 // TestRFC8522RateLimiting proves per-client-IP abuse mitigation on the RFC 8522 API.

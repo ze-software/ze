@@ -305,7 +305,7 @@ func ac21RunWritableDaemonFlows(ctx context.Context, dir string) error {
 		{verb: sessionEditorSend, text: "commit now"},
 		{verb: sessionEditorWait, text: dpDoorCommitBlocked},
 		{verb: sessionEditorSend, text: "discard all"},
-		{verb: sessionEditorWait, text: "discarded"},
+		{verb: sessionEditorWait, text: "server secure"},
 	}
 	if _, err := runEphemeralEditorPTY(ctx, env, dir, []string{"config", "edit", "hub.conf"}, editorSteps); err != nil {
 		return fmt.Errorf("commit verify / commit refusal: %w", err)
@@ -324,8 +324,8 @@ func ac21RunWritableDaemonFlows(ctx context.Context, dir string) error {
 	if uploadCode == 0 {
 		return fmt.Errorf("SSH config upload unexpectedly accepted unsafe LG plaintext:\n%s", uploadOut)
 	}
-	if !strings.Contains(uploadOut, badAddr) {
-		return fmt.Errorf("SSH config upload refusal missing %s:\n%s", badAddr, uploadOut)
+	if !strings.Contains(uploadOut, "configuration upload failed validation") {
+		return fmt.Errorf("SSH config upload refusal missing validation failure notice:\n%s", uploadOut)
 	}
 
 	// 3. Doctor must report an address-specific config-lg-invalid finding.

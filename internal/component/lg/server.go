@@ -8,17 +8,18 @@
 // Package lg provides the looking glass HTTP server for Ze.
 //
 // The looking glass exposes BGP session state and route information via
-// both an HTMX web UI and a birdwatcher-compatible REST API. It runs as
-// a separate HTTP server from the web UI, on its own port. It is read-only,
-// and open unless LGConfig.Token is set: a looking glass is an intentionally
-// public surface, so the bearer gate in auth.go is opt-in.
+// an HTMX web UI, a birdwatcher-compatible REST API, and the RFC 8522
+// Looking Glass Command Set API. It runs as a separate HTTP server from the
+// web UI, on its own port. It is read-only in every mode and enforces the
+// explicit authentication mode configured in LGConfig.AuthMode ("open",
+// "secret", or "user"), failing closed if AuthMode is empty or unrecognized.
 //
 // Each listener serves HTTPS or plain HTTP (ListenAddr.TLS), so one looking
-// glass serves both at once: what it publishes is public, and the operator
-// chooses per endpoint. When a listener serves HTTPS, the caller supplies the
-// PEM material: a self-signed certificate, or a chain from the PKI store.
-// UpdateTLSCertificate replaces it, and UpdateListenerTLS switches the protocol
-// of a bound listener, both on a running server and without rebinding.
+// glass serves both at once in open mode; in secret and user modes,
+// non-loopback listeners require TLS. When a listener serves HTTPS, the caller
+// supplies the PEM material: a self-signed certificate, or a chain from the PKI
+// store. UpdateTLSCertificate replaces it, and UpdateListenerTLS switches the
+// protocol of a bound listener, both on a running server and without rebinding.
 //
 // All BGP data is accessed via CommandDispatcher, preserving plugin
 // isolation. The LG never imports RIB or peer plugin packages directly.
@@ -28,6 +29,7 @@ package lg
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -46,7 +48,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/aaa/httpsession"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/errorfragment"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -76,7 +82,7 @@ const maxSSEClients = 100
 // CommandDispatcher sends a command to the engine and returns the typed
 // response. It is an alias for the unified plugin.CommandDispatcher every
 // surface shares; the looking glass renders the JSON string at its edge via
-// CommandDispatcher.JSON with a zero-value caller identity (public, read-only).
+// CommandDispatcher.JSON carrying the authenticated request's CallerIdentity.
 type CommandDispatcher = plugin.CommandDispatcher
 
 // LGConfig holds the configuration for creating an LG server.
@@ -102,13 +108,32 @@ type LGConfig struct {
 	Dispatch CommandDispatcher
 
 	// AuthMode is the effective looking-glass authentication mode ("open",
-	// "secret", or "user").
+	// "secret", or "user"). An empty or unrecognized value fails closed.
 	AuthMode string
 
 	// Secret is the shared secret gating every route in auth-mode secret. When
-	// set, every request must carry `Authorization: Bearer <Secret>`; see
-	// auth.go.
+	// set in secret mode, every request must carry `Authorization: Bearer <Secret>`;
+	// an empty secret in secret mode fails closed.
 	Secret string
+
+	// Authenticate validates a named user's credentials against the live AAA
+	// chain in auth-mode user. Nil fails closed.
+	Authenticate func(ctx context.Context, req aaa.AuthRequest) (aaa.AuthResult, error)
+
+	// LocalUsers returns the accepted local user credentials right now for
+	// session-cookie and SSE UserGeneration revocation in auth-mode user.
+	LocalUsers func() ([]aaa.UserCredential, error)
+
+	// Authorizer is the live authorization policy attached to shared-identity
+	// callers in open and secret modes.
+	Authorizer aaa.Authorizer
+
+	// AuditRecorder records authentication failures under audit.LookingGlass.
+	AuditRecorder audit.Recorder
+
+	// RateLimiter bounds refused logins per client IP in secret and user modes.
+	// If nil, NewLGServer constructs authlimit.NewDefault().
+	RateLimiter *authlimit.Limiter
 
 	// NextHopRanges names ranges of next-hop addresses, keyed by the range
 	// with its host bits cleared (zeconfig.ExtractLGNextHopRanges). The route
@@ -225,6 +250,22 @@ type LGServer struct {
 
 	// rfc8522Limiter bounds per-client-IP request rate on the RFC 8522 API.
 	rfc8522Limiter *rfc8522RateLimiter
+
+	// Authentication, session, rate-limiting, and audit fields (auth.go).
+	authMode      string
+	secretSet     bool
+	secretHash    [sha256.Size]byte
+	authenticate  func(ctx context.Context, req aaa.AuthRequest) (aaa.AuthResult, error)
+	localUsers    func() ([]aaa.UserCredential, error)
+	authorizer    aaa.Authorizer
+	auditRecorder audit.Recorder
+	rateLimiter   *authlimit.Limiter
+	sessions      *httpsession.Store
+	now           func() time.Time
+
+	// SSE push and auth re-verification intervals (defaults 5s and 250ms).
+	sseTickInterval      time.Duration
+	sseAuthCheckInterval time.Duration
 }
 
 // NewLGServer creates a new looking glass HTTP server from the given configuration.
@@ -286,18 +327,35 @@ func NewLGServer(cfg LGConfig) (*LGServer, error) {
 		}
 	}
 
+	rateLimiter := cfg.RateLimiter
+	if rateLimiter == nil {
+		rateLimiter = authlimit.NewDefault()
+	}
+
 	mux := http.NewServeMux()
 
 	s := &LGServer{
-		mux:            mux,
-		configured:     configured,
-		listeners:      make(map[string]*transportListener),
-		transport:      transport,
-		ready:          make(chan struct{}),
-		logger:         log,
-		dispatch:       cfg.Dispatch,
-		hostname:       hostname,
-		rfc8522Limiter: newRFC8522RateLimiter(cfg.RFC8522RateLimitPerMin),
+		mux:                  mux,
+		configured:           configured,
+		listeners:            make(map[string]*transportListener),
+		transport:            transport,
+		ready:                make(chan struct{}),
+		logger:               log,
+		dispatch:             cfg.Dispatch,
+		hostname:             hostname,
+		rfc8522Limiter:       newRFC8522RateLimiter(cfg.RFC8522RateLimitPerMin),
+		authMode:             cfg.AuthMode,
+		secretSet:            cfg.Secret != "",
+		secretHash:           sha256.Sum256([]byte(cfg.Secret)),
+		authenticate:         cfg.Authenticate,
+		localUsers:           cfg.LocalUsers,
+		authorizer:           cfg.Authorizer,
+		auditRecorder:        cfg.AuditRecorder,
+		rateLimiter:          rateLimiter,
+		sessions:             httpsession.NewStore(lgSessionCookieName, loginServiceLG, cfg.LocalUsers),
+		now:                  time.Now,
+		sseTickInterval:      5 * time.Second,
+		sseAuthCheckInterval: 250 * time.Millisecond,
 		server: &http.Server{
 			// Addr is informational; multi-listener serving uses Serve(ln).
 			Addr: configured[0].Addr,
@@ -315,16 +373,17 @@ func NewLGServer(cfg LGConfig) (*LGServer, error) {
 	// ahead of the mux so non-canonical paths answer JSend 400 instead of
 	// ServeMux's 307 text/html redirect (RFC 8522 Section 2.3).
 	//
-	// bearerAuth sits between the headers and the routed mux, so it gates every
-	// route -- including any registered later. With no token it returns its next
-	// handler unchanged (public looking glass).
+	// authMiddleware sits between the headers/errorfragment wrappers and the
+	// routed mux, so every route -- including any registered later -- enforces
+	// the configured auth-mode ("open", "secret", or "user") and binds the
+	// caller's plugin.CallerIdentity onto r.Context().
 	//
-	// errorfragment.Middleware wraps both, so the 17 http.Error sites in this
-	// package answer an htmx request with markup it can swap into the target
-	// rather than a bare status line. It is written ONCE here:
+	// errorfragment.Middleware wraps authMiddleware and the mux, so plain-text
+	// http.Error refusals answer an htmx request with markup it can swap into
+	// the target rather than a bare status line. It is written ONCE here:
 	// handler_golden_test.go captures through this same chain, so the daemon and
 	// the capture cannot disagree about it.
-	s.server.Handler = securityHeaders(errorfragment.Middleware(bearerAuth(cfg.Secret, s.routeRFC8522(mux))))
+	s.server.Handler = securityHeaders(errorfragment.Middleware(s.authMiddleware(s.routeRFC8522(mux))))
 
 	s.nextHopRanges.Store(ranges)
 
@@ -473,6 +532,11 @@ func (s *LGServer) registerRoutes() error {
 		return fmt.Errorf("embedded assets sub-fs: %w", err)
 	}
 	s.mux.Handle("GET /lg/assets/", http.StripPrefix("/lg/assets/", http.FileServer(http.FS(assetsDir))))
+
+	// Browser login/logout routes (active in auth-mode user).
+	s.mux.HandleFunc("GET /lg/login", s.handleUILoginPage)
+	s.mux.HandleFunc("POST /lg/login", s.handleUILoginPost)
+	s.mux.HandleFunc("POST /lg/logout", s.handleUILogout)
 
 	// API handlers (birdwatcher-compatible REST).
 	s.mux.HandleFunc("GET /api/looking-glass/status", s.handleAPIStatus)
@@ -820,35 +884,43 @@ func (s *LGServer) Shutdown(ctx context.Context) error {
 	return s.server.Shutdown(ctx)
 }
 
-// query dispatches a command to the engine and returns the JSON answer.
+// queryCtx dispatches a command with the caller's context and authenticated
+// plugin.CallerIdentity and returns the JSON answer.
 //
 // A failed dispatch returns its error and no answer. It used to come back as
 // the string {"error": ...}, which parsed, so every handler that branched only
 // on a nil parse read the failure as data and answered 200 over it
 // (plan/journal/zero-value-as-valid-answer.md, 2026-09-20). Callers MUST
-// handle the error; ask does that for every page and endpoint.
-func (s *LGServer) query(cmd string) (string, error) {
-	return s.queryCtx(context.Background(), cmd)
-}
-
-// queryCtx dispatches a command with the caller's context and returns the JSON answer.
+// handle the error; askCtx does that for every page and endpoint.
 func (s *LGServer) queryCtx(ctx context.Context, cmd string) (string, error) {
-	// The looking glass is public and read-only: dispatch with a zero-value
-	// caller identity (no username/remote-addr; the injected dispatcher supplies
-	// the fixed surface). Render the typed response to its JSON string here.
-	result, err := s.dispatch.JSON(ctx, plugin.CallerIdentity{}, cmd)
+	caller := callerFromContext(ctx)
+	result, err := s.dispatch.JSON(ctx, caller, cmd)
 	defer result.TransportComplete()
 	if err != nil {
-		s.logger.Warn("dispatch error", "command", cmd, "error", err)
+		if isPermissionDenied(err) {
+			s.logger.Debug("command denied by authorization profile", "command", cmd, "user", caller.Username)
+		} else {
+			s.logger.Warn("dispatch error", "command", cmd, "error", err)
+		}
 		return "", err
 	}
 	return result.Output, nil
 }
 
-// The three classes a public refusal names. The looking glass answers anybody
-// who can reach it, so a refusal names the command and one of these, and never
-// the dispatcher's own error: that text can carry a socket path or another
-// detail of the host. ask and query log the full reason for the operator.
+// isPermissionDenied reports whether err represents an RBAC authorization
+// refusal returned by plugin/server.
+func isPermissionDenied(err error) bool {
+	var denied interface{ PermissionDenied() bool }
+	if errors.As(err, &denied) {
+		return denied.PermissionDenied()
+	}
+	return false
+}
+
+// The failure classes a looking-glass refusal names. A refusal names the
+// command and one of these, and never the dispatcher's own error: that text
+// can carry a socket path or another detail of the host. askCtx and queryCtx
+// log the full reason for the operator.
 const (
 	// failureEngineError: the dispatch failed, or the engine answered with its
 	// error envelope.
@@ -858,19 +930,23 @@ const (
 	// failureUnreadableReply: the engine answered, and the answer is not a
 	// JSON object.
 	failureUnreadableReply = "unreadable reply"
+	// failurePermissionDenied: the caller's RBAC authorization profile denied
+	// the dispatched command.
+	failurePermissionDenied = "permission denied"
 )
 
 // engineFailure says why a command produced no answer, and which HTTP status
 // that failure owes (docs/architecture/api/birdwatcher-compat.md Section 3.1).
 type engineFailure struct {
-	// status is http.StatusBadGateway when the engine answered with an error,
-	// and http.StatusServiceUnavailable when it answered nothing parseable.
+	// status is http.StatusForbidden on RBAC denial, http.StatusGatewayTimeout
+	// on deadline expiry, http.StatusBadGateway when the engine answered with an
+	// error, and http.StatusServiceUnavailable when it answered nothing parseable.
 	status int
 	// command is the command that produced no answer.
 	command string
 	// class is one of the failure constants above, the only part of the
 	// reason a client is shown: engineRefusal words the why from it
-	// (failureWhy) and names the log that holds the rest.
+	// (failureWhy) and names the fix.
 	class string
 	// envelope is true when the engine answered done and the answer itself was
 	// an {"error": ...} object, which is how bgp-rib refuses a command it
@@ -881,29 +957,39 @@ type engineFailure struct {
 	refusal string
 	// timedOut is true when the caller context deadline expired during dispatch.
 	timedOut bool
+	// permissionDenied is true when the dispatcher refused the command due to
+	// caller RBAC authorization.
+	permissionDenied bool
 }
 
-// engineLogFix is the fix every engine failure names. ask and query log the
-// full reason at WARN under this server's logger, lgLogger, and the looking
-// glass shows none of it (the three classes above), so the operator reads it
-// in the daemon log.
-const engineLogFix = "ze show log recent level warn component lg.server"
+// engineLogFix is the fix every engine failure names. askCtx and queryCtx log
+// the full reason at WARN under this server's logger, lgLogger, and the looking
+// glass shows none of it (the classes above), so the operator reads it in the
+// daemon log.
+const (
+	engineLogFix   = "ze show log recent level warn component lg.server"
+	authzPolicyFix = "ze show system authorization"
+)
 
 // engineRefusal is the operator error a failed command answers, on every
 // surface: the plain-text pages, the JSON API, the banners and the peer
 // stream. Its first line is the command and the failure class, the text
 // docs/architecture/api/birdwatcher-compat.md Section 3.1 names; the second
 // says why there is no answer; the last is the command that shows the full
-// reason (engineLogFix).
+// reason or policy.
 //
 // failure MUST NOT be nil: a nil failure is an answer, and has no refusal.
 func engineRefusal(failure *engineFailure) *opererr.Error {
-	return opererr.New(failure.command+": "+failure.class, failureWhy(failure.class), engineLogFix)
+	fix := engineLogFix
+	if failure.permissionDenied {
+		fix = authzPolicyFix
+	}
+	return opererr.New(failure.command+": "+failure.class, failureWhy(failure.class), fix)
 }
 
 // failureWhy says, for a failure class, why the command has no answer to
-// show. ask is the only producer of an engineFailure, and it sets class to
-// one of the three constants, so another value is a Ze defect.
+// show. askCtx is the only producer of an engineFailure, and it sets class to
+// one of the constants above, so another value is a Ze defect.
 func failureWhy(class string) string {
 	switch class {
 	case failureEngineError:
@@ -912,6 +998,8 @@ func failureWhy(class string) string {
 		return "the engine sent no answer to this command, so there is nothing to show"
 	case failureUnreadableReply:
 		return "the engine's answer to this command is not a JSON object, so the looking glass cannot read it"
+	case failurePermissionDenied:
+		return "the authenticated account's authorization profile denies this command"
 	default:
 		panic("BUG: engineFailure built with an unknown class: " + class)
 	}
@@ -928,23 +1016,19 @@ func (f *engineFailure) message() string {
 	return engineRefusal(f).Error()
 }
 
-// ask dispatches one command and returns the answer it parsed, or the failure
-// that stands in place of one. Exactly one of the two is non-nil. Every
-// failure is logged here or in query, so a caller that drops one has not hidden
-// it from the operator.
-//
-// Four replies are not answers: a dispatch that failed, an empty reply, a
-// reply that is not a JSON object, and a reply that is the engine's error
-// envelope.
-func (s *LGServer) ask(command string) (map[string]any, *engineFailure) {
-	return s.askCtx(context.Background(), command)
-}
-
 // askCtx dispatches one command with ctx and returns the parsed JSON answer or
-// the failure that stands in place of one.
+// the failure that stands in place of one. Exactly one of the two is non-nil.
 func (s *LGServer) askCtx(ctx context.Context, command string) (map[string]any, *engineFailure) {
 	output, err := s.queryCtx(ctx, command)
 	if err != nil {
+		if isPermissionDenied(err) {
+			return nil, &engineFailure{
+				status:           http.StatusForbidden,
+				command:          command,
+				class:            failurePermissionDenied,
+				permissionDenied: true,
+			}
+		}
 		isTimeout := errors.Is(err, context.DeadlineExceeded)
 		if !isTimeout {
 			isTimeout = errors.Is(ctx.Err(), context.DeadlineExceeded)

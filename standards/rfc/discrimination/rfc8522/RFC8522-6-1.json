@@ -2,23 +2,23 @@
   {
     "rid": "RFC8522-6-1",
     "polarity": "positive",
-    "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RequiresHTTPS",
-    "unit-sha": "d3827a53875fdd31",
-    "claim-sha": "4f3c0cdecb535d14",
+    "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522ServesHTTPSAndConfiguredPlaintext",
+    "unit-sha": "ff39752351bd7e87",
+    "claim-sha": "052ebe1049479b2c",
     "route": "revert",
-    "producer": "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522",
-    "producer-sha": "2e5055159e302c51",
-    "break": "body of LGServer.handleRFC8522 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer": "internal/component/config/lg_transport.go::PlanLGEndpoints",
+    "producer-sha": "e09b520fba943a8c",
+    "break": "body of PlanLGEndpoints replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8522-6-1",
     "polarity": "negative",
-    "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RequiresHTTPS",
-    "unit-sha": "d3827a53875fdd31",
-    "claim-sha": "e8ce40faf25c1bc1",
+    "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522ServesHTTPSAndConfiguredPlaintext",
+    "unit-sha": "ff39752351bd7e87",
+    "claim-sha": "55926f4e8f850a6c",
     "route": "revert",
-    "producer": "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522",
-    "producer-sha": "2e5055159e302c51",
-    "break": "body of LGServer.handleRFC8522 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer": "internal/component/lg/server.go::transportListener.Accept",
+    "producer-sha": "ab01f62cdc767fbd",
+    "break": "body of transportListener.Accept replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

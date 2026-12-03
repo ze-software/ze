@@ -66,6 +66,7 @@ var errNoNameInAnswer = errors.New("the answer carries no name")
 type asNames struct {
 	dispatch CommandDispatcher
 	logger   *slog.Logger
+	caller   plugin.CallerIdentity
 	ctx      context.Context
 	cancel   context.CancelFunc
 
@@ -84,12 +85,17 @@ type asNames struct {
 	firstErr    error
 }
 
-// asNames starts the name lookups of one page part. The caller MUST call done.
-func (s *LGServer) asNames() *asNames {
-	ctx, cancel := context.WithTimeout(context.Background(), asNameBudget)
+// asNames starts the name lookups of one page part under parentCtx and its
+// authenticated caller identity. The caller MUST call done.
+func (s *LGServer) asNames(parentCtx context.Context) *asNames {
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parentCtx, asNameBudget)
 	return &asNames{
 		dispatch: s.dispatch,
 		logger:   s.logger,
+		caller:   callerFromContext(parentCtx),
 		ctx:      ctx,
 		cancel:   cancel,
 		known:    make(map[uint32]string),
@@ -133,9 +139,15 @@ func (n *asNames) ask(number uint32) string {
 	}
 
 	command := asNameCommand + asn.Text(number, asn.NotationPlain)
-	result, err := n.dispatch.JSON(n.ctx, plugin.CallerIdentity{}, command)
+	result, err := n.dispatch.JSON(n.ctx, n.caller, command)
 	defer result.TransportComplete()
 	if err != nil {
+		if isPermissionDenied(err) {
+			// Optional AS-name decoration degrades gracefully to bare ASNs when
+			// the caller's RBAC profile denies `resolve cymru asn-name`, without
+			// failing the page or raising a DNS resolver warning.
+			return ""
+		}
 		n.fail(number, err)
 		return ""
 	}

@@ -46,14 +46,8 @@ const (
 	lgTransportLeafCN = "ze looking glass transport leaf"
 
 	// lgTransportRFC8522Path is an RFC 8522 function every looking glass serves
-	// over TLS with 200: the command list reads no RIB and dispatches nothing.
-	// The bare /.well-known/looking-glass/ prefix answers 400 over TLS too, as
-	// an unknown path, so only a path TLS accepts can tell the refusal apart.
+	// with 200: the command list reads no RIB and dispatches nothing.
 	lgTransportRFC8522Path = "/.well-known/looking-glass/v1/cmd"
-
-	// lgTransportRFC8522Refusal is the message handleRFC8522 refuses a
-	// connection that is not TLS with.
-	lgTransportRFC8522Refusal = "HTTPS is required for the RFC 8522 Looking Glass API"
 
 	// lgTransportDowngradeWarning starts the line buildLGService prints for an
 	// entry that serves HTTP only for want of a certificate. An entry that says
@@ -288,9 +282,9 @@ func assertLGTransports(ctx context.Context, chain *lgPKIChain, entries []lgTran
 	return nil
 }
 
-// assertLGRFC8522 checks the RFC 8522 API answers each entry by the connection
-// it arrived on: refused with 400 and the HTTPS-required message on an HTTP
-// entry, served with 200 on an HTTPS one of the same looking glass.
+// assertLGRFC8522 checks the RFC 8522 API answers 200 with a JSend success
+// envelope on every entry in open mode, whether that entry serves HTTPS or
+// operator-selected plain HTTP (tls false).
 func assertLGRFC8522(ctx context.Context, chain *lgPKIChain, entries []lgTransportEntry, phase string) error {
 	for _, entry := range entries {
 		if entry.servesTLS() {
@@ -301,6 +295,9 @@ func assertLGRFC8522(ctx context.Context, chain *lgPKIChain, entries []lgTranspo
 			if status != http.StatusOK {
 				return fmt.Errorf("%s: server %s answered %s over TLS with %d, want 200:\n%s", phase, entry.name, lgTransportRFC8522Path, status, body)
 			}
+			if !strings.Contains(body, `"status":"success"`) {
+				return fmt.Errorf("%s: server %s answered %s over TLS without JSend success:\n%s", phase, entry.name, lgTransportRFC8522Path, body)
+			}
 			lgPKIOK(phase+", the RFC 8522 API answers 200 on HTTPS server "+entry.name, "")
 			continue
 		}
@@ -308,13 +305,13 @@ func assertLGRFC8522(ctx context.Context, chain *lgPKIChain, entries []lgTranspo
 		if err != nil {
 			return fmt.Errorf("%s: server %s, %s over plain HTTP: %w", phase, entry.name, lgTransportRFC8522Path, err)
 		}
-		if status != http.StatusBadRequest {
-			return fmt.Errorf("%s: server %s answered %s over plain HTTP with %d, want 400:\n%s", phase, entry.name, lgTransportRFC8522Path, status, body)
+		if status != http.StatusOK {
+			return fmt.Errorf("%s: server %s answered %s over plain HTTP with %d, want 200:\n%s", phase, entry.name, lgTransportRFC8522Path, status, body)
 		}
-		if !strings.Contains(body, lgTransportRFC8522Refusal) {
-			return fmt.Errorf("%s: server %s refused %s with 400 but without %q:\n%s", phase, entry.name, lgTransportRFC8522Path, lgTransportRFC8522Refusal, body)
+		if !strings.Contains(body, `"status":"success"`) {
+			return fmt.Errorf("%s: server %s answered %s over plain HTTP without JSend success:\n%s", phase, entry.name, lgTransportRFC8522Path, body)
 		}
-		lgPKIOK(phase+", the RFC 8522 API answers 400, HTTPS required, on HTTP server "+entry.name, "")
+		lgPKIOK(phase+", the RFC 8522 API answers 200 on HTTP server "+entry.name, "")
 	}
 	return nil
 }
@@ -381,7 +378,7 @@ func startLGTransportDaemon(ctx context.Context, path, config string, public, se
 // two server entries, public with `tls false` and secure with the leaf unset.
 // Check public serves plain HTTP and refuses a TLS handshake, secure serves
 // HTTPS and gives a plain GET no answer, both at once, and the RFC 8522 API
-// answers 400 on public and 200 on secure. Then reload twice, each time
+// answers 200 with JSend success on both public and secure. Then reload twice, each time
 // flipping one entry's leaf on an unchanged address: public to `tls true`,
 // then secure to `tls false`. After each, the flipped entry serves its new
 // protocol, the other keeps its own, and no listener banner was added. The

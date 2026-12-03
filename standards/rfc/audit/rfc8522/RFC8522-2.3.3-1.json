@@ -1,13 +1,13 @@
 {
-  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts exact status \"error\", strict JSend error keys, and meaningful cause-specific message text across client error (400 naming host), unauthorized (401 via LGConfig.Secret naming unauthorized), marshal failure (500 non-empty), router dispatch error (502 naming redacted engine error without leaking raw backend error), and timeout (504 naming timed out). Negative: success and operational-fail responses assert status \"success\" or \"fail\", never \"error\".",
+  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts exact status \"error\", strict JSend error keys, and cause-specific meaningful message text across client error (400 naming host), unauthorized (401 under AuthMode secret naming unauthorized), marshal failure (500 non-empty), router dispatch error (502 naming redacted engine error without leaking raw backend error), and timeout (504 naming timed out). Negative: success and operational-fail responses assert status \"success\" or \"fail\", never \"error\".",
   "requirement_sha": "d5b52909230dd933",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0e5e3c9d01875069",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "0e5e3c9d01875069"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "bb403d4ad4cc6472",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "bb403d4ad4cc6472"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "3807d199a2d3113e",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "3807d199a2d3113e"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "b0452396c9d80a94",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "b0452396c9d80a94"
   },
   "verdict": "enforced"
 }

@@ -1,11 +1,26 @@
 package lg
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/audit"
+	"github.com/ze-software/ze/internal/core/authlimit"
+	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/report"
 )
 
 // startTokenTestServer starts a looking glass gated by the given bearer token
@@ -13,10 +28,16 @@ import (
 func startTokenTestServer(t *testing.T, token string) (string, *http.Client) {
 	t.Helper()
 
+	mode := "open"
+	if token != "" {
+		mode = "secret"
+	}
 	srv, err := NewLGServer(LGConfig{
 		ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
 		Dispatch:    mockDispatch(),
+		AuthMode:    mode,
 		Secret:      token,
+		RateLimiter: authlimit.New(100, time.Minute, authlimit.MaxTrackedClients),
 	})
 	if err != nil {
 		t.Fatalf("NewLGServer: %v", err)
@@ -132,5 +153,645 @@ func TestLGWithoutTokenStaysOpen(t *testing.T) {
 		if got := getWithAuth(t, client, base+p, ""); got == http.StatusUnauthorized {
 			t.Fatalf("%s must stay open when no token is configured", p)
 		}
+	}
+}
+
+// testAuditRecorder collects audit entries for unit tests.
+type testAuditRecorder struct {
+	mu      sync.Mutex
+	entries []audit.Entry
+}
+
+func (r *testAuditRecorder) Record(entry audit.Entry) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.entries = append(r.entries, entry)
+	return nil
+}
+
+func (r *testAuditRecorder) Entries() []audit.Entry {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]audit.Entry(nil), r.entries...)
+}
+
+// testPermissionDeniedErr satisfies plugin/server's interface{ PermissionDenied() bool }.
+type testPermissionDeniedErr struct {
+	msg string
+}
+
+func (e testPermissionDeniedErr) Error() string          { return e.msg }
+func (e testPermissionDeniedErr) PermissionDenied() bool { return true }
+
+// testAuthorizer records authorization checks and identifies which instance was passed.
+type testAuthorizer struct {
+	id    string
+	allow func(command string) bool
+}
+
+func (a *testAuthorizer) Authorize(_, _, command string, _ bool) bool {
+	if a.allow == nil {
+		return true
+	}
+	return a.allow(command)
+}
+
+// testCounterVec captures labeled increments for metrics.Registry tests.
+type testCounterVec struct {
+	mu     sync.Mutex
+	counts map[string]float64
+}
+
+type testCounter struct {
+	vec   *testCounterVec
+	label string
+}
+
+func (c testCounter) Inc() {
+	c.vec.mu.Lock()
+	defer c.vec.mu.Unlock()
+	c.vec.counts[c.label]++
+}
+
+func (c testCounter) Add(v float64) {
+	c.vec.mu.Lock()
+	defer c.vec.mu.Unlock()
+	c.vec.counts[c.label] += v
+}
+
+func (v *testCounterVec) With(labels ...string) metrics.Counter {
+	return testCounter{vec: v, label: strings.Join(labels, ",")}
+}
+
+func (v *testCounterVec) Delete(labels ...string) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	key := strings.Join(labels, ",")
+	_, ok := v.counts[key]
+	delete(v.counts, key)
+	return ok
+}
+
+func (v *testCounterVec) Value(label string) float64 {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.counts[label]
+}
+
+type testMetricsRegistry struct {
+	mu          sync.Mutex
+	counterVecs map[string]*testCounterVec
+}
+
+func newTestMetricsRegistry() *testMetricsRegistry {
+	return &testMetricsRegistry{counterVecs: make(map[string]*testCounterVec)}
+}
+
+func (r *testMetricsRegistry) Counter(_, _ string) metrics.Counter {
+	return testCounter{vec: &testCounterVec{counts: make(map[string]float64)}}
+}
+
+func (r *testMetricsRegistry) CounterVec(name, _ string, _ []string) metrics.CounterVec {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	v := &testCounterVec{counts: make(map[string]float64)}
+	r.counterVecs[name] = v
+	return v
+}
+
+func (r *testMetricsRegistry) Gauge(_, _ string) metrics.Gauge { return nil }
+func (r *testMetricsRegistry) GaugeVec(_, _ string, _ []string) metrics.GaugeVec {
+	return nil
+}
+func (r *testMetricsRegistry) Histogram(_, _ string, _ []float64) metrics.Histogram { return nil }
+func (r *testMetricsRegistry) HistogramVec(_, _ string, _ []float64, _ []string) metrics.HistogramVec {
+	return nil
+}
+
+func bindTestLGMetrics(t *testing.T) *testMetricsRegistry {
+	t.Helper()
+	prev := lgMetricsPtr.Load()
+	reg := newTestMetricsRegistry()
+	bindLGMetrics(reg)
+	t.Cleanup(func() { lgMetricsPtr.Store(prev) })
+	return reg
+}
+
+func basicAuthHeader(user, pass string) string {
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+pass))
+}
+
+func TestLGAuthModesOpenSecretAndUser(t *testing.T) {
+	// VALIDATES: AC-14, AC-15, AC-16, AC-22 -- empty/unrecognized auth-mode and
+	// empty secret fail closed; open and secret modes stamp ReservedSharedAPIUsername
+	// with ReadOnly=true and audit.LookingGlass; user mode with nil Authenticate
+	// fails closed; refused secret attempts audit under audit.LookingGlass and
+	// increment ze_lg_login_refused_total{reason="credential"}.
+	// PREVENTS: a missing/typo auth-mode silently opening the looking glass or
+	// dispatching zero-value CallerIdentity{}.
+	reg := bindTestLGMetrics(t)
+
+	for _, badMode := range []string{"", "bogus", "token", "bearer"} {
+		t.Run("fail_closed_mode_"+badMode, func(t *testing.T) {
+			dispatched := false
+			srv, err := NewLGServer(LGConfig{
+				ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
+				AuthMode:    badMode,
+				Dispatch: func(_ context.Context, _ plugin.CallerIdentity, _ string) (*plugin.Response, error) {
+					dispatched = true
+					return mockDispatch()(context.Background(), plugin.CallerIdentity{}, cmdBGPOverview)
+				},
+			})
+			if err != nil {
+				t.Fatalf("NewLGServer: %v", err)
+			}
+			for _, path := range []string{"/lg/peers", "/api/looking-glass/protocols/bgp", "/.well-known/looking-glass/v1/routers"} {
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody)
+				srv.server.Handler.ServeHTTP(rec, req)
+				if rec.Code != http.StatusUnauthorized {
+					t.Fatalf("mode %q path %s: status = %d, want 401", badMode, path, rec.Code)
+				}
+				if rec.Header().Get("WWW-Authenticate") == "" {
+					t.Fatalf("mode %q path %s: missing WWW-Authenticate on 401", badMode, path)
+				}
+			}
+			if dispatched {
+				t.Fatalf("mode %q invoked dispatcher despite failing closed", badMode)
+			}
+		})
+	}
+
+	t.Run("open_mode_stamps_shared_identity", func(t *testing.T) {
+		sharedAuthz := &testAuthorizer{id: "shared"}
+		var gotCaller plugin.CallerIdentity
+		srv, err := NewLGServer(LGConfig{
+			ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
+			AuthMode:    "open",
+			Authorizer:  sharedAuthz,
+			Dispatch: func(ctx context.Context, caller plugin.CallerIdentity, cmd string) (*plugin.Response, error) {
+				gotCaller = caller
+				return mockDispatch()(ctx, caller, cmd)
+			},
+		})
+		if err != nil {
+			t.Fatalf("NewLGServer: %v", err)
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/looking-glass/protocols/bgp?user=spoof", http.NoBody)
+		req.RemoteAddr = "198.51.100.5:4242"
+		srv.server.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("open mode status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		if gotCaller.Username != aaa.ReservedSharedAPIUsername {
+			t.Errorf("caller username = %q, want %q", gotCaller.Username, aaa.ReservedSharedAPIUsername)
+		}
+		if !gotCaller.ReadOnly {
+			t.Error("caller ReadOnly = false, want true")
+		}
+		if gotCaller.Surface != audit.LookingGlass {
+			t.Errorf("caller Surface = %q, want %q", gotCaller.Surface, audit.LookingGlass)
+		}
+		if gotCaller.RemoteAddr != "198.51.100.5:4242" {
+			t.Errorf("caller RemoteAddr = %q, want 198.51.100.5:4242", gotCaller.RemoteAddr)
+		}
+		if gotCaller.Authorizer != sharedAuthz {
+			t.Error("caller Authorizer was not propagated from LGConfig.Authorizer")
+		}
+	})
+
+	t.Run("secret_mode_empty_secret_fails_closed", func(t *testing.T) {
+		srv, err := NewLGServer(LGConfig{
+			ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
+			AuthMode:    "secret",
+			Secret:      "",
+			Dispatch:    mockDispatch(),
+		})
+		if err != nil {
+			t.Fatalf("NewLGServer: %v", err)
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/looking-glass/protocols/bgp", http.NoBody)
+		req.Header.Set("Authorization", "Bearer ")
+		srv.server.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("empty secret status = %d, want 401", rec.Code)
+		}
+	})
+
+	t.Run("secret_mode_validates_audits_and_counts", func(t *testing.T) {
+		recAudit := &testAuditRecorder{}
+		var gotCaller plugin.CallerIdentity
+		srv, err := NewLGServer(LGConfig{
+			ListenAddrs:   []ListenAddr{{Addr: "127.0.0.1:0"}},
+			AuthMode:      "secret",
+			Secret:        "top-secret-value",
+			AuditRecorder: recAudit,
+			Dispatch: func(ctx context.Context, caller plugin.CallerIdentity, cmd string) (*plugin.Response, error) {
+				gotCaller = caller
+				return mockDispatch()(ctx, caller, cmd)
+			},
+		})
+		if err != nil {
+			t.Fatalf("NewLGServer: %v", err)
+		}
+		beforeCred := reg.counterVecs["ze_lg_login_refused_total"].Value(lgRefusedReasonCredential)
+
+		badRec := httptest.NewRecorder()
+		badReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/looking-glass/protocols/bgp", http.NoBody)
+		badReq.RemoteAddr = "203.0.113.9:1111"
+		badReq.Header.Set("Authorization", "Bearer wrong")
+		srv.server.Handler.ServeHTTP(badRec, badReq)
+		if badRec.Code != http.StatusUnauthorized {
+			t.Fatalf("wrong secret status = %d, want 401", badRec.Code)
+		}
+		if got := badRec.Header().Get("WWW-Authenticate"); got != lgBearerChallenge {
+			t.Fatalf("WWW-Authenticate = %q, want %q", got, lgBearerChallenge)
+		}
+		if after := reg.counterVecs["ze_lg_login_refused_total"].Value(lgRefusedReasonCredential); after != beforeCred+1 {
+			t.Fatalf("credential refusal counter = %v, want %v", after, beforeCred+1)
+		}
+		entries := recAudit.Entries()
+		if len(entries) != 1 || entries[0].Surface != audit.LookingGlass || entries[0].Action != audit.ActionAuthFail {
+			t.Fatalf("unexpected audit entries: %+v", entries)
+		}
+
+		okRec := httptest.NewRecorder()
+		okReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/looking-glass/protocols/bgp", http.NoBody)
+		okReq.RemoteAddr = "203.0.113.9:2222"
+		okReq.Header.Set("Authorization", "bearer top-secret-value")
+		srv.server.Handler.ServeHTTP(okRec, okReq)
+		if okRec.Code != http.StatusOK {
+			t.Fatalf("valid secret status = %d, want 200", okRec.Code)
+		}
+		if gotCaller.Username != aaa.ReservedSharedAPIUsername || !gotCaller.ReadOnly || gotCaller.Surface != audit.LookingGlass {
+			t.Fatalf("unexpected secret-mode caller: %+v", gotCaller)
+		}
+	})
+
+	t.Run("user_mode_nil_authenticate_fails_closed", func(t *testing.T) {
+		srv, err := NewLGServer(LGConfig{
+			ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
+			AuthMode:    "user",
+			Dispatch:    mockDispatch(),
+		})
+		if err != nil {
+			t.Fatalf("NewLGServer: %v", err)
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/looking-glass/protocols/bgp", http.NoBody)
+		req.Header.Set("Authorization", basicAuthHeader("alice", "pw"))
+		srv.server.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("nil Authenticate Basic status = %d, want 401", rec.Code)
+		}
+	})
+}
+
+func TestLGUserQueryRBACAndASNameDegradation(t *testing.T) {
+	// VALIDATES: AC-19 (D-4) -- per-command RBAC enforcement across HTML/HTMX,
+	// Birdwatcher JSON, RFC 8522 JSend, and SSE; authenticated caller identity,
+	// login authorizer, remote address, and cancellable request context reach the
+	// dispatcher; denied resolve cymru asn-name degrades gracefully to bare ASNs
+	// with zero DNS warnings.
+	// PREVENTS: LG dispatching zero-value CallerIdentity{}, mapping RBAC denial
+	// to HTTP 502 or HTTP 200 with empty tables, or failing a page when only
+	// optional AS-name decoration is denied.
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+
+	var logBuf bytes.Buffer
+	restrictedAuthz := &testAuthorizer{
+		id: "bgp-summary-only",
+		allow: func(cmd string) bool {
+			return cmd == cmdBGPOverview
+		},
+	}
+	noBGPAuthz := &testAuthorizer{
+		id:    "deny-all",
+		allow: func(string) bool { return false },
+	}
+
+	var mu sync.Mutex
+	var lastCaller plugin.CallerIdentity
+	var lastCtxCancelled bool
+
+	baseDispatch := rfc8522MockDispatch(nil)
+	dispatch := func(ctx context.Context, caller plugin.CallerIdentity, cmd string) (*plugin.Response, error) {
+		mu.Lock()
+		lastCaller = caller
+		lastCtxCancelled = ctx.Err() != nil
+		mu.Unlock()
+		if caller.Authorizer != nil && !caller.Authorizer.Authorize(caller.Username, caller.RemoteAddr, cmd, caller.ReadOnly) {
+			return nil, testPermissionDeniedErr{msg: cmd + ": permission denied"}
+		}
+		if strings.HasPrefix(cmd, asNameCommand) {
+			return plugin.NewResponse(plugin.StatusDone, plugin.Map{"name": "Should Not Appear"}), nil
+		}
+		return baseDispatch(ctx, caller, cmd)
+	}
+
+	srv, err := NewLGServer(LGConfig{
+		ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
+		AuthMode:    "user",
+		Hostname:    "rbac-lg.example.net",
+		Logger:      slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn})),
+		Dispatch:    dispatch,
+		Authenticate: func(_ context.Context, req aaa.AuthRequest) (aaa.AuthResult, error) {
+			switch req.Username {
+			case "summaryonly":
+				if req.Password == "pass" {
+					return aaa.AuthResult{Authenticated: true, Source: aaa.SourceLocal, UserGeneration: 1, Authorizer: restrictedAuthz}, nil
+				}
+			case "locked":
+				if req.Password == "pass" {
+					return aaa.AuthResult{Authenticated: true, Source: aaa.SourceLocal, UserGeneration: 2, Authorizer: noBGPAuthz}, nil
+				}
+			}
+			return aaa.AuthResult{}, aaa.ErrAuthRejected
+		},
+		LocalUsers: func() ([]aaa.UserCredential, error) {
+			return []aaa.UserCredential{
+				{Name: "summaryonly", UserGeneration: 1},
+				{Name: "locked", UserGeneration: 2},
+			}, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewLGServer: %v", err)
+	}
+
+	// 1. summaryonly can view /lg/peers (show bgp allowed); resolve cymru asn-name
+	// is denied and degrades to bare ASNs without failing the page or warning.
+	recPeers := httptest.NewRecorder()
+	reqPeers := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/lg/peers?as=spoof", http.NoBody)
+	reqPeers.RemoteAddr = "198.51.100.77:5555"
+	reqPeers.Header.Set("Authorization", basicAuthHeader("summaryonly", "pass"))
+	srv.server.Handler.ServeHTTP(recPeers, reqPeers)
+	if recPeers.Code != http.StatusOK {
+		t.Fatalf("summaryonly GET /lg/peers status = %d, want 200; body=%s", recPeers.Code, recPeers.Body.String())
+	}
+	if strings.Contains(recPeers.Body.String(), "Should Not Appear") {
+		t.Fatalf("denied resolve cymru asn-name leaked org name into /lg/peers")
+	}
+	if !strings.Contains(recPeers.Body.String(), "65001") {
+		t.Fatalf("/lg/peers missing bare ASN 65001 after AS-name denial")
+	}
+	if _, warned := asNameWarning(); warned {
+		t.Fatalf("denied resolve cymru asn-name raised DNS resolver warning: %+v", report.Warnings())
+	}
+	if strings.Contains(logBuf.String(), asNameDoctorCode) {
+		t.Fatalf("denied resolve cymru asn-name logged WARN: %s", logBuf.String())
+	}
+	mu.Lock()
+	if lastCaller.Username != "summaryonly" || lastCaller.RemoteAddr != "198.51.100.77:5555" || lastCaller.Authorizer != restrictedAuthz || lastCtxCancelled {
+		t.Fatalf("unexpected caller at dispatcher: %+v (cancelled=%v)", lastCaller, lastCtxCancelled)
+	}
+	mu.Unlock()
+
+	// 2. summaryonly is denied RIB/ping routes with HTTP 403 across JSON, JSend, HTML, and HTMX.
+	// Birdwatcher JSON:
+	recBW := httptest.NewRecorder()
+	reqBW := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/looking-glass/routes/peer/10.0.0.1", http.NoBody)
+	reqBW.Header.Set("Authorization", basicAuthHeader("summaryonly", "pass"))
+	srv.server.Handler.ServeHTTP(recBW, reqBW)
+	if recBW.Code != http.StatusForbidden {
+		t.Fatalf("denied Birdwatcher routes status = %d, want 403; body=%s", recBW.Code, recBW.Body.String())
+	}
+	var bwBody map[string]any
+	if err := json.Unmarshal(recBW.Body.Bytes(), &bwBody); err != nil {
+		t.Fatalf("denied Birdwatcher body not JSON: %v (%s)", err, recBW.Body.String())
+	}
+	if !strings.Contains(strings.ToLower(getStr(bwBody, "error")), "permission denied") {
+		t.Fatalf("denied Birdwatcher error = %q, want permission denied", getStr(bwBody, "error"))
+	}
+
+	// RFC 8522 JSend:
+	recRFC := httptest.NewRecorder()
+	reqRFC := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1", http.NoBody)
+	reqRFC.Header.Set("Authorization", basicAuthHeader("summaryonly", "pass"))
+	srv.server.Handler.ServeHTTP(recRFC, reqRFC)
+	if recRFC.Code != http.StatusForbidden {
+		t.Fatalf("denied RFC 8522 ping status = %d, want 403; body=%s", recRFC.Code, recRFC.Body.String())
+	}
+	rfcBody := decodeJSend(t, recRFC)
+	assertJSendKeys(t, rfcBody, jsendError)
+	if !strings.Contains(strings.ToLower(getStr(rfcBody, "message")), "permission denied") {
+		t.Fatalf("denied RFC 8522 message = %q, want permission denied", getStr(rfcBody, "message"))
+	}
+
+	// HTML & HTMX routes return 403 (never 200 with empty tables).
+	htmlDenied := []struct {
+		method string
+		target string
+		form   string
+		user   string
+		htmx   bool
+	}{
+		{http.MethodGet, "/lg/peers", "", "locked", false},
+		{http.MethodGet, "/lg/peers", "", "locked", true},
+		{http.MethodPost, "/lg/search", "prefix=10.0.0.0/24", "summaryonly", false},
+		{http.MethodGet, "/lg/peer/10.0.0.1", "", "summaryonly", false},
+		{http.MethodGet, "/lg/peer/10.0.0.1/download", "", "summaryonly", false},
+		{http.MethodGet, "/lg/route/detail?prefix=10.0.0.0/24&peer=10.0.0.1", "", "summaryonly", true},
+		{http.MethodGet, "/lg/graph?prefix=10.0.0.0/24", "", "summaryonly", false},
+	}
+	for _, tc := range htmlDenied {
+		var bodyReader io.Reader = http.NoBody
+		if tc.form != "" {
+			bodyReader = strings.NewReader(tc.form)
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.target, bodyReader)
+		if tc.form != "" {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		if tc.htmx {
+			req.Header.Set("HX-Request", "true")
+		}
+		req.Header.Set("Authorization", basicAuthHeader(tc.user, "pass"))
+		srv.server.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s %s (user=%s htmx=%v) status = %d, want 403; body=%s", tc.method, tc.target, tc.user, tc.htmx, rec.Code, rec.Body.String())
+		}
+		if tc.htmx && !strings.Contains(rec.Body.String(), `class="error-fragment"`) {
+			t.Fatalf("HTMX 403 on %s missing error-fragment: %s", tc.target, rec.Body.String())
+		}
+	}
+
+	// 3. SSE peerStreamBody emits an error row on RBAC denial.
+	deniedCtx := withLGCallerContext(t.Context(), lgCallerContext{
+		identity: plugin.CallerIdentity{
+			Username:   "locked",
+			RemoteAddr: "198.51.100.77:5555",
+			Surface:    audit.LookingGlass,
+			ReadOnly:   true,
+			Authorizer: noBGPAuthz,
+		},
+	})
+	sseHTML, err := srv.peerStreamBody(deniedCtx)
+	if err != nil {
+		t.Fatalf("peerStreamBody: %v", err)
+	}
+	if !strings.Contains(sseHTML, `class="stream-error"`) || !strings.Contains(strings.ToLower(sseHTML), "permission denied") {
+		t.Fatalf("SSE denial row = %q, want stream-error naming permission denied", sseHTML)
+	}
+
+	// 4. Context cancellation reaches the dispatcher.
+	cancelCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	recCancel := httptest.NewRecorder()
+	reqCancel := httptest.NewRequestWithContext(cancelCtx, http.MethodGet, "/api/looking-glass/protocols/bgp", http.NoBody)
+	reqCancel.Header.Set("Authorization", basicAuthHeader("summaryonly", "pass"))
+	srv.server.Handler.ServeHTTP(recCancel, reqCancel)
+	mu.Lock()
+	sawCancelled := lastCtxCancelled
+	mu.Unlock()
+	if !sawCancelled {
+		t.Fatal("cancelled request context did not reach dispatcher")
+	}
+}
+
+func TestLGEventsStreamEndsOnUserRemoval(t *testing.T) {
+	// VALIDATES: AC-18 -- /lg/events SSE stream ends promptly without delivering
+	// post-reload events when a local user is removed, has its UserGeneration
+	// changed, or loses "looking-glass" from its login-service set; editing an
+	// unrelated user keeps the stream alive; remote AAA users are never checked
+	// against LocalUsers unless their LoginSet excludes "looking-glass".
+	// PREVENTS: a removed/edited local user continuing to receive live BGP state
+	// over an open SSE stream after reload.
+	aaa.SetAcceptedLoginSets(map[string][]string{
+		"lg-set": {loginServiceLG},
+	})
+	t.Cleanup(func() { aaa.SetAcceptedLoginSets(nil) })
+
+	var usersMu sync.RWMutex
+	liveUsers := []aaa.UserCredential{
+		{Name: "alice", UserGeneration: 10, LoginSet: "lg-set"},
+		{Name: "bob", UserGeneration: 20},
+	}
+	getUsers := func() ([]aaa.UserCredential, error) {
+		usersMu.RLock()
+		defer usersMu.RUnlock()
+		return append([]aaa.UserCredential(nil), liveUsers...), nil
+	}
+
+	srv, err := NewLGServer(LGConfig{
+		ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
+		AuthMode:    "user",
+		Dispatch:    mockDispatch(),
+		LocalUsers:  getUsers,
+		RateLimiter: authlimit.NewDefault(),
+		Authenticate: func(_ context.Context, req aaa.AuthRequest) (aaa.AuthResult, error) {
+			if req.Username == "alice" && req.Password == "pass" {
+				return aaa.AuthResult{Authenticated: true, Source: aaa.SourceLocal, UserGeneration: 10, LoginSet: "lg-set"}, nil
+			}
+			if req.Username == "remoteop" && req.Password == "pass" {
+				return aaa.AuthResult{Authenticated: true, Source: "radius", LoginSet: "lg-set"}, nil
+			}
+			return aaa.AuthResult{}, aaa.ErrAuthRejected
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewLGServer: %v", err)
+	}
+	srv.sseTickInterval = 30 * time.Millisecond
+	srv.sseAuthCheckInterval = 15 * time.Millisecond
+
+	// Log alice in to obtain a ze-lg-session cookie.
+	form := url.Values{"username": {"alice"}, "password": {"pass"}}
+	loginRec := httptest.NewRecorder()
+	loginReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/lg/login", strings.NewReader(form.Encode()))
+	loginReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	srv.server.Handler.ServeHTTP(loginRec, loginReq)
+	var cookieVal string
+	for _, c := range loginRec.Result().Cookies() {
+		if c.Name == lgSessionCookieName {
+			cookieVal = c.Value
+		}
+	}
+	if cookieVal == "" {
+		t.Fatal("expected ze-lg-session cookie from POST /lg/login")
+	}
+
+	// Open /lg/events SSE stream for alice in a goroutine.
+	streamCtx, streamCancel := context.WithCancel(t.Context())
+	defer streamCancel()
+	sseRec := httptest.NewRecorder()
+	sseReq := httptest.NewRequestWithContext(streamCtx, http.MethodGet, "/lg/events", http.NoBody)
+	sseReq.AddCookie(&http.Cookie{Name: lgSessionCookieName, Value: cookieVal})
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		srv.server.Handler.ServeHTTP(sseRec, sseReq)
+	}()
+
+	// Editing unrelated user bob keeps alice's stream and session alive.
+	time.Sleep(50 * time.Millisecond)
+	usersMu.Lock()
+	liveUsers = []aaa.UserCredential{
+		{Name: "alice", UserGeneration: 10, LoginSet: "lg-set"},
+		{Name: "bob", UserGeneration: 21},
+	}
+	usersMu.Unlock()
+
+	select {
+	case <-done:
+		t.Fatal("editing unrelated user bob closed alice's SSE stream")
+	case <-time.After(60 * time.Millisecond):
+	}
+
+	// Removing alice immediately ends the SSE stream and revokes the cookie.
+	usersMu.Lock()
+	liveUsers = []aaa.UserCredential{
+		{Name: "bob", UserGeneration: 21},
+	}
+	usersMu.Unlock()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("removing local user alice did not close /lg/events SSE stream")
+	}
+
+	// Next HTTP request with alice's cookie is refused (303 to /lg/login).
+	afterRec := httptest.NewRecorder()
+	afterReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/lg/peers", http.NoBody)
+	afterReq.AddCookie(&http.Cookie{Name: lgSessionCookieName, Value: cookieVal})
+	srv.server.Handler.ServeHTTP(afterRec, afterReq)
+	if afterRec.Code != http.StatusSeeOther {
+		t.Fatalf("removed user cookie status = %d, want 303", afterRec.Code)
+	}
+
+	// Remote user SSE stream is NOT checked against LocalUsers, but ends when LoginSet excludes "looking-glass".
+	remoteCtx, remoteCancel := context.WithCancel(t.Context())
+	defer remoteCancel()
+	remoteRec := httptest.NewRecorder()
+	remoteReq := httptest.NewRequestWithContext(remoteCtx, http.MethodGet, "/lg/events", http.NoBody)
+	remoteReq.Header.Set("Authorization", basicAuthHeader("remoteop", "pass"))
+
+	remoteDone := make(chan struct{})
+	go func() {
+		defer close(remoteDone)
+		srv.server.Handler.ServeHTTP(remoteRec, remoteReq)
+	}()
+
+	// Even though remoteop is NOT in LocalUsers (and LocalUsers now lacks alice too), stream stays alive.
+	select {
+	case <-remoteDone:
+		t.Fatal("remote AAA user's SSE stream closed despite not being local-anchored")
+	case <-time.After(60 * time.Millisecond):
+	}
+
+	// Updating LoginSet to exclude "looking-glass" closes the remote stream promptly.
+	aaa.SetAcceptedLoginSets(map[string][]string{
+		"lg-set": {"ssh"},
+	})
+	select {
+	case <-remoteDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("removing looking-glass from LoginSet did not close remote user's SSE stream")
 	}
 }

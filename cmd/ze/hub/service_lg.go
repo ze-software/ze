@@ -24,7 +24,10 @@ import (
 	"os"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/lg"
+	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
@@ -40,6 +43,10 @@ type lgService struct {
 	certStore selfcert.CertStore
 	// sanHint is the first address the looking glass was built with.
 	sanHint string
+	// authMode and secret capture the immutable effective boot credentials for
+	// the pre-apply reload guard (register_lg.go -> lm.setLGAuthBase).
+	authMode string
+	secret   string
 }
 
 func (lgService) Name() string { return "looking-glass" }
@@ -121,15 +128,28 @@ func startLGService(deps *serviceDeps, log *slog.Logger, console io.Writer) (Ser
 	}
 	sanHint := plan.bindings[0].addr
 
+	var lgFallback aaa.Authenticator
+	if deps.LocalUsersLive != nil {
+		lgFallback = &authz.LocalAuthenticator{UsersFunc: deps.LocalUsersLive}
+	}
+	lgAuth := liveAAABundleAuthenticator{fallback: lgFallback}
+
 	cfg := lg.LGConfig{
 		ListenAddrs: listen,
 		AuthMode:    deps.LGAuthMode,
 		Secret:      deps.LGSecret,
+		Authenticate: func(_ context.Context, req aaa.AuthRequest) (aaa.AuthResult, error) {
+			return lgAuth.Authenticate(req)
+		},
+		LocalUsers:    deps.LocalUsersLive,
+		Authorizer:    deps.Authorizer,
+		AuditRecorder: deps.Recorder,
+		RateLimiter:   authlimit.NewDefault(),
 		// The names an operator gave to next-hop ranges. A reload replaces
 		// them through lgService.UpdateNextHopRanges (listener_migrate.go).
 		NextHopRanges: deps.LGNextHopRanges,
 		// The unified dispatcher is passed through directly; the lg server
-		// renders each typed response at its edge with a zero-value caller.
+		// renders each typed response at its edge with the authenticated caller.
 		// It also names AS numbers, by asking the resolve component's
 		// `resolve cymru asn-name` command (internal/component/lg/as_names.go),
 		// so the looking glass holds no resolver of its own.
@@ -171,7 +191,13 @@ func startLGService(deps *serviceDeps, log *slog.Logger, console io.Writer) (Ser
 		}
 		fmt.Fprintf(console, "looking glass listening on %s://%s/\n", scheme, addr) //nolint:errcheck // a terminal notice; nothing acts on its delivery
 	}
-	return lgService{LGServer: srv, certStore: certStore, sanHint: sanHint}, nil
+	return lgService{
+		LGServer:  srv,
+		certStore: certStore,
+		sanHint:   sanHint,
+		authMode:  deps.LGAuthMode,
+		secret:    deps.LGSecret,
+	}, nil
 }
 
 // serveLG runs the LG server's ListenAndServe in a background goroutine.

@@ -39,8 +39,10 @@ type lgHandlerCase struct {
 	// Auth, when set, is the Authorization header value. It selects the
 	// token-gated server, so the capture covers what a gated deployment serves.
 	Auth string
-	// Gated requests the token-gated server without an Authorization header.
+	// Gated requests the secret-gated server without an Authorization header.
 	Gated bool
+	// UserMode requests a user-mode server (for /lg/login and /lg/logout routes).
+	UserMode bool
 	// HTMX sends the header htmx puts on every request it issues. It selects
 	// the answer a refused request receives: a fragment for the target the
 	// request named, rather than the bare status line http.Error writes.
@@ -130,10 +132,15 @@ var lgHandlerGoldenCases = []lgHandlerCase{
 	{Name: "ui-bare-redirect", Method: http.MethodGet, Target: "/lg"},
 	{Name: "site-root-redirect", Method: http.MethodGet, Target: "/"},
 
-	// The bearer token gate. bearerAuth sits between the headers and the mux,
+	// The bearer secret gate. authMiddleware sits between the headers and the mux,
 	// so both answers are response bytes an operator receives.
 	{Name: "gated-peers-authorized", Method: http.MethodGet, Target: "/lg/peers", Auth: "Bearer " + lgToken},
 	{Name: "gated-peers-unauthorized", Method: http.MethodGet, Target: "/lg/peers", Gated: true},
+
+	// User-mode sign-in and sign-out routes.
+	{Name: "ui-login-page", Method: http.MethodGet, Target: "/lg/login?return_to=%2Flg%2Fpeers", UserMode: true},
+	{Name: "ui-login-failed", Method: http.MethodPost, Target: "/lg/login", Form: "username=alice&password=wrong&return_to=%2Flg%2Fpeers", UserMode: true},
+	{Name: "ui-logout", Method: http.MethodPost, Target: "/lg/logout", UserMode: true},
 
 	// RFC 8522 Looking Glass Command Set (/.well-known/looking-glass).
 	{Name: "rfc8522-bare", Method: http.MethodGet, Target: "/.well-known/looking-glass"},
@@ -154,10 +161,10 @@ var lgHandlerGoldenCases = []lgHandlerCase{
 // VALIDATES: every byte the looking glass answers a request with.
 // PREVENTS: a rendering change reaching an operator with every test green.
 func TestLGHandlerGoldenOutput(t *testing.T) {
-	// One server answers which route a request reaches. bearerAuth wraps the
-	// mux rather than sitting inside it, so the pattern table is the same with
-	// and without a token. Every SERVE builds its own server: see lgGoldenServe.
-	routes := newLGGoldenServer(t, "")
+	// One server answers which route a request reaches. authMiddleware wraps the
+	// mux rather than sitting inside it, so the pattern table is the same in
+	// every mode. Every SERVE builds its own server: see lgGoldenServe.
+	routes := newLGGoldenServer(t, "open", "")
 
 	// The route list comes from the source that registers it, so a route added
 	// later fails here rather than passing uncaptured.
@@ -217,13 +224,14 @@ func TestLGHandlerGoldenOutput(t *testing.T) {
 
 // newLGGoldenServer builds a looking glass over the fixed dispatcher. It binds
 // no listener: the capture serves through the server's own handler chain, which
-// is what carries securityHeaders and bearerAuth.
-func newLGGoldenServer(t *testing.T, token string) *LGServer {
+// is what carries securityHeaders, errorfragment.Middleware, and authMiddleware.
+func newLGGoldenServer(t *testing.T, authMode, token string) *LGServer {
 	t.Helper()
 
 	srv, err := NewLGServer(LGConfig{
 		ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
 		Dispatch:    mockDispatch(),
+		AuthMode:    authMode,
 		Secret:      token,
 		Hostname:    "golden-lg.example.net",
 	})
@@ -280,12 +288,16 @@ func lgGoldenRequest(t *testing.T, c lgHandlerCase) *http.Request {
 func lgGoldenServe(t *testing.T, c lgHandlerCase) []byte {
 	t.Helper()
 
+	authMode := "open"
 	token := ""
-	if c.Auth != "" || c.Gated {
+	if c.UserMode {
+		authMode = "user"
+	} else if c.Auth != "" || c.Gated {
+		authMode = "secret"
 		token = lgToken
 	}
 
-	srv := newLGGoldenServer(t, token)
+	srv := newLGGoldenServer(t, authMode, token)
 
 	rec := httptest.NewRecorder()
 	srv.server.Handler.ServeHTTP(rec, lgGoldenRequest(t, c))

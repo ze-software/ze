@@ -35,7 +35,7 @@ func recordingNames(names map[uint32]string) (*LGServer, *[]string) {
 // per label when a graph labels a node twice.
 func TestASNamesAsksTheResolveCommand(t *testing.T) {
 	srv, commands := recordingNames(map[uint32]string{65546: "Example & Co"})
-	names := srv.asNames()
+	names := srv.asNames(t.Context())
 
 	for _, text := range []string{"1.10", "65546"} {
 		if got := names.name(text); got != "Example & Co" {
@@ -79,7 +79,7 @@ func TestASNamesFailureLeavesTheNumberAndWarns(t *testing.T) {
 	})
 	srv.logger = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	peers := srv.extractPeers(map[string]any{"peers": []any{
+	peers := srv.extractPeers(t.Context(), map[string]any{"peers": []any{
 		map[string]any{"peer-address": "10.0.0.1", "remote-as": "65001", "state": "established"},
 		map[string]any{"peer-address": "10.0.0.2", "remote-as": "65002", "state": "established"},
 	}})
@@ -114,7 +114,7 @@ func TestASNamesFailureLeavesTheNumberAndWarns(t *testing.T) {
 	}
 
 	named := testServerWithNames(map[uint32]string{65001: "Test Org"})
-	named.extractPeers(map[string]any{"peers": []any{
+	named.extractPeers(t.Context(), map[string]any{"peers": []any{
 		map[string]any{"peer-address": "10.0.0.1", "remote-as": "65001", "state": "established"},
 	}})
 	if _, still := asNameWarning(); still {
@@ -132,7 +132,7 @@ func TestASNamesSpentBudgetAsksNothing(t *testing.T) {
 	t.Cleanup(report.ResetForTest)
 
 	srv, commands := recordingNames(map[uint32]string{65001: "Test Org"})
-	names := srv.asNames()
+	names := srv.asNames(t.Context())
 	names.cancel()
 
 	if got := names.name("65001"); got != "" {

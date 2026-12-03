@@ -360,7 +360,7 @@ func TestNextHopNameMostSpecificWins(t *testing.T) {
 		map[string]any{"peer-address": "198.51.100.7", "next-hop": "198.51.100.7"},
 		map[string]any{"peer-address": "203.0.113.9", "next-hop": "203.0.113.9"},
 	}, nextHopOutside{})
-	lanOnly.nameNextHopNodes(graph)
+	lanOnly.nameNextHopNodes(t.Context(), graph)
 	text := renderNextHopGraphText(graph)
 	if !strings.Contains(text, "node 198.51.100.7 layer=0 egress name=ixp-lan-a\n") {
 		t.Errorf("the node in the named range carries no name: %s", text)

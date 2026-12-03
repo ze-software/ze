@@ -173,6 +173,7 @@ func TestBuildLGServiceResolvesNamedCertificate(t *testing.T) {
 	t.Run("a named certificate is served with its chain", func(t *testing.T) {
 		svc, err := buildLGService(&serviceDeps{
 			Dispatch:      lgTestDispatch(),
+			LGAuthMode:    zeconfig.LGAuthModeOpen,
 			LGListeners:   lgTestListeners(zeconfig.LGServerTLSRequired),
 			LGCertificate: "lg-cert",
 			Store:         lgBlobStorage(t),
@@ -198,6 +199,7 @@ func TestBuildLGServiceResolvesNamedCertificate(t *testing.T) {
 		t.Run("an unresolvable name refuses the listener: "+name, func(t *testing.T) {
 			svc, err := buildLGService(&serviceDeps{
 				Dispatch:      lgTestDispatch(),
+				LGAuthMode:    zeconfig.LGAuthModeOpen,
 				LGListeners:   lgTestListeners(zeconfig.LGServerTLSRequired),
 				LGCertificate: name,
 				Store:         lgBlobStorage(t),
@@ -225,6 +227,7 @@ func TestBuildLGServiceNamedCertificateWithoutBlobStorage(t *testing.T) {
 
 	svc, err := buildLGService(&serviceDeps{
 		Dispatch:      lgTestDispatch(),
+		LGAuthMode:    zeconfig.LGAuthModeOpen,
 		LGListeners:   lgTestListeners(zeconfig.LGServerTLSRequired),
 		LGCertificate: "lg-cert",
 		Store:         nil,
@@ -258,6 +261,7 @@ func TestBuildLGServiceEmptyNameKeepsStorageRules(t *testing.T) {
 	t.Run("explicit TLS without blob storage is an error", func(t *testing.T) {
 		svc, err := buildLGService(&serviceDeps{
 			Dispatch:      lgTestDispatch(),
+			LGAuthMode:    zeconfig.LGAuthModeOpen,
 			LGListeners:   lgTestListeners(zeconfig.LGServerTLSRequired),
 			LGCertificate: "",
 			Store:         nil,
@@ -273,6 +277,7 @@ func TestBuildLGServiceEmptyNameKeepsStorageRules(t *testing.T) {
 	t.Run("defaulted TLS without blob storage serves plaintext", func(t *testing.T) {
 		svc, err := buildLGService(&serviceDeps{
 			Dispatch:      lgTestDispatch(),
+			LGAuthMode:    zeconfig.LGAuthModeOpen,
 			LGListeners:   lgTestListeners(zeconfig.LGServerTLSInherited),
 			LGCertificate: "",
 			Store:         nil,
@@ -340,6 +345,7 @@ func TestTLSLGHoldsRotationHandle(t *testing.T) {
 	t.Run("a TLS looking glass takes the rotation", func(t *testing.T) {
 		lm := lgMigratorFor(t, &serviceDeps{
 			Dispatch:      lgTestDispatch(),
+			LGAuthMode:    zeconfig.LGAuthModeOpen,
 			LGListeners:   lgTestListeners(zeconfig.LGServerTLSRequired),
 			LGCertificate: "lg-cert",
 			Store:         nil,
@@ -378,6 +384,7 @@ func TestReloadDroppingLGCertificateNameServesSelfSigned(t *testing.T) {
 
 	lm := lgMigratorFor(t, &serviceDeps{
 		Dispatch:      lgTestDispatch(),
+		LGAuthMode:    zeconfig.LGAuthModeOpen,
 		LGListeners:   lgTestListeners(zeconfig.LGServerTLSRequired),
 		LGCertificate: "lg-cert",
 		Store:         lgBlobStorage(t),
@@ -427,6 +434,7 @@ func TestReloadDroppingLGCertificateNameWithoutStoreRefuses(t *testing.T) {
 
 	lm := lgMigratorFor(t, &serviceDeps{
 		Dispatch:      lgTestDispatch(),
+		LGAuthMode:    zeconfig.LGAuthModeOpen,
 		LGListeners:   lgTestListeners(zeconfig.LGServerTLSRequired),
 		LGCertificate: "lg-cert",
 		Store:         nil,

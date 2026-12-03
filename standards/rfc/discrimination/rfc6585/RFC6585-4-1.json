@@ -2,6 +2,17 @@
   {
     "rid": "RFC6585-4-1",
     "polarity": "positive",
+    "unit": "internal/component/lg/rfc6585_auth_test.go::TestLGRefusedLoginLimitAnswerIsNoStore",
+    "unit-sha": "06d18d32e3ad8ca3",
+    "claim-sha": "db1f0001a29e85dd",
+    "route": "revert",
+    "producer": "internal/component/lg/auth.go::setRateLimitHeaders",
+    "producer-sha": "34e87d0d251e50f8",
+    "break": "body of setRateLimitHeaders replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC6585-4-1",
+    "polarity": "positive",
     "unit": "internal/component/web/rfc6585_cli_view_http_test.go::TestWebCLIViewQueueFullAnswerIsNoStore",
     "unit-sha": "afc244fe2499d1c1",
     "claim-sha": "03cacac37bbdf407",

@@ -115,9 +115,10 @@ func lgOneListener(lm *listenerMigrator, entryTLS zeconfig.LGServerTLS, certName
 func TestBuildLGServiceServesHTTPAndHTTPSAtOnce(t *testing.T) {
 	// VALIDATES: one looking glass built from an entry that says `tls false` and
 	// an entry that says `tls true` answers HTTP on the first and HTTPS on the
-	// second at the same time, and refuses the RFC 8522 API on the HTTP one.
+	// second at the same time, and serves the RFC 8522 API on the HTTP entry
+	// too when auth-mode is open.
 	// PREVENTS: one protocol for the whole looking glass, which is what the
-	// block-wide tls leaf gave, and an RFC 8522 answer in the clear.
+	// block-wide tls leaf gave, or refusing RFC 8522 on a configured HTTP listener.
 	loadLGPKIStore(t)
 
 	svc, err := buildLGService(&serviceDeps{
@@ -149,9 +150,9 @@ func TestBuildLGServiceServesHTTPAndHTTPSAtOnce(t *testing.T) {
 	lgRequireHTTP(t, addrs[0], "the tls false entry")
 	lgRequireHTTPS(t, addrs[1], "the tls true entry")
 
-	// RFC 8522 Section 6: the API is refused over plain HTTP, per connection.
-	if status, _ := lgPlainStatus(t, addrs[0], "/.well-known/looking-glass/v1/routers"); status != http.StatusBadRequest {
-		t.Fatalf("RFC 8522 over the HTTP entry answered %d, want 400", status)
+	// AC-31: in auth-mode open, RFC 8522 serves on configured HTTP listeners too.
+	if status, _ := lgPlainStatus(t, addrs[0], "/.well-known/looking-glass/v1/routers"); status != http.StatusOK {
+		t.Fatalf("RFC 8522 over the HTTP entry answered %d, want 200", status)
 	}
 }
 
@@ -168,6 +169,7 @@ func TestReloadDroppingLGCertificateNameWithoutStore(t *testing.T) {
 	t.Run("an unset tls leaf moves to HTTP without a rebind", func(t *testing.T) {
 		lm := lgMigratorFor(t, &serviceDeps{
 			Dispatch:      lgTestDispatch(),
+			LGAuthMode:    zeconfig.LGAuthModeOpen,
 			LGListeners:   lgTestListeners(zeconfig.LGServerTLSInherited),
 			LGCertificate: "lg-cert",
 			Store:         nil,
@@ -200,6 +202,7 @@ func TestReloadDroppingLGCertificateNameWithoutStore(t *testing.T) {
 		// Parity: a start with the reloaded config serves the same protocol.
 		restarted, err := buildLGService(&serviceDeps{
 			Dispatch:    lgTestDispatch(),
+			LGAuthMode:  zeconfig.LGAuthModeOpen,
 			LGListeners: lgTestListeners(zeconfig.LGServerTLSInherited),
 			Store:       nil,
 		})
@@ -217,6 +220,7 @@ func TestReloadDroppingLGCertificateNameWithoutStore(t *testing.T) {
 	t.Run("a written tls true refuses the reload and keeps its chain", func(t *testing.T) {
 		lm := lgMigratorFor(t, &serviceDeps{
 			Dispatch:      lgTestDispatch(),
+			LGAuthMode:    zeconfig.LGAuthModeOpen,
 			LGListeners:   lgTestListeners(zeconfig.LGServerTLSRequired),
 			LGCertificate: "lg-cert",
 			Store:         nil,
@@ -241,6 +245,7 @@ func TestReloadDroppingLGCertificateNameWithoutStore(t *testing.T) {
 		// Parity: a start with the same config is refused with the same words.
 		svc, startErr := buildLGService(&serviceDeps{
 			Dispatch:    lgTestDispatch(),
+			LGAuthMode:  zeconfig.LGAuthModeOpen,
 			LGListeners: []lgListener{{addr: addr, tls: zeconfig.LGServerTLSRequired}},
 			Store:       nil,
 		})
@@ -266,6 +271,7 @@ func TestReloadNamingCertificateOnDowngradedLGServesHTTPS(t *testing.T) {
 
 	lm := lgMigratorFor(t, &serviceDeps{
 		Dispatch:    lgTestDispatch(),
+		LGAuthMode:  zeconfig.LGAuthModeOpen,
 		LGListeners: lgTestListeners(zeconfig.LGServerTLSInherited),
 		Store:       nil,
 	})
@@ -302,6 +308,7 @@ func TestReloadAddsHTTPEntry(t *testing.T) {
 
 	lm := lgMigratorFor(t, &serviceDeps{
 		Dispatch:      lgTestDispatch(),
+		LGAuthMode:    zeconfig.LGAuthModeOpen,
 		LGListeners:   lgTestListeners(zeconfig.LGServerTLSRequired),
 		LGCertificate: "lg-cert",
 		Store:         nil,
@@ -363,6 +370,7 @@ func TestRollbackRestoresLGListenerProtocol(t *testing.T) {
 
 	lm := lgMigratorFor(t, &serviceDeps{
 		Dispatch:      lgTestDispatch(),
+		LGAuthMode:    zeconfig.LGAuthModeOpen,
 		LGListeners:   lgTestListeners(zeconfig.LGServerTLSInherited),
 		LGCertificate: "lg-cert",
 		Store:         nil,

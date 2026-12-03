@@ -81,6 +81,7 @@ func traceModeRequest(t *testing.T, engine traceModeEngine, query string) (*http
 	srv, err := NewLGServer(LGConfig{
 		ListenAddrs:   []ListenAddr{{Addr: "127.0.0.1:0"}},
 		Dispatch:      dispatch,
+		AuthMode:      "open",
 		NextHopRanges: map[netip.Prefix]string{netip.MustParsePrefix("203.0.113.0/24"): "ixp-lan-a"},
 	})
 	if err != nil {

@@ -1,14 +1,14 @@
 {
-  "note": "On the assessed default unauthenticated path every client-side refusal in handleRFC8522 (including per-IP rate limit and non-canonical paths) returns HTTP 400, with opt-in auth-mode departures (401/403/429) documented in standards/rfc/short/rfc8522.md. Positive: TestRFC8522JSendEnvelopeAndTiming asserts exact HTTP 400 on invalid ping host, 500 on writeRFC8522JSON marshal failure, and 502 on non-timeout router error; TestRFC8522RateLimiting asserts exact HTTP 400 with JSend error on per-IP rate-limit exceeded. Negative: TestRFC8522JSendEnvelopeAndTiming asserts exact HTTP 200 on successful commands.",
+  "note": "On the assessed default path (auth-mode open) every client-side refusal in handleRFC8522 (including per-IP rate limit and non-canonical paths) returns HTTP 400, with opt-in auth-mode departures (401/403/429 in secret/user mode) documented in standards/rfc/short/rfc8522.md. Positive: TestRFC8522JSendEnvelopeAndTiming asserts exact HTTP 400 on invalid ping host, 500 on writeRFC8522JSON marshal failure, and 502 on non-timeout router error; TestRFC8522RateLimiting asserts exact HTTP 400 with JSend error on per-IP rate-limit exceeded. Negative: TestRFC8522JSendEnvelopeAndTiming asserts exact HTTP 200 on successful commands.",
   "requirement_sha": "65d42c67413f0b9d",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0e5e3c9d01875069",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "0e5e3c9d01875069",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "0e5e3c9d01875069"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "bb403d4ad4cc6472",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "bb403d4ad4cc6472",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "bb403d4ad4cc6472"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "3807d199a2d3113e",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "3807d199a2d3113e",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "b0452396c9d80a94",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "b0452396c9d80a94",
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "b4dd468fdbc1712d"
   },
   "verdict": "enforced"

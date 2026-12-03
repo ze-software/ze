@@ -251,8 +251,22 @@ td.peer-description { color: var(--th-text); max-width: 24rem; overflow: hidden;
 /* Result count */
 .result-count { color: var(--th-text); font-size: 0.9rem; margin-bottom: 0.5rem; }
 
+/* Login page (auth-mode user) */
+.login-page { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 1rem; background: var(--bg); }
+.login-card { background: var(--table-bg); border: 1px solid var(--table-border); border-radius: 6px; padding: 2rem; width: 100%; max-width: 340px; box-shadow: 0 2px 8px var(--shadow); }
+.login-card h2 { font-size: 1.1rem; margin: 0 0 1.5rem; text-align: center; color: var(--heading); }
+.login-error { background: var(--error-bg); border: 1px solid var(--error-border); border-radius: 4px; color: var(--error-text); padding: 0.5rem 0.75rem; margin-bottom: 1rem; font-size: 0.85rem; }
+.login-card label { display: block; color: var(--th-text); margin-bottom: 0.25rem; font-size: 0.85rem; }
+.login-card input[type="text"],
+.login-card input[type="password"] { display: block; width: 100%; box-sizing: border-box; background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 4px; color: var(--input-text); font-size: 0.9rem; padding: 0.5rem; margin-bottom: 1rem; }
+.login-card input:focus { outline: none; border-color: var(--btn-bg); }
+.login-submit { display: block; width: 100%; background: var(--btn-bg); border: none; border-radius: 4px; color: #fff; font-size: 0.9rem; font-weight: 600; padding: 0.6rem; cursor: pointer; }
+.login-submit:hover { background: var(--btn-hover); }
+
 /* Responsive */
 @media (max-width: 768px) {
+  .login-page { padding: 0 0.5rem; }
+  .login-card { max-width: 100%; box-sizing: border-box; }
   .search-row { flex-direction: column; }
   .search-field input, .search-field select { min-width: auto; width: 100%; }
   table { font-size: 0.8rem; }

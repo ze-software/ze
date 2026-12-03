@@ -46,7 +46,8 @@ func TestStartLGServiceLeavesTLSTrueEntryDown(t *testing.T) {
 	loadLGPKIStore(t)
 
 	svc, logged, console, err := lgStartRecorded(t, &serviceDeps{
-		Dispatch: lgTestDispatch(),
+		Dispatch:   lgTestDispatch(),
+		LGAuthMode: zeconfig.LGAuthModeOpen,
 		LGListeners: []lgListener{
 			{addr: "127.0.0.1:0", tls: zeconfig.LGServerTLSOff},
 			{addr: lgFreeAddr(t), tls: zeconfig.LGServerTLSRequired},
@@ -82,7 +83,8 @@ func TestStartLGServiceUnresolvedNameLeavesTLSEntriesDown(t *testing.T) {
 	unset, written := lgFreeAddr(t), lgFreeAddr(t)
 
 	svc, logged, console, err := lgStartRecorded(t, &serviceDeps{
-		Dispatch: lgTestDispatch(),
+		Dispatch:   lgTestDispatch(),
+		LGAuthMode: zeconfig.LGAuthModeOpen,
 		LGListeners: []lgListener{
 			{addr: "127.0.0.1:0", tls: zeconfig.LGServerTLSOff},
 			{addr: unset, tls: zeconfig.LGServerTLSInherited},
@@ -124,6 +126,7 @@ func TestStartLGServiceWithNoServableEntryStartsNothing(t *testing.T) {
 
 	svc, logged, _, err := lgStartRecorded(t, &serviceDeps{
 		Dispatch:    lgTestDispatch(),
+		LGAuthMode:  zeconfig.LGAuthModeOpen,
 		LGListeners: []lgListener{{addr: addr, tls: zeconfig.LGServerTLSRequired}},
 		Store:       nil,
 	})

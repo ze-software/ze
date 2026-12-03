@@ -2,8 +2,8 @@
   "note": "TestRFC8522RateLimiting proves per-IP abuse mitigation in both polarities: positive requests within the per-minute limit from client A and a request from a distinct client IP (client B) while client A is throttled return HTTP 200 JSend success; negative 3rd request from client A (from a different ephemeral port) returns HTTP 400 JSend error naming rate limit.",
   "requirement_sha": "cef09e2b8a37d204",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "0e5e3c9d01875069",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting#2": "0e5e3c9d01875069"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "bb403d4ad4cc6472",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting#2": "bb403d4ad4cc6472"
   },
   "units": {
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522RateLimiting": "b4dd468fdbc1712d",

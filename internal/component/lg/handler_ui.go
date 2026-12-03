@@ -6,6 +6,7 @@ package lg
 
 import (
 	"compress/gzip"
+	"context"
 	"fmt"
 	"io"
 	"math"
@@ -27,21 +28,26 @@ const maxFormBytes = 4096
 
 // handleUIPeers renders the peer dashboard page.
 func (s *LGServer) handleUIPeers(w http.ResponseWriter, r *http.Request) {
-	zeData, failure := s.ask(cmdBGPOverview)
+	ctx := r.Context()
+	zeData, failure := s.askCtx(ctx, cmdBGPOverview)
+	if failure != nil && failure.permissionDenied {
+		http.Error(w, engineRefusal(failure).Error(), http.StatusForbidden)
+		return
+	}
 
 	// The BMP plugin is optional, and a daemon that runs none refuses
 	// `show bmp peers` as an unknown command. The page then shows no BMP
-	// section rather than a banner over the BGP table it exists to show; ask
+	// section rather than a banner over the BGP table it exists to show; askCtx
 	// has already logged the refusal. protocols/bmp is where a client asks
 	// for BMP peers and is refused (handleAPIBMPProtocols).
 	var bmpPeers []bmpPeerRow
-	if bmpData, bmpFailure := s.ask(cmdShowBMPPeers); bmpFailure == nil {
-		bmpPeers = s.extractBMPPeers(bmpData)
+	if bmpData, bmpFailure := s.askCtx(ctx, cmdShowBMPPeers); bmpFailure == nil {
+		bmpPeers = s.extractBMPPeers(ctx, bmpData)
 	}
 
 	v := peersView{
 		Title: "Peers", ActiveTab: fieldPeers, Page: pgPeersPage,
-		Peers:    s.extractPeers(zeData),
+		Peers:    s.extractPeers(ctx, zeData),
 		BMPPeers: bmpPeers,
 		Error:    failure.message(),
 	}
@@ -147,7 +153,11 @@ func (s *LGServer) handleUISearch(w http.ResponseWriter, r *http.Request) {
 		tb.Str(" | family ").Str(fam)
 	}
 
-	zeData, failure := s.ask(tb.String())
+	zeData, failure := s.askCtx(r.Context(), tb.String())
+	if failure != nil && failure.permissionDenied {
+		http.Error(w, engineRefusal(failure).Error(), http.StatusForbidden)
+		return
+	}
 	routes := extractRoutes(zeData)
 
 	if len(routes) > maxSearchResults {
@@ -223,9 +233,10 @@ func (s *LGServer) handleUIPeerRoutes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ctx := r.Context()
 	// Get peer info first to confirm the peer exists.
 	// A refused overview is not an absent peer, so it is not a 404.
-	peerData, peerFailure := s.ask(cmdBGPOverview)
+	peerData, peerFailure := s.askCtx(ctx, cmdBGPOverview)
 	if peerFailure != nil {
 		http.Error(w, engineRefusal(peerFailure).Error(), peerFailure.status)
 		return
@@ -239,7 +250,7 @@ func (s *LGServer) handleUIPeerRoutes(w http.ResponseWriter, r *http.Request) {
 
 	// The peer's AS name, under a lookup budget of its own (as_names.go).
 	if remoteAS := getStr(peerInfo, "remote-as"); remoteAS != "" {
-		names := s.asNames()
+		names := s.asNames(ctx)
 		peerInfo["remote-as-name"] = names.name(remoteAS)
 		names.done()
 	}
@@ -248,7 +259,11 @@ func (s *LGServer) handleUIPeerRoutes(w http.ResponseWriter, r *http.Request) {
 	var tb textbuf.Buffer
 	// `histogram` is a terminal, and bgp-rib refuses an operation after a
 	// terminal (parsePipelineOperations), so the peer selector comes first.
-	zeData, failure := s.ask(tb.Str(cmdRIBReceived).Str(pipePeer).Str(address).Str(pipeHistogram).String())
+	zeData, failure := s.askCtx(ctx, tb.Str(cmdRIBReceived).Str(pipePeer).Str(address).Str(pipeHistogram).String())
+	if failure != nil && failure.permissionDenied {
+		http.Error(w, engineRefusal(failure).Error(), http.StatusForbidden)
+		return
+	}
 
 	totalCount := 0
 	var histogram []histogramRow
@@ -261,7 +276,7 @@ func (s *LGServer) handleUIPeerRoutes(w http.ResponseWriter, r *http.Request) {
 	// The routes Ze sent the peer, counted beside the routes it sent Ze. A
 	// refused count leaves RoutesSent empty, which the page shows as unknown,
 	// never as 0 (ribCount).
-	sentData, _ := s.ask(tb.Reset().Str(cmdRIBSent).Str(pipePeer).Str(address).Str(pipeCount).String())
+	sentData, _ := s.askCtx(ctx, tb.Reset().Str(cmdRIBSent).Str(pipePeer).Str(address).Str(pipeCount).String())
 
 	v := peerRoutesView{
 		Title:          tb.Reset().Str("Routes from ").Str(address).String(),
@@ -277,7 +292,11 @@ func (s *LGServer) handleUIPeerRoutes(w http.ResponseWriter, r *http.Request) {
 
 	// For small route tables, also fetch individual routes.
 	if totalCount > 0 && totalCount <= maxDisplayRoutes {
-		routeData, routeFailure := s.ask(tb.Reset().Str(cmdRIBReceived).Str(pipePeer).Str(address).String())
+		routeData, routeFailure := s.askCtx(ctx, tb.Reset().Str(cmdRIBReceived).Str(pipePeer).Str(address).String())
+		if routeFailure != nil && routeFailure.permissionDenied {
+			http.Error(w, engineRefusal(routeFailure).Error(), http.StatusForbidden)
+			return
+		}
 		if routeFailure == nil {
 			v.Routes = s.routeRowsWithNextHopNames(extractRoutes(routeData))
 		} else {
@@ -307,7 +326,7 @@ func (s *LGServer) handleUIPeerDownload(w http.ResponseWriter, r *http.Request) 
 
 	var tb2 textbuf.Buffer
 	// The routes the peer sent Ze, as the page lists them: `received` scope.
-	zeData, failure := s.ask(tb2.Str(cmdRIBReceived).Str(pipePeer).Str(address).String())
+	zeData, failure := s.askCtx(r.Context(), tb2.Str(cmdRIBReceived).Str(pipePeer).Str(address).String())
 	if failure != nil {
 		http.Error(w, engineRefusal(failure).Error(), failure.status)
 		return
@@ -633,7 +652,7 @@ func (s *LGServer) handleUIRouteDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	zeData, failure := s.ask(lookup.receivedCommand())
+	zeData, failure := s.askCtx(r.Context(), lookup.receivedCommand())
 	if failure != nil {
 		// A refusal is not a route the prefix lacks.
 		http.Error(w, engineRefusal(failure).Error(), failure.status)
@@ -707,20 +726,46 @@ func (s *LGServer) handleUIEvents(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 
-	// Poll peer state every 5 seconds and push updates via SSE.
-	ticker := time.NewTicker(5 * time.Second)
+	tickInterval := s.sseTickInterval
+	if tickInterval <= 0 {
+		tickInterval = 5 * time.Second
+	}
+	authInterval := s.sseAuthCheckInterval
+	if authInterval <= 0 {
+		authInterval = 250 * time.Millisecond
+	}
+
+	// Poll peer state periodically and push updates via SSE. In auth-mode user,
+	// also re-verify the caller's session/local UserGeneration and LoginSet
+	// frequently so user removal or edit ends the stream promptly without
+	// delivering post-reload events.
+	ticker := time.NewTicker(tickInterval)
 	defer ticker.Stop()
+
+	var authCh <-chan time.Time
+	if s.authMode == "user" {
+		authTicker := time.NewTicker(authInterval)
+		defer authTicker.Stop()
+		authCh = authTicker.C
+	}
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-authCh:
+			if !s.callerSessionStillValid(ctx) {
+				return
+			}
 		case <-ticker.C:
+			if !s.callerSessionStillValid(ctx) {
+				return
+			}
 			// A render error skips the tick. An EMPTY body does not: zero
 			// peers is a state the browser must be told about, and the
 			// template returned "" for both until 2026-08-14. The tbody
 			// carries swapEmpty:true so htmx 4 swaps that empty body.
-			html, err := s.peerStreamBody()
+			html, err := s.peerStreamBody(ctx)
 			if err != nil {
 				s.logger.Warn("SSE: peer table render error", "error", err)
 
@@ -738,18 +783,16 @@ func (s *LGServer) handleUIEvents(w http.ResponseWriter, r *http.Request) {
 // peerStreamBody renders the table body that one stream message carries: the
 // peer rows, or a single row naming the reason the engine could not answer.
 //
-// ask is the producer the peers page reads for its banner, so a dispatch
-// failure reaches a watching operator as well as a reloading one. Before this,
-// only a nil response was reported, it was reported as a named event nothing
-// consumed, and a dispatch error pushed an empty table instead.
-func (s *LGServer) peerStreamBody() (string, error) {
-	zeData, failure := s.ask(cmdBGPOverview)
+// askCtx is the producer the peers page reads for its banner, so a dispatch
+// failure or RBAC denial reaches a watching operator as well as a reloading one.
+func (s *LGServer) peerStreamBody(ctx context.Context) (string, error) {
+	zeData, failure := s.askCtx(ctx, cmdBGPOverview)
 
 	if failure != nil {
 		return renderToString(peersStreamError(engineRefusal(failure).Error()))
 	}
 
-	return renderToString(peersTableBody(s.extractPeers(zeData)))
+	return renderToString(peersTableBody(s.extractPeers(ctx, zeData)))
 }
 
 // writeStreamMessage writes one UNNAMED server-sent message. Each line of the
@@ -770,7 +813,7 @@ func writeStreamMessage(w io.Writer, html string) error {
 
 // extractPeers converts Ze peer summary data into template-friendly format
 // and decorates ASN names.
-func (s *LGServer) extractPeers(ze map[string]any) []peerRow {
+func (s *LGServer) extractPeers(ctx context.Context, ze map[string]any) []peerRow {
 	if ze == nil {
 		return nil
 	}
@@ -782,7 +825,7 @@ func (s *LGServer) extractPeers(ze map[string]any) []peerRow {
 	var result []peerRow
 
 	// One lookup budget for the table's AS names (as_names.go).
-	names := s.asNames()
+	names := s.asNames(ctx)
 	defer names.done()
 
 	for _, p := range peers {
@@ -839,7 +882,7 @@ func (s *LGServer) extractPeers(ze map[string]any) []peerRow {
 
 // extractBMPPeers converts BMP peer data into template-friendly format.
 // Returns nil when BMP is not configured or has no peers.
-func (s *LGServer) extractBMPPeers(ze map[string]any) []bmpPeerRow {
+func (s *LGServer) extractBMPPeers(ctx context.Context, ze map[string]any) []bmpPeerRow {
 	if ze == nil {
 		return nil
 	}
@@ -850,7 +893,7 @@ func (s *LGServer) extractBMPPeers(ze map[string]any) []bmpPeerRow {
 	}
 
 	// One lookup budget for the table's AS names (as_names.go).
-	names := s.asNames()
+	names := s.asNames(ctx)
 	defer names.done()
 
 	var result []bmpPeerRow

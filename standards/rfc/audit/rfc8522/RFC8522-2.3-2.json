@@ -1,12 +1,12 @@
 {
-  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts a string status matching the exact expected value (success, fail, or error) via assertJSendKeys on every success, operational-fail, 400, 401, 500, 502, and 504 response. Negative: TestRFC8522NonCanonicalPathAnswersJSend verifies non-canonical paths under /.well-known/looking-glass/ return JSend JSON carrying status error rather than a ServeMux 307 HTML redirect lacking a status field.",
+  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts a string status field matching the exact expected value (success, fail, or error) via assertJSendKeys on every success, operational-fail, 400, 401 (AuthMode secret), 500, 502, and 504 response. Negative: TestRFC8522NonCanonicalPathAnswersJSend verifies non-canonical paths under /.well-known/looking-glass/ return JSend JSON carrying status error rather than a ServeMux 307 HTML redirect lacking a status field.",
   "requirement_sha": "7cebeb5bc4c45180",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "0e5e3c9d01875069",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend": "0e5e3c9d01875069"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "bb403d4ad4cc6472",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend": "bb403d4ad4cc6472"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "3807d199a2d3113e",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "b0452396c9d80a94",
     "internal/component/lg/rfc8522_handler_test.go::TestRFC8522NonCanonicalPathAnswersJSend": "09b8d260ce851336"
   },
   "verdict": "enforced"

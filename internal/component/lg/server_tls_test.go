@@ -87,6 +87,7 @@ func startTLSTestServer(t *testing.T, certPEM, keyPEM []byte) *LGServer {
 		CertPEM:     certPEM,
 		KeyPEM:      keyPEM,
 		Dispatch:    mockDispatch(),
+		AuthMode:    "open",
 	})
 	if err != nil {
 		t.Fatalf("NewLGServer: %v", err)

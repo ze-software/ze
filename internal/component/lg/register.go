@@ -56,4 +56,6 @@ func init() {
 	if err := zeconfig.RegisterScopedTreeValidator("lg-next-hop-range", "environment/looking-glass/next-hop-range", validateNextHopRanges); err != nil {
 		panic("BUG: lg: next-hop range validator registration: " + err.Error())
 	}
+
+	registerLGMetrics()
 }

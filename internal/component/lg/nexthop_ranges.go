@@ -7,6 +7,7 @@ package lg
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -156,8 +157,8 @@ func (s *LGServer) routeRowsWithNextHopNames(routes []any) []routeRow {
 // nameNextHopNodes gives each node of a next-hop graph its name: the name of
 // the range its address is in, or, for an AS outside the local one, the AS
 // name the AS path graph shows (decorateGraphNodes).
-func (s *LGServer) nameNextHopNodes(g *nextHopGraph) {
-	names := s.asNames()
+func (s *LGServer) nameNextHopNodes(ctx context.Context, g *nextHopGraph) {
+	names := s.asNames(ctx)
 	defer names.done()
 	for i := range g.Nodes {
 		if g.Nodes[i].Outside {

@@ -77,6 +77,14 @@ var lgGoldenSpec = golden.Spec{
 			{Name: "search", Data: lgLayoutFixture("Route Search", "search", pgSearchPage)},
 		},
 	}},
+	"login.templ": {{
+		Name:    "loginPage",
+		Fixture: "login",
+		Variants: []golden.Variant{
+			{Name: "blank", Data: loginPage(loginView{ReturnTo: lgDefaultReturnTo})},
+			{Name: "error", Data: loginPage(loginView{ReturnTo: lgDefaultReturnTo, Error: lgLoginFailedNotice})},
+		},
+	}},
 	"peers.templ": {
 		{Name: "peersPage", Fixture: "peers", Variants: lgPeersVariants(peersPage)},
 		{Name: "peersContent", Fixture: "peers_content", Variants: lgPeersVariants(peersContent)},
