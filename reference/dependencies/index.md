@@ -1,6 +1,6 @@
 # Dependencies
 
-Ze uses 66 direct Go dependencies. The list and versions come from `go.mod`, and each entry explains how Ze uses that dependency, with references to the code that imports it.
+Ze uses 67 direct Go dependencies. The list and versions come from `go.mod`, and each entry explains how Ze uses that dependency, with references to the code that imports it.
 
 ## Terminal, Web & SSH Interfaces (11)
 
@@ -88,10 +88,11 @@ Ze uses 66 direct Go dependencies. The list and versions come from `go.mod`, and
 | `golang.org/x/tools` | `v0.52.0` | `BSD-3-Clause` | The Go Authors | Build-time only: goimports, pinned via a tools.go tracking file, never compiled into Ze's binaries. |
 | `golang.org/x/vuln` | `v1.9.0` | `BSD-3-Clause` | The Go Authors | Build-time only: govulncheck, pinned through the tools.go tracking file, which reports known vulnerabilities in the modules Ze vendors. |
 
-## Testing & Build Tooling (15)
+## Testing & Build Tooling (16)
 
 | Module | Version | Licence | Copyright | Why we use it |
 | --- | --- | --- | --- | --- |
+| `github.com/google/rpmpack` | `v0.7.1` | `Apache-2.0` | Google LLC | Builds reproducible RPM packages for Ze releases. |
 | `github.com/gofrs/flock` | `v0.13.2` | `BSD-3-Clause` | The Gofrs, Tim Heckman | Locks pending RFC approval records while development tools update them, so concurrent writers preserve each other's approvals. |
 | `github.com/moby/sys/user` | `v0.5.0` | `Apache-2.0` | No copyright holder stated | Parses container account files through the runtime library; regression tests check valid groups and rejection of oversized group lines. |
 | `github.com/moby/patternmatcher` | `v0.6.1` | `Apache-2.0` | Docker, Inc. | Applies .dockerignore patterns when preparing the files sent to Docker for lab image builds. |
