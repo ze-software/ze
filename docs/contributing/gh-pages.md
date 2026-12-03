@@ -528,7 +528,7 @@ step 7 of the tour on the `labs/looking-glass-graph/` replay (the trace of
 <!-- source: README.md -- terminal-demo-hero -->
 
 The homepage terminal shows a genuine recorded frame before playback. Its
-`data-cast-poster` selects the BGP dashboard at 43 seconds without changing the
+`data-cast-poster` selects the BGP dashboard at 32 seconds without changing the
 full replay's start. Check that frame against the published cast and transcript
 when changing or re-recording the selected demo. The shared player uses
 `data-cast-start` for both the poster and playback start of a chapter; that

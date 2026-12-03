@@ -1021,7 +1021,7 @@ README uses a short dashboard SVG generated from the website's verified
 that replay or transcript. Screenshots use WebP; terminal playback uses the
 captured `.cast` events. The README's SVG animates directly inside GitHub;
 encoded video is not used.
-The full replay shows a genuine BGP dashboard frame at 43 seconds before
+The full replay shows a genuine BGP dashboard frame at 32 seconds before
 Play, using `data-cast-poster` and the player's recorded-time poster.
 The initial preview enlarges the peer table within the existing media frame.
 Playing, seeking or stepping through frames removes the enlargement.

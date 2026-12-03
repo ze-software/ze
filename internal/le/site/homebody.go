@@ -430,7 +430,7 @@ Keep the logs if a check fails.</code></pre>
                                         <strong>Ze / <span>{hero_demo_file}</span></strong><a href="{hero_demo_transcript}">Read transcript</a>
                                         <strong id="hero-demo-title">{hero_demo_title}</strong>
                                     </div>
-                                    <div class="screen-media" data-cast-poster="43">{hero_demo}</div>
+                                    <div class="screen-media" data-cast-poster="32">{hero_demo}</div>
                                     <figcaption class="screen-description">
                                         <p>Watch ExaBGP migration, inspect BGP peers, then configure, diagnose and repair services without restarting Ze. The transcript includes the commands and their output.</p>
                                         <p class="capture-caption">Enlarged preview from the recording. Play shows the full terminal. Use full screen for a closer look.</p>
