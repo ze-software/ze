@@ -660,10 +660,10 @@ handle it like the `.img` artifact.
 
 **USB write method:** the ISO can be written with `dd`, Etcher, or Rufus in DD
 mode. Ventoy is also supported when the installer kernel includes loop device
-and FAT/exFAT filesystem support (the `hardware` kernel profile has this). The
-initrd detects the ISO file on the Ventoy data partition, loop-mounts it, and
-proceeds with the installation. When using the `qemu` kernel profile, Ventoy
-is not supported.
+and FAT, exFAT, or ext4 filesystem support. The `hardware` kernel profile has
+this, and the kernel ext4 driver also mounts ext2 and ext3. The initrd detects
+the ISO file on the Ventoy data partition, loop-mounts it, and proceeds with
+the installation. When using the `qemu` kernel profile, Ventoy is not supported.
 
 ISO installs power off after the disk write so the removable installer media can
 be removed before the next boot. They do not auto-reboot while the ISO is still

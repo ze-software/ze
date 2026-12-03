@@ -1120,10 +1120,10 @@ ZeFS database. Handle the ISO with the same care as the `.img` file.
 
 **USB write method:** the ISO can be written with `dd`, Etcher, or Rufus in DD
 mode. Ventoy is also supported when the installer kernel includes loop device
-and FAT/exFAT filesystem support (the `hardware` kernel profile has this). The
-initrd detects the ISO file on the Ventoy data partition, loop-mounts it, and
-proceeds with the installation. When using the `qemu` kernel profile, Ventoy
-is not supported.
+and FAT, exFAT, or ext4 filesystem support. The `hardware` kernel profile has
+this, and the kernel ext4 driver also mounts ext2 and ext3. The initrd detects
+the ISO file on the Ventoy data partition, loop-mounts it, and proceeds with
+the installation. When using the `qemu` kernel profile, Ventoy is not supported.
 <!-- source: internal/install/disk/run.go -- runISO Ventoy fallback -->
 <!-- source: internal/install/disk/iso.go -- tryVentoyISO -->
 <!-- source: tools/installer-kernel/hardware.config -- Ventoy-capable profile -->

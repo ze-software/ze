@@ -5,6 +5,7 @@ package disk
 import (
 	"compress/gzip"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -47,7 +48,14 @@ func findISOMedia(image, mediaID string) (*isoMedia, error) {
 
 		nodes := blockDevNodes(name)
 		for _, node := range nodes {
-			if !isBlockDevice(node) {
+			ok, statErr := isBlockDevice(node)
+			if statErr != nil {
+				if !errors.Is(statErr, os.ErrNotExist) {
+					slog.Warn("skip unreadable block device candidate", "path", node, "error", statErr)
+				}
+				continue
+			}
+			if !ok {
 				continue
 			}
 			if err := mountFS(node, isoMount, "iso9660", true); err != nil {
@@ -74,8 +82,8 @@ func isISOMediaDisk(name string) bool {
 	return !isSkippedDisk(name)
 }
 
-// tryVentoyISO scans FAT/exFAT partitions for ISO files on Ventoy-style
-// multi-boot USB drives, loop-mounting each candidate.
+// tryVentoyISO scans FAT, exFAT, and ext2/ext3/ext4 partitions for ISO files on
+// Ventoy-style multi-boot USB drives, loop-mounting each candidate.
 func tryVentoyISO(image, mediaID string) (*isoMedia, error) {
 	ensureLoopDevices()
 	if err := os.MkdirAll(ventoyDataMount, 0o750); err != nil {
@@ -95,18 +103,18 @@ func tryVentoyISO(image, mediaID string) (*isoMedia, error) {
 
 		nodes := blockDevNodes(name)
 		for _, node := range nodes {
-			if !isBlockDevice(node) {
+			ok, statErr := isBlockDevice(node)
+			if statErr != nil {
+				if !errors.Is(statErr, os.ErrNotExist) {
+					slog.Warn("skip unreadable block device candidate", "path", node, "error", statErr)
+				}
+				continue
+			}
+			if !ok {
 				continue
 			}
 
-			mounted := false
-			for _, fs := range []string{"vfat", "exfat"} {
-				if mountFS(node, ventoyDataMount, fs, true) == nil {
-					mounted = true
-					break
-				}
-			}
-			if !mounted {
+			if !mountVentoyPartition(node, ventoyDataMount) {
 				continue
 			}
 
@@ -118,6 +126,18 @@ func tryVentoyISO(image, mediaID string) (*isoMedia, error) {
 	}
 
 	return nil, fmt.Errorf("no Ventoy ISO with media-id %s found", mediaID)
+}
+
+// mountVentoyPartition mounts a candidate Ventoy data partition read-only using
+// the filesystems Ventoy supports and the installer kernel builds in. The ext4
+// driver handles ext2 and ext3 as well (CONFIG_EXT4_USE_FOR_EXT2=y).
+func mountVentoyPartition(node, mountPoint string) bool {
+	for _, fs := range []string{"vfat", "exfat", "ext4"} {
+		if mountFS(node, mountPoint, fs, true) == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func scanVentoyISOs(node, diskName, image, mediaID string) *isoMedia {
@@ -295,12 +315,12 @@ func blockDevNodes(name string) []string {
 	return nodes
 }
 
-func isBlockDevice(path string) bool {
+func isBlockDevice(path string) (bool, error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return false
+		return false, err
 	}
-	return info.Mode()&os.ModeDevice != 0
+	return info.Mode()&os.ModeDevice != 0, nil
 }
 
 func fileExists(path string) bool {

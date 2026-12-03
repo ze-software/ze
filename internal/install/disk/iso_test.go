@@ -6,8 +6,10 @@ package disk
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -102,5 +104,42 @@ func TestFileSHA256(t *testing.T) {
 	want := "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestMountVentoyPartitionSupportsExt4(t *testing.T) {
+	oldMount := mountFS
+	t.Cleanup(func() { mountFS = oldMount })
+
+	var tried []string
+	mountFS = func(_, _, fstype string, readOnly bool) error {
+		if !readOnly {
+			t.Errorf("mountFS called with readOnly=false for %s", fstype)
+		}
+		tried = append(tried, fstype)
+		if fstype == "ext4" {
+			return nil
+		}
+		return errors.New("not this fs")
+	}
+
+	if !mountVentoyPartition("/dev/sdb1", "/mnt/ventoy") {
+		t.Fatal("mountVentoyPartition failed on an ext4 partition")
+	}
+	want := []string{"vfat", "exfat", "ext4"}
+	if !slices.Equal(tried, want) {
+		t.Fatalf("tried filesystems %v, want %v", tried, want)
+	}
+
+	tried = nil
+	mountFS = func(_, _, fstype string, _ bool) error {
+		tried = append(tried, fstype)
+		return errors.New("unsupported")
+	}
+	if mountVentoyPartition("/dev/sdb1", "/mnt/ventoy") {
+		t.Fatal("mountVentoyPartition succeeded when all mounts failed")
+	}
+	if !slices.Equal(tried, want) {
+		t.Fatalf("tried filesystems %v, want %v", tried, want)
 	}
 }
