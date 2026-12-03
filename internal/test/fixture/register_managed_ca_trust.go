@@ -7,4 +7,5 @@ package fixture
 func init() {
 	Register("managed/hub-ca-trust", managedHubCATrustDriver)
 	Register("managed/hub-ca-export", managedHubCAExportDriver)
+	Register("plugin/pki-local-ca-tls", pkiLocalCATLS)
 }

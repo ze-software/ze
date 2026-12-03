@@ -120,28 +120,30 @@ func localCAUnverified(source LocalCASource) diagnostic.Diagnostic {
 }
 
 func localCAFailure(observation string, err error) diagnostic.Diagnostic {
+	message := err.Error()
+	help := "the selected source could not supply the configured signing pair"
+	fix := "check ownership and permissions or configure pki local-ca with a verified complete pair"
+	opErr, hasOperatorError := errors.AsType[*opererr.Error](err)
+	if hasOperatorError {
+		message = opErr.Problem()
+		help = opErr.Why()
+		fix = opErr.Fix()
+	}
 	code := diagnostic.CodeDoctorTLSInvalid
 	switch {
 	case errors.Is(err, ErrLegacyLocalCA):
 		code = codeDoctorPKICARootLegacy
 	case errors.Is(err, ErrLocalCARecovery):
 		code = codeDoctorPKICARootRecovery
-	default:
-		if _, ok := errors.AsType[*localCAValidityError](err); ok {
-			code = codeDoctorPKICARootExpiry
-		}
-	}
-	message := err.Error()
-	help := "the selected source could not supply the configured signing pair"
-	fix := "check ownership and permissions or configure pki local-ca with a verified complete pair"
-	if opErr, ok := errors.AsType[*opererr.Error](err); ok {
-		message = opErr.Problem()
-		help = opErr.Why()
-		fix = opErr.Fix()
-		if code == codeDoctorPKICARootRecovery {
+		if hasOperatorError {
 			if cause, ok := errors.AsType[*opererr.Error](opErr.Unwrap()); ok {
 				help += ": " + cause.Problem()
 			}
+		}
+	default:
+		if validity, ok := errors.AsType[*localCAValidityError](err); ok {
+			code = codeDoctorPKICARootExpiry
+			help = validity.Error()
 		}
 	}
 	if observation != "" {

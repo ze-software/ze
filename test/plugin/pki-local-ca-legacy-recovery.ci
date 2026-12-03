@@ -1,0 +1,108 @@
+# Question: when Ze finds a lone legacy certificate, does boot preserve it
+# and accept the original CA after the operator installs the matching pair?
+# A unit test cannot prove that the daemon refuses before an external plugin
+# can run, or that the restarted external plugin can export the recovered CA.
+# VALIDATES: guarded first generation and explicit recovery (AC-8, AC-13).
+
+option=timeout:value=60s
+option=storage:value=disk
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ZE_SSH_PORT:value=$PORT2
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=make-configs.sh:terminator=EOF_SETUP
+set -eu
+base=$(pwd -P)
+cat > seed.conf <<EOF
+pki { local-ca { type location; location "$base/seed-ca"; } }
+EOF
+cat > recovery.conf <<EOF
+environment { ntp { enabled true; } }
+pki { local-ca { type location; location "$base/recovered-ca"; } }
+bus {
+    hub {
+        server local { ip 127.0.0.1; port $PORT; secret "synthetic-plugin-hub-secret-for-tests"; }
+    }
+    endpoint ca-export {
+        external { run "sh export-recovered.sh"; }
+        encoding json;
+    }
+}
+EOF
+EOF_SETUP
+
+tmpfs=export-recovered.sh:terminator=EOF_EXPORT
+set -eu
+if [ "${ZE_PLUGIN_MODE:-}" = declare ]; then
+    exit 0
+fi
+: > external-spawned
+exec le test fixture managed/hub-ca-export -out recovered.pem
+EOF_EXPORT
+
+tmpfs=setup-legacy.sh:terminator=EOF_LEGACY
+set -eu
+umask 077
+mkdir -p meta/ca
+cp seed-ca/ca-cert.pem meta/ca/cert
+EOF_LEGACY
+
+tmpfs=check-refusal.sh:terminator=EOF_REFUSAL
+set -eu
+if ! cmp seed-ca/ca-cert.pem meta/ca/cert; then
+    printf '%s\n' 'The refused boot changed the legacy certificate' >&2
+    exit 1
+fi
+for path in meta/ca/key recovered-ca recovered.pem external-spawned; do
+    if [ -e "$path" ]; then
+        printf 'The refused boot created %s\n' "$path" >&2
+        exit 1
+    fi
+done
+EOF_REFUSAL
+
+tmpfs=install-pair.sh:terminator=EOF_INSTALL
+set -eu
+umask 077
+mkdir recovered-ca
+cp meta/ca/cert recovered-ca/ca-cert.pem
+cp seed-ca/ca-key.pem recovered-ca/ca-key.pem
+EOF_INSTALL
+
+# Mint a disposable pair through a real first boot. Keep the key outside the
+# legacy names as the simulated matching backup for operator recovery.
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=sh make-configs.sh:exit=0
+cmd=background:seq=3:exec=ze start seed.conf:name=seed:ready=Ze running.
+cmd=stop:seq=4:name=seed:signal=term
+cmd=foreground:seq=5:exec=sh setup-legacy.sh:exit=0
+
+# The wrapper is a foreground helper, so exit=1 checks the actual child exit.
+cmd=foreground:seq=6:exec=sh -c "exec ze start recovery.conf > refused.stdout":exit=1
+expect=stderr:contains=found legacy CA material at
+expect=stderr:contains=/meta/ca/cert
+expect=stderr:contains=restore any missing half from a matching backup
+cmd=foreground:seq=7:exec=sh check-refusal.sh:exit=0
+
+cmd=foreground:seq=8:exec=ze doctor --json config recovery.conf:exit=1
+expect=stdout:contains=doctor-pki-ca-root-legacy
+expect=stdout:contains=ze refused to start at
+expect=stdout:contains=/meta/ca/cert
+
+cmd=foreground:seq=9:exec=sh install-pair.sh:exit=0
+cmd=background:seq=10:exec=ze start recovery.conf:name=recovered:ready=Ze running.
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+cmd=foreground:seq=11:exec=le test fixture plugin/bus-wait-file recovered.pem:exit=0
+cmd=foreground:seq=12:exec=cmp meta/ca/cert recovered.pem:exit=0
+cmd=stop:seq=13:name=recovered:signal=term
+
+expect=file:path=refused.stdout:not-contains=Ze running.
+expect=file:path=meta/ca/key:absent=true
+expect=file:path=external-spawned:exists=true

@@ -1,0 +1,61 @@
+# Question: does an empty explicit CA location supply the same identity to an
+# external plugin and an unnamed managed TLS listener after a full restart?
+# A unit test cannot exercise the TLS handshake with a forked plugin, its
+# public export RPC, and the managed listener on independently bound ports.
+# VALIDATES: local CA location bootstrap, serving and restart continuity (AC-3, AC-7).
+
+option=timeout:value=60s
+option=storage:value=disk
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+tmpfs=boot-config.sh:terminator=EOF_SETUP
+set -eu
+base=$(pwd -P)
+cat > boot.conf <<EOF
+pki { local-ca { type location; location "$base/issuer"; } }
+bus {
+    hub {
+        server local { ip 127.0.0.1; port $PORT; secret "synthetic-plugin-hub-secret-for-tests"; }
+        server remote-fleet {
+            ip 127.0.0.1; port $PORT2; secret "synthetic-managed-hub-secret-for-tests";
+            client edge { secret "synthetic-managed-client-secret-for-tests"; }
+        }
+    }
+    endpoint ca-export {
+        external { run "le test fixture managed/hub-ca-export -out exported.pem"; }
+        encoding json;
+    }
+}
+acme-monitor { target probe-ca; interval 3; }
+EOF
+EOF_SETUP
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=sh boot-config.sh:exit=0
+cmd=background:seq=3:exec=ze --plugin "le test fixture plugin/external-yang valid" start boot.conf:name=first:ready=Ze running.
+expect=stderr:contains=FIXTURE: external-yang configure root=acme-monitor leaves=[acme-monitor/interval=3 acme-monitor/target=probe-ca]
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+cmd=foreground:seq=4:exec=le test fixture plugin/bus-wait-file exported.pem:exit=0
+cmd=foreground:seq=5:exec=le test fixture plugin/pki-local-ca-tls issuer exported.pem $PORT $PORT2:exit=0
+expect=stdout:contains=The exported local CA verified the plugin and managed TLS listeners
+cmd=stop:seq=6:name=first:signal=term
+cmd=foreground:seq=7:exec=mv exported.pem first-export.pem:exit=0
+
+cmd=background:seq=8:exec=ze --plugin "le test fixture plugin/external-yang valid" start boot.conf:name=second:ready=Ze running.
+expect=stderr:contains=FIXTURE: external-yang configure root=acme-monitor leaves=[acme-monitor/interval=3 acme-monitor/target=probe-ca]
+cmd=foreground:seq=9:exec=le test fixture plugin/bus-wait-file exported.pem:exit=0
+cmd=foreground:seq=10:exec=le test fixture plugin/pki-local-ca-tls issuer exported.pem $PORT $PORT2:exit=0
+expect=stdout:contains=The exported local CA verified the plugin and managed TLS listeners
+cmd=foreground:seq=11:exec=cmp first-export.pem exported.pem:exit=0
+cmd=stop:seq=12:name=second:signal=term
+
+expect=file:path=meta/ca/cert:absent=true
+expect=file:path=meta/ca/key:absent=true

@@ -8,7 +8,7 @@
 | Release reason | A source change or recovery must preserve the trust anchor already distributed to plugins and managed clients. |
 | Scope | config |
 | Depends | - |
-| Phase | 4/4, boot and source units passed. Functional scenarios in draft. |
+| Phase | 4/4, stress checks passed and scenarios promoted. |
 | Handoff | - |
 | Updated | 2026-12-03 |
 
@@ -562,6 +562,21 @@ recovery. Thomas recorded his approval on 2026-12-03 with the words
 | Journal | Date | Occurrence | Closure evidence |
 |---------|------|------------|------------------|
 | `test-artifacts-land-in-the-repository-root.md` | 2026-09-03 | `lg-pki-certificate`, hub boot test producing loose CA material | Confirm the fixture uses a temporary owned tree and the retired loose-file backend cannot reproduce the output. Mark the row fixed with that evidence. Preserve the two existing ignored files for their owner. |
+
+## Implementation evidence
+
+The scoped schema runs accepted an external PKI sibling augment and refused an
+augment or deviation of the reserved subtree (A-1). The PKI checks exercised
+read-only inspection, inaccessible sources, damaged pairs and guarded first
+generation (A-2 and A-3). Synthetic plugin payload checks covered wildcard,
+ancestor and exact-path requests through apply and compensation. Hub checks
+covered certificate continuity, recovery admission and live reload refusal.
+The API boot fixture passed its warning and loose-file absence assertions.
+
+The four named functional scenarios passed in draft and each passed 80 stress
+invocations before promotion. The hub and functional runs used the committed
+BGP sources to isolate unrelated edits in the shared checkout. The CA changes
+ran from the main checkout.
 
 ## Critical Review Checklist
 

@@ -1,0 +1,61 @@
+# Question: does the real config validator refuse malformed explicit local CA
+# selections without printing inline signing material, across input formats?
+# Unit tests call the parser and PKI check directly. This test proves the CLI
+# detects each input format, returns a failure status and renders a safe fix.
+# VALIDATES: ordinary input and explicit-source refusal (AC-5, AC-6).
+
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+
+stdin=missing-type:terminator=EOF_MISSING
+pki {
+    local-ca {
+        location /etc/ze/issuer;
+    }
+}
+EOF_MISSING
+
+stdin=conflicting:terminator=EOF_CONFLICT
+set pki local-ca type location
+set pki local-ca location /etc/ze/issuer
+set pki local-ca blob synthetic-key-do-not-print
+EOF_CONFLICT
+
+stdin=malformed:terminator=EOF_MALFORMED
+#test @local %2026-12-03T12:00:00Z set pki local-ca type blob
+#test @local %2026-12-03T12:00:00Z set pki local-ca blob synthetic-key-do-not-print
+EOF_MALFORMED
+
+stdin=relative-location:terminator=EOF_RELATIVE
+pki { local-ca { type location; location relative/issuer; } }
+EOF_RELATIVE
+
+stdin=inactive-selection:terminator=EOF_INACTIVE
+pki { inactive: local-ca { type blob; blob "synthetic-key-do-not-print"; } }
+EOF_INACTIVE
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=missing-type
+expect=exit:code=1
+expect=stdout:contains=pki local-ca requires a source type
+expect=stdout:contains=set pki local-ca type location or set pki local-ca type blob
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=conflicting
+expect=exit:code=1
+expect=stdout:contains=pki local-ca has both location and blob settings
+expect=stdout:contains=delete pki local-ca blob
+reject=stdout:contains=synthetic-key-do-not-print
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=malformed
+expect=exit:code=1
+expect=stdout:contains=pki local-ca blob cannot supply a signing pair
+expect=stdout:contains=matching ECDSA PKCS#8 private key
+reject=stdout:contains=synthetic-key-do-not-print
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=relative-location
+expect=exit:code=1
+expect=stdout:contains=pki local-ca location requires an absolute directory
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=inactive-selection
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+reject=stdout:contains=synthetic-key-do-not-print

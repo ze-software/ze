@@ -299,6 +299,11 @@ func TestDoctorClassifiesInactiveAndExpiredLocalCA(t *testing.T) {
 	if !strings.Contains(findings[0].Message, "offline caller (effective UID") || strings.Contains(findings[0].Help, pemBlockPrivateKey) {
 		t.Fatalf("explicit expiry finding lacked inspection context or disclosed a key: %+v", findings[0])
 	}
+	for _, date := range []time.Time{template.NotBefore, template.NotAfter} {
+		if !strings.Contains(findings[0].Help, date.UTC().Format(time.RFC3339)) {
+			t.Fatalf("explicit expiry finding omits validity date %s: %+v", date, findings[0])
+		}
+	}
 	ctx.TargetStore = diagnostic.TargetStoreAbsent
 	selection.SetInactive(true)
 	if findings := checkCARoot(ctx); len(findings) != 0 {

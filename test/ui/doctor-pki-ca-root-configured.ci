@@ -1,0 +1,93 @@
+# Question: does doctor inspect an explicit CA offline but answer from the
+# daemon's retained issuer at runtime, without opening another CA location?
+# A unit test can classify a pair. Only the CLI and a running daemon can prove
+# the selection and trust the report uses on each side of the SSH boundary.
+# VALIDATES: missing and partial pair diagnostics, matching local validation,
+# and the active root record (AC-4, AC-12).
+
+option=timeout:value=90s
+option=storage:value=disk
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ZE_SSH_PORT:value=$PORT
+option=env:var=ZE_SSH_PASSWORD:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=doctor-config.sh:terminator=EOF_SETUP
+set -eu
+base=$(pwd -P)
+cat > selected.conf <<EOF
+system {
+    authentication {
+        user admin { password "\$2a\$04\$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; }
+    }
+}
+environment {
+    ntp { enabled true; }
+    ssh { enabled true; server local { ip 127.0.0.1; port $PORT; } }
+}
+pki { local-ca { type location; location "$base/selected-ca"; } }
+EOF
+mkdir -m 755 alternate-ca
+cat > alternate.conf <<EOF
+environment { ntp { enabled true; } }
+pki { local-ca { type location; location "$base/alternate-ca"; } }
+EOF
+EOF_SETUP
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=sh doctor-config.sh:exit=0
+
+cmd=foreground:seq=3:exec=ze doctor --json config selected.conf:exit=0
+expect=stdout:contains=doctor-pki-ca-root-missing
+expect=stdout:contains=/selected-ca
+expect=stdout:contains=offline caller (effective UID
+cmd=foreground:seq=4:exec=test ! -e selected-ca:exit=0
+
+cmd=background:seq=5:exec=ze start selected.conf:name=seed:ready=Ze running.
+cmd=stop:seq=6:name=seed:signal=term
+cmd=foreground:seq=7:exec=cp selected-ca/ca-cert.pem original.pem:exit=0
+cmd=foreground:seq=8:exec=mv selected-ca/ca-key.pem matching.key:exit=0
+
+cmd=foreground:seq=9:exec=ze doctor --json config selected.conf:exit=1
+expect=stdout:contains=doctor-tls-invalid
+expect=stdout:contains=/selected-ca/ca-key.pem
+expect=stdout:contains=offline caller (effective UID
+cmd=foreground:seq=10:exec=ze config validate selected.conf:exit=1
+expect=stdout:contains=/selected-ca/ca-key.pem
+expect=stdout:contains=offline caller (effective UID
+cmd=foreground:seq=11:exec=test ! -e selected-ca/ca-key.pem:exit=0
+cmd=foreground:seq=12:exec=cmp original.pem selected-ca/ca-cert.pem:exit=0
+cmd=foreground:seq=13:exec=mv matching.key selected-ca/ca-key.pem:exit=0
+
+cmd=foreground:seq=14:exec=ze doctor --json config selected.conf:exit=0
+expect=stdout:contains=doctor-pki-ca-root-status
+expect=stdout:contains=/selected-ca
+expect=stdout:contains=offline caller (effective UID
+
+cmd=background:seq=15:exec=ze start selected.conf:name=daemon:ready=Ze running.
+# Remove the on-disk key after this process took ownership of its issuer. A
+# fresh disk read would produce the same refusal as the offline check above.
+cmd=foreground:seq=16:exec=mv selected-ca/ca-key.pem matching.key:exit=0
+cmd=foreground:seq=17:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains=doctor-pki-ca-root-status
+expect=stdout:contains=active local CA
+expect=stdout:contains=/selected-ca
+reject=stdout:contains=doctor-tls-invalid
+
+# This directory would fail the offline permissions check. The daemon checks
+# the declaration and reports it without treating the directory as inspected.
+cmd=foreground:seq=18:exec=ze cli -c "show doctor config alternate.conf | json":exit=0
+expect=stdout:contains=doctor-pki-ca-root-status
+expect=stdout:contains=/alternate-ca
+expect=stdout:contains=host readiness is unverified
+reject=stdout:contains=doctor-tls-invalid
+
+cmd=foreground:seq=19:exec=mv matching.key selected-ca/ca-key.pem:exit=0
+cmd=stop:seq=20:name=daemon:signal=term

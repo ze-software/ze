@@ -9,7 +9,7 @@
 | Scope | complete |
 | Level | experimental |
 | Components | internal/component/pki, internal/component/plugin/leaf.go, internal/appliance/ca.go |
-| Real-path tests | test/plugin/pki-ca-root-export.ci, test/plugin/pki-certificate-export-show.ci, test/reload/pki-reference-reload.ci, test/reload/pki-reference-reload-broken.ci, test/ui/doctor-pki-cert.ci, test/ui/test-pki-certificate-forms-are-separate-commands.ci |
+| Real-path tests | test/plugin/pki-ca-root-export.ci, test/plugin/pki-local-ca-boot.ci, test/plugin/pki-local-ca-legacy-recovery.ci, test/parse/pki-local-ca-validation.ci, test/ui/doctor-pki-ca-root-configured.ci, test/plugin/pki-certificate-export-show.ci, test/reload/pki-reference-reload.ci, test/reload/pki-reference-reload-broken.ci, test/ui/doctor-pki-cert.ci, test/ui/test-pki-certificate-forms-are-separate-commands.ci |
 | Docs | docs/guide/configuration.md, docs/guide/ipsec.md |
 | Doc review | 2026-11-28: `certificateDER` and `privateKeyDER` accept inline certificate and key material. `ServerTLSMaterial` supplies the leaf, intermediates and PKCS#8 private key to TLS consumers, as the configuration and IPsec guides describe. |
 | Defect review | 2026-10-07: audit found no open immediate spec against the PKI store; journal rows naming a Component, not each re-verified here: concurrent-session-corruption.md:12, declared-format-contradicts-payload.md:33, deferral-sized-from-the-visible-half.md:2, documentation-shows-config-the-parser-refuses.md:27, full-disk-false-red.md:25, lint-contract-not-applied.md:20, material-expires-with-no-renewal-path.md:3 |

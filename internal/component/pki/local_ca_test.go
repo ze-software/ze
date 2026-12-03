@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/pkg/zefs"
 )
 
@@ -30,7 +31,9 @@ import (
 // configuration, survives authored serialization, and signs usable TLS.
 // PREVENTS: private PEM or its encoded spelling reaching the config display.
 func TestInlineLocalCAConfigRoundTrip(t *testing.T) {
-	cert, key := testLocalCAPair(t, testLocalCATemplate())
+	template := testLocalCATemplate()
+	template.Subject = pkix.Name{CommonName: "ze-plugin-hub", Organization: []string{"Configured CA"}}
+	cert, key := testLocalCAPair(t, template)
 	bundle := string(cert) + string(key)
 	quoted := config.QuoteIfNeeded(bundle)
 	schema, err := config.YANGSchema()
@@ -147,7 +150,7 @@ func testInlineLocalCAHandshake(t *testing.T, root *Root, export string) {
 	go func() { serverErr <- server.HandshakeContext(ctx) }()
 	client := tls.Client(clientEnd, &tls.Config{MinVersion: tls.VersionTLS13, ServerName: hostname, RootCAs: anchors})
 	if err := client.HandshakeContext(ctx); err != nil {
-		t.Fatalf("TLS client refused the inline issuer: %v", err)
+		t.Fatalf("TLS client refused the selected issuer: %v", err)
 	}
 	if err := <-serverErr; err != nil {
 		t.Fatalf("TLS server handshake: %v", err)
@@ -261,6 +264,143 @@ func TestConfiguredLocalCAIssuerProfile(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// VALIDATES: AC-1 -- startup from a different working directory and import of a
+// ZeFS backup both keep the same persistent signing pair.
+// PREVENTS: the daemon generating a loose CA or replacing portable trust.
+func TestLocalCADefaultPersistsAcrossWorkingDirectories(t *testing.T) {
+	source, err := ParseLocalCASource(config.NewTree())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, path := newRootStore(t)
+	var first *Root
+	if !t.Run("generate", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		inspection, err := source.Inspect(store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if inspection.Root() != nil || inspection.Ephemeral() {
+			t.Fatal("a new owned store should require persistent first generation")
+		}
+		first, err = inspection.Activate()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first == nil {
+			t.Fatal("first activation returned no persistent CA")
+		}
+		testNoLooseLocalCA(t)
+	}) {
+		return
+	}
+	artifact := filepath.Join(t.TempDir(), "ca-backup.zefs")
+	if _, err := storage.Backup(store, artifact, false, zefs.Spare(0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	importDir := t.TempDir()
+	for _, tc := range []struct {
+		name string
+		open func() (storage.Storage, error)
+	}{
+		{name: "reopen", open: func() (storage.Storage, error) { return storage.Open(filepath.Dir(path)) }},
+		{name: "import", open: func() (storage.Storage, error) { return storage.ImportBlob(artifact, importDir) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			opened, err := tc.open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := opened.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			inspection, err := source.Inspect(opened)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if inspection.Root() == nil || inspection.Ephemeral() {
+				t.Fatal("the selected store lost the existing signing pair")
+			}
+			root, err := inspection.Activate()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if root == nil || !bytes.Equal(first.Certificate().Raw, root.Certificate().Raw) {
+				t.Fatal("the persistent CA changed")
+			}
+			testNoLooseLocalCA(t)
+			testInlineLocalCAHandshake(t, root, string(first.CertificatePEM()))
+		})
+	}
+}
+
+// VALIDATES: AC-2 and AC-8 -- the default storeless source creates independent
+// ephemeral issuers and guards first generation against a historical CA entry.
+// PREVENTS: storeless startup making loose material or replacing legacy trust.
+func TestLocalCAStorelessStartUsesNewIssuer(t *testing.T) {
+	t.Chdir(t.TempDir())
+	source, err := ParseLocalCASource(config.NewTree())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var issuers [2]*Root
+	for i := range issuers {
+		inspection, err := source.Inspect(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !inspection.Ephemeral() || inspection.Root() != nil {
+			t.Fatal("the default source without a store should require ephemeral generation")
+		}
+		issuers[i], err = inspection.Activate()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if issuers[i] == nil {
+			t.Fatal("storeless activation returned no ephemeral CA")
+		}
+		testNoLooseLocalCA(t)
+	}
+	if bytes.Equal(issuers[0].Certificate().Raw, issuers[1].Certificate().Raw) {
+		t.Fatal("independent storeless starts used the same CA")
+	}
+	testInlineLocalCAHandshake(t, issuers[0], string(issuers[0].CertificatePEM()))
+	if err := os.MkdirAll("meta/ca", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const legacyName = "meta/ca/cert"
+	original := issuers[0].CertificatePEM()
+	if err := os.WriteFile(legacyName, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	guarded, err := source.Inspect(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := guarded.Activate(); !errors.Is(err, ErrLegacyLocalCA) || !strings.Contains(err.Error(), legacyName) {
+		t.Fatalf("storeless generation with a historical CA should name that path: %v", err)
+	}
+	if got, err := os.ReadFile(legacyName); err != nil || !bytes.Equal(got, original) {
+		t.Fatalf("storeless generation changed the historical certificate: %v", err)
+	}
+	if _, err := os.Lstat("meta/ca/key"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("storeless generation created a historical key: %v", err)
+	}
+}
+
+func testNoLooseLocalCA(t *testing.T) {
+	t.Helper()
+	if _, err := os.Lstat("meta/ca"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("local CA activation created a CA directory in the working directory: %v", err)
 	}
 }
 
