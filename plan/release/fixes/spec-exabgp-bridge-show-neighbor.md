@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | bgp |
@@ -555,7 +555,7 @@ when the design is presented for approval.
 | # | Severity | Finding | Location | Fixed by |
 |---|----------|---------|----------|----------|
 
-## Design work remaining
+## Design approval
 
 On 2026-12-03 an independent review identified three gaps in the proposed
 projection. AC-2 now obtains configured-only settings and authorization
@@ -568,6 +568,8 @@ reviewer verified the targeted corrections in follow-up review.
 
 Antigravity recorded an independent approval on 2026-12-03 for digest
 `1b7572fde4c0ad1eb3cc762b06b49d864f0d549a87dcdb88269a81866b5fc701`.
-Ze's native design check reports that the spec is ready to present.
-The next step is Thomas's terminal approval. The peer-state producer
-dependency still needs its own current design judgment and approval.
+Thomas approved that digest from his terminal on 2026-12-03 with the words
+“I approve the ExaBGP neighbor inspection design”.
+
+The peer-state producer dependency still needs its own current design
+judgment and approval before implementation can proceed.
