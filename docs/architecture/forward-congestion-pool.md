@@ -203,15 +203,23 @@ and once the family is claimed. A bound replay also stands down when its
 captured session's negotiation is known and excludes the family. Otherwise
 it claims the family and queues the marker.
 
-The item is marked as part of the initial update: it passes the fence behind
-the replay, and the live changes the fence holds follow it. The worker counts
-the marker as sent after the flush that writes it. The item records whether it
-took the family's claim (`fwdEndOfRIB.ownsClaim`). When the write fails, the
-worker hands back a claim the item owns, and only that one (`settleEndOfRIB`):
-a requested marker queued while the sync or a replay holds the claim must not
-release it, or a second automatic marker would go out for the family.
+Replay markers (`AnnounceReplayEOR`) and requested markers whose issuer holds
+no active origin contribution for that peer and family are marked as part of
+the initial update (`initialUpdate: true`): they pass the fence behind the
+replay, and the live changes the fence holds follow them. A requested marker
+(`AnnounceEOR`) whose issuer holds an active origin contribution for that peer
+and family (`originReceiptStore.hasCurrentForProducerPeerFamily`) is queued
+with `initialUpdate: false`, so it waits behind the peer's replay fence until
+the selected-output owner flushes its initial retained origins and lowers the
+fence (`SignalAPIReady`). The worker counts the marker as sent after the flush
+that writes it. The item records whether it took the family's claim
+(`fwdEndOfRIB.ownsClaim`). When the write fails, the worker hands back a claim
+the item owns, and only that one (`settleEndOfRIB`): a requested marker queued
+while the sync or a replay holds the claim must not release it, or a second
+automatic marker would go out for the family.
 <!-- source: internal/component/bgp/reactor/forward_eor.go -- fwdEndOfRIB, queueEndOfRIB, settleEndOfRIB -->
 <!-- source: internal/component/bgp/reactor/reactor_api_forward.go -- AnnounceEOR, AnnounceReplayEOR, announceEOR -->
+<!-- source: internal/component/bgp/reactor/origin_receipt.go -- originReceiptStore.hasCurrentForProducerPeerFamily -->
 
 The fence belongs to one peer. Other destinations read their own fence, so a
 replay on one peer never delays forwarding to another. Held overflow buffers

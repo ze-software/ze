@@ -353,3 +353,44 @@ func (store *originReceiptStore) isReceiptCurrent(id, peerOwner uint64, fam fami
 	}
 	return nil
 }
+
+// hasCurrentForProducerPeerFamily reports whether store holds an active,
+// unrevoked origin contribution from sender for peer and fam.
+// Safe for concurrent use; takes only store.mu.
+func (store *originReceiptStore) hasCurrentForProducerPeerFamily(sender plugin.Sender, peer *Peer, fam family.Family) bool {
+	if store == nil {
+		return false
+	}
+	if peer == nil {
+		return false
+	}
+	if !sender.IsSet() {
+		return false
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if store.closed {
+		return false
+	}
+	for _, record := range store.current {
+		if record.revoked {
+			continue
+		}
+		if record.peer != peer {
+			continue
+		}
+		if record.key.peerOwner != peer.sourceOwner {
+			continue
+		}
+		if record.build == nil {
+			continue
+		}
+		if record.build.family != fam {
+			continue
+		}
+		if record.key.producer.sender().SameIssuer(sender) {
+			return true
+		}
+	}
+	return false
+}

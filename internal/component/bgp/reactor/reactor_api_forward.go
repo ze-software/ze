@@ -215,11 +215,16 @@ func (a *reactorAPIAdapter) announceEOR(sel *selector.Selector, fam family.Famil
 		// RFC 4724 Section 2: the marker indicates "the completion of the
 		// initial routing update", so it joins the peer's forward queue behind
 		// the items still owed there (queueEndOfRIB) and is written after
-		// them. The worker meters it once it reaches the socket. A reactor
+		// them. When an explicit request (once == false) comes from a producer
+		// that holds an active retained origin for (peer, fam), initialUpdate is
+		// false so the marker waits behind the peer's replay fence until the
+		// selected-output owner flushes those retained origins and lowers the
+		// fence. The worker meters it once it reaches the socket. A reactor
 		// without a forward pool queues nothing, so nothing is owed ahead and
 		// the marker is written at once.
 		if a.r.fwdPool != nil {
-			if !a.queueEndOfRIB(target, fam, update, claimed) {
+			initialUpdate := once || !a.r.originReceipts.hasCurrentForProducerPeerFamily(sender, peer, fam)
+			if !a.queueEndOfRIB(target, fam, update, claimed, initialUpdate) {
 				if claimed {
 					target.releaseEndOfRIBClaim(fam)
 				}

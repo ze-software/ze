@@ -183,3 +183,119 @@ Assess the fix on the default configuration path, preserve explicit options and 
 - [ ] Tests PASS (paste output)
 - [ ] Scoped verification run by main thread: `./le test unit pkg path ./internal/component/bgp/reactor/ ./internal/component/bgp/plugins/rib/` and `./le test plugin api-eor-during-initial-sync`
 - [ ] Closure: append `plan/templates/TEMPLATE-CLOSURE.md`, complete `/ze-review` gate, land Commit A + Commit B (`remove plan/release/fixes/spec-bgp-requested-eor-behind-retained-route.md`)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Added leaf-lock-only helper `originReceiptStore.hasCurrentForProducerPeerFamily` in `internal/component/bgp/reactor/origin_receipt.go` to check whether a requesting sender holds an active, unrevoked origin receipt for `(peer, peer.sourceOwner, fam)`.
+- Updated `reactorAPIAdapter.queueEndOfRIB` in `internal/component/bgp/reactor/forward_eor.go` to accept `initialUpdate bool` and updated `reactorAPIAdapter.announceEOR` in `internal/component/bgp/reactor/reactor_api_forward.go` to pass `initialUpdate := once || !a.r.originReceipts.hasCurrentForProducerPeerFamily(sender, peer, fam)`.
+- Added deterministic unit tests in `internal/component/bgp/reactor/eor_retained_origin_order_test.go` covering positive ordering behind `initialUpdateOwed` / `SignalAPIReady`, replay marker passthrough, different-producer/different-family/withdrawn isolation, and immediate release when no replay fence is held.
+
+### Bugs Found/Fixed
+- Resolved the 2026-11-29 journal row in `plan/journal/marker-overtakes-the-queue-it-brackets.md` (option (b) of C-2 implemented without blocking UP callbacks or altering reverse-dependency UP callback order; `api-eor-during-initial-sync` passed 20/20 iterations).
+
+### Documentation Updates
+- Updated `docs/architecture/forward-congestion-pool.md` ("The replay fence") to document that an explicitly requested End-of-RIB from a producer holding an active origin contribution waits behind the peer's replay fence (`initialUpdate: false`), adding the `origin_receipt.go` source anchor.
+- Added operator news fragment `website/changes/fragments/bgp-requested-eor-behind-retained-route.md`.
+
+### Deviations from Plan
+- Implemented directly on owner order ("please implement the follow up defects") using option (b) of C-2 via the existing `Peer.initialUpdateOwed` replay fence (`bgp-rib`'s `FencesLiveForwards: true` and `signalSelectedReady` -> `Peer.SignalAPIReady`), preserving reverse-dependency peer-UP delivery order without any new callback blocking.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Keep requested End-of-RIB behind retained origin routes during initial sync | Done | `origin_receipt.go` `hasCurrentForProducerPeerFamily`, `forward_eor.go` `queueEndOfRIB`, `reactor_api_forward.go` `announceEOR` | Holds requested EOR behind `initialUpdateOwed` until `bgp-rib` flushes retained routes and calls `SignalAPIReady` |
+| Preserve reverse-dependency peer-UP order and non-blocking callbacks | Done | `deliverPeerState` untouched; `queueEndOfRIB` returns immediately | Verified by unit tests and 20/20 live runs of `api-eor-during-initial-sync` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestRequestedEORFollowsRetainedOriginRoute` and `test/plugin/api-eor-during-initial-sync.ci` | 20/20 live iterations passed (`100.0%`, `22.5s`) |
+| AC-2 | Done | `TestReplayEORPassesFenceWithRetainedOrigin`, `TestRequestedEORNotHeldWithoutMatchingOrigin`, `TestRequestedEORLeavesWhenNoReplayFenceHeld`, `TestReplayEndOfRIBFollowsTheReplay` | All passed in `internal/component/bgp/reactor/` (`66.3s`); `deliverPeerState` unchanged |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestRequestedEORFollowsRetainedOriginRoute` | Done | `internal/component/bgp/reactor/eor_retained_origin_order_test.go` | Passed (`66.3s` combined reactor run) |
+| `TestReplayEORPassesFenceWithRetainedOrigin`, `TestRequestedEORNotHeldWithoutMatchingOrigin`, `TestRequestedEORLeavesWhenNoReplayFenceHeld` | Done | `internal/component/bgp/reactor/eor_retained_origin_order_test.go` | Passed (`66.3s` combined reactor run) |
+| `api-eor-during-initial-sync` | Done | `test/plugin/api-eor-during-initial-sync.ci` | Passed 20/20 iterations (`100.0%`, `22.5s`) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/bgp/reactor/origin_receipt.go`, `forward_eor.go`, `reactor_api_forward.go` | Done | Producer/peer/family check wired into `queueEndOfRIB` |
+| `internal/component/bgp/reactor/eor_retained_origin_order_test.go` | Done | Deterministic positive and negative unit coverage |
+| `docs/architecture/forward-congestion-pool.md` | Done | Updated replay-fence End-of-RIB documentation and source anchor |
+
+### Audit Summary
+- **Total items:** 3
+- **Done:** 3
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Requested End-of-RIB never overtakes an earlier retained route announced during peer UP | Functional stress run + unit test | `./le test bgp plugin -c 20 api-eor-during-initial-sync`: 20/20 passed (`100.0%`, `22.5s`); `TestRequestedEORFollowsRetainedOriginRoute` passed |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None | All acceptance criteria implemented and verified | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/bgp-requested-eor-behind-retained-route-16fa8237-1882-4375-96e2-6359b7e33384.md` |
+| `./le spec review check` | `clean` (4 files, hashes match) |
+| Rounds | 1 (0 BLOCKER, 0 ISSUE, 1 NOTE) |
+| Reviewer lenses used | `independent ze-read (logic+wiring, lock-order, edge-cases, go-style, docs)` |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| none | - | - | - | - |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/bgp/reactor/eor_retained_origin_order_test.go` | Yes | New unit test file passed in reactor suite |
+| `test/plugin/api-eor-during-initial-sync.ci` | Yes | Passed 20/20 iterations (`22.5s`) |
+| `website/changes/fragments/bgp-requested-eor-behind-retained-route.md` | Yes | Created operator news fragment |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Peer receives `1.1.0.0/24` before requested IPv4 End-of-RIB across repeated runs | `api-eor-during-initial-sync` passed 20/20 (`22.5s`) and `TestRequestedEORFollowsRetainedOriginRoute` passed |
+| AC-2 | No callback deadlock and reverse-dependency UP delivery order preserved | `deliverPeerState` unchanged; `TestReplayEORPassesFenceWithRetainedOrigin`, `TestRequestedEORNotHeldWithoutMatchingOrigin`, `TestRequestedEORLeavesWhenNoReplayFenceHeld`, `TestReplayEndOfRIBFollowsTheReplay` passed |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| External API process announcing a route then requesting End-of-RIB inside peer UP on a `manual-eor true` peer | `test/plugin/api-eor-during-initial-sync.ci` | Verified live across 20/20 iterations (`100.0%`, `22.5s`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| R-1 | confirmed | Resolved without reordering UP callbacks or blocking callbacks by holding the queued End-of-RIB (`initialUpdate: false`) behind `Peer.initialUpdateOwed` until `bgp-rib` calls `SignalAPIReady` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/forward-congestion-pool.md` ("The replay fence") | Anchored to `forward_eor.go`, `reactor_api_forward.go`, `origin_receipt.go` | Verified by independent `ze-read` reviewer and `./le doc check all` (0 findings on edited file) |

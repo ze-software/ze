@@ -41,17 +41,23 @@ type fwdEndOfRIB struct {
 // the queue, and a receiver acting on it (a graceful-restart helper purging
 // stale routes) read an initial update as complete that was not.
 //
-// The item is marked as part of the initial update, so it passes the replay
-// fence the way the replay ahead of it does (Peer.forwardOrderHold): the marker
-// ends the initial update, and the live changes the fence holds follow it.
-func (a *reactorAPIAdapter) queueEndOfRIB(target announceTarget, fam family.Family, update *message.Update, ownsClaim bool) bool {
+// initialUpdate controls whether the marker passes the peer's replay fence
+// (Peer.forwardOrderHold). Replay markers (once == true) and requested markers
+// whose producer holds no active retained origin for (peer, fam) pass
+// initialUpdate == true so they pass the fence behind the replay and live
+// changes follow them. An explicit requested marker (once == false) from a
+// producer holding an active retained origin for (peer, fam) passes
+// initialUpdate == false so it waits behind the replay fence until the
+// selected-output owner flushes its initial retained origins and lowers the
+// fence (SignalAPIReady -> wakeForwardOverflow).
+func (a *reactorAPIAdapter) queueEndOfRIB(target announceTarget, fam family.Family, update *message.Update, ownsClaim, initialUpdate bool) bool {
 	return a.r.fwdPool.dispatchOverflow(fwdKey{peerAddr: target.peer.settings.PeerKey()}, &fwdItem{
 		updates:            []*message.Update{update},
 		peer:               target.peer,
 		session:            target.session,
 		destinationOwner:   target.destinationOwner,
 		destinationSession: target.destinationSession,
-		initialUpdate:      true,
+		initialUpdate:      initialUpdate,
 		endOfRIB:           &fwdEndOfRIB{session: target.session, family: fam, ownsClaim: ownsClaim},
 	})
 }
