@@ -39,8 +39,8 @@ type Parser struct {
 	// statements are collected at their terminator; no invalid tree escapes.
 	collecting bool
 	refusals   []error
-	// skipUnknownRoots is set by SkipUnknownRoots alone. Off, an unknown
-	// top-level keyword is refused, which is every parse but the first pass.
+	// skipUnknownRoots enables skips at the top level and at projected
+	// ancestors. Only the first pass uses it.
 	skipUnknownRoots bool
 }
 
@@ -49,13 +49,10 @@ func NewParser(schema *Schema) *Parser {
 	return &Parser{schema: schema}
 }
 
-// SkipUnknownRoots makes Parse skip a top-level statement whose keyword the
-// schema does not hold, with its whole block, where it would refuse it. It is
-// the mode of the first pass (FirstPass), which reads the plugin declarations
-// of a config before the modules of its external plugins are known.
+// SkipUnknownRoots makes Parse skip statements outside the projected schema
+// at the top level and at ancestors of a selected first-pass subtree.
 //
-// Only the top level of a whole file is covered: a keyword unknown inside a
-// root the schema holds is still refused, and so is every keyword of ParseAt.
+// Each selected subtree and each ParseAt fragment still refuses unknown fields.
 // The tree a skipping parse answers holds a part of the file, and the comments
 // of the skipped statements are dropped: it MUST NOT be serialized, saved,
 // diffed or handed to a validator as the operator's config.
@@ -107,6 +104,9 @@ func (p *Parser) ParseAt(input string, contextPath []string) (*Tree, error) {
 		var b textbuf.Buffer
 		return nil, errors.New(b.Str("unknown context path: ").Join(contextPath, " ").String())
 	}
+	skip := p.skipUnknownRoots
+	p.skipUnknownRoots = false
+	defer func() { p.skipUnknownRoots = skip }()
 	p.tok = newTokenizer(input)
 	p.warnings = nil
 	p.stmtTree = nil
@@ -116,7 +116,7 @@ func (p *Parser) ParseAt(input string, contextPath []string) (*Tree, error) {
 	if parent, ok := p.schema.LookupTokenPath(context).(ChildProvider); ok {
 		known = parent.Children()
 	}
-	// A fragment never skips: SkipUnknownRoots covers the top level of a file.
+	// A fragment never skips, even when its schema comes from the first pass.
 	tree, err := p.refuseUnterminated(p.parseBody("unknown keyword", func(name string, known []string) string {
 		return KeywordHint(context, name, known)
 	}, known, func(name string) Node {
@@ -604,6 +604,9 @@ func (p *Parser) parseContainer(tree *Tree, name string, node *ContainerNode) er
 				p.stmtTree = tree.GetContainer(name)
 				return nil
 			}
+			if p.skipUnknownRoots && node.firstPassBranch {
+				return p.skipStatement(tok.value, tok.line)
+			}
 		}
 		// A value on a non-presence container is the shape a leaf left behind when
 		// it became a container (add-path `limit 10;`), so the refusal names the
@@ -653,6 +656,13 @@ func (p *Parser) parseContainer(tree *Tree, name string, node *ContainerNode) er
 
 		fieldNode := node.Get(fieldName)
 		if fieldNode == nil {
+			if p.skipUnknownRoots && node.firstPassBranch {
+				if err := p.skipStatement(fieldName, tok.line); err != nil {
+					return err
+				}
+				comments.drop()
+				continue
+			}
 			// Check if container allows unknown fields (ze:allow-unknown-fields)
 			if node.AllowUnknown {
 				// Parse unknown field as string leaf: "key value;"

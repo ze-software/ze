@@ -152,8 +152,7 @@ func TestFirstPassRefusesUnfinishedSkippedStatement(t *testing.T) {
 // TestFirstPassKeepsKnownRootsStrict writes an unknown keyword inside the
 // plugin block, in both forms.
 //
-// VALIDATES: the skip covers unknown roots only; a root the first pass holds is
-// parsed as strictly as the full parse parses it.
+// VALIDATES: a selected first-pass root is parsed as strictly as in a full parse.
 // PREVENTS: a mistyped leaf of a plugin declaration being skipped, so the
 // plugin runs without what the operator wrote.
 func TestFirstPassKeepsKnownRootsStrict(t *testing.T) {
@@ -170,6 +169,112 @@ func TestFirstPassKeepsKnownRootsStrict(t *testing.T) {
 			require.Error(t, err)
 			assert.Nil(t, result)
 			assert.Contains(t, err.Error(), "runn")
+		})
+	}
+}
+
+// VALIDATES: first pass skips PKI siblings while still refusing misspellings
+// inside the reserved local CA subtree in each file format.
+// PREVENTS: losing an explicitly selected CA before an external plugin forks.
+func TestFirstPassKeepsPKISiblingAugment(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		input  string
+		broken string
+	}{
+		{
+			name:   "brace",
+			input:  `pki { external-probe { value "}"; } local-ca { type location; location /etc/ze/ca; } }`,
+			broken: `pki { external-probe 1; local-ca { type location; locatio /etc/ze/ca; } }`,
+		},
+		{
+			name:   "set",
+			input:  "set pki external-probe value a\nset pki local-ca type location\nset pki local-ca location /etc/ze/ca\n",
+			broken: "set pki external-probe value a\nset pki local-ca type location\nset pki local-ca locatio /etc/ze/ca\n",
+		},
+		{
+			name:   "set with metadata",
+			input:  "#operator @local %2026-12-03T12:00:00Z set pki external-probe value a\n#operator @local %2026-12-03T12:00:00Z set pki local-ca type location\n#operator @local %2026-12-03T12:00:00Z set pki local-ca location /etc/ze/ca\n",
+			broken: "#operator @local %2026-12-03T12:00:00Z set pki local-ca locatio /etc/ze/ca\n",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := FirstPass(tt.input, "", nil)
+			require.NoError(t, err)
+			pki := result.EarlyConfig().GetContainer("pki")
+			require.NotNil(t, pki)
+			require.Nil(t, pki.GetContainer("external-probe"))
+			localCA := pki.GetContainer("local-ca")
+			require.NotNil(t, localCA)
+			location, found := localCA.Get("location")
+			require.True(t, found)
+			assert.Equal(t, "/etc/ze/ca", location)
+
+			_, err = FirstPass(tt.broken, "", nil)
+			require.ErrorContains(t, err, "locatio")
+
+			full, err := YANGSchema()
+			require.NoError(t, err)
+			switch DetectFormat(tt.input) {
+			case FormatHierarchical:
+				_, err = NewParser(full).Parse(tt.input)
+			case FormatSet:
+				_, err = NewSetParser(full).Parse(tt.input)
+			case FormatSetMeta:
+				_, _, err = NewSetParser(full).ParseWithMeta(tt.input)
+			}
+			require.ErrorContains(t, err, "external-probe")
+		})
+	}
+}
+
+// VALIDATES: the independent first-pass reader skips a malformed bus field
+// and accepts flattened PKI config with an external sibling.
+// PREVENTS: downgrade admission mistaking the current issuer for an omitted one.
+func TestReadFirstPassSubtreeSkipsOtherEarlyRoots(t *testing.T) {
+	input := `pki external-probe { value 1; }
+pki local-ca { type location; location /etc/ze/ca; }
+bus { obsolete; }`
+	_, err := FirstPass(input, "", nil)
+	require.ErrorContains(t, err, "obsolete")
+
+	tree, err := ReadFirstPassSubtree(input, "pki", "local-ca")
+	require.NoError(t, err)
+	assert.Nil(t, tree.GetContainer("bus"))
+	pki := tree.GetContainer("pki")
+	require.NotNil(t, pki)
+	localCA := pki.GetContainer("local-ca")
+	require.NotNil(t, localCA)
+	location, found := localCA.Get("location")
+	require.True(t, found)
+	assert.Equal(t, "/etc/ze/ca", location)
+
+	_, err = ReadFirstPassSubtree(input, "pki", "external-probe")
+	require.ErrorContains(t, err, "not a compiled first-pass path")
+}
+
+// VALIDATES: deactivation and deletion remove the selected subtree from the
+// projected schema's tree, including its presence shorthand.
+// PREVENTS: a source removed in the authored config taking effect at boot.
+func TestReadFirstPassSubtreePrunesInactiveAndDeleted(t *testing.T) {
+	for _, input := range []string{
+		`pki { inactive: local-ca { type location; location /tmp/ca; } }`,
+		`pki { inactive: local-ca; }`,
+		"set pki local-ca type location\nset pki local-ca location /tmp/ca\ninactive pki local-ca\n",
+		"set pki local-ca\ninactive pki local-ca\n",
+		"set pki local-ca\ndelete pki local-ca\n",
+		"set pki local-ca type location\ndelete pki\n",
+		"#operator @local %2026-12-03T12:00:00Z set pki local-ca\n#operator @local %2026-12-03T12:00:00Z inactive pki local-ca\n",
+		"#operator @local %2026-12-03T12:00:00Z set pki local-ca type location\n#operator @local %2026-12-03T12:00:00Z delete pki local-ca\n",
+	} {
+		t.Run(input, func(t *testing.T) {
+			tree, err := ReadFirstPassSubtree(input, "pki", "local-ca")
+			require.NoError(t, err)
+			if pki := tree.GetContainer("pki"); pki != nil {
+				require.Nil(t, pki.GetContainer("local-ca"))
+				_, present := pki.Get("local-ca")
+				require.False(t, present)
+			}
 		})
 	}
 }
@@ -375,7 +480,7 @@ func TestStrictParseStillRefusesUnknownRoot(t *testing.T) {
 
 // TestParseAtNeverSkips parses a fragment at a context with the skip mode on.
 //
-// VALIDATES: the mode covers the top level of a whole file only.
+// VALIDATES: the mode applies only when parsing a whole file.
 // PREVENTS: an editor fragment losing an unknown keyword to a mode meant for boot.
 func TestParseAtNeverSkips(t *testing.T) {
 	schema, err := PluginOnlySchema()
@@ -392,8 +497,8 @@ func TestParseAtNeverSkips(t *testing.T) {
 // the schema of the whole process, before and after a first pass.
 //
 // VALIDATES: the first-pass schema is cut from the set yang.DefaultLoader
-// already resolved: its roots are the full schema's own nodes, and a first pass
-// leaves the resolved set and the cached schema as they were.
+// already resolved: its selected subtrees are the full schema's own nodes,
+// and a first pass leaves the resolved set and the cached schema as they were.
 // PREVENTS: a second resolve of every module on each start (AC-9, A-11).
 func TestPluginOnlySchemaSharesTheResolvedSet(t *testing.T) {
 	resolvedBefore, err := yang.DefaultLoader()
@@ -407,7 +512,12 @@ func TestPluginOnlySchemaSharesTheResolvedSet(t *testing.T) {
 	require.NotNil(t, sub.Get("environment"))
 	assert.Same(t, full.Get("bus"), sub.Get("bus"))
 	assert.Same(t, full.Get("environment"), sub.Get("environment"))
-	assert.ElementsMatch(t, []string{"bus", "environment"}, sub.Children())
+	assert.ElementsMatch(t, []string{"bus", "environment", "pki"}, sub.Children())
+	pki, ok := sub.Get("pki").(*ContainerNode)
+	require.True(t, ok)
+	assert.NotSame(t, full.Get("pki"), pki)
+	assert.Equal(t, []string{"local-ca"}, pki.Children())
+	assert.Same(t, full.LookupTokenPath([]string{"pki", "local-ca"}), pki.Get("local-ca"))
 
 	_, err = FirstPass("bgp {\n    router-id 192.0.2.254;\n}\n", "", nil)
 	require.NoError(t, err)

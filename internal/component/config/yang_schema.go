@@ -25,39 +25,65 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// PluginOnlySchema answers the schema of the first pass (FirstPass): the roots
-// Ze reads to RUN a declared external program, before that program's own module
-// is known. They are derived from the ze:first-pass annotations of the resolved
-// -conf modules (`bus`, which holds the declarations and hub listener, and
-// `environment`). Every other root is absent, so a strict parse over this
-// schema refuses it and a parser in SkipUnknownRoots mode skips it.
+// PluginOnlySchema answers the schema of the first pass (FirstPass), derived
+// from the compiled -conf modules' ze:first-pass annotations. It contains the
+// selected subtrees and the ancestors needed to reach them.
 //
-// The schema is cut from SchemaOf(resolved), never resolved again: each root is
-// the full schema's own node, including all the children added by augments.
-// The first pass runs on every start, so a loader of its own would cost each
-// start a second resolve of the whole module set. The nodes are shared with
-// YANGSchema and MUST NOT be written through this schema.
+// The schema reuses the full schema's selected nodes. Only the paths from the
+// top level to those nodes are copied and pruned. Callers MUST keep the shared
+// nodes immutable.
 //
-// A root this build's schema does not hold is left out. No config of this
-// build can hold it either: the full parse refuses it.
+// A path unavailable in this build's schema is left out.
 func PluginOnlySchema() (*Schema, error) {
 	resolved, err := yang.DefaultLoader()
 	if err != nil {
 		return nil, fmt.Errorf("resolve YANG modules: %w", err)
 	}
+	return firstPassSchemaOf(resolved, resolved.FirstPassPaths())
+}
+
+func firstPassSchemaOf(resolved *yang.Resolved, paths []string) (*Schema, error) {
 	full, err := SchemaOf(resolved)
 	if err != nil {
 		return nil, err
 	}
 	schema := NewSchema()
-	for _, root := range resolved.FirstPassRoots() {
-		node := full.Get(root)
-		if node == nil {
+	for _, path := range paths {
+		parts := SplitPath(path)
+		if full.LookupTokenPath(parts) == nil {
 			continue
 		}
-		schema.Define(root, node)
+		if err := projectFirstPassPath(full.root, schema.root, parts); err != nil {
+			return nil, err
+		}
 	}
 	return schema, nil
+}
+
+// projectFirstPassPath copies the intervening container definitions. Several
+// selected paths can share a pruned container, which is added only once.
+func projectFirstPassPath(full, projected *ContainerNode, parts []string) error {
+	for _, name := range parts[:len(parts)-1] {
+		definition, ok := full.Get(name).(*ContainerNode)
+		if !ok {
+			return fmt.Errorf("first-pass path %q has non-container ancestor %q", JoinPath(parts...), name)
+		}
+		branch, ok := projected.Get(name).(*ContainerNode)
+		if !ok {
+			copyOf := *definition
+			copyOf.children = make(map[string]Node)
+			copyOf.order = nil
+			copyOf.firstPassBranch = true
+			branch = &copyOf
+			projected.children[name] = branch
+			projected.order = append(projected.order, name)
+		}
+		full, projected = definition, branch
+	}
+	name := parts[len(parts)-1]
+	projected.children[name] = full.Get(name)
+	projected.order = append(projected.order, name)
+	return nil
 }
 
 // YANGSchema lowers the immutable linked process schema once per set.

@@ -599,14 +599,12 @@ module ze-extensions {
     }
 
     // Extension: first-pass
-    // Marks a top-level config root as parsed during the first pass before any
-    // external plugin starts. The loader and external-module join derive the
-    // first-pass root set from this annotation on resolved -conf modules rather
-    // than hardcoding root names.
+    // Selects a compiled -conf subtree to parse before external plugins start.
+    // A nested selection is reached through ordinary containers.
     extension first-pass {
-        description "Marks a top-level configuration root parsed during the
-                     first pass before external plugins start. External modules
-                     are refused from augmenting under a first-pass root.";
+        description "Marks a configuration subtree parsed during the first
+                     pass before external plugins start. External modules may
+                     augment siblings of a nested first-pass subtree.";
     }
 
     // Extension: replace-whole

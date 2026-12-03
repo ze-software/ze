@@ -20,6 +20,7 @@ type Resolved struct {
 	names              []string
 	patterns           map[string][]*regexp.Regexp
 	identities         map[model.QualifiedName][]model.QualifiedName
+	firstPassPaths     []string
 }
 
 // Link assembles the schema for modules. It shares untouched declarations
@@ -85,6 +86,7 @@ func assembleDeclarations(modules []*model.Module, participantTargets []string) 
 	if err != nil {
 		return nil, err
 	}
+	linked.firstPassPaths = collectFirstPassPaths(linked)
 	return linked, nil
 }
 

@@ -213,7 +213,7 @@ func (p *SetParser) parseLineWithMeta(tree *Tree, meta *MetaTree, line string, e
 	tokens = tokens[1:]
 	p.lineTokens = tokens
 
-	if p.skipsLine(cmd, tokens) {
+	if p.skipsLine(cmd, tokens, true) {
 		return nil
 	}
 

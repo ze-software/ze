@@ -19,6 +19,19 @@ const joinEarlyModule = `module ze-join-early-conf {
     }
 }`
 
+// joinEarlyPKIModule adds the nested selection to the isolated join fixtures.
+const joinEarlyPKIModule = `module ze-join-pki-conf {
+    namespace "urn:ze:join:pki";
+    prefix pki;
+    import ze-extensions { prefix ze; }
+    container pki {
+        container local-ca {
+            ze:first-pass;
+            leaf type { type string; }
+        }
+    }
+}`
+
 // joinEarlyEnvModule is a second compiled-in module marking `environment` with
 // ze:first-pass, proving FirstPassRoots collects and sorts roots across modules.
 const joinEarlyEnvModule = `module ze-join-env-conf {
@@ -46,6 +59,9 @@ func joinCompiledWithFirstPassRoot(t *testing.T) *Resolved {
 	}
 	if err := loader.AddModuleFromText("ze-join-early-conf.yang", joinEarlyModule); err != nil {
 		t.Fatalf("add early module: %v", err)
+	}
+	if err := loader.AddModuleFromText("ze-join-pki-conf.yang", joinEarlyPKIModule); err != nil {
+		t.Fatalf("add PKI module: %v", err)
 	}
 	compiled, err := loader.Resolve()
 	if err != nil {
@@ -140,5 +156,60 @@ func TestJoinAcceptsTheSameAdditionUnderAnotherRoot(t *testing.T) {
 	}
 	if joined == nil {
 		t.Fatal("the join answered no module set and no refusal")
+	}
+}
+
+// VALIDATES: plug-in modules may add siblings to a nested first-pass subtree.
+// PREVENTS: reserving all PKI configuration for a single early consumer.
+func TestJoinFirstPassNestedAllowsSibling(t *testing.T) {
+	module := `module acme-pki-sibling {
+    namespace "urn:acme:pki:sibling";
+    prefix sibling;
+    import ze-extensions { prefix ze; }
+    import ze-join-pki-conf { prefix pki; }
+    augment "/pki:pki" { leaf watchdog { type string; ze:first-pass; } }
+}`
+	joined, err := joinFixture(joinCompiledWithFirstPassRoot(t), []ExternalModule{
+		acmeModule("acme-pki-sibling", "urn:acme:pki:sibling", module),
+	}, joinValidators())
+	if err != nil {
+		t.Fatalf("the join refused an augment beside the reserved subtree: %v", err)
+	}
+	if joined.ModuleRoot("ze-join-pki-conf").DataChild("pki").DataChild("watchdog").Node() == nil {
+		t.Fatal("the joined module lost the sibling it accepted")
+	}
+	firstPass := joined.FirstPassPaths()
+	if !slices.Equal(firstPass, []string{"bus", "pki/local-ca"}) {
+		t.Fatalf("first-pass paths after join are %v, want [bus pki/local-ca]", firstPass)
+	}
+	firstPass[1] = "changed"
+	if joined.FirstPassPaths()[1] != "pki/local-ca" {
+		t.Fatal("a caller changed the first-pass paths through the slice it was handed")
+	}
+}
+
+// VALIDATES: plug-in modules may not change the subtree Ze reads before fork.
+// PREVENTS: an early CA declaration from having another meaning after the join.
+func TestJoinFirstPassNestedRefusesChange(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		edge string
+	}{
+		{name: "augmentation", edge: `augment "/pki:pki/pki:local-ca" { leaf watchdog { type string; } }`},
+		{name: "deviation", edge: `deviation "/pki:pki/pki:local-ca" { deviate not-supported; }`},
+		{name: "ancestor deviation", edge: `deviation "/pki:pki" { deviate not-supported; }`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			module := `module acme-pki-change {
+    namespace "urn:acme:pki:change";
+    prefix change;
+    import ze-join-pki-conf { prefix pki; }
+    ` + tt.edge + `
+}`
+			joined, err := joinFixture(joinCompiledWithFirstPassRoot(t), []ExternalModule{
+				acmeModule("acme-pki-change", "urn:acme:pki:change", module),
+			}, joinValidators())
+			requireJoinRefusal(t, joined, err, `plugin "acme"`, `"acme-pki-change"`, "pki/local-ca", "before it starts a plugin")
+		})
 	}
 }

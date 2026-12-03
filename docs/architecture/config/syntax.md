@@ -934,23 +934,24 @@ The first pass is not a second parser. It runs the `Parser` and the
 
 | Difference | What it is |
 |------------|------------|
-| The schema | `PluginOnlySchema` holds the first-pass roots (`bus` and `environment`) and no other. Each is the full schema's own node, so the first pass resolves no YANG module of its own |
-| The mode | `SkipUnknownRoots` skips a top-level statement whose keyword the schema does not hold. The mode is off by default, and every other parse refuses that keyword as before |
+| The schema | `PluginOnlySchema` selects the subtrees the compiled model marks with `ze:first-pass`: `bus`, `environment`, and `pki local-ca`. Complete subtrees share their schema nodes with the full parser. They need no separate module resolution. |
+| The mode | `SkipUnknownRoots` skips top-level statements outside that projection. It also skips siblings when a container leads to a reserved subtree, as `pki` leads to `local-ca`. Ordinary file and editor parsing use the full schema. |
 
 In the brace form a skipped statement ends as any statement does. With no block
 it ends at its terminator. With a block it ends at the `}` that closes its
 first `{`, however deep its blocks nest. Braces are counted on tokens, and a
 quoted string is one token, so `description "a } here";` closes nothing. A
 block still open at the end of the file is refused, naming the line of its
-`{`. In the set form, every `set`, `nop`, `delete` and `inactive` line whose
-first keyword the schema does not hold is left out. The two forms answer the
-same result for the same config.
+`{`. In the set form, a line that names a top-level section or sibling outside
+the projection is left out. A line that deletes or marks an ancestor of a
+reserved subtree inactive still affects that subtree. The two forms answer
+the same result for the same config.
 
-The skip covers the top level of a whole file only. A keyword unknown inside
-`bus` or `environment` is refused as the full parse refuses it, and a
-fragment parsed at an editor context (`ParseAt`) never skips. This is narrower
-than the set parser's pre-migration mode, which skips an unknown field at any
-depth to list them all in one refusal.
+An unknown keyword inside `bus`, `environment`, or `pki local-ca` is refused.
+An external module can add a sibling under `pki`. It cannot add to the
+reserved subtree or deviate its definition. This lets the full parser accept
+the plugin's configuration while retaining the local CA input read before
+fork.
 
 The first pass answers:
 
@@ -960,17 +961,19 @@ The first pass answers:
 | `Hub` | The `bus hub` listener a forked plugin connects back to |
 | `Environment` | The values of the `environment` block, applied to nothing |
 | `ConfigDir` | The directory the plugins' work directory resolves against |
+| `EarlyConfig()` | The active values in the first-pass projection, including the local CA source, for startup consumers |
 
 `External` is not the list of plugins the daemon runs. The full load answers
 that list: it adds the compiled-in plugins, the plugins a section declares
 inline, and their dependencies. A plugin declared inline under a root the first
 pass skips is not in `External`.
 
-The tree behind a skipping parse holds a part of the file and drops the
-comments of what it skipped. It never leaves `FirstPass`, and it is never
-serialized, saved or validated as the operator's config.
-<!-- source: internal/component/config/first_pass.go -- FirstPass, FirstPassResult, parseFirstPass -->
-<!-- source: internal/component/config/yang/join.go -- FirstPassRoots -->
+The projection holds a part of the file and drops the comments of what it
+skipped. `ReadFirstPassSubtree` reads an individually reserved subtree when a
+caller needs it independent of the rest of the first pass. Both answers are
+for startup inspection. The load validates and saves the full configuration.
+<!-- source: internal/component/config/first_pass.go -- FirstPass, FirstPassResult, ReadFirstPassSubtree, parseFirstPass -->
+<!-- source: internal/component/config/yang/join.go -- FirstPassPaths, refuseFirstPassAddition, refuseFirstPassDeviations -->
 <!-- source: internal/component/config/yang_schema.go -- PluginOnlySchema -->
 <!-- source: internal/component/config/parser.go -- SkipUnknownRoots, parseBody, skipStatement, unfinishedSkip -->
 <!-- source: internal/component/config/setparser.go -- SetParser.SkipUnknownRoots, skipsLine -->

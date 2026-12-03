@@ -8,12 +8,14 @@ package config
 
 import (
 	"fmt"
+	"slices"
 
+	"github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 )
 
-// FirstPassResult is what a config and the command line say about the endpoints
-// to run, read before the full config can be parsed. FirstPass builds it.
+// FirstPassResult holds the inputs Ze can read before the full config can be
+// parsed. FirstPass builds it.
 type FirstPassResult struct {
 	// External holds each declared endpoint that runs as another program: an
 	// `external` block with a `run` string, or a command line named with
@@ -29,19 +31,26 @@ type FirstPassResult struct {
 	Environment map[string]map[string]string
 	// ConfigDir is the directory the plugins' work directory resolves
 	// against, the one LoadConfigResult.ConfigDir answers for the same path.
-	ConfigDir string
+	ConfigDir   string
+	earlyConfig *Tree
 }
 
-// FirstPass reads the plugin declarations of a config before any protocol
-// starts: the `plugin` block of input and the plugins cliPlugins names. It is
+// EarlyConfig returns the pruned first-pass tree. Callers MUST treat it as
+// read-only and use it only for first-pass consumers. It can hold secrets and
+// MUST NOT be serialized, saved, diffed or given to plugins as their config.
+func (r *FirstPassResult) EarlyConfig() *Tree {
+	return r.earlyConfig
+}
+
+// FirstPass reads the boot inputs of a config and the plugins cliPlugins name
+// before any protocol starts. It is
 // the first step of the load order, and the only one that can run while the
 // modules of the external plugins are unknown.
 //
 // input is parsed by the same Parser or SetParser as the full load, over
-// PluginOnlySchema, in SkipUnknownRoots mode: a top-level section the schema
-// does not hold is skipped whole, in the brace form and in the set form. The
-// roots it does hold are parsed strictly, so a refusal inside `plugin` or
-// `environment` is the refusal the full load gives. It resolves no YANG
+// PluginOnlySchema, in SkipUnknownRoots mode. Roots and siblings outside the
+// selected paths are skipped whole. Each selected subtree is parsed strictly,
+// so a refusal there is the refusal the full load gives. It resolves no YANG
 // module of its own, and a config that declares no external plugin answers an
 // empty External.
 //
@@ -85,8 +94,7 @@ func FirstPass(input, configPath string, cliPlugins []string) (*FirstPassResult,
 	if err != nil {
 		return nil, &parseConfigError{cause: err}
 	}
-	// As the full load does before any reader: an `inactive:` declaration is
-	// one the operator switched off, and its plugin MUST NOT be run.
+	// As in the full load, an inactive declaration cannot take effect.
 	PruneInactive(tree, schema)
 
 	declared, err := ExtractPluginsFromTree(tree)
@@ -119,12 +127,40 @@ func FirstPass(input, configPath string, cliPlugins []string) (*FirstPassResult,
 		Hub:         hub,
 		Environment: ExtractEnvironment(tree),
 		ConfigDir:   configDir,
+		earlyConfig: tree,
 	}, nil
 }
 
+// ReadFirstPassSubtree reads one compiled ze:first-pass path independently of
+// other selected paths. Each part is one config keyword. It parses strictly
+// inside the selected subtree and prunes inactive statements. Its partial tree
+// retains the original root and ancestors and MUST be treated as read-only.
+func ReadFirstPassSubtree(input string, path ...string) (*Tree, error) {
+	resolved, err := yang.DefaultLoader()
+	if err != nil {
+		return nil, fmt.Errorf("resolve YANG modules: %w", err)
+	}
+	selected := JoinPath(path...)
+	if !slices.Contains(resolved.FirstPassPaths(), selected) {
+		return nil, fmt.Errorf("%q is not a compiled first-pass path", selected)
+	}
+	schema, err := firstPassSchemaOf(resolved, []string{selected})
+	if err != nil {
+		return nil, fmt.Errorf("YANG schema: %w", err)
+	}
+	if schema.LookupTokenPath(path) == nil {
+		return nil, fmt.Errorf("first-pass path %q is unavailable in this build", selected)
+	}
+	tree, err := parseFirstPass(schema, input)
+	if err != nil {
+		return nil, &parseConfigError{cause: err}
+	}
+	PruneInactive(tree, schema)
+	return tree, nil
+}
+
 // parseFirstPass parses input over schema in the form DetectFormat finds,
-// each parser skipping the roots schema does not hold. The tree holds the
-// first-pass roots alone and never leaves this file.
+// each parser skipping statements outside the selected subtrees.
 func parseFirstPass(schema *Schema, input string) (*Tree, error) {
 	switch DetectFormat(input) {
 	case FormatHierarchical:

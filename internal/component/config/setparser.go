@@ -76,8 +76,7 @@ type SetParser struct {
 	// quotedTokens parallels the full candidate command, including its verb.
 	// Only the candidate decoder records it; ordinary parsing stays unchanged.
 	quotedTokens []bool
-	// skipUnknownRoots is set by SkipUnknownRoots alone. Off, a line whose
-	// first keyword the schema does not hold is refused.
+	// skipUnknownRoots allows the first pass to skip paths outside its schema.
 	skipUnknownRoots bool
 }
 
@@ -86,25 +85,19 @@ func NewSetParser(schema *Schema) *SetParser {
 	return &SetParser{schema: schema}
 }
 
-// SkipUnknownRoots makes Parse and ParseWithMeta leave out every line whose
-// first keyword the schema does not hold, where they would refuse it. It is
-// the set form of Parser.SkipUnknownRoots, for the first pass (FirstPass), and
-// the two forms then answer the same tree for the same config.
+// SkipUnknownRoots makes Parse and ParseWithMeta leave out lines outside the
+// projected schema at the top level and at ancestors of selected subtrees.
 //
-// It is narrower than SetPreMigration, which skips an unknown field at any
-// depth: here a field unknown inside a root the schema holds is still
-// refused, so a mistyped leaf of a plugin declaration is not lost. The tree
+// An unknown field inside a selected subtree is still refused. The tree
 // holds a part of the config and MUST NOT be serialized, saved, diffed or
 // handed to a validator as the operator's config.
 func (p *SetParser) SkipUnknownRoots() {
 	p.skipUnknownRoots = true
 }
 
-// skipsLine reports whether the first pass leaves a line out: the mode is on,
-// verb is one of the four a line starts with, and the root its path names is
-// one the schema does not hold. A line with no path, and a verb nobody knows,
-// stay with the refusal the strict parse gives them.
-func (p *SetParser) skipsLine(verb string, path []string) bool {
+// skipsLine reports whether a recognized command addresses a path outside the
+// first-pass projection. Unknown commands still take the strict parse path.
+func (p *SetParser) skipsLine(verb string, path []string, metadata bool) bool {
 	if !p.skipUnknownRoots {
 		return false
 	}
@@ -113,13 +106,33 @@ func (p *SetParser) skipsLine(verb string, path []string) bool {
 	}
 	switch verb {
 	case cmdSet, cmdNop, cmdDelete, cmdInactive:
-		return p.schema.Get(path[0]) == nil
+	case cmdReplaceMembers:
+		if !metadata {
+			return false
+		}
 	case cmdComment:
-		pathTokens, ok := commentLinePathTokens(path)
+		var ok bool
+		path, ok = commentLinePathTokens(path)
 		if !ok {
 			return false
 		}
-		return p.schema.Get(pathTokens[0]) == nil
+	default:
+		return false
+	}
+	branch := p.schema.root
+	for _, keyword := range path {
+		node := branch.Get(keyword)
+		if node == nil {
+			return true
+		}
+		var ok bool
+		branch, ok = node.(*ContainerNode)
+		if !ok {
+			return false
+		}
+		if !branch.firstPassBranch {
+			return false
+		}
 	}
 	return false
 }
@@ -183,7 +196,7 @@ func (p *SetParser) parseLine(tree *Tree, line string, lineNum int) error {
 	tokens = tokens[1:]
 	p.lineTokens = tokens
 
-	if p.skipsLine(cmd, tokens) {
+	if p.skipsLine(cmd, tokens, false) {
 		return nil
 	}
 
@@ -734,6 +747,15 @@ func (p *SetParser) walkAndMarkInactive(tree *Tree, parent Node, tokens []string
 	// Container: mark via the Tree-level inactive bool.
 	if container, ok := node.(*ContainerNode); ok {
 		child := tree.GetContainer(name)
+		if container.Presence && len(tokens) == 0 {
+			if _, present := tree.Get(name); present {
+				tree.SetLeafInactive(name, true)
+				if child != nil {
+					child.SetInactive(true)
+				}
+				return nil
+			}
+		}
 		if child == nil {
 			child = NewTree()
 			tree.SetContainer(name, child)
@@ -829,6 +851,9 @@ func (p *SetParser) walkAndDelete(tree *Tree, parent Node, tokens []string, line
 
 	if container, ok := node.(*ContainerNode); ok {
 		if len(tokens) == 0 {
+			if container.Presence {
+				tree.Delete(name)
+			}
 			tree.DeleteContainer(name)
 			return nil
 		}

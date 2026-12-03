@@ -67,8 +67,8 @@ type declaredModule struct {
 //     -conf module of compiled or by an earlier external module
 //   - the module names a ze:validate function validators does not hold, or a
 //     ze:reference source no component registered
-//   - the module adds a node under a root ze reads before any plugin runs
-//     (FirstPassRoots), where no config could ever use it
+//   - the module adds a node inside a config subtree ze reads before any
+//     plugin runs (FirstPassPaths), or deviates from a nested one
 //
 // The join does not judge ze:decorate and ze:backend: their registries live
 // in packages that import this one, so a name ze does not hold is accepted
@@ -100,6 +100,10 @@ func Join(compiled *Resolved, externals []CompiledExternalModule, validators *Va
 	if err != nil {
 		return nil, err
 	}
+	firstPass := compiled.FirstPassPaths()
+	if err := refuseFirstPassDeviations(compiled, externals, firstPass); err != nil {
+		return nil, err
+	}
 	targets := busParticipantTargetsIncluding(compiled.participantTargets)
 	joined, err := linkExternalCandidate(compiled, externals, targets)
 	if err != nil {
@@ -111,12 +115,13 @@ func Join(compiled *Resolved, externals []CompiledExternalModule, validators *Va
 	if err := refuseRedefinedRoots(compiled, joined, declared); err != nil {
 		return nil, err
 	}
-	if err := refuseUnheldRegistrations(joined, declared, validators, compiled.FirstPassRoots()); err != nil {
+	if err := refuseUnheldRegistrations(joined, declared, validators, firstPass); err != nil {
 		return nil, err
 	}
 	if err := refuseCommandConflicts(compiled, joined, declared); err != nil {
 		return nil, err
 	}
+	joined.firstPassPaths = firstPass
 	return joined, nil
 }
 
@@ -462,29 +467,53 @@ func refuseUnheldRegistrations(joined *Resolved, declared []declaredModule, vali
 	return nil
 }
 
-// FirstPassRoots answers the sorted, deduplicated top-level config root names
-// marked with ze:first-pass across all resolved -conf modules.
-func (r *Resolved) FirstPassRoots() []string {
+// FirstPassPaths answers the sorted config data paths marked with ze:first-pass
+// by compiled -conf modules. A selected subtree also selects all its children.
+func (r *Resolved) FirstPassPaths() []string {
+	r.requireLinked()
+	return slices.Clone(r.firstPassPaths)
+}
+
+func collectFirstPassPaths(r *Resolved) []string {
 	seen := make(map[string]struct{})
 	for _, name := range r.ConfModuleNames() {
-		for child := range r.ModuleRoot(name).Children() {
-			node := child.Node()
-			for _, ext := range node.Extensions {
-				if MatchesExtension(ext, "first-pass") {
-					seen[node.Name] = struct{}{}
-					break
+		pending := []Cursor{r.ModuleRoot(name)}
+		for len(pending) != 0 {
+			parent := pending[len(pending)-1]
+			pending = pending[:len(pending)-1]
+			for child := range parent.DataChildren() {
+				node := child.Node()
+				if node.EffectiveConfig == model.False {
+					continue
+				}
+				if slices.ContainsFunc(node.Extensions, func(ext model.Extension) bool {
+					return MatchesExtension(ext, "first-pass")
+				}) {
+					seen[firstPassDataPath(child)] = struct{}{}
+					continue
+				}
+				if node.Kind == model.NodeContainer {
+					pending = append(pending, child)
 				}
 			}
 		}
 	}
-	if len(seen) == 0 {
-		return nil
-	}
-	roots := make([]string, 0, len(seen))
+	var paths []string
 	for name := range seen {
-		roots = append(roots, name)
+		paths = append(paths, name)
 	}
-	slices.Sort(roots)
+	slices.Sort(paths)
+	return paths
+}
+
+// FirstPassRoots answers the marked paths that are top-level config roots.
+func (r *Resolved) FirstPassRoots() []string {
+	var roots []string
+	for _, path := range r.FirstPassPaths() {
+		if !strings.Contains(path, "/") {
+			roots = append(roots, path)
+		}
+	}
 	return roots
 }
 
@@ -499,8 +528,8 @@ func FirstPassRoots() []string {
 	return resolved.FirstPassRoots()
 }
 
-// refuseFirstPassAddition refuses a node an external module adds under a root
-// of the first pass. Ze reads those roots before it starts a plugin, when the
+// refuseFirstPassAddition refuses a node an external module adds inside a
+// first-pass subtree. Ze reads it before it starts a plugin, when the
 // module is not known yet, and reads them strictly, so a config that used the
 // added name would be refused as unknown before the plugin that declares it
 // ran: the name could never be configured. Refusing the module at the join
@@ -510,26 +539,107 @@ func FirstPassRoots() []string {
 // entry MUST be a node owner's module wrote. A root of that name the module
 // defines itself never reaches here: refuseRedefinedRoots refused it.
 func refuseFirstPassAddition(entry Cursor, owner declaredModule, firstPass []string) error {
-	top := entry
-	for parent := top.Parent(); parent.Node() != nil; parent = top.Parent() {
-		top = parent
-	}
-	if top.SameNode(entry) {
+	if entry.Parent().Node() == nil {
 		return nil
 	}
-	topName := top.Node().Name
-	if !slices.Contains(firstPass, topName) {
-		return nil
+	path := firstPassDataPath(entry)
+	for _, selected := range firstPass {
+		if strings.HasPrefix(path+"/", selected+"/") {
+			kind := "root"
+			if strings.Contains(selected, "/") {
+				if !strings.HasSuffix(entry.Module().Name, "-conf") {
+					continue
+				}
+				kind = "subtree"
+			}
+			plugin := quoted(owner.external.Plugin)
+			return opererr.New(
+				"Module "+quoted(owner.name)+" of plugin "+plugin+" adds "+entry.Path()+" under the config "+kind+" "+quoted(selected)+
+					", which ze reads before it starts a plugin",
+				"ze reads this block from its compiled schema before plugin "+plugin+" declares the added name",
+				"move "+quoted(entry.Node().Name)+" out of "+quoted(selected)+" into a config path module "+quoted(owner.name)+
+					" owns, then restart ze",
+			)
+		}
 	}
-	plugin := quoted(owner.external.Plugin)
-	return opererr.New(
-		"Module "+quoted(owner.name)+" of plugin "+plugin+" adds "+entry.Path()+" under the config root "+quoted(topName)+
-			", which ze reads before it starts a plugin",
-		"ze reads the "+strings.Join(firstPass, " and ")+" blocks before any external plugin runs, from the schema compiled into ze, "+
-			"so a config that used the added name would be refused before plugin "+plugin+" declared it",
-		"move "+quoted(entry.Node().Name)+" out of "+quoted(topName)+" into a config root module "+quoted(owner.name)+
-			" defines, then restart ze",
-	)
+	return nil
+}
+
+func firstPassDataPath(entry Cursor) string {
+	var parts []string
+	for node := entry.Node(); node != nil; node = entry.Node() {
+		if !node.IsSchemaGroup() {
+			parts = append(parts, node.Name)
+		}
+		entry = entry.Parent()
+	}
+	slices.Reverse(parts)
+	return strings.Join(parts, "/")
+}
+
+// Reject changes to a newly reserved nested subtree before a deviation can
+// remove its declaration or change what the full parser accepts there.
+func refuseFirstPassDeviations(compiled *Resolved, externals []CompiledExternalModule, firstPass []string) error {
+	for _, external := range externals {
+		for _, deviation := range external.Module.Deviations {
+			entry := firstPassDeviationTarget(compiled, deviation.Target)
+			if !entry.Valid() {
+				continue
+			}
+			for _, selected := range firstPass {
+				if !strings.Contains(selected, "/") {
+					continue
+				}
+				if firstPassDeviationOverlaps(entry, selected) {
+					return opererr.New(
+						"Module "+quoted(external.Module.Name)+" of plugin "+quoted(external.Declaration.Plugin)+
+							" changes the config subtree "+quoted(selected)+", which ze reads before it starts a plugin",
+						"the first pass and the full parser require the same schema for this subtree",
+						"remove the deviation for "+entry.Path()+" from module "+quoted(external.Module.Name)+", then restart ze",
+					)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func firstPassDeviationTarget(compiled *Resolved, target []model.QualifiedName) Cursor {
+	if !validGraftTarget(target) {
+		return Cursor{}
+	}
+	if !strings.HasSuffix(target[0].Module, "-conf") {
+		return Cursor{}
+	}
+	entry := compiled.ModuleRoot(target[0].Module)
+	for _, part := range target {
+		entry = entry.Child(part.Local)
+		if !entry.Valid() {
+			return Cursor{}
+		}
+		if entry.Node().Module != part.Module {
+			return Cursor{}
+		}
+	}
+	return entry
+}
+
+func firstPassDeviationOverlaps(entry Cursor, selected string) bool {
+	path := firstPassDataPath(entry)
+	if strings.HasPrefix(path+"/", selected+"/") {
+		return true
+	}
+	suffix, ok := strings.CutPrefix(selected, path+"/")
+	if !ok {
+		return false
+	}
+	for part := range strings.SplitSeq(suffix, "/") {
+		entry = entry.DataChild(part)
+		if !entry.Valid() {
+			return false
+		}
+	}
+	return true
 }
 
 // unheldRegistration answers the refusal for the first registration entry
