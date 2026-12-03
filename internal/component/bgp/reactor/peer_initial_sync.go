@@ -1343,6 +1343,7 @@ func (p *Peer) sendDefaultOriginateRoutesWithMode(ctx context.Context, session *
 
 		// Build a default route UPDATE: 0.0.0.0/0 for IPv4, ::/0 for IPv6.
 		addPath := p.addPathFor(fam)
+		scopeGen := p.scopeGeneration.Load()
 		ub := message.GetUpdateBuilder(p.settings.LocalAS, p.IsIBGP(), p.asn4(), addPath)
 		params := message.UnicastParams{
 			Prefix:  defaultPrefix,
@@ -1383,6 +1384,7 @@ func (p *Peer) sendDefaultOriginateRoutesWithMode(ctx context.Context, session *
 						originated:          true,
 						configStatic:        true,
 						nextHopSelf:         nextHopSelf,
+						scopeGeneration:     scopeGen,
 						ownRouteWithdrawal:  true,
 						reconcileConfigured: true,
 					}
@@ -1410,6 +1412,7 @@ func (p *Peer) sendDefaultOriginateRoutesWithMode(ctx context.Context, session *
 			originated:          true,
 			configStatic:        true,
 			nextHopSelf:         nextHopSelf,
+			scopeGeneration:     scopeGen,
 			ownRouteWithdrawal:  reconcile,
 			reconcileConfigured: reconcile,
 		}
@@ -1712,6 +1715,7 @@ func (p *Peer) configuredDefaultRecipeForKey(session *Session, fam family.Family
 		result.refusal = defaultOriginateRefusal(settings, familyKey, "", err.Error())
 		return result
 	}
+	scopeGen := p.scopeGeneration.Load()
 	ub := message.GetUpdateBuilder(settings.LocalAS, p.IsIBGP(), p.asn4(), addPath)
 	params := message.UnicastParams{
 		Prefix:           defaultPrefix,
@@ -1748,24 +1752,25 @@ func (p *Peer) configuredDefaultRecipeForKey(session *Session, fam family.Family
 	}
 	cloned := cloneMessageUpdate(update)
 	message.PutUpdateBuilder(ub)
-	result.update, result.epoch = cloned, p.configuredRecipeEpoch.Load()
+	result.update, result.epoch, result.scopeGeneration = cloned, p.configuredRecipeEpoch.Load(), scopeGen
 	return result
 }
 
 // configuredRecipe is the pre-export route for this key. A configured default
 // also carries its evaluation so a renewal can report a failed condition.
 type configuredRecipe struct {
-	update        *message.Update
-	epoch         uint64
-	defaultFamily string
-	refusal       ConfigFinding
+	update          *message.Update
+	epoch           uint64
+	scopeGeneration uint64
+	defaultFamily   string
+	refusal         ConfigFinding
 }
 
 // configuredRecipeForKey verifies whether a live configured static or
 // default-originate recipe matches (fam, keyNLRI, addPath) on session.
 func (p *Peer) configuredRecipeForKey(session *Session, fam family.Family, keyNLRI []byte, addPath bool) configuredRecipe {
-	if update, epoch, ok := p.configuredStaticRecipeForKey(session, fam, keyNLRI, addPath); ok {
-		return configuredRecipe{update: update, epoch: epoch}
+	if update, epoch, scopeGen, ok := p.configuredStaticRecipeForKey(session, fam, keyNLRI, addPath); ok {
+		return configuredRecipe{update: update, epoch: epoch, scopeGeneration: scopeGen}
 	}
 	return p.configuredDefaultRecipeForKey(session, fam, keyNLRI, addPath)
 }

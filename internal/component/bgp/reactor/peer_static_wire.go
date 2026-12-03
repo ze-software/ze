@@ -118,6 +118,7 @@ func (p *Peer) sendStaticRoutesWithNextHops(session *Session, routes []StaticRou
 			continue
 		}
 		addPath := p.addPathFor(fam)
+		scopeGen := p.scopeGeneration.Load()
 		ub := message.GetUpdateBuilder(p.settings.LocalAS, p.IsIBGP(), p.asn4(), addPath)
 		update, buildErr := buildStaticRouteUpdateNew(ub, route, nextHop, p.linkLocalNextHopFor(session, nextHop, fam), p.sendCtx.Load(), prefixSIDAllowed)
 		if buildErr != nil {
@@ -126,7 +127,7 @@ func (p *Peer) sendStaticRoutesWithNextHops(session *Session, routes []StaticRou
 			routesLogger().Warn("static route not sent", "code", codeDoctorBGPRouteNotSent, "peer", addr, "prefix", route.Prefix, "error", buildErr)
 			continue
 		}
-		owner := fwdItem{peer: p, session: session, originated: true, configStatic: true, nextHopSelf: nextHopSelf}
+		owner := fwdItem{peer: p, session: session, originated: true, configStatic: true, nextHopSelf: nextHopSelf, scopeGeneration: scopeGen}
 		err := session.sendUpdateOwnedWithSplit(context.Background(), update, maxMsgSize, addPath, bgptypes.ReplayNone, &owner, (*Session).writeUpdate)
 		message.PutUpdateBuilder(ub)
 		if err != nil {
@@ -195,6 +196,7 @@ func (p *Peer) sendStaticRoutesGroupedWithNextHops(session *Session, routes []St
 		var included []StaticRoute
 		var includedNH []netip.Addr
 		groupedNextHopSelf := false
+		var groupedScopeGen uint64
 		for i := range grouped {
 			route := &grouped[i]
 			fam := route.Family()
@@ -210,11 +212,15 @@ func (p *Peer) sendStaticRoutesGroupedWithNextHops(session *Session, routes []St
 			// An IPv4 prefix alone therefore does not license legacy batching.
 			legacyGroup := len(grouped) > 1 && fam == family.IPv4Unicast && nextHop.Is4()
 			if legacyGroup {
+				scopeGen := p.scopeGeneration.Load()
 				if params == nil {
 					params = make([]message.UnicastParams, 0, len(grouped))
 					included = make([]StaticRoute, 0, len(grouped))
 					includedNH = make([]netip.Addr, 0, len(grouped))
 					groupedNextHopSelf = nextHopSelf
+					groupedScopeGen = scopeGen
+				} else if scopeGen != 0 && (groupedScopeGen == 0 || scopeGen < groupedScopeGen) {
+					groupedScopeGen = scopeGen
 				}
 				params = append(params, toStaticRouteUnicastParams(route, nextHop, p.linkLocalNextHopFor(session, nextHop, fam), p.sendCtx.Load(), prefixSIDAllowed))
 				included = append(included, *route)
@@ -223,6 +229,7 @@ func (p *Peer) sendStaticRoutesGroupedWithNextHops(session *Session, routes []St
 			}
 
 			addPath := p.addPathFor(fam)
+			scopeGen := p.scopeGeneration.Load()
 			ub := message.GetUpdateBuilder(p.settings.LocalAS, p.IsIBGP(), p.asn4(), addPath)
 			update, buildErr := buildStaticRouteUpdateNew(ub, route, nextHop, p.linkLocalNextHopFor(session, nextHop, fam), p.sendCtx.Load(), prefixSIDAllowed)
 			if buildErr != nil {
@@ -231,7 +238,7 @@ func (p *Peer) sendStaticRoutesGroupedWithNextHops(session *Session, routes []St
 				routesLogger().Warn("static route not sent", "code", codeDoctorBGPRouteNotSent, "peer", addr, "prefix", route.Prefix, "error", buildErr)
 				continue
 			}
-			owner := fwdItem{peer: p, session: session, originated: true, configStatic: true, nextHopSelf: nextHopSelf}
+			owner := fwdItem{peer: p, session: session, originated: true, configStatic: true, nextHopSelf: nextHopSelf, scopeGeneration: scopeGen}
 			err := session.sendUpdateOwnedWithSplit(context.Background(), update, maxMsgSize, addPath, bgptypes.ReplayNone, &owner, (*Session).writeUpdate)
 			message.PutUpdateBuilder(ub)
 			if err != nil {
@@ -254,7 +261,7 @@ func (p *Peer) sendStaticRoutesGroupedWithNextHops(session *Session, routes []St
 		// Only resolved legacy IPv4 unicast reaches the size-aware batch builder.
 		ub := message.GetUpdateBuilder(p.settings.LocalAS, p.IsIBGP(), p.asn4(), p.addPathFor(family.IPv4Unicast))
 		sendConfigStatic := func(update *message.Update) error {
-			owner := fwdItem{peer: p, session: session, originated: true, configStatic: true, nextHopSelf: groupedNextHopSelf}
+			owner := fwdItem{peer: p, session: session, originated: true, configStatic: true, nextHopSelf: groupedNextHopSelf, scopeGeneration: groupedScopeGen}
 			return session.sendUpdateCounted(context.Background(), update, nil, bgptypes.ReplayNone, &owner, (*Session).writeUpdate)
 		}
 		unsent, err := ub.BuildGroupedUnicastUnsent(params, maxMsgSize, sendConfigStatic)
@@ -448,6 +455,7 @@ func (p *Peer) reconcileStaticRouteList(ctx context.Context, session *Session, r
 			continue
 		}
 		addPath := p.addPathFor(fam)
+		scopeGen := p.scopeGeneration.Load()
 		ub := message.GetUpdateBuilder(p.settings.LocalAS, p.IsIBGP(), p.asn4(), addPath)
 		update, buildErr := buildStaticRouteUpdateNew(ub, route, nextHop, p.linkLocalNextHopFor(session, nextHop, fam), p.sendCtx.Load(), prefixSIDAllowed)
 		if buildErr != nil {
@@ -465,6 +473,7 @@ func (p *Peer) reconcileStaticRouteList(ctx context.Context, session *Session, r
 			originated:          true,
 			configStatic:        true,
 			nextHopSelf:         nextHopSelf,
+			scopeGeneration:     scopeGen,
 			ownRouteWithdrawal:  true,
 			reconcileConfigured: true,
 		}
@@ -547,6 +556,7 @@ func (p *Peer) withdrawStaticRoutes(session *Session, routes []StaticRoute, maxM
 			continue
 		}
 		addPath := p.addPathFor(fam)
+		scopeGen := p.scopeGeneration.Load()
 
 		ub := message.GetUpdateBuilder(p.settings.LocalAS, p.IsIBGP(), p.asn4(), addPath)
 		update, buildErr := buildStaticRouteUpdateNew(ub, route, nextHop, p.linkLocalNextHopFor(session, nextHop, fam), p.sendCtx.Load(), prefixSIDAllowed)
@@ -575,7 +585,7 @@ func (p *Peer) withdrawStaticRoutes(session *Session, routes []StaticRoute, maxM
 				"peer", p.addrString, "prefix", route.Prefix)
 			continue
 		}
-		owner := fwdItem{peer: p, session: session, originated: true, configStatic: true}
+		owner := fwdItem{peer: p, session: session, originated: true, configStatic: true, scopeGeneration: scopeGen}
 		if err := session.sendBodyOwnedWithSplit(context.Background(), withdrawn, maxMsgSize, addPath, bgptypes.ReplayNone, &owner); err != nil {
 			p.recordOriginRefusal(err, 1, routeWriteFailed)
 			routesLogger().Debug("withdraw send error", "peer", p.addrString, "prefix", route.Prefix, "error", err)
@@ -731,24 +741,24 @@ func (p *Peer) warnStaticNextHopUnresolved(addr string, prefix netip.Prefix, nhE
 // configured static route matching (fam, keyNLRI, addPath) on a negotiated
 // family, and if so builds a fresh pre-gate UPDATE for transactional renewal or
 // restoration.
-func (p *Peer) configuredStaticRecipeForKey(session *Session, fam family.Family, keyNLRI []byte, addPath bool) (*message.Update, uint64, bool) {
+func (p *Peer) configuredStaticRecipeForKey(session *Session, fam family.Family, keyNLRI []byte, addPath bool) (update *message.Update, epoch, scopeGen uint64, ok bool) {
 	if p == nil {
-		return nil, 0, false
+		return nil, 0, 0, false
 	}
 	if session == nil {
-		return nil, 0, false
+		return nil, 0, 0, false
 	}
 	if len(keyNLRI) == 0 {
-		return nil, 0, false
+		return nil, 0, 0, false
 	}
 	nc := p.negotiated.Load()
 	if nc == nil {
-		return nil, 0, false
+		return nil, 0, 0, false
 	}
 	if !nc.Has(fam) {
-		return nil, 0, false
+		return nil, 0, 0, false
 	}
-	epoch := p.configuredRecipeEpoch.Load()
+	epoch = p.configuredRecipeEpoch.Load()
 	routes := p.staticRoutes()
 	prefixSIDAllowed := p.prefixSIDAllowed()
 	for i := range routes {
@@ -760,24 +770,25 @@ func (p *Peer) configuredStaticRecipeForKey(session *Session, fam family.Family,
 		if nhErr != nil {
 			continue
 		}
+		scopeGen = p.scopeGeneration.Load()
 		ub := message.GetUpdateBuilder(p.settings.LocalAS, p.IsIBGP(), p.asn4(), addPath)
-		update, buildErr := buildStaticRouteUpdateNew(ub, route, nextHop, p.linkLocalNextHopFor(session, nextHop, fam), p.sendCtx.Load(), prefixSIDAllowed)
+		built, buildErr := buildStaticRouteUpdateNew(ub, route, nextHop, p.linkLocalNextHopFor(session, nextHop, fam), p.sendCtx.Load(), prefixSIDAllowed)
 		if buildErr != nil {
 			message.PutUpdateBuilder(ub)
 			continue
 		}
-		if update == nil {
+		if built == nil {
 			message.PutUpdateBuilder(ub)
 			continue
 		}
-		if updateMatchesKeyNLRI(update, fam, keyNLRI) {
-			cloned := cloneMessageUpdate(update)
+		if updateMatchesKeyNLRI(built, fam, keyNLRI) {
+			cloned := cloneMessageUpdate(built)
 			message.PutUpdateBuilder(ub)
-			return cloned, epoch, true
+			return cloned, epoch, scopeGen, true
 		}
 		message.PutUpdateBuilder(ub)
 	}
-	return nil, 0, false
+	return nil, 0, 0, false
 }
 
 func updateMatchesKeyNLRI(update *message.Update, fam family.Family, keyNLRI []byte) bool {

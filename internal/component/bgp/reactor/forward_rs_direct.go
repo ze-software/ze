@@ -90,6 +90,7 @@ func tryDirectWriteNoFlush(item *fwdItem) (handled, delivered bool, dst *Session
 	session.sentSourcePeerStr = item.sourcePeerStr
 	session.sentSourceMessageID = item.sourceMessageID
 	session.sentForward = item
+	session.sentScopeGeneration = item.scopeGeneration
 	item.writeBody = 0
 	defer func() {
 		session.sentMeta = nil
@@ -99,6 +100,7 @@ func tryDirectWriteNoFlush(item *fwdItem) (handled, delivered bool, dst *Session
 		session.sentAIGPRevision = 0
 		session.sentAIGPCostWithheld = false
 		session.sentForward = nil
+		session.sentScopeGeneration = 0
 		session.releaseFastPathWrites()
 	}()
 	if err := session.armFastPathBudget(fwdWriteDeadline()); err != nil {

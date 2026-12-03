@@ -73,9 +73,10 @@ func (r *Reactor) startNeighborWatch() {
 // its router's Link-Local says whether the table it was answered from is
 // watched.
 //
-// RFC 2545 Section 3 binds the form of each advertisement made after the
-// change; it states no obligation to re-advertise a route already sent, so
-// none is triggered here.
+// RFC 2545 Section 3 binds the form of each advertisement; when a neighbor
+// table change moves a peer's effective Link-Local answer,
+// refreshPeerLinkScopes publishes the new snapshot and signals that peer's
+// readvertise worker without blocking this watch goroutine.
 func (r *Reactor) neighborWatchWorker(ctx context.Context) {
 	// published is the last state this worker stored. A later StartWithContext
 	// starts a new worker: leave no state of this run behind for views built
@@ -138,30 +139,84 @@ func (r *Reactor) neighborWatchState() neighborWatchState {
 	return neighborWatchState{status: neighborWatchNotStarted}
 }
 
-// refreshPeerLinkScopes re-reads the host interface and neighbor tables once and
-// re-settles RFC 2545 Section 3's inclusion condition, and the third-party
-// Link-Local it names, for every peer that has a live forwarding snapshot.
+// linkTableRead holds one ordered snapshot of the host interface address table
+// and IPv6 neighbor table read under Reactor.readLinkTablesMu.
+type linkTableRead struct {
+	addresses []netip.Prefix
+	addrErr   error
+	connected []netip.Prefix
+	neighbors neighborView
+	seq       uint64
+}
+
+func maskedConnectedPrefixes(addresses []netip.Prefix) []netip.Prefix {
+	if len(addresses) == 0 {
+		return nil
+	}
+	connected := make([]netip.Prefix, len(addresses))
+	for i, address := range addresses {
+		connected[i] = address.Masked()
+	}
+	return connected
+}
+
+// readLinkTables reads the host interface address table and neighbor table
+// under the leaf mutex readLinkTablesMu (taking no other lock) and numbers the
+// read monotonically so every publisher (watch fan-out, reload, establishment)
+// can keep the newer read inside Peer.scopePublishMu.
+func (r *Reactor) readLinkTables() linkTableRead {
+	watch := r.neighborWatchState()
+	r.readLinkTablesMu.Lock()
+	addresses, addrErr := readAddressTable()
+	neighbors := readNeighborView(watch)
+	r.linkTableSeq++
+	seq := r.linkTableSeq
+	r.readLinkTablesMu.Unlock()
+
+	return linkTableRead{
+		addresses: addresses,
+		addrErr:   addrErr,
+		connected: maskedConnectedPrefixes(addresses),
+		neighbors: neighbors,
+		seq:       seq,
+	}
+}
+
+// readLinkTables reads the host interface address table and neighbor table
+// through the peer's reactor when one is attached, or directly in reactorless
+// unit tests.
+func (p *Peer) readLinkTables() linkTableRead {
+	if p.reactor != nil {
+		return p.reactor.readLinkTables()
+	}
+	addresses, addrErr := readAddressTable()
+	neighbors := readNeighborView(neighborWatchState{})
+	return linkTableRead{
+		addresses: addresses,
+		addrErr:   addrErr,
+		connected: maskedConnectedPrefixes(addresses),
+		neighbors: neighbors,
+	}
+}
+
+// refreshPeerLinkScopes re-reads the host interface and neighbor tables once
+// through readLinkTables and publishes the new scope (and forwarding facts for
+// live sessions) for every peer. When a live peer's effective RFC 2545 /
+// RFC 4659 / third-party Link-Local answer changes, refreshForwardFactsIfLiveFrom
+// raises Peer.scopeGeneration and signals the peer's readvertise worker.
 //
 // Section 3 decides the next-hop wire form against the subnets this host is
-// attached to, and the snapshot that answers it is built at session
-// establishment and at a config reload (link_scope.go). An address added to or
-// removed from an interface OTHER than the one carrying the session moves that
-// answer while the TCP connection survives, so without this the speaker keeps
-// appending a link-local Section 3 now forbids, or keeps omitting one it now
-// requires.
-//
-// This binds the FORM of every advertisement made after the change. Section 3
-// constrains what a speaker "shall advertise ... in the Network Address of Next
-// Hop field", which is the act of advertising; it states no obligation to
-// re-advertise a route already sent, so no re-advertisement is triggered here.
+// attached to, and the snapshot that answers it is published at session
+// establishment, at config reload, and here on address or neighbor watch events.
+// Storing the scope for peers without a session (while leaving their fwdFacts
+// nil) ensures an establishment whose table read preceded a change finds the
+// newer scope under Peer.scopePublishMu.
 //
 // It runs on addressWatchWorker for an address change and on
 // neighborWatchWorker for a neighbor change; refreshPeerLinkScopesMu serializes
-// the two so an older read never stores after a newer one. It MUST NOT hold
-// reactor.mu while refreshing, so the peer list is copied under the read lock and
-// the lock is released before any peer is touched. The kernel is read once for
-// the whole fan-out rather than once per peer, and a peer whose scope already
-// holds that exact table is left alone (see the loop).
+// the two watches, while Peer.scopePublishMu orders every publisher of one peer.
+// It MUST NOT hold reactor.mu while refreshing, so the peer list is copied
+// under the read lock and the lock is released before any peer is touched.
 func (r *Reactor) refreshPeerLinkScopes() {
 	refreshPeerLinkScopesMu.Lock()
 	defer refreshPeerLinkScopesMu.Unlock()
@@ -176,22 +231,15 @@ func (r *Reactor) refreshPeerLinkScopes() {
 		return
 	}
 
-	addresses, err := readAddressTable()
-	if err != nil {
-		r.linkScopeFailure.Store(&watchRefreshFailure{err})
-		reactorLogger().Error("refresh receive NEXT_HOP addresses", "error", err, "code", codeDoctorBGPAddressReadFailed, "fix", "ze show interface brief")
+	tables := r.readLinkTables()
+	if tables.addrErr != nil {
+		r.linkScopeFailure.Store(&watchRefreshFailure{tables.addrErr})
+		reactorLogger().Error("refresh receive NEXT_HOP addresses", "error", tables.addrErr, "code", codeDoctorBGPAddressReadFailed, "fix", "ze show interface brief")
 	} else {
 		r.linkScopeFailure.Store(nil)
 	}
-	connected := make([]netip.Prefix, len(addresses))
-	for i, address := range addresses {
-		connected[i] = address.Masked()
-	}
-	// RFC 2545 Section 3: another router's Link-Local comes from the neighbor
-	// table, read once for the fan-out like the interface table.
-	neighbors := readNeighborView(r.neighborWatchState())
-	if neighbors.err != nil {
-		r.neighborRefreshFailure.Store(&watchRefreshFailure{neighbors.err})
+	if tables.neighbors.err != nil {
+		r.neighborRefreshFailure.Store(&watchRefreshFailure{tables.neighbors.err})
 	} else {
 		r.neighborRefreshFailure.Store(nil)
 	}
@@ -204,10 +252,10 @@ func (r *Reactor) refreshPeerLinkScopes() {
 			conn := session.conn
 			session.mu.RUnlock()
 			if conn != nil {
-				if err != nil {
+				if tables.addrErr != nil {
 					session.nextHopScope.Store(nil)
 				} else {
-					session.nextHopScope.Store(newReceiveNextHopScope(addresses, conn, session.settings))
+					session.nextHopScope.Store(newReceiveNextHopScope(tables.addresses, conn, session.settings))
 				}
 			}
 		}
@@ -216,21 +264,19 @@ func (r *Reactor) refreshPeerLinkScopes() {
 		// Events 2..N therefore read a table identical to the one this peer's scope
 		// was built from, and rebuilding on an identical table allocates a linkScope
 		// and a forwarding-facts snapshot per peer per event to reach the same
-		// answer. Section 3's condition is decided by the two tables alone, so
-		// equal tables decide it equally.
-		//
-		// A peer that has never read a table has a nil scope, so the comparison is
-		// false and it always rebuilds. A reordered table is not equal and rebuilds
-		// too, which costs the saving rather than the answer.
+		// answer. advanceScopeTableSeq still records the newer tableSeq under
+		// scopePublishMu so an in-flight older read cannot overwrite it.
 		//
 		// This guard belongs here and NOT in refreshForwardFactsIfLiveFrom
 		// (peer_forward_facts.go). That function is also the settings-apply path
 		// (peer_settings_apply.go), which changes inputs the interface table says
 		// nothing about, and must rebuild every time.
-		if scope := peer.llScope.Load(); scope != nil && slices.Equal(scope.connected, connected) && scope.neighbors.equal(neighbors) {
-			continue
+		if scope := peer.llScope.Load(); scope != nil && slices.Equal(scope.connected, tables.connected) && scope.neighbors.equal(tables.neighbors) {
+			if peer.advanceScopeTableSeq(tables.seq, tables.connected, tables.neighbors) {
+				continue
+			}
 		}
-		peer.refreshForwardFactsIfLiveFrom(connected, neighbors)
+		peer.refreshForwardFactsIfLiveSeq(tables.connected, tables.neighbors, tables.seq)
 	}
 }
 

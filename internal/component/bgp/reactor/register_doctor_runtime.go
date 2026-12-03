@@ -63,6 +63,7 @@ func init() {
 	}); err != nil {
 		panic("BUG: bgp reactor: bgp-runtime doctor registration failed: " + err.Error())
 	}
+	registerReadvertiseDiagnostic()
 }
 
 // bgpRuntimeDiagnostics answers one finding per problem the running reactor

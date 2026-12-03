@@ -635,6 +635,7 @@ func (s *Session) writeUpdateGated(update *message.Update, gate bool) error {
 		s.gateFailed = false
 		defer func() {
 			s.gateGeneration = 0
+			s.gateScopeGeneration = 0
 			s.gateFailed = false
 		}() // the gate stamped it for this write alone
 		suppress, override, follow := s.egressRouteFilter(body)
@@ -1141,6 +1142,7 @@ func (s *Session) writeUpdateBodyWithDrain(body []byte, raw bool, mode drainWrit
 			// no decision a reload can supersede: it keeps its receipt, ownership
 			// and sent event and leaves the export watermark alone.
 			s.noteExportWrite(receipt, body)
+			s.noteLinkScopeWrite(body)
 		}
 		if err := ownership.record(body); err != nil {
 			return false, err
@@ -1452,14 +1454,17 @@ func (s *Session) sendUpdateCounted(ctx context.Context, update *message.Update,
 	if owner != nil {
 		s.sentConfigStatic = owner.configStatic
 		s.sentNextHopSelf = owner.nextHopSelf
+		s.sentScopeGeneration = owner.scopeGeneration
 	} else {
 		s.sentConfigStatic = false
 		s.sentNextHopSelf = false
+		s.sentScopeGeneration = 0
 	}
 	defer func() {
 		s.sentForward = nil
 		s.sentConfigStatic = false
 		s.sentNextHopSelf = false
+		s.sentScopeGeneration = 0
 	}()
 
 	// Connection installation and clearing both hold writeMu. Reading it here
@@ -1658,6 +1663,10 @@ func (s *Session) sendUpdateHeld(update *message.Update) error {
 //
 // Concurrent calls are serialized by writeMu.
 func (s *Session) SendAnnounce(route bgptypes.RouteSpec, linkLocalNextHop netip.Addr, localAS uint32, isIBGP, asn4, addPath bool) error {
+	return s.sendAnnounceStamped(route, linkLocalNextHop, localAS, isIBGP, asn4, addPath, 0)
+}
+
+func (s *Session) sendAnnounceStamped(route bgptypes.RouteSpec, linkLocalNextHop netip.Addr, localAS uint32, isIBGP, asn4, addPath bool, scopeGen uint64) error {
 	s.mu.RLock()
 	conn := s.conn
 	state := s.fsm.State()
@@ -1675,6 +1684,8 @@ func (s *Session) SendAnnounce(route bgptypes.RouteSpec, linkLocalNextHop netip.
 		return err
 	}
 	defer s.releaseWrites()
+	s.sentScopeGeneration = scopeGen
+	defer func() { s.sentScopeGeneration = 0 }()
 
 	// The writer refuses a next hop it cannot encode by writing nothing and
 	// reporting 0 (WriteAnnounceUpdate, reactor_wire.go). Asking for the reason
@@ -1705,6 +1716,7 @@ func (s *Session) SendAnnounce(route bgptypes.RouteSpec, linkLocalNextHop netip.
 		s.gateFailed = false
 		defer func() {
 			s.gateGeneration = 0
+			s.gateScopeGeneration = 0
 			s.gateFailed = false
 		}() // the gate stamped it for this write alone
 		suppress, override, follow := s.egressRouteFilter(body)

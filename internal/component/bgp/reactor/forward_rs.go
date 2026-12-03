@@ -423,6 +423,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 			continue
 		}
 		nextHopWithheld := false
+		scopeGen := peer.scopeGeneration.Load()
 		facts := peer.forwardFacts()
 		if facts == nil {
 			continue
@@ -568,7 +569,8 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 			retirement := fwdItem{peer: peer, session: session, authority: adjOutForwarded,
 				meta: update.Meta, sourcePeerStr: update.SourcePeerStr, sourceMessageID: sourceMessageID,
 				receivedPeer: update.receivedPeer, receivedGeneration: update.receivedGeneration,
-				sourcePolicyEpoch: update.SourcePolicyEpoch, exportGeneration: facts.exportGeneration}
+				sourcePolicyEpoch: update.SourcePolicyEpoch, exportGeneration: facts.exportGeneration,
+				scopeGeneration: scopeGen}
 			retirement.sourceReceipt = update.SourceReceipt
 			if err := prepareFwdPolicyRemovals(&retirement, update, update.WireUpdate, policyRemovals, facts); err != nil {
 				reportAtomicAggregateRetirementFailure(facts.addrStr, err)
@@ -812,6 +814,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		item.sourcePolicyEpoch = update.SourcePolicyEpoch
 		item.sourceReceipt = update.SourceReceipt
 		item.exportGeneration = facts.exportGeneration
+		item.scopeGeneration = scopeGen
 		if facts.rsRelaySendProcess != "" {
 			item.aigpOrigin = announceOrigin(plugin.ProcessSender(facts.rsRelaySendProcess))
 		}

@@ -187,12 +187,26 @@ not torn down by this path.
 **Address changes refresh the received NEXT_HOP view as well as export link
 scope.** One interface read supplies unmasked local addresses for RFC 4271
 Section 6.3 own-address checks and masked prefixes for the existing RFC 2545
-common-subnet checks. Each live session receives an immutable replacement.
-If the interface read fails, legacy IPv4 announcements are withheld until a
-later successful refresh, rather than validated against stale addresses.
+common-subnet checks. A peer's link scope has three publishers — the watch
+fan-out (`refreshPeerLinkScopes`), configuration reload
+(`refreshForwardFactsIfLive`), and session establishment
+(`refreshForwardFacts`). All three read the two kernel tables through one
+ordered reader (`readLinkTables`), under a leaf mutex that numbers each read
+monotonically, and publish inside the peer's publication section
+(`Peer.scopePublishMu`), which keeps the newer read so an older read never
+replaces a newer one (a reload with older tables still rebuilds forwarding
+facts from its new settings on top of the newer tables). Each live session
+receives an immutable replacement snapshot; the watch fan-out also stores the
+scope of a peer that has no session while its forwarding facts stay nil, so an
+establishment whose read preceded a change finds the newer scope under
+`scopePublishMu`. If the interface read fails, legacy IPv4 announcements are
+withheld until a later successful refresh, rather than validated against stale
+addresses.
 
 <!-- source: internal/core/network/connected.go -- InterfacePrefixes -->
-<!-- source: internal/component/bgp/reactor/reactor_iface.go -- refreshPeerLinkScopes -->
+<!-- source: internal/component/bgp/reactor/reactor_iface.go -- readLinkTables, refreshPeerLinkScopes -->
+<!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- refreshForwardFacts, refreshForwardFactsIfLive, refreshForwardFactsIfLiveSeq -->
+<!-- source: internal/component/bgp/reactor/link_scope.go -- linkScope, storeLinkScopeLocked -->
 <!-- source: internal/component/bgp/reactor/session_next_hop.go -- receiveNextHopScope -->
 
 **The reactor watches the kernel neighbor table too, for the same reason and
@@ -211,16 +225,24 @@ delays the address watch has.
 <!-- source: internal/core/network/neighbors.go -- RegisterNeighborTable, WatchNeighbors -->
 <!-- source: internal/component/bgp/reactor/reactor_table_watch.go -- superviseTableWatch -->
 
-**A neighbor signal re-reads the whole table, once for every live peer.** A
+**A neighbor signal re-reads the whole table, once for every peer.** A
 router's link-local is derived from two entries, its global and the
 link-local with the same link-layer address on the same device, so a signal
 names no entry the reactor could apply alone. `refreshPeerLinkScopes` reads
-the table once and gives each live session an immutable replacement snapshot.
-A session whose connected prefixes and neighbor view are unchanged keeps the
-snapshot it has. The address watch calls the same function, and one mutex
-serializes the two callers. The table is never read per UPDATE.
+both tables once for the fan-out through `readLinkTables` and gives each peer
+its scope — peers without a session included, while their forwarding facts stay
+nil — and gives each live session an immutable replacement snapshot. A peer
+whose connected prefixes and neighbor view are unchanged keeps the snapshot it
+has while recording the newer read sequence under `Peer.scopePublishMu`
+(`advanceScopeTableSeq`). The address watch calls the same function, and
+`refreshPeerLinkScopesMu` still serializes the two watches, while
+`Peer.scopePublishMu` orders every publication of one peer across the watch
+fan-out, configuration reload, and session establishment alike. The table is
+never read per UPDATE.
 
-<!-- source: internal/component/bgp/reactor/reactor_iface.go -- refreshPeerLinkScopes, refreshPeerLinkScopesMu -->
+<!-- source: internal/component/bgp/reactor/reactor_iface.go -- readLinkTables, refreshPeerLinkScopes, refreshPeerLinkScopesMu -->
+<!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- refreshForwardFactsIfLiveSeq, advanceScopeTableSeq -->
+<!-- source: internal/component/bgp/reactor/link_scope.go -- linkScope, chooseNewerLinkTablesLocked -->
 <!-- source: internal/component/bgp/reactor/link_scope_neighbors.go -- readNeighborView, neighborView.equal -->
 
 **Every neighbor snapshot carries the state of the watch it was read under.**
@@ -235,12 +257,33 @@ table warns once per peer.
 <!-- source: internal/component/bgp/reactor/reactor_iface.go -- noteNeighborWatch, neighborWatchState -->
 <!-- source: internal/component/bgp/reactor/link_scope_neighbors.go -- warnThirdPartyLinkLocalUnknown, warnThirdPartyLinkLocalUnwatched, warnNeighborTableUnread -->
 
-**A neighbor change sets the form of the advertisements made after it, and
-re-advertises nothing.** A route already sent with the global address alone is
-not sent again when the table later names the link-local. That
-re-advertisement is not built.
+**An effective address or neighbor change re-advertises affected families in
+place, coalesced per peer.** Inside `refreshForwardFactsIfLiveSeq` (reached by
+both the watch fan-out and configuration reload), after storing the new
+`linkScope` and `peerForwardFacts`, the reactor compares the previous and new
+effective RFC 2545 / RFC 4659 / third-party Link-Local answer
+(`effectiveLinkScopeChanged`): `peerOnLink`, own next-hop-self Link-Local form
+(`selfMode`, `nhMode`, `nhGlobalLL`, `nhVPNLinkLocal`, `nhVPNPair`), and the
+subnet/Link-Local answer for every tracked third-party global next hop used on
+that session. Table reorders, unrelated neighbor entries, and watch-status-only
+changes trigger nothing. When the effective answer changed, the publication
+step increments `Peer.scopeGeneration` and signals the peer's coalescing
+readvertise worker (`scheduleReadvertise`), which runs the first flip for an
+idle peer immediately (0 ms settle delay) and coalesces bursts behind a 1 s
+per-peer cooldown with at most one queued trailing re-pass (1A coalescing,
+never RFC 2439 dampening), without resetting the session. To catch a reachable
+body built before a publication and written after it, every builder loads
+`Peer.scopeGeneration` before reading the scope or next-hop facts and stamps
+its write (`fwdItem.scopeGeneration`, `Session.sentScopeGeneration`,
+`Session.gateScopeGeneration`); under `Session.writeMu`,
+`Session.noteLinkScopeWrite` signals one more pass across all IPv6-capable
+candidate families whenever a reachable body carries a nonzero stamp older than
+the peer's current `scopeGeneration` (withdrawals, unstamped zero writes, and
+current stamps signal nothing).
 
-<!-- source: internal/component/bgp/reactor/reactor_iface.go -- neighborWatchWorker -->
+<!-- source: internal/component/bgp/reactor/reactor_iface.go -- neighborWatchWorker, refreshPeerLinkScopes -->
+<!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- refreshForwardFactsIfLiveSeq, effectiveLinkScopeChanged, scheduleReadvertise -->
+<!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- Session.noteLinkScopeWrite -->
 
 ## Constraints
 

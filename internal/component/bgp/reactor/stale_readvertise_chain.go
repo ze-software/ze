@@ -172,6 +172,52 @@ func (s *Session) noteExportWrite(receipt uint64, body []byte) {
 	peer.raiseExportPolicyFrom(receipt + 1)
 }
 
+// noteLinkScopeWrite checks whether a reachable body was built against an
+// older link-scope generation than the peer's current one. A body built before
+// a link-scope publication and written after it still goes onto the wire, and
+// signaling the peer's readvertise worker schedules one more pass across all
+// IPv6-capable candidate families so the peer ends holding the current form.
+//
+// Zero means unstamped (the body took no next hop from the link scope), so a
+// zero stamp signals nothing. Withdrawals carry no next hop and signal nothing.
+// The caller MUST hold writeMu.
+func (s *Session) noteLinkScopeWrite(body []byte) {
+	peer := s.aigpPeer
+	if peer == nil {
+		peer = s.egressGatePeer
+	}
+	if peer == nil {
+		peer = s.doctorPeer
+	}
+	if peer == nil && s.sentForward != nil {
+		peer = s.sentForward.peer
+	}
+	if peer == nil {
+		return
+	}
+	stamp := s.sentScopeGeneration
+	if s.sentForward != nil && s.sentForward.scopeGeneration != 0 {
+		if stamp == 0 || s.sentForward.scopeGeneration < stamp {
+			stamp = s.sentForward.scopeGeneration
+		}
+	}
+	if s.gateScopeGeneration != 0 {
+		if stamp == 0 || s.gateScopeGeneration < stamp {
+			stamp = s.gateScopeGeneration
+		}
+	}
+	if stamp == 0 {
+		return
+	}
+	if stamp >= peer.scopeGeneration.Load() {
+		return
+	}
+	if !bodyIsReachable(body) {
+		return
+	}
+	peer.scheduleReadvertise(s, true)
+}
+
 // readvertises reports whether the rail has a plugin filter to run toward the
 // destination: its export chain holds a member whose filter opts in, or one
 // whose declaration cannot be read (policychain.Chain.Readvertises).

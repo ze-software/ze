@@ -37,6 +37,7 @@ func (a *reactorAPIAdapter) writeSelected(ctx context.Context, peer *Peer, work 
 				s.sentAIGPOrigin = sendOrigin{}
 				s.sentAIGPRevision = 0
 				s.sentAIGPCostWithheld = false
+				s.sentScopeGeneration = 0
 			}()
 			if err := work.current(s); err != nil {
 				return err
@@ -154,6 +155,7 @@ func (a *reactorAPIAdapter) settleRetained(ctx context.Context, work *selectedWr
 // The caller MUST hold writeMu and retain every cache/pool handle until flush.
 func (s *Session) writeSelectedItem(item *fwdItem) error {
 	s.sentForward = item
+	s.sentScopeGeneration = item.scopeGeneration
 	s.sentMeta = item.meta
 	s.sentSourcePeerStr = item.sourcePeerStr
 	s.sentSourceMessageID = item.sourceMessageID

@@ -49,6 +49,7 @@ func (a *reactorAPIAdapter) selectOrigin(ctx context.Context, peer *Peer, work *
 	if !nc.Has(fam) {
 		return a.writeSelected(ctx, peer, work, nil)
 	}
+	scopeGen := peer.scopeGeneration.Load()
 	nextHop, err := peer.resolveNextHop(work.session, value.nextHop, fam)
 	if err != nil {
 		// Families without a forwarding hop permit an explicit absent policy.
@@ -80,7 +81,7 @@ func (a *reactorAPIAdapter) selectOrigin(ctx context.Context, peer *Peer, work *
 	// passing this destination-shaped result through receive forwarding would
 	// prepend again and invent a received source for an originated route.
 	items := [1]fwdItem{{peer: peer, session: work.session, authority: adjOutSelected, selected: work,
-		originated: true, updates: []*message.Update{update}}}
+		originated: true, scopeGeneration: scopeGen, updates: []*message.Update{update}}}
 	return a.writeSelected(ctx, peer, work, items[:])
 }
 

@@ -5,7 +5,9 @@
 package reactor
 
 import (
+	"maps"
 	"net/netip"
+	"sync"
 	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
@@ -13,6 +15,81 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/network"
 )
+
+// trackedThirdPartyGlobalsMax bounds the number of distinct third-party global
+// IPv6 next hops tracked per Peer for effective-change detection. If exceeded,
+// thirdPartyGlobalTracker marks overflowed and falls back to comparing the
+// whole neighbor pairing so no Link-Local flip is ever missed.
+const trackedThirdPartyGlobalsMax = 4096
+
+// thirdPartyGlobalTracker records the distinct global IPv6 third-party next
+// hops evaluated against a peer's linkScope on the current session.
+//
+// Safe for concurrent use: reads on the hot path are a lock-free atomic map
+// lookup; inserts take a leaf mutex and copy-on-write only once per distinct
+// third-party router address. Zero value is ready.
+type thirdPartyGlobalTracker struct {
+	snapshot   atomic.Pointer[map[netip.Addr]struct{}]
+	overflowed atomic.Bool
+	mu         sync.Mutex
+}
+
+func (t *thirdPartyGlobalTracker) record(global netip.Addr) {
+	if t == nil {
+		return
+	}
+	if !global.IsValid() {
+		return
+	}
+	global = global.Unmap()
+	if !global.Is6() {
+		return
+	}
+	if !global.IsGlobalUnicast() {
+		return
+	}
+	if snap := t.snapshot.Load(); snap != nil {
+		if _, ok := (*snap)[global]; ok {
+			return
+		}
+	}
+	if t.overflowed.Load() {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.overflowed.Load() {
+		return
+	}
+	cur := t.snapshot.Load()
+	if cur != nil {
+		if _, ok := (*cur)[global]; ok {
+			return
+		}
+		if len(*cur) >= trackedThirdPartyGlobalsMax {
+			t.overflowed.Store(true)
+			return
+		}
+	}
+	var next map[netip.Addr]struct{}
+	if cur != nil {
+		next = maps.Clone(*cur)
+	} else {
+		next = make(map[netip.Addr]struct{}, 4)
+	}
+	next[global] = struct{}{}
+	t.snapshot.Store(&next)
+}
+
+func (t *thirdPartyGlobalTracker) reset() {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	t.snapshot.Store(nil)
+	t.overflowed.Store(false)
+	t.mu.Unlock()
+}
 
 // linkLocalCondition names the common-subnet condition an address family's
 // RFC sets for including the speaker's link-local after the global next hop.
@@ -64,6 +141,10 @@ type linkScope struct {
 	// neighbors is the neighbor table read with connected. It names the
 	// Link-Local of another router whose global is the next hop.
 	neighbors neighborView
+	// tableSeq is the monotonic sequence number from Reactor.readLinkTables
+	// identifying the order in which connected and neighbors were read. Zero
+	// marks an unsequenced snapshot built outside a reactor (unit tests).
+	tableSeq uint64
 	// peer is the recipient's zone-free comparison address captured with this
 	// interface snapshot. Settings and transport keep the scoped address.
 	peer netip.Addr
@@ -72,12 +153,16 @@ type linkScope struct {
 	peerOnLink bool
 	// clock times the rate limit on the warning a third-party next hop sent
 	// without its router's Link-Local logs. A peer's scope carries the
-	// peer's clock (refreshLinkScopeWith), so a test on a fake clock drives it.
+	// peer's clock (storeLinkScopeLocked), so a test on a fake clock drives it.
 	clock clock.Clock
 	// unreadWarned says whether the warning for an unreadable neighbor table
 	// was given. A peer's scope carries the peer's own flag
 	// (Peer.neighborTableUnreadWarned), so the warning is once per peer.
 	unreadWarned *atomic.Bool
+	// thirdParty points to Peer.thirdPartyGlobals so lookups of third-party
+	// global IPv6 next hops are recorded for effective-change detection. Nil on
+	// standalone scopes built outside a Peer.
+	thirdParty *thirdPartyGlobalTracker
 }
 
 // newLinkScope reads the host interface and neighbor tables and settles the
@@ -141,6 +226,9 @@ func (ls *linkScope) holdsCommonSubnet(global netip.Addr, condition linkLocalCon
 	case linkLocalConditionNextHopAndPeer:
 		// RFC 2545 Section 3: both entities must share ONE connected subnet
 		// with the speaker. Separate interfaces cannot establish that.
+		if ls.thirdParty != nil {
+			ls.thirdParty.record(global)
+		}
 		return ls.sharesNextHopSubnet(global)
 	case linkLocalConditionUnspecified:
 		panic("BUG: link-local condition unspecified")
@@ -173,7 +261,7 @@ func (ls *linkScope) holdsCommonSubnet(global netip.Addr, condition linkLocalCon
 //
 // condition is the family's common-subnet condition (linkLocalConditionFor).
 func (ls *linkScope) linkLocalNextHop(configured, globalNextHop netip.Addr, router nextHopRouter, condition linkLocalCondition) netip.Addr {
-	if ls == nil || !ls.peerOnLink {
+	if ls == nil {
 		return netip.Addr{}
 	}
 	// Section 3 names the first address "the global IPv6 address of the next hop".
@@ -189,6 +277,12 @@ func (ls *linkScope) linkLocalNextHop(configured, globalNextHop netip.Addr, rout
 		return netip.Addr{}
 	}
 	if attribute.ValidateGlobalNextHop(global) != nil {
+		return netip.Addr{}
+	}
+	if router == nextHopRouterThirdParty && condition == linkLocalConditionNextHopAndPeer && ls.thirdParty != nil {
+		ls.thirdParty.record(global)
+	}
+	if !ls.peerOnLink {
 		return netip.Addr{}
 	}
 	// RFC 2545 Section 3 asks for ONE subnet holding the global and the peer;
@@ -323,13 +417,37 @@ func applyLinkLocalNextHop(s *PeerSettings, f *peerForwardFacts, scope *linkScop
 	copy(f.nhGlobalLL[16:], ll[:])
 }
 
-// refreshLinkScope re-reads the host interface table for this peer.
-//
-// It runs with the forwarding-facts refresh, so a session that establishes after
-// an interface comes up answers Section 3 against the table as it stands then,
-// rather than against the one that existed when the config was loaded.
+// thirdPartyAnswer is the Link-Local this scope writes after global when global
+// is another router's, or the zero Addr when it writes none. It answers the
+// same question as linkLocalNextHop without emitting send-path warnings.
+func (ls *linkScope) thirdPartyAnswer(global netip.Addr) netip.Addr {
+	if ls == nil {
+		return netip.Addr{}
+	}
+	if !ls.peerOnLink {
+		return netip.Addr{}
+	}
+	if !ls.sharesNextHopSubnet(global) {
+		return netip.Addr{}
+	}
+	if ls.neighbors.links == nil {
+		return netip.Addr{}
+	}
+	linkLocal, outcome := ls.neighbors.links.LinkLocalOf(global)
+	if outcome != network.LinkLocalFound {
+		return netip.Addr{}
+	}
+	return linkLocal
+}
+
+// refreshLinkScope re-reads the host interface and neighbor tables through the
+// ordered table reader and stores this peer's linkScope under scopePublishMu.
 func (p *Peer) refreshLinkScope() {
-	p.refreshLinkScopeWith(network.ConnectedPrefixes(), readNeighborView(p.neighborWatchState()))
+	tables := p.readLinkTables()
+	p.scopePublishMu.Lock()
+	connected, neighbors, seq := p.chooseNewerLinkTablesLocked(tables.connected, tables.neighbors, tables.seq)
+	p.storeLinkScopeLocked(connected, neighbors, seq)
+	p.scopePublishMu.Unlock()
 }
 
 // neighborWatchState answers the state of the neighbor table watch of this
@@ -341,25 +459,50 @@ func (p *Peer) neighborWatchState() neighborWatchState {
 	return p.reactor.neighborWatchState()
 }
 
-// refreshLinkScopeWith re-settles this peer's snapshot against interface and
-// neighbor tables the caller has already read.
-//
-// The reactor refreshes every established peer when one address is added to or
-// removed from ANY interface, on the event-bus goroutine that delivers the
-// event, and when the neighbor table watch signals a change, on
-// neighborWatchWorker (refreshPeerLinkScopes, reactor_iface.go). Sharing one
-// read of each table across that fan-out costs one syscall each instead of one
-// per peer.
+// refreshLinkScopeWith re-settles this peer's snapshot against caller-provided
+// interface and neighbor tables inside scopePublishMu.
 func (p *Peer) refreshLinkScopeWith(connected []netip.Prefix, neighbors neighborView) {
+	p.scopePublishMu.Lock()
+	p.storeLinkScopeLocked(connected, neighbors, 0)
+	p.scopePublishMu.Unlock()
+}
+
+// chooseNewerLinkTablesLocked returns the newer of the caller's read and the
+// peer's already-published scope tables. When both have nonzero sequence numbers
+// and the stored read is strictly newer, the stored tables win so an older read
+// never overwrites a newer one. Caller MUST hold p.scopePublishMu.
+func (p *Peer) chooseNewerLinkTablesLocked(connected []netip.Prefix, neighbors neighborView, tableSeq uint64) ([]netip.Prefix, neighborView, uint64) {
+	stored := p.llScope.Load()
+	storedSeq := p.scopeTableSeq
+	if stored != nil && stored.tableSeq > storedSeq {
+		storedSeq = stored.tableSeq
+	}
+	if stored != nil && storedSeq != 0 && tableSeq != 0 && storedSeq > tableSeq {
+		return stored.connected, stored.neighbors, storedSeq
+	}
+	return connected, neighbors, tableSeq
+}
+
+// storeLinkScopeLocked constructs and publishes a new immutable linkScope for p
+// from connected, neighbors, and tableSeq. Caller MUST hold p.scopePublishMu.
+func (p *Peer) storeLinkScopeLocked(connected []netip.Prefix, neighbors neighborView, tableSeq uint64) *linkScope {
 	scope := newLinkScopeWith(connected, neighbors, p.settings.Address)
+	scope.tableSeq = tableSeq
 	scope.clock = p.clock
 	scope.unreadWarned = &p.neighborTableUnreadWarned
+	scope.thirdParty = &p.thirdPartyGlobals
 	if neighbors.links != nil {
 		// The table was read, so the cause of an earlier warning is gone; a
 		// later failure is a new one and warns again.
 		p.neighborTableUnreadWarned.Store(false)
 	}
 	p.llScope.Store(scope)
+	if tableSeq == 0 {
+		p.scopeTableSeq = 0
+	} else if tableSeq > p.scopeTableSeq {
+		p.scopeTableSeq = tableSeq
+	}
+	return scope
 }
 
 // linkLocalNextHopFor returns the link-local address to append after

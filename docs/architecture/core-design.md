@@ -2064,7 +2064,22 @@ proof and cut or a fresh owner offer, phase, and transaction id T, returning a
 typed `replay-result` (candidate at `prepared`, actual receipt at joined
 `committed`) while `status`, `cancel`, and `ack` reconcile that transaction and
 optional `current-export-offer` queries a separate exporting role process.
+
+The same stamp-and-check pattern protects RFC 2545 / RFC 4659 link-scope
+next-hop changes: `Peer.scopeGeneration` is initialized above zero at
+establishment and incremented in `refreshForwardFactsIfLiveSeq` after both
+`llScope` and `fwdFacts` are stored whenever the effective Link-Local answer
+changes. Builders load `Peer.scopeGeneration` before reading `llScope` or
+next-hop forwarding facts and stamp the write (`fwdItem.scopeGeneration`,
+`Session.sentScopeGeneration`, `Session.gateScopeGeneration`, with zero meaning
+unstamped). Right beside `Session.noteExportWrite` under `writeMu`,
+`Session.noteLinkScopeWrite` checks whether a reachable body carries a nonzero
+stamp older than `Peer.scopeGeneration` and, if so, signals the peer's
+readvertise worker (`scheduleReadvertise`) for one more pass; withdrawals,
+unstamped writes, and current stamps signal nothing.
+<!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- Session.noteExportWrite, Session.noteLinkScopeWrite -->
 <!-- test: internal/component/bgp/reactor/stale_export_change_test.go TestStaleWriteRecheckedUnderWriteMu -->
+<!-- test: internal/component/bgp/reactor/reactor_readvertise_test.go TestRFC2545StaleScopeWriteStartsPass -->
 
 A change inside an external plugin's own data leaves the chain text, and so
 `SameDecisions`, unchanged, so only the plugin can say it happened. A filter

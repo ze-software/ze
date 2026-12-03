@@ -101,6 +101,7 @@ type replaySlotState struct {
 	phase             rpc.ReplayPhase
 	cut               uint64
 	exportGeneration  uint64
+	scopeGeneration   uint64
 	digest            string
 	candidateHash     [sha256.Size]byte
 	finalMessageID    uint64
@@ -161,6 +162,7 @@ type replayForwardPlan struct {
 	bodies             [][]byte
 	denied             bool
 	exportGeneration   uint64
+	scopeGeneration    uint64
 	receivedPeer       *Peer
 	receivedGeneration uint64
 	sourcePolicyEpoch  uint64
@@ -179,6 +181,7 @@ func (p *replayForwardPlan) capture(item *fwdItem) {
 		p.denied = true
 	}
 	p.exportGeneration = item.exportGeneration
+	p.scopeGeneration = item.scopeGeneration
 	p.receivedPeer = item.receivedPeer
 	p.receivedGeneration = item.receivedGeneration
 	p.sourcePolicyEpoch = item.sourcePolicyEpoch
@@ -1031,6 +1034,7 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 	}
 	currentCut = cut
 	exportGen = peer.exportGeneration.Load()
+	scopeGen := peer.scopeGeneration.Load()
 
 	if batch.SentOwnerMessage == 0 {
 		isRestore = true
@@ -1356,7 +1360,7 @@ func (a *reactorAPIAdapter) handleReplayOffer(
 	}
 	*slot = replaySlotState{
 		owner: callerOwner, ownerKey: callerKey, txID: ctrl.TxID,
-		phase: rpc.ReplayPhasePrepared, cut: nowCut, exportGeneration: exportGen,
+		phase: rpc.ReplayPhasePrepared, cut: nowCut, exportGeneration: exportGen, scopeGeneration: scopeGen,
 		digest: digest, candidateHash: candHash, outcome: outcome,
 		configuredKey: ctrl.ConfiguredKey, family: fam, addPath: addPath, pathID: pathID,
 		keyNLRIHash: keyHash, priorReceipt: priorReceipt, sourceKind: sourceKind,
@@ -1482,6 +1486,7 @@ func (a *reactorAPIAdapter) handleReplayCommit(
 		destinationOwner:   peer.sourceOwner,
 		destinationSession: destSession,
 		exportGeneration:   slot.exportGeneration,
+		scopeGeneration:    slot.scopeGeneration,
 		sourceMessageID:    slot.sourceMessageID,
 		receivedPeer:       slot.receivedPeer,
 		receivedGeneration: slot.receivedGen,
@@ -1667,6 +1672,7 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 		return rpc.ErrTargetSessionRetired
 	}
 	exportGen := peer.exportGeneration.Load()
+	scopeGen := peer.scopeGeneration.Load()
 	destSession := session.initialReplay.Load()
 	session.releaseWrites()
 
@@ -1680,12 +1686,15 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 			}
 			return err
 		}
+		if recipe.scopeGeneration != 0 {
+			scopeGen = recipe.scopeGeneration
+		}
 		candidate, denied, evalGen, evalErr := a.evaluateOriginatedUpdatePlan(peer, session, recipe.update, ctrl.StaleLevel, 0, true, nil)
 		if evalErr != nil {
 			return evalErr
 		}
 		return a.finishRenewPrepare(ctx, peer, session, callerKey, callerOwner, ctrl, fam, addPath, pathID, canonKey, keyHash,
-			currentCut, evalGen, existedPrepared, priorPreparedDigest, candidate, denied, replaySourceKindConfigured, 0, 0, 0, 0, 0, 0, false, 0, 0, recipe.epoch,
+			currentCut, evalGen, scopeGen, existedPrepared, priorPreparedDigest, candidate, denied, replaySourceKindConfigured, 0, 0, 0, 0, 0, 0, false, 0, 0, recipe.epoch,
 			false, nil, 0, plugin.SelectedOwner{}, 0, output)
 	}
 
@@ -1765,8 +1774,11 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 		if plan.exportGeneration != 0 {
 			exportGen = plan.exportGeneration
 		}
+		if plan.scopeGeneration != 0 {
+			scopeGen = plan.scopeGeneration
+		}
 		return a.finishRenewPrepare(ctx, peer, session, callerKey, callerOwner, ctrl, fam, addPath, pathID, canonKey, keyHash,
-			currentCut, exportGen, existedPrepared, priorPreparedDigest, candidate, plan.denied, replaySourceKindReceived,
+			currentCut, exportGen, scopeGen, existedPrepared, priorPreparedDigest, candidate, plan.denied, replaySourceKindReceived,
 			srcRoute.SourceOwner, srcRoute.SourceConnectionID, payload.SourceReceipt, srcRoute.MsgID, srcRoute.SourcePolicyEpoch,
 			srcRoute.PathID, payload.SourceAddPath, 0, 0, 0, true, plan.receivedPeer, plan.receivedGeneration,
 			exportOwner, offerOut.Revision, output)
@@ -1776,6 +1788,7 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 	if err := a.r.originReceipts.isReceiptCurrent(payload.OriginReceipt, peer.sourceOwner, fam, keyNLRI, pathID, addPath); err != nil {
 		return err
 	}
+	offerScopeGen := peer.scopeGeneration.Load()
 	upd, buildErr := a.buildUpdateFromStoredOffer(peer, session, &payload.Route, fam, addPath)
 	if buildErr != nil {
 		return buildErr
@@ -1785,7 +1798,7 @@ func (a *reactorAPIAdapter) handleReplayRenew(
 		return evalErr
 	}
 	return a.finishRenewPrepare(ctx, peer, session, callerKey, callerOwner, ctrl, fam, addPath, pathID, canonKey, keyHash,
-		currentCut, evalGen, existedPrepared, priorPreparedDigest, candidate, denied, replaySourceKindOriginReceipt,
+		currentCut, evalGen, offerScopeGen, existedPrepared, priorPreparedDigest, candidate, denied, replaySourceKindOriginReceipt,
 		0, 0, 0, 0, 0, 0, false, payload.OriginReceipt, 0, 0, false, nil, 0,
 		exportOwner, offerOut.Revision, output)
 }
@@ -1802,7 +1815,7 @@ func (a *reactorAPIAdapter) finishRenewPrepare(
 	pathID uint32,
 	canonKey []byte,
 	keyHash [sha256.Size]byte,
-	currentCut, exportGen uint64,
+	currentCut, exportGen, scopeGen uint64,
 	existedPrepared bool,
 	priorPreparedDigest string,
 	candidate []byte,
@@ -1913,7 +1926,7 @@ func (a *reactorAPIAdapter) finishRenewPrepare(
 	)
 	*slot = replaySlotState{
 		owner: callerOwner, ownerKey: callerKey, txID: ctrl.TxID,
-		phase: rpc.ReplayPhasePrepared, cut: nowCut, exportGeneration: exportGen,
+		phase: rpc.ReplayPhasePrepared, cut: nowCut, exportGeneration: exportGen, scopeGeneration: scopeGen,
 		digest: digest, candidateHash: candHash, outcome: replaySlotOutcomeRestored,
 		configuredKey: ctrl.ConfiguredKey, family: fam, addPath: addPath, pathID: pathID,
 		keyNLRIHash: keyHash, sourceKind: sourceKind, sourceOwner: sourceOwner,

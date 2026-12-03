@@ -18,7 +18,6 @@ import (
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
-	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -261,16 +260,30 @@ func (p *Peer) forwardFacts() *peerForwardFacts {
 	return p.fwdFacts.Load()
 }
 
-// refreshForwardFacts builds and stores a new forwarding facts snapshot.
-// Called at: setEncodingContexts (after unlock), resolveDynamicPeerSettings.
+// refreshForwardFacts builds and stores a new forwarding facts snapshot at
+// session establishment. Called at: setEncodingContexts (after unlock),
+// resolveDynamicPeerSettings.
 //
-// The link scope is re-read first, because buildForwardFacts precomputes the
-// next-hop wire form and RFC 2545 Section 3 decides that form against the host
-// interface table (link_scope.go).
+// Tables are read through the ordered reader outside scopePublishMu, then
+// published inside scopePublishMu keeping the newer of this read and any
+// watch-published scope. It initializes scopeGeneration above zero and signals
+// no re-advertisement because a new session has sent nothing.
 func (p *Peer) refreshForwardFacts() {
-	p.refreshLinkScope()
+	p.refreshForwardFactsFrom(p.readLinkTables())
+}
+
+// refreshForwardFactsFrom publishes an establishment snapshot from an already
+// ordered table read. Exposed inside the package so tests can interleave a
+// watch publication between the table read and the peer's publication section.
+func (p *Peer) refreshForwardFactsFrom(tables linkTableRead) {
+	p.scopePublishMu.Lock()
+	connected, neighbors, seq := p.chooseNewerLinkTablesLocked(tables.connected, tables.neighbors, tables.seq)
+	p.storeLinkScopeLocked(connected, neighbors, seq)
 	next := p.buildForwardFacts()
 	previous := p.fwdFacts.Swap(next)
+	p.scopeGeneration.Add(1)
+	p.scopePublishMu.Unlock()
+
 	p.reportRSRelayGrants(previous, next)
 }
 
@@ -322,33 +335,173 @@ func (p *Peer) reportRSRelayGrants(previous, next *peerForwardFacts) {
 		"fix", fix.String())
 }
 
-// refreshForwardFactsIfLive rebuilds the snapshot only for a peer that already has
-// one, and only if nobody replaced it meanwhile.
-//
-// A nil snapshot is the "this peer has no session" gate on the forwarding rails
-// (reactorForwardRS skips a peer whose forwardFacts() is nil, forward_rs.go), so
-// storing one unconditionally from the config-reload goroutine would make a down
-// peer look established. The compare-and-swap covers the other direction:
-// clearEncodingContexts stores nil on teardown (peer.go), and a plain store racing
-// it would resurrect the snapshot for a session that has gone.
+// refreshForwardFactsIfLive rebuilds the snapshot for a config reload using the
+// ordered table reader, keeping any newer watch-published tables under
+// scopePublishMu while rebuilding forwarding facts from the reloaded settings.
 func (p *Peer) refreshForwardFactsIfLive() {
-	p.refreshForwardFactsIfLiveFrom(network.ConnectedPrefixes(), readNeighborView(p.neighborWatchState()))
+	tables := p.readLinkTables()
+	p.refreshForwardFactsIfLiveSeq(tables.connected, tables.neighbors, tables.seq)
 }
 
-// refreshForwardFactsIfLiveFrom is refreshForwardFactsIfLive against interface
-// and neighbor tables the caller has already read, for a fan-out over many
-// peers (refreshPeerLinkScopes, reactor_iface.go).
+// refreshForwardFactsIfLiveFrom publishes caller-provided tables without a
+// reactor sequence number (direct unit-test callers).
 func (p *Peer) refreshForwardFactsIfLiveFrom(connected []netip.Prefix, neighbors neighborView) {
+	p.refreshForwardFactsIfLiveSeq(connected, neighbors, 0)
+}
+
+// refreshForwardFactsIfLiveSeq is the unified ordered publication step for the
+// watch fan-out and config reload. Under scopePublishMu it:
+//  1. keeps the newer of the caller's tables and the peer's stored scope;
+//  2. stores the new immutable linkScope even when the peer has no live session
+//     so an in-flight establishment finds the newer scope;
+//  3. rebuilds and CAS-publishes fwdFacts only when the peer has live facts
+//     (leaving nil intact when no session is up or teardown cleared it);
+//  4. when live and the effective RFC 2545 / RFC 4659 / third-party Link-Local
+//     answer changed, increments scopeGeneration AFTER storing both scope and
+//     facts, then signals p.scheduleReadvertise after releasing scopePublishMu.
+func (p *Peer) refreshForwardFactsIfLiveSeq(connected []netip.Prefix, neighbors neighborView, tableSeq uint64) {
+	p.scopePublishMu.Lock()
+	prevScope := p.llScope.Load()
+	useConnected, useNeighbors, useSeq := p.chooseNewerLinkTablesLocked(connected, neighbors, tableSeq)
+	nextScope := p.storeLinkScopeLocked(useConnected, useNeighbors, useSeq)
+
+	var previous, next *peerForwardFacts
+	var liveSession *Session
+	published := false
 	for {
-		previous := p.fwdFacts.Load()
+		previous = p.fwdFacts.Load()
 		if previous == nil {
-			return
+			break
 		}
-		p.refreshLinkScopeWith(connected, neighbors)
-		next := p.buildForwardFacts()
+		next = p.buildForwardFacts()
 		if p.fwdFacts.CompareAndSwap(previous, next) {
-			p.reportRSRelayGrants(previous, next)
-			return
+			published = true
+			p.mu.RLock()
+			liveSession = p.session
+			p.mu.RUnlock()
+			break
+		}
+	}
+
+	effectiveChanged := false
+	if published {
+		effectiveChanged = p.effectiveLinkScopeChanged(prevScope, nextScope, previous, next)
+		if effectiveChanged {
+			p.scopeGeneration.Add(1)
+		}
+	}
+	p.scopePublishMu.Unlock()
+
+	if published {
+		p.reportRSRelayGrants(previous, next)
+		if effectiveChanged {
+			p.scheduleReadvertise(liveSession, false)
+		}
+	}
+}
+
+// advanceScopeTableSeq records a newer tableSeq under scopePublishMu when the
+// watch fan-out's equal-table guard skips reallocating linkScope and fwdFacts.
+// Returns true when the peer's stored tables are still identical to connected
+// and neighbors so the caller may safely skip the rebuild.
+func (p *Peer) advanceScopeTableSeq(tableSeq uint64, connected []netip.Prefix, neighbors neighborView) bool {
+	p.scopePublishMu.Lock()
+	defer p.scopePublishMu.Unlock()
+	stored := p.llScope.Load()
+	if stored == nil {
+		return false
+	}
+	if !slices.Equal(stored.connected, connected) {
+		return false
+	}
+	if !stored.neighbors.equal(neighbors) {
+		return false
+	}
+	if tableSeq > p.scopeTableSeq {
+		p.scopeTableSeq = tableSeq
+	}
+	return true
+}
+
+// effectiveLinkScopeChanged reports whether the effective RFC 2545 / RFC 4659 /
+// third-party Link-Local next-hop answer for this peer changed between
+// (prevScope, prevFacts) and (nextScope, nextFacts). Table reorders, unrelated
+// neighbor entries, and watch-status-only changes return false.
+func (p *Peer) effectiveLinkScopeChanged(prevScope, nextScope *linkScope, prevFacts, nextFacts *peerForwardFacts) bool {
+	prevOnLink := prevScope != nil && prevScope.peerOnLink
+	nextOnLink := nextScope != nil && nextScope.peerOnLink
+	if prevOnLink != nextOnLink {
+		return true
+	}
+	if prevFacts != nil && nextFacts != nil {
+		if prevFacts.selfMode != nextFacts.selfMode {
+			return true
+		}
+		if prevFacts.nhMode != nextFacts.nhMode {
+			return true
+		}
+		if (prevFacts.selfMode == nhModeSelfV6LL || prevFacts.nhMode == nhModeSelfV6LL) &&
+			prevFacts.nhGlobalLL != nextFacts.nhGlobalLL {
+			return true
+		}
+		if prevFacts.nhVPNLinkLocal != nextFacts.nhVPNLinkLocal {
+			return true
+		}
+		if prevFacts.nhVPNLinkLocal && prevFacts.nhVPNPair != nextFacts.nhVPNPair {
+			return true
+		}
+	}
+	if p.thirdPartyGlobals.overflowed.Load() {
+		if prevScope == nil {
+			return true
+		}
+		if nextScope == nil {
+			return true
+		}
+		if !prevScope.neighbors.linksEqual(nextScope.neighbors) {
+			return true
+		}
+		if !slices.Equal(prevScope.connected, nextScope.connected) {
+			return true
+		}
+		return false
+	}
+	snap := p.thirdPartyGlobals.snapshot.Load()
+	if snap == nil {
+		return false
+	}
+	for global := range *snap {
+		prevShared := prevScope != nil && prevScope.peerOnLink && prevScope.sharesNextHopSubnet(global)
+		nextShared := nextScope != nil && nextScope.peerOnLink && nextScope.sharesNextHopSubnet(global)
+		if prevShared != nextShared {
+			return true
+		}
+		if prevScope.thirdPartyAnswer(global) != nextScope.thirdPartyAnswer(global) {
+			return true
+		}
+	}
+	return false
+}
+
+// scheduleReadvertise wakes this peer's readvertise worker without blocking.
+// Safe for concurrent use from watch fan-out, config reload, and Session.writeMu.
+func (p *Peer) scheduleReadvertise(session *Session, allCandidates bool) {
+	if p == nil {
+		return
+	}
+	if p.stopping.Load() {
+		return
+	}
+	if allCandidates {
+		p.readvertiseAllFamilies.Store(true)
+	}
+	if hook := p.readvertiseSignalHook.Load(); hook != nil {
+		(*hook)(session, allCandidates)
+	}
+	if p.readvertiseWake != nil {
+		select {
+		case p.readvertiseWake <- struct{}{}:
+		default:
 		}
 	}
 }

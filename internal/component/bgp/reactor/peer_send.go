@@ -61,9 +61,10 @@ func (p *Peer) SendAnnounce(route bgptypes.RouteSpec, localAS uint32) error {
 	}
 	asn4 := p.asn4()
 	addPath := p.addPathFor(fam)
+	scopeGen := p.scopeGeneration.Load()
 	linkLocal := p.linkLocalNextHopFor(session, route.NextHop.Addr, fam)
 
-	if err := session.SendAnnounce(route, linkLocal, localAS, isIBGP, asn4, addPath); err != nil {
+	if err := session.sendAnnounceStamped(route, linkLocal, localAS, isIBGP, asn4, addPath, scopeGen); err != nil {
 		return err
 	}
 	return nil

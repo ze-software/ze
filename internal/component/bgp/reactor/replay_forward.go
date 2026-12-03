@@ -133,6 +133,9 @@ func (a *reactorAPIAdapter) replayForwardInput(ctx context.Context, sel *selecto
 			return err
 		}
 	}
+	if bound != nil && bound.expectedSkipped.Load() && output != nil {
+		output.Warnings = append(output.Warnings, boundExpectedSkippedWarning)
+	}
 	output.Announced = uint32(len(batch.NLRIs)) //nolint:gosec // bounded parsed native batch
 	return nil
 }

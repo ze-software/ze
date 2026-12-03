@@ -115,6 +115,7 @@ func fwdBucketMerge(items []fwdItem, maxBodySize int) []fwdItem {
 			items[j].sourcePolicyEpoch == items[i].sourcePolicyEpoch &&
 			items[j].sourceReceipt == items[i].sourceReceipt &&
 			items[j].exportGeneration == items[i].exportGeneration &&
+			items[j].scopeGeneration == items[i].scopeGeneration &&
 			items[j].configStatic == items[i].configStatic &&
 			items[j].nextHopSelf == items[i].nextHopSelf &&
 			parsed[j].parts.attrHash == parsed[i].parts.attrHash &&
@@ -189,6 +190,9 @@ func fwdBucketMerge(items []fwdItem, maxBodySize int) []fwdItem {
 				sourcePolicyEpoch:  items[r.start].sourcePolicyEpoch,
 				sourceReceipt:      items[r.start].sourceReceipt,
 				exportGeneration:   items[r.start].exportGeneration,
+				scopeGeneration:    items[r.start].scopeGeneration,
+				configStatic:       items[r.start].configStatic,
+				nextHopSelf:        items[r.start].nextHopSelf,
 			})
 		}
 		i = r.end
@@ -369,6 +373,7 @@ func recoveryPackJoins(section, item *fwdItem, lead, parts *bucketBodyParts) boo
 		section.sourceReceipt == item.sourceReceipt &&
 		section.selected == item.selected &&
 		section.exportGeneration == item.exportGeneration &&
+		section.scopeGeneration == item.scopeGeneration &&
 		section.sourceMessageID == item.sourceMessageID &&
 		section.sourcePeerStr == item.sourcePeerStr &&
 		section.aigpOrigin == item.aigpOrigin &&

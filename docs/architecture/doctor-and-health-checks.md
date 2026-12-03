@@ -2315,7 +2315,8 @@ report bus (`report.RaiseWarningFix`) and logs one coded `Warn` with `code` and
 `fix` only when the failure begins or its cause changes. `clearReadvertiseWarning`
 clears the warning on subsequent pass success, session reset
 (`clearEncodingContexts`), or reactor stop (`cleanup`).
-<!-- source: internal/component/bgp/reactor/readvertise_diagnostic.go -- CodeDoctorBGPNextHopReadvertise, Peer.raiseReadvertiseWarning, Peer.clearReadvertiseWarning, readvertiseDiagnostics -->
+<!-- source: internal/component/bgp/reactor/register_doctor_runtime.go -- init -->
+<!-- source: internal/component/bgp/reactor/readvertise_diagnostic.go -- CodeDoctorBGPNextHopReadvertise, registerReadvertiseDiagnostic, Peer.raiseReadvertiseWarning, Peer.clearReadvertiseWarning, readvertiseDiagnostics -->
 <!-- test: internal/component/bgp/reactor/reactor_readvertise_test.go TestRFC2545ReadvertiseDiagnosticRaiseAndClear -->
 
 ### BGP graceful-restart storage failures

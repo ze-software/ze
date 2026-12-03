@@ -56,23 +56,24 @@ type adjOutWrite struct {
 	// announces and contested stage the announcement election (Data Flow
 	// 3a): the source-bound announcements owed or merged into a record, and
 	// the keys whose entry a candidate other than its owner reached.
-	owes          map[adjOutKey]adjOutOwe
-	oweNLRI       []byte
-	movers        map[adjOutKey]adjOutPath
-	refused       map[adjOutKey]struct{}
-	announces     map[adjOutKey]adjOutPath
-	contested     map[adjOutKey]struct{}
-	keyScratch    [nlrisplit.PrefixKeyScratchSize]byte
-	removed       int
-	suppressed    int
-	source        *Peer
-	policyEpoch   uint64
-	sourceReceipt uint64
-	sourceSet     bool
-	selected      bool
-	pathSources   []wireu.SentPathSource
-	raw           bool
-	ordinals      map[family.Family]uint32
+	owes            map[adjOutKey]adjOutOwe
+	oweNLRI         []byte
+	movers          map[adjOutKey]adjOutPath
+	refused         map[adjOutKey]struct{}
+	expectedSkipped map[adjOutKey]struct{}
+	announces       map[adjOutKey]adjOutPath
+	contested       map[adjOutKey]struct{}
+	keyScratch      [nlrisplit.PrefixKeyScratchSize]byte
+	removed         int
+	suppressed      int
+	source          *Peer
+	policyEpoch     uint64
+	sourceReceipt   uint64
+	sourceSet       bool
+	selected        bool
+	pathSources     []wireu.SentPathSource
+	raw             bool
+	ordinals        map[family.Family]uint32
 	// recoveryAnswers is not staged: both filter passes share it (recoveryOwedFor).
 	recoveryAnswers []adjOutRecoveryAnswer
 	selectedRepeat  *selectedWrite
@@ -88,14 +89,15 @@ type adjOutWrite struct {
 
 var adjOutWritePool = sync.Pool{New: func() any {
 	w := &adjOutWrite{
-		owners:    make(map[adjOutKey]adjOutPath),
-		withdrawn: make(map[adjOutKey]struct{}),
-		owes:      make(map[adjOutKey]adjOutOwe),
-		movers:    make(map[adjOutKey]adjOutPath),
-		refused:   make(map[adjOutKey]struct{}),
-		announces: make(map[adjOutKey]adjOutPath),
-		contested: make(map[adjOutKey]struct{}),
-		ordinals:  make(map[family.Family]uint32),
+		owners:          make(map[adjOutKey]adjOutPath),
+		withdrawn:       make(map[adjOutKey]struct{}),
+		owes:            make(map[adjOutKey]adjOutOwe),
+		movers:          make(map[adjOutKey]adjOutPath),
+		refused:         make(map[adjOutKey]struct{}),
+		expectedSkipped: make(map[adjOutKey]struct{}),
+		announces:       make(map[adjOutKey]adjOutPath),
+		contested:       make(map[adjOutKey]struct{}),
+		ordinals:        make(map[family.Family]uint32),
 	}
 	w.allowVisit, w.recordVisit = w.allowNLRI, w.recordNLRI
 	return w
@@ -346,6 +348,15 @@ func (w *adjOutWrite) sourceBound() bool {
 	return item != nil && item.authority != adjOutUnspecified
 }
 
+// isBoundExpected reports whether this write is an adjOutExpected write bound
+// to a captured destination owner and session. Only bound Expected
+// announcements surface overtaken/absent/owed skips as UpdateRouteOutput warnings.
+func (w *adjOutWrite) isBoundExpected() bool {
+	item := w.session.sentForward
+	return item != nil && item.authority == adjOutExpected &&
+		item.destinationOwner != 0 && item.destinationSession != 0
+}
+
 // ordinarySelectedOrigin requires the issued local lease already checked by
 // beginAdjOut. A received path or an explicit refresh always takes its usual
 // final write. There is nothing to compare on the first selection of a key.
@@ -492,6 +503,9 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 				// abort restore.
 				released, held := w.releasedReceipt(key, owner.revision, withdraw)
 				if !held {
+					if !withdraw && w.isBoundExpected() {
+						w.expectedSkipped[key] = struct{}{}
+					}
 					return false, nil
 				}
 				exact, window = released.owner, released.window
@@ -500,6 +514,9 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 				// A bgp-rib replay of an owed key replays the route being
 				// replaced; the recovery write answers the replay instead.
 				w.refused[key] = struct{}{}
+				if w.isBoundExpected() {
+					w.expectedSkipped[key] = struct{}{}
+				}
 				return false, nil
 			}
 			if entry != nil && entry.revision != owner.revision && !withdraw {
@@ -509,13 +526,22 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 				// the recovery election chooses between the survivor and the
 				// restored path, as a contested initial replay is.
 				w.oweReleasedRestore(fam, key, entry, owner.revision, item.sourcePolicyEpoch, raw)
+				if w.isBoundExpected() {
+					w.expectedSkipped[key] = struct{}{}
+				}
 				return false, nil
 			}
 			if entry != nil {
 				if owner.revision == 0 {
+					if !withdraw && w.isBoundExpected() {
+						w.expectedSkipped[key] = struct{}{}
+					}
 					return false, nil
 				}
 				if entry.revision != owner.revision {
+					if !withdraw && w.isBoundExpected() {
+						w.expectedSkipped[key] = struct{}{}
+					}
 					return false, nil
 				}
 				exact = entry.owner
@@ -993,6 +1019,7 @@ func (w *adjOutWrite) clearStaged() {
 	w.oweNLRI = w.oweNLRI[:0]
 	clear(w.movers)
 	clear(w.refused)
+	clear(w.expectedSkipped)
 	clear(w.announces)
 	clear(w.contested)
 }
@@ -1015,6 +1042,14 @@ func (w *adjOutWrite) applyStaged() {
 	if len(w.refused) != 0 {
 		if peer := w.session.sentForward.peer; peer != nil {
 			peer.owedRefused.Add(uint64(len(w.refused)))
+		}
+	}
+	if len(w.expectedSkipped) != 0 {
+		if item := w.session.sentForward; item != nil {
+			item.expectedSkipped += len(w.expectedSkipped)
+			if item.bound != nil && item.bound.request != nil {
+				item.bound.request.expectedSkipped.Store(true)
+			}
 		}
 	}
 	for key := range w.contested {

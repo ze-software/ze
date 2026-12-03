@@ -435,6 +435,11 @@ type Reactor struct {
 	addressTableFailure    atomic.Pointer[watchRefreshFailure]
 	linkScopeFailure       atomic.Pointer[watchRefreshFailure]
 	neighborRefreshFailure atomic.Pointer[watchRefreshFailure]
+	// readLinkTablesMu is a leaf mutex held ONLY across the two kernel table
+	// reads in readLinkTables so every link-scope publisher (watch fan-out,
+	// reload, establishment) receives a monotonic sequence number in read order.
+	readLinkTablesMu sync.Mutex
+	linkTableSeq     uint64
 	// bindFailures retains the last refusal only while the endpoint is configured.
 	// All access holds r.mu.
 	bindFailures map[listenerSpec]listenerFailure
@@ -2463,6 +2468,7 @@ func (r *Reactor) cleanup() {
 	}
 	for _, peer := range r.peers {
 		peer.Stop()
+		peer.clearReadvertiseWarning()
 		// The capture is terminated HERE and not left to the peer goroutine's
 		// own defer. A capture file is an operator artifact for handover, so
 		// its terminating event must not depend on how long a session takes to

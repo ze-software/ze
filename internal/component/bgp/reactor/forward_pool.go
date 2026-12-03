@@ -72,6 +72,14 @@ type fwdItem struct {
 	// that judged this item, zero when no chain ran ahead of the writer: the
 	// writer's own gate judges it, or nothing stamped it and it reads as old.
 	exportGeneration uint64
+	// scopeGeneration is the Peer.scopeGeneration loaded BEFORE reading the
+	// peer's linkScope or next-hop forwarding facts to build this item. Zero
+	// means unstamped (took no next hop from scope), never read as old.
+	scopeGeneration uint64
+	// expectedSkipped counts keys on a bound adjOutExpected announcement that
+	// the final writer left off the wire because the receipt was absent,
+	// overtaken, zero, or owed to recovery (applied in adjOutWrite.applyStaged).
+	expectedSkipped int
 
 	// pathsLimitDemotion marks an election's withdrawal of a path the RIB
 	// ranked outside the peer's PATHS-LIMIT: its owner is current, and the
@@ -395,6 +403,7 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 		session.sentForward = nil
 		session.sentConfigStatic = false
 		session.sentNextHopSelf = false
+		session.sentScopeGeneration = 0
 		session.commitAIGPWrites(false)
 	}()
 
@@ -463,6 +472,7 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 			session.sentForward = item
 			session.sentConfigStatic = item.configStatic
 			session.sentNextHopSelf = item.nextHopSelf
+			session.sentScopeGeneration = item.scopeGeneration
 			item.writeBody = 0
 			// RFC 4271 Section 9.1.3: admit source removals before output or
 			// EOR. An active RIB owner may settle the wire decision later.

@@ -47,7 +47,7 @@ func policyRemovalItem(parent *fwdItem, removal *fwdPolicyRemoval) fwdItem {
 		sourceMessageID: parent.sourceMessageID, sourcePolicyEpoch: parent.sourcePolicyEpoch,
 		sourceReceipt: parent.sourceReceipt, selected: parent.selected,
 		receivedPeer: parent.receivedPeer, receivedGeneration: parent.receivedGeneration,
-		exportGeneration: parent.exportGeneration, initialUpdate: parent.initialUpdate,
+		exportGeneration: parent.exportGeneration, scopeGeneration: parent.scopeGeneration, initialUpdate: parent.initialUpdate,
 		expectedMessage: parent.expectedMessage, initialReplay: parent.initialReplay,
 		initialLocal: parent.initialLocal, initialSourcePath: parent.initialSourcePath,
 		initialSourceAddPath: parent.initialSourceAddPath, initialSourceState: parent.initialSourceState,

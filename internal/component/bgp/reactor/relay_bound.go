@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/netip"
 	"slices"
+	"sync/atomic"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
@@ -19,12 +20,13 @@ import (
 // process lifetime. Its nil value denotes the existing unbound operation.
 // It retains no routes or completion history after its synchronous call ends.
 type boundForwardRequest struct {
-	ctx         context.Context
-	sender      plugin.Sender
-	owner       plugin.SelectedOwner
-	targets     []rpc.ForwardTarget
-	resolved    map[*Peer]plugin.Sender // This call's captured target set; no persistent registry.
-	targetError error
+	ctx             context.Context
+	sender          plugin.Sender
+	owner           plugin.SelectedOwner
+	targets         []rpc.ForwardTarget
+	resolved        map[*Peer]plugin.Sender // This call's captured target set; no persistent registry.
+	targetError     error
+	expectedSkipped atomic.Bool
 }
 
 func requireBoundForwardContext(sender plugin.Sender, bound *boundForwardRequest) error {

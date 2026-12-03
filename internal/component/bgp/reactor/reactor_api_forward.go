@@ -895,6 +895,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			continue
 		}
 		nextHopRefusal, singleNextHopRefusal := withholdNone, withholdNone
+		scopeGen := peer.scopeGeneration.Load()
 		facts := peer.forwardFacts()
 		if facts == nil {
 			continue
@@ -1064,7 +1065,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 				meta: update.Meta, sourcePeerStr: update.SourcePeerStr, sourceMessageID: sourceMessageID,
 				receivedPeer: update.receivedPeer, receivedGeneration: update.receivedGeneration,
 				sourcePolicyEpoch: update.SourcePolicyEpoch, exportGeneration: facts.exportGeneration,
-				sourceReceipt: update.SourceReceipt,
+				scopeGeneration: scopeGen, sourceReceipt: update.SourceReceipt,
 				initialUpdate: srcInfo.initialUpdate}
 			if srcInfo.recovery != nil {
 				retirement.authority = adjOutRecovery
@@ -1478,6 +1479,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			item.sourcePolicyEpoch = update.SourcePolicyEpoch
 			item.sourceReceipt = update.SourceReceipt
 			item.exportGeneration = facts.exportGeneration
+			item.scopeGeneration = scopeGen
 			item.initialUpdate = srcInfo.initialUpdate
 			item.aigpOrigin = announceOrigin(srcInfo.sender)
 			item.aigpRevision = metricRevision

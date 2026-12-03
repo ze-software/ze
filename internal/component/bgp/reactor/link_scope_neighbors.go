@@ -168,6 +168,28 @@ func (v neighborView) equal(other neighborView) bool {
 	return v.links.Equal(other.links)
 }
 
+// linksEqual reports whether two neighbor views produce the same Link-Local
+// pairing for every global address, ignoring watch status changes. Used as the
+// conservative fallback when Peer.thirdPartyGlobals exceeds its bound.
+func (v neighborView) linksEqual(other neighborView) bool {
+	if v.err != nil {
+		return other.err != nil
+	}
+	if other.err != nil {
+		return false
+	}
+	if v.links == nil {
+		return other.links == nil
+	}
+	if other.links == nil {
+		return false
+	}
+	if v.links == other.links {
+		return true
+	}
+	return v.links.Equal(other.links)
+}
+
 // thirdPartyLinkLocalLogInterval bounds each third-party Link-Local warning to
 // one line per interval. The lookup runs per UPDATE, so an unbounded warning
 // would be one line per route.

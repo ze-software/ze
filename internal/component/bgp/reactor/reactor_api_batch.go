@@ -153,6 +153,14 @@ func announceFactsFor(peer *Peer, fam family.Family, nextHop netip.Addr, isIBGP 
 	}
 }
 
+// boundExpectedSkippedWarning is appended to UpdateRouteOutput.Warnings when a
+// bound adjOutExpected announcement leaves one or more keys off the wire
+// because the stored receipt was overtaken, absent, zero, or owed to recovery.
+// Announced keeps its command count; callers that require every held key to be
+// written (Configured phase, owner-excluded resend, refeed-local) treat this
+// warning as an incomplete replay.
+const boundExpectedSkippedWarning = "bound replay skipped: route receipt was overtaken, absent, or owed to recovery"
+
 // announceTarget keeps a build's socket identity out of its byte-equivalence
 // key: peers may share bytes, but a replacement session cannot inherit them.
 type announceTarget struct {
@@ -167,6 +175,9 @@ type announceTarget struct {
 	// exportGeneration stamps the write with the generation of the chain a caller
 	// ran ahead of it (fwdItem.exportGeneration).
 	exportGeneration uint64
+	// scopeGeneration is Peer.scopeGeneration loaded BEFORE reading next-hop
+	// scope or facts for this target (fwdItem.scopeGeneration).
+	scopeGeneration uint64
 	// checkExportGeneration requires sendBatchUpdatePreFiltered to recheck
 	// exportGeneration under writeMu before emitting any wire bytes, returning
 	// errExportGenerationChanged on mismatch so the stale rail re-decides
@@ -179,6 +190,9 @@ type announceTarget struct {
 	// nextHopSelf records whether this target resolved its next hop from
 	// next-hop self intent (explicit NextHopSelf or NextHopDefault selecting self).
 	nextHopSelf bool
+	// expectedSkipped accumulates bound adjOutExpected skipped-key counts across
+	// synchronous writes back into writeDirectAnnounceNLRIBatch.
+	expectedSkipped *int
 }
 
 // nlriUnitLen is how many NLRIs of one batch a single UPDATE carries toward one
@@ -316,7 +330,11 @@ func (target announceTarget) sendBatchUpdate(ctx context.Context, update *messag
 	if err := target.initBatchOwner(ctx, &owner, &batch); err != nil {
 		return err
 	}
-	return target.session.sendUpdateOwnedWithSplit(ctx, update, maxSize, addPath, batch.Replay, &owner, (*Session).writeUpdate)
+	err := target.session.sendUpdateOwnedWithSplit(ctx, update, maxSize, addPath, batch.Replay, &owner, (*Session).writeUpdate)
+	if owner.expectedSkipped != 0 && target.expectedSkipped != nil {
+		*target.expectedSkipped += owner.expectedSkipped
+	}
+	return err
 }
 
 // initBatchOwner preserves the same local or captured receipt authority for
@@ -324,7 +342,7 @@ func (target announceTarget) sendBatchUpdate(ctx context.Context, update *messag
 // originated ownership or waive initial-replay admission.
 func (target announceTarget) initBatchOwner(ctx context.Context, owner *fwdItem, batch *bgptypes.NLRIBatch) error {
 	_, retirement := plugin.OriginRetirementFromContext(ctx)
-	*owner = fwdItem{peer: target.peer, session: target.session, originated: true, nextHopSelf: target.nextHopSelf || batch.NextHop.IsSelf(), reconcile: batch.Reconcile, exportGeneration: target.exportGeneration, registryRetirement: retirement, forbidWithdrawals: target.forbidWithdrawals, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
+	*owner = fwdItem{peer: target.peer, session: target.session, originated: true, nextHopSelf: target.nextHopSelf || batch.NextHop.IsSelf(), reconcile: batch.Reconcile, exportGeneration: target.exportGeneration, scopeGeneration: target.scopeGeneration, registryRetirement: retirement, forbidWithdrawals: target.forbidWithdrawals, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
 	if batch.SentOwnerMessage != 0 {
 		owner.authority = adjOutExpected
 		owner.expectedMessage = batch.SentOwnerMessage
@@ -409,30 +427,34 @@ func (target announceTarget) sendBatchUpdatePreFiltered(ctx context.Context, upd
 		sendErr = target.queueBatchBodyPreFiltered(ctx, update, body, maxSize, addPath, &owner)
 	} else {
 		if len(owner.policyRemovals) == 0 && !target.checkExportGeneration {
-			return target.session.sendUpdateOwnedWithSplit(ctx, update, maxSize, addPath, batch.Replay, &owner, (*Session).writeUpdatePreFiltered)
-		}
-		write := func(session *Session, chunk *message.Update) error {
-			// sendUpdateCounted holds writeMu and has checked the owner's fences.
-			// Recheck exportGeneration BEFORE emitting any wire bytes or removals
-			// so an obsolete stale-rail decision never reaches the wire (D-5, AC-11).
-			if target.checkExportGeneration && target.peer != nil {
-				if owner.exportGeneration != target.peer.exportGeneration.Load() {
-					return errExportGenerationChanged
+			sendErr = target.session.sendUpdateOwnedWithSplit(ctx, update, maxSize, addPath, batch.Replay, &owner, (*Session).writeUpdatePreFiltered)
+		} else {
+			write := func(session *Session, chunk *message.Update) error {
+				// sendUpdateCounted holds writeMu and has checked the owner's fences.
+				// Recheck exportGeneration BEFORE emitting any wire bytes or removals
+				// so an obsolete stale-rail decision never reaches the wire (D-5, AC-11).
+				if target.checkExportGeneration && target.peer != nil {
+					if owner.exportGeneration != target.peer.exportGeneration.Load() {
+						return errExportGenerationChanged
+					}
 				}
-			}
-			// Claim the group even on a failed partial write: it MUST NOT be
-			// offered again by the build-failure cleanup below.
-			// RFC 4271 Section 9.1.3.
-			if len(owner.policyRemovals) != 0 {
-				err := session.writePolicyRemovals(&owner)
-				owner.policyRemovals = nil
-				if err != nil {
-					return err
+				// Claim the group even on a failed partial write: it MUST NOT be
+				// offered again by the build-failure cleanup below.
+				// RFC 4271 Section 9.1.3.
+				if len(owner.policyRemovals) != 0 {
+					err := session.writePolicyRemovals(&owner)
+					owner.policyRemovals = nil
+					if err != nil {
+						return err
+					}
 				}
+				return session.writeUpdatePreFiltered(chunk)
 			}
-			return session.writeUpdatePreFiltered(chunk)
+			sendErr = target.session.sendUpdateOwnedWithSplit(ctx, update, maxSize, addPath, batch.Replay, &owner, write)
 		}
-		sendErr = target.session.sendUpdateOwnedWithSplit(ctx, update, maxSize, addPath, batch.Replay, &owner, write)
+	}
+	if owner.expectedSkipped != 0 && target.expectedSkipped != nil {
+		*target.expectedSkipped += owner.expectedSkipped
 	}
 	if sendErr == nil {
 		return nil
@@ -695,6 +717,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
 	// how many messages the batch becomes for it. Only the zero test at the end
 	// reads it.
 	var acceptedCount int
+	var boundExpectedSkipped int
 	queuedEVPNChecked := false
 
 	// Group-aware path: when update groups are enabled, collect established
@@ -779,12 +802,13 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
 				partial = true
 			}
 		}
-		target := announceTarget{peer: peer, source: initialSource, sourceGeneration: initialGeneration, sourceState: initialState, sender: sender}
+		target := announceTarget{peer: peer, source: initialSource, sourceGeneration: initialGeneration, sourceState: initialState, sender: sender, expectedSkipped: &boundExpectedSkipped}
 		target.session = peer.currentSession()
 		if err := destinationCurrent(peer, target.session, sender); err != nil {
 			return err
 		}
 		target.destinationOwner, target.destinationSession = sender.Destination()
+		target.scopeGeneration = peer.scopeGeneration.Load()
 		// Resolve next-hop per peer using RouteNextHop policy. A family that
 		// names no forwarding hop is not asked for one: RFC 8955 Section 4 sets
 		// the FlowSpec next-hop length to zero, so there is nothing to resolve
@@ -956,6 +980,9 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
 			return lastErr
 		}
 		return route.ErrNoPeersAcceptedFamily
+	}
+	if boundExpectedSkipped != 0 && output != nil {
+		output.Warnings = append(output.Warnings, boundExpectedSkippedWarning)
 	}
 	if lastErr == nil {
 		output.Announced = uint32(len(batch.NLRIs))
@@ -1185,7 +1212,7 @@ func (target announceTarget) queueBehindForwards(expectedMessage, sourcePolicyEp
 		s := message.GetSplitter()
 		defer message.PutSplitter(s)
 		return s.Split(update, maxMsgSize, func(family.Family) bool { return addPath }, func(chunk *message.Update) error {
-			item := fwdItem{updates: []*message.Update{chunk}, peer: target.peer, session: target.session, originated: true, nextHopSelf: target.nextHopSelf, reconcile: reconcile, registryRetirement: retirement, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
+			item := fwdItem{updates: []*message.Update{chunk}, peer: target.peer, session: target.session, originated: true, nextHopSelf: target.nextHopSelf, scopeGeneration: target.scopeGeneration, reconcile: reconcile, registryRetirement: retirement, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
 			if expectedMessage != 0 {
 				item.authority = adjOutExpected
 				item.expectedMessage = expectedMessage
@@ -2823,6 +2850,7 @@ func (a *reactorAPIAdapter) sendStaleForwardUnitWithoutOpted(ctx context.Context
 		chain := staleChainForBatch(peer, &batch)
 		chain.judgeAll = true
 		target.exportGeneration = chain.generation
+		target.scopeGeneration = peer.scopeGeneration.Load()
 		target.checkExportGeneration = true
 		outcome, finalBody, removals, err := a.evaluateStaleForwardWholeChain(peer, chain, &batch, target.sender, batch.Stale, false)
 		if err != nil {
@@ -2882,6 +2910,7 @@ func (a *reactorAPIAdapter) sendStaleReadvertiseAttempt(ctx context.Context, tar
 	// denial restoration W always forces judgeAll even at unchanged generation.
 	chain := staleChainForBatch(peer, &batch)
 	target.exportGeneration = chain.generation
+	target.scopeGeneration = peer.scopeGeneration.Load()
 	target.checkExportGeneration = true
 
 	if chain.judgeAll && batch.PrePolicy.Rail == wireu.PrePolicyRailForward {
@@ -3001,6 +3030,10 @@ func (a *reactorAPIAdapter) applyStaleOutcome(
 		if normalizeNextHop {
 			// Policy has decided. Retain the ordinary export gate's non-policy
 			// next-hop normalization without calling any export member again.
+			scopeGen := peer.scopeGeneration.Load()
+			if target.scopeGeneration == 0 || (scopeGen != 0 && scopeGen < target.scopeGeneration) {
+				target.scopeGeneration = scopeGen
+			}
 			exportFacts := peer.forwardFacts()
 			var pending peerForwardFacts
 			if exportFacts == nil {

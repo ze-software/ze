@@ -56,8 +56,10 @@ func (p *Peer) exportGateFacts() (*peerForwardFacts, bool) {
 // and clear it when the write ends (writeUpdateGated, SendAnnounce).
 func (p *Peer) egressGate(session *Session) func(body []byte) (suppress bool, override []byte, follow [][]byte) {
 	return func(body []byte) (bool, []byte, [][]byte) {
+		scopeGen := p.scopeGeneration.Load()
 		facts, pending := p.exportGateFacts()
 		session.gateGeneration = facts.exportGeneration
+		session.gateScopeGeneration = scopeGen
 		suppress, failed, override, follow := p.reactor.exportFilterFromFactsDetailed(p, facts, pending, body)
 		session.gateFailed = failed
 		return suppress, override, follow

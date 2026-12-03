@@ -3452,14 +3452,25 @@ and the final selected-writer receipt. This transport change does not issue an
 origin receipt or implement scoped origin election.
 
 `Announced` keeps its command count and is zero for an accepted loser. Warnings
-and zero counts alone do not establish admission. `Withdrawn` still counts a
-completed withheld withdrawal: it is not a count of socket writes. Earlier
-completed counts and warning reasons survive a later failure. The BGP
-redistribution and BGP-LS result readers recognize explicit retention and keep
-real admission or transport failures visible.
+and zero counts alone do not establish admission. On the non-transactional
+replay fallback, when a bound `adjOutExpected` announcement (`destination-owner`
+and `destination-session` nonzero under `sent-owner-message`) leaves one or
+more keys off the wire without error because the stored receipt was overtaken
+(`entry.revision != sent-owner-message`), absent (no record and no released
+receipt), zero, or owed to recovery, the final writer stages the skip
+(`session_ownership.go`) and `writeDirectAnnounceNLRIBatch` /
+`replayForwardInput` appends a bound-replay skipped warning to
+`UpdateRouteOutput.Warnings` while leaving `Announced` unchanged. Export or
+import policy exclusions and unbound writes emit no such warning. `Withdrawn`
+still counts a completed withheld withdrawal: it is not a count of socket
+writes. Earlier completed counts and warning reasons survive a later failure.
+The BGP redistribution and BGP-LS result readers recognize explicit retention
+and keep real admission or transport failures visible.
 <!-- source: pkg/plugin/rpc/update_route_result.go -- RouteAdmission, Validate, Err, Retained -->
 <!-- source: pkg/plugin/sdk/sdk_engine.go -- UpdateRouteResult, UpdateRouteRequestResult -->
 <!-- source: internal/component/plugin/server/dispatch.go -- extractUpdateRouteOutput -->
+<!-- source: internal/component/bgp/reactor/session_ownership.go -- adjOutWrite.isBoundExpected, adjOutWrite.applyStaged -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- boundExpectedSkippedWarning, writeDirectAnnounceNLRIBatch -->
 
 A request that replays a held advertisement (`replay` true under a
 `sent-owner-message` receipt) may carry the export input that advertisement's

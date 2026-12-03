@@ -777,9 +777,41 @@ type Peer struct {
 
 	// llScope holds the host facts RFC 2545 Section 3 needs to decide whether
 	// the link-local address belongs in the MP_REACH_NLRI Next Hop field. It is
-	// refreshed with fwdFacts; nil means the interface table has not been read
-	// for this peer yet, which appends no link-local (link_scope.go).
+	// published under scopePublishMu together with fwdFacts; nil means the
+	// interface table has not been read for this peer yet, which appends no
+	// link-local (link_scope.go).
 	llScope atomic.Pointer[linkScope]
+	// scopePublishMu serializes link-scope and forwarding-facts publication for
+	// this peer across the watch fan-out, config reload, and session
+	// establishment so an older table read never replaces a newer one. Leaf lock
+	// apart from p.mu.RLock inside buildForwardFacts; every caller releases p.mu
+	// before taking it.
+	scopePublishMu sync.Mutex
+	// scopeTableSeq is the highest linkTableSeq published for this peer under
+	// scopePublishMu, including equal-table skips that kept the existing pointer.
+	scopeTableSeq uint64
+	// scopeGeneration counts effective RFC 2545 / RFC 4659 / third-party
+	// Link-Local answer changes on this peer. Initialized above zero on session
+	// establishment (refreshForwardFacts) and incremented in
+	// publishLinkScopeAndFacts AFTER storing both llScope and fwdFacts.
+	// Builders load it before reading scope or next-hop facts and stamp writes.
+	scopeGeneration atomic.Uint64
+	// thirdPartyGlobals records global IPv6 next hops evaluated against this
+	// peer's linkScope on the current session, so watch fan-out ignores
+	// unrelated neighbor entries. Reset on session teardown.
+	thirdPartyGlobals thirdPartyGlobalTracker
+	// readvertiseWake carries one pending signal to this peer's coalescing
+	// readvertise worker. Capacity 1; senders never block.
+	readvertiseWake chan struct{}
+	// readvertiseAllFamilies records that a stale-stamp write or unnarrowed
+	// flip requires re-advertising every IPv6-capable candidate family.
+	readvertiseAllFamilies atomic.Bool
+	// readvertiseSignalHook is nil in production; unit tests install it to
+	// observe readvertise signals directly.
+	readvertiseSignalHook atomic.Pointer[func(session *Session, allCandidates bool)]
+	// readvertiseDiag tracks this peer's active doctor-bgp-next-hop-readvertise
+	// warning state for coded-Warn deduplication (readvertise_diagnostic.go).
+	readvertiseDiag readvertiseDiagState
 
 	// neighborTableUnreadWarned is set once this peer has warned that a
 	// third-party next hop went out without its router's Link-Local because
@@ -832,6 +864,7 @@ func NewPeer(settings *PeerSettings) *Peer {
 		sourceOwner:     sourceOwner,
 		inboundNotify:   make(chan struct{}, 1),
 		adminWake:       make(chan struct{}, 1),
+		readvertiseWake: make(chan struct{}, 1),
 		addrString:      addrStr,
 		localAddrString: settings.LocalAddress.String(),
 		history:         newFSMHistory(),
@@ -1524,6 +1557,8 @@ func (p *Peer) hasAdvertised() bool {
 func (p *Peer) clearEncodingContexts() {
 	p.fwdFacts.Store(nil)
 	p.adjOut.reset()
+	p.thirdPartyGlobals.reset()
+	p.clearReadvertiseWarning()
 
 	p.mu.Lock()
 	defer p.mu.Unlock()

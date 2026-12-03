@@ -464,10 +464,18 @@ type Session struct {
 	// carried into wireu.SentOrigin under writeMu without allocating a metadata map.
 	sentConfigStatic bool
 	sentNextHopSelf  bool
+	// sentScopeGeneration carries the builder's link-scope generation stamp into
+	// Session.noteLinkScopeWrite under writeMu. Zero means unstamped (took no
+	// next hop from the link scope).
+	sentScopeGeneration uint64
 	// gateGeneration is the export generation of the facts the writer's own gate ran
 	// (Peer.egressGate), for the write it is judging. Guarded by writeMu; zero outside
 	// a write that ran the gate.
 	gateGeneration uint64
+	// gateScopeGeneration is the link-scope generation loaded before Peer.egressGate
+	// read the peer's facts and scope for the write it is judging. Guarded by writeMu;
+	// zero outside a write that ran the gate.
+	gateScopeGeneration uint64
 	// gateFailed records whether Peer.egressGate failed closed (transient filter error
 	// or unresolved policy state) for the write it is judging. Guarded by writeMu;
 	// cleared before and after every egressRouteFilter call so fail-closed never
