@@ -264,3 +264,37 @@ func grRetentionPrepareBranches(t *testing.T) {
 		t.Fatal("missing bird-after.conf was accepted")
 	}
 }
+
+// TestGRRetentionBIRDReplaysTheLabRecording runs the registered
+// bgp-gr-retention-bird checker over the passing BIRD 3.4.0 lab recording
+// captured on claude. Replay matches every call in order, including peer
+// establishment, SIGKILL staging, clean tcp-failure logs, stale RIB status and
+// received-route verification, recovery restart, post-EOR refresh, and gr-state
+// clearing.
+// VALIDATES: the whole checker reaches the recorded passing verdict without
+// skipping or inventing a lab call. Predicate polarity stays in its unit tests.
+// PREVENTS: a checker change judged only through its isolated predicates.
+func TestGRRetentionBIRDReplaysTheLabRecording(t *testing.T) {
+	checkout, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join("testdata", scenarioGRRetentionBIRD)
+	recordings, err := filepath.Glob(filepath.Join(directory, "*.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recordings) != 1 {
+		t.Fatalf("%s holds %d recordings, want exactly one passing lab recording", directory, len(recordings))
+	}
+	result, err := interoplab.ReplayScenario(t.Context(), checkout, recordings[0])
+	if err != nil {
+		t.Fatalf("replay of %s: %v", recordings[0], err)
+	}
+	if !result.Lab.Passed {
+		t.Fatalf("the committed recording is of a failed lab run: %s", result.Lab.Error)
+	}
+	if result.Replay != result.Lab {
+		t.Errorf("replayed verdict %#v differs from the recorded lab verdict %#v", result.Replay, result.Lab)
+	}
+}
