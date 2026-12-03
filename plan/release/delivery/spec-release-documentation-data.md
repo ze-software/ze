@@ -7,7 +7,7 @@
 | Priority | P2 |
 | Subsystem | appliance |
 | Release reason | Each release needs recoverable documentation and YANG data that later website builds cannot replace with current facts. |
-| Depends | plan/release/delivery/spec-release-build.md |
+| Depends | `spec-release-build` (closed in a5bc224794) |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-10-24 |
@@ -49,7 +49,7 @@ These quotes govern the data contract below. Tests and implementation documentat
   → Decision: both live collection and bundle decoding feed the same semantic data model before any presentation pass.
 - [ ] `ai/doors/system.md` and `ai/doors/le-tooling.md` — ownership and compilation boundaries.
   → Constraint: product schema exports cannot import `internal/le`; development commands remain in the existing launcher registry.
-- [ ] `plan/release/delivery/spec-release-build.md` — release identity, pinned inputs and signed checksums.
+- [ ] `spec-release-build` (closed in a5bc224794) — release identity, pinned inputs and signed checksums.
   → Constraint: reuse its release version and signing flow. Do not create a documentation version scheme or signing authority.
 - [ ] `ai/rules/architecture.md`, `ai/rules/cli.md`, `ai/rules/repo-maintenance.md` and `ai/patterns/cli-command.md` — registration, command grammar and discovery.
   → Constraint: registered contributors own their semantic data. Rendering cannot discover missing release facts from current registries.

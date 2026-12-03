@@ -6,9 +6,9 @@
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | vpp |
-| Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Only the VPP bundle, the VPP v26.06 port and the appliance image carrying VPP move; the versioned install, launcher, release version form and tarball layout are Ze's own packaging and stay release work in `plan/release/delivery/spec-release-build.md`. Earlier release reason: Owner decision (2026-11-19, carrier changed 2026-11-28): VPP on the appliance is owed for the first release. Today an appliance whose config selects the VPP backend has no VPP program to start, so the release artifact cannot do what its VPP configuration asks. |
+| Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Only the VPP bundle, the VPP v26.06 port and the appliance image carrying VPP move; the versioned install, launcher, release version form and tarball layout are Ze's own packaging and stay release work in `spec-release-build` (closed in a5bc224794). Earlier release reason: Owner decision (2026-11-19, carrier changed 2026-11-28): VPP on the appliance is owed for the first release. Today an appliance whose config selects the VPP backend has no VPP program to start, so the release artifact cannot do what its VPP configuration asks. |
 | RFC gaps | - |
-| Depends | `plan/release/delivery/spec-release-build.md` (phase 6 only: AC-24 to AC-26 add the VPP parts to the release build and the versioned install it lays out) |
+| Depends | `spec-release-build` (closed in a5bc224794) (phase 6 only: AC-24 to AC-26 add the VPP parts to the release build and the versioned install it lays out) |
 | Phase | - |
 | Handoff | - |
 | Design tier | development tier |
@@ -68,8 +68,8 @@ Debian Policy 9.1.1 does not mention `/usr/libexec` at all (searched, no match).
 
 | Item | Why | Where it lives |
 |------|-----|----------------|
-| Assembling the DEB, the RPM and the tarball, and their Ze-only layout: the version directory holding `ze`, the launcher, the licence files | `spec-release-build` builds them for the first release, which carries no VPP. This spec adds the VPP parts to that layout ("The VPP parts of the release artifacts", below) | `plan/release/delivery/spec-release-build.md`, `plan/release/delivery/spec-release-distribution.md` |
-| The versioned install: one directory per version under `/usr/local/lib/ze` and `/usr/lib/ze`, the launcher script, the version listing and removal, the tarball, and a self-update that installs a version directory | A design of its own, none of it VPP. It was written into the spec that owns the tarball, the packages and the self-update refusal on 2026-11-28 | `plan/release/delivery/spec-release-build.md` |
+| Assembling the DEB, the RPM and the tarball, and their Ze-only layout: the version directory holding `ze`, the launcher, the licence files | `spec-release-build` builds them for the first release, which carries no VPP. This spec adds the VPP parts to that layout ("The VPP parts of the release artifacts", below) | `spec-release-build` (closed in a5bc224794), `plan/release/delivery/spec-release-distribution.md` |
+| The versioned install: one directory per version under `/usr/local/lib/ze` and `/usr/lib/ze`, the launcher script, the version listing and removal, the tarball, and a self-update that installs a version directory | A design of its own, none of it VPP. It was written into the spec that owns the tarball, the packages and the self-update refusal on 2026-11-28 | `spec-release-build` (closed in a5bc224794) |
 | A second program in the Ze folder (a switch chip daemon) | Owner decision: reusable shape only | None yet; the owner opens it |
 | Changing how Ze supervises VPP once it runs | The supervisor exists | `plan/post-release/features/spec-vpp-failure-lifecycle.md` |
 | New VPP features | The four plugin declarations make existing backends work on a managed VPP | - |
@@ -356,7 +356,7 @@ The labs under `internal/le/test/deployment/` write their own VPP config for a V
 - The program registry in `internal/core/programbundle` - the VPP component registers `vpp`
 - `Prepare` in `internal/appliance/instance` and `buildOne` in `internal/appliance` - the image build resolves and places the bundle
 - `./le build vpp` - gains the `bundle` action
-- The release build of `plan/release/delivery/spec-release-build.md` (`./le build release`, not yet in the tree) - this spec adds the step that fetches the pinned bundle and its source archives by digest and places the bundle's files in the version directory; the Ze-only layout stays that spec's
+- The release build of `spec-release-build` (closed in a5bc224794) (`./le build release`, not yet in the tree) - this spec adds the step that fetches the pinned bundle and its source archives by digest and places the bundle's files in the version directory; the Ze-only layout stays that spec's
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
@@ -413,7 +413,7 @@ The labs under `internal/le/test/deployment/` write their own VPP config for a V
 |----------|--------|
 | What breaks if this is wrong? | A managed VPP does not start, so a host configured for the VPP backend forwards nothing. The operator-supervised mode is untouched |
 | How is it reverted? | The program source is one commit: reverting it returns the constant path. The image entry and the four plugin declarations are separate commits |
-| Who else touches this path? | `plan/post-release/features/spec-vpp-failure-lifecycle.md`, `plan/post-release/features/spec-pppoe-vpp-dataplane.md`, `plan/release/delivery/spec-release-build.md`, `plan/release/delivery/spec-release-distribution.md`, and the release fixes named `spec-vpp-*` |
+| Who else touches this path? | `plan/post-release/features/spec-vpp-failure-lifecycle.md`, `plan/post-release/features/spec-pppoe-vpp-dataplane.md`, `spec-release-build` (closed in a5bc224794), `plan/release/delivery/spec-release-distribution.md`, and the release fixes named `spec-vpp-*` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -744,7 +744,7 @@ Each phase edits the pages its changes make wrong before the next phase starts (
 
 | Item | Why not here | Spec that owns it |
 |------|--------------|-------------------|
-| The versioned install: version directories, the launcher, the listing and removal, the tarball with final paths, a self-update that installs a version directory | A design of its own, none of it VPP. Written into that spec on 2026-11-28; its design is not yet approved | `plan/release/delivery/spec-release-build.md` |
+| The versioned install: version directories, the launcher, the listing and removal, the tarball with final paths, a self-update that installs a version directory | A design of its own, none of it VPP. Written into that spec on 2026-11-28; its design is not yet approved | `spec-release-build` (closed in a5bc224794) |
 | The sentence "The package must install only the normal `ze` Linux daemon and its operational support files" in the historical record of the payload rule | That spec's AC-10, amended on 2026-11-28, declares the launcher and a version directory with no VPP and names this spec for the VPP parts (AC-24, AC-25 here); the historical sentence stays there as history | `plan/release/delivery/spec-release-distribution.md` |
 | `ze.vpp.binary`, R-2 and the "Embedded runtime start" row name the embedded runtime and a program path | That spec is the reader of this design. Not edited by this work | `plan/post-release/features/spec-vpp-failure-lifecycle.md` |
 | That spec's patches, Dockerfiles, proofs and bindings are named at v25.10 (`third_party/vpp-patches/`). After the port phase of this spec they live on v26.06. The feature's acceptance does not move into the first release (N-8, taken as (a)) | It is PPPoE work, in progress in another session. Not edited by this work | `plan/post-release/features/spec-pppoe-vpp-dataplane.md` |
