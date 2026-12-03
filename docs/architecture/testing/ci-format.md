@@ -1646,6 +1646,11 @@ created and canceled is in
 processes end".
 <!-- source: internal/test/cli/cmd_exabgp.go -- runOneExaBGPTest, the two defers -->
 
+The Ze client uses its private migrated configuration directory as its working
+directory, including when started with `--client`. Migration resolves relative
+script paths against the directory of the original ExaBGP configuration.
+<!-- source: internal/test/cli/cmd_exabgp.go -- startExaBGPClient, runExaBGPClientForeground, absoluteBridgeRun -->
+
 ## Expectations
 
 ```

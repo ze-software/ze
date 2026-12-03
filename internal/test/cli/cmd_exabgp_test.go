@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,56 @@ import (
 
 	"github.com/ze-software/ze/internal/test/runner"
 )
+
+// VALIDATES: the supervised and manual Ze clients start in the directory of
+// their migrated configuration. The shell observes the child's actual cwd.
+// PREVENTS: the client's startup picking up host state in the runner's cwd.
+func TestExaBGPZeClientStartsInConfigDirectory(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	fixtureDir := t.TempDir()
+	ze := filepath.Join(fixtureDir, "ze")
+	const probe = `#!/bin/sh
+case "$1" in
+    exabgp) printf 'bgp {}\n' ;;
+    start)
+        config_dir=$(CDPATH= cd "${2%/*}" && pwd -P) || exit 2
+        actual=$(pwd -P) || exit 3
+        if [ "$actual" != "$config_dir" ]; then
+            printf 'client cwd is %s, want %s\n' "$actual" "$config_dir" >&2
+            exit 4
+        fi
+        test -f "$2"
+        ;;
+    *) exit 5 ;;
+esac
+`
+	if err := os.WriteFile(ze, []byte(probe), 0o700); err != nil { //nolint:gosec // the launch probe is executable test code.
+		t.Fatal(err)
+	}
+	test := &exabgpTestEntry{configs: []string{filepath.Join(fixtureDir, "fixture.conf")}}
+	t.Run("supervised", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		client, _, err := startExaBGPClient(ctx, test, 17900, ze, exabgpDUTZe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stopExaProcess(client)
+		select {
+		case <-client.done:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		if err := client.Err(); err != nil {
+			t.Fatalf("start Ze client: %v\n%s", err, client.stderr.String())
+		}
+	})
+	t.Run("foreground", func(t *testing.T) {
+		if err := runExaBGPClientForeground(test, 17900, ze); err != nil {
+			t.Fatalf("start Ze client: %v", err)
+		}
+	})
+}
 
 // VALIDATES: the draft switch selects draft cases with their release's configs.
 // PREVENTS: a draft proving another fixture, or running the wrong helper

@@ -59,8 +59,9 @@ func (b *lockedBuffer) String() string {
 	return b.b.String()
 }
 
-func startExaProcess(ctx context.Context, name, program string, args, env []string, events *exaEvents) (*exaProcess, error) {
+func startExaProcess(ctx context.Context, name, program, workDir string, args, env []string, events *exaEvents) (*exaProcess, error) {
 	cmd := exec.CommandContext(ctx, program, args...) //nolint:gosec // program and args target repository-owned compatibility fixtures.
+	cmd.Dir = workDir
 	cmd.Env = env
 	// The child gets a process group of its own and a canceled context signals
 	// that whole group, which is the pair ze already states in one place for

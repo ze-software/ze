@@ -20,7 +20,7 @@ const forkAndReportChild = "sleep 120 & echo CHILD $!; wait"
 
 func startForkingProcess(t *testing.T, ctx context.Context) (*exaProcess, int) {
 	t.Helper()
-	proc, err := startExaProcess(ctx, "fixture", "/bin/sh", []string{"-c", forkAndReportChild}, os.Environ(), nil)
+	proc, err := startExaProcess(ctx, "fixture", "/bin/sh", "", []string{"-c", forkAndReportChild}, os.Environ(), nil)
 	if err != nil {
 		t.Fatalf("start fixture process: %v", err)
 	}

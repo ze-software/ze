@@ -924,6 +924,7 @@ func runExaBGPClientForeground(test *exabgpTestEntry, port int, zeBinary string)
 		return err
 	}
 	cmd := exec.CommandContext(context.Background(), zeBinary, "start", config.path) //nolint:gosec // zeBinary is the ze under test, named on this runner's own command line
+	cmd.Dir = filepath.Dir(config.path)
 	leBinary, err := runningLE()
 	if err != nil {
 		return err
@@ -945,7 +946,7 @@ func startExaBGPServer(ctx context.Context, test *exabgpTestEntry, port int, sav
 	// stdout pipe, and a blocked drain stops reap from ever calling Wait, which
 	// hangs stopExaProcess and with it the whole run.
 	events := &exaEvents{port: make(chan int, 1), signal: make(chan string, len(test.configs))}
-	proc, err := startExaProcess(ctx, "server", binary, exaBGPServerArgs(binary, test, port, saveDir, dut), exaBGPServerEnv(test, port), events)
+	proc, err := startExaProcess(ctx, "server", binary, "", exaBGPServerArgs(binary, test, port, saveDir, dut), exaBGPServerEnv(test, port), events)
 	return proc, events, err
 }
 
@@ -967,7 +968,8 @@ func startExaBGPClient(
 	if err != nil {
 		return nil, exabgpClientConfigs{}, err
 	}
-	client, err := startExaProcess(ctx, "client", zeBinary, []string{"start", config.path}, exaBGPClientEnv(test, port, zeBinary, leBinary, config.path), nil)
+	client, err := startExaProcess(ctx, "client", zeBinary, filepath.Dir(config.path),
+		[]string{"start", config.path}, exaBGPClientEnv(test, port, zeBinary, leBinary, config.path), nil)
 	if err != nil {
 		return nil, exabgpClientConfigs{}, err
 	}
@@ -1002,7 +1004,7 @@ func startExaBGPDaemon(
 	}
 	config := test.configs[0]
 	args := append([]string{"server"}, test.configs...)
-	client, err := startExaProcess(ctx, "client", program, args,
+	client, err := startExaProcess(ctx, "client", program, "", args,
 		exaBGPClientEnv(test, port, zeBinary, leBinary, config), nil)
 	if err != nil {
 		return nil, exabgpClientConfigs{}, err
@@ -1134,8 +1136,14 @@ func exaBGPClientConfig(ctx context.Context, test *exabgpTestEntry, zeBinary str
 	// api-rib and api-rr-rib pass alone and deliver nothing under load.
 	//
 	// The migrated config lives in it and exaBGPClientEnv points ze at it, so
-	// each daemon reads and writes its own store.
-	directory, err := os.MkdirTemp("", "ze-exabgp-native-*")
+	// each daemon reads and writes its own store. Ze also starts in this
+	// directory, so the config argument must be absolute even with a relative
+	// TMPDIR.
+	tempRoot, err := filepath.Abs(os.TempDir())
+	if err != nil {
+		return exabgpClientConfigs{}, fmt.Errorf("resolve ExaBGP test temporary directory: %w", err)
+	}
+	directory, err := os.MkdirTemp(tempRoot, "ze-exabgp-native-*")
 	if err != nil {
 		return exabgpClientConfigs{}, err
 	}
