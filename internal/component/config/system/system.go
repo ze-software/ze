@@ -182,11 +182,13 @@ func ExpandEnvValue(s string) string {
 	return s
 }
 
+const unknownLabel = "unknown"
+
 // ExtractSystemConfig extracts system identity config from a parsed Tree.
 // Reads system.host and system.domain, applying $ENV expansion.
 // Defaults host to os.Hostname() (or "unknown" if that fails) when unset.
 func ExtractSystemConfig(tree *config.Tree) SystemConfig {
-	host := "unknown"
+	host := unknownLabel
 	if h, err := os.Hostname(); err == nil && h != "" {
 		host = h
 	}

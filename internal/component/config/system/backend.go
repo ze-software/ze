@@ -6,18 +6,22 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/identity"
+	"github.com/ze-software/ze/internal/core/installlayout"
 )
 
 // BackendName identifies the active system update backend in status output.
 type BackendName string
 
 const (
-	BackendZeSelfUpdate BackendName = "ze-self-update"
-	BackendGokrazyAB    BackendName = "gokrazy-ab"
+	BackendZeSelfUpdate   BackendName = "ze-self-update"
+	BackendGokrazyAB      BackendName = "gokrazy-ab"
+	BackendPackageManaged BackendName = "package-managed"
 )
 
 var (
@@ -29,6 +33,10 @@ var (
 type BackendOptions struct {
 	GokrazySocketPath string
 	IdentityStore     identity.Storage
+
+	installMethod     string
+	installMethodPath string
+	installMethodErr  error
 }
 
 // statusUnsupported is the FirmwareResult.Status of an operation the active
@@ -106,11 +114,68 @@ func registerBackend(name BackendName, fn backendFactory) {
 	factories[name] = fn
 }
 
-// NewBackend selects and constructs the update backend for a platform.
+// Testable seams for locating the running binary and reading its
+// <prefix>/share/ze/install-method marker. Only tests reassign these variables.
+var (
+	resolveRunningBinary = defaultResolveRunningBinary
+	resolveInstallMethod = defaultResolveInstallMethod
+)
+
+// defaultResolveRunningBinary returns the symlink-resolved path of the running
+// executable.
+func defaultResolveRunningBinary() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(exe)
+}
+
+// defaultResolveInstallMethod reads <prefix>/share/ze/install-method beside the
+// running binary. When the binary does not sit in a recognized prefix layout or
+// no marker file exists, it returns ("", "", nil). An unknown marker value or
+// read failure returns the marker path and a non-nil error so callers fail
+// closed.
+func defaultResolveInstallMethod() (method, markerPath string, err error) {
+	binaryPath, err := resolveRunningBinary()
+	if err != nil {
+		return "", "", err
+	}
+	prefix, _, ok := installlayout.PrefixFromBinary(binaryPath)
+	// refuse-by-default: guards NewBackend -- binaries outside a recognized <prefix>/bin/ze or <prefix>/lib/ze/<release>/ze layout carry no install-method marker
+	if !ok {
+		return "", "", nil
+	}
+	markerPath = installlayout.InstallMethodPath(prefix)
+	method, err = installlayout.InstallMethod(prefix)
+	if err != nil {
+		return "", markerPath, err
+	}
+	if method == "" {
+		return "", "", nil
+	}
+	return method, markerPath, nil
+}
+
+// NewBackend selects and constructs the update backend for a platform. On
+// gokrazy it selects gokrazy-ab. On Linux and Darwin it probes
+// <prefix>/share/ze/install-method and selects package-managed whenever a
+// marker is present or unreadable (fail-closed), and ze-self-update otherwise.
 func NewBackend(platform host.PlatformType, cfg UpdateCheckConfig, opts BackendOptions) (UpdateBackend, error) {
 	name := BackendZeSelfUpdate
 	if platform == host.PlatformGokrazy {
 		name = BackendGokrazyAB
+	} else {
+		method, markerPath, err := resolveInstallMethod()
+		if err != nil {
+			name = BackendPackageManaged
+			opts.installMethodPath = markerPath
+			opts.installMethodErr = err
+		} else if method != "" {
+			name = BackendPackageManaged
+			opts.installMethod = method
+			opts.installMethodPath = markerPath
+		}
 	}
 	factory, ok := factories[name]
 	if !ok {

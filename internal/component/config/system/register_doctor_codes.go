@@ -37,6 +37,23 @@ const codeUpdateSignatureInvalid = "doctor-update-signature-invalid"
 // /update/features endpoint does not advertise ze-signed.
 const codeImageVerificationInactive = "doctor-image-verification-inactive"
 
+// codeInstallMethod reports the detected installation method (deb, rpm,
+// homebrew, or direct when no install-method marker exists).
+const codeInstallMethod = "doctor-install-method"
+
+// codeInstallMethodUnknown names an install-method marker file that holds an
+// unrecognized value or cannot be read.
+const codeInstallMethodUnknown = "doctor-install-method-unknown"
+
+// codeZeHomeNotWritable names a versioned direct-install Ze home
+// (<prefix>/lib/ze) that the ze service cannot write, blocking automatic
+// updates.
+const codeZeHomeNotWritable = "doctor-ze-home-not-writable"
+
+// codeLauncherOutdated names a <prefix>/bin/ze launcher script whose contents
+// differ from the running release's embedded launcher script.
+const codeLauncherOutdated = "doctor-launcher-outdated"
+
 // selfUpdateCode names self-update lifecycle notices raised on the report bus
 // (available updates, server pause, minimum-version gate, staging, restart).
 const selfUpdateCode = "self-update"
@@ -102,6 +119,30 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "Appliance image signature verification is inactive",
 		Description: "This gokrazy appliance image does not advertise the ze-signed feature on /update/features, so the device accepts unsigned OTA pushes until upgraded to a signed Ze image.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-image-verification-inactive"},
+	},
+	{
+		Code:        codeInstallMethod,
+		Title:       "Installation method",
+		Description: "Reports how this Ze installation is managed: deb, rpm, homebrew, or direct when no <prefix>/share/ze/install-method marker is present.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-install-method"},
+	},
+	{
+		Code:        codeInstallMethodUnknown,
+		Title:       "Install-method marker unknown or unreadable",
+		Description: "The <prefix>/share/ze/install-method marker file holds an unrecognized value or cannot be read. Ze refuses self-update fail-closed until the marker is repaired by reinstalling the package or removing the invalid file.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-install-method-unknown"},
+	},
+	{
+		Code:        codeZeHomeNotWritable,
+		Title:       "Ze home directory is not writable for automatic updates",
+		Description: "On a direct versioned install (<prefix>/lib/ze), the Ze home directory is not writable by the ze service user, so automatic updates cannot stage and install new release directories there. Run sudo ze install systemd or transfer ownership of the Ze home to ze:ze.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-ze-home-not-writable"},
+	},
+	{
+		Code:        codeLauncherOutdated,
+		Title:       "Launcher script differs from the running release",
+		Description: "The <prefix>/bin/ze launcher script differs from the running release's embedded launcher text (for example after an unprivileged self-update installed a newer release directory). Refresh the launcher as root.",
+		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-launcher-outdated"},
 	},
 	{
 		Code:        selfUpdateCode,

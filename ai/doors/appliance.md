@@ -27,9 +27,11 @@ gokrazy appliance:
   (`cmd/ze/ze_core_start.go`) picks the config by the priority chain in
   `docs/architecture/core-design.md`, section 21, then calls `hub.Run`.
 - **System update is one registered backend** (`internal/component/config/system`
-  `UpdateBackend`). The hub picks it by platform through `system.NewBackend`
-  (`cmd/ze/hub/main_system.go` `startBackend`): `gokrazy-ab` on gokrazy,
-  `ze-self-update` elsewhere (core-design section 20).
+  `UpdateBackend`). The hub picks it by platform and install-method marker
+  through `system.NewBackend` (`cmd/ze/hub/main_system.go` `startBackend`):
+  `gokrazy-ab` on gokrazy, `package-managed` on Linux and Darwin whenever
+  `<prefix>/share/ze/install-method` is present or unreadable (fail-closed), and
+  `ze-self-update` otherwise (core-design section 20).
 - **`internal/component/gokrazy`** is a reverse proxy from ze's web server at
   `/gokrazy/` to gokrazy's management Unix socket (`gokrazy.go`, package doc,
   and mounted by `internal/component/web/register_gokrazy.go`).

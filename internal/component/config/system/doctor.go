@@ -20,9 +20,13 @@
 package system
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"net"
+	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -30,6 +34,8 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/installlayout"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -67,12 +73,20 @@ const (
 	updateCheckProbeTimeout = 5 * time.Second
 )
 
+const (
+	installMethodDirect = "direct"
+	fixShowSystemUpdate = "ze show system update"
+	fixInstallSystemd   = "sudo ze install systemd"
+)
+
 // The probes the checks below run. Each is a variable so a test can stand
-// in an unreachable server or custom gokrazy socket; nothing else assigns them.
+// in an unreachable server, custom gokrazy socket, or synthetic Ze home;
+// nothing else assigns them.
 var (
 	dnsResolverResponds  = dnsServerResponds
 	updateCheckHTTPHead  = diagnostic.DoctorHTTPReachable
 	gokrazyFeaturesProbe = probeGokrazyFeatures
+	probeZeHomeWritable  = defaultProbeZeHomeWritable
 )
 
 // systemDoctorChecks are the readiness checks this package owns, in the order
@@ -118,6 +132,33 @@ var systemDoctorChecks = []diagnostic.DoctorCheck{{
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
 	Codes:        []string{codeConfigPlatformMismatch},
 	Check:        checkUpdateBackendConfig,
+}, {
+	Name:         "install-method",
+	Phase:        diagnostic.DoctorPhasePostConfig,
+	Order:        2242,
+	Component:    doctorComponentSystem,
+	Dependencies: []string{"install-method"},
+	Platforms:    []string{diagnostic.DoctorPlatformAny},
+	Codes:        []string{codeInstallMethod, codeInstallMethodUnknown},
+	Check:        checkInstallMethod,
+}, {
+	Name:         "ze-home-writable",
+	Phase:        diagnostic.DoctorPhasePostConfig,
+	Order:        2243,
+	Component:    doctorComponentSystem,
+	Dependencies: []string{"ze-home"},
+	Platforms:    []string{diagnostic.DoctorPlatformAny},
+	Codes:        []string{codeZeHomeNotWritable},
+	Check:        checkZeHomeWritable,
+}, {
+	Name:         "launcher-version",
+	Phase:        diagnostic.DoctorPhasePostConfig,
+	Order:        2244,
+	Component:    doctorComponentSystem,
+	Dependencies: []string{"ze-launcher"},
+	Platforms:    []string{diagnostic.DoctorPlatformAny},
+	Codes:        []string{codeLauncherOutdated},
+	Check:        checkLauncherOutdated,
 }, {
 	Name:         "image-verification",
 	Phase:        diagnostic.DoctorPhasePostConfig,
@@ -340,6 +381,206 @@ func checkUpdateBackendConfig(ctx diagnostic.DoctorCheckContext) []diagnostic.Di
 		Message:  "system update-check config is ignored on gokrazy; image updates are managed by gokrazy",
 		Path:     "system/update-check",
 	}}
+}
+
+// checkInstallMethod reports how this Ze binary was installed (deb, rpm,
+// homebrew, or direct when no install-method marker is present). An unknown or
+// unreadable marker file is reported as an error under
+// doctor-install-method-unknown (AC-24).
+func checkInstallMethod(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+	if ctx.Platform != nil {
+		if ctx.Platform.Type == host.PlatformGokrazy {
+			return nil
+		}
+	}
+
+	method, markerPath, err := resolveInstallMethod()
+	if err != nil {
+		return []diagnostic.Diagnostic{installMethodErrorDiagnostic(markerPath, err)}
+	}
+	if method == "" {
+		method = installMethodDirect
+	}
+	return []diagnostic.Diagnostic{{
+		Code:     codeInstallMethod,
+		Severity: diagnostic.SeverityInfo,
+		Message:  "install method: " + method,
+		Path:     markerPath,
+		Fix:      fixShowSystemUpdate,
+	}}
+}
+
+func installMethodErrorDiagnostic(markerPath string, err error) diagnostic.Diagnostic {
+	if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+		var msg textbuf.Buffer
+		msg.Str(opErr.Problem())
+		if cause := opErr.Unwrap(); cause != nil {
+			msg.Str(": ").Err(cause)
+		}
+		return diagnostic.Diagnostic{
+			Code:     codeInstallMethodUnknown,
+			Severity: diagnostic.SeverityError,
+			Message:  msg.String(),
+			Path:     markerPath,
+			Fix:      opErr.Fix(),
+		}
+	}
+
+	var msg textbuf.Buffer
+	msg.Str("cannot read install-method marker")
+	if markerPath != "" {
+		msg.Byte(' ').Str(markerPath)
+	}
+	msg.Str(": ").Err(err)
+
+	fix := "reinstall Ze from its package or check installation permissions"
+	if markerPath != "" {
+		fix = "reinstall Ze from its package or remove the invalid marker at " + markerPath
+	}
+	return diagnostic.Diagnostic{
+		Code:     codeInstallMethodUnknown,
+		Severity: diagnostic.SeverityError,
+		Message:  msg.String(),
+		Path:     markerPath,
+		Fix:      fix,
+	}
+}
+
+// checkZeHomeWritable verifies on a direct versioned install that the Ze home
+// directory (<prefix>/lib/ze) is writable by the running service so automatic
+// updates can stage and install new release directories (AC-51). Skipped on
+// gokrazy and on package-managed installs (deb, rpm, homebrew).
+func checkZeHomeWritable(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+	if ctx.Platform != nil {
+		if ctx.Platform.Type == host.PlatformGokrazy {
+			return nil
+		}
+	}
+
+	binaryPath, err := resolveRunningBinary()
+	// refuse-by-default: guards systemDoctorChecks -- binary resolution errors are reported by checkInstallMethod under doctor-install-method-unknown
+	if err != nil {
+		return nil
+	}
+
+	prefix, release, ok := installlayout.PrefixFromBinary(binaryPath)
+	// refuse-by-default: guards systemDoctorChecks -- binaries outside a recognized prefix layout have no versioned Ze home directory to check
+	if !ok {
+		return nil
+	}
+
+	method, _, methodErr := resolveInstallMethod()
+	// refuse-by-default: guards systemDoctorChecks -- install-method marker errors are reported by checkInstallMethod under doctor-install-method-unknown
+	if methodErr != nil {
+		return nil
+	}
+	if method != "" {
+		return nil
+	}
+
+	zeHome := installlayout.ZeHome(prefix)
+	if release == "" {
+		if _, statErr := os.Stat(zeHome); errors.Is(statErr, fs.ErrNotExist) {
+			return nil
+		}
+	}
+
+	writable, owner, zeUserExists, probeErr := probeZeHomeWritable(zeHome)
+	if writable {
+		return nil
+	}
+
+	var msg textbuf.Buffer
+	msg.Str("Ze home ").Str(zeHome).Str(" (owned by ").Str(owner).
+		Str(") is not writable by the ze service; automatic updates cannot install new releases there")
+	if probeErr != nil {
+		msg.Str(": ").Err(probeErr)
+	}
+
+	fix := fixInstallSystemd
+	if zeUserExists {
+		fix = "sudo chown -R ze:ze " + zeHome
+	}
+
+	return []diagnostic.Diagnostic{{
+		Code:     codeZeHomeNotWritable,
+		Severity: diagnostic.SeverityWarning,
+		Message:  msg.String(),
+		Path:     zeHome,
+		Fix:      fix,
+	}}
+}
+
+// checkLauncherOutdated compares <prefix>/bin/ze against the running release's
+// embedded installlayout.LauncherScript on versioned installs and warns when
+// the on-disk launcher differs (AC-55).
+func checkLauncherOutdated(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
+	if ctx.Platform != nil {
+		if ctx.Platform.Type == host.PlatformGokrazy {
+			return nil
+		}
+	}
+
+	binaryPath, err := resolveRunningBinary()
+	// refuse-by-default: guards systemDoctorChecks -- binary resolution errors are reported by checkInstallMethod under doctor-install-method-unknown
+	if err != nil {
+		return nil
+	}
+
+	prefix, release, ok := installlayout.PrefixFromBinary(binaryPath)
+	// refuse-by-default: guards systemDoctorChecks -- binaries outside a recognized prefix layout have no versioned launcher script to compare
+	if !ok {
+		return nil
+	}
+	if release == "" {
+		return nil
+	}
+
+	launcherPath := installlayout.LauncherPath(prefix)
+	onDisk, readErr := os.ReadFile(launcherPath) //nolint:gosec // launcher path derived from running binary prefix
+	if readErr == nil {
+		if bytes.Equal(onDisk, installlayout.LauncherScript) {
+			return nil
+		}
+	}
+
+	method, _, methodErr := resolveInstallMethod()
+	if methodErr != nil {
+		method = ""
+	}
+	fix := launcherRefreshFix(method, release)
+
+	var msg textbuf.Buffer
+	if readErr != nil {
+		msg.Str("launcher at ").Str(launcherPath).Str(" could not be read: ").Err(readErr)
+	} else {
+		msg.Str("launcher at ").Str(launcherPath).Str(" differs from release ").Str(release).
+			Str("'s launcher script; refresh it as root")
+	}
+
+	return []diagnostic.Diagnostic{{
+		Code:     codeLauncherOutdated,
+		Severity: diagnostic.SeverityWarning,
+		Message:  msg.String(),
+		Path:     launcherPath,
+		Fix:      fix,
+	}}
+}
+
+func launcherRefreshFix(method, release string) string {
+	switch method {
+	case installlayout.InstallMethodDeb:
+		return "sudo apt install --reinstall ze"
+	case installlayout.InstallMethodRPM:
+		return "sudo dnf reinstall ze"
+	case installlayout.InstallMethodHomebrew:
+		return "brew reinstall ze"
+	default:
+		var tb textbuf.Buffer
+		tb.Str("sudo ze install release ze_").Str(release).Byte('_').
+			Str(runtime.GOOS).Byte('_').Str(runtime.GOARCH).Str(".tar.gz")
+		return tb.String()
+	}
 }
 
 // updateCheckBlock answers the system/update-check container, or nil when the

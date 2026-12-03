@@ -2470,6 +2470,29 @@ host read failure and offers `ze show interface brief` as the next inspection.
 | Procfs or sysctl dependency | Read and write probe for the exact `/proc` path |
 | Netlink socket dependency | Open the specific netlink family or handle |
 
+## Installation layout and update readiness checks
+
+`internal/component/config/system` registers three `post-config` checks covering
+how Ze was installed and whether a direct versioned installation can receive
+automatic updates cleanly:
+
+| Check | Reports | Severity | Code | Fix |
+|-------|---------|----------|------|-----|
+| `install-method` | detected install method (`deb`, `rpm`, `homebrew`, or `direct` when `<prefix>/share/ze/install-method` is absent) on non-gokrazy hosts; unknown or unreadable marker file fails closed | info / error | `doctor-install-method`, `doctor-install-method-unknown` | `ze show system update` (info), or reinstall Ze from its package / repair or remove the invalid marker (error) |
+| `ze-home-writable` | `<prefix>/lib/ze` on a direct versioned install is not writable by the `ze` service (skipped on gokrazy and on `deb`/`rpm`/`homebrew` installs), naming the directory and its owner | warning | `doctor-ze-home-not-writable` | `sudo ze install systemd` (when user `ze` is absent) or `sudo chown -R ze:ze <zeHome>` |
+| `launcher-version` | `<prefix>/bin/ze` on a non-gokrazy versioned install differs from the running release's embedded `installlayout.LauncherScript` (for example after an unprivileged self-update installed a newer release directory) | warning | `doctor-launcher-outdated` | root refresh command (`sudo ze install release ze_<release>_<os>_<arch>.tar.gz`, or package reinstall command for package-managed installs) |
+
+The retired `system/update-check/auto-apply` binary-parent writability branch in
+`internal/component/doctor/checks_storage.go` (`checkWritableDestinations`) is
+removed because a versioned binary sits inside `<prefix>/lib/ze/<release>/`
+rather than `<prefix>/lib/ze/` and package-managed installs refuse self-update.
+<!-- source: internal/component/config/system/doctor.go -- systemDoctorChecks, checkInstallMethod, checkZeHomeWritable, checkLauncherOutdated -->
+<!-- source: internal/component/config/system/doctor_owner_unix.go -- defaultProbeZeHomeWritable -->
+<!-- source: internal/component/config/system/register_doctor_codes.go -- codeInstallMethod, codeInstallMethodUnknown, codeZeHomeNotWritable, codeLauncherOutdated, doctorDiagnosticCodes -->
+<!-- test: internal/component/config/system/doctor_test.go TestDoctorReportsInstallMethod -->
+<!-- test: internal/component/config/system/doctor_test.go TestDoctorReportsUnwritableHome -->
+<!-- test: internal/component/config/system/doctor_test.go TestDoctorReportsOlderLauncher -->
+
 ## Where each owner registers its check
 
 <!-- source: internal/core/diagnostic -- RegisterDoctorCheck -->

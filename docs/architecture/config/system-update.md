@@ -15,9 +15,14 @@ identity or platform awareness, so a gokrazy appliance, where the image is
 managed by gokrazy, answered a firmware command with "not configured".
 
 **One `UpdateBackend` interface with a factory registry.** `NewBackend(platform,
-cfg, opts)` selects at startup from `host.DetectPlatform()`. Factories register
-through `init()`, the same pattern the traffic backends and the firewall
-backends use.
+cfg, opts)` selects at startup from both `host.DetectPlatform()` and, on Linux
+and Darwin, the `<prefix>/share/ze/install-method` marker beside the resolved
+binary (`installlayout.PrefixFromBinary` and `installlayout.InstallMethod`):
+`gokrazy-ab` on gokrazy, `package-managed` whenever the marker is present (valid
+`deb`, `rpm`, or `homebrew`) or unrecognized/unreadable (fail-closed), and
+`ze-self-update` otherwise. Factories register through `init()`, the same
+pattern the traffic backends and the firewall backends use.
+<!-- source: internal/component/config/system/backend_package.go -- packageManagedBackend, newPackageManagedBackend -->
 
 **`BackendName` is a string type, not an enum**, because the value appears
 directly in JSON output.
@@ -40,14 +45,25 @@ gokrazy web proxy.
 **Platform detection runs once, through `sync.OnceValues`.** The platform does
 not change at runtime.
 
-**Doctor checks are platform-aware.** The writable-binary warning is skipped on
-gokrazy, and an update-check config present on gokrazy raises a warning, because
-gokrazy ignores it. On non-gokrazy hosts with `system update-check url`,
-`doctor-update-no-trusted-key` warns when neither `trusted-key` entries nor
-compiled-in release keys are present. On gokrazy, `checkImageVerification`
-probes `/update/features` (parsing both gokrazy's comma-separated `"features"`
-string and legacy feature maps) and emits `doctor-image-verification-inactive`
-whenever `ze-signed` is absent.
+**Doctor checks are platform-aware and install-method-aware.** An update-check
+config present on gokrazy raises a warning (`doctor-config-platform-mismatch`),
+because gokrazy ignores it. On non-gokrazy hosts, `install-method` reports the
+installation method (`deb`, `rpm`, `homebrew`, or `direct` when absent) under
+`doctor-install-method`, and fails with `doctor-install-method-unknown` when the
+marker is unrecognized or unreadable. The retired writable-binary-parent probe
+in `internal/component/doctor/checks_storage.go` is replaced by
+`ze-home-writable` (`doctor-ze-home-not-writable`) in
+`internal/component/config/system/doctor.go`, which checks whether `<prefix>/lib/ze`
+is writable by the `ze` service on direct versioned installs and is skipped on
+gokrazy and package-managed installs. On versioned installs, `launcher-version`
+compares `<prefix>/bin/ze` against `installlayout.LauncherScript` and emits
+`doctor-launcher-outdated` when the on-disk launcher differs. On non-gokrazy
+hosts with `system update-check url`, `doctor-update-no-trusted-key` warns when
+neither `trusted-key` entries nor compiled-in release keys are present. On
+gokrazy, `checkImageVerification` probes `/update/features` (parsing both
+gokrazy's comma-separated `"features"` string and legacy feature maps) and emits
+`doctor-image-verification-inactive` whenever `ze-signed` is absent.
+<!-- source: internal/component/config/system/doctor.go -- checkInstallMethod, checkZeHomeWritable, checkLauncherOutdated -->
 
 ## The version check
 

@@ -9,6 +9,8 @@ package system
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/host"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/pkg/updatesig"
 )
 
@@ -306,6 +309,266 @@ func TestCheckResolvConfNilPlatform(t *testing.T) {
 func TestCheckResolvConfDefaultOnSystemd(t *testing.T) {
 	diags := checkResolvConfPath(diagnostic.DoctorCheckContext{Tree: config.NewTree(), Platform: testPlatform(host.PlatformSystemd)})
 	requireDiag(t, diags, codeConfigPlatformMismatch, diagnostic.SeverityWarning)
+}
+
+// VALIDATES: spec-release-build AC-24 -- ze doctor reports the install method
+// (deb, rpm, homebrew, or direct when absent) as an info finding, reports an
+// unknown or unreadable install-method marker as an error under
+// doctor-install-method-unknown, and skips the check on gokrazy.
+// PREVENTS: broken or unrecognized install-method markers going undetected in
+// ze doctor, or operators being unable to confirm how Ze was installed.
+func TestDoctorReportsInstallMethod(t *testing.T) {
+	known := []struct {
+		name   string
+		marker string
+		want   string
+	}{
+		{name: "deb", marker: "deb\n", want: "deb"},
+		{name: "rpm", marker: "rpm\n", want: "rpm"},
+		{name: "homebrew", marker: "homebrew\n", want: "homebrew"},
+		{name: "direct", marker: "", want: "direct"},
+	}
+
+	for _, tc := range known {
+		t.Run(tc.name, func(t *testing.T) {
+			prefix := filepath.Join(t.TempDir(), "usr")
+			binPath := stageVersionedBinary(t, prefix, "26.11.28")
+			if tc.marker != "" {
+				writeInstallMethodMarker(t, prefix, tc.marker)
+			}
+			withRunningBinary(t, binPath)
+
+			diags := checkInstallMethod(diagnostic.DoctorCheckContext{
+				Platform: testPlatform(host.PlatformSystemd),
+			})
+			require.Len(t, diags, 1)
+			assert.Equal(t, codeInstallMethod, diags[0].Code)
+			assert.Equal(t, diagnostic.SeverityInfo, diags[0].Severity)
+			assert.Contains(t, diags[0].Message, tc.want)
+			assert.NotEmpty(t, diags[0].Fix)
+		})
+	}
+
+	t.Run("unknown-value", func(t *testing.T) {
+		prefix := filepath.Join(t.TempDir(), "usr")
+		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		markerPath := writeInstallMethodMarker(t, prefix, "flatpak\n")
+		withRunningBinary(t, binPath)
+
+		diags := checkInstallMethod(diagnostic.DoctorCheckContext{
+			Platform: testPlatform(host.PlatformPlainLinux),
+		})
+		require.Len(t, diags, 1)
+		assert.Equal(t, codeInstallMethodUnknown, diags[0].Code)
+		assert.Equal(t, diagnostic.SeverityError, diags[0].Severity)
+		assert.Equal(t, markerPath, diags[0].Path)
+		assert.Contains(t, diags[0].Message, markerPath)
+		assert.Contains(t, diags[0].Message, "flatpak")
+		assert.NotEmpty(t, diags[0].Fix)
+	})
+
+	t.Run("unreadable-marker", func(t *testing.T) {
+		prefix := filepath.Join(t.TempDir(), "usr")
+		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		markerPath := installlayout.InstallMethodPath(prefix)
+		require.NoError(t, os.MkdirAll(markerPath, 0o755))
+		withRunningBinary(t, binPath)
+
+		diags := checkInstallMethod(diagnostic.DoctorCheckContext{
+			Platform: testPlatform(host.PlatformSystemd),
+		})
+		require.Len(t, diags, 1)
+		assert.Equal(t, codeInstallMethodUnknown, diags[0].Code)
+		assert.Equal(t, diagnostic.SeverityError, diags[0].Severity)
+		assert.Equal(t, markerPath, diags[0].Path)
+		assert.Contains(t, diags[0].Message, markerPath)
+		assert.NotEmpty(t, diags[0].Fix)
+	})
+
+	t.Run("gokrazy-skipped", func(t *testing.T) {
+		prefix := filepath.Join(t.TempDir(), "usr")
+		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		writeInstallMethodMarker(t, prefix, "bogus\n")
+		withRunningBinary(t, binPath)
+
+		assert.Empty(t, checkInstallMethod(diagnostic.DoctorCheckContext{
+			Platform: testPlatform(host.PlatformGokrazy),
+		}))
+	})
+}
+
+// VALIDATES: spec-release-build AC-51 -- ze doctor on a /usr/local versioned
+// install whose Ze home is not writable by the service emits
+// doctor-ze-home-not-writable naming the directory, its owner, that automatic
+// updates cannot install there, and the fix command; stays silent when writable
+// and skips gokrazy and package-managed installs.
+// PREVENTS: automatic updates failing only at maintenance-window apply time
+// because /usr/local/lib/ze is still owned by root, or false warnings on
+// gokrazy and package-managed hosts.
+func TestDoctorReportsUnwritableHome(t *testing.T) {
+	t.Run("unwritable-with-ze-user", func(t *testing.T) {
+		prefix := filepath.Join(t.TempDir(), "usr", "local")
+		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		zeHome := installlayout.ZeHome(prefix)
+		withRunningBinary(t, binPath)
+
+		prevProbe := probeZeHomeWritable
+		probeZeHomeWritable = func(gotHome string) (bool, string, bool, error) {
+			assert.Equal(t, zeHome, gotHome)
+			return false, "root", true, nil
+		}
+		t.Cleanup(func() { probeZeHomeWritable = prevProbe })
+
+		diags := checkZeHomeWritable(diagnostic.DoctorCheckContext{
+			Platform: testPlatform(host.PlatformSystemd),
+		})
+		require.Len(t, diags, 1)
+		assert.Equal(t, codeZeHomeNotWritable, diags[0].Code)
+		assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
+		assert.Equal(t, zeHome, diags[0].Path)
+		assert.Contains(t, diags[0].Message, zeHome)
+		assert.Contains(t, diags[0].Message, "root")
+		assert.Contains(t, diags[0].Message, "automatic updates cannot install")
+		assert.Equal(t, "sudo chown -R ze:ze "+zeHome, diags[0].Fix)
+	})
+
+	t.Run("unwritable-before-systemd-install", func(t *testing.T) {
+		prefix := filepath.Join(t.TempDir(), "usr", "local")
+		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		zeHome := installlayout.ZeHome(prefix)
+		withRunningBinary(t, binPath)
+
+		prevProbe := probeZeHomeWritable
+		probeZeHomeWritable = func(string) (bool, string, bool, error) {
+			return false, "root", false, errors.New("permission denied")
+		}
+		t.Cleanup(func() { probeZeHomeWritable = prevProbe })
+
+		diags := checkZeHomeWritable(diagnostic.DoctorCheckContext{
+			Platform: testPlatform(host.PlatformPlainLinux),
+		})
+		require.Len(t, diags, 1)
+		assert.Equal(t, codeZeHomeNotWritable, diags[0].Code)
+		assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
+		assert.Equal(t, zeHome, diags[0].Path)
+		assert.Contains(t, diags[0].Message, zeHome)
+		assert.Contains(t, diags[0].Message, "root")
+		assert.Equal(t, fixInstallSystemd, diags[0].Fix)
+	})
+
+	t.Run("writable-is-silent", func(t *testing.T) {
+		prefix := filepath.Join(t.TempDir(), "usr", "local")
+		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		withRunningBinary(t, binPath)
+
+		prevProbe := probeZeHomeWritable
+		probeZeHomeWritable = func(string) (bool, string, bool, error) {
+			return true, "ze", true, nil
+		}
+		t.Cleanup(func() { probeZeHomeWritable = prevProbe })
+
+		assert.Empty(t, checkZeHomeWritable(diagnostic.DoctorCheckContext{
+			Platform: testPlatform(host.PlatformSystemd),
+		}))
+	})
+
+	t.Run("real-readonly-home-detected", func(t *testing.T) {
+		prefix := filepath.Join(t.TempDir(), "usr", "local")
+		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		zeHome := installlayout.ZeHome(prefix)
+		require.NoError(t, os.Chmod(zeHome, 0o555))
+		t.Cleanup(func() { _ = os.Chmod(zeHome, 0o755) })
+		withRunningBinary(t, binPath)
+
+		diags := checkZeHomeWritable(diagnostic.DoctorCheckContext{
+			Platform: testPlatform(host.PlatformPlainLinux),
+		})
+		require.Len(t, diags, 1)
+		assert.Equal(t, codeZeHomeNotWritable, diags[0].Code)
+		assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
+		assert.Contains(t, diags[0].Message, zeHome)
+		assert.NotEmpty(t, diags[0].Fix)
+	})
+
+	t.Run("skipped-on-gokrazy-and-package-managed", func(t *testing.T) {
+		prefix := filepath.Join(t.TempDir(), "usr")
+		binPath := stageVersionedBinary(t, prefix, "26.11.28")
+		writeInstallMethodMarker(t, prefix, "deb\n")
+		withRunningBinary(t, binPath)
+
+		prevProbe := probeZeHomeWritable
+		probeZeHomeWritable = func(string) (bool, string, bool, error) {
+			return false, "root", true, nil
+		}
+		t.Cleanup(func() { probeZeHomeWritable = prevProbe })
+
+		assert.Empty(t, checkZeHomeWritable(diagnostic.DoctorCheckContext{
+			Platform: testPlatform(host.PlatformSystemd),
+		}), "package-managed install must skip Ze home writability check")
+
+		assert.Empty(t, checkZeHomeWritable(diagnostic.DoctorCheckContext{
+			Platform: testPlatform(host.PlatformGokrazy),
+		}), "gokrazy must skip Ze home writability check")
+	})
+}
+
+// VALIDATES: spec-release-build AC-55 -- ze doctor compares <prefix>/bin/ze
+// against installlayout.LauncherScript on versioned installs, emits a warning
+// under doctor-launcher-outdated with the root refresh command when the on-disk
+// launcher differs, stays silent when bytes match, and skips gokrazy and
+// non-versioned binaries.
+// PREVENTS: an outdated launcher left behind after an unprivileged self-update
+// going unreported.
+func TestDoctorReportsOlderLauncher(t *testing.T) {
+	t.Run("older-launcher-warns", func(t *testing.T) {
+		prefix := filepath.Join(t.TempDir(), "usr", "local")
+		binPath := stageVersionedBinary(t, prefix, "26.12.03")
+		launcherPath := installlayout.LauncherPath(prefix)
+		require.NoError(t, os.MkdirAll(filepath.Dir(launcherPath), 0o755))
+		require.NoError(t, os.WriteFile(launcherPath, []byte("#!/bin/sh\n# old launcher\n"), 0o755))
+		withRunningBinary(t, binPath)
+
+		diags := checkLauncherOutdated(diagnostic.DoctorCheckContext{
+			Platform: testPlatform(host.PlatformSystemd),
+		})
+		require.Len(t, diags, 1)
+		assert.Equal(t, codeLauncherOutdated, diags[0].Code)
+		assert.Equal(t, diagnostic.SeverityWarning, diags[0].Severity)
+		assert.Equal(t, launcherPath, diags[0].Path)
+		assert.Contains(t, diags[0].Message, launcherPath)
+		assert.Contains(t, diags[0].Fix, "sudo ze install release ze_26.12.03_")
+	})
+
+	t.Run("matching-launcher-is-silent", func(t *testing.T) {
+		prefix := filepath.Join(t.TempDir(), "usr", "local")
+		binPath := stageVersionedBinary(t, prefix, "26.12.03")
+		launcherPath := installlayout.LauncherPath(prefix)
+		require.NoError(t, os.MkdirAll(filepath.Dir(launcherPath), 0o755))
+		require.NoError(t, os.WriteFile(launcherPath, installlayout.LauncherScript, 0o755))
+		withRunningBinary(t, binPath)
+
+		assert.Empty(t, checkLauncherOutdated(diagnostic.DoctorCheckContext{
+			Platform: testPlatform(host.PlatformSystemd),
+		}))
+	})
+
+	t.Run("gokrazy-and-non-versioned-skipped", func(t *testing.T) {
+		prefix := filepath.Join(t.TempDir(), "usr", "local")
+		binPath := stageVersionedBinary(t, prefix, "26.12.03")
+		launcherPath := installlayout.LauncherPath(prefix)
+		require.NoError(t, os.MkdirAll(filepath.Dir(launcherPath), 0o755))
+		require.NoError(t, os.WriteFile(launcherPath, []byte("#!/bin/sh\n# old\n"), 0o755))
+		withRunningBinary(t, binPath)
+
+		assert.Empty(t, checkLauncherOutdated(diagnostic.DoctorCheckContext{
+			Platform: testPlatform(host.PlatformGokrazy),
+		}))
+
+		withRunningBinary(t, launcherPath)
+		assert.Empty(t, checkLauncherOutdated(diagnostic.DoctorCheckContext{
+			Platform: testPlatform(host.PlatformPlainLinux),
+		}), "non-versioned binary at <prefix>/bin/ze must not be compared against LauncherScript")
+	})
 }
 
 // TestSystemDoctorChecksRegistered asks the registry the doctor runner reads

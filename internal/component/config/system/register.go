@@ -40,4 +40,5 @@ func init() {
 	if err := config.RegisterServiceBlock("system/update-check", "system update-check"); err != nil {
 		panic("BUG: system update-check service block registration refused: " + err.Error())
 	}
+	registerBackend(BackendPackageManaged, newPackageManagedBackend)
 }

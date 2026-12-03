@@ -944,31 +944,14 @@ func TestDoctorWritableDestinations_ArchiveFile(t *testing.T) {
 	assert.True(t, found, "expected archive file location diagnostic")
 }
 
-func TestDoctorWritableDestinations_SelfUpdate(t *testing.T) {
-	origProbeWritable := probeWritable
-	defer func() { probeWritable = origProbeWritable }()
-	probeWritable = func(string) error { return errors.New("read-only filesystem") }
-
-	tree := config.NewTree()
-	system := tree.GetOrCreateContainer("system")
-	uc := system.GetOrCreateContainer("update-check")
-	uc.Set("url", "https://update.example.com/version.json")
-	uc.Set("auto-apply", "true")
-
-	diags := checkWritableDestinations(tree, nil)
-	found := false
-	for i := range diags {
-		if diags[i].Code == "doctor-write-destination" && strings.Contains(diags[i].Message, "self-update") {
-			found = true
-			break
-		}
-	}
-	assert.True(t, found, "expected self-update auto-apply writable diagnostic")
-}
-
-func TestDoctorGokrazySkipsWritable(t *testing.T) {
-	// VALIDATES: AC-9 ze doctor on gokrazy with auto-apply skips writable-binary warning.
-	// PREVENTS: gokrazy appliances warning about Ze binary replacement when gokrazy owns image updates.
+// VALIDATES: spec-release-build AC-51 -- checkWritableDestinations no longer
+// probes filepath.Dir(os.Executable()) for system/update-check/auto-apply.
+// Self-update Ze home writability is now checked by
+// internal/component/config/system (doctor-ze-home-not-writable) and covered by
+// TestDoctorReportsUnwritableHome.
+// PREVENTS: the retired binary-parent probe checking <prefix>/lib/ze/<release>/
+// or conflicting with package-managed installs.
+func TestDoctorWritableDestinations_SkipsSelfUpdateBinaryParent(t *testing.T) {
 	withWritableProbe(t, func(string) error { return errors.New("read-only filesystem") })
 
 	tree := config.NewTree()
@@ -977,34 +960,14 @@ func TestDoctorGokrazySkipsWritable(t *testing.T) {
 	uc.Set("url", "https://update.example.com/version.json")
 	uc.Set("auto-apply", "true")
 
-	diags := checkWritableDestinations(tree, testPlatform(host.PlatformGokrazy))
-	for _, diag := range diags {
-		if diag.Code == "doctor-write-destination" && strings.Contains(diag.Message, "self-update") {
-			t.Fatalf("unexpected self-update writable diagnostic on gokrazy: %+v", diag)
+	for _, platform := range []*host.PlatformInfo{nil, testPlatform(host.PlatformGokrazy), testPlatform(host.PlatformPlainLinux)} {
+		diags := checkWritableDestinations(tree, platform)
+		for _, diag := range diags {
+			if diag.Code == "doctor-write-destination" && strings.Contains(diag.Message, "self-update") {
+				t.Fatalf("unexpected retired self-update binary-parent diagnostic for %v: %+v", platform, diag)
+			}
 		}
 	}
-}
-
-func TestDoctorLinuxWritableUnchanged(t *testing.T) {
-	// VALIDATES: AC-11 ze doctor on plain Linux with auto-apply keeps the existing writable-binary check.
-	// PREVENTS: the gokrazy skip from disabling the normal Linux self-update readiness warning.
-	withWritableProbe(t, func(string) error { return errors.New("read-only filesystem") })
-
-	tree := config.NewTree()
-	system := tree.GetOrCreateContainer("system")
-	uc := system.GetOrCreateContainer("update-check")
-	uc.Set("url", "https://update.example.com/version.json")
-	uc.Set("auto-apply", "true")
-
-	diags := checkWritableDestinations(tree, testPlatform(host.PlatformPlainLinux))
-	found := false
-	for _, diag := range diags {
-		if diag.Code == "doctor-write-destination" && strings.Contains(diag.Message, "self-update") {
-			found = true
-			break
-		}
-	}
-	assert.True(t, found, "expected self-update writable diagnostic on plain Linux")
 }
 
 func TestDoctorImprovementsCodesRegistered_Extended(t *testing.T) {
@@ -1060,7 +1023,7 @@ var doctorDependencyCovered = map[string]string{
 	"writable/bfd-persist":     "doctor-write-destination",
 	"writable/dns-resolv":      "doctor-write-destination",
 	"writable/archive-file":    "doctor-write-destination",
-	"writable/self-update":     "doctor-write-destination",
+	"writable/self-update":     "doctor-ze-home-not-writable",
 	"netlink/l2tp":             "doctor-l2tp-unavailable",
 	"socket/l2tp-ppp":          "doctor-l2tp-ppp-unavailable",
 	"socket/pppoe":             "doctor-pppoe-unavailable",

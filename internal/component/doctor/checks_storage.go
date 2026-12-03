@@ -5,7 +5,8 @@
 // Storage checks: blob store integrity, free disk space, persistent storage
 // smaller than its disk on an appliance, and writability of every
 // config-declared file destination (NTP persist-path, BFD persist-dir,
-// resolv.conf parent, file:// archives, self-update binary directory).
+// resolv.conf parent, file:// archives). Self-update Ze home writability is
+// checked by internal/component/config/system (doctor-ze-home-not-writable).
 
 package doctor
 
@@ -340,27 +341,6 @@ func checkWritableDestinations(tree *config.Tree, platform *host.PlatformInfo) [
 					Message:  tb.Reset().Str("archive ").Str(a.Key).Str(": file location not writable: ").Str(path).String(),
 					Path:     path,
 				})
-			}
-		}
-	}
-
-	if uc := getContainerPath(tree, "system", "update-check"); uc != nil {
-		autoApply, _ := uc.Get("auto-apply")
-		if autoApply == configTrueValue {
-			if platform != nil && platform.Type == host.PlatformGokrazy {
-				return diags
-			}
-			if exe, err := os.Executable(); err == nil {
-				dir := filepath.Dir(exe)
-				if writeErr := probeWritable(dir); writeErr != nil {
-					diags = append(diags, diagnostic.Diagnostic{
-						Code:     codeDoctorWriteDestination,
-						Fix:      "chmod u+w " + dir,
-						Severity: diagnostic.SeverityWarning,
-						Message:  tb.Reset().Str("self-update auto-apply: binary parent not writable: ").Str(dir).String(),
-						Path:     exe,
-					})
-				}
 			}
 		}
 	}
