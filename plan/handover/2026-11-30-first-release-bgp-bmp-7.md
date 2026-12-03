@@ -29,12 +29,12 @@ Continues plan/handover/2026-11-30-first-release-bgp-bmp-6.md. Ended on Thomas's
 
 - bgp-protocol feature run (./le feature run feature bgp-protocol): needs a quiet hour Thomas names. Then remove .claude/worktrees/bgp-bmp-evidence and .claude/worktrees/item1.
 - amd64 docker-host image build: waits on tokens.
-- TestIncomingPrivateOpenKeepsSelectedGeneration: owed -count=20 run, then a judged fix.
-- process-protocol.md: three stale source anchors (candidateDisseminationGraphs, AddStartupSubscriptionsIn, SubscribeEvents).
+- TestIncomingPrivateOpenKeepsSelectedGeneration: verified 20/20 PASS under `-race` on 2026-12-03 (`50.6s`).
+- process-protocol.md: three stale source anchors (`candidateDisseminationGraphs`, `AddStartupSubscriptionsIn`, `SubscribeEvents`) — already resolved.
 - docker create took up to 1m47s under load, close to the 2-minute bound.
 
-## Tool faults seen (not fixed)
+## Tool faults seen
 
-- ./le go lint run scope "<dir>" refuses with "go list for lint flavor host returned no files inside the checkout" for internal/le/spec/design and internal/le/arch/doctorcoverage; fe0ab678c1, ffc1eb16ea and 73533a90a3 landed unlinted.
+- ./le go lint run scope "<dir>" bare checkout-relative path bug (`go list for lint flavor host returned no files inside the checkout`): fixed in `internal/le/go/lint/verifylint.go` (`normalizeScopePatterns` + `TestScopedPlanNormalizesBareCheckoutPaths`), and `internal/le/spec/design/specfile.go` `prealloc` lint fixed.
 - A plain cat of tmp/spec-design/judged/... was refused by the Bash hook as a write.
-- ./le spec design documents once printed another spec's header (possible shared output state).
+- ./le spec design documents once printed another spec's header (code inspected: `actions.go` and `documents.go` hold no shared mutable output state).
