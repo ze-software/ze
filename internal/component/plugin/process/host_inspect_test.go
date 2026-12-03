@@ -273,7 +273,7 @@ func TestMonitorCmdClearsPIDAndRetainsStderrTail(t *testing.T) {
 	}()
 
 	pg := &pluginGroup{name: p.config.Name, pid: cmd.Process.Pid}
-	p.monitorCmd(cmd, relayDone, relayRead, reaped, pg)
+	p.monitorCmd(cmd, relayDone, relayRead, reaped, pg, nil)
 	<-p.externalDone
 
 	if p.PID() != 0 {

@@ -1041,16 +1041,20 @@ func (p *Process) startChildCmd(cmd *exec.Cmd, usesShell bool) error {
 		p.relayStderrFrom(relayRead)
 	})
 	pg := &pluginGroup{name: p.config.Name, pid: startedCmd.Process.Pid}
-	p.wg.Go(func() { p.monitorCmd(startedCmd, relayDone, relayRead, reaped, pg) })
+	reapCtx, cancelOnReap := context.WithCancelCause(p.ctx)
+	defer cancelOnReap(nil)
+	p.wg.Go(func() { p.monitorCmd(startedCmd, relayDone, relayRead, reaped, pg, cancelOnReap) })
 	if stopGivesExitGrace {
 		p.wg.Go(func() { p.superviseExit(reaped, pg) })
 	}
 
 	// Wait for the child to connect back via TLS, bounded by
 	// ze.plugin.connect-back.timeout (connect_back.go). The bound's own cause
-	// tells its expiry apart from a deadline p.ctx carried.
+	// tells its expiry apart from a deadline p.ctx carried, and cancelOnReap
+	// ends the wait immediately when monitorCmd reaps the child before it
+	// connects back.
 	bound := connectBackTimeout()
-	waitCtx, waitCancel := context.WithTimeoutCause(p.ctx, bound, errConnectBackBound)
+	waitCtx, waitCancel := context.WithTimeoutCause(reapCtx, bound, errConnectBackBound)
 	defer waitCancel()
 
 	conn, waitErr := waiter.Wait(waitCtx)
@@ -1061,6 +1065,9 @@ func (p *Process) startChildCmd(cmd *exec.Cmd, usesShell bool) error {
 		pg.kill()
 		// Stop delivery goroutine started by startDeliveryLocked to prevent leak.
 		p.stopEventChan()
+		if errors.Is(context.Cause(waitCtx), errChildReapedBeforeConnectBack) {
+			return childExitedBeforeConnectBack(p.config.Name, p.ExitStatus())
+		}
 		return connectBackFailure(waitCtx, p.config.Name, waitErr, bound, time.Since(forkedAt))
 	}
 	p.attachTransportLocked(conn)
@@ -1556,9 +1563,12 @@ func (g *pluginGroup) signalLocked() {
 // relayDone closes when relayStderrFrom returns, and stderr is the read end that
 // goroutine is reading. Both are parameters for the same reason cmd is. reaped
 // is closed once cmd.Wait has returned, which is what ends superviseExit, and
-// group is where the exit is recorded before the reap. externalDone closes
+// group is where the exit is recorded before the reap. When non-nil,
+// cancelConnectBack is called right after reaped closes (and before p.cancel)
+// so startChildCmd's connect-back wait ends immediately with the child's exit
+// status instead of waiting out the connect-back bound. externalDone closes
 // only after this monitor has also joined the actual stderr relay.
-func (p *Process) monitorCmd(cmd *exec.Cmd, relayDone <-chan struct{}, stderr *stderrRelayReader, reaped chan<- struct{}, group *pluginGroup) {
+func (p *Process) monitorCmd(cmd *exec.Cmd, relayDone <-chan struct{}, stderr *stderrRelayReader, reaped chan<- struct{}, group *pluginGroup, cancelConnectBack context.CancelCauseFunc) {
 	defer p.pid.Store(0)
 
 	// The exit is recorded with the plugin still unreaped, so no kill can be
@@ -1578,6 +1588,9 @@ func (p *Process) monitorCmd(cmd *exec.Cmd, relayDone <-chan struct{}, stderr *s
 	// the reap: a kill that raced it in between is the one this cannot exclude.
 	group.exit(false)
 	close(reaped)
+	if cancelConnectBack != nil {
+		cancelConnectBack(errChildReapedBeforeConnectBack)
+	}
 
 	p.running.Store(false)
 

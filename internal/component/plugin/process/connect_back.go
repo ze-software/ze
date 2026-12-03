@@ -41,6 +41,18 @@ var _ = env.MustRegister(env.EnvEntry{
 // daemon's own context carried.
 var errConnectBackBound = errors.New("the connect-back bound passed")
 
+// errChildReapedBeforeConnectBack is the cause of the connect-back wait
+// context's cancellation when the forked child was reaped before it connected
+// back, telling an early child exit apart from a daemon stop or timeout.
+var errChildReapedBeforeConnectBack = errors.New("child exited before TLS connect-back")
+
+// childExitedBeforeConnectBack answers the error of a connect-back wait ended
+// because the forked child exited before connecting back. It names the plugin
+// and the recorded exit status and wraps errChildReapedBeforeConnectBack.
+func childExitedBeforeConnectBack(name string, exit ProcessExit) error {
+	return fmt.Errorf("plugin %s: %w (%s)", name, errChildReapedBeforeConnectBack, exit.String())
+}
+
 // connectBackTimeout answers the connect-back bound from
 // ze.plugin.connect-back.timeout. A zero or negative value answers the
 // default, as an unparsable one does (env.GetDuration records that one): a

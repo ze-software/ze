@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -872,4 +873,179 @@ func TestAnswerWriterPutsEachLineOnTheWireWhole(t *testing.T) {
 		assert.Equal(t, wantLine, string(frame))
 	}
 	require.NoError(t, <-written)
+}
+
+// TestWriteBatchRefusesEndedContext verifies that writeBatchWithDeadline and
+// CallBatchRPC return ctx.Err() immediately without writing any bytes when the
+// context is already canceled or past its deadline, even while the peer is
+// actively reading from the pipe.
+//
+// VALIDATES: AC-14 -- ended-context batch writes on Conn return context.Canceled
+// or context.DeadlineExceeded before touching the underlying writer.
+// PREVENTS: drained batches reaching a plugin after context cancellation and
+// then failing on readFrame with "read response: context canceled".
+func TestWriteBatchRefusesEndedContext(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		makeCtx func(context.Context) (context.Context, context.CancelFunc)
+		wantErr error
+	}{
+		{
+			name: "canceled",
+			makeCtx: func(parent context.Context) (context.Context, context.CancelFunc) {
+				ctx, cancel := context.WithCancel(parent)
+				cancel()
+				return ctx, cancel
+			},
+			wantErr: context.Canceled,
+		},
+		{
+			name: "deadline_exceeded",
+			makeCtx: func(parent context.Context) (context.Context, context.CancelFunc) {
+				return context.WithDeadline(parent, time.Now().Add(-time.Second))
+			},
+			wantErr: context.DeadlineExceeded,
+		},
+	}
+
+	events := [][]byte{
+		[]byte(`{"type":"bgp","seq":1}`),
+		[]byte(`{"type":"bgp","seq":2}`),
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			clientEnd, serverEnd := net.Pipe()
+			defer closePipe(t, "serverEnd", serverEnd)
+
+			// Actively drain serverEnd so any unintended write succeeds on the
+			// synchronous net.Pipe and is captured in peerBytes.
+			peerBytesCh := make(chan []byte, 1)
+			go func() {
+				data, _ := io.ReadAll(serverEnd)
+				peerBytesCh <- data
+			}()
+
+			conn := NewConn(clientEnd, clientEnd)
+			ctx, cancel := tc.makeCtx(t.Context())
+			defer cancel()
+
+			writeErr := conn.writeBatchWithDeadline(ctx, 1, events)
+			require.Error(t, writeErr)
+			assert.ErrorIs(t, writeErr, tc.wantErr)
+
+			_, callErr := conn.CallBatchRPC(ctx, events)
+			require.Error(t, callErr)
+			assert.ErrorIs(t, callErr, tc.wantErr)
+
+			// Close clientEnd so the peer reader finishes and reports every byte written.
+			closeConn(t, conn)
+
+			select {
+			case got := <-peerBytesCh:
+				assert.Empty(t, got, "ended context must write zero bytes to the peer")
+			case <-time.After(2 * time.Second):
+				t.Fatal("timed out waiting for peer reader to finish after close")
+			}
+		})
+	}
+}
+
+// TestWriteBatchDeliversUnderLiveContext verifies the positive half of AC-14:
+// under a live context, writeBatchWithDeadline writes the exact batch frame
+// bytes and CallBatchRPC delivers and acknowledges a batch cleanly.
+//
+// VALIDATES: AC-14 positive half -- live-context batch writes reach the peer
+// with exact wire framing and CallBatchRPC completes on the peer's OK response.
+// PREVENTS: an over-broad context guard rejecting live batch deliveries.
+func TestWriteBatchDeliversUnderLiveContext(t *testing.T) {
+	t.Parallel()
+
+	clientEnd, serverEnd := net.Pipe()
+	defer closePipe(t, "clientEnd", clientEnd)
+	defer closePipe(t, "serverEnd", serverEnd)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	events := [][]byte{
+		[]byte(`{"type":"bgp","seq":1}`),
+		[]byte(`{"type":"bgp","seq":2}`),
+	}
+
+	const directID uint64 = 7
+	rawLineCh := make(chan []byte, 1)
+	peerErrCh := make(chan error, 1)
+	go func() {
+		// First frame: written directly via writeBatchWithDeadline.
+		fr := NewFrameReader(serverEnd)
+		line, readErr := fr.Read()
+		if readErr != nil {
+			peerErrCh <- readErr
+			return
+		}
+		rawLineCh <- line
+
+		// Second frame: written via CallBatchRPC, requiring an OK response.
+		batchLine, readErr := fr.Read()
+		if readErr != nil {
+			peerErrCh <- readErr
+			return
+		}
+		id, verb, payload, parseErr := ParseLine(batchLine)
+		if parseErr != nil {
+			peerErrCh <- parseErr
+			return
+		}
+		if verb != "ze-plugin-callback:deliver-batch" {
+			peerErrCh <- fmt.Errorf("unexpected verb %q", verb)
+			return
+		}
+		parsed, parseErr := ParseBatchEvents(payload)
+		if parseErr != nil {
+			peerErrCh <- parseErr
+			return
+		}
+		if len(parsed) != len(events) {
+			peerErrCh <- fmt.Errorf("got %d batch events, want %d", len(parsed), len(events))
+			return
+		}
+		fw := NewFrameWriter(serverEnd)
+		if sendErr := fw.Write(AppendOK(nil, id)); sendErr != nil {
+			peerErrCh <- sendErr
+			return
+		}
+		peerErrCh <- nil
+	}()
+
+	conn := NewConn(clientEnd, clientEnd)
+	defer closeConn(t, conn)
+
+	require.NoError(t, conn.writeBatchWithDeadline(ctx, directID, events))
+
+	select {
+	case gotLine := <-rawLineCh:
+		var expected bytes.Buffer
+		require.NoError(t, WriteBatchFrame(&expected, directID, events))
+		assert.Equal(t, bytes.TrimSuffix(expected.Bytes(), []byte("\n")), gotLine)
+	case peerErr := <-peerErrCh:
+		t.Fatalf("peer failed before receiving direct batch frame: %v", peerErr)
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for peer to read direct batch frame")
+	}
+
+	resp, err := conn.CallBatchRPC(ctx, events)
+	require.NoError(t, err)
+	assert.Nil(t, resp)
+
+	select {
+	case peerErr := <-peerErrCh:
+		require.NoError(t, peerErr)
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for peer goroutine to finish")
+	}
 }

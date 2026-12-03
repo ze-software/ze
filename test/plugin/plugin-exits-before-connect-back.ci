@@ -1,0 +1,125 @@
+# Test: a forked external plugin that exits before TLS connect-back fails at
+#       once naming its exit status, and doctor-plugin-stopped reports it.
+#
+# QUESTION: when an external plugin's program exits immediately with status 7
+#           before connecting back over TLS, does ze fail the start promptly
+#           (well below the 30s ze.plugin.connect-back.timeout bound) with an
+#           error naming the plugin and exit status 7, and does show doctor
+#           name the exit status under doctor-plugin-stopped?
+# Why not a unit test: TestStartExternalFailsWhenChildReaped proves
+#           Process.StartWithContext alone. Only a live daemon proves the
+#           end-to-end boot path (StartDeclared -> takeDeclared ->
+#           recordDeclaredDownLocked) and the operator restart path
+#           (request plugin restart -> Respawn -> RecordStopped -> show doctor
+#           and show health) fail immediately and carry the exit status to the
+#           operator without waiting out the 30s connect-back timeout.
+#
+# Spec: spec-single-owner-lifecycle-1-plugin-process AC-13
+# VALIDATES: startChildCmd (internal/component/plugin/process/process.go) ends
+#   its connect-back wait as soon as monitorCmd reaps the child and reports
+#   childExitedBeforeConnectBack with the recorded exit status, which reaches
+#   both ze start stderr and doctor-plugin-stopped.
+# PREVENTS: an external plugin whose program exits immediately holding startup
+#   or restart for the 30s connect-back timeout or reporting only
+#   "TLS connect-back: context canceled".
+#
+# No `ze init`, as test/plugin/doctor-plugin-stopped.ci explains: the daemon
+# starts from the file on the runner's default in-memory store, and the client
+# takes credentials and port from the environment.
+
+option=timeout:value=60s
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+
+tmpfs=boot-fail.conf:terminator=EOF_BOOT_FAIL
+bus {
+	endpoint exits-at-boot {
+		external {
+			run "exit 7";
+		}
+		encoding json;
+	}
+}
+EOF_BOOT_FAIL
+
+tmpfs=fail-on-marker.sh:mode=755:terminator=EOF_WRAPPER
+#!/bin/sh
+if [ -f fail-next ]; then
+	exit 7
+fi
+exec le test fixture plugin/restart-generation
+EOF_WRAPPER
+
+tmpfs=arm-fail.sh:mode=755:terminator=EOF_ARM
+#!/bin/sh
+: > fail-next
+EOF_ARM
+
+tmpfs=running.conf:terminator=EOF_RUNNING
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint exits-early {
+		external {
+			run "./fail-on-marker.sh";
+		}
+		encoding json;
+	}
+}
+EOF_RUNNING
+
+# Step 1 (boot path): default connect-back bound is 30s, so a 15s command
+# timeout proves ze fails promptly on child reap rather than waiting out the
+# connect-back bound, and names the exit status and doctor-plugin-stopped.
+# Wrapping through sh makes the runner treat it as a helper (stepArmHelper) so
+# it waits for ze to exit and checks exit=1 before starting Step 2.
+cmd=foreground:seq=1:exec=sh -c "exec ze start boot-fail.conf":timeout=15s:exit=1
+expect=stderr:contains=exits-at-boot
+expect=stderr:contains=child exited before TLS connect-back
+expect=stderr:contains=exit status 7
+expect=stderr:contains=doctor-plugin-stopped
+expect=stderr:contains=explicit plugin startup failed
+reject=stderr:contains=did not connect back within
+reject=stderr:contains=TLS connect-back: context canceled
+
+# Step 2 (live daemon restart + doctor path): boot with a healthy generation 1,
+# then arm the marker so generation 2 exits 7 before connecting back.
+cmd=background:seq=2:exec=ze start running.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=3:exec=le test fixture daemon/await-answer restart-generation-1 "show restart-generation status":exit=0
+cmd=foreground:seq=4:exec=sh arm-fail.sh:exit=0
+
+# Restart must fail well below the 30s connect-back bound and name exit status 7.
+cmd=foreground:seq=5:exec=ze cli -c "request plugin restart exits-early":timeout=15s:exit=1
+expect=stderr:contains=exits-early
+expect=stderr:contains=child exited before TLS connect-back
+expect=stderr:contains=exit status 7
+reject=stderr:contains=did not connect back within
+reject=stderr:contains=TLS connect-back: context canceled
+
+# show doctor and show health must carry doctor-plugin-stopped with exit status 7.
+cmd=foreground:seq=6:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="code": "doctor-plugin-stopped"
+expect=stdout:contains=configured plugin exits-early is not running
+expect=stdout:contains=child exited before TLS connect-back (exit status 7)
+expect=stdout:contains="fix": "ze request plugin restart exits-early"
+
+cmd=foreground:seq=7:exec=ze cli -c "show health | json":exit=0
+expect=stdout:pattern="name":\s*"plugins",\s*"reason":\s*"configured plugin exits-early is not running: [^"]*exit status 7[^"]*",\s*"status":\s*"down"
+
+cmd=stop:seq=8:name=daemon:signal=term

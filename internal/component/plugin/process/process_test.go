@@ -785,3 +785,103 @@ func TestPluginCrashReportBus(t *testing.T) {
 		t.Fatal("doctor-plugin-stopped warning not raised after respawn limit exceeded")
 	}
 }
+
+// TestStartExternalFailsWhenChildReaped verifies that a forked plugin whose
+// program exits before connecting back fails immediately with its exit status
+// instead of waiting out ze.plugin.connect-back.timeout.
+//
+// VALIDATES: AC-13 -- startChildCmd ends its connect-back wait when monitorCmd
+// reaps the child, names the plugin and exit status in the returned error, and
+// records the exit status on Process.
+// PREVENTS: a forked plugin that exits immediately holding startup for the 30s
+// connect-back bound or reporting only "TLS connect-back: context canceled".
+func TestStartExternalFailsWhenChildReaped(t *testing.T) {
+	setConnectBackTimeout(t, "30s")
+
+	var listenCfg net.ListenConfig
+	listener, err := listenCfg.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	acceptor := ipc.NewPluginAcceptor(listener, "a-plugin-secret-of-at-least-32-chars", nil)
+	t.Cleanup(acceptor.Stop)
+
+	const name = "exits-before-connect-back"
+	proc := NewProcess(plugin.PluginConfig{Name: name, Run: "exit 7", Encoder: "json"})
+	proc.SetAcceptor(acceptor)
+
+	begun := time.Now()
+	started := make(chan error, 1)
+	go func() { started <- proc.StartWithContext(context.Background()) }()
+
+	var startErr error
+	select {
+	case startErr = <-started:
+	case <-time.After(5 * time.Second):
+		proc.Stop()
+		t.Fatalf("startExternal did not fail promptly when child exited immediately (elapsed %s)", time.Since(begun))
+	}
+	waited := time.Since(begun)
+
+	proc.Stop()
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stopCancel()
+	require.NoError(t, proc.Wait(stopCtx))
+
+	require.Error(t, startErr)
+	assert.Less(t, waited, 5*time.Second, "early child exit must not wait out the 30s connect-back bound")
+	assert.ErrorIs(t, startErr, errChildReapedBeforeConnectBack)
+	assert.NotErrorIs(t, startErr, context.DeadlineExceeded)
+	assert.Contains(t, startErr.Error(), name)
+	assert.Contains(t, startErr.Error(), "exit status 7")
+	assert.Equal(t, "exit status 7", proc.ExitStatus().String())
+
+	stopMsg := StoppedMessage(name, &PluginStop{Cause: StopHandshakeFailed, Detail: startErr.Error()})
+	assert.Contains(t, stopMsg, "exit status 7")
+}
+
+// TestStartExternalWaitsForLiveChild verifies that a live forked child that
+// does not connect back still waits the full connect-back bound rather than
+// failing prematurely.
+//
+// VALIDATES: AC-13 survivor -- a slow-starting live child waits the full
+// ze.plugin.connect-back.timeout bound and fails with the connect-back timeout
+// error, then cleans up cleanly.
+// PREVENTS: the reap-aware guard terminating the wait for a child that is still
+// alive.
+func TestStartExternalWaitsForLiveChild(t *testing.T) {
+	const bound = 200 * time.Millisecond
+	setConnectBackTimeout(t, bound.String())
+
+	var listenCfg net.ListenConfig
+	listener, err := listenCfg.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	acceptor := ipc.NewPluginAcceptor(listener, "a-plugin-secret-of-at-least-32-chars", nil)
+	t.Cleanup(acceptor.Stop)
+
+	const name = "live-without-connect-back"
+	proc := NewProcess(plugin.PluginConfig{Name: name, Run: "exec sleep 30", Encoder: "json"})
+	proc.SetAcceptor(acceptor)
+
+	begun := time.Now()
+	started := make(chan error, 1)
+	go func() { started <- proc.StartWithContext(context.Background()) }()
+
+	var startErr error
+	select {
+	case startErr = <-started:
+	case <-time.After(5 * time.Second):
+		proc.Stop()
+		t.Fatalf("startExternal did not time out within 5s under a %s bound", bound)
+	}
+	waited := time.Since(begun)
+
+	proc.Stop()
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stopCancel()
+	require.NoError(t, proc.Wait(stopCtx))
+
+	require.Error(t, startErr)
+	assert.GreaterOrEqual(t, waited, 150*time.Millisecond, "live child must wait the connect-back bound")
+	assert.ErrorIs(t, startErr, context.DeadlineExceeded)
+	assert.NotErrorIs(t, startErr, errChildReapedBeforeConnectBack)
+	assert.Contains(t, startErr.Error(), "did not connect back within 200ms")
+}
