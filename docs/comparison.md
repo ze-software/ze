@@ -2,12 +2,14 @@
 
 A feature comparison of open-source routing daemon implementations. Most tables compare BGP. The OSPF table compares the three daemons here that implement it.
 
-> **Disclaimer:** This comparison was generated with AI assistance (partially based on
-> [rustbgpd's comparison](https://github.com/lance0/rustbgpd/blob/main/docs/COMPARISON.md))
-> and is provided for informational purposes only. All listed projects are under active
-> development and their capabilities change over time. Verify current features against each
-> project's own documentation before making decisions. Corrections and updates are welcome
-> via the [issue tracker](https://github.com/ze-software/ze/issues).
+> **AI-generated comparison.** We apologise for any inaccuracies. We welcome
+> reports of errors or misrepresentations and will correct confirmed mistakes.
+> Please include the affected claim and a source if you have one.
+> [Report a correction on GitHub](https://github.com/ze-software/ze/issues).
+
+The projects are under active development, so check their current documentation
+before making decisions. The comparison draws in part on
+[rustbgpd's BGP comparison](https://github.com/lance0/rustbgpd/blob/main/docs/COMPARISON.md).
 
 A cell reads `?` when nobody has checked that daemon for that row. It is not a
 `No`: it says the answer is unknown, and it is written rather than left out so a

@@ -1323,7 +1323,7 @@ it.
 
 ## Homepage scenario card
 
-The homepage section "Where the N scenarios are defined." is a card like the
+The homepage section "Where the scenarios are defined." is a card like the
 countdown, and one container: the section itself is the card, and nothing
 inside it draws a second box. `homeTemplate` writes its eyebrow ("The
 scenarios behind the figure"), its heading and the lab link;
@@ -1334,16 +1334,13 @@ or heading above its total. It shows:
 - the scenario total in the countdown's large gradient figure, and three
   tiles: the lab suites, the areas holding at least one scenario, and the
   scenarios added since the quarter began.
-- what the removed "Interoperability scenarios" card alone held: the listed
-  test images (`interopTestImages`) with their count (`interop.target_display`),
-  the sentence that they are reused across scenarios and that other labs use
-  more, the caveat that the counts describe the inventory and not passing runs
-  or assertions, and the link to the Docker scenarios and peer checks. The
-  count covers `test/interop/`. The card links to the wider set of peers in
-  `homeTemplate`, where each name links to its evidence. Routers used only for
-  BGP comparisons are listed under BGP benchmarks.
-- the caption of the table it replaced, a sentence saying which days the
-  graphs cover, a legend of the families, and the three column names.
+- two zones below the tiles, side by side on wide screens. The first gives
+  the `test/interop/` image count (`interop.target_display`) and links to the
+  interoperability targets and Docker peer checks. The second gives the date
+  range for the daily scenario graphs. The interoperability targets and BGP
+  comparisons list the implementations below the scenario card and link to
+  their evidence.
+- a legend of the families and the three column names.
 - one row per area in two columns, most scenarios first and then by label.
   On the left a short box holds the area's name and its count, lying over a
   graph of its number of scenarios on each day of the quarter, on the area's
@@ -1376,7 +1373,7 @@ that section colors every paragraph. A family's color is the `--f` of its
 `.scenario-family-<id>` rule; a family the areas file gains needs that rule,
 and `TestScenarioFamiliesShowAsALegend` goes red without it. The owner rulings
 that fix this presentation are in `website/AI.md`, "Owner rulings".
-<!-- source: internal/le/site/home_interop.go -- homeInteropScenarios, interopSnapshotCounts, interopRows, interopViewOf, interopSparkline, countSparkline, interopMarkup, interopTestImages, interopHistoryArtifact -->
+<!-- source: internal/le/site/home_interop.go -- homeInteropScenarios, interopSnapshotCounts, interopRows, interopViewOf, interopSparkline, countSparkline, interopMarkup, interopHistoryArtifact -->
 <!-- source: website/assets/css/30-components.css -- .site-home .scenario-card, .site-home .scenario-area, .site-home .scenario-box -->
 
 `collectInteropHistory` reads the same days as the countdown, from the day

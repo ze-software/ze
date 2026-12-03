@@ -35,18 +35,9 @@ func styleDeclared(t *testing.T, selector string) map[string]string {
 	return declared
 }
 
-// TestTheScenarioCardCarriesWhatTheInteropCardHeld pins the owner ruling that
-// the "Interoperability scenarios" card is gone and the scenario card carries,
-// below its tiles, what only that card held: the listed test images with
-// their count, that they are reused across scenarios and that other labs use
-// more, that the counts describe the inventory and not passing runs, and the
-// link to the peer checks (website/AI.md, "Owner rulings").
-//
-// Method: it renders the homepage fixture; the evidence section must hold no
-// second scenario card, and the scenario section must hold each moved piece
-// after the tiles and before the area rows. The words must reach the mirror.
-// MUTATION: restoring the removed card, or dropping the image list, either
-// sentence or the link from the scenario card, turns it red.
+// VALIDATES: the scenario card puts the image count, peer links and graph
+// dates between the tiles and area rows, and leaves the software names in the
+// strips below. The links and dates also reach the Markdown mirror.
 func TestTheScenarioCardCarriesWhatTheInteropCardHeld(t *testing.T) {
 	evidence, mirror := homeEvidenceSection(t)
 	for _, gone := range []string{`index4-interop-title`, `>Interoperability scenarios</h3>`, `index4-evidence-top`} {
@@ -55,41 +46,46 @@ func TestTheScenarioCardCarriesWhatTheInteropCardHeld(t *testing.T) {
 		}
 	}
 	section, _ := homeScenarioSection(t)
-	moved := []string{
+	for _, gone := range []string{`index4-image-list`, "RADIUS suites combined", "RADIUS suites are combined"} {
+		if strings.Contains(section, gone) {
+			t.Errorf("the scenario section repeats %q (owner ruling, website/AI.md)", gone)
+		}
+	}
+	ordered := []string{
 		`</dl>`,
-		`<b>` + markedFact("interop.target_display", "13") + `</b> test images listed for <code>test/interop/</code>`,
-		`<div class="index4-image-list" aria-label="Listed test images">`,
-		`These test images are reused across many scenarios. Other labs and tools use additional images, including pmacct.`,
-		`href="#interop-targets">See the interoperability targets</a>`,
-		`A scenario can contain many checks, and many scenarios reuse the same peer implementation. ` +
-			`These counts describe the inventory, not current passing runs or individual assertions.`,
+		`<div class="scenario-summary">`,
+		`<strong>` + markedFact("interop.target_display", "13") + `</strong> test images in <code>test/interop/</code>`,
+		`href="#interop-targets">Interoperability targets</a>`,
 		`href="quality/qemu-interop-release/#docker-interop">Docker scenarios and peer checks →</a>`,
+		`<span data-ze-history="card:span">Daily scenario counts`,
 		`<ol class="scenario-areas">`,
 	}
 	at := 0
-	for _, want := range moved {
+	for _, want := range ordered {
 		next := strings.Index(section[at:], want)
 		if next < 0 {
 			t.Fatalf("the scenario card lacks %s after what precedes it (owner ruling, website/AI.md)", want)
 		}
 		at += next + len(want)
 	}
-	list := sliceBetween(t, section, `<div class="index4-image-list"`, `</div>`)
-	images := []string{"BIRD", "FRR", "GoBGP", "OpenBGPD", "freeRtr", "RustyBGP", "rustbgpd", "StayRTR",
-		"keepalived", "dnsmasq", "Kea", "Knot DNS", "Unbound"}
-	for _, image := range images {
-		if !strings.Contains(list, `<span>`+image+`</span>`) {
-			t.Errorf("the scenario card does not list the test image %s (owner ruling, website/AI.md)", image)
-		}
-	}
-	if got := strings.Count(list, `<span>`); got != len(images) {
-		t.Errorf("the scenario card lists %d test images, want the %d the removed card listed", got, len(images))
-	}
-	for _, says := range []string{"reused across many scenarios", "including pmacct",
-		"describe the inventory, not current passing runs or individual assertions", "Docker scenarios and peer checks"} {
+	for _, says := range []string{"Interoperability targets", "Docker scenarios and peer checks", "Daily scenario counts"} {
 		if !strings.Contains(mirror, says) {
 			t.Errorf("the homepage mirror does not say %q", says)
 		}
+	}
+	var columns []string
+	for _, rule := range websiteStyleRules(t) {
+		if !slices.Contains(rule.selectors, ".site-home .scenario-summary") {
+			continue
+		}
+		for _, declaration := range cssDeclarations(rule.body) {
+			if declaration[0] == "grid-template-columns" {
+				columns = append(columns, declaration[1])
+			}
+		}
+	}
+	if !slices.Equal(columns, []string{"repeat(2, minmax(0, 1fr))", "1fr"}) {
+		t.Errorf("scenario summary columns = %q, want two on wide screens and one on narrow screens", columns)
 	}
 }
 

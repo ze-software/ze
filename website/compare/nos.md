@@ -2,6 +2,8 @@
 
 A source-backed comparison of Ze, VyOS, and freeRtr as router operating systems rather than only BGP implementations.
 
+> **AI-generated comparison.** We apologise for any inaccuracies. We welcome reports of errors or misrepresentations and will correct confirmed mistakes. Please include the affected claim and a source if you have one. [Report a correction on GitHub](https://github.com/ze-software/ze/issues).
+
 > **Scope and evidence:** this page summarizes the local research artifact produced from the checked-out Ze, VyOS `vyos-1x`, and freeRtr sources. Runtime protocol daemons external to `vyos-1x` are intentionally labeled that way, and VyOS rows may cite FRR or other integrated projects when those projects own the runtime behavior. `Not found` means not found in the inspected source roots after targeted searches, not a universal upstream absence claim. The inline code paths link to upstream source where the site can map them.
 
 

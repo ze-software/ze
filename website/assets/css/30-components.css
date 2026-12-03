@@ -1315,8 +1315,6 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
 #proof.index4-evidence .index4-role-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 0.65rem; font-size: 0.79rem; }
 #proof.index4-evidence .index4-role-actions .button { font-size: 0.82rem; }
 #proof.index4-evidence .index4-percent { margin-left: 0.08em; font-size: 0.6em; }
-#proof.index4-evidence .index4-image-list { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
-#proof.index4-evidence .index4-image-list > span { padding: 0.25rem 0.45rem; border-radius: 0.25rem; background: var(--release-tile); color: var(--text); font-size: 0.78rem; line-height: 1.4; }
 #proof.index4-evidence .index4-evidence-link { font-size: 0.84rem; font-weight: 700; }
 /* The evidence cards are one set with the countdown: the RFC card, the
    scenario card and the three test layer cards share one surface (the
@@ -1585,17 +1583,11 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
 @media (forced-colors: active) {
     .site-home .release-big { background: none !important; color: CanvasText !important; }
 }
-/* What the scenario card took from the "Interoperability scenarios" card it
-   replaced: the listed test images, how they are reused, what the counts do
-   not say, and the link to the peer checks, under the tiles. */
-.site-home .scenario-images { margin-top: 1.2rem; padding-top: 1rem; border-top: 1px solid var(--line); }
-.site-home .scenario-images-title { margin: 0; font-size: 0.85rem; }
-.site-home .scenario-images-title b { margin-right: 0.2rem; color: var(--text); font-family: var(--font-display); font-size: 1.1rem; font-weight: 800; }
-.site-home .scenario-note { margin: 0.7rem 0 0; max-width: 95ch; font-size: 0.85rem; }
-.site-home .scenario-images .index4-evidence-link { display: inline-block; margin-top: 0.8rem; }
+.site-home .scenario-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem 1.5rem; margin-top: 1.2rem; padding-top: 0.8rem; border-top: 1px solid var(--line); }
+.site-home .scenario-summary p { margin: 0; font-size: 0.85rem; }
+.site-home .scenario-summary strong { color: var(--text); }
+.site-home .scenario-links { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; margin-top: 0.25rem; }
 .site-home .scenario-stats { grid-template-columns: repeat(3, minmax(7.5rem, 1fr)); }
-.site-home .scenario-caption { margin: 1.1rem 0 0; color: var(--dim); font-size: 0.85rem; }
-.site-home .scenario-caption + .scenario-caption { margin-top: 0.25rem; }
 .site-home .scenario-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin: 1.1rem 0 0; padding: 0; color: var(--dim); font-size: 0.8rem; }
 .site-home .scenario-legend li::before, .site-home .scenario-box-name::before { content: ""; display: inline-block; width: 0.6rem; height: 0.6rem; margin-right: 0.4rem; border-radius: 50%; background: var(--f, var(--line-strong)); }
 .site-home .scenario-family-routing { --f: var(--release-family-routing); }
@@ -1621,6 +1613,9 @@ body:has(.site-home) .footer-bottom { border-top: 0; }
     .site-home .release-card-top { grid-template-columns: 1fr; }
     .site-home .release-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .site-home .scenario-areas { columns: 1; }
+}
+@media (max-width: 680px) {
+    .site-home .scenario-summary { grid-template-columns: 1fr; }
 }
 @media (max-width: 480px) {
     .site-home .scenario-area { grid-template-columns: 1fr; }

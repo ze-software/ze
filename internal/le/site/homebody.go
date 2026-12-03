@@ -44,7 +44,7 @@ const routerLabSizeTemplate = `<details class="router-lab-sizes" open>
 //	{web_demo_poster} {web_demo_transcript}
 //	                              verified browser screenshot and transcript
 //	{run_cards}                    website/data/audience.json Run entries, in order
-//	{interop_scenarios}           the scenario card: tiles, the test images, one row per area, the quarter's graphs
+//	{interop_scenarios}           the scenario card: tiles, peer links, one row per area, the quarter's graphs
 //	{rfc_graph_all} {rfc_graph_built}
 //	                              the graph under each percentage of the RFC card, empty until a build publishes the RFC history
 //	{test_layers}                  the Go test, end-to-end and fuzz cards, each count over its graph of the quarter
@@ -602,10 +602,14 @@ Keep the logs if a check fails.</code></pre>
                         </span>
                     </div>
                 </div>
-                <div class="interop-strip" id="bgp-benchmarks" aria-label="Other routers in the BGP benchmarks">
+                <div class="interop-strip" id="bgp-benchmarks" aria-label="BGP benchmark peers">
                     <span class="interop-strip-label concept-evidence">BGP benchmarks</span>
                     <div class="interop-groups">
                         <span class="interop-group"><b>Other routers compared</b>
+                            <a class="concept-software" href="performance/">BIRD</a>
+                            <a class="concept-software" href="performance/">FRR</a>
+                            <a class="concept-software" href="performance/">GoBGP</a>
+                            <a class="concept-software" href="performance/">freeRtr</a>
                             <a class="concept-software" href="performance/">OpenBGPD</a>
                             <a class="concept-software" href="performance/">RustyBGP</a>
                             <a class="concept-software" href="performance/">rustbgpd</a>

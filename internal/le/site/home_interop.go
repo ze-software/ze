@@ -12,9 +12,8 @@
 // holding the area's name and its count over a graph of that count on each day
 // of the quarter, beside what the area's cases cover. A box takes the color of
 // its area's family: a scenario count has no target, so nothing on the card
-// uses the countdown's far-to-near completion scale. Below the tiles the card
-// lists the test images the scenarios run against, says how they are reused
-// and what the counts do not say, and links the peer checks.
+// uses the countdown's far-to-near completion scale. Below the tiles, the
+// image count and peer links sit beside the graph dates.
 //
 // Each value has one home. The total, the suite count and each area's count
 // are values of data/site-facts.json and keep their data-ze-stat markers. What
@@ -52,13 +51,6 @@ const (
 	interopFactImages    = "interop.target_display"
 	interopFactProtocols = "interop.protocols."
 )
-
-// interopTestImages are the test images the card lists, the recorded set of
-// the main shared suite that interop.target_display counts.
-var interopTestImages = [...]string{
-	"BIRD", "FRR", "GoBGP", "OpenBGPD", "freeRtr", "RustyBGP", "rustbgpd", "StayRTR",
-	"keepalived", "dnsmasq", "Kea", "Knot DNS", "Unbound",
-}
 
 // interopView is the view section of data/interop-history.json. Every value
 // is a string, the text the page prints.
@@ -229,11 +221,11 @@ func interopViewOf(history *interopHistory, rows []interopRow) interopView {
 	if len(history.Days) > 0 {
 		last = releaseDay(history.Days[len(history.Days)-1])
 	}
-	view.Card.Span = "Each box graphs its area's scenarios per day, from " + quarter + " to " + last + "."
+	view.Card.Span = "Daily scenario counts · " + quarter + " to " + last
 	if history.Through == nil {
 		// The series ends visibly, not by refusing the build: the committed facts
 		// describe no day of the quarter, so the counts and the graphs differ.
-		view.Card.Span += " The counts were recorded on a day the graphs do not show, so a graph can end on another figure."
+		view.Card.Span += ". The counts were recorded on a day the graphs do not show, so a graph can end on another figure."
 	}
 	return view
 }
@@ -338,27 +330,14 @@ func interopMarkup(areas *interopAreas, rows []interopRow, snapshot siteFactSnap
 	b.Str("                                <div><dd>+").Str(card("added")).Str("</dd><dt>scenarios added since ").Str(card("quarter-day")).Str("</dt></div>\n")
 	b.Str("                            </dl>\n")
 	b.Str("                        </div>\n")
-	// What the "Interoperability scenarios" card carried and this card did not:
-	// the listed test images, how they are reused, what the counts do not say,
-	// and the link to the peer checks.
-	b.Str("                        <div class=\"scenario-images\">\n")
-	b.Str("                            <p class=\"scenario-images-title\"><b>").Str(images).
-		Str("</b> test images listed for <code>test/interop/</code></p>\n")
-	b.Str("                            <div class=\"index4-image-list\" aria-label=\"Listed test images\">")
-	for _, image := range interopTestImages {
-		b.Str("<span>").Str(html.EscapeString(image)).Str("</span>")
-	}
-	b.Str("</div>\n")
-	b.Str("                            <p class=\"scenario-note\">These test images are reused across many scenarios. " +
-		"Other labs and tools use additional images, including pmacct. " +
-		"<a href=\"#interop-targets\">See the interoperability targets</a>.</p>\n")
-	b.Str("                            <p class=\"scenario-note\">A scenario can contain many checks, and many scenarios reuse the same peer implementation. " +
-		"These counts describe the inventory, not current passing runs or individual assertions.</p>\n")
-	b.Str("                            <a class=\"index4-evidence-link\" href=\"quality/qemu-interop-release/#docker-interop\">Docker scenarios and peer checks →</a>\n")
+	b.Str("                        <div class=\"scenario-summary\">\n")
+	b.Str("                            <div><p><strong>").Str(images).
+		Str("</strong> test images in <code>test/interop/</code></p>\n")
+	b.Str("                                <div class=\"scenario-links\">" +
+		"<a class=\"index4-evidence-link\" href=\"#interop-targets\">Interoperability targets</a>" +
+		"<a class=\"index4-evidence-link\" href=\"quality/qemu-interop-release/#docker-interop\">Docker scenarios and peer checks →</a></div></div>\n")
+	b.Str("                            <p><strong>").Str(card("span")).Str("</strong></p>\n")
 	b.Str("                        </div>\n")
-	b.Str("                        <p class=\"scenario-caption\">Scenario inventory across ").Str(suites).
-		Str(" lab suites. The shared suite is split by primary protocol; the two RADIUS suites are combined.</p>\n")
-	b.Str("                        <p class=\"scenario-caption\">").Str(card("span")).Str("</p>\n")
 	b.Str("                        <ul class=\"scenario-legend\" aria-label=\"Families of protocols and test areas\">")
 	for _, family := range areas.Families {
 		b.Str("<li class=\"scenario-family-").Str(html.EscapeString(family.ID)).Str("\">").Str(html.EscapeString(family.Label)).Str("</li>")

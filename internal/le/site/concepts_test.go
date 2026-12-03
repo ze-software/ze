@@ -100,7 +100,11 @@ func TestHomeCompactLabelsCarryTheirMeaning(t *testing.T) {
 				"tac_plus-ng", "keepalived", "dnsmasq", "Kea", "Knot DNS", "Unbound", "dhcpcd",
 				"tftp-hpa", "curl", "nfdump (nfcapd)", "sflowtool", "chrony", "gnmic"},
 		},
-		{id: "bgp-benchmarks", end: "</section>", names: []string{"OpenBGPD", "RustyBGP", "rustbgpd"}},
+		{
+			id:    "bgp-benchmarks",
+			end:   "</section>",
+			names: []string{"BIRD", "FRR", "GoBGP", "freeRtr", "OpenBGPD", "RustyBGP", "rustbgpd"},
+		},
 	} {
 		strip := sliceBetween(t, page, `<div class="interop-strip" id="`+group.id+`"`, group.end)
 		for _, name := range group.names {

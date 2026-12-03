@@ -195,13 +195,13 @@ func TestEachAreaBoxCarriesItsCountAndCountSparkline(t *testing.T) {
 // TestNoScenarioSectionTextIsDropped pins the owner ruling that the card
 // drops no text of the table it replaced (website style guide, information
 // preservation): every area's label and "What the cases cover" sentence, the
-// caption, the column names, the All scenarios line and the lab link.
+// column names, the All scenarios line and the lab link.
 //
 // Method: the labels and sentences are this checkout's areas file, which
 // holds the table's own words; each must reach the page and the Markdown
 // mirror.
-// MUTATION: hiding the sentences behind a control, or dropping the caption or
-// the All scenarios line, turns it red.
+// MUTATION: hiding the sentences behind a control or dropping the All
+// scenarios line turns it red.
 func TestNoScenarioSectionTextIsDropped(t *testing.T) {
 	section, mirror := homeScenarioSection(t)
 	areas := checkoutInteropAreas(t)
@@ -222,7 +222,6 @@ func TestNoScenarioSectionTextIsDropped(t *testing.T) {
 	for _, want := range []string{
 		"The scenarios behind the figure",
 		`<a href="labs/bgp-interop/">Explore the BGP lab →</a>`,
-		" lab suites. The shared suite is split by primary protocol; the two RADIUS suites are combined.",
 		"Protocol or test area", "Scenarios", "What the cases cover",
 		"<strong>All scenarios</strong>",
 		"Each scenario counts toward one category only. If it tests several protocols, we group it only under the main one it tests.",

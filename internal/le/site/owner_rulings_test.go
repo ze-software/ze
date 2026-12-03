@@ -20,6 +20,36 @@ type cssRule struct {
 	body      string
 }
 
+// VALIDATES: each comparison opens with the AI disclosure and a GitHub link
+// for reporting inaccuracies, including the canonical BGP comparison.
+func TestComparisonPagesExplainAIGeneratedClaims(t *testing.T) {
+	root, err := lepath.Root()
+	if err != nil {
+		t.Fatalf("resolve repository root: %v", err)
+	}
+	sources := []string{"docs/comparison.md"}
+	for _, page := range comparePages {
+		sources = append(sources, page.Source)
+	}
+	for _, source := range sources {
+		content, err := os.ReadFile(filepath.Join(root, source))
+		if err != nil {
+			t.Fatalf("read %s: %v", source, err)
+		}
+		paragraphs := strings.SplitN(string(content), "\n\n", 4)
+		if len(paragraphs) < 3 || !strings.HasPrefix(paragraphs[2], "> ") {
+			t.Errorf("%s has no comparison notice after its introduction", source)
+			continue
+		}
+		for _, want := range []string{"AI-generated comparison", "apologise for any inaccuracies", "misrepresentations",
+			"will correct confirmed mistakes", "https://github.com/ze-software/ze/issues"} {
+			if !strings.Contains(paragraphs[2], want) {
+				t.Errorf("%s comparison notice lacks %q", source, want)
+			}
+		}
+	}
+}
+
 var (
 	cssCommentPattern   = regexp.MustCompile(`(?s)/\*.*?\*/`)
 	cssClassPattern     = regexp.MustCompile(`\.([A-Za-z_][A-Za-z0-9_-]*)`)
