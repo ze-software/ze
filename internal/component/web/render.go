@@ -74,7 +74,6 @@ type FleetPeer struct {
 // LoginData holds the data passed to the login template.
 type LoginData struct {
 	Error    string
-	Overlay  bool
 	ReturnTo string // URL to redirect to after successful login
 	// Locale is the UI locale for translated strings ("en", "fr", ...). Empty
 	// renders English (Translate falls back to the English base).

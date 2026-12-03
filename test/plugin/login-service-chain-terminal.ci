@@ -1,8 +1,9 @@
 # Question: when a remote TACACS+ backend is configured and unreachable, and a
 # local account whose login-service set excludes web presents its correct
 # password to the web login form, does the login stay terminally refused (HTTP
-# 401, no cookie, logged once) without the web fallback admitting the account,
-# while the same account succeeds on SSH and a web-allowed account succeeds on web?
+# 303 to /login with failed=1, no cookie, logged once) without the web fallback
+# admitting the account, while the same account succeeds on SSH and a web-allowed
+# account succeeds on web?
 # Why a unit test cannot decide it: only a live daemon with both an unreachable
 # remote backend and the hub's web fallback proves liveAAABundleAuthenticator
 # treats CheckLoginService's ErrAuthRejected as terminal for non-recovery accounts.

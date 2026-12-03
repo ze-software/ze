@@ -241,8 +241,7 @@ func (f *webEditorRecoveryFixture) serve(t *testing.T, manager *zeweb.EditorMana
 		zeweb.HandleGraphicalAction(manager, f.schema, renderer, nil, nil, nil)))
 	auth := &authz.LocalAuthenticator{Users: f.users}
 	sessions := zeweb.NewSessionStore(func() ([]authz.UserConfig, error) { return f.users, nil })
-	refuse := func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "login required", http.StatusUnauthorized) }
-	handler := zeweb.AuthMiddlewareWithAudit(sessions, auth, refuse, mux, nil)
+	handler := zeweb.AuthMiddlewareWithAudit(sessions, auth, mux, nil)
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Origin", "https://ze.test")
 	request.SetBasicAuth("alice", "synthetic")

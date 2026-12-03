@@ -193,12 +193,6 @@ var webTemplGoldenSpec = golden.Spec{
 			{Name: "page-error", Data: pageLogin(LoginData{
 				Error: "invalid credentials", ReturnTo: "/show/bgp/", Locale: "fr",
 			})},
-			{Name: "overlay", Data: pageLogin(LoginData{
-				Overlay: true, Error: "session expired", ReturnTo: "/show/", Locale: "en",
-			})},
-		}},
-		{Name: "loginOverlay", Fixture: "page/login_overlay", Variants: []golden.Variant{
-			{Data: loginOverlay(LoginData{Overlay: true, Error: "session expired", Locale: "en"})},
 		}},
 		{Name: "loginFullPage", Fixture: "page/login_full_page", Variants: []golden.Variant{
 			{Data: loginFullPage(LoginData{Locale: "fr"})},

@@ -48,8 +48,22 @@ function initCQMChart(elemId, login) {
   }
 
   fetch("/l2tp/" + encodeURIComponent(login) + "/samples")
-    .then(function(r) { return r.json(); })
+    .then(function(r) {
+      if (r.redirected && r.url) {
+        try {
+          if (new URL(r.url, window.location.origin).pathname === "/login") {
+            window.location.assign("/login?return_to=" + encodeURIComponent(window.location.pathname + window.location.search));
+            return null;
+          }
+        } catch (ex) {
+          // ignore invalid URL
+        }
+      }
+      if (!r.ok) throw new Error("request failed");
+      return r.json();
+    })
     .then(function(data) {
+      if (!data) return;
       if (data.timestamps && data.timestamps.length > 0) {
         render(data);
       } else {

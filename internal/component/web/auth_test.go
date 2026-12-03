@@ -41,11 +41,6 @@ func okHandler() http.Handler {
 	})
 }
 
-// noopRenderer is a login renderer that writes nothing (used where the rendered content is not under test).
-func noopRenderer(w http.ResponseWriter, _ *http.Request) {
-	w.Write([]byte("login page")) //nolint:errcheck // test helper
-}
-
 type recordingAuthenticator struct {
 	request authz.AuthRequest
 	result  authz.AuthResult
@@ -58,8 +53,9 @@ func (r *recordingAuthenticator) Authenticate(request authz.AuthRequest) (authz.
 }
 
 // TestSessionCookieValidation verifies that authMiddleware passes requests with
-// a valid session cookie and rejects requests with an invalid or missing cookie.
-// VALIDATES: AC-2 (missing session returns login page), AC-3 (valid session passes)
+// a valid session cookie and redirects requests with an invalid or missing
+// cookie to /login with no WWW-Authenticate header.
+// VALIDATES: AC-2, AC-3, AC-23 (missing/invalid session redirects to /login)
 // PREVENTS: unauthenticated access to protected routes.
 func TestSessionCookieValidation(t *testing.T) {
 	store := NewSessionStore(nil)
@@ -68,7 +64,7 @@ func TestSessionCookieValidation(t *testing.T) {
 	session, err := store.createSession("alice", authz.AuthResult{})
 	require.NoError(t, err)
 
-	handler := authMiddleware(store, &authz.LocalAuthenticator{Users: users}, noopRenderer, okHandler())
+	handler := authMiddleware(store, &authz.LocalAuthenticator{Users: users}, okHandler())
 
 	tests := []struct {
 		name       string
@@ -83,12 +79,12 @@ func TestSessionCookieValidation(t *testing.T) {
 		{
 			name:       "invalid session cookie",
 			cookie:     "bad-token-value",
-			wantStatus: http.StatusUnauthorized,
+			wantStatus: http.StatusSeeOther,
 		},
 		{
 			name:       "missing session cookie",
 			cookie:     "",
-			wantStatus: http.StatusUnauthorized,
+			wantStatus: http.StatusSeeOther,
 		},
 	}
 
@@ -104,11 +100,10 @@ func TestSessionCookieValidation(t *testing.T) {
 
 			assert.Equal(t, tt.wantStatus, rec.Code)
 
-			// Unauthenticated responses MUST NOT include WWW-Authenticate header
-			// (we show a login page, not a browser auth popup).
-			if tt.wantStatus == http.StatusUnauthorized {
+			if tt.wantStatus == http.StatusSeeOther {
+				assert.Equal(t, "/login?return_to=%2F", rec.Header().Get("Location"))
 				assert.Empty(t, rec.Header().Get("WWW-Authenticate"),
-					"401 response must not include WWW-Authenticate header")
+					"303 redirect must not include WWW-Authenticate header")
 			}
 		})
 	}
@@ -178,7 +173,7 @@ func TestSessionInvalidation(t *testing.T) {
 func TestBasicAuthForJSONAPI(t *testing.T) {
 	store := NewSessionStore(nil)
 	users := testUsers(t)
-	handler := authMiddleware(store, &authz.LocalAuthenticator{Users: users}, noopRenderer, okHandler())
+	handler := authMiddleware(store, &authz.LocalAuthenticator{Users: users}, okHandler())
 
 	tests := []struct {
 		name       string
@@ -217,6 +212,9 @@ func TestBasicAuthForJSONAPI(t *testing.T) {
 			handler.ServeHTTP(rec, req)
 
 			assert.Equal(t, tt.wantStatus, rec.Code)
+			if tt.wantStatus == http.StatusUnauthorized {
+				assert.Equal(t, webBasicChallenge, rec.Header().Get("WWW-Authenticate"))
+			}
 		})
 	}
 }
@@ -229,7 +227,7 @@ func TestAuthMiddlewarePassesRemoteAddrToAuthenticator(t *testing.T) {
 		result: authz.AuthResult{Authenticated: true, Source: "test"},
 	}
 
-	handler := authMiddleware(store, authenticator, noopRenderer, okHandler())
+	handler := authMiddleware(store, authenticator, okHandler())
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/status", http.NoBody)
 	req.RemoteAddr = "198.51.100.10:4444"
@@ -255,7 +253,7 @@ func TestWebBasicAuthNeverSetsLocal(t *testing.T) {
 	authenticator := &recordingAuthenticator{
 		result: authz.AuthResult{Authenticated: true, Source: "test"},
 	}
-	handler := authMiddleware(store, authenticator, noopRenderer, okHandler())
+	handler := authMiddleware(store, authenticator, okHandler())
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/status", http.NoBody)
 	req.RemoteAddr = "127.0.0.1:5555" // even from loopback, web must stay remote
@@ -280,7 +278,7 @@ func TestWebBasicAuthRejectsHashAsToken(t *testing.T) {
 	users := []authz.UserConfig{{Name: "alice", Hash: string(hash)}}
 
 	store := NewSessionStore(nil)
-	handler := authMiddleware(store, &authz.LocalAuthenticator{Users: users}, noopRenderer, okHandler())
+	handler := authMiddleware(store, &authz.LocalAuthenticator{Users: users}, okHandler())
 
 	basic := func(user, pass string) int {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/status", http.NoBody)
@@ -310,7 +308,7 @@ func TestSecurityHeaders(t *testing.T) {
 	session, err := store.createSession("alice", authz.AuthResult{})
 	require.NoError(t, err)
 
-	handler := authMiddleware(store, &authz.LocalAuthenticator{Users: users}, noopRenderer, okHandler())
+	handler := authMiddleware(store, &authz.LocalAuthenticator{Users: users}, okHandler())
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
 	req.AddCookie(&http.Cookie{Name: "ze-session", Value: session.Token})
@@ -339,8 +337,8 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 // TestLoginHandler verifies that the login endpoint creates sessions for valid
-// credentials and rejects invalid ones.
-// VALIDATES: AC-3 (session created on login), AC-4 (invalid credentials rejected)
+// credentials and redirects invalid ones back to /login with failed=1.
+// VALIDATES: AC-3 (session created on login), AC-4, AC-23 (invalid credentials redirected)
 // PREVENTS: unauthenticated session creation, missing Set-Cookie on login.
 func TestLoginHandler(t *testing.T) {
 	users := testUsers(t)
@@ -348,7 +346,7 @@ func TestLoginHandler(t *testing.T) {
 	// wires it: a session the local backend grants is checked against the local
 	// backend's own users on every later request.
 	store := NewSessionStore(func() ([]authz.UserConfig, error) { return users, nil })
-	handler := loginHandler(store, &authz.LocalAuthenticator{Users: users}, noopRenderer)
+	handler := loginHandler(store, &authz.LocalAuthenticator{Users: users})
 
 	t.Run("valid credentials set session cookie", func(t *testing.T) {
 		form := url.Values{
@@ -384,7 +382,7 @@ func TestLoginHandler(t *testing.T) {
 			"session token from cookie must be valid in store")
 	})
 
-	t.Run("invalid credentials return 401", func(t *testing.T) {
+	t.Run("invalid credentials redirect to login with failed=1", func(t *testing.T) {
 		form := url.Values{
 			"username": {"alice"},
 			"password": {"wrongpass"},
@@ -395,7 +393,8 @@ func TestLoginHandler(t *testing.T) {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 
-		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		assert.Equal(t, http.StatusSeeOther, rec.Code)
+		assert.Equal(t, "/login?return_to=%2F&failed=1", rec.Header().Get("Location"))
 
 		// No session cookie should be set on failure.
 		cookies := rec.Result().Cookies() //nolint:bodyclose // httptest recorder, no body to close
@@ -422,7 +421,7 @@ func TestLoginHandlerAuthFailureAuditRecord(t *testing.T) {
 	users := testUsers(t)
 	recorder, err := audit.NewMemory(100)
 	require.NoError(t, err)
-	handler := LoginHandlerWithAudit(store, &authz.LocalAuthenticator{Users: users}, noopRenderer, recorder)
+	handler := LoginHandlerWithAudit(store, &authz.LocalAuthenticator{Users: users}, recorder)
 	form := url.Values{"username": {"alice"}, "password": {"wrongpass"}}
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -431,7 +430,8 @@ func TestLoginHandlerAuthFailureAuditRecord(t *testing.T) {
 
 	handler.ServeHTTP(rec, req)
 
-	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	assert.Equal(t, http.StatusSeeOther, rec.Code)
+	assert.Equal(t, "/login?return_to=%2F&failed=1", rec.Header().Get("Location"))
 	entries := recorder.Query(audit.Filter{Action: audit.ActionAuthFail})
 	require.Len(t, entries, 1)
 	assert.Equal(t, "alice", entries[0].Actor)
@@ -477,7 +477,7 @@ func authenticatedHeaders(t *testing.T) http.Header {
 	session, err := store.createSession("alice", authz.AuthResult{})
 	require.NoError(t, err)
 
-	handler := authMiddleware(store, &authz.LocalAuthenticator{Users: testUsers(t)}, noopRenderer, okHandler())
+	handler := authMiddleware(store, &authz.LocalAuthenticator{Users: testUsers(t)}, okHandler())
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
 	req.AddCookie(&http.Cookie{Name: "ze-session", Value: session.Token})
@@ -547,7 +547,7 @@ func TestVersionHeaderPresentByDefault(t *testing.T) {
 func TestWebLoginsNameTheWebChannel(t *testing.T) {
 	t.Run("login form", func(t *testing.T) {
 		authenticator := &recordingAuthenticator{err: authz.ErrAuthRejected}
-		handler := loginHandler(NewSessionStore(nil), authenticator, noopRenderer)
+		handler := loginHandler(NewSessionStore(nil), authenticator)
 		form := url.Values{"username": {"alice"}, "password": {"testpass"}}
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/login", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -561,7 +561,7 @@ func TestWebLoginsNameTheWebChannel(t *testing.T) {
 		authenticator := &recordingAuthenticator{
 			result: authz.AuthResult{Authenticated: true, Source: "test"},
 		}
-		handler := authMiddleware(NewSessionStore(nil), authenticator, noopRenderer, okHandler())
+		handler := authMiddleware(NewSessionStore(nil), authenticator, okHandler())
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/status", http.NoBody)
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("Authorization", "Basic "+
@@ -576,11 +576,11 @@ func TestWebLoginsNameTheWebChannel(t *testing.T) {
 }
 
 // VALIDATES: AC-13 -- removing "web" from a login-service set on reload
-// immediately revokes existing web session cookies (HTTP 401) for both local
-// sessions (even when UserGeneration is unchanged) and remote sessions carrying
-// a LoginSet (without consulting the local user list), while a local recovery
-// session stays valid and a remote session spoofing ReservedRecoveryProfile is
-// refused.
+// immediately revokes existing web session cookies (redirecting to /login) for
+// both local sessions (even when UserGeneration is unchanged) and remote
+// sessions carrying a LoginSet (without consulting the local user list), while
+// a local recovery session stays valid and a remote session spoofing
+// ReservedRecoveryProfile is refused.
 // PREVENTS: open web cookies surviving a login-service set edit, or remote web
 // sessions being checked against the local user list.
 func TestValidateTokenRefusesWithdrawnWebService(t *testing.T) {
@@ -612,7 +612,7 @@ func TestValidateTokenRefusesWithdrawnWebService(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		handler := authMiddleware(store, &recordingAuthenticator{err: authz.ErrAuthRejected}, noopRenderer, okHandler())
+		handler := authMiddleware(store, &recordingAuthenticator{err: authz.ErrAuthRejected}, okHandler())
 		assert.Equal(t, http.StatusOK, serveWithCookie(handler, session.Token),
 			"cookie must be accepted while the login-service set includes web")
 
@@ -621,8 +621,8 @@ func TestValidateTokenRefusesWithdrawnWebService(t *testing.T) {
 			setName: {"ssh"},
 		})
 
-		assert.Equal(t, http.StatusUnauthorized, serveWithCookie(handler, session.Token),
-			"AC-13: cookie must receive HTTP 401 once web is removed from the login-service set")
+		assert.Equal(t, http.StatusSeeOther, serveWithCookie(handler, session.Token),
+			"AC-13: cookie must redirect to /login once web is removed from the login-service set")
 		assert.Nil(t, store.validateToken(session.Token),
 			"revoked session must be deleted from the session store")
 	})
@@ -645,7 +645,7 @@ func TestValidateTokenRefusesWithdrawnWebService(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		handler := authMiddleware(store, &recordingAuthenticator{err: authz.ErrAuthRejected}, noopRenderer, okHandler())
+		handler := authMiddleware(store, &recordingAuthenticator{err: authz.ErrAuthRejected}, okHandler())
 		assert.Equal(t, http.StatusOK, serveWithCookie(handler, session.Token),
 			"remote cookie must be accepted while its login-service set includes web")
 		assert.Equal(t, 0, localReads, "remote session validation must never read the local user list")
@@ -654,8 +654,8 @@ func TestValidateTokenRefusesWithdrawnWebService(t *testing.T) {
 			setName: {"ssh"},
 		})
 
-		assert.Equal(t, http.StatusUnauthorized, serveWithCookie(handler, session.Token),
-			"AC-13: remote cookie must receive HTTP 401 once web is removed from its login-service set")
+		assert.Equal(t, http.StatusSeeOther, serveWithCookie(handler, session.Token),
+			"AC-13: remote cookie must redirect to /login once web is removed from its login-service set")
 		assert.Equal(t, 0, localReads, "remote session revocation must never read the local user list")
 		assert.Nil(t, store.validateToken(session.Token),
 			"revoked remote session must be deleted from the session store")
@@ -693,10 +693,10 @@ func TestValidateTokenRefusesWithdrawnWebService(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		handler := authMiddleware(store, &recordingAuthenticator{err: authz.ErrAuthRejected}, noopRenderer, okHandler())
+		handler := authMiddleware(store, &recordingAuthenticator{err: authz.ErrAuthRejected}, okHandler())
 		assert.Equal(t, http.StatusOK, serveWithCookie(handler, recoverySession.Token),
 			"OD-2: local recovery session must remain valid even when login sets exclude web")
-		assert.Equal(t, http.StatusUnauthorized, serveWithCookie(handler, remoteSpoof.Token),
+		assert.Equal(t, http.StatusSeeOther, serveWithCookie(handler, remoteSpoof.Token),
 			"remote session carrying ReservedRecoveryProfile must not bypass the login-service check")
 	})
 }
@@ -710,4 +710,106 @@ func TestRegisteredNamesMatchWireValues(t *testing.T) {
 	assert.Equal(t, authServiceWeb, loginServiceWeb)
 	assert.True(t, loginservice.Registered(loginServiceWeb), "web must be registered in loginservice at init")
 	assert.True(t, slices.Contains(loginservice.Names(), "web"), "loginservice.Names must include web")
+}
+
+// TestWebLoginPageNeedsNoSessionAndChecksReturnTo verifies GET /login behavior
+// (AC-26) and HTMX HX-Current-URL return_to handling in AuthMiddlewareWithAudit.
+func TestWebLoginPageNeedsNoSessionAndChecksReturnTo(t *testing.T) {
+	renderer, err := NewRenderer()
+	require.NoError(t, err)
+	users := testUsers(t)
+	localUsers := func() ([]authz.UserConfig, error) { return users, nil }
+	store := NewSessionStore(localUsers)
+	session, err := store.createSession("alice", authz.AuthResult{Authenticated: true, Source: aaa.SourceLocal})
+	require.NoError(t, err)
+
+	loginPage := serverHandler(LoginPageHandler(renderer))
+
+	t.Run("GET /login answers 200 with no redirect or cookie, with or without valid session", func(t *testing.T) {
+		for _, withCookie := range []bool{false, true} {
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/login?return_to=%2Fshow%2Fbgp%2F", http.NoBody)
+			if withCookie {
+				req.AddCookie(&http.Cookie{Name: webSessionCookieName, Value: session.Token})
+			}
+			rec := httptest.NewRecorder()
+			loginPage.ServeHTTP(rec, req)
+
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Empty(t, rec.Header().Get("Location"))
+			assert.Empty(t, rec.Header().Get("Set-Cookie"))
+			assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+			assert.Contains(t, rec.Body.String(), `action="/login"`)
+			assert.Contains(t, rec.Body.String(), `name="return_to" value="/show/bgp/"`)
+			assert.NotContains(t, rec.Body.String(), `class="login-error"`)
+		}
+	})
+
+	t.Run("GET /login checks return_to query parameter", func(t *testing.T) {
+		cases := []struct {
+			name   string
+			raw    string
+			wantTo string
+		}{
+			{"same-origin path kept", "/show/bgp/?tab=1", "/show/bgp/?tab=1"},
+			{"absolute url becomes root", "https://evil.example/show/", "/"},
+			{"scheme-relative becomes root", "//evil.example/show/", "/"},
+			{"backslash form becomes root", `/\evil.example/show/`, "/"},
+			{"empty becomes root", "", "/"},
+			{"login path becomes root", "/login", "/"},
+			{"login with query becomes root", "/login?failed=1", "/"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				target := "/login"
+				if tc.raw != "" {
+					target = "/login?return_to=" + url.QueryEscape(tc.raw)
+				}
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)
+				rec := httptest.NewRecorder()
+				loginPage.ServeHTTP(rec, req)
+
+				assert.Equal(t, http.StatusOK, rec.Code)
+				assert.Contains(t, rec.Body.String(), `name="return_to" value="`+tc.wantTo+`"`)
+			})
+		}
+	})
+
+	t.Run("GET /login?failed=1 renders the fixed refusal notice", func(t *testing.T) {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/login?return_to=%2Fshow%2F&failed=1", http.NoBody)
+		rec := httptest.NewRecorder()
+		loginPage.ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `<div class="login-error">Invalid username or password.</div>`)
+	})
+
+	t.Run("htmx middleware reads return_to from HX-Current-URL", func(t *testing.T) {
+		mw := AuthMiddlewareWithAudit(store, &authz.LocalAuthenticator{Users: users}, okHandler(), nil)
+		cases := []struct {
+			name       string
+			currentURL string
+			wantHeader string
+		}{
+			{"page url path and query kept", "https://router.example/show/bgp/?view=table#top", "/login?return_to=%2Fshow%2Fbgp%2F%3Fview%3Dtable"},
+			{"other host keeps only path", "https://other.example/show/system/", "/login?return_to=%2Fshow%2Fsystem%2F"},
+			{"absent header gives root", "", "/login?return_to=%2F"},
+			{"host with no path gives root", "https://router.example", "/login?return_to=%2F"},
+			{"scheme-relative gives root", "//evil.example/show/", "/login?return_to=%2F"},
+			{"login page gives root", "https://router.example/login?failed=1", "/login?return_to=%2F"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/fragment/detail?path=bgp", http.NoBody)
+				req.Header.Set("HX-Request", htmxRequestTrue)
+				if tc.currentURL != "" {
+					req.Header.Set("HX-Current-URL", tc.currentURL)
+				}
+				rec := httptest.NewRecorder()
+				mw.ServeHTTP(rec, req)
+
+				assert.Equal(t, http.StatusOK, rec.Code)
+				assert.Equal(t, tc.wantHeader, rec.Header().Get("HX-Redirect"))
+			})
+		}
+	})
 }

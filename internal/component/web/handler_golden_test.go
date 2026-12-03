@@ -162,7 +162,9 @@ var (
 // below reaches. webNavCases adds one case per workbench navigation entry, so a
 // page added to sections() is captured without an edit here.
 var webHandlerGoldenCases = []webHandlerCase{
-	// Sign-in. Both answers are pages an operator sees.
+	// Sign-in.
+	{Name: "get-login", Method: http.MethodGet, Target: "/login?return_to=%2Fshow%2F", Anonymous: true},
+	{Name: "get-login-failed", Method: http.MethodGet, Target: "/login?return_to=%2Fshow%2F&failed=1", Anonymous: true},
 	{Name: "post-login-ok", Method: http.MethodPost, Target: "/login",
 		Form:     "username=" + webGoldenUser + "&password=" + webGoldenPassword,
 		Rewrites: []golden.Rewrite{webSessionCookieRewrite}},
@@ -195,8 +197,8 @@ var webHandlerGoldenCases = []webHandlerCase{
 		}},
 	{Name: "get-backups-anonymous", Method: http.MethodGet, Target: "/backups/", Anonymous: true,
 		CheckResponse: func(t *testing.T, response *httptest.ResponseRecorder) {
-			require.Equal(t, http.StatusUnauthorized, response.Code, response.Body.String())
-			require.Contains(t, response.Body.String(), `action="/login"`)
+			require.Equal(t, http.StatusSeeOther, response.Code, response.Body.String())
+			require.Equal(t, "/login?return_to=%2Fbackups%2F", response.Header().Get("Location"))
 		}},
 	{Name: "get-backups-read-only", Method: http.MethodGet, Target: "/backups/", ReadOnly: true,
 		CheckResponse: func(t *testing.T, response *httptest.ResponseRecorder) {
@@ -653,13 +655,6 @@ func newWebGoldenEnv(t *testing.T, readOnly bool, policies ...aaaAuthorizer) *we
 	sessionStore := NewSessionStore(localUsers)
 	authenticator := &authz.LocalAuthenticator{UsersFunc: localUsers}
 
-	loginRenderer := func(w http.ResponseWriter, r *http.Request) {
-		data := LoginData{ReturnTo: r.URL.RequestURI(), Locale: LocaleFromRequest(r)}
-		if err := renderer.RenderLogin(w, data); err != nil {
-			http.Error(w, "render error", http.StatusInternalServerError)
-		}
-	}
-
 	var authorizer aaaAuthorizer
 	if len(policies) > 0 {
 		authorizer = policies[0]
@@ -669,7 +664,7 @@ func newWebGoldenEnv(t *testing.T, readOnly bool, policies ...aaaAuthorizer) *we
 	}
 
 	authWrap := func(h http.Handler) http.Handler {
-		return AuthMiddlewareWithAudit(sessionStore, authenticator, loginRenderer, h, nil)
+		return AuthMiddlewareWithAudit(sessionStore, authenticator, h, nil)
 	}
 	mutationWrap := func(h http.Handler) http.Handler { return authWrap(RequireSameOrigin(h)) }
 	editWrap := func(h http.Handler) http.Handler { return authWrap(RequireEditAuthz(authorizer, h)) }
@@ -696,7 +691,8 @@ func newWebGoldenEnv(t *testing.T, readOnly bool, policies ...aaaAuthorizer) *we
 	})
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /login", LoginHandlerWithAudit(sessionStore, authenticator, loginRenderer, nil))
+	mux.HandleFunc("GET /login", LoginPageHandler(renderer))
+	mux.HandleFunc("POST /login", LoginHandlerWithAudit(sessionStore, authenticator, nil))
 	mux.Handle("/assets/", http.StripPrefix("/assets/", renderer.AssetHandler()))
 	mux.Handle("GET /favicon.ico", renderer.FaviconHandler())
 	mux.Handle("/events", authWrap(broker))

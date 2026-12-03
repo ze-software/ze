@@ -113,6 +113,8 @@ func TestWebServerUsesTheCallersCredentialsWhenZefsIsUnreadable(t *testing.T) {
 	require.NoError(t, resp.Body.Close())
 	assert.NotEqual(t, http.StatusUnauthorized, resp.StatusCode,
 		"the session the caller's credentials granted must survive its own next request")
+	assert.NotEqual(t, http.StatusSeeOther, resp.StatusCode,
+		"the session the caller's credentials granted must not redirect back to /login")
 }
 
 // VALIDATES: the boot read of the zefs break-glass accounts reports its failure

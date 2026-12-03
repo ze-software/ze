@@ -50,8 +50,7 @@ func TestWebLoginAdmitsPowerAndConfigUsers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("audit: %v", err)
 	}
-	noopRenderer := func(http.ResponseWriter, *http.Request) {}
-	handler := zeweb.LoginHandlerWithAudit(store, &authz.LocalAuthenticator{Users: users}, noopRenderer, recorder)
+	handler := zeweb.LoginHandlerWithAudit(store, &authz.LocalAuthenticator{Users: users}, recorder)
 
 	// login posts credentials to the real handler and returns the HTTP status
 	// plus the issued ze-session token (empty when no session was created). The
@@ -84,16 +83,16 @@ func TestWebLoginAdmitsPowerAndConfigUsers(t *testing.T) {
 	})
 	t.Run("wrong password rejected", func(t *testing.T) {
 		status, tok := login("operator", "nope")
-		if status != http.StatusUnauthorized {
-			t.Errorf("wrong password: status %d, want 401", status)
+		if status != http.StatusSeeOther {
+			t.Errorf("wrong password: status %d, want 303", status)
 		}
 		if tok != "" {
 			t.Error("wrong password produced a session")
 		}
 	})
 	t.Run("unknown user rejected", func(t *testing.T) {
-		if status, _ := login("ghost", "x"); status != http.StatusUnauthorized {
-			t.Errorf("unknown user: status %d, want 401", status)
+		if status, tok := login("ghost", "x"); status != http.StatusSeeOther || tok != "" {
+			t.Errorf("unknown user: status %d tok=%q, want 303 and no cookie", status, tok)
 		}
 	})
 }

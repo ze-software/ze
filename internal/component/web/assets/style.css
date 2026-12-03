@@ -2153,17 +2153,6 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
   background: var(--bg-primary);
 }
 
-.login-overlay {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.6);
-  z-index: 1000;
-  backdrop-filter: blur(2px);
-}
-
 .login-card {
   position: relative;
   background: var(--bg-secondary);
@@ -2180,19 +2169,6 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
   text-align: center;
   color: var(--text-primary);
 }
-
-.login-close {
-  position: absolute;
-  top: 0.5rem;
-  right: 0.75rem;
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 1.5rem;
-  cursor: pointer;
-}
-
-.login-close:hover { color: var(--text-primary); }
 
 .login-error {
   background: var(--error-subtle);

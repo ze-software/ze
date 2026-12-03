@@ -226,7 +226,7 @@ func newBackupBrowser(t *testing.T, live *EditorManager) *downloadBrowser {
 	mux := http.NewServeMux()
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", renderer.AssetHandler()))
 	mux.Handle(route.Pattern, handler)
-	server := httptest.NewServer(authMiddleware(sessions, &recordingAuthenticator{}, noopRenderer, mux))
+	server := httptest.NewServer(authMiddleware(sessions, &recordingAuthenticator{}, mux))
 	t.Cleanup(server.Close)
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	browser := &downloadBrowser{t: t, ctx: ctx,

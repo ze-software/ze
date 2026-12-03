@@ -22,8 +22,9 @@ import (
 
 // versionHeaderBcryptAdmin is a cost-4 bcrypt hash of "testpass". The web
 // server needs a user in the configuration, and this scenario never
-// authenticates: it reads the headers of the 401 the authentication middleware
-// writes, which is the same addSecurityHeaders call an authenticated page gets.
+// authenticates: it follows the 303 redirect to GET /login and reads the
+// headers that addSecurityHeaders writes there, which is the same call an
+// authenticated page gets.
 const versionHeaderBcryptAdmin = "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
 
 // versionHeaderReport writes one progress line to standard error, where the

@@ -342,7 +342,7 @@ func webMonitorPipeHTTP(t *testing.T, bind zeweb.CLIViewBinding, policy plugin.A
 	mux.Handle("POST /cli/stream", views.Handler(nil, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("monitor reached finite command handler") }), serverStreamDispatcher(server)))
 	mux.HandleFunc("POST /cli/view/action", views.Action)
 	store := zeweb.NewSessionStore(func() ([]authz.UserConfig, error) { return nil, nil })
-	handler := zeweb.AuthMiddlewareWithAudit(store, completionAuthenticator{policy}, func(http.ResponseWriter, *http.Request) {}, zeweb.RequireSameOrigin(mux), nil)
+	handler := zeweb.AuthMiddlewareWithAudit(store, completionAuthenticator{policy}, zeweb.RequireSameOrigin(mux), nil)
 	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()

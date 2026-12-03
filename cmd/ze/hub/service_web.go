@@ -495,12 +495,6 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	// caller built it for. Three readers of one producer: a session, a password
 	// and the chain must never disagree about who exists.
 	sessionStore := zeweb.NewSessionStore(localUsersLive)
-	loginRenderer := func(w http.ResponseWriter, r *http.Request) {
-		data := zeweb.LoginData{ReturnTo: r.URL.RequestURI(), Locale: zeweb.LocaleFromRequest(r)}
-		if renderErr := renderer.RenderLogin(w, data); renderErr != nil {
-			http.Error(w, "render error", http.StatusInternalServerError)
-		}
-	}
 
 	// SSE broker for live config change notifications and log streaming.
 	broker = zeweb.NewEventBroker(0)
@@ -620,7 +614,7 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 		authWrap = zeweb.InsecureMiddleware
 	} else {
 		authWrap = func(h http.Handler) http.Handler {
-			return zeweb.AuthMiddlewareWithAudit(sessionStore, webAuth, loginRenderer, h, recorder)
+			return zeweb.AuthMiddlewareWithAudit(sessionStore, webAuth, h, recorder)
 		}
 	}
 	mutationWrap := func(h http.Handler) http.Handler {
@@ -639,7 +633,7 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 		return authWrap(zeweb.RequireEditAuthz(authorizer, zeweb.RequireSameOrigin(h)))
 	}
 
-	loginHandler := zeweb.LoginHandlerWithAudit(sessionStore, webAuth, loginRenderer, recorder)
+	loginHandler := zeweb.LoginHandlerWithAudit(sessionStore, webAuth, recorder)
 	assetHandler := http.StripPrefix("/assets/", renderer.AssetHandler())
 
 	// The admin console's tree: the YANG operational command tree with the live
@@ -649,6 +643,7 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 	adminViewHandler := zeweb.HandleAdminView(renderer, adminTrees)
 	adminExecHandler := zeweb.HandleAdminExecute(renderer, dispatch, adminTrees)
 
+	srv.HandleFunc("GET /login", zeweb.LoginPageHandler(renderer))
 	srv.HandleFunc("POST /login", loginHandler)
 	srv.Handle("/assets/", assetHandler)
 	// Serve /favicon.ico from assets so the browser's automatic request does not

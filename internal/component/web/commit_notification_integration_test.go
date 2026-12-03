@@ -167,7 +167,7 @@ func newCommitNotificationBrowser(t *testing.T, graphicalHandler bool) (*downloa
 			writeCLINotification(w, renderer, answer.message, "info")
 		})
 	}
-	server := httptest.NewServer(authMiddleware(sessions, &recordingAuthenticator{}, noopRenderer, mux))
+	server := httptest.NewServer(authMiddleware(sessions, &recordingAuthenticator{}, mux))
 	t.Cleanup(func() { release(); broker.Close(); server.Close() })
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	browser := &downloadBrowser{t: t, ctx: ctx, session: fmt.Sprintf("ze-commit-%d-%x", os.Getpid(), downloadBrowserSequence.Add(1))}

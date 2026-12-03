@@ -116,7 +116,7 @@ func revocationUsers(t *testing.T) []authz.UserConfig {
 
 // loginForCookie drives the real login handler and returns the ze-session
 // cookie value it issued. It fails the test when no session was created, so a
-// later 401 can only mean the cookie was refused rather than never issued.
+// later redirect to /login can only mean the cookie was refused rather than never issued.
 func loginForCookie(t *testing.T, handler http.HandlerFunc, username, password string) string {
 	t.Helper()
 
@@ -163,8 +163,8 @@ func TestSessionCookieFollowsTheRunningConfig(t *testing.T) {
 	authenticator := &authz.LocalAuthenticator{UsersFunc: live.read}
 	store := NewSessionStore(live.read)
 
-	login := loginHandler(store, authenticator, noopRenderer)
-	protected := authMiddleware(store, authenticator, noopRenderer, okHandler())
+	login := loginHandler(store, authenticator)
+	protected := authMiddleware(store, authenticator, okHandler())
 
 	aliceToken := loginForCookie(t, login, "alice", "testpass")
 	bobToken := loginForCookie(t, login, "bob", "testpass")
@@ -177,8 +177,8 @@ func TestSessionCookieFollowsTheRunningConfig(t *testing.T) {
 	// The reload: alice is removed, bob is kept.
 	live.set(revocationUsers(t)[1])
 
-	assert.Equal(t, http.StatusUnauthorized, getWithCookie(t, protected, aliceToken),
-		"a cookie whose user the running config no longer declares must be refused")
+	assert.Equal(t, http.StatusSeeOther, getWithCookie(t, protected, aliceToken),
+		"a cookie whose user the running config no longer declares must be redirected to /login")
 	assert.Equal(t, http.StatusOK, getWithCookie(t, protected, bobToken),
 		"a user the reload keeps must not be logged out")
 
@@ -258,12 +258,12 @@ func TestSessionAnchoredWhenAReloadLandsDuringLogin(t *testing.T) {
 	// been checked and before her session exists.
 	racing := reloadDuringLogin{inner: local, live: live, after: revocationUsers(t)[1:]}
 
-	login := loginHandler(store, racing, noopRenderer)
-	protected := authMiddleware(store, local, noopRenderer, okHandler())
+	login := loginHandler(store, racing)
+	protected := authMiddleware(store, local, okHandler())
 
 	token := loginForCookie(t, login, "alice", "testpass")
 
-	assert.Equal(t, http.StatusUnauthorized, getWithCookie(t, protected, token),
+	assert.Equal(t, http.StatusSeeOther, getWithCookie(t, protected, token),
 		"a session the local backend granted must stay revocable when the removal lands during login")
 	assert.Nil(t, store.validateToken(token),
 		"the session must be invalidated, not merely denied once")
@@ -286,8 +286,8 @@ func TestSessionOfRemoteBackendUserSurvivesWhenTheLocalListDeclaresThemToo(t *te
 		result: authz.AuthResult{Authenticated: true, Source: "tacacs"},
 	}
 
-	login := loginHandler(store, remote, noopRenderer)
-	protected := authMiddleware(store, remote, noopRenderer, okHandler())
+	login := loginHandler(store, remote)
+	protected := authMiddleware(store, remote, okHandler())
 
 	token := loginForCookie(t, login, "alice", "irrelevant")
 
@@ -403,8 +403,8 @@ func TestSessionCookieInvalidatedOnPasswordRotation(t *testing.T) {
 	authenticator := &authz.LocalAuthenticator{UsersFunc: live.read}
 	store := NewSessionStore(live.read)
 
-	login := loginHandler(store, authenticator, noopRenderer)
-	protected := authMiddleware(store, authenticator, noopRenderer, okHandler())
+	login := loginHandler(store, authenticator)
+	protected := authMiddleware(store, authenticator, okHandler())
 
 	oldToken := loginForCookie(t, login, "alice", "old-pass")
 	require.Equal(t, http.StatusOK, getWithCookie(t, protected, oldToken),
@@ -417,8 +417,8 @@ func TestSessionCookieInvalidatedOnPasswordRotation(t *testing.T) {
 
 	// Password rotation: hash changes and UserGeneration advances to 2.
 	live.set(authz.UserConfig{Name: "alice", Hash: string(newHash), UserGeneration: 2})
-	assert.Equal(t, http.StatusUnauthorized, getWithCookie(t, protected, oldToken),
-		"existing ze-session cookie must be rejected immediately after password rotation")
+	assert.Equal(t, http.StatusSeeOther, getWithCookie(t, protected, oldToken),
+		"existing ze-session cookie must be redirected to /login immediately after password rotation")
 	assert.Nil(t, store.validateToken(oldToken),
 		"the rotated-out session must be invalidated in the store")
 

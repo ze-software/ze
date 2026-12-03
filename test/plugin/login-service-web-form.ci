@@ -1,5 +1,5 @@
 # Question: does the web login form answer identically to a wrong password
-# (HTTP 401, login page body, no ze-session cookie, one web auth-fail audit
+# (HTTP 303 to /login with failed=1, no ze-session cookie, one web auth-fail audit
 # record, and ze_aaa_login_service_refused_total{service="web"} >= 1) when web
 # is excluded, while admitting an allowed account with a working ze-session
 # cookie and admitting the excluded account on SSH?

@@ -313,17 +313,23 @@ func lsFixtureWebForm(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("web form wrong-password request failed: %w", err)
 	}
-	if wrongResp.status != http.StatusUnauthorized {
-		return fmt.Errorf("wrong password returned HTTP %d, want 401", wrongResp.status)
+	if wrongResp.status != http.StatusSeeOther {
+		return fmt.Errorf("wrong password returned HTTP %d, want 303 to /login with failed=1", wrongResp.status)
+	}
+	if !strings.Contains(wrongResp.location, "failed=1") {
+		return fmt.Errorf("wrong password returned Location=%q, want failed=1", wrongResp.location)
 	}
 
-	// Excluded account with correct password must get identical 401 + body and no cookie.
+	// Excluded account with correct password must get identical 303 + Location + body and no cookie.
 	refusedResp, err := lsWebFormLogin(ctx, client, webPort, lsUserNoWeb, lsTestPassword)
 	if err != nil {
 		return fmt.Errorf("web form excluded-account request failed: %w", err)
 	}
 	if refusedResp.status != wrongResp.status {
-		return fmt.Errorf("excluded web form status %d != wrong-password status %d", refusedResp.status, wrongResp.status)
+		return fmt.Errorf("excluded web form status=%d != wrong-password status=%d", refusedResp.status, wrongResp.status)
+	}
+	if refusedResp.location != wrongResp.location {
+		return fmt.Errorf("excluded web form location=%q != wrong-password location=%q", refusedResp.location, wrongResp.location)
 	}
 	if refusedResp.cookie != "" {
 		return errors.New("excluded web form login issued a ze-session cookie")
@@ -528,13 +534,16 @@ func lsFixtureWebCookieReload(ctx context.Context, args []string) error {
 		return err
 	}
 
-	// webop's pre-reload cookie MUST now be refused HTTP 401 on the very next request.
+	// webop's pre-reload cookie MUST now be refused (303 redirect to /login) on the very next request.
 	afterWebop, err := lsWebCookieGet(ctx, client, webPort, webopLogin.cookie, lsWebProbePath)
 	if err != nil {
 		return fmt.Errorf("post-reload webop cookie request failed: %w", err)
 	}
-	if afterWebop.status != http.StatusUnauthorized {
-		return fmt.Errorf("post-reload webop cookie returned HTTP %d, want 401", afterWebop.status)
+	if afterWebop.status != http.StatusSeeOther {
+		return fmt.Errorf("post-reload webop cookie returned HTTP %d, want 303 to /login", afterWebop.status)
+	}
+	if !strings.HasPrefix(afterWebop.location, "/login?") {
+		return fmt.Errorf("post-reload webop cookie returned location=%q, want /login?...", afterWebop.location)
 	}
 	// webop still reaches SSH.
 	if _, err := lsExecSSHPassword(sshPort, lsUserWebOnly, lsTestPassword, lsCmdShowVersion); err != nil {

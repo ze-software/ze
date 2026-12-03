@@ -67,12 +67,13 @@ const (
 	lsPollAttempts    = 80
 )
 
-// lsWebResponse captures status, body, and issued ze-session cookie for one
-// HTTPS request to Ze's web interface.
+// lsWebResponse captures status, location, body, and issued ze-session cookie
+// for one HTTPS request to Ze's web interface.
 type lsWebResponse struct {
-	status int
-	body   string
-	cookie string
+	status   int
+	location string
+	body     string
+	cookie   string
 }
 
 // lsMCPResponse captures HTTP status, WWW-Authenticate header, and raw body
@@ -227,7 +228,7 @@ func lsWebFormLogin(ctx context.Context, client *http.Client, port, username, pa
 			break
 		}
 	}
-	return lsWebResponse{status: resp.StatusCode, body: string(rawBody), cookie: cookie}, nil
+	return lsWebResponse{status: resp.StatusCode, location: resp.Header.Get("Location"), body: string(rawBody), cookie: cookie}, nil
 }
 
 func lsWebBasicGet(ctx context.Context, client *http.Client, port, username, password, path string) (lsWebResponse, error) {
@@ -246,7 +247,7 @@ func lsWebBasicGet(ctx context.Context, client *http.Client, port, username, pas
 	if err != nil {
 		return lsWebResponse{}, err
 	}
-	return lsWebResponse{status: resp.StatusCode, body: string(rawBody)}, nil
+	return lsWebResponse{status: resp.StatusCode, location: resp.Header.Get("Location"), body: string(rawBody)}, nil
 }
 
 func lsWebCookieGet(ctx context.Context, client *http.Client, port, cookie, path string) (lsWebResponse, error) {
@@ -264,7 +265,7 @@ func lsWebCookieGet(ctx context.Context, client *http.Client, port, cookie, path
 	if err != nil {
 		return lsWebResponse{}, err
 	}
-	return lsWebResponse{status: resp.StatusCode, body: string(rawBody)}, nil
+	return lsWebResponse{status: resp.StatusCode, location: resp.Header.Get("Location"), body: string(rawBody)}, nil
 }
 
 func lsRESTURL(port, path string) string {

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/aaa"
+	"github.com/ze-software/ze/internal/component/aaa/httpsession"
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -346,12 +347,8 @@ func parentFromCurrentURL(r *http.Request) string {
 		return configEditPath
 	}
 
-	// Strip scheme+host if present (HX-Current-URL is a full URL).
-	if idx := strings.Index(current, "://"); idx >= 0 {
-		if slash := strings.Index(current[idx+3:], "/"); slash >= 0 {
-			current = current[idx+3+slash:]
-		}
-	}
+	// Strip scheme+host and fragment if present (HX-Current-URL is a full URL).
+	current = httpsession.PathFromCurrentURL(current)
 
 	// Strip trailing slash, then remove the last segment.
 	current = strings.TrimSuffix(current, "/")

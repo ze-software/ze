@@ -142,9 +142,18 @@ func responseBodyFinding(name string, got []byte, stream bool) string {
 		return tb.Str("case ").Str(name).Str(" captures no status line this check can read: ").Err(err).String()
 	}
 
-	// 204 and 304 are defined to carry no body, and a redirect carries the
-	// Location header rather than a page.
-	if status == 204 || status == 304 || (status >= 300 && status < 400) {
+	// 204 and 304 are defined to carry no body, and a redirect (3xx Location or
+	// HTMX HX-Redirect) instructs the client to navigate without a page body.
+	if status == 204 {
+		return ""
+	}
+	if status == 304 {
+		return ""
+	}
+	if status >= 300 && status < 400 {
+		return ""
+	}
+	if hasResponseHeader(head, "HX-Redirect") {
 		return ""
 	}
 
@@ -154,6 +163,25 @@ func responseBodyFinding(name string, got []byte, stream bool) string {
 
 	return tb.Str("case ").Str(name).Str(" answers ").Int(int64(status)).
 		Str(" with an empty body, so the capture would freeze a page nobody renders").String()
+}
+
+// hasResponseHeader reports whether head carries a non-empty header line for name
+// (matching header names case-insensitively, as net/http canonicalizes HX-Redirect
+// to Hx-Redirect).
+func hasResponseHeader(head, name string) bool {
+	for line := range strings.SplitSeq(head, "\n") {
+		rest, ok := strings.CutPrefix(line, "header: ")
+		if !ok {
+			continue
+		}
+
+		hdrName, value, hasColon := strings.Cut(rest, ":")
+		if hasColon && strings.EqualFold(hdrName, name) && strings.TrimSpace(value) != "" {
+			return true
+		}
+	}
+
+	return false
 }
 
 // responseStatus reads the status line Response wrote.

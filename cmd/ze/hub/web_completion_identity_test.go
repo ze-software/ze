@@ -102,7 +102,7 @@ func TestWebPluginCompletionUsesAuthenticatedCaller(t *testing.T) {
 	source := webCompletionSource(&command.Node{}, server.Dispatcher().Registry().VisibleCommandEntries, server.WithArgCompletion, serverDispatcher(server, "web"))
 	handler := zeweb.HandleCLICompleteWithSource(nil, source, serverOperationalCommand(server), nil, nil)
 	store := zeweb.NewSessionStore(func() ([]authz.UserConfig, error) { return nil, nil })
-	authenticated := zeweb.AuthMiddlewareWithAudit(store, completionAuthenticator{policy}, func(http.ResponseWriter, *http.Request) {}, handler, nil)
+	authenticated := zeweb.AuthMiddlewareWithAudit(store, completionAuthenticator{policy}, handler, nil)
 	request := func(ctx context.Context, username, input string, explain bool) *httptest.ResponseRecorder {
 		query := url.Values{"input": {input}, "mode": {"operational"}}
 		if explain {

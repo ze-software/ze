@@ -150,9 +150,24 @@ func TestWebFinderHandlerBehavior(t *testing.T) {
 				anonymous.Anonymous = true
 				rec := httptest.NewRecorder()
 				env.handler.ServeHTTP(rec, webGoldenRequest(t, env, anonymous))
-				require.Equal(t, http.StatusUnauthorized, rec.Code)
-				doc := parseFinderHTML(t, rec.Body.String())
-				assert.Empty(t, finderElements(doc, "id", "finder"), "unauthenticated requests must not disclose configuration")
+				if c.HTMX {
+					require.Equal(t, http.StatusOK, rec.Code)
+					assert.Equal(t, "/login?return_to=%2F", rec.Header().Get("HX-Redirect"))
+					assert.Empty(t, rec.Body.String(), "unauthenticated htmx requests must not disclose configuration")
+					return
+				}
+				require.Equal(t, http.StatusSeeOther, rec.Code)
+				loc := rec.Header().Get("Location")
+				require.True(t, strings.HasPrefix(loc, "/login?"), "expected redirect to /login, got %q", loc)
+				assert.NotContains(t, rec.Body.String(), `id="finder"`, "unauthenticated requests must not disclose configuration")
+
+				// Follow the 303 redirect to GET /login and verify the login form preserves return_to.
+				loginRec := httptest.NewRecorder()
+				loginReq := httptest.NewRequest(http.MethodGet, loc, http.NoBody)
+				env.handler.ServeHTTP(loginRec, loginReq)
+				require.Equal(t, http.StatusOK, loginRec.Code)
+				doc := parseFinderHTML(t, loginRec.Body.String())
+				assert.Empty(t, finderElements(doc, "id", "finder"), "login page must not disclose configuration")
 				form := finderElement(t, doc, "action", "/login")
 				assert.Equal(t, "post", strings.ToLower(finderAttr(form, "method")))
 				finderElement(t, form, "name", "username")

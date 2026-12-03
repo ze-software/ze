@@ -114,7 +114,7 @@ Each input type is one file. `fieldInputFor` (`field_input.go`) reads the `field
 /cli/mode                   Toggle CLI/GUI mode (POST)
 /admin/<yang-path>          Admin commands (GET browse, POST execute)
 /tools/related/run          workbench: execute a related operator tool (POST)
-/login                      Authentication (POST)
+/login                      Login form (GET, unauthenticated) and authentication (POST)
 /assets/                    Static files (CSS, JS)
 /                           Redirects to /show/
 ```
@@ -415,24 +415,36 @@ Reuses SSH user database (`[]ssh.UserConfig`). Two mechanisms:
 | Session cookie (`ze-session`) | Browser access | Yes (on login) |
 | HTTP Basic Auth | JSON API requests | No |
 
-<!-- source: internal/component/web/auth.go -- authMiddleware, parseBasicAuth -->
+Unauthenticated and refused requests follow RFC 7235 and browser-prompt rules (C-1 (a)):
+
+- **Refused or malformed `Authorization` header (Basic Auth)**: HTTP `401 Unauthorized` with `WWW-Authenticate: Basic realm="ze web"`.
+- **Browser navigation with no `Authorization` header and no valid `ze-session` cookie**: HTTP `303 See Other` with `Location: /login?return_to=<sanitized>`.
+- **HTMX partial request (`HX-Request: true`) with no credential or valid cookie**: HTTP `200 OK` with `HX-Redirect: /login?return_to=<sanitized>`, where `return_to` comes from the path and query of `HX-Current-URL` (never the fragment URL itself), falling back to `/`.
+- **`GET /login` (mounted outside `authWrap`)**: HTTP `200 OK` with the sign-in form, hidden sanitized `return_to` (absolute URLs, `//host`, `/\host`, empty values, and `/login` normalize to `/`), no `Location` or `Set-Cookie`, and one fixed notice when `failed=1`. Answers the same with or without a valid cookie.
+- **Refused `POST /login`**: HTTP `303 See Other` to `/login?return_to=<sanitized>&failed=1` (or `200 OK` with `HX-Redirect` for HTMX), no `ze-session` cookie, and the same `auth-fail` audit record.
+- **Per-handler `401` safety net**: `serverHandler` wraps the mux in `challenge401` so any handler that writes a bare `401` still emits `WWW-Authenticate: Basic realm="ze web"`.
+
+<!-- source: internal/component/web/auth.go -- authMiddleware, LoginPageHandler, loginHandler, challenge401 -->
+<!-- source: internal/component/aaa/httpsession/store.go -- ParseBasicAuth, Store.Validate -->
+<!-- source: internal/component/aaa/httpsession/return_to.go -- SanitizeReturnTo, PathFromCurrentURL -->
 
 Session tokens: 32 bytes from `crypto/rand`, hex-encoded. Cookie: `Secure`, `HttpOnly`, `SameSite=Strict`. One session per user, 24h TTL.
 
 A session also ends when the running configuration stops declaring its user or
 changes that user's own credentials. The session records both which backend
 authenticated it (`AuthResult.Source`) and the accepted generation of its own
-user's record (`AuthResult.UserGeneration`), and `validateToken` re-checks a
-session the LOCAL backend granted against the live local user list and that
-user's current `UserGeneration` on every request. The hub advances a user's
-generation only when that user's password hash, profiles or SSH keys change
-(`stampLocalIdentityGeneration`, `cmd/ze/hub/aaa_lifecycle.go`). An operator
-who is removed, or whose password or profiles a reload changes, loses an open
-browser tab at once, with no restart and no wait for the TTL. A reload that
-changes only other users (a new user, another user's password or SSH key) or
-nothing local at all keeps the session valid, so the admin whose commit adds a
-user is not logged out by it.
-<!-- source: internal/component/web/auth.go -- localUserSessionStatus, validateToken -->
+user's record (`AuthResult.UserGeneration`), and `validateToken` (delegating to
+`aaa/httpsession.Store.Validate`) re-checks a session the LOCAL backend granted
+against the live local user list and that user's current `UserGeneration` on
+every request. The hub advances a user's generation only when that user's
+password hash, profiles or SSH keys change (`stampLocalIdentityGeneration`,
+`cmd/ze/hub/aaa_lifecycle.go`). An operator who is removed, or whose password or
+profiles a reload changes, loses an open browser tab at once, with no restart
+and no wait for the TTL. A reload that changes only other users (a new user,
+another user's password or SSH key) or nothing local at all keeps the session
+valid, so the admin whose commit adds a user is not logged out by it.
+<!-- source: internal/component/web/auth.go -- SessionStore.validateToken -->
+<!-- source: internal/component/aaa/httpsession/store.go -- localUserSessionStatus, Store.Validate -->
 <!-- source: cmd/ze/hub/aaa_lifecycle.go -- stampLocalIdentityGeneration, localUserGenerationFor --> A session a remote backend
 granted (RADIUS, TACACS+) is not checked against the local list, because that
 list never granted it.
@@ -1122,7 +1134,7 @@ TLS handshake errors from browsers rejecting self-signed certs are suppressed in
 ## Security Headers
 
 ```
-Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'
+Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'
 X-Frame-Options: DENY
 X-Content-Type-Options: nosniff
 Strict-Transport-Security: max-age=63072000; includeSubDomains
@@ -1132,12 +1144,19 @@ X-Ze-Version: ze/26.04.05 (ac8f5391; go1.26; linux/amd64)
 
 No `unsafe-eval`. All scripts are external files. No inline `<script>` blocks.
 
+`setSecurityHeaders` applies CSP, `X-Frame-Options`, `X-Content-Type-Options`,
+and HSTS to every response. `addSecurityHeaders` adds `Cache-Control: no-store`
+and `X-Ze-Version` (unless hidden) to an authenticated response, to every
+account-wrapped response under `--insecure-web` (`InsecureMiddleware`), and to
+`/login`. Static assets under `/assets/` skip `addSecurityHeaders` so browsers
+can cache them.
+
 `X-Ze-Version` is the one header an operator can turn off. `environment {
 hide-version true; }` sets `ze.hide-version`, and both HTTP servers read it
 through `version.HTTPHeaderHidden` before they write the banner. Every other
 header above is unchanged by it, and Ze sends no `Server` header.
 
-<!-- source: internal/component/web/auth.go -- addSecurityHeaders -->
+<!-- source: internal/component/web/auth.go -- setSecurityHeaders, addSecurityHeaders, InsecureMiddleware -->
 <!-- source: internal/component/lg/server.go -- securityHeaders -->
 <!-- source: internal/core/version/version.go -- HTTPHeaderHidden -->
 

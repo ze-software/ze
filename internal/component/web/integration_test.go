@@ -53,12 +53,6 @@ func setupTestServer(t *testing.T) (baseURL string, client *http.Client, cleanup
 	renderer, err := NewRenderer()
 	require.NoError(t, err, "NewRenderer must succeed")
 
-	loginRenderer := func(w http.ResponseWriter, r *http.Request) {
-		if renderErr := renderer.RenderLogin(w, LoginData{}); renderErr != nil {
-			http.Error(w, "render error", http.StatusInternalServerError)
-		}
-	}
-
 	// Test content handler that responds based on content negotiation.
 	contentHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		parsed, parseErr := ParseURL(r)
@@ -96,10 +90,11 @@ func setupTestServer(t *testing.T) (baseURL string, client *http.Client, cleanup
 
 	// Register routes on the server's mux.
 	auth := &authz.LocalAuthenticator{Users: users}
-	loginHandler := loginHandler(store, auth, loginRenderer)
-	authMiddleware := authMiddleware(store, auth, loginRenderer, contentHandler)
+	loginHandler := loginHandler(store, auth)
+	authMiddleware := authMiddleware(store, auth, contentHandler)
 	assetHandler := http.StripPrefix("/assets/", renderer.AssetHandler())
 
+	srv.HandleFunc("GET /login", LoginPageHandler(renderer))
 	srv.HandleFunc("POST /login", loginHandler)
 	srv.Handle("/assets/", assetHandler)
 	srv.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -217,9 +212,11 @@ func TestIntegration_ServerStartsTLS(t *testing.T) {
 }
 
 // TestIntegration_UnauthenticatedReturnsLogin verifies that GET /show/ without
-// cookies returns 401 with login page HTML and no WWW-Authenticate header.
-// VALIDATES: AC-2 (unauthenticated returns login page).
-// PREVENTS: browser auth popup instead of login page.
+// cookies redirects (303) to /login?return_to=%2Fshow%2F with no
+// WWW-Authenticate header, and following Location returns 200 with the login
+// page HTML.
+// VALIDATES: AC-2, AC-23, AC-26 (unauthenticated browser redirected to /login).
+// PREVENTS: browser auth popup or redirect loop instead of login page.
 func TestIntegration_UnauthenticatedReturnsLogin(t *testing.T) {
 	baseURL, client, cleanup := setupTestServer(t)
 	defer cleanup()
@@ -227,17 +224,22 @@ func TestIntegration_UnauthenticatedReturnsLogin(t *testing.T) {
 	resp := doGet(t, client, baseURL+"/show/")
 	defer func() { require.NoError(t, resp.Body.Close()) }()
 
-	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode,
-		"unauthenticated GET /show/ must return 401")
-
-	// Must not include WWW-Authenticate (which triggers browser auth popup).
+	assert.Equal(t, http.StatusSeeOther, resp.StatusCode,
+		"unauthenticated GET /show/ must redirect with 303")
+	assert.Equal(t, "/login?return_to=%2Fshow%2F", resp.Header.Get("Location"))
 	assert.Empty(t, resp.Header.Get("WWW-Authenticate"),
-		"401 response must not include WWW-Authenticate header")
+		"303 redirect must not include WWW-Authenticate header")
 
-	// Response body must contain HTML (the login page).
-	body, err := io.ReadAll(resp.Body)
+	loginResp := doGet(t, client, baseURL+resp.Header.Get("Location"))
+	defer func() { require.NoError(t, loginResp.Body.Close()) }()
+
+	assert.Equal(t, http.StatusOK, loginResp.StatusCode,
+		"GET /login must answer 200 with the sign-in form")
+	assert.Empty(t, loginResp.Header.Get("Location"))
+
+	body, err := io.ReadAll(loginResp.Body)
 	require.NoError(t, err)
-	assert.Contains(t, string(body), "<", "response body must contain HTML markup")
+	assert.Contains(t, string(body), `action="/login"`, "response body must contain login form markup")
 }
 
 // TestIntegration_LoginFlow verifies the full login flow: POST /login with valid
@@ -276,8 +278,8 @@ func TestIntegration_LoginFlow(t *testing.T) {
 }
 
 // TestIntegration_InvalidLogin verifies that POST /login with bad credentials
-// returns 401.
-// VALIDATES: AC-4 (invalid credentials rejected).
+// redirects (303) back to /login with failed=1 and sets no session cookie.
+// VALIDATES: AC-4, AC-23 (invalid credentials redirected to login with notice).
 // PREVENTS: login accepting any credentials.
 func TestIntegration_InvalidLogin(t *testing.T) {
 	baseURL, client, cleanup := setupTestServer(t)
@@ -286,8 +288,9 @@ func TestIntegration_InvalidLogin(t *testing.T) {
 	resp := doLogin(t, client, baseURL, "testuser", "wrongpass")
 	defer func() { require.NoError(t, resp.Body.Close()) }()
 
-	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode,
-		"login with invalid credentials must return 401")
+	assert.Equal(t, http.StatusSeeOther, resp.StatusCode,
+		"login with invalid credentials must redirect with 303")
+	assert.Equal(t, "/login?return_to=%2F&failed=1", resp.Header.Get("Location"))
 
 	// No session cookie should be set.
 	for _, c := range resp.Cookies() {
@@ -450,7 +453,7 @@ func TestIntegration_PathTraversal(t *testing.T) {
 }
 
 // TestIntegration_SessionInvalidation verifies that logging in again invalidates
-// the previous session: the old cookie returns 401.
+// the previous session: the old cookie redirects (303) to /login.
 // VALIDATES: AC-10 (new login invalidates previous session).
 // PREVENTS: stale sessions remaining valid after re-login.
 func TestIntegration_SessionInvalidation(t *testing.T) {
@@ -516,8 +519,9 @@ func TestIntegration_SessionInvalidation(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { require.NoError(t, oldResp.Body.Close()) }()
 
-	assert.Equal(t, http.StatusUnauthorized, oldResp.StatusCode,
-		"old session cookie must return 401 after re-login")
+	assert.Equal(t, http.StatusSeeOther, oldResp.StatusCode,
+		"old session cookie must redirect to /login after re-login")
+	assert.Equal(t, "/login?return_to=%2Fshow%2F", oldResp.Header.Get("Location"))
 
 	// Verify the second session still works.
 	showResp := doGet(t, client2, baseURL+"/show/")

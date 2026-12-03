@@ -178,6 +178,7 @@ var webPortTemplates = map[string]string{
 	"component/workbench_table--empty.html":       portEmptyRowColspan,
 	"page/layout.html--cli.html":                  portErrorToggle,
 	"page/layout.html--finder.html":               portErrorToggle,
+	"page/login.html--overlay.html":               portDeadNoProducer,
 	"page/workbench.html--full.html":              portErrorToggle,
 	"page/workbench.html--readonly.html":          portErrorToggle,
 }
@@ -298,10 +299,13 @@ var webPortHandlers = map[string]string{
 	"nav-show.txt":                      portErrorToggle,
 	"post-login-ok.txt":                 portSecurityHeaders,
 
-	"post-cli-terminal.txt": portCLITerminalKnowsShowBgp,
-	"post-cli-mode.txt":     portCLIModeConfigRoots,
-	"get-admin-htmx.txt":    "fragment links encode schema paths as query values, and the mode switch labels Workbench experimental",
-	"post-cli.txt":          "the CLI bar renders shared-editor show output and preserves the operator's context instead of changing it to the displayed path",
+	"post-cli-terminal.txt":           portCLITerminalKnowsShowBgp,
+	"post-cli-mode.txt":               portCLIModeConfigRoots,
+	"get-admin-htmx.txt":              "fragment links encode schema paths as query values, and the mode switch labels Workbench experimental",
+	"post-cli.txt":                    "the CLI bar renders shared-editor show output and preserves the operator's context instead of changing it to the displayed path",
+	"get-fragment-anonymous-htmx.txt": "C-1 (a) / AC-23: unauthenticated htmx requests answer 200 with HX-Redirect to /login instead of 401",
+	"get-show-anonymous.txt":          "C-1 (a) / AC-23: unauthenticated browser requests redirect 303 to /login instead of 401",
+	"post-login-refused.txt":          "C-1 (a) / AC-23: refused form logins redirect 303 to /login?failed=1 instead of 401",
 }
 
 // TestWebTemplPortFidelity compares every captured unit against the bytes it

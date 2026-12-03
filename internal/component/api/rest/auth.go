@@ -16,6 +16,11 @@ import (
 	"github.com/ze-software/ze/internal/core/audit"
 )
 
+const (
+	// RFC 7235 Section 2.2: "For historical reasons, a sender MUST only generate the quoted-string syntax."
+	restBearerChallenge = `Bearer realm="ze api"`
+)
+
 type callerKeyType struct{}
 
 var callerKey = callerKeyType{}
@@ -47,12 +52,16 @@ func (s *RESTServer) withAuth(next http.HandlerFunc) http.HandlerFunc {
 			auth := r.Header.Get("Authorization")
 			if authentication.Authenticate == nil {
 				s.recordAuthFailure(r, attemptedBearerUser(auth))
+				// RFC 7235 Section 3.1: "The server generating a 401 response MUST send a WWW-Authenticate header field (Section 4.1) containing at least one challenge applicable to the target resource."
+				w.Header().Set("WWW-Authenticate", restBearerChallenge)
 				writeError(w, http.StatusUnauthorized, "unauthorized")
 				return
 			}
 			authenticated, ok := authentication.Authenticate(auth, loginServiceREST)
 			if !ok {
 				s.recordAuthFailure(r, attemptedBearerUser(auth))
+				// RFC 7235 Section 3.1: "The server generating a 401 response MUST send a WWW-Authenticate header field (Section 4.1) containing at least one challenge applicable to the target resource."
+				w.Header().Set("WWW-Authenticate", restBearerChallenge)
 				writeError(w, http.StatusUnauthorized, "unauthorized")
 				return
 			}

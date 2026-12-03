@@ -132,7 +132,7 @@ func TestProfilesInRequestContext(t *testing.T) {
 		gotAuthorizer = plugin.CallerAuthorizer(r.Context())
 		w.WriteHeader(http.StatusOK)
 	})
-	handler := authMiddleware(store, &authz.LocalAuthenticator{}, noopRenderer, next)
+	handler := authMiddleware(store, &authz.LocalAuthenticator{}, next)
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
 	req.AddCookie(&http.Cookie{Name: "ze-session", Value: session.Token})
 	rec := httptest.NewRecorder()

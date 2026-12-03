@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC7235-3.1-1",
+    "polarity": "positive",
+    "unit": "internal/component/api/rest/rfc7235_auth_test.go::TestRESTUnauthorizedCarriesBearerChallenge",
+    "unit-sha": "6b669b418e651035",
+    "claim-sha": "64f49c55834fce23",
+    "route": "revert",
+    "producer": "internal/component/api/rest/auth.go::RESTServer.withAuth",
+    "producer-sha": "19ea3bb5343005fd",
+    "break": "body of RESTServer.withAuth replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7235-3.1-1",
+    "polarity": "positive",
+    "unit": "internal/component/web/rfc7235_auth_test.go::TestWebRefusalsCarryAChallenge",
+    "unit-sha": "3a3495026fba062c",
+    "claim-sha": "1e49ed0509230a8a",
+    "route": "revert",
+    "producer": "internal/component/web/auth.go::AuthMiddlewareWithAudit",
+    "producer-sha": "dff51b7478778ebb",
+    "break": "body of AuthMiddlewareWithAudit replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

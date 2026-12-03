@@ -46,7 +46,7 @@ func TestWebTopRunCompletesLiveArguments(t *testing.T) {
 	completer, mgr, schema := newWebTopCompletionEditor(t)
 	handler := zeweb.HandleCLICompleteWithSource(completer, source, serverOperationalCommand(server), mgr, schema)
 	store := zeweb.NewSessionStore(func() ([]authz.UserConfig, error) { return nil, nil })
-	authenticated := zeweb.AuthMiddlewareWithAudit(store, completionAuthenticator{&completionPolicy{t: t}}, func(http.ResponseWriter, *http.Request) {}, handler, nil)
+	authenticated := zeweb.AuthMiddlewareWithAudit(store, completionAuthenticator{&completionPolicy{t: t}}, handler, nil)
 	for _, tc := range []struct {
 		input string
 		args  []string
@@ -88,7 +88,7 @@ func TestWebTopRunExplainsRawArguments(t *testing.T) {
 	completer, mgr, schema := newWebTopCompletionEditor(t)
 	handler := zeweb.HandleCLICompleteWithCommandCompleter(completer, cli.NewCommandCompleter(tree), mgr, schema)
 	store := zeweb.NewSessionStore(func() ([]authz.UserConfig, error) { return nil, nil })
-	authenticated := zeweb.AuthMiddlewareWithAudit(store, completionAuthenticator{&completionPolicy{t: t}}, func(http.ResponseWriter, *http.Request) {}, handler, nil)
+	authenticated := zeweb.AuthMiddlewareWithAudit(store, completionAuthenticator{&completionPolicy{t: t}}, handler, nil)
 	for _, tc := range []struct {
 		input string
 		found bool
@@ -126,7 +126,7 @@ func TestWebTopSetCompletesRootFromNestedPosition(t *testing.T) {
 	completer, mgr, schema := newWebTopCompletionEditor(t)
 	handler := zeweb.HandleCLICompleteWithCommandCompleter(completer, nil, mgr, schema)
 	store := zeweb.NewSessionStore(func() ([]authz.UserConfig, error) { return nil, nil })
-	authenticated := zeweb.AuthMiddlewareWithAudit(store, completionAuthenticator{&completionPolicy{t: t}}, func(http.ResponseWriter, *http.Request) {}, handler, nil)
+	authenticated := zeweb.AuthMiddlewareWithAudit(store, completionAuthenticator{&completionPolicy{t: t}}, handler, nil)
 	for _, tc := range []struct {
 		input, expected, mode string
 	}{
@@ -169,7 +169,7 @@ func TestWebTopRunCompletionRetainsDenial(t *testing.T) {
 	completer, mgr, schema := newWebTopCompletionEditor(t)
 	handler := zeweb.HandleCLICompleteWithSource(completer, source, serverOperationalCommand(server), mgr, schema)
 	store := zeweb.NewSessionStore(func() ([]authz.UserConfig, error) { return nil, nil })
-	authenticated := zeweb.AuthMiddlewareWithAudit(store, completionAuthenticator{&completionPolicy{t: t}}, func(http.ResponseWriter, *http.Request) {}, handler, nil)
+	authenticated := zeweb.AuthMiddlewareWithAudit(store, completionAuthenticator{&completionPolicy{t: t}}, handler, nil)
 	for _, username := range []string{"reader", "rpc-denied"} {
 		query := url.Values{"input": {"top top run show parity sample pr"}, "mode": {"config"}, "path": {"system"}}
 		r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/cli/complete?"+query.Encode(), http.NoBody)

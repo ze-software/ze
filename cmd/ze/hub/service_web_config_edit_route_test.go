@@ -72,7 +72,8 @@ func TestWebConfigEditRoutePreservesUIModeAndCandidate(t *testing.T) {
 		resp, respErr := client.Do(req)
 		require.NoError(t, respErr)
 		defer func() { require.NoError(t, resp.Body.Close()) }()
-		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+		assert.Equal(t, http.StatusSeeOther, resp.StatusCode)
+		assert.Equal(t, "/login?return_to=%2Fconfig%2Fedit%2Fsystem%2F", resp.Header.Get("Location"))
 	})
 
 	modes := []struct {

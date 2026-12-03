@@ -261,8 +261,7 @@ func TestRenderLogin(t *testing.T) {
 	}
 
 	data := LoginData{
-		Error:   "",
-		Overlay: false,
+		Error: "",
 	}
 
 	rec := httptest.NewRecorder()
@@ -273,9 +272,9 @@ func TestRenderLogin(t *testing.T) {
 
 	body := rec.Body.String()
 
-	// Full page login (not overlay)
+	// Full page login
 	if !strings.Contains(body, `class="login-page"`) {
-		t.Error("output missing login-page class for non-overlay login")
+		t.Error("output missing login-page class")
 	}
 
 	// Form with POST to /login
@@ -302,66 +301,10 @@ func TestRenderLogin(t *testing.T) {
 		t.Error("output missing login submit button")
 	}
 
-	// No overlay elements
-	if strings.Contains(body, `class="login-overlay"`) {
-		t.Error("non-overlay login should not contain login-overlay class")
-	}
-
 	// Content-Type header
 	ct := rec.Header().Get("Content-Type")
 	if ct != "text/html; charset=utf-8" {
 		t.Errorf("Content-Type = %q, want %q", ct, "text/html; charset=utf-8")
-	}
-}
-
-// TestRenderLoginOverlay verifies that the login overlay includes a dismiss button
-// and the overlay container class.
-// VALIDATES: AC-10 (login overlay is dismissible).
-func TestRenderLoginOverlay(t *testing.T) {
-	r, err := NewRenderer()
-	if err != nil {
-		t.Fatalf("NewRenderer() error: %v", err)
-	}
-
-	data := LoginData{
-		Error:   "",
-		Overlay: true,
-	}
-
-	rec := httptest.NewRecorder()
-
-	if err := r.RenderLogin(rec, data); err != nil {
-		t.Fatalf("RenderLogin() error: %v", err)
-	}
-
-	body := rec.Body.String()
-
-	// Overlay container
-	if !strings.Contains(body, `class="login-overlay"`) {
-		t.Error("overlay login missing login-overlay class")
-	}
-
-	// Dismiss/close button
-	if !strings.Contains(body, `class="login-close"`) {
-		t.Error("overlay login missing dismiss button (login-close)")
-	}
-
-	// Form still present inside overlay
-	if !strings.Contains(body, `action="/login"`) {
-		t.Error("overlay login missing form action /login")
-	}
-
-	if !strings.Contains(body, `name="username"`) {
-		t.Error("overlay login missing username field")
-	}
-
-	if !strings.Contains(body, `name="password"`) {
-		t.Error("overlay login missing password field")
-	}
-
-	// Should NOT contain full-page login class
-	if strings.Contains(body, `class="login-page"`) {
-		t.Error("overlay login should not contain login-page class")
 	}
 }
 

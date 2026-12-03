@@ -32,6 +32,23 @@
     return Array.from(words, function(word) { return word.toString(16); }).join('-');
   }
 
+  // An expired browser session answers protected routes with 303 to /login.
+  // fetch() follows that redirect and resolves with status 200 and the sign-in
+  // page HTML, so every fetch caller checks here before parsing JSON or
+  // swapping markup into the page.
+  function redirectedToLogin(response) {
+    if (!response || !response.redirected || !response.url) return false;
+    try {
+      return new URL(response.url, window.location.origin).pathname === '/login';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function redirectToLogin() {
+    window.location.assign('/login?return_to=' + encodeURIComponent(window.location.pathname + window.location.search));
+  }
+
   // Both inputs consume the same server projection. Only drafts and navigation
   // belong to the page; command text is never appended to a local recall list.
   function commandRecall(input, getMode, showWarning) {
@@ -58,9 +75,14 @@
       fetch('/cli?history=1&mode=' + encodeURIComponent(requestedMode), {
         credentials: 'same-origin', cache: 'no-store', signal: state.controller.signal
       }).then(function(response) {
+        if (redirectedToLogin(response)) {
+          redirectToLogin();
+          return null;
+        }
         if (!response.ok) return response.text().then(function(message) { throw new Error(message); });
         return response.json();
       }).then(function(data) {
+        if (data === null) return;
         if (request !== state.request || requestedMode !== mode) return;
         if (!data || !Array.isArray(data.entries) || !data.entries.every(function(entry) { return typeof entry === 'string'; })) {
           throw new Error('The server returned invalid command recall.');
@@ -364,6 +386,10 @@
 
   // Checked completion failures carry the daemon's correction as plain text.
   function completionResponse(response) {
+    if (redirectedToLogin(response)) {
+      redirectToLogin();
+      return Promise.reject(new Error('Session expired'));
+    }
     if (!response.ok) return response.text().then(function(message) {
       throw new Error(message || 'Completion is unavailable. Submit the command or try Tab again.');
     });
@@ -493,8 +519,16 @@
   // Refresh the detail panel via fragment endpoint without full page reload.
   function refreshCommitBar() {
     fetch('/config/changes', { credentials: 'same-origin' })
-      .then(function(r) { return r.text(); })
+      .then(function(r) {
+        if (redirectedToLogin(r)) {
+          redirectToLogin();
+          return '';
+        }
+        if (!r.ok) return '';
+        return r.text();
+      })
       .then(function(html) {
+        if (!html) return;
         var bar = document.getElementById('commit-bar');
         if (bar) {
           bar.outerHTML = html;
@@ -566,9 +600,6 @@
       } else if (action === 'toggle-error-panel') {
         var panel = document.getElementById('error-panel');
         if (panel) panel.classList.toggle('collapsed');
-      } else if (action === 'dismiss-login') {
-        var overlay = document.getElementById('login-overlay');
-        if (overlay) overlay.remove();
       } else if (action === 'add-entry') {
         var baseURL = btn.getAttribute('data-base-url') || '/show/';
         showAddEntryOverlay(baseURL);
@@ -651,9 +682,10 @@
         // htmx 4 carries the request context on every event and no longer
         // reports a boolean. A response the server answered at all is a
         // response with a status, and under 400 is what htmx 2 called
-        // successful.
+        // successful. Skip reload when HX-Redirect is navigating away (e.g. to /login).
         var ctx = e.detail && e.detail.ctx;
-        if (ctx && ctx.response && ctx.response.status < 400) {
+        var hxRedirect = ctx && ctx.response && ctx.response.headers && ctx.response.headers.get && ctx.response.headers.get('HX-Redirect');
+        if (ctx && ctx.response && ctx.response.status < 400 && !hxRedirect) {
           setTimeout(function() { window.location.reload(); }, 50);
         }
       }
@@ -670,12 +702,17 @@
     }
     fetch(formURL, { credentials: 'same-origin' })
       .then(function(r) {
+        if (redirectedToLogin(r)) {
+          redirectToLogin();
+          return '';
+        }
         // Keyless lists: server creates entry and returns HX-Redirect.
         var redirect = r.headers.get('HX-Redirect');
         if (redirect) {
           window.location.href = redirect;
           return '';
         }
+        if (!r.ok) return '';
         return r.text();
       })
       .then(function(html) {
@@ -720,6 +757,10 @@
         },
         body: 'new-key=' + encodeURIComponent(newName)
       }).then(function(r) {
+        if (redirectedToLogin(r)) {
+          redirectToLogin();
+          return;
+        }
         var redirect = r.headers.get('HX-Redirect');
         if (!r.ok) {
           return r.text().then(function(text) {
@@ -771,6 +812,10 @@
       headers: {'Content-Type': 'application/x-www-form-urlencoded'},
       body: 'leaf=' + encodeURIComponent(entryKey)
     }).then(function(r) {
+      if (redirectedToLogin(r)) {
+        redirectToLogin();
+        return;
+      }
       if (!r.ok) {
         // Surface the failure. Swallowing it is how a delete that never
         // reached the tree looked identical to one that succeeded.
@@ -1112,6 +1157,10 @@
         headers: {'Content-Type': 'application/x-www-form-urlencoded'},
         body: 'handle=' + encodeURIComponent(view.handle) + '&action=' + encodeURIComponent(action)
       }).then(function(response) {
+        if (redirectedToLogin(response)) {
+          redirectToLogin();
+          return;
+        }
         if (!response.ok) return response.text().then(function(message) { throw new Error(message); });
       }).catch(function(error) {
         if (error.name !== 'AbortError' && activeView === view && currentRequest(view.controller, view.generation)) {
@@ -1317,6 +1366,10 @@
           signal: controller.signal
         }).then(function(r) {
           if (!currentRequest(controller, generation)) return null;
+          if (redirectedToLogin(r)) {
+            redirectToLogin();
+            return null;
+          }
           recall.warning(r.headers.get('X-Ze-History-Warning'));
           if (!r.ok) {
             recall.refresh();

@@ -258,18 +258,22 @@ func TestGraphicalImportRequiresLoginEditAndSameOrigin(t *testing.T) {
 	s := newGraphicalImportServer(t)
 	before := s.committed(t)
 	for _, attempt := range []struct {
-		cookie *http.Cookie
-		origin string
-		status int
+		cookie     *http.Cookie
+		origin     string
+		status     int
+		hxRedirect string
 	}{
-		{nil, s.base, http.StatusUnauthorized},
-		{s.reader, s.base, http.StatusForbidden},
-		{s.admin, "https://other.invalid", http.StatusForbidden},
+		{nil, s.base, http.StatusOK, "/login?return_to=%2F"},
+		{s.reader, s.base, http.StatusForbidden, ""},
+		{s.admin, "https://other.invalid", http.StatusForbidden, ""},
 	} {
 		fields := url.Values{"source": {"terminal"}, "location": {"absolute"}, "action": {"merge"}, "content": {"system { host denied-import; }"}}
 		response, body := s.request(t, http.MethodPost, "/config/import", strings.NewReader(fields.Encode()), "application/x-www-form-urlencoded", attempt.cookie, attempt.origin)
 		require.NoError(t, response.Body.Close())
 		require.Equal(t, attempt.status, response.StatusCode, body)
+		if attempt.hxRedirect != "" {
+			require.Equal(t, attempt.hxRedirect, response.Header.Get("HX-Redirect"))
+		}
 	}
 	assert.Contains(t, s.editors.ContentAtPath("import-admin", []string{"system"}), "import-original")
 	assert.Contains(t, s.editors.ContentAtPath("import-reader", []string{"system"}), "import-original")

@@ -38,13 +38,12 @@ func TestWebSessionCookieInvalidatedByPasswordRotationReload(t *testing.T) {
 
 	authenticator := &authz.LocalAuthenticator{UsersFunc: liveAcceptedLocalUsers}
 	store := zeweb.NewSessionStore(liveAcceptedLocalUsers)
-	noopRenderer := func(http.ResponseWriter, *http.Request) {}
 	okHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	login := zeweb.LoginHandlerWithAudit(store, authenticator, noopRenderer, nil)
-	protected := zeweb.AuthMiddlewareWithAudit(store, authenticator, noopRenderer, okHandler, nil)
+	login := zeweb.LoginHandlerWithAudit(store, authenticator, nil)
+	protected := zeweb.AuthMiddlewareWithAudit(store, authenticator, okHandler, nil)
 
 	loginCookie := func(username, password string) string {
 		t.Helper()
@@ -84,8 +83,8 @@ func TestWebSessionCookieInvalidatedByPasswordRotationReload(t *testing.T) {
 	// alice's UserGeneration and invalidates the pre-rotation cookie at once.
 	aliceV2 := bcryptUser(t, "alice", "rotated-pass", "admin")
 	publishAcceptedLocalIdentity(newAcceptedLocalIdentity([]authz.UserConfig{aliceV2}, nil, nil, ""))
-	assert.Equal(t, http.StatusUnauthorized, requestStatus(cookieV1),
-		"pre-rotation ze-session cookie must be rejected immediately after password rotation")
+	assert.Equal(t, http.StatusSeeOther, requestStatus(cookieV1),
+		"pre-rotation ze-session cookie must be redirected to /login immediately after password rotation")
 
 	// Fresh login with the rotated password receives a valid cookie at the new generation.
 	cookieV2 := loginCookie("alice", "rotated-pass")
@@ -115,12 +114,11 @@ func TestWebSessionGenerationIsPerUser(t *testing.T) {
 
 	authenticator := &authz.LocalAuthenticator{UsersFunc: liveAcceptedLocalUsers}
 	store := zeweb.NewSessionStore(liveAcceptedLocalUsers)
-	noopRenderer := func(http.ResponseWriter, *http.Request) {}
 	okHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	login := zeweb.LoginHandlerWithAudit(store, authenticator, noopRenderer, nil)
-	protected := zeweb.AuthMiddlewareWithAudit(store, authenticator, noopRenderer, okHandler, nil)
+	login := zeweb.LoginHandlerWithAudit(store, authenticator, nil)
+	protected := zeweb.AuthMiddlewareWithAudit(store, authenticator, okHandler, nil)
 
 	loginCookie := func(username, password string) string {
 		t.Helper()
@@ -171,7 +169,7 @@ func TestWebSessionGenerationIsPerUser(t *testing.T) {
 	aliceDemoted := alice
 	aliceDemoted.Profiles = []string{"read-only"}
 	publish(aliceDemoted, bobKeyed, carol)
-	assert.Equal(t, http.StatusUnauthorized, requestStatus(cookie),
+	assert.Equal(t, http.StatusSeeOther, requestStatus(cookie),
 		"changing the session user's own profiles must revoke the session")
 
 	// The session user's own password changes: revoked.
@@ -179,13 +177,13 @@ func TestWebSessionGenerationIsPerUser(t *testing.T) {
 	require.Equal(t, http.StatusOK, requestStatus(cookie))
 	aliceRotated := bcryptUser(t, "alice", "alice-rotated", "read-only")
 	publish(aliceRotated, bobKeyed, carol)
-	assert.Equal(t, http.StatusUnauthorized, requestStatus(cookie),
+	assert.Equal(t, http.StatusSeeOther, requestStatus(cookie),
 		"changing the session user's own password must revoke the session")
 
 	// The session user is removed: revoked.
 	cookie = loginCookie("alice", "alice-rotated")
 	require.Equal(t, http.StatusOK, requestStatus(cookie))
 	publish(bobKeyed, carol)
-	assert.Equal(t, http.StatusUnauthorized, requestStatus(cookie),
+	assert.Equal(t, http.StatusSeeOther, requestStatus(cookie),
 		"removing the session user must revoke the session")
 }

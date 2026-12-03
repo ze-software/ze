@@ -161,7 +161,7 @@ func newIdentityPageBrowser(t *testing.T) (*downloadBrowser, *EditorManager, str
 	mux.HandleFunc("POST /config/form/", HandleConfigFormWithAuthorizer(mgr, schema, renderer, authorizer))
 	mux.HandleFunc("GET /config/changes", HandleConfigChanges(mgr, renderer, authorizer))
 	mux.Handle("GET /events", broker)
-	server := httptest.NewServer(authMiddleware(sessions, &recordingAuthenticator{}, noopRenderer, mux))
+	server := httptest.NewServer(authMiddleware(sessions, &recordingAuthenticator{}, mux))
 	t.Cleanup(func() { broker.Close(); server.Close() })
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	browser := &downloadBrowser{t: t, ctx: ctx, session: fmt.Sprintf("ze-identity-%d-%x", os.Getpid(), downloadBrowserSequence.Add(1))}

@@ -3,7 +3,6 @@ package artifact_test
 
 import (
 	"context"
-	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -29,7 +28,7 @@ func backupDirectoryHTTPFixture(t *testing.T, running map[string]any) (*artifact
 	grant := policyGrant{edit: true}
 	handler := web.HandleBackupWorkspace(web.RouteDeps{Dispatch: dispatch, Authorizer: grant})
 	authenticated := web.AuthMiddlewareWithAudit(web.NewSessionStore(nil), policyAuthentication{grant: grant},
-		func(http.ResponseWriter, *http.Request) {}, handler, nil)
+		handler, nil)
 	return owner, policyHTTP{owner: owner, server: server, handler: authenticated, dispatch: dispatch,
 		source: newPolicyHTTP(t, nil, false).source}
 }

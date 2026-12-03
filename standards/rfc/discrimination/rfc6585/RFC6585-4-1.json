@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC6585-4-1",
+    "polarity": "positive",
+    "unit": "internal/component/web/rfc6585_cli_view_http_test.go::TestWebCLIViewQueueFullAnswerIsNoStore",
+    "unit-sha": "afc244fe2499d1c1",
+    "claim-sha": "03cacac37bbdf407",
+    "route": "revert",
+    "producer": "internal/component/web/auth.go::addSecurityHeaders",
+    "producer-sha": "51047b1b310e542b",
+    "break": "body of addSecurityHeaders replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

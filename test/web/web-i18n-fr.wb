@@ -12,7 +12,7 @@
 # and the browser does NOT resend option=locale's simulated Accept-Language
 # header across that redirect (agent-browser sets it via CDP extraHTTPHeaders,
 # which a real French browser's native Accept-Language would survive but this
-# simulation does not). GET /login renders the same login page with a 401 and no
+# simulation does not). GET /login renders the login page with a 200 and no
 # redirect, so the locale header reaches LocaleFromRequest and French renders.
 
 option=timeout:value=30s

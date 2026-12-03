@@ -695,8 +695,11 @@ func lsFixtureChainTerminal(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("localnoweb web form failed: %w", err)
 	}
-	if formResp.status != http.StatusUnauthorized {
-		return fmt.Errorf("localnoweb on web form returned HTTP %d, want 401", formResp.status)
+	if formResp.status != http.StatusSeeOther {
+		return fmt.Errorf("localnoweb on web form returned HTTP %d, want 303 to /login with failed=1", formResp.status)
+	}
+	if !strings.Contains(formResp.location, "failed=1") {
+		return fmt.Errorf("localnoweb on web form returned location=%q, want failed=1", formResp.location)
 	}
 	if formResp.cookie != "" {
 		return errors.New("localnoweb on web form unexpectedly received a session cookie")

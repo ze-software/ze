@@ -8,13 +8,13 @@ package web
 import (
 	"context"
 	"net/http"
-	"strings"
 
 	"github.com/ze-software/ze/internal/component/aaa/httpsession"
 	"github.com/ze-software/ze/internal/component/authz"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/errorfragment"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/version"
 )
@@ -67,16 +67,24 @@ func getProfilesFromRequest(r *http.Request) []string {
 // --insecure-web.
 const insecureAccount = "insecure"
 
-// InsecureMiddleware wraps a handler to inject a default username without
-// authentication. Used only with --insecure-web for local testing.
+// InsecureMiddleware wraps a handler to inject the fixed "insecure" account
+// without authentication and applies addSecurityHeaders (including
+// Cache-Control: no-store and X-Ze-Version unless hidden) before calling next.
+// Used only with --insecure-web for local testing.
 func InsecureMiddleware(next http.Handler) http.Handler {
-	return AccountMiddleware(insecureAccount, next)
+	wrapped := AccountMiddleware(insecureAccount, next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		addSecurityHeaders(w)
+		wrapped.ServeHTTP(w, r)
+	})
 }
 
 // AccountMiddleware wraps a handler so every request carries account as its
-// username, without authentication. It is for a handler served in process
-// with no login at all, such as a recording of the pages or a test; the hub
-// never mounts it, and InsecureMiddleware is the same wrap under a fixed name.
+// username, without authentication and without adding Cache-Control: no-store
+// or X-Ze-Version. It is for an in-process handler with no login (such as a
+// recording, a test, or embedded asset routes that stay cacheable); the hub
+// mounts InsecureMiddleware under --insecure-web instead so account-wrapped
+// responses still carry the full security headers.
 func AccountMiddleware(account string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		next.ServeHTTP(w, r.WithContext(withUsername(r.Context(), account)))
@@ -85,8 +93,20 @@ func AccountMiddleware(account string, next http.Handler) http.Handler {
 
 var logger = slogutil.Logger("web.auth")
 
-// webSessionCookieName is the HTTP session cookie name used by the web UI.
-const webSessionCookieName = "ze-session"
+const (
+	// webSessionCookieName is the HTTP session cookie name used by the web UI.
+	webSessionCookieName = "ze-session"
+
+	// webLoginPath is the route serving GET/POST browser sign-in.
+	webLoginPath = "/login"
+
+	// webLoginFailedNoticeKey is the i18n key rendered on GET /login?failed=1.
+	webLoginFailedNoticeKey = "login.failed"
+
+	// RFC 7235 Section 2.2: "For historical reasons, a sender MUST only generate the quoted-string syntax."
+	// RFC 7617 Section 2: "The authentication parameter 'realm' is REQUIRED ([RFC7235], Section 2.2)."
+	webBasicChallenge = `Basic realm="ze web"`
+)
 
 // webSession aliases the shared HTTP session type owned by aaa/httpsession.
 type webSession = httpsession.Session
@@ -142,22 +162,26 @@ func (s *SessionStore) invalidateSession(session *webSession) {
 
 // authMiddleware returns an http.Handler that wraps next with authentication.
 // It checks for a valid session cookie first, then falls back to Basic Auth
-// for JSON API requests (no session is created for Basic Auth). Unauthenticated
-// requests receive a 401 response rendered by loginRenderer.
+// (no session is created for Basic Auth).
 //
 // The cookie is not a bypass of the user list: store.validateToken re-checks
 // the session against the credentials the running configuration declares right
 // now, so a cookie issued before a reload that removed its user is refused here
-// like any other bad credential.
+// like any other invalid session.
 //
-// HTMX requests (HX-Request header) with expired sessions receive a 401 with
-// a login overlay instead of a full page, enabling in-place session recovery.
-func authMiddleware(store *SessionStore, authenticator authz.Authenticator, loginRenderer func(w http.ResponseWriter, r *http.Request), next http.Handler) http.Handler {
-	return AuthMiddlewareWithAudit(store, authenticator, loginRenderer, next, nil)
+// Refusal answers follow RFC 7235 and the web sign-in flow: a request carrying
+// an Authorization header whose credentials are refused receives HTTP 401 with
+// WWW-Authenticate: Basic realm="ze web"; a request carrying no Authorization
+// header and no valid session cookie is redirected to /login?return_to=... via
+// 303 See Other (or HTTP 200 with HX-Redirect for HX-Request: true, reading
+// return_to from HX-Current-URL rather than the fragment URL).
+func authMiddleware(store *SessionStore, authenticator authz.Authenticator, next http.Handler) http.Handler {
+	return AuthMiddlewareWithAudit(store, authenticator, next, nil)
 }
 
-// AuthMiddlewareWithAudit wraps next with authentication and records failed Basic Auth attempts.
-func AuthMiddlewareWithAudit(store *SessionStore, authenticator authz.Authenticator, loginRenderer func(w http.ResponseWriter, r *http.Request), next http.Handler, recorder audit.Recorder) http.Handler {
+// AuthMiddlewareWithAudit wraps next with authentication and records failed
+// Basic Auth attempts.
+func AuthMiddlewareWithAudit(store *SessionStore, authenticator authz.Authenticator, next http.Handler, recorder audit.Recorder) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Check session cookie first.
 		if cookie, err := r.Cookie(store.cookieName()); err == nil {
@@ -171,7 +195,7 @@ func AuthMiddlewareWithAudit(store *SessionStore, authenticator authz.Authentica
 			}
 		}
 
-		// Fall back to Basic Auth for JSON API requests.
+		// Fall back to Basic Auth for script and JSON API requests.
 		if username, password, ok := httpsession.ParseBasicAuth(r); ok {
 			if result, err := authenticator.Authenticate(authz.AuthRequest{
 				Username:   username,
@@ -190,12 +214,37 @@ func AuthMiddlewareWithAudit(store *SessionStore, authenticator authz.Authentica
 
 			logger.Warn("basic auth failed", "username", username, "remote", r.RemoteAddr)
 			recordWebAuthFailure(recorder, username, r.RemoteAddr)
+			addSecurityHeaders(w)
+			// RFC 7235 Section 3.1: "The server generating a 401 response MUST send a WWW-Authenticate header field (Section 4.1) containing at least one challenge applicable to the target resource."
+			w.Header().Set("WWW-Authenticate", webBasicChallenge)
+			http.Error(w, opererr.New(
+				"authentication required",
+				"the request carried invalid or unsupported Authorization credentials for the web interface",
+				"ze show system authentication",
+			).Error(), http.StatusUnauthorized)
+
+			return
 		}
 
-		// Unauthenticated: return 401 without WWW-Authenticate header.
-		addSecurityHeaders(w)
-		w.WriteHeader(http.StatusUnauthorized)
-		loginRenderer(w, r)
+		// Any other Authorization header was a header-authenticated client attempt.
+		if r.Header.Get("Authorization") != "" {
+			addSecurityHeaders(w)
+			// RFC 7235 Section 3.1: "The server generating a 401 response MUST send a WWW-Authenticate header field (Section 4.1) containing at least one challenge applicable to the target resource."
+			w.Header().Set("WWW-Authenticate", webBasicChallenge)
+			http.Error(w, opererr.New(
+				"authentication required",
+				"the request carried invalid or unsupported Authorization credentials for the web interface",
+				"ze show system authentication",
+			).Error(), http.StatusUnauthorized)
+
+			return
+		}
+
+		// No Authorization header and no valid session cookie: redirect to /login
+		// (or send HX-Redirect for HTMX) rather than 401 so browsers show Ze's form
+		// without triggering a native Basic Auth prompt.
+		returnTo := httpsession.ReturnToForRequest(r, "/", webLoginPath)
+		writeWebLoginRedirect(w, r, returnTo, false)
 	})
 }
 
@@ -204,15 +253,59 @@ func AuthMiddlewareWithAudit(store *SessionStore, authenticator authz.Authentica
 // sends it as NAS-Port-Id, TACACS+ as the port field of its START packet.
 const authServiceWeb = "web"
 
-// loginHandler returns an http.HandlerFunc that processes POST login requests.
-// On successful authentication, it creates a session, sets the ze-session cookie,
-// and redirects to "/". On failure, it returns 401 with the login page.
-func loginHandler(store *SessionStore, authenticator authz.Authenticator, loginRenderer func(w http.ResponseWriter, r *http.Request)) http.HandlerFunc {
-	return LoginHandlerWithAudit(store, authenticator, loginRenderer, nil)
+// LoginPageHandler returns an http.HandlerFunc for GET /login. It answers 200
+// with the standalone sign-in form, security headers, no Location header, no
+// Set-Cookie, and no 401 — whether or not the request carries a valid session
+// cookie. return_to is checked by sanitizeReturnTo and written into the hidden
+// form field; failed=1 renders one fixed refusal notice.
+func LoginPageHandler(renderer *Renderer) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		addSecurityHeaders(w)
+		locale := LocaleFromRequest(r)
+		data := LoginData{
+			ReturnTo: sanitizeReturnTo(r.URL.Query().Get("return_to")),
+			Locale:   locale,
+		}
+		if r.URL.Query().Get("failed") == "1" {
+			data.Error = Translate(locale, webLoginFailedNoticeKey)
+		}
+		if err := renderer.RenderLogin(w, data); err != nil {
+			http.Error(w, opererr.New(
+				"cannot render the web login page",
+				err.Error(),
+				"ze show doctor",
+			).Error(), http.StatusInternalServerError)
+		}
+	}
 }
 
-// LoginHandlerWithAudit returns a login handler that records failed login attempts.
-func LoginHandlerWithAudit(store *SessionStore, authenticator authz.Authenticator, loginRenderer func(w http.ResponseWriter, r *http.Request), recorder audit.Recorder) http.HandlerFunc {
+// writeWebLoginRedirect sends a browser with no session, or a refused form
+// login, to /login?return_to=<sanitized>[&failed=1]. HTMX requests receive HTTP
+// 200 with HX-Redirect; ordinary requests receive HTTP 303 See Other.
+func writeWebLoginRedirect(w http.ResponseWriter, r *http.Request, returnTo string, failed bool) {
+	addSecurityHeaders(w)
+	target := httpsession.LoginRedirectURL(webLoginPath, returnTo, failed)
+	if r.Header.Get("HX-Request") == htmxRequestTrue {
+		w.Header().Set("HX-Redirect", target)
+		w.WriteHeader(http.StatusOK)
+
+		return
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+// loginHandler returns an http.HandlerFunc that processes POST /login requests.
+// On successful authentication, it creates a session, sets the ze-session cookie,
+// and redirects to the checked return_to target (default "/"). On failure, it
+// redirects back to /login?return_to=<sanitized>&failed=1 (or sends HX-Redirect
+// for HTMX) with no session cookie.
+func loginHandler(store *SessionStore, authenticator authz.Authenticator) http.HandlerFunc {
+	return LoginHandlerWithAudit(store, authenticator, nil)
+}
+
+// LoginHandlerWithAudit returns a POST /login handler that records failed login
+// attempts and redirects refused form logins back to /login with failed=1.
+func LoginHandlerWithAudit(store *SessionStore, authenticator authz.Authenticator, recorder audit.Recorder) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -224,6 +317,7 @@ func LoginHandlerWithAudit(store *SessionStore, authenticator authz.Authenticato
 
 		username := r.FormValue("username")
 		password := r.FormValue("password")
+		target := sanitizeReturnTo(r.FormValue("return_to"))
 
 		result, err := authenticator.Authenticate(authz.AuthRequest{
 			Username:   username,
@@ -234,9 +328,7 @@ func LoginHandlerWithAudit(store *SessionStore, authenticator authz.Authenticato
 		if err != nil || !result.Authenticated {
 			logger.Warn("login failed", "username", username, "remote", r.RemoteAddr)
 			recordWebAuthFailure(recorder, username, r.RemoteAddr)
-			addSecurityHeaders(w)
-			w.WriteHeader(http.StatusUnauthorized)
-			loginRenderer(w, r)
+			writeWebLoginRedirect(w, r, target, true)
 
 			return
 		}
@@ -260,8 +352,6 @@ func LoginHandlerWithAudit(store *SessionStore, authenticator authz.Authenticato
 		})
 
 		logger.Info("login successful", "username", username, "remote", r.RemoteAddr)
-
-		target := sanitizeReturnTo(r.FormValue("return_to"))
 
 		// HTMX login: respond with redirect header so HTMX replaces the page.
 		if r.Header.Get("HX-Request") == htmxRequestTrue {
@@ -290,40 +380,29 @@ func recordWebAuthFailure(recorder audit.Recorder, username, remoteAddr string) 
 	}
 }
 
-// sanitizeReturnTo validates the return_to parameter to prevent open redirects.
-// Only same-origin paths starting with "/" are accepted; everything else
-// falls back to "/".
+// sanitizeReturnTo validates the return_to parameter to prevent open redirects
+// and login loops. Only same-origin paths starting with "/" whose path is not
+// /login are accepted; everything else falls back to "/".
 func sanitizeReturnTo(raw string) string {
-	if !isSameOriginPath(raw) {
-		return "/"
-	}
-	return raw
+	return httpsession.SanitizeReturnTo(raw, "/", webLoginPath)
 }
 
 // isSameOriginPath reports whether raw is a redirect target a browser resolves
-// against the current origin. It must be a rooted path ("/..."), and must be
-// neither scheme-relative ("//host", which a browser treats as an absolute URL
-// to another site) nor backslash-escaped ("/\host", which several browsers
-// normalize to "//host").
-//
-// Every redirect target derived from a request (query parameter, Referer,
-// HX-Current-URL) MUST pass this before it reaches http.Redirect or an
-// HX-Redirect header. A target that fails is not repairable: fall back to a
-// known-safe path.
+// against the current origin.
 func isSameOriginPath(raw string) bool {
-	if raw == "" || raw[0] != '/' || strings.HasPrefix(raw, "//") {
-		return false
-	}
-	return len(raw) < 2 || raw[1] != '\\'
+	return httpsession.IsSameOriginPath(raw)
 }
 
-// addSecurityHeaders sets standard security headers on authenticated responses.
+// addSecurityHeaders sets standard security headers, Cache-Control: no-store,
+// and X-Ze-Version (unless hidden) on authenticated responses, on
+// account-wrapped responses under --insecure-web, and on /login answers.
 //
 // The version banner is the one header an operator can turn off. `environment
 // { hide-version true; }` keeps the build fingerprint off the wire here and on
 // the looking glass together, and it changes no other header.
 func addSecurityHeaders(w http.ResponseWriter) {
 	setSecurityHeaders(w)
+	// RFC 6585 Section 4: "Responses with the 429 status code MUST NOT be stored by a cache."
 	w.Header().Set("Cache-Control", "no-store")
 	if version.HTTPHeaderHidden() {
 		return
@@ -333,8 +412,9 @@ func addSecurityHeaders(w http.ResponseWriter) {
 
 // setSecurityHeaders sets the four headers every response owes the browser,
 // authenticated or not. securityHeaders applies them to the whole mux and
-// addSecurityHeaders adds the ones that belong to an authenticated page:
-// Cache-Control always, and the version banner unless the operator hid it.
+// addSecurityHeaders adds Cache-Control: no-store and the version banner
+// (unless hidden) on authenticated pages and --insecure-web account-wrapped
+// responses.
 func setSecurityHeaders(w http.ResponseWriter) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -361,6 +441,51 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
+// challenge401ResponseWriter wraps an http.ResponseWriter so that any HTTP 401
+// written without a WWW-Authenticate header gains Basic realm="ze web" before
+// headers are sent.
+type challenge401ResponseWriter struct {
+	http.ResponseWriter
+	wroteHeader bool
+}
+
+func (w *challenge401ResponseWriter) WriteHeader(status int) {
+	if w.wroteHeader {
+		return
+	}
+	w.wroteHeader = true
+	if status == http.StatusUnauthorized && w.Header().Get("WWW-Authenticate") == "" {
+		// RFC 7235 Section 3.1: "The server generating a 401 response MUST send a WWW-Authenticate header field (Section 4.1) containing at least one challenge applicable to the target resource."
+		w.Header().Set("WWW-Authenticate", webBasicChallenge)
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *challenge401ResponseWriter) Write(p []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *challenge401ResponseWriter) Flush() {
+	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+func (w *challenge401ResponseWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+// challenge401 wraps next so no HTTP 401 leaves the web server without a
+// WWW-Authenticate challenge.
+func challenge401(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(&challenge401ResponseWriter{ResponseWriter: w}, r)
+	})
+}
+
 // serverHandler wraps a mux with every middleware a response passes through,
 // whatever route served it.
 //
@@ -372,5 +497,5 @@ func securityHeaders(next http.Handler) http.Handler {
 // its server here (server.go) and the captures live beside it. An exported name
 // with no cross-package caller is what `./le repo check` refuses.
 func serverHandler(mux http.Handler) http.Handler {
-	return securityHeaders(errorfragment.Middleware(mux))
+	return securityHeaders(challenge401(errorfragment.Middleware(mux)))
 }

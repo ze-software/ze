@@ -29,6 +29,7 @@ var englishBase = map[string]string{
 	"login.username": "Username",
 	"login.password": "Password",
 	"login.submit":   "Sign in",
+	"login.failed":   "Invalid username or password.",
 }
 
 // catalogs maps a non-English locale to its key->translation overrides.
@@ -39,6 +40,7 @@ var catalogs = map[string]map[string]string{
 		"login.username": "Nom d'utilisateur",
 		"login.password": "Mot de passe",
 		"login.submit":   "Se connecter",
+		"login.failed":   "Nom d'utilisateur ou mot de passe invalide.",
 	},
 }
 

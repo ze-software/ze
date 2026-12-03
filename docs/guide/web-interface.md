@@ -283,12 +283,13 @@ cleanup succeeds; existing workspace inspection remains available.
 
 ## Authentication
 
-The web interface uses the same user database as the SSH server. Users log in through a browser login page or authenticate API requests with HTTP Basic Auth.
-<!-- source: internal/component/web/auth.go -- authMiddleware, loginHandler, parseBasicAuth -->
+The web interface uses the same user database as the SSH server. Users log in through a browser login page (`/login`) or authenticate API requests with HTTP Basic Auth.
+<!-- source: internal/component/web/auth.go -- authMiddleware, loginHandler, LoginPageHandler -->
+<!-- source: internal/component/aaa/httpsession/store.go -- ParseBasicAuth -->
 
 ### Browser Sessions
 
-1. Navigate to `https://<host>:8443/`. Unauthenticated requests receive a login page.
+1. Navigate to `https://<host>:8443/`. Unauthenticated browser requests redirect to `/login`.
 2. Enter username and password. On success, a `ze-session` cookie is set.
 3. The cookie is `Secure`, `HttpOnly`, and `SameSite=Strict`.
 4. Each user can have one active session. Logging in again invalidates the previous session.
@@ -306,7 +307,7 @@ curl -k -u admin:password https://localhost:8443/show/bgp/?format=json
 
 ### Security Headers
 
-Every response carries `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'`, and HSTS (`max-age=63072000; includeSubDomains`). An authenticated response adds `Cache-Control: no-store` and `X-Ze-Version`.
+Every response carries `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'`, and HSTS (`max-age=63072000; includeSubDomains`). `Cache-Control: no-store` and `X-Ze-Version` are added to an authenticated response and to every account-wrapped response under `--insecure-web`.
 
 `X-Ze-Version` carries the release, the git commit, the Go version and the OS, which tells a client the exact build it speaks to. Write `environment { hide-version true; }` to keep it off every response of the web interface and the looking glass together. The default is false, so the banner stays until you hide it, and no other header changes. Ze sends no `Server` header at all.
 <!-- source: internal/component/web/auth.go -- setSecurityHeaders, addSecurityHeaders -->
@@ -403,7 +404,7 @@ and `compare` are this router's own and the verb registry holds none of them.
 | Config | `/config/changes` | GET | Commit bar state (pending change count) |
 | Config | `/config/compare/` | GET | Compare pending vs committed |
 | Admin | `/admin/<yang-path>` | GET/POST | Administrative commands |
-| Auth | `/login` | POST | Login (no auth required) |
+| Auth | `/login` | GET/POST | Login form and authentication (no auth required) |
 | Static | `/assets/` | GET | CSS, JS, images (no auth required) |
 
 The root URL `/` redirects to `/show/`.

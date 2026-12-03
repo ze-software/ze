@@ -56,7 +56,7 @@ func TestBrowserConfigRecoveryFromBrokenFinder(t *testing.T) {
 		}
 		mux.Handle(route.Pattern, handler)
 	}
-	server := httptest.NewServer(authMiddleware(sessions, &recordingAuthenticator{}, noopRenderer, mux))
+	server := httptest.NewServer(authMiddleware(sessions, &recordingAuthenticator{}, mux))
 	t.Cleanup(server.Close)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	browser := &downloadBrowser{t: t, ctx: ctx,

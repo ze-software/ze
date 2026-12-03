@@ -2,29 +2,9 @@
 
 package web
 
-// pageLogin renders the sign-in form. An expired session inside the UI gets the
-// overlay; a fresh browser gets the full page.
+// pageLogin renders the standalone sign-in page.
 templ pageLogin(v LoginData) {
-	if v.Overlay {
-		@loginOverlay(v)
-	} else {
-		@loginFullPage(v)
-	}
-}
-
-// loginOverlay is the dismissible card an expired session sees over the page it
-// was reading.
-templ loginOverlay(v LoginData) {
-	<div class="login-overlay" id="login-overlay">
-		<div class="login-card">
-			<button class="login-close" data-action="dismiss-login">&times;</button>
-			<h2>{ Translate(v.Locale, "login.title") }</h2>
-			if v.Error != "" {
-				<div class="login-error">{ v.Error }</div>
-			}
-			@loginForm(v)
-		</div>
-	</div>
+	@loginFullPage(v)
 }
 
 // loginFullPage is the standalone sign-in page.

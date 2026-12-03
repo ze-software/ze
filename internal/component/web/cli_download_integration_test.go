@@ -356,7 +356,7 @@ func newDownloadBrowser(t *testing.T, dispatch CommandDispatcher, stream ...down
 	mux.HandleFunc("POST /cli/stream", streamHandler)
 	// The generic layout refreshes this optional strip on initialization.
 	mux.HandleFunc("GET /config/changes", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	server := httptest.NewServer(authMiddleware(store, &recordingAuthenticator{}, noopRenderer, mux))
+	server := httptest.NewServer(authMiddleware(store, &recordingAuthenticator{}, mux))
 	t.Cleanup(server.Close)
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	browser := &downloadBrowser{t: t, ctx: ctx, session: fmt.Sprintf("ze-download-%d-%x", os.Getpid(), downloadBrowserSequence.Add(1))}

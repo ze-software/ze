@@ -84,7 +84,7 @@ func newPolicyHTTP(t *testing.T, owner *artifact.Owner, readOnly bool) policyHTT
 	grant := policyGrant{edit: !readOnly}
 	handler := web.HandleBackupWorkspace(web.RouteDeps{Dispatch: dispatch, Authorizer: grant})
 	authenticated := web.AuthMiddlewareWithAudit(web.NewSessionStore(nil), policyAuthentication{grant: grant},
-		func(http.ResponseWriter, *http.Request) {}, handler, nil)
+		handler, nil)
 	path := filepath.Join(t.TempDir(), "original.zefs")
 	store, err := storage.CreateBlobPopulated(path, func(seed storage.Storage) error {
 		if err := seed.WriteFile("router.conf", []byte(policyConfig), 0o600); err != nil {

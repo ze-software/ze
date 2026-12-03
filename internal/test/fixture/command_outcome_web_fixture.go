@@ -73,13 +73,13 @@ func commandOutcomeWeb(ctx context.Context, args []string) error {
 			if err != nil {
 				return false
 			}
-			return reply.status == http.StatusUnauthorized
+			return reply.status == http.StatusOK && strings.HasPrefix(reply.hxRedirect, "/login")
 		}) {
 			return errors.New("authenticated web listener did not become ready")
 		}
 		question := externalyang.OutcomeQuestions(outcome)[1]
 		path, form := commandOutcomeWebInvocation(surface, question)
-		if err := commandOutcomeWebRefused(ctx, client, base, path, form, base, http.StatusUnauthorized); err != nil {
+		if err := commandOutcomeWebAnonymousRefused(ctx, client, base, path, form, base); err != nil {
 			return fmt.Errorf("anonymous %s: %w", surface, err)
 		}
 		if err := commandOutcomeWebLogin(ctx, client, base, "web-outcome-allowed"); err != nil {
@@ -126,9 +126,10 @@ func commandOutcomeWeb(ctx context.Context, args []string) error {
 }
 
 type commandOutcomeWebReply struct {
-	status  int
-	body    []byte
-	cookies []*http.Cookie
+	status     int
+	hxRedirect string
+	body       []byte
+	cookies    []*http.Cookie
 }
 
 func commandOutcomeWebRequest(ctx context.Context, client *http.Client, base, method, path string, form url.Values, origin string) (commandOutcomeWebReply, error) {
@@ -154,7 +155,7 @@ func commandOutcomeWebRequest(ctx context.Context, client *http.Client, base, me
 	if len(body) > bodyMax {
 		return commandOutcomeWebReply{}, errors.New("web outcome response exceeds the fixture bound")
 	}
-	return commandOutcomeWebReply{status: response.StatusCode, body: body, cookies: response.Cookies()}, nil
+	return commandOutcomeWebReply{status: response.StatusCode, hxRedirect: response.Header.Get("HX-Redirect"), body: body, cookies: response.Cookies()}, nil
 }
 
 func commandOutcomeWebLogin(ctx context.Context, client *http.Client, base, username string) error {
@@ -197,6 +198,20 @@ func commandOutcomeWebInvocation(surface string, question externalyang.OutcomeQu
 	default:
 		panic("BUG: unvalidated web outcome fixture surface")
 	}
+}
+
+func commandOutcomeWebAnonymousRefused(ctx context.Context, client *http.Client, base, path string, form url.Values, origin string) error {
+	reply, err := commandOutcomeWebRequest(ctx, client, base, http.MethodPost, path, form, origin)
+	if err != nil {
+		return err
+	}
+	if reply.status != http.StatusOK {
+		return fmt.Errorf("HTTP %d, want 200 redirecting to /login: %s", reply.status, reply.body)
+	}
+	if !strings.HasPrefix(reply.hxRedirect, "/login") {
+		return fmt.Errorf("HX-Redirect=%q, want /login redirect: %s", reply.hxRedirect, reply.body)
+	}
+	return commandOutcomeWebNoProgress(reply.body)
 }
 
 func commandOutcomeWebRefused(ctx context.Context, client *http.Client, base, path string, form url.Values, origin string, status int) error {

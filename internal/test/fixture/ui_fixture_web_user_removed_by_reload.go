@@ -42,7 +42,12 @@ func newWebReloadHTTP(baseURL string) *webReloadHTTP {
 	}
 	return &webReloadHTTP{
 		baseURL: baseURL,
-		client:  &http.Client{Transport: transport},
+		client: &http.Client{
+			Transport: transport,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 		loginClient: &http.Client{
 			Transport: loginTransport,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -371,8 +376,8 @@ func webReloadAfter(ctx context.Context, workspace string, check *webReloadHTTP)
 		return err
 	}
 	if err := requireWebReload(
-		check.statusForCookie(ctx, webToken) == http.StatusUnauthorized,
-		"webuser's session cookie is refused once the reload removes them from the config",
+		check.statusForCookie(ctx, webToken) == http.StatusSeeOther,
+		"webuser's session cookie is redirected to /login once the reload removes them from the config",
 	); err != nil {
 		return err
 	}

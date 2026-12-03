@@ -285,7 +285,7 @@ func (b *browserCorpus) inspectionRequest(method, target string, body io.Reader,
 	} else {
 		request.SetBasicAuth(b.identity.user, b.identity.password)
 		handler = web.AuthMiddlewareWithAudit(web.NewSessionStore(nil),
-			aaa.WithProfileAuthorizer(&b.auth.local, policy), func(http.ResponseWriter, *http.Request) {}, handler, nil)
+			aaa.WithProfileAuthorizer(&b.auth.local, policy), handler, nil)
 	}
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)

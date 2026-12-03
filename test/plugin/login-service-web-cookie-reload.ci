@@ -1,7 +1,7 @@
 # Question: when a live SIGHUP reload removes web from a login-service set
 # without modifying the user entry itself, does the next HTTP request carrying
-# a pre-reload ze-session cookie receive HTTP 401 while an unaffected account's
-# cookie and the withdrawn account's SSH access keep working?
+# a pre-reload ze-session cookie redirect to /login (303) while an unaffected
+# account's cookie and the withdrawn account's SSH access keep working?
 # Why a unit test cannot decide it: proving reload propagation from SIGHUP
 # through runReloadContext -> publishAcceptedLocalIdentity -> aaa.SetAcceptedLoginSets
 # -> web SessionStore.validateToken requires a live running daemon and real reload.

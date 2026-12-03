@@ -53,6 +53,19 @@ func TestResponseBodyFindingRefusesAnEmptyAnswer(t *testing.T) {
 			response: "status: 303\nheader: Location: /\n\n",
 		},
 		{
+			name:     "an htmx redirect",
+			response: "status: 200\nheader: HX-Redirect: /login?return_to=%2F\n\n",
+		},
+		{
+			name:     "an htmx redirect with Go canonical header casing",
+			response: "status: 200\nheader: Hx-Redirect: /login?return_to=%2F\n\n",
+		},
+		{
+			name:     "an empty htmx redirect header is still refused",
+			response: "status: 200\nheader: Hx-Redirect: \n\n",
+			refused:  true,
+		},
+		{
 			name:     "no content",
 			response: "status: 204\n\n",
 		},
