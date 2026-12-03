@@ -24,6 +24,8 @@ import (
 	_ "github.com/ze-software/ze/internal/test/plugins/fakeinprocess"
 	_ "github.com/ze-software/ze/internal/test/plugins/fakel2tp"
 	_ "github.com/ze-software/ze/internal/test/plugins/fakel2tp/yang"
+	_ "github.com/ze-software/ze/internal/test/plugins/fakelifecycleignore"
+	_ "github.com/ze-software/ze/internal/test/plugins/fakeopenpolicy"
 	_ "github.com/ze-software/ze/internal/test/plugins/fakeowner"
 	_ "github.com/ze-software/ze/internal/test/plugins/fakeredist"
 	_ "github.com/ze-software/ze/internal/test/plugins/fakeredist/yang"

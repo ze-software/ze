@@ -7,4 +7,5 @@ package fixture
 func init() {
 	Register("daemon/await-answer", daemonAwaitAnswer)
 	Register("daemon/await-answer-all", daemonAwaitAnswerAll)
+	Register("daemon/await-absent", daemonAwaitAbsent)
 }

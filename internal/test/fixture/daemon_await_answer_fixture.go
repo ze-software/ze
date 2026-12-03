@@ -114,6 +114,57 @@ func daemonAwaitAnswerAll(ctx context.Context, args []string) error {
 	return nil
 }
 
+// daemonAwaitAbsent polls `ze cli -c <command>` until it exits zero and its
+// stdout no longer contains <needle>. Used as a state barrier when waiting for
+// an asynchronous warning or doctor finding to clear after a reload or restart.
+func daemonAwaitAbsent(ctx context.Context, args []string) error {
+	if len(args) != 2 {
+		return errors.New("usage: daemon/await-absent <needle> <command>")
+	}
+	needle, command := args[0], args[1]
+	if needle == "" {
+		return errors.New("daemon/await-absent: an empty needle is always present")
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, WaitBudget(50, 30*time.Second))
+	defer cancel()
+
+	attempts := WaitAttempts(50, awaitAnswerDelay, 120)
+	environment := os.Environ()
+	var last *awaitAnswerRun
+	cleared := Poll(waitCtx, attempts, awaitAnswerDelay, func() bool {
+		var run awaitAnswerRun
+		run.code, run.stdout, run.stderr, run.err = runCaptured(waitCtx, environment, "", "ze", "cli", "-c", command)
+		if waitCtx.Err() != nil {
+			return false
+		}
+		last = &run
+		if run.err != nil {
+			return false
+		}
+		if run.code != 0 {
+			return false
+		}
+		return !strings.Contains(run.stdout, needle)
+	})
+	if !cleared {
+		return awaitAbsentFailure(needle, command, last)
+	}
+	fmt.Fprintln(os.Stderr, "OK: `ze cli -c "+command+"` cleared "+needle)
+	return nil
+}
+
+// awaitAbsentFailure reports why <needle> never disappeared from <command>.
+func awaitAbsentFailure(needle, command string, last *awaitAnswerRun) error {
+	if last == nil {
+		return fmt.Errorf("`ze cli -c %s` never cleared %q: no run completed inside the wait budget", command, needle)
+	}
+	if last.err != nil {
+		return fmt.Errorf("`ze cli -c %s` never cleared %q: the last run did not start: %w", command, needle, last.err)
+	}
+	return fmt.Errorf("`ze cli -c %s` still carried %q: the last run exited %d; stdout: %q; stderr: %q",
+		command, needle, last.code, awaitAnswerTail(last.stdout), awaitAnswerTail(last.stderr))
+}
+
 // awaitAnswerRun is one completed `ze cli` run: its exit code and output, or
 // the error that kept it from starting.
 type awaitAnswerRun struct {
