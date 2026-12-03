@@ -11,11 +11,18 @@ To run Ze as a service, in a container or as an appliance instead, see
 
 ## Install
 
-Download release artifacts from the [GitHub Releases](https://github.com/ze-software/ze/releases)
-page (version format `YY.MM.DD` or `YY.MM.DD.N`, for example `26.12.03`). Every
-Linux and macOS release channel uses the same versioned layout: a POSIX sh
-launcher at `<prefix>/bin/ze` and one directory per release under
-`<prefix>/lib/ze/<release>/ze`.
+> **Pre-release note:** Ze has not published any prebuilt packages or GitHub
+> Releases yet; official packages will be published starting with the first
+> release. Until then, [build from source](#build-from-source) below, or build
+> your own local `.deb`, `.rpm`, tarball, and Homebrew formula from this
+> repository using `./le build release` (see
+> [docs/contributing/releasing.md](../contributing/releasing.md)).
+
+Every Linux and macOS release channel (whether built locally or downloaded from
+[GitHub Releases](https://github.com/ze-software/ze/releases) once the first
+version ships, using CalVer `YY.MM.DD` or `YY.MM.DD.N`) uses the same versioned
+layout: a POSIX sh launcher at `<prefix>/bin/ze` and one directory per release
+under `<prefix>/lib/ze/<release>/ze`.
 
 ### Debian and Ubuntu (`.deb`)
 
