@@ -168,10 +168,12 @@ reservation succeeds, repeat the original restart, reboot or restore command.
 1. **Peer goes down** -- unless the session ended by a NOTIFICATION, sent or received. RFC 4724 Section 4 says "the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message", so that down (reason `notification`) retains nothing. Ze never advertises the RFC 8538 N bit, so no NOTIFICATION is graceful. A session whose received UPDATEs Ze could not publish to its plugins retains nothing either: Ze ends it with a Cease (Out of Resources), and when that Cease did not reach the peer, or the session had already ended, the down carries reason `adj-rib-in-invalid`, because the routes it holds are known to be incomplete or already withdrawn. For any other down (`tcp-failure`, `local-close`) the GR plugin sends `retain-routes` with the received GR families plus exchanged LLGR families whose received LLST is nonzero
 2. **RIB marks routes as stale** -- routes kept in forwarding but flagged
 3. **Restart timer starts** -- countdown from `restart-time` seconds
-4. **Peer reconnects** -- new session established, fresh routes received. A family whose Forwarding State bit is clear in the new OPEN, a family the new capability omits, and every family when the new OPEN carries no Graceful Restart Capability at all, are purged with `purge-stale` at once (RFC 4724 Section 4.2)
+4. **Peer reconnects** -- new session established, fresh routes received. A family whose Forwarding State bit is clear in the new OPEN, a family the new capability omits, and every family when the new OPEN carries no Graceful Restart Capability at all, are purged with `purge-stale` at once (RFC 4724 Section 4.2). When re-establishment purges every remaining retained family, the GR plugin also dispatches `release-routes` so `bgp-rib` clears its `gr-state`, safety timer, and `retainedPeers` entry immediately
 5. **Fresh routes replace stale** -- each new route implicitly clears its stale flag
-6. **End-of-RIB received** -- GR plugin sends `purge-stale` to RIB
-7. **Remaining stale routes removed** -- any route not refreshed is withdrawn
+6. **End-of-RIB received** -- GR plugin sends `purge-stale` to RIB for that family
+7. **Remaining stale routes removed** -- any route not refreshed is withdrawn; once the final retained family completes End-of-RIB, the GR plugin dispatches `release-routes` across the retained original connections so `bgp-rib` clears its `gr-state`, safety timer, and `retainedPeers` entry immediately
+<!-- source: internal/component/bgp/plugins/gr/gr.go -- handleStructuredState, handleEOREvent -->
+<!-- source: internal/component/bgp/plugins/gr/gr_state.go -- onSessionReestablishedComplete, onEORReceivedComplete -->
 
 The RIB retains only those families: a negotiated family with neither a GR
 period nor an enabled LLGR period is removed from the received inventory as

@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P1 |
 | Subsystem | daemon |
 | Release reason | Three shipped-daemon defects in the BGP plugins: an unversioned validation verdict installs a later announcement without validating it, a forked `bgp-rib` cannot be stopped while it waits on the engine, and RFC 4724 route retention has no proof and one ordering hole when `bgp-gr` runs forked. Each is wrong behaviour of a capability Ze already ships. |
 | RFC gaps | RFC4724-4.2-3 |
 | Depends | `plan/release/fixes/spec-single-owner-lifecycle.md` (parent: the owner's decisions and the row routing; no code dependency). Coordinate, same files: `plan/release/fixes/spec-single-owner-lifecycle-1-plugin-process.md` and `spec-daemon-drain-before-stop` (closed) both edit `internal/component/plugin/process` |
-| Phase | - |
+| Phase | 6/6 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
@@ -343,14 +343,14 @@ No peer-facing BGP wire changes. The retention work changes when Ze withdraws a 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | No in-tree non-test producer sends a decision with msgID 0 | Read `rpki.go` `buildDecisions`, `validateNLRIs`, `rpki_reload.go`, `received_update.go` `nextMsgID`; census above | `bgp-rpki` would lose verdicts that race ahead of their UPDATE | Unit test that a decision built from an event carries its message id; census rerun in Phase 2 | validated at design by reading the producers |
-| A-2 | A validator that answers an UPDATE event can always pass a msgID (alongside `peer-owner` and `connection-id` for an owned peer), so no validator needs an unversioned decision to be buffered | The event carries `bgp.message.id`, `peer-owner`, and `connection-id` (and `StructuredEvent.MessageID`, `PeerOwner`, `ConnectionID`); the nine-field batch form already takes all three, and the individual commands gain optional `[<msgID> [<peerOwner> <connectionID>]]` here | A validator on some event path without an id would lose ahead-of-route verdicts to the fail-open timeout | `TestIndividualCommandWithMsgIDBuffersAheadOfRoute`; the validator page states the rule | validated at design by reading the event producers and readers |
-| A-3 | A recipient that failed or timed out a peer-state delivery is ended through its failure policy | Design decision (main thread, 2026-11-11): such a plugin holds state that disagrees with the engine's, so it is ended like any other server error path (`ai/doors/plugin-infra.md`, Traps); delivery then continues to the remaining recipients. For `bgp-gr` the routes are released for that event, the safe direction: with no live `bgp-gr` nobody would purge routes left stale | A slow but healthy forked plugin is ended and, by policy, restarted | The seam tests of AC-13; the lifecycle scenarios in the Test Plan | accepted as design |
-| A-4 | The 2026-09-08 `routes-in: 0` measurement does not reproduce on today's tree with `bgp-gr` internal | `deliverPeerState` is sequential and acknowledged | A second defect exists on the internal path; Phase 1 finds it and the fix is traced to its producer before Phase 5 | Phase 1 reproduction, both transports | unvalidated |
-| A-5 | The context `OnStarted` hands the plugin and the one `Run` is given end together | Not read at the producer (`pkg/plugin/sdk/sdk.go`, the started callback's invocation) | The Sink must take whichever context ends when `Run` returns | Read that producer in Phase 3, before the edit | unvalidated |
-| A-6 | The tier computation can fail at runtime, and only through a cycle closed by a forked program's Stage 1 edges | Read: `TopologicalGraphTiers` fails only on a cycle; `startupSelectedPhases` checks `selectedPluginGraph`, which carries no edge of an external program; `sortByReverseDependencyTier` adds those edges | If some Stage 1 check already refuses such a cycle, the Stage 1 work of Phase 4 is already done and only the fallback removal remains | Phase 4 searches the Stage 1 handling for a use of `ErrCircularDependency` with `startupSelectedPhases` as the control (the design-time search found none and had no control); `TestStage1RefusesDependencyCycle` | verified reachable by reading; the absence of a Stage 1 check is unvalidated |
-| A-8 | Each of `ospf`, `isis`, `static` and `connected` can reach its plugin's run context at the point it builds its Sink | `runStaticPlugin` creates `sdk.SignalContext()` after `routeinstall.New` (moves up); `runConnectedPlugin` currently passes `context.Background()` to both `routeinstall.New` and `p.Run` (Phase 3 switches it to `sdk.SignalContext()`); `runOSPFEngine` and `runISISEngine` both create `sdk.SignalContext()`, while the path from each to `initSPF` was not read | A caller builds the Sink before its context exists, so its wiring moves | Read `ospf` and `isis` `initSPF` call chains in Phase 3 before the edit | partially validated (`static` and `connected` read; `ospf` and `isis` unvalidated) |
-| A-7 | BIRD 3 lists a channel in its GR capability only with `graceful restart on`, and sets the Restart flag only when started in recovery | Recorded as unverified in `docs/architecture/testing/interop.md`, `Facts`: earlier reading checked `bgp_prepare_capabilities` (`proto/bgp/packets.c`) and the `BGP_GR_AWARE` default (`proto/bgp/config.Y`) at BIRD `v3.2.1`, while per-channel `gr_able` derivation in `proto/bgp/bgp.c` and the lab's pinned BIRD `v3.4.0` (`test/interop/Dockerfile.bird`) remain unread | The scenario's `bird.conf` advertises no family and Ze retains nothing: a red that reads as a Ze defect | Read `bgp_handle_graceful_restart`, `bgp_prepare_capabilities`, `config.Y`, and the channel `gr_able` derivation in BIRD `v3.4.0` before writing the scenario, and update the `Facts` row to `verified:` | unvalidated |
+| A-1 | No in-tree non-test producer sends a decision with msgID 0 | Read `rpki.go` `buildDecisions`, `validateNLRIs`, `rpki_reload.go`, `received_update.go` `nextMsgID`; census above | `bgp-rpki` would lose verdicts that race ahead of their UPDATE | `TestRPKIDecisionCarriesEventMessageID` (`rpki/rpki_decision_msgid_test.go`, commit `458dad4254`) proves both structured and JSON UPDATE paths copy non-zero `MessageID`, `PeerOwner`, `ConnectionID` | confirmed |
+| A-2 | A validator that answers an UPDATE event can always pass a msgID (alongside `peer-owner` and `connection-id` for an owned peer), so no validator needs an unversioned decision to be buffered | The event carries `bgp.message.id`, `peer-owner`, and `connection-id` (and `StructuredEvent.MessageID`, `PeerOwner`, `ConnectionID`); the nine-field batch form already takes all three, and the individual commands gain optional `[<msgID> [<peerOwner> <connectionID>]]` here | A validator on some event path without an id would lose ahead-of-route verdicts to the fail-open timeout | `TestIndividualCommandWithMsgIDBuffersAheadOfRoute` (`adj_rib_in/rib_validation_unversioned_test.go`, commit `458dad4254`); `docs/plugin-development/protocol.md` and `docs/architecture/api/process-protocol.md` document the rule | confirmed |
+| A-3 | A recipient that failed or timed out a peer-state delivery is ended through its failure policy | Design decision (main thread, 2026-11-11): such a plugin holds state that disagrees with the engine's, so it is ended like any other server error path (`ai/doors/plugin-infra.md`, Traps); delivery then continues to the remaining recipients. For `bgp-gr` the routes are released for that event, the safe direction: with no live `bgp-gr` nobody would purge routes left stale | A slow but healthy forked plugin is ended and, by policy, restarted | `TestPeerDownDeliveryFailureEndsDependentBeforeDependency` and `TestPeerDownDeliveryFailureDuringStopEndsNothing` (`bgp/server/retention_order_test.go`, commit `5b5a0b9c0e`) | confirmed |
+| A-4 | The 2026-09-08 `routes-in: 0` measurement does not reproduce on today's tree with `bgp-gr` internal | `deliverPeerState` is sequential and acknowledged | A second defect exists on the internal path; Phase 1 finds it and the fix is traced to its producer before Phase 5 | Phase 1 / Phase 5 functional tests `test/plugin/gr-retained-count-on-tcp-loss.ci` (internal) and `test/plugin/gr-retained-count-on-tcp-loss-forked.ci` (forked) both retain 3/3 stale routes (`routes-in=3`, `stale-routes=3`, `gr-state` present; commit `1fd4c9a6c0`) | confirmed |
+| A-5 | The context `OnStarted` hands the plugin and the one `Run` is given end together | Read `pkg/plugin/sdk/sdk.go` line 778 (`startedFn(ctx)` passes the exact `ctx` given to `Plugin.Run(ctx, reg)`) | The Sink must take whichever context ends when `Run` returns | Source verification in `pkg/plugin/sdk/sdk.go::Plugin.Run` (Phase 3, commit `0f0fe8e2d6`) | confirmed |
+| A-6 | The tier computation can fail at runtime, and only through a cycle closed by a forked program's Stage 1 edges | Read: `TopologicalGraphTiers` fails only on a cycle; `startupSelectedPhases` checks `selectedPluginGraph`, which carries no edge of an external program; `sortByReverseDependencyTier` adds those edges | If some Stage 1 check already refuses such a cycle, the Stage 1 work of Phase 4 is already done and only the fallback removal remains | Phase 4 search confirmed zero `ErrCircularDependency` checks in `stage1_checks.go`/`startup.go` (control `startupSelectedPhases` matched); fixed in `stage1_cycle.go` (`TestStage1RefusesDependencyCycle`, commit `5b5a0b9c0e`) | confirmed |
+| A-8 | Each of `ospf`, `isis`, `static` and `connected` can reach its plugin's run context at the point it builds its Sink | `runStaticPlugin` and `runConnectedPlugin` thread `sdk.SignalContext()` into `run*WithContext`; `runOSPFEngine` and `runISISEngine` create `sdk.SignalContext()` before `setRouteInstallClient(ctx, p)` and `newEngine`, read by `initSPFWithLocRIB` | A caller builds the Sink before its context exists, so its wiring moves | Verified across all five callers in commit `0f0fe8e2d6` (`TestOSPFRemoteSinkStopsWithPluginContext`, `TestISISRemoteSinkStopsWithPluginContext`, `TestStaticRemoteSinkStopsWithPluginContext`, `TestConnectedRemoteSinkStopsWithPluginContext`) | confirmed |
+| A-7 | BIRD 3 lists a channel in its GR capability only with `graceful restart on`, and sets the Restart flag only when started in recovery | Read BIRD `v3.4.0` at pinned commit `c3669497e3949b942d86d07e343092cc439b4659` (`test/interop/Dockerfile.bird`): `config.Y` defaults `gr_mode = BGP_GR_AWARE` and `graceful restart on` sets `BGP_GR_ABLE`; `bgp_postconfig` derives undefined channel `gr_able` as `(cf->gr_mode == BGP_GR_ABLE)`; `bgp_prepare_capabilities` advertises each `gr_able` channel and sets `BGP_GRF_RESTART` + per-AF `BGP_GRF_FORWARDING` only under `-R` (`p->p.gr_recovery`); `bgp_rx_end_mark` unlocks recovery on EOR | The scenario's `bird.conf` advertises no family and Ze retains nothing: a red that reads as a Ze defect | Verified in BIRD v3.4.0 source (`docs/architecture/testing/interop.md` Facts updated to `verified:`, commit `f033453548`) and live Docker interop pass on `claude` (commit `092c5f0298`) | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -502,12 +502,19 @@ Peer source to verify before the scenario is written (BIRD `v3.4.0` as pinned in
 - `standards/rfc/short/rfc4724.md` - `RFC4724-4.2-3` proof state (through the `ze-rfc` skill)
 - `plan/journal/late-write-lands-on-the-successor.md`, `plan/journal/stop-leaves-the-work-running.md`, `plan/journal/unwired-feature.md` - each owned row's status, in the commit that fixes it
 - `internal/le/interoplab/bgp/names.go` and the scenario's register file - the new scenario's name and checker
+- `internal/component/bgp/plugins/gr/gr.go`, `gr_state.go` (in-scope live-interop fix, `ab179d630c`) - `onEORReceivedComplete` / `onSessionReestablishedComplete` reporting cycle completion; `handleEOREvent` / `handleStructuredState` dispatching `request bgp rib source release-routes` and calling `forgetEarlierRetained` when the final retained family finishes
+- `features/bgp-protocol.md` (`092c5f0298`) - register the three GR retention `.ci` tests, `bgp/bgp-gr-retention-bird`, and Doc review 2026-12-03
 
 ## Files to Create
 - `internal/component/bgp/plugins/adj_rib_in/rib_validation_unversioned_test.go`
-- `test/plugin/rpki-unversioned-decision-after-withdraw.ci`, `test/plugin/gr-retained-count-on-tcp-loss.ci`, `test/plugin/gr-retained-count-on-tcp-loss-forked.ci`, `test/plugin/gr-notification-retains-no-route.ci`, and their compiled observers under `internal/test/fixture/`
-- `test/interop/scenarios/bgp-gr-retention-bird/` (`ze.conf`, `bird.conf`) and its checker under `internal/le/interoplab/bgp/`
-- `standards/rfc/discrimination/` record for the tagged carrier, written by `./le rfc record`
+- `internal/component/bgp/plugins/rpki/rpki_decision_msgid_test.go`
+- `internal/component/bgp/plugins/gr/gr_eor_complete_test.go` (in-scope live-interop fix, `ab179d630c`)
+- `internal/component/plugin/server/stage1_cycle.go`
+- `internal/plugins/connected/remote_sink_test.go`, `internal/plugins/isis/spf_wiring_remote_test.go`, `internal/plugins/ospf/spf_wiring_remote_test.go`, `internal/plugins/static/remote_sink_test.go`
+- `test/plugin/rpki-unversioned-decision-after-withdraw.ci`, `test/plugin/gr-retained-count-on-tcp-loss.ci`, `test/plugin/gr-retained-count-on-tcp-loss-forked.ci`, `test/plugin/gr-notification-retains-no-route.ci`, and their compiled observers under `internal/test/fixture/` (`register_bgp_plugin_lifecycle.go`, `plugin_fixture_rpki_unversioned{,_test}.go`, `plugin_fixture_gr_retention{,_test}.go`)
+- `test/interop/scenarios/bgp-gr-retention-bird/` (`ze.conf`, `bird.conf`, `bird-after.conf`), its checker/prep/tests under `internal/le/interoplab/bgp/` (`register_gr_retention_bird.go`, `prepare_gr_retention_bird.go`, `check_gr_retention_bird.go`, `check_gr_retention_bird_predicate.go`, `check_gr_retention_bird_test.go`), and passing lab recording `internal/le/interoplab/bgp/testdata/bgp-gr-retention-bird/bgp-gr-retention-bird-62RKIL4RFKZMVA4SOIZZI46NDF.jsonl`
+- `standards/rfc/discrimination/` records for `RFC4724-4.2-3` (`1fd4c9a6c0`), `RFC6811-4-1` (`458dad4254`), and `RFC4724-4.2-8` (`ab179d630c`), written by `./le rfc record`
+- `website/changes/fragments/single-owner-lifecycle-3-bgp-plugins.md`
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -591,11 +598,7 @@ This spec closes three single-owner lifecycle bypasses in the BGP plugins and th
 
 ### Choices for Thomas
 
-No open design choices. One cited interop fact in `docs/architecture/testing/interop.md` (`Facts`) is currently `unverified` and is settled in Phase 6 before writing `test/interop/scenarios/bgp-gr-retention-bird/bird.conf` (A-7):
-
-> "In BIRD 3's BGP Graceful Restart implementation, `bgp_handle_graceful_restart` decides per channel (a channel whose `gr_ready` is set starts a refresh cycle and keeps its routes, any other is flushed at once, and the timer is the peer's restart time clamped by configuration), `bgp_prepare_capabilities` lists a channel in the GR capability only when the channel is `gr_able` and sets the Restart flag only when the process is in `gr_recovery`, and the configuration default is `BGP_GR_AWARE`; per-channel `gr_able` derivation under `graceful restart on` and confirmation against the lab's pinned BIRD 3.4.0 remain to be verified before writing `bgp-gr-retention-bird`."
-
-What settles it: reading `bgp_handle_graceful_restart`, `bgp_prepare_capabilities`, `config.Y` (`BGP_GR_AWARE`), and the per-channel `gr_able` derivation in BIRD `v3.4.0` (commit `c3669497e3949b942d86d07e343092cc439b4659`, pinned in `test/interop/Dockerfile.bird`) before writing the scenario's `bird.conf`, and updating that `Facts` row to `verified:`.
+No open design choices. The BIRD 3 interop fact in `docs/architecture/testing/interop.md` (`Facts`, A-7) was verified in Phase 6 against pinned BIRD `v3.4.0` commit `c3669497e3949b942d86d07e343092cc439b4659` (`config.Y`, `bgp_postconfig`, `bgp_prepare_capabilities`, `bgp_handle_graceful_restart`, `bgp_rx_end_mark`), updated to `verified:` in `f033453548`, and confirmed live on `claude` in `092c5f0298`.
 
 ## Implementation Steps
 
@@ -673,6 +676,8 @@ Each phase is one commit that stands alone, with its pages and its journal row.
 
 - A validator and `bgp-adj-rib-in` both receive the UPDATE event, so a verdict can legitimately arrive before the route is ingested. The buffer exists for that race and stays for it; what leaves is the buffer's acceptance of a decision that names no UPDATE. Every entry can therefore name one: the individual commands gain the msgID the batch form has.
 - The parent's first plan for retention (`bgp-rib` defers its release) solved a race the code no longer has. The remaining hole is in the engine's error arm, which is why this child edits `bgp/server` and not `bgp-rib`.
+- **Phase 1 reproduction (A-4 confirmed):** Both `test/plugin/gr-retained-count-on-tcp-loss.ci` (internal `bgp-gr`) and `test/plugin/gr-retained-count-on-tcp-loss-forked.ci` (forked `bgp-gr` via `process separate`) retained all 3/3 stale routes (`routes-in: 3`, `route-counts[127.0.0.1].in: 3`, `stale-routes: 3`, `gr-state` with `restart-time: 120`, each route `stale: true, stale-level: 1`) on healthy delivery, confirming that the 2026-09-08 `routes-in: 0` symptom no longer reproduces on healthy internal delivery and that the remaining production hole was the Phase 4 error/cycle path.
+- **Phase 6 live BIRD 3.4.0 interop finding (`ab179d630c`, in-scope fix):** Running `bgp-gr-retention-bird` live against BIRD `v3.4.0` (`c3669497e3949b942d86d07e343092cc439b4659`) on `claude` exposed a real lifecycle leak in `bgp-gr`: when the last retained GR/LLGR family completed via End-of-RIB (`onEORReceived`) or via re-establishment purging all retained families (`onSessionReestablished`), `grStateManager` deleted the peer from `m.peers` without dispatching `request bgp rib source release-routes` or calling `forgetEarlierRetained`. Because `purgePhysicalSourceCommand` passes `complete=false` to `removePhysicalSource`, `bgp-rib` left `gr-state`, its safety timer, and `retainedPeers` alive until timer expiry (125s), failing assertion 10 (`gr-state` absent after EOR). Fixed in-scope in `ab179d630c` via `onEORReceivedComplete` / `onSessionReestablishedComplete` (`gr_state.go`) + `release-routes` / `forgetEarlierRetained` dispatch in `handleEOREvent` / `handleStructuredState` (`gr.go`), verified by `gr_eor_complete_test.go`, 5 re-audited `enforced` RFC 4724 / RFC 9494 verdicts, and a live `GREEN` + mutant `RED` BIRD 3.4.0 interop run (`092c5f0298`).
 
 ## Owned journal rows
 | Class file | Date | Surface (short) |
@@ -756,3 +761,221 @@ The retention tests cite RFC 4724 Section 4.2 and Section 4 with the sentences q
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 2 (`458dad4254`, plus `adj_rib_in/rib.go` shared-file carry in `9e954be0ea`):** `storeEarlyDecision` (`internal/component/bgp/plugins/adj_rib_in/rib_validation.go`) rejects `MsgID == 0`, removing zero-msgID buffering and the zero arm in `applyEarlyDecision`; `bufferOrDropEarlyLocked` increments `AdjRIBInManager.droppedValidationDecisions` (`adj_rib_in/rib.go`) and returns `decisionDropped`; `BatchValidateResult.Dropped` (`pkg/plugin/rpc/bridge.go`) and `show bgp adj-rib-in status` (`validation-decisions-dropped`) expose dropped counts across typed, JSON/DirectBridge, text batch, and individual commands; `accept-routes` and `reject-routes` (`adj_rib_in/rib_commands.go`) gain optional trailing `[<msgID> [<peerOwner> <connectionID>]]` sharing nine-field `batchValidateCommand`'s uint64 and provenance-pairing parser while preserving `applyOperatorDecisionLocked` (`adj_rib_in/received_operator.go`) observational isolation. Six old-contract tests were updated after independent `ze-test-judge` approval, `RFC6811-4-1` discrimination records refreshed, and `plan/journal/late-write-lands-on-the-successor.md` (2026-10-23) marked fixed.
+- **Phase 3 (`0f0fe8e2d6`):** All five callers of `routeinstall.New` (`internal/component/bgp/plugins/rib/rib_remote.go`, `internal/plugins/ospf/spf_wiring.go`, `internal/plugins/isis/spf_wiring.go`, `internal/plugins/static/register.go`, `internal/plugins/connected/connected.go`) and both forked `bgp-rib` next-hop metric lookups (`RIBManager.igpDistance` in `rib_remote.go` and `remoteRIB.prospectiveDistance` in `rib_next_hop.go`) bind to the plugin's `sdk.SignalContext()` run context. `routeinstall.Sink.send` (`internal/core/rib/routeinstall/sink.go`) exits quietly on `s.ctx.Err() != nil` without retrying or closing the client (R-10). `plan/journal/stop-leaves-the-work-running.md` rows `2026-10-12` and `2026-11-11` marked fixed.
+- **Phase 4 (`5b5a0b9c0e`):** `deliverPeerState` (`internal/component/bgp/server/events.go`) calls `endFailedStateRecipient` (`Warn` with plugin, peer, event, `ze.plugin.delivery.timeout`, `CodeDoctorBGPPluginEventsUndelivered`, plus `proc.Stop()`) on delivery failure/timeout when `!s.IsStopping()` (`internal/component/plugin/server/server.go`), so the supervisor raises the crash report and applies the declared failure policy before delivery continues. `refuseStage1DependencyCycle` (`internal/component/plugin/server/stage1_cycle.go`, called from `engineStartupSink.onRegistration` in `startup.go`) refuses external/forked Stage 1 dependency cycles against selected plugins (`LookupRegistration` in `internal/component/plugin/registration.go`); `sortByReverseDependencyTier` removes the ascending name-order fallback and uses `compiledRegistryTiers` + `reportStateOrderFailure` on any unreachable cycle.
+- **Phase 5 (`1fd4c9a6c0`):** Compiled observer fixtures (`internal/test/fixture/register_bgp_plugin_lifecycle.go`, `plugin_fixture_rpki_unversioned{,_test}.go`, `plugin_fixture_gr_retention{,_test}.go`) and all four promoted functional `.ci` tests (`test/plugin/rpki-unversioned-decision-after-withdraw.ci`, `test/plugin/gr-retained-count-on-tcp-loss.ci`, `test/plugin/gr-retained-count-on-tcp-loss-forked.ci`, `test/plugin/gr-notification-retains-no-route.ci`), plus `RFC4724-4.2-3` positive and negative discrimination proofs, `enforced` audit verdict, and `plan/journal/unwired-feature.md` (2026-09-08) marked fixed.
+- **Phase 6a–6c (`f033453548`, `ab179d630c`, `092c5f0298`, plus `names.go`/`bgp_test.go` carry in `2ad584a09e`):** Verified BIRD v3.4.0 GR source fact (`c3669497e3949b942d86d07e343092cc439b4659`), built `test/interop/scenarios/bgp-gr-retention-bird/` and checker (`internal/le/interoplab/bgp/{register,prepare,check}_gr_retention_bird*.go`), fixed the live-interop `bgp-gr` EOR/reconnect cycle-release defect (`ab179d630c`), verified live GREEN (4m24s) and mutant RED (assertion 6) on `claude`, committed lab recording + replay test `TestGRRetentionBIRDReplaysTheLabRecording`, and updated `features/bgp-protocol.md` and `docs/architecture/testing/interop.md` row 79.
+
+### Bugs Found/Fixed
+- **`bgp-gr` retained cycle leaked `gr-state`, safety timer, and `retainedPeers` after EOR or full reconnect purge (`ab179d630c`):** Discovered when live BIRD 3.4.0 interop (`bgp-gr-retention-bird`) failed assertion 10 (`gr-state` remained present after End-of-RIB). Root cause: `onEORReceived` and `onSessionReestablished` (`internal/component/bgp/plugins/gr/gr_state.go`) deleted the peer from `m.peers` when the last retained family completed without returning completion to `handleEOREvent` / `handleStructuredState` (`gr.go`), so `request bgp rib source release-routes` and `forgetEarlierRetained` were never called (`purgePhysicalSourceCommand` passes `complete=false` to `removePhysicalSource`). Fixed with `onEORReceivedComplete`, `onSessionReestablishedComplete`, and cycle-closing `release-routes` + `forgetEarlierRetained` dispatch. Covered by `internal/component/bgp/plugins/gr/gr_eor_complete_test.go` (`TestEORCompletionReleasesRetainedCycleInRealRIB`, `TestPartialEORLeavesRetainedCycleActive`, `TestReconnectDroppingAllFamiliesReleasesRetainedCycleInRealRIB`), updated approved `RFC4724-4.2-8` tests, 5 re-audited `enforced` RFC 4724 / RFC 9494 verdicts, and live BIRD 3.4.0 interop `bgp-gr-retention-bird`.
+
+### Documentation Updates
+- `docs/architecture/plugin/rib-storage-design.md` (`458dad4254`, approved departure): rewrote "Validation eligibility" for unversioned `MsgID == 0` drop + `dropped`/`validation-decisions-dropped` + optional `[<msgID> [<peerOwner> <connectionID>]]` on `accept-routes`/`reject-routes`. Anchors: `adj_rib_in/rib_validation.go`, `adj_rib_in/rib_commands.go`, `adj_rib_in/rib.go`.
+- `docs/architecture/api/process-protocol.md` (`458dad4254`, approved departure): rewrote `batch-validate` msgID-0 contract and `BatchValidateResult.Dropped`, and documented Stage 1 dependency-cycle refusal (`internal/component/plugin/server/stage1_cycle.go -- refuseStage1DependencyCycle, stage1DependencyCycleError`).
+- `docs/plugin-development/protocol.md` (`458dad4254`): added `### Batch validation decisions` anchored to `pkg/plugin/rpc/bridge.go -- ValidationDecision, BatchValidateResult`, `pkg/plugin/sdk/sdk_engine.go -- BatchValidate`, `internal/component/bgp/plugins/adj_rib_in/rib_validation.go -- storeEarlyDecision, applyDecision`.
+- `docs/guide/command-reference.md` (`458dad4254`) and `docs/architecture/api/commands.md` (`9e954be0ea`, `458dad4254`): added `validation-decisions-dropped` to `show bgp adj-rib-in status`.
+- `docs/architecture/forked-route-install.md` (`0f0fe8e2d6`): documented run-context binding for all five `routeinstall.New` callers, quiet `Sink.send` cancellation, and `RIBManager.igpDistance` / `remoteRIB.prospectiveDistance` run-context timeouts.
+- `docs/architecture/ospf/ospf-8-spf-rib.md`, `docs/architecture/isis/isis-9-spf-rib.md`, `docs/architecture/static-routes.md`: checked; none describe `routeinstall.Sink` context mechanics (all defer to `docs/architecture/forked-route-install.md`), so unaffected.
+- `docs/guide/graceful-restart.md` (`5b5a0b9c0e` + closure Commit A): documented Stage 1 cycle refusal, `deliverPeerState` failure handling (`endFailedStateRecipient`, `compiledRegistryTiers`, `refuseStage1DependencyCycle`), and cycle-closing `release-routes` on EOR / reconnect completion (`handleStructuredState`, `handleEOREvent`, `onSessionReestablishedComplete`, `onEORReceivedComplete`).
+- `docs/architecture/plugin/plugin-relationships.md` (`5b5a0b9c0e`): updated `bgp-gr/retention` row with peer-state delivery failure handling and Stage 1 cycle refusal anchored to `bgp/server/events.go` and `plugin/server/stage1_cycle.go`.
+- `docs/architecture/testing/interop.md` (`f033453548`, `092c5f0298`): marked BIRD 3.4.0 GR Facts row `verified:` and added row 79 (`bgp-gr-retention-bird`) with live GREEN and mutant RED verdicts + anchors.
+- `features/bgp-protocol.md` (`092c5f0298`): added the 3 GR `.ci` tests, `bgp/bgp-gr-retention-bird`, and updated `Doc review` (2026-12-03).
+- `website/changes/fragments/single-owner-lifecycle-3-bgp-plugins.md` (closure Commit A): operator-facing news fragment (`topic: BGP`, `feature: bgp-protocol`, `found-by: interop`).
+- `./le doc check all`: source anchors, YANG/handler contracts (597 YANG commands), rules render/digest, discovery index, and 3178 digest anchors all passed; only 3 unrelated failures (`docs/guide/dataplane-features.md` pre-existing drift, and sandbox-blocked reads of sibling `../wiki` and `../gh-pages` checkouts).
+
+### Deviations from Plan
+- **In-scope live-interop fix (`ab179d630c`):** Added `onEORReceivedComplete` / `onSessionReestablishedComplete` (`gr_state.go`) and cycle-closing `release-routes` / `forgetEarlierRetained` dispatch (`gr.go`) to resolve the `gr-state` leak exposed by live BIRD 3.4.0 interop assertion 10. Four design-digest-pinned sections of this spec (`Task`, `Acceptance Criteria`, `Design documents`, `Design presentation` excluding `Choices for Thomas`) were preserved byte-identical to keep Thomas's approved design digest (`bd7057be640a...`) valid for `departureRefusal`, while the fix and its proofs are recorded here and in `Implementation Audit`, `Goal Validation`, and `Pre-Commit Verification`.
+- **Six old-contract tests judged instead of two:** Beyond the two tests named in the TDD Plan (`TestAcceptNonExistentRoute` and `"unknown prefix still buffers"` in `rfc6811_rib_validation_test.go`), four additional pre-existing tests (`TestEarlyDecisionAppliedOnArrival`, `TestEarlyRejectDropsRoute`, `TestBatchValidateEarlyDecisions`, `TestBatchValidateAtMaxCount`) sent `msgID == 0` expecting early buffering; all six went through independent `ze-test-judge` approval before editing (`458dad4254`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 6b (`ab179d630c`) fixed `bgp-gr` EOR and reconnect completion to dispatch `release-routes` and clear `gr-state` immediately, but did not update steps 4 and 7 of `docs/guide/graceful-restart.md` (`Peer Restarts`) | `docs/guide/graceful-restart.md` still mentioned only `purge-stale` on reconnect and End-of-RIB, omitting the cycle-closing `release-routes` dispatch | Step 4 documentation review during `/ze-close` | Updated `docs/guide/graceful-restart.md` in Commit A with source anchors to `gr.go` (`handleStructuredState`, `handleEOREvent`) and `gr_state.go` (`onSessionReestablishedComplete`, `onEORReceivedComplete`) |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Unversioned (`msgID == 0`) validation decision applies only to present route; drops without buffering when absent, reports `dropped` and status counter | Done | `internal/component/bgp/plugins/adj_rib_in/rib_validation.go:182-191,331-352`, `rib_commands.go:252-400`, `rib.go:190-193`, `pkg/plugin/rpc/bridge.go:991-995` | `458dad4254`, `9e954be0ea` |
+| `accept-routes` / `reject-routes` gain optional trailing `[<msgID> [<peerOwner> <connectionID>]]` sharing `batch-validate` parser & provenance rules | Done | `internal/component/bgp/plugins/adj_rib_in/rib_commands.go:98-218,628-680`, `received_operator.go:16-47` | `458dad4254` |
+| All 5 `routeinstall.New` callers (`bgp-rib`, `ospf`, `isis`, `static`, `connected`) + both `bgp-rib` forked metric lookups bind to plugin run context; `Sink.send` exits quietly on cancel | Done | `internal/core/rib/routeinstall/sink.go:66-70,162-180`, `rib/rib.go:926`, `rib/rib_remote.go:67,99-111`, `rib/rib_next_hop.go:272`, `ospf/{register,spf_wiring}.go`, `isis/{register,spf_wiring}.go`, `static/register.go`, `connected/connected.go` | `0f0fe8e2d6` |
+| Failed/timed-out peer-state delivery stops failed recipient via `proc.Stop()` when daemon is running; Stage 1 refuses cyclic deps; no name-order fallback | Done | `internal/component/bgp/server/events.go:860-950,1201-1265`, `internal/component/plugin/server/{server.go:1168-1182,stage1_cycle.go,stage1_checks.go,startup.go:1033-1038}`, `internal/component/plugin/registration.go:323-327` | `5b5a0b9c0e` |
+| GR retention proven on both transports (`.ci` internal/forked + NOTIFICATION negative twin) and against BIRD 3.4.0 interop, plus cycle-closing `release-routes` on EOR/reconnect completion | Done | `test/plugin/gr-*.ci`, `internal/test/fixture/plugin_fixture_gr_retention.go`, `test/interop/scenarios/bgp-gr-retention-bird/`, `internal/le/interoplab/bgp/*_gr_retention_bird*.go`, `internal/component/bgp/plugins/gr/{gr.go,gr_state.go}` | `1fd4c9a6c0`, `f033453548`, `ab179d630c`, `092c5f0298` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestUnversionedDecisionAfterWithdrawLeavesReannouncementPending`, `TestAcceptPendingRoute` | `adj_rib_in/rib_validation.go::applyDecision` |
+| AC-2 | Done | `TestUnversionedDecisionAfterWithdrawLeavesReannouncementPending`, `TestRejectRemovesInstalledRoute` | `adj_rib_in/rib_validation.go::applyToInstalled` |
+| AC-3 | Done | `TestUnversionedDecisionWithNoRouteIsDropped`, `TestUnversionedTextBatchReportsDropped`, `TestUnversionedIndividualCommandReportsDropped`, `TestAdjRIBInStatusCountsDroppedDecisions`, `TestBatchValidateJSONReportsDroppedUnversionedDecision`, `TestBatchValidateResultDecodesDropped`, `test/plugin/rpki-unversioned-decision-after-withdraw.ci` | All 4 entries + status counter |
+| AC-4 | Done | `TestUnversionedDecisionAfterWithdrawLeavesReannouncementPending` (structured + full-JSON), `test/plugin/rpki-unversioned-decision-after-withdraw.ci` | Re-announcement stays pending |
+| AC-5 | Done | `TestVersionedDecisionAheadOfRouteStillBuffers` | Versioned buffering + immediate predecessor ineligibility preserved |
+| AC-6 | Done | `TestEarlyDecisionBufferHoldsNoUnversionedEntry`, grep of `adj_rib_in/rib_validation.go` | Zero arm removed from `applyEarlyDecision`; `storeEarlyDecision` refuses 0 |
+| AC-7 | Done | `TestRemoteSinkStopsWithPluginContext`, `TestSinkFlushEndedByItsContextIsNotAPersistentFailure`, `TestSocketMetricFeedReselectsRetainedRoutes` (`go test -race -count=20` pass in `0f0fe8e2d6`) | Run-context cancellation unblocks `Sink.Flush` quietly |
+| AC-8 | Done | `TestIGPDistanceStopsWithPluginContext`, `TestProspectiveDistanceStopsWithPluginContext` | Zero `context.Background()` in `rib_remote.go` and `rib_next_hop.go` |
+| AC-9 | Done | `test/plugin/gr-retained-count-on-tcp-loss.ci` + `RFC4724-4.2-3` positive discrimination & `enforced` audit | Internal `bgp-gr`: 3/3 stale routes + `gr-state` |
+| AC-10 | Done | `test/plugin/gr-retained-count-on-tcp-loss-forked.ci` | Forked `bgp-gr` (`process separate`): 3/3 stale routes + `gr-state` |
+| AC-11 | Done | `test/plugin/gr-notification-retains-no-route.ci` + `RFC4724-4.2-3` negative discrimination & `enforced` audit | NOTIFICATION close: 0 routes, no `gr-state` |
+| AC-12 | Done | `TestPeerDownReachesDependencyAfterDependentAnswered` | Sequential acknowledged reverse-dependency delivery |
+| AC-13 | Done | `TestPeerDownDeliveryFailureEndsDependentBeforeDependency` (internal error + restart, forked timeout + ignore), `TestPeerDownDeliveryFailureDuringStopEndsNothing` (stop + already-stopping survivors) | `deliverPeerState` -> `endFailedStateRecipient` -> `proc.Stop()` |
+| AC-14 | Done | `TestStage1RefusesDependencyCycle` (external+compiled, external+external), `TestStage1AcceptsEdgeToUnselectedPlugin` | `refuseStage1DependencyCycle` in `stage1_cycle.go` |
+| AC-15 | Done | `bgp-gr-retention-bird` live on `claude` (GREEN 4m24s, mutant RED assertion 6), `TestBespokeCheckerBranches/bgp-gr-retention-bird`, `TestGRRetentionBIRDReplaysTheLabRecording` | BIRD 3.4.0 retention, stale mark, EOR purge & `gr-state` clear |
+| AC-16 | Done | `TestPeerStateOrderFailureNeverOrdersByName` | `compiledRegistryTiers` + `reportStateOrderFailure`, never name order |
+| AC-17 | Done | `TestIndividualCommandWithMsgIDBuffersAheadOfRoute`, `TestIndividualCommandRefusesMalformedMsgID`, `TestIndividualAndBatchParseMsgIDAlike` | Shared uint64 + provenance-pairing parser + observational isolation |
+| AC-18 | Done | `TestOSPFRemoteSinkStopsWithPluginContext`, `TestISISRemoteSinkStopsWithPluginContext`, `TestStaticRemoteSinkStopsWithPluginContext`, `TestConnectedRemoteSinkStopsWithPluginContext` | Zero non-test `routeinstall.New(context.Background(), ...)` in tree |
+| In-scope live-interop fix (`ab179d630c`) | Done | `TestEORCompletionReleasesRetainedCycleInRealRIB`, `TestPartialEORLeavesRetainedCycleActive`, `TestReconnectDroppingAllFamiliesReleasesRetainedCycleInRealRIB`, `bgp-gr-retention-bird` assertion 10 | `onEORReceivedComplete` / `onSessionReestablishedComplete` -> `release-routes` + `forgetEarlierRetained` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestUnversionedDecisionWithNoRouteIsDropped` | Done | `internal/component/bgp/plugins/adj_rib_in/rib_validation_unversioned_test.go` | AC-3 typed |
+| `TestUnversionedDecisionAfterWithdrawLeavesReannouncementPending` | Done | `internal/component/bgp/plugins/adj_rib_in/rib_validation_unversioned_test.go` | AC-4 + AC-1/AC-2 |
+| `TestUnversionedTextBatchReportsDropped` | Done | `internal/component/bgp/plugins/adj_rib_in/rib_validation_unversioned_test.go` | AC-3 text batch |
+| `TestUnversionedIndividualCommandReportsDropped` | Done | `internal/component/bgp/plugins/adj_rib_in/rib_validation_unversioned_test.go` | AC-3 accept & reject |
+| `TestVersionedDecisionAheadOfRouteStillBuffers` | Done | `internal/component/bgp/plugins/adj_rib_in/rib_validation_unversioned_test.go` | AC-5 |
+| `TestEarlyDecisionBufferHoldsNoUnversionedEntry` | Done | `internal/component/bgp/plugins/adj_rib_in/rib_validation_unversioned_test.go` | AC-6 |
+| `TestAdjRIBInStatusCountsDroppedDecisions` | Done | `internal/component/bgp/plugins/adj_rib_in/rib_validation_unversioned_test.go` | AC-3 status counter |
+| `TestIndividualCommandWithMsgIDBuffersAheadOfRoute` | Done | `internal/component/bgp/plugins/adj_rib_in/rib_validation_unversioned_test.go` | AC-17 |
+| `TestIndividualCommandRefusesMalformedMsgID` | Done | `internal/component/bgp/plugins/adj_rib_in/rib_validation_unversioned_test.go` | AC-17 negative/boundary |
+| `TestIndividualAndBatchParseMsgIDAlike` | Done | `internal/component/bgp/plugins/adj_rib_in/rib_validation_unversioned_test.go` | Shared parser & `2^64-1`/`2^64` |
+| `TestBatchValidateJSONReportsDroppedUnversionedDecision` | Done | `internal/component/plugin/server/dispatch_registry_test.go` | AC-3 JSON + DirectBridge |
+| `TestBatchValidateResultDecodesDropped` | Done | `pkg/plugin/sdk/sdk_engine_result_test.go` | SDK decoding |
+| `TestRPKIDecisionCarriesEventMessageID` | Done | `internal/component/bgp/plugins/rpki/rpki_decision_msgid_test.go` | A-1 |
+| `TestRemoteSinkStopsWithPluginContext` | Done | `internal/component/bgp/plugins/rib/rib_remote_test.go` | AC-7 |
+| `TestIGPDistanceStopsWithPluginContext` | Done | `internal/component/bgp/plugins/rib/rib_remote_test.go` | AC-8 |
+| `TestProspectiveDistanceStopsWithPluginContext` | Done | `internal/component/bgp/plugins/rib/rib_remote_test.go` | AC-8 |
+| `TestSocketMetricFeedReselectsRetainedRoutes` | Done | `internal/component/bgp/plugins/rib/rib_remote_test.go` | AC-7 (`-race -count=20`) |
+| `TestSinkFlushEndedByItsContextIsNotAPersistentFailure` | Done | `internal/core/rib/routeinstall/sink_test.go` | R-10 |
+| `TestOSPFRemoteSinkStopsWithPluginContext` | Done | `internal/plugins/ospf/spf_wiring_remote_test.go` | AC-18 |
+| `TestISISRemoteSinkStopsWithPluginContext` | Done | `internal/plugins/isis/spf_wiring_remote_test.go` | AC-18 |
+| `TestStaticRemoteSinkStopsWithPluginContext` | Done | `internal/plugins/static/remote_sink_test.go` | AC-18 |
+| `TestConnectedRemoteSinkStopsWithPluginContext` | Done | `internal/plugins/connected/remote_sink_test.go` | AC-18 |
+| `TestPeerDownReachesDependencyAfterDependentAnswered` | Done | `internal/component/bgp/server/retention_order_test.go` | AC-12 |
+| `TestPeerDownDeliveryFailureEndsDependentBeforeDependency` | Done | `internal/component/bgp/server/retention_order_test.go` | AC-13 |
+| `TestPeerDownDeliveryFailureDuringStopEndsNothing` | Done | `internal/component/bgp/server/retention_order_test.go` | AC-13 survivors |
+| `TestPeerStateOrderFailureNeverOrdersByName` | Done | `internal/component/bgp/server/retention_order_test.go` | AC-16 |
+| `TestStage1RefusesDependencyCycle` | Done | `internal/component/plugin/server/startup_dependency_test.go` | AC-14 |
+| `TestStage1AcceptsEdgeToUnselectedPlugin` | Done | `internal/component/plugin/server/startup_dependency_test.go` | AC-14 survivor |
+| `TestEORCompletionReleasesRetainedCycleInRealRIB` / `TestPartialEORLeavesRetainedCycleActive` / `TestReconnectDroppingAllFamiliesReleasesRetainedCycleInRealRIB` | Done | `internal/component/bgp/plugins/gr/gr_eor_complete_test.go` | In-scope `ab179d630c` fix |
+| `test/plugin/rpki-unversioned-decision-after-withdraw.ci` | Done | `test/plugin/rpki-unversioned-decision-after-withdraw.ci` | AC-3, AC-4 |
+| `test/plugin/gr-retained-count-on-tcp-loss.ci` | Done | `test/plugin/gr-retained-count-on-tcp-loss.ci` | AC-9, `RFC4724-4.2-3` positive |
+| `test/plugin/gr-retained-count-on-tcp-loss-forked.ci` | Done | `test/plugin/gr-retained-count-on-tcp-loss-forked.ci` | AC-10 |
+| `test/plugin/gr-notification-retains-no-route.ci` | Done | `test/plugin/gr-notification-retains-no-route.ci` | AC-11, `RFC4724-4.2-3` negative |
+| `bgp-gr-retention-bird` + `TestGRRetentionBIRDReplaysTheLabRecording` | Done | `test/interop/scenarios/bgp-gr-retention-bird/`, `internal/le/interoplab/bgp/check_gr_retention_bird_test.go` | AC-15 |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/bgp/plugins/adj_rib_in/{rib.go,rib_validation.go,rib_commands.go,received_operator.go,rib_validation_unversioned_test.go}` | Done | `458dad4254` (+ `rib.go` in `9e954be0ea`) |
+| `pkg/plugin/rpc/bridge.go`, `pkg/plugin/sdk/{sdk_engine.go,sdk_engine_result_test.go}`, `internal/component/plugin/server/dispatch_registry_test.go`, `internal/component/bgp/plugins/rpki/rpki_decision_msgid_test.go` | Done | `458dad4254` |
+| `internal/component/bgp/plugins/rib/{rib.go,rib_remote.go,rib_next_hop.go,rib_remote_test.go}`, `internal/core/rib/routeinstall/{sink.go,sink_test.go}` | Done | `0f0fe8e2d6` |
+| `internal/plugins/{ospf,isis}/{register.go,spf_wiring.go,spf_wiring_remote_test.go}`, `internal/plugins/static/{register.go,remote_sink_test.go}`, `internal/plugins/connected/{connected.go,remote_sink_test.go}` | Done | `0f0fe8e2d6` |
+| `internal/component/bgp/server/{events.go,retention_order_test.go}`, `internal/component/plugin/registration.go`, `internal/component/plugin/server/{server.go,stage1_checks.go,stage1_cycle.go,startup.go,startup_dependency_test.go}` | Done | `5b5a0b9c0e` |
+| `internal/test/fixture/{register_bgp_plugin_lifecycle.go,plugin_fixture_rpki_unversioned*.go,plugin_fixture_gr_retention*.go}`, `test/plugin/{rpki-unversioned-decision-after-withdraw,gr-retained-count-on-tcp-loss,gr-retained-count-on-tcp-loss-forked,gr-notification-retains-no-route}.ci` | Done | `1fd4c9a6c0` |
+| `internal/component/bgp/plugins/gr/{gr.go,gr_state.go,gr_eor_complete_test.go}` | Done | In-scope fix (`ab179d630c`) |
+| `test/interop/scenarios/bgp-gr-retention-bird/*`, `internal/le/interoplab/bgp/{names.go,*_gr_retention_bird*.go,testdata/bgp-gr-retention-bird/*.jsonl}` | Done | `f033453548`, `092c5f0298`, `2ad584a09e` |
+| Docs, journal rows, RFC proofs/audits, `features/bgp-protocol.md`, `website/changes/fragments/single-owner-lifecycle-3-bgp-plugins.md` | Done | `0f0fe8e2d6`, `5b5a0b9c0e`, `458dad4254`, `1fd4c9a6c0`, `f033453548`, `ab179d630c`, `092c5f0298`, Commit A |
+
+### Audit Summary
+- **Total items:** 58 (5 Task requirements, 19 ACs including in-scope `ab179d630c`, 34 test entries)
+- **Done:** 58
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (recorded in Deviations: in-scope `ab179d630c` fix; 6 old-contract tests judged instead of 2)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| 1. Unversioned (`msgID == 0`) validation decision applies only to a present route; otherwise dropped without buffering and reported via `dropped` / `validation-decisions-dropped`; versioned decisions (including optional `[<msgID> [<peerOwner> <connectionID>]]` on `accept-routes`/`reject-routes`) keep buffering with source provenance | Unit + functional `.ci` + RFC discrimination | `adj_rib_in` unit suite passed (38.3s, `458dad4254`), `plugin/server` + `pkg/plugin/sdk` + `rpki` passed; `test/plugin/rpki-unversioned-decision-after-withdraw.ci` passed (`1fd4c9a6c0`); `RFC6811-4-1` discrimination records observed clean PASS / broken FAIL |
+| 2. Forked route-installing plugins (`bgp-rib`, `ospf`, `isis`, `static`, `connected`) and forked `bgp-rib` next-hop metric lookups stop promptly when their plugin run context ends | Unit + `-race -count=20` stress | `TestRemoteSinkStopsWithPluginContext`, `TestIGPDistanceStopsWithPluginContext`, `TestProspectiveDistanceStopsWithPluginContext`, `TestSinkFlushEndedByItsContextIsNotAPersistentFailure`, `Test{OSPF,ISIS,Static,Connected}RemoteSinkStopsWithPluginContext` passed; `go test -race -count=20 ./internal/component/bgp/plugins/rib/` passed (126.4s, exit 0, `0f0fe8e2d6`) |
+| 3. GR-capable peer routes are retained marked stale on TCP loss (internal and forked `bgp-gr`), released on NOTIFICATION, purged + `gr-state` released on EOR/reconnect, failed peer-state recipients are stopped before continuing, and BIRD 3.4.0 interop proves end-to-end retention & purge | Unit + functional `.ci` + RFC discrimination + live BIRD 3.4.0 Docker interop + replay | `retention_order_test.go` + `startup_dependency_test.go` passed (`5b5a0b9c0e`); `gr-retained-count-on-tcp-loss.ci`, `gr-retained-count-on-tcp-loss-forked.ci`, `gr-notification-retains-no-route.ci` passed 4/4 (`1fd4c9a6c0`); `RFC4724-4.2-3` and `RFC4724-4.2-8` discrimination clean PASS / broken FAIL + 5 `enforced` audits (`ab179d630c`); live BIRD 3.4.0 `bgp-gr-retention-bird` on `claude` GREEN 4m24s + mutant RED assertion 6 + `TestGRRetentionBIRDReplaysTheLabRecording` (`092c5f0298`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None — every in-scope item (AC-1..AC-18 plus in-scope live-interop fix `ab179d630c`) is complete; out-of-scope BMP late-attach/forked residuals were pre-routed before this spec began | N/A | `plan/release/fixes/spec-bmp-late-attach-and-forked.md` (pre-existing owner of out-of-scope BMP residuals) |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/single-owner-lifecycle-3-bgp-plugins-2982b3d4-6268-4cc6-9690-59784cdc131a.md` |
+| `./le spec review check` | `review_gate: OK (64 code files, clean, hashes match tmp/review/single-owner-lifecycle-3-bgp-plugins-2982b3d4-6268-4cc6-9690-59784cdc131a.md)` |
+| Rounds | 1 (0 BLOCKER, 0 ISSUE in code/tests; 1 stale doc paragraph in `docs/guide/graceful-restart.md` repaired in Commit A) |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-docs+style+rfc (`/ze-review` + `/ze-review-spec` over all 7 `Spec-work` commits + Commit A) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | NOTE (doc drift fixed in Step 4) | `docs/guide/graceful-restart.md` steps 4 and 7 omitted `ab179d630c`'s cycle-closing `release-routes` dispatch clearing `gr-state` on EOR / full reconnect purge | `docs/guide/graceful-restart.md:171-174` | Updated steps 4 and 7 with source anchors to `gr.go` (`handleStructuredState`, `handleEOREvent`) and `gr_state.go` (`onSessionReestablishedComplete`, `onEORReceivedComplete`) in Commit A |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/bgp/plugins/adj_rib_in/rib_validation_unversioned_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 25330 3 Dec 12:58 internal/component/bgp/plugins/adj_rib_in/rib_validation_unversioned_test.go` |
+| `internal/component/bgp/plugins/rpki/rpki_decision_msgid_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 3790 3 Dec 12:58 internal/component/bgp/plugins/rpki/rpki_decision_msgid_test.go` |
+| `internal/component/bgp/plugins/gr/gr_eor_complete_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 9460 3 Dec 17:25 internal/component/bgp/plugins/gr/gr_eor_complete_test.go` |
+| `internal/component/plugin/server/stage1_cycle.go` | Yes | `-rw-r--r--@ 1 thomas staff 9520 3 Dec 13:14 internal/component/plugin/server/stage1_cycle.go` |
+| `internal/plugins/{connected/remote_sink_test.go,isis/spf_wiring_remote_test.go,ospf/spf_wiring_remote_test.go,static/remote_sink_test.go}` | Yes | `4461`, `2966`, `3457`, `3879` bytes respectively (`ls -la`, 2026-12-03) |
+| `internal/test/fixture/{register_bgp_plugin_lifecycle.go,plugin_fixture_rpki_unversioned{,_test}.go,plugin_fixture_gr_retention{,_test}.go}` | Yes | `662`, `7701`, `3559`, `10803`, `4982` bytes respectively (`ls -la`, 2026-12-03) |
+| `test/plugin/{rpki-unversioned-decision-after-withdraw,gr-retained-count-on-tcp-loss,gr-retained-count-on-tcp-loss-forked,gr-notification-retains-no-route}.ci` | Yes | `3059`, `3866`, `3114`, `3579` bytes respectively (`ls -la`, 2026-12-03) |
+| `test/interop/scenarios/bgp-gr-retention-bird/{ze.conf,bird.conf,bird-after.conf}` | Yes | `1080`, `460`, `429` bytes respectively (`ls -la`, 2026-12-03) |
+| `internal/le/interoplab/bgp/{register,prepare,check}_gr_retention_bird*.go` + `testdata/bgp-gr-retention-bird/bgp-gr-retention-bird-62RKIL4RFKZMVA4SOIZZI46NDF.jsonl` | Yes | `551`, `2459`, `12242`, `14937`, `15818`, `19348` bytes respectively (`ls -la`, 2026-12-03) |
+| `standards/rfc/discrimination/rfc4724/RFC4724-4.2-3.json` | Yes | `-rw-r--r--@ 1 thomas staff 2245 3 Dec 14:29 standards/rfc/discrimination/rfc4724/RFC4724-4.2-3.json` |
+| `website/changes/fragments/single-owner-lifecycle-3-bgp-plugins.md` | Yes | `-rw-r--r--@ 1 thomas staff 3044 3 Dec 19:26 website/changes/fragments/single-owner-lifecycle-3-bgp-plugins.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-6, AC-17 | Unversioned decisions apply to present routes only, drop when absent (`dropped` / `validation-decisions-dropped`), zero arm removed from `applyEarlyDecision`, optional `[<msgID> [<peerOwner> <connectionID>]]` shared parser | Read `adj_rib_in/rib_validation.go` (`storeEarlyDecision:332 if d.MsgID == 0 { return false }`, `applyEarlyDecision:304 if ed.msgID != pr.route.MsgID`), `rib_commands.go` (`parseIndividualDecisionIdentity`, `batchValidateCommand`, `status`), `rib.go:193 droppedValidationDecisions`; `458dad4254` unit runs GREEN + `1fd4c9a6c0` `.ci` GREEN |
+| AC-7, AC-8, AC-18 | All 5 `routeinstall.New` callers and both forked `bgp-rib` metric lookups bind to plugin run context; zero `context.Background()` | `git grep -n "routeinstall.New" internal/ pkg/ cmd/` confirms all 5 production callers pass `ctx`/`runCtx`; `git grep -n "context\.Background" internal/component/bgp/plugins/rib/rib_remote.go internal/component/bgp/plugins/rib/rib_next_hop.go` returned `NONE (0 hits)`; `0f0fe8e2d6` unit + `go test -race -count=20` GREEN |
+| AC-9..AC-11, AC-15 | GR retention (3 stale routes internal & forked), NOTIFICATION 0-route negative twin, BIRD 3.4.0 interop retention + EOR purge + `gr-state` clear (`ab179d630c`) | `1fd4c9a6c0` 4/4 `.ci` GREEN + `RFC4724-4.2-3` discrimination/audit `enforced`; `ab179d630c` `gr` unit GREEN + 5 RFC audits `enforced`; `092c5f0298` live `claude` BIRD 3.4.0 GREEN 4m24s, mutant RED assertion 6, `TestGRRetentionBIRDReplaysTheLabRecording` GREEN |
+| AC-12..AC-14, AC-16 | Reverse-dependency delivery stops failed recipient via `proc.Stop()` when `!s.IsStopping()`, Stage 1 refuses dependency cycles, no name-order fallback | Read `bgp/server/events.go` (`deliverPeerState`, `endFailedStateRecipient`, `sortByReverseDependencyTier`, `compiledRegistryTiers`), `plugin/server/{server.go::IsStopping,stage1_cycle.go::refuseStage1DependencyCycle,startup.go:1033}`; `5b5a0b9c0e` unit tests GREEN |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `request bgp adj-rib-in accept-routes` after withdraw through live daemon | `test/plugin/rpki-unversioned-decision-after-withdraw.ci` | Read `.ci` + `plugin_fixture_rpki_unversioned.go`: sends announce, withdraw, unversioned `accept-routes`, asserts `dropped: true` and no `early`, re-announces, asserts still pending then fresh accept as NotFound (state 2); passed in `1fd4c9a6c0` |
+| GR-capable peer TCP loss, `bgp-gr` and `bgp-rib` internal | `test/plugin/gr-retained-count-on-tcp-loss.ci` | Read `.ci` + `plugin_fixture_gr_retention.go`: asserts 0 NOTIFICATIONs, `routes-in=3`, `route-counts[127.0.0.1].in=3`, `stale-routes=3`, `gr-state` with `restart-time=120`, each prefix `stale=true, stale-level=1`; passed in `1fd4c9a6c0` |
+| GR-capable peer TCP loss, `bgp-gr` forked (`process separate`) | `test/plugin/gr-retained-count-on-tcp-loss-forked.ci` | Read `.ci` (`endpoint gr { internal bgp-gr; process separate; }`) + `plugin_fixture_gr_retention.go`: same 3/3 stale-route assertions over TLS RPC; passed in `1fd4c9a6c0` |
+| GR-capable peer NOTIFICATION close (negative twin) | `test/plugin/gr-notification-retains-no-route.ci` | Read `.ci` (`action=notification`) + `plugin_fixture_gr_retention.go`: asserts `routes-in=0`, `stale-routes=0`, no `gr-state`, received RIB count 0; passed in `1fd4c9a6c0` |
+| Live BIRD 3.4.0 Graceful Restart retention + EOR stale purge | `test/interop/scenarios/bgp-gr-retention-bird/` (interop) | Read `check_gr_retention_bird.go` + `testdata/bgp-gr-retention-bird/*.jsonl`: SIGKILL BIRD, verifies 0 NOTIFICATIONs + 3 stale routes + `gr-state`, restarts `bird -f -R` with 2 routes, verifies EOR purges 3rd route and clears `gr-state`; GREEN on `claude` + replay test GREEN (`092c5f0298`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestRPKIDecisionCarriesEventMessageID` (`rpki/rpki_decision_msgid_test.go`, `458dad4254`) proves structured and JSON RPKI paths copy non-zero `MessageID`, `PeerOwner`, `ConnectionID` |
+| A-2 | confirmed | `TestIndividualCommandWithMsgIDBuffersAheadOfRoute` (`adj_rib_in/rib_validation_unversioned_test.go`, `458dad4254`) proves optional trailing `[<msgID> [<peerOwner> <connectionID>]]` buffers ahead of owned UPDATEs |
+| A-3 | confirmed | `TestPeerDownDeliveryFailureEndsDependentBeforeDependency` and `TestPeerDownDeliveryFailureDuringStopEndsNothing` (`bgp/server/retention_order_test.go`, `5b5a0b9c0e`) |
+| A-4 | confirmed | `test/plugin/gr-retained-count-on-tcp-loss.ci` and `gr-retained-count-on-tcp-loss-forked.ci` both retain 3/3 stale routes on healthy delivery (`1fd4c9a6c0`) |
+| A-5 | confirmed | Read `pkg/plugin/sdk/sdk.go:778`: `startedFn(ctx)` passes the exact `ctx` given to `Plugin.Run(ctx, reg)` |
+| A-6 | confirmed | Searched `stage1_checks.go`/`startup.go` for `ErrCircularDependency` (0 hits; control `startupSelectedPhases` matched); cycle refusal added in `stage1_cycle.go` (`5b5a0b9c0e`) |
+| A-7 | confirmed | Verified BIRD `v3.4.0` commit `c3669497e3949b942d86d07e343092cc439b4659` (`config.Y`, `bgp_postconfig`, `bgp_prepare_capabilities`, `bgp_handle_graceful_restart`, `bgp_rx_end_mark`); `docs/architecture/testing/interop.md` Facts updated to `verified:` (`f033453548`) and confirmed live on `claude` (`092c5f0298`) |
+| A-8 | confirmed | All 4 non-RIB callers (`ospf`, `isis`, `static`, `connected`) thread `sdk.SignalContext()` into `routeinstall.New`, proven by `Test{OSPF,ISIS,Static,Connected}RemoteSinkStopsWithPluginContext` (`0f0fe8e2d6`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Departed pages: `docs/architecture/plugin/rib-storage-design.md` & `docs/architecture/api/process-protocol.md` | Both rewritten in `458dad4254` (`Spec-work: single-owner-lifecycle-3-bgp-plugins`) matching `storeEarlyDecision`, `BatchValidateResult.Dropped`, and `refuseStage1DependencyCycle` | Yes |
+| SDK/CLI/API pages: `docs/plugin-development/protocol.md`, `docs/guide/command-reference.md`, `docs/architecture/api/commands.md` | Updated in `458dad4254` & `9e954be0ea` with `BatchValidateResult.Dropped`, `validation-decisions-dropped`, and optional trailing provenance args | Yes |
+| Forked route-install pages: `docs/architecture/forked-route-install.md` (updated `0f0fe8e2d6`); `ospf-8-spf-rib.md`, `isis-9-spf-rib.md`, `static-routes.md` (read: unaffected) | `git grep` + direct reads confirm `forked-route-install.md` owns the Sink run-context and metric timeout rules; OSPF/IS-IS/static pages defer transport details there | Yes |
+| GR & plugin relationships: `docs/guide/graceful-restart.md` (`5b5a0b9c0e` + Commit A), `docs/architecture/plugin/plugin-relationships.md` (`5b5a0b9c0e`) | Covers `deliverPeerState` failure stop, Stage 1 cycle refusal, `compiledRegistryTiers`, and `ab179d630c` cycle-closing `release-routes` on EOR / reconnect completion | Yes |
+| Feature & interop: `features/bgp-protocol.md`, `docs/architecture/testing/interop.md`, `website/changes/fragments/single-owner-lifecycle-3-bgp-plugins.md` | Verified `092c5f0298` entries + `./le feature report feature bgp-protocol`; news fragment written in Commit A (`topic: BGP`, `feature: bgp-protocol`, `found-by: interop`) | Yes |
+| Unchanged categories (config syntax, wire format, route metadata, Prometheus metrics, doctor runtime deps) | `git show --stat` across all 7 commits confirms zero YANG schema, wire-format, metadata-key, Prometheus metric, or external runtime dependency additions; `./le doc check all` source anchors & YANG/handler contract (597 commands) clean | Yes |
+
+## Core Insight
+
+Every lifecycle bypass closed here shared one root shape: an identity already existed (`RawRoute.MsgID`, the plugin's `sdk.SignalContext`, reverse-dependency peer-state delivery, and `gr_state.go`'s per-family completion), and one unguarded path bypassed it (`MsgID == 0` buffering, `context.Background()`, warn-and-continue / name-order fallback, or deleting `grStateManager`'s peer without dispatching `release-routes`). Enforcing the identity at the single writer or transition (`storeEarlyDecision`, `routeinstall.New`, `deliverPeerState`, `refuseStage1DependencyCycle`, and `onEORReceivedComplete`/`onSessionReestablishedComplete`) eliminated each bypass without adding a second owner or shadow state.
