@@ -197,7 +197,11 @@ func TestStaleWriterDoesNotReenterExport(t *testing.T) {
 				batch := staleReadvertiseBatch(t)
 				a := &reactorAPIAdapter{r: r}
 				target := announceTarget{peer: peer, session: peer.session}
-				// A withdrawal can remove only an advertisement held on this session.
+				// A stale withdrawal removes only the exact advertisement its sent
+				// receipt names, so the batch carries the receipt of the initial
+				// write that installed 10.0.0.0/24. A batch with no receipt fails
+				// closed and writes nothing: TestUnownedStaleWithdrawalSparesFresherOriginatedRoute
+				// and TestStaleRailAnswerAfterExportChange prove that side.
 				if verdict == "withdraw" {
 					peer.session.egressRouteFilter = nil
 					facts := announceFactsFor(peer, batch.Family, netip.MustParseAddr("10.0.0.1"), false, peer.negotiated.Load())
@@ -209,6 +213,10 @@ func TestStaleWriterDoesNotReenterExport(t *testing.T) {
 						t.Fatal(err)
 					}
 					peer.session.egressRouteFilter = func(body []byte) (bool, []byte, [][]byte) { return r.exportFilterForBody(peer, body) }
+					batch.SentOwnerMessage = peer.session.sentReceipt.MessageID()
+					if batch.SentOwnerMessage == 0 {
+						t.Fatal("initial write produced no ownership receipt")
+					}
 				}
 				before := len(conn.written())
 				sent, err := a.sendStaleReadvertise(t.Context(), target, batch, netip.MustParseAddr("10.0.0.1"), false, peer.negotiated.Load())
@@ -343,6 +351,11 @@ func TestStaleWriterRetainsNextHopAdmission(t *testing.T) {
 // TestStaleWriterShapesRawRewrite retains the policy-output shape contract:
 // a mixed raw result withdraws a previously advertised route and announces its
 // permitted survivor in separate messages without evaluating the member twice.
+// The batch carries the sent receipt of the one seed UPDATE that advertised
+// both keys, because a stale write changes only what its receipt names: the
+// withdrawn key and the survivor, which the rewrite re-advertises with new
+// attributes. A batch with no receipt spares the withdrawal and writes the
+// survivor alone (TestUnownedStaleExplicitWithdrawalInModifyBodySparesRoutes).
 func TestStaleWriterShapesRawRewrite(t *testing.T) {
 	for _, typed := range []bool{false, true} {
 		name := "forked"
@@ -362,13 +375,19 @@ func TestStaleWriterShapesRawRewrite(t *testing.T) {
 			peer.settings.ExportPolicy = answerPolicyAt(t, "bgp export", routepolicy.FinalAccept, "stale")
 			gate := peer.session.egressRouteFilter
 			peer.session.egressRouteFilter = nil
-			seed := ownershipWriterUpdate(t, nlriHex(t, "000000144001010040020602010000fde84003040a00000118cb0071"))
+			// 203.0.113.0/24 and 198.51.100.0/24 under ORIGIN INCOMPLETE, so the
+			// rewrite's ORIGIN IGP survivor is a changed route, not a repeat.
+			seed := ownershipWriterUpdate(t, nlriHex(t, "000000144001010240020602010000fde84003040a00000118cb007118c63364"))
 			if err := peer.session.SendUpdate(seed); err != nil {
 				t.Fatal(err)
 			}
 			peer.session.egressRouteFilter = gate
 			before := len(conn.written())
 			batch := staleReadvertiseBatch(t)
+			batch.SentOwnerMessage = peer.session.sentReceipt.MessageID()
+			if batch.SentOwnerMessage == 0 {
+				t.Fatal("seed write produced no ownership receipt")
+			}
 			a := &reactorAPIAdapter{r: r}
 			_, err := a.sendStaleReadvertise(t.Context(), announceTarget{peer: peer, session: peer.session},
 				batch, netip.MustParseAddr("10.0.0.1"), false, peer.negotiated.Load())
