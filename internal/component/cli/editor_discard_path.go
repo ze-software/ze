@@ -135,7 +135,7 @@ func restoreList(working, original *config.Tree, name string) {
 		return
 	}
 	for _, item := range original.GetListOrdered(name) {
-		working.AddListEntry(name, item.Key, item.Value.Clone())
+		working.AddListEntry(name, original.ListEntryKey(name, item.Key), item.Value.Clone())
 	}
 }
 
@@ -150,7 +150,7 @@ func restoreListEntry(working, original *config.Tree, name, key string) {
 	if !ok {
 		return
 	}
-	working.AddListEntry(name, key, entry.Clone())
+	working.AddListEntry(name, original.ListEntryKey(name, key), entry.Clone())
 	working.RepositionListEntries(name, []string{key}, original)
 }
 

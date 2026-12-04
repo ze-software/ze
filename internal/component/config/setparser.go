@@ -1047,6 +1047,7 @@ func (t *Tree) DeleteList(name string) {
 
 	delete(t.lists, name)
 	delete(t.listOrder, name)
+	delete(t.listWritten, name)
 }
 
 // resolveSchemaNode looks up a child node from the parent, handling the root case.

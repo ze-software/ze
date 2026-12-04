@@ -60,7 +60,7 @@ func addExtendedNextHopEntries(src, peer *config.Tree, peerName string, result *
 			continue
 		}
 		for _, nlri := range update.Value.GetListOrdered("nlri") {
-			family := config.StripListKeySuffix(nlri.Key)
+			family := update.Value.ListEntryKey("nlri", nlri.Key)
 			exabgpFamily, covered := extendedNextHopFamilies[family]
 			if !covered {
 				continue

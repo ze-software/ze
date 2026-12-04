@@ -59,7 +59,7 @@ func walkRequired(node Node, data map[string]any, path string, words []string, v
 				if !ok {
 					continue
 				}
-				childWords := append(slices.Clone(words), storedListKeyTokens(n, entryKey)...)
+				childWords := append(slices.Clone(words), ListKeyTokens(n, entryKey)...)
 				childWords = append(childWords, name)
 				walkRequired(child, childData, childPath, childWords, violations)
 			}
@@ -85,7 +85,7 @@ func checkListRequired(listNode *ListNode, data map[string]any, anchorPath strin
 			if !hasNestedMapValue(entryData, reqPath) {
 				fieldStr := textbuf.Join(reqPath, "/")
 				var tb textbuf.Buffer
-				setting := append(slices.Clone(words), storedListKeyTokens(listNode, entryKey)...)
+				setting := append(slices.Clone(words), ListKeyTokens(listNode, entryKey)...)
 				setting = append(setting, reqPath...)
 				tb.Str("set")
 				for _, word := range setting {

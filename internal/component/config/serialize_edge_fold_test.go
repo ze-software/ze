@@ -336,8 +336,8 @@ func TestSerializeEdgeFoldRoundTripKeys(t *testing.T) {
 	assert.NotContains(t, multi, "routing session")
 
 	// The inactive entry is stored first, under 192.0.2.1; the active one is
-	// its duplicate, stored as 192.0.2.1#1 (Tree.AddListEntry). The block
-	// form writes that stored key on its opening line, and so does the line.
+	// its repeat, stored under a generated key (Tree.AddListEntry). The block
+	// form writes the key as written on its opening line, and so does the line.
 	duplicate := formatEdgeFold(t, "route r1 {\n\tnext {\n\t\tinactive: hop 192.0.2.1 {\n\t\t}\n\t\thop 192.0.2.1 {\n\t\t}\n\t}\n}\n")
 	assert.Equal(t, 3, strings.Count(duplicate, "{"),
 		"route, next and the inactive hop open blocks; the active duplicate is its key line:\n%s", duplicate)

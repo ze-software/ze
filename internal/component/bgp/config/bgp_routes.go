@@ -33,7 +33,7 @@ func parseAnnounceAFIRoutes(afiTree *config.Tree) ([]StaticRouteConfig, error) {
 	safis := []string{"unicast", "multicast", "nlri-mpls", "mpls-vpn"}
 	for _, safi := range safis {
 		for _, entry := range afiTree.GetListOrdered(safi) {
-			sr, err := parseRouteConfig(entry.Key, entry.Value)
+			sr, err := parseRouteConfig(afiTree.ListEntryKey(safi, entry.Key), entry.Value)
 			if err != nil {
 				return nil, err
 			}
@@ -53,7 +53,7 @@ func extractRoutesFromTree(tree *config.Tree) (*UpdateBlockRoutes, error) {
 	// Static routes - use ordered iteration to preserve config order
 	if static := tree.GetContainer("static"); static != nil {
 		for _, entry := range static.GetListOrdered("route") {
-			sr, err := parseRouteConfig(entry.Key, entry.Value)
+			sr, err := parseRouteConfig(static.ListEntryKey("route", entry.Key), entry.Value)
 			if err != nil {
 				return nil, err
 			}
@@ -129,7 +129,7 @@ func extractRoutesFromUpdateBlock(update *config.Tree) (*UpdateBlockRoutes, erro
 	}
 
 	for _, nlriEntry := range nlriEntries {
-		famName := config.StripListKeySuffix(nlriEntry.Key)
+		famName := update.ListEntryKey("nlri", nlriEntry.Key)
 		content, _ := nlriEntry.Value.Get("content")
 		line := famName
 		if content != "" {
@@ -342,28 +342,19 @@ func applyAttributesFromTree(tree *config.Tree, sr *StaticRouteConfig) error {
 }
 
 // parseRouteConfig extracts a StaticRouteConfig from a parsed route tree.
-// The prefix key may have a #N suffix for duplicate routes (ADD-PATH support).
+// prefix is the key of the route as written (config.Tree.ListEntryKey): two routes
+// may be written under one prefix (ADD-PATH), and the tree stores the second
+// under a key of its own.
 func parseRouteConfig(prefix string, route *config.Tree) (StaticRouteConfig, error) {
 	sr := StaticRouteConfig{}
 
-	// Strip #N suffix added by AddListEntry for duplicate keys
-	// e.g., "10.0.0.10#1" → "10.0.0.10"
-	actualPrefix := prefix
-	if idx := strings.LastIndex(prefix, "#"); idx > 0 {
-		// Verify suffix is numeric (not part of IPv6 address)
-		suffix := prefix[idx+1:]
-		if _, err := strconv.Atoi(suffix); err == nil {
-			actualPrefix = prefix[:idx]
-		}
-	}
-
 	// Try as prefix first, then as bare IP (host route)
-	p, err := netip.ParsePrefix(actualPrefix)
+	p, err := netip.ParsePrefix(prefix)
 	if err != nil {
 		// Try as bare IP, convert to /32 or /128
-		ip, err2 := netip.ParseAddr(actualPrefix)
+		ip, err2 := netip.ParseAddr(prefix)
 		if err2 != nil {
-			return sr, fmt.Errorf("invalid prefix %s: %w", actualPrefix, err)
+			return sr, fmt.Errorf("invalid prefix %s: %w", prefix, err)
 		}
 		bits := 32
 		if ip.Is6() {

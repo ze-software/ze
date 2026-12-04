@@ -397,9 +397,23 @@ func watchdogUpdateMapRouteFindings(updateMap map[string]any, peerAddr string, s
 			seen = make(map[string]struct{})
 			seenByPool[wdName] = seen
 		}
-		for _, familyKey := range slices.Sorted(maps.Keys(nlriMap)) {
-			nlriData := nlriMap[familyKey]
-			famStr := stripKeySuffix(familyKey)
+		for _, storageKey := range slices.Sorted(maps.Keys(nlriMap)) {
+			nlriData := nlriMap[storageKey]
+			famStr, err := nlriFamilyName(storageKey, nlriData)
+			if err != nil {
+				var tb textbuf.Buffer
+				tb.Str("bgp-watchdog: peer ").Str(peerAddr).
+					Str(" watchdog ").Str(wdName).
+					Str(" has an NLRI entry whose family could not be read (").Err(err).
+					Str("), so the route cannot be tracked or advertised.")
+				findings = append(findings, rpc.DoctorCheckDiagnostic{
+					Code:     codeDoctorBGPWatchdogRouteDropped,
+					Severity: string(diagnostic.SeverityError),
+					Message:  tb.String(),
+					Fix:      fixConfigValidate,
+				})
+				continue
+			}
 			if _, ok := family.LookupFamily(famStr); !ok {
 				routeDesc := formatUnknownFamilyRouteDesc(famStr, nlriData)
 				var tb textbuf.Buffer

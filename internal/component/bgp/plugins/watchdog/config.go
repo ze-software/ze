@@ -24,8 +24,10 @@ import (
 )
 
 // parseConfig extracts per-peer watchdog route pools from a BGP config JSON tree.
-// The JSON is delivered via OnConfigure and has the structure produced by
-// ResolveBGPTree + Tree.ToMap():
+// The JSON is the bgp section delivered via OnConfigure, lowered by
+// Tree.ToPluginMap or the active projection of Tree.ToRunningMap, so a list
+// entry stored under a generated key carries the key it was written under
+// (configvalue.EntryKey):
 //
 //	{"peer": {"10.0.0.1": {"update": {"default": {"attribute": {...}, "nlri": {...}, "watchdog": {...}}}}}}
 //
@@ -280,15 +282,24 @@ func buildRouteFromAttrs(attrMap map[string]any) (bgp.Route, error) {
 }
 
 // parseNLRIEntries parses NLRI map entries into PoolEntry objects.
-// Each NLRI entry has family as key and a map with "content" field.
+// Each NLRI entry is a map with a "content" field, delivered under the family
+// it was written under or, for a second line of one family, under a generated
+// key with that family in its record (nlriFamilyName).
 // Refuses any address family the family index does not know (AC-57).
 func parseNLRIEntries(nlriMap map[string]any, base *bgp.Route, initiallyWithdrawn bool, peerAddr, wdName string) ([]*PoolEntry, error) {
 	var entries []*PoolEntry
 
-	for _, familyKey := range slices.Sorted(maps.Keys(nlriMap)) {
-		nlriData := nlriMap[familyKey]
-		// Strip #N suffix from duplicate family keys
-		famStr := stripKeySuffix(familyKey)
+	for _, storageKey := range slices.Sorted(maps.Keys(nlriMap)) {
+		nlriData := nlriMap[storageKey]
+		famStr, err := nlriFamilyName(storageKey, nlriData)
+		if err != nil {
+			return nil, opererr.New(
+				textbuf.New().Str("peer ").Str(peerAddr).Str(" watchdog ").Str(wdName).
+					Str(" has an NLRI entry whose family could not be read: ").Err(err).String(),
+				"The configuration delivered to the plugin is malformed, so the route's address family is unknown.",
+				fixConfigValidate,
+			)
+		}
 		fam, ok := family.LookupFamily(famStr)
 		if !ok {
 			routeDesc := formatUnknownFamilyRouteDesc(famStr, nlriData)
@@ -420,15 +431,18 @@ func splitCommaOrSpace(s string) []string {
 	return parts
 }
 
-// stripKeySuffix removes the #N suffix from list keys (e.g., "ipv4/unicast#1" → "ipv4/unicast").
-func stripKeySuffix(key string) string {
-	if idx := strings.LastIndex(key, "#"); idx > 0 {
-		suffix := key[idx+1:]
-		if _, err := strconv.Atoi(suffix); err == nil {
-			return key[:idx]
-		}
+// nlriFamilyName answers the address family an `nlri` entry was written
+// under. The map key is the entry's storage key: a second line of one family
+// in one `nlri` block is delivered under a generated key with the family it
+// was written under in its record (configvalue.EntryKey), and a key the
+// operator wrote is the family as written, whatever it ends with.
+func nlriFamilyName(storageKey string, nlriData any) (string, error) {
+	entry, isMap := nlriData.(map[string]any)
+	// refuse-by-default: guards parseNLRIEntries -- an entry that is not an object holds no record, so it is delivered under the key it was written under; extractNLRIAddPrefixes then skips it as it always did
+	if !isMap {
+		return storageKey, nil
 	}
-	return key
+	return configvalue.EntryKey(storageKey, entry)
 }
 
 // normalizePrefix ensures a prefix has CIDR notation.

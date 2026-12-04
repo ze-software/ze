@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/ze-software/ze/internal/component/config"
 )
 
 // routeRefreshPrependCheckerBranches drives the refresh-prepend predicates in
@@ -35,7 +33,7 @@ func refreshPrependASPathBranches(t *testing.T) {
 	route := func(paths ...string) string {
 		return `{"prefix":"` + refreshPrependPrefix + `","paths":[` + strings.Join(paths, ",") + `]}`
 	}
-	if err := refreshPrependASPathVerdict(route(path(refreshPrependASPath)), refreshPrependASPath); err != nil {
+	if err := refreshPrependASPathVerdict(route(path(refreshPrependASPath))); err != nil {
 		t.Fatalf("the first-send AS_PATH was refused: %v", err)
 	}
 	for _, tc := range []struct {
@@ -52,7 +50,7 @@ func refreshPrependASPathBranches(t *testing.T) {
 		{"not JSON", "% Network not in table", "not FRR route JSON"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := refreshPrependASPathVerdict(tc.output, refreshPrependASPath)
+			err := refreshPrependASPathVerdict(tc.output)
 			if err == nil {
 				t.Fatal("accepted")
 			}
@@ -203,7 +201,7 @@ func TestRouteRefreshPrependScenarioConfig(t *testing.T) {
 	if len(nlris) != 1 {
 		t.Fatalf("peer1 update has %d nlri entries, want 1", len(nlris))
 	}
-	if fam := config.StripListKeySuffix(nlris[0].Key); fam != "ipv4/unicast" {
+	if fam := updates[0].Value.ListEntryKey("nlri", nlris[0].Key); fam != "ipv4/unicast" {
 		t.Fatalf("peer1 update nlri family = %q, want %q", fam, "ipv4/unicast")
 	}
 	wantContent := "add " + refreshPrependPrefix

@@ -1770,7 +1770,7 @@ func migratedNexthopEntries(t *testing.T, output string) []string {
 			}
 			for _, entry := range capability.GetListOrdered("nexthop") {
 				nhafi, _ := entry.Value.Get("nhafi")
-				entries = append(entries, config.StripListKeySuffix(entry.Key)+" "+nhafi)
+				entries = append(entries, capability.ListEntryKey("nexthop", entry.Key)+" "+nhafi)
 			}
 		}
 	}

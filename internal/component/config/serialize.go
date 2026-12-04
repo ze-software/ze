@@ -7,7 +7,6 @@ package config
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -77,12 +76,12 @@ func CanInlineContainer(tree *Tree, node *ContainerNode) bool {
 	case *ValueOrArrayNode:
 		return len(tree.multiValues[name]) > 0
 	case *ListNode:
-		return canInlineListEntry(tree.lists[name], child)
+		return canInlineListEntry(tree, name, child)
 	}
 	return false
 }
 
-// canInlineListEntry reports whether entries, the only statement of a
+// canInlineListEntry reports whether list name of tree, the only statement of a
 // container, is one key-only entry, which the container writes on its own
 // line as "next hop 192.0.2.1". parseContainer reads that line back through
 // automatic brace insertion: the list name is a child the container declares,
@@ -96,7 +95,8 @@ func CanInlineContainer(tree *Tree, node *ContainerNode) bool {
 // which the promise of CanInlineContainer needs. A ze:ephemeral list never
 // reaches here: printedChildrenLocked does not count it. Caller holds the
 // read lock of the tree that holds entries.
-func canInlineListEntry(entries map[string]*Tree, list *ListNode) bool {
+func canInlineListEntry(tree *Tree, name string, list *ListNode) bool {
+	entries := tree.lists[name]
 	if len(entries) != 1 {
 		return false
 	}
@@ -104,7 +104,7 @@ func canInlineListEntry(entries map[string]*Tree, list *ListNode) bool {
 		return false
 	}
 	for key, entry := range entries {
-		if !keyOnlyListEntry(entry, key, list) {
+		if !keyOnlyListEntry(entry, tree.listEntryKeyLocked(name, key), list) {
 			return false
 		}
 		return !entry.hasStatementComments()
@@ -121,14 +121,13 @@ func canInlineListEntry(entries map[string]*Tree, list *ListNode) bool {
 //
 // Each refusal names something the bare line cannot carry: the implicit
 // KeyDefault entry has no key to write, and neither has a repeat of it in a
-// keyless list that allows repeats (stored as KeyDefault#N by
-// Tree.AddListEntry), a deactivated entry keeps the block
+// keyless list that allows repeats, a deactivated entry keeps the block
 // its `inactive:` line has always opened, and a statement or a comment inside
 // the entry has no line of its own. The entry's comments above it and after
 // it do: the line is the entry's statement, and the parser gives them back to
-// it. The line writes the stored key as the block's opening line writes it
-// (writeListKey), so it reads back to the key the block reads back to, a #N
-// duplicate suffix included.
+// it. The line writes the key as the block's opening line writes it
+// (writeListKey), so it reads back to the key the block reads back to. key is
+// the key as written (Tree.ListEntryKey), never the storage key of a repeat.
 //
 // "Nothing beneath it" means nothing the block would print, not an empty
 // tree: an entry holding only a ze:ephemeral leaf (a write-only
@@ -137,7 +136,7 @@ func canInlineListEntry(entries map[string]*Tree, list *ListNode) bool {
 // `user alice` after one reparse, so the editor's validated text and its
 // reparse would disagree in line count.
 func keyOnlyListEntry(entry *Tree, key string, node *ListNode) bool {
-	if StripListKeySuffix(key) == KeyDefault {
+	if key == KeyDefault {
 		return false
 	}
 	entry.mu.RLock()
@@ -265,7 +264,7 @@ func writeInlineListEntryKey(b *textbuf.Buffer, tree *Tree, name string, node *L
 	for key := range tree.lists[name] {
 		b.Str(" ")
 		b.Str(name)
-		writeListKey(b, node, key)
+		writeListKey(b, node, tree.listEntryKeyLocked(name, key))
 		return true
 	}
 	return false
@@ -328,18 +327,6 @@ func writeInlineLeaf(b *textbuf.Buffer, tree *Tree, name string, node Node) bool
 		}
 	}
 	return false
-}
-
-// StripListKeySuffix removes the #N suffix added by AddListEntry for duplicate keys.
-// For example, "10.0.0.10#1" becomes "10.0.0.10".
-func StripListKeySuffix(key string) string {
-	if idx := strings.LastIndex(key, "#"); idx > 0 {
-		suffix := key[idx+1:]
-		if _, err := strconv.Atoi(suffix); err == nil {
-			return key[:idx]
-		}
-	}
-	return key
 }
 
 // normalizeBool converts internal boolean values to config format.
@@ -588,10 +575,10 @@ func serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Node, indent
 		if entries := tree.lists[name]; entries != nil {
 			if ListUsesMultiBlock(entries, n) {
 				// Multi-entry block: name { key1 val1; key2; ... }
-				serializeListMultiBlock(b, name, entries, n, tree.listOrder[name], indent)
+				serializeListMultiBlock(b, tree, name, n, indent)
 			} else {
 				// Individual blocks: name key { ... }
-				serializeListBlocks(b, entries, tree.listOrder[name], name, n, indent, "")
+				serializeListBlocks(b, tree, name, n, indent, "")
 			}
 		}
 
@@ -645,7 +632,7 @@ func serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Node, indent
 		if entries := tree.lists[name]; entries != nil {
 			keys := ListEntryKeys(entries, tree.listOrder[name])
 			for _, key := range keys {
-				WriteFlexListEntry(b, entries[key], name, key, n, prefix)
+				WriteFlexListEntry(b, entries[key], name, tree.listEntryKeyLocked(name, key), n, prefix)
 			}
 		}
 
@@ -654,7 +641,7 @@ func serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Node, indent
 			keys := ListEntryKeys(entries, tree.listOrder[name])
 
 			for _, key := range keys {
-				WriteInlineListEntry(b, entries[key], name, key, n, prefix)
+				WriteInlineListEntry(b, entries[key], name, tree.listEntryKeyLocked(name, key), n, prefix)
 			}
 		}
 	}
@@ -721,11 +708,12 @@ func entriesArePositional(entries map[string]*Tree, n *ListNode) bool {
 // The parser gives every comment of this statement to its last entry
 // (parseListInlineBlock), so the printer writes the comments of all entries
 // around the whole statement: above `name {` and after its `}`.
-func serializeListMultiBlock(b *textbuf.Buffer, name string, entries map[string]*Tree, node *ListNode, order []string, indent int) {
+func serializeListMultiBlock(b *textbuf.Buffer, tree *Tree, name string, node *ListNode, indent int) {
+	entries := tree.lists[name]
 	prefix := strings.Repeat("\t", indent)
 	innerPrefix := strings.Repeat("\t", indent+1)
 
-	keys := ListEntryKeys(entries, order)
+	keys := ListEntryKeys(entries, tree.listOrder[name])
 
 	var comments statementComments
 	for _, key := range keys {
@@ -745,7 +733,7 @@ func serializeListMultiBlock(b *textbuf.Buffer, name string, entries map[string]
 		if entry == nil {
 			continue
 		}
-		WritePositionalListEntry(b, entry, key, node, innerPrefix)
+		WritePositionalListEntry(b, entry, tree.listEntryKeyLocked(name, key), node, innerPrefix)
 	}
 
 	b.Str(prefix)
@@ -758,19 +746,22 @@ func serializeListMultiBlock(b *textbuf.Buffer, name string, entries map[string]
 // keyword is empty for a plain list, and holds the parent container's name for
 // a child of a ze:flatten container, which writes "bind target key { ... }"
 // (flatten.go).
-// order is the entry order the tree recorded for the list.
-func serializeListBlocks(b *textbuf.Buffer, entries map[string]*Tree, order []string, name string, node *ListNode, indent int, keyword string) {
+// Each entry is written under the key the operator wrote, in the order tree
+// recorded. Caller holds tree.mu.RLock.
+func serializeListBlocks(b *textbuf.Buffer, tree *Tree, name string, node *ListNode, indent int, keyword string) {
 	prefix := strings.Repeat("\t", indent)
+	entries := tree.lists[name]
 
-	for _, key := range ListEntryKeys(entries, order) {
-		WriteListEntry(b, entries[key], name, key, node, prefix, keyword)
+	for _, key := range ListEntryKeys(entries, tree.listOrder[name]) {
+		WriteListEntry(b, entries[key], name, tree.listEntryKeyLocked(name, key), node, prefix, keyword)
 	}
 }
 
 // WriteListEntry writes one keyed list statement in its canonical file form.
 // It reports whether the statement uses a block rather than one line: the
 // leaf-list form, or the key alone for an entry with nothing beneath it.
-// The caller MUST pass a prefix consisting only of indentation tabs.
+// The caller MUST pass the key as written (Tree.ListEntryKey) and a prefix
+// consisting only of indentation tabs.
 func WriteListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *ListNode, prefix, keyword string) bool {
 	comments := entry.commentsOfBlock()
 	open := func(line *textbuf.Buffer) {
@@ -810,11 +801,11 @@ func WriteListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *List
 
 // WritePositionalListEntry writes one row inside a multi-entry list block.
 // The caller MUST select the form with ListUsesMultiBlock over the whole list
-// and pass a prefix consisting only of indentation tabs.
+// and pass the key as written (Tree.ListEntryKey) and a prefix consisting only
+// of indentation tabs.
 func WritePositionalListEntry(b *textbuf.Buffer, entry *Tree, key string, node *ListNode, prefix string) {
-	displayKey := StripListKeySuffix(key)
 	b.Str(prefix)
-	b.Str(QuoteIfNeeded(ListKeyOpeningValue(node, displayKey)))
+	b.Str(QuoteIfNeeded(ListKeyOpeningValue(node, key)))
 	for _, childName := range node.Children() {
 		if v, ok := entry.Get(childName); ok {
 			b.Str(" ")
@@ -825,7 +816,8 @@ func WritePositionalListEntry(b *textbuf.Buffer, entry *Tree, key string, node *
 }
 
 // WriteFlexListEntry writes one named Flex block in its canonical file form.
-// The caller MUST pass a prefix consisting only of indentation tabs.
+// The caller MUST pass the key as written (Tree.ListEntryKey) and a prefix
+// consisting only of indentation tabs.
 func WriteFlexListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *FlexNode, prefix string) {
 	writeBlock(b, prefix, entry.commentsOfBlock(), func(open *textbuf.Buffer) {
 		open.Str(name).Str(" ").Str(QuoteIfNeeded(key))
@@ -836,10 +828,9 @@ func WriteFlexListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *
 
 // WriteInlineListEntry writes one InlineList statement in its canonical file
 // form, reporting whether it uses a block rather than the one-line form.
-// The caller MUST pass a prefix consisting only of indentation tabs.
+// The caller MUST pass the key as written (Tree.ListEntryKey) and a prefix
+// consisting only of indentation tabs.
 func WriteInlineListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *InlineListNode, prefix string) bool {
-	displayKey := StripListKeySuffix(key)
-
 	// The block branch releases this lock before recursing through the entry.
 	// Inner comments need their own lines, so they require the block form.
 	entry.mu.RLock()
@@ -851,7 +842,7 @@ func WriteInlineListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node
 		b.Str(prefix)
 		b.Str(name)
 		b.Str(" ")
-		b.Str(QuoteIfNeeded(displayKey))
+		b.Str(QuoteIfNeeded(key))
 		for _, attrName := range node.Children() {
 			if v, ok := entry.values[attrName]; ok {
 				b.Str(" ")
@@ -876,7 +867,7 @@ func WriteInlineListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node
 	}
 	entry.mu.RUnlock()
 	writeBlock(b, prefix, entry.commentsOfBlock(), func(open *textbuf.Buffer) {
-		open.Str(name).Str(" ").Str(QuoteIfNeeded(displayKey))
+		open.Str(name).Str(" ").Str(QuoteIfNeeded(key))
 	}, func(body *textbuf.Buffer) {
 		serializeInlineListEntry(body, entry, node, len(prefix)+1)
 	})

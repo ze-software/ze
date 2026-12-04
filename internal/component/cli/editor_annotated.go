@@ -60,10 +60,7 @@ func (e *Editor) annotatedViewOfPrepared(tree *config.Tree, path []string, colum
 			if len(ordered) == 0 {
 				return ""
 			}
-			onlyList := config.NewTree()
-			for _, item := range ordered {
-				onlyList.AddListEntry(listName, item.Key, item.Value)
-			}
+			onlyList := parent.ListSubtree(listName)
 			parentMeta := meta
 			if len(path) > 1 {
 				parentMeta = e.walkMetaPath(meta, path[:len(path)-1])

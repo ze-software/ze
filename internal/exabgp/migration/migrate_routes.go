@@ -75,7 +75,7 @@ func convertAnnounceToUpdate(announce, dst *config.Tree) error {
 
 			// Process each route entry
 			for _, routeEntry := range routeList {
-				prefix := config.StripListKeySuffix(routeEntry.Key)
+				prefix := afiBlock.ListEntryKey(safi, routeEntry.Key)
 				attrTree := routeEntry.Value
 				if err := checkExtCommunityAttr(attrTree); err != nil {
 					return fmt.Errorf("route %s: %w", prefix, err)
@@ -134,7 +134,7 @@ func convertAnnounceToUpdate(announce, dst *config.Tree) error {
 	// This uses inline-list as well, so use GetListOrdered.
 	routeList := announce.GetListOrdered("route")
 	for _, routeEntry := range routeList {
-		if err := convertRouteToUpdate(routeEntry.Key, routeEntry.Value, dst); err != nil {
+		if err := convertRouteToUpdate(announce.ListEntryKey("route", routeEntry.Key), routeEntry.Value, dst); err != nil {
 			return err
 		}
 	}
@@ -148,7 +148,7 @@ func convertStaticToUpdate(static, dst *config.Tree) error {
 	// With ze:syntax "inline-list", routes are stored as list entries.
 	routeList := static.GetListOrdered("route")
 	for _, routeEntry := range routeList {
-		if err := convertRouteToUpdate(routeEntry.Key, routeEntry.Value, dst); err != nil {
+		if err := convertRouteToUpdate(static.ListEntryKey("route", routeEntry.Key), routeEntry.Value, dst); err != nil {
 			return err
 		}
 	}
@@ -418,7 +418,6 @@ func convertNamedVPLSToUpdate(vpls, dst *config.Tree) error {
 // Family detection: rd present → mpls-vpn, label present (no rd) → nlri-mpls, else → unicast.
 // RD and label go inline in the NLRI (config loader expects them there, not in attribute block).
 func convertRouteToUpdate(prefix string, attrTree, dst *config.Tree) error {
-	prefix = config.StripListKeySuffix(prefix)
 	if err := checkExtCommunityAttr(attrTree); err != nil {
 		return fmt.Errorf("route %s: %w", prefix, err)
 	}

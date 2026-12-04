@@ -91,6 +91,10 @@ func pruneUnchangedListEntries(tree, baseline *Tree, name string, node Node) {
 		if base == nil {
 			continue
 		}
+		// One storage key written under two keys is a changed entry: keep it whole.
+		if tree.ListEntryKey(name, key) != baseline.ListEntryKey(name, key) {
+			continue
+		}
 		if SubtreesEqual(entry, base, node) {
 			tree.RemoveListEntry(name, key)
 			continue
@@ -376,6 +380,10 @@ func pruneListsEqual(tree, baseline *Tree, name string, node Node) bool {
 		}
 	}
 	for key, entry := range entries {
+		// One storage key written under two keys is two entries.
+		if tree.listEntryKeyLocked(name, key) != baseline.listEntryKeyLocked(name, key) {
+			return false
+		}
 		if !SubtreesEqual(entry, baseEntries[key], node) {
 			return false
 		}
@@ -477,6 +485,8 @@ func pruneActiveNode(tree *Tree, node Node) {
 			for _, key := range toRemove {
 				tree.RemoveListEntry(name, key)
 			}
+			// A survivor written under a removed entry's key takes that key.
+			tree.promoteListRepeats(name)
 		}
 	}
 }
@@ -523,6 +533,8 @@ func pruneNode(tree *Tree, node Node) {
 			for _, key := range toRemove {
 				tree.RemoveListEntry(name, key)
 			}
+			// A survivor written under a removed entry's key takes that key.
+			tree.promoteListRepeats(name)
 			// Recurse into remaining entries.
 			for _, entry := range tree.GetList(name) {
 				pruneNode(entry, child)

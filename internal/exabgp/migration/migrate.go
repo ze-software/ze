@@ -520,7 +520,7 @@ func expandInheritance(neighbor *config.Tree, templates map[string]*config.Tree)
 	listFields := []string{"process", "static", "api"}
 	for _, key := range listFields {
 		for _, entry := range neighbor.GetListOrdered(key) {
-			merged.AddListEntry(key, entry.Key, entry.Value.Clone())
+			merged.AddListEntry(key, neighbor.ListEntryKey(key, entry.Key), entry.Value.Clone())
 		}
 	}
 

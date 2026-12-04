@@ -496,14 +496,14 @@ func diffListEntries(lines *[]diffLine, orig, mod *config.Tree, name string, nod
 	}
 	emitRemoved := func(keys []string) {
 		for _, key := range keys {
-			text, _ := diffPrintedListEntry(name, key, origEntries[key], node, grouped && removedGrouped)
+			text, _ := diffPrintedListEntry(name, orig.ListEntryKey(name, key), origEntries[key], node, grouped && removedGrouped)
 			emitReindentedLines(lines, text, diffRemoved, indent)
 		}
 	}
 	emitRemoved(leading)
 	for _, key := range modKeys {
 		entry := modEntries[key]
-		text, block := diffPrintedListEntry(name, key, entry, node, grouped)
+		text, block := diffPrintedListEntry(name, mod.ListEntryKey(name, key), entry, node, grouped)
 		switch {
 		case origEntries[key] == nil, moved[key]:
 			emitReindentedLines(lines, text, diffAdded, indent)
@@ -608,6 +608,7 @@ func diffListEntry(lines *[]diffLine, orig, mod *config.Tree, node config.Node, 
 }
 
 // diffPrintedListEntry delegates shape and quoting to the working serializer.
+// key is the key as written (config.Tree.ListEntryKey).
 // Only the three list node kinds dispatched by diffWalkNode reach this helper.
 func diffPrintedListEntry(name, key string, entry *config.Tree, node config.Node, grouped bool) (string, bool) {
 	var text textbuf.Buffer

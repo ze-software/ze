@@ -429,7 +429,7 @@ func (p *Parser) addParsedInlineListEntry(
 	if entries := tree.GetList(name); entries != nil {
 		incomingInactive := entry.IsInactive()
 		for existingKey, existing := range entries {
-			if StripListKeySuffix(existingKey) != key {
+			if tree.ListEntryKey(name, existingKey) != key {
 				continue
 			}
 			if incomingInactive || existing.IsInactive() || allowsDuplicateInlineListEntry(node, existing, entry) {

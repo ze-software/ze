@@ -107,7 +107,7 @@ func serializeFlattenedContainer(b *textbuf.Buffer, tree *Tree, name string, nod
 			continue // A hidden list is file content: see serializeNode.
 		}
 		if entries := tree.lists[childName]; entries != nil {
-			serializeListBlocks(b, entries, tree.listOrder[childName], childName, listNode, indent, name)
+			serializeListBlocks(b, tree, childName, listNode, indent, name)
 		}
 	}
 }

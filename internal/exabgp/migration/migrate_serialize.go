@@ -388,11 +388,7 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 		buf.WriteString(indent)
 		buf.WriteString("nlri {\n")
 		for _, entry := range nlriEntries {
-			fam := entry.Key
-			// Strip #N duplicate suffix for display
-			if idx := strings.LastIndex(fam, "#"); idx > 0 {
-				fam = fam[:idx]
-			}
+			fam := tree.ListEntryKey("nlri", entry.Key)
 			content, _ := entry.Value.Get("content")
 			buf.WriteString(indent)
 			buf.WriteString("\t")

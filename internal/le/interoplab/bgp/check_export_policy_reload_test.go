@@ -7,8 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/ze-software/ze/internal/component/config"
 )
 
 // exportPolicyReloadCheckerBranches drives every predicate branch of
@@ -258,7 +256,7 @@ func TestExportPolicyReloadScenarioConfig(t *testing.T) {
 				if len(nlris) != 1 {
 					t.Fatalf("%s update[%d] has %d nlri entries, want 1", tc.file, i, len(nlris))
 				}
-				if fam := config.StripListKeySuffix(nlris[0].Key); fam != zeIPv4Unicast {
+				if fam := updates[i].Value.ListEntryKey("nlri", nlris[0].Key); fam != zeIPv4Unicast {
 					t.Fatalf("%s update[%d] family = %q, want %s", tc.file, i, fam, zeIPv4Unicast)
 				}
 				if content, _ := nlris[0].Value.Get("content"); content != wantContent {

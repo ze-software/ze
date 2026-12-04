@@ -380,6 +380,11 @@ func TreeEqual(a, b *Tree) bool {
 			return false
 		}
 		for key, entry := range v {
+			// A storage key written under two keys is two entries: a repeat
+			// of `x` stored under a generated key is not the literal key.
+			if a.listEntryKeyLocked(k, key) != b.listEntryKeyLocked(k, key) {
+				return false
+			}
 			if !TreeEqual(entry, bList[key]) {
 				return false
 			}

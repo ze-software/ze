@@ -771,7 +771,7 @@ func (c *completion) holdsListKey(listPath []string, token string) bool {
 		keyLeaves = strings.Fields(listEntry.List.Key)
 	}
 	for i, entry := range tree.GetListOrdered(listPath[len(listPath)-1]) {
-		if isDefaultKey(entry.Key) {
+		if tree.ListEntryKey(listPath[len(listPath)-1], entry.Key) == config.KeyDefault {
 			if token == textbuf.StrInt("#", int64(i+1)) {
 				return true
 			}
@@ -797,10 +797,13 @@ func (c *completion) listKeyCompletions(listName, prefix string, contextPath []s
 		Key   string
 		Value *config.Tree
 	}
+	// listTree holds the list: it is set whenever orderedEntries holds an
+	// entry, and answers the key each entry was written under.
+	var listTree *config.Tree
 	if c.tree != nil {
-		tree := c.navigateTreeToPath(contextPath)
-		if tree != nil {
-			orderedEntries = tree.GetListOrdered(listName)
+		listTree = c.navigateTreeToPath(contextPath)
+		if listTree != nil {
+			orderedEntries = listTree.GetListOrdered(listName)
 			entryCount = len(orderedEntries)
 		}
 	}
@@ -842,7 +845,7 @@ func (c *completion) listKeyCompletions(listName, prefix string, contextPath []s
 	// Multiple entries — show actual keys for named entries, #N for unnamed
 	offered := make(map[string]bool, entryCount)
 	for i, entry := range orderedEntries {
-		if isDefaultKey(entry.Key) {
+		if listTree.ListEntryKey(listName, entry.Key) == config.KeyDefault {
 			// Unnamed entry — show as positional ID
 			id := textbuf.StrInt("#", int64(i+1))
 			if prefix == "" || strings.HasPrefix(id, prefix) {
@@ -1000,11 +1003,6 @@ func (c *Completer) enumValueSummaries(entry *model.Node) map[string]string {
 	return summaries
 }
 
-// isDefaultKey returns true if the key is auto-generated (KeyDefault or KeyDefault#N).
-func isDefaultKey(key string) bool {
-	return key == config.KeyDefault || strings.HasPrefix(key, config.KeyDefault+"#")
-}
-
 // navigateTreeToPath walks the config tree along a context path,
 // handling both containers and list entries using the YANG schema
 // to distinguish list keys from child names.
@@ -1083,7 +1081,8 @@ func (c *completion) matchChildren(path []string, prefix string) []Completion {
 	}
 
 	// If this is a leaf, show value hints
-	//exhaustive:ignore // Leaves yield values and other nodes yield paths.
+	// Leaves yield values and other nodes yield paths.
+	//exhaustive:ignore
 	switch entry.Kind {
 	case model.NodeLeaf, model.NodeLeafList:
 		return c.valueCompletions(path, entry, prefix)

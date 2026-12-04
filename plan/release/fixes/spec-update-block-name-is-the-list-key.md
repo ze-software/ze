@@ -54,6 +54,17 @@ and verified in HEAD on 2026-11-26:
    `serializeAnnotatedList` and `serializeBlameList` strip the suffix into
    `displayKey` and still test the raw `key` against `KeyDefault`, emitting
    `update default {`.
+   Status 2026-12-04, written and not yet run: the suffix leak is fixed by the
+   work of `plan/release/fixes/spec-config-yang-accepted-input-correctness.md`
+   AC-14. The tree records the key each repeat was written under
+   (`Tree.ListEntryKey`), `StripListKeySuffix` and `storedListKeyTokens` are
+   deleted, and every printer writes the written key, so two bare
+   `update { }` blocks print as two bare blocks
+   (`TestKeylessRepeatsKeepTheirOrder`,
+   `internal/component/config/list_written_key_test.go`). `ListKeyTokens` now
+   keeps every byte of the key it is given, so it keeps `#anonymous#N`
+   verbatim: this spec's design assumption below holds with no change to it.
+   The anonymous-versus-literal-`default` distinction stays this spec's work.
 3. The web add form prompts for the `ze:display-key` leaf when creating a
    keyless entry, so a name typed there lands in the leaf that is being retired,
    and an entry created with no name gets a fabricated sequential key (`1`,

@@ -361,7 +361,7 @@ func serializeBlameList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name stri
 		if entry == nil {
 			continue
 		}
-		displayKey := StripListKeySuffix(key)
+		displayKey := tree.listEntryKeyLocked(name, key)
 		entryMeta := metaListEntry(meta, name, key)
 		writeOpenBraceGutter(b, entryMeta)
 		b.Str(prefix)
@@ -369,13 +369,13 @@ func serializeBlameList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name stri
 			b.Str("inactive: ")
 		}
 		b.Str(name)
-		if key != KeyDefault {
+		if displayKey != KeyDefault {
 			b.Str(" ")
 			b.Str(QuoteIfNeeded(ListKeyOpeningValue(node, displayKey)))
 		}
 		// A key-only entry is its key line alone, as in Serialize: there is
 		// no closing brace, so no closing gutter either.
-		if keyOnlyListEntry(entry, key, node) {
+		if keyOnlyListEntry(entry, displayKey, node) {
 			b.Str("\n")
 			continue
 		}
@@ -490,7 +490,7 @@ func serializeBlameFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name stri
 			b.Str(prefix)
 			b.Str(name)
 			b.Str(" ")
-			b.Str(QuoteIfNeeded(key))
+			b.Str(QuoteIfNeeded(tree.listEntryKeyLocked(name, key)))
 			b.Str(" {\n")
 			serializeBlameTree(b, entry, entryMeta, node, indent+1)
 			writeCloseBraceGutter(b, entryMeta)
@@ -512,7 +512,7 @@ func serializeBlameInlineList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, nam
 
 	for _, key := range keys {
 		entry := entries[key]
-		displayKey := StripListKeySuffix(key)
+		displayKey := tree.listEntryKeyLocked(name, key)
 		entryMeta := metaListEntry(meta, name, key)
 
 		// Snapshot inline/values decision under entry's lock; release

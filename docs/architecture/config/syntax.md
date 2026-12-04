@@ -396,8 +396,8 @@ with no values, and `parseListInlineEntry` stores the same empty entry the
 empty block stores. The entry keeps its block when it is the keyless default
 entry or a repeat of it, when it is deactivated (`inactive: hop 192.0.2.1 { }`), or when a
 comment sits inside its braces. A comment above the entry or after it stays on
-its line. The line writes the entry's stored key exactly as the block's opening
-line does, so it reads back to the same key. Every hierarchical printer writes
+its line. The line writes the entry's key exactly as the block's opening line
+does, so it reads back to the same key. Every hierarchical printer writes
 this form for a keyed list (`ze config fmt`, the editor's `show` with or
 without columns, the change view and the blame view), with one exception: an
 entry of an inline list (`ze:syntax "inline-list"`) with nothing beneath it
@@ -428,6 +428,66 @@ reads back as an anonymous entry setting that child (`entriesArePositional`).
 <!-- source: internal/component/config/parser_list.go -- parseListInlineEntry, setInlineLastChild, isInlineLeafListChild, refuseInlineSlot, inlineSlotTakesValue -->
 <!-- source: internal/component/config/serialize.go -- entriesArePositional -->
 <!-- source: internal/component/config/serialize.go -- inlineLeafListEntry, writeInlineLeafListMembers -->
+
+### Entries written under one key
+
+A list holds one entry per key, and a second entry under a key the list
+already holds is refused as a duplicate list key. The parser admits a second
+entry in four cases:
+
+| Case | Example |
+|------|---------|
+| Either entry is deactivated, in any list | `inactive: hop 192.0.2.1 { }` then `hop 192.0.2.1 { }` |
+| A keyless list with a display key | two `update { }` blocks under one peer |
+| A list whose only child is its `content` leaf | two `ipv4/unicast add ...` lines in one `nlri` block |
+| An inline list with `path-information`, when the two entries differ in it | two ADD-PATH routes under one prefix |
+
+The tree keeps both entries, in the order written, and keeps two facts about
+each apart: the key the operator wrote, and the storage key that addresses the
+entry in the tree. The first entry written under a key is stored under that
+key. A later one is stored under a generated key, the written key followed by
+`#N` with the first free N, and the tree records the key it was written under
+(`Tree.ListEntryKey`). The record is beside the list, never in the key's
+spelling, so a key the operator wrote with such an ending is that key: `x#1`
+beside `x` is two keys, and a repeat of `x` is stored under a key neither of
+them holds.
+
+Every printer writes the key as written: the file form, `ze config fmt`, the
+editor's `show` with or without columns, the change view, the blame view and
+the set form. In the file form a config parses, prints and parses back to the
+same entries, repeats and their order included. Two entries are the same only
+when they were written under the same key: a repeat of `x` and a literal
+`x#1` are different entries to the change view.
+
+Three places hold a repeat in a form of their own:
+
+| Place | What it holds for a repeat |
+|-------|----------------------------|
+| The set form | Each line addresses an entry by its key, so the lines of a repeat address the first entry written under that key: a config printed in set form reads back with the entries of one key merged into one |
+| The lowered map (`ToPluginMap`, `ToRunningMap`, `ToMap`) | The repeat under its storage key, such as `ipv4/unicast#1`, because a map holds one entry per key. `ToPluginMap` and `ToRunningMap` put the written key inside that entry under the reserved key `!list-key`, as an array of that one key, which no YANG node name can be; `TreeFromPluginMap` restores it, so a tree rebuilt from a delivered map prints and reads the repeat under its written key. `ToMap` carries no reserved key |
+| A path typed in the editor or the web UI, and a change file | The storage key: `hop 192.0.2.1` reaches the first entry written under that key, and the generated key reaches the repeat |
+
+The active configuration holds no deactivated entry (`PruneInactive`), so an
+active entry written beside a deactivated one is its key's only entry there,
+stored and delivered under the key as written.
+
+A reader of a lowered map never parses a storage key. A plugin, or any other
+reader that compares an entry's key with a value (the watchdog compares an
+`nlri` key with the registered families), reads the key as written with
+`configvalue.EntryKey`, which answers the `!list-key` record when the entry
+carries one and the map key otherwise, and refuses the reserved field in any
+other shape. The delivered shape is described for plugin authors in
+`docs/architecture/api/process-protocol.md`, beside the `@<list>` order key.
+<!-- source: internal/core/configvalue/configvalue.go -- ListKeyField, ListKeyRecord, EntryKey -->
+<!-- source: internal/component/bgp/plugins/watchdog/config.go -- nlriFamilyName -->
+<!-- source: internal/component/config/parser_list.go -- addParsedListEntry, allowsDuplicateParsedListEntries -->
+<!-- source: internal/component/config/parser_freeform.go -- addParsedInlineListEntry, allowsDuplicateInlineListEntry -->
+<!-- source: internal/component/config/tree.go -- (*Tree).AddListEntry, (*Tree).ListEntryKey, (*Tree).promoteListRepeats, (*Tree).ToRunningMap -->
+<!-- source: internal/component/config/serialize.go -- WriteListEntry, WritePositionalListEntry, WriteInlineListEntry -->
+<!-- source: internal/component/config/list_key.go -- setFormEntry, ListKeyTokens -->
+<!-- source: internal/component/config/running_map.go -- writtenListKeyOf, ActiveConfigMap -->
+<!-- source: internal/component/config/plugin_map.go -- TreeFromPluginMap -->
+<!-- source: internal/component/config/prune.go -- PruneInactive, pruneListsEqual -->
 
 ### What a reader receives
 
@@ -562,9 +622,11 @@ owners, including beneath a whole added, removed or replaced ancestor.
 Private intent is a change, never a public config addition or deletion.
 
 Plugin sections, callback diffs, ConfigProvider roots, saved effective peer
-data and `show config running` use the active projection. The private records
-never cross those boundaries. Ordered-list `@` keys keep their existing
-plugin contract.
+data and `show config running` use the active projection. The private
+`!inactive-members` records never cross those boundaries. Ordered-list `@`
+keys keep their existing plugin contract, and so does the `!list-key` record
+of an entry stored under a generated key ("Entries written under one key"):
+the active projection keeps both.
 <!-- source: internal/component/config/running_map.go -- ActiveConfigMap, restoreRunningMembers -->
 <!-- source: internal/component/config/diff.go -- DiffMaps, diffInactiveSubtree -->
 

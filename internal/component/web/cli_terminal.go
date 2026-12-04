@@ -733,10 +733,7 @@ func serializeBareListAtPath(tree *config.Tree, schema *config.Schema, path []st
 	if parentTree != nil {
 		entries := parentTree.GetListOrdered(listName)
 		if len(entries) > 0 {
-			listTree := config.NewTree()
-			for _, entry := range entries {
-				listTree.AddListEntry(listName, entry.Key, entry.Value)
-			}
+			listTree := parentTree.ListSubtree(listName)
 			return config.SerializeSubtree(listTree, singleChildSchemaNode{name: listName, node: node})
 		}
 	}

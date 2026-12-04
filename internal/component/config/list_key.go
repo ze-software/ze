@@ -185,16 +185,11 @@ func (a ListAddress) pairValue(leaf string) (string, bool) {
 	return "", false
 }
 
-// SplitListKey splits a stored map key into its first value and its pairs.
-// A positional `#N` suffix is removed first. For a list whose key names one
-// leaf the key is returned whole, because a single key may hold a space.
+// SplitListKey splits a list key into its first value and its pairs. For a
+// list whose key names one leaf the key is returned whole, because a single
+// key may hold a space. Every byte of the key is key data: a key that ends in
+// `#3` is split as written.
 func SplitListKey(node *ListNode, key string) (string, []ListKeyPair) {
-	return splitStoredListKey(node, StripListKeySuffix(key))
-}
-
-// splitStoredListKey keeps literal key bytes; display suffix normalization
-// belongs to callers that render positional entries.
-func splitStoredListKey(node *ListNode, key string) (string, []ListKeyPair) {
 	if !node.HasMultiLeafKey() {
 		return key, nil
 	}
@@ -214,7 +209,6 @@ func splitStoredListKey(node *ListNode, key string) (string, []ListKeyPair) {
 // entries rather than list nodes, so it reads the key leaves itself. A list
 // whose key names one leaf returns the key whole, as SplitListKey does.
 func ListKeyFirstValue(keyLeaves []string, key string) string {
-	key = StripListKeySuffix(key)
 	if len(keyLeaves) < 2 {
 		return key
 	}
@@ -222,18 +216,14 @@ func ListKeyFirstValue(keyLeaves []string, key string) string {
 	return first
 }
 
-// ListKeyTokens returns the address of a stored map key as path tokens:
-// the first value, then each pair's name and value. Each token is written
-// to text on its own, through QuoteIfNeeded. A positional #N suffix is
-// removed as in SplitListKey.
+// ListKeyTokens returns the address of a list key as path tokens: the first
+// value, then each pair's name and value. Each token is written to text on
+// its own, through QuoteIfNeeded. Every byte of the key is key data. Given a
+// storage key it is the address that reaches that entry, the generated key of
+// a repeat included; given the key as written (Tree.ListEntryKey) it is the
+// address a printer writes.
 func ListKeyTokens(node *ListNode, key string) []string {
-	return storedListKeyTokens(node, StripListKeySuffix(key))
-}
-
-// storedListKeyTokens expands a stored identity without treating a literal
-// #N ending as a positional display suffix.
-func storedListKeyTokens(node *ListNode, key string) []string {
-	first, pairs := splitStoredListKey(node, key)
+	first, pairs := SplitListKey(node, key)
 	tokens := make([]string, 0, 1+2*len(pairs))
 	tokens = append(tokens, first)
 	for _, pair := range pairs {
@@ -253,12 +243,13 @@ func storedListKeyTokens(node *ListNode, key string) []string {
 // listPath is the setting path of the list, ending with its name, and node
 // its schema. Before it creates an entry from an address read from tokens the
 // operator typed (Tokens of one or more), the first key value is judged
-// against the list's first key leaf (ValidateListKey), with no `#N` suffix
-// stripped, so a typed `default` or `x#3` on a typed key is refused; the
+// against the list's first key leaf (ValidateListKey) as typed, so a typed
+// `default` or `x#3` on a typed key is refused; the
 // refusal is answered and nothing is created. An entry already stored is
 // returned unjudged, as is every address with Tokens == 0: only the anonymous
 // step (ListPathStep) and a stored key read back (materializeMetaPaths) build
-// one, and judging them would hide an anonymous or `#N` entry, or lock a
+// one, and judging them would hide an anonymous entry or a repeat stored
+// under a generated key (Tree.AddListEntry), or lock a
 // session whose change file holds a key judged when it was written. A nil
 // node is a tree an editor built with no schema, where no key leaf restricts
 // a key.
@@ -280,8 +271,8 @@ func EnsureListEntry(tree *Tree, listPath []string, node *ListNode, addr ListAdd
 	return entry, nil
 }
 
-// setFormEntry returns the address tokens a set-form line writes for a stored
-// key, and the schema view the emitter walks for the entry's body. For a
+// setFormEntry returns the address tokens a set-form line writes for the
+// key as written (Tree.ListEntryKey), and the schema view the emitter walks for the entry's body. For a
 // multi-leaf-key list the view answers nil for each key leaf the address
 // already carries, so no line sets it on its own: replayed, such a line would
 // name the key leaf twice. Every other list gets its own node back.
@@ -659,7 +650,7 @@ func ListEntryDestination(verb string, parentPath []string, listName string, nod
 	if err != nil {
 		return "", err
 	}
-	if newKey == StripListKeySuffix(oldKey) {
+	if newKey == oldKey {
 		return "", errSameListKey
 	}
 	return newKey, nil

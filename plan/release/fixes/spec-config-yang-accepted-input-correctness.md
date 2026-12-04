@@ -101,4 +101,26 @@ with the feature sibling.
 
 ## Provenance and retained evidence
 
+AC-14 progress, 2026-12-04, written and not yet run, so AC-14 stays open.
+The tree/writer half is implemented, under Thomas's order "fix the duplicate
+entry" (voice-transcribed). The tree records the key each repeat was written
+under beside the list (`Tree.ListEntryKey`). A repeat keeps its generated
+`#N` storage key. `StripListKeySuffix` is deleted, and every printer writes
+the key as written, so a literal `edge#3` stays `edge#3` in set and brace
+output. The lowered maps carry a repeat's written key as `!list-key`, which
+plugins read with `configvalue.EntryKey`; the watchdog's own `#N` stripper is
+replaced by it. The tests are in
+`internal/component/config/list_written_key_test.go`:
+`TestListRepeatIsWrittenUnderItsKey`,
+`TestListRepeatRoundTripsThroughTheFileForm`,
+`TestListKeyEndingInHashDigitsIsKeyData`,
+`TestGeneratedKeyNeverTakesAWrittenKey`,
+`TestKeylessRepeatsKeepTheirOrder`,
+`TestPruneInactiveLeavesTheActiveRepeatUnderItsKey` and
+`TestLoweredMapKeepsWrittenKeys`. The functional test is
+`test/parse/config-fmt-repeated-list-key.ci`, already promoted out of
+`test/draft/parse/`. Still owed before AC-14 closes: the main thread's run of
+those tests, and a round-trip proof of a composite final value `beta#3`
+through set and set-meta output, which no named test covers yet.
+
 Split from `plan/post-release/features/spec-config-yang-reference-types.md` during the approved release-organization migration. The complete original planning record, requirements, decisions, risks, implementation narrative and evidence are retained under Historical planning record in `plan/post-release/features/spec-config-yang-reference-types.md`. This child claims no new test result or completion.

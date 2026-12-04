@@ -698,6 +698,38 @@ substituting a sorted one.
 <!-- source: internal/core/configorder/configorder.go -- Entries, OrderKey -->
 <!-- source: internal/component/config/tree.go -- Tree.ToPluginMap -->
 
+**An entry written under a key its list already holds carries that key
+inside it.** A few lists take a second entry under one key: two `update`
+blocks under one peer, two `ipv4/unicast add ...` lines in one `nlri` block.
+A JSON object holds one member per key, so the second entry is delivered
+under a generated key of its own, and inside it, beside its fields, a
+reserved field `!list-key` holds the key the operator wrote, as a JSON array
+of that one string. A YANG node name never starts with `!`, so the record can
+never collide with a field the entry holds.
+
+```json
+{"@nlri":["ipv4/unicast","ipv4/unicast#1"],
+ "nlri":{"ipv4/unicast":{"content":"add 10.0.0.0/24"},
+         "ipv4/unicast#1":{"!list-key":["ipv4/unicast"],
+                           "content":"add 10.0.1.0/24"}}}
+```
+
+The object keys, and the names an `@<list>` order holds, are storage keys:
+unique, and opaque. A plugin never parses them: `ipv4/unicast#1` above is a
+generated key, and an operator may write a key that ends the same way, which
+then arrives as written with no record. The key an entry was written under
+is its `!list-key` when it carries one, and its object key otherwise. A
+plugin that compares an entry's key with a value (a family, a name) reads
+it with `configvalue.EntryKey` (`internal/core/configvalue`), which refuses
+the reserved field in any other shape. A plugin that never reads entry keys
+ignores the field, as it ignores the order key. A list whose keys are never
+repeated never carries it, and neither does the active configuration's copy
+of an entry written beside a deactivated one: with the deactivated entry
+gone, the active entry is delivered under the key as written.
+<!-- source: internal/core/configvalue/configvalue.go -- ListKeyField, ListKeyRecord, EntryKey -->
+<!-- source: internal/component/config/tree.go -- Tree.AddListEntry, Tree.ToPluginMap -->
+<!-- source: internal/component/config/prune.go -- PruneInactive -->
+
 **Timeout:** `stage-timeout` bounds a dependency tier's period without plugin
 progress, not the total duration of a stage. A plugin's first completion
 extends that window; duplicate completions do not. If the tier makes no

@@ -369,7 +369,7 @@ func (p *Parser) addParsedListEntry(tree *Tree, name string, node *ListNode, key
 		incomingInactive := entry.IsInactive()
 		allowDuplicate := allowsDuplicateParsedListEntries(node, key)
 		for existingKey, existing := range entries {
-			if StripListKeySuffix(existingKey) != key {
+			if tree.ListEntryKey(name, existingKey) != key {
 				continue
 			}
 			if allowDuplicate || incomingInactive || existing.IsInactive() {

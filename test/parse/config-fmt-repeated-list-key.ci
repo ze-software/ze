@@ -1,0 +1,47 @@
+# Test: ze config fmt writes two list entries written under one key under that
+# key, both of them.
+#
+# The one question: does the formatter an operator runs, over the real static
+# route schema, print a deactivated next hop and an active next hop written
+# under the same address as two statements under that address? A unit test
+# decides the printer over a test schema (TestListRepeatIsWrittenUnderItsKey,
+# internal/component/config/list_written_key_test.go). Only this decides the
+# command, with the YANG key type of `hop`, an IP address, where a generated
+# storage key is not even a value the key accepts.
+#
+# VALIDATES: `inactive: hop 192.0.2.1 { }` followed by `hop 192.0.2.1 { }`
+#   formats to the deactivated block and the active hop's key line, each under
+#   192.0.2.1 (docs/architecture/config/syntax.md, "Entries written under one
+#   key").
+# PREVENTS: the active hop printed under the storage key the tree keeps it
+#   under (`hop "192.0.2.1#1"`), a key the operator never wrote and that does
+#   not parse back as an address; and the active hop dropped from the output.
+#
+# Every stream assertion is FILE-level (docs/architecture/testing/ci-format.md).
+# Discrimination, one assertion per property:
+#   the pattern matches a line that is `hop 192.0.2.1` and nothing else. The
+#     deactivated entry's line starts with `inactive:` and ends in ` {`, so it
+#     cannot satisfy it: the assertion fails when the active hop is missing or
+#     is written under any other key.
+#   the contains needle is the deactivated entry, which must survive the format.
+#   the reject names the generated storage key. Make WriteListEntry write the
+#     storage key instead of Tree.ListEntryKey, and the reject and the pattern
+#     both go red.
+
+stdin=repeated:terminator=EOF_REPEATED
+static {
+    table default {
+        route 198.51.100.0/24 {
+            next {
+                inactive: hop 192.0.2.1 { }
+                hop 192.0.2.1 { }
+            }
+        }
+    }
+}
+EOF_REPEATED
+
+cmd=foreground:seq=1:exec=ze config fmt -:stdin=repeated:exit=0
+expect=stdout:pattern=(?m)^\s*hop 192\.0\.2\.1$
+expect=stdout:contains=inactive: hop 192.0.2.1 {
+reject=stdout:contains=#1

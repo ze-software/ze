@@ -21,6 +21,7 @@
 package configvalue
 
 import (
+	"fmt"
 	"math"
 	"sort"
 	"strconv"
@@ -79,8 +80,9 @@ func LeafList(v any) []string {
 // which Tree.ToMap uses as the map key and does not repeat inside Fields, so
 // looking the key leaf up in Fields finds nothing.
 type ListEntry struct {
-	// Key is the value of the list's key leaf, which is the name the operator
-	// wrote beside the list keyword.
+	// Key is the entry's key in the delivered map: the value of the list's key
+	// leaf as the operator wrote it, except for an entry delivered under a
+	// generated storage key, whose written key EntryKey answers.
 	Key string
 	// Fields holds the entry's other leaves. It is the delivered map rather
 	// than a copy, so a caller MUST NOT write to it.
@@ -121,6 +123,59 @@ func ListEntries(v any) []ListEntry {
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Key < entries[j].Key })
 	return entries
+}
+
+// ListKeyField is the reserved key under which a delivered list entry carries
+// the key the operator wrote, when the entry is delivered under a key of its
+// own. A list holds one entry per key, so the config tree stores a second
+// entry written under a key the list already holds (two `update` blocks, two
+// `ipv4/unicast add ...` lines of one `nlri` block) under a generated storage
+// key, and the lowered map keys the entry by that storage key. The storage key
+// is opaque: its spelling says nothing, and a key the operator wrote can end
+// the way a generated one does. The record says which key the entry was
+// written under. No YANG node name starts with `!` (RFC 7950 Section 6.2), so
+// the record never shadows a field the entry holds.
+const ListKeyField = "!list-key"
+
+// ListKeyRecord answers the written key value holds when value has the shape
+// of the ListKeyField record: an array holding that one key as a string. The
+// second return is false for any other shape.
+//
+// Safe for concurrent use.
+func ListKeyRecord(value any) (string, bool) {
+	record, isArray := value.([]any)
+	if !isArray {
+		return "", false
+	}
+	if len(record) != 1 {
+		return "", false
+	}
+	written, isString := record[0].(string)
+	return written, isString
+}
+
+// EntryKey answers the key the operator wrote for the list entry delivered
+// under storageKey: the key its ListKeyField record holds, or storageKey when
+// the entry carries no record. A reader that compares an entry's key with a
+// value (a family, a name) compares this key, and never parses the storage
+// key.
+//
+// It returns an error when the entry carries the reserved field in any shape
+// other than the record, because a producer that wrote one cannot have meant
+// the storage key, and answering it would put a key nobody wrote into play.
+//
+// Safe for concurrent use.
+func EntryKey(storageKey string, entry map[string]any) (string, error) {
+	value, recorded := entry[ListKeyField]
+	// refuse-by-default: guards ListKeyField -- an entry with no record is stored under the key the operator wrote, so its storage key is the answer, not a stand-in for one
+	if !recorded {
+		return storageKey, nil
+	}
+	written, valid := ListKeyRecord(value)
+	if !valid {
+		return "", fmt.Errorf("list entry %q: %s is %v, want an array holding the one key the entry was written under", storageKey, ListKeyField, value)
+	}
+	return written, nil
 }
 
 // Bool coerces a YANG boolean leaf into its value.

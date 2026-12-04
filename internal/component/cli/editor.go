@@ -924,7 +924,7 @@ func (e *Editor) serializeBareListAtPath(tree *config.Tree, path []string) (stri
 			b.Str(name).Str(" {\n")
 			for _, key := range keys {
 				if entry := entries[key]; entry != nil {
-					config.WritePositionalListEntry(&b, entry, key, n, "\t")
+					config.WritePositionalListEntry(&b, entry, parent.ListEntryKey(name, key), n, "\t")
 				}
 			}
 			b.Str("}\n")
@@ -932,13 +932,13 @@ func (e *Editor) serializeBareListAtPath(tree *config.Tree, path []string) (stri
 		}
 		for _, key := range keys {
 			if entry := entries[key]; entry != nil {
-				config.WriteListEntry(&b, entry, name, key, n, "", "")
+				config.WriteListEntry(&b, entry, name, parent.ListEntryKey(name, key), n, "", "")
 			}
 		}
 	case *config.InlineListNode:
 		for _, key := range keys {
 			if entry := entries[key]; entry != nil {
-				config.WriteInlineListEntry(&b, entry, name, key, n, "")
+				config.WriteInlineListEntry(&b, entry, name, parent.ListEntryKey(name, key), n, "")
 			}
 		}
 	}

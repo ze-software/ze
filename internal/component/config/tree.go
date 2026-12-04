@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/ze-software/ze/internal/core/configorder"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -72,6 +73,14 @@ type Tree struct {
 	containers   map[string]*Tree
 	lists        map[string]map[string]*Tree
 	listOrder    map[string][]string // Preserves insertion order for list keys
+	// listWritten records, for each list entry AddListEntry stored under a
+	// generated key, the key the operator wrote: list name, then storage key,
+	// then written key. A list holds one entry per storage key, so the second
+	// entry written under a key gets a storage key of its own, and this record
+	// is the only place that says which key the file held. A storage key with
+	// no record here is the key as written. ListEntryKey is the reader: no
+	// reader may take the written key from the spelling of a storage key.
+	listWritten map[string]map[string]string
 }
 
 // NewTree creates an empty config tree.
@@ -86,6 +95,7 @@ func NewTree() *Tree {
 		containers:      make(map[string]*Tree),
 		lists:           make(map[string]map[string]*Tree),
 		listOrder:       make(map[string][]string),
+		listWritten:     make(map[string]map[string]string),
 	}
 }
 
@@ -520,6 +530,11 @@ func (t *Tree) Clone() *Tree {
 		clone.listOrder[k] = copied
 	}
 
+	// Clone listWritten
+	for listName, written := range t.listWritten {
+		clone.listWritten[listName] = maps.Clone(written)
+	}
+
 	// Clone valuesOrder
 	if len(t.valuesOrder) > 0 {
 		clone.valuesOrder = make([]string, len(t.valuesOrder))
@@ -740,6 +755,10 @@ func (t *Tree) mergeFrom(other *Tree, schema ChildProvider) error {
 		if t.lists[k] == nil {
 			t.lists[k] = v
 			t.listOrder[k] = other.listOrder[k]
+			delete(t.listWritten, k)
+			for key, written := range other.listWritten[k] {
+				t.setListEntryKeyLocked(k, key, written)
+			}
 			continue
 		}
 		for _, key := range other.listOrder[k] {
@@ -751,6 +770,8 @@ func (t *Tree) mergeFrom(other *Tree, schema ChildProvider) error {
 				v[key].keepBlockCommentsOf(replaced)
 			}
 			t.lists[k][key] = v[key]
+			// The entry now stored under key is other's, written as other wrote it.
+			t.setListEntryKeyLocked(k, key, other.listEntryKeyLocked(k, key))
 		}
 	}
 	return nil
@@ -811,19 +832,29 @@ func childSchema(schema ChildProvider, name string) ChildProvider {
 	return child
 }
 
-// GetList returns a list (keyed map of trees).
+// GetList returns a list: its entries by storage key. A storage key is the key
+// as written, except for an entry AddListEntry stored under a generated key;
+// ListEntryKey answers the key as written for either.
 func (t *Tree) GetList(name string) map[string]*Tree {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	return t.lists[name]
 }
 
-// AddListEntry adds an entry to a list.
+// AddListEntry adds an entry to a list, after the entries it already holds.
 // For a list whose YANG key names several leaves, key is the entry's
 // canonical address (list_key.go), so two entries differing in any key leaf
-// are two keys and never reach the suffix below.
-// For duplicate keys, generates unique keys by appending #N suffix.
-// This supports ADD-PATH routes with same prefix but different path-info.
+// are two keys.
+//
+// A list holds one entry per storage key. When key is already taken (an
+// ADD-PATH route written twice under one prefix, an inactive entry beside an
+// active one), the entry is stored under a generated key, `key#N` with the
+// first free N, and the tree records that it was written as key. The storage
+// key is the entry's address in this tree: the key of GetList's map, of
+// GetListOrdered and of every path that reaches the entry. It is never the
+// key a printer writes, and its spelling says nothing: ListEntryKey answers
+// the key as written. A caller that copies an entry from another tree MUST
+// pass that tree's ListEntryKey, not its storage key.
 func (t *Tree) AddListEntry(name, key string, entry *Tree) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -832,24 +863,119 @@ func (t *Tree) AddListEntry(name, key string, entry *Tree) {
 		t.lists[name] = make(map[string]*Tree)
 	}
 
-	// Generate unique key for duplicates
-	uniqueKey := key
-	if _, exists := t.lists[name][key]; exists {
-		// Find next available suffix
+	storageKey := key
+	if _, taken := t.lists[name][key]; taken {
+		// The loop ends at the first free N: a list of n entries leaves one
+		// free among 1..n+1.
 		for i := 1; ; i++ {
 			var bk textbuf.Buffer
-			uniqueKey = bk.Reset().Str(key).Byte('#').Int(int64(i)).String()
-			if _, exists := t.lists[name][uniqueKey]; !exists {
+			storageKey = bk.Reset().Str(key).Byte('#').Int(int64(i)).String()
+			if _, taken := t.lists[name][storageKey]; !taken {
 				break
 			}
 		}
 	}
 
-	t.listOrder[name] = append(t.listOrder[name], uniqueKey)
-	t.lists[name][uniqueKey] = entry
+	t.setListEntryKeyLocked(name, storageKey, key)
+	t.listOrder[name] = append(t.listOrder[name], storageKey)
+	t.lists[name][storageKey] = entry
 }
 
-// GetListOrdered returns list entries in insertion order.
+// ListEntryKey returns the key the operator wrote for the entry of list name
+// stored under storageKey: storageKey itself, unless AddListEntry generated it
+// for a repeat of a key the list already held. Every printer writes this key,
+// and every reader that compares an entry's key with a value (a family, a
+// prefix, KeyDefault) compares this one.
+func (t *Tree) ListEntryKey(name, storageKey string) string {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.listEntryKeyLocked(name, storageKey)
+}
+
+// listEntryKeyLocked is ListEntryKey for a caller that holds t.mu.
+func (t *Tree) listEntryKeyLocked(name, storageKey string) string {
+	if written, generated := t.listWritten[name][storageKey]; generated {
+		return written
+	}
+	return storageKey
+}
+
+// setListEntryKeyLocked records that the entry of list name stored under
+// storageKey was written as written, and drops the record when the two are
+// one key. Caller MUST hold t.mu.
+func (t *Tree) setListEntryKeyLocked(name, storageKey, written string) {
+	if storageKey == written {
+		delete(t.listWritten[name], storageKey)
+		return
+	}
+	if t.listWritten == nil {
+		t.listWritten = make(map[string]map[string]string)
+	}
+	if t.listWritten[name] == nil {
+		t.listWritten[name] = make(map[string]string)
+	}
+	t.listWritten[name][storageKey] = written
+}
+
+// promoteListRepeats stores under its written key every entry of list name
+// that holds a generated storage key while no entry holds the written key,
+// earliest entry first. Removing entries can leave such an entry:
+// `inactive: hop 192.0.2.1 { }` then `hop 192.0.2.1 { }` leaves the active hop
+// under a generated key once PruneInactive removed the inactive one, and a
+// reader of GetList or of the lowered map would take that key for the hop.
+// The caller MUST have finished removing by storage key: a promoted entry
+// changes storage key.
+func (t *Tree) promoteListRepeats(name string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	written := t.listWritten[name]
+	if len(written) == 0 {
+		return
+	}
+	list := t.lists[name]
+	for i, storageKey := range t.listOrder[name] {
+		key, generated := written[storageKey]
+		if !generated {
+			continue
+		}
+		if _, taken := list[key]; taken {
+			continue
+		}
+		entry, stored := list[storageKey]
+		if !stored {
+			continue
+		}
+		list[key] = entry
+		delete(list, storageKey)
+		delete(written, storageKey)
+		t.listOrder[name][i] = key
+	}
+}
+
+// ListSubtree returns a new tree that holds list name of t and nothing else:
+// the same entries, not copies, under the same storage keys, in the same
+// order and written as t wrote them. A caller that prints one list on its own
+// uses it, so the list prints as it does inside t. The caller MUST NOT edit
+// the entries through the returned tree.
+func (t *Tree) ListSubtree(name string) *Tree {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+
+	only := NewTree()
+	if len(t.lists[name]) == 0 {
+		return only
+	}
+	only.lists[name] = maps.Clone(t.lists[name])
+	only.listOrder[name] = slices.Clone(t.listOrder[name])
+	if written := t.listWritten[name]; len(written) > 0 {
+		only.listWritten[name] = maps.Clone(written)
+	}
+	return only
+}
+
+// GetListOrdered returns list entries in insertion order. Key is the storage
+// key (AddListEntry); ListEntryKey answers the key as written.
 func (t *Tree) GetListOrdered(name string) []struct {
 	Key   string
 	Value *Tree
@@ -957,6 +1083,7 @@ func (t *Tree) RemoveListEntry(listName, key string) *Tree {
 		return nil
 	}
 	delete(list, key)
+	delete(t.listWritten[listName], key)
 
 	// Remove from order
 	newOrder := make([]string, 0, len(t.listOrder[listName]))
@@ -981,6 +1108,7 @@ func (t *Tree) removeListPresent(name string) bool {
 	existed := len(t.lists[name]) > 0
 	delete(t.lists, name)
 	delete(t.listOrder, name)
+	delete(t.listWritten, name)
 	return existed
 }
 
@@ -1273,6 +1401,9 @@ func (t *Tree) RenameListEntry(listName, oldKey, newKey string) error {
 	// Move entry to new key
 	list[newKey] = entry
 	delete(list, oldKey)
+	// The entry is now written as newKey, whatever key it was a repeat of.
+	delete(t.listWritten[listName], oldKey)
+	delete(t.listWritten[listName], newKey)
 
 	// Replace old key with new key at same position in order
 	for i, k := range t.listOrder[listName] {
@@ -1327,6 +1458,7 @@ func (t *Tree) CopyListEntry(listName, srcKey, dstKey string) error {
 		return errListEntryExists(dstKey, listName)
 	}
 	list[dstKey] = cloned
+	delete(t.listWritten[listName], dstKey)
 	order := t.listOrder[listName]
 	for i, k := range order {
 		if k != srcKey {
@@ -1710,7 +1842,15 @@ func (t *Tree) toMap(withListOrder, withInactiveIntent bool) map[string]any {
 	for listName, entries := range t.lists {
 		listMap := make(map[string]any)
 		for key, tree := range entries {
-			listMap[key] = tree.toMap(withListOrder, withInactiveIntent)
+			entryMap := tree.toMap(withListOrder, withInactiveIntent)
+			// A lowered map is rebuilt into a tree (TreeFromPluginMap) by the
+			// reload, the verifiers and the views, so an entry stored under a
+			// generated key carries the key it was written under, beside its
+			// fields. ToMap carries none: every key in it is a schema name.
+			if written, generated := t.listWritten[listName][key]; generated && withListOrder && entryMap != nil {
+				entryMap[configvalue.ListKeyField] = []any{written}
+			}
+			listMap[key] = entryMap
 		}
 		if len(listMap) == 0 {
 			continue

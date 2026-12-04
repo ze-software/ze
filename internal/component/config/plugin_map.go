@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/configorder"
+	"github.com/ze-software/ze/internal/core/configvalue"
 )
 
 // TreeFromPluginMap reconstructs containers and keyed lists from the shape
@@ -16,7 +17,9 @@ import (
 // a container from a keyed list. Delivered list order is retained; an absent
 // order is never invented for a multi-entry list. The caller MUST NOT mutate m
 // until this call returns.
-// It also reconstructs ToRunningMap's private inactive member intent. The
+// It also reconstructs what the lowerings carry beside the data: the private
+// inactive member intent of ToRunningMap, and the
+// written key of each list entry stored under a generated key. The
 // caller MUST use ActiveConfigMap before exposing that running projection as
 // public configuration; reconstruction MUST restore intent after ordinary keys.
 func TreeFromPluginMap(m map[string]any) (*Tree, error) {
@@ -32,6 +35,10 @@ func TreeFromPluginMap(m map[string]any) (*Tree, error) {
 		item := pending[next]
 		for key, value := range item.source {
 			if IsInactiveMemberMetadata(key, value) {
+				continue
+			}
+			// The list that holds this entry restores its written key below.
+			if _, private := writtenListKeyOf(key, value); private {
 				continue
 			}
 			if after, ok := strings.CutPrefix(key, configorder.KeyPrefix); ok {
@@ -60,6 +67,9 @@ func TreeFromPluginMap(m map[string]any) (*Tree, error) {
 					if IsInactiveMemberMetadata(name, entry) {
 						continue
 					}
+					if _, private := writtenListKeyOf(name, entry); private {
+						continue
+					}
 					entries++
 					if _, ok := entry.(map[string]any); !ok {
 						allMaps = false
@@ -68,6 +78,19 @@ func TreeFromPluginMap(m map[string]any) (*Tree, error) {
 				}
 				if entries == 0 {
 					allMaps = false
+				}
+				// An entry the tree stored under a generated key carries the
+				// key it was written under (ToPluginMap, ToRunningMap).
+				for name, entry := range v {
+					entryMap, isMap := entry.(map[string]any)
+					if !isMap {
+						continue
+					}
+					written, recorded := writtenListKeyOf(configvalue.ListKeyField, entryMap[configvalue.ListKeyField])
+					if !recorded {
+						continue
+					}
+					item.target.setListEntryKeyLocked(key, name, written)
 				}
 				_, ordered := item.source[configorder.OrderKey(key)]
 				if ordered {

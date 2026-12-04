@@ -380,7 +380,7 @@ func serializeAnnotatedList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name 
 		if entry == nil {
 			continue
 		}
-		displayKey := StripListKeySuffix(key)
+		displayKey := tree.listEntryKeyLocked(name, key)
 		entryMeta := metaListEntry(meta, name, key)
 		writeAnnotatedOpenBraceGutter(b, entryMeta, columns)
 		b.Str(prefix)
@@ -392,21 +392,21 @@ func serializeAnnotatedList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name 
 			b.Str(" ")
 		}
 		b.Str(name)
-		if key != KeyDefault {
+		if displayKey != KeyDefault {
 			b.Str(" ")
 			b.Str(QuoteIfNeeded(ListKeyOpeningValue(node, displayKey)))
 		}
 		// One line in `show configuration` is one line here too, so the two views
 		// show one shape. The gutter written above already inherits the entry's
 		// first child, which is the leaf-list this line carries.
-		if members, ok := inlineLeafListEntry(entry, node, key); ok {
+		if members, ok := inlineLeafListEntry(entry, node, displayKey); ok {
 			writeInlineLeafListMembers(b, members)
 			b.Str("\n")
 			continue
 		}
 		// A key-only entry is its key line alone, as in Serialize: there is
 		// no closing brace, so no closing gutter either.
-		if keyOnlyListEntry(entry, key, node) {
+		if keyOnlyListEntry(entry, displayKey, node) {
 			b.Str("\n")
 			continue
 		}
@@ -524,7 +524,7 @@ func serializeAnnotatedFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name 
 			b.Str(prefix)
 			b.Str(name)
 			b.Str(" ")
-			b.Str(QuoteIfNeeded(key))
+			b.Str(QuoteIfNeeded(tree.listEntryKeyLocked(name, key)))
 			b.Str(" {\n")
 			serializeAnnotatedTree(b, entry, entryMeta, node, columns, indent+1)
 			writeAnnotatedCloseBraceGutter(b, entryMeta, columns)
@@ -546,7 +546,7 @@ func serializeAnnotatedInlineList(b *textbuf.Buffer, tree *Tree, meta *MetaTree,
 
 	for _, key := range keys {
 		entry := entries[key]
-		displayKey := StripListKeySuffix(key)
+		displayKey := tree.listEntryKeyLocked(name, key)
 		entryMeta := metaListEntry(meta, name, key)
 
 		// Snapshot the inline/values decision under entry's lock, then
@@ -827,7 +827,7 @@ func serializeAnnotatedSetList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, na
 		if entry == nil {
 			continue
 		}
-		addressTokens, view := setFormEntry(node, key)
+		addressTokens, view := setFormEntry(node, tree.listEntryKeyLocked(name, key))
 		tb.Reset().Str(path).Byte(' ')
 		writeListAddress(&tb, addressTokens)
 		entryPath := tb.String()
@@ -878,7 +878,7 @@ func serializeAnnotatedSetFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTree, na
 		keys := ListEntryKeys(entries, tree.listOrder[name])
 		for _, key := range keys {
 			entry := entries[key]
-			entryPath := tb.Reset().Str(path).Byte(' ').Str(QuoteIfNeeded(key)).String()
+			entryPath := tb.Reset().Str(path).Byte(' ').Str(QuoteIfNeeded(tree.listEntryKeyLocked(name, key))).String()
 			entryMeta := metaListEntry(meta, name, key)
 			serializeAnnotatedSetNode(b, entry, entryMeta, node, columns, entryPath+" ")
 		}
@@ -897,7 +897,7 @@ func serializeAnnotatedSetInlineList(b *textbuf.Buffer, tree *Tree, meta *MetaTr
 
 	for _, key := range keys {
 		entry := entries[key]
-		displayKey := StripListKeySuffix(key)
+		displayKey := tree.listEntryKeyLocked(name, key)
 		entryPath := tb.Reset().Str(path).Byte(' ').Str(QuoteIfNeeded(displayKey)).String()
 		entryMeta := metaListEntry(meta, name, key)
 

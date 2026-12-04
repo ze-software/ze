@@ -6,9 +6,25 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+
+	"github.com/ze-software/ze/internal/core/configvalue"
 )
 
 const inactiveMembersKey = "!inactive-members"
+
+// writtenListKeyOf answers the written key a lowered list entry carries under
+// name, and whether name and value are that record (configvalue.ListKeyField).
+// ToPluginMap and ToRunningMap emit the record inside an entry the tree stored
+// under a generated key (Tree.AddListEntry), TreeFromPluginMap restores it,
+// and ActiveConfigMap keeps it: a plugin reads it with configvalue.EntryKey,
+// and a tree rebuilt from the active map prints and reads each repeat under
+// its written key.
+func writtenListKeyOf(name string, value any) (string, bool) {
+	if name != configvalue.ListKeyField {
+		return "", false
+	}
+	return configvalue.ListKeyRecord(value)
+}
 
 // IsInactiveMemberMetadata distinguishes private array metadata from a real
 // map-valued keyed-list entry with the same arbitrary name. All running-map

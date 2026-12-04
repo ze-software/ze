@@ -395,6 +395,25 @@ func serializeSetContainer(b *textbuf.Buffer, tree *Tree, name string, node *Con
 	var tb textbuf.Buffer
 	blockPath := tb.Reset().Str(prefix).Str(name).String()
 	if node.Presence {
+		child := tree.containers[name]
+		writeBlock := func() {
+			writeSetBlockBefore(b, child, blockPath)
+			// nop names the value flag; inactive names the block carrier.
+			if child.IsInactive() {
+				b.Str(cmdInactive).Byte(' ').Str(prefix).Str(name).Byte('\n')
+			}
+			childPrefix := tb.Reset().Str(prefix).Str(name).Byte(' ').String()
+			serializeSetNode(b, child, node, childPrefix)
+			writeSetBlockAfter(b, child, blockPath)
+		}
+		// An inactive line read after the value line deactivates the whole
+		// presence name (walkAndMarkInactive), so a deactivated block is
+		// written before the value line, where its marker names the block
+		// alone.
+		blockFirst := child != nil && child.IsInactive()
+		if blockFirst {
+			writeBlock()
+		}
 		if v, ok := tree.values[name]; ok {
 			writeSetLeafLeading(b, tree, name, blockPath)
 			b.Str(setOrNop(tree, name))
@@ -407,15 +426,8 @@ func serializeSetContainer(b *textbuf.Buffer, tree *Tree, name string, node *Con
 			b.Str("\n")
 			writeSetLeafTrailing(b, tree, name, blockPath)
 		}
-		if child := tree.containers[name]; child != nil {
-			writeSetBlockBefore(b, child, blockPath)
-			// nop names the value flag; inactive names the block carrier.
-			if child.IsInactive() {
-				b.Str(cmdInactive).Byte(' ').Str(prefix).Str(name).Byte('\n')
-			}
-			childPrefix := tb.Reset().Str(prefix).Str(name).Byte(' ').String()
-			serializeSetNode(b, child, node, childPrefix)
-			writeSetBlockAfter(b, child, blockPath)
+		if child != nil && !blockFirst {
+			writeBlock()
 		}
 		return
 	}
@@ -444,7 +456,7 @@ func serializeSetList(b *textbuf.Buffer, tree *Tree, name string, node *ListNode
 		if entry == nil {
 			continue
 		}
-		addressTokens, view := setFormEntry(node, key)
+		addressTokens, view := setFormEntry(node, tree.listEntryKeyLocked(name, key))
 		tb.Reset().Str(prefix).Str(name).Byte(' ')
 		writeListAddress(&tb, addressTokens)
 		entryPath := tb.String()
@@ -542,7 +554,7 @@ func serializeSetFlex(b *textbuf.Buffer, tree *Tree, name string, node *FlexNode
 		keys := ListEntryKeys(entries, tree.listOrder[name])
 		for _, key := range keys {
 			entry := entries[key]
-			entryPath := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(key)).String()
+			entryPath := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(tree.listEntryKeyLocked(name, key))).String()
 			writeSetBlockBefore(b, entry, entryPath)
 			entryPrefix := tb.Reset().Str(entryPath).Byte(' ').String()
 			serializeSetNode(b, entry, node, entryPrefix)
@@ -563,7 +575,7 @@ func serializeSetInlineList(b *textbuf.Buffer, tree *Tree, name string, node *In
 
 	for _, key := range keys {
 		entry := entries[key]
-		displayKey := StripListKeySuffix(key)
+		displayKey := tree.listEntryKeyLocked(name, key)
 		entryPath := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(displayKey)).String()
 		entryPrefix := tb.Reset().Str(entryPath).Byte(' ').String()
 
@@ -1045,6 +1057,22 @@ func serializeSetMetaContainer(b *textbuf.Buffer, tree *Tree, meta *MetaTree, na
 	var tb textbuf.Buffer
 	blockPath := tb.Reset().Str(prefix).Str(name).String()
 	if node.Presence {
+		child := tree.containers[name]
+		writeBlock := func() {
+			writeSetBlockBefore(b, child, blockPath)
+			if child.IsInactive() {
+				b.Str(cmdInactive).Byte(' ').Str(prefix).Str(name).Byte('\n')
+			}
+			childPrefix := tb.Reset().Str(prefix).Str(name).Byte(' ').String()
+			serializeSetMetaNode(b, child, metaContainerChild(meta, name), node, childPrefix)
+			writeSetBlockAfter(b, child, blockPath)
+		}
+		// As in serializeSetContainer: a deactivated block precedes the value
+		// line, so its inactive marker names the block alone.
+		blockFirst := child != nil && child.IsInactive()
+		if blockFirst {
+			writeBlock()
+		}
 		if v, ok := tree.values[name]; ok {
 			writeSetLeafLeading(b, tree, name, blockPath)
 			if v == configTrue {
@@ -1054,14 +1082,8 @@ func serializeSetMetaContainer(b *textbuf.Buffer, tree *Tree, meta *MetaTree, na
 			}
 			writeSetLeafTrailing(b, tree, name, blockPath)
 		}
-		if child := tree.containers[name]; child != nil {
-			writeSetBlockBefore(b, child, blockPath)
-			if child.IsInactive() {
-				b.Str(cmdInactive).Byte(' ').Str(prefix).Str(name).Byte('\n')
-			}
-			childPrefix := tb.Reset().Str(prefix).Str(name).Byte(' ').String()
-			serializeSetMetaNode(b, child, metaContainerChild(meta, name), node, childPrefix)
-			writeSetBlockAfter(b, child, blockPath)
+		if child != nil && !blockFirst {
+			writeBlock()
 		}
 		return
 	}
@@ -1090,7 +1112,7 @@ func serializeSetMetaList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name st
 		if entry == nil {
 			continue
 		}
-		addressTokens, view := setFormEntry(node, key)
+		addressTokens, view := setFormEntry(node, tree.listEntryKeyLocked(name, key))
 		tb.Reset().Str(prefix).Str(name).Byte(' ')
 		writeListAddress(&tb, addressTokens)
 		entryPath := tb.String()
@@ -1233,7 +1255,7 @@ func writeFlexLines(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, 
 		keys := ListEntryKeys(entries, tree.listOrder[name])
 		for _, key := range keys {
 			entry := entries[key]
-			entryPath := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(key)).String()
+			entryPath := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(tree.listEntryKeyLocked(name, key))).String()
 			writeSetBlockBefore(b, entry, entryPath)
 			entryPrefix := tb.Reset().Str(entryPath).Byte(' ').String()
 			entryMeta := metaListEntry(meta, name, key)
@@ -1255,7 +1277,7 @@ func writeInlineListLines(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name st
 
 	for _, key := range keys {
 		entry := entries[key]
-		displayKey := StripListKeySuffix(key)
+		displayKey := tree.listEntryKeyLocked(name, key)
 		entryPath := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(displayKey)).String()
 		entryPrefix := tb.Reset().Str(entryPath).Byte(' ').String()
 		entryMeta := metaListEntry(meta, name, key)
