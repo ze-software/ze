@@ -9,7 +9,7 @@
 | Release reason | Eighteen ExaBGP API compatibility cases fail in GitHub CI `verify` (run 47314763648, commit 5c5a4444f8) after local-origin announcements and withdrawals were routed through `OriginIntake` and `selectedDispatch`, and after each ExaBGP script became a bus endpoint. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | Design drafted 2026-12-04. Thomas decided C-1 and C-2 the same day; C-3 to C-8 stay open. Not yet presentable: it waits on the steps still listed under "Owed before `design`" |
+| Phase | Design drafted 2026-12-04. Thomas decided C-1 and C-2 the same day, then moved the switch from the BGP peer to the bus (the `rib` block), which also settles C-3 and C-5. C-4 and C-6 to C-9 carry a proposed answer and wait on his word. Not yet presentable: it waits on the steps still listed under "Owed before `design`" |
 | Handoff | - |
 | Updated | 2026-12-04 |
 
@@ -33,9 +33,13 @@ The spec also carries four pieces of work the direct rail does not give:
 4. An announcement on the origin-intake rail is not answered as done while
    the session's deciding process has not admitted that session (cluster 7).
 
-Thomas confirmed the direct-rail approach, and the placement of its switch on
-the BGP peer, on 2026-12-04 (C-1 and C-2, recorded as a decision row of
-`docs/architecture/exabgp-bridge.md`). C-3 to C-8 are still his to answer.
+Thomas confirmed the direct-rail approach on 2026-12-04 (C-1). On the same
+day he placed its switch on the bus, never on the BGP peer (C-2): each bus
+participant carries a `rib` block that says whether it sends to the RIB and
+whether it receives from it. This is recorded as a decision row of
+`docs/architecture/exabgp-bridge.md` and of `docs/architecture/api/architecture.md`.
+The `bgp` block gains nothing. C-3 and C-5 follow from that decision. C-4 and
+C-6 to C-9 carry a proposed answer and are still his to answer.
 
 ## Required Reading
 
@@ -97,13 +101,15 @@ the BGP peer, on 2026-12-04 (C-1 and C-2, recorded as a decision row of
 - [ ] `test/exabgp-compat/api/api-on-exit-v4-keep.ci` - the helper is held to API 4 by its first command, with no version pinned
 
 **Behavior to preserve:**
-- A peer written by hand keeps origin intake and RIB election for every producer.
-- The withdrawal shapes of `update-building.md`, "What a Withdrawal Carries", on the direct rail.
+- With no `rib` block written, every producer and every peer keeps origin intake and RIB election, as today.
+- The withdrawal shapes of `update-building.md`, "What a Withdrawal Carries", on each rail.
 - Per-participant ownership of direct routes, and `on-exit` as an operator leaf.
-- `bgp-rib` keeps the sent routes of a migrated peer for a new session and a route refresh.
 
 **Behavior to change:**
-- A migrated peer's routes take the direct rail (C-1, C-2).
+- A producer whose bus `rib` block says `to disable` sends its routes on the direct rail, exactly as written (C-1, C-2).
+- A peer whose bus `rib` block says `from disable` is sent nothing by the RIB; one that says `to disable` feeds no received route to the RIB.
+- The direct rail sends a peer's new session, and answers its route refresh with, the routes its record holds (consequence 2 of C-2).
+- On a peer the RIB still feeds, a direct route wins its prefix while it stands, and the RIB's route is sent again when it is withdrawn (consequence 1 of C-2).
 - A process may state its exit disposition at run time.
 - A participant may address the peer it created.
 - On the origin-intake rail, a repeated offer is not withdrawn and an offer is not answered before the session is admitted.
@@ -221,32 +227,39 @@ only its shape or its lifetime differs.
 
 The framing handed to this design was: an ExaBGP script's announcements go on
 the direct rail, and the switch sits on the script's bus endpoint, written by
-`ze exabgp migrate`. It was checked against the code and the pages. Each row
-is a conflict or a correction, with its source.
+`ze exabgp migrate`. It was checked against the code and the pages, and the
+first answer placed the switch on the BGP peer. Thomas then placed it on the
+bus, on both sides (C-2): a producer says whether it sends to the RIB, and a
+peer says whether it receives from the RIB and whether what it receives
+enters the RIB. Each row is a finding with its source, and its consequence
+under that decision.
 
 | # | Finding | Source read | Consequence |
 |---|---------|-------------|-------------|
-| K-1 | ExaBGP does keep an outgoing table per neighbor. What it lacks is an election and any propagation between neighbors | `exabgp-bridge.md`, "One write is one batch" ("holds what that read returned in its outgoing RIB"); `exabgp-differences.md`, "A route aimed wider than a `clear adj-rib out`"; the comment of `neighborNeedsRIB` (`internal/exabgp/migration/migrate.go`) | `bgp-rib` stays loaded for a migrated config: it is what keeps the sent routes for a new session and a route refresh. The placeholder name `rib bypass` says more than the design does |
-| K-2 | The direct or intake choice is made per destination, never per sender, and two pages forbid direct output around a peer's configured ordinary owner | `offerOriginBatch` (`origin_intake.go`): a peer is direct when its `DisseminationOwner` is unset or explicit; `process-protocol.md`: "A peer without an ordinary selecting owner keeps direct origination" and "It does not grant direct output around the provider" | A switch on the endpoint departs from those statements. A switch on the peer agrees with them |
-| K-3 | A direct route does not survive a reconnect on a peer the RIB owns | `handleStructuredState` (`plugins/rib/rib.go`): the SENT-history replay (`collectPeerUpReplay`) runs only when the destination is not an ordinary one; an ordinary destination replays its current selection, which holds no direct route. `directOriginTable` records contributions and replays nothing at session up | With the switch on the endpoint, a script's routes are lost when the session flaps, which `neighborNeedsRIB` says ExaBGP keeps. With the switch on the peer, the existing SENT-history replay restores them |
-| K-4 | Two writers on one peer's Adj-RIB-Out are arbitrated only by the final writer, and one case is silently wrong | `adjOutWrite.allow` (`session_ownership.go`): a direct announce takes the slot whoever held it; a direct withdrawal of a slot holding a received route is owed to the RIB's recovery election (`owesWithdrawal`, whose rule is taken from `update-building.md`, "Shared ownership admission"; its body was not read); a direct withdrawal of a slot a selecting process holds for a local origin is written, and nothing tells the RIB. Only a registry retirement and an own-route withdrawal are restricted there. `directOriginTable` and `originReceiptStore` are separate records with no arbitration between them | With the switch on the endpoint, the same prefix announced by a script and by a RIB-fed producer toward one peer can leave the peer without the route the RIB believes it sent. With the switch on the peer, no selecting process writes to that peer |
-| K-5 | A migrated config with two neighbors probably re-advertises routes learned from one to the other, which ExaBGP never does. Inferred | `selectedDispatch.publish` shares each changed winner with every destination batch; `learnedExportAbsences` says an IBGP peer with no export policy receives no learned route, so one with a policy does; `migrateSingleNeighbor` writes `filter export { final accept; }` on every migrated peer | A switch on the peer ends it, because the RIB dispatches nothing to a peer it does not own. A switch on the endpoint leaves it. Check owed: two mock peers, one sending a route |
-| K-6 | The registration principle is kept when the leaf is BGP's own and names no plugin | `ai/META-DECISIONS.md`, "Code and dependencies"; precedents written by the migration and usable by any operator: `on-exit`, `session as-set accept`, `session flowspec-redirect-next-hop`, the import and export `final accept` filters | The leaf states what a peer's output is. No engine or config code names ExaBGP |
+| K-1 | ExaBGP does keep an outgoing table per neighbor. What it lacks is an election and any propagation between neighbors | `exabgp-bridge.md`, "One write is one batch" ("holds what that read returned in its outgoing RIB"); `exabgp-differences.md`, "A route aimed wider than a `clear adj-rib out`"; the comment of `neighborNeedsRIB` (`internal/exabgp/migration/migrate.go`) | The direct rail's own record (`directOriginTable`, the Facts row of `process-protocol.md`) is Ze's outgoing table for a script's routes, kept per peer and per participant. `bgp-rib` keeps loading for what the rest of the config needs; the `rib` lines decide what each participant exchanges with it, never whether it loads |
+| K-2 | Today the direct or intake choice is made per destination, never per sender, and two pages forbid direct output around a peer's configured ordinary owner | `offerOriginBatch` (`origin_intake.go`): a peer is direct when its `DisseminationOwner` is unset or explicit; `process-protocol.md`: "A peer without an ordinary selecting owner keeps direct origination" and "It does not grant direct output around the provider" | A peer with `rib from disable` has no ordinary owner, so it agrees with both statements, and a migrated config writes that on every peer. A producer with `rib to disable` toward a peer that keeps `from enable` is direct output around the provider: it departs from the second statement (consequence 1 of C-2, recorded under Design documents) |
+| K-3 | A direct route does not survive a reconnect on a peer the RIB owns, and the direct rail's record is never replayed | `handleStructuredState` (`plugins/rib/rib.go`): the SENT-history replay (`collectPeerUpReplay`) runs only when the destination is not an ordinary one; an ordinary destination replays its current selection, which holds no direct route. `directOriginTable` keeps each direct route per peer across a session end and nothing reads it at session up (Facts row of `process-protocol.md`) | Consequence 2 of C-2: the direct rail sends a new session the routes its record holds, and answers a route refresh from it, whether the RIB feeds the peer or not. A peer with `rib from disable` is sent nothing by the RIB, the sent-history replay included |
+| K-4 | Two writers on one peer's Adj-RIB-Out are arbitrated only by the final writer, and one case is silently wrong | `adjOutWrite.allow` (`session_ownership.go`): a direct announce takes the slot whoever held it. `owesWithdrawal` owes a withdrawal to the RIB's recovery election only for a slot whose owner has a received source (`entry.owner.source`); a direct withdrawal of a slot a direct announce or a selecting process holds for a local origin is written, and nothing tells the RIB. `directOriginTable` and `originReceiptStore` are separate records with no arbitration between them | Consequence 1 of C-2 makes this case a rule: a direct route wins its prefix while it stands, and when it is withdrawn the RIB's route for that prefix is sent again. Nothing does the second half today: it is new work in the final writer and the RIB (AC-16) |
+| K-5 | A migrated config with two neighbors probably re-advertises routes learned from one to the other, which ExaBGP never does. Inferred | `selectedDispatch.publish` shares each changed winner with every destination batch; `learnedExportAbsences` says an IBGP peer with no export policy receives no learned route, so one with a policy does; `migrateSingleNeighbor` writes `filter export { final accept; }` on every migrated peer | `rib to disable` on each migrated peer keeps its received routes out of the RIB, and `rib from disable` has the RIB send it nothing, so either line alone ends it. Check owed: two mock peers, one sending a route (A-2) |
+| K-6 | The registration principle is kept when the setting is the bus's own and names no plugin | `ai/META-DECISIONS.md`, "Code and dependencies"; precedents written by the migration and usable by any operator: `on-exit`, `session as-set accept`, `session flowspec-redirect-next-hop`, the import and export `final accept` filters | The `rib` block states what a participant exchanges with the RIB. "The RIB" is the process that holds the declared ordinary dissemination role (`DisseminationDecl`), never a plugin name, and no engine or config code names ExaBGP |
 | K-7 | Two lines of `exabgp-differences.md`, "One wrapper endpoint per script", record as accepted differences what AC-3 and AC-6 require | "A scoped script does not reach a peer created at run time"; "a script that changes its own API version at run time no longer changes whether its routes are withdrawn when it exits" | The page and the fixtures disagree, and the page is the later text (2026-11-24 against fixtures of 2026-10). The run-time keep removes the second line. The first line is C-8: grant the created peer, or keep the difference and have the test judge rule on api-v6-vocabulary |
 | K-8 | Two page passages describe code that no longer exists | `exabgp-bridge.md`, "A neighbor command is one of three things": `api <process>` becomes `attach exabgp-bridge`; `process-protocol.md`, "Original local output across process and Peer lifetimes": "The ExaBGP bridge still owns child-script `on-exit keep`/`withdraw`" and "No generic plugin `on-exit` leaf is introduced here" | Both passages were corrected on 2026-12-04 to what the code does today: `convertNeighborCreate` reads `api <process>` and drops it, and the `on-exit` leaf of an endpoint is read by `sourceGenerationCleanup` and `emitParticipantExit` |
-| K-9 | Clusters 1 and 2 change the shape of a valid UPDATE, never its effect on the peer | `ai/META-DECISIONS-SITUATIONAL.md`, "ExaBGP compatibility": compatibility is the same effect on the remote router, not a byte-for-byte copy; RFC 4760 Section 4 | On the intake rail they are not compatibility defects by that rule. On a migrated peer the direct rail restores the recorded bytes anyway. C-3 asks what Ze's own API owes |
+| K-9 | Clusters 1 and 2 change the shape of a valid UPDATE, never its effect on the peer | `ai/META-DECISIONS-SITUATIONAL.md`, "ExaBGP compatibility": compatibility is the same effect on the remote router, not a byte-for-byte copy; RFC 4760 Section 4 | On the intake rail they are not compatibility defects by that rule. A migrated script's `rib to disable` puts it on the direct rail, which restores the recorded bytes anyway. C-3 is answered: a producer that keeps `to enable` has chosen the RIB's output, whose withdrawal is bare |
 
 ## Existing Mechanisms
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Per-destination choice of rail | `internal/component/bgp/reactor/origin_intake.go` `offerOriginBatch` | Sends a local-origin batch to origin intake only for a peer whose configured ordinary owner declares it, and leaves every other peer on the direct rail | Extends: a peer marked as taking no selected output resolves no ordinary owner, so the existing partition puts it on the direct rail. No second test is added to the partition |
-| Resolution of a peer's ordinary owner | `internal/component/plugin/server/dissemination.go` `ResolveDisseminationOwner`; callers in `bgp/config/dissemination.go`, `reactor/dissemination_snapshot.go`, `reactor/origin_grants.go` | Answers the one process whose declared grants make it the peer's selecting owner, or none | Extends: every resolution answers none for a marked peer, from one place |
+| Bus rules per participant | `internal/component/plugin/yang/ze-plugin-conf.yang` grouping `participant-bus`, list `endpoint`, list `participant`; `docs/architecture/api/architecture.md`, "Message Bus and Participant Wiring" | Compiles a participant's `receive` and `send` rules, written on the participant, its endpoint entry or a central `bus { participant <path> }` entry, into one filter per participant | Extends: the `rib` block joins the endpoint list and the central participant list and compiles into the same filter. It is not added to the `participant-bus` grouping, because that grouping is also augmented onto `bgp > peer` and `bgp > group`, and the decision forbids the setting there |
+| Per-destination choice of rail | `internal/component/bgp/reactor/origin_intake.go` `offerOriginBatch` | Sends a local-origin batch to origin intake only for a peer whose configured ordinary owner declares it, and leaves every other peer on the direct rail | Extends: a sender whose compiled filter says `rib to disable` keeps every peer on the direct rail. A peer with `rib from disable` resolves no ordinary owner, so the existing partition already leaves it direct |
+| Resolution of a peer's ordinary owner | `internal/component/plugin/server/dissemination.go` `ResolveDisseminationOwner`; callers in `bgp/config/dissemination.go`, `reactor/dissemination_snapshot.go`, `reactor/origin_grants.go` | Answers the one process whose declared grants make it the peer's selecting owner, or none | Extends: every resolution answers none for a peer whose compiled filter says `rib from disable`, from one place |
+| Admission of a peer's received routes into the RIB | The RIB's receive grant on the peer, compiled into the bus filter (`docs/architecture/api/architecture.md`, "Feature Requirements") | The RIB receives the peer's `bgp:update` unless an override cuts it, and such a cut is refused when a configured feature needs it | Extends: `rib to disable` on a peer removes that reception, and the existing requirement check refuses it, naming the feature, where a feature needs the RIB to see the peer's routes. Scripts subscribed to the peer still receive its updates |
+| Final writer arbitration | `reactor/session_ownership.go` `adjOutWrite.allow`, `owesWithdrawal` | A direct announce takes the slot whoever held it; a withdrawal is owed to the RIB's recovery election only for a slot that holds a received route | Extends: when a direct route that displaced the RIB's route on the same slot is withdrawn, the RIB's current route for that prefix is sent again (consequence 1 of C-2, AC-16) |
 | Direct announce and withdraw builders | `reactor/reactor_api_batch.go` `writeDirectAnnounceNLRIBatch`, `announceBatchToPeers`, `withdrawBatchFromPeers`, `buildBatchWithdrawUpdate`, `planBatchAttrs` | Builds one UPDATE per batch for a peer that groups updates, and a non-unicast withdrawal carrying the caller's attributes | Does not apply a change: reused as it stands |
 | Duplicate suppression at the final writer | `reactor/session_ownership.go` `adjOutWrite.allow`, `holdsLocal`, `suppressesLocalDuplicate` | Withholds a local announce whose final bytes equal the slot's, under the socket lock | Does not apply a change: it is what answers cluster 4 on the direct rail |
-| Per-participant ownership of direct routes | `reactor/origin_direct.go` `directOriginTable`, `endDirectOriginOwner`, `withdrawDirectWithOwnership` | Records each process's direct routes per peer, keeps them on exit when `keep` is set, re-announces a surviving participant's route, and withdraws with `RestoreConfigured` otherwise | Does not apply a change: it is the exit behaviour clusters 3 expect |
+| Per-participant ownership of direct routes | `reactor/origin_direct.go` `directOriginTable`, `endDirectOriginOwner`, `withdrawDirectWithOwnership` | Records each process's direct routes per peer, keeps them across a session end, keeps them on exit when `keep` is set, re-announces a surviving participant's route, and withdraws with `RestoreConfigured` otherwise. Nothing reads it at session up (Facts row of `process-protocol.md`) | Extends: it is the exit behaviour clusters 3 expect, and it becomes the replay of direct routes: a new session is sent the routes it holds, and a route refresh is answered from it (consequence 2 of C-2, AC-9) |
 | Configured route given back | `reactor/peer_static_restore.go` `restoreConfigured` | Takes a withdrawn NLRI the peer's config also announces out of the withdrawal and sends the configured route in its place | Does not apply a change |
-| SENT-history replay | `bgp/plugins/rib/rib.go` `handleStructuredState`, `rib_replay.go` `collectPeerUpReplay`; `replay_transition.go` `classifyLocalReplaySource` | On a peer that is not an ordinary destination, re-advertises the stored sent routes at session up, as an initial-replay batch that `originBatchEligible` keeps off origin intake and the final writer admits under `adjOutInitial`, and on a route refresh (`replayLegacyRefresh`). `classifyLocalReplaySource` checks that a direct route's contribution is still current on the refresh's replay offer alone: the session-up replay makes no such check (A-7) | Does not apply a change: it is how a direct route survives a reconnect (K-3, A-1) |
+| SENT-history replay | `bgp/plugins/rib/rib.go` `handleStructuredState`, `rib_replay.go` `collectPeerUpReplay`; `replay_transition.go` `classifyLocalReplaySource` | On a peer that is not an ordinary destination, re-advertises the stored sent routes at session up, as an initial-replay batch that `originBatchEligible` keeps off origin intake and the final writer admits under `adjOutInitial`, and on a route refresh (`replayLegacyRefresh`). `classifyLocalReplaySource` checks that a direct route's contribution is still current on the refresh's replay offer alone: the session-up replay makes no such check (A-7) | Replaced for direct routes: the direct rail replays its own record, so `bgp-rib`'s sent history no longer re-sends a direct route, and it sends a peer with `rib from disable` nothing. It keeps serving the other sent rows of a peer with no ordinary owner (A-1, A-8) |
 | Exit disposition of an endpoint | `internal/component/plugin/yang/ze-plugin-conf.yang` leaf `on-exit`; readers `reactor/register_source_lease.go` `sourceGenerationCleanup` and `plugin/server/dispatch.go` (participant-exit event) | A static leaf read from the process's config at exit | Extends: the process may state its disposition at run time, and both readers ask one accessor |
 | Migration of `on-exit` | `internal/exabgp/migration/migrate_bus.go` `resolveEndpointOnExit`, `isExaBGPAPIVersion4` | Writes `on-exit keep` for an explicit keep or a pinned API 4, and nothing for an explicit withdraw | Replaces the API-version half: the wrapper states it. The migration writes what the ExaBGP config wrote, withdraw included |
 | Script API version | `internal/exabgp/bridge/bridge_script_version.go` `ScriptVersion.Detect` | Holds a script to the API of its first telling command, inside the wrapper | Extends: the wrapper states the exit disposition when the version is decided |
@@ -258,63 +271,68 @@ is a conflict or a correction, with its source.
 ## Design documents
 
 Written on 2026-12-04 from `./le spec design documents`, after C-1 and C-2
-were answered. Every decision row of a derived page has a verdict. Four
-verdicts are `departs`, on three pages. Three wait on a choice that is still
-open: C-3 (the withdrawal shape on a peer that keeps selected output) and
-C-8 (the creator grant, and the first of the two lines of the differences
-page), and the other option of each choice turns its row into `agrees`. The
-fourth, the second line of the differences page, follows from AC-3.
+were answered, and revised the same day when Thomas moved the switch to the
+bus. Every decision row of a derived page has a verdict. Four verdicts are
+`departs`, on three pages. Two wait on C-8 (the creator grant, and the first
+of the two lines of the differences page); the other option of that choice
+turns them into `agrees`. The second line of the differences page follows
+from AC-3. The departure from `process-protocol.md` follows from consequence 1
+of C-2, which Thomas was told and did not object to; it still needs his
+explicit approval. "What a Withdrawal Carries" was rewritten on 2026-12-04 to
+the C-3 answer and no longer departs.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `ai/doors/system.md` | A plugin can run in another process | the door every change reads | "Code that only works internal is broken." | agrees | The exit disposition is an engine operation a forked plugin sends over its connection, the creator grant is a fact of the compiled delivery graph, and the wrapper that uses both is always an external process (invariant 4). |
-| `ai/doors/bgp-engine.md` | Boundaries | the door covering `internal/component/bgp/reactor` | "Never name a plugin package from the reactor." | agrees | The leaf makes the owner resolution answer none. The reactor reads the resolved owner as it does today and names neither `bgp-rib` nor the wrapper. |
+| `ai/doors/bgp-engine.md` | Boundaries | the door covering `internal/component/bgp/reactor` | "Never name a plugin package from the reactor." | agrees | `rib from disable` makes the owner resolution answer none, and `rib to disable` is a fact of the sender's compiled filter. The reactor reads both through the delivery graph and names neither `bgp-rib` nor the wrapper. |
 | `ai/doors/bgp-plugins.md` | Boundaries | the door covering `internal/component/bgp/plugins/cmd/peer` | "A barrier or a report is about timing, never about permission." | agrees | The cluster 7 wait delays the answer to an offer until the deciding process took the session. It grants nothing and refuses nothing, and the end of the session releases it. |
 | `ai/doors/plugin-infra.md` | Boundaries | the door covering `internal/component/plugin/server` | "One engine-op entry per RPC." | agrees | The exit disposition statement is one engine-op entry, reached by the JSON path and the direct path alike. |
 | `ai/doors/system-plugins.md` | Boundaries | the door covering `internal/plugins/exabgp` and `internal/exabgp` | "Every plugin here can run in another process." | agrees | The wrapper states its exit disposition through the SDK call, over its own connection. |
-| `ai/META-DECISIONS.md` | Code and dependencies | an owner rule, added beyond the derivation | "code name a specific feature, plugin, field or path is wrong, however" | agrees | Invariant 2: the leaf is BGP's own and names no plugin, and the operation and the grant are open to any process (K-6). |
-| `ai/META-DECISIONS-SITUATIONAL.md` | ExaBGP compatibility | an owner rule, added beyond the derivation | "done, not asked. It lives only in the bridge and the migration." | agrees | What is ExaBGP's own stays in the wrapper (the API version a script is held to, and the statement the wrapper makes from it) and in the migration (it writes the leaf, and `on-exit` as the ExaBGP config wrote it). The peer leaf, the exit disposition operation and the creator grant are general mechanisms of BGP and of the bus that name no ExaBGP, as `session as-set accept` is. |
-| `ai/META-DECISIONS-SITUATIONAL.md` | ExaBGP compatibility | an owner rule, added beyond the derivation | "same effect on the remote router, not a byte-for-byte copy." | agrees | K-9: clusters 1 and 2 change the shape of a valid UPDATE and never its effect. The direct rail restores the recorded bytes on a migrated peer anyway; C-3 asks what a peer that keeps selected output owes. |
-| `docs/architecture/exabgp-bridge.md` | Design decisions | the `// Design:` page of `internal/component/bgp/reactor/peer_static_restore.go`; modified by this spec | "the switch that says so sits on the BGP peer" | agrees | The row is C-1 and C-2 as Thomas answered them, and this design is its implementation: the leaf is on the peer, `ze exabgp migrate` writes it false, and no endpoint or wrapper declaration decides the rail. |
+| `ai/META-DECISIONS.md` | Code and dependencies | an owner rule, added beyond the derivation | "code name a specific feature, plugin, field or path is wrong, however" | agrees | Invariant 2: the `rib` block is the bus's own and names no plugin, "the RIB" is the holder of the declared ordinary dissemination role, and the operation and the grant are open to any process (K-6). |
+| `ai/META-DECISIONS-SITUATIONAL.md` | ExaBGP compatibility | an owner rule, added beyond the derivation | "done, not asked. It lives only in the bridge and the migration." | agrees | What is ExaBGP's own stays in the wrapper (the API version a script is held to, and the statement the wrapper makes from it) and in the migration (it writes the `rib` lines, and `on-exit` as the ExaBGP config wrote it). The `rib` block, the exit disposition operation and the creator grant are general mechanisms of the bus and of BGP that name no ExaBGP, as `session as-set accept` is. |
+| `ai/META-DECISIONS-SITUATIONAL.md` | ExaBGP compatibility | an owner rule, added beyond the derivation | "same effect on the remote router, not a byte-for-byte copy." | agrees | K-9: clusters 1 and 2 change the shape of a valid UPDATE and never its effect. A migrated script's `rib to disable` restores the recorded bytes anyway; a producer that keeps `to enable` gets the RIB's shapes (C-3). |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | the `// Design:` page of `internal/component/bgp/reactor/peer_static_restore.go`; modified by this spec | "and the switch is on the bus, never on the BGP peer" | agrees | The row is C-1 and C-2 as Thomas answered them, rewritten on 2026-12-04 from the peer placement he first took. This design is its implementation: `ze exabgp migrate` writes both `rib` lines on every script endpoint and every converted peer, and nothing is added to the `bgp` block. The rewrite of a committed row needs `decision-change` with his words from his terminal. |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | same page | "An ExaBGP script is an ordinary bus endpoint that runs the wrapper" | agrees | The design adds no config root, no runner and no endpoint setting for ExaBGP. |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | same page | "Use the 5.0 format for API 4 neighbor inspection." | agrees | Neighbor inspection is not touched. |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | same page | "request `base64` (`plugin.FormatBase64`) UPDATE delivery at Stage 5 `ready`" | agrees | The delivery of received UPDATEs to the wrapper is not touched. |
-| `docs/architecture/exabgp-bridge.md` | Facts | same page | "ExaBGP 6.0 keeps the routes an API command announces in the outgoing table of each neighbor the command matches, and a new session of that neighbor is sent every route the table holds." | agrees | The direct rail with `bgp-rib`'s sent-history replay gives a migrated peer the same two properties: its routes are kept per peer, and a new session is sent them again (AC-9, A-1). |
+| `docs/architecture/exabgp-bridge.md` | Facts | same page | "ExaBGP 6.0 keeps the routes an API command announces in the outgoing table of each neighbor the command matches, and a new session of that neighbor is sent every route the table holds." | agrees | The direct rail's record gives a migrated peer the same two properties: its routes are kept per peer, and a new session is sent them again once the record is replayed at session up (AC-9, A-8). |
+| `docs/architecture/api/process-protocol.md` | Facts | the `// Design:` page of `internal/component/bgp/reactor/origin_direct.go`; modified by this spec | "The direct rail keeps a per-peer record of what each process announced on it, and nothing reads that record when a session comes up. `directOriginTable` holds, per Peer incarnation and per participant, the family, NLRI and build of each route a process wrote or queued on the direct rail. A session end removes nothing from it: an entry leaves on an explicit withdrawal, on its process's exit without `keep`, on the peer's removal and at reactor stop. Its readers are the exit cleanup (`endOwner`), the peer removal (`removePeer`), the reactor stop (`clear`) and the refresh's replay offer (`isContributionCurrent`). `restoreConfigured` keeps no record of process routes: it reads the peer's configured routes when a withdrawal is written." | agrees | Consequence 2 of C-2 rests on it: the record ExaBGP's resend needs exists, and the work is to read it at session up and on a route refresh. |
 | `docs/architecture/exabgp-bridge.md` | Facts | same page | "ExaBGP 5.0.15 sends a neighbor's new session every route its outgoing table holds." | agrees | Same as the row above, for the 5.0 line. |
 | `docs/architecture/exabgp-bridge.md` | Facts | same page | "ExaBGP 6.0 decides what happens to the routes of a helper that exited in this order: the on-exit word of its process block when one is written, then keep for a helper held to API 4, then withdraw for a helper held to API 6 and for one whose API is undecided." | agrees | The precedence of the run-time statement is this order: the operator's leaf, then the wrapper's statement of keep for a script held to API 4, then withdraw (AC-3, AC-10). |
 | `docs/architecture/exabgp-bridge.md` | Facts | same page | "ExaBGP 4.2.25 and 5.0.15 hold no on-exit word, no exit marker and no withdrawal of a helper's routes: the rule that decides what happens to an exited helper's routes exists from 6.0 only." | agrees | A script held to API 4 keeps its routes, which is what these releases do; the wrapper states keep for it. |
-| `docs/architecture/exabgp-bridge.md` | Facts | same page | "ExaBGP 6.0 sends a neighbor no route it received from another neighbor: a received route is written to the incoming table of the neighbor it came from, and the writers of an outgoing table that were read take a configured route or an API command." | agrees | A peer whose leaf is false is sent no route learned from another peer (AC-8, K-5). |
+| `docs/architecture/exabgp-bridge.md` | Facts | same page | "ExaBGP 6.0 sends a neighbor no route it received from another neighbor: a received route is written to the incoming table of the neighbor it came from, and the writers of an outgoing table that were read take a configured route or an API command." | agrees | A peer with `rib from disable` is sent no route learned from another peer (AC-8, K-5). |
 | `docs/architecture/exabgp-bridge.md` | Facts | same page | "ExaBGP 6.0 create neighbor and peer create take the api word any number of times, each followed by a process name, and record those names as the api processes of the neighbor they create." | agrees | The creator grant gives the creating script the peer it created (C-8). A name other than the script's own is C-4: ExaBGP accepts it, and option (a) of C-4 would refuse it as a documented difference. |
 | `docs/architecture/exabgp-bridge.md` | A group is applied at its end | same page | "gives none. The routes of a closed group are translated, netted and sent as one" | agrees | AC-2: on the direct rail a batch is built as one UPDATE for a peer that groups updates (`announceBatchToPeers`). |
 | `docs/architecture/exabgp-bridge.md` | Script exit, respawn, and route ownership | same page | "Route ownership belongs to the BGP engine per participant, the same way the" | agrees | The engine keeps ownership per participant (`directOriginTable`) and the wrapper gains no ledger. The run-time statement changes which word the engine reads at exit, never who holds the routes. The section's sentence on what the migration writes is rewritten with phase 3. |
-| `docs/architecture/exabgp-bridge.md` | One bus endpoint per ExaBGP process | same page | "each ExaBGP script is an ordinary `bus { endpoint <name> { ... } }` stanza" | agrees | The switch is on the peer and the exit disposition is stated at run time, so the endpoint stanza gains no setting. |
+| `docs/architecture/exabgp-bridge.md` | One bus endpoint per ExaBGP process | same page | "each ExaBGP script is an ordinary `bus { endpoint <name> { ... } }` stanza" | agrees | The endpoint stanza gains the bus's generic `rib` block, which any endpoint may carry, and no ExaBGP setting; the exit disposition is stated at run time. |
 | `docs/exabgp/exabgp-differences.md` | One wrapper endpoint per script (bus model differences) | added beyond the derivation: the page records as accepted two differences this design removes | "A scoped script does not reach a peer created at run time." | departs | C-8 option (a): the creator grant lets a script reach the peer it created, and the line is removed. Under option (b) the line stays and the test judge rules on api-v6-vocabulary. |
 | `docs/exabgp/exabgp-differences.md` | One wrapper endpoint per script (bus model differences) | same page | "an in-wrapper ledger, a script that changes its own API version at run time no" | departs | AC-3: the wrapper's run-time statement makes the API a script is held to decide again whether its routes are kept, with no ledger in the wrapper. The sentence is removed with phase 3. |
 | `docs/architecture/api/process-protocol.md` | Design decisions | the `// Design:` page of `internal/component/bgp/config/dissemination_config.go`; modified by this spec | "Every engine operation names the message it carries or `none` with a reason" | agrees | The exit disposition operation declares that it carries no bus message, with its reason: it states the caller's own disposition and addresses no participant. |
 | `docs/architecture/api/process-protocol.md` | Design decisions | same page | "Engine-to-plugin event delivery never drops events on queue overflow" | agrees | No event is added and none is dropped. The sent-history replay rests on `bgp-rib` receiving every sent event of a migrated peer, which this row guarantees. |
-| `docs/architecture/api/process-protocol.md` | Design decisions | same page | "is dropped when it fails, and ze starts without it" | agrees | `bgp-rib` on a migrated config is declared by the config as it is today; the leaf changes its role on a peer, never whether it loads. |
-| `docs/architecture/api/process-protocol.md` | Mutating local-origin intake | same page | "keeps direct origination; an absent or unready configured owner refuses intake." | agrees | The peer placement is this sentence applied: a peer whose leaf is false resolves no ordinary selecting owner, so it keeps direct origination, and `offerOriginBatch` gains no second test. |
-| `docs/architecture/api/process-protocol.md` | Original local output across process and Peer lifetimes | same page | "name branch. Rejected or failed replay is an error. It does not grant direct" | agrees | No direct output is granted around a provider: a peer has an ordinary owner, and every local origin goes to it, or it has none. The endpoint placement Thomas did not take would have departed from this. |
-| `docs/architecture/update-building.md` | Design decisions | the `// Design:` page of `internal/component/bgp/reactor/selected_flush.go` | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an explicit per-session opt-in" | agrees | The precedent for the leaf: a peer setting any operator may write, which `ze exabgp migrate` writes. The direct rail keeps that gate. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | same page | "is dropped when it fails, and ze starts without it" | agrees | `bgp-rib` on a migrated config is declared by the config as it is today; the `rib` lines change what a participant exchanges with it, never whether it loads. |
+| `docs/architecture/api/process-protocol.md` | Mutating local-origin intake | same page | "keeps direct origination; an absent or unready configured owner refuses intake." | agrees | A peer with `rib from disable` resolves no ordinary selecting owner, so it keeps direct origination. A producer with `rib to disable` is never offered to intake, so no owner refuses it; a peer whose configured owner is absent or unready still refuses every producer that keeps `to enable`. |
+| `docs/architecture/api/process-protocol.md` | Original local output across process and Peer lifetimes | same page | "name branch. Rejected or failed replay is an error. It does not grant direct" | departs | A producer with `rib to disable` sends direct output to a peer whose ordinary owner is the RIB, which is direct output around the provider. Consequence 1 of C-2 states the rule for it (the direct route wins its prefix while it stands, and the RIB's route is sent again on its withdrawal), and Thomas did not object when told; the departure still needs his approval. The section is rewritten with phase 2 to state that rule. |
+| `docs/architecture/update-building.md` | Design decisions | the `// Design:` page of `internal/component/bgp/reactor/selected_flush.go` | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an explicit per-session opt-in" | agrees | The direct rail keeps that gate. The design adds no session setting. |
 | `docs/architecture/update-building.md` | Design decisions | same page | "A condition-flip rebuild of a direct row (`refeed-local`) is a same-session write" | agrees | Direct rows and their replay are reused as they stand: a direct route on a migrated peer is replayed at session up and on a refresh under the owner and revision rules of this row. |
-| `docs/architecture/update-building.md` | What a Withdrawal Carries | same page | "Until 2026-09-06 every withdrawal took the bare shape, so `send bgp <selector> update text <attributes> nlri <family> del <nlri>` was acknowledged and the attributes never reached the wire." | departs | A migrated peer gets the shape this section states (AC-1). On a peer that keeps selected output the origin-intake rail writes the bare shape for every family but IPv4 unicast, which the section names no rail to allow and calls a defect. Under C-3 option (a) the section is rewritten to say that such a withdrawal is the deciding process's and carries no attributes; under option (b) the code carries them and nothing departs. |
+| `docs/architecture/update-building.md` | What a Withdrawal Carries | same page; rewritten by this spec on 2026-12-04 | "A producer that leaves `to enable` has chosen the RIB's output, and its withdrawal takes the RIB's shape." | agrees | The section was rewritten to the C-3 answer: the direct rail carries the caller's attributes for every family but unicast (AC-1), and the RIB's selected writer writes the bare shape. |
 | `docs/architecture/update-building.md` | Local Duplicate Evidence in the Shared Adj-RIB-Out | same page | "Every output rail records through the same final writer. Local advertisements" | agrees | Cluster 4 on a migrated peer is answered here: the second identical announce reaches the final writer, which withholds it (`suppressesLocalDuplicate`). |
 | `docs/architecture/api/architecture.md` | Design decisions | the `// Design:` page of `internal/component/plugin/server/dissemination.go` | "A `send > to` list written on a participant replaces the destinations its messages have by registration; it never adds to them. Present and empty means nobody" | departs | C-8 option (a): the creator grant puts the peer a participant created among its send targets beside a written list. The row forbids an add or remove form and merging a member's list into its group's, and the grant is neither, so Thomas may read the row as untouched. It is recorded as a departure so that the grant waits for his word. Under option (b) nothing departs. |
 | `docs/architecture/api/architecture.md` | Design decisions | same page | "Everything on the bus is a participant named by its configuration path." | agrees | The creator of a peer is recorded as the bus participant whose command created it, and a process states its exit disposition for itself alone. |
 | `docs/architecture/api/architecture.md` | Design decisions | same page | "A `receive > from` list limits who may address a participant." | agrees | The creator grant adds no receive side. |
 | `docs/architecture/api/architecture.md` | Design decisions | same page | "A send and a receive allow-list of message names" | agrees | The grant covers the target alone; the message kinds stay the endpoint's `send > allow`. |
 | `docs/architecture/api/architecture.md` | Design decisions | same page | "compile into one filter per participant" | agrees | The created peer is added in the compiled delivery graph that both gates read; no second filter exists. |
-| `docs/architecture/api/architecture.md` | Design decisions | same page | "The bus does not arbitrate between participants" | agrees | Two scripts that announce one prefix to one peer are arbitrated by the engine's per-participant ownership, as today, and the leaf gives a peer one class of writer (invariant 1). |
-| `docs/architecture/api/architecture.md` | Design decisions | same page | "One display shows every registered default beside what the operator wrote" | agrees | The display shows the granted peer and the peer creation that produced it (the creator grant's last sentence). |
-| `docs/architecture/api/architecture.md` | Design decisions | same page | "it keeps the line intact and places an inline `# implied: ...` comment on the same line" | agrees | The leaf is written by the migration, never implied, so no line gains an implied member. |
+| `docs/architecture/api/architecture.md` | Design decisions | same page | "The bus does not arbitrate between participants" | agrees | The bus picks no winner: two scripts that announce one prefix to one peer are arbitrated by the engine's per-participant ownership, as today, and a direct route against the RIB's route on one peer by the engine's final writer (invariant 1, AC-16). |
+| `docs/architecture/api/architecture.md` | Design decisions | same page | "One display shows every registered default beside what the operator wrote" | agrees | The display shows the granted peer and the peer creation that produced it (the creator grant's last sentence), and each participant's effective `rib` lines with their `enable` defaults. |
+| `docs/architecture/api/architecture.md` | Design decisions | same page | "it keeps the line intact and places an inline `# implied: ...` comment on the same line" | agrees | The `rib` lines are written by the migration or the operator; their defaults appear under `\| implied` as any other registered default, and no written line gains an implied member. |
 | `docs/architecture/api/architecture.md` | Design decisions | same page | "Keep allowing plaintext gNMI on loopback" | agrees | No listener is touched. |
-| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/bgp/yang/ze-bgp-conf.yang` | "An accepted configuration commit retries every BGP neighbour whose effective definition requires re-establishment" | agrees | Bears on C-6. The row names the IP connection, negotiated capabilities and message encoding, and the leaf is none of them, so the row does not choose between refusing the change and re-establishing the neighbour. Option (b) of C-6 is this row applied to the leaf; option (a) refuses the commit and so never reaches it. Neither leaves a corrected neighbour stopped or restarts an unrelated one. |
+| `docs/architecture/api/architecture.md` | Design decisions | same page; added by this spec on 2026-12-04 | "Route distribution that is not normal BGP distribution is controlled on the bus only, never on a BGP peer." | agrees | This design is its implementation: the `rib` block on the endpoint and central participant lists, both directions `enable` by default and written separately, and nothing in the `bgp` block or in the `bus` block augmented onto a BGP node. |
+| `docs/architecture/core-design.md` | Design decisions | anchored to `internal/component/bgp/yang/ze-bgp-conf.yang` | "An accepted configuration commit retries every BGP neighbour whose effective definition requires re-establishment" | agrees | Bears on C-6. A change of a peer's `rib` lines changes its effective owner or its RIB reception, and `api/architecture.md` already sends a changed effective owner through the session-restart decision; the proposed answer re-establishes that neighbour alone, which is this row applied. No unrelated neighbour restarts. |
 | `docs/architecture/core-design.md` | Design decisions | same page | "preserves the originator-chosen next hop on locally originated routes" | agrees | A migrated peer's script routes stay locally originated on the direct rail, so the trailing `next-hop:auto` leaves their next hop as the script wrote it. |
-| `docs/architecture/core-design.md` | Design decisions | same page | "The essential services, which are the interfaces, the firewall, the FIB, the RIB, the IGPs (OSPF, IS-IS), BGP, static routes and every BGP filter, hold the boot" | agrees | `bgp-rib` stays declared on a migrated config. The leaf removes its role as a peer's selecting owner, never the plugin. |
+| `docs/architecture/core-design.md` | Design decisions | same page | "The essential services, which are the interfaces, the firewall, the FIB, the RIB, the IGPs (OSPF, IS-IS), BGP, static routes and every BGP filter, hold the boot" | agrees | `bgp-rib` stays declared on a migrated config. `rib from disable` removes its role as a peer's selecting owner, never the plugin. |
 | `docs/architecture/core-design.md` | Design decisions | same page | "reaches the peers without the reactor lock `r.mu`" | agrees | The creator is added to the record of a created peer, and nothing is added to the subscriber's path; a site that adds a peer still replaces the published list under the same hold. |
-| `docs/architecture/core-design.md` | Design decisions | same page | "An incomplete BGP peer definition, an undecodable peer family or a dynamic group that cannot construct its members is reported for the affected peers." | agrees | The leaf is a boolean with a default, so it cannot make a peer definition incomplete. |
-| `docs/architecture/core-design.md` | Design decisions | same page | "Ze always starts." | agrees | The design adds no refusal at start: either value of the leaf is served. |
-| `docs/architecture/core-design.md` | Design decisions | same page | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | The leaf says which process decides a peer's output and adds no next-hop setting. |
+| `docs/architecture/core-design.md` | Design decisions | same page | "An incomplete BGP peer definition, an undecodable peer family or a dynamic group that cannot construct its members is reported for the affected peers." | agrees | The `rib` block sits on the bus, not in the peer definition, and has defaults, so it cannot make a peer definition incomplete. |
+| `docs/architecture/core-design.md` | Design decisions | same page | "Ze always starts." | agrees | The design adds no refusal at start: every value of the `rib` lines is served. |
+| `docs/architecture/core-design.md` | Design decisions | same page | "BGP egress next-hop rewriting belongs exclusively in the export filter chain" | agrees | The `rib` lines say which process decides a peer's output and add no next-hop setting. |
 | `docs/architecture/core-design.md` | Design decisions | same page | "Egress export chains configure next-hop rewriting through one underlying `policychain.Sets` next-hop intent" | agrees | No policy authoring form is added. |
 | `docs/architecture/core-design.md` | Design decisions | same page | "are BGP engine steps compiled into `policychain.Chain`" | agrees | No chain step is added or moved. |
 | `docs/architecture/core-design.md` | Design decisions | same page | "Within an export chain, explicit next-hop sets" | agrees | Chain folding is not touched. |
@@ -331,14 +349,15 @@ fourth, the second line of the differences page, follows from AC-3.
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | anchored to `internal/component/bgp/config/filter_insertion.go` | "starts each declared external program in query mode, never its run loop" | agrees | The wrapper's declaration is unchanged: the exit disposition is stated at run time, never at Stage 1. |
 | `docs/architecture/plugin/plugin-system.md` | Peer-up barrier | same page | "delivers the peer-up event to one plugin at a time and waits for each" | agrees | The cluster 7 wait extends this delivery: the loop that waits for each result records the deciding process's, and an origin offer waits on that record (A-4). |
 | `docs/architecture/route-selection.md` | Design decisions | the `// Design:` page of `internal/component/bgp/config/aigp_binding_test.go` | "The BGP RIB resolves next hops against directly connected networks" | agrees | `bgp-rib` keeps loading its connected source. The design changes which peers it selects output for, never how it resolves a next hop. |
-| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/component/bgp/yang/ze-bgp-api.yang` | "The pipe wins: a command path names the subject and stops" | agrees | `create bgp peer` gains one keyword for the peer's setting. No scope, presentation or format word joins a command path. |
+| `docs/architecture/api/commands.md` | Design decisions | anchored to `internal/component/bgp/yang/ze-bgp-api.yang` | "The pipe wins: a command path names the subject and stops" | agrees | `create bgp peer` gains no keyword: a created peer takes its `rib` lines from the bus rule its path matches (C-9). No scope, presentation or format word joins a command path. |
 | `docs/architecture/api/commands.md` | Design decisions | same page | "A pipe operation works on the answer of the command before it." | agrees | No pipe operation is added or changed. |
 | `docs/architecture/api/commands.md` | Design decisions | same page | "When BGP graceful restart is enabled, reserve storage for its restart marker before it is needed." | agrees | No restart marker is read or written. |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/bgp/yang/ze-bgp-conf.yang` | "we should use/store the hash of the yang we pre-compiled" | agrees | The leaf and the operation are YANG source; the pre-compiled schema is regenerated with them and its hash check is not touched. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | anchored to `internal/component/bgp/yang/ze-bgp-conf.yang` | "we should use/store the hash of the yang we pre-compiled" | agrees | The `rib` block and the operation are YANG source; the pre-compiled schema is regenerated with them and its hash check is not touched. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | same page | "A fresh download generates the built-in YANG cache on its first build." | agrees | No generated YANG file is added to Git. |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | same page | "The interactive CLI and config editor follow shell key conventions" | agrees | No key handling is touched. |
-| `docs/architecture/config/syntax.md` | Design decisions | anchored to `internal/component/bgp/yang/ze-bgp-conf.yang` | "The hierarchical printer drops the braces at the edge of the tree" | agrees | The leaf is a plain boolean in the peer's `behavior` container, and the migration writes it through the same serializer, so the printer needs no new form. |
-| `docs/architecture/cli/command-namespacing.md` | Design decisions | the `// Design:` page of `internal/component/plugin/server/grammar_audit_test.go` | "The BGP Egress Peer Engineering and link-state exporter configuration paths are `bgp epe` and `bgp ls-export`." | agrees | The leaf sits under the BGP peer; no top-level block is added. |
+| `docs/architecture/config/syntax.md` | Design decisions | anchored to `internal/component/bgp/yang/ze-bgp-conf.yang` | "The hierarchical printer drops the braces at the edge of the tree" | agrees | The `rib` block holds two leaves, so it keeps its braces; the migration writes it through the same serializer, so the printer needs no new form. |
+| `docs/architecture/config/syntax.md` | Design decisions | same page | "A list the printer groups into one multi-entry block prints its entry on the list's own line" | agrees | The design adds no grouped list. |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | the `// Design:` page of `internal/component/plugin/server/grammar_audit_test.go` | "The BGP Egress Peer Engineering and link-state exporter configuration paths are `bgp epe` and `bgp ls-export`." | agrees | The `rib` block sits under the existing `bus` entries; no top-level block is added. |
 | `docs/architecture/cli/command-namespacing.md` | Design decisions | same page | "BGP family selection uses `show bgp family <afi> <safi>`." | agrees | No operational command path is added. |
 | `docs/architecture/testing/interop.md` | Design decisions | anchored to `internal/component/bgp/reactor/recovery_owed.go` | "End the historical 4.2 api-flow comparison when the first route has been added back after its withdrawal." | agrees | No fixture and no comparison rule changes: the 18 cases and the `old-4.2` cases run as they stand. |
 | `docs/architecture/testing/interop.md` | Design decisions | same page | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires" | agrees | No interop suite or capability is added. |
@@ -380,47 +399,85 @@ fourth, the second line of the differences page, follows from AC-3.
 
 ## Design
 
-### A peer that takes no selected output
+### The `rib` block on the bus
 
-One boolean leaf on the BGP peer says whether the peer's output is elected.
-It is BGP's own setting and any operator may write it. The name is a
-placeholder (C-5).
+Route distribution that is not normal BGP distribution is controlled on the
+bus only (C-2, decision rows of `exabgp-bridge.md` and `api/architecture.md`).
+Each participant's `bus { endpoint <name> }` or `bus { participant <path> }`
+entry may carry one `rib` block. The `bgp` block gains nothing, and the block
+is not added to the `participant-bus` grouping, which the bus module also
+augments onto `bgp > peer` and `bgp > group`.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `selected-output` in the peer's `behavior` container, inherited from the group as `group-updates` is | boolean, default true | True: the peer takes the output its ordinary deciding process selects, as today. False: the peer has no ordinary deciding process. Routes announced to it are sent as announced, and Ze sends it no route learned from another peer |
+| `rib > to` | enumeration `enable`, `disable`; default `enable` | Whether what this participant sends enters the RIB |
+| `rib > from` | enumeration `enable`, `disable`; default `enable` | Whether the RIB sends this participant anything |
 
-What false changes, each through a mechanism that exists:
+Each direction is written and read on its own: neither implies the other.
+"The RIB" is the process that holds the declared ordinary dissemination role
+for the peer (`DisseminationDecl`), so no engine or config code names a
+plugin.
 
-1. Every resolution of the peer's ordinary owner answers none. `offerOriginBatch`
-   then leaves the peer on the direct rail for every producer: a script, the
-   operator's CLI, a plugin, an accepted redistribution.
-2. The engine's state facts mark the peer as not a selected destination, so
-   the RIB starts no selection worker for it and dispatches it nothing (K-5).
-3. `bgp-rib` keeps its grants on the peer. It still stores the routes the
-   peer sends, records what was sent to it, and replays that history at
-   session up and on a route refresh, as it does for any peer that is not an
-   ordinary destination (K-3).
-4. A process that claims the role explicitly, such as a route server, is not
-   affected: the leaf removes the ordinary owner only.
+| Participant | Line | Effect |
+|-------------|------|--------|
+| A producer (a script endpoint, any plugin that sends routes) | `to disable` | Its route commands go to each target peer on the direct rail, exactly as written: no origin intake, no election, withdrawal attributes and the batch's grouping kept |
+| A producer | `from disable` | It receives no message whose sender is the RIB |
+| A BGP peer, named by its path in `bus { participant <path> }` | `to disable` | The routes the peer sends do not enter the RIB. They still reach every participant subscribed to the peer's updates, a script included |
+| A BGP peer | `from disable` | The RIB sends the peer nothing: every resolution of the peer's ordinary owner answers none, the engine's state facts mark it as no selected destination, and the RIB starts no selection worker for it (K-5) |
 
-`ze exabgp migrate` writes the leaf as false on every peer it migrates, and
-keeps declaring `bgp-rib` as it does today. `create bgp peer` takes a keyword
-of the same name, and the wrapper sends it with every `create neighbor`, so a
-peer a script creates behaves as its configured peers do. A peer written by
-hand without the leaf keeps today's behaviour, whichever process announces to
-it.
+What follows, each through a mechanism that exists or a named extension:
 
-A reload that changes the leaf on a running peer is refused, naming the peer
-and the fix (C-6): the routes admitted on one rail have no record on the
-other.
+1. `offerOriginBatch` keeps every peer on the direct rail for a sender whose
+   compiled filter says `to disable`, and, as today, for every sender toward
+   a peer with `from disable`.
+2. A process that claims the role explicitly, such as a route server, is not
+   affected: `from disable` removes the ordinary owner only.
+3. `rib to disable` on a peer removes the RIB's reception of that peer's
+   updates. The existing feature requirement check refuses it, naming the
+   feature, where a configured feature (redistribution of BGP, FlowSpec
+   validation, explicit `aigp`) needs the RIB to see the peer's routes.
+4. **Consequence 2 of C-2: the direct rail replays its record.** ExaBGP sends
+   a new session every route its outgoing table holds (Facts rows of
+   `exabgp-bridge.md`). `directOriginTable` already holds, per peer and per
+   participant, every direct route still standing, and keeps it across a
+   session end; nothing reads it at session up today (Facts row of
+   `process-protocol.md`). At session up the direct rail sends the routes the
+   record holds for that peer, and it answers a route refresh from the same
+   record. A route its script withdrew, or lost at exit without `keep`, has
+   left the record, so it is not sent again (A-7 is answered by
+   construction). `bgp-rib`'s sent-history replay no longer re-sends a direct
+   route, and sends a peer with `from disable` nothing.
+5. **Consequence 1 of C-2: a direct route against the RIB's route.** A peer
+   that keeps `from enable` takes the RIB's selection and the direct routes
+   of every producer with `to disable` that targets it. For one prefix, the
+   direct route wins while it stands: the final writer already lets a direct
+   announce take the slot (K-4). When the direct route is withdrawn, the
+   RIB's current route for that prefix is sent again in place of a bare
+   withdrawal. Nothing does this today: the withdrawal is written and the
+   RIB is not told (K-4). The final writer records that the slot displaced a
+   route the RIB selected, and the direct withdrawal hands the prefix back to
+   the RIB's selected writer, which sends its route. At a new session the
+   same rule holds: the direct replay follows the RIB's, so the direct route
+   is the one left standing. This departs from `process-protocol.md`,
+   "Original local output across process and Peer lifetimes" (AC-16).
+
+`ze exabgp migrate` writes `rib { to disable; from disable; }` on every
+script endpoint and, under `bus { participant <peer path> }`, on every peer
+it converts, which gives ExaBGP's behaviour with no other rule. It keeps
+declaring `bgp-rib` as it does today. A participant with no `rib` block keeps
+today's behaviour.
+
+A peer created at run time takes its `rib` lines from the bus rule its path
+matches, as a dynamic-group peer takes a `/bgp/ip/<address>` rule, and
+`create bgp peer` gains no keyword (C-9). A change of the `rib` lines at
+reload follows C-6.
 
 ### What the direct rail resolves, per cluster
 
 | Cluster | Resolved by the direct rail | Evidence (function read) | What remains |
 |---------|-----------------------------|--------------------------|--------------|
-| 1 | Yes | `withdrawNLRIBatch` passes a peer with no ordinary owner to `withdrawDirectWithOwnership`, then `writeWithdrawNLRIBatch`, `withdrawBatchFromPeers` and `buildBatchWithdrawUpdate`, which adds the block `planBatchAttrs` plans to MP_UNREACH_NLRI for every family but unicast | The intake rail still writes the bare shape for Ze's own API (C-3) |
-| 2 | Yes | `announceBatchToPeers` builds one UPDATE per unit, and `nlriUnitLen` makes the unit the whole batch for a peer that groups updates | The intake rail still offers one NLRI at a time (C-3). A-6: the three cases keep `group-updates` true |
+| 1 | Yes | `withdrawNLRIBatch` passes a peer with no ordinary owner to `withdrawDirectWithOwnership`, then `writeWithdrawNLRIBatch`, `withdrawBatchFromPeers` and `buildBatchWithdrawUpdate`, which adds the block `planBatchAttrs` plans to MP_UNREACH_NLRI for every family but unicast | Nothing: a producer that keeps `rib to enable` has chosen the RIB's bare shape (C-3) |
+| 2 | Yes | `announceBatchToPeers` builds one UPDATE per unit, and `nlriUnitLen` makes the unit the whole batch for a peer that groups updates | A producer that keeps `rib to enable` is elected one NLRI at a time, by its choice (C-3). A-6: the three cases keep `group-updates` true |
 | 3, api-on-exit-configured | Yes | `endDirectOriginOwner` withdraws with `RestoreConfigured`; `writeWithdrawNLRIBatch` calls `restoreConfigured`, which sends the configured route and takes the NLRI out of the withdrawal | Nothing |
 | 3, api-no-respawn and api-on-exit-v4-keep | No | `directOriginTable.endOwner` keeps the routes only when `keep` is true, and `sourceGenerationCleanup` reads `keep` from the static leaf alone | The run-time statement below |
 | 4 | Yes | The direct rail issues no receipt. The second identical announce reaches `adjOutWrite.allow`, where `holdsLocal` finds the slot's signature and NLRI equal and `suppressesLocalDuplicate` withholds it. No withdrawal is produced | The intake rail's defect, fixed below for Ze's own API |
@@ -483,8 +540,8 @@ own is C-4.
 
 ### Two fixes on the origin-intake rail
 
-They reach Ze's own API, which stays on the RIB path for every peer that
-keeps selected output.
+They reach Ze's own API and every producer that keeps `rib to enable`, which
+stay on the RIB path toward every peer that keeps `rib from enable`.
 
 1. **Repeat offer (cluster 4).** An offer that names the producer, source,
    key, peer and build of an offer still in flight joins that offer and
@@ -515,13 +572,19 @@ keeps selected output.
 
 ### Invariants
 
-1. One peer has one class of writer for local routes: the deciding process,
-   or the producers themselves. The leaf chooses, per peer.
-2. No engine or config code names ExaBGP or a plugin. The leaf, the
-   operation and the creator grant are each usable by any operator or plugin.
-3. A hand-written peer with no leaf behaves as it does today.
-4. Every feature works when the plugin runs in another process: the
-   operation is an RPC, and the grant is a fact of the compiled graph.
+1. For one prefix toward one peer, one route is on the wire: a producer's
+   direct route while it stands, otherwise the RIB's selection. The engine's
+   final writer decides, never the bus, and a direct withdrawal hands the
+   prefix back to the RIB (consequence 1 of C-2).
+2. No engine or config code names ExaBGP or a plugin. The `rib` block, the
+   operation and the creator grant are each usable by any operator or
+   plugin, and "the RIB" is the holder of the declared ordinary role.
+3. A participant with no `rib` block behaves as it does today.
+4. The `bgp` block, and the `bus` block augmented onto a BGP node, carry no
+   `rib` setting.
+5. Every feature works when the plugin runs in another process: the
+   operation is an RPC, and the grant and the `rib` lines are facts of the
+   compiled graph.
 
 ## Data Flow
 
@@ -529,20 +592,23 @@ keeps selected output.
 - A line an ExaBGP script writes on its stdout, read by the wrapper and sent
   to the daemon as a `send bgp <selector> update text ...` command.
 - The same command from Ze's own API, CLI or a plugin.
-- The peer leaf, read from the config tree at load and at reload.
+- The `rib` blocks of `bus { endpoint }` and `bus { participant }`, compiled into each participant's filter at load and at reload.
 - The wrapper's statement of its exit disposition, a plugin RPC.
 - `create bgp peer`, a command, from a script's `create neighbor`.
 
 ### Transformation Path
 1. The wrapper translates and nets one batch of lines (`internal/exabgp/bridge`).
 2. The update command builds an NLRI batch and calls the reactor's batch API.
-3. `offerOriginBatch` reads each matched peer's resolved ordinary owner. A
-   peer with none stays on the direct rail; any other is offered to its owner.
-4. Direct rail: one build per batch and per set of equal peers, then the
-   final writer, which admits ownership and suppresses a duplicate.
-5. The sent event reaches `bgp-rib`, which stores it as sent history.
-6. At session up, `bgp-rib` replays that history to a peer that is not an
-   ordinary destination.
+3. `offerOriginBatch` reads the sender's `rib to` and each matched peer's
+   resolved ordinary owner. A sender with `to disable`, or a peer with no
+   owner, stays on the direct rail; any other is offered to the peer's owner.
+4. Direct rail: one build per batch and per set of equal peers, recorded in
+   `directOriginTable`, then the final writer, which admits ownership,
+   suppresses a duplicate, and records a displaced RIB route.
+5. At session up and on a route refresh, the direct rail sends the peer the
+   routes its record holds, after the RIB's own replay.
+6. A direct withdrawal of a slot that displaced a RIB route hands the prefix
+   back to the RIB's selected writer.
 7. At process exit, the generation cleanup reads the exit disposition and
    keeps, re-announces, gives back or withdraws each direct route.
 
@@ -551,9 +617,9 @@ keeps selected output.
 |----------|-----|----------|
 | Script to wrapper | ExaBGP's line protocol | No |
 | Wrapper to engine | plugin RPC: the update command, the new disposition statement, `create bgp peer` | No |
-| Engine to `bgp-rib` | state facts carrying whether the peer is a selected destination; sent events | No |
+| Engine to `bgp-rib` | state facts carrying whether the peer is a selected destination; the peer's updates, unless its `rib to` cuts them; the hand-back of a displaced prefix | No |
 | Engine to peer | UPDATE | No |
-| Config to engine | the peer leaf through the YANG tree; the compiled delivery graph | No |
+| Config to engine | the `rib` blocks through the bus YANG; the compiled delivery graph | No |
 
 ### Changed-Wire Census
 
@@ -564,16 +630,17 @@ known and listed; their writers and readers have not been searched.
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
 | Plugin protocol: the exit disposition statement (new) | writer | The ExaBGP wrapper, through the SDK | owed | New operation; no plugin sends it today |
 | Plugin protocol: the exit disposition statement (new) | reader | The plugin server's engine operations | owed | New operation |
-| `create bgp peer` grammar: one new keyword | writer | The wrapper's `convertNeighborCreate`; an operator | owed | Additive |
-| `create bgp peer` grammar: one new keyword | reader | `handleBgpPeerCreate` | owed | Additive |
-| Migrated config: the peer leaf, `on-exit withdraw` | writer | `ze exabgp migrate` | owed | Every migrated config in the repository is regenerated in the same work |
-| Migrated config: the peer leaf, `on-exit withdraw` | reader | The BGP config loader; the plugin config | owed | Additive leaf |
+| Config: the `rib` block of `bus { endpoint }` and `bus { participant }` (new) | reader | The bus YANG, the compiled delivery graph, the owner resolution, `offerOriginBatch` | owed | New block; absent means today's behaviour |
+| Migrated config: both `rib` lines on every script endpoint and converted peer, `on-exit withdraw` | writer | `ze exabgp migrate` | owed | Every migrated config in the repository is regenerated in the same work |
+| Migrated config: both `rib` lines on every script endpoint and converted peer, `on-exit withdraw` | reader | The plugin config; the compiled delivery graph | owed | Additive |
 | UPDATE toward a migrated peer | writer | The direct rail in place of the selected writer | read: the per-cluster table | Returns to the bytes the fixtures record |
 | UPDATE toward a migrated peer | reader | The peer, outside the repository | RFC 4271, RFC 4760 | Both shapes are valid |
 
 ### Integration Points
-- `offerOriginBatch` - reads the peer's resolved owner; unchanged.
-- The owner resolution - answers none for a marked peer.
+- `offerOriginBatch` - reads the sender's `rib to` beside the peer's resolved owner.
+- The owner resolution - answers none for a peer with `rib from disable`.
+- The session-up and refresh replays - the direct rail's record joins them.
+- The final writer - records a displaced RIB route and hands its prefix back on a direct withdrawal.
 - `sourceGenerationCleanup` and the participant-exit event - read one answer for the exit disposition.
 - The compiled delivery graph - holds a created peer's creator.
 - `ScriptVersion.Detect` - the point where the wrapper states its disposition.
@@ -583,21 +650,25 @@ known and listed; their writers and readers have not been searched.
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | Run the 9 `MP_UNREACH_NLRI` withdrawal cases under `le test exabgp api` | Each case passes: a non-unicast withdrawal to a migrated peer carries the attributes its command wrote, as `update-building.md` states for the direct rail | An IPv4 or IPv6 unicast withdrawal carries none, as the page states |
+| AC-1 | Run the 9 `MP_UNREACH_NLRI` withdrawal cases under `le test exabgp api` | Each case passes: a non-unicast withdrawal from a script with `rib to disable` carries the attributes its command wrote, as `update-building.md` states for the direct rail | An IPv4 or IPv6 unicast withdrawal carries none, as the page states |
 | AC-2 | Run the 3 multi-NLRI batch cases under `le test exabgp api` | The routes of one batch reach the peer in one UPDATE | A peer with `group-updates false` receives one UPDATE per NLRI, by its own setting |
 | AC-3 | Run api-no-respawn and api-on-exit-v4-keep under `le test exabgp api` | The routes of a helper held to API 4 at run time stay advertised after it exits | A helper held to API 6, or whose endpoint carries `on-exit withdraw`, has its routes withdrawn |
 | AC-4 | Run api-on-exit-configured under `le test exabgp api` | When the script exits, the configured route replaces the script's route with no withdrawal between them | None |
 | AC-5 | Run api-fast and api-flow under `le test exabgp api` | A route announced twice in one batch is announced once and stays advertised | A withdrawal the script wrote is still sent |
 | AC-6 | Run api-v6-vocabulary under `le test exabgp api` | The script deletes the peer it created and its later route is advertised. While the created peer exists, the display of the endpoint's effective bus entries shows it with the peer creation that granted it | A peer the script did not create and its `send > to` does not name stays refused |
 | AC-7 | Run api-packets-receive in CI | The case passes, or its cause is established and fixed | None |
-| AC-8 | `ze exabgp migrate` on a config with two neighbors and a process; the first neighbor sends a route | Every migrated peer carries the leaf as false, the migration's warning for each peer names the leaf and what it does, the script's routes reach its neighbor, and the second neighbor receives its own configured and script routes only | A peer written by hand with the leaf true or absent still receives learned routes under its export policy |
-| AC-9 | A migrated peer whose session ends and comes back while its script still runs, and again after a script with `keep` exited | The script's routes are advertised again on the new session (`old-4.2/api-teardown` stays green) | A route the script withdrew, or lost at its exit without `keep`, is not sent again |
+| AC-8 | `ze exabgp migrate` on a config with two neighbors and a process; the first neighbor sends a route | Every script endpoint and every converted peer carries `rib to disable` and `rib from disable`, the migrated `bgp` block carries no RIB setting, the migration's warning names the lines and what they do, the script's routes reach its neighbor, and the second neighbor receives its own configured and script routes only | A peer with no `rib` block, written by hand, still receives learned routes under its export policy |
+| AC-9 | A migrated peer whose session ends and comes back while its script still runs, and again after a script with `keep` exited, and a route refresh from the peer | The script's routes are sent again on the new session and in answer to the refresh, from the direct rail's record (`old-4.2/api-teardown` stays green) | A route the script withdrew, or lost at its exit without `keep`, whether the session was up or down when it exited, is not sent again |
 | AC-10 | An API 4 helper whose endpoint carries `on-exit withdraw` exits | Its routes are withdrawn: the operator's leaf wins over the wrapper's statement | None |
 | AC-11 | One origin offered twice at the same time to a peer that keeps selected output | The peer receives one announcement, and the route stays advertised | An offer with different attributes replaces the first and is sent |
 | AC-12 | Functional test `update-text-sr-policy-addpath`: an add then a del sent as soon as the session is Established | The announcement and then the withdrawal reach the peer, each answered after it is written | An add toward a peer with no session is retained and answered with zero announcements. So is an add a plugin sends from inside its own peer-up handler, which does not wait |
-| AC-13 | An `update text` announce to a hand-written peer with no leaf | The route enters origin intake and is elected by the RIB, as today | None |
-| AC-14 | A script runs `create neighbor` and announces to the created peer | The created peer takes no selected output, and the route reaches it on the direct rail | None |
-| AC-15 | A reload that changes the leaf on a running peer | The reload is refused, naming the peer, the reason and the command that fixes it | A reload that changes the leaf on a peer that is not running applies |
+| AC-13 | An `update text` announce from a producer with no `rib` block to a hand-written peer with no `rib` block | The route enters origin intake and is elected by the RIB, as today | None |
+| AC-14 | A script with `rib to disable` runs `create neighbor` and announces to the created peer | The route reaches the created peer on the direct rail, exactly as written; the created peer's own `rib` lines are those of the bus rule its path matches (C-9) | None |
+| AC-15 | A reload that changes the `rib` lines of a running peer, then one that changes them on a running endpoint | The peer's session is re-established and the new session follows the new lines; the endpoint change follows C-6 | A reload that changes the lines of a participant that is not running applies |
+| AC-16 | A peer with no `rib` block takes prefix P from the RIB; a script with `rib to disable` announces P to it, then withdraws it | The script's route replaces the RIB's on the peer; on the withdrawal the peer is sent the RIB's route for P, and no bare withdrawal of P | A peer whose RIB holds no route for P is sent the withdrawal |
+| AC-17 | A peer with `rib to disable` sends a route; a script subscribed to the peer's updates and a second peer fed by the RIB are running | The script receives the route; the RIB does not hold it and the second peer is not sent it | A configured feature that needs the RIB to see the peer's routes refuses the line at commit, naming the feature |
+| AC-18 | A script endpoint with `rib from disable` subscribes to updates | It receives no message whose sender is the RIB | Updates from the peers it subscribes to still reach it |
+| AC-19 | A config writes a `rib` block inside a BGP peer's or group's `bus` block, or in the `bgp` block | The config is refused, naming the line and the `bus { participant <path> }` form that holds it | None |
 
 ## Wiring Test
 
@@ -606,27 +677,31 @@ fail today.
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| A migrated config whose peer carries the leaf as false, and a script that withdraws a non-unicast route | → | `offerOriginBatch` leaves the peer direct, `buildBatchWithdrawUpdate` | `test/exabgp-compat/api/api-ipv6.ci` |
+| A migrated config whose script endpoint and peer carry both `rib` lines as `disable`, and a script that withdraws a non-unicast route | → | `offerOriginBatch` keeps the sender direct, `buildBatchWithdrawUpdate` | `test/exabgp-compat/api/api-ipv6.ci` |
 | A script held to API 4 at run time exits | → | The wrapper's statement, the generation cleanup, `directOriginTable.endOwner` | `test/exabgp-compat/api/api-on-exit-v4-keep.ci` |
 | A script runs `peer create` then `peer delete` | → | The creator recorded with the peer, the compiled graph, `PermitSenderPeer` | `test/exabgp-compat/api/api-v6-vocabulary.ci` |
 | `send bgp * update text` add then del right after Established | → | The wait, before `OriginIntake`, on the deciding process's acknowledgement of the session's up state | `test/plugin/update-text-sr-policy-addpath.ci` |
-| A session of a migrated peer ends and comes back | → | `handleStructuredState`, `collectPeerUpReplay` | `test/exabgp-compat/old-4.2/api-teardown.ci` |
-| `ze exabgp migrate` on a two-neighbor config | → | The migration writes the leaf; the RIB dispatches nothing to the peer | new functional case `migrated-peers-exchange-no-learned-route` in the ExaBGP compatibility suite |
+| A session of a migrated peer ends and comes back | → | The direct rail's replay of `directOriginTable` at session up | `test/exabgp-compat/old-4.2/api-teardown.ci` |
+| `ze exabgp migrate` on a two-neighbor config | → | The migration writes the `rib` lines; the RIB takes nothing from the peers and dispatches nothing to them | new functional case `migrated-peers-exchange-no-learned-route` in the ExaBGP compatibility suite |
+| A `rib to disable` script announces then withdraws a prefix the RIB also sends | → | The final writer's record of the displaced RIB route, the hand-back to the RIB's selected writer | new functional case `direct-route-hands-prefix-back-to-rib` in the plugin suite |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestOwnerResolutionAnswersNoneForUnselectedPeer` (new) | Every resolution of a marked peer's ordinary owner answers none, at load and live | |
-| `TestOfferOriginBatchLeavesUnselectedPeerDirect` (new) | A marked peer stays on the direct rail for a script, the operator and an accepted redistribution | |
+| `TestRIBBlockCompilesIntoParticipantFilter` (new) | The `rib` block on an endpoint and on a central participant entry compiles into the participant's filter, both directions default `enable`, and the schema offers no `rib` block on a BGP node (AC-19) | |
+| `TestOwnerResolutionAnswersNoneForRIBFromDisabledPeer` (new) | Every resolution of the ordinary owner of a peer with `rib from disable` answers none, at load and live | |
+| `TestOfferOriginBatchKeepsRIBToDisabledSenderDirect` (new) | A sender with `rib to disable` stays on the direct rail toward every peer, a RIB-fed one included; a peer with `rib from disable` stays direct for every sender | |
+| `TestDirectRecordReplayedAtSessionUpAndRefresh` (new) | A new session and a route refresh are sent the routes `directOriginTable` holds for the peer, and none it no longer holds (AC-9) | |
+| `TestDirectWithdrawalHandsPrefixBackToRIB` (new) | A direct withdrawal of a slot that displaced a RIB route sends the RIB's route, never a bare withdrawal (AC-16) | |
 | `TestExitDispositionPrecedence` (new) | The operator's leaf wins, then the process's last statement, then withdraw; a restart starts with none | |
 | `TestExitDispositionReadByBothCleanups` (new) | The reactor cleanup and the participant-exit event read the same answer | |
-| `TestMigrateWritesUnselectedPeerAndOnExitAsWritten` (new) | The migration writes the leaf on every peer, `on-exit` as the ExaBGP config wrote it, and nothing for a pinned API 4 | |
+| `TestMigrateWritesRIBLinesAndOnExitAsWritten` (new) | The migration writes both `rib` lines on every script endpoint and converted peer, nothing in the `bgp` block, `on-exit` as the ExaBGP config wrote it, and nothing for a pinned API 4 | |
 | `TestCreatedPeerIsInCreatorSendScope` (new) | The compiled graph adds a created peer to its creator's targets and to no other participant's | |
 | `TestOfferOriginRepeatJoinsInFlightOffer` (new) | One origin offered twice at once yields one announcement and no withdrawal (AC-11) | |
 | `TestOfferOriginWaitsForOwnerPeerUpDelivery` (new) | An offer toward an Established session waits for the deciding process's acknowledgement of the up state, an ended session releases it, and an offer from the process whose own delivery is running does not wait (AC-12) | |
-| `TestReloadRefusesUnselectedChangeOnRunningPeer` (new) | AC-15 | |
+| `TestReloadRIBLineChange` (new) | AC-15, under the C-6 answer | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -642,6 +717,8 @@ fail today.
 | `migrated-peers-exchange-no-learned-route` (new) | the ExaBGP compatibility suite | A migrated neighbor receives nothing another neighbor sent | |
 | `api-on-exit-v4-withdraw-leaf` (new) | the ExaBGP compatibility suite | AC-10 | |
 | `api-create-neighbor-direct` (new) | the ExaBGP compatibility suite | AC-14 | |
+| `direct-route-hands-prefix-back-to-rib` (new) | the plugin suite | AC-16 | |
+| `peer-rib-to-disable-feeds-scripts-only` (new) | the plugin suite | AC-17, AC-18 | |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
@@ -658,22 +735,28 @@ fail today.
 | A-4 | The reactor can tell, per session, that the up state was delivered to the deciding process | `plugin-system.md`, "Peer-up barrier": each delivery result is awaited. Read on 2026-12-04: `Session.awaitPeerUpDeliveryReturn` reports that the whole notification returned, which `startEstablishedSession` records when `announceEstablished` returns, a refused or failed delivery included. Each process's result exists only on the delivery goroutine (`onPeerStateChangeTo`), which records an acknowledgement in the reactor for a plugin that declares the peer-up barrier alone (`sessionPluginReadiness.AcknowledgePeerUp`), and `bgp-rib` declares none. `bgp-watchdog` announces from inside its peer-up handler (`handleStateUp`), so a wait on the whole notification would wait on itself | The hold needs the RIB to report admission instead | Reading `peer_up_delivery.go`; AC-12 | Refuted as written: the reactor knows the whole notification returned, never the deciding process's delivery. The Design section now states the record the delivery loop adds and the rule for an offer made from inside a handler. The order of delivery between the deciding process and a plugin that announces from its handler was not read |
 | A-5 | The plugin config tells an unwritten `on-exit` from a written `withdraw` | `plugin.PluginConfig.OnExit` is empty or a word; `canonicalOnExit` maps empty to withdraw. Read on 2026-12-04: `parseSingleEndpointConfig` sets `OnExit` only for a written, non-empty leaf, read with `Tree.Get`, and `ApplyDefaults` fills a map, never the tree | Rule 1 of the run-time statement needs the leaf's YANG default removed | Reading the config extraction | Verified by reading, one leg unread: whether the tree handed to `ExtractPluginsFromTree` can carry a filled default |
 | A-6 | The three cluster 2 cases migrate with `group-updates` true | ExaBGP's default. Read on 2026-12-04: `api-group.conf` and `api-group-inline.conf` write `group-updates true`; `api-attributes-path.conf` writes none, the migration copies the leaf only when it is written (`migrate.go`), and the leaf defaults to true (`ze-bgp-conf.yang`) | Their fixtures expect a split, and cluster 2 has another cause | Reading the three migrated configs | Verified |
-| A-7 | A script that exits without `keep` while its peer has no session leaves no row for the next session to replay | Found on 2026-12-04 while reading for A-1. `endDirectOriginOwner` withdraws through `writeWithdrawNLRIBatch`; `peerWithdrawArmed` withholds a direct withdrawal from a peer whose connection advertised nothing; the session-up replay checks no direct contribution, because `classifyLocalReplaySource` is reached from the refresh's replay offer alone. What then removes the row from `bgp-rib`'s sent history was not found | The next session of a migrated peer is sent a route its script lost at exit, against AC-9's survivor | Reading `writeWithdrawNLRIBatch` toward a peer with no session and the sent-event handling of `bgp-rib`; a case of AC-9 in which the script exits while the session is down | unvalidated |
+| A-7 | A script that exits without `keep` while its peer has no session leaves no row for the next session to replay | Found on 2026-12-04 while reading for A-1. `endDirectOriginOwner` withdraws through `writeWithdrawNLRIBatch`; `peerWithdrawArmed` withholds a direct withdrawal from a peer whose connection advertised nothing; the session-up replay checks no direct contribution, because `classifyLocalReplaySource` is reached from the refresh's replay offer alone. What then removes the row from `bgp-rib`'s sent history was not found | The next session of a migrated peer is sent a route its script lost at exit, against AC-9's survivor | Reading `writeWithdrawNLRIBatch` toward a peer with no session and the sent-event handling of `bgp-rib`; a case of AC-9 in which the script exits while the session is down | Answered by the design of 2026-12-04, still to prove: the session-up replay of direct routes now reads `directOriginTable`, from which an exit without `keep` removes the route whether the session is up or not; AC-9's survivor proves it |
+| A-8 | A direct replay after the RIB's at session up leaves the direct route standing on a prefix both hold, and the two replays never both send one direct route | `classifyLocalReplaySource` already tells a direct contribution from the other local sources on the refresh path; the order of the session-up replays was not read | AC-16 breaks at a reconnect, or the peer is sent a direct route twice | `TestDirectRecordReplayedAtSessionUpAndRefresh`, AC-16 across a reconnect | unvalidated |
 
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | Closed on 2026-12-04: Thomas answered C-1 and C-2 as the design recommends | - | - |
-| R-2 | A migrated config that an operator later turns into a router sends no learned route to its migrated peers | The operator sees a peer receive nothing learned | The leaf is written in the config, and the migration's warning for each peer names it and what it does (AC-8) |
+| R-1 | Closed on 2026-12-04: Thomas answered C-1 and C-2, and moved the switch to the bus the same day | - | - |
+| R-2 | A migrated config that an operator later turns into a router sends no learned route to its migrated peers | The operator sees a peer receive nothing learned | The `rib` lines are written in the config, and the migration's warning names them and what they do (AC-8) |
+| R-3 | The hand-back of consequence 1 needs the RIB to send its route for a prefix it believes already sent, which no path does today | AC-16 red | The final writer's record of the displaced route is the trigger; the RIB's selected writer sends its current winner for that prefix as a fresh write |
 
 ## Design presentation
 
 ### What changes
 
-A BGP peer gains one setting that says its output is not elected: Ze sends
-it what is announced to it and nothing learned elsewhere, which is what
-ExaBGP does. `ze exabgp migrate` writes it on every peer it migrates, so the
-18 cases get back the bytes and the lifetimes they record, on code that
-already exists. A script keeps its routes at exit when ExaBGP would, because
+Each bus participant may say whether it sends to the RIB and whether it
+receives from it, both on by default; the `bgp` block gains nothing. A script
+that sends past the RIB reaches its peer exactly as written, and a peer that
+takes nothing from the RIB is sent only what is announced to it, which is
+what ExaBGP does. `ze exabgp migrate` writes both lines on every script and
+every peer it converts, so the 18 cases get back the bytes and the lifetimes
+they record, mostly on code that already exists. The direct rail sends a new
+session the routes its record holds, and a direct route that displaced the
+RIB's gives the prefix back to the RIB when it is withdrawn. A script keeps its routes at exit when ExaBGP would, because
 the wrapper tells the engine once it knows the script's API. A script can
 address the peer it created. Ze's own API, which stays on the RIB path, no
 longer withdraws a route offered twice and no longer answers an announce
@@ -702,9 +785,11 @@ before the RIB has taken the session.
 
 | Alternative | Why set aside |
 |-------------|---------------|
-| The switch on the script's endpoint (the framing handed to this design) | K-2, K-3, K-4 and K-5: it departs from two page statements, loses the script's routes at a reconnect unless a new replay of direct contributions is built, leaves two unarbitrated writers on one peer, and leaves the migrated peers exchanging learned routes. It was C-2's option (b), which Thomas did not take |
-| Every endpoint that runs `ze exabgp plugin` is direct, by a Stage 1 declaration of the wrapper | Same four findings, and the operator cannot see or change it |
-| Cut `bgp-rib`'s bus grants on the migrated peers so that it is no longer their owner | It removes the grants the SENT-history replay needs, and it uses a side effect as a switch nobody named |
+| A switch on the script's endpoint alone (the framing handed to this design) | It leaves the migrated peers RIB-fed, so they exchange learned routes (K-5). The chosen design keeps its producer half and adds the peer half, and it builds the replay of direct routes and the hand-back of a displaced prefix that K-3 and K-4 showed missing |
+| One leaf on the BGP peer (`selected-output`), the first answer to C-2 | Thomas ruled that distribution control is on the bus only and that a peer carries no such setting |
+| Every endpoint that runs `ze exabgp plugin` is direct, by a Stage 1 declaration of the wrapper | The operator cannot see or change it, and it names ExaBGP where a bus rule serves any producer |
+| Cut `bgp-rib`'s bus grants on the migrated peers so that it is no longer their owner | It uses a side effect as a switch nobody named; the `rib` block names it |
+| Keep `bgp-rib`'s sent-history replay as the resend of direct routes | A peer with `rib from disable` is sent nothing by the RIB, and that replay does not check that a direct route is still current at session up (A-7) |
 | Carry a withdrawal's attributes and a batch's packing across `OriginIntake` | The earlier capture's plan. It adds data to a per-key call for two shape differences that change nothing for the peer (K-9), and answers none of clusters 3 to 5 |
 | A ledger of announced routes inside the wrapper, withdrawn by it at exit | A second record of what `directOriginTable` holds, and a wrapper that dies leaves the routes behind |
 | `ze exabgp migrate` writes `on-exit keep` whenever the version is not pinned | A 6.0 script under automatic detection would then keep routes ExaBGP withdraws |
@@ -712,12 +797,13 @@ before the RIB has taken the session.
 
 ### Documents departed from
 
-The peer placement departs from nothing: `process-protocol.md` already says
+A migrated config, where every script and every peer carries both `rib`
+lines as `disable`, departs from nothing: `process-protocol.md` already says
 a peer without an ordinary selecting owner keeps direct origination. The
 table of `## Design documents` carries four departures, on three pages:
 item 1 below (C-8), the two lines of item 4 (C-8 for the first, AC-3 for the
-second) and item 5 (C-3). Items 2 and 3 agree, and are listed because they
-bear on a choice.
+second) and item 5 (consequence 1 of C-2). Items 2 and 3 agree, and are
+listed because they bear on a choice.
 
 1. `docs/architecture/api/architecture.md`, Design decisions, the row on a
    written `send > to` list: it "replaces the destinations its messages have
@@ -727,9 +813,8 @@ bear on a choice.
    about the config form only. It needs his approval with C-8.
 2. `docs/architecture/core-design.md`, Design decisions, the row of
    2026-12-01: an accepted commit retries every BGP neighbour whose
-   effective definition requires re-establishment. C-6 option (a) refuses
-   the commit and so never reaches that row. Option (b) is that row applied
-   to the leaf.
+   effective definition requires re-establishment. The proposed C-6 answer
+   is that row applied to a peer whose `rib` lines change.
 3. `docs/architecture/api/process-protocol.md`, Design decisions: every
    engine operation names the message it carries or `none` with a reason.
    The exit disposition operation agrees: it carries none, because it
@@ -742,63 +827,66 @@ bear on a choice.
    no longer changes whether its routes are withdrawn is removed by the
    run-time exit disposition (AC-3). After this work the page records
    neither as a difference.
-5. `docs/architecture/update-building.md`, "What a Withdrawal Carries". The
-   section names no rail: it states that a non-unicast withdrawal carries the
-   caller's attributes and calls the bare shape a defect fixed on
-   2026-09-06. On a peer that keeps selected output the origin-intake rail
-   writes the bare shape. Under C-3 option (a) the section is rewritten to
-   say so: a withdrawal toward such a peer is the deciding process's and
-   carries no attributes. Under option (b) the section stands and nothing
-   departs.
+5. `docs/architecture/api/process-protocol.md`, "Original local output
+   across process and Peer lifetimes": "It does not grant direct output
+   around the provider". A producer with `rib to disable` toward a peer that
+   keeps `rib from enable` is exactly that. Consequence 1 of C-2 states the
+   rule that replaces it (the direct route wins while it stands, and the
+   RIB's route is sent again on its withdrawal). Thomas was told and did not
+   object; the departure still needs his approval, and the section is
+   rewritten in phase 2.
 
-The endpoint placement Thomas did not take (C-2 option (b)) would also have
-departed from `process-protocol.md`, "Original local output across process
-and Peer lifetimes": "It does not grant direct output around the provider".
+`docs/architecture/update-building.md`, "What a Withdrawal Carries", no
+longer departs: it was rewritten on 2026-12-04 to the C-3 answer.
 
 ### Choices for Thomas
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
 | C-1 | His words, transcribed and cut off: "exabgp never installed routes to the RIB so they do not need to do ..". Does he mean that a migrated ExaBGP peer's routes take the direct rail and skip `OriginIntake` and `selectedDispatch`? | (a) Yes, recommended: it is the only reading under which the 18 fixtures pass unchanged on existing code. (b) No: the routes stay on the RIB path, and the withdrawal attributes, the packing, the exit and the repeat offer are each built into origin intake | (a) yes. Asked "Migrated ExaBGP routes skip the RIB, and the switch sits on the BGP peer", recommended yes, he answered "yes" (voice-transcribed). Thomas, 2026-12-04 |
-| C-2 | Where the switch sits | (a) On the peer, recommended: K-2 to K-5. One writer class per peer, reconnect through the existing replay, no learned routes between migrated neighbors, no page departed from. (b) On the script's endpoint, as first framed: a script could then inject into a peer the RIB also feeds, at the cost of a new replay of direct routes at session up, a rule for the same prefix on both rails, and a departure | (a) on the peer, in the same answer as C-1: the leaf is written false by `ze exabgp migrate`, and `bgp-rib` stays loaded for the sent-history replay. Thomas, 2026-12-04 |
-| C-3 | On a peer that keeps selected output, Ze's own `update text` withdraws with a bare MP_UNREACH_NLRI and sends one UPDATE per NLRI (clusters 1 and 2 on the intake rail) | (a) Leave both, recommended: both shapes are valid (RFC 4760 Section 4), compatibility is the effect on the peer and not the bytes, and a withdrawal the RIB elects is no longer one command's. It is a departure he approves or refuses: `update-building.md`, "What a Withdrawal Carries", names no rail, states that a non-unicast withdrawal carries the caller's attributes and calls the bare shape a defect fixed on 2026-09-06, so under (a) that section is rewritten. The basis given earlier, that the section is scoped to the direct rail, was wrong. (b) Carry the withdrawal's attributes and the batch's packing across origin intake in this spec: the section stands as written, and the selected writer has to be handed attributes with an absence | |
-| C-4 | `create neighbor ... api <process>` naming a process other than the script's own | (a) Refuse it by name, recommended: the wrapper cannot map another ExaBGP process to its endpoint, and a participant granting another participant scope needs an authority rule nothing has today. It becomes a documented difference, which is his to accept: ExaBGP 6.0 takes any number of `api` words on `create neighbor` and records each name on the neighbor it creates (the fact row of `exabgp-bridge.md`), and compatibility is agreed. (b) `create bgp peer` takes the endpoints to grant | |
-| C-5 | The leaf's name | (a) `selected-output` in the peer's `behavior` container, recommended: "selected output" is already the term in `ze show bgp rib status` and the doctor text. (b) `rib bypass`, the placeholder, which K-1 shows says too much. (c) His own | |
-| C-6 | A reload that changes the leaf on a running peer | (a) Refuse it, naming the peer and the fix, recommended: exact, and rare. (b) Re-establish the neighbour, as `core-design.md` rules for a definition change that needs it: the session ends, and what running producers had announced to the peer on the old rail is not carried to the new one unless that carry is designed too | |
-| C-7 | Where the cluster 7 wait lives | (a) In the engine, recommended: an offer toward an Established session waits until the deciding process acknowledged that session's up state. No wire change. It is not the delivery the reactor already awaits: that one is the whole notification, and waiting on it would make a plugin that announces from its peer-up handler wait on itself (A-4), so the delivery loop records the deciding process's acknowledgement. (b) The answer stays and the tests wait on a RIB readiness condition. The answer is not false, since it reports zero announcements and a retained admission, but an add and a del sent in that window net to nothing on the wire, and nothing tells the caller that its add was never sent | |
-| C-8 | A script addressing the peer it created (cluster 5). `exabgp-differences.md` records the refusal as an accepted difference, and a decision row says a written `send > to` list never adds a destination | (a) Grant the created peer to its creator, recommended: ExaBGP binds a created neighbor to the process it names, and compatibility is agreed. It needs his approval as a departure from that row. (b) Keep the documented difference: no grant is built, and the test judge rules on changing api-v6-vocabulary to expect the refusal. Compatibility with ExaBGP is agreed, so whether a script reaches the peer it created is not what is asked: what is asked is his approval of the departure from the `send > to` row and from the line of `exabgp-differences.md` | |
+| C-2 | Where the switch sits | (a) On the peer, recommended: K-2 to K-5. One writer class per peer, reconnect through the existing replay, no learned routes between migrated neighbors, no page departed from. (b) On the script's endpoint, as first framed: a script could then inject into a peer the RIB also feeds, at the cost of a new replay of direct routes at session up, a rule for the same prefix on both rails, and a departure | (a) on the peer, in the same answer as C-1: the leaf is written false by `ze exabgp migrate`, and `bgp-rib` stays loaded for the sent-history replay. Thomas, 2026-12-04. Superseded the same day: he ruled, voice-transcribed, "the control of the route should be only done on the bus, not on the peer. That option should not exist on the peer", and "You just decide if something goes to the rib or from the rib. The default being on", then approved the `rib` block with `to` and `from` lines on `bus { endpoint }` and on `bus { participant <peer path> }`: "Yes, it is the right design". The peer leaf is dropped. He did not object to consequences 1 and 2 when told them. Thomas, 2026-12-04 |
+| C-3 | On a peer that keeps selected output, Ze's own `update text` withdraws with a bare MP_UNREACH_NLRI and sends one UPDATE per NLRI (clusters 1 and 2 on the intake rail) | (a) Leave both, recommended: both shapes are valid (RFC 4760 Section 4), compatibility is the effect on the peer and not the bytes, and a withdrawal the RIB elects is no longer one command's. It is a departure he approves or refuses: `update-building.md`, "What a Withdrawal Carries", names no rail, states that a non-unicast withdrawal carries the caller's attributes and calls the bare shape a defect fixed on 2026-09-06, so under (a) that section is rewritten. The basis given earlier, that the section is scoped to the direct rail, was wrong. (b) Carry the withdrawal's attributes and the batch's packing across origin intake in this spec: the section stands as written, and the selected writer has to be handed attributes with an absence | Resolved by C-2: a producer with `rib to disable` sends its withdrawals as written, attributes included; a producer that leaves `to enable` has chosen the RIB's output, whose withdrawal is bare. "What a Withdrawal Carries" was rewritten on 2026-12-04 to say so, and option (b) is not built. Thomas, 2026-12-04 |
+| C-4 | `create neighbor ... api <process>` naming a process other than the script's own | (a) Refuse it by name, recommended: the wrapper cannot map another ExaBGP process to its endpoint, and a participant granting another participant scope needs an authority rule nothing has today. It becomes a documented difference, which is his to accept: ExaBGP 6.0 takes any number of `api` words on `create neighbor` and records each name on the neighbor it creates (the fact row of `exabgp-bridge.md`), and compatibility is agreed. (b) `create bgp peer` takes the endpoints to grant | Proposed: (b). ExaBGP records every named process on the neighbor and compatibility is agreed, so a refusal would be a difference Ze chose rather than one it is forced into. The wrapper maps each ExaBGP process name to its endpoint by the rule the migration names endpoints with (`migrate_process_name.go`, not read yet) and refuses by name one that maps to no endpoint. The authority rule is the creator's: a participant grants scope only over a peer it creates, at creation, and each granted endpoint keeps its own `send > allow` and `rib` lines. The bus decision does not remove the question: the `rib` lines choose the rail a granted route takes, never whether the endpoint may address the peer. Waits on his word |
+| C-5 | The leaf's name | (a) `selected-output` in the peer's `behavior` container, recommended: "selected output" is already the term in `ze show bgp rib status` and the doctor text. (b) `rib bypass`, the placeholder, which K-1 shows says too much. (c) His own | Resolved by C-2: no peer leaf exists. The setting is the bus's `rib` block with its `to` and `from` lines, each `enable` or `disable`, in the syntax he approved. Thomas, 2026-12-04 |
+| C-6 | A reload that changes the leaf on a running peer | (a) Refuse it, naming the peer and the fix, recommended: exact, and rare. (b) Re-establish the neighbour, as `core-design.md` rules for a definition change that needs it: the session ends, and what running producers had announced to the peer on the old rail is not carried to the new one unless that carry is designed too | Proposed, re-read under the bus decision, in two halves. A peer whose `rib` lines change: re-establish that neighbour alone, which is option (b). A changed effective owner already joins the session-restart decision (`api/architecture.md`, "Message Bus and Participant Wiring"), and that is the `core-design.md` row of 2026-12-01 applied. The carry that (b) lacked now exists: the direct record is per peer and is replayed at the new session whatever the RIB does, so nothing announced before the change is stranded. An endpoint whose `rib to` changes: refuse the reload, naming the endpoint and the restart, as a change of its other process fields such as `on-exit` is refused (`externalDeclarationsEqual`). The routes it already sent on one rail have no record on the other, and only a new incarnation starts clean. A change of an endpoint's `rib from` applies live, because it changes only what the endpoint receives next. Waits on his word |
+| C-7 | Where the cluster 7 wait lives | (a) In the engine, recommended: an offer toward an Established session waits until the deciding process acknowledged that session's up state. No wire change. It is not the delivery the reactor already awaits: that one is the whole notification, and waiting on it would make a plugin that announces from its peer-up handler wait on itself (A-4), so the delivery loop records the deciding process's acknowledgement. (b) The answer stays and the tests wait on a RIB readiness condition. The answer is not false, since it reports zero announcements and a retained admission, but an add and a del sent in that window net to nothing on the wire, and nothing tells the caller that its add was never sent | Proposed: (a), unchanged by the bus decision, which leaves cluster 7 where it was: a producer with `rib to enable` toward a peer with `rib from enable`. An answer of done when nothing was written is a silently wrong value (`ai/rules/principles.md`), and (b) moves that fault onto every caller. The wait is timing, never permission, as the BGP plugins door requires: it grants and refuses nothing and ends with the session. Waits on his word |
+| C-8 | A script addressing the peer it created (cluster 5). `exabgp-differences.md` records the refusal as an accepted difference, and a decision row says a written `send > to` list never adds a destination | (a) Grant the created peer to its creator, recommended: ExaBGP binds a created neighbor to the process it names, and compatibility is agreed. It needs his approval as a departure from that row. (b) Keep the documented difference: no grant is built, and the test judge rules on changing api-v6-vocabulary to expect the refusal. Compatibility with ExaBGP is agreed, so whether a script reaches the peer it created is not what is asked: what is asked is his approval of the departure from the `send > to` row and from the line of `exabgp-differences.md` | Proposed: (a), unchanged by the bus decision. ExaBGP binds a created neighbor to the process that created it, and compatibility is agreed, so keeping the refusal keeps a difference the agreement rules out. The grant is a fact of the compiled graph, adds no add form to the operator's `send > to` and widens no message kind, but it puts a destination beside a written list, so it stays a departure for him to approve. The `rib` lines do not touch it: they choose the rail of a granted route, never its target. Waits on his word |
+| C-9 | How a peer created at run time gets its `rib` lines, now that `create bgp peer` gains no keyword | (a) Proposed: from the bus rule its path matches, as a dynamic-group peer takes a central `/bgp/ip/<address>` rule today (`api/architecture.md`, "Groups and Dynamic Peers"), and both `enable` when none matches. A script with `rib to disable` already sends its own routes to the peer it created as written (AC-14), and in a migrated config every converted peer has `rib to disable`, so the RIB holds nothing learned from them to send. What remains is two created peers learning each other's routes through the RIB, which ExaBGP never does: the migration closes it by writing both lines on a central rule that covers created peers, if a participant path can name them before they exist. Whether a central rule on a subtree path reaches a peer created by command, rather than by a dynamic group, was not read (the `bus-participant-path` validator settles it); if none can, the leftover case is a line of `exabgp-differences.md`. (b) The created peer inherits its creator's lines: a producer's `to` and a peer's `to` mean different things, and they coincide only for ExaBGP. (c) `create bgp peer` takes `rib` words: a RIB setting on a BGP command, against the C-2 ruling | Waits on his word |
 
 ## Subsystems changed
 
-The list is the design's as Thomas answered C-1 and C-2. C-8 option (b)
-removes the creator's part of the reactor, `cmd/peer` and plugin server
-bullets.
+The list is the design's as Thomas answered C-1 and C-2, the switch on the
+bus. C-8 option (b) removes the creator's part of the reactor, `cmd/peer` and
+plugin server bullets.
 
-- `internal/component/bgp/yang` - the peer leaf
+- `internal/component/plugin/yang` - the `rib` block on the `endpoint` and `participant` lists, not in the `participant-bus` grouping
+- `internal/component/plugin/server` - the `rib` lines in the compiled filter; the owner resolution answers none for `rib from disable`; the exit disposition operation; the created peer in its creator's send targets; the reload rule of C-6
 - `internal/component/bgp/server` - the peer-up delivery loop records the deciding process's acknowledgement for the session
-- `internal/component/bgp/config` - the owner resolution at load answers none for a marked peer; the reload refusal
-- `internal/component/bgp/reactor` - the live owner resolution; the creator recorded with a created peer; the repeat offer joins; the session's record of the deciding process's acknowledgement, and the wait of an origin offer on it; the cleanup reads the stated disposition
-- `internal/component/bgp/plugins/cmd/peer` - `create bgp peer` takes the leaf's keyword and hands the reactor the creating participant
-- `internal/component/plugin/server` - the exit disposition operation; the created peer in its creator's send targets
+- `internal/component/bgp/config` - the owner resolution at load; the feature requirement check meets `rib to disable` on a peer
+- `internal/component/bgp/reactor` - the sender's `rib to` in the choice of rail; the replay of the direct record at session up and on a refresh; the final writer's record of a displaced RIB route and its hand-back; the creator recorded with a created peer; the repeat offer joins; the session's record of the deciding process's acknowledgement, and the wait of an origin offer on it; the cleanup reads the stated disposition
+- `internal/component/bgp/plugins/rib` - sends a peer with `rib from disable` nothing; leaves direct routes out of its sent-history replay; sends its route again for a handed-back prefix
+- `internal/component/bgp/plugins/cmd/peer` - `create bgp peer` hands the reactor the creating participant and the endpoints it grants (C-4, C-8)
 - `internal/component/plugin/process` - the disposition a process incarnation stated
 - `pkg/plugin/rpc` - the operation's method and input
 - `pkg/plugin/sdk` - the call a plugin makes
 - `internal/core/ipc/yang` - the operation's YANG
 - `internal/plugins/exabgp` - the wrapper states its disposition
-- `internal/exabgp/bridge` - the version decision reports to the wrapper; `create neighbor` carries the leaf's keyword
-- `internal/exabgp/migration` - the leaf on every migrated peer; `on-exit` as the ExaBGP config wrote it
+- `internal/exabgp/bridge` - the version decision reports to the wrapper; `create neighbor` carries its `api` names (C-4)
+- `internal/exabgp/migration` - both `rib` lines on every script endpoint and converted peer; `on-exit` as the ExaBGP config wrote it
 
 ## Implementation Steps
 
-1. **Phase: Wiring (MANDATORY FIRST)** -- the peer leaf, the operation's
+1. **Phase: Wiring (MANDATORY FIRST)** -- the `rib` block, the operation's
    registration and the creator record exist and do nothing yet
-   - Tests: the six rows of the Wiring Test table
+   - Tests: the seven rows of the Wiring Test table
    - Verify: each fixture still fails for its recorded reason
-2. **Phase: The peer that takes no selected output** -- the owner
-   resolution, the migration, the `create bgp peer` keyword, the reload
-   refusal
-   - Tests: `TestOwnerResolutionAnswersNoneForUnselectedPeer`, `TestOfferOriginBatchLeavesUnselectedPeerDirect`, `TestMigrateWritesUnselectedPeerAndOnExitAsWritten`, `TestReloadRefusesUnselectedChangeOnRunningPeer`
-   - Verify: clusters 1, 2, 4 and api-on-exit-configured turn green; `api-teardown` stays green
+2. **Phase: The `rib` block** -- the compiled filter, the choice of rail, the
+   owner resolution, the RIB's reception, the replay of the direct record,
+   the hand-back of a displaced prefix, the migration, the reload rule;
+   `process-protocol.md`, "Original local output across process and Peer
+   lifetimes", rewritten to the consequence 1 rule
+   - Tests: `TestRIBBlockCompilesIntoParticipantFilter`, `TestOwnerResolutionAnswersNoneForRIBFromDisabledPeer`, `TestOfferOriginBatchKeepsRIBToDisabledSenderDirect`, `TestDirectRecordReplayedAtSessionUpAndRefresh`, `TestDirectWithdrawalHandsPrefixBackToRIB`, `TestMigrateWritesRIBLinesAndOnExitAsWritten`, `TestReloadRIBLineChange`
+   - Verify: clusters 1, 2, 4 and api-on-exit-configured turn green; `api-teardown` stays green; AC-16 to AC-19
 3. **Phase: The exit disposition** -- the operation, both readers, the
    wrapper
    - Tests: `TestExitDispositionPrecedence`, `TestExitDispositionReadByBothCleanups`
@@ -822,15 +910,19 @@ bullets.
 - [ ] The ExaBGP compatibility suite in proof mode for the 18 cases
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1 to AC-15 all demonstrated
+- [ ] AC-1 to AC-19 all demonstrated
 - [ ] The scoped tests pass, run by the main thread: `./le test functional exabgp`, `./le test functional plugin`, and the package tests of each directory under Subsystems changed
 - [ ] Every A-N confirmed or broken, none `unvalidated`
 
 ## Owed before `design`
 
-1. Done on 2026-12-04: Thomas answered C-1 and C-2, and the answer is a
-   decision row of `docs/architecture/exabgp-bridge.md`. His answers to C-3
-   to C-8 are still owed; C-3 and C-8 each carry a departure.
+1. Done on 2026-12-04: Thomas answered C-1 and C-2, then moved the switch to
+   the bus; the answer is a decision row of `docs/architecture/exabgp-bridge.md`
+   (rewritten, which needs his `decision-change` from his terminal to commit)
+   and of `docs/architecture/api/architecture.md`. C-3 and C-5 are resolved by
+   it. His word on the proposed answers to C-4 and C-6 to C-9 is still owed,
+   and so is his approval of the departures (C-8, and consequence 1 against
+   `process-protocol.md`).
 2. Done by reading on 2026-12-04 for A-1, A-3, A-5 and A-6, with the legs
    left unread named in each row. A-4 is refuted as written and the Design
    section was amended for it. Still owed: the two-peer run of A-2, and the
@@ -849,9 +941,12 @@ bullets.
 6. The search evidence of the Changed-Wire Census and the documentation
    checklist of the template. The pages this work makes wrong are known:
    `exabgp-bridge.md` (K-8, "Script exit, respawn, and route ownership"),
-   `process-protocol.md` (K-8, the new operation, the leaf),
-   `exabgp-differences.md` (K-7), `update-building.md` (C-3),
-   `docs/exabgp/exabgp-migration.md` and the configuration guide.
+   `process-protocol.md` (K-8, the new operation, "Original local output
+   across process and Peer lifetimes" for consequence 1),
+   `exabgp-differences.md` (K-7), the bus syntax of `api/architecture.md`
+   and `config/syntax.md` (the `rib` block), `docs/exabgp/exabgp-migration.md`
+   and the configuration guide. `update-building.md` (C-3) was rewritten on
+   2026-12-04.
 7. From the earlier capture, still owed: reproduce each of the 18 failing
    cases through `le test exabgp api` and record its failure output beside
    its cluster; run each of the 9 cluster 1 cases against ExaBGP in proof

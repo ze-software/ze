@@ -1529,18 +1529,24 @@ ExaBGP has the same asymmetry, reached another way: `include_withdraw` starts Fa
 
 ### What a Withdrawal Carries
 
-RFC 4760 Section 4: "An UPDATE message that contains the MP_UNREACH_NLRI is not required to carry any other path attributes." Both shapes are conformant, so the family decides which one Ze sends.
+RFC 4760 Section 4: "An UPDATE message that contains the MP_UNREACH_NLRI is not required to carry any other path attributes." Both shapes are conformant, so the rail that writes the withdrawal, and then the family, decide which one Ze sends.
 
-| Family | Withdrawal shape |
-|--------|------------------|
-| IPv4 unicast | Withdrawn Routes field (RFC 4271 Section 4.3), no path attributes |
-| IPv6 unicast | Bare MP_UNREACH_NLRI, no other path attributes |
-| Every other family | MP_UNREACH_NLRI plus the block `planBatchAttrs` plans for an announce: the caller's own attributes, the well-known mandatory ORIGIN and AS_PATH, the RFC 4271 Section 5.1.5 LOCAL_PREF toward an internal peer. No NEXT_HOP (next section) |
+A withdrawal is written by one of two rails. The direct rail writes a local withdrawal command as its producer wrote it. This is the rail of a producer whose bus `rib` block says `to disable`, which bypasses the RIB, such as a migrated ExaBGP script. The RIB's selected writer writes the withdrawal the RIB elects once a route has no replacement. That withdrawal belongs to the election, not to one command, so it carries no attributes. A producer that leaves `to enable` has chosen the RIB's output, and its withdrawal takes the RIB's shape.
 
-Unicast is bare because the Withdrawn Routes field carries no attributes and the IPv6 unicast withdrawal is the same withdrawal in the RFC 4760 encoding: the AFI must not decide what `withdraw <prefix> next-hop X local-preference 200` means. ExaBGP splits them at the same seam.
+| Family | Direct rail | RIB's selected writer |
+|--------|-------------|-----------------------|
+| IPv4 unicast | Withdrawn Routes field (RFC 4271 Section 4.3), no path attributes | Withdrawn Routes field, no path attributes |
+| IPv6 unicast | Bare MP_UNREACH_NLRI, no other path attributes | Bare MP_UNREACH_NLRI |
+| Every other family | MP_UNREACH_NLRI plus the block `planBatchAttrs` plans for an announce: the caller's own attributes, the well-known mandatory ORIGIN and AS_PATH, the RFC 4271 Section 5.1.5 LOCAL_PREF toward an internal peer. No NEXT_HOP (next section) | Bare MP_UNREACH_NLRI |
 
-Until 2026-09-06 every withdrawal took the bare shape, so `send bgp <selector> update text <attributes> nlri <family> del <nlri>` was acknowledged and the attributes never reached the wire.
+On the direct rail, unicast is bare because the Withdrawn Routes field carries no attributes, and the IPv6 unicast withdrawal is the same withdrawal in the RFC 4760 encoding: the AFI must not decide what `withdraw <prefix> next-hop X local-preference 200` means. ExaBGP splits them at the same seam.
+
+Until 2026-09-06 every direct withdrawal took the bare shape, so `send bgp <selector> update text <attributes> nlri <family> del <nlri>` was acknowledged and the attributes never reached the wire.
+
+Today the rail is chosen by the destination peer alone: a peer whose configured ordinary owner takes origin intake gets the RIB's withdrawal, and any other peer gets the direct one. The bus `rib` block that chooses the rail per producer was decided on 2026-12-04 and is not built yet (`docs/architecture/api/architecture.md`, Design decisions).
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- buildBatchWithdrawUpdate, planBatchAttrs -->
+<!-- source: internal/component/bgp/reactor/selected_flush.go -- writeSelectedWithdrawal -->
+<!-- source: internal/component/bgp/reactor/origin_intake.go -- offerOriginBatch -->
 
 ### No NEXT_HOP Beside MP_REACH_NLRI
 
