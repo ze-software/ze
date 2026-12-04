@@ -69,7 +69,8 @@ func TestAddrListSetElementsIPv4(t *testing.T) {
 // PREVENTS: an IPv6 list encoded with IPv4-sized keys.
 func TestAddrListSetElementsIPv6(t *testing.T) {
 	got := addrListSetElements(mustPrefixes(t, "2001:db8:2::/48", "2001:db8:1::/48"))
-	want := []string{"2001:db8:1::", "2001:db8:1:1::", "2001:db8:2::", "2001:db8:2:1::"}
+	// Each /48 ends, half-open, at the start of the next /48.
+	want := []string{"2001:db8:1::", "2001:db8:2::", "2001:db8:2::", "2001:db8:3::"}
 	if len(got) != len(want) {
 		t.Fatalf("elements = %d, want %d", len(got), len(want))
 	}

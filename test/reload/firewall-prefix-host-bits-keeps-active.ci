@@ -92,7 +92,7 @@ cmd=foreground:seq=1:exec=ze -:stdin=ze-bgp:timeout=45s
 expect=exit:code=0
 expect=stderr:contains=PREFIX_REFUSAL_KEPT_ACTIVE_AND_KERNEL
 expect=stderr:contains=PREFIX_CORRECTION_COMMITTED_AND_INSTALLED
-expect=stderr:contains=fix: source-address 198.51.100.0/24
+expect=stderr:contains=fix: delete source-address 198.51.100.1/24, then set source-address 198.51.100.0/24
 expect=key:path=meta/config/ze-bgp.conf/active:exists=true
 expect=key:path=meta/config/ze-bgp.conf/candidate:absent=true
 expect=key:glob=object/*:not-contains=candidate-invalid

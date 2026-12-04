@@ -1,0 +1,62 @@
+# Test: do the members of a source-address and a destination-address
+# leaf-list reach the kernel as one anonymous interval set per term, holding
+# every member, for IPv4 and IPv6?
+# QUESTION: does the full YANG leaf-list -> ParseAddressList -> ValidateTables
+# -> lowerAddrListMatch -> kernel nftables apply path program each member
+# list as an anonymous interval set visible in `nft list table`? A unit test
+# only checks the set elements in memory; only the kernel confirms it accepts
+# the half-open interval elements, including an adjacent pair of /24s whose
+# end and start share one key.
+# VALIDATES: address leaf-lists program the kernel.
+# PREVENTS: a list lowered to its first member only, a list the kernel
+# refuses at apply, or a bare host member programmed as a zero-length
+# interval.
+#
+# nft sorts the elements of an anonymous set and may print the adjacent pair
+# 10.0.1.0/24 and 10.0.2.0/24 as two prefixes or as one range
+# 10.0.1.0-10.0.2.255, so the pair is asserted only through text both forms
+# hold: 10.0.1.0 and 10.0.2.
+#
+# Requires CAP_NET_ADMIN.
+
+option=needs-linux:caps=net-admin
+
+stdin=ze-bgp:terminator=EOF_CONF
+firewall {
+	backend kernel;
+	table fw_addrlist {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term trusted-v4 {
+				from { source-address [ 82.219.212.0/24 192.168.1.0/24 10.0.0.1 10.0.1.0/24 10.0.2.0/24 ]; }
+				then { accept; }
+			}
+			term trusted-v6 {
+				from { destination-address [ 2001:db8:1::/48 2001:db8::1 ]; }
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_CONF
+
+option=env:var=ze.log.firewall:value=info
+
+cmd=background:seq=1:exec=ze -:stdin=ze-bgp
+expect=stderr:contains=firewall config applied
+cmd=foreground:seq=2:exec=le test fixture firewall/firewall-address-list:timeout=10s
+expect=exit:code=0
+expect=stdout:contains=table inet ze_fw_addrlist
+expect=stdout:contains=ip saddr {
+expect=stdout:contains=82.219.212.0/24
+expect=stdout:contains=192.168.1.0/24
+expect=stdout:contains=10.0.0.1
+expect=stdout:contains=10.0.1.0
+expect=stdout:contains=10.0.2.
+expect=stdout:contains=ip6 daddr {
+expect=stdout:contains=2001:db8:1::/48
+expect=stdout:contains=2001:db8::1

@@ -65,22 +65,18 @@ firewall {
 }
 EOF_DESTINATION_V6
 
-cmd=foreground:seq=1:exec=ze config validate -:stdin=source-v4
-expect=exit:code=1
-expect=stdout:contains=10.10.10.1/30
-expect=stdout:contains=fix: source-address 10.10.10.0/30
+cmd=foreground:seq=1:exec=ze config validate -:stdin=source-v4:exit=1
+expect=stdout:contains=source-address "10.10.10.1/30" has host bits set
+expect=stdout:contains=fix: delete source-address 10.10.10.1/30, then set source-address 10.10.10.0/30
 
-cmd=foreground:seq=2:exec=ze config validate -:stdin=destination-v4
-expect=exit:code=1
-expect=stdout:contains=10.10.10.1/30
-expect=stdout:contains=fix: destination-address 10.10.10.0/30
+cmd=foreground:seq=2:exec=ze config validate -:stdin=destination-v4:exit=1
+expect=stdout:contains=destination-address "10.10.10.1/30" has host bits set
+expect=stdout:contains=fix: delete destination-address 10.10.10.1/30, then set destination-address 10.10.10.0/30
 
-cmd=foreground:seq=3:exec=ze config validate -:stdin=source-v6
-expect=exit:code=1
-expect=stdout:contains=2001:db8:10:10::1/126
-expect=stdout:contains=fix: source-address 2001:db8:10:10::/126
+cmd=foreground:seq=3:exec=ze config validate -:stdin=source-v6:exit=1
+expect=stdout:contains=source-address "2001:db8:10:10::1/126" has host bits set
+expect=stdout:contains=fix: delete source-address 2001:db8:10:10::1/126, then set source-address 2001:db8:10:10::/126
 
-cmd=foreground:seq=4:exec=ze config validate -:stdin=destination-v6
-expect=exit:code=1
-expect=stdout:contains=2001:db8:10:10::1/126
-expect=stdout:contains=fix: destination-address 2001:db8:10:10::/126
+cmd=foreground:seq=4:exec=ze config validate -:stdin=destination-v6:exit=1
+expect=stdout:contains=destination-address "2001:db8:10:10::1/126" has host bits set
+expect=stdout:contains=fix: delete destination-address 2001:db8:10:10::1/126, then set destination-address 2001:db8:10:10::/126

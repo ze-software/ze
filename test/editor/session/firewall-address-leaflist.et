@@ -1,0 +1,118 @@
+# Test: a firewall address match is edited one member at a time and the file keeps it
+# QUESTION: does an operator's typed set, insert and delete on the firewall
+#           source-address and destination-address leaf-lists, committed with
+#           `commit now`, reach the committed file with each member in place,
+#           a bare host as its /32 or /128, several members in brackets and
+#           one member bare? The unit tests in
+#           internal/component/cli/editor_firewall_address_leaflist_test.go
+#           decide each verb through the model's dispatch; only this run takes
+#           the keystrokes, the `commit now` command and the persistent store
+#           the editor commits to.
+# VALIDATES: set adds a member after the one the term matched; set of a bare
+#            host stores its /32 or /128; insert places a member first and
+#            before a member named as its bare host; delete by the bare host
+#            removes the stored member; deleting down to one member prints it
+#            bare.
+# PREVENTS: a set that replaces the address the term matched, a host member
+#           stored as typed, and an order or form the editor shows but the
+#           committed file does not keep.
+
+tmpfs=test.conf:terminator=EOF_CONF
+firewall {
+  backend kernel
+  table wan {
+    family inet
+    chain input {
+      type filter
+      hook input
+      priority 0
+      policy drop
+      term v4 {
+        from { source-address 82.219.212.0/24; }
+        then { accept; }
+      }
+      term v6 {
+        from { destination-address 2001:db8:1::/48; }
+        then { accept; }
+      }
+    }
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=30s
+option=session:user=thomas:origin=ssh
+
+# set adds a member after the one the term matched; a bare host is stored /32.
+input=type:text=set firewall table wan chain input term v4 from source-address 192.168.1.0/24
+input=enter
+expect=error:none
+input=type:text=set firewall table wan chain input term v4 from source-address 10.0.0.1
+input=enter
+expect=error:none
+
+# insert places a member first, and before the host named as typed.
+input=type:text=insert firewall table wan chain input term v4 from source-address 10.9.0.0/16 first
+input=enter
+expect=error:none
+input=type:text=insert firewall table wan chain input term v4 from source-address 172.16.0.0/12 before 10.0.0.1
+input=enter
+expect=error:none
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=dirty:false
+expect=key:path=file/active/test.conf:contains=source-address [ 10.9.0.0/16 82.219.212.0/24 192.168.1.0/24 172.16.0.0/12 10.0.0.1/32 ]
+expect=key:path=file/active/test.conf:not-contains=source-address [ 10.9.0.0/16 82.219.212.0/24 192.168.1.0/24 172.16.0.0/12 10.0.0.1 ]
+
+# delete by the bare host removes the stored /32; deleting down to one member
+# leaves it printed bare.
+input=type:text=delete firewall table wan chain input term v4 from source-address 10.0.0.1
+input=enter
+expect=error:none
+input=type:text=delete firewall table wan chain input term v4 from source-address 192.168.1.0/24
+input=enter
+expect=error:none
+input=type:text=delete firewall table wan chain input term v4 from source-address 10.9.0.0/16
+input=enter
+expect=error:none
+input=type:text=delete firewall table wan chain input term v4 from source-address 172.16.0.0/12
+input=enter
+expect=error:none
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=dirty:false
+expect=key:path=file/active/test.conf:contains=source-address 82.219.212.0/24
+expect=key:path=file/active/test.conf:not-contains=source-address [
+expect=key:path=file/active/test.conf:not-contains=10.0.0.1
+expect=key:path=file/active/test.conf:not-contains=/32
+
+# The same for destination-address, where a bare IPv6 host is stored /128.
+# A key expectation splits its fields on every colon, so an IPv6 member is
+# matched by a pattern that spells each colon \x3a, and its absence by the
+# only /128 the file can hold.
+input=type:text=set firewall table wan chain input term v6 from destination-address 2001:db8:3::1
+input=enter
+expect=error:none
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=dirty:false
+expect=key:path=file/active/test.conf:pattern=destination-address \[ 2001\x3adb8\x3a1\x3a\x3a/48 2001\x3adb8\x3a3\x3a\x3a1/128 \]
+
+input=type:text=delete firewall table wan chain input term v6 from destination-address 2001:db8:3::1
+input=enter
+expect=error:none
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=dirty:false
+expect=key:path=file/active/test.conf:pattern=destination-address 2001\x3adb8\x3a1\x3a\x3a/48
+expect=key:path=file/active/test.conf:not-contains=destination-address [
+expect=key:path=file/active/test.conf:not-contains=/128

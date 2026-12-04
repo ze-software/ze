@@ -1,0 +1,37 @@
+# Test: does the installed offline validator accept a bracket list of
+# members in the source-address and destination-address leaf-lists, IPv4 and
+# IPv6, with prefixes and bare hosts mixed in one list?
+# A unit test calls ParseAddressList alone; it cannot establish that the YANG
+# leaf-list admits each member, that the config reader delivers every member,
+# and that the registered firewall verifier behind ze config validate accepts
+# the result.
+# VALIDATES: address leaf-lists are accepted through ze config validate.
+# PREVENTS: the YANG type or a verifier refusing a valid member list, or a
+# reader that takes one member only and drops the rest.
+
+stdin=config:terminator=EOF_CONFIG
+firewall {
+    backend kernel;
+    table wan {
+        family inet;
+        chain input {
+            term trusted-v4 {
+                from { source-address [ 82.219.212.0/24 192.168.1.0/24 82.219.0.0/24 10.0.0.1 ]; }
+                then { accept; }
+            }
+            term adjacent-v4 {
+                from { destination-address [ 10.0.1.0/24 10.0.2.0/24 ]; }
+                then { accept; }
+            }
+            term trusted-v6 {
+                from { destination-address [ 2001:db8:1::/48 2001:db8::1 ]; }
+                then { accept; }
+            }
+        }
+    }
+}
+EOF_CONFIG
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=config
+expect=exit:code=0
+expect=stdout:contains=configuration valid

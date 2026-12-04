@@ -1,0 +1,76 @@
+# Test: does the installed offline validator refuse an address leaf-list it
+# cannot program exactly, with the editor commands that repair it as its fix?
+# Three refusals: host bits in one member, IPv4 and IPv6 members together,
+# and a @set reference beside another member.
+# A unit test calls ParseAddressList alone; it cannot establish that the
+# registered verifier behind ze config validate reaches it for a real config
+# file, exits 1, and prints the operator's fix line.
+# VALIDATES: address leaf-list refusals through ze config validate.
+# PREVENTS: a list silently matching a different network, one family of a
+# mixed list being dropped, or a set reference read as an address member.
+
+stdin=host-bits:refused=config-plugin-verify:terminator=EOF_HOST_BITS
+firewall {
+    backend kernel;
+    table wan {
+        family inet;
+        chain input {
+            term trusted {
+                from { source-address [ 10.0.0.0/8 192.0.2.1/24 ]; }
+                then { accept; }
+            }
+        }
+    }
+}
+EOF_HOST_BITS
+
+stdin=mixed-family:refused=config-plugin-verify:terminator=EOF_MIXED_FAMILY
+firewall {
+    backend kernel;
+    table wan {
+        family inet;
+        chain input {
+            term trusted {
+                from { destination-address [ 10.0.0.0/8 2001:db8::/32 ]; }
+                then { accept; }
+            }
+        }
+    }
+}
+EOF_MIXED_FAMILY
+
+stdin=set-in-list:refused=config-plugin-verify:terminator=EOF_SET_IN_LIST
+firewall {
+    backend kernel;
+    table wan {
+        family inet;
+        chain input {
+            term trusted {
+                from { source-address [ 10.0.0.0/8 @trusted ]; }
+                then { accept; }
+            }
+        }
+        set trusted {
+            type ipv4;
+            flags-interval;
+            element 192.0.2.0/24 {}
+        }
+    }
+}
+EOF_SET_IN_LIST
+
+# Each command asserts its own exit with :exit=1: a file-level
+# expect=exit:code= reaches only the last quick-exit ze command
+# (RunCommand.ExitCode, internal/test/runner/record.go).
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=host-bits:exit=1
+expect=stdout:contains=source-address "192.0.2.1/24" has host bits set
+expect=stdout:contains=fix: delete source-address 192.0.2.1/24, then set source-address 192.0.2.0/24
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=mixed-family:exit=1
+expect=stdout:contains=destination-address mixes IPv4 and IPv6 members
+expect=stdout:contains=fix: copy this term, then in this term delete destination-address 2001:db8::/32, and in the copy delete destination-address 10.0.0.0/8
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=set-in-list:exit=1
+expect=stdout:contains=source-address lists the set reference @trusted beside other members
+expect=stdout:contains=fix: copy this term, then in this term delete source-address @trusted, and in the copy delete source-address 10.0.0.0/8

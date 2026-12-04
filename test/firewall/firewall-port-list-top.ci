@@ -1,0 +1,47 @@
+# Test: does a port list whose last range ends at port 65535 reach the kernel
+# as an interval that runs to the top of the port space?
+# QUESTION: does the full YANG -> ParsePortSpec -> lowerPortMatch -> kernel
+# nftables apply path program `22,60000-65535` as an anonymous interval set
+# whose last interval covers 60000 through 65535? The unit test
+# TestPortRangeSetElements checks the elements in memory; only the kernel
+# confirms it accepts an interval with no closing element and lists it as the
+# range the operator wrote.
+# VALIDATES: a port list ending at 65535 programs the kernel.
+# PREVENTS: the closing element Hi+1 wrapping to port 0, which hands the kernel
+# an interval from 60000 to 0 instead of 60000 to 65535.
+#
+# Requires CAP_NET_ADMIN.
+
+option=needs-linux:caps=net-admin
+
+stdin=ze-bgp:terminator=EOF_CONF
+firewall {
+	backend kernel;
+	table fw_porttop {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term high-ports {
+				from {
+					protocol tcp;
+					destination-port 22,60000-65535;
+				}
+				then { accept; }
+			}
+		}
+	}
+}
+EOF_CONF
+
+option=env:var=ze.log.firewall:value=info
+
+cmd=background:seq=1:exec=ze -:stdin=ze-bgp
+expect=stderr:contains=firewall config applied
+cmd=foreground:seq=2:exec=le test fixture firewall/firewall-port-list-top:timeout=10s
+expect=exit:code=0
+expect=stdout:contains=table inet ze_fw_porttop
+expect=stdout:contains=dport {
+expect=stdout:contains=60000-65535
