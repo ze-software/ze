@@ -325,6 +325,9 @@ func buildPeerPopulationsWithResolved(tree *config.Tree) ([]*reactor.PeerSetting
 			return nil, nil, nil, err
 		}
 	}
+	if err := validateStatementImportASPathPrepend(settings, filterReg); err != nil {
+		return nil, nil, nil, err
+	}
 
 	// Step 3b2a: Canonicalize chain refs to the full `<plugin-process>:<filter>`
 	// form. Users can write any of:
@@ -466,6 +469,14 @@ func validateChainNames(reg *policy.Registry, refs []policy.Ref, dynamic bool, a
 		}
 		if attachment == attachmentImportBGP {
 			if err := checkImportModifyNextHop(entry, context); err != nil {
+				return err
+			}
+			if err := checkImportStatementNextHop(entry, context); err != nil {
+				return err
+			}
+		}
+		if attachment == attachmentExport {
+			if err := checkExportStatementMEDDelete(entry, context); err != nil {
 				return err
 			}
 		}

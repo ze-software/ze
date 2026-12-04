@@ -253,6 +253,16 @@ func (s *Sets) Reset() {
 	}
 }
 
+// copyFrom replaces s with src's fields while keeping s's NLRI drop slice
+// backing storage so reuse allocates nothing.
+func (s *Sets) copyFrom(src *Sets) {
+	drops := s.intents.drops
+	*s = *src
+	for section := range drops {
+		s.intents.drops[section] = append(drops[section][:0], src.intents.drops[section]...)
+	}
+}
+
 // Empty reports that the Sets asks no change.
 func (s *Sets) Empty() bool { return s.written == 0 && s.numbersN == 0 }
 

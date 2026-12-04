@@ -49,8 +49,10 @@ func (c *Chain) compileAttributeReaders() error {
 // make of the route, so a later member reads the set value (read-after-set),
 // as overlayNumeric and overlayCommunity do for the first fields.
 func (c *Chain) overlayAttributes(view *policyview.View, sets *RunSets) error {
-	member := &sets.member
-	wire := &sets.attributes
+	return c.overlayAttributesInto(view, &sets.member, &sets.attributes)
+}
+
+func (c *Chain) overlayAttributesInto(view *policyview.View, member *Sets, wire *attributeWire) error {
 	if member.written&setKindOrigin.bit() != 0 {
 		wire.origin[0] = byte(member.origin)
 		if err := view.SetWireNumber(c.origin, wire.origin[:], uint64(member.origin)); err != nil {

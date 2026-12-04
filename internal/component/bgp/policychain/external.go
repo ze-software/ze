@@ -103,6 +103,11 @@ type ExternalRoute struct {
 	// over the post-policy body (with egress configuration applied to the
 	// effective origin AS) and then applies the chain's final (RFC 8893 Section 1).
 	JudgeRPKIValidation bool
+	// PriorAccept records that the non-RPKI egress pass (SkipRPKIValidation)
+	// already ended with an immediate DecisionAccept, so JudgeRPKIValidation
+	// keeps that acceptance when every RPKI member passes rather than falling
+	// into a rejecting chain final.
+	PriorAccept bool
 	// JudgeFinal marks a pass over a body the chain already rewrote: only the
 	// external members whose declaration asks for it run, and a route reaching
 	// the end of the pass is accepted, since the chain's final already decided it

@@ -11,6 +11,10 @@ import ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 // and policychain.MatchConditions (BGP ingress and egress).
 var RPKIValidationStateCondition MatchCondition
 
+// NextHopCondition is the match condition for next-hop prefix membership,
+// shared by RouteConditions (Loc-RIB) and policychain.MatchConditions (BGP).
+var NextHopCondition MatchCondition
+
 func init() {
 	// The generic match filter: always built, so a Loc-RIB chain has a
 	// filter type in a build without BGP. Its type declares no field of its
@@ -42,6 +46,9 @@ func init() {
 	} {
 		cond := MustRegisterMatchCondition(c.field.name, []Field{c.field}, c.source)
 		RouteConditions.MustAdd(cond, c.compile)
+		if c.field == FieldNextHop {
+			NextHopCondition = cond
+		}
 	}
 
 	// RFC 8893 Section 3: "BGP implementations supporting RPKI-based origin

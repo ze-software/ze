@@ -124,7 +124,10 @@ type member struct {
 	name       string
 	filterType string
 	evaluate   Evaluator
-	onError    rpc.OnErrorPolicy
+	// statement is set for an in-process policy statement member; Chain.run
+	// evaluates its ordered rules with intra-statement overlays directly.
+	statement *compiledStatement
+	onError   rpc.OnErrorPolicy
 	// settable holds the set kinds the member may write: the ones it declared
 	// (policy.InstanceSets), which policy.CheckChain already bounded by what
 	// the attachment allows, and the per-route intents its reads admit
@@ -296,13 +299,23 @@ func compileMember(attachment string, reg *policy.Registry, name string) (member
 	}
 	var resolved []policy.Instance
 	resolve := registryResolver(reg)
-	evaluate, err := registration.compile(name, inst.Config, func(other, filterType string) (map[string]any, error) {
-		config, err := resolve(other, filterType)
-		if err == nil {
+	trackingResolve := func(other, filterType string) (map[string]any, error) {
+		config, resolveErr := resolve(other, filterType)
+		if resolveErr == nil {
 			resolved = append(resolved, policy.Instance{Name: other, Type: filterType, Config: config})
 		}
-		return config, err
-	})
+		return config, resolveErr
+	}
+	if inst.Type == policy.StatementFilterType {
+		stmt, stmtErr := compileBGPStatement(attachment, name, inst.Config, trackingResolve)
+		if stmtErr != nil {
+			return member{}, fmt.Errorf("%s filter %q (%s): %w", attachment, name, inst.Type, stmtErr)
+		}
+		return member{name: name, filterType: inst.Type, statement: stmt, onError: registration.onError,
+			settable: maskOf(sets) | intentsOfReads(reads), config: inst.Config, resolved: resolved,
+			readsRPKIValidation: slices.Contains(reads, policy.FieldRPKIValidationState)}, nil
+	}
+	evaluate, err := registration.compile(name, inst.Config, trackingResolve)
 	if err != nil {
 		return member{}, fmt.Errorf("%s filter %q (%s): %w", attachment, name, inst.Type, err)
 	}
@@ -472,6 +485,14 @@ type RunSets struct {
 	// failures holds the member failures of the last live run (Failures),
 	// at most one per member; its storage is kept across runs.
 	failures []MemberFailure
+	// stmtRoute, stmtTrace, stmtEntry, stmtSurviving, stmtDrops, and
+	// stmtTentative are reusable scratch for in-process statement evaluation.
+	stmtRoute     MatchRoute
+	stmtTrace     Sets
+	stmtEntry     Sets
+	stmtSurviving Sets
+	stmtDrops     [nlriSectionCount][]uint16
+	stmtTentative tentativeOverlayWire
 }
 
 // SetRoute records what external members are sent for the next runs. The
@@ -518,6 +539,13 @@ func (c *Chain) run(view *policyview.View, sets *RunSets, record func(MemberTrac
 			continue
 		}
 		if sets.route.JudgeRPKIValidation && !m.readsRPKIValidation {
+			continue
+		}
+		if m.statement != nil {
+			outcome, stop := c.runStatementMember(m, view, sets, record)
+			if stop {
+				return outcome
+			}
 			continue
 		}
 		sets.member.Reset()
@@ -567,34 +595,12 @@ func (c *Chain) run(view *policyview.View, sets *RunSets, record func(MemberTrac
 			traceStep(record, m, TraceWithdraw, nil, nil)
 			return Outcome{Action: OutcomeWithdraw, Member: m.name}
 		}
-		sets.overlay.begin(view, sets)
-		err = c.overlayNumeric(view, &sets.member)
-		if err == nil {
-			err = c.overlayCommunity(view, sets)
-		}
-		if err == nil {
-			err = c.overlayAttributes(view, sets)
-		}
-		if err == nil {
-			err = c.overlayPrefix(view, sets)
-		}
-		if err == nil {
-			err = overlayAttributeNumbers(view, &sets.member)
-		}
-		if err == nil {
-			err = metadataWritable(view, &sets.member)
-		}
-		if err == nil {
-			err = sets.folded.merge(&sets.member)
-		}
-		sets.overlay.end(view, sets, err == nil)
-		if err != nil {
+		if err := c.applyMemberOverlays(view, sets); err != nil {
 			if c.failure(m, onError, err, sets, record) {
 				return Outcome{Action: OutcomeReject, Failed: true, Member: m.name}
 			}
 			continue // fail-open: none of the member's sets apply
 		}
-		writeMetadata(view, &sets.member)
 		traceStep(record, m, TracePass, nil, &sets.member)
 		if decision == DecisionAccept {
 			if view.Session().IsExport() {
@@ -620,6 +626,9 @@ func (c *Chain) run(view *policyview.View, sets *RunSets, record func(MemberTrac
 		return Outcome{Action: OutcomeAccept}
 	}
 	if sets.route.SkipRPKIValidation {
+		return Outcome{Action: OutcomeAccept}
+	}
+	if sets.route.JudgeRPKIValidation && sets.route.PriorAccept {
 		return Outcome{Action: OutcomeAccept}
 	}
 	switch c.endFinal(view) {
@@ -887,6 +896,37 @@ func (c *Chain) overlayMEDRemove(view *policyview.View, member *Sets) error {
 	return nil
 }
 
+// applyMemberOverlays transactionally applies sets.member's overlays onto view
+// and merges sets.member into sets.folded. On any error, view and scratch
+// buffers are rolled back and sets.folded stays unchanged.
+func (c *Chain) applyMemberOverlays(view *policyview.View, sets *RunSets) error {
+	sets.overlay.begin(view, sets)
+	err := c.overlayNumeric(view, &sets.member)
+	if err == nil {
+		err = c.overlayCommunity(view, sets)
+	}
+	if err == nil {
+		err = c.overlayAttributes(view, sets)
+	}
+	if err == nil {
+		err = c.overlayPrefix(view, sets)
+	}
+	if err == nil {
+		err = overlayAttributeNumbers(view, &sets.member)
+	}
+	if err == nil {
+		err = metadataWritable(view, &sets.member)
+	}
+	if err == nil {
+		err = sets.folded.merge(&sets.member)
+	}
+	sets.overlay.end(view, sets, err == nil)
+	if err == nil {
+		writeMetadata(view, &sets.member)
+	}
+	return err
+}
+
 // overlayCommunity overlays the view's COMMUNITY with what the member's adds
 // and removes make of it, so a later member reads the set value
 // (read-after-set). The value is what the COMMUNITY handler writes for the
@@ -894,7 +934,10 @@ func (c *Chain) overlayMEDRemove(view *policyview.View, member *Sets) error {
 // additions. It runs only for a member that changed communities, so a chain
 // whose members set none reads the wire bytes and allocates nothing.
 func (c *Chain) overlayCommunity(view *policyview.View, sets *RunSets) error {
-	member := &sets.member
+	return c.overlayCommunityInto(view, &sets.member, &sets.communityWire, &sets.communityNext)
+}
+
+func (c *Chain) overlayCommunityInto(view *policyview.View, member *Sets, bufs *[2][]byte, next *uint8) error {
 	if member.written&setKindCommunity.bit() == 0 {
 		return nil
 	}
@@ -902,8 +945,8 @@ func (c *Chain) overlayCommunity(view *policyview.View, sets *RunSets) error {
 	if err != nil {
 		return fmt.Errorf("community: %w", err)
 	}
-	buf := &sets.communityWire[sets.communityNext]
-	sets.communityNext ^= 1
+	buf := &bufs[*next]
+	*next ^= 1
 	out := (*buf)[:0]
 	wire := current.Wire()
 	// RFC 1997: "The attribute consists of a set of four octet values, each of which specify a community."

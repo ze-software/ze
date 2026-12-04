@@ -65,6 +65,9 @@ type libraryIntentContext struct {
 	// judgeRPKIValidation runs only rpki-validation-state members over the
 	// post-policy body and applies the chain's final (RFC 8893 Section 1).
 	judgeRPKIValidation bool
+	// priorAccept preserves an immediate DecisionAccept from the non-RPKI
+	// egress pass when judgeRPKIValidation runs and no RPKI member rejects.
+	priorAccept bool
 	// chainInput is the route as the chain received it, what a member reads as
 	// raw on a pass over a body the chain already rewrote (runFinalJudges).
 	// Nil on a chain's first pass, whose payload is that route.
@@ -205,6 +208,7 @@ func (r *Reactor) evaluateLibraryChain(library filterapi.LibraryChain, wireUpdat
 	route := policychain.ExternalRoute{Direction: direction, Peer: peer, PeerAS: intent.peerAS, Raw: raw,
 		Readvertise: intent.readvertise, SkipReadvertise: intent.skipReadvertise, JudgeFinal: intent.judgeFinal,
 		SkipRPKIValidation: intent.skipRPKIValidation, JudgeRPKIValidation: intent.judgeRPKIValidation,
+		PriorAccept:   intent.priorAccept,
 		BodyRewritten: intent.chainInput != nil && !bytes.Equal(intent.chainInput, payload)}
 	if api := r.filterAPI(); api != nil {
 		route.Caller = libraryCaller{api: api}
@@ -411,6 +415,7 @@ func (r *Reactor) runPostEgressRPKIValidation(library filterapi.LibraryChain, re
 	wireu.InitWireUpdate(&update, body, ctxID)
 	intent.skipRPKIValidation = false
 	intent.judgeRPKIValidation = true
+	intent.priorAccept = res.outcome.Member != ""
 	intent.judgeFinal = false
 	intent.readvertise = false
 	intent.skipReadvertise = false

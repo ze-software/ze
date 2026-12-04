@@ -170,8 +170,8 @@ func validateRSNoImportASPathPrepend(bgpTree, policyTree map[string]any) error {
 	return nil
 }
 
-// collectPrependModifyDefs returns the set of policy > modify definition names
-// that declare set > as-path-prepend.
+// collectPrependModifyDefs returns the set of policy > modify and
+// policy > statement definition names that declare set > as-path-prepend.
 func collectPrependModifyDefs(policyTree map[string]any) map[string]struct{} {
 	var defs map[string]struct{}
 	if modBlock, ok := policyTree[modifyListKey].(map[string]any); ok {
@@ -188,7 +188,41 @@ func collectPrependModifyDefs(policyTree map[string]any) map[string]struct{} {
 			}
 		}
 	}
+	if stmtBlock, ok := policyTree[policy.StatementFilterType].(map[string]any); ok {
+		for name, raw := range stmtBlock {
+			stmtMap, isMap := raw.(map[string]any)
+			if !isMap {
+				continue
+			}
+			if statementHasASPathPrepend(stmtMap) {
+				if defs == nil {
+					defs = make(map[string]struct{})
+				}
+				defs[name] = struct{}{}
+			}
+		}
+	}
 	return defs
+}
+
+// statementHasASPathPrepend reports whether any rule in a policy statement
+// declares a non-empty set > as-path-prepend leaf.
+func statementHasASPathPrepend(stmtMap map[string]any) bool {
+	switch rules := stmtMap["rule"].(type) {
+	case map[string]any:
+		for _, raw := range rules {
+			if ruleMap, ok := raw.(map[string]any); ok && hasASPathPrependSet(ruleMap) {
+				return true
+			}
+		}
+	case []any:
+		for _, raw := range rules {
+			if ruleMap, ok := raw.(map[string]any); ok && hasASPathPrependSet(ruleMap) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // hasASPathPrependSet reports whether a modify definition map declares a
@@ -278,6 +312,9 @@ func modifyRefName(ref string) string {
 		return name
 	}
 	if prefix == modifyPluginPrefix {
+		return name
+	}
+	if prefix == policy.StatementFilterType {
 		return name
 	}
 	return ""

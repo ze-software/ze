@@ -151,6 +151,15 @@ var bgpDoctorChecks = []diagnostic.DoctorCheck{{
 	Platforms:    []string{diagnostic.DoctorPlatformAny},
 	Codes:        []string{reactor.CodeDoctorBGPRouteServerNotAttached},
 	Check:        doctorCheckBGPRouteServerAttach,
+}, {
+	Name:         statementMEDExportCheckName,
+	Phase:        diagnostic.DoctorPhasePostConfig,
+	Order:        2146,
+	Component:    doctorComponentBGP,
+	Dependencies: []string{doctorDependencyConfigTree},
+	Platforms:    []string{diagnostic.DoctorPlatformAny},
+	Codes:        []string{codeDoctorBGPModifyMEDIgnored},
+	Check:        doctorCheckBGPStatementMEDExport,
 }}
 
 // registerBGPDoctorChecks installs every entry above. A refusal is a programmer
