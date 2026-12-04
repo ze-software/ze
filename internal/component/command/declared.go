@@ -9,6 +9,8 @@
 package command
 
 import (
+	"slices"
+
 	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -43,6 +45,11 @@ type Declared struct {
 	// by an in-tree package (RegisterPipeFilters) or by a registered plugin's
 	// `Pipes` entry that states an argument.
 	Operations []PipeFilter
+	// Failures are the operational failure modes declared for this exact
+	// command path, either in-tree (RegisterFailures) or by a compiled-in
+	// plugin (CommandDecl.Failures). Failure declarations never inherit from
+	// ancestor paths.
+	Failures []CommandFailure
 }
 
 // DeclaredForCommand answers what a command states about its answer, reading
@@ -83,6 +90,7 @@ func DeclaredForCommand(name string) Declared {
 		ShapeDeclared: shapeFound && len(shapes) > 0,
 		Aliases:       aliasesIncludingPlugins(name),
 		Operations:    operationsIncludingPlugins(name),
+		Failures:      failuresIncludingPlugins(name),
 	}
 	if declared.ShapeDeclared {
 		declared.Shape = shapes[0]
@@ -439,4 +447,62 @@ func declaredByPlugin(name string) (rpc.CommandDecl, string, bool) {
 		}
 	}
 	return best, bestPath, found
+}
+
+// failuresIncludingPlugins answers the failure modes declared for this exact
+// command path across both channels: the in-tree failureRegistry and
+// compiled-in plugin registrations (Registration.Commands).
+//
+// Unlike shape, column order, address fields, and pipes, failure declarations
+// match exact normalized command paths only and never inherit from an ancestor.
+// At equal path, declarationSite precedence applies: a non-empty in-tree
+// declaration wins over a plugin declaration, while an absent entry or empty
+// floor yields to a non-empty plugin declaration. The returned slice is a
+// defensive clone or nil when none are declared.
+func failuresIncludingPlugins(name string) []CommandFailure {
+	path := normalizeCommand(name)
+	if path == "" {
+		return nil
+	}
+
+	registered, registryFound := failureRegistry.get(path)
+	pluginFailures, pluginFound := failuresByPlugin(path)
+
+	registrySite := declarationSite{path: path, declared: registryFound, empty: len(registered) == 0}
+	pluginSite := declarationSite{path: path, declared: pluginFound, empty: len(pluginFailures) == 0}
+	if pluginSite.winsOver(registrySite) {
+		return slices.Clone(pluginFailures)
+	}
+	if len(registered) == 0 {
+		return nil
+	}
+	return slices.Clone(registered)
+}
+
+// failuresByPlugin answers the valid failure declarations a compiled-in plugin
+// states on this exact command path (visible or hidden). Declarations that
+// Stage 1 validation would refuse are skipped so offline readers never publish
+// what a daemon refuses to register.
+func failuresByPlugin(name string) ([]CommandFailure, bool) {
+	name = normalizeCommand(name)
+	if name == "" {
+		return nil, false
+	}
+	for _, registration := range pluginregistry.All() {
+		for index := range registration.Commands {
+			decl := &registration.Commands[index]
+			if len(decl.Failures) == 0 {
+				continue
+			}
+			if normalizeCommand(decl.Name) != name {
+				continue
+			}
+			failures := commandFailuresFromDecls(decl.Failures)
+			if ValidateCommandFailures(decl.Name, failures) != nil {
+				continue
+			}
+			return failures, true
+		}
+	}
+	return nil, false
 }

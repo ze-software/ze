@@ -725,6 +725,16 @@ type FamilyDecl struct {
 	SAFI uint8  `json:"safi"` // RFC 4760 SAFI number (e.g., 1 for unicast)
 }
 
+// CommandFailureDecl declares one operational failure mode of a command: what
+// the operator sees, an optional explanation of why it happens or matters, and
+// the exact command or corrective action that fixes it without a leading
+// "fix: " prefix (matching opererr.New and DoctorCheckDiagnostic.Fix).
+type CommandFailureDecl struct {
+	Message string `json:"message"`
+	Why     string `json:"why,omitempty"`
+	Fix     string `json:"fix"`
+}
+
 // CommandDecl declares a command the plugin provides.
 //
 // Shape, Columns and AddressFields state what the command's ANSWER holds. All
@@ -781,6 +791,11 @@ type CommandDecl struct {
 	// named fields: it decides whether `| resolve` and `| origin` run and which
 	// values they decorate. It needs a Shape.
 	AddressFields []string `json:"address-fields,omitempty"`
+
+	// Failures declares the operational ways this command can fail, each with
+	// what the operator sees, an optional explanation, and the exact fix.
+	// Optional: absent or empty means the command declares no failures.
+	Failures []CommandFailureDecl `json:"failures,omitempty"`
 }
 
 // SchemaDecl declares one YANG module the plugin provides: its name and

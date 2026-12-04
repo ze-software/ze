@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/transaction"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -1444,4 +1446,425 @@ func TestPluginPhaseRefusedOnceDrainBegan(t *testing.T) {
 	require.ErrorIs(t, err, transaction.ErrShutdown)
 	assert.Equal(t, int64(0), afterStarts.Load(), "refused phase after BeginDrain must start no plugin")
 	assert.Nil(t, spawner.pm.GetProcess(afterDrainPlugin), "refused phase must not register a process")
+}
+
+// TestValidateFailureDeclsBoundsAndControlChars verifies the Stage 1
+// command-failures check across every numeric boundary, required/optional field
+// rule, one-line control-character ban, duplicate detection, and error clamping,
+// exercised through both validateFailureDecls and JudgeDeclaration.
+//
+// VALIDATES: AC-4 bounds (0..64 entries, 1..512 bytes for message/fix, 0..512
+// bytes for why), control-character ban (\n, \r, \t, 0x1b, 0x7f), duplicate
+// detection, and clamped refusals through stage1Checks.
+// PREVENTS: unbounded or control-character-bearing plugin failure strings
+// entering the command registry or daemon logs.
+func TestValidateFailureDeclsBoundsAndControlChars(t *testing.T) {
+	const (
+		validCmd     = "show ok"
+		validFix     = "ze show status"
+		validMsg     = "failed"
+		sameErrorMsg = "same error"
+		over512Err   = "513 bytes (max 512)"
+	)
+
+	makeDistinctFailures := func(count int) []rpc.CommandFailureDecl {
+		out := make([]rpc.CommandFailureDecl, count)
+		for i := range count {
+			out[i] = rpc.CommandFailureDecl{
+				Message: "failure " + strconv.Itoa(i),
+				Fix:     validFix,
+			}
+		}
+		return out
+	}
+
+	at512 := strings.Repeat("a", command.MaxFailureMessageBytes)
+	at513 := strings.Repeat("a", command.MaxFailureMessageBytes+1)
+
+	cases := []struct {
+		name     string
+		commands []rpc.CommandDecl
+		wantErr  []string
+	}{
+		{
+			name:     "nil failures valid",
+			commands: []rpc.CommandDecl{{Name: validCmd}},
+		},
+		{
+			name:     "empty slice failures valid",
+			commands: []rpc.CommandDecl{{Name: validCmd, Failures: []rpc.CommandFailureDecl{}}},
+		},
+		{
+			name:     "64 distinct failures at bound",
+			commands: []rpc.CommandDecl{{Name: validCmd, Failures: makeDistinctFailures(command.MaxFailuresPerCommand)}},
+		},
+		{
+			name:     "65 failures past bound",
+			commands: []rpc.CommandDecl{{Name: validCmd, Failures: makeDistinctFailures(command.MaxFailuresPerCommand + 1)}},
+			wantErr:  []string{validCmd, "65", "64"},
+		},
+		{
+			name: "512 bytes valid for message why and fix",
+			commands: []rpc.CommandDecl{{
+				Name:     validCmd,
+				Failures: []rpc.CommandFailureDecl{{Message: at512, Why: at512, Fix: at512}},
+			}},
+		},
+		{
+			name: "513 bytes invalid for message",
+			commands: []rpc.CommandDecl{{
+				Name:     validCmd,
+				Failures: []rpc.CommandFailureDecl{{Message: at513, Fix: validFix}},
+			}},
+			wantErr: []string{"message", over512Err},
+		},
+		{
+			name: "513 bytes invalid for why",
+			commands: []rpc.CommandDecl{{
+				Name:     validCmd,
+				Failures: []rpc.CommandFailureDecl{{Message: validMsg, Why: at513, Fix: validFix}},
+			}},
+			wantErr: []string{"why", over512Err},
+		},
+		{
+			name: "513 bytes invalid for fix",
+			commands: []rpc.CommandDecl{{
+				Name:     validCmd,
+				Failures: []rpc.CommandFailureDecl{{Message: validMsg, Fix: at513}},
+			}},
+			wantErr: []string{"fix", over512Err},
+		},
+		{
+			name: "empty message invalid",
+			commands: []rpc.CommandDecl{{
+				Name:     validCmd,
+				Failures: []rpc.CommandFailureDecl{{Message: "", Fix: validFix}},
+			}},
+			wantErr: []string{"empty message"},
+		},
+		{
+			name: "whitespace-only message invalid",
+			commands: []rpc.CommandDecl{{
+				Name:     validCmd,
+				Failures: []rpc.CommandFailureDecl{{Message: "   ", Fix: validFix}},
+			}},
+			wantErr: []string{"empty message"},
+		},
+		{
+			name: "empty fix invalid",
+			commands: []rpc.CommandDecl{{
+				Name:     validCmd,
+				Failures: []rpc.CommandFailureDecl{{Message: validMsg, Fix: ""}},
+			}},
+			wantErr: []string{"empty fix"},
+		},
+		{
+			name: "whitespace-only fix invalid",
+			commands: []rpc.CommandDecl{{
+				Name:     validCmd,
+				Failures: []rpc.CommandFailureDecl{{Message: validMsg, Fix: "   "}},
+			}},
+			wantErr: []string{"empty fix"},
+		},
+		{
+			name: "empty why valid",
+			commands: []rpc.CommandDecl{{
+				Name:     validCmd,
+				Failures: []rpc.CommandFailureDecl{{Message: validMsg, Why: "", Fix: validFix}},
+			}},
+		},
+		{
+			name: "whitespace-only why invalid",
+			commands: []rpc.CommandDecl{{
+				Name:     validCmd,
+				Failures: []rpc.CommandFailureDecl{{Message: validMsg, Why: "   ", Fix: validFix}},
+			}},
+			wantErr: []string{"whitespace-only why"},
+		},
+		{
+			name: "newline in message invalid",
+			commands: []rpc.CommandDecl{{
+				Name:     validCmd,
+				Failures: []rpc.CommandFailureDecl{{Message: "line1\nline2", Fix: validFix}},
+			}},
+			wantErr: []string{"message", "control character 0x0a"},
+		},
+		{
+			name: "carriage return in why invalid",
+			commands: []rpc.CommandDecl{{
+				Name:     validCmd,
+				Failures: []rpc.CommandFailureDecl{{Message: validMsg, Why: "reason\rmore", Fix: validFix}},
+			}},
+			wantErr: []string{"why", "control character 0x0d"},
+		},
+		{
+			name: "tab in fix invalid",
+			commands: []rpc.CommandDecl{{
+				Name:     validCmd,
+				Failures: []rpc.CommandFailureDecl{{Message: validMsg, Fix: "ze\tshow status"}},
+			}},
+			wantErr: []string{"fix", "control character 0x09"},
+		},
+		{
+			name: "escape in message invalid",
+			commands: []rpc.CommandDecl{{
+				Name:     validCmd,
+				Failures: []rpc.CommandFailureDecl{{Message: "bad \x1b[31mred", Fix: validFix}},
+			}},
+			wantErr: []string{"message", "control character 0x1b"},
+		},
+		{
+			name: "DEL in fix invalid",
+			commands: []rpc.CommandDecl{{
+				Name:     validCmd,
+				Failures: []rpc.CommandFailureDecl{{Message: validMsg, Fix: "ze show\x7f"}},
+			}},
+			wantErr: []string{"fix", "control character 0x7f"},
+		},
+		{
+			name: "duplicate entry in same command invalid",
+			commands: []rpc.CommandDecl{{
+				Name: validCmd,
+				Failures: []rpc.CommandFailureDecl{
+					{Message: sameErrorMsg, Why: "same why", Fix: validFix},
+					{Message: sameErrorMsg, Why: "same why", Fix: validFix},
+				},
+			}},
+			wantErr: []string{"duplicate failure", sameErrorMsg},
+		},
+		{
+			name: "same message and fix with different why valid",
+			commands: []rpc.CommandDecl{{
+				Name: validCmd,
+				Failures: []rpc.CommandFailureDecl{
+					{Message: sameErrorMsg, Why: "first why", Fix: validFix},
+					{Message: sameErrorMsg, Why: "second why", Fix: validFix},
+				},
+			}},
+		},
+		{
+			name: "same failure on two different commands valid",
+			commands: []rpc.CommandDecl{
+				{Name: "show first", Failures: []rpc.CommandFailureDecl{{Message: validMsg, Fix: validFix}}},
+				{Name: "show second", Failures: []rpc.CommandFailureDecl{{Message: validMsg, Fix: validFix}}},
+			},
+		},
+		{
+			name: "empty command path invalid",
+			commands: []rpc.CommandDecl{{
+				Name:     "   ",
+				Failures: []rpc.CommandFailureDecl{{Message: validMsg, Fix: validFix}},
+			}},
+			wantErr: []string{"no command path"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateFailureDecls(tc.commands)
+			judgement := JudgeDeclaration("failure-bounds-plugin", &rpc.DeclareRegistrationInput{
+				ProtocolVersion: rpc.ProtocolVersion,
+				Commands:        tc.commands,
+			})
+			verdict := verdictNamed(t, judgement, "command-failures")
+
+			if len(tc.wantErr) == 0 {
+				require.NoError(t, err)
+				require.NoError(t, verdict.Err)
+				return
+			}
+			require.Error(t, err)
+			require.Error(t, verdict.Err)
+			for _, want := range tc.wantErr {
+				assert.Contains(t, err.Error(), want)
+				assert.Contains(t, verdict.Err.Error(), want)
+			}
+		})
+	}
+
+	t.Run("long untrusted strings are clamped in refusal", func(t *testing.T) {
+		longName := strings.Repeat("z", 4096)
+		longMsg := strings.Repeat("m", 4096)
+		err := validateFailureDecls([]rpc.CommandDecl{{
+			Name: longName,
+			Failures: []rpc.CommandFailureDecl{
+				{Message: longMsg, Fix: validFix},
+			},
+		}})
+		require.Error(t, err)
+		assert.Less(t, len(err.Error()), 512, "refusal must clamp untrusted plugin strings: %q", err.Error())
+	})
+}
+
+// TestCommandHelpIncludesDeclaredFailures verifies end-to-end Stage 1 failure
+// registration through BuildCommandHelp / CommandHelpResponse for both visible
+// and hidden commands, omission for undeclared commands, withdrawal on
+// releasePluginRegistrations, clean restart re-registration, Stage 1 rollback
+// on later failure, and error-without-panic on conflict.
+//
+// VALIDATES: AC-1, AC-2, AC-4 live daemon command failure lifecycle and help
+// surface exposure.
+// PREVENTS: declared failures missing from daemon help, leaking into undeclared
+// commands, or outliving a stopped or failed plugin to block restart.
+func TestCommandHelpIncludesDeclaredFailures(t *testing.T) {
+	snap := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snap) })
+	t.Cleanup(command.EmptyFailuresForTest())
+
+	const (
+		pluginName     = "lifecycle-failures"
+		visibleCmd     = "clear lifecycle failure visible"
+		hiddenCmd      = "request lifecycle failure hidden"
+		undeclaredCmd  = "show lifecycle failure none"
+		rollbackPlugin = "lifecycle-failures-rollback"
+		rollbackCmd    = "show lifecycle failure rollback"
+		conflictPlugin = "lifecycle-failures-conflict"
+		conflictCmd    = "show lifecycle failure conflict"
+		statusFix      = "ze show status"
+	)
+
+	visibleFailures := []sdk.CommandFailureDecl{
+		{
+			Message: "selected output dispatcher failed fatally",
+			Why:     "The dispatcher stopped deciding output for every destination.",
+			Fix:     "ze request plugin restart bgp-rib",
+		},
+		{
+			Message: "an ordinary destination has no deciding refresh worker",
+			Fix:     "ze show bgp rib status",
+		},
+	}
+	hiddenFailures := []sdk.CommandFailureDecl{
+		{
+			Message: "replay target session is not active",
+			Fix:     "ze show bgp peer list",
+		},
+	}
+
+	registerLifecyclePlugin(t, pluginName, nil, func(conn net.Conn) int {
+		p := sdk.NewWithConn(pluginName, conn)
+		err := p.Run(context.Background(), &sdk.Registration{
+			Commands: []sdk.CommandDecl{
+				{
+					Name:      visibleCmd,
+					ShortHelp: "Visible command with declared failures.",
+					Failures:  visibleFailures,
+				},
+				{
+					Name:      hiddenCmd,
+					ShortHelp: "Hidden command with declared failures.",
+					Hidden:    true,
+					Failures:  hiddenFailures,
+				},
+				{
+					Name:      undeclaredCmd,
+					ShortHelp: "Visible command without failures.",
+				},
+			},
+		})
+		if err != nil {
+			return 1
+		}
+		return 0
+	})
+
+	s, spawner := newLifecycleStartupServer(t)
+	configs := []plugin.PluginConfig{{Name: pluginName, Internal: true, Encoder: plugin.EncodingJSON}}
+	require.NoError(t, s.runPluginPhase(configs))
+
+	ctx := &CommandContext{Server: s}
+
+	// Visible command with failures emits "failures" in CommandHelpResponse.
+	visResp, err := CommandHelpResponse(ctx, commandtest.Args(visibleCmd))
+	require.NoError(t, err)
+	visData, ok := visResp.Data.(plugin.Map)
+	require.True(t, ok)
+	wantVisible := []command.CommandFailure{
+		{Message: visibleFailures[0].Message, Why: visibleFailures[0].Why, Fix: visibleFailures[0].Fix},
+		{Message: visibleFailures[1].Message, Fix: visibleFailures[1].Fix},
+	}
+	assert.Equal(t, wantVisible, visData[fieldFailures])
+
+	// Hidden command with failures answers exact lookup in CommandHelpResponse
+	// while remaining omitted from visible command entries.
+	hidResp, err := CommandHelpResponse(ctx, commandtest.Args(hiddenCmd))
+	require.NoError(t, err)
+	hidData, ok := hidResp.Data.(plugin.Map)
+	require.True(t, ok)
+	wantHidden := []command.CommandFailure{
+		{Message: hiddenFailures[0].Message, Fix: hiddenFailures[0].Fix},
+	}
+	assert.Equal(t, wantHidden, hidData[fieldFailures])
+
+	for _, visible := range s.dispatcher.Registry().VisibleCommandEntries() {
+		assert.NotEqual(t, hiddenCmd, visible.Name, "hidden command must stay out of visible entries")
+	}
+
+	// Undeclared command omits "failures" key completely.
+	noneResp, err := CommandHelpResponse(ctx, commandtest.Args(undeclaredCmd))
+	require.NoError(t, err)
+	noneData, ok := noneResp.Data.(plugin.Map)
+	require.True(t, ok)
+	_, hasFailures := noneData[fieldFailures]
+	assert.False(t, hasFailures, "undeclared command must omit failures key")
+
+	// Stopping / rolling back the plugin removes its declared failures via
+	// releasePluginRegistrations.
+	require.NotNil(t, spawner.pm)
+	proc := spawner.pm.GetProcess(pluginName)
+	require.NotNil(t, proc)
+	require.NoError(t, s.rollbackStartupProcess(proc))
+
+	assert.Nil(t, command.FailuresForCommand(visibleCmd))
+	assert.Nil(t, command.FailuresForCommand(hiddenCmd))
+	afterStop := BuildCommandHelp(CommandHelpText{Name: visibleCmd, Source: pluginName})
+	afterStopData, ok := afterStop.Data.(plugin.Map)
+	require.True(t, ok)
+	_, stillHasFailures := afterStopData[fieldFailures]
+	assert.False(t, stillHasFailures, "failures must disappear after releasePluginRegistrations")
+
+	// Restarting the plugin re-registers failures cleanly without conflict.
+	require.NoError(t, s.runPluginPhase(configs), "plugin must restart cleanly after failure withdrawal")
+	assert.Equal(t, wantVisible, command.FailuresForCommand(visibleCmd))
+	assert.Equal(t, wantHidden, command.FailuresForCommand(hiddenCmd))
+
+	// Stage 1 failure after registerPluginFailures unwinds written failures.
+	rbProc := process.NewProcess(plugin.PluginConfig{Name: rollbackPlugin, Internal: true})
+	rbSink := &engineStartupSink{s: s, proc: rbProc}
+	rbErr := rbSink.onRegistration(&rpc.DeclareRegistrationInput{
+		ProtocolVersion: rpc.ProtocolVersion,
+		Commands: []rpc.CommandDecl{{
+			Name:     rollbackCmd,
+			Failures: []rpc.CommandFailureDecl{{Message: "should unwind", Fix: statusFix}},
+		}},
+		Families: []rpc.FamilyDecl{
+			{Name: "not-ipv4/failures", Mode: "both", AFI: uint16(family.AFIIPv4), SAFI: 205},
+		},
+	})
+	require.Error(t, rbErr)
+	assert.Contains(t, rbErr.Error(), "family")
+	assert.Nil(t, command.FailuresForCommand(rollbackCmd), "failed Stage 1 must unwind command failures")
+
+	// Conflicting Stage 1 failure declaration returns an error without panicking
+	// and preserves the existing in-tree declaration.
+	existing := command.CommandFailure{Message: "existing in-tree failure", Fix: statusFix}
+	command.RegisterFailures([]string{conflictCmd}, existing)
+	cfProc := process.NewProcess(plugin.PluginConfig{Name: conflictPlugin, Internal: true})
+	cfSink := &engineStartupSink{s: s, proc: cfProc}
+	var cfErr error
+	require.NotPanics(t, func() {
+		cfErr = cfSink.onRegistration(&rpc.DeclareRegistrationInput{
+			ProtocolVersion: rpc.ProtocolVersion,
+			Commands: []rpc.CommandDecl{{
+				Name:     conflictCmd,
+				Failures: []rpc.CommandFailureDecl{{Message: "conflicting plugin failure", Fix: statusFix}},
+			}},
+		})
+	})
+	require.Error(t, cfErr)
+	assert.Contains(t, cfErr.Error(), conflictPlugin)
+	assert.Contains(t, cfErr.Error(), conflictCmd)
+	assert.Equal(t, []command.CommandFailure{existing}, command.FailuresForCommand(conflictCmd))
+	assert.Empty(t, s.registry.LookupCommand(conflictCmd), "refused plugin must not leave registry rows behind")
 }

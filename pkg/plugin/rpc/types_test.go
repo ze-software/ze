@@ -638,3 +638,97 @@ func TestDriftCheckInputOutputJSON(t *testing.T) {
 	require.True(t, ok)
 	assert.Empty(t, cleanFindings)
 }
+
+// TestCommandDeclFailuresRoundTripAndOmitEmpty verifies that CommandDecl.Failures
+// and CommandFailureDecl round-trip with exact lowercase JSON keys and omit empty
+// optional fields.
+//
+// VALIDATES: AC-1 wire contract keys (failures, message, why, fix) and omitempty
+// on absent Failures and Why.
+// PREVENTS: Wire key drift or empty optional keys leaking onto Stage 1 payloads.
+func TestCommandDeclFailuresRoundTripAndOmitEmpty(t *testing.T) {
+	t.Parallel()
+
+	input := DeclareRegistrationInput{
+		Commands: []CommandDecl{
+			{
+				Name: "clear bgp rib out-excluding-owner",
+				Failures: []CommandFailureDecl{
+					{
+						Message: "selected output dispatcher failed fatally",
+						Why:     "The dispatcher stopped deciding output for every destination, so no refresh can settle.",
+						Fix:     "ze request plugin restart bgp-rib",
+					},
+					{
+						Message: "an ordinary destination has no deciding refresh worker",
+						Fix:     "ze show bgp rib status",
+					},
+				},
+			},
+			{
+				Name: "show bgp rib status",
+			},
+			{
+				Name:     "show bgp rib summary",
+				Failures: []CommandFailureDecl{},
+			},
+		},
+	}
+
+	data, err := json.Marshal(input)
+	require.NoError(t, err)
+
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(data, &raw))
+	commands, ok := raw["commands"].([]any)
+	require.True(t, ok)
+	require.Len(t, commands, 3)
+
+	firstCmd, ok := commands[0].(map[string]any)
+	require.True(t, ok)
+	assert.Contains(t, firstCmd, "failures")
+	assert.NotContains(t, firstCmd, "Failures")
+
+	rawFailures, ok := firstCmd["failures"].([]any)
+	require.True(t, ok)
+	require.Len(t, rawFailures, 2)
+
+	firstFailure, ok := rawFailures[0].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "selected output dispatcher failed fatally", firstFailure["message"])
+	assert.Equal(t, "The dispatcher stopped deciding output for every destination, so no refresh can settle.", firstFailure["why"])
+	assert.Equal(t, "ze request plugin restart bgp-rib", firstFailure["fix"])
+	assert.NotContains(t, firstFailure, "Message")
+	assert.NotContains(t, firstFailure, "Why")
+	assert.NotContains(t, firstFailure, "Fix")
+
+	secondFailure, ok := rawFailures[1].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "an ordinary destination has no deciding refresh worker", secondFailure["message"])
+	assert.Equal(t, "ze show bgp rib status", secondFailure["fix"])
+	assert.NotContains(t, secondFailure, "why", "empty Why must be omitted from wire JSON")
+
+	secondCmd, ok := commands[1].(map[string]any)
+	require.True(t, ok)
+	assert.NotContains(t, secondCmd, "failures", "nil Failures must be omitted from wire JSON")
+
+	thirdCmd, ok := commands[2].(map[string]any)
+	require.True(t, ok)
+	assert.NotContains(t, thirdCmd, "failures", "empty Failures slice must be omitted from wire JSON")
+
+	var decoded DeclareRegistrationInput
+	require.NoError(t, json.Unmarshal(data, &decoded))
+	require.Len(t, decoded.Commands, 3)
+	assert.Equal(t, input.Commands[0].Failures, decoded.Commands[0].Failures)
+	assert.Empty(t, decoded.Commands[1].Failures)
+	assert.Empty(t, decoded.Commands[2].Failures)
+
+	legacy := []byte(`{"commands":[{"name":"show version"}]}`)
+	var legacyDecoded DeclareRegistrationInput
+	require.NoError(t, json.Unmarshal(legacy, &legacyDecoded))
+	require.Len(t, legacyDecoded.Commands, 1)
+	assert.Empty(t, legacyDecoded.Commands[0].Failures)
+	reencoded, err := json.Marshal(legacyDecoded)
+	require.NoError(t, err)
+	assert.JSONEq(t, string(legacy), string(reencoded))
+}

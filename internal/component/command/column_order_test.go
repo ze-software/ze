@@ -236,6 +236,26 @@ func declarationCases() []declarationCase {
 				return filters[0].Name
 			},
 		},
+		{
+			name:  "command failures",
+			reset: ResetFailuresForTest,
+			none:  func() { RegisterFailures([]string{declaredPath}) },
+			one: func() {
+				RegisterFailures([]string{declaredPath}, CommandFailure{Message: "first failure", Fix: "ze show status"})
+			},
+			other: func() {
+				RegisterFailures([]string{declaredPath}, CommandFailure{Message: "second failure", Fix: "ze show status"})
+			},
+			oneText:   "first failure",
+			otherText: "second failure",
+			resolved: func() string {
+				failures := FailuresForCommand(declaredPath)
+				if len(failures) == 0 {
+					return resolvedNothing
+				}
+				return failures[0].Message
+			},
+		},
 	}
 }
 

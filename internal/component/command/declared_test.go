@@ -246,6 +246,7 @@ func resetDeclarations(t *testing.T) {
 		ResetColumnsForTest()
 		ResetAddressFieldsForTest()
 		ResetAliasesForTest()
+		ResetFailuresForTest()
 		pluginregistry.Reset()
 	}
 	clear()
@@ -267,5 +268,129 @@ func registerDeclaringPlugin(t *testing.T, decls ...rpc.CommandDecl) {
 	})
 	if err != nil {
 		t.Fatalf("register the declaring plugin: %v", err)
+	}
+}
+
+// TestDeclaredForCommandMergesFailuresWithoutInheritance verifies that offline
+// DeclaredForCommand merges exact-path failure declarations from in-tree
+// failureRegistry and compiled-in plugin Registration.Commands (visible and
+// hidden, with or without Shape), applies declarationSite precedence at equal
+// path, returns defensive clones, and never inherits from ancestor paths.
+//
+// VALIDATES: AC-1, AC-2, AC-3 offline failure lookup without prefix inheritance.
+// PREVENTS: hidden or shapeless plugin commands losing their declared failures,
+// or child commands inheriting parent failures in offline help and catalogs.
+func TestDeclaredForCommandMergesFailuresWithoutInheritance(t *testing.T) {
+	resetDeclarations(t)
+
+	const (
+		demoParentCmd = "show demo"
+		demoPluginCmd = "show demo plugin"
+		demoHiddenCmd = "request demo hidden replay"
+		demoFloorCmd  = "show demo floor"
+		demoBothCmd   = "show demo both"
+	)
+
+	inTreeFailure := CommandFailure{
+		Message: "in-tree failure on parent",
+		Fix:     "ze show status",
+	}
+	pluginVisibleFailure := rpc.CommandFailureDecl{
+		Message: "plugin visible command failed",
+		Why:     "The backing table is not initialized.",
+		Fix:     "ze request plugin restart bgp-rib",
+	}
+	pluginHiddenFailure := rpc.CommandFailureDecl{
+		Message: "hidden replay target missing",
+		Fix:     "ze show bgp peer list",
+	}
+	pluginFloorOverride := rpc.CommandFailureDecl{
+		Message: "plugin failure over empty floor",
+		Fix:     "ze show demo floor",
+	}
+	pluginConflictFailure := rpc.CommandFailureDecl{
+		Message: "plugin failure shadowed by in-tree",
+		Fix:     "ze show demo both",
+	}
+
+	RegisterFailures([]string{demoParentCmd}, inTreeFailure)
+	RegisterFailures([]string{demoFloorCmd})
+	RegisterFailures([]string{demoBothCmd}, inTreeFailure)
+
+	// Plugin commands intentionally omit Shape to prove failures resolve
+	// independently of declaredByPlugin's shape walk.
+	registerDeclaringPlugin(t,
+		rpc.CommandDecl{
+			Name:     demoPluginCmd,
+			Failures: []rpc.CommandFailureDecl{pluginVisibleFailure},
+		},
+		rpc.CommandDecl{
+			Name:     demoHiddenCmd,
+			Hidden:   true,
+			Failures: []rpc.CommandFailureDecl{pluginHiddenFailure},
+		},
+		rpc.CommandDecl{
+			Name:     demoFloorCmd,
+			Failures: []rpc.CommandFailureDecl{pluginFloorOverride},
+		},
+		rpc.CommandDecl{
+			Name:     demoBothCmd,
+			Failures: []rpc.CommandFailureDecl{pluginConflictFailure},
+		},
+	)
+
+	// Exact in-tree path returns its failure, while its child inherits nothing.
+	parentDeclared := DeclaredForCommand(demoParentCmd)
+	if !slices.Equal(parentDeclared.Failures, []CommandFailure{inTreeFailure}) {
+		t.Errorf("parent failures = %+v, want [%+v]", parentDeclared.Failures, inTreeFailure)
+	}
+	if child := DeclaredForCommand("show demo child"); len(child.Failures) != 0 {
+		t.Errorf("child command inherited in-tree parent failures: %+v", child.Failures)
+	}
+
+	// Visible plugin command without Shape returns its failures; its child inherits nothing.
+	visibleDeclared := DeclaredForCommand(demoPluginCmd)
+	wantVisible := []CommandFailure{{
+		Message: pluginVisibleFailure.Message,
+		Why:     pluginVisibleFailure.Why,
+		Fix:     pluginVisibleFailure.Fix,
+	}}
+	if !slices.Equal(visibleDeclared.Failures, wantVisible) {
+		t.Errorf("visible plugin failures = %+v, want %+v", visibleDeclared.Failures, wantVisible)
+	}
+	if pluginChild := DeclaredForCommand("show demo plugin detail"); len(pluginChild.Failures) != 0 {
+		t.Errorf("child command inherited plugin parent failures: %+v", pluginChild.Failures)
+	}
+
+	// Hidden plugin command returns its failures on exact lookup.
+	hiddenDeclared := DeclaredForCommand(demoHiddenCmd)
+	wantHidden := []CommandFailure{{
+		Message: pluginHiddenFailure.Message,
+		Fix:     pluginHiddenFailure.Fix,
+	}}
+	if !slices.Equal(hiddenDeclared.Failures, wantHidden) {
+		t.Errorf("hidden plugin failures = %+v, want %+v", hiddenDeclared.Failures, wantHidden)
+	}
+
+	// Empty in-tree floor yields to non-empty plugin declaration.
+	floorDeclared := DeclaredForCommand(demoFloorCmd)
+	wantFloor := []CommandFailure{{
+		Message: pluginFloorOverride.Message,
+		Fix:     pluginFloorOverride.Fix,
+	}}
+	if !slices.Equal(floorDeclared.Failures, wantFloor) {
+		t.Errorf("floor path failures = %+v, want %+v", floorDeclared.Failures, wantFloor)
+	}
+
+	// Non-empty in-tree declaration wins over plugin declaration at equal path.
+	bothDeclared := DeclaredForCommand(demoBothCmd)
+	if !slices.Equal(bothDeclared.Failures, []CommandFailure{inTreeFailure}) {
+		t.Errorf("both path failures = %+v, want in-tree [%+v]", bothDeclared.Failures, inTreeFailure)
+	}
+
+	// Defensive clone: mutating returned slice does not affect subsequent calls.
+	bothDeclared.Failures[0].Message = "mutated"
+	if again := DeclaredForCommand(demoBothCmd); !slices.Equal(again.Failures, []CommandFailure{inTreeFailure}) {
+		t.Errorf("DeclaredForCommand returned non-cloned Failures slice: %+v", again.Failures)
 	}
 }

@@ -312,6 +312,19 @@ var stage1Checks = []stage1Check{
 		refusalLog: "plugin help text refused",
 	},
 	{
+		// Declared command failure modes reach daemon help, CLI help, and
+		// generated documentation, so bounds, one-line control-character checks,
+		// required fields, and uniqueness are enforced before storage.
+		name: "command-failures", section: sectionStage1, phase: stage1PhaseSink,
+		isolated: func(_ string, input *rpc.DeclareRegistrationInput, _ stage1Site) error {
+			return validateFailureDecls(input.Commands)
+		},
+		wrap: func(plugin string, err error) error {
+			return fmt.Errorf("invalid command failures: %s: %w", plugin, err)
+		},
+		refusalLog: "plugin command failures refused",
+	},
+	{
 		// Participant node declarations name YANG schema paths augmented with
 		// the bus grouping, so bounds and control characters are checked before
 		// storage.

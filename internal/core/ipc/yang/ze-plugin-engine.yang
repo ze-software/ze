@@ -510,8 +510,9 @@ module ze-plugin-engine {
                 key "name";
                 description
                     "Each entry becomes a row in the command registry, and the engine calls the
-                     plugin over execute-command when an operator runs it. The two help texts
-                     and the answer shape are validated before any row is stored.";
+                     plugin over execute-command when an operator runs it. The two help texts,
+                     the answer shape, and any failure declarations are validated before any row
+                     is stored.";
                 ze:help "Commands this plugin answers.";
                 leaf name {
                     type string;
@@ -546,6 +547,48 @@ module ze-plugin-engine {
                          command to the plugin over execute-command. When false, the completion
                          answer is empty and the plugin is not asked.";
                     ze:help "Supports tab completion";
+                }
+                list failures {
+                    ordered-by user;
+                    max-elements 64;
+                    description
+                        "Optional operational failure modes declared for this command. Each entry
+                         states what the operator sees, an optional reason why it happens, and the
+                         fixing command or action. All entries are validated for length, single-line
+                         text, and uniqueness before any row is stored.";
+                    ze:help "Declared failure modes for this command";
+                    leaf message {
+                        type string {
+                            length "1..512";
+                        }
+                        mandatory true;
+                        description
+                            "Single-line description of what the operator sees when this failure
+                             occurs. Must be non-empty after trimming whitespace and free of control
+                             characters.";
+                        ze:help "Failure message shown to the operator";
+                    }
+                    leaf why {
+                        type string {
+                            length "1..512";
+                        }
+                        description
+                            "Optional single-line explanation of why this failure happens or matters.
+                             When provided, it must be non-empty after trimming whitespace and free
+                             of control characters.";
+                        ze:help "Why this failure happens or matters";
+                    }
+                    leaf fix {
+                        type string {
+                            length "1..512";
+                        }
+                        mandatory true;
+                        description
+                            "Exact command or corrective action that resolves this failure, without
+                             a leading fix label. Must be non-empty after trimming whitespace and
+                             free of control characters.";
+                        ze:help "Corrective command or action for this failure";
+                    }
                 }
             }
             leaf-list wants-config {

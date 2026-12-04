@@ -47,6 +47,7 @@ const (
 	fieldColumnOrders   = "column-orders"
 	fieldAddressFields  = "address-fields"
 	fieldPipeOperations = "pipe-operations"
+	fieldFailures       = "failures"
 )
 
 func init() {

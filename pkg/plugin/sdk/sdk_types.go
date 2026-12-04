@@ -52,6 +52,9 @@ type FamilyDecl = rpc.FamilyDecl
 // CommandDecl declares a command the plugin provides.
 type CommandDecl = rpc.CommandDecl
 
+// CommandFailureDecl declares one operational failure mode of a command.
+type CommandFailureDecl = rpc.CommandFailureDecl
+
 // SchemaDecl declares one YANG module the plugin provides; Registration.Schemas
 // holds one for each module.
 type SchemaDecl = rpc.SchemaDecl

@@ -242,6 +242,8 @@ var notACommandRegistrar = map[string]string{
 	"RegisterShape":             "records the answer shape of a command another registrar declared",
 	"RegisterAddressFields":     "records the address fields of a command another registrar declared",
 	"RegisterPluginShapes":      "records the answer shapes of a plugin's commands, declared elsewhere",
+	"RegisterFailures":          "records the failure declarations of a command another registrar declared",
+	"RegisterPluginFailures":    "records the failure declarations of a plugin's commands, declared elsewhere",
 	"RegisterColumns":           "records the column order of a command another registrar declared",
 	"RegisterChildBoundary":     "sets which of a parent command's presentation declarations its children inherit",
 	"RegisterPipeFilters":       "records the pipe filters of a command another registrar declared",

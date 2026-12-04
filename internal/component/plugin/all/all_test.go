@@ -518,3 +518,22 @@ func TestEveryDeclaredShapeIsOneStage1Accepts(t *testing.T) {
 		}
 	}
 }
+
+// TestEveryDeclaredFailureIsOneStage1Accepts holds every command failure
+// declaration in the tree to the rules the daemon enforces at Stage 1.
+//
+// VALIDATES: each rpc.CommandDecl.Failures on a registry.Registration passes
+// command.PluginFailuresFromDecls (the exact validator Stage 1 runs in
+// validateFailureDecls).
+// PREVENTS: a compiled-in plugin shipping an invalid failure declaration that
+// compiles cleanly and fails Stage 1 registration at daemon start.
+func TestEveryDeclaredFailureIsOneStage1Accepts(t *testing.T) {
+	for _, reg := range registry.All() {
+		for index := range reg.Commands {
+			if _, err := command.PluginFailuresFromDecls(reg.Commands[index : index+1]); err != nil {
+				t.Errorf("plugin %q: command %q declares failures Stage 1 refuses: %v",
+					reg.Name, reg.Commands[index].Name, err)
+			}
+		}
+	}
+}

@@ -1031,10 +1031,10 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	}
 
 	// Register the registry rows, then the pipe aliases, then the answer
-	// shapes, then the declared runtime families. Each failure below unwinds
-	// what the ones above it wrote, in the reverse order, so a refused
-	// declaration is invisible to later startup phases. A failure in a LATER
-	// STAGE unwinds the same four through rollbackStartupProcess.
+	// shapes, then the command failures, then the declared runtime families.
+	// Each failure below unwinds what the ones above it wrote, in the reverse
+	// order, so a refused declaration is invisible to later startup phases. A
+	// failure in a LATER STAGE unwinds them through rollbackStartupProcess.
 	startupRegistrationMu.Lock()
 	if err := s.refuseStage1DependencyCycle(proc, reg); err != nil {
 		startupRegistrationMu.Unlock()
@@ -1061,8 +1061,18 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 		logger().Error("plugin answer shape refused", "plugin", reg.Name, "error", err)
 		return fmt.Errorf("answer shape refused: %s: %w", reg.Name, err)
 	}
+	if err := registerPluginFailures(reg.Name, input.Commands); err != nil {
+		command.UnregisterPluginShapes(reg.Name)
+		command.UnregisterPluginAliases(reg.Name)
+		command.UnregisterPluginPipeFilters(reg.Name)
+		s.registry.Unregister(reg.Name)
+		startupRegistrationMu.Unlock()
+		logger().Error("plugin command failures refused", "plugin", reg.Name, "error", err, "code", diagnostic.CodeDoctorPluginStopped)
+		return fmt.Errorf("command failures refused: %s: %w", reg.Name, err)
+	}
 	addedFamilies, err := registerPluginFamilies(input.Families)
 	if err != nil {
+		command.UnregisterPluginFailures(reg.Name)
 		command.UnregisterPluginShapes(reg.Name)
 		command.UnregisterPluginAliases(reg.Name)
 		command.UnregisterPluginPipeFilters(reg.Name)
@@ -1073,6 +1083,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	}
 	if err := s.registerDeclaredBusSends(reg.Name, input.Sends); err != nil {
 		family.UnregisterFamilyBatch(addedFamilies)
+		command.UnregisterPluginFailures(reg.Name)
 		command.UnregisterPluginShapes(reg.Name)
 		command.UnregisterPluginAliases(reg.Name)
 		command.UnregisterPluginPipeFilters(reg.Name)
@@ -1085,6 +1096,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	if err := s.registerPluginDriftSubsystems(proc, input.DriftSubsystems); err != nil {
 		s.unregisterDeclaredBusSends(reg.Name)
 		family.UnregisterFamilyBatch(addedFamilies)
+		command.UnregisterPluginFailures(reg.Name)
 		command.UnregisterPluginShapes(reg.Name)
 		command.UnregisterPluginAliases(reg.Name)
 		command.UnregisterPluginPipeFilters(reg.Name)
@@ -2090,6 +2102,18 @@ func validateHelpDecls(commands []rpc.CommandDecl) error {
 	return nil
 }
 
+// validateFailureDecls validates the operational failure declarations carried
+// by Stage 1 command declarations before any registry write.
+//
+// It delegates to command.PluginFailuresFromDecls so built-in registration,
+// running plugins, offline conformance checks, and compiled-tree tests enforce
+// the exact same bounds, one-line control-character ban, required fields,
+// uniqueness rule, and clamped refusal text.
+func validateFailureDecls(commands []rpc.CommandDecl) error {
+	_, err := command.PluginFailuresFromDecls(commands)
+	return err
+}
+
 // validateDeclaredText refuses a declared text that runs past its bound or
 // carries a control character its shape does not allow. The caller names the
 // declaration the text belongs to, because this reports on the text alone.
@@ -2162,6 +2186,23 @@ func registerPluginShapes(owner string, commands []rpc.CommandDecl) error {
 		return nil
 	}
 	return command.RegisterPluginShapes(owner, declared)
+}
+
+// registerPluginFailures writes the declared command failures into
+// command.failureRegistry under the plugin's name.
+//
+// It runs under startupRegistrationMu right after registerPluginShapes, and its
+// failure unwinds every write above it. validateFailureDecls has already
+// validated the declarations in stage1Checks before conversion.
+func registerPluginFailures(owner string, commands []rpc.CommandDecl) error {
+	declared, err := command.PluginFailuresFromDecls(commands)
+	if err != nil {
+		return err
+	}
+	if len(declared) == 0 {
+		return nil
+	}
+	return command.RegisterPluginFailures(owner, declared)
 }
 
 // isLowerKebab reports whether s is a valid lower-kebab-case identifier.

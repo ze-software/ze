@@ -528,9 +528,9 @@ type CommandHelpText struct {
 }
 
 // BuildCommandHelp answers for one command: what it is, what its answer holds,
-// and everything it answers to after a pipe. Shared by `system command help`,
-// `show command help`, and `plugin command help` so every help surface reports
-// the same complete shape.
+// everything it answers to after a pipe, and any operational failures it
+// declares. Shared by `system command help`, `show command help`, and `plugin
+// command help` so every help surface reports the same complete shape.
 func BuildCommandHelp(cmd CommandHelpText) *plugin.Response {
 	data := map[string]any{
 		fieldCommand:     cmd.Name,
@@ -555,6 +555,9 @@ func BuildCommandHelp(cmd CommandHelpText) *plugin.Response {
 	}
 	if operations := command.PipeOperationsForCommand(cmd.Name); len(operations) > 0 {
 		data[fieldPipeOperations] = operations
+	}
+	if failures := command.FailuresForCommand(cmd.Name); len(failures) > 0 {
+		data[fieldFailures] = failures
 	}
 	return &plugin.Response{
 		Status: plugin.StatusDone,
