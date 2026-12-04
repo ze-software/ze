@@ -796,7 +796,21 @@ type CommandDecl struct {
 	// what the operator sees, an optional explanation, and the exact fix.
 	// Optional: absent or empty means the command declares no failures.
 	Failures []CommandFailureDecl `json:"failures,omitempty"`
+
+	// Timeout is the command's own bound, in whole seconds: the longest the
+	// engine waits for the plugin's answer to one run of it before it ends the
+	// call. Zero, the absent key, declares no bound, and the engine applies its
+	// default of 30 seconds. The engine refuses a negative bound and one above
+	// CommandTimeoutCeilingSeconds at Stage 1, never clamping it.
+	Timeout int `json:"timeout,omitempty"`
 }
+
+// CommandTimeoutCeilingSeconds is the largest bound a plugin command may
+// declare (CommandDecl.Timeout): one hour, enough for a command that moves a
+// large download, such as an image fetch over a slow link. A call the engine
+// waits on longer than that holds its caller and its pending request for no
+// answer a person still waits for.
+const CommandTimeoutCeilingSeconds = 3600
 
 // SchemaDecl declares one YANG module the plugin provides: its name and
 // namespace as the text states them, and the text, which holds that one module.

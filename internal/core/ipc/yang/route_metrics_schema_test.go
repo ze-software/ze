@@ -29,8 +29,8 @@ func TestRouteMetricsProspectiveSchemaMatchesWireTypes(t *testing.T) {
 		group string
 		wire  reflect.Type
 	}{
-		{"route-install-entry", reflect.TypeOf(rpc.RouteInstallEntry{})},
-		{"route-install-next-hop", reflect.TypeOf(rpc.RouteNextHop{})},
+		{"route-install-entry", reflect.TypeFor[rpc.RouteInstallEntry]()},
+		{"route-install-next-hop", reflect.TypeFor[rpc.RouteNextHop]()},
 	} {
 		group := identitySchemaChild(t, module.SubStatements(), "grouping", contract.group)
 		fields := routeMetricsSchemaFields(t, module, group)

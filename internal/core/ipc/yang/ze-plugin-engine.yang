@@ -590,6 +590,18 @@ module ze-plugin-engine {
                         ze:help "Corrective command or action for this failure";
                     }
                 }
+                leaf timeout {
+                    type uint16 {
+                        range "0..3600";
+                    }
+                    units "seconds";
+                    description
+                        "How long the engine waits for the plugin's answer to one run of this
+                         command before it ends the call. Zero, or no value, keeps the engine
+                         default of 30 seconds. The engine refuses a bound above 3600 seconds at
+                         Stage 1 and never clamps it.";
+                    ze:help "The command's own answer bound, in seconds";
+                }
             }
             leaf-list wants-config {
                 type string;
