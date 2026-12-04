@@ -5,7 +5,6 @@ package site
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -67,7 +66,7 @@ func renderLLMS(paths Paths) ([]string, error) {
 
 	content := strings.TrimRight(out.String(), "\n") + "\n"
 	path := filepath.Join(paths.Output, llmsFile)
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
+	if err := writeAtomicFile(path, []byte(content), 0o644); err != nil {
 		return nil, err
 	}
 	return nil, nil

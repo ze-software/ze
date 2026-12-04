@@ -646,3 +646,135 @@ func TestPublishHiddenCommandFailuresWritesNamedArtifact(t *testing.T) {
 		}
 	})
 }
+
+// VALIDATES: writeAtomicFile and publishHiddenCommandFailures publish named
+// files via atomic rename without leaving staging temp files behind, and leave
+// an existing target untouched when replacement fails.
+// PREVENTS: partial writes reaching readers or leftover .tmp-* files leaking
+// into the published site artifact.
+func TestWriteAtomicFilePublishesCleanlyAndPreservesTargetOnFailure(t *testing.T) {
+	t.Run("replaces file cleanly with requested mode and no temp leftovers", func(t *testing.T) {
+		dir := t.TempDir()
+		target := filepath.Join(dir, "published.json")
+		if err := writeAtomicFile(target, []byte("initial\n"), 0o600); err != nil {
+			t.Fatalf("initial writeAtomicFile: %v", err)
+		}
+		if err := writeAtomicFile(target, []byte("updated\n"), 0o644); err != nil {
+			t.Fatalf("replacement writeAtomicFile: %v", err)
+		}
+		got, err := os.ReadFile(target)
+		if err != nil {
+			t.Fatalf("read target: %v", err)
+		}
+		if string(got) != "updated\n" {
+			t.Fatalf("target content = %q, want %q", string(got), "updated\n")
+		}
+		info, err := os.Stat(target)
+		if err != nil {
+			t.Fatalf("stat target: %v", err)
+		}
+		if info.Mode().Perm() != 0o644 {
+			t.Fatalf("target mode = %o, want 644", info.Mode().Perm())
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatalf("read dir: %v", err)
+		}
+		if len(entries) != 1 {
+			t.Fatalf("directory entries = %d, want only target file (no leftover temp files)", len(entries))
+		}
+		if entries[0].Name() != "published.json" {
+			t.Fatalf("directory entry = %q, want published.json", entries[0].Name())
+		}
+	})
+
+	t.Run("preserves target directory and cleans up temp file when rename fails", func(t *testing.T) {
+		dir := t.TempDir()
+		targetDir := filepath.Join(dir, "blocked-target")
+		if err := os.Mkdir(targetDir, 0o755); err != nil {
+			t.Fatalf("mkdir targetDir: %v", err)
+		}
+		sentinel := filepath.Join(targetDir, "keep.txt")
+		if err := os.WriteFile(sentinel, []byte("untouched\n"), 0o600); err != nil {
+			t.Fatalf("write sentinel: %v", err)
+		}
+		if err := writeAtomicFile(targetDir, []byte("replacement\n"), 0o644); err == nil {
+			t.Fatal("writeAtomicFile succeeded over an existing directory; expected error")
+		}
+		got, err := os.ReadFile(sentinel)
+		if err != nil {
+			t.Fatalf("read sentinel after failed replace: %v", err)
+		}
+		if string(got) != "untouched\n" {
+			t.Fatalf("sentinel content = %q, want untouched", string(got))
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatalf("read dir: %v", err)
+		}
+		if len(entries) != 1 {
+			t.Fatalf("directory entries after failed replace = %d, want 1 (staging temp file leaked)", len(entries))
+		}
+		if entries[0].Name() != "blocked-target" {
+			t.Fatalf("remaining entry = %q, want blocked-target", entries[0].Name())
+		}
+	})
+
+	t.Run("publishHiddenCommandFailures leaves no temp files and preserves target on failure", func(t *testing.T) {
+		previous := liveHiddenCommandFailures
+		t.Cleanup(func() { liveHiddenCommandFailures = previous })
+		liveHiddenCommandFailures = func() ([]clicatalog.HiddenFailureEntry, error) {
+			return []clicatalog.HiddenFailureEntry{{
+				Path:  "request bgp rib refresh-selected",
+				Owner: "bgp-rib",
+				Failures: []command.CommandFailure{{
+					Message: "dispatcher failed fatally",
+					Fix:     "ze request plugin restart bgp-rib",
+				}},
+			}}, nil
+		}
+
+		output := t.TempDir()
+		if err := publishHiddenCommandFailures(Paths{Output: output}); err != nil {
+			t.Fatalf("publishHiddenCommandFailures: %v", err)
+		}
+		dataDir := filepath.Join(output, "data")
+		entries, err := os.ReadDir(dataDir)
+		if err != nil {
+			t.Fatalf("read data dir: %v", err)
+		}
+		if len(entries) != 1 {
+			t.Fatalf("data dir entries = %d, want 1 (no staging temp files)", len(entries))
+		}
+		if entries[0].Name() != filepath.Base(hiddenCommandFailuresFile) {
+			t.Fatalf("data dir entry = %q, want %q", entries[0].Name(), filepath.Base(hiddenCommandFailuresFile))
+		}
+
+		blockedOutput := t.TempDir()
+		blockedTarget := filepath.Join(blockedOutput, filepath.FromSlash(hiddenCommandFailuresFile))
+		if err := os.MkdirAll(blockedTarget, 0o755); err != nil {
+			t.Fatalf("mkdir blocked target: %v", err)
+		}
+		sentinel := filepath.Join(blockedTarget, "keep.txt")
+		if err := os.WriteFile(sentinel, []byte("existing\n"), 0o600); err != nil {
+			t.Fatalf("write sentinel: %v", err)
+		}
+		if err := publishHiddenCommandFailures(Paths{Output: blockedOutput}); err == nil {
+			t.Fatal("publishHiddenCommandFailures succeeded when target path is a directory")
+		}
+		got, err := os.ReadFile(sentinel)
+		if err != nil {
+			t.Fatalf("read sentinel: %v", err)
+		}
+		if string(got) != "existing\n" {
+			t.Fatalf("sentinel = %q, want existing", string(got))
+		}
+		blockedEntries, err := os.ReadDir(filepath.Dir(blockedTarget))
+		if err != nil {
+			t.Fatalf("read blocked data dir: %v", err)
+		}
+		if len(blockedEntries) != 1 {
+			t.Fatalf("blocked data dir entries = %d, want 1 (staging temp file leaked)", len(blockedEntries))
+		}
+	})
+}

@@ -3843,4 +3843,88 @@ func TestCommandSurfacesValidateDeclaredFailures(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("empty hidden ShortHelp rejects extraneous summary prose in wiki and primary Markdown", func(t *testing.T) {
+		emptyHelpHidden := []clicatalog.HiddenFailureEntry{
+			{
+				Path:  "request bgp rib refresh-selected",
+				Owner: "bgp-rib",
+				Failures: []command.CommandFailure{
+					{
+						Message: "selected output dispatcher failed fatally",
+						Fix:     "ze request plugin restart bgp-rib",
+					},
+				},
+			},
+		}
+		live, err := parseCommandCatalog(fixtureSource, []byte(catalogWithFailures))
+		if err != nil {
+			t.Fatalf("parseCommandCatalog() error: %v", err)
+		}
+		renderedWiki, err := renderExpectedWikiCommandSurface("", "", []byte(catalogWithFailures), emptyHelpHidden...)
+		if err != nil {
+			t.Fatalf("renderExpectedWikiCommandSurface() error: %v", err)
+		}
+		if issues := validateGeneratedWikiCommandSurface(renderedWiki, live, emptyHelpHidden...); len(issues) != 0 {
+			t.Fatalf("clean empty-ShortHelp wiki failed validation: %+v", issues)
+		}
+
+		for _, tc := range []struct {
+			name        string
+			old         string
+			replacement string
+		}{
+			{
+				name:        "prose before Owner",
+				old:         "### `request bgp rib refresh-selected`\n\nOwner: `bgp-rib`",
+				replacement: "### `request bgp rib refresh-selected`\n\nStale summary prose.\n\nOwner: `bgp-rib`",
+			},
+			{
+				name:        "prose before Failures heading",
+				old:         "Owner: `bgp-rib`\n\n**Failures:**",
+				replacement: "Owner: `bgp-rib`\n\nStale summary prose.\n\n**Failures:**",
+			},
+		} {
+			t.Run("wiki "+tc.name, func(t *testing.T) {
+				mutated := strings.Replace(string(renderedWiki), tc.old, tc.replacement, 1)
+				if mutated == string(renderedWiki) {
+					t.Fatalf("wiki mutation %q did not apply", tc.name)
+				}
+				if issues := validateGeneratedWikiCommandSurface([]byte(mutated), live, emptyHelpHidden...); len(issues) == 0 {
+					t.Fatalf("wiki %s escaped empty-ShortHelp validation", tc.name)
+				}
+			})
+		}
+
+		cleanPrimaryMD := renderPrimaryHiddenFailuresMarkdown(emptyHelpHidden)
+		if issues := validatePrimaryMarkdownHiddenFailures("reference/cli/index.md", cleanPrimaryMD, emptyHelpHidden); len(issues) != 0 {
+			t.Fatalf("clean empty-ShortHelp primary Markdown failed validation: %+v", issues)
+		}
+		for _, tc := range []struct {
+			name        string
+			old         string
+			replacement string
+		}{
+			{
+				name:        "prose before Owner",
+				old:         "### `request bgp rib refresh-selected`\n\nOwner: `bgp-rib`",
+				replacement: "### `request bgp rib refresh-selected`\n\nStale summary prose.\n\nOwner: `bgp-rib`",
+			},
+			{
+				name:        "prose between Owner and failure table",
+				old:         "Owner: `bgp-rib`\n\n| Error | Why | Fix |",
+				replacement: "Owner: `bgp-rib`\n\nStale summary prose.\n\n| Error | Why | Fix |",
+			},
+		} {
+			t.Run("primary Markdown "+tc.name, func(t *testing.T) {
+				mutated := strings.Replace(cleanPrimaryMD, tc.old, tc.replacement, 1)
+				if mutated == cleanPrimaryMD {
+					t.Fatalf("primary Markdown mutation %q did not apply", tc.name)
+				}
+				if issues := validatePrimaryMarkdownHiddenFailures("reference/cli/index.md", mutated, emptyHelpHidden); len(issues) == 0 {
+					t.Fatalf("primary Markdown %s escaped empty-ShortHelp validation", tc.name)
+				}
+			})
+		}
+	})
 }

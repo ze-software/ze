@@ -554,6 +554,29 @@ func copyPath(sourceRoot *os.Root, source string, targetRoot *os.Root, target st
 	return parent.Rename(temporary, filepath.Base(target))
 }
 
+// writeAtomicFile publishes data to path by writing the complete bytes to a
+// private staging file in the same directory, setting perm, closing cleanly,
+// and renaming into place. Any failure removes the staging file and leaves
+// path untouched.
+func writeAtomicFile(path string, data []byte, perm os.FileMode) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := file.Name()
+	// After a successful rename tmpPath no longer exists, so removal fails then
+	// by design and only cleans up when an earlier step returns an error.
+	defer os.Remove(tmpPath) //nolint:errcheck // see comment above
+
+	_, writeErr := file.Write(data)
+	modeErr := file.Chmod(perm)
+	closeErr := file.Close()
+	if err := errors.Join(writeErr, modeErr, closeErr); err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, path)
+}
+
 // refreshNativeSurfaces republishes the generated surfaces a build owns.
 //
 // Each of these is rendered on EVERY build. renderCSS expands the @import chain
@@ -643,7 +666,7 @@ func publishCommandCatalog(ctx context.Context, paths Paths, daemon string) erro
 	if err := os.MkdirAll(filepath.Dir(catalog), 0o755); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
 		return err
 	}
-	if err := os.WriteFile(catalog, raw, 0o644); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
+	if err := writeAtomicFile(catalog, raw, 0o644); err != nil {
 		return fmt.Errorf("publish command catalog %s: %w", catalog, err)
 	}
 	return nil

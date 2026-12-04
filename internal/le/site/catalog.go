@@ -586,7 +586,7 @@ func writePublishedPage(output, dest, page, mirror string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
 		return err
 	}
-	if err := os.WriteFile(path, []byte(page), 0o644); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
+	if err := writeAtomicFile(path, []byte(page), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return writeMarkdownMirror(path, mirror)

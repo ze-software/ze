@@ -44,6 +44,8 @@ const (
 	absentSectionExpected      = "absent"
 	ownerLinePrefix            = "Owner: "
 	markdownCellSep            = " | "
+	hiddenShortHelpLabel       = "hidden command short help"
+	wikiHiddenShortHelpLabel   = "wiki hidden command short help"
 )
 
 func decimalCountText(count int) string {
@@ -272,9 +274,14 @@ func validateWikiHiddenCommandsSection(
 			wantSummary := markdownLiteralProse(wikiTableProse(normalizeWikiDescription(entry.ShortHelp)))
 			if !wikiLineEquals(detail, wantSummary) {
 				issues = append(issues, generatedCommandContractIssue(
-					surface, entry.Path, "wiki hidden command short help",
+					surface, entry.Path, wikiHiddenShortHelpLabel,
 				))
 			}
+		} else if extra := hiddenDetailExtraneousLeadLines(detail); len(extra) != 0 {
+			issues = append(issues, generatedCommandSurfaceValueIssue(
+				surface, entry.Path, wikiHiddenShortHelpLabel,
+				"", strings.Join(extra, " "),
+			))
 		}
 		issues = append(issues, validateWikiCommandFailures(
 			surface, entry.Path, detail, entry.Failures,
@@ -969,9 +976,14 @@ func validatePrimaryMarkdownHiddenFailures(
 			wantSummary := strings.Join(strings.Fields(markdownInlineVisibleText(markdownLiteralProse(entry.ShortHelp))), " ")
 			if !wikiDetailHasVisibleLine(detail, wantSummary) {
 				issues = append(issues, generatedCommandContractIssue(
-					path, entry.Path, "hidden command short help",
+					path, entry.Path, hiddenShortHelpLabel,
 				))
 			}
+		} else if extra := hiddenDetailExtraneousLeadLines(detail); len(extra) != 0 {
+			issues = append(issues, generatedCommandSurfaceValueIssue(
+				path, entry.Path, hiddenShortHelpLabel,
+				"", strings.Join(extra, " "),
+			))
 		}
 		actualFailures, ok := markdownFailureTableDetails(detail)
 		expectedFailures := expectedMarkdownFailureDetails(entry.Failures)
@@ -992,6 +1004,33 @@ func wikiDetailHasVisibleLine(detail, want string) bool {
 		}
 	}
 	return false
+}
+
+// hiddenDetailExtraneousLeadLines returns non-blank lines in a hidden command
+// detail block appearing before the failures heading or table that are not the
+// Owner line. When expected ShortHelp is empty, any such line is extraneous
+// summary prose.
+func hiddenDetailExtraneousLeadLines(detail string) []string {
+	var extra []string
+	for _, line := range scanMarkdownLines(detail) {
+		trimmed := strings.TrimSpace(line.text)
+		if trimmed == "" {
+			continue
+		}
+		if line.active {
+			if line.text == wikiFailuresHeading {
+				break
+			}
+			if line.text == failureTableHeader {
+				break
+			}
+			if strings.HasPrefix(line.text, ownerLinePrefix) {
+				continue
+			}
+		}
+		extra = append(extra, trimmed)
+	}
+	return extra
 }
 
 func compareRenderedHiddenCommandDetails(
@@ -1028,7 +1067,7 @@ func compareRenderedHiddenCommandDetails(
 		wantHelp := normalizeRenderedHTMLText(entry.ShortHelp)
 		if got.shortHelp != wantHelp {
 			issues = append(issues, generatedCommandSurfaceValueIssue(
-				path, entry.Path, "hidden command short help", wantHelp, got.shortHelp,
+				path, entry.Path, hiddenShortHelpLabel, wantHelp, got.shortHelp,
 			))
 		}
 		var expectedFailures []renderedCommandFailureDetail

@@ -39,7 +39,7 @@ func writeMarkdownMirror(htmlPath, markdown string) error {
 	if err := os.MkdirAll(filepath.Dir(mirror), 0o755); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
 		return err
 	}
-	if err := os.WriteFile(mirror, []byte(markdown), 0o644); err != nil { //nolint:gosec // published web content: a web server, often another account, serves these bytes
+	if err := writeAtomicFile(mirror, []byte(markdown), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", mirror, err)
 	}
 	return nil
