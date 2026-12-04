@@ -248,7 +248,19 @@ deactivation markers inside the container also keep the block, and so does a
 comment on the folded entry, because the parser would give a comment on the
 inline line to the container. A list the printer groups into one multi-entry
 block (a keyed list of at most two leaves, `interface { ppp0 }`) keeps its
-container's block too, because the group does not print as one line.
+container's block too, because the group does not print as one line. A
+static route through an interface therefore prints in full:
+
+```
+next {
+	interface {
+		ppp0
+	}
+}
+```
+
+This is a recorded decision, open to review (Design decisions, below):
+folding a one-row group would change every one-row group the printer writes.
 <!-- source: internal/component/config/serialize.go -- CanInlineContainer, canInlineListEntry, printedChildrenLocked, writeInlineContainerChild, writeInlineLeaf, writeInlineListEntryKey -->
 <!-- source: internal/component/cli/diff_tree.go -- diffContainerInline, diffListEntry, diffRemovedBeneath -->
 
@@ -2420,6 +2432,7 @@ Ze defines custom extensions in `ze-extensions.yang` that control config parsing
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | The hierarchical printer drops the braces at the edge of the tree, where a block holds one statement with nothing beneath it: a list entry with a key and nothing inside it prints as `hop 192.0.2.1`, and a non-presence container whose only statement is such an entry prints on its line, `next hop 192.0.2.1`. In Thomas's words (voice-transcribed): "we should always remove the {} if there is only one choice .. so next { hop -> next hop", then "at the edge". | An empty `{ }` block printed for a key-only list entry, or braces printed around a container's lone key-only entry. A fold of more than one level, or of a block that holds two statements or anything beneath its statement. A printed form that parses back to another tree | docs/architecture/config/syntax.md | 2026-12-04 |
+| A list the printer groups into one multi-entry block keeps its braces under the edge rule: a static route through an interface prints `next { interface { ppp0 } }`, never `next interface ppp0`. Folding a one-row group would change how every one-row group in the configuration prints, not only this one, so the grouped form stays until Thomas reviews it. In Thomas's words (voice-transcribed): "Document the rule and we can always review it later". | Folding a grouped multi-entry list, or the container around it, onto one line without a new decision | docs/architecture/config/syntax.md | 2026-12-04 |
 
 ---
 
