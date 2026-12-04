@@ -52,7 +52,7 @@ func buildSourceTerm(entity netip.Prefix, cfg *Config) firewall.Term {
 	tb.Str("anomaly-").Str(termNameSanitizer.Replace(entity.String()))
 	return firewall.Term{
 		Name:    tb.String(),
-		Matches: []firewall.Match{firewall.MatchSourceAddress{Prefix: entity}},
+		Matches: []firewall.Match{firewall.MatchSourceAddress{Prefixes: []netip.Prefix{entity}}},
 		Actions: buildActions(cfg),
 	}
 }

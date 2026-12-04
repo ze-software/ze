@@ -399,6 +399,7 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 		if err != nil {
 			return p.valueLineRefusal(lineNum, name, tokens, err)
 		}
+		items = normalizeLeafListMembers(bracket, items)
 		// Members plus the scalar mirror, as walkAndSet stores them. A later
 		// line for the same leaf replaces an earlier one: a committed file
 		// carries a leaf's earlier value as its own line, before the current.
@@ -438,6 +439,7 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 				return err
 			}
 		}
+		items = normalizeLeafListMembers(valueOrArray, items)
 		whole := p.replaceMembersLine
 		switch {
 		case whole:

@@ -22,7 +22,7 @@ import (
 // PREVENTS: silent widening of a source-scoped NAT rule to every inside source
 // on VPP NAT44.
 func TestVerifyNATSourceMatchRefused(t *testing.T) {
-	srcMatch := firewall.MatchSourceAddress{Prefix: netip.MustParsePrefix("10.0.0.0/24")}
+	srcMatch := firewall.MatchSourceAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")}}
 
 	refusedCases := []struct {
 		name   string

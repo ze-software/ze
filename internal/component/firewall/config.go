@@ -20,7 +20,6 @@ import (
 	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/dscp"
-	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -233,16 +232,20 @@ func parseTerm(name string, m map[string]any) (Term, error) {
 func parseFromBlock(m map[string]any) ([]Match, error) {
 	var matches []Match
 
-	if v, ok := m["source-address"].(string); ok {
-		match, err := parseAddressMatch(v, true)
+	// The address leaves are leaf-lists, which arrive as a bare string at one
+	// member and as a slice at several (configvalue.LeafList). Presence is
+	// read apart from the members, so a present leaf whose members read as
+	// none is refused by ParseAddressList rather than dropped.
+	if v, ok := m["source-address"]; ok {
+		match, err := parseAddressMatch(configvalue.LeafList(v), true)
 		if err != nil {
 			return nil, fmt.Errorf("source address: %w", err)
 		}
 		matches = append(matches, match)
 	}
 
-	if v, ok := m["destination-address"].(string); ok {
-		match, err := parseAddressMatch(v, false)
+	if v, ok := m["destination-address"]; ok {
+		match, err := parseAddressMatch(configvalue.LeafList(v), false)
 		if err != nil {
 			return nil, fmt.Errorf("destination address: %w", err)
 		}
@@ -765,48 +768,32 @@ func v6TwinName(setName string) (string, bool) {
 	return "", false
 }
 
-func parseAddressMatch(v string, isSource bool) (Match, error) {
-	if strings.HasPrefix(v, "@") {
-		setName := v[1:]
+// parseAddressMatch turns the members of a source-address or
+// destination-address leaf-list into its match. A lone "@setname" member
+// becomes a MatchInSet against an address set; any other members, a "@"
+// beside other members included, go to ParseAddressList, which refuses the
+// set reference there with its fix.
+func parseAddressMatch(members []string, isSource bool) (Match, error) {
+	if len(members) == 1 && strings.HasPrefix(members[0], "@") {
+		setName := members[0][1:]
 		field := SetFieldSourceAddr
 		if !isSource {
 			field = SetFieldDestAddr
 		}
 		return MatchInSet{SetName: setName, MatchField: field}, nil
 	}
-	var prefix netip.Prefix
-	if strings.Contains(v, "/") {
-		parsed, err := netip.ParsePrefix(v)
-		if err != nil {
-			return nil, fmt.Errorf("invalid prefix %q: %w", v, err)
-		}
-		network := parsed.Masked()
-		if parsed != network {
-			leaf := "destination-address"
-			if isSource {
-				leaf = "source-address"
-			}
-			return nil, opererr.New(
-				fmt.Sprintf("%s %q has host bits set", leaf, v),
-				fmt.Sprintf("This prefix matches network %s; write its network address explicitly.", network),
-				fmt.Sprintf("%s %s", leaf, network),
-			)
-		}
-		prefix = parsed
-	} else {
-		addr, err := netip.ParseAddr(v)
-		if err != nil {
-			return nil, fmt.Errorf("invalid prefix %q: %w", v, err)
-		}
-		if addr.Zone() != "" {
-			return nil, fmt.Errorf("invalid prefix %q: zone identifier not allowed", v)
-		}
-		prefix = netip.PrefixFrom(addr, addr.BitLen())
+	leaf := "destination-address"
+	if isSource {
+		leaf = "source-address"
+	}
+	prefixes, err := ParseAddressList(leaf, members)
+	if err != nil {
+		return nil, err
 	}
 	if isSource {
-		return MatchSourceAddress{Prefix: prefix}, nil
+		return MatchSourceAddress{Prefixes: prefixes}, nil
 	}
-	return MatchDestinationAddress{Prefix: prefix}, nil
+	return MatchDestinationAddress{Prefixes: prefixes}, nil
 }
 
 // parsePortMatch mirrors parseAddressMatch for the port leaves: a bare

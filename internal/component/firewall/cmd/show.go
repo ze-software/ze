@@ -106,9 +106,9 @@ func formatMatch(m firewall.Match) string {
 	var tb textbuf.Buffer
 	switch v := m.(type) {
 	case firewall.MatchSourceAddress:
-		return tb.Str("source address ").Prefix(v.Prefix).String()
+		return tb.Str("source address ").Str(firewall.DisplayPrefixList(v.Prefixes)).String()
 	case firewall.MatchDestinationAddress:
-		return tb.Str("destination address ").Prefix(v.Prefix).String()
+		return tb.Str("destination address ").Str(firewall.DisplayPrefixList(v.Prefixes)).String()
 	case firewall.MatchDestinationLocal:
 		return "destination local"
 	case firewall.MatchSourcePort:
@@ -364,7 +364,7 @@ func formatPort(keyword string, ranges []firewall.PortRange) string {
 			parts = append(parts, tb.Reset().Int(int64(r.Lo)).Byte('-').Int(int64(r.Hi)).String())
 		}
 	}
-	return tb.Reset().Str(keyword).Byte(' ').Join(parts, ",").String()
+	return tb.Reset().Str(keyword).Byte(' ').Join(parts, firewall.DisplayListSeparator).String()
 }
 
 func formatConnState(s firewall.ConnState) string {

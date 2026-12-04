@@ -141,7 +141,7 @@ func TestGTSMPublishesTheICMPFilterTableForAPeer(t *testing.T) {
 			case firewall.MatchICMPErrorQuotedDestination:
 				quotedDestination = v.Addr == peer.Addr
 			case firewall.MatchSourceAddress:
-				t.Errorf("term %q reads the outer source %v; the error's sender is not the session", term.Name, v.Prefix)
+				t.Errorf("term %q reads the outer source %v; the error's sender is not the session", term.Name, v.Prefixes)
 			}
 		}
 		if !icmpType {
@@ -370,7 +370,7 @@ func assertListenDrop(t *testing.T, term firewall.Term, source netip.Prefix, por
 	t.Helper()
 	want := []firewall.Match{
 		firewall.MatchProtocol{Protocol: "tcp"},
-		firewall.MatchSourceAddress{Prefix: source},
+		firewall.MatchSourceAddress{Prefixes: []netip.Prefix{source}},
 		firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: port, Hi: port}}},
 		floor,
 	}

@@ -58,10 +58,10 @@ func TestFormatMatchTypes(t *testing.T) {
 		m    firewall.Match
 		want string
 	}{
-		{"source addr", firewall.MatchSourceAddress{Prefix: netip.MustParsePrefix("10.0.0.0/8")}, "source address 10.0.0.0/8"},
+		{"source addr", firewall.MatchSourceAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}}, "source address 10.0.0.0/8"},
 		{"dest port", firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 443, Hi: 443}}}, "destination port 443"},
 		{"port range", firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 80, Hi: 90}}}, "destination port 80-90"},
-		{"port list", firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 5060, Hi: 5061}, {Lo: 16384, Hi: 32767}}}, "destination port 5060-5061,16384-32767"},
+		{"port list", firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 5060, Hi: 5061}, {Lo: 16384, Hi: 32767}}}, "destination port 5060-5061, 16384-32767"},
 		{"protocol", firewall.MatchProtocol{Protocol: "tcp"}, "protocol tcp"},
 		{"connstate", firewall.MatchConnState{States: firewall.ConnStateEstablished | firewall.ConnStateRelated}, "connection state established,related"},
 		{"mark", firewall.MatchMark{Value: 0x10, Mask: 0xFF}, "mark 0x10/0xff"},

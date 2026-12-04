@@ -68,9 +68,18 @@ func translateTerm(term *firewall.Term) ([]acl_types.ACLRule, error) {
 func applyMatch(rule *acl_types.ACLRule, m firewall.Match, isStateful, isICMP, hasICMPType *bool) error {
 	switch v := m.(type) {
 	case firewall.MatchSourceAddress:
-		rule.SrcPrefix = prefixToVPP(v.Prefix)
+		// verifyOnePrefix refused any other count at commit; a model that
+		// reaches here with one is a Ze defect, refused rather than
+		// narrowed to its first prefix.
+		if len(v.Prefixes) != 1 {
+			return fmt.Errorf("source-address with %d prefixes reached the VPP translation; verify admits exactly one", len(v.Prefixes))
+		}
+		rule.SrcPrefix = prefixToVPP(v.Prefixes[0])
 	case firewall.MatchDestinationAddress:
-		rule.DstPrefix = prefixToVPP(v.Prefix)
+		if len(v.Prefixes) != 1 {
+			return fmt.Errorf("destination-address with %d prefixes reached the VPP translation; verify admits exactly one", len(v.Prefixes))
+		}
+		rule.DstPrefix = prefixToVPP(v.Prefixes[0])
 	case firewall.MatchProtocol:
 		// ip_types.IPProto IS the IANA protocol number: VPP names the constants
 		// after the registry and gives each one the registry's value (TCP=6,

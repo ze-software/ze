@@ -31,6 +31,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -49,6 +50,7 @@ var (
 	errKernelTableFamilyIsUnspecified               = errors.New("kernel table family is unspecified")
 	errEmptyPortRanges                              = errors.New("empty port ranges")
 	errMultiRangePortMatchRequiresA                 = errors.New("multi-range port match requires a table context")
+	errMultiPrefixAddressMatchRequiresA             = errors.New("multi-prefix address match requires a table context")
 	errInterfaceNameMustNotBeEmpty                  = errors.New("interface name must not be empty")
 	errLimitRateDimensionUnsetParseratespecBypassed = errors.New("limit-rate dimension unset (parseRateSpec bypassed?)")
 	errTcpMssSetValueMustBe                         = errors.New("tcp-mss-set: value must be 1-65535, got 0")
@@ -374,6 +376,15 @@ func lowerAddressIntervalElements(st firewall.SetType, elems []firewall.SetEleme
 			raw:     e.Value,
 		})
 	}
+	return emitAddressIntervals(intervals), nil
+}
+
+// emitAddressIntervals sorts intervals, coalesces the overlapping ones into
+// their union, and emits each as a start element plus a half-open IntervalEnd
+// element. It serves the named sets (lowerAddressIntervalElements) and the
+// anonymous set of a literal address list (lowerAddrListMatch) alike, so both
+// keep the top-of-address-space rule below. intervals MUST NOT be empty.
+func emitAddressIntervals(intervals []loweredInterval) []nftables.SetElement {
 	slices.SortFunc(intervals, func(a, b loweredInterval) int {
 		if cmp := a.first.Compare(b.first); cmp != 0 {
 			return cmp
@@ -409,7 +420,7 @@ func lowerAddressIntervalElements(st firewall.SetType, elems []firewall.SetEleme
 			IntervalEnd: true,
 		})
 	}
-	return out, nil
+	return out
 }
 
 func mergeIntervalTimeout(a, b uint32) uint32 {
@@ -703,9 +714,9 @@ func lowerTermForNFProto(ctx *lowerCtx, term *firewall.Term, nfproto byte) (lowe
 func lowerMatch(ctx *lowerCtx, m firewall.Match) ([]expr.Any, error) {
 	switch v := m.(type) {
 	case firewall.MatchSourceAddress:
-		return lowerAddrMatch(ctx.tableFamily(), v.Prefix, true)
+		return lowerAddrListMatch(ctx, v.Prefixes, true)
 	case firewall.MatchDestinationAddress:
-		return lowerAddrMatch(ctx.tableFamily(), v.Prefix, false)
+		return lowerAddrListMatch(ctx, v.Prefixes, false)
 	case firewall.MatchDestinationLocal:
 		return lowerDestinationLocalMatch(), nil
 	case firewall.MatchSourcePort:
@@ -1016,6 +1027,73 @@ func lowerAddrMatch(family nftables.TableFamily, prefix netip.Prefix, isSource b
 	), nil
 }
 
+// lowerAddrListMatch translates the prefixes of a literal address match into
+// nftables expressions:
+//   - one prefix: lowerAddrMatch, a masked compare
+//   - several: an anonymous interval set of ipv4_addr or ipv6_addr registered
+//     on ctx.conn, matched via Lookup against the loaded header address
+//
+// Either form carries the nfproto guard an inet table owes (nfprotoGuard). An
+// empty or mixed-family list is refused rather than lowered: no compare
+// would match every packet, and one set holds one address type. A ctx is
+// required only for several prefixes; without one the lowering refuses
+// rather than keep the first prefix.
+func lowerAddrListMatch(ctx *lowerCtx, prefixes []netip.Prefix, isSource bool) ([]expr.Any, error) {
+	setType, err := firewall.PrefixListSetType(prefixes)
+	if err != nil {
+		return nil, err
+	}
+	if len(prefixes) == 1 {
+		return lowerAddrMatch(ctx.tableFamily(), prefixes[0], isSource)
+	}
+	keyType, err := lowerSetType(setType)
+	if err != nil {
+		return nil, err
+	}
+	if ctx == nil || ctx.conn == nil || ctx.table == nil {
+		return nil, errMultiPrefixAddressMatchRequiresA
+	}
+	set := &nftables.Set{
+		Table:     ctx.table,
+		Anonymous: true,
+		Constant:  true,
+		Interval:  true,
+		KeyType:   keyType,
+	}
+	if err := ctx.conn.AddSet(set, addrListSetElements(prefixes)); err != nil {
+		return nil, fmt.Errorf("add anonymous address set: %w", err)
+	}
+	field := firewall.SetFieldDestAddr
+	if isSource {
+		field = firewall.SetFieldSourceAddr
+	}
+	layout, err := matchInSetPayloadLayout(firewall.MatchInSet{SetName: set.Name, MatchField: field}, set)
+	if err != nil {
+		return nil, err
+	}
+	return append(nfprotoGuard(ctx.tableFamily(), layout.nfproto),
+		&expr.Payload{DestRegister: 1, Base: layout.base, Offset: layout.offset, Len: layout.length},
+		&expr.Lookup{SourceRegister: 1, SetID: set.ID, SetName: set.Name},
+	), nil
+}
+
+// addrListSetElements returns the interval elements of an anonymous set that
+// holds prefixes, which MUST be non-empty and of one family. Each prefix is
+// the closed range from its network address to its last address; the shared
+// emitter merges overlaps and closes each range half-open.
+func addrListSetElements(prefixes []netip.Prefix) []nftables.SetElement {
+	intervals := make([]loweredInterval, 0, len(prefixes))
+	for _, p := range prefixes {
+		network := p.Masked()
+		intervals = append(intervals, loweredInterval{
+			first: network.Addr(),
+			last:  lastPrefixAddr(network),
+			raw:   network.String(),
+		})
+	}
+	return emitAddressIntervals(intervals)
+}
+
 // lowerPortMatch translates a []PortRange into nftables expressions:
 //   - single-port range (Lo==Hi): Payload + Cmp(Eq)
 //   - single contiguous range (Lo<Hi): Payload + Cmp(Gte) + Cmp(Lte)
@@ -1048,7 +1126,13 @@ func lowerPortMatch(ctx *lowerCtx, ranges []firewall.PortRange, offset uint32) (
 		}, nil
 	}
 
-	if ctx == nil || ctx.conn == nil || ctx.table == nil {
+	if ctx == nil {
+		return nil, errMultiRangePortMatchRequiresA
+	}
+	if ctx.conn == nil {
+		return nil, errMultiRangePortMatchRequiresA
+	}
+	if ctx.table == nil {
 		return nil, errMultiRangePortMatchRequiresA
 	}
 	set := &nftables.Set{
@@ -1058,27 +1142,37 @@ func lowerPortMatch(ctx *lowerCtx, ranges []firewall.PortRange, offset uint32) (
 		Interval:  true,
 		KeyType:   nftables.TypeInetService,
 	}
-	elements := make([]nftables.SetElement, 0, len(ranges)*2)
-	for _, r := range ranges {
-		loBytes := make([]byte, 2)
-		binary.BigEndian.PutUint16(loBytes, r.Lo)
-		// Interval closing element is Hi+1 with IntervalEnd=true so the kernel
-		// stores the half-open range [Lo, Hi+1). Using Hi+1 avoids the off-by-
-		// one that plain Hi produces with Interval sets.
-		endBytes := make([]byte, 2)
-		binary.BigEndian.PutUint16(endBytes, r.Hi+1)
-		elements = append(elements,
-			nftables.SetElement{Key: loBytes},
-			nftables.SetElement{Key: endBytes, IntervalEnd: true},
-		)
-	}
-	if err := ctx.conn.AddSet(set, elements); err != nil {
+	if err := ctx.conn.AddSet(set, portRangeSetElements(ranges)); err != nil {
 		return nil, fmt.Errorf("add anonymous port set: %w", err)
 	}
 	return []expr.Any{
 		&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseTransportHeader, Offset: offset, Len: 2},
 		&expr.Lookup{SourceRegister: 1, SetID: set.ID, SetName: set.Name},
 	}, nil
+}
+
+// portRangeSetElements returns the interval elements of an anonymous set that
+// holds ranges, which MUST be disjoint, as ParsePortSpec returns them. Each
+// range opens at Lo and closes with an IntervalEnd element at Hi+1, so the
+// kernel stores the half-open range [Lo, Hi+1); a closing element at Hi would
+// leave port Hi unmatched. A range ending at port 65535 has no port after it,
+// and Hi+1 would wrap to 0, so it gets no closing element: in nftables an
+// unclosed start runs to the top of the key space, the rule
+// emitAddressIntervals keeps for the top of the address space.
+func portRangeSetElements(ranges []firewall.PortRange) []nftables.SetElement {
+	elements := make([]nftables.SetElement, 0, len(ranges)*2)
+	for _, r := range ranges {
+		loBytes := make([]byte, 2)
+		binary.BigEndian.PutUint16(loBytes, r.Lo)
+		elements = append(elements, nftables.SetElement{Key: loBytes})
+		if r.Hi == math.MaxUint16 {
+			continue
+		}
+		endBytes := make([]byte, 2)
+		binary.BigEndian.PutUint16(endBytes, r.Hi+1)
+		elements = append(elements, nftables.SetElement{Key: endBytes, IntervalEnd: true})
+	}
+	return elements
 }
 
 func lowerProtoMatch(proto string) ([]expr.Any, error) {

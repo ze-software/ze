@@ -6,6 +6,7 @@ package firewall
 
 import (
 	"fmt"
+	"net/netip"
 	"strings"
 )
 
@@ -148,6 +149,14 @@ func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]S
 			setType = v.ProvidedType
 		}
 		if err := validateSetFieldMatch(tbl, ch, term, v, setType); err != nil {
+			return err
+		}
+	case MatchSourceAddress:
+		if err := validateAddressList(tbl, ch, term, "source-address", v.Prefixes); err != nil {
+			return err
+		}
+	case MatchDestinationAddress:
+		if err := validateAddressList(tbl, ch, term, "destination-address", v.Prefixes); err != nil {
 			return err
 		}
 	case MatchDestinationLocal:
@@ -452,6 +461,29 @@ func validateSetFamilyCompat(tbl *Table, ch *Chain, term *Term, m MatchInSet, se
 	default:
 		panic("BUG: unknown validated firewall table family")
 	}
+}
+
+// validateAddressList refuses a literal address match no lowering programs
+// exactly. The config parser refuses these already (ParseAddressList), so
+// this guards the matches a producer builds directly: an empty list would
+// lower to no compare and match every packet, a list mixing IPv4 and IPv6
+// has no one header layout, and a prefix of the other family in an ip or ip6
+// table reads the bytes of a header the table never sees, since no nfproto
+// guard is emitted there (nfprotoGuard, internal/plugins/firewall/nft).
+func validateAddressList(tbl *Table, ch *Chain, term *Term, leaf string, prefixes []netip.Prefix) error {
+	setType, err := PrefixListSetType(prefixes)
+	if err != nil {
+		return fmt.Errorf("table %q chain %q term %q: %s: %w", tbl.Name, ch.Name, term.Name, leaf, err)
+	}
+	if tbl.Family == FamilyIP && setType == SetTypeIPv6 {
+		return fmt.Errorf("table %q chain %q term %q: %s %s is IPv6, and family ip carries IPv4 packets only; move the term to a table of family ip6 or inet",
+			tbl.Name, ch.Name, term.Name, leaf, DisplayPrefixList(prefixes))
+	}
+	if tbl.Family == FamilyIP6 && setType == SetTypeIPv4 {
+		return fmt.Errorf("table %q chain %q term %q: %s %s is IPv4, and family ip6 carries IPv6 packets only; move the term to a table of family ip or inet",
+			tbl.Name, ch.Name, term.Name, leaf, DisplayPrefixList(prefixes))
+	}
+	return nil
 }
 
 // validateInterfaceName rejects the two ways an interface-name match can

@@ -314,9 +314,9 @@ func matchSummary(matches []firewall.Match) string {
 		case firewall.MatchProtocol:
 			parts = append(parts, v.Protocol)
 		case firewall.MatchSourceAddress:
-			parts = append(parts, "saddr "+v.Prefix.String())
+			parts = append(parts, "saddr "+firewall.DisplayPrefixList(v.Prefixes))
 		case firewall.MatchDestinationAddress:
-			parts = append(parts, "daddr "+v.Prefix.String())
+			parts = append(parts, "daddr "+firewall.DisplayPrefixList(v.Prefixes))
 		case firewall.MatchDestinationLocal:
 			parts = append(parts, "fib daddr type local")
 		case firewall.MatchSourcePort:
@@ -365,7 +365,8 @@ func matchSummary(matches []firewall.Match) string {
 	return textbuf.Join(parts, " ")
 }
 
-// formatPortRanges formats port ranges as a comma-separated string.
+// formatPortRanges formats port ranges joined by firewall.DisplayListSeparator,
+// the display form; the page is never parsed back as config.
 func formatPortRanges(ranges []firewall.PortRange) string {
 	parts := make([]string, 0, len(ranges))
 	for _, r := range ranges {
@@ -376,7 +377,7 @@ func formatPortRanges(ranges []firewall.PortRange) string {
 			parts = append(parts, bRange.Reset().Int(int64(r.Lo)).Byte('-').Int(int64(r.Hi)).String())
 		}
 	}
-	return textbuf.Join(parts, ",")
+	return textbuf.Join(parts, firewall.DisplayListSeparator)
 }
 
 // connStateStr converts a ConnState bitmask to a human-readable string.

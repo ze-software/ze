@@ -25,7 +25,7 @@ func TestBuildTermFromVector(t *testing.T) {
 	}
 	if !slices.ContainsFunc(term.Matches, func(m firewall.Match) bool {
 		if da, ok := m.(firewall.MatchDestinationAddress); ok {
-			return da.Prefix == netip.MustParsePrefix("10.0.0.1/32")
+			return len(da.Prefixes) == 1 && da.Prefixes[0] == netip.MustParsePrefix("10.0.0.1/32")
 		}
 		return false
 	}) {
@@ -152,7 +152,7 @@ func TestBuildDropTermPutsTheProtocolFirst(t *testing.T) {
 			vector: ddosevent.VectorTuple{DstPrefix: victim, Proto: 17, DstPort: 53, SrcPort: 123},
 			want: []firewall.Match{
 				firewall.MatchProtocol{Protocol: "udp"},
-				firewall.MatchDestinationAddress{Prefix: victim},
+				firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{victim}},
 				firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 53, Hi: 53}}},
 				firewall.MatchSourcePort{Ranges: []firewall.PortRange{{Lo: 123, Hi: 123}}},
 			},
@@ -162,7 +162,7 @@ func TestBuildDropTermPutsTheProtocolFirst(t *testing.T) {
 			vector: ddosevent.VectorTuple{DstPrefix: victim, Proto: 6, TCPFlags: 0x02},
 			want: []firewall.Match{
 				firewall.MatchProtocol{Protocol: "tcp"},
-				firewall.MatchDestinationAddress{Prefix: victim},
+				firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{victim}},
 				firewall.MatchTCPFlags{Flags: firewall.TCPFlags(0x02), Mask: firewall.TCPFlags(0x02)},
 			},
 		},
@@ -170,7 +170,7 @@ func TestBuildDropTermPutsTheProtocolFirst(t *testing.T) {
 			name:   "unnamed protocol",
 			vector: ddosevent.VectorTuple{DstPrefix: victim, Proto: 253, DstPort: 53},
 			want: []firewall.Match{
-				firewall.MatchDestinationAddress{Prefix: victim},
+				firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{victim}},
 				firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 53, Hi: 53}}},
 			},
 		},

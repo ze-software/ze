@@ -38,8 +38,8 @@ func TestRFC8956ZeroLengthZeroOffsetMatchesEveryAddress(t *testing.T) {
 		wire []byte
 		want firewall.Match
 	}{
-		{"destination", []byte{0x03, 0x01, 0x00, 0x00}, firewall.MatchDestinationAddress{Prefix: everyAddress}},
-		{"source", []byte{0x03, 0x02, 0x00, 0x00}, firewall.MatchSourceAddress{Prefix: everyAddress}},
+		{"destination", []byte{0x03, 0x01, 0x00, 0x00}, firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{everyAddress}}},
+		{"source", []byte{0x03, 0x02, 0x00, 0x00}, firewall.MatchSourceAddress{Prefixes: []netip.Prefix{everyAddress}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fs, err := flowspec.ParseFlowSpec(family.Family{AFI: family.AFIIPv6, SAFI: family.SAFIFlowSpec}, tc.wire)

@@ -495,6 +495,7 @@ func (p *Parser) storeBracketLeafList(tree *Tree, name string, node *BracketLeaf
 	if err := validateMembers(node.memberLeaf(), []string{name}, items); err != nil {
 		return p.valueRefusal(tok, err, fileFix(name+" [ ", " ];"), nil, "invalid value for %s: %v", name, err)
 	}
+	items = normalizeLeafListMembers(node, items)
 
 	if node.Ordered {
 		tree.AppendSequence(name, items)
@@ -580,6 +581,10 @@ func (p *Parser) storeValueOrArray(tree *Tree, name string, node *ValueOrArrayNo
 	if err := validateMembers(node.memberLeaf(), []string{name}, clean); err != nil {
 		return p.valueRefusal(tok, err, fileFix(name+" ", ";"), nil, "invalid value for %s: %v", name, err)
 	}
+	// Each member in its stored spelling (a bare host as its prefix), so the
+	// dedup and the deactivations below match the stored members.
+	clean = normalizeLeafListMembers(node, clean)
+	deactivated = normalizeLeafListMembers(node, deactivated)
 
 	// Store clean members; AppendSlice (not SetSlice) so repeated `name value;`
 	// statements accumulate per YANG (RFC 7950 sec 7.7) instead of the last one

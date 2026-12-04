@@ -846,8 +846,8 @@ func TestValidateARPFamilyRefusesIPHeaderMatches(t *testing.T) {
 		match Match
 		leaf  string
 	}{
-		{"source-address", MatchSourceAddress{Prefix: netip.MustParsePrefix("192.0.2.0/24")}, "source-address"},
-		{"destination-address", MatchDestinationAddress{Prefix: netip.MustParsePrefix("192.0.2.1/32")}, "destination-address"},
+		{"source-address", MatchSourceAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}}, "source-address"},
+		{"destination-address", MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")}}, "destination-address"},
 		{"source-port", MatchSourcePort{Ranges: []PortRange{{Lo: 53, Hi: 53}}}, "source-port"},
 		{"destination-port", MatchDestinationPort{Ranges: []PortRange{{Lo: 22, Hi: 22}}}, "destination-port"},
 		{"protocol", MatchProtocol{Protocol: "tcp"}, "protocol"},

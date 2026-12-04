@@ -579,7 +579,7 @@ func TestVerifyRejectsLongClassifyPolicerName(t *testing.T) {
 func TestVerifyRejectsIPv6WithSetMark(t *testing.T) {
 	tables := simpleTable(baseChain(firewall.Term{
 		Name:    "mark-v6",
-		Matches: []firewall.Match{firewall.MatchSourceAddress{Prefix: netip.MustParsePrefix("2001:db8::/32")}},
+		Matches: []firewall.Match{firewall.MatchSourceAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("2001:db8::/32")}}},
 		Actions: []firewall.Action{firewall.SetMark{Value: 0x10}, firewall.Accept{}},
 	}))
 	err := Verify(tables)
@@ -594,7 +594,7 @@ func TestVerifyRejectsIPv6WithSetMark(t *testing.T) {
 func TestVerifyRejectsIPv6DstWithLimit(t *testing.T) {
 	tables := simpleTable(baseChain(firewall.Term{
 		Name:    "limit-v6",
-		Matches: []firewall.Match{firewall.MatchDestinationAddress{Prefix: netip.MustParsePrefix("2001:db8::1/128")}},
+		Matches: []firewall.Match{firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("2001:db8::1/128")}}},
 		Actions: []firewall.Action{firewall.Limit{Rate: 100, Unit: "second"}, firewall.Accept{}},
 	}))
 	err := Verify(tables)

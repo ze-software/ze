@@ -275,8 +275,8 @@ Rule 2.
 
 | Config key | Match | Example |
 |------------|-------|---------|
-| `source-address` | IP prefix | `source-address 10.0.0.0/8;` |
-| `destination-address` | IP prefix | `destination-address 192.168.1.0/24;` |
+| `source-address` | IP prefixes or hosts (a leaf-list) | `source-address 10.0.0.0/8;` or `source-address [ 10.0.0.0/8 192.0.2.1 ];` |
+| `destination-address` | IP prefixes or hosts (a leaf-list) | `destination-address 192.168.1.0/24;` |
 | `source-port` | Port or range | `source-port 1024-65535;` |
 | `destination-port` | Port or range | `destination-port 22;` or `destination-port 80,443;` |
 | `protocol` | L4 protocol name (see below) | `protocol tcp;` |
@@ -340,14 +340,49 @@ lookup of the router's own addresses.
 
 Literal source and destination prefixes must use the network address. For
 example, `source-address 10.10.10.1/30` is refused because it matches the network
-`10.10.10.0/30`. The error identifies the term and gives the corrected statement,
-`source-address 10.10.10.0/30`. The same rule applies to IPv6. To match one host,
+`10.10.10.0/30`. The error identifies the term and gives the fix,
+`delete source-address 10.10.10.1/30, then set source-address 10.10.10.0/30`.
+The same rule applies to IPv6. To match one host,
 you may write `/32` or `/128`, or type the bare host address (`10.44.0.15` or
 `2001:db8::1`); Ze stores and presents a bare host address as `/32` or `/128`.
 Named-set references such as `source-address @trusted-hosts` keep their existing
 behavior.
 <!-- source: internal/component/firewall/config.go -- parseAddressMatch -->
 <!-- source: internal/component/config/setparser.go -- NormalizeLeafNodeValue -->
+
+Both leaves are leaf-lists, so one term can match several prefixes and hosts.
+A packet matches when its address falls in any member:
+
+```
+term trusted {
+    from { source-address [ 82.219.212.0/24 192.168.1.0/24 10.0.0.1/32 ]; }
+    then { accept; }
+}
+```
+
+One member is written without brackets, `source-address 10.0.0.0/8;`, as
+before. In the config editor, `set ... from source-address 10.9.0.0/16` adds
+one member, `delete ... from source-address 10.9.0.0/16` removes one, and
+`insert` places one before or after another. Each member follows the rules
+above, and verify refuses the list, with the editor commands that repair it,
+when it holds more than 128 members, IPv4 and IPv6 members together (the fix
+copies the term and deletes the other family's members from each copy), a
+member with host bits set (the fix deletes it and sets its network), a member
+that repeats or sits inside another member (the fix deletes it), or a `@set`
+reference beside other members (a named set is the only member of its match).
+The kernel backend programs several members as one anonymous interval set. A
+named set remains the better choice for a long list, or for one that several
+terms share.
+<!-- source: internal/component/firewall/address_list.go -- ParseAddressList, maxAddressPrefixes, splitTermFix -->
+<!-- source: internal/component/firewall/config.go -- parseFromBlock, parseAddressMatch -->
+<!-- source: internal/component/config/setparser.go -- NormalizeLeafListMember -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerAddrListMatch, addrListSetElements -->
+
+`show firewall` and the web firewall page display an address or port list
+joined with a comma and a space (`10.0.0.0/8, 192.0.2.1/32`).
+<!-- source: internal/component/firewall/model.go -- DisplayListSeparator, DisplayPrefixList -->
+<!-- source: internal/component/firewall/cmd/show.go -- formatPort -->
+<!-- source: internal/component/web/page_firewall.go -- formatPortRanges -->
 
 Offline validation, startup and configuration verify apply this check before
 the firewall changes. A refused reload keeps the active configuration and rules.
@@ -1155,7 +1190,8 @@ term.
 
 | Feature | `kernel` | `vpp` | Limits on VPP |
 |---------|----------|-------|---------------|
-| `source-address`, `destination-address`, `protocol`, `icmp-type`, `icmpv6-type`, `tcp-flags`, `accept`, `drop` | Yes | Yes | |
+| `source-address`, `destination-address` | Yes | Yes | One prefix per term; a leaf-list of more than one member is refused, so write one term per prefix. |
+| `protocol`, `icmp-type`, `icmpv6-type`, `tcp-flags`, `accept`, `drop` | Yes | Yes | |
 | `source-port`, `destination-port` | Yes | Yes | One port range per term. |
 | `connection-state` | Yes | `established`, `related` | Programmed as `PERMIT_REFLECT`; `new` and `invalid` are refused by `verifyConnState`. |
 | `mark-set` | Yes | Filter chains only | Within classify limits (IPv4 addresses, exact port, no `limit-rate` in the same term); refused in NAT chains. |
@@ -1166,7 +1202,7 @@ term.
 | `reject`, `redirect`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `input-interface`, `output-interface`, `destination-local`, `dscp`, `dscp-set`, `tcp-mss-set` | Yes | Refused | Refused by the VPP verifier. |
 | `control-plane-protection`, `firewall irr interface` bindings | Yes | Refused | Verified ahead of plugin start by the `firewall-producer-tables` tree validator at commit, validate, reload, and start. |
 
-<!-- source: internal/plugins/firewall/vpp/verify.go -- Verify, verifyNATSourceMatches, verifyConnState, verifyClassifyConstraints -->
+<!-- source: internal/plugins/firewall/vpp/verify.go -- Verify, verifyNATSourceMatches, verifyConnState, verifyClassifyConstraints, verifyOnePrefix -->
 <!-- source: internal/component/firewall/producer_verify.go -- verifyProducerTables -->
 
 ## CLI

@@ -274,9 +274,9 @@ func parseAddressMatch(v string, set *firewall.Set, isSource bool) (firewall.Mat
 		return nil, fmt.Errorf("invalid prefix %q: %w", v, err)
 	}
 	if isSource {
-		return firewall.MatchSourceAddress{Prefix: prefix}, nil
+		return firewall.MatchSourceAddress{Prefixes: []netip.Prefix{prefix}}, nil
 	}
-	return firewall.MatchDestinationAddress{Prefix: prefix}, nil
+	return firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{prefix}}, nil
 }
 
 // parsePortMatch builds the match for one port leaf, with the same @name rule

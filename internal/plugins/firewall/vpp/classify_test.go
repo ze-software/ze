@@ -26,7 +26,7 @@ func TestClassifyMaskMatchProtocol(t *testing.T) {
 }
 
 func TestClassifyMaskMatchSrcAddr(t *testing.T) {
-	matches := []firewall.Match{firewall.MatchSourceAddress{Prefix: netip.MustParsePrefix("10.0.0.0/24")}}
+	matches := []firewall.Match{firewall.MatchSourceAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")}}}
 	mask, match, err := classifyMaskMatch(matches)
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestClassifyMaskMatchDstPort(t *testing.T) {
 func TestClassifyMaskMatchCombined(t *testing.T) {
 	matches := []firewall.Match{
 		firewall.MatchProtocol{Protocol: "tcp"},
-		firewall.MatchSourceAddress{Prefix: netip.MustParsePrefix("192.168.1.0/24")},
+		firewall.MatchSourceAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}},
 		firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 443, Hi: 443}}},
 	}
 	mask, match, err := classifyMaskMatch(matches)

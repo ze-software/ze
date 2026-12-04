@@ -23,7 +23,7 @@ func TestBuildSourceTerm(t *testing.T) {
 		t.Fatalf("term matches = %d, want 1", len(term.Matches))
 	}
 	sa, ok := term.Matches[0].(firewall.MatchSourceAddress)
-	if !ok || sa.Prefix != entity {
+	if !ok || len(sa.Prefixes) != 1 || sa.Prefixes[0] != entity {
 		t.Fatalf("match = %#v, want MatchSourceAddress{%v}", term.Matches[0], entity)
 	}
 	hasLimit := false

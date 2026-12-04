@@ -1474,28 +1474,28 @@ func TestLowerTermInetAddrMatchGuardsOnNFProto(t *testing.T) {
 	}{
 		{
 			name:       "ipv4 source",
-			match:      firewall.MatchSourceAddress{Prefix: netip.MustParsePrefix("10.1.0.0/24")},
+			match:      firewall.MatchSourceAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("10.1.0.0/24")}},
 			wantProto:  unix.NFPROTO_IPV4,
 			wantOffset: 12,
 			wantLen:    4,
 		},
 		{
 			name:       "ipv4 destination",
-			match:      firewall.MatchDestinationAddress{Prefix: netip.MustParsePrefix("10.1.0.0/24")},
+			match:      firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("10.1.0.0/24")}},
 			wantProto:  unix.NFPROTO_IPV4,
 			wantOffset: 16,
 			wantLen:    4,
 		},
 		{
 			name:       "ipv6 source",
-			match:      firewall.MatchSourceAddress{Prefix: netip.MustParsePrefix("2001:db8::/32")},
+			match:      firewall.MatchSourceAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("2001:db8::/32")}},
 			wantProto:  unix.NFPROTO_IPV6,
 			wantOffset: 8,
 			wantLen:    16,
 		},
 		{
 			name:       "ipv6 destination",
-			match:      firewall.MatchDestinationAddress{Prefix: netip.MustParsePrefix("2001:db8::/32")},
+			match:      firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("2001:db8::/32")}},
 			wantProto:  unix.NFPROTO_IPV6,
 			wantOffset: 24,
 			wantLen:    16,
@@ -1549,7 +1549,7 @@ func TestLowerTermSingleFamilyTableOmitsNFProtoGuard(t *testing.T) {
 			ctx := &lowerCtx{table: &nftables.Table{Name: "t", Family: tt.family}}
 			term := &firewall.Term{
 				Name:    "t",
-				Matches: []firewall.Match{firewall.MatchSourceAddress{Prefix: netip.MustParsePrefix(tt.prefix)}},
+				Matches: []firewall.Match{firewall.MatchSourceAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix(tt.prefix)}}},
 			}
 			exprs := lowerTermOneRule(t, ctx, term)
 			if len(exprs) != 3 {

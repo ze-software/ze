@@ -90,6 +90,13 @@ func TestPortBlockedFindings(t *testing.T) {
 		{"accepting term by destination the instance address", webContainer, forwardPolicy(policyDrop, termToAddress), nil},
 		{"accepting term by destination the network prefix", webContainer,
 			forwardPolicy(policyDrop, `,"term":[{"name":"to-lan","from":{"destination-address":"10.88.0.0/24"},"then":{"accept":{}}}]`), nil},
+		// destination-address is a leaf-list: several members arrive as a
+		// JSON array, and the member that holds the address is not the first.
+		{"accepting term by a later destination member", webContainer,
+			forwardPolicy(policyDrop, `,"term":[{"name":"to-lan","from":{"destination-address":["192.0.2.0/24","10.88.0.0/24"]},"then":{"accept":{}}}]`), nil},
+		{"destination members none of which holds the address", webContainer,
+			forwardPolicy(policyDrop, `,"term":[{"name":"to-other","from":{"destination-address":["192.0.2.0/24","198.51.100.0/24"]},"then":{"accept":{}}}]`),
+			[]string{webPortNamed}},
 		{"forward chain with policy accept", webContainer, forwardPolicy(chainPolicyAccept, ""), nil},
 		{"no forward base chain", webContainer,
 			`{"table":{"wan":{"family":"inet","chain":{"input":{"type":"filter","hook":"input","priority":"0","policy":"drop"}}}}}`, nil},

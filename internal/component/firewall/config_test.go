@@ -63,8 +63,8 @@ func TestParseFromSourceAddress(t *testing.T) {
 		t.Fatalf("match type = %T, want MatchSourceAddress", term.Matches[0])
 	}
 	want := netip.MustParsePrefix("10.0.0.0/8")
-	if m.Prefix != want {
-		t.Errorf("Prefix = %v, want %v", m.Prefix, want)
+	if len(m.Prefixes) != 1 || m.Prefixes[0] != want {
+		t.Errorf("Prefixes = %v, want [%v]", m.Prefixes, want)
 	}
 }
 

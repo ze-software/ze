@@ -310,8 +310,24 @@ func (e *Editor) isValueOrArrayLeaf(path []string, key string) bool {
 	return ok
 }
 
+// normalizeLeafListMember answers member in the spelling the tree stores for
+// the leaf-list key under path (config.NormalizeLeafListMember), so a set, a
+// delete, an insert or a (de)activation that names a bare host finds its
+// stored /32 or /128 member. A path with no schema keeps the member as typed.
+func (e *Editor) normalizeLeafListMember(path []string, key, member string) string {
+	if e.schema == nil {
+		return member
+	}
+	parentSchema := e.walkSchema(path)
+	if parentSchema == nil {
+		return member
+	}
+	return config.NormalizeLeafListMember(parentSchema.Get(key), member)
+}
+
 // setLeafListMember adds one member to a leaf-list (add-member semantics).
 func (e *Editor) setLeafListMember(path []string, key, member string) error {
+	member = e.normalizeLeafListMember(path, key, member)
 	if e.session != nil {
 		return e.writeThroughSetMember(path, key, member)
 	}
@@ -327,6 +343,7 @@ func (e *Editor) setLeafListMember(path []string, key, member string) error {
 // deleteLeafListValue removes one member from a leaf-list (the inverse of
 // add-member set). Returns an error if the member is not present.
 func (e *Editor) deleteLeafListValue(path []string, leafListName, value string) error {
+	value = e.normalizeLeafListMember(path, leafListName, value)
 	if e.session != nil {
 		if e.deletesActiveMemberOfWholeSet(path, leafListName, value) {
 			return e.rewriteWholeLeaf(path, leafListName, func(t *config.Tree) error {
@@ -961,6 +978,8 @@ func (e *Editor) listEntryDestination(verb string, parentPath []string, listName
 // leaf-list field name. position is first/last/before/after, ref is the
 // reference value for before/after.
 func (e *Editor) InsertLeafListValue(path []string, leafListName, value, position, ref string) error {
+	value = e.normalizeLeafListMember(path, leafListName, value)
+	ref = e.normalizeLeafListMember(path, leafListName, ref)
 	if _, err := e.walkOrCreateIn(e.probeTree(), path); err != nil {
 		return err
 	}
@@ -990,6 +1009,7 @@ func (e *Editor) InsertLeafListValue(path []string, leafListName, value, positio
 
 // DeactivateLeafListValue marks a leaf-list member deactivated (out-of-band).
 func (e *Editor) DeactivateLeafListValue(path []string, leafListName, value string) error {
+	value = e.normalizeLeafListMember(path, leafListName, value)
 	if _, err := e.walkOrCreateIn(e.probeTree(), path); err != nil {
 		return err
 	}
@@ -1014,6 +1034,7 @@ func (e *Editor) DeactivateLeafListValue(path []string, leafListName, value stri
 
 // ActivateLeafListValue clears a leaf-list member's deactivation marker.
 func (e *Editor) ActivateLeafListValue(path []string, leafListName, value string) error {
+	value = e.normalizeLeafListMember(path, leafListName, value)
 	if _, err := e.walkOrCreateIn(e.probeTree(), path); err != nil {
 		return err
 	}

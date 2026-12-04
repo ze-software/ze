@@ -489,7 +489,7 @@ func (g *sourceGuards) tableUsed(table uint32) bool {
 // digits, '-', '_' and '.', so the terms are numbered rather than named after the
 // address.
 func sourceGuardTerms(index int, addr netip.Addr, device string) []firewall.Term {
-	source := firewall.MatchSourceAddress{Prefix: netip.PrefixFrom(addr, 128)}
+	source := firewall.MatchSourceAddress{Prefixes: []netip.Prefix{netip.PrefixFrom(addr, 128)}}
 	n := strconv.Itoa(index)
 	return []firewall.Term{
 		{

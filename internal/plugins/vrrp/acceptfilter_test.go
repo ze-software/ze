@@ -95,8 +95,8 @@ func TestAcceptFilterTableDropsEveryAddressItIsGiven(t *testing.T) {
 			if !ok {
 				continue
 			}
-			if !dst.Prefix.IsSingleIP() {
-				t.Errorf("term %q matches %v, want a host prefix: the rule names one virtual address and no other", term.Name, dst.Prefix)
+			if len(dst.Prefixes) != 1 || !dst.Prefixes[0].IsSingleIP() {
+				t.Errorf("term %q matches %v, want a host prefix: the rule names one virtual address and no other", term.Name, dst.Prefixes)
 			}
 		}
 	}

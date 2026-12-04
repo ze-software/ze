@@ -102,7 +102,7 @@ func TestGTSMRangeSparesAPlainStaticPeerInside(t *testing.T) {
 	terms := tables[0].Chains[0].Terms
 	require.Len(t, terms, 2)
 	assert.Equal(t, []firewall.Match{
-		firewall.MatchSourceAddress{Prefix: host},
+		firewall.MatchSourceAddress{Prefixes: []netip.Prefix{host}},
 		firewall.MatchProtocol{Protocol: "tcp"},
 		firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 179, Hi: 179}}},
 	}, terms[0].Matches, "the claim names the peer and its listen port")
@@ -349,7 +349,7 @@ func hasListenPortDropFrom(terms []firewall.Term, host netip.Prefix, peer gtsm.P
 		for _, match := range term.Matches {
 			switch m := match.(type) {
 			case firewall.MatchSourceAddress:
-				source = m.Prefix == host
+				source = len(m.Prefixes) == 1 && m.Prefixes[0] == host
 			case firewall.MatchProtocol:
 				tcp = m.Protocol == "tcp"
 			case firewall.MatchDestinationPort:

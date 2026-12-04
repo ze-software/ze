@@ -300,11 +300,70 @@ type Action interface {
 
 // --- Match types (25) ---
 
-// MatchSourceAddress matches packets by source IP prefix.
-type MatchSourceAddress struct{ Prefix netip.Prefix }
+// MatchSourceAddress matches a packet whose source address falls inside any
+// of Prefixes, one per member of the source-address leaf-list. Prefixes
+// holds one or more prefixes of one address family: the config parser
+// refuses an empty, mixed-family or overlapping list (ParseAddressList), and
+// ValidateTables refuses an empty or mixed-family list
+// a producer built (PrefixListSetType). One prefix lowers to a masked
+// compare; several lower to an nftables anonymous interval set.
+type MatchSourceAddress struct{ Prefixes []netip.Prefix }
 
-// MatchDestinationAddress matches packets by destination IP prefix.
-type MatchDestinationAddress struct{ Prefix netip.Prefix }
+// MatchDestinationAddress matches a packet whose destination address falls
+// inside any of Prefixes, under the contract MatchSourceAddress states.
+type MatchDestinationAddress struct{ Prefixes []netip.Prefix }
+
+// errEmptyPrefixList refuses an address match that carries no prefix. Its
+// lowering would emit no compare at all and so match every packet.
+var errEmptyPrefixList = errors.New("address match carries no prefix")
+
+// PrefixListSetType answers the one address family of an address match's
+// prefixes, as the set type an nftables anonymous set of them takes. It
+// refuses an empty list and a list mixing IPv4 and IPv6: one address match
+// reads one header layout, so no rule can carry both.
+func PrefixListSetType(prefixes []netip.Prefix) (SetType, error) {
+	if len(prefixes) == 0 {
+		return 0, errEmptyPrefixList
+	}
+	is4 := prefixes[0].Addr().Is4()
+	for _, p := range prefixes[1:] {
+		if p.Addr().Is4() != is4 {
+			return 0, fmt.Errorf("address match %s mixes IPv4 and IPv6 prefixes", DisplayPrefixList(prefixes))
+		}
+	}
+	if is4 {
+		return SetTypeIPv4, nil
+	}
+	return SetTypeIPv6, nil
+}
+
+// DisplayListSeparator joins the members of an address or port list on a
+// display-only surface: `show firewall`, the web firewall page, the trace
+// text and error messages. Config output keeps its own spelling: a bare comma
+// for a port list, and a bracket leaf-list for an address list, because the
+// config tokenizer splits on whitespace and "10.0.0.0/8, 192.0.2.1" would not
+// load back.
+const DisplayListSeparator = ", "
+
+// DisplayPrefixList renders prefixes joined by DisplayListSeparator, for a
+// display-only surface whose output is never parsed back as config.
+func DisplayPrefixList(prefixes []netip.Prefix) string {
+	var tb textbuf.Buffer
+	for i, p := range prefixes {
+		if i > 0 {
+			tb.Str(DisplayListSeparator)
+		}
+		tb.Prefix(p)
+	}
+	return tb.String()
+}
+
+// PrefixesContain reports whether addr falls inside any of prefixes.
+func PrefixesContain(prefixes []netip.Prefix, addr netip.Addr) bool {
+	return slices.ContainsFunc(prefixes, func(p netip.Prefix) bool {
+		return p.Contains(addr)
+	})
+}
 
 // MatchDestinationLocal matches a packet whose destination address is one this
 // router holds, as the kernel's local routing table answers when the packet is

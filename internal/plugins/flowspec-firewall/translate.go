@@ -176,14 +176,14 @@ func componentToMatch(comp flowspec.FlowComponent, fam family.Family) ([]firewal
 		if !pfx.IsValid() {
 			return nil, fmt.Errorf("flowspec: invalid destination prefix")
 		}
-		return []firewall.Match{firewall.MatchDestinationAddress{Prefix: pfx}}, nil
+		return []firewall.Match{firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{pfx}}}, nil
 
 	case flowspec.FlowSourcePrefix:
 		pfx := extractPrefix(comp, fam)
 		if !pfx.IsValid() {
 			return nil, fmt.Errorf("flowspec: invalid source prefix")
 		}
-		return []firewall.Match{firewall.MatchSourceAddress{Prefix: pfx}}, nil
+		return []firewall.Match{firewall.MatchSourceAddress{Prefixes: []netip.Prefix{pfx}}}, nil
 
 	case flowspec.FlowIPProtocol:
 		return protocolMatches(extractNumericValues(comp))

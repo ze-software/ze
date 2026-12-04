@@ -168,8 +168,8 @@ func TestEvaluatePacketCIDRIPv6PortsWildcardAndConnState(t *testing.T) {
 						{
 							Name: "allow-v4-range",
 							Matches: []Match{
-								MatchSourceAddress{Prefix: mustPrefix(t, "10.20.0.0/16")},
-								MatchDestinationAddress{Prefix: mustPrefix(t, "192.0.2.0/24")},
+								MatchSourceAddress{Prefixes: []netip.Prefix{mustPrefix(t, "10.20.0.0/16")}},
+								MatchDestinationAddress{Prefixes: []netip.Prefix{mustPrefix(t, "192.0.2.0/24")}},
 								MatchProtocol{Protocol: "tcp"},
 								MatchSourcePort{Ranges: []PortRange{{Lo: 1024, Hi: 65535}}},
 								MatchDestinationPort{Ranges: []PortRange{{Lo: 80, Hi: 80}, {Lo: 443, Hi: 445}}},
@@ -182,8 +182,8 @@ func TestEvaluatePacketCIDRIPv6PortsWildcardAndConnState(t *testing.T) {
 						{
 							Name: "allow-v6",
 							Matches: []Match{
-								MatchSourceAddress{Prefix: mustPrefix(t, "2001:db8:1::/48")},
-								MatchDestinationAddress{Prefix: mustPrefix(t, "2001:db8:2::/48")},
+								MatchSourceAddress{Prefixes: []netip.Prefix{mustPrefix(t, "2001:db8:1::/48")}},
+								MatchDestinationAddress{Prefixes: []netip.Prefix{mustPrefix(t, "2001:db8:2::/48")}},
 								MatchProtocol{Protocol: "udp"},
 								MatchDestinationPort{Ranges: []PortRange{{Lo: 53, Hi: 53}}},
 							},
@@ -791,7 +791,7 @@ func TestHandleShowFirewallTrace(t *testing.T) {
 							Name: "allow-edge-ports",
 							Matches: []Match{
 								MatchProtocol{Protocol: "tcp"},
-								MatchSourceAddress{Prefix: mustPrefix(t, "10.0.0.0/8")},
+								MatchSourceAddress{Prefixes: []netip.Prefix{mustPrefix(t, "10.0.0.0/8")}},
 								MatchSourcePort{Ranges: []PortRange{{Lo: 1, Hi: 1}}},
 								MatchDestinationPort{Ranges: []PortRange{{Lo: 65535, Hi: 65535}}},
 								MatchConnState{States: ConnStateNew},

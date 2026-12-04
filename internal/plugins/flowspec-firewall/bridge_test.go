@@ -26,7 +26,7 @@ func TestSelectedRulePreservesMatchesInBothPacketHooks(t *testing.T) {
 		hooks = append(hooks, chain.Hook)
 		require.Len(t, chain.Terms, 1)
 		assert.ElementsMatch(t, []firewall.Match{
-			firewall.MatchDestinationAddress{Prefix: netip.MustParsePrefix("10.1.0.0/24")},
+			firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("10.1.0.0/24")}},
 			firewall.MatchProtocol{Protocol: "tcp"},
 			firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 80, Hi: 80}}},
 		}, chain.Terms[0].Matches)
@@ -46,7 +46,7 @@ func TestSelectedWithdrawalKeepsOtherRules(t *testing.T) {
 	b.handleSelected(first)
 	terms := b.rules.buildTable()[0].Chains[0].Terms
 	require.Len(t, terms, 1)
-	assert.Contains(t, terms[0].Matches, firewall.MatchDestinationAddress{Prefix: netip.MustParsePrefix("10.2.0.0/24")})
+	assert.Contains(t, terms[0].Matches, firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("10.2.0.0/24")}})
 	second.Withdraw = true
 	b.handleSelected(second)
 	assert.Nil(t, b.rules.buildTable())
@@ -60,7 +60,7 @@ func TestSelectedRuleCapAndUnsupportedRule(t *testing.T) {
 	b.handleSelected(selectedFixture(t, "10.2.0.0/24", discardTrafficRate))
 	terms := b.rules.buildTable()[0].Chains[0].Terms
 	require.Len(t, terms, 1)
-	assert.Contains(t, terms[0].Matches, firewall.MatchDestinationAddress{Prefix: netip.MustParsePrefix("10.1.0.0/24")})
+	assert.Contains(t, terms[0].Matches, firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("10.1.0.0/24")}})
 	// A rejected replacement removes its previous action, and does not
 	// consume the cap forever. This is not a second, independently keyed rule.
 	first.ExtendedCommunities = []byte{0x80, 8, 0xfd, 0xe9, 0, 0, 0, 1}

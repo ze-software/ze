@@ -402,7 +402,7 @@ func listenPortTerm(source netip.Prefix, port uint16, floor uint8) (firewall.Ter
 		Name: listenTermName(source),
 		Matches: []firewall.Match{
 			firewall.MatchProtocol{Protocol: "tcp"},
-			firewall.MatchSourceAddress{Prefix: source},
+			firewall.MatchSourceAddress{Prefixes: []netip.Prefix{source}},
 			firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: port, Hi: port}}},
 			belowFloor,
 		},
@@ -437,7 +437,7 @@ func claimTerm(source netip.Prefix, port uint16, ranges []Range) (firewall.Term,
 	return firewall.Term{
 		Name: claimTermName(source),
 		Matches: []firewall.Match{
-			firewall.MatchSourceAddress{Prefix: source},
+			firewall.MatchSourceAddress{Prefixes: []netip.Prefix{source}},
 			firewall.MatchProtocol{Protocol: "tcp"},
 			firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: port, Hi: port}}},
 		},

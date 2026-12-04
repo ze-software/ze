@@ -200,7 +200,7 @@ func acceptFilterTables(addrs []netip.Addr) []firewall.Table {
 			Name: acceptFilterTermName(addr),
 			// A host route: the rule names this address and no other.
 			Matches: []firewall.Match{
-				firewall.MatchDestinationAddress{Prefix: netip.PrefixFrom(addr, addr.BitLen())},
+				firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.PrefixFrom(addr, addr.BitLen())}},
 			},
 			Actions: []firewall.Action{firewall.Drop{}},
 		})

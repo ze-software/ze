@@ -345,6 +345,7 @@ func (p *SetParser) walkAndSet(tree *Tree, parent Node, tokens []string, lineNum
 		if err != nil {
 			return p.valueLineRefusal(lineNum, name, tokens, err)
 		}
+		items = normalizeLeafListMembers(bracket, items)
 		// Members plus the scalar mirror, the store the hierarchical parser
 		// fills (storeBracketLeafList), so a set-format load hands the editor
 		// a leaf-list it merges member by member exactly as a hierarchical
@@ -367,6 +368,10 @@ func (p *SetParser) walkAndSet(tree *Tree, parent Node, tokens []string, lineNum
 		if err := p.validateValueOrArrayItems(valueOrArray, name, tokens, clean, lineNum); err != nil {
 			return err
 		}
+		// Each member in its stored spelling (a bare host as its prefix), so
+		// the dedup below and the deactivations match the stored members.
+		clean = normalizeLeafListMembers(valueOrArray, clean)
+		deactivated = normalizeLeafListMembers(valueOrArray, deactivated)
 		// Add-member merge: each line appends missing members (JunOS set
 		// semantics); members land in the multi-value store the serializers
 		// read, with the scalar map kept in sync for Get() callers.
@@ -748,6 +753,10 @@ func (p *SetParser) walkAndMarkInactive(tree *Tree, parent Node, tokens []string
 	// Container: mark via the Tree-level inactive bool.
 	if container, ok := node.(*ContainerNode); ok {
 		child := tree.GetContainer(name)
+		// After the value line, `inactive <presence>` deactivates the whole
+		// name: the value and the block it holds so far. Before any value
+		// line it names the block carrier alone, which is where both set
+		// printers write a deactivated block (serializeSetContainer).
 		if container.Presence && len(tokens) == 0 {
 			if _, present := tree.Get(name); present {
 				tree.SetLeafInactive(name, true)
@@ -1200,6 +1209,56 @@ func NormalizeLeafNodeValue(leaf *LeafNode, value string) string {
 		return normalizeHostIPToPrefix(value)
 	}
 	return value
+}
+
+// NormalizeLeafListMember rewrites one member of the leaf-list node into the
+// one spelling the tree stores. A member type that is a union of a prefix and
+// an IP address stores a bare host as its /32 or /128 prefix, as
+// NormalizeLeafNodeValue does for such a leaf, so `set ... source-address
+// 10.0.0.1` stores 10.0.0.1/32, and a delete, an insert or a deactivation
+// that names 10.0.0.1 finds that member. Every other member type, and a node
+// that is no leaf-list, answers the member as typed: the scalar normalizations
+// of NormalizeLeafValue were never applied to members, and widening them is a
+// change of its own.
+func NormalizeLeafListMember(node Node, member string) string {
+	leaf, ok := leafListMemberLeaf(node)
+	if !ok {
+		return member
+	}
+	if !leafNormalizesHostToPrefix(leaf) {
+		return member
+	}
+	return normalizeHostIPToPrefix(member)
+}
+
+// normalizeLeafListMembers answers items with NormalizeLeafListMember applied
+// to each, in order, in a new slice.
+func normalizeLeafListMembers(node Node, items []string) []string {
+	leaf, ok := leafListMemberLeaf(node)
+	if !ok {
+		return items
+	}
+	if !leafNormalizesHostToPrefix(leaf) {
+		return items
+	}
+	out := make([]string, len(items))
+	for i, item := range items {
+		out[i] = normalizeHostIPToPrefix(item)
+	}
+	return out
+}
+
+// leafListMemberLeaf answers the leaf each member of a leaf-list node is
+// judged as, and false for a node that is no leaf-list.
+func leafListMemberLeaf(node Node) (*LeafNode, bool) {
+	switch n := node.(type) {
+	case *ValueOrArrayNode:
+		return n.memberLeaf(), true
+	case *BracketLeafListNode:
+		return n.memberLeaf(), true
+	}
+	// Any other node kind holds no members.
+	return nil, false
 }
 
 func normalizeHostIPToPrefix(value string) string {

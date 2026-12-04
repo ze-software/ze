@@ -167,25 +167,36 @@ module ze-firewall-conf {
     grouping from-block {
         description "Match criteria (from block in a term)";
 
-        leaf source-address {
+        leaf-list source-address {
             type ip-prefix;
-            description "A network prefix carries its length and must use its network address: 10.0.0.1/24 is
-                refused with the corrected statement source-address 10.0.0.0/24. A bare host address
-                such as 10.0.0.1 or 2001:db8::1 is accepted and stored and presented as 10.0.0.1/32
-                or 2001:db8::1/128. The form @name matches against a named set of the same table,
-                and that set MUST be of type ipv4 or ipv6. Ze reads the IPv4 source at network-header
-                offset 12 and the IPv6 source at offset 8.";
-            ze:help "Source IP prefix, host address, or @set-name";
+            ordered-by user;
+            description "Each member is a prefix, a bare host address or a @name set reference, and the
+                term matches a packet whose source falls in any member: one member is written
+                source-address 10.0.0.0/8; and several are written source-address [ 10.0.0.0/8
+                192.0.2.1 ];. In the editor, set adds one member, delete removes one, and insert
+                places one. A network prefix carries its length and must use its network address:
+                a member 10.0.0.1/24 is refused, with the fix that deletes it and sets 10.0.0.0/24.
+                A bare host address such as 10.0.0.1 or 2001:db8::1 is stored and presented as
+                10.0.0.1/32 or 2001:db8::1/128. Verify refuses more than 128 members, IPv4 and IPv6
+                members together (split the term into one term per family), and a member that
+                another member repeats or contains, each with its fix. Several members lower to one
+                anonymous interval set in the kernel; the vpp backend refuses more than one member.
+                A @name member matches against a named set of the same table, that set MUST be of
+                type ipv4 or ipv6, and it MUST be the only member. Ze reads the IPv4 source at
+                network-header offset 12 and the IPv6 source at offset 8.";
+            ze:help "Source IP prefixes or host addresses (up to 128, one family), or one @set-name";
         }
-        leaf destination-address {
+        leaf-list destination-address {
             type ip-prefix;
-            description "The value takes the same forms the source-address leaf takes. A network prefix
-                must use its network address; a value with host bits set is refused with the corrected
-                destination-address statement. A bare host address is stored and presented as /32 or
-                /128. Ze reads the IPv4 destination at network-header offset 16 and the IPv6 destination
-                at offset 24. An inet table therefore carries an nfproto guard in front of the match,
-                so an IPv4 rule never reads IPv6 bytes.";
-            ze:help "Destination IP prefix, host address, or @set-name";
+            ordered-by user;
+            description "The members take the same forms, and follow the same rules and refusals, as the
+                members of the source-address leaf-list: any member matches, a member with host bits
+                set is refused with the fix that deletes it and sets its network, a bare host address
+                is stored and presented as /32 or /128, at most 128 members of one family, and a
+                @name member only alone. Ze reads the IPv4 destination at network-header offset 16
+                and the IPv6 destination at offset 24. An inet table therefore carries an nfproto
+                guard in front of the match, so an IPv4 rule never reads IPv6 bytes.";
+            ze:help "Destination IP prefixes or host addresses (up to 128, one family), or one @set-name";
         }
         leaf destination-local {
             type empty;

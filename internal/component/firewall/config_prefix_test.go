@@ -35,7 +35,7 @@ func TestParseAddressMatchRejectsHostBits(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(leaf+"/"+tc.prefix, func(t *testing.T) {
-				match, err := parseAddressMatch(tc.prefix, isSource)
+				match, err := parseAddressMatch([]string{tc.prefix}, isSource)
 				if err == nil {
 					t.Fatalf("parseAddressMatch(%q) accepted host bits as %v", tc.prefix, match)
 				}
@@ -52,8 +52,10 @@ func TestParseAddressMatchRejectsHostBits(t *testing.T) {
 				if !strings.Contains(operator.Why(), tc.network) {
 					t.Errorf("explanation %q does not name network %q", operator.Why(), tc.network)
 				}
-				if got, want := operator.Fix(), leaf+" "+tc.network; got != want {
-					t.Errorf("fix = %q, want corrected statement %q", got, want)
+				// The leaf is a leaf-list: the repair deletes the refused member
+				// and sets its network, since a set alone would add a member.
+				if got, want := operator.Fix(), "delete "+leaf+" "+tc.prefix+", then set "+leaf+" "+tc.network; got != want {
+					t.Errorf("fix = %q, want the member repair %q", got, want)
 				}
 			})
 		}
@@ -70,7 +72,7 @@ func TestParseAddressMatchPreservesCanonical(t *testing.T) {
 			"192.0.2.2/31", "2001:db8::2/127",
 		} {
 			t.Run(fmt.Sprintf("source=%t/%s", isSource, value), func(t *testing.T) {
-				match, err := parseAddressMatch(value, isSource)
+				match, err := parseAddressMatch([]string{value}, isSource)
 				if err != nil {
 					t.Fatalf("canonical prefix %q refused: %v", value, err)
 				}
@@ -80,8 +82,8 @@ func TestParseAddressMatchPreservesCanonical(t *testing.T) {
 					if !ok {
 						t.Fatalf("match = %T, want MatchSourceAddress", match)
 					}
-					if source.Prefix != want {
-						t.Errorf("source prefix = %v, want %v", source.Prefix, want)
+					if len(source.Prefixes) != 1 || source.Prefixes[0] != want {
+						t.Errorf("source prefixes = %v, want [%v]", source.Prefixes, want)
 					}
 					return
 				}
@@ -89,8 +91,8 @@ func TestParseAddressMatchPreservesCanonical(t *testing.T) {
 				if !ok {
 					t.Fatalf("match = %T, want MatchDestinationAddress", match)
 				}
-				if destination.Prefix != want {
-					t.Errorf("destination prefix = %v, want %v", destination.Prefix, want)
+				if len(destination.Prefixes) != 1 || destination.Prefixes[0] != want {
+					t.Errorf("destination prefixes = %v, want [%v]", destination.Prefixes, want)
 				}
 			})
 		}
@@ -102,7 +104,7 @@ func TestParseAddressMatchPreservesCanonical(t *testing.T) {
 func TestParseAddressMatchPreservesNamedSet(t *testing.T) {
 	for _, isSource := range []bool{true, false} {
 		t.Run(fmt.Sprintf("source=%t", isSource), func(t *testing.T) {
-			match, err := parseAddressMatch("@trusted-hosts", isSource)
+			match, err := parseAddressMatch([]string{"@trusted-hosts"}, isSource)
 			if err != nil {
 				t.Fatalf("named set refused: %v", err)
 			}
@@ -138,7 +140,7 @@ func TestParseAddressMatchNormalizesBareHost(t *testing.T) {
 	for _, isSource := range []bool{true, false} {
 		for _, tc := range cases {
 			t.Run(fmt.Sprintf("source=%t/%s", isSource, tc.input), func(t *testing.T) {
-				match, err := parseAddressMatch(tc.input, isSource)
+				match, err := parseAddressMatch([]string{tc.input}, isSource)
 				if err != nil {
 					t.Fatalf("bare host %q refused: %v", tc.input, err)
 				}
@@ -148,8 +150,8 @@ func TestParseAddressMatchNormalizesBareHost(t *testing.T) {
 					if !ok {
 						t.Fatalf("match = %T, want MatchSourceAddress", match)
 					}
-					if source.Prefix != want {
-						t.Errorf("source prefix = %v, want %v", source.Prefix, want)
+					if len(source.Prefixes) != 1 || source.Prefixes[0] != want {
+						t.Errorf("source prefixes = %v, want [%v]", source.Prefixes, want)
 					}
 					return
 				}
@@ -157,8 +159,8 @@ func TestParseAddressMatchNormalizesBareHost(t *testing.T) {
 				if !ok {
 					t.Fatalf("match = %T, want MatchDestinationAddress", match)
 				}
-				if destination.Prefix != want {
-					t.Errorf("destination prefix = %v, want %v", destination.Prefix, want)
+				if len(destination.Prefixes) != 1 || destination.Prefixes[0] != want {
+					t.Errorf("destination prefixes = %v, want [%v]", destination.Prefixes, want)
 				}
 			})
 		}
@@ -175,7 +177,7 @@ func TestParseAddressMatchKeepsUnsupportedFormsRejected(t *testing.T) {
 			"192.0.2.0/-1", "192.0.2.0/33", "2001:db8::/-1", "2001:db8::/129",
 		} {
 			t.Run(fmt.Sprintf("source=%t/%s", isSource, value), func(t *testing.T) {
-				if _, err := parseAddressMatch(value, isSource); err == nil {
+				if _, err := parseAddressMatch([]string{value}, isSource); err == nil {
 					t.Errorf("unsupported input %q was accepted", value)
 				}
 			})
@@ -195,12 +197,15 @@ func TestParseFirewallConfigPrefixErrorContext(t *testing.T) {
 			if _, ok := errors.AsType[*opererr.Error](err); !ok {
 				t.Fatalf("wrapped error %v lost its operator error", err)
 			}
-			for _, part := range []string{`table "wan"`, `chain "input"`, `term "allow-service"`, "10.10.10.1/30"} {
+			for _, part := range []string{`table "wan"`, `chain "input"`, `term "allow-service"`, leaf + ` "10.10.10.1/30" has host bits set`} {
 				if !strings.Contains(err.Error(), part) {
 					t.Errorf("error %q does not name %q", err.Error(), part)
 				}
 			}
-			wantLast := "fix: " + leaf + " 10.10.10.0/30"
+			// The leaf is a leaf-list, so the repair deletes the refused member
+			// and sets its network: setting the network alone would add a
+			// member beside the refused one.
+			wantLast := "fix: delete " + leaf + " 10.10.10.1/30, then set " + leaf + " 10.10.10.0/30"
 			lines := strings.Split(err.Error(), "\n")
 			if got := lines[len(lines)-1]; got != wantLast {
 				t.Errorf("last line = %q, want %q", got, wantLast)

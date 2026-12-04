@@ -21,14 +21,14 @@ func TestComponentToMatches(t *testing.T) {
 	matches, err := componentToMatch(dest, fam)
 	require.NoError(t, err)
 	require.Len(t, matches, 1)
-	assert.Equal(t, firewall.MatchDestinationAddress{Prefix: netip.MustParsePrefix("10.0.0.0/24")}, matches[0])
+	assert.Equal(t, firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")}}, matches[0])
 
 	// Type 2: Source Prefix 192.168.1.0/24
 	src := flowspec.NewFlowSourcePrefixComponent(netip.MustParsePrefix("192.168.1.0/24"))
 	matches, err = componentToMatch(src, fam)
 	require.NoError(t, err)
 	require.Len(t, matches, 1)
-	assert.Equal(t, firewall.MatchSourceAddress{Prefix: netip.MustParsePrefix("192.168.1.0/24")}, matches[0])
+	assert.Equal(t, firewall.MatchSourceAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}}, matches[0])
 
 	// Type 3: Protocol TCP (6)
 	proto := flowspec.NewFlowIPProtocolComponent(6)

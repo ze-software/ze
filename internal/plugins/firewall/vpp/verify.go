@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -188,13 +189,21 @@ func verifyNATSourceMatches(prefix string, term *firewall.Term) error {
 func verifyNATDestMatches(prefix string, term *firewall.Term) error {
 	var hasProto, hasPort bool
 	for _, m := range term.Matches {
-		switch m.(type) {
+		switch v := m.(type) {
 		case firewall.MatchProtocol:
 			hasProto = true
 		case firewall.MatchDestinationPort:
 			hasPort = true
-		case firewall.MatchDestinationAddress, firewall.MatchSourceAddress:
-			// Accepted: destination/source address narrow the mapping scope.
+		case firewall.MatchDestinationAddress:
+			// Accepted: a destination address narrows the mapping scope.
+			if err := verifyOnePrefix(prefix, "destination-address", v.Prefixes); err != nil {
+				return err
+			}
+		case firewall.MatchSourceAddress:
+			// Accepted: a source address narrows the mapping scope.
+			if err := verifyOnePrefix(prefix, "source-address", v.Prefixes); err != nil {
+				return err
+			}
 		case firewall.MatchDestinationLocal:
 			return fmt.Errorf("%s: destination-local match not supported with dnat by backend vpp (a VPP NAT44 static mapping names a fixed external address and has no lookup of the router's own addresses); use backend kernel, or name the router's address with destination-address", prefix)
 		default:
@@ -280,11 +289,11 @@ func verifyClassifyConstraints(prefix string, term *firewall.Term) error {
 				errs = append(errs, fmt.Errorf("%s: destination port range %d-%d not supported with set-mark/limit by backend vpp (VPP classify needs exact port; use separate terms)", prefix, v.Ranges[0].Lo, v.Ranges[0].Hi))
 			}
 		case firewall.MatchSourceAddress:
-			if v.Prefix.Addr().Is6() {
+			if slices.ContainsFunc(v.Prefixes, isIPv6Prefix) {
 				errs = append(errs, fmt.Errorf("%s: IPv6 source address not supported with set-mark/limit by backend vpp (VPP classify table uses IPv4 header layout)", prefix))
 			}
 		case firewall.MatchDestinationAddress:
-			if v.Prefix.Addr().Is6() {
+			if slices.ContainsFunc(v.Prefixes, isIPv6Prefix) {
 				errs = append(errs, fmt.Errorf("%s: IPv6 destination address not supported with set-mark/limit by backend vpp (VPP classify table uses IPv4 header layout)", prefix))
 			}
 		}
@@ -292,11 +301,34 @@ func verifyClassifyConstraints(prefix string, term *firewall.Term) error {
 	return errors.Join(errs...)
 }
 
+// isIPv6Prefix reports whether p is an IPv6 prefix.
+func isIPv6Prefix(p netip.Prefix) bool { return p.Addr().Is6() }
+
+// verifyOnePrefix refuses an address match that does not carry exactly one
+// prefix. A VPP ACL rule holds one source and one destination prefix, so an
+// address leaf-list of more than one member has no exact translation; the
+// kernel backend lowers it to an anonymous set.
+func verifyOnePrefix(prefix, leaf string, prefixes []netip.Prefix) error {
+	if len(prefixes) == 1 {
+		return nil
+	}
+	var tb textbuf.Buffer
+	return opererr.New(
+		tb.Str(prefix).Str(": ").Str(leaf).Str(" with ").Int(int64(len(prefixes))).
+			Str(" prefixes is not supported by backend vpp").String(),
+		tb.Reset().Str("A VPP ACL rule holds one ").Str(leaf).
+			Str(" prefix, so a list of prefixes has no exact translation.").String(),
+		"write one term per prefix, or set firewall backend kernel",
+	)
+}
+
 func verifyMatch(prefix string, m firewall.Match) error {
 	switch v := m.(type) {
-	case firewall.MatchSourceAddress,
-		firewall.MatchDestinationAddress,
-		firewall.MatchProtocol,
+	case firewall.MatchSourceAddress:
+		return verifyOnePrefix(prefix, "source-address", v.Prefixes)
+	case firewall.MatchDestinationAddress:
+		return verifyOnePrefix(prefix, "destination-address", v.Prefixes)
+	case firewall.MatchProtocol,
 		firewall.MatchICMPType,
 		firewall.MatchICMPv6Type,
 		firewall.MatchTCPFlags:

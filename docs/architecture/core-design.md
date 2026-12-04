@@ -1768,13 +1768,14 @@ is refused at config load. Within an export chain, `Sets.NextHop` /
 `attribute.ValidateGlobalNextHop`), with last-write-wins folding for explicit
 sets and fill-if-unset folding (`foldNextHopIntent`) for the auto-appended
 trailing `next-hop:auto`. Egress-only modes (`self`, `unchanged`, `auto`) —
-both built-in `next-hop:*` refs and inside `policy { modify }` — are refused on
-import chains at config load. Trailing `next-hop:auto` applies only to
+both built-in `next-hop:*` refs and inside `policy { statement }` — are refused
+on import chains at config load. Trailing `next-hop:auto` applies only to
 forwarded routes (preserving locally originated next hops), whereas explicit
 export-chain next-hop actions apply uniformly to forwarded and originated
 routes.
 <!-- source: internal/component/bgp/policychain/nexthop.go -- BuiltinNextHopMode, NextHopIntent, foldNextHopIntent -->
-<!-- source: internal/component/bgp/config/peers.go -- appendDefaultExportFilters, validateBuiltinNextHopRef, checkImportModifyNextHop -->
+<!-- source: internal/component/bgp/config/peers.go -- appendDefaultExportFilters, validateBuiltinNextHopRef -->
+<!-- source: internal/component/bgp/config/statement_checks.go -- checkImportStatementNextHop -->
 <!-- source: internal/component/bgp/filterapi/policy.go -- ImpliedFilter, Policy.Append, Policy.Implied -->
 
 The shared `runLibraryChain` result boundary also restricts modifications of
@@ -2088,9 +2089,9 @@ plugin whose export definitions can change declares
 `registry.Registration` and its Stage 1 `sdk.Registration` alike, and emits
 `bgp:filter-definition-changed` with `{"refs":["<plugin>:<filter>", ...], "phase": ...}` after
 it installed, restored, or committed a changed definition (optionally narrowed
-by `"peers"` or `"groups"`). The five in-tree senders with
+by `"peers"` or `"groups"`). The four in-tree senders with
 mutable export definitions are `bgp-filter-community`, `bgp-filter-family`,
-`bgp-filter-modify`, `bgp-filter-remove-private-as` and `bgp-role` (for
+`bgp-filter-remove-private-as` and `bgp-role` (for
 `otc-egress` and `upstream-asn`); a third-party filter plugin uses the same
 declaration and emit. The event is tagless and its payload type is registered
 (`bgpevents.FilterDefinitionChanged`), so a payload that does not decode refuses
@@ -2121,7 +2122,17 @@ destinations (`reconcileSelectedExport`) or non-selected RS/RR routes
 (`bgptypes.ReconcileMeta`), and fail-closed filter errors preserve held routes.
 BGP's own hot-swapped `ExportPolicy` edits stage affected peers per transaction
 (`recordPendingExportReconcile`). They enqueue those peers only on commit
-(`CompleteExportReconcileTx`), and rollback discards them.
+(`CompleteExportReconcileTx`), and rollback discards them. Two edits stage no
+peer, because `reconcileExportFinalKinds` settled them at apply
+(`needsPostCommitExportReconcile`): a final-reject transition with no active
+export filter, and a change of the learned final alone between policies that
+run the same members (`Policy.SameMembers`), which is an IBGP peer gaining or
+losing its export policy. A second pass over the latter would announce each
+learned route twice, since a received path is never compared with the
+installed slot.
+<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- needsPostCommitExportReconcile -->
+<!-- source: internal/component/bgp/filterapi/policy.go -- SameMembers -->
+<!-- test: internal/component/bgp/reactor/policy_reload_reconcile_learned_final_test.go -- TestLearnedOnlyFinalChangeOwesNoPostCommitPass -->
 
 The subscriber never takes the reactor lock `r.mu`. The emit can arrive from
 the plugin's `config-apply` while a reload waits on `r.mu` as writer, behind a
@@ -2236,27 +2247,26 @@ declares the `raw` read; the field shapes are "The Route Fields of
 filter-update" in `docs/plugin-development/protocol.md`.
 
 FlowSpec UPDATEs expose each destination prefix component to the same
-prefix-list condition a `match` instance applies to unicast (`prefix`, `ge`,
-and `le`). Other flow components are not judged. A FlowSpec UPDATE with no
-destination is denied. Every destination in a multi-NLRI UPDATE must pass: a
-rejected one rejects the whole UPDATE, because a drop cannot rewrite a
-FlowSpec section. This operator policy is separate from the RIB's mandatory
-FlowSpec-origin validation.
+prefix-list and inline prefix conditions a `statement` rule applies to unicast
+(`prefix`, `ge`, and `le`). Other flow components are not judged. A FlowSpec
+UPDATE with no destination is denied. Every destination in a multi-NLRI UPDATE
+must pass: a rejected one rejects the whole UPDATE, because a drop cannot
+rewrite a FlowSpec section. This operator policy is separate from the RIB's
+mandatory FlowSpec-origin validation.
 
-<!-- source: internal/component/bgp/policychain/match.go -- evaluate -->
+<!-- source: internal/component/bgp/policychain/statement.go -- evalStatement -->
 <!-- source: internal/component/bgp/plugins/filter_prefix/condition.go -- compileBGPCondition -->
 
-The route attribute modifier (`bgp-filter-modify`) answers an `increment` or a
-`decrement` as a filter set, built once at config time, and the chain resolves
-it: against the value the route carries, or, when the route carries none,
-against the chain's base, which the chain compile reads from
+In-process `policy { statement }` rules compile `set`, `del`, `increment`, and
+`decrement` operations once at config time, and the chain resolves numeric
+arithmetic against the value the route carries, or, when the route carries
+none, against the chain's base, which the chain compile reads from
 `bgp { defaults { attribute { } } }`. A reload compiles chain and base
 together, so a route never computes one config's modifier from another
 config's base. The two leaves and their RFC reasoning are declared there, in
-`ze-bgp-conf.yang`, and the plugin holds no number of its own. The
-operator-facing table is "Route Attribute Modifier" in `docs/guide/plugins.md`.
+`ze-bgp-conf.yang`.
 
-<!-- source: internal/component/bgp/plugins/filter_modify/config.go -- parseModifyDef, buildSets -->
+<!-- source: internal/component/bgp/policychain/statement.go -- compileStatement -->
 <!-- source: internal/component/bgp/policychain/apply.go -- Bases, Apply -->
 
 A filter may declare `overrides` to remove a default filter from the chain for
@@ -2271,8 +2281,8 @@ peers where it is configured (e.g., `allow-own-as:relaxed` overrides `rfc:no-sel
 `internal/component/bgp/policyview` is the lazy view a BGP chain member reads
 to answer its fields. `policychain` runs over it (`runLibraryChain`, below),
 and a plugin filter is sent the `fields` its declared reads name, written from
-the view (`policyview.AppendFields`). `match` is the shipped filter type with
-an in-process BGP evaluator (`policychain/register.go`).
+the view (`policyview.AppendFields`). `statement` is the shipped filter type
+with an in-process BGP evaluator (`policychain/register.go`).
 
 - **One reader per field, registered from the BGP side.** The field names stay
   declared in the policy library (`internal/component/policy/register.go`);
@@ -2365,33 +2375,38 @@ an in-process BGP evaluator (`policychain/register.go`).
 
 `internal/component/bgp/policychain` compiles and runs a BGP chain whose
 members are filter types with an in-process BGP evaluator, over the view
-above. The shipped one is `match` (`compileMatchEvaluator`, `match.go`): it
-compiles its conditions over `policychain.MatchConditions`, the BGP set a
-condition's package adds its check to (filter_prefix adds `prefix-list`), and
-a condition with no BGP check is refused naming it. A match whose conditions
-read `prefix` judges each NLRI entry of the UPDATE, body and MP_REACH_NLRI
+above. The shipped one is `statement` (`compileStatement`, `statement.go`): each
+rule compiles its `when` conditions over `policychain.MatchConditions`, the BGP
+set a condition's package adds its check to (`filter_prefix` adds
+`prefix-list`), and a condition with no BGP check is refused naming it. A rule
+also compiles its `set`, `del`, `increment`, and `decrement` blocks in process
+and chooses one of four actions (`accept`, `deny`, `next`, `continue`), with
+the statement `default` defaulting to `continue`. A statement whose rules read
+`prefix` judges each NLRI entry of the UPDATE, body and MP_REACH_NLRI
 announcements and body and MP_UNREACH_NLRI withdrawals (`View.Withdrawn`), as
-a `policychain.MatchRoute`: no entry, or none rejected, passes; every entry
-rejected rejects; otherwise it passes and drops each rejected entry
-(`DropNLRI`). A FlowSpec rule is judged by its destination prefix
-(`nlrisplit.FlowSpecDestination`, shared with the text projection): an absent
-destination, or a rejected one, rejects the whole UPDATE, since a rule is
-never rewritten. A labeled-unicast entry is judged by the prefix past its
-label field, read in place by `nlrisplit.LabeledPrefix`, the label walk the
-engine's prefix keys share: an announcement's label stack to the
+a `policychain.MatchRoute`: when every prefix shares one outcome, the single
+fast path allocates nothing and drops any denied entries (`DropNLRI`); when
+prefixes diverge onto different attribute deltas, `runLibraryChain` partitions
+and emits one rewritten UPDATE per distinct outcome. A FlowSpec rule is judged
+by its destination prefix (`nlrisplit.FlowSpecDestination`, shared with the text
+projection): an absent destination, or a rejected one, rejects the whole UPDATE,
+since a rule is never rewritten. A labeled-unicast entry is judged by the prefix
+past its label field, read in place by `nlrisplit.LabeledPrefix`, the label walk
+the engine's prefix keys share: an announcement's label stack to the
 bottom-of-stack bit, a withdrawal's one Compatibility field (RFC 8277
 Sections 2.3 and 2.4). Each compiler gets the chain's
-`policy.InstanceResolver` (`registryResolver`), so a match compiles the
-prefix-list it names from instance config. Each condition's package also registers
-its decision line (`policychain.MustAddMatchReporter`, `match_report.go`): the
-line its own filter writes, on its logger and at its level, written once per
-member decision after the walk, never in a display-only `Chain.Trace` run. A
-live run asks each report's `Enabled` first and collects the judged prefixes
-only when some line is on, so with every line off the walk allocates nothing. `compileLibraryChain` compiles
-every BGP import and export chain that holds a member to the library chain, plugin
-filters alone included. Each plugin filter is an external member of
-that chain (below). A plugin filter that declares no reads is never sent the route:
-Ze has no field to send it, so such a member fails every route under
+`policy.InstanceResolver` (`registryResolver`), so a rule compiles the pure-data
+list (`prefix-list`, `as-path-list`, `community-match`, `reject-asn`) it names
+from instance config. Each condition's package also registers its decision line
+(`policychain.MustAddMatchReporter`, `match_report.go`): the line its own filter
+writes, on its logger and at its level, written once per member decision after
+the walk, never in a display-only `Chain.Trace` run. A live run asks each
+report's `Enabled` first and collects the judged prefixes only when some line is
+on, so with every line off the walk allocates nothing. `compileLibraryChain`
+compiles every BGP import and export chain that holds a member to the library
+chain, plugin filters alone included. Each plugin filter is an external member
+of that chain (below). A plugin filter that declares no reads is never sent the
+route: Ze has no field to send it, so such a member fails every route under
 `reject`, whatever on-error it declared (`judgeExternal`, `errExternalNoReads`).
 
 - **Wired at peer load and on both policy steps.** `bgpServesFilterType`
@@ -2589,7 +2604,8 @@ Ze has no field to send it, so such a member fails every route under
 
 <!-- source: internal/component/bgp/policychain/chain.go -- Compile, Chain.Run, MustRegisterEvaluator, refuseUndeclared, overlayNumeric, overlayCommunity -->
 <!-- source: internal/component/bgp/reactor/policy_dryrun.go -- dryRunSession -->
-<!-- source: internal/component/bgp/policychain/match.go -- compileMatchEvaluator, MatchConditions, matchWalk -->
+<!-- source: internal/component/bgp/policychain/match.go -- MatchConditions, MatchRoute -->
+<!-- source: internal/component/bgp/policychain/statement.go -- compileStatement, evalStatement -->
 <!-- source: internal/component/bgp/policyview/view.go -- View.SetNumber, View.SetWire, View.SetNLRI, View.AddPath -->
 <!-- source: internal/component/bgp/policychain/prefix_overlay.go -- overlayPrefix, receivedDrops -->
 <!-- source: internal/component/bgp/policychain/trace.go -- Chain.Trace, Chain.Only, MemberTrace.Apply, Sets.AppendText -->
@@ -2913,18 +2929,52 @@ that cannot be decided offline mark their step `unevaluated: true` and set `inco
 <!-- source: internal/component/firewall/cmd_trace.go -- handleShowFirewallTrace -->
 
 The firewall configuration parser refuses a literal `source-address` or
-`destination-address` prefix with host bits set. It reports the effective
-network and the corrected configuration statement instead of changing the
-operator's input. A bare host address with no prefix length (`10.44.0.15` or
-`2001:db8::1`) is accepted on every config write path and stored and presented
-as its host prefix (`/32` or `/128`) by `NormalizeLeafNodeValue`. Offline
-validation, startup and reload verify reach the same parser before apply.
-Canonical networks, host routes and `@set` references keep their existing
-behavior. This input check does not change direct model producers or backend
-lowering.
+`destination-address` member with host bits set. It reports the effective
+network and the fix that deletes the member and sets its network, instead of
+changing the operator's input. A bare host address with no prefix length
+(`10.44.0.15` or `2001:db8::1`) is accepted on every config write path and
+stored and presented as its host prefix (`/32` or `/128`) by
+`NormalizeLeafListMember`. Offline validation, startup and reload verify reach
+the same parser before apply. Canonical networks, host routes and `@set`
+references keep their existing behavior.
 <!-- source: internal/component/firewall/config.go -- parseAddressMatch -->
-<!-- source: internal/component/config/setparser.go -- NormalizeLeafNodeValue -->
+<!-- source: internal/component/config/setparser.go -- NormalizeLeafListMember -->
 <!-- source: internal/component/firewall/engine.go -- VerifyConfig, parseConfigSections, runEngine -->
+
+Both leaves are `ordered-by user` leaf-lists of up to 128 members, so the
+editor adds, removes and places one member at a time, and a single member is
+still written bare. `parseFromBlock` reads the members with
+`configvalue.LeafList`, which takes the bare string one member arrives as and
+the slice several arrive as, and `MatchSourceAddress` and
+`MatchDestinationAddress` carry them as `Prefixes` in the operator's order.
+The file parser, the set parser and the editor's member verbs (`set`, `delete`,
+`insert`, `deactivate`, `activate`) pass each member through
+`NormalizeLeafListMember`, so a bare host member is stored as its `/32` or
+`/128` and a verb that names the bare host finds it. A set leaf-list keeps one
+copy of each member, so an exact repeat collapses before the firewall reads it.
+`ParseAddressList` refuses a leaf with no member, a `@set` reference beside
+other members, members mixing IPv4 and IPv6, a member with host bits set and a
+member repeated or inside another member, each with the editor commands that
+repair it as its fix: delete the member (and set its network, for host bits),
+or copy the term and delete the other family's members, or the set reference,
+from each copy. For a match
+a producer builds directly, `ValidateTables` refuses an empty or mixed-family
+list, and a literal of the wrong family for its table: an IPv6 prefix in an
+`ip` table or an IPv4 prefix in an `ip6` table, since no nfproto guard is
+emitted there and the compare would read a header the table never sees. The
+kernel backend lowers one prefix to a masked compare and several to one
+anonymous interval set, through the same interval emitter as a named
+interval set; the VPP verifier refuses a list, because a VPP ACL rule holds one
+prefix per side. Display surfaces (`show firewall`, the web page, the trace
+text) and error messages join a list with `DisplayListSeparator`, a comma and
+a space.
+<!-- source: internal/component/firewall/address_list.go -- ParseAddressList, splitTermFix -->
+<!-- source: internal/component/config/setparser.go -- NormalizeLeafListMember, normalizeLeafListMembers -->
+<!-- source: internal/component/cli/editor_commands.go -- normalizeLeafListMember -->
+<!-- source: internal/component/firewall/validate.go -- validateAddressList -->
+<!-- source: internal/component/firewall/model.go -- PrefixListSetType, DisplayListSeparator, DisplayPrefixList -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerAddrListMatch, emitAddressIntervals -->
+<!-- source: internal/plugins/firewall/vpp/verify.go -- verifyOnePrefix -->
 
 A table may also carry conntrack helper objects (`Table.CtHelpers`), which a
 `SetCtHelper` action assigns. The kernel firewall backend adds them as `ct helper` objects
@@ -4631,10 +4681,10 @@ AC-11).
 | The VPP firewall verifier, not a YANG annotation, decides whether `connection-state` and `mark-set` are accepted on VPP. The `ze:backend` annotation of `flow-offload` is deleted with theirs; `flow-offload` stays refused on VPP because VPP has no flowtable and the `flowtable` list keeps its `ze:backend "kernel"` annotation. | A `ze:backend` annotation that refuses `connection-state` or `mark-set` on VPP, or announcing any of `connection-state`, `flow-offload` and `mark-set` as supported on VPP before a test on real VPP proves it. | 1f82b2727d | 2026-11-23 |
 | Every data-plane selector names the plane it programs, `kernel` or `vpp`: `interface backend`, `firewall backend` and `traffic control backend` take `kernel` where they took `netlink`, `nft` and `tc`, and each defaults to `kernel`; the `fib` blocks already name `kernel` and `vpp`. The plane a registration declares and the value a `ze:backend` annotation names are the same word. A second implementation on the same plane, such as eBPF, takes a value of its own when it exists. In Thomas's words (voice-transcribed): "should tc and netfilter be renamed to kernel? so we have vpp and kernel?", then "please do it". | An implementation name (`nft`, `tc`, `netlink`) as a selector value, a `ze:backend` value, a backend registration name or a plane name, and an alias or a conversion that accepts the old values. | 1f82b2727d | 2026-11-23 |
 | BGP egress next-hop rewriting belongs exclusively in the export filter chain, not under session configuration (`session { next-hop }`). Ze automatically appends `next-hop auto` at the end of the export chain when no earlier export filter has already set a next-hop outcome (`self`, `unchanged`, or an explicit address), so ordinary eBGP rewrites to self while iBGP and route-server clients preserve the received next hop. In Thomas's words (voice-transcribed): "I would think that all the rewrite should be in the prefix export and not under configuration. I believe we should automatically add to the export prefix list the auto at the end of the list if not defined with something else. So if no one, for example, used a self or unchanged, we should automatically change it on eBGP. Because otherwise we have two ways to modify packets on the way out to the peer.", then "Unify into the export chain it is the way I want it." | Keeping two egress next-hop rewrite surfaces (`session { next-hop }` beside export policy), running a session-level `auto` rewrite after and overriding an explicit export filter's next-hop choice, or adding a separate non-chain configuration knob for egress next-hop rewriting. | a7f7eb14d2 | 2026-11-23 |
-| Egress export chains configure next-hop rewriting through one underlying `policychain.Sets` next-hop intent exposed in two authoring forms: `policy { modify <name> { set { next-hop self \| unchanged \| auto \| <ip>; } } }` for matched/conditional rules, and built-in chain references `next-hop:self`, `next-hop:unchanged`, and `next-hop:auto` for peer-wide policy without a wrapper `modify` block. Selected by Thomas on 2026-11-23 ("Option A: Extend policy modify (self\|unchanged\|auto\|<ip>) AND provide built-in next-hop:self / next-hop:unchanged / next-hop:auto chain refs"). | Creating a separate `policy { next-hop <name> }` list alongside `modify`, or requiring a `policy { modify }` wrapper block for peer-wide `self` or `unchanged`. | 390086adb8 | 2026-11-23 |
+| Egress export chains configure next-hop rewriting through one underlying `policychain.Sets` next-hop intent exposed in two authoring forms: `policy { statement <name> { rule <name> { when { ... } set { next-hop self \| unchanged \| auto \| <ip>; } action ... } } }` for matched/conditional rules, and built-in chain references `next-hop:self`, `next-hop:unchanged`, and `next-hop:auto` for peer-wide policy without a wrapper `statement` block. Selected by Thomas on 2026-11-23 and unified into `policy { statement }` on 2026-12-04 (Choice C-3(a): "Retire `match` and standalone `modify`, unified into `policy { statement }`"). | Creating a separate `policy { next-hop <name> }` list alongside `statement`, keeping retired `policy { modify }` beside `statement`, or requiring a `policy { statement }` wrapper block for peer-wide `self` or `unchanged`. | 390086adb8, plan/release/fixes/spec-policy-composable-statement-rules.md | 2026-12-04 |
 | Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps compiled into `policychain.Chain` (parallel to `loop-detection`), never external plugin RPCs or a `pkg/plugin/rpc.FilterInsertion` tail extension. Config loading appends `next-hop:auto` at the tail of every export chain unless an unconditional `next-hop:self`, `next-hop:unchanged`, or `next-hop:auto` is already present, leaving `Policy.Configured()` false for unconfigured chains; operators override via `next-hop:unchanged`, and `inactive:next-hop:auto` is refused. Selected by Thomas on 2026-11-23 ("Option A: Built-in BGP engine step appended at config compile time (like loop-detection; zero RPC; override via next-hop:unchanged, no inactive:next-hop:auto)"). | Moving `next-hop:auto` behind a plugin RPC boundary, widening `pkg/plugin/rpc.FilterInsertion` for a tail position, or accepting `inactive:next-hop:auto` instead of explicit `next-hop:unchanged`. | 390086adb8 | 2026-11-23 |
 | Within an export chain, explicit next-hop sets (`self`, `unchanged`, `auto`, or an IP address) use standard last-write-wins folding while the auto-appended trailing `next-hop:auto` acts only when next-hop is still unset. For a whole-UPDATE raw override (`wireOverride`), Ze compares each emitted next-hop field against the received UPDATE (matching `forward_med.go` provenance): trailing `auto` is skipped only when the raw override changed the next-hop bytes or an earlier chain member already selected `unchanged`/`self`/explicit. Selected by Thomas on 2026-11-23 ("Option A: Provenance check on raw overrides (like MED): skip trailing auto only when the raw override changed the next-hop bytes or an earlier member set unchanged/self"). | Letting trailing `auto` overwrite an explicit earlier filter's next-hop or a raw override that changed the next-hop, or skipping trailing `auto` when a raw override left the received next-hop bytes unchanged. | 390086adb8 | 2026-11-23 |
-| Explicit next-hop addresses in `policy { modify <name> { set { next-hop <ip>; } } }` and `policychain.Sets.NextHop` support both IPv4 (attr 3) and IPv6/MP_REACH (through `NextHopProfile` and `ValidatePeerGlobalNextHop`) on both export and import chains. Egress-only next-hop modes (`self`, `unchanged`, `auto`), whether written as built-in `next-hop:*` refs or inside `policy { modify }`, are refused on import chains at config load. Selected by Thomas on 2026-11-23 ("Option A: Support IPv4 + IPv6/MP_REACH for explicit next-hop on both export and import; refuse self/unchanged/auto on import at config load"). | Keeping `modify` / `Sets.NextHop` IPv4-only on either direction, or accepting `self`, `unchanged`, or `auto` on an import chain. | 390086adb8 | 2026-11-23 |
+| Explicit next-hop addresses in `policy { statement <name> { rule <name> { set { next-hop <ip>; } } } }` and `policychain.Sets.NextHop` support both IPv4 (attr 3) and IPv6/MP_REACH (through `NextHopProfile` and `ValidatePeerGlobalNextHop`) on both export and import chains. Egress-only next-hop modes (`self`, `unchanged`, `auto`), whether written as built-in `next-hop:*` refs or inside `policy { statement }`, are refused on import chains at config load. Selected by Thomas on 2026-11-23 and moved from retired `policy { modify }` into `policy { statement }` on 2026-12-04 (Choice C-3(a)). | Keeping `statement` `set { next-hop }` / `Sets.NextHop` IPv4-only on either direction, or accepting `self`, `unchanged`, or `auto` on an import chain. | 390086adb8, plan/release/fixes/spec-policy-composable-statement-rules.md | 2026-12-04 |
 | Auto-appended trailing `next-hop:auto` applies only to forwarded routes and preserves the originator-chosen next hop on locally originated routes (static config routes, ExaBGP `announce`, API announcements). Explicit export-chain next-hop actions (`next-hop:self`, `modify { set { next-hop ... } }`) apply uniformly to both forwarded and locally originated routes. Selected by Thomas on 2026-11-23 ("Option A: Trailing next-hop:auto applies to forwarded routes only (preserves static/ExaBGP/API explicit next-hop); explicit next-hop:self / modify next-hop applies to both forwarded and originated routes"). | Letting auto-appended `next-hop:auto` overwrite an explicit `next-hop` on static, ExaBGP, or API-originated routes, or exempting locally originated routes from an explicit export-chain `next-hop:self` or `modify { set { next-hop ... } }`. | 390086adb8 | 2026-11-23 |
 | Every automatic filter-chain member Ze inserts — both built-in BGP engine steps (`next-hop:auto` at the export tail, `loop-detection` at the import head) and plugin-declared `FilterInsertions` — is published through one queryable implied-filter seam carrying direction, position, reference and `implied-by` reason so `\| implied` displays every extra chain member alongside the operator's written filter list. In Thomas's words (2026-11-23): "Can you make sure that \| implied show the extra chain members when it displays the filter ?". | Hiding built-in auto-inserted filter members (`next-hop:auto`, `loop-detection`) from `\| implied`, or hardcoding their names inside `\| implied` instead of reading them from the shared implied-filter seam. | ee8d115eb6, plan/release/fixes/spec-bus-2-implied-display-and-grant-refusals.md | 2026-11-23 |
 | Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start: a service whose configuration cannot be served is not started, ze runs with its other services, and the service is reported with its fix by an error line in the log under a doctor code and by `ze doctor` under the same code. Examples are a web certificate name that does not resolve, a looking-glass `server` entry with no certificate to present, and a looking-glass address list that does not parse. Where a service has several endpoints, only the endpoint that cannot be served stays down and the others serve. A reload whose config cannot be served stays refused as a whole, and the running services keep what they serve. In Thomas's words (voice-transcribed): "we should never not start ze as if we can not bring networking we can not fix things like web cert and the like so the only good answer is to disable the service badly configured and not start it"; asked about a reload, "reload stay refused"; asked "Should only that endpoint stay down while the others serve", "yes". The reason is that a daemon that does not start brings up no networking, so the operator cannot reach the box to correct it. | Exiting or refusing to start over the configuration of one service. Starting such a service on an approximation of its configuration, such as a self-signed certificate in place of a named one or plain HTTP in place of TLS. Taking down the endpoints of a service that can be served because one endpoint cannot. A service left unstarted with no log line under a doctor code and no `ze doctor` finding. Accepting a reload whose config cannot be served. | plan/records/ruling-ze-always-starts.md | 2026-11-26 |
@@ -4644,6 +4694,7 @@ AC-11).
 | The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers without the reactor lock `r.mu`. The reactor publishes a read-only peer list, an atomic pointer to an immutable slice of its peers, which every site that adds a peer to `r.peers` or removes one replaces while it holds `r.mu` for writing. The subscriber loads that list and takes only each peer's own `p.mu`. A peer added after the load is safe: it starts with its watermark raised to the next message id and has sent nothing. A test checks that the published list always equals `r.peers`. Thomas was asked "How should the reactor reach its peers without its lock?", with (A) this published list, (B) the three writers that hold `r.mu` across a session write (`sendRouteRefreshContext`, `SoftClearPeer`, `announceEOR` without the forward pool) releasing it before they write, and (C) a change to the SDK's emit, and answered "A" (voice-transcribed). The reason is a deadlock: a refresh holds `r.mu` as reader while its write waits on a forked filter plugin's `filter-update`, a reload queues on `r.mu` as writer, the same commit's `config-apply` in that plugin emits the notice, and a subscriber that waits on `r.mu` stays behind the writer until `rpc.FilterUpdateTimeout` expires and the member's `on-error` rejects an unrelated route. | Taking `r.mu`, for reading or writing, anywhere on the subscriber's path, `Reactor.Peers` included. A site that adds a peer to `r.peers` or removes one without replacing the published list under the same `r.mu` hold. Changing a published slice in place. Breaking the cycle instead by releasing `r.mu` in the writers that hold it across a session write, or by changing the SDK's emit. | plan/records/ruling-filter-definition-subscriber-peer-list.md | 2026-11-30 |
 | An incomplete BGP peer definition, an undecodable peer family or a dynamic group that cannot construct its members is reported for the affected peers. Ze remains in service when the BGP engine itself is running. | Treating a peer configuration failure as an essential BGP engine boot failure, or silently omitting the affected peers from doctor. | plan/records/ruling-bgp-peer-failures-and-retry.md | 2026-12-01 |
 | An accepted configuration commit retries every BGP neighbour whose effective definition requires re-establishment, including a neighbour held at startup whose configuration was corrected. This covers changes to the IP connection, negotiated capabilities and message encoding. A neighbour that can apply its change live keeps its session. | Leaving a corrected neighbour stopped until a daemon restart, starting peers from a tentative correction, or restarting an unrelated established neighbour. | plan/records/ruling-bgp-peer-failures-and-retry.md | 2026-12-01 |
+| A firewall term's `source-address` and `destination-address` are leaf-lists, so the config editor adds, removes and places one member at a time (`set`, `delete`, `insert`), and a single member is still written bare. This was chosen over comma text such as the port leaves use, because comma text is one value the editor cannot edit one entry of. In Thomas's words (voice-transcribed): "I agree list of value is the right way". | Writing several addresses of one match as comma text, or any other single-value list form the editor cannot add a member to or remove one from. | plan/records/ruling-firewall-address-leaf-list.md | 2026-12-04 |
 
 ---
 

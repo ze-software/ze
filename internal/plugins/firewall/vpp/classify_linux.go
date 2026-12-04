@@ -43,9 +43,17 @@ func classifyMaskMatch(matches []firewall.Match) (mask, match []byte, err error)
 			mask[9] = 0xff
 			match[9] = proto
 		case firewall.MatchSourceAddress:
-			applyPrefixMaskMatch(mask, match, v.Prefix, 12)
+			// verifyOnePrefix refused any other count at commit; one mask
+			// holds one prefix, so never narrow a list to its first entry.
+			if len(v.Prefixes) != 1 {
+				return nil, nil, fmt.Errorf("source-address with %d prefixes reached the VPP classify table; verify admits exactly one", len(v.Prefixes))
+			}
+			applyPrefixMaskMatch(mask, match, v.Prefixes[0], 12)
 		case firewall.MatchDestinationAddress:
-			applyPrefixMaskMatch(mask, match, v.Prefix, 16)
+			if len(v.Prefixes) != 1 {
+				return nil, nil, fmt.Errorf("destination-address with %d prefixes reached the VPP classify table; verify admits exactly one", len(v.Prefixes))
+			}
+			applyPrefixMaskMatch(mask, match, v.Prefixes[0], 16)
 		case firewall.MatchSourcePort:
 			if len(v.Ranges) > 0 && v.Ranges[0].Lo == v.Ranges[0].Hi {
 				mask[20] = 0xff

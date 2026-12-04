@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/configorder"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -78,10 +79,10 @@ type ForwardAccept struct {
 	// wrote it, a trailing asterisk included. It is empty when the term has
 	// no such match: that emptiness is the guard namesBridge reads.
 	OutputInterface string
-	// Destination is the term's destination-address prefix. It is the invalid
-	// zero prefix when the term has no such match, or names a set: that
-	// invalidity is the guard namesAddress reads.
-	Destination netip.Prefix
+	// Destinations are the members of the term's destination-address
+	// leaf-list, in order. It is empty when the term has no such match, or
+	// names a set: that emptiness is the guard namesAddress reads.
+	Destinations []netip.Prefix
 }
 
 // parseForwardChains reads the operator's firewall config for the chains the
@@ -200,9 +201,12 @@ func acceptOf(from map[string]any) (ForwardAccept, bool) {
 		accept.OutputInterface = device
 		named = true
 	}
-	if written, isWord := from[leafDestinationAddress].(string); isWord {
+	// destination-address is a leaf-list: a bare string at one member, a
+	// slice at several (configvalue.LeafList). A @set member parses as no
+	// prefix and is skipped, since the check reads no set.
+	for _, written := range configvalue.LeafList(from[leafDestinationAddress]) {
 		if prefix, err := netip.ParsePrefix(written); err == nil {
-			accept.Destination = prefix
+			accept.Destinations = append(accept.Destinations, prefix)
 			named = true
 		}
 	}
@@ -222,12 +226,15 @@ func (a ForwardAccept) namesBridge(bridge string) bool {
 	return a.OutputInterface == bridge
 }
 
-// namesAddress answers whether the term's destination prefix holds address.
+// namesAddress answers whether a member of the term's destination-address
+// holds address. A term with no destination member names no address.
 func (a ForwardAccept) namesAddress(address netip.Addr) bool {
-	if !a.Destination.IsValid() {
-		return false
+	for _, destination := range a.Destinations {
+		if destination.Contains(address) {
+			return true
+		}
 	}
-	return a.Destination.Contains(address)
+	return false
 }
 
 // carries answers whether the chain's table carries the family of address.

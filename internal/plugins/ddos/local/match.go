@@ -3,6 +3,8 @@
 package local
 
 import (
+	"net/netip"
+
 	"github.com/ze-software/ze/internal/component/firewall"
 	"github.com/ze-software/ze/internal/core/ddosevent"
 )
@@ -42,7 +44,7 @@ func buildDropTerm(name string, v ddosevent.VectorTuple) firewall.Term {
 		matches = append(matches, firewall.MatchProtocol{Protocol: protocol})
 	}
 	if v.DstPrefix.IsValid() {
-		matches = append(matches, firewall.MatchDestinationAddress{Prefix: v.DstPrefix})
+		matches = append(matches, firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{v.DstPrefix}})
 	}
 	if v.DstPort != 0 {
 		matches = append(matches, firewall.MatchDestinationPort{

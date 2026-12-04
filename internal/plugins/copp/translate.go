@@ -74,7 +74,7 @@ func translatePolicy(policy coppPolicy) firewall.Table {
 			Matches: []firewall.Match{
 				matchTCP,
 				firewall.MatchDestinationPort{Ranges: ports},
-				firewall.MatchSourceAddress{Prefix: prefix},
+				firewall.MatchSourceAddress{Prefixes: []netip.Prefix{prefix}},
 			},
 			Actions: []firewall.Action{firewall.Accept{}},
 		})

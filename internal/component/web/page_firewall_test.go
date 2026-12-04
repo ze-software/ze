@@ -49,7 +49,7 @@ func buildTestFirewallTables() []firewall.Table {
 							Matches: []firewall.Match{
 								firewall.MatchProtocol{Protocol: "tcp"},
 								firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 22, Hi: 22}}},
-								firewall.MatchSourceAddress{Prefix: netip.MustParsePrefix("10.0.0.0/8")},
+								firewall.MatchSourceAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}},
 							},
 							Actions: []firewall.Action{
 								firewall.Counter{},
@@ -479,7 +479,7 @@ func TestFirewallMatchSummary(t *testing.T) {
 			matches: []firewall.Match{
 				firewall.MatchProtocol{Protocol: "tcp"},
 				firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 22, Hi: 22}}},
-				firewall.MatchSourceAddress{Prefix: netip.MustParsePrefix("10.0.0.0/8")},
+				firewall.MatchSourceAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}},
 			},
 			want: "tcp dport 22 saddr 10.0.0.0/8",
 		},
@@ -492,7 +492,7 @@ func TestFirewallMatchSummary(t *testing.T) {
 					{Lo: 8000, Hi: 9000},
 				}},
 			},
-			want: "dport 80,443,8000-9000",
+			want: "dport 80, 443, 8000-9000",
 		},
 		{
 			name: "conn state",
@@ -581,7 +581,7 @@ func TestFirewallMatchSummary(t *testing.T) {
 		{
 			name: "destination address",
 			matches: []firewall.Match{
-				firewall.MatchDestinationAddress{Prefix: netip.MustParsePrefix("192.168.0.0/16")},
+				firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("192.168.0.0/16")}},
 			},
 			want: "daddr 192.168.0.0/16",
 		},
@@ -894,11 +894,11 @@ func TestFormatPortRanges(t *testing.T) {
 		{"multiple", []firewall.PortRange{
 			{Lo: 80, Hi: 80},
 			{Lo: 443, Hi: 443},
-		}, "80,443"},
+		}, "80, 443"},
 		{"mixed", []firewall.PortRange{
 			{Lo: 22, Hi: 22},
 			{Lo: 8000, Hi: 9000},
-		}, "22,8000-9000"},
+		}, "22, 8000-9000"},
 	}
 
 	for _, tt := range tests {

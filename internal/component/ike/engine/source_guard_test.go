@@ -170,7 +170,9 @@ func termGuards(term firewall.Term) (netip.Prefix, string) {
 	for _, m := range term.Matches {
 		switch v := m.(type) {
 		case firewall.MatchSourceAddress:
-			source = v.Prefix
+			if len(v.Prefixes) == 1 {
+				source = v.Prefixes[0]
+			}
 		case firewall.MatchOutputInterface:
 			device = v.Name
 		}
@@ -512,7 +514,7 @@ func termMatchesGuardPacket(term firewall.Term, source netip.Addr, outputDevice 
 	for _, m := range term.Matches {
 		switch v := m.(type) {
 		case firewall.MatchSourceAddress:
-			if !v.Prefix.Contains(source) {
+			if len(v.Prefixes) != 1 || !v.Prefixes[0].Contains(source) {
 				return false
 			}
 		case firewall.MatchOutputInterface:

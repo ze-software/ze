@@ -25,8 +25,8 @@ func TestNativeWirePreservesEveryMatch(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, terms, 1)
 	assert.ElementsMatch(t, []firewall.Match{
-		firewall.MatchDestinationAddress{Prefix: netip.MustParsePrefix("10.1.0.0/24")},
-		firewall.MatchSourceAddress{Prefix: netip.MustParsePrefix("192.0.2.0/24")},
+		firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("10.1.0.0/24")}},
+		firewall.MatchSourceAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}},
 		firewall.MatchProtocol{Protocol: "tcp"},
 		firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 80, Hi: 80}}},
 	}, terms[0].Matches)

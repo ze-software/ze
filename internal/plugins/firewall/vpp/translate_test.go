@@ -58,8 +58,8 @@ func TestTranslateTermSrcDstAddress(t *testing.T) {
 	term := firewall.Term{
 		Name: "src-dst",
 		Matches: []firewall.Match{
-			firewall.MatchSourceAddress{Prefix: netip.MustParsePrefix("10.0.0.0/8")},
-			firewall.MatchDestinationAddress{Prefix: netip.MustParsePrefix("192.168.1.0/24")},
+			firewall.MatchSourceAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}},
+			firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")}},
 		},
 		Actions: []firewall.Action{firewall.Accept{}},
 	}
@@ -83,7 +83,7 @@ func TestTranslateTermIPv6Address(t *testing.T) {
 	term := firewall.Term{
 		Name: "ipv6",
 		Matches: []firewall.Match{
-			firewall.MatchSourceAddress{Prefix: netip.MustParsePrefix("2001:db8::/32")},
+			firewall.MatchSourceAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("2001:db8::/32")}},
 		},
 		Actions: []firewall.Action{firewall.Drop{}},
 	}

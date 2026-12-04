@@ -478,16 +478,16 @@ func evalMatch(m Match, query *TraceQuery, sets map[string]*Set) (matchOutcome, 
 		if !query.SourceIP.IsValid() {
 			return matchMiss, reasonSourceAddrMissing
 		}
-		if !v.Prefix.Contains(query.SourceIP) {
-			return matchMiss, tb.Reset().Str("source-address ").Addr(query.SourceIP).Str(" not in ").Prefix(v.Prefix).String()
+		if !PrefixesContain(v.Prefixes, query.SourceIP) {
+			return matchMiss, tb.Reset().Str("source-address ").Addr(query.SourceIP).Str(" not in ").Str(DisplayPrefixList(v.Prefixes)).String()
 		}
 		return matchHit, ""
 	case MatchDestinationAddress:
 		if !query.DestinationIP.IsValid() {
 			return matchMiss, reasonDestAddrMissing
 		}
-		if !v.Prefix.Contains(query.DestinationIP) {
-			return matchMiss, tb.Reset().Str("destination-address ").Addr(query.DestinationIP).Str(" not in ").Prefix(v.Prefix).String()
+		if !PrefixesContain(v.Prefixes, query.DestinationIP) {
+			return matchMiss, tb.Reset().Str("destination-address ").Addr(query.DestinationIP).Str(" not in ").Str(DisplayPrefixList(v.Prefixes)).String()
 		}
 		return matchHit, ""
 	case MatchProtocol:

@@ -51,7 +51,7 @@ func TestPortZeroKeepsItsMatch(t *testing.T) {
 	require.Len(t, terms, 1)
 
 	assert.ElementsMatch(t, []firewall.Match{
-		firewall.MatchDestinationAddress{Prefix: netip.MustParsePrefix("10.1.0.0/24")},
+		firewall.MatchDestinationAddress{Prefixes: []netip.Prefix{netip.MustParsePrefix("10.1.0.0/24")}},
 		firewall.MatchProtocol{Protocol: "tcp"},
 		firewall.MatchDestinationPort{Ranges: []firewall.PortRange{{Lo: 0, Hi: 0}}},
 	}, terms[0].Matches, "port 0 is a legal value: the rule keeps its port condition")
