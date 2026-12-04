@@ -29,11 +29,11 @@ func captureLogger(t *testing.T, level slog.Level) *bytes.Buffer {
 // runLogged runs chain over update as a live run from 192.0.2.9 in
 // direction, or as a display-only trace when trace is set, and answers the
 // lines the logger wrote.
-func runLogged(t *testing.T, chain *policychain.Chain, update *wireu.WireUpdate, session policyview.Session, direction string, trace bool) string {
+func runLogged(t *testing.T, chain *policychain.Chain, update *wireu.WireUpdate, session *policyview.Session, direction string, trace bool) string {
 	t.Helper()
 	buf := captureLogger(t, slog.LevelDebug)
 	var view policyview.View
-	view.Reset(update, session)
+	view.Reset(update, *session)
 	defer view.Clear()
 	sets := new(policychain.RunSets)
 	sets.SetRoute(policychain.ExternalRoute{Direction: direction, Peer: "192.0.2.9"})
@@ -68,13 +68,14 @@ func pathOf(asns ...uint32) []byte {
 // and none in a display-only trace. Method: capture the logger and run an
 // accepted and a rejected path, then the accepted one as a trace.
 func TestBGPMatchLogsASPathListDecision(t *testing.T) {
-	chain := matchChain(t, "transit")
+	chain := matchChain(t, "from-65001")
 	accepted := bgpUpdate(t, pathOf(65001, 65002))
-	wantLine(t, runLogged(t, chain, accepted, policyview.Session{}, "import", false),
-		"level=INFO", `msg="as-path-list accept"`, "filter=transit", "peer=192.0.2.9", `as-path="65001 65002"`)
-	wantLine(t, runLogged(t, chain, bgpUpdate(t, pathOf(65001, 64512)), policyview.Session{}, "import", false),
-		"level=INFO", `msg="as-path-list reject"`, "filter=transit", `as-path="65001 64512"`)
-	if lines := runLogged(t, chain, accepted, policyview.Session{}, "import", true); lines != "" {
+	var sess policyview.Session
+	wantLine(t, runLogged(t, chain, accepted, &sess, "import", false),
+		"level=INFO", `msg="as-path-list accept"`, "filter=from-65001", "peer=192.0.2.9", `as-path="65001 65002"`)
+	wantLine(t, runLogged(t, chain, bgpUpdate(t, pathOf(65002, 64512)), &sess, "import", false),
+		"level=INFO", `msg="as-path-list reject"`, "filter=from-65001", `as-path="65002 64512"`)
+	if lines := runLogged(t, chain, accepted, &sess, "import", true); lines != "" {
 		t.Fatalf("a trace wrote %q, want nothing", lines)
 	}
 }

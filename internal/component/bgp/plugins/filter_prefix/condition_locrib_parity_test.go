@@ -2,6 +2,7 @@
 package filter_prefix
 
 import (
+	"fmt"
 	"net/netip"
 	"testing"
 
@@ -10,14 +11,24 @@ import (
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 )
 
-// TestPrefixListConditionMatchesLocRIB proves the one prefix-list condition
-// gives the same single-prefix verdict as the Loc-RIB evaluator. Independent
-// expected decisions cover family, subnet and ge/le boundaries, including an
-// unmatched prefix: neither side can pass by copying the other's mistake.
+// TestPrefixListConditionMatchesLocRIB proves the Loc-RIB prefix-list condition
+// gives the same single-prefix membership verdict as the BGP prefix-list
+// condition. Independent expected decisions cover family, subnet and ge/le
+// boundaries, including an unmatched prefix: neither side can pass by copying
+// the other's mistake.
+//
+// VALIDATES: BGP and Loc-RIB prefix-list conditions agree on every boundary.
+// PREVENTS: Divergence between BGP and Loc-RIB prefix-list matching.
 func TestPrefixListConditionMatchesLocRIB(t *testing.T) {
-	config := map[string]any{"entry": map[string]any{
-		"10.0.0.0/8": map[string]any{"ge": "16", "le": "24", "action": "accept"}}}
-	evaluate, err := compileRouteEvaluator("protected", config, nil)
+	listCfg := map[string]any{"entry": map[string]any{
+		"allow-10": map[string]any{"prefix": "10.0.0.0/8", "ge": "16", "le": "24"}}}
+	resolve := func(name, listType string) (map[string]any, error) {
+		if name == "protected" && listType == filterTypeName {
+			return listCfg, nil
+		}
+		return nil, fmt.Errorf("unexpected lookup %s %q", listType, name)
+	}
+	routeCheck, err := compileRouteCondition("protected", resolve)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +47,10 @@ func TestPrefixListConditionMatchesLocRIB(t *testing.T) {
 	} {
 		t.Run(tc.prefix, func(t *testing.T) {
 			prefix := netip.MustParsePrefix(tc.prefix)
-			local := evaluate(ribpolicy.Route{Prefix: prefix})
+			matched, evalErr := routeCheck(&ribpolicy.Route{Prefix: prefix})
+			if evalErr != nil {
+				t.Fatalf("Loc-RIB condition failed on %s: %v", prefix, evalErr)
+			}
 			address := prefix.Addr().AsSlice()
 			nlri := append([]byte{byte(prefix.Bits())}, address[:(prefix.Bits()+7)/8]...)
 			var attrs []byte
@@ -54,8 +68,9 @@ func TestPrefixListConditionMatchesLocRIB(t *testing.T) {
 				t.Fatalf("BGP condition failed instead of judging %s", prefix)
 			}
 			bgpReject := outcome.Action == policychain.OutcomeReject
-			if local.Reject != tc.reject {
-				t.Errorf("Loc-RIB reject = %v, want %v", local.Reject, tc.reject)
+			localReject := !matched
+			if localReject != tc.reject {
+				t.Errorf("Loc-RIB reject = %v, want %v", localReject, tc.reject)
 			}
 			if bgpReject != tc.reject {
 				t.Errorf("BGP reject = %v, want %v", bgpReject, tc.reject)

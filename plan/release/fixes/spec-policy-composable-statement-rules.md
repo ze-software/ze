@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | config |
 | Priority | P1 |
 | Subsystem | bgp |
 | Release reason | Shipped route policy cannot match different prefix ranges on the same peer with different attribute changes or compose multiple allow rules in one chain, blocking standard border-router and transit configurations before first release. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 2/6 |
 | Handoff | - |
 | Updated | 2026-12-04 |
 
@@ -241,7 +241,7 @@ Replace Ze's split `match` and standalone `modify` filter model with composable,
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | Existing `policychain` overlays expose modified communities, `local-preference`, `med`, `next-hop`, `as-path`, and `aigp` to subsequent rules and statements without extra wire rebuilds | `internal/component/bgp/policychain/chain.go` lines 563-590 (`overlayNumeric`, `overlayCommunity`, `overlayAttributes`, `overlayPrefix`) | A rule matching a community set by an earlier `action next` rule would miss it; fix overlay folding before exposing `action next` | Unit test setting community in rule 1 (`action next`) and matching it in rule 2 | unvalidated |
-| A-2 | Removing `policy { modify }` and `policy { match }` and converting all in-repo configs is permitted before the first release | `ai/META-DECISIONS.md` ("Ze is pre-release": no backward compatibility owed; repo configs always use latest YANG format) | If Thomas prefers keeping `match`/`modify` during transition, Choice C-3 switches to coexistence | Thomas's decision on C-3 | unvalidated |
+| A-2 | Removing `policy { modify }` and `policy { match }` and converting all in-repo configs is permitted before the first release | `ai/META-DECISIONS.md` ("Ze is pre-release": no backward compatibility owed; repo configs always use latest YANG format) | If Thomas prefers keeping `match`/`modify` during transition, Choice C-3 switches to coexistence | Thomas's decision on C-3 | confirmed |
 | A-3 | Trailing auto-appended `next-hop:auto`, `llgr-egress`, RFC 8893 post-policy RPKI validation, and RFC 4271/1997/7999 egress rules can run cleanly after an operator rule returns `DecisionAccept` | `internal/component/bgp/reactor/filter_library.go` (`skipRPKIValidation`, `judgeRPKIValidation`, `judgeFinal`) and `policychain/chain.go` (`AutoDefault`) | An immediate `accept` could skip eBGP next-hop rewrite or `LLGR_STALE` enforcement; must be gated by explicit tests | Unit + interop tests verifying eBGP next-hop rewrite, `NO_EXPORT` suppression, and `LLGR_STALE` under immediate `action accept` | unvalidated |
 | A-4 | All existing `bgp-filter-prefix`, `bgp-filter-aspath`, and `bgp-filter-community-match` tests in the repo can be migrated cleanly to pure-data lists + `statement` without losing any RFC requirement proof | `docs/features/rfc-status.md` and `rg` census (76 `modify:`, 165 `prefix-list`, 39 `match` files) | Any RFC-tagged test whose claim changes needs independent `ze-test-judge` approval and fresh `./le rfc record` | Audit of RFC-tagged tests touching policy before editing them | unvalidated |
 | A-5 | `ze-policy-conf.yang` can carry `statement` in `internal/component/policy` (always-on) while BGP-only `when` conditions and `set` leaves augment it from `ze_bgp`-gated packages | `ai/doors/system.md` (compile-out boundary) and existing `augment "/policy:policy/policy:match"` pattern in `ze-filter-prefix.yang` and `ze-filter-aspath.yang` | Non-`ze_bgp` build would fail to compile if BGP leaves lived in `ze-policy-conf.yang` | `go build` without `-tags ze_bgp` + `./le arch tier check` | unvalidated |

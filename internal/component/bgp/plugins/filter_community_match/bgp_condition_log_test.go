@@ -27,11 +27,11 @@ func captureLogger(t *testing.T, level slog.Level) *bytes.Buffer {
 // runLogged runs chain over update as a live run from 192.0.2.9 in
 // direction, or as a display-only trace when trace is set, and answers the
 // lines the logger wrote.
-func runLogged(t *testing.T, chain *policychain.Chain, update *wireu.WireUpdate, session policyview.Session, direction string, trace bool) string {
+func runLogged(t *testing.T, chain *policychain.Chain, update *wireu.WireUpdate, session *policyview.Session, direction string, trace bool) string {
 	t.Helper()
 	buf := captureLogger(t, slog.LevelDebug)
 	var view policyview.View
-	view.Reset(update, session)
+	view.Reset(update, *session)
 	defer view.Clear()
 	sets := new(policychain.RunSets)
 	sets.SetRoute(policychain.ExternalRoute{Direction: direction, Peer: "192.0.2.9"})
@@ -62,13 +62,14 @@ func wantLine(t *testing.T, lines string, want ...string) {
 // in a display-only trace. Method: capture the logger and run a route
 // carrying 65000:100 (accepted) and one carrying 65000:200 (rejected).
 func TestBGPMatchLogsCommunityDecision(t *testing.T) {
-	chain := communityChain(t)
+	chain := singleAllowedChain(t)
 	accepted := conditionUpdate(t, optionalTransitive(8, []byte{0xfd, 0xe8, 0, 100}))
-	wantLine(t, runLogged(t, chain, accepted, policyview.Session{}, "import", false),
+	var sess policyview.Session
+	wantLine(t, runLogged(t, chain, accepted, &sess, "import", false),
 		"level=INFO", `msg="community-match accept"`, "filter=cl", "peer=192.0.2.9")
-	wantLine(t, runLogged(t, chain, conditionUpdate(t, optionalTransitive(8, []byte{0xfd, 0xe8, 0, 200})), policyview.Session{}, "import", false),
+	wantLine(t, runLogged(t, chain, conditionUpdate(t, optionalTransitive(8, []byte{0xfd, 0xe8, 0, 200})), &sess, "import", false),
 		"level=INFO", `msg="community-match reject"`, "filter=cl", "peer=192.0.2.9")
-	if lines := runLogged(t, chain, accepted, policyview.Session{}, "import", true); lines != "" {
+	if lines := runLogged(t, chain, accepted, &sess, "import", true); lines != "" {
 		t.Fatalf("a trace wrote %q, want nothing", lines)
 	}
 }

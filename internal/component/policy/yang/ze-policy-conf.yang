@@ -3,11 +3,17 @@ module ze-policy-conf {
     prefix policy;
 
     import ze-extensions { prefix ze; }
+    import ze-types { prefix zt; }
 
     description
         "The top-level policy root shared by Ze's route policy and policy
          routing. Each route policy filter type adds its list here through an
          augment and marks it ze:filter; policy routing adds its route list.";
+
+    revision 2026-12-04 {
+        description "Add composable policy statement with ordered rules, inline prefix matching,
+                     four rule actions (accept, deny, next, continue), and default continue.";
+    }
 
     revision 2026-10-30 {
         description "Initial revision: the policy root moves out of bgp.";
@@ -205,6 +211,198 @@ module ze-policy-conf {
                 }
                 description "Match routes whose RPKI Route Origin Validation state (RFC 6811 Section 2, RFC 8893 Section 3) is one of the listed states. Available identically in BGP ingress, redistribution, and BGP egress policy; on egress, the state is determined from the effective origin AS as the route will be announced to the peer after egress configuration and policy.";
                 ze:help "Match routes by RPKI origin validation state (valid, not-found, invalid)";
+            }
+        }
+
+        list statement {
+            ze:filter;
+            key "name";
+            description "An ordered list of policy rules evaluated top-to-bottom. Each matching rule applies
+                         its edits and takes its action: accept or deny ends the whole chain immediately,
+                         next steps to the next rule (or default after the last rule), and continue exits
+                         the statement past default to the next statement in the chain.";
+            ze:help "Named composable route policy statement with ordered rules.";
+
+            leaf name {
+                type string { length "1..max"; }
+                description "A filter chain names this statement by this value.";
+                ze:help "Statement name, referenced in a filter chain.";
+            }
+
+            list rule {
+                key "name";
+                ordered-by user;
+                description "Rules are evaluated in the order configured. A rule whose when conditions all
+                             hold applies its edits and executes its action; an unmatched rule steps to the
+                             next rule, or to the statement default after the last rule.";
+                ze:help "Ordered policy rule inside this statement.";
+
+                leaf name {
+                    type string { length "1..max"; }
+                    description "Identifies this rule within the statement for ordering, editing, and trace output.";
+                    ze:help "Rule name within this statement.";
+                }
+
+                container when {
+                    description "Conditions that must all hold for this rule to match. Within one leaf-list
+                                 or list condition, values are alternatives; across conditions, every named
+                                 condition must hold. An omitted when container matches every route.";
+                    ze:help "Conditions a route must satisfy for this rule to match.";
+
+                    list prefix {
+                        key "prefix";
+                        ordered-by user;
+                        description "Match routes whose prefix lies within one of the listed CIDR prefixes and
+                                     satisfies its length bounds. When neither ge nor le is set, the prefix
+                                     matches its exact length only; ge alone matches ge..family-max; le alone
+                                     matches prefix-length..le.";
+                        ze:help "Inline CIDR prefix conditions with optional ge and le bounds.";
+
+                        leaf prefix {
+                            type union {
+                                type zt:prefix-ipv4;
+                                type zt:prefix-ipv6;
+                            }
+                            description "IPv4 or IPv6 CIDR prefix to match. When neither ge nor le is given,
+                                         only this exact prefix and mask length match.";
+                            ze:help "IPv4 or IPv6 CIDR prefix to match.";
+                        }
+
+                        leaf ge {
+                            type uint8 { range "0..128"; }
+                            description "Minimum prefix length (inclusive). Must be at least the entry prefix
+                                         length and at most 32 for IPv4 or 128 for IPv6. When ge is set without
+                                         le, the upper bound is the family maximum.";
+                            ze:help "Minimum matching prefix length (greater-than-or-equal).";
+                        }
+
+                        leaf le {
+                            type uint8 { range "0..128"; }
+                            description "Maximum prefix length (inclusive). Must be at least ge (or the entry
+                                         prefix length when ge is omitted) and at most 32 for IPv4 or 128 for IPv6.";
+                            ze:help "Maximum matching prefix length (less-than-or-equal).";
+                        }
+                    }
+
+                    leaf-list family {
+                        type string { length "1..max"; }
+                        description "An address family name such as ipv4/unicast or ipv6/unicast.";
+                        ze:help "Match routes of this address family.";
+                    }
+
+                    leaf-list next-hop {
+                        type string { length "1..max"; }
+                        description "An address prefix the route's next hop lies in, such as 192.0.2.0/24 or
+                                     2001:db8::1/128. A route with no next hop (connected) does not match.";
+                        ze:help "Match routes whose next hop is in this prefix.";
+                    }
+
+                    leaf-list interface {
+                        type string { length "1..max"; }
+                        description "The outgoing interface the route names.";
+                        ze:help "Match routes through this interface.";
+                    }
+
+                    container metric {
+                        description "The route's metric as its source states it: the SPF metric or cost of an IGP
+                                     route, or a static route's configured metric. Either bound may be left out;
+                                     a minimum above the maximum is refused.";
+                        ze:help "Match routes whose metric is in this range.";
+                        leaf minimum {
+                            type uint32;
+                            description "The lowest metric that matches, inclusive. Left out, the range starts at 0.";
+                            ze:help "Lowest metric that matches.";
+                        }
+                        leaf maximum {
+                            type uint32;
+                            description "The highest metric that matches, inclusive. Left out, the range ends at
+                                         4294967295.";
+                            ze:help "Highest metric that matches.";
+                        }
+                    }
+
+                    uses route-source-conditions;
+
+                    leaf-list rpki-validation-state {
+                        type enumeration {
+                            enum valid { ze:help "A covering VRP authorizes the prefix and effective origin AS (RFC 6811)."; }
+                            enum not-found { ze:help "No covering VRP exists for the prefix (RFC 6811)."; }
+                            enum invalid { ze:help "A covering VRP exists, and none authorizes the prefix length and effective origin AS (RFC 6811)."; }
+                        }
+                        description "Match routes whose RPKI Route Origin Validation state (RFC 6811 Section 2,
+                                     RFC 8893 Section 3) is one of the listed states. Available identically in BGP
+                                     ingress, redistribution, and BGP egress policy.";
+                        ze:help "Match routes by RPKI origin validation state (valid, not-found, invalid).";
+                    }
+                }
+
+                container set {
+                    description "Route attributes to set when this rule matches. Only the declared leaves are
+                                 modified; every other attribute remains unchanged.";
+                    ze:help "Attributes set on routes matching this rule.";
+
+                    leaf distance {
+                        type uint8;
+                        description "Set the administrative distance of a matching route in the Loc-RIB,
+                                     replacing the distance declared for its protocol. Valid on Loc-RIB
+                                     import chains only; refused on BGP chains.";
+                        ze:help "Set the administrative distance of a Loc-RIB route (0-255).";
+                    }
+
+                    leaf tag {
+                        type uint32;
+                        description "Replace the route's administrative tag in the Loc-RIB or IGP export
+                                     with this value. Refused on BGP chains.";
+                        ze:help "Set the administrative tag of a route.";
+                    }
+
+                    leaf metric {
+                        type uint32 { range "0..16777215"; }
+                        description "Advertise a matching redistributed route with this IGP metric: the prefix
+                                     metric of an IS-IS export or the 24-bit metric of an OSPF AS-external LSA.
+                                     Valid on IGP export chains only.";
+                        ze:help "Set the metric an IGP export advertises (0-16777215).";
+                    }
+
+                    leaf metric-type {
+                        type enumeration {
+                            enum type-1 { ze:help "External metric in OSPF cost units, added to the internal distance."; }
+                            enum type-2 { ze:help "External metric larger than any internal path, compared alone."; }
+                        }
+                        description "RFC 2328 Section 2.3 states that a Type 1 external metric is in the same
+                                     units as the OSPF cost, and a Type 2 metric is larger than any internal
+                                     path. Valid on OSPF export chains only.";
+                        ze:help "Set the OSPF external metric type of an exported route.";
+                    }
+                }
+
+                leaf action {
+                    type enumeration {
+                        enum accept { ze:help "Apply edits and accept the route immediately across the chain."; }
+                        enum deny { ze:help "Drop the route immediately across the chain."; }
+                        enum next { ze:help "Apply edits and continue to the next rule in this statement."; }
+                        enum continue { ze:help "Apply edits and exit this statement to the next chain member."; }
+                    }
+                    mandatory true;
+                    description "Decision taken when this rule matches a route. accept and deny terminate the
+                                 entire filter chain immediately; next advances to the next rule (or default
+                                 after the last rule); continue skips remaining rules and default and moves to
+                                 the next statement in the chain.";
+                    ze:help "Action taken when this rule matches (accept, deny, next, continue).";
+                }
+            }
+
+            leaf default {
+                type enumeration {
+                    enum continue { ze:help "Pass unmatched routes to the next member in the filter chain."; }
+                    enum accept { ze:help "Accept unmatched routes immediately across the chain."; }
+                    enum deny { ze:help "Drop unmatched routes immediately across the chain."; }
+                }
+                default continue;
+                description "Disposition when evaluation reaches the end of the statement's rules without
+                             hitting accept, deny, or continue. Defaults to continue so guard, tagger, and
+                             allow statements compose in a chain without boilerplate.";
+                ze:help "Default action when no rule terminates evaluation (default continue).";
             }
         }
     }

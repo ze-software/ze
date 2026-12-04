@@ -5,13 +5,15 @@ module ze-filter-aspath {
     import ze-policy-conf { prefix policy; }
     import ze-extensions { prefix ze; }
 
-    description "AS-path regex filter type for the BGP policy framework.
-                 Named as-path-lists with ordered regex entries (first match wins)
-                 and accept/reject actions. The AS-path is converted to a
-                 space-separated decimal string (e.g. '65001 65002 65003') and
-                 each entry's regex is matched against it using Go RE2 semantics
-                 (linear time, no backtracking -- inherently ReDoS-safe).
-                 Referenced from peer filter chains as bgp-filter-aspath:NAME.";
+    description "Pure-data AS-path regex lists for Ze BGP route policy.
+                 Named as-path-lists hold Go RE2 regular expression entries matched
+                 against the space-separated decimal AS-path string (e.g. '65001 65002').
+                 Referenced from policy statement rules via when { as-path NAME; }.";
+
+    revision 2026-12-04 {
+        description "Convert as-path-list to a pure-data membership list without per-entry action
+                     or ze:filter, and augment policy statement rule when.";
+    }
 
     revision 2026-04-12 {
         description "Initial revision";
@@ -31,52 +33,45 @@ module ze-filter-aspath {
         }
     }
 
+    augment "/policy:policy/policy:statement/policy:rule/policy:when" {
+        description "The as-path condition of a policy statement rule: the AS-path filter registers
+                     it, so a build without BGP has no such condition.";
+        leaf as-path {
+            type string { length "1..max"; }
+            ze:reference "policy-as-path-list";
+            description "The UPDATE matches this condition when any regex entry in the named as-path-list
+                         matches its space-separated decimal AS path. The editor completes configured
+                         as-path-lists, and a commit naming any other is refused. Valid on BGP chains only.";
+            ze:help "Match routes whose AS path matches the named as-path-list.";
+        }
+    }
+
     augment "/policy:policy" {
         list as-path-list {
-            ze:filter;
             key "name";
-            description "Each list holds an ordered set of regex entries. Ze evaluates the
-entries in order, and the first match wins. No match is an implicit deny, so Ze rejects
-the route.";
-            ze:help "Named AS-path regex filter instance.";
+            description "Named pure-data AS-path regex set referenced from policy statement rules. A route
+                matches the list when any entry's regex matches its space-separated decimal AS path.";
+            ze:help "Named pure-data AS-path regex list referenced from policy statements.";
 
             leaf name {
                 type string;
-                description "A peer filter chain references this instance as
-bgp-filter-aspath:NAME or as as-path-list:NAME.";
-                ze:help "Filter instance name, referenced in a peer filter chain.";
+                description "Identifier referenced from a policy statement's when { as-path NAME; } condition.";
+                ze:help "AS-path-list name, referenced from statement when conditions.";
             }
 
             list entry {
                 key "regex";
                 ordered-by user;
-                description "Ze matches each entry against the space-separated AS-path string,
-in the configured order. The first entry that matches wins.";
-                ze:help "One regex entry of the ordered list.";
+                description "Regular expression entry checked against the space-separated decimal AS-path
+                    string. A route belongs to the as-path-list when any entry matches.";
+                ze:help "One regex entry of the pure-data AS-path list.";
 
                 leaf regex {
                     type string;
-                    description "Ze builds the AS-path string from the decimal ASNs, with one
-space between them. '^65001$' matches one AS exactly. '^65001 ' matches a path that
-starts with AS 65001. '^$' matches an empty AS-path, which is a locally originated
-route. The syntax is Go RE2, which guarantees linear time. The maximum length is 512
-characters.";
+                    description "Ze builds the AS-path string from the decimal ASNs, with one space between
+                        them. '^65001$' matches one AS exactly. '^65001 ' matches a path starting with AS
+                        65001. '^$' matches an empty AS-path. Syntax is Go RE2 (linear time, max 512 chars).";
                     ze:help "Regular expression matched against the decimal AS-path string.";
-                }
-
-                leaf action {
-                    type enumeration {
-                        enum accept {
-                            ze:help "Accept a route whose AS-path matches.";
-                        }
-                        enum reject {
-                            ze:help "Reject a route whose AS-path matches.";
-                        }
-                    }
-                    default accept;
-                    description "The first entry whose pattern matches decides the UPDATE, and no later entry is read. A
-                        route whose path matches no entry is rejected, so a list needs no closing reject entry.";
-                    ze:help "Action applied when this entry's regex matches.";
                 }
             }
         }

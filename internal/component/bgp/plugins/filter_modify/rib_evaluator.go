@@ -161,12 +161,12 @@ func compileRouteEvaluator(name string, instance map[string]any, resolve policy.
 		if err != nil {
 			// The source condition could not judge the route, so the chain
 			// cannot pass it unchanged: it fails closed.
-			return policy.RouteResult{Reject: true}
+			return policy.RouteResult{Verdict: policy.RouteVerdictDeny}
 		}
 		if !matches {
-			return policy.RouteResult{}
+			return policy.RouteResult{Verdict: policy.RouteVerdictContinue}
 		}
-		return policy.RouteResult{Sets: sets}
+		return policy.RouteResult{Verdict: policy.RouteVerdictContinue, Sets: sets}
 	}, nil
 }
 

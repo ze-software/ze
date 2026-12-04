@@ -4,13 +4,13 @@
 //
 // Config parsing for the bgp-filter-community-match plugin.
 //
-// Reads named community-match definitions out of the top-level policy root:
+// Reads named pure-data community-match definitions out of the top-level policy root:
 //
-//	policy { community-match NAME { entry COMMUNITY { type T; action A; } } }
+//	policy { community-match NAME { entry COMMUNITY { type T; } } }
 //
 // Each list becomes a *communityList with ordered entries. Configured values
 // are parsed and normalized to the attribute formatter's text representation
-// once, so runtime matching remains a string comparison.
+// once, so runtime matching compares canonical wire bytes.
 package filter_community_match
 
 import (
@@ -54,17 +54,12 @@ func parseCommunityLists(policyCfg map[string]any) (map[string]*communityList, e
 	return result, nil
 }
 
-// parseCommunityEntries reads the inner entry list for one community-match, in the
-// order the operator wrote the entries.
+// parseCommunityEntries reads the inner entry list for one community-match, in
+// the order the operator wrote the entries.
 //
-// The `entry` list is `ordered-by user` (yang/ze-filter-community-match.yang) because evaluation is
-// first-match-wins, so configorder.Entries is the reader. configvalue.ListEntries
-// sorts by key, which would silently reorder the entries a filter decision
-// depends on.
-//
-// A list of two or more entries delivered with no order is still refused, by
-// configorder rather than here. That refusal is the guard that made this defect
-// loud instead of silent, and it stays.
+// The `entry` list is `ordered-by user` (yang/ze-filter-community-match.yang),
+// so configorder.Entries is the reader. A list of two or more entries delivered
+// with no order is refused by configorder.
 func parseCommunityEntries(listName string, listMap map[string]any) ([]communityEntry, error) {
 	entries, err := configorder.Entries(listMap, "entry", "community")
 	if err != nil {
@@ -99,11 +94,6 @@ func parseOneCommunityEntry(listName, communityStr string, m map[string]any) (co
 	if err != nil {
 		return communityEntry{}, err
 	}
-
-	act, err := parseCommunityAction(listName, communityStr, m["action"])
-	if err != nil {
-		return communityEntry{}, err
-	}
 	canonical, err := attribute.CanonicalCommunity(communityStr, ctype)
 	if err != nil {
 		return communityEntry{}, fmt.Errorf("community-match %q entry %q: %w", listName, communityStr, err)
@@ -112,7 +102,6 @@ func parseOneCommunityEntry(listName, communityStr string, m map[string]any) (co
 	return communityEntry{
 		community: canonical,
 		ctype:     ctype,
-		action:    act,
 	}, nil
 }
 
@@ -125,32 +114,14 @@ func parseCommunityType(listName, communityStr string, raw any) (communityType, 
 	if !ok {
 		return communityStandard, fmt.Errorf("community-match %q entry %q: type is not a string", listName, communityStr)
 	}
-	if s == "standard" {
+	switch s {
+	case "standard":
 		return communityStandard, nil
-	}
-	if s == "large" {
+	case "large":
 		return communityLarge, nil
-	}
-	if s == "extended" {
+	case "extended":
 		return communityExtended, nil
+	default:
+		return communityStandard, fmt.Errorf("community-match %q entry %q: invalid type %q", listName, communityStr, s)
 	}
-	return communityStandard, fmt.Errorf("community-match %q entry %q: invalid type %q", listName, communityStr, s)
-}
-
-// parseCommunityAction validates the action leaf. Defaults to accept.
-func parseCommunityAction(listName, communityStr string, raw any) (action, error) {
-	if raw == nil {
-		return actionAccept, nil
-	}
-	s, ok := raw.(string)
-	if !ok {
-		return actionAccept, fmt.Errorf("community-match %q entry %q: action is not a string", listName, communityStr)
-	}
-	if s == "accept" {
-		return actionAccept, nil
-	}
-	if s == "reject" {
-		return actionReject, nil
-	}
-	return actionAccept, fmt.Errorf("community-match %q entry %q: invalid action %q", listName, communityStr, s)
 }

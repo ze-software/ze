@@ -5,13 +5,15 @@ module ze-filter-community-match {
     import ze-policy-conf { prefix policy; }
     import ze-extensions { prefix ze; }
 
-    description "Community match filter type for the BGP policy framework.
-                 Named community-lists with ordered match entries (first match wins)
-                 and accept/reject actions. Checks for presence of a community value
-                 in the route's standard, large, or extended community attributes.
-                 Referenced from peer filter chains as community-match:NAME.
-                 Separate from the tag/strip community plugin (bgp-filter-community)
-                 because intent differs: filtering vs modification.";
+    description "Pure-data community match lists for Ze BGP route policy.
+                 Named community-match lists hold standard, large, or extended community
+                 entries for pure membership testing.
+                 Referenced from policy statement rules via when { community-match NAME; }.";
+
+    revision 2026-12-04 {
+        description "Convert community-match to a pure-data membership list without per-entry action
+                     or ze:filter, and augment policy statement rule when with community-match.";
+    }
 
     revision 2026-04-12 {
         description "Initial revision";
@@ -33,31 +35,40 @@ module ze-filter-community-match {
         }
     }
 
+    augment "/policy:policy/policy:statement/policy:rule/policy:when" {
+        description "The named community-match list condition of a policy statement rule: the community
+                     match filter registers it, so a build without BGP has no such condition.";
+        leaf community-match {
+            type string { length "1..max"; }
+            ze:reference "policy-community-match";
+            description "The route matches this condition when any community entry in the named
+                         community-match list is present in the route's standard, large, or extended
+                         community attributes. Valid on BGP chains only; refused on Loc-RIB chains.";
+            ze:help "Match routes carrying any community in the named community-match list.";
+        }
+    }
+
     augment "/policy:policy" {
         list community-match {
-            ze:filter;
             key "name";
-            description "Each list holds an ordered set of match entries. Ze reads
-                         the entries in order, and the first match wins. No match is
-                         an implicit deny, so the route is rejected.";
-            ze:help "Named community match filter instance.";
+            description "Named pure-data community set referenced from policy statement rules. A route
+                         matches the list when any listed community value is present in its community
+                         attributes.";
+            ze:help "Named pure-data community list referenced from policy statements.";
 
             leaf name {
                 type string;
-                description "The filter answers accept or reject for the whole UPDATE, and never rewrites it. A chain
-                    that names a list Ze does not hold rejects every route of that peer, because the filter fails
-                    closed.";
-                ze:help "Filter instance name (referenced in peer filter chains
-                         as community-match:NAME).";
+                description "Identifier referenced from a policy statement's when { community-match NAME; }
+                    condition. A commit naming a community-match list Ze does not hold is refused.";
+                ze:help "Community-match list name, referenced from statement when conditions.";
             }
 
             list entry {
                 key "community";
                 ordered-by user;
-                description "Ze reads the entries in order, and the first match wins.
-                             An entry checks whether the named community value is
-                             present in the route's community attributes.";
-                ze:help "Ordered match entry, checked against the route's community attributes.";
+                description "One community membership entry. A route belongs to the community-match list
+                             when any entry's community value is present in the matching attribute type.";
+                ze:help "Community membership entry checked against route community attributes.";
 
                 leaf community {
                     type string;
@@ -91,22 +102,6 @@ module ze-filter-community-match {
                         not see a value that sits in the LARGE COMMUNITIES attribute. Write one entry for each
                         attribute the route can carry the value in.";
                     ze:help "Which community attribute type to check.";
-                }
-
-                leaf action {
-                    type enumeration {
-                        enum accept {
-                            ze:help "Accept routes containing this community";
-                        }
-                        enum reject {
-                            ze:help "Reject routes containing this community";
-                        }
-                    }
-                    default accept;
-                    description "The first entry whose community the route carries decides the UPDATE, and no later
-                        entry is read. A route that carries none of the listed communities is rejected, so a list
-                        needs no closing reject entry.";
-                    ze:help "Action applied when this community is found in the route.";
                 }
             }
         }

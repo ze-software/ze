@@ -3,22 +3,22 @@
     "rid": "RFC8955-3-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go::TestRFC8955CommunityPolicyAcceptsAPermittedFlowSpecRoute",
-    "unit-sha": "e555647dadbca154",
+    "unit-sha": "9bde6fe88eeb4a86",
     "claim-sha": "27db2d06ebc0362c",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/filter_community_match/condition.go::judgeEntries",
-    "producer-sha": "b9453f5527ddd516",
+    "producer-sha": "e9116f272510208e",
     "break": "body of judgeEntries replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8955-3-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/filter_community_match/rfc8955_flowspec_test.go::TestRFC8955CommunityPolicyRejectsADeniedFlowSpecRoute",
-    "unit-sha": "d2d53a35d792d576",
-    "claim-sha": "f27632312d660116",
+    "unit-sha": "04bf2e4bc0ab2b55",
+    "claim-sha": "b7ec47125a5e395c",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/filter_community_match/condition.go::judgeEntries",
-    "producer-sha": "b9453f5527ddd516",
+    "producer-sha": "e9116f272510208e",
     "break": "body of judgeEntries replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {

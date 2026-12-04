@@ -6,10 +6,16 @@ module ze-filter-prefix {
     import ze-extensions { prefix ze; }
     import ze-types { prefix zt; }
 
-    description "Prefix-list filter type for the BGP policy framework.
-                 Named prefix-lists with ordered match entries (first match wins),
-                 ge/le length ranges, and accept/reject actions.
-                 Referenced from peer filter chains as bgp-filter-prefix:NAME.";
+    description "Pure-data prefix-list definitions for Ze route policy.
+                 Named prefix-lists hold ordered named entries with CIDR prefixes
+                 and optional ge/le length bounds (exact match when neither is set).
+                 Referenced from policy statement rules via when { prefix-list NAME; }.";
+
+    revision 2026-12-04 {
+        description "Convert prefix-list to a pure-data list keyed by entry name with exact-match
+                     default on omitted ge/le, remove per-entry action and ze:filter, and augment
+                     policy statement rule when.";
+    }
 
     revision 2026-04-11 {
         description "Initial revision";
@@ -28,81 +34,79 @@ module ze-filter-prefix {
         }
     }
 
+    augment "/policy:policy/policy:statement/policy:rule/policy:when" {
+        description "The prefix-list condition of a policy statement rule: the prefix filter registers
+                     it, so a build without BGP has no such condition.";
+        leaf prefix-list {
+            type string { length "1..max"; }
+            ze:reference "policy-prefix-list";
+            description "The route matches this condition when any entry in the named prefix-list matches
+                         its prefix and mask length bounds. The editor completes configured prefix-lists,
+                         and a commit naming any other is refused.";
+            ze:help "Match routes whose prefix belongs to the named prefix-list.";
+        }
+    }
+
     augment "/policy:policy" {
         list prefix-list {
-            ze:filter;
             key "name";
-            description "Each list holds an ordered set of match entries. Ze evaluates
-                         the entries in order, and the first match wins. A route prefix
-                         that matches no entry is denied.";
-            ze:help "Named prefix-list filter instance.";
+            description "Named pure-data prefix set referenced from policy statement rules. Each list holds
+                         named CIDR entries with optional ge/le length bounds; a route prefix matches the
+                         list when any entry matches it.";
+            ze:help "Named pure-data prefix-list referenced from policy statements.";
 
             leaf name {
                 type string;
-                description "A chain that names a list Ze does not hold rejects every route of that peer, because the
-                    filter fails closed. The same happens for an UPDATE that arrives before the config reached the
-                    plugin.";
-                ze:help "Filter instance name (referenced in peer filter chains
-                         as bgp-filter-prefix:NAME).";
+                description "Identifier referenced from a policy statement's when { prefix-list NAME; }
+                    condition. A commit naming a prefix-list Ze does not hold is refused.";
+                ze:help "Prefix-list name, referenced from statement when conditions.";
             }
 
             list entry {
-                key "prefix";
+                key "name";
                 ordered-by user;
-                description "Ze judges each prefix of an UPDATE on its own. An UPDATE whose prefixes are all accepted
-                    passes unchanged, and one whose prefixes are all rejected is dropped. A mixed UPDATE is
-                    rewritten to carry the accepted prefixes only. An UPDATE that carries no prefix is accepted.";
-                ze:help "Ordered match entry. First match wins per route prefix.";
+                description "Named CIDR entry in this prefix-list. Keying by name allows multiple length
+                    ranges on the same base prefix (for example 0.0.0.0/0 le 7 and 0.0.0.0/0 ge 25) to
+                    coexist in one list. When neither ge nor le is set, only the exact prefix length
+                    matches; ge alone matches ge..family-max; le alone matches prefix-length..le.";
+                ze:help "Named CIDR prefix entry with optional ge and le length bounds.";
+
+                leaf name {
+                    type string { length "1..max"; }
+                    description "Identifies this entry within the prefix-list so multiple entries may share
+                        the same base CIDR with different ge/le bounds.";
+                    ze:help "Entry name within this prefix-list.";
+                }
 
                 leaf prefix {
                     type union {
                         type zt:prefix-ipv4;
                         type zt:prefix-ipv6;
                     }
-                    description "The prefix is the list key, so one entry holds one prefix and its length window. The
-                        length of the prefix is the lower bound of that window until ge moves it. A prefix Ze cannot
-                        parse rejects the UPDATE.";
-                    ze:help "IPv4 or IPv6 CIDR prefix to match.
-                             Match requires the route prefix be a subnet of this prefix.";
+                    mandatory true;
+                    description "IPv4 or IPv6 CIDR prefix to match. When neither ge nor le is given, only
+                        routes matching this exact prefix and mask length satisfy the entry.";
+                    ze:help "IPv4 or IPv6 CIDR prefix to match.";
                 }
 
                 leaf ge {
                     type uint8 {
                         range "0..128";
                     }
-                    description "Ze refuses a value of more than 32 on an IPv4 entry, and more than 128 on an IPv6
-                        entry. Ze also refuses a ge greater than the le of the same entry. Write 0.0.0.0/0 with ge 8
-                        and le 24 to accept every route between /8 and /24.";
-                    ze:help "Minimum match length (greater-than-or-equal).
-                             Defaults to the prefix length of this entry.";
+                    description "Minimum match length (inclusive). Must be at least the entry prefix length
+                        and at most 32 for IPv4 or 128 for IPv6, and never greater than le. When ge is set
+                        without le, the upper bound defaults to 32 for IPv4 or 128 for IPv6.";
+                    ze:help "Minimum matching prefix length (greater-than-or-equal).";
                 }
 
                 leaf le {
                     type uint8 {
                         range "0..128";
                     }
-                    description "The default accepts every length inside the entry, so an entry with no le and no ge
-                        matches the prefix and everything under it. Ze refuses a value greater than the family
-                        maximum rather than letting the entry match nothing.";
-                    ze:help "Maximum match length (less-than-or-equal).
-                             Defaults to 32 for IPv4 or 128 for IPv6.";
-                }
-
-                leaf action {
-                    type enumeration {
-                        enum accept {
-                            ze:help "Accept route prefixes matching this entry.";
-                        }
-                        enum reject {
-                            ze:help "Reject route prefixes matching this entry.";
-
-                        }
-                    }
-                    default accept;
-                    description "The first entry that matches a route prefix decides it, and no later entry is read for
-                        that prefix. A prefix that matches no entry is rejected, so a list needs no closing reject
-                        entry.";
-                    ze:help "Action applied when this entry matches a route prefix.";
+                    description "Maximum match length (inclusive). When neither ge nor le is set, the entry
+                        matches only its exact prefix length. When le is set without ge, the lower bound is
+                        the entry prefix length. Refused above 32 for IPv4 or 128 for IPv6.";
+                    ze:help "Maximum matching prefix length (less-than-or-equal).";
                 }
             }
         }

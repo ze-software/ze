@@ -17,20 +17,20 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 )
 
-// flowFramingChain compiles a one-member chain naming a match whose
-// prefix-list accepts 10.0.0.0/8 ge 16 le 24 and every IPv6 prefix, so an
+// flowFramingChain compiles a one-member chain naming a match whose pure-data
+// prefix-list matches 10.0.0.0/8 ge 16 le 24 and every IPv6 prefix, so an
 // IPv6 rule is accepted exactly when its destination reads as a prefix.
 func flowFramingChain(t *testing.T) *policychain.Chain {
 	t.Helper()
 	listCfg := map[string]any{"entry": []any{
-		map[string]any{"prefix": "10.0.0.0/8", "ge": "16", "le": "24", "action": "accept"},
-		map[string]any{"prefix": "::/0", "ge": "0", "le": "128", "action": "accept"},
+		map[string]any{"name": "v4", "prefix": "10.0.0.0/8", "ge": "16", "le": "24"},
+		map[string]any{"name": "v6", "prefix": "::/0", "ge": "0", "le": "128"},
 	}}
 	reg, err := policy.NewRegistry(
-		policy.Instance{Name: "framing", Type: filterTypeName, Config: listCfg},
 		policy.Instance{Name: "m", Type: policy.MatchFilterType, Config: map[string]any{filterTypeName: "framing"}},
 	)
 	require.NoError(t, err)
+	reg.AddData(filterTypeName, "framing", listCfg)
 	chain, err := policychain.Compile(testAttachmentBGP, reg, []policychain.Member{{Name: "m"}}, policy.FinalAccept, policychain.Bases{})
 	require.NoError(t, err)
 	return chain

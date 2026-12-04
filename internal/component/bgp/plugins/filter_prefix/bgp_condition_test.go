@@ -82,18 +82,18 @@ func flowRule(rd bool, components ...byte) []byte {
 }
 
 // matchChain compiles a one-member chain naming a match whose prefix-list
-// condition names the protected list (10.0.0.0/8 ge 16 le 24 accept).
+// condition names the protected pure-data list (10.0.0.0/8 ge 16 le 24).
 func matchChain(t *testing.T) *policychain.Chain {
 	t.Helper()
 	listCfg := map[string]any{"entry": map[string]any{
-		"10.0.0.0/8": map[string]any{"ge": "16", "le": "24", "action": "accept"}}}
+		"allow-10": map[string]any{"prefix": "10.0.0.0/8", "ge": "16", "le": "24"}}}
 	reg, err := policy.NewRegistry(
-		policy.Instance{Name: "protected", Type: filterTypeName, Config: listCfg},
 		policy.Instance{Name: "m", Type: policy.MatchFilterType, Config: map[string]any{filterTypeName: "protected"}},
 	)
 	if err != nil {
 		t.Fatalf("registry: %v", err)
 	}
+	reg.AddData(filterTypeName, "protected", listCfg)
 	chain, err := policychain.Compile(testAttachmentBGP, reg, []policychain.Member{{Name: "m"}}, policy.FinalAccept, policychain.Bases{})
 	if err != nil {
 		t.Fatalf("compile: %v", err)

@@ -31,9 +31,9 @@ func init() {
 	MustRegisterRouteEvaluator("test-bogon", func(_ string, _ map[string]any, _ InstanceResolver) (RouteEvaluator, error) {
 		return func(r ribpolicy.Route) RouteResult {
 			if r.Prefix == testBogon {
-				return RouteResult{Reject: true}
+				return RouteResult{Verdict: RouteVerdictDeny}
 			}
-			return RouteResult{Sets: ribpolicy.Sets{Tag: 7, HasTag: true}}
+			return RouteResult{Verdict: RouteVerdictContinue, Sets: ribpolicy.Sets{Tag: 7, HasTag: true}}
 		}, nil
 	})
 	MustRegisterFilterType("test-no-evaluator", []Field{FieldPrefix}, nil)

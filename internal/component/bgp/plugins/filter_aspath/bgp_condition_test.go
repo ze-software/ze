@@ -22,16 +22,18 @@ func init() {
 	policy.MustRegisterAttachment("bgp", testAttachmentBGP, []policy.Field{policy.FieldASPath}, nil)
 }
 
-// testLists are the as-path-lists the parity cases judge: "transit" rejects
-// a path through 64512 and accepts one learned from 65001; "empty" accepts
-// only a path with no ASN, and the four-octet ASN 4200000000 alone.
+// testLists are the pure-data as-path-lists the parity cases judge:
+// "private-64512" matches any path containing 64512, "from-65001" matches a
+// path learned from 65001, and "empty" matches an empty path or the four-octet
+// ASN 4200000000 alone.
 func testLists() map[string]map[string]any {
-	entry := func(regex, action string) map[string]any {
-		return map[string]any{"regex": regex, "action": action}
+	entry := func(regex string) map[string]any {
+		return map[string]any{"regex": regex}
 	}
 	return map[string]map[string]any{
-		"transit": {"entry": []any{entry("(^| )64512( |$)", "reject"), entry("^65001( |$)", "accept")}},
-		"empty":   {"entry": []any{entry("^$", "accept"), entry("^4200000000$", "accept")}},
+		"private-64512": {"entry": []any{entry("(^| )64512( |$)")}},
+		"from-65001":    {"entry": []any{entry("^65001( |$)")}},
+		"empty":         {"entry": []any{entry("^$"), entry("^4200000000$")}},
 	}
 }
 
@@ -67,29 +69,44 @@ func bgpUpdate(t *testing.T, attrs []byte) *wireu.WireUpdate {
 }
 
 // matchChain compiles a one-member chain naming a match whose as-path
-// condition names the list.
+// condition names list, or for "transit" a two-member chain rejecting
+// private-64512 before accepting from-65001.
 func matchChain(t *testing.T, list string) *policychain.Chain {
 	t.Helper()
-	instances := []policy.Instance{{Name: "m", Type: policy.MatchFilterType,
-		Config: map[string]any{policy.FieldASPath.String(): list}}}
-	for name, cfg := range testLists() {
-		instances = append(instances, policy.Instance{Name: name, Type: filterTypeName, Config: cfg})
+	var instances []policy.Instance
+	var members []policychain.Member
+	if list == "transit" {
+		instances = []policy.Instance{
+			{Name: "deny-priv", Type: policy.MatchFilterType, Config: map[string]any{policy.FieldASPath.String(): "private-64512", "action": "reject"}},
+			{Name: "allow-65001", Type: policy.MatchFilterType, Config: map[string]any{policy.FieldASPath.String(): "from-65001"}},
+		}
+		members = []policychain.Member{{Name: "deny-priv"}, {Name: "allow-65001"}}
+	} else {
+		instances = []policy.Instance{
+			{Name: "m", Type: policy.MatchFilterType, Config: map[string]any{policy.FieldASPath.String(): list}},
+		}
+		members = []policychain.Member{{Name: "m"}}
 	}
 	reg, err := policy.NewRegistry(instances...)
 	if err != nil {
 		t.Fatalf("registry: %v", err)
 	}
-	chain, err := policychain.Compile(testAttachmentBGP, reg, []policychain.Member{{Name: "m"}}, policy.FinalAccept, policychain.Bases{})
+	for name, cfg := range testLists() {
+		reg.AddData(filterTypeName, name, cfg)
+	}
+	chain, err := policychain.Compile(testAttachmentBGP, reg, members, policy.FinalAccept, policychain.Bases{})
 	if err != nil {
 		t.Fatalf("compile: %v", err)
 	}
 	return chain
 }
 
-// TestBGPMatchASPathParity proves a match naming an as-path-list judges a BGP
-// UPDATE as the list's own filter judged it. Method: each case is one AS
-// path, encoded as the UPDATE's AS_PATH and run through a compiled chain; the
-// verdict must be the one the filter answered, fixed in the table.
+// TestBGPMatchASPathParity proves a match naming a pure-data as-path-list
+// judges a BGP UPDATE across AS_SEQUENCE, AS_SET, AS_CONFED_SEQUENCE, empty
+// paths, and 4-octet ASNs.
+//
+// VALIDATES: AS-path regex membership over BGP wire AS_PATH encodings.
+// PREVENTS: Misreading AS_SET, confederation segments, empty paths, or 4-byte ASNs.
 func TestBGPMatchASPathParity(t *testing.T) {
 	seq := func(asns ...uint32) attribute.ASPathSegment {
 		return attribute.ASPathSegment{Type: attribute.ASSequence, ASNs: asns}
@@ -143,8 +160,10 @@ func TestBGPMatchASPathParity(t *testing.T) {
 }
 
 // TestBGPMatchASPathMalformedFails proves an AS_PATH that does not decode
-// fails the member rather than reading as an empty path. Method: a segment
-// whose count claims more ASNs than the attribute holds.
+// fails the member rather than reading as an empty path.
+//
+// VALIDATES: Malformed AS_PATH attributes fail closed.
+// PREVENTS: Treating corrupt AS_PATH wire bytes as an empty path.
 func TestBGPMatchASPathMalformedFails(t *testing.T) {
 	var view policyview.View
 	view.Reset(bgpUpdate(t, []byte{0x40, 2, 6, 2, 2, 0, 0, 0xfd, 0xe9}), policyview.Session{})
@@ -156,10 +175,10 @@ func TestBGPMatchASPathMalformedFails(t *testing.T) {
 }
 
 // TestBGPMatchASPathAllocatesNothing proves judging an UPDATE's AS path at a
-// BGP chain allocates nothing per run once the view and sets are warm: the
-// text is built into the view's own buffer and the regex reads its bytes.
-// Method: testing.AllocsPerRun over a three-hop path the list accepts; under
-// -race the regexp matcher pool's random drops add regexPoolRaceOverhead.
+// BGP chain allocates nothing per run once the view and sets are warm.
+//
+// VALIDATES: Zero hot-path allocations when matching AS-path bytes.
+// PREVENTS: String conversion allocations during BGP AS-path matching.
 func TestBGPMatchASPathAllocatesNothing(t *testing.T) {
 	chain := matchChain(t, "transit")
 	path := &attribute.ASPath{Segments: []attribute.ASPathSegment{

@@ -20,6 +20,10 @@ func init() {
 	MustRegisterInstanceFields(MatchFilterType, matchInstanceFields)
 	MustRegisterRouteEvaluator(MatchFilterType, compileMatchEvaluator)
 
+	// Register statement before any condition calls MustRegisterMatchCondition,
+	// which extends both match and statement reads.
+	registerStatementType()
+
 	// The built-in conditions over the route view's own fields, each keyed
 	// by the field it reads. A source condition is one modify carries too.
 	for _, c := range []struct {
@@ -52,4 +56,14 @@ func init() {
 		false,
 	)
 	RouteConditions.MustAdd(RPKIValidationStateCondition, compileRouteRPKIValidationState)
+
+	// Inline prefix condition (`when { prefix <cidr> { ge; le; } }`), shared
+	// by RouteConditions (Loc-RIB, redistribution, IGP export) and BGP
+	// policychain.MatchConditions.
+	PrefixCondition = MustRegisterMatchCondition(
+		FieldPrefix.name,
+		[]Field{FieldPrefix, FieldFamily},
+		false,
+	)
+	RouteConditions.MustAdd(PrefixCondition, compileRoutePrefixCondition)
 }

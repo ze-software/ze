@@ -17,6 +17,10 @@ module ze-filter-path-asn {
                  Use reject-asn NAME in a policy match with action accept, then
                  reference that match from the peer's filter chain.";
 
+    revision 2026-12-04 {
+        description "Augment policy statement rule when with reject-asn condition.";
+    }
+
     revision 2026-09-03 {
         description "Initial revision";
     }
@@ -35,6 +39,19 @@ module ze-filter-path-asn {
                          instance: the editor completes the configured ones, and a commit naming any
                          other is refused. A BGP chain judges it; a Loc-RIB chain refuses it.";
             ze:help "Match routes the named reject-asn list does not reject";
+        }
+    }
+
+    augment "/policy:policy/policy:statement/policy:rule/policy:when" {
+        description "The reject-asn condition of a policy statement rule: the reject-asn filter registers
+                     it, so a build without BGP has no such condition.";
+        leaf reject-asn {
+            type string { length "1..max"; }
+            ze:reference "policy-reject-asn";
+            description "The route matches this condition when the named reject-asn list matches no
+                         forbidden ASN position or regex in its AS path. Valid on BGP chains only;
+                         a statement naming reject-asn discharges the RFC 9234 transit-leak check.";
+            ze:help "Match routes the named reject-asn list does not reject.";
         }
     }
 

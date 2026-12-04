@@ -1,39 +1,18 @@
-// Design: docs/architecture/core-design.md -- community match filter matching
+// Design: docs/architecture/core-design.md -- pure-data community membership types
 // Related: config.go -- community-list config parsing
-// Related: condition.go -- the community condition of a match instance
+// Related: condition.go -- the community-match condition of a policy statement or match
 //
-// A community-match list is an ordered list of match entries. The community
-// condition (condition.go) checks, for each entry in order, whether the
-// UPDATE's community attribute (standard, large, or extended) carries the
-// entry's value. First match wins; no match yields actionReject (implicit
-// deny).
-//
-// Like AS-path filtering, community matching is attribute-level: the result
-// is always accept or reject for the whole UPDATE (never modify).
+// A community-match list is a pure-data set of community entries. The
+// condition check (condition.go) reports whether the UPDATE's community
+// attributes (standard, large, or extended) carry any entry in the list.
 package filter_community_match
 
 import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 )
 
-// action is the per-entry decision applied when a community matches.
-type action int
-
-const (
-	actionAccept action = iota
-	actionReject
-)
-
-func (a action) String() string {
-	if a == actionAccept {
-		return "accept"
-	}
-	return "reject"
-}
-
 // communityType identifies which community attribute to check. It is an alias
-// on the shared definition, not a second one: filter_modify decides on the same
-// attribute of the same text, and one reading serves both.
+// on the shared definition, not a second one.
 type communityType = attribute.CommunityKind
 
 const (
@@ -42,14 +21,13 @@ const (
 	communityExtended = attribute.CommunityExtended
 )
 
-// communityEntry is one ordered match entry inside a community-list.
+// communityEntry is one membership entry inside a community-match list.
 type communityEntry struct {
-	community string        // value to match (as it appears in text format)
+	community string        // canonical community value
 	ctype     communityType // which attribute to check
-	action    action
 }
 
-// communityList is a named ordered list of match entries.
+// communityList is a named pure-data set of community entries.
 type communityList struct {
 	name    string
 	entries []communityEntry

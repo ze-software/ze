@@ -133,10 +133,10 @@ func TestMatchAction(t *testing.T) {
 		if err != nil {
 			t.Fatalf("action %v: %v", tc.action, err)
 		}
-		if got := evaluate(tagged).Reject; got != tc.rejectTagged {
+		if got := evaluate(tagged).Verdict == RouteVerdictDeny; got != tc.rejectTagged {
 			t.Errorf("action %v: tagged route rejected = %v, want %v", tc.action, got, tc.rejectTagged)
 		}
-		if got := evaluate(untagged).Reject; got != tc.rejectUntagged {
+		if got := evaluate(untagged).Verdict == RouteVerdictDeny; got != tc.rejectUntagged {
 			t.Errorf("action %v: untagged route rejected = %v, want %v", tc.action, got, tc.rejectUntagged)
 		}
 	}

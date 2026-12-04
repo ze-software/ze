@@ -5,8 +5,13 @@ module ze-bgp-conf {
     import ze-types { prefix zt; }
     import ze-extensions { prefix ze; }
     import ze-hub-conf { prefix hub; }
+    import ze-policy-conf { prefix policy; }
 
     description "BGP configuration for ZeBGP";
+
+    revision 2026-12-04 {
+        description "Augment policy statement rules with inline BGP community matching and BGP attribute set, del, increment, and decrement operations.";
+    }
 
     revision 2026-12-01 {
         description "Allow a peer's operation queue limit to be changed while its session is running.";
@@ -1566,6 +1571,235 @@ module ze-bgp-conf {
             leaf write-buffer-size { type uint32 { range "4096..16777216"; } default 16384; description "The environment variable ze.buf.write.size overrides the leaf. A larger buffer packs more BGP messages
      into one write to the socket. The kernel send buffer is a separate 64KB.";
  ze:help "Per-session TCP write buffer size in bytes."; }
+        }
+    }
+
+    // BGP inline community match conditions on policy statement rules.
+    augment "/policy:policy/policy:statement/policy:rule/policy:when" {
+        description "BGP community match conditions for policy statement rules. Present when BGP is built.";
+
+        leaf-list community {
+            type string { length "1..max"; }
+            description "The COMMUNITIES attribute is RFC 1997, type 8. The value takes the form ASN:VAL,
+                for example 65001:666, or a well-known name (blackhole, no-export, no-advertise,
+                no-export-subconfed, nopeer). Any listed value present on the route satisfies this condition.";
+            ze:help "Match routes whose COMMUNITIES attribute carries any listed value.";
+        }
+
+        leaf-list large-community {
+            type string { length "1..max"; }
+            description "The LARGE COMMUNITIES attribute is RFC 8092, type 32. The value takes the form
+                GA:LD1:LD2, for example 65001:100:200. Ze validates the value at configure time and
+                compares its canonical decimal form.";
+            ze:help "Match routes whose LARGE COMMUNITIES attribute carries any listed value.";
+        }
+
+        leaf-list extended-community {
+            type string { length "1..max"; }
+            description "The EXTENDED COMMUNITIES attribute is RFC 4360, type 16. The value takes the form
+                target:ASN:NN or origin:ASN:NN, or a 16-hex-digit string. Ze validates the value at
+                configure time and compares its eight-octet canonical form.";
+            ze:help "Match routes whose EXTENDED COMMUNITIES attribute carries any listed value.";
+        }
+    }
+
+    // BGP attribute set operations on policy statement rules.
+    augment "/policy:policy/policy:statement/policy:rule/policy:set" {
+        description "BGP path attribute assignments for policy statement rules. Present when BGP is built.";
+
+        leaf local-preference {
+            type uint32;
+            description "Ze replaces the value the route carried. RFC 4271 Section 5.1.5 forbids the attribute
+                in an UPDATE to an external peer, so the value serves the local decision process and the
+                internal peers. Mutually exclusive with increment and decrement local-preference in the same rule.";
+            ze:help "Set LOCAL_PREF attribute (RFC 4271 type 5).";
+        }
+
+        leaf med {
+            type uint32;
+            description "Ze replaces the metric the route carried, and writes one on a route that carried none.
+                Mutually exclusive with del med, increment med, and decrement med in the same rule.";
+            ze:help "Set MULTI_EXIT_DISC attribute (RFC 4271 type 4).";
+        }
+
+        leaf origin {
+            type enumeration {
+                enum igp {
+                    ze:help "The route started inside the local AS.";
+                }
+                enum egp {
+                    ze:help "The route came from the retired EGP protocol.";
+                }
+                enum incomplete {
+                    ze:help "The route came from another source, such as redistribution.";
+                }
+            }
+            description "The decision process reads the attribute at step 3, after LOCAL_PREF and the AS_PATH
+                length. igp wins over egp, and egp wins over incomplete. Ze replaces whatever the route carried.";
+            ze:help "Set ORIGIN attribute (RFC 4271 type 1).";
+        }
+
+        leaf next-hop {
+            type union {
+                type zt:ip-address;
+                type enumeration {
+                    enum self {
+                        ze:help "Rewrite next-hop to this session's local address (export only).";
+                    }
+                    enum unchanged {
+                        ze:help "Preserve the received next-hop without rewriting (export only).";
+                    }
+                    enum auto {
+                        ze:help "On export, use self for ordinary eBGP and preserve next hop for iBGP and RS clients (RFC 4271).";
+                    }
+                }
+            }
+            description "Sets the route's next hop. An explicit IPv4 address writes the NEXT_HOP attribute
+                (RFC 4271 type 3), and an explicit global IPv6 address writes the MP_REACH_NLRI next-hop field
+                (RFC 2545 Section 3); explicit addresses apply on both import and export chains, while
+                link-local, unspecified, multicast, IPv4-mapped, and zoned addresses are refused at config load.
+                The rewriting modes self, unchanged, and auto apply on export chains only and are refused on
+                import chains at config load.";
+            ze:help "Set the route next-hop to an IPv4/global-IPv6 address, or self/unchanged/auto (export only).";
+        }
+
+        leaf as-path-prepend {
+            type uint8 {
+                range "1..32";
+            }
+            description "Ze prepends the local-as of the peer, which the session config holds. The range 1 to 32
+                stops the path from growing without a limit. On a BGP import chain, Ze refuses a rule carrying
+                as-path-prepend at config load when attached to a route-server client (RFC 7947 Section 2.2.2.1)
+                or to a peer declaring session asn local-options no-prepend.";
+            ze:help "Prepend local AS to AS_PATH N times (refused on import for rs-client or no-prepend).";
+        }
+
+        leaf-list community-add {
+            type string;
+            description "Ze adds the values to the COMMUNITIES attribute of RFC 1997 and keeps every community
+                already on the route. Ze parses each value at config load and refuses invalid entries.";
+            ze:help "Standard community values to add (ASN:VAL format).";
+        }
+
+        leaf-list community-remove {
+            type string;
+            description "Ze removes only the values named here, and keeps every other community of the route.
+                A value the route does not carry costs nothing. Ze validates each value at config load.";
+            ze:help "Standard community values to remove (ASN:VAL format).";
+        }
+
+        leaf-list large-community-add {
+            type string;
+            description "The LARGE COMMUNITIES attribute is RFC 8092, type 32, carrying three 4-byte fields
+                so 4-byte ASNs fit natively.";
+            ze:help "Large community values to add (GA:LD1:LD2 format).";
+        }
+
+        leaf-list large-community-remove {
+            type string;
+            description "Ze removes only the values named here, leaving standard and extended communities
+                untouched. A value the route does not carry costs nothing.";
+            ze:help "Large community values to remove (GA:LD1:LD2 format).";
+        }
+
+        leaf-list extended-community-add {
+            type string;
+            description "The EXTENDED COMMUNITIES attribute is RFC 4360, type 16, where each value is 8 bytes.
+                target names a Route Target, origin names a Route Origin, and hex writes arbitrary 8-byte values.";
+            ze:help "Extended community values to add (target:ASN:NN or hex).";
+        }
+
+        leaf-list extended-community-remove {
+            type string;
+            description "Ze removes only the values named here, leaving standard and large communities
+                untouched. A value the route does not carry costs nothing.";
+            ze:help "Extended community values to remove (target:ASN:NN or hex).";
+        }
+    }
+
+    // BGP attribute delete, increment, and decrement operations on policy statement rules.
+    augment "/policy:policy/policy:statement/policy:rule" {
+        description "BGP attribute deletion and relative arithmetic operations for policy statement rules.";
+
+        container del {
+            description "Ze removes only the attributes present in this container and keeps every other
+                attribute unchanged.";
+            ze:help "Attributes Ze deletes from a matching route.";
+
+            leaf med {
+                type empty;
+                description "RFC 4271 Section 5.1.4 requires a mechanism, based on local configuration, that
+                    removes MULTI_EXIT_DISC from a route before Decision Process phases 1 and 2. Applies on
+                    import chains only; refused on export chains. Mutually exclusive with set med, increment med,
+                    and decrement med in the same rule.";
+                ze:help "Remove the MULTI_EXIT_DISC attribute (RFC 4271 type 4) from the route.";
+            }
+        }
+
+        container increment {
+            description "Ze adds the stated value to the current value of the attribute, saturating at the
+                uint32 maximum (4294967295). Mutually exclusive with set for the same attribute in the same rule.";
+            ze:help "Attributes to increment on a matching route.";
+
+            leaf local-preference {
+                type uint32 {
+                    range "1..4294967295";
+                }
+                description "A route that carries no LOCAL_PREF starts from bgp defaults attribute
+                    local-preference (default 100) before adding this value.";
+                ze:help "Increment LOCAL_PREF by this value.";
+            }
+
+            leaf med {
+                type uint32 {
+                    range "1..4294967295";
+                }
+                description "A route that carries no MULTI_EXIT_DISC starts from bgp defaults attribute med
+                    (default 0, RFC 4271 Section 9.1.2.2) before adding this value.";
+                ze:help "Increment MED by this value.";
+            }
+
+            leaf aigp {
+                type uint32 {
+                    range "1..4294967295";
+                }
+                description "Ze runs the operation only on a route that already carries an AIGP TLV, and creates
+                    none (RFC 7311 Section 3.4.1 and Section 4.1).";
+                ze:help "Increment AIGP metric by this value.";
+            }
+        }
+
+        container decrement {
+            description "Ze subtracts the stated value from the current value of the attribute, flooring at 0
+                so it never underflows. Mutually exclusive with set for the same attribute in the same rule.";
+            ze:help "Attributes to decrement on a matching route.";
+
+            leaf local-preference {
+                type uint32 {
+                    range "1..4294967295";
+                }
+                description "A route that carries no LOCAL_PREF starts from bgp defaults attribute
+                    local-preference (default 100) before subtraction, flooring at 0.";
+                ze:help "Decrement LOCAL_PREF by this value.";
+            }
+
+            leaf med {
+                type uint32 {
+                    range "1..4294967295";
+                }
+                description "A route that carries no MULTI_EXIT_DISC starts from bgp defaults attribute med
+                    (default 0) and floors at 0. Use del med to remove the attribute instead.";
+                ze:help "Decrement MED by this value.";
+            }
+
+            leaf aigp {
+                type uint32 {
+                    range "1..4294967295";
+                }
+                description "Ze runs the operation only on a route that already carries an AIGP TLV. A route with
+                    none is left alone (RFC 7311 Section 3.4.1).";
+                ze:help "Decrement AIGP metric by this value.";
+            }
         }
     }
 }

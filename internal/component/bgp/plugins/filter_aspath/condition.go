@@ -1,13 +1,11 @@
-// Design: docs/guide/route-policy.md -- the match filter type and its conditions
+// Design: docs/guide/route-policy.md -- the as-path match condition
 // Related: register.go -- registers the as-path condition at a BGP chain
-// Related: match.go -- evaluateASPathText, the first-match walk the condition runs
+// Related: match.go -- matchesASPathText, the pure membership check the condition runs
 // Related: config.go -- parseAsPathEntries, the entry parse the condition shares
 //
-// The as-path match condition: a match instance's `as-path NAME` passes an
-// UPDATE whose AS path the named as-path-list accepts. It reads the list's
-// own definition and walks the same regular expressions over the same text,
-// so it accepts exactly what the list accepts as a chain member.
-
+// The as-path match condition: a rule's `as-path NAME` matches an UPDATE whose
+// space-separated decimal AS path matches any regex entry of the named
+// pure-data as-path-list.
 package filter_aspath
 
 import (
@@ -19,12 +17,11 @@ import (
 	"github.com/ze-software/ze/internal/component/policy"
 )
 
-// compileBGPCondition compiles a match instance's as-path value, the name of
-// one as-path-list instance, into its check over a BGP UPDATE: the UPDATE
-// passes when the list's first matching entry accepts its AS path, read as
-// the flat decimal text (policyview.View.ASPathText); a path no entry
-// matches fails (the implicit deny of evaluateASPathText). An UPDATE with no
-// AS path is judged as the empty text. A malformed AS path fails the member.
+// compileBGPCondition compiles an as-path condition value (the name of one
+// as-path-list) into its check over a BGP UPDATE: the UPDATE matches when any
+// regex entry matches its flat decimal AS-path text (policyview.View.ASPathText).
+// An UPDATE with no AS path is judged as the empty text. A malformed AS path
+// fails the member.
 func compileBGPCondition(value any, resolve policy.InstanceResolver) (policy.ConditionCheck[policychain.MatchRoute], error) {
 	entries, err := conditionEntries(value, resolve)
 	if err != nil {
@@ -35,7 +32,7 @@ func compileBGPCondition(value any, resolve policy.InstanceResolver) (policy.Con
 		if err != nil {
 			return false, err
 		}
-		return evaluateASPathText(entries, text) == actionAccept, nil
+		return matchesASPathText(entries, text), nil
 	}, nil
 }
 

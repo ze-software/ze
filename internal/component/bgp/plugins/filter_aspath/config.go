@@ -4,9 +4,9 @@
 //
 // Config parsing for the bgp-filter-aspath plugin.
 //
-// Reads named as-path-list definitions out of the top-level policy root:
+// Reads named pure-data as-path-list definitions out of the top-level policy root:
 //
-//	policy { as-path-list NAME { entry REGEX { action A; } } }
+//	policy { as-path-list NAME { entry REGEX; } }
 //
 // Each list becomes an *aspathList with ordered entries whose regexes are
 // compiled at config load time. Invalid or overly long regexes are rejected
@@ -58,14 +58,9 @@ func parseAsPathLists(policyCfg map[string]any) (map[string]*aspathList, error) 
 // parseAsPathEntries reads the inner entry list for one as-path-list, in the
 // order the operator wrote the entries.
 //
-// The `entry` list is `ordered-by user` (yang/ze-filter-aspath.yang) because evaluation is
-// first-match-wins, so configorder.Entries is the reader. configvalue.ListEntries
-// sorts by key, which would silently reorder the entries a filter decision
-// depends on.
-//
-// A list of two or more entries delivered with no order is still refused, by
-// configorder rather than here. That refusal is the guard that made this defect
-// loud instead of silent, and it stays.
+// The `entry` list is `ordered-by user` (yang/ze-filter-aspath.yang), so
+// configorder.Entries is the reader. A list of two or more entries delivered
+// with no order is refused by configorder.
 func parseAsPathEntries(listName string, listMap map[string]any) ([]aspathEntry, error) {
 	entries, err := configorder.Entries(listMap, "entry", "regex")
 	if err != nil {
@@ -74,7 +69,7 @@ func parseAsPathEntries(listName string, listMap map[string]any) ([]aspathEntry,
 
 	out := make([]aspathEntry, 0, len(entries))
 	for _, entry := range entries {
-		parsed, err := parseOneASPathEntry(listName, entry.Key, entry.Map)
+		parsed, err := parseOneASPathEntry(listName, entry.Key)
 		if err != nil {
 			return nil, err
 		}
@@ -83,51 +78,21 @@ func parseAsPathEntries(listName string, listMap map[string]any) ([]aspathEntry,
 	return out, nil
 }
 
-// parseOneASPathEntry reads a single entry's leaves and compiles the regex.
+// parseOneASPathEntry validates and compiles a single regex entry.
 //
 // regexStr is the entry's key. It arrives as an argument because the delivered
-// map form keys the list by the regex and omits the leaf from the entry, so
-// there is nothing in m to read it from (configorder.Entry).
-func parseOneASPathEntry(listName, regexStr string, m map[string]any) (aspathEntry, error) {
+// map form keys the list by the regex and omits the leaf from the entry
+// (configorder.Entry).
+func parseOneASPathEntry(listName, regexStr string) (aspathEntry, error) {
 	if regexStr == "" {
 		return aspathEntry{}, fmt.Errorf("as-path-list %q: entry missing regex leaf", listName)
 	}
-
 	if len(regexStr) > maxRegexLen {
 		return aspathEntry{}, fmt.Errorf("as-path-list %q: regex %q exceeds maximum length %d", listName, regexStr, maxRegexLen)
 	}
-
 	compiled, err := regexp.Compile(regexStr)
 	if err != nil {
 		return aspathEntry{}, fmt.Errorf("as-path-list %q: invalid regex %q: %w", listName, regexStr, err)
 	}
-
-	act, err := parseASPathAction(listName, regexStr, m["action"])
-	if err != nil {
-		return aspathEntry{}, err
-	}
-
-	return aspathEntry{
-		regex:  compiled,
-		action: act,
-	}, nil
-}
-
-// parseASPathAction validates the action leaf, returning the YANG default
-// (accept) when the leaf is absent and an error for any unknown value.
-func parseASPathAction(listName, regexStr string, raw any) (action, error) {
-	if raw == nil {
-		return actionAccept, nil
-	}
-	s, ok := raw.(string)
-	if !ok {
-		return actionAccept, fmt.Errorf("as-path-list %q entry %q: action is not a string", listName, regexStr)
-	}
-	if s == "accept" {
-		return actionAccept, nil
-	}
-	if s == "reject" {
-		return actionReject, nil
-	}
-	return actionAccept, fmt.Errorf("as-path-list %q entry %q: invalid action %q", listName, regexStr, s)
+	return aspathEntry{regex: compiled}, nil
 }

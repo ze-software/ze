@@ -5,13 +5,13 @@
 //
 // Package filter_aspath implements the bgp-filter-aspath plugin.
 //
-// The package owns the as-path-list type: its YANG under
-// policy { as-path-list NAME { entry REGEX { action A; } } } and the as-path
-// condition a match instance names (condition.go). A BGP chain reaches a list
-// only through a match instance, judged in process over the route view, so
-// the plugin answers no filter-update. The plugin process takes part in the
-// config transaction: it parses the lists at Stage 2 and on every applied
-// reload (config_tx.go), and refuses a delivery that does not parse.
+// The package owns the pure-data as-path-list under
+// policy { as-path-list NAME { entry REGEX; } } and the as-path condition
+// referenced from policy statements (condition.go). A BGP chain judges a list
+// in process over the route view, so the plugin answers no filter-update. The
+// plugin process takes part in the config transaction: it parses the lists at
+// Stage 2 and on every applied reload (config_tx.go), and refuses a delivery
+// that does not parse.
 package filter_aspath
 
 import (

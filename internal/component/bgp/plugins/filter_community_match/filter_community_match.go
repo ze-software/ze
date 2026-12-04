@@ -5,14 +5,13 @@
 //
 // Package filter_community_match implements the bgp-filter-community-match plugin.
 //
-// The package owns the community-match type: its YANG under
-// policy { community-match NAME { entry COMMUNITY { type T; action A; } } }
-// and the community condition a match instance names (condition.go). A BGP
-// chain reaches a list only through a match instance, judged in process over
-// the route view, so the plugin answers no filter-update. The plugin process
-// takes part in the config transaction: it parses the lists at Stage 2 and on
-// every applied reload (config_tx.go), and refuses a delivery that does not
-// parse.
+// The package owns the pure-data community-match list under
+// policy { community-match NAME { entry COMMUNITY { type T; } } } and the
+// community-match condition referenced from policy statements (condition.go).
+// A BGP chain judges a list in process over the route view, so the plugin
+// answers no filter-update. The plugin process takes part in the config
+// transaction: it parses the lists at Stage 2 and on every applied reload
+// (config_tx.go), and refuses a delivery that does not parse.
 //
 // Separate from the tag/strip community plugin (bgp-filter-community) because
 // intent differs: this condition filters (accept/reject), that plugin

@@ -7,14 +7,25 @@ import (
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
+// parsePrefixSections is the shared config parser for Stage 2 configure,
+// live reload verify, and offline InProcessConfigVerifier.
+var parsePrefixSections = policy.SectionParser("filter-prefix", errFilterPrefixInvalidBgpConfigJson, parsePrefixLists)
+
 // newPrefixConfigTx is the filter's side of the config transaction: the prefix-list definitions
-// are its config. Nothing reads an installed set: a BGP chain judges a
-// definition through a match instance compiled from the policy tree
-// (condition.go). What the transaction keeps is the verify: a candidate the
-// parser refuses is refused before any plugin applies it.
+// are its config. Nothing reads an installed set: chains judge a definition
+// through compiled conditions read from the policy tree (condition.go). What
+// the transaction keeps is the verify: a candidate the parser refuses is
+// refused before any plugin applies it.
 func newPrefixConfigTx() *sdk.ConfigTx[map[string]*prefixList] {
-	parse := policy.SectionParser("filter-prefix", errFilterPrefixInvalidBgpConfigJson, parsePrefixLists)
-	return sdk.NewConfigTx(map[string]*prefixList(nil), parse, installPrefixLists)
+	return sdk.NewConfigTx(map[string]*prefixList(nil), parsePrefixSections, installPrefixLists)
+}
+
+// verifyPrefixConfig is the side-effect-free in-process config verifier run by
+// `ze config validate` and commit verification, sharing the exact parser used
+// during Stage 2 configure and reload verify.
+func verifyPrefixConfig(sections []sdk.ConfigSection) error {
+	_, _, err := parsePrefixSections(sections)
+	return err
 }
 
 // installPrefixLists records what an install accepted. It holds no state, so it

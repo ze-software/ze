@@ -53,6 +53,10 @@ const (
 	// DecisionWithdraw stops the chain: the route is removed, treated as
 	// withdrawn on import and withdrawn toward the destination on export.
 	DecisionWithdraw
+	// DecisionAccept stops the chain immediately after folding the member's
+	// sets and accepts the route, bypassing later members and the chain's
+	// final while still applying trailing auto-default next-hop on export.
+	DecisionAccept
 )
 
 // Evaluator judges one route over the view, writing the fields it changes
@@ -390,6 +394,9 @@ func (c *Chain) NamesExternalFilter(plugin, filter string) bool {
 // type, is refused by name.
 func registryResolver(reg *policy.Registry) policy.InstanceResolver {
 	return func(name, filterType string) (map[string]any, error) {
+		if cfg, ok := reg.LookupData(filterType, name); ok {
+			return cfg, nil
+		}
 		inst, ok := reg.Lookup(name)
 		if !ok {
 			return nil, fmt.Errorf("%q is not a %s defined under the %s root; define policy %s %s, or name an existing one",
@@ -589,6 +596,22 @@ func (c *Chain) run(view *policyview.View, sets *RunSets, record func(MemberTrac
 		}
 		writeMetadata(view, &sets.member)
 		traceStep(record, m, TracePass, nil, &sets.member)
+		if decision == DecisionAccept {
+			if view.Session().IsExport() {
+				if !view.Session().ExportKind().Known() {
+					sets.folded.Reset()
+					return Outcome{Action: OutcomeReject}
+				}
+			}
+			if c.shouldFoldAutoDefaultNextHop(&sets.route) {
+				sets.folded.nextHop = foldNextHopIntent(sets.folded.nextHop, NextHopIntent{
+					Mode:        NextHopModeAuto,
+					AutoDefault: true,
+				})
+				sets.folded.written |= setKindNextHop.bit()
+			}
+			return Outcome{Action: OutcomeAccept, Member: m.name}
+		}
 	}
 	if sets.route.Readvertise {
 		return Outcome{Action: OutcomeAccept}
@@ -931,11 +954,27 @@ func (m *member) refuseUndeclared(sets *Sets) error {
 
 func decisionError(decision Decision) error {
 	switch decision {
-	case DecisionPass, DecisionReject, DecisionWithdraw:
+	case DecisionPass, DecisionReject, DecisionWithdraw, DecisionAccept:
 		return nil
 	case DecisionUnspecified:
 	}
-	return fmt.Errorf("BUG: evaluator answered decision %d, not pass, reject or withdraw", decision)
+	return fmt.Errorf("BUG: evaluator answered decision %d, not pass, reject, withdraw or accept", decision)
+}
+
+func (c *Chain) shouldFoldAutoDefaultNextHop(route *ExternalRoute) bool {
+	if !c.HasAutoDefaultNextHop() {
+		return false
+	}
+	if route.Readvertise {
+		return false
+	}
+	if route.JudgeFinal {
+		return false
+	}
+	if route.JudgeRPKIValidation {
+		return false
+	}
+	return true
 }
 
 // failure answers whether a member failure rejects the route (fail-closed)

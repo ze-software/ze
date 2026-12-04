@@ -74,6 +74,7 @@ func MustRegisterMatchCondition(key string, reads []Field, source bool) MatchCon
 		panic("BUG: policy: match condition " + key + " registered twice")
 	}
 	vocab.mustExtendFilterTypeReads(MatchFilterType, reads)
+	vocab.mustExtendFilterTypeReads(StatementFilterType, reads)
 	cond := MatchCondition{key: key}
 	conditionDecls.byKey = slices.Insert(conditionDecls.byKey, at, conditionDecl{condition: cond, reads: slices.Clone(reads), source: source})
 	return cond

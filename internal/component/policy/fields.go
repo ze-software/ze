@@ -259,6 +259,28 @@ func (v *vocabulary) mustExtendFilterTypeReads(typeName string, reads []Field) {
 	v.filterTypes[typeName] = ft
 }
 
+// mustExtendFilterTypeSets adds sets to the fields typeName declares it sets,
+// for a type whose settable fields are extended from another package (such as
+// BGP extending statement's settable fields from policychain's init). typeName
+// MUST already be declared.
+func (v *vocabulary) mustExtendFilterTypeSets(typeName string, sets []Field) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	ft, declared := v.filterTypes[typeName]
+	if !declared {
+		panic("BUG: policy: sets of " + typeName + " extended before its filter type was declared")
+	}
+	for _, f := range sets {
+		if _, known := v.fields[f.name]; !known {
+			panic("BUG: policy: filter type " + typeName + " extended with unregistered field " + f.name)
+		}
+		if !slices.Contains(ft.second, f) {
+			ft.second = append(ft.second, f)
+		}
+	}
+	v.filterTypes[typeName] = ft
+}
+
 func (v *vocabulary) mustRegisterInstanceFields(typeName string, fields InstanceFields) {
 	v.mu.Lock()
 	defer v.mu.Unlock()

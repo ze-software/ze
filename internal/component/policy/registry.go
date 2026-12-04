@@ -35,18 +35,21 @@ type Instance struct {
 // for concurrent reads.
 type Registry struct {
 	instances map[string]Instance
-	types     map[string]bool   // ze:filter list names present in the schema
-	others    map[string]string // entry name -> the unmarked list holding it
-	otherHelp map[string]string // unmarked list name -> its ze:help summary
+	types     map[string]bool                      // ze:filter list names present in the schema
+	others    map[string]string                    // entry name -> the unmarked list holding it
+	otherHelp map[string]string                    // unmarked list name -> its ze:help summary
+	data      map[string]map[string]map[string]any // non-filter list type -> entry name -> plugin map
 }
 
 // BuildRegistry collects every filter instance under the policy root.
 //
 // A filter type is a list under the root whose schema node carries the
-// ze:filter marker (config.ListNode.Filter); any other list (policy routing's
-// route list) holds entries that are not filters, recorded only so a chain
-// that names one is refused for what it is. One instance name under two filter
-// types is refused, because a chain names an instance without its type.
+// ze:filter marker (config.ListNode.Filter); any other list (pure-data match
+// lists such as prefix-list, as-path-list, community-match, or policy routing's
+// route list) holds entries that are not chain filters, recorded in data for
+// reference resolution and in others so a chain naming one is refused for what
+// it is. One instance name under two filter types is refused, because a chain
+// names an instance without its type.
 //
 // policyTree is the parsed policy root and may be nil when the config has
 // none. policySchema is the policy root's schema node.
@@ -56,6 +59,7 @@ func BuildRegistry(policyTree *config.Tree, policySchema *config.ContainerNode) 
 		types:     make(map[string]bool),
 		others:    make(map[string]string),
 		otherHelp: make(map[string]string),
+		data:      make(map[string]map[string]map[string]any),
 	}
 	if policySchema == nil {
 		return nil, fmt.Errorf("policy registry: no schema for the %s root", RootName)
@@ -91,6 +95,7 @@ func NewRegistry(instances ...Instance) (*Registry, error) {
 		types:     make(map[string]bool),
 		others:    make(map[string]string),
 		otherHelp: make(map[string]string),
+		data:      make(map[string]map[string]map[string]any),
 	}
 	for _, inst := range instances {
 		if existing, dup := reg.instances[inst.Name]; dup {
@@ -111,6 +116,10 @@ func (r *Registry) collect(listName string, filter bool, policyTree *config.Tree
 	for name, entry := range policyTree.GetList(listName) {
 		if !filter {
 			r.others[name] = listName
+			if r.data[listName] == nil {
+				r.data[listName] = make(map[string]map[string]any)
+			}
+			r.data[listName][name] = entry.ToPluginMap()
 			continue
 		}
 		if existing, dup := r.instances[name]; dup {
@@ -125,10 +134,34 @@ func (r *Registry) collect(listName string, filter bool, policyTree *config.Tree
 	return nil
 }
 
+// AddData records one non-filter policy list entry (such as a pure-data
+// prefix-list, as-path-list, or community-match) in the registry for callers
+// constructing a registry outside BuildRegistry.
+func (r *Registry) AddData(listType, name string, cfg map[string]any) {
+	if r.data == nil {
+		r.data = make(map[string]map[string]map[string]any)
+	}
+	if r.data[listType] == nil {
+		r.data[listType] = make(map[string]map[string]any)
+	}
+	r.data[listType][name] = cfg
+}
+
 // Lookup returns the filter instance with the given name.
 func (r *Registry) Lookup(name string) (Instance, bool) {
 	inst, ok := r.instances[name]
 	return inst, ok
+}
+
+// LookupData returns the config subtree of a non-filter policy list entry
+// (such as a pure-data prefix-list, as-path-list, or community-match).
+func (r *Registry) LookupData(listType, name string) (map[string]any, bool) {
+	entries := r.data[listType]
+	if entries == nil {
+		return nil, false
+	}
+	cfg, ok := entries[name]
+	return cfg, ok
 }
 
 // IsFilterType reports whether a list under the policy root is a filter type.
@@ -173,7 +206,7 @@ func (r *Registry) ValidateName(name, context string) error {
 	}
 	if listName, ok := r.others[name]; ok {
 		return fmt.Errorf("%s: %q is a policy %s entry (%s), not a filter; "+
-			"a chain names only entries of a filter type such as policy prefix-list",
+			"a chain names only filter types such as policy statement (reference pure-data lists inside a statement's when block)",
 			context, name, listName, r.otherHelp[listName])
 	}
 	return fmt.Errorf("%s: unknown filter %q; define it under policy { <filter-type> %s { ... } }",

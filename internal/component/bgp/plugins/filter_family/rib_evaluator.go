@@ -33,6 +33,9 @@ func compileRouteEvaluator(name string, instance map[string]any, _ policy.Instan
 	}
 	fam := parsed.family
 	return func(r ribpolicy.Route) policy.RouteResult {
-		return policy.RouteResult{Reject: r.Family == fam}
+		if r.Family == fam {
+			return policy.RouteResult{Verdict: policy.RouteVerdictDeny}
+		}
+		return policy.RouteResult{Verdict: policy.RouteVerdictContinue}
 	}, nil
 }

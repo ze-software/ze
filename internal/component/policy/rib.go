@@ -16,13 +16,29 @@ import (
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 )
 
-// RouteResult is one filter's answer for one Loc-RIB route. Ze chain
-// semantics: a filter that does not reject passes the route on to the next
-// filter, carrying any sets it made; a reject stops the chain; the chain's
-// final decides after the last filter.
+// RouteVerdict is one evaluator's chain control decision for a Loc-RIB,
+// redistribution, or IGP export route. The zero value is unspecified and
+// causes RouteChain to fail closed.
+type RouteVerdict uint8
+
+const (
+	// RouteVerdictUnspecified is the zero value; RouteChain fails closed on it.
+	RouteVerdictUnspecified RouteVerdict = iota
+	// RouteVerdictContinue applies Sets to the route and advances to the next
+	// evaluator in the chain (or to the chain's final after the last one).
+	RouteVerdictContinue
+	// RouteVerdictAccept applies Sets and accepts the route immediately across
+	// the chain, bypassing later evaluators and the chain's final.
+	RouteVerdictAccept
+	// RouteVerdictDeny stops the chain immediately and rejects the route.
+	RouteVerdictDeny
+)
+
+// RouteResult is one filter's answer for one Loc-RIB, redistribution, or IGP
+// export route.
 type RouteResult struct {
-	Reject bool
-	Sets   ribpolicy.Sets
+	Verdict RouteVerdict
+	Sets    ribpolicy.Sets
 }
 
 // RouteEvaluator judges one route. It MUST be safe for concurrent use, MUST

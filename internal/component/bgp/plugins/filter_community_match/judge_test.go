@@ -13,28 +13,27 @@ import (
 	"github.com/ze-software/ze/internal/core/family"
 )
 
-// judgeList answers what a BGP chain's match instance, whose community
-// condition names a community-match list of listCfg (the instance config as
-// delivered), decides for an UPDATE carrying attrs and one IPv4 prefix:
-// actionAccept when the chain accepts it, actionReject when it refuses it.
-func judgeList(t *testing.T, listCfg map[string]any, attrs []byte) action {
+// judgeList reports whether a BGP chain's match instance naming a pure-data
+// community-match list of listCfg accepts an UPDATE carrying attrs and one
+// IPv4 prefix.
+func judgeList(t *testing.T, listCfg map[string]any, attrs []byte) bool {
 	t.Helper()
 	return judgeWire(t, listCfg, conditionUpdate(t, attrs))
 }
 
-// judgeWire is judgeList over an UPDATE the caller built, so a test can judge
-// one that carries no IPv4 NLRI at all.
-func judgeWire(t *testing.T, listCfg map[string]any, update *wireu.WireUpdate) action {
+// judgeWire reports whether a BGP chain's match instance naming a pure-data
+// community-match list of listCfg accepts update.
+func judgeWire(t *testing.T, listCfg map[string]any, update *wireu.WireUpdate) bool {
 	t.Helper()
 	family.RegisterTestFamilies()
 	reg, err := policy.NewRegistry(
-		policy.Instance{Name: "cl", Type: filterTypeName, Config: listCfg},
 		policy.Instance{Name: "m", Type: policy.MatchFilterType,
-			Config: map[string]any{policy.FieldCommunity.String(): "cl"}},
+			Config: map[string]any{filterTypeName: "cl"}},
 	)
 	if err != nil {
 		t.Fatalf("registry: %v", err)
 	}
+	reg.AddData(filterTypeName, "cl", listCfg)
 	chain, err := policychain.Compile(testAttachmentBGP, reg, []policychain.Member{{Name: "m"}}, policy.FinalAccept, policychain.Bases{})
 	if err != nil {
 		t.Fatalf("compile: %v", err)
@@ -46,10 +45,39 @@ func judgeWire(t *testing.T, listCfg map[string]any, update *wireu.WireUpdate) a
 	if outcome.Failed {
 		t.Fatalf("chain failed the route: %+v", outcome)
 	}
-	if outcome.Action == policychain.OutcomeAccept {
-		return actionAccept
+	return outcome.Action == policychain.OutcomeAccept
+}
+
+// judgeDenyAllowWire runs a two-member BGP chain that rejects routes matching
+// deniedCfg before accepting routes matching allowedCfg.
+func judgeDenyAllowWire(t *testing.T, deniedCfg, allowedCfg map[string]any, update *wireu.WireUpdate) bool {
+	t.Helper()
+	family.RegisterTestFamilies()
+	reg, err := policy.NewRegistry(
+		policy.Instance{Name: "deny-bad", Type: policy.MatchFilterType,
+			Config: map[string]any{filterTypeName: "denied", "action": "reject"}},
+		policy.Instance{Name: "allow-good", Type: policy.MatchFilterType,
+			Config: map[string]any{filterTypeName: "allowed"}},
+	)
+	if err != nil {
+		t.Fatalf("registry: %v", err)
 	}
-	return actionReject
+	reg.AddData(filterTypeName, "denied", deniedCfg)
+	reg.AddData(filterTypeName, "allowed", allowedCfg)
+	chain, err := policychain.Compile(testAttachmentBGP, reg,
+		[]policychain.Member{{Name: "deny-bad"}, {Name: "allow-good"}},
+		policy.FinalAccept, policychain.Bases{})
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	var view policyview.View
+	view.Reset(update, policyview.Session{})
+	defer view.Clear()
+	outcome := chain.Run(&view, new(policychain.RunSets))
+	if outcome.Failed {
+		t.Fatalf("chain failed the route: %+v", outcome)
+	}
+	return outcome.Action == policychain.OutcomeAccept
 }
 
 // standardCommunities is a COMMUNITIES attribute (RFC 1997) of values.

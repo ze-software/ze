@@ -9,21 +9,12 @@ import (
 	"github.com/ze-software/ze/internal/component/policy"
 )
 
-// filterTypeName is the ze:filter list this plugin owns under the policy root.
+// filterTypeName is the pure-data prefix-list this plugin owns under the policy root.
 const filterTypeName = "prefix-list"
 
 func init() {
-	// The route fields the filter type reads and sets, against which a chain
-	// at an attachment point is checked (spec "Fields each filter type reads
-	// and sets").
-	policy.MustRegisterFilterType(filterTypeName,
-		[]policy.Field{policy.FieldPrefix, policy.FieldFamily},
-		nil)
-	// The in-process evaluator the Loc-RIB import gate runs (rib_evaluator.go).
-	policy.MustRegisterRouteEvaluator(filterTypeName, compileRouteEvaluator)
-
-	// The prefix-list condition of a match instance (condition.go): the one
-	// prefix check a match runs, keyed like the list it names.
+	// The prefix-list condition of a policy statement or match instance
+	// (condition.go), keyed like the pure-data list it names.
 	prefixListCondition := policy.MustRegisterMatchCondition(filterTypeName,
 		[]policy.Field{policy.FieldPrefix, policy.FieldFamily}, false)
 	policy.RouteConditions.MustAdd(prefixListCondition, compileRouteCondition)
@@ -32,18 +23,19 @@ func init() {
 	// Its decision line, the one the list's filter writes.
 	policychain.MustAddMatchReporter(prefixListCondition,
 		policychain.MatchReporter{Enabled: bgpReportEnabled, Compile: compileBGPReport})
-	// The match leaf naming a list completes and is checked at commit
-	// through this source (prefix_list_reference.go).
+	// The leaf naming a list completes and is checked at commit through this
+	// source (prefix_list_reference.go).
 	yang.RegisterReferenceSource(prefixListReferenceSource, prefixListReference)
 
 	reg := registry.Registration{
-		Name:         "bgp-filter-prefix",
-		Description:  "Named prefix-list filter (CIDR + ge/le + accept/reject)",
-		ConfigRoots:  []string{configRootBGP},
-		ConfigReads:  []string{policy.RootName},
-		Dependencies: []string{configRootBGP, policy.PluginName},
-		YANG:         fpyang.ZeFilterPrefix,
-		RunEngine:    RunFilterPrefix,
+		Name:                    "bgp-filter-prefix",
+		Description:             "Named prefix-list filter (CIDR + ge/le + accept/reject)",
+		ConfigRoots:             []string{configRootBGP},
+		ConfigReads:             []string{policy.RootName},
+		Dependencies:            []string{configRootBGP, policy.PluginName},
+		YANG:                    fpyang.ZeFilterPrefix,
+		RunEngine:               RunFilterPrefix,
+		InProcessConfigVerifier: verifyPrefixConfig,
 	}
 	// The forked form (`ze plugin <name>`) runs the engine over TLS
 	// connect-back, as every external plugin does.

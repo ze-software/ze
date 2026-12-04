@@ -173,7 +173,24 @@ func registryFromPolicy(policyCfg map[string]any) (*Registry, error) {
 			instances = append(instances, Instance{Name: name, Type: filterType, Config: instanceCfg})
 		}
 	}
-	return NewRegistry(instances...)
+	reg, err := NewRegistry(instances...)
+	if err != nil {
+		return nil, err
+	}
+	for _, listName := range slices.Sorted(maps.Keys(policyCfg)) {
+		if _, isFilter := types[listName]; isFilter {
+			continue
+		}
+		block, ok := policyCfg[listName].(map[string]any)
+		if !ok {
+			continue
+		}
+		for _, name := range slices.Sorted(maps.Keys(block)) {
+			entryCfg, _ := block[name].(map[string]any)
+			reg.AddData(listName, name, entryCfg)
+		}
+	}
+	return reg, nil
 }
 
 // RegistryFromSection decodes the published policy config for a plugin that
@@ -330,24 +347,36 @@ type RouteChain struct {
 
 var _ ribpolicy.Chain = (*RouteChain)(nil)
 
-// Evaluate runs the chain with Ze chain semantics: a filter that does not
-// reject passes the route on with its sets applied to the view the next filter
-// reads, a reject stops the chain, and final decides after the last filter.
-// It allocates nothing: the route is passed by value.
+// Evaluate runs the chain with Ze chain semantics: RouteVerdictContinue
+// applies Sets to the view the next evaluator reads and advances;
+// RouteVerdictAccept applies Sets and accepts immediately across the chain;
+// RouteVerdictDeny rejects immediately; RouteVerdictUnspecified fails closed.
+// After the last evaluator continues, final decides. It allocates nothing:
+// the route is passed by value.
 func (c *RouteChain) Evaluate(r ribpolicy.Route) ribpolicy.Verdict {
 	var sets ribpolicy.Sets
 	for _, evaluate := range c.evaluators {
 		result := evaluate(r)
-		if result.Reject {
+		switch result.Verdict {
+		case RouteVerdictDeny:
 			return ribpolicy.Verdict{Action: ribpolicy.ActionReject}
-		}
-		sets = sets.Override(result.Sets)
-		// The next filter reads the route as the earlier ones left it.
-		if result.Sets.HasTag {
-			r.Tag, r.HasTag = result.Sets.Tag, true
-		}
-		if result.Sets.HasMetric {
-			r.Metric = result.Sets.Metric
+		case RouteVerdictAccept:
+			sets = sets.Override(result.Sets)
+			return ribpolicy.Verdict{Action: ribpolicy.ActionAccept, Sets: sets}
+		case RouteVerdictContinue:
+			sets = sets.Override(result.Sets)
+			// The next filter reads the route as the earlier ones left it.
+			if result.Sets.HasTag {
+				r.Tag, r.HasTag = result.Sets.Tag, true
+			}
+			if result.Sets.HasMetric {
+				r.Metric = result.Sets.Metric
+			}
+		case RouteVerdictUnspecified:
+			return ribpolicy.Verdict{Action: ribpolicy.ActionUnspecified}
+		default:
+			// Open set across registered evaluators: fail closed on any unknown verdict.
+			return ribpolicy.Verdict{Action: ribpolicy.ActionUnspecified}
 		}
 	}
 	switch c.final {

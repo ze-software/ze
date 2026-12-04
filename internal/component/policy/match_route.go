@@ -334,8 +334,11 @@ func compileMatchEvaluator(_ string, instance map[string]any, resolve InstanceRe
 	return func(r ribpolicy.Route) RouteResult {
 		rejects, err := m.Rejects(&r)
 		if err != nil {
-			return RouteResult{Reject: true}
+			return RouteResult{Verdict: RouteVerdictDeny}
 		}
-		return RouteResult{Reject: rejects}
+		if rejects {
+			return RouteResult{Verdict: RouteVerdictDeny}
+		}
+		return RouteResult{Verdict: RouteVerdictContinue}
 	}, nil
 }

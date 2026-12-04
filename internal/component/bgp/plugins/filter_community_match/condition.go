@@ -1,14 +1,11 @@
-// Design: docs/guide/route-policy.md -- the match filter type and its conditions
-// Related: register.go -- registers the community condition for the BGP view
+// Design: docs/guide/route-policy.md -- the community-match condition
+// Related: register.go -- registers the community-match condition for the BGP view
 // Related: config.go -- parseCommunityEntries, the entry parse the condition shares
 // Related: match.go -- the community entry types the check walks
 //
-// The community match condition: a match instance's `community NAME` passes
-// a route whose communities the named community-match list accepts. It reads
-// the list's own definition and walks its entries in order, first match wins
-// and no match denies, exactly as the list's filter does, over the
-// attributes' octets instead of the text form.
-
+// The community-match condition: a rule's `community-match NAME` matches a
+// route whose standard, large, or extended community attributes carry any
+// community entry in the named pure-data community-match list.
 package filter_community_match
 
 import (
@@ -29,14 +26,12 @@ type wireEntry struct {
 	reader policyview.Reader // the attribute the entry's kind reads
 	value  [12]byte          // the community, in its first octets
 	octets int               // 4 standard, 12 large, 8 extended
-	action action
 }
 
-// compileBGPCondition compiles a match instance's community value, the name
-// of one community-match instance, into its check over a BGP UPDATE. The
-// route passes when the list's first entry whose community the UPDATE
-// carries accepts; a route no entry matches fails (implicit deny). An attribute the view refuses as malformed is an
-// error, so the member fails closed.
+// compileBGPCondition compiles a community-match condition value (the name of
+// one community-match list) into its check over a BGP UPDATE. The route matches
+// when any entry's community is present on the UPDATE. An attribute the view
+// refuses as malformed is an error, so the member fails closed.
 func compileBGPCondition(value any, resolve policy.InstanceResolver) (policy.ConditionCheck[policychain.MatchRoute], error) {
 	entries, err := conditionEntries(value, resolve)
 	if err != nil {
@@ -47,8 +42,8 @@ func compileBGPCondition(value any, resolve policy.InstanceResolver) (policy.Con
 	}, nil
 }
 
-// judgeEntries walks the entries in order and answers the first matching
-// entry's action, false when none matches.
+// judgeEntries reports whether view carries any community entry in entries.
+// It allocates nothing.
 func judgeEntries(entries []wireEntry, view *policyview.View) (bool, error) {
 	for i := range entries {
 		e := &entries[i]
@@ -60,7 +55,7 @@ func judgeEntries(entries []wireEntry, view *policyview.View) (bool, error) {
 			continue
 		}
 		if carries(attr.Wire(), e.value[:e.octets]) {
-			return e.action == actionAccept, nil
+			return true, nil
 		}
 	}
 	return false, nil
@@ -112,7 +107,7 @@ func conditionEntries(value any, resolve policy.InstanceResolver) ([]wireEntry, 
 		if err != nil {
 			return nil, fmt.Errorf("community-match %q entry %q: %w", name, e.community, err)
 		}
-		out = append(out, wireEntry{reader: reader, value: wire, octets: octets, action: e.action})
+		out = append(out, wireEntry{reader: reader, value: wire, octets: octets})
 	}
 	return out, nil
 }

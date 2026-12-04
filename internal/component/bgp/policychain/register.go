@@ -14,4 +14,8 @@ func init() {
 	// condition primitive on BGP chains (ingress and egress) as RouteConditions
 	// registers for redistribution.
 	MatchConditions.MustAdd(policy.RPKIValidationStateCondition, compileBGPRPKIValidationState)
+
+	// Register BGP statement field extensions, statement evaluator, and inline
+	// prefix condition (statement.go).
+	registerBGPStatement()
 }

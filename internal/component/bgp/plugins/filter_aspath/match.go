@@ -1,57 +1,43 @@
-// Design: docs/architecture/core-design.md -- AS-path regex filter matching
+// Design: docs/architecture/core-design.md -- pure-data AS-path regex membership matching
 // Related: config.go -- AS-path list config parsing
-// Related: condition.go -- the as-path condition of a match instance
+// Related: condition.go -- the as-path condition of a policy statement or match
 //
-// The matching algorithm walks an ordered list of compiled regex entries.
-// The BGP view answers the UPDATE's AS path as a space-separated decimal text,
-// and each entry's regex is matched against it. First match wins; no match
-// yields actionReject (implicit deny).
-//
-// Unlike prefix-list which operates per-prefix and can partition, AS-path
-// filtering is attribute-level: the entire UPDATE shares one AS-path, so
-// the result is always accept or reject (never modify).
+// A pure-data as-path-list holds compiled RE2 regular expression entries.
+// Matching checks whether any entry matches the UPDATE's space-separated
+// decimal AS-path text (pure membership, no per-entry action).
 package filter_aspath
 
 import "regexp"
 
-// action is the per-entry decision applied when a regex matches.
-type action int
-
-const (
-	actionAccept action = iota
-	actionReject
-)
-
-func (a action) String() string {
-	if a == actionAccept {
-		return "accept"
-	}
-	return "reject"
-}
-
-// aspathEntry is one ordered regex entry inside an as-path-list.
-// Order matters: first match wins.
+// aspathEntry is one compiled regex entry inside an as-path-list.
 type aspathEntry struct {
-	regex  *regexp.Regexp
-	action action
+	regex *regexp.Regexp
 }
 
-// aspathList is a named ordered list of regex entries.
+// aspathList is a named pure-data set of compiled AS-path regex entries.
 type aspathList struct {
 	name    string
 	entries []aspathEntry
 }
 
-// evaluateASPathText walks the entries in order and returns the action of the
-// first entry whose regex matches the AS-path text, in the bytes the BGP view
-// answers (condition.go), so no string is built for the regex. Returns
-// actionReject if no entry matches (implicit deny).
-func evaluateASPathText(entries []aspathEntry, text []byte) action {
-	for i := range entries {
-		e := &entries[i]
-		if e.regex.Match(text) {
-			return e.action
+// Matches reports whether any regex entry in l matches asPath.
+func (l *aspathList) Matches(asPath string) bool {
+	for i := range l.entries {
+		if l.entries[i].regex.MatchString(asPath) {
+			return true
 		}
 	}
-	return actionReject
+	return false
+}
+
+// matchesASPathText reports whether any entry's regex matches the AS-path text
+// in the bytes the BGP view answers (condition.go), so no string is allocated
+// on the hot path.
+func matchesASPathText(entries []aspathEntry, text []byte) bool {
+	for i := range entries {
+		if entries[i].regex.Match(text) {
+			return true
+		}
+	}
+	return false
 }

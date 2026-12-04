@@ -6,14 +6,13 @@
 //
 // Package filter_prefix implements the bgp-filter-prefix plugin.
 //
-// The package owns the prefix-list type: its YANG under
-// policy { prefix-list NAME { entry P { ge G; le L; action A; } } },
-// the prefix-list condition a match instance names (condition.go), and the
-// Loc-RIB import gate's evaluator (rib_evaluator.go). A BGP chain reaches a
-// list only through a match instance, judged in process over the route view,
-// so the plugin answers no filter-update. The plugin process takes part in the
-// config transaction: it parses the lists at Stage 2 and on every reload, and
-// refuses a delivery that does not parse.
+// The package owns the pure-data prefix-list under
+// policy { prefix-list NAME { entry ENTRY { prefix P; ge G; le L; } } } and
+// the prefix-list condition referenced from policy statements (condition.go).
+// Chains judge a list in process over the route view, so the plugin answers no
+// filter-update. The plugin process takes part in the config transaction: it
+// parses the lists at Stage 2 and on every reload, and refuses a delivery that
+// does not parse.
 package filter_prefix
 
 import (

@@ -1,80 +1,35 @@
-// Design: docs/architecture/core-design.md -- prefix-list filter matching
+// Design: docs/architecture/core-design.md -- pure-data prefix-list membership matching
 // Related: config.go -- prefix-list config parsing
-// Related: condition.go -- the prefix-list condition of a match instance
-// Related: rib_evaluator.go -- the Loc-RIB import gate's evaluator
+// Related: condition.go -- the prefix-list condition of a policy statement or match
 //
 // Package filter_prefix implements bgp-filter-prefix.
 //
-// The matching algorithm walks an ordered list of prefixEntry values.
-// For each route prefix, the first entry whose CIDR contains the route
-// AND whose ge/le range contains the route's prefix length is selected;
-// its action is applied. No-match yields actionReject (implicit deny).
-//
-// evaluatePrefix is the one judgement of a prefix: the prefix-list condition
-// of a match instance at a BGP chain (condition.go) and the Loc-RIB import
-// gate (rib_evaluator.go) both call it.
+// A prefix-list is a pure-data set of CIDR entries with validated ge/le length
+// bounds. Membership answers true when any entry matches the candidate prefix
+// (matching address family, CIDR containment, and inclusive ge <= bits <= le),
+// and false otherwise.
 package filter_prefix
 
-import "net/netip"
+import (
+	"net/netip"
 
-// action is the per-entry decision applied when an entry matches.
-type action int
-
-const (
-	actionAccept action = iota
-	actionReject
+	"github.com/ze-software/ze/internal/component/policy"
 )
 
-func (a action) String() string {
-	if a == actionAccept {
-		return "accept"
-	}
-	return "reject"
-}
-
-// prefixEntry is one ordered match entry inside a prefix-list.
-// Order matters: first match wins.
-type prefixEntry struct {
-	prefix netip.Prefix
-	ge     uint8
-	le     uint8
-	action action
-}
-
-// prefixList is a named ordered list of match entries.
+// prefixList is a named pure-data set of CIDR prefix entries.
 type prefixList struct {
 	name    string
-	entries []prefixEntry
+	entries []policy.PrefixEntry
 }
 
-// evaluatePrefix walks the entries in order and returns the action of the
-// first entry that matches the route. Returns actionReject if no entry matches
-// (implicit deny). The route prefix's address family must equal the entry's,
-// and its prefix length must satisfy ge <= bits <= le.
-func evaluatePrefix(entries []prefixEntry, route netip.Prefix) action {
-	routeBits := uint8(route.Bits())
-	routeIs4 := route.Addr().Is4()
+// Matches reports whether route matches any entry in l.
+// It allocates nothing.
+func (l *prefixList) Matches(route netip.Prefix) bool {
+	return policy.MatchesAnyPrefix(l.entries, route)
+}
 
-	for i := range entries {
-		e := &entries[i]
-		// Cross-family entries cannot match.
-		if e.prefix.Addr().Is4() != routeIs4 {
-			continue
-		}
-		if routeBits < e.ge || routeBits > e.le {
-			continue
-		}
-		// Subnet check: route must be contained in the entry prefix.
-		if !e.prefix.Contains(route.Addr()) {
-			continue
-		}
-		// Additionally, the route's prefix length must be at least as long as
-		// the entry prefix length (Contains alone allows equal-or-more-specific
-		// addresses but does not enforce that the route is itself a subnet).
-		if routeBits < uint8(e.prefix.Bits()) {
-			continue
-		}
-		return e.action
-	}
-	return actionReject
+// matchesPrefix reports whether route matches any entry in entries.
+// It allocates nothing.
+func matchesPrefix(entries []policy.PrefixEntry, route netip.Prefix) bool {
+	return policy.MatchesAnyPrefix(entries, route)
 }

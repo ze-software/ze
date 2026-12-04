@@ -1,13 +1,10 @@
-// Design: docs/guide/route-policy.md -- the match filter type and its conditions
+// Design: docs/guide/route-policy.md -- the prefix-list match condition
 // Related: register.go -- registers the prefix-list condition for both views
-// Related: match.go -- evaluatePrefix, the first-match walk the condition shares
+// Related: match.go -- matchesPrefix, the pure membership walk the condition shares
 // Related: config.go -- parsePrefixListEntries, the entry parse the condition shares
 //
-// The prefix-list match condition: a match instance's `prefix-list NAME`
-// passes a route whose prefix the named list accepts. It is the only
-// prefix-list check a match runs, and it reads the list's own definition, so
-// it accepts exactly what the list accepts on a BGP session.
-
+// The prefix-list match condition: a rule's `prefix-list NAME` matches a route
+// whose prefix matches any entry of the named pure-data prefix-list.
 package filter_prefix
 
 import (
@@ -20,35 +17,30 @@ import (
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 )
 
-// compileRouteCondition compiles a match instance's prefix-list value, the
-// name of one prefix-list instance, into its check over a Loc-RIB route. The
-// route passes when the list's first matching entry accepts its prefix; a
-// prefix no entry matches fails (the implicit deny of evaluatePrefix).
+// compileRouteCondition compiles a prefix-list condition value (the name of
+// one prefix-list) into its check over a Loc-RIB route. The route matches when
+// any entry in the list matches its prefix.
 func compileRouteCondition(value any, resolve policy.InstanceResolver) (policy.RouteCheck, error) {
 	entries, err := conditionEntries(value, resolve)
 	if err != nil {
 		return nil, err
 	}
 	return func(r *ribpolicy.Route) (bool, error) {
-		return evaluatePrefix(entries, r.Prefix) == actionAccept, nil
+		return matchesPrefix(entries, r.Prefix), nil
 	}, nil
 }
 
 // compileBGPCondition compiles the same value into its check over one NLRI
-// prefix of a BGP UPDATE (policychain.MatchRoute): the prefix passes when the
-// list's first matching entry accepts it. The match walks the UPDATE's
-// prefixes and answers it from the per-prefix verdicts. An invalid prefix
-// fails: absence is never a match.
+// prefix of a BGP UPDATE (policychain.MatchRoute): the prefix matches when any
+// entry in the list matches it. An invalid prefix fails: absence is never a
+// match.
 func compileBGPCondition(value any, resolve policy.InstanceResolver) (policy.ConditionCheck[policychain.MatchRoute], error) {
 	entries, err := conditionEntries(value, resolve)
 	if err != nil {
 		return nil, err
 	}
 	return func(r *policychain.MatchRoute) (bool, error) {
-		if !r.Prefix.IsValid() {
-			return false, nil
-		}
-		return evaluatePrefix(entries, r.Prefix) == actionAccept, nil
+		return matchesPrefix(entries, r.Prefix), nil
 	}, nil
 }
 
@@ -101,7 +93,7 @@ func compileBGPReport(value any, _ policy.InstanceResolver) (policychain.MatchRe
 
 // conditionEntries reads the prefix-list the condition value names and
 // parses its entries.
-func conditionEntries(value any, resolve policy.InstanceResolver) ([]prefixEntry, error) {
+func conditionEntries(value any, resolve policy.InstanceResolver) ([]policy.PrefixEntry, error) {
 	name, ok := value.(string)
 	if !ok {
 		return nil, errors.New("must name one prefix-list instance")
