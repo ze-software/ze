@@ -307,3 +307,51 @@ stress-repro 80, `mv` over the live file, live run.
 Known false hook refusal: a Bash line running `python3` or `mkdir` with a
 heredoc in `tmp/ci-logs` is refused as "names tmp/spec-design/" though it
 does not. Not worked around.
+
+## Session 3 state (2026-12-04, third session)
+
+Landed (each with scoped unit runs green): c89dc390e0 command timeout YANG
+leaf + `CommandDecl.Timeout`; 21af4bf452 `retirePolicyExit` takes txLock
+first + `TestRPCRegistrationPerModule` counts the server package (judged);
+stale-writer tests carry the receipt (judged, by hunk); 01daf8a5b8 RFC 9012
+test engine end is a mux (RFC- and weakening-judged); 1a93811bd0 LLGR_STALE
+decorates the export input (product fix, RFC 9494 4.3) + the prefix-order
+decision row; c6e177ba86 attach-community reports undecorated copies;
+96f0bf735d journal row for LLGR pending-desired rows; a531caed33 META rule
+(state the answer to a design question, do not offer a menu).
+
+Owner decisions this session: RIB distribution control is on the bus only,
+`rib { to; from; }` on `bus endpoint` / `bus participant <path>`, default
+enable, never on a BGP peer (rows on `api/architecture.md` and
+`exabgp-bridge.md`, fe445dba72 with his decision-change); a `rib from
+disable` peer answers route refresh as ExaBGP does, route-server client gets
+no rule of its own (08219b0706).
+
+In flight at handoff:
+- ExaBGP spec `plan/release/fixes/spec-exabgp-origin-intake-compatibility.md`:
+  six design judges refused, each on narrower points; the seventh judges
+  digest 6f0bccc2033e after 94ceda6824. On approval: present Thomas the 21
+  departures and open questions C-4, C-6 to C-15 (C-14 second question
+  decided), each with the spec's proposed answer.
+- Hook guard (`internal/le/hookruntime/`, uncommitted, untracked
+  `ownerrecordtext.go`, `heredoc_body_data_test.go`,
+  `bash_governed_redirect.go`): restructured so HEAD's reading is the base and
+  new readings only add refusals, with a HEAD-oracle test; one exemption (a
+  bare `cat`/`tee` writing a heredoc to a file); zsh `>!` refused; governed
+  write catches `>|`/`>&` via the tree. Package green before the last fix
+  (B1: trust no tree `treeMisreadsLine` flags; B2: strip backslash-newline in
+  `governedText`), which an agent is writing. Then: run
+  `./le test unit pkg path ./internal/le/hookruntime/`, re-seal
+  `hookSourcesDigest` (`internal/le/ai/hooks/fixtures.go`, value printed by
+  `TestEveryStoredDigestMatchesTheTreeItRatchets`), `./le ai hooks unit`,
+  commit all hook files and docs together. The zsh-versus-bash parse model is
+  journal row 4e43d890a4 owned by `spec-hook-le-data-arguments.md`.
+- MRAI: `TestRFC4271MRAIDefaultCandidate*` are probes committed red on
+  purpose (f6b507e75f) for an unadopted proposal; Ze has no MRAI timer and a
+  zero default is compliant. Asked Thomas whether to move the four probes into
+  `plan/proposals/spec-bgp-mrai-pacing.md` as planned tests (judge still
+  owed). No answer yet.
+- Not started this session: the ~25 judged drafts (run, stress, promote), the
+  QEMU need-linux drafts and RFC1997 re-records, the earlier session-2 unit
+  runs (hub, l2tp/cmd, config/cli timing), committing the remaining green
+  session-2 work in coherent pieces.
