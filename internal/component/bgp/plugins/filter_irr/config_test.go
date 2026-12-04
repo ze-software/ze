@@ -2,8 +2,60 @@ package filter_irr
 
 import (
 	"maps"
+	"math"
+	"strconv"
 	"testing"
 )
+
+// remoteASNForms spells one remote ASN in every type readUint accepts, as a
+// config delivered as JSON (float64), a typed tree (int, int64, uint64) or text
+// (string) would carry it. The int form exists only where int is 64 bits wide.
+func remoteASNForms(asn uint64) map[string]any {
+	forms := map[string]any{
+		"float64": float64(asn),
+		"int64":   int64(asn),
+		"uint64":  asn,
+		"string":  strconv.FormatUint(asn, 10),
+	}
+	if strconv.IntSize == 64 {
+		forms["int"] = int(asn)
+	}
+	return forms
+}
+
+// VALIDATES: a remote ASN past 32 bits leaves RemoteASN unset and the peer out
+// of the IRR config, in every form readUint accepts, while 4294967295 parses.
+// PREVENTS: a value above math.MaxUint32 narrowed to a different ASN, such as
+// 4295032297 enrolling the peer as AS65001 and filtering it on AS65001's list.
+func TestParsePeerIRRRefusesASNPast32Bits(t *testing.T) {
+	refused := []uint64{math.MaxUint32 + 1, math.MaxUint32 + 1 + 65001}
+	for _, asn := range refused {
+		for form, value := range remoteASNForms(asn) {
+			peer := map[string]any{"session": map[string]any{
+				"asn": map[string]any{"remote": value},
+				"irr": map[string]any{"as-set": "AS-CUSTOMER1"},
+			}}
+			p := parsePeerIRR("10.0.0.1", [2]map[string]any{peer, nil})
+			if p.RemoteASN != 0 {
+				t.Errorf("%s %d: RemoteASN = %d, want unset", form, asn, p.RemoteASN)
+			}
+			cfg := parseIRRConfigOf(map[string]any{"peer": map[string]any{"10.0.0.1": peer}})
+			if len(cfg.Peers) != 0 {
+				t.Errorf("%s %d: IRR peers = %+v, want none", form, asn, cfg.Peers)
+			}
+		}
+	}
+
+	for form, value := range remoteASNForms(math.MaxUint32) {
+		peer := map[string]any{"session": map[string]any{
+			"asn": map[string]any{"remote": value},
+		}}
+		p := parsePeerIRR("10.0.0.1", [2]map[string]any{peer, nil})
+		if p.RemoteASN != math.MaxUint32 {
+			t.Errorf("%s: RemoteASN = %d, want %d", form, p.RemoteASN, uint32(math.MaxUint32))
+		}
+	}
+}
 
 // VALIDATES: AC-8 -- explicit AS-SET parsed from config.
 // VALIDATES: AC-14 -- irr enable disable parsed.

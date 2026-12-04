@@ -4,6 +4,7 @@ package filter_irr
 
 import (
 	"fmt"
+	"math"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -483,7 +484,12 @@ func chainReferencesIRR(m map[string]any) bool {
 func parsePeerIRR(peerAddr string, levels [2]map[string]any) peerIRRConfig {
 	p := peerIRRConfig{PeerAddr: peerAddr}
 	if v, ok := readUint(effectiveSessionLeaf(levels, "asn", "remote")); ok {
-		p.RemoteASN = uint32(v) //nolint:gosec // clamped by readUint uint64
+		// An ASN is 32 bits wide. A larger value names no AS, and narrowing it
+		// would name a different one, so it stays unset, as a negative value
+		// readUint refuses does, and parseIRRConfig leaves the peer out.
+		if v <= math.MaxUint32 {
+			p.RemoteASN = uint32(v)
+		}
 	}
 
 	if asSet, ok := effectiveSessionLeaf(levels, "irr", "as-set").(string); ok && asSet != "" {
