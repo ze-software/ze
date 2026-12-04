@@ -19,13 +19,14 @@ import (
 
 func fibLinkFlap(ctx context.Context, plugin *sdk.Plugin) error {
 	const (
-		device   = "zefibflap"
-		oneHop   = "198.18.1.0/26"
-		plainHop = "198.18.2.0/26"
-		twoHops  = "203.0.113.80/32"
-		first    = "192.0.2.11"
-		second   = "192.0.2.12"
-		metric   = 7
+		device         = "zefibflap"
+		oneHop         = "198.18.1.0/26"
+		plainHop       = "198.18.2.0/26"
+		twoHops        = "203.0.113.80/32"
+		first          = "192.0.2.11"
+		second         = "192.0.2.12"
+		metric         = 7
+		staticDistance = 10
 	)
 	link, err := netlink.LinkByName(device)
 	if err != nil {
@@ -53,15 +54,15 @@ func fibLinkFlap(ctx context.Context, plugin *sdk.Plugin) error {
 			}
 			switch route.Dst.String() {
 			case oneHop:
-				if route.Priority == metric && route.LinkIndex == link.Attrs().Index {
+				if route.Priority == staticDistance && route.LinkIndex == link.Attrs().Index {
 					single = append(single, route.Gw.String())
 				}
 			case plainHop:
-				if route.Priority == 0 && route.LinkIndex == link.Attrs().Index {
+				if route.Priority == staticDistance && route.LinkIndex == link.Attrs().Index {
 					plain = append(plain, route.Gw.String())
 				}
 			case twoHops:
-				if route.Priority != metric {
+				if route.Priority != staticDistance {
 					continue
 				}
 				for _, hop := range route.MultiPath {

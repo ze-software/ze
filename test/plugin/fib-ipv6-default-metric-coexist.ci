@@ -1,0 +1,29 @@
+# Test: does a running Ze daemon install an eBGP ::/0 route with MED 0 at
+# Linux metric 20 beside an existing foreign ::/0 route at metric 1024, win
+# forwarding, and fall back to the foreign default on withdrawal?
+# A unit test cannot drive the running daemon's route-install -> Loc-RIB ->
+# sysrib -> fib-kernel pipeline against a real Linux IPv6 routing table holding
+# a pre-existing metric-1024 default route (GitHub issue #50).
+option=needs-linux:caps=net-admin
+option=netns-link:name=zefibv6def
+
+stdin=ze-conf:terminator=EOF_CONF
+bus {
+	endpoint rib { internal rib; }
+	endpoint fib-kernel { internal fib-kernel; }
+	endpoint fib-v6def-test {
+		external {
+			run "le test fixture plugin/fib-ipv6-default-metric-coexist";
+		}
+		encoding json;
+	}
+}
+fib { kernel { flush-on-stop true; } }
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=75s
+expect=exit:code=0
+expect=stderr:contains=OK: eBGP ::/0 installed at metric 20 beside foreign metric 1024 default, won forwarding, and fell back on withdraw
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=fib-sync-failure
+reject=stderr:pattern=file exists
