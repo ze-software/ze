@@ -214,6 +214,60 @@ test/plugin/bgp-rs-fastpath-relay-grants.ci was edited in place (judged).
 Each: `./le test bgp plugin --draft --pattern <name>` (or `./le test web --draft -p`),
 stress-repro 80, `mv` over the live file, live run.
 
+### Session 2, after Thomas's answers ("yes to all three decisions")
+
+- D1 done: ExaBGP spec committed 1f0b5c96b5 (C-1 yes, C-2 peer leaf). Open for
+  Thomas: C-3..C-8 (two are departures: C-3 bare withdrawals on the RIB path,
+  C-8 creator grant). A-2 and A-7 unvalidated; checklists, reproductions and the
+  design judge owed. A-4 refuted: offer-wait now waits on the deciding
+  process's own peer-up acknowledgement (bgp/server delivery loop).
+- D2 done in the tree: decision row in `docs/architecture/plugin/rib-storage-design.md`
+  (new Design decisions section, source `plan/records/ruling-rib-selected-output-prefix-order.md`),
+  ci-format.md scoped; drafts `test/draft/plugin/export-chain-nexthop-precedence.ci`
+  and `wellknown-no-advertise-egress.ci` judged (approvals in the b40ddfa1
+  ledgers). Both are needs-linux: run in the QEMU guest; then the four
+  RFC1997-Well-2/3 `./le rfc record` lines the commit gate prints.
+- D3: YANG `timeout` leaf + `command_timeout_schema_test.go` in the tree, the
+  `internal/core/ipc/yang` package GREEN; commit with `pkg/plugin/rpc/types.go`.
+  Hook fix (`internal/le/hookruntime/ownerrecord.go`, `heredoc_body_data_test.go`,
+  docs spec-workflow.md, .claude/hooks/README.md, HOOK-FRICTION.md): package
+  GREEN after round 3, but the third independent review found D1/D2/D3
+  (unplaceable or whitespace-split brace groups and an early unclosed `{` in
+  interpreter bodies) still passing where the old code refused; a continuation
+  agent was closing them at handoff. Needs a fourth review, then commit, then
+  re-seal `hookSourcesDigest` (`internal/le/ai/hooks/fixtures.go`). Residue
+  listed "open, for the owner to decide" in spec-workflow.md.
+- Driver waits added (plugin_fixture_01_adj_rib.go, plugin_fixture_04_bmp_slow.go,
+  register_drain_protocol.go) and the judged bus-send exemption +
+  `test/draft/plugin/bus-send-allow-list-namespaces.ci` (must land together).
+- ddos-flowspec-stopped-orphan-doctor draft judged; `final deny` applied.
+- Unit results this session: GREEN hookruntime, ipc/yang, engine, command,
+  registry, pki, l2tp/pppoe/cmd, static, issuequeue, bfd/engine, container,
+  sdk (alone), and the proxy-budget tests (after a setup fix). Reactor
+  send-permission tests and the peer-start race GREEN after a forward-pool
+  barrier in the tests and a guarded write in `addPeerLocked`.
+- Still red, classified:
+  - other sessions: bgp/config policy-final tests and config/cli
+    `TestCmdSetAcceptsPrefixKeys` (policy `final deny` / statement redesign);
+    most of `TestRepositoryConfigsValidate` (LG `lg-auth-mode-unset`,
+    `lg-user-login` and a static `action` row untraced).
+  - darwin-only (post-release): l2tp `TestConfig_*` (no iface backend linked on
+    darwin), hub resolv/container/streaming tests. l2tp/cmd
+    `TestConfigJSONMRUAndAllowList` unexplained (no backend on Linux either).
+  - pre-existing defects to fix: plugin/server
+    `TestGenerationReadyDeferredAdmissionOwnsRestoration` (race:
+    `retirePolicyExit` takes the restart controller without `txLock`, since
+    8645196c02; the doc of `retireRefusedExit` requires txLock first);
+    `TestRPCRegistrationPerModule` (count 23 vs 24 after 1ddca03a66);
+    reactor `TestLLGRActualDownKeepsWriterOwner` (no LLGR_STALE re-announce in
+    5 s; needs a debug-level run of that one test), `TestStaleWriter*`
+    (unowned since 8499fb26ae), `TestRFC4271MRAIDefaultCandidate*`,
+    `TestRFC9012ConfiguredEncapsulationEC*` untraced.
+- Next: commit what is green in coherent pieces (the BGP lint/RawMessage/rr
+  set first; then each protocol fix with its doc paragraph, using hunks for the
+  shared process-protocol.md), run the remaining owed `.ci` and draft runs,
+  then CI.
+
 ### Still open, not started
 
 - 1488 `update-text-sr-policy-addpath`: origin-intake window (offer answered
