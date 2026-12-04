@@ -80,9 +80,9 @@ func TestBuildSSHFormData(t *testing.T) {
 	ssh.Set("idle-timeout", "300")
 	ssh.Set("max-sessions", "10")
 
-	form := buildSSHFormData(tree)
+	form := buildSSHFormData(tree, nil)
 	assert.Equal(t, "SSH Configuration", form.Title)
-	require.Len(t, form.Fields, 5)
+	require.Len(t, form.Fields, 6)
 	assert.Equal(t, "true", form.Fields[0].Value)
 	assert.Equal(t, "toggle", form.Fields[0].Type)
 	assert.Equal(t, "/etc/ze/host_key", form.Fields[2].Value)
@@ -90,10 +90,52 @@ func TestBuildSSHFormData(t *testing.T) {
 }
 
 func TestBuildSSHFormData_NilTree(t *testing.T) {
-	form := buildSSHFormData(nil)
+	form := buildSSHFormData(nil, nil)
 	assert.Equal(t, "SSH Configuration", form.Title)
-	require.Len(t, form.Fields, 5)
+	require.Len(t, form.Fields, 6)
 	assert.Empty(t, form.Fields[0].Value)
+}
+
+// TestBuildSSHFormDataLoginMode proves the SSH form edits environment ssh
+// login-mode with the choices, default and help the schema declares.
+//
+// VALIDATES: the dropdown offers the leaf's enumeration, shows the configured
+// mode, and shows the YANG default when none is configured.
+// PREVENTS: the form spelling the modes a second time, and an unset leaf
+// showing a mode other than the one plain logins open in.
+func TestBuildSSHFormDataLoginMode(t *testing.T) {
+	schema, err := config.YANGSchema()
+	require.NoError(t, err, "the YANG schema must load")
+	leaf := findLeafNode(schema, sshLoginModeLeaf.path, sshLoginModeLeaf.leaf)
+	require.NotNil(t, leaf, "the schema must declare environment/ssh/login-mode")
+	require.Equal(t, []string{"operational", "configuration"}, leaf.Enums)
+
+	unset := buildSSHFormData(config.NewTree(), schema).Fields[5]
+	assert.Equal(t, "login-mode", unset.Name)
+	assert.Equal(t, "dropdown", unset.Type)
+	assert.Equal(t, leaf.Enums, unset.Options)
+	assert.Equal(t, "operational", unset.Value, "an unset leaf shows the YANG default")
+	assert.Equal(t, leaf.ShortHelp, unset.Description)
+
+	tree := config.NewTree()
+	tree.GetOrCreateContainer("environment").GetOrCreateContainer("ssh").Set("login-mode", "configuration")
+	configured := buildSSHFormData(tree, schema).Fields[5]
+	assert.Equal(t, "configuration", configured.Value)
+
+	noSchema := buildSSHFormData(tree, nil).Fields[5]
+	assert.Empty(t, noSchema.Options, "without a schema the dropdown offers nothing to submit")
+
+	// The dropdown posts field:login-mode to the form's save URL, and the
+	// generic save resolves it under environment/ssh to the leaf it edits.
+	form := buildSSHFormData(tree, schema)
+	require.Equal(t, "/config/form/environment/ssh/", form.SaveURL)
+	posted, err := parseConfigFormFields(map[string][]string{"field:login-mode": {"configuration"}},
+		[]string{"environment", "ssh"}, schema)
+	require.NoError(t, err)
+	require.Len(t, posted, 1)
+	assert.Equal(t, []string{"environment", "ssh"}, posted[0].path)
+	assert.Equal(t, "login-mode", posted[0].leaf)
+	assert.Equal(t, "configuration", posted[0].value)
 }
 
 func TestBuildWebFormData(t *testing.T) {

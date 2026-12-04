@@ -49,6 +49,10 @@ set environment ssh login-mode configuration
 commit
 ```
 
+The web interface offers the same choice as Login Mode on its Services > SSH
+page.
+<!-- source: internal/component/web/page_services.go -- sshLoginModeField -->
+
 The setting is read at each login, so a commit applies to the next one and
 sessions already open keep their mode. The `ze.ssh.login-mode` environment
 variable (`ZE_SSH_LOGIN_MODE`), set before ze starts, overrides the

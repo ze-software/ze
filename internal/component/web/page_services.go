@@ -81,9 +81,44 @@ func getConfigListItems(tree *config.Tree, containerPath, listName string) []str
 
 // --- Services > SSH ---
 
+// sshLoginModeLeaf is the leaf the login mode dropdown edits. The schema
+// declares its modes, its default and its help, so the form reads them there
+// rather than spelling them again (ai/rules/principles.md).
+var sshLoginModeLeaf = struct {
+	path []string
+	leaf string
+}{path: []string{segEnvironment, segSSH}, leaf: "login-mode"}
+
+// sshLoginModeField answers the login mode dropdown: the modes the schema
+// declares, and the configured mode, or the schema's default when none is
+// configured, since that is the mode a plain login opens in. With no schema,
+// or no such leaf, the dropdown has no option, so the form offers nothing to
+// submit rather than a mode the daemon would refuse.
+func sshLoginModeField(tree *config.Tree, schema *config.Schema) WorkbenchFormField {
+	field := WorkbenchFormField{
+		Name:  sshLoginModeLeaf.leaf,
+		Label: "Login Mode",
+		Type:  fieldTypeDropdown,
+		Value: getConfigValue(tree, "environment/ssh/login-mode"),
+	}
+	if schema == nil {
+		return field
+	}
+	leaf := findLeafNode(schema, sshLoginModeLeaf.path, sshLoginModeLeaf.leaf)
+	if leaf == nil {
+		return field
+	}
+	field.Options = leaf.Enums
+	field.Description = leaf.ShortHelp
+	if field.Value == "" {
+		field.Value = leaf.Default
+	}
+	return field
+}
+
 // buildSSHFormData constructs a WorkbenchFormData for the SSH service config.
 // Fields match environment/ssh in ze-ssh-conf.yang.
-func buildSSHFormData(tree *config.Tree) WorkbenchFormData {
+func buildSSHFormData(tree *config.Tree, schema *config.Schema) WorkbenchFormData {
 	return WorkbenchFormData{
 		Title: "SSH Configuration",
 		Fields: []WorkbenchFormField{
@@ -122,6 +157,7 @@ func buildSSHFormData(tree *config.Tree) WorkbenchFormData {
 				Value:       getConfigValue(tree, "environment/ssh/max-sessions"),
 				Description: "Maximum concurrent SSH sessions",
 			},
+			sshLoginModeField(tree, schema),
 		},
 		SaveURL:    "/config/form/environment/ssh/",
 		DiscardURL: "/show/ssh/",
@@ -129,8 +165,8 @@ func buildSSHFormData(tree *config.Tree) WorkbenchFormData {
 }
 
 // handleSSHPage renders the SSH service configuration form.
-func handleSSHPage(renderer *Renderer, viewTree *config.Tree) template.HTML {
-	formData := buildSSHFormData(viewTree)
+func handleSSHPage(renderer *Renderer, viewTree *config.Tree, schema *config.Schema) template.HTML {
+	formData := buildSSHFormData(viewTree, schema)
 	return renderer.renderComponent("workbench_form", workbenchForm(formData))
 }
 
@@ -342,7 +378,7 @@ func handleTACACSPage(renderer *Renderer, viewTree *config.Tree) template.HTML {
 var mcpAuthModeLeaf = struct {
 	path []string
 	leaf string
-}{path: []string{"environment", "mcp"}, leaf: "auth-mode"}
+}{path: []string{segEnvironment, "mcp"}, leaf: leafAuthMode}
 
 // mcpAuthModes answers the auth modes the schema declares for the MCP form.
 //
@@ -383,9 +419,9 @@ func buildMCPFormData(tree *config.Tree, schema *config.Schema) WorkbenchFormDat
 				Description: "Allow binding to non-loopback addresses",
 			},
 			{
-				Name:        "auth-mode",
+				Name:        leafAuthMode,
 				Label:       "Auth Mode",
-				Type:        "dropdown",
+				Type:        fieldTypeDropdown,
 				Value:       getConfigValue(tree, "environment/mcp/auth-mode"),
 				Options:     mcpAuthModes(schema),
 				Description: "Authentication strategy",
@@ -457,7 +493,7 @@ func handleMCPPage(renderer *Renderer, viewTree *config.Tree, schema *config.Sch
 var lgAuthModeLeaf = struct {
 	path []string
 	leaf string
-}{path: []string{"environment", "looking-glass"}, leaf: "auth-mode"}
+}{path: []string{segEnvironment, "looking-glass"}, leaf: leafAuthMode}
 
 // lgAuthModes answers the auth modes the schema declares for the looking-glass form.
 func lgAuthModes(schema *config.Schema) []string {
@@ -492,9 +528,9 @@ func buildLookingGlassFormData(tree *config.Tree, schema *config.Schema) Workben
 				Description: "Looking glass listen endpoints. Each entry serves HTTPS unless it says tls false",
 			},
 			{
-				Name:        "auth-mode",
+				Name:        leafAuthMode,
 				Label:       "Auth Mode",
-				Type:        "dropdown",
+				Type:        fieldTypeDropdown,
 				Value:       getConfigValue(tree, "environment/looking-glass/auth-mode"),
 				Options:     lgAuthModes(schema),
 				Description: "Authentication mode (open, secret, or user; required when enabled)",
@@ -594,3 +630,9 @@ func handleAPIPage(renderer *Renderer, viewTree *config.Tree) template.HTML {
 	formData := buildAPIFormData(viewTree)
 	return renderer.renderComponent("workbench_form", workbenchForm(formData))
 }
+
+// leafAuthMode is the auth-mode leaf of a service block.
+const leafAuthMode = "auth-mode"
+
+// fieldTypeDropdown is the form field type that offers a fixed choice.
+const fieldTypeDropdown = "dropdown"

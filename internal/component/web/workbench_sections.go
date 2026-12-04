@@ -305,7 +305,7 @@ func selectChild(section *WorkbenchSection, currentPath []string) {
 		switch first {
 		case segSSH, segWeb, segTelemetry, segTACACS, segMCP, segLG, segAPI:
 			// matches
-		case "environment":
+		case segEnvironment:
 			// legacy compat
 		default:
 			return
@@ -377,3 +377,7 @@ func selectBestChild(section *WorkbenchSection, currentPath []string) {
 		section.Children[0].Selected = true
 	}
 }
+
+// segEnvironment is the environment root, which the services section also
+// matches.
+const segEnvironment = "environment"

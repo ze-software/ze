@@ -38,7 +38,7 @@ func renderSystemPageContent(renderer *Renderer, path []string, viewTree *config
 func renderServicePageContent(renderer *Renderer, segment string, viewTree *config.Tree, schema *config.Schema) (template.HTML, bool) {
 	switch segment {
 	case segSSH:
-		return handleSSHPage(renderer, viewTree), true
+		return handleSSHPage(renderer, viewTree, schema), true
 	case segWeb:
 		return handleWebServicePage(renderer, viewTree), true
 	case segTelemetry:
