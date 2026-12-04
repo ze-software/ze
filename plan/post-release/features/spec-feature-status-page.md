@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | tooling |
-| Priority | P2 |
+| Priority | P3 |
 | Subsystem | evidence |
-| Release reason | Truthful release support claims: with the RFC ledger reporting proof only, nothing public says which capabilities an operator can turn on and how far each is proven. |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
@@ -174,7 +174,7 @@ N-A: tooling, no protocol peer.
 | 13 | Route metadata keys added/changed? | N-A | none |
 | 14 | Prometheus counters added/changed? | N-A | none |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | N-A | none |
-| 16 | Any changed source file referenced by existing doc source anchors? | No | run `./le spec citation anchors spec plan/release/validation/spec-feature-status-page.md` in design |
+| 16 | Any changed source file referenced by existing doc source anchors? | No | run `./le spec citation anchors spec plan/post-release/features/spec-feature-status-page.md` in design |
 | 17 | Existing docs show config/CLI/API examples for this area? | No | none yet |
 
 ## Implementation Steps
