@@ -58,6 +58,7 @@ func TestRFC8050DumpV2AddPathStoresPathID(t *testing.T) {
 
 	for _, tc := range families {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			attrs := testWireASPath4()
 			// seq(4) + prefix length(1) + prefix + entry count(2) + peer
 			// index(2) + originated time(4) + attribute length(2) + attributes
