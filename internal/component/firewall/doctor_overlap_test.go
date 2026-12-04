@@ -5,11 +5,14 @@
 package firewall
 
 import (
+	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // TestOverlappingIntervalSetsAcceptedAndReported proves that overlapping
@@ -38,7 +41,7 @@ func TestOverlappingIntervalSetsAcceptedAndReported(t *testing.T) {
 				},
 			},
 			wantOverlaps: []IntervalOverlap{
-				{Wider: "192.168.0.0/16", Narrower: "192.168.8.0/24"},
+				{Wider: "192.168.0.0/16", Narrower: "192.168.8.0/24", Contained: true},
 			},
 		},
 		{
@@ -53,7 +56,7 @@ func TestOverlappingIntervalSetsAcceptedAndReported(t *testing.T) {
 				},
 			},
 			wantOverlaps: []IntervalOverlap{
-				{Wider: "10.0.0.0/24", Narrower: "10.0.0.5"},
+				{Wider: "10.0.0.0/24", Narrower: "10.0.0.5", Contained: true},
 			},
 		},
 		{
@@ -68,7 +71,7 @@ func TestOverlappingIntervalSetsAcceptedAndReported(t *testing.T) {
 				},
 			},
 			wantOverlaps: []IntervalOverlap{
-				{Wider: "2001:db8::/32", Narrower: "2001:db8:1::/48"},
+				{Wider: "2001:db8::/32", Narrower: "2001:db8:1::/48", Contained: true},
 			},
 		},
 		{
@@ -83,7 +86,7 @@ func TestOverlappingIntervalSetsAcceptedAndReported(t *testing.T) {
 				},
 			},
 			wantOverlaps: []IntervalOverlap{
-				{Wider: "0.0.0.0/0", Narrower: "10.0.0.0/8"},
+				{Wider: "0.0.0.0/0", Narrower: "10.0.0.0/8", Contained: true},
 			},
 		},
 		{
@@ -98,7 +101,7 @@ func TestOverlappingIntervalSetsAcceptedAndReported(t *testing.T) {
 				},
 			},
 			wantOverlaps: []IntervalOverlap{
-				{Wider: "10.0.0.1", Narrower: "10.0.0.1/32"},
+				{Wider: "10.0.0.1", Narrower: "10.0.0.1/32", Contained: true},
 			},
 		},
 		{
@@ -126,7 +129,10 @@ func TestOverlappingIntervalSetsAcceptedAndReported(t *testing.T) {
 				t.Fatalf("OverlappingIntervals() = %+v, want %+v", got, tc.wantOverlaps)
 			}
 			for i := range tc.wantOverlaps {
-				if got[i] != tc.wantOverlaps[i] {
+				if got[i].Wider != tc.wantOverlaps[i].Wider ||
+					got[i].Narrower != tc.wantOverlaps[i].Narrower ||
+					got[i].Contained != tc.wantOverlaps[i].Contained ||
+					!slices.Equal(got[i].ReplacementCIDRs, tc.wantOverlaps[i].ReplacementCIDRs) {
 					t.Errorf("overlap[%d] = %+v, want %+v", i, got[i], tc.wantOverlaps[i])
 				}
 			}
@@ -215,5 +221,62 @@ func TestDoctorCheckOverlappingIntervalSets(t *testing.T) {
 	}
 	if got := checkOverlappingIntervalSets(diagnostic.DoctorCheckContext{Tree: cleanTree}); len(got) != 0 {
 		t.Errorf("clean config produced unexpected diagnostics: %+v", got)
+	}
+}
+
+// TestPartialOverlapProposesReplacementCIDRs proves that when two ranges overlap
+// in the middle without one fully containing the other, detectOverlappingIntervals
+// marks Contained=false and proposes the minimal canonical replacement CIDR
+// prefixes covering the union instead of a destructive delete command.
+//
+// VALIDATES: detectOverlappingIntervals, decomposeRangeToCIDRs, formatIntervalOverlapDiagnostic.
+// PREVENTS: doctor advising deletion of an element on a partial overlap (which would drop addresses).
+func TestPartialOverlapProposesReplacementCIDRs(t *testing.T) {
+	// Partial IPv4 overlap that collapses to a single /30: [10.0.0.0..2] + [10.0.0.1..3].
+	singleCIDR := detectOverlappingIntervals([]setAddrInterval{
+		{first: netip.MustParseAddr("10.0.0.0"), last: netip.MustParseAddr("10.0.0.2"), raw: "10.0.0.0-10.0.0.2"},
+		{first: netip.MustParseAddr("10.0.0.1"), last: netip.MustParseAddr("10.0.0.3"), raw: "10.0.0.1-10.0.0.3"},
+	})
+	if len(singleCIDR) != 1 || singleCIDR[0].Contained || !slices.Equal(singleCIDR[0].ReplacementCIDRs, []string{"10.0.0.0/30"}) {
+		t.Fatalf("single-CIDR partial overlap = %+v, want Contained=false ReplacementCIDRs=[10.0.0.0/30]", singleCIDR)
+	}
+
+	// Partial IPv4 overlap needing multiple CIDRs: [10.0.0.1..4] + [10.0.0.3..6].
+	multiCIDR := detectOverlappingIntervals([]setAddrInterval{
+		{first: netip.MustParseAddr("10.0.0.1"), last: netip.MustParseAddr("10.0.0.4"), raw: "10.0.0.1-10.0.0.4"},
+		{first: netip.MustParseAddr("10.0.0.3"), last: netip.MustParseAddr("10.0.0.6"), raw: "10.0.0.3-10.0.0.6"},
+	})
+	wantMulti := []string{"10.0.0.1/32", "10.0.0.2/31", "10.0.0.4/31", "10.0.0.6/32"}
+	if len(multiCIDR) != 1 || multiCIDR[0].Contained || !slices.Equal(multiCIDR[0].ReplacementCIDRs, wantMulti) {
+		t.Fatalf("multi-CIDR partial overlap = %+v, want %v", multiCIDR, wantMulti)
+	}
+
+	var tb textbuf.Buffer
+	diag := formatIntervalOverlapDiagnostic(&tb, "edge", "ranges", multiCIDR[0])
+	if strings.HasPrefix(diag.Fix, "delete ") {
+		t.Fatalf("partial overlap must not suggest delete fix: %q", diag.Fix)
+	}
+	const wantFix = "replace elements 10.0.0.1-10.0.0.4 and 10.0.0.3-10.0.0.6 in firewall table edge set ranges with non-overlapping CIDR(s): 10.0.0.1/32, 10.0.0.2/31, 10.0.0.4/31, 10.0.0.6/32"
+	if diag.Fix != wantFix {
+		t.Errorf("partial overlap fix = %q, want %q", diag.Fix, wantFix)
+	}
+
+	// Partial IPv6 overlap: [2001:db8::..2] + [2001:db8::1..3] -> 2001:db8::/126.
+	v6Partial := detectOverlappingIntervals([]setAddrInterval{
+		{first: netip.MustParseAddr("2001:db8::"), last: netip.MustParseAddr("2001:db8::2"), raw: "2001:db8::-2001:db8::2"},
+		{first: netip.MustParseAddr("2001:db8::1"), last: netip.MustParseAddr("2001:db8::3"), raw: "2001:db8::1-2001:db8::3"},
+	})
+	if len(v6Partial) != 1 || v6Partial[0].Contained || !slices.Equal(v6Partial[0].ReplacementCIDRs, []string{"2001:db8::/126"}) {
+		t.Fatalf("IPv6 partial overlap = %+v, want [2001:db8::/126]", v6Partial)
+	}
+
+	// Full address-space boundaries must not overflow.
+	fullV4 := decomposeRangeToCIDRs(netip.MustParseAddr("0.0.0.0"), netip.MustParseAddr("255.255.255.255"))
+	if len(fullV4) != 1 || fullV4[0].String() != "0.0.0.0/0" {
+		t.Errorf("full IPv4 decomposition = %v, want [0.0.0.0/0]", fullV4)
+	}
+	fullV6 := decomposeRangeToCIDRs(netip.MustParseAddr("::"), netip.MustParseAddr("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"))
+	if len(fullV6) != 1 || fullV6[0].String() != "::/0" {
+		t.Errorf("full IPv6 decomposition = %v, want [::/0]", fullV6)
 	}
 }

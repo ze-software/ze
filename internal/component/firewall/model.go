@@ -9,8 +9,10 @@
 package firewall
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"math/bits"
 	"net/netip"
 	"slices"
 	"strings"
@@ -929,11 +931,16 @@ type Set struct {
 }
 
 // IntervalOverlap records two elements of a flags-interval address set whose
-// address ranges intersect. Wider is the broader (or earlier) covering element
-// and Narrower is the overlapping element that can be removed or narrowed.
+// address ranges intersect. When Contained is true, Wider fully includes
+// Narrower so removing Narrower preserves the exact address union. When
+// Contained is false (partial overlap in the middle), neither element can be
+// deleted without dropping addresses, and ReplacementCIDRs lists the minimal
+// canonical CIDR prefixes covering their union.
 type IntervalOverlap struct {
-	Wider    string
-	Narrower string
+	Wider            string
+	Narrower         string
+	Contained        bool
+	ReplacementCIDRs []string
 }
 
 // setAddrInterval holds the inclusive address bounds and operator-written text
@@ -1233,6 +1240,14 @@ func (s Set) OverlappingIntervals() []IntervalOverlap {
 		}
 		intervals = append(intervals, setAddrInterval{first: addr, last: addr, raw: elem.Value})
 	}
+	return detectOverlappingIntervals(intervals)
+}
+
+// detectOverlappingIntervals finds all overlapping pairs among inclusive
+// address spans. Fully contained overlaps set Contained=true (safe to delete
+// Narrower); partial overlaps set Contained=false and populate
+// ReplacementCIDRs with the minimal canonical CIDR decomposition of their union.
+func detectOverlappingIntervals(intervals []setAddrInterval) []IntervalOverlap {
 	if len(intervals) < 2 {
 		return nil
 	}
@@ -1251,15 +1266,142 @@ func (s Set) OverlappingIntervals() []IntervalOverlap {
 	active := intervals[0]
 	for _, curr := range intervals[1:] {
 		if curr.first.Compare(active.last) <= 0 {
-			overlaps = append(overlaps, IntervalOverlap{Wider: active.raw, Narrower: curr.raw})
-			if curr.last.Compare(active.last) > 0 {
-				active.last = curr.last
+			if curr.last.Compare(active.last) <= 0 {
+				overlaps = append(overlaps, IntervalOverlap{
+					Wider:     active.raw,
+					Narrower:  curr.raw,
+					Contained: true,
+				})
+				continue
 			}
+			repl := decomposeRangeToCIDRs(active.first, curr.last)
+			replStrs := make([]string, len(repl))
+			for i, p := range repl {
+				replStrs[i] = p.String()
+			}
+			overlaps = append(overlaps, IntervalOverlap{
+				Wider:            active.raw,
+				Narrower:         curr.raw,
+				Contained:        false,
+				ReplacementCIDRs: replStrs,
+			})
+			active = curr
 			continue
 		}
 		active = curr
 	}
 	return overlaps
+}
+
+// decomposeRangeToCIDRs decomposes an inclusive [lo, hi] IPv4 or IPv6 address
+// range into the minimal sorted list of canonical non-overlapping CIDR prefixes.
+func decomposeRangeToCIDRs(lo, hi netip.Addr) []netip.Prefix {
+	if !lo.IsValid() {
+		return nil
+	}
+	if !hi.IsValid() {
+		return nil
+	}
+	if lo.Compare(hi) > 0 {
+		return nil
+	}
+	if lo.Is4() {
+		lb := lo.As4()
+		hb := hi.As4()
+		return decomposeIPv4Range(binary.BigEndian.Uint32(lb[:]), binary.BigEndian.Uint32(hb[:]))
+	}
+	return decomposeIPv6Range(lo, hi)
+}
+
+func decomposeIPv4Range(lo, hi uint32) []netip.Prefix {
+	var out []netip.Prefix
+	cur := lo
+	for {
+		maxHostBits := bits.TrailingZeros32(cur)
+		for maxHostBits > 0 {
+			end := uint64(cur) + (uint64(1) << maxHostBits) - 1
+			if end <= uint64(hi) {
+				break
+			}
+			maxHostBits--
+		}
+		var b [4]byte
+		binary.BigEndian.PutUint32(b[:], cur)
+		out = append(out, netip.PrefixFrom(netip.AddrFrom4(b), 32-maxHostBits))
+		end := uint64(cur) + (uint64(1) << maxHostBits) - 1
+		if end >= uint64(hi) {
+			break
+		}
+		cur = uint32(end + 1)
+	}
+	return out
+}
+
+func decomposeIPv6Range(loAddr, hiAddr netip.Addr) []netip.Prefix {
+	lb := loAddr.As16()
+	hb := hiAddr.As16()
+	curHi := binary.BigEndian.Uint64(lb[:8])
+	curLo := binary.BigEndian.Uint64(lb[8:])
+	endHi := binary.BigEndian.Uint64(hb[:8])
+	endLo := binary.BigEndian.Uint64(hb[8:])
+
+	var out []netip.Prefix
+	for {
+		maxHostBits := ipv6TrailingZeros(curHi, curLo)
+		for maxHostBits > 0 {
+			bHi, bLo := ipv6BlockEnd(curHi, curLo, maxHostBits)
+			if ipv6LessOrEqual(bHi, bLo, endHi, endLo) {
+				break
+			}
+			maxHostBits--
+		}
+		var b [16]byte
+		binary.BigEndian.PutUint64(b[:8], curHi)
+		binary.BigEndian.PutUint64(b[8:], curLo)
+		out = append(out, netip.PrefixFrom(netip.AddrFrom16(b), 128-maxHostBits))
+
+		bHi, bLo := ipv6BlockEnd(curHi, curLo, maxHostBits)
+		if bHi == endHi && bLo == endLo {
+			break
+		}
+		if bLo == ^uint64(0) {
+			curHi = bHi + 1
+			curLo = 0
+		} else {
+			curHi = bHi
+			curLo = bLo + 1
+		}
+	}
+	return out
+}
+
+func ipv6TrailingZeros(hi, lo uint64) int {
+	if lo != 0 {
+		return bits.TrailingZeros64(lo)
+	}
+	return 64 + bits.TrailingZeros64(hi)
+}
+
+func ipv6BlockEnd(curHi, curLo uint64, hostBits int) (uint64, uint64) {
+	if hostBits == 0 {
+		return curHi, curLo
+	}
+	if hostBits == 128 {
+		return ^uint64(0), ^uint64(0)
+	}
+	if hostBits >= 64 {
+		maskHi := (uint64(1) << (hostBits - 64)) - 1
+		return curHi | maskHi, ^uint64(0)
+	}
+	maskLo := (uint64(1) << hostBits) - 1
+	return curHi, curLo | maskLo
+}
+
+func ipv6LessOrEqual(aHi, aLo, bHi, bLo uint64) bool {
+	if aHi != bHi {
+		return aHi < bHi
+	}
+	return aLo <= bLo
 }
 
 func hasIntervalEnd(elems []SetElement) bool {

@@ -687,9 +687,11 @@ before apply:
   accepted in configuration. The `kernel` backend coalesces overlapping ranges
   into sorted, non-overlapping half-open intervals in nftables so the kernel
   matches their union, and `ze doctor` reports the overlap as a warning
-  (`doctor-firewall-set-overlap`) with the command to remove the redundant
-  element. Adjacent non-overlapping intervals (for example `192.0.2.0/25` and
-  `192.0.2.128/25`) remain separate and produce no warning.
+  (`doctor-firewall-set-overlap`) — suggesting removal when one element fully
+  includes the other, or the minimal replacement CIDR prefix(es) covering the
+  union when two ranges partially overlap. Adjacent non-overlapping intervals
+  (for example `192.0.2.0/25` and `192.0.2.128/25`) remain separate and produce
+  no warning.
 
 <!-- source: internal/component/firewall/model.go -- Set.Validate, Set.OverlappingIntervals, validateFlags, validateElements, validateCIDRElement -->
 <!-- source: internal/component/firewall/doctor_overlap.go -- checkOverlappingIntervalSets -->

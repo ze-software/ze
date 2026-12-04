@@ -73,26 +73,50 @@ func diagnoseOverlappingIntervalSets(tables []Table) []diagnostic.Diagnostic {
 		for _, set := range sortedSets {
 			overlaps := set.OverlappingIntervals()
 			for _, ov := range overlaps {
-				msg := tb.Reset().
-					Str("firewall table ").Quoted(cfgTable).
-					Str(" set ").Quoted(set.Name).
-					Str(" has overlapping interval elements ").Quoted(ov.Wider).
-					Str(" and ").Quoted(ov.Narrower).
-					Str("; ze coalesces them into non-overlapping kernel ranges").
-					String()
-				fix := tb.Reset().
-					Str("delete firewall table ").Str(cfgTable).
-					Str(" set ").Str(set.Name).
-					Str(" element ").Str(ov.Narrower).
-					String()
-				findings = append(findings, diagnostic.Diagnostic{
-					Code:     codeDoctorFirewallSetOverlap,
-					Severity: diagnostic.SeverityWarning,
-					Message:  msg,
-					Fix:      fix,
-				})
+				findings = append(findings, formatIntervalOverlapDiagnostic(&tb, cfgTable, set.Name, ov))
 			}
 		}
 	}
 	return findings
+}
+
+func formatIntervalOverlapDiagnostic(tb *textbuf.Buffer, cfgTable, setName string, ov IntervalOverlap) diagnostic.Diagnostic {
+	if ov.Contained {
+		msg := tb.Reset().
+			Str("firewall table ").Quoted(cfgTable).
+			Str(" set ").Quoted(setName).
+			Str(" element ").Quoted(ov.Wider).
+			Str(" fully includes ").Quoted(ov.Narrower).
+			Str("; ze coalesces them into non-overlapping kernel ranges").
+			String()
+		fix := tb.Reset().
+			Str("delete firewall table ").Str(cfgTable).
+			Str(" set ").Str(setName).
+			Str(" element ").Str(ov.Narrower).
+			String()
+		return diagnostic.Diagnostic{
+			Code:     codeDoctorFirewallSetOverlap,
+			Severity: diagnostic.SeverityWarning,
+			Message:  msg,
+			Fix:      fix,
+		}
+	}
+	msg := tb.Reset().
+		Str("firewall table ").Quoted(cfgTable).
+		Str(" set ").Quoted(setName).
+		Str(" has partially overlapping interval elements ").Quoted(ov.Wider).
+		Str(" and ").Quoted(ov.Narrower).
+		Str("; ze coalesces them into non-overlapping kernel ranges").
+		String()
+	fix := tb.Reset().
+		Str("replace elements ").Str(ov.Wider).Str(" and ").Str(ov.Narrower).
+		Str(" in firewall table ").Str(cfgTable).Str(" set ").Str(setName).
+		Str(" with non-overlapping CIDR(s): ").Str(strings.Join(ov.ReplacementCIDRs, ", ")).
+		String()
+	return diagnostic.Diagnostic{
+		Code:     codeDoctorFirewallSetOverlap,
+		Severity: diagnostic.SeverityWarning,
+		Message:  msg,
+		Fix:      fix,
+	}
 }
