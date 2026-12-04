@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | ready |
 | Scope | tooling |
-| Priority | P2 |
+| Priority | P3 |
 | Subsystem | daemon |
-| Release reason | `ai/META-DECISIONS.md`, "Goal and scope": `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it; O-3 of `spec-doctor-coverage-1-audit-and-gate` makes every area child release work |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | `spec-doctor-coverage-1-audit-and-gate`: the `runtime` doctor phase, `Diagnostic.Fix`, the `doctor-recent-events` check and the doctor-coverage gate, landed in commits ce58dddf53 and fc96556110. `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a (the cross-cutting codes, `doctor-internal-defect` among them; the event-code registration; the report-bus fix convention) and phase P0b (the plugin report route): this spec uses them and builds neither. `plan/release/validation/spec-doctor-coverage-14-system-plugins.md` AC-31 and AC-32 fill the two selection fields this spec adds (AC-19). `plan/release/validation/spec-doctor-coverage-15-system.md` AC-3 renames `self-update` and `update-available` to their doctor codes (this spec's AC-1 and AC-2 build on the renamed codes), and its AC-27 refuses the invalid self-update config (immediate with time, a bad HH:MM) before it reaches `startBackend`: this spec builds neither. `plan/release/validation/spec-doctor-coverage-10-forwarding.md` AC-25 and AC-26 raise under the dns-source codes this spec declares (AC-14, AC-17) |
 | Phase | - |
@@ -406,7 +406,7 @@ N-A: tooling scope; no wire protocol with a peer changes.
 | 13 | Route metadata keys added/changed? | No | |
 | 14 | Prometheus counters added/changed? | No | |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | derived at implementation by `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-5-appliance.md`; known so far: `docs/features/dns-resolver.md` (declared by `doctor_dns_source.go` and `resolv_host.go`), `docs/architecture/appliance/self-update.md` (declared by `selfupdate_validate.go` and `show.go`), `docs/features/ai-first.md` (declared by `doctor.go` and `register.go`: unaffected unless its check list names these checks); `docs/architecture/config/system-update.md` (declared by the update files: updated, the update-state codes and the two history results); `docs/architecture/config/syntax.md` (declared by `console.go`: updated, the console device takes the bare name and a path is refused); `docs/architecture/hub-architecture.md` (declared by the hub files: unaffected, the startup order and the apply calls keep their place) |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | derived at implementation by `./le spec citation anchors spec plan/post-release/features/spec-doctor-coverage-5-appliance.md`; known so far: `docs/features/dns-resolver.md` (declared by `doctor_dns_source.go` and `resolv_host.go`), `docs/architecture/appliance/self-update.md` (declared by `selfupdate_validate.go` and `show.go`), `docs/features/ai-first.md` (declared by `doctor.go` and `register.go`: unaffected unless its check list names these checks); `docs/architecture/config/system-update.md` (declared by the update files: updated, the update-state codes and the two history results); `docs/architecture/config/syntax.md` (declared by `console.go`: updated, the console device takes the bare name and a path is refused); `docs/architecture/hub-architecture.md` (declared by the hub files: unaffected, the startup order and the apply calls keep their place) |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/appliance.md` self-update examples checked against the validator |
 
 ## Implementation Steps
@@ -531,4 +531,4 @@ report` showing every site the phase owns covered.
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/release/validation/spec-doctor-coverage-5-appliance.md` only, in the same `./le commit create` script
+- [ ] **Commit B:** `remove plan/post-release/features/spec-doctor-coverage-5-appliance.md` only, in the same `./le commit create` script

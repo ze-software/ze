@@ -64,7 +64,7 @@ the producer; where a child refuted a claim, the row here says so and cites it.
 |--:|------|------|----:|
 | 3 | access-security | `plan/post-release/features/spec-doctor-coverage-3-access-security.md` | 104 |
 | 4 | api-surfaces | `plan/post-release/features/spec-doctor-coverage-4-api-surfaces.md` | 32 |
-| 5 | appliance | `plan/release/validation/spec-doctor-coverage-5-appliance.md` | 25 |
+| 5 | appliance | `plan/post-release/features/spec-doctor-coverage-5-appliance.md` | 25 |
 | 6 | bgp-engine | `spec-doctor-coverage-6-bgp-engine` | 61 |
 | 7 | bgp-plugins | `plan/release/validation/spec-doctor-coverage-7-bgp-plugins.md` | 85 |
 | 8 | commands-cli | `plan/release/validation/spec-doctor-coverage-8-commands-cli.md` | 14 |

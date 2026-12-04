@@ -8,7 +8,7 @@
 | Subsystem | daemon |
 | Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
-| Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, the `Fix` field, the recent-events check and the gate, landed in commits ce58dddf53 and fc96556110; 149497ce12 routes a plugin's `runtime` check through its `sdk.Registration` and `OnDoctorCheck` only); `plan/post-release/features/spec-doctor-coverage-2-home-cpe-batch.md` for the rows it owns (Existing Mechanisms) and the L2TP per-peer record it adds; `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a for `doctor-plugin-stopped`, `doctor-plugin-crashed`, `doctor-plugin-external-unsupported` and `doctor-internal-defect` (and the transient-code registration), and its AC-35 (phase P6) for `doctor-env-invalid-value` (AC-54); `plan/release/validation/spec-doctor-coverage-5-appliance.md` for `doctor-dns-source-host-only-dropped` |
+| Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, the `Fix` field, the recent-events check and the gate, landed in commits ce58dddf53 and fc96556110; 149497ce12 routes a plugin's `runtime` check through its `sdk.Registration` and `OnDoctorCheck` only); `plan/post-release/features/spec-doctor-coverage-2-home-cpe-batch.md` for the rows it owns (Existing Mechanisms) and the L2TP per-peer record it adds; `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a for `doctor-plugin-stopped`, `doctor-plugin-crashed`, `doctor-plugin-external-unsupported` and `doctor-internal-defect` (and the transient-code registration), and its AC-35 (phase P6) for `doctor-env-invalid-value` (AC-54); `plan/post-release/features/spec-doctor-coverage-5-appliance.md` for `doctor-dns-source-host-only-dropped` |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-11-11 |
@@ -200,7 +200,7 @@ Rows owned by child 2 stay there and are not respecified here.
 |----------|--------|
 | What breaks if this is wrong? | a false or missing doctor row; a renamed log key; no forwarding or session change |
 | How is it reverted? | one commit per phase |
-| Who else touches this path? | child 2 (IKE check list, L2TP per-peer record, PPPoE client), `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` (P0a plugin codes, AC-35 env code), `plan/release/validation/spec-doctor-coverage-5-appliance.md` (DNS source code) |
+| Who else touches this path? | child 2 (IKE check list, L2TP per-peer record, PPPoE client), `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` (P0a plugin codes, AC-35 env code), `plan/post-release/features/spec-doctor-coverage-5-appliance.md` (DNS source code) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
