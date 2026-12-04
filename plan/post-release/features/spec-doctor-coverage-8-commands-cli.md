@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | ready |
 | Scope | cli |
-| Priority | P2 |
+| Priority | P3 |
 | Subsystem | daemon |
-| Release reason | `ai/META-DECISIONS.md`, "Goal and scope": `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it; O-3 of `spec-doctor-coverage-1-audit-and-gate` makes every area child release work |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the `recent-events` check and the doctor-coverage gate, landed in ce58dddf53 and fc96556110); `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md`, whose phase P0a registers the cross-cutting codes (`doctor-internal-defect`), the event-code registration and the convention that a report-bus raise carries its own fix: it comes before this spec's P3 to P5. Its P0b (the report route for a forked plugin) is not needed here: the SSH server and the `cli` sessions run in the daemon process and raise through `internal/core/report` directly, and the `ze cli` client lines (AC-13) raise nothing; `plan/post-release/features/spec-doctor-coverage-4-api-surfaces.md`, which owns the management listener classes (SSH, web and MCP after start), the SSH public-key class (its AC-13) and, by the cross-child decision recorded in its header, every SSH management-auth row of this area's inventory: the login failures (its AC-2, AC-11), the unreadable user list (its AC-12) and the audit record (its AC-4), with `doctor-mgmt-auth-failed`, `doctor-mgmt-user-list-unreadable` and the SSH lines that carry them; `plan/release/validation/spec-doctor-coverage-9-config-yang.md`, which owns the editor commit and store classes (`doctor-store-integrity`, `doctor-store-permissions`, `doctor-store-staged-leftover`); `plan/release/validation/spec-doctor-coverage-11-hub-engine.md` reuses `doctor-cli-editor-unavailable`, which this spec registers (its AC-22), and owns the SSH boot half of the listener class (its AC-8) |
 | Phase | - |
@@ -322,7 +322,7 @@ N-A: no protocol behaviour changes.
 | 13 | Route metadata keys added/changed? | No | - |
 | 14 | Prometheus counters added/changed? | No | - |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | - |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | derived at implementation by `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-8-commands-cli.md`. Declared by the changed files' `// Design:` headers: `docs/architecture/core-design.md` (the transcript section: updated with AC-10, a failed transcript write is now recorded), `docs/architecture/zefs-format.md` (unaffected: no store key is added or changed), `docs/features/ai-first.md` (unaffected: the doctor answer shape AI clients read is unchanged) |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | derived at implementation by `./le spec citation anchors spec plan/post-release/features/spec-doctor-coverage-8-commands-cli.md`. Declared by the changed files' `// Design:` headers: `docs/architecture/core-design.md` (the transcript section: updated with AC-10, a failed transcript write is now recorded), `docs/architecture/zefs-format.md` (unaffected: no store key is added or changed), `docs/features/ai-first.md` (unaffected: the doctor answer shape AI clients read is unchanged) |
 | 17 | Existing docs show config/CLI/API examples for this area? | No | no config example changes meaning (the `public-keys` validator is child 4 AC-13's) |
 
 ## Implementation Steps
