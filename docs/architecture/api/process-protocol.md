@@ -1417,7 +1417,12 @@ the configuration.
 When a generation ends with no successor (`ignore`, unspecified, unknown, or a
 post-exit `restart` refused before `Respawn` stopped anything) while daemon stop
 is not under way (`!stopUnderWay`), the supervisor retires it after its runtime
-cleanup finishes (`retireEndedGeneration` -> `rollbackReplacement`): the manager
+cleanup finishes. It first takes the config transaction lock and then the
+per-name restart controller, the reservations and order a failure-policy restart
+takes (`txLock` -> `restartControllers`), so the retirement never runs inside a
+reload, removal or restart that holds the transaction; under both it rechecks
+any pending removal and the exact slot. It then retires the generation
+(`retireEndedGeneration` -> `rollbackReplacement`): the manager
 slot is removed by pointer comparison (`takeAndStopProcess`), the process is
 stopped and joined within its stop bound (`StopJoinBound`), name-keyed
 registrations are released through `releasePluginRegistrations` (registry row,

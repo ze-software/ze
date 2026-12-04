@@ -219,6 +219,14 @@ func (s *Server) applyFailurePolicy(proc *process.Process) {
 // slot is removed. Once shutdown is under way (stopUnderWay), it logs the
 // policy line and leaves the slot, registrations, and loaded mark untouched
 // until teardown.
+//
+// It takes the same reservations as the failure-policy restart
+// (restartPluginAfterExitWithStatus), in the global lock order txLock ->
+// restartControllers: txLock first, so a config reload, removal, or restart
+// holding the transaction never sees the slot and registrations change under
+// it, then the per-name restart controller. Under both it rechecks pending
+// removal, and retireEndedGeneration rechecks the exact slot, because the
+// transaction it waited for may have removed or replaced this generation.
 func (s *Server) retirePolicyExit(proc *process.Process, policy rpc.FailurePolicy, exitStatus process.ProcessExit) {
 	name := proc.Name()
 	if s.stopUnderWay() {
@@ -226,11 +234,25 @@ func (s *Server) retirePolicyExit(proc *process.Process, policy rpc.FailurePolic
 			"plugin", name, "policy", policy.String())
 		return
 	}
+	// acquire refuses only with transaction.ErrShutdown or the ended server
+	// context: teardown then owns the slot and its registrations.
+	if err := s.txLock.acquire(s.ctx); err != nil {
+		logger().Warn("plugin exited while ze was stopping, so teardown releases its registrations instead",
+			"plugin", name, "policy", policy.String(), "error", err, "code", diagnostic.CodeDoctorPluginCrashed)
+		return
+	}
+	defer s.txLock.release()
 	controller, err := s.restartControllers.wait(s.ctx, name)
 	if err != nil {
+		logger().Warn("plugin exited while ze was stopping, so teardown releases its registrations instead",
+			"plugin", name, "policy", policy.String(), "error", err, "code", diagnostic.CodeDoctorPluginCrashed)
 		return
 	}
 	defer controller.release()
+	// refuse-by-default: guards applyFailurePolicy -- a pending reload removal owns this plugin until its recovery or acceptance settles
+	if s.removalPendingFor(name) {
+		return
+	}
 	s.retireEndedGeneration(proc, process.PluginStop{
 		Cause:      process.StopPolicyExit,
 		Policy:     policy.String(),

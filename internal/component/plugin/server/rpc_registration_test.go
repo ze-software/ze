@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/callsite"
 	"github.com/ze-software/ze/internal/core/ipc"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -48,21 +49,42 @@ func TestRPCRegistrationTable(t *testing.T) {
 
 // TestRPCRegistrationPerModule verifies each module registers the expected RPCs.
 //
-// VALIDATES: Per-module registration via init() produces correct counts per namespace.
-// PREVENTS: Commands accidentally placed in wrong module.
+// VALIDATES: Every registration declares the wire-method prefix OwnerPrefix
+// derives from the package that registered it, and the server package itself
+// registers its fixed set of ze-plugin RPCs.
+// PREVENTS: Commands accidentally placed in wrong module, and a server-package
+// RPC silently dropped or added. The server count reads only the server
+// package's own registrations: other packages under internal/component/plugin
+// own ze-plugin too (plugin/conformance registers ze-plugin:request-conformance),
+// and which of them this binary links depends on what plugin/all imports.
 func TestRPCRegistrationPerModule(t *testing.T) {
 	rpcs := AllBuiltinRPCs()
+	require.NotEmpty(t, rpcs, "no RPC registered: the registry the counts read is empty")
 
-	// Count RPCs per module prefix
+	// The package this test is compiled into is the server package, so its
+	// import path is read from the call rather than spelled a second time.
+	serverPackage := callsite.Package(1)
+	require.NotEmpty(t, serverPackage, "the server package path was not read from the call stack")
+
 	counts := make(map[string]int)
+	serverCounts := make(map[string]int)
 	for _, reg := range rpcs {
 		module, _, err := ipc.ParseMethod(reg.WireMethod)
 		require.NoError(t, err, "invalid wire method: %s", reg.WireMethod)
 		counts[module]++
+
+		owned, err := OwnerPrefix(reg.Registrar())
+		require.NoError(t, err, "%s: its registrar owns no prefix", reg.WireMethod)
+		assert.Equal(t, owned, module, "%s is registered by %s, which owns %s", reg.WireMethod, reg.Registrar(), owned)
+
+		if reg.Registrar() != serverPackage {
+			continue
+		}
+		serverCounts[module]++
 	}
 
 	assert.Greater(t, counts["ze-bgp"], 0, "ze-bgp RPCs registered via plugin/all")
-	assert.Equal(t, 23, counts["ze-plugin"], "ze-plugin RPCs: the server package's 16 system-* and 7 plugin RPCs (stable count, incl. ze-plugin:system-quiesce barrier and ze-plugin:system-plugin-restart)")
+	assert.Equal(t, 23, serverCounts["ze-plugin"], "ze-plugin RPCs the server package registers: its 16 system-* and 7 plugin RPCs (stable count, incl. ze-plugin:system-quiesce barrier and ze-plugin:system-plugin-restart)")
 	assert.Zero(t, counts["ze-system"], "ze-system is no subsystem: the server package registers under ze-plugin")
 	// ze-editor RPCs may or may not be loaded depending on plugin/all
 	// ze-rib RPCs may or may not be loaded depending on plugin/all
