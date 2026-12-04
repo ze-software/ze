@@ -158,15 +158,81 @@ judges' reports (re-ask a judge if lost). Known trailers:
 - `internal/test/fixture/misc_fixture_observers.go`: after reload the DENY chain's import denial reports withdraw per process-protocol.md; control accept retained.
 - `internal/component/web/port_check_test.go`: the only differences from 80f0b8b57 are backend netlink/nft renamed to kernel by 1f82b2727d.
 
-## Next steps
+## Session 2 state (2026-12-04, second session)
 
-1. Wait for (or re-run) the open agents' work: bgp lint hugeParam, lint outside bgp, selected-output diagnosis, remaining functional tests, ddos-flowspec + judged edits.
-2. Once the tree compiles, run each owed scoped test (package by package, `./le job run ... quiet`), fix reds.
-3. Independent review of the protocol changes (BFD early calls, command timeout, delivery graph) before commit.
-4. Commit in coherent pieces through `./le commit create`; acknowledge other sessions' concurrent edits (policy work in `bgp/reactor`, `policychain`, `filterapi`, `filter_*`, `pkg/plugin/sdk`, `config/yang/compiler`).
-5. Re-seal the hook digest last; promote the draft `.ci`.
-6. Put the ExaBGP origin-intake design choices to Thomas.
-7. Ask Thomas to push; read the next CI run; repeat.
+Committed: e9e40a0d87 (mrt RFC 8050 t.Parallel, records re-taken). Every
+other item below is in the working tree, uncommitted. Judge approvals are in
+`tmp/commit-weakening-approved-b40ddfa1.md` and
+`tmp/commit-rfc-approved-b40ddfa1.md` (commit namespace `b40ddfa1`).
+
+### Decisions waiting on Thomas
+
+| # | Decision | Where |
+|---|----------|-------|
+| D1 | ExaBGP: confirm migrated ExaBGP routes skip the RIB (C-1), switch on the BGP peer not the script endpoint (C-2), plus C-3..C-8 | `plan/release/fixes/spec-exabgp-origin-intake-compatibility.md`, "Open questions" (spec rewritten, still skeleton) |
+| D2 | Selected output owes no order between different prefixes (recommended), or sort each batch by admission order. Decides tests 544 `export-chain-nexthop-precedence` and 1514 `wellknown-no-advertise-egress` (RFC-tagged) | cause: `selectedDestination.pending` is a map (`rib_selected_dispatch.go`) |
+| D3 | The classifier refused two agent writes: the hook heredoc-parsing fix (`internal/le/hookruntime`, `ownerRecordWordNamed`/`braceAlternatives`) and the `timeout` leaf in `internal/core/ipc/yang/ze-plugin-engine.yang` plus `command_timeout_schema_test.go`. Both need Thomas's explicit go | YANG text and test body were in the container agent's report; re-derive from `rpc.CommandDecl.Timeout` (uint16 seconds, 0..3600, no default) |
+| D4 | gh-pages publish; perf record on the Mac; push | unchanged |
+
+### Written, owed test runs then commit (unit tests NOT yet run unless noted)
+
+| Area | Change | Owed |
+|------|--------|------|
+| BGP lint + RawMessage pointers + doRemovePeer + rr dead helper `takeWithdrawalEntriesLocked` removed (2 rr tests re-aimed, judged) + gr/cmd-update/rs unparam | many files under `internal/component/bgp/` | GREEN: rr, rs, gr, cmd/update, rib, format, server, adj_rib_in, bgp, exabgp bridge, plugin/process, plugins/exabgp, mrt. Reactor RED only on `TestBGPRuntimeDynamicFilterCompilationRecovery` (nil Dispatcher panic, also red in earlier CI, under diagnosis) |
+| 173 rr retired-target departure settles (`sendDepartureBatch`) | rr.go, `retired_target_settlement_test.go`, docs/guide/route-reflection.md | rr GREEN; `.ci` bgp-policy-diagnostics-internal owed |
+| rr `TestRRUpdateReceiptDispatch` errcheck fix (judged) | update_receipt_test.go | rr GREEN |
+| 122 early plugin calls + review F1-F7 (held raise waits for engine answer) | pkg/plugin/sdk/report.go, server startup_*.go, process-protocol.md | sdk + server tests owed; `./le test bfd` |
+| Command timeout + F8-F11 (proxy budget operator-only) | plugin/server command.go, command_timeout*.go, docs | server tests owed |
+| Delivery graph F12/F13 | delivery_graph.go, tests, architecture.md | server tests owed. OPEN: external participant host has no way to publish a delivery graph and `singletonPath` reads only compiled nodes; no in-tree external host exists; needs a journal row + owning spec |
+| Drain: each plugin cut at its own budget (496) | plugin/server/drain.go, drain_test.go, docs | server tests; `./le test bgp plugin --pattern drain-plugin-never-replies` |
+| Daemon stop sends no withdrawals (267 run 1, 154) | server.go `TearingDown`, dispatch.go, failure_policy.go, reactor register_source_lease.go, origin_runtime.go, origin_daemon_stop_test.go | reactor + server tests; `.ci` 154, 267. OPEN: `withdrawPluginRoutes` still runs at teardown for forked route-install plugins |
+| L2TP: ready callback waits for subsystems (l2tp 11) | engine.go `OnStarted`, server poststartup.go/startup.go, hub ready_announcement.go | engine, server, hub tests; `./le test l2tp`, pppoe |
+| L2TP/PPPoE "subsystem not running" is an operator error (starting vs not running) | plugin/server/subsystem_absence.go, l2tp/service_absence.go, l2tp/pppoe cmd | l2tp cmd, pppoe cmd tests; web handler_l2tp.go siblings left (goldens need a judge) |
+| `lookupCommandHelp` and `handlePluginCommandHelp` operator errors (judged test) | system.go, plugin_rpc.go, command_help_*_test.go | server tests |
+| `show confirmed/saved/<path>` renders leaves, refuses unknown paths (discard-saved-leaf) | cli model_commands_show.go, editor_mask.go, config/serialize.go `SerializeLeaf`, `TestCmdShowWithArgs` (judged) | cli GREEN except `TestPendingPasswordKeepsTheFollowingValidationHintOnItsUser`: caused by ANOTHER session's `keyOnlyListEntry` in config/serialize.go, theirs |
+| Pipe ambiguity fix text runs (cli-session-format) | command/pipe_columns.go, commands.md | command package tests |
+| Config validation speed: no registry YANG deep clone on validation path; `FullHandouts` counter test | registry.go, bgp/config, config, plugin/server autoload_reasons.go, pki | registry, config, bgp/config, gr, server, pki tests; then `TestRepositoryConfigsValidate` timed (was 101 s no-race / 977 s race; profile showed 33% in `cloneRegistration`) |
+| ddos-flowspec: events over the plugin protocol; flowspec test rewrite (judged) | internal/plugins/ddos/flowspec | GREEN |
+| LG templ regen + page assets | lg/login_templ.go, page_assets.go | done, checks green |
+| kernelcap `IPsecInUse` comment; AC-11 note in spec-kernel-capability-gate | predicate.go, spec | spec validator complains of missing Design documents (pre-existing) |
+| Container spec + docs for command timeout | spec-container-2-image-store.md, image-store.md, plugin-development/testing.md | `./le doc check all` |
+| YANG import of ze-raw-cmd in update/cache/announce cmd modules (rr `TestRetentionBusOwnershipLifetime`) | 3 .yang, command-ownership.md, 2 test loaders | `./le yang glue update`, then config/yang, cmd/update/announce/cache, plugin/all tests, `./le arch tier check` |
+
+### Drafts to run, stress, promote (`test/draft/`), all judged
+
+plugin: ddos-flowspec-stopped-orphan-doctor (NOT yet judged: old-vs-new table in
+the ddos agent's report, re-derive by diffing against the live file),
+bmp-receiver-bind-conflict-external, rpki-renamed-block-pki,
+session-editor-commit-force, session-editor-commit-verify, exabgp-script-exit,
+bus-route-ownership, kernel-capability-unused-starts, the eight
+`bgp peers started` reject files (bgp-best-route-start-*, bgp-bfd-profile-undefined-boot,
+bgp-listen-privileged-port-refused, enum-refusal-daemon-start(-set),
+llnh-refuses-without-link-local). web: admin-command-posts-argument,
+admin-command-help-posts-name, cli-control-explanation,
+config-range-length-pattern-refusal, cli-session-format. Also
+test/plugin/bgp-rs-fastpath-relay-grants.ci was edited in place (judged).
+Each: `./le test bgp plugin --draft --pattern <name>` (or `./le test web --draft -p`),
+stress-repro 80, `mv` over the live file, live run.
+
+### Still open, not started
+
+- 1488 `update-text-sr-policy-addpath`: origin-intake window (offer answered
+  with nothing written before the RIB admits the session); folded into the
+  ExaBGP spec as cluster 7.
+- Fixture reds under diagnosis by an agent at handoff (may have landed edits):
+  `TestEveryDaemonStoppingRegistrationDeclaresStopsDaemon` (register_stop_fence.go),
+  `TestPluginObserversWaitForTheScriptedPeer`, `TestRulesFixtureRootAliasesReachOnlyOwnedTree`.
+- Lint outside bgp (256 findings) and the rest of bgp lint (unparam test helpers,
+  tparallel in 3 RFC-tagged tests, rangeValCopy, prealloc, errcheck, goconst,
+  3 RFC-tagged NLRIBatch helpers) need a lint run.
+- `rs/server_handlers.go` own `takeWithdrawalEntriesLocked`: same dead-code pattern, unread.
+- `LookupTokenPath` does not step over inline-list keys (typo below an inline
+  list is not refused; masking fails closed, so no leak).
+- Other sessions' reds seen: policy YANG change breaks ~30 interop configs in
+  `TestRepositoryConfigsValidate`; `filter_modify` uses removed
+  `policy.CompileRouteMatch`; config `TestBackendWalkIfaceVppMirrorAndWireguard`
+  is darwin-only.
+- Hook-source digest re-seal last; this handover is removed once all items land.
 
 Known false hook refusal: a Bash line running `python3` or `mkdir` with a
 heredoc in `tmp/ci-logs` is refused as "names tmp/spec-design/" though it
