@@ -6,7 +6,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | done |
 | Scope | cli |
 | Priority | P1 |
 | Subsystem | config-cli |
@@ -15,7 +15,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-03 |
+| Updated | 2026-12-04 |
 
 Scope is `cli`: the declaration is part of the command model and of the
 help and documentation surfaces derived from it. No wire protocol, so the
@@ -414,20 +414,20 @@ output to today.
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestCommandDeclFailuresRoundTripAndOmitEmpty` (`pkg/plugin/rpc/types_test.go`) | AC-1 wire JSON keys (`failures`, `message`, `why`, `fix`), `omitempty` on absent `Failures` and `Why` | Planned |
-| `TestFailureRegistryExactPathNoInheritance` (`internal/component/command/failure_test.go`) | AC-1, AC-3 exact-path `RegisterFailures` / `FailuresForCommand`, child does not inherit parent, panic on conflicting non-empty in-tree declarations, idempotent on equal | Planned |
-| `TestPluginFailuresRegisterWithdrawAndRollback` (`internal/component/command/failure_test.go`) | AC-1, AC-4 `PluginFailuresFromDecls`, `RegisterPluginFailures` conflict error + atomic rollback, `UnregisterPluginFailures` restores prior state | Planned |
-| `TestDeclaredForCommandMergesFailuresWithoutInheritance` (`internal/component/command/declared_test.go`) | AC-1, AC-2, AC-3 offline `DeclaredForCommand` merges in-tree `failureRegistry` and compiled-in `Registration.Commands` (visible and hidden) with exact-path matching | Planned |
-| `TestValidateFailureDeclsBoundsAndControlChars` (`internal/component/plugin/server/startup_test.go`) | AC-4 Stage 1 check `command-failures` in `stage1Checks` and `JudgeDeclaration`: empty message/fix, whitespace-only why, control chars (`\n`, `\r`, `\t`, `0x1b`, `0x7f`), >512 bytes, >64 entries, duplicate entry, empty command name | Planned |
-| `TestCommandHelpIncludesDeclaredFailures` (`internal/component/plugin/server/startup_test.go`) | AC-1, AC-2, AC-4 end-to-end Stage 1 -> `BuildCommandHelp` includes `"failures"`, omits key for undeclared command, removes on `releasePluginRegistrations`, and re-registers cleanly on restart | Planned |
-| `TestEveryDeclaredFailureIsOneStage1Accepts` (`internal/component/plugin/all/all_test.go`) | AC-4 every compiled-in plugin's `Registration.Commands` passes Stage 1 failure validation | Planned |
-| `TestHelpFmtRendersFailuresSection` (`internal/core/helpfmt/helpfmt_test.go`) | AC-1 `helpfmt.Page.WriteTo` renders `Failures:` (with and without `Why`, wrapped at `Width`, with and without color) and omits section when empty | Planned |
-| `TestCommandHelpPageRendersDeclaredFailures` (`cmd/ze/command_help_page_test.go`) | AC-1 `commandHelpPage` populates `Page.Failures` from `command.DeclaredForCommand` and omits for undeclared commands | Planned |
-| `TestHelpCommandIncludesDeclaredFailures` (`internal/plugins/help/help_command_test.go`) | AC-1, AC-2 `ze help command --json` and `--verbose` include declared failures for visible commands, omit key when empty, and continue hiding `Hidden: true` commands | Planned |
-| `TestRenderIncludesDeclaredFailuresAndHiddenSection` (`internal/le/cli/catalog/render_test.go`) | AC-1, AC-2 `clicatalog.Render` emits `**Failures:**` table for visible commands, omits for undeclared, emits `## Hidden commands` section only when hidden commands declare failures, and keeps hidden commands out of verb tables and operator count | Planned |
-| `TestCommandListIncludesDeclaredFailures` (`internal/le/cli/list/commandlist_test.go`) | AC-1, AC-2 `./le cli list` carries `failures` (`omitempty`) on visible and hidden commands | Planned |
-| `TestCommandSurfacesValidateDeclaredFailures` (`internal/le/doc/yangcontract/command_surfaces_test.go`) | AC-1, AC-2 strict catalog decode, wiki parity (`compareWikiCatalogProducer`), and rendered surface verification for failures and hidden-command section | Planned |
-| `TestEveryPublishedCatalogFieldReachesAReader` (`internal/le/site/catalogfields_test.go`) | AC-1, AC-2 website CLI Reference, Command Equivalents Detail (HTML + Markdown mirrors), and `llms.txt` render `failures.message`, `failures.why`, `failures.fix` | Planned |
+| `TestCommandDeclFailuresRoundTripAndOmitEmpty` (`pkg/plugin/rpc/types_test.go`) | AC-1 wire JSON keys (`failures`, `message`, `why`, `fix`), `omitempty` on absent `Failures` and `Why` | Done |
+| `TestFailureRegistryExactPathNoInheritance` (`internal/component/command/failure_test.go`) | AC-1, AC-3 exact-path `RegisterFailures` / `FailuresForCommand`, child does not inherit parent, panic on conflicting non-empty in-tree declarations, idempotent on equal | Done |
+| `TestPluginFailuresRegisterWithdrawAndRollback` (`internal/component/command/failure_test.go`) | AC-1, AC-4 `PluginFailuresFromDecls`, `RegisterPluginFailures` conflict error + atomic rollback, `UnregisterPluginFailures` restores prior state | Done |
+| `TestDeclaredForCommandMergesFailuresWithoutInheritance` (`internal/component/command/declared_test.go`) | AC-1, AC-2, AC-3 offline `DeclaredForCommand` merges in-tree `failureRegistry` and compiled-in `Registration.Commands` (visible and hidden) with exact-path matching | Done |
+| `TestValidateFailureDeclsBoundsAndControlChars` (`internal/component/plugin/server/startup_test.go`) | AC-4 Stage 1 check `command-failures` in `stage1Checks` and `JudgeDeclaration`: empty message/fix, whitespace-only why, control chars (`\n`, `\r`, `\t`, `0x1b`, `0x7f`), >512 bytes, >64 entries, duplicate entry, empty command name | Done |
+| `TestCommandHelpIncludesDeclaredFailures` (`internal/component/plugin/server/startup_test.go`) | AC-1, AC-2, AC-4 end-to-end Stage 1 -> `BuildCommandHelp` includes `"failures"`, omits key for undeclared command, removes on `releasePluginRegistrations`, and re-registers cleanly on restart | Done |
+| `TestEveryDeclaredFailureIsOneStage1Accepts` (`internal/component/plugin/all/all_test.go`) | AC-4 every compiled-in plugin's `Registration.Commands` passes Stage 1 failure validation | Done |
+| `TestHelpFmtRendersFailuresSection` (`internal/core/helpfmt/helpfmt_test.go`) | AC-1 `helpfmt.Page.WriteTo` renders `Failures:` (with and without `Why`, wrapped at `Width`, with and without color) and omits section when empty | Done |
+| `TestCommandHelpPageRendersDeclaredFailures` (`cmd/ze/command_help_page_test.go`) | AC-1 `commandHelpPage` populates `Page.Failures` from `command.DeclaredForCommand` and omits for undeclared commands | Done |
+| `TestHelpCommandIncludesDeclaredFailures` (`internal/plugins/help/help_command_test.go`) | AC-1, AC-2 `ze help command --json` and `--verbose` include declared failures for visible commands, omit key when empty, and continue hiding `Hidden: true` commands | Done |
+| `TestRenderIncludesDeclaredFailuresAndHiddenSection` (`internal/le/cli/catalog/render_test.go`) | AC-1, AC-2 `clicatalog.Render` emits `**Failures:**` table for visible commands, omits for undeclared, emits `## Hidden commands` section only when hidden commands declare failures, and keeps hidden commands out of verb tables and operator count | Done |
+| `TestCommandListIncludesDeclaredFailures` (`internal/le/cli/list/commandlist_test.go`) | AC-1, AC-2 `./le cli list` carries `failures` (`omitempty`) on visible and hidden commands | Done |
+| `TestCommandSurfacesValidateDeclaredFailures` (`internal/le/doc/yangcontract/command_surfaces_test.go`) | AC-1, AC-2 strict catalog decode, wiki parity (`compareWikiCatalogProducer`), and rendered surface verification for failures and hidden-command section | Done |
+| `TestEveryPublishedCatalogFieldReachesAReader` (`internal/le/site/catalogfields_test.go`) | AC-1, AC-2 website CLI Reference, Command Equivalents Detail (HTML + Markdown mirrors), and `llms.txt` render `failures.message`, `failures.why`, `failures.fix` | Done |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -440,7 +440,7 @@ output to today.
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `command-failure-declarations` | `test/plugin/command-failure-declarations.ci` | Starts a daemon with a plugin declaring command failures (both visible and hidden commands, plus an undeclared command) over real Stage 1; verifies `ze show command help name "<cmd>" \| json` returns the declared `message`, `why`, and `fix` for declared commands, omits `failures` for undeclared commands, and keeps hidden commands out of `ze show command list` while answering `show command help` by exact name | Planned |
+| `command-failure-declarations` | `test/plugin/command-failure-declarations.ci` | Starts a daemon with a plugin declaring command failures (both visible and hidden commands, plus an undeclared command) over real Stage 1; verifies `ze show command help name "<cmd>" \| json` returns the declared `message`, `why`, and `fix` for declared commands, omits `failures` for undeclared commands, and keeps hidden commands out of `ze show command list` while answering `show command help` by exact name | Done |
 
 ## Subsystems changed
 - `pkg/plugin/rpc` - adds `CommandFailureDecl` and optional `Failures` (`json:"failures,omitempty"`) on `CommandDecl`
@@ -581,8 +581,8 @@ None. Every derived door, section, and design decision row agrees.
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | Where should a **hidden command's** declared failures (AC-2, e.g. `request bgp rib refresh-selected`, `request bgp rib refeed-local`, `request bgp adj-rib-in replay-routes`) be rendered in generated documentation? Operator listings (`ze help command`, tab completion, MCP, vendor equivalents) continue hiding them in all options. | **(a) Dedicated `Hidden commands` section at the end of the generated Command Catalog (Recommended):** `./le cli catalog` Markdown and the website CLI Reference append a `Hidden commands` section only when at least one hidden command declares failures, listing only hidden commands with failures (owner plugin/builtin, short help, and failures table), outside the operator verb tables and command count. One place to search every command's documented failures, works for built-in and plugin hidden commands alike. **(b) Owning plugin's generated page only:** render hidden-command failures on the plugin detail page (`internal/le/site/plugindetail.go`) instead of the Command Catalog. Requires extending the currently AST-only plugin registry generator to read runtime `commandDecls()`, leaves hidden built-in commands with no home, and omits hidden commands from the wiki Command Catalog (`./le cli catalog`). **(c) One generated page per hidden command with declared failures:** a new internal-commands page family outside vendor equivalents. Adds a new URL namespace and index generator for a small set of internal commands. | Pending Thomas |
-| C-2 | Should each declared failure carry an optional `why` field beside required `message` and `fix`? | **(a) Three fields: required `message`, optional `why` (`omitempty`), required `fix` (Recommended):** matches `opererr.Error` (Problem / Why / Fix) and lets rich runtime failures like AC-12's fatal dispatcher failure declare their `why` separately while simple argument refusals write only `message` and `fix`. **(b) Two fields only: required `message` and required `fix`:** simpler wire type, but forces handlers with a three-part `opererr.Error` to either flatten `why` into `message` or omit it from the declaration. | Pending Thomas |
+| C-1 | Where should a **hidden command's** declared failures (AC-2, e.g. `request bgp rib refresh-selected`, `request bgp rib refeed-local`, `request bgp adj-rib-in replay-routes`) be rendered in generated documentation? Operator listings (`ze help command`, tab completion, MCP, vendor equivalents) continue hiding them in all options. | **(a) Dedicated `Hidden commands` section at the end of the generated Command Catalog (Recommended):** `./le cli catalog` Markdown and the website CLI Reference append a `Hidden commands` section only when at least one hidden command declares failures, listing only hidden commands with failures (owner plugin/builtin, short help, and failures table), outside the operator verb tables and command count. One place to search every command's documented failures, works for built-in and plugin hidden commands alike. **(b) Owning plugin's generated page only:** render hidden-command failures on the plugin detail page (`internal/le/site/plugindetail.go`) instead of the Command Catalog. Requires extending the currently AST-only plugin registry generator to read runtime `commandDecls()`, leaves hidden built-in commands with no home, and omits hidden commands from the wiki Command Catalog (`./le cli catalog`). **(c) One generated page per hidden command with declared failures:** a new internal-commands page family outside vendor equivalents. Adds a new URL namespace and index generator for a small set of internal commands. | Approved **(a)** (2026-12-04; `Design-approved` trailer in `1b925f44cc`) |
+| C-2 | Should each declared failure carry an optional `why` field beside required `message` and `fix`? | **(a) Three fields: required `message`, optional `why` (`omitempty`), required `fix` (Recommended):** matches `opererr.Error` (Problem / Why / Fix) and lets rich runtime failures like AC-12's fatal dispatcher failure declare their `why` separately while simple argument refusals write only `message` and `fix`. **(b) Two fields only: required `message` and required `fix`:** simpler wire type, but forces handlers with a three-part `opererr.Error` to either flatten `why` into `message` or omit it from the declaration. | Approved **(a)** (2026-12-04; `Design-approved` trailer in `1b925f44cc`) |
 
 ## Implementation Steps
 
@@ -689,3 +689,190 @@ None. Every derived door, section, and design decision row agrees.
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] **Commit A:** code + tests + docs + edited spec
 - [ ] **Commit B:** `remove plan/release/fixes/spec-command-failure-declarations.md` only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Commit `1b925f44cc` (Phase 1 — Wiring, `Design-approved` for C-1a and C-2a):**
+  - `pkg/plugin/rpc/types.go`, `pkg/plugin/sdk/sdk_types.go`, `internal/core/ipc/yang/ze-plugin-engine.yang`: added `CommandFailureDecl` (`message`, optional `why`, `fix`), optional `CommandDecl.Failures` (`json:"failures,omitempty"`), `sdk.CommandFailureDecl` alias, and optional `list failures` (`ordered-by user`, `max-elements 64`, `length "1..512"`) under `declare-registration` `list command`.
+  - `internal/component/command/failure.go`, `declared.go`: added sixth per-command registry `failureRegistry` on `declarationRegistry[[]CommandFailure]` with exact-path lookup (`commandRegistry.get`, no prefix inheritance), shared validation (`MaxFailuresPerCommand = 64`, `MaxFailureMessageBytes/WhyBytes/FixBytes = 512`, required trimmed `Message`/`Fix`, optional non-whitespace-only `Why`, one-line control-char ban, duplicate rejection, `echoValue` clamping), `RegisterFailures`, `FailuresForCommand`, `PluginFailuresFromDecls`, `RegisterPluginFailures` (atomic rollback), `UnregisterPluginFailures`, and exact-path offline join in `DeclaredForCommand`.
+  - `internal/component/plugin/server/stage1_checks.go`, `startup.go`, `restart.go`, `system.go`, `plugin_rpc.go`, `internal/component/plugin/all/all_test.go`, `internal/le/plugin/imports/pluginimports_roots_test.go`: registered isolated Stage 1 check `command-failures` in `stage1Checks`, wired `registerPluginFailures` with reverse-order rollback in `onRegistration` and `command.UnregisterPluginFailures` in `releasePluginRegistrations`, emitted `"failures"` (`fieldFailures`) in `BuildCommandHelp` when non-empty, and added `TestEveryDeclaredFailureIsOneStage1Accepts`.
+- **Commit `4e8efe2960` (Phases 2 & 3 — Help, Catalog, Site, Functional Test, Docs):**
+  - `internal/component/command/declared.go`: snapshotted `pluginregistry.All()` once per `DeclaredForCommand` call.
+  - `internal/core/helpfmt/helpfmt.go`, `cmd/ze/command_help_page.go`: added self-contained `helpfmt.FailureEntry` and `Failures:` section on `helpfmt.Page` (zero upward import) populated from `command.DeclaredForCommand`.
+  - `internal/plugins/help/help_command.go`: added `failures` (`omitempty`) on `ze help command --json` and `failures:` rendering in `--verbose` while keeping hidden commands omitted.
+  - `internal/le/cli/catalog/` (`catalog.go`, `render.go`, `report.go`) and `internal/le/cli/list/` (`commandlist.go`, `report.go`): rendered `**Failures:**` tables for visible commands, added `CollectHiddenFailures()` and dedicated `## Hidden commands` section (Choice C-1a) emitted only when hidden commands declare failures, and carried `failures` (`omitempty`) on `./le cli list`.
+  - `internal/le/doc/yangcontract/` (`command_failures.go`, `command_render.go`, `command_surfaces.go`, `scan.go`) and `internal/le/site/` (`build.go`, `catalog.go`, `commands.go`, `derived.go`, `equivalentdetail.go`, `producer.go`, `catalogfields_test.go`, `site_test.go`): strict JSON decode and contract verification across wiki, CLI Reference, Command Equivalents Detail (HTML + Markdown mirrors), `llms.txt`, and `data/hidden-command-failures.json`, extending `TestEveryPublishedCatalogFieldReachesAReader` to cover `failures.{message,why,fix}`.
+  - `internal/test/fixture/plugin_fixture_command_failures.go`, `register_command_failures_declared.go`, `test/plugin/command-failure-declarations.ci`: forked external plugin fixture and promoted `.ci` functional test proving Stage 1 wire delivery -> live `show command help` / `show command complete` / `show command list` (passed 80/80 under stress-repro).
+  - Documentation updates across `docs/architecture/api/commands.md`, `docs/architecture/api/process-protocol.md`, `docs/plugin-development/protocol.md`, `ai/rules/plugins.md`, and `ai/rules/points/plugins/directives/bound-and-clean-every-declared-text.md`.
+- **Commit `03b19f3a43` (Independent Review Fixes):**
+  - `internal/le/site/` (`build.go`, `catalog.go`, `derived.go`, `mirror.go`, `producer.go`, `catalogfields_test.go`): introduced shared `writeAtomicFile` (private staging temp file in target directory + `Chmod` + `Close` + `os.Rename`) across all six site writers, covered by `TestWriteAtomicFilePublishesCleanlyAndPreservesTargetOnFailure`.
+  - `ai/INDEX.md`: added discovery row for command failure declarations (`RegisterFailures`, `CommandFailureDecl`, `failureRegistry`, `command-failures`).
+  - `internal/le/doc/yangcontract/command_failures.go`, `command_surfaces_test.go`: rejected extraneous summary prose on hidden commands with empty `ShortHelp` in Markdown validators.
+
+### Bugs Found/Fixed
+- **Non-atomic file publication in `internal/le/site` (`publishCommandCatalog`, `writeNamedArtifact`, `writeProducerRecord`, `writePublishedPage`, `writeMarkdownMirror`, `renderLLMS`):** surfaced in Round 1 independent review (`61193d06`); fixed in `03b19f3a43` with `writeAtomicFile` and covered by `TestWriteAtomicFilePublishesCleanlyAndPreservesTargetOnFailure` (`internal/le/site/catalogfields_test.go:655`).
+- **Missing discovery entry in `ai/INDEX.md`:** surfaced in Round 1 independent review (`61193d06`); fixed in `03b19f3a43` by adding the `command failures, RegisterFailures, CommandFailureDecl, failureRegistry, command-failures` row.
+- **Unchecked extraneous summary prose on hidden commands with empty `ShortHelp` in Markdown contract validators (`validateWikiHiddenCommandsSection`, `validatePrimaryMarkdownHiddenFailures`):** surfaced as NOTE #5 in Round 1 review (`61193d06`); fixed in `03b19f3a43` with `hiddenDetailExtraneousLeadLines` and unit coverage in `TestCommandSurfacesValidateDeclaredFailures`.
+
+### Documentation Updates
+- `docs/architecture/api/commands.md` ("Per-command declarations: what a command says about itself", commit `4e8efe2960`): updated count from five to six registries, added `RegisterFailures` exact-path row, `"failures"` on `show command help` and `ze help command --json`, and source anchors (`internal/component/command/failure.go -- failureRegistry, RegisterFailures, FailuresForCommand`, `internal/component/command/declared.go -- Declared, DeclaredForCommand`, `internal/component/plugin/server/system.go -- BuildCommandHelp`).
+- `docs/architecture/api/process-protocol.md` (Stage 1 `commands[].failures` wire schema and validation bounds, commit `4e8efe2960`): documented `CommandFailureDecl`, bounds, Stage 1 check `command-failures`, rollback/cleanup, and anchors (`pkg/plugin/rpc/types.go -- CommandFailureDecl, CommandDecl`, `internal/core/ipc/yang/ze-plugin-engine.yang -- declare-registration, list failures`, `internal/component/plugin/server/startup.go -- validateFailureDecls, registerPluginFailures`, `internal/component/plugin/server/stage1_checks.go -- stage1Checks, command-failures`, `internal/component/command/failure.go -- ValidateCommandFailures, PluginFailuresFromDecls, RegisterPluginFailures, UnregisterPluginFailures`).
+- `docs/plugin-development/protocol.md` (`CommandDecl` table, commit `4e8efe2960`): added `failures` row, updated optional-field sentence from three to four, noted `validateFailureDecls` (`command-failures`), and updated anchors (`pkg/plugin/rpc/types.go -- CommandDecl, CommandFailureDecl`, `internal/component/plugin/server/startup.go -- validateShapeDecls, validateHelpDecls, validateFailureDecls, registerPluginShapes, registerPluginFailures`).
+- `ai/rules/plugins.md` and `ai/rules/points/plugins/directives/bound-and-clean-every-declared-text.md` (commit `4e8efe2960`): added command failure `message`/`why`/`fix` and `validateFailureDecls` (`command-failures` in `stage1Checks`).
+- `ai/INDEX.md` (commit `03b19f3a43`): added discovery row for command failure declarations.
+- `website/changes/fragments/command-failure-declarations.md` (Commit A): operator-facing news fragment under topic `CLI`.
+- `plan/handover/2026-11-30-login-design-and-failure-declarations.md` (Commit A): cleared Item 5 citer of `plan/release/fixes/spec-command-failure-declarations.md` so `./le spec citation` and `./le doc check links` stay green after Commit B deletes this spec.
+- `./le doc check all` (2026-12-04): YANG/handler contract (597 commands OK), usage contract (0 authored/disagree), command help shape (877 nodes OK), source anchors (6487 paths checked; 0 issues in touched pages; 3 unrelated pre-existing claims in `environment.md`/`interfaces.md`/`bmp.md`), rules render & round-trip (35/35 fresh and byte-identical), digest anchors (3179/3179 resolve). Two drift lines are unrelated/concurrent: pre-existing `docs/guide/dataplane-features.md`, and `internal/le/cli/catalog/catalog.go` comparing working-tree `bin/ze` (with another session's uncommitted `rib_failure_decls.go` for `clear bgp rib out-excluding-owner`) against HEAD's `./le`.
+
+### Deviations from Plan
+- `DeclaredForCommand` in `internal/component/command/declared.go` was additionally optimized in `4e8efe2960` to snapshot `pluginregistry.All()` once per call rather than four separate deep-clones; behavior is unchanged and avoids extra allocation.
+- `internal/le/plugin/imports/pluginimports_roots_test.go` added `RegisterFailures` and `RegisterPluginFailures` to `notACommandRegistrar` so the plugin-imports root test recognizes the new non-command-registering helpers beside `RegisterShape` and `RegisterPluginShapes`.
+- `internal/le/site` switched six site writers (`writeNamedArtifact`, `writeProducerRecord`, `publishCommandCatalog`, `writePublishedPage`, `writeMarkdownMirror`, `renderLLMS`) to `writeAtomicFile` in `03b19f3a43` to uphold the atomic file publication rule across every changed file-producing path.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Phase 3 (`4e8efe2960`) wrote `data/hidden-command-failures.json` via `os.WriteFile` matching the surrounding `internal/le/site` writers and omitted an `ai/INDEX.md` discovery row | Every Ze file writer must publish named regular files via private temp file + atomic `os.Rename` (`ai/META-DECISIONS.md`), and new features require an `ai/INDEX.md` row (`ai/rules/repo-maintenance.md`) | Round 1 independent review (`61193d06`) | Fixed in `03b19f3a43` with shared `writeAtomicFile` + regression test and `ai/INDEX.md` row |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Optional per-command failure declaration held once in command registry and compiled-in/Stage 1 plugin registrations | Done | `pkg/plugin/rpc/types.go:732`, `pkg/plugin/sdk/sdk_types.go:56`, `internal/core/ipc/yang/ze-plugin-engine.yang`, `internal/component/command/failure.go:47`, `declared.go:463` | Approved C-2a three fields (`message`, optional `why`, `fix`); commands with none stay byte-identical and unrefused |
+| Exact-path lookup without prefix inheritance | Done | `internal/component/command/failure.go:165` (`failureRegistry.get`), `declared.go:469` | Child commands never inherit parent handler failures |
+| Shared Stage 1 and `init()` validation with bounds, control-character ban, uniqueness, rollback, and cleanup | Done | `internal/component/command/failure.go:56` (`ValidateCommandFailures`), `internal/component/plugin/server/stage1_checks.go:318` (`command-failures`), `startup.go:1064`, `restart.go:447`, `internal/component/plugin/all/all_test.go:530` | Enforced in daemon, `JudgeDeclaration`, and compiled-tree tests |
+| Every command help surface reads the single declaration | Done | `internal/component/plugin/server/system.go:559` (`BuildCommandHelp`), `internal/core/helpfmt/helpfmt.go`, `cmd/ze/command_help_page.go:37`, `internal/plugins/help/help_command.go:152` | Covers `show/system/plugin command help`, `ze <verb> ... --help`, `ze help command --json` / `--verbose` |
+| Every generated documentation surface renders visible failures and (Choice C-1a) hidden-command failures | Done | `internal/le/cli/catalog/` (`catalog.go`, `render.go:225`, `render.go:245`), `internal/le/cli/list/commandlist.go:135`, `internal/le/doc/yangcontract/command_failures.go`, `internal/le/site/` (`build.go`, `catalog.go`, `commands.go`, `derived.go`, `equivalentdetail.go`) | Dedicated `## Hidden commands` section (and collapsible CLI Reference block + `data/hidden-command-failures.json`) omitted when no hidden command declares failures |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestCommandDeclFailuresRoundTripAndOmitEmpty`, `TestFailureRegistryExactPathNoInheritance`, `TestDeclaredForCommandMergesFailuresWithoutInheritance`, `TestCommandHelpIncludesDeclaredFailures`, `TestHelpFmtRendersFailuresSection`, `TestCommandHelpPageRendersDeclaredFailures`, `TestHelpCommandIncludesDeclaredFailures`, `TestRenderIncludesDeclaredFailuresAndHiddenSection`, `TestCommandListIncludesDeclaredFailures`, `TestCommandSurfacesValidateDeclaredFailures`, `TestEveryPublishedCatalogFieldReachesAReader`, `test/plugin/command-failure-declarations.ci` | Visible declared failures propagate to all help and doc surfaces; undeclared commands remain unchanged and unrefused |
+| AC-2 | Done | `TestDeclaredForCommandMergesFailuresWithoutInheritance`, `TestCommandHelpIncludesDeclaredFailures`, `TestHelpCommandIncludesDeclaredFailures`, `TestRenderIncludesDeclaredFailuresAndHiddenSection`, `TestCommandListIncludesDeclaredFailures`, `TestCommandSurfacesValidateDeclaredFailures`, `TestCLIReferenceHiddenCommandFailuresSection`, `TestPublishHiddenCommandFailuresWritesNamedArtifact`, `test/plugin/command-failure-declarations.ci` | Approved C-1a: hidden commands stay omitted from `ze help command` and completion, answer exact `show command help`, and render in `## Hidden commands` / CLI Reference hidden section only when declaring failures |
+| AC-3 | Done | `TestFailureRegistryExactPathNoInheritance`, `TestDeclaredForCommandMergesFailuresWithoutInheritance`, `test/plugin/command-failure-declarations.ci` (seq 5) | Exact-path `failureRegistry.get` and `failuresByPlugin`; child command `show fixture failure declared status` omits `"failures"` |
+| AC-4 | Done | `TestPluginFailuresRegisterWithdrawAndRollback`, `TestValidateFailureDeclsBoundsAndControlChars`, `TestCommandHelpIncludesDeclaredFailures`, `TestEveryDeclaredFailureIsOneStage1Accepts` | Isolated `command-failures` check refuses invalid declarations with clamped error before storage, unwinds on Stage 1 failure, and removes on plugin stop/restart |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestCommandDeclFailuresRoundTripAndOmitEmpty` | Done | `pkg/plugin/rpc/types_test.go:649` | Landed in `1b925f44cc`, verified under `-race` |
+| `TestDeclareRegistrationCommandModelsFailuresList` | Done | `internal/core/ipc/yang/command_failures_schema_test.go:21` | Landed in `1b925f44cc`, verifies IPC YANG schema alignment |
+| `TestFailureRegistryExactPathNoInheritance` | Done | `internal/component/command/failure_test.go:25` | Landed in `1b925f44cc`, verified under `-race` |
+| `TestPluginFailuresRegisterWithdrawAndRollback` | Done | `internal/component/command/failure_test.go:99` | Landed in `1b925f44cc`, verified under `-race` |
+| `TestDeclaredForCommandMergesFailuresWithoutInheritance` | Done | `internal/component/command/declared_test.go:283` | Landed in `1b925f44cc`, verified under `-race` |
+| `TestValidateFailureDeclsBoundsAndControlChars` | Done | `internal/component/plugin/server/startup_test.go:1461` | Landed in `1b925f44cc`, covers `stage1Checks` + `JudgeDeclaration` + all boundaries |
+| `TestCommandHelpIncludesDeclaredFailures` | Done | `internal/component/plugin/server/startup_test.go:1709` | Landed in `1b925f44cc`, covers Stage 1 -> `BuildCommandHelp` + restart cleanup |
+| `TestEveryDeclaredFailureIsOneStage1Accepts` | Done | `internal/component/plugin/all/all_test.go:530` | Landed in `1b925f44cc`, compiled-tree Stage 1 gate |
+| `TestHelpFmtRendersFailuresSection` | Done | `internal/core/helpfmt/helpfmt_test.go:375` | Landed in `4e8efe2960`, verified under `-race` |
+| `TestCommandHelpPageRendersDeclaredFailures` | Done | `cmd/ze/command_help_page_test.go:158` | Landed in `4e8efe2960`, verified under `-race` |
+| `TestHelpCommandIncludesDeclaredFailures` | Done | `internal/plugins/help/help_command_test.go:531` | Landed in `4e8efe2960` |
+| `TestRenderIncludesDeclaredFailuresAndHiddenSection` | Done | `internal/le/cli/catalog/render_test.go:356` | Landed in `4e8efe2960` |
+| `TestCommandListIncludesDeclaredFailures` | Done | `internal/le/cli/list/commandlist_test.go:354` | Landed in `4e8efe2960`, verified under `-race` |
+| `TestCommandSurfacesValidateDeclaredFailures` | Done | `internal/le/doc/yangcontract/command_surfaces_test.go:3543` | Landed in `4e8efe2960`, extended in `03b19f3a43` under `-race` |
+| `TestEveryPublishedCatalogFieldReachesAReader` | Done | `internal/le/site/catalogfields_test.go:285` | Landed in `4e8efe2960`, plus `TestCLIReferenceHiddenCommandFailuresSection`, `TestPublishHiddenCommandFailuresWritesNamedArtifact`, and `TestWriteAtomicFilePublishesCleanlyAndPreservesTargetOnFailure` (`03b19f3a43`, verified under `-race`) |
+| `command-failure-declarations` | Done | `test/plugin/command-failure-declarations.ci` | Landed in `4e8efe2960`, passed 80/80 under stress-repro |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `pkg/plugin/rpc/types.go`, `types_test.go`, `pkg/plugin/sdk/sdk_types.go`, `internal/core/ipc/yang/ze-plugin-engine.yang`, `command_failures_schema_test.go` | Done | Wire contract, SDK alias, IPC YANG model (`1b925f44cc`) |
+| `internal/component/command/failure.go`, `failure_test.go`, `declared.go`, `declared_test.go`, `column_order_test.go` | Done | Exact-path `failureRegistry` + offline join (`1b925f44cc`, `4e8efe2960`) |
+| `internal/component/plugin/server/stage1_checks.go`, `stage1_checks_test.go`, `startup.go`, `startup_test.go`, `restart.go`, `system.go`, `plugin_rpc.go`, `internal/component/plugin/all/all_test.go`, `internal/le/plugin/imports/pluginimports_roots_test.go` | Done | Stage 1 validation, lifecycle unwind/cleanup, daemon help (`1b925f44cc`) |
+| `internal/core/helpfmt/helpfmt.go`, `helpfmt_test.go`, `cmd/ze/command_help_page.go`, `command_help_page_test.go`, `internal/plugins/help/help_command.go`, `help_command_test.go` | Done | Offline `--help` and `ze help command` (`4e8efe2960`) |
+| `internal/le/cli/catalog/` (`catalog.go`, `render.go`, `render_test.go`, `report.go`), `internal/le/cli/list/` (`commandlist.go`, `commandlist_test.go`, `report.go`) | Done | Generated Markdown catalog + hidden section + inventory (`4e8efe2960`) |
+| `internal/le/doc/yangcontract/` (`command_failures.go`, `command_render.go`, `command_surfaces.go`, `command_surfaces_test.go`, `scan.go`) | Done | Strict catalog decode and surface validation (`4e8efe2960`, `03b19f3a43`) |
+| `internal/le/site/` (`build.go`, `catalog.go`, `catalogfields_test.go`, `commands.go`, `derived.go`, `equivalentdetail.go`, `mirror.go`, `producer.go`, `site_test.go`) | Done | Website CLI Reference, Detail pages, `llms.txt`, atomic writes (`4e8efe2960`, `03b19f3a43`) |
+| `internal/test/fixture/plugin_fixture_command_failures.go`, `register_command_failures_declared.go`, `test/plugin/command-failure-declarations.ci` | Done | Forked Stage 1 fixture and promoted `.ci` functional test (`4e8efe2960`) |
+| `docs/architecture/api/commands.md`, `docs/architecture/api/process-protocol.md`, `docs/plugin-development/protocol.md`, `ai/rules/plugins.md`, `ai/rules/points/plugins/directives/bound-and-clean-every-declared-text.md`, `ai/INDEX.md` | Done | Architecture, protocol, rules, and discovery docs (`4e8efe2960`, `03b19f3a43`) |
+
+### Audit Summary
+- **Total items:** 25 (5 task requirements, 4 acceptance criteria, 16 TDD/functional tests)
+- **Done:** 25
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 0 (3 minor additive improvements recorded in Deviations from Plan)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Optional per-command failure declaration held once in the command registry and plugin registrations without refusing undeclared commands | Unit + Functional test | `TestFailureRegistryExactPathNoInheritance` (`internal/component/command/failure_test.go:25`), `TestDeclaredForCommandMergesFailuresWithoutInheritance` (`internal/component/command/declared_test.go:283`), `TestCommandDeclFailuresRoundTripAndOmitEmpty` (`pkg/plugin/rpc/types_test.go:649`), `test/plugin/command-failure-declarations.ci` seq 3–5 (undeclared child omits `"failures"`) |
+| Stage 1 and `init()` validation with bounds, control-character checks, and rollback/cleanup on stop or restart | Unit + Compiled-tree gate | `TestValidateFailureDeclsBoundsAndControlChars` (`internal/component/plugin/server/startup_test.go:1461`, covers `stage1Checks` + `JudgeDeclaration`), `TestPluginFailuresRegisterWithdrawAndRollback` (`internal/component/command/failure_test.go:99`), `TestCommandHelpIncludesDeclaredFailures` (`internal/component/plugin/server/startup_test.go:1709`, restart cleanup), `TestEveryDeclaredFailureIsOneStage1Accepts` (`internal/component/plugin/all/all_test.go:530`) |
+| Every help surface derives from the single declaration (`show/system/plugin command help`, `ze <verb> ... --help`, `ze help command`) | Functional + Unit test | `test/plugin/command-failure-declarations.ci` (80/80 PASS under stress-repro: forked external plugin Stage 1 JSON-RPC -> `ze start` -> `ze cli -c 'show command help ... \| json'`), `TestCommandHelpPageRendersDeclaredFailures` (`cmd/ze/command_help_page_test.go:158`), `TestHelpFmtRendersFailuresSection` (`internal/core/helpfmt/helpfmt_test.go:375`), `TestHelpCommandIncludesDeclaredFailures` (`internal/plugins/help/help_command_test.go:531`) |
+| Every generated documentation surface (`./le cli catalog`, `./le cli list`, `./le doc yang-contract`, `./le site`) derives visible and hidden-command failures from the single declaration | Unit + Contract gate | `TestRenderIncludesDeclaredFailuresAndHiddenSection` (`internal/le/cli/catalog/render_test.go:356`), `TestCommandListIncludesDeclaredFailures` (`internal/le/cli/list/commandlist_test.go:354`), `TestCommandSurfacesValidateDeclaredFailures` (`internal/le/doc/yangcontract/command_surfaces_test.go:3543`), `TestEveryPublishedCatalogFieldReachesAReader` + `TestCLIReferenceHiddenCommandFailuresSection` + `TestPublishHiddenCommandFailuresWritesNamedArtifact` + `TestWriteAtomicFilePublishesCleanlyAndPreservesTargetOnFailure` (`internal/le/site/catalogfields_test.go:285,500,600,655`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None — all in-scope items of this spec are complete (progressive command backfill is out of scope by Thomas's 2026-11-30 rule; first consumer's four BGP commands are owned by `spec-rfc2545-readvertise-on-condition-flip.md`) | N/A | `plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/command-failure-declarations-4c53b772-5673-40ff-817a-2224f6fa3560.md` |
+| `./le spec review check` | `review_gate: OK (49 code files, clean, hashes match tmp/review/command-failure-declarations-4c53b772-5673-40ff-817a-2224f6fa3560.md)` |
+| Rounds | `2` (Round 1 `61193d06` found 0 BLOCKER, 2 ISSUE, 1 NOTE, all fixed and verified in `03b19f3a43`; Round 2 independent closure review over `1b925f44cc`, `4e8efe2960`, `03b19f3a43` found 0 BLOCKER, 0 ISSUE, 0 NOTE) |
+| Reviewer lenses used | wiring + spec completeness, logic + security + edge cases + file publication, design-documents + docs drift + Go style pass |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | ISSUE | Non-atomic `os.WriteFile` in site command/artifact writers risked partial files on write failure | `internal/le/site/build.go`, `catalog.go`, `derived.go`, `mirror.go`, `producer.go` | `03b19f3a43`: added shared `writeAtomicFile` (private temp file + `Chmod` + `Close` + `os.Rename`) and `TestWriteAtomicFilePublishesCleanlyAndPreservesTargetOnFailure` |
+| 2 | ISSUE | Missing discovery entry in `ai/INDEX.md` for command failure declarations | `ai/INDEX.md` | `03b19f3a43`: added `command failures, RegisterFailures, CommandFailureDecl, failureRegistry, command-failures` row |
+
+### Run 2
+- Automated pre-checks: `./le test weakened check base 1b925f44cc~1` clean (19 changed test files examined); `./le repo check` 0 issues in touched files (10 unrelated pre-existing issues); `./le spec design check spec plan/release/fixes/spec-command-failure-declarations.md` `ready to present`; `./le doc check all` 0 anchor/rule/contract issues in touched files.
+- Independent review of commits `1b925f44cc`, `4e8efe2960`, and `03b19f3a43` across all 49 code files and 7 doc/rule/index files: wiring verified, security bounds/escaping/atomic publication verified, style pass clean (no peer-reachable `panic`, all loops bounded, exact-path non-inheritance verified).
+- **Verdict: 0 BLOCKER, 0 ISSUE, 0 NOTE (CLEAN).**
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/command/failure.go` | Yes | `-rw-r--r--@ 1 thomas staff 8850 4 Dec 00:49 internal/component/command/failure.go` |
+| `internal/component/command/failure_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 7607 4 Dec 00:48 internal/component/command/failure_test.go` |
+| `internal/core/ipc/yang/command_failures_schema_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 3503 4 Dec 00:42 internal/core/ipc/yang/command_failures_schema_test.go` |
+| `internal/le/doc/yangcontract/command_failures.go` | Yes | `-rw-r--r--@ 1 thomas staff 34525 4 Dec 01:35 internal/le/doc/yangcontract/command_failures.go` |
+| `internal/test/fixture/plugin_fixture_command_failures.go` | Yes | `-rw-r--r--@ 1 thomas staff 2890 4 Dec 01:07 internal/test/fixture/plugin_fixture_command_failures.go` |
+| `internal/test/fixture/register_command_failures_declared.go` | Yes | `-rw-r--r--@ 1 thomas staff 426 4 Dec 01:04 internal/test/fixture/register_command_failures_declared.go` |
+| `test/plugin/command-failure-declarations.ci` | Yes | `-rw-r--r--@ 1 thomas staff 5568 4 Dec 01:04 test/plugin/command-failure-declarations.ci` |
+| `website/changes/fragments/command-failure-declarations.md` | Yes | Written for Commit A (topic `CLI`, six fixed headings) |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Visible command failures stored once and rendered across daemon help, offline `--help`, `ze help command`, `./le cli list`, `./le cli catalog`, `./le doc yang-contract`, and `./le site`; undeclared commands unchanged | `git grep`: `pkg/plugin/rpc/types_test.go:649`, `internal/component/command/failure_test.go:25`, `declared_test.go:283`, `internal/component/plugin/server/startup_test.go:1709`, `internal/core/helpfmt/helpfmt_test.go:375`, `cmd/ze/command_help_page_test.go:158`, `internal/plugins/help/help_command_test.go:531`, `internal/le/cli/catalog/render_test.go:356`, `internal/le/cli/list/commandlist_test.go:354`, `internal/le/doc/yangcontract/command_surfaces_test.go:3543`, `internal/le/site/catalogfields_test.go:285`; verified in `1b925f44cc`, `4e8efe2960`, `03b19f3a43` and `test/plugin/command-failure-declarations.ci` |
+| AC-2 | Hidden command failures readable from registry and rendered in dedicated `## Hidden commands` catalog / CLI Reference section (C-1a) while staying hidden from `ze help command` and completion | `git grep`: `internal/le/cli/catalog/render.go:245` (`renderHiddenFailures`), `internal/le/site/catalogfields_test.go:500` (`TestCLIReferenceHiddenCommandFailuresSection`), `catalogfields_test.go:600` (`TestPublishHiddenCommandFailuresWritesNamedArtifact`), `internal/plugins/help/help_command_test.go:531`, `test/plugin/command-failure-declarations.ci` seq 4, 6, 7 |
+| AC-3 | Exact-path lookup only; child commands never inherit parent failures | `internal/component/command/failure.go:166` (`failureRegistry.get(name)`), `declared.go:469` (`failureRegistry.get(path)`), `declared.go:498` (`normalizeCommand(decl.Name) != name`), `failure_test.go:25`, `declared_test.go:283`, `test/plugin/command-failure-declarations.ci` seq 5 (`reject=stdout:contains="failures"`) |
+| AC-4 | Stage 1 check `command-failures` enforces bounds, control-char ban, required fields, uniqueness, rollback, and stop/restart cleanup | `internal/component/plugin/server/stage1_checks.go:318` (`command-failures`), `startup.go:1064` (`registerPluginFailures` + rollback), `restart.go:447` (`command.UnregisterPluginFailures`), `startup_test.go:1461` (`TestValidateFailureDeclsBoundsAndControlChars`), `startup_test.go:1709`, `internal/component/plugin/all/all_test.go:530` (`TestEveryDeclaredFailureIsOneStage1Accepts`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Forked external plugin Stage 1 `CommandDecl.Failures` (`plugin/command-failures-declared`) -> `ze start` -> `ze cli -c` `show command help` / `show command complete` / `show command list` | `test/plugin/command-failure-declarations.ci` | Yes — read file lines 1–111: starts external fixture over real Stage 1 JSON-RPC, asserts exact `"failures"` JSON on visible (seq 3) and hidden (seq 4) commands, asserts `"failures"` omitted on undeclared child (seq 5), asserts hidden command omitted from completion (seq 6) and marked `"hidden": true` in `show command list` (seq 7); passed 80/80 under stress-repro in `4e8efe2960` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | No prior failure-declaration field or registry existed across `pkg/plugin/rpc/types.go`, `internal/component/command/`, `internal/plugins/help/`, and `internal/le/cli/catalog/`; `failureRegistry` was added cleanly as the sixth registry in `internal/component/command/failure.go` |
+| A-2 | confirmed | `internal/le/plugin/declarations/plugindeclarations.go` (`entryFields`) and `internal/component/plugin/registry/registration_clone.go` (`deepCopyInto`) both handled `CommandDecl.Failures` generically without edits, verified by `TestDeclaredForCommandMergesFailuresWithoutInheritance` and `TestEveryDeclaredFailureIsOneStage1Accepts` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| API / RPC (`docs/architecture/api/commands.md`) | Updated in `4e8efe2960` with sixth registry `RegisterFailures`, exact-path `commandRegistry[T].get`, `"failures"` on `BuildCommandHelp` and `ze help command --json`, and verified source anchors | Yes (`./le doc check all`: 0 anchor errors in touched docs) |
+| Plugin SDK & protocol (`docs/architecture/api/process-protocol.md`, `docs/plugin-development/protocol.md`, `ai/rules/plugins.md`) | Updated in `4e8efe2960` with `CommandFailureDecl`, `CommandDecl.Failures`, `list failures` in `ze-plugin-engine.yang`, `validateFailureDecls` (`command-failures`), bounds, and source anchors | Yes (`./le doc check all`: 0 anchor errors, 35/35 rules fresh and round-trip identical) |
+| Discovery index (`ai/INDEX.md`) | Updated in `03b19f3a43` with `command failures, RegisterFailures, CommandFailureDecl, failureRegistry, command-failures` row | Yes |
+| Non-applicable categories (feature list, CLI grammar, config syntax, wire BGP/RFC) | `git show --stat 1b925f44cc 4e8efe2960 03b19f3a43`: no `features/*.md`, no new CLI command/flag, no operator config YANG, no wire protocol; `./le doc check all` reports 597/597 commands validated, 0 usage-contract disagreements | Yes |
+
+## Core Insight
+
+Unlike the five existing per-command registries (shape, columns, address fields, pipe filters, aliases) which inherit along the longest matching path prefix, failure declarations must resolve by **exact normalized command path** (`commandRegistry[T].get`) because error returns belong to one command's handler alone; and because `internal/le/site/catalogfields_test.go` AST-inspects `ze help command --json` (`commandEntry`) while `internal/le/doc/yangcontract` strictly decodes it, any additive command-catalog field naturally enforces end-to-end parity across help, Markdown catalog, website HTML/Markdown mirrors, and `llms.txt` in a single change.
