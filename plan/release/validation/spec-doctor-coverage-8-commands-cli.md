@@ -15,7 +15,7 @@
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-Parent: `plan/release/validation/spec-doctor-coverage-0-umbrella.md`. Source: the commands-cli section of the audit (`plan/audits/doctor-problem-inventory/commands-cli.md`, slice A3, scope `internal/component/command`, `internal/component/cmd`, `internal/component/cli`, `internal/component/cli/client`, `internal/component/ssh`).
+Parent: `plan/post-release/features/spec-doctor-coverage-0-umbrella.md`. Source: the commands-cli section of the audit (`plan/audits/doctor-problem-inventory/commands-cli.md`, slice A3, scope `internal/component/command`, `internal/component/cmd`, `internal/component/cli`, `internal/component/cli/client`, `internal/component/ssh`).
 
 ## Task
 

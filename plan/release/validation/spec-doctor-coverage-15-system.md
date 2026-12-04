@@ -15,7 +15,7 @@
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-Parent: `plan/release/validation/spec-doctor-coverage-0-umbrella.md`. Source: the system section of the audit (`plan/audits/doctor-problem-inventory/system.md`, slice A4) and the index `plan/audits/doctor-problem-inventory.md` ("Canonical codes", AC-9 rows 13 and 14, "Not problem classes", "Defects found" 7, 9, 10 and 11).
+Parent: `plan/post-release/features/spec-doctor-coverage-0-umbrella.md`. Source: the system section of the audit (`plan/audits/doctor-problem-inventory/system.md`, slice A4) and the index `plan/audits/doctor-problem-inventory.md` ("Canonical codes", AC-9 rows 13 and 14, "Not problem classes", "Defects found" 7, 9, 10 and 11).
 
 ## Task
 

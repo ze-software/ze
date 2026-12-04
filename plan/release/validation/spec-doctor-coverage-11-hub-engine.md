@@ -15,7 +15,7 @@
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-Parent: `plan/release/validation/spec-doctor-coverage-0-umbrella.md`. Source: the hub-engine section of the audit (`plan/audits/doctor-problem-inventory/hub-engine.md`, slice A4, scope `cmd/ze`, `cmd/ze/hub`, `internal/component/managed`, `internal/component/engine`, `internal/component/hub`).
+Parent: `plan/post-release/features/spec-doctor-coverage-0-umbrella.md`. Source: the hub-engine section of the audit (`plan/audits/doctor-problem-inventory/hub-engine.md`, slice A4, scope `cmd/ze`, `cmd/ze/hub`, `internal/component/managed`, `internal/component/engine`, `internal/component/hub`).
 
 ## Task
 

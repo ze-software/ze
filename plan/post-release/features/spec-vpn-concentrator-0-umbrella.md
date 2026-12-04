@@ -74,7 +74,7 @@ umbrella adds no requirement and no code.
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Umbrella specs | `spec-home-cpe-0-umbrella` (closed), `plan/release/validation/spec-doctor-coverage-0-umbrella.md` | A `-0-umbrella` spec lists its children with a Parent line in each child and closes when they close | extends: the same shape for the vpn-concentrator profile |
+| Umbrella specs | `spec-home-cpe-0-umbrella` (closed), `plan/post-release/features/spec-doctor-coverage-0-umbrella.md` | A `-0-umbrella` spec lists its children with a Parent line in each child and closes when they close | extends: the same shape for the vpn-concentrator profile |
 | Profile membership by summary Meta rows | `internal/le/rfc/meta.go` `readUseCases`, `checkUseCases`; `rfc-conformance-gates.md` "Profiles and aggregates" | A summary declares the profiles it belongs to, required or optional | does not apply as a change: the umbrella lists children, never RFCs; `./le rfc tree profile vpn-concentrator` is the RFC list |
 | RFC ledger tooling | `./le rfc check`, `./le rfc record`, `./le rfc extraction create` | Gates summaries, tags and discrimination records | does not apply as a change: each child uses it for its own RFC |
 | IKE responder EAP authenticator | `ike/engine/responder_eap.go`, `eap_auth.go` | EAP-MSCHAPv2, EAP-TLS and MD5-Challenge on the responder | does not apply at umbrella level: children 2 and 3 extend it |

@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | design |
 | Scope | plugin |
-| Priority | P2 |
+| Priority | P3 |
 | Subsystem | daemon |
-| Release reason | `ai/META-DECISIONS.md` (Goal and scope): `ze doctor` reports every problem an operator can hit, with its cause and the command that fixes it, and a problem class doctor does not report is a gap owed a check. A shipped NOS whose faults surface only in logs cannot be operated, so this is release validation of the operator surface |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | - |
 | Phase | umbrella: children 1 and 2 designed; area children created by child 1 |
@@ -312,4 +312,4 @@ audit's output. Child 1 owes their creation, so the work stays visible as specs
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] **Commit A:** edited spec
-- [ ] **Commit B:** `remove plan/release/validation/spec-doctor-coverage-0-umbrella.md` only
+- [ ] **Commit B:** `remove plan/post-release/features/spec-doctor-coverage-0-umbrella.md` only

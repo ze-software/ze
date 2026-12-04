@@ -15,7 +15,7 @@
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-Parent: `spec-doctor-coverage-1-audit-and-gate` (AC-6, AC-9). Umbrella: `plan/release/validation/spec-doctor-coverage-0-umbrella.md`.
+Parent: `spec-doctor-coverage-1-audit-and-gate` (AC-6, AC-9). Umbrella: `plan/post-release/features/spec-doctor-coverage-0-umbrella.md`.
 
 ## Task
 
