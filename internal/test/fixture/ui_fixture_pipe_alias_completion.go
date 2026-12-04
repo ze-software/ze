@@ -130,18 +130,23 @@ type pipeAliasTerminal struct {
 // the hub greets. A pipe alias session asks for command mode the way `ze cli -c` does
 // (sshclient.EnvCLIMode, read by internal/component/ssh parseSessionRequest),
 // which lands on the operational prompt where a pipe character means anything
-// at all; a login that names no mode opens the configuration editor once the
-// daemon owns a store, and since storage-1 every daemon does.
+// at all; a login that names no mode opens in the mode environment ssh
+// login-mode names, operational unless configured.
 //
 // mode is the session mode asked for, sshclient.CLIModeCommand or
 // sshclient.CLIModeEdit: the model opens on the operational prompt or in the
-// configuration editor.
+// configuration editor. An empty mode sends no mode request at all, as a plain
+// ssh login does.
 func sessionTerminalStart(ctx context.Context, account login, mode string) (*pipeAliasTerminal, error) {
-	client := exec.CommandContext(ctx, "ssh", "-tt", "-p", account.port, //nolint:gosec // the fixture chooses the program and its arguments
-		"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
-		"-o", "SetEnv="+sshclient.EnvCLIMode+"="+mode,
+	arguments := []string{"-tt", "-p", account.port,
+		"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"}
+	if mode != "" {
+		arguments = append(arguments, "-o", "SetEnv="+sshclient.EnvCLIMode+"="+mode)
+	}
+	arguments = append(arguments,
 		"-o", "PreferredAuthentications=password", "-o", "PubkeyAuthentication=no",
 		"-o", "NumberOfPasswordPrompts=1", "-o", "ConnectTimeout=5", account.user+"@127.0.0.1")
+	client := exec.CommandContext(ctx, "ssh", arguments...) //nolint:gosec // the fixture chooses the program and its arguments
 	client.Env = append(os.Environ(), "TERM=xterm-256color")
 
 	file, err := pty.StartWithSize(client, &pty.Winsize{Rows: 40, Cols: 160})

@@ -1,0 +1,26 @@
+# Test: a plain ssh login opens in the mode environment ssh login-mode names
+#
+# Question: does a plain ssh login, which asks the daemon for no mode, open
+# on the operational prompt by default, and does a committed
+# `environment ssh login-mode configuration` make the next plain login open
+# in the configuration editor without a restart?
+# Why not a unit test: the mode comes from the daemon's accepted running
+# configuration, read by the real SSH session factory after a commit typed in
+# the daemon's own editor and applied through a reload. A unit test feeds the
+# factory a hand-built map and cannot show the commit reaches the next login.
+#
+# The fixture (internal/test/fixture/ui_fixture_ssh_login_mode.go) logs in
+# with OpenSSH and no ZE_CLI_MODE, expects `ze> `, sets and commits the leaf
+# in an editor session, waits until `show config running` holds it, then logs
+# in plainly again and expects `ze# `.
+#
+# VALIDATES: environment ssh login-mode decides the mode of a plain ssh login,
+#   operational by default, and a commit applies to the next login.
+# PREVENTS: plain ssh logins opening in the editor when nobody configured it;
+#   a committed login mode that only takes effect after a restart.
+
+option=timeout:value=180s
+
+cmd=foreground:seq=1:exec=le test fixture ui/ssh-login-mode $PORT
+expect=exit:code=0
+expect=stdout:contains=OK: a plain ssh login opened operational by default, and in the editor after login-mode configuration was committed
