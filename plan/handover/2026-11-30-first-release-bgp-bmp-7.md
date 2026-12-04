@@ -16,7 +16,7 @@ Ended on Thomas's order because tokens ran short. Session 6 (`plan/handover/2026
 
 - `spec-doctor-coverage-6-bgp-engine` is **closed**.
 - Two release doctor specs remain open:
-  - `plan/release/validation/spec-doctor-coverage-7-bgp-plugins.md` (status `in-progress`, owner-approved at digest `073c365f8b45`)
+  - `plan/post-release/features/spec-doctor-coverage-7-bgp-plugins.md` (status `in-progress`, owner-approved at digest `073c365f8b45`)
   - `plan/release/validation/spec-doctor-coverage-14-system-plugins.md` (status `ready`, owner-approved at digest `c05456becb07`; first commit carrying it records `Design-approved`)
 
 ## Still open

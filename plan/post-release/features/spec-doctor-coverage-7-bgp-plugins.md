@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | in-progress |
 | Scope | plugin |
-| Priority | P2 |
+| Priority | P3 |
 | Subsystem | daemon |
-| Release reason | Thomas's rule that `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it (`ai/META-DECISIONS.md`, "Goal and scope"), and owner decision O-3 of the parent: every area child is release work, P2 in `plan/release/validation/`, whatever release profile its feature sits in |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | `spec-doctor-coverage-1-audit-and-gate`: the `runtime` doctor phase, `Diagnostic.Fix` and the doctor-coverage gate (landed in commits ce58dddf53 and fc96556110), and its `doctor-recent-events` check (`internal/component/doctor/checks_recent_events.go`). What this spec once took from the plugin-infra child 12 has landed, and that spec is closed (removed in `2aad3e85eb`), so no AC here waits on it: the raise route a forked plugin uses, `sdk.Plugin.RaiseIssue` and `ClearIssue` (`pkg/plugin/sdk/report.go`) over `rpc.MethodReportIssue` (`rpc report-issue` in `internal/core/ipc/yang/ze-plugin-engine.yang`, the `engineOps` entry `opReportIssue`; commit `d19b10fa01`); the event-code registration `diagnostic.RegisterEventCode`, which `report-issue` and `doctor-recent-events` read; the codes `doctor-internal-defect`, `doctor-plugin-setup-failed`, `doctor-plugin-stopped` and `doctor-plugin-external-unsupported`; the `RunsInProcessOnly` registration field with its `plugin-external-in-process` check; and `registry.RecordSetup` with its `plugin-setup` check. `plan/release/validation/spec-doctor-coverage-11-hub-engine.md`: the `config-plugin-verify` declaration of its `hub-runtime` check (its AC-34, for AC-76 here) and the route field on `DoctorCheckContext` (its AC-1 and A-2, for the local halves of AC-4 and AC-25). `plan/release/validation/spec-doctor-coverage-15-system.md` AC-19 adds `doctor-bgp-irr-stale-data` to the existing `filter_irr` runtime check `bgp-filter-irr-stored-copies`, the check AC-42 and AC-43 here extend too. The former BMP warning prerequisite is fulfilled by `fa74dc4c00` (A-5). |
 | Phase | - |
@@ -162,7 +162,7 @@ The A6 and A7 slice rows (`tmp/session/2026-11-09-223019/scratch/audit/A6-bgp-pl
 
 ## Design documents
 
-`./le spec design documents spec plan/release/validation/spec-doctor-coverage-7-bgp-plugins.md` derives six pages and no decision row. The rows below are the sections this design relies on.
+`./le spec design documents spec plan/post-release/features/spec-doctor-coverage-7-bgp-plugins.md` derives six pages and no decision row. The rows below are the sections this design relies on.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
@@ -520,7 +520,7 @@ AC-79 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 | 13 | Route metadata keys added/changed? | No | - |
 | 14 | Prometheus counters added/changed? | No | - |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | - |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | `docs/architecture/core-design.md` section 15 (the report bus: the forked raise route `report-issue` landed with commit `d19b10fa01`, and this spec's sites change nothing it says); `docs/features/ai-first.md` (declared by `bmp/doctor.go` and `registry/doctor.go`: the plugin-owned doctor checks it describes gain the runtime kind); the rest derived per phase with `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-7-bgp-plugins.md` |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | `docs/architecture/core-design.md` section 15 (the report bus: the forked raise route `report-issue` landed with commit `d19b10fa01`, and this spec's sites change nothing it says); `docs/features/ai-first.md` (declared by `bmp/doctor.go` and `registry/doctor.go`: the plugin-owned doctor checks it describes gain the runtime kind); the rest derived per phase with `./le spec citation anchors spec plan/post-release/features/spec-doctor-coverage-7-bgp-plugins.md` |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/bmp.md` receiver and collector examples checked against the YANG in P4 |
 
 ## Design presentation
@@ -687,4 +687,4 @@ Each of P2 to P9 follows the same order: write the check's unit test against a f
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + the `RunRouteServer` journal row marked `fixed:`
-- [ ] **Commit B:** `remove plan/release/validation/spec-doctor-coverage-7-bgp-plugins.md` only, in the same `./le commit create` script
+- [ ] **Commit B:** `remove plan/post-release/features/spec-doctor-coverage-7-bgp-plugins.md` only, in the same `./le commit create` script

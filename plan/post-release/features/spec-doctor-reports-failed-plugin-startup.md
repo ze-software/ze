@@ -403,9 +403,9 @@ Its class C50 (Data Flow, class to code map), assumption A-2 and AC-52 moved:
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-52 | C50: the bgp plugin's SDK run failed, before or after ready | `sdk.Plugin.Run` (`pkg/plugin/sdk/sdk.go`) returns both kinds through the one site, so the site logs on one of two lines with one static code each, chosen by the SDK's typed before-stage-5 mark (`plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` AC-47): a startup failure carries `doctor-plugin-startup-phase-failed`, a five-stage startup failure (child 12 R-6), reported by the startup check of `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`; a failure after ready carries `doctor-plugin-stopped` (child 12), as `plan/release/validation/spec-doctor-coverage-7-bgp-plugins.md` AC-79 and `spec-doctor-coverage-14-system-plugins.md` AC-85 do | none |
+| AC-52 | C50: the bgp plugin's SDK run failed, before or after ready | `sdk.Plugin.Run` (`pkg/plugin/sdk/sdk.go`) returns both kinds through the one site, so the site logs on one of two lines with one static code each, chosen by the SDK's typed before-stage-5 mark (`plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` AC-47): a startup failure carries `doctor-plugin-startup-phase-failed`, a five-stage startup failure (child 12 R-6), reported by the startup check of `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`; a failure after ready carries `doctor-plugin-stopped` (child 12), as `plan/post-release/features/spec-doctor-coverage-7-bgp-plugins.md` AC-79 and `spec-doctor-coverage-14-system-plugins.md` AC-85 do | none |
 
-#### From `plan/release/validation/spec-doctor-coverage-7-bgp-plugins.md`
+#### From `plan/post-release/features/spec-doctor-coverage-7-bgp-plugins.md`
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
