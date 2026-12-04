@@ -14,13 +14,31 @@ import (
 const htmxRequestTrue = "true"
 
 // IsSameOriginPath reports whether raw is a redirect target a browser resolves
-// against the current origin. It must be a rooted path ("/..."), and must be
-// neither scheme-relative ("//host", which a browser treats as an absolute URL
-// to another site) nor backslash-escaped ("/\host", which several browsers
-// normalize to "//host").
+// against the current origin, both as written (an HX-Redirect header) and after
+// http.Redirect rewrites it. raw must be a rooted path ("/...") that is not
+// scheme-relative ("//host"), and must carry no ASCII control byte (below 0x20,
+// or 0x7f) and no backslash anywhere.
 //
-// Every redirect target derived from a request (query parameter, Referer,
-// HX-Current-URL) MUST pass this before it reaches http.Redirect or an
+// Why that is enough. A browser decides between "another host" and "a path on
+// this host" from the first two characters after it has dropped every tab, CR
+// and LF and read "\" as "/": "//", "/\", "\/" and "\\" all start an authority.
+// With no control byte and no backslash, what the browser reads is raw itself,
+// and raw does not start with "//". http.Redirect either emits raw unchanged
+// (url.Parse refused it, as it does a stray "%zz") or runs path.Clean over the
+// part before the first "?", fragment included; Clean returns a rooted path
+// with no "//" in it, so only a backslash could make it start "/\", which is
+// why the ban covers the whole value and not its second byte alone
+// ("/./\host" cleans to "/\host"). Percent-encoded forms ("/%2F", "/%5C",
+// "/%09") are checked as the caller emits them, and a browser never decodes
+// them before choosing the authority, so they stay paths.
+//
+// A target with a raw backslash in its query is refused too, though a query
+// backslash alone could not leave the origin: the cost is a fallback to the
+// default page, and one rule over the whole value needs no parse of where the
+// path ends.
+//
+// Every redirect target derived from a request (query parameter, form value,
+// Referer, HX-Current-URL) MUST pass this before it reaches http.Redirect or an
 // HX-Redirect header. A target that fails is not repairable: fall back to a
 // known-safe path.
 func IsSameOriginPath(raw string) bool {
@@ -33,7 +51,26 @@ func IsSameOriginPath(raw string) bool {
 	if strings.HasPrefix(raw, "//") {
 		return false
 	}
-	return len(raw) < 2 || raw[1] != '\\'
+	for i := range len(raw) {
+		if !isRedirectSafeByte(raw[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// isRedirectSafeByte reports whether b may appear in a redirect target without
+// a browser reading it differently from the bytes Ze checked: a browser drops
+// tab, CR and LF while parsing a URL and reads "\" as "/", and Ze refuses every
+// other control byte rather than reason about each one.
+func isRedirectSafeByte(b byte) bool {
+	if b < 0x20 {
+		return false
+	}
+	if b == 0x7f {
+		return false
+	}
+	return b != '\\'
 }
 
 // PathFromCurrentURL extracts the path and query from a client-supplied URL
@@ -60,8 +97,9 @@ func PathFromCurrentURL(raw string) string {
 }
 
 // SanitizeReturnTo validates raw as a same-origin post-login redirect target.
-// Only rooted same-origin paths are kept; absolute URLs, scheme-relative
-// "//host", backslash forms "/\host", empty values, and paths matching
+// Only values IsSameOriginPath accepts are kept; absolute URLs, scheme-relative
+// "//host", values carrying a backslash or an ASCII control byte anywhere
+// ("/\host", "/\t/host", "/./\host"), empty values, and paths matching
 // loginPath (or subpaths under loginPath + "/") fall back to fallback so login
 // never redirects off-origin or back to the login page.
 func SanitizeReturnTo(raw, fallback, loginPath string) string {

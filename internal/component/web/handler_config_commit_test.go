@@ -26,6 +26,11 @@ var hostileRedirectHeaders = []struct {
 	{"protocol relative trailing slash", "//evil.example/a/b/"},
 	{"backslash escape", "/\\evil.example/a/b"},
 	{"triple slash", "///evil.example/a/b"},
+	// A browser drops the tab and reads "//evil.example/a/b".
+	{"tab after leading slash", "/\t/evil.example/a/b"},
+	// url.Parse decodes %5C into the Path backToRefererOrShow returns, and
+	// http.Redirect's path.Clean then turns "/a/../\evil" into "/\evil".
+	{"dot-dot then encoded backslash", "https://ze.example/a/../%5Cevil.example/b"},
 	{"scheme with no path", "https://evil.example"},
 	{"scheme with port and no path", "https://evil.example:8443"},
 	{"empty", ""},
@@ -148,6 +153,11 @@ func assertSameOriginPath(t *testing.T, target string) {
 
 	require.NotEmpty(t, target, "redirect target must never be empty")
 	assert.True(t, strings.HasPrefix(target, "/"), "target %q must be a rooted path", target)
+	// A browser reads "\" as "/" and drops tab, CR and LF, and http.Redirect's
+	// path.Clean can move either to the front: neither may appear anywhere.
+	assert.NotContains(t, target, "\\", "target %q carries a backslash (off-origin once cleaned)", target)
+	assert.False(t, strings.ContainsFunc(target, func(r rune) bool { return r < 0x20 || r == 0x7f }),
+		"target %q carries an ASCII control byte (off-origin once a browser drops it)", target)
 	assert.False(t, strings.HasPrefix(target, "//"), "target %q is scheme-relative (off-origin)", target)
 	assert.False(t, strings.HasPrefix(target, "/\\"), "target %q is backslash-escaped (off-origin)", target)
 	assert.NotContains(t, target, "://", "target %q carries a scheme (off-origin)", target)

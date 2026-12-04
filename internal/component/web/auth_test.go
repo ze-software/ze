@@ -404,6 +404,53 @@ func TestLoginHandler(t *testing.T) {
 		}
 	})
 
+	// PREVENTS: the open redirect of CodeQL go/unvalidated-url-redirection
+	// alert 571. return_to=/%09/evil.example passed a same-origin check that
+	// read only two bytes; url.Parse refused the tab so http.Redirect emitted
+	// it uncleaned, and a browser drops the tab and reads "//evil.example".
+	// "/./\host" was cleaned by http.Redirect into "/\host", read the same way.
+	t.Run("valid credentials never redirect off-site", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			encoded string
+			want    string
+		}{
+			{"tab after leading slash", "/%09/evil.example", "/"},
+			{"newline after leading slash", "/%0A/evil.example", "/"},
+			{"carriage return after leading slash", "/%0D/evil.example", "/"},
+			{"DEL byte", "/%7F/evil.example", "/"},
+			{"dot then backslash", "/./%5Cevil.example", "/"},
+			{"dot-dot then backslash", "/show/../%5Cevil.example", "/"},
+			{"legitimate path with query kept", "/show/bgp/?tab=peers", "/show/bgp/?tab=peers"},
+		}
+		for _, tc := range cases {
+			for _, htmx := range []bool{false, true} {
+				name := tc.name
+				if htmx {
+					name = "htmx " + tc.name
+				}
+				t.Run(name, func(t *testing.T) {
+					body := "username=alice&password=testpass&return_to=" + tc.encoded
+					req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/login", strings.NewReader(body))
+					req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+					if htmx {
+						req.Header.Set("HX-Request", htmxRequestTrue)
+					}
+					rec := httptest.NewRecorder()
+					handler.ServeHTTP(rec, req)
+
+					if htmx {
+						assert.Equal(t, http.StatusOK, rec.Code)
+						assert.Equal(t, tc.want, rec.Header().Get("HX-Redirect"))
+						return
+					}
+					assert.Equal(t, http.StatusSeeOther, rec.Code)
+					assert.Equal(t, tc.want, rec.Header().Get("Location"))
+				})
+			}
+		}
+	})
+
 	t.Run("GET method not allowed", func(t *testing.T) {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/login", http.NoBody)
 

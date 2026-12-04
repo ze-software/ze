@@ -381,8 +381,9 @@ func recordWebAuthFailure(recorder audit.Recorder, username, remoteAddr string) 
 }
 
 // sanitizeReturnTo validates the return_to parameter to prevent open redirects
-// and login loops. Only same-origin paths starting with "/" whose path is not
-// /login are accepted; everything else falls back to "/".
+// and login loops. Only values httpsession.IsSameOriginPath accepts (a rooted
+// path, not "//", with no backslash or ASCII control byte anywhere) whose path
+// is not /login are kept; everything else falls back to "/".
 func sanitizeReturnTo(raw string) string {
 	return httpsession.SanitizeReturnTo(raw, "/", webLoginPath)
 }

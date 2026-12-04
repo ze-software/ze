@@ -23,6 +23,29 @@ func TestSanitizeReturnToAndCurrentURL(t *testing.T) {
 			{"absolute http url", "http://evil.example/", "/"},
 			{"scheme-relative", "//evil.example/show/", "/"},
 			{"backslash-escaped", `/\evil.example/show/`, "/"},
+			// A browser drops tab, CR and LF while parsing a URL. url.Parse
+			// refuses the control byte, so http.Redirect skips path.Clean and
+			// emits the value; net/http's header writer turns CR and LF into
+			// spaces but keeps the tab, so "/\t/evil.example/" reaches the
+			// browser and is read as "//evil.example/". CR, LF and the other
+			// control bytes are refused too, so the rule does not rest on
+			// what a header writer happens to rewrite.
+			{"tab after leading slash", "/\t/evil.example/", "/"},
+			{"newline after leading slash", "/\n/evil.example/", "/"},
+			{"carriage return after leading slash", "/\r/evil.example/", "/"},
+			{"control byte deep in path", "/show/\x01bgp/", "/"},
+			{"DEL byte", "/show/\x7fbgp/", "/"},
+			// http.Redirect runs path.Clean, which turns each of these into
+			// "/\evil.example/", read by a browser as "//evil.example/".
+			{"dot then backslash", `/./\evil.example/`, "/"},
+			{"dot-dot then backslash", `/a/../\evil.example/`, "/"},
+			{"backslash in query", `/show/?q=a\b`, "/"},
+			// Percent-encoded forms are emitted encoded, and a browser never
+			// decodes them before choosing the authority: they stay paths.
+			{"encoded tab kept", "/show/%09x/", "/show/%09x/"},
+			{"encoded slash kept", "/%2F/evil.example/", "/%2F/evil.example/"},
+			{"encoded backslash kept", "/%5Cevil.example/", "/%5Cevil.example/"},
+			{"query with space and colon kept", "/lg/search?prefix=10.0.0.0/24&q=a b:c", "/lg/search?prefix=10.0.0.0/24&q=a b:c"},
 			{"relative no slash", "show/bgp/", "/"},
 			{"login path exact", "/login", "/"},
 			{"login path with query", "/login?failed=1", "/"},
@@ -119,6 +142,17 @@ func TestSanitizeReturnToAndCurrentURL(t *testing.T) {
 				target:     "/fragment/detail?path=bgp",
 				htmx:       true,
 				currentURL: "https://router.example//evil.example/show/",
+				fallback:   "/",
+				loginPath:  "/login",
+				want:       "/",
+			},
+			{
+				// A header field value may carry a horizontal tab (RFC 9110
+				// Section 5.5), which a browser drops from the redirect target.
+				name:       "htmx tab after leading slash falls back",
+				target:     "/fragment/detail?path=bgp",
+				htmx:       true,
+				currentURL: "https://router.example/\t/evil.example/show/",
 				fallback:   "/",
 				loginPath:  "/login",
 				want:       "/",

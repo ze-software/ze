@@ -795,3 +795,85 @@ func TestLGEventsStreamEndsOnUserRemoval(t *testing.T) {
 		t.Fatal("removing looking-glass from LoginSet did not close remote user's SSE stream")
 	}
 }
+
+// TestLGLoginRedirectStaysOnOrigin proves a successful POST /lg/login never
+// redirects off-site, whatever return_to the form carries.
+//
+// VALIDATES: return_to values that a browser reads as "//evil.example" once it
+// drops a tab, or once http.Redirect's path.Clean leaves "/\", fall back to
+// /lg/peers on both the 303 Location and the htmx HX-Redirect answer, as do
+// values carrying CR, LF or DEL, while a legitimate path with a query is kept.
+// PREVENTS: the open redirect of CodeQL go/unvalidated-url-redirection alert
+// 571, where return_to=/%09/evil.example passed the same-origin check (it read
+// only the first two bytes), url.Parse refused the tab so http.Redirect emitted
+// it uncleaned, and the browser stripped the tab and left "//evil.example".
+func TestLGLoginRedirectStaysOnOrigin(t *testing.T) {
+	bindTestLGMetrics(t)
+	srv, err := NewLGServer(LGConfig{
+		ListenAddrs: []ListenAddr{{Addr: "127.0.0.1:0"}},
+		AuthMode:    "user",
+		Dispatch:    mockDispatch(),
+		Authenticate: func(_ context.Context, req aaa.AuthRequest) (aaa.AuthResult, error) {
+			if req.Username == "alice" && req.Password == "correct-pw" {
+				return aaa.AuthResult{Authenticated: true, Source: aaa.SourceLocal, UserGeneration: 1}, nil
+			}
+			return aaa.AuthResult{}, aaa.ErrAuthRejected
+		},
+		LocalUsers: func() ([]aaa.UserCredential, error) {
+			return []aaa.UserCredential{{Name: "alice", UserGeneration: 1}}, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewLGServer: %v", err)
+	}
+
+	// encoded is the return_to field exactly as it travels in the form body.
+	cases := []struct {
+		name    string
+		encoded string
+		want    string
+	}{
+		{"tab after leading slash", "/%09/evil.example", lgDefaultReturnTo},
+		{"newline after leading slash", "/%0A/evil.example", lgDefaultReturnTo},
+		{"carriage return after leading slash", "/%0D/evil.example", lgDefaultReturnTo},
+		{"DEL byte", "/%7F/evil.example", lgDefaultReturnTo},
+		{"dot then backslash", "/./%5Cevil.example", lgDefaultReturnTo},
+		{"dot-dot then backslash", "/lg/../%5Cevil.example", lgDefaultReturnTo},
+		{"legitimate path with query kept", "/lg/search?prefix=10.0.0.0%2F24", "/lg/search?prefix=10.0.0.0/24"},
+	}
+	for _, tc := range cases {
+		for _, htmx := range []bool{false, true} {
+			name := tc.name
+			if htmx {
+				name = "htmx " + tc.name
+			}
+			t.Run(name, func(t *testing.T) {
+				body := "username=alice&password=correct-pw&return_to=" + tc.encoded
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/lg/login", strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				req.RemoteAddr = "198.51.100.40:4000"
+				if htmx {
+					req.Header.Set("HX-Request", "true")
+				}
+				rec := httptest.NewRecorder()
+				srv.server.Handler.ServeHTTP(rec, req)
+
+				if htmx {
+					if rec.Code != http.StatusOK {
+						t.Fatalf("htmx POST /lg/login status = %d, want 200", rec.Code)
+					}
+					if got := rec.Header().Get("HX-Redirect"); got != tc.want {
+						t.Fatalf("HX-Redirect = %q, want %q", got, tc.want)
+					}
+					return
+				}
+				if rec.Code != http.StatusSeeOther {
+					t.Fatalf("POST /lg/login status = %d, want 303", rec.Code)
+				}
+				if got := rec.Header().Get("Location"); got != tc.want {
+					t.Fatalf("Location = %q, want %q", got, tc.want)
+				}
+			})
+		}
+	}
+}
