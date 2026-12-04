@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -582,7 +583,9 @@ func writeHashList(destPath string, list *HashList) error {
 
 // ExtractGitArchive exports the exact committed tree of tag from repoRoot via
 // `git archive --format=tar <tag>` into destDir so no untracked or modified
-// working-tree files can enter a release build (AC-11).
+// working-tree files can enter a release build (AC-11). destDir MUST exist.
+// extractTarStream confines every write to destDir on disk, symlinks included,
+// and refuses an archive whose symlinks lead outside it.
 func ExtractGitArchive(ctx context.Context, repoRoot, tag, destDir string) error {
 	cleanDest, err := filepath.Abs(destDir)
 	if err != nil {
@@ -605,6 +608,14 @@ func ExtractGitArchive(ctx context.Context, repoRoot, tag, destDir string) error
 	}
 
 	extractErr := extractTarStream(stdout, cleanDest)
+	if extractErr != nil {
+		// A refused entry stops the read mid-archive. git then blocks writing
+		// the rest into the full pipe and never exits, so Wait would hang:
+		// drain it, and report the extraction error.
+		if _, drainErr := io.Copy(io.Discard, stdout); drainErr != nil {
+			extractErr = errors.Join(extractErr, drainErr)
+		}
+	}
 	waitErr := cmd.Wait()
 	if extractErr != nil {
 		return opererr.Wrap(
@@ -630,70 +641,93 @@ func ExtractGitArchive(ctx context.Context, repoRoot, tag, destDir string) error
 	return nil
 }
 
+// extractedSymlink is one symlink entry extractIntoRoot created, kept until the
+// whole archive is on disk so its target is resolved against the final tree.
+type extractedSymlink struct {
+	name   string
+	target string
+}
+
+// extractTarStream unpacks a tar stream into the existing directory cleanDest.
+//
+// Every create goes through an os.Root opened on cleanDest. The Root resolves
+// a path one component at a time from its handle on the directory, following
+// symlinks on disk, and refuses a path that leaves it, through a symlink an
+// earlier entry wrote included: no write lands outside cleanDest. A Root does
+// not judge the target a symlink records, and the build that reads the tree
+// afterwards follows links through plain paths, so once the last entry is
+// written every symlink is resolved through the Root and one that leads
+// outside cleanDest refuses the archive. A link whose target is absent from
+// the extracted tree is kept, because git tracks dangling links (the release
+// tree holds some), unless its target climbs with ".." after a name: the Root
+// stops at the missing name, so it cannot judge that climb.
 func extractTarStream(r io.Reader, cleanDest string) error {
-	tr := tar.NewReader(r)
-	destPrefix := cleanDest + string(filepath.Separator)
-	for {
-		hdr, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if hdr.Typeflag == tar.TypeXGlobalHeader {
-			continue
-		}
-		if hdr.Typeflag == tar.TypeXHeader {
-			continue
-		}
-		targetPath, err := safeExtractPath(cleanDest, destPrefix, hdr.Name)
-		if err != nil {
-			return err
-		}
-		switch hdr.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(targetPath, 0o750); err != nil {
-				return err
-			}
-		case tar.TypeReg:
-			if err := extractRegularFile(tr, targetPath, hdr.FileInfo().Mode().Perm()); err != nil {
-				return err
-			}
-		case tar.TypeSymlink:
-			if err := extractSymlink(cleanDest, destPrefix, targetPath, hdr.Linkname); err != nil {
-				return err
-			}
-		default:
-			return errors.New("unsupported tar entry type in git archive: " + hdr.Name)
-		}
-	}
-}
-
-func safeExtractPath(cleanDest, destPrefix, name string) (string, error) {
-	cleaned := filepath.Clean(filepath.FromSlash(name))
-	if cleaned == "." {
-		return cleanDest, nil
-	}
-	if filepath.IsAbs(cleaned) {
-		return "", errors.New("git archive entry has absolute path: " + name)
-	}
-	full := filepath.Join(cleanDest, cleaned)
-	if !strings.HasPrefix(full, destPrefix) {
-		return "", errors.New("git archive entry escapes destination: " + name)
-	}
-	return full, nil
-}
-
-func extractRegularFile(r io.Reader, targetPath string, perm fs.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(targetPath), 0o750); err != nil {
-		return err
-	}
-	file, err := os.OpenFile(targetPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm) //nolint:gosec // targetPath is confined by safeExtractPath
+	root, err := os.OpenRoot(cleanDest)
 	if err != nil {
 		return err
 	}
-	_, copyErr := io.Copy(file, r) //nolint:gosec // trusted local git archive of tagged commit
+	extractErr := extractIntoRoot(tar.NewReader(r), root)
+	closeErr := root.Close()
+	if extractErr != nil {
+		return extractErr
+	}
+	return closeErr
+}
+
+// extractIntoRoot writes every entry of tr beneath root, then refuses the
+// archive when one of its symlinks resolves outside root. A refused entry is
+// named, followed by the Root's own error, which says "path escapes from
+// parent" when the path leaves root.
+func extractIntoRoot(tr *tar.Reader, root *os.Root) error {
+	var links []extractedSymlink
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return checkSymlinksStayInRoot(root, links)
+		}
+		if err != nil {
+			return err
+		}
+		name := filepath.Clean(filepath.FromSlash(hdr.Name))
+		if err := extractEntry(root, tr, hdr, name); err != nil {
+			return fmt.Errorf("git archive entry %s: %w", hdr.Name, err)
+		}
+		if hdr.Typeflag == tar.TypeSymlink {
+			links = append(links, extractedSymlink{name: name, target: hdr.Linkname})
+		}
+	}
+}
+
+// extractEntry writes the entry hdr describes at name beneath root.
+func extractEntry(root *os.Root, tr *tar.Reader, hdr *tar.Header, name string) error {
+	switch hdr.Typeflag {
+	case tar.TypeXGlobalHeader, tar.TypeXHeader:
+		// A pax header carries metadata (git archive writes the commit id as
+		// a global one), never a file to extract.
+		return nil
+	case tar.TypeDir:
+		return root.MkdirAll(name, 0o750)
+	case tar.TypeReg:
+		return extractRegularFile(root, tr, name, hdr.FileInfo().Mode().Perm())
+	case tar.TypeSymlink:
+		return extractSymlink(root, name, hdr.Linkname)
+	default:
+		return errors.New("its tar type is neither a directory, a regular file nor a symlink, " +
+			"the only entries a git tree holds")
+	}
+}
+
+// extractRegularFile writes one regular file beneath root with the permission
+// bits the archive records, creating its parent directories.
+func extractRegularFile(root *os.Root, r io.Reader, name string, perm fs.FileMode) error {
+	if err := root.MkdirAll(filepath.Dir(name), 0o750); err != nil {
+		return err
+	}
+	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(file, r) //nolint:gosec // G110: git archive output is uncompressed; one file's size is its blob's in the tag
 	closeErr := file.Close()
 	if copyErr != nil {
 		return copyErr
@@ -701,18 +735,58 @@ func extractRegularFile(r io.Reader, targetPath string, perm fs.FileMode) error 
 	return closeErr
 }
 
-func extractSymlink(cleanDest, destPrefix, targetPath, linkName string) error {
-	if filepath.IsAbs(linkName) {
-		return errors.New("git archive symlink has absolute target: " + linkName)
-	}
-	resolved := filepath.Clean(filepath.Join(filepath.Dir(targetPath), linkName))
-	if resolved != cleanDest {
-		if !strings.HasPrefix(resolved, destPrefix) {
-			return errors.New("git archive symlink escapes destination: " + linkName)
-		}
-	}
-	if err := os.MkdirAll(filepath.Dir(targetPath), 0o750); err != nil {
+// extractSymlink creates the symlink name -> target beneath root, creating its
+// parent directories. The target is not judged here: a later entry can change
+// what it resolves to, so checkSymlinksStayInRoot judges it once the tree is
+// complete.
+func extractSymlink(root *os.Root, name, target string) error {
+	if err := root.MkdirAll(filepath.Dir(name), 0o750); err != nil {
 		return err
 	}
-	return os.Symlink(linkName, targetPath)
+	return root.Symlink(target, name)
+}
+
+// checkSymlinksStayInRoot resolves each extracted symlink through root, which
+// follows a link only while it stays beneath root and refuses an absolute
+// target. It runs after the last entry, because a later entry (a directory, or
+// another symlink on the path) changes where an earlier link leads.
+func checkSymlinksStayInRoot(root *os.Root, links []extractedSymlink) error {
+	for _, link := range links {
+		_, err := root.Stat(link.name)
+		switch {
+		case err == nil:
+		case errors.Is(err, fs.ErrNotExist):
+			// A dangling link: git tracks them. The Root judged every ".."
+			// it reached, but it stopped at the missing name, so a ".." after
+			// a name is still unjudged and could climb out once that name
+			// exists.
+			if climbsAfterName(link.target) {
+				return errors.New("git archive symlink " + filepath.ToSlash(link.name) + " -> " + link.target +
+					" names a path missing from the extracted tree and climbs with .. after a name," +
+					" so where it leads cannot be checked")
+			}
+		default:
+			return fmt.Errorf("git archive symlink target %q does not resolve inside the extracted tree: %w",
+				link.target, err)
+		}
+	}
+	return nil
+}
+
+// climbsAfterName reports whether the slash-separated symlink target holds a
+// ".." component after a name component.
+func climbsAfterName(target string) bool {
+	named := false
+	for part := range strings.SplitSeq(target, "/") {
+		switch part {
+		case "", ".":
+		case "..":
+			if named {
+				return true
+			}
+		default:
+			named = true
+		}
+	}
+	return false
 }
