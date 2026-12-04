@@ -343,7 +343,8 @@ func serializeAnnotatedContainer(b *textbuf.Buffer, tree *Tree, meta *MetaTree, 
 			// Flat form: "bind target looking-glass { ... }" (flatten.go).
 			serializeAnnotatedFlattenedContainer(b, child, childMeta, name, node, columns, indent)
 		case CanInlineContainer(child, node):
-			// Inline form: write gutter + "containerName childName value"
+			// Inline form: the gutter, then the one line serializeContainerInline
+			// writes ("remote ip 192.0.2.1", "next hop 192.0.2.1").
 			writeAnnotatedOpenBraceGutter(b, childMeta, columns)
 			serializeContainerInline(b, child, name, node, indent)
 		default:
@@ -400,6 +401,12 @@ func serializeAnnotatedList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name 
 		// first child, which is the leaf-list this line carries.
 		if members, ok := inlineLeafListEntry(entry, node, key); ok {
 			writeInlineLeafListMembers(b, members)
+			b.Str("\n")
+			continue
+		}
+		// A key-only entry is its key line alone, as in Serialize: there is
+		// no closing brace, so no closing gutter either.
+		if keyOnlyListEntry(entry, key, node) {
 			b.Str("\n")
 			continue
 		}

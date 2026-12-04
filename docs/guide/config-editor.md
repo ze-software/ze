@@ -309,7 +309,24 @@ view, including a deactivated leaf whose value is unchanged. A change between
 active and inactive is still marked as a change in the gutter. Container and
 list-entry openings retain their activation markers too. `show confirmed`
 continues to display the last committed state until the candidate is committed.
-<!-- source: internal/component/cli/diff_tree.go -- diffLeaf, diffMultiLeaf, diffBracketLeaf, diffValueOrArray, diffContainer, diffListEntry -->
+
+A statement printed on one line, such as `next hop 192.0.2.2` or a list entry
+with nothing beneath it, is marked as changed when it differs from the
+original, and anything the original held beneath it that the candidate no
+longer has follows it as removed lines, one level deeper. Deleting one of two
+hops shows `next hop 192.0.2.2` as changed and `hop 192.0.2.1` as removed
+below it.
+<!-- source: internal/component/cli/diff_tree.go -- diffLeaf, diffMultiLeaf, diffBracketLeaf, diffValueOrArray, diffContainer, diffListEntry, diffContainerInline, diffRemovedBeneath -->
+
+`show <path>`, `show confirmed <path>` and `show saved <path>` show the
+candidate, the committed configuration or the saved draft at that path. A path
+that ends on a leaf, such as `show confirmed bgp router-id`, shows that one
+statement. A path the source does not hold shows `(empty configuration)`, never
+the whole configuration. A secret leaf shows its placeholder, never its value. A
+path the configuration schema does not define is refused, and the refusal names
+the nearest path that exists.
+<!-- source: internal/component/cli/editor_mask.go -- serializeView, serializeLeafAtPath -->
+<!-- source: internal/component/cli/model_commands_show.go -- refuseUnknownShowPath -->
 
 The web interface's CLI page uses these same editor command producers without
 an SSH connection. `show | blame`, `show | changes`, `show | history`,

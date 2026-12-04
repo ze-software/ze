@@ -285,16 +285,65 @@ func (m *Model) validationLineMapping(content string, path []string) map[int]int
 		return positions
 	}
 	next := 0
+	unfolded := "" // The rest of a folded baseline line the display opened as a block.
 	for i, line := range splitDiffLines(content) {
-		if next < len(baseline) && line == baseline[next] {
+		if unfolded != "" {
+			rest := unfolded
+			unfolded = ""
+			if isLineOrItsOpening(line, rest) {
+				continue // The inner half of a line counted on its first half.
+			}
+		}
+		if next >= len(baseline) {
+			continue
+		}
+		if isLineOrItsOpening(line, baseline[next]) {
 			next++
 			positions[i+1] = next
+			continue
+		}
+		if rest, ok := unfoldedRest(line, baseline[next]); ok {
+			next++
+			positions[i+1] = next
+			unfolded = rest
 		}
 	}
 	if next != len(baseline) {
 		clear(positions) // The two renders differ by more than inserted rows.
 	}
 	return positions
+}
+
+// isLineOrItsOpening reports whether a display line is want itself, or want
+// opened as a block (`user alice {` for `user alice`): a display-only row gave
+// a key-only entry a body.
+func isLineOrItsOpening(line, want string) bool {
+	if line == want {
+		return true
+	}
+	return line == want+" {"
+}
+
+// unfoldedRest matches a display line against the validated line it opens.
+// The printer writes a list entry with nothing beneath it as its key line
+// (`user alice`), and a container holding only that entry on the same line
+// (`authentication user alice`). A display-only password row gives the entry
+// a body, so the display writes `user alice {` for the first, and
+// `authentication {` then `user alice {` for the second. The caller matches
+// the first shape itself; for the second, unfoldedRest answers the line the
+// display writes next (the container's statement one tab deeper), which the
+// caller then counts as part of this one.
+func unfoldedRest(line, folded string) (string, bool) {
+	head, opened := strings.CutSuffix(line, " {")
+	if !opened {
+		return "", false
+	}
+	rest, ok := strings.CutPrefix(folded, head+" ")
+	if !ok {
+		return "", false
+	}
+	indent := head[:len(head)-len(strings.TrimLeft(head, "\t"))]
+	return indent + "\t" + rest, true
 }
 
 // setViewportContent is the one place content reaches the viewport. It keeps

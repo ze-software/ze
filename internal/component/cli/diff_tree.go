@@ -348,7 +348,7 @@ func diffContainer(lines *[]diffLine, orig, mod *config.Tree, name string, node 
 		emitContainerMarked(lines, name, origChild, node, diffRemoved, indent)
 	default: // both present
 		if config.CanInlineContainer(modChild, node) {
-			diffContainerInline(lines, origChild, modChild, name, node, prefix)
+			diffContainerInline(lines, origChild, modChild, name, node, indent)
 		} else {
 			var tb textbuf.Buffer
 			marker := diffUnchanged
@@ -362,22 +362,46 @@ func diffContainer(lines *[]diffLine, orig, mod *config.Tree, name string, node 
 	}
 }
 
-// diffContainerInline emits a single diff line for a container that the serializer
-// would render inline (e.g., "bgp openwait 140" instead of "bgp {\n\topenwait 140\n}").
-// This keeps the diff output line count consistent with Serialize, preventing
-// line-mapping drift in validation highlighting.
-func diffContainerInline(lines *[]diffLine, origChild, modChild *config.Tree, name string, node *config.ContainerNode, prefix string) {
+// diffContainerInline emits the one line the serializer writes for a container
+// it folds ("bgp openwait 140" instead of "bgp {\n\topenwait 140\n}", "next
+// hop 192.0.2.1"). This keeps the non-removed rows one-to-one with the lines of
+// Serialize, which validation highlighting maps through (renderDiffLines).
+// A changed fold is that line as modified, then every statement the original
+// held and the working tree does not, as removed rows one level deeper
+// (diffRemovedBeneath): the modified line alone shows only what is there now,
+// so a dropped hop or a dropped peer would never appear.
+func diffContainerInline(lines *[]diffLine, origChild, modChild *config.Tree, name string, node *config.ContainerNode, indent int) {
 	// The working shape is authoritative even if comments made the original
 	// print differently or a nested plain list changed its presentation order.
 	modText := strings.TrimRight(config.SerializeSubtree(modChild, node), "\n")
 
 	var tb textbuf.Buffer
-	modLine := tb.Str(prefix).Str(diffActivationName(name, modChild.IsInactive())).Byte(' ').Str(modText).String()
+	modLine := tb.Str(strings.Repeat("\t", indent)).Str(diffActivationName(name, modChild.IsInactive())).Byte(' ').Str(modText).String()
 
 	if config.SubtreesEqual(origChild, modChild, node) {
 		*lines = append(*lines, diffLine{diffUnchanged, modLine})
-	} else {
-		*lines = append(*lines, diffLine{diffModified, modLine})
+		return
+	}
+	*lines = append(*lines, diffLine{diffModified, modLine})
+	diffRemovedBeneath(lines, origChild, modChild, node, indent+1)
+}
+
+// diffRemovedBeneath emits, as removed rows at indent, what the original
+// printed beneath a statement whose working form is one line: a folded
+// container, or a list entry printed on one line (a key-only entry, a
+// positional row, an inline entry). It walks the two bodies as blocks and keeps
+// only the walk's removed rows. Every other row of that walk describes the one
+// working statement the caller already wrote as its one line, so emitting it
+// would break the one-to-one map between non-removed rows and working lines.
+// A statement only revalued or reactivated in place leaves no removed row, so
+// the caller's modified line is the whole change, as for a leaf.
+func diffRemovedBeneath(lines *[]diffLine, orig, mod *config.Tree, walker nodeWalker, indent int) {
+	var walked []diffLine
+	diffWalkChildren(&walked, orig, mod, walker, indent)
+	for _, line := range walked {
+		if line.Marker == diffRemoved {
+			*lines = append(*lines, line)
+		}
 	}
 }
 
@@ -555,7 +579,9 @@ func diffListMoves(original, working []string) map[string]bool {
 }
 
 // diffListEntry uses the printer's statement shape. A block is walked by
-// schema; a positional or inline statement is one semantic comparison.
+// schema; a one-line statement (positional, inline, key-only) is one semantic
+// comparison, followed by what the original held beneath it and the working
+// entry no longer does (diffRemovedBeneath).
 func diffListEntry(lines *[]diffLine, orig, mod *config.Tree, node config.Node, text string, block bool, indent int) {
 	if config.SubtreesEqual(orig, mod, node) {
 		emitReindentedLines(lines, text, diffUnchanged, indent)
@@ -563,6 +589,9 @@ func diffListEntry(lines *[]diffLine, orig, mod *config.Tree, node config.Node, 
 	}
 	if !block {
 		emitReindentedLines(lines, text, diffModified, indent)
+		if walker, ok := node.(nodeWalker); ok {
+			diffRemovedBeneath(lines, orig, mod, walker, indent+1)
+		}
 		return
 	}
 	var printed []diffLine
@@ -688,10 +717,11 @@ func diffNodeFallback(lines *[]diffLine, orig, mod *config.Tree, name string, no
 // --- Helpers ---
 
 // emitContainerMarked uses the working serializer's inline or block shape.
+// CanInlineContainer refuses a presence container, whose block always prints.
 func emitContainerMarked(lines *[]diffLine, name string, tree *config.Tree, node *config.ContainerNode, marker diffMarker, indent int) {
 	prefix := strings.Repeat("\t", indent)
 	var tb textbuf.Buffer
-	if !node.Presence && config.CanInlineContainer(tree, node) {
+	if config.CanInlineContainer(tree, node) {
 		text := strings.TrimRight(config.SerializeSubtree(tree, node), "\n")
 		*lines = append(*lines, diffLine{marker, tb.Str(prefix).Str(diffActivationName(name, tree.IsInactive())).Byte(' ').Str(text).String()})
 		return

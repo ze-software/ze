@@ -373,6 +373,12 @@ func serializeBlameList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name stri
 			b.Str(" ")
 			b.Str(QuoteIfNeeded(ListKeyOpeningValue(node, displayKey)))
 		}
+		// A key-only entry is its key line alone, as in Serialize: there is
+		// no closing brace, so no closing gutter either.
+		if keyOnlyListEntry(entry, key, node) {
+			b.Str("\n")
+			continue
+		}
 		b.Str(" {\n")
 		serializeBlameTree(b, entry, entryMeta, node, indent+1)
 		writeCloseBraceGutter(b, entryMeta)

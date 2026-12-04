@@ -144,6 +144,10 @@ func FuzzFormatRoundTrip(f *testing.F) {
 	f.Add("# ze-schema: 26.10.07\n# head\n\nbgp { # open\n\t# lead\n\trouter-id 192.0.2.1 # trail\n\t# closing\n} # after\n# end\n")
 	f.Add("bgp {\n\trouter-id 192.0.2.1 # one\n\trouter-id 192.0.2.2 # two\n}\n")
 	f.Add("# \r\x00\xff\nbgp { router-id 192.0.2.1 }\n")
+	// Key-only entries print without braces, and a container whose one
+	// statement is such an entry prints on its line ("bgp peer A").
+	f.Add("# lead bgp\nbgp {\n\tpeer A {\n\t}\n} # after bgp\n")
+	f.Add("bgp {\n\t# lead A\n\tpeer A {\n\t} # after A\n\tpeer B { # open B\n\t}\n\tinactive: peer C {\n\t}\n}\n")
 	for _, seed := range commentedCorpusSeeds(f) {
 		f.Add(seed)
 	}

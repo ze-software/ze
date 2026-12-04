@@ -18,7 +18,7 @@ routing table:
 static {
     table default {
         route 0.0.0.0/0 {
-            next { hop 10.0.0.1 { } }
+            next hop 10.0.0.1
         }
     }
 }
@@ -137,9 +137,9 @@ static {
     table default {
         route 10.0.0.0/8 {
             next {
-                hop 192.168.1.1 { }
-                hop 192.168.1.2 { }
-                hop 192.168.1.3 { }
+                hop 192.168.1.1
+                hop 192.168.1.2
+                hop 192.168.1.3
             }
         }
     }
@@ -246,7 +246,7 @@ outgoing interface:
 static {
     table default {
         route 2001:db8::/32 {
-            next { hop 2001:db8::1 { } }
+            next hop 2001:db8::1
         }
         route 2001:db8:1::/48 {
             next {
@@ -268,7 +268,7 @@ static {
             description "internal networks"
             metric 100
             tag 42
-            next { hop 10.0.0.1 { } }
+            next hop 10.0.0.1
         }
     }
 }
@@ -281,18 +281,18 @@ static {
 The tag is not programmed to the kernel, because Linux has no route tag
 attribute. It travels with the route into redistribution, where it does two
 things. A `redistribute { destination <proto> { import static { filters [ T ];
-final accept; } } }` rule whose `policy { match T { tag [ N ]; } }` instance
-reads the tag imports only the routes carrying `N`. And when the route reaches OSPF, Ze
+final deny; } } }` rule whose `policy { statement T { rule allow-tag { when { tag [ N ]; } action accept; } } }`
+statement reads the tag imports only the routes carrying `N`. And when the route reaches OSPF, Ze
 writes the tag into the External Route Tag of the AS-external LSA (RFC 2328
-Appendix A.4.5), unless a `modify` instance on the `ospf filter export` chain
-sets another tag with `set tag`.
+Appendix A.4.5), unless a `statement` rule on the `ospf filter export` chain
+sets another tag with `set { tag ...; }`.
 [OSPF redistribution](ospf.md) shows the chain.
 
 <!-- source: internal/plugins/static/inject.go -- emitRouteChangeID -->
 
 The tag also rides on the path the route installs in the Loc-RIB, so a
-`static filter import` or `rib filter import` chain can match it: a `match`
-instance with `action reject; tag [ 4242 ];` hides every static route tagged
+`static filter import` or `rib filter import` chain can match it: a `statement`
+rule with `when { tag [ 4242 ]; } action deny;` hides every static route tagged
 4242 and leaves the others selected. A route with no `tag` leaf carries no
 tag, so it never meets a `tag` condition; `tag 0` is a real tag.
 [Route Policy at the Loc-RIB](route-policy.md) covers the chains.
@@ -380,7 +380,7 @@ static {
     table default {
         route 10.0.0.0/8 {
             distance 3
-            next { hop 192.0.2.1 { } }
+            next hop 192.0.2.1
         }
     }
 }

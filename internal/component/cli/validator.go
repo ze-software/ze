@@ -857,7 +857,12 @@ func findDeepestParentLine(lines []string, peerAddr string, reqPath []string, pe
 	return bestLine
 }
 
-// findFieldInPeer returns the 1-based line number of a field inside a peer block.
+// findFieldInPeer returns the 1-based line number of a field inside a peer
+// block, or 0 when the peer holds no such line. A peer line that opens no
+// block (`peer A`, a key-only entry, or `bgp peer A`, its container folded
+// onto it) is the whole entry: no field sits beneath it, and the lines after
+// it belong to the next statement, such as `peer B {`, so the scan goes on
+// looking for the peer's block rather than reading them.
 func findFieldInPeer(lines []string, addr, field string) int {
 	var tb textbuf.Buffer
 	needle := tb.Str("peer ").Str(addr).String()
@@ -868,6 +873,11 @@ func findFieldInPeer(lines []string, addr, field string) int {
 		if !inPeer && strings.Contains(trimmed, needle) {
 			inPeer = true
 			depth = strings.Count(trimmed, "{") - strings.Count(trimmed, "}")
+			if depth <= 0 {
+				// The needle is a substring, so this line may be another
+				// peer's (`peer AB`): keep looking for the peer's block.
+				inPeer = false
+			}
 			continue
 		}
 		if inPeer {
@@ -885,6 +895,10 @@ func findFieldInPeer(lines []string, addr, field string) int {
 
 // findFieldLine returns the 1-based line number of a field inside a named block.
 // Only matches direct children (depth 1), not fields nested inside sub-containers.
+// A block line that opens no block is the printer's folded form, which holds
+// its one statement on that line (`bgp router-id 192.0.2.1`, `bgp peer A`):
+// that line answers when its statement is the field, and the lines after it
+// belong to the next statement, never to the block.
 func findFieldLine(lines []string, block, field string) int {
 	inBlock := false
 	depth := 0
@@ -893,6 +907,9 @@ func findFieldLine(lines []string, block, field string) int {
 		if !inBlock && strings.HasPrefix(trimmed, block+" ") {
 			inBlock = true
 			depth = strings.Count(trimmed, "{") - strings.Count(trimmed, "}")
+			if depth <= 0 {
+				return foldedFieldLine(trimmed, block, field, i+1)
+			}
 			continue
 		}
 		if inBlock {
@@ -905,6 +922,20 @@ func findFieldLine(lines []string, block, field string) int {
 				return i + 1
 			}
 		}
+	}
+	return 0
+}
+
+// foldedFieldLine answers line, the 1-based number of the folded block line
+// trimmed, when the one statement it carries after the block's name is field,
+// and 0 otherwise.
+func foldedFieldLine(trimmed, block, field string, line int) int {
+	statement := strings.TrimPrefix(trimmed, block+" ")
+	if strings.HasPrefix(statement, field+" ") {
+		return line
+	}
+	if strings.HasPrefix(statement, field+";") {
+		return line
 	}
 	return 0
 }

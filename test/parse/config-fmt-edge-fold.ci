@@ -1,0 +1,69 @@
+# Test: ze config fmt drops the braces at the edge of the tree
+# VALIDATES: through the real `ze config fmt` entry point and the static route
+# YANG, a route whose next holds one hop with no options prints `next hop
+# 192.0.2.1` inside the route's block; a route with a distance keeps its block
+# around that folded line; two hops keep next's block and print as bare `hop`
+# lines; a hop with a weight keeps its own block and next's; a deactivated next
+# folds with its `inactive:` marker (docs/architecture/config/syntax.md,
+# "Container (block)" and "Design decisions").
+# PREVENTS: `hop 192.0.2.1 { }` empty blocks, or a fold that reaches past one
+# level, in the text an operator formats. The unit tests in
+# internal/component/config/serialize_edge_fold_test.go judge the printer on a
+# synthetic schema; only this run proves the shipped command, the joined YANG
+# of the static plugin and the file reader print the same form.
+tmpfs=test.conf:terminator=EOF_CONF
+static {
+	table default {
+		route 10.0.0.0/8 {
+			next {
+				hop 192.0.2.1 {
+				}
+			}
+		}
+		route 10.1.0.0/16 {
+			distance 250
+			next {
+				hop 192.0.2.1 {
+				}
+			}
+		}
+		route 10.2.0.0/16 {
+			next {
+				hop 192.0.2.1 {
+				}
+				hop 192.0.2.2 {
+				}
+			}
+		}
+		route 10.3.0.0/16 {
+			next {
+				hop 192.0.2.1 {
+					weight 3
+				}
+			}
+		}
+		route 10.4.0.0/16 {
+			inactive: next {
+				hop 192.0.2.1 {
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze config fmt test.conf
+expect=exit:code=0
+# A lone key-only hop folds into next; the route keeps its block, because it
+# holds a container (the fold stops at one level).
+expect=stdout:pattern=\n\t\troute 10\.0\.0\.0/8 \{\n\t\t\tnext hop 192\.0\.2\.1\n\t\t\}\n
+# A distance beside next keeps the route's block around the folded line.
+expect=stdout:pattern=\n\t\troute 10\.1\.0\.0/16 \{\n\t\t\tdistance 250\n\t\t\tnext hop 192\.0\.2\.1\n\t\t\}\n
+# Two hops: next keeps its block, each hop is its bare key line.
+expect=stdout:pattern=\n\t\troute 10\.2\.0\.0/16 \{\n\t\t\tnext \{\n\t\t\t\thop 192\.0\.2\.1\n\t\t\t\thop 192\.0\.2\.2\n\t\t\t\}\n\t\t\}\n
+# A hop with a weight keeps its own block, and next keeps its block.
+expect=stdout:pattern=\n\t\troute 10\.3\.0\.0/16 \{\n\t\t\tnext \{\n\t\t\t\thop 192\.0\.2\.1 \{\n\t\t\t\t\tweight 3\n\t\t\t\t\}\n\t\t\t\}\n\t\t\}\n
+# A deactivated next folds with its marker.
+expect=stdout:pattern=\n\t\troute 10\.4\.0\.0/16 \{\n\t\t\tinactive: next hop 192\.0\.2\.1\n\t\t\}\n
+# No empty block survives anywhere in the output.
+reject=stdout:pattern=\{\n\s*\}

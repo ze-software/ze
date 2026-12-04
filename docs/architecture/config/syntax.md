@@ -208,11 +208,49 @@ keyword {
 }
 ```
 
-A container with one leaf may print inline when that leaf has a one-line
-representation. Repeated Flex values keep the container's block, because each
-value needs its own statement. Value-or-array leaves retain all their members.
-Comments or deactivation markers inside the container also keep the block.
-<!-- source: internal/component/config/serialize.go -- CanInlineContainer, writeInlineLeaf -->
+The printer drops the braces at the edge of the tree, where a block holds one
+statement with nothing beneath it. A non-presence container with one leaf
+prints inline when that leaf has a one-line representation (`remote ip
+192.0.2.1`). One whose only content is one entry of one list, an entry with a
+key and nothing beneath it, prints on that entry's line:
+
+```
+next hop 192.0.2.1
+```
+
+rather than `next { hop 192.0.2.1 }`. The fold stops at one level: a
+container holding a container keeps its braces, and so does a container
+holding two statements, or an entry with a value, such as a hop with a
+`weight`. The parser reads the inline line through automatic brace insertion,
+so it reads back to the same tree as the block. `ze config fmt`, the editor's
+`show` with or without columns, and its change view print these inline lines;
+the blame view (`show | blame`) writes every container as a block. The one
+statement is counted by what the block would print: a `ze:ephemeral` child,
+such as a write-only `plaintext-password` beside a `username`, is never
+printed, so it neither blocks the fold nor appears on the line, and the first
+format and the format after one reparse are the same text. A container whose
+only child is ephemeral keeps its (empty) block.
+
+When a folded line differs from the original, the change view marks it
+modified (`~`) and writes below it, one level deeper, every statement the
+original held beneath it that the working tree no longer does, as removed rows
+(`-`). Deleting one of two hops shows `~ next hop 192.0.2.2` followed by
+`- hop 192.0.2.1`; emptying a peer to `peer A` shows `~ peer A` followed by
+the removed `connection` block. A fold changed only in its value or its
+activation is the one modified line, as a leaf is. The same holds for every
+list entry printed on one line (a key-only entry, a grouped row, an inline
+entry). Removed rows map to no working line, so validation highlighting still
+reads the other rows one to one against the working text.
+
+Repeated Flex values keep the container's block, because each value needs its
+own statement. Value-or-array leaves retain all their members. Comments or
+deactivation markers inside the container also keep the block, and so does a
+comment on the folded entry, because the parser would give a comment on the
+inline line to the container. A list the printer groups into one multi-entry
+block (a keyed list of at most two leaves, `interface { ppp0 }`) keeps its
+container's block too, because the group does not print as one line.
+<!-- source: internal/component/config/serialize.go -- CanInlineContainer, canInlineListEntry, printedChildrenLocked, writeInlineContainerChild, writeInlineLeaf, writeInlineListEntryKey -->
+<!-- source: internal/component/cli/diff_tree.go -- diffContainerInline, diffListEntry, diffRemovedBeneath -->
 
 A bare presence container or a leaf declared `type empty` is a flag. Its
 set-format spelling ends at the keyword, for example `set system conntrack
@@ -224,10 +262,14 @@ in set format and `inactive:` in hierarchical format; both preserve the same
 out-of-band activation state beside its value. A presence name can carry both
 a value and a child block. Their stored activation markers stay separate:
 `nop <path>` carries a deactivated value, while `inactive <path>` carries a
-deactivated block before its child assignments. Hierarchical `inactive:` marks
+deactivated block before its child assignments. Both set printers write a
+deactivated block, its `inactive <path>` line and its children, before the
+value line, because an `inactive <path>` line read after the value line
+deactivates the whole name: the value and the block it holds so far, as a
+hand-written `set <path>` followed by `inactive <path>` means. Hierarchical `inactive:` marks
 the statement it prefixes, including when the other form was written first.
 Neither representation drops the other's value, children or authorship.
-<!-- source: internal/component/config/setparser.go -- walkAndSet -->
+<!-- source: internal/component/config/setparser.go -- walkAndSet, walkAndMarkInactive -->
 <!-- source: internal/component/config/setparser_meta.go -- walkAndSetWithMeta -->
 <!-- source: internal/component/config/serialize_set.go -- serializeSetChild, serializeSetMetaChild, serializeSetContainer, serializeSetMetaContainer -->
 <!-- source: internal/component/config/parser.go -- applyInactive -->
@@ -335,6 +377,35 @@ before the last child takes its one value as a member the same way, and a
 value that falls on a container or a list (`peer A "x"` gives `x` to the
 peer's first child, the `connection` container) is refused, because no printer
 could write it back (`refuseInlineSlot`).
+
+An entry with a key and nothing beneath it prints as its key line alone,
+`hop 192.0.2.1`, never as `hop 192.0.2.1 { }`: the line is a one-line entry
+with no values, and `parseListInlineEntry` stores the same empty entry the
+empty block stores. The entry keeps its block when it is the keyless default
+entry or a repeat of it, when it is deactivated (`inactive: hop 192.0.2.1 { }`), or when a
+comment sits inside its braces. A comment above the entry or after it stays on
+its line. The line writes the entry's stored key exactly as the block's opening
+line does, so it reads back to the same key. Every hierarchical printer writes
+this form for a keyed list (`ze config fmt`, the editor's `show` with or
+without columns, the change view and the blame view), with one exception: an
+entry of an inline list (`ze:syntax "inline-list"`) with nothing beneath it
+still prints as an empty block, `name key {` then `}`, because
+`WriteInlineListEntry` writes its one-line form only for an entry that holds a
+value.
+
+"Nothing beneath it" is judged by what the block would print, not by what the
+tree holds. An entry whose only content is a `ze:ephemeral` leaf, such as a user
+whose `plaintext-password` is not yet hashed, prints as its key line, because
+the printer never writes that leaf. The editor's display does show the pending
+password, so it writes `user alice {` with the masked row inside. Its
+validation-hint mapping treats that opened line, and an unfolded
+`authentication {` above it, as the one folded line of the validated text, so a
+hint still lands on the row it names.
+<!-- source: internal/component/config/serialize.go -- keyOnlyListEntry, WriteListEntry, printedChildrenLocked, childPrints, WriteInlineListEntry -->
+<!-- source: internal/component/cli/model_render.go -- Model.validationLineMapping, unfoldedRest -->
+<!-- source: internal/component/config/serialize_annotated.go -- serializeAnnotatedList -->
+<!-- source: internal/component/config/serialize_blame.go -- serializeBlameList -->
+<!-- source: internal/component/cli/diff_tree.go -- diffPrintedListEntry -->
 
 The serializer writes the one-line form back for a list whose schema has exactly
 ONE child and that child is a leaf-list. Every other list keeps the block form,
@@ -736,9 +807,9 @@ keeps the comments of both. The last same-line comment stays on the line, and
 the earlier ones print above the statement.
 
 A container whose inside carries a comment, or whose entries carry one when it
-is `ze:flatten`, prints as a block rather than on one line, because a one-line
-spelling has no line for the comment. The container's own comment above it
-keeps the one-line spelling.
+is `ze:flatten` or when it would fold onto its one entry, prints as a block
+rather than on one line, because a one-line spelling has no line for the
+comment. The container's own comment above it keeps the one-line spelling.
 
 Blank lines are presentation: fmt keeps only the one after a head group.
 A comment never makes `PruneUnchanged` keep an unchanged node. The set and
@@ -1124,20 +1195,23 @@ verifier so an interface cannot reference an undeclared area.
 grouping in `ze-policy-conf`. `filters` is an ordered list of names of filter
 instances defined under the top-level `policy {}` root. `final` is mandatory.
 
-```
+```text
 policy {
     prefix-list ISIS-IN {
-        entry 10.0.0.0/24 { action accept; }
+        entry allowed { prefix 10.0.0.0/24; }
     }
-    match ISIS-IN-PREFIXES {
-        prefix-list ISIS-IN;
+    statement ISIS-IN-PREFIXES {
+        rule allow-listed {
+            when { prefix-list ISIS-IN; }
+            action accept;
+        }
     }
 }
 isis {
     filter {
         import {
             filters [ ISIS-IN-PREFIXES ];
-            final accept;
+            final deny;
         }
     }
 }
@@ -1145,8 +1219,8 @@ isis {
 
 | Keyword | Type | Description |
 |---------|------|-------------|
-| filters | ordered leaf-list of string | Filter instance names, run in order. A filter that rejects stops the chain. A filter that does not reject passes the route on |
-| final | `accept` or `reject` | Decides a route that passed every filter. Required, even with no filters |
+| filters | ordered leaf-list of string | Filter instance names (`statement` or `family-filter`), run in order. A rule's `action accept` or `action deny` ends the chain immediately; `action continue` (or `default continue`) passes the route on |
+| final | `accept` or `deny` | Decides a route that continued past every filter. Required, even with no filters |
 <!-- source: internal/component/policy/yang/ze-policy-conf.yang -- grouping rib-import-filter -->
 <!-- source: internal/component/policy/rib_compile.go -- ribChain.Evaluate -->
 
@@ -1711,28 +1785,28 @@ redistributing.
 Route filtering via named filter instances. Appears in `peer-fields` grouping
 (group and peer levels) and the `bgp` container (global level).
 
-```
+```text
 filter {
     import { filters [ rpki:validate community:scrub ]; final accept; }
-    export { filters [ aspath:prepend ]; final reject; }
+    export { filters [ PREPEND-OUT ]; final deny; }
 }
 ```
 
 | Keyword | Type | Description |
 |---------|------|-------------|
 | `import`, `export` | presence container | Configure one direction's policy |
-| `filters` | ordered leaf-list of string | Named filter instances or `<plugin>:<filter>` references; may be empty |
-| `final` | mandatory enumeration | `accept` or `reject`, with no default |
+| `filters` | ordered leaf-list of string | Named filter instances (`statement`, `loop-detection`, `family-filter`, `remove-private-as`), built-in `next-hop:*` steps, or `<plugin>:<filter>` references; may be empty |
+| `final` | mandatory enumeration | `accept` or `deny`, with no default |
 
 Chains are cumulative across config levels (bgp > group > peer). A member is
-the plain instance name of a filter. A BGP chain reaches a `prefix-list`,
-`as-path-list`, `as-path-length`, `community-match` or `reject-asn` list
-through a `match` instance whose condition names it
-(`match NO-TRANSIT-IN { reject-asn NO-TRANSIT; }`, then the member
-`NO-TRANSIT-IN`); a BGP chain naming the list itself is refused at commit. A
-type that serves a filter role of its own can also be written in the
-filter-type form `modify:NAME` or the plugin form `bgp-filter-modify:NAME`,
-and both resolve to the same dispatch target as the plain name.
+the plain instance name of a filter. A BGP chain reaches pure-data match sets
+(`prefix-list`, `as-path-list`, `community-match`), `as-path-length`, and
+`reject-asn` lists through a `policy { statement }` rule's `when` block
+(`statement NO-TRANSIT-IN { rule allow-clean { when { reject-asn NO-TRANSIT; } action continue; } default deny; }`,
+then the member `NO-TRANSIT-IN`); a BGP chain naming a pure-data list directly
+is refused at commit. A filter type that serves a chain member role of its own
+can also be written in the filter-type form `statement:NAME` or a plugin-qualified
+`<plugin>:<filter>` form.
 
 The most-specific present direction supplies the final disposition; an absent
 child inherits it. Each original bgp, group and peer layer is validated before
@@ -1798,7 +1872,7 @@ filter {
    8212 default-deny on eBGP stays intact. To keep received next hops on eBGP,
    write `next-hop:unchanged` explicitly; `inactive:next-hop:auto` is refused at
    config load. Egress-only modes (`next-hop:self`, `next-hop:unchanged`,
-   `next-hop:auto`, and `policy { modify }` setting `self`/`unchanged`/`auto`)
+   `next-hop:auto`, and `policy { statement }` setting `self`/`unchanged`/`auto`)
    are refused on import chains at config load.
 
 Every auto-inserted member — built-in `loop-detection` on import, trailing
@@ -1814,7 +1888,8 @@ from the peer's `role` block, not by a filter named in a chain.
 Automatic loop and trailing `next-hop:auto` references do not invent an operator
 policy or change an explicit final. Config and runtime carry a single validated
 policy value so references and disposition belong to the same generation.
-<!-- source: internal/component/bgp/config/peers.go -- prependDefaultFilters, appendDefaultExportFilters, validateBuiltinNextHopRef, checkImportModifyNextHop -->
+<!-- source: internal/component/bgp/config/peers.go -- prependDefaultFilters, appendDefaultExportFilters, validateBuiltinNextHopRef -->
+<!-- source: internal/component/bgp/config/statement_checks.go -- checkImportStatementNextHop -->
 <!-- source: internal/component/bgp/filterapi/policy.go -- Policy, ImpliedFilter, Policy.Append, Policy.Implied, NewPolicy, InternalPolicy -->
 
 ### The upstream check a role inserts
@@ -2337,6 +2412,14 @@ Ze defines custom extensions in `ze-extensions.yang` that control config parsing
 | `ze:os` | goos | any node | Restricts node to a specific OS (any GOOS value); excluded from schema on other platforms, where the parser refuses its name as a node of that OS, not as an unknown field |
 
 <!-- source: internal/component/config/yang/coreyang/ze-extensions.yang -- all ze: extensions -->
+
+---
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| The hierarchical printer drops the braces at the edge of the tree, where a block holds one statement with nothing beneath it: a list entry with a key and nothing inside it prints as `hop 192.0.2.1`, and a non-presence container whose only statement is such an entry prints on its line, `next hop 192.0.2.1`. In Thomas's words (voice-transcribed): "we should always remove the {} if there is only one choice .. so next { hop -> next hop", then "at the edge". | An empty `{ }` block printed for a key-only list entry, or braces printed around a container's lone key-only entry. A fold of more than one level, or of a block that holds two statements or anything beneath its statement. A printed form that parses back to another tree | docs/architecture/config/syntax.md | 2026-12-04 |
 
 ---
 

@@ -14,18 +14,29 @@ import (
 )
 
 // maxInlineDepth controls the maximum container inlining depth in serialized output.
-// When set to 1, a container with exactly one leaf child is serialized inline
-// (e.g., "local ip 1.2.3.4" instead of "local {\n\tip 1.2.3.4\n}").
-// Only leaf children the inline writer supports trigger inlining; container,
-// list and repeated Flex children keep their block form.
+// When set to 1, a container whose one statement sits at the edge of the tree
+// is serialized inline: one leaf child ("local ip 1.2.3.4" instead of
+// "local {\n\tip 1.2.3.4\n}"), or one key-only list entry ("next hop
+// 192.0.2.1" instead of "next {\n\thop 192.0.2.1\n}"). A container child, a
+// list entry with anything beneath it and repeated Flex children keep the
+// block form, so a container holding a container never folds.
 const maxInlineDepth = 1
 
 // CanInlineContainer reports whether a container's only child can be written
 // inline without losing values, deactivation markers or inner comments.
 // The schema distinguishes a leaf-list's array from repeated Flex statements:
 // both use multiValues, but only the former has a one-line representation.
+// The answer also promises that SerializeSubtree prints the container's body
+// as one line, which the editor's change view relies on to write the inline
+// line itself (diffContainerInline, emitContainerMarked).
 func CanInlineContainer(tree *Tree, node *ContainerNode) bool {
 	if maxInlineDepth < 1 {
+		return false
+	}
+	// A presence container's block always prints as a block
+	// (serializePresenceContainer): its brace-less spellings are its flag and
+	// value forms, so the views that ask here must not fold it either.
+	if node.Presence {
 		return false
 	}
 	tree.mu.RLock()
@@ -44,37 +55,167 @@ func CanInlineContainer(tree *Tree, node *ContainerNode) bool {
 	if tree.hasInnerCommentsLocked() {
 		return false
 	}
-	if len(tree.containers) > 0 {
+	// The one statement is judged by what the block would print, as
+	// keyOnlyListEntry judges an entry: a ze:ephemeral child holds data the
+	// printer never writes, so it is no statement. Counting it would print a
+	// block first and the inline line after one reparse, and a container
+	// holding only such a child would print its value on the inline line.
+	name, count := printedChildrenLocked(tree, node)
+	if count != 1 {
 		return false
 	}
-	if len(tree.lists) > 0 {
-		return false
-	}
-	if len(tree.values)+len(tree.multiValues) != 1 {
-		return false
-	}
-	for name, values := range tree.multiValues {
-		_, inline := node.Get(name).(*ValueOrArrayNode)
-		return inline && len(values) > 0
-	}
-	for name := range tree.values {
-		// A known schema child must have a matching writeInlineLeaf arm. A
-		// name the schema does not declare (ze:allow-unknown-fields, such as
-		// a subsystem level under `environment { log }`) keeps its block:
-		// parseContainer reads a brace-less child only when the container
-		// declares it, so the inline form of an undeclared name would not
-		// parse.
-		switch node.Get(name).(type) {
-		case *LeafNode, *MultiLeafNode, *BracketLeafListNode:
-			return true
-		}
+	// A known schema child must have a matching writeInlineLeaf arm. A name
+	// the schema does not declare (ze:allow-unknown-fields, such as a
+	// subsystem level under `environment { log }`) keeps its block:
+	// parseContainer reads a brace-less child only when the container
+	// declares it, so the inline form of an undeclared name would not parse.
+	// A container child keeps the block too: the fold stops at one level.
+	switch child := node.Get(name).(type) {
+	case *LeafNode, *MultiLeafNode, *BracketLeafListNode:
+		_, held := tree.values[name]
+		return held
+	case *ValueOrArrayNode:
+		return len(tree.multiValues[name]) > 0
+	case *ListNode:
+		return canInlineListEntry(tree.lists[name], child)
 	}
 	return false
 }
 
-// serializeContainerInline writes a container with a single leaf child inline:
-// "containerName childName value\n" without braces, with the container's own
-// comments above the line and after it.
+// canInlineListEntry reports whether entries, the only statement of a
+// container, is one key-only entry, which the container writes on its own
+// line as "next hop 192.0.2.1". parseContainer reads that line back through
+// automatic brace insertion: the list name is a child the container declares,
+// so parseList reads the key and parseListInlineEntry stores the same empty
+// entry that `hop 192.0.2.1 { }` stores.
+//
+// The entry's own comments refuse the fold too: the parser gives a comment on
+// the folded line to the container, the statement it reads, so a comment of
+// the entry would move to the container. A list the printer groups into one
+// multi-entry block ("interface {\n\tppp0\n}") does not print as one line,
+// which the promise of CanInlineContainer needs. A ze:ephemeral list never
+// reaches here: printedChildrenLocked does not count it. Caller holds the
+// read lock of the tree that holds entries.
+func canInlineListEntry(entries map[string]*Tree, list *ListNode) bool {
+	if len(entries) != 1 {
+		return false
+	}
+	if ListUsesMultiBlock(entries, list) {
+		return false
+	}
+	for key, entry := range entries {
+		if !keyOnlyListEntry(entry, key, list) {
+			return false
+		}
+		return !entry.hasStatementComments()
+	}
+	return false
+}
+
+// keyOnlyListEntry reports whether a list entry sits at the edge of the
+// printed tree: a key with nothing beneath it. Such an entry prints as its
+// statement alone, "hop 192.0.2.1", with no braces (syntax.md, "Design
+// decisions"). parseList reads that line through parseListInlineEntry, which
+// stores an empty entry under the key through addParsedListEntry, as
+// parseListFieldBlock does for `hop 192.0.2.1 { }`.
+//
+// Each refusal names something the bare line cannot carry: the implicit
+// KeyDefault entry has no key to write, and neither has a repeat of it in a
+// keyless list that allows repeats (stored as KeyDefault#N by
+// Tree.AddListEntry), a deactivated entry keeps the block
+// its `inactive:` line has always opened, and a statement or a comment inside
+// the entry has no line of its own. The entry's comments above it and after
+// it do: the line is the entry's statement, and the parser gives them back to
+// it. The line writes the stored key as the block's opening line writes it
+// (writeListKey), so it reads back to the key the block reads back to, a #N
+// duplicate suffix included.
+//
+// "Nothing beneath it" means nothing the block would print, not an empty
+// tree: an entry holding only a ze:ephemeral leaf (a write-only
+// plaintext-password) prints an empty block, which reads back as an empty
+// entry. Judging the tree instead would print `user alice { }` first and
+// `user alice` after one reparse, so the editor's validated text and its
+// reparse would disagree in line count.
+func keyOnlyListEntry(entry *Tree, key string, node *ListNode) bool {
+	if StripListKeySuffix(key) == KeyDefault {
+		return false
+	}
+	entry.mu.RLock()
+	defer entry.mu.RUnlock()
+	if entry.inactive {
+		return false
+	}
+	if entry.hasInnerCommentsLocked() {
+		return false
+	}
+	_, count := printedChildrenLocked(entry, node)
+	return count == 0
+}
+
+// printedChildrenLocked counts the statements serializeTree writes for tree
+// under node, one per child name, and names the last one it counted. A name
+// counts when serializeNode does not skip it (a ze:ephemeral leaf, container
+// or list is skipped) or when serializeExtraValues writes it, a value outside
+// the schema. It mirrors the guards of serializeNode's arms; a node kind it
+// does not name counts as printed, which keeps the block, the form that is
+// always valid. A name held twice (a value and a block) counts twice, which
+// keeps the block too. Caller holds tree.mu.RLock.
+func printedChildrenLocked(tree *Tree, node ChildProvider) (name string, count int) {
+	for child := range tree.values {
+		if childPrints(node.Get(child), true) {
+			name, count = child, count+1
+		}
+	}
+	for child, values := range tree.multiValues {
+		if len(values) > 0 && childPrints(node.Get(child), false) {
+			name, count = child, count+1
+		}
+	}
+	for child := range tree.containers {
+		if childPrints(node.Get(child), false) {
+			name, count = child, count+1
+		}
+	}
+	for child, entries := range tree.lists {
+		if len(entries) > 0 && childPrints(node.Get(child), false) {
+			name, count = child, count+1
+		}
+	}
+	return name, count
+}
+
+// childPrints reports whether serializeNode writes a statement for data an
+// entry holds under a child whose schema node is child. A value with no schema
+// node prints through serializeExtraValues (extraValue true); any other data
+// with no schema node is never printed.
+func childPrints(child Node, extraValue bool) bool {
+	switch n := child.(type) {
+	case nil:
+		return extraValue
+	case *LeafNode:
+		return !n.Ephemeral
+	case *ContainerNode:
+		return !n.Ephemeral
+	case *ListNode:
+		return !n.Ephemeral
+	}
+	return true
+}
+
+// writeListKey writes " key" after a list entry's name, in the spelling the
+// entry's opening line uses, and nothing for the implicit KeyDefault entry.
+func writeListKey(b *textbuf.Buffer, node *ListNode, key string) {
+	if key == KeyDefault {
+		return
+	}
+	b.Str(" ")
+	b.Str(QuoteIfNeeded(ListKeyOpeningValue(node, key)))
+}
+
+// serializeContainerInline writes a container CanInlineContainer accepted on
+// one line, without braces: "containerName childName value\n" for its one
+// leaf, "containerName listName key\n" for its one key-only list entry, with
+// the container's own comments above the line and after it.
 func serializeContainerInline(b *textbuf.Buffer, child *Tree, name string, node *ContainerNode, indent int) {
 	child.mu.RLock()
 	defer child.mu.RUnlock()
@@ -92,17 +233,42 @@ func serializeContainerInline(b *textbuf.Buffer, child *Tree, name string, node 
 	b.Str("\n")
 }
 
-// writeInlineContainerChild writes the one leaf of an inline container, " name
-// value". Caller holds child.mu.RLock. The leaf is always one the schema
-// declares: CanInlineContainer refuses a container whose one value is not.
+// writeInlineContainerChild writes the one statement of an inline container:
+// " name value" for a leaf, " name key" for a key-only list entry. Caller
+// holds child.mu.RLock. The child is always one the schema declares:
+// CanInlineContainer refuses a container whose one statement is not.
 func writeInlineContainerChild(b *textbuf.Buffer, child *Tree, node *ContainerNode) {
-	// Find the single child in schema order and write it inline.
+	// Find the single printed child in schema order and write it inline. A
+	// ze:ephemeral child may hold data beside it, and it is never written: it
+	// is not the statement CanInlineContainer counted (printedChildrenLocked).
 	for _, childName := range node.Children() {
 		childNode := node.Get(childName)
+		if !childPrints(childNode, false) {
+			continue
+		}
+		if list, ok := childNode.(*ListNode); ok {
+			if writeInlineListEntryKey(b, child, childName, list) {
+				return
+			}
+			continue
+		}
 		if writeInlineLeaf(b, child, childName, childNode) {
 			return
 		}
 	}
+}
+
+// writeInlineListEntryKey writes " name key" for the one entry list name holds
+// in tree, and reports whether it held one. Caller holds tree.mu.RLock and
+// selected the form with CanInlineContainer.
+func writeInlineListEntryKey(b *textbuf.Buffer, tree *Tree, name string, node *ListNode) bool {
+	for key := range tree.lists[name] {
+		b.Str(" ")
+		b.Str(name)
+		writeListKey(b, node, key)
+		return true
+	}
+	return false
 }
 
 // writeInlineLeaf writes a leaf value inline (without prefix or newline).
@@ -221,6 +387,23 @@ func SerializeSubtree(tree *Tree, node Node) string {
 	var b textbuf.Buffer
 	serializeWithChildren(&b, tree, cp, 0)
 	return b.String()
+}
+
+// SerializeLeaf serializes the one leaf name of parent, the statement a show of
+// a path that ends on that leaf prints. node is the leaf's schema node; ok is
+// false when it is not a leaf, a leaf-list or a multi-value leaf, because
+// SerializeSubtree renders every other node. An unset leaf answers "" with ok
+// true: the path is known and holds no value. Like SerializeSubtree it writes
+// the value the tree holds, so a display caller masks the tree first.
+func SerializeLeaf(parent *Tree, name string, node Node) (content string, ok bool) {
+	if !isLeafLike(node) {
+		return "", false
+	}
+	var b textbuf.Buffer
+	parent.mu.RLock()
+	defer parent.mu.RUnlock()
+	serializeNode(&b, parent, name, node, 0)
+	return b.String(), true
 }
 
 // serializeExtraValues writes tree values that are not in the schema's children list.
@@ -585,7 +768,8 @@ func serializeListBlocks(b *textbuf.Buffer, entries map[string]*Tree, order []st
 }
 
 // WriteListEntry writes one keyed list statement in its canonical file form.
-// It reports whether the statement uses a block rather than the leaf-list form.
+// It reports whether the statement uses a block rather than one line: the
+// leaf-list form, or the key alone for an entry with nothing beneath it.
 // The caller MUST pass a prefix consisting only of indentation tabs.
 func WriteListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *ListNode, prefix, keyword string) bool {
 	comments := entry.commentsOfBlock()
@@ -598,17 +782,22 @@ func WriteListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *List
 			line.Str(" ")
 		}
 		line.Str(name)
-		// Skip outputting KeyDefault - it's the implicit default.
-		if key != KeyDefault {
-			line.Str(" ")
-			line.Str(QuoteIfNeeded(ListKeyOpeningValue(node, key)))
-		}
+		// KeyDefault is the implicit key, so writeListKey writes nothing for it.
+		writeListKey(line, node, key)
 	}
 	if members, ok := inlineLeafListEntry(entry, node, key); ok {
 		writeCommentsAbove(b, prefix, comments.Statement)
 		b.Str(prefix)
 		open(b)
 		writeInlineLeafListMembers(b, members)
+		writeCommentAfter(b, comments.Statement.Trailing)
+		b.Str("\n")
+		return false
+	}
+	if keyOnlyListEntry(entry, key, node) {
+		writeCommentsAbove(b, prefix, comments.Statement)
+		b.Str(prefix)
+		open(b)
 		writeCommentAfter(b, comments.Statement.Trailing)
 		b.Str("\n")
 		return false
