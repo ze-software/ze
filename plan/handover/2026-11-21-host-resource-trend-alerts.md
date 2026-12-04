@@ -8,7 +8,7 @@ commits this handover names are those on `main`. Nothing is pushed; a push
 needs his order.
 
 Thomas's order: build a first simple version of
-`plan/release/validation/spec-host-resource-trend-alerts.md`, one rule
+`plan/post-release/features/spec-host-resource-trend-alerts.md`, one rule
 (kernel-memory) end to end, keep the rest of the spec owed, record his
 decisions D-1 (keep it in release/validation), D-3 (every trend finding is a
 warning), D-4 (no off switch), move the spec to ready and claim it, implement,

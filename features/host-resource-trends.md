@@ -13,7 +13,7 @@
 | Real-path tests | test/plugin/host-trend-runs-without-telemetry.ci, test/plugin/host-trend-show.ci, test/plugin/host-trend-doctor.ci |
 | Docs | docs/guide/command-reference.md, docs/architecture/host/observability.md |
 | Doc review | 2026-11-29: The command reference and host observability guide match `Monitor.fold` and the kernel-memory rule on hourly observations, a 168-bucket history and six consecutive rises. |
-| Defect review | 2026-11-21: no plan/journal/ row names the host trend monitor or the kernel-memory rule; the owed work is in plan/release/validation/spec-host-resource-trend-alerts.md |
+| Defect review | 2026-11-21: no plan/journal/ row names the host trend monitor or the kernel-memory rule; the owed work is in plan/post-release/features/spec-host-resource-trend-alerts.md |
 
 ## Description
 
