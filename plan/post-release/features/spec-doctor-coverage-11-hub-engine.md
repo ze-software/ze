@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | ready |
 | Scope | cli |
-| Priority | P2 |
+| Priority | P3 |
 | Subsystem | daemon |
-| Release reason | `ai/META-DECISIONS.md`, "Goal and scope": `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it; O-3 of `spec-doctor-coverage-1-audit-and-gate` makes every area child release work |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the `recent-events` check and the gate, landed in ce58dddf53 and fc96556110); `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a (the cross-cutting codes `doctor-internal-defect` and `doctor-audit-record-failed`, the event-code registration and the rule that a report-bus raise carries its own fix): this spec uses it, builds none of its own, and it comes before this spec's P2 and P3. Its P0b (the report route for a forked plugin) is not needed: every producer here runs in the daemon process (or, for `cmd/ze` start and push, writes a zefs key) and raises through `internal/core/report` directly; child 12 no longer depends on this spec: it registered `doctor-config-reload-refused` itself (3ce015b3ff), and this spec builds on that code (AC-13, AC-34). `plan/post-release/features/spec-doctor-coverage-7-bgp-plugins.md` AC-76 does not: its sites carry `config-plugin-verify`, which the `config-semantics` check (`internal/component/config/doctor.go`) already declares; `plan/post-release/features/spec-doctor-coverage-4-api-surfaces.md`, which registers `doctor-mgmt-listener-not-serving` and `doctor-mgmt-user-list-unreadable`, and whose AC-10 check `gnmi-tls-material` declares `doctor-gnmi-tls-material` (landed in 537b3a87f9); `plan/post-release/features/spec-doctor-coverage-9-config-yang.md`, which registers `doctor-config-confirm-pending` and `doctor-config-confirm-revert-failed`, and whose AC-4 check `config-passwords` owns `doctor-config-password-plaintext` (AC-20 here only codes the hub's log line); `plan/post-release/features/spec-doctor-coverage-8-commands-cli.md`, which registers `doctor-cli-editor-unavailable` |
 | Phase | - |
@@ -402,7 +402,7 @@ Every finding is a `Diagnostic` with code, severity, a message that names the se
 | 13 | Route metadata keys added/changed? | No | - |
 | 14 | Prometheus counters added/changed? | No | - |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | - |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | derived at implementation by `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-11-hub-engine.md` |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | derived at implementation by `./le spec citation anchors spec plan/post-release/features/spec-doctor-coverage-11-hub-engine.md` |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | any page stating that a REST bind failure stops ze is converted with AC-6 |
 
 ## Implementation Steps
