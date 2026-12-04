@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | ready |
 | Scope | plugin |
-| Priority | P1 |
+| Priority | P3 |
 | Subsystem | daemon |
-| Release reason | A production NOS must leave an investigable record of every fault it suffers. Today a process killed by SIGKILL or the OOM killer is filed as a clean exit and leaves nothing, and a hang leaves nothing, so field failures cannot be diagnosed. |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
@@ -224,7 +224,7 @@ A design starts from the mechanisms Ze already has, and each row says how this u
 
 ## Design documents
 
-Derived from `./le spec design documents spec plan/release/fixes/spec-fault-investigation-0-umbrella.md` (41 design pages and 47 decision rows). Every departure below reflects owner decisions recorded on 2026-10-24 and 2026-10-25 (`## Key Design Decisions`); each child spec updates the affected design pages in the same commit as its code.
+Derived from `./le spec design documents spec plan/post-release/features/spec-fault-investigation-0-umbrella.md` (41 design pages and 47 decision rows). Every departure below reflects owner decisions recorded on 2026-10-24 and 2026-10-25 (`## Key Design Decisions`); each child spec updates the affected design pages in the same commit as its code.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|

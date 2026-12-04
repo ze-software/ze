@@ -20,12 +20,12 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
-	"github.com/ze-software/ze/internal/le/doc/consistency"
+	docconsistency "github.com/ze-software/ze/internal/le/doc/consistency"
 	"github.com/ze-software/ze/internal/le/doc/readrecord"
 )
 
 // The three retired data-plane selector values and their single successor,
-// declared once in the sweep (AC-20 of spec-dataplane-compatibility-guard).
+// declared once, in the sweep (AC-20 of spec-dataplane-compatibility-guard).
 const (
 	selectorValNetlink         = "netlink"
 	selectorValNFT             = "nft"
@@ -216,7 +216,7 @@ var selectorDecisionCopies = struct {
 		"plan/release/fixes/spec-daemon-runtime-one-off-defects-3-plugin-infra.md":                  true,
 		"plan/release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md":                   true,
 		"plan/release/fixes/spec-explicit-plugin-and-attach-config.md":                              true,
-		"plan/release/fixes/spec-fault-investigation-0-umbrella.md":                                 true,
+		"plan/post-release/features/spec-fault-investigation-0-umbrella.md":                         true,
 		"plan/release/fixes/spec-fib-kernel-label-ownership.md":                                     true,
 		"plan/release/fixes/spec-fixit-selector-narrows-through-a-pipe.md":                          true,
 		"plan/release/fixes/spec-lifecycle-invariants.md":                                           true,

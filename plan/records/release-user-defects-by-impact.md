@@ -99,7 +99,7 @@ Excludes non-runtime release work: 3 parent umbrellas (`spec-bgp-one-off-defects
 
 | # | Spec | Priority | Status | User impact |
 | ---: | --- | --- | --- | --- |
-| 63 | [spec-fault-investigation-0-umbrella](../release/fixes/spec-fault-investigation-0-umbrella.md) | P1 | ready | Processes killed by SIGKILL/OOM or hung leave no fault record, making field crashes undiagnosable. |
+| 63 | [spec-fault-investigation-0-umbrella](../post-release/features/spec-fault-investigation-0-umbrella.md) | P1 | ready | Processes killed by SIGKILL/OOM or hung leave no fault record, making field crashes undiagnosable. |
 | 64 | [spec-crash-capture](../release/fixes/spec-crash-capture.md) | P1 | blocked | Accepted kernel crash-dump config still lacks proven boot/harvest and OTA capture. |
 | 65 | [spec-daemon-runtime-one-off-defects-4-hub-runtime](../release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md) | P1 | design | SIGHUP reloads drop/race behind staged commits, `ze.mcp.enabled` overwrites dormant MCP listeners, and hub RPC publishes before ready. |
 | 66 | [spec-plugin-event-bus-across-the-process-boundary](../release/fixes/spec-plugin-event-bus-across-the-process-boundary.md) | P1 | skeleton | Plugins using `ConfigureEventBus` (such as `ddos-detect`) lose their bus and refuse to run when forked. |
