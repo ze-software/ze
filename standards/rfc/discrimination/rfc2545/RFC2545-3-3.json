@@ -24,6 +24,17 @@
   {
     "rid": "RFC2545-3-3",
     "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/reactor_readvertise_selected_test.go::TestRFC2545SelectedRefreshOnFlip",
+    "unit-sha": "d8664ddaf8ccfdd2",
+    "claim-sha": "d1a0dba16eb1dbdc",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/reactor_readvertise.go::Peer.runOrdinaryReadvertisePass",
+    "producer-sha": "3e2fab307e755043",
+    "break": "body of Peer.runOrdinaryReadvertisePass replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2545-3-3",
+    "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc2545_forward_owned_policy_test.go::TestRFC2545ForwardPolicyOwnGlobalJointSubnet",
     "unit-sha": "8b27167ab4db4217",
     "claim-sha": "72cd1515f377a51f",
@@ -75,6 +86,17 @@
     "producer": "internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet",
     "producer-sha": "ba97f961c58ff969",
     "break": "body of sharesNextHopSubnet replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2545-3-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc2545_neighbor_late_discovery_test.go::TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute",
+    "unit-sha": "479960d893b1dc4a",
+    "claim-sha": "307e007e2f15fc70",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/reactor_readvertise.go::Peer.runExplicitReadvertisePass",
+    "producer-sha": "12e450215f99ecd4",
+    "break": "body of Peer.runExplicitReadvertisePass replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC2545-3-3",

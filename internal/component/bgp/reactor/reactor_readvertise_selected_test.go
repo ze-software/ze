@@ -656,6 +656,9 @@ func drainRIBEvents(t *testing.T, srv *pluginserver.Server) {
 //     raises doctor-bgp-next-hop-readvertise, emits zero frames, and never
 //     falls back to OnPeerExportPolicy.
 //
+// RFC requirement: RFC7313-4-2 positive -- on an ordinary destination with Enhanced Route Refresh, every Adj-RIB-Out writer of the refreshed IPv6 unicast family (learned W1/W2, static W4, default-originate W5, direct local W6/W7, ADD-PATH) is re-advertised inside the BoRR/EoRR bracket before EoRR closes it, across received ROUTE-REFRESH, clear bgp rib out, and condition-flip refresh-selected.
+// RFC requirement: RFC2545-3-3 positive -- when the shared IPv6 subnet flips from absent to present and back on an ordinary destination, every candidate-family writer (W1-W7) re-advertises in place with the 32-octet global+link-local pair when on-link and the 16-octet global alone when off-link.
+//
 // VALIDATES: AC-6, AC-8, AC-10 — ordinary condition-flip orchestration, direct
 // row refeed-local rebuild, full-family BoRR/EoRR completeness across all three
 // refresh causes, ADD-PATH coexistence, static unresolved withdrawal ordering,

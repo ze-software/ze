@@ -2,6 +2,17 @@
   {
     "rid": "RFC2545-3-6",
     "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc2545_neighbor_late_discovery_test.go::TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute",
+    "unit-sha": "479960d893b1dc4a",
+    "claim-sha": "c04c81ff7e449f96",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/reactor_readvertise.go::Peer.runExplicitReadvertisePass",
+    "producer-sha": "12e450215f99ecd4",
+    "break": "body of Peer.runExplicitReadvertisePass replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2545-3-6",
+    "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go::TestRFC2545ThirdPartyLinkLocalAnnounce",
     "unit-sha": "a61b9f7bf15b71f8",
     "claim-sha": "c137288f01b55e50",

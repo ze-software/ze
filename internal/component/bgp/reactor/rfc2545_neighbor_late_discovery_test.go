@@ -1,7 +1,7 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- third-party IPv6 next hops.
-// Related: reactor_iface.go -- neighbor watch refresh and the missing re-advertisement.
+// Related: reactor_iface.go -- neighbor watch refresh and watch-triggered re-advertisement.
 // Related: plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md -- AC-4.
-// RFC naming: untagged -- late-neighbor re-advertisement defect probes have failing baselines and earn no conformance credit.
+// RFC: standards/rfc/short/rfc2545.md -- Section 3 third-party link-local next hop on late neighbor discovery.
 package reactor
 
 import (
@@ -287,9 +287,12 @@ func TestRFC2545NeighborKnownAtReceiptReachesSocket(t *testing.T) {
 // from a real peer, waits for real RIB retention, then changes only the watched
 // neighbor table. The event must produce a new advertisement without a new
 // source UPDATE or an explicit test call to RelayStoredRoute.
+//
+// RFC requirement: RFC2545-3-6 positive -- when a third-party global on the common subnet was first sent alone (unknown, unresolved, ambiguous, or unreadable neighbor table) and the neighbor table later names its unique link-local, the neighbor watch re-advertises the retained route in place with the 32-octet global+link-local pair on both forwarding rails.
+// RFC requirement: RFC2545-3-3 positive -- when the common-subnet third-party link-local condition later holds in the neighbor table, the speaker re-advertises the retained route in place with the 32-octet pair without a new source UPDATE or session reset.
+//
 // VALIDATES: spec-rfc2545-readvertise-on-condition-flip AC-4; RFC 2545 Section 3
 // supplies the conditional field, while the owner decision supplies the trigger.
-// This is deliberately untagged: the missing trigger is an expected behavior red.
 func TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute(t *testing.T) {
 	for _, fast := range []bool{false, true} {
 		for _, state := range []string{"unknown", "unresolved", "ambiguous", "unreadable"} {

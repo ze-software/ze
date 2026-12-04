@@ -535,3 +535,31 @@ Use `bgp-rs` for an explicit route-server role or `bgp-rr` for a reflector
 role. Those roles retain their own route population and replay behavior.
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_dispatch.go -- selectedDispatch.run -->
 <!-- source: internal/component/bgp/reactor/peer_selected_state.go -- selectedDestinationForSession -->
+
+### IPv6 Link-Scope Condition Flips
+
+When a kernel interface-address or neighbor-table change flips a peer's RFC 2545,
+RFC 4659, or third-party IPv6 link-local next-hop answer, Ze re-advertises the
+affected IPv6-capable candidate families in place without resetting the BGP
+session. The peer's re-advertisement worker runs the first flip immediately and
+coalesces bursts behind a 1 s per-peer cooldown into at most one trailing pass.
+<!-- source: internal/component/bgp/reactor/reactor_readvertise.go -- readvertiseWorker, waitReadvertiseCooldown, candidateReadvertiseFamilies, runReadvertisePass -->
+
+Toward an explicit-role destination (`bgp-rs` or `bgp-rr`), the worker raises the
+live-forward hold before capturing per-source receive cuts, drains the receive
+store, and replays family-scoped pages from `bgp-adj-rib-in` before releasing
+the hold so a live withdrawal is never overtaken. Toward an ordinary `bgp-rib`
+destination, the worker runs static, default-originate, and direct local refeed
+for each candidate family, waits for the RIB process to apply those sent events,
+and dispatches a settled family refresh (`request bgp rib refresh-selected`).
+When the peer negotiated Enhanced Route Refresh (RFC 7313), that refresh
+brackets the family with BoRR and EoRR markers.
+<!-- source: internal/component/bgp/reactor/reactor_readvertise.go -- runExplicitReadvertisePass, waitReadvertiseReceiveBarrier, runOrdinaryReadvertisePass -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- refreshSelectedCommand, refreshSelected -->
+
+If the receive store is absent or unhealthy, a receive or applied-event barrier
+times out, or a refeed or refresh step fails, Ze raises
+`doctor-bgp-next-hop-readvertise` in `ze show doctor`. Some routes advertised to
+that peer can still carry the previous link-local next hop until the next clean
+re-advertisement pass succeeds or the session resets, which clears the warning.
+<!-- source: internal/component/bgp/reactor/readvertise_diagnostic.go -- CodeDoctorBGPNextHopReadvertise, registerReadvertiseDiagnostic, raiseReadvertiseWarning, clearReadvertiseWarning -->
