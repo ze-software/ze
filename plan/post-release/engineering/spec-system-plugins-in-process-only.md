@@ -6,7 +6,7 @@
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | daemon |
-| Release reason | Thomas ruled on 2026-11-30 (voice-transcribed: "make this a post release fix") that choice C-1 of `plan/release/validation/spec-doctor-coverage-14-system-plugins.md`, the 18 system plugins that work only in the daemon's process, leaves the first release; its acceptance criterion (AC-1 there), its two `departs` rows, its "Documents departed from" entries and the choice moved here whole |
+| Release reason | Thomas ruled on 2026-11-30 (voice-transcribed: "make this a post release fix") that choice C-1 of `plan/post-release/features/spec-doctor-coverage-14-system-plugins.md`, the 18 system plugins that work only in the daemon's process, leaves the first release; its acceptance criterion (AC-1 there), its two `departs` rows, its "Documents departed from" entries and the choice moved here whole |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
@@ -64,7 +64,7 @@ require.
   → Constraint: every feature works over both transports; a forked plugin never gets `DirectBridge`
 - [ ] `docs/architecture/plugin/plugin-system.md` - "The process boundary", "Communication patterns"
   → Constraint: the EventBus, DirectBridge and the text command dispatcher are the boundaries that survive a process split
-- [ ] `plan/release/validation/spec-doctor-coverage-14-system-plugins.md` - the doctor checks of these plugins
+- [ ] `plan/post-release/features/spec-doctor-coverage-14-system-plugins.md` - the doctor checks of these plugins
   → Constraint: every runtime check of these plugins is a Stage 1 `runtime` declaration answered by `OnDoctorCheck` (its AC-2), so either option leaves spec 14's checks as they are
 
 ## Current Behavior

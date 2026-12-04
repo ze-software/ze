@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | ready |
 | Scope | plugin |
-| Priority | P2 |
+| Priority | P3 |
 | Subsystem | daemon |
-| Release reason | `ai/META-DECISIONS.md` (Goal and scope): `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it; O-3 of `spec-doctor-coverage-1-audit-and-gate` makes every area child release work |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the doctor-coverage gate, the `recent-events` check: landed in commits ce58dddf53 and fc96556110); `spec-doctor-coverage-12-plugin-infra` (closed: its spec removed in commit 2aad3e85eb, its work landed in e5251fb9bf and before) for the cross-cutting codes (`doctor-internal-defect`, `doctor-plugin-stopped`, `doctor-plugin-crashed`, `doctor-plugin-config-unapplied`, `doctor-plugin-external-unsupported`, `doctor-plugin-stop-cleanup-late`), the transient-code registration and a raise carrying its fix, and the route for a forked plugin to raise on the daemon's report bus (`internal/component/plugin/issuequeue`, a queue over `sdk.Plugin`): all exist today; the dependency on `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md` moved there with AC-85 (its section "Moved from the release specs"), by the ruling in `ai/META-DECISIONS.md`, "Goal and scope"; no child 14 site is an `init()` registration failure, so this spec needs no `doctor-plugin-setup-failed`; `plan/post-release/features/spec-doctor-coverage-10-forwarding.md` for `doctor-firewall-drift` and `doctor-firewall-apply-behind`; `plan/post-release/features/spec-doctor-coverage-5-appliance.md` for the `doctor-dns-source-*` check and the `ConsumerSelection` fields of its AC-19 (AC-31, AC-32) |
 | Phase | - |
@@ -145,7 +145,7 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
 
 ## Design documents
 
-`./le spec design documents spec plan/release/validation/spec-doctor-coverage-14-system-plugins.md` derives six pages and no decision row: AC-83 no longer registers a zefs key, so `pkg/zefs/keys.go` and the pages anchored to it left the derivation. Every row below is a section the design relies on.
+`./le spec design documents spec plan/post-release/features/spec-doctor-coverage-14-system-plugins.md` derives six pages and no decision row: AC-83 no longer registers a zefs key, so `pkg/zefs/keys.go` and the pages anchored to it left the derivation. Every row below is a section the design relies on.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
@@ -486,7 +486,7 @@ AC-85 moved to `plan/post-release/features/spec-doctor-reports-failed-plugin-sta
 | 13 | Route metadata keys added/changed? | No | none |
 | 14 | Prometheus counters added/changed? | No | none |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | none |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | DERIVED at implementation: `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-14-system-plugins.md`. `docs/features/ai-first.md` is declared by a cited file: unaffected in meaning, it describes the code table and the `fix` field in general, which this spec uses unchanged; its dnsresolver code list is re-checked against `doctorChecks` when P4 lands. No zefs key is added (AC-83 keeps no record), so `docs/architecture/zefs-format.md` changes in neither "Key Namespaces" nor "Runtime state through statestore" |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | DERIVED at implementation: `./le spec citation anchors spec plan/post-release/features/spec-doctor-coverage-14-system-plugins.md`. `docs/features/ai-first.md` is declared by a cited file: unaffected in meaning, it describes the code table and the `fix` field in general, which this spec uses unchanged; its dnsresolver code list is re-checked against `doctorChecks` when P4 lands. No zefs key is added (AC-83 keeps no record), so `docs/architecture/zefs-format.md` changes in neither "Key Namespaces" nor "Runtime state through statestore" |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/health-checks.md` examples |
 
 ## Design presentation
@@ -651,4 +651,4 @@ Each phase is sized for one agent of about 60 tool calls. Agents edit; every tes
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/release/validation/spec-doctor-coverage-14-system-plugins.md` only, in the same `./le commit create` script
+- [ ] **Commit B:** `remove plan/post-release/features/spec-doctor-coverage-14-system-plugins.md` only, in the same `./le commit create` script
