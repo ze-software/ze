@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | tooling |
-| Priority | P2 |
+| Priority | P3 |
 | Subsystem | evidence |
-| Release reason | The gate of `spec-design-needs-owner-approval` protects only a decision written as a row of a design page's `## Design decisions` section, and every ruling Thomas made before 2026-11-20 lives elsewhere, so none of them is protected until it is a row (`plan/README.md`, `release/validation/`) |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |

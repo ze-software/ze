@@ -442,7 +442,7 @@ own text names it) is not seen: that is the wrapper `ai/META-DECISIONS.md`
 bans. A write that reaches the directory through an ancestor or a link
 (`cp -r x/spec-design tmp/`, `rm -rf tmp`, a symlink into it) names no path
 inside it and is not seen either. That gap is an open defect, owned by
-`plan/release/validation/spec-design-decisions-walk-past-rulings.md`.
+`plan/post-release/engineering/spec-design-decisions-walk-past-rulings.md`.
 
 ### What reads the approval
 
