@@ -200,7 +200,7 @@ var selectorDecisionCopies = struct {
 		"plan/release/fixes/spec-bgp-next-hop-auto-rewrites-for-ebgp.md":                            true,
 		"plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md":                               true,
 		"plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md":                              true,
-		"plan/release/fixes/spec-bgp-per-peer-received-counter.md":                                  true,
+		"plan/post-release/features/spec-bgp-per-peer-received-counter.md":                          true,
 		"plan/release/fixes/spec-bgp-received-update-counter-counts-wire-messages.md":               true,
 		"plan/release/fixes/spec-bgp-refresh-reapplies-export-policy.md":                            true,
 		"plan/release/fixes/spec-bgp-rs-replay-reaches-the-cut.md":                                  true,

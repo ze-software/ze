@@ -59,7 +59,7 @@ specify how retained routes are re-evaluated and moved into accepted state
 without inventing a store of all pre-policy routes. Whether this opt-in
 capability is a first-release requirement remains an owner decision. It is
 separate from the misleading received counter owned by
-`plan/release/fixes/spec-bgp-per-peer-received-counter.md`.
+`plan/post-release/features/spec-bgp-per-peer-received-counter.md`.
 
 ### ⚠ Terminology hazard (this spec exists because two sessions fell into it)
 

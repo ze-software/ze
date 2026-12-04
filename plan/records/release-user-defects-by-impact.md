@@ -125,7 +125,7 @@ Excludes non-runtime release work: 3 parent umbrellas (`spec-bgp-one-off-defects
 | # | Spec | Priority | Status | User impact |
 | ---: | --- | --- | --- | --- |
 | 82 | [spec-bgp-received-update-counter-counts-wire-messages](../release/fixes/spec-bgp-received-update-counter-counts-wire-messages.md) | P1 | design | BGP received UPDATE counter under-counts when the read path coalesces messages, looking like packet/update loss. |
-| 83 | [spec-bgp-per-peer-received-counter](../release/fixes/spec-bgp-per-peer-received-counter.md) | P1 | design | Per-peer `routes-received` fails to distinguish truthful pre-policy received counts from post-policy accepted counts under `count installed`. |
+| 83 | [spec-bgp-per-peer-received-counter](../post-release/features/spec-bgp-per-peer-received-counter.md) | P1 | design | Per-peer `routes-received` fails to distinguish truthful pre-policy received counts from post-policy accepted counts under `count installed`. |
 | 84 | [spec-improve-2-gnmi-state](../release/fixes/spec-improve-2-gnmi-state.md) | P1 | skeleton | gNMI `Get` does not honor `DataType` or the declared operational-state contract. |
 | 85 | [spec-bgp-rib-state-subtree-has-no-producer](../release/fixes/spec-bgp-rib-state-subtree-has-no-producer.md) | P1 | design | gNMI operational-state reads under `bgp/rib/{adj-rib-in,adj-rib-out}` have no live producer. |
 | 86 | [spec-daemon-runtime-one-off-defects-5-api-surfaces](../release/fixes/spec-daemon-runtime-one-off-defects-5-api-surfaces.md) | P1 | design | MCP `tools/list` has a startup readiness race and non-deterministic byte order, alongside LG/BMP/RIB test failures. |

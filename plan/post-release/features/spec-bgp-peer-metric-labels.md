@@ -45,7 +45,7 @@ without the OS and pool metrics, or the reverse.
 
 The inherited prefix-count mode ambiguity is a correctness obligation owned by
 `spec-bgp-prefix-count-mode-metric` (closed in 01a6202f22) (split from
-`plan/release/fixes/spec-bgp-per-peer-received-counter.md` on 2026-11-24). It is
+`plan/post-release/features/spec-bgp-per-peer-received-counter.md` on 2026-11-24). It is
 independent of these optional descriptive labels and native-collector controls.
 Per-family staleness visibility remains owned here.
 
@@ -376,7 +376,7 @@ Expose per-family prefix staleness dates on an operator surface. The spec stores
 
 Deferred by `spec-bgp-per-peer-received-counter` after the `installed` mode was
 rewritten to count a set. Reconciled on 2026-09-19 to
-`plan/release/fixes/spec-bgp-per-peer-received-counter.md`, and split on
+`plan/post-release/features/spec-bgp-per-peer-received-counter.md`, and split on
 2026-11-24 into `spec-bgp-prefix-count-mode-metric` (closed in 01a6202f22) as its
 own v1.0 release fix.
 

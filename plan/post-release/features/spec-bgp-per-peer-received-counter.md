@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | design |
 | Scope | plugin |
-| Priority | P1 |
+| Priority | P3 |
 | Subsystem | bgp |
-| Release reason | Operators who enable per-family `count installed` identity tracking need truthful pre-policy `routes-received` distinct from post-policy `routes-accepted` without paying default per-peer NLRI-key RAM. |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
@@ -357,7 +357,7 @@ Enforcement metric count-mode labels (former AC-5) were split to `spec-bgp-prefi
 | 13 | Route metadata keys added/changed? | No | `routes-received-source` is a `show bgp` peer-summary row key, not a per-UPDATE `RawMessage.Meta` key (`docs/architecture/meta/README.md` unaffected) |
 | 14 | Prometheus counters added/changed? | No | Split to `spec-bgp-prefix-count-mode-metric` (closed in 01a6202f22) |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | No inventory change |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Checked via `./le spec citation anchors spec plan/release/fixes/spec-bgp-per-peer-received-counter.md`; `docs/architecture/api/birdwatcher-compat.md` is updated. Declared design docs `docs/architecture/core-design.md`, `docs/architecture/api/commands.md`, `docs/architecture/api/process-protocol.md`, and `docs/architecture/web-interface.md` are unaffected because lock-free `PrePolicyReceived` publication and additive `routes-received-source` preserve their existing reactor, command, protocol, and LG-isolation designs. |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Checked via `./le spec citation anchors spec plan/post-release/features/spec-bgp-per-peer-received-counter.md`; `docs/architecture/api/birdwatcher-compat.md` is updated. Declared design docs `docs/architecture/core-design.md`, `docs/architecture/api/commands.md`, `docs/architecture/api/process-protocol.md`, and `docs/architecture/web-interface.md` are unaffected because lock-free `PrePolicyReceived` publication and additive `routes-received-source` preserve their existing reactor, command, protocol, and LG-isolation designs. |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/command-reference.md` and `docs/guide/looking-glass.md` |
 
 ## Design presentation
@@ -480,7 +480,7 @@ Pending implementation and independent `/ze-review` + `/ze-review-spec`.
 - [ ] Files to Modify names feature code, not only tests
 - [ ] Current Behavior, Existing Mechanisms, Design documents, Data Flow, and Design presentation completed
 - [ ] AC-N rows carry testable positive assertions and Permitted Survivors
-- [ ] `./le spec design check spec plan/release/fixes/spec-bgp-per-peer-received-counter.md` reports only `no judge has judged this design`
+- [ ] `./le spec design check spec plan/post-release/features/spec-bgp-per-peer-received-counter.md` reports only `no judge has judged this design`
 
 ### Goal Gates (MUST pass)
 - [ ] AC-1..AC-4 all demonstrated
@@ -504,7 +504,7 @@ Pending implementation and independent `/ze-review` + `/ze-review-spec`.
 - [ ] `/ze-review` gate clean, recorded via `./le spec review record`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/release/fixes/spec-bgp-per-peer-received-counter.md` only, in the same `./le commit create` script
+- [ ] **Commit B:** `remove plan/post-release/features/spec-bgp-per-peer-received-counter.md` only, in the same `./le commit create` script
 
 ## Work Inherited From a Deferral Row
 
