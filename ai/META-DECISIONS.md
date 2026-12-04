@@ -45,6 +45,11 @@ rule: it goes in the spec or commit it applies to.
   capabilities it implements. A missing RFC feature may wait until after the
   first release, and a partial implementation is never announced as full
   support.
+- Release scope: a spec stays in `plan/release/` only when, without it, a
+  feature Ze already implements does not work as advertised. Any other spec
+  (a new capability, more doctor checks, process or tooling) is filed under
+  `plan/post-release/` in the category it belongs to, and may still be
+  implemented before the release (2026-12-04).
 - At boot, every plugin is mandatory unless the operator says otherwise.
   Each plugin registers its name in `plugin { mandatory { } }` with a
   default it declares in its own registration (every plugin Ze has today
