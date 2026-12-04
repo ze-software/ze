@@ -66,7 +66,9 @@ type ribOutEntry struct {
 	// The export input of this advertisement (rib_sent_input.go), beside the
 	// sent view above: what export policy read before it ran, so a refresh
 	// judges current policy over it once. AttrHandle stays the sent view for
-	// show, withdrawal and the opted-only stale pass.
+	// show, withdrawal and the opted-only stale pass. A community the RIB
+	// attaches to the retained route (attachSentCommunity) goes on both, so a
+	// replay built from either restates it.
 	//
 	// InputKind says where the input attributes live: in AttrHandle
 	// (SharesSent, no second reference), in InputHandle (Distinct, one pool

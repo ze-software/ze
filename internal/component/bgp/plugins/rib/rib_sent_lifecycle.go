@@ -209,68 +209,115 @@ func (r *RIBManager) attachSentSourceCommunityLocked(source uint64, fam family.F
 	}
 }
 
-// attachSentCommunity replaces one owned reference to the deduplicated immutable
-// attribute blob. It MUST never modify bytes returned by pool.RibOut.Get.
+// attachSentCommunity attaches community to both views of one sent copy: the
+// sent view (AttrHandle), which show, withdrawal and the opted-only stale pass
+// read, and the export input, which every replay that judges export policy
+// again hands the engine (a resend toward a destination whose export list has
+// no readvertise member, a whole-chain pass). The community is a fact of the
+// retained route, so a replay built from either view restates it. Decorating
+// the sent view alone re-advertised the route as it was before retention on
+// each of those rails.
+//
+// RFC 9494 Section 4.2: "The helper router MUST attach the LLGR_STALE community to the stale routes being retained."
+// RFC 9494 Section 4.3: "The LLGR_STALE community MUST NOT be removed when the route is further advertised."
+//
+// Each view replaces one owned reference to a deduplicated immutable blob; the
+// bytes pool.RibOut.Get returns are never written. Both replacements are
+// interned before either view moves, so a false answer leaves the entry as it
+// was. True with neither view moved means both already held the community.
 func attachSentCommunity(entry *ribOutEntry, community []byte) bool {
-	wire, err := pool.RibOut.Get(entry.AttrHandle)
+	sent, err := pool.RibOut.Get(entry.AttrHandle)
 	if err != nil {
 		return false
 	}
-	var replacement []byte
-	found := false
+	sentBlock, sentChanged, ok := blockWithCommunity(sent, community)
+	if !ok {
+		return false
+	}
+	inputBlock, inputChanged, ok := entry.inputWithCommunity(community)
+	if !ok {
+		return false
+	}
+	sentHandle, inputHandle := entry.AttrHandle, entry.InputHandle
+	if sentChanged {
+		sentHandle, err = pool.RibOut.Intern(sentBlock)
+		if err != nil {
+			return false
+		}
+	}
+	if inputChanged {
+		inputHandle, err = pool.RibOut.Intern(inputBlock)
+		// refuse-by-default: guards attachPhysicalSourceCommunityCommand -- false is the refusal it answers the GR plugin as an operator error
+		if err != nil {
+			if sentChanged {
+				_ = pool.RibOut.Release(sentHandle)
+			}
+			return false
+		}
+	}
+	if sentChanged {
+		entry.replaceSentHandle(sentHandle)
+	}
+	if inputChanged {
+		entry.replaceInputHandle(inputHandle)
+	}
+	return true
+}
+
+// blockWithCommunity answers a copy of the attribute block wire whose
+// COMMUNITIES attribute also holds community, creating the attribute when the
+// block has none. changed is false, and no copy is made, when the block
+// already holds it. ok is false for a block whose framing does not walk, or
+// whose COMMUNITIES attribute cannot grow by one more value. wire may be
+// pooled bytes and is never written. The loop is bounded by len(wire): every
+// pass consumes one whole attribute.
+func blockWithCommunity(wire, community []byte) (replacement []byte, changed, ok bool) {
+	code := byte(attribute.AttrCommunity)
 	for offset := 0; offset < len(wire); {
 		if len(wire)-offset < 3 {
-			return false
+			return nil, false, false
 		}
 		header := 3
 		length := int(wire[offset+2])
 		if wire[offset]&0x10 != 0 {
 			if len(wire)-offset < 4 {
-				return false
+				return nil, false, false
 			}
 			header = 4
 			length = int(binary.BigEndian.Uint16(wire[offset+2:]))
 		}
 		end := offset + header + length
 		if end > len(wire) {
-			return false
+			return nil, false, false
 		}
-		if wire[offset+1] == byte(attribute.AttrCommunity) {
-			value := wire[offset+header : end]
-			if containsCommunity(value, community) {
-				return true
-			}
-			if len(value)+len(community) > 65535 {
-				return false
-			}
-			newLength := len(value) + len(community)
-			replacement = make([]byte, 0, len(wire)+len(community)+1)
-			replacement = append(replacement, wire[:offset]...)
-			flags := wire[offset] &^ 0x10
-			if newLength > 255 {
-				replacement = append(replacement, flags|0x10, byte(attribute.AttrCommunity), byte(newLength>>8), byte(newLength))
-			} else {
-				replacement = append(replacement, flags, byte(attribute.AttrCommunity), byte(newLength))
-			}
-			replacement = append(replacement, value...)
-			replacement = append(replacement, community...)
-			replacement = append(replacement, wire[end:]...)
-			found = true
-			break
+		if wire[offset+1] != code {
+			offset = end
+			continue
 		}
-		offset = end
+		value := wire[offset+header : end]
+		if containsCommunity(value, community) {
+			return nil, false, true
+		}
+		newLength := len(value) + len(community)
+		if newLength > 65535 {
+			return nil, false, false
+		}
+		replacement = make([]byte, 0, len(wire)+len(community)+1)
+		replacement = append(replacement, wire[:offset]...)
+		flags := wire[offset] &^ 0x10
+		if newLength > 255 {
+			replacement = append(replacement, flags|0x10, code, byte(newLength>>8), byte(newLength))
+		} else {
+			replacement = append(replacement, flags, code, byte(newLength))
+		}
+		replacement = append(replacement, value...)
+		replacement = append(replacement, community...)
+		replacement = append(replacement, wire[end:]...)
+		return replacement, true, true
 	}
-	if !found {
-		replacement = make([]byte, 0, len(wire)+3+len(community))
-		replacement = append(replacement, wire...)
-		replacement = appendAttr(replacement, byte(attribute.AttrCommunity), 0xc0, community)
-	}
-	handle, err := pool.RibOut.Intern(replacement)
-	if err != nil {
-		return false
-	}
-	entry.replaceSentHandle(handle)
-	return true
+	replacement = make([]byte, 0, len(wire)+3+len(community))
+	replacement = append(replacement, wire...)
+	return appendAttr(replacement, code, 0xc0, community), true, true
 }
 
 // dispatchSentLifecycle sends each lifecycle write and answers every refusal,

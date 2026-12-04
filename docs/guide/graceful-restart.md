@@ -466,7 +466,10 @@ removes the community Ze attached during retention; an original-wire cache hit
 must not leave that local decoration on the refreshed route.
 
 The RIB also replaces its owned sent-attribute reference before readvertising
-LLGR_STALE. It retains unrelated attributes, including unknown transitive ones,
+LLGR_STALE, and the export input it kept from the first send with it: the
+community is on both views of the sent copy, so the readvertisement carries it
+whether the engine restates the sent attributes or runs export policy again
+over the input. It retains unrelated attributes, including unknown transitive ones,
 and does not edit shared pool bytes. NO_LLGR deletion, End-of-RIB purge, and
 expiry remove only advertisements owned by that received source route and send
 withdrawals to their recorded destinations. This applies to native NLRIs as
@@ -617,7 +620,10 @@ destinations use the selected-route worker and its final End receipt; auxiliary
 destinations keep the captured-session bracket with bound Begin, route, and End
 requests. On an auxiliary target, a fresh or whole-chain policy pass consumes
 the original export input, while an opted-only stale pass consumes the sent
-view; source exclusion still matches the exact owner. A previously
+view; a stale route whose destination's export list holds no `readvertise`
+member is judged over the export input too. Both views of a route the RIB
+marked LLGR-stale hold LLGR_STALE, so each pass sends it with the community.
+Source exclusion still matches the exact owner. A previously
 policy-withdrawn auxiliary route has no SENT bytes and is included in the
 captured family only while its source lease and denial token W remain current.
 Full policy can restore it on that same session; continued denial sends no

@@ -135,19 +135,51 @@ func (e ribOutEntry) addRefs() {
 }
 
 // replaceSentHandle makes handle, whose reference the caller hands over, the
-// entry's sent view, and keeps its export input: an input that shared the old
-// sent view takes over that view's reference rather than lose its bytes.
+// entry's sent view, and drops the reference of the view it replaces. An input
+// that shares the sent view (SharesSent) follows it to the new view: the one
+// caller replaces the view to attach a community to the retained route
+// (attachSentCommunity), and that community belongs to the input as well.
 func (e *ribOutEntry) replaceSentHandle(handle attrpool.Handle) {
 	old := e.AttrHandle
 	e.AttrHandle = handle
-	if e.InputKind == ribOutInputSharesSent && old.IsValid() {
-		e.InputKind = ribOutInputDistinct
-		e.InputHandle = old
-		return
-	}
 	if old.IsValid() {
 		_ = pool.RibOut.Release(old)
 	}
+}
+
+// replaceInputHandle makes handle, whose reference the caller hands over, the
+// entry's distinct export input, and drops the reference of a distinct input
+// it replaces. An entry whose input was empty becomes a distinct one.
+func (e *ribOutEntry) replaceInputHandle(handle attrpool.Handle) {
+	if e.InputKind == ribOutInputDistinct {
+		_ = pool.RibOut.Release(e.InputHandle)
+	}
+	e.InputKind = ribOutInputDistinct
+	e.InputHandle = handle
+}
+
+// inputWithCommunity answers the entry's own export input block with community
+// attached (blockWithCommunity), for the caller to intern and hand to
+// replaceInputHandle. changed is false when the entry holds no block of its
+// own to move: the input already holds the community, it reads the sent view
+// the caller decorates (SharesSent), or none was recorded (Unrecorded), which
+// a replay refuses and an attachment MUST NOT turn into an input. ok is false
+// when the stored block cannot be read back or does not walk.
+func (e ribOutEntry) inputWithCommunity(community []byte) (block []byte, changed, ok bool) {
+	switch e.InputKind {
+	case ribOutInputUnrecorded, ribOutInputSharesSent:
+		return nil, false, true
+	case ribOutInputEmpty:
+		return blockWithCommunity(nil, community)
+	case ribOutInputDistinct:
+		stored, err := pool.RibOut.Get(e.InputHandle)
+		if err != nil {
+			return nil, false, false
+		}
+		return blockWithCommunity(stored, community)
+	}
+	// The kind set is closed: only this file assigns it.
+	return nil, false, false
 }
 
 // release drops the event's intern reference. MUST be called once, after
@@ -230,7 +262,8 @@ func (e ribOutEntry) prePolicyAttributes() ([]byte, bool) {
 		if err != nil {
 			return nil, false
 		}
-		// A sent view handed over by replaceSentHandle may carry MP attributes.
+		// A pending desired entry keeps a shared input by its sent view's
+		// handle (pendingDesiredFromRibOut), and that view may carry MP attributes.
 		return nonMPAttributes(stored)
 	case ribOutInputSharesSent:
 		if !e.AttrHandle.IsValid() {

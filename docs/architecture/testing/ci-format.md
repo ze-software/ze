@@ -1679,9 +1679,17 @@ the received message, and one message may consume several consecutive needles,
 each matched at an advancing offset (so order inside a packed message is
 enforced too). Use `ordered=` instead of per-message `contains=` when the
 sender may legally pack several NLRIs into one UPDATE (the forward rail's
-bucket merge): per-message framing is not a property ze owes, but delivery
-order is. A message whose content matches only a non-front needle consumes
-nothing and is reported as a mismatch.
+bucket merge): on the forward rail per-message framing is not a property ze
+owes, but delivery order is. A message whose content matches only a non-front
+needle consumes nothing and is reported as a mismatch.
+
+That delivery order belongs to the forward rail. The RIB's selected output
+owes no order between UPDATEs for different prefixes to one destination
+(`docs/architecture/plugin/rib-storage-design.md`, "Design decisions"). A test
+of that output puts different prefixes the RIB can hold pending together for
+one destination in one `seq` group, never in `ordered=` needles or consecutive
+groups. Prefixes produced by steps a barrier separates (a receipt the test
+waits for before its next step) keep their own groups.
 <!-- source: internal/test/peer/checker.go -- parseExpectRule, consumeMatches, consumeOrdered -->
 
 A received message that meets no expectation fails the test with `message
@@ -1699,7 +1707,10 @@ MP_REACH_NLRI's NLRI field. `withdrawn=` matches only in Withdrawn Routes or an
 MP_UNREACH_NLRI's NLRI field. Neither searches path attributes or next hops.
 Several scoped checks in one `seq` may match one packed UPDATE or separate
 UPDATEs; they never consume checks from the next sequence. Keep a fence in its
-own later sequence when ordering is the subject.
+own later sequence when ordering is the subject and the path owes that order.
+On the RIB's selected output, a fence of a different prefix that the RIB can
+hold pending with the routes it follows shares their group, because that
+output owes no order between those prefixes.
 
 Add `attribute=<decimal-type-code>,<hex-value-bytes>` to a scoped expectation to
 require both the NLRI and a value in the named path attribute in the same

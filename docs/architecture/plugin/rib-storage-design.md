@@ -246,6 +246,17 @@ failure; other keys and other destinations continue. DOWN cancels and joins
 the captured destination worker before releasing its output projection. Plugin
 stop joins all workers before releasing shared capture/source state.
 
+A batch lists the destination's pending keys in the iteration order of the
+pending set, which is no defined order: two different prefixes owed to one
+destination may reach the wire in either order, and selected output owes none
+between them ("Design decisions" below). The order of one prefix is kept. The
+pending set holds a key once (family, prefix and native NLRI) and the packer
+reads that key's state current at batch time, and a destination has one batch
+in flight, so the worker never offers a later state of a prefix before an
+earlier one. An intermediate state may be coalesced away.
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- itemsForKeysLocked -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_dispatch.go -- selectedDestination, run, pendingItemsLocked -->
+
 Initial readiness follows final writer receipts, including the empty initial
 table. Transaction callers use the same scheduler settlement barrier, restricted
 to affected destinations. A source barrier includes old acknowledged and
@@ -700,11 +711,25 @@ event, before `peerMu`, for every entry the event stores:
 A JSON sent event whose `raw.attributes` is absent marks a shared input
 `Empty`, because the attributes rebuilt for display are not the sent block.
 `ribOutEntry.release` drops both handles, so replacement, withdrawal and purge
-return the input reference with the sent one. A community attachment that
-interns a new sent blob hands a `SharesSent` input the old sent reference
-(`replaceSentHandle`), so the input keeps the bytes policy read.
+return the input reference with the sent one. A community the RIB attaches to
+a retained route (LLGR_STALE at LLGR entry, `attachSentCommunity`) is a fact of
+the route, so it goes on both views: the sent view takes a new blob
+(`replaceSentHandle`), a `SharesSent` input follows it there, a `Distinct`
+input takes its own new blob (`replaceInputHandle`), and an `Empty` input
+becomes a `Distinct` one holding the COMMUNITIES attribute alone. Both blobs
+are interned before either view moves, so a refused attachment leaves the
+entry as it was. An `Unrecorded` input stays unrecorded. A replay that judges
+export policy over the input again (a resend toward a destination whose export
+list has no `readvertise` member, or a whole-chain pass) therefore restates
+the route with the community, as the opted-only stale pass does from the sent
+view (RFC 9494 Section 4.3: "The LLGR_STALE community MUST NOT be removed when
+the route is further advertised.").
 `ribOutEntry.prePolicyAttributes` answers the input attributes and refuses an
 unrecorded input.
+<!-- source: internal/component/bgp/plugins/rib/rib_sent_lifecycle.go -- attachSentCommunity, blockWithCommunity -->
+<!-- source: internal/component/bgp/plugins/rib/rib_sent_input.go -- ribOutEntry.replaceSentHandle, ribOutEntry.replaceInputHandle, ribOutEntry.inputWithCommunity -->
+<!-- test: internal/component/bgp/plugins/rib/llgr_sent_input_test.go TestAttachSentCommunityDecoratesExportInput, TestAttachSentCommunityInventsNoExportInput -->
+<!-- test: internal/component/bgp/reactor/llgr_down_writer_test.go TestLLGRActualDownKeepsWriterOwner -->
 
 An input the RIB cannot store is recorded as `Unrecorded` and logged at WARN
 under `doctor-bgp-selected-output`, with the peer reset as its fix: the sent
@@ -4408,3 +4433,9 @@ ended); another destination's success does not clear it. A destination whose
 replay settles an engine refusal with `failure-cause` 1 counts as refused at
 once, never as refreshed.
 <!-- source: internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go -- parseOwnerExcludedResend, capture, selected, resend, resendExcludedSent -->
+
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| The RIB owes no order between different prefixes it sends together: selected output to one destination owes no order between UPDATEs for different prefixes, and the tests that depend on that order are relaxed to accept either order. The order of one prefix (an announcement then its withdrawal, a route then its replacement) is still owed. | A functional test that asserts a wire order between two different prefixes for one destination that the RIB can hold pending together, with no barrier between the steps that produce them (consecutive `seq` groups or `ordered=` needles). A test relaxed for this decision that drops any content assertion. Sending a later state of one prefix to a destination before an earlier one. | plan/records/ruling-rib-selected-output-prefix-order.md | 2026-12-04 |
