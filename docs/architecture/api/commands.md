@@ -2031,6 +2031,28 @@ never carries the reversible `$9$` form that `show config dump` writes. A daemon
 that holds no running tree yet refuses the command and says so. It never
 answers an empty tree.
 
+The JSON answer holds two kinds of reserved key that no config file contains.
+A JSON object keeps no order, so a list of two or more entries has a sibling
+key, the list name with an `@` prefix, that holds the entry keys in the order
+the operator wrote them. A few lists accept a second entry under a key they
+already hold, such as two `ipv4/unicast` lines in one `nlri` block. A JSON
+object holds one member per key, so the second entry appears under a generated
+key such as `ipv4/unicast#1`, and inside it the field `!list-key` holds the key
+the operator wrote, as an array of one string. A YANG node name never starts
+with `@` or `!`, so neither key can be read as a setting. Plugins receive the
+same keys, and `docs/architecture/api/process-protocol.md` gives their full
+contract.
+
+```json
+{"@nlri":["ipv4/unicast","ipv4/unicast#1"],
+ "nlri":{"ipv4/unicast":{"content":"add 10.0.0.0/24"},
+         "ipv4/unicast#1":{"!list-key":["ipv4/unicast"],
+                           "content":"add 10.0.1.0/24"}}}
+```
+
+<!-- source: internal/component/config/tree.go -- Tree.ToRunningMap, Tree.toMap, the order key and the ListKeyField record -->
+<!-- source: internal/component/config/running_map.go -- ActiveConfigMap, which removes only inactive intent -->
+
 `show config dump` is a different command. It is a local-data command: it parses
 the file it is given in the caller's own process, so it cannot say what a daemon
 applied. Given no file, it refuses and names `show config running`. REST
