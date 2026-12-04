@@ -1,0 +1,112 @@
+# Question: does a real Linux daemon lose and regain a shared IPv6 /64 prefix
+# via the kernel netlink address watch and re-advertise an already-advertised
+# IPv6 unicast route in place between 32-octet (global + speaker Link-Local)
+# and 16-octet (global-only) next hop on the single surviving TCP session,
+# without source resend or session reset?
+# Units cannot establish the real netlink address subscription, kernel /128
+# bound socket plus /64 prefix add/del state, ordinary bgp-rib refresh-selected
+# dispatch across processes, and wire UPDATE re-encoding on one surviving TCP.
+# The speaker binds 2001:db8:5750::1/128 on sp with an explicit /128 host route
+# to 2001:db8:5750::2 so TCP stays alive while 2001:db8:5750::100/64 is removed
+# and restored. Automatic link-local generation is disabled on every veth so no
+# unrelated /64 masks prefix loss.
+# Phase 1 (shared /64 present): source sends 2001:db8:5750::/48 once; bgp-rib
+# advertises it to eBGP peer receive with 32-octet next hop (2001:db8:5750::1 +
+# fe80::1).
+# Phase 2 (shared /64 removed via netlink): without source resending or TCP
+# dropping, receive gets the same route in place with 16-octet global-only next
+# hop (2001:db8:5750::1).
+# Phase 3 (shared /64 restored via netlink): without source resending or TCP
+# dropping, receive gets the same route in place with 32-octet next hop
+# (2001:db8:5750::1 + fe80::1).
+option=needs-linux:caps=net-admin
+option=timeout:value=110s
+option=env:var=ze_test_bgp_port:value=$PORT
+option=env:var=ze.log.bgp.reactor:value=info
+
+tmpfs=phase-marker:terminator=END_MARKER
+ready
+END_MARKER
+
+tmpfs=receive.peer:terminator=END_RECEIVE
+option=asn:value=65003
+option=bind:value=2001:db8:5750::2
+option=linger:value=true
+option=timeout:value=90s
+option=established-file:path=receive.ready
+# Phase 1 (shared /64 present): 32-octet next hop (2001:db8:5750::1 + fe80::1).
+expect=bgp:conn=1:seq=1:contains=800E2C0002012020010DB8575000000000000000000001FE800000000000000000000000000001003020010DB85750
+action=rewrite:conn=1:seq=2:source=phase-marker:dest=flip-wire-1
+# Phase 2 (shared /64 removed): 16-octet global-only next hop (2001:db8:5750::1) on same conn=1.
+expect=bgp:conn=1:seq=3:contains=800E1C0002011020010DB8575000000000000000000001003020010DB85750
+action=rewrite:conn=1:seq=4:source=phase-marker:dest=flip-wire-2
+# Phase 3 (shared /64 restored): 32-octet next hop (2001:db8:5750::1 + fe80::1) on same conn=1.
+expect=bgp:conn=1:seq=5:contains=800E2C0002012020010DB8575000000000000000000001FE800000000000000000000000000001003020010DB85750
+action=rewrite:conn=1:seq=6:source=phase-marker:dest=flip-wire-3
+reject=bgp:conn=1:scope=withdrawn:pattern=3020010DB85750
+END_RECEIVE
+
+tmpfs=source.peer:terminator=END_SOURCE
+option=asn:value=65004
+option=bind:value=2001:db8:5759::9
+option=linger:value=true
+option=timeout:value=90s
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
+# Source sends 2001:db8:5750::/48 once (AS 65004, NH 2001:db8:5759::9) and never resends.
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0043020000002C4001010040020602010000FDEC800E1C0002011020010DB8575900000000000000000009003020010DB85750
+END_SOURCE
+
+tmpfs=ze.conf:terminator=END_CONFIG
+bus {
+  endpoint flip-status {
+    external {
+      run "le test fixture plugin/rfc2545-condition-flip-status";
+    }
+    encoding json;
+  }
+}
+bgp {
+ router-id 10.57.50.1;
+ filter { import { final accept; } export { final accept; } }
+ peer receive {
+  connection { remote { ip 2001:db8:5750::2; port $PORT; } local { ip 2001:db8:5750::1; accept false; } }
+  session {
+   asn { local 65001; remote 65003; }
+   link-local fe80::1;
+   family { ipv6/unicast { prefix { maximum 100; } } }
+   capability { graceful-restart disable; }
+  }
+  filter { import { final reject; } export { final accept; } }
+  behavior { group-updates disable; }
+  timer { connect-retry 1; }
+ }
+ peer source {
+  connection { remote { ip 2001:db8:5759::9; port $PORT; } local { ip 2001:db8:5759::1; accept false; } }
+  session {
+   asn { local 65001; remote 65004; }
+   family { ipv6/unicast { prefix { maximum 100; } } }
+   capability { graceful-restart disable; }
+  }
+  filter { import { final accept; } export { final reject; } }
+  behavior { group-updates disable; }
+  timer { connect-retry 1; }
+ }
+ peer sentinel1 {
+  connection { remote { ip 2001:db8:5751::2; connect false; } local { ip 2001:db8:5751::1; port $PORT2; } }
+  session { asn { local 65001; remote 65101; } family { ipv6/unicast { prefix { maximum 100; } } } }
+ }
+ peer sentinel2 {
+  connection { remote { ip 2001:db8:5752::2; connect false; } local { ip 2001:db8:5752::1; port $PORT2; } }
+  session { asn { local 65001; remote 65101; } family { ipv6/unicast { prefix { maximum 100; } } } }
+ }
+}
+END_CONFIG
+
+cmd=foreground:seq=1:exec=le test fixture plugin/rfc2545-condition-flip netns zeflip$PORT peer router receive.peer peer-after receive.ready far source.peer run ze start ze.conf:timeout=100s
+expect=exit:code=0
+expect=stderr:pattern=REFRESH-FENCED: 2001:db8:5751::1
+expect=stderr:pattern=REFRESH-FENCED: 2001:db8:5752::1
+expect=stderr:pattern=WIRE-PASSED: rfc2545 shared prefix loss/restore re-advertised in place on one TCP connection
+reject=stdout:pattern=ZE-PEER-REJECTED
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic recovered

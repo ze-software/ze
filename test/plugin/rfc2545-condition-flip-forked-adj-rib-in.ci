@@ -1,0 +1,159 @@
+# Question: does a forked bgp-adj-rib-in (process separate) serve family-scoped
+# tuple replay for an explicit-role route server (bgp-rs) across a real kernel
+# netlink condition flip, re-advertising the candidate IPv6 unicast route in
+# place while leaving a non-candidate IPv4 unicast route untouched and honoring
+# a post-flip live withdrawal with zero resurrection?
+# Units cannot prove TLS connect-back JSON ingest on a separate bgp-adj-rib-in
+# process (retaining nonzero original receive msg-id with absent aggregate
+# watermark), real netlink address prefix loss/restore, causal source-progress
+# barriers, and wire-level exclusion of a non-candidate family on one TCP.
+# Phase 1 (shared /64 present): source sends IPv6 unicast 2001:db8:5760::/48
+# (32-octet pair 2001:db8:5750::9 + fe80::9) and IPv4 unicast 198.51.100.0/24
+# (4-octet NH 192.0.2.9, no RFC 8950); receive gets both unchanged.
+# Phase 2 (shared /64 removed): forked bgp-adj-rib-in replays ipv6/unicast only;
+# receive gets 2001:db8:5760::/48 stripped to 16-octet global 2001:db8:5750::9
+# and zero IPv4 re-advertisement.
+# Phase 3 (shared /64 restored): forked bgp-adj-rib-in replays ipv6/unicast
+# only; receive gets 2001:db8:5760::/48 restored to 32-octet pair and zero IPv4
+# re-advertisement.
+# Phase 4 (forked-store check + live withdrawal): observer verifies nonzero
+# original msg-id, absent aggregate ingested-msg-id, and stored IPv4 control in
+# forked bgp-adj-rib-in, triggers source to withdraw 2001:db8:5760::/48 and send
+# control 2001:db8:5761::/48, then confirms wire withdrawal and cleared store
+# on the same surviving TCP connection.
+option=needs-linux:caps=net-admin
+option=timeout:value=120s
+option=env:var=ze_test_bgp_port:value=$PORT
+option=env:var=ze.log.bgp.reactor:value=info
+
+tmpfs=phase-marker:terminator=END_MARKER
+ready
+END_MARKER
+
+tmpfs=receive.peer:terminator=END_RECEIVE
+option=asn:value=65003
+option=bind:value=2001:db8:5750::2
+option=linger:value=true
+option=timeout:value=90s
+option=established-file:path=receive.ready
+# Phase 1 (shared /64 present): candidate IPv6 (32-octet pair) + non-candidate IPv4 (4-octet NH).
+expect=bgp:conn=1:seq=1:contains=800E2C0002012020010DB8575000000000000000000009FE800000000000000000000000000009003020010DB857604001010040020602010000FDEC
+expect=bgp:conn=1:seq=1:contains=400304C000020918C63364
+action=rewrite:conn=1:seq=2:source=phase-marker:dest=flip-wire-1
+# Phase 2 (shared /64 removed): IPv6 re-advertised as 16-octet global-only; NO IPv4 re-advertisement.
+expect=bgp:conn=1:seq=3:contains=800E1C0002011020010DB8575000000000000000000009003020010DB857604001010040020602010000FDEC
+action=rewrite:conn=1:seq=4:source=phase-marker:dest=flip-wire-2
+# Phase 3 (shared /64 restored): IPv6 re-advertised as 32-octet pair; NO IPv4 re-advertisement.
+expect=bgp:conn=1:seq=5:contains=800E2C0002012020010DB8575000000000000000000009FE800000000000000000000000000009003020010DB857604001010040020602010000FDEC
+action=rewrite:conn=1:seq=6:source=phase-marker:dest=flip-wire-3
+# Phase 4 (live withdrawal control): MP_UNREACH 5760 and control 5761 in either order
+# (withdrawal runs through bgp-rib recovery election; distinct prefix 5761 goes direct), zero resurrection.
+expect=bgp:conn=1:seq=7:withdrawn=3020010DB85760:attribute=15,0002013020010DB85760
+expect=bgp:conn=1:seq=7:contains=800E2C0002012020010DB8575000000000000000000009FE800000000000000000000000000009003020010DB857614001010040020602010000FDEC
+action=rewrite:conn=1:seq=8:source=phase-marker:dest=flip-wire-4
+reject=bgp:conn=1:scope=withdrawn:pattern=18C63364
+reject=bgp:conn=1:scope=withdrawn:pattern=3020010DB85761
+END_RECEIVE
+
+tmpfs=source.peer:terminator=END_SOURCE
+option=asn:value=65004
+option=bind:value=2001:db8:5759::9
+option=linger:value=true
+option=timeout:value=90s
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001304
+# Initial candidate IPv6 route (32-octet pair 2001:db8:5750::9 + fe80::9, AS 65004).
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0053020000003C4001010040020602010000FDEC800E2C0002012020010DB8575000000000000000000009FE800000000000000000000000000009003020010DB85760
+# Initial non-candidate IPv4 route (198.51.100.0/24 via 192.0.2.9, AS 65004).
+action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEC400304C000020918C63364
+# Observer trigger after Phase 3 + forked store check releases live withdrawal + control.
+expect=bgp:conn=1:seq=4:contains=3020010DB85799
+action=send:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0024020000000D800F0A0002013020010DB85760
+action=send:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0053020000003C4001010040020602010000FDEC800E2C0002012020010DB8575000000000000000000009FE800000000000000000000000000009003020010DB85761
+END_SOURCE
+
+tmpfs=ze.conf:terminator=END_CONFIG
+bus {
+  endpoint adj-rib-in {
+    internal bgp-adj-rib-in;
+    process separate;
+    send {
+      message bgp:update {
+        to none;
+      }
+    }
+  }
+  endpoint rs {
+    internal bgp-rs;
+    send {
+      message bgp:update {
+        to [ /bgp/peer/receive ];
+      }
+    }
+  }
+  endpoint flip-status {
+    external {
+      run "le test fixture plugin/rfc2545-condition-flip-status forked";
+    }
+    encoding json;
+    send {
+      message bgp:update {
+        to [ /bgp/peer/source ];
+      }
+    }
+  }
+}
+bgp {
+ router-id 10.57.60.1;
+ filter { import { final accept; } export { final accept; } }
+ peer receive {
+  connection { remote { ip 2001:db8:5750::2; port $PORT; } local { ip 2001:db8:5750::1; accept false; } }
+  session {
+   rs-client true;
+   asn { local 65001; remote 65003; }
+   link-local fe80::1;
+   family {
+    ipv6/unicast { prefix { maximum 100; } }
+    ipv4/unicast { prefix { maximum 100; } }
+   }
+   capability { graceful-restart disable; }
+  }
+  filter { import { final reject; } export { filters [ next-hop:unchanged ]; final accept; } }
+  behavior { rs-fast-path enable; group-updates disable; }
+  timer { connect-retry 1; }
+ }
+ peer source {
+  connection { remote { ip 2001:db8:5759::9; port $PORT; } local { ip 2001:db8:5759::1; accept false; } }
+  session {
+   rs-client true;
+   asn { local 65001; remote 65004; }
+   family {
+    ipv6/unicast { prefix { maximum 100; } }
+    ipv4/unicast { prefix { maximum 100; } }
+   }
+   capability { graceful-restart disable; }
+  }
+  filter { import { final accept; } export { final accept; } }
+  behavior { rs-fast-path enable; group-updates disable; }
+  timer { connect-retry 1; }
+ }
+ peer sentinel1 {
+  connection { remote { ip 2001:db8:5751::2; connect false; } local { ip 2001:db8:5751::1; port $PORT2; } }
+  session { asn { local 65001; remote 65101; } family { ipv6/unicast { prefix { maximum 100; } } } }
+ }
+ peer sentinel2 {
+  connection { remote { ip 2001:db8:5752::2; connect false; } local { ip 2001:db8:5752::1; port $PORT2; } }
+  session { asn { local 65001; remote 65101; } family { ipv6/unicast { prefix { maximum 100; } } } }
+ }
+}
+END_CONFIG
+
+cmd=foreground:seq=1:exec=le test fixture plugin/rfc2545-condition-flip forked netns zefork$PORT peer router receive.peer peer-after receive.ready far source.peer run ze start ze.conf:timeout=110s
+expect=exit:code=0
+expect=stderr:pattern=REFRESH-FENCED: 2001:db8:5751::1
+expect=stderr:pattern=REFRESH-FENCED: 2001:db8:5752::1
+expect=stdout:pattern=FORKED-STORE-VERIFIED: nonzero msg-id, absent aggregate watermark, family-scoped tuple replay
+expect=stdout:pattern=FORKED-WITHDRAW-VERIFIED: live withdrawal cleared forked store without resurrection
+expect=stderr:pattern=WIRE-PASSED: rfc2545 shared prefix loss/restore re-advertised in place on one TCP connection
+reject=stdout:pattern=ZE-PEER-REJECTED
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic recovered

@@ -154,12 +154,18 @@ membership and separate connected prefixes do not prove a joint subnet.
 <!-- test: internal/core/network/connected_scoped_test.go TestSharesSubnetScopedAddress -->
 <!-- test: internal/component/bgp/reactor/link_scope_scoped_test.go TestLinkScopeScopedPeerMembership, TestLinkScopeScopedPeerRefresh -->
 
-`scoped-peer-prefix-refresh.ci` removes and restores the connected prefix while
-the receiver keeps its original TCP connection. Each phase sends a new subject
-and a useful control after the address watcher applies the change. The receiver
-checks exact permitted bytes and rejects advertisements or unowned withdrawals
-of the forbidden subject throughout the connection. These assertions cover
-newly received routes.
+`scoped-peer-prefix-refresh.ci` removes and restores `fe80::100/64` while the
+receiver keeps its original TCP connection and `bgp-rs` retains accepted source
+inputs through its optional `bgp-adj-rib-in` dependency. Removing the prefix
+withdraws previously exported `2001:db8:5731::/48` via IPv6 `MP_UNREACH_NLRI`
+and re-announces candidate-family `2001:db8:5741::/48` unchanged without
+`source1` resending, while `2001:db8:5732::/48` from `source2` stays withheld
+(neither announced nor withdrawn) during prefix loss. Restoring `fe80::100/64`
+re-announces retained `2001:db8:5731::/48` and previously withheld
+`2001:db8:5732::/48` with `fe80::9` and their original AS paths alongside
+candidate-family `2001:db8:5741::/48` and `2001:db8:5742::/48`, without either
+source resending. Phase 3 then proves fresh `2001:db8:5733::/48` and
+`2001:db8:5743::/48` on the same TCP connection.
 <!-- source: internal/test/fixture/plugin_fixture_scoped_peer_prefix_process_linux.go -- scopedPrefixRun -->
 <!-- test: test/plugin/scoped-peer-prefix-refresh.ci -->
 
@@ -284,6 +290,23 @@ current stamps signal nothing).
 <!-- source: internal/component/bgp/reactor/reactor_iface.go -- neighborWatchWorker, refreshPeerLinkScopes -->
 <!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- refreshForwardFactsIfLiveSeq, effectiveLinkScopeChanged, scheduleReadvertise -->
 <!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- Session.noteLinkScopeWrite -->
+
+Two Linux daemon tests prove live netlink condition-flip re-advertisement on a
+single surviving TCP connection without source resend.
+`rfc2545-condition-flip-readvertise.ci` removes and restores the shared
+`2001:db8:5750::100/64` prefix on an ordinary `bgp-rib` eBGP session and verifies
+that `2001:db8:5750::/48` flips in place from a 32-octet global+link-local next
+hop to a 16-octet global-only next hop and back.
+`rfc2545-condition-flip-forked-adj-rib-in.ci` runs `bgp-adj-rib-in` as a
+separate process (`process separate`) behind an explicit-role `bgp-rs` across
+the same netlink flip, proving family-scoped `ipv6/unicast` tuple replay with
+non-candidate IPv4 unicast (`198.51.100.0/24`) excluded, preserved nonzero
+receive `msg-id` with absent aggregate `ingested-msg-id`, and a post-flip live
+withdrawal that clears the forked store without resurrection.
+
+<!-- source: internal/test/fixture/plugin_fixture_rfc2545_condition_flip_linux.go -- rfc2545FlipRun, rfc2545ConditionFlipStatusDriver -->
+<!-- test: test/plugin/rfc2545-condition-flip-readvertise.ci -->
+<!-- test: test/plugin/rfc2545-condition-flip-forked-adj-rib-in.ci -->
 
 ## Constraints
 
