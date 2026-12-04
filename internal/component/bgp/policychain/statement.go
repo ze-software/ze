@@ -13,26 +13,44 @@ import (
 
 var errStatementBGPNotImplemented = errors.New("policychain: BGP statement evaluator not implemented")
 
-// registerBGPStatement extends policy.StatementFilterType with BGP-only read
-// and set fields and registers the BGP statement evaluator and inline prefix
-// condition check.
+// registerBGPStatement registers BGP-only statement `when` and operation
+// (`set`, `del`, `increment`, `decrement`) fields into policy's statement
+// registry, registers the BGP statement evaluator, and wires the inline prefix
+// condition into MatchConditions.
 func registerBGPStatement() {
-	policy.MustExtendStatementReads([]policy.Field{
-		policy.FieldCommunity,
-		policy.FieldLargeCommunity,
-		policy.FieldExtendedCommunity,
-	})
-	policy.MustExtendStatementSets([]policy.Field{
-		policy.FieldLocalPreference,
-		policy.FieldMED,
-		policy.FieldOrigin,
-		policy.FieldNextHop,
-		policy.FieldASPath,
-		policy.FieldCommunity,
-		policy.FieldLargeCommunity,
-		policy.FieldExtendedCommunity,
-		policy.FieldAIGP,
-	})
+	// Inline BGP community conditions under `statement { rule { when { ... } } }`.
+	policy.MustRegisterStatementWhenField("community", []policy.Field{policy.FieldCommunity})
+	policy.MustRegisterStatementWhenField("large-community", []policy.Field{policy.FieldLargeCommunity})
+	policy.MustRegisterStatementWhenField("extended-community", []policy.Field{policy.FieldExtendedCommunity})
+
+	// BGP `set` leaves under `statement { rule { set { ... } } }`.
+	for _, entry := range []struct {
+		op    string
+		leaf  string
+		field policy.Field
+	}{
+		{policy.StatementOpSet, "local-preference", policy.FieldLocalPreference},
+		{policy.StatementOpSet, "med", policy.FieldMED},
+		{policy.StatementOpSet, "origin", policy.FieldOrigin},
+		{policy.StatementOpSet, "next-hop", policy.FieldNextHop},
+		{policy.StatementOpSet, "as-path-prepend", policy.FieldASPath},
+		{policy.StatementOpSet, "community-add", policy.FieldCommunity},
+		{policy.StatementOpSet, "community-remove", policy.FieldCommunity},
+		{policy.StatementOpSet, "large-community-add", policy.FieldLargeCommunity},
+		{policy.StatementOpSet, "large-community-remove", policy.FieldLargeCommunity},
+		{policy.StatementOpSet, "extended-community-add", policy.FieldExtendedCommunity},
+		{policy.StatementOpSet, "extended-community-remove", policy.FieldExtendedCommunity},
+		{policy.StatementOpDel, "med", policy.FieldMED},
+		{policy.StatementOpIncrement, "local-preference", policy.FieldLocalPreference},
+		{policy.StatementOpIncrement, "med", policy.FieldMED},
+		{policy.StatementOpIncrement, "aigp", policy.FieldAIGP},
+		{policy.StatementOpDecrement, "local-preference", policy.FieldLocalPreference},
+		{policy.StatementOpDecrement, "med", policy.FieldMED},
+		{policy.StatementOpDecrement, "aigp", policy.FieldAIGP},
+	} {
+		policy.MustRegisterStatementOperationField(entry.op, entry.leaf, entry.field)
+	}
+
 	MustRegisterEvaluator(policy.StatementFilterType, rpc.OnErrorReject, stubStatementBGPEvaluator)
 	MatchConditions.MustAdd(policy.PrefixCondition, compileBGPPrefixCondition)
 }

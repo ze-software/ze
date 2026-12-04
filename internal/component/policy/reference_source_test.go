@@ -15,23 +15,29 @@ import (
 	_ "github.com/ze-software/ze/internal/plugins/policyroute"
 )
 
-// referencePolicy defines one instance of each case the source tells apart: a
-// prefix-list and community-match with their executable match wrappers, a
-// match both IS-IS and BGP refuse for the tag it reads, and a policy route
-// entry, which is no filter at all.
+// referencePolicy defines one instance of each case the source tells apart:
+// pure-data prefix-list and community-match lists with their executable match
+// and statement wrappers, a match both IS-IS and BGP refuse for the tag it
+// reads, and a policy route entry, which is no filter at all.
 const referencePolicy = `
 policy {
 	prefix-list P {
-		entry 192.0.2.0/24 { action accept; }
+		entry p1 { prefix 192.0.2.0/24; }
 	}
 	community-match C {
-		entry no-export { type standard; action reject; }
+		entry no-export { type standard; }
 	}
 	match FROM-P {
 		prefix-list P;
 	}
 	match FROM-C {
 		community C;
+	}
+	statement STMT-P {
+		rule r1 {
+			when { prefix-list P; }
+			action accept;
+		}
 	}
 	match TAGGED {
 		tag [ 100 ];
@@ -82,15 +88,15 @@ bgp {
 `)
 
 	isis := v.ReferenceInstances(root, []string{"isis", "filter", "import", "filters"})
-	if !slices.Equal(isis, []string{"FROM-P", "P"}) {
-		t.Errorf("isis filter import offers %v, want [FROM-P P]", isis)
+	if !slices.Equal(isis, []string{"FROM-P", "STMT-P"}) {
+		t.Errorf("isis filter import offers %v, want [FROM-P STMT-P]", isis)
 	}
 	bgp := v.ReferenceInstances(root, []string{"bgp", "peer", "peer1", "filter", "import", "filters"})
-	if !slices.Equal(bgp, []string{"FROM-C", "FROM-P"}) {
-		t.Errorf("bgp peer filter import offers %v, want [FROM-C FROM-P]", bgp)
+	if !slices.Equal(bgp, []string{"FROM-C", "FROM-P", "STMT-P"}) {
+		t.Errorf("bgp peer filter import offers %v, want [FROM-C FROM-P STMT-P]", bgp)
 	}
 	for _, offered := range [][]string{isis, bgp} {
-		for _, excluded := range []string{"C", "TAGGED", "R"} {
+		for _, excluded := range []string{"P", "C", "TAGGED", "R"} {
 			if slices.Contains(offered, excluded) {
 				t.Errorf("ineligible instance %q was offered as a filter: %v", excluded, offered)
 			}
@@ -99,11 +105,11 @@ bgp {
 
 	valid := referenceRoot(t, referencePolicy+`
 isis {
-	filter { import { filters [ P FROM-P ]; final accept; } }
+	filter { import { filters [ FROM-P STMT-P ]; final accept; } }
 }
 bgp {
 	peer peer1 {
-		filter { import { filters [ FROM-P FROM-C match:FROM-P match:FROM-C external-plugin:any ]; final accept; } }
+		filter { import { filters [ FROM-P FROM-C STMT-P match:FROM-P match:FROM-C external-plugin:any ]; final accept; } }
 	}
 }
 `)
@@ -120,7 +126,7 @@ bgp {
 		{
 			name:   "obsolete-prefix-list",
 			config: `bgp { peer peer1 { filter { import { filters [ prefix-list:P ]; final accept; } } } }`,
-			want:   `no BGP filter serves the prefix-list type`,
+			want:   `names a policy prefix-list entry`,
 		},
 		{
 			name:   "obsolete-community-plugin",
@@ -128,9 +134,19 @@ bgp {
 			want:   `plugin "bgp-filter-community-match" serves no policy filter`,
 		},
 		{
-			name:   "isis-community-fields",
+			name:   "pure-data-prefix-list-direct",
+			config: `isis { filter { import { filters [ P ]; final accept; } } }`,
+			want:   `"P" is a policy prefix-list entry`,
+		},
+		{
+			name:   "pure-data-community-match-direct",
 			config: `isis { filter { import { filters [ C ]; final accept; } } }`,
-			want:   `isis import filter "C" (community-match) reads community`,
+			want:   `"C" is a policy community-match entry`,
+		},
+		{
+			name:   "isis-community-fields",
+			config: `isis { filter { import { filters [ FROM-C ]; final accept; } } }`,
+			want:   `isis import filter "FROM-C" (match) reads community`,
 		},
 		{
 			name:   "bgp-tag-field",

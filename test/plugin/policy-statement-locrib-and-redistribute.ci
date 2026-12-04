@@ -1,0 +1,221 @@
+# Test: composable `policy { statement }` rules on Loc-RIB (`rib filter import`)
+#       and `redistribute { destination bgp { import static } }`.
+#
+# VALIDATES: spec-policy-composable-statement-rules AC-4, AC-5, AC-7, AC-9 --
+#            Loc-RIB import statements compose `action next` (intra-statement
+#            tag visibility), `action continue` (exiting the statement past
+#            fallback rules to the next statement), `action accept` (bypassing
+#            `final reject`), `action deny` (hiding the path in the Loc-RIB),
+#            inline `when { prefix ... { le 24; } }`, and `set distance` / `set tag`;
+#            `redistribute` import statements filter static routes and set
+#            `metric 50` (forwarded as BGP MED 50) without leaking denied or
+#            unmatched prefixes; `ze config validate` emits the
+#            `doctor-policy-next-into-default-deny` warning with its exact fix.
+# PREVENTS:  Broken statement evaluation on Loc-RIB or redistribute chains,
+#            lost intra-statement `set tag` propagation across `action next`,
+#            or missing `doctor-policy-next-into-default-deny` validation warnings.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=policy-statement.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+fib {
+	dummy { }
+}
+policy {
+	statement LOCRIB-TAG {
+		rule bump-tag {
+			when { tag [ 10 ]; }
+			set { tag 11; }
+			action next;
+		}
+		rule rank-retagged {
+			when { tag [ 11 ]; }
+			set { distance 90; }
+			action continue;
+		}
+		rule fallback-distance {
+			set { distance 200; }
+			action continue;
+		}
+		default continue;
+	}
+	statement LOCRIB-ALLOW {
+		rule drop-bogon {
+			when { prefix 192.0.2.0/24; }
+			action deny;
+		}
+		rule allow-regional {
+			when { prefix 198.51.100.0/22 { le 24; } }
+			action accept;
+		}
+		rule allow-exact {
+			when { prefix 203.0.113.0/24; }
+			action accept;
+		}
+		default deny;
+	}
+	statement REDIST-TAG {
+		rule mark-regional-metric {
+			when { tag [ 10 ]; }
+			set { metric 50; }
+			action continue;
+		}
+		default continue;
+	}
+	statement REDIST-ALLOW {
+		rule drop-bogon {
+			when { prefix 192.0.2.0/24; }
+			action deny;
+		}
+		rule allow-regional {
+			when { prefix 198.51.100.0/22 { le 24; } }
+			action accept;
+		}
+		default deny;
+	}
+}
+rib {
+	filter {
+		import {
+			filters [ LOCRIB-TAG LOCRIB-ALLOW ];
+			final reject;
+		}
+	}
+}
+static {
+	table default {
+		route 198.51.100.0/24 { blackhole { } distance 10; tag 10; }
+		route 203.0.113.0/24 { blackhole { } distance 10; tag 20; }
+		route 192.0.2.0/24 { blackhole { } distance 10; }
+	}
+}
+redistribute {
+	destination bgp {
+		import static {
+			filters [ REDIST-TAG REDIST-ALLOW ];
+			final reject;
+		}
+	}
+}
+bgp {
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.2; accept false; }
+		}
+		session {
+			asn { local 65001; remote 65001; }
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+tmpfs=warn-next-deny.conf:terminator=EOF_WARN
+policy {
+	statement TRAP {
+		rule trap {
+			when { prefix 198.51.100.0/24; }
+			set { distance 90; }
+			action next;
+		}
+		default deny;
+	}
+}
+EOF_WARN
+
+cmd=background:seq=1:exec=le test peer --mode sink --asn 65001 --port $PORT:name=peer
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start policy-statement.conf:name=daemon:ready=Ze running.
+
+# Wait for peer establishment, Loc-RIB admission, and redistributed BGP advertisement.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer list" established:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show rib" 198.51.100.0/24 203.0.113.0/24:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show bgp rib | sent" 198.51.100.0/24:exit=0
+expect=stdout:contains=OK:
+
+# 1. Loc-RIB selected table carries 198.51.100.0/24 and 203.0.113.0/24, never bogon 192.0.2.0/24.
+cmd=foreground:seq=7:exec=ze cli -c "show rib | json":exit=0
+expect=stdout:pattern="prefix": ?"198\.51\.100\.0/24"
+expect=stdout:pattern="prefix": ?"203\.0\.113\.0/24"
+reject=stdout:pattern="prefix": ?"192\.0\.2\.0/24"
+
+# 2. 198.51.100.0/24: tag 10 -> next (tag 11) -> continue (distance 90, skips fallback-distance) -> accept.
+cmd=foreground:seq=8:exec=ze cli -c "show rib candidates prefix 198.51.100.0/24 | json":exit=0
+expect=stdout:pattern="distance": ?90
+expect=stdout:pattern="tag": ?11
+expect=stdout:pattern="selected": ?true
+expect=stdout:pattern="hidden": ?false
+
+# 3. 203.0.113.0/24: misses tag 10/11 -> fallback-distance (distance 200) -> allow-exact accept.
+cmd=foreground:seq=9:exec=ze cli -c "show rib candidates prefix 203.0.113.0/24 | json":exit=0
+expect=stdout:pattern="distance": ?200
+expect=stdout:pattern="tag": ?20
+expect=stdout:pattern="selected": ?true
+expect=stdout:pattern="hidden": ?false
+
+# 4. 192.0.2.0/24: denied by LOCRIB-ALLOW -> stored hidden by central rib import chain.
+cmd=foreground:seq=10:exec=ze cli -c "show rib candidates prefix 192.0.2.0/24 | json":exit=0
+expect=stdout:pattern="selected": ?false
+expect=stdout:pattern="hidden": ?true
+expect=stdout:pattern="hidden-by": ?"central"
+expect=stdout:pattern="chain": ?"rib import"
+
+# 5. Redistribute to BGP advertises 198.51.100.0/24 with MED 50 and excludes 192.0.2.0/24 and 203.0.113.0/24.
+cmd=foreground:seq=11:exec=ze cli -c "show bgp rib | sent | json":exit=0
+expect=stdout:pattern="198\.51\.100\.0/24"
+expect=stdout:pattern=(?s)"med":\s*\{[^}]*"value":\s*50
+reject=stdout:pattern="192\.0\.2\.0/24"
+reject=stdout:pattern="203\.0\.113\.0/24"
+
+cmd=stop:seq=12:name=daemon:signal=term
+cmd=stop:seq=13:name=peer:signal=term
+
+# 6. Offline validation accepts the main config and warns on action next into default deny.
+cmd=foreground:seq=14:exec=ze config validate policy-statement.conf:exit=0
+cmd=foreground:seq=15:exec=ze config validate warn-next-deny.conf:exit=0
+expect=stdout:contains=last rule trap uses action next while statement default is deny
+expect=stdout:contains=set policy statement TRAP rule trap action continue

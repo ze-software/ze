@@ -45,12 +45,29 @@ func configSections(t *testing.T, text string) []sdk.ConfigSection {
 
 const ribPolicy = `
 policy {
-	prefix-list BOGONS {
-		entry 192.0.2.0/24 { action reject; }
-		entry 0.0.0.0/0 { le 32; action accept; }
+	prefix-list BOGONS-LIST {
+		entry bogon { prefix 192.0.2.0/24; }
 	}
-	prefix-list ALL {
-		entry 0.0.0.0/0 { le 32; action accept; }
+	prefix-list ALL-LIST {
+		entry any { prefix 0.0.0.0/0; le 32; }
+	}
+	statement BOGONS {
+		rule drop-bogon {
+			when { prefix-list BOGONS-LIST; }
+			action deny;
+		}
+		rule allow-rest {
+			when { prefix-list ALL-LIST; }
+			action accept;
+		}
+		default deny;
+	}
+	statement ALL {
+		rule allow-all {
+			when { prefix-list ALL-LIST; }
+			action accept;
+		}
+		default deny;
 	}
 }
 `

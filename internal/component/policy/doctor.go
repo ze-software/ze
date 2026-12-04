@@ -5,15 +5,25 @@
 package policy
 
 import (
+	"maps"
 	"net/netip"
 	"slices"
 
+	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
+
+const (
+	nextIntoDefaultDenyCheckName = "policy-next-into-default-deny"
+	fixPolicyConfigValidate      = "ze config validate"
 )
 
 // igpImportDoctorCheck warns about the transit blackhole an IGP import filter
@@ -202,5 +212,130 @@ func hidesNextHopDiagnostic(h hiddenIGPPath, nextHop netip.Addr, route netip.Pre
 		Severity: diagnostic.SeverityWarning,
 		Message:  tb.String(),
 		Help:     help.String(),
+	}
+}
+
+// checkPolicyNextIntoDefaultDeny is the policy plugin's post-config doctor
+// check for statements whose final rule uses `action next` with `default deny`.
+func checkPolicyNextIntoDefaultDeny(ctx registry.DoctorCheckContext) []rpc.DoctorCheckDiagnostic {
+	// refuse-by-default: guards registry.DoctorCheckDef -- a doctor run with no config tree has no policy statements to inspect
+	if ctx.Tree == nil {
+		return nil
+	}
+	tree, ok := ctx.Tree.(*config.Tree)
+	if !ok {
+		return []rpc.DoctorCheckDiagnostic{{
+			Code:     CodeDoctorPolicyNextIntoDefaultDeny,
+			Severity: string(diagnostic.SeverityWarning),
+			Message:  "policy: could not inspect statements for action next before default deny because the doctor runner passed an unexpected config tree type.",
+			Fix:      fixPolicyConfigValidate,
+		}}
+	}
+	diags := policyNextIntoDefaultDenyDiagnostics(tree)
+	if len(diags) == 0 {
+		return nil
+	}
+	out := make([]rpc.DoctorCheckDiagnostic, 0, len(diags))
+	for i := range diags {
+		out = append(out, rpc.DoctorCheckDiagnostic{
+			Code:     diags[i].Code,
+			Severity: string(diags[i].Severity),
+			Message:  diags[i].Message,
+			Fix:      diags[i].Fix,
+		})
+	}
+	return out
+}
+
+// validatePolicyNextIntoDefaultDeny surfaces doctor-policy-next-into-default-deny
+// warnings during `ze config validate` alongside `ze doctor`.
+func validatePolicyNextIntoDefaultDeny(tree *config.Tree, _ string, _ config.ValidationContext) []diagnostic.Diagnostic {
+	return policyNextIntoDefaultDenyDiagnostics(tree)
+}
+
+// policyNextIntoDefaultDenyDiagnostics inspects active policy statements in
+// tree and emits a warning for each statement with `default deny` whose last
+// rule (in user order) has `action next`.
+func policyNextIntoDefaultDenyDiagnostics(tree *config.Tree) []diagnostic.Diagnostic {
+	// refuse-by-default: guards validatePolicyNextIntoDefaultDeny -- a nil tree holds no policy statements
+	if tree == nil {
+		return nil
+	}
+	if tree.GetContainer(RootName) == nil {
+		return nil
+	}
+	clone := tree.Clone()
+	if schema, err := config.YANGSchema(); err == nil {
+		config.PruneInactive(clone, schema)
+	}
+	policyTree := clone.GetContainer(RootName)
+	if policyTree == nil {
+		return nil
+	}
+	return policyNextIntoDefaultDenyFindings(policyTree.ToPluginMap())
+}
+
+// policyNextIntoDefaultDenyFindings checks decoded policy statements for the
+// unreachable-edit footgun where the last rule uses `action next` and falls
+// straight into `default deny`.
+func policyNextIntoDefaultDenyFindings(policyCfg map[string]any) []diagnostic.Diagnostic {
+	stmts, ok := policyCfg[StatementFilterType].(map[string]any)
+	// refuse-by-default: guards policyNextIntoDefaultDenyDiagnostics -- a policy block with no statement map holds no statement to warn on
+	if !ok {
+		return nil
+	}
+	var out []diagnostic.Diagnostic
+	for _, stmtName := range slices.Sorted(maps.Keys(stmts)) {
+		stmtMap, ok := stmts[stmtName].(map[string]any)
+		if !ok {
+			continue
+		}
+		stmtDefault, err := ParseStatementDefault(stmtMap[statementKeyDefault])
+		if err != nil {
+			continue
+		}
+		if stmtDefault != StatementDefaultDeny {
+			continue
+		}
+		rules, err := configorder.Entries(stmtMap, statementKeyRule, statementKeyName)
+		if err != nil {
+			continue
+		}
+		if len(rules) == 0 {
+			continue
+		}
+		last := rules[len(rules)-1]
+		action, err := ParseStatementAction(last.Map[statementKeyAction])
+		if err != nil {
+			continue
+		}
+		if action != StatementActionNext {
+			continue
+		}
+		out = append(out, nextIntoDefaultDenyDiagnostic(stmtName, last.Key))
+	}
+	return out
+}
+
+func nextIntoDefaultDenyDiagnostic(stmtName, ruleName string) diagnostic.Diagnostic {
+	var msg textbuf.Buffer
+	msg.Str("policy statement ").Str(stmtName).
+		Str(": last rule ").Str(ruleName).
+		Str(" uses action next while statement default is deny; routes matching rule ").
+		Str(ruleName).
+		Str(" apply its edits and then fall into default deny and are dropped.")
+	var help textbuf.Buffer
+	help.Str("use action continue to exit statement ").Str(stmtName).
+		Str(" past default deny to the next chain member, or action accept to accept matching routes immediately.")
+	var fix textbuf.Buffer
+	fix.Str("set policy statement ").Str(stmtName).
+		Str(" rule ").Str(ruleName).
+		Str(" action continue")
+	return diagnostic.Diagnostic{
+		Code:     CodeDoctorPolicyNextIntoDefaultDeny,
+		Severity: diagnostic.SeverityWarning,
+		Message:  msg.String(),
+		Help:     help.String(),
+		Fix:      fix.String(),
 	}
 }

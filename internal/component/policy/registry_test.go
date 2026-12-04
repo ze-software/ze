@@ -20,16 +20,16 @@ var testPolicyListAugments = []struct {
 	yang string
 }{
 	{
-		name: "prefix-list",
-		yang: `        list prefix-list {
+		name: "test-filter-a",
+		yang: `        list test-filter-a {
             ze:filter;
             key "name";
             leaf name { type string; }
         }`,
 	},
 	{
-		name: "as-path-list",
-		yang: `        list as-path-list {
+		name: "test-filter-b",
+		yang: `        list test-filter-b {
             ze:filter;
             key "name";
             leaf name { type string; }
@@ -91,7 +91,7 @@ func policySchema(t *testing.T) *config.ContainerNode {
 // policy root, add one entry to each, and check which become instances.
 func TestPolicyRegistryDiscoversByMarker(t *testing.T) {
 	tree := config.NewTree()
-	tree.AddListEntry("prefix-list", "CUSTOMERS", config.NewTree())
+	tree.AddListEntry("test-filter-a", "CUSTOMERS", config.NewTree())
 	tree.AddListEntry("route", "R", config.NewTree())
 
 	reg, err := BuildRegistry(tree, policySchema(t))
@@ -101,12 +101,13 @@ func TestPolicyRegistryDiscoversByMarker(t *testing.T) {
 	inst, ok := reg.Lookup("CUSTOMERS")
 	require.True(t, ok)
 	assert.Equal(t, "CUSTOMERS", inst.Name)
-	assert.Equal(t, "prefix-list", inst.Type)
+	assert.Equal(t, "test-filter-a", inst.Type)
 
 	_, ok = reg.Lookup("R")
 	assert.False(t, ok, "a policy route entry is never a filter instance")
 
-	assert.True(t, reg.IsFilterType("prefix-list"))
+	assert.True(t, reg.IsFilterType("test-filter-a"))
+	assert.True(t, reg.IsFilterType(StatementFilterType))
 	assert.False(t, reg.IsFilterType("route"))
 }
 
@@ -139,14 +140,14 @@ func TestPolicyRegistryRefusesNonFilterReference(t *testing.T) {
 // is refused, naming both types.
 func TestPolicyRegistryDuplicateName(t *testing.T) {
 	tree := config.NewTree()
-	tree.AddListEntry("prefix-list", "X", config.NewTree())
-	tree.AddListEntry("as-path-list", "X", config.NewTree())
+	tree.AddListEntry("test-filter-a", "X", config.NewTree())
+	tree.AddListEntry("test-filter-b", "X", config.NewTree())
 
 	_, err := BuildRegistry(tree, policySchema(t))
 	require.Error(t, err)
 	msg := err.Error()
 	assert.Contains(t, msg, `"X"`)
-	assert.True(t, strings.Contains(msg, "prefix-list") && strings.Contains(msg, "as-path-list"), msg)
+	assert.True(t, strings.Contains(msg, "test-filter-a") && strings.Contains(msg, "test-filter-b"), msg)
 }
 
 // TestPolicyRegistryEmpty: an absent policy root yields a usable empty registry.
@@ -170,8 +171,8 @@ func TestPolicyRegistryNilSchema(t *testing.T) {
 // insertion order. Method: insert "B" then "A" and check count and order.
 func TestPolicyRegistryNamesSorted(t *testing.T) {
 	tree := config.NewTree()
-	tree.AddListEntry("prefix-list", "B", config.NewTree())
-	tree.AddListEntry("prefix-list", "A", config.NewTree())
+	tree.AddListEntry("test-filter-a", "B", config.NewTree())
+	tree.AddListEntry("test-filter-a", "A", config.NewTree())
 
 	reg, err := BuildRegistry(tree, policySchema(t))
 	require.NoError(t, err)
@@ -180,17 +181,16 @@ func TestPolicyRegistryNamesSorted(t *testing.T) {
 }
 
 // TestPolicyRegistryKeepsEntryOrder: an instance's config carries the order the
-// operator wrote its list entries in, so a first-match-wins list compiled from
-// the registry (a match naming a prefix-list at a BGP chain) evaluates its
-// entries in that order and a list of two entries is not refused. Method:
-// build a prefix-list instance of two entries written against their key
+// operator wrote its list entries in, so ordered rules or entries compiled from
+// the registry evaluate in that order and a list of two entries is not refused.
+// Method: build a filter instance of two entries written against their key
 // order, and read its config back through configorder.Entries.
 func TestPolicyRegistryKeepsEntryOrder(t *testing.T) {
 	list := config.NewTree()
 	list.AddListEntry("entry", "10.0.2.0/24", config.NewTree())
 	list.AddListEntry("entry", "0.0.0.0/0", config.NewTree())
 	tree := config.NewTree()
-	tree.AddListEntry("prefix-list", "NO-TEN-TWO", list)
+	tree.AddListEntry("test-filter-a", "NO-TEN-TWO", list)
 
 	reg, err := BuildRegistry(tree, policySchema(t))
 	require.NoError(t, err)

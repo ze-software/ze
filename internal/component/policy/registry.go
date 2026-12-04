@@ -198,7 +198,12 @@ func (r *Registry) IsNonFilterEntry(name string) bool {
 // attaching subsystem judges it against what the plugin declared at Stage 1,
 // which may come after config parsing.
 func (r *Registry) ValidateName(name, context string) error {
-	if strings.Contains(name, ":") {
+	if prefix, entryName, qualified := strings.Cut(name, ":"); qualified {
+		if help, nonFilterList := r.otherHelp[prefix]; nonFilterList {
+			return fmt.Errorf("%s: %q names a policy %s entry (%s), not a filter; "+
+				"reference %q inside a policy statement rule's when block instead",
+				context, name, prefix, help, entryName)
+		}
 		return nil
 	}
 	if _, ok := r.instances[name]; ok {

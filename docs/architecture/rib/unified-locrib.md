@@ -223,16 +223,24 @@ finds nil already published publishes nothing.
 gate runs on every insert, from several shards at once, so it never calls a
 plugin process. A filter type that a Loc-RIB attachment can use registers a
 compiler with `policy.MustRegisterRouteEvaluator` from its own package. The
-compiler turns the config of one instance into a function that judges a route
-by value. `prefix-list` and `family-filter` register one.
+compiler turns the config of one instance into a zero-allocation function that
+judges a route by value and returns a three-way `RouteVerdict` (`Accept`,
+`Deny`, or `Continue`) plus `ribpolicy.Sets`. `statement`, `match`, `modify`,
+and `family-filter` register one (`prefix-list` is a pure-data list referenced
+inside a statement's `when` block rather than a direct chain evaluator).
 
-Verify refuses a chain that names a type with no evaluator, and a
-`<plugin>:<filter>` reference. A compiled chain applies Ze chain semantics. A
-reject stops the chain. A filter that does not reject passes the route on with
-its sets. `final` decides after the last filter.
-<!-- source: internal/component/policy/rib.go -- RouteEvaluator, RouteEvaluatorCompiler, MustRegisterRouteEvaluator -->
-<!-- source: internal/component/policy/rib_compile.go -- readRIBChain, compileRIBChain, ribChain.Evaluate -->
-<!-- source: internal/component/bgp/plugins/filter_prefix/rib_evaluator.go -- compileRouteEvaluator -->
+Verify refuses a chain that names a type with no evaluator, a pure-data list,
+or a `<plugin>:<filter>` reference. A compiled `RouteChain` runs each evaluator
+in order: `RouteVerdictDeny` rejects immediately, `RouteVerdictAccept` folds
+sets and accepts immediately (bypassing later evaluators and `final`), and
+`RouteVerdictContinue` folds sets, updates the route view (`Tag`, `Metric`) for
+the next evaluator, and advances. After the last evaluator continues, `final`
+decides. Inside a `statement`, `action next` folds sets into the route view and
+advances to the next rule (or `default` after the last rule), while
+`action continue` exits the statement past `default` with `RouteVerdictContinue`.
+<!-- source: internal/component/policy/rib.go -- RouteVerdict, RouteEvaluator, RouteEvaluatorCompiler, MustRegisterRouteEvaluator -->
+<!-- source: internal/component/policy/statement.go -- compileStatementRouteEvaluator, evaluateStatementRoute -->
+<!-- source: internal/component/policy/rib_compile.go -- readRIBChain, compileRIBChain, RouteChain.Evaluate -->
 <!-- source: internal/component/bgp/plugins/filter_family/rib_evaluator.go -- compileRouteEvaluator -->
 
 **A Path carries its whole next-hop set, not one address.** `NextHop` is the

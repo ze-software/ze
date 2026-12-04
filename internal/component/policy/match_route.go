@@ -40,6 +40,12 @@ func CompileRouteMatch(cfg map[string]any, sourceOnly bool, resolve InstanceReso
 	return CompileMatch(RouteConditions, cfg, sourceOnly, resolve)
 }
 
+// CompileRouteWhen compiles a statement rule's `when` conditions over a
+// ribpolicy.Route (CompileWhen over RouteConditions).
+func CompileRouteWhen(cfg map[string]any, resolve InstanceResolver) (*RouteMatch, error) {
+	return CompileWhen(RouteConditions, cfg, resolve)
+}
+
 // The BGP classes the protocol condition names beside the registered sources
 // (spec "Route Field Vocabulary": protocol is `ebgp` or `ibgp` for a BGP best).
 const (

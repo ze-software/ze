@@ -257,15 +257,19 @@ nothing in this section changes what a BGP session accepts or advertises.
 
 ```
 policy {
-    match redistribute-ospf-bgp {
-        family [ ipv6/unicast ];
+    statement redistribute-ospf-bgp {
+        rule only-v6 {
+            when { family [ ipv6/unicast ]; }
+            action accept;
+        }
+        default deny;
     }
 }
 redistribute {
     destination ospf {
         import bgp {
             filters [ redistribute-ospf-bgp ];
-            final accept;
+            final reject;
         }
     }
     destination isis {
@@ -277,19 +281,24 @@ redistribute {
 
 A `destination <protocol>` block names the protocol that RECEIVES the routes.
 Each `import <source>` under it names where they come from. A rule with no
-`filters` imports every route the source holds. To narrow it, name filter
-instances from the top-level `policy` root in `filters [ ... ]` and end the chain
-with `final accept` or `final reject`: a route moves only when every filter
-passes it and the final decision accepts it. `filters` without a `final` is
-refused. The chain sits at the `redistribute import` attachment, so the editor
-completes the instances that fit it and `ze config validate` refuses a name the
-`policy` root does not define. The [route policy guide](route-policy.md) lists
-the filter types and the fields they read.
+`filters` imports every route the source holds. To narrow or edit routes, name
+`policy { statement }` (or other filter) instances from the top-level `policy`
+root in `filters [ ... ]` and end the chain with `final accept` or `final
+reject`. A statement rule's `action accept` moves the route immediately
+(bypassing remaining statements and `final`), `action deny` drops it
+immediately, `action next` applies edits and steps to the next rule in the same
+statement, and `action continue` exits the statement past `default` to the next
+statement in `filters [ ... ]`. `filters` without a `final` is refused. The
+chain sits at the `redistribute import` attachment, so the editor completes the
+instances that fit it and `ze config validate` refuses a name the `policy` root
+does not define or a field `redistribute import` does not allow (such as
+`set distance`). The [route policy guide](route-policy.md) lists the filter
+types, statement actions, and attachment fields.
 
-A `match` instance narrows by address family (`family [ ... ]`) and by route tag
-(`tag [ ... ]`), among its other conditions. The route tag is the value the
-source protocol attached to the route, for example the `tag` leaf of a static
-route.
+A `statement` rule narrows by inline `prefix <cidr> { ge; le; }`, pure-data
+`prefix-list`, address family (`family [ ... ]`), and route tag (`tag [ ... ]`),
+among its other conditions. The route tag is the value the source protocol
+attached to the route, for example the `tag` leaf of a static route.
 <!-- source: internal/component/config/loader_redistribute.go -- importChain -->
 <!-- source: internal/plugins/redistribute/config.go -- compileRuleChains -->
 <!-- source: internal/plugins/redistribute/register_reference.go -- importFiltersPattern -->
@@ -297,15 +306,19 @@ route.
 
 ```
 policy {
-    match redistribute-ospf-static {
-        tag [ 4242 ];
+    statement redistribute-ospf-static {
+        rule allow-tag-4242 {
+            when { tag [ 4242 ]; }
+            action accept;
+        }
+        default deny;
     }
 }
 redistribute {
     destination ospf {
         import static {
             filters [ redistribute-ospf-static ];
-            final accept;
+            final reject;
         }
     }
 }
@@ -370,7 +383,7 @@ reject it.
 
 ### Setting the metric
 
-A `modify` instance in the import chain can `set metric`. What the destination
+A `statement` rule in the import chain can `set { metric <n>; }` (and `set { tag <n>; }`). What the destination
 does with that metric depends on the protocol:
 
 | Destination | A `set metric` becomes | With no `set metric` |
@@ -399,15 +412,18 @@ IGP cost, a static route's zero) is not a figure a BGP neighbour can compare.
 
 ```
 policy {
-    modify redistribute-bgp-static {
-        set { metric 50; }
+    statement redistribute-bgp-static {
+        rule mark-metric {
+            set { metric 50; }
+            action accept;
+        }
     }
 }
 redistribute {
     destination bgp {
         import static {
             filters [ redistribute-bgp-static ];
-            final accept;
+            final reject;
         }
     }
 }
@@ -418,30 +434,30 @@ redistribute {
 The import chain decides what may leave the source. IS-IS also judges every
 route it receives with its own chain, `isis filter export`, before the route
 enters its LSP. A route that chain rejects is not advertised, and a prefix it
-advertised before is withdrawn. A `modify` instance's `set metric` there is the
-prefix metric, and it replaces any metric the import chain set. The export chain
-cannot match on `level`: the level is where IS-IS injects the route, at every
-level the router originates, not a property the route arrives with, so a
-`match level` there is refused at load. `ze config validate` refuses a name in
-`filters` that the `policy` root does not define.
+advertised before is withdrawn. A `statement` rule's `set { metric <n>; }`
+there is the prefix metric, and it replaces any metric the import chain set.
+The export chain cannot match on `level`: the level is where IS-IS injects the
+route, at every level the router originates, not a property the route arrives
+with, so a `when { level [ ... ]; }` there is refused at load.
+`ze config validate` refuses a name in `filters` that the `policy` root does
+not define.
 
 ```
 policy {
-    prefix-list loopbacks {
-        entry 0.0.0.0/0 { ge 32; le 32; action accept; }
-    }
-    match loopback-prefixes {
-        prefix-list loopbacks;
-    }
-    modify loopback-metric {
-        set { metric 10; }
+    statement loopback-export {
+        rule allow-loopbacks {
+            when { prefix 0.0.0.0/0 { ge 32; le 32; } }
+            set { metric 10; }
+            action accept;
+        }
+        default deny;
     }
 }
 isis {
     filter {
         export {
-            filters [ loopback-prefixes loopback-metric ];
-            final accept;
+            filters [ loopback-export ];
+            final reject;
         }
     }
 }

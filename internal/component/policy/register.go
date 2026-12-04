@@ -7,6 +7,7 @@ package policy
 import (
 	"net"
 
+	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	policyyang "github.com/ze-software/ze/internal/component/policy/yang"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -14,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -92,6 +94,9 @@ func init() {
 	if err := diagnostic.RegisterDoctorCheck(igpImportDoctorCheck); err != nil {
 		panic("BUG: policy: doctor check registration refused: " + err.Error())
 	}
+	if err := config.RegisterTargetValidator(nextIntoDefaultDenyCheckName, validatePolicyNextIntoDefaultDeny); err != nil {
+		panic("BUG: policy: target validator registration refused: " + err.Error())
+	}
 
 	if err := registry.Register(registry.Registration{
 		Name:        PluginName,
@@ -103,6 +108,15 @@ func init() {
 		// The policy plugin publishes the Loc-RIB import chains, so it owns
 		// the metrics of what they hide (locrib/policy_metrics.go).
 		ConfigureMetrics: locrib.SetPolicyMetricsRegistry,
+		DoctorChecks: []registry.DoctorCheckDef{{
+			Name:         nextIntoDefaultDenyCheckName,
+			Phase:        rpc.DoctorPhasePostConfig,
+			Order:        2305,
+			Dependencies: []string{"config-tree"},
+			Platforms:    []string{diagnostic.DoctorPlatformAny},
+			Codes:        []string{CodeDoctorPolicyNextIntoDefaultDeny},
+			Check:        checkPolicyNextIntoDefaultDeny,
+		}},
 	}); err != nil {
 		panic("BUG: policy: registration failed: " + err.Error())
 	}

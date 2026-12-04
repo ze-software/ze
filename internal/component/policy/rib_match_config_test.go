@@ -23,7 +23,7 @@ func importChain(root, name string) string {
 const matchPolicy = `
 policy {
 	prefix-list ALL {
-		entry 0.0.0.0/0 { le 32; action accept; }
+		entry any { prefix 0.0.0.0/0; le 32; }
 	}
 	modify T100 {
 		match { tag [ 100 ]; }

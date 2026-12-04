@@ -16,9 +16,12 @@ package policy
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/ze-software/ze/internal/core/configorder"
 )
 
 // MatchFilterType is the ze:filter list of the generic match filter.
@@ -202,6 +205,56 @@ type Match[V any] struct {
 // resolve refuses, and a condition this view cannot judge are each an error
 // naming the condition.
 func CompileMatch[V any](set *Conditions[V], cfg map[string]any, sourceOnly bool, resolve InstanceResolver) (*Match[V], error) {
+	m, err := compileConditions(set, cfg, sourceOnly, "match", resolve)
+	if err != nil {
+		return nil, err
+	}
+	if sourceOnly {
+		return m, nil
+	}
+	rejectMatching, err := parseMatchAction(cfg)
+	if err != nil {
+		return nil, err
+	}
+	m.rejectMatching = rejectMatching
+	return m, nil
+}
+
+// CompileWhen compiles the conditions of a statement rule's `when` container
+// over the checks set holds, without parsing a legacy match action leaf. When
+// cfg is nil or empty, it returns an empty *Match[V] whose Matches returns
+// true, nil. Any condition key in cfg that this view cannot judge (or that is
+// not a registered condition) is refused naming the condition.
+func CompileWhen[V any](set *Conditions[V], cfg map[string]any, resolve InstanceResolver) (*Match[V], error) {
+	if len(cfg) == 0 {
+		return &Match[V]{}, nil
+	}
+	m, err := compileConditions(set, cfg, false, "when", resolve)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range slices.Sorted(maps.Keys(cfg)) {
+		if strings.HasPrefix(key, configorder.KeyPrefix) {
+			continue
+		}
+		if !conditionKeyDeclared(key) {
+			return nil, fmt.Errorf("when %s: the condition cannot judge %s; use it on a chain whose routes it can judge",
+				key, set.view)
+		}
+	}
+	return m, nil
+}
+
+func conditionKeyDeclared(key string) bool {
+	for _, d := range declaredConditions() {
+		if d.condition.key == key {
+			return true
+		}
+	}
+	return false
+}
+
+func compileConditions[V any](set *Conditions[V], cfg map[string]any, sourceOnly bool, label string, resolve InstanceResolver) (*Match[V], error) {
 	m := &Match[V]{}
 	for _, d := range declaredConditions() {
 		if sourceOnly && !d.source {
@@ -213,23 +266,15 @@ func CompileMatch[V any](set *Conditions[V], cfg map[string]any, sourceOnly bool
 		}
 		compile, ok := set.compiler(d.condition)
 		if !ok {
-			return nil, fmt.Errorf("match %s: the condition cannot judge %s; use it on a chain whose routes it can judge",
-				d.condition.key, set.view)
+			return nil, fmt.Errorf("%s %s: the condition cannot judge %s; use it on a chain whose routes it can judge",
+				label, d.condition.key, set.view)
 		}
 		check, err := compile(value, resolve)
 		if err != nil {
-			return nil, fmt.Errorf("match %s: %w", d.condition.key, err)
+			return nil, fmt.Errorf("%s %s: %w", label, d.condition.key, err)
 		}
 		m.checks = append(m.checks, check)
 	}
-	if sourceOnly {
-		return m, nil
-	}
-	rejectMatching, err := parseMatchAction(cfg)
-	if err != nil {
-		return nil, err
-	}
-	m.rejectMatching = rejectMatching
 	return m, nil
 }
 
