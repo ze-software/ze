@@ -3,9 +3,9 @@
 | Field | Value |
 |-------|-------|
 | Status | design |
-| Priority | P1 |
+| Priority | P3 |
 | Subsystem | bgp |
-| Release reason | Required receiver controls and bounded storage belong to the shipped BGP-LS capability. |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | Scope | protocol |
 | RFC gaps | RFC9552-8.2.3-1, RFC9552-8.2.3-3 |
 | Depends | - |
@@ -536,7 +536,7 @@ The counter-leak class (R-2): every session close path (NOTIFICATION sent/receiv
 | 13 | Route metadata keys added/changed? | No | none |
 | 14 | Prometheus counters added/changed? | Yes | `docs/plugin-development/metrics.md` |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | none |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Checked via `./le spec citation anchors spec plan/release/fixes/spec-bgp-ls-receiver-accept-and-limit-controls.md`. Declared `// Design:` pages of modified files: `docs/architecture/core-design.md` (modified: Section 15), `docs/architecture/config/syntax.md` (modified: `bgp > prefix-limit` syntax), `docs/architecture/testing/interop.md` (modified: new scenarios), `docs/architecture/buffer-architecture.md` (declared by `session.go`: **unaffected**, because no read/write buffer pool, ownership rule, or copy trigger changes), `docs/architecture/behavior/peer-lifecycle.md` (declared by `peer_session_factory.go`: **unaffected**, because session creation, reconnect backoff, collision, and FSM lifecycle are unchanged; `newSessionWithEpoch` only attaches the reactor ceiling pointer), and `docs/guide/config-reload.md` (declared by `reload_globals.go`: **unaffected** or updated in Phase 4 if global reload table lists `prefix-limit`). |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | Checked via `./le spec citation anchors spec plan/post-release/features/spec-bgp-ls-receiver-accept-and-limit-controls.md`. Declared `// Design:` pages of modified files: `docs/architecture/core-design.md` (modified: Section 15), `docs/architecture/config/syntax.md` (modified: `bgp > prefix-limit` syntax), `docs/architecture/testing/interop.md` (modified: new scenarios), `docs/architecture/buffer-architecture.md` (declared by `session.go`: **unaffected**, because no read/write buffer pool, ownership rule, or copy trigger changes), `docs/architecture/behavior/peer-lifecycle.md` (declared by `peer_session_factory.go`: **unaffected**, because session creation, reconnect backoff, collision, and FSM lifecycle are unchanged; `newSessionWithEpoch` only attaches the reactor ceiling pointer), and `docs/guide/config-reload.md` (declared by `reload_globals.go`: **unaffected** or updated in Phase 4 if global reload table lists `prefix-limit`). |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | verify `prefix { maximum }` examples in `docs/guide/configuration.md` remain valid alongside the new `bgp > prefix-limit` block |
 
 ### Discovery (`ai/rules/repo-maintenance.md`)
@@ -717,4 +717,4 @@ The ceiling's refusal check in `router_ceiling.go` / `session_prefix.go` carries
 - [ ] `/ze-review` gate clean, recorded via `./le spec review record`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/release/fixes/spec-bgp-ls-receiver-accept-and-limit-controls.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
+- [ ] **Commit B:** `remove plan/post-release/features/spec-bgp-ls-receiver-accept-and-limit-controls.md` only, in the same `./le commit create` script (commit A preserves the spec in history)

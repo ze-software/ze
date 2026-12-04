@@ -196,7 +196,7 @@ var selectorDecisionCopies = struct {
 		"plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding.md":         true,
 		"plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md":                               true,
 		"plan/release/fixes/spec-bgp-link-local-only-next-hop.md":                                   true,
-		"plan/release/fixes/spec-bgp-ls-receiver-accept-and-limit-controls.md":                      true,
+		"plan/post-release/features/spec-bgp-ls-receiver-accept-and-limit-controls.md":              true,
 		"plan/release/fixes/spec-bgp-next-hop-auto-rewrites-for-ebgp.md":                            true,
 		"plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md":                               true,
 		"plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md":                              true,
