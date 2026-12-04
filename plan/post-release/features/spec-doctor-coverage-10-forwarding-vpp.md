@@ -6,9 +6,9 @@
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | vpp |
-| Release reason | `ai/META-DECISIONS.md` (Goal and scope): VPP is post-release, because there is not the time to finish it before the first release, and no VPP work holds that release (Thomas, 2026-11-28, voice-transcribed: "VPP is for post-release", then "yes we do not have the time to complete VPP before the release"). These are the VPP doctor classes of `plan/release/validation/spec-doctor-coverage-10-forwarding.md`, which keeps its kernel classes in the release |
+| Release reason | `ai/META-DECISIONS.md` (Goal and scope): VPP is post-release, because there is not the time to finish it before the first release, and no VPP work holds that release (Thomas, 2026-11-28, voice-transcribed: "VPP is for post-release", then "yes we do not have the time to complete VPP before the release"). These are the VPP doctor classes of `plan/post-release/features/spec-doctor-coverage-10-forwarding.md`, which keeps its kernel classes in the release |
 | RFC gaps | - |
-| Depends | `plan/release/validation/spec-doctor-coverage-10-forwarding.md`: its renamed report codes (AC-1) and its shared mechanisms land first, and its Required Reading, Existing Mechanisms, Data Flow and Risks hold for these rows too |
+| Depends | `plan/post-release/features/spec-doctor-coverage-10-forwarding.md`: its renamed report codes (AC-1) and its shared mechanisms land first, and its Required Reading, Existing Mechanisms, Data Flow and Risks hold for these rows too |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-11-28 |
@@ -26,7 +26,7 @@ report` counts them covered. The packages are `internal/component/vpp`,
 `internal/plugins/firewall/vpp` and `internal/plugins/traffic/vpp`, 11 gap rows
 of the A9 slice of the doctor problem inventory.
 
-Source: `plan/release/validation/spec-doctor-coverage-10-forwarding.md`, which
+Source: `plan/post-release/features/spec-doctor-coverage-10-forwarding.md`, which
 held these rows until the owner's ruling of 2026-11-28 that VPP is
 post-release. Its `### VPP` section, its AC-5, AC-35 and AC-108, the VPP lines
 of its AC-103, AC-105 and AC-107, its phases P8 and P9, and their tests, wiring
@@ -53,7 +53,7 @@ Constraints carried from the source, already known:
 ### Architecture Docs
 - [ ] `ai/doors/system.md`, `ai/doors/forwarding.md` - the process boundary, ownership by the `ze/` tag, the report bus is process-local
 - [ ] `docs/architecture/doctor-and-health-checks.md` - phases, owners, the `runtime` phase
-- [ ] `plan/release/validation/spec-doctor-coverage-10-forwarding.md` - the source: its Required Reading, Existing Mechanisms, Data Flow and Risks
+- [ ] `plan/post-release/features/spec-doctor-coverage-10-forwarding.md` - the source: its Required Reading, Existing Mechanisms, Data Flow and Risks
 
 ## Current Behavior (MANDATORY)
 

@@ -8,7 +8,7 @@
 | Subsystem | daemon |
 | Release reason | The routing-protocols area (BFD, LDP, RSVP-TE, OSPF, IS-IS) ships Experimental in the first release under the owner's scope rule, so this is post-release work. |
 | RFC gaps | - |
-| Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the local route asking the daemon, the `recent-events` check, the doctor-coverage gate; landed in commits ce58dddf53 and fc96556110); `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a (cross-cutting codes `doctor-plugin-stopped`, `doctor-internal-defect`, the transient-code registration, a raise carrying its fix) and phase P0b (the plugin report route phase S2 uses); `plan/release/validation/spec-doctor-coverage-10-forwarding.md` for the MPLS writer-side codes: `doctor-fib-kernel-mpls-install` and `doctor-fib-kernel-mpls-remove` (its AC-83, AC-84), the failed install or removal seen by the writer, which AC-28 and AC-43 here do not duplicate: they compare the protocol's own table with the kernel; `plan/release/validation/spec-doctor-coverage-11-hub-engine.md` adds a route field to `DoctorCheckContext` (its Required Reading), which AC-9c does not need because each owner answers from its own recorded bind result |
+| Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the local route asking the daemon, the `recent-events` check, the doctor-coverage gate; landed in commits ce58dddf53 and fc96556110); `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a (cross-cutting codes `doctor-plugin-stopped`, `doctor-internal-defect`, the transient-code registration, a raise carrying its fix) and phase P0b (the plugin report route phase S2 uses); `plan/post-release/features/spec-doctor-coverage-10-forwarding.md` for the MPLS writer-side codes: `doctor-fib-kernel-mpls-install` and `doctor-fib-kernel-mpls-remove` (its AC-83, AC-84), the failed install or removal seen by the writer, which AC-28 and AC-43 here do not duplicate: they compare the protocol's own table with the kernel; `plan/release/validation/spec-doctor-coverage-11-hub-engine.md` adds a route field to `DoctorCheckContext` (its Required Reading), which AC-9c does not need because each owner answers from its own recorded bind result |
 | Phase | ready |
 | Handoff | - |
 | Updated | 2026-11-11 |
@@ -178,7 +178,7 @@ area's packages names its doctor code (owner decision O-2 of the parent), so
 |----------|--------|
 | What breaks if this is wrong? | false or missing doctor rows; the IS-IS start fix changes start behavior on a box with a missing circuit device (the plugin keeps running) |
 | How is it reverted? | one commit per protocol phase |
-| Who else touches this path? | `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` (P0b report raise, P0a plugin-stopped codes), `plan/release/validation/spec-doctor-coverage-10-forwarding.md` (fib-kernel MPLS codes), `plan/post-release/features/spec-ospf-isis-bfd-vrrp-one-off-defects.md` (same packages) |
+| Who else touches this path? | `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` (P0b report raise, P0a plugin-stopped codes), `plan/post-release/features/spec-doctor-coverage-10-forwarding.md` (fib-kernel MPLS codes), `plan/post-release/features/spec-ospf-isis-bfd-vrrp-one-off-defects.md` (same packages) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 

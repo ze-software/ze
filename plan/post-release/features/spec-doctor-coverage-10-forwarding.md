@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | ready |
 | Scope | plugin |
-| Priority | P2 |
+| Priority | P3 |
 | Subsystem | daemon |
-| Release reason | `ai/META-DECISIONS.md` (Goal and scope): `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it; O-3 of `spec-doctor-coverage-1-audit-and-gate` makes every area child release work |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the doctor-coverage gate, the `recent-events` check: landed in commits ce58dddf53 and fc96556110); AC-7 also `plan/post-release/features/spec-doctor-coverage-2-home-cpe-batch.md` phase 4 (its name-resolver check); the cross-cutting plugin codes (`doctor-plugin-stopped`, `doctor-plugin-config-unapplied`, `doctor-plugin-setup-failed`, `doctor-plugin-external-unsupported`, `doctor-internal-defect`), the event-code registration and the report-bus fix convention are `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a; AC-2 and AC-104 also need that spec's AC-45, the `pre-config` check over `registry.SetupResults` that declares and reports `doctor-plugin-setup-failed`, which their sites feed through `registry.RecordSetup`; AC-25 and AC-26 raise under `doctor-dns-source-consumer-stale` and `doctor-resolv-conf-stale`, declared by the `dns-source-selection` check of `plan/post-release/features/spec-doctor-coverage-5-appliance.md` (its AC-14, AC-17, AC-18). AC-7, AC-20 and AC-37 reuse child 2's `doctor-iface-name-unresolved`, `doctor-pppoe-client-pd-not-received` and `doctor-pppoe-client-no-session`, which no file of the tree spells yet (grep 2026-11-11), so those rows wait on child 2's registration. AC-72's IRR store lines follow `plan/release/validation/spec-doctor-coverage-15-system.md` AC-19, which moves the two shared `store.go` stale Warn lines into each owner's refresh caller. Commit 149497ce12 settles the plugin route (Existing Mechanisms, "Plugin doctor checks"). This spec builds none of them. AC-111 is homed here by `spec-fib-dummy` (its choice C-5 (a) and Known Limitations, 2026-11-24) and needs nothing from that spec: a selection of `fib p4` alone, or of the VPP plane, meets its condition today, and `fib dummy` meets it once that spec lands |
 | Phase | - |
@@ -483,7 +483,7 @@ Post-release by the owner's ruling of 2026-11-28 that VPP is post-release. AC-89
 | 13 | Route metadata keys added/changed? | No | none |
 | 14 | Prometheus counters added/changed? | No | none |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | Yes | `docs/guide/status.md` (new show command, nf_tables capability) |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | named now: `docs/architecture/static-routes.md` (fib sync-failure code); `docs/architecture/firewall/backend-command-dispatch.md` (declared by `firewall/nft/health.go`: updated, the row filters on owner constants); `docs/architecture/l2tp/cpe-1-pppoe-client.md` (declared by `pppoe_client.go`: updated, the IPv4 route and session sysctl rows); `docs/features/interfaces.md` (declared by the iface files: updated, the unknown `sysctl-profile` refusal and the interface doctor rows); `docs/features/ai-first.md` (declared by `codes.go`: unaffected, the diagnostic record keeps its fields and gains codes only); the rest derived by `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-10-forwarding.md` in each phase |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | named now: `docs/architecture/static-routes.md` (fib sync-failure code); `docs/architecture/firewall/backend-command-dispatch.md` (declared by `firewall/nft/health.go`: updated, the row filters on owner constants); `docs/architecture/l2tp/cpe-1-pppoe-client.md` (declared by `pppoe_client.go`: updated, the IPv4 route and session sysctl rows); `docs/features/interfaces.md` (declared by the iface files: updated, the unknown `sysctl-profile` refusal and the interface doctor rows); `docs/features/ai-first.md` (declared by `codes.go`: unaffected, the diagnostic record keeps its fields and gains codes only); the rest derived by `./le spec citation anchors spec plan/post-release/features/spec-doctor-coverage-10-forwarding.md` in each phase |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/health-checks.md` sample `show warnings` codes |
 
 ## Implementation Steps
@@ -617,4 +617,4 @@ Each package is sized for one agent of about 60 tool calls. Agents edit; every t
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] **Commit A:** code + tests + docs + edited spec + the four journal rows turned `fixed:`
-- [ ] **Commit B:** `remove plan/release/validation/spec-doctor-coverage-10-forwarding.md` only
+- [ ] **Commit B:** `remove plan/post-release/features/spec-doctor-coverage-10-forwarding.md` only

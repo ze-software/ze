@@ -152,7 +152,7 @@ const (
 const (
 	selectorCoreDesignFile            = "docs/architecture/core-design.md"
 	selectorQemuIntegrationFile       = "docs/architecture/testing/qemu-integration.md"
-	selectorDoctorForwardingSpecFile  = "plan/release/validation/spec-doctor-coverage-10-forwarding.md"
+	selectorDoctorForwardingSpecFile  = "plan/post-release/features/spec-doctor-coverage-10-forwarding.md"
 	selectorFibDummySpecFile          = "plan/release/features/spec-fib-dummy.md"
 	selectorPublishedYANGTreeFile     = "internal/le/site/testdata/published-yang-config-tree.json"
 	selectorExclusiveGroupFirewallIRR = "option=exclusive:group=firewall-irr-nft"
@@ -401,7 +401,7 @@ var retiredSelectorLiterals = [...]retiredSelectorException{
 		why:   selectorMonitorNetlinkWhy,
 	},
 	{
-		file:  "plan/release/validation/spec-doctor-coverage-10-forwarding.md",
+		file:  "plan/post-release/features/spec-doctor-coverage-10-forwarding.md",
 		old:   selectorValNetlink,
 		lines: []string{"`policyroute-netlink`"},
 		why:   selectorPolicyRouteCodeWhy,
