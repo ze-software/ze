@@ -233,8 +233,15 @@ stress-repro 80, `mv` over the live file, live run.
   docs spec-workflow.md, .claude/hooks/README.md, HOOK-FRICTION.md): package
   GREEN after round 3, but the third independent review found D1/D2/D3
   (unplaceable or whitespace-split brace groups and an early unclosed `{` in
-  interpreter bodies) still passing where the old code refused; a continuation
-  agent was closing them at handoff. Needs a fourth review, then commit, then
+  interpreter bodies) still passing where the old code refused; the
+  continuation landed (`braceSpans`, `braceReadings` capped at 1024 readings
+  then refused, `ownerRecordLineNamed`, D rows added) but is UNRUN: the package
+  could not build at handoff because another session's in-flight
+  `internal/component/config/serialize.go`/`flatten.go`/`tree.go` edit
+  (`serializeListBlocks` signature, `writtenListKeyMetadata`) broke
+  `internal/component/config`. Open for the owner: a glob in the directory's
+  own segment glued to code syntax in a data body (`"rm -rf tmp/spec-desig?"])`)
+  passes, as it did before. Needs the package run, a fourth review, then commit, then
   re-seal `hookSourcesDigest` (`internal/le/ai/hooks/fixtures.go`). Residue
   listed "open, for the owner to decide" in spec-workflow.md.
 - Driver waits added (plugin_fixture_01_adj_rib.go, plugin_fixture_04_bmp_slow.go,
