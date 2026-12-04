@@ -305,9 +305,10 @@ func (r *Reactor) notifyMessageReceiverFrom(originalPeer *Peer, captured *Sessio
 		panic(transferredReadBufferPanic{cause: cause, buffer: buf})
 	}()
 	kept = r.notifyOneMessage(originalPeer, captured, peerAddr, msgType, rawBytes, wireUpdate, ctxID, direction, buf, meta, sentSourcePeerStr, sourceMessageID, ingressPolicyUndecided, 0, false, "", &follow)
-	// One source decision yields at most two removal bodies and its surviving
-	// output (or an rs-client filtered retention). Already-judged continuations
-	// cannot enqueue another policy run.
+	// One source decision yields at most two removal bodies, its surviving
+	// output (plus any multi-prefix policy split groups, bounded by the
+	// received UPDATE's prefix count), and any rs-client filtered retention.
+	// Already-judged continuations cannot enqueue another policy run.
 	for len(follow) > 0 {
 		next := follow[0]
 		follow[0] = ingressPolicyContinuation{}
@@ -799,6 +800,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 	}
 	var partialDenied []partialDeniedIngress
 	var policyRemovals [][]byte
+	var extraAccepted [][]byte
 	if policyDisposition != ingressPolicyAlreadyApplied && direction == rpc.DirectionReceived && wireUpdate != nil && !endOfRIB && len(r.orderedIngressSteps) > 0 {
 		src := filterapi.PeerFilterInfo{
 			Address:  peerAddr,
@@ -929,6 +931,9 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 					sessionLogger().Debug("modified WireUpdate.Attrs error", "peer", peerAddr, "error", parseErr)
 				}
 			}
+			if len(res.extraPayloads) > 0 {
+				extraAccepted = append(extraAccepted, res.extraPayloads...)
+			}
 			if res.deniedPayload != nil {
 				// Partial-accept policy rewrite (e.g. a prefix-list dropping a
 				// subset of prefixes from a multi-NLRI UPDATE): after the
@@ -969,11 +974,17 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 			body: wireUpdate.Payload(), ownsBody: wireUpdate.OwnsPayload(),
 			epoch: sourcePolicyEpoch, meta: routeMeta, buffer: buf,
 		})
+		for _, body := range extraAccepted {
+			*follow = append(*follow, ingressPolicyContinuation{body: body, ownsBody: true, epoch: sourcePolicyEpoch, meta: routeMeta})
+		}
 		for _, denied := range partialDenied {
 			// RFC 4271 Section 9 (enqueueFilteredIngress).
 			enqueueFilteredIngress(denied.body, bgpctx.Registry.Get(wireUpdate.SourceCtxID()), sourcePolicyEpoch, denied.step, denied.retain, peerAddr, follow)
 		}
 		return false
+	}
+	for _, body := range extraAccepted {
+		*follow = append(*follow, ingressPolicyContinuation{body: body, ownsBody: true, epoch: sourcePolicyEpoch, meta: routeMeta})
 	}
 	for _, denied := range partialDenied {
 		// RFC 4271 Section 9 (enqueueFilteredIngress).

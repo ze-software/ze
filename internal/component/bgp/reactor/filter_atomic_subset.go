@@ -27,6 +27,22 @@ import (
 // Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST be
 // withdrawn from service by means of an UPDATE message (see 9.2)."
 func atomicAggregatePolicyRemovals(input, output []byte, ctxID bgpctx.ContextID) ([][]byte, error) {
+	if bytes.Equal(input, output) {
+		return nil, nil
+	}
+	one := [1][]byte{output}
+	return atomicAggregatePolicyRemovalsMulti(input, one[:], ctxID)
+}
+
+// atomicAggregatePolicyRemovalsMulti returns owned withdrawal bodies for
+// original marked identities absent from EVERY admitted output in outputs.
+// Used when a multi-prefix UPDATE splits across statement rules so a prefix
+// kept in group B is never retired as omitted from group A.
+//
+// RFC 4271 Section 9.1.3: "If a route in Loc-RIB is excluded from a particular
+// Adj-RIB-Out, the previously advertised route in that Adj-RIB-Out MUST be
+// withdrawn from service by means of an UPDATE message (see 9.2)."
+func atomicAggregatePolicyRemovalsMulti(input []byte, outputs [][]byte, ctxID bgpctx.ContextID) ([][]byte, error) {
 	if len(input) > maxUpdateBody {
 		return nil, errAtomicPolicySize
 	}
@@ -43,15 +59,14 @@ func atomicAggregatePolicyRemovals(input, output []byte, ctxID bgpctx.ContextID)
 	if !marked {
 		return nil, nil
 	}
-	if bytes.Equal(input, output) {
-		return nil, nil
-	}
 	ctx := bgpctx.Registry.Get(ctxID)
 	if ctx == nil {
 		return nil, errAtomicPolicyContext
 	}
-	if len(output) > maxUpdateBody {
-		return nil, errAtomicPolicySize
+	for _, out := range outputs {
+		if len(out) > maxUpdateBody {
+			return nil, errAtomicPolicySize
+		}
 	}
 	scratch, ok := atomicSubsetPool.Get().(*atomicSubsetScratch)
 	if !ok {
@@ -70,8 +85,10 @@ func atomicAggregatePolicyRemovals(input, output []byte, ctxID bgpctx.ContextID)
 	if err := fwdBodySections(input, scratch.sourceSection); err != nil {
 		return nil, err
 	}
-	if err := fwdBodySections(output, scratch.coverSection); err != nil {
-		return nil, err
+	for _, out := range outputs {
+		if err := fwdBodySections(out, scratch.coverSection); err != nil {
+			return nil, err
+		}
 	}
 	missing := false
 	for i := range scratch.keys.arena.records {

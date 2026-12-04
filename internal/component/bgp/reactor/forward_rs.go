@@ -198,8 +198,8 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 			skipped = append(skipped, pf.forwardTarget())
 			continue
 		}
-		// RFC 8212 Section 3: cached forwarding applies the same destination final.
-		if !pf.exportPolicy.AcceptsExportAtEnd(pf.isEBGP, filterapi.ExportExplicit) {
+		// RFC 8212 Section 3: cached forwarding applies the same destination admission.
+		if !pf.exportPolicy.CanAcceptExport(pf.isEBGP, filterapi.ExportExplicit) {
 			skipped = append(skipped, pf.forwardTarget())
 			continue
 		}
@@ -242,7 +242,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 			continue
 		}
 		// RFC 8212 Section 3: retry uses the current coherent destination facts.
-		if !pf.exportPolicy.AcceptsExportAtEnd(pf.isEBGP, filterapi.ExportExplicit) {
+		if !pf.exportPolicy.CanAcceptExport(pf.isEBGP, filterapi.ExportExplicit) {
 			skipped = append(skipped, pf.forwardTarget())
 			continue
 		}
@@ -524,6 +524,13 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 			res := r.runEgressPolicyChainForPeer(peer, facts.exportPolicy, facts.addrStr, facts.peerAS, facts.localAS, !facts.isEBGP,
 				&chainSession, wire)
 			if res.accept {
+				if len(res.extraGroups) > 0 {
+					// Multi-prefix split across distinct attribute groups defers
+					// to the general cached rail (forwardUpdateCore) which
+					// dispatches every group with full post-policy egress rules.
+					skipped = append(skipped, facts.forwardTarget())
+					continue
+				}
 				treatments = res.treatments
 				policyRemovals = res.removals
 				egressNextHop = res.nextHop

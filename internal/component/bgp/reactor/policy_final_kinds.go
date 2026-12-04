@@ -32,8 +32,8 @@ func exportFinalDisposition(policy filterapi.Policy, external, ordinary bool) ex
 	if ordinary {
 		kind = filterapi.ExportOrdinaryLearned
 	}
-	return exportFinalKinds{local: policy.AcceptsExportAtEnd(external, filterapi.ExportExplicit),
-		learned: policy.AcceptsExportAtEnd(external, kind)}
+	return exportFinalKinds{local: policy.CanAcceptExport(external, filterapi.ExportExplicit),
+		learned: policy.CanAcceptExport(external, kind)}
 }
 
 func (before exportFinalKinds) restores(after exportFinalKinds) bool {

@@ -53,15 +53,16 @@ func (p *Peer) newSessionWithEpoch(epoch negotiationEpoch) *Session {
 	session.aigpPeer = p
 	session.egressFinalAccepts = func(kind filterapi.ExportKind) bool {
 		if facts := p.forwardFacts(); facts != nil {
-			// RFC 8212 Section 3.
-			return facts.exportPolicy.AcceptsExportAtEnd(facts.isEBGP, kind)
+			// RFC 8212 Section 3: a policy with an early-accepting statement
+			// rule can accept routes even when its final disposition rejects.
+			return facts.exportPolicy.CanAcceptExport(facts.isEBGP, kind)
 		}
 		p.mu.RLock()
 		defer p.mu.RUnlock()
 		if p.settings.PeerAS == 0 {
 			return false
 		}
-		return p.settings.ExportPolicy.AcceptsExportAtEnd(p.settings.IsEBGP(), kind)
+		return p.settings.ExportPolicy.CanAcceptExport(p.settings.IsEBGP(), kind)
 	}
 	session.prefixMetricsRetired = &p.stopping
 	session.onPrefixMetricFamily = p.recordPrefixMetricFamily

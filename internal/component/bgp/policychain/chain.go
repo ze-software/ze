@@ -160,6 +160,10 @@ type Chain struct {
 	// configured (CompileUnconfigured): final is zero, and the session ends
 	// the run (endFinal).
 	unconfigured bool
+	// hasPerPrefixStatement is true when at least one member is a compiled
+	// statement whose rules read prefix, so a multi-prefix UPDATE may split
+	// across rules with distinct attribute deltas.
+	hasPerPrefixStatement bool
 	// bases and the two readers serve Apply's increment and decrement.
 	bases                Bases
 	localPreference, med policyview.Reader
@@ -270,6 +274,9 @@ func compileChain(attachment string, reg *policy.Registry, members []Member, fin
 		compiled, err := compileMember(attachment, reg, m.Name)
 		if err != nil {
 			return nil, err
+		}
+		if compiled.statement != nil && compiled.statement.perPrefix {
+			chain.hasPerPrefixStatement = true
 		}
 		chain.members = append(chain.members, compiled)
 	}
@@ -401,6 +408,20 @@ func (c *Chain) NamesExternalFilter(plugin, filter string) bool {
 	return false
 }
 
+// CanAcceptEarly reports whether any member of c can return DecisionAccept and
+// accept a route before the chain reaches its final disposition.
+func (c *Chain) CanAcceptEarly() bool {
+	if c == nil {
+		return false
+	}
+	for i := range c.members {
+		if c.members[i].statement != nil && c.members[i].statement.canAccept() {
+			return true
+		}
+	}
+	return false
+}
+
 // registryResolver answers, for a member's compiler, the config of the
 // instance of filterType the member names, from the registry its chain
 // compiles against. A name the registry does not hold, or holds as another
@@ -485,14 +506,16 @@ type RunSets struct {
 	// failures holds the member failures of the last live run (Failures),
 	// at most one per member; its storage is kept across runs.
 	failures []MemberFailure
-	// stmtRoute, stmtTrace, stmtEntry, stmtSurviving, stmtDrops, and
-	// stmtTentative are reusable scratch for in-process statement evaluation.
-	stmtRoute     MatchRoute
-	stmtTrace     Sets
-	stmtEntry     Sets
-	stmtSurviving Sets
-	stmtDrops     [nlriSectionCount][]uint16
-	stmtTentative tentativeOverlayWire
+	// stmtRoute, stmtTrace, stmtEntry, stmtSurviving, stmtDrops,
+	// stmtTentative, and stmtRuleTraces are reusable scratch for in-process
+	// statement evaluation. stmtRuleTraces is populated only on display runs.
+	stmtRoute      MatchRoute
+	stmtTrace      Sets
+	stmtEntry      Sets
+	stmtSurviving  Sets
+	stmtDrops      [nlriSectionCount][]uint16
+	stmtTentative  tentativeOverlayWire
+	stmtRuleTraces []RuleTrace
 }
 
 // SetRoute records what external members are sent for the next runs. The

@@ -631,15 +631,20 @@ func (s *Session) writeUpdateGated(update *message.Update, gate bool) error {
 	if gate && !update.IsEndOfRIBAnyFamily() {
 		input = s.capturePrePolicy(body, s.sendASN4())
 	}
+	var extraBodies [][]byte
 	if gate && s.egressRouteFilter != nil && !update.IsEndOfRIBAnyFamily() {
 		s.gateFailed = false
+		s.gateExtraBodies = nil
 		defer func() {
 			s.gateGeneration = 0
 			s.gateScopeGeneration = 0
 			s.gateFailed = false
+			s.gateExtraBodies = nil
 		}() // the gate stamped it for this write alone
 		suppress, override, follow := s.egressRouteFilter(body)
 		failed := s.gateFailed
+		extraBodies = s.gateExtraBodies
+		s.gateExtraBodies = nil
 		if override != nil {
 			body = override
 			overridden = true
@@ -676,6 +681,21 @@ func (s *Session) writeUpdateGated(update *message.Update, gate bool) error {
 	// return, so a nested write never carries this write's input.
 	defer s.installPrePolicy(input)()
 
+	if err := s.writePostPolicyUpdateBody(body, originated, overridden); err != nil {
+		return err
+	}
+	for _, extra := range extraBodies {
+		if err := s.writePostPolicyUpdateBody(extra, originated, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writePostPolicyUpdateBody validates and writes one post-policy UPDATE body
+// under writeMu. Extracted so multi-prefix policy split groups execute the
+// exact same RFC 2545/4271/7311/8950 guards as the primary body.
+func (s *Session) writePostPolicyUpdateBody(body []byte, originated, overridden bool) error {
 	var nextHop nextHopValue
 	if originated {
 		nextHop = payloadNextHop(body)
@@ -1712,14 +1732,19 @@ func (s *Session) sendAnnounceStamped(route bgptypes.RouteSpec, linkLocalNextHop
 	// The same originate export input writeUpdateGated records, owned before a
 	// filter's nested write can reuse s.writeBuf.
 	input := s.capturePrePolicy(body, asn4)
+	var extraBodies [][]byte
 	if s.egressRouteFilter != nil {
 		s.gateFailed = false
+		s.gateExtraBodies = nil
 		defer func() {
 			s.gateGeneration = 0
 			s.gateScopeGeneration = 0
 			s.gateFailed = false
+			s.gateExtraBodies = nil
 		}() // the gate stamped it for this write alone
 		suppress, override, follow := s.egressRouteFilter(body)
+		extraBodies = s.gateExtraBodies
+		s.gateExtraBodies = nil
 		if override != nil {
 			body = override
 		}
@@ -1736,6 +1761,18 @@ func (s *Session) sendAnnounceStamped(route bgptypes.RouteSpec, linkLocalNextHop
 	}
 	defer s.installPrePolicy(input)()
 
+	if err := s.writeDirectOriginBody(body); err != nil {
+		return err
+	}
+	for _, extra := range extraBodies {
+		if err := s.writeDirectOriginBody(extra); err != nil {
+			return err
+		}
+	}
+	return s.flushWrites()
+}
+
+func (s *Session) writeDirectOriginBody(body []byte) error {
 	// The same RFC 4271 Section 5.1.3 refusal writeUpdateGated makes, on the other
 	// writer of an originated route. This rail encodes a RouteSpec straight into
 	// the session buffer instead of going through writeUpdate, so the question has
@@ -1754,22 +1791,11 @@ func (s *Session) sendAnnounceStamped(route bgptypes.RouteSpec, linkLocalNextHop
 	}
 
 	if aigpPresent(body) && !s.aigpOriginAllowed(body) {
-		if _, err := s.writeUpdateWithoutAIGP(body, false); err != nil {
-			return err
-		}
-		if err := s.flushWrites(); err != nil {
-			return err
-		}
-		return nil
+		_, err := s.writeUpdateWithoutAIGP(body, false)
+		return err
 	}
 
-	if err := s.writeRawUpdateBody(body); err != nil {
-		return err
-	}
-	if err := s.flushWrites(); err != nil {
-		return err
-	}
-	return nil
+	return s.writeRawUpdateBody(body)
 }
 
 // sendWithdraw sends a BGP UPDATE message for withdrawing a route.

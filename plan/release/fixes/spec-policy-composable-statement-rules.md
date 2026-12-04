@@ -9,7 +9,7 @@
 | Release reason | Shipped route policy cannot match different prefix ranges on the same peer with different attribute changes or compose multiple allow rules in one chain, blocking standard border-router and transit configurations before first release. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 4/6 |
+| Phase | 6/6 |
 | Handoff | - |
 | Updated | 2026-12-04 |
 

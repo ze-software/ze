@@ -58,9 +58,10 @@ type orderedIngressStep struct {
 // The caller applies modifiedPayload (rebuild WireUpdate) or drops the route.
 type ingressStepResult struct {
 	accept           bool
-	modifiedPayload  []byte // nil = payload unchanged
-	ownsModifiedBody bool   // GC-owned, immutable replacement, independent of the receipt.
-	teardown         bool   // policy chain requested session teardown (import only)
+	modifiedPayload  []byte   // nil = payload unchanged
+	extraPayloads    [][]byte // additional rewritten UPDATE bodies when a multi-prefix UPDATE splits
+	ownsModifiedBody bool     // GC-owned, immutable replacement, independent of the receipt.
+	teardown         bool     // policy chain requested session teardown (import only)
 	notifyCode       uint8
 	notifySubcode    uint8
 	// followWithdrawal is a second UPDATE payload the step owes the RIB after
@@ -90,6 +91,16 @@ type orderedEgressStep struct {
 	stage int
 }
 
+// egressGroupResult is one additional accepted UPDATE group beyond the primary
+// wireOverride when an export chain splits a multi-prefix UPDATE across rules
+// with distinct attribute deltas.
+type egressGroupResult struct {
+	wireOverride    *wireu.WireUpdate
+	treatments      uint8
+	nextHop         policychain.NextHopIntent
+	nextHopAfterRaw bool
+}
+
 // egressStepResult is the outcome of the export policy chain step for one
 // destination. The chain reads the original payload and may set wireOverride
 // (a full UPDATE-body replacement). accept == false suppresses the
@@ -97,6 +108,9 @@ type orderedEgressStep struct {
 type egressStepResult struct {
 	accept       bool
 	wireOverride *wireu.WireUpdate
+	// extraGroups holds additional accepted UPDATE groups beyond index 0 when a
+	// multi-prefix UPDATE splits across statement rules. Nil on single-outcome runs.
+	extraGroups []egressGroupResult
 	// removals owns source withdrawals admitted before an accepted subset.
 	// An active RIB owner may settle their wire withdrawal or replacement later.
 	removals [][]byte
@@ -211,8 +225,15 @@ func (r *Reactor) runIngressPolicyChainMeta(peer *Peer, peerAddr netip.Addr, src
 			return ingressStepResult{} // a guard miss: notifyOneMessage withdraws every route it names
 		}
 		// The encoder and both filter transports hand over owned output.
-		return ingressStepResult{accept: true, modifiedPayload: res.modifiedPayload, ownsModifiedBody: true,
-			removals: res.removals, deniedPayload: res.deniedPayload}
+		var extraPayloads [][]byte
+		if len(res.extraGroups) > 0 {
+			extraPayloads = make([][]byte, len(res.extraGroups))
+			for i := range res.extraGroups {
+				extraPayloads[i] = res.extraGroups[i].modifiedPayload
+			}
+		}
+		return ingressStepResult{accept: true, modifiedPayload: res.modifiedPayload, extraPayloads: extraPayloads,
+			ownsModifiedBody: true, removals: res.removals, deniedPayload: res.deniedPayload}
 	}
 	if !hasActiveFilter(policy, directionImport) {
 		// RFC 8212 Section 3.
@@ -333,10 +354,28 @@ func (r *Reactor) runEgressPolicyChainASN4ForPeer(owner *Peer, exportPolicy filt
 		if res.failed {
 			return egressStepResult{failed: true} // a guard miss: suppress for this peer
 		}
+		var extraGroups []egressGroupResult
+		if len(res.extraGroups) > 0 {
+			extraGroups = make([]egressGroupResult, len(res.extraGroups))
+			for i := range res.extraGroups {
+				eg := &res.extraGroups[i]
+				var wire *wireu.WireUpdate
+				if eg.modifiedPayload != nil {
+					wire = wireu.NewWireUpdate(eg.modifiedPayload, wireUpdate.SourceCtxID())
+				}
+				extraGroups[i] = egressGroupResult{
+					wireOverride:    wire,
+					treatments:      eg.treatments,
+					nextHop:         eg.nextHop,
+					nextHopAfterRaw: eg.nextHopAfterRaw,
+				}
+			}
+		}
 		if res.modifiedPayload != nil {
 			return egressStepResult{
 				accept:                true,
 				wireOverride:          wireu.NewWireUpdate(res.modifiedPayload, wireUpdate.SourceCtxID()),
+				extraGroups:           extraGroups,
 				treatments:            res.treatments,
 				removals:              res.removals,
 				nextHop:               res.nextHop,
@@ -347,6 +386,7 @@ func (r *Reactor) runEgressPolicyChainASN4ForPeer(owner *Peer, exportPolicy filt
 		}
 		return egressStepResult{
 			accept:                true,
+			extraGroups:           extraGroups,
 			treatments:            res.treatments,
 			nextHop:               res.nextHop,
 			rawOverride:           res.rawOverride,

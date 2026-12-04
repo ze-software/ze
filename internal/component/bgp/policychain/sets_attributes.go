@@ -62,6 +62,20 @@ func (l *valueList[T]) removes(value T) bool {
 	return slices.Contains(l.remove[:l.removeN], value)
 }
 
+// equal reports whether l and other record identical additions and removals.
+func (l *valueList[T]) equal(other *valueList[T]) bool {
+	if l.addN != other.addN {
+		return false
+	}
+	if l.removeN != other.removeN {
+		return false
+	}
+	if !slices.Equal(l.add[:l.addN], other.add[:other.addN]) {
+		return false
+	}
+	return slices.Equal(l.remove[:l.removeN], other.remove[:other.removeN])
+}
+
 // merge folds a later member's list onto l as Sets.merge folds COMMUNITY: a
 // later remove cancels an earlier add, and the later adds come after.
 // Sets.merge MUST have checked both lists' combined capacity first.

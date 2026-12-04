@@ -31,12 +31,12 @@ func (p *Peer) importDecisionRises(next *PeerSettings, copy settingsCopier, unre
 	// RFC 8212 Section 3: "Routes contained in an Adj-RIB-In associated
 	// with an EBGP peer SHALL NOT be considered eligible in the Decision
 	// Process if no explicit Import Policy has been applied." A decision
-	// rises only when the current import policy rejects at its end and the
-	// candidate accepts.
-	if current.ImportPolicy.AcceptsAtEnd(external) {
+	// rises only when the current import policy cannot accept any route and
+	// the candidate can.
+	if current.ImportPolicy.CanAccept(external) {
 		return false, nil
 	}
-	if !candidate.ImportPolicy.AcceptsAtEnd(external) {
+	if !candidate.ImportPolicy.CanAccept(external) {
 		return false, nil
 	}
 	if unresolved {

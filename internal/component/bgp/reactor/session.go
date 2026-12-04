@@ -481,6 +481,10 @@ type Session struct {
 	// cleared before and after every egressRouteFilter call so fail-closed never
 	// synthesizes a withdrawal.
 	gateFailed bool
+	// gateExtraBodies holds additional post-policy UPDATE bodies when an export
+	// statement splits an originated multi-prefix UPDATE across distinct attribute
+	// groups. Guarded by writeMu; cleared before and after every egressRouteFilter call.
+	gateExtraBodies [][]byte
 	// sessionCtx is canceled when this session seals, closes admission, or exits Run.
 	// Background per-session work (such as export policy reconciliation) derives its
 	// context from sessionCtx via context.AfterFunc without spawning extra goroutines.

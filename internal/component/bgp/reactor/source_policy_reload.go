@@ -121,11 +121,11 @@ func (p *Peer) importDecisionFalls(next *PeerSettings, copy settingsCopier, unre
 	copy(&candidate, next)
 	external := current.IsEBGP()
 	// RFC 8212 Section 3: a decision falls only when the current import
-	// policy accepts at its end and the candidate does not.
-	if !current.ImportPolicy.AcceptsAtEnd(external) {
+	// policy can accept routes and the candidate cannot.
+	if !current.ImportPolicy.CanAccept(external) {
 		return false, nil
 	}
-	if candidate.ImportPolicy.AcceptsAtEnd(external) {
+	if candidate.ImportPolicy.CanAccept(external) {
 		return false, nil
 	}
 	if unresolved {
@@ -1097,7 +1097,7 @@ func (inv *sourceInvalidation) rejectNotUndone(ctx context.Context) error {
 	settings := inv.peer.settingsSnapshot()
 	// RFC 8212 Section 3: a peer with no published settings has no accepting
 	// policy either, so it keeps the denial too.
-	rejects := settings == nil || !settings.ImportPolicy.AcceptsAtEnd(settings.IsEBGP())
+	rejects := settings == nil || !settings.ImportPolicy.CanAccept(settings.IsEBGP())
 	if rejects {
 		cause := fmt.Errorf("peer %s: transaction %s was rejected but its rollback did not restore the peer's import "+
 			"policy, and the published policy still rejects its routes; they stay withdrawn under it (RFC 8212 "+

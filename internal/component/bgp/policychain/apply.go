@@ -25,7 +25,13 @@ type Bases struct {
 // the current value or, absent one, against the chain's base. view MUST be the
 // view that Run judged, not yet Cleared.
 func (c *Chain) Apply(view *policyview.View, sets *RunSets, acc *filterapi.ModAccumulator) error {
-	folded := &sets.folded
+	return c.ApplySets(view, &sets.folded, acc)
+}
+
+// ApplySets writes folded as ModAccumulator operations against view. Used by
+// Apply for single-outcome runs and by the reactor for each PrefixGroup when a
+// multi-prefix UPDATE splits across divergent rules.
+func (c *Chain) ApplySets(view *policyview.View, folded *Sets, acc *filterapi.ModAccumulator) error {
 	current := Current{
 		LocalPreferenceBase: c.bases.LocalPreference, HasLocalPreferenceBase: true,
 		MEDBase: c.bases.MED, HasMEDBase: true,

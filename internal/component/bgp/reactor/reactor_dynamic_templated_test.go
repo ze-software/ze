@@ -31,6 +31,10 @@ func (m compiledMarker) SameDecisions(other filterapi.LibraryChain) bool {
 // and runs no member.
 func (compiledMarker) NamesExternalFilter(_, _ string) bool { return false }
 
+// CanAcceptEarly answers false: the marker stands for a compiled chain with no
+// early-accepting statement.
+func (compiledMarker) CanAcceptEarly() bool { return false }
+
 // recordingTemplated is a TemplatedChain that compiles every resolved chain to
 // a compiledMarker, or, when refuse is set, answers the fail-closed policy
 // with an error, as bgp/config does for a resolved name naming no instance.

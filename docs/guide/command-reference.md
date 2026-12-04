@@ -4596,10 +4596,12 @@ these two included. The order was the Go map order until 2026-08, so `| first 1`
 answered a different peer on each call.
 <!-- source: internal/component/bgp/reactor/reactor_api.go -- reactorAPIAdapter.Peers -->
 
-### Policy Test (Dry-Run)
+### Policy Inspection and Test (Dry-Run)
 
 | Command | Access | Purpose |
 |---------|--------|---------|
+| `show policy list` | read-only | List registered filter types, configured `statement` instances (rule count and `default`), and match lists (`prefix-list`, `as-path-list`, `community-match`) |
+| `show policy chain peer <sel> [import\|export]` | read-only | Show the effective import/export filter chain for matching peers, annotating configured `statement` members |
 | `show policy test peer <sel> export update <HEX>` | read-only | Dry-run the peer's configured export chain against a BGP UPDATE |
 | `show policy test peer <sel> export route-kind local update <HEX>` | read-only | Predict export of a local announcement instead of the default learned route |
 | `show policy test peer <sel> import update <HEX>` | read-only | Dry-run the peer's configured import chain against a BGP UPDATE |
@@ -4620,7 +4622,12 @@ export policy, an internal destination rejects learned routes and permits
 local routes, while an external destination rejects both. An internal
 learned-route rejection reports `policy.final-source: learned-export-policy`.
 
-Output is structured JSON with fields: `direction`, `peer`, `action` (accept/reject/modify/undetermined), `trace` (per-filter decisions), `text-before`, `text-after`, `changed-attrs`, and `wire-changes` (the wire-level attribute operations the chain applies, such as `AS_PATH set`, which `text-before` and `text-after` cannot show). An export dry-run toward an internal peer lists no `AS_PATH` operation, because the export chain applies no `as-path-prepend` or `remove-private` toward one (RFC 4271 Section 5.1.2).
+Output is structured JSON with fields: `direction`, `peer`, `action` (accept/reject/modify/undetermined), `trace` (per-filter decisions), `text-before`, `text-after`, `changed-attrs`, `wire-changes` (the wire-level attribute operations the chain applies, such as `AS_PATH set`, which `text-before` and `text-after` cannot show), and optional `groups` when a multi-prefix UPDATE splits across statement rules.
+
+For each `statement` member in `trace`, an optional `rules` array records each evaluated rule (`statement`, `rule`, `matched`, `action`, optional `delta`, and `prefix` when evaluated per prefix). When a packed multi-prefix UPDATE splits across rules with distinct attribute deltas or mixed accept/deny outcomes, `groups` lists each resulting prefix group (`prefixes`, `verdict`, `text-after`, and `wire-changes`) including any denied group (`verdict: "deny"`). An export dry-run toward an internal peer lists no `AS_PATH` operation, because the export chain applies no `as-path-prepend` or `remove-private` toward one (RFC 4271 Section 5.1.2).
+<!-- source: internal/component/cmd/show/show_policy.go -- handleShowPolicyList, collectPolicyInstances -->
+<!-- source: internal/component/bgp/plugins/cmd/policy/handler.go -- handleShowPolicyChain, handleShowPolicyTest -->
+<!-- source: internal/component/bgp/reactor/policy_dryrun_library.go -- traceLibraryChain, renderDryRunSplitGroups -->
 
 If the dry-run discards AS4_PATH during reconstruction, `reason` gives the
 cause and the route text shows the encoded AS_PATH. An attribute the display

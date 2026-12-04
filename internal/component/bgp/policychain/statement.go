@@ -50,6 +50,23 @@ type compiledStatement struct {
 	prefix      policyview.Reader
 }
 
+// canAccept reports whether any rule or the statement default can return
+// DecisionAccept.
+func (s *compiledStatement) canAccept() bool {
+	if s == nil {
+		return false
+	}
+	if s.stmtDefault == policy.StatementDefaultAccept {
+		return true
+	}
+	for i := range s.rules {
+		if s.rules[i].action == policy.StatementActionAccept {
+			return true
+		}
+	}
+	return false
+}
+
 // compiledBGPRule is one ordered rule in a compiledStatement.
 type compiledBGPRule struct {
 	name              string
@@ -302,6 +319,7 @@ func (c *Chain) runStatementMember(m *member, view *policyview.View, sets *RunSe
 	var err error
 	if record != nil {
 		sets.stmtTrace.Reset()
+		sets.stmtRuleTraces = sets.stmtRuleTraces[:0]
 	}
 	func() {
 		defer func() {
@@ -336,20 +354,20 @@ func (c *Chain) runStatementMember(m *member, view *policyview.View, sets *RunSe
 	switch decision {
 	case DecisionReject:
 		sets.folded.Reset()
-		traceStep(record, m, TraceReject, nil, nil)
+		traceStatementStep(record, m, TraceReject, nil, sets.stmtRuleTraces)
 		return Outcome{Action: OutcomeReject, Member: m.name}, true
 	case DecisionWithdraw:
 		sets.folded.Reset()
-		traceStep(record, m, TraceWithdraw, nil, nil)
+		traceStatementStep(record, m, TraceWithdraw, nil, sets.stmtRuleTraces)
 		return Outcome{Action: OutcomeWithdraw, Member: m.name}, true
 	case DecisionPass:
 		if record != nil {
-			traceStep(record, m, TracePass, nil, &sets.stmtTrace)
+			traceStatementStep(record, m, TracePass, &sets.stmtTrace, sets.stmtRuleTraces)
 		}
 		return Outcome{}, false
 	case DecisionAccept:
 		if record != nil {
-			traceStep(record, m, TracePass, nil, &sets.stmtTrace)
+			traceStatementStep(record, m, TracePass, &sets.stmtTrace, sets.stmtRuleTraces)
 		}
 		if view.Session().IsExport() {
 			if !view.Session().ExportKind().Known() {
@@ -384,6 +402,10 @@ func (c *Chain) runStatement(m *member, view *policyview.View, sets *RunSets, di
 // allocations.
 func (c *Chain) runStatementDirect(m *member, stmt *compiledStatement, view *policyview.View, sets *RunSets, prefix netip.Prefix, withdraw, display bool) (Decision, error) {
 	sets.stmtRoute = MatchRoute{View: view, Prefix: prefix, Withdraw: withdraw}
+	var prefixLabel string
+	if display && prefix.IsValid() {
+		prefixLabel = prefix.String()
+	}
 	for i := range stmt.rules {
 		rule := &stmt.rules[i]
 		sets.stmtRoute.AcceptAction = rule.action == policy.StatementActionAccept
@@ -392,12 +414,35 @@ func (c *Chain) runStatementDirect(m *member, stmt *compiledStatement, view *pol
 			return DecisionUnspecified, err
 		}
 		if !matched {
+			if display {
+				sets.stmtRuleTraces = append(sets.stmtRuleTraces, RuleTrace{
+					Statement: stmt.name,
+					Rule:      rule.name,
+					Matched:   false,
+					Action:    rule.action.String(),
+					Prefix:    prefixLabel,
+				})
+			}
 			continue
 		}
+		var ruleDelta string
 		if rule.hasOps {
 			if err := c.applyStatementRuleOps(m, rule, view, sets, display); err != nil {
 				return DecisionUnspecified, err
 			}
+			if display {
+				ruleDelta = string(sets.member.AppendText(nil))
+			}
+		}
+		if display {
+			sets.stmtRuleTraces = append(sets.stmtRuleTraces, RuleTrace{
+				Statement: stmt.name,
+				Rule:      rule.name,
+				Matched:   true,
+				Action:    rule.action.String(),
+				Delta:     ruleDelta,
+				Prefix:    prefixLabel,
+			})
 		}
 		switch rule.action {
 		case policy.StatementActionAccept:
@@ -413,6 +458,15 @@ func (c *Chain) runStatementDirect(m *member, stmt *compiledStatement, view *pol
 		default:
 			panic("BUG: policychain: unknown statement rule action")
 		}
+	}
+	if display {
+		sets.stmtRuleTraces = append(sets.stmtRuleTraces, RuleTrace{
+			Statement: stmt.name,
+			Rule:      stmtKeyDefault,
+			Matched:   true,
+			Action:    stmt.stmtDefault.String(),
+			Prefix:    prefixLabel,
+		})
 	}
 	return statementDefaultDecision(stmt.stmtDefault), nil
 }
@@ -774,6 +828,11 @@ func (c *Chain) evalPrefixRulesTentative(
 		}
 	}
 
+	var prefixLabel string
+	if display && prefix.IsValid() {
+		prefixLabel = prefix.String()
+	}
+
 	for i := range stmt.rules {
 		rule := &stmt.rules[i]
 		sets.stmtRoute.AcceptAction = rule.action == policy.StatementActionAccept
@@ -783,8 +842,18 @@ func (c *Chain) evalPrefixRulesTentative(
 			return DecisionUnspecified, err
 		}
 		if !matched {
+			if display {
+				sets.stmtRuleTraces = append(sets.stmtRuleTraces, RuleTrace{
+					Statement: stmt.name,
+					Rule:      rule.name,
+					Matched:   false,
+					Action:    rule.action.String(),
+					Prefix:    prefixLabel,
+				})
+			}
 			continue
 		}
+		var ruleDelta string
 		if rule.hasOps {
 			sets.member.Reset()
 			sets.member.display = display
@@ -813,6 +882,19 @@ func (c *Chain) evalPrefixRulesTentative(
 				rollback()
 				return DecisionUnspecified, err
 			}
+			if display {
+				ruleDelta = string(sets.member.AppendText(nil))
+			}
+		}
+		if display {
+			sets.stmtRuleTraces = append(sets.stmtRuleTraces, RuleTrace{
+				Statement: stmt.name,
+				Rule:      rule.name,
+				Matched:   true,
+				Action:    rule.action.String(),
+				Delta:     ruleDelta,
+				Prefix:    prefixLabel,
+			})
 		}
 		switch rule.action {
 		case policy.StatementActionAccept:
@@ -833,6 +915,15 @@ func (c *Chain) evalPrefixRulesTentative(
 			rollback()
 			panic("BUG: policychain: unknown statement rule action")
 		}
+	}
+	if display {
+		sets.stmtRuleTraces = append(sets.stmtRuleTraces, RuleTrace{
+			Statement: stmt.name,
+			Rule:      stmtKeyDefault,
+			Matched:   true,
+			Action:    stmt.stmtDefault.String(),
+			Prefix:    prefixLabel,
+		})
 	}
 	rollback()
 	return statementDefaultDecision(stmt.stmtDefault), nil

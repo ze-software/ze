@@ -1,0 +1,131 @@
+# Test: BGP import `policy { statement }` assigns per-range `local-preference`
+#       and communities from a single packed multi-prefix BGP UPDATE, dropping
+#       unmatched prefixes via `default deny`.
+#
+# VALIDATES: spec-policy-composable-statement-rules AC-1, AC-2 --
+#            A single packed BGP UPDATE carrying 0.0.0.0/0, 198.51.100.0/24,
+#            and 203.0.113.0/24 splits cleanly across distinct rule deltas:
+#            0.0.0.0/0 lands in the BGP RIB with local-preference 200 (and no
+#            65001:100 community), 198.51.100.0/24 lands with local-preference
+#            150 and community 65001:100, and 203.0.113.0/24 is rejected.
+# PREVENTS:  Multi-prefix BGP UPDATEs overwriting per-rule attribute edits,
+#            bleeding communities across prefix groups, or leaking denied prefixes.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Packed BGP UPDATE from AS 65001 (0x0000FDE9), NEXT_HOP 192.0.2.1:
+#   NLRI: 0.0.0.0/0 (00), 198.51.100.0/24 (18C63364), 203.0.113.0/24 (18CB0071)
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=timeout:value=60s
+option=linger:value=true
+option=asn:value=65001
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003402000000144001010040020602010000FDE9400304C00002010018C6336418CB0071
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEER
+
+tmpfs=policy-per-range.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+fib {
+	dummy { }
+}
+policy {
+	statement ISP1-IN {
+		rule default-route {
+			when { prefix 0.0.0.0/0; }
+			set { local-preference 200; }
+			action accept;
+		}
+		rule regional {
+			when { prefix 198.51.100.0/22 { le 24; } }
+			set {
+				local-preference 150;
+				community-add [ 65001:100 ];
+			}
+			action accept;
+		}
+		default deny;
+	}
+}
+bgp {
+	peer isp1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.2; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { filters [ ISP1-IN ]; final reject; }
+			export { final reject; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer:name=peer
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start policy-per-range.conf:name=daemon:ready=Ze running.
+
+# Wait for peer establishment and both accepted split-group prefixes to arrive in the BGP RIB.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer list" established:exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rib | received | json" 0.0.0.0/0 198.51.100.0/24:exit=0
+expect=stdout:contains=OK:
+
+# 1. Whole RIB carries 0.0.0.0/0 and 198.51.100.0/24, and never rejected 203.0.113.0/24.
+cmd=foreground:seq=6:exec=ze cli -c "show bgp rib | received | json":exit=0
+expect=stdout:pattern="prefix":\s*"0\.0\.0\.0/0"
+expect=stdout:pattern="prefix":\s*"198\.51\.100\.0/24"
+reject=stdout:pattern=203\.0\.113\.0/24
+
+# 2. 0.0.0.0/0 received LOCAL_PREF 200 and no 65001:100 community.
+cmd=foreground:seq=7:exec=ze cli -c "show bgp rib | received | prefix 0.0.0.0/0 | json":exit=0
+expect=stdout:pattern=(?s)"local-preference":\s*\{[^}]*"value":\s*200
+reject=stdout:pattern=65001:100
+
+# 3. 198.51.100.0/24 received LOCAL_PREF 150 and community 65001:100.
+cmd=foreground:seq=8:exec=ze cli -c "show bgp rib | received | prefix 198.51.100.0/24 | json":exit=0
+expect=stdout:pattern=(?s)"local-preference":\s*\{[^}]*"value":\s*150
+expect=stdout:pattern=(?s)"community":\s*\{[^}]*"65001:100"
+
+cmd=stop:seq=9:name=daemon:signal=term
+cmd=stop:seq=10:name=peer:signal=term

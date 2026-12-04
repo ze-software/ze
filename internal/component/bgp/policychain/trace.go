@@ -7,6 +7,7 @@ package policychain
 import (
 	"errors"
 	"strconv"
+	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/policyview"
@@ -34,6 +35,16 @@ const (
 	TraceRewrite
 )
 
+// RuleTrace records one statement rule's evaluation during a display-only trace.
+type RuleTrace struct {
+	Statement string
+	Rule      string
+	Matched   bool
+	Action    string
+	Delta     string
+	Prefix    string
+}
+
 // MemberTrace is one member's step of a display-only run.
 type MemberTrace struct {
 	// Name is the member's reference: the instance name, or plugin:filter.
@@ -44,6 +55,10 @@ type MemberTrace struct {
 	// Sets is what a passing member asked, resolved as it folded; nil for
 	// every other step. It is the run's scratch: valid only during the call.
 	Sets *Sets
+	// Rules holds per-rule evaluation steps for a policy statement member
+	// during display-only Trace / RunGrouped calls; nil on live runs and
+	// non-statement members.
+	Rules []RuleTrace
 	// Raw is the whole UPDATE body a TraceRewrite member answered, after
 	// the member's framing check; nil for every other step. The reactor's
 	// caller also validates and normalizes it before the member returns.
@@ -91,11 +106,18 @@ func (c *Chain) Trace(view *policyview.View, sets *RunSets, record func(MemberTr
 // shares c's compiled member, and its Refused starts at zero. false when c
 // holds no member of that name.
 func (c *Chain) Only(name string) (*Chain, bool) {
+	plain := name
+	if _, after, ok := strings.Cut(name, ":"); ok {
+		plain = after
+	}
 	for i := range c.members {
-		if traceName(&c.members[i]) != name {
+		tn := traceName(&c.members[i])
+		if tn != name && (c.members[i].external != nil || tn != plain) {
 			continue
 		}
-		return &Chain{attachment: c.attachment, members: c.members[i : i+1 : i+1], final: c.final, unconfigured: c.unconfigured, bases: c.bases,
+		hasPerPrefix := c.members[i].statement != nil && c.members[i].statement.perPrefix
+		return &Chain{attachment: c.attachment, members: c.members[i : i+1 : i+1], final: c.final, unconfigured: c.unconfigured,
+			hasPerPrefixStatement: hasPerPrefix, bases: c.bases,
 			localPreference: c.localPreference, med: c.med, community: c.community, prefix: c.prefix,
 			origin: c.origin, nextHop: c.nextHop, aigp: c.aigp, large: c.large, extended: c.extended}, true
 	}
@@ -117,6 +139,20 @@ func traceStep(record func(MemberTrace), m *member, step TraceStep, err error, s
 		return
 	}
 	record(MemberTrace{Name: traceName(m), Step: step, Err: err, Sets: sets})
+}
+
+// traceStatementStep hands record one statement member's step together with
+// its per-rule trace entries, and does nothing on a live run.
+func traceStatementStep(record func(MemberTrace), m *member, step TraceStep, sets *Sets, rules []RuleTrace) {
+	if record == nil {
+		return
+	}
+	var copied []RuleTrace
+	if len(rules) > 0 {
+		copied = make([]RuleTrace, len(rules))
+		copy(copied, rules)
+	}
+	record(MemberTrace{Name: traceName(m), Step: step, Sets: sets, Rules: copied})
 }
 
 // traceRewrite hands record a member's whole-body rewrite, and does nothing

@@ -21,6 +21,7 @@ import (
 type policyFilterRef struct {
 	Name      string `json:"name"`
 	Canonical string `json:"canonical"`
+	Type      string `json:"type,omitempty"`
 }
 
 // policyChain is one direction of `show policy chain`. Final and FinalSource
@@ -86,6 +87,8 @@ func handleShowPolicyChain(ctx *pluginserver.CommandContext, validated command.V
 		}
 	}
 
+	statementNames := configuredStatementNames(ctx.Reactor().GetConfigTree())
+
 	type peerChain struct {
 		Peer   string       `json:"peer"`
 		Name   string       `json:"name,omitempty"`
@@ -100,11 +103,11 @@ func handleShowPolicyChain(ctx *pluginserver.CommandContext, validated command.V
 			Peer: p.Address.String(),
 			Name: p.Name,
 		}
-		if direction == "" || direction == "import" {
-			entry.Import = toPolicyChain(p.ImportPolicy)
+		if direction == "" || direction == policyDirImport {
+			entry.Import = annotateStatementChain(toPolicyChain(p.ImportPolicy), statementNames)
 		}
-		if direction == "" || direction == "export" {
-			entry.Export = toPolicyChain(p.ExportPolicy)
+		if direction == "" || direction == policyDirExport {
+			entry.Export = annotateStatementChain(toPolicyChain(p.ExportPolicy), statementNames)
 		}
 		chains = append(chains, entry)
 	}
@@ -389,4 +392,60 @@ func toFilterRefs(canonicals []string) []policyFilterRef {
 		refs[i] = policyFilterRef{Name: name, Canonical: c}
 	}
 	return refs
+}
+
+const (
+	policyRootKey      = "policy"
+	policyStatementKey = "statement"
+)
+
+func configuredStatementNames(cfgTree map[string]any) map[string]struct{} {
+	if len(cfgTree) == 0 {
+		return nil
+	}
+	policyMap, ok := cfgTree[policyRootKey].(map[string]any)
+	// refuse-by-default: guards annotateStatementChain -- absent policy root leaves chain refs unannotated
+	if !ok {
+		return nil
+	}
+	stmtMap, ok := policyMap[policyStatementKey].(map[string]any)
+	// refuse-by-default: guards annotateStatementChain -- absent statement map leaves chain refs unannotated
+	if !ok {
+		return nil
+	}
+	if len(stmtMap) == 0 {
+		return nil
+	}
+	names := make(map[string]struct{}, len(stmtMap))
+	for name := range stmtMap {
+		if strings.HasPrefix(name, "@") {
+			continue
+		}
+		names[name] = struct{}{}
+	}
+	return names
+}
+
+func annotateStatementChain(chain *policyChain, statementNames map[string]struct{}) *policyChain {
+	if chain == nil {
+		return nil
+	}
+	if len(statementNames) == 0 {
+		return chain
+	}
+	for i := range chain.Filters {
+		raw := strings.TrimPrefix(chain.Filters[i].Canonical, "inactive:")
+		if prefix, after, ok := strings.Cut(raw, ":"); ok {
+			if prefix == policyStatementKey {
+				if _, exists := statementNames[after]; exists {
+					chain.Filters[i].Type = policyStatementKey
+				}
+			}
+			continue
+		}
+		if _, exists := statementNames[raw]; exists {
+			chain.Filters[i].Type = policyStatementKey
+		}
+	}
+	return chain
 }

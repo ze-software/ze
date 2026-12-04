@@ -58,7 +58,7 @@ func (a *reactorAPIAdapter) writeSelected(ctx context.Context, peer *Peer, work 
 				if facts == nil {
 					return errAdjOutSession
 				}
-				allowed := facts.exportPolicy.AcceptsExportAtEnd(facts.isEBGP, work.output.kind)
+				allowed := facts.exportPolicy.CanAcceptExport(facts.isEBGP, work.output.kind)
 				if allowed {
 					for i := range items {
 						if err := s.writeSelectedItem(&items[i]); err != nil {

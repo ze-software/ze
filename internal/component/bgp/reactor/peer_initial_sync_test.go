@@ -1070,6 +1070,9 @@ func (stubLibraryChain) SameDecisions(other filterapi.LibraryChain) bool {
 // NamesExternalFilter answers false: the stub runs no member.
 func (stubLibraryChain) NamesExternalFilter(_, _ string) bool { return false }
 
+// CanAcceptEarly answers false: the stub runs no early-accepting statement.
+func (stubLibraryChain) CanAcceptEarly() bool { return false }
+
 // TestDefaultOriginateConditionRunsBesideALibraryChain proves the named
 // condition filter is called when the peer's export chain carries a library
 // chain. The condition borrows only the export policy's end and compiles its

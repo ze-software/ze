@@ -266,6 +266,110 @@ func (s *Sets) copyFrom(src *Sets) {
 // Empty reports that the Sets asks no change.
 func (s *Sets) Empty() bool { return s.written == 0 && s.numbersN == 0 }
 
+// Equal reports whether s and other ask for identical attribute, intent,
+// treatment, attribute-number, and metadata edits. NLRI drops (setKindPrefix)
+// and per-run scratch fields are excluded so multi-prefix UPDATE grouping can
+// collapse prefixes with identical attribute deltas into one UPDATE.
+func (s *Sets) Equal(other *Sets) bool {
+	if s == other {
+		return true
+	}
+	if s == nil {
+		return false
+	}
+	if other == nil {
+		return false
+	}
+	mask := ^setKindPrefix.bit()
+	if s.written&mask != other.written&mask {
+		return false
+	}
+	if s.written&setKindLocalPreference.bit() != 0 && s.localPreference != other.localPreference {
+		return false
+	}
+	if s.written&setKindMED.bit() != 0 && s.med != other.med {
+		return false
+	}
+	if s.communityAddN != other.communityAddN {
+		return false
+	}
+	if s.communityRemN != other.communityRemN {
+		return false
+	}
+	if !slices.Equal(s.communityAdd[:s.communityAddN], other.communityAdd[:other.communityAddN]) {
+		return false
+	}
+	if !slices.Equal(s.communityRemove[:s.communityRemN], other.communityRemove[:other.communityRemN]) {
+		return false
+	}
+	if s.intents.prepend != other.intents.prepend {
+		return false
+	}
+	if s.intents.removePrivate != other.intents.removePrivate {
+		return false
+	}
+	if s.intents.familiesN != other.intents.familiesN {
+		return false
+	}
+	for _, fam := range s.intents.families[:s.intents.familiesN] {
+		if !slices.Contains(other.intents.families[:other.intents.familiesN], fam) {
+			return false
+		}
+	}
+	if s.written&setKindOrigin.bit() != 0 && s.origin != other.origin {
+		return false
+	}
+	if s.nextHop != other.nextHop {
+		return false
+	}
+	if s.nextHopAfterRaw != other.nextHopAfterRaw {
+		return false
+	}
+	if s.written&setKindAIGP.bit() != 0 && s.aigp != other.aigp {
+		return false
+	}
+	if !s.large.equal(&other.large) {
+		return false
+	}
+	if !s.extended.equal(&other.extended) {
+		return false
+	}
+	if s.treatments != other.treatments {
+		return false
+	}
+	if s.numbersN != other.numbersN {
+		return false
+	}
+	for i := range s.numbersN {
+		matched := false
+		for j := range other.numbersN {
+			if s.numbers[i].attr.Code() == other.numbers[j].attr.Code() && s.numbers[i].value == other.numbers[j].value {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	if s.metaN != other.metaN {
+		return false
+	}
+	for i := range s.metaN {
+		matched := false
+		for j := range other.metaN {
+			if s.meta[i].field.Field() == other.meta[j].field.Field() && s.meta[i].value == other.meta[j].value {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
+}
+
 // allowsRawOverride reports whether a later member's whole-UPDATE raw override
 // may safely run without discarding any wire change from earlier members.
 // On export chains, next-hop intents (next-hop:self, next-hop:unchanged,

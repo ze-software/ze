@@ -18,6 +18,7 @@ func (s stubLibraryChain) SameDecisions(other LibraryChain) bool {
 	return ok && s.id == o.id
 }
 func (s stubLibraryChain) NamesExternalFilter(_, _ string) bool { return false }
+func (s stubLibraryChain) CanAcceptEarly() bool                 { return false }
 
 // namingLibraryChain is a library chain whose only external member is
 // plugin:filter, so a test reads whether Policy asked the library.
@@ -27,6 +28,66 @@ func (namingLibraryChain) Refused() uint64                       { return 0 }
 func (namingLibraryChain) SameDecisions(other LibraryChain) bool { return false }
 func (n namingLibraryChain) NamesExternalFilter(plugin, filter string) bool {
 	return n.plugin == plugin && n.filter == filter
+}
+func (namingLibraryChain) CanAcceptEarly() bool { return false }
+
+type earlyAcceptLibraryChain struct{}
+
+func (earlyAcceptLibraryChain) Refused() uint64                       { return 0 }
+func (earlyAcceptLibraryChain) SameDecisions(other LibraryChain) bool { return false }
+func (earlyAcceptLibraryChain) NamesExternalFilter(_, _ string) bool  { return false }
+func (earlyAcceptLibraryChain) CanAcceptEarly() bool                  { return true }
+
+// TestPolicyCanAcceptEarlyRespectsRFC8212 verifies CanAccept and CanAcceptExport
+// recognize early-accepting statement members under final reject while keeping
+// unconfigured eBGP policies and unknown export kinds closed.
+//
+// VALIDATES: CanAccept/CanAcceptExport allow configured chains with early-accepting
+//
+//	members (e.g., statement action accept) even under final reject, while
+//	refusing unconfigured eBGP policies (RFC 8212) and unknown ExportKind.
+//
+// PREVENTS:  Reactor export/reload admission guards dropping statement-accepted
+//
+//	routes whenever final reject is configured.
+func TestPolicyCanAcceptEarlyRespectsRFC8212(t *testing.T) {
+	unconfigured := InternalPolicy([]routepolicy.Ref{{Name: "next-hop:auto"}}).WithLibrary(earlyAcceptLibraryChain{})
+	if unconfigured.CanAccept(true) {
+		t.Fatal("unconfigured eBGP policy must not accept early under RFC 8212")
+	}
+	if unconfigured.CanAcceptExport(true, ExportExplicit) {
+		t.Fatal("unconfigured eBGP export policy must not accept early under RFC 8212")
+	}
+	if !unconfigured.CanAccept(false) {
+		t.Fatal("unconfigured iBGP policy must still accept")
+	}
+
+	rejectOnly, err := NewPolicy([]routepolicy.Ref{{Name: "STMT-DENY"}}, routepolicy.FinalReject)
+	if err != nil {
+		t.Fatalf("NewPolicy: %v", err)
+	}
+	rejectOnly = rejectOnly.WithLibrary(stubLibraryChain{id: 1})
+	if rejectOnly.CanAccept(true) || rejectOnly.CanAccept(false) {
+		t.Fatal("final reject without early-accepting member must not accept")
+	}
+	if rejectOnly.CanAcceptExport(true, ExportExplicit) {
+		t.Fatal("final reject export without early-accepting member must not accept")
+	}
+
+	stmtAccept, err := NewPolicy([]routepolicy.Ref{{Name: "STMT-OUT"}}, routepolicy.FinalReject)
+	if err != nil {
+		t.Fatalf("NewPolicy: %v", err)
+	}
+	stmtAccept = stmtAccept.WithLibrary(earlyAcceptLibraryChain{})
+	if !stmtAccept.CanAccept(true) || !stmtAccept.CanAccept(false) {
+		t.Fatal("final reject with early-accepting statement must report CanAccept true")
+	}
+	if !stmtAccept.CanAcceptExport(true, ExportExplicit) || !stmtAccept.CanAcceptExport(false, ExportOrdinaryLearned) {
+		t.Fatal("final reject export with early-accepting statement must report CanAcceptExport true")
+	}
+	if stmtAccept.CanAcceptExport(true, ExportUnknown) {
+		t.Fatal("unknown ExportKind must fail closed even with early-accepting statement")
+	}
 }
 
 type stubTemplatedChain struct{ id int }

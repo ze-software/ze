@@ -163,3 +163,84 @@ func TestPolicyChainFinalDisplay(t *testing.T) {
 		})
 	}
 }
+
+// TestPolicyChainAnnotatesStatements proves `show policy chain` tags configured
+// statement members with `type: "statement"` while leaving built-in and
+// external filter refs clean.
+//
+// VALIDATES: spec-policy-composable-statement-rules AC-11 (`show policy chain`).
+// PREVENTS: Statement chain members missing their type annotation in `show policy chain`.
+func TestPolicyChainAnnotatesStatements(t *testing.T) {
+	cfgTree := map[string]any{
+		"policy": map[string]any{
+			"statement": map[string]any{
+				"SAFETY-IN": map[string]any{},
+				"ISP1-IN":   map[string]any{},
+			},
+		},
+	}
+	names := configuredStatementNames(cfgTree)
+	chain := annotateStatementChain(toPolicyChain(&plugin.PolicyInfo{
+		Filters: []string{"SAFETY-IN", "statement:ISP1-IN", "next-hop:auto"},
+		Final:   "reject",
+	}), names)
+	if len(chain.Filters) != 3 {
+		t.Fatalf("len(Filters) = %d, want 3", len(chain.Filters))
+	}
+	if chain.Filters[0].Type != "statement" || chain.Filters[1].Type != "statement" {
+		t.Fatalf("expected statement types on first two filters, got %+v", chain.Filters)
+	}
+	if chain.Filters[2].Type != "" {
+		t.Fatalf("built-in next-hop:auto must not be annotated as statement: %+v", chain.Filters[2])
+	}
+}
+
+// TestPolicyDryRunStatementTraceAndGroupsJSON proves PolicyDryRunResult
+// marshals per-rule traces and split groups with the expected JSON keys.
+//
+// VALIDATES: spec-policy-composable-statement-rules AC-11 (`show policy test`).
+// PREVENTS: Regression in JSON key names for per-rule trace entries and split groups.
+func TestPolicyDryRunStatementTraceAndGroupsJSON(t *testing.T) {
+	res := &plugin.PolicyDryRunResult{
+		Direction: "import",
+		Peer:      "192.0.2.2",
+		Action:    "modify",
+		Trace: []plugin.PolicyTraceEntry{{
+			Filter:    "ISP1-IN",
+			Canonical: "ISP1-IN",
+			Action:    "modify",
+			Rules: []plugin.PolicyRuleTrace{{
+				Statement: "ISP1-IN",
+				Rule:      "default-route",
+				Matched:   true,
+				Action:    "accept",
+				Delta:     "local-preference 200",
+				Prefix:    "0.0.0.0/0",
+			}},
+		}},
+		Groups: []plugin.PolicyDryRunGroup{
+			{Prefixes: []string{"0.0.0.0/0"}, Verdict: "modify", WireChanges: []string{"LOCAL_PREF set"}},
+			{Prefixes: []string{"203.0.113.0/24"}, Verdict: "deny"},
+		},
+	}
+	raw, err := json.Marshal(res)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	text := string(raw)
+	for _, want := range []string{
+		`"rules":[`,
+		`"statement":"ISP1-IN"`,
+		`"rule":"default-route"`,
+		`"matched":true`,
+		`"action":"accept"`,
+		`"delta":"local-preference 200"`,
+		`"groups":[`,
+		`"verdict":"modify"`,
+		`"verdict":"deny"`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("JSON missing %s in %s", want, text)
+		}
+	}
+}

@@ -1,0 +1,151 @@
+# Test: `show policy list`, `show policy chain`, and `show policy test`
+#       report configured `statement` instances, statement chain members,
+#       per-rule evaluation traces, and multi-prefix split groups without
+#       mutating live RIB or session state.
+#
+# VALIDATES: spec-policy-composable-statement-rules AC-11 --
+#            1. `show policy list` lists statement instances (with rule count
+#               and default action) alongside pure-data match lists.
+#            2. `show policy chain peer isp1 import` displays statement members.
+#            3. `show policy test peer isp1 import update <packed-hex>` reports
+#               per-rule traces (`statement`, `rule`, `matched`, `action`,
+#               `delta`, `prefix`) and split prefix groups (`groups`) for a
+#               multi-prefix UPDATE splitting across rules.
+#            4. Live RIB remains empty after read-only dry-run.
+# PREVENTS:  Missing statement visibility in `show policy list/chain` or lost
+#            per-rule traces / split-group reporting in `show policy test`.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=policy-show-test.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+fib {
+	dummy { }
+}
+policy {
+	prefix-list BOGONS {
+		entry rfc1918 {
+			prefix 10.0.0.0/8;
+			le 32;
+		}
+	}
+	statement ISP1-IN {
+		rule default-route {
+			when { prefix 0.0.0.0/0; }
+			set { local-preference 200; }
+			action accept;
+		}
+		rule regional {
+			when { prefix 198.51.100.0/22 { le 24; } }
+			set {
+				local-preference 150;
+				community-add [ 65001:100 ];
+			}
+			action accept;
+		}
+		default deny;
+	}
+}
+bgp {
+	peer isp1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.2; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			router-id 1.2.3.4;
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		filter {
+			import { filters [ ISP1-IN ]; final reject; }
+			export { final reject; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --mode sink --asn 65001 --port $PORT:name=peer
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start policy-show-test.conf:name=daemon:ready=Ze running.
+
+# Wait for peer establishment before querying show policy commands.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show bgp peer list" established:exit=0
+expect=stdout:contains=OK:
+
+# 1. `show policy list` reports configured statement (with rule count and default) and pure-data prefix-list.
+cmd=foreground:seq=5:exec=ze cli -c "show policy list | json":exit=0
+expect=stdout:pattern="name":\s*"ISP1-IN"
+expect=stdout:pattern="rules":\s*2
+expect=stdout:pattern="default":\s*"deny"
+expect=stdout:pattern="type":\s*"prefix-list"
+expect=stdout:pattern="name":\s*"BOGONS"
+
+# 2. `show policy chain peer isp1 import` lists ISP1-IN as a statement chain member.
+cmd=foreground:seq=6:exec=ze cli -c "show policy chain peer isp1 import | json":exit=0
+expect=stdout:pattern="name":\s*"ISP1-IN"
+expect=stdout:pattern="type":\s*"statement"
+
+# 3. `show policy test` on a packed 3-prefix UPDATE (0.0.0.0/0, 198.51.100.0/24, 203.0.113.0/24)
+#    returns per-rule traces and all 3 split prefix groups in JSON and default text output.
+cmd=foreground:seq=7:exec=ze cli -c "show policy test peer isp1 import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003402000000144001010040020602010000FDE9400304C00002010018C6336418CB0071 | json":exit=0
+expect=stdout:pattern="statement":\s*"ISP1-IN"
+expect=stdout:pattern="rule":\s*"default-route"
+expect=stdout:pattern="rule":\s*"regional"
+expect=stdout:pattern="delta":\s*"local-preference 200"
+expect=stdout:pattern="delta":\s*"local-preference 150 community add 65001:100"
+expect=stdout:pattern="groups":\s*\[
+expect=stdout:pattern="0\.0\.0\.0/0"
+expect=stdout:pattern="198\.51\.100\.0/24"
+expect=stdout:pattern="203\.0\.113\.0/24"
+expect=stdout:pattern="verdict":\s*"deny"
+
+cmd=foreground:seq=8:exec=ze cli -c "show policy test peer isp1 import update FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003402000000144001010040020602010000FDE9400304C00002010018C6336418CB0071":exit=0
+expect=stdout:contains=ISP1-IN
+expect=stdout:contains=default-route
+expect=stdout:contains=regional
+expect=stdout:contains=local-preference 200
+expect=stdout:contains=local-preference 150
+
+# 4. Dry-run never mutates live RIB state (sink peer announced zero routes).
+cmd=foreground:seq=9:exec=ze cli -c "show bgp rib best | json":exit=0
+reject=stdout:pattern=198\.51\.100\.0/24
+reject=stdout:pattern=0\.0\.0\.0/0
+
+cmd=stop:seq=10:name=daemon:signal=term
+cmd=stop:seq=11:name=peer:signal=term

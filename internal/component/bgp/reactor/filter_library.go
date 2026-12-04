@@ -10,6 +10,7 @@ package reactor
 import (
 	"bytes"
 	"context"
+	"net/netip"
 	"strings"
 	"sync"
 
@@ -80,6 +81,18 @@ type libraryIntentContext struct {
 	extractDenied bool
 }
 
+// libraryGroupResult is one additional rewritten UPDATE group beyond the
+// primary modifiedPayload when a multi-prefix UPDATE splits across statement
+// rules with distinct attribute deltas.
+type libraryGroupResult struct {
+	modifiedPayload []byte
+	treatments      uint8
+	nextHop         policychain.NextHopIntent
+	nextHopAfterRaw bool
+	wireChanges     []string
+	prefixes        []string
+}
+
 // libraryResult is one library chain run, as the policy steps map it.
 type libraryResult struct {
 	outcome policychain.Outcome
@@ -88,6 +101,16 @@ type libraryResult struct {
 	failed bool
 	// modifiedPayload is the rewritten body, nil when the sets change nothing.
 	modifiedPayload []byte
+	// extraGroups holds rewritten UPDATE groups beyond index 0 when a
+	// multi-prefix UPDATE splits across rules with distinct attribute deltas.
+	// Nil on every single-outcome run so the common path pays zero overhead.
+	extraGroups []libraryGroupResult
+	// primaryPrefixes holds the accepted prefixes of group 0 during a
+	// display-only dry-run of a multi-prefix UPDATE split.
+	primaryPrefixes []string
+	// deniedPrefixes holds the denied prefixes during a display-only dry-run
+	// of a multi-prefix UPDATE split.
+	deniedPrefixes []string
 	// deniedPayload owns a pre-policy UPDATE carrying only the announcement
 	// entries stripped by a partial-accept policy rewrite, which the import
 	// path withdraws (and, for a route-server client, retains). Nil when no
@@ -140,7 +163,7 @@ func (r *Reactor) runLibraryChain(library filterapi.LibraryChain, wireUpdate *wi
 	if res.failed {
 		return res
 	}
-	if res.modifiedPayload == nil {
+	if res.modifiedPayload == nil && len(res.extraGroups) == 0 {
 		return res
 	}
 	input := payload
@@ -149,9 +172,9 @@ func (r *Reactor) runLibraryChain(library filterapi.LibraryChain, wireUpdate *wi
 	}
 	// RFC 4271 Section 5.1.6. The original chain input decides the condition,
 	// including on final-judge and stale passes over already rewritten bytes.
-	allowed, err := atomicAggregatePolicyAllowed(input, res.modifiedPayload, wireUpdate.SourceCtxID())
-	if err == nil {
-		if allowed {
+	if len(res.extraGroups) == 0 {
+		allowed, err := atomicAggregatePolicyAllowed(input, res.modifiedPayload, wireUpdate.SourceCtxID())
+		if err == nil && allowed {
 			// RFC 4271 Section 9.1.3: excluding a source route must retire its
 			// prior advertisement while preserving the accepted subset.
 			res.removals, err = atomicAggregatePolicyRemovals(input, res.modifiedPayload, wireUpdate.SourceCtxID())
@@ -159,9 +182,49 @@ func (r *Reactor) runLibraryChain(library filterapi.LibraryChain, wireUpdate *wi
 				return res
 			}
 		}
+		if record == nil {
+			reportAtomicAggregatePolicyRefusal(peer, direction, err)
+		}
+		outcome := res.outcome
+		outcome.Action = policychain.OutcomeWithdraw
+		return libraryResult{outcome: outcome}
+	}
+
+	outputs := make([][]byte, 0, 1+len(res.extraGroups))
+	if res.modifiedPayload != nil {
+		outputs = append(outputs, res.modifiedPayload)
+	} else {
+		outputs = append(outputs, payload)
+	}
+	for i := range res.extraGroups {
+		if res.extraGroups[i].modifiedPayload != nil {
+			outputs = append(outputs, res.extraGroups[i].modifiedPayload)
+		} else {
+			outputs = append(outputs, payload)
+		}
+	}
+	var atomicErr error
+	allAllowed := true
+	for _, out := range outputs {
+		allowed, err := atomicAggregatePolicyAllowed(input, out, wireUpdate.SourceCtxID())
+		if err != nil {
+			atomicErr = err
+			allAllowed = false
+			break
+		}
+		if !allowed {
+			allAllowed = false
+			break
+		}
+	}
+	if allAllowed {
+		res.removals, atomicErr = atomicAggregatePolicyRemovalsMulti(input, outputs, wireUpdate.SourceCtxID())
+		if atomicErr == nil {
+			return res
+		}
 	}
 	if record == nil {
-		reportAtomicAggregatePolicyRefusal(peer, direction, err)
+		reportAtomicAggregatePolicyRefusal(peer, direction, atomicErr)
 	}
 	// Import's ordinary reject may retain an older route under final accept.
 	// Withdraw explicitly, using the original source identities on both rails.
@@ -215,6 +278,15 @@ func (r *Reactor) evaluateLibraryChain(library filterapi.LibraryChain, wireUpdat
 	}
 	run.sets.SetRoute(route)
 	defer run.sets.SetRoute(policychain.ExternalRoute{})
+
+	if chain.NeedsPrefixSplit(&run.view, &run.sets) {
+		if record != nil {
+			intent.owner = nil
+		}
+		if grouped, ok := chain.RunGrouped(&run.view, &run.sets, record); ok {
+			return r.materializeGroupedLibraryChain(chain, run, &grouped, wireUpdate, payload, intent, direction, site, peer, record)
+		}
+	}
 
 	var outcome policychain.Outcome
 	if record != nil {
@@ -325,9 +397,134 @@ func (r *Reactor) evaluateLibraryChain(library filterapi.LibraryChain, wireUpdat
 	}
 }
 
+// materializeGroupedLibraryChain turns a chain.RunGrouped outcome into one
+// rewritten UPDATE per distinct folded attribute group plus at most one
+// deniedPayload on import.
+func (r *Reactor) materializeGroupedLibraryChain(chain *policychain.Chain, run *libraryRun, grouped *policychain.GroupedOutcome, wireUpdate *wireu.WireUpdate, payload []byte, intent libraryIntentContext, direction, site, peer string, record func(policychain.MemberTrace)) libraryResult {
+	if record == nil {
+		failures := run.sets.Failures()
+		if intent.owner != nil {
+			for _, failure := range failures {
+				intent.owner.recordRefusal(filterMemberFailed, refusalUnits(payload, wireUpdate.SourceCtxID()), refusalDetail{subject: failure.Filter, direction: direction,
+					outcome: failure.OnError.String(), fix: "show policy test"})
+			}
+		}
+		logMemberFailures(failures, peer, site)
+	}
+	if grouped.Outcome.Action != policychain.OutcomeAccept {
+		return libraryResult{outcome: grouped.Outcome}
+	}
+	hasAutoDefault := chain.HasAutoDefaultNextHop()
+
+	var result libraryResult
+	result.outcome = grouped.Outcome
+	result.hasAutoDefaultNextHop = hasAutoDefault
+	if len(grouped.Groups) > 1 {
+		result.extraGroups = make([]libraryGroupResult, 0, len(grouped.Groups)-1)
+	}
+	groupIntent := intent
+	groupIntent.extractDenied = false
+
+	for g := range grouped.Groups {
+		grp := &grouped.Groups[g]
+		run.mods.Reset()
+		if err := chain.ApplySets(&run.view, &grp.Sets, &run.mods); err != nil {
+			if record != nil {
+				return libraryResult{outcome: grouped.Outcome, failed: true}
+			}
+			if intent.owner != nil {
+				intent.owner.recordUnappliedFilter(chain, &grp.Sets, wireUpdate, direction, grp.Outcome.Member)
+			}
+			fwdLogger().Warn("policy filter: the chain's changes cannot be applied -- route dropped",
+				"code", codeDoctorBGPFilterFailing, "fix", peerShowFix(peer),
+				"peer", peer, "site", site, "error", err)
+			return libraryResult{outcome: grouped.Outcome, failed: true}
+		}
+		rewrite := r.rewriteLibraryWithOptions(&run.mods, &grp.Sets, wireUpdate, payload, groupIntent, g > 0)
+		if rewrite.nlriRefused {
+			if record != nil {
+				return libraryResult{outcome: grouped.Outcome, failed: true}
+			}
+			if intent.owner != nil {
+				intent.owner.recordUnappliedFilter(chain, &grp.Sets, wireUpdate, direction, grp.Outcome.Member)
+			}
+			fwdLogger().Warn("policy filter: the chain's NLRI changes cannot be applied -- route dropped",
+				"code", codeDoctorBGPFilterFailing, "fix", peerShowFix(peer),
+				"peer", peer, "site", site, "family", rewrite.refusal.family, "reason", rewrite.refusal.reason)
+			return libraryResult{outcome: grouped.Outcome, failed: true}
+		}
+		if record == nil {
+			if rewrite.modFail.failed() && intent.owner != nil {
+				intent.owner.recordUnappliedFilter(chain, &grp.Sets, wireUpdate, direction, grp.Outcome.Member)
+				if direction == directionExport {
+					intent.owner.recordForwardModifyFailure(rewrite.modFail, refusalUnits(payload, wireUpdate.SourceCtxID()))
+				}
+			}
+			r.recordModifyFailure(rewrite.modFail, site, peer)
+		}
+		if rewrite.modFail.failed() {
+			return libraryResult{outcome: grouped.Outcome, failed: true}
+		}
+		var wireChanges []string
+		var prefixes []string
+		if record != nil {
+			wireChanges = describeWireOps(&run.mods)
+			prefixes = formatPrefixList(grp.Prefixes)
+		}
+		if g == 0 {
+			result.modifiedPayload = rewrite.payload
+			result.treatments = grp.Treatments
+			result.nextHop = grp.NextHop
+			result.nextHopAfterRaw = grp.NextHopAfterRaw
+			result.wireChanges = wireChanges
+			result.primaryPrefixes = prefixes
+			continue
+		}
+		result.extraGroups = append(result.extraGroups, libraryGroupResult{
+			modifiedPayload: rewrite.payload,
+			treatments:      grp.Treatments,
+			nextHop:         grp.NextHop,
+			nextHopAfterRaw: grp.NextHopAfterRaw,
+			wireChanges:     wireChanges,
+			prefixes:        prefixes,
+		})
+	}
+
+	if record != nil && grouped.HasDenied {
+		result.deniedPrefixes = formatPrefixList(grouped.DeniedPrefixes)
+	}
+	if intent.extractDenied && grouped.HasDenied {
+		values := acquireValueScratch()
+		deniedPayload, deniedFail := r.buildDeniedAnnouncementPayload(values, &grouped.DeniedSets, wireUpdate, payload)
+		releaseValueScratch(values)
+		if deniedFail.failed() {
+			if record == nil {
+				if intent.owner != nil {
+					intent.owner.recordUnappliedFilter(chain, &grouped.DeniedSets, wireUpdate, direction, grouped.Outcome.Member)
+				}
+				reportIngressDeniedSubset(peer, site, deniedFail)
+			}
+			return libraryResult{outcome: grouped.Outcome, failed: true}
+		}
+		result.deniedPayload = deniedPayload
+	}
+	return result
+}
+
+func formatPrefixList(prefixes []netip.Prefix) []string {
+	if len(prefixes) == 0 {
+		return nil
+	}
+	out := make([]string, len(prefixes))
+	for i, p := range prefixes {
+		out[i] = p.String()
+	}
+	return out
+}
+
 // rewrote reports whether an accepting run changed the route's body.
 func (res *libraryResult) rewrote() bool {
-	return res.outcome.Action == policychain.OutcomeAccept && !res.failed && res.modifiedPayload != nil
+	return res.outcome.Action == policychain.OutcomeAccept && !res.failed && (res.modifiedPayload != nil || len(res.extraGroups) > 0)
 }
 
 // runFinalJudges runs the members that declare judges-final again over a body the
@@ -346,6 +543,9 @@ func (res *libraryResult) rewrote() bool {
 func (r *Reactor) runFinalJudges(library filterapi.LibraryChain, res libraryResult, input []byte, ctxID bgpctx.ContextID, session *policyview.Session, intent libraryIntentContext, site, peer string, record func(policychain.MemberTrace)) libraryResult {
 	if !res.rewrote() || !r.holdsFinalJudge(library) {
 		return res
+	}
+	if len(res.extraGroups) > 0 {
+		return r.runPostPassAcrossGroups(library, res, input, ctxID, session, intent, site, peer, record, false)
 	}
 	var update wireu.WireUpdate
 	wireu.InitWireUpdate(&update, res.modifiedPayload, ctxID)
@@ -407,6 +607,9 @@ func (r *Reactor) runPostEgressRPKIValidation(library filterapi.LibraryChain, re
 	if res.failed {
 		return res
 	}
+	if len(res.extraGroups) > 0 {
+		return r.runPostPassAcrossGroups(library, res, input, ctxID, session, intent, site, peer, record, true)
+	}
 	body := input
 	if res.modifiedPayload != nil {
 		body = res.modifiedPayload
@@ -438,6 +641,91 @@ func (r *Reactor) runPostEgressRPKIValidation(library filterapi.LibraryChain, re
 	last.hasAutoDefaultNextHop = last.hasAutoDefaultNextHop || res.hasAutoDefaultNextHop
 	last.wireChanges = append(res.wireChanges, last.wireChanges...)
 	return last
+}
+
+// runPostPassAcrossGroups applies either runFinalJudges (rpki == false) or
+// runPostEgressRPKIValidation (rpki == true) independently to each split group
+// of res, retaining only the groups that pass and preserving all group metadata.
+func (r *Reactor) runPostPassAcrossGroups(library filterapi.LibraryChain, res libraryResult, input []byte, ctxID bgpctx.ContextID, session *policyview.Session, intent libraryIntentContext, site, peer string, record func(policychain.MemberTrace), rpki bool) libraryResult {
+	all := make([]libraryGroupResult, 0, 1+len(res.extraGroups))
+	all = append(all, libraryGroupResult{
+		modifiedPayload: res.modifiedPayload,
+		treatments:      res.treatments,
+		nextHop:         res.nextHop,
+		nextHopAfterRaw: res.nextHopAfterRaw,
+		wireChanges:     res.wireChanges,
+		prefixes:        res.primaryPrefixes,
+	})
+	all = append(all, res.extraGroups...)
+
+	surviving := make([]libraryGroupResult, 0, len(all))
+	var combinedRemovals [][]byte
+	if len(res.removals) > 0 {
+		combinedRemovals = append(combinedRemovals, res.removals...)
+	}
+	deniedPrefixes := append([]string(nil), res.deniedPrefixes...)
+	var lastNonAccept libraryResult
+
+	for i := range all {
+		grp := all[i]
+		single := libraryResult{
+			outcome:               res.outcome,
+			modifiedPayload:       grp.modifiedPayload,
+			treatments:            grp.treatments,
+			nextHop:               grp.nextHop,
+			rawOverride:           res.rawOverride,
+			nextHopAfterRaw:       grp.nextHopAfterRaw,
+			hasAutoDefaultNextHop: res.hasAutoDefaultNextHop,
+			wireChanges:           grp.wireChanges,
+		}
+		var checked libraryResult
+		if rpki {
+			checked = r.runPostEgressRPKIValidation(library, single, input, ctxID, session, intent, site, peer, record)
+		} else {
+			checked = r.runFinalJudges(library, single, input, ctxID, session, intent, site, peer, record)
+		}
+		if checked.outcome.Action != policychain.OutcomeAccept {
+			lastNonAccept = checked
+			deniedPrefixes = append(deniedPrefixes, grp.prefixes...)
+			continue
+		}
+		if checked.failed {
+			lastNonAccept = checked
+			deniedPrefixes = append(deniedPrefixes, grp.prefixes...)
+			continue
+		}
+		if len(checked.removals) > 0 {
+			combinedRemovals = append(combinedRemovals, checked.removals...)
+		}
+		surviving = append(surviving, libraryGroupResult{
+			modifiedPayload: checked.modifiedPayload,
+			treatments:      checked.treatments,
+			nextHop:         checked.nextHop,
+			nextHopAfterRaw: checked.nextHopAfterRaw,
+			wireChanges:     checked.wireChanges,
+			prefixes:        grp.prefixes,
+		})
+	}
+	if len(surviving) == 0 {
+		return lastNonAccept
+	}
+	out := libraryResult{
+		outcome:               res.outcome,
+		modifiedPayload:       surviving[0].modifiedPayload,
+		treatments:            surviving[0].treatments,
+		nextHop:               surviving[0].nextHop,
+		rawOverride:           res.rawOverride,
+		nextHopAfterRaw:       surviving[0].nextHopAfterRaw,
+		hasAutoDefaultNextHop: res.hasAutoDefaultNextHop,
+		wireChanges:           surviving[0].wireChanges,
+		primaryPrefixes:       surviving[0].prefixes,
+		deniedPrefixes:        deniedPrefixes,
+		removals:              combinedRemovals,
+	}
+	if len(surviving) > 1 {
+		out.extraGroups = surviving[1:]
+	}
+	return out
 }
 
 // railEndsOnFinalJudge reports whether a stale rail run over library owes no pass
@@ -507,6 +795,10 @@ type libraryRewrite struct {
 // (libraryTraceEntryText). The payload it answers is buildModifiedPayload's
 // own copy.
 func (r *Reactor) rewriteLibrary(mods *filterapi.ModAccumulator, folded *policychain.Sets, wireUpdate *wireu.WireUpdate, payload []byte, intent libraryIntentContext) libraryRewrite {
+	return r.rewriteLibraryWithOptions(mods, folded, wireUpdate, payload, intent, false)
+}
+
+func (r *Reactor) rewriteLibraryWithOptions(mods *filterapi.ModAccumulator, folded *policychain.Sets, wireUpdate *wireu.WireUpdate, payload []byte, intent libraryIntentContext, stripWithdrawals bool) libraryRewrite {
 	// The intents' values are carved from one arena, released once
 	// buildModifiedPayload has copied them into the payload it returns.
 	values := acquireValueScratch()
@@ -519,6 +811,15 @@ func (r *Reactor) rewriteLibrary(mods *filterapi.ModAccumulator, folded *policyc
 	override, refusal, ok := libraryNLRIOps(values, folded, wireUpdate, mods)
 	if !ok {
 		return libraryRewrite{nlriRefused: true, refusal: refusal}
+	}
+	if stripWithdrawals {
+		ctx := bgpctx.Registry.Get(wireUpdate.SourceCtxID())
+		if withdrawn, err := wireUpdate.Withdrawn(); err == nil && len(withdrawn) > 0 {
+			mods.SetWithdrawnRewrite(noNLRI)
+		}
+		if mpUnreach, err := nlriSectionOf(wireUpdate, ctx, sectionMPUnreach); err == nil && mpUnreach.present {
+			mods.Op(uint8(attribute.AttrMPUnreachNLRI), filterapi.AttrModReplaceNLRI, noNLRI)
+		}
 	}
 	if mods.Len() == 0 && override == nil && mods.WithdrawnRewrite() == nil {
 		return libraryRewrite{}

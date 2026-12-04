@@ -60,8 +60,9 @@ func (p *Peer) egressGate(session *Session) func(body []byte) (suppress bool, ov
 		facts, pending := p.exportGateFacts()
 		session.gateGeneration = facts.exportGeneration
 		session.gateScopeGeneration = scopeGen
-		suppress, failed, override, follow := p.reactor.exportFilterFromFactsDetailed(p, facts, pending, body)
+		suppress, failed, override, extraBodies, follow := p.reactor.exportFilterFromFactsGrouped(p, facts, pending, body)
 		session.gateFailed = failed
+		session.gateExtraBodies = extraBodies
 		return suppress, override, follow
 	}
 }
@@ -98,13 +99,21 @@ func (r *Reactor) exportFilterFromFacts(peer *Peer, facts *peerForwardFacts, pen
 // error) rather than a genuine policy denial. Callers reconciling held routes
 // MUST NOT synthesize withdrawals when failed is true.
 func (r *Reactor) exportFilterFromFactsDetailed(peer *Peer, facts *peerForwardFacts, pending bool, body []byte) (suppress, failed bool, override []byte, follow [][]byte) {
+	suppress, failed, override, _, follow = r.exportFilterFromFactsGrouped(peer, facts, pending, body)
+	return suppress, failed, override, follow
+}
+
+// exportFilterFromFactsGrouped evaluates the destination peer's export filter
+// chain and returns any additional split UPDATE bodies in extraBodies when a
+// multi-prefix UPDATE diverges across statement rules.
+func (r *Reactor) exportFilterFromFactsGrouped(peer *Peer, facts *peerForwardFacts, pending bool, body []byte) (suppress, failed bool, override []byte, extraBodies, follow [][]byte) {
 	if pending {
 		if facts.exportPolicy.RequiresIngress() {
-			return true, true, nil, nil
+			return true, true, nil, nil, nil
 		}
 		if facts.peerAS == 0 {
 			withdrawals := policyWithdrawals(body)
-			return withdrawals == nil, withdrawals == nil, withdrawals, nil
+			return withdrawals == nil, withdrawals == nil, withdrawals, nil, nil
 		}
 	}
 	// RFC 8671 Section 5.2: emit pre-policy Adj-RIB-Out candidate before export policy runs.
@@ -119,6 +128,7 @@ func (r *Reactor) exportFilterFromFactsDetailed(peer *Peer, facts *peerForwardFa
 	var egressNH policychain.NextHopIntent
 	var egressRawOverride bool
 	var egressNextHopAfterRaw bool
+	var rawExtraGroups []egressGroupResult
 	overrideOwned := false
 	if hasActiveFilter(facts.exportPolicy, directionExport) {
 		var update wireu.WireUpdate
@@ -128,22 +138,24 @@ func (r *Reactor) exportFilterFromFactsDetailed(peer *Peer, facts *peerForwardFa
 		res := r.runEgressPolicyChainASN4ForPeer(peer, facts.exportPolicy, facts.addrStr, facts.peerAS, facts.localAS, !facts.isEBGP,
 			&session, &update, facts.sendASN4)
 		if res.withdraw {
-			return egressInjectedWithdrawal(peer, body, facts, res.withdrawMember)
+			wSuppress, wFailed, wOverride, wFollow := egressInjectedWithdrawal(peer, body, facts, res.withdrawMember)
+			return wSuppress, wFailed, wOverride, nil, wFollow
 		}
 		if !res.accept {
 			// RFC 8212 Section 3.
 			if !res.failed && !facts.exportPolicy.AcceptsExportAtEnd(facts.isEBGP, filterapi.ExportExplicit) {
 				withdrawals := policyWithdrawals(body)
 				if withdrawals != nil {
-					return false, false, withdrawals, nil
+					return false, false, withdrawals, nil, nil
 				}
 			}
-			return true, res.failed, nil, nil
+			return true, res.failed, nil, nil, nil
 		}
 		egressNH = res.nextHop
 		egressRawOverride = res.rawOverride
 		egressNextHopAfterRaw = res.nextHopAfterRaw
 		follow = res.removals
+		rawExtraGroups = res.extraGroups
 		if res.wireOverride != nil {
 			override = res.wireOverride.Payload()
 			body = override
@@ -151,17 +163,62 @@ func (r *Reactor) exportFilterFromFactsDetailed(peer *Peer, facts *peerForwardFa
 	} else {
 		if !facts.exportPolicy.AcceptsExportAtEnd(facts.isEBGP, filterapi.ExportExplicit) { // RFC 8212 Section 3.
 			withdrawals := policyWithdrawals(body)
-			return withdrawals == nil, false, withdrawals, nil
+			return withdrawals == nil, false, withdrawals, nil, nil
 		}
 		if facts.hasStaticNextHop {
 			egressNH = facts.staticNextHop
 		}
 	}
 
-	// D-5 & D-3: auto-appended trailing next-hop:auto preserves the originator-
-	// chosen next hop; explicit export-chain next-hop actions apply uniformly
-	// to originated routes. After a raw override, an earlier explicit/self
-	// intent applies only to fields untouched by the later raw filter.
+	if len(rawExtraGroups) > 0 {
+		extraBodies = make([][]byte, 0, len(rawExtraGroups))
+		for i := range rawExtraGroups {
+			eg := &rawExtraGroups[i]
+			egBody := origBody
+			if eg.wireOverride != nil {
+				egBody = eg.wireOverride.Payload()
+			}
+			egSuppress, egFailed, egOut := r.finalizeOriginatedBody(peer, facts, origBody, egBody, eg.nextHop, egressRawOverride, eg.nextHopAfterRaw, false)
+			if egFailed {
+				return true, true, nil, nil, follow
+			}
+			if egSuppress {
+				continue
+			}
+			if egOut == nil {
+				copied := make([]byte, len(egBody))
+				copy(copied, egBody)
+				egOut = copied
+			}
+			extraBodies = append(extraBodies, egOut)
+		}
+	}
+
+	pSuppress, pFailed, pOverride := r.finalizeOriginatedBody(peer, facts, origBody, body, egressNH, egressRawOverride, egressNextHopAfterRaw, overrideOwned)
+	if pFailed {
+		return true, true, nil, nil, follow
+	}
+	if pSuppress {
+		if len(extraBodies) > 0 {
+			// Primary group withheld while sibling split groups survived: promote first survivor.
+			return false, false, extraBodies[0], extraBodies[1:], follow
+		}
+		return true, false, nil, nil, follow
+	}
+	if pOverride != nil {
+		return false, false, pOverride, extraBodies, follow
+	}
+	if override == nil {
+		return false, false, nil, extraBodies, follow
+	}
+	out := make([]byte, len(override))
+	copy(out, override)
+	return false, false, out, extraBodies, follow
+}
+
+// finalizeOriginatedBody applies originated next-hop rewriting and RFC 2545
+// common-subnet normalization to one post-policy body.
+func (r *Reactor) finalizeOriginatedBody(peer *Peer, facts *peerForwardFacts, origBody, body []byte, egressNH policychain.NextHopIntent, egressRawOverride, egressNextHopAfterRaw, overrideOwned bool) (suppress, failed bool, override []byte) {
 	if egressRawOverride {
 		rewritten, withheld, fail := r.applyOriginatedRawOverrideNextHop(facts, egressNH, egressNextHopAfterRaw, origBody, body)
 		if fail.failed() {
@@ -169,11 +226,11 @@ func (r *Reactor) exportFilterFromFactsDetailed(peer *Peer, facts *peerForwardFa
 		}
 		r.recordModifyFailureAddr(fail, modifySiteExportChain, facts.addr)
 		if fail.failed() {
-			return true, true, nil, follow
+			return true, true, nil
 		}
 		if withheld {
 			withdrawals := policyWithdrawals(body)
-			return withdrawals == nil, false, withdrawals, follow
+			return withdrawals == nil, false, withdrawals
 		}
 		if rewritten != nil {
 			override = rewritten
@@ -187,11 +244,11 @@ func (r *Reactor) exportFilterFromFactsDetailed(peer *Peer, facts *peerForwardFa
 		}
 		r.recordModifyFailureAddr(fail, modifySiteExportChain, facts.addr)
 		if fail.failed() {
-			return true, true, nil, follow
+			return true, true, nil
 		}
 		if withheld {
 			withdrawals := policyWithdrawals(body)
-			return withdrawals == nil, false, withdrawals, follow
+			return withdrawals == nil, false, withdrawals
 		}
 		if rewritten != nil {
 			override = rewritten
@@ -208,23 +265,21 @@ func (r *Reactor) exportFilterFromFactsDetailed(peer *Peer, facts *peerForwardFa
 	}
 	r.recordModifyFailureAddr(fail, modifySiteExportChain, facts.addr)
 	if fail.failed() {
-		return true, true, nil, follow
+		return true, true, nil
 	}
 	if normalized != nil {
 		// The nil-pool rebuild owns this result; no second copy is needed.
-		return false, false, normalized, follow
+		return false, false, normalized
 	}
 	if override == nil {
-		return false, false, nil, follow
+		return false, false, nil
 	}
 	if overrideOwned {
-		return false, false, override, follow
+		return false, false, override
 	}
-	// A raw policy override may alias the session's writeBuf. Only copy when
-	// normalization did not already rebuild it into independently owned bytes.
 	out := make([]byte, len(override))
 	copy(out, override)
-	return false, false, out, follow
+	return false, false, out
 }
 
 // originatedIntentUsesSelf reports whether intent demands rewriting an

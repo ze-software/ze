@@ -52,12 +52,12 @@ func (p *Peer) reconcileExportFinalKinds(changed exportFinalKinds) error {
 	adapter := &reactorAPIAdapter{r: r}
 	p.mu.RLock()
 	// RFC 8212 Section 3.
-	accepts := p.settings.ExportPolicy.AcceptsExportAtEnd(p.settings.IsEBGP(), filterapi.ExportExplicit)
+	accepts := p.settings.ExportPolicy.CanAcceptExport(p.settings.IsEBGP(), filterapi.ExportExplicit)
 	p.mu.RUnlock()
 	ordinarySelected := p.ordinarySelectedExport()
 	if ordinarySelected && changed.learned && !changed.local {
 		p.mu.RLock()
-		learnedAccepts := p.settings.ExportPolicy.AcceptsExportAtEnd(p.settings.IsEBGP(), filterapi.ExportOrdinaryLearned)
+		learnedAccepts := p.settings.ExportPolicy.CanAcceptExport(p.settings.IsEBGP(), filterapi.ExportOrdinaryLearned)
 		p.mu.RUnlock()
 		if !learnedAccepts {
 			if err := p.retireOrdinaryLearned(ctx, session); err != nil {

@@ -265,12 +265,13 @@ func (a *reactorAPIAdapter) PolicyDryRun(peerOwner uint64, direction, filterOver
 	var after *routeDisplay
 	var trace []plugin.PolicyTraceEntry
 	var wireChanges []string
+	var groups []plugin.PolicyDryRunGroup
 	if library := policy.Library(); library != nil {
 		// D-11: a library chain runs as it runs live, display only, its
 		// plugin members reached through the chain (traceLibraryChain).
 		dry := libraryDryRun{wireUpdate: wu, payload: updateBody, ctxID: ctxID, direction: direction, peer: peerAddr, session: session,
 			intent: libraryIntentContext{asn4: asn4, localAS: localAS, peerAS: peerAS, asPathEditable: direction == directionImport || !internal}}
-		result, after, trace, wireChanges = r.traceLibraryChain(library, &dry, &before)
+		result, after, trace, wireChanges, groups = r.traceLibraryChainWithGroups(library, &dry, &before)
 	} else {
 		result, trace = traceUncompiledChain(policy, &session)
 		if result.Action == PolicyAccept {
@@ -359,6 +360,7 @@ func (a *reactorAPIAdapter) PolicyDryRun(peerOwner uint64, direction, filterOver
 		TextAfter:          textAfter,
 		ChangedAttrs:       changedAttrs,
 		WireChanges:        wireChanges,
+		Groups:             groups,
 	}, nil
 }
 

@@ -578,6 +578,26 @@ type ReactorIntrospector interface {
 	PeerNegotiatedCapabilities(addr netip.Addr) *PeerCapabilitiesInfo
 }
 
+// PolicyRuleTrace records one evaluated rule inside a policy statement during
+// a dry-run (`show policy test`).
+type PolicyRuleTrace struct {
+	Statement string `json:"statement"`
+	Rule      string `json:"rule"`
+	Matched   bool   `json:"matched"`
+	Action    string `json:"action"`
+	Delta     string `json:"delta,omitempty"`
+	Prefix    string `json:"prefix,omitempty"`
+}
+
+// PolicyDryRunGroup records one resulting prefix group when a multi-prefix
+// UPDATE splits across statement rules with distinct attribute deltas.
+type PolicyDryRunGroup struct {
+	Prefixes    []string `json:"prefixes"`
+	Verdict     string   `json:"verdict"`
+	TextAfter   string   `json:"text-after,omitempty"`
+	WireChanges []string `json:"wire-changes,omitempty"`
+}
+
 // PolicyTraceEntry records an external filter result, or marks a named in-process
 // check with Action "not-evaluated" and empty TextAfter. The latter is not an invocation.
 type PolicyTraceEntry struct {
@@ -589,6 +609,8 @@ type PolicyTraceEntry struct {
 	// Error is why a library chain member failed; its on-error decided the
 	// action. Empty for a member that answered.
 	Error string `json:"error,omitempty"`
+	// Rules holds per-rule evaluation steps for a policy statement member.
+	Rules []PolicyRuleTrace `json:"rules,omitempty"`
 }
 
 // PolicyDryRunResult holds the external-policy stage's dry-run output.
@@ -624,6 +646,9 @@ type PolicyDryRunResult struct {
 	// or "AS_PATH set". Text-visible changes (e.g. MED) also appear here as
 	// their wire operation, complementing the text view in ChangedAttrs.
 	WireChanges []string `json:"wire-changes,omitempty"`
+	// Groups holds the resulting prefix groups when a multi-prefix UPDATE
+	// splits across statement rules with distinct attribute deltas.
+	Groups []PolicyDryRunGroup `json:"groups,omitempty"`
 }
 
 // PolicyDryRunner is an optional interface for reactors that support

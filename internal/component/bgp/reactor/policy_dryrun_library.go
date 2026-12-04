@@ -6,6 +6,7 @@ package reactor
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
@@ -39,6 +40,11 @@ type libraryDryRun struct {
 // nil when it leaves none) and the attribute operations the run applied, as the
 // dry-run's wire-changes.
 func (r *Reactor) traceLibraryChain(library filterapi.LibraryChain, dry *libraryDryRun, before *routeDisplay) (PolicyChainResult, *routeDisplay, []plugin.PolicyTraceEntry, []string) {
+	result, after, trace, wireChanges, _ := r.traceLibraryChainWithGroups(library, dry, before)
+	return result, after, trace, wireChanges
+}
+
+func (r *Reactor) traceLibraryChainWithGroups(library filterapi.LibraryChain, dry *libraryDryRun, before *routeDisplay) (PolicyChainResult, *routeDisplay, []plugin.PolicyTraceEntry, []string, []plugin.PolicyDryRunGroup) {
 	var trace []plugin.PolicyTraceEntry
 	textBefore := before.text()
 	traced := dry
@@ -60,16 +66,18 @@ func (r *Reactor) traceLibraryChain(library filterapi.LibraryChain, dry *library
 		// A member of the pass over the rewritten body is shown over that body.
 		rewritten := *dry
 		rewritten.payload = res.modifiedPayload
-		rewritten.wireUpdate = wireu.NewWireUpdate(res.modifiedPayload, dry.ctxID)
-		traced = &rewritten
-		if shown, err := displayUpdate(rewritten.wireUpdate); err == nil {
-			textBefore = shown.text()
+		if res.modifiedPayload != nil {
+			rewritten.wireUpdate = wireu.NewWireUpdate(res.modifiedPayload, dry.ctxID)
+			traced = &rewritten
+			if shown, err := displayUpdate(rewritten.wireUpdate); err == nil {
+				textBefore = shown.text()
+			}
 		}
 		// RFC 9494 Section 4.3
 		res = r.runFinalJudges(library, res, dry.payload, dry.ctxID, &dry.session, dry.intent, "", dry.peer, record)
 	}
 	if rpkiExport {
-		if res.rewrote() {
+		if res.rewrote() && res.modifiedPayload != nil {
 			rewritten := *dry
 			rewritten.payload = res.modifiedPayload
 			rewritten.wireUpdate = wireu.NewWireUpdate(res.modifiedPayload, dry.ctxID)
@@ -85,34 +93,42 @@ func (r *Reactor) traceLibraryChain(library filterapi.LibraryChain, dry *library
 	outcome := res.outcome
 	if outcome.Action == policychain.OutcomeWithdraw {
 		result, after := dryRunWithdrawal(dry)
-		return result, after, trace, nil
+		return result, after, trace, nil, nil
 	}
 	if outcome.Teardown {
 		return PolicyChainResult{Action: PolicyReject, Teardown: true,
-			NotifyCode: outcome.NotifyCode, NotifySubcode: outcome.NotifySubcode}, nil, trace, nil
+			NotifyCode: outcome.NotifyCode, NotifySubcode: outcome.NotifySubcode}, nil, trace, nil, nil
 	}
 	if outcome.Action != policychain.OutcomeAccept {
-		return PolicyChainResult{Action: PolicyReject, Failed: outcome.Failed}, nil, trace, nil
+		return PolicyChainResult{Action: PolicyReject, Failed: outcome.Failed}, nil, trace, nil, nil
 	}
 	if res.failed {
-		return PolicyChainResult{Action: PolicyReject, Failed: true}, nil, trace, nil
+		return PolicyChainResult{Action: PolicyReject, Failed: true}, nil, trace, nil, nil
+	}
+	hasSplit := len(res.extraGroups) > 0 || len(res.deniedPrefixes) > 0
+	if hasSplit {
+		result, after, wireChanges, groups, ok := renderDryRunSplitGroups(&res, dry, before)
+		if !ok {
+			return PolicyChainResult{Action: PolicyReject, Failed: true}, nil, trace, nil, nil
+		}
+		return result, after, trace, wireChanges, groups
 	}
 	if res.modifiedPayload == nil {
-		return PolicyChainResult{Action: PolicyAccept, Text: textBefore}, before, trace, nil
+		return PolicyChainResult{Action: PolicyAccept, Text: textBefore}, before, trace, nil, nil
 	}
 	after, err := displayUpdate(wireu.NewWireUpdate(res.modifiedPayload, dry.ctxID))
 	if err != nil {
-		return PolicyChainResult{Action: PolicyReject, Failed: true}, nil, trace, nil
+		return PolicyChainResult{Action: PolicyReject, Failed: true}, nil, trace, nil, nil
 	}
 	if len(res.removals) == 0 {
-		return PolicyChainResult{Action: PolicyAccept, Text: after.text()}, &after, trace, res.wireChanges
+		return PolicyChainResult{Action: PolicyAccept, Text: after.text()}, &after, trace, res.wireChanges, nil
 	}
 	var text []byte
 	var removedNLRI []byte
 	for _, body := range res.removals {
 		removed, displayErr := displayUpdate(wireu.NewWireUpdate(body, dry.ctxID))
 		if displayErr != nil {
-			return PolicyChainResult{Action: PolicyReject, Failed: true}, nil, trace, nil
+			return PolicyChainResult{Action: PolicyReject, Failed: true}, nil, trace, nil, nil
 		}
 		if len(text) != 0 {
 			text = append(text, '\n')
@@ -122,7 +138,83 @@ func (r *Reactor) traceLibraryChain(library filterapi.LibraryChain, dry *library
 	}
 	text = after.appendText(append(text, '\n'))
 	after.nlri = append(removedNLRI, after.nlri...)
-	return PolicyChainResult{Action: PolicyAccept, Text: string(text)}, &after, trace, res.wireChanges
+	return PolicyChainResult{Action: PolicyAccept, Text: string(text)}, &after, trace, res.wireChanges, nil
+}
+
+// renderDryRunSplitGroups builds the dry-run groups, combined text-after, and
+// deduplicated wire-changes when a multi-prefix UPDATE splits across rules.
+func renderDryRunSplitGroups(res *libraryResult, dry *libraryDryRun, before *routeDisplay) (PolicyChainResult, *routeDisplay, []string, []plugin.PolicyDryRunGroup, bool) {
+	beforeText := before.text()
+	all := make([]libraryGroupResult, 0, 1+len(res.extraGroups))
+	all = append(all, libraryGroupResult{
+		modifiedPayload: res.modifiedPayload,
+		wireChanges:     res.wireChanges,
+		prefixes:        res.primaryPrefixes,
+	})
+	all = append(all, res.extraGroups...)
+
+	groups := make([]plugin.PolicyDryRunGroup, 0, len(all)+1)
+	var text []byte
+	var allWireChanges []string
+	var firstAfter *routeDisplay
+
+	for _, body := range res.removals {
+		removed, err := displayUpdate(wireu.NewWireUpdate(body, dry.ctxID))
+		if err != nil {
+			return PolicyChainResult{}, nil, nil, nil, false
+		}
+		if len(text) != 0 {
+			text = append(text, '\n')
+		}
+		text = removed.appendText(text)
+	}
+
+	for i := range all {
+		grp := &all[i]
+		var shown routeDisplay
+		if grp.modifiedPayload != nil {
+			var err error
+			shown, err = displayUpdate(wireu.NewWireUpdate(grp.modifiedPayload, dry.ctxID))
+			if err != nil {
+				return PolicyChainResult{}, nil, nil, nil, false
+			}
+		} else {
+			shown = *before
+		}
+		if firstAfter == nil {
+			cp := shown
+			firstAfter = &cp
+		}
+		shownText := shown.text()
+		if len(text) != 0 {
+			text = append(text, '\n')
+		}
+		text = append(text, shownText...)
+		verdict := dryRunActionAccept
+		if len(grp.wireChanges) > 0 || shownText != beforeText {
+			verdict = dryRunActionModify
+		}
+		for _, wc := range grp.wireChanges {
+			if !slices.Contains(allWireChanges, wc) {
+				allWireChanges = append(allWireChanges, wc)
+			}
+		}
+		if len(grp.prefixes) > 0 {
+			groups = append(groups, plugin.PolicyDryRunGroup{
+				Prefixes:    grp.prefixes,
+				Verdict:     verdict,
+				TextAfter:   shownText,
+				WireChanges: grp.wireChanges,
+			})
+		}
+	}
+	if len(res.deniedPrefixes) > 0 {
+		groups = append(groups, plugin.PolicyDryRunGroup{
+			Prefixes: res.deniedPrefixes,
+			Verdict:  "deny",
+		})
+	}
+	return PolicyChainResult{Action: PolicyAccept, Text: string(text)}, firstAfter, allWireChanges, groups, true
 }
 
 // dryRunWithdrawal shows a member's withdraw verdict as the live import and
@@ -263,6 +355,19 @@ func libraryTraceEntry(step policychain.MemberTrace) plugin.PolicyTraceEntry {
 	}
 	if step.Err != nil {
 		entry.Error = step.Err.Error()
+	}
+	if len(step.Rules) > 0 {
+		entry.Rules = make([]plugin.PolicyRuleTrace, len(step.Rules))
+		for i, rt := range step.Rules {
+			entry.Rules[i] = plugin.PolicyRuleTrace{
+				Statement: rt.Statement,
+				Rule:      rt.Rule,
+				Matched:   rt.Matched,
+				Action:    rt.Action,
+				Delta:     rt.Delta,
+				Prefix:    rt.Prefix,
+			}
+		}
 	}
 	return entry
 }

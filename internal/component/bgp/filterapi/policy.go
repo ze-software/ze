@@ -105,6 +105,10 @@ type LibraryChain interface {
 	// of its external members, the member a bgp:filter-definition-changed
 	// notice names.
 	NamesExternalFilter(plugin, filter string) bool
+	// CanAcceptEarly reports whether any member can accept a route before the
+	// chain reaches its final disposition (for example a policy statement rule
+	// with action accept or default accept).
+	CanAcceptEarly() bool
 }
 
 // NewPolicy constructs a configured policy and refuses a missing or unknown final.
@@ -427,6 +431,34 @@ func (p Policy) AcceptsExportAtEnd(external bool, kind ExportKind) bool {
 		return UnconfiguredExportAccepts(external, kind)
 	}
 	return p.AcceptsAtEnd(external)
+}
+
+// CanAccept reports whether p can accept at least one route for a known session
+// type: either its final disposition accepts at the end of the chain, or an
+// operator-configured member in its compiled library chain (such as a policy
+// statement rule with action accept) can accept early before the chain reaches
+// its final disposition. An unconfigured policy never accepts early under
+// RFC 8212 Section 3.
+func (p Policy) CanAccept(external bool) bool {
+	if !p.Configured() {
+		return UnconfiguredAccepts(external) // RFC 8212 Section 3
+	}
+	if p.AcceptsAtEnd(external) {
+		return true
+	}
+	return p.library != nil && p.library.CanAcceptEarly()
+}
+
+// CanAcceptExport reports whether p can accept at least one route of kind on
+// export. Unknown provenance fails closed even when an operator policy accepts.
+func (p Policy) CanAcceptExport(external bool, kind ExportKind) bool {
+	if !kind.Known() {
+		return false
+	}
+	if !p.Configured() {
+		return UnconfiguredExportAccepts(external, kind)
+	}
+	return p.CanAccept(external)
 }
 
 // UnconfiguredAccepts answers the end disposition of a policy the operator

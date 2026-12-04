@@ -211,6 +211,84 @@ cannot use these variables, and an unknown variable is refused at load.
 <!-- source: internal/component/bgp/config/templated_chain.go -- checkTemplatedMember, templatedChain.CompileResolved -->
 <!-- source: internal/component/bgp/config/external_filters.go -- judgeExternalChainTemplate, judgeExternalChainDeclaration -->
 
+## Policy statements and multi-prefix UPDATE grouping
+
+A `policy { statement <name> }` block holds ordered `rule <name>` entries that
+evaluate in process over BGP import and export chains. Each rule pairs optional
+`when` conditions (including inline `prefix <cidr> { ge; le; }` alongside
+pure-data `prefix-list`, `as-path-list`, `community-match`, inline BGP
+communities, `as-path-length`, `reject-asn`, and `rpki-validation-state`) with
+optional `set`/`del`/`increment`/`decrement` edits and a mandatory `action`:
+
+- `accept`: apply the rule's edits and accept immediately across the chain. On
+  export, trailing auto-appended `next-hop:auto`, RFC 4271 Section 5 attribute
+  rules, RFC 1997 well-known community suppression, RFC 9494 `llgr-egress` final
+  judges, and RFC 8893 post-policy RPKI validation still run after acceptance.
+- `deny`: drop the route immediately across the chain.
+- `next`: apply the rule's edits (making them visible to later rules in the
+  same statement through the route overlay) and step to the next rule, or into
+  the statement's `default` after the last rule.
+- `continue`: apply the rule's edits, exit the statement past `default`, and
+  advance to the next member in `filters [ ... ]`.
+
+An omitted `default` defaults to `continue`, so global safety guards, group
+taggers, and peer allow statements compose without boilerplate:
+
+```text
+policy {
+    prefix-list BOGONS {
+        entry rfc1918-10 { prefix 10.0.0.0/8; le 32; }
+        entry doc-net { prefix 192.0.2.0/24; }
+    }
+    statement SAFETY-IN {
+        rule drop-bogons {
+            when { prefix-list BOGONS; }
+            action deny;
+        }
+    }
+    statement ISP1-IN {
+        rule default-route {
+            when { prefix 0.0.0.0/0; }
+            set { local-preference 200; }
+            action accept;
+        }
+        rule regional {
+            when { prefix 198.51.100.0/22 { le 24; } }
+            set {
+                local-preference 150;
+                community-add [ 65001:100 ];
+            }
+            action accept;
+        }
+        default deny;
+    }
+}
+```
+
+When a single received or forwarded BGP UPDATE carries multiple CIDR prefixes
+(IPv4 legacy NLRI and/or `MP_REACH_NLRI`) and a prefix-reading statement
+produces distinct folded attribute edits across them, Ze partitions accepted
+prefixes by identical attribute delta (`Sets.Equal`) and emits one rewritten
+UPDATE per distinct group (capped strictly to the received UPDATE's prefix
+count):
+
+- Prefixes that produce identical folded edits collapse into one UPDATE; a
+  single-prefix or single-outcome UPDATE stays on the zero-allocation fast path.
+- Explicit withdrawals (`Withdrawn Routes` / `MP_UNREACH_NLRI`) travel once on
+  the first emitted group and are stripped from additional split groups so
+  withdrawals are never duplicated.
+- Denied prefixes on import are extracted once into the pre-policy denied
+  withdrawal/retention rail (`deniedPayload`).
+- When the received UPDATE carries `ATOMIC_AGGREGATE`, every split group is
+  checked for marker preservation (`atomicAggregatePolicyAllowed`) and only
+  omitted source prefixes absent from every accepted group are retired
+  (`atomicAggregatePolicyRemovalsMulti`).
+<!-- source: internal/component/bgp/policychain/statement.go -- compileBGPStatement, runStatementMember -->
+<!-- source: internal/component/bgp/policychain/statement_group.go -- Chain.NeedsPrefixSplit, Chain.RunGrouped -->
+<!-- source: internal/component/bgp/policychain/sets.go -- Sets.Equal -->
+<!-- source: internal/component/bgp/reactor/filter_library.go -- runLibraryChain, materializeGroupedLibraryChain -->
+<!-- source: internal/component/bgp/reactor/filter_atomic_subset.go -- atomicAggregatePolicyRemovalsMulti -->
+
 ## Filter outcomes
 
 A filter can:

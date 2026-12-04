@@ -986,6 +986,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 		// (buildOrderedEgressSteps). The chain reads the ORIGINAL payload and
 		// may produce a full wire override.
 		var exportWireOverride *wireu.WireUpdate
+		var extraEgressGroups []egressGroupResult
 		var exportRemovals [][]byte
 		var withdrawMember string
 		var egressNextHop policychain.NextHopIntent
@@ -1031,6 +1032,14 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 					// A policy replaces bytes, never the ingress path identity.
 					exportWireOverride.SetSourceID(sourceWire.SourceID())
 				}
+				if len(res.extraGroups) > 0 {
+					extraEgressGroups = res.extraGroups
+					for egIdx := range extraEgressGroups {
+						if extraEgressGroups[egIdx].wireOverride != nil {
+							extraEgressGroups[egIdx].wireOverride.SetSourceID(sourceWire.SourceID())
+						}
+					}
+				}
 			}
 			// A step that could not run (filter IPC error or unparseable
 			// response, missing API server, filter panic) drops the route
@@ -1045,6 +1054,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			if withdrawn {
 				mods.SetWithdraw()
 				exportWireOverride = nil
+				extraEgressGroups = nil
 			}
 			// A genuine policy reject decided this destination must not hold
 			// the route, and it may hold the previous generation: it is sent the
@@ -1052,6 +1062,7 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			if suppressed {
 				mods.SetWithdraw()
 				exportWireOverride = nil
+				extraEgressGroups = nil
 			}
 		}
 
@@ -1085,531 +1096,569 @@ func (a *reactorAPIAdapter) forwardUpdateSection(update *ReceivedUpdate, updateI
 			}
 		}
 
-		// RFC 4456: Route reflection attribute injection.
-		if isReflected {
-			mods.Op(9, filterapi.AttrModSet, origBuf[:])
-			mods.Op(10, filterapi.AttrModPrepend, facts.clusterIDBytes[:])
+		// Stack-allocated single-group fast path avoids heap allocation unless
+		// a multi-prefix UPDATE split across rules with distinct attribute deltas.
+		singleGroup := [1]egressGroupResult{{
+			wireOverride:    exportWireOverride,
+			treatments:      treatments,
+			nextHop:         egressNextHop,
+			nextHopAfterRaw: egressNextHopAfterRaw,
+		}}
+		egressGroups := singleGroup[:]
+		if len(extraEgressGroups) > 0 && !mods.IsWithdraw() {
+			egressGroups = make([]egressGroupResult, 0, 1+len(extraEgressGroups))
+			egressGroups = append(egressGroups, singleGroup[0])
+			egressGroups = append(egressGroups, extraEgressGroups...)
 		}
 
-		peerBaseWire := sourceWire
-		if exportWireOverride != nil {
-			peerBaseWire = exportWireOverride
-		}
-		// RFC 7947 Section 2.2: a filter that sets preserve-opaque-attributes
-		// for this destination (bgp-rs toward a route-server client) passes it
-		// the optional attributes Ze does not recognize, unchanged; without it
-		// RFC 4271 Section 5's ordinary handling applies.
-		preserveOpaque := treatments&policyview.TreatmentPreserveOpaqueAttributes.Bit() != 0
-		baseNextHop := srcNextHop
-		if peerBaseWire != sourceWire {
-			baseNextHop = payloadNextHop(peerBaseWire.Payload())
-			// A policy override rewrites the same received route, so the
-			// RIB's verdict on that route still holds for it.
-			baseNextHop.mpRedirectRefused = baseNextHop.mpRedirect && srcNextHop.mpRedirectRefused
-		}
-		selfWithheld := applyEgressNextHopIntent(facts, egressNextHop, egressRawOverride, egressNextHopAfterRaw, egressHasAutoDefault,
-			srcNextHop, baseNextHop, sourceWire.Payload(), peerBaseWire.Payload(), &mods)
-		applyFactsSendCommunity(facts, &mods)
-		redirect := resolveRedirectNextHop(facts, egressNextHop, egressRawOverride, egressHasAutoDefault,
-			srcNextHop, baseNextHop, sourceWire.Payload(), peerBaseWire.Payload())
-		applyNextHopFamilyRedirect(&redirect, &mods, baseNextHop, peerBaseWire.Payload())
-		// A raw policy can introduce a second next hop even when the received
-		// UPDATE was single-field. Its AIGP decision needs each output section,
-		// but always the original received metric and next hop.
-		aigpBySection := len(srcAIGP) != 0 && peerBaseWire.MixesNLRIFields()
-		var aigpCostWithheld bool
-		if !aigpBySection {
-			aigpCostWithheld = applyFactsAIGP(facts, srcAIGP, srcAIGPNextHop, peerBaseWire.Payload(), update.SourcePeerIP, srcAIGPLinkMetric, &mods)
-		}
-
-		// RFC 2545 Section 3; draft-ietf-idr-linklocal-capability Section 4.
-		// Normalize the effective policy field before the gates read it:
-		// append the speaker's available own LL on a common subnet, or trim
-		// a valid pair outside that subnet. Policy is not run again.
-		applyEgressNextHopScope(peer, facts, &mods, peerBaseWire.Payload(), baseNextHop.mpFamily)
-
-		// The egress gates that refuse an announcement because of the next hop
-		// about to be written: RFC 4271 Section 5.1.3 (next-hop self with no
-		// local address, a next hop that is the peer's own address),
-		// draft-ietf-idr-linklocal-capability Section 4 (a reflected
-		// Link-Local-only next hop, a Link-Local-only next hop towards a peer
-		// more than one hop away) and Section 2, and RFC 8950 Section 4. Each
-		// quote is on egressNextHopWithheld (forward_next_hop.go), which the
-		// route-server rail asks too. Asked AFTER the egress step pass and every
-		// next-hop rewrite, because the address that matters is the one about to
-		// be written: a policy may not grant what the RFC refuses.
-		//
-		// A refused destination is sent the withdrawal of the routes, its own
-		// withdrawals included, as at the gates above.
-		if !mods.IsWithdraw() {
-			// RFC 4271 Section 5.1.3, RFC 8950 Section 4,
-			// draft-ietf-idr-linklocal-capability Sections 2 and 4.
-			if gate := egressNextHopWithheldWithSelf(peer, facts, &mods, baseNextHop, isReflected, srcAddr, selfWithheld); gate != withholdNone {
-				// A mixed output must retain its allowed sibling announcement.
-				// Finish its edits, then judge the resulting sections without
-				// running policy again.
-				if peerBaseWire.MixesNLRIFields() {
-					nextHopRefusal = gate
-				} else {
-					singleNextHopRefusal = gate
-					gate.warn(facts, srcAddr, &mods, baseNextHop)
-					mods.SetWithdraw()
-				}
-			}
-		}
-
-		// RFC 4271 Section 5.1.5: LOCAL_PREF never crosses to an external peer.
-		// Recorded AFTER the egress step pass, so the Suppress is the last
-		// operation on code 5 and wins (filterapi.LastSetOrSuppress).
-		//
-		// Asked over peerBaseWire rather than over the source, because the payload
-		// the rebuild reads is not always the source. A policy chain's wire
-		// override replaces it. Re-asking whenever the two differ keeps the answer about the bytes this
-		// destination is sent.
-		baseHasLocalPref := srcHasLocalPref
-		if peerBaseWire != sourceWire {
-			baseHasLocalPref = payloadHasLocalPref(peerBaseWire.Payload())
-		}
-		applyFactsLocalPref(facts, baseHasLocalPref, &mods)
-
-		// RFC 8669 Section 8: the Prefix-SID leaves this AS only toward an EBGP
-		// neighbor the operator has placed inside the SR domain. Asked over the
-		// same two payloads, and for the same reason, as the sibling above.
-		baseHasPrefixSID := srcHasPrefixSID
-		if peerBaseWire != sourceWire {
-			baseHasPrefixSID = payloadHasAttr(peerBaseWire.Payload(), attribute.AttrPrefixSID)
-		}
-		applyFactsPrefixSID(facts, baseHasPrefixSID, &mods)
-		// RFC 9252 Section 2: compare the original received entity with
-		// the effective field after policy, configured rewriting and scope.
-		if !mods.IsWithdraw() {
-			applyEgressPrefixSIDNextHop(facts, &mods, srcNextHop, baseNextHop, baseHasPrefixSID)
-		}
-
-		// RFC 4271 Section 5.1.4: a MED received from one neighboring AS never
-		// reaches another. Asked over the same two payloads, and for the same
-		// reason, as the sibling above. The PRECEDENCE differs: this Suppress
-		// stands aside for a filter that originated a metric, because 5.1.4
-		// forbids relaying somebody else's value rather than the attribute
-		// itself (applyFactsMED, forward_med.go).
-		baseMED := srcMED
-		if peerBaseWire != sourceWire {
-			baseMED = payloadMED(peerBaseWire.Payload())
-		}
-		applyFactsMED(facts, srcMED, baseMED, peerBaseWire.Payload(), &mods)
-
-		withdrawAll := mods.IsWithdraw()
-		partitioned := nextHopRefusal != withholdNone || (withdrawAll && withdrawalBySection(peerBaseWire, false)) ||
-			(aigpBySection && !withdrawAll)
-		oneWire := [1]*wireu.WireUpdate{peerBaseWire}
-		wires := oneWire[:]
-		var splitBufIdx int
-		var splitPool *peerPool
-		if partitioned {
-			// Materialize policy before partitioning, but not AS_PATH: a bad
-			// announcement path must not consume a sibling's withdrawal.
-			if !withdrawAll && mods.HasModifications() {
-				splitPool = a.r.fwdPool.outgoingPool(fwdKey{peerAddr: facts.peerKey})
-				modified, bufIdx, modFail := buildModifiedPayload(peerBaseWire.Payload(), &mods, a.r.attrModHandlers, splitPool, nil)
-				if modFail.failed() {
-					peer.recordForwardModifyFailure(modFail, refusalUnits(peerBaseWire.Payload(), peerBaseWire.SourceCtxID()))
-				}
-				a.r.recordModifyFailureAddr(modFail, modifySiteEgressForward, facts.addr)
-				if modFail.failed() {
-					continue
-				}
-				if modified != nil {
-					base := wireu.NewWireUpdate(modified, peerBaseWire.SourceCtxID())
-					base.SetSourceID(peerBaseWire.SourceID())
-					peerBaseWire = base
-					splitBufIdx = bufIdx
-				}
-			}
-			if sectionBase != peerBaseWire {
-				// RFC 7606 Section 5.1: "An UPDATE message MUST NOT contain
-				// more than one of the following: non-empty Withdrawn Routes
-				// field, non-empty Network Layer Reachability Information
-				// field, MP_REACH_NLRI attribute, and MP_UNREACH_NLRI attribute."
-				var splitErr error
-				sectionWires, splitErr = wireu.SplitWireUpdate(peerBaseWire,
-					len(peerBaseWire.Payload()), bgpctx.Registry.Get(peerBaseWire.SourceCtxID()))
-				sectionBase = peerBaseWire
-				if splitErr != nil {
-					fwdLogger().Warn("withdrawal conversion failed, suppressing route", "code", codeDoctorBGPForwardSuppressed, "id", updateID, "peer", facts.addr, "err", splitErr)
-				}
-			}
-			if len(sectionWires) == 0 {
-				peer.recordForwardWithdrawalFailure(peerBaseWire, withdrawMember)
-			}
-			// SplitWireUpdate MUST own the sections before the intermediate
-			// buffer is returned. A policy edit can remove the other fields:
-			// its single-field fast path aliases base, so that item MUST keep
-			// the buffer until its rebuild or dispatch releases it.
-			sectionOwnsBytes := len(sectionWires) != 1 || sectionWires[0] != peerBaseWire
-			if sectionOwnsBytes && splitBufIdx > 0 && splitPool != nil {
-				splitPool.Return(splitBufIdx)
-				splitBufIdx, splitPool = 0, nil
-			}
-			wires = sectionWires
-		}
-
-		// Bounded by the NLRI-bearing fields of the actual judged output.
-		// No continuation invokes policy or recreates a mixed section.
-		for _, peerBaseWire := range wires {
-			modBufIdx, modPoolRef := splitBufIdx, splitPool
-			sectionAIGPCostWithheld := aigpCostWithheld
-			sectionNextHopRefusal := singleNextHopRefusal
-			if partitioned {
+		for gi := range egressGroups {
+			if gi > 0 {
 				mods.Reset()
-				baseNextHop := aigpNextHop(peerBaseWire.Payload())
-				if withdrawAll {
+				if withhold {
 					mods.SetWithdraw()
-				} else {
-					sectionSelfWithheld := selfWithheld
-					if egressRawOverride && selfWithheld {
-						sectionSelfWithheld = rawOverrideSelfWithheldForSection(
-							facts, egressNextHop, egressNextHopAfterRaw, egressHasAutoDefault,
-							srcNextHop, baseNextHop, sourceWire.Payload(), peerBaseWire.Payload(),
-						)
-					}
-					gate := egressNextHopWithheldWithSelf(peer, facts, &mods, baseNextHop, isReflected, srcAddr, sectionSelfWithheld)
-					if nextHopRefusal == withholdInvalidWidth && baseNextHop.mpFamily != (family.Family{}) {
-						// A wrong-width operation can be unsupported by the
-						// materializer. Its refusal must survive mods.Reset rather
-						// than silently restore the obsolete valid input. Only the
-						// native section is refused; the legacy sibling is separate.
-						gate = nextHopRefusal
-					}
-					sectionNextHopRefusal = gate
-					if gate != withholdNone {
+				}
+				if facts.rsClient && len(communityStripBytes) > 0 {
+					mods.Op(8, filterapi.AttrModRemove, communityStripBytes)
+				}
+				if facts.rsClient && len(largeCommunityStripBytes) > 0 {
+					mods.Op(32, filterapi.AttrModRemove, largeCommunityStripBytes)
+				}
+				nextHopRefusal, singleNextHopRefusal = withholdNone, withholdNone
+				sectionBase = nil
+				exportWireOverride = egressGroups[gi].wireOverride
+				treatments = egressGroups[gi].treatments
+				if !facts.hasStaticNextHop {
+					egressNextHop = egressGroups[gi].nextHop
+					egressNextHopAfterRaw = egressGroups[gi].nextHopAfterRaw
+				}
+			}
+
+			// RFC 4456: Route reflection attribute injection.
+			if isReflected {
+				mods.Op(9, filterapi.AttrModSet, origBuf[:])
+				mods.Op(10, filterapi.AttrModPrepend, facts.clusterIDBytes[:])
+			}
+
+			peerBaseWire := sourceWire
+			if exportWireOverride != nil {
+				peerBaseWire = exportWireOverride
+			}
+			// RFC 7947 Section 2.2: a filter that sets preserve-opaque-attributes
+			// for this destination (bgp-rs toward a route-server client) passes it
+			// the optional attributes Ze does not recognize, unchanged; without it
+			// RFC 4271 Section 5's ordinary handling applies.
+			preserveOpaque := treatments&policyview.TreatmentPreserveOpaqueAttributes.Bit() != 0
+			baseNextHop := srcNextHop
+			if peerBaseWire != sourceWire {
+				baseNextHop = payloadNextHop(peerBaseWire.Payload())
+				// A policy override rewrites the same received route, so the
+				// RIB's verdict on that route still holds for it.
+				baseNextHop.mpRedirectRefused = baseNextHop.mpRedirect && srcNextHop.mpRedirectRefused
+			}
+			selfWithheld := applyEgressNextHopIntent(facts, egressNextHop, egressRawOverride, egressNextHopAfterRaw, egressHasAutoDefault,
+				srcNextHop, baseNextHop, sourceWire.Payload(), peerBaseWire.Payload(), &mods)
+			applyFactsSendCommunity(facts, &mods)
+			redirect := resolveRedirectNextHop(facts, egressNextHop, egressRawOverride, egressHasAutoDefault,
+				srcNextHop, baseNextHop, sourceWire.Payload(), peerBaseWire.Payload())
+			applyNextHopFamilyRedirect(&redirect, &mods, baseNextHop, peerBaseWire.Payload())
+			// A raw policy can introduce a second next hop even when the received
+			// UPDATE was single-field. Its AIGP decision needs each output section,
+			// but always the original received metric and next hop.
+			aigpBySection := len(srcAIGP) != 0 && peerBaseWire.MixesNLRIFields()
+			var aigpCostWithheld bool
+			if !aigpBySection {
+				aigpCostWithheld = applyFactsAIGP(facts, srcAIGP, srcAIGPNextHop, peerBaseWire.Payload(), update.SourcePeerIP, srcAIGPLinkMetric, &mods)
+			}
+
+			// RFC 2545 Section 3; draft-ietf-idr-linklocal-capability Section 4.
+			// Normalize the effective policy field before the gates read it:
+			// append the speaker's available own LL on a common subnet, or trim
+			// a valid pair outside that subnet. Policy is not run again.
+			applyEgressNextHopScope(peer, facts, &mods, peerBaseWire.Payload(), baseNextHop.mpFamily)
+
+			// The egress gates that refuse an announcement because of the next hop
+			// about to be written: RFC 4271 Section 5.1.3 (next-hop self with no
+			// local address, a next hop that is the peer's own address),
+			// draft-ietf-idr-linklocal-capability Section 4 (a reflected
+			// Link-Local-only next hop, a Link-Local-only next hop towards a peer
+			// more than one hop away) and Section 2, and RFC 8950 Section 4. Each
+			// quote is on egressNextHopWithheld (forward_next_hop.go), which the
+			// route-server rail asks too. Asked AFTER the egress step pass and every
+			// next-hop rewrite, because the address that matters is the one about to
+			// be written: a policy may not grant what the RFC refuses.
+			//
+			// A refused destination is sent the withdrawal of the routes, its own
+			// withdrawals included, as at the gates above.
+			if !mods.IsWithdraw() {
+				// RFC 4271 Section 5.1.3, RFC 8950 Section 4,
+				// draft-ietf-idr-linklocal-capability Sections 2 and 4.
+				if gate := egressNextHopWithheldWithSelf(peer, facts, &mods, baseNextHop, isReflected, srcAddr, selfWithheld); gate != withholdNone {
+					// A mixed output must retain its allowed sibling announcement.
+					// Finish its edits, then judge the resulting sections without
+					// running policy again.
+					if peerBaseWire.MixesNLRIFields() {
+						nextHopRefusal = gate
+					} else {
+						singleNextHopRefusal = gate
 						gate.warn(facts, srcAddr, &mods, baseNextHop)
 						mods.SetWithdraw()
 					}
 				}
-				if aigpBySection && !mods.IsWithdraw() && baseNextHop.valid() {
-					sectionAIGPCostWithheld = applyFactsAIGP(facts, srcAIGP, srcAIGPNextHop, peerBaseWire.Payload(), srcAddr, srcAIGPLinkMetric, &mods)
-				}
 			}
 
-			// The AS-path family is recorded as INTENT, so the exactly-sized one-pass
-			// writer emits it into the destination buffer alongside every other edit.
-			// It used to be produced as a whole rewritten payload first, which made an
-			// EBGP destination carrying any policy pay two full payload copies.
+			// RFC 4271 Section 5.1.5: LOCAL_PREF never crosses to an external peer.
+			// Recorded AFTER the egress step pass, so the Suppress is the last
+			// operation on code 5 and wins (filterapi.LastSetOrSuppress).
 			//
-			// Override, policy and protocol prepend are resolved together before
-			// projecting the effective path to the destination's ASN width.
-			peerBaseSrcASN4 := srcASN4
-			// Only a policy chain's wire override can change the width the rebuild
-			// must read.
+			// Asked over peerBaseWire rather than over the source, because the payload
+			// the rebuild reads is not always the source. A policy chain's wire
+			// override replaces it. Re-asking whenever the two differ keeps the answer about the bytes this
+			// destination is sent.
+			baseHasLocalPref := srcHasLocalPref
 			if peerBaseWire != sourceWire {
-				if c := bgpctx.Registry.Get(peerBaseWire.SourceCtxID()); c != nil {
-					peerBaseSrcASN4 = c.ASN4()
-				}
+				baseHasLocalPref = payloadHasLocalPref(peerBaseWire.Payload())
 			}
-			aspathWidthChanged := false
-			// A destination sent the withdrawal carries no AS_PATH, so the path is
-			// not resolved for it: a resolve failure must not cost it the withdrawal.
-			if facts.isEBGP && !mods.IsWithdraw() {
-				intent := wireu.ASPathIntent{SrcASN4: peerBaseSrcASN4, DstASN4: facts.sendASN4}
-				if facts.asOverride {
-					intent.OverridePeerAS, intent.OverrideLocalAS = facts.peerAS, facts.localAS
-				}
-				if !facts.rsClient {
-					// RFC 7705 Section 3.3: the globally configured AS is appended first
-					// and the override immediately after, so the override ends up
-					// outermost. The intent carries innermost first.
-					if facts.secondaryAS == 0 {
-						prependBuf[0] = facts.localAS
-						intent.Prepend = prependBuf[:1]
-					} else {
-						prependBuf[0] = facts.secondaryAS
-						prependBuf[1] = facts.localAS
-						intent.Prepend = prependBuf[:2]
-					}
-				}
-				if facts.rsClient && communityPolicy != nil {
-					// RFC 7947 Section 2.2.2.1, RFC 8195 Section 4.2.1: the one prepend an RS
-					// client receives is the one the route requests for it. No request, no
-					// change (wireu.CommunityPolicy.RSPrepend).
-					intent.Prepend = communityPolicy.RSPrepend(prependBuf[:0], facts.peerAS, rsLocalAS)
-					rsEdits.prepended = len(intent.Prepend) > 0
-				}
-				// RFC 7947 Section 2.2.2: RS clients omit the protocol prepend unless the
-				// route requests one. An explicitly configured override still belongs to
-				// this same intent.
-				changed, aspErr := aspathEdit.Record(&mods, peerBaseWire.Payload(), intent)
-				if aspErr != nil {
-					// Fail closed: an EBGP peer receiving an unprepended path is a
-					// routing-loop risk, and a two-octet peer reads a four-octet path as
-					// garbage (ai/rules/evidence.md).
-					peer.recordForwardRefusal(forwardASPathFailed, peerBaseWire)
-					fwdLogger().Warn("AS_PATH resolve failed, suppressing route",
-						"code", codeDoctorBGPForwardSuppressed,
-						"id", updateID, "peer", facts.addr, "localAS", facts.localAS,
-						"secondaryAS", facts.secondaryAS, "asn4", facts.sendASN4, "err", aspErr)
-					if modBufIdx > 0 && modPoolRef != nil {
-						modPoolRef.Return(modBufIdx)
-					}
-					continue
-				}
-				aspathWidthChanged = changed && peerBaseSrcASN4 != facts.sendASN4
+			applyFactsLocalPref(facts, baseHasLocalPref, &mods)
+
+			// RFC 8669 Section 8: the Prefix-SID leaves this AS only toward an EBGP
+			// neighbor the operator has placed inside the SR domain. Asked over the
+			// same two payloads, and for the same reason, as the sibling above.
+			baseHasPrefixSID := srcHasPrefixSID
+			if peerBaseWire != sourceWire {
+				baseHasPrefixSID = payloadHasAttr(peerBaseWire.Payload(), attribute.AttrPrefixSID)
+			}
+			applyFactsPrefixSID(facts, baseHasPrefixSID, &mods)
+			// RFC 9252 Section 2: compare the original received entity with
+			// the effective field after policy, configured rewriting and scope.
+			if !mods.IsWithdraw() {
+				applyEgressPrefixSIDNextHop(facts, &mods, srcNextHop, baseNextHop, baseHasPrefixSID)
 			}
 
-			// The prepend and the transcode are already recorded as intent above, so no
-			// intermediate rewritten payload is produced here, no read buffer is
-			// borrowed, and nothing is adopted onto the entry.
-			peerWire := peerBaseWire
-			opaqueReady := false
-			var candidate fwdDedupCand
-			var materialization []byte
+			// RFC 4271 Section 5.1.4: a MED received from one neighboring AS never
+			// reaches another. Asked over the same two payloads, and for the same
+			// reason, as the sibling above. The PRECEDENCE differs: this Suppress
+			// stands aside for a filter that originated a metric, because 5.1.4
+			// forbids relaying somebody else's value rather than the attribute
+			// itself (applyFactsMED, forward_med.go).
+			baseMED := srcMED
+			if peerBaseWire != sourceWire {
+				baseMED = payloadMED(peerBaseWire.Payload())
+			}
+			applyFactsMED(facts, srcMED, baseMED, peerBaseWire.Payload(), &mods)
 
-			// A destination refused the announcement is sent the withdrawal of the
-			// routes instead: RFC 9494 (the LLGR egress filter, toward an EBGP peer
-			// that did not negotiate LLGR) and every withhold gate above (RFC 7606
-			// Section 2 treat-as-withdraw). The conversion reads only the base
-			// payload, so it is built once per base and shared (fwdWithdrawal), and
-			// the shared wire lets the body cache below build its body once too.
-			if mods.IsWithdraw() {
-				withdrawal, err := withdrawals.of(update, peerWire)
-				if modBufIdx > 0 && modPoolRef != nil {
-					modPoolRef.Return(modBufIdx)
-					modBufIdx, modPoolRef = 0, nil
-				}
-				if err != nil {
-					peer.recordForwardWithdrawalFailure(peerWire, withdrawMember)
-					fwdLogger().Warn("withdrawal conversion failed, suppressing route",
-						"code", codeDoctorBGPForwardSuppressed,
-						"id", updateID, "peer", facts.addr, "err", err)
-					continue
-				}
-				if sectionAIGPCostWithheld {
-					peer.recordForwardRefusal(forwardAIGPCostMissing, peerWire)
-				} else if sectionNextHopRefusal != withholdNone {
-					peer.recordForwardRefusal(forwardNextHopFailed, peerWire)
-				}
-				peerWire = withdrawal
-			} else if mods.HasModifications() {
-				peerKey := fwdKey{peerAddr: facts.peerKey}
-				modPool := a.r.fwdPool.outgoingPool(peerKey)
-
-				// Ask, before rebuilding, whether an earlier destination in this
-				// same fan-out already produced exactly these bytes. A route server
-				// or reflector sends one route to every client in a group, and the
-				// group's members share their policy by construction, so the answer
-				// is usually yes and the rebuild it skips is the most expensive step
-				// on this path.
-				//
-				// The reuse is a COPY into this destination's own buffer, not a
-				// shared one: the rebuild costs 416ns and the copy 2ns
-				// (BenchmarkFanoutRebuildOnly), so the entire ownership question --
-				// one buffer, several items, released after the last worker -- buys
-				// 0.5% and is not worth its blast radius.
-				var modified []byte
-				var bufIdx int
-				shared, cand := dedup.begin(fwdDedupIdentity{base: peerWire, preserveOpaque: preserveOpaque}, &mods)
-				if shared != nil {
-					modified, bufIdx = copyMaterialization(shared, modPool)
-				} else {
-					var modFail modifyFailure
-					modified, bufIdx, modFail = buildForwardPayload(peerWire.Payload(), &mods, a.r.attrModHandlers, modPool, preserveOpaque)
-					// Counts AND says it, once per reason per second; see
-					// recordModifyFailure. This fires once per DESTINATION, so an
-					// unbounded line here scaled with fan-out.
+			withdrawAll := mods.IsWithdraw()
+			partitioned := nextHopRefusal != withholdNone || (withdrawAll && withdrawalBySection(peerBaseWire, false)) ||
+				(aigpBySection && !withdrawAll)
+			oneWire := [1]*wireu.WireUpdate{peerBaseWire}
+			wires := oneWire[:]
+			var splitBufIdx int
+			var splitPool *peerPool
+			if partitioned {
+				// Materialize policy before partitioning, but not AS_PATH: a bad
+				// announcement path must not consume a sibling's withdrawal.
+				if !withdrawAll && mods.HasModifications() {
+					splitPool = a.r.fwdPool.outgoingPool(fwdKey{peerAddr: facts.peerKey})
+					modified, bufIdx, modFail := buildModifiedPayload(peerBaseWire.Payload(), &mods, a.r.attrModHandlers, splitPool, nil)
 					if modFail.failed() {
 						peer.recordForwardModifyFailure(modFail, refusalUnits(peerBaseWire.Payload(), peerBaseWire.SourceCtxID()))
 					}
 					a.r.recordModifyFailureAddr(modFail, modifySiteEgressForward, facts.addr)
 					if modFail.failed() {
-						// Fail closed. The policy asked for a change we could not make,
-						// so forwarding this route sends exactly what the policy exists
-						// to prevent (ai/rules/evidence.md). This is a step
-						// that COULD NOT RUN, not a policy decision, so it is not
-						// counted as a policy suppression -- same distinction the
-						// egress chain draws with egressStepResult.failed.
-						dedup.abandon(cand)
+						continue
+					}
+					if modified != nil {
+						base := wireu.NewWireUpdate(modified, peerBaseWire.SourceCtxID())
+						base.SetSourceID(peerBaseWire.SourceID())
+						peerBaseWire = base
+						splitBufIdx = bufIdx
+					}
+				}
+				if sectionBase != peerBaseWire {
+					// RFC 7606 Section 5.1: "An UPDATE message MUST NOT contain
+					// more than one of the following: non-empty Withdrawn Routes
+					// field, non-empty Network Layer Reachability Information
+					// field, MP_REACH_NLRI attribute, and MP_UNREACH_NLRI attribute."
+					var splitErr error
+					sectionWires, splitErr = wireu.SplitWireUpdate(peerBaseWire,
+						len(peerBaseWire.Payload()), bgpctx.Registry.Get(peerBaseWire.SourceCtxID()))
+					sectionBase = peerBaseWire
+					if splitErr != nil {
+						fwdLogger().Warn("withdrawal conversion failed, suppressing route", "code", codeDoctorBGPForwardSuppressed, "id", updateID, "peer", facts.addr, "err", splitErr)
+					}
+				}
+				if len(sectionWires) == 0 {
+					peer.recordForwardWithdrawalFailure(peerBaseWire, withdrawMember)
+				}
+				// SplitWireUpdate MUST own the sections before the intermediate
+				// buffer is returned. A policy edit can remove the other fields:
+				// its single-field fast path aliases base, so that item MUST keep
+				// the buffer until its rebuild or dispatch releases it.
+				sectionOwnsBytes := len(sectionWires) != 1 || sectionWires[0] != peerBaseWire
+				if sectionOwnsBytes && splitBufIdx > 0 && splitPool != nil {
+					splitPool.Return(splitBufIdx)
+					splitBufIdx, splitPool = 0, nil
+				}
+				wires = sectionWires
+			}
+
+			// Bounded by the NLRI-bearing fields of the actual judged output.
+			// No continuation invokes policy or recreates a mixed section.
+			for _, peerBaseWire := range wires {
+				modBufIdx, modPoolRef := splitBufIdx, splitPool
+				sectionAIGPCostWithheld := aigpCostWithheld
+				sectionNextHopRefusal := singleNextHopRefusal
+				if partitioned {
+					mods.Reset()
+					baseNextHop := aigpNextHop(peerBaseWire.Payload())
+					if withdrawAll {
+						mods.SetWithdraw()
+					} else {
+						sectionSelfWithheld := selfWithheld
+						if egressRawOverride && selfWithheld {
+							sectionSelfWithheld = rawOverrideSelfWithheldForSection(
+								facts, egressNextHop, egressNextHopAfterRaw, egressHasAutoDefault,
+								srcNextHop, baseNextHop, sourceWire.Payload(), peerBaseWire.Payload(),
+							)
+						}
+						gate := egressNextHopWithheldWithSelf(peer, facts, &mods, baseNextHop, isReflected, srcAddr, sectionSelfWithheld)
+						if nextHopRefusal == withholdInvalidWidth && baseNextHop.mpFamily != (family.Family{}) {
+							// A wrong-width operation can be unsupported by the
+							// materializer. Its refusal must survive mods.Reset rather
+							// than silently restore the obsolete valid input. Only the
+							// native section is refused; the legacy sibling is separate.
+							gate = nextHopRefusal
+						}
+						sectionNextHopRefusal = gate
+						if gate != withholdNone {
+							gate.warn(facts, srcAddr, &mods, baseNextHop)
+							mods.SetWithdraw()
+						}
+					}
+					if aigpBySection && !mods.IsWithdraw() && baseNextHop.valid() {
+						sectionAIGPCostWithheld = applyFactsAIGP(facts, srcAIGP, srcAIGPNextHop, peerBaseWire.Payload(), srcAddr, srcAIGPLinkMetric, &mods)
+					}
+				}
+
+				// The AS-path family is recorded as INTENT, so the exactly-sized one-pass
+				// writer emits it into the destination buffer alongside every other edit.
+				// It used to be produced as a whole rewritten payload first, which made an
+				// EBGP destination carrying any policy pay two full payload copies.
+				//
+				// Override, policy and protocol prepend are resolved together before
+				// projecting the effective path to the destination's ASN width.
+				peerBaseSrcASN4 := srcASN4
+				// Only a policy chain's wire override can change the width the rebuild
+				// must read.
+				if peerBaseWire != sourceWire {
+					if c := bgpctx.Registry.Get(peerBaseWire.SourceCtxID()); c != nil {
+						peerBaseSrcASN4 = c.ASN4()
+					}
+				}
+				aspathWidthChanged := false
+				// A destination sent the withdrawal carries no AS_PATH, so the path is
+				// not resolved for it: a resolve failure must not cost it the withdrawal.
+				if facts.isEBGP && !mods.IsWithdraw() {
+					intent := wireu.ASPathIntent{SrcASN4: peerBaseSrcASN4, DstASN4: facts.sendASN4}
+					if facts.asOverride {
+						intent.OverridePeerAS, intent.OverrideLocalAS = facts.peerAS, facts.localAS
+					}
+					if !facts.rsClient {
+						// RFC 7705 Section 3.3: the globally configured AS is appended first
+						// and the override immediately after, so the override ends up
+						// outermost. The intent carries innermost first.
+						if facts.secondaryAS == 0 {
+							prependBuf[0] = facts.localAS
+							intent.Prepend = prependBuf[:1]
+						} else {
+							prependBuf[0] = facts.secondaryAS
+							prependBuf[1] = facts.localAS
+							intent.Prepend = prependBuf[:2]
+						}
+					}
+					if facts.rsClient && communityPolicy != nil {
+						// RFC 7947 Section 2.2.2.1, RFC 8195 Section 4.2.1: the one prepend an RS
+						// client receives is the one the route requests for it. No request, no
+						// change (wireu.CommunityPolicy.RSPrepend).
+						intent.Prepend = communityPolicy.RSPrepend(prependBuf[:0], facts.peerAS, rsLocalAS)
+						rsEdits.prepended = len(intent.Prepend) > 0
+					}
+					// RFC 7947 Section 2.2.2: RS clients omit the protocol prepend unless the
+					// route requests one. An explicitly configured override still belongs to
+					// this same intent.
+					changed, aspErr := aspathEdit.Record(&mods, peerBaseWire.Payload(), intent)
+					if aspErr != nil {
+						// Fail closed: an EBGP peer receiving an unprepended path is a
+						// routing-loop risk, and a two-octet peer reads a four-octet path as
+						// garbage (ai/rules/evidence.md).
+						peer.recordForwardRefusal(forwardASPathFailed, peerBaseWire)
+						fwdLogger().Warn("AS_PATH resolve failed, suppressing route",
+							"code", codeDoctorBGPForwardSuppressed,
+							"id", updateID, "peer", facts.addr, "localAS", facts.localAS,
+							"secondaryAS", facts.secondaryAS, "asn4", facts.sendASN4, "err", aspErr)
 						if modBufIdx > 0 && modPoolRef != nil {
 							modPoolRef.Return(modBufIdx)
 						}
 						continue
 					}
-					if modified != nil {
-						recordMaterialization()
-					}
-					candidate, materialization = cand, modified
+					aspathWidthChanged = changed && peerBaseSrcASN4 != facts.sendASN4
 				}
-				if modified != nil {
-					opaqueReady = true
+
+				// The prepend and the transcode are already recorded as intent above, so no
+				// intermediate rewritten payload is produced here, no read buffer is
+				// borrowed, and nothing is adopted onto the entry.
+				peerWire := peerBaseWire
+				opaqueReady := false
+				var candidate fwdDedupCand
+				var materialization []byte
+
+				// A destination refused the announcement is sent the withdrawal of the
+				// routes instead: RFC 9494 (the LLGR egress filter, toward an EBGP peer
+				// that did not negotiate LLGR) and every withhold gate above (RFC 7606
+				// Section 2 treat-as-withdraw). The conversion reads only the base
+				// payload, so it is built once per base and shared (fwdWithdrawal), and
+				// the shared wire lets the body cache below build its body once too.
+				if mods.IsWithdraw() {
+					withdrawal, err := withdrawals.of(update, peerWire)
 					if modBufIdx > 0 && modPoolRef != nil {
 						modPoolRef.Return(modBufIdx)
+						modBufIdx, modPoolRef = 0, nil
 					}
-					// An ASN4 transcode folded into the rebuild changed the AS number
-					// width of these bytes, so the wire must carry the DESTINATION's
-					// context. Labeling it with the source context would let buildFwdBody
-					// read the two as matching and forward re-encoded bytes as if they were
-					// still the source's, or transcode them a second time.
-					ctxID := peerWire.SourceCtxID()
-					if aspathWidthChanged {
-						ctxID = fwdContextIDWithASN4(peerWire.SourceCtxID(), facts.sendASN4)
-					}
-					srcID := peerWire.SourceID()
-					peerWire = wireu.NewWireUpdate(modified, ctxID)
-					// The rebuild changes the BYTES, never the peer they came from.
-					// buildFwdBody keys ze's RFC 7911 Path Identifier on the ingress
-					// path (source, received identifier), so a rebuilt wire that lost
-					// its source would key every source's paths under the singleton
-					// config source: two clients that both chose identifier 1 for
-					// different prefixes would reach an ADD-PATH destination under one
-					// identifier, and RFC 7911 Section 5 makes the second replace the
-					// first. Every other rebuild site preserves it (wireu/split.go,
-					// session_validation.go).
-					peerWire.SetSourceID(srcID)
-					modBufIdx = bufIdx
-					modPoolRef = modPool
-				}
-			}
-
-			item := fwdItem{peer: peer, meta: update.Meta, sourcePeerStr: update.SourcePeerStr, sourceMessageID: sourceMessageID, peerBufIdx: modBufIdx, peerPoolRef: modPoolRef}
-			item.session, item.authority = session, adjOutForwarded
-			srcInfo.fenceHeld(&item)
-			if (srcInfo.heldReceipt != 0 || srcInfo.replayPlan != nil) && mods.IsWithdraw() {
-				item.replayTransition = bgptypes.ReplayTransitionPolicyWithdrawn
-				item.replayPriorReceipt = srcInfo.heldReceipt
-			}
-			item.receivedPeer, item.receivedGeneration = update.receivedPeer, update.receivedGeneration
-			item.sourcePolicyEpoch = update.SourcePolicyEpoch
-			item.sourceReceipt = update.SourceReceipt
-			item.exportGeneration = facts.exportGeneration
-			item.scopeGeneration = scopeGen
-			item.initialUpdate = srcInfo.initialUpdate
-			item.aigpOrigin = announceOrigin(srcInfo.sender)
-			item.aigpRevision = metricRevision
-			item.aigpReplay = update.aigpReplay
-			// applyFactsAIGP's cost refusal MUST reach the write receipt;
-			// ordinary policy and source withdrawals must not retain a route.
-			item.aigpCostWithheld = sectionAIGPCostWithheld
-			if !mods.IsWithdraw() {
-				// Only an announcement retains an export input.
-				item.prePolicy = prePolicy
-			}
-
-			extendedMessage := facts.extendedMsg
-			maxMsgSize := facts.maxMsgSize
-
-			destCtxID := facts.sendCtxID
-			if groupsEnabled {
-				cacheKey := fwdBodyCacheKey{destCtxID: destCtxID, wire: peerWire, extended: extendedMessage, preserveOpaque: preserveOpaque}
-				if cached, ok := fwdBodyCache[cacheKey]; ok {
-					item.rawBodies = cached.rawBodies
-					item.updates = cached.updates
-					item.supersedeKey = cached.supersedeKey
-					goto dispatch
-				}
-			}
-
-			{
-				effectiveWire := peerWire
-				if !opaqueReady {
-					// RFC 4271 Section 5: unmodified input is shared and MUST stay immutable.
-					var attrErr error
-					effectiveWire, attrErr = parseCache.forwardWire(peerWire, preserveOpaque, update)
-					if attrErr != nil {
-						peer.recordForwardRefusal(forwardBadAttributes, peerWire)
-						fwdLogger().Warn("normalizing forwarding attributes", "code", codeDoctorBGPForwardSuppressed, "peer", facts.addr, "error", attrErr)
-						dedup.abandon(candidate)
-						a.r.fwdPool.releaseItem(&item)
+					if err != nil {
+						peer.recordForwardWithdrawalFailure(peerWire, withdrawMember)
+						fwdLogger().Warn("withdrawal conversion failed, suppressing route",
+							"code", codeDoctorBGPForwardSuppressed,
+							"id", updateID, "peer", facts.addr, "err", err)
 						continue
 					}
+					if sectionAIGPCostWithheld {
+						peer.recordForwardRefusal(forwardAIGPCostMissing, peerWire)
+					} else if sectionNextHopRefusal != withholdNone {
+						peer.recordForwardRefusal(forwardNextHopFailed, peerWire)
+					}
+					peerWire = withdrawal
+				} else if mods.HasModifications() {
+					peerKey := fwdKey{peerAddr: facts.peerKey}
+					modPool := a.r.fwdPool.outgoingPool(peerKey)
+
+					// Ask, before rebuilding, whether an earlier destination in this
+					// same fan-out already produced exactly these bytes. A route server
+					// or reflector sends one route to every client in a group, and the
+					// group's members share their policy by construction, so the answer
+					// is usually yes and the rebuild it skips is the most expensive step
+					// on this path.
+					//
+					// The reuse is a COPY into this destination's own buffer, not a
+					// shared one: the rebuild costs 416ns and the copy 2ns
+					// (BenchmarkFanoutRebuildOnly), so the entire ownership question --
+					// one buffer, several items, released after the last worker -- buys
+					// 0.5% and is not worth its blast radius.
+					var modified []byte
+					var bufIdx int
+					shared, cand := dedup.begin(fwdDedupIdentity{base: peerWire, preserveOpaque: preserveOpaque}, &mods)
+					if shared != nil {
+						modified, bufIdx = copyMaterialization(shared, modPool)
+					} else {
+						var modFail modifyFailure
+						modified, bufIdx, modFail = buildForwardPayload(peerWire.Payload(), &mods, a.r.attrModHandlers, modPool, preserveOpaque)
+						// Counts AND says it, once per reason per second; see
+						// recordModifyFailure. This fires once per DESTINATION, so an
+						// unbounded line here scaled with fan-out.
+						if modFail.failed() {
+							peer.recordForwardModifyFailure(modFail, refusalUnits(peerBaseWire.Payload(), peerBaseWire.SourceCtxID()))
+						}
+						a.r.recordModifyFailureAddr(modFail, modifySiteEgressForward, facts.addr)
+						if modFail.failed() {
+							// Fail closed. The policy asked for a change we could not make,
+							// so forwarding this route sends exactly what the policy exists
+							// to prevent (ai/rules/evidence.md). This is a step
+							// that COULD NOT RUN, not a policy decision, so it is not
+							// counted as a policy suppression -- same distinction the
+							// egress chain draws with egressStepResult.failed.
+							dedup.abandon(cand)
+							if modBufIdx > 0 && modPoolRef != nil {
+								modPoolRef.Return(modBufIdx)
+							}
+							continue
+						}
+						if modified != nil {
+							recordMaterialization()
+						}
+						candidate, materialization = cand, modified
+					}
+					if modified != nil {
+						opaqueReady = true
+						if modBufIdx > 0 && modPoolRef != nil {
+							modPoolRef.Return(modBufIdx)
+						}
+						// An ASN4 transcode folded into the rebuild changed the AS number
+						// width of these bytes, so the wire must carry the DESTINATION's
+						// context. Labeling it with the source context would let buildFwdBody
+						// read the two as matching and forward re-encoded bytes as if they were
+						// still the source's, or transcode them a second time.
+						ctxID := peerWire.SourceCtxID()
+						if aspathWidthChanged {
+							ctxID = fwdContextIDWithASN4(peerWire.SourceCtxID(), facts.sendASN4)
+						}
+						srcID := peerWire.SourceID()
+						peerWire = wireu.NewWireUpdate(modified, ctxID)
+						// The rebuild changes the BYTES, never the peer they came from.
+						// buildFwdBody keys ze's RFC 7911 Path Identifier on the ingress
+						// path (source, received identifier), so a rebuilt wire that lost
+						// its source would key every source's paths under the singleton
+						// config source: two clients that both chose identifier 1 for
+						// different prefixes would reach an ADD-PATH destination under one
+						// identifier, and RFC 7911 Section 5 makes the second replace the
+						// first. Every other rebuild site preserves it (wireu/split.go,
+						// session_validation.go).
+						peerWire.SetSourceID(srcID)
+						modBufIdx = bufIdx
+						modPoolRef = modPool
+					}
 				}
-				var pathOrigin fwdPathOrigin
-				if sendCtx := bgpctx.Registry.Get(destCtxID); sendCtx != nil {
-					if sendCtx.AnyAddPath() {
-						var originErr error
-						pathOrigin, originErr = newFwdPathOrigin(update)
-						if originErr != nil {
-							peer.recordForwardRefusal(forwardPathOriginMissing, peerWire)
-							reportForwardPathOriginFailure(facts.addrStr, originErr)
+
+				item := fwdItem{peer: peer, meta: update.Meta, sourcePeerStr: update.SourcePeerStr, sourceMessageID: sourceMessageID, peerBufIdx: modBufIdx, peerPoolRef: modPoolRef}
+				item.session, item.authority = session, adjOutForwarded
+				srcInfo.fenceHeld(&item)
+				if (srcInfo.heldReceipt != 0 || srcInfo.replayPlan != nil) && mods.IsWithdraw() {
+					item.replayTransition = bgptypes.ReplayTransitionPolicyWithdrawn
+					item.replayPriorReceipt = srcInfo.heldReceipt
+				}
+				item.receivedPeer, item.receivedGeneration = update.receivedPeer, update.receivedGeneration
+				item.sourcePolicyEpoch = update.SourcePolicyEpoch
+				item.sourceReceipt = update.SourceReceipt
+				item.exportGeneration = facts.exportGeneration
+				item.scopeGeneration = scopeGen
+				item.initialUpdate = srcInfo.initialUpdate
+				item.aigpOrigin = announceOrigin(srcInfo.sender)
+				item.aigpRevision = metricRevision
+				item.aigpReplay = update.aigpReplay
+				// applyFactsAIGP's cost refusal MUST reach the write receipt;
+				// ordinary policy and source withdrawals must not retain a route.
+				item.aigpCostWithheld = sectionAIGPCostWithheld
+				if !mods.IsWithdraw() {
+					// Only an announcement retains an export input.
+					item.prePolicy = prePolicy
+				}
+
+				extendedMessage := facts.extendedMsg
+				maxMsgSize := facts.maxMsgSize
+
+				destCtxID := facts.sendCtxID
+				if groupsEnabled {
+					cacheKey := fwdBodyCacheKey{destCtxID: destCtxID, wire: peerWire, extended: extendedMessage, preserveOpaque: preserveOpaque}
+					if cached, ok := fwdBodyCache[cacheKey]; ok {
+						item.rawBodies = cached.rawBodies
+						item.updates = cached.updates
+						item.supersedeKey = cached.supersedeKey
+						goto dispatch
+					}
+				}
+
+				{
+					effectiveWire := peerWire
+					if !opaqueReady {
+						// RFC 4271 Section 5: unmodified input is shared and MUST stay immutable.
+						var attrErr error
+						effectiveWire, attrErr = parseCache.forwardWire(peerWire, preserveOpaque, update)
+						if attrErr != nil {
+							peer.recordForwardRefusal(forwardBadAttributes, peerWire)
+							fwdLogger().Warn("normalizing forwarding attributes", "code", codeDoctorBGPForwardSuppressed, "peer", facts.addr, "error", attrErr)
 							dedup.abandon(candidate)
 							a.r.fwdPool.releaseItem(&item)
 							continue
 						}
 					}
+					var pathOrigin fwdPathOrigin
+					if sendCtx := bgpctx.Registry.Get(destCtxID); sendCtx != nil {
+						if sendCtx.AnyAddPath() {
+							var originErr error
+							pathOrigin, originErr = newFwdPathOrigin(update)
+							if originErr != nil {
+								peer.recordForwardRefusal(forwardPathOriginMissing, peerWire)
+								reportForwardPathOriginFailure(facts.addrStr, originErr)
+								dedup.abandon(candidate)
+								a.r.fwdPool.releaseItem(&item)
+								continue
+							}
+						}
+					}
+					body, ok := buildFwdBody(effectiveWire, maxMsgSize, destCtxID, peer, facts.addr, &parseCache, pathOrigin)
+					if !ok {
+						// A failed build MUST release any outgoing-pool buffer acquired by
+						// the rebuild, just as a failed attribute treatment above does.
+						dedup.abandon(candidate)
+						a.r.fwdPool.releaseItem(&item)
+						continue
+					}
+					// Site 7: body.transcodeBuf backs the cross-context RFC 6793 transcode,
+					// whose sections body.updates aliases zero-copy -- and the body cache
+					// below hands those same sections to later destinations. Adopt onto the
+					// entry, return at eviction (D-1/D-2).
+					update.adoptFwdHandle(body.transcodeBuf)
+					item.rawBodies = body.rawBodies
+					item.updates = body.updates
+					item.supersedeKey = body.supersedeKey
+
+					if groupsEnabled {
+						cacheKey := fwdBodyCacheKey{destCtxID: destCtxID, wire: peerWire, extended: extendedMessage, preserveOpaque: preserveOpaque}
+						fwdBodyCache[cacheKey] = &fwdBodyCacheEntry{
+							rawBodies:    body.rawBodies,
+							updates:      body.updates,
+							supersedeKey: body.supersedeKey,
+						}
+					}
 				}
-				body, ok := buildFwdBody(effectiveWire, maxMsgSize, destCtxID, peer, facts.addr, &parseCache, pathOrigin)
-				if !ok {
-					// A failed build MUST release any outgoing-pool buffer acquired by
-					// the rebuild, just as a failed attribute treatment above does.
+			dispatch:
+				// RFC 7911 Section 2: preserve ingress identity before final admission.
+				if err := prepareFwdPolicy(&item, update, update.WireUpdate, peerWire,
+					mods.IsWithdraw() || sourceWire != update.WireUpdate || exportWireOverride != nil, exportRemovals, facts); err != nil {
+					peer.recordForwardRefusal(forwardRecoveryFailed, peerWire)
+					fwdLogger().Warn("forward provenance failed", "code", codeDoctorBGPForwardSuppressed, "peer", facts.addr, "err", err)
 					dedup.abandon(candidate)
 					a.r.fwdPool.releaseItem(&item)
 					continue
 				}
-				// Site 7: body.transcodeBuf backs the cross-context RFC 6793 transcode,
-				// whose sections body.updates aliases zero-copy -- and the body cache
-				// below hands those same sections to later destinations. Adopt onto the
-				// entry, return at eviction (D-1/D-2).
-				update.adoptFwdHandle(body.transcodeBuf)
-				item.rawBodies = body.rawBodies
-				item.updates = body.updates
-				item.supersedeKey = body.supersedeKey
-
-				if groupsEnabled {
-					cacheKey := fwdBodyCacheKey{destCtxID: destCtxID, wire: peerWire, extended: extendedMessage, preserveOpaque: preserveOpaque}
-					fwdBodyCache[cacheKey] = &fwdBodyCacheEntry{
-						rawBodies:    body.rawBodies,
-						updates:      body.updates,
-						supersedeKey: body.supersedeKey,
-					}
+				if srcInfo.recovery != nil {
+					// Every section of a recovery operation carries its own
+					// authority: a withdrawal owns the obsolete sent slot, not the
+					// policy-denied candidate's source, and an announcement is the
+					// admission's decision, which a forwarded label would owe to
+					// the very election that chose it.
+					item.authority = adjOutRecovery
+					item.supersedeKey = 0 // The operation owns every staged section.
+					// R-12: bgp-rib checks a recovery write's projection against
+					// the candidate's received path. The key goes in a fresh copy,
+					// because item.meta is the update's shared map and
+					// session.sentMeta hands it to the sent event of every write.
+					meta := make(map[string]any, len(item.meta)+1)
+					maps.Copy(meta, item.meta)
+					meta[bgptypes.RecoveryWriteMeta] = true
+					item.meta = meta
 				}
-			}
-		dispatch:
-			// RFC 7911 Section 2: preserve ingress identity before final admission.
-			if err := prepareFwdPolicy(&item, update, update.WireUpdate, peerWire,
-				mods.IsWithdraw() || sourceWire != update.WireUpdate || exportWireOverride != nil, exportRemovals, facts); err != nil {
-				peer.recordForwardRefusal(forwardRecoveryFailed, peerWire)
-				fwdLogger().Warn("forward provenance failed", "code", codeDoctorBGPForwardSuppressed, "peer", facts.addr, "err", err)
-				dedup.abandon(candidate)
-				a.r.fwdPool.releaseItem(&item)
-				continue
-			}
-			if srcInfo.recovery != nil {
-				// Every section of a recovery operation carries its own
-				// authority: a withdrawal owns the obsolete sent slot, not the
-				// policy-denied candidate's source, and an announcement is the
-				// admission's decision, which a forwarded label would owe to
-				// the very election that chose it.
-				item.authority = adjOutRecovery
-				item.supersedeKey = 0 // The operation owns every staged section.
-				// R-12: bgp-rib checks a recovery write's projection against
-				// the candidate's received path. The key goes in a fresh copy,
-				// because item.meta is the update's shared map and
-				// session.sentMeta hands it to the sent event of every write.
-				meta := make(map[string]any, len(item.meta)+1)
-				maps.Copy(meta, item.meta)
-				meta[bgptypes.RecoveryWriteMeta] = true
-				item.meta = meta
-			}
-			// Dedup borrows this item's buffer. Publish only after the body can
-			// dispatch; an earlier failure MUST abandon before returning its slot.
-			if candidate.valid {
-				dedup.commit(candidate, materialization)
-			}
+				// Dedup borrows this item's buffer. Publish only after the body can
+				// dispatch; an earlier failure MUST abandon before returning its slot.
+				if candidate.valid {
+					dedup.commit(candidate, materialization)
+				}
 
-			if !mods.IsWithdraw() && srcInfo.replayPlan == nil {
-				a.r.recordRSCommunityEdits(rsEdits)
+				if !mods.IsWithdraw() && srcInfo.replayPlan == nil {
+					a.r.recordRSCommunityEdits(rsEdits)
+				}
+				staged := pendingFwd{
+					item: item,
+					key:  fwdKey{peerAddr: facts.peerKey},
+				}
+				if retirementIndex >= 0 {
+					staged.item.policyRemovals = pending[retirementIndex].item.policyRemovals
+					staged.item.supersedeKey = 0
+					pending[retirementIndex] = staged
+					retirementIndex = -1
+				} else {
+					pending = append(pending, staged)
+				}
+				// The first staged section owns the whole decision's source removals.
+				exportRemovals = nil
 			}
-			staged := pendingFwd{
-				item: item,
-				key:  fwdKey{peerAddr: facts.peerKey},
-			}
-			if retirementIndex >= 0 {
-				staged.item.policyRemovals = pending[retirementIndex].item.policyRemovals
-				staged.item.supersedeKey = 0
-				pending[retirementIndex] = staged
-				retirementIndex = -1
-			} else {
-				pending = append(pending, staged)
-			}
-			// The first staged section owns the whole decision's source removals.
-			exportRemovals = nil
 		}
 	}
 
