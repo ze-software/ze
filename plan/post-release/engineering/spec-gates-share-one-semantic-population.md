@@ -246,10 +246,11 @@ with the reason, instead of being matched or missed by a pattern.
 
 ## Owned journal rows
 
-139 rows (two added 2026-11-18: a gated-read record and a worktree write destination, each judged on a path proxy; one added 2026-11-29: the design judge's section-read record; one added 2026-11-30: the refuse-by-default commit judge's added lines, a P4 changed set taken from line text rather than the diff). A row belongs here when a development gate, hook or runner judged the wrong population because it chose that population by a text proxy, a hand list, the working tree, a whole file, or one build configuration.
+140 rows (two added 2026-11-18: a gated-read record and a worktree write destination, each judged on a path proxy; one added 2026-11-29: the design judge's section-read record; one added 2026-11-30: the refuse-by-default commit judge's added lines, a P4 changed set taken from line text rather than the diff; one added 2026-12-04: the owner-record hook reading a quoted here-document body as shell words). A row belongs here when a development gate, hook or runner judged the wrong population because it chose that population by a text proxy, a hand list, the working tree, a whole file, or one build configuration.
 
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
+| gate-fires-outside-its-population | 2026-12-04 | `bashOwnerRecord` (`internal/le/hookruntime/ownerrecord.go`) reads a quoted here-document body as shell words and refuses a `python3` line as naming `tmp/spec-design/` |
 | gate-fires-outside-its-population | 2026-11-30 | `addedLines` (`internal/le/arch/refusebydefault/change.go`) counts an unchanged line as added after a new copy of it appears earlier in the file |
 | gate-fires-outside-its-population | 2026-11-29 | `./le spec design judge` refuses a verdict as section unread after the judge read it (`ze-go-style.md`, "Ze Go cheat sheet") |
 | check-cannot-see-the-change-it-looks-for | 2026-10-31 | `testweakened.Check` over a judged test change with no detector finding: no `Weakening-approved:` trailer (d56664ed56) |
