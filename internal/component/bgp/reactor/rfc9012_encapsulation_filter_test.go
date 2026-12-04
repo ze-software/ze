@@ -21,9 +21,11 @@ import (
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	routepolicy "github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/family"
@@ -35,10 +37,14 @@ import (
 // substituting a callback that merely returns the operations this test expects.
 // The returned transport hands each chain member call to that same plugin
 // over its filter-update batch, as the plugin server does for a forked one.
+// The engine end is muxed as the plugin server's is (ipc.NewMuxPluginConn):
+// a plugin may send its own request before it answers the engine's call, as
+// the definition notice a changing configure owes is.
 func teConfigureCommunityFilter(t *testing.T) *teCommunityTransport {
 	t.Helper()
 	engine, pluginConn := net.Pipe()
-	conn := rpc.NewConn(engine, engine)
+	mux := rpc.NewMuxConn(rpc.NewConn(engine, engine))
+	conn := ipc.NewMuxPluginConn(mux)
 	done := make(chan int, 1)
 	runner := plugin.GetInternalPluginRunner("bgp-filter-community")
 	require.NotNil(t, runner)
@@ -51,6 +57,11 @@ func teConfigureCommunityFilter(t *testing.T) *teCommunityTransport {
 		case <-done:
 		case <-ctx.Done():
 			t.Error("community plugin did not stop after closing its RPC connection")
+		}
+		select {
+		case <-mux.Done():
+		case <-ctx.Done():
+			t.Error("the engine end's reader did not stop after closing its RPC connection")
 		}
 	})
 	request, err := conn.ReadRequest(ctx)
@@ -100,21 +111,72 @@ func teConfigureCommunityFilter(t *testing.T) *teCommunityTransport {
 	require.NoError(t, err)
 	require.Equal(t, "ze-plugin-engine:ready", request.Method)
 	require.NoError(t, conn.SendOK(ctx, request.ID))
-	t.Cleanup(func() {
-		_, err := conn.CallRPC(ctx, "ze-plugin-callback:configure", rpc.ConfigureInput{Sections: []rpc.ConfigSection{{Root: "bgp", Data: "{}"}}})
-		require.NoError(t, err)
-	})
+	t.Cleanup(func() { teReconfigureEmpty(ctx, t, conn, mux) })
 	return &teCommunityTransport{ctx: ctx, conn: conn, filters: declared.Filters}
+}
+
+// teReconfigureEmpty sends the post-ready configure that empties the bgp root,
+// and serves the plugin's requests while that call waits, as the plugin
+// server's mux does. Emptying the root removes both community definitions the
+// egress member reads, so the plugin owes the reactor one
+// bgp:filter-definition-changed naming that member at phase apply before it
+// answers (filterapi.DefinitionPublisher, process-protocol.md "Export filter
+// definition change"). A request of any other method fails the test and is
+// refused, so the configure still ends.
+func teReconfigureEmpty(ctx context.Context, t *testing.T, conn *ipc.PluginConn, mux *rpc.MuxConn) {
+	t.Helper()
+	answered := make(chan error, 1)
+	go func() {
+		_, err := conn.CallRPC(ctx, "ze-plugin-callback:configure", rpc.ConfigureInput{Sections: []rpc.ConfigSection{{Root: "bgp", Data: "{}"}}})
+		answered <- err
+	}()
+	// A failed assertion below ends this function before the configure is
+	// answered: closing the connection ends that call, and the wait joins its
+	// goroutine.
+	waiting := true
+	defer func() {
+		if waiting {
+			_ = conn.Close() //nolint:errcheck // the test already failed; the close only ends the pending call
+			<-answered
+		}
+	}()
+	var notices []bgpevents.FilterDefinitionChanged
+	for waiting {
+		select {
+		case err := <-answered:
+			waiting = false
+			require.NoError(t, err)
+		case request, open := <-mux.Requests():
+			require.True(t, open, "the engine end stopped reading before the plugin answered configure")
+			if request.Method != rpc.MethodEmitEvent {
+				t.Errorf("the plugin sent %s while it was configured, want only %s", request.Method, rpc.MethodEmitEvent)
+				require.NoError(t, conn.SendError(ctx, request.ID, "no "+request.Method+" is expected while configuring"))
+				continue
+			}
+			var emit rpc.EmitEventInput
+			require.NoError(t, json.Unmarshal(request.Params, &emit))
+			require.Equal(t, bgpevents.Namespace, emit.Namespace)
+			require.Equal(t, bgpevents.EventFilterDefinitionChanged, emit.EventType)
+			require.Empty(t, emit.Direction)
+			require.Empty(t, emit.PeerAddress)
+			var notice bgpevents.FilterDefinitionChanged
+			require.NoError(t, json.Unmarshal([]byte(emit.Event), &notice))
+			notices = append(notices, notice)
+			require.NoError(t, conn.SendResult(ctx, request.ID, &rpc.EmitEventOutput{}))
+		}
+	}
+	want := bgpevents.FilterDefinitionChanged{Refs: []string{"bgp-filter-community:egress"}, Phase: bgpevents.FilterDefinitionPhaseApply}
+	require.Equal(t, []bgpevents.FilterDefinitionChanged{want}, notices)
 }
 
 // teCommunityTransport is the plugin server's side of one internal plugin
 // run over its RPC connection: the declarations are what the plugin declared
 // at Stage 1, and each chain member call is one filter-update batch the
-// plugin's own evaluator answers. Safe for concurrent use: Conn.CallRPC
-// serializes calls.
+// plugin's own evaluator answers. Safe for concurrent use: the mux routes
+// each answer to its call by id.
 type teCommunityTransport struct {
 	ctx     context.Context
-	conn    *rpc.Conn
+	conn    *ipc.PluginConn
 	filters []rpc.FilterDecl
 }
 
