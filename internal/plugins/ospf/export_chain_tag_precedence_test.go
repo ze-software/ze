@@ -21,10 +21,6 @@ import (
 	"github.com/ze-software/ze/internal/core/redistevents"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 	ospfredistribute "github.com/ze-software/ze/internal/plugins/ospf/redistribute"
-
-	// The chain names policy modify instances: the modify filter type and its
-	// route evaluator register from this package's init.
-	_ "github.com/ze-software/ze/internal/component/bgp/plugins/filter_modify"
 )
 
 // externalsInjector records the AS-external fields each injected prefix
@@ -55,22 +51,22 @@ func (r *externalsInjector) WithdrawExternal(p netip.Prefix) (bool, error) {
 // leaves the default metric and type 2; the chain that also names a metric
 // modify sets metric 50 and type 1 on every route as well.
 func TestExportChainKeepsRouteTagPrecedence(t *testing.T) {
-	const tagModify = "modify ospf-export-static-tag { match { protocol [ static ]; tag [ 0 ]; } set { tag 7; } } "
-	const metricModify = "modify ospf-export-static { match { protocol [ static ]; } set { metric 50; metric-type type-1; } } "
+	const tagStatement = "statement ospf-export-static-tag { rule r1 { when { protocol [ static ]; tag [ 0 ]; } set { tag 7; } action continue; } } "
+	const metricStatement = "statement ospf-export-static { rule r1 { when { protocol [ static ]; } set { metric 50; metric-type type-1; } action continue; } } "
 	cases := []struct {
-		name     string
-		modifies string
-		filters  string
-		metric   uint32
-		type2    bool
+		name       string
+		statements string
+		filters    string
+		metric     uint32
+		type2      bool
 	}{
-		{name: "tag only", modifies: tagModify, filters: "ospf-export-static-tag", metric: ospfredistribute.DefaultExternalMetric, type2: true},
-		{name: "metric, type and tag", modifies: metricModify + tagModify, filters: "ospf-export-static ospf-export-static-tag", metric: 50, type2: false},
+		{name: "tag only", statements: tagStatement, filters: "ospf-export-static-tag", metric: ospfredistribute.DefaultExternalMetric, type2: true},
+		{name: "metric, type and tag", statements: metricStatement + tagStatement, filters: "ospf-export-static ospf-export-static-tag", metric: 50, type2: false},
 	}
 	staticID := redistevents.RegisterProtocol("static")
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			installExportChain(t, "policy { "+tc.modifies+"} "+
+			installExportChain(t, "policy { "+tc.statements+"} "+
 				"ospf { router-id 10.0.0.1; redistribute static { } filter { export { filters [ "+tc.filters+" ]; final accept; } } }")
 
 			inj := &externalsInjector{externals: map[netip.Prefix]ospfredistribute.External{}}

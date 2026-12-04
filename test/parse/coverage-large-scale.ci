@@ -4,38 +4,76 @@
 stdin=config:terminator=EOF_CONF
 	policy {
 		prefix-list CUSTOMERS-V4 {
-			entry 10.0.0.0/8 { ge 16; le 24; action accept; }
-			entry 172.16.0.0/12 { ge 16; le 24; action accept; }
+			entry e1 {
+				prefix 10.0.0.0/8;
+				ge 16;
+				le 24;
+			}
+			entry e2 {
+				prefix 172.16.0.0/12;
+				ge 16;
+				le 24;
+			}
 		}
-		match prefix-list-CUSTOMERS-V4 {
-			prefix-list CUSTOMERS-V4;
+		statement prefix-list-CUSTOMERS-V4 {
+			rule match {
+				when {
+					prefix-list CUSTOMERS-V4;
+				}
+				action continue;
+			}
+			default deny;
 		}
 		prefix-list CUSTOMERS-V6 {
-			entry 2001:db8:100::/40 { ge 48; le 64; action accept; }
+			entry e1 {
+				prefix 2001:db8:100::/40;
+				ge 48;
+				le 64;
+			}
 		}
-		match prefix-list-CUSTOMERS-V6 {
-			prefix-list CUSTOMERS-V6;
+		statement prefix-list-CUSTOMERS-V6 {
+			rule match {
+				when {
+					prefix-list CUSTOMERS-V6;
+				}
+				action continue;
+			}
+			default deny;
 		}
 		as-path-list CUSTOMER-ASN {
-			entry "^[0-9]+$" { action accept; }
+			entry "^[0-9]+$" {}
 		}
-		match as-path-list-CUSTOMER-ASN {
-			as-path CUSTOMER-ASN;
+		statement as-path-list-CUSTOMER-ASN {
+			rule match {
+				when {
+					as-path CUSTOMER-ASN;
+				}
+				action continue;
+			}
+			default deny;
 		}
 		community-match CUSTOMER-TAG {
-			entry 65000:300 { type standard; action accept; }
+			entry 65000:300 { type standard; }
 		}
-		modify CUSTOMER-IN {
-			set {
+		statement CUSTOMER-IN {
+			rule apply {
+				set {
 				local-preference 180
 				community-add [ 65000:300 ]
+				}
+				action continue;
 			}
+			default continue;
 		}
-		modify CUSTOMER-OUT {
-			set {
+		statement CUSTOMER-OUT {
+			rule apply {
+				set {
 				med 30
 				community-add [ 65000:400 ]
+				}
+				action continue;
 			}
+			default continue;
 		}
 	}
 
@@ -49,8 +87,8 @@ bgp {
 			family { ipv4/unicast { prefix { maximum 50000; warning 45000; } } }
 		}
 		filter {
-			import { filters [ as-path-list-CUSTOMER-ASN prefix-list-CUSTOMERS-V4 modify:CUSTOMER-IN ]; final accept; }
-			export { filters [ prefix-list-CUSTOMERS-V4 modify:CUSTOMER-OUT ]; final accept; }
+			import { filters [ as-path-list-CUSTOMER-ASN prefix-list-CUSTOMERS-V4 CUSTOMER-IN ]; final accept; }
+			export { filters [ prefix-list-CUSTOMERS-V4 CUSTOMER-OUT ]; final accept; }
 		}
 		peer cust-v4-01 { connection { remote { ip 192.0.2.11; } local { ip 192.0.2.1; } } session { asn { remote 65101; } } }
 		peer cust-v4-02 { connection { remote { ip 192.0.2.12; } local { ip 192.0.2.1; } } session { asn { remote 65102; } } }
@@ -68,8 +106,8 @@ bgp {
 			family { ipv6/unicast { prefix { maximum 50000; warning 45000; } } }
 		}
 		filter {
-			import { filters [ as-path-list-CUSTOMER-ASN prefix-list-CUSTOMERS-V6 modify:CUSTOMER-IN ]; final accept; }
-			export { filters [ prefix-list-CUSTOMERS-V6 modify:CUSTOMER-OUT ]; final accept; }
+			import { filters [ as-path-list-CUSTOMER-ASN prefix-list-CUSTOMERS-V6 CUSTOMER-IN ]; final accept; }
+			export { filters [ prefix-list-CUSTOMERS-V6 CUSTOMER-OUT ]; final accept; }
 		}
 		peer cust-v6-01 { connection { remote { ip 2001:db8:1::11; } local { ip 2001:db8:1::1; } } session { asn { remote 65201; } } }
 		peer cust-v6-02 { connection { remote { ip 2001:db8:1::12; } local { ip 2001:db8:1::1; } } session { asn { remote 65202; } } }

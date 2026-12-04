@@ -11,13 +11,25 @@
 stdin=missing:terminator=EOF_MISSING
 policy {
 	prefix-list ALL {
-		entry 0.0.0.0/0 { le 32; action accept; }
+		entry e1 {
+			prefix 0.0.0.0/0;
+			le 32;
+		}
 	}
 	prefix-list LOOPBACKS {
-		entry 10.255.0.0/16 { le 32; action accept; }
+		entry e1 {
+			prefix 10.255.0.0/16;
+			le 32;
+		}
 	}
-	match CUSTOMER {
-		prefix-list CUSTOMERS
+	statement CUSTOMER {
+		rule match {
+			when {
+				prefix-list CUSTOMERS;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 EOF_MISSING
@@ -25,10 +37,19 @@ EOF_MISSING
 stdin=present:terminator=EOF_PRESENT
 policy {
 	prefix-list ALL {
-		entry 0.0.0.0/0 { le 32; action accept; }
+		entry e1 {
+			prefix 0.0.0.0/0;
+			le 32;
+		}
 	}
-	match CUSTOMER {
-		prefix-list ALL
+	statement CUSTOMER {
+		rule match {
+			when {
+				prefix-list ALL;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 EOF_PRESENT
@@ -37,7 +58,7 @@ cmd=foreground:seq=1:exec=ze config validate -:stdin=missing
 expect=exit:code=1
 expect=stdout:contains=no prefix-list "CUSTOMERS" is configured
 expect=stdout:contains=name one of "ALL LOOPBACKS"
-expect=stdout:contains=match[CUSTOMER]/prefix-list
+expect=stdout:contains=statement[CUSTOMER]/rule[match]/when/prefix-list
 cmd=foreground:seq=2:exec=ze config validate -:stdin=present
 expect=exit:code=0
 expect=stdout:contains=configuration valid

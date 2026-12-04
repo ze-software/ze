@@ -24,11 +24,18 @@ func TestMatchConditionNamingNoPrefixListIsRefused(t *testing.T) {
 	for name, tc := range map[string]struct{ ref, want string }{
 		"undefined": {"MISSING",
 			`"MISSING" is not a prefix-list defined under the policy root; define policy prefix-list MISSING, or name an existing one`},
-		"another type": {"m", `"m" is a match, not a prefix-list; name a prefix-list defined under the policy root`},
+		"another type": {"m", `"m" is a statement, not a prefix-list; name a prefix-list defined under the policy root`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			reg, err := policy.NewRegistry(policy.Instance{Name: "m", Type: policy.MatchFilterType,
-				Config: map[string]any{filterTypeName: tc.ref}})
+			stmtCfg := map[string]any{
+				"rule": map[string]any{
+					"r1": map[string]any{
+						"when":   map[string]any{filterTypeName: tc.ref},
+						"action": "accept",
+					},
+				},
+			}
+			reg, err := policy.NewRegistry(policy.Instance{Name: "m", Type: policy.StatementFilterType, Config: stmtCfg})
 			if err != nil {
 				t.Fatalf("registry: %v", err)
 			}

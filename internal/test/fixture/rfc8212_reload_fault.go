@@ -88,7 +88,7 @@ func rfc8212ReloadFaultDriver(ctx context.Context, args []string) error {
 		}
 		// The graph consumes the actual BGP modify's produced peer. Verify the
 		// runtime boundary too: a reordered test must fail, not test preflight.
-		if err := rfc8212ReloadRunning(ctx, p, actionReject); err != nil {
+		if err := rfc8212ReloadRunning(ctx, p, actionDeny); err != nil {
 			return nil, fmt.Errorf("fault ran before import apply: %w", err)
 		}
 		if err := os.WriteFile("fault.reached-"+mode, []byte(input.TransactionID), 0o600); err != nil {

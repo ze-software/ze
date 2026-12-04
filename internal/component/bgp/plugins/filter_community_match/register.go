@@ -28,13 +28,6 @@ func init() {
 	policychain.MustAddMatchReporter(communityMatchCondition,
 		policychain.MatchReporter{Enabled: bgpReportEnabled, Compile: compileBGPReport})
 
-	// Legacy `match { community NAME; }` condition kept until policy match is
-	// retired and `when { community [ ... ]; }` switches to inline communities.
-	communityCondition := policy.MustRegisterMatchCondition(policy.FieldCommunity.String(), communityFields, false)
-	policychain.MatchConditions.MustAdd(communityCondition, compileBGPCondition)
-	policychain.MustAddMatchReporter(communityCondition,
-		policychain.MatchReporter{Enabled: bgpReportEnabled, Compile: compileBGPReport})
-
 	// The leaf naming a list completes and is checked at commit through this
 	// source (community_match_reference.go).
 	yang.RegisterReferenceSource(communityMatchReferenceSource, communityMatchReference)

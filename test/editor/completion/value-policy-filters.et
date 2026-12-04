@@ -15,21 +15,34 @@
 tmpfs=test.conf:terminator=EOF_CONF
 policy {
 	prefix-list P {
-		entry 192.0.2.0/24 {
-			action accept
+		entry e1 {
+			prefix 192.0.2.0/24;
 		}
 	}
-	community-match C {
-		entry no-export {
-			type standard
-			action reject
+	community-match C-LIST {
+		entry no-export { type standard; }
+	}
+	statement C {
+		rule match { when { community-match C-LIST; } action deny; }
+		default continue;
+	}
+	statement prefix-list-P {
+		rule match {
+			when {
+				prefix-list P;
+			}
+			action continue;
 		}
+		default deny;
 	}
-	match prefix-list-P {
-		prefix-list P
-	}
-	match TAGGED {
-		tag [ 100 ]
+	statement TAGGED {
+		rule match {
+			when {
+				tag [ 100 ];
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 isis {
@@ -53,16 +66,14 @@ EOF_CONF
 option=file:path=test.conf
 option=timeout:value=10s
 
-# AC-3: the IS-IS import chain offers P only
+# AC-3: the IS-IS import chain offers prefix-list-P only
 input=type:text=edit isis filter import
 input=enter
 expect=context:path=isis/filter/import
 input=type:text=set filters [
 input=space
-expect=completion:contains=P
 expect=completion:contains=prefix-list-P
-expect=completion:excludes=C
-expect=completion:excludes=TAGGED
+expect=completion:excludes=P,C,C-LIST,TAGGED
 input=ctrl:key=u
 
 # AC-4: a BGP peer's import chain offers every instance that fits BGP
@@ -73,6 +84,5 @@ input=enter
 expect=context:path=bgp/peer/peer1/filter/import
 input=type:text=set filters [
 input=space
-expect=completion:contains=prefix-list-P
-expect=completion:excludes=C,P
-expect=completion:excludes=TAGGED
+expect=completion:contains=prefix-list-P,C
+expect=completion:excludes=P,C-LIST,TAGGED

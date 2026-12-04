@@ -225,9 +225,9 @@ plugin process. A filter type that a Loc-RIB attachment can use registers a
 compiler with `policy.MustRegisterRouteEvaluator` from its own package. The
 compiler turns the config of one instance into a zero-allocation function that
 judges a route by value and returns a three-way `RouteVerdict` (`Accept`,
-`Deny`, or `Continue`) plus `ribpolicy.Sets`. `statement`, `match`, `modify`,
-and `family-filter` register one (`prefix-list` is a pure-data list referenced
-inside a statement's `when` block rather than a direct chain evaluator).
+`Deny`, or `Continue`) plus `ribpolicy.Sets`. `statement` and `family-filter`
+register one (`prefix-list` is a pure-data list referenced inside a statement's
+`when` block rather than a direct chain evaluator).
 
 Verify refuses a chain that names a type with no evaluator, a pure-data list,
 or a `<plugin>:<filter>` reference. A compiled `RouteChain` runs each evaluator

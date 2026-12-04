@@ -43,18 +43,17 @@ bus {
 	}
 }
 policy {
-	prefix-list ORDERED {
-		entry 10.0.0.0/8 {
-			le 32
-			action reject
+
+	statement prefix-list-ORDERED {
+		rule e1 {
+			when { prefix 10.0.0.0/8 { le 32; } }
+			action deny;
 		}
-		entry 0.0.0.0/0 {
-			le 32
-			action accept
+		rule e2 {
+			when { prefix 0.0.0.0/0 { le 32; } }
+			action continue;
 		}
-	}
-	match prefix-list-ORDERED {
-		prefix-list ORDERED
+		default deny;
 	}
 }
 

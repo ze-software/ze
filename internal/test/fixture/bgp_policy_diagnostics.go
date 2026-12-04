@@ -79,7 +79,7 @@ func bgpPolicyDiagnosticsConfigs(ctx context.Context, active string) error {
 	if err := bgpPolicyDiagnosticsReports(ctx, string(text), true); err != nil {
 		return fmt.Errorf("original absent policy: %w", err)
 	}
-	for _, final := range []string{actionAccept, actionReject} {
+	for _, final := range []string{actionAccept, actionDeny} {
 		next := tree.Clone()
 		bgp := next.GetContainer(rfc8212RootBGP)
 		if bgp == nil {

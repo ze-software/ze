@@ -64,7 +64,7 @@ func TestFilterReferences_DanglingGlobalRef(t *testing.T) {
 func TestFilterReferences_DefinedPolicyPasses(t *testing.T) {
 	tree := config.NewTree()
 	bgp := tree.GetOrCreateContainer("bgp")
-	tree.GetOrCreateContainer("policy").AddListEntry("prefix-list", "customers", config.NewTree())
+	tree.GetOrCreateContainer("policy").AddListEntry("statement", "customers", config.NewTree())
 	bgp.GetOrCreateContainer("filter").GetOrCreateContainer("import").SetSlice("filters", []string{"customers"})
 	bgp.GetOrCreateContainer("filter").GetOrCreateContainer("import").Set("final", "accept")
 
@@ -73,14 +73,14 @@ func TestFilterReferences_DefinedPolicyPasses(t *testing.T) {
 
 // TestFilterReferences_NamespacedRefPasses drives the prefixed reference form.
 //
-// VALIDATES: `bgp-filter-prefix:customers` resolves to the policy `customers`,
+// VALIDATES: `statement:customers` resolves to the policy `customers`,
 // through the one filterInstanceName this package declares.
 // PREVENTS: the prefixed form every plugin writes reporting as undefined.
 func TestFilterReferences_NamespacedRefPasses(t *testing.T) {
 	tree := config.NewTree()
 	bgp := tree.GetOrCreateContainer("bgp")
-	tree.GetOrCreateContainer("policy").AddListEntry("prefix-list", "customers", config.NewTree())
-	bgp.GetOrCreateContainer("filter").GetOrCreateContainer("import").SetSlice("filters", []string{"bgp-filter-prefix:customers"})
+	tree.GetOrCreateContainer("policy").AddListEntry("statement", "customers", config.NewTree())
+	bgp.GetOrCreateContainer("filter").GetOrCreateContainer("import").SetSlice("filters", []string{"statement:customers"})
 	bgp.GetOrCreateContainer("filter").GetOrCreateContainer("import").Set("final", "accept")
 
 	assert.Empty(t, filterReferenceDiags(tree))
@@ -94,7 +94,7 @@ func TestFilterReferences_NamespacedRefPasses(t *testing.T) {
 func TestFilterReferences_PeerLevelRef(t *testing.T) {
 	tree := config.NewTree()
 	bgp := tree.GetOrCreateContainer("bgp")
-	tree.GetOrCreateContainer("policy").AddListEntry("prefix-list", "allowed", config.NewTree())
+	tree.GetOrCreateContainer("policy").AddListEntry("statement", "allowed", config.NewTree())
 
 	peerTree := config.NewTree()
 	peerTree.GetOrCreateContainer("filter").GetOrCreateContainer("export").SetSlice("filters", []string{"missing"})

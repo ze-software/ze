@@ -427,7 +427,7 @@ func policyRegistryOf(tree *config.Tree, schema *config.Schema) (*policy.Registr
 // or allow (policy.CheckChain at attachment, "bgp import" or "bgp export").
 // Built-in next-hop:* engine steps are valid on export only; inactive:next-hop:auto
 // and unknown next-hop:<other> names are refused here before external fallback.
-// On import, policy { modify } instances setting an egress-only next-hop mode
+// On import, policy { statement } rules setting an egress-only next-hop mode
 // (self, unchanged, auto) are refused while explicit IPv4 and global IPv6
 // addresses remain permitted.
 // A reference to an external plugin's filter gets the same judgement of the
@@ -468,9 +468,6 @@ func validateChainNames(reg *policy.Registry, refs []policy.Ref, dynamic bool, a
 			return err
 		}
 		if attachment == attachmentImportBGP {
-			if err := checkImportModifyNextHop(entry, context); err != nil {
-				return err
-			}
 			if err := checkImportStatementNextHop(entry, context); err != nil {
 				return err
 			}
@@ -495,7 +492,7 @@ func validateChainNames(reg *policy.Registry, refs []policy.Ref, dynamic bool, a
 func validateBuiltinNextHopRef(ref policy.Ref, attachment, context string) (bool, error) {
 	if mode, ok := policychain.BuiltinNextHopMode(ref.Name); ok {
 		if attachment == attachmentImportBGP {
-			return true, fmt.Errorf("%s: built-in %q is valid on export chains only; remove it from import, or use a policy modify filter with an explicit IPv4 or global IPv6 next-hop address", context, ref.Name)
+			return true, fmt.Errorf("%s: built-in %q is valid on export chains only; remove it from import, or use a policy statement rule with an explicit IPv4 or global IPv6 next-hop address", context, ref.Name)
 		}
 		if ref.Inactive {
 			if mode == policychain.NextHopModeAuto {
@@ -510,30 +507,6 @@ func validateBuiltinNextHopRef(ref policy.Ref, attachment, context string) (bool
 			context, ref.Name, policychain.BuiltinNextHopSelf, policychain.BuiltinNextHopUnchanged, policychain.BuiltinNextHopAuto)
 	}
 	return false, nil
-}
-
-// checkImportModifyNextHop refuses a policy { modify } instance attached to a
-// BGP import chain when its set { next-hop } leaf uses an egress-only mode
-// (self, unchanged, auto). Explicit IPv4 and global IPv6 addresses remain
-// permitted on import for inbound steering and RTBH (D-4).
-func checkImportModifyNextHop(entry policy.Instance, context string) error {
-	if entry.Type != "modify" {
-		return nil
-	}
-	setBlock, ok := entry.Config["set"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	val, ok := setBlock[policychain.BuiltinNextHopPrefix].(string)
-	if !ok {
-		return nil
-	}
-	if _, egressOnly := policychain.BuiltinNextHopMode(policychain.BuiltinNextHopPrefix + ":" + val); egressOnly {
-		return fmt.Errorf("%s: modify filter %q sets next-hop %q, which is an egress-only mode and cannot run on an import chain; "+
-			"remove %q from import, move it to export, or set an explicit IPv4 or global IPv6 next-hop address",
-			context, entry.Name, val, entry.Name)
-	}
-	return nil
 }
 
 // policyChainInstance answers the policy instance a BGP chain reference names:

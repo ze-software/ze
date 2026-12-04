@@ -25,10 +25,20 @@ EOF_UNDEFINED
 stdin=defined:terminator=EOF_DEFINED
 policy {
 	prefix-list loopbacks {
-		entry 0.0.0.0/0 { ge 32; le 32; action accept; }
+		entry e1 {
+			prefix 0.0.0.0/0;
+			ge 32;
+			le 32;
+		}
 	}
-	match prefix-list-loopbacks {
-		prefix-list loopbacks;
+	statement prefix-list-loopbacks {
+		rule match {
+			when {
+				prefix-list loopbacks;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 isis {
@@ -44,8 +54,14 @@ EOF_DEFINED
 
 stdin=level:terminator=EOF_LEVEL
 policy {
-	match only-level-2 {
-		level [ 2 ];
+	statement only-level-2 {
+		rule match {
+			when {
+				level [ 2 ];
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 isis {
@@ -69,4 +85,4 @@ expect=stdout:contains=configuration valid
 
 cmd=foreground:seq=3:exec=ze config validate -:stdin=level
 expect=exit:code=1
-expect=stdout:contains=filter "only-level-2" (match) reads level, which isis export routes do not carry
+expect=stdout:contains=filter "only-level-2" (statement) reads level, which isis export routes do not carry

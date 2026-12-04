@@ -41,12 +41,12 @@ bgp {
  peer source {
   connection { local { ip 127.0.0.1; port $PORT; } remote { ip 127.0.0.2; connect false; } }
   session { asn { remote 65001; } }
-  filter { import { final accept; } export { final reject; } }
+  filter { import { final accept; } export { final deny; } }
  }
  peer destination {
   connection { local { ip 127.0.0.1; port $PORT; } remote { ip 127.0.0.3; connect false; } }
   session { asn { remote 65002; } }
-  filter { import { final reject; } export { final accept; } }
+  filter { import { final deny; } export { final accept; } }
  }
 }
 CONFIG

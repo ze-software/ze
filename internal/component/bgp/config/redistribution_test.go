@@ -238,12 +238,17 @@ policy {
     loop-detection my-filter {
     }
     prefix-list any-route {
-        entry 0.0.0.0/0 {
-            action accept;
+        entry all {
+            prefix 0.0.0.0/0;
+            le 32;
         }
     }
-    match another-filter {
-        prefix-list any-route
+    statement another-filter {
+        rule allow {
+            when { prefix-list any-route; }
+            action accept;
+        }
+        default deny;
     }
 }
 `

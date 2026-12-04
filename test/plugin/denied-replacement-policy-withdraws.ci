@@ -36,12 +36,16 @@ bus {
 }
 policy {
 	as-path-list ALLOW-VIA-65010 {
-		entry "^65001 65010" {
-			action accept
-		}
+		entry "^65001 65010" {}
 	}
-	match as-path-list-ALLOW-VIA-65010 {
-		as-path ALLOW-VIA-65010
+	statement as-path-list-ALLOW-VIA-65010 {
+		rule match {
+			when {
+				as-path ALLOW-VIA-65010;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 bgp {

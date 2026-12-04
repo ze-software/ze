@@ -138,36 +138,38 @@ func compileMatchReports(instance map[string]any, resolve policy.InstanceResolve
 
 // reporting reports whether a decision of this run is written: the run is
 // live (not Chain.Trace) and some report's level is on. It allocates nothing.
-func (e *matchEvaluator) reporting(sets *Sets) bool {
-	if sets.display {
+func (s *compiledStatement) reporting(display bool) bool {
+	if display {
 		return false
 	}
-	for i := range e.reports {
-		if e.reports[i].enabled() {
+	for i := range s.reports {
+		if s.reports[i].enabled() {
 			return true
 		}
 	}
 	return false
 }
 
-// report hands the member's decision to each report whose level is on. It
+// report hands the statement's decision to each report whose level is on. It
 // runs only when reporting answered true, so what it builds costs nothing
 // while every line is off.
-func (e *matchEvaluator) report(w *matchWalk, decision Decision) {
-	outcome := MatchOutcome{Verdict: MatchVerdictAccept,
-		Accepted: w.accepted, Rejected: w.rejected, Prefixes: w.judged}
+func (s *compiledStatement) report(route *MatchRoute, sets *RunSets, decision Decision, accepted, rejected int, judged []netip.Prefix) {
+	outcome := MatchOutcome{
+		Verdict:   MatchVerdictAccept,
+		Direction: sets.route.Direction,
+		Peer:      sets.route.Peer,
+		Accepted:  accepted,
+		Rejected:  rejected,
+		Prefixes:  judged,
+	}
 	if decision == DecisionReject {
 		outcome.Verdict = MatchVerdictReject
-	}
-	if decision == DecisionPass && w.rejected > 0 {
+	} else if rejected > 0 {
 		outcome.Verdict = MatchVerdictModify
 	}
-	if route := w.sets.route; route != nil {
-		outcome.Direction, outcome.Peer = route.Direction, route.Peer
-	}
-	for i := range e.reports {
-		if e.reports[i].enabled() {
-			e.reports[i].write(w.route, &outcome)
+	for i := range s.reports {
+		if s.reports[i].enabled() {
+			s.reports[i].write(route, &outcome)
 		}
 	}
 }

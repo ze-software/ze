@@ -160,13 +160,16 @@ bgp {
 		assert.Equal(t, policychain.NextHopIntent{Mode: policychain.NextHopModeAuto, AutoDefault: true}, intent)
 	})
 
-	t.Run("conditional_modify_retains_trailing_auto", func(t *testing.T) {
+	t.Run("conditional_statement_retains_trailing_auto", func(t *testing.T) {
 		noInsertingPluginLoaded(t)
 		const cfg = `
 policy {
-	modify COND-NH {
-		match { community [ 65001:100 ]; }
-		set { next-hop unchanged; }
+	statement COND-NH {
+		rule keep-nh {
+			when { community [ 65001:100 ]; }
+			set { next-hop unchanged; }
+			action continue;
+		}
 	}
 }
 bgp {
@@ -186,7 +189,7 @@ bgp {
 		require.Len(t, peers, 1)
 
 		ep := peers[0].ExportPolicy
-		assert.Equal(t, refs("bgp-filter-modify:COND-NH", policychain.BuiltinNextHopAuto), ep.Filters())
+		assert.Equal(t, refs("COND-NH", policychain.BuiltinNextHopAuto), ep.Filters())
 		assert.Equal(t, []filterapi.ImpliedFilter{{
 			Direction: directionExport,
 			Position:  filterapi.ImpliedPositionTail,
@@ -198,7 +201,7 @@ bgp {
 		require.True(t, ok)
 		assert.True(t, chain.HasAutoDefaultNextHop())
 		_, static := chain.StaticNextHop()
-		assert.False(t, static, "chain with a conditional modify member is not static-only")
+		assert.False(t, static, "chain with a conditional statement member is not static-only")
 	})
 
 	t.Run("dynamic_group_compile_resolved_preserves_trailing_auto", func(t *testing.T) {
@@ -211,10 +214,14 @@ bgp {
 		const cfg = `
 policy {
 	prefix-list ALLOW-LIST-65010 {
-		entry 10.0.0.0/8 { action accept; }
+		entry rfc1918 { prefix 10.0.0.0/8; le 32; }
 	}
-	match ALLOW-65010 {
-		prefix-list ALLOW-LIST-65010
+	statement ALLOW-65010 {
+		rule allow {
+			when { prefix-list ALLOW-LIST-65010; }
+			action accept;
+		}
+		default deny;
 	}
 }
 bgp {
@@ -358,15 +365,14 @@ bgp {
 }
 
 // TestImportRefusesEgressNextHopModes verifies that import chains refuse
-// built-in next-hop:* references and policy { modify } instances setting
+// built-in next-hop:* references and policy { statement } instances setting
 // egress-only next-hop modes, while permitting explicit IPv4 and global IPv6
-// modify next-hop filters on import (AC-16, D-4).
+// statement next-hop rewrites on import (AC-16, D-4).
 //
 // VALIDATES: import chains refuse next-hop:self, next-hop:unchanged,
-// next-hop:auto (active or inactive) and modify filters setting self,
-// unchanged, or auto (plain, modify:, or bgp-filter-modify: qualified), while
-// accepting explicit IPv4 and global IPv6 modify filters on import and
-// egress-only modify filters on export.
+// next-hop:auto (active or inactive) and statements setting self, unchanged,
+// or auto, while accepting explicit IPv4 and global IPv6 statement next-hop
+// rewrites on import and egress-only statement next-hop modes on export.
 // PREVENTS: egress-only next-hop rewriting modes silently reaching ingress.
 func TestImportRefusesEgressNextHopModes(t *testing.T) {
 	noInsertingPluginLoaded(t)
@@ -398,12 +404,15 @@ bgp {
 	}
 
 	for _, mode := range []string{"self", "unchanged", "auto"} {
-		for _, spelling := range []string{"MOD-NH", "modify:MOD-NH", "bgp-filter-modify:MOD-NH"} {
-			t.Run("modify_import_"+mode+"_"+spelling, func(t *testing.T) {
+		for _, spelling := range []string{"STMT-NH", "statement:STMT-NH"} {
+			t.Run("statement_import_"+mode+"_"+spelling, func(t *testing.T) {
 				cfg := `
 policy {
-	modify MOD-NH {
-		set { next-hop ` + mode + `; }
+	statement STMT-NH {
+		rule r1 {
+			set { next-hop ` + mode + `; }
+			action continue;
+		}
 	}
 }
 bgp {
@@ -420,24 +429,33 @@ bgp {
 				require.NoError(t, err)
 				_, err = PeersFromConfigTree(tree)
 				require.Error(t, err)
-				assert.Contains(t, err.Error(), "MOD-NH")
+				assert.Contains(t, err.Error(), "STMT-NH")
 				assert.Contains(t, err.Error(), mode)
 				assert.Contains(t, err.Error(), "import")
 			})
 		}
 	}
 
-	t.Run("explicit_ipv4_and_ipv6_modify_permitted_on_import", func(t *testing.T) {
+	t.Run("explicit_ipv4_and_ipv6_statement_permitted_on_import", func(t *testing.T) {
 		const cfg = `
 policy {
-	modify STEER-V4 {
-		set { next-hop 192.0.2.55; }
+	statement STEER-V4 {
+		rule r1 {
+			set { next-hop 192.0.2.55; }
+			action continue;
+		}
 	}
-	modify STEER-V6 {
-		set { next-hop 2001:db8::55; }
+	statement STEER-V6 {
+		rule r1 {
+			set { next-hop 2001:db8::55; }
+			action continue;
+		}
 	}
-	modify EGRESS-SELF {
-		set { next-hop self; }
+	statement EGRESS-SELF {
+		rule r1 {
+			set { next-hop self; }
+			action continue;
+		}
 	}
 }
 bgp {
@@ -458,8 +476,8 @@ bgp {
 		peers, err := PeersFromConfigTree(tree)
 		require.NoError(t, err)
 		require.Len(t, peers, 1)
-		assert.Equal(t, refs("bgp-filter-modify:STEER-V4", "bgp-filter-modify:STEER-V6"), peers[0].ImportPolicy.Filters())
-		assert.Equal(t, refs("bgp-filter-modify:EGRESS-SELF", policychain.BuiltinNextHopAuto), peers[0].ExportPolicy.Filters())
+		assert.Equal(t, refs("STEER-V4", "STEER-V6"), peers[0].ImportPolicy.Filters())
+		assert.Equal(t, refs("EGRESS-SELF", policychain.BuiltinNextHopAuto), peers[0].ExportPolicy.Filters())
 	})
 }
 
@@ -604,11 +622,17 @@ func TestBuiltInNextHopDoctorAndCompletion(t *testing.T) {
 
 		const cfg = `
 policy {
-	modify STEER-V4 {
-		set { next-hop 192.0.2.55; }
+	statement STEER-V4 {
+		rule r1 {
+			set { next-hop 192.0.2.55; }
+			action continue;
+		}
 	}
-	modify EGRESS-SELF {
-		set { next-hop self; }
+	statement EGRESS-SELF {
+		rule r1 {
+			set { next-hop self; }
+			action continue;
+		}
 	}
 }
 bgp {

@@ -46,11 +46,23 @@ bus {
 }
 
 policy {
-	match redistribute-fakeprobe-fakeredist {
-		family [ ipv4/unicast ];
+	statement redistribute-fakeprobe-fakeredist {
+		rule match {
+			when {
+				family [ ipv4/unicast ];
+			}
+			action continue;
+		}
+		default deny;
 	}
-	match redistribute-fakedest-fakeredist {
-		family [ ipv4/unicast ];
+	statement redistribute-fakedest-fakeredist {
+		rule match {
+			when {
+				family [ ipv4/unicast ];
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 redistribute {

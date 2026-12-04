@@ -1,7 +1,7 @@
 # Test: a reload that edits a modify definition's set value makes
 #       bgp-filter-modify answer with the new definition.
 # Initial config: one dynamic group (iBGP, AS 65533) whose import chain is
-#                 `bgp-filter-modify:SET-MED`. The test peer dials Ze.
+#                 `bgp-filter-SET-MED`. The test peer dials Ze.
 # Live change:    the staged fixture (reload/live-stages, run inside the
 #                 daemon) rewrites the MED SET-MED sets (100 -> 200) and sends
 #                 SIGHUP. Nothing else changes.
@@ -45,10 +45,14 @@ bus {
 }
 
 	policy {
-		modify SET-MED {
-			set {
+		statement SET-MED {
+			rule apply {
+				set {
 				med 100
+				}
+				action continue;
 			}
+			default continue;
 		}
 	}
 
@@ -86,7 +90,7 @@ bgp {
 			group-updates disable
 		}
 		filter {
-			import { filters [ bgp-filter-modify:SET-MED ]; final accept; }
+			import { filters [ SET-MED ]; final accept; }
 		}
 	}
 }
@@ -106,10 +110,14 @@ bus {
 }
 
 	policy {
-		modify SET-MED {
-			set {
+		statement SET-MED {
+			rule apply {
+				set {
 				med 200
+				}
+				action continue;
 			}
+			default continue;
 		}
 	}
 
@@ -147,7 +155,7 @@ bgp {
 			group-updates disable
 		}
 		filter {
-			import { filters [ bgp-filter-modify:SET-MED ]; final accept; }
+			import { filters [ SET-MED ]; final accept; }
 		}
 	}
 }
@@ -164,7 +172,7 @@ say MODIFY-RELOAD: the edited modify sets the new MED
 EOF_SCRIPT
 
 cmd=background:seq=1:exec=le test peer --dial 127.0.0.1:$PORT:stdin=peer
-cmd=foreground:seq=2:exec=ze --plugin ze.bgp-filter-modify -:stdin=ze-bgp:timeout=60s
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=60s
 
 expect=stderr:contains=MODIFY-RELOAD: the edited modify sets the new MED
 reject=stderr:pattern=ZE-OBSERVER-FAIL

@@ -94,8 +94,8 @@ bgp {
 		}
 		behavior { group-updates disable; }
 		filter {
-			import { filters [ ISP1-IN ]; final reject; }
-			export { final reject; }
+			import { filters [ ISP1-IN ]; final deny; }
+			export { final deny; }
 		}
 	}
 }

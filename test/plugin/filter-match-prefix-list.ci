@@ -64,17 +64,32 @@ bus {
 }
 policy {
 	prefix-list CUSTOMERS {
-		entry 10.0.0.0/8 { ge 16; le 24; action accept; }
+		entry e1 {
+			prefix 10.0.0.0/8;
+			ge 16;
+			le 24;
+		}
 	}
-	prefix-list NO-TEN-TWO {
-		entry 10.0.2.0/24 { action reject; }
-		entry 0.0.0.0/0 { le 32; action accept; }
+
+	statement CUSTOMER-IN {
+		rule match {
+			when {
+				prefix-list CUSTOMERS;
+			}
+			action continue;
+		}
+		default deny;
 	}
-	match CUSTOMER-IN {
-		prefix-list CUSTOMERS
-	}
-	match NOT-TWO {
-		prefix-list NO-TEN-TWO
+	statement NOT-TWO {
+		rule e1 {
+			when { prefix 10.0.2.0/24; }
+			action deny;
+		}
+		rule e2 {
+			when { prefix 0.0.0.0/0 { le 32; } }
+			action continue;
+		}
+		default deny;
 	}
 }
 

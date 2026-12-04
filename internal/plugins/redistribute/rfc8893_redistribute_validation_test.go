@@ -57,10 +57,14 @@ func TestRFC8893RedistributePolicyFiltersByRPKIValidationState(t *testing.T) {
 	})
 
 	policyCfg := map[string]any{
-		policy.MatchFilterType: map[string]any{
+		policy.StatementFilterType: map[string]any{
 			"drop-rpki-invalid": map[string]any{
-				"rpki-validation-state": []any{"invalid"},
-				"action":                "reject",
+				"rule": map[string]any{
+					"r1": map[string]any{
+						"when":   map[string]any{"rpki-validation-state": []any{"invalid"}},
+						"action": "deny",
+					},
+				},
 			},
 		},
 	}
@@ -120,10 +124,15 @@ func TestRFC8893RedistributeInactiveValidatorRefusesValidMatch(t *testing.T) {
 	t.Cleanup(func() { ribpolicy.SetLocalOriginAS(0) })
 
 	policyCfg := map[string]any{
-		policy.MatchFilterType: map[string]any{
+		policy.StatementFilterType: map[string]any{
 			"only-valid": map[string]any{
-				"rpki-validation-state": []any{"valid"},
-				"action":                "accept",
+				"default": "deny",
+				"rule": map[string]any{
+					"r1": map[string]any{
+						"when":   map[string]any{"rpki-validation-state": []any{"valid"}},
+						"action": "accept",
+					},
+				},
 			},
 		},
 	}

@@ -34,14 +34,14 @@ func TestPolicyFinalConfiguration(t *testing.T) {
 			{"missing-group-no-peers", "group g { filter { " + direction + " {} } }", "bgp/group/g/filter/" + direction + "/final"},
 			{"missing-peer", "peer p { filter { " + direction + " {} } }", "bgp/peer/p/filter/" + direction + "/final"},
 			{"parent-not-repaired", "filter { " + direction + " {} } peer p { filter { " + direction + " { final accept; } } }", "bgp/filter/" + direction + "/final"},
-			{"group-not-repaired", "group g { filter { " + direction + " {} } peer p { filter { " + direction + " { final reject; } } } }", "bgp/group/g/filter/" + direction + "/final"},
+			{"group-not-repaired", "group g { filter { " + direction + " {} } peer p { filter { " + direction + " { final deny; } } } }", "bgp/group/g/filter/" + direction + "/final"},
 		} {
 			t.Run(direction+"/"+tc.name, func(t *testing.T) {
 				_, err := config.LoadConfig("bgp { "+tc.body+" }", "", nil)
 				if err == nil {
 					t.Fatal("invalid original policy loaded")
 				}
-				if !strings.Contains(err.Error(), tc.path) || !strings.Contains(err.Error(), "final accept") || !strings.Contains(err.Error(), "final reject") {
+				if !strings.Contains(err.Error(), tc.path) || !strings.Contains(err.Error(), "final accept") || !strings.Contains(err.Error(), "final deny") {
 					t.Fatalf("refusal lacks original path and correction: %v", err)
 				}
 			})
@@ -93,12 +93,12 @@ func TestPolicyOriginalTreeValidation(t *testing.T) {
 func TestPolicyInheritance(t *testing.T) {
 	const src = `bgp {
 		router-id 192.0.2.1; session { asn { local 65000; } }
-		filter { import { filters [ ext:global ]; final reject; } export { final reject; } }
+		filter { import { filters [ ext:global ]; final deny; } export { final deny; } }
 		group g {
 			filter { import { filters [ ext:group ]; inactive: filters ext:group; final accept; } }
 			peer p { connection { remote { ip 192.0.2.2; } local { ip auto; } }
 				session { asn { remote 65001; } }
-				filter { import { final reject; } }
+				filter { import { final deny; } }
 			}
 		}
 	}`
@@ -127,7 +127,7 @@ func TestPolicyInheritance(t *testing.T) {
 func TestPolicyInactiveContainerIsAbsent(t *testing.T) {
 	for _, body := range []string{
 		"inactive: filter { import {} }",
-		"filter { inactive: import {} export { final reject; } }",
+		"filter { inactive: import {} export { final deny; } }",
 		"inactive: group g { filter { export {} } }",
 	} {
 		if _, err := config.LoadConfig("bgp { "+body+" }", "", nil); err != nil {
@@ -181,7 +181,7 @@ func TestPolicyDynamicTemplateFinal(t *testing.T) {
 			t.Fatal(err)
 		}
 		bgp := tree.GetContainer("bgp")
-		bgp.GetContainer("filter").GetContainer("import").Set("final", "reject")
+		bgp.GetContainer("filter").GetContainer("import").Set("final", "deny")
 		for _, group := range bgp.GetListOrdered("group") {
 			group.Value.GetContainer("filter").GetContainer("import").Set("final", final)
 		}

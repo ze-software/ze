@@ -40,7 +40,7 @@ bgp {
 			capability { graceful-restart disable; }
 		}
 		behavior { group-updates disable; }
-		filter { import { final accept; } export { final reject; } }
+		filter { import { final accept; } export { final deny; } }
 	}
 	peer destination {
 		connection { local { ip 127.0.0.1; port $PORT; } remote { ip 127.0.0.3; connect false; } }
@@ -52,7 +52,7 @@ bgp {
 		}
 		behavior { group-updates disable; }
 		filter {
-			import { final reject; }
+			import { final deny; }
 			export { filters [ raw-med-drop:drop-med-raw ]; final accept; }
 		}
 	}

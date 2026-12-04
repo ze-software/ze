@@ -140,8 +140,8 @@ bgp {
 			asn { local 65533; remote 65534; }
 		}
 		filter {
-			import { final reject; }
-			export { final reject; }
+			import { final deny; }
+			export { final deny; }
 		}
 	}
 }

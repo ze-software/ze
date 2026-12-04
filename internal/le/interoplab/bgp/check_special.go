@@ -1281,10 +1281,9 @@ func zeRIBBestRows(ctx context.Context, lab interoplab.CheckerLab) (int, error) 
 // checkMEDIncrementFromRouteValue proves `increment { med 50 }` computes from
 // the metric the route arrived with, judged at a foreign RIB.
 //
-// bgp-filter-modify answers a `med` set whose action is increment (built at
-// config time, plugins/filter_modify/config.go), and the policy chain resolves
-// it against the route's own metric (policychain/external.go,
-// numericActionOf). A resolution that misses that metric starts the arithmetic
+// A policy statement rule compiles `increment { med 50 }` in process
+// (policychain/statement.go), and the policy chain resolves it against the
+// route's own metric. A resolution that misses that metric starts the arithmetic
 // from the RFC 4271 Section 9.1.2.2 absent base of 0, so the increment writes
 // 50 where the route carried 100.
 // The three outcomes are three different numbers, which is why the injected
@@ -1391,9 +1390,9 @@ func checkMEDIncrementFromRouteValue(ctx context.Context, check *interoplab.Chec
 // RFC 4271 Section 9.1.1 supplies no number for the degree of preference: "The
 // exact nature of this policy information, and the computation involved, is a
 // local matter." Ze declares 100 in ze-bgp-conf.yang and lets an operator move
-// it, and this lab is what proves the operator's number reaches the plugin
-// (parseAttributeDefaults, plugins/filter_modify/config.go) rather than stopping
-// at the config tree.
+// it, and this lab is what proves the operator's number reaches the policy
+// chain bases (parseAttributeBases, bgp/config/library_chains.go) rather than
+// stopping at the config tree.
 //
 // The two outcomes are twenty apart on purpose. The chain adds 50 to whatever
 // base applies: 130 is the configured 80, and 150 is the schema's declared 100,

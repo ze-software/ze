@@ -58,7 +58,7 @@ option=tcp_connections:value=1
 option=timeout:value=30s
 option=asn:value=65003
 option=linger:value=true
-# eBGP export chain [ modify:ls-nh6 ] setting explicit global IPv6 2001:db8::fe:
+# eBGP export chain [ ls-nh6 ] setting explicit global IPv6 2001:db8::fe:
 # MP_REACH NH len 24 = [8x00 RD][2001:db8::fe], ORIGIN IGP, AS_PATH [65000,65001]; exact 49B NLRI.
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00790200000062800E4E40044818000000000000000020010DB80000000000000000000000FE000001002D0000FDE90000000703000000000000010001000018020000040000FDE9020100041234567802030004C00002094001010040020A02020000FDE80000FDE9
 EOF_DEST_MODIFY_V6
@@ -86,15 +86,16 @@ bus {
 			}
 		}
 	}
-	endpoint bgp-filter-modify {
-		internal bgp-filter-modify;
-	}
 }
 policy {
-	modify ls-nh6 {
-		set {
+	statement ls-nh6 {
+		rule apply {
+			set {
 			next-hop 2001:db8::fe;
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 fib {
@@ -148,7 +149,7 @@ bgp {
 			capability { graceful-restart disable; }
 		}
 		filter {
-			export { filters [ modify:ls-nh6 ]; final accept; }
+			export { filters [ ls-nh6 ]; final accept; }
 		}
 		behavior { group-updates disable; }
 	}

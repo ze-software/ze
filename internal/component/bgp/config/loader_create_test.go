@@ -62,8 +62,12 @@ redistribute {
 func TestUnknownRedistributeFamilyRefusesLoad(t *testing.T) {
 	_, err := loadReactor(redistConfig(`
 policy {
-    match V4 {
-        family [ ipv4/unicast ]
+    statement V4 {
+        rule allow {
+            when { family [ ipv4/unicast ]; }
+            action accept;
+        }
+        default deny;
     }
 }
 

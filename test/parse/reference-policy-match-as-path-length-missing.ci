@@ -17,8 +17,14 @@ policy {
 	as-path-length NONZERO {
 		min 1
 	}
-	match CUSTOMER {
-		as-path-length CUSTOMERS
+	statement CUSTOMER {
+		rule match {
+			when {
+				as-path-length CUSTOMERS;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 EOF_MISSING
@@ -28,8 +34,14 @@ policy {
 	as-path-length SHORT {
 		max 30
 	}
-	match CUSTOMER {
-		as-path-length SHORT
+	statement CUSTOMER {
+		rule match {
+			when {
+				as-path-length SHORT;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 EOF_PRESENT
@@ -38,7 +50,7 @@ cmd=foreground:seq=1:exec=ze config validate -:stdin=missing
 expect=exit:code=1
 expect=stdout:contains="CUSTOMERS"
 expect=stdout:contains=name one of "NONZERO SHORT"
-expect=stdout:contains=match[CUSTOMER]/as-path-length
+expect=stdout:contains=statement[CUSTOMER]/rule[match]/when/as-path-length
 cmd=foreground:seq=2:exec=ze config validate -:stdin=present
 expect=exit:code=0
 expect=stdout:contains=configuration valid

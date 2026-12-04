@@ -60,7 +60,7 @@ bgp {
       capability { graceful-restart disable; }
     }
     behavior { group-updates disable; }
-    filter { import { final accept; } export { final reject; } }
+    filter { import { final accept; } export { final deny; } }
   }
   peer fallback {
     connection {
@@ -74,7 +74,7 @@ bgp {
       capability { graceful-restart disable; }
     }
     behavior { group-updates disable; }
-    filter { import { final accept; } export { final reject; } }
+    filter { import { final accept; } export { final deny; } }
   }
   peer receiver {
     connection {
@@ -88,7 +88,7 @@ bgp {
       capability { graceful-restart disable; }
     }
     behavior { group-updates disable; }
-    filter { import { final reject; } export { final accept; } }
+    filter { import { final deny; } export { final accept; } }
   }
 }
 EOF_CONF

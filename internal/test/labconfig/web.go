@@ -31,10 +31,10 @@ const webDaemonConfig = `bgp {
 		}
 		filter {
 			import {
-				final reject
+				final deny
 			}
 			export {
-				final reject
+				final deny
 			}
 		}
 	}

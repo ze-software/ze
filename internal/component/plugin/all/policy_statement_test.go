@@ -78,7 +78,7 @@ bgp {
 		connection { remote { ip 10.0.0.1; } local { ip 10.0.0.2; } }
 		session { asn { remote 65001; } }
 		filter {
-			import { filters [ PEER-IN ]; final reject; }
+			import { filters [ PEER-IN ]; final deny; }
 			export { final accept; }
 		}
 	}

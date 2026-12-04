@@ -136,7 +136,7 @@ func (e *ospfRollbackEngine) advertises(t *testing.T, ctx context.Context, linkS
 // TestOSPFConfigRollbackRestoresExportChain proves the plugin's registered
 // rollback callback takes the export chain back. Method: run the real OSPF
 // plugin over a pipe, start it with config A (export final accept), offer a
-// redistributed route, apply config B (export final reject) through
+// redistributed route, apply config B (export final deny) through
 // config-verify and config-apply, then send config-rollback. The installed
 // chain must accept the route again and the LSDB must hold its
 // AS-External-LSA live again, read through `show ospf database external`.
@@ -149,7 +149,7 @@ func TestOSPFConfigRollbackRestoresExportChain(t *testing.T) {
 		// purged would wait the default five seconds. One millisecond, waited
 		// out before the rollback, lets it originate at once.
 		cfgA          = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":1},"filter":{"export":{"final":"accept"}}}}`
-		cfgB          = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":1},"filter":{"export":{"final":"reject"}}}}`
+		cfgB          = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":1},"filter":{"export":{"final":"deny"}}}}`
 		minLSInterval = time.Millisecond
 	)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -214,7 +214,7 @@ func TestOSPFConfigRollbackRestoresExportChain(t *testing.T) {
 	eng.callback(t, ctx, "ze-plugin-callback:config-apply",
 		rpc.ConfigApplyInput{Sections: []rpc.ConfigDiffSection{{Root: Namespace, Changed: cfgB}}})
 	if eng.advertises(t, ctx, prefix.Addr().String()) {
-		t.Fatal("config B: chain Y (final reject) still advertises the route")
+		t.Fatal("config B: chain Y (final deny) still advertises the route")
 	}
 
 	time.Sleep(2 * minLSInterval)

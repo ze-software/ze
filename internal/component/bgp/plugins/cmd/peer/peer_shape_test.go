@@ -522,7 +522,7 @@ func sortedKeys(row map[string]any) []string {
 // configured empty policy and an automatic-only policy, then reads its JSON.
 func TestPeerDetailShowsEmptyPolicyFinal(t *testing.T) {
 	peer := fullyPopulatedPeer()
-	peer.ImportPolicy = &plugin.PolicyInfo{Final: "reject"}
+	peer.ImportPolicy = &plugin.PolicyInfo{Final: "deny"}
 	peer.ExportPolicy = &plugin.PolicyInfo{Filters: []string{"rfc:no-self-as"}}
 	ctx := newTestContext(&mockReactor{peers: []plugin.PeerInfo{peer}})
 	ctx.Peer = peer.Address.String()
@@ -530,7 +530,7 @@ func TestPeerDetailShowsEmptyPolicyFinal(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 	row := keyedPeerRow(t, resp)
-	require.Equal(t, map[string]any{"filters": nil, "final": "reject"}, row["import-policy"])
+	require.Equal(t, map[string]any{"filters": nil, "final": "deny"}, row["import-policy"])
 	require.Equal(t, map[string]any{"filters": []any{"rfc:no-self-as"}}, row["export-policy"])
 }
 
@@ -548,6 +548,6 @@ func TestPeerDetailShowsRFC8212DefaultFinal(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 	row := keyedPeerRow(t, resp)
-	require.Equal(t, map[string]any{"filters": nil, "final": "reject", "final-source": "rfc8212"}, row["import-policy"])
+	require.Equal(t, map[string]any{"filters": nil, "final": "deny", "final-source": "rfc8212"}, row["import-policy"])
 	require.Equal(t, map[string]any{"filters": []any{"rfc:no-self-as"}, "final": "undetermined"}, row["export-policy"])
 }

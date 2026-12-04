@@ -83,10 +83,10 @@ func compileRuleChains(rules []configredist.ImportRule, policyCfg map[string]any
 		switch rule.Final {
 		case "accept":
 			final = policy.FinalAccept
-		case "reject":
+		case "deny":
 			final = policy.FinalReject
 		default:
-			return fmt.Errorf("redistribute: import %q under destination %q has an invalid final %q; write final accept or final reject",
+			return fmt.Errorf("redistribute: import %q under destination %q has an invalid final %q; write final accept or final deny",
 				rule.Source, rule.Destination, rule.Final)
 		}
 		chain, err := policy.CompileRouteChain(chainAttachment, rule.Filters, final, policyCfg)

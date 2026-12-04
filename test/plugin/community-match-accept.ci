@@ -35,13 +35,16 @@ bus {
 }
 policy {
 	community-match ALLOW-CUSTOMER {
-		entry 65001:100 {
-			type standard
-			action accept
-		}
+		entry 65001:100 { type standard; }
 	}
-	match community-ALLOW-CUSTOMER {
-		community ALLOW-CUSTOMER
+	statement community-ALLOW-CUSTOMER {
+		rule match {
+			when {
+				community-match ALLOW-CUSTOMER;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 

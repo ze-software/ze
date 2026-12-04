@@ -274,39 +274,43 @@ A router becomes an AS Boundary Router (ASBR) when it originates external LSAs, 
 
 Redistribution uses the shared `redistribute` orchestrator. `redistribute { destination ospf { import connected static bgp } }` injects each accepted route as an external LSA in the configured address family; `redistribute { destination bgp { import ospf } }` exports OSPF-selected routes back out. OSPF self-import is a runtime no-op (loop prevention: the import source `ospf` equals the importing protocol). 
 
-The `ospf filter export` chain judges every redistributed route before Ze originates its LSA. A route the chain rejects is not originated, and one it originated before is withdrawn. A `modify` instance on the chain sets the metric (`set metric`, 0 to 16777215), the metric type (`set metric-type type-1` for E1, `type-2` for E2) and the External Route Tag (`set tag`) of the Type 5 (or Type 7) LSA. A route the export chain sets nothing for keeps what the redistribute import chain gave it: that chain's `set metric`, else metric 20, type-2, and its tag, which is the import chain's `set tag`, else its own, zero when it carries none. A metric above 16777215 originates as 16777215, LSInfinity (RFC 2328 Appendix B), the way FRR clamps it. RFC 2328 Appendix A.4.5 defines the tag field and states that OSPF itself does not read it.
+The `ospf filter export` chain judges every redistributed route before Ze originates its LSA. A route the chain rejects is not originated, and one it originated before is withdrawn. A `statement` rule on the chain sets the metric (`set metric`, 0 to 16777215), the metric type (`set metric-type type-1` for E1, `type-2` for E2) and the External Route Tag (`set tag`) of the Type 5 (or Type 7) LSA. A route the export chain sets nothing for keeps what the redistribute import chain gave it: that chain's `set metric`, else metric 20, type-2, and its tag, which is the import chain's `set tag`, else its own, zero when it carries none. A metric above 16777215 originates as 16777215, LSInfinity (RFC 2328 Appendix B), the way FRR clamps it. RFC 2328 Appendix A.4.5 defines the tag field and states that OSPF itself does not read it.
 
-```
+```text
 policy {
-    modify ospf-export-connected {
-        match {
-            protocol [ connected ];
+    statement ospf-export-policy {
+        rule connected-e1 {
+            when {
+                protocol [ connected ];
+            }
+            set {
+                metric 30;
+                metric-type type-1;
+            }
+            action next;
         }
-        set {
-            metric 30;
-            metric-type type-1;
-        }
-    }
-    modify ospf-export-untagged {
-        match {
-            tag [ 0 ];
-        }
-        set {
-            tag 7;
+        rule default-tag {
+            when {
+                tag [ 0 ];
+            }
+            set {
+                tag 7;
+            }
+            action continue;
         }
     }
 }
 ospf {
     filter {
         export {
-            filters [ ospf-export-connected ospf-export-untagged ];
+            filters [ ospf-export-policy ];
             final accept;
         }
     }
 }
 ```
 
-The `ospf redistribute <source>` list holds only `nssa-propagate`. The metric, metric type and tag of a redistributed route are set by a `modify` instance matching `protocol [ <source> ]` on the export chain. A tag meant only for a route that carries none goes in a second instance that also matches `tag [ 0 ]`.
+The `ospf redistribute <source>` list holds only `nssa-propagate`. The metric, metric type and tag of a redistributed route are set by a `statement` rule matching `protocol [ <source> ]` on the export chain. A tag meant only for a route that carries none goes in a subsequent rule matching `tag [ 0 ]` (using `action next;` on the earlier rule so both rules run).
 
 A reload that changes the export chain judges the routes OSPF already holds again: a route the new chain rejects has its AS-external LSA flushed, a route it now accepts is originated, and a changed metric, metric type or tag re-originates the LSA with them. A reload that fails, in OSPF or in another plugin, restores the previous OSPF interfaces, costs, instances, address families and export chain. OSPF judges its retained routes against that restored chain again. A failure to restore the engines is reported to the daemon for recovery.
 <!-- source: internal/plugins/ospf/redistribute/consumer.go -- Consumer InjectRoute, WithdrawRoute, Rejudge -->

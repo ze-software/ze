@@ -84,8 +84,8 @@ bgp {
 			import provider
 		}
 		filter {
-			import { final reject; }
-			export { final reject; }
+			import { final deny; }
+			export { final deny; }
 		}
 	}
 }
@@ -142,8 +142,8 @@ bgp {
 			import provider
 		}
 		filter {
-			import { final reject; }
-			export { final reject; }
+			import { final deny; }
+			export { final deny; }
 		}
 	}
 }

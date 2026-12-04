@@ -3,10 +3,10 @@
 // Related: extcomm_hex.go -- ParseExtendedCommunityHex
 //
 // The configured value of a community: which of the three community attributes
-// it names, and the parse of one value into its text and wire forms. Three
-// filter plugins (filter_community, filter_community_match, filter_modify)
-// read community values from config, and one parse serves them all, so the
-// spellings cannot drift between them.
+// it names, and the parse of one value into its text and wire forms. Both
+// community filter plugins (filter_community, filter_community_match) and
+// in-process policy statements read community values from config, and one parse
+// serves them all, so the spellings cannot drift between them.
 
 package attribute
 

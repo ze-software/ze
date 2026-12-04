@@ -64,8 +64,14 @@ bus {
 }
 
 policy {
-	match redistribute-bgp-l2tp {
-		family [ ipv4/multicast ];
+	statement redistribute-bgp-l2tp {
+		rule match {
+			when {
+				family [ ipv4/multicast ];
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 redistribute {

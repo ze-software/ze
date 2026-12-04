@@ -25,6 +25,9 @@ func (r *RIBManager) bindInspectionPolicies(scope string, stages []pipelineStage
 	definitions := r.inspectionPolicy.Load()
 	resolve := func(name, kind string) (map[string]any, error) {
 		if definitions != nil {
+			if cfg, ok := definitions.LookupData(kind, name); ok {
+				return cfg, nil
+			}
 			if instance, ok := definitions.Lookup(name); ok && instance.Type == kind {
 				return instance.Config, nil
 			}
@@ -39,12 +42,12 @@ func (r *RIBManager) bindInspectionPolicies(scope string, stages []pipelineStage
 		if scope != scopeCandidates && scope != scopeReceived {
 			return fmt.Errorf("%s requires the candidates or received route scope", stage.kind)
 		}
-		field := policy.FieldASPath
+		condKey := policy.FieldASPath.String()
 		if stage.kind == filterCommunityList {
-			field = policy.FieldCommunity
+			condKey = "community-match"
 		}
-		match, err := policy.CompileMatch(policychain.MatchConditions,
-			map[string]any{"action": "accept", field.String(): stage.arg}, false, resolve)
+		match, err := policy.CompileWhen(policychain.MatchConditions,
+			map[string]any{condKey: stage.arg}, resolve)
 		if err != nil {
 			return fmt.Errorf("%s %q: %w", stage.kind, stage.arg, err)
 		}

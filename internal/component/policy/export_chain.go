@@ -40,11 +40,11 @@ func CompileExportChain(root, attachment string, rootCfg, policyCfg map[string]a
 	switch finalText {
 	case chainFinalAccept:
 		final = FinalAccept
-	case chainFinalReject:
+	case chainFinalDeny:
 		final = FinalReject
 	default:
 		return nil, false, fmt.Errorf("%s/filter/export/final: missing or invalid final %q; "+
-			"every export policy requires a final decision; write export { filters [ NAME ]; final accept; } or final reject",
+			"every export policy requires a final decision; write export { filters [ NAME ]; final accept; } or final deny",
 			root, finalText)
 	}
 	chain, err = CompileRouteChain(attachment, configvalue.LeafList(exportCfg[chainFiltersLeaf]), final, policyCfg)

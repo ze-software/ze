@@ -43,7 +43,7 @@ type PolicyInfo struct {
 // The values PolicyInfo.Final and PolicyInfo.FinalSource carry.
 const (
 	PolicyFinalAccept              = "accept"
-	PolicyFinalReject              = "reject"
+	PolicyFinalReject              = "deny"
 	PolicyFinalUndetermined        = "undetermined"
 	PolicyFinalSourceRFC8212       = "rfc8212"
 	PolicyFinalSourceLearnedExport = "learned-export-policy"
@@ -105,7 +105,7 @@ const (
 func (r PeerStateReason) String() string {
 	switch r {
 	case PeerStateReasonNone:
-		return "none"
+		return enumNameNone
 	case PeerStateReasonOperatorShutdown:
 		return "operator-shutdown"
 	case PeerStateReasonPrefixLimit:
@@ -170,7 +170,7 @@ type CloseNotification struct {
 func (d NotifDirection) String() string {
 	switch d {
 	case NotifNone:
-		return "none"
+		return enumNameNone
 	case NotifReceived:
 		return "received"
 	case NotifSent:
@@ -201,7 +201,7 @@ const (
 func (c CloseCause) String() string {
 	switch c {
 	case CloseCauseNone:
-		return "none"
+		return enumNameNone
 	case CloseCauseWriteBudget:
 		return "peer accepted no data for the write budget (no NOTIFICATION sent)"
 	default:
@@ -853,3 +853,6 @@ type ReactorLifecycle interface {
 	// Composing it makes a missing delegation a compile error.
 	ReactorRelayCoordinator
 }
+
+// enumNameNone is the String of each reason enum's none value.
+const enumNameNone = "none"

@@ -78,9 +78,18 @@ func segmentsUpdate(tb testing.TB, segments ...attribute.ASPathSegment) *wireu.W
 
 func rejectASNChain(t *testing.T) *policychain.Chain {
 	t.Helper()
+	stmtCfg := map[string]any{
+		"default": "deny",
+		"rule": map[string]any{
+			"r1": map[string]any{
+				"when":   map[string]any{filterTypeName: "guard"},
+				"action": "accept",
+			},
+		},
+	}
 	reg, err := policy.NewRegistry(
 		policy.Instance{Name: "guard", Type: filterTypeName, Config: conditionListConfig()},
-		policy.Instance{Name: "m", Type: policy.MatchFilterType, Config: map[string]any{filterTypeName: "guard"}},
+		policy.Instance{Name: "m", Type: policy.StatementFilterType, Config: stmtCfg},
 	)
 	if err != nil {
 		t.Fatalf("registry: %v", err)

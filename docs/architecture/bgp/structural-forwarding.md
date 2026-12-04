@@ -709,7 +709,7 @@ grouping key, so a self route cannot borrow an explicit route's attributes.
 
 RFC 4271 Section 5.1.3: "A BGP speaker MUST be able to support the disabling
 advertisement of third party NEXT_HOP attributes in order to handle imperfectly
-bridged media." A peer's export-chain `next-hop:self` (or `policy { modify }`
+bridged media." A peer's export-chain `next-hop:self` (or `policy { statement }`
 `set { next-hop self; }`) is that disabling for the routes Ze forwards. Both
 forward rails, the general one and the route-server fast path,
 rewrite the next hop to the address the peer reaches Ze on: the local endpoint
@@ -762,7 +762,7 @@ A relayed route's egress next-hop decision comes from the destination peer's
 export filter chain rather than a separate session leaf (`session { next-hop }`
 is removed). Operators write built-in `next-hop:self`, `next-hop:unchanged`, or
 `next-hop:auto` directly in `filter { export { filters [ ... ]; } }`, or use
-`policy { modify <name> { set { next-hop self | unchanged | auto | <ipv4/ipv6>; } } }`
+`policy { statement <name> { rule <name> { set { next-hop self | unchanged | auto | <ipv4/ipv6>; } action ...; } } }`
 for conditional rules; when no unconditional built-in `next-hop:*` is present,
 config loading appends `next-hop:auto` at the tail of the export chain without
 marking the policy configured.
@@ -774,7 +774,7 @@ local address. If neither supplies a usable address, the announcement becomes
 a withdrawal; existing withdrawals in the same UPDATE still pass. `next-hop:auto`
 preserves the received next hop toward iBGP peers and route-server clients,
 subject to the wire-form checks below. Explicit `next-hop:unchanged`,
-`next-hop:self`, and explicit IPv4 or global IPv6 addresses in `policy { modify }`
+`next-hop:self`, and explicit IPv4 or global IPv6 addresses in `policy { statement }`
 retain their configured behavior, with last-write-wins folding for explicit
 steps and fill-if-unset semantics for auto-appended trailing `next-hop:auto`.
 
@@ -975,7 +975,7 @@ relayed the received one: RFC 2545 Section 3 puts the Global address in the
 field, and the draft's Section 3 calls a Link-Local-only Next Hop "received
 without the Link-Local Next Hop Capability having been negotiated" "not
 conformant with [RFC2545]". An export-chain next-hop rewrite
-(`next-hop:self`, a `policy { modify }` rule, or `next-hop:auto` toward an
+(`next-hop:self`, a `policy { statement }` rule, or `next-hop:auto` toward an
 ordinary eBGP peer) replaces the address before the question is asked. The
 resulting address must still pass the destination's next-hop checks.
 <!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- precomputeNextHop -->

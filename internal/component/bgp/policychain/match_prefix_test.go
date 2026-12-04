@@ -21,15 +21,15 @@ import (
 // identically to Loc-RIB RouteConditions with zero heap allocation.
 // PREVENTS: Stubbed or diverging BGP inline prefix matching.
 func TestBGPInlinePrefixCondition(t *testing.T) {
-	compiled, err := policy.CompileMatch(policychain.MatchConditions, map[string]any{
+	compiled, err := policy.CompileWhen(policychain.MatchConditions, map[string]any{
 		"prefix": map[string]any{
 			"0.0.0.0/0":       map[string]any{"le": "7"},
 			"192.168.10.0/24": map[string]any{},
 			"2001:db8::/32":   map[string]any{"ge": "48", "le": "64"},
 		},
-	}, false, nil)
+	}, nil)
 	if err != nil {
-		t.Fatalf("CompileMatch: %v", err)
+		t.Fatalf("CompileWhen: %v", err)
 	}
 
 	for _, tc := range []struct {

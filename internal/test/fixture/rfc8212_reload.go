@@ -241,7 +241,7 @@ func rfc8212ReloadExportStep(ctx context.Context, p *sdk.Plugin, tree *config.Tr
 	}
 	effective := final
 	if final == rfc8212PolicyAbsent {
-		effective = actionReject
+		effective = actionDeny
 	}
 	if err := rfc8212ReloadFinal(ctx, p, "export-policy", effective); err != nil {
 		return err
@@ -255,7 +255,7 @@ func rfc8212ReloadExportStep(ctx context.Context, p *sdk.Plugin, tree *config.Tr
 // withdraws it, and a second accept restores it for the import stage, all on
 // the source's original session.
 func rfc8212ReloadExport(ctx context.Context, p *sdk.Plugin, tree *config.Tree, schema *config.Schema) error {
-	if err := rfc8212ReloadFinal(ctx, p, "export-policy", actionReject); err != nil {
+	if err := rfc8212ReloadFinal(ctx, p, "export-policy", actionDeny); err != nil {
 		return err
 	}
 	if err := rfc8212ReloadExportStep(ctx, p, tree, schema, actionAccept, "export.announced"); err != nil {
@@ -341,7 +341,7 @@ func rfc8212ReloadNoRefresh(ctx context.Context, p *sdk.Plugin, wire *rfc8212Rel
 	if err := rfc8212ReloadDurable(active); err != nil {
 		return err
 	}
-	if err := rfc8212ReloadRunning(ctx, p, actionReject); err != nil {
+	if err := rfc8212ReloadRunning(ctx, p, actionDeny); err != nil {
 		return err
 	}
 	if err := rfc8212ReloadTrigger(ctx, p, addrLoopback, "2"); err != nil {
@@ -466,7 +466,7 @@ func rfc8212ReloadInvalidateBy(ctx context.Context, p *sdk.Plugin, wire *rfc8212
 	if err := wire.path(ctx, "10.72.2.0/24", true); err != nil {
 		return err
 	}
-	if err := rfc8212ReloadRunning(ctx, p, actionReject); err != nil {
+	if err := rfc8212ReloadRunning(ctx, p, actionDeny); err != nil {
 		return err
 	}
 	// The script rejects withdrawal of the pre-existing export marker and

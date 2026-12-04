@@ -18,7 +18,7 @@ import (
 )
 
 // attributeBasesPath is the container whose leaves carry the absent-attribute
-// bases of policy arithmetic; bgp-filter-modify reads the same container.
+// bases of BGP statement increment/decrement arithmetic.
 const attributeBasesPath = "bgp/defaults/attribute"
 
 // compileLibraryChains compiles, for every peer and dynamic template, the

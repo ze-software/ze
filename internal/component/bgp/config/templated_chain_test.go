@@ -21,10 +21,14 @@ import (
 const templatedChainConfig = `
 policy {
 	prefix-list ALLOW-LIST-65010 {
-		entry 10.0.0.0/8 { ge 16; le 24; action accept; }
+		entry rfc1918 { prefix 10.0.0.0/8; ge 16; le 24; }
 	}
-	match ALLOW-65010 {
-		prefix-list ALLOW-LIST-65010
+	statement ALLOW-65010 {
+		rule allow {
+			when { prefix-list ALLOW-LIST-65010; }
+			action accept;
+		}
+		default deny;
 	}
 }
 bgp {

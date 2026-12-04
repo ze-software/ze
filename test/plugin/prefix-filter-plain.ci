@@ -29,14 +29,20 @@ bus {
 }
 policy {
 	prefix-list GLOBALLY_UNIQUE_NAME {
-		entry 10.0.0.0/8 {
-			ge 16
-			le 24
-			action accept
+		entry e1 {
+			prefix 10.0.0.0/8;
+			ge 16;
+			le 24;
 		}
 	}
-	match prefix-list-GLOBALLY_UNIQUE_NAME {
-		prefix-list GLOBALLY_UNIQUE_NAME
+	statement prefix-list-GLOBALLY_UNIQUE_NAME {
+		rule match {
+			when {
+				prefix-list GLOBALLY_UNIQUE_NAME;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 

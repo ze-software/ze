@@ -35,13 +35,16 @@ bus {
 }
 policy {
 	community-match ALLOW-LARGE {
-		entry 65001:100:200 {
-			type large
-			action accept
-		}
+		entry 65001:100:200 { type large; }
 	}
-	match community-ALLOW-LARGE {
-		community ALLOW-LARGE
+	statement community-ALLOW-LARGE {
+		rule match {
+			when {
+				community-match ALLOW-LARGE;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 

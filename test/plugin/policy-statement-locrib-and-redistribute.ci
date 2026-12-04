@@ -5,7 +5,7 @@
 #            Loc-RIB import statements compose `action next` (intra-statement
 #            tag visibility), `action continue` (exiting the statement past
 #            fallback rules to the next statement), `action accept` (bypassing
-#            `final reject`), `action deny` (hiding the path in the Loc-RIB),
+#            `final deny`), `action deny` (hiding the path in the Loc-RIB),
 #            inline `when { prefix ... { le 24; } }`, and `set distance` / `set tag`;
 #            `redistribute` import statements filter static routes and set
 #            `metric 50` (forwarded as BGP MED 50) without leaking denied or
@@ -110,7 +110,7 @@ rib {
 	filter {
 		import {
 			filters [ LOCRIB-TAG LOCRIB-ALLOW ];
-			final reject;
+			final deny;
 		}
 	}
 }
@@ -125,7 +125,7 @@ redistribute {
 	destination bgp {
 		import static {
 			filters [ REDIST-TAG REDIST-ALLOW ];
-			final reject;
+			final deny;
 		}
 	}
 }

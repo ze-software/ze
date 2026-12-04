@@ -2,10 +2,14 @@
 # Validates YANG leaves: route-reflector-client, cluster-id, export next-hop:* and modify next-hop
 stdin=config:terminator=EOF_CONF
 policy {
-	modify explicit-nh {
-		set {
+	statement explicit-nh {
+		rule apply {
+			set {
 			next-hop 10.0.0.254
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 bgp {
@@ -87,7 +91,7 @@ bgp {
 		}
 		filter {
 			export {
-				filters [ modify:explicit-nh ]
+				filters [ explicit-nh ]
 				final accept
 			}
 		}

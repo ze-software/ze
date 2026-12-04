@@ -30,13 +30,17 @@ against a ze that rejects everything.
 
 ## The config
 
-```
+```text
 policy {
     reject-asn NO-TRANSIT {
-        indirect [ 174 3356 ]
+        indirect [ 174 3356 ];
     }
-    match reject-asn-NO-TRANSIT {
-        reject-asn NO-TRANSIT
+    statement reject-asn-NO-TRANSIT {
+        rule allow-clean {
+            when { reject-asn NO-TRANSIT; }
+            action continue;
+        }
+        default deny;
     }
 }
 
@@ -160,19 +164,18 @@ format has no second `as4-path` keyword to write a rule against.
 <!-- source: internal/component/bgp/policyview/readers.go -- View.reconstructedPath, View.requireFourOctet -->
 <!-- source: internal/core/bgp/attribute/as4.go -- MergeAS4Path -->
 
-## The `reject-asn` match condition
+## The `reject-asn` condition
 
-The package also registers the `reject-asn` condition of a `match` instance.
-`policy { match GUARD { reject-asn NO-TRANSIT; } }` passes a route the
-`NO-TRANSIT` list rejects on neither arm. It is compiled from the list's own
-config, never from the plugin's process, and judges the same AS-path text
-with the same two arms; the sender comes from the view's session, which
-knows it on import only, as `senderOf` reads the direction. A reject that
+The package also registers the `reject-asn` condition of a `policy { statement }`
+rule's `when` block. `policy { statement GUARD { rule allow-clean { when { reject-asn NO-TRANSIT; } action continue; } default deny; } }`
+matches a route the `NO-TRANSIT` list rejects on neither arm. It is compiled
+from the list's own config, never from the plugin's process, and judges the same
+AS-path text with the same two arms; the sender comes from the view's session,
+which knows it on import only, as `senderOf` reads the direction. A reject that
 refuses the route on a live run is counted in
-`ze_filter_path_asn_rejects_total` under its direction and slot. Under
-`action reject` a list rejecting the route lets it pass, so nothing is
-counted; neither is a reject in `show policy test`, a display-only
-run that refuses no route (`MatchRoute.Reports`).
+`ze_filter_path_asn_rejects_total` under its direction and slot. A reject in
+`show policy test`, a display-only run that refuses no route
+(`MatchRoute.Reports`), is not counted.
 The `show ... reject-asn` commands are unchanged.
 
 The condition and its counters run in the daemon, including when

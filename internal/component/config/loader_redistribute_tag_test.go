@@ -27,7 +27,7 @@ func TestExtractRedistributeRulesFinal(t *testing.T) {
 	unfiltered := NewTree()
 	dest.AddListEntry("import", "ibgp", unfiltered)
 	rejecting := NewTree()
-	rejecting.Set("final", "reject")
+	rejecting.Set("final", "deny")
 	dest.AddListEntry("import", "ospf", rejecting)
 	redist.AddListEntry("destination", "bgp", dest)
 
@@ -40,7 +40,7 @@ func TestExtractRedistributeRulesFinal(t *testing.T) {
 
 	assert.Empty(t, rules[1].Final, "an entry with no chain leaves the rule unfiltered")
 
-	assert.Equal(t, "reject", rules[2].Final, "final with no filters is a chain that decides alone")
+	assert.Equal(t, "deny", rules[2].Final, "final with no filters is a chain that decides alone")
 	assert.Empty(t, rules[2].Filters)
 }
 

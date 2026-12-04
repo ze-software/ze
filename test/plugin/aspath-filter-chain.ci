@@ -38,22 +38,32 @@ bus {
 }
 policy {
 	as-path-list ALLOW-AS {
-		entry "^65001" {
-			action accept
-		}
+		entry "^65001" {}
 	}
-	match as-path-list-ALLOW-AS {
-		as-path ALLOW-AS
+	statement as-path-list-ALLOW-AS {
+		rule match {
+			when {
+				as-path ALLOW-AS;
+			}
+			action continue;
+		}
+		default deny;
 	}
 	prefix-list ALLOW-PREFIX {
-		entry 10.0.0.0/8 {
-			ge 16
-			le 24
-			action accept
+		entry e1 {
+			prefix 10.0.0.0/8;
+			ge 16;
+			le 24;
 		}
 	}
-	match prefix-list-ALLOW-PREFIX {
-		prefix-list ALLOW-PREFIX
+	statement prefix-list-ALLOW-PREFIX {
+		rule match {
+			when {
+				prefix-list ALLOW-PREFIX;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 

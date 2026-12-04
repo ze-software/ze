@@ -4,11 +4,11 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/family"
-	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/family"
+	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 )
 
 // TestAcceptLoopPrevention verifies routes are rejected when origin matches importing protocol.
@@ -269,7 +269,7 @@ func TestEvaluatorHasDestination(t *testing.T) {
 }
 
 // TestRedistributeChainAccept is AC-14 at the rule: `import bgp { filters [ P ];
-// final reject; }` under `destination ospf` moves only the prefixes P accepts,
+// final deny; }` under `destination ospf` moves only the prefixes P accepts,
 // with the sets P applied, and a rule with no chain still moves every route.
 //
 // VALIDATES: Accept answers the chain's verdict and sets for each route.
@@ -278,7 +278,7 @@ func TestEvaluatorHasDestination(t *testing.T) {
 func TestRedistributeChainAccept(t *testing.T) {
 	accepted := netip.MustParsePrefix("203.0.113.0/24")
 	rejected := netip.MustParsePrefix("198.51.100.0/24")
-	rule := ImportRule{Source: "bgp", Destination: "ospf", Filters: []string{"P"}, Final: "reject",
+	rule := ImportRule{Source: "bgp", Destination: "ospf", Filters: []string{"P"}, Final: "deny",
 		Chain: prefixSetChain{accept: []netip.Prefix{accepted}, tag: 7}}
 	route := func(p netip.Prefix) *RedistRoute {
 		return &RedistRoute{Origin: "bgp", Source: "ebgp", Route: ribpolicy.Route{Family: family.IPv4Unicast, Prefix: p}}

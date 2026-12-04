@@ -123,8 +123,8 @@ ddos {
 bgp {
 	peer peer1 {
 		filter {
-			import { final reject; }
-			export { final reject; }
+			import { final deny; }
+			export { final deny; }
 		}
 		connection {
 			remote {

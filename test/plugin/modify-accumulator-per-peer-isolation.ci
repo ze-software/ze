@@ -90,9 +90,6 @@ bus {
 	endpoint adj-rib-in {
 		internal bgp-adj-rib-in;
 	}
-	endpoint bgp-filter-modify {
-		internal bgp-filter-modify;
-	}
 	endpoint shutdown-after-up {
 		external {
 			run "le test fixture plugin/modify-accumulator-per-peer-isolation";
@@ -101,15 +98,23 @@ bus {
 	}
 }
 policy {
-	modify nh-client-a {
-		set {
+	statement nh-client-a {
+		rule apply {
+			set {
 			next-hop 192.0.2.22
+			}
+			action continue;
 		}
+		default continue;
 	}
-	modify nh-client-b {
-		set {
+	statement nh-client-b {
+		rule apply {
+			set {
 			next-hop 192.0.2.33
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 bgp {
@@ -175,7 +180,7 @@ bgp {
 		}
 		# Modification set A.
 		filter {
-			export { filters [ modify:nh-client-a ]; final accept; }
+			export { filters [ nh-client-a ]; final accept; }
 		}
 		behavior {
 			group-updates disable
@@ -208,7 +213,7 @@ bgp {
 		# Modification set B: same KIND of operation as A, different value, so
 		# a leak shows up as the wrong address rather than a missing attribute.
 		filter {
-			export { filters [ modify:nh-client-b ]; final accept; }
+			export { filters [ nh-client-b ]; final accept; }
 		}
 		behavior {
 			group-updates disable

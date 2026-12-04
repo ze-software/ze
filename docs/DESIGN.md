@@ -338,16 +338,15 @@ are kebab-case. Address families are `"afi/safi"` strings (`"ipv4/unicast"`,
 | `bgp-nlri-rtc` | Route Target Constraint NLRI decode |
 | `bgp-nlri-srpolicy` | SR-Policy NLRI encode/decode (SAFI 73, RFC 9830) |
 | `bgp-capa` | Core BGP capability decoding (multiprotocol, asn4, add-path, paths-limit, extended-nexthop, extended-message) |
-| `bgp-filter-aspath` | AS-path filter (regex + exact match) |
-| `bgp-filter-aspath-length` | Named AS-path length filter by hop count |
+| `bgp-filter-aspath` | Pure-data `as-path-list` regex sets for `policy { statement }` `when` conditions |
+| `bgp-filter-aspath-length` | Named AS-path length bounds condition for `policy { statement }` rules |
 | `bgp-filter-remove-private-as` | AS-path action filter that removes RFC 6996 Private Use ASNs |
-| `bgp-filter-prefix` | Prefix-list filter |
+| `bgp-filter-prefix` | Pure-data `prefix-list` sets (named entries, exact-match default) for `policy { statement }` `when` conditions |
 | `bgp-filter-irr` | IRR-based prefix-list filter for eBGP peers |
 | `bgp-filter-path-asn` | Named reject-asn list: rejects a route whose AS_PATH carries a listed ASN at a listed position (RFC 7454 Section 9) |
 | `firewall-irr` | IRR-based prefix-list filtering for firewall rules |
 | `irr` | Owner of the IRR and PeeringDB data: fetches each referenced AS-SET on its schedule and stores the datasets the filters read across a restart |
-| `bgp-filter-modify` | Attribute modification filter (set LP, prepend, communities) |
-| `bgp-filter-community-match` | Community match filter |
+| `bgp-filter-community-match` | Pure-data `community-match` sets for `policy { statement }` `when` conditions |
 | `bgp-filter-family` | Per-address-family filter: remove an AFI/SAFI on import/export, or tear down the session on a received family |
 | `bgp-healthcheck` | Link/target health-dependent route withdrawal |
 | `bgp-bmp` | BMP monitoring station (RFC 7854) |

@@ -19,12 +19,18 @@ policy {
 		}
 	}
 	prefix-list CUSTOMERS {
-		entry 192.0.2.0/24 {
-			action accept
+		entry e1 {
+			prefix 192.0.2.0/24;
 		}
 	}
-	match prefix-list-CUSTOMERS {
-		prefix-list CUSTOMERS
+	statement prefix-list-CUSTOMERS {
+		rule match {
+			when {
+				prefix-list CUSTOMERS;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 
@@ -67,8 +73,8 @@ policy {
 		}
 	}
 	prefix-list CUSTOMERS {
-		entry 192.0.2.0/24 {
-			action accept
+		entry e1 {
+			prefix 192.0.2.0/24;
 		}
 	}
 }

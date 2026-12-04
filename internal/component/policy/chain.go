@@ -37,7 +37,7 @@ const (
 	chainFiltersLeaf     = "filters"
 	chainFinalLeaf       = "final"
 	chainFinalAccept     = "accept"
-	chainFinalReject     = "reject"
+	chainFinalDeny       = "deny"
 )
 
 // Chain is an immutable filter chain: ordered refs and the final decision.
@@ -56,7 +56,7 @@ func NewChain(refs []Ref, final Final) (Chain, error) {
 	case FinalAccept, FinalReject:
 		return Chain{refs: refs, final: final}, nil
 	default: // Open input: callers can convert arbitrary numeric values.
-		return Chain{}, fmt.Errorf("invalid policy final disposition %d: set final accept or final reject", final)
+		return Chain{}, fmt.Errorf("invalid policy final disposition %d: set final accept or final deny", final)
 	}
 }
 
@@ -136,10 +136,10 @@ func ParseChainFinal(tree *config.Tree, direction, path string) (Final, error) {
 	switch final {
 	case chainFinalAccept:
 		return FinalAccept, nil
-	case chainFinalReject:
+	case chainFinalDeny:
 		return FinalReject, nil
 	default:
-		return 0, fmt.Errorf("%s/filter/%s/final: missing or invalid final %q; every configured policy requires a final decision; write %s { filters [ NAME ]; final accept; } or final reject", path, direction, final, direction)
+		return 0, fmt.Errorf("%s/filter/%s/final: missing or invalid final %q; every configured policy requires a final decision; write %s { filters [ NAME ]; final accept; } or final deny", path, direction, final, direction)
 	}
 }
 

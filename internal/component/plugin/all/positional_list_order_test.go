@@ -128,21 +128,6 @@ var positionalMeaningChangesReviewed = map[string]positionalMeaningChangeReview{
 			"reading (secret 10.0.0.1) was refused at load as shorter than 32 " +
 			"characters",
 	},
-	"policy/match": {
-		slots: "action family next-hop interface last:tag -> action family next-hop interface last:prefix-list",
-		reason: "uses route-source-conditions is the list's last statement, and the " +
-			"five BGP filter plugins augment match after it, by module name " +
-			"(ze-filter-aspath, ze-filter-aspath-length, ze-filter-community-match, " +
-			"ze-filter-path-asn, ze-filter-prefix), so the last child is now " +
-			"ze-filter-prefix's prefix-list, a string leaf, where name order ended on " +
-			"the leaf-list tag. Only a bracket reaches the last child: metric, a " +
-			"container, refuses a fifth plain value in both orders, and the slots " +
-			"action, family, next-hop, interface are unchanged. Accepted with another " +
-			"meaning by the parse, refused at commit: match m1 [ 100 ]; gave tag the " +
-			"member 100 and now gives prefix-list the text \"[ 100 ]\", which commit " +
-			"refuses as naming no prefix-list (prefixListReference) unless a " +
-			"prefix-list carries that name",
-	},
 	"static/table/route": {
 		slots: "description metric distance tag blackhole last:reject -> description metric distance tag last:reject",
 		reason: "choice action declares case forward (container next), then discard " +

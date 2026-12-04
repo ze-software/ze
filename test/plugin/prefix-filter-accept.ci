@@ -46,14 +46,20 @@ bus {
 }
 policy {
 	prefix-list CUSTOMERS {
-		entry 10.0.0.0/8 {
-			ge 16
-			le 24
-			action accept
+		entry e1 {
+			prefix 10.0.0.0/8;
+			ge 16;
+			le 24;
 		}
 	}
-	match prefix-list-CUSTOMERS {
-		prefix-list CUSTOMERS
+	statement prefix-list-CUSTOMERS {
+		rule match {
+			when {
+				prefix-list CUSTOMERS;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 

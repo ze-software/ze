@@ -385,7 +385,7 @@ octets. VPN-IPv4 and LS-VPN have such profiles.
 <!-- source: internal/core/bgp/attribute/mpnlri.go -- MPReachNLRI.WriteTo, MPNextHopProfile -->
 <!-- source: internal/component/bgp/plugins/nlri/ls/register.go -- init -->
 
-Under export-chain `next-hop:self` or an explicit `policy { modify }` next hop, the forwarding rails select RD
+Under export-chain `next-hop:self` or an explicit `policy { statement }` next hop, the forwarding rails select RD
 framing from the family's profile. SAFI 128 uses 24 octets (zero RD, global),
 or 48 when the VPN-IPv6 link-local decision holds, which the
 facts snapshot records apart from the RFC 2545 one (`nhVPNLinkLocal`); 12 octets (zero RD,
@@ -539,7 +539,7 @@ an unconditional next-hop mode with no conditional filters):
 | IBGP, `next-hop:auto` or `next-hop:unchanged` | the received address |
 | EBGP, `next-hop:auto` | this speaker's address (connected endpoint, else `local ip`), per draft-simpson-idr-flowspec-redirect-02 Section 3 "SHOULD be reset to an address of the advertising router by default" |
 | EBGP, `next-hop:unchanged` | the received address, the draft's "MAY be configured to keep the next-hop unchanged" |
-| Export chain `next-hop:self` or explicit `policy { modify }` address | that address |
+| Export chain `next-hop:self` or explicit `policy { statement }` address | that address |
 | Route-server client, `next-hop:auto` | the received address, RFC 7947 Section 2.2.1 |
 | Not sent extended communities, or EBGP `next-hop:auto` with no own address | zero length: no redirect action reaches it |
 | An egress operation takes every 0x0800 community off (a community strip, a replacement, a suppression) | zero length: RFC 8955 Section 4 holds for a route that leaves without the action |

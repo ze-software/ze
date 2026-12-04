@@ -191,7 +191,7 @@ func TestFilterDefinitionEventRaisesWatermark(t *testing.T) {
 		"10.0.0.1": mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-community:EXPORT"}}, routepolicy.FinalAccept),
 		"10.0.0.2": compiledPolicy(t, routepolicy.Ref{Name: "bgp-filter-family:EXTERNAL"}, routepolicy.Ref{Name: "bgp-filter-community:EXPORT"}),
 		"10.0.0.3": mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-community:EXPORT", Inactive: true}}, routepolicy.FinalAccept),
-		"10.0.0.4": compiledPolicy(t, routepolicy.Ref{Name: "bgp-filter-modify:OTHER"}),
+		"10.0.0.4": compiledPolicy(t, routepolicy.Ref{Name: "bgp-filter-remove-private-as:OTHER"}),
 		"10.0.0.5": compiledPolicy(t, routepolicy.Ref{Name: "bgp-filter-community:AS65005"}),
 		"10.0.0.6": compiledPolicy(t, routepolicy.Ref{Name: "bgp-filter-community:AS65006"}),
 	}
@@ -272,7 +272,7 @@ func TestFilterDefinitionEventRaisesWatermark(t *testing.T) {
 			return rpc.FilterUpdateOutput{Action: rpc.FilterAccept}, true
 		}
 		sent, sendErr := f.a.sendStaleReadvertise(t.Context(), announceTarget{peer: f.peer, session: f.peer.session},
-			f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
+			&f.batch, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
 		require.NoError(t, sendErr)
 		require.Equal(t, 1, sent)
 		assert.Equal(t, []string{"passes"}, f.calls, "later reoffer must evaluate the edited member")
@@ -434,7 +434,8 @@ func TestFilterDefinitionEventTakesNoReactorLock(t *testing.T) {
 		releaseReader()
 		awaitSignal(t, writerRan, "the queued writer never took r.mu after the reader left")
 		select {
-		case <-emitted:
+		case err := <-emitted:
+			t.Logf("emitted delivered: %v", err)
 		case <-time.After(filterNoticeBound):
 		}
 		t.Fatalf("the filter-definition notice did not return within %s while a writer waited on r.mu: the subscriber waits on the reactor lock", filterNoticeBound)

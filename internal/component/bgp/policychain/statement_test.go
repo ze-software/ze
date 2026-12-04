@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,6 +29,7 @@ import (
 const (
 	stmtTestImportAttach = "statement-test bgp import"
 	stmtTestExportAttach = "statement-test bgp export"
+	stmtTestBareAttach   = "statement-test bare"
 )
 
 func init() {
@@ -40,6 +42,7 @@ func init() {
 	settable := SettableFields()
 	policy.MustRegisterAttachment("bgp", stmtTestImportAttach, carries, settable)
 	policy.MustRegisterAttachment("bgp", stmtTestExportAttach, carries, settable)
+	policy.MustRegisterAttachment("bgp", stmtTestBareAttach, nil, nil)
 }
 
 type stmtRuleSpec struct {
@@ -751,8 +754,8 @@ func TestStatementZeroAllocSingleOutcomeFastPath(t *testing.T) {
 //
 // VALIDATES: RFC 4271 §5.1.4 import MED deletion (and no-op when MED absent)
 // and RFC 7999 §4 BLACKHOLE next-hop rewrite only when explicitly agreed.
-// PREVENTS: Regression of RFC 4271 MED removal or RFC 7999 RTBH matching as
-// operations fold from bgp-filter-modify into policy statement.
+// PREVENTS: Regression of RFC 4271 MED removal or RFC 7999 RTBH matching in
+// in-process policy statements.
 func TestStatementRFC4271AndRFC7999Behavior(t *testing.T) {
 	family.RegisterTestFamilies()
 
@@ -874,4 +877,310 @@ func TestStatementRFC4271AndRFC7999Behavior(t *testing.T) {
 		}
 		view.Clear()
 	})
+}
+
+// TestParseBoundedUint32RefusesOverflow covers the coercion every numeric leaf
+// of a BGP policy statement rule passes through.
+//
+// VALIDATES: Each numeric form the config tree can carry (int, int64, uint64,
+// float64, string) is refused above the uint32 range rather than truncated,
+// while int(4294967295) is accepted.
+// PREVENTS: A 64-bit integer branch checking only the lower bound and wrapping
+// 4294967296 to 0.
+func TestParseBoundedUint32RefusesOverflow(t *testing.T) {
+	const (
+		aboveRange = 4294967296
+		maxUint32  = ^uint32(0)
+	)
+
+	refused := []struct {
+		name  string
+		value any
+	}{
+		{"int", aboveRange},
+		{"int64", int64(aboveRange)},
+		{"uint64", uint64(aboveRange)},
+		{"float64", float64(aboveRange)},
+		{"string", "4294967296"},
+	}
+	for _, tc := range refused {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := parseBoundedUint32(tc.value, 0, maxUint32)
+			if err == nil {
+				t.Fatalf("parseBoundedUint32(%T(%v)) = %d, nil; want error (must not truncate)", tc.value, tc.value, got)
+			}
+			if got != 0 {
+				t.Fatalf("parseBoundedUint32(%T(%v)) returned non-zero %d on error", tc.value, tc.value, got)
+			}
+		})
+	}
+
+	top, err := parseBoundedUint32(int(4294967295), 0, maxUint32)
+	if err != nil {
+		t.Fatalf("parseBoundedUint32(int(4294967295)) unexpected error: %v", err)
+	}
+	if top != maxUint32 {
+		t.Fatalf("parseBoundedUint32(int(4294967295)) = %d, want %d", top, maxUint32)
+	}
+}
+
+// TestStatementDecrementExecution proves that statement `decrement` operations
+// on med, local-preference, and aigp compile to NumericActionDecrement and
+// emit the decremented wire values through Chain.Run and Chain.Apply.
+//
+// VALIDATES: `decrement { med 30; local-preference 40; aigp 25; }` subtracts
+// from the route's wire values and clamps at zero rather than underflowing.
+// PREVENTS: Untested or broken NumericActionDecrement wiring in statement_ops.go.
+func TestStatementDecrementExecution(t *testing.T) {
+	family.RegisterTestFamilies()
+
+	stmt := policy.Instance{
+		Name: "DEC",
+		Type: policy.StatementFilterType,
+		Config: makeStatementConfig("deny", stmtRuleSpec{
+			name: "dec-all",
+			cfg: map[string]any{
+				"decrement": map[string]any{
+					stmtAttrMED:       "30",
+					stmtAttrLocalPref: "40",
+					stmtAttrAIGP:      "25",
+				},
+				"action": "accept",
+			},
+		}),
+	}
+	chain := compileStatementChain(t, stmtTestImportAttach, policy.FinalReject, Bases{},
+		[]policy.Instance{stmt}, Member{Name: "DEC"})
+
+	t.Run("normal_decrement", func(t *testing.T) {
+		wire := buildTestUpdateWithPrefixes(t, [][]byte{
+			uint32Attr(0x40, attribute.AttrLocalPref, 200),
+			uint32Attr(0x80, attribute.AttrMED, 80),
+			stmtAIGPAttr(100),
+		}, netip.MustParsePrefix("203.0.113.0/24"))
+
+		var view policyview.View
+		view.Reset(wire, policyview.Session{})
+		defer view.Clear()
+		var sets RunSets
+		outcome := chain.Run(&view, &sets)
+		if outcome.Action != OutcomeAccept {
+			t.Fatalf("outcome = %+v, want accept", outcome)
+		}
+		var acc filterapi.ModAccumulator
+		if err := chain.Apply(&view, &sets, &acc); err != nil {
+			t.Fatalf("Apply: %v", err)
+		}
+
+		var gotLP, gotMED uint32
+		var gotAIGP uint64
+		var foundLP, foundMED, foundAIGP bool
+		for _, op := range acc.Ops() {
+			if op.Action != filterapi.AttrModSet {
+				continue
+			}
+			switch op.Code {
+			case uint8(attribute.AttrLocalPref):
+				gotLP, foundLP = binary.BigEndian.Uint32(op.Buf), true
+			case uint8(attribute.AttrMED):
+				gotMED, foundMED = binary.BigEndian.Uint32(op.Buf), true
+			case uint8(attribute.AttrAIGP):
+				gotAIGP, foundAIGP = binary.BigEndian.Uint64(op.Buf[3:11]), true
+			}
+		}
+		if !foundLP || gotLP != 160 {
+			t.Errorf("LOCAL_PREF = %d (found=%v), want 160", gotLP, foundLP)
+		}
+		if !foundMED || gotMED != 50 {
+			t.Errorf("MED = %d (found=%v), want 50", gotMED, foundMED)
+		}
+		if !foundAIGP || gotAIGP != 75 {
+			t.Errorf("AIGP = %d (found=%v), want 75", gotAIGP, foundAIGP)
+		}
+	})
+
+	t.Run("clamp_at_zero", func(t *testing.T) {
+		wire := buildTestUpdateWithPrefixes(t, [][]byte{
+			uint32Attr(0x40, attribute.AttrLocalPref, 10),
+			uint32Attr(0x80, attribute.AttrMED, 20),
+			stmtAIGPAttr(10),
+		}, netip.MustParsePrefix("203.0.113.0/24"))
+
+		var view policyview.View
+		view.Reset(wire, policyview.Session{})
+		defer view.Clear()
+		var sets RunSets
+		if outcome := chain.Run(&view, &sets); outcome.Action != OutcomeAccept {
+			t.Fatalf("outcome = %+v, want accept", outcome)
+		}
+		var acc filterapi.ModAccumulator
+		if err := chain.Apply(&view, &sets, &acc); err != nil {
+			t.Fatalf("Apply: %v", err)
+		}
+
+		var gotLP, gotMED uint32
+		var gotAIGP uint64
+		var foundLP, foundMED, foundAIGP bool
+		for _, op := range acc.Ops() {
+			if op.Action != filterapi.AttrModSet {
+				continue
+			}
+			switch op.Code {
+			case uint8(attribute.AttrLocalPref):
+				gotLP, foundLP = binary.BigEndian.Uint32(op.Buf), true
+			case uint8(attribute.AttrMED):
+				gotMED, foundMED = binary.BigEndian.Uint32(op.Buf), true
+			case uint8(attribute.AttrAIGP):
+				gotAIGP, foundAIGP = binary.BigEndian.Uint64(op.Buf[3:11]), true
+			}
+		}
+		if !foundLP || gotLP != 0 {
+			t.Errorf("LOCAL_PREF = %d (found=%v), want 0", gotLP, foundLP)
+		}
+		if !foundMED || gotMED != 0 {
+			t.Errorf("MED = %d (found=%v), want 0", gotMED, foundMED)
+		}
+		if !foundAIGP || gotAIGP != 0 {
+			t.Errorf("AIGP = %d (found=%v), want 0", gotAIGP, foundAIGP)
+		}
+	})
+}
+
+// TestStatementRefusesInvalidSetCommunities verifies that malformed community,
+// large-community, and extended-community values under set are refused at
+// compile time for both -add and -remove leaves.
+//
+// VALIDATES: Compile refuses invalid standard, large, and extended community
+// strings on all six community set leaves before a chain can be installed.
+// PREVENTS: Unparseable community operations surviving config load.
+func TestStatementRefusesInvalidSetCommunities(t *testing.T) {
+	cases := []struct {
+		leaf string
+		bad  string
+	}{
+		{stmtLeafCommAdd, "not-a-community"},
+		{stmtLeafCommRemove, "not-a-community"},
+		{stmtLeafLargeCommAdd, "1:2:4294967296"},
+		{stmtLeafLargeCommRemove, "1:2:4294967296"},
+		{stmtLeafExtCommAdd, "target:65000:4294967296"},
+		{stmtLeafExtCommRemove, "target:65000:4294967296"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.leaf, func(t *testing.T) {
+			reg, err := policy.NewRegistry(policy.Instance{
+				Name: "BAD-COMM",
+				Type: policy.StatementFilterType,
+				Config: makeStatementConfig("", stmtRuleSpec{
+					name: "r1",
+					cfg: map[string]any{
+						"set":    map[string]any{tc.leaf: []any{tc.bad}},
+						"action": "continue",
+					},
+				}),
+			})
+			if err != nil {
+				t.Fatalf("NewRegistry: %v", err)
+			}
+			if _, err := Compile(stmtTestImportAttach, reg, []Member{{Name: "BAD-COMM"}}, policy.FinalAccept, Bases{}); err == nil {
+				t.Fatalf("set %s %q was accepted, want compile refusal", tc.leaf, tc.bad)
+			}
+		})
+	}
+}
+
+// TestStatementBGPKeyFieldCoverage proves that every BGP key accepted by the
+// statement parser (`set`, `del`, `increment`, `decrement`, and inline `when`
+// communities) maps onto a registered statementFieldRegistry entry enforced by
+// policy.InstanceReads, policy.InstanceSets, and policy.CheckChain, and that
+// Loc-RIB set keys are refused by the BGP statement parser.
+//
+// VALIDATES: Every BGP statement leaf registers its exact policy.Field so
+// CheckChain refuses mis-attachment onto attachments lacking that field and
+// accepts attachment onto BGP chains.
+// PREVENTS: A newly added BGP statement operation or inline condition slipping
+// past policy.CheckChain unguarded.
+func TestStatementBGPKeyFieldCoverage(t *testing.T) {
+	cases := []struct {
+		name      string
+		ruleCfg   map[string]any
+		wantReads []policy.Field
+		wantSets  []policy.Field
+	}{
+		{"set_local_preference", map[string]any{"set": map[string]any{stmtAttrLocalPref: "200"}, "action": "continue"}, nil, []policy.Field{policy.FieldLocalPreference}},
+		{"set_med", map[string]any{"set": map[string]any{stmtAttrMED: "50"}, "action": "continue"}, nil, []policy.Field{policy.FieldMED}},
+		{"set_origin", map[string]any{"set": map[string]any{stmtAttrOrigin: "igp"}, "action": "continue"}, nil, []policy.Field{policy.FieldOrigin}},
+		{"set_next_hop", map[string]any{"set": map[string]any{stmtAttrNextHop: "192.0.2.1"}, "action": "continue"}, nil, []policy.Field{policy.FieldNextHop}},
+		{"set_as_path_prepend", map[string]any{"set": map[string]any{stmtAttrASPathPrepend: "2"}, "action": "continue"}, nil, []policy.Field{policy.FieldASPath}},
+		{"set_community_add", map[string]any{"set": map[string]any{stmtLeafCommAdd: []any{"65001:1"}}, "action": "continue"}, nil, []policy.Field{policy.FieldCommunity}},
+		{"set_community_remove", map[string]any{"set": map[string]any{stmtLeafCommRemove: []any{"65001:1"}}, "action": "continue"}, nil, []policy.Field{policy.FieldCommunity}},
+		{"set_large_community_add", map[string]any{"set": map[string]any{stmtLeafLargeCommAdd: []any{"65001:1:2"}}, "action": "continue"}, nil, []policy.Field{policy.FieldLargeCommunity}},
+		{"set_large_community_remove", map[string]any{"set": map[string]any{stmtLeafLargeCommRemove: []any{"65001:1:2"}}, "action": "continue"}, nil, []policy.Field{policy.FieldLargeCommunity}},
+		{"set_extended_community_add", map[string]any{"set": map[string]any{stmtLeafExtCommAdd: []any{"target:65001:1"}}, "action": "continue"}, nil, []policy.Field{policy.FieldExtendedCommunity}},
+		{"set_extended_community_remove", map[string]any{"set": map[string]any{stmtLeafExtCommRemove: []any{"target:65001:1"}}, "action": "continue"}, nil, []policy.Field{policy.FieldExtendedCommunity}},
+		{"del_med", map[string]any{"del": map[string]any{stmtAttrMED: true}, "action": "continue"}, nil, []policy.Field{policy.FieldMED}},
+		{"increment_local_preference", map[string]any{"increment": map[string]any{stmtAttrLocalPref: "10"}, "action": "continue"}, nil, []policy.Field{policy.FieldLocalPreference}},
+		{"increment_med", map[string]any{"increment": map[string]any{stmtAttrMED: "10"}, "action": "continue"}, nil, []policy.Field{policy.FieldMED}},
+		{"increment_aigp", map[string]any{"increment": map[string]any{stmtAttrAIGP: "10"}, "action": "continue"}, nil, []policy.Field{policy.FieldAIGP}},
+		{"decrement_local_preference", map[string]any{"decrement": map[string]any{stmtAttrLocalPref: "10"}, "action": "continue"}, nil, []policy.Field{policy.FieldLocalPreference}},
+		{"decrement_med", map[string]any{"decrement": map[string]any{stmtAttrMED: "10"}, "action": "continue"}, nil, []policy.Field{policy.FieldMED}},
+		{"decrement_aigp", map[string]any{"decrement": map[string]any{stmtAttrAIGP: "10"}, "action": "continue"}, nil, []policy.Field{policy.FieldAIGP}},
+		{"when_community", map[string]any{"when": map[string]any{stmtAttrCommunity: []any{"65001:1"}}, "action": "continue"}, []policy.Field{policy.FieldCommunity}, nil},
+		{"when_large_community", map[string]any{"when": map[string]any{stmtAttrLargeCommunity: []any{"65001:1:2"}}, "action": "continue"}, []policy.Field{policy.FieldLargeCommunity}, nil},
+		{"when_extended_community", map[string]any{"when": map[string]any{stmtAttrExtCommunity: []any{"target:65001:1"}}, "action": "continue"}, []policy.Field{policy.FieldExtendedCommunity}, nil},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			inst := policy.Instance{
+				Name:   "S",
+				Type:   policy.StatementFilterType,
+				Config: makeStatementConfig("", stmtRuleSpec{name: "r1", cfg: tc.ruleCfg}),
+			}
+			if _, err := compileBGPStatement(stmtTestImportAttach, inst.Name, inst.Config, nil); err != nil {
+				t.Fatalf("compileBGPStatement refused %s: %v", tc.name, err)
+			}
+
+			reads, err := policy.InstanceReads(inst)
+			if err != nil {
+				t.Fatalf("InstanceReads: %v", err)
+			}
+			sets, err := policy.InstanceSets(inst)
+			if err != nil {
+				t.Fatalf("InstanceSets: %v", err)
+			}
+			if !slices.Equal(reads, tc.wantReads) {
+				t.Errorf("reads = %v, want %v", reads, tc.wantReads)
+			}
+			if !slices.Equal(sets, tc.wantSets) {
+				t.Errorf("sets = %v, want %v", sets, tc.wantSets)
+			}
+
+			reg, err := policy.NewRegistry(inst)
+			if err != nil {
+				t.Fatalf("NewRegistry: %v", err)
+			}
+			if err := policy.CheckChain(stmtTestBareAttach, reg, []string{inst.Name}); err == nil {
+				t.Errorf("CheckChain(%q) accepted %s, want refusal", stmtTestBareAttach, tc.name)
+			}
+			if err := policy.CheckChain(stmtTestImportAttach, reg, []string{inst.Name}); err != nil {
+				t.Errorf("CheckChain(%q) refused %s: %v", stmtTestImportAttach, tc.name, err)
+			}
+		})
+	}
+
+	for _, ribKey := range []string{"distance", "tag", "metric", "metric-type"} {
+		t.Run("refuses_locrib_set_"+ribKey, func(t *testing.T) {
+			cfg := makeStatementConfig("", stmtRuleSpec{
+				name: "r1",
+				cfg: map[string]any{
+					"set":    map[string]any{ribKey: "10"},
+					"action": "continue",
+				},
+			})
+			if _, err := compileBGPStatement(stmtTestImportAttach, "BAD-RIB", cfg, nil); err == nil {
+				t.Fatalf("compileBGPStatement accepted Loc-RIB key %q on BGP", ribKey)
+			}
+		})
+	}
 }

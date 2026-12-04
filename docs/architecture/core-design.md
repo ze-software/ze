@@ -1574,7 +1574,7 @@ code position:
    still receives the final decision. An accepted raw override or set
    rebuilds the cached `WireUpdate` through the same progressive
    build used on egress.
-   With `final reject`, a policy denial of a mixed UPDATE withdraws its
+   With `final deny`, a policy denial of a mixed UPDATE withdraws its
    announced routes together with its explicit withdrawals; an execution
    failure is a denial too, and a teardown closes the session.
    A pure withdrawal stays on the unchanged-payload path: it is delivered without
@@ -1738,7 +1738,7 @@ nothing gains no attribute".
 
 After the engine's own step, a configurable policy filter chain runs every
 plugin filter, compiled in or forked. Filters are referenced by `<plugin>:<filter>` in
-`filter { import { filters [ name ]; final accept; } export { final reject; } }`
+`filter { import { filters [ name ]; final accept; } export { final deny; } }`
 config at bgp/group/peer levels. Every present direction requires a final.
 
 ```

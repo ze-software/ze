@@ -13,7 +13,7 @@ import (
 )
 
 // testAttachmentAttributes lets a filter read and set every attribute field a
-// modify filter changes.
+// policy statement can change.
 const testAttachmentAttributes = "policychain-test attributes"
 
 var attributeFields = []string{"origin", "next-hop", "aigp", "large-community", "extended-community", "med"}
@@ -108,8 +108,8 @@ func TestExternalAttributeSetsWriteTheirOps(t *testing.T) {
 }
 
 // TestExternalAIGPIncrementOfAbsentMetricLeavesTheRoute proves an AIGP
-// increment of a route that carries no AIGP writes nothing, as
-// filter_modify's arithmetic did: AIGP has no configured base.
+// increment of a route that carries no AIGP writes nothing, matching statement
+// arithmetic: AIGP has no configured base.
 func TestExternalAIGPIncrementOfAbsentMetricLeavesTheRoute(t *testing.T) {
 	caller := &fakeCaller{filters: map[string]fakeFilter{"ext:aigp": {
 		decl:   ExternalDeclaration{Reads: []string{"aigp"}, Sets: []string{"aigp"}, OnError: rpc.OnErrorReject},

@@ -57,7 +57,16 @@ func TestMatchConditionRegisteredOutside(t *testing.T) {
 		t.Error("IsSourceConditionKey answered true for a key nobody registered")
 	}
 
-	reg, err := policy.NewRegistry(policy.Instance{Name: "EVEN", Type: policy.MatchFilterType, Config: instance})
+	stmtCfg := map[string]any{
+		"default": "deny",
+		"rule": map[string]any{
+			"r1": map[string]any{
+				"when":   instance,
+				"action": "accept",
+			},
+		},
+	}
+	reg, err := policy.NewRegistry(policy.Instance{Name: "EVEN", Type: policy.StatementFilterType, Config: stmtCfg})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +78,7 @@ func TestMatchConditionRegisteredOutside(t *testing.T) {
 		t.Errorf("chain at an attachment without tag: err = %v, want a refusal naming tag", err)
 	}
 
-	policyCfg := map[string]any{policy.MatchFilterType: map[string]any{"EVEN": instance}}
+	policyCfg := map[string]any{policy.StatementFilterType: map[string]any{"EVEN": stmtCfg}}
 	chain, err := policy.CompileRouteChain(testCondTagAttach, []string{"EVEN"}, policy.FinalAccept, policyCfg)
 	if err != nil {
 		t.Fatalf("compile chain: %v", err)
@@ -82,8 +91,8 @@ func TestMatchConditionRegisteredOutside(t *testing.T) {
 	if v := chain.Evaluate(odd); v.Action != ribpolicy.ActionReject {
 		t.Errorf("odd tag: %v, want reject", v.Action)
 	}
-	_, err = policy.CompileRouteMatch(map[string]any{testEvenTagKey: "off"}, false, nil)
-	if err == nil || !strings.Contains(err.Error(), "match "+testEvenTagKey) {
+	_, err = policy.CompileRouteWhen(map[string]any{testEvenTagKey: "off"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "when "+testEvenTagKey) {
 		t.Errorf("bad value: err = %v, want a refusal naming the condition", err)
 	}
 }
@@ -126,34 +135,34 @@ type testView struct{ tag uint32 }
 // naming it, naming the condition (D-7: the framework learns no view type).
 func TestMatchConditionPerView(t *testing.T) {
 	views := policy.NewConditions[testView]("a test view")
-	if _, err := policy.CompileMatch(views, map[string]any{testEvenTagKey: "on"}, false, nil); err == nil ||
-		!strings.Contains(err.Error(), "match "+testEvenTagKey) || !strings.Contains(err.Error(), "a test view") {
+	if _, err := policy.CompileWhen(views, map[string]any{testEvenTagKey: "on"}, nil); err == nil ||
+		!strings.Contains(err.Error(), "when "+testEvenTagKey) || !strings.Contains(err.Error(), "a test view") {
 		t.Errorf("view with no check: err = %v, want a refusal naming the condition and the view", err)
 	}
 	views.MustAdd(testEvenTag, func(any, policy.InstanceResolver) (policy.ConditionCheck[testView], error) {
 		return func(v *testView) (bool, error) { return v.tag%2 == 0, nil }, nil
 	})
-	m, err := policy.CompileMatch(views, map[string]any{testEvenTagKey: "on", "action": "reject"}, false, nil)
+	m, err := policy.CompileWhen(views, map[string]any{testEvenTagKey: "on"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rejects, err := m.Rejects(&testView{tag: 2}); err != nil || !rejects {
-		t.Errorf("even tag with action reject: rejects %v, err %v", rejects, err)
+	if matches, err := m.Matches(&testView{tag: 2}); err != nil || !matches {
+		t.Errorf("even tag: matches %v, err %v", matches, err)
 	}
-	if rejects, err := m.Rejects(&testView{tag: 3}); err != nil || rejects {
-		t.Errorf("odd tag with action reject: rejects %v, err %v", rejects, err)
+	if matches, err := m.Matches(&testView{tag: 3}); err != nil || matches {
+		t.Errorf("odd tag: matches %v, err %v", matches, err)
 	}
 }
 
 // TestMatchEvaluationAllocatesNothing: judging a route against a compiled
 // match of several conditions allocates nothing (AC-38).
 func TestMatchEvaluationAllocatesNothing(t *testing.T) {
-	m, err := policy.CompileRouteMatch(map[string]any{
+	m, err := policy.CompileRouteWhen(map[string]any{
 		testEvenTagKey: "on",
 		"family":       []any{"ipv4/unicast"},
 		"tag":          []any{"4", "6"},
 		"metric":       map[string]any{"minimum": "1"},
-	}, false, nil)
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,7 @@
 #
 # Flow:
 # 1. The source peer announces 10.0.0.0/24 carrying MULTI_EXIT_DISC 100.
-# 2. The import chain calls bgp-filter-modify:INC-MED, which answers the set
+# 2. The import chain calls bgp-filter-INC-MED, which answers the set
 #    "med increment 50".
 # 3. The engine resolves it against the route's MULTI_EXIT_DISC of 100 (policychain
 #    Sets), and the receiver reads the source frame with attribute 4 carrying 150.
@@ -26,7 +26,7 @@
 # The source peer is EXTERNAL (65000 -> 65001) because Section 5.1.4's metric arrives over
 # eBGP. No LOCAL_PREF in the source frame: Section 5.1.5 keeps it off an external session.
 
-option=env:var=ze.log.bgp.filter.modify:value=info
+option=env:var=ze.log.bgp.filter:value=info
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=2
@@ -75,10 +75,14 @@ bus {
 }
 policy {
 	# The operator's whole configuration: 50 more metric on what arrives.
-	modify INC-MED {
-		increment {
+	statement INC-MED {
+		rule apply {
+			increment {
 			med 50
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 
@@ -118,7 +122,7 @@ bgp {
 		# IMPORT: the operator wants the metric raised on what the route becomes, so the
 		# change is made once on arrival rather than on each re-announcement.
 		filter {
-			import { filters [ modify:INC-MED ]; final accept; }
+			import { filters [ INC-MED ]; final accept; }
 		}
 	}
 	peer rs-client-receiver {
@@ -155,7 +159,7 @@ bgp {
 EOF_CONF
 
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
-cmd=foreground:seq=2:exec=ze --plugin ze.bgp-filter-modify -:stdin=ze-bgp:timeout=20s
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=20s
 expect=exit:code=0
 expect=stderr:pattern=filter=INC-MED
 expect=stderr:pattern=delta="med \+50"

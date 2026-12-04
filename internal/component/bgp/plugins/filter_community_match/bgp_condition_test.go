@@ -63,16 +63,26 @@ func optionalTransitive(code byte, value []byte) []byte {
 
 func communityChain(t *testing.T) *policychain.Chain {
 	t.Helper()
-	return communityChainWithKey(t, filterTypeName)
-}
-
-func communityChainWithKey(t *testing.T, condKey string) *policychain.Chain {
-	t.Helper()
+	denyStmt := map[string]any{
+		"rule": map[string]any{
+			"r1": map[string]any{
+				"when":   map[string]any{filterTypeName: "denied"},
+				"action": "deny",
+			},
+		},
+	}
+	allowStmt := map[string]any{
+		"default": "deny",
+		"rule": map[string]any{
+			"r1": map[string]any{
+				"when":   map[string]any{filterTypeName: "allowed"},
+				"action": "accept",
+			},
+		},
+	}
 	reg, err := policy.NewRegistry(
-		policy.Instance{Name: "deny-bad", Type: policy.MatchFilterType,
-			Config: map[string]any{condKey: "denied", "action": "reject"}},
-		policy.Instance{Name: "allow-good", Type: policy.MatchFilterType,
-			Config: map[string]any{condKey: "allowed"}},
+		policy.Instance{Name: "deny-bad", Type: policy.StatementFilterType, Config: denyStmt},
+		policy.Instance{Name: "allow-good", Type: policy.StatementFilterType, Config: allowStmt},
 	)
 	if err != nil {
 		t.Fatalf("registry: %v", err)
@@ -90,9 +100,17 @@ func communityChainWithKey(t *testing.T, condKey string) *policychain.Chain {
 
 func singleAllowedChain(t *testing.T) *policychain.Chain {
 	t.Helper()
+	stmtCfg := map[string]any{
+		"default": "deny",
+		"rule": map[string]any{
+			"r1": map[string]any{
+				"when":   map[string]any{filterTypeName: "cl"},
+				"action": "accept",
+			},
+		},
+	}
 	reg, err := policy.NewRegistry(
-		policy.Instance{Name: "m", Type: policy.MatchFilterType,
-			Config: map[string]any{filterTypeName: "cl"}},
+		policy.Instance{Name: "m", Type: policy.StatementFilterType, Config: stmtCfg},
 	)
 	if err != nil {
 		t.Fatalf("registry: %v", err)
@@ -106,7 +124,6 @@ func singleAllowedChain(t *testing.T) *policychain.Chain {
 }
 
 // TestBGPMatchCommunityParity proves pure-data community-match conditions
-// (under both the statement "community-match" key and legacy "community" key)
 // evaluate standard, well-known, large, and extended communities accurately.
 //
 // VALIDATES: Standard, well-known, large, and extended community membership
@@ -142,50 +159,46 @@ func TestBGPMatchCommunityParity(t *testing.T) {
 		{"large beside unlisted standard", attribute.Communities{65000<<16 | 999},
 			attribute.LargeCommunities{{GlobalAdmin: 65000, LocalData1: 1, LocalData2: 2}}, nil, sdk.FilterAccept},
 	}
-	for _, condKey := range []string{filterTypeName, policy.FieldCommunity.String()} {
-		t.Run("key="+condKey, func(t *testing.T) {
-			chain := communityChainWithKey(t, condKey)
-			for _, tc := range cases {
-				t.Run(tc.name, func(t *testing.T) {
-					var attrs []byte
-					if len(tc.standard) > 0 {
-						var value []byte
-						for _, c := range tc.standard {
-							value = binary.BigEndian.AppendUint32(value, uint32(c))
-						}
-						attrs = append(attrs, optionalTransitive(8, value)...)
-					}
-					if len(tc.extended) > 0 {
-						var value []byte
-						for _, e := range tc.extended {
-							value = append(value, e[:]...)
-						}
-						attrs = append(attrs, optionalTransitive(16, value)...)
-					}
-					if len(tc.large) > 0 {
-						var value []byte
-						for _, l := range tc.large {
-							value = binary.BigEndian.AppendUint32(value, l.GlobalAdmin)
-							value = binary.BigEndian.AppendUint32(value, l.LocalData1)
-							value = binary.BigEndian.AppendUint32(value, l.LocalData2)
-						}
-						attrs = append(attrs, optionalTransitive(32, value)...)
-					}
-					var view policyview.View
-					view.Reset(conditionUpdate(t, attrs), policyview.Session{})
-					defer view.Clear()
-					outcome := chain.Run(&view, new(policychain.RunSets))
-					if outcome.Failed {
-						t.Fatalf("chain failed the route: %+v", outcome)
-					}
-					want := policychain.OutcomeAccept
-					if tc.action == sdk.FilterReject {
-						want = policychain.OutcomeReject
-					}
-					if outcome.Action != want {
-						t.Fatalf("BGP chain answered %+v, want %v", outcome, tc.action)
-					}
-				})
+	chain := communityChain(t)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var attrs []byte
+			if len(tc.standard) > 0 {
+				var value []byte
+				for _, c := range tc.standard {
+					value = binary.BigEndian.AppendUint32(value, uint32(c))
+				}
+				attrs = append(attrs, optionalTransitive(8, value)...)
+			}
+			if len(tc.extended) > 0 {
+				var value []byte
+				for _, e := range tc.extended {
+					value = append(value, e[:]...)
+				}
+				attrs = append(attrs, optionalTransitive(16, value)...)
+			}
+			if len(tc.large) > 0 {
+				var value []byte
+				for _, l := range tc.large {
+					value = binary.BigEndian.AppendUint32(value, l.GlobalAdmin)
+					value = binary.BigEndian.AppendUint32(value, l.LocalData1)
+					value = binary.BigEndian.AppendUint32(value, l.LocalData2)
+				}
+				attrs = append(attrs, optionalTransitive(32, value)...)
+			}
+			var view policyview.View
+			view.Reset(conditionUpdate(t, attrs), policyview.Session{})
+			defer view.Clear()
+			outcome := chain.Run(&view, new(policychain.RunSets))
+			if outcome.Failed {
+				t.Fatalf("chain failed the route: %+v", outcome)
+			}
+			want := policychain.OutcomeAccept
+			if tc.action == sdk.FilterReject {
+				want = policychain.OutcomeReject
+			}
+			if outcome.Action != want {
+				t.Fatalf("BGP chain answered %+v, want %v", outcome, tc.action)
 			}
 		})
 	}

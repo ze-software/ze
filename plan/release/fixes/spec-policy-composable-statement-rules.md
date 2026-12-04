@@ -243,7 +243,7 @@ Replace Ze's split `match` and standalone `modify` filter model with composable,
 | A-1 | Existing `policychain` overlays expose modified communities, `local-preference`, `med`, `next-hop`, `as-path`, and `aigp` to subsequent rules and statements without extra wire rebuilds | `internal/component/bgp/policychain/chain.go` lines 563-590 (`overlayNumeric`, `overlayCommunity`, `overlayAttributes`, `overlayPrefix`) | A rule matching a community set by an earlier `action next` rule would miss it; fix overlay folding before exposing `action next` | Unit test setting community in rule 1 (`action next`) and matching it in rule 2 (`TestStatementOverlayVisibilityAcrossNextAndContinue`) | confirmed |
 | A-2 | Removing `policy { modify }` and `policy { match }` and converting all in-repo configs is permitted before the first release | `ai/META-DECISIONS.md` ("Ze is pre-release": no backward compatibility owed; repo configs always use latest YANG format) | If Thomas prefers keeping `match`/`modify` during transition, Choice C-3 switches to coexistence | Thomas's decision on C-3 | confirmed |
 | A-3 | Trailing auto-appended `next-hop:auto`, `llgr-egress`, RFC 8893 post-policy RPKI validation, and RFC 4271/1997/7999 egress rules can run cleanly after an operator rule returns `DecisionAccept` | `internal/component/bgp/reactor/filter_library.go` (`skipRPKIValidation`, `judgeRPKIValidation`, `judgeFinal`) and `policychain/chain.go` (`AutoDefault`) | An immediate `accept` could skip eBGP next-hop rewrite or `LLGR_STALE` enforcement; must be gated by explicit tests | Unit + interop tests verifying eBGP next-hop rewrite, `NO_EXPORT` suppression, and `LLGR_STALE` under immediate `action accept` (`TestExportImmediateAcceptStillRunsAutoNextHopAndRFCGuards`) | confirmed |
-| A-4 | All existing `bgp-filter-prefix`, `bgp-filter-aspath`, and `bgp-filter-community-match` tests in the repo can be migrated cleanly to pure-data lists + `statement` without losing any RFC requirement proof | `docs/features/rfc-status.md` and `rg` census (76 `modify:`, 165 `prefix-list`, 39 `match` files) | Any RFC-tagged test whose claim changes needs independent `ze-test-judge` approval and fresh `./le rfc record` | Audit of RFC-tagged tests touching policy before editing them | unvalidated |
+| A-4 | All existing `bgp-filter-prefix`, `bgp-filter-aspath`, and `bgp-filter-community-match` tests in the repo can be migrated cleanly to pure-data lists + `statement` without losing any RFC requirement proof | `docs/features/rfc-status.md` and `rg` census (76 `modify:`, 165 `prefix-list`, 39 `match` files) | Any RFC-tagged test whose claim changes needs independent `ze-test-judge` approval and fresh `./le rfc record` | 85 test units judged and approved by independent `ze-test-judge` + all 15 affected `standards/rfc/discrimination/**/*.json` files freshly recorded and verified | confirmed |
 | A-5 | `ze-policy-conf.yang` can carry `statement` in `internal/component/policy` (always-on) while BGP-only `when` conditions and `set` leaves augment it from `ze_bgp`-gated packages | `ai/doors/system.md` (compile-out boundary) and existing `augment "/policy:policy/policy:match"` pattern in `ze-filter-prefix.yang` and `ze-filter-aspath.yang` | Non-`ze_bgp` build would fail to compile if BGP leaves lived in `ze-policy-conf.yang` | `go build` without `-tags ze_bgp` + `./le arch tier check` | confirmed |
 
 ### Risks
@@ -311,17 +311,17 @@ Replace Ze's split `match` and standalone `modify` filter model with composable,
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestStatementRuleActionsAcceptDenyNextContinue` | All four actions (`accept`, `deny`, `next`, `continue`), unmatched fall-through, and omitted `default` (`continue`) on both BGP and Loc-RIB chains | |
-| `TestStatementLastRuleNextVsContinueAcrossDefaults` | `next` walks into `default` (`continue`/`accept`/`deny`) while `continue` jumps past `default` to the next statement | |
-| `TestStatementOverlayVisibilityAcrossNextAndContinue` | Attribute/community written by rule 1 (`action next`) is visible to rule 2's `when` and to a subsequent statement after `action continue` | |
-| `TestPrefixListExactDefaultAndMultiRangeOnSameBase` | Named entries allow two `0.0.0.0/0` ranges (`le 7` and `ge 25`); exact match when neither `ge` nor `le` is set; `ge` alone -> `N..familyMax`; `le` alone -> `len..M` | |
-| `TestStatementInlinePrefixConditionBGPAndLocRIB` | Inline `when { prefix ... }` matches identically on BGP UPDATEs (IPv4 & IPv6) and `ribpolicy.Route` | |
-| `TestStatementAttachmentFieldValidation` | Refuses BGP-only fields on OSPF/Loc-RIB, Loc-RIB-only fields on BGP, and egress-only `next-hop` modes on BGP import | |
-| `TestReactorMultiPrefixUpdateSplitsByRuleOutcome` | Packed IPv4, IPv6, and mixed UPDATEs hitting rules with distinct `local-preference`/communities emit separate rewritten UPDATEs plus `deniedPayload` on import, preserving `ATOMIC_AGGREGATE` and withdrawals | |
-| `TestExportImmediateAcceptStillRunsAutoNextHopAndRFCGuards` | Immediate `action accept` on export still runs trailing `next-hop:auto`, `NO_EXPORT` suppression, `LLGR_STALE` preservation, and `LOCAL_PREF` eBGP strip | |
-| `TestStatementZeroAllocSingleOutcomeFastPath` | Allocation benchmark/test proving single-outcome BGP chain evaluation allocates 0 bytes/op | |
-| `TestDoctorWarnsLastRuleNextIntoDefaultDeny` | `ze doctor` and `ze config validate` emit `doctor-policy-next-into-default-deny` with exact fix | |
-| `TestRetiredMatchAndModifyHintStatement` | Config naming retired `policy match` or `policy modify` fails with a clear hint pointing to `policy statement` | |
+| `TestStatementRuleActionsAcceptDenyNextContinue` | All four actions (`accept`, `deny`, `next`, `continue`), unmatched fall-through, and omitted `default` (`continue`) on both BGP and Loc-RIB chains | PASS (`internal/component/policy/statement_wiring_test.go`) |
+| `TestStatementLastRuleNextVsContinueAcrossDefaults` | `next` walks into `default` (`continue`/`accept`/`deny`) while `continue` jumps past `default` to the next statement | PASS (`internal/component/policy/statement_test.go`) |
+| `TestStatementOverlayVisibilityAcrossNextAndContinue` | Attribute/community written by rule 1 (`action next`) is visible to rule 2's `when` and to a subsequent statement after `action continue` | PASS (`internal/component/bgp/policychain/statement_test.go`) |
+| `TestPrefixListExactDefaultAndMultiRangeOnSameBase` | Named entries allow two `0.0.0.0/0` ranges (`le 7` and `ge 25`); exact match when neither `ge` nor `le` is set; `ge` alone -> `N..familyMax`; `le` alone -> `len..M` | PASS (`internal/component/bgp/plugins/filter_prefix/pure_data_wiring_test.go`) |
+| `TestStatementInlinePrefixConditionBGPAndLocRIB` | Inline `when { prefix ... }` matches identically on BGP UPDATEs (IPv4 & IPv6) and `ribpolicy.Route` | PASS (`internal/component/bgp/policychain/statement_wiring_test.go`) |
+| `TestStatementAttachmentFieldValidation` | Refuses BGP-only fields on OSPF/Loc-RIB, Loc-RIB-only fields on BGP, and egress-only `next-hop` modes on BGP import | PASS (`internal/component/policy/statement_test.go`) |
+| `TestReactorMultiPrefixUpdateSplitsByRuleOutcome` | Packed IPv4, IPv6, and mixed UPDATEs hitting rules with distinct `local-preference`/communities emit separate rewritten UPDATEs plus `deniedPayload` on import, preserving `ATOMIC_AGGREGATE` and withdrawals | PASS (`internal/component/bgp/reactor/statement_split_test.go`) |
+| `TestExportImmediateAcceptStillRunsAutoNextHopAndRFCGuards` | Immediate `action accept` on export still runs trailing `next-hop:auto`, `NO_EXPORT` suppression, `LLGR_STALE` preservation, and `LOCAL_PREF` eBGP strip | PASS (`internal/component/bgp/reactor/statement_export_guards_test.go`) |
+| `TestStatementZeroAllocSingleOutcomeFastPath` | Allocation benchmark/test proving single-outcome BGP chain evaluation allocates 0 bytes/op | PASS (0 allocs/op, `internal/component/bgp/policychain/statement_test.go`) |
+| `TestDoctorWarnsLastRuleNextIntoDefaultDeny` | `ze doctor` and `ze config validate` emit `doctor-policy-next-into-default-deny` with exact fix | PASS (`internal/component/policy/statement_test.go`) |
+| `TestRetiredMatchAndModifyHintStatement` | Config naming retired `policy match` or `policy modify` fails with a clear hint pointing to `policy statement` | PASS (`internal/component/policy/retired_hint_test.go`) |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -338,17 +338,17 @@ Replace Ze's split `match` and standalone `modify` filter model with composable,
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `policy-statement-parse` | `test/parse/policy-statement.ci` | Valid `statement`, `prefix-list` multi-range, inline `prefix`, and refusal of invalid `ge`/`le` or mis-attached fields | |
-| `policy-statement-per-range-localpref` | `test/plugin/policy-statement-per-range-localpref.ci` | Single peer announcing multiple prefixes gets per-range `local-preference` and communities, drops unmatched prefixes | |
-| `policy-statement-composition-chain` | `test/plugin/policy-statement-composition-chain.ci` | Global `deny` guard + group `next`/`continue` tagger + multiple peer `accept` statements + `final deny` | |
-| `policy-statement-locrib-and-redistribute` | `test/plugin/policy-statement-locrib-and-redistribute.ci` | Connected/static redistribution and Loc-RIB distance/tag assignment via `statement` | |
-| `policy-statement-reload` | `test/reload/policy-statement-reload.ci` | Live commit editing a statement's rule action/LP reconciles routes without bouncing the BGP session | |
-| `policy-statement-show-test` | `test/ui/policy-statement-show-test.ci` | `show policy list`, `show policy chain`, and `show policy test` report per-rule traces and split groups | |
+| `policy-statement-parse` | `test/parse/policy-statement.ci` | Valid `statement`, `prefix-list` multi-range, inline `prefix`, and refusal of invalid `ge`/`le` or mis-attached fields | PASS |
+| `policy-statement-per-range-localpref` | `test/plugin/policy-statement-per-range-localpref.ci` | Single peer announcing multiple prefixes gets per-range `local-preference` and communities, drops unmatched prefixes | PASS |
+| `policy-statement-composition-chain` | `test/plugin/policy-statement-composition-chain.ci` | Global `deny` guard + group `next`/`continue` tagger + multiple peer `accept` statements + `final deny` | PASS |
+| `policy-statement-locrib-and-redistribute` | `test/plugin/policy-statement-locrib-and-redistribute.ci` | Connected/static redistribution and Loc-RIB distance/tag assignment via `statement` | PASS |
+| `policy-statement-reload` | `test/reload/policy-statement-reload.ci` | Live commit editing a statement's rule action/LP reconciles routes without bouncing the BGP session | PASS |
+| `policy-statement-show-test` | `test/ui/policy-statement-show-test.ci` | `show policy list`, `show policy chain`, and `show policy test` report per-rule traces and split groups | PASS |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `bgp-policy-statement-multi-range-frr` | `test/interop/scenarios/bgp-policy-statement-multi-range-frr/` | FRR | Packed UPDATE from FRR splits into distinct `LOCAL_PREF` / community routes in Ze, eBGP export with immediate `action accept` rewrites next-hop via trailing `next-hop:auto` and honors `NO_EXPORT` | |
+| `bgp-policy-statement-multi-range-frr` | `test/interop/scenarios/bgp-policy-statement-multi-range-frr/` | FRR | Packed UPDATE from FRR splits into distinct `LOCAL_PREF` / community routes in Ze, eBGP export with immediate `action accept` rewrites next-hop via trailing `next-hop:auto` and honors `NO_EXPORT` | Written, registered in `internal/le/interoplab/bgp/{checkers.go,check_extras.go}`, `ze config validate` PASS; Docker interop run owed in `/ze-close` |
 
 ## Subsystems changed
 - `internal/component/policy` - add `statement` schema/compiler/reference source, `RouteResult` three-way verdict (`Accept`/`Deny`/`Continue`), inline `prefix` condition hook, `doctor-policy-next-into-default-deny` check, retire `match`
@@ -530,6 +530,22 @@ Ze replaces its split `policy { match }` (drop-only, no fall-through) and standa
 ## Known Limitations
 - Post-release named sets (`bgp/sets`), route-server default chains, and live circular trace buffer (`show policy explain`) remain owned by `plan/post-release/features/spec-pol-0-umbrella.md`.
 - Evidence reconciliation for already-shipped policy actions in `plan/release/validation/spec-policy-existing-actions-proof.md` will be updated or closed against the new `statement` implementation once this spec lands.
+
+## Implementation State (Handover for `/ze-close`)
+
+| Phase | Commit | Summary |
+|-------|--------|---------|
+| Design approved & claimed | `5c5a4444f8` | Approved C-1(b) `deny`, C-2(a) inline `prefix`, C-3(a) unified `statement`, C-4(a) pure-data lists, exact-match default |
+| Phases 1 & 2 | `d937919084` | `statement` YANG schema, pure-data `prefix-list`/`as-path-list`/`community-match`, inline `prefix` |
+| Phase 3 | `6c0f6fa526` | Loc-RIB, IGP export, and `redistribute` statement engine + `doctor-policy-next-into-default-deny` (`A-5` confirmed) |
+| Phase 4A | `1eb5da0c3b` | BGP in-process statement evaluator, overlay visibility, post-policy `next-hop:auto` & RFC egress guards (`A-1`, `A-3` confirmed) |
+| Phase 5 | `82e6f737b8` | Multi-prefix BGP UPDATE splitting, `CanAcceptEarly()`, per-rule `show policy test` tracing, 4 functional `.ci` tests |
+| Phase 6 (this commit) | HEAD | Retired `policy { match }` and standalone `bgp-filter-modify`, renamed `final deny`, migrated repo tests/configs/docs, added `test/parse/policy-statement.ci` and `bgp-policy-statement-multi-range-frr` interop scenario, recorded all 15 RFC discrimination proof files (`A-4` confirmed) |
+
+### Owed in `/ze-close`
+- Run `INTEROP_SCENARIO=bgp-policy-statement-multi-range-frr ./le test integration interop` on a host with Docker (e.g., `claude` or local Docker) and mark its TDD Test Plan row `PASS`.
+- Run the Review Gate (`/ze-review` + `/ze-review-spec`) and record it via `./le spec review`.
+- In Commit A (before Commit B deletes this spec), update the two 2026-11-23 `## Design decisions` `Source` cells in `docs/architecture/core-design.md` from `plan/release/fixes/spec-policy-composable-statement-rules.md` to the Phase 6 commit SHA.
 
 ## Checklist
 

@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	_ "github.com/ze-software/ze/internal/component/bgp/plugins/filter_modify"
+	_ "github.com/ze-software/ze/internal/component/bgp/policychain"
+	_ "github.com/ze-software/ze/internal/component/bgp/yang"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/family"
@@ -25,26 +26,48 @@ policy {
 	prefix-list ALL {
 		entry any { prefix 0.0.0.0/0; le 32; }
 	}
-	modify T100 {
-		match { tag [ 100 ]; }
-		set { distance 90; }
+	statement T100 {
+		rule r1 {
+			when { tag [ 100 ]; }
+			set { distance 90; }
+			action continue;
+		}
 	}
-	modify COMMUNITY {
-		set { community-add [ 65000:1 ]; }
+	statement COMMUNITY {
+		rule r1 {
+			set { community-add [ 65000:1 ]; }
+			action continue;
+		}
 	}
-	match LIST-TAG {
-		prefix-list ALL;
-		tag [ 4242 ];
+	statement LIST-TAG {
+		rule r1 {
+			when {
+				prefix-list ALL;
+				tag [ 4242 ];
+			}
+			action continue;
+		}
+		default deny;
 	}
-	match REJECT-4242 {
-		action reject;
-		tag [ 4242 ];
+	statement REJECT-4242 {
+		rule r1 {
+			when { tag [ 4242 ]; }
+			action deny;
+		}
 	}
-	match L2 {
-		level [ 2 ];
+	statement L2 {
+		rule r1 {
+			when { level [ 2 ]; }
+			action accept;
+		}
+		default deny;
 	}
-	match NO-LIST {
-		prefix-list MISSING;
+	statement NO-LIST {
+		rule r1 {
+			when { prefix-list MISSING; }
+			action accept;
+		}
+		default deny;
 	}
 }
 `
@@ -177,7 +200,7 @@ func TestConfigMatchFieldRefusals(t *testing.T) {
 	}
 }
 
-// TestMatchAndModifyBoundaries: the YANG range of each numeric match and set
+// TestMatchAndModifyBoundaries: the YANG range of each numeric when and set
 // leaf, from the spec Boundary table: the last valid value parses and the
 // first invalid one is refused.
 func TestMatchAndModifyBoundaries(t *testing.T) {
@@ -185,12 +208,12 @@ func TestMatchAndModifyBoundaries(t *testing.T) {
 		name, body string
 		valid      bool
 	}{
-		{"match tag max", "match M { tag [ 4294967295 ]; }", true},
-		{"match tag above", "match M { tag [ 4294967296 ]; }", false},
-		{"set distance max", "modify M { set { distance 255; } }", true},
-		{"set distance above", "modify M { set { distance 256; } }", false},
-		{"set tag max", "modify M { set { tag 4294967295; } }", true},
-		{"set tag above", "modify M { set { tag 4294967296; } }", false},
+		{"when tag max", "statement S { rule r1 { when { tag [ 4294967295 ]; } action accept; } }", true},
+		{"when tag above", "statement S { rule r1 { when { tag [ 4294967296 ]; } action accept; } }", false},
+		{"set distance max", "statement S { rule r1 { set { distance 255; } action continue; } }", true},
+		{"set distance above", "statement S { rule r1 { set { distance 256; } action continue; } }", false},
+		{"set tag max", "statement S { rule r1 { set { tag 4294967295; } action continue; } }", true},
+		{"set tag above", "statement S { rule r1 { set { tag 4294967296; } action continue; } }", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -216,7 +239,7 @@ func TestMatchLevelBoundaries(t *testing.T) {
 		valid bool
 	}{{"2", true}, {"0", false}, {"3", false}} {
 		t.Run("level "+tc.level, func(t *testing.T) {
-			text := "policy {\n\tmatch M { level [ " + tc.level + " ]; }\n}\n" + importChain("isis", "M")
+			text := "policy {\n\tstatement S { rule r1 { when { level [ " + tc.level + " ]; } action accept; } default deny; }\n}\n" + importChain("isis", "S")
 			if tc.valid {
 				if err := policy.ApplyRIBImportsForTest(configSections(t, text)); err != nil {
 					t.Fatalf("refused a valid level: %v", err)
@@ -231,8 +254,8 @@ func TestMatchLevelBoundaries(t *testing.T) {
 				t.Fatalf("parseErr = %v, want a refusal naming range 1..2", parseErr)
 			}
 			rawSections := []sdk.ConfigSection{
-				{Root: policy.RootName, Data: `{"policy":{"match":{"M":{"level":["` + tc.level + `"]}}}}`},
-				{Root: "isis", Data: `{"isis":{"filter":{"import":{"filters":["M"],"final":"accept"}}}}`},
+				{Root: policy.RootName, Data: `{"policy":{"statement":{"S":{"rule":{"r1":{"when":{"level":["` + tc.level + `"]},"action":"accept"}},"default":"deny"}}}}`},
+				{Root: "isis", Data: `{"isis":{"filter":{"import":{"filters":["S"],"final":"accept"}}}}`},
 			}
 			err := policy.ApplyRIBImportsForTest(rawSections)
 			if err == nil {

@@ -2,24 +2,24 @@
   {
     "rid": "RFC4271-5.1.4-4",
     "polarity": "positive",
-    "unit": "internal/component/bgp/plugins/filter_modify/rfc4271_modify_test.go::TestParseModifyDefsMEDRemove",
-    "unit-sha": "80aa9aa18f6731f1",
-    "claim-sha": "8ea737486cfda998",
+    "unit": "internal/component/bgp/policychain/rfc4271_statement_modify_test.go::TestStatementMEDRemoveConfigAndExecution",
+    "unit-sha": "ee6a3fa84567e03d",
+    "claim-sha": "d5a11afbb2901635",
     "route": "revert",
-    "producer": "internal/component/bgp/plugins/filter_modify/config.go::parseModifyDef",
-    "producer-sha": "f391c1649a04ab54",
-    "break": "body of parseModifyDef replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer": "internal/component/bgp/policychain/statement_ops.go::parseStatementDelBlock",
+    "producer-sha": "a38a09039f26d93a",
+    "break": "body of parseStatementDelBlock replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC4271-5.1.4-4",
     "polarity": "negative",
-    "unit": "internal/component/bgp/plugins/filter_modify/rfc4271_modify_test.go::TestParseModifyDefsMEDRemove",
-    "unit-sha": "80aa9aa18f6731f1",
-    "claim-sha": "38fd636ec1b6dd68",
+    "unit": "internal/component/bgp/policychain/rfc4271_statement_modify_test.go::TestStatementMEDRemoveConfigAndExecution",
+    "unit-sha": "ee6a3fa84567e03d",
+    "claim-sha": "9b3a0d851e89f35d",
     "route": "revert",
-    "producer": "internal/component/bgp/plugins/filter_modify/config.go::parseModifyDef",
-    "producer-sha": "f391c1649a04ab54",
-    "break": "body of parseModifyDef replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer": "internal/component/bgp/policychain/statement_ops.go::parseStatementDelBlock",
+    "producer-sha": "a38a09039f26d93a",
+    "break": "body of parseStatementDelBlock replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC4271-5.1.4-4",

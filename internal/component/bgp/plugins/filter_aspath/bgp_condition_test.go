@@ -68,22 +68,48 @@ func bgpUpdate(t *testing.T, attrs []byte) *wireu.WireUpdate {
 	return wireu.NewWireUpdate(payload, id)
 }
 
-// matchChain compiles a one-member chain naming a match whose as-path
-// condition names list, or for "transit" a two-member chain rejecting
+// matchChain compiles a one-member chain naming a statement whose as-path
+// condition names list, or for "transit" a two-member chain denying
 // private-64512 before accepting from-65001.
 func matchChain(t *testing.T, list string) *policychain.Chain {
 	t.Helper()
 	var instances []policy.Instance
 	var members []policychain.Member
 	if list == "transit" {
+		denyStmt := map[string]any{
+			"rule": map[string]any{
+				"r1": map[string]any{
+					"when":   map[string]any{policy.FieldASPath.String(): "private-64512"},
+					"action": "deny",
+				},
+			},
+		}
+		allowStmt := map[string]any{
+			"default": "deny",
+			"rule": map[string]any{
+				"r1": map[string]any{
+					"when":   map[string]any{policy.FieldASPath.String(): "from-65001"},
+					"action": "accept",
+				},
+			},
+		}
 		instances = []policy.Instance{
-			{Name: "deny-priv", Type: policy.MatchFilterType, Config: map[string]any{policy.FieldASPath.String(): "private-64512", "action": "reject"}},
-			{Name: "allow-65001", Type: policy.MatchFilterType, Config: map[string]any{policy.FieldASPath.String(): "from-65001"}},
+			{Name: "deny-priv", Type: policy.StatementFilterType, Config: denyStmt},
+			{Name: "allow-65001", Type: policy.StatementFilterType, Config: allowStmt},
 		}
 		members = []policychain.Member{{Name: "deny-priv"}, {Name: "allow-65001"}}
 	} else {
+		stmtCfg := map[string]any{
+			"default": "deny",
+			"rule": map[string]any{
+				"r1": map[string]any{
+					"when":   map[string]any{policy.FieldASPath.String(): list},
+					"action": "accept",
+				},
+			},
+		}
 		instances = []policy.Instance{
-			{Name: "m", Type: policy.MatchFilterType, Config: map[string]any{policy.FieldASPath.String(): list}},
+			{Name: "m", Type: policy.StatementFilterType, Config: stmtCfg},
 		}
 		members = []policychain.Member{{Name: "m"}}
 	}

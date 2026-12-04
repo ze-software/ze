@@ -33,7 +33,7 @@
 #   reactor TestLibraryMEDRemovalLeavesNoZeroLengthAttribute: the rebuilt body carries no
 #     MULTI_EXIT_DISC, no zero-length attribute, and the untouched ORIGIN.
 
-option=env:var=ze.log.bgp.filter.modify:value=info
+option=env:var=ze.log.bgp.filter:value=info
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1
@@ -74,10 +74,14 @@ policy {
 	# RFC 4271 Section 5.1.4's configured del { med; } removal is on the
 	# import chain. The section requires the removal to precede Decision
 	# Process phases 1 and 2, and only the import chain runs there.
-	modify DROP-MED {
-		del {
+	statement DROP-MED {
+		rule apply {
+			del {
 			med
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 
@@ -110,7 +114,7 @@ bgp {
 		}
 		filter {
 			export { final accept; }
-			import { filters [ modify:DROP-MED ]; final accept; }
+			import { filters [ DROP-MED ]; final accept; }
 		}
 
 	}
@@ -118,7 +122,7 @@ bgp {
 EOF_CONF
 
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
-cmd=foreground:seq=2:exec=ze --plugin ze.bgp-filter-modify -:stdin=ze-bgp:timeout=25s
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=25s
 expect=exit:code=0
 expect=stderr:pattern=filter=DROP-MED
 reject=stderr:pattern=panic

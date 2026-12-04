@@ -24,8 +24,14 @@ bgp {
 }
 
 policy {
-	match redistribute-bgp-ebgp {
-		family [ ipv4/unicast ipv4/mpls-vpn ];
+	statement redistribute-bgp-ebgp {
+		rule match {
+			when {
+				family [ ipv4/unicast ipv4/mpls-vpn ];
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 redistribute {

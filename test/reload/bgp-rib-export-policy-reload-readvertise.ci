@@ -14,7 +14,7 @@
 #     session up.
 #   - B 127.0.0.2 AS 65002 receives both learned 10.0.0.0/24 (from bgp-rib) and
 #     peer-configured static 10.99.0.0/24 through export chain
-#     [ EXPORT-PREFIX modify:EXPORT-ATTRS next-hop:self ].
+#     [ EXPORT-PREFIX EXPORT-ATTRS next-hop:self ].
 # Stages (ordered by reload/live-stages; zero arbitrary sleeps):
 # 1. A sends U1 (10.0.0.0/24) once. B receives EOR, learned 10.0.0.0/24 with
 #    MED 100 (00000064), and static 10.99.0.0/24 with MED 100 (00000064).
@@ -92,9 +92,6 @@ bus {
 			}
 		}
 	}
-	endpoint bgp-filter-modify {
-		internal bgp-filter-modify;
-	}
 	endpoint sysrib {
 		internal rib;
 	}
@@ -107,21 +104,31 @@ bus {
 }
 policy {
 	prefix-list EXPORT-ALLOW {
-		entry 10.0.0.0/24 {
-			action accept;
+		entry e1 {
+			prefix 10.0.0.0/24;
 		}
-		entry 10.99.0.0/24 {
-			action accept;
+		entry e2 {
+			prefix 10.99.0.0/24;
 		}
 	}
-	match EXPORT-PREFIX {
-		prefix-list EXPORT-ALLOW;
+	statement EXPORT-PREFIX {
+		rule match {
+			when {
+				prefix-list EXPORT-ALLOW;
+			}
+			action continue;
+		}
+		default deny;
 	}
-	modify EXPORT-ATTRS {
-		set {
+	statement EXPORT-ATTRS {
+		rule apply {
+			set {
 			med 100;
 			community-add [ 65000:1 ];
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 bgp {
@@ -161,7 +168,7 @@ bgp {
 		behavior { group-updates disable; }
 		filter {
 			export {
-				filters [ EXPORT-PREFIX modify:EXPORT-ATTRS next-hop:self ]
+				filters [ EXPORT-PREFIX EXPORT-ATTRS next-hop:self ]
 				final accept
 			}
 		}
@@ -189,9 +196,6 @@ bus {
 			}
 		}
 	}
-	endpoint bgp-filter-modify {
-		internal bgp-filter-modify;
-	}
 	endpoint sysrib {
 		internal rib;
 	}
@@ -204,21 +208,31 @@ bus {
 }
 policy {
 	prefix-list EXPORT-ALLOW {
-		entry 10.0.0.0/24 {
-			action accept;
+		entry e1 {
+			prefix 10.0.0.0/24;
 		}
-		entry 10.99.0.0/24 {
-			action accept;
+		entry e2 {
+			prefix 10.99.0.0/24;
 		}
 	}
-	match EXPORT-PREFIX {
-		prefix-list EXPORT-ALLOW;
+	statement EXPORT-PREFIX {
+		rule match {
+			when {
+				prefix-list EXPORT-ALLOW;
+			}
+			action continue;
+		}
+		default deny;
 	}
-	modify EXPORT-ATTRS {
-		set {
+	statement EXPORT-ATTRS {
+		rule apply {
+			set {
 			med 200;
 			community-add [ 65000:2 ];
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 bgp {
@@ -258,7 +272,7 @@ bgp {
 		behavior { group-updates disable; }
 		filter {
 			export {
-				filters [ EXPORT-PREFIX modify:EXPORT-ATTRS next-hop:self ]
+				filters [ EXPORT-PREFIX EXPORT-ATTRS next-hop:self ]
 				final accept
 			}
 		}
@@ -286,9 +300,6 @@ bus {
 			}
 		}
 	}
-	endpoint bgp-filter-modify {
-		internal bgp-filter-modify;
-	}
 	endpoint sysrib {
 		internal rib;
 	}
@@ -300,22 +311,27 @@ bus {
 	}
 }
 policy {
-	prefix-list EXPORT-ALLOW {
-		entry 10.0.0.0/24 {
-			action reject;
+
+	statement EXPORT-PREFIX {
+		rule e1 {
+			when { prefix 10.0.0.0/24; }
+			action deny;
 		}
-		entry 10.99.0.0/24 {
-			action accept;
+		rule e2 {
+			when { prefix 10.99.0.0/24; }
+			action continue;
 		}
+		default deny;
 	}
-	match EXPORT-PREFIX {
-		prefix-list EXPORT-ALLOW;
-	}
-	modify EXPORT-ATTRS {
-		set {
+	statement EXPORT-ATTRS {
+		rule apply {
+			set {
 			med 200;
 			community-add [ 65000:2 ];
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 bgp {
@@ -355,7 +371,7 @@ bgp {
 		behavior { group-updates disable; }
 		filter {
 			export {
-				filters [ EXPORT-PREFIX modify:EXPORT-ATTRS next-hop:self ]
+				filters [ EXPORT-PREFIX EXPORT-ATTRS next-hop:self ]
 				final accept
 			}
 		}

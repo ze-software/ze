@@ -101,30 +101,44 @@ bus {
 }
 policy {
 	prefix-list PL {
-		entry 10.0.0.0/8 { ge 24; le 24; action accept; }
+		entry e1 {
+			prefix 10.0.0.0/8;
+			ge 24;
+			le 24;
+		}
 	}
-	as-path-list AP {
-		entry "^65001 64999" { action reject; }
-		entry "^65001" { action accept; }
+	as-path-list AP-DENY {
+		entry "^65001 64999" {}
+	}
+	as-path-list AP-ALLOW {
+		entry "^65001" {}
 	}
 	as-path-length LEN {
 		max 3
 	}
-	community-match COM {
-		entry 65001:666 { type standard; action reject; }
-		entry 65001:100 { type standard; action accept; }
+	community-match COM-DENY {
+		entry 65001:666 { type standard; }
+	}
+	community-match COM-ALLOW {
+		entry 65001:100 { type standard; }
 	}
 	reject-asn RA {
 		indirect [ 3356 ]
 	}
 	# One match instance carrying all five conditions: a route passes only
 	# when it meets every one of them.
-	match M-ALL {
-		prefix-list PL
-		as-path AP
-		as-path-length LEN
-		community COM
-		reject-asn RA
+	statement M-ALL {
+		rule match {
+			when {
+				prefix-list PL;
+				as-path AP;
+				as-path-length LEN;
+				community-match COM;
+				reject-asn RA;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 

@@ -21,7 +21,7 @@ import (
 )
 
 // ASPathPrependMax bounds the local AS copies one route's chain prepends, the
-// range filter_modify's as-path-prepend leaf takes (ze-filter-modify.yang).
+// range statement's set as-path-prepend leaf takes (ze-bgp-conf.yang).
 const ASPathPrependMax = 32
 
 // familiesStripMax bounds the families one route strips: an UPDATE carries at

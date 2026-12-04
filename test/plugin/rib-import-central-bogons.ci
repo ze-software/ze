@@ -39,9 +39,16 @@ rib {
     filter { import { filters [ BOGONS ]; final accept; } }
 }
 policy {
-    prefix-list BOGONS {
-        entry 192.0.2.0/24 { action reject; }
-        entry 0.0.0.0/0 { ge 0; le 32; action accept; }
+    statement BOGONS {
+    	rule e1 {
+    		when { prefix 192.0.2.0/24; }
+    		action deny;
+    	}
+    	rule e2 {
+    		when { prefix 0.0.0.0/0 { ge 0; le 32; } }
+    		action continue;
+    	}
+    	default deny;
     }
 }
 static { table default {

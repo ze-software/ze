@@ -4,7 +4,7 @@
 # VALIDATES: spec-bgp-explicit-final-policy AC-2, AC-8, AC-10, AC-11.
 # A missing-final reload must fail before changing the live policy. A second
 # source route is the permitted fence after that refusal. The source then sends
-# NOTHING: both routes must withdraw on final reject and reappear on final accept.
+# NOTHING: both routes must withdraw on final deny and reappear on final accept.
 # The observer checks the receive counter did not advance during reconciliation
 # and all three sessions retain connections-established=1/connections-dropped=0.
 # Runtime discrimination: disable final-only reconciliation with the new parser
@@ -151,7 +151,7 @@ cmd=background:seq=3:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=alter
 cmd=foreground:seq=4:exec=ze --plugin ze.bgp-filter-path-asn -:stdin=ze-bgp:timeout=150s
 expect=exit:code=0
 expect=stderr:contains=bgp/peer/peer-2/filter/export/final
-expect=stderr:contains=write export { filters [ NAME ]; final accept; } or final reject
+expect=stderr:contains=write export { filters [ NAME ]; final accept; } or final deny
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=peer restart required
 reject=stderr:pattern=panic recovered

@@ -28,7 +28,6 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/filter_community"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/filter_family"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/filter_irr"
-	_ "github.com/ze-software/ze/internal/component/bgp/plugins/filter_modify"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/filter_remove_private_as"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/role"
 	"github.com/ze-software/ze/internal/component/bgp/reactor"
@@ -61,7 +60,6 @@ const (
 var filterDefEmitters = []string{
 	"bgp-filter-community",
 	"bgp-filter-family",
-	"bgp-filter-modify",
 	"bgp-filter-remove-private-as",
 	"bgp-role",
 }

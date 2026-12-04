@@ -18,7 +18,7 @@ Every YANG node is deactivatable. No schema annotation is required.
 | Leaf-list value | `filters [ inactive:no-self-as reject-bogons ];` inside `filter { import { ... } }` | only that one value skipped |
 
 An active import or export policy still requires `final accept;` or
-`final reject;` when all its filter members are inactive. Deactivate the
+`final deny;` when all its filter members are inactive. Deactivate the
 direction container to remove that policy.
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- filter-policy -->
 

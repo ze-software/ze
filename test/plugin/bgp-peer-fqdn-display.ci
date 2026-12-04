@@ -73,8 +73,8 @@ bgp {
 		}
 		behavior { group-updates disable; }
 		filter {
-			import { final reject; }
-			export { final reject; }
+			import { final deny; }
+			export { final deny; }
 		}
 	}
 }

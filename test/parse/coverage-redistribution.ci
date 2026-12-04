@@ -25,11 +25,23 @@ bgp {
 }
 
 policy {
-	match redistribute-bgp-kernel {
-		family [ ipv4/unicast ipv6/unicast ];
+	statement redistribute-bgp-kernel {
+		rule match {
+			when {
+				family [ ipv4/unicast ipv6/unicast ];
+			}
+			action continue;
+		}
+		default deny;
 	}
-	match redistribute-bgp-ebgp {
-		family [ ipv4/unicast ];
+	statement redistribute-bgp-ebgp {
+		rule match {
+			when {
+				family [ ipv4/unicast ];
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 redistribute {

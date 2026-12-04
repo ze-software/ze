@@ -46,8 +46,6 @@
 2 internal/component/bgp/plugins/cmd/update/update_text_evpn.go
 1 internal/component/bgp/plugins/cmd/update/update_text_vpls.go
 4 internal/component/bgp/plugins/filter_community/config.go
-1 internal/component/bgp/plugins/filter_modify/modify.go
-2 internal/component/bgp/plugins/filter_modify/rib_evaluator.go
 1 internal/component/bgp/plugins/filter_path_asn/match.go
 3 internal/component/bgp/plugins/nlri/evpn/encode.go
 2 internal/component/bgp/plugins/nlri/evpn/plugin.go
@@ -117,10 +115,14 @@
 # parseESPFormStates reads the Linux XFRM state's reqid, not an AS number.
 1 internal/le/interoplab/ipsec/espformchange.go
 1 internal/le/interoplab/ipsec/icmperror.go
+# detailRecord.count reads a FreeRADIUS detail-file accounting counter (octets, packets, seconds), not an AS number.
+1 internal/le/interoplab/pppoe/accounting_freeradius_judge.go
 1 internal/le/interoplab/radiussubscriber/check_policer.go
 4 internal/le/interoplab/topology/check_access_verdict.go
 1 internal/le/interoplab/topology/check_pppoe_dhcpv6_pd.go
 1 internal/le/interoplab/topology/check_pppoe_dhcpv6_pd_lan.go
+# parseCleartextProbe reads the VPP IPsec SPD id the probe reported, not an AS number.
+1 internal/le/test/deployment/vppevidencecleartext.go
 # mplsFIBEntries reads the VPP MPLS FIB entry's numeric label, not an AS number.
 1 internal/le/test/deployment/vppevidencempls.go
 3 internal/le/test/deployment/vppifaceqos.go
@@ -147,6 +149,10 @@
 1 internal/test/cli/cmd_bgp.go
 1 internal/test/dhcpprobe/step.go
 1 internal/test/fixture/tunnel_fixture_l2tp_ppp.go
+# The mock RADIUS server's Session-Timeout argument, a number of seconds, not an AS number.
+1 internal/test/fixture/tunnel_fixture_l2tp_radius.go
+# The Session-Timeout argument and the Accounting-Stop Acct-Session-Time, both seconds, not AS numbers.
+2 internal/test/fixture/tunnel_fixture_l2tp_renegotiation.go
 2 internal/test/mock/dns/dns.go
 1 internal/test/mock/peeringdb/peeringdb.go
 # The RFC 8210 serial number of a mock VRP snapshot, not an AS number.

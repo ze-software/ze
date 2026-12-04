@@ -24,18 +24,18 @@ var policyFinalCases = []struct {
 	raw     bool
 }{
 	{name: "empty-accept", final: actionAccept, accept: true},
-	{name: "empty-reject", final: actionReject},
-	{name: "passing-reject", filters: "reject-asn-PASS", final: actionReject},
+	{name: "empty-reject", final: actionDeny},
+	{name: "passing-reject", filters: "reject-asn-PASS", final: actionDeny},
 	{name: "early-reject", filters: "reject-asn-DENY", final: actionAccept},
 	{name: "delta-accept", filters: policyFinalFilterMED, final: actionAccept, accept: true},
-	{name: "delta-reject", filters: policyFinalFilterMED, final: actionReject},
+	{name: "delta-reject", filters: policyFinalFilterMED, final: actionDeny},
 	{name: "raw-accept", filters: "bgp-filter-family:NoV6", final: actionAccept, accept: true, raw: true},
-	{name: "raw-reject", filters: "bgp-filter-family:NoV6", final: actionReject, raw: true},
+	{name: "raw-reject", filters: "bgp-filter-family:NoV6", final: actionDeny, raw: true},
 }
 
-// policyFinalFilterMED is the filter chain that rewrites MED, so an accepted
-// route carries 77 rather than the 9 it was announced with.
-const policyFinalFilterMED = "bgp-filter-modify:MED"
+// policyFinalFilterMED is the policy statement that rewrites MED, so an
+// accepted route carries 77 rather than the 9 it was announced with.
+const policyFinalFilterMED = "MED"
 
 func policyFinalDriver(ctx context.Context, args []string) error {
 	if len(args) != 0 {
@@ -178,7 +178,7 @@ func policyFinalRestore(ctx context.Context, plugin *sdk.Plugin, base string, in
 	if err := policyFinalReload(ctx, plugin, base, "applied"); err != nil {
 		return err
 	}
-	if row.final != actionReject {
+	if row.final != actionDeny {
 		return nil
 	}
 	epoch := strconv.Itoa(index + 1)

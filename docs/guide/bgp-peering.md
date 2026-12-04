@@ -122,8 +122,12 @@ policy {
     reject-asn NO-TRANSIT {
         indirect [ 174 701 3356 ]
     }
-    match reject-asn-NO-TRANSIT {
-        reject-asn NO-TRANSIT
+    statement reject-asn-NO-TRANSIT {
+        rule allow-clean {
+            when { reject-asn NO-TRANSIT; }
+            action continue;
+        }
+        default deny;
     }
 }
 

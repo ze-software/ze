@@ -87,6 +87,9 @@ type compiledRuleOps struct {
 	largeRemove     []attribute.LargeCommunity
 	extendedAdd     []attribute.ExtendedCommunity
 	extendedRemove  []attribute.ExtendedCommunity
+	// logDelta caches the human-readable delta string emitted when bgp.filter
+	// INFO logging is enabled so the hot path performs zero formatting work.
+	logDelta string
 }
 
 // matches reports whether view carries any community in g.values. It allocates
@@ -350,7 +353,86 @@ func compileStatementRuleOps(attachment, stmtName, ruleName string, ruleCfg map[
 		}
 	}
 
+	if hasOps {
+		ops.logDelta = formatRuleLogDelta(&ops)
+	}
 	return ops, hasOps, nil
+}
+
+func formatRuleLogDelta(ops *compiledRuleOps) string {
+	var tb textbuf.Buffer
+	appendSep := func() {
+		if tb.Len() > 0 {
+			tb.Byte(' ')
+		}
+	}
+	appendNum := func(name string, op compiledNumericOp) {
+		appendSep()
+		if op.remove {
+			tb.Str(name).Str("-remove")
+			return
+		}
+		tb.Str(name).Byte(' ')
+		switch op.action {
+		case NumericActionIncrement:
+			tb.Byte('+').Uint(uint64(op.value))
+		case NumericActionDecrement:
+			tb.Byte('-').Uint(uint64(op.value))
+		default:
+			tb.Uint(uint64(op.value))
+		}
+	}
+	if ops.hasLocalPref {
+		appendNum(stmtAttrLocalPref, ops.localPref)
+	}
+	if ops.hasMED {
+		appendNum(stmtAttrMED, ops.med)
+	}
+	if ops.hasOrigin {
+		appendSep()
+		tb.Str(stmtAttrOrigin).Byte(' ').Str(ops.origin.String())
+	}
+	if ops.hasNextHop {
+		appendSep()
+		tb.Str(stmtAttrNextHop).Byte(' ')
+		if ops.nextHop.Addr.IsValid() {
+			tb.Str(ops.nextHop.Addr.String())
+		} else {
+			tb.Str(ops.nextHop.Mode.String())
+		}
+	}
+	if ops.asPathPrepend > 0 {
+		appendSep()
+		tb.Str(stmtAttrASPathPrepend).Byte(' ').Uint(uint64(ops.asPathPrepend))
+	}
+	if ops.hasAIGP {
+		appendNum(stmtAttrAIGP, ops.aigp)
+	}
+	for _, c := range ops.communityAdd {
+		appendSep()
+		tb.Str(stmtLeafCommAdd).Byte(' ').Uint(uint64(c >> 16)).Byte(':').Uint(uint64(c & 0xffff))
+	}
+	for _, c := range ops.communityRemove {
+		appendSep()
+		tb.Str(stmtLeafCommRemove).Byte(' ').Uint(uint64(c >> 16)).Byte(':').Uint(uint64(c & 0xffff))
+	}
+	for _, c := range ops.largeAdd {
+		appendSep()
+		tb.Str(stmtLeafLargeCommAdd).Byte(' ').Str(c.String())
+	}
+	for _, c := range ops.largeRemove {
+		appendSep()
+		tb.Str(stmtLeafLargeCommRemove).Byte(' ').Str(c.String())
+	}
+	for _, c := range ops.extendedAdd {
+		appendSep()
+		tb.Str(stmtLeafExtCommAdd).Byte(' ').Str(c.String())
+	}
+	for _, c := range ops.extendedRemove {
+		appendSep()
+		tb.Str(stmtLeafExtCommRemove).Byte(' ').Str(c.String())
+	}
+	return tb.String()
 }
 
 func parseStatementSetBlock(attachment, stmtName, ruleName string, setCfg map[string]any, ops *compiledRuleOps) (hasOps, setLP, setMED bool, err error) {

@@ -6,12 +6,24 @@
 tmpfs=test.conf:terminator=EOF_CONF
 policy {
 	prefix-list ALL {
-		entry 0.0.0.0/0 { le 32; action accept; }
+		entry e1 {
+			prefix 0.0.0.0/0;
+			le 32;
+		}
 	}
 	prefix-list LOOPBACKS {
-		entry 10.255.0.0/16 { le 32; action accept; }
+		entry e1 {
+			prefix 10.255.0.0/16;
+			le 32;
+		}
 	}
-	match CUSTOMER {
+	statement CUSTOMER {
+		rule match {
+			when {
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 EOF_CONF
@@ -19,9 +31,9 @@ EOF_CONF
 option=file:path=test.conf
 option=timeout:value=10s
 
-input=type:text=edit policy match CUSTOMER
+input=type:text=edit policy statement CUSTOMER rule match when
 input=enter
-expect=context:path=policy/match/CUSTOMER
+expect=context:path=policy/statement/CUSTOMER/rule/match/when
 input=type:text=set prefix-list
 input=space
 expect=completion:contains=ALL,LOOPBACKS

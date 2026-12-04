@@ -318,17 +318,6 @@ var positionalMeaningChangesReviewed = map[string]string{
 		"which refuses booleans; a two-value line's second value (ip) lands on port " +
 		"(uint16), which refuses an IP address. Census of 2026-11-25 confirmed no repo " +
 		"config writes a positional server line under environment/looking-glass",
-	"policy/match": "uses route-source-conditions sits at its position, the list's " +
-		"last statement, so the last child is now the grouping's last leaf " +
-		"(route-type) where name order ended on tag. Only a bracket reaches the last " +
-		"child: metric, a container, refuses a fifth plain value in both orders, and " +
-		"the slots action, family, next-hop, interface are unchanged. Refused: match " +
-		"m1 [ 100 ]; gave tag the member 100 and now gives it to route-type, whose " +
-		"enumeration refuses it. That is the schema this test loads; a build with " +
-		"the BGP filter plugins places their augments of match after the grouping, by " +
-		"module name, so it ends on ze-filter-prefix's prefix-list, a string leaf: " +
-		"there the same line parses as prefix-list \"[ 100 ]\", and commit refuses it " +
-		"as naming no prefix-list (prefixListReference)",
 }
 
 // TestPositionalListOrderChangesInShippedLists: every shipped keyed list,
@@ -449,6 +438,9 @@ func previousListOrder(entry yang.Cursor, list *ListNode) []string {
 		if child.Node().Name == list.KeyName {
 			continue
 		}
+		// The data children whose declaration order the walk compares; other
+		// kinds carry no order here.
+		//exhaustive:ignore
 		switch child.Node().Kind {
 		case model.NodeLeaf, model.NodeLeafList, model.NodeContainer, model.NodeList, model.NodeChoice, model.NodeAnyXML:
 			if directStatement(block.Order, child.Node().Order) {

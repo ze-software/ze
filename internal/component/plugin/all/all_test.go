@@ -111,16 +111,15 @@ func TestRegisteredPluginNames(t *testing.T) {
 
 // TestFilterTypeMappings snapshots the registered filter types.
 //
-// VALIDATES: Every expected policy filter type is registered, and the five
-// list types a match instance names (as-path-length, as-path-list,
+// VALIDATES: Every expected plugin-backed policy filter type is registered,
+// and the five list types a statement rule names (as-path-length, as-path-list,
 // community-match, prefix-list, reject-asn) are none: a BGP chain reaches them
-// only through a match condition.
+// only through a statement when condition.
 // PREVENTS: Silent removal of a policy feature, and an old list type left
-// answering as a chain member beside its match condition.
+// answering as a chain member beside its statement condition.
 func TestFilterTypeMappings(t *testing.T) {
 	expected := map[string]string{
 		"family-filter":     "bgp-filter-family",
-		"modify":            "bgp-filter-modify",
 		"remove-private-as": "bgp-filter-remove-private-as",
 	}
 
@@ -350,7 +349,7 @@ func TestPolicyRoutesDependsOnFirewall(t *testing.T) {
 // VALIDATES: spec-fib-depth AC-16 -- no producer names a FIB writer: a
 // producer whose routes or labels reach forwarding declares NeedsDataPlane,
 // and the engine loads the writer of the configured data plane
-// (appendDataPlaneWriter). Naming fib-kernel loads the kernel writer on a VPP
+// (appendDataPlaneWriterWithReason). Naming fib-kernel loads the kernel writer on a VPP
 // deployment, the defect OSPF, IS-IS, LDP and RSVP-TE carried.
 // PREVENTS: a new producer depending on fib-kernel or fib-vpp by name.
 // METHOD: the writer set is asked of the registry (ProgramsFIB), never

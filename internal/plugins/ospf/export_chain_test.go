@@ -10,12 +10,12 @@ import (
 // final is refused with the fix. Method: parse sections shaped as the engine
 // delivers them (each root wrapped in its own name).
 func TestParseExportChain(t *testing.T) {
-	cfg, err := parseExportChain([]configSection{{Root: Namespace, Data: `{"ospf":{"filter":{"export":{"final":"reject"}}}}`}})
+	cfg, err := parseExportChain([]configSection{{Root: Namespace, Data: `{"ospf":{"filter":{"export":{"final":"deny"}}}}`}})
 	if err != nil {
-		t.Fatalf("export with final reject: %v", err)
+		t.Fatalf("export with final deny: %v", err)
 	}
 	if cfg.chain == nil {
-		t.Fatal("export with final reject compiled to no chain")
+		t.Fatal("export with final deny compiled to no chain")
 	}
 
 	cfg, err = parseExportChain([]configSection{{Root: Namespace, Data: `{"ospf":{"router-id":"10.0.0.1"}}`}})

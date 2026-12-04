@@ -98,7 +98,7 @@ func init() {
 		{"bgp", "group", "peer", "session"},
 	} {
 		zeconfig.MustRegisterRetiredLeaf(path, "next-hop", nil,
-			"export policy (filter { export { filters [ next-hop:self | next-hop:unchanged ]; } } or policy { modify <name> { set { next-hop ...; } } })")
+			"export policy (filter { export { filters [ next-hop:self | next-hop:unchanged ]; } } or policy { statement <name> { rule <name> { set { next-hop ...; } action ...; } } })")
 	}
 
 	if err := zeconfig.RegisterTreeValidator("bgp-filter-policy", validateFilterPolicies); err != nil {

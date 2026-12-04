@@ -27,9 +27,9 @@ func TestRFC8212PolicyInfoReportsDefault(t *testing.T) {
 		policy   filterapi.Policy
 		want     string
 	}{
-		{name: "absent-ebgp", remoteAS: 65001, want: `{"filters":null,"final":"reject","final-source":"rfc8212"}`},
-		{name: "automatic-only-ebgp", remoteAS: 65001, policy: filterapi.InternalPolicy(automatic), want: `{"filters":["rfc:no-self-as"],"final":"reject","final-source":"rfc8212"}`},
-		{name: "explicit-reject-ebgp", remoteAS: 65001, policy: mustPolicy(t, nil, routepolicy.FinalReject), want: `{"filters":null,"final":"reject"}`},
+		{name: "absent-ebgp", remoteAS: 65001, want: `{"filters":null,"final":"deny","final-source":"rfc8212"}`},
+		{name: "automatic-only-ebgp", remoteAS: 65001, policy: filterapi.InternalPolicy(automatic), want: `{"filters":["rfc:no-self-as"],"final":"deny","final-source":"rfc8212"}`},
+		{name: "explicit-reject-ebgp", remoteAS: 65001, policy: mustPolicy(t, nil, routepolicy.FinalReject), want: `{"filters":null,"final":"deny"}`},
 		{name: "explicit-accept-ebgp", remoteAS: 65001, policy: mustPolicy(t, nil, routepolicy.FinalAccept), want: `{"filters":null,"final":"accept"}`},
 		{name: "absent-ibgp", remoteAS: 65000, want: `null`},
 		{name: "automatic-only-ibgp", remoteAS: 65000, policy: filterapi.InternalPolicy(automatic), want: `{"filters":["rfc:no-self-as"]}`},

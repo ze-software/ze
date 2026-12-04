@@ -209,10 +209,18 @@ bus {
 # the match itself rejects every other prefix before that final disposition.
 policy {
 	prefix-list REPLAY-MARKER {
-		entry 192.0.2.0/24 { action accept; }
+		entry e1 {
+			prefix 192.0.2.0/24;
+		}
 	}
-	match REPLAY-MARKER-ONLY {
-		prefix-list REPLAY-MARKER
+	statement REPLAY-MARKER-ONLY {
+		rule match {
+			when {
+				prefix-list REPLAY-MARKER;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 
@@ -285,7 +293,7 @@ bgp {
 		behavior { group-updates disable; }
 		filter {
 			import { final accept; }
-			export { final reject; }
+			export { final deny; }
 		}
 		# rs receives source D's route and participates in initial-sync EOR.
 		# Its send grant permits that EOR; export policy rejects returned routes.

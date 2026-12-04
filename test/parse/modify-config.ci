@@ -1,40 +1,60 @@
 # Test: ze config validate accepts del { med; } and rejects the removed syntax
 # VALIDATES: YANG modify schema parses del { med; } correctly
-# VALIDATES: Filter chain reference modify:NAME resolves
+# VALIDATES: Filter chain reference NAME resolves
 # PREVENTS: YANG schema or augment regression breaking modify parsing
 # PREVENTS: Removed set { med-remove true; } syntax remains accepted
 stdin=config:terminator=EOF_CONF
 	policy {
-		modify PREFER-LOCAL {
-			set {
+		statement PREFER-LOCAL {
+			rule apply {
+				set {
 				local-preference 200
+				}
+				action continue;
 			}
+			default continue;
 		}
-		modify LOWER-MED {
-			set {
+		statement LOWER-MED {
+			rule apply {
+				set {
 				med 50
+				}
+				action continue;
 			}
+			default continue;
 		}
-		modify SET-ORIGIN {
-			set {
+		statement SET-ORIGIN {
+			rule apply {
+				set {
 				origin igp
+				}
+				action continue;
 			}
+			default continue;
 		}
-		modify MULTI {
-			set {
+		statement MULTI {
+			rule apply {
+				set {
 				local-preference 300
 				med 100
 				origin incomplete
 				next-hop 10.0.0.1
+				}
+				action continue;
 			}
+			default continue;
 		}
 		# RFC 4271 Section 5.1.4's configured MULTI_EXIT_DISC removal. A
 		# definition whose only operation is del { med; } is complete. The
 		# schema must accept it beside the MED setter that it conflicts with.
-		modify DROP-MED {
-			del {
+		statement DROP-MED {
+			rule apply {
+				del {
 				med
+				}
+				action continue;
 			}
+			default continue;
 		}
 	}
 
@@ -56,7 +76,7 @@ bgp {
 			}
 		}
 		filter {
-			import { filters [ modify:PREFER-LOCAL ]; final accept; }
+			import { filters [ PREFER-LOCAL ]; final accept; }
 		}
 	}
 }
@@ -64,10 +84,14 @@ EOF_CONF
 
 stdin=legacy:terminator=EOF_LEGACY
 	policy {
-		modify DROP-MED {
-			set {
-				med-remove true
+		statement DROP-MED {
+			rule apply {
+				set {
+					med-remove true;
+				}
+				action continue;
 			}
+			default continue;
 		}
 	}
 

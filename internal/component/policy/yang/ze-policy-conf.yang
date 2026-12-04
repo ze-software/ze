@@ -38,10 +38,10 @@ module ze-policy-conf {
             leaf final {
                 type enumeration {
                     enum accept { ze:help "Accept a route that passes every filter"; }
-                    enum reject { ze:help "Reject a route that passes every filter"; }
+                    enum deny { ze:help "Deny a route that passes every filter"; }
                 }
                 mandatory true;
-                description "Every present import policy must set final accept or final reject, even with no filters.";
+                description "Every present import policy must set final accept or final deny, even with no filters.";
                 ze:help "Decision after every filter passes";
             }
         }
@@ -85,11 +85,11 @@ module ze-policy-conf {
                 leaf final {
                     type enumeration {
                         enum accept { ze:help "Advertise a route that passes every filter"; }
-                        enum reject { ze:help "Do not advertise a route that passes every filter"; }
+                        enum deny { ze:help "Do not advertise a route that passes every filter"; }
                     }
                     mandatory true;
-                    description "Every present export policy must set final accept or final reject, even with no
-                                 filters. A filter's accept only passes the route on, so final decides.";
+                    description "Every present export policy must set final accept or final deny, even with no
+                                 filters. A rule's continue only passes the route on, so final decides.";
                     ze:help "Decision after every filter passes";
                 }
             }
@@ -97,10 +97,10 @@ module ze-policy-conf {
     }
 
     grouping route-source-conditions {
-        description "The conditions on where a route came from, shared by the match filter and the
-                     modify filter. Within one condition the values are alternatives; every condition
+        description "The conditions on where a route came from, used inside policy statement rule when
+                     containers. Within one condition the values are alternatives; every condition
                      named must hold. A route that does not carry the field a condition reads fails it,
-                     and an attachment whose routes never carry that field refuses the filter at load.";
+                     and an attachment whose routes never carry that field refuses the statement at load.";
         leaf-list protocol {
             type string { length "1..max"; }
             description "A route source registered by this build (static, connected, ospf, isis, bgp, ...),
@@ -139,80 +139,6 @@ module ze-policy-conf {
                      export chain references it by name. One name belongs to one filter type only.
                      Policy routing adds its route list here too; a route entry is never a filter.";
         ze:help "Route policy filters and policy routing.";
-
-        list match {
-            ze:filter;
-            key "name";
-            description "With action accept, a route that meets every condition the instance names
-                         passes on to the next filter and any other route is rejected; with action
-                         reject, a route that meets them is rejected and any other passes on. An
-                         instance is checked against only the
-                         conditions it names, so one naming prefix-list and tag attaches to static, OSPF
-                         and the rib chain, and is refused on IS-IS, whose routes carry no tag.";
-            ze:help "Named route match filter instance.";
-            leaf name {
-                type string { length "1..max"; }
-                description "A filter chain names this instance by this value.";
-                ze:help "Match instance name, used in a filter chain.";
-            }
-            leaf action {
-                type enumeration {
-                    enum accept {
-                        ze:help "Pass on routes meeting every condition, reject the rest.";
-                    }
-                    enum reject {
-                        ze:help "Reject routes meeting every condition, pass on the rest.";
-                    }
-                }
-                default accept;
-                description "What happens to a route that meets every condition the instance names. The
-                             other routes get the opposite.";
-                ze:help "Accept or reject the routes this instance matches";
-            }
-            leaf-list family {
-                type string { length "1..max"; }
-                description "An address family name such as ipv4/unicast or ipv6/unicast.";
-                ze:help "Match routes of this address family";
-            }
-            leaf-list next-hop {
-                type string { length "1..max"; }
-                description "An address prefix the route's next hop lies in, such as 192.0.2.0/24 or
-                             2001:db8::1/128. A route with no next hop (connected) does not match.";
-                ze:help "Match routes whose next hop is in this prefix";
-            }
-            leaf-list interface {
-                type string { length "1..max"; }
-                description "The outgoing interface the route names.";
-                ze:help "Match routes through this interface";
-            }
-            container metric {
-                description "The route's metric as its source states it: the SPF metric or cost of an IGP
-                             route, a static route's configured metric. Either bound may be left out;
-                             a minimum above the maximum is refused.";
-                ze:help "Match routes whose metric is in this range";
-                leaf minimum {
-                    type uint32;
-                    description "The lowest metric that matches, inclusive. Left out, the range starts at 0.";
-                    ze:help "Lowest metric that matches";
-                }
-                leaf maximum {
-                    type uint32;
-                    description "The highest metric that matches, inclusive. Left out, the range ends at
-                                 4294967295.";
-                    ze:help "Highest metric that matches";
-                }
-            }
-            uses route-source-conditions;
-            leaf-list rpki-validation-state {
-                type enumeration {
-                    enum valid { ze:help "A covering VRP authorizes the prefix and effective origin AS (RFC 6811)."; }
-                    enum not-found { ze:help "No covering VRP exists for the prefix (RFC 6811)."; }
-                    enum invalid { ze:help "A covering VRP exists, and none authorizes the prefix length and effective origin AS (RFC 6811)."; }
-                }
-                description "Match routes whose RPKI Route Origin Validation state (RFC 6811 Section 2, RFC 8893 Section 3) is one of the listed states. Available identically in BGP ingress, redistribution, and BGP egress policy; on egress, the state is determined from the effective origin AS as the route will be announced to the peer after egress configuration and policy.";
-                ze:help "Match routes by RPKI origin validation state (valid, not-found, invalid)";
-            }
-        }
 
         list statement {
             ze:filter;

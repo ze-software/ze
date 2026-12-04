@@ -26,8 +26,14 @@ kernel {
 }
 
 policy {
-	match redistribute-bgp-kernel {
-		family [ ipv4/unicast ];
+	statement redistribute-bgp-kernel {
+		rule match {
+			when {
+				family [ ipv4/unicast ];
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 redistribute {

@@ -1,0 +1,302 @@
+# Test: policy statement grammar, pure-data multi-range prefix-list, inline prefix,
+#       ge/le bounds, attachment field checking, and retired match/modify hints.
+#
+# One question: does `ze config validate` accept composable `policy { statement }`
+# configs with multi-range pure-data prefix-lists and inline prefixes, and refuse
+# invalid ge/le bounds, mis-attached fields, and retired match/modify syntax with
+# actionable errors through the real CLI validator?
+# Why a unit test cannot decide it: proves the live `ze config validate` CLI entry
+# point wires YANG schema compilation, `ze:reference` resolution, retired-leaf hints,
+# and post-parse statement/attachment validators end-to-end.
+#
+# VALIDATES: spec-policy-composable-statement-rules AC-6, AC-7, AC-10 and
+#            TDD Test Plan `policy-statement-parse`.
+# PREVENTS: CLI `ze config validate` diverging from unit-level YANG/compiler checks.
+
+stdin=valid:terminator=EOF_VALID
+policy {
+	prefix-list BAD-LENGTH-V4 {
+		entry too-big {
+			prefix 0.0.0.0/0;
+			le 7;
+		}
+		entry too-small {
+			prefix 0.0.0.0/0;
+			ge 25;
+		}
+		entry exact-default {
+			prefix 0.0.0.0/0;
+		}
+	}
+	statement ISP1-IN {
+		rule drop-bad-len {
+			when {
+				prefix-list BAD-LENGTH-V4;
+			}
+			action deny;
+		}
+		rule tag-all {
+			set {
+				community-add [ 65001:1 ];
+			}
+			action next;
+		}
+		rule default-route {
+			when {
+				prefix 0.0.0.0/0;
+			}
+			set {
+				local-preference 200;
+			}
+			action accept;
+		}
+		rule regional {
+			when {
+				prefix 198.51.100.0/22 {
+					le 24;
+				}
+			}
+			set {
+				local-preference 150;
+				community-add [ 65001:100 ];
+			}
+			action continue;
+		}
+		default deny;
+	}
+	statement LOCRIB-PREF {
+		rule lan {
+			when {
+				prefix 192.168.10.0/24;
+			}
+			set {
+				distance 90;
+				tag 42;
+			}
+			action accept;
+		}
+	}
+}
+
+rib {
+	filter {
+		import {
+			filters [ LOCRIB-PREF ];
+			final accept;
+		}
+	}
+}
+
+bgp {
+	router-id 203.0.113.1;
+	peer isp1 {
+		connection {
+			remote { ip 192.0.2.2; }
+			local  { ip 192.0.2.1; }
+		}
+		session {
+			asn { local 65001; remote 65002; }
+		}
+		filter {
+			import {
+				filters [ ISP1-IN ];
+				final deny;
+			}
+			export {
+				final deny;
+			}
+		}
+	}
+}
+EOF_VALID
+
+stdin=bad_gele:terminator=EOF_BAD_GELE
+policy {
+	statement BAD-RANGE {
+		rule inverted {
+			when {
+				prefix 198.51.100.0/22 {
+					ge 25;
+					le 24;
+				}
+			}
+			action accept;
+		}
+	}
+}
+bgp {
+	router-id 203.0.113.1;
+	peer isp1 {
+		connection {
+			remote { ip 192.0.2.2; }
+			local  { ip 192.0.2.1; }
+		}
+		session {
+			asn { local 65001; remote 65002; }
+		}
+		filter {
+			import {
+				filters [ BAD-RANGE ];
+				final accept;
+			}
+			export {
+				final accept;
+			}
+		}
+	}
+}
+EOF_BAD_GELE
+
+stdin=bad_attach_bgp_distance:terminator=EOF_BAD_BGP_DIST
+policy {
+	statement LOCRIB-ONLY {
+		rule set-dist {
+			set {
+				distance 90;
+			}
+			action accept;
+		}
+	}
+}
+bgp {
+	router-id 203.0.113.1;
+	peer isp1 {
+		connection {
+			remote { ip 192.0.2.2; }
+			local  { ip 192.0.2.1; }
+		}
+		session {
+			asn { local 65001; remote 65002; }
+		}
+		filter {
+			import {
+				filters [ LOCRIB-ONLY ];
+				final accept;
+			}
+			export {
+				final accept;
+			}
+		}
+	}
+}
+EOF_BAD_BGP_DIST
+
+stdin=bad_attach_locrib_lp:terminator=EOF_BAD_RIB_LP
+policy {
+	statement BGP-ONLY {
+		rule set-lp {
+			set {
+				local-preference 200;
+			}
+			action accept;
+		}
+	}
+}
+rib {
+	filter {
+		import {
+			filters [ BGP-ONLY ];
+			final accept;
+		}
+	}
+}
+EOF_BAD_RIB_LP
+
+stdin=bad_import_nh_self:terminator=EOF_BAD_NH_SELF
+policy {
+	statement NH-SELF {
+		rule r1 {
+			set {
+				next-hop self;
+			}
+			action accept;
+		}
+	}
+}
+bgp {
+	router-id 203.0.113.1;
+	peer isp1 {
+		connection {
+			remote { ip 192.0.2.2; }
+			local  { ip 192.0.2.1; }
+		}
+		session {
+			asn { local 65001; remote 65002; }
+		}
+		filter {
+			import {
+				filters [ NH-SELF ];
+				final accept;
+			}
+			export {
+				final accept;
+			}
+		}
+	}
+}
+EOF_BAD_NH_SELF
+
+stdin=retired_match:terminator=EOF_RETIRED_MATCH
+policy {
+	match OLD {
+		prefix-list PL;
+	}
+}
+EOF_RETIRED_MATCH
+
+stdin=retired_modify:terminator=EOF_RETIRED_MODIFY
+policy {
+	modify OLD {
+		set {
+			local-preference 200;
+		}
+	}
+}
+EOF_RETIRED_MODIFY
+
+stdin=warn_next_into_deny:terminator=EOF_WARN_NEXT
+policy {
+	statement WARN-ME {
+		rule only-rule {
+			set {
+				local-preference 200;
+			}
+			action next;
+		}
+		default deny;
+	}
+}
+EOF_WARN_NEXT
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=valid
+expect=exit:code=0
+expect=stdout:contains=configuration valid
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=bad_gele
+expect=exit:code=1
+expect=stdout:contains=ge
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=bad_attach_bgp_distance
+expect=exit:code=1
+expect=stdout:contains=distance
+
+cmd=foreground:seq=4:exec=ze config validate -:stdin=bad_attach_locrib_lp
+expect=exit:code=1
+expect=stdout:contains=local-preference
+
+cmd=foreground:seq=5:exec=ze config validate -:stdin=bad_import_nh_self
+expect=exit:code=1
+expect=stdout:contains=next-hop
+
+cmd=foreground:seq=6:exec=ze config validate -:stdin=retired_match
+expect=exit:code=1
+expect=stdout:contains=statement
+
+cmd=foreground:seq=7:exec=ze config validate -:stdin=retired_modify
+expect=exit:code=1
+expect=stdout:contains=statement
+
+cmd=foreground:seq=8:exec=ze config validate -:stdin=warn_next_into_deny
+expect=exit:code=0
+expect=stdout:contains=WARN-ME
+expect=stdout:contains=only-rule

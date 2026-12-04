@@ -15,9 +15,9 @@ import (
 // members as requested, rather than treating the input as an unordered set.
 func TestLoadReplacePlainLeafListKeepsOrder(t *testing.T) {
 	ed, _, _ := newLoadSessionEditor(t, validBGPConfig)
-	first := parseLoadInput(t, ed, `bgp { filter { import { filters [ first second ]; final reject; } } }`)
+	first := parseLoadInput(t, ed, `bgp { filter { import { filters [ first second ]; final deny; } } }`)
 	require.NoError(t, ed.LoadMerge(nil, first))
-	second := parseLoadInput(t, ed, `bgp { filter { import { filters [ second first ]; final reject; } } }`)
+	second := parseLoadInput(t, ed, `bgp { filter { import { filters [ second first ]; final deny; } } }`)
 	require.NoError(t, ed.LoadReplace([]string{"bgp", "filter", "import"}, second.GetContainer("bgp").GetContainer("filter").GetContainer("import")))
 	assert.Equal(t, []string{"second", "first"}, ed.WalkPath([]string{"bgp", "filter", "import"}).GetSlice("filters"))
 	result, err := ed.CommitSession()

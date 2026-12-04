@@ -223,11 +223,11 @@ func readRIBChain(imp RIBImport, rootCfg map[string]any, reg *Registry, policyCf
 	switch finalText {
 	case chainFinalAccept:
 		chain.final = FinalAccept
-	case chainFinalReject:
+	case chainFinalDeny:
 		chain.final = FinalReject
 	default:
 		return ribChainConfig{}, false, fmt.Errorf("%s/filter/import/final: missing or invalid final %q; "+
-			"every configured policy requires a final decision; write import { filters [ NAME ]; final accept; } or final reject",
+			"every configured policy requires a final decision; write import { filters [ NAME ]; final accept; } or final deny",
 			imp.Root, finalText)
 	}
 
@@ -283,7 +283,7 @@ func checkRouteChain(attachment string, refs []string, reg *Registry, policyCfg 
 func CompileRouteChain(attachment string, refs []string, final Final, policyCfg map[string]any) (*RouteChain, error) {
 	if final != FinalAccept && final != FinalReject {
 		return nil, fmt.Errorf("%s: missing or invalid final; every configured policy requires a final decision; "+
-			"write filters [ NAME ]; final accept; or final reject", attachment)
+			"write filters [ NAME ]; final accept; or final deny", attachment)
 	}
 	reg, err := registryFromPolicy(policyCfg)
 	if err != nil {

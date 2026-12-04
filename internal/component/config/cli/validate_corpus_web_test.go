@@ -232,7 +232,7 @@ func TestBrowserCorpusBaselineRetainsPluginOverlay(t *testing.T) {
 			if policy == nil {
 				t.Fatalf("dummy peer has no explicit %s policy", direction)
 			}
-			if final, _ := policy.Get("final"); final != "reject" {
+			if final, _ := policy.Get("final"); final != "deny" {
 				t.Errorf("dummy peer %s final action = %q, want reject", direction, final)
 			}
 		}

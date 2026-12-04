@@ -6,7 +6,15 @@
 # generic diagnostic which gives the operator no replacement field.
 
 stdin=import:terminator=IMPORT
-policy { match LOW-METRIC { metric { maximum 10; } } }
+policy { statement LOW-METRIC {
+ 	rule match {
+ 		when {
+ 			metric { maximum 10; }
+ 		}
+ 		action continue;
+ 	}
+ 	default deny;
+ } }
 bgp {
  peer source {
   connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
@@ -22,7 +30,15 @@ expect=stdout:contains=bgp import
 expect=stdout:contains=names the metric fact med
 
 stdin=export:terminator=EXPORT
-policy { match LOW-METRIC { metric { maximum 10; } } }
+policy { statement LOW-METRIC {
+ 	rule match {
+ 		when {
+ 			metric { maximum 10; }
+ 		}
+ 		action continue;
+ 	}
+ 	default deny;
+ } }
 bgp {
  peer source {
   connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }
@@ -38,7 +54,15 @@ expect=stdout:contains=bgp export
 expect=stdout:contains=names the metric fact med
 
 stdin=non-bgp:terminator=NONBGP
-policy { match LOW-METRIC { metric { maximum 10; } } }
+policy { statement LOW-METRIC {
+ 	rule match {
+ 		when {
+ 			metric { maximum 10; }
+ 		}
+ 		action continue;
+ 	}
+ 	default deny;
+ } }
 ospf { router-id 10.0.0.1; areas { area 0.0.0.0 { } } }
 redistribute { destination ospf { import static { filters [ LOW-METRIC ]; final accept; } } }
 NONBGP

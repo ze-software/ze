@@ -11,7 +11,7 @@
 # Flow:
 # 1. The source peer (eBGP, AS 65001) sends an UPDATE with no LOCAL_PREF, as RFC 4271
 #    Section 5.1.5 requires on an external session.
-# 2. The import chain calls bgp-filter-modify:INC-LP, which answers the set
+# 2. The import chain calls bgp-filter-INC-LP, which answers the set
 #    "local-preference increment 50" (the log line's delta "local-preference +50").
 # 3. The engine resolves it (policychain Sets): the route carries no LOCAL_PREF, so the
 #    chain's base from bgp defaults attribute applies, 100 here because no defaults
@@ -24,7 +24,7 @@
 # test/plugin/attribute-default-localpref-configured.ci is the other half: the same
 # route and chain with a configured base of 80, where the receiver reads 130.
 
-option=env:var=ze.log.bgp.filter.modify:value=info
+option=env:var=ze.log.bgp.filter:value=info
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=2
@@ -62,10 +62,6 @@ bus {
 	endpoint adj-rib-in {
 		internal bgp-adj-rib-in;
 	}
-	endpoint bgp-filter-modify {
-		internal bgp-filter-modify;
-		process separate;
-	}
 	endpoint shutdown-after-up {
 		external {
 			run "le test fixture plugin/modify-increment-localpref";
@@ -74,10 +70,14 @@ bus {
 	}
 }
 policy {
-	modify INC-LP {
-		increment {
+	statement INC-LP {
+		rule apply {
+			increment {
 			local-preference 50
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 
@@ -114,7 +114,7 @@ bgp {
 			group-updates disable
 		}
 		filter {
-			import { filters [ modify:INC-LP ]; final accept; }
+			import { filters [ INC-LP ]; final accept; }
 		}
 	}
 	peer ibgp-receiver {

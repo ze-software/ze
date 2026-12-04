@@ -50,8 +50,14 @@ bus {
 		reject-asn NO-ASN {
 			anywhere [ 3356 ]
 		}
-		match reject-asn-NO-ASN {
-			reject-asn NO-ASN
+		statement reject-asn-NO-ASN {
+			rule match {
+				when {
+					reject-asn NO-ASN;
+				}
+				action continue;
+			}
+			default deny;
 		}
 	}
 
@@ -112,8 +118,14 @@ bus {
 		reject-asn NO-ASN {
 			anywhere [ 65001 ]
 		}
-		match reject-asn-NO-ASN {
-			reject-asn NO-ASN
+		statement reject-asn-NO-ASN {
+			rule match {
+				when {
+					reject-asn NO-ASN;
+				}
+				action continue;
+			}
+			default deny;
 		}
 	}
 

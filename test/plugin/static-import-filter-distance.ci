@@ -43,11 +43,24 @@ connected { }
 fib { kernel { flush-on-stop true; } }
 rib { distance { static 10; } }
 policy {
-    prefix-list SOURCE-REJECT {
-        entry 192.0.2.0/24 { action reject; }
-        entry 0.0.0.0/0 { ge 0; le 32; action accept; }
+    statement SOURCE-REJECT {
+    	rule e1 {
+    		when { prefix 192.0.2.0/24; }
+    		action deny;
+    	}
+    	rule e2 {
+    		when { prefix 0.0.0.0/0 { ge 0; le 32; } }
+    		action continue;
+    	}
+    	default deny;
     }
-    modify SLOW { match { tag [ 4242 ]; } set { distance 5; } }
+    statement SLOW {
+    	rule apply {
+    		when { tag [ 4242 ]; } set { distance 5; }
+    		action continue;
+    	}
+    	default continue;
+    }
 }
 static {
     filter { import { filters [ SOURCE-REJECT SLOW ]; final accept; } }

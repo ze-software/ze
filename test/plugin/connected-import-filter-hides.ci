@@ -26,9 +26,16 @@ interface { backend kernel; }
 fib { kernel { flush-on-stop true; } }
 rib { }
 policy {
-    prefix-list CONNECTED-REJECT {
-        entry 198.18.221.0/24 { action reject; }
-        entry 0.0.0.0/0 { ge 0; le 32; action accept; }
+    statement CONNECTED-REJECT {
+    	rule e1 {
+    		when { prefix 198.18.221.0/24; }
+    		action deny;
+    	}
+    	rule e2 {
+    		when { prefix 0.0.0.0/0 { ge 0; le 32; } }
+    		action continue;
+    	}
+    	default deny;
     }
 }
 connected { filter { import { filters [ CONNECTED-REJECT ]; final accept; } } }

@@ -2100,15 +2100,21 @@ subscribes to its events, and dispatches the prefixes to registered consumers
 
 ```
 policy {
-    match redistribute-bgp-l2tp {
-        family [ ipv4/unicast ipv6/unicast ];
+    statement redistribute-bgp-l2tp {
+        rule allow-ip {
+            when {
+                family [ ipv4/unicast ipv6/unicast ];
+            }
+            action accept;
+        }
+        default deny;
     }
 }
 redistribute {
     destination bgp {
         import l2tp {
             filters [ redistribute-bgp-l2tp ];
-            final accept;
+            final deny;
         }
     }
 }

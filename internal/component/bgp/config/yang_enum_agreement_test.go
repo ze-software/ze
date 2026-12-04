@@ -31,6 +31,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	hubyang "github.com/ze-software/ze/internal/component/hub/yang"
+	policyyang "github.com/ze-software/ze/internal/component/policy/yang"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 )
@@ -39,9 +40,10 @@ import (
 // what the leaves under test need.
 func testModules() map[string]string {
 	return map[string]string{
-		// ze-bgp-conf imports ze-hub-conf, so the closure carries both.
-		"ze-hub-conf.yang": hubyang.ZeHubConf.SourceText(),
-		"ze-bgp-conf.yang": bgpyang.ZeBGPConf.SourceText(),
+		// ze-bgp-conf imports ze-hub-conf and ze-policy-conf, so the closure carries them.
+		"ze-hub-conf.yang":    hubyang.ZeHubConf.SourceText(),
+		"ze-policy-conf.yang": policyyang.ZePolicyConf.SourceText(),
+		"ze-bgp-conf.yang":    bgpyang.ZeBGPConf.SourceText(),
 		// The role plugin augments the `role` container in.
 		"ze-role.yang": roleyang.ZeRole.SourceText(),
 	}

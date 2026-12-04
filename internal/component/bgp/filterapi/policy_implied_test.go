@@ -17,6 +17,7 @@ func (s stubLibraryChain) SameDecisions(other LibraryChain) bool {
 	o, ok := other.(stubLibraryChain)
 	return ok && s.id == o.id
 }
+func (s stubLibraryChain) SameMembers(other LibraryChain) bool  { return s.SameDecisions(other) }
 func (s stubLibraryChain) NamesExternalFilter(_, _ string) bool { return false }
 func (s stubLibraryChain) CanAcceptEarly() bool                 { return false }
 
@@ -26,6 +27,7 @@ type namingLibraryChain struct{ plugin, filter string }
 
 func (namingLibraryChain) Refused() uint64                       { return 0 }
 func (namingLibraryChain) SameDecisions(other LibraryChain) bool { return false }
+func (namingLibraryChain) SameMembers(other LibraryChain) bool   { return false }
 func (n namingLibraryChain) NamesExternalFilter(plugin, filter string) bool {
 	return n.plugin == plugin && n.filter == filter
 }
@@ -35,21 +37,22 @@ type earlyAcceptLibraryChain struct{}
 
 func (earlyAcceptLibraryChain) Refused() uint64                       { return 0 }
 func (earlyAcceptLibraryChain) SameDecisions(other LibraryChain) bool { return false }
+func (earlyAcceptLibraryChain) SameMembers(other LibraryChain) bool   { return false }
 func (earlyAcceptLibraryChain) NamesExternalFilter(_, _ string) bool  { return false }
 func (earlyAcceptLibraryChain) CanAcceptEarly() bool                  { return true }
 
 // TestPolicyCanAcceptEarlyRespectsRFC8212 verifies CanAccept and CanAcceptExport
-// recognize early-accepting statement members under final reject while keeping
+// recognize early-accepting statement members under final deny while keeping
 // unconfigured eBGP policies and unknown export kinds closed.
 //
 // VALIDATES: CanAccept/CanAcceptExport allow configured chains with early-accepting
 //
-//	members (e.g., statement action accept) even under final reject, while
+//	members (e.g., statement action accept) even under final deny, while
 //	refusing unconfigured eBGP policies (RFC 8212) and unknown ExportKind.
 //
 // PREVENTS:  Reactor export/reload admission guards dropping statement-accepted
 //
-//	routes whenever final reject is configured.
+//	routes whenever final deny is configured.
 func TestPolicyCanAcceptEarlyRespectsRFC8212(t *testing.T) {
 	unconfigured := InternalPolicy([]routepolicy.Ref{{Name: "next-hop:auto"}}).WithLibrary(earlyAcceptLibraryChain{})
 	if unconfigured.CanAccept(true) {
@@ -68,10 +71,10 @@ func TestPolicyCanAcceptEarlyRespectsRFC8212(t *testing.T) {
 	}
 	rejectOnly = rejectOnly.WithLibrary(stubLibraryChain{id: 1})
 	if rejectOnly.CanAccept(true) || rejectOnly.CanAccept(false) {
-		t.Fatal("final reject without early-accepting member must not accept")
+		t.Fatal("final deny without early-accepting member must not accept")
 	}
 	if rejectOnly.CanAcceptExport(true, ExportExplicit) {
-		t.Fatal("final reject export without early-accepting member must not accept")
+		t.Fatal("final deny export without early-accepting member must not accept")
 	}
 
 	stmtAccept, err := NewPolicy([]routepolicy.Ref{{Name: "STMT-OUT"}}, routepolicy.FinalReject)
@@ -80,10 +83,10 @@ func TestPolicyCanAcceptEarlyRespectsRFC8212(t *testing.T) {
 	}
 	stmtAccept = stmtAccept.WithLibrary(earlyAcceptLibraryChain{})
 	if !stmtAccept.CanAccept(true) || !stmtAccept.CanAccept(false) {
-		t.Fatal("final reject with early-accepting statement must report CanAccept true")
+		t.Fatal("final deny with early-accepting statement must report CanAccept true")
 	}
 	if !stmtAccept.CanAcceptExport(true, ExportExplicit) || !stmtAccept.CanAcceptExport(false, ExportOrdinaryLearned) {
-		t.Fatal("final reject export with early-accepting statement must report CanAcceptExport true")
+		t.Fatal("final deny export with early-accepting statement must report CanAcceptExport true")
 	}
 	if stmtAccept.CanAcceptExport(true, ExportUnknown) {
 		t.Fatal("unknown ExportKind must fail closed even with early-accepting statement")

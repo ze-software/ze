@@ -6,8 +6,10 @@
 package policychain
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/netip"
 	"runtime/debug"
@@ -19,8 +21,11 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+var stmtFilterLog = slogutil.LazyLogger("bgp.filter")
 
 const (
 	stmtKeyName    = "name"
@@ -48,6 +53,7 @@ type compiledStatement struct {
 	perPrefix   bool
 	hasOps      bool
 	prefix      policyview.Reader
+	reports     []boundReport
 }
 
 // canAccept reports whether any rule or the statement default can return
@@ -217,7 +223,7 @@ func compileBGPStatement(attachment, name string, instance map[string]any, resol
 	}
 
 	for _, entry := range entries {
-		rule, ruleErr := compileBGPStatementRule(attachment, name, entry.Key, entry.Map, resolve)
+		rule, ruleReports, ruleErr := compileBGPStatementRule(attachment, name, entry.Key, entry.Map, resolve)
 		if ruleErr != nil {
 			return nil, ruleErr
 		}
@@ -228,18 +234,19 @@ func compileBGPStatement(attachment, name string, instance map[string]any, resol
 			stmt.hasOps = true
 		}
 		stmt.rules = append(stmt.rules, rule)
+		stmt.reports = append(stmt.reports, ruleReports...)
 	}
 
 	return stmt, nil
 }
 
-func compileBGPStatementRule(attachment, stmtName, ruleName string, ruleCfg map[string]any, resolve policy.InstanceResolver) (compiledBGPRule, error) {
+func compileBGPStatementRule(attachment, stmtName, ruleName string, ruleCfg map[string]any, resolve policy.InstanceResolver) (compiledBGPRule, []boundReport, error) {
 	for _, key := range slices.Sorted(maps.Keys(ruleCfg)) {
 		switch key {
 		case stmtKeyName, stmtKeyWhen, policy.StatementOpSet, policy.StatementOpDel,
 			policy.StatementOpIncrement, policy.StatementOpDecrement, stmtKeyAction:
 		default:
-			return compiledBGPRule{}, fmt.Errorf(
+			return compiledBGPRule{}, nil, fmt.Errorf(
 				"statement %q rule %q: unknown key %q; use when, set, del, increment, decrement, or action",
 				stmtName, ruleName, key)
 		}
@@ -247,11 +254,12 @@ func compileBGPStatementRule(attachment, stmtName, ruleName string, ruleCfg map[
 
 	var cond *policy.Match[MatchRoute]
 	var inlineComms []inlineCommunityGroup
+	var reports []boundReport
 	readsPrefix := false
 	if rawWhen, present := ruleCfg[stmtKeyWhen]; present && rawWhen != nil {
 		whenCfg, ok := rawWhen.(map[string]any)
 		if !ok {
-			return compiledBGPRule{}, fmt.Errorf(
+			return compiledBGPRule{}, nil, fmt.Errorf(
 				"statement %q rule %q: when is %T, want a condition container",
 				stmtName, ruleName, rawWhen)
 		}
@@ -259,28 +267,32 @@ func compileBGPStatementRule(attachment, stmtName, ruleName string, ruleCfg map[
 		var err error
 		inlineComms, filteredWhen, err = parseInlineCommunities(stmtName, ruleName, whenCfg)
 		if err != nil {
-			return compiledBGPRule{}, err
+			return compiledBGPRule{}, nil, err
 		}
 		if len(filteredWhen) > 0 {
 			compiled, err := policy.CompileWhen(MatchConditions, filteredWhen, resolve)
 			if err != nil {
-				return compiledBGPRule{}, fmt.Errorf("statement %q rule %q: %w", stmtName, ruleName, err)
+				return compiledBGPRule{}, nil, fmt.Errorf("statement %q rule %q: %w", stmtName, ruleName, err)
 			}
 			if compiled.Named() {
 				cond = compiled
 			}
 			readsPrefix = slices.Contains(policy.MatchFields(filteredWhen, false), policy.FieldPrefix)
+			reports, err = compileMatchReports(filteredWhen, resolve)
+			if err != nil {
+				return compiledBGPRule{}, nil, fmt.Errorf("statement %q rule %q: %w", stmtName, ruleName, err)
+			}
 		}
 	}
 
 	ops, hasOps, err := compileStatementRuleOps(attachment, stmtName, ruleName, ruleCfg)
 	if err != nil {
-		return compiledBGPRule{}, err
+		return compiledBGPRule{}, nil, err
 	}
 
 	action, err := policy.ParseStatementAction(ruleCfg[stmtKeyAction])
 	if err != nil {
-		return compiledBGPRule{}, fmt.Errorf("statement %q rule %q: %w", stmtName, ruleName, err)
+		return compiledBGPRule{}, nil, fmt.Errorf("statement %q rule %q: %w", stmtName, ruleName, err)
 	}
 
 	return compiledBGPRule{
@@ -291,7 +303,7 @@ func compileBGPStatementRule(attachment, stmtName, ruleName string, ruleCfg map[
 		hasOps:            hasOps,
 		readsPrefix:       readsPrefix,
 		action:            action,
-	}, nil
+	}, reports, nil
 }
 
 // statementDefaultDecision maps a compiled statement default into a member Decision.
@@ -391,9 +403,23 @@ func (c *Chain) runStatementMember(m *member, view *policyview.View, sets *RunSe
 func (c *Chain) runStatement(m *member, view *policyview.View, sets *RunSets, display bool) (Decision, error) {
 	stmt := m.statement
 	if !stmt.perPrefix {
-		return c.runStatementDirect(m, stmt, view, sets, netip.Prefix{}, false, display)
+		dec, err := c.runStatementDirect(m, stmt, view, sets, netip.Prefix{}, false, display)
+		if err == nil && stmt.reporting(display) {
+			stmt.report(&sets.stmtRoute, sets, dec, 0, 0, nil)
+		}
+		return dec, err
 	}
 	return c.runStatementPerPrefix(m, stmt, view, sets, display)
+}
+
+func ruleReportsRefusal(ruleAction policy.StatementAction, stmtDefault policy.StatementDefault, display bool) bool {
+	if display {
+		return false
+	}
+	if ruleAction == policy.StatementActionAccept {
+		return true
+	}
+	return ruleAction == policy.StatementActionContinue && stmtDefault == policy.StatementDefaultDeny
 }
 
 // runStatementDirect evaluates stmt's rules in order against view (and prefix
@@ -409,6 +435,7 @@ func (c *Chain) runStatementDirect(m *member, stmt *compiledStatement, view *pol
 	for i := range stmt.rules {
 		rule := &stmt.rules[i]
 		sets.stmtRoute.AcceptAction = rule.action == policy.StatementActionAccept
+		sets.stmtRoute.Reports = ruleReportsRefusal(rule.action, stmt.stmtDefault, display)
 		matched, err := rule.matches(&sets.stmtRoute)
 		if err != nil {
 			return DecisionUnspecified, err
@@ -484,6 +511,11 @@ func (c *Chain) applyStatementRuleOps(m *member, rule *compiledBGPRule, view *po
 	if err := c.applyMemberOverlays(view, sets); err != nil {
 		return err
 	}
+	if !display && rule.ops.logDelta != "" {
+		if lg := stmtFilterLog(); lg.Enabled(context.Background(), slog.LevelInfo) {
+			lg.Info("modify apply", "filter", m.name, "rule", rule.name, "delta", rule.ops.logDelta)
+		}
+	}
 	if display {
 		return sets.stmtTrace.merge(&sets.member)
 	}
@@ -514,7 +546,16 @@ func (c *Chain) runStatementPerPrefix(m *member, stmt *compiledStatement, view *
 		return DecisionPass, nil
 	}
 	if single {
-		return c.runStatementDirect(m, stmt, view, sets, prefix, withdraw, display)
+		dec, runErr := c.runStatementDirect(m, stmt, view, sets, prefix, withdraw, display)
+		if runErr == nil && stmt.reporting(display) {
+			one := [1]netip.Prefix{prefix}
+			accepted, rejected := 1, 0
+			if dec == DecisionReject {
+				accepted, rejected = 0, 1
+			}
+			stmt.report(&sets.stmtRoute, sets, dec, accepted, rejected, one[:])
+		}
+		return dec, runErr
 	}
 	return c.runStatementMultiPrefix(m, stmt, view, sets, bodyNLRI, mpReach, withdrawn, mpUnreach, display)
 }
@@ -610,6 +651,8 @@ type multiPrefixWalk struct {
 	view              *policyview.View
 	sets              *RunSets
 	display           bool
+	collecting        bool
+	judged            []netip.Prefix
 	accepted          int
 	rejected          int
 	whole             bool
@@ -631,7 +674,15 @@ func (c *Chain) runStatementMultiPrefix(
 	for section := range sets.stmtDrops {
 		sets.stmtDrops[section] = sets.stmtDrops[section][:0]
 	}
-	w := multiPrefixWalk{chain: c, m: m, stmt: stmt, view: view, sets: sets, display: display}
+	w := multiPrefixWalk{
+		chain:      c,
+		m:          m,
+		stmt:       stmt,
+		view:       view,
+		sets:       sets,
+		display:    display,
+		collecting: stmt.reporting(display),
+	}
 
 	if err := w.section(NLRISectionAnnounce, family.IPv4Unicast, bodyNLRI); err != nil {
 		return DecisionUnspecified, err
@@ -651,13 +702,20 @@ func (c *Chain) runStatementMultiPrefix(
 	}
 
 	if w.whole {
+		if w.collecting {
+			stmt.report(&sets.stmtRoute, sets, DecisionReject, w.accepted, w.rejected, w.judged)
+		}
 		return DecisionReject, nil
 	}
 	if w.accepted == 0 {
+		dec := DecisionReject
 		if w.rejected == 0 {
-			return DecisionPass, nil
+			dec = DecisionPass
 		}
-		return DecisionReject, nil
+		if w.collecting {
+			stmt.report(&sets.stmtRoute, sets, dec, w.accepted, w.rejected, w.judged)
+		}
+		return dec, nil
 	}
 
 	sets.member.copyFrom(&sets.stmtSurviving)
@@ -682,6 +740,9 @@ func (c *Chain) runStatementMultiPrefix(
 				return DecisionUnspecified, err
 			}
 		}
+	}
+	if w.collecting {
+		stmt.report(&sets.stmtRoute, sets, w.survivingDecision, w.accepted, w.rejected, w.judged)
 	}
 	return w.survivingDecision, nil
 }
@@ -736,6 +797,9 @@ func (w *multiPrefixWalk) cidrSection(section NLRISection, fam family.Family, nl
 		if !ok {
 			return errors.Join(policyview.ErrMalformed, errMatchCIDRFraming)
 		}
+		if w.collecting {
+			w.judged = append(w.judged, prefix)
+		}
 		dec, err := w.chain.evalPrefixRulesTentative(w.m, w.stmt, w.view, w.sets, prefix, withdraw, w.display)
 		if err != nil {
 			return err
@@ -763,6 +827,9 @@ func (w *multiPrefixWalk) flowSpecSection(fam family.Family, nlri []byte, addPat
 		if !destination.IsValid() {
 			w.whole = true
 			return true
+		}
+		if w.collecting {
+			w.judged = append(w.judged, destination)
 		}
 		dec, evalErr := w.chain.evalPrefixRulesTentative(w.m, w.stmt, w.view, w.sets, destination, false, w.display)
 		if evalErr != nil {
@@ -811,7 +878,8 @@ func (c *Chain) evalPrefixRulesTentative(
 	withdraw, display bool,
 ) (Decision, error) {
 	sets.stmtEntry.Reset()
-	sets.stmtRoute = MatchRoute{View: view, Prefix: prefix, Withdraw: withdraw}
+	counted := sets.stmtRoute.Counted
+	sets.stmtRoute = MatchRoute{View: view, Prefix: prefix, Withdraw: withdraw, Counted: counted}
 
 	overlaid := false
 	if stmt.hasOps {
@@ -836,6 +904,7 @@ func (c *Chain) evalPrefixRulesTentative(
 	for i := range stmt.rules {
 		rule := &stmt.rules[i]
 		sets.stmtRoute.AcceptAction = rule.action == policy.StatementActionAccept
+		sets.stmtRoute.Reports = ruleReportsRefusal(rule.action, stmt.stmtDefault, display)
 		matched, err := rule.matches(&sets.stmtRoute)
 		if err != nil {
 			rollback()

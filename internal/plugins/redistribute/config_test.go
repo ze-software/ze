@@ -179,7 +179,8 @@ func TestReloadThatDeletesTheRootInstallsAnEmptyEvaluator(t *testing.T) {
 
 // chainSections is the delivery for `redistribute { destination <dest> {
 // import fakeredist { filters [ T42 ]; final <final>; } } }` beside a policy
-// root defining `match T42 { tag [ 42 ]; }`. An empty final names no chain.
+// root defining `statement T42` accepting tag 42 and denying others. An empty
+// final names no chain.
 func chainSections(t *testing.T, dest, final string) []sdk.ConfigSection {
 	t.Helper()
 	tree := config.NewTree()
@@ -195,7 +196,7 @@ func chainSections(t *testing.T, dest, final string) []sdk.ConfigSection {
 	redist.AddListEntry("destination", dest, destTree)
 	sections, err := config.BuildPluginConfigSections(tree.ToPluginMap(), []string{configRoot})
 	require.NoError(t, err)
-	return append(sections, sdk.ConfigSection{Root: policy.RootName, Data: `{"policy":{"match":{"T42":{"tag":["42"]}}}}`})
+	return append(sections, sdk.ConfigSection{Root: policy.RootName, Data: `{"policy":{"statement":{"T42":{"default":"deny","rule":{"r":{"when":{"tag":["42"]},"action":"accept"}}}}}}`})
 }
 
 // TestRuleChainCompilesFromPolicy is AC-14 at the orchestrator's config: an

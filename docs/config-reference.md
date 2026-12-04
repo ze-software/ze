@@ -381,7 +381,7 @@ ever rejects, so the action is in the name. The list is an unordered reject set:
 a route is rejected when any keyword matches, and there is no ordering between
 them.
 
-```
+```text
 policy {
     reject-asn NO-TRANSIT {
         indirect [ 174 701 3356 ];
@@ -390,8 +390,12 @@ policy {
         }
         regex    [ "^3356 174 " ];
     }
-    match reject-asn-NO-TRANSIT {
-        reject-asn NO-TRANSIT;
+    statement reject-asn-NO-TRANSIT {
+        rule allow-clean {
+            when { reject-asn NO-TRANSIT; }
+            action continue;
+        }
+        default deny;
     }
 }
 
@@ -442,22 +446,30 @@ matrix and [architecture/bgp/filter-path-asn.md](architecture/bgp/filter-path-as
 for the design.
 <!-- source: internal/component/bgp/plugins/filter_path_asn/yang/ze-filter-path-asn.yang -- list reject-asn -->
 
-## Route Modification Policy
+## Policy Statements and Attribute Operations
 
-A `modify` policy carries its own `match` container, so one policy can change
-only the routes that carry a stated community. A route that meets no stated
-value passes through unchanged rather than being rejected. An absent `match`
-container applies the operations to every route.
+A `policy { statement <name> }` block holds ordered `rule <name>` entries and
+an optional `default` (`continue` by default, or `accept`/`deny`). Each rule
+pairs optional `when` conditions (inline `prefix <cidr> { ge; le; }`, pure-data
+`prefix-list`, `as-path`, `as-path-length`, `reject-asn`, `community-match`,
+inline BGP `community`/`large-community`/`extended-community`,
+`rpki-validation-state`, and route-source conditions) with optional `set`,
+`del`, `increment`, or `decrement` operations and a mandatory `action`
+(`accept`, `deny`, `next`, or `continue`). An absent `when` container matches
+every route, and an unmatched rule steps to the next rule (or `default`).
 
-```
+```text
 policy {
-    modify scrub-med {
-        match {
-            community          [ 65001:100 ];
-            large-community    [ 65001:100:200 ];
-            extended-community [ target:65000:100 ];
+    statement scrub-med {
+        rule drop-med-on-comm {
+            when {
+                community          [ 65001:100 ];
+                large-community    [ 65001:100:200 ];
+                extended-community [ target:65000:100 ];
+            }
+            del { med; }
+            action continue;
         }
-        del { med; }
     }
 }
 
@@ -473,27 +485,36 @@ bgp {
 
 | Leaf | Type | Default | Description |
 |------|------|---------|-------------|
-| `match/community` | leaf-list of string | (none) | Match the COMMUNITIES attribute (RFC 1997) |
-| `match/large-community` | leaf-list of string | (none) | Match the Large Communities attribute (RFC 8092) |
-| `match/extended-community` | leaf-list of string | (none) | Match the Extended Communities attribute (RFC 4360) |
-| `del/med` | empty | (none) | Remove the MULTI_EXIT_DISC attribute (RFC 4271 type 4) from the route |
+| `when/prefix` | keyed list (`prefix`, optional `ge`, `le`) | (none) | Inline CIDR prefix match (exact match when neither `ge` nor `le` is set) |
+| `when/prefix-list` | string (`ze:reference`) | (none) | Match pure-data `policy { prefix-list }` (named entries, exact-match default) |
+| `when/as-path` | string (`ze:reference`) | (none) | Match pure-data `policy { as-path-list }` (BGP only) |
+| `when/community-match` | string (`ze:reference`) | (none) | Match pure-data `policy { community-match }` (BGP only) |
+| `when/community` | leaf-list of string | (none) | Match the COMMUNITIES attribute (RFC 1997, BGP only) |
+| `when/large-community` | leaf-list of string | (none) | Match the Large Communities attribute (RFC 8092, BGP only) |
+| `when/extended-community` | leaf-list of string | (none) | Match the Extended Communities attribute (RFC 4360, BGP only) |
+| `del/med` | empty | (none) | Remove the MULTI_EXIT_DISC attribute (RFC 4271 type 4) from the route (import only) |
+| `action` | enum (`accept`, `deny`, `next`, `continue`) | mandatory | Rule decision when `when` holds |
+| `default` | enum (`continue`, `accept`, `deny`) | `continue` | Statement fallback after the last rule |
 
 `del { med; }` is the mechanism RFC 4271 Section 5.1.4 requires. It works on
-an import chain only. An export chain refuses it and logs why, because RFC 4271
-Section 9.1.2.2 makes MULTI_EXIT_DISC part of the decision process.
+an import chain only. An export chain refuses it at config load and logs why,
+because RFC 4271 Section 9.1.2.2 makes MULTI_EXIT_DISC part of the decision
+process (`doctor-bgp-modify-med-ignored`).
 
 The `set { }` container holds `local-preference`, `med`, `origin`, `next-hop`,
-`as-path-prepend`, and the community add and remove leaf-lists. On a BGP import
-chain, attaching an active `modify` carrying `set { as-path-prepend }` is
-refused at config load (`ze config validate`, commit, boot, and reload) for any
-peer or dynamic group whose effective `session { rs-client }` is `true`
-(enforced by `bgp-rs` per RFC 7947 Section 2.2.2.1) or whose effective
-`session { asn { local-options } }` contains `no-prepend` (enforced by
-`bgp-filter-modify`); export-chain `as-path-prepend`, non-RS peers without
+`as-path-prepend`, and the community add and remove leaf-lists on BGP (and
+`distance`, `tag`, `metric`, `metric-type` on Loc-RIB/IGP/redistribution). On a
+BGP import chain, attaching an active `statement` carrying `set { as-path-prepend }`
+is refused at config load (`ze config validate`, commit, boot, and reload) for
+any peer or dynamic group whose effective `session { rs-client }` is `true`
+(RFC 7947 Section 2.2.2.1) or whose effective `session { asn { local-options } }`
+contains `no-prepend`; export-chain `as-path-prepend`, non-RS peers without
 `no-prepend`, and deactivated (`inactive`) import references remain allowed.
 The `del { }` container holds `med`. The `increment { }` and `decrement { }`
-containers are unchanged.
-<!-- source: internal/component/bgp/plugins/filter_modify/yang/ze-filter-modify.yang -- list modify -->
+containers support `local-preference`, `med`, and `aigp`.
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list statement -->
+<!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- augment /policy:policy/policy:statement/policy:rule/policy:set -->
+<!-- source: internal/component/bgp/config/statement_checks.go -- checkExportStatementMEDDelete, validateStatementImportASPathPrepend -->
 
 ### `bgp { defaults { attribute { } } }`
 

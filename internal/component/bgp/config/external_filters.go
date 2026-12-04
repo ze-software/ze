@@ -54,7 +54,7 @@ func checkExternalChainRef(reference, attachment, context string) error {
 	if ok {
 		return judgeExternalChainRef(pluginName, declared, ref)
 	}
-	if reg := registry.Lookup(pluginName); reg != nil && servesNoFilter(reg) {
+	if reg := registry.LookupWithoutYANG(pluginName); reg != nil && servesNoFilter(reg) {
 		return refuseFilterlessPlugin(reg.Name, ref)
 	}
 	pendingExternal.mu.Lock()
@@ -88,14 +88,14 @@ func servesNoFilter(reg *registry.Registration) bool {
 // refuseFilterlessPlugin refuses at config load a member naming a compiled-in
 // plugin that serves no filter (servesNoFilter). The prefix-list,
 // as-path-list, as-path-length, community-match and reject-asn plugins are
-// reached from a BGP chain through a match instance, so the refusal names
+// reached from a BGP chain through a policy statement, so the refusal names
 // that fix.
 func refuseFilterlessPlugin(pluginName string, ref externalChainRef) error {
 	var tb textbuf.Buffer
 	tb.Str(ref.context).Str(": chain names ").Quoted(ref.reference).Str(", and plugin ").Quoted(pluginName).
-		Str(" serves no policy filter, so the member would never run; name a match instance instead, ").
-		Str("for instance policy { match FROM-").Str(ref.filter).Str(" { <condition> ").Str(ref.filter).
-		Str("; } } and filters [ FROM-").Str(ref.filter).Str(" ]")
+		Str(" serves no policy filter, so the member would never run; name a policy statement instead, ").
+		Str("for instance policy { statement FROM-").Str(ref.filter).Str(" { rule r { when { <condition> ").Str(ref.filter).
+		Str("; } action accept; } } } and filters [ FROM-").Str(ref.filter).Str(" ]")
 	return errors.New(tb.String())
 }
 

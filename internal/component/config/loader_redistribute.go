@@ -165,16 +165,16 @@ func importChain(entry *Tree, source, destination string) (redistribute.ImportRu
 	if !ok {
 		if len(rule.Filters) > 0 {
 			return redistribute.ImportRule{}, fmt.Errorf("redistribute: import %q under destination %q names filters and no final; "+
-				"every configured policy requires a final decision; write import %s { filters [ NAME ]; final accept; } or final reject",
+				"every configured policy requires a final decision; write import %s { filters [ NAME ]; final accept; } or final deny",
 				source, destination, source)
 		}
 		return rule, nil
 	}
 	switch final {
-	case "accept", "reject":
+	case "accept", "deny":
 		rule.Final = final
 		return rule, nil
 	}
-	return redistribute.ImportRule{}, fmt.Errorf("redistribute: import %q under destination %q has an invalid final %q; write final accept or final reject",
+	return redistribute.ImportRule{}, fmt.Errorf("redistribute: import %q under destination %q has an invalid final %q; write final accept or final deny",
 		source, destination, final)
 }

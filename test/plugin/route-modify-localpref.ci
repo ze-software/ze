@@ -5,12 +5,12 @@
 #
 # Flow:
 # 1. ze-peer sends UPDATE: ORIGIN=IGP, AS_PATH=[65001], NEXT_HOP=1.1.1.1, NLRI=10.0.0.0/24
-# 2. Filter chain calls bgp-filter-modify:PREFER-LOCAL
+# 2. Filter chain calls bgp-filter-PREFER-LOCAL
 # 3. Plugin returns action=modify delta="local-preference 200"
 # 4. Engine merges delta and applies wire-level modification
 # 5. Plugin log confirms "modify apply filter=PREFER-LOCAL"
 
-option=env:var=ze.log.bgp.filter.modify:value=info
+option=env:var=ze.log.bgp.filter:value=info
 
 stdin=peer:terminator=EOF_PEER
 # The peer has no expectation left once it sends, so without linger it closes
@@ -34,10 +34,14 @@ bus {
 	}
 }
 policy {
-	modify PREFER-LOCAL {
-		set {
+	statement PREFER-LOCAL {
+		rule apply {
+			set {
 			local-preference 200
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 
@@ -65,14 +69,14 @@ bgp {
 
 		filter {
 			export { final accept; }
-			import { filters [ modify:PREFER-LOCAL ]; final accept; }
+			import { filters [ PREFER-LOCAL ]; final accept; }
 		}
 	}
 }
 EOF_CONF
 
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
-cmd=foreground:seq=2:exec=ze --plugin ze.bgp-filter-modify --plugin ze.bgp-adj-rib-in -:stdin=ze-bgp:timeout=15s
+cmd=foreground:seq=2:exec=ze --plugin ze.bgp-adj-rib-in -:stdin=ze-bgp:timeout=15s
 expect=exit:code=0
 # The modify filter must have been invoked with the correct delta.
 expect=stderr:pattern=modify apply

@@ -59,15 +59,16 @@ bus {
 	endpoint bgp-rib {
 		internal bgp-rib;
 	}
-	endpoint bgp-filter-modify {
-		internal bgp-filter-modify;
-	}
 }
 policy {
-	modify PREPEND-OUT {
-		set {
+	statement PREPEND-OUT {
+		rule apply {
+			set {
 			as-path-prepend 1;
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 bgp {
@@ -101,7 +102,7 @@ bgp {
 		# and attach the single-prepend modifier on export.
 		filter {
 			import { final accept; }
-			export { filters [ bgp-filter-modify:PREPEND-OUT ]; final accept; }
+			export { filters [ PREPEND-OUT ]; final accept; }
 		}
 		update {
 			attribute {

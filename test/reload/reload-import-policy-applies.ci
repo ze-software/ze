@@ -1,7 +1,9 @@
 # Test: an import-policy edit is ENFORCED after reload, not merely displayed
 # Initial config: peer1 imports prefix-list-ALLOW (match on prefix-list ALLOW: 10.0.0.0/8 ge 16 le 24 -> accept)
 # After SIGHUP:   peer1 imports prefix-list-DENY  (match on prefix-list DENY: same entry -> reject)
-# Expected: the SAME route evaluates to accept before the reload and reject after it.
+# Expected: the SAME route evaluates to accept before the reload and withdraw after it:
+# an import denial that is not a teardown shows what the session delivers, the
+# withdrawal of the route the peer sent before (dryRunImportDenial).
 #
 # VALIDATES: AC-1 -- "the new chain is enforced on subsequently evaluated routes;
 #            a prefix newly rejected by the new policy is no longer accepted".
@@ -20,9 +22,10 @@
 #
 # NON-VACUITY, without a timing dependency: control-peer carries the ALLOW chain in
 # BOTH configs, and the SAME route is evaluated against both peers AFTER the reload.
-# control-peer must answer accept and peer1 must answer reject. A route that could
-# not be accepted at all, a broken prefix-list plugin, or a malformed UPDATE all
-# make the control answer something other than accept, so "reject" cannot pass for
+# control-peer must answer accept and peer1 must answer withdraw, with the resulting
+# text `nlri del 10.0.0.0/24`. A route that could not be accepted at all, a broken
+# prefix-list plugin, or a malformed UPDATE all make the control answer something
+# other than accept, so "withdraw" cannot pass for
 # the wrong reason. Evaluating peer1 BEFORE the reload would be the obvious control
 # and is not available: a plugin cannot dispatch a command before api.ready(), and
 # ze lifts its peer-up barrier on that same signal, so a pre-reload evaluation would
@@ -66,24 +69,36 @@ bus {
 }
 	policy {
 		prefix-list ALLOW {
-			entry 10.0.0.0/8 {
-				ge 16
-				le 24
-				action accept
+			entry e1 {
+				prefix 10.0.0.0/8;
+				ge 16;
+				le 24;
 			}
 		}
-		match prefix-list-ALLOW {
-			prefix-list ALLOW
+		statement prefix-list-ALLOW {
+			rule match {
+				when {
+					prefix-list ALLOW;
+				}
+				action continue;
+			}
+			default deny;
 		}
 		prefix-list DENY {
-			entry 10.0.0.0/8 {
-				ge 16
-				le 24
-				action reject
+			entry e1 {
+				prefix 10.0.0.0/8;
+				ge 16;
+				le 24;
 			}
 		}
-		match prefix-list-DENY {
-			prefix-list DENY
+		statement prefix-list-DENY {
+			rule match {
+				when {
+					prefix-list DENY;
+				}
+				action deny;
+			}
+			default continue;
 		}
 	}
 
@@ -183,24 +198,36 @@ bus {
 }
 	policy {
 		prefix-list ALLOW {
-			entry 10.0.0.0/8 {
-				ge 16
-				le 24
-				action accept
+			entry e1 {
+				prefix 10.0.0.0/8;
+				ge 16;
+				le 24;
 			}
 		}
-		match prefix-list-ALLOW {
-			prefix-list ALLOW
+		statement prefix-list-ALLOW {
+			rule match {
+				when {
+					prefix-list ALLOW;
+				}
+				action continue;
+			}
+			default deny;
 		}
 		prefix-list DENY {
-			entry 10.0.0.0/8 {
-				ge 16
-				le 24
-				action reject
+			entry e1 {
+				prefix 10.0.0.0/8;
+				ge 16;
+				le 24;
 			}
 		}
-		match prefix-list-DENY {
-			prefix-list DENY
+		statement prefix-list-DENY {
+			rule match {
+				when {
+					prefix-list DENY;
+				}
+				action deny;
+			}
+			default continue;
 		}
 	}
 

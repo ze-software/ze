@@ -277,9 +277,9 @@ func (f routeChain) Evaluate(r ribpolicy.Route) ribpolicy.Verdict { return f(r) 
 // carries no tag, never as tag 0. A level or path type outside the numbering
 // fails the batch.
 func TestRouteInstallTagReachesGate(t *testing.T) {
-	reject4242, err := policy.CompileRouteMatch(map[string]any{"action": "reject", "tag": []any{"4242"}}, false, nil)
+	when4242, err := policy.CompileRouteWhen(map[string]any{"tag": []any{"4242"}}, nil)
 	if err != nil {
-		t.Fatalf("compile match: %v", err)
+		t.Fatalf("compile when: %v", err)
 	}
 	var seen []ribpolicy.Route
 	var mu sync.Mutex
@@ -287,7 +287,7 @@ func TestRouteInstallTagReachesGate(t *testing.T) {
 		mu.Lock()
 		seen = append(seen, r)
 		mu.Unlock()
-		if rejects, err := reject4242.Rejects(&r); err != nil || rejects {
+		if matched, err := when4242.Matches(&r); err != nil || matched {
 			return ribpolicy.Verdict{Action: ribpolicy.ActionReject}
 		}
 		return ribpolicy.Verdict{Action: ribpolicy.ActionAccept}

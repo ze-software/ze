@@ -268,13 +268,17 @@ comparison, so removal must not occur after selection before an IBGP
 readvertisement.
 
 The public `del { med; }` mechanism satisfies Section 5.1.4 by running on the
-import chain only. `bgp-filter-modify` answers the removal as a `med` remove
-in its Sets on an import chain, and `removeMED`
-(`internal/component/bgp/policychain/external_attributes.go`) applies it there.
-On an export chain `medRemoveFor`
-(`internal/component/bgp/plugins/filter_modify/filter_modify.go`) withholds the
-removal and logs a warning, and `removeMED` fails an export route whose filter
-answers one. `medPropagationAllowedTo`
+import chain only. In-process `policy { statement }` rules compile `del { med; }`
+via `parseStatementDelBlock`
+(`internal/component/bgp/policychain/statement_ops.go`) into a `med` remove in
+`Sets` on an import chain, and `removeMED`
+(`internal/component/bgp/policychain/external_attributes.go`) enforces the same
+boundary for external plugin filters. On an export chain
+`checkExportStatementMEDDelete`
+(`internal/component/bgp/config/statement_checks.go`) refuses the config at
+load (and `bgp-statement-med-export` flags it under `doctor-bgp-modify-med-ignored`),
+`parseStatementDelBlock` refuses export compilation, and `removeMED` fails an
+export route whose external filter answers one. `medPropagationAllowedTo`
 (`internal/component/bgp/reactor/forward_med.go`) returns true for every non-eBGP
 destination. That path keeps the value used for comparison aligned with the value
 advertised to an IBGP peer.
@@ -356,7 +360,7 @@ recording, and `DirectionSent` events:
 |------|------|-----------|---------|
 | LOCAL_PREF | `rfc4271_forward_local_pref_test.go` | `test/plugin/local-pref-strip-ebgp.ci` | `test/interop/scenarios/bgp-local-pref-strip-gobgp/` |
 | MULTI_EXIT_DISC, the propagation rule | `forward_med_test.go`, `rfc4271_originated_med_established_test.go` | `test/plugin/med-not-propagated-across-as.ci`, `test/plugin/med-locally-set-reaches-peer.ci` | `test/interop/scenarios/bgp-med-across-as-gobgp/` |
-| MULTI_EXIT_DISC, the configured removal | `forward_med_test.go`, `filter_modify/rfc4271_modify_test.go` | `test/plugin/med-removal-configured.ci`, `test/plugin/med-removal-before-decision.ci`, `test/plugin/med-removal-export-refused.ci` | `test/interop/scenarios/bgp-med-remove-configured-gobgp/` |
+| MULTI_EXIT_DISC, the configured removal | `forward_med_test.go`, `policychain/rfc4271_statement_modify_test.go` | `test/plugin/med-removal-configured.ci`, `test/plugin/med-removal-before-decision.ci`, `test/plugin/med-removal-export-refused.ci` | `test/interop/scenarios/bgp-med-remove-configured-gobgp/` |
 | MULTI_EXIT_DISC, IBGP post-selection preservation | `forward_med_test.go`, `rfc4271_ordinary_med_readvertisement_test.go` | `test/plugin/med-ibgp-post-selection-removal.ci` (route-server rail), `test/plugin/med-ibgp-ordinary-post-selection-removal.ci` (ordinary `bgp-rib` rail) | `test/interop/scenarios/bgp-med-ibgp-post-selection-removal-gobgp/` (route-server rail), `test/interop/scenarios/bgp-med-ibgp-ordinary-post-selection-removal-gobgp/` (ordinary `bgp-rib` rail) |
 | Origin Validation State (`0x43/0x00`), eBGP boundary | `rfc8097_origin_validation_state_test.go` | `test/plugin/rpki-ov-community-ebgp-boundary.ci` | `test/interop/scenarios/bgp-rpki-ov-ebgp-boundary-gobgp/` |
 
@@ -384,5 +388,6 @@ suppression only where there is one to remove.
 <!-- source: internal/component/bgp/policychain/chain.go -- overlayMEDRemove -->
 <!-- source: internal/component/bgp/policychain/sets.go -- Sets.ApplyTo, the med suppression -->
 <!-- source: internal/component/bgp/reactor/forward_med.go -- medPropagationAllowedTo, the internal-destination exemption Section 9.1.2.2 rests on -->
-<!-- source: internal/component/bgp/plugins/filter_modify/filter_modify.go -- medRemoveFor, the export-chain warning -->
+<!-- source: internal/component/bgp/policychain/statement_ops.go -- parseStatementDelBlock -->
+<!-- source: internal/component/bgp/config/statement_checks.go -- checkExportStatementMEDDelete -->
 <!-- source: internal/component/bgp/policychain/external_attributes.go -- removeMED, the export-chain refusal -->

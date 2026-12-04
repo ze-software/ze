@@ -34,11 +34,21 @@ bus {
 
 policy {
 	prefix-list WIDE {
-		entry 10.1.0.0/24 { action accept; }
-		entry 10.2.0.0/24 { action accept; }
+		entry e1 {
+			prefix 10.1.0.0/24;
+		}
+		entry e2 {
+			prefix 10.2.0.0/24;
+		}
 	}
-	match prefix-list-WIDE {
-		prefix-list WIDE;
+	statement prefix-list-WIDE {
+		rule match {
+			when {
+				prefix-list WIDE;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 redistribute {
@@ -76,10 +86,18 @@ bus {
 
 policy {
 	prefix-list NARROW {
-		entry 10.1.0.0/24 { action accept; }
+		entry e1 {
+			prefix 10.1.0.0/24;
+		}
 	}
-	match prefix-list-NARROW {
-		prefix-list NARROW;
+	statement prefix-list-NARROW {
+		rule match {
+			when {
+				prefix-list NARROW;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 redistribute {

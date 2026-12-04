@@ -1,6 +1,6 @@
 # Test: removed `session { next-hop }` is refused while export-chain next-hop
 # syntax (`next-hop:self`, `next-hop:unchanged`, `next-hop:auto`, and
-# `policy { modify { set { next-hop ... } } }`) validates cleanly and enforces
+# `policy { statement { set { next-hop ... } } }`) validates cleanly and enforces
 # direction and deactivation rules.
 #
 # Question: does `ze config validate` reject removed `session { next-hop }`,
@@ -15,10 +15,14 @@
 
 stdin=valid:terminator=EOF_VALID
 policy {
-	modify nh-v6 {
-		set {
+	statement nh-v6 {
+		rule apply {
+			set {
 			next-hop 2001:db8::1;
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 bgp {
@@ -37,7 +41,7 @@ bgp {
 			asn { remote 65000; }
 		}
 		filter {
-			import { filters [ modify:nh-v6 ]; final accept; }
+			import { filters [ nh-v6 ]; final accept; }
 			export { filters [ next-hop:self ]; final accept; }
 		}
 	}
@@ -74,7 +78,7 @@ bgp {
 			asn { remote 65003; }
 		}
 		filter {
-			export { filters [ modify:nh-v6 ]; final accept; }
+			export { filters [ nh-v6 ]; final accept; }
 		}
 	}
 }
@@ -134,10 +138,14 @@ EOF_IMPORT_BUILTIN
 
 stdin=import-modify-self:terminator=EOF_IMPORT_MODIFY
 policy {
-	modify nh-self {
-		set {
+	statement nh-self {
+		rule apply {
+			set {
 			next-hop self;
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 bgp {
@@ -151,7 +159,7 @@ bgp {
 			asn { local 65000; remote 65001; }
 		}
 		filter {
-			import { filters [ modify:nh-self ]; final accept; }
+			import { filters [ nh-self ]; final accept; }
 		}
 	}
 }
@@ -165,7 +173,7 @@ cmd=foreground:seq=2:exec=ze config validate -:stdin=removed-session-nexthop:exi
 expect=exit:code=1
 expect=stdout:contains=next-hop:self
 expect=stdout:contains=next-hop:unchanged
-expect=stdout:contains=policy { modify
+expect=stdout:contains=policy { statement
 
 cmd=foreground:seq=3:exec=ze config validate -:stdin=inactive-auto:exit=1
 expect=exit:code=1

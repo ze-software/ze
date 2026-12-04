@@ -125,7 +125,7 @@ func rfc8212ReloadPrepare(tree *config.Tree, mode string) error {
 	if err := os.WriteFile("rfc8212.fault", []byte(mode), 0o600); err != nil {
 		return err
 	}
-	if err := rfc8212ReloadPolicy(tree, actionReject); err != nil {
+	if err := rfc8212ReloadPolicy(tree, actionDeny); err != nil {
 		return err
 	}
 	format := tree.GetContainerPath("environment/cli/format")
@@ -192,7 +192,7 @@ func rfc8212ReloadOwner(ctx context.Context, p *sdk.Plugin, wire *rfc8212ReloadW
 		if !waitForFile(ctx, "fault.finalize", 80, liveStagesPollDelay) {
 			return errors.New("finalization failure callback never ran")
 		}
-		if err := rfc8212ReloadRunning(ctx, p, actionReject); err != nil {
+		if err := rfc8212ReloadRunning(ctx, p, actionDeny); err != nil {
 			return err
 		}
 		if err := wire.wait(ctx, "10.72.2.0/24", "10.72.3.0/24"); err != nil {

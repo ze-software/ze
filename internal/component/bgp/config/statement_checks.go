@@ -23,8 +23,9 @@ import (
 )
 
 const (
-	// codeDoctorBGPModifyMEDIgnored is shared with filter_modify until Phase 4B
-	// retires bgp-filter-modify and moves its CodeMeta into register_doctor_codes.go.
+	// codeDoctorBGPModifyMEDIgnored fires when a policy statement rule containing
+	// `del { med; }` is referenced from a BGP export chain where RFC 4271
+	// Section 5.1.4 restricts MED deletion to import chains.
 	codeDoctorBGPModifyMEDIgnored = "doctor-bgp-modify-med-ignored"
 
 	statementMEDExportCheckName = "bgp-statement-med-export"

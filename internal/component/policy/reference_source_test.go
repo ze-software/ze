@@ -16,8 +16,8 @@ import (
 )
 
 // referencePolicy defines one instance of each case the source tells apart:
-// pure-data prefix-list and community-match lists with their executable match
-// and statement wrappers, a match both IS-IS and BGP refuse for the tag it
+// pure-data prefix-list and community-match lists with their executable
+// statement wrappers, a statement both IS-IS and BGP refuse for the tag it
 // reads, and a policy route entry, which is no filter at all.
 const referencePolicy = `
 policy {
@@ -27,11 +27,19 @@ policy {
 	community-match C {
 		entry no-export { type standard; }
 	}
-	match FROM-P {
-		prefix-list P;
+	statement FROM-P {
+		rule r1 {
+			when { prefix-list P; }
+			action accept;
+		}
+		default deny;
 	}
-	match FROM-C {
-		community C;
+	statement FROM-C {
+		rule r1 {
+			when { community-match C; }
+			action accept;
+		}
+		default deny;
 	}
 	statement STMT-P {
 		rule r1 {
@@ -39,8 +47,12 @@ policy {
 			action accept;
 		}
 	}
-	match TAGGED {
-		tag [ 100 ];
+	statement TAGGED {
+		rule r1 {
+			when { tag [ 100 ]; }
+			action accept;
+		}
+		default deny;
 	}
 	route R {
 		interface "eth*";
@@ -109,7 +121,7 @@ isis {
 }
 bgp {
 	peer peer1 {
-		filter { import { filters [ FROM-P FROM-C STMT-P match:FROM-P match:FROM-C external-plugin:any ]; final accept; } }
+		filter { import { filters [ FROM-P FROM-C STMT-P statement:FROM-P statement:FROM-C external-plugin:any ]; final accept; } }
 	}
 }
 `)
@@ -146,7 +158,7 @@ bgp {
 		{
 			name:   "isis-community-fields",
 			config: `isis { filter { import { filters [ FROM-C ]; final accept; } } }`,
-			want:   `isis import filter "FROM-C" (match) reads community`,
+			want:   `isis import filter "FROM-C" (statement) reads community`,
 		},
 		{
 			name:   "bgp-tag-field",

@@ -312,7 +312,7 @@ func TestChainRefusesUndeclaredSet(t *testing.T) {
 }
 
 // TestChainFinalReject proves the final decides after the last member, and a
-// final reject is a policy decision (not Failed) that drops the sets.
+// final deny is a policy decision (not Failed) that drops the sets.
 func TestChainFinalReject(t *testing.T) {
 	chain := compile(t, policy.FinalReject,
 		policy.Instance{Name: "lp", Type: typeSetLocal, Config: numericConfig(NumericActionSet, 1)})
@@ -321,7 +321,7 @@ func TestChainFinalReject(t *testing.T) {
 		t.Fatalf("outcome = %+v, want a policy reject", outcome)
 	}
 	if !sets.Folded().Empty() {
-		t.Fatal("sets kept under final reject")
+		t.Fatal("sets kept under final deny")
 	}
 }
 

@@ -54,9 +54,9 @@ load, validate and commit.";
                     type string { length "1..max"; }
                     ordered-by user;
                     description "Run these filter instances, defined under the top-level policy root, in
-order. Each one passes the route on, with what it sets, or rejects it. A filter of a type with no route
+order. Each one passes the route on, with what it sets, accepts, or denies it. A filter of a type with no route
 evaluator, or one reading a field a redistributed route does not carry, is refused. Select a family or a
-tag with a match filter: match V4 { family [ ipv4/unicast ]; }.";
+tag with a statement: statement V4 { rule v4 { when { family [ ipv4/unicast ]; } action accept; } default deny; }.";
                     ze:help "Ordered filter instance references";
                     ze:reference "policy-filter";
                 }
@@ -64,7 +64,7 @@ tag with a match filter: match V4 { family [ ipv4/unicast ]; }.";
                 leaf final {
                     type enumeration {
                         enum accept { ze:help "Import a route that passes every filter"; }
-                        enum reject { ze:help "Do not import a route that passes every filter"; }
+                        enum deny { ze:help "Do not import a route that passes every filter"; }
                     }
                     description "The decision after every filter passes. An import with filters must set it.
 An import with neither filters nor final imports every route from the source.";

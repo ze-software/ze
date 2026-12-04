@@ -708,3 +708,272 @@ func TestParseStatementActionAndDefault(t *testing.T) {
 		}
 	}
 }
+
+// TestStatementSetsIGPExportMetric verifies that a policy statement attached to
+// an IGP export chain (`ospf export`) sets the advertised metric and OSPF
+// external metric type on evaluation, and refuses non-numeric metrics, metrics
+// above the 24-bit OSPF AS-external LSA limit, and unknown metric types at
+// compile time.
+//
+// VALIDATES: CompileRouteChain + Evaluate with `set { metric 50; metric-type
+// type-1; }` sets HasMetric=true, Metric=50, MetricType=ExternalMetricType1;
+// `set { metric-type type-2; }` sets MetricType=ExternalMetricType2 with
+// HasMetric=false; direct compiler refuses `"metric": "16777216"`,
+// `"metric": "fifty"`, and `"metric-type": "type-3"`.
+// PREVENTS: Silent mis-encoding of OSPF export metrics or metric types.
+func TestStatementSetsIGPExportMetric(t *testing.T) {
+	const ospfExportAttach = "ospf export"
+
+	t.Run("sets_metric_and_type_1", func(t *testing.T) {
+		policyCfg := parsePolicyMap(t, `
+policy {
+	statement EXPORT-E1 {
+		rule r1 {
+			set {
+				metric 50;
+				metric-type type-1;
+			}
+			action accept;
+		}
+	}
+}
+`)
+		chain, err := policy.CompileRouteChain(ospfExportAttach, []string{"EXPORT-E1"}, policy.FinalReject, policyCfg)
+		if err != nil {
+			t.Fatalf("CompileRouteChain: %v", err)
+		}
+		v := chain.Evaluate(ribpolicy.Route{})
+		if v.Action != ribpolicy.ActionAccept {
+			t.Fatalf("Action = %v, want accept", v.Action)
+		}
+		if !v.Sets.HasMetric || v.Sets.Metric != 50 {
+			t.Errorf("Metric = (%d, %v), want (50, true)", v.Sets.Metric, v.Sets.HasMetric)
+		}
+		if v.Sets.MetricType != ribpolicy.ExternalMetricType1 {
+			t.Errorf("MetricType = %v, want ExternalMetricType1", v.Sets.MetricType)
+		}
+	})
+
+	t.Run("sets_type_2_without_metric", func(t *testing.T) {
+		policyCfg := parsePolicyMap(t, `
+policy {
+	statement EXPORT-E2 {
+		rule r1 {
+			set {
+				metric-type type-2;
+			}
+			action accept;
+		}
+	}
+}
+`)
+		chain, err := policy.CompileRouteChain(ospfExportAttach, []string{"EXPORT-E2"}, policy.FinalReject, policyCfg)
+		if err != nil {
+			t.Fatalf("CompileRouteChain: %v", err)
+		}
+		v := chain.Evaluate(ribpolicy.Route{})
+		if v.Action != ribpolicy.ActionAccept {
+			t.Fatalf("Action = %v, want accept", v.Action)
+		}
+		if v.Sets.MetricType != ribpolicy.ExternalMetricType2 {
+			t.Errorf("MetricType = %v, want ExternalMetricType2", v.Sets.MetricType)
+		}
+		if v.Sets.HasMetric {
+			t.Errorf("HasMetric = true (Metric=%d), want false", v.Sets.Metric)
+		}
+	})
+
+	for _, tc := range []struct {
+		name       string
+		setBlock   map[string]any
+		wantSubstr string
+	}{
+		{"metric_above_24_bits", map[string]any{"metric": "16777216"}, "out of range"},
+		{"metric_not_a_number", map[string]any{"metric": "fifty"}, "out of range"},
+		{"unknown_metric_type", map[string]any{"metric-type": "type-3"}, "is invalid"},
+	} {
+		t.Run("refuses_"+tc.name, func(t *testing.T) {
+			policyCfg := map[string]any{
+				"statement": map[string]any{
+					"BAD": map[string]any{
+						"rule": map[string]any{
+							"r1": map[string]any{
+								"set":    tc.setBlock,
+								"action": "accept",
+							},
+						},
+					},
+				},
+			}
+			_, err := policy.CompileRouteChain(ospfExportAttach, []string{"BAD"}, policy.FinalAccept, policyCfg)
+			if err == nil {
+				t.Fatalf("%s: compiled, want refusal", tc.name)
+			}
+			if !strings.Contains(err.Error(), tc.wantSubstr) {
+				t.Errorf("%s: error = %q, want substring %q", tc.name, err.Error(), tc.wantSubstr)
+			}
+		})
+	}
+}
+
+// TestStatementLocRIBKeyFieldCoverage proves that every Loc-RIB/IGP statement
+// `set` and `when` key accepted by the route compiler maps onto a registered
+// field entry checked by InstanceReads, InstanceSets, and CheckChain, and that
+// BGP statement keys registered in statementFieldRegistry are refused on
+// Loc-RIB/IGP chains.
+//
+// VALIDATES: Every Loc-RIB/IGP key (`distance`, `tag`, `metric`, `metric-type`,
+// `when { tag }`, `when { prefix }`) reports its exact reads/sets via
+// InstanceReads/InstanceSets, compiles on a permitted route attachment, and is
+// refused by CheckChain on attachments that disallow that field; and BGP keys
+// (`set { community-add, origin, next-hop, as-path-prepend }`,
+// `decrement { med }`, `when { community }`) report their exact BGP fields and
+// are refused on Loc-RIB/IGP attachments.
+// PREVENTS: A statement key being accepted by a compiler without a matching
+// statementFieldRegistry entry enforced by CheckChain.
+func TestStatementLocRIBKeyFieldCoverage(t *testing.T) {
+	const (
+		ribImportAttach  = "rib import"
+		ospfExportAttach = "ospf export"
+		bgpImportAttach  = "bgp import"
+	)
+
+	locRIBCases := []struct {
+		name         string
+		rule         map[string]any
+		wantReads    []policy.Field
+		wantSets     []policy.Field
+		allowAttach  string
+		refuseAttach string
+	}{
+		{
+			name:         "set_distance",
+			rule:         map[string]any{"set": map[string]any{"distance": "90"}, "action": "accept"},
+			wantSets:     []policy.Field{policy.FieldDistance},
+			allowAttach:  ribImportAttach,
+			refuseAttach: bgpImportAttach,
+		},
+		{
+			name:         "set_tag",
+			rule:         map[string]any{"set": map[string]any{"tag": "7"}, "action": "accept"},
+			wantSets:     []policy.Field{policy.FieldTag},
+			allowAttach:  ribImportAttach,
+			refuseAttach: bgpImportAttach,
+		},
+		{
+			name:         "set_metric",
+			rule:         map[string]any{"set": map[string]any{"metric": "50"}, "action": "accept"},
+			wantSets:     []policy.Field{policy.FieldMetric},
+			allowAttach:  ospfExportAttach,
+			refuseAttach: bgpImportAttach,
+		},
+		{
+			name:         "set_metric_type",
+			rule:         map[string]any{"set": map[string]any{"metric-type": "type-1"}, "action": "accept"},
+			wantSets:     []policy.Field{policy.FieldMetricType},
+			allowAttach:  ospfExportAttach,
+			refuseAttach: ribImportAttach,
+		},
+		{
+			name:         "when_tag_and_set_distance",
+			rule:         map[string]any{"when": map[string]any{"tag": []any{"1"}}, "set": map[string]any{"distance": "90"}, "action": "accept"},
+			wantReads:    []policy.Field{policy.FieldTag},
+			wantSets:     []policy.Field{policy.FieldDistance},
+			allowAttach:  ribImportAttach,
+			refuseAttach: bgpImportAttach,
+		},
+		{
+			name:         "when_prefix_and_set_metric",
+			rule:         map[string]any{"when": map[string]any{"prefix": map[string]any{"198.51.100.0/24": map[string]any{}}}, "set": map[string]any{"metric": "20"}, "action": "accept"},
+			wantReads:    []policy.Field{policy.FieldPrefix, policy.FieldFamily},
+			wantSets:     []policy.Field{policy.FieldMetric},
+			allowAttach:  ospfExportAttach,
+			refuseAttach: bgpImportAttach,
+		},
+	}
+
+	for _, tc := range locRIBCases {
+		t.Run(tc.name, func(t *testing.T) {
+			stmtCfg := map[string]any{"rule": map[string]any{"r1": tc.rule}}
+			inst := policy.Instance{Name: "S", Type: policy.StatementFilterType, Config: stmtCfg}
+
+			reads, err := policy.InstanceReads(inst)
+			if err != nil {
+				t.Fatalf("InstanceReads: %v", err)
+			}
+			sets, err := policy.InstanceSets(inst)
+			if err != nil {
+				t.Fatalf("InstanceSets: %v", err)
+			}
+			if !slices.Equal(reads, tc.wantReads) {
+				t.Errorf("reads = %v, want %v", reads, tc.wantReads)
+			}
+			if !slices.Equal(sets, tc.wantSets) {
+				t.Errorf("sets = %v, want %v", sets, tc.wantSets)
+			}
+
+			reg, err := policy.NewRegistry(inst)
+			if err != nil {
+				t.Fatalf("NewRegistry: %v", err)
+			}
+			if err := policy.CheckChain(tc.allowAttach, reg, []string{inst.Name}); err != nil {
+				t.Errorf("CheckChain(%q) refused %s: %v", tc.allowAttach, tc.name, err)
+			}
+			if err := policy.CheckChain(tc.refuseAttach, reg, []string{inst.Name}); err == nil {
+				t.Errorf("CheckChain(%q) accepted %s, want refusal", tc.refuseAttach, tc.name)
+			}
+
+			policyCfg := map[string]any{"statement": map[string]any{"S": stmtCfg}}
+			if _, err := policy.CompileRouteChain(tc.allowAttach, []string{"S"}, policy.FinalAccept, policyCfg); err != nil {
+				t.Errorf("CompileRouteChain(%q) refused %s: %v", tc.allowAttach, tc.name, err)
+			}
+		})
+	}
+
+	bgpCases := []struct {
+		name      string
+		rule      map[string]any
+		wantReads []policy.Field
+		wantSets  []policy.Field
+	}{
+		{"bgp_set_community_add", map[string]any{"set": map[string]any{"community-add": []any{"65000:1"}}, "action": "continue"}, nil, []policy.Field{policy.FieldCommunity}},
+		{"bgp_set_origin", map[string]any{"set": map[string]any{"origin": "igp"}, "action": "continue"}, nil, []policy.Field{policy.FieldOrigin}},
+		{"bgp_set_next_hop", map[string]any{"set": map[string]any{"next-hop": "192.0.2.1"}, "action": "continue"}, nil, []policy.Field{policy.FieldNextHop}},
+		{"bgp_set_as_path_prepend", map[string]any{"set": map[string]any{"as-path-prepend": "2"}, "action": "continue"}, nil, []policy.Field{policy.FieldASPath}},
+		{"bgp_decrement_med", map[string]any{"decrement": map[string]any{"med": "10"}, "action": "continue"}, nil, []policy.Field{policy.FieldMED}},
+		{"bgp_when_community", map[string]any{"when": map[string]any{"community": []any{"65000:1"}}, "action": "continue"}, []policy.Field{policy.FieldCommunity}, nil},
+	}
+
+	for _, tc := range bgpCases {
+		t.Run(tc.name, func(t *testing.T) {
+			stmtCfg := map[string]any{"rule": map[string]any{"r1": tc.rule}}
+			inst := policy.Instance{Name: "S", Type: policy.StatementFilterType, Config: stmtCfg}
+
+			reads, err := policy.InstanceReads(inst)
+			if err != nil {
+				t.Fatalf("InstanceReads: %v", err)
+			}
+			sets, err := policy.InstanceSets(inst)
+			if err != nil {
+				t.Fatalf("InstanceSets: %v", err)
+			}
+			if !slices.Equal(reads, tc.wantReads) {
+				t.Errorf("reads = %v, want %v", reads, tc.wantReads)
+			}
+			if !slices.Equal(sets, tc.wantSets) {
+				t.Errorf("sets = %v, want %v", sets, tc.wantSets)
+			}
+
+			reg, err := policy.NewRegistry(inst)
+			if err != nil {
+				t.Fatalf("NewRegistry: %v", err)
+			}
+			if err := policy.CheckChain(bgpImportAttach, reg, []string{inst.Name}); err != nil {
+				t.Errorf("CheckChain(%q) refused %s: %v", bgpImportAttach, tc.name, err)
+			}
+			if err := policy.CheckChain(ribImportAttach, reg, []string{inst.Name}); err == nil {
+				t.Errorf("CheckChain(%q) accepted %s, want refusal", ribImportAttach, tc.name)
+			}
+		})
+	}
+}

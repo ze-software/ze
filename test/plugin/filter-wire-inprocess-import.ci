@@ -22,9 +22,6 @@ DEST_internal
 
 stdin=config-internal:terminator=CONFIG_internal
 bus {
-    endpoint bgp-filter-modify {
-        internal bgp-filter-modify;
-    }
     endpoint observer {
         external {
             run "le test fixture plugin/filter-wire-transports import internal 1 1 0";
@@ -33,7 +30,13 @@ bus {
     }
 }
 telemetry { prometheus { enabled true; server main { ip 127.0.0.1; port $PORT2; } } }
-policy { modify SETLP { set { local-preference 200; } } }
+policy { statement SETLP {
+ 	rule apply {
+ 		set { local-preference 200; }
+ 		action continue;
+ 	}
+ 	default continue;
+ } }
 bgp {
 peer source {
  connection { remote { ip 127.0.0.1; } local { ip 127.0.0.1; accept false; } }

@@ -24,11 +24,18 @@ func TestMatchConditionNamingNoRejectASNIsRefused(t *testing.T) {
 	for name, tc := range map[string]struct{ ref, want string }{
 		"undefined": {"MISSING",
 			`"MISSING" is not a reject-asn defined under the policy root; define policy reject-asn MISSING, or name an existing one`},
-		"another type": {"m", `"m" is a match, not a reject-asn; name a reject-asn defined under the policy root`},
+		"another type": {"m", `"m" is a statement, not a reject-asn; name a reject-asn defined under the policy root`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			reg, err := policy.NewRegistry(policy.Instance{Name: "m", Type: policy.MatchFilterType,
-				Config: map[string]any{filterTypeName: tc.ref}})
+			stmtCfg := map[string]any{
+				"rule": map[string]any{
+					"r1": map[string]any{
+						"when":   map[string]any{filterTypeName: tc.ref},
+						"action": "accept",
+					},
+				},
+			}
+			reg, err := policy.NewRegistry(policy.Instance{Name: "m", Type: policy.StatementFilterType, Config: stmtCfg})
 			if err != nil {
 				t.Fatalf("registry: %v", err)
 			}

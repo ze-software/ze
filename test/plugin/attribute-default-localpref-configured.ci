@@ -10,7 +10,7 @@
 # Flow:
 # 1. The source peer (eBGP, AS 65001) sends an UPDATE with no LOCAL_PREF (RFC 4271
 #    Section 5.1.5).
-# 2. The import chain calls bgp-filter-modify:INC-LP, which answers the set
+# 2. The import chain calls bgp-filter-INC-LP, which answers the set
 #    "local-preference increment 50".
 # 3. The engine resolves it against the chain's base, read from bgp defaults
 #    attribute when the chain compiles (bgp/config parseAttributeBases): 80 here,
@@ -21,7 +21,7 @@
 # the same chain with no defaults block written, where the schema's own 100 applies
 # and the receiver reads 150.
 
-option=env:var=ze.log.bgp.filter.modify:value=info
+option=env:var=ze.log.bgp.filter:value=info
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=2
@@ -67,10 +67,14 @@ bus {
 	}
 }
 policy {
-	modify INC-LP {
-		increment {
+	statement INC-LP {
+		rule apply {
+			increment {
 			local-preference 50
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 
@@ -112,7 +116,7 @@ bgp {
 			group-updates disable
 		}
 		filter {
-			import { filters [ modify:INC-LP ]; final accept; }
+			import { filters [ INC-LP ]; final accept; }
 		}
 	}
 	peer ibgp-receiver {
@@ -146,7 +150,7 @@ bgp {
 EOF_CONF
 
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
-cmd=foreground:seq=2:exec=ze --plugin ze.bgp-filter-modify -:stdin=ze-bgp:timeout=20s
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=20s
 expect=exit:code=0
 expect=stderr:pattern=filter=INC-LP
 expect=stderr:pattern=delta="local-preference \+50"

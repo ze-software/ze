@@ -30,7 +30,6 @@ bus {
     endpoint bgp-rib { internal bgp-rib; }
     endpoint adj-rib-in { internal bgp-adj-rib-in; }
     endpoint bgp-filter-prefix { internal bgp-filter-prefix; }
-    endpoint bgp-filter-modify { internal bgp-filter-modify; }
 }
 system {
     authentication {
@@ -42,12 +41,25 @@ system {
 }
 environment { ssh { enabled true; server main { ip 127.0.0.1; port $PORT2; } } }
 policy {
-    prefix-list DENY-ONE {
-        entry 198.51.100.0/24 { action reject; }
-        entry 203.0.113.0/24 { action accept; }
+
+    statement SCREEN {
+    	rule e1 {
+    		when { prefix 198.51.100.0/24; }
+    		action deny;
+    	}
+    	rule e2 {
+    		when { prefix 203.0.113.0/24; }
+    		action continue;
+    	}
+    	default deny;
     }
-    match SCREEN { prefix-list DENY-ONE; }
-    modify SET-MED { set { med 10; } }
+    statement SET-MED {
+    	rule apply {
+    		set { med 10; }
+    		action continue;
+    	}
+    	default continue;
+    }
 }
 bgp {
     pre-policy-rib {
@@ -66,8 +78,8 @@ bgp {
         }
         behavior { group-updates disable; }
         filter {
-            import { filters [ SCREEN bgp-filter-modify:SET-MED ]; final accept; }
-            export { final reject; }
+            import { filters [ SCREEN SET-MED ]; final accept; }
+            export { final deny; }
         }
     }
 }

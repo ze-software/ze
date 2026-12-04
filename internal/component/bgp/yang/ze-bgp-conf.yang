@@ -265,15 +265,16 @@ module ze-bgp-conf {
 
         // The value policy arithmetic starts from for an attribute a route does
         // not carry. The two numbers are declared HERE and nowhere else:
-        // bgp-filter-modify reads this container (parseAttributeDefaults,
-        // plugins/filter_modify/config.go) and holds no constant of its own.
+        // policychain statement arithmetic reads this container
+        // (AttributeDefaults in internal/component/bgp/config) and holds no
+        // constant of its own.
         container defaults {
             description "The container holds attribute alone today. A default that is not an attribute value gets its own
                 container beside it, so an operator's existing leaves never move.";
             ze:help "Values ze supplies when a route carries no such attribute.";
 
             container attribute {
-                description "The leaves govern the arithmetic in policy { modify NAME { increment } } and its
+                description "The leaves govern the arithmetic in policy { statement NAME { rule R { increment } } } and its
                     decrement sibling alone. They do NOT move the Decision Process: RFC 4271 Section 9.1.2.2 compares
                     an absent MULTI_EXIT_DISC as 0 whatever med says here.
 
@@ -446,10 +447,10 @@ module ze-bgp-conf {
         leaf final {
             type enumeration {
                 enum accept { ze:help "Accept a route that passes every filter"; }
-                enum reject { ze:help "Reject a route that passes every filter"; }
+                enum deny { ze:help "Deny a route that passes every filter"; }
             }
             mandatory true;
-            description "Every present import or export policy must set final accept or final reject, even with no filters.";
+            description "Every present import or export policy must set final accept or final deny, even with no filters.";
             ze:help "Decision after every filter passes";
         }
     }
@@ -900,7 +901,7 @@ module ze-bgp-conf {
                                          iBGP neighbor. Ze never adds an AS to a received AS_PATH,
                                          so this option states the behavior ze already has. It does
                                          not change what this peer receives. Pairing no-prepend with
-                                         an active import modify policy carrying as-path-prepend is
+                                         an active import statement policy carrying as-path-prepend is
                                          refused at config load.";
                             ze:help "Do not add local-as inbound; refused alongside import as-path-prepend.";
                         }
@@ -913,7 +914,7 @@ module ze-bgp-conf {
                     }
                     description "The two options act in different directions, so each one is set on its own. no-prepend acts inbound:
                         the local-as is not added to a route received from this peer, and pairing it with an active import
-                        modify policy carrying as-path-prepend is refused at config load. replace-as acts outbound: this peer
+                        statement policy carrying as-path-prepend is refused at config load. replace-as acts outbound: this peer
                         sees the local-as alone instead of the local-as followed by the globally configured ASN. With
                         neither option, this peer sees the local-as followed by the globally configured ASN.";
                     ze:help "Modifiers for the local-as behavior of this peer.";

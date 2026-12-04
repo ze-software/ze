@@ -64,12 +64,20 @@ func bgpUpdate(t *testing.T, attrs []byte) *wireu.WireUpdate {
 	return wireu.NewWireUpdate(payload, id)
 }
 
-// matchChain compiles a one-member chain naming a match whose
+// matchChain compiles a one-member chain naming a statement whose
 // as-path-length condition names the instance.
 func matchChain(t *testing.T, name string) *policychain.Chain {
 	t.Helper()
-	instances := []policy.Instance{{Name: "m", Type: policy.MatchFilterType,
-		Config: map[string]any{filterTypeName: name}}}
+	stmtCfg := map[string]any{
+		"default": "deny",
+		"rule": map[string]any{
+			"r1": map[string]any{
+				"when":   map[string]any{filterTypeName: name},
+				"action": "accept",
+			},
+		},
+	}
+	instances := []policy.Instance{{Name: "m", Type: policy.StatementFilterType, Config: stmtCfg}}
 	for defName, cfg := range testDefs() {
 		instances = append(instances, policy.Instance{Name: defName, Type: filterTypeName, Config: cfg})
 	}

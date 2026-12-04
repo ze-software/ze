@@ -168,13 +168,12 @@ recorded nothing is listed as `unknown`.
 | Plugin | Purpose |
 |--------|---------|
 | `bgp-filter-community` | Community tag, strip and relation-tag chain members (standard, large, extended) |
-| `bgp-filter-aspath` | AS-path filter (regex + exact match) |
-| `bgp-filter-aspath-length` | AS-path length filter |
-| `bgp-filter-prefix` | Prefix-list filter |
-| `bgp-filter-modify` | Attribute modification (local-pref, MED, origin, next-hop, communities, AIGP) |
-| `bgp-filter-community-match` | Community match filter |
+| `bgp-filter-aspath` | Pure-data `as-path-list` regex sets for `policy { statement }` `when` conditions |
+| `bgp-filter-aspath-length` | AS-path length bounds condition for `policy { statement }` rules |
+| `bgp-filter-prefix` | Pure-data `prefix-list` sets (named entries, exact-match default) for `policy { statement }` `when` conditions |
+| `bgp-filter-community-match` | Pure-data `community-match` sets for `policy { statement }` `when` conditions |
 | `bgp-filter-remove-private-as` | Remove RFC 6996 private-use ASNs |
-| `bgp-filter-path-asn` | Named reject-asn list: rejects a route whose AS_PATH carries a listed ASN at a listed position (RFC 7454 Section 9) |
+| `bgp-filter-path-asn` | Named `reject-asn` list: rejects a route whose AS_PATH carries a listed ASN at a listed position (RFC 7454 Section 9) |
 <!-- source: internal/component/bgp/plugins/filter_community/register.go -- filter plugins -->
 
 ### NLRI Family Plugins

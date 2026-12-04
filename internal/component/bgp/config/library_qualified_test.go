@@ -54,8 +54,8 @@ func TestQualifiedExternalChainCannotRunLocalSuffix(t *testing.T) {
 				}
 			} else {
 				text := `policy {
- prefix-list ALLOW-LIST-65010 { entry 203.0.113.0/24 { action accept; } }
- match ALLOW-65010 { prefix-list ALLOW-LIST-65010; }
+ prefix-list ALLOW-LIST-65010 { entry p1 { prefix 203.0.113.0/24; } }
+ statement ALLOW-65010 { rule allow { when { prefix-list ALLOW-LIST-65010; } action accept; } default deny; }
 }
 ` + strings.ReplaceAll(externalDirectionConfig, "%DIRECTION%", "import")
 				text = strings.ReplaceAll(text, "ext:65010", "ext:ALLOW-65010")

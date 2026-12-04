@@ -18,8 +18,8 @@ import (
 // bytes Apply writes: the route's own LOCAL_PREF or MULTI_EXIT_DISC is the
 // operand when the route carries one, even where the chain's base differs;
 // an absent attribute starts from the chain's base (bgp defaults attribute);
-// and the result clamps at 0 and at 4294967295 rather than wrapping. These
-// are the numbers bgp-filter-modify computed itself before it answered sets.
+// and the result clamps at 0 and at 4294967295 rather than wrapping. This
+// matches the saturating arithmetic in-process policy statements apply.
 func TestExternalNumericSetsResolveAgainstTheRoute(t *testing.T) {
 	for _, tt := range []struct {
 		name   string

@@ -5,24 +5,23 @@
 # PREVENTS: YANG schema or augment regression breaking prefix-list parsing
 stdin=config:terminator=EOF_CONF
 	policy {
-		prefix-list CUSTOMERS {
-			entry 10.0.0.0/8 {
-				ge 16
-				le 24
-				action accept
+
+		statement prefix-list-CUSTOMERS {
+			rule e1 {
+				when { prefix 10.0.0.0/8 { ge 16; le 24; } }
+				action continue;
 			}
-			entry 192.168.0.0/16 {
-				action reject
+			rule e2 {
+				when { prefix 192.168.0.0/16; }
+				action deny;
 			}
-		}
-		match prefix-list-CUSTOMERS {
-			prefix-list CUSTOMERS
+			default deny;
 		}
 		prefix-list V6 {
-			entry 2001:db8::/32 {
-				ge 32
-				le 48
-				action accept
+			entry e1 {
+				prefix 2001:db8::/32;
+				ge 32;
+				le 48;
 			}
 		}
 	}

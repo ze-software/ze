@@ -12,7 +12,10 @@
 stdin=qualified:terminator=EOF_QUALIFIED
 policy {
 	prefix-list CUSTOMERS {
-		entry 10.0.0.0/8 { le 24; action accept; }
+		entry e1 {
+			prefix 10.0.0.0/8;
+			le 24;
+		}
 	}
 }
 bgp {
@@ -35,10 +38,19 @@ EOF_QUALIFIED
 stdin=match:terminator=EOF_MATCH
 policy {
 	prefix-list CUSTOMERS {
-		entry 10.0.0.0/8 { le 24; action accept; }
+		entry e1 {
+			prefix 10.0.0.0/8;
+			le 24;
+		}
 	}
-	match FROM-CUSTOMERS {
-		prefix-list CUSTOMERS
+	statement FROM-CUSTOMERS {
+		rule match {
+			when {
+				prefix-list CUSTOMERS;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 bgp {
@@ -62,7 +74,7 @@ cmd=foreground:seq=1:exec=ze config validate -:stdin=qualified
 expect=exit:code=1
 expect=stdout:contains="bgp-filter-prefix:CUSTOMERS"
 expect=stdout:contains=plugin "bgp-filter-prefix" serves no policy filter
-expect=stdout:contains=policy { match
+expect=stdout:contains=policy { statement
 cmd=foreground:seq=2:exec=ze config validate -:stdin=match
 expect=exit:code=0
 expect=stdout:contains=configuration valid

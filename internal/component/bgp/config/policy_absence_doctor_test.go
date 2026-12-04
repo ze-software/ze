@@ -66,7 +66,7 @@ func policyAbsenceDoctorTree(t *testing.T, remote, final string, explicit bool) 
 // must clear the result instead of retaining the first tree or a log history.
 // MUTATION: the policy-absence check returns no finding.
 func TestPolicyAbsenceDoctorNamesConfiguredPeerAndClears(t *testing.T) {
-	for _, final := range []string{"", "accept", "reject"} {
+	for _, final := range []string{"", "accept", "deny"} {
 		t.Run("final-"+final, func(t *testing.T) {
 			tree := policyAbsenceDoctorTree(t, "65000", final, false)
 			before := tree.ToRunningMap()
@@ -85,7 +85,7 @@ func TestPolicyAbsenceDoctorNamesConfiguredPeerAndClears(t *testing.T) {
 			require.NotContains(t, findings[0].Message, "RFC 8212")
 			next := tree.Clone()
 			export := config.NewTree()
-			export.Set("final", "reject")
+			export.Set("final", "deny")
 			next.GetContainer("bgp").GetList("peer")["C"].GetContainer("filter").SetContainer("export", export)
 			require.Empty(t, doctorCheckBGPPolicyAbsences(diagnosticContext(next)), "the latest supplied explicit policy clears the saved-config finding")
 			require.Len(t, doctorCheckBGPPolicyAbsences(diagnosticContext(tree)), 1, "the unchanged original config remains diagnosed")

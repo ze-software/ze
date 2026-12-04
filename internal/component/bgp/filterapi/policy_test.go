@@ -75,7 +75,7 @@ func TestPolicyNamesExternalFilter(t *testing.T) {
 		{Name: "bgp-filter-community:EXPORT"},
 		{Name: "bgp-filter-family:OFF", Inactive: true},
 		{Name: "loop-detection"},
-		{Name: "bgp-filter-modify:BOUND"},
+		{Name: "bgp-filter-remove-private-as:BOUND"},
 	}, routepolicy.FinalAccept)
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +92,7 @@ func TestPolicyNamesExternalFilter(t *testing.T) {
 		{"same filter of another plugin", text, "bgp-filter-family", "EXPORT", false},
 		{"another filter of the same plugin", text, "bgp-filter-community", "OTHER", false},
 		{"inactive ref", text, "bgp-filter-family", "OFF", false},
-		{"in-process ref", text, "bgp-filter-modify", "BOUND", false},
+		{"in-process ref", text, "bgp-filter-remove-private-as", "BOUND", false},
 		{"ref without plugin", text, "", "loop-detection", false},
 		{"absent policy", Policy{}, "bgp-filter-community", "EXPORT", false},
 		{"library member", library, "bgp-role", "otc-egress", true},

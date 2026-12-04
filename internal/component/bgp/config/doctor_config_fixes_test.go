@@ -18,7 +18,7 @@ func TestBGPConfigurationFindingsCarryOperatorCommand(t *testing.T) {
 	policyTree := config.NewTree()
 	filters := policyTree.GetOrCreateContainer("bgp").GetOrCreateContainer("filter").GetOrCreateContainer("import")
 	filters.SetSlice("filters", []string{"missing-filter"})
-	filters.Set("final", "reject")
+	filters.Set("final", "deny")
 	var peer textbuf.Buffer
 
 	require.Equal(t, "set bfd enabled true", checkBFDStrictHasEngine(diagnosticContext(strictTree))[0].Fix)

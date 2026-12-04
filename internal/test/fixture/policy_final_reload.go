@@ -100,7 +100,7 @@ func policyFinalReloadScenario(ctx context.Context, plugin *sdk.Plugin, state *p
 		return fmt.Errorf("before final reject: destination omitted export-policy: %v", destinationBefore)
 	}
 	filter.SetContainer("export", export)
-	export.Set("final", "reject")
+	export.Set("final", "deny")
 	reject := config.Serialize(tree, schema)
 	if err := policyFinalReload(ctx, plugin, reject, "applied"); err != nil {
 		return err
@@ -111,11 +111,11 @@ func policyFinalReloadScenario(ctx context.Context, plugin *sdk.Plugin, state *p
 	}
 	exportAfter, ok := destinationAfter[addrLoopbackSecond]["export-policy"].(map[string]any)
 	if !ok {
-		return fmt.Errorf("after applied final reject: destination omitted export-policy: %v", destinationAfter)
+		return fmt.Errorf("after applied final deny: destination omitted export-policy: %v", destinationAfter)
 	}
 	_, _ = fmt.Fprintf(os.Stderr, "final-only reload installed-policy diagnostic: before=%v after=%v\n", exportBefore, exportAfter)
-	if exportAfter["final"] != "reject" {
-		return fmt.Errorf("after applied final reject: installed export-policy=%v, want final reject", exportAfter)
+	if exportAfter["final"] != "deny" {
+		return fmt.Errorf("after applied final deny: installed export-policy=%v, want final deny", exportAfter)
 	}
 	if _, present := exportAfter["final-source"]; present {
 		return fmt.Errorf("after applied final reject: configured export-policy unexpectedly reports final-source: %v", exportAfter)

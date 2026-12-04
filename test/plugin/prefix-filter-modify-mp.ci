@@ -57,14 +57,20 @@ bus {
 }
 policy {
 	prefix-list V6CUSTOMERS {
-		entry 2001:db8::/32 {
-			ge 32
-			le 48
-			action accept
+		entry e1 {
+			prefix 2001:db8::/32;
+			ge 32;
+			le 48;
 		}
 	}
-	match prefix-list-V6CUSTOMERS {
-		prefix-list V6CUSTOMERS
+	statement prefix-list-V6CUSTOMERS {
+		rule match {
+			when {
+				prefix-list V6CUSTOMERS;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 

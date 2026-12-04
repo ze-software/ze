@@ -35,13 +35,16 @@ bus {
 }
 policy {
 	community-match BLOCK-NO-EXPORT {
-		entry no-export {
-			type standard
-			action reject
-		}
+		entry no-export { type standard; }
 	}
-	match community-BLOCK-NO-EXPORT {
-		community BLOCK-NO-EXPORT
+	statement community-BLOCK-NO-EXPORT {
+		rule match {
+			when {
+				community-match BLOCK-NO-EXPORT;
+			}
+			action deny;
+		}
+		default continue;
 	}
 }
 

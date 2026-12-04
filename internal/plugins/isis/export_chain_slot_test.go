@@ -18,7 +18,7 @@ import (
 func TestExportChainSlotRestoresOnRollback(t *testing.T) {
 	const (
 		cfgA = `{"isis":{"net":"49.0001.0000.0000.0001.00","filter":{"export":{"final":"accept"}}}}`
-		cfgB = `{"isis":{"net":"49.0001.0000.0000.0001.00","filter":{"export":{"final":"reject"}}}}`
+		cfgB = `{"isis":{"net":"49.0001.0000.0000.0001.00","filter":{"export":{"final":"deny"}}}}`
 	)
 	for _, bridged := range []bool{false, true} {
 		t.Run(fmt.Sprintf("bridge=%t", bridged), func(t *testing.T) {

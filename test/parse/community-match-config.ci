@@ -5,23 +5,20 @@
 stdin=config:terminator=EOF_CONF
 	policy {
 		community-match BLOCK-NO-EXPORT {
-			entry no-export {
-				type standard
-				action reject
-			}
+			entry no-export { type standard; }
 		}
-		match community-BLOCK-NO-EXPORT {
-			community BLOCK-NO-EXPORT
+		statement community-BLOCK-NO-EXPORT {
+			rule match {
+				when {
+					community-match BLOCK-NO-EXPORT;
+				}
+				action deny;
+			}
+			default continue;
 		}
 		community-match ALLOW-CUSTOMER {
-			entry 65001:100 {
-				type standard
-				action accept
-			}
-			entry 65001:200 {
-				type standard
-				action accept
-			}
+			entry 65001:100 { type standard; }
+			entry 65001:200 { type standard; }
 		}
 	}
 

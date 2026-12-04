@@ -14,22 +14,22 @@
     "rid": "RFC8893-1-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy",
-    "unit-sha": "9d9093a1f04d6b41",
+    "unit-sha": "ec5b8f566b662de8",
     "claim-sha": "420d9024aec1753a",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/filter_library.go::Reactor.runPostEgressRPKIValidation",
-    "producer-sha": "809bc19d0bc5c155",
+    "producer-sha": "55b4c7f14e743c7c",
     "break": "body of Reactor.runPostEgressRPKIValidation replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8893-1-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy",
-    "unit-sha": "e22bd90c963694c3",
+    "unit-sha": "b7d9effc7413930e",
     "claim-sha": "07e7a2a367d77324",
     "route": "revert",
     "producer": "internal/component/bgp/reactor/filter_library.go::Reactor.runPostEgressRPKIValidation",
-    "producer-sha": "809bc19d0bc5c155",
+    "producer-sha": "55b4c7f14e743c7c",
     "break": "body of Reactor.runPostEgressRPKIValidation replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

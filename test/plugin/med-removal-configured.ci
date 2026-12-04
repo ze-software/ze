@@ -24,7 +24,7 @@
 # No LOCAL_PREF in the source frame: Section 5.1.5 keeps it off an external session, and ze would
 # overwrite it with an ATTR_DISCARD marker (message/rfc7606.go).
 
-option=env:var=ze.log.bgp.filter.modify:value=info
+option=env:var=ze.log.bgp.filter:value=info
 
 stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=2
@@ -74,10 +74,14 @@ bus {
 policy {
 	# RFC 4271 Section 5.1.4's configured del { med; } removal. Nothing else
 	# is declared, so the removal is a complete definition.
-	modify DROP-MED {
-		del {
+	statement DROP-MED {
+		rule apply {
+			del {
 			med
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 
@@ -117,7 +121,7 @@ bgp {
 		# IMPORT, not export. Section 5.1.4 requires the removal to happen before the
 		# decision process, and the import chain is the only chain that runs there.
 		filter {
-			import { filters [ modify:DROP-MED ]; final accept; }
+			import { filters [ DROP-MED ]; final accept; }
 		}
 	}
 	peer rs-client-receiver {
@@ -155,7 +159,7 @@ bgp {
 EOF_CONF
 
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
-cmd=foreground:seq=2:exec=ze --plugin ze.bgp-filter-modify -:stdin=ze-bgp:timeout=20s
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=20s
 expect=exit:code=0
 expect=stderr:pattern=filter=DROP-MED
 expect=stderr:pattern=delta=med-remove

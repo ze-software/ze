@@ -68,12 +68,12 @@ func requireModifyEdgeAndResidual(t *testing.T, ops []tx.ConfigOperation) {
 //
 // VALIDATES: decomposeBGPOperations emits modify-peer for a peer whose
 // inherited or grouped import layer changed.
-// PREVENTS: an operator's `final reject` at bgp or group level being refused
+// PREVENTS: an operator's `final deny` at bgp or group level being refused
 // with no way to apply it.
 func TestBGPOperationDecomposerInheritedImportChangeModifiesPeer(t *testing.T) {
 	t.Run("bgp-level", func(t *testing.T) {
 		active := `{"bgp":{"filter":{"import":{"final":"accept"}},"peer":{"edge":` + rfc8212EdgePeer + `}}}`
-		candidate := `{"bgp":{"filter":{"import":{"final":"reject"}},"peer":{"edge":` + rfc8212EdgePeer + `}}}`
+		candidate := `{"bgp":{"filter":{"import":{"final":"deny"}},"peer":{"edge":` + rfc8212EdgePeer + `}}}`
 		ops := decomposeImportLayer(t, active, candidate, `{"bgp/filter/import/final":{"old":"accept","new":"reject"}}`)
 		requireModifyEdgeAndResidual(t, ops)
 	})

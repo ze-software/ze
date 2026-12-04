@@ -49,7 +49,15 @@ connected { }
 fib { kernel { flush-on-stop true; } }
 rib { distance { static 200; ebgp 20; } }
 static { }
-policy { match ac17-admit { tag [ 42 ]; } }
+policy { statement ac17-admit {
+ 	rule match {
+ 		when {
+ 			tag [ 42 ];
+ 		}
+ 		action continue;
+ 	}
+ 	default deny;
+ } }
 redistribute { destination bgp { import static { filters [ ac17-admit ]; final accept; } } }
 bgp {
  router-id 1.1.1.1;
@@ -57,13 +65,13 @@ bgp {
   connection { local { ip 127.0.0.1; port $PORT; } remote { ip 127.0.0.2; connect false; } }
   session { asn { local 65000; remote 65001; } aigp { enabled false; } family { ipv4/unicast { prefix { maximum 100; } } } capability { graceful-restart disable; } }
   behavior { group-updates disable; }
-  filter { import { final accept; } export { final reject; } }
+  filter { import { final accept; } export { final deny; } }
  }
  peer destination {
   connection { local { ip 127.0.0.1; port $PORT; } remote { ip 127.0.0.3; connect false; } }
   session { asn { local 65000; remote 65002; } aigp { enabled false; } family { ipv4/unicast { prefix { maximum 100; } } } capability { graceful-restart disable; } }
   behavior { group-updates disable; }
-  filter { import { final reject; } export { final accept; } }
+  filter { import { final deny; } export { final accept; } }
  }
 }
 CONFIG_INTERNAL
@@ -105,7 +113,15 @@ connected { }
 fib { kernel { flush-on-stop true; } }
 rib { distance { static 200; ebgp 20; } }
 static { }
-policy { match ac17-admit { tag [ 42 ]; } }
+policy { statement ac17-admit {
+ 	rule match {
+ 		when {
+ 			tag [ 42 ];
+ 		}
+ 		action continue;
+ 	}
+ 	default deny;
+ } }
 redistribute { destination bgp { import static { filters [ ac17-admit ]; final accept; } } }
 bgp {
  router-id 1.1.1.1;
@@ -113,13 +129,13 @@ bgp {
   connection { local { ip 127.0.0.1; port $PORT2; } remote { ip 127.0.0.2; connect false; } }
   session { asn { local 65000; remote 65001; } aigp { enabled false; } family { ipv4/unicast { prefix { maximum 100; } } } capability { graceful-restart disable; } }
   behavior { group-updates disable; }
-  filter { import { final accept; } export { final reject; } }
+  filter { import { final accept; } export { final deny; } }
  }
  peer destination {
   connection { local { ip 127.0.0.1; port $PORT2; } remote { ip 127.0.0.3; connect false; } }
   session { asn { local 65000; remote 65002; } aigp { enabled false; } family { ipv4/unicast { prefix { maximum 100; } } } capability { graceful-restart disable; } }
   behavior { group-updates disable; }
-  filter { import { final reject; } export { final accept; } }
+  filter { import { final deny; } export { final accept; } }
  }
 }
 CONFIG_FORKED

@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	_ "github.com/ze-software/ze/internal/component/bgp/plugin"
-	_ "github.com/ze-software/ze/internal/component/bgp/plugins/filter_modify"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/rib"
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
@@ -114,14 +113,20 @@ func TestRouteServerRefusesInboundASPathPrepend(t *testing.T) {
 		seedQueueSize  = "8192"
 		policyBlock    = `
 policy {
-	modify PREPEND {
-		set {
-			as-path-prepend 1;
+	statement PREPEND {
+		rule r1 {
+			set {
+				as-path-prepend 1;
+			}
+			action continue;
 		}
 	}
-	modify LP-ONLY {
-		set {
-			local-preference 200;
+	statement LP-ONLY {
+		rule r1 {
+			set {
+				local-preference 200;
+			}
+			action continue;
 		}
 	}
 }
@@ -150,7 +155,7 @@ bgp {
 			wantMod:    prependModName,
 		},
 		{
-			name: "standalone_peer_modify_prefix",
+			name: "standalone_peer_statement_prefix",
 			cfg: policyBlock + `
 bgp {
 	router-id 1.2.3.4;
@@ -158,25 +163,10 @@ bgp {
 	peer client-b {
 		connection { remote { ip 192.0.2.2; } }
 		session { asn { remote 65002; } rs-client true; }
-		filter { import { filters [ modify:PREPEND ]; final accept; } }
+		filter { import { filters [ statement:PREPEND ]; final accept; } }
 	}
 }`,
 			wantTarget: "peer client-b",
-			wantMod:    prependModName,
-		},
-		{
-			name: "standalone_peer_plugin_prefix",
-			cfg: policyBlock + `
-bgp {
-	router-id 1.2.3.4;
-	session { asn { local 65000; } }
-	peer client-c {
-		connection { remote { ip 192.0.2.3; } }
-		session { asn { remote 65003; } rs-client true; }
-		filter { import { filters [ bgp-filter-modify:PREPEND ]; final accept; } }
-	}
-}`,
-			wantTarget: "peer client-c",
 			wantMod:    prependModName,
 		},
 		{
@@ -187,7 +177,7 @@ bgp {
 	session { asn { local 65000; } }
 	group ixp-clients {
 		session { rs-client true; }
-		filter { import { filters [ modify:PREPEND ]; final accept; } }
+		filter { import { filters [ statement:PREPEND ]; final accept; } }
 		peer member-a {
 			connection { remote { ip 192.0.2.10; } }
 			session { asn { remote 65010; } }
@@ -224,7 +214,7 @@ bgp {
 	group rs-clients {
 		connection { remote { ip dynamic; range [ 198.51.100.0/24 ]; } }
 		session { router-id 1.2.3.4; rs-client true; }
-		filter { import { filters [ modify:PREPEND ]; final accept; } }
+		filter { import { filters [ statement:PREPEND ]; final accept; } }
 	}
 }`,
 			wantTarget: "group rs-clients",
@@ -255,8 +245,8 @@ bgp {
 
 	t.Run("refuse_native_json_bool_rs_client", func(t *testing.T) {
 		sections := []sdk.ConfigSection{
-			{Root: configRootBGP, Data: `{"bgp":{"peer":{"native-bool":{"session":{"rs-client":true},"filter":{"import":{"filters":["modify:PREPEND"],"final":"accept"}}}}}}`},
-			{Root: policy.RootName, Data: `{"policy":{"modify":{"PREPEND":{"set":{"as-path-prepend":2}}}}}`},
+			{Root: configRootBGP, Data: `{"bgp":{"peer":{"native-bool":{"session":{"rs-client":true},"filter":{"import":{"filters":["statement:PREPEND"],"final":"accept"}}}}}}`},
+			{Root: policy.RootName, Data: `{"policy":{"statement":{"PREPEND":{"rule":{"r1":{"set":{"as-path-prepend":2},"action":"continue"}}}}}}`},
 		}
 		assertRSPrependRefusal(t, verifyRSConfig(sections), "peer native-bool", prependModName)
 	})
@@ -274,7 +264,7 @@ bgp {
 	peer transit-a {
 		connection { remote { ip 192.0.2.20; } }
 		session { asn { remote 65020; } }
-		filter { import { filters [ modify:PREPEND ]; final accept; } }
+		filter { import { filters [ statement:PREPEND ]; final accept; } }
 	}
 }`,
 		},
@@ -289,7 +279,7 @@ bgp {
 		peer transit-override {
 			connection { remote { ip 192.0.2.21; } }
 			session { asn { remote 65021; } rs-client false; }
-			filter { import { filters [ modify:PREPEND ]; final accept; } }
+			filter { import { filters [ statement:PREPEND ]; final accept; } }
 		}
 	}
 }`,
@@ -303,7 +293,7 @@ bgp {
 	peer client-export {
 		connection { remote { ip 192.0.2.22; } }
 		session { asn { remote 65022; } rs-client true; }
-		filter { export { filters [ modify:PREPEND ]; final accept; } }
+		filter { export { filters [ statement:PREPEND ]; final accept; } }
 	}
 }`,
 		},
@@ -334,7 +324,7 @@ bgp {
 }`,
 		},
 		{
-			name: "rs_client_modify_without_as_path_prepend",
+			name: "rs_client_statement_without_as_path_prepend",
 			cfg: policyBlock + `
 bgp {
 	router-id 1.2.3.4;
@@ -342,7 +332,7 @@ bgp {
 	peer client-lp {
 		connection { remote { ip 192.0.2.25; } }
 		session { asn { remote 65025; } rs-client true; }
-		filter { import { filters [ modify:LP-ONLY ]; final accept; } }
+		filter { import { filters [ statement:LP-ONLY ]; final accept; } }
 	}
 }`,
 		},

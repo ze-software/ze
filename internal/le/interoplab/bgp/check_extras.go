@@ -209,6 +209,18 @@ var scenarioExtras = map[string][]operation{
 		// so it is not evidence that the export policy rejected anything.
 		{kind: opBIRDRouteAbsent, argument: "10.39.2.0/24", proof: []string{"10.39.1.0/24"}},
 	},
+	"bgp-policy-statement-multi-range-frr": {
+		// Primary and regional prefixes arrive from FRR in one session and split
+		// into distinct LOCAL_PREF/community groups; eBGP export with immediate
+		// action accept still rewrites NEXT_HOP to Ze (172.30.0.2) via trailing
+		// next-hop:auto and preserves RFC 1997 NO_EXPORT suppression.
+		{kind: opWaitContains, peer: peerBIRD, command: []string{cmdBirdc, "show route for 10.10.0.0/24 all"}, contains: []string{"10.10.0.0/24", "bgp_next_hop: 172.30.0.2", "(65000,200)"}, timeout: 60 * time.Second},
+		{kind: opWaitContains, peer: peerBIRD, command: []string{cmdBirdc, "show route for 198.51.100.0/24 all"}, contains: []string{"198.51.100.0/24", "bgp_next_hop: 172.30.0.2", "(65000,150)"}, timeout: 60 * time.Second},
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib prefix 10.10.0.0/24 | json"), contains: []string{"\"local-preference\": 200"}, timeout: 30 * time.Second},
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib prefix 198.51.100.0/24 | json"), contains: []string{"\"local-preference\": 150"}, timeout: 30 * time.Second},
+		{kind: opBIRDRouteAbsent, argument: "203.0.113.0/24", proof: []string{"10.10.0.0/24", "198.51.100.0/24"}},
+		{kind: opBIRDRouteAbsent, argument: "192.0.2.0/24", proof: []string{"10.10.0.0/24", "198.51.100.0/24"}},
+	},
 	"bgp-relay-withdraw-nexthop-self-frr": relayWithdrawalExtras(injectPrefixFirst),
 	"bgp-send-community-suppress-frr": {
 		{kind: opRequireAbsent, peer: peerFRR, command: []string{cmdVtysh, "-c", "show bgp ipv4 unicast 10.52.0.0/24"}, absent: []string{suppressedCommunityFirst, suppressedCommunitySecond, suppressedCommunityThird, suppressedLargeCommunity}, proof: []string{"10.52.0.0/24"}},

@@ -537,7 +537,7 @@ func TestClusterIDSync(t *testing.T) {
 // TestDynamicGroupRejectsRemovedSessionNextHop verifies that `session { next-hop }`
 // is no longer accepted by the YANG schema on a dynamic group and that export
 // next-hop policy is carried through `filter { export { filters [ next-hop:* ]; } }`
-// (while explicit IPv6 link-local validation lives in filter_modify).
+// (while explicit IPv6 link-local validation lives in policychain statement ops).
 //
 // VALIDATES: YANG rejects `session { next-hop }` on a dynamic group and dynamic
 // group export policy carries built-in `next-hop:*` steps.

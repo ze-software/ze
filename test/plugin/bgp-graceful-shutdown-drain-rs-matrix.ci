@@ -92,7 +92,7 @@ bgp {
 		}
 		filter {
 			import { final accept; }
-			export { final reject; }
+			export { final deny; }
 		}
 		behavior { group-updates disable; }
 	}

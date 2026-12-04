@@ -31,10 +31,14 @@ bus {
 	}
 }
 policy {
-	modify PREPEND-IN {
-		set {
+	statement PREPEND-IN {
+		rule apply {
+			set {
 			as-path-prepend 1;
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 bgp {
@@ -69,7 +73,7 @@ bgp {
 			}
 		}
 		filter {
-			import { filters [ modify:PREPEND-IN ]; final accept; }
+			import { filters [ PREPEND-IN ]; final accept; }
 			export { final accept; }
 		}
 	}

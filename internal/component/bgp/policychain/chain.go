@@ -189,7 +189,7 @@ type Chain struct {
 // from (bgp defaults attribute).
 func Compile(attachment string, reg *policy.Registry, members []Member, final policy.Final, bases Bases) (*Chain, error) {
 	if final != policy.FinalAccept && final != policy.FinalReject {
-		return nil, fmt.Errorf("%s: missing or invalid final; write filters [ NAME ]; final accept; or final reject", attachment)
+		return nil, fmt.Errorf("%s: missing or invalid final; write filters [ NAME ]; final accept; or final deny", attachment)
 	}
 	return compileChain(attachment, reg, members, final, bases)
 }
@@ -760,6 +760,7 @@ func (c *Chain) judgesFinalRuns(m *member, route *ExternalRoute) bool {
 		return true
 	}
 	decl, ok := route.Caller.FilterDeclaration(m.external.plugin, m.external.filter)
+	// refuse-by-default: guards Chain.HoldsFinalJudge -- an undeclared external filter is assumed to judge the final body so final-judge guards never silently skip it
 	if !ok {
 		return true
 	}

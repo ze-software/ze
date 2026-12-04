@@ -58,8 +58,12 @@ policy {
     reject-asn NO-TRANSIT {
         indirect [ 3356 ]
     }
-    match ` + wiringMatch + ` {
-        reject-asn NO-TRANSIT;
+    statement ` + wiringMatch + ` {
+        rule allow {
+            when { reject-asn NO-TRANSIT; }
+            action accept;
+        }
+        default deny;
     }
 }
 `
@@ -79,13 +83,15 @@ func peerChain(t *testing.T, chain string) *policychain.Chain {
 	require.Len(t, peers, 1)
 
 	p := peers[0].ImportPolicy
+	want := []policy.Ref{{Name: wiringMatch}}
 	if chain == "export" {
 		p = peers[0].ExportPolicy
+		want = append(want, policy.Ref{Name: policychain.BuiltinNextHopAuto})
 	}
-	require.Equal(t, []policy.Ref{{Name: wiringMatch}}, p.Filters(),
-		"the chain must name the match instance")
+	require.Equal(t, want, p.Filters(),
+		"the chain must name the statement instance")
 	compiled, ok := p.Library().(*policychain.Chain)
-	require.True(t, ok, "a chain naming a match instance must compile to the library chain")
+	require.True(t, ok, "a chain naming a statement instance must compile to the library chain")
 	return compiled
 }
 

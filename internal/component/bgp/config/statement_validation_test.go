@@ -1,11 +1,13 @@
 // Design: docs/architecture/core-design.md -- BGP policy statement config validation and doctor check tests
 // Related: statement_checks.go -- checkImportStatementNextHop, checkExportStatementMEDDelete, validateStatementImportASPathPrepend, doctorCheckBGPStatementMEDExport
 // RFC: standards/rfc/short/rfc4271.md -- Section 5.1.4 MED deletion import-only
+// RFC: standards/rfc/short/rfc7705.md -- Section 3.3 No Prepend Inbound conflicts with active import as-path-prepend
 // RFC: standards/rfc/short/rfc7947.md -- Section 2.2.2.1 RS client import as-path-prepend refusal
 
 package bgpconfig
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	_ "github.com/ze-software/ze/internal/component/policy/yang"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // TestStatementAttachmentAndDirectionChecks proves PeersFromConfigTree enforces
@@ -265,5 +268,284 @@ bgp {
 		require.Contains(t, d.Message, wantChains[i])
 		require.Contains(t, d.Message, "RFC 4271 Section 5.1.4")
 		require.Equal(t, "delete policy statement STRIP-MED rule strip del med", d.Fix)
+	}
+}
+
+// assertNoPrependStatementRefusal verifies that err is a structured opererr
+// refusal naming the offending peer or dynamic group, statement name,
+// as-path-prepend, local-options no-prepend, contradiction reason, and removal
+// fix on the last line.
+func assertNoPrependStatementRefusal(t *testing.T, err error, wantTarget, wantStmt string) {
+	t.Helper()
+	require.Error(t, err, "expected refusal for %s / %s", wantTarget, wantStmt)
+	opErr, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "refusal is not *opererr.Error: %T (%v)", err, err)
+
+	msg := err.Error()
+	for _, want := range []string{wantTarget, wantStmt, statementASPathPrependLeaf, "local-options no-prepend"} {
+		require.Contains(t, msg, want)
+	}
+	lines := strings.Split(strings.TrimSpace(msg), "\n")
+	lastLine := lines[len(lines)-1]
+	require.True(t, strings.HasPrefix(lastLine, "fix: "), "last line must start with \"fix: \", got %q\nfull error:\n%s", lastLine, msg)
+	require.Contains(t, opErr.Why(), "contradict")
+	require.Contains(t, opErr.Fix(), "remove")
+}
+
+// TestNoPrependRefusesInboundStatementASPathPrepend proves RFC 7705 Section 3.3
+// no-prepend refusal across standalone peers, group-inherited local-options and
+// import chains, global import chains, qualified statement: refs, multi-option
+// local-options, and dynamic-group templates, along with permitted counter-cases.
+//
+// VALIDATES: PeersFromConfigTree refuses any active import policy statement
+// carrying set { as-path-prepend } on any peer or dynamic-group template whose
+// effective session > asn > local-options contains no-prepend, returning a
+// structured *opererr.Error naming peer/group, statement, as-path-prepend,
+// local-options no-prepend, contradiction reason, and removal fix on the last
+// line; and permits replace-as alone, absent local-options, peer override
+// replacing group no-prepend with replace-as, export-only prepend on a
+// no-prepend peer, inactive: import refs, and non-prepend statements.
+// PREVENTS: Contradictory no-prepend and import as-path-prepend settings
+// loading silently across static peers, inherited groups, or dynamic templates.
+func TestNoPrependRefusesInboundStatementASPathPrepend(t *testing.T) {
+	const (
+		prependStmtName = "PREPEND-IN"
+		policyBlock     = `
+policy {
+	statement PREPEND-IN {
+		rule r1 {
+			set { as-path-prepend 1; }
+			action continue;
+		}
+	}
+	statement LP-ONLY {
+		rule r1 {
+			set { local-preference 200; }
+			action continue;
+		}
+	}
+}
+`
+	)
+
+	refusedCases := []struct {
+		name       string
+		cfg        string
+		wantTarget string
+	}{
+		{
+			name: "standalone_peer_bare_ref",
+			cfg: policyBlock + `
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	peer cust-a {
+		connection { remote { ip 192.0.2.1; } local { ip 10.0.0.2; } }
+		session { asn { local 65010; remote 65001; local-options [ no-prepend ]; } }
+		filter {
+			import { filters [ PREPEND-IN ]; final accept; }
+			export { final accept; }
+		}
+	}
+}`,
+			wantTarget: "peer cust-a",
+		},
+		{
+			name: "standalone_peer_multi_option_statement_prefix",
+			cfg: policyBlock + `
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	peer cust-b {
+		connection { remote { ip 192.0.2.2; } local { ip 10.0.0.2; } }
+		session { asn { local 65010; remote 65002; local-options [ no-prepend replace-as ]; } }
+		filter {
+			import { filters [ statement:PREPEND-IN ]; final accept; }
+			export { final accept; }
+		}
+	}
+}`,
+			wantTarget: "peer cust-b",
+		},
+		{
+			name: "grouped_peer_inherited_no_prepend_group_import",
+			cfg: policyBlock + `
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	group legacy-as {
+		session { asn { local 65010; local-options [ no-prepend ]; } }
+		filter {
+			import { filters [ statement:PREPEND-IN ]; final accept; }
+			export { final accept; }
+		}
+		peer member-a {
+			connection { remote { ip 192.0.2.10; } local { ip 10.0.0.2; } }
+			session { asn { remote 65011; } }
+		}
+	}
+}`,
+			wantTarget: "peer member-a",
+		},
+		{
+			name: "grouped_peer_inherited_no_prepend_global_import",
+			cfg: policyBlock + `
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	filter {
+		import { filters [ PREPEND-IN ]; final accept; }
+		export { final accept; }
+	}
+	group legacy-as {
+		session { asn { local 65010; local-options [ no-prepend ]; } }
+		peer member-b {
+			connection { remote { ip 192.0.2.11; } local { ip 10.0.0.2; } }
+			session { asn { remote 65012; } }
+		}
+	}
+}`,
+			wantTarget: "peer member-b",
+		},
+		{
+			name: "dynamic_group_template",
+			cfg: policyBlock + `
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	group migrated {
+		connection {
+			remote { ip dynamic; connect false; range [ 198.51.100.0/24 ]; }
+			local { ip 10.0.0.2; accept true; }
+		}
+		session { router-id 1.2.3.4; asn { local 65010; local-options [ no-prepend ]; } }
+		filter {
+			import { filters [ statement:PREPEND-IN ]; final accept; }
+			export { final accept; }
+		}
+	}
+}`,
+			wantTarget: "group migrated",
+		},
+	}
+
+	for _, tc := range refusedCases {
+		t.Run("refuse_"+tc.name, func(t *testing.T) {
+			_, err := PeersFromConfigTree(parsedTree(t, tc.cfg))
+			assertNoPrependStatementRefusal(t, err, tc.wantTarget, prependStmtName)
+		})
+	}
+
+	permittedCases := []struct {
+		name string
+		cfg  string
+	}{
+		{
+			name: "replace_as_alone_with_import_prepend",
+			cfg: policyBlock + `
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	peer cust-replace {
+		connection { remote { ip 192.0.2.20; } local { ip 10.0.0.2; } }
+		session { asn { local 65010; remote 65020; local-options [ replace-as ]; } }
+		filter {
+			import { filters [ statement:PREPEND-IN ]; final accept; }
+			export { final accept; }
+		}
+	}
+}`,
+		},
+		{
+			name: "no_local_options_with_import_prepend",
+			cfg: policyBlock + `
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	peer plain-peer {
+		connection { remote { ip 192.0.2.21; } local { ip 10.0.0.2; } }
+		session { asn { remote 65021; } }
+		filter {
+			import { filters [ statement:PREPEND-IN ]; final accept; }
+			export { final accept; }
+		}
+	}
+}`,
+		},
+		{
+			name: "grouped_peer_overrides_group_no_prepend_with_replace_as",
+			cfg: policyBlock + `
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	group legacy-as {
+		session { asn { local 65010; local-options [ no-prepend ]; } }
+		peer override-peer {
+			connection { remote { ip 192.0.2.22; } local { ip 10.0.0.2; } }
+			session { asn { remote 65022; local-options [ replace-as ]; } }
+			filter {
+				import { filters [ statement:PREPEND-IN ]; final accept; }
+				export { final accept; }
+			}
+		}
+	}
+}`,
+		},
+		{
+			name: "no_prepend_peer_with_export_only_prepend",
+			cfg: policyBlock + `
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	peer cust-export {
+		connection { remote { ip 192.0.2.23; } local { ip 10.0.0.2; } }
+		session { asn { local 65010; remote 65023; local-options [ no-prepend ]; } }
+		filter {
+			import { final accept; }
+			export { filters [ statement:PREPEND-IN ]; final accept; }
+		}
+	}
+}`,
+		},
+		{
+			name: "no_prepend_peer_with_inactive_import_ref",
+			cfg: policyBlock + `
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	peer cust-inactive {
+		connection { remote { ip 192.0.2.24; } local { ip 10.0.0.2; } }
+		session { asn { local 65010; remote 65024; local-options [ no-prepend ]; } }
+		filter {
+			import { filters [ inactive:PREPEND-IN ]; final accept; }
+			export { final accept; }
+		}
+	}
+}`,
+		},
+		{
+			name: "no_prepend_peer_with_statement_without_as_path_prepend",
+			cfg: policyBlock + `
+bgp {
+	router-id 1.2.3.4;
+	session { asn { local 65000; } }
+	peer cust-lp {
+		connection { remote { ip 192.0.2.26; } local { ip 10.0.0.2; } }
+		session { asn { local 65010; remote 65026; local-options [ no-prepend ]; } }
+		filter {
+			import { filters [ statement:LP-ONLY ]; final accept; }
+			export { final accept; }
+		}
+	}
+}`,
+		},
+	}
+
+	for _, tc := range permittedCases {
+		t.Run("permit_"+tc.name, func(t *testing.T) {
+			peers, err := PeersFromConfigTree(parsedTree(t, tc.cfg))
+			require.NoError(t, err)
+			require.Len(t, peers, 1)
+		})
 	}
 }

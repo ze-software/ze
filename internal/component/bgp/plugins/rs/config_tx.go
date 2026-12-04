@@ -24,14 +24,12 @@ const workerQueueSizeDefault = 4096
 
 // Config keys read when enforcing RFC 7947 Section 2.2.2.1 on rs-client import chains.
 const (
-	rsClientLeaf       = "rs-client"
-	modifyListKey      = "modify"
-	modifyPluginPrefix = "bgp-filter-modify"
-	asPathPrependLeaf  = "as-path-prepend"
+	rsClientLeaf      = "rs-client"
+	asPathPrependLeaf = "as-path-prepend"
 )
 
 // rsPrependConflict identifies one rs-client peer or dynamic group whose active
-// import chain attaches a policy { modify } definition carrying as-path-prepend.
+// import chain attaches a policy { statement } definition carrying as-path-prepend.
 type rsPrependConflict struct {
 	target  string
 	modName string
@@ -135,7 +133,7 @@ func parseConfigSectionObject(data, root string) (map[string]any, error) {
 
 // validateRSNoImportASPathPrepend refuses any peer or dynamic-group template
 // whose effective session > rs-client is true when its active import filter
-// chain (global, group, or peer level) references a policy { modify }
+// chain (global, group, or peer level) references a policy { statement }
 // definition carrying set { as-path-prepend }.
 //
 // RFC 7947 Section 2.2.2.1: "the route server SHOULD NOT prepend its own AS number to the AS_PATH segment nor modify the AS_PATH segment in any other way."
@@ -170,24 +168,10 @@ func validateRSNoImportASPathPrepend(bgpTree, policyTree map[string]any) error {
 	return nil
 }
 
-// collectPrependModifyDefs returns the set of policy > modify and
-// policy > statement definition names that declare set > as-path-prepend.
+// collectPrependModifyDefs returns the set of policy > statement definition
+// names that declare set > as-path-prepend.
 func collectPrependModifyDefs(policyTree map[string]any) map[string]struct{} {
 	var defs map[string]struct{}
-	if modBlock, ok := policyTree[modifyListKey].(map[string]any); ok {
-		for name, raw := range modBlock {
-			defMap, isMap := raw.(map[string]any)
-			if !isMap {
-				continue
-			}
-			if hasASPathPrependSet(defMap) {
-				if defs == nil {
-					defs = make(map[string]struct{})
-				}
-				defs[name] = struct{}{}
-			}
-		}
-	}
 	if stmtBlock, ok := policyTree[policy.StatementFilterType].(map[string]any); ok {
 		for name, raw := range stmtBlock {
 			stmtMap, isMap := raw.(map[string]any)
@@ -282,13 +266,13 @@ func importFilterRefs(m map[string]any) []string {
 	return nil
 }
 
-// firstImportPrependMod returns the first modify definition name in chains that
-// appears in prependDefs, matching bare NAME, modify:NAME, and
-// bgp-filter-modify:NAME while ignoring references qualified for other plugins.
+// firstImportPrependMod returns the first statement definition name in chains
+// that appears in prependDefs, matching bare NAME and statement:NAME while
+// ignoring references qualified for other filter types or plugins.
 func firstImportPrependMod(prependDefs map[string]struct{}, chains ...[]string) (string, bool) {
 	for _, refs := range chains {
 		for _, ref := range refs {
-			modName := modifyRefName(ref)
+			modName := statementRefName(ref)
 			if modName == "" {
 				continue
 			}
@@ -300,19 +284,13 @@ func firstImportPrependMod(prependDefs map[string]struct{}, chains ...[]string) 
 	return "", false
 }
 
-// modifyRefName extracts the modify instance name from a filter chain
+// statementRefName extracts the statement instance name from a filter chain
 // reference, or returns "" if the reference is qualified for another filter
 // type or plugin.
-func modifyRefName(ref string) string {
+func statementRefName(ref string) string {
 	prefix, name, qualified := strings.Cut(ref, ":")
 	if !qualified {
 		return ref
-	}
-	if prefix == modifyListKey {
-		return name
-	}
-	if prefix == modifyPluginPrefix {
-		return name
 	}
 	if prefix == policy.StatementFilterType {
 		return name
@@ -330,15 +308,15 @@ func peerTargetLabel(name string, origin configjson.PeerOrigin) string {
 }
 
 // rsImportPrependError builds the operator error refusing an import
-// as-path-prepend modifier on a route-server client (RFC 7947 Section 2.2.2.1).
+// as-path-prepend statement on a route-server client (RFC 7947 Section 2.2.2.1).
 func rsImportPrependError(target, modName string) error {
 	var problem, fix textbuf.Buffer
-	problem.Str(target).Str(" sets session rs-client true and attaches import modify ").
+	problem.Str(target).Str(" sets session rs-client true and attaches import statement ").
 		Byte('"').Str(modName).Byte('"').Str(" with ").Str(asPathPrependLeaf)
 	why := "RFC 7947 Section 2.2.2.1 states that a route server should not modify AS_PATH on relayed client routes; " +
 		"an import as-path-prepend rewrites the path before forwarding to other route-server clients"
 	fix.Str("remove ").Byte('"').Str(modName).Byte('"').Str(" from the import filter chain of ").Str(target).
-		Str(", remove set { ").Str(asPathPrependLeaf).Str(" } from policy modify ").
+		Str(", remove set { ").Str(asPathPrependLeaf).Str(" } from policy statement ").
 		Byte('"').Str(modName).Byte('"').Str(", or set session rs-client false")
 	return opererr.New(problem.String(), why, fix.String())
 }

@@ -175,7 +175,7 @@ func TestExportPolicyReloadCommitEnqueuesAndRollbackDiscards(t *testing.T) {
 	r := newTestReactor(t)
 	peer, _ := newInitialSyncPeer(t, true, family.IPv4Unicast)
 	peer.reactor = r
-	peer.settings.ExportPolicy = mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-modify:BEFORE"}}, routepolicy.FinalAccept)
+	peer.settings.ExportPolicy = mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-community:BEFORE"}}, routepolicy.FinalAccept)
 	r.mu.Lock()
 	r.putPeerLocked(peer.Settings().PeerKey(), peer)
 	r.mu.Unlock()
@@ -190,7 +190,7 @@ func TestExportPolicyReloadCommitEnqueuesAndRollbackDiscards(t *testing.T) {
 	// 1. Apply then roll back: worker must NOT run.
 	jRollback := newExportReconcileTxJournal("tx-rollback")
 	next := peer.settingsSnapshot()
-	next.ExportPolicy = mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-modify:AFTER"}}, routepolicy.FinalAccept)
+	next.ExportPolicy = mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-community:AFTER"}}, routepolicy.FinalAccept)
 	require.NoError(t, adapter.swapPeerSettingsJournaled([]peerSettingsSwap{{
 		key:   peer.Settings().PeerKey(),
 		next:  next,
@@ -212,7 +212,7 @@ func TestExportPolicyReloadCommitEnqueuesAndRollbackDiscards(t *testing.T) {
 	// 2. Apply then commit: worker must reconcile the peer.
 	jCommit := newExportReconcileTxJournal("tx-commit")
 	next2 := peer.settingsSnapshot()
-	next2.ExportPolicy = mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-modify:COMMITTED"}}, routepolicy.FinalAccept)
+	next2.ExportPolicy = mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-community:COMMITTED"}}, routepolicy.FinalAccept)
 	require.NoError(t, adapter.swapPeerSettingsJournaled([]peerSettingsSwap{{
 		key:   peer.Settings().PeerKey(),
 		next:  next2,
@@ -232,7 +232,7 @@ func TestExportPolicyReloadCommitEnqueuesAndRollbackDiscards(t *testing.T) {
 	// 3. Section reload bucket (txID == ""): rollback discards, commit enqueues.
 	sectionJournal := &internalJournal{}
 	next3 := peer.settingsSnapshot()
-	next3.ExportPolicy = mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-modify:SECTION-RB"}}, routepolicy.FinalAccept)
+	next3.ExportPolicy = mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-community:SECTION-RB"}}, routepolicy.FinalAccept)
 	require.NoError(t, adapter.swapPeerSettingsJournaled([]peerSettingsSwap{{
 		key:   peer.Settings().PeerKey(),
 		next:  next3,
@@ -245,7 +245,7 @@ func TestExportPolicyReloadCommitEnqueuesAndRollbackDiscards(t *testing.T) {
 
 	sectionJournal2 := &internalJournal{}
 	next4 := peer.settingsSnapshot()
-	next4.ExportPolicy = mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-modify:SECTION-OK"}}, routepolicy.FinalAccept)
+	next4.ExportPolicy = mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-community:SECTION-OK"}}, routepolicy.FinalAccept)
 	require.NoError(t, adapter.swapPeerSettingsJournaled([]peerSettingsSwap{{
 		key:   peer.Settings().PeerKey(),
 		next:  next4,
@@ -267,7 +267,7 @@ func TestExportPolicyReloadCommitEnqueuesAndRollbackDiscards(t *testing.T) {
 		exportFinalKinds{local: true, learned: true},
 		exportFinalKinds{local: false, learned: false},
 	))
-	afterFilterAndReject := mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-modify:ALLOW-ONE"}}, routepolicy.FinalReject)
+	afterFilterAndReject := mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-community:ALLOW-ONE"}}, routepolicy.FinalReject)
 	assert.True(t, needsPostCommitExportReconcile(
 		beforeOnlyAccept, afterFilterAndReject,
 		exportFinalKinds{local: true, learned: true},
@@ -393,10 +393,10 @@ func TestExportPolicyReloadReconcilesSelectedDestination(t *testing.T) {
 			b.Replay = bgptypes.ReplayRefresh
 			b.Reconcile = reconcile
 			facts := announceFactsFor(f.peer, b.Family, netip.MustParseAddr("10.0.0.1"), false, f.peer.negotiated.Load())
-			upd, err := f.a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), b, facts)
+			upd, err := f.a.buildBatchAnnounceUpdate(make([]byte, 4096), make([]byte, 4096), &b, facts)
 			require.NoError(t, err)
 			target := announceTarget{peer: f.peer, session: f.peer.session}
-			require.NoError(t, target.sendBatchUpdate(t.Context(), upd, 4096, false, b))
+			require.NoError(t, target.sendBatchUpdate(t.Context(), upd, 4096, false, &b))
 		}
 
 		// Non-vacuity control: ordinary refresh (Reconcile=false) DOES emit on the wire.
@@ -829,7 +829,7 @@ func TestExportPolicyReloadUnaffectedPeerSilent(t *testing.T) {
 	adapter := &reactorAPIAdapter{r: r}
 	j := newExportReconcileTxJournal("tx-single")
 	nextA := peerA.settingsSnapshot()
-	nextA.ExportPolicy = mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-modify:NEW"}}, routepolicy.FinalAccept)
+	nextA.ExportPolicy = mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-community:NEW"}}, routepolicy.FinalAccept)
 	require.NoError(t, adapter.swapPeerSettingsJournaled([]peerSettingsSwap{{
 		key:   peerA.Settings().PeerKey(),
 		next:  nextA,
@@ -919,7 +919,7 @@ func TestExportPolicyReloadDynamicGroupTemplate(t *testing.T) {
 	// 2. Dynamic group template ExportPolicy reload: rollback discards, commit enqueues both peers.
 	adapter := &reactorAPIAdapter{r: r}
 	dgUpdated := dynamicReloadGroup(t)
-	dgUpdated.Settings.ExportPolicy = mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-modify:DYN-$remote_as"}}, routepolicy.FinalAccept).
+	dgUpdated.Settings.ExportPolicy = mustPolicy(t, []routepolicy.Ref{{Name: "bgp-filter-community:DYN-$remote_as"}}, routepolicy.FinalAccept).
 		WithTemplated(externalCompileTemplated{})
 
 	jRB := newExportReconcileTxJournal("tx-dyn-rb")

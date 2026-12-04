@@ -81,18 +81,30 @@ bus {
 		as-path-length MAX-LEN {
 			max 3
 		}
-		match as-path-length-MAX-LEN {
-			as-path-length MAX-LEN
+		statement as-path-length-MAX-LEN {
+			rule match {
+				when {
+					as-path-length MAX-LEN;
+				}
+				action continue;
+			}
+			default deny;
 		}
 		prefix-list ALLOW {
-			entry 10.0.0.0/8 {
-				ge 16
-				le 24
-				action accept
+			entry e1 {
+				prefix 10.0.0.0/8;
+				ge 16;
+				le 24;
 			}
 		}
-		match prefix-list-ALLOW {
-			prefix-list ALLOW
+		statement prefix-list-ALLOW {
+			rule match {
+				when {
+					prefix-list ALLOW;
+				}
+				action continue;
+			}
+			default deny;
 		}
 	}
 
@@ -154,18 +166,30 @@ bus {
 		as-path-length MAX-LEN {
 			max 1
 		}
-		match as-path-length-MAX-LEN {
-			as-path-length MAX-LEN
+		statement as-path-length-MAX-LEN {
+			rule match {
+				when {
+					as-path-length MAX-LEN;
+				}
+				action continue;
+			}
+			default deny;
 		}
 		prefix-list ALLOW {
-			entry 10.0.0.0/8 {
-				ge 16
-				le 24
-				action accept
+			entry e1 {
+				prefix 10.0.0.0/8;
+				ge 16;
+				le 24;
 			}
 		}
-		match prefix-list-ALLOW {
-			prefix-list ALLOW
+		statement prefix-list-ALLOW {
+			rule match {
+				when {
+					prefix-list ALLOW;
+				}
+				action continue;
+			}
+			default deny;
 		}
 	}
 
@@ -227,18 +251,30 @@ bus {
 		as-path-length MAX-LEN {
 			max 1
 		}
-		match as-path-length-MAX-LEN {
-			as-path-length MAX-LEN
+		statement as-path-length-MAX-LEN {
+			rule match {
+				when {
+					as-path-length MAX-LEN;
+				}
+				action continue;
+			}
+			default deny;
 		}
 		prefix-list ALLOW {
-			entry 10.0.0.0/8 {
-				ge 16
-				le 24
-				action reject
+			entry e1 {
+				prefix 10.0.0.0/8;
+				ge 16;
+				le 24;
 			}
 		}
-		match prefix-list-ALLOW {
-			prefix-list ALLOW
+		statement prefix-list-ALLOW {
+			rule match {
+				when {
+					prefix-list ALLOW;
+				}
+				action deny;
+			}
+			default continue;
 		}
 	}
 

@@ -13,11 +13,11 @@ option=timeout:value=150s
 
 stdin=config-internal:terminator=CONFIG_INTERNAL
 bus {
-  endpoint bgp-filter-modify {
-    internal bgp-filter-modify;
-  }
   endpoint adj-rib-in {
     internal bgp-adj-rib-in;
+  }
+  endpoint bgp-filter-family {
+    internal bgp-filter-family;
   }
   endpoint atomic-forwarder {
     external {
@@ -33,7 +33,16 @@ bus {
   }
 }
 telemetry { prometheus { enabled true; server main { ip 127.0.0.1; port $PORT2; } } }
-policy { modify MED { set { med 77; } } }
+policy {
+  family-filter NoV6 { family ipv6/unicast; action remove; }
+  statement MED {
+ 	rule apply {
+ 		set { med 77; }
+ 		action continue;
+ 	}
+ 	default continue;
+  }
+}
 bgp {
  router-id 1.1.1.1;
  filter { import { final accept; } export { final accept; } }
@@ -53,7 +62,7 @@ bgp {
   connection { local { ip 127.0.0.1; port $PORT; } remote { ip 127.0.0.4; connect false; } }
   session { asn { local 65000; remote 65000; } family { ipv4/unicast { prefix { maximum 100; } } } capability { graceful-restart disable; } }
   behavior { group-updates disable; }
-  filter { export { filters [ bgp-filter-modify:MED ]; final accept; } }
+  filter { export { filters [ MED bgp-filter-family:NoV6 ]; final accept; } }
  }
 }
 CONFIG_INTERNAL
@@ -71,9 +80,11 @@ bus {
   endpoint adj-rib-in {
     internal bgp-adj-rib-in;
   }
-  endpoint bgp-filter-modify {
-    internal bgp-filter-modify;
-    process separate;
+  endpoint bgp-filter-family {
+    external {
+      run "ze plugin bgp-filter-family";
+    }
+    encoding json;
   }
   endpoint atomic-forwarder {
     external {
@@ -89,7 +100,16 @@ bus {
   }
 }
 telemetry { prometheus { enabled true; server main { ip 127.0.0.1; port $PORT2; } } }
-policy { modify MED { set { med 77; } } }
+policy {
+  family-filter NoV6 { family ipv6/unicast; action remove; }
+  statement MED {
+ 	rule apply {
+ 		set { med 77; }
+ 		action continue;
+ 	}
+ 	default continue;
+  }
+}
 bgp {
  router-id 1.1.1.1;
  filter { import { final accept; } export { final accept; } }
@@ -109,7 +129,7 @@ bgp {
   connection { local { ip 127.0.0.1; port $PORT; } remote { ip 127.0.0.4; connect false; } }
   session { asn { local 65000; remote 65000; } family { ipv4/unicast { prefix { maximum 100; } } } capability { graceful-restart disable; } }
   behavior { group-updates disable; }
-  filter { export { filters [ bgp-filter-modify:MED ]; final accept; } }
+  filter { export { filters [ MED bgp-filter-family:NoV6 ]; final accept; } }
  }
 }
 CONFIG_FORKED

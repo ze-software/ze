@@ -50,7 +50,7 @@ GR addresses each of them with its own purge and release.
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
-| Stage 2 projects a participant filter from the current delivery graph. After the startup phases settle, the server refreshes the graph, signals reactor startup completion, then starts the per-process post-startup fan-out. | internal/component/plugin/server/startup.go deliverConfigRPCWithCoordinator and signalStartupComplete, internal/component/bgp/plugin/register.go OnPostStartup | verified: traced the Stage-2 projection and the actual call order through the reactor’s peer rebuild and StartPeers | 2026-11-30 |
+| Stage 2 projects a participant filter from the current delivery graph. After the startup phases settle, the server refreshes the graph, signals reactor startup completion, then reaches the per-process post-startup fan-out. It starts the fan-out there unless the daemon holds it for the engine's subsystems; then it leaves it owed, and the release starts it after the last subsystem started. | internal/component/plugin/server/startup.go deliverConfigRPCWithCoordinator and signalStartupComplete, internal/component/plugin/server/poststartup.go HoldPostStartup / owePostStartup / releasePostStartup, internal/component/bgp/plugin/register.go OnPostStartup | verified: traced the Stage-2 projection and the actual call order through the reactor’s peer rebuild and StartPeers, and the hold through signalStartupComplete and Engine.Start | 2026-12-04 |
 | A graph swap is serialized, but its participant notifications are enqueued after the swap lock is released. The worker considers running processes with a connection. The SDK stores each filter it receives and then invokes the registered handler after releasing its state lock. | internal/component/plugin/server/delivery_graph.go publishDeliveryGraphPostSwap, internal/component/plugin/server/participant_filter_delivery.go enqueueParticipantFilterPush, pkg/plugin/sdk/sdk_dispatch.go handleParticipantFilter | verified: traced graph publication, recipient selection and the SDK handler | 2026-11-30 |
 | Each running connection receives its current participant projection. Startup and live changes share its delivery slot, and both recheck the installed graph after an acknowledgement. | internal/component/plugin/server/participant_filter_delivery.go settleParticipantFilter and enqueueParticipantFilterPush, pkg/plugin/sdk/sdk_dispatch.go handleParticipantFilter | verified: traced the graph publication, delivery and SDK callback paths | 2026-11-30 |
 
@@ -544,7 +544,37 @@ completed. A successfully sent nested refusal leaves configuration running.
 If a nested response cannot be encoded or sent, startup cancels and joins the
 configure waiter, then follows the normal configure-failure policy. Cancellation
 also joins that waiter before delivery returns.
-<!-- source: internal/component/plugin/server/startup_engine_op.go -- serveConfigureEngineOp -->
+
+**Engine calls between configure and ready.** A plugin may call the engine
+from a worker its configure started, while the handshake is still on the wire:
+BFD raises a send failure on the report bus when its first Control packet
+cannot leave, a healthcheck probe dispatches. The engine answers such a call
+by the same admission as a nested Stage 2 call wherever it reads the plugin's
+next stage request: where it waits for `declare-capabilities` and where it
+waits for `ready`. A configure-safe owner operation is served; any other
+method gets an error answer, and the engine keeps reading the stage. A call
+the plugin makes while the engine waits for its `share-registry` answer, or
+while the tier waits at a barrier, stays on the connection and is answered at
+the `ready` read, before the `ready` behind it. Every call shares the one stage
+window, so a plugin's calls never extend its bound. The calls waiting there
+are bounded too: the engine's connection queues at most 16 requests it has not
+read (`requestCh` in `rpc.MuxConn`). While the engine is not reading, a 17th
+request stalls the connection's reader for one second and is then dropped
+with no answer (`MuxConn.sendRequest`): its caller waits out its own context,
+and a stage request dropped this way, `ready` included, fails the handshake
+at its stage window. A plugin keeps its early calls well under 16. Only a stage method fails
+the handshake when it is not the one expected (`stage 5: expected ready, got
+...`); a call before Stage 1 is answered by nothing and judged as the first
+request. A subsystem host serves no engine call and refuses each one. The Go
+SDK holds the plugin's own `report-issue` calls made during the handshake and
+sends them after ready ("Plugin problems").
+<!-- source: internal/component/plugin/server/startup_engine_op.go -- serveConfigureEngineOp, serveStartupEngineOp -->
+<!-- source: internal/component/plugin/server/startup_wire.go -- readStartupStageServing, isStartupStageMethod, serveStartupRequest -->
+<!-- source: pkg/plugin/rpc/mux.go -- MuxConn.sendRequest -->
+<!-- test: internal/component/plugin/server/startup_early_call_test.go TestHubStartupCallBeforeReadyRefused -->
+<!-- source: internal/component/plugin/server/startup_driver.go -- runStartupHandshake -->
+<!-- test: internal/component/plugin/server/startup_early_call_test.go TestEngineCallBeforeReadyAnsweredAndStartupCompletes -->
+<!-- test: internal/component/plugin/server/startup_early_call_test.go TestWrongStageMethodBeforeReadyStillFails -->
 <!-- source: internal/component/plugin/ipc/configure_serving.go -- SendConfigureServing -->
 <!-- test: internal/component/plugin/server/startup_route_view_test.go TestConfigureServesOwnerEngineOperation -->
 <!-- test: internal/component/plugin/server/startup_route_view_test.go TestConfigureFailsWhenNestedReplyCannotEncode -->
@@ -703,6 +733,24 @@ reports a running plugin whose callback failed), so a single slow or broken
 plugin cannot delay notification to the rest. The plugin server owns each
 delivery goroutine: stopping the server ends the send, and the server's `Wait`
 joins it with the runtime handlers, so no delivery outlives the server.
+
+In the daemon the callback is also later than the engine's subsystems. A
+subsystem (L2TP, PPPoE) registers its commands when the binary loads and
+answers them only once it has started, and the engine starts its subsystems
+after the plugin startup completes. A command can therefore resolve and still
+be refused. The hub holds the fan-out before the plugins start
+(`HoldPostStartup`), and `Engine.Start` releases it after its last subsystem
+started. While it is held, no plugin gets the callback alone either: a plugin
+that restarts, or that a reload starts, in that window is reached by the
+release with every other plugin. A start that fails never releases the hold,
+and startup completion (`WaitForStartupComplete`) does not wait for the
+release. A plugin server that nobody holds, as in a unit test, fans out when
+its startup completes.
+<!-- source: internal/component/plugin/server/poststartup.go -- HoldPostStartup, releasePostStartup, sendPostStartupTo -->
+<!-- source: internal/component/plugin/server/startup.go -- signalStartupComplete -->
+<!-- source: internal/component/engine/engine.go -- Start, OnStarted -->
+<!-- test: internal/component/plugin/server/poststartup_hold_test.go TestHeldPostStartupWaitsForItsRelease -->
+<!-- test: internal/component/plugin/server/poststartup_hold_test.go TestHeldPostStartupMakesNoSingleDelivery -->
 
 For a plugin with bus scope, the server compares the whole current projection,
 including resolved addresses and explicit denies, with the filter acknowledged
@@ -964,7 +1012,7 @@ A reference to a plugin compiled into ze needs no Stage 1 to be judged when
 that plugin serves no filter at all: no `Filters` and no `FilterTypes` on its
 `registry.Registration`, and no in-process filter with a policy type. Config
 load refuses it at once, `ze config validate` included, naming the reference,
-the plugin and the `match` instance that reaches its lists. A compiled-in
+the plugin and the `statement` rule that reaches its lists. A compiled-in
 plugin that declares filters (`bgp-filter-irr` carries its Stage 1 declaration
 in `Registration.Filters`) is judged at its Stage 1 as above.
 <!-- source: internal/component/plugin/registry/filter_declaration.go -- CompileFilterDeclarations, CheckFilterDeclarations, ErrLoadedChainRefused -->
@@ -973,9 +1021,9 @@ in `Registration.Filters`) is judged at its Stage 1 as above.
 <!-- source: internal/component/bgp/config/external_filters.go -- checkExternalChainRef, servesNoFilter, refuseFilterlessPlugin, checkFilterDeclarations -->
 <!-- source: internal/component/policy/declared_fields.go -- CheckDeclaredFilter -->
 
-Config references filters as `<plugin>:<filter>` in nested direction policies:
-`filter { import { filters [ name ]; final accept; } export { final reject; } }`.
-Each configured direction requires `final accept` or `final reject`. References
+Config references filters as named instances or `<plugin>:<filter>` in nested direction policies:
+`filter { import { filters [ name ]; final accept; } export { final deny; } }`.
+Each configured direction requires `final accept` or `final deny`. References
 accumulate global, group, then peer; the most-specific direction supplies the
 final. An absent direction keeps automatic filters but has no operator policy.
 It rejects on EBGP under RFC 8212 Section 3. On IBGP, import and explicit local
@@ -1037,9 +1085,9 @@ Operational `PeerInfo` carries `ImportPolicy` and `ExportPolicy` as optional
 separate `NextHopMode` or `NextHopAddress` fields (`session { next-hop }` is
 removed; the effective `ExportPolicy` carries `next-hop:auto`, `next-hop:self`,
 or `next-hop:unchanged`). Each carries `filters`
-(canonical reference strings) and an optional `final` (`accept` or `reject`).
+(canonical reference strings) and an optional `final` (`accept` or `deny`).
 A configured policy, empty or not, reports its configured final. A direction
-with no operator policy reports the final the session applies: `reject` with
+with no operator policy reports the final the session applies: `deny` with
 `final-source` `rfc8212` on EBGP (RFC 8212 Section 3), no `final` on IBGP, and
 `undetermined` on a dynamic peer whose remote AS is not resolved yet. An IBGP
 direction with no policy and no automatic references is omitted.
@@ -1060,7 +1108,7 @@ external-session rejection.
 The command handler passes the resolved peer's stable owner to the dry-run
 adapter. A missing or removed owner is refused; a same-address sibling cannot
 supply its policy, session facts or role in the requested peer's place.
-On export, with `final reject`, dry-run preserves explicit withdrawals: a pure
+On export, with `final deny`, dry-run preserves explicit withdrawals: a pure
 withdrawal reports `accept`, while a mixed UPDATE reports `modify` and renders
 only the surviving withdrawal sections; an execution failure remains `reject`
 with no resulting text. On import, every denial but a teardown (a rejecting
@@ -1727,6 +1775,56 @@ them on Stage 1 rollback, plugin stop, or plugin restart.
 <!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks, command-failures -->
 <!-- source: internal/component/command/failure.go -- ValidateCommandFailures, PluginFailuresFromDecls, RegisterPluginFailures, UnregisterPluginFailures -->
 
+**Command Timeout Declaration (Stage 1):**
+
+Each entry of the `commands` list carries an optional `timeout`: the
+command's own bound, in whole seconds. It is how long the engine waits for the
+plugin's answer to one run of the command before it ends the call. An absent
+key, or zero, declares no bound, and the engine applies
+`DefaultCommandTimeout`, 30 seconds.
+`internal/core/ipc/yang/ze-plugin-engine.yang` models the same `leaf timeout`
+(`uint16`, `range "0..3600"`, `units "seconds"`, no default) under
+`declare-registration` `list command`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `commands[].timeout` | int | Optional (`omitempty`). The bound in seconds, 1 to 3600 (`rpc.CommandTimeoutCeilingSeconds`). Absent or 0 means the default of 30 seconds |
+
+The isolated `command-timeouts` check in `stage1Checks` runs
+`validateTimeoutDecls` right after `command-failures`, in the daemon and in
+offline conformance alike. It refuses a negative bound and one above the
+ceiling, naming the command and the ceiling, and never clamps: a plugin never
+runs under a bound it did not declare. `registrationFromRPC` carries an
+accepted bound into `PluginRegistration.CommandTimeout`, and
+`registerProcessCommands` sets it as the registered command's `Timeout`,
+which `routeToProcess` applies to each call. An operator dispatch of a
+builtin YANG command that proxies to the plugin command
+(`RPCRegistration.PluginCommand`) runs under the same declared bound plus 5
+seconds when that sum passes the operator default in force
+(`proxyHandlerTimeout`, `operatorHandlerTimeout`), so the default does not
+cut a longer bound short ([commands.md](commands.md), "Bounded operator
+handler timeouts").
+
+A long bound does not let a handler run long in a forked plugin. Its SDK
+answers `execute-command` on the connection's read loop
+(`answerExecuteCommand`), so while one handler runs, the plugin answers no
+other callback: not another command, not a config transaction, not a
+delivered event. A command whose work can outlast a few seconds answers
+early and lets the work go on in a worker the plugin owns. The container
+plugin's image fetch declares one hour, waits at most 20 seconds for the fetch
+(`fetchAnswerWaitDefault`), then answers that the fetch is still running and
+names the listing that shows its end.
+
+<!-- source: pkg/plugin/rpc/types.go -- CommandDecl.Timeout, CommandTimeoutCeilingSeconds -->
+<!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- declare-registration, leaf timeout -->
+<!-- source: internal/component/plugin/server/startup.go -- validateTimeoutDecls, registrationFromRPC -->
+<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks, command-timeouts -->
+<!-- source: internal/component/plugin/server/doctor_delivery.go -- registerProcessCommands -->
+<!-- source: internal/component/plugin/server/command_timeout.go -- proxyHandlerTimeout, proxyDeadlineMargin, operatorHandlerTimeout -->
+<!-- source: pkg/plugin/sdk/sdk_dispatch.go -- answerExecuteCommand -->
+<!-- source: internal/plugins/container/imagestore/fetch.go -- fetchAnswerWaitDefault, FetchImage -->
+<!-- source: internal/component/plugin/server/command_registry.go -- DefaultCommandTimeout, CommandRegistry.Register -->
+
 ### Query Mode: Stage 1 and No Stage 2
 
 A process started with `ZE_PLUGIN_MODE=declare` is being interrogated rather
@@ -2046,6 +2144,37 @@ remaining processes.
 <!-- source: internal/component/plugin/server/shutdown.go -- shutdownPluginTiers -->
 <!-- source: internal/component/plugin/process/manager.go -- StopInOrder -->
 
+A plugin that the whole-daemon shutdown closes did not exit, so the daemon does
+not run the exit policy of a plugin that died. From the moment the shutdown
+starts closing plugins (`Server.TearingDown`), the cleanup of each closed plugin
+emits no `bus:participant-exit`. The BGP engine seals and joins the plugin's
+origin work and writes nothing to a peer: it withdraws no route the plugin
+originated, whatever its `on-exit` says, and it retires none of the selected
+output that a route server, a route reflector or the RIB wrote. Each route
+stays advertised until the BGP reactor ends the sessions itself. The reactor
+belongs to the `bgp` plugin, which stops after its dependents. A stop sends
+each peer the Cease NOTIFICATION (Administrative Shutdown). A restart or a
+reboot closes the sessions without a NOTIFICATION, so that a peer may retain
+the routes. The engine's cleanup of a closed plugin therefore sends a peer no
+withdrawal ahead of the session's end. This covers the engine's cleanup only: a
+plugin that withdraws its own routes while it stops is not covered.
+
+A plugin that ends before the shutdown starts closing plugins ended on its own:
+during the config fence and the stop drain every plugin connection is still up.
+Its exit policy runs as it does while the daemon runs: `on-exit withdraw`
+withdraws its routes, and the engine retires its selected output.
+<!-- source: internal/component/plugin/server/server.go -- TearingDown, Stop -->
+<!-- source: internal/component/plugin/server/dispatch.go -- cleanupProcess, emitParticipantExit -->
+<!-- source: internal/component/bgp/reactor/register_source_lease.go -- sourceGenerationCleanup, sealOriginOwnerAtDaemonStop -->
+<!-- source: internal/component/bgp/reactor/origin_runtime.go -- SealOriginOwner, EndOriginOwnerWithPolicy -->
+<!-- source: internal/component/bgp/reactor/selected_cleanup.go -- RetireSelectedOwner -->
+<!-- source: internal/component/bgp/reactor/reactor.go -- Stop, StopForRestart -->
+<!-- source: internal/component/bgp/plugin/register.go -- runBGPEngine -->
+<!-- test: internal/component/plugin/server/participant_exit_test.go TestCleanupProcessDuringTeardownEmitsNoParticipantExit -->
+<!-- test: internal/component/bgp/reactor/origin_daemon_stop_test.go TestDaemonStopKeepsDirectOriginAdvertised -->
+<!-- test: internal/component/bgp/reactor/origin_daemon_stop_test.go TestDaemonStopKeepsSelectedOutputAdvertised -->
+<!-- test: internal/component/bgp/reactor/origin_daemon_stop_test.go TestSealOriginOwnerKeepsRIBOriginAdvertised -->
+
 The manager retains the first ordering refusal and raises
 `doctor-plugin-shutdown-order`. The server persists that distinct stop reason
 before the store closes. Local doctor can still name it after the daemon exits.
@@ -2137,10 +2266,11 @@ name.
 |-------|------|---------|
 | `kind` | `stop` or `restart` | How the daemon stops; each plugin decides what it means for its protocol |
 | `restart-cause` | `in-place` or `reboot` | On `restart` only: why the daemon restarts |
-| `deadline` | RFC 3339 time | After it the engine reads no answer and tears down |
+| `deadline` | RFC 3339 time | This plugin's own deadline: after it the engine reads no answer from this plugin |
 
 Stage 1 declares the drain with two fields. `drain-budget` is the longest the
-handler may take, in seconds, and `drain-handler` states that the plugin
+handler may take, in seconds, and the engine waits for the answer no longer
+than that; `drain-handler` states that the plugin
 answers `drain`; the Go SDK sets `drain-handler` when `OnDrain` registered a
 handler. The engine refuses the plugin at Stage 1, naming the plugin, the
 budget and the ceiling, when the budget is above the daemon drain ceiling of
@@ -2151,15 +2281,22 @@ naming both the protocol and the plugin, if it omitted either a drain handler
 or a positive `drain-budget`.
 <!-- source: internal/component/plugin/server/startup.go -- validateDrainDecl, refuseUndrainedByProtocol -->
 
-The deadline is the earlier of the ceiling counted from the start of the stop
-and the largest declared budget counted from the start of the drain, so a slow
-config fence spends from the ceiling. The engine makes each drain call from a
-long-lived caller per plugin generation, started by `superviseProcess` with the
-generation and ended before its failure policy runs, under the generation's
-context rather than the deadline, so an answer that arrives late is still read
-by the caller and dropped by nobody. At the deadline the engine names every
-plugin that has not answered and continues the teardown.
-<!-- source: internal/component/plugin/server/drain.go -- drainCaller, DrainRound.Run -->
+The round's deadline is the earlier of the ceiling counted from the start of
+the stop and the largest declared budget counted from the start of the drain,
+so a slow config fence spends from the ceiling. Each plugin's deadline, the one
+its request carries, is its own budget counted from the start of the drain,
+never later than the round's. The engine waits for each plugin until its answer
+or its own deadline, so a plugin that never answers holds the stop for its own
+budget only, while a plugin with a longer budget that is still draining is
+waited for; the round ends when every plugin has answered or reached its
+deadline. An answer that arrives after the plugin's deadline is not counted as
+one. The engine makes each drain call from a long-lived caller per plugin
+generation, started by `superviseProcess` with the generation and ended before
+its failure policy runs, under the generation's context rather than the
+deadline, so an answer that arrives late is still read by the caller and
+dropped by nobody. When the round ends the engine names, in one warning, every
+plugin that did not answer by its deadline, and continues the teardown.
+<!-- source: internal/component/plugin/server/drain.go -- drainCaller, drainCaller.drainDeadline, DrainRound.Run, awaitDrainAnswer -->
 <!-- source: cmd/ze/hub/drain.go -- runStopDrain, stopDrainDeadline -->
 
 The SDK runs the handler on one long-lived drain worker per connection, never
@@ -3449,10 +3586,17 @@ provider restart uses this generic registered generation hook, never a plugin
 name branch. Rejected or failed replay is an error. It does not grant direct
 output around the provider.
 
-The ExaBGP bridge still owns child-script `on-exit keep`/`withdraw`, including
-API-version defaults and restore-configured withdrawals. The bridge's child
-ledger is distinct from its long-lived plugin Process. No generic plugin
-`on-exit` leaf is introduced here.
+What happens to the routes an external endpoint originated when its process
+exits is the endpoint's `on-exit` leaf: `withdraw`, the default, or `keep`. The
+leaf is read from the process's configuration at exit, by the reactor's
+cleanup of that process (`sourceGenerationCleanup`) and by the participant-exit
+notice (`emitParticipantExit`). The ExaBGP wrapper keeps no ledger of its
+script's routes and decides nothing at exit: it ends with its script, and the
+leaf decides. `ze exabgp migrate` writes `on-exit keep` for an ExaBGP process
+that wrote it, and for one it finds held to API 4 (`resolveEndpointOnExit`).
+<!-- source: internal/component/bgp/reactor/register_source_lease.go -- sourceGenerationCleanup -->
+<!-- source: internal/component/plugin/server/dispatch.go -- emitParticipantExit -->
+<!-- source: internal/exabgp/migration/migrate_bus.go -- resolveEndpointOnExit -->
 
 An existing accepted timer/tag entry can
 retire its exact accepted original, including an operator entry with no Process
@@ -3738,8 +3882,24 @@ report bus, where `show warnings`, `show errors` and `show doctor` read it.
 A forked plugin has its own copy of `internal/core/report` in its process,
 which nothing reads, so it raises with `report-issue`; the SDK's
 `Plugin.RaiseIssue` and `Plugin.ClearIssue` send it on both transports. Like
-the state methods it is sent after the handshake, from `OnStarted` or a later
-callback.
+the state methods it is taken only after the handshake. A plugin meets
+problems earlier, on workers its configure started, so while `Run` drives the
+handshake the SDK checks each raise and clear against the wire bounds, holds
+it in order, and sends what it holds once the engine has accepted `ready`,
+before any later report. The call waits for the engine's answer and returns
+it, so a held raise the engine refuses after `ready` returns that refusal to
+its caller. The wait is bounded by the caller's context: when the context
+ends first, the report is withdrawn, never sent, and the call returns the
+context's error. Code the handshake waits on (`OnConfigure` itself) cannot get
+an answer before its context ends, so a plugin raises from a worker. With
+nothing held, the holding ends before `OnStarted` runs, so a report from
+`OnStarted` on is sent at once. At most `reportsHeldMax` (256) reports are
+held; the report past the bound is refused at once. When the handshake fails,
+or `Run` returns before a held report is sent, the call returns an error
+saying the daemon never took the report.
+A plugin that does not use the SDK and sends `report-issue` before `ready`
+gets the error answer below, and its startup goes on ("Engine calls between
+configure and ready").
 
 | Field | Meaning |
 |-------|---------|
@@ -3798,7 +3958,14 @@ when its process is cleaned up, so the windows hold only processes that are
 alive.
 
 <!-- source: pkg/plugin/rpc/report.go -- MethodReportIssue, ReportIssueInput, ValidateReportIssue, ReportRaisesPerWindow, ReportActiveWarningsShare -->
-<!-- source: pkg/plugin/sdk/report.go -- Issue, RaiseIssue, ClearIssue -->
+<!-- source: pkg/plugin/sdk/report.go -- Issue, RaiseIssue, ClearIssue, reportHold, heldReport, reportsHeldMax, startHeldReports, sendHeldReports, dropHeldReports -->
+<!-- test: pkg/plugin/sdk/report_startup_test.go TestReportDuringHandshakeSentAfterReady -->
+<!-- test: pkg/plugin/sdk/report_startup_test.go TestReportHeldPastTheBoundRefused -->
+<!-- test: pkg/plugin/sdk/report_startup_test.go TestReportFromOnStartedAnsweredByTheEngine -->
+<!-- test: pkg/plugin/sdk/report_startup_test.go TestReportMadeWhileHeldReportsAreSentGoesNextInOrder -->
+<!-- test: pkg/plugin/sdk/report_startup_test.go TestReportHeldPastItsContextWithdrawn -->
+<!-- test: pkg/plugin/sdk/report_startup_test.go TestReportHeldWhenHandshakeFailsAnswered -->
+<!-- test: pkg/plugin/sdk/report_startup_test.go TestReportTakenThenWithdrawnNeverSent -->
 <!-- source: internal/component/plugin/server/dispatch_report.go -- opReportIssue, raiseReported, reportIssueEncodedMax, pluginReportRate, raiseWarningWithin, activeWarningsMax, forgetPluginReports -->
 <!-- source: internal/component/plugin/server/adhoc.go -- endAdHocSession -->
 <!-- source: internal/core/report/report.go -- SourceWarnings, CodeMax -->
@@ -3844,8 +4011,14 @@ plugin's other internal workers do not.
 
 Plugins call `StateGet`, `StatePut`, `StateRemove`, `StateList` and
 `StateIncrement` on the SDK after their handshake, from `OnStarted` or a later
-runtime callback. Construction and `OnConfigure` cannot send these requests:
-the startup coordinator accepts only the stage methods until the handshake ends.
+runtime callback. A state request sent from `OnConfigure`, or from a worker
+it started, before the engine accepted `ready` gets an error answer telling
+the plugin to call it after `ready`, and the plugin's startup goes on: the
+engine answers such a call by the Stage 2 admission, which serves only
+configure-safe owner operations, and the state operations are not among them
+("Engine calls between configure and ready"). A request sent before Stage 1,
+from construction, is answered by nothing: the engine reads it as the
+plugin's Stage 1 request and fails the handshake.
 An engine created by a reload completes the same state initialization before
 subscribing to interface events or opening a packet transport.
 

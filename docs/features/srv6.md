@@ -187,23 +187,22 @@ provisioned outside this ingress FIB path.
 ### Per-neighbor service export
 
 Use a peer's export chain to control which SRv6 services it receives. Match the
-service's Route Target with `community-match`; rejecting a match withholds the
+service's Route Target with a `policy { statement }` (using pure-data
+`community-match` or inline `extended-community`); denying a route withholds the
 whole route, not just its Prefix-SID attribute:
 
-```
+```text
 policy {
     community-match SERVICE-20 {
-        entry target:65000:10 {
-            type extended;
-            action reject;
-        }
         entry target:65000:20 {
             type extended;
-            action accept;
         }
     }
-    match community-SERVICE-20 {
-        community SERVICE-20;
+    statement export-service-20 {
+        rule allow-service-20 {
+            when { community-match SERVICE-20; }
+            action accept;
+        }
     }
 }
 
@@ -217,8 +216,8 @@ bgp {
     peer pe1 {
         filter {
             export {
-                filters [ community-SERVICE-20 ];
-                final accept;
+                filters [ export-service-20 ];
+                final deny;
             }
         }
     }
@@ -227,7 +226,7 @@ bgp {
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- filter-policy -->
 
 This peer receives service 20 but not service 10. Other peers can use different
-lists or no filter. Community-match lists deny unmatched routes, so include
+statements or no filter. Unmatched routes fall through to `final deny`, so include
 each service the peer should receive. This route-level control is separate from
 `propagate-srv6-prefix-sid`, which only controls the attribute at an EBGP SR
 domain boundary.

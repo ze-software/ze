@@ -18,11 +18,9 @@ func TestNamedRouteInspectionUsesConfiguredLists(t *testing.T) {
 	cfg, read, err := parseRIBConfig([]sdk.ConfigSection{{
 		Root: "policy",
 		Data: `{"as-path-list":{"transit":{"entry":[
-			{"regex":"(^| )64512( |$)","action":"reject"},
-			{"regex":"^65001","action":"accept"}
+			{"regex":"^65001"}
 		]}},"community-match":{"customers":{"entry":[
-			{"community":"65000:200","action":"reject"},
-			{"community":"65000:100","action":"accept"}
+			{"community":"65000:100"}
 		]}}}`,
 	}})
 	require.NoError(t, err)
@@ -30,12 +28,12 @@ func TestNamedRouteInspectionUsesConfiguredLists(t *testing.T) {
 	r.inspectionPolicy.Store(cfg.inspectionPolicy)
 
 	// Two locally retained builds, one for each encoding used by candidate
-	// origins. Both carry 65001 and a permitted community. The second also
-	// carries a community denied by the first list entry.
+	// origins. Both carry 65001; the first carries 65000:100 (in customers)
+	// while the second carries only 65000:200 (not in customers).
 	allowed := []byte{0x40, 2, 6, 2, 1, 0, 0, 0xFD, 0xE9, 0xC0, 8, 4, 0xFD, 0xE8, 0, 100}
-	denied := []byte{0x40, 2, 4, 2, 1, 0xFD, 0xE9, 0xC0, 8, 8, 0xFD, 0xE8, 0, 100, 0xFD, 0xE8, 0, 200}
+	other := []byte{0x40, 2, 4, 2, 1, 0xFD, 0xE9, 0xC0, 8, 4, 0xFD, 0xE8, 0, 200}
 	first := RouteItem{originBuild: &rpc.OriginBuild{Attributes: allowed, ASPathKnown: true, ASPathASN4: true}}
-	second := RouteItem{originBuild: &rpc.OriginBuild{Attributes: denied, ASPathKnown: true}}
+	second := RouteItem{originBuild: &rpc.OriginBuild{Attributes: other, ASPathKnown: true}}
 	_, _, _, stages, problem := parsePipelineOperations(ribPipe("as-path-list", "transit", "community-list", "customers"))
 	require.Empty(t, problem)
 	require.NoError(t, r.bindInspectionPolicies(scopeCandidates, stages))

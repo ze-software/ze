@@ -29,6 +29,14 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "A BGP peer has TCP MD5 authentication configured but the platform does not support TCP_MD5SIG.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-bgp-md5"},
 	},
+	{
+		Code:  codeDoctorBGPModifyMEDIgnored,
+		Title: "Policy statement MED deletion is ignored on BGP export",
+		Description: "A policy `statement` rule with `del { med; }` is referenced from a BGP export chain. Per RFC 4271 Section " +
+			"5.1.4, MED deletion is not applied on export, so the rule has no effect there. Remedy: remove `del { med; }` from " +
+			"the export statement rule or move it to an import chain.",
+		Examples: []string{exampleDoctorJSON, "ze show diagnostic " + codeDoctorBGPModifyMEDIgnored},
+	},
 }
 
 func init() {

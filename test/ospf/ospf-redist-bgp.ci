@@ -24,23 +24,31 @@ bgp {
 }
 
 policy {
-	modify ospf-export-connected {
-		match {
+	statement ospf-export-connected {
+		rule apply {
+			when {
 			protocol [ connected ];
-		}
-		set {
+			}
+			set {
 			metric 30;
 			metric-type type-1;
+			}
+			action continue;
 		}
+		default continue;
 	}
-	modify ospf-export-connected-tag {
-		match {
+	statement ospf-export-connected-tag {
+		rule apply {
+			when {
 			protocol [ connected ];
 			tag [ 0 ];
-		}
-		set {
+			}
+			set {
 			tag 7;
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 

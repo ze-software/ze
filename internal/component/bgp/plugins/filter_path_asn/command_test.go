@@ -8,12 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/policy"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/policy"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -80,11 +79,19 @@ policy {
         anywhere [ 6939 ]
         nth 2 [ 3491 ]
     }
-    match guard-transit {
-        reject-asn NO-TRANSIT
+    statement guard-transit {
+        rule allow {
+            when { reject-asn NO-TRANSIT; }
+            action accept;
+        }
+        default deny;
     }
-    match guard-unused {
-        reject-asn UNUSED
+    statement guard-unused {
+        rule allow {
+            when { reject-asn UNUSED; }
+            action accept;
+        }
+        default deny;
     }
 }
 `
@@ -386,17 +393,21 @@ func TestShowPrintsNthPositions(t *testing.T) {
 
 // TestAttachmentCountsPreserveFinalOnlyPolicies distinguishes an empty policy
 // from its final and still counts references beneath an explicit rejecting final.
-// The chain names guard-transit, the match instance whose reject-asn condition
+// The chain names guard-transit, the statement whose reject-asn condition
 // names NO-TRANSIT, which is the only way a chain reaches a list, so the count
-// lands on the list and never on the instance name.
+// lands on the list and never on the statement name.
 func TestAttachmentCountsPreserveFinalOnlyPolicies(t *testing.T) {
-	policyCfg := map[string]any{"match": map[string]any{
-		"guard-transit": map[string]any{"reject-asn": "NO-TRANSIT"},
+	policyCfg := map[string]any{policy.StatementFilterType: map[string]any{
+		"guard-transit": map[string]any{
+			"rule": map[string]any{
+				"r": map[string]any{"when": map[string]any{"reject-asn": "NO-TRANSIT"}},
+			},
+		},
 	}}
 	cfg := map[string]any{"peer": map[string]any{"edge": map[string]any{
 		"filter": map[string]any{
-			"import": map[string]any{"final": "reject"},
-			"export": map[string]any{"filters": []string{"guard-transit"}, "final": "reject"},
+			"import": map[string]any{"final": "deny"},
+			"export": map[string]any{"filters": []string{"guard-transit"}, "final": "deny"},
 		},
 	}}}
 	counts := countAttachments(policyCfg, cfg)
@@ -412,7 +423,7 @@ func TestAttachmentCountsPreserveFinalOnlyPolicies(t *testing.T) {
 // command answer: a template counts once, separately from its named member and
 // a standalone peer with the same name as the group. Repeated references at
 // different levels must not count one visit twice. Every chain names
-// guard-used, the match instance whose reject-asn condition names USED, as the
+// guard-used, the statement whose reject-asn condition names USED, as the
 // config tree delivers it; guard-unused names UNUSED and no chain names it.
 func TestShowCountsDynamicTemplateAttachments(t *testing.T) {
 	held := installedRejectASN.Load()
@@ -422,9 +433,9 @@ func TestShowCountsDynamicTemplateAttachments(t *testing.T) {
 			"USED":{"anywhere":["6939"]},
 			"UNUSED":{"anywhere":["174"]}
 		},
-		"match":{
-			"guard-used":{"reject-asn":"USED"},
-			"guard-unused":{"reject-asn":"UNUSED"}
+		"statement":{
+			"guard-used":{"rule":{"r":{"when":{"reject-asn":"USED"}}}},
+			"guard-unused":{"rule":{"r":{"when":{"reject-asn":"UNUSED"}}}}
 		}
 	}}`}, {Root: configRootBGP, Data: `{"bgp":{
 		"peer":{"ix":{
@@ -435,7 +446,7 @@ func TestShowCountsDynamicTemplateAttachments(t *testing.T) {
 			"connection":{"remote":{"ip":"dynamic","range":["192.0.2.0/24"]}},
 			"filter":{
 				"import":{"filters":["guard-used"],"final":"accept"},
-				"export":{"filters":["guard-used"],"final":"reject"}
+				"export":{"filters":["guard-used"],"final":"deny"}
 			},
 			"peer":{"named":{
 				"connection":{"remote":{"ip":"192.0.2.7"}},
@@ -522,11 +533,19 @@ policy {
     reject-asn USED {
         anywhere [ 6939 ]
     }
-    match guard-used {
-        reject-asn USED
+    statement guard-used {
+        rule allow {
+            when { reject-asn USED; }
+            action accept;
+        }
+        default deny;
     }
-    match guard-also {
-        reject-asn USED
+    statement guard-also {
+        rule allow {
+            when { reject-asn USED; }
+            action accept;
+        }
+        default deny;
     }
 }
 `

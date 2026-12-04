@@ -67,12 +67,16 @@ bus {
 
 	policy {
 		as-path-list ALLOW-LIST-65533 {
-			entry "65001" {
-				action accept
-			}
+			entry "65001" {}
 		}
-		match ALLOW-65533 {
-			as-path ALLOW-LIST-65533
+		statement ALLOW-65533 {
+			rule match {
+				when {
+					as-path ALLOW-LIST-65533;
+				}
+				action continue;
+			}
+			default deny;
 		}
 	}
 
@@ -133,16 +137,16 @@ bus {
 }
 
 	policy {
-		as-path-list ALLOW-LIST-65533 {
-			entry "65001" {
-				action reject
-			}
-			entry "65002" {
-				action accept
-			}
+		as-path-list ALLOW-LIST-65533-DENY {
+			entry "65001" {}
 		}
-		match ALLOW-65533 {
-			as-path ALLOW-LIST-65533
+		as-path-list ALLOW-LIST-65533-ALLOW {
+			entry "65002" {}
+		}
+		statement ALLOW-65533 {
+			rule r-deny { when { as-path ALLOW-LIST-65533-DENY; } action deny; }
+			rule r-allow { when { as-path ALLOW-LIST-65533-ALLOW; } action continue; }
+			default deny;
 		}
 	}
 

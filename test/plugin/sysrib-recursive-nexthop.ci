@@ -26,7 +26,15 @@ interface { backend kernel; }
 connected { }
 fib { kernel { flush-on-stop true; } }
 rib { distance { ospf 110; } filter { import { filters [ NO4242 ]; final accept; } } }
-policy { match NO4242 { action reject; tag [ 4242 ]; } }
+policy { statement NO4242 {
+ 	rule match {
+ 		when {
+ 			tag [ 4242 ];
+ 		}
+ 		action deny;
+ 	}
+ 	default continue;
+ } }
 EOF_CONF
 cmd=foreground:seq=1:exec=le test fixture plugin/sysrib-recursive-kernel-empty:exit=0
 cmd=foreground:seq=2:exec=ze -:stdin=ze-conf:timeout=150s

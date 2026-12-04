@@ -38,13 +38,17 @@ bgp {
 
 An IXP route server can accept its members from a dynamic peer group instead of a `peer` block for each one. The group opens its own listening socket, so a configuration that names no static peer still accepts members.
 
-```
+```text
 policy {
     reject-asn NO-TRANSIT {
-        indirect [ 174 701 3356 ]
+        indirect [ 174 701 3356 ];
     }
-    match reject-asn-NO-TRANSIT {
-        reject-asn NO-TRANSIT
+    statement reject-asn-NO-TRANSIT {
+        rule allow-clean {
+            when { reject-asn NO-TRANSIT; }
+            action continue;
+        }
+        default deny;
     }
 }
 
@@ -202,7 +206,15 @@ Departure recovery remains owned until the destination operation completes or
 the plugin shuts down; ordinary command timeouts do not discard it. If the RIB
 cannot establish truthful sent ownership, the affected destination session is
 reset rather than left with routes that should have been withdrawn. Recovery
-does not reset a destination that has already reconnected.
+does not reset a destination that has already reconnected. A destination whose
+session ended before the departure reached it is owed nothing: the engine
+refuses the request as bound to a retired session, nothing was sent, and what
+that session had been advertised ended with it. The route server and the
+reflector both settle that refusal, and the departure still goes to every other
+destination.
+<!-- source: internal/component/bgp/plugins/rr/rr.go -- sendDepartureBatch -->
+<!-- source: internal/component/bgp/plugins/rs/source_lifetime.go -- sendDepartureTo -->
+<!-- test: internal/component/bgp/plugins/rr/retired_target_settlement_test.go TestDepartureToRetiredTargetOwesNothing -->
 <!-- source: internal/component/bgp/plugins/rs/server_inventory.go -- appendOpaqueRecords, recordKey -->
 <!-- source: internal/component/bgp/plugins/rr/withdrawal.go -- walkVPNNLRIs -->
 <!-- source: internal/component/bgp/plugins/rr/rr.go -- handleStateDown -->

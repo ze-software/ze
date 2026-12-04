@@ -5,7 +5,7 @@
 # Method (`reload/rfc8212-import-owner-failure`, rfc8212_reload_rollback.go):
 #   `reload/rfc8212-select-owner unsupported` runs before the daemon, so
 #   `reload/rfc8212-owner` registers SourcePolicyOwner with no handler
-#   (rfc8212ReloadUnsupportedOwner). After the seed, a reload to `final reject`
+#   (rfc8212ReloadUnsupportedOwner). After the seed, a reload to `final deny`
 #   must answer `failed` with the error naming rfc8212-owner; the participant's
 #   apply never ran (no fault.reached-unsupported), running and durable
 #   configuration are unchanged, the import still accepts, the downstream

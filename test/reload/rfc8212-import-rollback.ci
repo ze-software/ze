@@ -5,7 +5,7 @@
 #   transaction participant that runs after the BGP operation
 #   (internal/test/fixture/rfc8212_reload_fault.go).
 # Method (`reload/rfc8212-import-rollback`, rfc8212_reload_rollback.go): three
-#   reloads to `final reject`, each failing a different way after the import
+#   reloads to `final deny`, each failing a different way after the import
 #   apply settled downstream:
 #   - apply: the participant refuses its own apply;
 #   - commit: the participant refuses its operation commit;

@@ -33,7 +33,36 @@ import (
 const (
 	rfc8893ImportAttachment = "bgp import"
 	rfc8893ExportAttachment = "bgp export"
+	rfc8893RouteAttachment  = "bgp-reactor-test rfc8893 route"
 )
+
+func init() {
+	policy.MustRegisterRouteAttachment("bgp-reactor-test", rfc8893RouteAttachment,
+		[]policy.Field{policy.FieldPrefix, policy.FieldRPKIValidationState}, nil)
+}
+
+func rfc8893DropInvalidConfig() map[string]any {
+	return map[string]any{
+		"rule": map[string]any{
+			"drop": map[string]any{
+				"when":   map[string]any{"rpki-validation-state": []any{"invalid"}},
+				"action": "deny",
+			},
+		},
+	}
+}
+
+func rfc8893OnlyValidConfig() map[string]any {
+	return map[string]any{
+		"default": "deny",
+		"rule": map[string]any{
+			"allow": map[string]any{
+				"when":   map[string]any{"rpki-validation-state": []any{"valid"}},
+				"action": "accept",
+			},
+		},
+	}
+}
 
 type rfc8893VRP struct {
 	prefix netip.Prefix
@@ -168,8 +197,8 @@ func TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy(t *testing.T) 
 
 	reg, err := policy.NewRegistry(policy.Instance{
 		Name:   "drop-invalid",
-		Type:   policy.MatchFilterType,
-		Config: map[string]any{"rpki-validation-state": []any{"invalid"}, "action": "reject"},
+		Type:   policy.StatementFilterType,
+		Config: rfc8893DropInvalidConfig(),
 	})
 	require.NoError(t, err)
 
@@ -321,8 +350,8 @@ func TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy(t 
 
 	reg, err := policy.NewRegistry(policy.Instance{
 		Name:   "drop-invalid",
-		Type:   policy.MatchFilterType,
-		Config: map[string]any{"rpki-validation-state": []any{"invalid"}, "action": "reject"},
+		Type:   policy.StatementFilterType,
+		Config: rfc8893DropInvalidConfig(),
 	})
 	require.NoError(t, err)
 
@@ -437,8 +466,8 @@ func TestRFC8893ASPathModificationsChangingEffectiveOriginAS(t *testing.T) {
 
 	reg, err := policy.NewRegistry(policy.Instance{
 		Name:   "only-valid",
-		Type:   policy.MatchFilterType,
-		Config: map[string]any{"rpki-validation-state": []any{"valid"}, "action": "accept"},
+		Type:   policy.StatementFilterType,
+		Config: rfc8893OnlyValidConfig(),
 	})
 	require.NoError(t, err)
 
@@ -555,8 +584,8 @@ func TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected(t *testing.T) {
 
 	reg, err := policy.NewRegistry(policy.Instance{
 		Name:   "only-valid",
-		Type:   policy.MatchFilterType,
-		Config: map[string]any{"rpki-validation-state": []any{"valid"}, "action": "accept"},
+		Type:   policy.StatementFilterType,
+		Config: rfc8893OnlyValidConfig(),
 	})
 	require.NoError(t, err)
 
@@ -620,8 +649,8 @@ func TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected(t *testing.T) {
 // RPKI-based origin validation MUST provide the same policy configuration
 // primitives for decisions based on the validation state available for use in
 // ingress, redistribution, and egress policies."
-// Compiles the IDENTICAL match config (`rpki-validation-state`) across real
-// "bgp import", route-policy CompileRouteMatch (paired with redistribute's
+// Compiles the IDENTICAL statement config (`rpki-validation-state`) across real
+// "bgp import", route-policy CompileRouteChain (paired with redistribute's
 // "redistribute import" CompileRouteChain + handleBatch test), and real
 // "bgp export", proving all three accept Valid/NotFound and reject Invalid.
 func TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress(t *testing.T) {
@@ -629,14 +658,11 @@ func TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress(t *testi
 		{prefix: netip.MustParsePrefix("198.51.100.0/24"), maxLen: 24, asn: 65001},
 	})
 
-	// One identical match configuration primitive used across all three policy points.
-	dropInvalidCfg := map[string]any{
-		"rpki-validation-state": []any{"invalid"},
-		"action":                "reject",
-	}
+	// One identical statement configuration primitive used across all three policy points.
+	dropInvalidCfg := rfc8893DropInvalidConfig()
 	reg, err := policy.NewRegistry(policy.Instance{
 		Name:   "drop-invalid",
-		Type:   policy.MatchFilterType,
+		Type:   policy.StatementFilterType,
 		Config: dropInvalidCfg,
 	})
 	require.NoError(t, err)
@@ -661,21 +687,17 @@ func TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress(t *testi
 	require.True(t, r.runIngressPolicyChainMeta(impPeer, srcInfo.Address, srcInfo, &meta, notFoundWU, notFoundWU.Payload()).accept, "ingress must accept NotFound")
 	require.False(t, r.runIngressPolicyChainMeta(impPeer, srcInfo.Address, srcInfo, &meta, invalidWU, invalidWU.Payload()).accept, "ingress must reject Invalid")
 
-	// 2. Route/Redistribution match compiler (identical config via policy.CompileRouteMatch)
-	redistMatch, err := policy.CompileRouteMatch(dropInvalidCfg, false, nil)
+	// 2. Route/Redistribution statement compiler (identical config via policy.CompileRouteChain)
+	redistChain, err := policy.CompileRouteChain(rfc8893RouteAttachment, []string{"drop-invalid"}, policy.FinalAccept, map[string]any{
+		policy.StatementFilterType: map[string]any{"drop-invalid": dropInvalidCfg},
+	})
 	require.NoError(t, err)
 	validRoute := ribpolicy.Route{Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix("198.51.100.0/24"), OriginAS: 65001, HasOriginAS: true}
 	invalidRoute := ribpolicy.Route{Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix("198.51.100.0/24"), OriginAS: 65099, HasOriginAS: true}
 	notFoundRoute := ribpolicy.Route{Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix("203.0.113.0/24"), OriginAS: 65099, HasOriginAS: true}
-	rejValid, err := redistMatch.Rejects(&validRoute)
-	require.NoError(t, err)
-	require.False(t, rejValid, "redistribution must accept Valid")
-	rejNotFound, err := redistMatch.Rejects(&notFoundRoute)
-	require.NoError(t, err)
-	require.False(t, rejNotFound, "redistribution must accept NotFound")
-	rejInvalid, err := redistMatch.Rejects(&invalidRoute)
-	require.NoError(t, err)
-	require.True(t, rejInvalid, "redistribution must reject Invalid")
+	require.Equal(t, ribpolicy.ActionAccept, redistChain.Evaluate(validRoute).Action, "redistribution must accept Valid")
+	require.Equal(t, ribpolicy.ActionAccept, redistChain.Evaluate(notFoundRoute).Action, "redistribution must accept NotFound")
+	require.Equal(t, ribpolicy.ActionReject, redistChain.Evaluate(invalidRoute).Action, "redistribution must reject Invalid")
 
 	// 3. BGP Egress (real "bgp export" attachment)
 	expPol := compileRFC8893ExportChain(t, reg, []policychain.Member{{Name: "drop-invalid"}})
@@ -692,11 +714,20 @@ func TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress(t *testi
 // match Valid across BGP ingress, route/redistribution, or BGP egress.
 func TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator(t *testing.T) {
 	// Unknown state value refused identically by route and real BGP compilers.
-	badCfg := map[string]any{"rpki-validation-state": []any{"unknown-state"}, "action": "reject"}
-	_, err := policy.CompileRouteMatch(badCfg, false, nil)
+	badCfg := map[string]any{
+		"rule": map[string]any{
+			"bad": map[string]any{
+				"when":   map[string]any{"rpki-validation-state": []any{"unknown-state"}},
+				"action": "deny",
+			},
+		},
+	}
+	_, err := policy.CompileRouteChain(rfc8893RouteAttachment, []string{"bad"}, policy.FinalAccept, map[string]any{
+		policy.StatementFilterType: map[string]any{"bad": badCfg},
+	})
 	require.Error(t, err, "route compiler must refuse unknown rpki-validation-state value")
 
-	regBad, err := policy.NewRegistry(policy.Instance{Name: "bad", Type: policy.MatchFilterType, Config: badCfg})
+	regBad, err := policy.NewRegistry(policy.Instance{Name: "bad", Type: policy.StatementFilterType, Config: badCfg})
 	require.NoError(t, err)
 	_, err = policychain.Compile(rfc8893ExportAttachment, regBad, []policychain.Member{{Name: "bad"}}, policy.FinalAccept, policychain.Bases{})
 	require.Error(t, err, "BGP export compiler must refuse unknown rpki-validation-state value")
@@ -707,13 +738,13 @@ func TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator
 	_, err = policy.ParseRPKIValidationStates([]any{})
 	require.Error(t, err)
 
-	// No active RPKI validator: match rpki-validation-state [ valid ] action accept
+	// No active RPKI validator: statement requiring rpki-validation-state [ valid ]
 	// MUST NOT falsely match a route on BGP ingress, redistribution, or BGP egress.
 	ribpolicy.SetOriginValidator(nil)
-	onlyValidCfg := map[string]any{"rpki-validation-state": []any{"valid"}, "action": "accept"}
+	onlyValidCfg := rfc8893OnlyValidConfig()
 	regValid, err := policy.NewRegistry(policy.Instance{
 		Name:   "only-valid",
-		Type:   policy.MatchFilterType,
+		Type:   policy.StatementFilterType,
 		Config: onlyValidCfg,
 	})
 	require.NoError(t, err)
@@ -733,22 +764,23 @@ func TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator
 	srcInfo := &filterapi.PeerFilterInfo{Address: netip.MustParseAddr("10.0.0.1"), LocalAS: 65000, PeerAS: 65001}
 	var meta map[string]any
 	require.False(t, r.runIngressPolicyChainMeta(impPeer, srcInfo.Address, srcInfo, &meta, wu, wu.Payload()).accept,
-		"without an active validator, ingress match requiring valid must reject")
+		"without an active validator, ingress statement requiring valid must reject")
 
-	// Redistribution / route match
-	routeMatch, err := policy.CompileRouteMatch(onlyValidCfg, false, nil)
+	// Redistribution / route statement
+	routeChain, err := policy.CompileRouteChain(rfc8893RouteAttachment, []string{"only-valid"}, policy.FinalAccept, map[string]any{
+		policy.StatementFilterType: map[string]any{"only-valid": onlyValidCfg},
+	})
 	require.NoError(t, err)
 	route := ribpolicy.Route{Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix("198.51.100.0/24"), OriginAS: 65001, HasOriginAS: true}
-	rej, err := routeMatch.Rejects(&route)
-	require.NoError(t, err)
-	require.True(t, rej, "without an active validator, route/redistribution match requiring valid must reject")
+	require.Equal(t, ribpolicy.ActionReject, routeChain.Evaluate(route).Action,
+		"without an active validator, route/redistribution statement requiring valid must reject")
 
 	// BGP Egress
 	expPol := compileRFC8893ExportChain(t, regValid, []policychain.Member{{Name: "only-valid"}})
 	dest := (&PeerSettings{Address: netip.MustParseAddr("10.0.0.2"), LocalAS: 65000, PeerAS: 65002}).SessionFacts(65002)
 	session := policyview.ExportSession(dest, filterapi.PeerFilterInfo{}, false, filterapi.ExportExplicit)
 	require.False(t, r.runEgressPolicyChainASN4(expPol, "10.0.0.2", 65002, 65000, false, &session, wu, true).accept,
-		"without an active validator, egress match requiring valid must reject")
+		"without an active validator, egress statement requiring valid must reject")
 }
 
 // RFC requirement: RFC8893-3-2 positive -- "When applied to egress policy,
@@ -766,8 +798,8 @@ func TestRFC8893EgressValidationUsesEffectiveAnnouncedOriginAS(t *testing.T) {
 
 	reg, err := policy.NewRegistry(policy.Instance{
 		Name:   "only-valid",
-		Type:   policy.MatchFilterType,
-		Config: map[string]any{"rpki-validation-state": []any{"valid"}, "action": "accept"},
+		Type:   policy.StatementFilterType,
+		Config: rfc8893OnlyValidConfig(),
 	})
 	require.NoError(t, err)
 
@@ -848,8 +880,8 @@ func TestRFC8893EgressValidationDoesNotUseStaleReceivedOriginAS(t *testing.T) {
 
 	reg, err := policy.NewRegistry(policy.Instance{
 		Name:   "only-valid",
-		Type:   policy.MatchFilterType,
-		Config: map[string]any{"rpki-validation-state": []any{"valid"}, "action": "accept"},
+		Type:   policy.StatementFilterType,
+		Config: rfc8893OnlyValidConfig(),
 	})
 	require.NoError(t, err)
 

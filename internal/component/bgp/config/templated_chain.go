@@ -135,7 +135,7 @@ func checkTemplatedMember(reg *policy.Registry, name string, dynamic bool, attac
 		return checkExternalChainRef(name, attachment, context)
 	}
 	return fmt.Errorf("%s: %q names no filter: no instance under the %s root matches it once its variables are resolved; "+
-		"define one, for instance policy { match %s { ... } } with the AS a peer announces in place of the variable",
+		"define one, for instance policy { statement %s { ... } } with the AS a peer announces in place of the variable",
 		context, name, policy.RootName, name)
 }
 
@@ -178,7 +178,7 @@ func (c *templatedChain) CompileResolved(resolved filterapi.Policy, peer filtera
 	}
 	closed, closeErr := policychain.Compile(c.attachment, c.reg, nil, policy.FinalReject, c.bases)
 	if closeErr != nil {
-		panic("BUG: bgpconfig: a chain of no member with final reject does not compile: " + closeErr.Error())
+		panic("BUG: bgpconfig: a chain of no member with final deny does not compile: " + closeErr.Error())
 	}
 	return compiled.WithLibrary(closed), err
 }

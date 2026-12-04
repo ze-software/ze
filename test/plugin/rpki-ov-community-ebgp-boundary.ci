@@ -139,7 +139,7 @@ bgp {
 		}
 		filter {
 			import { final accept; }
-			export { final reject; }
+			export { final deny; }
 		}
 		session {
 			asn { local 65000; remote 65001 }
@@ -156,7 +156,7 @@ bgp {
 		}
 		filter {
 			import { final accept; }
-			export { final reject; }
+			export { final deny; }
 		}
 		session {
 			asn { local 65000; remote 65002 }

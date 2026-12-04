@@ -323,12 +323,18 @@ bus {
 }
 policy {
 	prefix-list DENY-10 {
-		entry 10.0.0.0/24 {
-			action reject;
+		entry e1 {
+			prefix 10.0.0.0/24;
 		}
 	}
-	match DENY-10-MATCH {
-		prefix-list DENY-10;
+	statement DENY-10-MATCH {
+		rule match {
+			when {
+				prefix-list DENY-10;
+			}
+			action deny;
+		}
+		default continue;
 	}
 }
 bgp {

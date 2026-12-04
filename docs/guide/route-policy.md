@@ -13,22 +13,19 @@ instance. A chain names instances. One name belongs to one filter type only.
 <!-- source: internal/component/policy/yang/ze-policy-conf.yang -- container policy -->
 <!-- source: internal/component/policy/rib_compile.go -- registryFromPolicy -->
 
-Four filter types can run at a Loc-RIB, IGP export, or redistribution attachment today:
+Two filter types can run at a Loc-RIB, IGP export, or redistribution attachment today:
 
 | Filter type | What it does to a route |
 |-------------|-------------------------|
 | `statement` | Ordered `rule <name>` entries with optional `when` conditions, optional `set` edits (`distance`, `tag`, `metric`, `metric-type` depending on attachment), mandatory `action` (`accept`, `deny`, `next`, `continue`), and optional `default` (`continue` by default, or `accept`/`deny`). `accept` and `deny` end the chain immediately; `next` steps to the next rule (or `default` after the last rule); `continue` exits the statement past `default` to the next filter in the chain |
-| `match` | Tests the route against the conditions the instance names. With `action accept`, the default, a route that meets every condition passes on and any other is rejected. With `action reject`, a route that meets them is rejected and any other passes on |
-| `modify` | A route that meets its `match` block gets the values its `set` block names. At a Loc-RIB attachment, `set` takes `distance` and `tag`. The route always passes on |
 | `family-filter` | `action remove` rejects a route of the instance's family and passes every other route on. `action tear-down` closes a BGP session, so it is refused at a Loc-RIB attachment |
 <!-- source: internal/component/policy/statement.go -- compileStatementRouteEvaluator, evaluateStatementRoute -->
 <!-- source: internal/component/policy/statement_fields.go -- MustRegisterStatementOperationField, statementInstanceFields -->
-<!-- source: internal/component/policy/match_route.go -- compileMatchEvaluator -->
-<!-- source: internal/component/policy/match.go -- Match.Rejects, CompileWhen -->
-<!-- source: internal/component/bgp/plugins/filter_modify/rib_evaluator.go -- compileRouteEvaluator -->
+<!-- source: internal/component/policy/match_route.go -- CompileRouteWhen -->
+<!-- source: internal/component/policy/match.go -- CompileWhen -->
 <!-- source: internal/component/bgp/plugins/filter_family/rib_evaluator.go -- compileRouteEvaluator -->
 
-`statement` and `match` belong to the policy component and are in every build,
+`statement` belongs to the policy component and is in every build,
 so a build without the `ze_bgp` tag still supports full Loc-RIB, IGP export,
 and redistribution statements (including inline `when { prefix <cidr> { ge; le; } }`,
 `family`, `protocol`, `next-hop`, `interface`, `metric`, `tag`, `level`,
@@ -43,7 +40,7 @@ filter plugins themselves load only when the config holds a `bgp { }` block.
 <!-- source: feature-gates.txt -- ze_bgp -->
 <!-- source: internal/component/policy/statement.go -- StatementFilterType, registerStatementType -->
 <!-- source: internal/component/policy/match_prefix.go -- ParsePrefixBounds, CompilePrefixEntries -->
-<!-- source: internal/component/policy/register_match.go -- MatchFilterType, PrefixCondition -->
+<!-- source: internal/component/policy/register_match.go -- init -->
 <!-- source: internal/component/policy/rib_compile.go -- compileRIBChain -->
 
 ### Composable `statement` rules and `when` conditions
@@ -81,16 +78,17 @@ exact command to switch that rule to `action continue` (or `action accept`).
 <!-- source: internal/component/policy/register_doctor_codes.go -- CodeDoctorPolicyNextIntoDefaultDeny -->
 
 Each condition is registered by the package that owns what it reads, and
-`statement` and `match` themselves name none: the policy component registers
+`statement` itself names none: the policy component registers
 inline `prefix` and the conditions over the fields every route carries,
 `filter_prefix` registers `prefix-list`, `filter_community_match` registers
-`community-match` (and legacy `community`), `filter_path_asn` registers
-`reject-asn`, and the AS-path filters register `as-path` and `as-path-length`.
+`community-match`, `filter_path_asn` registers
+`reject-asn`, the AS-path filters register `as-path` and `as-path-length`, and
+BGP registers inline `community`, `large-community`, and `extended-community`.
 A build without the `ze_bgp` tag therefore keeps inline `prefix` and every
 non-BGP condition, while BGP-only conditions and sets compile out cleanly. A
 condition is a pure function of the route and the instance's config: it runs
 inside the chain with zero per-route allocation, never in a plugin process.
-<!-- source: internal/component/policy/match.go -- MustRegisterMatchCondition, Conditions.MustAdd, CompileMatch, CompileWhen -->
+<!-- source: internal/component/policy/match.go -- MustRegisterMatchCondition, Conditions.MustAdd, CompileWhen -->
 <!-- source: internal/component/policy/register_match.go -- init -->
 <!-- source: internal/component/bgp/plugins/filter_prefix/register.go -- MustRegisterMatchCondition -->
 <!-- source: internal/component/bgp/plugins/filter_aspath/register.go -- MustRegisterMatchCondition -->
@@ -121,7 +119,7 @@ inside the chain with zero per-route allocation, never in a plugin process.
 <!-- source: internal/component/bgp/plugins/filter_path_asn/condition.go -- compileBGPCondition -->
 <!-- source: internal/component/bgp/plugins/filter_aspath/condition.go -- compileBGPCondition -->
 <!-- source: internal/component/bgp/plugins/filter_aspath_length/condition.go -- compileBGPCondition -->
-<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list statement, list match -->
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list statement -->
 
 The role plugin inserts `bgp-role:upstream-asn` where the declared role needs
 the upstream check. You do not need a `reject-asn` match for this check.
@@ -177,8 +175,8 @@ is refused rather than matching nothing.
 | `bgp filter import`, `bgp filter export` (bgp, group and peer) | prefix, withdrawn, family, protocol, next-hop, origin-as, community, large-community, extended-community, as-path, local-preference, origin, aigp, med, atomic-aggregate, aggregator, originator-id, cluster-list | as-path, local-preference, community, large-community, extended-community, med, origin, next-hop, aigp |
 
 BGP names a route's metric `med` and carries no `metric` field, so each fact
-has one name. A `match` instance with a `metric` condition is refused on a BGP
-chain, and the refusal names `med` as the BGP field; the same instance still
+has one name. A `statement` rule with a `metric` condition is refused on a BGP
+chain, and the refusal names `med` as the BGP field; the same statement still
 loads at every other attachment that carries `metric`.
 <!-- source: internal/plugins/connected/register.go -- MustRegisterRouteAttachment -->
 <!-- source: internal/plugins/static/register.go -- MustRegisterRouteAttachment -->
@@ -292,13 +290,13 @@ chain returns one of three chain verdicts (`RouteVerdict`):
   next filter reads and advances to the next member in `filters [ ... ]`.
 
 After the last filter continues, `final` decides (`final accept` accepts with
-the accumulated edits; `final reject` rejects).
+the accumulated edits; `final deny` rejects).
 <!-- source: internal/component/policy/rib_compile.go -- RouteChain.Evaluate -->
 
 This example installs `10.0.0.0/24` from IS-IS and hides `10.1.0.0/24` using a
-pure-data `prefix-list` and a `statement` with `final reject`:
+pure-data `prefix-list` and a `statement` with `final deny`:
 
-```
+```text
 policy {
     prefix-list ISIS-IN {
         entry allowed { prefix 10.0.0.0/24; }
@@ -315,15 +313,15 @@ isis {
     filter {
         import {
             filters [ ISIS-IN-PREFIXES ];
-            final reject;
+            final deny;
         }
     }
 }
 ```
 
 `10.0.0.0/24` matches `ISIS-IN`, so `allow-listed` takes `action accept` and
-installs the route immediately (bypassing `final reject`). `10.1.0.0/24` misses
-`allow-listed`, walks into `default continue`, and hits `final reject`. For a
+installs the route immediately (bypassing `final deny`). `10.1.0.0/24` misses
+`allow-listed`, walks into `default continue`, and hits `final deny`. For a
 single prefix or range, write `when { prefix 10.0.0.0/24; }` directly inside
 the rule with no `prefix-list` wrapper.
 <!-- source: internal/component/bgp/plugins/filter_prefix/condition.go -- compileRouteCondition -->
@@ -457,7 +455,7 @@ daemon's Loc-RIB, so `ze doctor` before a start does not report it.
 
 ## Decision lines on a BGP chain
 
-A `match` on a BGP peer chain writes, for each UPDATE it judges, the line its
+A `statement` on a BGP peer chain writes, for each UPDATE it judges, the line its
 condition's filter writes, on the same logger and at the same level. Turn a
 logger on with its `ze.log.<subsystem>` variable, for example
 `ze.log.bgp.filter.prefix=info`. `show policy test` writes none of them,
@@ -468,7 +466,7 @@ because it refuses no route.
 | `prefix-list` | `bgp.filter.prefix` | Info `prefix-list accept`, `reject` or `modify`, with `filter=<list>`, `peer`, `nlri` (the judged prefixes), and `accepted` and `rejected` counts for a modify |
 | `as-path` | `bgp.filter.aspath` | Info `as-path-list accept`, `reject` or `modify`, with `filter=<list>`, `peer`, `as-path` |
 | `as-path-length` | `bgp.filter.aspath-length` | Info `as-path-length reject` only, with `filter=<instance>`, `peer`, `length`, `max`, `min` (-1 for a bound not set) |
-| `community` | `bgp.filter.community.match` | Info `community-match accept`, `reject` or `modify`, with `filter=<list>`, `peer` |
+| `community-match` | `bgp.filter.community.match` | Info `community-match accept`, `reject` or `modify`, with `filter=<list>`, `peer` |
 | `reject-asn` | `bgp.filter.path.asn` | Info `reject-asn reject` with `filter=<list>`, `direction`, `peer`, then `asn` and `position` (and `index` for nth), or `pattern`, then `as-path`; Debug `reject-asn accept` with `as-path` |
 <!-- source: internal/component/bgp/policychain/match_report.go -- MustAddMatchReporter, MatchOutcome -->
 <!-- source: internal/component/bgp/plugins/filter_prefix/condition.go -- compileBGPReport -->
@@ -481,32 +479,32 @@ message names the chain and the fix:
 
 | Refused | Why |
 |---------|-----|
-| An `import` with no `final` | Every import chain needs `final accept` or `final reject`, even with no filters |
+| An `import` with no `final` | Every import chain needs `final accept` or `final deny`, even with no filters |
 | A `<plugin>:<filter>` reference | The Loc-RIB gate runs in the engine and never calls a plugin process. Name an instance from the `policy` root instead |
-| A name that is not a filter instance | The name must be an entry of a filter type list under `policy` |
+| A name that is not a filter instance | The name must be an entry of a filter type list under `policy` (`statement` or `family-filter` on Loc-RIB/IGP/redistribute chains; pure-data `prefix-list`, `as-path-list`, and `community-match` are referenced inside `statement` `when` blocks rather than placed directly in `filters [ ... ]`) |
 | A filter that reads a field the routes do not carry | For example, a community match on IS-IS routes |
 | A filter type with no Loc-RIB route evaluator | The message lists the filter types that have one |
 | A `family-filter` with `action tear-down` | A Loc-RIB route has no session to close |
-| A `match` condition on a BGP peer chain that reads a field BGP routes do not carry | A `match` runs at a BGP chain over the conditions BGP can judge, `prefix-list`, `community`, `as-path`, `as-path-length` and `reject-asn` today; one that reads `tag`, `metric` or `level` is refused naming the field. A `modify` that sets `distance` or `tag` on a BGP chain is refused the same way |
+| A `statement` rule on a BGP peer chain that reads or sets a non-BGP field | A `statement` runs at a BGP chain over BGP-carried conditions (`prefix`, `prefix-list`, `community`, `large-community`, `extended-community`, `community-match`, `as-path`, `as-path-list`, `as-path-length`, `reject-asn`, `rpki-validation-state`, `next-hop`, `family`, `protocol`) and BGP-settable fields; one that reads `tag`, `metric`, or `level` or sets `distance`, `tag`, `metric`, or `metric-type` is refused naming the field |
 <!-- source: internal/component/bgp/config/peers.go -- validateChainNames, bgpServesFilterType -->
 <!-- source: internal/component/policy/rib_compile.go -- readRIBChain, compileRIBChain -->
 <!-- source: internal/component/policy/fields.go -- CheckChain -->
-<!-- source: internal/component/bgp/policychain/match.go -- compileMatchEvaluator, matchWalk -->
+<!-- source: internal/component/bgp/policychain/statement.go -- compileBGPStatement -->
 <!-- source: internal/component/bgp/plugins/filter_family/rib_evaluator.go -- compileRouteEvaluator -->
 
 Tab on `filters` offers the filter references this chain accepts, and only
 those: every entry of a filter type list under `policy` whose fields fit the
-attachment (so `isis filter import filters [ ` offers a `prefix-list` and not a
-`community-match`), plus any built-in references the attachment owner registers
-with `policy.MustRegisterChainBuiltins` (BGP export registers `next-hop:self`,
-`next-hop:unchanged`, and `next-hop:auto`; BGP import does not offer them and
-refuses them at commit). A `policy route` entry is never offered. Commit asks
-the same question of every name, member by member, with the refusals in the
-table above, so a name the editor did not offer still commits when the
-attachment accepts it: a qualified `prefix-list:NAME`, or an external plugin's
-`<plugin>:<filter>` on a BGP chain. A redistribute import chain is checked the
-same way, through the path its plugin registers
-(`policy.MustRegisterRouteChainPath`).
+attachment (so `isis filter import filters [ ` offers a `statement` reading
+prefixes and not one reading `community-match`), plus any built-in references
+the attachment owner registers with `policy.MustRegisterChainBuiltins` (BGP
+export registers `next-hop:self`, `next-hop:unchanged`, and `next-hop:auto`;
+BGP import does not offer them and refuses them at commit). A `policy route`
+entry or pure-data match list is never offered. Commit asks the same question of
+every name, member by member, with the refusals in the table above, so a name
+the editor did not offer still commits when the attachment accepts it: a
+qualified `statement:NAME`, or an external plugin's `<plugin>:<filter>` on a BGP
+chain. A redistribute import chain is checked the same way, through the path its
+plugin registers (`policy.MustRegisterRouteChainPath`).
 <!-- source: internal/component/policy/route_chain_path.go -- MustRegisterRouteChainPath, routeChainMemberCheck -->
 <!-- source: internal/component/policy/reference_source.go -- filterReference, chainLeafAt, MustRegisterChainLeaf, MustRegisterChainBuiltins -->
 <!-- source: internal/component/bgp/config/register.go -- MustRegisterChainLeaf, MustRegisterChainBuiltins -->

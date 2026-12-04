@@ -65,7 +65,7 @@ func TestMatchConditions(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			m, err := CompileRouteMatch(tc.cfg, false, nil)
+			m, err := CompileRouteWhen(tc.cfg, nil)
 			if err != nil {
 				t.Fatalf("compile: %v", err)
 			}
@@ -97,60 +97,68 @@ func TestMatchConditionRefusals(t *testing.T) {
 		{"interface", []any{}},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
-			_, err := CompileRouteMatch(map[string]any{tc.key: tc.value}, false, nil)
+			_, err := CompileRouteWhen(map[string]any{tc.key: tc.value}, nil)
 			if err == nil {
 				t.Fatal("accepted")
 			}
-			if !strings.Contains(err.Error(), "match "+tc.key) {
+			if !strings.Contains(err.Error(), "when "+tc.key) {
 				t.Errorf("err %q does not name the condition %s", err, tc.key)
 			}
 		})
 	}
 }
 
-// TestMatchAction: the action leaf decides what happens to a route meeting
-// every condition. Method: compile the match evaluator over tag 4242 with no
-// action, accept and reject, and judge a tagged and an untagged route.
-// accept (and the default) passes the tagged route and rejects the other;
-// reject does the opposite; an unknown action is refused.
-func TestMatchAction(t *testing.T) {
+// TestStatementRuleActionDispatch verifies statement rule action dispatch for
+// accept, deny, and invalid actions over tag 4242.
+//
+// VALIDATES: Statement rule action dispatch accepts or denies matching routes
+// and refuses unknown action spellings.
+// PREVENTS: Silent fallback on an unknown statement rule action.
+func TestStatementRuleActionDispatch(t *testing.T) {
 	tagged := ribpolicy.Route{Family: family.IPv4Unicast, Tag: 4242, HasTag: true}
 	untagged := ribpolicy.Route{Family: family.IPv4Unicast}
 	for _, tc := range []struct {
-		action         any // nil: the leaf is left out
+		name           string
+		action         string
+		stmtDefault    string
 		rejectTagged   bool
 		rejectUntagged bool
 	}{
-		{nil, false, true},
-		{"accept", false, true},
-		{"reject", true, false},
+		{"accept with default deny", "accept", "deny", false, true},
+		{"deny with default continue", "deny", "continue", true, false},
 	} {
-		cfg := map[string]any{"tag": []any{"4242"}}
-		if tc.action != nil {
-			cfg["action"] = tc.action
-		}
-		evaluate, err := compileMatchEvaluator("M", cfg, nil)
-		if err != nil {
-			t.Fatalf("action %v: %v", tc.action, err)
-		}
-		if got := evaluate(tagged).Verdict == RouteVerdictDeny; got != tc.rejectTagged {
-			t.Errorf("action %v: tagged route rejected = %v, want %v", tc.action, got, tc.rejectTagged)
-		}
-		if got := evaluate(untagged).Verdict == RouteVerdictDeny; got != tc.rejectUntagged {
-			t.Errorf("action %v: untagged route rejected = %v, want %v", tc.action, got, tc.rejectUntagged)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			stmtCfg := map[string]any{
+				"default": tc.stmtDefault,
+				"rule": map[string]any{
+					"r1": map[string]any{
+						"when":   map[string]any{"tag": []any{"4242"}},
+						"action": tc.action,
+					},
+				},
+			}
+			evaluate, err := compileStatementRouteEvaluator("S", stmtCfg, nil)
+			if err != nil {
+				t.Fatalf("compile: %v", err)
+			}
+			if got := evaluate(tagged).Verdict == RouteVerdictDeny; got != tc.rejectTagged {
+				t.Errorf("tagged route rejected = %v, want %v", got, tc.rejectTagged)
+			}
+			if got := evaluate(untagged).Verdict == RouteVerdictDeny; got != tc.rejectUntagged {
+				t.Errorf("untagged route rejected = %v, want %v", got, tc.rejectUntagged)
+			}
+		})
 	}
-	_, err := compileMatchEvaluator("M", map[string]any{"tag": []any{"4242"}, "action": "permit"}, nil)
-	if err == nil || !strings.Contains(err.Error(), "match action") {
+	badCfg := map[string]any{
+		"rule": map[string]any{
+			"r1": map[string]any{
+				"when":   map[string]any{"tag": []any{"4242"}},
+				"action": "permit",
+			},
+		},
+	}
+	_, err := compileStatementRouteEvaluator("S", badCfg, nil)
+	if err == nil || !strings.Contains(err.Error(), "action") {
 		t.Fatalf("action permit: err = %v, want a refusal naming the action", err)
-	}
-	// modify carries the source conditions with no action: a source-only
-	// compile never reads the leaf, so a match block cannot invert modify.
-	m, err := CompileRouteMatch(map[string]any{"tag": []any{"4242"}, "action": "reject"}, true, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rejects, err := m.Rejects(&tagged); err != nil || rejects {
-		t.Error("a source-only match read the action leaf")
 	}
 }

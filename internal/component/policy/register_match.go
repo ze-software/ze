@@ -1,10 +1,13 @@
-// Design: docs/guide/route-policy.md -- the match filter type and its conditions
+// Design: docs/guide/route-policy.md -- policy statements and shared match conditions
 // Related: match.go -- the condition registry
 // Related: match_route.go -- the route checks registered here
 
 package policy
 
-import ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
+import (
+	"github.com/ze-software/ze/internal/component/config"
+	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
+)
 
 // RPKIValidationStateCondition is the match condition for RPKI origin
 // validation state (RFC 8893 Section 3), shared by RouteConditions (redistribution)
@@ -16,20 +19,27 @@ var RPKIValidationStateCondition MatchCondition
 var NextHopCondition MatchCondition
 
 func init() {
-	// The generic match filter: always built, so a Loc-RIB chain has a
-	// filter type in a build without BGP. Its type declares no field of its
-	// own: each condition adds what it reads (MustRegisterMatchCondition),
-	// and each instance is checked against only the conditions it names.
-	MustRegisterFilterType(MatchFilterType, nil, nil)
-	MustRegisterInstanceFields(MatchFilterType, matchInstanceFields)
-	MustRegisterRouteEvaluator(MatchFilterType, compileMatchEvaluator)
-
 	// Register statement before any condition calls MustRegisterMatchCondition,
-	// which extends both match and statement reads.
+	// which extends statement's declared read fields.
 	registerStatementType()
 
+	// Retired policy filter blocks: match and standalone modify are replaced by
+	// composable in-process policy statements.
+	config.MustRegisterRetiredLeaf(
+		[]string{RootName},
+		"match",
+		nil,
+		"policy { statement <name> { rule <name> { when { ... } action ...; } } }",
+	)
+	config.MustRegisterRetiredLeaf(
+		[]string{RootName},
+		"modify",
+		nil,
+		"policy { statement <name> { rule <name> { set { ... } action ...; } } }",
+	)
+
 	// The built-in conditions over the route view's own fields, each keyed
-	// by the field it reads. A source condition is one modify carries too.
+	// by the field it reads.
 	for _, c := range []struct {
 		field   Field
 		source  bool

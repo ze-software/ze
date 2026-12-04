@@ -58,7 +58,7 @@ func (e *ospfRollbackEngine) serveFailingIncrements(ctx context.Context, failInc
 // after installing its export chain takes that chain back before it answers.
 // Method: run the real OSPF plugin over a pipe, start it with config A
 // (export final accept), offer a redistributed route, then verify and apply
-// config B (export final reject plus a new OSPFv2 instance 5) while the
+// config B (export final deny plus a new OSPFv2 instance 5) while the
 // engine refuses every boot-count increment, so instance 5 cannot initialize
 // its durable state and the apply fails after it adopted B's chain. The SDK
 // does not send the rollback to a plugin whose own apply failed
@@ -70,7 +70,7 @@ func TestOSPFFailedApplyRestoresExportChain(t *testing.T) {
 		cfgA = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":1},"filter":{"export":{"final":"accept"}}}}`
 		cfgB = `{"ospf":{"router-id":"10.0.0.1","timers":{"min-ls-interval-ms":1},` +
 			`"areas":{"area":{"0":{"area-id":"0"}}},"interfaces":{"interface":{"eth0":{"area":"0","instance-id":"5"}}},` +
-			`"filter":{"export":{"final":"reject"}}}}`
+			`"filter":{"export":{"final":"deny"}}}}`
 	)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()

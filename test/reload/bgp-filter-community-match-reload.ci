@@ -49,13 +49,16 @@ bus {
 
 	policy {
 		community-match NOEXP {
-			entry no-export {
-				type standard
-				action accept
-			}
+			entry no-export { type standard; }
 		}
-		match community-NOEXP {
-			community NOEXP
+		statement community-NOEXP {
+			rule match {
+				when {
+					community-match NOEXP;
+				}
+				action continue;
+			}
+			default deny;
 		}
 	}
 
@@ -114,13 +117,16 @@ bus {
 
 	policy {
 		community-match NOEXP {
-			entry no-export {
-				type standard
-				action reject
-			}
+			entry no-export { type standard; }
 		}
-		match community-NOEXP {
-			community NOEXP
+		statement community-NOEXP {
+			rule match {
+				when {
+					community-match NOEXP;
+				}
+				action deny;
+			}
+			default continue;
 		}
 	}
 

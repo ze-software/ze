@@ -19,7 +19,7 @@ import (
 // destination grants. Configured reject remains valid and generates no absence.
 // MUTATION: config's carrier ignores the shared learned-export absence.
 func TestValidateReportsLearnedExportAbsenceAndConfiguredSurvivor(t *testing.T) {
-	for _, final := range []string{"", "accept", "reject"} {
+	for _, final := range []string{"", "accept", "deny"} {
 		t.Run("final-"+final, func(t *testing.T) {
 			require.NoError(t, events.RegisterNamespace("bgp", "update", "state", "refresh"))
 			snapshot := registry.Snapshot()

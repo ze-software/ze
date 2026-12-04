@@ -33,8 +33,24 @@ rib {
     filter { import { filters [ NO4242 ]; final accept; } }
 }
 policy {
-    match NO4242 { action reject; tag [ 4242 ]; }
-    match NOZERO { action reject; tag [ 0 ]; }
+    statement NO4242 {
+    	rule match {
+    		when {
+    			tag [ 4242 ];
+    		}
+    		action deny;
+    	}
+    	default continue;
+    }
+    statement NOZERO {
+    	rule match {
+    		when {
+    			tag [ 0 ];
+    		}
+    		action deny;
+    	}
+    	default continue;
+    }
 }
 static { table default {
     route 198.18.231.0/24 { blackhole { } distance 7; tag 4242; }

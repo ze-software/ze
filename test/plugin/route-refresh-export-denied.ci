@@ -261,19 +261,25 @@ bus {
 }
 policy {
 	prefix-list EXPORT-LIST {
-		entry 192.168.1.0/24 {
-			action accept
+		entry e1 {
+			prefix 192.168.1.0/24;
 		}
-		entry 192.168.2.0/24 {
-			action accept
+		entry e2 {
+			prefix 192.168.2.0/24;
 		}
-		entry 2001:db8::/32 {
-			le 128
-			action accept
+		entry e3 {
+			prefix 2001:db8::/32;
+			le 128;
 		}
 	}
-	match EXPORT-GATE {
-		prefix-list EXPORT-LIST
+	statement EXPORT-GATE {
+		rule match {
+			when {
+				prefix-list EXPORT-LIST;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 bgp {
@@ -342,20 +348,21 @@ bus {
 	}
 }
 policy {
-	prefix-list EXPORT-LIST {
-		entry 192.168.1.0/24 {
-			action reject
+
+	statement EXPORT-GATE {
+		rule e1 {
+			when { prefix 192.168.1.0/24; }
+			action deny;
 		}
-		entry 192.168.2.0/24 {
-			action accept
+		rule e2 {
+			when { prefix 192.168.2.0/24; }
+			action continue;
 		}
-		entry 2001:db8::/32 {
-			le 128
-			action accept
+		rule e3 {
+			when { prefix 2001:db8::/32 { le 128; } }
+			action continue;
 		}
-	}
-	match EXPORT-GATE {
-		prefix-list EXPORT-LIST
+		default deny;
 	}
 }
 bgp {
@@ -423,19 +430,25 @@ bus {
 }
 policy {
 	prefix-list EXPORT-LIST {
-		entry 192.168.1.0/24 {
-			action accept
+		entry e1 {
+			prefix 192.168.1.0/24;
 		}
-		entry 192.168.2.0/24 {
-			action accept
+		entry e2 {
+			prefix 192.168.2.0/24;
 		}
-		entry 2001:db8::/32 {
-			le 128
-			action accept
+		entry e3 {
+			prefix 2001:db8::/32;
+			le 128;
 		}
 	}
-	match EXPORT-GATE {
-		prefix-list EXPORT-LIST
+	statement EXPORT-GATE {
+		rule match {
+			when {
+				prefix-list EXPORT-LIST;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 bgp {
@@ -502,20 +515,21 @@ bus {
 	}
 }
 policy {
-	prefix-list EXPORT-LIST {
-		entry 192.168.1.0/24 {
-			action reject
+
+	statement EXPORT-GATE {
+		rule e1 {
+			when { prefix 192.168.1.0/24; }
+			action deny;
 		}
-		entry 192.168.2.0/24 {
-			action accept
+		rule e2 {
+			when { prefix 192.168.2.0/24; }
+			action continue;
 		}
-		entry 2001:db8::/32 {
-			le 128
-			action accept
+		rule e3 {
+			when { prefix 2001:db8::/32 { le 128; } }
+			action continue;
 		}
-	}
-	match EXPORT-GATE {
-		prefix-list EXPORT-LIST
+		default deny;
 	}
 }
 bgp {
@@ -582,19 +596,25 @@ bus {
 }
 policy {
 	prefix-list EXPORT-LIST {
-		entry 192.168.1.0/24 {
-			action accept
+		entry e1 {
+			prefix 192.168.1.0/24;
 		}
-		entry 192.168.2.0/24 {
-			action accept
+		entry e2 {
+			prefix 192.168.2.0/24;
 		}
-		entry 2001:db8::/32 {
-			le 128
-			action accept
+		entry e3 {
+			prefix 2001:db8::/32;
+			le 128;
 		}
 	}
-	match EXPORT-GATE {
-		prefix-list EXPORT-LIST
+	statement EXPORT-GATE {
+		rule match {
+			when {
+				prefix-list EXPORT-LIST;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 bgp {

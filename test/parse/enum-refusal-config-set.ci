@@ -55,12 +55,12 @@ reject=stdout:contains=requre
 reject=stdout:contains=autoo
 reject=stdout:contains=bogus
 
-cmd=foreground:seq=5:exec=ze config set offline.conf policy prefix-list sample entry 10.0.0.0/8 action accept:exit=0
-expect=stderr:contains=set policy prefix-list sample entry 10.0.0.0/8 action accept
+cmd=foreground:seq=5:exec=ze config set offline.conf policy statement sample rule r1 when prefix 10.0.0.0/8 le 24:exit=0
+expect=stderr:contains=set policy statement sample rule r1 when prefix 10.0.0.0/8 le 24
 
-cmd=foreground:seq=6:exec=ze config set offline.conf policy prefix-list sample entry 2001:db8::/32 action accept:exit=0
-expect=stderr:contains=set policy prefix-list sample entry 2001:db8::/32 action accept
+cmd=foreground:seq=6:exec=ze config set offline.conf policy statement sample rule r1 when prefix 2001:db8::/32 le 48:exit=0
+expect=stderr:contains=set policy statement sample rule r1 when prefix 2001:db8::/32 le 48
 
 cmd=foreground:seq=7:exec=ze config migrate format set offline.conf:exit=0
-expect=stdout:contains=set policy prefix-list sample entry 10.0.0.0/8 action accept
-expect=stdout:contains=set policy prefix-list sample entry 2001:db8::/32 action accept
+expect=stdout:contains=set policy statement sample rule r1 when prefix 10.0.0.0/8 le 24
+expect=stdout:contains=set policy statement sample rule r1 when prefix 2001:db8::/32 le 48

@@ -93,7 +93,7 @@ bgp {
 	router-id 192.0.2.254;
 	filter {
 		import { final accept; }
-		export { final reject; }
+		export { final deny; }
 	}
 	peer edge1 {
 		connection {
@@ -152,7 +152,7 @@ bgp {
 	router-id 192.0.2.254;
 	filter {
 		import { final accept; }
-		export { final reject; }
+		export { final deny; }
 	}
 	peer edge1 {
 		connection {
@@ -211,7 +211,7 @@ bgp {
 	router-id 192.0.2.254;
 	filter {
 		import { final accept; }
-		export { final reject; }
+		export { final deny; }
 	}
 	peer edge1 {
 		connection {
@@ -267,7 +267,7 @@ bgp {
 	router-id 192.0.2.254;
 	filter {
 		import { final accept; }
-		export { final reject; }
+		export { final deny; }
 	}
 	peer edge1 {
 		connection {
@@ -326,7 +326,7 @@ bgp {
 	router-id 192.0.2.254;
 	filter {
 		import { final accept; }
-		export { final reject; }
+		export { final deny; }
 	}
 	peer edge1 {
 		connection {
@@ -373,7 +373,7 @@ bgp {
 	router-id 192.0.2.254;
 	filter {
 		import { final accept; }
-		export { final reject; }
+		export { final deny; }
 	}
 	peer edge1 {
 		connection {

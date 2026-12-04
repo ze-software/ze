@@ -76,7 +76,7 @@ bgp {
    family { ipv6/unicast { prefix { maximum 100; } } }
    capability { graceful-restart disable; }
   }
-  filter { import { final reject; } export { final accept; } }
+  filter { import { final deny; } export { final accept; } }
   behavior { group-updates disable; }
   timer { connect-retry 1; }
  }
@@ -87,7 +87,7 @@ bgp {
    family { ipv6/unicast { prefix { maximum 100; } } }
    capability { graceful-restart disable; }
   }
-  filter { import { final accept; } export { final reject; } }
+  filter { import { final accept; } export { final deny; } }
   behavior { group-updates disable; }
   timer { connect-retry 1; }
  }

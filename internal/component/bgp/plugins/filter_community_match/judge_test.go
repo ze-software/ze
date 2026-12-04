@@ -21,14 +21,22 @@ func judgeList(t *testing.T, listCfg map[string]any, attrs []byte) bool {
 	return judgeWire(t, listCfg, conditionUpdate(t, attrs))
 }
 
-// judgeWire reports whether a BGP chain's match instance naming a pure-data
+// judgeWire reports whether a BGP chain's statement naming a pure-data
 // community-match list of listCfg accepts update.
 func judgeWire(t *testing.T, listCfg map[string]any, update *wireu.WireUpdate) bool {
 	t.Helper()
 	family.RegisterTestFamilies()
+	stmtCfg := map[string]any{
+		"default": "deny",
+		"rule": map[string]any{
+			"r1": map[string]any{
+				"when":   map[string]any{filterTypeName: "cl"},
+				"action": "accept",
+			},
+		},
+	}
 	reg, err := policy.NewRegistry(
-		policy.Instance{Name: "m", Type: policy.MatchFilterType,
-			Config: map[string]any{filterTypeName: "cl"}},
+		policy.Instance{Name: "m", Type: policy.StatementFilterType, Config: stmtCfg},
 	)
 	if err != nil {
 		t.Fatalf("registry: %v", err)
@@ -53,11 +61,26 @@ func judgeWire(t *testing.T, listCfg map[string]any, update *wireu.WireUpdate) b
 func judgeDenyAllowWire(t *testing.T, deniedCfg, allowedCfg map[string]any, update *wireu.WireUpdate) bool {
 	t.Helper()
 	family.RegisterTestFamilies()
+	denyStmt := map[string]any{
+		"rule": map[string]any{
+			"r1": map[string]any{
+				"when":   map[string]any{filterTypeName: "denied"},
+				"action": "deny",
+			},
+		},
+	}
+	allowStmt := map[string]any{
+		"default": "deny",
+		"rule": map[string]any{
+			"r1": map[string]any{
+				"when":   map[string]any{filterTypeName: "allowed"},
+				"action": "accept",
+			},
+		},
+	}
 	reg, err := policy.NewRegistry(
-		policy.Instance{Name: "deny-bad", Type: policy.MatchFilterType,
-			Config: map[string]any{filterTypeName: "denied", "action": "reject"}},
-		policy.Instance{Name: "allow-good", Type: policy.MatchFilterType,
-			Config: map[string]any{filterTypeName: "allowed"}},
+		policy.Instance{Name: "deny-bad", Type: policy.StatementFilterType, Config: denyStmt},
+		policy.Instance{Name: "allow-good", Type: policy.StatementFilterType, Config: allowStmt},
 	)
 	if err != nil {
 		t.Fatalf("registry: %v", err)

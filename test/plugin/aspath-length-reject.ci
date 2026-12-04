@@ -35,8 +35,14 @@ policy {
 	as-path-length REJECT-LONG {
 		max 3
 	}
-	match as-path-length-REJECT-LONG {
-		as-path-length REJECT-LONG
+	statement as-path-length-REJECT-LONG {
+		rule match {
+			when {
+				as-path-length REJECT-LONG;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 

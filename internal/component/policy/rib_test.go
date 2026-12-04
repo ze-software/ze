@@ -51,7 +51,7 @@ const testPolicyJSON = `{"test-bogon":{"B":{}},"test-no-evaluator":{"N":{}},"tes
 
 // TestRIBImportCompilesAndJudges: a verified chain compiles into a snapshot
 // whose source chain rejects the bogon, passes the rest with the filter's tag
-// set, and answers final reject when the chain says so.
+// set, and answers final deny when the chain says so.
 func TestRIBImportCompilesAndJudges(t *testing.T) {
 	cfg, present, err := parseRIBImports(ribSections(`{"filters":["B"],"final":"accept"}`))
 	if err != nil || !present {
@@ -73,7 +73,7 @@ func TestRIBImportCompilesAndJudges(t *testing.T) {
 		t.Fatalf("other prefix: verdict %+v, want accept with tag 7", v)
 	}
 
-	cfg, _, err = parseRIBImports(ribSections(`{"filters":["B"],"final":"reject"}`))
+	cfg, _, err = parseRIBImports(ribSections(`{"filters":["B"],"final":"deny"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestRIBImportCompilesAndJudges(t *testing.T) {
 		t.Fatal(err)
 	}
 	if v := snap.Evaluate(ribpolicy.Route{Source: id, Prefix: netip.MustParsePrefix("198.51.100.0/24")}); v.Action != ribpolicy.ActionReject {
-		t.Fatalf("final reject: action %v, want reject (a filter's accept only passes the route on)", v.Action)
+		t.Fatalf("final deny: action %v, want reject (a filter's accept only passes the route on)", v.Action)
 	}
 }
 

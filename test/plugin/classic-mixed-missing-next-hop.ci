@@ -24,9 +24,6 @@ option=timeout:value=150s
 
 stdin=cached-config:terminator=CACHED_CONFIG
 bus {
-  endpoint bgp-filter-modify {
-    internal bgp-filter-modify;
-  }
   endpoint classic-mixed-nh {
     external {
       run "le test fixture plugin/classic-mixed-next-hop cached 127.0.0.1:$PORT";
@@ -35,8 +32,20 @@ bus {
   }
 }
 policy {
- modify nh-harmful { set { next-hop 127.0.0.3; } }
- modify nh-useful { set { next-hop 192.0.2.99; } }
+ statement nh-harmful {
+ 	rule apply {
+ 		set { next-hop 127.0.0.3; }
+ 		action continue;
+ 	}
+ 	default continue;
+ }
+ statement nh-useful {
+ 	rule apply {
+ 		set { next-hop 192.0.2.99; }
+ 		action continue;
+ 	}
+ 	default continue;
+ }
 }
 bgp {
  router-id 1.1.1.1;
@@ -59,7 +68,7 @@ bgp {
    capability { graceful-restart disable; }
   }
   behavior { group-updates disable; }
-  filter { export { filters [ modify:nh-harmful classic-mixed-nh:rewrite ]; final accept; } }
+  filter { export { filters [ nh-harmful classic-mixed-nh:rewrite ]; final accept; } }
  }
  peer useful {
   connection { local { ip 127.0.0.1; port $PORT; } remote { ip 127.0.0.4; connect false; } }
@@ -69,7 +78,7 @@ bgp {
    capability { graceful-restart disable; }
   }
   behavior { group-updates disable; }
-  filter { export { filters [ modify:nh-useful classic-mixed-nh:rewrite ]; final accept; } }
+  filter { export { filters [ nh-useful classic-mixed-nh:rewrite ]; final accept; } }
  }
 }
 CACHED_CONFIG
@@ -87,9 +96,6 @@ bus {
   endpoint rs {
     internal bgp-rs;
   }
-  endpoint bgp-filter-modify {
-    internal bgp-filter-modify;
-  }
   endpoint classic-mixed-nh {
     external {
       run "le test fixture plugin/classic-mixed-next-hop native 127.0.0.1:$PORT";
@@ -98,8 +104,20 @@ bus {
   }
 }
 policy {
- modify nh-harmful { set { next-hop 127.0.0.3; } }
- modify nh-useful { set { next-hop 192.0.2.99; } }
+ statement nh-harmful {
+ 	rule apply {
+ 		set { next-hop 127.0.0.3; }
+ 		action continue;
+ 	}
+ 	default continue;
+ }
+ statement nh-useful {
+ 	rule apply {
+ 		set { next-hop 192.0.2.99; }
+ 		action continue;
+ 	}
+ 	default continue;
+ }
 }
 bgp {
  router-id 1.1.1.1;
@@ -124,7 +142,7 @@ bgp {
    capability { graceful-restart disable; }
   }
   behavior { group-updates disable; rs-fast-path enable; }
-  filter { export { filters [ modify:nh-harmful classic-mixed-nh:rewrite ]; final accept; } }
+  filter { export { filters [ nh-harmful classic-mixed-nh:rewrite ]; final accept; } }
  }
  peer useful {
   connection { local { ip 127.0.0.1; port $PORT; } remote { ip 127.0.0.4; connect false; } }
@@ -135,7 +153,7 @@ bgp {
    capability { graceful-restart disable; }
   }
   behavior { group-updates disable; rs-fast-path enable; }
-  filter { export { filters [ modify:nh-useful classic-mixed-nh:rewrite ]; final accept; } }
+  filter { export { filters [ nh-useful classic-mixed-nh:rewrite ]; final accept; } }
  }
 }
 NATIVE_CONFIG

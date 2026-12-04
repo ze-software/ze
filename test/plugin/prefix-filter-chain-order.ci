@@ -36,24 +36,36 @@ bus {
 }
 policy {
 	prefix-list ALLOW {
-		entry 10.0.0.0/8 {
-			ge 16
-			le 24
-			action accept
+		entry e1 {
+			prefix 10.0.0.0/8;
+			ge 16;
+			le 24;
 		}
 	}
-	match prefix-list-ALLOW {
-		prefix-list ALLOW
+	statement prefix-list-ALLOW {
+		rule match {
+			when {
+				prefix-list ALLOW;
+			}
+			action continue;
+		}
+		default deny;
 	}
 	prefix-list DENY {
-		entry 10.0.0.0/8 {
-			ge 16
-			le 24
-			action reject
+		entry e1 {
+			prefix 10.0.0.0/8;
+			ge 16;
+			le 24;
 		}
 	}
-	match prefix-list-DENY {
-		prefix-list DENY
+	statement prefix-list-DENY {
+		rule match {
+			when {
+				prefix-list DENY;
+			}
+			action deny;
+		}
+		default continue;
 	}
 }
 

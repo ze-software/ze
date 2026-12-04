@@ -490,7 +490,7 @@ local address for either peer type, because the gateway's interface scope does n
 identify a next hop on the BGP session. A gateway equal to the internal peer also
 uses the local address. Peer-wide `next-hop:unchanged` in the export chain
 preserves the gateway candidate, while explicit export-chain actions
-(`next-hop:self` or `policy { modify { set { next-hop ... } } }`) apply at
+(`next-hop:self` or `policy { statement { rule { set { next-hop ... } } } }`) apply at
 `egressGate` and override this default. The selected address must still meet
 the wire-format and negotiated-capability checks. `next-hop <address>` remains
 an explicit announcement, and `next-hop self` always names the sending session.

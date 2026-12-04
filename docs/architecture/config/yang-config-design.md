@@ -269,7 +269,7 @@ rather than checked against a guessed span.
 <!-- source: internal/component/config/yang/compiler/enum_assignment.go -- parseEnumAssignment, assignEnumValues -->
 <!-- source: internal/component/config/yang/compiler/loader_structure.go -- checkPreProcess, checkStructure, moduleIncludeErrors, restrictedLengthSpan, resolveProduction, extensionSubstatementError -->
 <!-- source: internal/component/config/yang/loader_reference.go -- Resolved.CheckReferences, representsConfig, leafrefTarget, checkPathKeys, checkQualification, topLevel, dataParent, newLinkedPathContext, missingStep -->
-<!-- source: internal/component/config/yang/compiler/reference_path.go -- pathStatement -->
+<!-- source: internal/component/config/yang/compiler/reference_path.go -- pathDefinition -->
 <!-- source: internal/component/config/yang/compiled_reference_diagnostics.go -- prefixFix, rootStepsFix -->
 <!-- source: internal/component/config/yang/compiler/loader_abnf.go -- parseYANGGrammar, rfc7950Grammar -->
 <!-- source: internal/component/config/yang/compiler/loader_grammar.go -- argumentCheckers, checkURI, checkPathArg -->
@@ -660,7 +660,7 @@ depend on which binary the daemon runs or on whether it can be reached. A
 process that holds a daemon's module set never asks (`DeclaredSchemas.Offline`
 is false there), and the daemon serves the command through
 `suppliedValidation`, which judges the bytes with the producer of
-`show config validation` (`validationBytesAnswer`) and asks nobody.
+`show config validation` (`validationBytesAnswerWithContext`) and asks nobody.
 
 A failed ask is never read as a verdict. The answer counts only when it is a
 validation result this binary reads (`diagnostic.DecodeValidateResult`) and
@@ -745,7 +745,7 @@ process (`command.ServeLocal`) and asks no daemon.
 <!-- source: internal/component/cli/sshclient/reach.go -- ReachDaemon -->
 <!-- source: internal/component/config/declared_schemas.go -- DaemonUnanswered, Unanswered -->
 <!-- source: internal/component/config/cli/config_supplied.go -- suppliedHandler, suppliedValidation -->
-<!-- source: internal/component/config/cli/config_data.go -- dataValidate, validationBytesAnswer -->
+<!-- source: internal/component/config/cli/config_data.go -- dataValidate, validationBytesAnswerWithContext -->
 <!-- test: internal/component/config/cli/validate_route_test.go TestValidateRouteDrawsTheDaemonsAcceptance -->
 <!-- test: internal/component/config/cli/validate_route_test.go TestValidateRouteFallsBackWhenNoDaemonListens -->
 <!-- test: internal/component/config/cli/validate_route_test.go TestValidateRouteDoesNotAskForCompiledInConfig -->
@@ -1279,7 +1279,7 @@ does not run them: successive `set` commands may build a policy before adding
 its final, but validation, commit and daemon load refuse that incomplete policy.
 BGP registers its direction policy check here: every explicitly present
 import/export container requires its
-own `final accept` or `final reject`, including a global layer with no peers.
+own `final accept` or `final deny`, including a global layer with no peers.
 The peer builder repeats the check for callers that supply a tree directly.
 The schema still declares the presence containers and mandatory final enumeration;
 the registered boundary supplies the original path and corrective syntax.

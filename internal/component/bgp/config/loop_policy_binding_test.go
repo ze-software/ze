@@ -19,7 +19,7 @@ import (
 // without sending the named protocol check to a nonexistent plugin.
 func TestLoopPolicyBinding(t *testing.T) {
 	for _, spelling := range []string{"", "AUTO", "loop-detection:AUTO", "loop:AUTO"} {
-		for _, final := range []string{"", "accept", "reject"} {
+		for _, final := range []string{"", "accept", "deny"} {
 			if spelling != "" && final == "" {
 				continue // A written direction requires its explicit final.
 			}
@@ -113,7 +113,7 @@ func TestLoopPolicyDynamicParity(t *testing.T) {
 			for _, group := range tree.GetContainer("bgp").GetListOrdered("group") {
 				policy := group.Value.GetContainer("filter").GetContainer("import")
 				policy.SetSlice("filters", []string{spelling})
-				policy.Set("final", "reject")
+				policy.Set("final", "deny")
 				if inactive {
 					if err := policy.DeactivateMultiValue("filters", spelling); err != nil {
 						t.Fatal(err)
@@ -164,7 +164,7 @@ func TestLoopPolicyUnsupportedDirection(t *testing.T) {
 			tree.GetOrCreateContainer("policy").AddListEntry("loop-detection", "AUTO", config.NewTree())
 			peer := buildMinimalPeer("192.0.2.2", "65001", "auto")
 			export := peer.GetOrCreateContainer("filter").GetOrCreateContainer("export")
-			export.Set("final", "reject")
+			export.Set("final", "deny")
 			export.SetSlice("filters", []string{spelling})
 			if inactive {
 				if err := export.DeactivateMultiValue("filters", spelling); err != nil {

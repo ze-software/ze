@@ -197,7 +197,7 @@ func loopExportRemedyConfig(t *testing.T, scope string, quoted bool) (*config.Tr
 		export.SetSlice("filters", []string{"external:keep"})
 		export.Set("final", "accept")
 		if i%2 == 0 {
-			export.Set("final", "reject")
+			export.Set("final", "deny")
 		}
 	}
 	switch scope {

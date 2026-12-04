@@ -44,7 +44,7 @@ func parseRedistAndPolicySections(t *testing.T, cfgText string) []sdk.ConfigSect
 //
 // VALIDATES: AC-4, AC-7, AC-9, AC-10 on the `redistribute import` attachment.
 // PREVENTS: Redistribution chains failing to compile statements, dropping
-// immediate accept verdicts under final reject, or permitting set distance.
+// immediate accept verdicts under final deny, or permitting set distance.
 func TestRedistributeStatementChains(t *testing.T) {
 	restoreGlobal(t)
 	require.NoError(t, configredist.RegisterSource(configredist.RouteSource{Name: "fakeredist", Protocol: "fakeredist"}))
@@ -84,7 +84,7 @@ redistribute {
 	destination ospf {
 		import fakeredist {
 			filters [ REDIST-TAG REDIST-ALLOW ];
-			final reject;
+			final deny;
 		}
 	}
 }
@@ -107,7 +107,7 @@ redistribute {
 	}
 
 	// 1. 198.51.100.0/24 tag 10: bump-tag (next) -> set-metric-on-retagged (continue, skipping fallback-metric)
-	//    -> allow-regional (accept, bypassing final reject).
+	//    -> allow-regional (accept, bypassing final deny).
 	sets, accepted := ev.Accept(makeRoute("198.51.100.0/24", 10), "ospf")
 	require.True(t, accepted, "198.51.100.0/24 must be accepted by REDIST-ALLOW")
 	assert.True(t, sets.HasTag)

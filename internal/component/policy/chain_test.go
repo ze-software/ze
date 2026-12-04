@@ -103,7 +103,7 @@ func TestExtractChain(t *testing.T) {
 	assert.False(t, chain.Configured(), "absent block must be an absent chain")
 
 	members := []config.MemberState{{Value: "A"}, {Value: "B", Inactive: true}}
-	chain, err = ExtractChain(layer("reject", members), "import", "isis")
+	chain, err = ExtractChain(layer("deny", members), "import", "isis")
 	require.NoError(t, err)
 	assert.Equal(t, FinalReject, chain.Final())
 	assert.Equal(t, []Ref{{Name: "A"}, {Name: "B", Inactive: true}}, chain.Refs())

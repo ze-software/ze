@@ -182,11 +182,23 @@ bus {
 }
 policy {
 	prefix-list ANY {
-		entry 0.0.0.0/0 { le 32; action accept; }
-		entry ::/0 { le 128; action accept; }
+		entry e1 {
+			prefix 0.0.0.0/0;
+			le 32;
+		}
+		entry e2 {
+			prefix ::/0;
+			le 128;
+		}
 	}
-	match ALL {
-		prefix-list ANY
+	statement ALL {
+		rule match {
+			when {
+				prefix-list ANY;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 

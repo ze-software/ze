@@ -233,14 +233,14 @@ func TestCompilePrefixEntriesValidation(t *testing.T) {
 // matching and zero per-route heap allocations.
 // PREVENTS: Hot-path allocations in Loc-RIB/redistribute inline prefix checks.
 func TestRoutePrefixConditionZeroAlloc(t *testing.T) {
-	compiled, err := policy.CompileRouteMatch(map[string]any{
+	compiled, err := policy.CompileRouteWhen(map[string]any{
 		"prefix": map[string]any{
 			"0.0.0.0/0":       map[string]any{"le": "7"},
 			"192.168.10.0/24": map[string]any{},
 		},
-	}, false, nil)
+	}, nil)
 	if err != nil {
-		t.Fatalf("CompileRouteMatch: %v", err)
+		t.Fatalf("CompileRouteWhen: %v", err)
 	}
 
 	matchRoute := ribpolicy.Route{Family: family.IPv4Unicast, Prefix: netip.MustParsePrefix("192.168.10.0/24")}

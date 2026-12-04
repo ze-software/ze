@@ -145,11 +145,11 @@ func TestPolicyChainFinalDisplay(t *testing.T) {
 	}{
 		{name: "absent", want: "null"},
 		{name: "empty accept", policy: &plugin.PolicyInfo{Final: "accept"}, want: `{"filters":null,"final":"accept"}`},
-		{name: "empty reject", policy: &plugin.PolicyInfo{Final: "reject"}, want: `{"filters":null,"final":"reject"}`},
+		{name: "empty deny", policy: &plugin.PolicyInfo{Final: "deny"}, want: `{"filters":null,"final":"deny"}`},
 		{name: "automatic", policy: &plugin.PolicyInfo{Filters: []string{"rfc:no-self-as"}}, want: `{"filters":[{"name":"no-self-as","canonical":"rfc:no-self-as"}]}`},
-		{name: "inactive", policy: &plugin.PolicyInfo{Filters: []string{"inactive:plug:SKIP"}, Final: "reject"}, want: `{"filters":[{"name":"inactive:SKIP","canonical":"inactive:plug:SKIP"}],"final":"reject"}`},
-		{name: "rfc8212 default", policy: &plugin.PolicyInfo{Final: "reject", FinalSource: "rfc8212"}, want: `{"filters":null,"final":"reject","final-source":"rfc8212"}`},
-		{name: "automatic rfc8212 default", policy: &plugin.PolicyInfo{Filters: []string{"rfc:no-self-as"}, Final: "reject", FinalSource: "rfc8212"}, want: `{"filters":[{"name":"no-self-as","canonical":"rfc:no-self-as"}],"final":"reject","final-source":"rfc8212"}`},
+		{name: "inactive", policy: &plugin.PolicyInfo{Filters: []string{"inactive:plug:SKIP"}, Final: "deny"}, want: `{"filters":[{"name":"inactive:SKIP","canonical":"inactive:plug:SKIP"}],"final":"deny"}`},
+		{name: "rfc8212 default", policy: &plugin.PolicyInfo{Final: "deny", FinalSource: "rfc8212"}, want: `{"filters":null,"final":"deny","final-source":"rfc8212"}`},
+		{name: "automatic rfc8212 default", policy: &plugin.PolicyInfo{Filters: []string{"rfc:no-self-as"}, Final: "deny", FinalSource: "rfc8212"}, want: `{"filters":[{"name":"no-self-as","canonical":"rfc:no-self-as"}],"final":"deny","final-source":"rfc8212"}`},
 		{name: "undetermined", policy: &plugin.PolicyInfo{Final: "undetermined"}, want: `{"filters":null,"final":"undetermined"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -182,7 +182,7 @@ func TestPolicyChainAnnotatesStatements(t *testing.T) {
 	names := configuredStatementNames(cfgTree)
 	chain := annotateStatementChain(toPolicyChain(&plugin.PolicyInfo{
 		Filters: []string{"SAFETY-IN", "statement:ISP1-IN", "next-hop:auto"},
-		Final:   "reject",
+		Final:   "deny",
 	}), names)
 	if len(chain.Filters) != 3 {
 		t.Fatalf("len(Filters) = %d, want 3", len(chain.Filters))

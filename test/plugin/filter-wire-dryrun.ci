@@ -25,9 +25,6 @@ bus {
     endpoint bgp-filter-family {
         internal bgp-filter-family;
     }
-    endpoint bgp-filter-modify {
-        internal bgp-filter-modify;
-    }
     endpoint observer {
         external {
             run "le test fixture plugin/filter-wire-transports dryrun internal 1 2 1";
@@ -36,7 +33,13 @@ bus {
     }
 }
 telemetry { prometheus { enabled true; server main { ip 127.0.0.1; port $PORT2; } } }
-policy { modify SETLP { set { local-preference 200; } }
+policy { statement SETLP {
+ 	rule apply {
+ 		set { local-preference 200; }
+ 		action continue;
+ 	}
+ 	default continue;
+ }
  family-filter NoV6 { family ipv6/unicast; action remove; } }
 bgp {
 peer source {

@@ -26,24 +26,24 @@
     "rid": "RFC8212-3-1",
     "polarity": "negative",
     "unit": "test/plugin/rfc8212-ebgp-no-import-policy.ci",
-    "unit-sha": "e3e6147ce03f27da",
+    "unit-sha": "db6badffe28a6261",
     "claim-sha": "7c77bae81829ca90",
-    "route": "mutant",
+    "route": "revert",
     "producer": "internal/component/bgp/filterapi/policy.go::UnconfiguredAccepts",
     "producer-sha": "1ea02f031981b57e",
-    "break": "line 390: \"return !external\" -\u003e \"return true\"",
+    "break": "body of UnconfiguredAccepts replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
     "citation": "reject=stderr:pattern=ZE-OBSERVER-FAIL"
   },
   {
     "rid": "RFC8212-3-1",
     "polarity": "positive",
     "unit": "test/plugin/rfc8212-ebgp-no-import-policy.ci",
-    "unit-sha": "e3e6147ce03f27da",
+    "unit-sha": "db6badffe28a6261",
     "claim-sha": "476e4da4e1dfca0d",
-    "route": "mutant",
-    "producer": "internal/component/bgp/filterapi/policy.go::AcceptsAtEnd",
+    "route": "revert",
+    "producer": "internal/component/bgp/filterapi/policy.go::Policy.AcceptsAtEnd",
     "producer-sha": "2b6d4f8e585f9ee1",
-    "break": "line 361: \"!p.Configured()\" -\u003e \"true\"",
+    "break": "body of Policy.AcceptsAtEnd replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
     "citation": "reject=stderr:pattern=ZE-OBSERVER-FAIL"
   }
 ]

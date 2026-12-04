@@ -38,9 +38,6 @@ bus {
 	endpoint bgp-rib {
 		internal bgp-rib;
 	}
-	endpoint bgp-filter-modify {
-		internal bgp-filter-modify;
-	}
 	endpoint bgp-gr {
 		internal bgp-gr;
 		process separate;
@@ -60,7 +57,13 @@ bus {
 	}
 }
 policy {
-	modify NO-LLGR { set { community-add [ 65535:7 ]; } }
+	statement NO-LLGR {
+		rule apply {
+			set { community-add [ 65535:7 ]; }
+			action continue;
+		}
+		default continue;
+	}
 }
 
 bgp {
@@ -77,7 +80,7 @@ bgp {
 		}
 		behavior { group-updates disable; }
 		timer { connect-retry 30; }
-		filter { import { filters [ modify:NO-LLGR ]; final accept; } }
+		filter { import { filters [ NO-LLGR ]; final accept; } }
 	}
 	peer plain {
 		connection {

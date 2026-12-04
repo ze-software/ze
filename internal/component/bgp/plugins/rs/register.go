@@ -66,7 +66,7 @@ func init() {
 		Description: "Route Server",
 		RFCs:        []string{"7947"},
 		ConfigRoots: []string{configRootBGP},
-		// The policy root holds policy { modify } definitions checked against
+		// The policy root holds policy { statement } definitions checked against
 		// rs-client import chains (RFC 7947 Section 2.2.2.1); a read root never
 		// auto-loads the plugin.
 		ConfigReads:  []string{policy.RootName},

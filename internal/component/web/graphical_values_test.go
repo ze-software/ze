@@ -47,7 +47,7 @@ func TestGraphicalLeafListsHaveMemberControls(t *testing.T) {
 	schema, err := config.YANGSchema()
 	require.NoError(t, err)
 	tree, err := config.NewParser(schema).Parse(`bgp {
-		filter { import { filters [ first second ]; final reject; } }
+		filter { import { filters [ first second ]; final deny; } }
 		peer upstream { session { community { send [ standard large ]; } } }
 	}`)
 	require.NoError(t, err)

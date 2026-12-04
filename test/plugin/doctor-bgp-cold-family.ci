@@ -38,12 +38,12 @@ bgp {
 		connection { local { ip 127.0.0.1; accept false; } remote { ip 127.0.0.2; port $PORT; } }
 		timer { connect-retry 2; }
 		session { asn { remote 65001; } family { ipv4/doctor-private { prefix { maximum 100; } } } }
-		filter { import { final reject; } export { final reject; } }
+		filter { import { final deny; } export { final deny; } }
 	}
 	peer ordinary {
 		connection { local { ip 127.0.0.1; accept false; } remote { ip 127.0.0.3; port $PORT3; } }
 		session { asn { remote 65002; } family { ipv4/unicast { prefix { maximum 100; } } } }
-		filter { import { final reject; } export { final reject; } }
+		filter { import { final deny; } export { final deny; } }
 	}
 }
 EOF_RELOAD

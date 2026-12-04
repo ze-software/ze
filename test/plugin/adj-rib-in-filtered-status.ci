@@ -30,11 +30,18 @@ bus {
 	}
 }
 policy {
-	prefix-list DENY-ONE {
-		entry 10.0.2.0/24 { action reject; }
-		entry 10.0.0.0/24 { action accept; }
+
+	statement match-deny-one {
+		rule e1 {
+			when { prefix 10.0.2.0/24; }
+			action deny;
+		}
+		rule e2 {
+			when { prefix 10.0.0.0/24; }
+			action continue;
+		}
+		default deny;
 	}
-	match match-deny-one { prefix-list DENY-ONE; }
 }
 bgp {
 	peer rs-client-peer {

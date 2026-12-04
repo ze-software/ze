@@ -35,14 +35,20 @@ bus {
 }
 policy {
 	prefix-list ONLY_V6 {
-		entry 2001:db8::/32 {
-			ge 32
-			le 48
-			action accept
+		entry e1 {
+			prefix 2001:db8::/32;
+			ge 32;
+			le 48;
 		}
 	}
-	match prefix-list-ONLY_V6 {
-		prefix-list ONLY_V6
+	statement prefix-list-ONLY_V6 {
+		rule match {
+			when {
+				prefix-list ONLY_V6;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 

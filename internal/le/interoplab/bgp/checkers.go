@@ -754,6 +754,12 @@ var scenarioOperations = map[string][]operation{
 		{kind: opFRRSession, argument: zeLabAddress},
 		{kind: opBIRDSession, argument: "ze_policy"},
 	},
+	"bgp-policy-statement-multi-range-frr": {
+		{kind: opFRRSession, argument: zeLabAddress},
+		{kind: opBIRDSession, argument: "ze_stmt"},
+		{kind: opFRRSession, argument: zeLabAddress},
+		{kind: opBIRDSession, argument: "ze_stmt"},
+	},
 	"bgp-redist-late-join-dynamic-frr": {
 		{kind: opFRRSession, argument: zeLabAddress},
 		{kind: opFRRRoute, argument: peerPrefixFirst},

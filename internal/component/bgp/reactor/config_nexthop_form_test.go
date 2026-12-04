@@ -23,8 +23,8 @@ func peerTreeWith(localIP string) map[string]any {
 }
 
 // TestValidatePeerGlobalNextHop drives the RFC 2545 Section 3 next-hop form
-// guard directly. Explicit next-hop values in export policies are validated by
-// filter_modify using the same attribute.ValidateGlobalNextHop check.
+// guard directly. Explicit next-hop values in export policy statements are
+// validated by policychain using the same attribute.ValidateGlobalNextHop check.
 //
 // RFC 2545 Section 3: "A BGP speaker shall advertise to its peer in the Network
 // Address of Next Hop field the global IPv6 address of the next hop, potentially

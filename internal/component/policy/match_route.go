@@ -34,12 +34,6 @@ type RouteMatch = Match[ribpolicy.Route]
 // RouteCheck is a condition check over a ribpolicy.Route.
 type RouteCheck = ConditionCheck[ribpolicy.Route]
 
-// CompileRouteMatch compiles cfg's conditions over a ribpolicy.Route
-// (CompileMatch over RouteConditions).
-func CompileRouteMatch(cfg map[string]any, sourceOnly bool, resolve InstanceResolver) (*RouteMatch, error) {
-	return CompileMatch(RouteConditions, cfg, sourceOnly, resolve)
-}
-
 // CompileRouteWhen compiles a statement rule's `when` conditions over a
 // ribpolicy.Route (CompileWhen over RouteConditions).
 func CompileRouteWhen(cfg map[string]any, resolve InstanceResolver) (*RouteMatch, error) {
@@ -325,26 +319,4 @@ func parseUint32(value any) (uint32, error) {
 		return 0, fmt.Errorf("%q is not a number from 0 to 4294967295", text)
 	}
 	return uint32(parsed), nil
-}
-
-// compileMatchEvaluator compiles one match instance into a route evaluator.
-// With action accept, a route meeting every named condition passes on and
-// any other is rejected; with action reject, a route meeting them is rejected
-// and any other passes on. A check that fails (a route condition has none
-// today) rejects the route: the chain cannot judge it, so it does not pass.
-func compileMatchEvaluator(_ string, instance map[string]any, resolve InstanceResolver) (RouteEvaluator, error) {
-	m, err := CompileRouteMatch(instance, false, resolve)
-	if err != nil {
-		return nil, err
-	}
-	return func(r ribpolicy.Route) RouteResult {
-		rejects, err := m.Rejects(&r)
-		if err != nil {
-			return RouteResult{Verdict: RouteVerdictDeny}
-		}
-		if rejects {
-			return RouteResult{Verdict: RouteVerdictDeny}
-		}
-		return RouteResult{Verdict: RouteVerdictContinue}
-	}, nil
 }

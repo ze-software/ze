@@ -138,7 +138,7 @@ func (e *isisRollbackEngine) advertises(t *testing.T, ctx context.Context, packe
 // TestISISConfigRollbackRestoresExportChain proves the plugin's registered
 // rollback callback takes the export chain back. Method: run the real IS-IS
 // plugin over a pipe, start it with config A (export final accept), offer a
-// redistributed route, apply config B (export final reject) through
+// redistributed route, apply config B (export final deny) through
 // config-verify and config-apply, then send config-rollback. The installed
 // chain must accept the route again and the own LSP must advertise it again,
 // read through `show isis database detail`. Without the OnConfigRollback
@@ -146,7 +146,7 @@ func (e *isisRollbackEngine) advertises(t *testing.T, ctx context.Context, packe
 func TestISISConfigRollbackRestoresExportChain(t *testing.T) {
 	const (
 		cfgA = `{"isis":{"net":"49.0001.0000.0000.0001.00","filter":{"export":{"final":"accept"}}}}`
-		cfgB = `{"isis":{"net":"49.0001.0000.0000.0001.00","filter":{"export":{"final":"reject"}}}}`
+		cfgB = `{"isis":{"net":"49.0001.0000.0000.0001.00","filter":{"export":{"final":"deny"}}}}`
 		// TLV 135 packs 192.0.2.1/32 as its length octet 0x20, then the address.
 		packed = "20c0000201"
 	)
@@ -212,7 +212,7 @@ func TestISISConfigRollbackRestoresExportChain(t *testing.T) {
 	eng.callback(t, ctx, "ze-plugin-callback:config-apply",
 		rpc.ConfigApplyInput{Sections: []rpc.ConfigDiffSection{{Root: configRoot, Changed: cfgB}}})
 	if eng.advertises(t, ctx, packed) {
-		t.Fatal("config B: chain Y (final reject) still advertises the route")
+		t.Fatal("config B: chain Y (final deny) still advertises the route")
 	}
 
 	eng.callback(t, ctx, "ze-plugin-callback:config-rollback", map[string]string{"transaction-id": "tx-b"})

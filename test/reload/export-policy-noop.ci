@@ -103,13 +103,19 @@ bus {
 }
 policy {
 	prefix-list ALLOW-LIST {
-		entry 10.0.0.0/8 {
-			le 24
-			action accept
+		entry e1 {
+			prefix 10.0.0.0/8;
+			le 24;
 		}
 	}
-	match ALLOW {
-		prefix-list ALLOW-LIST
+	statement ALLOW {
+		rule match {
+			when {
+				prefix-list ALLOW-LIST;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 bgp {
@@ -178,13 +184,19 @@ bus {
 }
 policy {
 	prefix-list ALLOW-LIST {
-		entry 10.0.0.0/8 {
-			le 24
-			action accept
+		entry e1 {
+			prefix 10.0.0.0/8;
+			le 24;
 		}
 	}
-	match ALLOW {
-		prefix-list ALLOW-LIST
+	statement ALLOW {
+		rule match {
+			when {
+				prefix-list ALLOW-LIST;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 bgp {

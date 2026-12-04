@@ -142,7 +142,7 @@ bgp {
 		filter {
 			export {
 				filters [ STMT-OUT next-hop:self ];
-				final reject;
+				final deny;
 			}
 		}
 		update {
@@ -231,7 +231,7 @@ bgp {
 		filter {
 			export {
 				filters [ STMT-OUT next-hop:self ];
-				final reject;
+				final deny;
 			}
 		}
 		update {
@@ -319,7 +319,7 @@ bgp {
 		filter {
 			export {
 				filters [ STMT-OUT next-hop:self ];
-				final reject;
+				final deny;
 			}
 		}
 		update {

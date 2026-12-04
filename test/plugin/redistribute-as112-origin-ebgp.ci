@@ -41,8 +41,14 @@ bus {
 }
 
 policy {
-	match redistribute-bgp-as112 {
-		family [ ipv4/unicast ];
+	statement redistribute-bgp-as112 {
+		rule match {
+			when {
+				family [ ipv4/unicast ];
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 redistribute {

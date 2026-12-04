@@ -123,12 +123,17 @@ bgp {
 }
 policy {
 	prefix-list MEMBERS-LIST {
-		entry 10.0.0.0/8 {
-			action accept;
+		entry rfc1918 {
+			prefix 10.0.0.0/8;
+			le 32;
 		}
 	}
-	match MEMBERS {
-		prefix-list MEMBERS-LIST
+	statement MEMBERS {
+		rule allow {
+			when { prefix-list MEMBERS-LIST; }
+			action accept;
+		}
+		default deny;
 	}
 	loop-detection LOOPS {
 		allow-own-as 2;

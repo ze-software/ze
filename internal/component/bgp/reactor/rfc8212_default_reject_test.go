@@ -55,10 +55,10 @@ func TestRFC8212PolicyDryRunWiring(t *testing.T) {
 		// delivers), so the import action is withdraw, not wantAction.
 		importWithdraws bool
 	}{
-		{name: "absent-ebgp", remoteAS: 65001, wantAction: "reject", wantFinal: "reject", wantSource: "rfc8212", importWithdraws: true},
+		{name: "absent-ebgp", remoteAS: 65001, wantAction: "reject", wantFinal: "deny", wantSource: "rfc8212", importWithdraws: true},
 		{name: "absent-ibgp", remoteAS: 65000, wantAction: "accept"},
 		{name: "explicit-accept", remoteAS: 65001, final: routepolicy.FinalAccept, wantAction: "accept", wantFinal: "accept"},
-		{name: "explicit-reject", remoteAS: 65001, final: routepolicy.FinalReject, wantAction: "reject", wantFinal: "reject", importWithdraws: true},
+		{name: "explicit-reject", remoteAS: 65001, final: routepolicy.FinalReject, wantAction: "reject", wantFinal: "deny", importWithdraws: true},
 		{name: "unresolved-dynamic", dynamic: true, wantAction: "undetermined", wantFinal: "undetermined"},
 	}
 	for _, tc := range cases {

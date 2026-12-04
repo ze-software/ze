@@ -43,18 +43,30 @@ isis {
 }
 
 policy {
-	match redistribute-isis-fakeredist {
-		family [ ipv4/unicast ];
+	statement redistribute-isis-fakeredist {
+		rule match {
+			when {
+				family [ ipv4/unicast ];
+			}
+			action continue;
+		}
+		default deny;
 	}
 	prefix-list loopbacks {
-		entry 0.0.0.0/0 {
+		entry e1 {
+			prefix 0.0.0.0/0;
 			ge 32;
 			le 32;
-			action accept;
 		}
 	}
-	match prefix-list-loopbacks {
-		prefix-list loopbacks;
+	statement prefix-list-loopbacks {
+		rule match {
+			when {
+				prefix-list loopbacks;
+			}
+			action continue;
+		}
+		default deny;
 	}
 }
 redistribute {

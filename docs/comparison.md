@@ -101,21 +101,25 @@ other daemons here were not checked for it.
 ## Cross-Protocol Redistribute
 
 On a router with a configured BGP section, this imports main-table static
-routes into BGP through a named policy chain. A `match` member that does not
-match rejects the route. `final accept` accepts the routes that pass it.
-This does not filter routes received from BGP peers.
+routes into BGP through a named `policy { statement }` chain. A matching rule
+with `action accept;` moves the route immediately; unmatched routes fall into
+`default continue` and hit `final deny;`. This does not filter routes received
+from BGP peers.
 
-```
+```text
 policy {
-    match EXPORT-STATIC-42 {
-        tag [ 42 ];
+    statement EXPORT-STATIC-42 {
+        rule allow-tag-42 {
+            when { tag [ 42 ]; }
+            action accept;
+        }
     }
 }
 redistribute {
     destination bgp {
         import static {
             filters [ EXPORT-STATIC-42 ];
-            final accept;
+            final deny;
         }
     }
 }
@@ -201,46 +205,71 @@ through one shared control plane with a single family-neutral `graceful-restart`
 
 ## Policy & Route Manipulation
 
-Ze uses plugin filters to manipulate routes in ordered import and export policies.
-Each direction lists named filter instances or explicit `<plugin>:<filter>`
-references under `filters` and requires `final accept;` or `final reject;`.
+Ze uses composable in-process `policy { statement <name> }` blocks — alongside
+built-in `next-hop:*` steps and optional external `<plugin>:<filter>` plugins —
+to filter and modify routes in ordered import and export chains across BGP,
+Loc-RIB, IGP export, and `redistribute`. Each direction lists chain members
+under `filters` and requires `final accept;` or `final deny;`.
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- filter-policy -->
+<!-- source: internal/component/policy/yang/ze-policy-conf.yang -- list statement -->
 
-An `accept` response continues the chain, and a `reject` response drops the route
-immediately. A `modify` response supplies field changes the next filter reads.
-After the filters pass, the configured final decides whether the route proceeds.
-A raw payload rewrite stops later filters but does not bypass that final decision.
+Each `statement` holds ordered `rule <name>` entries with optional `when`
+conditions (including inline `prefix <cidr> { ge; le; }` alongside pure-data
+`prefix-list`, `as-path-list`, `community-match`, `reject-asn`, `as-path-length`,
+inline communities, RPKI validation state, and route-source fields), optional
+`set`/`del`/`increment`/`decrement` edits (local-preference, MED, origin,
+next-hop, AS-path prepend, communities, AIGP, Loc-RIB distance/tag, IGP
+metric/metric-type), and one of four actions: `accept` (apply edits and accept
+immediately across the chain, while post-policy RFC egress guards and trailing
+`next-hop:auto` still run), `deny` (drop immediately), `next` (apply edits and
+advance to the next rule or `default`), and `continue` (apply edits and exit
+past `default` to the next member in `filters [ ... ]`). Because `default`
+defaults to `continue` and `redistribute` is a separate top-level root outside
+export chains, global `deny` guards, group taggers, and multiple peer allow
+statements compose cleanly without Junos's redistribution short-circuit or
+FRR's route-map sequence numbering. For external `<plugin>:<filter>` members
+speaking the versioned, batched `filter-update` RPC contract, `accept` and
+`modify` continue the chain and `reject` stops it; when every member continues,
+`final accept;` or `final deny;` decides.
 <!-- source: internal/component/bgp/policychain/chain.go -- Chain.run, rawOutcome, endFinal -->
+<!-- source: internal/component/bgp/policychain/statement.go -- compileBGPStatement, runStatementMember -->
 <!-- source: internal/component/bgp/filterapi/policy.go -- Policy.AcceptsAtEnd -->
 
-Built-in plugins (shipped with ze) include `bgp-filter-prefix`, which registers
-the `prefix-list` match condition with ge/le bounds, `bgp-filter-aspath`, which
-registers the AS-path regex condition, `bgp-filter-community-match`, which
-registers the community presence condition (standard/large/extended); those
-conditions run in process inside a `match` instance. Filter plugins include
-`bgp-filter-modify` for route attribute modification
-(local-preference, MED, origin, next-hop, AS-path prepend),
-`bgp-filter-community` for community tag/strip, and `bgp-role` for RFC 9234
-roles enforcement; `bgp-filter-path-asn` registers the `reject-asn` condition,
-which rejects a path that carries a named ASN at a named position (the RFC 7454
-Section 9 transit-leak check). A filter plugin can also be an external program
-in any language: it speaks the versioned, batched `filter-update` contract and
-is sent only the fields it declared.
+Built-in packages register the pure-data match sets and conditions in process:
+`bgp-filter-prefix` (`prefix-list` with named entries and exact-match default),
+`bgp-filter-aspath` (`as-path-list` RE2 regexes), `bgp-filter-aspath-length`,
+`bgp-filter-community-match` (`community-match` for standard/large/extended),
+and `bgp-filter-path-asn` (`reject-asn`, the RFC 7454 Section 9 transit-leak
+check). Additional plugins provide `bgp-filter-community` (ingress community
+hygiene and RFC 7999 agreement), `bgp-filter-remove-private-as`,
+`bgp-filter-family`, `bgp-filter-irr`, and `bgp-role` (RFC 9234 roles). External
+filter plugins can be written in any language over the `filter-update` contract
+and receive only the fields they declare.
 <!-- source: internal/component/policy/match.go -- MustRegisterMatchCondition -->
 <!-- source: pkg/plugin/rpc/types.go -- FilterUpdateBatchInput, FilterDecl -->
-Filters and `match` instances compose in ordered chains:
+Statements compose cleanly in ordered chains (including multi-prefix UPDATE
+splitting when prefixes in one BGP UPDATE match rules with distinct attribute
+edits):
 
 ```text
 policy {
-    match X-AND-Y {
-        prefix-list X;
-        as-path Y;
+    statement ALLOW-X-AND-Y {
+        rule match-xy {
+            when {
+                prefix-list X;
+                as-path Y;
+            }
+            set {
+                local-preference 200;
+            }
+            action accept;
+        }
     }
 }
 filter {
     import {
-        filters [ X-AND-Y modify:Z ];
-        final accept;
+        filters [ ALLOW-X-AND-Y ];
+        final deny;
     }
 }
 ```
@@ -248,7 +277,7 @@ filter {
 <!-- source: internal/component/bgp/plugins/filter_prefix/ -- bgp-filter-prefix cmd-4 -->
 <!-- source: internal/component/bgp/plugins/filter_aspath/ -- bgp-filter-aspath cmd-5 -->
 <!-- source: internal/component/bgp/plugins/filter_community_match/ -- bgp-filter-community-match cmd-6 -->
-<!-- source: internal/component/bgp/plugins/filter_modify/ -- bgp-filter-modify cmd-7 -->
+<!-- source: internal/component/bgp/policychain/statement_ops.go -- compileStatementRuleOps -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/ -- bgp-filter-path-asn cmd-8 -->
 
 An EBGP session with no import policy at the bgp, group or peer level

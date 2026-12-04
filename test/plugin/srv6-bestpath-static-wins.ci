@@ -89,7 +89,7 @@ bgp {
       capability { graceful-restart disable; }
     }
     behavior { group-updates disable; }
-    filter { import { final accept; } export { final reject; } }
+    filter { import { final accept; } export { final deny; } }
   }
 }
 EOF_CONF

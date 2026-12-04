@@ -202,12 +202,12 @@
     "rid": "RFC7911-2-2",
     "polarity": "positive",
     "unit": "test/plugin/adj-rib-in-replay-addpath-source.ci",
-    "unit-sha": "77fa055a2e31d57e",
+    "unit-sha": "46dcd1be4512ce1b",
     "claim-sha": "4f808956ebdc8b3d",
-    "route": "mutant",
-    "producer": "internal/component/bgp/reactor/session_write.go::writeUpdateBody",
-    "producer-sha": "4a1916dff9f3c2fb",
-    "break": "line 997: \"accepted, err := s.bufWriter.Write(buf[:totalLen])\" -\u003e \"writeFrame := buf[:totalLen]\\n\\tif s.settings.Address.String() == \\\"127.0.0.2\\\" {\\n\\t\\tif sections, parseErr := wire.ParseUpdateSections(body); parseErr == nil {\\n\\t\\t\\tif wireNLRI := sections.NLRI(body); len(wireNLRI) == 8 {\\n\\t\\t\\t\\twriteFrame = append([]byte(nil), writeFrame...)\\n\\t\\t\\t\\tframeAt := len(writeFrame) - len(wireNLRI)\\n\\t\\t\\t\\twriteFrame[frameAt], writeFrame[frameAt+1], writeFrame[frameAt+2], writeFrame[frameAt+3] = 0, 0, 0, writeFrame[frameAt+3]\u00261\\n\\t\\t\\t}\\n\\t\\t}\\n\\t}\\n\\ttotalLen = len(writeFrame)\\n\\taccepted, err := s.bufWriter.Write(writeFrame)\"",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/session_write.go::Session.writeUpdateBody",
+    "producer-sha": "c70898d0e6aa5fce",
+    "break": "body of Session.writeUpdateBody replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")",
     "citation": "expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000144001010040020602010000FDEC4003040101010100000002180A0000"
   }
 ]

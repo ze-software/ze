@@ -1,6 +1,6 @@
 # Test: BGP statement composition across global, group, and peer import chains
 #       using `deny`, `next`, `accept`, omitted `default continue`, pure-data
-#       `prefix-list`, and peer `final reject`.
+#       `prefix-list`, and peer `final deny`.
 #
 # VALIDATES: spec-policy-composable-statement-rules AC-3, AC-6 --
 #            Global SAFETY-IN drops bogons (10.0.0.0/24) immediately before peer
@@ -8,7 +8,7 @@
 #            `action next` (falling through default continue); peer chain
 #            [ ALLOW-DEFAULT ALLOW-REGIONAL ] accepts 0.0.0.0/0 (LP 200) or
 #            198.51.100.0/24 (LP 150) while preserving 65001:1; unmatched
-#            203.0.113.0/24 falls through to `final reject`.
+#            203.0.113.0/24 falls through to `final deny`.
 # PREVENTS:  Global deny guards being bypassed by peer accept, group tags being
 #            lost across statements, or OR-composed allow statements collapsing
 #            into an empty intersection.
@@ -101,13 +101,13 @@ policy {
 }
 bgp {
 	filter {
-		import { filters [ SAFETY-IN ]; final reject; }
-		export { final reject; }
+		import { filters [ SAFETY-IN ]; final deny; }
+		export { final deny; }
 	}
 	group upstreams {
 		filter {
-			import { filters [ TAG-UPSTREAM ]; final reject; }
-			export { final reject; }
+			import { filters [ TAG-UPSTREAM ]; final deny; }
+			export { final deny; }
 		}
 		peer isp1 {
 			connection {
@@ -124,8 +124,8 @@ bgp {
 			}
 			behavior { group-updates disable; }
 			filter {
-				import { filters [ ALLOW-DEFAULT ALLOW-REGIONAL ]; final reject; }
-				export { final reject; }
+				import { filters [ ALLOW-DEFAULT ALLOW-REGIONAL ]; final deny; }
+				export { final deny; }
 			}
 		}
 	}
@@ -142,7 +142,7 @@ expect=stdout:contains=OK:
 cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp rib | received | json" 0.0.0.0/0 198.51.100.0/24:exit=0
 expect=stdout:contains=OK:
 
-# 1. Global SAFETY-IN dropped 10.0.0.0/24; unmatched 203.0.113.0/24 hit final reject.
+# 1. Global SAFETY-IN dropped 10.0.0.0/24; unmatched 203.0.113.0/24 hit final deny.
 cmd=foreground:seq=6:exec=ze cli -c "show bgp rib | received | json":exit=0
 expect=stdout:pattern="prefix":\s*"0\.0\.0\.0/0"
 expect=stdout:pattern="prefix":\s*"198\.51\.100\.0/24"

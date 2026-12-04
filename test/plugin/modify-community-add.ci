@@ -4,11 +4,11 @@
 #
 # Flow:
 # 1. ze-peer sends UPDATE with no communities
-# 2. Filter chain calls bgp-filter-modify:TAG-CUSTOMER
+# 2. Filter chain calls bgp-filter-TAG-CUSTOMER
 # 3. Plugin returns delta "community-add 65000:200"
 # 4. Engine maps community-add to AttrModAdd, handler appends community
 
-option=env:var=ze.log.bgp.filter.modify:value=info
+option=env:var=ze.log.bgp.filter:value=info
 
 stdin=peer:terminator=EOF_PEER
 # The peer has no expectation left once it sends, so without linger it closes
@@ -36,10 +36,14 @@ bus {
 	}
 }
 policy {
-	modify TAG-CUSTOMER {
-		set {
+	statement TAG-CUSTOMER {
+		rule apply {
+			set {
 			community-add [ 65000:200 ]
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 
@@ -67,14 +71,14 @@ bgp {
 
 		filter {
 			export { final accept; }
-			import { filters [ modify:TAG-CUSTOMER ]; final accept; }
+			import { filters [ TAG-CUSTOMER ]; final accept; }
 		}
 	}
 }
 EOF_CONF
 
 cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
-cmd=foreground:seq=2:exec=ze --plugin ze.bgp-filter-modify --plugin ze.bgp-adj-rib-in -:stdin=ze-bgp:timeout=15s
+cmd=foreground:seq=2:exec=ze --plugin ze.bgp-adj-rib-in -:stdin=ze-bgp:timeout=15s
 expect=exit:code=0
 expect=stderr:pattern=modify apply
 expect=stderr:pattern=filter=TAG-CUSTOMER

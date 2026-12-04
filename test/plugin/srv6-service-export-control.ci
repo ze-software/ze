@@ -32,12 +32,16 @@ bus {
     }
 }
 policy {
-    community-match SERVICE-20 {
-        entry target:65000:10 { type extended; action reject; }
-        entry target:65000:20 { type extended; action accept; }
+    community-match SERVICE-20-DENY {
+    	entry target:65000:10 { type extended; }
     }
-    match community-SERVICE-20 {
-        community SERVICE-20
+    community-match SERVICE-20-ALLOW {
+    	entry target:65000:20 { type extended; }
+    }
+    statement community-SERVICE-20 {
+    	rule r-deny { when { community-match SERVICE-20-DENY; } action deny; }
+    	rule r-allow { when { community-match SERVICE-20-ALLOW; } action continue; }
+    	default deny;
     }
 }
 

@@ -11,6 +11,9 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
+// prefix82Withdrawn is the route the dry-run UPDATEs withdraw explicitly.
+const prefix82Withdrawn = "10.82.200.0/24"
+
 type rfc8212PolicyProjection struct {
 	Filters []any  `json:"filters"`
 	Final   string `json:"final"`
@@ -40,9 +43,9 @@ func rfc8212PolicyStatus(ctx context.Context, args []string) error {
 			return errors.New("dynamic accept did not publish the unresolved peer")
 		}
 		for _, row := range []struct{ peer, final, source, action string }{
-			{addrLoopback, actionReject, "rfc8212", actionReject},
+			{addrLoopback, actionDeny, "rfc8212", actionReject},
 			{addrLoopbackSecond, actionAccept, "", actionAccept},
-			{addrLoopbackThird, actionReject, "", actionReject},
+			{addrLoopbackThird, actionDeny, "", actionReject},
 			{addrLoopbackFourth, "", "", actionAccept},
 			{"127.0.0.6", rfc8212VerdictUndetermined, "", rfc8212VerdictUndetermined},
 		} {
@@ -156,13 +159,21 @@ func rfc8212PolicyStatusDirection(ctx context.Context, plugin *sdk.Plugin, peer,
 		// which an iBGP peer without an explicit export policy rejects with
 		// final-source learned-export.
 		dryRunAction = actionReject
-		dryRunFinal = actionReject
+		dryRunFinal = actionDeny
 		dryRunSource = "learned-export-policy"
 	}
-	for _, update := range []struct{ name, wire, action string }{
-		{"announce", "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C0000201180A5201", dryRunAction},
-		{"withdraw", "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001B020004180A52C80000", actionAccept},
-		{"mixed", "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0033020004180A52C800144001010040020602010000FDE9400304C0000201180A5201", rfc8212ActionModify},
+	// On import a rejecting final is a denial that is not a teardown, so the
+	// dry-run shows what the live path delivers (dryRunImportDenial): an UPDATE
+	// that announces a route becomes the withdrawal of every route it names,
+	// its explicit withdrawals first, reported as withdraw. deniedImportText is
+	// that withdrawal; a pure withdrawal stays accept and has none.
+	importDenied := direction == rfc8212DirectionImport && dryRunAction == actionReject
+	for _, update := range []struct{ name, wire, action, deniedImportText string }{
+		{"announce", "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C0000201180A5201", dryRunAction,
+			"nlri del " + prefix82First},
+		{"withdraw", "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001B020004180A52C80000", actionAccept, ""},
+		{"mixed", "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0033020004180A52C800144001010040020602010000FDE9400304C0000201180A5201", rfc8212ActionModify,
+			"nlri del " + prefix82Withdrawn + " " + prefix82First},
 	} {
 		want := update.action
 		if dryRunAction == rfc8212VerdictUndetermined {
@@ -170,6 +181,13 @@ func rfc8212PolicyStatusDirection(ctx context.Context, plugin *sdk.Plugin, peer,
 		}
 		if update.name == "mixed" && dryRunAction == actionAccept {
 			want = actionAccept
+		}
+		wantText := ""
+		if importDenied {
+			if update.deniedImportText != "" {
+				want = actionWithdraw
+				wantText = update.deniedImportText
+			}
 		}
 		var result struct {
 			Action string                   `json:"action"`
@@ -202,17 +220,40 @@ func rfc8212PolicyStatusDirection(ctx context.Context, plugin *sdk.Plugin, peer,
 		if want == actionReject && result.Text != "" {
 			return fmt.Errorf("denied announcement survived: %s", result.Text)
 		}
+		if want == actionWithdraw {
+			if result.Text != wantText {
+				return fmt.Errorf("%s %s %s text-after=%q, want %q", peer, direction, update.name, result.Text, wantText)
+			}
+		}
 		if want == rfc8212ActionModify {
+			if err := rfc8212WithdrawalOnly(result.Text); err != nil {
+				return fmt.Errorf("%s %s mixed: %w", peer, direction, err)
+			}
+			// Only the export path shows modify, and it keeps the explicit
+			// withdrawals alone: the denied route is not withdrawn there.
 			if strings.Contains(result.Text, prefix82First) {
 				return fmt.Errorf("denied mixed announcement survived: %s", result.Text)
 			}
-			if !strings.Contains(result.Text, "10.82.200.0/24") {
+			if !strings.Contains(result.Text, prefix82Withdrawn) {
 				return fmt.Errorf("mixed withdrawal disappeared: %s", result.Text)
 			}
 		}
-		if update.name == "withdraw" && want == actionAccept && !strings.Contains(result.Text, "10.82.200.0/24") {
+		if update.name == "withdraw" && want == actionAccept && !strings.Contains(result.Text, prefix82Withdrawn) {
 			return fmt.Errorf("explicit withdrawal disappeared: %s", result.Text)
 		}
+	}
+	return nil
+}
+
+// rfc8212WithdrawalOnly refuses a resulting route that announces anything: an
+// "nlri add" block, or a path attribute, which the display renders ahead of
+// the NLRI blocks, so a withdrawal-only text opens with "nlri ".
+func rfc8212WithdrawalOnly(text string) error {
+	if strings.Contains(text, "nlri add") {
+		return fmt.Errorf("resulting route announces a prefix: %s", text)
+	}
+	if !strings.HasPrefix(text, "nlri ") {
+		return fmt.Errorf("resulting route carries a path attribute: %s", text)
 	}
 	return nil
 }

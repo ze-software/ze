@@ -2,23 +2,23 @@
   {
     "rid": "RFC7999-4-1",
     "polarity": "positive",
-    "unit": "internal/component/bgp/plugins/filter_modify/rfc7999_match_test.go::TestBlackholeCommunityLeavesNextHopAloneWithoutAgreement",
-    "unit-sha": "ee98712fef44240c",
-    "claim-sha": "064a549405471995",
+    "unit": "internal/component/bgp/policychain/rfc7999_statement_match_test.go::TestBlackholeCommunityLeavesNextHopAloneWithoutAgreement",
+    "unit-sha": "380a08dce1a810f1",
+    "claim-sha": "d78623dbcccc79e1",
     "route": "revert",
-    "producer": "internal/component/bgp/plugins/filter_modify/match.go::matchCond.matches",
-    "producer-sha": "f2bad631a2ade5e9",
-    "break": "body of matchCond.matches replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer": "internal/component/bgp/policychain/statement_ops.go::inlineCommunityGroup.matches",
+    "producer-sha": "95827da6a0984b1c",
+    "break": "body of inlineCommunityGroup.matches replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC7999-4-1",
     "polarity": "negative",
-    "unit": "internal/component/bgp/plugins/filter_modify/rfc7999_match_test.go::TestBlackholeCommunityRewritesNextHopWhenAgreed",
-    "unit-sha": "7f6dfe930af27f67",
-    "claim-sha": "1aed6b081191f257",
+    "unit": "internal/component/bgp/policychain/rfc7999_statement_match_test.go::TestBlackholeCommunityRewritesNextHopWhenAgreed",
+    "unit-sha": "3f3b506594290a47",
+    "claim-sha": "502b97060f8e215b",
     "route": "revert",
-    "producer": "internal/component/bgp/plugins/filter_modify/match.go::matchCond.matches",
-    "producer-sha": "f2bad631a2ade5e9",
-    "break": "body of matchCond.matches replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "producer": "internal/component/bgp/policychain/statement_ops.go::inlineCommunityGroup.matches",
+    "producer-sha": "95827da6a0984b1c",
+    "break": "body of inlineCommunityGroup.matches replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

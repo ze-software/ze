@@ -44,8 +44,8 @@ func basesReloadConfig(base string) string {
 }
 
 // incrementLocalPref is the plugin filter ext:inc-lp: it answers
-// "local-preference increment 50" for every route, as bgp-filter-modify does
-// for policy { modify INC-LP { increment { local-preference 50; } } }.
+// "local-preference increment 50" for every route, matching
+// policy { statement INC-LP { rule inc { increment { local-preference 50; } } } }.
 type incrementLocalPref struct{}
 
 func (incrementLocalPref) FilterDeclaration(string, string) (policychain.ExternalDeclaration, bool) {

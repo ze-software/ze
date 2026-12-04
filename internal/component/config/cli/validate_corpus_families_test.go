@@ -60,7 +60,7 @@ func TestSweepScopesExternalFixtureFamilies(t *testing.T) {
 	peer edge {
 		connection { local { ip 127.0.0.1; accept false; } remote { ip 127.0.0.2; port 1790; } }
 		session { asn { remote 65001; } family { %s { prefix { maximum 100; } } } }
-		filter { import { final reject; } export { final reject; } }
+		filter { import { final deny; } export { final deny; } }
 	}
 }`
 	tests := []struct {

@@ -46,7 +46,7 @@ func TestExternalRawRewriteTerminal(t *testing.T) {
 			t.Fatalf("outcome = %+v, later judged %d times; want accept with the rewrite and no later member", outcome, later)
 		}
 	})
-	t.Run("final reject", func(t *testing.T) {
+	t.Run("final deny", func(t *testing.T) {
 		reg, err := policy.NewRegistry()
 		if err != nil {
 			t.Fatalf("registry: %v", err)
@@ -191,7 +191,7 @@ func TestJudgeFinalRunsOnlyDeclaredMembers(t *testing.T) {
 
 	outcome := run(ExternalRoute{JudgeFinal: true})
 	if outcome.Action != OutcomeAccept || asked[judge] != 1 || asked[both] != 1 || asked[rail] != 0 || asked[plain] != 0 {
-		t.Fatalf("outcome=%+v asked=%v, want the two judges and an accept under final reject", outcome, asked)
+		t.Fatalf("outcome=%+v asked=%v, want the two judges and an accept under final deny", outcome, asked)
 	}
 	outcome = run(ExternalRoute{JudgeFinal: true, Readvertise: true})
 	if outcome.Action != OutcomeAccept || asked[both] != 1 || len(asked) != 1 {
@@ -225,7 +225,7 @@ func TestJudgeFinalRunsOnlyDeclaredMembers(t *testing.T) {
 // also proves the trace reaches the live run's outcome and leaves the same
 // rewrite (or none) for the caller.
 //
-// Method: the chain [ext:raw, ext:later] under final accept and final reject,
+// Method: the chain [ext:raw, ext:later] under final accept and final deny,
 // traced, then run live on the same route; ext:later must not be judged.
 func TestExternalRawRewriteTraced(t *testing.T) {
 	later := 0
@@ -283,7 +283,7 @@ func TestExternalRawRewriteTraced(t *testing.T) {
 				t.Fatalf("final accept left raw %x, want the rewrite", traced)
 			}
 			if final == policy.FinalReject && traced != nil {
-				t.Fatalf("final reject left raw %x, want none", traced)
+				t.Fatalf("final deny left raw %x, want none", traced)
 			}
 		})
 	}

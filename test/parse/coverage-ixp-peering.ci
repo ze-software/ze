@@ -3,65 +3,80 @@
 # PREVENTS: Realistic peer-group inheritance and policy chains regressing independently.
 stdin=config:terminator=EOF_CONF
 	policy {
-		prefix-list V4-BOGON {
-			entry 0.0.0.0/0 {
-				le 7
-				action reject
+
+		statement prefix-list-V4-BOGON {
+			rule e1 {
+				when { prefix 0.0.0.0/0 { le 7; } }
+				action deny;
 			}
-			entry 10.0.0.0/8 {
-				le 32
-				action reject
+			rule e2 {
+				when { prefix 10.0.0.0/8 { le 32; } }
+				action deny;
 			}
-			entry 192.0.2.0/24 {
-				ge 24
-				le 24
-				action accept
+			rule e3 {
+				when { prefix 192.0.2.0/24 { ge 24; le 24; } }
+				action continue;
 			}
-		}
-		match prefix-list-V4-BOGON {
-			prefix-list V4-BOGON
+			default deny;
 		}
 		prefix-list V6-BOGON {
-			entry 2001:db8::/32 {
-				ge 32
-				le 48
-				action accept
+			entry e1 {
+				prefix 2001:db8::/32;
+				ge 32;
+				le 48;
 			}
 		}
-		match prefix-list-V6-BOGON {
-			prefix-list V6-BOGON
-		}
-		as-path-list BOGON-ASN {
-			entry ".* 0 .*" {
-				action reject
+		statement prefix-list-V6-BOGON {
+			rule match {
+				when {
+					prefix-list V6-BOGON;
+				}
+				action continue;
 			}
-			entry "^$" {
-				action accept
-			}
+			default deny;
 		}
-		match as-path-list-BOGON-ASN {
-			as-path BOGON-ASN
+		as-path-list BOGON-ASN-DENY {
+			entry ".* 0 .*" {}
+		}
+		as-path-list BOGON-ASN-ALLOW {
+			entry "^$" {}
+		}
+		statement as-path-list-BOGON-ASN {
+			rule r-deny { when { as-path BOGON-ASN-DENY; } action deny; }
+			rule r-allow { when { as-path BOGON-ASN-ALLOW; } action continue; }
+			default deny;
 		}
 		community-match NO-EXPORT {
-			entry no-export {
-				type standard
-				action reject
+			entry no-export { type standard; }
+		}
+		statement community-NO-EXPORT {
+			rule match {
+				when {
+					community-match NO-EXPORT;
+				}
+				action deny;
 			}
+			default continue;
 		}
-		match community-NO-EXPORT {
-			community NO-EXPORT
-		}
-		modify IXP-IN {
-			set {
+		statement IXP-IN {
+			rule apply {
+				set {
 				local-preference 200
 				community-add [ 65000:100 ]
+				}
+				action continue;
 			}
+			default continue;
 		}
-		modify IXP-OUT {
-			set {
+		statement IXP-OUT {
+			rule apply {
+				set {
 				med 20
 				community-add [ 65000:200 ]
+				}
+				action continue;
 			}
+			default continue;
 		}
 	}
 
@@ -79,8 +94,8 @@ bgp {
 			}
 		}
 		filter {
-			import { filters [ prefix-list-V4-BOGON as-path-list-BOGON-ASN community-NO-EXPORT modify:IXP-IN ]; final accept; }
-			export { filters [ prefix-list-V4-BOGON modify:IXP-OUT ]; final accept; }
+			import { filters [ prefix-list-V4-BOGON as-path-list-BOGON-ASN community-NO-EXPORT IXP-IN ]; final accept; }
+			export { filters [ prefix-list-V4-BOGON IXP-OUT ]; final accept; }
 		}
 		peer rs-v4-a {
 			connection { remote { ip 192.0.2.11; } local { ip 192.0.2.1; } }
@@ -98,8 +113,8 @@ bgp {
 			}
 		}
 		filter {
-			import { filters [ prefix-list-V6-BOGON as-path-list-BOGON-ASN modify:IXP-IN ]; final accept; }
-			export { filters [ prefix-list-V6-BOGON modify:IXP-OUT ]; final accept; }
+			import { filters [ prefix-list-V6-BOGON as-path-list-BOGON-ASN IXP-IN ]; final accept; }
+			export { filters [ prefix-list-V6-BOGON IXP-OUT ]; final accept; }
 		}
 		peer rs-v6-a {
 			connection { remote { ip 2001:db8::11; } local { ip 2001:db8::1; } }
@@ -114,8 +129,8 @@ bgp {
 			}
 		}
 		filter {
-			import { filters [ as-path-list-BOGON-ASN modify:IXP-IN ]; final accept; }
-			export { filters [ modify:IXP-OUT ]; final accept; }
+			import { filters [ as-path-list-BOGON-ASN IXP-IN ]; final accept; }
+			export { filters [ IXP-OUT ]; final accept; }
 		}
 		peer transit-a {
 			connection { remote { ip 198.51.100.2; } local { ip 198.51.100.1; } }

@@ -5,20 +5,20 @@
 stdin=config:terminator=EOF_CONF
 	policy {
 		as-path-list ALLOW-PEER {
-			entry "^[0-9]+$" {
-				action accept
-			}
+			entry "^[0-9]+$" {}
 		}
-		match as-path-list-ALLOW-PEER {
-			as-path ALLOW-PEER
+		statement as-path-list-ALLOW-PEER {
+			rule match {
+				when {
+					as-path ALLOW-PEER;
+				}
+				action continue;
+			}
+			default deny;
 		}
 		as-path-list TRANSIT {
-			entry "^[0-9]+( [0-9]+)+" {
-				action accept
-			}
-			entry "^$" {
-				action reject
-			}
+			entry "^[0-9]+( [0-9]+)+" {}
+			entry "^$" {}
 		}
 	}
 

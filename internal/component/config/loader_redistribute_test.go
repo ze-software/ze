@@ -3,10 +3,10 @@ package config
 import (
 	"testing"
 
-	"github.com/ze-software/ze/internal/component/config/redistribute"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/config/redistribute"
 )
 
 // registerRedistSources registers test sources for redistribution tests.
@@ -31,7 +31,7 @@ func TestExtractRedistributeRules_Basic(t *testing.T) {
 	dest := NewTree()
 	ebgpEntry := NewTree()
 	ebgpEntry.SetSlice("filters", []string{"V4", "VPN"})
-	ebgpEntry.Set("final", "reject")
+	ebgpEntry.Set("final", "deny")
 	dest.AddListEntry("import", "ebgp", ebgpEntry)
 	ibgpEntry := NewTree()
 	dest.AddListEntry("import", "ibgp", ibgpEntry)
@@ -43,7 +43,7 @@ func TestExtractRedistributeRules_Basic(t *testing.T) {
 
 	assert.Equal(t, "ebgp", rules[0].Source)
 	assert.Equal(t, []string{"V4", "VPN"}, rules[0].Filters)
-	assert.Equal(t, "reject", rules[0].Final)
+	assert.Equal(t, "deny", rules[0].Final)
 	assert.Nil(t, rules[0].Chain, "the loader names the chain; the orchestrator compiles it")
 
 	assert.Equal(t, "ibgp", rules[1].Source)

@@ -41,10 +41,10 @@ option=timeout:value=30s
 option=asn:value=65002
 option=linger:value=true
 option=established-file:path=destination.up
-# Route 1: conditional modify:bh matched 65000:666 -> NEXT_HOP 192.0.2.66 (C0000242)
+# Route 1: conditional bh matched 65000:666 -> NEXT_HOP 192.0.2.66 (C0000242)
 # wins over auto-appended trailing next-hop:auto; AS_PATH [65000,65001].
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003A020000001F4001010040020A02020000FDE80000FDE9400304C0000242C00804FDE8029A180A5801
-# Route 2: unmatched by modify:bh -> reaches trailing next-hop:auto on eBGP ->
+# Route 2: unmatched by bh -> reaches trailing next-hop:auto on eBGP ->
 # NEXT_HOP rewritten to Ze's local endpoint 127.0.0.4 (7F000004); AS_PATH [65000,65001].
 expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000184001010040020A02020000FDE80000FDE94003047F000004180A5802
 EOF_DESTINATION
@@ -62,18 +62,19 @@ bus {
 			}
 		}
 	}
-	endpoint bgp-filter-modify {
-		internal bgp-filter-modify;
-	}
 }
 policy {
-	modify bh {
-		match {
+	statement bh {
+		rule apply {
+			when {
 			community [ 65000:666 ];
-		}
-		set {
+			}
+			set {
 			next-hop 192.0.2.66;
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 fib {
@@ -114,7 +115,7 @@ bgp {
 			capability { graceful-restart disable; }
 		}
 		filter {
-			export { filters [ modify:bh ]; final accept; }
+			export { filters [ bh ]; final accept; }
 		}
 		behavior { group-updates disable; }
 	}

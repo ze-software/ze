@@ -46,8 +46,12 @@ func TestBGPAttachmentsCarryD8Fields(t *testing.T) {
 func TestCheckChainMetricRefusedAtBGP(t *testing.T) {
 	tree, err := config.ParseTreeWithYANG(`
 policy {
-	match LOW-METRIC {
-		metric { maximum 10; }
+	statement LOW-METRIC {
+		rule allow {
+			when { metric { maximum 10; } }
+			action accept;
+		}
+		default deny;
 	}
 }
 `, nil)

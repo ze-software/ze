@@ -26,17 +26,30 @@ func rejectTotal(t *testing.T, lines []string) int {
 	return total
 }
 
-// actionChain compiles a chain of one match instance whose reject-asn
-// condition names the guard list, under the given action ("" leaves it out).
+// actionChain compiles a chain of one statement whose reject-asn condition
+// names the guard list: under "" (allow-matching), rule action is accept with
+// default deny; under "reject" (deny-matching), rule action is deny with
+// default accept.
 func actionChain(t *testing.T, action string) *policychain.Chain {
 	t.Helper()
-	cfg := map[string]any{filterTypeName: "guard"}
-	if action != "" {
-		cfg["action"] = action
+	ruleAction := "accept"
+	stmtDefault := "deny"
+	if action == "reject" {
+		ruleAction = "deny"
+		stmtDefault = "accept"
+	}
+	stmtCfg := map[string]any{
+		"default": stmtDefault,
+		"rule": map[string]any{
+			"r1": map[string]any{
+				"when":   map[string]any{filterTypeName: "guard"},
+				"action": ruleAction,
+			},
+		},
 	}
 	reg, err := policy.NewRegistry(
 		policy.Instance{Name: "guard", Type: filterTypeName, Config: conditionListConfig()},
-		policy.Instance{Name: "m", Type: policy.MatchFilterType, Config: cfg},
+		policy.Instance{Name: "m", Type: policy.StatementFilterType, Config: stmtCfg},
 	)
 	if err != nil {
 		t.Fatalf("registry: %v", err)
@@ -116,10 +129,18 @@ func init() {
 // prefixes over a refused AS_PATH, and the counter reads 1.
 func TestBGPMatchRejectASNCountsOncePerUpdate(t *testing.T) {
 	reg := installMetrics(t)
+	stmtCfg := map[string]any{
+		"default": "deny",
+		"rule": map[string]any{
+			"r1": map[string]any{
+				"when":   map[string]any{filterTypeName: "guard", testPrefixCondition.Key(): "any"},
+				"action": "accept",
+			},
+		},
+	}
 	registry, err := policy.NewRegistry(
 		policy.Instance{Name: "guard", Type: filterTypeName, Config: conditionListConfig()},
-		policy.Instance{Name: "m", Type: policy.MatchFilterType,
-			Config: map[string]any{filterTypeName: "guard", testPrefixCondition.Key(): "any"}},
+		policy.Instance{Name: "m", Type: policy.StatementFilterType, Config: stmtCfg},
 	)
 	if err != nil {
 		t.Fatalf("registry: %v", err)

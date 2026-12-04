@@ -26,8 +26,17 @@ func flowFramingChain(t *testing.T) *policychain.Chain {
 		map[string]any{"name": "v4", "prefix": "10.0.0.0/8", "ge": "16", "le": "24"},
 		map[string]any{"name": "v6", "prefix": "::/0", "ge": "0", "le": "128"},
 	}}
+	stmtCfg := map[string]any{
+		"default": "deny",
+		"rule": map[string]any{
+			"r1": map[string]any{
+				"when":   map[string]any{filterTypeName: "framing"},
+				"action": "accept",
+			},
+		},
+	}
 	reg, err := policy.NewRegistry(
-		policy.Instance{Name: "m", Type: policy.MatchFilterType, Config: map[string]any{filterTypeName: "framing"}},
+		policy.Instance{Name: "m", Type: policy.StatementFilterType, Config: stmtCfg},
 	)
 	require.NoError(t, err)
 	reg.AddData(filterTypeName, "framing", listCfg)

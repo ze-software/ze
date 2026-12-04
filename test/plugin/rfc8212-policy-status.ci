@@ -3,9 +3,9 @@
 #
 # VALIDATES: spec-bgp-rfc8212-ebgp-default-reject AC-8 -- through the real
 #            command dispatcher, on five sessions:
-#   127.0.0.1 EBGP, no policy: final reject, final-source rfc8212, both directions
+#   127.0.0.1 EBGP, no policy: final deny, final-source rfc8212, both directions
 #   127.0.0.2 EBGP, explicit final accept: final accept, no final-source
-#   127.0.0.3 EBGP, explicit final reject: final reject, no final-source, so a
+#   127.0.0.3 EBGP, explicit final deny: final deny, no final-source, so a
 #             configured reject reads differently from the RFC 8212 default
 #   127.0.0.4 IBGP, no policy: no final; import keeps its automatic filters
 #   127.0.0.6 dynamic peer whose OPEN never arrives (remote AS unresolved):
@@ -15,8 +15,10 @@
 # Every import direction carries the automatic loop-detection filter, so
 # 127.0.0.1 and 127.0.0.4 import are the automatic-only case: the filter is
 # reported and never supplies a final.
-# The dry-run withdrawal stays accepted under a default reject, and a mixed
-# UPDATE keeps its withdrawal while the announcement is removed.
+# The dry-run withdrawal stays accepted under a default reject. On export a
+# mixed UPDATE keeps its withdrawal while the announcement is removed (modify);
+# on import a denied announcement, mixed or not, shows the live path's
+# withdrawal of every route it names (withdraw, dryRunImportDenial).
 # PREVENTS: a default reject shown as operator configuration, an absent EBGP
 #           direction omitted as if it accepted, and an unknown session type
 #           reported as reject or accept.
@@ -125,8 +127,8 @@ bgp {
 		}
 		behavior { group-updates disable; }
 		filter {
-			import { final reject; }
-			export { final reject; }
+			import { final deny; }
+			export { final deny; }
 		}
 	}
 	peer absent-ibgp {

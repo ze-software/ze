@@ -14,12 +14,12 @@ import (
 // final is refused with the fix. Method: parse sections shaped as the engine
 // delivers them (each root wrapped in its own name).
 func TestParseExportChain(t *testing.T) {
-	cfg, err := parseExportChain([]configSection{{Root: configRoot, Data: `{"isis":{"filter":{"export":{"final":"reject"}}}}`}})
+	cfg, err := parseExportChain([]configSection{{Root: configRoot, Data: `{"isis":{"filter":{"export":{"final":"deny"}}}}`}})
 	if err != nil {
-		t.Fatalf("export with final reject: %v", err)
+		t.Fatalf("export with final deny: %v", err)
 	}
 	if cfg.chain == nil {
-		t.Fatal("export with final reject compiled to no chain")
+		t.Fatal("export with final deny compiled to no chain")
 	}
 
 	cfg, err = parseExportChain([]configSection{{Root: configRoot, Data: `{"isis":{"level":"level-2"}}`}})
@@ -48,11 +48,11 @@ func TestParseExportChain(t *testing.T) {
 // where IS-IS injects it, not a field the route arrives with, so a filter
 // that matches on level at `isis filter export` is refused at load with the
 // field it reads, instead of silently rejecting every route. Method: compile
-// an export chain naming a `match` instance with a level condition.
+// an export chain naming a `statement` instance with a level condition.
 func TestExportChainRefusesMatchLevel(t *testing.T) {
 	_, err := parseExportChain([]configSection{
 		{Root: configRoot, Data: `{"isis":{"filter":{"export":{"filters":["L2"],"final":"accept"}}}}`},
-		{Root: policy.RootName, Data: `{"policy":{"match":{"L2":{"level":["2"]}}}}`},
+		{Root: policy.RootName, Data: `{"policy":{"statement":{"L2":{"default":"deny","rule":{"r":{"when":{"level":["2"]},"action":"accept"}}}}}}`},
 	})
 	if err == nil {
 		t.Fatal("export chain matching level compiled, want a refusal")
@@ -64,13 +64,13 @@ func TestExportChainRefusesMatchLevel(t *testing.T) {
 
 // TestExportChainMatchesTag: a redistributed route arrives with its own tag
 // (a static route's tag leaf), so `isis filter export` carries the tag field
-// and a match on it judges the route. Method: compile an export chain whose
-// match passes only tag 7, with final accept, then evaluate a route tagged 7, one
-// tagged 8 and an untagged one.
+// and a statement matching it judges the route. Method: compile an export chain
+// whose statement passes only tag 7, with final accept, then evaluate a route
+// tagged 7, one tagged 8 and an untagged one.
 func TestExportChainMatchesTag(t *testing.T) {
 	cfg, err := parseExportChain([]configSection{
 		{Root: configRoot, Data: `{"isis":{"filter":{"export":{"filters":["T7"],"final":"accept"}}}}`},
-		{Root: policy.RootName, Data: `{"policy":{"match":{"T7":{"tag":["7"]}}}}`},
+		{Root: policy.RootName, Data: `{"policy":{"statement":{"T7":{"default":"deny","rule":{"r":{"when":{"tag":["7"]},"action":"accept"}}}}}}`},
 	})
 	if err != nil {
 		t.Fatalf("export chain matching tag: %v", err)

@@ -255,10 +255,10 @@ option=asn:value=65001
 option=linger:value=true
 option=await-file:path=exabgp.up:timeout=120s
 # 1. LS72 Node 1 (RD 65001:7, Router-ID 192.0.2.9, received NH [8x00][192.0.2.9]):
-#    unmatched by modify:ls-nh6 -> trailing next-hop:auto rewrites to 12B [8x00][127.0.0.4].
+#    unmatched by ls-nh6 -> trailing next-hop:auto rewrites to 12B [8x00][127.0.0.4].
 action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF006902000000524001010040020602010000FDE9800E424004480C0000000000000000C0000209000001002D0000FDE90000000703000000000000010001000018020000040000FDE9020100041234567802030004C0000209
 # 2. LS72 Node 2 (RD 65001:8, Router-ID 192.0.2.10, community 65000:6):
-#    matches modify:ls-nh6 -> export chain rewrites to 24B [8x00][2001:db8::fe].
+#    matches ls-nh6 -> export chain rewrites to 24B [8x00][2001:db8::fe].
 action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF007002000000594001010040020602010000FDE9C00804FDE80006800E424004480C0000000000000000C0000209000001002D0000FDE90000000803000000000000010001000018020000040000FDE9020100041234567802030004C000020A
 # 3. Control route 1: IPv4 unicast 10.88.0.0/24 -> next-hop:auto rewrites to 127.0.0.4.
 action=send:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDE9400304C0000209180A5800
@@ -285,18 +285,19 @@ bus {
 			}
 		}
 	}
-	endpoint bgp-filter-modify {
-		internal bgp-filter-modify;
-	}
 }
 policy {
-	modify ls-nh6 {
-		match {
+	statement ls-nh6 {
+		rule apply {
+			when {
 			community [ 65000:6 ];
-		}
-		set {
+			}
+			set {
 			next-hop 2001:db8::fe;
+			}
+			action continue;
 		}
+		default continue;
 	}
 }
 fib {
@@ -343,7 +344,7 @@ bgp {
 			capability { graceful-restart disable; }
 		}
 		filter {
-			export { filters [ modify:ls-nh6 ]; final accept; }
+			export { filters [ ls-nh6 ]; final accept; }
 		}
 		behavior { group-updates disable; }
 	}

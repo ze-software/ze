@@ -53,15 +53,15 @@ type attachment struct {
 // countAttachments counts, for each list name a peer chain references, the peers
 // that reference it on import and on export.
 //
-// A chain does not name a reject-asn list: it names a match instance whose
-// reject-asn condition names the list, and matchLists maps each such instance
-// to its list, so the peer counts for the list. A chain member that names no
-// match instance counts under its own name (chainLists). The engine concatenates the
-// bgp-level, group-level and peer-level chains into the peer's effective one
-// (policy.ConcatChains, internal/component/policy/chain.go), so a peer counts
-// when the instance appears at any of the three levels, read after any prefix
-// (instanceName); a peer reaching one list through several instances or levels
-// counts once.
+// A chain reaches a reject-asn list through a policy statement whose rule when
+// block names the list, and statementLists maps each such statement to the list
+// names it references, so the peer counts for each list. A chain member that
+// names no statement counts under its own name (chainLists). The engine
+// concatenates the bgp-level, group-level and peer-level chains into the peer's
+// effective one (policy.ConcatChains, internal/component/policy/chain.go), so a
+// peer counts when the statement appears at any of the three levels, read after
+// any prefix (instanceName); a peer reaching one list through several statements
+// or levels counts once.
 //
 // A deactivated chain member is not an attachment: the filter never runs for
 // that session, so the list is inert for it, which is what the counts exist to
@@ -74,7 +74,7 @@ type attachment struct {
 // the list is attached to nothing.
 func countAttachments(policyCfg, bgpCfg map[string]any) map[string]attachment {
 	counts := make(map[string]attachment)
-	lists := matchLists(policyCfg)
+	lists := statementLists(policyCfg)
 
 	configjson.ForEachPeer(bgpCfg, func(_ string, peerMap, groupMap map[string]any, _ configjson.PeerOrigin) {
 		for name := range chainLists(lists, chainNames(directionImport, bgpCfg, groupMap, peerMap)) {
@@ -91,33 +91,58 @@ func countAttachments(policyCfg, bgpCfg map[string]any) map[string]attachment {
 	return counts
 }
 
-// matchLists maps each match instance whose reject-asn condition names a list
-// to that list's name.
-func matchLists(policyCfg map[string]any) map[string]string {
-	lists := make(map[string]string)
-	matches, ok := policyCfg[policy.MatchFilterType].(map[string]any)
+// statementLists maps each policy statement name to every reject-asn list name
+// referenced from any rule's when block in that statement.
+func statementLists(policyCfg map[string]any) map[string][]string {
+	lists := make(map[string][]string)
+	statements, ok := policyCfg[policy.StatementFilterType].(map[string]any)
 	if !ok {
 		return lists
 	}
-	for name, body := range matches {
-		instance, ok := body.(map[string]any)
+	for name, body := range statements {
+		stmt, ok := body.(map[string]any)
 		if !ok {
 			continue
 		}
-		if list, ok := instance[filterTypeName].(string); ok {
-			lists[name] = list
+		collectRuleRejectASN := func(ruleMap map[string]any) {
+			when, ok := ruleMap["when"].(map[string]any)
+			if !ok {
+				return
+			}
+			if list, ok := when[filterTypeName].(string); ok && list != "" {
+				if !slices.Contains(lists[name], list) {
+					lists[name] = append(lists[name], list)
+				}
+			}
+		}
+		switch rules := stmt["rule"].(type) {
+		case map[string]any:
+			for _, raw := range rules {
+				if ruleMap, ok := raw.(map[string]any); ok {
+					collectRuleRejectASN(ruleMap)
+				}
+			}
+		case []any:
+			for _, raw := range rules {
+				if ruleMap, ok := raw.(map[string]any); ok {
+					collectRuleRejectASN(ruleMap)
+				}
+			}
 		}
 	}
 	return lists
 }
 
-// chainLists maps a chain's instance names through lists, so a match instance
-// stands for the list its condition names. It is a set, as chainNames is.
-func chainLists(lists map[string]string, names map[string]bool) map[string]bool {
+// chainLists maps a chain's instance names through lists, so a policy statement
+// stands for every reject-asn list its rules name. It is a set, as chainNames is.
+func chainLists(lists map[string][]string, names map[string]bool) map[string]bool {
 	out := make(map[string]bool, len(names))
 	for name := range names {
-		if list, ok := lists[name]; ok {
-			name = list
+		if targets, ok := lists[name]; ok {
+			for _, target := range targets {
+				out[target] = true
+			}
+			continue
 		}
 		out[name] = true
 	}

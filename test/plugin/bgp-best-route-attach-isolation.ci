@@ -44,17 +44,45 @@ bus {
 }
 policy {
  prefix-list ATTACH-TO-SOURCE {
-  entry 10.251.1.0/24 { action accept; }
-  entry 10.251.2.0/24 { action accept; }
-  entry 203.0.113.0/24 { action accept; }
+ 	entry e1 {
+ 		prefix 10.251.1.0/24;
+ 	}
+ 	entry e2 {
+ 		prefix 10.251.2.0/24;
+ 	}
+ 	entry e3 {
+ 		prefix 203.0.113.0/24;
+ 	}
  }
  prefix-list ATTACH-TO-DESTINATION {
-  entry 10.252.1.0/24 { action accept; }
-  entry 10.252.2.0/24 { action accept; }
-  entry 203.0.113.0/24 { action accept; }
+ 	entry e1 {
+ 		prefix 10.252.1.0/24;
+ 	}
+ 	entry e2 {
+ 		prefix 10.252.2.0/24;
+ 	}
+ 	entry e3 {
+ 		prefix 203.0.113.0/24;
+ 	}
  }
- match attach-to-source { prefix-list ATTACH-TO-SOURCE; }
- match attach-to-destination { prefix-list ATTACH-TO-DESTINATION; }
+ statement attach-to-source {
+ 	rule match {
+ 		when {
+ 			prefix-list ATTACH-TO-SOURCE;
+ 		}
+ 		action continue;
+ 	}
+ 	default deny;
+ }
+ statement attach-to-destination {
+ 	rule match {
+ 		when {
+ 			prefix-list ATTACH-TO-DESTINATION;
+ 		}
+ 		action continue;
+ 	}
+ 	default deny;
+ }
 }
 bgp {
  router-id 1.1.1.1;

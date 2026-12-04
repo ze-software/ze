@@ -15,7 +15,7 @@
 #             both MUST be selected and reach the sink, then withdraws both,
 #             which MUST withdraw them downstream. Without it a dead sink or a
 #             dead forwarding path would pass the absence checks.
-#   127.0.0.4 EBGP 65004, explicit import `final reject`: a configured reject,
+#   127.0.0.4 EBGP 65004, explicit import `final deny`: a configured reject,
 #             announcing 10.82.4.0/24, which may not be selected either.
 #   127.0.0.2 IBGP sink (echo, no policy): every UPDATE Ze sends it comes back
 #             as a received UPDATE, so the observer's map of it is the wire.
@@ -38,6 +38,7 @@
 # both are best routes and both reach the IBGP sink.
 #
 option=timeout:value=120s
+option=needs-linux
 
 stdin=absent:terminator=EOF_ABSENT
 option=tcp_connections:value=1
@@ -169,7 +170,7 @@ bgp {
             capability { graceful-restart disable; }
         }
         behavior { group-updates disable; }
-        filter { import { final reject; } export { final accept; } }
+        filter { import { final deny; } export { final accept; } }
     }
 }
 EOF_CONF

@@ -4,24 +4,33 @@ import (
 	"strings"
 	"testing"
 
-	_ "github.com/ze-software/ze/internal/component/bgp/plugins/filter_modify"
 	"github.com/ze-software/ze/internal/component/config"
 )
 
-// chainFieldsConfig renders a BGP peer whose import chain names filter, beside
-// a policy root holding a modify that sets distance, a modify that adds a
-// community, and a match instance.
+// chainFieldsConfig renders a BGP peer whose import/export chain names filter,
+// beside a policy root holding a statement that sets distance, a statement that
+// adds a community, and a statement that reads tag.
 func chainFieldsConfig(direction, filter string) string {
 	return `
 policy {
-	modify SET-DISTANCE {
-		set { distance 90; }
+	statement SET-DISTANCE {
+		rule r1 {
+			set { distance 90; }
+			action continue;
+		}
 	}
-	modify ADD-COMMUNITY {
-		set { community-add [ 65000:1 ]; }
+	statement ADD-COMMUNITY {
+		rule r1 {
+			set { community-add [ 65000:1 ]; }
+			action continue;
+		}
 	}
-	match TAG-1 {
-		tag [ 1 ];
+	statement TAG-1 {
+		rule r1 {
+			when { tag [ 1 ]; }
+			action accept;
+		}
+		default deny;
 	}
 }
 bgp {
@@ -43,11 +52,11 @@ bgp {
 
 // TestBGPChainFieldCheck is AC-10 on the BGP side: a BGP peer chain runs the
 // route field check of its attachment, `bgp import` or `bgp export`. Method:
-// load a peer whose chain names each instance. A modify that sets distance (a
-// Loc-RIB field BGP routes do not let a filter set) is refused naming the
-// attachment and the field, whether named plain or by its filter type; a match
-// instance reading tag, a field BGP routes do not carry, is refused naming the
-// instance, the field and the attachment; a modify that adds a community
+// load a peer whose chain names each instance. A statement that sets distance
+// (a Loc-RIB field BGP routes do not let a filter set) is refused naming the
+// attachment and the field, whether named plain or by its filter type; a
+// statement reading tag, a field BGP routes do not carry, is refused naming the
+// instance, the field and the attachment; a statement that adds a community
 // loads.
 func TestBGPChainFieldCheck(t *testing.T) {
 	cases := []struct {
@@ -56,9 +65,9 @@ func TestBGPChainFieldCheck(t *testing.T) {
 	}{
 		{"import", "SET-DISTANCE", []string{"peer p1 import filters", "bgp import", "SET-DISTANCE", "sets distance"}},
 		{"export", "SET-DISTANCE", []string{"peer p1 export filters", "bgp export", "sets distance"}},
-		{"import", "modify:SET-DISTANCE", []string{"bgp import", "sets distance"}},
+		{"import", "statement:SET-DISTANCE", []string{"bgp import", "sets distance"}},
 		{"import", "TAG-1", []string{"peer p1 import filters", "TAG-1", "reads tag", "bgp import"}},
-		{"export", "match:TAG-1", []string{"peer p1 export filters", "TAG-1", "reads tag", "bgp export"}},
+		{"export", "statement:TAG-1", []string{"peer p1 export filters", "TAG-1", "reads tag", "bgp export"}},
 		{"import", "ADD-COMMUNITY", nil},
 	}
 	for _, tc := range cases {

@@ -84,12 +84,12 @@ Example: `rpki:validate`, `community:scrub`.
 
 ### How It Works
 
-1. Filter types are defined in `policy { }` as named instances.
-2. Each `filter` direction block lists filter instances under `filters` and states `final accept;` or `final reject;`.
+1. Filter types (`statement`, `loop-detection`, `family-filter`, etc.) and pure-data match lists (`prefix-list`, `as-path-list`, `community-match`) are defined in `policy { }` as named instances.
+2. Each `filter` direction block lists filter instances under `filters` and states `final accept;` or `final deny;`.
 3. Default filters (e.g., loop-detection) auto-populate in every peer's import chain.
 4. On each received UPDATE, the engine runs the import filter chain.
 5. On each forwarded UPDATE, the engine runs the export chain per destination peer.
-6. Each filter responds accept, reject, or modify (the fields it changes).
+6. Each `statement` rule applies optional edits and executes `accept`, `deny`, `next`, or `continue`; each external plugin filter responds accept (continue), reject, or modify.
 
 <!-- source: internal/component/policy/chain.go -- ExtractChain, ConcatChains -->
 <!-- source: internal/component/bgp/config/peers.go -- prependDefaultFilters -->
@@ -163,6 +163,17 @@ insert filter import filters new-filter last
 
 ### Filter Responses
 
+For in-process `policy { statement }` rules:
+
+| Action | Meaning |
+|--------|---------|
+| `accept` | Apply edits and accept immediately across the chain (post-policy RFC egress guards and trailing `next-hop:auto` still run) |
+| `deny` | Drop the update immediately and stop the chain |
+| `next` | Apply edits and advance to the next rule in the statement (or `default` after the last rule) |
+| `continue` | Apply edits, exit the statement past `default`, and advance to the next member in `filters [ ... ]` |
+
+For external `<plugin>:<filter>` members over `filter-update` RPC:
+
 | Response | Meaning |
 |----------|---------|
 | accept | Continue to the next filter with the current update |
@@ -170,27 +181,29 @@ insert filter import filters new-filter last
 | modify | Apply attribute changes and continue to the next filter |
 <!-- source: internal/component/bgp/policychain/chain.go -- Chain.run, rawOutcome, endFinal -->
 
-Neither `accept` nor `modify` grants final acceptance. After the chain completes,
-`final accept;` permits the route and `final reject;` drops it. A raw payload
+When every active member continues without an immediate `accept` or `deny`,
+`final accept;` permits the route and `final deny;` drops it. A raw payload
 rewrite stops later filters, but the final decision still applies.
 <!-- source: internal/component/bgp/policychain/chain.go -- Chain.run, rawOutcome, endFinal -->
 
-### Conditioning a modifier without dropping the rest
+### Conditioning edits without dropping the rest
 
-A chain is a pipe in which a reject DROPS the route, so a match filter placed
-before a modifier can only express "modify these and discard everything else".
-When the routes the modifier does not touch must keep flowing, put the condition
-on the modifier itself with a `match` block. A route that meets none of the
-stated values returns accept and passes through unchanged.
+Put conditional edits in a `policy { statement }` rule with `action continue;`
+(or `action next;` when later rules in the same statement should also run).
+Unmatched routes fall into the statement's `default continue` and pass through
+unchanged:
 
-```
+```text
 policy {
-    modify blackhole-to-discard {
-        match {
-            community [ blackhole ];
-        }
-        set {
-            next-hop 192.0.2.1;
+    statement blackhole-to-discard {
+        rule rewrite-nh {
+            when {
+                community [ blackhole ];
+            }
+            set {
+                next-hop 192.0.2.1;
+            }
+            action continue;
         }
     }
 }
@@ -213,11 +226,11 @@ bgp {
 }
 ```
 
-A definition with no `match` block applies to every route that reaches it. See
-`internal/component/bgp/plugins/filter_modify/yang/ze-filter-modify.yang` for the
-full leaf reference.
-<!-- source: internal/component/bgp/plugins/filter_modify/match.go -- matchCond -->
-<!-- source: internal/component/bgp/plugins/filter_modify/filter_modify.go -- evaluateModify -->
+A rule with no `when` block matches every route that reaches it. See
+`internal/component/policy/yang/ze-policy-conf.yang` and
+`internal/component/bgp/yang/ze-bgp-conf.yang` for the full statement schema.
+<!-- source: internal/component/bgp/policychain/statement.go -- compileBGPStatement, runStatementMember -->
+<!-- source: internal/component/bgp/policychain/statement_ops.go -- compileStatementRuleOps, compiledRuleOps.applyTo -->
 
 ### Filters Cannot Override the RFC 4271 Egress Rules
 
@@ -269,7 +282,7 @@ redistribute {
     destination ospf {
         import bgp {
             filters [ redistribute-ospf-bgp ];
-            final reject;
+            final deny;
         }
     }
     destination isis {
@@ -284,7 +297,7 @@ Each `import <source>` under it names where they come from. A rule with no
 `filters` imports every route the source holds. To narrow or edit routes, name
 `policy { statement }` (or other filter) instances from the top-level `policy`
 root in `filters [ ... ]` and end the chain with `final accept` or `final
-reject`. A statement rule's `action accept` moves the route immediately
+deny`. A statement rule's `action accept` moves the route immediately
 (bypassing remaining statements and `final`), `action deny` drops it
 immediately, `action next` applies edits and steps to the next rule in the same
 statement, and `action continue` exits the statement past `default` to the next
@@ -318,7 +331,7 @@ redistribute {
     destination ospf {
         import static {
             filters [ redistribute-ospf-static ];
-            final reject;
+            final deny;
         }
     }
 }
@@ -423,7 +436,7 @@ redistribute {
     destination bgp {
         import static {
             filters [ redistribute-bgp-static ];
-            final reject;
+            final deny;
         }
     }
 }
@@ -457,7 +470,7 @@ isis {
     filter {
         export {
             filters [ loopback-export ];
-            final reject;
+            final deny;
         }
     }
 }

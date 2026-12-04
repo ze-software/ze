@@ -32,7 +32,7 @@ func TestImportFiltersReferenceChecked(t *testing.T) {
 	v := yang.NewValidator(resolved)
 
 	tree, err := config.ParseTreeWithYANG(`
-policy { match TAGGED { tag [ 42 ]; } }
+policy { statement TAGGED { rule r1 { when { tag [ 42 ]; } action accept; } default deny; } }
 redistribute {
 	destination ospf {
 		import static { filters [ TAGGED ]; final accept; }

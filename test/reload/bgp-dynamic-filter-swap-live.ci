@@ -83,29 +83,32 @@ bus {
 
 	policy {
 		prefix-list ALLOW-LIST-65533 {
-			entry 10.0.0.0/8 {
-				ge 16
-				le 24
-				action accept
+			entry e1 {
+				prefix 10.0.0.0/8;
+				ge 16;
+				le 24;
 			}
 		}
-		match ALLOW-65533 {
-			prefix-list ALLOW-LIST-65533
-		}
-		prefix-list DENY-LIST-65533 {
-			entry 10.0.0.0/16 {
-				ge 24
-				le 24
-				action reject
+		statement ALLOW-65533 {
+			rule match {
+				when {
+					prefix-list ALLOW-LIST-65533;
+				}
+				action continue;
 			}
-			entry 10.0.0.0/8 {
-				ge 16
-				le 24
-				action accept
-			}
+			default deny;
 		}
-		match DENY-65533 {
-			prefix-list DENY-LIST-65533
+
+		statement DENY-65533 {
+			rule e1 {
+				when { prefix 10.0.0.0/16 { ge 24; le 24; } }
+				action deny;
+			}
+			rule e2 {
+				when { prefix 10.0.0.0/8 { ge 16; le 24; } }
+				action continue;
+			}
+			default deny;
 		}
 	}
 
@@ -166,29 +169,32 @@ bus {
 
 	policy {
 		prefix-list ALLOW-LIST-65533 {
-			entry 10.0.0.0/8 {
-				ge 16
-				le 24
-				action accept
+			entry e1 {
+				prefix 10.0.0.0/8;
+				ge 16;
+				le 24;
 			}
 		}
-		match ALLOW-65533 {
-			prefix-list ALLOW-LIST-65533
-		}
-		prefix-list DENY-LIST-65533 {
-			entry 10.0.0.0/16 {
-				ge 24
-				le 24
-				action reject
+		statement ALLOW-65533 {
+			rule match {
+				when {
+					prefix-list ALLOW-LIST-65533;
+				}
+				action continue;
 			}
-			entry 10.0.0.0/8 {
-				ge 16
-				le 24
-				action accept
-			}
+			default deny;
 		}
-		match DENY-65533 {
-			prefix-list DENY-LIST-65533
+
+		statement DENY-65533 {
+			rule e1 {
+				when { prefix 10.0.0.0/16 { ge 24; le 24; } }
+				action deny;
+			}
+			rule e2 {
+				when { prefix 10.0.0.0/8 { ge 16; le 24; } }
+				action continue;
+			}
+			default deny;
 		}
 	}
 

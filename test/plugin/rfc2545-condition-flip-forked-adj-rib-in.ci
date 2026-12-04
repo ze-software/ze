@@ -117,7 +117,7 @@ bgp {
    }
    capability { graceful-restart disable; }
   }
-  filter { import { final reject; } export { filters [ next-hop:unchanged ]; final accept; } }
+  filter { import { final deny; } export { filters [ next-hop:unchanged ]; final accept; } }
   behavior { rs-fast-path enable; group-updates disable; }
   timer { connect-retry 1; }
  }

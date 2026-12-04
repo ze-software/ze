@@ -231,7 +231,18 @@ via `setHandlerTimeout` for tests), tightened if `ctx.RequestContext` already
 carries an earlier deadline. Command owners whose work legitimately runs longer
 declare a generic `HandlerTimeout func(command.ValidatedArgs) time.Duration`
 hook on `RPCRegistration` / `RegisterOptions` — `show system profile` declares
-`duration + 15s` — so generic dispatch holds no command-specific names.
+`duration + 15s` — so generic dispatch holds no command-specific names. A
+builtin that proxies to a plugin command (`RPCRegistration.PluginCommand`)
+carries the plugin's declaration as `Command.ProxyTimeout`
+(`proxyHandlerTimeout`). When the bound the plugin declared for that command
+(`timeout` in its Stage 1 command declaration) plus 5 seconds passes the
+operator default in force, that sum is the budget of an operator dispatch of
+the proxy (`operatorHandlerTimeout`), so the plugin call's own deadline ends
+first and the declared bound is not cut short. A proxy to a command that
+declared no bound, or a shorter one, keeps the operator default. A hook the
+registration states binds every dispatch, as for any builtin. A
+plugin-originated dispatch of a proxy stays unbounded, like any other below:
+`routeToProcess` already bounds the forwarded call by the declared bound.
 Plugin-originated internal RPC dispatches (`ctx.Process != nil`, such as RS/RR
 source-DOWN departures) are exempt from the `60s` default and stay governed
 solely by their plugin lifecycle `RequestContext`.
@@ -247,7 +258,7 @@ raising `doctor-command-handler-hung`.
 
 <!-- source: internal/core/opid/opid.go -- New, With, Ensure, From -->
 <!-- source: internal/component/plugin/server/command.go -- Dispatcher.Dispatch, Dispatcher.dispatchLine, HandlerTimeout -->
-<!-- source: internal/component/plugin/server/command_timeout.go -- HungHandlerRecord, HungHandlers -->
+<!-- source: internal/component/plugin/server/command_timeout.go -- HungHandlerRecord, HungHandlers, proxyHandlerTimeout, operatorHandlerTimeout -->
 <!-- source: internal/component/cmd/show/profile.go -- profileHandlerTimeout -->
 <!-- source: internal/component/cmd/show/op_pipe.go -- operation pipe filter registration and parsing -->
 <!-- source: internal/component/cmd/show/drift.go -- subsystemPipeFilter, handleShowSystemDrift -->
@@ -1868,7 +1879,7 @@ remains incomplete.
 <!-- source: internal/component/web/graphical_supplied.go -- HandleSuppliedInspection -->
 <!-- source: internal/component/web/cli_terminal.go -- executeTerminalOperationalResult -->
 <!-- source: internal/component/config/cli/cmd_dump.go -- resolveDumpBytes -->
-<!-- source: internal/component/config/cli/config_data.go -- validationBytesAnswer, diffAnswer -->
+<!-- source: internal/component/config/cli/config_data.go -- validationBytesAnswerWithContext, diffAnswer -->
 <!-- source: internal/component/config/cli/cmd_fmt.go -- fmtBytesAnswer -->
 <!-- source: internal/component/config/cli/cmd_graph.go -- graphBytesAnswer -->
 <!-- source: internal/component/config/cli/cmd_diff.go -- parseAndResolve -->
@@ -2295,7 +2306,7 @@ alongside the candidate gateway until it is replaced or cleared. The candidate
 can be an IGP IPv6 link-local gateway; default selection then uses the session's
 local address unless the peer's export chain sets `next-hop:unchanged` to
 preserve the gateway candidate, while explicit export-chain actions
-(`next-hop:self` or `policy { modify { set { next-hop ... } } }`) apply at
+(`next-hop:self` or `policy { statement { rule { set { next-hop ... } } } }`) apply at
 `egressGate`.
 <!-- source: internal/component/bgp/plugins/cmd/update/update_text.go -- parseNhopFlat -->
 <!-- source: internal/component/bgp/plugins/cmd/update/cursor.go -- clearAttr -->
@@ -4110,10 +4121,19 @@ case.
 `validateDeclaredShape` reads the declared shape and refuses an operator that
 shape cannot support, by name, before dispatch. A command declaring `doc`
 answers `count cannot apply here: this command answers one document, and count
-acts on rows`. The answer's own shape refuses as well, at apply time, and that
-half covers every command including the ones that declare nothing. The
-declaration is what makes the published catalog true, because `ze help command
---json` lists a declared command's operators from its shape.
+acts on rows; to act on the rendered lines instead, use | text | count`. The fix
+holds for `match`, `count`, `first` and `last`, the operators that act on
+rendered lines after `| text`, and it carries the operator's own argument. The
+answer's own shape refuses as well, at apply time, and that half covers every
+command including the ones that declare nothing. The declaration is what makes
+the published catalog true, because `ze help command --json` lists a declared
+command's operators from its shape.
+
+A command whose answer is one record carrying a list needs the declaration,
+because the answer alone reads as that list's rows. `system command help` and
+`show command help` declare `doc`: their record carries `pipe-operations` (and
+`column-orders`, `address-fields` or `failures` when the command asked about
+has them), and without the declaration `| count` counted the pipe operations.
 
 An answer HAS rows in two spellings, and the second is what makes an identity
 readable. A LIST is rows. A MAP whose values share one shape is rows keyed by
@@ -4195,7 +4215,18 @@ column. BGP route tables display each path attribute's value in one cell.
 Structured formats continue to include the attribute flags. A column keeps
 its original field name, and selection and matching still run on the original
 answer.
-<!-- source: internal/component/command/column_order.go -- RegisterTableColumnValues -->
+
+A command can also declare a heading for a column of a row table, with
+`RegisterTableColumnLabels`. `show bgp` heads its peer rows as an operator
+expects to read a session summary: `address` as `Neighbor`, `remote-as` as
+`Remote AS`, `accepted-prefixes` as `PfxRcd`, and so on. A heading may hold
+spaces. It replaces the key in the header row of `| table` and `| text` alone.
+The key a record line starts with keeps its name, and `| display`, `| fill`,
+`| json`, `| ndjson` and `| yaml` read and write the original keys.
+A program or a test that reads the rendered header therefore reads headings,
+and one that splits a header line on spaces splits a heading in two.
+<!-- source: internal/component/command/column_order.go -- RegisterTableColumnValues, RegisterTableColumnLabels -->
+<!-- source: internal/component/command/pipe_table.go -- tableStyle.heading -->
 <!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
 
 A command declares one order per record shape. `show bgp` renders an
@@ -4237,7 +4268,10 @@ answer. Sequence is presentation, so it stops at the two renderers.
 operator names a container field, that explicitly chooses its containing record.
 The container's value is narrowed if it holds another requested field, and is
 otherwise kept whole. Thus `display peers` keeps the peer rows, while
-`display peers state` keeps their state fields.
+`display peers state` keeps their state fields. A record kept whole was not
+the one the operator chose columns for, so the command's declared order still
+sequences it: the rows `display peers` keeps lead with the peer's address, as
+they do in `show bgp | text`.
 
 Without an explicit container, the record holding the most requested fields
 wins. This distinguishes the peer rows' `uptime` from the outer record's
@@ -4249,10 +4283,27 @@ text retain the same fields.
 
 An equal match at different record locations is ambiguous and is refused by
 field name, without either record's values. `display uptime` over an answer
-holding both ages cannot silently choose one. Name the container first, such
-as `display peers | display uptime`, to resolve the choice. Row sequences remain
-selected one record at a time, and an empty row sequence stays a valid empty
-answer.
+holding both ages cannot silently choose one. The refusal's fix is one display
+that names a container holding a tied record, taken from the refused answer:
+`display peers uptime`, or `display namespaces count` for
+`show event namespaces | display count`. Naming the container is an explicit
+choice, so nothing is dropped in silence. It does not keep one age alone: the
+answer carries the outer record's `uptime` and, under `peers`, each peer row's
+`uptime`, so every value stays under the record it belongs to. When the tie is
+between two sibling containers, the named one alone is kept. A tied container
+whose own record selected cleanly is named first. When the tied container is
+itself ambiguous inside, the fix names the path down to the record its own
+refusal named, `display router peers uptime`, so each record on the way is
+chosen explicitly. To keep one record alone, add a field only that record
+holds, so it matches more requested fields: `display address uptime` selects
+the peer rows, and `display router-id uptime` the outer record.
+
+The fix is never a chain of two displays. The second `| display` narrows the
+first (`narrowDisplay`), so `display peers | display uptime` names nothing in
+common, and `validateDisplayNarrowing` refuses it before the command runs.
+`TestDisplayAmbiguityFixRunsAndSelects` reads the fix out of each refusal and
+runs it through the pipe. Row sequences remain selected one record at a time,
+and an empty row sequence stays a valid empty answer.
 
 `applyDisplaySelect` decodes the payload through `decodePipeJSON`, the decoder
 every JSON-reading operator shares. It keeps each number as written and refuses
@@ -4273,7 +4324,8 @@ filters of its own, and nothing reported the loss.
 
 <!-- source: internal/component/command/column_order.go -- RegisterColumns, ColumnsForCommand, commandRegistry -->
 <!-- source: internal/component/command/pipe_filter.go -- RegisterPipeFilters, lookupPipeFilters -->
-<!-- source: internal/component/command/pipe_columns.go -- parseDisplay, parseFill, columnsInChain, applyDisplaySelect, selectFields -->
+<!-- source: internal/component/command/pipe_columns.go -- parseDisplay, parseFill, columnsInChain, narrowDisplay, applyDisplaySelect, selectFields, selectRecord, displayAmbiguousError -->
+<!-- source: internal/component/command/pipe.go -- validateDisplayNarrowing -->
 <!-- source: internal/component/command/pipe_table.go -- tableStyle.orderKeys, fillKeys, bestColumnOrder -->
 
 ### A drawing for an answer: the registered text renderer

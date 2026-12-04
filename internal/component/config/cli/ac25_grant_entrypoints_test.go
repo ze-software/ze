@@ -35,7 +35,7 @@ bgp {
  peer source {
   connection { local { ip 192.0.2.254; } remote { ip 192.0.2.1; } }
   session { asn { remote 65001; } }
-  filter { import { final accept; } export { final reject; } }
+  filter { import { final accept; } export { final deny; } }
   bus {
    send { to [ /bus/endpoint/%s ]; allow [ %s ]; }
    receive { from none; }
@@ -44,7 +44,7 @@ bgp {
  peer destination {
   connection { local { ip 192.0.2.254; } remote { ip 192.0.2.2; } }
   session { asn { remote 65002; } }
-  filter { import { final reject; } export { final accept; } }
+  filter { import { final deny; } export { final accept; } }
   bus {
    %s
    receive { from [ /bus/endpoint/ac25-table ]; allow [ bgp:update ]; }
