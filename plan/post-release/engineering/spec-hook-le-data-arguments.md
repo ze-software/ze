@@ -52,6 +52,16 @@ write redirection makes it one. `bashTestDeletion` adds every body word.
 `internal/le/hookruntime/readerdata.go`). The owned rows below name each
 occurrence.
 
+**Third symptom, the dialect the line is read in (2026-12-04).** The guards
+read each line through one parse in bash mode (`parseCommandLine`), while the
+Bash tool runs zsh (5.9.2 on the owner's Mac). A line that only zsh parses
+(`echo x >>&! f`, `${(U)x}`) has no tree, so every reading that needs one is
+lost (cd tracking, `forcedOverwriteIn`), and `bashGovernedWrite` then lets a
+stated `ZE_ADMIT_GOVERNED_WRITE` reason lift an unparsed `>>&!` write. This
+spec owns the design that makes the hooks read a line as the shell that runs
+it reads it, or refuse a guarded line bash cannot parse (journal
+`bash-guard-misses-a-command-shape.md`, 2026-12-04).
+
 **Goal.** The bash guards know which arguments of a `./le` command are data
 that no shell runs (a commit subject or body, a review or approval reason, a
 `no-news` reason), declared by the command that owns them rather than listed
@@ -134,6 +144,7 @@ job typed anywhere it can run.
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 | `hook-existing-patterns-false-positive` | 2026-11-11 | `bashRawHeavy`, `rawHeavy` on a quoted `;`: prose after a `;` inside a `./le commit create` body read as a raw `go vet` |
+| `bash-guard-misses-a-command-shape` | 2026-12-04 | the hooks parse each line as bash while the Bash tool runs zsh: a line only zsh parses loses its tree, and `ZE_ADMIT_GOVERNED_WRITE` lifts an unparsed `>>&!` write |
 | `gate-verdict-depends-on-the-machine` | 2026-11-13 | `fromSubagent`: a workflow agent's payload was never probed, and one that names no agent id is judged as the main thread |
 | `hook-existing-patterns-false-positive` | 2026-11-12 | `bashTestDeletion` line-wide words: a reader `for` loop's test paths read as targets of a later top-level `rm -f` |
 | `hook-existing-patterns-false-positive` | 2026-11-11 | `bashTestDeletion` line-wide words: test paths given to `git ls-tree` piped into `git update-index --index-info` read as targets of a scratch `rm -f` |
