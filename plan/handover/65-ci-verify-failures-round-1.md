@@ -219,9 +219,18 @@ stress-repro 80, `mv` over the live file, live run.
 - 1488 `update-text-sr-policy-addpath`: origin-intake window (offer answered
   with nothing written before the RIB admits the session); folded into the
   ExaBGP spec as cluster 7.
-- Fixture reds under diagnosis by an agent at handoff (may have landed edits):
-  `TestEveryDaemonStoppingRegistrationDeclaresStopsDaemon` (register_stop_fence.go),
-  `TestPluginObserversWaitForTheScriptedPeer`, `TestRulesFixtureRootAliasesReachOnlyOwnedTree`.
+- Pre-existing reds fixed, unrun (none caused by this round): reactor
+  `TestBGPRuntimeDynamicFilterCompilationRecovery` (test helper
+  `establishDynamicPeer` built `&pluginserver.Server{}` with no dispatcher; now
+  `NewServer`), fixture `TestEveryDaemonStoppingRegistrationDeclaresStopsDaemon`
+  (`StopsDaemon` removed from the two SIGTERM drivers in register_stop_fence.go),
+  `TestRulesFixtureRootAliasesReachOnlyOwnedTree` (one_off_proof_test.go uses
+  `leArgv`; commit it with the untracked `le_argv.go`).
+- `TestPluginObserversWaitForTheScriptedPeer` still red: drivers of
+  adj-rib-in-replay-addpath-source, bmp-slow-collector-reset and
+  drain-commit-refused need a real wait on their scripted peer before the stop;
+  bus-send-allow-list-namespaces already waits via `busPollFile`, which the
+  guard's table lacks (guard change goes to a judge).
 - Lint outside bgp (256 findings) and the rest of bgp lint (unparam test helpers,
   tparallel in 3 RFC-tagged tests, rangeValCopy, prealloc, errcheck, goconst,
   3 RFC-tagged NLRIBatch helpers) need a lint run.
