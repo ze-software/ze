@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"strconv"
@@ -22,10 +23,12 @@ import (
 
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	"github.com/ze-software/ze/internal/component/command"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/seqmap"
 	"github.com/ze-software/ze/internal/test/pluginengine"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -819,4 +822,225 @@ func TestAdjRIBInReplayRoutesFamilySelector(t *testing.T) {
 			})
 		}
 	})
+}
+
+func matchAdjReplayRoutesDecl(decl command.CommandFailure, err error) bool {
+	if err == nil {
+		return false
+	}
+	text := err.Error()
+	// Operator errors (r.terminal paths) check rendered Problem, Why, and Fix.
+	if rendered, parseErr := opererr.FromRendered(text); parseErr == nil {
+		return rendered.Problem() == decl.Message &&
+			strings.HasPrefix(rendered.Why(), decl.Why+": ") &&
+			rendered.Fix() == decl.Fix
+	}
+	if text == decl.Message {
+		return true
+	}
+	switch decl.Message {
+	case "adj-rib-in replay-routes: invalid target peer address <target> (expected an IP address)":
+		return strings.HasPrefix(text, "adj-rib-in replay-routes: invalid target peer address ") &&
+			strings.HasSuffix(text, " (expected an IP address)")
+	case "adj-rib-in replay-routes: invalid from-index <from-index> (expected a non-negative integer)":
+		return strings.HasPrefix(text, "adj-rib-in replay-routes: invalid from-index ") &&
+			strings.HasSuffix(text, " (expected a non-negative integer)")
+	case "adj-rib-in replay-routes: invalid max-msg-id <max-msg-id> (expected a non-negative integer)":
+		return strings.HasPrefix(text, "adj-rib-in replay-routes: invalid max-msg-id ") &&
+			strings.HasSuffix(text, " (expected a non-negative integer)")
+	case "adj-rib-in replay-routes: invalid family replay cursor <cursor> (expected 0 or <msg-id>:<store-sequence>)":
+		return strings.HasPrefix(text, "adj-rib-in replay-routes: invalid family replay cursor ")
+	case "adj-rib-in replay-routes: unknown family <afi/safi>":
+		return strings.HasPrefix(text, "adj-rib-in replay-routes: unknown family ")
+	case "adj-rib-in replay-routes: eligible <afi/safi> route from source <source> has no receive message ID":
+		return strings.HasPrefix(text, "adj-rib-in replay-routes: eligible ") &&
+			strings.Contains(text, " route from source ") &&
+			strings.HasSuffix(text, " has no receive message ID")
+	case "decode adj-rib-in replay sources: invalid JSON payload":
+		return strings.HasPrefix(text, "decode adj-rib-in replay sources: ")
+	default:
+		return false
+	}
+}
+
+// TestAdjRIBInReplayRoutesFailureDeclarations proves AC-12 in both directions
+// for request bgp adj-rib-in replay-routes.
+//
+// VALIDATES: AC-12 — (a) every declared failure in the command registry is
+// produced by driving replayRoutesCommand and matches its declared operator
+// text and fix; (b) every error return of replayRoutesCommand,
+// replaySequencePage, replayFamilyPage, buildFamilyReplayPage, and
+// replaySourceProgressCommand matches at least one declared failure.
+// PREVENTS: undeclared handler refusals, stale failure declarations, or
+// terminal/source-progress refusals drifting from Stage 1 declarations.
+func TestAdjRIBInReplayRoutesFailureDeclarations(t *testing.T) {
+	// 1. Validate Stage 1 declarations and confirm registry parity.
+	pluginDecls, err := command.PluginFailuresFromDecls(commandDecls())
+	require.NoError(t, err)
+	const testOwner = "bgp-adj-rib-in-ac12-test"
+	require.NoError(t, command.RegisterPluginFailures(testOwner, pluginDecls))
+	t.Cleanup(func() { command.UnregisterPluginFailures(testOwner) })
+
+	decls := command.DeclaredForCommand(ribevents.ReplayRoutesCommand).Failures
+	require.NotEmpty(t, decls)
+	require.Equal(t, decls, command.FailuresForCommand(ribevents.ReplayRoutesCommand))
+	for i, d := range decls {
+		assert.NotEmpty(t, d.Message, "failure %d message", i)
+		assert.NotEmpty(t, d.Fix, "failure %d fix", i)
+	}
+
+	mustJSON := func(v any) string {
+		raw, marshalErr := json.Marshal(v)
+		require.NoError(t, marshalErr)
+		return string(raw)
+	}
+
+	validSource := ribevents.ReplaySource{
+		Address:      netip.MustParseAddr("10.0.0.1"),
+		PeerOwner:    11,
+		ConnectionID: 41,
+		MessageID:    20,
+	}
+	oversizedBatch := make([]ribevents.ReplaySource, ribevents.ReplaySourceBatchMax+1)
+	for i := range oversizedBatch {
+		oversizedBatch[i] = validSource
+	}
+
+	type failureCase struct {
+		name  string
+		setup func(r *AdjRIBInManager)
+		args  []string
+		check func(t *testing.T, err error)
+	}
+	cases := []failureCase{
+		// Argument count and malformed combinations.
+		{name: "no_args", args: nil},
+		{name: "one_arg", args: []string{"127.0.0.2"}},
+		{name: "four_args_wrong_keyword", args: []string{"127.0.0.2", "0", "bogus", "ipv6/unicast"}},
+		{name: "five_args_wrong_keyword", args: []string{"127.0.0.2", "0", "10", "bogus", "ipv6/unicast"}},
+		{name: "six_args_trailing", args: []string{"127.0.0.2", "0", "10", "family", "ipv6/unicast", "extra"}},
+		// Target peer parsing.
+		{name: "invalid_target_peer", args: []string{"not-an-ip", "0"}},
+		// Source-progress arity and family collision.
+		{name: "source_progress_truncated", args: []string{"127.0.0.2", "0", "source-progress"}},
+		{name: "source_progress_combined_with_family", args: []string{"127.0.0.2", "0", "source-progress", "[]", "family", "ipv6/unicast"}},
+		// from-index parsing (legacy sequence and source-progress).
+		{name: "invalid_from_index_sequence", args: []string{"127.0.0.2", "badindex"}},
+		{name: "tuple_cursor_in_sequence_mode", args: []string{"127.0.0.2", "1:2"}},
+		{name: "invalid_from_index_source_progress", args: []string{"127.0.0.2", "badindex", "source-progress", "[]"}},
+		// Missing family value.
+		{name: "missing_family_without_cut", args: []string{"127.0.0.2", "0", "family"}},
+		{name: "missing_family_with_cut", args: []string{"127.0.0.2", "0", "10", "family"}},
+		// max-msg-id parsing (sequence and family).
+		{name: "invalid_max_msg_id_sequence", args: []string{"127.0.0.2", "0", "badcut"}},
+		{name: "invalid_max_msg_id_family", args: []string{"127.0.0.2", "0", "badcut", "family", "ipv6/unicast"}},
+		// Family tuple cursor parsing.
+		{name: "family_cursor_bare_nonzero", args: []string{"127.0.0.2", "5", "family", "ipv6/unicast"}},
+		{name: "family_cursor_bad_msgid", args: []string{"127.0.0.2", "bad:5", "family", "ipv6/unicast"}},
+		{name: "family_cursor_zero_msgid", args: []string{"127.0.0.2", "0:5", "family", "ipv6/unicast"}},
+		{name: "family_cursor_bad_seq", args: []string{"127.0.0.2", "5:bad", "family", "ipv6/unicast"}},
+		{name: "family_cursor_zero_seq", args: []string{"127.0.0.2", "5:0", "family", "ipv6/unicast"}},
+		// Unknown family.
+		{name: "unknown_family", args: []string{"127.0.0.2", "0", "family", "bogus/family"}},
+		// Scoped family walk encountering eligible route with MsgID == 0.
+		{
+			name: "scoped_walk_missing_receive_id",
+			setup: func(r *AdjRIBInManager) {
+				src := seqmap.New[compactRouteKey, *RawRoute]()
+				k6, rt6 := ipv6TestRoute(1, "40010100", 0)
+				src.Put(k6, 2, rt6)
+				r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.9")}] = src
+			},
+			args: []string{"127.0.0.2", "0", "family", "ipv6/unicast"},
+			check: func(t *testing.T, err error) {
+				assert.Contains(t, err.Error(), "10.0.0.9")
+			},
+		},
+		// Source-progress refusals.
+		{name: "source_progress_nonzero_cursor", args: []string{"127.0.0.2", "1", "source-progress", "[]"}},
+		{name: "source_progress_invalid_json", args: []string{"127.0.0.2", "0", "source-progress", "{bad-json"}},
+		{name: "source_progress_batch_over_limit", args: []string{"127.0.0.2", "0", "source-progress", mustJSON(oversizedBatch)}},
+		{
+			name: "source_progress_missing_address",
+			args: []string{"127.0.0.2", "0", "source-progress", mustJSON([]ribevents.ReplaySource{{PeerOwner: 11, ConnectionID: 41, MessageID: 20}})},
+		},
+		{
+			name: "source_progress_missing_owner",
+			args: []string{"127.0.0.2", "0", "source-progress", mustJSON([]ribevents.ReplaySource{{Address: validSource.Address, ConnectionID: 41, MessageID: 20}})},
+		},
+		{
+			name: "source_progress_missing_connection",
+			args: []string{"127.0.0.2", "0", "source-progress", mustJSON([]ribevents.ReplaySource{{Address: validSource.Address, PeerOwner: 11, MessageID: 20}})},
+		},
+		{
+			name: "source_progress_missing_message_id",
+			args: []string{"127.0.0.2", "0", "source-progress", mustJSON([]ribevents.ReplaySource{{Address: validSource.Address, PeerOwner: 11, ConnectionID: 41}})},
+		},
+		{
+			name: "source_progress_store_removed",
+			setup: func(r *AdjRIBInManager) {
+				r.terminal = errReceiveStoreRemoved
+			},
+			args: []string{"127.0.0.2", "0", "source-progress", mustJSON([]ribevents.ReplaySource{validSource})},
+			check: func(t *testing.T, err error) {
+				require.ErrorIs(t, err, errReceiveStoreRemoved)
+			},
+		},
+		{
+			name: "source_progress_store_stopped",
+			setup: func(r *AdjRIBInManager) {
+				r.terminal = errReceiveStoreStopped
+			},
+			args: []string{"127.0.0.2", "0", "source-progress", mustJSON([]ribevents.ReplaySource{validSource})},
+			check: func(t *testing.T, err error) {
+				require.ErrorIs(t, err, errReceiveStoreStopped)
+			},
+		},
+		{
+			name: "source_progress_store_terminal_fault",
+			setup: func(r *AdjRIBInManager) {
+				r.terminal = errors.New("validation owner publication failed")
+			},
+			args: []string{"127.0.0.2", "0", "source-progress", mustJSON([]ribevents.ReplaySource{validSource})},
+			check: func(t *testing.T, err error) {
+				assert.Contains(t, err.Error(), "validation owner publication failed")
+			},
+		},
+		{
+			name: "source_progress_different_original_address",
+			setup: func(r *AdjRIBInManager) {
+				r.sourceLive = map[uint64]sourceLive{
+					11: {address: netip.MustParseAddr("10.0.0.99"), connectionID: 41, processedMsgID: 20},
+				}
+			},
+			args: []string{"127.0.0.2", "0", "source-progress", mustJSON([]ribevents.ReplaySource{validSource})},
+		},
+	}
+
+	matched := make([]bool, len(decls))
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newTestManager(t)
+			if tc.setup != nil {
+				tc.setup(r)
+			}
+			status, _, cmdErr := r.handleCommand(ribevents.ReplayRoutesCommand, tc.args, "")
+			require.Error(t, cmdErr, "args %v must fail", tc.args)
+			assert.Equal(t, statusError, status)
+			if tc.check != nil {
+				tc.check(t, cmdErr)
+			}
+			foundAny := false
+			for i, decl := range decls {
+				if matchAdjReplayRoutesDecl(decl, cmdErr) {
+					matched[i] = true
+					foundAny = true
+				}
+			}
+			assert.True(t, foundAny, "reverse check failed: refusal %q matched no declared failure", cmdErr.Error())
+		})
+	}
+	for i, decl := range decls {
+		assert.True(t, matched[i], "forward check failed: declared failure %d (%q) was never produced", i, decl.Message)
+	}
 }

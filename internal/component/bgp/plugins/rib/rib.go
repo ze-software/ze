@@ -2259,7 +2259,7 @@ func commandDecls() []sdk.CommandDecl {
 		{Name: "show bgp rib"},
 		{Name: "clear bgp rib in"},
 		{Name: "clear bgp rib out"},
-		{Name: ownerExcludedResendCommand, Shape: shapeMap},
+		{Name: ownerExcludedResendCommand, Shape: shapeMap, Failures: ownerExcludedResendFailureDecls()},
 		{Name: boundReplayCommand, Hidden: true, Shape: shapeMap},
 		// GR support: route retention and stale tracking (RFC 4724)
 		{Name: "request bgp rib retain-routes"},
@@ -2273,8 +2273,8 @@ func commandDecls() []sdk.CommandDecl {
 		// Committed export-policy reconciliation of non-selected local Adj-RIB-Out entries.
 		{Name: ribevents.ReconcileExportLocalCommand, Hidden: true, Shape: shapeMap},
 		// Condition-flip local direct-row rebuild (unbracketed) and settled ordinary family refresh.
-		{Name: ribevents.RefeedLocalCommand, Hidden: true, Shape: shapeMap},
-		{Name: ribevents.RefreshSelectedCommand, Hidden: true, Shape: shapeMap},
+		{Name: ribevents.RefeedLocalCommand, Hidden: true, Shape: shapeMap, Failures: refeedLocalFailureDecls()},
+		{Name: ribevents.RefreshSelectedCommand, Hidden: true, Shape: shapeMap, Failures: refreshSelectedFailureDecls()},
 		// Plugin-to-plugin plumbing: a process that cannot read this RIB's
 		// FlowSpec lookup in memory asks it here (flowSpecGateCommand).
 		{Name: flowSpecGateCommand, Hidden: true, Shape: shapeMap},

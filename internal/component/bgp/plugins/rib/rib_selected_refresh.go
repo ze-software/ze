@@ -82,42 +82,47 @@ func (d *selectedDispatch) setRefreshWriters(send selectedRefreshSender, configu
 // owner and Session together. Each already admitted Session holds at most one
 // pending request per registered family plus its one active family cut.
 func (d *selectedDispatch) requestRefresh(peer netip.Addr, owner, session uint64, fam family.Family) error {
+	_, err := d.requestRefreshTarget(peer, owner, session, fam)
+	return err
+}
+
+func (d *selectedDispatch) requestRefreshTarget(peer netip.Addr, owner, session uint64, fam family.Family) (*selectedDestination, error) {
 	if owner == 0 || session == 0 {
-		return errors.New("selected refresh has no captured owner or Session; preserve the receiving connection's event facts")
+		return nil, errors.New("selected refresh has no captured owner or Session; preserve the receiving connection's event facts")
 	}
 	known, registered := family.LookupFamily(fam.String())
 	if !registered || known != fam {
-		return errors.New("selected refresh family is not registered; preserve the receiving connection's negotiated family")
+		return nil, errors.New("selected refresh family is not registered; preserve the receiving connection's negotiated family")
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.stopped {
-		return errors.New("selected refresh dispatcher has stopped; reconnect the deciding process")
+		return nil, errors.New("selected refresh dispatcher has stopped; reconnect the deciding process")
 	}
 	destination := d.destinations[selectedDestinationID{peer: peer, session: session}]
 	if destination == nil {
-		return errors.New("selected refresh names no admitted destination Session; use its current ordinary UP receipt")
+		return nil, errors.New("selected refresh names no admitted destination Session; use its current ordinary UP receipt")
 	}
 	if destination.owner != owner {
-		return errors.New("selected refresh owner differs from its captured destination; preserve the original Peer owner")
+		return nil, errors.New("selected refresh owner differs from its captured destination; preserve the original Peer owner")
 	}
 	if destination.retired != nil {
-		return selectedRetiredError(selectedDestinationID{peer: peer, session: session}, destination.retired)
+		return nil, selectedRetiredError(selectedDestinationID{peer: peer, session: session}, destination.retired)
 	}
 	if _, admitted := destination.refreshFamilies[fam]; !admitted {
-		return errors.New("selected refresh family was not registered for this captured Session; use a family from its OPEN")
+		return nil, errors.New("selected refresh family was not registered for this captured Session; use a family from its OPEN")
 	}
 	if d.refresh == nil {
-		return errors.New("selected refresh marker writer is unavailable; bind the SDK refresh operation before admitting destinations")
+		return nil, errors.New("selected refresh marker writer is unavailable; bind the SDK refresh operation before admitting destinations")
 	}
 	if active := destination.refreshActive; active != nil && active.input.PeerOwner != owner {
-		return errors.New("selected refresh owner differs from the active captured Session; preserve the original peer owner")
+		return nil, errors.New("selected refresh owner differs from the active captured Session; preserve the original peer owner")
 	}
 	if previous, queued := destination.refreshPending[fam]; queued {
 		if previous != owner {
-			return errors.New("selected refresh owner differs from the queued captured Session; preserve the original peer owner")
+			return nil, errors.New("selected refresh owner differs from the queued captured Session; preserve the original peer owner")
 		}
-		return nil
+		return destination, nil
 	}
 	if destination.refreshPending == nil {
 		destination.refreshPending = make(map[family.Family]uint64)
@@ -125,7 +130,7 @@ func (d *selectedDispatch) requestRefresh(peer netip.Addr, owner, session uint64
 	destination.refreshPending[fam] = owner
 	destination.refreshOrder = append(destination.refreshOrder, fam)
 	d.signalLocked()
-	return nil
+	return destination, nil
 }
 
 // localOrdinaryRefreshTarget snapshots one matching ordinary destination and

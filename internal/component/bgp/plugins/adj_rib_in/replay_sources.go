@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // replaySourceProgressCommand reads only committed source progress. No route
@@ -40,7 +41,20 @@ func (r *AdjRIBInManager) replaySourceProgressCommand(cursor uint64, payload str
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if r.terminal != nil {
-		return statusError, "", r.terminal
+		if errors.Is(r.terminal, errReceiveStoreRemoved) {
+			return statusError, "", opererr.Wrap(
+				r.terminal,
+				"adj-rib-in replay source progress: receive store was removed",
+				"The Adj-RIB-In store was removed and can no longer report committed source progress.",
+				fixShowDoctor,
+			)
+		}
+		return statusError, "", opererr.Wrap(
+			r.terminal,
+			"adj-rib-in replay source progress: receive store entered terminal state",
+			"The Adj-RIB-In store stopped or failed terminally and can no longer report committed source progress.",
+			fixRestartDaemon,
+		)
 	}
 	covered := true
 	for _, source := range sources {

@@ -405,6 +405,7 @@ func commandDecls() []sdk.CommandDecl {
 			Description: "Returns one bounded ReplayPage for a target peer: legacy sequence pages (<peer> <from-index> [<max-msg-id>]), the source-progress projection (<peer> 0 source-progress <json>), or family-scoped tuple pages (<peer> 0|<msg-id>:<store-sequence> [<max-msg-id>] family <afi/safi>).",
 			Args:        []string{"<peer>", "<cursor>", "[<max-msg-id>]", "[family <afi/safi>]"},
 			Hidden:      true,
+			Failures:    replayRoutesFailureDecls(),
 		},
 		// Plugin-to-plugin plumbing: bgp-rr and bgp-rs read one source path's
 		// state after its validation changed and relay it under their own send

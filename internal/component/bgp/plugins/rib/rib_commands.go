@@ -2204,32 +2204,13 @@ func (r *RIBManager) refreshSelected(ctx context.Context, req boundFamilyRequest
 		)
 	}
 	d := r.selectedDispatch
-	if err := d.requestRefresh(req.peer, req.owner, req.session, req.family); err != nil {
+	dest, err := d.requestRefreshTarget(req.peer, req.owner, req.session, req.family)
+	if err != nil {
 		return nil, opererr.Wrap(
 			err,
 			"selected family refresh was refused",
 			"The deciding dispatcher could not queue a refresh for the captured destination and family.",
 			fixShowRIBStatus,
-		)
-	}
-	d.mu.Lock()
-	if d.fatal != nil {
-		fatalErr := d.fatal
-		d.mu.Unlock()
-		return nil, r.refreshSelectedFatalError(fatalErr)
-	}
-	dest := d.destinations[selectedDestinationID{peer: req.peer, session: req.session}]
-	if dest != nil && dest.owner != req.owner {
-		dest = nil
-	}
-	d.mu.Unlock()
-	if dest == nil {
-		var fix textbuf.Buffer
-		fix.Str("ze show bgp peer ").Str(req.peer.String()).Str(" detail")
-		return nil, opererr.New(
-			"the captured ordinary destination has ended",
-			"The destination session ended before the selected family refresh could settle.",
-			fix.String(),
 		)
 	}
 	if err := d.barrierDestinations(ctx, []*selectedDestination{dest}); err != nil {
