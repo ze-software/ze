@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | skeleton |
 | Scope | tooling |
-| Priority | P2 |
+| Priority | P3 |
 | Subsystem | evidence |
-| Release reason | The priority tree orders a rewritten row with its updater only where the row carries `{updated-by}`; the release profiles reach updater pairs that carry none, so `./le rfc next` can name a root row as owed that the updating RFC has rewritten |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
