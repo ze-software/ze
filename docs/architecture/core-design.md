@@ -42,6 +42,11 @@ same command inventory as `ze le`; no shipped build enables the tag.
 that with `go list -deps` over every shipped build flavor, `ze_setup` included;
 the flavors are derived from the `//go:build` lines of
 `cmd/ze/build_tag_*_test.go`, so a new flavor is measured the day it exists.
+The same test refuses the functional-test fixtures,
+`internal/test/fixture` and every package below it, in a shipped flavor: they
+disable TLS verification and accept any SSH host key, and their only non-test
+importers sit under `internal/le`, so they are named on their own rather than
+kept out only by that.
 `le` MAY link the product
 composition root `internal/component/plugin/all` when a command inventory,
 CLI-grammar check or YANG-leaf check reads the compiled registry. Loading it runs

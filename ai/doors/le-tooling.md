@@ -16,7 +16,8 @@ launcher, and the test trees it runs. Here "outside" does not mean a customer. I
   (`docs/architecture/core-design.md`, "Command engine and composition roots").
 - **The rule is directional.** A shipped `ze` never links an `internal/le`
   package. `TestNormalZeLinksNoInternalLe` (`cmd/ze/ze_le_personality_test.go`)
-  measures it over every shipped flavor. Only the `ze_le` tag
+  measures it over every shipped flavor, and refuses the test fixtures
+  `internal/test/fixture/...` there too. Only the `ze_le` tag
   (`cmd/ze/ze_le_register.go`) links le into `ze`, and no shipped build sets it.
 - **`le` is allowed to link the product root `internal/component/plugin/all`**, because a
   command inventory or a grammar check answers what `ze` registers. It serves

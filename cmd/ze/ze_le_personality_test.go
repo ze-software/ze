@@ -23,12 +23,22 @@ import (
 
 const internalLeImport = "github.com/ze-software/ze/internal/le"
 
+// testFixtureImport holds the functional-test fixtures, which disable TLS
+// verification and accept any SSH host key. Its non-test importers live under
+// internal/le today; TestNormalZeLinksNoInternalLe names it so a shipped
+// package importing it directly is caught too.
+const testFixtureImport = "github.com/ze-software/ze/internal/test/fixture"
+
 const leArtifactTimeout = 10 * time.Minute
 
 // TestNormalZeLinksNoInternalLe proves no shipped build flavor, ze_setup
-// included, links an internal/le package (AC-29). The flavors are derived
-// from the //go:build lines of cmd/ze/build_tag_*_test.go, so a new flavor
-// file joins the check without an edit here.
+// included, links an internal/le package (AC-29) or the test fixture package
+// internal/test/fixture or one below it. The fixtures are named on their own
+// because keeping internal/le out keeps them out only while internal/le holds
+// their sole non-test importers, and le's own dependency list, which holds
+// them, proves the name is one go list reports. The flavors are derived from
+// the //go:build lines of cmd/ze/build_tag_*_test.go, so a new flavor file
+// joins the check without an edit here.
 func TestNormalZeLinksNoInternalLe(t *testing.T) {
 	root := personalityRepoRoot(t)
 	featureTags := personalityFeatureTags(t, root)
@@ -38,8 +48,18 @@ func TestNormalZeLinksNoInternalLe(t *testing.T) {
 				if pkg == internalLeImport || strings.HasPrefix(pkg, internalLeImport+"/") {
 					t.Errorf("the %s flavor (%v) links development package %s", name, tags, pkg)
 				}
+				if pkg == testFixtureImport || strings.HasPrefix(pkg, testFixtureImport+"/") {
+					t.Errorf("the %s flavor (%v) links test fixture package %s", name, tags, pkg)
+				}
 			}
 		})
+	}
+
+	// The fixture refusal can only go red while testFixtureImport names a
+	// package go list reports: le links the fixtures, so its list holds it.
+	leDeps := personalityDeps(t, root, append([]string{"ze_le"}, featureTags...))
+	if !slices.Contains(leDeps, testFixtureImport) {
+		t.Errorf("le does not link %s, so the shipped-flavor refusal cannot see it", testFixtureImport)
 	}
 }
 
