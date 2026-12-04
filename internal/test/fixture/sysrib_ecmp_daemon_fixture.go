@@ -217,7 +217,7 @@ func sysribECMPPath(prefix string, first bool) rpc.RouteInstallEntry {
 }
 
 func sysribECMPWant(prefix string, promoted bool) sysribevents.BestChangeEntry {
-	entry := sysribevents.BestChangeEntry{Prefix: netip.MustParsePrefix(prefix), Protocol: protocolStatic, NextHop: netip.MustParseAddr("198.18.247.1"), Interface: sysribECMPLinkA, OnLink: true, Weight: 2, Metric: 7, RouteType: 1}
+	entry := sysribevents.BestChangeEntry{Prefix: netip.MustParsePrefix(prefix), Protocol: protocolStatic, NextHop: netip.MustParseAddr("198.18.247.1"), Interface: sysribECMPLinkA, OnLink: true, Weight: 2, Distance: 10, Metric: 7, RouteType: 1}
 	member := sysribevents.ECMPPath{NextHop: netip.MustParseAddr("198.18.248.1"), Interface: sysribECMPLinkB, OnLink: true, Weight: 5}
 	if prefix == sysribECMPLabels {
 		entry.Labels = []uint32{16001}
@@ -248,7 +248,7 @@ func sysribECMPState(ctx context.Context, capture *sysribFIBCapture, promoted bo
 			return err
 		}
 	}
-	device := sysribevents.BestChangeEntry{Prefix: netip.MustParsePrefix(sysribECMPDevice), Protocol: protocolStatic, Interface: sysribECMPLinkA, Weight: 3, Metric: 7, RouteType: 1, ECMPPaths: []sysribevents.ECMPPath{{Interface: sysribECMPLinkB, Weight: 7}}}
+	device := sysribevents.BestChangeEntry{Prefix: netip.MustParsePrefix(sysribECMPDevice), Protocol: protocolStatic, Interface: sysribECMPLinkA, Weight: 3, Distance: 10, Metric: 7, RouteType: 1, ECMPPaths: []sysribevents.ECMPPath{{Interface: sysribECMPLinkB, Weight: 7}}}
 	if replayAt != 0 {
 		device.Action = routeaction.Add
 	}

@@ -159,7 +159,7 @@ func sysribRecursiveResolved(ctx context.Context, p *sdk.Plugin, capture *sysrib
 		if err := waitRIBWinner(ctx, p, value.prefix, protocolStatic); err != nil {
 			return err
 		}
-		want := sysribevents.BestChangeEntry{Prefix: netip.MustParsePrefix(value.prefix), Protocol: protocolStatic, NextHop: netip.MustParseAddr(value.gateway), Interface: sysribRecursiveLink, OnLink: true, Metric: 5, RouteType: 1}
+		want := sysribevents.BestChangeEntry{Prefix: netip.MustParsePrefix(value.prefix), Protocol: protocolStatic, NextHop: netip.MustParseAddr(value.gateway), Interface: sysribRecursiveLink, OnLink: true, Distance: 10, Metric: 5, RouteType: 1}
 		if replayAt != 0 {
 			want.Action = routeaction.Add
 		}
@@ -167,10 +167,10 @@ func sysribRecursiveResolved(ctx context.Context, p *sdk.Plugin, capture *sysrib
 			return err
 		}
 		if want.Prefix.Addr().Is6() {
-			if err := sysribKernel6(ctx, value.prefix, 1, value.gateway+" ", "dev "+sysribRecursiveLink+" ", "proto 250 ", "metric 5 "); err != nil {
+			if err := sysribKernel6(ctx, value.prefix, 1, value.gateway+" ", "dev "+sysribRecursiveLink+" ", "proto 250 ", "metric 10 "); err != nil {
 				return err
 			}
-		} else if err := importKernel(ctx, value.prefix, 1, value.gateway+" ", "dev "+sysribRecursiveLink+" ", "proto 250 ", "metric 5 "); err != nil {
+		} else if err := importKernel(ctx, value.prefix, 1, value.gateway+" ", "dev "+sysribRecursiveLink+" ", "proto 250 ", "metric 10 "); err != nil {
 			return err
 		}
 	}

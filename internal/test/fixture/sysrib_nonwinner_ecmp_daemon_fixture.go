@@ -167,7 +167,7 @@ func sysribNonwinnerECMPDriver(ctx context.Context, args []string) error {
 func sysribNonwinnerWant(updated, permitted bool) sysribevents.BestChangeEntry {
 	want := sysribevents.BestChangeEntry{Prefix: netip.MustParsePrefix(sysribNonwinnerTarget), Protocol: protocolOSPF,
 		NextHop: netip.MustParseAddr("198.18.234.1"), Interface: sysribNonwinnerLinkC, OnLink: true,
-		Weight: 3, Metric: 10, RouteType: 1}
+		Weight: 3, Distance: 20, Metric: 10, RouteType: 1}
 	if permitted {
 		secondary, weight := sysribNonwinnerSecondary, uint8(5)
 		if updated {

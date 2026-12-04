@@ -419,10 +419,10 @@ func importConnectedDriver(ctx context.Context, args []string) error {
 		if err := waitRIBWinner(ctx, p, importConnectedPermit, "connected"); err != nil {
 			return err
 		}
-		if err := importCandidateState(ctx, p, importConnectedPermit, "connected", 0, nil, true, "", ""); err != nil {
+		if err := importCandidateState(ctx, p, importConnectedPermit, "connected", 5, nil, true, "", ""); err != nil {
 			return err
 		}
-		if err := importCandidateState(ctx, p, importConnectedReject, "connected", 0, nil, false, "source", "connected import"); err != nil {
+		if err := importCandidateState(ctx, p, importConnectedReject, "connected", 5, nil, false, "source", "connected import"); err != nil {
 			return err
 		}
 		if winner, raw := ribWinner02(ctx, p, importConnectedReject); winner != "" {
