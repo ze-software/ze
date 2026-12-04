@@ -65,6 +65,7 @@ jobs:
           config: |
             paths-ignore:
               - gokrazy/modcache
+              - third_party/unkernel/upstream
 
       # A bare build excludes the feature-gated daemon and appliance surface.
       # These shipped combinations are generated from feature-gates.txt by

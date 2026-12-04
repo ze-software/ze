@@ -140,6 +140,18 @@ cache entry or copies the full database as a proof artifact.
 <!-- source: .github/workflows/codeql.yml -- Build Go shipped feature combinations -->
 <!-- source: .github/workflows/codeql.yml -- Prepare Go extraction evidence, Check Go extraction evidence, Retain Go extraction evidence -->
 
+### What CodeQL leaves out
+
+`paths-ignore` leaves out `gokrazy/modcache` (downloaded Go modules) and
+`third_party/unkernel/upstream`, a vendored copy of the Unkernel project
+pinned at one upstream commit (`third_party/unkernel/README.md`). Its
+JavaScript is not Ze's code: a finding there is reported to Unkernel and
+arrives with the next pinned copy, so scanning it here only produces alerts
+Ze cannot fix in place. Ze's own build scripts beside `upstream/` stay
+scanned. For the Go job, which builds manually, `paths-ignore` filters only
+the results, not what is extracted.
+<!-- source: .github/workflows/codeql.yml -- Initialize CodeQL -->
+
 ## Which verify events run
 
 Every push, pull request and manual dispatch reaches event selection. A push to
