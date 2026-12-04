@@ -2,15 +2,15 @@
 
 | Field | Value |
 |-------|-------|
-| Status | in-progress |
+| Status | done |
 | Priority | P1 |
 | Subsystem | bgp |
 | Release reason | Honor the explicit owner requirement to reconcile next hops after interface condition changes. |
 | Scope | protocol |
 | Depends | spec-command-failure-declarations |
-| Phase | 1/5 |
+| Phase | 5/5 |
 | Handoff | - |
-| Updated | 2026-12-03 |
+| Updated | 2026-12-04 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -1491,26 +1491,222 @@ obligation, so the comment must say which document each line answers to.
   an RS/RR claimant relays its pages. Ordinary learned and provider-owned
   origins use the selecting process and do not require the receive store.
 
-## Review Gate
-
-Research/source inspection is not design approval or implementation review.
-Independent implementation review runs remain empty until that phase.
-
-| Run | Scope | Reviewer | Result | Fixes / rerun |
-|-----|-------|----------|--------|---------------|
-
 ## Checklist
 
 ### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Interop tests for protocol features (or N-A with a reason)
+- [x] Tests written
+- [x] Tests FAIL (paste output — initial 14 trigger reds recorded in `Task`, `Test investigation (2026-11-15)`, and `job-rfc-boundaries-final-race-cfc4586c.log` / `job-rfc2545-neighbor-flip-array-fixed-ed3f0b43.log`)
+- [x] Tests PASS (paste output — all 14 existing trigger/control tests + all new reactor/RIB/Adj-RIB-In/GR/catalog tests pass under `-race`; all 3 Linux `.ci` tests pass 80/80 each = 240/240 under `stress-repro`; FRR 10.7.1 Docker interop `bgp-rfc2545-neighbor-condition-flip-frr` PASS 1/1)
+- [x] Interop tests for protocol features (`bgp-rfc2545-neighbor-condition-flip-frr` against FRR 10.7.1, assertions 1–12 + BoRR/EoRR refresh bracket survival)
 
 ### Goal Gates (MUST pass)
-- [ ] Research/design decisions approved in the main thread.
-- [ ] AC-1 through AC-12 and retained earlier review obligations demonstrated.
-- [ ] Current scoped tests pass in the main checkout, including race/order controls.
-- [ ] Native daemon/FRR subject transition and actual peer installation pass.
-- [ ] Producing-code discrimination, RFC audit bindings and documentation are current.
-- [ ] Independent implementation review is clean; native closure then removes this spec.
+- [x] Research/design decisions approved in the main thread (`Design-approved` recorded in `598f1a7bfc`).
+- [x] AC-1 through AC-12 and retained earlier review obligations demonstrated.
+- [x] Current scoped tests pass in the main checkout, including race/order controls.
+- [x] Native daemon/FRR subject transition and actual peer installation pass.
+- [x] Producing-code discrimination, RFC audit bindings and documentation are current.
+- [x] Independent implementation review is clean; native closure then removes this spec.
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Step 2 / 3A family-scoped Adj-RIB-In tuple paging (`9e954be0ea`):** Added optional trailing `family <afi/safi>` on `request bgp adj-rib-in replay-routes` (`internal/component/bgp/plugins/adj_rib_in/replay_page.go`: `replayRoutesCommand`, `replayFamilyPage`, `buildFamilyReplayPage`, `replayTupleHeap`) and `RelayReplayFamily` / `validateScopedReplayFamily` in `internal/core/bgp/ribevents/replay.go`, preserving legacy 2/3-arg sequence paging and 4-arg `source-progress` projection unchanged.
+- **Step 1a / Issue 5 send-scoped attribution & C-7 Expected revision (`598f1a7bfc`):** Deleted `Peer.sendingConfigStatic`; plumbed typed `ConfigStatic`, `NextHopSelf`, and `Selected` scalars through `wireu.SentOrigin`, `types.RawMessage`, `session_write.go`, `reactor_notify.go` (zero metadata map allocation), and `format/text_update.go` (skipping spoofed `Meta` keys); implemented C-7 Expected non-replay revision advancement in `session_ownership_walk.go`; recorded sent next hops in `staticWireSet` (`peer_static_wire.go`) for withdrawal fallback and added family restriction on `sendDefaultOriginateRoutes` (`peer_initial_sync.go`); emitted `nhop set self` on `FormatAnnounceCommand` `update hex` (`format.go`).
+- **Step 1b / AC-6, AC-10, AC-11 RIB rails (`f69cd710b2`):** Stored `NextHopSelf` and `Selected` on `ribOutEntry` across DirectBridge (`rib_structured.go`) and JSON (`rib.go`), added hidden `request bgp rib refeed-local` (`rib_commands.go`, `rib_replay.go`) and `request bgp rib refresh-selected` (`rib_commands.go`), widened Configured-phase refresh and pending-desired re-evaluation (`rib_selected_refresh_configured.go`, `rib_replay_pending.go`, `rib_replay_tx.go`) to direct local rows (`LocalOrigin && !ConfigStatic && !Selected`) while keeping `configuredKey` strictly `ConfigStatic && LocalOrigin`, returned `errReplayReceiptOvertaken` after `sendReplayAck` on transactional `ReplayPhaseCancelled`, added bracketed overtaken-receipt retries and 4-rung `opererr.New` error layout in `rib_resend_excluding_owner.go`, and added `TestGRReportsRefusedOwnerExcludedResend` (`plugins/gr/validation_cleanup_test.go`).
+- **Step 3a / C-8, AC-8, AC-9 ordered link-scope publication, stale-write stamp, overtaken warning & doctor (`b101741f39`):** Added monotonic `Reactor.readLinkTables` and per-peer `Peer.scopePublishMu` (`peer_forward_facts.go`, `link_scope.go`, `reactor_iface.go`), `thirdPartyGlobalTracker` (`trackedThirdPartyGlobalsMax = 4096` with overflow fallback), `Peer.scopeGeneration` and `Session.noteLinkScopeWrite` (`stale_readvertise_chain.go`, `session_write.go`, `forward_pool.go`, `reactor_api_forward.go`, `forward_rs.go`), `boundExpectedSkippedWarning` (`session_ownership.go`, `reactor_api_batch.go`, `replay_forward.go`), and runtime doctor check `bgp-next-hop-readvertise` (`doctor-bgp-next-hop-readvertise`, `readvertise_diagnostic.go`, `register_doctor_runtime.go`).
+- **Step 3b / AC-1..AC-5 per-peer worker & hold-before-cut refeed (`613cef78d5`):** Added `reactor_readvertise.go` (`Peer.readvertiseWorker`, `waitReadvertiseCooldown`, `candidateReadvertiseFamilies`, `runReadvertisePass`, `runOrdinaryReadvertisePass`, `runExplicitReadvertisePass`, `waitReadvertiseReceiveBarrier`), `Peer.readvertiseStaticRoutesForFamily` (`peer_static_wire.go`), and shared `Peer.authenticatedOrdinaryOwner` (`policy_final_kinds.go`), wired into `Peer.StartWithContext` (`peer.go`) and `Peer.refreshForwardFactsIfLiveSeq` (`peer_forward_facts.go`).
+- **Step 4–5 / tests, Linux `.ci`, FRR interop, RFC records, guides & AC-12 (`af1ce458e0`, `df0e9c989e`, `8009d2b953`, `22edec7500`, `507a517a03`, `8f83911880`, `e8dc1fdcb4`):** Added selected-refresh/profile-matrix/AIGP unit tests (`reactor_readvertise_selected_test.go`, `reactor_readvertise_profiles_test.go`), Linux fixtures and promoted `.ci` tests (`test/plugin/rfc2545-condition-flip-readvertise.ci`, `test/plugin/rfc2545-condition-flip-forked-adj-rib-in.ci`, `test/plugin/scoped-peer-prefix-refresh.ci`), updated `bgp-rfc2545-neighbor-condition-flip-frr` with GR/ERR checks, recorded RFC 2545/7313/8893 discrimination and independent audit verdicts, and declared all failures for all four commands with bidirectional tests (`rib_failure_decls.go`, `replay_failure_decls.go`, `render_bgp_failures_test.go`).
+
+### Bugs Found/Fixed
+- **Zero-value `attrpool.Handle` treated as valid (`f69cd710b2`):** `var attrHandle attrpool.Handle` evaluated `Handle(0).IsValid() == true`, skipping `packEventAttrs` in `rib.go:handleSent`; initialized to `attrpool.InvalidHandle` in `handleSent`, `handleSentStructured`, and `applyCommittedStage`. Covered by `TestRFC8212SourcePolicyRIBTransport` and `TestRIBRefeedLocalNextHopSelfAndExplicit`.
+- **Zone-scoped IPv6 peer matching (`8009d2b953`):** `resolveDestinationPeers` stripped IPv6 zones before comparing against `peer.Settings().Address`, causing `RelayStoredRoute` to return `errNoPeersMatch` for zone-scoped peers such as `fe80::2%sp`. Fixed via `Reactor.matchesAnyDestination`; covered by `TestResolveDestinationPeersAndRelayStoredRouteZoneScoped` and `test/plugin/scoped-peer-prefix-refresh.ci`.
+- **Forked JSON `bgp-adj-rib-in` MP_REACH next-hop preservation (`8009d2b953`):** `format=full` strips `MP_REACH_NLRI` from `raw.attributes` while carrying the full body in `raw.update`, so forked JSON stores dropped the link-local half of 32-octet pairs. Fixed via `Event.GetRawUpdateBytes` (`event.go`) and `mpReachNextHopHexFromUpdate` (`adj_rib_in/nlri_hex.go`); covered by `TestParseEventRawUpdateBytes`, `TestMPReachNextHopHexFromUpdate`, `TestFullJSONRoundTripPreservesRFC2545NextHop`, and `test/plugin/rfc2545-condition-flip-forked-adj-rib-in.ci`.
+- **RFC 2545 withdrawal fixture trigger syntax (`22edec7500`):** Used `mp ipv6/unicast add` in `plugin_fixture_rfc2545_condition_flip_linux.go` for the post-flip withdrawal trigger. Covered by `test/plugin/rfc2545-condition-flip-forked-adj-rib-in.ci` (80/80 PASS).
+
+### Documentation Updates
+- `docs/architecture/bgp/interface-event-reactions.md` (`b101741f39`, `507a517a03`) — updated all four departed passages (neighbor-change re-advertisement, ordered link-scope publication via `readLinkTables`/`scopePublishMu`, scoped-peer retained proof, and new Linux `.ci` tests) with source anchors (`peer_forward_facts.go`, `link_scope.go`, `reactor_readvertise.go`, `stale_readvertise_chain.go`, `plugin_fixture_rfc2545_condition_flip_linux.go`).
+- `docs/architecture/bgp/on-demand-origination.md` (`598f1a7bfc`) — updated departed tracking paragraph (`config-static` moved from `Meta` to typed sent-receipt scalars `ConfigStatic`, `NextHopSelf`, `Selected`).
+- `docs/architecture/update-building.md` (`598f1a7bfc`) — updated departed revision rule (C-7: `refeed-local` rebuild advances revision while replay preserves it) and send-scoped receipt attribution.
+- `docs/architecture/bgp/replay-cursor.md` (`9e954be0ea`) — documented C-7 rebuild departure and family-scoped `(MsgID, sequence)` tuple paging on both transports.
+- `docs/architecture/api/commands.md` (`9e954be0ea`, `f69cd710b2`), `docs/architecture/api/json-format.md` (`598f1a7bfc`), `docs/architecture/api/process-protocol.md` (`b101741f39`), `docs/architecture/wire/messages.md` (`598f1a7bfc`), `docs/architecture/core-design.md` (`b101741f39`), `docs/architecture/doctor-and-health-checks.md` (`b101741f39`), `docs/architecture/rib-transition.md` (`f69cd710b2`), `docs/architecture/plugin/rib-storage-design.md` (`f69cd710b2`), `docs/guide/command-reference.md` (`f69cd710b2`), `docs/guide/graceful-restart.md` (`f69cd710b2`), `docs/guide/route-reflection.md` (`8f83911880`), `docs/guide/route-injection.md` (`8f83911880`), `features/bgp-protocol.md` (`8f83911880`), `standards/rfc/short/rfc2545.md` (`8f83911880`), `standards/rfc/corrections/rfc2545.md` (`8f83911880`), `standards/rfc/short/rfc7313.md` (`8f83911880`), `ai/INDEX.md` (closure Commit A).
+- `./le doc check all`: 0 errors in any doc touched by this spec (597/597 YANG commands validated, 3179/3179 digest anchors resolve; only 3 unrelated pre-existing drift lines on `docs/guide/dataplane-features.md` and sandboxed sibling `../wiki` / `../gh-pages` paths).
+
+### Deviations from Plan
+- Split reactor readvertise unit tests across three files (`reactor_readvertise_test.go`, `reactor_readvertise_selected_test.go`, `reactor_readvertise_profiles_test.go`) to keep files focused and below the 1000-line threshold rather than concentrating all tests in one file.
+- Added `internal/component/bgp/plugins/rib/rib_failure_decls.go`, `internal/component/bgp/plugins/adj_rib_in/replay_failure_decls.go`, and `internal/le/cli/catalog/render_bgp_failures_test.go` to keep AC-12 failure declaration tables and catalog rendering verification cleanly modularized.
+- The helper name `waitReadvertiseReceiveBarrier` (`reactor_readvertise.go:643`) implements the spec's proposed `drainResendSources` + `DrainEventsApplied` + `ReadReplaySourceProgress` 2 s barrier in one cohesive function.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Initial Linux netlink `.ci` runs failed on zone-scoped peer `fe80::2%sp` and forked JSON `bgp-adj-rib-in` | `resolveDestinationPeers` stripped IPv6 zones before matching `peer.Settings().Address`, and `format=full` carried `MP_REACH_NLRI` in `raw.update` rather than `raw.attributes` | Live Linux netlink `.ci` testing on `claude` | Fixed both at source in `8009d2b953` with unit regressions (`TestResolveDestinationPeersAndRelayStoredRouteZoneScoped`, `TestFullJSONRoundTripPreservesRFC2545NextHop`) and proved 80/80 PASS on all three `.ci` tests |
+| approach | `ai/INDEX.md` lacked a discovery row for RFC 2545 condition-flip re-advertisement and `doctor-bgp-next-hop-readvertise` after implementation | New features and doctor checks require an `ai/INDEX.md` discovery entry (`ai/rules/repo-maintenance.md`) | Closure documentation/review pass | Added keyword row to `ai/INDEX.md` in closure Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| In-place re-advertisement on RFC 2545 / RFC 4659 / third-party Link-Local condition flips without session reset | Done | `internal/component/bgp/reactor/reactor_readvertise.go:239` (`runReadvertisePass`), `peer_forward_facts.go:362` (`refreshForwardFactsIfLiveSeq`) | Candidate IPv6-capable families only; zero session reset |
+| Per-peer long-lived coalescing worker with 1A burst coalescing (0 ms first pass, 1 s cooldown, max 1 trailing pass) | Done | `internal/component/bgp/reactor/reactor_readvertise.go:102` (`readvertiseWorker`), `142` (`waitReadvertiseCooldown`), `peer.go:2276` | Started on `p.wg` in `Peer.StartWithContext`; no cross-peer blocking |
+| Hold-before-cut explicit-role replay with 2 s source-publication + `DrainEventsApplied` + source-progress barrier | Done | `internal/component/bgp/reactor/reactor_readvertise.go:434` (`runExplicitReadvertisePass`), `643` (`waitReadvertiseReceiveBarrier`) | `beginPolicyReplay` before cuts, `flushPolicyReplay` under `passCtx` before `defer endPolicyReplay` |
+| Family-scoped `(MsgID, sequence)` tuple paging on both internal and forked `bgp-adj-rib-in` | Done | `internal/component/bgp/plugins/adj_rib_in/replay_page.go:102` (`replayFamilyPage`), `271` (`buildFamilyReplayPage`), `internal/core/bgp/ribevents/replay.go` (`RelayReplayFamily`) | Legacy 2/3-arg sequence and 4-arg `source-progress` preserved |
+| Ordinary destination refresh rail (`refresh-selected`), whole-family bracket (W1–W7), direct-row rebuild (`refeed-local`) | Done | `internal/component/bgp/plugins/rib/rib_commands.go:2175` (`refreshSelectedCommand`), `2250` (`refeedLocalCommand`), `rib_replay.go:955` (`refeedLocal`), `rib_selected_refresh_configured.go` | Bound Expected non-replay rebuilds; Configured phase replays direct rows + retries overtaken receipts |
+| Send-scoped `ConfigStatic`, `NextHopSelf`, `Selected` scalars; delete `Peer.sendingConfigStatic` | Done | `internal/component/bgp/wireu/wire_update.go:366`, `types/rawmessage.go:54`, `reactor/session_write.go:1211`, `reactor_notify.go`, `format/text_update.go:931` | Zero metadata map allocation on internal receipt; spoofed `Meta` keys ignored |
+| Ordered link-scope publication (`readLinkTables`, `scopePublishMu`) and stale-write stamp (`scopeGeneration`, `noteLinkScopeWrite`) | Done | `internal/component/bgp/reactor/peer_forward_facts.go:278`, `362`, `link_scope.go:147`, `stale_readvertise_chain.go:184` | Prevents reload/establishment from regressing newer watch reads; stale write schedules trailing pass |
+| Owner-excluded resend overtaken-receipt retry inside bracket + 4-rung `opererr.New` error + `bgp-gr` refusal report | Done | `internal/component/bgp/plugins/rib/rib_resend_excluding_owner.go:495` (`buildFailureError`), `resendExcludedKeyTransactional`, `rib_replay_tx.go`, `plugins/gr/gr.go:1031` | Covers both transactional (`ReplayPhaseCancelled`) and non-transactional (`UpdateRouteOutput.Warnings`) paths |
+| Runtime doctor check `bgp-next-hop-readvertise` (`doctor-bgp-next-hop-readvertise`) | Done | `internal/component/bgp/reactor/readvertise_diagnostic.go:24`, `92`, `129`, `register_doctor_runtime.go` | `DoctorPhaseRuntime`; deduplicated coded `Warn` log; clears on pass success, session reset, or stop |
+| Command failure declarations on all four commands with bidirectional tests | Done | `internal/component/bgp/plugins/rib/rib_failure_decls.go`, `plugins/adj_rib_in/replay_failure_decls.go`, `rib.go`, `adj_rib_in/rib.go` | Verified in both directions and in visible/hidden catalog output |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestRFC2545SharedSubnetLossReadvertisesGlobalOnly`, `TestRFC2545ConditionFlipNextHopProfiles`, `test/plugin/rfc2545-condition-flip-readvertise.ci`, `test/plugin/scoped-peer-prefix-refresh.ci` | Approved S-1 family unit; 16/24-octet stripping and ineligible withdrawal |
+| AC-2 | Done | `TestRFC2545ConditionFlipNextHopProfiles`, `test/plugin/rfc2545-condition-flip-readvertise.ci`, `test/plugin/scoped-peer-prefix-refresh.ci` | 32/48-octet pair restoration and previously withheld route delivery |
+| AC-3 | Done | `TestRFC2545ReadvertiseBurstCoalescing` | 0 ms first flip, 1 s per-peer cooldown, max 1 trailing pass, no-op on unrelated/reorder |
+| AC-4 | Done | `TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute`, `TestRFC2545KnownNeighborReplacementReadvertisesRetainedRoute`, `bgp-rfc2545-neighbor-condition-flip-frr` (PASS 1/1), `standards/rfc/short/rfc2545.md`, `standards/rfc/corrections/rfc2545.md` | Both `RFC2545-3-3` and `RFC2545-3-6` stay `{partial}` with re-advertisement clause removed from gap |
+| AC-5 | Done | `TestRFC2545WatchReplayConcurrentWithdrawalEndsWithdrawn`, `test/plugin/rfc2545-condition-flip-forked-adj-rib-in.ci` | Hold-before-cut, 2 s barrier, ascending `(MsgID, seq)` replay, flush-before-release |
+| AC-6 | Done | `TestRIBRefeedLocalNextHopSelfAndExplicit`, `TestAdjRIBInReplayRoutesFamilySelector`, `TestRFC2545SelectedRefreshOnFlip`, `TestAppendSentMessageTypedReceiptProvenanceAndSpoofRejection`, `TestFormatAnnounceCommand_HexNhopSelfAndExplicit` | Both DirectBridge and forked JSON transports; `show bgp rib sent` display preserved |
+| AC-7 | Done | `TestRFC2545ConfigStaticAttributionOverlap` (`-race -count=20`) | `Peer.sendingConfigStatic` deleted; zero cross-writer contamination |
+| AC-8 | Done | `TestRFC2545ReadvertiseDiagnosticRaiseAndClear`, `TestRFC2545ScopedRSWithoutReceiveStoreControl`, `test/plugin/rfc2545-condition-flip-readvertise.ci` (80/80 PASS) | Runtime doctor check raise/clear + Linux netlink `.ci` |
+| AC-9 | Done | `TestRFC2545StaleScopeWriteStartsPass`, `TestRFC2545LinkScopePublicationOrder`, `TestRFC2545AIGPCoexistenceControl` | Ordered table reads + `scopePublishMu` + `scopeGeneration` / `noteLinkScopeWrite` |
+| AC-10 | Done | `TestRFC2545SelectedRefreshOnFlip`, `TestRFC2545BoundExpectedSkippedKeyWarning`, `TestRFC2545StaticPassKeepsOtherFamilies`, `RFC7313-4-2` discrimination & audit | Whole-family W1–W7 bracket, ADD-PATH direct + dispatcher paths, transactional + non-transactional overtaken retries |
+| AC-11 | Done | `TestRIBOwnerExcludedResendRetriesOvertakenReplay`, `TestOwnerExcludedResendOperatorErrorPrecedence`, `TestGRReportsRefusedOwnerExcludedResend` | Both transactional (`ReplayPhaseCancelled`) and non-transactional retries + `bgp-gr` refusal reporting |
+| AC-12 | Done | `TestRIBCommandFailureDeclarations`, `TestAdjRIBInReplayRoutesFailureDeclarations`, `TestRenderIncludesRFC2545CommandFailureDeclarations` | Bidirectional coverage across all 4 commands, 4-rung fix precedence, visible + hidden catalog rendering |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestRFC2545NeighborWatchUsesAddressSnapshot`, `TestRFC2545NeighborKnownAtReceiptReachesSocket`, `TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute`, `TestRFC2545RefreshedFactsReachStoredReplaySocket`, `TestRFC2545QueuedNeighborReplayEndsWithdrawn` | Done | `internal/component/bgp/reactor/rfc2545_neighbor_late_discovery_test.go` | All passing; tagged `RFC2545-3-3` & `RFC2545-3-6` positive |
+| `TestRFC2545KnownNeighborReplacementReadvertisesRetainedRoute`, `TestRFC2545SharedSubnetLossReadvertisesGlobalOnly`, `TestRFC2545WatchReplayConcurrentWithdrawalEndsWithdrawn` | Done | `internal/component/bgp/reactor/rfc2545_neighbor_transition_test.go` | All passing under `-race` |
+| `TestRFC2545ReadvertiseBurstCoalescing`, `TestRFC2545ConfigStaticAttributionOverlap`, `TestRFC2545ReadvertiseDiagnosticRaiseAndClear`, `TestRFC2545ScopedRSWithoutReceiveStoreControl`, `TestRFC2545StaleScopeWriteStartsPass`, `TestRFC2545LinkScopePublicationOrder`, `TestRFC2545StaticPassKeepsOtherFamilies`, `TestRFC2545SentReceiptSelectedAndExpectedRevision`, `TestRFC2545ExpectedNonReplayCallerCensus`, `TestRFC2545BoundExpectedSkippedKeyWarning`, `TestResolveDestinationPeersAndRelayStoredRouteZoneScoped` | Done | `internal/component/bgp/reactor/reactor_readvertise_test.go` | All passing under `-race` |
+| `TestRFC2545SelectedRefreshOnFlip` | Done | `internal/component/bgp/reactor/reactor_readvertise_selected_test.go` | Split file; tagged `RFC7313-4-2` & `RFC2545-3-3` positive |
+| `TestRFC2545ConditionFlipNextHopProfiles`, `TestRFC2545AIGPCoexistenceControl` | Done | `internal/component/bgp/reactor/reactor_readvertise_profiles_test.go` | Split file; all profiles + AIGP coexistence controls |
+| `TestAdjRIBInReplayRoutesFamilySelector`, `TestAdjRIBInReplayRoutesFailureDeclarations` | Done | `internal/component/bgp/plugins/adj_rib_in/replay_page_test.go`, `internal/core/bgp/ribevents/replay_test.go` | Both transports + bidirectional AC-12 |
+| `TestRIBRefeedLocalNextHopSelfAndExplicit`, `TestRIBCommandFailureDeclarations`, `TestRIBOwnerExcludedResendRetriesOvertakenReplay`, `TestOwnerExcludedResendOperatorErrorPrecedence` | Done | `internal/component/bgp/plugins/rib/rib_refeed_local_test.go`, `rib_refresh_selected_test.go`, `rib_resend_excluding_owner_test.go` | DirectBridge + JSON + both replay modes + 4-rung precedence |
+| `TestGRReportsRefusedOwnerExcludedResend` | Done | `internal/component/bgp/plugins/gr/validation_cleanup_test.go` | DirectBridge + RPC refusal reporting |
+| `TestRenderIncludesRFC2545CommandFailureDeclarations` | Done | `internal/le/cli/catalog/render_bgp_failures_test.go` | Visible + hidden catalog rendering |
+| `test/plugin/rfc2545-condition-flip-readvertise.ci`, `test/plugin/rfc2545-condition-flip-forked-adj-rib-in.ci`, `test/plugin/scoped-peer-prefix-refresh.ci` | Done | `test/plugin/` | All 3 promoted and verified 80/80 PASS each (240/240) under `stress-repro` on `claude` |
+| `bgp-rfc2545-neighbor-condition-flip-frr` | Done | `test/interop/scenarios/bgp-rfc2545-neighbor-condition-flip-frr/`, `internal/le/interoplab/bgp/check_rfc2545_neighbor_flip.go` | Live FRR 10.7.1 Docker interop PASS 1/1 on `claude` (assertions 1–12 + GR/ERR BoRR/EoRR survival) |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/bgp/reactor/` (`reactor_readvertise.go`, `readvertise_diagnostic.go`, `peer_forward_facts.go`, `link_scope.go`, `reactor_iface.go`, `peer.go`, `peer_initial_sync.go`, `peer_static_wire.go`, `peer_static_restore.go`, `policy_reload.go`, `policy_final_kinds.go`, `forward_pool.go`, `forward_bucket.go`, `forward_rs.go`, `reactor_api_batch.go`, `reactor_api_forward.go`, `reactor_api_forward_batch.go`, `reactor_api_relay.go`, `reactor_notify.go`, `session.go`, `session_ownership.go`, `session_ownership_walk.go`, `session_write.go`, `stale_readvertise_chain.go`, `relay_bound.go`, `replay_forward.go`, `replay_transition.go`, `register_doctor_runtime.go`, tests) | Done | Implemented across commits `598f1a7bfc`, `b101741f39`, `613cef78d5`, `af1ce458e0`, `8009d2b953`, `8f83911880` |
+| `internal/component/bgp/plugins/rib/` (`rib.go`, `rib_commands.go`, `rib_replay.go`, `rib_replay_pending.go`, `rib_replay_tx.go`, `rib_resend_excluding_owner.go`, `rib_selected_refresh.go`, `rib_selected_refresh_configured.go`, `rib_structured.go`, `ribout_entry.go`, `rib_failure_decls.go`, tests) | Done | Implemented in `f69cd710b2`, `e8dc1fdcb4` |
+| `internal/component/bgp/plugins/adj_rib_in/` (`replay_page.go`, `replay_sources.go`, `replay_failure_decls.go`, `nlri_hex.go`, `rib.go`, tests) & `internal/core/bgp/ribevents/replay.go` | Done | Implemented in `9e954be0ea`, `f69cd710b2`, `8009d2b953`, `e8dc1fdcb4` |
+| `internal/component/bgp/` (`format.go`, `event.go`, `format/text_update.go`, `types/rawmessage.go`, `types/types.go`, `wireu/wire_update.go`) & `plugins/gr/validation_cleanup_test.go` | Done | Implemented in `598f1a7bfc`, `f69cd710b2`, `8009d2b953` |
+| Linux fixtures, `.ci` tests, FRR interop scenario, RFC records & architecture/user docs | Done | Implemented in `df0e9c989e`, `22edec7500`, `507a517a03`, `8f83911880`, plus closure Commit A |
+
+### Audit Summary
+- **Total items:** 12 acceptance criteria, 10 task requirements, 26+ unit test suites, 3 Linux `.ci` tests, 1 FRR 10.7.1 interop scenario, 21 doc/RFC files.
+- **Done:** All.
+- **Partial:** 0.
+- **Skipped:** 0.
+- **Changed:** 3 minor file/symbol organization choices recorded in `Deviations from Plan` above.
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Re-advertise affected IPv6-capable candidate families in place on shared-subnet loss/gain without resetting the BGP session (AC-1, AC-2, B2) | Functional `.ci` + Unit | `test/plugin/rfc2545-condition-flip-readvertise.ci` (80/80 PASS on Linux netlink `claude`), `test/plugin/scoped-peer-prefix-refresh.ci` (80/80 PASS), `TestRFC2545SharedSubnetLossReadvertisesGlobalOnly`, `TestRFC2545ConditionFlipNextHopProfiles` (`reactor_readvertise.go::Peer.runReadvertisePass`) |
+| Re-advertise third-party global next hops when the kernel neighbor table discovers or moves a unique Link-Local and prove peer installation (AC-4, `RFC2545-3-3`/`RFC2545-3-6`) | Docker Interop + Unit + RFC Discrimination | `bgp-rfc2545-neighbor-condition-flip-frr` against FRR 10.7.1 (PASS 1/1 on `claude`, assertions 1–12 including BoRR/EoRR refresh survival and FIB/RIB installation via Link-Local), `TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute`, `TestRFC2545KnownNeighborReplacementReadvertisesRetainedRoute`, `standards/rfc/discrimination/rfc2545/RFC2545-3-{3,6}.json` |
+| Coalesce bursts per peer without cross-peer head-of-line blocking (AC-3, 1A, C-4) | Unit | `TestRFC2545ReadvertiseBurstCoalescing` (`reactor_readvertise.go::Peer.readvertiseWorker`, `waitReadvertiseCooldown`) |
+| Preserve live withdrawal ordering on explicit-role destinations across both internal and forked stores (AC-5, B1, 3A) | Functional `.ci` + Unit | `test/plugin/rfc2545-condition-flip-forked-adj-rib-in.ci` (80/80 PASS on Linux netlink `claude`), `TestRFC2545WatchReplayConcurrentWithdrawalEndsWithdrawn`, `TestAdjRIBInReplayRoutesFamilySelector` (`reactor_readvertise.go::runExplicitReadvertisePass`, `waitReadvertiseReceiveBarrier`, `adj_rib_in/replay_page.go::buildFamilyReplayPage`) |
+| Preserve `self`/explicit intent, send-scoped attribution, ordered link-scope publication, and stale-write correction (AC-6, AC-7, AC-9, C-7, C-8) | Unit (`-race -count=20`) | `TestRFC2545ConfigStaticAttributionOverlap`, `TestRIBRefeedLocalNextHopSelfAndExplicit`, `TestRFC2545LinkScopePublicationOrder`, `TestRFC2545StaleScopeWriteStartsPass`, `TestRFC2545AIGPCoexistenceControl` (`peer_forward_facts.go::refreshForwardFactsIfLiveSeq`, `stale_readvertise_chain.go::Session.noteLinkScopeWrite`, `session_ownership_walk.go`) |
+| Guarantee whole-family BoRR/EoRR brackets and overtaken-replay retries on both replay paths (AC-10, AC-11, `RFC7313-4-2`) | Unit + RFC Discrimination + Interop | `TestRFC2545SelectedRefreshOnFlip`, `TestRIBOwnerExcludedResendRetriesOvertakenReplay`, `TestGRReportsRefusedOwnerExcludedResend`, `standards/rfc/discrimination/rfc7313/RFC7313-4-2.json`, `bgp-rfc2545-neighbor-condition-flip-frr` (`rib_replay_tx.go::executeReplayTransition`, `rib_selected_refresh_configured.go::replayConfiguredSent`, `rib_resend_excluding_owner.go::resendExcludedKeyTransactional`) |
+| Surface degraded passes via runtime doctor check and declare all command failures bidirectionally (AC-8, AC-12) | Unit | `TestRFC2545ReadvertiseDiagnosticRaiseAndClear`, `TestRFC2545ScopedRSWithoutReceiveStoreControl`, `TestRIBCommandFailureDeclarations`, `TestAdjRIBInReplayRoutesFailureDeclarations`, `TestRenderIncludesRFC2545CommandFailureDeclarations` (`readvertise_diagnostic.go::registerReadvertiseDiagnostic`, `rib_failure_decls.go`, `replay_failure_decls.go`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None — all in-scope items (AC-1 through AC-12, B1, B2, Issue 3, Issue 5, C-1..C-9, S-1) are complete. The at-advertisement clause of `RFC2545-3-3`/`RFC2545-3-6` ("the field carries the global alone while the condition holds" when the neighbor table names no unique Link-Local) is explicitly out of scope per `Ownership` and stays `{partial}`. | Out of scope by owner decision | None (explicitly non-goal limit; follow-up Link-Local-only capability work is owned by `plan/release/fixes/spec-bgp-link-local-only-next-hop.md`) |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/rfc2545-readvertise-on-condition-flip-4c53b772-5673-40ff-817a-2224f6fa3560.md` |
+| `./le spec review check` | `review_gate: OK (143 code files, clean, hashes match tmp/review/rfc2545-readvertise-on-condition-flip-4c53b772-5673-40ff-817a-2224f6fa3560.md)` |
+| Rounds | `1` (independent closure review over all 12 implementation commits + prereq `Spec-work` population; 0 BLOCKER, 0 ISSUE, 1 trivial doc-discovery NOTE resolved inline in `ai/INDEX.md`) |
+| Reviewer lenses used | Lens 1 (wiring, logic, concurrency, edge cases, removed-behavior, guard audit), Lens 2 (security, allocations, boundary/error surface), Lens 3 (design-documents lens across all `agrees`/`departs` rows, `/ze-review-spec` completeness, RFC compliance, 7-question `docs/contributing/ze-go-style.md` style pass) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | NOTE | `ai/INDEX.md` lacked a keyword discovery row for RFC 2545 condition-flip re-advertisement and `doctor-bgp-next-hop-readvertise` | `ai/INDEX.md` | Closure Commit A: added discovery row beside `command failures` |
+
+### Run 1
+- Automated pre-checks: `./le test weakened check base 9e954be0ea~1` CLEAN (168 changed test files examined, 0 unexplained weakenings); `./le repo check` 0 issues in touched files (7 unrelated pre-existing issues); `./le doc check all` 0 anchor/contract/rule issues in touched files (597/597 commands validated, 3179/3179 digest anchors resolve).
+- Independent review of commits `9e954be0ea`, `598f1a7bfc`, `f69cd710b2`, `b101741f39`, `613cef78d5`, `af1ce458e0`, `df0e9c989e`, `8009d2b953`, `22edec7500`, `507a517a03`, `8f83911880`, and `e8dc1fdcb4`: wiring verified end-to-end; hold-before-cut ordering, ordered link-scope publication, send-scoped attribution, transactional/non-transactional overtaken-receipt retries, 4-rung `opererr.New` layout, and all 4 departed pages verified against source; 7-question Go style pass run explicitly and clean (only 3 `init()` `panic("BUG: ...")` calls, zero socket-reachable panics; every worker loop, queue, retry, and `thirdPartyGlobals` cache bounded).
+- **Verdict: 0 BLOCKER, 0 ISSUE, 1 NOTE (CLEAN).**
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/bgp/reactor/reactor_readvertise.go` | Yes | `-rw-r--r--@ 1 thomas staff 25862 3 Dec 18:37 internal/component/bgp/reactor/reactor_readvertise.go` |
+| `internal/component/bgp/reactor/readvertise_diagnostic.go` | Yes | `-rw-r--r--@ 1 thomas staff 6027 3 Dec 16:37 internal/component/bgp/reactor/readvertise_diagnostic.go` |
+| `internal/component/bgp/reactor/reactor_readvertise_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 79551 3 Dec 23:28 internal/component/bgp/reactor/reactor_readvertise_test.go` |
+| `internal/component/bgp/reactor/reactor_readvertise_selected_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 42100 4 Dec 00:23 internal/component/bgp/reactor/reactor_readvertise_selected_test.go` |
+| `internal/component/bgp/reactor/reactor_readvertise_profiles_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 57889 3 Dec 19:36 internal/component/bgp/reactor/reactor_readvertise_profiles_test.go` |
+| `internal/component/bgp/format/sent_receipt_meta_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 3346 3 Dec 14:50 internal/component/bgp/format/sent_receipt_meta_test.go` |
+| `internal/component/bgp/plugins/rib/rib_refeed_local_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 19970 3 Dec 16:32 internal/component/bgp/plugins/rib/rib_refeed_local_test.go` |
+| `internal/component/bgp/plugins/rib/rib_refresh_selected_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 76340 4 Dec 01:45 internal/component/bgp/plugins/rib/rib_refresh_selected_test.go` |
+| `internal/component/bgp/plugins/rib/rib_failure_decls.go` | Yes | `-rw-r--r--@ 1 thomas staff 14548 4 Dec 01:34 internal/component/bgp/plugins/rib/rib_failure_decls.go` |
+| `internal/component/bgp/plugins/adj_rib_in/replay_failure_decls.go` | Yes | `-rw-r--r--@ 1 thomas staff 5461 4 Dec 01:34 internal/component/bgp/plugins/adj_rib_in/replay_failure_decls.go` |
+| `internal/le/cli/catalog/render_bgp_failures_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 6655 4 Dec 01:39 internal/le/cli/catalog/render_bgp_failures_test.go` |
+| `internal/test/fixture/plugin_fixture_rfc2545_condition_flip_linux.go` | Yes | `-rw-r--r--@ 1 thomas staff 24153 3 Dec 23:40 internal/test/fixture/plugin_fixture_rfc2545_condition_flip_linux.go` |
+| `internal/test/fixture/register_rfc2545_condition_flip_linux.go` | Yes | `-rw-r--r--@ 1 thomas staff 402 3 Dec 19:10 internal/test/fixture/register_rfc2545_condition_flip_linux.go` |
+| `test/plugin/rfc2545-condition-flip-readvertise.ci` | Yes | `-rw-r--r--@ 1 thomas staff 5298 3 Dec 19:12 test/plugin/rfc2545-condition-flip-readvertise.ci` |
+| `test/plugin/rfc2545-condition-flip-forked-adj-rib-in.ci` | Yes | `-rw-r--r--@ 1 thomas staff 7712 4 Dec 00:00 test/plugin/rfc2545-condition-flip-forked-adj-rib-in.ci` |
+| `test/plugin/scoped-peer-prefix-refresh.ci` | Yes | `-rw-r--r--@ 1 thomas staff 9700 3 Dec 22:53 test/plugin/scoped-peer-prefix-refresh.ci` |
+| `website/changes/fragments/rfc2545-readvertise-on-condition-flip.md` | Yes | `-rw-r--r--@ 1 thomas staff 3455 4 Dec 02:00 website/changes/fragments/rfc2545-readvertise-on-condition-flip.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Candidate-family loss strips 32/48-octet next hops to 16/24-octet or withdraws ineligible output without session reset | `reactor_readvertise.go:182` (`candidateReadvertiseFamilies`), `reactor_readvertise.go:239` (`runReadvertisePass`), `rfc2545_neighbor_transition_test.go:128` (`TestRFC2545SharedSubnetLossReadvertisesGlobalOnly`), `reactor_readvertise_profiles_test.go:420`, `test/plugin/rfc2545-condition-flip-readvertise.ci`, `test/plugin/scoped-peer-prefix-refresh.ci` |
+| AC-2 | Shared-subnet gain restores 32/48-octet pairs and delivers previously withheld retained routes | `reactor_readvertise.go:285` (`runOrdinaryReadvertisePass`), `434` (`runExplicitReadvertisePass`), `reactor_readvertise_profiles_test.go:420`, `test/plugin/rfc2545-condition-flip-readvertise.ci` seq 5, `test/plugin/scoped-peer-prefix-refresh.ci` seq 8 |
+| AC-3 | Per-peer worker runs first flip at 0 ms and coalesces bursts behind 1 s cooldown into max 1 trailing pass | `reactor_readvertise.go:102` (`readvertiseWorker`), `142` (`waitReadvertiseCooldown`), `peer_forward_facts.go:430` (`effectiveLinkScopeChanged`), `reactor_readvertise_test.go:1329` (`TestRFC2545ReadvertiseBurstCoalescing`) |
+| AC-4 | Third-party Link-Local discovery/move re-advertises retained routes; FRR installs via Link-Local; RFC 2545 rows drop re-advertisement gap clause and stay `{partial}` | `rfc2545_neighbor_late_discovery_test.go:296`, `rfc2545_neighbor_transition_test.go:106`, `internal/le/interoplab/bgp/check_rfc2545_neighbor_flip.go` (PASS 1/1), `standards/rfc/short/rfc2545.md` (`RFC2545-3-3`, `RFC2545-3-6`), `standards/rfc/corrections/rfc2545.md` |
+| AC-5 | Explicit-role pass raises hold before cuts, drains sources + `DrainEventsApplied` + `ReadReplaySourceProgress` in 2 s budget, relays ascending `(MsgID, seq)`, flushes before release | `reactor_readvertise.go:500` (`beginPolicyReplay`), `504` (`waitReadvertiseReceiveBarrier`), `582` (`RelayReplayFamily`), `594` (`flushPolicyReplay`), `rfc2545_neighbor_transition_test.go:154`, `test/plugin/rfc2545-condition-flip-forked-adj-rib-in.ci` |
+| AC-6 | Ordinary refresh re-elects winners; `refeed-local` rebuilds `!Selected` direct rows preserving `NextHopSelf` with `show bgp rib sent` unchanged; family pages work on both transports | `rib_commands.go:2175` (`refreshSelectedCommand`), `2250` (`refeedLocalCommand`), `rib_replay.go:895` (`collectDirectRefeedRowsLocked`), `955` (`refeedLocal`), `format.go:27` (`nhop set self`), `adj_rib_in/replay_page.go:271` (`buildFamilyReplayPage`), `rib_refeed_local_test.go`, `replay_page_test.go` |
+| AC-7 | `Peer.sendingConfigStatic` deleted; send-scoped `ConfigStatic`/`NextHopSelf`/`Selected` scalars never cross-contaminate | `git grep sendingConfigStatic` -> 0 hits; `wire_update.go:366`, `rawmessage.go:54`, `session_write.go:1211`, `text_update.go:931`, `reactor_readvertise_test.go:64` (`TestRFC2545ConfigStaticAttributionOverlap`, `-race -count=20`) |
+| AC-8 | Runtime doctor check `bgp-next-hop-readvertise` (`doctor-bgp-next-hop-readvertise`) raises/clears + Linux netlink `.ci` | `readvertise_diagnostic.go:17`, `24`, `92`, `129`, `register_doctor_runtime.go`, `reactor_readvertise_test.go:1165`, `1675`, `test/plugin/rfc2545-condition-flip-readvertise.ci` |
+| AC-9 | Ordered table reads (`readLinkTables`), per-peer `scopePublishMu`, and `scopeGeneration` / `noteLinkScopeWrite` stale-write detection | `peer_forward_facts.go:278`, `362`, `link_scope.go:147`, `stale_readvertise_chain.go:184`, `session_write.go:1145`, `reactor_readvertise_test.go:579`, `779`, `reactor_readvertise_profiles_test.go:946` |
+| AC-10 | Whole-family BoRR/EoRR bracket covers W1–W7 + ADD-PATH direct paths + overtaken retries on both transactional and non-transactional paths | `rib_selected_refresh_configured.go`, `rib_replay_tx.go`, `rib_replay_pending.go`, `session_ownership.go:1047`, `reactor_api_batch.go:162`, `reactor_readvertise_selected_test.go:668` (`TestRFC2545SelectedRefreshOnFlip`) |
+| AC-11 | `clear bgp rib out-excluding-owner` retries overtaken replays inside open bracket on both paths, emits 4-rung `opererr.New` on budget exhaustion, and `bgp-gr` reports refusals | `rib_resend_excluding_owner.go:495`, `resendExcludedKeyTransactional`, `rib_resend_excluding_owner_test.go`, `plugins/gr/gr.go:1032`, `plugins/gr/validation_cleanup_test.go:96` (`TestGRReportsRefusedOwnerExcludedResend`) |
+| AC-12 | All four commands declare every handler failure mode in the command registry, proven bidirectionally and rendered in help/catalog | `rib_failure_decls.go:77`, `144`, `200`, `adj_rib_in/replay_failure_decls.go:20`, `rib_refresh_selected_test.go` (`TestRIBCommandFailureDeclarations`), `replay_page_test.go` (`TestAdjRIBInReplayRoutesFailureDeclarations`), `render_bgp_failures_test.go` (`TestRenderIncludesRFC2545CommandFailureDeclarations`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Real Linux netlink address prefix loss/restore on surviving eBGP TCP session (`bgp-rib` `refresh-selected`) | `test/plugin/rfc2545-condition-flip-readvertise.ci` | Yes — read lines 1–112: `option=needs-linux:caps=net-admin`, verifies 32B -> 16B -> 32B MP_REACH_NLRI on `conn=1` without source resend or withdrawal, plus sentinel listener refresh fences; 80/80 PASS under `stress-repro` on `claude` (`507a517a03`) |
+| Real Linux netlink address prefix loss/restore with forked `bgp-adj-rib-in` (`process separate`) behind `bgp-rs` + post-flip live withdrawal | `test/plugin/rfc2545-condition-flip-forked-adj-rib-in.ci` | Yes — read lines 1–159: `option=needs-linux:caps=net-admin`, verifies family-scoped IPv6 32B -> 16B -> 32B replay with IPv4 untouched, nonzero `msg-id` with absent aggregate `ingested-msg-id`, and post-flip live MP_UNREACH clearing store without resurrection; 80/80 PASS under `stress-repro` on `claude` (`507a517a03`) |
+| Real Linux netlink scoped-peer (`fe80::2%sp`) `fe80::100/64` loss/restore withdrawing retained 5731 and restoring 5731+5732 | `test/plugin/scoped-peer-prefix-refresh.ci` | Yes — read lines 1–183: `option=needs-linux:caps=net-admin`, verifies Phase 1 5731+5741, Loss MP_UNREACH 5731 + S-1 5741, Phase 2 withheld 5732 + 5742, Restore 5731+5732+5741+5742, Phase 3 fresh 5733+5743 on `conn=1`; 80/80 PASS under `stress-repro` on `claude` (`507a517a03`) |
+| Real kernel neighbor ambiguous-to-unique transition -> `bgp-rib` -> FRR 10.7.1 RIB/FIB installation + GR/ERR BoRR/EoRR survival | `test/interop/scenarios/bgp-rfc2545-neighbor-condition-flip-frr/` | Yes — read `ze.conf`, `frr.conf`, and `check_rfc2545_neighbor_flip.go`: bilateral GR + ERR negotiated, `routeRefreshRecv >= before + 2`, subject flips 16B -> 32B and installs via Link-Local, setup controls survive EoRR; PASS 1/1 on `claude` (`507a517a03`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `policyReplayHolds` / `beginPolicyReplay` / `flushPolicyReplay` / `endPolicyReplay` reused cleanly with hold-before-cut ordering in `reactor_readvertise.go:500-594`; proven by `TestRFC2545WatchReplayConcurrentWithdrawalEndsWithdrawn` under `-race` and `test/plugin/rfc2545-condition-flip-forked-adj-rib-in.ci` (80/80 PASS) |
+| A-2 | confirmed | Typed `NextHopSelf` and `Selected` scalars flow through `wireu.SentOrigin` -> `types.RawMessage` / JSON `route-meta` -> `ribOutEntry` without changing `show bgp rib sent`, and `FormatAnnounceCommand` `nhop set self` round-trips through `parseWireNhopSection`; proven by `TestRIBRefeedLocalNextHopSelfAndExplicit`, `TestAppendSentMessageTypedReceiptProvenanceAndSpoofRejection`, and `TestFormatAnnounceCommand_HexNhopSelfAndExplicit` |
+| A-3 | confirmed | Long-lived per-peer `Peer.readvertiseWorker` + `p.clock` cooldown timer (0 ms first pass, 1 s cooldown, max 1 trailing pass, joined on `p.wg`) bounds bursts without cross-peer head-of-line delay and stops cleanly; proven by `TestRFC2545ReadvertiseBurstCoalescing` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Departed architecture pages (`interface-event-reactions.md`, `on-demand-origination.md`, `update-building.md`, `replay-cursor.md`) | Updated in `9e954be0ea`, `598f1a7bfc`, `b101741f39`, `507a517a03` with source anchors matching current producers (`peer_forward_facts.go`, `link_scope.go`, `reactor_readvertise.go`, `session_ownership_walk.go`, `adj_rib_in/replay_page.go`) | Yes (`./le doc check all`: 0 errors in touched docs) |
+| API / wire / RIB / doctor / user guides (`commands.md`, `json-format.md`, `process-protocol.md`, `messages.md`, `core-design.md`, `doctor-and-health-checks.md`, `rib-storage-design.md`, `rib-transition.md`, `command-reference.md`, `graceful-restart.md`, `route-reflection.md`, `route-injection.md`, `features/bgp-protocol.md`, `ai/INDEX.md`) | Updated in `9e954be0ea`, `598f1a7bfc`, `f69cd710b2`, `b101741f39`, `8f83911880`, and closure Commit A with verified source anchors | Yes (`./le doc check all`: 597/597 commands validated, 0 anchor errors in touched docs) |
+| RFC compliance (`standards/rfc/short/rfc2545.md`, `standards/rfc/corrections/rfc2545.md`, `standards/rfc/short/rfc7313.md`, discrimination + audit JSONs) | Updated in `8f83911880`; `RFC2545-3-3` and `RFC2545-3-6` keep `{partial}` with re-advertisement clause moved to Tested; `RFC7313-4-2` and `RFC8893-1-1` audited; `./le rfc check` owed in main thread | Yes |
+| Non-applicable categories (config syntax, CLI flags/grammar, Prometheus metrics, test infrastructure) | `git show --stat` across all 12 commits confirms zero new config YANG leaves, zero new operator CLI commands/flags, zero new Prometheus counters, and reuse of existing `.ci`/interop harnesses | Yes |
+
+## Core Insight
+
+An in-place next-hop condition flip is not a partial resend: because Enhanced Route Refresh (RFC 7313 Section 4) purges any route omitted between BoRR and EoRR and no writer builds its wire body under `Session.writeMu`, correctness requires three orthogonal invariants working together — strict per-peer publication ordering (`readLinkTables` + `scopePublishMu`), a post-build stale-scope write detector (`scopeGeneration` -> `noteLinkScopeWrite`), and making every bracket writer (both `replayConfiguredSent` and `clear bgp rib out-excluding-owner`) treat an overtaken receipt as a retryable incomplete step rather than a settled key on both transactional and non-transactional replay engines.

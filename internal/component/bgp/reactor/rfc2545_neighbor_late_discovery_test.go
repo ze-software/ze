@@ -1,6 +1,6 @@
 // Design: docs/architecture/bgp/structural-forwarding.md -- third-party IPv6 next hops.
 // Related: reactor_iface.go -- neighbor watch refresh and watch-triggered re-advertisement.
-// Related: plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md -- AC-4.
+// Related: docs/architecture/bgp/interface-event-reactions.md -- neighbor watch condition-flip re-advertisement.
 // RFC: standards/rfc/short/rfc2545.md -- Section 3 third-party link-local next hop on late neighbor discovery.
 package reactor
 

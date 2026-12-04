@@ -120,7 +120,7 @@ Every defect retired at HEAD is recorded here with exact symbol and commit evide
 - `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md` - BGP engine defects (`ai/doors/bgp-engine.md`).
 - `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md` - BGP plugin defects (`ai/doors/bgp-plugins.md`).
 - `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` - Functional tests, interop scenarios, and RFC short enrollment (`ai/doors/le-tooling.md`).
-- `plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md` - Sibling release fix owning RFC 2545 condition-flip re-advertisement (the re-advertisement half of historical AC-10).
+- `spec-rfc2545-readvertise-on-condition-flip` - Closed sibling release fix that delivered RFC 2545 condition-flip re-advertisement (the re-advertisement half of historical AC-10).
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
@@ -271,7 +271,7 @@ All remaining open work from the original 132-row table is owned by these siblin
 - `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md` - 60 open BGP engine journal rows (AC-4, AC-5, AC-7 wire proof, AC-10 `peerOnLink`, AC-12 engine fixtures, AC-13, AC-15, AC-18, AC-21, AC-23 RUnlock, AC-24 EOR/capture timestamp, AC-26, AC-29, AC-30, AC-34 macOS note, AC-36 human decode, AC-37, AC-38, AC-41 engine tags, AC-44 `SendRoutes`, AC-45, AC-46, AC-47, AC-49, AC-51, AC-52, AC-53 engine gaps, AC-61, and open reactor journal rows).
 - `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md` - 24 open BGP plugin journal rows (AC-1 `destination` keyword & `cmd/update`, AC-3, AC-16, AC-22, AC-25, AC-27 `rr` log level, AC-31, AC-32, AC-33, AC-36 VPN best, AC-41 plugin tags, AC-43 `LARGE_COMMUNITY`, AC-44 `announceAndTrack`/`DecodeNLRIHex`/`lsNodeFlagBits`, AC-53 plugin gaps, AC-56, AC-58 MVPN Leaf A-D, AC-63, and open plugin journal rows).
 - `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` - 15 open test/fixture/interop/RFC-short journal rows (AC-11, AC-12 `test/parse`, AC-20, AC-28, AC-42, AC-48, AC-54, `new-v6.ci` RFC2545-3-2 tag, and open FRR interop rows).
-- `plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md` - RFC 2545 condition-flip re-advertisement (`refreshPeerLinkScopes` re-advertise half of historical AC-10).
+- `spec-rfc2545-readvertise-on-condition-flip` - Closed sibling release fix for RFC 2545 condition-flip re-advertisement (`refreshPeerLinkScopes` re-advertise half of historical AC-10).
 
 ## Owned journal rows
 

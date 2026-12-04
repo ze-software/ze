@@ -14,7 +14,7 @@
     "internal/component/bgp/reactor/rfc2545_forward_subnet_test.go::TestRFC2545ReceivedPairSubnetConditions#2": "db78cb8fb1fc668a",
     "internal/component/bgp/reactor/rfc2545_joint_subnet_test.go::TestRFC2545JointSubnetWriter": "437a75752d0c8b9b",
     "internal/component/bgp/reactor/rfc2545_joint_subnet_test.go::TestRFC2545JointSubnetWriter#2": "437a75752d0c8b9b",
-    "internal/component/bgp/reactor/rfc2545_neighbor_late_discovery_test.go::TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute": "c1afd6535930719b",
+    "internal/component/bgp/reactor/rfc2545_neighbor_late_discovery_test.go::TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute": "a9d464c95dcfd32a",
     "internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go::TestOrdinaryIPv6OwnGlobalJointSubnet": "13f6e7badf8311f0",
     "internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go::TestOrdinaryIPv6PolicyPairJointSubnet": "13f6e7badf8311f0",
     "internal/component/bgp/reactor/rfc2545_peer_send_test.go::TestSendAnnounceAppendsLinkLocalWhenSection3Holds": "fb2943a5b9cfe752",

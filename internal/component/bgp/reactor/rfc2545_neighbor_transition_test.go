@@ -1,7 +1,7 @@
 // Design: docs/architecture/bgp/interface-event-reactions.md -- watched next-hop changes.
 // Related: rfc2545_neighbor_late_discovery_test.go -- live IPv6 peers and retained-route checks.
 // Related: rfc4271_selected_boundaries_test.go -- shared recipient TCP capture fence.
-// Related: plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md -- AC-1, AC-4 and B1.
+// Related: reactor_readvertise.go -- per-peer coalescing re-advertisement worker and hold-before-cut replay.
 // RFC naming: untagged -- callback-triggered transition probes have unverified baselines and earn no conformance credit.
 package reactor
 

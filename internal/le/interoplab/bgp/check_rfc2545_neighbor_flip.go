@@ -1,7 +1,6 @@
 // Design: docs/architecture/testing/interop.md -- real daemon neighbor-watch and FRR observations.
 // Related: check_rfc2545_third_party.go -- topology, kernel identity and foreign decoder helpers.
-// Related: docs/architecture/bgp/interface-event-reactions.md -- FRR 10.7.1 BoRR/EoRR and nsf facts.
-// Related: plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md -- the re-advertisement owner.
+// Related: docs/architecture/bgp/interface-event-reactions.md -- condition-flip re-advertisement, FRR 10.7.1 BoRR/EoRR and nsf facts.
 // RFC naming: untagged -- live neighbor-watch re-advertisement and BoRR/EoRR survival checker; RFC tagging awaits its discrimination record.
 package bgp
 

@@ -7,7 +7,7 @@
 | Subsystem | bgp |
 | Release reason | Complete next-hop origination, interface association, and proof obligations of the already advertised link-local capability. |
 | Scope | protocol |
-| Depends | plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md |
+| Depends | - |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-11-26 |
@@ -29,8 +29,8 @@ FRR and BIRD take it:
 | AC-20, AC-21 | Row `-1-2` (`DRAFT-IETF-IDR-LINKLOCAL-CAPABILITY-1-2`, moved here on 2026-11-14 from `spec-bgp-unowned-rfc-rows`): a received Link-Local next hop is tied to the session's one-hop interface all the way to sysrib/FIB (or withdrawn with a Warn when the session has no known one-hop interface), and the sent own Link-Local (`session link-local` override or interface-derived) is tied to an address that interface holds and is non-tentative |
 | AC-9 to AC-19 | Only for a session whose source interface is configured under the `interface` root (owner, 2026-10-12, "Require an `interface` section"; without it Ze keeps today's exact answer on every rail, logs one coded Warn per peer naming the fix, and reports the peers in `ze doctor`, AC-18), for every IPv6 family whose `MPNextHopProfile` carries an IPv6 global form and whose IPv4 endpoint `canUseNextHopFor` refuses except 6PE (2/4, which keeps the IPv4-mapped field RFC 4798 Section 2 requires; derived set today: 2/1, 2/2, 2/128): under next-hop self (`next-hop:self`, eBGP `next-hop:auto`, or `policy { modify { set { next-hop self } } }`), an IPv6 route over an IPv4 session is sent with the session source interface's global IPv6 address (plus its link-local when the peer is directly attached on that same interface, whether or not capability 77 is negotiated), or with the interface link-local alone when the peer is directly attached, the interface holds no global, and capability 77 is negotiated; a multihop session whose source interface holds no global is withheld for 2/1 and 2/2 while 6VPE (2/128) keeps today's IPv4-mapped field with a zero RD (RFC 4659 Section 3.2.1.2, FRR's fallback); addresses come from the interface with no config; `session link-local` stays as an explicit override, and capability 77 no longer requires it (owner, 2026-10-11, "match bird and frr behaviour"; owner, 2026-10-12, the two FRR/BIRD divergences) |
 
-Dependency note: `plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md`
-has `Depends: -` and `Status: ready` (approved by Thomas on 2026-11-22). It owns
+Dependency note: `spec-rfc2545-readvertise-on-condition-flip`
+has landed on `main`. It delivered
 the per-peer coalescing re-advertise worker (`p.readvertiseWorker()`,
 `p.scheduleReadvertise(session)`, 1A burst coalescing), hold-before-cut
 family-scoped `bgp-adj-rib-in` replay (`replay-routes ... family <afi/safi>`),
@@ -38,7 +38,7 @@ the ordinary selected refresh rail reached by `refresh-selected`, unbracketed `r
 `ribOutEntry.NextHopSelf` and `FormatAnnounceCommand` `nhop set self`,
 send-scoped `configStatic` replacing `Peer.sendingConfigStatic`, `staticMu`
 per-family static/default resend, and runtime doctor check
-`bgp-next-hop-readvertise`. This spec depends on it acyclically and reuses
+`bgp-next-hop-readvertise`. This spec reuses
 `p.scheduleReadvertise(session)` for AC-17 instead of building a second
 re-advertise path.
 
@@ -156,7 +156,7 @@ reachable.
 | Capability 77 config refusal | `internal/component/bgp/plugins/llnh/llnh.go` `refuseLinkLocalCapabilityWithoutAddress`; `register.go` `FatalOnConfigError` | Refuses capability 77 without `session link-local` at commit and boot; does not check `fe80::/10` | Replaces: deletes `refuseLinkLocalCapabilityWithoutAddress` and its `...Sections` wrapper (AC-15); adds standalone `fe80::/10` + enumeration validator (AC-20 I4) refusing at `OnConfigVerify` / `InProcessConfigVerifier`, logging an `Error` line under `doctor-bgp-llnh-invalid-config` (+ `OnStarted` `RaiseIssue`) and skipping only invalid peers at `OnConfigure` with `FatalOnConfigError: false`, paired with post-config `ze doctor` check `bgp-llnh-invalid-config` under the same code |
 | Capability 77 negotiation | `internal/core/bgp/capability/negotiated.go` `Negotiate` | Records `LinkLocalNextHop` when both sides advertise code 77 | Does not apply: unchanged, read through `Peer.linkLocalOnlyNextHopPermitted` |
 | Next Hop field encoding | `internal/component/bgp/message/update_build.go` `UpdateBuilder.buildMPReach` | Writes 16-octet or 32-octet MP_REACH next hops | Does not apply: no BGP wire-format change; callers supply the derived addresses |
-| Per-peer condition-flip re-advertisement | `plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md` (`p.readvertiseWorker`, `p.scheduleReadvertise`, `beginPolicyReplay`/`endPolicyReplay`/`flushPolicyReplay`, `receiveCut`, `drainResendSources`, `DrainEventsApplied`, family-scoped `RelayReplay`, the ordinary selected refresh rail reached by `refresh-selected`, unbracketed `refeed-local` with `NextHopSelf`, send-scoped `configStatic`, `staticMu` per-family resend, `bgp-next-hop-readvertise`) | Owned by `spec-rfc2545-readvertise-on-condition-flip.md` (`Status: ready`, `Depends: -`): handles all four route rails in place with 1A burst coalescing and hold-before-cut ordering | Extends: AC-17 invokes `p.scheduleReadvertise(session)` when `ownIPv6NextHop` or I4 held status changes (reusing its worker, hold, drain, family-scoped `RelayReplay`, `reoffer-selected`, `refeed-local`, and `staticMu` resend rather than duplicating any of them) |
+| Per-peer condition-flip re-advertisement | `internal/component/bgp/reactor/reactor_readvertise.go` (`p.readvertiseWorker`, `p.scheduleReadvertise`, `beginPolicyReplay`/`endPolicyReplay`/`flushPolicyReplay`, `receiveCut`, `waitReadvertiseReceiveBarrier`, `DrainEventsApplied`, family-scoped `RelayReplayFamily`, the ordinary selected refresh rail reached by `refresh-selected`, unbracketed `refeed-local` with `NextHopSelf`, send-scoped `configStatic`, `staticMu` per-family resend, `bgp-next-hop-readvertise`) | Delivered by `spec-rfc2545-readvertise-on-condition-flip`: handles all four route rails in place with 1A burst coalescing and hold-before-cut ordering | Extends: AC-17 invokes `p.scheduleReadvertise(session)` when `ownIPv6NextHop` or I4 held status changes (reusing its worker, hold, drain, family-scoped `RelayReplayFamily`, `refresh-selected`, `refeed-local`, and `staticMu` resend rather than duplicating any of them) |
 | Default-originate send | `internal/component/bgp/reactor/peer_initial_sync.go` `Peer.sendDefaultOriginateRoutes`, `defaultRouteForAFI` | Uses `NewNextHopExplicit(LocalAddress)` whenever `LocalAddress` is valid, even when `LocalAddress` is IPv4 and the default family is IPv6 | Extends: uses `NewNextHopSelf()` whenever `LocalAddress` is invalid OR `!p.canUseNextHopFor(nextHop, fam)`, so `default-originate ipv6/unicast` over an IPv4 session enters the own-IPv6-next-hop arm and participates in AC-17 re-advertise |
 | Peer-up replay | `internal/component/bgp/plugins/rs/server_handlers.go` `routeServer.replayForPeer` | Replays from index 0 and sends End-of-RIB | Does not apply: on an established session it would emit a second End-of-RIB |
 | Received route to sysrib/FIB | `internal/component/bgp/plugins/rib/rib_bestchange.go`, `internal/core/rib/locrib/candidate.go` (`Path.Interface`), `internal/core/bgp/ribevents/ribevents.go` (`BestChangeEntry.Interface`), `internal/component/sysrib/sysrib.go` (`protocolRoute.nextHopInterface`) | `locrib.Path.Interface`, `BestChangeEntry.Interface`, and `sysrib.nextHopInterface` already exist and program device-scoped routes, but BGP leaves `Interface` empty and emits bare `fe80::` next hops | Extends: carries `OneHopInterface` from `linkScope` via `PeerInfo` / `StructuredEvent` / JSON `bgp.peer.interface` into `bgp-rib`, populates `Interface` for Link-Local next hops, and treats Link-Local next hops with empty `OneHopInterface` as withdrawn with a Warn (AC-20); `sysrib.go` needs no edit |
@@ -364,7 +364,7 @@ reachable.
 |----------|--------|
 | What breaks if this is wrong? | IPv6 routes over IPv4 sessions could carry wrong/unusable next hops or be wrongly withheld; received Link-Local routes could install without outgoing device or be wrongly withdrawn; `llnh` could reject valid configs without `session link-local` |
 | How is it reverted? | Single-PR revert across the scoped commits; no persistent storage migration or irreversible wire-format change |
-| Who else touches this path? | `plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md` (prerequisite, `Status: ready`, touches `reactor_iface.go` and `peer_initial_sync.go`); `bgp-rib` and `iface/resolve.go` |
+| Who else touches this path? | `spec-rfc2545-readvertise-on-condition-flip` (closed, touched `reactor_iface.go` and `peer_initial_sync.go`); `bgp-rib` and `iface/resolve.go` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -734,7 +734,7 @@ none
 - 6VPE (2/128) over an IPv4 session whose interface is configured under `interface` and holds a global IPv6 address requests IPv6 tunneling (RFC 4659 §3.2.1.1); an operator with an IPv4-only MPLS core leaves that interface out of `interface` or uses an IPv4 loopback with no global (RFC 4659 §3.2.1.2 fallback).
 - 6VPE on the announce rail over an IPv4 session with no global stays withheld as today.
 - Third-party tentative Link-Local detection (`-1-1` second half) remains a counted `{gap}`.
-- Re-advertisement pass characteristics (non-incremental family re-send, concurrent multi-source non-ADD-PATH ordering, forked `bgp-adj-rib-in` refusal) inherit the documented limits of `plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md`.
+- Re-advertisement pass characteristics (non-incremental family re-send, concurrent multi-source non-ADD-PATH ordering, forked `bgp-adj-rib-in` refusal) inherit the documented limits of `spec-rfc2545-readvertise-on-condition-flip` (`docs/architecture/bgp/interface-event-reactions.md`).
 - Configured preferred-address tie-breaking (BIRD) is not implemented; Ze takes the first usable address in kernel order, with `session link-local` as explicit override for the link-local half.
 
 ## RFC Documentation (Scope: protocol)

@@ -4,19 +4,19 @@
     "internal/component/bgp/plugins/rib/rib_commands.go::RIBManager.sendRoutes": "6f454b5222f8e407",
     "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.queueSelectedRefresh": "ae86cc25aee59f5b",
     "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.replayLegacyRefresh": "d4c462e2f689378c",
-    "internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go::RIBManager.replayConfiguredSent": "b5e3690559ec626d",
+    "internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go::RIBManager.replayConfiguredSent": "5798850918957eae",
     "internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go::sendConfiguredRefreshRoute": "2e040c264a07311e",
     "internal/component/bgp/plugins/rib/rib_structured.go::RIBManager.handleRefreshStructured": "0353b2658123f270",
-    "internal/component/bgp/plugins/rib/rib_structured.go::RIBManager.handleSentStructured": "58dc058b7974aaf7",
+    "internal/component/bgp/plugins/rib/rib_structured.go::RIBManager.handleSentStructured": "d0cf3f7d630b31f9",
     "internal/component/bgp/plugins/rib/ribout_entry.go::RIBManager.collectRibOutRoutes": "ca4a1082dd06ca9f",
     "internal/component/bgp/plugins/rib/ribout_entry.go::reconstructRoute": "5777e6964acb0cd6",
-    "internal/component/bgp/reactor/session_write.go::Session.writeUpdateGated": "23d63fb1849a3a5b"
+    "internal/component/bgp/reactor/session_write.go::Session.writeUpdateGated": "006c74119612a2af"
   },
-  "note": "Independent re-judgment against RFC 2918 Section 4 ('Otherwise, the BGP speaker shall re-advertise to that peer the Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its outbound route filtering policy.'). The cited producers changed under spec-bgp-refresh-reapplies-export-policy: Session.writeUpdateGated captures pre-policy export input before egressRouteFilter, RIBManager.handleSentStructured retains it on ribOutEntry beside the sent view, collectRibOutRoutes and replayConfiguredSent stamp that pre-policy input via stampReplayInput, and replayLegacyRefresh/sendRoutesTransactional explicitly withdraw held routes denied by current policy and restore them when re-permitted. However, the 8 tagged test entries for RFC2918-4-3 remain weak against the full requirement: TestRFC2918ConfigStaticRetainedForRefresh only adds PrePolicy{Rail: Announce, ASN4: true} over identical sent attributes without running any export policy; TestRefreshSentFeedbackRetainsReplayOrigin and TestRFC2918RefreshRunsCurrentExportPolicy only updated Replay booleans to ReplayRefresh/ReplayNone; and TestHandleRefresh_InternalState, TestHandleRefresh_PeerNotUp, TestRFC2918RefreshDoesNotSendToDownPeer, and test/plugin/refresh-config-static.ci are unchanged. None of the tagged tests feed a RIB-retained pre-policy input through an attribute-modifying export policy (such as AS_PATH prepend) across a refresh, nor do any assert explicit withdrawal of a held route when outbound filtering policy later denies it (TestRFC2918RefreshRunsCurrentExportPolicy still submits two independent AnnounceNLRIBatch calls with no RIB SENT feedback, never modifies attributes, and asserts zero bytes written on rejection). Reverting pre-policy retention or denial withdrawal would leave all 8 tagged tests green; the new pre-policy prepend and denial-withdrawal tests are not tagged for RFC2918-4-3.",
+  "note": "Independent re-judgment after spec-rfc2545-readvertise-on-condition-flip against RFC 2918 Section 4 (\"Otherwise, the BGP speaker shall re-advertise to that peer the Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its outbound route filtering policy.\"). Re-read standards/rfc/full/rfc2918.txt Section 4, standards/rfc/short/rfc2918.md, standards/rfc/discrimination/rfc2918/RFC2918-4-3.json, all 8 tagged tests, and the changed producers: RIBManager.handleSentStructured now reads send-scoped ConfigStatic/NextHopSelf/Selected directly from RawMessage scalars rather than Meta, RIBManager.replayConfiguredSent widens configured refresh eligibility to direct non-selected local-origin rows via configuredForSession and pending.configuredRefreshEligible(), and Session.writeUpdateGated resets gateScopeGeneration around egressRouteFilter. TestRFC2918ConfigStaticRetainedForRefresh was updated to set RawMessage.ConfigStatic instead of Meta[\"config-static\"], and the other 7 tagged tests are unchanged. All 8 tagged entries remain weak against the full requirement: none of the tagged tests feed a RIB-retained pre-policy export input through an attribute-modifying export policy (such as AS_PATH prepend) across a refresh, none assert explicit withdrawal of a held Adj-RIB-Out route when current outbound filtering policy later denies it (TestRFC2918RefreshRunsCurrentExportPolicy still submits two independent AnnounceNLRIBatch calls without RIB SENT feedback and asserts zero additional bytes written on rejection), and none cover the widened direct non-selected local-origin configured-refresh path. Reverting pre-policy retention or denial withdrawal would leave all 8 tagged tests green. Retain verdict: weak.",
   "requirement_sha": "b02d09aa24b01702",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc2918_config_static_test.go::TestRFC2918ConfigStaticRetainedForRefresh": "92ab7676e5572b98",
-    "internal/component/bgp/plugins/rib/rfc2918_config_static_test.go::TestRFC2918RefreshDoesNotSendToDownPeer": "92ab7676e5572b98",
+    "internal/component/bgp/plugins/rib/rfc2918_config_static_test.go::TestRFC2918ConfigStaticRetainedForRefresh": "0590fc4d72d3938a",
+    "internal/component/bgp/plugins/rib/rfc2918_config_static_test.go::TestRFC2918RefreshDoesNotSendToDownPeer": "0590fc4d72d3938a",
     "internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_InternalState": "ae5552e17b8b0211",
     "internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_PeerNotUp": "ae5552e17b8b0211",
     "internal/component/bgp/reactor/rfc2918_replay_feedback_test.go::TestRFC2918RefreshRunsCurrentExportPolicy": "63c44b4ec45cecbf",
@@ -25,7 +25,7 @@
     "test/plugin/refresh-config-static.ci": "cfed3d5d5cbcbeed"
   },
   "units": {
-    "internal/component/bgp/plugins/rib/rfc2918_config_static_test.go::TestRFC2918ConfigStaticRetainedForRefresh": "4953fcc3d4f6aacc",
+    "internal/component/bgp/plugins/rib/rfc2918_config_static_test.go::TestRFC2918ConfigStaticRetainedForRefresh": "3e2f345ade2b9eeb",
     "internal/component/bgp/plugins/rib/rfc2918_config_static_test.go::TestRFC2918RefreshDoesNotSendToDownPeer": "090afee4dbecdfd6",
     "internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_InternalState": "4e7eeb24857e5d86",
     "internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_PeerNotUp": "d777150ee4c63c86",

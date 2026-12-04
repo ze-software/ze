@@ -441,7 +441,7 @@ none
 
 - BGP plugin defects (`ai/doors/bgp-plugins.md`) are owned by `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md`.
 - Functional `.ci` reds, Docker interop scenarios, and `standards/rfc/short/` enrollment (`ai/doors/le-tooling.md`) are owned by `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md`.
-- RFC 2545 condition-flip re-advertisement is owned by `plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md`.
+- RFC 2545 condition-flip re-advertisement was completed by `spec-rfc2545-readvertise-on-condition-flip`.
 - Already-fixed defects (33 journal rows) are retired in `plan/release/fixes/spec-bgp-one-off-defects.md`.
 
 ## Owned journal rows
