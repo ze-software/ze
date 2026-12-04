@@ -718,7 +718,12 @@ the route, so it goes on both views: the sent view takes a new blob
 input takes its own new blob (`replaceInputHandle`), and an `Empty` input
 becomes a `Distinct` one holding the COMMUNITIES attribute alone. Both blobs
 are interned before either view moves, so a refused attachment leaves the
-entry as it was. An `Unrecorded` input stays unrecorded. A replay that judges
+entry as it was. Both attach-community commands still decorate every other
+copy, then answer an operator error that counts the received routes and sent
+copies left without the community, for the source and family. Its fix is the
+purge of that source and family, because a second attachment refuses the same
+copy again and the purge withdraws a copy from its stored key alone. An
+`Unrecorded` input stays unrecorded. A replay that judges
 export policy over the input again (a resend toward a destination whose export
 list has no `readvertise` member, or a whole-chain pass) therefore restates
 the route with the community, as the opted-only stale pass does from the sent
@@ -728,7 +733,9 @@ the route is further advertised.").
 unrecorded input.
 <!-- source: internal/component/bgp/plugins/rib/rib_sent_lifecycle.go -- attachSentCommunity, blockWithCommunity -->
 <!-- source: internal/component/bgp/plugins/rib/rib_sent_input.go -- ribOutEntry.replaceSentHandle, ribOutEntry.replaceInputHandle, ribOutEntry.inputWithCommunity -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands_community.go -- attachCommunityCommand, communityAttachIncomplete -->
 <!-- test: internal/component/bgp/plugins/rib/llgr_sent_input_test.go TestAttachSentCommunityDecoratesExportInput, TestAttachSentCommunityInventsNoExportInput -->
+<!-- test: internal/component/bgp/plugins/rib/llgr_attach_community_refused_test.go TestAttachCommunityReportsUndecoratedSentCopy, TestSourceAttachCommunityReportsUndecoratedSentCopy -->
 <!-- test: internal/component/bgp/reactor/llgr_down_writer_test.go TestLLGRActualDownKeepsWriterOwner -->
 
 An input the RIB cannot store is recorded as `Unrecorded` and logged at WARN

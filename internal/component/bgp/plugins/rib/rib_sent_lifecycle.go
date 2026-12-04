@@ -166,13 +166,18 @@ func (r *RIBManager) sentRemoval(destination uint64, fam family.Family, key ribO
 		command: bgp.FormatWithdrawCommand(reconstructRoute(withdraw, fam, key)), message: entry.MsgID}
 }
 
-// attachSentSourceCommunityLocked decorates only matching stale received paths.
-// The command deletes no received entry, so it MUST NOT infer withdrawals from
-// an asynchronous sent projection. Caller MUST hold peerMu.
-func (r *RIBManager) attachSentSourceCommunityLocked(source uint64, fam family.Family, community []byte) {
+// attachSentSourceCommunityLocked decorates the sent copies of matching stale
+// received paths, and answers how many of them attachSentCommunity refused.
+// A refused copy keeps its attributes and its level while the loop decorates
+// the rest, so the caller MUST report a nonzero answer: that copy is still
+// advertised without the community. The command deletes no received entry, so
+// it MUST NOT infer withdrawals from an asynchronous sent projection. Caller
+// MUST hold peerMu.
+func (r *RIBManager) attachSentSourceCommunityLocked(source uint64, fam family.Family, community []byte) (refused int) {
 	received := r.bgpPeers[source]
+	// refuse-by-default: guards attachCommunityCommand -- a source with no received routes has no stale path a sent copy can match, so no copy was missed
 	if received == nil {
-		return
+		return 0
 	}
 	owners := make(map[receivedOwner]uint8)
 	addPath := received.IsAddPath(fam)
@@ -201,12 +206,14 @@ func (r *RIBManager) attachSentSourceCommunityLocked(source uint64, fam family.F
 				continue
 			}
 			if !attachSentCommunity(&entry, community) {
+				refused++
 				continue
 			}
 			entry.StaleLevel = level
 			routes[key] = entry
 		}
 	}
+	return refused
 }
 
 // attachSentCommunity attaches community to both views of one sent copy: the
@@ -247,7 +254,7 @@ func attachSentCommunity(entry *ribOutEntry, community []byte) bool {
 	}
 	if inputChanged {
 		inputHandle, err = pool.RibOut.Intern(inputBlock)
-		// refuse-by-default: guards attachPhysicalSourceCommunityCommand -- false is the refusal it answers the GR plugin as an operator error
+		// refuse-by-default: guards attachPhysicalSourceCommunityCommand -- false is a copy it counts into the operator error it answers the GR plugin
 		if err != nil {
 			if sentChanged {
 				_ = pool.RibOut.Release(sentHandle)

@@ -193,7 +193,12 @@ operation's arguments. `retain-routes` takes `on-down families <afi/safi>...`;
 further. `attach-community` and `delete-with-community` take both `family` and
 `community <eight-hex-digits>`. These commands match received source references
 and sent provenance, so an old connection's cleanup cannot touch a new physical
-connection or a different configured Peer at the same address.
+connection or a different configured Peer at the same address. When a stale
+route or one of its sent copies cannot take the community, `attach-community`
+still decorates the others, then answers an error that counts the routes left
+without it and names `request bgp rib source purge-stale` for that connection
+and family as the fix. The GR plugin reports that error under
+`doctor-bgp-gr-rib-command-failed`.
 
 Retention uses the existing active GR state and original source leases. Family
 cleanup can empty that cycle before LLGR's next operation; its active state

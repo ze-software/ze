@@ -12,6 +12,9 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 var (
@@ -57,7 +60,9 @@ func registerCommunityCommands() {
 
 // attachCommunityCommand handles "request bgp rib attach-community <peer> <family> <community-hex>".
 // Attaches a 4-byte community to all stale routes for the specified peer and family.
-// Also raises StaleLevel to DepreferenceThreshold for attached routes.
+// Also raises StaleLevel to DepreferenceThreshold for attached routes. A route
+// or sent copy that cannot take the community is counted, the rest are still
+// decorated, and the answer is then communityAttachIncomplete, never done.
 // Args: [0]=peer, [1]=family, [2]=community as 8-char hex (e.g., "ffff0006").
 func (r *RIBManager) attachCommunityCommand(args []string) (string, any, error) {
 	if len(args) < 3 {
@@ -91,6 +96,7 @@ func (r *RIBManager) attachCommunityCommand(args []string) (string, any, error) 
 	}
 	var affected []affectedNLRI
 	attached := 0
+	var missed communityAttachMisses
 	for _, owner := range owners {
 		peerRIB := r.bgpPeers[owner]
 		if peerRIB == nil {
@@ -101,19 +107,23 @@ func (r *RIBManager) attachCommunityCommand(args []string) (string, any, error) 
 			if entry.StaleLevel == storage.StaleLevelFresh {
 				return
 			}
-			if r.attachCommunity(entry, commBytes) {
-				entry.StaleLevel = storage.DepreferenceThreshold
-				attached++
-				cp := make([]byte, len(nlriBytes))
-				copy(cp, nlriBytes)
-				affected = append(affected, affectedNLRI{nlri: cp, addPath: ap})
+			if !r.attachCommunity(entry, commBytes) {
+				missed.received++
+				return
 			}
+			entry.StaleLevel = storage.DepreferenceThreshold
+			attached++
+			cp := make([]byte, len(nlriBytes))
+			copy(cp, nlriBytes)
+			affected = append(affected, affectedNLRI{nlri: cp, addPath: ap})
 		})
-		r.attachSentSourceCommunityLocked(owner, fam, commBytes)
+		missed.sent += r.attachSentSourceCommunityLocked(owner, fam, commBytes)
 	}
 
 	r.peerMu.Unlock()
 
+	// The decorated routes are published whether or not others were missed:
+	// each one is correct on its own.
 	for _, a := range affected {
 		change, ok := r.checkBestPathChange(fam, a.nlri, a.addPath, nil)
 		if ok {
@@ -124,7 +134,48 @@ func (r *RIBManager) attachCommunityCommand(args []string) (string, any, error) 
 	logger().Debug("attach-community", "peer", peerAddr, "family", familyStr,
 		"community", commHex, "attached", attached)
 
+	if missed.any() {
+		var fix textbuf.Buffer
+		fix.Str("ze request bgp rib purge-stale ").Str(peerAddr.String()).Byte(' ').Str(fam.String())
+		return statusError, nil, communityAttachIncomplete("peer "+peerAddr.String(), fam, commBytes, missed, fix.String())
+	}
 	return statusDone, map[string]any{"attached": attached}, nil
+}
+
+// communityAttachMisses counts the stale copies an attach-community command
+// left without the community: received routes attachCommunity refused, and
+// sent copies attachSentCommunity refused.
+type communityAttachMisses struct {
+	received int
+	sent     int
+}
+
+func (m communityAttachMisses) any() bool {
+	if m.received > 0 {
+		return true
+	}
+	return m.sent > 0
+}
+
+// communityAttachIncompleteWhy says why a missed copy matters and why the fix
+// is a purge: a missed copy keeps its stored attributes, so a second attach
+// fails on it again, while a purge withdraws it from the stored key alone.
+const communityAttachIncompleteWhy = "Their stored attributes could not take the community: the attribute copy is damaged, " +
+	"or its COMMUNITIES attribute is at the 65535-octet limit. These routes are still advertised without it, " +
+	"so for LLGR_STALE (ffff0006) neighbors keep preferring them as normal routes, against RFC 9494 Section 4.3. " +
+	"Purging the stale routes of this family withdraws them"
+
+// communityAttachIncomplete is the refusal both attach-community commands
+// answer when some stale copies were missed. The command is not all or
+// nothing: every other copy is decorated before this answer, because each
+// decorated copy is correct on its own. subject names the source in the
+// operator's terms, and fix is the exact purge of that source and family.
+func communityAttachIncomplete(subject string, fam family.Family, community []byte, missed communityAttachMisses, fix string) error {
+	var problem textbuf.Buffer
+	problem.Str("Community ").Str(hex.EncodeToString(community)).Str(" could not be attached to stale routes of ").
+		Str(subject).Str(", family ").Str(fam.String()).Str(": ").Int(int64(missed.received)).
+		Str(" received, ").Int(int64(missed.sent)).Str(" sent to neighbors")
+	return opererr.New(problem.String(), communityAttachIncompleteWhy, fix)
 }
 
 // deleteWithCommunityCommand handles "request bgp rib delete-with-community <peer> <family> <community-hex>".

@@ -157,12 +157,7 @@ func (r *RIBManager) retainPhysicalSourceCommand(_ string, args []string) (strin
 	earlier := slices.Clone(state.earlier)
 	r.retainedPeers[source.owner] = true
 	removed := r.removePhysicalEntriesLocked(source, func(fam family.Family) bool {
-		for _, kept := range families {
-			if kept == fam {
-				return false
-			}
-		}
-		return true
+		return !slices.Contains(families, fam)
 	}, func(*storage.RouteEntry) bool { return true })
 	r.peerMu.Unlock()
 	// The explicit on-down handoff leaves nonretained output to the forwarding
@@ -345,7 +340,7 @@ func (r *RIBManager) attachPhysicalSourceCommunityCommand(_ string, args []strin
 		return statusError, nil, sourceCommandRefused("The RIB is stopping")
 	}
 	attached := 0
-	var refused error
+	var missed communityAttachMisses
 	if routes := r.bgpPeers[source.owner]; routes != nil {
 		routes.ModifyFamilyAll(selected, func(entry *storage.RouteEntry) {
 			if !source.matchesReceived(entry) {
@@ -355,9 +350,7 @@ func (r *RIBManager) attachPhysicalSourceCommunityCommand(_ string, args []strin
 				return
 			}
 			if !r.attachCommunity(entry, community[:]) {
-				if refused == nil {
-					refused = sourceCommandRefused("An original received community attribute could not be updated")
-				}
+				missed.received++
 				return
 			}
 			entry.StaleLevel = storage.DepreferenceThreshold
@@ -374,23 +367,43 @@ func (r *RIBManager) attachPhysicalSourceCommunityCommand(_ string, args []strin
 				continue
 			}
 			if !attachSentCommunity(&entry, community[:]) {
-				if refused == nil {
-					refused = sourceCommandRefused("An original sent community attribute could not be updated")
-				}
+				missed.sent++
 				continue
 			}
 			entry.StaleLevel = storage.DepreferenceThreshold
 			families[selected][key] = entry
 		}
 	}
+	subject := r.physicalSourceSubjectLocked(source)
 	r.peerMu.Unlock()
-	// RFC 9494 Section 4.3.
+	// RFC 9494 Section 4.3. The decorated copies are reelected whether or not
+	// others were missed: each one is correct on its own.
 	r.reelectAdvertiseStale(source.owner, selected)
 	r.reconcileFlowSpecs()
-	if refused != nil {
-		return statusError, nil, refused
+	if missed.any() {
+		// The purge of this one connection, never of every connection the
+		// address had: an earlier connection's routes were not asked about.
+		var fix textbuf.Buffer
+		fix.Str("ze ").Str(cmdRIBSourcePurgeStale).Str(" owner ").Uint(source.owner).
+			Str(" connection ").Uint(source.connection).Str(" family ").Str(selected.String())
+		return statusError, nil, communityAttachIncomplete(subject, selected, community[:], missed, fix.String())
 	}
 	return physicalSourceAnswer(source, "attached", attached)
+}
+
+// physicalSourceSubjectLocked names an original connection for an operator:
+// its address when the RIB observed one, and its connection identifier, which
+// the address alone does not select. Caller MUST hold peerMu.
+func (r *RIBManager) physicalSourceSubjectLocked(source ribPhysicalSource) string {
+	var subject textbuf.Buffer
+	subject.Str("peer ")
+	if address, known := r.peerAddressLocked(source.owner); known {
+		subject.Str(address.String())
+	} else {
+		subject.Str("owner ").Uint(source.owner)
+	}
+	subject.Str(" connection ").Uint(source.connection)
+	return subject.String()
 }
 
 func (r *RIBManager) deletePhysicalSourceCommunityCommand(_ string, args []string) (string, any, error) {
@@ -428,7 +441,7 @@ func (r *RIBManager) deletePhysicalSourceCommunityCommand(_ string, args []strin
 
 func parsePhysicalSourceFamily(args []string) (*family.Family, error) {
 	if len(args) == 0 {
-		return nil, nil
+		return nil, nil //nolint:nilnil // no family argument selects every family; callers branch on nil
 	}
 	if len(args) != 2 {
 		return nil, sourceCommandRefused("The source family selection has an unbound argument")
