@@ -12,6 +12,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "The SSH host key file could not be found at the expected path.",
 		Examples:    []string{"ze doctor --json"},
 	},
+	{
+		Code:        CodeSSHLoginModeInvalid,
+		Title:       "SSH login mode names no mode",
+		Description: "environment ssh login-mode or the ze.ssh.login-mode environment variable holds a value other than operational or configuration, so plain SSH logins open in operational mode.",
+		Examples:    []string{"set environment ssh login-mode configuration", "ze doctor --json"},
+	},
 }
 
 func init() {

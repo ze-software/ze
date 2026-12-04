@@ -155,6 +155,14 @@ An unset, malformed, zero or negative value selects the default. A caller's
 earlier deadline applies to both stages.
 <!-- source: internal/component/cli/sshclient/client.go -- handshakeTimeout; internal/component/cli/sshclient/answer.go -- dialDaemonContext -->
 
+## SSH Server
+
+| Variable | YANG Path | Default | Class | Description |
+|----------|-----------|---------|-------|-------------|
+| `ze.ssh.login-mode` | `environment/ssh/login-mode` | operational | YANG | Mode a plain SSH login (one whose client asks for no mode) opens in: `operational` or `configuration`. `ze cli` and `ze config edit` ask for their own mode and are not affected. The daemon reads the env var at each login before the committed leaf; a value naming no mode opens the login operational and shows a warning naming the value and its fix |
+<!-- source: internal/component/ssh/login_mode.go -- LoginModeEnvKey, ResolveLoginMode -->
+<!-- source: cmd/ze/hub/session_factory.go -- configuredLoginMode -->
+
 ---
 
 ## Listener Service Variables
@@ -171,7 +179,7 @@ notation supported). See [configuration.md](../../guide/configuration.md).
 | Looking glass | `ze.looking-glass.listen` | `ze.looking-glass.enabled` | `ze.looking-glass.secret` | `ze.looking-glass.auth-mode` | YANG |
 | API REST | `ze.api-server.rest.listen` | `ze.api-server.rest.enabled` | `ze.api-server.token` | - | YANG |
 | API gRPC | `ze.api-server.grpc.listen` | `ze.api-server.grpc.enabled` | `ze.api-server.token` | - | YANG |
-<!-- source: internal/component/config/environment.go -- registerEnvironmentVariables -->
+<!-- source: internal/component/config/environment.go -- env var registrations -->
 
 ---
 

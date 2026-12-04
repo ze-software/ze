@@ -58,8 +58,8 @@ module ze-ssh-conf {
     augment "/hub:environment" {
         container ssh {
             description "The container holds the enable switch, the listen endpoints, the
-                         host key, the host certificate, the idle timeout and the session
-                         limit.";
+                         host key, the host certificate, the idle timeout, the session
+                         limit and the mode a plain login opens in.";
             ze:help "SSH server settings.";
 
             leaf enabled {
@@ -126,6 +126,20 @@ module ze-ssh-conf {
                              reached', and closes it. The default limit is 8 sessions.";
                 ze:help "Maximum number of concurrent SSH sessions.";
 
+            }
+
+            leaf login-mode {
+                type enumeration {
+                    enum operational { ze:help "Open on the operational prompt."; }
+                    enum configuration { ze:help "Open in the configuration editor."; }
+                }
+                default operational;
+                description "A login whose client asks for no mode, such as a plain ssh
+                             command, opens in this mode. ze cli and ze config edit ask
+                             for their own mode and are not affected. A commit applies
+                             to the next login. The ze.ssh.login-mode environment
+                             variable overrides this leaf.";
+                ze:help "Mode a plain SSH login opens in. The default is operational.";
             }
         }
     }

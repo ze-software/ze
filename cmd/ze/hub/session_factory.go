@@ -91,6 +91,19 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 			warnings = warningsFn()
 		}
 
+		// A client that asked for no mode (a plain ssh login) opens in the
+		// configured login mode; one that asked keeps its own choice.
+		startOperational := request.Mode == sshclient.CLIModeCommand
+		if request.Mode == "" {
+			mode, refusal := zessh.ResolveLoginMode(configuredLoginMode(params.RunningConfig))
+			if refusal != nil {
+				log.Warn(refusal.Problem(), "code", zessh.CodeSSHLoginModeInvalid, "user", username,
+					"why", refusal.Why(), "fix", refusal.Fix())
+				warnings = append(warnings, contract.LoginWarning{Message: refusal.Problem() + ": " + refusal.Why(), Command: refusal.Fix()})
+			}
+			startOperational = mode == zessh.LoginModeOperational
+		}
+
 		// contract.LoginWarning is a type alias of cli.LoginWarning; same type.
 		cliWarnings := warnings
 
@@ -157,7 +170,7 @@ func buildSessionModelFactory(srv *zessh.Server, params infra.HookParams, record
 						m.SetMonitorFactory(monitorFn)
 					}
 					m.SetLoginWarnings(cliWarnings)
-					if request.Mode == sshclient.CLIModeCommand {
+					if startOperational {
 						m.SetMode(cli.ModeOperational)
 					}
 					return m, nil
@@ -296,4 +309,25 @@ func mergePluginCommands(tree *command.Node, params infra.HookParams) {
 		return
 	}
 	command.MergeCommandPaths(tree, d.Registry().VisibleCommandEntries())
+}
+
+// configuredLoginMode answers the committed environment/ssh/login-mode value,
+// read at each login so a commit applies to the next one. An empty answer
+// means the leaf is not set, and the YANG default (operational) applies.
+func configuredLoginMode(running func() map[string]any) string {
+	if running == nil {
+		return ""
+	}
+	environment, _ := running()["environment"].(map[string]any)
+	sshSettings, _ := environment["ssh"].(map[string]any)
+	switch value := sshSettings["login-mode"].(type) {
+	case string:
+		return value
+	case nil:
+		return ""
+	default:
+		// A delivered config value is always a string; any other shape is a
+		// Ze defect, refused by ResolveLoginMode as a mode it does not know.
+		return fmt.Sprint(value)
+	}
 }

@@ -21,4 +21,7 @@ func init() {
 	if err := diagnostic.RegisterDoctorCheck(sshHostKeyDoctorCheck); err != nil {
 		panic("BUG: ssh doctor check registration refused: " + err.Error())
 	}
+	if err := diagnostic.RegisterDoctorCheck(sshLoginModeDoctorCheck); err != nil {
+		panic("BUG: ssh login mode doctor check registration refused: " + err.Error())
+	}
 }

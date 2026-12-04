@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/cli"
+	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/config/storage"
@@ -112,6 +113,79 @@ func TestSessionFactoryModelRefusesSaveBeforeDispatch(t *testing.T) {
 	assert.ErrorIs(t, statErr, os.ErrNotExist)
 }
 
+// TestSessionFactoryLoginMode proves which mode a storage-backed SSH session
+// opens in. A client that asks for a mode gets it; a plain ssh login, which
+// asks for none, opens in environment/ssh/login-mode, read from the running
+// configuration at each login and overridden by ze.ssh.login-mode, with
+// operational as the default.
+//
+// VALIDATES: the login-mode setting reaches the real session factory.
+// PREVENTS: a plain ssh login opening in configuration mode when nobody
+// configured it, and a client's explicit mode being overridden by the setting.
+func TestSessionFactoryLoginMode(t *testing.T) {
+	const (
+		operationalPrompt   = "ze>"
+		configurationPrompt = "ze#"
+	)
+	tests := []struct {
+		name       string
+		mode       string
+		configured string
+		envValue   string
+		prompt     string
+		warning    string
+	}{
+		{name: "plain login defaults to operational", prompt: operationalPrompt},
+		{name: "plain login follows configured configuration", configured: "configuration", prompt: configurationPrompt},
+		{name: "plain login follows configured operational", configured: "operational", prompt: operationalPrompt},
+		{name: "env overrides configured", configured: "configuration", envValue: "operational", prompt: operationalPrompt},
+		{name: "bad env value opens operational and warns", envValue: "edit", prompt: operationalPrompt, warning: "ze.ssh.login-mode"},
+		{name: "ze config edit keeps edit mode", mode: sshclient.CLIModeEdit, prompt: configurationPrompt},
+		{name: "ze cli keeps command mode", mode: sshclient.CLIModeCommand, configured: "configuration", prompt: operationalPrompt},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(zessh.LoginModeEnvKey, tt.envValue)
+			env.ResetCache()
+			t.Cleanup(env.ResetCache)
+
+			dir := t.TempDir()
+			configPath := filepath.Join(dir, "config.conf")
+			store, err := storage.Create(dir)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = store.Close() })
+			require.NoError(t, store.WriteFile(configPath, nil, 0o600))
+
+			server, err := zessh.NewServer(zessh.Config{HostKeyPath: filepath.Join(t.TempDir(), "host-key")})
+			require.NoError(t, err)
+			server.SetExecutorFactory(func(_ context.Context, _, _ string, _ plugin.Authorizer) zessh.CommandExecutor {
+				return func(string) (*plugin.RenderedResponse, error) {
+					return &plugin.RenderedResponse{Output: "{}"}, nil
+				}
+			})
+			running := map[string]any{}
+			if tt.configured != "" {
+				running["environment"] = map[string]any{"ssh": map[string]any{"login-mode": tt.configured}}
+			}
+			factory := buildSessionModelFactory(server, infra.HookParams{
+				ConfigPath:    configPath,
+				Store:         store,
+				RunningConfig: func() map[string]any { return running },
+			}, nil, nil)
+
+			created, err := factory(t.Context(), "operator", "192.0.2.10:2222", nil, zessh.SessionRequest{Mode: tt.mode})
+			require.NoError(t, err)
+			model, ok := created.(cli.Model)
+			require.True(t, ok, "session model type = %T, want cli.Model", created)
+			view := model.View().Content
+			assert.Contains(t, view, tt.prompt)
+			if tt.warning != "" {
+				assert.Contains(t, view, tt.warning, "the refused login mode is not shown on the login screen")
+			}
+		})
+	}
+}
+
 // TestSessionFactoryEditorModelRefusesSaveBeforeDispatch reaches the
 // storage-backed NewModel branch, rather than the command-model fallback. The
 // first run proves editor-mode mutation of the `run` command, then save must be
@@ -145,11 +219,11 @@ func TestSessionFactoryEditorModelRefusesSaveBeforeDispatch(t *testing.T) {
 		ConfigPath: configPath,
 		Store:      store,
 	}, nil, nil)
-	created, createErr := factory(t.Context(), "operator", "192.0.2.10:2222", nil, zessh.SessionRequest{})
+	created, createErr := factory(t.Context(), "operator", "192.0.2.10:2222", nil, zessh.SessionRequest{Mode: sshclient.CLIModeEdit})
 	require.NoError(t, createErr)
 	model, ok := created.(cli.Model)
 	require.True(t, ok, "session model type = %T, want cli.Model", created)
-	assert.Contains(t, model.View().Content, "ze#", "storage-backed sessions must start in editor config mode")
+	assert.Contains(t, model.View().Content, "ze#", "a storage-backed session asked for edit mode must start in editor config mode")
 
 	model.SetInput("run show version")
 	updated, cmd := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})

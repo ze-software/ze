@@ -39,6 +39,32 @@ period, so an active terminal or monitor can stay connected beyond that duration
 <!-- source: internal/component/ssh/ssh.go -- Server.Start -->
 <!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- environment/ssh/idle-timeout -->
 
+### SSH login mode
+
+A plain `ssh` login to the daemon opens on the operational prompt (`ze>`).
+To open logins in the configuration editor (`ze#`) instead, set:
+
+```
+set environment ssh login-mode configuration
+commit
+```
+
+The setting is read at each login, so a commit applies to the next one and
+sessions already open keep their mode. The `ze.ssh.login-mode` environment
+variable (`ZE_SSH_LOGIN_MODE`), set before ze starts, overrides the
+configured value. A value that names no mode is not used: the login opens
+operational and its welcome screen says which value was refused and how to fix
+it.
+
+`ze cli` always opens operational and `ze config edit` always opens the
+editor, whatever this setting says, because each asks the daemon for its mode.
+From the operational prompt, an editing command such as `set` opens the
+editor.
+<!-- source: internal/component/ssh/login_mode.go -- ResolveLoginMode -->
+<!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory, configuredLoginMode -->
+<!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- environment/ssh/login-mode -->
+<!-- source: internal/component/cli/model_mode.go -- ShouldEnterConfigMode -->
+
 ### The attached console
 
 `ze start --cli` starts the daemon and attaches an interactive console to it.
