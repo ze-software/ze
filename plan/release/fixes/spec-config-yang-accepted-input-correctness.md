@@ -101,7 +101,7 @@ with the feature sibling.
 
 ## Provenance and retained evidence
 
-AC-14 progress, 2026-12-04, written and not yet run, so AC-14 stays open.
+AC-14 evidence, 2026-12-04: implemented and run green, so AC-14 is met.
 The tree/writer half is implemented, under Thomas's order "fix the duplicate
 entry" (voice-transcribed). The tree records the key each repeat was written
 under beside the list (`Tree.ListEntryKey`). A repeat keeps its generated
@@ -119,8 +119,34 @@ replaced by it. The tests are in
 `TestPruneInactiveLeavesTheActiveRepeatUnderItsKey` and
 `TestLoweredMapKeepsWrittenKeys`. The functional test is
 `test/parse/config-fmt-repeated-list-key.ci`, already promoted out of
-`test/draft/parse/`. Still owed before AC-14 closes: the main thread's run of
-those tests, and a round-trip proof of a composite final value `beta#3`
-through set and set-meta output, which no named test covers yet.
+`test/draft/parse/`. It goes red when the file printer is given the storage
+key instead of the written key (observed). The round-trip proofs of literal
+suffixes are in
+`internal/component/config/list_key_hash_suffix_test.go`.
+`TestCompositeKeyFinalHashSuffixRoundTrips` proves a two-leaf key whose final
+value is `beta#3`, beside `beta`, through the file form, the set form and the
+set-meta form, read back to the same tree with its metadata.
+`TestCompositeKeyRepeatBesideFinalHashSuffix` proves a generated repeat of
+`alpha interface beta` beside a written `beta#1` in the file form.
+`TestLiteralHashSuffixKeyPrintsInEveryFileWriter`,
+`TestLiteralHashSuffixKeyFoldsAsWritten`,
+`TestLiteralHashSuffixKeySurvivesSetForm` and
+`TestLiteralHashSuffixKeySurvivesSetMetaForm` prove a single key `edge#3`
+beside `edge` in the named block, grouped positional, Flex and InlineList
+writers, the key-only line, the folded container line and the one-row line,
+and through the set and set-meta forms. The ordinary key `edge` keeps its
+exact file form in the same goldens. The main thread ran these six tests
+with the earlier AC-14 tests on 2026-12-04, all green
+(`./le test unit pkg path ./internal/component/config/`, exit 0). With
+`ListKeyTokens` made to strip a trailing `#<digits>` from its last token,
+`TestLiteralHashSuffixKeySurvivesSetForm` went red, because the set lines
+lost `edge#3`, and it went green again once the code was restored.
+`TestCompositeKeyFinalHashSuffixRoundTrips` stayed green under that break,
+because a composite key's final value reaches the set line as a pair value
+(`SplitListKey`), not as the first token that break cut. With
+`ListKeyTokens` made to strip a trailing `#<digits>` from each pair value,
+`TestCompositeKeyFinalHashSuffixRoundTrips` went red, because the set lines
+for the `beta#3` entry read `set routing session alpha interface beta`, and
+it went green again once the code was restored.
 
 Split from `plan/post-release/features/spec-config-yang-reference-types.md` during the approved release-organization migration. The complete original planning record, requirements, decisions, risks, implementation narrative and evidence are retained under Historical planning record in `plan/post-release/features/spec-config-yang-reference-types.md`. This child claims no new test result or completion.

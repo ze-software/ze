@@ -210,7 +210,7 @@ func TestPruneInactiveLeavesTheActiveRepeatUnderItsKey(t *testing.T) {
 	assert.Contains(t, hopMap, "192.0.2.1")
 }
 
-// TestRunningMapKeepsWrittenKeys checks the map the daemon rebuilds its tree
+// TestLoweredMapKeepsWrittenKeys checks the map the daemon rebuilds its tree
 // from.
 //
 // VALIDATES: a tree rebuilt from ToRunningMap, from the active projection of
