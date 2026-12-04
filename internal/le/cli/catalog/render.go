@@ -15,8 +15,10 @@ import (
 )
 
 // Render produces the command catalog's canonical Markdown bytes, including
-// the final newline.
-func Render(entries []Entry) ([]byte, error) {
+// the final newline. Optional hidden entries (typically from
+// CollectHiddenFailures) with declared failures are appended in a dedicated
+// "## Hidden commands" section outside the operator verb tables and total.
+func Render(entries []Entry, hidden ...HiddenFailureEntry) ([]byte, error) {
 	groups := make(map[string][]Entry)
 	for index := range entries {
 		entry := entries[index]
@@ -97,6 +99,7 @@ func Render(entries []Entry) ([]byte, error) {
 	out.WriteByte('*')
 	writeInt(&out, len(entries))
 	line(&out, " commands total.*")
+	renderHiddenFailures(&out, hidden)
 	return out.Bytes(), nil
 }
 
@@ -203,6 +206,10 @@ func renderDetail(out *bytes.Buffer, entry *Entry) error {
 		}
 	}
 
+	if len(entry.Failures) > 0 {
+		renderFailuresTable(out, entry.Failures)
+	}
+
 	if len(entry.Subcommands) > 0 {
 		line(out, "")
 		out.WriteString("**Subcommands:** ")
@@ -210,6 +217,67 @@ func renderDetail(out *bytes.Buffer, entry *Entry) error {
 		out.WriteByte('\n')
 	}
 	return nil
+}
+
+// renderFailuresTable writes the "**Failures:**" Markdown table for one
+// command's declared failure modes using Markdown prose escaping for Error and
+// Why and dynamic table-safe code spans for Fix.
+func renderFailuresTable(out *bytes.Buffer, failures []command.CommandFailure) {
+	line(out, "")
+	line(out, "**Failures:**")
+	line(out, "")
+	line(out, "| Error | Why | Fix |")
+	line(out, "|-------|-----|-----|")
+	for _, failure := range failures {
+		out.WriteString("| ")
+		out.WriteString(markdownLiteralProse(tableProse(normalizeLineBreaks(failure.Message))))
+		out.WriteString(" | ")
+		out.WriteString(markdownLiteralProse(tableProse(normalizeLineBreaks(failure.Why))))
+		out.WriteString(" | ")
+		writeCodeSpan(out, tableCodeValue(tableProse(normalizeLineBreaks(failure.Fix))))
+		line(out, " |")
+	}
+}
+
+// renderHiddenFailures appends the dedicated "## Hidden commands" section when
+// at least one hidden command carries declared failures. Caller-owned entries
+// are never mutated.
+func renderHiddenFailures(out *bytes.Buffer, hidden []HiddenFailureEntry) {
+	if len(hidden) == 0 {
+		return
+	}
+	nonEmpty := make([]HiddenFailureEntry, 0, len(hidden))
+	for index := range hidden {
+		if len(hidden[index].Failures) == 0 {
+			continue
+		}
+		nonEmpty = append(nonEmpty, hidden[index])
+	}
+	if len(nonEmpty) == 0 {
+		return
+	}
+	slices.SortFunc(nonEmpty, func(left, right HiddenFailureEntry) int {
+		return strings.Compare(left.Path, right.Path)
+	})
+
+	line(out, "")
+	line(out, "## Hidden commands")
+	for index := range nonEmpty {
+		entry := &nonEmpty[index]
+		line(out, "")
+		out.WriteString("### ")
+		writeCodeSpan(out, entry.Path)
+		out.WriteByte('\n')
+		if entry.ShortHelp != "" {
+			line(out, "")
+			line(out, markdownLiteralProse(tableProse(normalizeLineBreaks(entry.ShortHelp))))
+		}
+		line(out, "")
+		out.WriteString("Owner: ")
+		writeCodeSpan(out, entry.Owner)
+		out.WriteByte('\n')
+		renderFailuresTable(out, entry.Failures)
+	}
 }
 
 func renderPipes(out *bytes.Buffer, entry *Entry) error {

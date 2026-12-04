@@ -1684,6 +1684,49 @@ contract is in `docs/architecture/api/commands.md`.
 <!-- source: internal/component/command/answer_shape.go -- PluginShapesFromDecls, RegisterPluginShapes, UnregisterPluginShapes -->
 <!-- source: internal/component/command/pipe.go -- validateDeclaredShape -->
 
+**Command Failure Declaration (Stage 1):**
+
+Each entry of the `commands` list carries an optional `failures` list
+(`[]CommandFailureDecl`, omitted when empty) describing the operational ways the
+command can fail. Omitting `failures` is valid and leaves existing plugins
+unchanged. `internal/core/ipc/yang/ze-plugin-engine.yang` models the same
+`list failures` (`ordered-by user`, `max-elements 64`) under
+`declare-registration` `list command`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `commands[].failures[].message` | string | Required. What the operator sees when the failure occurs. Non-empty after trim, 1 to 512 bytes, one line with no control character |
+| `commands[].failures[].why` | string | Optional (`omitempty`). Why the failure happens or matters. When present, non-empty after trim, 1 to 512 bytes, one line with no control character |
+| `commands[].failures[].fix` | string | Required. The exact command or corrective action that fixes it, without a leading `fix: ` prefix. Non-empty after trim, 1 to 512 bytes, one line with no control character |
+
+The isolated `command-failures` check in `stage1Checks` runs
+`validateFailureDecls` (`command.PluginFailuresFromDecls` ->
+`command.ValidateCommandFailures`) right after `help-texts`, so both the running
+daemon and offline conformance (`JudgeDeclaration` / `./le plugin conformance check`)
+enforce the same rules before storage:
+
+- at most 64 failure entries per command (`command.MaxFailuresPerCommand`).
+- at most 512 bytes per field (`MaxFailureMessageBytes`, `MaxFailureWhyBytes`,
+  `MaxFailureFixBytes`).
+- required non-empty `message` and `fix` after trimming whitespace; optional `why`
+  is either omitted/empty or non-empty after trimming whitespace.
+- one-line control-character ban (`c < 0x20` or `c == 0x7f`) on all three
+  fields.
+- no exact duplicate `(message, why, fix)` entries within one command, and no
+  failures on an empty command path.
+
+One invalid entry refuses the plugin's Stage 1 registration with clamped values
+(`echoValue`) before any registry write. `registerPluginFailures` writes
+accepted entries into `failureRegistry` under `startupRegistrationMu` right
+after `registerPluginShapes`, and `command.UnregisterPluginFailures` withdraws
+them on Stage 1 rollback, plugin stop, or plugin restart.
+
+<!-- source: pkg/plugin/rpc/types.go -- CommandFailureDecl, CommandDecl -->
+<!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- declare-registration, list failures -->
+<!-- source: internal/component/plugin/server/startup.go -- validateFailureDecls, registerPluginFailures -->
+<!-- source: internal/component/plugin/server/stage1_checks.go -- stage1Checks, command-failures -->
+<!-- source: internal/component/command/failure.go -- ValidateCommandFailures, PluginFailuresFromDecls, RegisterPluginFailures, UnregisterPluginFailures -->
+
 ### Query Mode: Stage 1 and No Stage 2
 
 A process started with `ZE_PLUGIN_MODE=declare` is being interrogated rather

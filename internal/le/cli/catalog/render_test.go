@@ -1,13 +1,17 @@
 package clicatalog
 
 import (
-	"github.com/ze-software/ze/internal/component/command"
-
 	"bytes"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/component/command"
+	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/test/yangtest"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 func TestRenderGoldenCatalogs(t *testing.T) {
@@ -337,4 +341,262 @@ func TestWikiCatalogRendersDeclaredSummary(t *testing.T) {
 	if strings.Contains(detail, "declares as its summary") {
 		t.Error("the detail block repeats the summary, which the table row already carries")
 	}
+}
+
+// TestRenderIncludesDeclaredFailuresAndHiddenSection verifies that Render emits
+// a **Failures:** Markdown table for visible commands declaring failures, omits
+// it for undeclared commands, appends "## Hidden commands" only when hidden
+// commands declare failures without affecting verb tables or the operator
+// command total, and that CollectHiddenFailures collects only hidden commands
+// with declared failures across plugin and schema-hidden sources.
+//
+// VALIDATES: AC-1, AC-2 -- visible failure tables and Choice C-1(a) hidden section.
+// PREVENTS: missing/unescaped failure tables, empty hidden headings, or hidden
+// commands inflating operator verb tables or command counts.
+func TestRenderIncludesDeclaredFailuresAndHiddenSection(t *testing.T) {
+	entries := []Entry{
+		{
+			Path:      "clear demo rib out-excluding-owner",
+			Mode:      "daemon",
+			ShortHelp: "Resend Adj-RIB-Out excluding one owner.",
+			Failures: []command.CommandFailure{
+				{
+					Message: "worker missing | retry",
+					Fix:     "ze show bgp rib | count",
+				},
+				{
+					Message: "dispatcher stopped fatally",
+					Why:     "The *dispatcher* stopped deciding output.",
+					Fix:     "ze request plugin restart bgp-rib",
+				},
+			},
+		},
+		{
+			Path:      "show demo clean",
+			Mode:      "read-only",
+			ShortHelp: "Show clean status.",
+		},
+	}
+
+	// Without hidden failures (and with an empty-failure hidden entry ignored),
+	// no "## Hidden commands" section is emitted.
+	noHiddenBytes, err := Render(entries, HiddenFailureEntry{
+		Path:  "request demo empty-hidden",
+		Owner: "demo-plugin",
+	})
+	if err != nil {
+		t.Fatalf("Render without hidden failures: %v", err)
+	}
+	noHidden := string(noHiddenBytes)
+	if strings.Contains(noHidden, "## Hidden commands") {
+		t.Fatalf("Render emitted Hidden commands section with no hidden failures:\n%s", noHidden)
+	}
+	if !strings.Contains(noHidden, "*2 commands total.*") {
+		t.Fatalf("operator command total missing or wrong:\n%s", noHidden)
+	}
+
+	// Visible command with failures carries **Failures:** table with escaped cells.
+	clearSection, showSection, splitOK := strings.Cut(noHidden, "### `show demo clean`")
+	if !splitOK {
+		t.Fatalf("missing detail section for show demo clean:\n%s", noHidden)
+	}
+	for _, want := range []string{
+		"**Failures:**\n\n| Error | Why | Fix |\n|-------|-----|-----|",
+		`| worker missing \| retry |  | ` + "`" + `ze show bgp rib \| count` + "`" + ` |`,
+		`| dispatcher stopped fatally | The \*dispatcher\* stopped deciding output\. | ` + "`ze request plugin restart bgp-rib`" + ` |`,
+	} {
+		if !strings.Contains(clearSection, want) {
+			t.Errorf("visible command detail missing %q:\n%s", want, clearSection)
+		}
+	}
+	if strings.Contains(showSection, "**Failures:**") {
+		t.Errorf("undeclared command must omit Failures table:\n%s", showSection)
+	}
+
+	// With hidden failures passed unsorted, Render appends "## Hidden commands"
+	// sorted by path while leaving verb summary tables and total untouched.
+	hiddenInput := []HiddenFailureEntry{
+		{
+			Path:  "request demo z-hidden",
+			Owner: "builtin",
+			Failures: []command.CommandFailure{{
+				Message: "schema-hidden worker unavailable",
+				Fix:     "ze show demo clean",
+			}},
+		},
+		{
+			Path:      "request demo a-hidden",
+			Owner:     "bgp-rib",
+			ShortHelp: "Refresh selected routes.",
+			Failures: []command.CommandFailure{{
+				Message: "selected output dispatcher failed fatally",
+				Why:     "No refresh can settle.",
+				Fix:     "ze request plugin restart bgp-rib",
+			}},
+		},
+	}
+	withHiddenBytes, err := Render(entries, hiddenInput...)
+	if err != nil {
+		t.Fatalf("Render with hidden failures: %v", err)
+	}
+	withHidden := string(withHiddenBytes)
+
+	// Caller's slice order must not be mutated.
+	if hiddenInput[0].Path != "request demo z-hidden" {
+		t.Errorf("Render mutated caller-owned hidden slice: %+v", hiddenInput)
+	}
+
+	operatorPart, hiddenPart, hasHiddenSection := strings.Cut(withHidden, "\n## Hidden commands\n")
+	if !hasHiddenSection {
+		t.Fatalf("Render omitted Hidden commands section:\n%s", withHidden)
+	}
+	if !strings.Contains(operatorPart, "*2 commands total.*") {
+		t.Errorf("operator total changed when hidden failures were added:\n%s", operatorPart)
+	}
+	if strings.Contains(operatorPart, "request demo a-hidden") || strings.Contains(operatorPart, "request demo z-hidden") {
+		t.Errorf("hidden commands leaked into operator verb tables or contents:\n%s", operatorPart)
+	}
+	if strings.Contains(operatorPart, "- [request]") {
+		t.Errorf("hidden command verb leaked into Contents:\n%s", operatorPart)
+	}
+
+	idxA := strings.Index(hiddenPart, "### `request demo a-hidden`")
+	idxZ := strings.Index(hiddenPart, "### `request demo z-hidden`")
+	if idxA < 0 || idxZ < 0 || idxA >= idxZ {
+		t.Fatalf("hidden commands not rendered sorted by path (idxA=%d idxZ=%d):\n%s", idxA, idxZ, hiddenPart)
+	}
+	for _, want := range []string{
+		"### `request demo a-hidden`\n\nRefresh selected routes\\.\n\nOwner: `bgp-rib`\n\n**Failures:**",
+		`| selected output dispatcher failed fatally | No refresh can settle\. | ` + "`ze request plugin restart bgp-rib`" + ` |`,
+		"### `request demo z-hidden`\n\nOwner: `builtin`\n\n**Failures:**",
+		`| schema\-hidden worker unavailable |  | ` + "`ze show demo clean`" + ` |`,
+	} {
+		if !strings.Contains(hiddenPart, want) {
+			t.Errorf("Hidden commands section missing %q:\n%s", want, hiddenPart)
+		}
+	}
+
+	// End-to-end Collect + CollectHiddenFailures over live registries and schema.
+	t.Run("CollectHiddenFailures", func(t *testing.T) {
+		t.Cleanup(command.EmptyFailuresForTest())
+		snapshot := pluginregistry.Snapshot()
+		t.Cleanup(func() { pluginregistry.Restore(snapshot) })
+		t.Cleanup(yangtest.UseModule(t, "catalog-hidden-failures-cmd.yang", `
+module catalog-hidden-failures-cmd {
+ namespace "urn:test:catalog-hidden-failures"; prefix chf;
+ import ze-extensions { prefix ze; }
+ container request { config false;
+  container zz-cat-hidden { config false; ze:hidden true;
+   container with-failure { config false; ze:command "fixture:hidden-with-failure";
+    ze:help "Hidden schema command with failure.";
+   }
+   container no-failure { config false; ze:command "fixture:hidden-no-failure";
+    ze:help "Hidden schema command without failure.";
+   }
+  }
+ }
+}`))
+
+		command.RegisterFailures(
+			[]string{"request zz-cat-hidden with-failure"},
+			command.CommandFailure{
+				Message: "hidden built-in refused",
+				Fix:     "ze show env list",
+			},
+		)
+
+		if err := pluginregistry.Register(pluginregistry.Registration{
+			Name:        "zz-cat-hidden-fixture",
+			Description: "Hidden failures collection fixture",
+			RunEngine:   func(net.Conn) int { return 0 },
+			CLIHandler:  func([]string) int { return 0 },
+			Commands: []rpc.CommandDecl{
+				{
+					Name:      "request zz-cat-hidden plugin-declared",
+					ShortHelp: "Hidden plugin command with failure.",
+					Hidden:    true,
+					Failures: []rpc.CommandFailureDecl{{
+						Message: "plugin hidden worker failed",
+						Fix:     "ze request plugin restart zz-cat-hidden-fixture",
+					}},
+				},
+				{
+					Name:      "request zz-cat-hidden plugin-silent",
+					ShortHelp: "Hidden plugin command without failure.",
+					Hidden:    true,
+				},
+				{
+					Name:      "show zz-cat-visible with-failure",
+					ShortHelp: "Visible plugin command with failure.",
+					Failures: []rpc.CommandFailureDecl{{
+						Message: "visible plugin error",
+						Fix:     "ze show zz-cat-visible with-failure",
+					}},
+				},
+			},
+		}); err != nil {
+			t.Fatalf("register fixture plugin: %v", err)
+		}
+
+		collectedVisible, err := Collect()
+		if err != nil {
+			t.Fatalf("Collect: %v", err)
+		}
+		visibleByPath := make(map[string]Entry, len(collectedVisible))
+		for _, entry := range collectedVisible {
+			visibleByPath[entry.Path] = entry
+		}
+		visibleEntry, found := visibleByPath["show zz-cat-visible with-failure"]
+		if !found {
+			t.Fatal("visible plugin command missing from Collect()")
+		}
+		if len(visibleEntry.Failures) != 1 || visibleEntry.Failures[0].Message != "visible plugin error" {
+			t.Errorf("visible plugin command failures = %+v", visibleEntry.Failures)
+		}
+		for _, hiddenPath := range []string{
+			"request zz-cat-hidden with-failure",
+			"request zz-cat-hidden no-failure",
+			"request zz-cat-hidden plugin-declared",
+			"request zz-cat-hidden plugin-silent",
+		} {
+			if _, leaked := visibleByPath[hiddenPath]; leaked {
+				t.Errorf("hidden command %q leaked into Collect()", hiddenPath)
+			}
+		}
+
+		collectedHidden, err := CollectHiddenFailures()
+		if err != nil {
+			t.Fatalf("CollectHiddenFailures: %v", err)
+		}
+		hiddenByPath := make(map[string]HiddenFailureEntry, len(collectedHidden))
+		for _, entry := range collectedHidden {
+			hiddenByPath[entry.Path] = entry
+		}
+
+		pluginHidden, found := hiddenByPath["request zz-cat-hidden plugin-declared"]
+		if !found {
+			t.Fatalf("hidden plugin command with failure missing from CollectHiddenFailures(): %+v", collectedHidden)
+		}
+		if pluginHidden.Owner != "zz-cat-hidden-fixture" || pluginHidden.ShortHelp != "Hidden plugin command with failure." || len(pluginHidden.Failures) != 1 {
+			t.Errorf("unexpected hidden plugin entry: %+v", pluginHidden)
+		}
+
+		builtinHidden, found := hiddenByPath["request zz-cat-hidden with-failure"]
+		if !found {
+			t.Fatalf("schema-hidden built-in command with failure missing from CollectHiddenFailures(): %+v", collectedHidden)
+		}
+		if builtinHidden.Owner != "builtin" || builtinHidden.ShortHelp != "Hidden schema command with failure." || len(builtinHidden.Failures) != 1 {
+			t.Errorf("unexpected hidden built-in entry: %+v", builtinHidden)
+		}
+
+		for _, excluded := range []string{
+			"request zz-cat-hidden no-failure",
+			"request zz-cat-hidden plugin-silent",
+			"show zz-cat-visible with-failure",
+		} {
+			if _, present := hiddenByPath[excluded]; present {
+				t.Errorf("command %q must not appear in CollectHiddenFailures()", excluded)
+			}
+		}
+	})
 }

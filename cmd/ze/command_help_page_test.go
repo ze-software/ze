@@ -147,3 +147,75 @@ func TestHelpPageCarriesBothDeclaredHelpTexts(t *testing.T) {
 		t.Errorf("a child summary came before the node's own help (help=%d children=%d)\n%s", long, children, out)
 	}
 }
+
+// TestCommandHelpPageRendersDeclaredFailures verifies that commandHelpPage
+// populates Page.Failures from command.DeclaredForCommand for commands that
+// declare failures and omits the Failures section for undeclared commands and
+// child paths.
+//
+// VALIDATES: AC-1, AC-3 -- offline CLI help renders exact-path declared failures.
+// PREVENTS: declared failures being dropped or inherited onto child commands.
+func TestCommandHelpPageRendersDeclaredFailures(t *testing.T) {
+	t.Cleanup(command.EmptyFailuresForTest())
+
+	command.RegisterFailures(
+		[]string{"clear demo rib out-excluding-owner"},
+		command.CommandFailure{
+			Message: "an ordinary destination has no deciding refresh worker",
+			Fix:     "ze show bgp rib status",
+		},
+		command.CommandFailure{
+			Message: "selected output dispatcher failed fatally",
+			Why:     "The dispatcher stopped deciding output for every destination.",
+			Fix:     "ze request plugin restart bgp-rib",
+		},
+	)
+
+	node := &command.Node{
+		Name:       "out-excluding-owner",
+		WireMethod: "ze-demo:clear-rib-out-excluding-owner",
+		ShortHelp:  "Resend Adj-RIB-Out excluding one owner.",
+	}
+	page := commandHelpPage([]string{"clear", "demo", "rib", "out-excluding-owner"}, node)
+	if len(page.Failures) != 2 {
+		t.Fatalf("expected 2 failures on page, got %d: %+v", len(page.Failures), page.Failures)
+	}
+
+	var rendered strings.Builder
+	page.WriteTo(&rendered, false)
+	out := rendered.String()
+	for _, want := range []string{
+		"\nFailures:\n",
+		"  an ordinary destination has no deciding refresh worker\n",
+		"    fix: ze show bgp rib status\n",
+		"  selected output dispatcher failed fatally\n",
+		"    The dispatcher stopped deciding output for every destination.\n",
+		"    fix: ze request plugin restart bgp-rib\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("rendered help page missing %q:\n%s", want, out)
+		}
+	}
+
+	// Undeclared command omits Failures completely.
+	undeclaredNode := &command.Node{
+		Name:       "clean",
+		WireMethod: "ze-demo:show-clean",
+		ShortHelp:  "Show clean status.",
+	}
+	undeclaredPage := commandHelpPage([]string{"show", "demo", "clean"}, undeclaredNode)
+	if undeclaredPage.Failures != nil {
+		t.Errorf("undeclared command page.Failures = %+v, want nil", undeclaredPage.Failures)
+	}
+	var undeclaredOut strings.Builder
+	undeclaredPage.WriteTo(&undeclaredOut, false)
+	if strings.Contains(undeclaredOut.String(), "Failures:") {
+		t.Errorf("undeclared command rendered Failures section:\n%s", undeclaredOut.String())
+	}
+
+	// Child command must never inherit parent's failures.
+	childPage := commandHelpPage([]string{"clear", "demo", "rib", "out-excluding-owner", "child"}, undeclaredNode)
+	if childPage.Failures != nil {
+		t.Errorf("child command inherited parent failures: %+v", childPage.Failures)
+	}
+}

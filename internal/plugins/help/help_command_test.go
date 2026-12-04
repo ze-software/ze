@@ -3,6 +3,7 @@ package help_test
 import (
 	"bytes"
 	"encoding/json"
+	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -11,8 +12,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/command"
+	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/plugins/help"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 func TestCollectCommands(t *testing.T) {
@@ -516,4 +519,154 @@ func names(filters []command.PipeFilter) []string {
 		out = append(out, filter.Name)
 	}
 	return out
+}
+
+// TestHelpCommandIncludesDeclaredFailures verifies that `ze help command --json`
+// and `--verbose` include declared failures for visible built-in and plugin
+// commands, omit `"failures"` and `failures:` when a command declares none, and
+// keep `Hidden: true` plugin commands absent from the operator listing.
+//
+// VALIDATES: AC-1, AC-2 -- live catalog JSON and verbose failure projection with hidden omission.
+// PREVENTS: declared failures failing to surface in `ze help command` or hidden commands leaking in.
+func TestHelpCommandIncludesDeclaredFailures(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	t.Cleanup(command.EmptyFailuresForTest())
+	snapshot := pluginregistry.Snapshot()
+	t.Cleanup(func() { pluginregistry.Restore(snapshot) })
+
+	const (
+		builtinPath = "show env list"
+		visiblePath = "show zz-help-failure visible"
+		plainPath   = "show zz-help-failure plain"
+		hiddenPath  = "request zz-help-failure secret"
+	)
+
+	command.RegisterFailures(
+		[]string{builtinPath},
+		command.CommandFailure{
+			Message: "environment table unavailable",
+			Fix:     "ze show env list",
+		},
+	)
+
+	require.NoError(t, pluginregistry.Register(pluginregistry.Registration{
+		Name:        "zz-help-failure-fixture",
+		Description: "Fixture for help command failure declarations",
+		RunEngine:   func(net.Conn) int { return 0 },
+		CLIHandler:  func([]string) int { return 0 },
+		Commands: []rpc.CommandDecl{
+			{
+				Name:      visiblePath,
+				ShortHelp: "Visible command with declared failures.",
+				Failures: []rpc.CommandFailureDecl{
+					{
+						Message: "refresh worker missing",
+						Fix:     "ze show zz-help-failure plain",
+					},
+					{
+						Message: "dispatcher stopped fatally",
+						Why:     "No destination can settle while the dispatcher is down.",
+						Fix:     "ze request plugin restart zz-help-failure-fixture",
+					},
+				},
+			},
+			{
+				Name:      plainPath,
+				ShortHelp: "Visible command without failures.",
+			},
+			{
+				Name:      hiddenPath,
+				ShortHelp: "Hidden command with declared failures.",
+				Hidden:    true,
+				Failures: []rpc.CommandFailureDecl{
+					{
+						Message: "internal replay refused",
+						Fix:     "ze show zz-help-failure plain",
+					},
+				},
+			},
+		},
+	}))
+
+	// JSON output carries failures for visible built-in and plugin commands,
+	// omits "failures" for undeclared commands, and hides Hidden: true commands.
+	var jsonOut bytes.Buffer
+	require.Equal(t, 0, help.RenderHelpCommand(&jsonOut, []string{help.FlagJSON}))
+
+	var rawRows []map[string]any
+	require.NoError(t, json.Unmarshal(jsonOut.Bytes(), &rawRows))
+	rawByPath := make(map[string]map[string]any, len(rawRows))
+	for _, row := range rawRows {
+		if path, ok := row["path"].(string); ok {
+			rawByPath[path] = row
+		}
+	}
+
+	_, hiddenPresent := rawByPath[hiddenPath]
+	assert.False(t, hiddenPresent, "Hidden: true command must stay omitted from ze help command --json")
+	require.Len(t, command.DeclaredForCommand(hiddenPath).Failures, 1,
+		"hidden command failures must remain readable via command.DeclaredForCommand")
+
+	plainRow, found := rawByPath[plainPath]
+	require.True(t, found, "visible undeclared command missing from JSON catalog")
+	_, hasFailuresKey := plainRow["failures"]
+	assert.False(t, hasFailuresKey, "undeclared command must omit failures key in JSON")
+
+	var entries []help.CommandEntry
+	require.NoError(t, json.Unmarshal(jsonOut.Bytes(), &entries))
+	byPath := make(map[string]help.CommandEntry, len(entries))
+	for _, entry := range entries {
+		byPath[entry.Path] = entry
+	}
+
+	builtinEntry, found := byPath[builtinPath]
+	require.True(t, found, "built-in command %q missing from JSON catalog", builtinPath)
+	assert.Equal(t, []command.CommandFailure{{
+		Message: "environment table unavailable",
+		Fix:     "ze show env list",
+	}}, builtinEntry.Failures)
+
+	visibleEntry, found := byPath[visiblePath]
+	require.True(t, found, "visible plugin command %q missing from JSON catalog", visiblePath)
+	assert.Equal(t, []command.CommandFailure{
+		{
+			Message: "refresh worker missing",
+			Fix:     "ze show zz-help-failure plain",
+		},
+		{
+			Message: "dispatcher stopped fatally",
+			Why:     "No destination can settle while the dispatcher is down.",
+			Fix:     "ze request plugin restart zz-help-failure-fixture",
+		},
+	}, visibleEntry.Failures)
+
+	// Verify why is omitted in JSON when empty.
+	visibleRawFailures, ok := rawByPath[visiblePath]["failures"].([]any)
+	require.True(t, ok)
+	require.Len(t, visibleRawFailures, 2)
+	firstFailure, ok := visibleRawFailures[0].(map[string]any)
+	require.True(t, ok)
+	_, hasWhy := firstFailure["why"]
+	assert.False(t, hasWhy, "empty why must be omitted from JSON")
+
+	// Verbose output renders failures: block for declared commands, omits it
+	// for undeclared commands, and continues hiding Hidden: true commands.
+	var verboseOut bytes.Buffer
+	require.Equal(t, 0, help.RenderHelpCommand(&verboseOut, []string{"zz-help-failure", "--verbose"}))
+	verbose := verboseOut.String()
+	assert.NotContains(t, verbose, hiddenPath)
+
+	plainBlock, visibleBlock, splitOK := strings.Cut(verbose, visiblePath+"\n")
+	require.True(t, splitOK, "verbose output missing %q:\n%s", visiblePath, verbose)
+	assert.NotContains(t, plainBlock, "failures:", "undeclared command must omit failures: in verbose output")
+	for _, want := range []string{
+		"  failures:\n",
+		"    refresh worker missing\n",
+		"      fix: ze show zz-help-failure plain\n",
+		"    dispatcher stopped fatally\n",
+		"      No destination can settle while the dispatcher is down.\n",
+		"      fix: ze request plugin restart zz-help-failure-fixture\n",
+	} {
+		assert.Contains(t, visibleBlock, want)
+	}
 }

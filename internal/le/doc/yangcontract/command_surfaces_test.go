@@ -3533,3 +3533,314 @@ func TestPublishedCommandShapeIsTheCommandPackagesSet(t *testing.T) {
 		t.Fatalf("bogus shape answered %v, want the unknown-shape refusal", err)
 	}
 }
+
+// VALIDATES: AC-1 and AC-2 across strict catalog decode, wiki catalog producer
+// parity, wiki rendered surface validation (including "## Hidden commands" per
+// Choice C-1(a)), and website rendered surface validation (primary HTML/Markdown,
+// equivalent detail HTML/Markdown, llms.txt, and data/hidden-command-failures.json).
+// PREVENTS: declared failures or hidden-command failure sections drifting or
+// vanishing silently on any command documentation surface.
+func TestCommandSurfacesValidateDeclaredFailures(t *testing.T) {
+	const catalogWithFailures = `[
+  {
+    "path": "clear bgp rib out-excluding-owner",
+    "short-help": "Resend Adj-RIB-Out excluding one owner",
+    "mode": "daemon",
+    "wire-method": "ze-bgp:clear-rib-out-excluding-owner",
+    "usage": "clear bgp rib out-excluding-owner owner <owner>",
+    "failures": [
+      {
+        "message": "an ordinary destination has no deciding refresh worker",
+        "fix": "ze show bgp rib status"
+      },
+      {
+        "message": "selected output dispatcher failed fatally",
+        "why": "The dispatcher stopped deciding output for every destination.",
+        "fix": "ze request plugin restart bgp-rib"
+      }
+    ]
+  },
+  {
+    "path": "show version",
+    "short-help": "Show the running Ze version",
+    "mode": "offline"
+  }
+]`
+	hiddenFixtures := []clicatalog.HiddenFailureEntry{
+		{
+			Path:      "request bgp rib refresh-selected",
+			Owner:     "bgp-rib",
+			ShortHelp: "Refresh selected routes",
+			Failures: []command.CommandFailure{
+				{
+					Message: "selected output dispatcher failed fatally",
+					Why:     "No destination can settle until the dispatcher restarts.",
+					Fix:     "ze request plugin restart bgp-rib",
+				},
+			},
+		},
+	}
+
+	const fixtureSource = "fixture"
+	t.Run("strict JSON decode accepts valid failures and refuses invalid ones", func(t *testing.T) {
+		commands, err := parseCommandCatalog(fixtureSource, []byte(catalogWithFailures))
+		if err != nil {
+			t.Fatalf("parseCommandCatalog() unexpected error: %v", err)
+		}
+		if len(commands) != 2 || len(commands[0].Failures) != 2 || len(commands[1].Failures) != 0 {
+			t.Fatalf("unexpected decoded failures: %+v", commands)
+		}
+		if commands[0].Failures[0].Why != "" ||
+			commands[0].Failures[1].Why != "The dispatcher stopped deciding output for every destination." {
+			t.Fatalf("decoded failures lost why distinction: %+v", commands[0].Failures)
+		}
+
+		for _, tc := range []struct {
+			name string
+			raw  string
+		}{
+			{
+				name: "unknown field in failure entry",
+				raw:  `[{"path":"show x","mode":"offline","failures":[{"message":"m","fix":"f","extra":"nope"}]}]`,
+			},
+			{
+				name: "missing fix",
+				raw:  `[{"path":"show x","mode":"offline","failures":[{"message":"m"}]}]`,
+			},
+			{
+				name: "control character in message",
+				raw:  `[{"path":"show x","mode":"offline","failures":[{"message":"line1\nline2","fix":"ze show x"}]}]`,
+			},
+			{
+				name: "duplicate failure entry",
+				raw:  `[{"path":"show x","mode":"offline","failures":[{"message":"dup","fix":"ze show x"},{"message":"dup","fix":"ze show x"}]}]`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if _, err := parseCommandCatalog(fixtureSource, []byte(tc.raw)); err == nil {
+					t.Fatalf("parseCommandCatalog() accepted %s", tc.name)
+				}
+			})
+		}
+	})
+
+	t.Run("wiki catalog producer parity catches failure drift", func(t *testing.T) {
+		live, err := parseCommandCatalog(fixtureSource, []byte(catalogWithFailures))
+		if err != nil {
+			t.Fatalf("parseCommandCatalog() error: %v", err)
+		}
+		var entries []clicatalog.Entry
+		if err := json.Unmarshal([]byte(catalogWithFailures), &entries); err != nil {
+			t.Fatalf("unmarshal clicatalog entries: %v", err)
+		}
+		if issues := compareWikiCatalogProducer(live, entries); len(issues) != 0 {
+			t.Fatalf("matching failures failed wiki parity: %+v", issues)
+		}
+
+		mutated := slices.Clone(entries)
+		mutated[0].Failures = nil
+		issues := compareWikiCatalogProducer(live, mutated)
+		if len(issues) != 1 || issues[0].Message != "the shipping wiki catalog producer and the live command catalog disagree" {
+			t.Fatalf("dropped failures escaped wiki parity check: %+v", issues)
+		}
+	})
+
+	t.Run("wiki validation checks visible failures and hidden commands section", func(t *testing.T) {
+		live, err := parseCommandCatalog(fixtureSource, []byte(catalogWithFailures))
+		if err != nil {
+			t.Fatalf("parseCommandCatalog() error: %v", err)
+		}
+		rendered, err := renderExpectedWikiCommandSurface("", "", []byte(catalogWithFailures), hiddenFixtures...)
+		if err != nil {
+			t.Fatalf("renderExpectedWikiCommandSurface() error: %v", err)
+		}
+		if issues := validateGeneratedWikiCommandSurface(rendered, live, hiddenFixtures...); len(issues) != 0 {
+			t.Fatalf("canonical wiki with visible and hidden failures failed validation: %+v\n%s", issues, rendered)
+		}
+		content := string(rendered)
+		if !strings.Contains(content, "*2 commands total.*") || !strings.Contains(content, "## Hidden commands") {
+			t.Fatalf("wiki missing expected operator total or hidden section:\n%s", content)
+		}
+
+		for _, tc := range []struct {
+			name        string
+			old         string
+			replacement string
+			hidden      []clicatalog.HiddenFailureEntry
+		}{
+			{
+				name:        "dropped visible failure row",
+				old:         "| an ordinary destination has no deciding refresh worker |  | `ze show bgp rib status` |\n",
+				replacement: "",
+				hidden:      hiddenFixtures,
+			},
+			{
+				name:        "mutated hidden failure fix",
+				old:         "No destination can settle until the dispatcher restarts\\. | `ze request plugin restart bgp-rib` |",
+				replacement: "No destination can settle until the dispatcher restarts\\. | `ze show version` |",
+				hidden:      hiddenFixtures,
+			},
+			{
+				name:        "missing hidden section when hidden failures exist",
+				old:         "\n## Hidden commands" + strings.SplitN(content, "\n## Hidden commands", 2)[1],
+				replacement: "",
+				hidden:      hiddenFixtures,
+			},
+			{
+				name:        "stray hidden section when no hidden failures exist",
+				old:         "",
+				replacement: "",
+				hidden:      nil,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				mutated := content
+				if tc.old != "" {
+					mutated = strings.Replace(content, tc.old, tc.replacement, 1)
+					if mutated == content {
+						t.Fatalf("wiki mutation %q did not apply", tc.name)
+					}
+				}
+				if issues := validateGeneratedWikiCommandSurface([]byte(mutated), live, tc.hidden...); len(issues) == 0 {
+					t.Fatalf("wiki mutation %q escaped validation:\n%s", tc.name, mutated)
+				}
+			})
+		}
+	})
+
+	t.Run("full command surfaces pass and reject failure drift on every surface", func(t *testing.T) {
+		root := t.TempDir()
+		writeDoc(t, root, "live.json", catalogWithFailures)
+		livePath := filepath.Join(root, "live.json")
+		var wikiEntries []clicatalog.Entry
+		if err := json.Unmarshal([]byte(catalogWithFailures), &wikiEntries); err != nil {
+			t.Fatalf("unmarshal wiki entries: %v", err)
+		}
+
+		// No-sibling run exercises wiki + native website fixture render + validation.
+		issues := (&checker{
+			root: root,
+			wikiCatalogCollect: func() ([]clicatalog.Entry, error) {
+				return wikiEntries, nil
+			},
+			wikiHiddenFailuresCollect: func() ([]clicatalog.HiddenFailureEntry, error) {
+				return hiddenFixtures, nil
+			},
+		}).checkPublishedCommandSurfaces(t.Context(), livePath)
+		if len(issues) != 0 {
+			t.Fatalf("no-sibling check with declared visible and hidden failures failed: %+v", issues)
+		}
+
+		// Now build a published website directory from the canonical fixture and
+		// verify end-to-end checks plus per-surface mutation rejection.
+		websiteRoot := filepath.Join(root, "website")
+		writeDoc(t, root, "website/data/cli-commands.json", catalogWithFailures)
+		hiddenJSON, err := json.Marshal(hiddenFixtures)
+		if err != nil {
+			t.Fatalf("marshal hidden fixtures: %v", err)
+		}
+		writeDoc(t, root, "website/data/hidden-command-failures.json", string(hiddenJSON))
+		live, err := parseCommandCatalog(fixtureSource, []byte(catalogWithFailures))
+		if err != nil {
+			t.Fatalf("parseCommandCatalog() error: %v", err)
+		}
+		if err := renderNativeCommandSurfaces(websiteRoot, live); err != nil {
+			t.Fatalf("renderNativeCommandSurfaces() error: %v", err)
+		}
+		if err := appendPrimaryHiddenFailuresToRenderedSurfaces(websiteRoot, hiddenFixtures); err != nil {
+			t.Fatalf("appendPrimaryHiddenFailuresToRenderedSurfaces() error: %v", err)
+		}
+		runCheck := func() []Issue {
+			return (&checker{
+				root: root,
+				wikiCatalogCollect: func() ([]clicatalog.Entry, error) {
+					return wikiEntries, nil
+				},
+				wikiHiddenFailuresCollect: func() ([]clicatalog.HiddenFailureEntry, error) {
+					return hiddenFixtures, nil
+				},
+			}).checkPublishedCommandSurfaces(t.Context(), livePath)
+		}
+		if issues := runCheck(); len(issues) != 0 {
+			t.Fatalf("published website surfaces with declared failures failed validation: %+v", issues)
+		}
+
+		const slug = "clear-bgp-rib-out-excluding-owner"
+		for _, tc := range []struct {
+			name string
+			path string
+			old  string
+			new  string
+		}{
+			{
+				name: "primary HTML visible failure",
+				path: "reference/cli/index.html",
+				old:  "<code>ze show bgp rib status</code>",
+				new:  "<code>ze show version</code>",
+			},
+			{
+				name: "primary HTML hidden failure",
+				path: "reference/cli/index.html",
+				old:  "No destination can settle until the dispatcher restarts.",
+				new:  "Stale hidden why.",
+			},
+			{
+				name: "primary Markdown visible failure",
+				path: "reference/cli/index.md",
+				old:  "(fix: `ze show bgp rib status`)",
+				new:  "(fix: `ze show version`)",
+			},
+			{
+				name: "primary Markdown hidden failure",
+				path: "reference/cli/index.md",
+				old:  "### `request bgp rib refresh-selected`",
+				new:  "### `request bgp rib stale`",
+			},
+			{
+				name: "equivalent HTML failure",
+				path: "reference/command-equivalents/" + slug + "/index.html",
+				old:  "<td>selected output dispatcher failed fatally</td>",
+				new:  "<td>stale failure message</td>",
+			},
+			{
+				name: "equivalent Markdown failure",
+				path: "reference/command-equivalents/" + slug + "/index.md",
+				old:  "| an ordinary destination has no deciding refresh worker |  | `ze show bgp rib status` |",
+				new:  "| stale message |  | `ze show bgp rib status` |",
+			},
+			{
+				name: "llms.txt failure",
+				path: "llms.txt",
+				old:  "`ze show bgp rib status`",
+				new:  "`ze show version`",
+			},
+			{
+				name: "website hidden-command-failures.json",
+				path: "data/hidden-command-failures.json",
+				old:  `"owner":"bgp-rib"`,
+				new:  `"owner":"stale-plugin"`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				target := filepath.Join(websiteRoot, filepath.FromSlash(tc.path))
+				original, err := os.ReadFile(target)
+				if err != nil {
+					t.Fatalf("read %s: %v", tc.path, err)
+				}
+				mutated := strings.Replace(string(original), tc.old, tc.new, 1)
+				if mutated == string(original) {
+					t.Fatalf("mutation %q did not apply in %s", tc.old, tc.path)
+				}
+				if err := os.WriteFile(target, []byte(mutated), 0o600); err != nil {
+					t.Fatalf("write mutated %s: %v", tc.path, err)
+				}
+				t.Cleanup(func() {
+					_ = os.WriteFile(target, original, 0o600)
+				})
+				if issues := runCheck(); len(issues) == 0 {
+					t.Fatalf("mutation %s escaped validation", tc.name)
+				}
+			})
+		}
+	})
+}

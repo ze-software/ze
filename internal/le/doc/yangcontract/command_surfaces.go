@@ -249,7 +249,11 @@ type publishedCommand struct {
 	Usage        string                  `json:"usage,omitempty"`
 	Grammar      []publishedCommandToken `json:"grammar,omitempty"`
 	Syntax       string                  `json:"syntax,omitempty"`
-	Subcommands  []string                `json:"subcommands,omitempty"`
+	// Failures are the operational failure modes declared for this exact
+	// command path. The parser rejects an unknown field, so a catalog carrying
+	// declared failures is unreadable without it.
+	Failures    []command.CommandFailure `json:"failures,omitempty"`
+	Subcommands []string                 `json:"subcommands,omitempty"`
 }
 
 // Operators answers the catalog operators the command answers to: its
@@ -358,7 +362,15 @@ func (c *checker) checkPublishedCommandSurfaces(ctx context.Context, commandCata
 	if producerIssues := compareWikiCatalogProducer(live, wikiEntries); len(producerIssues) != 0 {
 		return producerIssues
 	}
-	expectedWiki, err := clicatalog.Render(wikiEntries)
+	wikiHiddenFailures, err := c.collectWikiHiddenFailures()
+	if err != nil {
+		return []Issue{{
+			File:    wikiCatalogProducer,
+			Message: "could not collect hidden command failures",
+			Detail:  err.Error(),
+		}}
+	}
+	expectedWiki, err := clicatalog.Render(wikiEntries, wikiHiddenFailures...)
 	if err != nil {
 		return []Issue{{
 			File:    "internal/le/cli/catalog/render.go",
@@ -366,7 +378,7 @@ func (c *checker) checkPublishedCommandSurfaces(ctx context.Context, commandCata
 			Detail:  err.Error(),
 		}}
 	}
-	issues := validateGeneratedWikiCommandSurface(expectedWiki, live)
+	issues := validateGeneratedWikiCommandSurface(expectedWiki, live, wikiHiddenFailures...)
 	wikiPaths, wikiPathErr := existingPaths(wikiCandidates...)
 	if wikiPathErr != nil {
 		issues = append(issues,
@@ -404,7 +416,7 @@ func (c *checker) checkPublishedCommandSurfaces(ctx context.Context, commandCata
 		publicWebsiteRoot = filepath.Dir(filepath.Dir(websitePaths[0]))
 	}
 	expectedRoot, err := renderExpectedCommandSurfaces(
-		root, commandCatalogPath, publicWebsiteRoot, liveRaw, len(live),
+		root, commandCatalogPath, publicWebsiteRoot, liveRaw, len(live), wikiHiddenFailures...,
 	)
 	if err != nil {
 		return append(issues, Issue{
@@ -413,12 +425,17 @@ func (c *checker) checkPublishedCommandSurfaces(ctx context.Context, commandCata
 			Detail:  err.Error(),
 		})
 	}
-	issues = append(issues, validateGeneratedCommandSurfaces(root, expectedRoot, live)...)
+	issues = append(issues, validateGeneratedCommandSurfaces(root, expectedRoot, live, wikiHiddenFailures...)...)
 	if publicWebsiteRoot != "" {
 		issues = append(issues,
 			compareWebsiteCommandCatalog(root, websitePaths[0], live)...)
 		issues = append(issues,
-			compareRenderedCommandSurfaces(root, publicWebsiteRoot, expectedRoot, live)...)
+			compareWebsiteHiddenCommandFailures(
+				root, filepath.Join(publicWebsiteRoot, filepath.FromSlash(hiddenFailuresDataRelPath)),
+				wikiHiddenFailures,
+			)...)
+		issues = append(issues,
+			compareRenderedCommandSurfaces(root, publicWebsiteRoot, expectedRoot, live, wikiHiddenFailures...)...)
 	}
 	if err := os.RemoveAll(expectedRoot); err != nil {
 		issues = append(issues, Issue{
@@ -434,6 +451,7 @@ func renderExpectedCommandSurfaces(
 	root, _, _ string,
 	liveRaw []byte,
 	_ int,
+	hidden ...clicatalog.HiddenFailureEntry,
 ) (string, error) {
 	commands, err := parseCommandCatalog("live command catalog", liveRaw)
 	if err != nil {
@@ -448,6 +466,10 @@ func renderExpectedCommandSurfaces(
 		return "", fmt.Errorf("create command render temporary root: %w", err)
 	}
 	if err := renderCommandSurfaces(outputRoot, commands); err != nil {
+		os.RemoveAll(outputRoot) //nolint:errcheck // best-effort cleanup after the primary error
+		return "", err
+	}
+	if err := appendPrimaryHiddenFailuresToRenderedSurfaces(outputRoot, hidden); err != nil {
 		os.RemoveAll(outputRoot) //nolint:errcheck // best-effort cleanup after the primary error
 		return "", err
 	}
@@ -745,6 +767,9 @@ func validatePublishedCommand(source string, entry *publishedCommand, seen map[s
 		}
 		seenSubcommands[subcommand] = true
 	}
+	if err := command.ValidateCommandFailures(entry.Path, entry.Failures); err != nil {
+		return fmt.Errorf("parse %s: %w", source, err)
+	}
 	return nil
 }
 
@@ -805,6 +830,16 @@ func (c *checker) collectWikiCatalogEntries() ([]clicatalog.Entry, error) {
 		return c.wikiCatalogCollect()
 	}
 	return clicatalog.Collect()
+}
+
+func (c *checker) collectWikiHiddenFailures() ([]clicatalog.HiddenFailureEntry, error) {
+	if c.wikiHiddenFailuresCollect != nil {
+		return c.wikiHiddenFailuresCollect()
+	}
+	if c.wikiCatalogCollect != nil {
+		return nil, nil
+	}
+	return clicatalog.CollectHiddenFailures()
 }
 
 // compareWikiCatalogProducer holds the shipping wiki producer and the live
@@ -881,12 +916,13 @@ func compareWikiCatalogProducer(
 func renderExpectedWikiCommandSurface(
 	_, _ string,
 	liveRaw []byte,
+	hidden ...clicatalog.HiddenFailureEntry,
 ) ([]byte, error) {
 	var entries []clicatalog.Entry
 	if err := json.Unmarshal(liveRaw, &entries); err != nil {
 		return nil, fmt.Errorf("decode wiki command catalog: %w", err)
 	}
-	return clicatalog.Render(entries)
+	return clicatalog.Render(entries, hidden...)
 }
 
 func compareWikiCommandCatalog(root, path string, want []byte) []Issue {
@@ -907,9 +943,11 @@ func compareWikiCommandCatalog(root, path string, want []byte) []Issue {
 func validateGeneratedWikiCommandSurface(
 	generated []byte,
 	live []publishedCommand,
+	hidden ...clicatalog.HiddenFailureEntry,
 ) []Issue {
 	const surface = wikiCatalogRenderer
-	content := string(generated)
+	mainContent, hiddenSection, hiddenHeadingCount := splitWikiHiddenSection(string(generated))
+	content := mainContent
 	var issues []Issue
 	var rendered textbuf.Buffer
 	expectedPaths := make([]string, 0, len(live))
@@ -1069,6 +1107,9 @@ func validateGeneratedWikiCommandSurface(
 			surface, command.Path, "wiki command filter", expectedFilters,
 			wikiBulletGroups(detail, "Command-specific:"),
 		)...)
+		issues = append(issues, validateWikiCommandFailures(
+			surface, command.Path, detail, command.Failures,
+		)...)
 		wantSubcommands := ""
 		if len(command.Subcommands) != 0 {
 			wantSubcommands = rendered.Reset().Str("**Subcommands:** ").
@@ -1079,6 +1120,9 @@ func validateGeneratedWikiCommandSurface(
 			"subcommands", wantSubcommands,
 		)...)
 	}
+	issues = append(issues, validateWikiHiddenCommandsSection(
+		surface, hiddenSection, hiddenHeadingCount, hidden,
+	)...)
 	return issues
 }
 
@@ -2366,6 +2410,7 @@ var commandSurfaceSlugSeparator = regexp.MustCompile(`[^a-z0-9]+`)
 func validateGeneratedCommandSurfaces(
 	root, expectedRoot string,
 	live []publishedCommand,
+	hidden ...clicatalog.HiddenFailureEntry,
 ) []Issue {
 	primaryHTMLPath := filepath.Join(expectedRoot, "reference", "cli", "index.html")
 	primaryMarkdownPath := filepath.Join(expectedRoot, "reference", "cli", "index.md")
@@ -2534,6 +2579,12 @@ func validateGeneratedCommandSurfaces(
 	issues = append(issues, validatePrimaryOperatorCatalog(
 		commandSurfacePath(root, primaryHTMLPath), string(primaryHTML), live,
 	)...)
+	issues = append(issues, validatePrimaryHTMLHiddenFailures(
+		commandSurfacePath(root, primaryHTMLPath), primaryHTMLDocument, hidden,
+	)...)
+	issues = append(issues, validatePrimaryMarkdownHiddenFailures(
+		commandSurfacePath(root, primaryMarkdownPath), string(primaryMarkdown), hidden,
+	)...)
 	return issues
 }
 
@@ -2576,7 +2627,8 @@ func primaryHTMLCanonicalID(row *xhtml.Node, expected string) bool {
 
 func primaryHTMLRowIdentity(row *xhtml.Node) (string, bool, bool) {
 	for parent := row.Parent; parent != nil; parent = parent.Parent {
-		if parent.Data == "section" && htmlHasClass(parent, "cli-pipe-guide") {
+		if parent.Data == "section" &&
+			(htmlHasClass(parent, "cli-pipe-guide") || htmlHasClass(parent, htmlClassHiddenFailures)) {
 			return "", false, false
 		}
 	}
@@ -2610,6 +2662,10 @@ func primaryMarkdownCommandIdentities(content string) []string {
 	inCommandTable := false
 	for _, line := range scanMarkdownLines(content) {
 		if !line.active {
+			continue
+		}
+		if line.headingLevel > 0 {
+			inCommandTable = false
 			continue
 		}
 		if header, isHeader := markdownTableHeaderCell(line.text); isHeader {
@@ -3815,6 +3871,19 @@ func validatePrimaryCommandContract(
 		renderedAliasDetailValues(actualAliases),
 		expectedAliasGroups, aliasGroups, aliasesValid,
 	)...)
+
+	expectedFailures := expectedHTMLFailureDetails(command.Failures)
+	actualFailures, failureGroups, failuresValid := htmlPrimaryFailureDetails(document, row)
+	expectedFailureGroups := 0
+	if len(expectedFailures) != 0 {
+		expectedFailureGroups = 1
+	}
+	issues = append(issues, compareEquivalentDetailValues(
+		path, command.Path, commandFailuresDimension,
+		renderedFailureDetailValues(expectedFailures),
+		renderedFailureDetailValues(actualFailures),
+		expectedFailureGroups, failureGroups, failuresValid,
+	)...)
 	return issues
 }
 
@@ -3864,13 +3933,14 @@ func htmlDescriptionAndUsage(cell *xhtml.Node) (string, string) {
 	var description textbuf.Buffer
 	child := cell.FirstChild
 	for ; child != nil; child = child.NextSibling {
-		if child.Type == xhtml.ElementNode && child.Data == "br" {
+		if child.Type == xhtml.ElementNode &&
+			(child.Data == "br" || child.Data == "details" || child.Data == "div") {
 			break
 		}
 		description.Str(htmlText(child))
 	}
 	usage := ""
-	if child != nil {
+	if child != nil && child.Data == "br" {
 		if code := htmlNextElement(child); code != nil && code.Data == codeElement {
 			usage = normalizeRenderedHTMLText(htmlText(code))
 		}
@@ -3885,6 +3955,10 @@ func commandSurfaceMarkdownRow(content, path string) (string, int, bool) {
 	inCommandTable := false
 	for _, scanned := range scanMarkdownLines(content) {
 		if !scanned.active {
+			continue
+		}
+		if scanned.headingLevel > 0 {
+			inCommandTable = false
 			continue
 		}
 		if header, isHeader := markdownTableHeaderCell(scanned.text); isHeader {
@@ -4184,6 +4258,19 @@ func validatePrimaryMarkdownContract(
 		renderedAliasDetailValues(expectedAliases),
 		renderedAliasDetailValues(actualAliases),
 		expectedAliasGroups, aliasGroups, aliasesValid,
+	)...)
+
+	expectedFailures := expectedMarkdownFailureDetails(command.Failures)
+	actualFailures, failureGroups, failuresValid := primaryMarkdownFailureDetails(row)
+	expectedFailureGroups := 0
+	if len(expectedFailures) != 0 {
+		expectedFailureGroups = 1
+	}
+	issues = append(issues, compareEquivalentDetailValues(
+		path, command.Path, commandFailuresDimension,
+		renderedFailureDetailValues(expectedFailures),
+		renderedFailureDetailValues(actualFailures),
+		expectedFailureGroups, failureGroups, failuresValid,
 	)...)
 	return issues
 }
@@ -5395,6 +5482,19 @@ func validateEquivalentCommandContract(
 		renderedAliasDetailValues(actualAliases),
 		expectedAliasGroups, aliasGroups, aliasesValid,
 	)...)
+
+	expectedFailures := expectedHTMLFailureDetails(command.Failures)
+	actualFailures, failureGroups, failuresValid := htmlEquivalentFailureDetails(document, commandNode)
+	expectedFailureGroups := 0
+	if len(expectedFailures) != 0 {
+		expectedFailureGroups = 1
+	}
+	issues = append(issues, compareEquivalentDetailValues(
+		path, command.Path, commandFailuresDimension,
+		renderedFailureDetailValues(expectedFailures),
+		renderedFailureDetailValues(actualFailures),
+		expectedFailureGroups, failureGroups, failuresValid,
+	)...)
 	return issues
 }
 
@@ -5658,6 +5758,7 @@ func validateEquivalentMarkdownContract(
 			path, command.Path, "top-level heading path", command.Path, title,
 		))
 	}
+	rawContent := content
 	commandContent, containerCount := equivalentMarkdownCommandContent(content)
 	if containerCount != 1 {
 		issues = append(issues, commandContainerCountIssue(
@@ -5738,6 +5839,7 @@ func validateEquivalentMarkdownContract(
 		renderedAliasDetailValues(actualAliases),
 		1, aliasGroups, aliasesValid,
 	)...)
+	issues = append(issues, validateEquivalentMarkdownFailures(path, rawContent, command)...)
 	return issues
 }
 
@@ -6139,6 +6241,11 @@ func validateLLMSCommandContract(
 		path, command.Path, "usage", splitNonEmpty(command.Usage, "\x00"),
 		commandMetaGroups(meta, "usage", parseLLMSCodeValues),
 	)...)
+	expectedFailures := renderedFailureDetailValues(expectedMarkdownFailureDetails(command.Failures))
+	issues = append(issues, compareCommandNamedGroups(
+		path, command.Path, "command failure", expectedFailures,
+		commandMetaGroups(meta, "failures", parseLLMSFailures),
+	)...)
 	return issues
 }
 
@@ -6148,7 +6255,7 @@ func validateCommandMetaSegments(
 	segments []string,
 ) []Issue {
 	known := []string{
-		"wire ", "pipes ", "shape ", "address-fields ", "filters ", "aliases ", "args ", "usage ",
+		"wire ", "pipes ", "shape ", "address-fields ", "filters ", "aliases ", "args ", "usage ", "failures ",
 	}
 	counts := make(map[string]int, len(known))
 	var issues []Issue
@@ -6261,6 +6368,7 @@ func normalizedCommandMode(value string) string {
 func compareRenderedCommandSurfaces(
 	root, publicRoot, expectedRoot string,
 	live []publishedCommand,
+	hidden ...clicatalog.HiddenFailureEntry,
 ) []Issue {
 	expected := map[string]bool{
 		llmsSurfaceName:            true,
@@ -6297,7 +6405,7 @@ func compareRenderedCommandSurfaces(
 		}}
 	}
 
-	issues := validateGeneratedCommandSurfaces(root, publicRoot, live)
+	issues := validateGeneratedCommandSurfaces(root, publicRoot, live, hidden...)
 	paths := make([]string, 0, len(expected))
 	for path := range expected {
 		paths = append(paths, path)

@@ -313,8 +313,8 @@ Only an Internal runner can use its compiled defaults.
 
 
 Each `CommandDecl` has these fields:
-<!-- source: pkg/plugin/rpc/types.go -- CommandDecl -->
-<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateHelpDecls, registerPluginShapes -->
+<!-- source: pkg/plugin/rpc/types.go -- CommandDecl, CommandFailureDecl -->
+<!-- source: internal/component/plugin/server/startup.go -- validateShapeDecls, validateHelpDecls, validateFailureDecls, registerPluginShapes, registerPluginFailures -->
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -328,10 +328,12 @@ Each `CommandDecl` has these fields:
 | `shape` | `string` | What the answer holds: `doc`, `map`, `tab` or `blob` |
 | `columns` | `[]string` | The answer's keys, in the order a person reads them. Needs a `shape` that has rows. Maximum 64 |
 | `address-fields` | `[]string` | The keys whose value holds an IP address or a prefix. Needs a `shape`. Maximum 16 |
+| `failures` | `[]CommandFailureDecl` | Optional operational failure modes (`omitempty`). Each entry carries required `message`, optional `why` (`omitempty`), and required `fix` (the exact command or action alone, without a leading `fix: ` prefix). Maximum 64 entries per command, 1 to 512 bytes per field, one line with no control character, no duplicates. Pure value emitted in `ZE_PLUGIN_MODE=declare` |
 
-The last three are optional and additive. A plugin that sends none keeps the
-behavior it had before they existed. A plugin that sends one the engine refuses
-fails Stage 1 and does not start.
+The last four (`shape`, `columns`, `address-fields`, and `failures`) are
+optional and additive. A plugin that sends none keeps the behavior it had before
+they existed. A plugin that sends one the engine refuses fails Stage 1 and does
+not start.
 
 `short-help` and `description` are two texts and neither is derived from the
 other. The key is `description` and not `help`, because `help` already names the
@@ -347,7 +349,10 @@ past its bound, and a control character the text's shape does not allow. The
 summary reaches the tab-separated shell-completion format and the one-line
 terminal candidate. A newline, a tab or an ESC in it breaks the format for
 every row that follows. The alias `description` below is held to the same
-one-line rule.
+one-line rule. `validateFailureDecls` (the `command-failures` Stage 1 check)
+enforces the same one-line control-character ban and byte bounds on every
+`failures` entry (`message`, optional `why`, `fix`), along with the 64-entry
+limit and duplicate rejection, before storage.
 
 Each `PipeDecl` has these fields:
 <!-- source: pkg/plugin/rpc/types.go -- PipeDecl -->

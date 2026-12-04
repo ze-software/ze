@@ -13,6 +13,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/core/textbuf"
+	clicatalog "github.com/ze-software/ze/internal/le/cli/catalog"
 	docyangcontract "github.com/ze-software/ze/internal/le/doc/yangcontract"
 )
 
@@ -53,6 +56,12 @@ const enrichedCommandCatalog = `[{
  "answer-shape": "tab",
  "address-fields": ["target"],
  "column-orders": [["peer", "state"], ["prefix", "next-hop"]],
+ "failures": [
+  {"message": "no active refresh worker for target", "fix": "ze show bgp rib status"},
+  {"message": "selected output dispatcher failed fatally",
+   "why": "The dispatcher stopped deciding output for every destination.",
+   "fix": "ze request plugin restart bgp-rib"}
+ ],
  "subcommands": ["neighbor", "status"]
 }]`
 
@@ -62,11 +71,13 @@ const enrichedCommandCatalog = `[{
 // field: a surface that carries nothing has to say what carries it instead.
 // Reference and Detail hold the words the surface publishes, and each one is
 // asserted against BOTH that surface's page and its Markdown mirror, so a
-// mirror that drops a fact the page shows is a failure.
+// mirror that drops a fact the page shows is a failure. LLMS holds the words
+// asserted against llms.txt when the field is also published there.
 type catalogFieldRendering struct {
 	Reason    string
 	Reference []string
 	Detail    []string
+	LLMS      []string
 }
 
 // catalogFieldRenderings is the disposition of every field the live catalog
@@ -237,6 +248,24 @@ var catalogFieldRenderings = map[string]catalogFieldRendering{
 		Reference: []string{"peer, state; prefix, next-hop"},
 		Detail:    []string{"peer, state; prefix, next-hop"},
 	},
+	"failures.message": {
+		Reason:    "the failure message is what the operator sees when the command refuses or fails.",
+		Reference: []string{"no active refresh worker for target", "selected output dispatcher failed fatally"},
+		Detail:    []string{"no active refresh worker for target", "selected output dispatcher failed fatally"},
+		LLMS:      []string{"no active refresh worker for target", "selected output dispatcher failed fatally"},
+	},
+	"failures.why": {
+		Reason:    "the optional why explains why the declared failure happens or matters.",
+		Reference: []string{"The dispatcher stopped deciding output for every destination."},
+		Detail:    []string{"The dispatcher stopped deciding output for every destination."},
+		LLMS:      []string{"The dispatcher stopped deciding output for every destination."},
+	},
+	"failures.fix": {
+		Reason:    "the fix names the exact corrective command or action for the declared failure.",
+		Reference: []string{"ze show bgp rib status", "ze request plugin restart bgp-rib"},
+		Detail:    []string{"ze show bgp rib status", "ze request plugin restart bgp-rib"},
+		LLMS:      []string{"ze show bgp rib status", "ze request plugin restart bgp-rib"},
+	},
 	"subcommands": {
 		Reason:    "the subcommands say what an operator can type after this command.",
 		Reference: []string{"neighbor"},
@@ -270,7 +299,7 @@ func TestEveryPublishedCatalogFieldReachesAReader(t *testing.T) {
 		return
 	}
 
-	reference, referenceMirror, detail, detailMirror := renderEnrichedCommandSurfaces(t)
+	reference, referenceMirror, detail, detailMirror, llmsText := renderEnrichedCommandSurfaces(t)
 	for _, field := range published {
 		rendering := catalogFieldRenderings[field]
 		if rendering.Reason == "" {
@@ -284,6 +313,7 @@ func TestEveryPublishedCatalogFieldReachesAReader(t *testing.T) {
 		assertEvidence(t, field, "the CLI reference mirror", rendering.Reference, referenceMirror)
 		assertEvidence(t, field, "the detail page", rendering.Detail, detail)
 		assertEvidence(t, field, "the detail mirror", rendering.Detail, detailMirror)
+		assertEvidence(t, field, "llms.txt", rendering.LLMS, llmsText)
 	}
 }
 
@@ -297,10 +327,11 @@ func assertEvidence(t *testing.T, field, surface string, evidence []string, text
 	}
 }
 
-// renderEnrichedCommandSurfaces publishes both command surfaces from the
-// enriched catalog and answers what a reader sees on each: the visible text of
-// the page and the rendered Markdown mirror beside it.
-func renderEnrichedCommandSurfaces(t *testing.T) (reference, referenceMirror, detail, detailMirror string) {
+// renderEnrichedCommandSurfaces publishes both command surfaces and the
+// llms.txt command section from the enriched catalog and answers what a reader
+// sees on each: the visible text of the page and the rendered Markdown mirror
+// beside it.
+func renderEnrichedCommandSurfaces(t *testing.T) (reference, referenceMirror, detail, detailMirror, llmsText string) {
 	t.Helper()
 	paths := commandSurfacePaths(t)
 	writeCatalog(t, paths.Output, enrichedCommandCatalog)
@@ -312,11 +343,18 @@ func renderEnrichedCommandSurfaces(t *testing.T) (reference, referenceMirror, de
 	if _, err := renderCommandEquivalents(paths); err != nil {
 		t.Fatal(err)
 	}
+	commands, err := loadCommandCatalog(paths.Output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var llms textbuf.Buffer
+	writeLLMSCommands(&llms, &llmsInputs{Commands: commands})
 	detailDirectory := equivalentsDirectory + "/" + commandSlug("show test") + "/"
 	return visibleText(mainContent(t, readArtifact(t, paths.Output, cliReferenceDest))),
 		markdownVisibleText(t, readArtifact(t, paths.Output, strings.TrimSuffix(cliReferenceDest, pageIndexFile)+pageMirrorFile)),
 		visibleText(mainContent(t, readArtifact(t, paths.Output, detailDirectory+pageIndexFile))),
-		markdownVisibleText(t, readArtifact(t, paths.Output, detailDirectory+pageMirrorFile))
+		markdownVisibleText(t, readArtifact(t, paths.Output, detailDirectory+pageMirrorFile)),
+		markdownVisibleText(t, llms.String())
 }
 
 // vendorOnlyMapping is the smallest vendor map the detail page renders against:
@@ -340,12 +378,13 @@ func writeEquivalentMapping(t *testing.T, output string) {
 }
 
 // The files that between them spell the published catalog: the producer, and
-// the files of the package that own the grammar token and the pipe operation
-// entry it embeds.
+// the files of the package that own the grammar token, pipe operation entry,
+// and declared failure types it embeds.
 var catalogProducerFiles = []string{
 	"internal/plugins/help/help_command.go",
 	"internal/component/command/usage.go",
 	"internal/component/command/pipe_operations.go",
+	"internal/component/command/failure.go",
 }
 
 // publishedCatalogFields answers every JSON field the live command catalog
@@ -450,4 +489,160 @@ func elementTypeName(expression ast.Expr) string {
 	default:
 		return ""
 	}
+}
+
+// VALIDATES: Choice C-1(a). data/hidden-command-failures.json feeds a
+// collapsible "<details>" section at the bottom of the CLI reference page and
+// its Markdown mirror, omitted completely when empty, with HTML/Markdown
+// escaping and without adding hidden commands to operator rows.
+// PREVENTS: hidden commands leaking into operator tables or raw characters
+// breaking rendered HTML or Markdown tables.
+func TestCLIReferenceHiddenCommandFailuresSection(t *testing.T) {
+	t.Run("omitted when empty", func(t *testing.T) {
+		paths := commandSurfacePaths(t)
+		writeArtifactFile(t, paths.Output, hiddenCommandFailuresFile, "[]\n")
+		if _, err := renderCLIReference(paths); err != nil {
+			t.Fatal(err)
+		}
+		page := readArtifact(t, paths.Output, cliReferenceDest)
+		mirror := readArtifact(t, paths.Output, strings.TrimSuffix(cliReferenceDest, pageIndexFile)+pageMirrorFile)
+		if strings.Contains(page, "cli-hidden-failures") || strings.Contains(page, "Hidden commands with declared failures") {
+			t.Errorf("CLI reference rendered hidden-command section when data file was empty")
+		}
+		if strings.Contains(mirror, "Hidden commands with declared failures") {
+			t.Errorf("CLI reference mirror rendered hidden-command section when data file was empty")
+		}
+	})
+
+	t.Run("renders collapsible section and escapes text", func(t *testing.T) {
+		paths := commandSurfacePaths(t)
+		commands, err := loadCommandCatalog(paths.Output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeArtifactFile(t, paths.Output, hiddenCommandFailuresFile, `[{
+			"path": "request bgp rib refresh-selected",
+			"owner": "bgp-rib",
+			"short-help": "Refresh <selected> & active routes",
+			"failures": [
+				{
+					"message": "worker <missing> | stalled & blocked",
+					"why": "Dispatcher *stopped* deciding output; no retry.",
+					"fix": "ze show bgp rib status | count"
+				}
+			]
+		}]`)
+		if _, err := renderCLIReference(paths); err != nil {
+			t.Fatal(err)
+		}
+		page := readArtifact(t, paths.Output, cliReferenceDest)
+		mirror := readArtifact(t, paths.Output, strings.TrimSuffix(cliReferenceDest, pageIndexFile)+pageMirrorFile)
+
+		if !strings.Contains(page, `<section class="cli-hidden-failures"`) {
+			t.Fatalf("CLI reference missing hidden-command section")
+		}
+		if !strings.Contains(page, "<details>\n<summary id=\"cli-hidden-failures-title\">Hidden commands with declared failures <span>1</span></summary>") {
+			t.Errorf("CLI reference hidden-command section is not a closed collapsible <details>")
+		}
+		if strings.Contains(page, "worker <missing>") {
+			t.Errorf("CLI reference left unescaped HTML in hidden failure message")
+		}
+		for _, want := range []string{
+			"<code>request bgp rib refresh-selected</code>",
+			"<code>bgp-rib</code>",
+			"Refresh &lt;selected&gt; &amp; active routes",
+			"worker &lt;missing&gt; | stalled &amp; blocked",
+			"Dispatcher *stopped* deciding output; no retry.",
+			"fix: <code>ze show bgp rib status | count</code>",
+		} {
+			if !strings.Contains(page, want) {
+				t.Errorf("CLI reference HTML missing %q", want)
+			}
+		}
+		if rows := len(publishedRow.FindAllString(page, -1)); rows != len(commands) {
+			t.Errorf("operator command rows = %d, want %d (hidden command must not get a cmd- row)", rows, len(commands))
+		}
+
+		if !strings.Contains(mirror, "## Hidden commands with declared failures\n") {
+			t.Fatalf("CLI reference mirror missing hidden-command heading")
+		}
+		mirrorText := markdownVisibleText(t, mirror)
+		for _, want := range []string{
+			"request bgp rib refresh-selected",
+			"bgp-rib",
+			"Refresh <selected> & active routes",
+			"worker <missing> | stalled & blocked",
+			"Dispatcher *stopped* deciding output; no retry.",
+			"ze show bgp rib status | count",
+		} {
+			if !strings.Contains(mirrorText, want) {
+				t.Errorf("CLI reference mirror visible text missing %q", want)
+			}
+		}
+	})
+
+	t.Run("refuses incomplete hidden entry", func(t *testing.T) {
+		paths := commandSurfacePaths(t)
+		writeArtifactFile(t, paths.Output, hiddenCommandFailuresFile, `[{
+			"path": "request bgp rib refresh-selected",
+			"owner": "bgp-rib",
+			"failures": [{"message": "broken"}]
+		}]`)
+		if _, err := renderCLIReference(paths); err == nil {
+			t.Fatal("renderCLIReference accepted a hidden command failure with no fix")
+		}
+	})
+}
+
+// VALIDATES: publishHiddenCommandFailures writes data/hidden-command-failures.json
+// as a registered named artifact and round-trips through loadHiddenCommandFailures.
+// PREVENTS: a build omitting the file or publishing invalid JSON when empty.
+func TestPublishHiddenCommandFailuresWritesNamedArtifact(t *testing.T) {
+	if !slices.Contains(namedArtifacts, hiddenCommandFailuresFile) {
+		t.Fatalf("%s is not listed in namedArtifacts", hiddenCommandFailuresFile)
+	}
+	previous := liveHiddenCommandFailures
+	t.Cleanup(func() { liveHiddenCommandFailures = previous })
+
+	t.Run("empty list writes non-empty JSON array", func(t *testing.T) {
+		liveHiddenCommandFailures = func() ([]clicatalog.HiddenFailureEntry, error) { return nil, nil }
+		output := t.TempDir()
+		if err := publishHiddenCommandFailures(Paths{Output: output}); err != nil {
+			t.Fatal(err)
+		}
+		if got := readArtifact(t, output, hiddenCommandFailuresFile); got != "[]\n" {
+			t.Fatalf("empty hidden failures file = %q, want %q", got, "[]\n")
+		}
+		if missing := checkNamedArtifacts(output); slices.Contains(missing, hiddenCommandFailuresFile) {
+			t.Fatalf("checkNamedArtifacts reported %s missing", hiddenCommandFailuresFile)
+		}
+	})
+
+	t.Run("populated list round-trips", func(t *testing.T) {
+		liveHiddenCommandFailures = func() ([]clicatalog.HiddenFailureEntry, error) {
+			return []clicatalog.HiddenFailureEntry{{
+				Path:      "request bgp rib refresh-selected",
+				Owner:     "bgp-rib",
+				ShortHelp: "Refresh selected routes",
+				Failures: []command.CommandFailure{{
+					Message: "dispatcher failed fatally",
+					Why:     "No destination can settle.",
+					Fix:     "ze request plugin restart bgp-rib",
+				}},
+			}}, nil
+		}
+		output := t.TempDir()
+		if err := publishHiddenCommandFailures(Paths{Output: output}); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := loadHiddenCommandFailures(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(loaded) != 1 || loaded[0].Path != "request bgp rib refresh-selected" ||
+			loaded[0].Owner != "bgp-rib" || len(loaded[0].Failures) != 1 ||
+			loaded[0].Failures[0].Fix != "ze request plugin restart bgp-rib" {
+			t.Fatalf("unexpected round-tripped hidden failures: %+v", loaded)
+		}
+	})
 }

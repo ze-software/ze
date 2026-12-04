@@ -127,6 +127,7 @@ var namedArtifacts = []string{
 	changesLegacyFeedDest,
 	configTreeFile,
 	factsFile,
+	hiddenCommandFailuresFile,
 	historyDataFile,
 	interopHistoryArtifact,
 	llmsFile,

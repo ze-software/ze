@@ -28,9 +28,14 @@ import (
 // block. Neither is derived from the other, and neither is shortened here.
 func commandHelpPage(path []string, node *command.Node) helpfmt.Page {
 	var tb textbuf.Buffer
-	cmdPath := tb.Str("ze ").Join(path, " ").String()
+	rawPath := tb.Join(path, " ").String()
+	tb.Reset()
+	cmdPath := tb.Str("ze ").Str(rawPath).String()
 
-	page := helpfmt.Page{Command: cmdPath}
+	page := helpfmt.Page{
+		Command:  cmdPath,
+		Failures: failureEntries(command.DeclaredForCommand(rawPath).Failures),
+	}
 	if node == nil {
 		page.Usage = []string{navigationUsage(cmdPath)}
 		return page
@@ -66,4 +71,21 @@ func commandHelpPage(path []string, node *command.Node) helpfmt.Page {
 func navigationUsage(cmdPath string) string {
 	var tb textbuf.Buffer
 	return tb.Str(cmdPath).Str(" <command> [options]").String()
+}
+
+// failureEntries maps internal command failure declarations into helpfmt's
+// self-contained value type so internal/core/helpfmt never imports upward.
+func failureEntries(declared []command.CommandFailure) []helpfmt.FailureEntry {
+	if len(declared) == 0 {
+		return nil
+	}
+	entries := make([]helpfmt.FailureEntry, len(declared))
+	for i, failure := range declared {
+		entries[i] = helpfmt.FailureEntry{
+			Message: failure.Message,
+			Why:     failure.Why,
+			Fix:     failure.Fix,
+		}
+	}
+	return entries
 }

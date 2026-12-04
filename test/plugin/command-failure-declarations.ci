@@ -1,0 +1,111 @@
+# Test: an external plugin declares command failure modes at Stage 1, and the
+# daemon exposes them through `show command help` without leaking them to
+# undeclared child commands or exposing hidden commands in operator discovery.
+#
+# The one question: when an external plugin declares `CommandDecl.Failures` at
+# Stage 1 over JSON-RPC for a visible command (two failures, one with `why` and
+# one without), a hidden command (one failure with `why`), and a visible child
+# command with no failures, does `ze cli -c` against the running daemon answer
+# exact `"failures"` entries (omitting `"why"` when empty and omitting
+# `"failures"` on the undeclared child) while keeping the hidden command out of
+# operator completion and marked hidden in `show command list`?
+# TestCommandHelpIncludesDeclaredFailures tests an in-process server in Go; only
+# a forked external plugin started by `ze start` and queried over SSH proves the
+# declaration crosses the Stage 1 JSON-RPC wire boundary and reaches `ze cli`.
+#
+# VALIDATES: spec-command-failure-declarations AC-1 (visible command failures
+#   and undeclared command omission), AC-2 (hidden command exact help lookup and
+#   discovery hiding), AC-3 (exact-path lookup with no prefix inheritance), and
+#   User Story 1.
+# PREVENTS: `CommandDecl.Failures` dropped across the Stage 1 JSON-RPC boundary,
+#   omitted from `show command help`, leaked onto undeclared child commands via
+#   prefix inheritance, or exposing hidden commands in operator completion.
+#
+# Fixture: internal/test/fixture plugin/command-failures-declared
+# (plugin_fixture_command_failures.go). Its contract:
+#   - `show fixture failure declared`: visible, 2 failures (#1 has message/why/fix,
+#     #2 has message/fix and empty why).
+#   - `show fixture failure hidden`: hidden (`Hidden: true`), 1 failure (message/why/fix).
+#   - `show fixture failure declared status`: visible child of the first command,
+#     `Failures: nil`.
+#
+# Method: an external plugin forked from the config, `ze start ...:ready=Ze running.`
+# as the state-based barrier (zero sleeps), and `ze cli -c` over SSH on `$PORT`.
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT
+EOF_INIT
+
+tmpfs=failures.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+bus {
+	endpoint command-failures-declared {
+		external {
+			run "le test fixture plugin/command-failures-declared";
+		}
+		encoding json;
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start failures.conf:name=daemon:ready=Ze running.
+
+# AC-1: visible command with two declared failures returns exact message, why
+# (present on #1, omitted on #2), and fix (`| json` sorts object keys: fix, message, why).
+cmd=foreground:seq=3:exec=ze cli -c 'show command help name "show fixture failure declared" | json':exit=0
+expect=stdout:pattern="command": ?"show fixture failure declared"
+expect=stdout:contains="failures"
+expect=stdout:pattern=\{\s*"fix": ?"ze request plugin restart bgp-rib",\s*"message": ?"selected output dispatcher failed fatally",\s*"why": ?"The dispatcher stopped deciding output for every destination\."\s*\}
+expect=stdout:pattern=\{\s*"fix": ?"ze show bgp rib status",\s*"message": ?"an ordinary destination has no deciding refresh worker"\s*\}
+
+# AC-2: hidden command answers exact `show command help` lookup with its declared failure.
+cmd=foreground:seq=4:exec=ze cli -c 'show command help name "show fixture failure hidden" | json':exit=0
+expect=stdout:pattern="command": ?"show fixture failure hidden"
+expect=stdout:contains="failures"
+expect=stdout:pattern=\{\s*"fix": ?"ze show bgp peer list",\s*"message": ?"replay target session is not active",\s*"why": ?"No live BGP session matches the requested destination\."\s*\}
+
+# AC-1 & AC-3: visible child command declaring no failures omits `"failures"`
+# and does not inherit the parent command's failure declarations.
+cmd=foreground:seq=5:exec=ze cli -c 'show command help name "show fixture failure declared status" | json':exit=0
+expect=stdout:pattern="command": ?"show fixture failure declared status"
+reject=stdout:contains="failures"
+
+# AC-2: operator completion includes both visible commands and omits the hidden command.
+cmd=foreground:seq=6:exec=ze cli -c 'show command complete partial "show fixture failure" | json':exit=0
+expect=stdout:pattern="value": ?"show fixture failure declared"
+expect=stdout:pattern="value": ?"show fixture failure declared status"
+reject=stdout:contains=show fixture failure hidden
+
+# AC-2: `show command list` includes both visible commands without `"hidden": true`
+# and flags the hidden command with `"hidden": true`.
+cmd=foreground:seq=7:exec=ze cli -c 'show command list | json':exit=0
+expect=stdout:pattern=\{\s*"short-help": ?"Visible command with declared failures\.",\s*"value": ?"show fixture failure declared"\s*\}
+expect=stdout:pattern=\{\s*"short-help": ?"Visible child command without declared failures\.",\s*"value": ?"show fixture failure declared status"\s*\}
+expect=stdout:pattern=\{\s*"hidden": ?true,\s*"short-help": ?"Hidden command with declared failures\.",\s*"value": ?"show fixture failure hidden"\s*\}
+
+cmd=stop:seq=8:name=daemon:signal=term

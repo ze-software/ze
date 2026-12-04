@@ -471,7 +471,27 @@ func commandMetadataLine(command *catalogCommand) string {
 	if command.Usage != "" {
 		meta = append(meta, "usage `"+command.Usage+"`")
 	}
+	if len(command.Failures) != 0 {
+		meta = append(meta, "failures "+llmsFailuresValue(command.Failures))
+	}
 	return strings.Join(meta, "; ")
+}
+
+// llmsFailuresValue encodes a command's declared failure modes for one llms.txt
+// metadata segment. Every field sits inside a code span so punctuation inside
+// messages, why prose, or fixes never splits the surrounding command line.
+func llmsFailuresValue(failures []commandFailure) string {
+	values := make([]string, 0, len(failures))
+	for _, failure := range failures {
+		var item textbuf.Buffer
+		item.Str(markdownCode(failure.Message))
+		if failure.Why != "" {
+			item.Str(" (").Str(markdownCode(failure.Why)).Byte(')')
+		}
+		item.Str(" -> fix ").Str(markdownCode(failure.Fix))
+		values = append(values, item.String())
+	}
+	return strings.Join(values, ", ")
 }
 
 // writeLLMSEquivalents lists the curated vendor command map.

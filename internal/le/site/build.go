@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	clicatalog "github.com/ze-software/ze/internal/le/cli/catalog"
 	"github.com/ze-software/ze/internal/le/derived"
 	docyangcontract "github.com/ze-software/ze/internal/le/doc/yangcontract"
 	"github.com/ze-software/ze/internal/le/feature"
@@ -587,6 +589,9 @@ func refreshNativeSurfaces(ctx context.Context, paths Paths) (err error) {
 	if err := publishCommandCatalog(ctx, paths, daemon); err != nil {
 		return err
 	}
+	if err := publishHiddenCommandFailures(paths); err != nil {
+		return err
+	}
 	if err := publishRFCLedger(paths); err != nil {
 		return err
 	}
@@ -642,6 +647,29 @@ func publishCommandCatalog(ctx context.Context, paths Paths, daemon string) erro
 		return fmt.Errorf("publish command catalog %s: %w", catalog, err)
 	}
 	return nil
+}
+
+// liveHiddenCommandFailures answers the hidden commands that declare
+// operational failure modes. It is a variable so a test over a synthetic
+// checkout can state them without reading the host registries.
+var liveHiddenCommandFailures = clicatalog.CollectHiddenFailures
+
+// publishHiddenCommandFailures writes data/hidden-command-failures.json from
+// the live registries so the CLI reference can render hidden commands with
+// declared failures without adding them to data/cli-commands.json.
+func publishHiddenCommandFailures(paths Paths) error {
+	entries, err := liveHiddenCommandFailures()
+	if err != nil {
+		return fmt.Errorf("collect hidden command failures: %w", err)
+	}
+	if entries == nil {
+		entries = []clicatalog.HiddenFailureEntry{}
+	}
+	content, err := json.MarshalIndent(entries, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode hidden command failures: %w", err)
+	}
+	return writeNamedArtifact(paths.Output, hiddenCommandFailuresFile, string(content)+"\n")
 }
 
 // livePluginRegistry reads the committed Linux le population. The seam lets

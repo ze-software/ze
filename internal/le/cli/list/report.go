@@ -50,6 +50,10 @@ type Command struct {
 	// aliases included: the list `ze help command --json` publishes
 	// (command.PipeOperations).
 	PipeOperations []command.PipeOperationEntry `json:"pipe-operations,omitempty"`
+	// Failures are the operational failure modes declared for this exact
+	// command path (command.DeclaredForCommand). Absent when the command
+	// declares none.
+	Failures []command.CommandFailure `json:"failures,omitempty"`
 }
 
 // Commands is the whole answer of one run: every registered command, sorted by

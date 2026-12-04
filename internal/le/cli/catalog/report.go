@@ -46,7 +46,11 @@ func Check(destination string) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	markdown, err := Render(entries)
+	hidden, err := CollectHiddenFailures()
+	if err != nil {
+		return Report{}, err
+	}
+	markdown, err := Render(entries, hidden...)
 	if err != nil {
 		return Report{}, err
 	}
@@ -61,7 +65,11 @@ func Update(destination string) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	markdown, err := Render(entries)
+	hidden, err := CollectHiddenFailures()
+	if err != nil {
+		return Report{}, err
+	}
+	markdown, err := Render(entries, hidden...)
 	if err != nil {
 		return Report{}, err
 	}

@@ -32,6 +32,10 @@ func renderCLIReference(paths Paths) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	hiddenFailures, err := loadHiddenCommandFailures(paths.Output)
+	if err != nil {
+		return nil, err
+	}
 	links, err := loadPageLinks(paths.Source)
 	if err != nil {
 		return nil, err
@@ -50,8 +54,8 @@ func renderCLIReference(paths Paths) ([]string, error) {
 		Sidebar:     pageSidebar(cliReferenceRoot, cliReferenceDest, links),
 	}
 	lookup := &factLookup{snapshot: snapshot}
-	page := shell.render(cliReferenceBody(commands, groups, lookup))
-	mirror := cliReferenceMirror(commands, groups, lookup)
+	page := shell.render(cliReferenceBody(commands, groups, lookup, hiddenFailures...))
+	mirror := cliReferenceMirror(commands, groups, lookup, hiddenFailures...)
 	if err := lookup.failure(); err != nil {
 		return nil, err
 	}
@@ -70,7 +74,12 @@ const cliReferenceDescription = "Every ze command, generated live from the binar
 	"command registry, grouped by verb, with the pipe operators each one accepts."
 
 // cliReferenceBody renders the page between <main> and </main>.
-func cliReferenceBody(commands []catalogCommand, groups []commandGroup, lookup *factLookup) string {
+func cliReferenceBody(
+	commands []catalogCommand,
+	groups []commandGroup,
+	lookup *factLookup,
+	hidden ...hiddenCommandFailure,
+) string {
 	var body textbuf.Buffer
 	body.Reset().Str("\n            <section aria-labelledby=\"cli-title\" class=\"md-content reveal cat-operate\">\n")
 	body.Str(pageHero("CLI Reference", cliReferenceLead(lookup), "Reference", ` id="cli-title"`, heroClasses))
@@ -85,6 +94,7 @@ func cliReferenceBody(commands []catalogCommand, groups []commandGroup, lookup *
 	}
 	body.Str(`<div id="cli-empty" class="catalog-empty" hidden><h2>No matching commands</h2>`).
 		Str(`<p>Try another term or command group.</p><button type="button" data-reset-cli>Reset filters</button></div>`).Byte('\n')
+	writeHiddenCommandFailuresHTML(&body, hidden)
 	body.Str("</div></div>\n")
 	body.Str("            </section>\n")
 	return body.String()
@@ -314,7 +324,8 @@ func writeCommandRow(out *textbuf.Buffer, command *catalogCommand) {
 // page states the absences, one command at a time.
 func writeCommandFacts(out *textbuf.Buffer, command *catalogCommand) {
 	if len(command.Args) == 0 && len(command.Backend) == 0 &&
-		command.TaskSupport == "" && len(command.Subcommands) == 0 {
+		command.TaskSupport == "" && len(command.Subcommands) == 0 &&
+		len(command.Failures) == 0 {
 		return
 	}
 	out.Str(`<details class="cli-command-facts"><summary>Arguments and execution</summary><div>`)
@@ -332,7 +343,73 @@ func writeCommandFacts(out *textbuf.Buffer, command *catalogCommand) {
 	if len(command.Subcommands) != 0 {
 		out.Str("<p><span>Subcommands</span>").Str(codeSpanList(command.Subcommands)).Str("</p>")
 	}
+	if len(command.Failures) != 0 {
+		out.Str(`<div class="cli-failures"><strong>Failures</strong>`)
+		writeFailureDefinitionListHTML(out, command.Failures)
+		out.Str("</div>")
+	}
 	out.Str("</div></details>")
+}
+
+// writeFailureDefinitionListHTML writes each declared failure mode as a
+// definition-list pair carrying the operator-visible message, optional why
+// explanation, and fix command in a code span.
+func writeFailureDefinitionListHTML(out *textbuf.Buffer, failures []commandFailure) {
+	out.Str("<dl>")
+	for _, failure := range failures {
+		out.Str("<dt>").Str(html.EscapeString(failure.Message)).Str("</dt><dd>")
+		if failure.Why != "" {
+			out.Str(`<span class="cli-failure-why">`).Str(html.EscapeString(failure.Why)).Str("</span> ")
+		}
+		out.Str("fix: <code>").Str(html.EscapeString(failure.Fix)).Str("</code></dd>")
+	}
+	out.Str("</dl>")
+}
+
+// writeHiddenCommandFailuresHTML appends the collapsible section documenting
+// hidden commands that declare failures. Nothing is written when no hidden
+// command declares failures.
+func writeHiddenCommandFailuresHTML(out *textbuf.Buffer, hidden []hiddenCommandFailure) {
+	nonEmpty := nonEmptyHiddenFailures(hidden)
+	if len(nonEmpty) == 0 {
+		return
+	}
+	out.Str(`<section class="cli-hidden-failures" aria-labelledby="cli-hidden-failures-title">`).Byte('\n')
+	out.Str("<details>\n")
+	out.Str(`<summary id="cli-hidden-failures-title">Hidden commands with declared failures <span>`).
+		Int(int64(len(nonEmpty))).Str("</span></summary>\n")
+	out.Str("<p>Hidden commands are omitted from operator command listings and tab completion. ").
+		Str("Those that declare operational failure modes are documented here.</p>\n")
+	out.Str("<table><thead><tr><th>Command</th><th>Owner</th><th>Description</th>").
+		Str("<th>Failures</th></tr></thead><tbody>\n")
+	for index := range nonEmpty {
+		entry := &nonEmpty[index]
+		out.Str("<tr><td><code>").Str(html.EscapeString(entry.Path)).Str("</code></td><td><code>").
+			Str(html.EscapeString(entry.Owner)).Str("</code></td><td>").
+			Str(strings.ReplaceAll(html.EscapeString(entry.ShortHelp), "\n", "<br>")).Str("</td><td>")
+		writeFailureDefinitionListHTML(out, entry.Failures)
+		out.Str("</td></tr>\n")
+	}
+	out.Str("</tbody></table>\n</details>\n</section>\n")
+}
+
+// nonEmptyHiddenFailures returns the hidden entries that carry at least one
+// declared failure, sorted by command path without mutating the caller's slice.
+func nonEmptyHiddenFailures(hidden []hiddenCommandFailure) []hiddenCommandFailure {
+	if len(hidden) == 0 {
+		return nil
+	}
+	nonEmpty := make([]hiddenCommandFailure, 0, len(hidden))
+	for index := range hidden {
+		if len(hidden[index].Failures) == 0 {
+			continue
+		}
+		nonEmpty = append(nonEmpty, hidden[index])
+	}
+	slices.SortFunc(nonEmpty, func(left, right hiddenCommandFailure) int {
+		return strings.Compare(left.Path, right.Path)
+	})
+	return nonEmpty
 }
 
 // argumentLines writes one line for each argument: its name, its type, whether
@@ -470,7 +547,12 @@ func commandPipeSummary(command *catalogCommand) string {
 //
 // It is written from the same groups the HTML uses, so the two cannot disagree
 // about how the commands are organized.
-func cliReferenceMirror(commands []catalogCommand, groups []commandGroup, lookup *factLookup) string {
+func cliReferenceMirror(
+	commands []catalogCommand,
+	groups []commandGroup,
+	lookup *factLookup,
+	hidden ...hiddenCommandFailure,
+) string {
 	var out textbuf.Buffer
 	out.Reset().Str("# CLI Reference\n\n")
 	out.Str(lookup.plain("cli_commands")).Str(" commands across ").Str(lookup.plain("cli_groups")).
@@ -491,7 +573,42 @@ func cliReferenceMirror(commands []catalogCommand, groups []commandGroup, lookup
 		}
 		out.Byte('\n')
 	}
+	writeHiddenCommandFailuresMirror(&out, hidden)
 	return strings.TrimRight(out.String(), "\n") + "\n"
+}
+
+// writeHiddenCommandFailuresMirror appends the Markdown mirror's hidden
+// commands section when at least one hidden command declares failures.
+func writeHiddenCommandFailuresMirror(out *textbuf.Buffer, hidden []hiddenCommandFailure) {
+	nonEmpty := nonEmptyHiddenFailures(hidden)
+	if len(nonEmpty) == 0 {
+		return
+	}
+	out.Str("## Hidden commands with declared failures\n\n")
+	out.Str("Hidden commands are omitted from operator command listings and tab completion. ").
+		Str("Those that declare operational failure modes are documented here.\n\n")
+	for index := range nonEmpty {
+		entry := &nonEmpty[index]
+		out.Str("### ").Str(markdownCode(entry.Path)).Str("\n\n")
+		if entry.ShortHelp != "" {
+			out.Str(markdownProse(entry.ShortHelp)).Str("\n\n")
+		}
+		out.Str("Owner: ").Str(markdownCode(entry.Owner)).Str("\n\n")
+		writeFailureMarkdownTableRows(out, entry.Failures)
+		out.Byte('\n')
+	}
+}
+
+// writeFailureMarkdownTableRows writes a three-column Markdown table of
+// declared failure modes using Markdown prose escaping for Error and Why and
+// table-safe code spans for Fix.
+func writeFailureMarkdownTableRows(out *textbuf.Buffer, failures []commandFailure) {
+	out.Str("| Error | Why | Fix |\n| --- | --- | --- |\n")
+	for _, failure := range failures {
+		out.Str("| ").Str(markdownProse(failure.Message)).Str(" | ").
+			Str(markdownProse(failure.Why)).Str(" | ").
+			Str(markdownCellCode(failure.Fix)).Str(" |\n")
+	}
 }
 
 // operatorGuideMirror writes the operator table as the mirror's own section.
@@ -541,7 +658,27 @@ func commandMirrorDescription(command *catalogCommand) string {
 	if len(command.Subcommands) != 0 {
 		parts = append(parts, "Subcommands: "+markdownCodeList(command.Subcommands, markdownCellCode))
 	}
+	if len(command.Failures) != 0 {
+		parts = append(parts, "Failures: "+failureMirrorList(command.Failures, markdownCellCode))
+	}
 	return strings.Join(parts, "<br>")
+}
+
+// failureMirrorList writes a command's declared failure modes as one mirror
+// line: each failure's escaped message, optional escaped why after a colon, and
+// its fix command inside a code span, separated by semicolons.
+func failureMirrorList(failures []commandFailure, renderCode func(string) string) string {
+	values := make([]string, 0, len(failures))
+	for _, failure := range failures {
+		var item textbuf.Buffer
+		item.Str(markdownProse(failure.Message))
+		if failure.Why != "" {
+			item.Str(": ").Str(markdownProse(failure.Why))
+		}
+		item.Str(" (fix: ").Str(renderCode(failure.Fix)).Byte(')')
+		values = append(values, item.String())
+	}
+	return strings.Join(values, "; ")
 }
 
 // argumentMirrorLines writes each argument as the line the mirrors carry, which

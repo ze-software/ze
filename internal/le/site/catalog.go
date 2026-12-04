@@ -5,6 +5,7 @@ package site
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,6 +21,15 @@ import (
 // runs, so a producer reads the same catalog the site publishes rather than
 // building the daemon a second time.
 const catalogFile = "data/cli-commands.json"
+
+// hiddenCommandFailuresFile is the published hidden-command failure catalog,
+// relative to the artifact.
+//
+// publishHiddenCommandFailures writes it from the live registries before any
+// producer runs, so the CLI reference can render a collapsible section for
+// hidden commands that declare failures without adding them to
+// data/cli-commands.json or the operator verb tables.
+const hiddenCommandFailuresFile = "data/hidden-command-failures.json"
 
 // catalogCommand is one command of the live catalog.
 //
@@ -74,8 +84,29 @@ type catalogCommand struct {
 	// reader comparing the two renderings is told the order rather than left
 	// to infer it (internal/plugins/help/help_command.go, commandEntry.ColumnOrders).
 	ColumnOrders [][]string `json:"column-orders,omitempty"`
+	// Failures are the operational failure modes declared for this exact
+	// command path. Absent when the command declares none.
+	Failures []commandFailure `json:"failures,omitempty"`
 	// Subcommands names the children an operator can type after this command.
 	Subcommands []string `json:"subcommands,omitempty"`
+}
+
+// commandFailure is one declared operational failure mode of a command: what
+// the operator sees, an optional explanation of why it happens or matters, and
+// the exact command or corrective action that fixes it.
+type commandFailure struct {
+	Message string `json:"message"`
+	Why     string `json:"why,omitempty"`
+	Fix     string `json:"fix"`
+}
+
+// hiddenCommandFailure describes one hidden command that declares operational
+// failure modes, read from data/hidden-command-failures.json.
+type hiddenCommandFailure struct {
+	Path      string           `json:"path"`
+	Owner     string           `json:"owner"`
+	ShortHelp string           `json:"short-help,omitempty"`
+	Failures  []commandFailure `json:"failures"`
 }
 
 type catalogArg struct {
@@ -329,7 +360,61 @@ func (command *catalogCommand) validate() error {
 				command.Path, operator.Name, operator.Available)
 		}
 	}
+	if err := validateCommandFailures(command.Path, command.Failures); err != nil {
+		return err
+	}
 	return nil
+}
+
+// validateCommandFailures checks that every declared failure carries both an
+// operator-visible message and a corrective fix.
+func validateCommandFailures(commandPath string, failures []commandFailure) error {
+	for index, failure := range failures {
+		if strings.TrimSpace(failure.Message) == "" {
+			return fmt.Errorf("command %q: failure %d states no message", commandPath, index)
+		}
+		if strings.TrimSpace(failure.Fix) == "" {
+			return fmt.Errorf("command %q: failure %d states no fix", commandPath, index)
+		}
+	}
+	return nil
+}
+
+// loadHiddenCommandFailures reads the hidden-command failure catalog this build
+// published. When the file is absent (for example in a unit-test fixture that
+// stages only data/cli-commands.json), it returns nil with no error so the
+// hidden-commands section is omitted. Malformed JSON or incomplete entries are
+// refused.
+func loadHiddenCommandFailures(output string) ([]hiddenCommandFailure, error) {
+	path := filepath.Join(output, filepath.FromSlash(hiddenCommandFailuresFile))
+	content, err := os.ReadFile(path) //nolint:gosec // a site build reads the artifact it was pointed at
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the published hidden command failures %s: %w", path, err)
+	}
+	var entries []hiddenCommandFailure
+	if err := json.Unmarshal(content, &entries); err != nil {
+		return nil, fmt.Errorf("read the published hidden command failures %s: %w", path, err)
+	}
+	sort.Slice(entries, func(left, right int) bool { return entries[left].Path < entries[right].Path })
+	for index := range entries {
+		entry := &entries[index]
+		if strings.TrimSpace(entry.Path) == "" {
+			return nil, fmt.Errorf("the published hidden command failures %s holds an entry with no path", path)
+		}
+		if strings.TrimSpace(entry.Owner) == "" {
+			return nil, fmt.Errorf("hidden command %q states no owner", entry.Path)
+		}
+		if len(entry.Failures) == 0 {
+			return nil, fmt.Errorf("hidden command %q declares no failures", entry.Path)
+		}
+		if err := validateCommandFailures(entry.Path, entry.Failures); err != nil {
+			return nil, err
+		}
+	}
+	return entries, nil
 }
 
 // commandSlugSeparator matches every run this slugifier collapses to one dash.

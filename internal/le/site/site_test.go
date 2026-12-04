@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	clicatalog "github.com/ze-software/ze/internal/le/cli/catalog"
 	leroot "github.com/ze-software/ze/internal/le/le/root"
 	repoinventory "github.com/ze-software/ze/internal/le/repo/inventory"
 )
@@ -348,6 +349,7 @@ func stubLiveInputs(t *testing.T, catalog string) {
 	t.Helper()
 	previousDaemon := liveDaemon
 	previousCatalog := liveCommandCatalog
+	previousHiddenFailures := liveHiddenCommandFailures
 	previousPlugins := livePluginRegistry
 	previousTree := liveYANGConfigTree
 	previousFacts := liveSiteFacts
@@ -356,6 +358,7 @@ func stubLiveInputs(t *testing.T, catalog string) {
 	t.Cleanup(func() {
 		liveDaemon = previousDaemon
 		liveCommandCatalog = previousCatalog
+		liveHiddenCommandFailures = previousHiddenFailures
 		livePluginRegistry = previousPlugins
 		liveYANGConfigTree = previousTree
 		liveSiteFacts = previousFacts
@@ -365,6 +368,7 @@ func stubLiveInputs(t *testing.T, catalog string) {
 	// The stated catalog and tree run no daemon, so the build compiles none.
 	liveDaemon = func(_ context.Context, _, dir string) (string, error) { return filepath.Join(dir, "ze"), nil }
 	liveCommandCatalog = func(context.Context, string, string) ([]byte, error) { return []byte(catalog), nil }
+	liveHiddenCommandFailures = func() ([]clicatalog.HiddenFailureEntry, error) { return nil, nil }
 	livePluginRegistry = func(string) ([]repoinventory.Plugin, error) {
 		return []repoinventory.Plugin{{
 			Name: "static", Description: "Static routes",

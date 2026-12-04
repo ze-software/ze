@@ -364,3 +364,82 @@ func TestSectionSummaryFollowsTheTitleAndWraps(t *testing.T) {
 		}
 	}
 }
+
+// TestHelpFmtRendersFailuresSection verifies that Page.WriteTo renders a
+// Failures section with and without Why, wraps lines at Page.Width, applies
+// color styling only when color is enabled, and produces byte-identical output
+// with no Failures section when Failures is empty.
+//
+// VALIDATES: AC-1 -- offline help page failure rendering, wrapping, color, and empty omission.
+// PREVENTS: missing fix lines, broken wrapping, ANSI leaks under NO_COLOR, or diff on undeclared commands.
+func TestHelpFmtRendersFailuresSection(t *testing.T) {
+	base := Page{
+		Command:   "ze clear bgp rib out-excluding-owner",
+		ShortHelp: "Resend Adj-RIB-Out excluding one owner",
+		Usage:     []string{"ze clear bgp rib out-excluding-owner owner <owner> [family <afi/safi>]"},
+	}
+
+	// Empty Failures must omit the section and match a page with nil Failures byte-for-byte.
+	var nilBuf, emptyBuf bytes.Buffer
+	base.WriteTo(&nilBuf, false)
+	withEmpty := base
+	withEmpty.Failures = []FailureEntry{}
+	withEmpty.WriteTo(&emptyBuf, false)
+	assert.Equal(t, nilBuf.String(), emptyBuf.String())
+	assert.NotContains(t, nilBuf.String(), "Failures:")
+
+	// Plain rendering with and without Why.
+	withFailures := base
+	withFailures.Failures = []FailureEntry{
+		{
+			Message: "an ordinary destination has no deciding refresh worker",
+			Fix:     "ze show bgp rib status",
+		},
+		{
+			Message: "selected output dispatcher failed fatally",
+			Why:     "The dispatcher stopped deciding output for every destination, so no refresh can settle.",
+			Fix:     "ze request plugin restart <plugin>",
+		},
+	}
+
+	var plainBuf bytes.Buffer
+	withFailures.WriteTo(&plainBuf, false)
+	plain := plainBuf.String()
+	wantPlain := "ze clear bgp rib out-excluding-owner - Resend Adj-RIB-Out excluding one owner\n\n" +
+		"Usage:\n" +
+		"  ze clear bgp rib out-excluding-owner owner <owner> [family <afi/safi>]\n\n" +
+		"Failures:\n" +
+		"  an ordinary destination has no deciding refresh worker\n" +
+		"    fix: ze show bgp rib status\n" +
+		"  selected output dispatcher failed fatally\n" +
+		"    The dispatcher stopped deciding output for every destination, so no refresh can settle.\n" +
+		"    fix: ze request plugin restart <plugin>\n\n"
+	assert.Equal(t, wantPlain, plain)
+	assert.NotContains(t, plain, "\033[")
+
+	// Colored rendering styles heading, failure message, fix label, and placeholder args.
+	var colorBuf bytes.Buffer
+	withFailures.WriteTo(&colorBuf, true)
+	colored := colorBuf.String()
+	assert.Contains(t, colored, styleHeader+"Failures:"+colorReset)
+	assert.Contains(t, colored, "  "+styleError+"an ordinary destination has no deciding refresh worker"+colorReset)
+	assert.Contains(t, colored, "    "+styleHint+"fix:"+colorReset+" ze show bgp rib status")
+	assert.Contains(t, colored, "    "+styleHint+"fix:"+colorReset+" ze request plugin restart "+styleArg+"<plugin>"+colorReset)
+
+	// Wrapping at Page.Width keeps every failure line within the column budget.
+	wrapped := withFailures
+	wrapped.Width = 40
+	var wrapBuf bytes.Buffer
+	wrapped.WriteTo(&wrapBuf, false)
+	_, failuresSection, found := strings.Cut(wrapBuf.String(), "\nFailures:\n")
+	if !found {
+		t.Fatalf("wrapped output missing Failures section:\n%s", wrapBuf.String())
+	}
+	for line := range strings.SplitSeq(failuresSection, "\n") {
+		if len(line) > 40 {
+			t.Errorf("wrapped failure line of %d columns exceeds 40: %q", len(line), line)
+		}
+	}
+	assert.Contains(t, failuresSection, "\n    The dispatcher stopped deciding\n    output for every destination")
+	assert.Contains(t, failuresSection, "\n    fix: ze request plugin restart\n      <plugin>")
+}

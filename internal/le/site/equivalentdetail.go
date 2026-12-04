@@ -105,7 +105,11 @@ func equivalentZeCard(command *catalogCommand) string {
 		card.Str("<h3>Description</h3><p>").Str(strings.ReplaceAll(html.EscapeString(command.Description), "\n", "<br>")).
 			Str("</p>\n")
 	}
-	card.Str("<h3>Arguments</h3>\n").Str(equivalentArgumentTable(command)).Str("\n</article>\n")
+	card.Str("<h3>Arguments</h3>\n").Str(equivalentArgumentTable(command))
+	if len(command.Failures) != 0 {
+		card.Str("\n<h3>Failures</h3>\n").Str(equivalentFailureTable(command))
+	}
+	card.Str("\n</article>\n")
 	return card.String()
 }
 
@@ -244,6 +248,20 @@ func equivalentArgumentTable(command *catalogCommand) string {
 	return out.String()
 }
 
+// equivalentFailureTable renders the command's declared failure modes as a
+// three-column table carrying the error message, optional why, and fix command.
+func equivalentFailureTable(command *catalogCommand) string {
+	var out textbuf.Buffer
+	out.Str(`<table class="cmd-failures"><thead><tr><th>Error</th><th>Why</th><th>Fix</th></tr></thead><tbody>`).Byte('\n')
+	for _, failure := range command.Failures {
+		out.Str("<tr><td>").Str(html.EscapeString(failure.Message)).Str("</td><td>").
+			Str(html.EscapeString(failure.Why)).Str("</td><td><code>").
+			Str(html.EscapeString(failure.Fix)).Str("</code></td></tr>\n")
+	}
+	out.Str("</tbody></table>")
+	return out.String()
+}
+
 // argumentValuesHTML renders the closed set one argument accepts, and what an
 // argument whose type states no closed set takes instead.
 func argumentValuesHTML(argument catalogArg) string {
@@ -362,6 +380,9 @@ func equivalentDetailMirror(mapping *equivalentMapping, row *equivalentRow, vend
 		out.Str(markdownProse(command.Description)).Str("\n\n")
 	}
 	out.Str(argumentMirrorTable(command))
+	if len(command.Failures) != 0 {
+		out.Str(failureMirrorTable(command.Failures))
+	}
 	out.Str("## Mapping intents\n\n")
 	if len(row.Entries) == 0 {
 		out.Str("No vendor equivalent has been curated yet for this Ze command.\n\n")
@@ -451,6 +472,15 @@ func argumentMirrorTable(command *catalogCommand) string {
 			Str(argumentRequiredLabel(argument)).Str(" | ").Str(values).Str(" | ").
 			Str(markdownProse(argument.ShortHelp)).Str(" | ").Str(markdownProse(argument.Description)).Str(" |\n")
 	}
+	out.Byte('\n')
+	return out.String()
+}
+
+// failureMirrorTable writes the failures section of one detail mirror.
+func failureMirrorTable(failures []commandFailure) string {
+	var out textbuf.Buffer
+	out.Str("## Failures\n\n")
+	writeFailureMarkdownTableRows(&out, failures)
 	out.Byte('\n')
 	return out.String()
 }

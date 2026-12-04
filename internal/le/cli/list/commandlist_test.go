@@ -6,6 +6,7 @@
 package clilist
 
 import (
+	"encoding/json"
 	"net"
 	"slices"
 	"sort"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/command"
 	pluginregistry "github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // TestClassifyVerb pins the taxonomy. The verb is the first word when
@@ -340,5 +342,116 @@ func TestClassifyVerbAnswersForEveryCanonicalVerb(t *testing.T) {
 	}
 	if got := classifyVerb("validate config"); got != "-" {
 		t.Errorf("classifyVerb(validate config) = %q, want \"-\": validate is not a canonical verb", got)
+	}
+}
+
+// TestCommandListIncludesDeclaredFailures verifies that Collect populates
+// Command.Failures from command.DeclaredForCommand for both visible and hidden
+// commands and omits the "failures" key in JSON for undeclared commands.
+//
+// VALIDATES: AC-1, AC-2 -- `./le cli list` carries failures on visible and hidden commands.
+// PREVENTS: command inventory dropping declared failures or emitting empty failure keys.
+func TestCommandListIncludesDeclaredFailures(t *testing.T) {
+	t.Cleanup(command.EmptyFailuresForTest())
+	snapshot := pluginregistry.Snapshot()
+	t.Cleanup(func() { pluginregistry.Restore(snapshot) })
+
+	const (
+		visiblePath = "show zz-list-failure visible"
+		hiddenPath  = "request zz-list-failure hidden"
+		plainPath   = "show zz-list-failure plain"
+	)
+
+	if err := pluginregistry.Register(pluginregistry.Registration{
+		Name:        "zz-list-failure-fixture",
+		Description: "Fixture for cli list failure declarations",
+		RunEngine:   func(net.Conn) int { return 0 },
+		CLIHandler:  func([]string) int { return 0 },
+		Commands: []rpc.CommandDecl{
+			{
+				Name:      visiblePath,
+				ShortHelp: "Visible command with failure.",
+				Failures: []rpc.CommandFailureDecl{{
+					Message: "visible backend unavailable",
+					Why:     "The backend is restarting.",
+					Fix:     "ze show zz-list-failure plain",
+				}},
+			},
+			{
+				Name:      hiddenPath,
+				ShortHelp: "Hidden command with failure.",
+				Hidden:    true,
+				Failures: []rpc.CommandFailureDecl{{
+					Message: "hidden replay refused",
+					Fix:     "ze request plugin restart zz-list-failure-fixture",
+				}},
+			},
+			{
+				Name:      plainPath,
+				ShortHelp: "Visible command without failures.",
+			},
+		},
+	}); err != nil {
+		t.Fatalf("register fixture plugin: %v", err)
+	}
+
+	commands, err := Collect()
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	byPath := make(map[string]Command, len(commands))
+	for _, entry := range commands {
+		byPath[entry.Path] = entry
+	}
+
+	visible, found := byPath[visiblePath]
+	if !found {
+		t.Fatalf("visible command %q missing from Collect()", visiblePath)
+	}
+	wantVisible := []command.CommandFailure{{
+		Message: "visible backend unavailable",
+		Why:     "The backend is restarting.",
+		Fix:     "ze show zz-list-failure plain",
+	}}
+	if !slices.Equal(visible.Failures, wantVisible) {
+		t.Errorf("visible failures = %+v, want %+v", visible.Failures, wantVisible)
+	}
+
+	hidden, found := byPath[hiddenPath]
+	if !found {
+		t.Fatalf("hidden command %q missing from Collect()", hiddenPath)
+	}
+	wantHidden := []command.CommandFailure{{
+		Message: "hidden replay refused",
+		Fix:     "ze request plugin restart zz-list-failure-fixture",
+	}}
+	if !slices.Equal(hidden.Failures, wantHidden) {
+		t.Errorf("hidden failures = %+v, want %+v", hidden.Failures, wantHidden)
+	}
+
+	plain, found := byPath[plainPath]
+	if !found {
+		t.Fatalf("plain command %q missing from Collect()", plainPath)
+	}
+	if len(plain.Failures) != 0 {
+		t.Errorf("plain command carried unexpected failures: %+v", plain.Failures)
+	}
+
+	encoded, err := json.Marshal([]Command{visible, hidden, plain})
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	var raw []map[string]any
+	if err := json.Unmarshal(encoded, &raw); err != nil {
+		t.Fatalf("json.Unmarshal: %v", err)
+	}
+	if _, hasKey := raw[0]["failures"]; !hasKey {
+		t.Errorf("visible command JSON missing failures key: %s", encoded)
+	}
+	if _, hasKey := raw[1]["failures"]; !hasKey {
+		t.Errorf("hidden command JSON missing failures key: %s", encoded)
+	}
+	if _, hasKey := raw[2]["failures"]; hasKey {
+		t.Errorf("undeclared command JSON must omit failures key: %s", encoded)
 	}
 }

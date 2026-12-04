@@ -36,14 +36,15 @@ const (
 // explanation, and it goes in the body block. A command with no long
 // explanation leaves Description empty and prints no block.
 type Page struct {
-	Command     string        // e.g. "ze bgp"
-	ShortHelp   string        // e.g. "BGP protocol tools" (the one-line summary)
-	Description string        // the long explanation, printed as the body block
-	Software    string        // e.g. "ze Software" (top-level only, styled differently)
-	Usage       []string      // usage patterns
-	Sections    []HelpSection // groups of entries
-	Examples    []string      // example command lines
-	SeeAlso     []string      // related commands
+	Command     string         // e.g. "ze bgp"
+	ShortHelp   string         // e.g. "BGP protocol tools" (the one-line summary)
+	Description string         // the long explanation, printed as the body block
+	Software    string         // e.g. "ze Software" (top-level only, styled differently)
+	Usage       []string       // usage patterns
+	Sections    []HelpSection  // groups of entries
+	Failures    []FailureEntry // declared failure modes, optional
+	Examples    []string       // example command lines
+	SeeAlso     []string       // related commands
 	// Width is the column a rendered line stops at. Zero renders every line
 	// whole, which is the page ze has always printed. A positive width wraps the
 	// description, each usage line, and each entry's text at a space, and an
@@ -68,6 +69,16 @@ type HelpEntry struct {
 	// explanation puts it in Page.Description, never here. A section entry is one row,
 	// and this package shortens nothing.
 	Desc string
+}
+
+// FailureEntry describes one operational failure mode declared by a command:
+// what the operator sees, an optional explanation of why it happens or matters,
+// and the exact command or corrective action that fixes it without a leading
+// "fix: " prefix.
+type FailureEntry struct {
+	Message string
+	Why     string
+	Fix     string
 }
 
 // WriteErr renders the help page to stderr with automatic color detection.
@@ -171,6 +182,15 @@ func (p *Page) WriteTo(w io.Writer, color bool) {
 		}
 	}
 
+	// Failures
+	if len(p.Failures) > 0 {
+		rw.Str("\n")
+		rw.Line(styled(color, styleHeader, "Failures:"))
+		for _, failure := range p.Failures {
+			writeFailureEntry(rw, color, p.Width, failure)
+		}
+	}
+
 	// Examples
 	if len(p.Examples) > 0 {
 		rw.Str("\n")
@@ -199,6 +219,38 @@ const (
 	narrowColumns = 20
 	narrowIndent  = 4
 )
+
+// writeFailureEntry renders one declared failure mode under the Failures
+// section: the problem line indented two spaces, an optional why line indented
+// four spaces, and the fix line indented four spaces, each wrapped at width.
+func writeFailureEntry(rw *RenderWriter, color bool, width int, failure FailureEntry) {
+	var b textbuf.Buffer
+	for _, part := range wrap(failure.Message, width, 2, 2) {
+		if len(part) <= 2 {
+			rw.Line(part)
+			continue
+		}
+		rw.Line(b.Reset().Str("  ").Str(styled(color, styleError, part[2:])).String())
+	}
+	if failure.Why != "" {
+		for _, part := range wrap(failure.Why, width, 4, 4) {
+			rw.Line(part)
+		}
+	}
+	const fixPrefix = "    fix:"
+	for i, part := range wrap("fix: "+failure.Fix, width, 4, 6) {
+		if i > 0 {
+			rw.Line(highlightArgs(color, part))
+			continue
+		}
+		if !strings.HasPrefix(part, fixPrefix) {
+			rw.Line(highlightArgs(color, part))
+			continue
+		}
+		rest := part[len(fixPrefix):]
+		rw.Line(b.Reset().Str("    ").Str(styled(color, styleHint, "fix:")).Str(highlightArgs(color, rest)).String())
+	}
+}
 
 // Wrap breaks text at spaces into lines of at most width columns, each
 // indented by indent spaces: the shape a block of prose takes under a heading,

@@ -146,7 +146,11 @@ type commandEntry struct {
 	// this says: a program reads them and column order carries no meaning for a
 	// program (internal/component/command/column_order.go, RegisterColumns).
 	ColumnOrders [][]string `json:"column-orders,omitempty"`
-	Subcommands  []string   `json:"subcommands,omitempty"`
+	// Failures are the operational failure modes declared for this exact
+	// command path (command.DeclaredForCommand). Absent when the command
+	// declares none.
+	Failures    []command.CommandFailure `json:"failures,omitempty"`
+	Subcommands []string                 `json:"subcommands,omitempty"`
 }
 
 // catalogAnswer is the answer of `help command`: the catalog rows the filter
@@ -281,6 +285,7 @@ func collectCommands() ([]commandEntry, error) {
 			e.PipeOperations, e.AnswerShape = pipeOperationsFor(cliPath, declared, wireToPaths)
 			e.AddressFields = declared.AddressFields
 			e.ColumnOrders = command.ColumnNames(declared.Columns)
+			e.Failures = declared.Failures
 			if node != nil {
 				e.Args = extractArgs(node)
 				e.Grammar = command.Usage(strings.Fields(cliPath), node)
@@ -312,6 +317,7 @@ func collectCommands() ([]commandEntry, error) {
 			ShortHelp:   lc.Meta.ShortHelp,
 			Description: lc.Meta.Description,
 			Mode:        mode,
+			Failures:    command.DeclaredForCommand(lc.Path).Failures,
 		})
 		seen[lc.Path] = true
 	}
@@ -390,6 +396,7 @@ func appendPluginCommands(entries []commandEntry, seen map[string]bool, tree *co
 			e.PipeOperations, e.AnswerShape = pipeOperationsFor(decl.Name, declared, wireToPaths)
 			e.AddressFields = declared.AddressFields
 			e.ColumnOrders = command.ColumnNames(declared.Columns)
+			e.Failures = declared.Failures
 			entries = append(entries, e)
 			seen[decl.Name] = true
 		}
@@ -596,6 +603,22 @@ func printCommandVerbose(rw *helpfmt.RenderWriter, diag io.Writer, entries []com
 				rw.Line(tb.Slice())
 			}
 			printOwnOperations(rw, &tb, e.PipeOperations)
+		}
+
+		// Failures
+		if len(e.Failures) > 0 {
+			tb.Reset().Str("  ").Colored(c.BrightYellow).Str("failures:").Colored(c.Reset)
+			rw.Line(tb.Slice())
+			for _, failure := range e.Failures {
+				tb.Reset().Str("    ").Str(failure.Message)
+				rw.Line(tb.Slice())
+				if failure.Why != "" {
+					tb.Reset().Str("      ").Colored(c.Dim).Str(failure.Why).Colored(c.Reset)
+					rw.Line(tb.Slice())
+				}
+				tb.Reset().Str("      fix: ").Str(failure.Fix)
+				rw.Line(tb.Slice())
+			}
 		}
 
 		// Subcommands

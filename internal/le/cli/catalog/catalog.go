@@ -86,9 +86,24 @@ type Entry struct {
 	// Usage is the invocation form generated from the command model, and
 	// Grammar is the same form as an ordered token list. Both come from one
 	// producer (internal/component/command, Usage), so the two cannot disagree.
-	Usage       string               `json:"usage,omitempty"`
-	Grammar     []command.UsageToken `json:"grammar,omitempty"`
-	Subcommands []string             `json:"subcommands,omitempty"`
+	Usage   string               `json:"usage,omitempty"`
+	Grammar []command.UsageToken `json:"grammar,omitempty"`
+	// Failures are the operational failure modes declared for this exact
+	// command path (command.DeclaredForCommand). Absent when the command
+	// declares none.
+	Failures    []command.CommandFailure `json:"failures,omitempty"`
+	Subcommands []string                 `json:"subcommands,omitempty"`
+}
+
+// HiddenFailureEntry describes one hidden command (schema-hidden via ze:hidden
+// or plugin-declared with Hidden: true) that declares operational failure
+// modes. Generated documentation renders these entries in a dedicated section
+// outside the operator verb tables and total.
+type HiddenFailureEntry struct {
+	Path      string                   `json:"path"`
+	Owner     string                   `json:"owner"`
+	ShortHelp string                   `json:"short-help,omitempty"`
+	Failures  []command.CommandFailure `json:"failures"`
 }
 
 // Collect answers the same sorted product inventory as ze help command. It
@@ -142,6 +157,7 @@ func Collect() ([]Entry, error) {
 			entry.PipeOperations, entry.AnswerShape = pipeOperationsFor(cliPath, declared, wireToPaths)
 			entry.AddressFields = declared.AddressFields
 			entry.ColumnOrders = command.ColumnNames(declared.Columns)
+			entry.Failures = declared.Failures
 			entries = append(entries, entry)
 			seen[cliPath] = true
 		}
@@ -158,6 +174,7 @@ func Collect() ([]Entry, error) {
 			labelLocalRoute(entries, builtins[index].Path)
 			continue
 		}
+		builtins[index].Failures = command.DeclaredForCommand(builtins[index].Path).Failures
 		entries = append(entries, builtins[index])
 		seen[builtins[index].Path] = true
 	}
@@ -180,6 +197,7 @@ func Collect() ([]Entry, error) {
 			ShortHelp:   local.Meta.ShortHelp,
 			Description: local.Meta.Description,
 			Mode:        mode,
+			Failures:    command.DeclaredForCommand(local.Path).Failures,
 		})
 		seen[local.Path] = true
 	}
@@ -301,11 +319,149 @@ func appendPluginCommands(entries []Entry, seen map[string]bool, tree *command.N
 			entry.PipeOperations, entry.AnswerShape = pipeOperationsFor(decl.Name, declared, wireToPaths)
 			entry.AddressFields = declared.AddressFields
 			entry.ColumnOrders = command.ColumnNames(declared.Columns)
+			entry.Failures = declared.Failures
 			entries = append(entries, entry)
 			seen[decl.Name] = true
 		}
 	}
 	return entries
+}
+
+// CollectHiddenFailures gathers every hidden command (built-in schema-hidden
+// via ze:hidden or plugin-declared with Hidden: true) that declares at least
+// one operational failure mode, sorted deterministically by command path.
+//
+// Visible commands and hidden commands with no declared failures are omitted so
+// generated documentation can render hidden failure declarations in a dedicated
+// section without exposing hidden commands in operator verb tables or totals.
+func CollectHiddenFailures() ([]HiddenFailureEntry, error) {
+	tree, err := cli.YANGCommandTree()
+	if err != nil {
+		return nil, err
+	}
+	wireToPaths, err := cli.WireToPaths()
+	if err != nil {
+		return nil, err
+	}
+
+	var hidden []HiddenFailureEntry
+	seen := make(map[string]bool)
+
+	hidden = appendPluginHiddenFailures(hidden, seen, tree)
+	hidden = appendYANGHiddenFailures(hidden, seen, tree, wireToPaths)
+	hidden = appendLocalHiddenFailures(hidden, seen, tree)
+
+	slices.SortFunc(hidden, func(left, right HiddenFailureEntry) int {
+		return strings.Compare(left.Path, right.Path)
+	})
+	return hidden, nil
+}
+
+func appendPluginHiddenFailures(hidden []HiddenFailureEntry, seen map[string]bool, tree *command.Node) []HiddenFailureEntry {
+	for _, registration := range pluginregistry.All() {
+		for index := range registration.Commands {
+			decl := &registration.Commands[index]
+			if decl.Name == "" {
+				continue
+			}
+			if !isHiddenPluginCommand(tree, decl.Name, decl.Hidden) {
+				continue
+			}
+			key := normalizedCatalogPath(decl.Name)
+			if seen[key] {
+				continue
+			}
+			failures := command.DeclaredForCommand(decl.Name).Failures
+			if len(failures) == 0 {
+				continue
+			}
+			shortHelp := decl.ShortHelp
+			if node := findNode(tree, decl.Name); node != nil && node.ShortHelp != "" {
+				shortHelp = node.ShortHelp
+			}
+			hidden = append(hidden, HiddenFailureEntry{
+				Path:      decl.Name,
+				Owner:     registration.Name,
+				ShortHelp: shortHelp,
+				Failures:  failures,
+			})
+			seen[key] = true
+		}
+	}
+	return hidden
+}
+
+func isHiddenPluginCommand(tree *command.Node, path string, declHidden bool) bool {
+	if declHidden {
+		return true
+	}
+	return command.HiddenAtPath(tree, strings.Fields(path))
+}
+
+func appendYANGHiddenFailures(
+	hidden []HiddenFailureEntry,
+	seen map[string]bool,
+	tree *command.Node,
+	wireToPaths map[string][]string,
+) []HiddenFailureEntry {
+	for _, cliPaths := range wireToPaths {
+		for _, cliPath := range cliPaths {
+			if !command.HiddenAtPath(tree, strings.Fields(cliPath)) {
+				continue
+			}
+			key := normalizedCatalogPath(cliPath)
+			if seen[key] {
+				continue
+			}
+			failures := command.DeclaredForCommand(cliPath).Failures
+			if len(failures) == 0 {
+				continue
+			}
+			shortHelp := ""
+			if node := findNode(tree, cliPath); node != nil {
+				shortHelp = node.ShortHelp
+			}
+			hidden = append(hidden, HiddenFailureEntry{
+				Path:      cliPath,
+				Owner:     ownerBuiltin,
+				ShortHelp: shortHelp,
+				Failures:  failures,
+			})
+			seen[key] = true
+		}
+	}
+	return hidden
+}
+
+func appendLocalHiddenFailures(hidden []HiddenFailureEntry, seen map[string]bool, tree *command.Node) []HiddenFailureEntry {
+	for _, local := range command.ListLocal() {
+		if strings.HasPrefix(local.Path, "le ") {
+			continue
+		}
+		if !command.HiddenAtPath(tree, strings.Fields(local.Path)) {
+			continue
+		}
+		key := normalizedCatalogPath(local.Path)
+		if seen[key] {
+			continue
+		}
+		failures := command.DeclaredForCommand(local.Path).Failures
+		if len(failures) == 0 {
+			continue
+		}
+		hidden = append(hidden, HiddenFailureEntry{
+			Path:      local.Path,
+			Owner:     ownerBuiltin,
+			ShortHelp: local.Meta.ShortHelp,
+			Failures:  failures,
+		})
+		seen[key] = true
+	}
+	return hidden
+}
+
+func normalizedCatalogPath(path string) string {
+	return strings.ToLower(strings.Join(strings.Fields(path), " "))
 }
 
 // pluginUsage answers the invocation form a plugin declares: the command path,
@@ -396,7 +552,8 @@ func pipeOperationsFor(path string, declared command.Declared, wireToPaths map[s
 	return operations, declared.Shape.String()
 }
 
-// The command availability modes this catalog publishes.
+// The command availability modes and owner labels this catalog publishes.
 const (
-	modeOffline = "offline"
+	modeOffline  = "offline"
+	ownerBuiltin = "builtin"
 )

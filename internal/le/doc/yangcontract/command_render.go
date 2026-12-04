@@ -116,6 +116,11 @@ func renderPrimaryCommandHTML(commands []publishedCommand) []byte {
 		if command.Usage != "" {
 			fmt.Fprintf(&out, "<br><code>%s</code>", html.EscapeString(command.Usage))
 		}
+		if len(command.Failures) != 0 {
+			out.Str(`<div class="`).Str(htmlClassFailures).Str(`"><strong>Failures</strong>`)
+			writeHTMLFailureDefinitionList(&out, command.Failures)
+			out.Str("</div>")
+		}
 		out.Str("</td><td>")
 		if command.AnswerShape != "" {
 			fmt.Fprintf(&out, "<span>Answer shape</span><code>%s</code>", html.EscapeString(command.AnswerShape))
@@ -194,6 +199,9 @@ func renderPrimaryCommandMarkdown(commands []publishedCommand) []byte {
 		if command.Usage != "" {
 			out.Str("<br>").Str(markdownTableCodeLiteral(command.Usage))
 		}
+		if len(command.Failures) != 0 {
+			out.Str("<br>Failures: ").Str(markdownFailureDetailList(command.Failures, markdownTableCodeLiteral))
+		}
 		out.Str(" | ")
 		out.Str(strings.Join(metadata, "<br>"))
 		out.Str(" |\n")
@@ -257,7 +265,18 @@ func renderEquivalentHTML(command *publishedCommand) []byte {
 		}
 		fmt.Fprintf(&out, "<div><dt>Pipe aliases</dt><dd>%s</dd></div>", strings.Join(values, "<br>"))
 	}
-	out.Str("\n</dl>\n</article>\n</body></html>\n")
+	out.Str("\n</dl>")
+	if len(command.Failures) != 0 {
+		out.Str("\n<h3>Failures</h3>\n<table class=\"").Str(htmlClassEquivalentFailure).
+			Str("\"><thead><tr><th>Error</th><th>Why</th><th>Fix</th></tr></thead><tbody>\n")
+		for _, failure := range command.Failures {
+			out.Str("<tr><td>").Str(html.EscapeString(failure.Message)).Str("</td><td>").
+				Str(html.EscapeString(failure.Why)).Str("</td><td><code>").
+				Str(html.EscapeString(failure.Fix)).Str("</code></td></tr>\n")
+		}
+		out.Str("</tbody></table>")
+	}
+	out.Str("\n</article>\n</body></html>\n")
 	return []byte(out.String())
 }
 
@@ -356,6 +375,14 @@ func renderEquivalentMarkdown(command *publishedCommand) []byte {
 	} else {
 		fmt.Fprintf(&out, "- Pipe aliases: %s\n", markdownAliasDetailList(command))
 	}
+	if len(command.Failures) != 0 {
+		out.Str("\n## Failures\n\n").Str(failureTableHeader).Str("\n| --- | --- | --- |\n")
+		for _, failure := range command.Failures {
+			out.Str("| ").Str(markdownLiteralProse(failure.Message)).Str(" | ").
+				Str(markdownLiteralProse(failure.Why)).Str(" | ").
+				Str(markdownTableCodeLiteral(failure.Fix)).Str(" |\n")
+		}
+	}
 	out.Str("\n## Mapping intents\n")
 	return []byte(out.String())
 }
@@ -441,6 +468,9 @@ func renderCommandLLMS(commands []publishedCommand) []byte {
 		}
 		if command.Usage != "" {
 			meta = append(meta, "usage "+markdownCodeLiteral(command.Usage))
+		}
+		if len(command.Failures) != 0 {
+			meta = append(meta, "failures "+llmsFailureDetailList(command.Failures))
 		}
 		fmt.Fprintf(&out, "- %s (%s): %s\n", markdownCodeLiteral(command.Path), strings.Join(meta, "; "), markdownLiteralProse(command.ShortHelp))
 	}

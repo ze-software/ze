@@ -35,9 +35,10 @@ import (
 // because the check never reached the drift, so it is reported as drift of its
 // own.
 type checker struct {
-	root               string
-	unreadable         []Issue
-	wikiCatalogCollect func() ([]clicatalog.Entry, error)
+	root                      string
+	unreadable                []Issue
+	wikiCatalogCollect        func() ([]clicatalog.Entry, error)
+	wikiHiddenFailuresCollect func() ([]clicatalog.HiddenFailureEntry, error)
 }
 
 // noteUnreadable records a file whose scan stopped before the end.

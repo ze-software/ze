@@ -81,6 +81,7 @@ type Declared struct {
 // granularity: an in-tree command package declares a shape for a path whose
 // plugin declares the column order beside it.
 func DeclaredForCommand(name string) Declared {
+	plugins := pluginregistry.All()
 	shapes, shapePath, shapeFound := shapeRegistry.lookupPath(name)
 	orders, columnPath, columnFound := columnRegistry.lookupPath(name)
 	fields, addressPath, addressFound := addressFieldRegistry.lookupPath(name)
@@ -88,9 +89,9 @@ func DeclaredForCommand(name string) Declared {
 	declared := Declared{
 		Shape:         ShapeDoc,
 		ShapeDeclared: shapeFound && len(shapes) > 0,
-		Aliases:       aliasesIncludingPlugins(name),
-		Operations:    operationsIncludingPlugins(name),
-		Failures:      failuresIncludingPlugins(name),
+		Aliases:       aliasesIncludingPlugins(name, plugins),
+		Operations:    operationsIncludingPlugins(name, plugins),
+		Failures:      failuresIncludingPlugins(name, plugins),
 	}
 	if declared.ShapeDeclared {
 		declared.Shape = shapes[0]
@@ -102,7 +103,7 @@ func DeclaredForCommand(name string) Declared {
 		declared.AddressFields = fields
 	}
 
-	decl, declPath, found := declaredByPlugin(name)
+	decl, declPath, found := declaredByPlugin(name, plugins)
 	if !found {
 		return declared
 	}
@@ -187,11 +188,11 @@ func (s declarationSite) winsOver(other declarationSite) bool {
 // the answer a daemon reaches.
 //
 // The global aliases sit under both, as they sit under every registered set.
-func aliasesIncludingPlugins(name string) []Alias {
+func aliasesIncludingPlugins(name string, plugins []*pluginregistry.Registration) []Alias {
 	name = normalizeCommand(name)
 
 	registered, registryPath, registryFound := aliasRegistry.lookupPath(name)
-	declared, pluginPath, pluginFound := aliasesByPlugin(name)
+	declared, pluginPath, pluginFound := aliasesByPlugin(name, plugins)
 
 	bestLen := 0
 	if registryFound {
@@ -234,8 +235,8 @@ func aliasesIncludingPlugins(name string) []Alias {
 //
 // The walk is bounded by the registered plugin count and each plugin's
 // declaration lists, both fixed once init() has run.
-func aliasesByPlugin(name string) ([]Alias, string, bool) {
-	decls, path, found := pipeDeclsByPlugin(name, pipeDeclAlias)
+func aliasesByPlugin(name string, plugins []*pluginregistry.Registration) ([]Alias, string, bool) {
+	decls, path, found := pipeDeclsByPlugin(name, pipeDeclAlias, plugins)
 	aliases := make([]Alias, 0, len(decls))
 	for _, decl := range decls {
 		aliases = append(aliases, Alias{
@@ -258,9 +259,9 @@ func aliasesByPlugin(name string) ([]Alias, string, bool) {
 // command. The two channels are weighed by that length; at one path the
 // registry's set wins unless it is a barrier, because RegisterPluginPipeFilters
 // refuses a plugin set on a path that already holds one (declarationSite).
-func operationsIncludingPlugins(name string) []PipeFilter {
+func operationsIncludingPlugins(name string, plugins []*pluginregistry.Registration) []PipeFilter {
 	registered, registryPath, registryFound := pipeFilterRegistry.lookupPath(name)
-	decls, pluginPath, pluginFound := pipeDeclsByPlugin(name, pipeDeclOperation)
+	decls, pluginPath, pluginFound := pipeDeclsByPlugin(name, pipeDeclOperation, plugins)
 
 	plugin := declarationSite{path: pluginPath, declared: pluginFound, empty: len(decls) == 0}
 	registry := declarationSite{path: registryPath, declared: registryFound, empty: len(registered.filters) == 0}
@@ -323,13 +324,13 @@ func (kind pipeDeclKind) holds(decl *rpc.PipeDecl) bool {
 //
 // The walk is bounded by the registered plugin count and each plugin's
 // declaration lists, both fixed once init() has run.
-func pipeDeclsByPlugin(name string, kind pipeDeclKind) ([]*rpc.PipeDecl, string, bool) {
+func pipeDeclsByPlugin(name string, kind pipeDeclKind, plugins []*pluginregistry.Registration) ([]*rpc.PipeDecl, string, bool) {
 	name = normalizeCommand(name)
 
 	var decls []*rpc.PipeDecl
 	bestPath := ""
 	bestLen := -1
-	for _, registration := range pluginregistry.All() {
+	for _, registration := range plugins {
 		barrier := false
 		for index := range registration.Pipes {
 			decl := &registration.Pipes[index]
@@ -420,14 +421,14 @@ func ColumnNames(orders []ColumnOrder) [][]string {
 // declaration list, both of which are fixed once init() has run. Nothing on a
 // wire path reads this: the callers are the command catalog generators and
 // `ze help command`.
-func declaredByPlugin(name string) (rpc.CommandDecl, string, bool) {
+func declaredByPlugin(name string, plugins []*pluginregistry.Registration) (rpc.CommandDecl, string, bool) {
 	name = normalizeCommand(name)
 
 	var best rpc.CommandDecl
 	bestPath := ""
 	bestLen := -1
 	found := false
-	for _, registration := range pluginregistry.All() {
+	for _, registration := range plugins {
 		for index := range registration.Commands {
 			decl := &registration.Commands[index]
 			if _, known := ParseAnswerShape(decl.Shape); !known {
@@ -459,14 +460,14 @@ func declaredByPlugin(name string) (rpc.CommandDecl, string, bool) {
 // declaration wins over a plugin declaration, while an absent entry or empty
 // floor yields to a non-empty plugin declaration. The returned slice is a
 // defensive clone or nil when none are declared.
-func failuresIncludingPlugins(name string) []CommandFailure {
+func failuresIncludingPlugins(name string, plugins []*pluginregistry.Registration) []CommandFailure {
 	path := normalizeCommand(name)
 	if path == "" {
 		return nil
 	}
 
 	registered, registryFound := failureRegistry.get(path)
-	pluginFailures, pluginFound := failuresByPlugin(path)
+	pluginFailures, pluginFound := failuresByPlugin(path, plugins)
 
 	registrySite := declarationSite{path: path, declared: registryFound, empty: len(registered) == 0}
 	pluginSite := declarationSite{path: path, declared: pluginFound, empty: len(pluginFailures) == 0}
@@ -483,12 +484,12 @@ func failuresIncludingPlugins(name string) []CommandFailure {
 // states on this exact command path (visible or hidden). Declarations that
 // Stage 1 validation would refuse are skipped so offline readers never publish
 // what a daemon refuses to register.
-func failuresByPlugin(name string) ([]CommandFailure, bool) {
+func failuresByPlugin(name string, plugins []*pluginregistry.Registration) ([]CommandFailure, bool) {
 	name = normalizeCommand(name)
 	if name == "" {
 		return nil, false
 	}
-	for _, registration := range pluginregistry.All() {
+	for _, registration := range plugins {
 		for index := range registration.Commands {
 			decl := &registration.Commands[index]
 			if len(decl.Failures) == 0 {

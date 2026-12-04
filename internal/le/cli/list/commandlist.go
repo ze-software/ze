@@ -132,6 +132,7 @@ func Collect() (Commands, error) {
 		entry.ColumnOrders = command.ColumnNames(declared.Columns)
 		entry.AddressFields = declared.AddressFields
 		entry.PipeOperations = command.PipeOperations(declared)
+		entry.Failures = declared.Failures
 	}
 
 	sort.Slice(commands, func(i, j int) bool {
