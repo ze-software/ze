@@ -131,6 +131,22 @@ No spec owns this work. CI evidence is downloaded under `tmp/ci-logs/`
      `RFC requirement:` line in `sflow_v5_flow_adapter_test.go` so the claim
      matches HEAD; the godot exclusion covers it.
 
+- ddos-flowspec: events now reach the plugin over the plugin protocol in
+  both transports (Receives declared, `OnEvent` → `deliverDDoSEvent`
+  re-emits on the plugin's local bus; `loadBus`/`eventBusPtr`/
+  `ConfigureEventBus` deleted; new `delivery_test.go`). The flowspec package
+  does NOT COMPILE until a judge approves rewriting
+  `flowspec.TestLoadBusFallsBackToLocalBusOnlyWhenSeparate` (its producer
+  `loadBus` is gone) into `TestLocalEventBusDispatchesUntilUnsubscribed`,
+  keeping every local-bus assertion and dropping the `pkg/ze` import.
+  `ddos-flowspec-stopped-orphan-doctor.ci` stays red until its stop step is
+  redesigned and judged (its header says "stop it another way"); the judge's
+  batch D ruling lists what the redesign must keep. The four judged .ci
+  edits (557, 26, 72, 230) are applied. Stale comments: `exitTestBus` in
+  `exit_test.go`, and in `record_test.go`;
+  `spec-plugin-event-bus-across-the-process-boundary.md` still lists
+  ddos-flowspec as a `ConfigureEventBus` consumer.
+
 ## Approvals for the commit
 
 Weakening approvals are in `tmp/commit-weakening-approved-da28bea1.md`.
