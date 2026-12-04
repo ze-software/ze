@@ -298,7 +298,7 @@ under that decision.
 Written on 2026-12-04 from `./le spec design documents`, after C-1 and C-2
 were answered, and revised the same day when Thomas moved the switch to the
 bus, and again after each refusal by a design judge. Every decision row of a
-derived page has a verdict. Nineteen rows are `departs`, on eight pages, and
+derived page has a verdict. Twenty rows are `departs`, on eight pages, and
 each needs Thomas's approval:
 
 - `api/architecture.md`, two rows: the grant of a created peer beside a
@@ -315,9 +315,11 @@ each needs Thomas's approval:
   path that keep their existing behavior (C-12); the SENT replay that keeps
   its existing path (C-11, C-14); the wrapper that decides nothing at exit
   (AC-3).
-- `update-building.md`, two rows: a peer-up replay that takes a populated
+- `update-building.md`, three rows: a peer-up replay that takes a populated
   slot, and a direct withdrawal that no longer has its ordinary meaning on a
-  peer the RIB feeds (C-12).
+  peer the RIB feeds (C-12); and the refresh of a route-server client with
+  `rib from disable`, which does not re-advertise the routes its owner
+  forwarded (C-14, Thomas's ruling).
 - `rib-storage-design.md`, one row: a recipient outside the selection that
   keeps the RIB's sent-history refresh (C-14).
 - `bgp/replay-cursor.md`, one row: the peer-up replay authority, which the
@@ -382,8 +384,9 @@ longer departs.
 | `docs/architecture/update-building.md` | Facts | same page; row added by this spec on 2026-12-04 | "This row covers three of the announcements `adjOutWrite.allow` admits, a selecting process's, a direct one and a plugin's peer-up replay, and of the three only the last is refused a populated slot; the forwarded, expected and recovery branches are outside it. A selecting process's announcement (`adjOutSelected`) is checked for its selection and, for a local route, for its issued origin record, and by no test of who holds the slot. A direct announcement is an originated write with no authority, so `sourceBound` is false and no authority branch runs for it. Both then reach the end of the function, which reads the slot only when its bytes equal the write's, to withhold the repeat, and otherwise records the write's owner on the slot. A peer-up replay (`adjOutInitial`) is not written when the slot holds a route." | agrees | K-4, A-8 and C-12 rest on it: today nothing keeps the RIB's selected announce off a slot a direct route holds, so the hold-back is new work, and a direct announce and the session-up replay take a populated slot under the authority they already carry. |
 | `docs/architecture/update-building.md` | Facts | same page; row added by this spec on 2026-12-04 | "The reactor answers no ROUTE-REFRESH by itself, and it writes a BoRR or an EoRR only when a process asks for one. `Session.handleRouteRefresh` screens and counts a received ROUTE-REFRESH and returns. `bgp-rib` answers a normal request from the refresh event: for an ordinary destination it asks its selection worker for a refresh, whose Configured phase re-sends the config-static and direct local rows of the session, and for any other peer it replays its sent history between a BoRR and an EoRR. `clear bgp rib out` is a command of `bgp-rib` that resends in the same two ways. The markers are written by `SelectRefresh` for the selecting process, by `SendBoundRefresh` for a replay bound to a session, and by `sendRouteRefresh` for the sender that asked." | agrees | C-14 rests on it: no part of the engine answers a refresh for a peer `bgp-rib` does not send to, so the reactor's answer is new work, and on a peer the RIB feeds the existing answer already re-sends the direct rows. |
 | `docs/architecture/update-building.md` | Facts | same page | "On an established IPv4 unicast neighbor with inbound soft reconfiguration disabled, FRR 10.7.1 sends a normal ROUTE-REFRESH for that family on an inbound soft clear if the neighbor advertised route refresh capability." | agrees | The interop scenario of C-14 rests on it: an inbound soft clear on FRR is what sends Ze the ROUTE-REFRESH the scenario needs. |
-| `docs/architecture/update-building.md` | Local Duplicate Evidence in the Shared Adj-RIB-Out | same page | "the refresh withdrew the family instead of restoring it." | agrees | The paragraph quotes RFC 2918 Section 4 and records what a bracket with no route between its markers does to the peer. The reactor's answer (C-14) writes each route as a replay, so the duplicate check does not withhold it. On a peer with no explicit owner its two sets are the peer's whole table for the family, so no route the peer holds is left out of the bracket (A-9). On a peer that also has an explicit owner, a route-server client, the routes the owner forwarded are not among them and the peer may purge them at the EoRR: Thomas ruled that such a peer gets ExaBGP's answer with no rule of its own (C-14, R-6). |
+| `docs/architecture/update-building.md` | Local Duplicate Evidence in the Shared Adj-RIB-Out | same page | "the refresh withdrew the family instead of restoring it." | departs | The paragraph binds the refresh rail to RFC 2918 Section 4, "shall re-advertise to that peer the Adj-RIB-Out of the <AFI, SAFI>", and records that a bracket missing the routes makes the peer purge them at the EoRR (RFC 7313 Section 4). The reactor's answer (C-14) writes each route as a replay, so the duplicate check does not withhold it, and on a peer with no explicit owner its two sets are the peer's whole Adj-RIB-Out for the family (A-9): there it agrees. On a peer with `rib from disable` that also has an explicit owner, a route-server client, the routes the owner forwarded are in that Adj-RIB-Out and are not re-advertised by the reactor, so with Enhanced Route Refresh the peer may purge them at the EoRR. That is left out by Thomas's ruling, not by the duplicate check: such a peer gets ExaBGP's answer with no rule of its own (C-14, R-6). The default configuration path, where no peer carries `rib from disable`, is unchanged. It is recorded as a departure for that configuration (item 13 of "Documents departed from"); the paragraph gains a sentence in phase 2 naming it. |
 | `docs/architecture/bgp/replay-cursor.md` | What it buys | in Required Reading; the design departs from it | "Peer-up replay is a different authority, not an absent-owner exception to that" | departs | The paragraph says a peer-up replay carries the new session's `initial-replay` token, that the writer requires that token while the initial End-of-RIB is owed, and that a stored local path "can populate an empty slot but cannot displace an advertisement already accepted on that session". The reactor's replay of its direct record is written in that window, in the session's initial routing update, without the token, and takes a slot the peer's configured route or the RIB's selection already filled: it carries the authority its first announce carried, a direct write (design item 4, C-12). Every plugin's peer-up replay keeps the paragraph as written. It is the departure of the parallel sentence of `update-building.md`, "Local Duplicate Evidence in the Shared Adj-RIB-Out", and needs Thomas's approval with C-12; the paragraph is rewritten in phase 2 to say which replays it binds. The paragraph before it, "A ROUTE-REFRESH includes them, subject to the current outbound policy", stands: the reactor's answer for a peer with `rib from disable` includes the peer's configured routes under its current export policy, and phase 2 adds a sentence naming the reactor as the answerer for such a peer (C-14). |
+| `docs/architecture/bgp/replay-cursor.md` | What it buys | same page | "carries the stored sent receipt and no replay marker. The final writer still" | agrees | The paragraph gives the condition-flip rebuild of a direct row, `request bgp rib refeed-local`, its rule: a same-session write that carries the stored sent receipt and no replay marker, admitted only while the path record holds that receipt, the owner kept and the revision set to the rebuild's own receipt. For a peer with `rib from disable` the reactor's re-advertisement pass rebuilds the direct rows itself (the Existing Mechanisms row on the pass), under the same rule. The direct record keeps no sent receipt (Facts row of `process-protocol.md`), so the rebuild carries the receipt the slot's path record holds for the direct route; where the reactor reads that receipt is not designed past this row. The RIB's half of the paragraph, applying the rebuild's sent feedback to its row, has no row to apply for such a peer, which `bgp-rib` sends nothing. Phase 2 adds a sentence naming the reactor's rebuild beside `refeed-local`. |
 | `docs/architecture/plugin/rib-storage-design.md` | Bounded selected output | same page as its Design decisions row below | "Non-selected recipients retain their legacy SENT replay and marker order under" | departs | The page says a recipient outside the selection keeps `bgp-rib`'s sent-history refresh and its markers. A peer with `rib from disable` is such a recipient and is sent nothing by the RIB, so it loses that replay, and the reactor answers its refresh and writes its markers (C-14). A recipient outside the selection that keeps `rib from enable` keeps the replay as the page states it. It needs Thomas's approval with C-14; the sentence is rewritten in phase 2. |
 | `docs/architecture/api/architecture.md` | Design decisions | the `// Design:` page of `internal/component/plugin/server/dissemination.go` | "A `send > to` list written on a participant replaces the destinations its messages have by registration; it never adds to them. Present and empty means nobody" | departs | C-8 option (a) with C-4 option (b): the grant puts a created peer among the send targets of the participant that created it, and of each endpoint the creation named, beside a written list. The row forbids an add or remove form and merging a member's list into its group's, and the grant is neither: no config line adds a destination, and an endpoint is granted only by being named when the peer is created, by the participant creating it. Thomas may therefore read the row as untouched. It is recorded as a departure so that the grant waits for his word. Under C-8 option (b) nothing departs. |
 | `docs/architecture/api/architecture.md` | Design decisions | same page | "Everything on the bus is a participant named by its configuration path." | agrees | The creator of a peer is recorded as the bus participant whose command created it, and a process states its exit disposition for itself alone. |
@@ -658,12 +661,15 @@ did not contradict, is the one this section states: the reactor re-sends
 the scripts' routes and the configured routes, and nothing else. The
 explicit owner keeps its role and its forwards. What it does with the
 refresh event is its own: `bgp-rs` asks each other client that supports the
-family to refresh it (`handleRefresh`, `runCapturedRefresh`) and writes
-nothing to the client that asked, so the routes those clients send again
-reach it as ordinary forwards, outside the reactor's bracket. A route the
-owner forwarded before the refresh and that is not forwarded again before
-the reactor's EoRR may be purged by the peer then (RFC 7313 Section 4).
-That is the consequence the ruling accepts (R-6).
+family to refresh it (`handleRefresh`, `runCapturedRefresh`, which sends
+each one `request peer <address> refresh <family>` through
+`peerDestinationAction`) and writes nothing to the client that asked. That
+the routes those clients send again then reach the client that asked as
+ordinary forwards, outside the reactor's bracket, is inferred: the forward
+path of `bgp-rs` was not read for it. A route the owner forwarded before
+the refresh and that is not forwarded again before the reactor's EoRR may
+be purged by the peer then (RFC 7313 Section 4). That is the consequence
+the ruling accepts (R-6, item 13 of "Documents departed from").
 
 This departs from `process-protocol.md`, "Mutating local-origin intake", and
 from `rib-storage-design.md`, "Bounded selected output" (AC-20).
@@ -1095,12 +1101,14 @@ owner keeps direct origination. The other departures (items 5 and 7, and
 the second statement of item 8) need a producer with `rib to disable`
 toward a peer the RIB feeds, which only a hand-written config has.
 
-The table of `## Design documents` carries nineteen `departs` rows, on
-eight pages: `api/architecture.md` (items 1 and 9), `exabgp-differences.md`
-(item 4, two rows, and item 10, one row), `exabgp-bridge.md` and
-`exabgp-migration.md` (item 10, one row each), `process-protocol.md` (the
-three rows of item 5, item 6, the three rows of item 7 and one row of
-item 11), `update-building.md` (the two rows of item 8),
+A migrated config also meets item 13 only on a route-server client, which
+ExaBGP's migration never writes. The table of `## Design documents` carries
+twenty `departs` rows, on eight pages: `api/architecture.md` (items 1 and
+9), `exabgp-differences.md` (item 4, two rows, and item 10, one row),
+`exabgp-bridge.md` and `exabgp-migration.md` (item 10, one row each),
+`process-protocol.md` (the three rows of item 5, item 6, the three rows of
+item 7 and one row of item 11), `update-building.md` (the two rows of
+item 8 and item 13),
 `rib-storage-design.md` (one row of item 11) and `bgp/replay-cursor.md`
 (item 12). Each needs Thomas's approval.
 Items 2 and 3 agree, and are listed because they bear on a choice.
@@ -1232,6 +1240,22 @@ Items 2 and 3 agree, and are listed because they bear on a choice.
     item 4, C-12). A plugin's peer-up replay keeps the paragraph. It is the
     same departure as the first statement of item 8, and the paragraph is
     rewritten in phase 2 with that sentence, to say which replays it binds.
+13. `docs/architecture/update-building.md`, "Local Duplicate Evidence in the
+    Shared Adj-RIB-Out", the paragraph that quotes RFC 2918 Section 4: a
+    refresh "shall re-advertise to that peer the Adj-RIB-Out", and a bracket
+    missing the routes made the peer purge them, so "the refresh withdrew
+    the family instead of restoring it". Before: every refresh answer
+    re-sends the peer's whole table for the family. After: a route-server
+    client with `rib from disable` is answered by the reactor with its
+    configured routes and the scripts' routes alone, so the routes its
+    route server forwarded are not re-sent, and with Enhanced Route Refresh
+    the client may purge them at the EoRR until they are forwarded again.
+    Thomas ruled that such a peer gets ExaBGP's answer with no rule of its
+    own: "ExaBGP cannot be a valid route server. So, don't worry about
+    trying to make it work with Ze because it doesn't work with EXABGP"
+    (voice-transcribed, C-14). Every peer without `rib from disable`, the
+    default, keeps the paragraph as written. The paragraph gains a sentence
+    in phase 2 naming the exception.
 
 `docs/architecture/update-building.md`, "What a Withdrawal Carries", no
 longer departs: it was rewritten on 2026-12-04 to the C-3 answer.
@@ -1309,12 +1333,16 @@ validator checks a path's syntax alone and is unchanged.
    process, the sentence on a manual withdrawal and the sentence on the
    restoration path), and the sentence of "Mutating local-origin intake" on
    SENT replay; `update-building.md`, "Local Duplicate Evidence in the Shared
-   Adj-RIB-Out" and "Selected-route transactions"; `api/architecture.md`,
+   Adj-RIB-Out" (the peer-up replay sentence, and the RFC 2918 paragraph for
+   a route-server client with `rib from disable`, item 13) and
+   "Selected-route transactions"; `api/architecture.md`,
    "Feature Requirements"; `rib-storage-design.md`, "Bounded selected
    output", and `bgp/replay-cursor.md`, "What it buys", for the refresh of a
-   peer the RIB does not feed (C-14), which this phase also builds, and for
-   the paragraph on peer-up replay, which is rewritten with the peer-up
-   replay sentence of `update-building.md` (item 12)
+   peer the RIB does not feed (C-14), which this phase also builds, for the
+   paragraph on peer-up replay, which is rewritten with the peer-up replay
+   sentence of `update-building.md` (item 12), and for the paragraph on the
+   condition-flip rebuild, which gains the reactor's rebuild for a peer with
+   `rib from disable`
    - Also built here: the condition-flip pass rebuilds the direct rows of a peer with `rib from disable` from the direct record (C-14)
    - Tests: `TestReactorAnswersRefreshForPeerRIBDoesNotFeed`, `TestSelectedWriteHeldBackOnDirectHeldSlot`, `TestFlowSpecRequirementSkipsRIBToDisabledPeer`, `TestRIBBlockCompilesIntoParticipantFilter`, `TestOwnerResolutionAnswersNoneForRIBFromDisabledPeer`, `TestOfferOriginBatchKeepsRIBToDisabledSenderDirect`, `TestDirectRecordReplayedAtSessionUpAndRefresh`, `TestDirectWithdrawalHandsPrefixBackToRIB`, `TestMigrateWritesRIBLinesAndOnExitAsWritten`, `TestReloadRIBLineChange`, `TestReadvertisePassRebuildsDirectRowsForRIBFromDisabledPeer`, `TestSentHistoryReplayLeavesDirectRowsToReactor`
    - Verify: clusters 1, 2, 4 and api-on-exit-configured turn green; `api-teardown` stays green; AC-16 to AC-19
@@ -1354,7 +1382,7 @@ validator checks a path's syntax alone and is unchanged.
    it. The second question of C-14 was answered by his ruling the same day,
    recorded as a decision row of `exabgp-bridge.md`. His word on the
    proposed answers to C-4, C-6 to C-13 and the first question of C-14 is
-   still owed, and so is his approval of the nineteen `departs` rows on
+   still owed, and so is his approval of the twenty `departs` rows on
    eight pages that "Documents departed from" lists. C-4 option (b) and the
    first question of C-14 are the main session's positions, written through
    the design and still his to answer. C-13 is the main session's reading
@@ -1384,8 +1412,9 @@ validator checks a path's syntax alone and is unchanged.
    direct entry and a selecting process, and for the `on-exit` paragraph
    that says the wrapper decides nothing at exit),
    `update-building.md` ("Local Duplicate Evidence in the Shared
-   Adj-RIB-Out", the peer-up replay sentence and the slot rule;
-   "Selected-route transactions", the meaning of a direct withdrawal),
+   Adj-RIB-Out", the peer-up replay sentence, the slot rule and the
+   exception to the RFC 2918 paragraph, item 13; "Selected-route
+   transactions", the meaning of a direct withdrawal),
    `exabgp-differences.md` (K-7, and the `on-exit` bullet),
    `api/architecture.md` (the bus syntax, and the FlowSpec row of "Feature
    Requirements"), `config/syntax.md` (the `rib` block),
@@ -1393,7 +1422,8 @@ validator checks a path's syntax alone and is unchanged.
    and the name map of the run line), `api/commands.md` (the endpoints
    `create bgp peer` grants), `rib-storage-design.md` and
    `bgp/replay-cursor.md` (who answers the refresh of a peer the RIB does
-   not feed; for the second, also the paragraph on peer-up replay, item 12), `process-protocol.md` again (the sentence on SENT replay, the
+   not feed; for the second, also the paragraph on peer-up replay, item 12,
+   and the paragraph on the condition-flip rebuild), `process-protocol.md` again (the sentence on SENT replay, the
    sentence on a manual withdrawal and the sentence on the restoration
    path) and the configuration guide. "What a Withdrawal Carries" of `update-building.md` (C-3) was
    rewritten on 2026-12-04.
