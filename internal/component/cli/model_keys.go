@@ -668,8 +668,7 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 		if m.hasEditor() {
 			m.showConfigContent()
 		} else {
-			m.viewportContent = ""
-			m.viewport.SetContent("")
+			m.setViewportContent("")
 			m.viewport.GotoTop()
 		}
 		m.statusMessage = ""

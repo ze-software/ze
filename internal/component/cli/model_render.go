@@ -13,6 +13,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	xansi "github.com/charmbracelet/x/ansi"
 	"github.com/muesli/reflow/ansi"
 
 	"github.com/ze-software/ze/internal/component/config"
@@ -176,9 +177,8 @@ func (m *Model) setViewportData(data viewportData) {
 	if changesEnabled && data.hasOriginal {
 		highlighted += secretChangeLines(data.secretChanges)
 	}
-	m.viewportContent = highlighted
 	m.viewportRecoverable = data.recoverable
-	m.viewport.SetContent(highlighted)
+	m.setViewportContent(highlighted)
 	m.viewport.GotoTop()
 	m.showViewport = true
 	m.showingConfig = true
@@ -230,7 +230,9 @@ func (m *Model) recoverableForView(masked string) (*config.Tree, error) {
 	}
 	if m.configAuthorizer != nil {
 		if m.authorizeConfigVerb(cmdCommit) != nil {
-			return nil, nil
+			// A caller without edit permission keeps the masked view: the denial
+			// selects that view and is not a failure to report.
+			return nil, nil //nolint:nilerr // the denial is the answer
 		}
 	} else if m.filesystemAuthority != FilesystemAuthorityOperatorLocal {
 		return nil, nil
@@ -295,14 +297,36 @@ func (m *Model) validationLineMapping(content string, path []string) map[int]int
 	return positions
 }
 
+// setViewportContent is the one place content reaches the viewport. It keeps
+// the text as given in viewportContent and hands the viewport that text
+// wrapped at the viewport's width, so a line wider than the terminal (a
+// `| raw` answer is one line of JSON) is shown whole instead of clipped at the
+// edge. A resize wraps viewportContent again (rewrapViewport).
+//
+// The wrap is done here, once per content or width change, in one linear
+// pass. The viewport's own SoftWrap is not used: it rescans a long line from
+// its start for every screen row on every redraw, which takes seconds per
+// frame on an answer of a few hundred kilobytes.
+func (m *Model) setViewportContent(content string) {
+	m.viewportContent = content
+	m.viewport.SetContent(xansi.Hardwrap(content, m.viewport.Width(), true))
+}
+
+// rewrapViewport wraps the current content again after the viewport's width
+// changed, keeping the scroll position where the viewport can still reach it.
+func (m *Model) rewrapViewport() {
+	y := m.viewport.YOffset()
+	m.viewport.SetContent(xansi.Hardwrap(m.viewportContent, m.viewport.Width(), true))
+	m.viewport.SetYOffset(y)
+}
+
 // setViewportText sets simple text content without line mapping.
 // Use for non-config content like diffs, history, or messages.
 // Skips validation highlighting since this is not config content.
 func (m *Model) setViewportText(content string) {
 	m.viewportRecoverable = false
 	content = sanitizeForDisplay(content)
-	m.viewportContent = content
-	m.viewport.SetContent(content)
+	m.setViewportContent(content)
 	m.viewport.GotoTop()
 	m.showViewport = true
 	m.showingConfig = false
@@ -339,8 +363,7 @@ func (m *Model) setViewportTextBottom(content string) {
 		content = strings.Repeat("\n", pad) + content
 	}
 
-	m.viewportContent = content
-	m.viewport.SetContent(content)
+	m.setViewportContent(content)
 	m.viewport.GotoBottom()
 	m.showViewport = true
 	m.showingConfig = false
@@ -464,8 +487,8 @@ func (m Model) altContentWidth() int {
 }
 
 // paddedAltView creates an alt-screen view with 1 row top padding and a left
-// margin of altViewMarginColumns, so full-screen content aligns with the
-// viewport border position. The content MUST be sized with altContentWidth.
+// margin of altViewMarginColumns, so full-screen content stands off the
+// terminal edge. The content MUST be sized with altContentWidth.
 func paddedAltView(s string) tea.View {
 	lines := strings.Split(s, "\n")
 	var b textbuf.Buffer
@@ -545,9 +568,10 @@ func (m Model) View() tea.View {
 	// Use fixed height to prevent scrolling when dropdown appears
 	viewHeight := m.screenHeight()
 
-	// Layout: viewport at top (filling available space), message area + prompt at bottom.
-	// 3 = message area (2 lines) + prompt
-	const bottomRows = 3
+	// Layout: viewport at top (filling available space), then the mode rule,
+	// the message area and the prompt at the bottom.
+	// 4 = mode rule + message area (2 lines) + prompt
+	const bottomRows = 4
 	var lines []string
 
 	// Viewport for scrollable content — fills all space above the bottom rows
@@ -574,6 +598,9 @@ func (m Model) View() tea.View {
 	for len(lines) < viewHeight-bottomUsed {
 		lines = append(lines, "")
 	}
+
+	// The rule separating the content from the input area.
+	lines = append(lines, m.modeRule())
 
 	// Warning lines above message area
 	lines = append(lines, warningLines...)
@@ -629,6 +656,34 @@ func (m Model) View() tea.View {
 	}
 
 	return altView(baseView, cursor)
+}
+
+// modeRule draws the line between the scrolling content and the input area.
+// It wears the mode's prompt color and ends with the mode's name, so the
+// operator reads which mode the next line runs in. It is the only frame the
+// content has: a box with side walls put its glyphs into every selection
+// copied out of the terminal.
+//
+// It shows the mode, not the failure state: a failure turns the prompt
+// magenta (promptColor), and a magenta rule ending in a mode name would read
+// as a third mode.
+func (m Model) modeRule() string {
+	width := m.width
+	if width <= 0 {
+		width = terminalWidthFallback
+	}
+	style := promptConfigStyle
+	if m.mode == ModeOperational {
+		style = promptOperationalStyle
+	}
+	name := m.mode.String()
+	dashes := width - len(name) - 1
+	if dashes < 1 {
+		return style.Render(strings.Repeat("─", width))
+	}
+	var tb textbuf.Buffer
+	tb.Str(strings.Repeat("─", dashes)).Byte(' ').Str(name)
+	return style.Render(tb.String())
 }
 
 // messageLines returns the two lines for the message area above the prompt.

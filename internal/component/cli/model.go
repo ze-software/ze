@@ -437,10 +437,10 @@ func NewModel(ed *Editor, filesystemAuthority FilesystemAuthority) (Model, error
 	ti.ShowSuggestions = true
 	ti.SetVirtualCursor(false)
 
+	// The viewport carries no border: the mode rule below it (modeRule) is the
+	// only frame, so text selected in the terminal copies without box glyphs.
+	// Content reaches it already wrapped at its width (setViewportContent).
 	vp := viewport.New(viewport.WithWidth(120), viewport.WithHeight(20))
-	vp.Style = lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("62"))
 
 	comp, err := NewCompleter()
 	if err != nil {
@@ -507,10 +507,10 @@ func NewCommandModel(filesystemAuthority FilesystemAuthority) Model {
 	ti.ShowSuggestions = true
 	ti.SetVirtualCursor(false)
 
+	// The viewport carries no border: the mode rule below it (modeRule) is the
+	// only frame, so text selected in the terminal copies without box glyphs.
+	// Content reaches it already wrapped at its width (setViewportContent).
 	vp := viewport.New(viewport.WithWidth(120), viewport.WithHeight(20))
-	vp.Style = lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("62"))
 
 	history := NewHistory(nil, "")
 	history.mode = ModeOperational
@@ -593,9 +593,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		// PTY shutdown and early resize messages can report zero columns.
-		contentWidth := max(msg.Width-4, 1)
 		m.fitPromptInput()
-		m.viewport.SetWidth(contentWidth)
+		if width := max(msg.Width, 1); width != m.viewport.Width() {
+			m.viewport.SetWidth(width)
+			m.rewrapViewport()
+		}
 		m.viewport.SetHeight(max(msg.Height-10, 5))
 		// Show config on first size event (startup)
 		if !m.showViewport && m.viewportContent == "" {

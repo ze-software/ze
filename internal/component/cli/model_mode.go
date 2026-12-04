@@ -106,14 +106,13 @@ func (m *Model) SetMode(target EditorMode) {
 
 	// Restore target mode's state
 	saved := m.modeStates[target]
-	m.viewportContent = saved.viewportContent
 	m.viewportRecoverable = false
 	m.showViewport = saved.showViewport
 	m.statusMessage = saved.statusMessage
 	m.history.restore(saved.histSnap)
 	m.history.mode = target
 
-	m.viewport.SetContent(saved.viewportContent)
+	m.setViewportContent(saved.viewportContent)
 	if saved.refreshConfig {
 		m.showConfigContent()
 	}

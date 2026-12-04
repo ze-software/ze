@@ -110,11 +110,23 @@ the failure state reads `Model.err`. The breadcrumb keeps the context color in
 every state, because it says WHERE the operator is and a failure does not change
 that.
 
+The scrolling content carries no box. One full-width rule separates it from the
+message lines and the prompt, and it ends with the mode's name
+(`──────── config`, `──────── operational`). The rule wears the mode's prompt
+color, blue or green, and never the failure magenta: a magenta rule ending in a
+mode name would read as a third mode. Without side walls, text selected in the
+terminal copies out with no box glyphs, and a line wider than the terminal (a
+`| raw` answer is one line of JSON) wraps onto the next rows instead of being
+clipped at the edge. The producer is `modeRule`
+(`internal/component/cli/model_render.go`).
+
 | Element | Role | Example |
 |---------|------|---------|
 | Prompt, operational mode | context (33) | `ze> ` |
 | Prompt, configuration mode | value (82) | `ze# `, `ze[...]# ` |
 | Prompt, last command failed | structure (205) | `ze> `, `ze# ` |
+| Mode rule, operational mode | context (33) | `──────── operational` |
+| Mode rule, configuration mode | value (82) | `──────── config` |
 | Welcome/banner text | caution | `Welcome to ze` |
 | Context path (breadcrumb) | context | `[neighbor 192.168.1.1]` |
 | Success messages | value | `commit successful` |
