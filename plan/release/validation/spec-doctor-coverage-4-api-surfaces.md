@@ -58,7 +58,7 @@ when its configured TLS material cannot be read, is fixed by child 11 AC-7
 - [ ] `spec-doctor-coverage-1-audit-and-gate` - Data Flow 1b, 2a (amended), 2b, 4b
   → Decision: a `runtime` check receives `Platform` only; it reads its owner's live state, never `Tree` or `ConfigDir`
   → Decision: a transient code counts as covered only when the check of the code's owner declares it; `recent-events` then reports the bus event under that code
-- [ ] `plan/release/validation/spec-doctor-coverage-3-access-security.md` - AAA backend rows
+- [ ] `plan/post-release/features/spec-doctor-coverage-3-access-security.md` - AAA backend rows
   → Constraint: RADIUS, TACACS+ and authz failures are child 3's codes; a management login refused on any surface is this spec's `doctor-mgmt-auth-failed`, the one code for that class
 - [ ] `docs/architecture/doctor-and-health-checks.md` - phases, owners, the runtime phase
   → Constraint: a `runtime` check applies nothing and only reads

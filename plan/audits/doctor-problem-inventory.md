@@ -62,7 +62,7 @@ the producer; where a child refuted a claim, the row here says so and cites it.
 
 | n | Area | Spec | ACs |
 |--:|------|------|----:|
-| 3 | access-security | `plan/release/validation/spec-doctor-coverage-3-access-security.md` | 104 |
+| 3 | access-security | `plan/post-release/features/spec-doctor-coverage-3-access-security.md` | 104 |
 | 4 | api-surfaces | `plan/release/validation/spec-doctor-coverage-4-api-surfaces.md` | 32 |
 | 5 | appliance | `plan/release/validation/spec-doctor-coverage-5-appliance.md` | 25 |
 | 6 | bgp-engine | `spec-doctor-coverage-6-bgp-engine` | 61 |

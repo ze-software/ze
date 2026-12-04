@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | ready |
 | Scope | plugin |
-| Priority | P2 |
+| Priority | P3 |
 | Subsystem | daemon |
-| Release reason | `ai/META-DECISIONS.md` (Goal and scope): `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it; O-3 of the parent makes every area child release work |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, the `Fix` field, the recent-events check and the gate, landed in commits ce58dddf53 and fc96556110; 149497ce12 routes a plugin's `runtime` check through its `sdk.Registration` and `OnDoctorCheck` only); `plan/post-release/features/spec-doctor-coverage-2-home-cpe-batch.md` for the rows it owns (Existing Mechanisms) and the L2TP per-peer record it adds; `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a for `doctor-plugin-stopped`, `doctor-plugin-crashed`, `doctor-plugin-external-unsupported` and `doctor-internal-defect` (and the transient-code registration), and its AC-35 (phase P6) for `doctor-env-invalid-value` (AC-54); `plan/release/validation/spec-doctor-coverage-5-appliance.md` for `doctor-dns-source-host-only-dropped` |
 | Phase | - |
@@ -469,7 +469,7 @@ owner's runtime check declares the code.
 | 13 | Route metadata keys added/changed? | No | none |
 | 14 | Prometheus counters added/changed? | Yes | `docs/architecture/l2tp/l2tp-10-metrics.md` and the IKE and RADIUS metrics pages |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | none |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | derived per phase with `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-3-access-security.md`. Declared by the changed files' `// Design:` headers: `docs/architecture/ike/ipsec-7-ikev2-engine.md` and `docs/architecture/ike/ipsec-9-ikev2-eap-nat.md` (the failure record and the EAP and NAT failure paths: updated), `docs/architecture/l2tp/subscriber-session-model.md` (handler names: updated), `docs/architecture/core-design.md` (the `l2tp` and `pki` health rows: updated), `docs/architecture/l2tp/cpe-1-pppoe-client.md` (only the log key rename: updated where it names the key), `ai/patterns/registration.md` (the AAA registry shape: unaffected, no registry changes shape), `docs/features/ai-first.md` (unaffected: no claim about doctor coverage changes), `plan/post-release/features/spec-ipsec-esp-dual-form-receive.md` (the ESP-form receiver's design spec: unaffected, the receiver keeps its behavior and gains a run state only) |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | derived per phase with `./le spec citation anchors spec plan/post-release/features/spec-doctor-coverage-3-access-security.md`. Declared by the changed files' `// Design:` headers: `docs/architecture/ike/ipsec-7-ikev2-engine.md` and `docs/architecture/ike/ipsec-9-ikev2-eap-nat.md` (the failure record and the EAP and NAT failure paths: updated), `docs/architecture/l2tp/subscriber-session-model.md` (handler names: updated), `docs/architecture/core-design.md` (the `l2tp` and `pki` health rows: updated), `docs/architecture/l2tp/cpe-1-pppoe-client.md` (only the log key rename: updated where it names the key), `ai/patterns/registration.md` (the AAA registry shape: unaffected, no registry changes shape), `docs/features/ai-first.md` (unaffected: no claim about doctor coverage changes), `plan/post-release/features/spec-ipsec-esp-dual-form-receive.md` (the ESP-form receiver's design spec: unaffected, the receiver keeps its behavior and gains a run state only) |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | sample `show doctor` output in the guide pages is refreshed where a row changes |
 
 ## Implementation Steps
@@ -594,4 +594,4 @@ One agent per package, about 60 tool calls each. Agents edit only; the main thre
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/release/validation/spec-doctor-coverage-3-access-security.md` only, in the same `./le commit create` script
+- [ ] **Commit B:** `remove plan/post-release/features/spec-doctor-coverage-3-access-security.md` only, in the same `./le commit create` script
