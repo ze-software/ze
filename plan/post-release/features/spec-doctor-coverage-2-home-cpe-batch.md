@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | design |
 | Scope | plugin |
-| Priority | P2 |
+| Priority | P3 |
 | Subsystem | daemon |
-| Release reason | the eight problem classes the home-CPE lab met on 2026-11-07, each visible today only in a log line or by reading kernel state by hand; `ai/META-DECISIONS.md` makes each a gap owed a doctor check |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | `spec-doctor-coverage-1-audit-and-gate` (closed: the `runtime` phase and the `fix` field landed in commits ce58dddf53 and fc96556110; 149497ce12 then made a plugin's `runtime` check an `sdk.Registration` declaration answered by `OnDoctorCheck`, and refuses a `runtime` `registry.DoctorCheckDef`); class 3 also `spec-home-cpe-23b-dns-source-consumers` and `spec-home-cpe-23-dns-source-fall-through` (both closed: the router's selection over every source, 25a0665638, and the `dns-source-selection` runtime check with `doctor-dns-source-empty`, `-interface-silent`, `-self-unserved`, 311177442c, design in `docs/features/dns-resolver.md`); class 8's last-failure text (A-3) also `plan/release/validation/spec-doctor-coverage-3-access-security.md` phase P1, which builds the IKE per-peer last failure record this spec reads. Sibling children that build on this spec, not the reverse: `plan/release/validation/spec-doctor-coverage-3-access-security.md` (extends the L2TP per-peer record, phase 3), `plan/release/validation/spec-doctor-coverage-10-forwarding.md` AC-7 (extends the name-resolver check, phase 4), and `plan/release/validation/spec-doctor-coverage-5-appliance.md` (leaves the resolver selection states, class 3, here) |
 | Phase | design |
@@ -313,7 +313,7 @@ condition is not reported.
 | 13 | Route metadata keys added/changed? | No | none |
 | 14 | Prometheus counters added/changed? | No | none |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | none |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | declared by the files this spec changes, each judged: `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` updated (the exemption check reads the SPD dispositions it describes); `docs/architecture/ike/ipsec-7-ikev2-engine.md` updated (two doctor checks move to `runtime`); `docs/architecture/l2tp/cpe-1-pppoe-client.md` updated (the status gains NCP and IPv6 facts); `docs/features/interfaces.md` updated (the bridge STP read and the doctor rows); `ai/rules/repo-maintenance.md` unaffected (the doctor ownership rule it states is followed, not changed); `docs/architecture/hub-architecture.md` unaffected (the resolver construction keeps its place in startup); `docs/research/l2tpv2-ze-integration.md` and `docs/research/vpp-deployment-reference.md` unaffected (research records, no behavior claim changes); the rest derived by `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-2-home-cpe-batch.md` at implementation |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | declared by the files this spec changes, each judged: `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` updated (the exemption check reads the SPD dispositions it describes); `docs/architecture/ike/ipsec-7-ikev2-engine.md` updated (two doctor checks move to `runtime`); `docs/architecture/l2tp/cpe-1-pppoe-client.md` updated (the status gains NCP and IPv6 facts); `docs/features/interfaces.md` updated (the bridge STP read and the doctor rows); `ai/rules/repo-maintenance.md` unaffected (the doctor ownership rule it states is followed, not changed); `docs/architecture/hub-architecture.md` unaffected (the resolver construction keeps its place in startup); `docs/research/l2tpv2-ze-integration.md` and `docs/research/vpp-deployment-reference.md` unaffected (research records, no behavior claim changes); the rest derived by `./le spec citation anchors spec plan/post-release/features/spec-doctor-coverage-2-home-cpe-batch.md` at implementation |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/guide/ipsec.md` discard examples |
 
 ## Implementation Steps
@@ -409,4 +409,4 @@ condition is not reported.
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] **Commit A:** code + tests + docs + edited spec + the journal row
-- [ ] **Commit B:** `remove plan/release/validation/spec-doctor-coverage-2-home-cpe-batch.md` only
+- [ ] **Commit B:** `remove plan/post-release/features/spec-doctor-coverage-2-home-cpe-batch.md` only

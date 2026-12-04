@@ -33,7 +33,7 @@ a work item too large for one spec:
 | Child | Spec | Work it owns | Status |
 |-------|------|--------------|--------|
 | 1 | `spec-doctor-coverage-1-audit-and-gate` | The audit of the whole tree, the inventory file, the `runtime` check phase, the fix field, the local route asking the daemon, and the gate that refuses a new problem class with no doctor check | design |
-| 2 | `plan/release/validation/spec-doctor-coverage-2-home-cpe-batch.md` | The eight classes the home-CPE lab found, one registered check each | design |
+| 2 | `plan/post-release/features/spec-doctor-coverage-2-home-cpe-batch.md` | The eight classes the home-CPE lab found, one registered check each | design |
 | 3..N | `plan/release/validation/spec-doctor-coverage-<n>-<area>.md`, one per door area (`ai/doors/README.md`) holding inventory gaps | The remaining gaps of that area, each a registered check | created by child 1 at the end of its audit (child 1 AC-6) |
 
 The area children cannot be written before the audit: their content is the
@@ -193,7 +193,7 @@ audit's output. Child 1 owes their creation, so the work stays visible as specs
 
 ## Files to Create
 - `spec-doctor-coverage-1-audit-and-gate`
-- `plan/release/validation/spec-doctor-coverage-2-home-cpe-batch.md`
+- `plan/post-release/features/spec-doctor-coverage-2-home-cpe-batch.md`
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |

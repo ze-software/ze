@@ -8,7 +8,7 @@
 | Subsystem | daemon |
 | Release reason | `ai/META-DECISIONS.md` (Goal and scope): `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it; O-3 of the parent makes every area child release work |
 | RFC gaps | - |
-| Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, the `Fix` field, the recent-events check and the gate, landed in commits ce58dddf53 and fc96556110; 149497ce12 routes a plugin's `runtime` check through its `sdk.Registration` and `OnDoctorCheck` only); `plan/release/validation/spec-doctor-coverage-2-home-cpe-batch.md` for the rows it owns (Existing Mechanisms) and the L2TP per-peer record it adds; `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a for `doctor-plugin-stopped`, `doctor-plugin-crashed`, `doctor-plugin-external-unsupported` and `doctor-internal-defect` (and the transient-code registration), and its AC-35 (phase P6) for `doctor-env-invalid-value` (AC-54); `plan/release/validation/spec-doctor-coverage-5-appliance.md` for `doctor-dns-source-host-only-dropped` |
+| Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, the `Fix` field, the recent-events check and the gate, landed in commits ce58dddf53 and fc96556110; 149497ce12 routes a plugin's `runtime` check through its `sdk.Registration` and `OnDoctorCheck` only); `plan/post-release/features/spec-doctor-coverage-2-home-cpe-batch.md` for the rows it owns (Existing Mechanisms) and the L2TP per-peer record it adds; `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a for `doctor-plugin-stopped`, `doctor-plugin-crashed`, `doctor-plugin-external-unsupported` and `doctor-internal-defect` (and the transient-code registration), and its AC-35 (phase P6) for `doctor-env-invalid-value` (AC-54); `plan/release/validation/spec-doctor-coverage-5-appliance.md` for `doctor-dns-source-host-only-dropped` |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-11-11 |
@@ -51,7 +51,7 @@ Rows owned by child 2 stay there and are not respecified here.
   → Decision: a `runtime` check receives `Platform` only; it reads its owner's live state, never `Tree` or `ConfigDir`
   → Decision: a transient code counts as covered only when the check of the code's owner declares it; the `recent-events` check then reports the bus event under that code when its metadata is registered
   → Constraint: health rows take no code; each is mapped to a doctor check by hand
-- [ ] `plan/release/validation/spec-doctor-coverage-2-home-cpe-batch.md` - rows it owns
+- [ ] `plan/post-release/features/spec-doctor-coverage-2-home-cpe-batch.md` - rows it owns
   → Constraint: `ipsec-udp-encap` and `ipsec-virtual-ip-pool` move to `runtime` in child 2; the implicit discard, the XFRM exemptions, the VTI peer with no Child SA, the L2TP unresponsive peer and stuck tunnel and session, and the three PPPoE client rows are child 2's
   → Decision: child 2's A-3 asks for an IKE per-peer last failure; this spec builds it (phase P1), and child 2 reads it
 - [ ] `docs/architecture/doctor-and-health-checks.md` - phases, owners, the runtime phase

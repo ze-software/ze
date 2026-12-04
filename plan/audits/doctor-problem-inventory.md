@@ -32,7 +32,7 @@ the input of the area children `spec-doctor-coverage-<n>-<area>.md`.
   the last section here. A gap row with no name gets its code from its area
   child.
 - Rows marked "owned: child 2" belong to
-  `plan/release/validation/spec-doctor-coverage-2-home-cpe-batch.md` and are not
+  `plan/post-release/features/spec-doctor-coverage-2-home-cpe-batch.md` and are not
   re-specified.
 
 ## Areas

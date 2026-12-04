@@ -64,7 +64,7 @@ side of a push is covered in the hub-engine child (pushed config, health revert)
   → Decision: `doctor-internal-defect` and the event-code registration are child 12's; this spec registers only appliance codes through them
 - [ ] `plan/release/validation/spec-doctor-coverage-14-system-plugins.md` AC-31, AC-32; `plan/release/validation/spec-doctor-coverage-10-forwarding.md` AC-25, AC-26
   → Decision: the dns-source check owned here declares `doctor-dns-source-host-only-dropped`, `doctor-dns-source-over-limit` and `doctor-dns-source-consumer-stale`, which the consumer and RA publisher lines of children 14 and 10 carry
-- [ ] `plan/release/validation/spec-doctor-coverage-2-home-cpe-batch.md` class 3
+- [ ] `plan/post-release/features/spec-doctor-coverage-2-home-cpe-batch.md` class 3
   → Constraint: resolver selection states (no usable server, one of several, learned not followed) are child 2's; this spec covers the file write and the registry's refusals, not the selection. Child 2's three `doctor-system-resolver-*` codes join the declaration of the same `dns-source-selection` check (child 2 AC-4), so AC-18 lists only this spec's codes and both specs edit one `Codes` list
 
 **Key insights:**

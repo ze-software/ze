@@ -62,7 +62,7 @@ corrected"). This spec closes every gap the area owns:
 - [ ] `spec-doctor-coverage-1-audit-and-gate` - Task, O-1 to O-3, AC-6, AC-9, Data Flow amendments
   → Decision: O-2, every Warn and Error line carries a doctor code, no transient marker; O-3, release work
   → Constraint: AC-9, a check that reads daemon state from a non-runtime phase moves to `runtime`; this area has none (`ssh-host-key` reads the config and the store)
-- [ ] `plan/release/validation/spec-doctor-coverage-2-home-cpe-batch.md` - sibling child
+- [ ] `plan/post-release/features/spec-doctor-coverage-2-home-cpe-batch.md` - sibling child
   → Constraint: it owns no commands-cli row; nothing here respecs it
 - [ ] `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` - phases P0a and P0b, AC-33
   → Constraint: the shared codes, the event-code registration, the raise route and its fix convention are built there once and cited here by phase name (`ai/rules/no-layering.md`)

@@ -59,7 +59,7 @@ No row of this area is owned by child 2 (`spec-doctor-coverage-2-home-cpe-batch.
   → Decision (O-1): the local route asks a reachable daemon; the daemon's answer then runs every phase in the daemon process
   → Decision (O-2): every Warn and Error line carries a doctor code; a transient class is a report-bus raise shown by `recent-events`
   → Constraint: a health row takes no code; the audit maps each row to a check by hand (Data Flow 4b)
-- [ ] `plan/release/validation/spec-doctor-coverage-2-home-cpe-batch.md` - the rows it owns
+- [ ] `plan/post-release/features/spec-doctor-coverage-2-home-cpe-batch.md` - the rows it owns
   → Constraint: none of this area's rows is child 2's; `doctor-static-route-skipped` stays this area's code
 - [ ] `ai/rules/user-facing-errors.md`
   → Constraint: problem, why, then the fixing command alone in the `fix` field
