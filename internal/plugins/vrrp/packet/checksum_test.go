@@ -95,3 +95,73 @@ func TestFillChecksumFamilies(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: VerifyAlternateChecksum detects IPv4 VRRPv3 advertisements signed
+// with the opposite checksum mode (RFC 9568 message-only vs RFC 5798
+// pseudo-header) in both directions, while rejecting corrupted checksums, v2
+// packets, and IPv6 packets.
+// PREVENTS: silent split-brain between RFC 9568 and RFC 5798 peers, or false
+// positives on unrelated checksum errors.
+func TestVerifyAlternateChecksum(t *testing.T) {
+	metaV4 := RxMeta{
+		TTL:    255,
+		Src:    addr(t, "192.0.2.251"),
+		Dst:    MulticastV4,
+		Family: V4,
+	}
+
+	rfc9568Bytes := mustHex(t, goldenV3v4Hex)
+	rfc5798Bytes := mustHex(t, goldenV3v4CompatHex)
+
+	if alt, ok := VerifyAlternateChecksum(rfc5798Bytes, metaV4, ChecksumRFC9568); !ok || alt != ChecksumRFC5798Compatible {
+		t.Fatalf("rfc9568 receiving rfc5798: got (%v, %v), want (%v, true)", alt, ok, ChecksumRFC5798Compatible)
+	}
+	if alt, ok := VerifyAlternateChecksum(rfc9568Bytes, metaV4, ChecksumRFC5798Compatible); !ok || alt != ChecksumRFC9568 {
+		t.Fatalf("rfc5798 receiving rfc9568: got (%v, %v), want (%v, true)", alt, ok, ChecksumRFC9568)
+	}
+
+	// Truly corrupted checksum verifies under neither mode.
+	corrupt := append([]byte(nil), rfc9568Bytes...)
+	corrupt[6] ^= 0x55
+	if alt, ok := VerifyAlternateChecksum(corrupt, metaV4, ChecksumRFC9568); ok {
+		t.Fatalf("corrupted packet falsely verified under %v", alt)
+	}
+	if alt, ok := VerifyAlternateChecksum(corrupt, metaV4, ChecksumRFC5798Compatible); ok {
+		t.Fatalf("corrupted packet falsely verified under %v", alt)
+	}
+
+	// Off-link packet (TTL != 255) must not trigger alternate-mode detection (GTSM).
+	offLink := metaV4
+	offLink.TTL = 254
+	if alt, ok := VerifyAlternateChecksum(rfc5798Bytes, offLink, ChecksumRFC9568); ok {
+		t.Fatalf("off-link TTL=254 packet falsely verified under %v", alt)
+	}
+
+	// Trailing garbage / count mismatch must not trigger alternate-mode detection.
+	padded := append(append([]byte(nil), rfc5798Bytes...), 0x00, 0x00)
+	FillChecksum(padded, 0, len(padded), metaV4.Src, metaV4.Dst, ChecksumRFC5798Compatible)
+	if alt, ok := VerifyAlternateChecksum(padded, metaV4, ChecksumRFC9568); ok {
+		t.Fatalf("length-mismatched packet falsely verified under %v", alt)
+	}
+
+	zeroCount := append([]byte(nil), rfc5798Bytes[:HeaderLen]...)
+	zeroCount[3] = 0
+	FillChecksum(zeroCount, 0, len(zeroCount), metaV4.Src, metaV4.Dst, ChecksumRFC5798Compatible)
+	if alt, ok := VerifyAlternateChecksum(zeroCount, metaV4, ChecksumRFC9568); ok {
+		t.Fatalf("count=0 packet falsely verified under %v", alt)
+	}
+
+	// VRRPv2 and IPv6 never trigger alternate-mode detection.
+	if _, ok := VerifyAlternateChecksum(mustHex(t, goldenV2Hex), metaV4, ChecksumRFC9568); ok {
+		t.Fatal("v2 packet must not match VerifyAlternateChecksum")
+	}
+	metaV6 := RxMeta{
+		TTL:    255,
+		Src:    addr(t, "fe80::c8"),
+		Dst:    MulticastV6,
+		Family: V6,
+	}
+	if _, ok := VerifyAlternateChecksum(mustHex(t, goldenV3v6Hex), metaV6, ChecksumRFC9568); ok {
+		t.Fatal("IPv6 packet must not match VerifyAlternateChecksum")
+	}
+}

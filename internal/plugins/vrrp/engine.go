@@ -502,6 +502,33 @@ func sortViews(views []instanceView) {
 	})
 }
 
+// checksumMismatches returns every running instance with an active IPv4 VRRPv3
+// checksum mismatch, sorted deterministically by interface, unit, family, vrid.
+func (e *engine) checksumMismatches() []checksumMismatchView {
+	e.mu.Lock()
+	instances := make([]*instance, 0, len(e.instances))
+	for _, in := range e.instances {
+		instances = append(instances, in)
+	}
+	e.mu.Unlock()
+
+	var out []checksumMismatchView
+	for _, in := range instances {
+		if view, ok := in.checksumMismatchSnapshot(); ok {
+			out = append(out, view)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return mismatchKey(out[i]) < mismatchKey(out[j])
+	})
+	return out
+}
+
+func mismatchKey(m checksumMismatchView) string {
+	var tb textbuf.Buffer
+	return tb.Str(m.Interface).Byte('/').Str(m.Unit).Byte('/').Str(m.Family).Byte('/').Uint8(m.VRID).String()
+}
+
 func viewKey(v instanceView) string {
 	var tb textbuf.Buffer
 	return tb.Str(v.Interface).Byte('/').Str(v.Unit).Byte('/').Str(v.Family).Byte('/').Uint8(v.VRID).String()

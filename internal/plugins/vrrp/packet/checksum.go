@@ -45,6 +45,64 @@ func (m ChecksumMode) String() string {
 	return "unknown"
 }
 
+// OppositeChecksumMode returns the other VRRPv3 IPv4 checksum mode, or false
+// when mode is not one of the two named wire forms.
+func OppositeChecksumMode(mode ChecksumMode) (ChecksumMode, bool) {
+	switch mode {
+	case ChecksumRFC9568:
+		return ChecksumRFC5798Compatible, true
+	case ChecksumRFC5798Compatible:
+		return ChecksumRFC9568, true
+	case ChecksumUnspecified:
+		return ChecksumUnspecified, false
+	}
+	return ChecksumUnspecified, false
+}
+
+// VerifyAlternateChecksum reports whether a discarded VRRPv3 IPv4 payload's
+// checksum verifies under the opposite checksum mode (RFC 9568 message-only vs
+// RFC 5798 pseudo-header). Used only for diagnostics after Decode rejects a
+// packet with ErrChecksum; it never admits a mismatched packet to the FSM.
+//
+// Enforces GTSM (TTL == 255), non-zero address count, and exact wire length
+// before verifying the alternate checksum so off-link or malformed datagrams
+// cannot spoof a checksum-mismatch doctor finding.
+func VerifyAlternateChecksum(payload []byte, meta RxMeta, configured ChecksumMode) (ChecksumMode, bool) {
+	if len(payload) < HeaderLen {
+		return ChecksumUnspecified, false
+	}
+	if meta.Family != V4 {
+		return ChecksumUnspecified, false
+	}
+	if meta.TTL != gtsmTTL {
+		return ChecksumUnspecified, false
+	}
+	if payload[0]>>4 != VersionV3 {
+		return ChecksumUnspecified, false
+	}
+	count := payload[3]
+	if count == 0 {
+		return ChecksumUnspecified, false
+	}
+	if len(payload) != HeaderLen+int(count)*4 {
+		return ChecksumUnspecified, false
+	}
+	if !meta.Src.Is4() {
+		return ChecksumUnspecified, false
+	}
+	if !meta.Dst.Is4() {
+		return ChecksumUnspecified, false
+	}
+	alt, ok := OppositeChecksumMode(configured)
+	if !ok {
+		return ChecksumUnspecified, false
+	}
+	if !verifyReceived(payload, VersionV3, V4, meta.Src, meta.Dst, alt) {
+		return ChecksumUnspecified, false
+	}
+	return alt, true
+}
+
 // onesComplementSum accumulates the 16-bit one's-complement sum of data into a
 // 32-bit accumulator seeded with initial (a pseudo-header partial sum, or 0).
 // RFC 1071.

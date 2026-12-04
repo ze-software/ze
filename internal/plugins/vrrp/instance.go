@@ -16,6 +16,7 @@
 package vrrp
 
 import (
+	"errors"
 	"net/netip"
 	"slices"
 	"sync"
@@ -92,6 +93,16 @@ type instance struct {
 
 	// ownerConflictLogNext is the earliest time noteOwnerConflict logs again.
 	ownerConflictLogNext time.Time
+
+	// checksumMismatch records IPv4 VRRPv3 packets discarded with ErrChecksum
+	// whose checksum verifies under the opposite mode (RFC 9568 message-only vs
+	// RFC 5798 pseudo-header). Surfaced by the vrrp-checksum-mismatch runtime
+	// doctor check and cleared when that peer sends a valid advertisement or
+	// the group's version/checksum mode changes.
+	checksumMismatchCount    uint64
+	checksumMismatchPeer     netip.Addr
+	checksumMismatchPeerMode packet.ChecksumMode
+	checksumMismatchLogNext  time.Time
 
 	// source is the address this router's advertisements leave from, as the
 	// transport last resolved it, and the FSM's tie-break operand. The zero
@@ -790,6 +801,9 @@ func (in *instance) syncSourceLocked() {
 func (in *instance) reconfigure(spec GroupSpec) {
 	in.mu.Lock()
 	before := watchDevices(in.spec)
+	if spec.Checksum != in.spec.Checksum || spec.Version != in.spec.Version {
+		in.clearChecksumMismatchLocked()
+	}
 	in.spec = spec
 	after := watchDevices(spec)
 	in.trackDown = in.trackedDownLocked()
@@ -821,7 +835,15 @@ func (in *instance) onPacket(item transport.RxItem) {
 	adv, err := packet.Decode(item.Payload, item.Meta, in.lookup)
 	if err != nil {
 		in.deps.recordRxError(in.key, packet.Reason(err))
+		if errors.Is(err, packet.ErrChecksum) && in.spec.Version == versionV3 && in.spec.Family == familyIPv4 {
+			if peerMode, ok := packet.VerifyAlternateChecksum(item.Payload, item.Meta, in.spec.Checksum); ok {
+				in.noteChecksumMismatchLocked(item.Meta.Src, peerMode)
+			}
+		}
 		return
+	}
+	if in.checksumMismatchCount > 0 && item.Meta.Src == in.checksumMismatchPeer {
+		in.clearChecksumMismatchLocked()
 	}
 	// RFC 3768 Section 7.1: "MUST verify that the VRID is configured on the
 	// receiving interface and the local router is not the IP Address owner
@@ -915,6 +937,61 @@ func (in *instance) noteOwnerConflict(source netip.Addr, priority uint8) {
 	logger().Warn("vrrp: advertisement received by the address owner, another router may claim the same addresses",
 		"interface", in.spec.Interface, "group", in.spec.Name, "vrid", in.spec.VRID,
 		"source", source, "priority", priority)
+}
+
+// checksumMismatchLogInterval bounds the checksum-mismatch warning to one line
+// per instance per minute while the peer keeps advertising under the opposite
+// checksum form.
+const checksumMismatchLogInterval = time.Minute
+
+// noteChecksumMismatchLocked records a discarded IPv4 VRRPv3 advertisement
+// whose checksum verified under peerMode rather than the configured mode.
+// Caller must hold in.mu.
+func (in *instance) noteChecksumMismatchLocked(source netip.Addr, peerMode packet.ChecksumMode) {
+	in.checksumMismatchCount++
+	in.checksumMismatchPeer = source
+	in.checksumMismatchPeerMode = peerMode
+
+	now := in.clk.Now()
+	if now.Before(in.checksumMismatchLogNext) {
+		return
+	}
+	in.checksumMismatchLogNext = now.Add(checksumMismatchLogInterval)
+	logger().Warn("vrrp: discarded IPv4 VRRPv3 advertisement verifies under the opposite checksum mode; align both routers to avoid split-brain",
+		"code", codeVRRPChecksumMismatch,
+		"interface", in.spec.Interface, "unit", in.spec.Unit, "group", in.spec.Name, "vrid", in.spec.VRID,
+		"peer", source, "configured-checksum", in.spec.Checksum.String(), "peer-checksum", peerMode.String())
+}
+
+// clearChecksumMismatchLocked resets recorded checksum-mismatch state. Caller
+// must hold in.mu.
+func (in *instance) clearChecksumMismatchLocked() {
+	in.checksumMismatchCount = 0
+	in.checksumMismatchPeer = netip.Addr{}
+	in.checksumMismatchPeerMode = packet.ChecksumUnspecified
+	in.checksumMismatchLogNext = time.Time{}
+}
+
+// checksumMismatchSnapshot returns the active mismatch diagnostic state for
+// this instance, or false when no checksum mismatch is currently active.
+func (in *instance) checksumMismatchSnapshot() (checksumMismatchView, bool) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.checksumMismatchCount == 0 {
+		return checksumMismatchView{}, false
+	}
+	return checksumMismatchView{
+		IfType:    in.spec.IfType,
+		Interface: in.spec.Interface,
+		Unit:      in.spec.Unit,
+		Family:    in.spec.Family,
+		Group:     in.spec.Name,
+		VRID:      in.spec.VRID,
+		Peer:      in.checksumMismatchPeer,
+		LocalMode: in.spec.Checksum,
+		PeerMode:  in.checksumMismatchPeerMode,
+		Count:     in.checksumMismatchCount,
+	}, true
 }
 
 // addressListMatches compares an advertisement's address list with the

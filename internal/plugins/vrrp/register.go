@@ -287,6 +287,13 @@ func runVRRPEngine(conn net.Conn) int {
 		return handleCommand(eng, command, args)
 	})
 
+	p.OnDoctorCheck(func(name string) ([]rpc.DoctorCheckDiagnostic, error) {
+		if name != checksumMismatchCheckName {
+			return nil, fmt.Errorf("unknown vrrp doctor check %s", name)
+		}
+		return eng.doctorChecksumMismatchFindings(), nil
+	})
+
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 
@@ -296,6 +303,7 @@ func runVRRPEngine(conn net.Conn) int {
 		ApplyBudget:  1,
 		Commands:     commandDecls(),
 		Sends:        vrrpSends(),
+		DoctorChecks: []rpc.DoctorCheckDecl{checksumMismatchCheckDecl()},
 	}); err != nil {
 		log.Error("vrrp: plugin failed", "error", err)
 		return 1
