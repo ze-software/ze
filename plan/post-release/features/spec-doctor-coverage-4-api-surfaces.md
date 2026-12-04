@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | ready |
 | Scope | component |
-| Priority | P2 |
+| Priority | P3 |
 | Subsystem | daemon |
-| Release reason | `ai/META-DECISIONS.md` (Goal and scope): `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it; O-3 of the parent makes every area child release work |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | `spec-doctor-coverage-1-audit-and-gate` (the `runtime` phase, `Diagnostic.Fix`, the recent-events check and the gate, landed in commits ce58dddf53 and fc96556110); `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a (the cross-cutting codes `doctor-internal-defect`, `doctor-plugin-*`, `doctor-audit-record-failed`, the event-code registration and the raise-carries-fix convention); its P0b (the report route for a forked plugin) is not needed here, because every surface in this spec runs in the daemon process and raises through `internal/core/report` directly, as `setNeighborAS` does today; `plan/release/validation/spec-doctor-coverage-11-hub-engine.md` (what `cmd/ze/hub` decides at boot when a listener fails to bind, the split of the doctor `listeners` bind probe, and AC-7, the gNMI TLS refusal landed in 537b3a87f9); `plan/release/validation/spec-doctor-coverage-9-config-yang.md` for `doctor-config-password-weak` (AC-5) and the store row's code; `plan/release/validation/spec-doctor-coverage-8-commands-cli.md` keeps the SSH editor-storage row |
 | Phase | - |
@@ -430,7 +430,7 @@ MCP, REST, gRPC, gNMI and the Prometheus exporter.
 | 13 | Route metadata keys added/changed? | No | none |
 | 14 | Prometheus counters added/changed? | No | none |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | none |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | derived per phase with `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-4-api-surfaces.md`. Declared by the changed files' `// Design:` headers: `docs/architecture/system-architecture.md` (the SSH key verifier and checks: updated where it describes public-key login), `docs/architecture/mcp/overview.md` (MCP serving state: updated), `docs/architecture/core-design.md` (the report bus and the exporter: updated for the LG code and the exporter state), `docs/features/ai-first.md` (the code registry: unaffected, no claim about doctor coverage changes), `ai/rules/plugins.md` (the gNMI compile-out seam: unaffected, the seam keeps its shape) |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | derived per phase with `./le spec citation anchors spec plan/post-release/features/spec-doctor-coverage-4-api-surfaces.md`. Declared by the changed files' `// Design:` headers: `docs/architecture/system-architecture.md` (the SSH key verifier and checks: updated where it describes public-key login), `docs/architecture/mcp/overview.md` (MCP serving state: updated), `docs/architecture/core-design.md` (the report bus and the exporter: updated for the LG code and the exporter state), `docs/features/ai-first.md` (the code registry: unaffected, no claim about doctor coverage changes), `ai/rules/plugins.md` (the gNMI compile-out seam: unaffected, the seam keeps its shape) |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | sample `show doctor` output in the guide pages is refreshed where a row changes |
 
 ## Implementation Steps
@@ -555,4 +555,4 @@ One agent per phase, about 60 tool calls each. Agents edit only; the main thread
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/release/validation/spec-doctor-coverage-4-api-surfaces.md` only, in the same `./le commit create` script
+- [ ] **Commit B:** `remove plan/post-release/features/spec-doctor-coverage-4-api-surfaces.md` only, in the same `./le commit create` script
