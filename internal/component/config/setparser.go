@@ -9,6 +9,7 @@
 package config
 
 import (
+	"net/netip"
 	"slices"
 	"strings"
 
@@ -315,7 +316,7 @@ func (p *SetParser) walkAndSet(tree *Tree, parent Node, tokens []string, lineNum
 		if err := ValidateLeafValue(leaf, p.lineAt(tokens), value); err != nil {
 			return p.valueLineRefusal(lineNum, name, tokens, err)
 		}
-		tree.Set(name, NormalizeLeafValue(leaf.Type, value))
+		tree.Set(name, NormalizeLeafNodeValue(leaf, value))
 		return nil
 	}
 
@@ -1162,7 +1163,7 @@ func schemaChildNames(schema *Schema, parent Node) []string {
 // every caller's path already, and a value invented here would hide which
 // spelling was rejected.
 func NormalizeLeafValue(typ ValueType, value string) string {
-	// Only boolean and ASN leaves need canonical spelling conversion.
+	// Only boolean, ASN and prefix leaves need canonical spelling conversion.
 	//exhaustive:ignore
 	switch typ {
 	case TypeBool:
@@ -1176,8 +1177,68 @@ func NormalizeLeafValue(typ ValueType, value string) string {
 			return value
 		}
 		return asn.Text(number, asn.NotationPlain)
+	case TypePrefix:
+		return normalizeHostIPToPrefix(value)
 	default:
 		return value
+	}
+}
+
+// NormalizeLeafNodeValue rewrites an accepted leaf value into the one spelling
+// the tree stores. It applies NormalizeLeafValue for the leaf's scalar type,
+// and also normalizes bare host IP addresses to /32 or /128 for union leaves
+// whose schema declares both a prefix member and an IP-address member.
+func NormalizeLeafNodeValue(leaf *LeafNode, value string) string {
+	if leaf == nil {
+		return value
+	}
+	normalized := NormalizeLeafValue(leaf.Type, value)
+	if normalized != value {
+		return normalized
+	}
+	if leafNormalizesHostToPrefix(leaf) {
+		return normalizeHostIPToPrefix(value)
+	}
+	return value
+}
+
+func normalizeHostIPToPrefix(value string) string {
+	if strings.Contains(value, "/") {
+		return value
+	}
+	addr, err := netip.ParseAddr(value)
+	if err != nil {
+		return value
+	}
+	if addr.Zone() != "" {
+		return value
+	}
+	return netip.PrefixFrom(addr, addr.BitLen()).String()
+}
+
+func leafNormalizesHostToPrefix(leaf *LeafNode) bool {
+	if len(leaf.Union) == 0 {
+		return false
+	}
+	hasPrefix := false
+	hasAddr := false
+	for _, member := range leaf.Union {
+		switch {
+		case isPrefixTypeName(member.TypeName):
+			hasPrefix = true
+		case isIPType(member.TypeName), isIPv4Type(member.TypeName), isIPv6Type(member.TypeName):
+			hasAddr = true
+		}
+	}
+	return hasPrefix && hasAddr
+}
+
+func isPrefixTypeName(name string) bool {
+	switch name {
+	case "ip-prefix", "zt:ip-prefix", "prefix-ipv4", "zt:prefix-ipv4", "prefix-ipv6", "zt:prefix-ipv6":
+		return true
+	default:
+		return false
 	}
 }
 

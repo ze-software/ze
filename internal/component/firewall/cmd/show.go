@@ -139,6 +139,8 @@ func formatMatch(m firewall.Match) string {
 		return formatInSet(v)
 	case firewall.MatchTCPFlags:
 		return tb.Str("tcp flags ").Str(formatTCPFlags(v.Flags)).String()
+	case firewall.MatchHopLimit:
+		return textbuf.StrInt("hop limit ", int64(v.Value))
 	case firewall.MatchARPOperation:
 		return formatARPOperation(v.Operation)
 	case firewall.MatchARPSenderAddress:
@@ -314,6 +316,10 @@ func formatInSet(m firewall.MatchInSet) string {
 		return tb.Str("source port @").Str(m.SetName).String()
 	case firewall.SetFieldDestPort:
 		return tb.Str("destination port @").Str(m.SetName).String()
+	case firewall.SetFieldInputIface:
+		return tb.Str("input interface @").Str(m.SetName).String()
+	case firewall.SetFieldOutputIface:
+		return tb.Str("output interface @").Str(m.SetName).String()
 	default:
 		// Backend readback is not revalidated; retain the set reference.
 		return tb.Byte('@').Str(m.SetName).String()
@@ -468,6 +474,8 @@ func matchTypeName(m firewall.Match) string {
 		return "firewall.MatchInSet"
 	case firewall.MatchTCPFlags:
 		return "firewall.MatchTCPFlags"
+	case firewall.MatchHopLimit:
+		return "firewall.MatchHopLimit"
 	case firewall.MatchARPOperation:
 		return "firewall.MatchARPOperation"
 	case firewall.MatchARPSenderAddress:

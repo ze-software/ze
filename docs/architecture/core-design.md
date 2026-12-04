@@ -2915,11 +2915,15 @@ that cannot be decided offline mark their step `unevaluated: true` and set `inco
 The firewall configuration parser refuses a literal `source-address` or
 `destination-address` prefix with host bits set. It reports the effective
 network and the corrected configuration statement instead of changing the
-operator's input. Offline validation, startup and reload verify reach the same
-parser before apply. Canonical networks, host routes and `@set` references keep
-their existing behavior. This input check does not change direct model producers
-or backend lowering.
+operator's input. A bare host address with no prefix length (`10.44.0.15` or
+`2001:db8::1`) is accepted on every config write path and stored and presented
+as its host prefix (`/32` or `/128`) by `NormalizeLeafNodeValue`. Offline
+validation, startup and reload verify reach the same parser before apply.
+Canonical networks, host routes and `@set` references keep their existing
+behavior. This input check does not change direct model producers or backend
+lowering.
 <!-- source: internal/component/firewall/config.go -- parseAddressMatch -->
+<!-- source: internal/component/config/setparser.go -- NormalizeLeafNodeValue -->
 <!-- source: internal/component/firewall/engine.go -- VerifyConfig, parseConfigSections, runEngine -->
 
 A table may also carry conntrack helper objects (`Table.CtHelpers`), which a

@@ -507,10 +507,11 @@ func TestMarkBoundary(t *testing.T) {
 // VALIDATES: spec-firewall-dynamic-set-config-fidelity AC-2, AC-3 -- Set.Validate
 // refuses contradictory set flags, element timeouts without flags-timeout,
 // IntervalEnd markers without flags-interval, CIDR prefixes without
-// flags-interval, non-canonical CIDR prefixes with host bits set, IP family
-// mismatches, and overlapping intervals in unexpanded flags-interval sets,
-// returning an *opererr.Error with problem, why, and fix while accepting valid
-// static/timeout/dynamic/constant/interval/adjacent/top-of-space/RawIntervals sets.
+// flags-interval, non-canonical CIDR prefixes with host bits set, and IP family
+// mismatches, returning an *opererr.Error with problem, why, and fix while
+// accepting valid static/timeout/dynamic/constant/interval/adjacent/top-of-space/
+// RawIntervals sets (overlapping intervals are accepted, coalesced at lowering,
+// and reported by ze doctor).
 // PREVENTS: invalid set flags or CIDR elements passing verify and silently
 // dropping timeouts/prefix-lengths or failing only when the batch is sent to the kernel.
 func TestSetValidateFlagsAndElements(t *testing.T) {
@@ -535,7 +536,6 @@ func TestSetValidateFlagsAndElements(t *testing.T) {
 		defaultV4    = "0.0.0.0/0"
 		addrEndV4    = "10.0.1.0"
 		topV4        = "255.255.255.0/24"
-		overlapBase  = "10.0.0.0/24"
 	)
 
 	validCases := []struct {
@@ -859,45 +859,6 @@ func TestSetValidateFlagsAndElements(t *testing.T) {
 			wantText: []string{setNets6, cidrV4},
 		},
 		{
-			name: "overlapping ipv4 prefixes",
-			set: Set{
-				Name:  setNets,
-				Type:  SetTypeIPv4,
-				Flags: SetFlagInterval,
-				Elements: []SetElement{
-					{Value: overlapBase},
-					{Value: "10.0.0.128/25"},
-				},
-			},
-			wantText: []string{setNets, overlapBase, "10.0.0.128/25"},
-		},
-		{
-			name: "overlapping ipv4 prefix and bare host",
-			set: Set{
-				Name:  setNets,
-				Type:  SetTypeIPv4,
-				Flags: SetFlagInterval,
-				Elements: []SetElement{
-					{Value: overlapBase},
-					{Value: "10.0.0.5"},
-				},
-			},
-			wantText: []string{setNets, overlapBase, "10.0.0.5"},
-		},
-		{
-			name: "overlapping ipv6 prefixes",
-			set: Set{
-				Name:  setNets6,
-				Type:  SetTypeIPv6,
-				Flags: SetFlagInterval,
-				Elements: []SetElement{
-					{Value: cidrV6},
-					{Value: "2001:db8:1::/48"},
-				},
-			},
-			wantText: []string{setNets6, cidrV6, "2001:db8:1::/48"},
-		},
-		{
 			name: "invalid ipv4 prefix length above 32",
 			set: Set{
 				Name:     setNets,
@@ -987,32 +948,6 @@ func TestSetValidateFlagsAndElements(t *testing.T) {
 				Elements:     []SetElement{{Value: addrZeroV4, Timeout: 60}},
 			},
 			wantText: []string{setCoppV4, addrZeroV4, flagTimeout},
-		},
-		{
-			name: "overlapping default route and narrower prefix",
-			set: Set{
-				Name:  setNets,
-				Type:  SetTypeIPv4,
-				Flags: SetFlagInterval,
-				Elements: []SetElement{
-					{Value: defaultV4},
-					{Value: "10.0.0.0/8"},
-				},
-			},
-			wantText: []string{setNets, defaultV4, "10.0.0.0/8"},
-		},
-		{
-			name: "duplicate bare host and /32 in interval set",
-			set: Set{
-				Name:  setNets,
-				Type:  SetTypeIPv4,
-				Flags: SetFlagInterval,
-				Elements: []SetElement{
-					{Value: hostA},
-					{Value: "10.0.0.1/32"},
-				},
-			},
-			wantText: []string{setNets, hostA, "10.0.0.1/32"},
 		},
 	}
 

@@ -574,6 +574,8 @@ func evalMatch(m Match, query *TraceQuery, sets map[string]*Set) (matchOutcome, 
 		return matchUnevaluated, "unevaluated predicate: icmpv6-type"
 	case MatchTCPFlags:
 		return matchUnevaluated, "unevaluated predicate: tcp-flags"
+	case MatchHopLimit:
+		return matchUnevaluated, "unevaluated predicate: hop-limit"
 	case MatchIPv4TTLBelow:
 		return matchUnevaluated, "unevaluated predicate: ipv4-ttl-below"
 	case MatchIPv6HopLimitBelow:
@@ -624,7 +626,7 @@ func evalIPSetMatch(m MatchInSet, set *Set, query *TraceQuery) (matchOutcome, st
 	case SetFieldDestAddr:
 		ip = query.DestinationIP
 		missingReason = reasonDestAddrMissing
-	case SetFieldSourcePort, SetFieldDestPort:
+	case SetFieldSourcePort, SetFieldDestPort, SetFieldInputIface, SetFieldOutputIface:
 		return matchUnevaluated, "unevaluated set field for address set"
 	default:
 		// Open SetFieldType; unknown fields cannot be evaluated offline.
@@ -726,7 +728,7 @@ func evalPortSetMatch(m MatchInSet, set *Set, query *TraceQuery) (matchOutcome, 
 	case SetFieldDestPort:
 		port = query.DestinationPort
 		missingReason = reasonDestPortMissing
-	case SetFieldSourceAddr, SetFieldDestAddr:
+	case SetFieldSourceAddr, SetFieldDestAddr, SetFieldInputIface, SetFieldOutputIface:
 		return matchUnevaluated, "unevaluated set field for port set"
 	default:
 		// Open SetFieldType; unknown fields cannot be evaluated offline.
@@ -753,10 +755,10 @@ func evalIfnameSetMatch(m MatchInSet, set *Set, query *TraceQuery) (matchOutcome
 	var iface string
 	var missingReason string
 	switch m.MatchField {
-	case SetFieldSourceAddr, SetFieldSourcePort:
+	case SetFieldInputIface, SetFieldSourceAddr, SetFieldSourcePort:
 		iface = query.InInterface
 		missingReason = reasonInIfaceMissing
-	case SetFieldDestAddr, SetFieldDestPort:
+	case SetFieldOutputIface, SetFieldDestAddr, SetFieldDestPort:
 		iface = query.OutInterface
 		missingReason = reasonOutIfaceMissing
 	default:
@@ -768,6 +770,9 @@ func evalIfnameSetMatch(m MatchInSet, set *Set, query *TraceQuery) (matchOutcome
 		return matchMiss, missingReason
 	}
 	for _, elem := range set.Elements {
+		// Set.Validate rejects '*' elements on configured ifname sets (nftables
+		// TypeIFName hash sets match exact 16-byte names); keep prefix matching
+		// here for direct/synthetic Table evaluations in explain tests.
 		if prefix, isWildcard := strings.CutSuffix(elem.Value, "*"); isWildcard {
 			if strings.HasPrefix(iface, prefix) {
 				return matchHit, ""

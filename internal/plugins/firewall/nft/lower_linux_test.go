@@ -2277,10 +2277,11 @@ func TestLowerIPv6HopLimitBelow(t *testing.T) {
 
 // VALIDATES: spec-firewall-dynamic-set-config-fidelity AC-1 -- operator-configured
 // IPv4 and IPv6 flags-interval sets expand canonical CIDR prefixes and bare host
-// addresses into numerically sorted half-open [start, exclusiveEnd) nftables
-// elements, omitting IntervalEnd at the top of the address space, placing Timeout
-// only on start elements, preserving pre-expanded IRR and RawIntervals CoPP sets,
-// and rejecting overlapping, non-canonical, or family-mismatched elements.
+// addresses into numerically sorted, coalesced non-overlapping half-open
+// [start, exclusiveEnd) nftables elements, omitting IntervalEnd at the top of
+// the address space, placing Timeout only on start elements, preserving
+// pre-expanded IRR and RawIntervals CoPP sets, and rejecting non-canonical or
+// family-mismatched elements.
 // PREVENTS: encodeSetElementKey discarding CIDR prefix lengths, wrapped 0.0.0.0/::
 // IntervalEnd sentinels at top of address space, Timeout on IntervalEnd elements,
 // and CoPP lone top-of-space 0.0.0.0/0 narrowed to /32.
@@ -2465,20 +2466,111 @@ func TestLowerSetIntervalCIDRExpansion(t *testing.T) {
 		})
 	})
 
-	t.Run("rejects overlapping non-canonical and wrong-family elements", func(t *testing.T) {
+	t.Run("coalesces overlapping ipv4 and ipv6 interval elements", func(t *testing.T) {
+		overlapSet := &firewall.Set{
+			Name:  "overlap_v4",
+			Type:  firewall.SetTypeIPv4,
+			Flags: firewall.SetFlagInterval,
+			Elements: []firewall.SetElement{
+				{Value: "192.168.8.0/24"},
+				{Value: "192.168.0.0/16"},
+				{Value: "192.168.1.5"},
+				{Value: "10.0.0.0/24"},
+			},
+		}
+		_, elems, err := lowerSet(table, overlapSet)
+		if err != nil {
+			t.Fatalf("lowerSet(overlap_v4) failed: %v", err)
+		}
+		// Expect 2 non-overlapping intervals: 10.0.0.0/24 and 192.168.0.0/16.
+		if len(elems) != 4 {
+			t.Fatalf("lowered elements = %d, want 4 (2 intervals): %+v", len(elems), elems)
+		}
+		wantKeys := [][4]byte{
+			{10, 0, 0, 0}, {10, 0, 1, 0},
+			{192, 168, 0, 0}, {192, 169, 0, 0},
+		}
+		wantEnds := []bool{false, true, false, true}
+		for i := range wantKeys {
+			if string(elems[i].Key) != string(wantKeys[i][:]) || elems[i].IntervalEnd != wantEnds[i] {
+				t.Errorf("elem[%d] = (key=%v, end=%v), want (key=%v, end=%v)",
+					i, elems[i].Key, elems[i].IntervalEnd, wantKeys[i], wantEnds[i])
+			}
+		}
+
+		// Default route covering narrower prefix reaches top of space (no end).
+		defaultSet := &firewall.Set{
+			Name:  "overlap_default",
+			Type:  firewall.SetTypeIPv4,
+			Flags: firewall.SetFlagInterval,
+			Elements: []firewall.SetElement{
+				{Value: "0.0.0.0/0"},
+				{Value: "10.0.0.0/8"},
+			},
+		}
+		_, defElems, err := lowerSet(table, defaultSet)
+		if err != nil {
+			t.Fatalf("lowerSet(overlap_default) failed: %v", err)
+		}
+		if len(defElems) != 1 || string(defElems[0].Key) != string([]byte{0, 0, 0, 0}) || defElems[0].IntervalEnd {
+			t.Fatalf("default coalesced = %+v, want single unclosed 0.0.0.0 start", defElems)
+		}
+
+		// Timeout merging: permanent (0) beats expiring; two expiring keep max.
+		timeoutSet := &firewall.Set{
+			Name:  "overlap_timeout",
+			Type:  firewall.SetTypeIPv4,
+			Flags: firewall.SetFlagInterval | firewall.SetFlagTimeout,
+			Elements: []firewall.SetElement{
+				{Value: "10.0.0.0/24", Timeout: 60},
+				{Value: "10.0.0.0/25", Timeout: 120},
+				{Value: "172.16.0.0/16", Timeout: 0},
+				{Value: "172.16.1.0/24", Timeout: 30},
+			},
+		}
+		_, toElems, err := lowerSet(table, timeoutSet)
+		if err != nil {
+			t.Fatalf("lowerSet(overlap_timeout) failed: %v", err)
+		}
+		if len(toElems) != 4 {
+			t.Fatalf("timeout coalesced len = %d, want 4", len(toElems))
+		}
+		if toElems[0].Timeout != 120*time.Second {
+			t.Errorf("10.0.0.0/24 merged timeout = %v, want 120s", toElems[0].Timeout)
+		}
+		if toElems[2].Timeout != 0 {
+			t.Errorf("172.16.0.0/16 merged timeout = %v, want 0 (permanent)", toElems[2].Timeout)
+		}
+
+		// IPv6 overlap coalescing: 2001:db8::/32 absorbs 2001:db8:1::/48 and host.
+		overlapV6 := &firewall.Set{
+			Name:  "overlap_v6",
+			Type:  firewall.SetTypeIPv6,
+			Flags: firewall.SetFlagInterval,
+			Elements: []firewall.SetElement{
+				{Value: "2001:db8:1::/48"},
+				{Value: "2001:db8::/32"},
+				{Value: "2001:db8::1"},
+			},
+		}
+		_, v6Elems, err := lowerSet(table, overlapV6)
+		if err != nil {
+			t.Fatalf("lowerSet(overlap_v6) failed: %v", err)
+		}
+		if len(v6Elems) != 2 {
+			t.Fatalf("overlap_v6 elements = %d, want 2: %+v", len(v6Elems), v6Elems)
+		}
+		assertElems(t, v6Elems, []nftables.SetElement{
+			{Key: addrBytes("2001:db8::")},
+			{Key: addrBytes("2001:db9::"), IntervalEnd: true},
+		})
+	})
+
+	t.Run("rejects non-canonical and wrong-family elements", func(t *testing.T) {
 		badSets := []struct {
 			name string
 			set  *firewall.Set
 		}{
-			{
-				name: "overlapping ipv4",
-				set: &firewall.Set{
-					Name:     "overlap",
-					Type:     firewall.SetTypeIPv4,
-					Flags:    firewall.SetFlagInterval,
-					Elements: []firewall.SetElement{{Value: "10.0.0.0/24"}, {Value: "10.0.0.128/25"}},
-				},
-			},
 			{
 				name: "host bits set",
 				set: &firewall.Set{
@@ -2513,6 +2605,86 @@ func TestLowerSetIntervalCIDRExpansion(t *testing.T) {
 			}
 		}
 	})
+}
+
+// VALIDATES: lowerMatch lowers MatchInSet with SetFieldInputIface/SetFieldOutputIface
+// to Meta(IIFNAME|OIFNAME) + Lookup, and lowers MatchHopLimit to IPv6 network-header
+// offset 7 equality with an nfproto guard in inet tables.
+// PREVENTS: ifname set lookups reading IP payload bytes or hop-limit reading IPv4 bytes in inet.
+func TestLowerIfnameSetAndHopLimit(t *testing.T) {
+	ifSet := &nftables.Set{
+		Name:    "lan-ifs",
+		ID:      7,
+		KeyType: nftables.TypeIFName,
+	}
+	v4Set := &nftables.Set{
+		Name:    "hosts",
+		ID:      8,
+		KeyType: nftables.TypeIPAddr,
+	}
+	ctx := &lowerCtx{
+		table: &nftables.Table{Family: nftables.TableFamilyINet},
+		sets: map[string]*nftables.Set{
+			"lan-ifs": ifSet,
+			"hosts":   v4Set,
+		},
+	}
+
+	inExprs, err := lowerMatch(ctx, firewall.MatchInSet{SetName: "lan-ifs", MatchField: firewall.SetFieldInputIface})
+	if err != nil {
+		t.Fatalf("lowerMatch(input ifname set): %v", err)
+	}
+	if len(inExprs) != 2 {
+		t.Fatalf("input ifname set expr count = %d, want 2", len(inExprs))
+	}
+	metaIn, ok := inExprs[0].(*expr.Meta)
+	if !ok || metaIn.Key != expr.MetaKeyIIFNAME {
+		t.Errorf("expr[0] = %#v, want Meta{IIFNAME}", inExprs[0])
+	}
+	lookupIn, ok := inExprs[1].(*expr.Lookup)
+	if !ok || lookupIn.SetName != "lan-ifs" || lookupIn.SetID != 7 {
+		t.Errorf("expr[1] = %#v, want Lookup{lan-ifs, 7}", inExprs[1])
+	}
+
+	outExprs, err := lowerMatch(ctx, firewall.MatchInSet{SetName: "lan-ifs", MatchField: firewall.SetFieldOutputIface})
+	if err != nil {
+		t.Fatalf("lowerMatch(output ifname set): %v", err)
+	}
+	metaOut, ok := outExprs[0].(*expr.Meta)
+	if !ok || metaOut.Key != expr.MetaKeyOIFNAME {
+		t.Errorf("expr[0] = %#v, want Meta{OIFNAME}", outExprs[0])
+	}
+
+	if _, err := lowerMatch(ctx, firewall.MatchInSet{SetName: "hosts", MatchField: firewall.SetFieldInputIface}); err == nil {
+		t.Error("input-interface match against ipv4 set succeeded, want error")
+	}
+
+	// hop-limit in inet emits nfproto IPv6 guard + Payload(Network, 7, 1) + CmpEq(255).
+	hlInet, err := lowerMatch(ctx, firewall.MatchHopLimit{Value: 255})
+	if err != nil {
+		t.Fatalf("lowerMatch(hop-limit in inet): %v", err)
+	}
+	if len(hlInet) != 4 {
+		t.Fatalf("inet hop-limit expr count = %d, want 4 (meta+cmp nfproto + payload+cmp)", len(hlInet))
+	}
+	payload, ok := hlInet[2].(*expr.Payload)
+	if !ok || payload.Base != expr.PayloadBaseNetworkHeader || payload.Offset != 7 || payload.Len != 1 {
+		t.Errorf("inet payload = %#v, want NetworkHeader offset 7 len 1", hlInet[2])
+	}
+	cmp, ok := hlInet[3].(*expr.Cmp)
+	if !ok || cmp.Op != expr.CmpOpEq || len(cmp.Data) != 1 || cmp.Data[0] != 255 {
+		t.Errorf("inet cmp = %#v, want CmpOpEq [255]", hlInet[3])
+	}
+
+	// hop-limit in ip6 omits the nfproto guard.
+	ctxV6 := &lowerCtx{table: &nftables.Table{Family: nftables.TableFamilyIPv6}}
+	hlV6, err := lowerMatch(ctxV6, firewall.MatchHopLimit{Value: 64})
+	if err != nil {
+		t.Fatalf("lowerMatch(hop-limit in ip6): %v", err)
+	}
+	if len(hlV6) != 2 {
+		t.Fatalf("ip6 hop-limit expr count = %d, want 2", len(hlV6))
+	}
 }
 
 // VALIDATES: spec-firewall-dynamic-set-config-fidelity AC-2 -- encodeSetElementKey

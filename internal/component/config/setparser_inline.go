@@ -68,7 +68,7 @@ func consumeOneField(tree *Tree, parent Node, tokens []string) (int, error) {
 			return 0, err
 		}
 		if leaf, ok := child.(*LeafNode); ok {
-			value = NormalizeLeafValue(leaf.Type, value)
+			value = NormalizeLeafNodeValue(leaf, value)
 		}
 		if _, multi := child.(*MultiLeafNode); multi {
 			tree.SetSlice(name, []string{value})

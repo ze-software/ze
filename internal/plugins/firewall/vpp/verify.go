@@ -329,6 +329,8 @@ func verifyMatch(prefix string, m firewall.Match) error {
 		return fmt.Errorf("%s: mark match not supported by backend vpp (VPP ACL matches packet headers, not SKB metadata)", prefix)
 	case firewall.MatchDSCP:
 		return fmt.Errorf("%s: dscp match not supported by backend vpp (deferred: VPP classify pipeline not yet implemented)", prefix)
+	case firewall.MatchHopLimit:
+		return fmt.Errorf("%s: hop-limit match not supported by backend vpp (VPP ACL has no IPv6 hop-limit match); use backend kernel", prefix)
 	case firewall.MatchInSet:
 		return fmt.Errorf("%s: set match %q not supported by backend vpp (VPP ACL has no set equivalent)", prefix, v.SetName)
 	}

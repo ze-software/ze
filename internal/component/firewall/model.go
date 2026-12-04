@@ -400,6 +400,8 @@ const (
 	SetFieldDestAddr
 	SetFieldSourcePort
 	SetFieldDestPort
+	SetFieldInputIface
+	SetFieldOutputIface
 )
 
 // MatchInSet matches packets against a named set.
@@ -416,6 +418,10 @@ type MatchInSet struct {
 	MatchField   SetFieldType
 	ProvidedType SetType
 }
+
+// MatchHopLimit matches an IPv6 packet whose Hop Limit byte equals Value,
+// read at IPv6 network-header offset 7 (RFC 8200 Section 3).
+type MatchHopLimit struct{ Value uint8 }
 
 // MatchIPv4TTLBelow matches an IPv4 packet whose TTL byte is strictly below
 // Floor. It reads the TTL of the packet in front of the kernel, never a TTL
@@ -591,6 +597,7 @@ func (MatchTCPFlags) matchMarker()           {}
 func (MatchUnicast) matchMarker()            {}
 func (MatchIPsecTransform) matchMarker()     {}
 
+func (MatchHopLimit) matchMarker()               {}
 func (MatchIPv4TTLBelow) matchMarker()           {}
 func (MatchIPv6HopLimitBelow) matchMarker()      {}
 func (MatchICMPErrorQuotedTCPPort) matchMarker() {}
@@ -921,6 +928,14 @@ type Set struct {
 	Elements     []SetElement
 }
 
+// IntervalOverlap records two elements of a flags-interval address set whose
+// address ranges intersect. Wider is the broader (or earlier) covering element
+// and Narrower is the overlapping element that can be removed or narrowed.
+type IntervalOverlap struct {
+	Wider    string
+	Narrower string
+}
+
 // setAddrInterval holds the inclusive address bounds and operator-written text
 // of one IPv4 or IPv6 set element for overlap detection.
 type setAddrInterval struct {
@@ -989,6 +1004,10 @@ func (s Set) validateElements() error {
 		}
 	}
 
+	if s.Type == SetTypeIfname {
+		return s.validateIfnameElements()
+	}
+
 	// Only IPv4 and IPv6 sets validate IP address, CIDR, and interval semantics;
 	// other set types (and unknown set types diagnosed later by validateMatch) are
 	// handled outside address-element validation.
@@ -1002,6 +1021,48 @@ func (s Set) validateElements() error {
 		return s.validatePreExpandedAddressElements()
 	}
 	return s.validateAddressElements()
+}
+
+func (s Set) validateIfnameElements() error {
+	var tb textbuf.Buffer
+	if s.Flags&SetFlagInterval != 0 {
+		return opererr.New(
+			tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" combines type ifname with flags-interval").String(),
+			"Interface name sets match exact Linux interface names in a hash set and do not support interval ranges.",
+			tb.Reset().Str("remove flags-interval; from set ").Str(s.Name).String(),
+		)
+	}
+	for _, elem := range s.Elements {
+		if elem.Value == "" {
+			return opererr.New(
+				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" contains an empty interface name element").String(),
+				"Every element of an ifname set must name a Linux network interface (1-15 bytes).",
+				tb.Reset().Str("remove the empty element from set ").Str(s.Name).String(),
+			)
+		}
+		if len(elem.Value) > ifaceNameMaxLen {
+			return opererr.New(
+				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" element ").Quoted(elem.Value).Str(" exceeds the 15-byte Linux IFNAMSIZ limit").String(),
+				"Linux interface names are at most 15 bytes plus NUL (IFNAMSIZ=16), so longer names would be truncated in nftables.",
+				tb.Reset().Str("replace element ").Str(elem.Value).Str(" in set ").Str(s.Name).Str(" with a valid Linux interface name (at most 15 bytes)").String(),
+			)
+		}
+		if strings.IndexByte(elem.Value, 0) >= 0 {
+			return opererr.New(
+				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" element ").Quoted(elem.Value).Str(" contains a NUL byte").String(),
+				"Linux interface names cannot contain NUL bytes.",
+				tb.Reset().Str("remove the invalid interface name from set ").Str(s.Name).String(),
+			)
+		}
+		if strings.ContainsRune(elem.Value, '*') {
+			return opererr.New(
+				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" element ").Quoted(elem.Value).Str(" contains a '*' wildcard").String(),
+				"Named ifname sets lower to exact 16-byte nftables hash lookups, so '*' is matched literally rather than as a prefix wildcard.",
+				tb.Reset().Str("list exact interface names in set ").Str(s.Name).Str(", or match a prefix wildcard directly on the term with input-interface ").Str(elem.Value).String(),
+			)
+		}
+	}
+	return nil
 }
 
 func (s Set) validatePreExpandedAddressElements() error {
@@ -1019,18 +1080,11 @@ func (s Set) validatePreExpandedAddressElements() error {
 
 func (s Set) validateAddressElements() error {
 	isInterval := s.Flags&SetFlagInterval != 0
-	var intervals []setAddrInterval
-	if isInterval {
-		intervals = make([]setAddrInterval, 0, len(s.Elements))
-	}
-
 	for _, elem := range s.Elements {
 		if strings.Contains(elem.Value, "/") {
-			interval, err := s.validateCIDRElement(elem.Value, isInterval)
-			if err != nil {
+			if _, err := s.validateCIDRElement(elem.Value, isInterval); err != nil {
 				return err
 			}
-			intervals = append(intervals, interval)
 			continue
 		}
 		addr, err := netip.ParseAddr(elem.Value)
@@ -1040,18 +1094,8 @@ func (s Set) validateAddressElements() error {
 		if err := s.validateAddrFamily(elem.Value, addr); err != nil {
 			return err
 		}
-		if isInterval {
-			intervals = append(intervals, setAddrInterval{first: addr, last: addr, raw: elem.Value})
-		}
 	}
-
-	if !isInterval {
-		return nil
-	}
-	if len(intervals) < 2 {
-		return nil
-	}
-	return s.validateNoOverlappingIntervals(intervals)
+	return nil
 }
 
 func (s Set) validateCIDRElement(value string, isInterval bool) (setAddrInterval, error) {
@@ -1146,26 +1190,76 @@ func (s Set) validateAddrFamily(value string, addr netip.Addr) error {
 	return nil
 }
 
-func (s Set) validateNoOverlappingIntervals(intervals []setAddrInterval) error {
+// OverlappingIntervals returns every overlapping element pair in an operator
+// flags-interval IPv4 or IPv6 set, in deterministic sorted order. The kernel
+// backend coalesces these into non-overlapping half-open intervals, and
+// `ze doctor` reports them as warnings so operators can clean up redundant
+// prefixes. Non-interval sets, pre-expanded interval sets, and sets with fewer
+// than two valid elements return nil.
+func (s Set) OverlappingIntervals() []IntervalOverlap {
+	if s.Type != SetTypeIPv4 {
+		if s.Type != SetTypeIPv6 {
+			return nil
+		}
+	}
+	if s.Flags&SetFlagInterval == 0 {
+		return nil
+	}
+	if s.RawIntervals {
+		return nil
+	}
+	if hasIntervalEnd(s.Elements) {
+		return nil
+	}
+	if len(s.Elements) < 2 {
+		return nil
+	}
+	intervals := make([]setAddrInterval, 0, len(s.Elements))
+	for _, elem := range s.Elements {
+		if strings.Contains(elem.Value, "/") {
+			iv, err := s.validateCIDRElement(elem.Value, true)
+			if err != nil {
+				continue
+			}
+			intervals = append(intervals, iv)
+			continue
+		}
+		addr, err := netip.ParseAddr(elem.Value)
+		if err != nil {
+			continue
+		}
+		if err := s.validateAddrFamily(elem.Value, addr); err != nil {
+			continue
+		}
+		intervals = append(intervals, setAddrInterval{first: addr, last: addr, raw: elem.Value})
+	}
+	if len(intervals) < 2 {
+		return nil
+	}
+	// Sort by start ascending, then end descending so a broader prefix precedes
+	// any narrower prefix or host sharing its start address.
 	slices.SortFunc(intervals, func(a, b setAddrInterval) int {
 		if cmp := a.first.Compare(b.first); cmp != 0 {
 			return cmp
 		}
-		return a.last.Compare(b.last)
-	})
-	var tb textbuf.Buffer
-	for i := 1; i < len(intervals); i++ {
-		prev := intervals[i-1]
-		curr := intervals[i]
-		if curr.first.Compare(prev.last) <= 0 {
-			return opererr.New(
-				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" has overlapping interval elements ").Quoted(prev.raw).Str(" and ").Quoted(curr.raw).String(),
-				"nftables interval sets reject overlapping prefixes and host addresses.",
-				tb.Reset().Str("remove or narrow one of ").Str(prev.raw).Str(" and ").Str(curr.raw).Str(" in set ").Str(s.Name).Str(" so the intervals do not overlap").String(),
-			)
+		if cmp := b.last.Compare(a.last); cmp != 0 {
+			return cmp
 		}
+		return strings.Compare(a.raw, b.raw)
+	})
+	var overlaps []IntervalOverlap
+	active := intervals[0]
+	for _, curr := range intervals[1:] {
+		if curr.first.Compare(active.last) <= 0 {
+			overlaps = append(overlaps, IntervalOverlap{Wider: active.raw, Narrower: curr.raw})
+			if curr.last.Compare(active.last) > 0 {
+				active.last = curr.last
+			}
+			continue
+		}
+		active = curr
 	}
-	return nil
+	return overlaps
 }
 
 func hasIntervalEnd(elems []SetElement) bool {

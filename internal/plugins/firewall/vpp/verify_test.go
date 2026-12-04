@@ -175,7 +175,9 @@ func TestVerifyRejectsUnsupportedMatches(t *testing.T) {
 		{"conn-mark", firewall.MatchConnMark{Value: 1, Mask: 1}, "connection-mark"},
 		{"mark", firewall.MatchMark{Value: 1, Mask: 1}, "mark match"},
 		{"dscp", firewall.MatchDSCP{Value: 46}, "dscp match"},
+		{"hop-limit", firewall.MatchHopLimit{Value: 255}, "hop-limit match"},
 		{"in-set", firewall.MatchInSet{SetName: "s", MatchField: firewall.SetFieldSourceAddr}, "set match"},
+		{"ifname-set", firewall.MatchInSet{SetName: "lan-ifs", MatchField: firewall.SetFieldInputIface}, "set match"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

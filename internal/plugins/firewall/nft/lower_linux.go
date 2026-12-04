@@ -345,10 +345,15 @@ func hasIntervalEnd(elems []firewall.SetElement) bool {
 
 // lowerAddressIntervalElements expands operator-configured IPv4 or IPv6
 // interval elements (canonical CIDR prefixes and bare host addresses) into
-// numerically sorted half-open [start, exclusiveEnd) nftables elements.
+// numerically sorted, non-overlapping half-open [start, exclusiveEnd) nftables
+// elements. Overlapping elements are coalesced into their union range before
+// emission so the kernel never sees an overlapping interval; adjacent
+// non-overlapping intervals stay separate.
 //
 // Per-element timeouts attach only to the interval start element: nftables
-// rejects NFTA_SET_ELEM_TIMEOUT on IntervalEnd markers. A prefix reaching the
+// rejects NFTA_SET_ELEM_TIMEOUT on IntervalEnd markers. When two overlapping
+// elements merge, a permanent element (timeout 0) dominates an expiring one,
+// and two expiring elements keep the longer timeout. A prefix reaching the
 // top of its address space (255.255.255.255 or ffff:...:ffff) has no address
 // after it, so no IntervalEnd element is emitted — in nftables an unclosed
 // trailing start runs to the top of the key space.
@@ -373,17 +378,23 @@ func lowerAddressIntervalElements(st firewall.SetType, elems []firewall.SetEleme
 		if cmp := a.first.Compare(b.first); cmp != 0 {
 			return cmp
 		}
-		return a.last.Compare(b.last)
+		return b.last.Compare(a.last)
 	})
-	for i := 1; i < len(intervals); i++ {
-		prev := intervals[i-1]
-		curr := intervals[i]
+	merged := make([]loweredInterval, 0, len(intervals))
+	merged = append(merged, intervals[0])
+	for _, curr := range intervals[1:] {
+		prev := &merged[len(merged)-1]
 		if curr.first.Compare(prev.last) <= 0 {
-			return nil, fmt.Errorf("overlapping interval elements %q and %q", prev.raw, curr.raw)
+			if curr.last.Compare(prev.last) > 0 {
+				prev.last = curr.last
+			}
+			prev.timeout = mergeIntervalTimeout(prev.timeout, curr.timeout)
+			continue
 		}
+		merged = append(merged, curr)
 	}
-	out := make([]nftables.SetElement, 0, len(intervals)*2)
-	for _, iv := range intervals {
+	out := make([]nftables.SetElement, 0, len(merged)*2)
+	for _, iv := range merged {
 		startEl := nftables.SetElement{Key: addrKeyBytes(iv.first)}
 		if iv.timeout != 0 {
 			startEl.Timeout = time.Duration(iv.timeout) * time.Second
@@ -399,6 +410,16 @@ func lowerAddressIntervalElements(st firewall.SetType, elems []firewall.SetEleme
 		})
 	}
 	return out, nil
+}
+
+func mergeIntervalTimeout(a, b uint32) uint32 {
+	if a == 0 {
+		return 0
+	}
+	if b == 0 {
+		return 0
+	}
+	return max(a, b)
 }
 
 func parseIntervalElement(st firewall.SetType, value string) (netip.Addr, netip.Addr, error) {
@@ -723,6 +744,8 @@ func lowerMatch(ctx *lowerCtx, m firewall.Match) ([]expr.Any, error) {
 		return lowerMatchInSet(ctx, v)
 	case firewall.MatchTCPFlags:
 		return lowerTCPFlagsMatch(v.Flags, v.Mask)
+	case firewall.MatchHopLimit:
+		return lowerIPv6HopLimitMatch(ctx.tableFamily(), v.Value)
 	case firewall.MatchIPv4TTLBelow:
 		return lowerIPv4TTLBelowMatch(ctx.tableFamily(), v.Floor)
 	case firewall.MatchIPv6HopLimitBelow:
@@ -774,6 +797,12 @@ func lowerMatchInSet(ctx *lowerCtx, m firewall.MatchInSet) ([]expr.Any, error) {
 	if !ok {
 		return nil, fmt.Errorf("match-in-set: unknown set %q (not registered on table)", m.SetName)
 	}
+	// Interface set lookups use meta iifname/oifname rather than packet payload offsets.
+	//exhaustive:ignore
+	switch m.MatchField {
+	case firewall.SetFieldInputIface, firewall.SetFieldOutputIface:
+		return lowerIfaceSetLookup(m, set)
+	}
 	layout, err := matchInSetPayloadLayout(m, set)
 	if err != nil {
 		return nil, err
@@ -782,6 +811,22 @@ func lowerMatchInSet(ctx *lowerCtx, m firewall.MatchInSet) ([]expr.Any, error) {
 		&expr.Payload{DestRegister: 1, Base: layout.base, Offset: layout.offset, Len: layout.length},
 		&expr.Lookup{SourceRegister: 1, SetID: set.ID, SetName: set.Name},
 	), nil
+}
+
+// lowerIfaceSetLookup emits Meta(IIFNAME|OIFNAME) + Lookup for an ifname set.
+func lowerIfaceSetLookup(m firewall.MatchInSet, set *nftables.Set) ([]expr.Any, error) {
+	if set.KeyType.Name != nftables.TypeIFName.Name {
+		return nil, fmt.Errorf("match-in-set %q: interface field requires ifname set type, got %q",
+			m.SetName, set.KeyType.Name)
+	}
+	key := expr.MetaKeyOIFNAME
+	if m.MatchField == firewall.SetFieldInputIface {
+		key = expr.MetaKeyIIFNAME
+	}
+	return []expr.Any{
+		&expr.Meta{Key: key, Register: 1},
+		&expr.Lookup{SourceRegister: 1, SetID: set.ID, SetName: set.Name},
+	}, nil
 }
 
 // matchInSetPayloadLayout picks the header base, byte offset, byte length,
@@ -1200,6 +1245,27 @@ func lowerIPv4TTLBelowMatch(family nftables.TableFamily, floor uint8) ([]expr.An
 	return append(nfprotoGuard(family, unix.NFPROTO_IPV4),
 		&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: 8, Len: 1},
 		&expr.Cmp{Op: expr.CmpOpLt, Register: 1, Data: []byte{floor}},
+	), nil
+}
+
+// lowerIPv6HopLimitMatch matches an IPv6 packet whose Hop Limit byte equals
+// value. The Hop Limit byte sits at offset 7 of the IPv6 header (RFC 8200
+// Section 3):
+//
+//	 0                   1                   2                   3
+//	 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+//	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+//	|Version| Traffic Class |           Flow Label                  |  0
+//	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+//	|         Payload Length        |  Next Header  |   Hop Limit   |  4
+//	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+//
+// In an inet table the same offset is the IPv4 header's fragment-offset low
+// byte, so the read carries an nfproto IPv6 guard ahead of the payload read.
+func lowerIPv6HopLimitMatch(family nftables.TableFamily, value uint8) ([]expr.Any, error) {
+	return append(nfprotoGuard(family, unix.NFPROTO_IPV6),
+		&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: 7, Len: 1},
+		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{value}},
 	), nil
 }
 

@@ -295,13 +295,19 @@ func parseFromBlock(m map[string]any) ([]Match, error) {
 	}
 
 	if v, ok := m["input-interface"].(string); ok {
-		name, wildcard := parseInterfaceSpec(v)
-		matches = append(matches, MatchInputInterface{Name: name, Wildcard: wildcard})
+		match, err := parseInterfaceMatch(v, true)
+		if err != nil {
+			return nil, fmt.Errorf("input-interface: %w", err)
+		}
+		matches = append(matches, match)
 	}
 
 	if v, ok := m["output-interface"].(string); ok {
-		name, wildcard := parseInterfaceSpec(v)
-		matches = append(matches, MatchOutputInterface{Name: name, Wildcard: wildcard})
+		match, err := parseInterfaceMatch(v, false)
+		if err != nil {
+			return nil, fmt.Errorf("output-interface: %w", err)
+		}
+		matches = append(matches, match)
 	}
 
 	if v, ok := m["icmp-type"].(string); ok {
@@ -358,6 +364,14 @@ func parseFromBlock(m map[string]any) ([]Match, error) {
 			return nil, fmt.Errorf("tcp-flags: %w", err)
 		}
 		matches = append(matches, MatchTCPFlags{Flags: flags, Mask: mask})
+	}
+
+	if v, ok := m["hop-limit"].(string); ok {
+		n, err := strconv.ParseUint(v, 10, 8)
+		if err != nil {
+			return nil, fmt.Errorf("hop-limit: invalid value %q: %w", v, err)
+		}
+		matches = append(matches, MatchHopLimit{Value: uint8(n)})
 	}
 
 	return matches, nil
@@ -760,21 +774,34 @@ func parseAddressMatch(v string, isSource bool) (Match, error) {
 		}
 		return MatchInSet{SetName: setName, MatchField: field}, nil
 	}
-	prefix, err := netip.ParsePrefix(v)
-	if err != nil {
-		return nil, fmt.Errorf("invalid prefix %q: %w", v, err)
-	}
-	network := prefix.Masked()
-	if prefix != network {
-		leaf := "destination-address"
-		if isSource {
-			leaf = "source-address"
+	var prefix netip.Prefix
+	if strings.Contains(v, "/") {
+		parsed, err := netip.ParsePrefix(v)
+		if err != nil {
+			return nil, fmt.Errorf("invalid prefix %q: %w", v, err)
 		}
-		return nil, opererr.New(
-			fmt.Sprintf("%s %q has host bits set", leaf, v),
-			fmt.Sprintf("This prefix matches network %s; write its network address explicitly.", network),
-			fmt.Sprintf("%s %s", leaf, network),
-		)
+		network := parsed.Masked()
+		if parsed != network {
+			leaf := "destination-address"
+			if isSource {
+				leaf = "source-address"
+			}
+			return nil, opererr.New(
+				fmt.Sprintf("%s %q has host bits set", leaf, v),
+				fmt.Sprintf("This prefix matches network %s; write its network address explicitly.", network),
+				fmt.Sprintf("%s %s", leaf, network),
+			)
+		}
+		prefix = parsed
+	} else {
+		addr, err := netip.ParseAddr(v)
+		if err != nil {
+			return nil, fmt.Errorf("invalid prefix %q: %w", v, err)
+		}
+		if addr.Zone() != "" {
+			return nil, fmt.Errorf("invalid prefix %q: zone identifier not allowed", v)
+		}
+		prefix = netip.PrefixFrom(addr, addr.BitLen())
 	}
 	if isSource {
 		return MatchSourceAddress{Prefix: prefix}, nil
@@ -808,6 +835,29 @@ func parsePortMatch(v string, isSource bool) (Match, error) {
 		return MatchSourcePort{Ranges: ranges}, nil
 	}
 	return MatchDestinationPort{Ranges: ranges}, nil
+}
+
+// parseInterfaceMatch mirrors parsePortMatch for the interface leaves: a bare
+// "@setname" becomes a MatchInSet against an ifname set; any other value
+// routes through parseInterfaceSpec and becomes MatchInputInterface or
+// MatchOutputInterface.
+func parseInterfaceMatch(v string, isInput bool) (Match, error) {
+	if strings.HasPrefix(v, "@") {
+		setName := v[1:]
+		if err := ValidateName(setName); err != nil {
+			return nil, fmt.Errorf("invalid set name %q: %w", setName, err)
+		}
+		field := SetFieldOutputIface
+		if isInput {
+			field = SetFieldInputIface
+		}
+		return MatchInSet{SetName: setName, MatchField: field}, nil
+	}
+	name, wildcard := parseInterfaceSpec(v)
+	if isInput {
+		return MatchInputInterface{Name: name, Wildcard: wildcard}, nil
+	}
+	return MatchOutputInterface{Name: name, Wildcard: wildcard}, nil
 }
 
 // maxPortRanges caps the number of comma-separated entries a single

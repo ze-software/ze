@@ -124,12 +124,53 @@ func TestParseAddressMatchPreservesNamedSet(t *testing.T) {
 	}
 }
 
+// TestParseAddressMatchNormalizesBareHost checks that a bare IPv4 or IPv6 host
+// address is accepted and normalized to its /32 or /128 host prefix.
+func TestParseAddressMatchNormalizesBareHost(t *testing.T) {
+	cases := []struct {
+		input string
+		want  string
+	}{
+		{"10.44.0.15", "10.44.0.15/32"},
+		{"192.0.2.1", "192.0.2.1/32"},
+		{"2001:db8::1", "2001:db8::1/128"},
+	}
+	for _, isSource := range []bool{true, false} {
+		for _, tc := range cases {
+			t.Run(fmt.Sprintf("source=%t/%s", isSource, tc.input), func(t *testing.T) {
+				match, err := parseAddressMatch(tc.input, isSource)
+				if err != nil {
+					t.Fatalf("bare host %q refused: %v", tc.input, err)
+				}
+				want := netip.MustParsePrefix(tc.want)
+				if isSource {
+					source, ok := match.(MatchSourceAddress)
+					if !ok {
+						t.Fatalf("match = %T, want MatchSourceAddress", match)
+					}
+					if source.Prefix != want {
+						t.Errorf("source prefix = %v, want %v", source.Prefix, want)
+					}
+					return
+				}
+				destination, ok := match.(MatchDestinationAddress)
+				if !ok {
+					t.Fatalf("match = %T, want MatchDestinationAddress", match)
+				}
+				if destination.Prefix != want {
+					t.Errorf("destination prefix = %v, want %v", destination.Prefix, want)
+				}
+			})
+		}
+	}
+}
+
 // TestParseAddressMatchKeepsUnsupportedFormsRejected prevents an input cleanup
-// from adding bare addresses, ranges, negation or invalid CIDR lengths.
+// from adding ranges, negation, zone identifiers or invalid CIDR lengths.
 func TestParseAddressMatchKeepsUnsupportedFormsRejected(t *testing.T) {
 	for _, isSource := range []bool{true, false} {
 		for _, value := range []string{
-			"", "192.0.2.1", "2001:db8::1", "192.0.2.1-192.0.2.4",
+			"", "fe80::1%eth0", "192.0.2.1-192.0.2.4",
 			"!192.0.2.0/24", "!2001:db8::/32", "not-a-prefix",
 			"192.0.2.0/-1", "192.0.2.0/33", "2001:db8::/-1", "2001:db8::/129",
 		} {

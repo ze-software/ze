@@ -41,6 +41,9 @@ func init() {
 	if err := diagnostic.RegisterDoctorCheck(contributionDoctorCheck); err != nil {
 		panic("BUG: firewall contributed-tables doctor check registration failed: " + err.Error())
 	}
+	if err := diagnostic.RegisterDoctorCheck(overlapDoctorCheck); err != nil {
+		panic("BUG: firewall overlapping-sets doctor check registration failed: " + err.Error())
+	}
 	RegisterCommitObserver(clearContributionWarnings)
 }
 

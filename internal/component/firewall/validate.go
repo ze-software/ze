@@ -181,6 +181,14 @@ func validateMatch(tbl *Table, ch *Chain, term *Term, m Match, sets map[string]S
 			return fmt.Errorf("table %q chain %q term %q: icmpv6-type is valid only in family ip6 or inet, got %s",
 				tbl.Name, ch.Name, term.Name, tbl.Family)
 		}
+	case MatchHopLimit:
+		// The hop limit byte lives at IPv6 network-header offset 7 (RFC 8200
+		// Section 3). An inet table is accepted because lowerIPv6HopLimitMatch
+		// prepends a `meta nfproto ipv6` guard ahead of the read.
+		if tbl.Family != FamilyIP6 && tbl.Family != FamilyInet {
+			return fmt.Errorf("table %q chain %q term %q: hop-limit is valid only in family ip6 or inet, got %s",
+				tbl.Name, ch.Name, term.Name, tbl.Family)
+		}
 	case MatchInputInterface:
 		if err := validateInterfaceName(tbl, ch, term, "input-interface", v.Name); err != nil {
 			return err
@@ -327,6 +335,12 @@ func ipHeaderMatchLeaf(m Match) (string, bool) {
 	case MatchTCPFlags:
 		return "tcp-flags", true
 	case MatchInSet:
+		if v.MatchField == SetFieldInputIface {
+			return "", false
+		}
+		if v.MatchField == SetFieldOutputIface {
+			return "", false
+		}
 		return setMatchLeaf(v), true
 	}
 	return "", false
@@ -335,7 +349,7 @@ func ipHeaderMatchLeaf(m Match) (string, bool) {
 // setMatchLeaf names the leaf that produced a set match: the IRR and
 // domain-group leaves build their set names from irrV4Prefix and
 // domainV4Prefix (irrSetMatch, domainSetMatch), and every other set match is
-// an address or port leaf naming "@set".
+// an address, port, or interface leaf naming "@set".
 func setMatchLeaf(m MatchInSet) string {
 	source := m.MatchField == SetFieldSourceAddr || m.MatchField == SetFieldSourcePort
 	if strings.HasPrefix(m.SetName, irrV4Prefix) {
@@ -359,6 +373,10 @@ func setMatchLeaf(m MatchInSet) string {
 		return "source-port set"
 	case SetFieldDestPort:
 		return "destination-port set"
+	case SetFieldInputIface:
+		return "input-interface set"
+	case SetFieldOutputIface:
+		return "output-interface set"
 	}
 	return "set"
 }
@@ -373,25 +391,30 @@ func setMatchLeaf(m MatchInSet) string {
 // finite and a future enum entry that bypasses this function would
 // silently accept.
 func validateSetFieldMatch(tbl *Table, ch *Chain, term *Term, m MatchInSet, setType SetType) error {
-	isAddr := m.MatchField == SetFieldSourceAddr || m.MatchField == SetFieldDestAddr
-	isPort := m.MatchField == SetFieldSourcePort || m.MatchField == SetFieldDestPort
-	if !isAddr && !isPort {
-		return fmt.Errorf("table %q chain %q term %q: match against %q uses unknown set field %d",
-			tbl.Name, ch.Name, term.Name, m.SetName, m.MatchField)
-	}
-	if isAddr {
+	switch m.MatchField {
+	case SetFieldSourceAddr, SetFieldDestAddr:
 		if setType != SetTypeIPv4 && setType != SetTypeIPv6 {
 			return fmt.Errorf("table %q chain %q term %q: match against %q expects an ipv4/ipv6 set, set type is %s",
 				tbl.Name, ch.Name, term.Name, m.SetName, setType)
 		}
 		return validateSetFamilyCompat(tbl, ch, term, m, setType)
+	case SetFieldSourcePort, SetFieldDestPort:
+		if setType != SetTypeInetService {
+			return fmt.Errorf("table %q chain %q term %q: match against %q expects an inet-service set, set type is %s",
+				tbl.Name, ch.Name, term.Name, m.SetName, setType)
+		}
+		return nil
+	case SetFieldInputIface, SetFieldOutputIface:
+		if setType != SetTypeIfname {
+			return fmt.Errorf("table %q chain %q term %q: match against %q expects an ifname set, set type is %s",
+				tbl.Name, ch.Name, term.Name, m.SetName, setType)
+		}
+		return nil
+	default:
+		// Open SetFieldType enum; reject any unrecognized field explicitly.
+		return fmt.Errorf("table %q chain %q term %q: match against %q uses unknown set field %d",
+			tbl.Name, ch.Name, term.Name, m.SetName, m.MatchField)
 	}
-	// port field
-	if setType != SetTypeInetService {
-		return fmt.Errorf("table %q chain %q term %q: match against %q expects an inet-service set, set type is %s",
-			tbl.Name, ch.Name, term.Name, m.SetName, setType)
-	}
-	return nil
 }
 
 // validateSetFamilyCompat rejects address-field matches where the set

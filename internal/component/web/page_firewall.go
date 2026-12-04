@@ -355,6 +355,9 @@ func matchSummary(matches []firewall.Match) string {
 			parts = append(parts, bSet.Str("in set ").Str(v.SetName).String())
 		case firewall.MatchTCPFlags:
 			parts = append(parts, fmt.Sprintf("tcp flags 0x%x/0x%x", v.Flags, v.Mask))
+		case firewall.MatchHopLimit:
+			var bHop textbuf.Buffer
+			parts = append(parts, bHop.Reset().Str("hop limit ").Int(int64(v.Value)).String())
 		default:
 			parts = append(parts, fmt.Sprintf("%T", m))
 		}

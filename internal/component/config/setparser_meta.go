@@ -346,7 +346,7 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 				return p.valueLineRefusal(lineNum, name, tokens, err)
 			}
 		}
-		setLeafMeta(NormalizeLeafValue(leaf.Type, value))
+		setLeafMeta(NormalizeLeafNodeValue(leaf, value))
 		return nil
 	}
 

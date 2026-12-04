@@ -1,0 +1,76 @@
+# Test: VyOS migration feedback additions work end-to-end through the real ze
+# binary: bare host IP normalization to /32 and /128, overlapping interval sets
+# accepted by validate and warned by ze doctor, named ifname sets in
+# input-interface/output-interface, exact IPv6 hop-limit matching, and VRRP
+# checksum-mismatch diagnostic metadata.
+# VALIDATES: GitHub issue #52 firewall and VRRP doctor additions.
+# PREVENTS: CLI/config/doctor regressions where unit tests pass while the real
+# binary rejects bare IPs, overlapping sets, @ifname sets, hop-limit, or omits
+# diagnostic metadata.
+
+tmpfs=vyos-firewall.conf:terminator=EOF_FW
+firewall {
+    backend kernel;
+    table wan {
+        family inet;
+        set nets {
+            type ipv4;
+            flags-interval;
+            element 10.0.0.0/8 {}
+            element 10.1.0.0/16 {}
+        }
+        set wan_ifaces {
+            type ifname;
+            element eth0 {}
+            element eth1 {}
+        }
+        chain input {
+            type filter;
+            hook input;
+            priority 0;
+            policy drop;
+            term allow-host-v4 {
+                from {
+                    input-interface @wan_ifaces;
+                    source-address 10.44.0.15;
+                }
+                then { accept; }
+            }
+            term allow-host-v6 {
+                from {
+                    output-interface @wan_ifaces;
+                    destination-address 2001:db8::1;
+                    hop-limit 255;
+                }
+                then { accept; }
+            }
+            term allow-nets {
+                from {
+                    source-address @nets;
+                }
+                then { accept; }
+            }
+        }
+    }
+}
+EOF_FW
+
+cmd=foreground:seq=1:exec=ze config fmt vyos-firewall.conf:timeout=60s:exit=0
+expect=exit:code=0
+expect=stdout:contains=source-address 10.44.0.15/32
+expect=stdout:contains=destination-address 2001:db8::1/128
+
+cmd=foreground:seq=2:exec=ze config validate vyos-firewall.conf:exit=0
+expect=exit:code=0
+
+cmd=foreground:seq=3:exec=ze doctor --json config vyos-firewall.conf:timeout=60s
+expect=stdout:contains=doctor-firewall-set-overlap
+expect=stdout:contains=delete firewall table wan set nets element 10.1.0.0/16
+
+cmd=foreground:seq=4:exec=ze show diagnostic doctor-firewall-set-overlap:exit=0
+expect=stdout:contains=doctor-firewall-set-overlap
+expect=stdout:contains=overlapping
+
+cmd=foreground:seq=5:exec=ze show diagnostic doctor-vrrp-checksum-mismatch:exit=0
+expect=stdout:contains=doctor-vrrp-checksum-mismatch
+expect=stdout:contains=rfc5798-compatible

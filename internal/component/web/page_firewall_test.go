@@ -537,6 +537,13 @@ func TestFirewallMatchSummary(t *testing.T) {
 			want: "icmpv6 type 128",
 		},
 		{
+			name: "hop limit",
+			matches: []firewall.Match{
+				firewall.MatchHopLimit{Value: 255},
+			},
+			want: "hop limit 255",
+		},
+		{
 			name: "in set",
 			matches: []firewall.Match{
 				firewall.MatchInSet{SetName: "blocklist", MatchField: firewall.SetFieldSourceAddr},

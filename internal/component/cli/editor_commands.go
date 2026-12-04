@@ -292,7 +292,7 @@ func (e *Editor) normalizeLeafValue(path []string, key, value string) string {
 	if !ok {
 		return value
 	}
-	return config.NormalizeLeafValue(leaf.Type, value)
+	return config.NormalizeLeafNodeValue(leaf, value)
 }
 
 // isValueOrArrayLeaf reports whether key under path is a plain leaf-list

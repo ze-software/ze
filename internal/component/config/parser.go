@@ -537,8 +537,9 @@ func (p *Parser) parseLeaf(tree *Tree, name string, node *LeafNode) error {
 	}
 
 	// Rewrite the accepted value into the one spelling the tree stores
-	// (enable to true, an asdot AS number to its decimal value).
-	value = NormalizeLeafValue(node.Type, value)
+	// (enable to true, an asdot AS number to its decimal value, a bare host
+	// address on a prefix leaf to /32 or /128).
+	value = NormalizeLeafNodeValue(node, value)
 
 	// Expect semicolon
 	tok = p.tok.peek()

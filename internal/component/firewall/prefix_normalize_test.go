@@ -1,0 +1,119 @@
+// Design: docs/architecture/core-design.md -- Firewall literal-prefix input contract
+// Related: config.go -- parseAddressMatch
+
+package firewall_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/ze-software/ze/internal/component/config"
+	_ "github.com/ze-software/ze/internal/component/firewall/yang"
+)
+
+// TestFirewallBareHostNormalizedToPrefix proves that typing a bare IPv4 or IPv6
+// host address in a firewall term's source-address or destination-address is
+// accepted by both the file parser and the set-command parser, stored in the
+// config tree as /32 or /128, and serialized back in that host-prefix form.
+//
+// VALIDATES: ze-firewall-conf.yang ip-prefix union + config.NormalizeLeafNodeValue.
+// PREVENTS: bare host addresses failing validation or being presented back without /32 or /128.
+func TestFirewallBareHostNormalizedToPrefix(t *testing.T) {
+	schema, err := config.YANGSchema()
+	if err != nil {
+		t.Fatalf("YANGSchema failed: %v", err)
+	}
+
+	const fileInput = `firewall {
+    table edge {
+        family inet;
+        chain input {
+            type filter;
+            hook input;
+            priority 0;
+            policy drop;
+            term allow-host {
+                from {
+                    source-address 2001:db8::1;
+                    destination-address 10.44.0.15;
+                }
+                then {
+                    accept;
+                }
+            }
+            term allow-set {
+                from {
+                    source-address @TRUSTED;
+                    destination-address 192.0.2.0/24;
+                }
+                then {
+                    accept;
+                }
+            }
+        }
+    }
+}
+`
+	tree, err := config.NewParser(schema).Parse(fileInput)
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	assertFirewallTermAddr(t, tree, "allow-host", "source-address", "2001:db8::1/128")
+	assertFirewallTermAddr(t, tree, "allow-host", "destination-address", "10.44.0.15/32")
+	assertFirewallTermAddr(t, tree, "allow-set", "source-address", "@TRUSTED")
+	assertFirewallTermAddr(t, tree, "allow-set", "destination-address", "192.0.2.0/24")
+
+	rendered := config.Serialize(tree, schema)
+	for _, want := range []string{
+		"source-address 2001:db8::1/128",
+		"destination-address 10.44.0.15/32",
+		"source-address @TRUSTED",
+		"destination-address 192.0.2.0/24",
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("serialized config missing %q:\n%s", want, rendered)
+		}
+	}
+
+	renderedSet := config.SerializeSet(tree, schema)
+	for _, want := range []string{
+		"set firewall table edge chain input term allow-host from source-address 2001:db8::1/128",
+		"set firewall table edge chain input term allow-host from destination-address 10.44.0.15/32",
+	} {
+		if !strings.Contains(renderedSet, want) {
+			t.Errorf("serialized set config missing %q:\n%s", want, renderedSet)
+		}
+	}
+
+	const setInput = `set firewall table edge family inet
+set firewall table edge chain input type filter
+set firewall table edge chain input hook input
+set firewall table edge chain input priority 0
+set firewall table edge chain input policy drop
+set firewall table edge chain input term allow-host from source-address 2001:db8::1
+set firewall table edge chain input term allow-host from destination-address 10.44.0.15
+set firewall table edge chain input term allow-host then accept
+`
+	setTree, err := config.NewSetParser(schema).Parse(setInput)
+	if err != nil {
+		t.Fatalf("SetParser.Parse failed: %v", err)
+	}
+	assertFirewallTermAddr(t, setTree, "allow-host", "source-address", "2001:db8::1/128")
+	assertFirewallTermAddr(t, setTree, "allow-host", "destination-address", "10.44.0.15/32")
+}
+
+func assertFirewallTermAddr(t *testing.T, tree *config.Tree, term, leaf, want string) {
+	t.Helper()
+	from := tree.GetContainer("firewall").
+		GetList("table")["edge"].
+		GetList("chain")["input"].
+		GetList("term")[term].
+		GetContainer("from")
+	got, ok := from.Get(leaf)
+	if !ok {
+		t.Fatalf("term %q missing leaf %q", term, leaf)
+	}
+	if got != want {
+		t.Errorf("term %q %s = %q, want %q", term, leaf, got, want)
+	}
+}

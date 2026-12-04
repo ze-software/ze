@@ -280,10 +280,11 @@ Rule 2.
 | `source-port` | Port or range | `source-port 1024-65535;` |
 | `destination-port` | Port or range | `destination-port 22;` or `destination-port 80,443;` |
 | `protocol` | L4 protocol name (see below) | `protocol tcp;` |
-| `input-interface` | Interface name | `input-interface eth0;` |
-| `output-interface` | Interface name | `output-interface "l2tp*";` |
+| `input-interface` | Interface name, prefix wildcard, or `@ifname-set` | `input-interface eth0;` or `input-interface @lan-ifs;` |
+| `output-interface` | Interface name, prefix wildcard, or `@ifname-set` | `output-interface "l2tp*";` or `output-interface @wan-ifs;` |
 | `icmp-type` | ICMP type (name or number) | `icmp-type echo-request;` |
 | `icmpv6-type` | ICMPv6 type (name or number) | `icmpv6-type nd-neighbor-solicit;` |
+| `hop-limit` | Exact IPv6 hop limit (0-255, `ip6`/`inet`, kernel only) | `hop-limit 255;` |
 | `connection-state` | Conntrack states | `connection-state established,related;` |
 | `connection-mark` | Mark value/mask | `connection-mark 0x10/0xff;` |
 | `mark` | Packet mark value/mask | `mark 0x10/0xff;` |
@@ -341,9 +342,12 @@ Literal source and destination prefixes must use the network address. For
 example, `source-address 10.10.10.1/30` is refused because it matches the network
 `10.10.10.0/30`. The error identifies the term and gives the corrected statement,
 `source-address 10.10.10.0/30`. The same rule applies to IPv6. To match one host,
-use `/32` for IPv4 or `/128` for IPv6. Named-set references such as
-`source-address @trusted-hosts` keep their existing behavior.
+you may write `/32` or `/128`, or type the bare host address (`10.44.0.15` or
+`2001:db8::1`); Ze stores and presents a bare host address as `/32` or `/128`.
+Named-set references such as `source-address @trusted-hosts` keep their existing
+behavior.
 <!-- source: internal/component/firewall/config.go -- parseAddressMatch -->
+<!-- source: internal/component/config/setparser.go -- NormalizeLeafNodeValue -->
 
 Offline validation, startup and configuration verify apply this check before
 the firewall changes. A refused reload keeps the active configuration and rules.
@@ -678,11 +682,17 @@ before apply:
 - **Address family and zones:** Every element in an `ipv4` or `ipv6` set must
   match the set type, with no IPv6 zone identifier and no IPv4-mapped IPv6
   address.
-- **Non-overlapping intervals:** Overlapping prefixes or host addresses inside
-  a `flags-interval` set are refused. Adjacent non-overlapping intervals (for
-  example `192.0.2.0/25` and `192.0.2.128/25`) are accepted.
+- **Overlapping intervals:** Overlapping prefixes or host addresses inside a
+  `flags-interval` set (for example `192.168.0.0/16` and `192.168.8.0/24`) are
+  accepted in configuration. The `kernel` backend coalesces overlapping ranges
+  into sorted, non-overlapping half-open intervals in nftables so the kernel
+  matches their union, and `ze doctor` reports the overlap as a warning
+  (`doctor-firewall-set-overlap`) with the command to remove the redundant
+  element. Adjacent non-overlapping intervals (for example `192.0.2.0/25` and
+  `192.0.2.128/25`) remain separate and produce no warning.
 
-<!-- source: internal/component/firewall/model.go -- Set.Validate, validateFlags, validateElements, validateCIDRElement, validateNoOverlappingIntervals -->
+<!-- source: internal/component/firewall/model.go -- Set.Validate, Set.OverlappingIntervals, validateFlags, validateElements, validateCIDRElement -->
+<!-- source: internal/component/firewall/doctor_overlap.go -- checkOverlappingIntervalSets -->
 
 If a startup configuration file holds an invalid firewall set, `ze start`
 refuses to start and exits 1, naming the set, the element and the fix: the
