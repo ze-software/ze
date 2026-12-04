@@ -554,6 +554,11 @@ rule: it goes in the spec or commit it applies to.
   would write, and what then happens, before or beside the general statement. A question to
   him is asked one at a time, with a small example, the choices, and the one
   recommended.
+- A design question whose answer follows from what Thomas has already said, or
+  from how the design fits together, is not put to him as a choice. The main
+  session states the answer it believes is right and why, showing how the
+  pieces fit, with the configuration an operator would write, so that he can
+  check its understanding and correct it.
 - Thomas is not an agent, and a message to him is never written in the
   vocabulary agents use among themselves. Every term in it is explained in
   plain words, and an internal label (an acceptance-criterion or choice
