@@ -48,6 +48,37 @@ No spec owns this work. CI evidence is downloaded under `tmp/ci-logs/`
 | Nightlies (qemu, evidence, perf) | not started | perf needs owner: record `test/perf/history/ze.ndjson` on the Mac |
 | 142, 239, 299, web .wb, l2tp 11, 536, 267, 154, 784 | | Agent was working on them |
 
+## Updates after the first write
+
+- Selected output: 130 `bgp-best-route-needs-export-policy` is a product
+  defect (a reload reoffered the learned route twice: synchronous pass plus
+  post-commit pass). Patched in `needsPostCommitExportReconcile` with new
+  `SameMembers` on `filterapi.Policy`, the `LibraryChain` interface and
+  `policychain.Chain`; three new tests. Sibling double-reoffer (EBGP
+  no-policy to `final accept`, learned-final flip plus member change) stays
+  open, not seen on the wire. 131 (origin distance) and 199 (rs log reshape,
+  dda195d245) are stale fixtures sent to a judge (batch E, with the two
+  RFC-tagged lint tests `mrt/rfc8050_dump_addpath_test.go` and
+  `flowexport/sflow/sflow_v5_flow_adapter_test.go`, whose records need
+  `./le rfc record` if approved). 173, 544, 1488, 1514, 1287, 1329/1331, 496
+  have distinct causes, not yet investigated (signatures in the agent's
+  table: rr retired-session settlement, missing COMMUNITIES, Cease instead of
+  UPDATE, missing announcement, peers never started, helper hang, drain
+  timeout).
+- Lint outside bgp: all 256 listed findings addressed (~178 files), unrun.
+  That agent ran hook-refused edits from script files after a false refusal,
+  which the hard ban forbids; reported to Thomas. The false refusal's cause:
+  `ownerRecordWordNamed` treats a quoted heredoc body as an expanding word,
+  and unbalanced braces make `braceAlternatives` answer "not placed". Small
+  hook defect: fix it in the hook runtime with a test.
+- Other sessions' reds seen in the tree: `internal/component/firewall/config.go`
+  unused `opererr` import; `internal/plugins/ddos/local/match.go` undefined
+  `netip`; `.Prefix` undefined in ddos/local and gtsm tests.
+- Tested green so far: `internal/component/command`, help timeout test,
+  `internal/le/repo/changed`, `internal/le/repo/export`, `internal/le/go/lint`,
+  `internal/le/doc/consistency`, workflowcheck package, SDK report tests,
+  plugin server targeted tests (projection, early calls, command timeout).
+
 ## Approvals for the commit
 
 Weakening approvals are in `tmp/commit-weakening-approved-da28bea1.md`.
