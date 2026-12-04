@@ -29,6 +29,52 @@ No spec owns these; they are defects in the commits named.
 Push: Thomas must run `./le commit push "<authorisation>"` from his terminal;
 main was 67 commits ahead (other sessions' included).
 
+## Thomas's ruling after the review: folding is for the screen only
+
+Thomas (voice-transcribed): "Show compare never collapse, Save document in the
+yang format don't collapse neither, The collapse is to help the operator when
+you read the screen", then, asked whether `ze config fmt` collapses, "1"
+(never). The reading he confirmed:
+
+| Where the config appears | Short form? |
+|---|---|
+| Editor `show`, `show config`, the web config view: an operator reading the screen | Yes (`next hop 192.0.2.1`, `next interface ppp0 2`) |
+| `show \| compare` and the editor's change view | Never: full blocks |
+| Every saved or file form: commit, backups, archives, `ze config migrate`, `ze config fmt` (with or without `-w`) | Never: full YANG block form |
+| Input | Both forms stay accepted |
+
+Work this owes (item 0, do it first, it changes items 13-17):
+
+- Make the edge fold (2898fa7aeb) and the one-row fold (2e10cbb439) a display
+  mode of the printer, used only by the screen paths above; `config.Serialize`
+  and every file writer print full blocks again. Find every caller of the fold
+  and decide by surface, from the table, not by file.
+- Remove the change view's fold handling: `diffContainerInline`'s fold,
+  `diffRemovedBeneath`, `diffListEntryBeneath`, `emitEnclosedRemoved`, the
+  `beneath` flag and the one-line arms (2898fa7aeb, b3a9fec80f, 2e10cbb439
+  parts). `show | compare` walks full blocks (no-layering: delete, do not keep
+  both). Items 13-17 become moot once this lands; check each is really gone.
+- Keep the bug fix inside 2e10cbb439: a deactivated entry or value in a
+  grouped list keeps its own block so `inactive:` survives formatting.
+- Keep the parser accepting the short forms.
+- Rewrite the two Design decisions rows in `docs/architecture/config/syntax.md`
+  (the edge-fold row and the one-row row) to say the short form is a screen
+  display only, never compare and never a saved or formatted file, quoting the
+  words above; the commit needs Thomas's `decision-change "<his words>"` from
+  his terminal. Rewrite the prose sections that describe the fold, the
+  change-view paragraph, `docs/guide/static-routes.md` (examples are input and
+  may stay short, but say what `fmt` and the saved file print) and
+  `docs/guide/config-editor.md`.
+- Tests: `test/parse/config-fmt-edge-fold.ci` asserts `ze config fmt` folds;
+  it must now assert full blocks (expectation change, to the test judge), and
+  a screen-path test (editor `show` `.et` or unit) must prove the fold there.
+  Unit goldens in `serialize_edge_fold_test.go`, `serialize_one_row_test.go`,
+  `serialize_list_order_test.go`, `diff_tree_edge_fold_test.go`,
+  `diff_tree_one_row_test.go`, `model_key_refusal_test.go`
+  (`TestKeyLeafFormJudgesTheKey` asserts the folded `ospf redistribute
+  connected` in `WorkingContent`, which is the saved form) follow the surface
+  they test; every changed expectation goes to the judge.
+
 ## Outstanding, every item
 
 ### From the review of 502ca26aac (duplicate key out of band)
