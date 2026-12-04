@@ -79,6 +79,23 @@ No spec owns this work. CI evidence is downloaded under `tmp/ci-logs/`
   `internal/le/doc/consistency`, workflowcheck package, SDK report tests,
   plugin server targeted tests (projection, early calls, command timeout).
 
+- Remaining functional agent: `help command` slowness fixed (one
+  registration read per catalog: `command.ReadDeclarations`, also in le's
+  catalog twins); lg-error-fragment/lg-stream-error fixed (test LG server
+  sets open auth mode); 142 fixture+.ci refreshed to the three `set bfd
+  profile ... auth` commands (a657d4d7fd) and NEEDS A JUDGE before commit.
+  Proposed for a judge, not edited: 239 bmp-receiver-bind-conflict-external
+  expects exit 1 (ruling `plan/records/ruling-optional-plugin-boot-failure.md`
+  item 2; drop seq=4, keep `bmp-bind-free`); web admin-command-posts-argument
+  line 35 → `This command needs a running daemon with a loaded configuration.`;
+  admin-command-help-posts-name → `unknown command: list`;
+  cli-control-explanation (probe a childless command); 
+  config-range-length-pattern-refusal (convert like its .ci twin, b1eba99cf9).
+  Not investigated: web cli-session-format (browser timeout), web
+  discard-saved-leaf (`show confirmed` answers empty after commit: possible
+  real fault), l2tp 11, plugin 536, 267, 154, 784.
+  `lookupCommandHelp` "unknown command: X" lacks why/fix (user-facing-errors).
+
 ## Approvals for the commit
 
 Weakening approvals are in `tmp/commit-weakening-approved-da28bea1.md`.
