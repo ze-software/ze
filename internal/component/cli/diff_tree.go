@@ -389,7 +389,8 @@ func diffContainerInline(lines *[]diffLine, origChild, modChild *config.Tree, na
 // diffRemovedBeneath emits, as removed rows at indent, what the original
 // printed beneath a statement whose working form is one line: a folded
 // container, or a list entry printed on one line (a key-only entry, a
-// positional row, an inline entry). It walks the two bodies as blocks and keeps
+// positional row, a list's one row on its own line, an inline entry). It
+// walks the two bodies as blocks and keeps
 // only the walk's removed rows. Every other row of that walk describes the one
 // working statement the caller already wrote as its one line, so emitting it
 // would break the one-to-one map between non-removed rows and working lines.
@@ -472,16 +473,20 @@ func diffListEntries(lines *[]diffLine, orig, mod *config.Tree, name string, nod
 		anchor = key
 		anchored = true
 	}
-	grouped := false
-	removedGrouped := false
+	form, removedForm := listEntryFormStatement, listEntryFormStatement
 	if list, ok := node.(*config.ListNode); ok {
-		removedGrouped = config.ListUsesMultiBlock(origEntries, list)
 		entries := modEntries
 		if len(entries) == 0 {
 			entries = origEntries
 		}
-		grouped = config.ListUsesMultiBlock(entries, list)
+		form = listEntryFormOf(entries, list)
+		// A removed entry takes the working list's positional form only when
+		// the original wrote it positionally too.
+		if config.ListUsesMultiBlock(origEntries, list) {
+			removedForm = form
+		}
 	}
+	grouped := form == listEntryFormRow
 	prefix := strings.Repeat("\t", indent)
 	groupMarker := diffUnchanged
 	if len(origKeys) == 0 {
@@ -496,14 +501,14 @@ func diffListEntries(lines *[]diffLine, orig, mod *config.Tree, name string, nod
 	}
 	emitRemoved := func(keys []string) {
 		for _, key := range keys {
-			text, _ := diffPrintedListEntry(name, orig.ListEntryKey(name, key), origEntries[key], node, grouped && removedGrouped)
+			text, _ := diffPrintedListEntry(name, orig.ListEntryKey(name, key), origEntries[key], node, removedForm)
 			emitReindentedLines(lines, text, diffRemoved, indent)
 		}
 	}
 	emitRemoved(leading)
 	for _, key := range modKeys {
 		entry := modEntries[key]
-		text, block := diffPrintedListEntry(name, mod.ListEntryKey(name, key), entry, node, grouped)
+		text, block := diffPrintedListEntry(name, mod.ListEntryKey(name, key), entry, node, form)
 		switch {
 		case origEntries[key] == nil, moved[key]:
 			emitReindentedLines(lines, text, diffAdded, indent)
@@ -607,19 +612,54 @@ func diffListEntry(lines *[]diffLine, orig, mod *config.Tree, node config.Node, 
 	*lines = append(*lines, printed[len(printed)-1])
 }
 
+// listEntryForm names the statement shape the working printer gives the
+// entries of a list, which the change view follows (diffListEntries).
+type listEntryForm uint8
+
+const (
+	listEntryFormUnspecified listEntryForm = iota
+	// listEntryFormStatement is the entry's own statement: its block, its key
+	// line or its one-line leaf-list form (config.WriteListEntry).
+	listEntryFormStatement
+	// listEntryFormRow is a positional row inside the list's grouped block.
+	listEntryFormRow
+	// listEntryFormRowLine is the one entry's row on the list's own line,
+	// "interface ppp0 2" (config.ListPrintsOneRow).
+	listEntryFormRowLine
+)
+
+// listEntryFormOf answers the form Serialize gives the entries of list.
+// entries MUST be the complete entry map.
+func listEntryFormOf(entries map[string]*config.Tree, list *config.ListNode) listEntryForm {
+	if config.ListPrintsOneRow(entries, list) {
+		return listEntryFormRowLine
+	}
+	if config.ListUsesMultiBlock(entries, list) {
+		return listEntryFormRow
+	}
+	return listEntryFormStatement
+}
+
 // diffPrintedListEntry delegates shape and quoting to the working serializer.
-// key is the key as written (config.Tree.ListEntryKey).
+// key is the key as written (config.Tree.ListEntryKey). form applies to a
+// ListNode; the other kinds have one form each.
 // Only the three list node kinds dispatched by diffWalkNode reach this helper.
-func diffPrintedListEntry(name, key string, entry *config.Tree, node config.Node, grouped bool) (string, bool) {
+func diffPrintedListEntry(name, key string, entry *config.Tree, node config.Node, form listEntryForm) (string, bool) {
 	var text textbuf.Buffer
 	block := true
 	switch n := node.(type) {
 	case *config.ListNode:
-		if grouped {
+		switch form {
+		case listEntryFormRow:
 			config.WritePositionalListEntry(&text, entry, key, n, "")
 			block = false
-		} else {
+		case listEntryFormRowLine:
+			config.WriteOneRowListEntry(&text, entry, name, key, n, "")
+			block = false
+		case listEntryFormStatement:
 			block = config.WriteListEntry(&text, entry, name, key, n, "", "")
+		case listEntryFormUnspecified:
+			panic("BUG: diffPrintedListEntry: no list entry form chosen")
 		}
 	case *config.FlexNode:
 		config.WriteFlexListEntry(&text, entry, name, key, n, "")

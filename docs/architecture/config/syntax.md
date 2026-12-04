@@ -221,7 +221,7 @@ next hop 192.0.2.1
 rather than `next { hop 192.0.2.1 }`. The fold stops at one level: a
 container holding a container keeps its braces, and so does a container
 holding two statements, or an entry with a value, such as a hop with a
-`weight`. The parser reads the inline line through automatic brace insertion,
+`weight` (the one entry of a grouped list is the exception, below). The parser reads the inline line through automatic brace insertion,
 so it reads back to the same tree as the block. `ze config fmt`, the editor's
 `show` with or without columns, and its change view print these inline lines;
 the blame view (`show | blame`) writes every container as a block. The one
@@ -246,22 +246,56 @@ Repeated Flex values keep the container's block, because each value needs its
 own statement. Value-or-array leaves retain all their members. Comments or
 deactivation markers inside the container also keep the block, and so does a
 comment on the folded entry, because the parser would give a comment on the
-inline line to the container. A list the printer groups into one multi-entry
-block (a keyed list of at most two leaves, `interface { ppp0 }`) keeps its
-container's block too, because the group does not print as one line. A
-static route through an interface therefore prints in full:
+inline line to the container.
+
+A list the printer groups into one multi-entry block (a list with one key
+leaf whose other children are at most two plain leaves, written `interface {
+ppp0 2; eth0 }`) prints its entry on the list's own line when it holds
+exactly one: the row the group would hold, after the list name, values
+included, `interface ppp0 2`. A container whose only statement is that list
+folds onto the line under the one-level rule, so a static route through one
+interface prints:
 
 ```
-next {
-	interface {
-		ppp0
-	}
+route 0.0.0.0/0 {
+	next interface ppp0 2
 }
 ```
 
-This is a recorded decision, open to review (Design decisions, below):
-folding a one-row group would change every one-row group the printer writes.
-<!-- source: internal/component/config/serialize.go -- CanInlineContainer, canInlineListEntry, printedChildrenLocked, writeInlineContainerChild, writeInlineLeaf, writeInlineListEntryKey -->
+Two entries keep the group, one row each, and the container keeps its block.
+The rule holds for every grouped list (an `nlri` with one family line, an
+OSPF `redistribute` with one source), not only for static routes. The parser
+reads the line with the reader it calls for each row of the group
+(`parseListInlineEntry`), so the line and the group read back to the same
+tree: the values land in the list's child order, and a key or value holding
+a space or a character the tokenizer splits on is quoted on the line as it
+is in the group. The entry's comments above the line and after it are the
+ones the group carried, and the parser gives them back to the entry. Where
+the line would not read back the same, the printer keeps another form:
+
+| Shape | Form kept | Why |
+|-------|-----------|-----|
+| A list keyed by several leaves | The group | The row's first word is only the first part of the entry's address |
+| An entry or a value deactivated | One block per entry | A row has no place for `inactive:`, and the group printed the entry active (it lost the deactivation before this rule) |
+| An entry setting a later child with an earlier one unset | One block per entry | The later value would read back into the earlier child |
+| A comment inside an entry | One block per entry | A row has no line for it |
+| An entry whose key is one of the list's child names | One block per entry | The parser reads `name { use 000 }` as an anonymous entry setting `use` |
+| A comment above or after the entry, inside a container that would fold | The container's block, the entry on its own line | The parser gives a comment on a folded line to the container |
+
+`ze config fmt`, the editor's `show` with or without columns and the change
+view print the same lines. The blame view writes every container as a block,
+so it prints `interface ppp0 2` inside `next`'s block; with `show` columns on,
+a group of two or more entries still prints one statement per entry (`name
+key {` with its block, or the key line alone), as it did before this rule. A comment read inside the group's braces belongs to the
+entry, so the line prints it above. In the change view, an entry removed
+beside a list now printed this way follows the line as a removed row in the
+same form: deleting the second of two interfaces shows `~ next interface
+ppp0 2` followed by `- interface eth0 3`. Adding a second interface shows the
+container and the group opened again, with the new row added.
+<!-- source: internal/component/config/serialize.go -- CanInlineContainer, canInlineListEntry, printedChildrenLocked, writeInlineContainerChild, writeInlineLeaf, writeInlineListEntryKey, ListPrintsOneRow, ListUsesMultiBlock, entriesArePositional, WriteOneRowListEntry, writePositionalRow -->
+<!-- source: internal/component/config/serialize_annotated.go -- serializeAnnotatedList -->
+<!-- source: internal/component/config/serialize_blame.go -- serializeBlameList -->
+<!-- source: internal/component/cli/diff_tree.go -- listEntryFormOf, diffPrintedListEntry -->
 <!-- source: internal/component/cli/diff_tree.go -- diffContainerInline, diffListEntry, diffRemovedBeneath -->
 
 A bare presence container or a leaf declared `type empty` is a flag. Its
@@ -422,7 +456,10 @@ hint still lands on the row it names.
 The serializer writes the one-line form back for a list whose schema has exactly
 ONE child and that child is a leaf-list. Every other list keeps the block form,
 because the one-line form drops the child NAME and a reader could not tell which
-leaf the members landed in. A list with an entry whose key is one of its child
+leaf the members landed in. The exception is a list the printer groups into
+positional rows, whose child order already names each value: holding one
+entry, it prints that row on its own line (`interface ppp0 2`, "Container
+(block)" above). A list with an entry whose key is one of its child
 names is written one block per entry, never as `name { key value }`, which
 reads back as an anonymous entry setting that child (`entriesArePositional`).
 <!-- source: internal/component/config/parser_list.go -- parseListInlineEntry, setInlineLastChild, isInlineLeafListChild, refuseInlineSlot, inlineSlotTakesValue -->
@@ -680,8 +717,9 @@ change. Ephemeral nodes remain omitted; hidden persisted nodes still count.
 <!-- source: internal/component/config/prune.go -- PruneUnchanged, SubtreesEqual -->
 
 The visual diff uses the same entry writers as the hierarchical printer,
-including grouped positional rows and inline leaf-list entries.
-<!-- source: internal/component/config/serialize.go -- ListUsesMultiBlock, WriteListEntry, WritePositionalListEntry, WriteFlexListEntry, WriteInlineListEntry -->
+including grouped positional rows, a grouped list's one row on its own line
+and inline leaf-list entries.
+<!-- source: internal/component/config/serialize.go -- ListUsesMultiBlock, ListPrintsOneRow, WriteListEntry, WritePositionalListEntry, WriteOneRowListEntry, WriteFlexListEntry, WriteInlineListEntry -->
 
 `ze config diff` compares every root of the two configurations. The `bgp`
 block is compared resolved, after group and bgp-level values are inherited
@@ -2494,7 +2532,7 @@ Ze defines custom extensions in `ze-extensions.yang` that control config parsing
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | The hierarchical printer drops the braces at the edge of the tree, where a block holds one statement with nothing beneath it: a list entry with a key and nothing inside it prints as `hop 192.0.2.1`, and a non-presence container whose only statement is such an entry prints on its line, `next hop 192.0.2.1`. In Thomas's words (voice-transcribed): "we should always remove the {} if there is only one choice .. so next { hop -> next hop", then "at the edge". | An empty `{ }` block printed for a key-only list entry, or braces printed around a container's lone key-only entry. A fold of more than one level, or of a block that holds two statements or anything beneath its statement. A printed form that parses back to another tree | docs/architecture/config/syntax.md | 2026-12-04 |
-| A list the printer groups into one multi-entry block keeps its braces under the edge rule: a static route through an interface prints `next { interface { ppp0 } }`, never `next interface ppp0`. Folding a one-row group would change how every one-row group in the configuration prints, not only this one, so the grouped form stays until Thomas reviews it. In Thomas's words (voice-transcribed): "Document the rule and we can always review it later". | Folding a grouped multi-entry list, or the container around it, onto one line without a new decision | docs/architecture/config/syntax.md | 2026-12-04 |
+| A list the printer groups into one multi-entry block prints its entry on the list's own line, values included, when it holds exactly one and the line reads back to the same tree, and the container around it folds onto that line under the edge rule: a static route through one interface prints `next interface ppp0` or `next interface ppp0 2`, and two interfaces keep `next { interface { ppp0 2; eth0 } }`. The rule covers every grouped list in the configuration, not only static routes, and amends the edge rule above for them. In Thomas's words (voice-transcribed): "if the configuration only defines one, we should collapse if there is no ambiguity", then, asked about a weighted interface, "why not: next interface ppp0 2 ?". | A one-entry group printed as a block of one row. The one-line form for a grouped list holding two entries. A one-line form that would read back to another tree: an entry of a list keyed by several leaves, a deactivated entry or value, a value set after an unset earlier one, a comment inside the entry, and a comment on the entry inside a container that would fold | docs/architecture/config/syntax.md | 2026-12-04 |
 
 ---
 

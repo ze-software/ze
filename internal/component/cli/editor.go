@@ -920,6 +920,14 @@ func (e *Editor) serializeBareListAtPath(tree *config.Tree, path []string) (stri
 	var b textbuf.Buffer
 	switch n := node.(type) {
 	case *config.ListNode:
+		if config.ListPrintsOneRow(entries, n) {
+			for _, key := range keys {
+				if entry := entries[key]; entry != nil {
+					config.WriteOneRowListEntry(&b, entry, name, parent.ListEntryKey(name, key), n, "")
+				}
+			}
+			return b.String(), true
+		}
 		if config.ListUsesMultiBlock(entries, n) {
 			b.Str(name).Str(" {\n")
 			for _, key := range keys {

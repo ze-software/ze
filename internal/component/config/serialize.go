@@ -15,10 +15,11 @@ import (
 // maxInlineDepth controls the maximum container inlining depth in serialized output.
 // When set to 1, a container whose one statement sits at the edge of the tree
 // is serialized inline: one leaf child ("local ip 1.2.3.4" instead of
-// "local {\n\tip 1.2.3.4\n}"), or one key-only list entry ("next hop
-// 192.0.2.1" instead of "next {\n\thop 192.0.2.1\n}"). A container child, a
-// list entry with anything beneath it and repeated Flex children keep the
-// block form, so a container holding a container never folds.
+// "local {\n\tip 1.2.3.4\n}"), one key-only list entry ("next hop
+// 192.0.2.1" instead of "next {\n\thop 192.0.2.1\n}"), or the one row of a
+// list the printer would group ("next interface ppp0 2", ListPrintsOneRow). A
+// container child, a list entry with a block beneath it and repeated Flex
+// children keep the block form, so a container holding a container never folds.
 const maxInlineDepth = 1
 
 // CanInlineContainer reports whether a container's only child can be written
@@ -82,17 +83,18 @@ func CanInlineContainer(tree *Tree, node *ContainerNode) bool {
 }
 
 // canInlineListEntry reports whether list name of tree, the only statement of a
-// container, is one key-only entry, which the container writes on its own
-// line as "next hop 192.0.2.1". parseContainer reads that line back through
-// automatic brace insertion: the list name is a child the container declares,
-// so parseList reads the key and parseListInlineEntry stores the same empty
-// entry that `hop 192.0.2.1 { }` stores.
+// container, is one entry the container writes on its own line: a key-only
+// entry, "next hop 192.0.2.1", or the one row of a list the printer would
+// group, "next interface ppp0 2" (ListPrintsOneRow). parseContainer reads
+// that line back through automatic brace insertion: the list name is a child
+// the container declares, so parseList reads the key and
+// parseListInlineEntry stores the entry the block or the group stores.
 //
 // The entry's own comments refuse the fold too: the parser gives a comment on
 // the folded line to the container, the statement it reads, so a comment of
-// the entry would move to the container. A list the printer groups into one
-// multi-entry block ("interface {\n\tppp0\n}") does not print as one line,
-// which the promise of CanInlineContainer needs. A ze:ephemeral list never
+// the entry would move to the container. A positional list that
+// ListPrintsOneRow refuses keeps its group, which does not print as one line,
+// as the promise of CanInlineContainer needs. A ze:ephemeral list never
 // reaches here: printedChildrenLocked does not count it. Caller holds the
 // read lock of the tree that holds entries.
 func canInlineListEntry(tree *Tree, name string, list *ListNode) bool {
@@ -100,14 +102,17 @@ func canInlineListEntry(tree *Tree, name string, list *ListNode) bool {
 	if len(entries) != 1 {
 		return false
 	}
-	if ListUsesMultiBlock(entries, list) {
-		return false
-	}
 	for key, entry := range entries {
-		if !keyOnlyListEntry(entry, tree.listEntryKeyLocked(name, key), list) {
+		if entry.hasStatementComments() {
 			return false
 		}
-		return !entry.hasStatementComments()
+		if ListPrintsOneRow(entries, list) {
+			return true
+		}
+		if ListUsesMultiBlock(entries, list) {
+			return false
+		}
+		return keyOnlyListEntry(entry, tree.listEntryKeyLocked(name, key), list)
 	}
 	return false
 }
@@ -213,8 +218,9 @@ func writeListKey(b *textbuf.Buffer, node *ListNode, key string) {
 
 // serializeContainerInline writes a container CanInlineContainer accepted on
 // one line, without braces: "containerName childName value\n" for its one
-// leaf, "containerName listName key\n" for its one key-only list entry, with
-// the container's own comments above the line and after it.
+// leaf, "containerName listName key\n" for its one key-only list entry,
+// "containerName listName key value\n" for the one row of a grouped list,
+// with the container's own comments above the line and after it.
 func serializeContainerInline(b *textbuf.Buffer, child *Tree, name string, node *ContainerNode, indent int) {
 	child.mu.RLock()
 	defer child.mu.RUnlock()
@@ -233,7 +239,8 @@ func serializeContainerInline(b *textbuf.Buffer, child *Tree, name string, node 
 }
 
 // writeInlineContainerChild writes the one statement of an inline container:
-// " name value" for a leaf, " name key" for a key-only list entry. Caller
+// " name value" for a leaf, " name key" for a key-only list entry, " name key
+// value" for the one row of a grouped list. Caller
 // holds child.mu.RLock. The child is always one the schema declares:
 // CanInlineContainer refuses a container whose one statement is not.
 func writeInlineContainerChild(b *textbuf.Buffer, child *Tree, node *ContainerNode) {
@@ -258,13 +265,21 @@ func writeInlineContainerChild(b *textbuf.Buffer, child *Tree, node *ContainerNo
 }
 
 // writeInlineListEntryKey writes " name key" for the one entry list name holds
-// in tree, and reports whether it held one. Caller holds tree.mu.RLock and
-// selected the form with CanInlineContainer.
+// in tree, followed by its values when the list prints that entry as a
+// positional row (ListPrintsOneRow), and reports whether it held one. Caller
+// holds tree.mu.RLock and selected the form with CanInlineContainer.
 func writeInlineListEntryKey(b *textbuf.Buffer, tree *Tree, name string, node *ListNode) bool {
-	for key := range tree.lists[name] {
+	entries := tree.lists[name]
+	for key, entry := range entries {
+		written := tree.listEntryKeyLocked(name, key)
 		b.Str(" ")
 		b.Str(name)
-		writeListKey(b, node, tree.listEntryKeyLocked(name, key))
+		if ListPrintsOneRow(entries, node) {
+			b.Str(" ")
+			writePositionalRow(b, entry, written, node)
+			return true
+		}
+		writeListKey(b, node, written)
 		return true
 	}
 	return false
@@ -573,10 +588,14 @@ func serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Node, indent
 			break
 		}
 		if entries := tree.lists[name]; entries != nil {
-			if ListUsesMultiBlock(entries, n) {
+			switch {
+			case ListPrintsOneRow(entries, n):
+				// The one row on the list's own line: name key val1 val2
+				serializeListOneRow(b, tree, name, n, prefix)
+			case ListUsesMultiBlock(entries, n):
 				// Multi-entry block: name { key1 val1; key2; ... }
 				serializeListMultiBlock(b, tree, name, n, indent)
-			} else {
+			default:
 				// Individual blocks: name key { ... }
 				serializeListBlocks(b, tree, name, n, indent, "")
 			}
@@ -658,12 +677,40 @@ func allChildrenAreLeaves(n *ListNode) bool {
 	return true
 }
 
-// ListUsesMultiBlock reports whether the whole list prints as one block of
-// positional rows. Callers MUST pass the complete entry map, not a singleton:
-// one non-positional entry changes the form of every sibling. Callers of
-// WritePositionalListEntry MUST select that form through this predicate.
+// ListUsesMultiBlock reports whether the whole list prints in positional
+// form: one block of positional rows, or, for a list ListPrintsOneRow
+// accepts, its one row on the list's own line. Callers MUST pass the complete
+// entry map, not a singleton: one non-positional entry changes the form of
+// every sibling. Callers of WritePositionalListEntry MUST select that form
+// through this predicate, and through ListPrintsOneRow before it.
 func ListUsesMultiBlock(entries map[string]*Tree, node *ListNode) bool {
 	return usesMultiBlockForm(node) && entriesArePositional(entries, node)
+}
+
+// ListPrintsOneRow reports whether a positional list (ListUsesMultiBlock)
+// holds one entry, which prints as its row on the list's own line,
+// "interface ppp0 2", rather than as a group of one row,
+// "interface {\n\tppp0 2\n}" (syntax.md, "Design decisions"). The line is
+// the group's row with the list's name in front, and parseList reads it
+// through parseListInlineEntry, the reader parseListInlineBlock calls for
+// each row of the group, so the line and the group read back to one tree.
+// The entry's comments above the line and after it are the group's, which
+// the parser gives to that entry in both forms.
+//
+// A list keyed by several leaves keeps its group: the row's first word is
+// only the first part of the entry's address, and the fold is held to the
+// lists whose key is one word. Every other refusal is ListUsesMultiBlock's,
+// so a deactivated entry, a deactivated value, a comment inside the entry
+// and a value missing before a later one never reach the line. Callers MUST
+// pass the complete entry map.
+func ListPrintsOneRow(entries map[string]*Tree, node *ListNode) bool {
+	if len(entries) != 1 {
+		return false
+	}
+	if node.HasMultiLeafKey() {
+		return false
+	}
+	return ListUsesMultiBlock(entries, node)
 }
 
 // entriesArePositional reports whether every entry can be written in the
@@ -674,7 +721,9 @@ func ListUsesMultiBlock(entries map[string]*Tree, node *ListNode) bool {
 // So is a list with a comment inside an entry, which a positional line has no
 // room for, and a list with an entry whose key is one of its child names: the
 // parser reads `name { use 000 }` as an anonymous entry setting `use`
-// (parseList), while `name use { ... }` keeps `use` as the key.
+// (parseList), while `name use { ... }` keeps `use` as the key. A deactivated
+// entry or value keeps the blocks too: a row has no place for an `inactive:`
+// marker (parseListInlineBlock reads none), so the group printed it active.
 func entriesArePositional(entries map[string]*Tree, n *ListNode) bool {
 	for key := range entries {
 		if n.Get(key) != nil {
@@ -684,8 +733,16 @@ func entriesArePositional(entries map[string]*Tree, n *ListNode) bool {
 	for _, entry := range entries {
 		entry.mu.RLock()
 		inner := entry.hasInnerCommentsLocked()
+		inactive := entry.inactive
+		inactiveLeaves := len(entry.inactiveValues) + len(entry.inactiveMembers)
 		entry.mu.RUnlock()
 		if inner {
+			return false
+		}
+		if inactive {
+			return false
+		}
+		if inactiveLeaves > 0 {
 			return false
 		}
 		gap := false
@@ -740,6 +797,15 @@ func serializeListMultiBlock(b *textbuf.Buffer, tree *Tree, name string, node *L
 	b.Str("}")
 	writeCommentAfter(b, comments.Trailing)
 	b.Str("\n")
+}
+
+// serializeListOneRow writes the one entry of a list ListPrintsOneRow accepted
+// as its row on the list's own line (WriteOneRowListEntry). Caller holds
+// tree.mu.RLock.
+func serializeListOneRow(b *textbuf.Buffer, tree *Tree, name string, node *ListNode, prefix string) {
+	for key, entry := range tree.lists[name] {
+		WriteOneRowListEntry(b, entry, name, tree.listEntryKeyLocked(name, key), node, prefix)
+	}
 }
 
 // serializeListBlocks writes one block per list entry: "name key { ... }".
@@ -805,6 +871,32 @@ func WriteListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *List
 // of indentation tabs.
 func WritePositionalListEntry(b *textbuf.Buffer, entry *Tree, key string, node *ListNode, prefix string) {
 	b.Str(prefix)
+	writePositionalRow(b, entry, key, node)
+	b.Str("\n")
+}
+
+// WriteOneRowListEntry writes the one entry of a list on the list's own line,
+// "interface ppp0 2": the list name, then the row a group would hold, with
+// the entry's comments above the line and after it. The caller MUST select
+// the form with ListPrintsOneRow over the whole list and pass the key as
+// written (Tree.ListEntryKey) and a prefix consisting only of indentation
+// tabs.
+func WriteOneRowListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *ListNode, prefix string) {
+	comments := entry.commentsOfBlock().Statement
+	writeCommentsAbove(b, prefix, comments)
+	b.Str(prefix)
+	b.Str(name)
+	b.Str(" ")
+	writePositionalRow(b, entry, key, node)
+	writeCommentAfter(b, comments.Trailing)
+	b.Str("\n")
+}
+
+// writePositionalRow writes a positional row with no indentation and no line
+// end: the key as written, then each value in the list's child order, each
+// quoted where the tokenizer would split it. The caller MUST NOT hold
+// entry.mu: Get takes it.
+func writePositionalRow(b *textbuf.Buffer, entry *Tree, key string, node *ListNode) {
 	b.Str(QuoteIfNeeded(ListKeyOpeningValue(node, key)))
 	for _, childName := range node.Children() {
 		if v, ok := entry.Get(childName); ok {
@@ -812,7 +904,6 @@ func WritePositionalListEntry(b *textbuf.Buffer, entry *Tree, key string, node *
 			b.Str(QuoteIfNeeded(v))
 		}
 	}
-	b.Str("\n")
 }
 
 // WriteFlexListEntry writes one named Flex block in its canonical file form.

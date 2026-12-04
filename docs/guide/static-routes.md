@@ -39,7 +39,7 @@ routing-table {
 static {
     table lns {
         route 0.0.0.0/0 {
-            next { interface tun100 { } }
+            next interface tun100
         }
     }
 }
@@ -73,11 +73,17 @@ the interface itself:
 static {
     table default {
         route 0.0.0.0/0 {
-            next { interface pppoe0 { } }
+            next interface pppoe0
         }
     }
 }
 ```
+
+This is the form `ze config fmt` prints for a route through one interface.
+The block form, `next { interface pppoe0 { } }`, reads the same. A value
+after the interface name is its weight, so `next interface pppoe0 3` is the
+one interface with weight 3. Two interfaces print as one `interface` block
+with one row each, `interface { pppoe0 3; pppoe1 1; }`.
 
 When the interface is a `pppoe-client` the configuration declares, the route
 waits for the session rather than failing. It is committed while the session is
@@ -116,7 +122,7 @@ static {
         route 0.0.0.0/0 {
             next {
                 hop 10.0.0.1 { weight 3; }
-                interface pppoe0 { weight 1; }
+                interface pppoe0 1
             }
         }
     }

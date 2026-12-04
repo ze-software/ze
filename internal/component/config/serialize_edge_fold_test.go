@@ -207,9 +207,14 @@ func TestSerializeEdgeFold(t *testing.T) {
 			want:  "route r1 {\n\tnext hop \"a b\"\n}\n",
 		},
 		{
-			name:  "a grouped multi-entry list keeps its container's block",
+			name:  "a grouped list's one entry folds onto its container's line",
 			input: "pool {\n\tmember m1 {\n\t}\n}\n",
-			want:  "pool {\n\tmember {\n\t\tm1\n\t}\n}\n",
+			want:  "pool member m1\n",
+		},
+		{
+			name:  "a grouped list of two entries keeps its group and its container's block",
+			input: "pool {\n\tmember m1 {\n\t}\n\tmember m2 {\n\t\tsize 4\n\t}\n}\n",
+			want:  "pool {\n\tmember {\n\t\tm1\n\t\tm2 4\n\t}\n}\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

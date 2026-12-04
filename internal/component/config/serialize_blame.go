@@ -355,6 +355,9 @@ func serializeBlameList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name stri
 
 	prefix := strings.Repeat("\t", indent)
 	keys := ListEntryKeys(entries, tree.listOrder[name])
+	// The one row of a grouped list is one line in Serialize, so it is one
+	// line here too, under its entry's gutter (WriteOneRowListEntry).
+	oneRow := ListPrintsOneRow(entries, node)
 
 	for _, key := range keys {
 		entry := entries[key]
@@ -364,6 +367,14 @@ func serializeBlameList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name stri
 		displayKey := tree.listEntryKeyLocked(name, key)
 		entryMeta := metaListEntry(meta, name, key)
 		writeOpenBraceGutter(b, entryMeta)
+		if oneRow {
+			b.Str(prefix)
+			b.Str(name)
+			b.Str(" ")
+			writePositionalRow(b, entry, displayKey, node)
+			b.Str("\n")
+			continue
+		}
 		b.Str(prefix)
 		if entry.IsInactive() {
 			b.Str("inactive: ")

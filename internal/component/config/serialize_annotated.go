@@ -374,6 +374,9 @@ func serializeAnnotatedList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name 
 
 	prefix := strings.Repeat("\t", indent)
 	keys := ListEntryKeys(entries, tree.listOrder[name])
+	// The one row of a grouped list is one line in Serialize, so it is one
+	// line here too, under its entry's gutter (WriteOneRowListEntry).
+	oneRow := ListPrintsOneRow(entries, node)
 
 	for _, key := range keys {
 		entry := entries[key]
@@ -383,6 +386,14 @@ func serializeAnnotatedList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name 
 		displayKey := tree.listEntryKeyLocked(name, key)
 		entryMeta := metaListEntry(meta, name, key)
 		writeAnnotatedOpenBraceGutter(b, entryMeta, columns)
+		if oneRow {
+			b.Str(prefix)
+			b.Str(name)
+			b.Str(" ")
+			writePositionalRow(b, entry, displayKey, node)
+			b.Str("\n")
+			continue
+		}
 		b.Str(prefix)
 		if entry.IsInactive() {
 			b.Str("inactive: ")

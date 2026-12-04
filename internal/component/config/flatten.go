@@ -40,8 +40,11 @@ func hasFlattenExtension(entry *model.Node) bool {
 // canFlattenContainer reports whether a container's DATA has the one shape the
 // flat form can carry: list entries and nothing else. A leaf, a nested
 // container, an inactive marker on the container itself, or a list written as a
-// grouped multi-block has no flat spelling, so the caller falls back to the
-// nested block, which is always valid.
+// list the printer writes positionally (a group of rows, or its one row on its
+// own line) has no flat spelling, so the caller falls back to the next form
+// serializeNode tries: the inline line when the container holds that list's
+// one row alone ("bind target lg x", CanInlineContainer), else the nested
+// block, which is always valid.
 func canFlattenContainer(tree *Tree, node *ContainerNode) bool {
 	tree.mu.RLock()
 	defer tree.mu.RUnlock()
@@ -83,9 +86,12 @@ func canFlattenContainer(tree *Tree, node *ContainerNode) bool {
 	return true
 }
 
-// usesMultiBlockForm reports whether serializeNode writes this list as one
-// grouped block ("name { key1 val1; key2 val2; }") rather than one block per
-// entry. Keep it in step with the ListNode branch of serializeNode.
+// usesMultiBlockForm reports whether the schema lets serializeNode write this
+// list positionally: one grouped block ("name { key1 val1; key2 val2; }"),
+// or, for one entry, its row on the list's own line ("name key1 val1",
+// ListPrintsOneRow), rather than one block per entry. The entries decide
+// between those forms (ListUsesMultiBlock). Keep it in step with the ListNode
+// branch of serializeNode.
 func usesMultiBlockForm(node *ListNode) bool {
 	return node.KeyName != "" && len(node.Children()) <= 2 && allChildrenAreLeaves(node)
 }

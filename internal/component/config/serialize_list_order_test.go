@@ -540,10 +540,13 @@ func TestListEntryWritersMatchCanonicalForms(t *testing.T) {
 				if grouped != tc.grouped {
 					t.Fatalf("grouped form = %v, want %v", grouped, tc.grouped)
 				}
+				// A grouped list holding one entry prints its row on the
+				// list's own line, "entry zulu 123" (ListPrintsOneRow).
+				if grouped && !ListPrintsOneRow(entries, node) {
+					t.Fatal("a grouped list of one entry prints it as its one row")
+				}
 				if grouped {
-					printed.Str("entry {\n")
-					WritePositionalListEntry(&printed, entry, "zulu", node, "\t")
-					printed.Str("}\n")
+					WriteOneRowListEntry(&printed, entry, "entry", "zulu", node, "")
 				} else {
 					block = WriteListEntry(&printed, entry, "entry", "zulu", node, "", "")
 				}
