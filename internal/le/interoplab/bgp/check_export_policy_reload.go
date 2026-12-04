@@ -17,10 +17,10 @@ import (
 // test/interop/scenarios/bgp-export-policy-reload-readvertise-frr/ze.conf
 // originates two peer-configured static routes (exportPolicyReloadKeepPrefix
 // and exportPolicyReloadWithdrawPrefix) toward FRR 10.7.1 through export chain
-// [ EXPORT-PREFIX modify:EXPORT-ATTRS next-hop:self ]. Both update blocks stay
+// [ EXPORT-PREFIX EXPORT-ATTRS next-hop:self ]. Both update blocks stay
 // byte-identical in ze-reload.conf; ONLY policy changes on SIGHUP:
-// modify EXPORT-ATTRS updates MED 100 -> 200 and community 65001:1 -> 65001:2,
-// and prefix-list EXPORT-ALLOW tightens to reject exportPolicyReloadWithdrawPrefix.
+// statement EXPORT-ATTRS updates MED 100 -> 200 and community 65001:1 -> 65001:2,
+// and statement EXPORT-PREFIX tightens to deny exportPolicyReloadWithdrawPrefix.
 const (
 	exportPolicyReloadScenario       = "bgp-export-policy-reload-readvertise-frr"
 	exportPolicyReloadKeepPrefix     = "10.85.1.0/24"

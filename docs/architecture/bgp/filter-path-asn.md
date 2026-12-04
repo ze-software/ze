@@ -16,7 +16,7 @@ AS_PATH carries one of them is dropped and the session stays up.
 <!-- source: internal/component/bgp/plugins/filter_path_asn/yang/ze-filter-path-asn.yang -- the config schema -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/curated.go -- curatedNetwork, curatedTransitFree, curatedLookup -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/register_completion.go -- curatedASNValues, curatedASNHelp -->
-<!-- source: internal/component/bgp/plugins/filter_path_asn/command.go -- handleCommand, showRejectASN, showRejectASNName, showKnownTransitFree, countAttachments, matchLists -->
+<!-- source: internal/component/bgp/plugins/filter_path_asn/command.go -- handleCommand, showRejectASN, showRejectASNName, showKnownTransitFree, countAttachments, statementLists -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/register_command.go -- the wire methods, the forwarders and the pipe shapes -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- recordReject, rejectSlot -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/yang/ze-filter-path-asn-cmd.yang -- the command tree -->
@@ -67,8 +67,8 @@ bgp {
 ```
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- filter-policy -->
 
-The chain names the match instance by its bare name, JunOS style, and the
-match's `reject-asn` condition names the list. A chain naming the list
+The chain names the statement instance by its bare name, JunOS style, and the
+statement rule's `when { reject-asn ...; }` condition names the list. A chain naming the list
 itself, as `NAME` or `reject-asn:NAME`, is refused at commit: no BGP filter
 serves the reject-asn type.
 
@@ -233,8 +233,9 @@ naming the list and what is wrong.
 ## The decisions
 
 **The type name states the ACTION.** `as-path-list` and `prefix-list` are
-data-shaped names because their entries carry `action accept|reject`. This
-filter only ever rejects, so it follows `remove-private-as` instead. It names
+data-shaped names because they hold pure match criteria whose action comes
+from the `statement` rule that references them. This condition's list only
+ever names ASNs to reject, so it follows `remove-private-as` instead. It names
 the ASN rather than the path, because the ASN is what an operator lists and the
 leaf-list it is written under already says where in the path it matters.
 
@@ -262,10 +263,10 @@ attaching a second filter type.
 
 **The plugin declares no filters at Stage 1.** `policy.BuildRegistry`
 (`internal/component/policy/registry.go`) discovers each reject-asn list from
-the `ze:filter` marker on its YANG list. A BGP chain names a `match` instance
-whose `reject-asn` condition reads that list. The compiled condition runs in
-the daemon over the route view; it does not call the command process through
-`filter-update`.
+the `ze:filter` marker on its YANG list. A BGP chain names a `statement`
+instance whose rule's `reject-asn` condition reads that list. The compiled
+condition runs in the daemon over the route view; it does not call the command
+process through `filter-update`.
 
 **A declared RFC 9234 role needs no `reject-asn` list.** The RFC 7454
 Section 9 check a role implies is `bgp-role:upstream-asn`, which `bgp-role`
@@ -357,9 +358,9 @@ about that ASN, and an invented network name would be an input to it.
 chain names refuses nothing while reading like a safety filter, which is the
 failure the parse already refuses for an empty list. The parse cannot see peers,
 so `countAttachments` reads the chains at every config level, through all three
-spellings of a reference, and the count surfaces it. A chain naming a match
+spellings of a reference, and the count surfaces it. A chain naming a statement
 instance whose `reject-asn` condition names the list counts for the list too
-(`matchLists`), and a peer reaching one list both ways counts once.
+(`statementLists`), and a peer reaching one list both ways counts once.
 
 **`known transit-free` is the only route the well-known set takes into a
 config.** Ze acts on no ASN it was not configured with, so the authoring aid is
@@ -380,7 +381,7 @@ hands the handler an empty args slice. `forwardShowRejectASNName` reads
 
 One metric: `ze_filter_path_asn_rejects_total`, a CounterVec labeled
 `direction` (import, export), `position` (direct, transit, origin, nth, regex,
-unspecified) and `reason` (listed-asn, the one value: a match naming an
+unspecified) and `reason` (listed-asn, the one value: a statement naming an
 undefined list is refused at config load, so no fail-closed reject is counted).
 
 A dropped route is otherwise invisible: the reject log sits at Info and says

@@ -12,7 +12,7 @@
 # Then a longer permitted alternate is installed for 10.72.3.0/24. The shorter
 # preferred path carries denied ASN 65010; a later permitted source fence must
 # arrive without withdrawing the alternate. The RIB must rank the denied source
-# first. Final reject withdraws all routes; restoring accept must choose the
+# first. Final deny withdraws all routes; restoring accept must choose the
 # alternate again, with neither source sending an UPDATE and no session reset.
 # The destination uses the existing echo peer. The observer checks the reflected
 # wire's current route set and every announcement's original attributes, rather
@@ -96,7 +96,7 @@ bus {
         encoding json;
     }
 }
-policy { reject-asn DENY-LIST { indirect [ 65010 ]; } match DENY { reject-asn DENY-LIST; } }
+policy { reject-asn DENY-LIST { indirect [ 65010 ]; } statement DENY { rule allow-clean { when { reject-asn DENY-LIST; } action continue; } default deny; } }
 bgp {
     # RFC 8212: an EBGP direction with no policy is refused; this test exchanges routes.
     filter {

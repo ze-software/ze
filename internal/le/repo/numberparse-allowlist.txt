@@ -66,6 +66,8 @@
 1 internal/component/bgp/plugins/watchdog/server.go
 1 internal/component/bgp/policychain/external_attributes.go
 1 internal/component/bgp/policychain/sets_attribute_numbers.go
+# parseBoundedUint32 reads statement local-preference, med, aigp, and as-path-prepend count, not AS numbers.
+1 internal/component/bgp/policychain/statement_ops.go
 # parseUint32Value reads bgp drain-on-shutdown, a number of seconds, alongside the existing non-AS parse.
 2 internal/component/bgp/reactor/config.go
 2 internal/component/bgp/route/route_flowspec.go

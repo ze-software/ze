@@ -1010,13 +1010,14 @@ The Loc-RIB import chains (`isis`, `ospf`, `static`, `connected` and `rib`
 `filter { import { ... } }`) run in the engine on every route insert, so they
 never call a plugin process. A filter type works there only when its package
 registers an in-process route evaluator with `policy.MustRegisterRouteEvaluator`
-from its `init()`. `prefix-list` and `family-filter` register one, so their
-instances under `policy {}` can be named in those chains. A chain that names
+from its `init()`. `statement` and `family-filter` register one, so their
+instances under `policy {}` can be named in those chains (with pure-data
+`prefix-list` sets referenced from `statement` `when` blocks). A chain that names
 a type with no evaluator is refused at load, and the message lists the types
 that have one. A plugin whose config holds a Loc-RIB attachment declares it
 with `policy.MustRegisterRIBImport`. See [Route Policy at the Loc-RIB](route-policy.md).
 <!-- source: internal/component/policy/rib.go -- MustRegisterRouteEvaluator, MustRegisterRIBImport -->
-<!-- source: internal/component/bgp/plugins/filter_prefix/register.go -- MustRegisterRouteEvaluator -->
+<!-- source: internal/component/policy/statement.go -- registerStatementType -->
 <!-- source: internal/component/bgp/plugins/filter_family/register.go -- MustRegisterRouteEvaluator -->
 <!-- source: internal/component/policy/rib_compile.go -- compileRIBChain -->
 
@@ -1173,7 +1174,7 @@ Two properties of it are load-bearing for a pattern you write:
 - **A route with no AS_PATH gives the empty string**, and a route with one ASN
   gives that ASN alone, with no brackets around it.
 
-<!-- source: internal/component/bgp/plugins/filter_aspath/match.go -- evaluateASPathText -->
+<!-- source: internal/component/bgp/plugins/filter_aspath/match.go -- matchesASPathText -->
 <!-- source: internal/component/bgp/reactor/filter_format.go -- asPathForFilter -->
 
 ### Reject-ASN Filter (`bgp-filter-path-asn`)

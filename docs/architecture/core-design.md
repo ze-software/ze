@@ -2254,7 +2254,7 @@ must pass: a rejected one rejects the whole UPDATE, because a drop cannot
 rewrite a FlowSpec section. This operator policy is separate from the RIB's
 mandatory FlowSpec-origin validation.
 
-<!-- source: internal/component/bgp/policychain/statement.go -- evalStatement -->
+<!-- source: internal/component/bgp/policychain/statement.go -- runStatementMember, runStatementPerPrefix -->
 <!-- source: internal/component/bgp/plugins/filter_prefix/condition.go -- compileBGPCondition -->
 
 In-process `policy { statement }` rules compile `set`, `del`, `increment`, and
@@ -2266,7 +2266,7 @@ together, so a route never computes one config's modifier from another
 config's base. The two leaves and their RFC reasoning are declared there, in
 `ze-bgp-conf.yang`.
 
-<!-- source: internal/component/bgp/policychain/statement.go -- compileStatement -->
+<!-- source: internal/component/bgp/policychain/statement.go -- compileBGPStatement -->
 <!-- source: internal/component/bgp/policychain/apply.go -- Bases, Apply -->
 
 A filter may declare `overrides` to remove a default filter from the chain for
@@ -2356,7 +2356,7 @@ with an in-process BGP evaluator (`policychain/register.go`).
   still in the two-octet AS form fails `as-path`, `origin-as` and `aggregator`,
   because the ingest collapse is what rewrites every received UPDATE to four
   octets.
-- **One name per fact.** BGP carries `med`, not `metric`, so a `match`
+- **One name per fact.** BGP carries `med`, not `metric`, so a `statement`
   instance with a `metric` condition is refused at `bgp import` and
   `bgp export`, and the refusal names `med` as the BGP field for that fact
   (`policy.MustRegisterFieldSynonym`). The same instance still loads at a
@@ -2375,7 +2375,7 @@ with an in-process BGP evaluator (`policychain/register.go`).
 
 `internal/component/bgp/policychain` compiles and runs a BGP chain whose
 members are filter types with an in-process BGP evaluator, over the view
-above. The shipped one is `statement` (`compileStatement`, `statement.go`): each
+above. The shipped one is `statement` (`compileBGPStatement`, `statement.go`): each
 rule compiles its `when` conditions over `policychain.MatchConditions`, the BGP
 set a condition's package adds its check to (`filter_prefix` adds
 `prefix-list`), and a condition with no BGP check is refused naming it. A rule
@@ -2605,7 +2605,7 @@ route: Ze has no field to send it, so such a member fails every route under
 <!-- source: internal/component/bgp/policychain/chain.go -- Compile, Chain.Run, MustRegisterEvaluator, refuseUndeclared, overlayNumeric, overlayCommunity -->
 <!-- source: internal/component/bgp/reactor/policy_dryrun.go -- dryRunSession -->
 <!-- source: internal/component/bgp/policychain/match.go -- MatchConditions, MatchRoute -->
-<!-- source: internal/component/bgp/policychain/statement.go -- compileStatement, evalStatement -->
+<!-- source: internal/component/bgp/policychain/statement.go -- compileBGPStatement, runStatementMember, runStatementDirect -->
 <!-- source: internal/component/bgp/policyview/view.go -- View.SetNumber, View.SetWire, View.SetNLRI, View.AddPath -->
 <!-- source: internal/component/bgp/policychain/prefix_overlay.go -- overlayPrefix, receivedDrops -->
 <!-- source: internal/component/bgp/policychain/trace.go -- Chain.Trace, Chain.Only, MemberTrace.Apply, Sets.AppendText -->

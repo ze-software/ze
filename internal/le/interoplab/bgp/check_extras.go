@@ -55,6 +55,15 @@ const ospfGRSignalPrepared = `read -r previous < /var/run/frr/ospfd.pid; printf 
 // this probe inside that same wait, with no extra retry or deadline.
 const ospfGRReplacementNeighbor = `read -r previous < /tmp/ospfd-before-gr.pid; read -r current < /var/run/frr/ospfd.pid; test "$current" != "$previous"; exec vtysh -c 'show ip ospf neighbor'`
 
+// Prefixes announced by FRR in bgp-policy-statement-multi-range-frr.
+const (
+	policyStmtPrimaryPrefix  = injectPrefixFirst
+	policyStmtRegionalPrefix = "198.51.100.0/24"
+	policyStmtNoExportPrefix = "192.0.2.0/24"
+	policyStmtDeniedPrefix   = "203.0.113.0/24"
+	policyStmtBirdNextHopZe  = "bgp_next_hop: " + zeLabAddress
+)
+
 var ospfAdjacencyContinuity = operation{
 	kind:    opRequireAbsent,
 	peer:    "ze",
@@ -214,12 +223,16 @@ var scenarioExtras = map[string][]operation{
 		// into distinct LOCAL_PREF/community groups; eBGP export with immediate
 		// action accept still rewrites NEXT_HOP to Ze (172.30.0.2) via trailing
 		// next-hop:auto and preserves RFC 1997 NO_EXPORT suppression.
-		{kind: opWaitContains, peer: peerBIRD, command: []string{cmdBirdc, "show route for 10.10.0.0/24 all"}, contains: []string{"10.10.0.0/24", "bgp_next_hop: 172.30.0.2", "(65000,200)"}, timeout: 60 * time.Second},
-		{kind: opWaitContains, peer: peerBIRD, command: []string{cmdBirdc, "show route for 198.51.100.0/24 all"}, contains: []string{"198.51.100.0/24", "bgp_next_hop: 172.30.0.2", "(65000,150)"}, timeout: 60 * time.Second},
-		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib prefix 10.10.0.0/24 | json"), contains: []string{"\"local-preference\": 200"}, timeout: 30 * time.Second},
-		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib prefix 198.51.100.0/24 | json"), contains: []string{"\"local-preference\": 150"}, timeout: 30 * time.Second},
-		{kind: opBIRDRouteAbsent, argument: "203.0.113.0/24", proof: []string{"10.10.0.0/24", "198.51.100.0/24"}},
-		{kind: opBIRDRouteAbsent, argument: "192.0.2.0/24", proof: []string{"10.10.0.0/24", "198.51.100.0/24"}},
+		{kind: opWaitContains, peer: peerBIRD, command: []string{cmdBirdc, "show route for " + policyStmtPrimaryPrefix + " all"}, contains: []string{policyStmtPrimaryPrefix, policyStmtBirdNextHopZe, "(65000,200)"}, timeout: 60 * time.Second},
+		{kind: opWaitContains, peer: peerBIRD, command: []string{cmdBirdc, "show route for " + policyStmtRegionalPrefix + " all"}, contains: []string{policyStmtRegionalPrefix, policyStmtBirdNextHopZe, "(65000,150)"}, timeout: 60 * time.Second},
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib | received | exact " + policyStmtPrimaryPrefix + " | json compact"), contains: []string{`"prefix":"` + policyStmtPrimaryPrefix + `"`, `"local-preference":{"optional":false,"partial":false,"transitive":true,"value":200}`}, timeout: 30 * time.Second},
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib | received | exact " + policyStmtRegionalPrefix + " | json compact"), contains: []string{`"prefix":"` + policyStmtRegionalPrefix + `"`, `"local-preference":{"optional":false,"partial":false,"transitive":true,"value":150}`}, timeout: 30 * time.Second},
+		// Confirm 192.0.2.0/24 entered Ze's RIB with LP 120 and NO_EXPORT
+		// before asserting BIRD never received it, so RFC 1997 suppression is
+		// non-vacuous.
+		{kind: opWaitContains, peer: "ze", command: zeCommand("show bgp rib | received | exact " + policyStmtNoExportPrefix + " | json compact"), contains: []string{`"prefix":"` + policyStmtNoExportPrefix + `"`, `"local-preference":{"optional":false,"partial":false,"transitive":true,"value":120}`, `"community":{"optional":true,"partial":false,"transitive":true,"value":["no-export"]}`}, timeout: 30 * time.Second},
+		{kind: opBIRDRouteAbsent, argument: policyStmtDeniedPrefix, proof: []string{policyStmtPrimaryPrefix, policyStmtRegionalPrefix}},
+		{kind: opBIRDRouteAbsent, argument: policyStmtNoExportPrefix, proof: []string{policyStmtPrimaryPrefix, policyStmtRegionalPrefix}},
 	},
 	"bgp-relay-withdraw-nexthop-self-frr": relayWithdrawalExtras(injectPrefixFirst),
 	"bgp-send-community-suppress-frr": {

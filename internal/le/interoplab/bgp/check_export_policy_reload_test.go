@@ -4,6 +4,7 @@ package bgp
 
 import (
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -185,24 +186,31 @@ func exportPolicyReloadContinuityBranches(t *testing.T) {
 
 // TestExportPolicyReloadScenarioConfig pins the declarative configs of
 // test/interop/scenarios/bgp-export-policy-reload-readvertise-frr so both
-// ze.conf and ze-reload.conf keep identical peer update blocks while differing
-// only in policy (MED, community, and prefix-list action).
+// ze.conf and ze-reload.conf keep identical peer update blocks and export chain
+// references while differing only in policy (MED, community, and prefix action).
 // VALIDATES: ze.conf and ze-reload.conf originate the same two prefixes
 // (10.85.1.0/24 and 10.85.2.0/24) as peer-configured updates, and ze-reload.conf
-// changes only policy (EXPORT-ALLOW and EXPORT-ATTRS).
+// changes only policy (statement EXPORT-PREFIX and statement EXPORT-ATTRS).
 // PREVENTS: accidentally deleting 10.85.2.0/24 from ze-reload.conf's update
 // block, which would withdraw the route via static-route delta instead of
 // export-policy reload reconciliation.
 func TestExportPolicyReloadScenarioConfig(t *testing.T) {
+	const (
+		prefixStmtName = "EXPORT-PREFIX"
+		attrsStmtName  = "EXPORT-ATTRS"
+		prefixListName = "EXPORT-ALLOW"
+		actionContinue = "continue"
+		actionDeny     = "deny"
+	)
 	scenarioDir := filepath.Join("..", "..", "..", "..", "test", "interop", "scenarios", exportPolicyReloadScenario)
 	for _, tc := range []struct {
 		file          string
+		reloaded      bool
 		wantMED       string
 		wantCommunity string
-		wantAction2   string
 	}{
-		{zeConfigFile, "100", exportPolicyReloadInitialCommunity, "accept"},
-		{zeReloadConfigFile, "200", exportPolicyReloadUpdatedCommunity, "reject"},
+		{zeConfigFile, false, "100", exportPolicyReloadInitialCommunity},
+		{zeReloadConfigFile, true, "200", exportPolicyReloadUpdatedCommunity},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			tree, err := readZeConfig(filepath.Join(scenarioDir, tc.file))
@@ -213,31 +221,112 @@ func TestExportPolicyReloadScenarioConfig(t *testing.T) {
 			if policyTree == nil {
 				t.Fatalf("%s has no policy container", tc.file)
 			}
-			prefixList := policyTree.GetList("prefix-list")["EXPORT-ALLOW"]
-			if prefixList == nil {
-				t.Fatalf("%s has no prefix-list EXPORT-ALLOW", tc.file)
+
+			prefixStmt := policyTree.GetList("statement")[prefixStmtName]
+			if prefixStmt == nil {
+				t.Fatalf("%s has no statement %s", tc.file, prefixStmtName)
 			}
-			entries := prefixList.GetList("entry")
-			if action1, _ := entries[exportPolicyReloadKeepPrefix].Get("action"); action1 != "accept" {
-				t.Fatalf("%s EXPORT-ALLOW[%s] action = %q, want accept", tc.file, exportPolicyReloadKeepPrefix, action1)
+			if def, _ := prefixStmt.Get("default"); def != actionDeny {
+				t.Fatalf("%s statement %s default = %q, want %s", tc.file, prefixStmtName, def, actionDeny)
 			}
-			if action2, _ := entries[exportPolicyReloadWithdrawPrefix].Get("action"); action2 != tc.wantAction2 {
-				t.Fatalf("%s EXPORT-ALLOW[%s] action = %q, want %s", tc.file, exportPolicyReloadWithdrawPrefix, action2, tc.wantAction2)
+			prefixRules := prefixStmt.GetListOrdered("rule")
+
+			if tc.reloaded {
+				wantRules := []struct {
+					name   string
+					prefix string
+					action string
+				}{
+					{"e1", exportPolicyReloadKeepPrefix, actionContinue},
+					{"e2", exportPolicyReloadWithdrawPrefix, actionDeny},
+				}
+				if len(prefixRules) != len(wantRules) {
+					t.Fatalf("%s statement %s has %d rules, want %d", tc.file, prefixStmtName, len(prefixRules), len(wantRules))
+				}
+				for i, want := range wantRules {
+					if gotKey := prefixStmt.ListEntryKey("rule", prefixRules[i].Key); gotKey != want.name {
+						t.Fatalf("%s statement %s rule[%d] key = %q, want %q", tc.file, prefixStmtName, i, gotKey, want.name)
+					}
+					when := prefixRules[i].Value.GetContainer("when")
+					if when == nil {
+						t.Fatalf("%s statement %s rule %q has no when container", tc.file, prefixStmtName, want.name)
+					}
+					prefixes := when.GetListOrdered("prefix")
+					if len(prefixes) != 1 {
+						t.Fatalf("%s statement %s rule %q has %d inline prefixes, want 1", tc.file, prefixStmtName, want.name, len(prefixes))
+					}
+					if gotPrefix := when.ListEntryKey("prefix", prefixes[0].Key); gotPrefix != want.prefix {
+						t.Fatalf("%s statement %s rule %q prefix = %q, want %q", tc.file, prefixStmtName, want.name, gotPrefix, want.prefix)
+					}
+					if gotAction, _ := prefixRules[i].Value.Get("action"); gotAction != want.action {
+						t.Fatalf("%s statement %s rule %q action = %q, want %q", tc.file, prefixStmtName, want.name, gotAction, want.action)
+					}
+				}
+			} else {
+				prefixList := policyTree.GetList("prefix-list")[prefixListName]
+				if prefixList == nil {
+					t.Fatalf("%s has no prefix-list %s", tc.file, prefixListName)
+				}
+				entries := prefixList.GetListOrdered("entry")
+				wantPrefixes := []struct {
+					name   string
+					prefix string
+				}{
+					{"e1", exportPolicyReloadKeepPrefix},
+					{"e2", exportPolicyReloadWithdrawPrefix},
+				}
+				if len(entries) != len(wantPrefixes) {
+					t.Fatalf("%s %s has %d entries, want %d", tc.file, prefixListName, len(entries), len(wantPrefixes))
+				}
+				for i, want := range wantPrefixes {
+					if gotKey := prefixList.ListEntryKey("entry", entries[i].Key); gotKey != want.name {
+						t.Fatalf("%s %s entry[%d] key = %q, want %q", tc.file, prefixListName, i, gotKey, want.name)
+					}
+					if gotPrefix, _ := entries[i].Value.Get("prefix"); gotPrefix != want.prefix {
+						t.Fatalf("%s %s[%s] prefix = %q, want %q", tc.file, prefixListName, want.name, gotPrefix, want.prefix)
+					}
+				}
+				if len(prefixRules) != 1 {
+					t.Fatalf("%s statement %s has %d rules, want 1", tc.file, prefixStmtName, len(prefixRules))
+				}
+				when := prefixRules[0].Value.GetContainer("when")
+				if when == nil {
+					t.Fatalf("%s statement %s rule %q has no when container", tc.file, prefixStmtName, prefixRules[0].Key)
+				}
+				if listRef, _ := when.Get("prefix-list"); listRef != prefixListName {
+					t.Fatalf("%s statement %s when prefix-list = %q, want %s", tc.file, prefixStmtName, listRef, prefixListName)
+				}
+				if action, _ := prefixRules[0].Value.Get("action"); action != actionContinue {
+					t.Fatalf("%s statement %s rule %q action = %q, want %s", tc.file, prefixStmtName, prefixRules[0].Key, action, actionContinue)
+				}
 			}
-			mod := policyTree.GetList("modify")["EXPORT-ATTRS"]
-			if mod == nil {
-				t.Fatalf("%s has no modify EXPORT-ATTRS", tc.file)
+
+			attrsStmt := policyTree.GetList("statement")[attrsStmtName]
+			if attrsStmt == nil {
+				t.Fatalf("%s has no statement %s", tc.file, attrsStmtName)
 			}
-			setBlock := mod.GetContainer("set")
+			attrRules := attrsStmt.GetListOrdered("rule")
+			if len(attrRules) != 1 {
+				t.Fatalf("%s statement %s has %d rules, want 1", tc.file, attrsStmtName, len(attrRules))
+			}
+			if action, _ := attrRules[0].Value.Get("action"); action != actionContinue {
+				t.Fatalf("%s statement %s rule %q action = %q, want %s", tc.file, attrsStmtName, attrRules[0].Key, action, actionContinue)
+			}
+			setBlock := attrRules[0].Value.GetContainer("set")
 			if setBlock == nil {
-				t.Fatalf("%s modify EXPORT-ATTRS has no set container", tc.file)
+				t.Fatalf("%s statement %s rule %q has no set container", tc.file, attrsStmtName, attrRules[0].Key)
 			}
 			if med, _ := setBlock.Get("med"); med != tc.wantMED {
-				t.Fatalf("%s EXPORT-ATTRS med = %q, want %s", tc.file, med, tc.wantMED)
+				t.Fatalf("%s %s med = %q, want %s", tc.file, attrsStmtName, med, tc.wantMED)
 			}
-			if comms := setBlock.GetSlice("community-add"); len(comms) != 1 || comms[0] != tc.wantCommunity {
-				t.Fatalf("%s EXPORT-ATTRS community-add = %v, want [%s]", tc.file, comms, tc.wantCommunity)
+			comms := setBlock.GetSlice("community-add")
+			if len(comms) != 1 {
+				t.Fatalf("%s %s community-add = %v, want [%s]", tc.file, attrsStmtName, comms, tc.wantCommunity)
 			}
+			if comms[0] != tc.wantCommunity {
+				t.Fatalf("%s %s community-add[0] = %q, want %q", tc.file, attrsStmtName, comms[0], tc.wantCommunity)
+			}
+
 			bgpTree := tree.GetContainer("bgp")
 			if bgpTree == nil {
 				t.Fatalf("%s has no bgp container", tc.file)
@@ -245,6 +334,21 @@ func TestExportPolicyReloadScenarioConfig(t *testing.T) {
 			frrPeer := bgpTree.GetList("peer")[peerFRR]
 			if frrPeer == nil {
 				t.Fatalf("%s has no bgp peer frr", tc.file)
+			}
+			filterTree := frrPeer.GetContainer("filter")
+			if filterTree == nil {
+				t.Fatalf("%s peer frr has no filter container", tc.file)
+			}
+			exportFilter := filterTree.GetContainer("export")
+			if exportFilter == nil {
+				t.Fatalf("%s peer frr has no filter export container", tc.file)
+			}
+			wantFilters := []string{prefixStmtName, attrsStmtName, "next-hop:self"}
+			if gotFilters := exportFilter.GetSlice("filters"); !slices.Equal(gotFilters, wantFilters) {
+				t.Fatalf("%s peer frr export filters = %v, want %v", tc.file, gotFilters, wantFilters)
+			}
+			if gotFinal, _ := exportFilter.Get("final"); gotFinal != "accept" {
+				t.Fatalf("%s peer frr export final = %q, want accept", tc.file, gotFinal)
 			}
 			updates := frrPeer.GetListOrdered("update")
 			if len(updates) != 2 {
