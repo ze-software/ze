@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | ready |
 | Scope | tooling |
-| Priority | P2 |
+| Priority | P3 |
 | Subsystem | appliance |
-| Release reason | Every third-party package linked into the shipped binary carries supply-chain, safety, performance and install cost, and Thomas approves each use. Without a gate an agent can add a use nobody approved. |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
@@ -223,4 +223,4 @@ N-A: the feature takes no numeric input.
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] **Commit A:** code + tests + docs + edited spec
-- [ ] **Commit B:** `remove plan/release/delivery/spec-dependency-approval-ledger.md` only, in the same `./le commit create` script
+- [ ] **Commit B:** `remove plan/post-release/engineering/spec-dependency-approval-ledger.md` only, in the same `./le commit create` script
