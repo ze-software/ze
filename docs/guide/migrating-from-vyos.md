@@ -8,10 +8,11 @@ conversion record that maps every VyOS line. The owner fills the secrets on the
 router.
 
 The page covers the constructs a home CPE on a PPPoE FTTP line uses: WAN, LAN,
-firewall, NAT, DHCPv4, WireGuard, an IKEv2 tunnel, and system services. Other
-VyOS features (BGP, OSPF, VRRP, ...) are not mapped. A line that this page does
-not map goes to the record as dropped, with the reason "not mapped by the
-guide", and a reviewer decides what to do with it.
+firewall, NAT, DHCPv4, DNS forwarding, WireGuard, an IKEv2 tunnel, VRRP
+interoperability notes, and system services. Other VyOS features (BGP, OSPF,
+...) are not mapped. A line that this page does not map goes to the record as
+dropped, with the reason "not mapped by the guide", and a reviewer decides what
+to do with it.
 
 ## Where the VyOS side was read
 
@@ -167,28 +168,35 @@ lands, its row changes.
 | `rule <N> action accept\|drop\|reject` | `then accept`, `then drop`, `then reject` | | equivalent | - |
 | `protocol ipv6-icmp` | `protocol icmpv6` | | equivalent | - |
 | `protocol all` | no `protocol` match | VyOS writes no match for `all` | equivalent | - |
-| `protocol tcp_udp` | two terms, one with `protocol tcp` and one with `protocol udp` | | equivalent | - |
+| `protocol tcp_udp` (in firewall or NAT rules) | two terms, one with `protocol tcp` and one with `protocol udp` | applies to both filter chains and NAT chains (`snat`, `dnat`, `masquerade`, `redirect`) | equivalent | - |
+| `source address <host-ip>` or `destination address <host-ip>` (bare host IP without prefix length) | `source-address <host-ip>/32` (IPv4) or `<host-ip>/128` (IPv6) | Ze accepts a bare host address on input and stores and presents it back as `/32` or `/128`; host bits on an explicit CIDR prefix such as `10.10.10.1/30` are still refused | equivalent | - |
 | `state established`, `state related` | `connection-state established,related` | one comma list | equivalent | - |
 | `inbound-interface name <i>`, `outbound-interface name <i>` | `input-interface <i>`, `output-interface <i>` | a PPPoE client is matched by its configured name, as VyOS does. An ethernet is matched only while its kernel name is the configured name | conditional | iface-resolution-across-the-plugin-boundary |
+| `firewall group interface-group <g> interface <i>` | `set <g> type ifname` with one `element <i>` per interface, in every table that names the group; the term writes `input-interface @<g>` or `output-interface @<g>` | matches the same kernel-name condition as a literal interface match: an ethernet matches only while its kernel name is `<i>` | conditional | iface-resolution-across-the-plugin-boundary |
+| `firewall ipv6 ... rule <N> hop-limit eq <M>` | `hop-limit <M>` in the term's `from` block (`ip6` or `inet` table) | exact IPv6 hop-limit match (`0..255`), kernel backend only | not read | - |
 | `default-action accept\|drop` | chain `policy accept\|drop` | | equivalent | - |
 | `default-action reject` | a final term `then reject`, chain `policy drop` | Ze's `policy` is accept or drop only | equivalent | - |
 | `default-log` | the final term of the chain carries `counter`, `log prefix "[<family>-<chain>-default-<A>]"` and the verdict of `default-action` (`drop`, `accept` or `reject`) in one `then` block | VyOS writes this rule itself; `<A>` is the first letter of the action in upper case. `log` does not decide the packet, so a term holding only `counter` and `log` lets it through to the chain policy, which never rejects | equivalent | - |
 | `firewall group address-group <g> address <a>` | `set <g> type ipv4` with one `element <a>` per address, in every table that names the group; the term writes `@<g>` | a set belongs to one table, so declare it in each table that uses it | equivalent | - |
 | `address-group` holding a range `<a>-<b>` | one element per address of the range | a set element in Ze config is one address | equivalent | - |
-| `firewall group network-group <g> network <p>` | `set <g> type ipv4` (or `ipv6`) with `flags-interval` and one `element <p>` per canonical prefix, in every table that names the group, and the term writes `@<g>` | Ze lowers each prefix to a sorted nftables half-open interval, matching VyOS's `flags interval` set. Declare the set in each table that uses it, and keep prefixes canonical and non-overlapping | equivalent | - |
+| `firewall group network-group <g> network <p>` | `set <g> type ipv4` (or `ipv6`) with `flags-interval` and one `element <p>` per canonical prefix, in every table that names the group, and the term writes `@<g>` | Ze accepts overlapping prefixes and host addresses in a `flags-interval` set, coalesces them into sorted non-overlapping nftables intervals when programming the kernel, and warns in `ze doctor` (`doctor-firewall-set-overlap`) with the redundant narrower element to remove. Declare the set in each table that uses it, and keep prefixes canonical (no host bits set) | equivalent | - |
 | `firewall group port-group <g> port <x>` | the ports inline in the term: `destination-port 22,80,8000-8080` | a Ze `inet-service` set element is one port, and the inline list also takes ranges | equivalent | - |
 | `firewall global-options all-ping`, `broadcast-ping`, `syn-cookies`, `receive-redirects`, `send-redirects`, `source-validation`, `log-martians`, `ipv6-receive-redirects`, `ipv6-src-route` | the same leaf under `firewall global-options` | | not read | - |
 | `firewall global-options ip-src-route disable` | `sysctl setting net.ipv4.conf.all.accept_source_route value 0` | Ze has no IPv4 source-route leaf | not read | - |
 | `nat source rule <N> outbound-interface name <i>`, `source address <p>`, `translation address masquerade` | `table <t> family ip`, `chain postrouting type nat hook postrouting priority 100 policy accept`, `term rule-<N> from output-interface <i> source-address <p> then masquerade` | `output-interface <i>` matches an ethernet only while its kernel name is the configured name | not read | iface-resolution-across-the-plugin-boundary |
+| `nat destination rule <N> inbound-interface name <i>`, `protocol <p>`, `destination address <a>`, `destination port <d>`, `translation address <t>` (`port <tp>`) | `table <t> family ip`, `chain prerouting type nat hook prerouting priority -100 policy accept`, `term rule-<N> from input-interface <i> protocol <p> destination-address <a> destination-port <d> then dnat to <t>[:<tp>]` | `dnat to` takes `<addr>` or `<addr>:<port>` (or ranges); omit `:<tp>` when the destination port stays unchanged. For `protocol tcp_udp`, write two terms (one `protocol tcp`, one `protocol udp`). `input-interface <i>` matches an ethernet only while its kernel name is the configured name | not read | iface-resolution-across-the-plugin-boundary |
 | `interfaces <kind> <n> ip adjust-mss <N>` | a chain `type filter hook postrouting priority -300 policy accept` with `term from output-interface <n> protocol tcp then tcp-mss-set <N>` | Ze writes no MSS comparison and relies on the kernel, which skips a write that would raise the MSS, so both clamp and neither raises; postrouting keeps the router's own SYNs clamped. On an ethernet, `output-interface <n>` matches only while its kernel name is `<n>` | conditional | iface-resolution-across-the-plugin-boundary |
 | `ip adjust-mss clamp-mss-to-pmtu` | the same chain with `then tcp-mss-clamp-to-pmtu` | the same condition as `ip adjust-mss <N>` | conditional | iface-resolution-across-the-plugin-boundary |
 | `ipv6 adjust-mss ...` | the same in a `family ip6` table; one `family inet` table when the IPv4 and IPv6 values are the same | the same condition as `ip adjust-mss <N>` | conditional | iface-resolution-across-the-plugin-boundary |
 | `system conntrack modules ftp\|h323\|pptp\|sip\|tftp` | `system conntrack module <m>`, one line each | Ze builds these helpers into its kernel and assigns only the listed ones, on the same ports as VyOS's `module_map` | equivalent | - |
 | `system conntrack modules nfs\|sqlnet` | none: dropped | no kernel module provides them and Ze has no user-space helper, so Ze refuses the names | behavior change | - |
 
-<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- table family, chain type/hook/priority/policy, term, from-block, then-block, set, global-options -->
-<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSet, lowerAddressIntervalElements -->
-<!-- source: internal/component/firewall/model.go -- Set.Validate -->
+<!-- source: internal/component/firewall/yang/ze-firewall-conf.yang -- table family, chain type/hook/priority/policy, term, from-block, then-block, dnat, hop-limit, set, global-options -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSet, lowerAddressIntervalElements, lowerIfaceSetLookup, lowerIPv6HopLimitMatch -->
+<!-- source: internal/component/firewall/model.go -- Set.Validate, Set.OverlappingIntervals -->
+<!-- source: internal/component/firewall/doctor_overlap.go -- checkOverlappingIntervalSets -->
+<!-- source: internal/component/firewall/register_doctor_codes.go -- codeDoctorFirewallSetOverlap -->
+<!-- source: internal/component/firewall/config.go -- parseAddressMatch, parseInterfaceMatch -->
 <!-- source: internal/component/sysctl/yang/ze-sysctl-conf.yang -- setting value -->
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- conntrack module -->
 
@@ -226,6 +234,8 @@ without the option is not changed.
 | `subnet <p> option default-router`, `option domain-name`, `lease` | `default-router`, `domain-name`, `lease-time` | | not read | - |
 | `subnet <p> option name-server <a>` | `subnet <p> dns-server <a>` | VyOS's kea mapping sends option 6 from `name-server`; the subnet's built-in `dns-source` list sends a set `dns-server` first | equivalent | 23b |
 | a subnet with no `option name-server` | `subnet <p> dns-source source configured` | VyOS's kea mapping sends no option 6 without `name-server`. A Ze subnet with no `dns-server` and no written list hands its clients the IPv4 resolvers Ze learned; the written list keeps option 6 out, as VyOS does. Leave the list off to pass the learned resolvers on | equivalent | 23b |
+| `service dns forwarding listen-address <a>` | `service dns-resolver enabled true` and `service dns-resolver listener <name> { ip <a>; port 53; }` (one named listener per address) | Ze refuses wildcard addresses (`0.0.0.0` or `::`) on `dns-resolver listener` so the LAN resolver cannot become an open WAN resolver; bind each LAN or loopback address explicitly | not read | - |
+| `service dns forwarding allow-from <p>` | `service dns-resolver allow-from [ <p> ... ]` | `allow-from` sits directly under `service dns-resolver`, not under `listener`; it applies to every listener, and an enabled resolver requires at least one prefix | not read | - |
 | `service dns forwarding name-server <a>` (`port <p>`) | `service dns-resolver forward server <a>` (`port <p>`) | the resolver's built-in `dns-source` list asks a set `forward server` first | equivalent | 23b |
 | `service dns forwarding dhcp <if>` | `service dns-resolver forward dns-source source received`, `forward dns-source received-interface <if>` | VyOS asks the servers stored under the `dhcp-<if>` and `dhcpv6-<if>` tags, and its PPPoE `ip-up` script stores the IPCP servers under `dhcp-<if>`, so `<if>` may be the PPPoE interface. Several `dhcp` entries keep their order in `received-interface`. Beside `name-server`, write `source [ configured received ]` and `mode merge`: VyOS asks every tag's servers in tag order, its own static tag first | equivalent | 23b |
 | `service dns forwarding system` | each `system name-server <a>` copied into `forward server`, and each `system name-server <if>` into `forward dns-source received-interface`, with the `source` and `mode` rule of the `dhcp <if>` row | the resolver's list has no class that reads the router's own selection, so the conversion copies the entries | equivalent | 23b |
@@ -249,7 +259,7 @@ without the option is not changed.
 <!-- source: internal/plugins/dhcpserver/config.go -- subnetDNSDefault, parseSubnetSources -->
 <!-- source: internal/plugins/dhcpserver/handler.go -- offerDNS -->
 <!-- source: internal/plugins/dnsresolver/config.go -- forwardDefault, parseForwardSources -->
-<!-- source: internal/plugins/dnsresolver/yang/ze-dns-resolver-conf.yang -- forward server, port -->
+<!-- source: internal/plugins/dnsresolver/yang/ze-dns-resolver-conf.yang -- enabled, listener, allow-from, forward server, port -->
 <!-- source: internal/core/dnssource/select.go -- List.Received -->
 <!-- source: internal/component/pki/yang/ze-pki-conf.yang -- ca certificate, certificate private key -->
 <!-- source: internal/component/ike/engine/register_signature_eddsa.go -- chooseEd25519Signature -->
@@ -257,6 +267,36 @@ without the option is not changed.
 <!-- source: internal/component/ike/engine/auth_legacy.go -- legacyKeyName -->
 <!-- source: internal/component/ike/engine/dynamic_wan.go -- peerPlan, followAddress -->
 <!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- interface, esp-group pfs, ike-group, site-to-site peer, traffic-selector, vti bind -->
+
+#### DNS forwarding structure
+
+VyOS configures DNS forwarding under `service dns forwarding` with flat `listen-address` and `allow-from` leaves. Ze places the LAN resolver under `service dns-resolver`, requires `enabled true`, puts each listen IP inside a named `listener <name>` entry (with default `port 53`), and keeps `allow-from` directly under `service dns-resolver` rather than inside `listener`:
+
+```
+service {
+    dns-resolver {
+        enabled true
+        listener lan {
+            ip 192.0.2.1
+            port 53
+        }
+        allow-from [ 192.0.2.0/24 ]
+        forward {
+            server 1.1.1.1
+        }
+    }
+}
+```
+
+### High availability (VRRP)
+
+| VyOS construct | Ze form | Rewrite or note | Class | Child |
+|----------------|---------|-----------------|-------|-------|
+| `high-availability vrrp group <g> interface <i>`, `vrid <id>`, `address <vip>`, `priority <p>` | `interface <kind> <i> unit 0 ipv4 vrrp group <g>` with `vrid <id>`, `virtual-address [ <vip> ]`, `priority <p>` | Ze nests VRRP under the interface unit's address family (`ipv4` or `ipv6`) rather than under a top-level `high-availability` block; see [VRRP](vrrp.md) | not read | - |
+| VyOS (`keepalived`) VRRPv3 over IPv4 | `interface <kind> <i> unit 0 ipv4 vrrp group <g> checksum rfc5798-compatible` | VyOS runs `keepalived`, which computes the IPv4 VRRPv3 checksum over the RFC 5798 IPv4 pseudo-header. Ze defaults to the RFC 9568 message-only form (`checksum rfc9568`), so two peers with different checksum modes discard each other's advertisements and both claim Active (split-brain). Set `checksum rfc5798-compatible` on Ze when peering with VyOS or keepalived; `ze doctor` (`doctor-vrrp-checksum-mismatch`) reports any runtime mismatch with the exact `set interface ... checksum ...` command | behavior change | - |
+
+<!-- source: internal/plugins/vrrp/yang/ze-vrrp-conf.yang -- group, vrid, virtual-address, priority, checksum -->
+<!-- source: internal/plugins/vrrp/doctor.go -- codeVRRPChecksumMismatch, doctorChecksumMismatchFindings -->
 
 ### System
 
