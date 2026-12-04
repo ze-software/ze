@@ -1237,11 +1237,19 @@ inside those, so an annotation under any other section never executes.
 The walk has three callers, so they reach one verdict on the same bytes:
 `LoadConfig` at daemon start and reload, `ze config validate`, and the SSH
 config editor's `commit` and `commit verify` through `sectionErrors`. The editor
-runs it over a clone pruned of inactive nodes, as `LoadConfig` prunes before it
-walks, and reports every failure as an error that blocks the commit, bgp global
-failures excepted because its own bgp pass reports those already.
+runs it over a clone pruned of inactive nodes (`activeTree`), as `LoadConfig`
+prunes before it walks, and reports every failure as an error that blocks the
+commit, bgp global failures excepted because its own bgp pass reports those
+already. The editor builds that clone once per check (`validateCore`), and its
+own YANG and peer pass, its plugin verifiers and its BGP peer resolution read
+it too, which is the configuration the daemon loads: a deactivated entry is
+not verified, a deactivated peer is not counted against an active one at the
+same remote address, and an active entry written beside a deactivated one
+under the same key reaches a verifier under that key, never the generated key
+the candidate stores it under. The secret-placeholder checks read the whole
+candidate, because commit writes deactivated blocks to the file too.
 
-<!-- source: internal/component/cli/validator.go -- sectionErrors -->
+<!-- source: internal/component/cli/validator.go -- Validate, ValidateTransition, validateCore, activeTree, sectionErrors -->
 
 The check above cannot see that: it asks whether the validator FUNCTION exists,
 never whether the walk reaches it, so a dead annotation and a live one are

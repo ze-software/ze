@@ -136,10 +136,10 @@ func NewConfigValidator() (*ConfigValidator, error) {
 // the appropriate parser. This is necessary because WorkingContent()
 // returns set+meta format when a session is active.
 func (v *ConfigValidator) Validate(content string) ConfigValidationResult {
-	result, tree, parseErr := v.validateCore(content)
+	result, active, parseErr := v.validateCore(content)
 	if parseErr == nil {
 		editorRefused := len(result.Errors) > 0
-		for _, err := range config.VerifyPluginConfig(tree) {
+		for _, err := range config.VerifyPluginConfig(active) {
 			if !editorReportsPluginVerifyError(err, editorRefused) {
 				continue
 			}
@@ -148,9 +148,29 @@ func (v *ConfigValidator) Validate(content string) ConfigValidationResult {
 				Severity: severityError,
 			})
 		}
-		result.Errors = append(result.Errors, v.sectionErrors(tree)...)
+		result.Errors = append(result.Errors, v.sectionErrors(active)...)
 	}
 	return result
+}
+
+// activeTree answers a clone of tree with every inactive node pruned: the
+// configuration LoadConfig judges and the plugins receive, since
+// parseTreeWithYANG prunes before either runs. validateCore builds it once,
+// and every judge the daemon applies after pruning reads it: the editor's
+// YANG and peer pass, the plugin verifiers, the BGP peer resolution and the
+// section walk. A judge handed the candidate itself judges deactivated entries
+// the daemon never loads (a deactivated peer beside an active one at the same
+// remote address read as a duplicate), and reads a list entry written beside a
+// deactivated one under the generated key the candidate stores it under, which
+// the active configuration re-keys to the key as written: a static hop
+// delivered as "192.0.2.1#1" is refused as no address.
+func (v *ConfigValidator) activeTree(tree *config.Tree) *config.Tree {
+	if tree == nil {
+		return nil
+	}
+	active := tree.Clone()
+	config.PruneInactive(active, v.schema)
+	return active
 }
 
 // ValidateTransition validates a candidate config with access to the previous
@@ -158,14 +178,14 @@ func (v *ConfigValidator) Validate(content string) ConfigValidationResult {
 // Uses the transition-aware path instead of Validate to avoid running plugin
 // verifiers twice for roots present in both configs.
 func (v *ConfigValidator) ValidateTransition(previous, candidate string) ConfigValidationResult {
-	result, tree, _ := v.validateCore(candidate)
+	result, active, _ := v.validateCore(candidate)
 	if len(result.Errors) > 0 {
 		return result
 	}
 	// The engine's peer resolution reports a bgp tree that does not resolve, so
 	// the copy VerifyPluginConfigTransition relays from the bgp extractor is
 	// dropped when it did (editorReportsPluginVerifyError).
-	peerErrors := v.bgpPeerErrors(tree)
+	peerErrors := v.bgpPeerErrors(active)
 	if err := pluginVerifyTransitionError(previous, candidate, len(peerErrors) > 0); err != nil {
 		result.Errors = append(result.Errors, ConfigValidationError{
 			Message:  err.Error(),
@@ -173,7 +193,7 @@ func (v *ConfigValidator) ValidateTransition(previous, candidate string) ConfigV
 		})
 	}
 	result.Errors = append(result.Errors, peerErrors...)
-	result.Errors = append(result.Errors, v.sectionErrors(tree)...)
+	result.Errors = append(result.Errors, v.sectionErrors(active)...)
 	return result
 }
 
@@ -207,17 +227,15 @@ func pluginVerifyTransitionError(previous, candidate string, editorRefused bool)
 // TACACS+ server with no key, a mandatory choice left unset. The bgp failures
 // other than a missing reference are skipped (editorReportsSectionFailure).
 //
-// The walk runs on a pruned clone, as LoadConfig prunes inactive nodes before
-// it walks, so an inactive subtree is not held to rules the daemon never
-// applies to it. A walk that cannot run refuses: a validator that cannot be
-// built must not wave the config through.
-func (v *ConfigValidator) sectionErrors(tree *config.Tree) []ConfigValidationError {
-	if tree == nil {
+// active is the candidate as activeTree prunes it, as LoadConfig prunes
+// inactive nodes before it walks, so an inactive subtree is not held to rules
+// the daemon never applies to it. A walk that cannot run refuses: a validator
+// that cannot be built must not wave the config through.
+func (v *ConfigValidator) sectionErrors(active *config.Tree) []ConfigValidationError {
+	if active == nil {
 		return nil
 	}
-	pruned := tree.Clone()
-	config.PruneInactive(pruned, v.schema)
-	failures, err := config.ValidateCustomSections(pruned)
+	failures, err := config.ValidateCustomSections(active)
 	var errs []ConfigValidationError
 	scopedGNMIReported := false
 	scopedLGReported := false
@@ -266,7 +284,7 @@ func (v *ConfigValidator) sectionErrors(tree *config.Tree) []ConfigValidationErr
 		})
 	}
 	if !scopedGNMIReported {
-		if gnmiCfg, ok := config.ResolveGNMIConfig(pruned); ok {
+		if gnmiCfg, ok := config.ResolveGNMIConfig(active); ok {
 			for _, refusal := range gnmiCfg.Refusals() {
 				errs = append(errs, ConfigValidationError{
 					Message:  refusal.Error(),
@@ -275,7 +293,7 @@ func (v *ConfigValidator) sectionErrors(tree *config.Tree) []ConfigValidationErr
 			}
 		}
 	}
-	for _, d := range config.ValidateLGEndpoints(pruned, v.validationCtx, !scopedLGReported) {
+	for _, d := range config.ValidateLGEndpoints(active, v.validationCtx, !scopedLGReported) {
 		if d.Severity != diagnostic.SeverityError {
 			continue
 		}
@@ -356,6 +374,11 @@ func (v *ConfigValidator) bgpPeerErrors(tree *config.Tree) []ConfigValidationErr
 	}}
 }
 
+// validateCore parses content and runs the checks Validate and
+// ValidateTransition share, answering the candidate's active configuration
+// (activeTree), which those checks after it read, and the parse error. The
+// YANG and peer pass reads the active configuration, as LoadConfig does; the
+// secret checks read the whole candidate.
 func (v *ConfigValidator) validateCore(content string) (ConfigValidationResult, *config.Tree, error) {
 	var result ConfigValidationResult
 
@@ -393,10 +416,13 @@ func (v *ConfigValidator) validateCore(content string) (ConfigValidationResult, 
 		panic("BUG: invalid detected config format")
 	}
 
-	yangErrs, yangWarns := v.validateWithYANG(tree, content)
+	active := v.activeTree(tree)
+	yangErrs, yangWarns := v.validateWithYANG(active, content)
 	result.Errors = append(result.Errors, yangErrs...)
 	result.Warnings = append(result.Warnings, yangWarns...)
 
+	// The secret checks read the whole candidate: commit writes deactivated
+	// blocks to the file too, so a placeholder there must not reach it.
 	for _, msg := range config.CheckBcryptLeaves(tree, v.schema) {
 		result.Warnings = append(result.Warnings, ConfigValidationError{
 			Message:  msg,
@@ -414,7 +440,7 @@ func (v *ConfigValidator) validateCore(content string) (ConfigValidationResult, 
 		})
 	}
 
-	return result, tree, parseErr
+	return result, active, parseErr
 }
 
 // parseError converts a parser error to ConfigValidationError.

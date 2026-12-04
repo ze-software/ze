@@ -107,7 +107,6 @@ type completion struct {
 	*Completer
 	tree     *config.Tree      // the caller's candidate tree; nil completes from the schema alone
 	backends map[string]string // component root -> active backend name, from tree
-	lowered  map[string]any    // tree as ToPluginMap lowers it, built by data on first use
 }
 
 // over starts one completion call over the caller's candidate tree.
@@ -972,8 +971,13 @@ func (c *completion) referenceKeyVocabulary(listPath []string, keyEntry *model.N
 	// A new entry has no key yet: the empty address reads as an empty entry,
 	// from which the walk resolves the key leaf's reference.
 	leafPath = append(leafPath, "", keyLeaves[0])
+	root, leafPath, ok := c.data(leafPath)
+	// refuse-by-default: guards listKeyCompletions -- without the active configuration no name is known to be one commit accepts, and the existing entries still speak
+	if !ok {
+		return nil
+	}
 	var options []enumKeyOption
-	for _, name := range yang.NewValidator(c.schema).ReferenceInstances(c.data(), leafPath) {
+	for _, name := range yang.NewValidator(c.schema).ReferenceInstances(root, leafPath) {
 		if taken[name] {
 			continue
 		}
@@ -1224,8 +1228,9 @@ func (c *completion) valueCompletions(path []string, entry *model.Node, prefix s
 
 // referenceCompletions returns the configured entries the reference leaf at
 // path may name, matching prefix: the answer of Validator.ReferenceInstances,
-// the walk commit validation checks the value with, over this call's tree.
-// It answers nil for a leaf that is no reference.
+// the walk commit validation checks the value with, over the active
+// configuration data answers for the leaf's position. It answers nil for a
+// leaf that is no reference.
 func (c *completion) referenceCompletions(path []string, entry *model.Node, prefix string) []Completion {
 	if !yang.IsReferenceLeaf(entry) {
 		return nil
@@ -1235,8 +1240,13 @@ func (c *completion) referenceCompletions(path []string, entry *model.Node, pref
 	if !ok {
 		return nil
 	}
+	root, leafPath, ok := c.data(leafPath)
+	// refuse-by-default: guards valueCompletions -- without the active configuration no name is known to be one commit accepts, and the type hint speaks
+	if !ok {
+		return nil
+	}
 	var completions []Completion
-	for _, name := range yang.NewValidator(c.schema).ReferenceInstances(c.data(), leafPath) {
+	for _, name := range yang.NewValidator(c.schema).ReferenceInstances(root, leafPath) {
 		if prefix != "" && !strings.HasPrefix(name, prefix) {
 			continue
 		}
@@ -1245,18 +1255,111 @@ func (c *completion) referenceCompletions(path []string, entry *model.Node, pref
 	return completions
 }
 
-// data answers this call's tree as Tree.ToPluginMap lowers it, the form the
-// reference walk reads, lowered once per call. A call with no tree answers an
-// empty tree, in which a ze:reference source may still find names.
-func (c *completion) data() map[string]any {
-	if c.lowered != nil {
-		return c.lowered
+// data answers the configuration the reference walk reads for the leaf at
+// leafPath, lowered as Tree.ToPluginMap lowers it, and leafPath as that
+// configuration addresses the leaf. A call with no tree answers an empty
+// tree, in which a ze:reference source may still find names. It answers
+// false when the schema the pruning needs cannot be built.
+//
+// That configuration is the active one (PruneInactive on a clone), because
+// commit judges a reference against it (ConfigValidator.sectionErrors): a
+// name only a deactivated entry holds is one commit refuses. Pruning also
+// re-keys an active entry written beside a deactivated one to the key as
+// written: the candidate stores it under a generated key ("fast#1"), a name
+// the operator never wrote that every source reading map keys would
+// otherwise offer.
+//
+// The blocks enclosing the leaf stay in that configuration, made active
+// first (activateLeafBlocks): Tab inside a deactivated block offers what its
+// references name once the block is active again, as a relative reference
+// (`../slot/id`) reads the block's own entries, rather than reading the
+// position as absent and showing only the type hint. leafPath is rewritten
+// to the keys the pruning stored those blocks under, so a typed path that
+// carries a repeat's generated key still reaches its entry.
+func (c *completion) data(leafPath []string) (map[string]any, []string, bool) {
+	if c.tree == nil {
+		return map[string]any{}, leafPath, true
 	}
-	c.lowered = map[string]any{}
-	if c.tree != nil {
-		c.lowered = c.tree.ToPluginMap()
+	schema, err := c.valueSchema()
+	if err != nil {
+		return nil, nil, false
 	}
-	return c.lowered
+	view := c.tree.Clone()
+	blocks := activateLeafBlocks(view, leafPath)
+	config.PruneInactive(view, schema)
+	addressed := slices.Clone(leafPath)
+	for _, block := range blocks {
+		for key, entry := range block.owner.GetList(block.list) {
+			if entry == block.entry {
+				addressed[block.at] = key
+				break
+			}
+		}
+	}
+	return view.ToPluginMap(), addressed, true
+}
+
+// leafBlock is one list entry enclosing a completed leaf: the entry, the
+// tree holding its list, the list's name, and the index of the entry's key
+// in the leaf's data path.
+type leafBlock struct {
+	owner *config.Tree
+	list  string
+	at    int
+	entry *config.Tree
+}
+
+// activateLeafBlocks marks active, in tree, every container and list entry
+// leafPath descends through, and answers those list entries. An entry it
+// activates displaces its repeats (yieldRepeats), so pruning keeps it and
+// stores it under the key it was written with. It stops at the first node of
+// the path tree does not hold. tree MUST be a clone the caller owns.
+func activateLeafBlocks(tree *config.Tree, leafPath []string) []leafBlock {
+	var blocks []leafBlock
+	node := tree
+	for i := 0; i < len(leafPath)-1; i++ {
+		name := leafPath[i]
+		if sub := node.GetContainer(name); sub != nil {
+			sub.SetInactive(false)
+			node = sub
+			continue
+		}
+		// No container: a list, whose entry's key follows its name, or a node
+		// the tree lacks, whose nil list holds no entry and ends the walk.
+		i++
+		entry, held := node.GetList(name)[leafPath[i]]
+		if !held {
+			return blocks
+		}
+		if entry.IsInactive() {
+			entry.SetInactive(false)
+			yieldRepeats(node, name, leafPath[i])
+		}
+		blocks = append(blocks, leafBlock{owner: node, list: name, at: i, entry: entry})
+		node = entry
+	}
+	return blocks
+}
+
+// yieldRepeats marks inactive every entry of list in owner, other than the
+// one stored under storageKey, written under that entry's key. The view then
+// holds one entry under that key, the one the cursor is in, and pruning
+// stores it under the key as written: a repeat left active beside it would
+// keep a generated key ("p1#1") that a reference to the list would offer.
+// For most lists this is also the only configuration commit can reach once
+// the entry is active, since the parser refuses two active entries under one
+// key.
+func yieldRepeats(owner *config.Tree, list, storageKey string) {
+	written := owner.ListEntryKey(list, storageKey)
+	for key, repeat := range owner.GetList(list) {
+		if key == storageKey {
+			continue
+		}
+		if owner.ListEntryKey(list, key) != written {
+			continue
+		}
+		repeat.SetInactive(true)
+	}
 }
 
 // referenceDataPath converts a completion path, whose multi-leaf list entry
@@ -1459,6 +1562,7 @@ func (c *Completer) getEntry(path []string) *model.Node {
 		part := path[i]
 		children := effectiveChildren(entry)
 		child, ok := children[part]
+		// refuse-by-default: guards isLeafList -- a path the schema does not describe has no node, and every caller reads nil as "offer nothing here"
 		if !ok {
 			return nil
 		}

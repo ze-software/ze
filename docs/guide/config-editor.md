@@ -247,7 +247,11 @@ and a `fix:` line you can type where you are. At the root the fix is
 of a leaf-list gets `delete <path> <member>` instead. A missing mandatory leaf
 names its `set` in brackets the same way, with `top` in front inside a
 context. `commit verify` and `show | errors` give the same list and apply
-nothing. The web terminal and the web CLI bar run the same validation and
+nothing. They judge the configuration the daemon loads, without its
+deactivated entries: a deactivated peer beside an active one at the same
+remote address is no duplicate, and a list entry written beside a deactivated
+one under the same key is judged under that key.
+The web terminal and the web CLI bar run the same validation and
 answer with the same text, the CLI bar as an error notification, and a
 refused commit leaves your changes pending there too.
 
@@ -952,11 +956,14 @@ Tab completion is driven by registered YANG schemas. The editor suggests:
   glass, plugin, IPsec, RPKI, geodns or AS112 block carries. Completion and commit run the same
   check over the active configuration, so commit accepts every value offered:
   an entry that is deactivated is not offered, and one written beside a
-  deactivated entry under the same name is offered under that name; with none
-  configured, Tab shows the type hint
+  deactivated entry under the same name is offered under that name. The block
+  you are typing in counts as active, so Tab inside a deactivated block offers
+  what its references name once you activate it: `../slot/id` offers the
+  block's own active slots, never another block's or a deactivated one. With
+  none configured, Tab shows the type hint
 - Inside a leaf-list's brackets, the next value: `set filters [ P ` completes
   a second filter
-<!-- source: internal/component/cli/completer.go -- valueCompletions, referenceCompletions, data, validateCompletions, listKeyCompletions, completeSetPath -->
+<!-- source: internal/component/cli/completer.go -- valueCompletions, referenceCompletions, data, activateLeafBlocks, yieldRepeats, validateCompletions, listKeyCompletions, completeSetPath -->
 <!-- source: internal/component/config/yang/reference_instances.go -- ReferenceInstances -->
 <!-- source: internal/component/policy/reference_source.go -- filterReference -->
 
