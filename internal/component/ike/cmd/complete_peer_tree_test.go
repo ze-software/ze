@@ -30,8 +30,9 @@ import (
 // names, and complete each line.
 //
 // VALIDATES: `show vpn ipsec peer name <Tab>` offers the peers with an IKE SA,
-// and `clear vpn ipsec sa peer <Tab>` the configured peers, beside the leaf
-// keyword.
+// and `clear vpn ipsec sa peer <Tab>` the configured peers. Clear offers them
+// beside its leaf keyword; show does not offer `name` again after its own path
+// word `name`, because the dispatcher already binds the next word to the leaf.
 // PREVENTS: Tab offering only the keyword `name`, which completed the show
 // line to `show vpn ipsec peer name name` and answered "peer not found: name".
 func TestPeerNameTabReachesLiveState(t *testing.T) {
@@ -64,7 +65,7 @@ func TestPeerNameTabReachesLiveState(t *testing.T) {
 		line string
 		want []string
 	}{
-		{"show vpn ipsec peer name ", []string{"name", "east", "west"}},
+		{"show vpn ipsec peer name ", []string{"east", "west"}},
 		{"show vpn ipsec peer name we", []string{"west"}},
 		{"show vpn ipsec peer name name ", []string{"east", "west"}},
 		{"clear vpn ipsec sa peer ", []string{"name", "east", "north", "west"}},

@@ -414,12 +414,12 @@ func TestShowFleetReportsRefusalsAndCompletion(t *testing.T) {
 		{fleetDeviceInventoryPath + " edge-01 | display software-", []string{"software-version"}},
 		{fleetDeviceHealthPath + " edge-01 | display check", []string{"checked-at"}},
 		{fleetHealthPath + " | display unrep", []string{"unreported"}},
-		{fleetDeviceInventoryPath + " ", []string{"name", "edge-01", "edge-02"}},
+		{fleetDeviceInventoryPath + " ", []string{"edge-01", "edge-02"}},
 		{fleetDeviceInventoryPath + " ed", []string{"edge-01", "edge-02"}},
 		{fleetDeviceInventoryPath + " name ", []string{"edge-01", "edge-02"}},
 		{fleetDeviceInventoryPath + " edge-01 ", nil},
-		{fleetDeviceHealthPath + " ", []string{"name", "edge-01", "edge-02"}},
-		{fleetDevicePath + " ", []string{"name", "edge-01", "edge-02"}},
+		{fleetDeviceHealthPath + " ", []string{"edge-01", "edge-02"}},
+		{fleetDevicePath + " ", []string{"edge-01", "edge-02"}},
 	} {
 		suggestions, completeErr := completer.CompleteChecked(tc.line)
 		require.NoError(t, completeErr, tc.line)

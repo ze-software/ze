@@ -563,6 +563,14 @@ func (c *TreeCompleter) matchChildren(node *Node, prefix string) []Suggestion {
 		// raw`, where a bare `open` is refused and only `type open` is accepted.
 		enumNeedsItsKeyword := def.kind == ArgEnum && !def.mandatory
 		if def.kind == ArgUint || def.kind == ArgString || def.kind == ArgFlag || enumNeedsItsKeyword || def.keywordOnly {
+			// A leaf named like the command's own last path word already
+			// has its keyword typed: MatchInvocationPath binds the word after
+			// that path word to the leaf. Offering the keyword again builds
+			// `show vpn ipsec peer name name`, which runs with the keyword
+			// itself as the value.
+			if valueFollowsPathWord(node, def) {
+				continue
+			}
 			if seen != nil && seen[def.name] {
 				continue
 			}
@@ -576,6 +584,20 @@ func (c *TreeCompleter) matchChildren(node *Node, prefix string) []Suggestion {
 	}
 
 	return completions
+}
+
+// valueFollowsPathWord reports whether node's own name is the keyword of def,
+// so the word typed after the path is already def's value. It mirrors the
+// keyword binding in MatchInvocationPath: a flag and a positional-only leaf
+// are never bound by their keyword there, so they keep their keyword here.
+func valueFollowsPathWord(node *Node, def *ArgDef) bool {
+	if def.kind == ArgFlag {
+		return false
+	}
+	if def.positionalOnly {
+		return false
+	}
+	return strings.EqualFold(node.Name, def.name)
 }
 
 // backendAllowed returns true if the node should be shown given the active backends.

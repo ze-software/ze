@@ -1016,3 +1016,43 @@ func TestCompletionOffersTheActionsNotTheWrapper(t *testing.T) {
 		t.Errorf("a member prefix offered more than the one member: %v", prefixed)
 	}
 }
+
+// TestCompleterSkipsKeywordRepeatingPathWord checks that a leaf named like the
+// command's last path word is not offered as a keyword after that word.
+//
+// VALIDATES: `show vpn ipsec peer name <Tab>` offers no second `name`, because
+// the dispatcher already binds the word after the path word to that leaf.
+// PREVENTS: Tab building `peer name name`, which runs with the keyword as the
+// peer name and answers "peer not found: name".
+func TestCompleterSkipsKeywordRepeatingPathWord(t *testing.T) {
+	root := &Node{
+		Children: map[string]*Node{
+			"peer": {
+				Name: "peer",
+				Children: map[string]*Node{
+					"name": {
+						Name:       "name",
+						WireMethod: "ze-test:show-peer",
+						ArgDefs: []ArgDef{
+							mustArgDef(NewStringArg("name", nil, nil, ArgOptions{Mandatory: true})),
+							mustArgDef(NewStringArg("detail", nil, nil, ArgOptions{})),
+						},
+					},
+				},
+			},
+		},
+	}
+
+	completions := NewTreeCompleter(root).Complete("peer name ")
+
+	texts := make(map[string]bool, len(completions))
+	for _, s := range completions {
+		texts[s.Text] = true
+	}
+	if texts["name"] {
+		t.Errorf("Complete(%q) offered the keyword %q a second time: %+v", "peer name ", "name", completions)
+	}
+	if !texts["detail"] {
+		t.Errorf("Complete(%q) lost the unrelated keyword %q: %+v", "peer name ", "detail", completions)
+	}
+}

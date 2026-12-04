@@ -284,6 +284,16 @@ whatever route supplied the declaration.
 <!-- source: internal/component/cli/model_render.go -- View, renderExplanationBox, wrapForBox -->
 <!-- source: internal/component/command/completer.go -- TreeCompleter.Explain -->
 
+A value leaf is offered by its keyword, except when the keyword repeats the
+command's own last path word. The dispatcher binds the word typed after that
+path word to the leaf of the same name, so after `show vpn ipsec peer name `
+Tab offers the peer names and never a second `name`. Offering it built
+`show vpn ipsec peer name name`, which ran with the keyword as the peer name.
+A flag and a positional-only leaf are not bound by the path word, and keep
+their keyword.
+<!-- source: internal/component/command/completer.go -- matchChildren, valueFollowsPathWord -->
+<!-- source: internal/component/command/invocation_match.go -- MatchInvocationPath -->
+
 ## Why web sources at request time
 
 `runYANGConfig` waits for plugin startup before `buildServices` constructs and
