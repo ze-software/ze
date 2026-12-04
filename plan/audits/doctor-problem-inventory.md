@@ -68,7 +68,7 @@ the producer; where a child refuted a claim, the row here says so and cites it.
 | 6 | bgp-engine | `spec-doctor-coverage-6-bgp-engine` | 61 |
 | 7 | bgp-plugins | `plan/post-release/features/spec-doctor-coverage-7-bgp-plugins.md` | 85 |
 | 8 | commands-cli | `plan/post-release/features/spec-doctor-coverage-8-commands-cli.md` | 14 |
-| 9 | config-yang | `plan/release/validation/spec-doctor-coverage-9-config-yang.md` | 28 |
+| 9 | config-yang | `plan/post-release/features/spec-doctor-coverage-9-config-yang.md` | 28 |
 | 10 | forwarding | `plan/release/validation/spec-doctor-coverage-10-forwarding.md` | 106 |
 | 11 | hub-engine | `plan/release/validation/spec-doctor-coverage-11-hub-engine.md` | 34 |
 | 12 | plugin-infra | `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` | 44 |

@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | ready |
 | Scope | config |
-| Priority | P2 |
+| Priority | P3 |
 | Subsystem | daemon |
-| Release reason | `ai/META-DECISIONS.md`, "Goal and scope": `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it; O-3 of `spec-doctor-coverage-1-audit-and-gate` makes every area child release work |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | `spec-doctor-coverage-1-audit-and-gate`: the `runtime` doctor phase, `Diagnostic.Fix`, the `doctor-recent-events` check (`internal/component/doctor/checks_recent_events.go`) and the doctor-coverage gate, landed in commits ce58dddf53 and fc96556110. `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a (the cross-cutting codes `doctor-internal-defect`, `doctor-plugin-stopped`, `doctor-plugin-config-unapplied`, the event-code registration, the raise-carries-its-fix convention) and its AC-9 and AC-22 checks, cited by name and never rebuilt here. `plan/release/validation/spec-doctor-coverage-11-hub-engine.md`: its `hub-runtime` check reports the confirm window (AC-23) and declares `doctor-config-reload-refused` and `config-plugin-verify` (AC-34; `config-plugin-verify` already has metadata in `codes.go` and is already declared by this component's `config-semantics`, and a second check may declare it, A-3); this spec registers the confirm codes it uses and duplicates neither check. `plan/post-release/features/spec-doctor-coverage-4-api-surfaces.md` AC-22 carries this spec's `doctor-config-password-weak` on the REST, gRPC and gNMI commit advisory line |
 | Phase | - |
@@ -374,7 +374,7 @@ N-A: no protocol behavior changes.
 | 13 | Route metadata keys added/changed? | No | - |
 | 14 | Prometheus counters added/changed? | No | - |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | - |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | the `// Design:` pages the changed files declare: `docs/features/ai-first.md` (`config/doctor.go`: updated with the new config checks), `docs/architecture/config/yang-config-design.md` (`yang_schema.go`: updated, the registration-integrity check), `docs/architecture/config/syntax.md` (loader files: unaffected, no syntax changes), `docs/architecture/config/apply-ordering.md` (transaction files: unaffected, apply order unchanged); the rest derived at implementation with `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-9-config-yang.md` |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | the `// Design:` pages the changed files declare: `docs/features/ai-first.md` (`config/doctor.go`: updated with the new config checks), `docs/architecture/config/yang-config-design.md` (`yang_schema.go`: updated, the registration-integrity check), `docs/architecture/config/syntax.md` (loader files: unaffected, no syntax changes), `docs/architecture/config/apply-ordering.md` (transaction files: unaffected, apply order unchanged); the rest derived at implementation with `./le spec citation anchors spec plan/post-release/features/spec-doctor-coverage-9-config-yang.md` |
 | 17 | Existing docs show config/CLI/API examples for this area? | No | no page under `docs/` or `website/` names `commit-aborted`, `commit-rollback` or `commit-save-failed` (grep 2026-11-11); the in-tree readers are the census rows |
 
 ## Implementation Steps
@@ -482,4 +482,4 @@ Sized for one agent of about 60 tool calls each. Every phase ends with the scope
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] **Commit A:** code + tests + docs + edited spec + journal row status
-- [ ] **Commit B:** `remove plan/release/validation/spec-doctor-coverage-9-config-yang.md`
+- [ ] **Commit B:** `remove plan/post-release/features/spec-doctor-coverage-9-config-yang.md`
