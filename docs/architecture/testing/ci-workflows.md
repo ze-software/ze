@@ -145,9 +145,11 @@ cache entry or copies the full database as a proof artifact.
 `paths-ignore` leaves out `gokrazy/modcache` (downloaded Go modules) and
 `third_party/unkernel/upstream`, a vendored copy of the Unkernel project
 pinned at one upstream commit (`third_party/unkernel/README.md`). Its
-JavaScript is not Ze's code: a finding there is reported to Unkernel and
+JavaScript is not Ze's code: a fix for a finding there belongs upstream and
 arrives with the next pinned copy, so scanning it here only produces alerts
-Ze cannot fix in place. Ze's own build scripts beside `upstream/` stay
+Ze cannot fix in place. The homepage router lab bundles its `js/core` and
+`js/web` modules (`third_party/unkernel/build-browser.mjs`), so a finding
+there reaches the website and is worth raising with Unkernel. Ze's own build scripts beside `upstream/` stay
 scanned. For the Go job, which builds manually, `paths-ignore` filters only
 the results, not what is extracted.
 <!-- source: .github/workflows/codeql.yml -- Initialize CodeQL -->
