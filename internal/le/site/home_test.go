@@ -472,11 +472,11 @@ func TestTheHomepageProofStripCarriesItsStatSpans(t *testing.T) {
 		spans = append(spans, markedFact("interop.protocols."+key, count))
 	}
 	// The scenario total appears in the card's large figure and its All
-	// scenarios line. The suite count appears in the tile and its caption.
+	// scenarios line. The suite count appears once, in the tile.
 	for range 2 {
 		spans = append(spans, markedFact("interop.scenarios", "399"))
-		spans = append(spans, markedFact("interop.suite_count", "8"))
 	}
+	spans = append(spans, markedFact("interop.suite_count", "8"))
 	strip := sliceBetween(t, page, `<section id="proof"`, `<div class="interop-strip"`)
 	wantCopies := make(map[string]int)
 	for _, span := range spans {
@@ -965,7 +965,7 @@ func TestTheHomepageShowcaseKeepsItsImagesAndRecording(t *testing.T) {
 	if !strings.Contains(page, `aria-controls="product-terminal" aria-pressed="true"`) {
 		t.Error("the recording's tab is not the one selected when the page opens")
 	}
-	for _, phrase := range []string{"SSH server, CLI", "without a host SSH service or shell"} {
+	for _, phrase := range []string{"SSH server, CLI", "connect to Ze itself and never to a Linux shell"} {
 		if !strings.Contains(page, phrase) || !strings.Contains(mirror, phrase) {
 			t.Errorf("the page and its mirror do not explain %q", phrase)
 		}
@@ -977,7 +977,7 @@ func TestTheHomepageShowcaseKeepsItsImagesAndRecording(t *testing.T) {
 func TestHomeWebPreviewUsesVerifiedMedia(t *testing.T) {
 	page, _ := renderHomeFixture(t)
 	for _, want := range []string{
-		`>Web configuration</button>`,
+		`title="Web configuration">Web</button>`,
 		`>CLI editor</button>`,
 		`href="assets/demos/` + homeWebDemo + `.webp?v=`,
 		`<img src="assets/demos/` + homeWebDemo + `.webp?v=`,
@@ -1049,7 +1049,7 @@ func TestHomeHeroDerivesFromTheManifest(t *testing.T) {
 		`<strong id="hero-demo-title">Fixture hero caption</strong>`,
 		`aria-label="Fixture hero caption"`,
 		`<a href="` + destination + `/#fixture-hero-anchor">Read transcript</a>`,
-		`<a href="` + destination + `/#web-tour">Explore the web interface →</a>`,
+		`<a href="` + destination + `/#web-tour">Watch the web configuration demo →</a>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the homepage carries no %s", want)

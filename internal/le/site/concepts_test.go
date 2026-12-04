@@ -84,8 +84,11 @@ func TestHomeCompactLabelsCarryTheirMeaning(t *testing.T) {
 	if !strings.Contains(page, `class="interop-strip-label concept-evidence">Tested against</span>`) {
 		t.Error("the interop strip has no evidence label")
 	}
-	if got := strings.Count(page, `class="index4-badge concept-evidence"`); got != 5 {
-		t.Errorf("the homepage marks %d proof labels, want 5", got)
+	if !strings.Contains(page, `class="interop-strip-label concept-evidence">BGP benchmarks</span>`) {
+		t.Error("the benchmark strip has no evidence label")
+	}
+	if got := strings.Count(page, `class="index4-badge concept-evidence"`); got != 3 {
+		t.Errorf("the homepage marks %d proof labels, want 3", got)
 	}
 	for _, group := range []struct {
 		id    string

@@ -545,7 +545,7 @@ func TestTheNativeRefreshPublishesTheRFCData(t *testing.T) {
 	if missing := checkNamedArtifacts(output); slices.Contains(missing, rfcDataIndexFile) {
 		t.Fatalf("the build did not publish %s", rfcDataIndexFile)
 	}
-	if script := readArtifact(t, output, "assets/rfc-figures.js"); script != "window.zeRFCFigures = {};\n" {
+	if script := readArtifact(t, output, "assets/rfc-figures.js"); script != "window.zeRFCFigures={};\n" {
 		t.Fatalf("assets/rfc-figures.js published as %q", script)
 	}
 }

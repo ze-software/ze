@@ -2,7 +2,8 @@
 
 > **Pre-Alpha.** This page describes behaviour that may change.
 
-Ze includes a report-only behavioural anomaly detector. It builds a per-source behavioural baseline, scores how far each source deviates from its own history and from its peers, and correlates weak signals into a single incident. It is separate from the volumetric DDoS subsystem, which reacts to raw packet and bandwidth rates. DDoS detects interface floods. Anomaly detection detects sources behaving unlike themselves and unlike their neighbours.
+Ze's behavioural anomaly detector reports on source addresses, destination addresses and destination ports. It compares each entity with its own history and correlates signals into one incident. For addresses, it also compares behaviour with other addresses in the same prefix cohort. Each port is identified by protocol and port number and has its own baseline. The volumetric DDoS subsystem monitors interface floods.
+<!-- source: internal/plugins/anomaly/detect/detector.go -- scoreSources, scoreDests, scorePorts -->
 
 For the volumetric subsystem, see [DDoS detection and mitigation](ddos-mitigation.md).
 
@@ -90,7 +91,8 @@ The output reports whether the plugin is running, how many incidents are still a
 
 ## Shadow-first responder
 
-The `anomaly-shape` responder can act on confirmed incidents. It defaults to shadow mode, where it logs the action it would take and installs nothing. Set it explicitly to `armed` before it can alter traffic.
+The `anomaly-shape` responder can act on confirmed source incidents. Destination and port incidents remain available for investigation. It defaults to shadow mode, where it logs the action it would take and installs nothing. Set it explicitly to `armed` before it can alter traffic.
+<!-- source: internal/plugins/anomaly/shape/responder.go -- actsOn, onDetected -->
 
 ```text
 anomaly {

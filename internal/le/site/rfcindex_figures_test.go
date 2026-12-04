@@ -56,8 +56,10 @@ func TestTheComplianceIndexMarksEveryFigure(t *testing.T) {
 			t.Errorf("the index headline lacks %s", section)
 		}
 	}
-	main := visibleText(mainContent(t, page))
-	if found := regexp.MustCompile(`\d%`).FindString(main); found != "" {
+	content := mainContent(t, page)
+	main := visibleText(content)
+	withoutHistory := regexp.MustCompile(`(?s)<details class="rfc-glossary-fold"><summary>Counting history</summary>.*?</details>`).ReplaceAllString(content, "")
+	if found := regexp.MustCompile(`\d%`).FindString(visibleText(withoutHistory)); found != "" {
 		t.Errorf("the index still states a percentage (%q)", found)
 	}
 	for _, retired := range []string{"Gated MUSTs\n", "Proven by test", "Requirement buckets", "Share of gated",

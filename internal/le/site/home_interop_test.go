@@ -290,7 +290,7 @@ func TestTheScenarioCardPublishesItsHistoryView(t *testing.T) {
 	if published.Through != nil || published.Unmatched == "" {
 		t.Errorf("the history matched a day (%v) for facts no day holds", published.Through)
 	}
-	if !strings.Contains(published.View.Card.Span, "from 2 August to 3 August.") ||
+	if !strings.Contains(published.View.Card.Span, "Daily scenario counts · 2 August to 3 August.") ||
 		!strings.Contains(published.View.Card.Span, "recorded on a day the graphs do not show") {
 		t.Errorf("the card does not say its graphs end on another day than the counts: %q", published.View.Card.Span)
 	}

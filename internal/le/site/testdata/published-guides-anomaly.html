@@ -70,7 +70,7 @@
 <blockquote>
 <p><strong>Pre-Alpha.</strong> This page describes behaviour that may change.</p>
 </blockquote>
-<p>Ze includes a report-only behavioural anomaly detector. It builds a per-source behavioural baseline, scores how far each source deviates from its own history and from its peers, and correlates weak signals into a single incident. It is separate from the volumetric DDoS subsystem, which reacts to raw packet and bandwidth rates. DDoS detects interface floods. Anomaly detection detects sources behaving unlike themselves and unlike their neighbours.</p>
+<p>Ze's behavioural anomaly detector reports on source addresses, destination addresses and destination ports. It compares each entity with its own history and correlates signals into one incident. For addresses, it also compares behaviour with other addresses in the same prefix cohort. Each port is identified by protocol and port number and has its own baseline. The volumetric DDoS subsystem monitors interface floods.</p>
 <p>For the volumetric subsystem, see <a href="../ddos-mitigation/">DDoS detection and mitigation</a>.</p>
 <h2 id="traffic-feature-facts-layer">Traffic-feature facts layer</h2>
 <p>Both detectors read from a neutral facts layer. <code>trafficfeature</code> is a second, independent consumer of the observation feed that derives domain-neutral per-source feature signals. These are measurable facts rather than verdicts. Detection plugins apply judgement on top, and this layer never decides that traffic is an attack.</p>
@@ -152,7 +152,7 @@ show traffic feature 203.0.113.7   // one source
 </code></pre>
 <p>The output reports whether the plugin is running, how many incidents are still active, and the ring newest-first. Each record carries the entity, cohort, fired features, score, severity, start time, active flag, and, once the incident is over, its end time.</p>
 <h2 id="shadow-first-responder">Shadow-first responder</h2>
-<p>The <code>anomaly-shape</code> responder can act on confirmed incidents. It defaults to shadow mode, where it logs the action it would take and installs nothing. Set it explicitly to <code>armed</code> before it can alter traffic.</p>
+<p>The <code>anomaly-shape</code> responder can act on confirmed source incidents. Destination and port incidents remain available for investigation. It defaults to shadow mode, where it logs the action it would take and installs nothing. Set it explicitly to <code>armed</code> before it can alter traffic.</p>
 <pre><code class="language-text">anomaly {
     shape {
         mode shadow;        // default; armed installs live per-source rules

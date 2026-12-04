@@ -713,7 +713,7 @@ func TestTheReleaseHistoryClassifiesEachChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := releaseHistory{
-		Quarter: "2026-10-01", Start: 3, Added: 1, MovedOut: 1,
+		Quarter: "2026-10-01", Start: 3, Added: 1, MovedOut: 1, movedOut: map[string]bool{"moving": true},
 		Days: []releaseHistoryDay{
 			{Date: "2026-10-01", Open: 3, Closed: 1, Added: 1},
 			{Date: "2026-10-02", Open: 0, Closed: 3, Added: 1},
@@ -780,7 +780,7 @@ func TestASpecWrittenAndClosedWithinADayIsAddedAndClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := releaseHistory{
-		Quarter: "2026-10-01", Start: 2, Added: 1, MovedOut: 0,
+		Quarter: "2026-10-01", Start: 2, Added: 1, MovedOut: 0, movedOut: map[string]bool{},
 		Days: []releaseHistoryDay{
 			{Date: "2026-10-01", Open: 1, Closed: 2, Added: 1},
 			{Date: "2026-10-02", Open: 1, Closed: 2, Added: 1},

@@ -55,9 +55,10 @@ func TestHomepageBuildSizePanelStaysWithTrialChoices(t *testing.T) {
 		strings.Count(homeTemplate, introduction) != 1 {
 		t.Error("the integration paragraph must appear once, directly under the management heading")
 	}
-	demo := sliceBetween(t, management, `<figure class="why-demo">`, "</figure>")
+	demo := sliceBetween(t, management, `<div class="why-demo">`, "</article>")
+	walkthrough := sliceBetween(t, demo, `<figure class="screen product-screen" id="ssh-walkthrough" data-product-panel>`, "</figure>")
 	if !strings.Contains(management, `<h2 id="management-title">Manage Ze the way you manage a router.</h2>`) ||
-		!strings.Contains(demo, "{management_demo}") || !strings.Contains(homeTemplate, `href="#why-ze">Watch the configuration demo</a>`) {
+		!strings.Contains(walkthrough, "{management_demo}") || !strings.Contains(homeTemplate, `href="#why-ze">Watch the configuration demo</a>`) {
 		t.Error("the configuration demo link must lead to the management heading and walkthrough player")
 	}
 	if got := strings.Count(homeTemplate, `class="build-size"`); got != 1 {
