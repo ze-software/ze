@@ -112,6 +112,25 @@ No spec owns this work. CI evidence is downloaded under `tmp/ci-logs/`
   the lines `./le commit create` prints. Scratch scripts `hp_*.py` etc. in
   the session scratch dir can go once this lands.
 
+- Judge batch E (approvals recorded, edits NOT yet applied):
+  1. `bgp_best_route_origin_distance.go`: one UPDATE per distance step (P
+     with that step's path), any U re-announcement fails. Keep the initial U
+     announcement check, P's exact ORIGIN and AS_PATH each step, no
+     withdrawal, the `updates-received` check, the U-withdrawal fence;
+     rewrite the comments at ~142-145 and ~183-184. Trailer sentence: the old
+     fixture expected U re-announced each reload; RFC 4271 §9.2 SHOULD NOT
+     and update-building.md "The retained advertisement adds no UPDATE";
+     deleted AC-16 does not require U.
+  2. `test/plugin/bgp-rs-fastpath-relay-grants.ci`: await
+     `contains=captured cached forward failed" subsystem=bgp.rs code=doctor-bgp-forward-refused`,
+     expect pattern ending `context[.]ids=1\b` (full text above in the
+     selected-output bullet's agent proposal), header comment updated.
+  3. mrt RFC 8050 test `t.Parallel()` approved: re-record both polarities
+     (`./le rfc record id RFC8050-4.1-1 polarity positive|negative unit internal/plugins/mrt/rfc8050_dump_addpath_test.go::TestRFC8050DumpV2AddPathStoresPathID route revert producer internal/plugins/mrt/dump.go::Component.writeTableDumpV2`).
+  4. sflow: REFUSED. Remove the added full stop at the end of the
+     `RFC requirement:` line in `sflow_v5_flow_adapter_test.go` so the claim
+     matches HEAD; the godot exclusion covers it.
+
 ## Approvals for the commit
 
 Weakening approvals are in `tmp/commit-weakening-approved-da28bea1.md`.
