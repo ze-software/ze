@@ -8,7 +8,7 @@
 | Subsystem | daemon |
 | Release reason | Post-release by owner decision (2026-11-23): "We should have it after release. It's not something already holding the first release." Nothing here holds the first release; the supported release keeps its existing obligations |
 | RFC gaps | - |
-| Depends | `plan/post-release/features/spec-vpp-numa-smt.md` (NUMA node and SMT sibling facts, needed before sizing is right on a multi-socket host); `plan/release/validation/spec-doctor-coverage-15-system.md` (the `host-hardware` and `host-tuning` checks this spec's doctor rows sit beside); `plan/post-release/features/spec-host-resource-trend-alerts.md` (the per-metric trend rules a high-load rule would join); `plan/release/validation/spec-installed-count-memory-magnitude-undisclosed.md` (a measured bytes-per-prefix cost, one input of the memory estimate) |
+| Depends | `plan/post-release/features/spec-vpp-numa-smt.md` (NUMA node and SMT sibling facts, needed before sizing is right on a multi-socket host); `plan/post-release/features/spec-doctor-coverage-15-system.md` (the `host-hardware` and `host-tuning` checks this spec's doctor rows sit beside); `plan/post-release/features/spec-host-resource-trend-alerts.md` (the per-metric trend rules a high-load rule would join); `plan/release/validation/spec-installed-count-memory-magnitude-undisclosed.md` (a measured bytes-per-prefix cost, one input of the memory estimate) |
 | Phase | - |
 | Handoff | - |
 | Design tier | strongest tier |

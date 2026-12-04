@@ -8,7 +8,7 @@
 | Subsystem | evidence |
 | Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
-| Depends | `plan/release/validation/spec-doctor-coverage-15-system.md` AC-16 (the host monitor starts from the hub's system start beside the SMART manager, and the `ze_host_*` gauges register whenever a registry is published). Whichever spec lands first makes that move; the other builds on it |
+| Depends | `plan/post-release/features/spec-doctor-coverage-15-system.md` AC-16 (the host monitor starts from the hub's system start beside the SMART manager, and the `ze_host_*` gauges register whenever a registry is published). Whichever spec lands first makes that move; the other builds on it |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-11-21 |

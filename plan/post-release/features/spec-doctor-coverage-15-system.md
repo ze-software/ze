@@ -4,9 +4,9 @@
 |-------|-------|
 | Status | ready |
 | Scope | plugin |
-| Priority | P2 |
+| Priority | P3 |
 | Subsystem | daemon |
-| Release reason | `ai/META-DECISIONS.md`, "Goal and scope": `ze doctor` reports every problem an operator can hit, each with its cause and the command that fixes it; O-3 of `spec-doctor-coverage-1-audit-and-gate` makes every area child release work |
+| Release reason | Post-release by owner ruling of 2026-12-04: no implemented feature fails to work as advertised without it |
 | RFC gaps | - |
 | Depends | `spec-doctor-coverage-1-audit-and-gate`: the `runtime` doctor phase, `Diagnostic.Fix`, the `recent-events` check and the doctor-coverage gate, landed in commits ce58dddf53 and fc96556110. `plan/release/validation/spec-doctor-coverage-12-plugin-infra.md` phase P0a (the cross-cutting codes, the event-code registration through `doctor-recent-events`, the convention that a report-bus raise carries its own fix in an `Issue` fix field) and phase P0b (the report-bus raise route for a forked plugin): this spec builds none of them. `plan/post-release/features/spec-doctor-coverage-11-hub-engine.md`: the route field on `DoctorCheckContext`, the reload outcome record (its AC-15 reports that a system reload step failed; the step's own detail is here), and the conversion of the ad hoc `fix`, `remedy` and `check` log attributes of `cmd/ze/hub` (its AC-10). `plan/post-release/features/spec-doctor-coverage-10-forwarding.md` AC-72: the firewall IRR stale class keeps `doctor-firewall-irr-stale-data`, the firewall answer of this spec's AC-19. `plan/post-release/features/spec-doctor-coverage-7-bgp-plugins.md` phase P6 (AC-34, AC-36, AC-42, AC-43): the `filter_irr` runtime check (child 7 AC-42, AC-43, declared in the runner's `sdk.Registration` and answered by `OnDoctorCheck`) is the one this spec's AC-19 BGP row joins, so the plugin keeps one runtime check; whichever spec lands first creates it. Child 7's local rows (AC-34, AC-36) are config-phase and cannot share it. `plan/post-release/features/spec-doctor-coverage-5-appliance.md` builds its update-state codes on this spec's AC-3 rename and cites AC-27 for the self-update validator; this spec does not depend on it |
 | Phase | - |
@@ -418,7 +418,7 @@ N-A: no wire-visible protocol change; the DNSSEC probe uses the existing resolve
 | 13 | Route metadata keys added/changed? | No | |
 | 14 | Prometheus counters added/changed? | No | |
 | 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | |
-| 16 | Any changed source file referenced by existing doc source anchors? | Yes | declared by the changed files' `// Design:` headers: `docs/architecture/firewall/firewall-irr.md` and `docs/architecture/bgp/filter-irr.md` (the store rows each owner's check adds, P4), `docs/architecture/resolve.md` (the IRR store status and the stored RIR check, P4), `docs/guide/route-policy.md` (the IGP-import row is answered by `show doctor` only, P5), `docs/architecture/hub-architecture.md` (the host monitor started by the hub's system start, P2); unaffected: `docs/architecture/config/syntax.md` (no syntax change: `restart time` takes the form the backend already reads) and `docs/features/ai-first.md` (`internal/component/host/register.go` keeps its platform-name registration unchanged); the rest derived at implementation with `./le spec citation anchors spec plan/release/validation/spec-doctor-coverage-15-system.md` |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | declared by the changed files' `// Design:` headers: `docs/architecture/firewall/firewall-irr.md` and `docs/architecture/bgp/filter-irr.md` (the store rows each owner's check adds, P4), `docs/architecture/resolve.md` (the IRR store status and the stored RIR check, P4), `docs/guide/route-policy.md` (the IGP-import row is answered by `show doctor` only, P5), `docs/architecture/hub-architecture.md` (the host monitor started by the hub's system start, P2); unaffected: `docs/architecture/config/syntax.md` (no syntax change: `restart time` takes the form the backend already reads) and `docs/features/ai-first.md` (`internal/component/host/register.go` keeps its platform-name registration unchanged); the rest derived at implementation with `./le spec citation anchors spec plan/post-release/features/spec-doctor-coverage-15-system.md` |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | `docs/architecture/storage/smart-health.md`, the update pages: code names |
 
 ## Implementation Steps
@@ -540,4 +540,4 @@ Each phase follows TDD and ends with the doctor-coverage report over the package
 - [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
-- [ ] **Commit B:** `remove plan/release/validation/spec-doctor-coverage-15-system.md` only, in the same `./le commit create` script
+- [ ] **Commit B:** `remove plan/post-release/features/spec-doctor-coverage-15-system.md` only, in the same `./le commit create` script
