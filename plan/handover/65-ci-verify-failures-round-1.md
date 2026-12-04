@@ -96,6 +96,22 @@ No spec owns this work. CI evidence is downloaded under `tmp/ci-logs/`
   real fault), l2tp 11, plugin 536, 267, 154, 784.
   `lookupCommandHelp` "unknown command: X" lacks why/fix (user-facing-errors).
 
+- bgp lint continuation finished its part: godot exclude for `RFC
+  requirement:` lines; RawMessage passed by pointer in `format/` and server
+  events (receiver interface kept by value, with a reasoned exclusion:
+  callers clear fields on their copy); NLRIBatch kept by value at
+  `(Announce|Withdraw)NLRIBatch` (writers mutate it), read-only helpers
+  converted to pointer. REVIEW: every `&batch` became `batch` in converted
+  bodies; confirm `sendBatchUpdate`, `sendBatchUpdatePreFiltered`,
+  `initBatchOwner`, `applyStaleOutcome` do not retain the pointer. Run
+  `gofmt -l` on the script-edited files first. Left: 26 unparam (read
+  `rr.takeWithdrawalEntriesLocked`: test-only caller, possibly dead or a lost
+  caller), tparallel 3, rangeValCopy 2, prealloc, errcheck in rib/rr tests,
+  remaining gocritic and reactor goconst, NLRIBatch in three RFC-tagged
+  helpers. Many RFC-tagged tests had call-site `&`/`*` edits: re-record with
+  the lines `./le commit create` prints. Scratch scripts `hp_*.py` etc. in
+  the session scratch dir can go once this lands.
+
 ## Approvals for the commit
 
 Weakening approvals are in `tmp/commit-weakening-approved-da28bea1.md`.
