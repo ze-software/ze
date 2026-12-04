@@ -1,6 +1,7 @@
 // Design: docs/architecture/ike/ipsec-10-cli-diag.md -- show vpn ipsec handlers.
 // Related: monitor_ipsec.go -- streaming `monitor vpn ipsec` sibling of these
 // one-shot show handlers.
+// Related: complete_peer.go -- Tab completion of the peer name.
 // RFC: standards/rfc/short/rfc7296.md -- the SA facts this payload reports: the NAT verdict per
 // side and the pre-substitution selector addresses (Sections 2.3, 2.23 and 2.23.1)
 // Owned by the ike component so that removing it removes the `show vpn ipsec ...`
@@ -13,6 +14,7 @@ import (
 	"net"
 	"net/netip"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -20,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/engine"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 func init() {
@@ -35,6 +38,7 @@ func init() {
 		pluginserver.RPCRegistration{
 			WireMethod: "ze-ike:show-vpn-ipsec-peer",
 			Handler:    handleShowVPNIPsecPeer,
+			Complete:   completePeersWithSA,
 		},
 	)
 }
@@ -93,15 +97,24 @@ func handleShowVPNIPsecStatus(_ *pluginserver.CommandContext, _ command.Validate
 }
 
 func handleShowVPNIPsecPeer(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	// The peer name is the typed `name <name>` selector
-	// (`show vpn ipsec peer name <name>`); a bare positional is accepted as a
-	// fallback for programmatic callers.
+	// The command's last path word `name` is the leaf keyword, so the
+	// dispatcher binds the word after it as the peer selector and
+	// `show vpn ipsec peer name <name>` arrives with no token. With the keyword
+	// typed twice, `show vpn ipsec peer name name <name>` (the line Tab builds
+	// when the operator picks the keyword first), the selector holds the
+	// keyword and the peer arrives as the one token. A bare positional with no
+	// selector is accepted for programmatic callers.
 	args := validated.Tokens()
-	peerName := ""
-	if ctx != nil {
-		peerName = ctx.Selector("name")
-	}
-	if peerName == "" && len(args) > 0 {
+	peerName := ctx.Selector(peerNameLeaf)
+	if len(args) > 0 {
+		if peerName != "" {
+			if !strings.EqualFold(peerName, peerNameLeaf) {
+				return showPeerExtraWords(), nil
+			}
+		}
+		if len(args) > 1 {
+			return showPeerExtraWords(), nil
+		}
 		peerName = args[0]
 	}
 	if peerName == "" {
@@ -137,6 +150,15 @@ func handleShowVPNIPsecPeer(ctx *pluginserver.CommandContext, validated command.
 			"ike-sas":   matched,
 		},
 	}, nil
+}
+
+// showPeerExtraWords is the refusal for a word after the peer name: the
+// command shows one peer and takes nothing else.
+func showPeerExtraWords() *plugin.Response {
+	return plugin.OperatorErrorResponse(opererr.New(
+		"show vpn ipsec peer: unexpected words after the peer name",
+		"the command shows one peer and takes no other argument",
+		"show vpn ipsec peer name <name>, with a peer name that show vpn ipsec sa lists"))
 }
 
 // sadCounters is the kernel SAD, indexed by full identity, for one observation.

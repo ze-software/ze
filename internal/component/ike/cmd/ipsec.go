@@ -1,4 +1,5 @@
 // Design: docs/architecture/ike/ipsec-10-cli-diag.md -- clear vpn ipsec sa handler
+// Related: complete_peer.go -- Tab completion of the peer name
 
 package cmd
 
@@ -17,7 +18,7 @@ const responseKeyAction = "action"
 func init() {
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-ike:clear-vpn-ipsec-sa", Handler: handleClearIPsecSAAll},
-		pluginserver.RPCRegistration{WireMethod: "ze-ike:clear-vpn-ipsec-sa-peer", Handler: handleClearIPsecSAPeer},
+		pluginserver.RPCRegistration{WireMethod: "ze-ike:clear-vpn-ipsec-sa-peer", Handler: handleClearIPsecSAPeer, Complete: completeConfiguredPeers},
 	)
 }
 
@@ -39,7 +40,7 @@ func handleClearIPsecSAAll(_ *pluginserver.CommandContext, validated command.Val
 // same command with the leaf keyword typed, `clear vpn ipsec sa peer name
 // <name>`: the YANG leaf name carries the value either way.
 func handleClearIPsecSAPeer(_ *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	name, found := validated.Value("name")
+	name, found := validated.Value(peerNameLeaf)
 	if !found {
 		return &plugin.Response{Status: plugin.StatusError, Error: "clear vpn ipsec sa peer: give exactly one peer name, as in clear vpn ipsec sa peer <name>"}, nil
 	}
