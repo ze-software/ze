@@ -129,16 +129,21 @@ func needsLabelSpace(r RichRoute) bool {
 
 // buildRichRoute translates a RichRoute into the netlink route form.
 //
-// Metric and TableID are bounded before conversion because netlink.Route
-// carries both in a Go int and the encoder emits RTA_PRIORITY / RTA_TABLE only
-// for positive values (vendor/github.com/vishvananda/netlink/
-// route_linux.go:1058,1069). A value that does not survive the conversion would
-// otherwise be dropped without an error, installing the route in RT_TABLE_MAIN
-// at the kernel default metric instead of where the routing protocol put it.
-// On the 64-bit targets Ze ships the bound is above every uint32 and never bites.
+// RTA_PRIORITY comes from routePriority(r.Distance, r.Metric): when a route
+// carries an administrative distance from sysrib, that distance becomes the
+// kernel metric (matching FRR), keeping Ze routes out of Linux's default
+// IPv4 (0) and IPv6 (1024) slots. Priority and TableID are bounded before
+// conversion because netlink.Route carries both in a Go int and the encoder
+// emits RTA_PRIORITY / RTA_TABLE only for positive values
+// (vendor/github.com/vishvananda/netlink/route_linux.go:1058,1069). A value
+// that does not survive the conversion would otherwise be dropped without an
+// error, installing the route in RT_TABLE_MAIN at the kernel default metric
+// instead of where the routing protocol put it. On the 64-bit targets Ze ships
+// the bound is above every uint32 and never bites.
 func buildRichRoute(r RichRoute) (*netlink.Route, error) {
-	if uint64(r.Metric) > maxNetlinkInt {
-		return nil, fmt.Errorf("metric %d exceeds %d, the largest this build can program through netlink", r.Metric, maxNetlinkInt)
+	priority := routePriority(r.Distance, r.Metric)
+	if uint64(priority) > maxNetlinkInt {
+		return nil, fmt.Errorf("metric %d exceeds %d, the largest this build can program through netlink", priority, maxNetlinkInt)
 	}
 	if uint64(r.TableID) > maxNetlinkInt {
 		return nil, fmt.Errorf("table %d exceeds %d, the largest this build can program through netlink", r.TableID, maxNetlinkInt)
@@ -155,7 +160,7 @@ func buildRichRoute(r RichRoute) (*netlink.Route, error) {
 	route := &netlink.Route{
 		Dst:      cidr,
 		Protocol: rtprotZE,
-		Priority: int(r.Metric),
+		Priority: int(priority),
 		MTU:      int(r.PathMTU),
 	}
 

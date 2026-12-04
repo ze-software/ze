@@ -299,6 +299,7 @@ module ze-sysrib-api {
                              empty protocol field.";
                     }
                     leaf route-type { type uint8; }
+                    leaf distance { type uint8; }
                     leaf metric { type uint32; }
                     leaf table-id { type uint32; }
                     leaf srv6-sid { type zt:ipv6-address; }

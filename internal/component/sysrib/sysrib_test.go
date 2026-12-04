@@ -8,12 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/replay"
@@ -501,7 +500,7 @@ func TestUnknownProtocolTypeIsLoggedNotZeroed(t *testing.T) {
 // never reaches this parser.
 func TestDistanceMapIsPopulatedWithoutAConfigBlock(t *testing.T) {
 	declared := map[string]int{
-		"connected": 0,
+		"connected": 5,
 		"static":    10,
 		"ebgp":      20,
 		"ospf":      110,
@@ -545,21 +544,21 @@ func TestParseAdminDistanceConfig(t *testing.T) {
 			name: "operator values win, the rest keep their declared value",
 			json: `{"rib":{"distance":{"ebgp":30,"ibgp":150,"static":10}}}`,
 			expected: map[string]int{
-				"connected": 0, "static": 10, "ebgp": 30, "ospf": 110, "isis": 115, "ibgp": 150,
+				"connected": 5, "static": 10, "ebgp": 30, "ospf": 110, "isis": 115, "ibgp": 150,
 			},
 		},
 		{
 			name: "no distance block",
 			json: `{"rib":{}}`,
 			expected: map[string]int{
-				"connected": 0, "static": 10, "ebgp": 20, "ospf": 110, "isis": 115, "ibgp": 200,
+				"connected": 5, "static": 10, "ebgp": 20, "ospf": 110, "isis": 115, "ibgp": 200,
 			},
 		},
 		{
 			name: "no sysrib block",
 			json: `{"other":{}}`,
 			expected: map[string]int{
-				"connected": 0, "static": 10, "ebgp": 20, "ospf": 110, "isis": 115, "ibgp": 200,
+				"connected": 5, "static": 10, "ebgp": 20, "ospf": 110, "isis": 115, "ibgp": 200,
 			},
 		},
 		{
@@ -1400,7 +1399,7 @@ func TestDeclaredDistancesApplyWithNoRibBlock(t *testing.T) {
 
 	require.Equal(t, 20, declared["ebgp"], "eBGP must hold its declared value, not a producer constant")
 	require.Equal(t, 110, declared["ospf"])
-	require.Equal(t, 0, declared["connected"])
+	require.Equal(t, 5, declared["connected"])
 	require.Len(t, declared, 6, "every protocol the schema declares")
 
 	// Apply the complete defaults through the real authority session before
@@ -1494,4 +1493,86 @@ func TestRunSysRIBPluginSeedsTheDeclarationAtStart(t *testing.T) {
 	if _, ok := distance.Of("no-such-protocol"); ok {
 		t.Error("an unnamed protocol was answered rather than refused")
 	}
+}
+
+// VALIDATES: sysrib carries the winning path's resolved administrative distance
+// into BestChangeEntry.Distance for every programmed protocol even when Metric
+// is zero, and emits an Update carrying the new Distance when it changes.
+// PREVENTS: fib-kernel receiving Distance=0 for BGP routes with MED 0.
+func TestSysRIBPublishesResolvedDistance(t *testing.T) {
+	s := newSysRIB()
+	bgpProto := redistevents.RegisterProtocol("bgp")
+	ospfProto := redistevents.RegisterProtocol("ospf")
+	staticProto := redistevents.RegisterProtocol("static")
+
+	v6Default := netip.MustParsePrefix("::/0")
+	ebgpOut, err := s.applySelected(&locrib.Change{
+		Family: family.IPv6Unicast,
+		Prefix: v6Default,
+		Kind:   locrib.ChangeAdd,
+		Best: locrib.Path{
+			Source:        bgpProto,
+			NextHop:       netip.MustParseAddr("2001:db8:253:3::1"),
+			AdminDistance: 20,
+			Metric:        0,
+			IsBGP:         true,
+			IsEBGP:        true,
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, ebgpOut, 1)
+	assert.Equal(t, routeaction.Add, ebgpOut[0].Action)
+	assert.Equal(t, uint8(20), ebgpOut[0].Distance)
+	assert.Equal(t, uint32(0), ebgpOut[0].Metric)
+
+	// Changing only administrative distance must emit an Update with the new Distance.
+	reRanked, err := s.applySelected(&locrib.Change{
+		Family: family.IPv6Unicast,
+		Prefix: v6Default,
+		Kind:   locrib.ChangeUpdate,
+		Best: locrib.Path{
+			Source:        bgpProto,
+			NextHop:       netip.MustParseAddr("2001:db8:253:3::1"),
+			AdminDistance: 25,
+			Metric:        0,
+			IsBGP:         true,
+			IsEBGP:        true,
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, reRanked, 1)
+	assert.Equal(t, routeaction.Update, reRanked[0].Action)
+	assert.Equal(t, uint8(25), reRanked[0].Distance)
+
+	// OSPF and static carry their own administrative distances alongside Metric.
+	ospfOut, err := s.applySelected(&locrib.Change{
+		Family: family.IPv4Unicast,
+		Prefix: netip.MustParsePrefix("198.51.100.0/24"),
+		Kind:   locrib.ChangeAdd,
+		Best: locrib.Path{
+			Source:        ospfProto,
+			NextHop:       netip.MustParseAddr("192.0.2.1"),
+			AdminDistance: 110,
+			Metric:        15,
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, ospfOut, 1)
+	assert.Equal(t, uint8(110), ospfOut[0].Distance)
+	assert.Equal(t, uint32(15), ospfOut[0].Metric)
+
+	staticOut, err := s.applySelected(&locrib.Change{
+		Family: family.IPv4Unicast,
+		Prefix: netip.MustParsePrefix("203.0.113.0/24"),
+		Kind:   locrib.ChangeAdd,
+		Best: locrib.Path{
+			Source:        staticProto,
+			NextHop:       netip.MustParseAddr("192.0.2.2"),
+			AdminDistance: 10,
+			Metric:        0,
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, staticOut, 1)
+	assert.Equal(t, uint8(10), staticOut[0].Distance)
 }

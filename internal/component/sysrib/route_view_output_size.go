@@ -66,6 +66,9 @@ func routeViewOutputEntryBytes(entry *sysribevents.BestChangeEntry) int {
 	if entry.RouteType != 0 {
 		n += routeViewOutputFieldBytes("route-type", routeViewOutputUintBytes(uint64(entry.RouteType)))
 	}
+	if entry.Distance != 0 {
+		n += routeViewOutputFieldBytes("distance", routeViewOutputUintBytes(uint64(entry.Distance)))
+	}
 	if entry.Metric != 0 {
 		n += routeViewOutputFieldBytes("metric", routeViewOutputUintBytes(uint64(entry.Metric)))
 	}

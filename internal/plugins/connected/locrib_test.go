@@ -157,7 +157,7 @@ func TestConnectedRanksAtTheDeclaredDistance(t *testing.T) {
 
 // TestConnectedPathCarriesNoDistance pins the RIB-owned design: a connected
 // prefix hands the Loc-RIB no distance, so the Loc-RIB ranks it at the declared
-// connected distance (0 by default, internal/core/rib/distance) and re-ranks it
+// connected distance (5 by default, internal/core/rib/distance) and re-ranks it
 // on a reload.
 func TestConnectedPathCarriesNoDistance(t *testing.T) {
 	obs, sink := observerWithSink(t)

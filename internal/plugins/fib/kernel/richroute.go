@@ -23,9 +23,14 @@ type RichRoute struct {
 	OnLink    bool
 	Weight    uint8
 	RouteType sysribevents.RouteType
-	Metric    uint32
-	TableID   uint32
-	Labels    []uint32
+	// Distance is the winning route's resolved administrative distance from
+	// sysrib (1..255 for Ze-programmed protocols). When non-zero, fib-kernel
+	// uses it as Linux's RTA_PRIORITY (matching FRR) instead of raw protocol
+	// Metric, so Ze routes never collide with IPv4 metric 0 or IPv6 metric 1024.
+	Distance uint8
+	Metric   uint32
+	TableID  uint32
+	Labels   []uint32
 	// PathMTU is a labeled path's frame budget, before MPLS encapsulation.
 	// Linux's IP MTU calculation subtracts the LWT label headroom.
 	PathMTU   uint32
@@ -45,4 +50,17 @@ type richRouteBackend interface {
 	addRichRoute(r RichRoute) error
 	delRichRoute(prefix netip.Prefix, tableID uint32) (bool, error)
 	replaceRichRoute(r RichRoute) error
+}
+
+// routePriority returns the RTA_PRIORITY value fib-kernel programs in Linux.
+// When a route carries a resolved administrative distance, that distance sets
+// RTA_PRIORITY (static 10, eBGP 20, OSPF 110, IS-IS 115, iBGP 200, or any
+// `rib distance` override) so Ze routes rank against and coexist with external
+// defaults (IPv4 0, IPv6 1024). When no distance is supplied (direct RichRoute
+// callers), Metric is preserved.
+func routePriority(distance uint8, metric uint32) uint32 {
+	if distance != 0 {
+		return uint32(distance)
+	}
+	return metric
 }

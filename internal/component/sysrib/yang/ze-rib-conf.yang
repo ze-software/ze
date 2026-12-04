@@ -55,17 +55,16 @@ module ze-rib-conf {
 
             leaf connected {
                 type uint8;
-                default 0;
+                default 5;
                 description "A connected route is the prefix an interface address
-                             covers. The default 0 is the best distance a route can
-                             hold, so a connected route wins the prefix against every
-                             protocol that carries a higher value. This is the only
-                             distance leaf whose range starts at 0. The other five
-                             start at 1. Raise it above another protocol's distance to let
-                             that protocol win the same prefix. The value applies
-                             whether or not you write the rib block, because sysrib
-                             resolves every protocol from these schema defaults when it
-                             starts.";
+                             covers. The default 5 ranks a connected route ahead of
+                             static (10) and every dynamic protocol while leaving
+                             distances 1 to 4 free so an operator can override an
+                             interface route when needed. This is the only distance
+                             leaf whose range starts at 0; the other five start at 1.
+                             The value applies whether or not you write the rib block,
+                             because sysrib resolves every protocol from these schema
+                             defaults when it starts.";
                 ze:help
                     "Directly connected networks.";
             }

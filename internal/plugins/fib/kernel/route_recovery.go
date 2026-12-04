@@ -29,15 +29,16 @@ type kernelSlotState struct {
 	degraded     bool
 }
 
-// kernelRoutePriority accounts for the priority Linux assigns when no metric
-// is supplied for an IPv6 user route.
+// kernelRoutePriority returns the RTA_PRIORITY Linux stores for change,
+// accounting for Linux normalizing an omitted IPv6 metric to 1024.
 func kernelRoutePriority(change *incomingChange) uint32 {
-	if change.Metric == 0 {
+	priority := routePriority(change.Distance, change.Metric)
+	if priority == 0 {
 		if change.Prefix.Addr().Is6() {
 			return 1024
 		}
 	}
-	return change.Metric
+	return priority
 }
 
 // desiredNextHops returns the number of live kernel next hops change requires.

@@ -15,6 +15,7 @@ package sysrib
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/netip"
 
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
@@ -289,6 +290,7 @@ func fibChange(key prefixKey, route *protocolRoute, path forwardingPath, group [
 		SRv6SID:   path.srv6SID,
 		Protocol:  route.protocol,
 		RouteType: route.routeType,
+		Distance:  routeDistance(route.priority),
 		Metric:    route.metric,
 		ECMPPaths: ecmpPaths(group),
 		// The fast-reroute alternate is the PREFIX's: the winner's protocol
@@ -296,6 +298,16 @@ func fibChange(key prefixKey, route *protocolRoute, path forwardingPath, group [
 		// whichever equal-cost path carries the primary traffic.
 		Backup: backupPaths(route),
 	}
+}
+
+func routeDistance(priority int) uint8 {
+	if priority <= 0 {
+		return 0
+	}
+	if priority > math.MaxUint8 {
+		return math.MaxUint8
+	}
+	return uint8(priority)
 }
 
 // applyFIBImport installs a new permission set and answers with the changes the

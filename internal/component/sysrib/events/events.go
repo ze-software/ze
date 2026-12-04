@@ -76,12 +76,17 @@ type BestChangeEntry struct {
 	// of the multipath group ECMPPaths completes. OnLink states that the
 	// gateway is directly reachable on Interface even outside its IP subnet.
 	// A device-only route leaves NextHop invalid and names its device here.
-	Interface string     `json:"interface,omitempty"`
-	OnLink    bool       `json:"on-link,omitempty"`
-	Weight    uint8      `json:"weight,omitempty"`
-	Protocol  string     `json:"protocol"`
-	Labels    []uint32   `json:"labels,omitempty"`
-	RouteType RouteType  `json:"route-type,omitempty"`
+	Interface string    `json:"interface,omitempty"`
+	OnLink    bool      `json:"on-link,omitempty"`
+	Weight    uint8     `json:"weight,omitempty"`
+	Protocol  string    `json:"protocol"`
+	Labels    []uint32  `json:"labels,omitempty"`
+	RouteType RouteType `json:"route-type,omitempty"`
+	// Distance is the winning route's resolved administrative distance
+	// (1..255 for Ze-programmed routes). fib-kernel writes it as Linux's
+	// RTA_PRIORITY so Ze routes rank by distance and coexist with external
+	// defaults at metric 0 (IPv4) or 1024 (IPv6).
+	Distance  uint8      `json:"distance,omitempty"`
 	Metric    uint32     `json:"metric,omitempty"`
 	TableID   uint32     `json:"table-id,omitempty"`
 	SRv6SID   netip.Addr `json:"srv6-sid,omitzero"`

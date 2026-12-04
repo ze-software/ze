@@ -21,11 +21,11 @@
 //
 // AN UNSET SEAM DOES NOT ANSWER ZERO. igpcost can report 0 for an unset seam
 // because 0 means "no interior cost known" and makes its tiebreak a no-op. A
-// distance of 0 is the opposite: it is the BEST possible distance, the one
-// `connected` holds, so a route ranked 0 by accident beats every other protocol
-// for that prefix. Of therefore reports whether the declaration answered, and
-// Resolve falls back to the bootstrap table below rather than to a zero nobody
-// chose.
+// distance of 0 is the opposite: it is the BEST possible distance, beating even
+// `connected` (default 5), so a route ranked 0 by accident beats every other
+// protocol for that prefix. Of therefore reports whether the declaration
+// answered, and Resolve falls back to the bootstrap table below rather than to
+// a zero nobody chose.
 package distance
 
 import (
@@ -74,7 +74,7 @@ func Of(protocol string) (uint8, bool) {
 // internal/component/sysrib/distance_bootstrap_test.go compares the two, so
 // this one copy cannot drift from the declaration in silence.
 var bootstrap = map[string]uint8{
-	"connected": 0,
+	"connected": 5,
 	"static":    10,
 	"ebgp":      20,
 	"ospf":      110,

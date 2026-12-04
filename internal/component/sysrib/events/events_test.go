@@ -183,3 +183,39 @@ func TestReplayBatchJSONTagsStable(t *testing.T) {
 func contains(s, substr string) bool {
 	return strings.Contains(s, substr)
 }
+
+// VALIDATES: BestChangeEntry omits zero Distance and round-trips non-zero
+// Distance as "distance" in JSON for external FIB plugins.
+// PREVENTS: External FIB processes losing administrative distance on the wire.
+func TestBestChangeEntryJSON_Distance(t *testing.T) {
+	plain := BestChangeEntry{
+		Action:   routeaction.Add,
+		Prefix:   netip.MustParsePrefix("::/0"),
+		NextHop:  netip.MustParseAddr("2001:db8::1"),
+		Protocol: "bgp",
+	}
+	rawPlain, err := json.Marshal(plain)
+	if err != nil {
+		t.Fatalf("marshal plain: %v", err)
+	}
+	if contains(string(rawPlain), `"distance"`) {
+		t.Errorf("zero Distance must be omitted from JSON, got %s", rawPlain)
+	}
+
+	withDist := plain
+	withDist.Distance = 20
+	rawDist, err := json.Marshal(withDist)
+	if err != nil {
+		t.Fatalf("marshal with distance: %v", err)
+	}
+	if !contains(string(rawDist), `"distance":20`) {
+		t.Errorf("expected \"distance\":20 in %s", rawDist)
+	}
+	var decoded BestChangeEntry
+	if err := json.Unmarshal(rawDist, &decoded); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if decoded.Distance != 20 {
+		t.Errorf("Distance = %d, want 20", decoded.Distance)
+	}
+}

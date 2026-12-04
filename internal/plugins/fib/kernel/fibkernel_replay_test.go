@@ -147,6 +147,7 @@ func TestFIBKernelReplayChangedMetadataUsesFullReplacement(t *testing.T) {
 		{"on link", func(c *incomingChange) { c.OnLink = false }},
 		{"weight", func(c *incomingChange) { c.Weight++ }},
 		{"route type", func(c *incomingChange) { c.RouteType = sysribevents.RouteTypeUnreachable }},
+		{"distance", func(c *incomingChange) { c.Distance = 20 }},
 		{"metric", func(c *incomingChange) { c.Metric++ }},
 		{"table", func(c *incomingChange) { c.TableID++ }},
 		{"label value", func(c *incomingChange) { c.Labels[0]++ }},

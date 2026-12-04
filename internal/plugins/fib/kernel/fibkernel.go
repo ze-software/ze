@@ -296,7 +296,7 @@ func newFIBKernel(backend routeBackend) *fibKernel {
 // nowhere to put a device, so a route named by a device alone would reach the
 // kernel with neither a gateway nor an interface and be refused.
 func hasRichFields(c *incomingChange) bool {
-	return c.RouteType != 0 || c.Metric != 0 || c.TableID != 0 || c.Interface != "" ||
+	return c.RouteType != 0 || c.Distance != 0 || c.Metric != 0 || c.TableID != 0 || c.Interface != "" ||
 		c.OnLink || c.Weight != 0 || len(c.ECMPPaths) > 0 || len(c.Labels) > 0 ||
 		c.SRv6SID.IsValid() || len(c.Backup) > 0
 }
@@ -309,6 +309,7 @@ func changeToRichRoute(c *incomingChange) RichRoute {
 		OnLink:    c.OnLink,
 		Weight:    c.Weight,
 		RouteType: c.RouteType,
+		Distance:  c.Distance,
 		Metric:    c.Metric,
 		TableID:   c.TableID,
 		Labels:    c.Labels,

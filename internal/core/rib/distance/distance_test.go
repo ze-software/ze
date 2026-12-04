@@ -7,11 +7,11 @@ package distance
 import "testing"
 
 // TestUnsetSeamDoesNotAnswerZero is the whole reason this package exists rather
-// than reusing igpcost's shape. A distance of 0 is the BEST possible distance,
-// the one `connected` holds, so an unset seam reporting 0 would silently make
-// every route beat every other protocol. Before the declaration is published,
-// Resolve answers the bootstrap value, and a protocol nothing names gets no
-// answer at all.
+// than reusing igpcost's shape. A distance of 0 is the BEST possible distance
+// (beating even `connected` at default 5), so an unset seam reporting 0 would
+// silently make every route beat every other protocol. Before the declaration
+// is published, Resolve answers the bootstrap value, and a protocol nothing
+// names gets no answer at all.
 func TestUnsetSeamDoesNotAnswerZero(t *testing.T) {
 	Set(nil)
 
@@ -67,5 +67,17 @@ func TestSetReplacesRatherThanMerges(t *testing.T) {
 	defer Set(nil)
 	if got, _ := Resolve("ebgp"); got != 20 {
 		t.Errorf("after a reload that drops the leaf, ebgp = %d, want the bootstrap 20", got)
+	}
+}
+
+// VALIDATES: connected defaults to administrative distance 5 so an operator
+// can override an interface route with distance 1..4 when needed.
+// PREVENTS: connected reverting to 0 and blocking lower-distance overrides.
+func TestConnectedBootstrapIsFive(t *testing.T) {
+	Set(nil)
+
+	got, ok := Resolve("connected")
+	if !ok || got != 5 {
+		t.Errorf("Resolve(connected) = (%d, %v), want (5, true)", got, ok)
 	}
 }

@@ -143,7 +143,7 @@ func TestFIBRecursiveIPv4ViaIPv6(t *testing.T) {
 		}
 		routes.Insert(family.IPv4Unicast, prefix, path)
 		apply(prefix, routeaction.Add)
-		route := crossFamilyDecision(t, h, "198.51.100.9", prefix, 77)
+		route := crossFamilyDecision(t, h, "198.51.100.9", prefix, 10)
 		requireViaGateway(t, route.Gw, route.Via, gateway)
 		require.Equal(t, indices[0], route.LinkIndex)
 		require.Equal(t, unix.RTNH_F_ONLINK, route.Flags&unix.RTNH_F_ONLINK)
@@ -153,7 +153,7 @@ func TestFIBRecursiveIPv4ViaIPv6(t *testing.T) {
 		apply(prefix, routeaction.Update)
 		requireScopedGroup := func() {
 			t.Helper()
-			group := crossFamilyDecision(t, h, "198.51.100.9", prefix, 77)
+			group := crossFamilyDecision(t, h, "198.51.100.9", prefix, 10)
 			require.Len(t, group.MultiPath, 2)
 			members := make(map[int]*netlink.NexthopInfo, 2)
 			for _, member := range group.MultiPath {
@@ -195,7 +195,7 @@ func TestFIBRecursiveIPv4ViaIPv6(t *testing.T) {
 		}
 		routes.Insert(family.IPv4Unicast, prefix, path)
 		apply(prefix, routeaction.Update)
-		route = crossFamilyDecision(t, h, "198.51.100.9", prefix, 77)
+		route = crossFamilyDecision(t, h, "198.51.100.9", prefix, 10)
 		require.Len(t, route.MultiPath, 3)
 		var sameFamily int
 		for _, member := range route.MultiPath {
@@ -214,32 +214,32 @@ func TestFIBRecursiveIPv4ViaIPv6(t *testing.T) {
 		path.NextHop, path.Interface, path.OnLink, path.ECMP = ipv4Gateway, devices[0], true, nil
 		routes.Insert(family.IPv4Unicast, prefix, path)
 		apply(prefix, routeaction.Update)
-		route = crossFamilyDecision(t, h, "198.51.100.9", prefix, 77)
+		route = crossFamilyDecision(t, h, "198.51.100.9", prefix, 10)
 		require.Nil(t, route.Via)
 		require.True(t, route.Gw.Equal(ipv4Gateway.AsSlice()))
 		require.Equal(t, indices[0], route.LinkIndex)
 		path.NextHop = gateway
 		routes.Insert(family.IPv6Unicast, ipv6Prefix, path)
 		apply(ipv6Prefix, routeaction.Add)
-		route = crossFamilyDecision(t, h, "2001:db8:100::9", ipv6Prefix, 77)
+		route = crossFamilyDecision(t, h, "2001:db8:100::9", ipv6Prefix, 10)
 		require.Nil(t, route.Via)
 		require.True(t, route.Gw.Equal(gateway.AsSlice()))
 		require.Equal(t, indices[0], route.LinkIndex)
 
 		// A connected route without device metadata models the connected
-		// producer. With zero metric and no other forwarding fields, this
-		// selected route takes the plain backend's add and replace paths.
+		// producer. Static routes carry their resolved administrative distance
+		// (10) as Linux RTA_PRIORITY.
 		routes.Insert(family.IPv6Unicast, globalSubnet, locrib.Path{Source: connected})
 		plain := locrib.Path{Source: protocol, NextHop: netip.MustParseAddr("2001:db8:200::2"), AdminDistance: 1}
 		routes.Insert(family.IPv4Unicast, plainPrefix, plain)
 		apply(plainPrefix, routeaction.Add)
-		route = crossFamilyDecision(t, h, "203.0.113.9", plainPrefix, 0)
+		route = crossFamilyDecision(t, h, "203.0.113.9", plainPrefix, 10)
 		requireViaGateway(t, route.Gw, route.Via, plain.NextHop)
 		require.Equal(t, indices[0], route.LinkIndex)
 		plain.NextHop = netip.MustParseAddr("2001:db8:200::3")
 		routes.Insert(family.IPv4Unicast, plainPrefix, plain)
 		apply(plainPrefix, routeaction.Update)
-		route = crossFamilyDecision(t, h, "203.0.113.9", plainPrefix, 0)
+		route = crossFamilyDecision(t, h, "203.0.113.9", plainPrefix, 10)
 		requireViaGateway(t, route.Gw, route.Via, plain.NextHop)
 		require.Equal(t, indices[0], route.LinkIndex)
 
@@ -249,7 +249,7 @@ func TestFIBRecursiveIPv4ViaIPv6(t *testing.T) {
 	})
 }
 
-func crossFamilyDecision(t *testing.T, h *netlink.Handle, destination string, prefix netip.Prefix, metric int) netlink.Route {
+func crossFamilyDecision(t *testing.T, h *netlink.Handle, destination string, prefix netip.Prefix, priority int) netlink.Route { //nolint:unparam // explicit priority keeps each caller's expected RTA_PRIORITY visible at the call site
 	t.Helper()
 	route, err := forwardingDecision(t, h, destination)
 	require.NoError(t, err)
@@ -258,7 +258,7 @@ func crossFamilyDecision(t *testing.T, h *netlink.Handle, destination string, pr
 	require.Equal(t, netlink.RouteProtocol(rtprotZE), route.Protocol)
 	require.Equal(t, unix.RTN_UNICAST, route.Type)
 	require.Equal(t, unix.RT_TABLE_MAIN, route.Table)
-	require.Equal(t, metric, route.Priority)
+	require.Equal(t, priority, route.Priority)
 	return route
 }
 

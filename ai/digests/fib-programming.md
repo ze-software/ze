@@ -114,10 +114,12 @@ Route wins in a protocol, then gets programmed in the kernel:
    `c.Action.Verb()` (`internal/core/bgp/routeaction/routeaction.go`: Install/Replace/Remove)
    to `addChange`/`replaceChange`/`delChange` (`fibkernel.go`), using
    the `richRouteBackend` path (`internal/plugins/fib/kernel/richroute.go`) whenever the
-   entry carries labels/ECMP/SRv6/backup/table-ID (`hasRichFields`, `fibkernel.go`), or
+   entry carries distance/labels/ECMP/SRv6/backup/table-ID (`hasRichFields`, `fibkernel.go`), or
    the plain prefix+next-hop path otherwise. The Linux backend programs via netlink tagged
    `RTPROT_ZE=250` (`internal/plugins/fib/kernel/backend_linux.go`, `addRoute`,
-   `replaceRoute`, `delRoute`); labels are validated first
+   `replaceRoute`, `delRoute`), writing `Distance` as `RTA_PRIORITY` (`routePriority`,
+   `richroute.go`; falling back to `Metric` when `Distance == 0`) so Ze routes coexist
+   with foreign defaults at metric 0 (IPv4) or 1024 (IPv6); labels are validated first
    (`mplsfib.ValidateOutLabels`, `internal/core/mplsfib/label.go`). Failures raise a `fib-sync-failure` report
    and track the prefix as pending for a 30s `fib-programming-lag` warning
    (`fibkernel.go`). A fast-reroute backup is not programmed: `buildRichRoute`

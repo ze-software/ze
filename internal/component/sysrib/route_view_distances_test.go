@@ -262,7 +262,7 @@ func TestRouteViewDistanceApplyRollback(t *testing.T) {
 	}
 	routeViewDistanceWinner(t, rib, prefix, bgp, 20)
 	routeViewDistanceWinner(t, rib, override, static, 7)
-	routeViewDistanceWinner(t, rib, connected, connectedID, 0)
+	routeViewDistanceWinner(t, rib, connected, connectedID, 5)
 	revision := rib.Revision()
 	retry, err := authority.applyDistances(context.Background(), owner, input)
 	if err != nil || retry != ack || rib.Revision() != revision {

@@ -284,3 +284,41 @@ func TestRouteViewOutputNativeFrameSize(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: route-view-publish JSON decoding, native frame sizing, and bus
+// emission all preserve BestChangeEntry.Distance.
+// PREVENTS: External sysrib publications dropping or mis-sizing Distance.
+func TestRouteViewOutputPreservesDistance(t *testing.T) {
+	redistevents.RegisterProtocol("bgp")
+	input := routeViewPublication{
+		Session: "s", Cursor: 1, Operation: 1,
+		Batch: sysribevents.BestChangeBatch{
+			Family: family.IPv6Unicast,
+			Changes: []sysribevents.BestChangeEntry{{
+				Action: routeaction.Add, Prefix: netip.MustParsePrefix("::/0"),
+				NextHop: netip.MustParseAddr("2001:db8:253:3::1"), Protocol: "bgp",
+				Distance: 20, Metric: 0,
+			}},
+		},
+	}
+	batchJSON, err := json.Marshal(&input.Batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(rpc.RouteViewPublishInput{
+		Session: input.Session, Cursor: input.Cursor, Operation: input.Operation, Batch: batchJSON,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := routeViewPublicationBytes(input); got != len(encoded) {
+		t.Fatalf("native size=%d JSON=%d with Distance", got, len(encoded))
+	}
+	decoded, err := routeViewDecodeOutputBatch(batchJSON)
+	if err != nil {
+		t.Fatalf("decode batch: %v", err)
+	}
+	if len(decoded.Changes) != 1 || decoded.Changes[0].Distance != 20 {
+		t.Fatalf("decoded batch lost Distance: %+v", decoded.Changes)
+	}
+}

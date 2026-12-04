@@ -63,6 +63,7 @@ func sameReplayRoute(a, b RichRoute) bool {
 		a.OnLink == b.OnLink &&
 		a.Weight == b.Weight &&
 		a.RouteType == b.RouteType &&
+		a.Distance == b.Distance &&
 		a.Metric == b.Metric &&
 		a.TableID == b.TableID &&
 		a.PathMTU == b.PathMTU &&
