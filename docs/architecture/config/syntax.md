@@ -239,8 +239,17 @@ original held beneath it that the working tree no longer does, as removed rows
 the removed `connection` block. A fold changed only in its value or its
 activation is the one modified line, as a leaf is. The same holds for every
 list entry printed on one line (a key-only entry, a grouped row, an inline
-entry). Removed rows map to no working line, so validation highlighting still
-reads the other rows one to one against the working text.
+entry). A removed statement always shows under the statement that held it.
+When that statement is the entry the folded line ends on, the entry's own
+statement is written around them as removed rows: its opening line, the
+removed statements, and its closing brace. Dropping a hop's weight shows
+`~ next hop 192.0.2.1`, then `- hop 192.0.2.1 {`, `- weight 5` and `- }`;
+deleting a lone interface's weight shows `~ next interface ppp0`, then
+`- interface ppp0 {`, `- weight 2` and `- }`, never the row `interface ppp0
+2`, which would read like a removed interface. An entry whose statement has no
+block form (a leaf-list entry with its members) is its original line as the
+one removed row. Removed rows map to no working line, so validation
+highlighting still reads the other rows one to one against the working text.
 
 Repeated Flex values keep the container's block, because each value needs its
 own statement. Value-or-array leaves retain all their members. Comments or
@@ -296,7 +305,7 @@ container and the group opened again, with the new row added.
 <!-- source: internal/component/config/serialize_annotated.go -- serializeAnnotatedList -->
 <!-- source: internal/component/config/serialize_blame.go -- serializeBlameList -->
 <!-- source: internal/component/cli/diff_tree.go -- listEntryFormOf, diffPrintedListEntry -->
-<!-- source: internal/component/cli/diff_tree.go -- diffContainerInline, diffListEntry, diffRemovedBeneath -->
+<!-- source: internal/component/cli/diff_tree.go -- diffContainerInline, diffListEntry, diffRemovedBeneath, diffListEntryBeneath, emitEnclosedRemoved -->
 
 A bare presence container or a leaf declared `type empty` is a flag. Its
 set-format spelling ends at the keyword, for example `set system conntrack

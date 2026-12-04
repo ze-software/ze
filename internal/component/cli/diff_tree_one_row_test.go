@@ -27,10 +27,13 @@ func oneRowDiffSchema() *config.Schema {
 // interface shows `~ next interface ppp0 2` followed by the removed
 // `interface eth0 3`; a lone interface beside a hop shows its line unchanged
 // and the removed interface below it; a lone interface's weight changed is
-// one modified line. Every non-removed row matches the working text.
+// one modified line; a lone interface's weight deleted shows the weight
+// inside the entry's own `interface ppp0 {` and `}` lines, all three removed
+// rows. Every non-removed row matches the working text.
 // PREVENTS: `~ next interface ppp0 2` alone, which hides the deleted
-// interface, and a removed row printed as a bare group row with no group
-// around it.
+// interface, a removed row printed as a bare group row with no group
+// around it, and a deleted weight printed as `weight 2` under no line naming
+// the interface that held it.
 func TestTreeDiffOneRow(t *testing.T) {
 	runEdgeFoldDiffCases(t, oneRowDiffSchema(), []edgeFoldDiffCase{
 		{
@@ -73,6 +76,17 @@ func TestTreeDiffOneRow(t *testing.T) {
 			modified: "next {\n\tinterface {\n\t\tppp0 3\n\t}\n}\n",
 			want: []diffLine{
 				{diffModified, "next interface ppp0 3"},
+			},
+		},
+		{
+			name:     "a lone interface's weight deleted",
+			original: "next {\n\tinterface {\n\t\tppp0 2\n\t}\n}\n",
+			modified: "next {\n\tinterface {\n\t\tppp0\n\t}\n}\n",
+			want: []diffLine{
+				{diffModified, "next interface ppp0"},
+				{diffRemoved, "\tinterface ppp0 {"},
+				{diffRemoved, "\t\tweight 2"},
+				{diffRemoved, "\t}"},
 			},
 		},
 	})

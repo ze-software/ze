@@ -315,8 +315,10 @@ with nothing beneath it, is marked as changed when it differs from the
 original, and anything the original held beneath it that the candidate no
 longer has follows it as removed lines, one level deeper. Deleting one of two
 hops shows `next hop 192.0.2.2` as changed and `hop 192.0.2.1` as removed
-below it.
-<!-- source: internal/component/cli/diff_tree.go -- diffLeaf, diffMultiLeaf, diffBracketLeaf, diffValueOrArray, diffContainer, diffListEntry, diffContainerInline, diffRemovedBeneath -->
+below it. A removed line always shows inside the statement that held it:
+dropping a hop's weight shows `next hop 192.0.2.1` as changed, then
+`hop 192.0.2.1 {`, `weight 5` and `}` as removed lines.
+<!-- source: internal/component/cli/diff_tree.go -- diffLeaf, diffMultiLeaf, diffBracketLeaf, diffValueOrArray, diffContainer, diffListEntry, diffContainerInline, diffRemovedBeneath, diffListEntryBeneath, emitEnclosedRemoved -->
 
 `show <path>`, `show confirmed <path>` and `show saved <path>` show the
 candidate, the committed configuration or the saved draft at that path. A path
@@ -948,11 +950,13 @@ Tab completion is driven by registered YANG schemas. The editor suggests:
   term's `jump` and `goto` chain; a geodns source's `host-set`; a policy match
   instance's `prefix-list`; and every PKI certificate or CA name a web, looking
   glass, plugin, IPsec, RPKI, geodns or AS112 block carries. Completion and commit run the same
-  check, so commit accepts every value offered; with none configured, Tab
-  shows the type hint
+  check over the active configuration, so commit accepts every value offered:
+  an entry that is deactivated is not offered, and one written beside a
+  deactivated entry under the same name is offered under that name; with none
+  configured, Tab shows the type hint
 - Inside a leaf-list's brackets, the next value: `set filters [ P ` completes
   a second filter
-<!-- source: internal/component/cli/completer.go -- valueCompletions, referenceCompletions, validateCompletions, listKeyCompletions, completeSetPath -->
+<!-- source: internal/component/cli/completer.go -- valueCompletions, referenceCompletions, data, validateCompletions, listKeyCompletions, completeSetPath -->
 <!-- source: internal/component/config/yang/reference_instances.go -- ReferenceInstances -->
 <!-- source: internal/component/policy/reference_source.go -- filterReference -->
 

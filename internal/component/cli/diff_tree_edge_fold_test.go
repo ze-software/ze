@@ -77,7 +77,9 @@ func runEdgeFoldDiffCases(t *testing.T, schema *config.Schema, cases []edgeFoldD
 // diff line with no `{` and no `}` line; what the original held beneath a
 // line that now folds (a peer's connection, a router-id the fold replaced, a
 // whole peer beside a revalued router-id) follows that line as removed rows;
-// a fold revalued in place is one modified line.
+// a block the folded entry lost shows inside the entry's original `peer A {`
+// and `}` lines, written as removed rows; a fold revalued in place is one
+// modified line.
 // PREVENTS: the change view treating the one-line entry as a block, drifting
 // from the working text's line count that validation highlighting maps
 // through, or hiding a deleted statement behind one `~` line.
@@ -151,6 +153,20 @@ func TestTreeDiffEdgeFold(t *testing.T) {
 			},
 		},
 		{
+			name:     "container folded onto an entry that lost its block",
+			original: withRemote,
+			modified: peerAlone,
+			want: []diffLine{
+				{diffModified, "bgp peer A"},
+				{diffRemoved, "\trouter-id 192.0.2.1"},
+				{diffRemoved, "\tpeer A {"},
+				{diffRemoved, "\t\tconnection {"},
+				{diffRemoved, "\t\t\tremote ip 192.0.2.9"},
+				{diffRemoved, "\t\t}"},
+				{diffRemoved, "\t}"},
+			},
+		},
+		{
 			name:     "leaf fold revalued in place",
 			original: noPeer,
 			modified: otherRouterID,
@@ -182,10 +198,13 @@ func edgeFoldDiffSchema() *config.Schema {
 // container that folds after a change.
 //
 // VALIDATES: deleting one of two hops shows `~ next hop 192.0.2.2` and the
-// deleted hop as a removed row; dropping a hop's weight shows the folded line
-// and the weight as a removed row.
+// deleted hop as a removed row; dropping a hop's weight shows the folded line,
+// then the weight inside the hop's original `hop 192.0.2.1 {` and `}` lines,
+// all three as removed rows.
 // PREVENTS: `~ next hop 192.0.2.2` alone, which hides the deleted hop the
-// block form of the change view showed as `- hop 192.0.2.1`.
+// block form of the change view showed as `- hop 192.0.2.1`, and a removed
+// `weight 5` two levels below the fold with no line naming the hop that held
+// it.
 func TestTreeDiffEdgeFoldShowsRemovedHops(t *testing.T) {
 	runEdgeFoldDiffCases(t, edgeFoldDiffSchema(), []edgeFoldDiffCase{
 		{
@@ -203,7 +222,21 @@ func TestTreeDiffEdgeFoldShowsRemovedHops(t *testing.T) {
 			modified: "next {\n\thop 192.0.2.1 {\n\t}\n}\n",
 			want: []diffLine{
 				{diffModified, "next hop 192.0.2.1"},
+				{diffRemoved, "\thop 192.0.2.1 {"},
 				{diffRemoved, "\t\tweight 5"},
+				{diffRemoved, "\t}"},
+			},
+		},
+		{
+			name:     "one hop's weight deleted beside a deleted hop",
+			original: "next {\n\thop 192.0.2.1 {\n\t\tweight 5\n\t}\n\thop 192.0.2.2 {\n\t}\n}\n",
+			modified: "next {\n\thop 192.0.2.1 {\n\t}\n}\n",
+			want: []diffLine{
+				{diffModified, "next hop 192.0.2.1"},
+				{diffRemoved, "\thop 192.0.2.1 {"},
+				{diffRemoved, "\t\tweight 5"},
+				{diffRemoved, "\t}"},
+				{diffRemoved, "\thop 192.0.2.2"},
 			},
 		},
 	})

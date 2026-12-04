@@ -62,7 +62,7 @@ func computeTreeAnnotatedDiff(original, modified string, schema *config.Schema) 
 	origTree = config.WithoutComments(origTree)
 
 	var lines []diffLine
-	diffWalkChildren(&lines, origTree, modTree, schema, 0)
+	diffWalkChildren(&lines, origTree, modTree, schema, 0, false)
 	return lines, nil
 }
 
@@ -169,16 +169,20 @@ func isCommentOrBlankLine(line string) bool {
 }
 
 // diffWalkChildren walks children in schema order, comparing two trees.
-func diffWalkChildren(lines *[]diffLine, orig, mod *config.Tree, walker nodeWalker, indent int) {
+// beneath is true for the walk of diffRemovedBeneath, whose caller keeps only
+// the removed rows: a statement printed as one line then writes what it lost
+// inside its original statement rather than under its own line, which that
+// caller drops (diffContainerInline, diffListEntryBeneath).
+func diffWalkChildren(lines *[]diffLine, orig, mod *config.Tree, walker nodeWalker, indent int, beneath bool) {
 	for _, name := range walker.Children() {
 		child := walker.Get(name)
-		diffWalkNode(lines, orig, mod, name, child, indent)
+		diffWalkNode(lines, orig, mod, name, child, indent, beneath)
 	}
 	diffExtraTreeValues(lines, orig, mod, walker.Children(), indent)
 }
 
 // diffWalkNode dispatches a single node comparison by schema type.
-func diffWalkNode(lines *[]diffLine, orig, mod *config.Tree, name string, node config.Node, indent int) {
+func diffWalkNode(lines *[]diffLine, orig, mod *config.Tree, name string, node config.Node, indent int, beneath bool) {
 	prefix := strings.Repeat("\t", indent)
 
 	switch n := node.(type) {
@@ -196,21 +200,21 @@ func diffWalkNode(lines *[]diffLine, orig, mod *config.Tree, name string, node c
 
 	case *config.ContainerNode:
 		if n.Presence {
-			diffPresenceContainer(lines, orig, mod, name, n, indent)
+			diffPresenceContainer(lines, orig, mod, name, n, indent, beneath)
 		} else {
-			diffContainer(lines, orig, mod, name, n, indent)
+			diffContainer(lines, orig, mod, name, n, indent, beneath)
 		}
 
 	case *config.ListNode:
 		if !n.Ephemeral {
-			diffList(lines, orig, mod, name, n, indent)
+			diffList(lines, orig, mod, name, n, indent, beneath)
 		}
 
 	case *config.FlexNode:
-		diffFlex(lines, orig, mod, name, n, indent)
+		diffFlex(lines, orig, mod, name, n, indent, beneath)
 
 	case *config.InlineListNode:
-		diffListEntries(lines, orig, mod, name, n, false, indent)
+		diffListEntries(lines, orig, mod, name, n, false, indent, beneath)
 
 	case *config.FreeformNode:
 		diffNodeFallback(lines, orig, mod, name, node, indent)
@@ -334,7 +338,7 @@ func diffValueOrArray(lines *[]diffLine, orig, mod *config.Tree, name, prefix st
 
 // --- Container diff ---
 
-func diffContainer(lines *[]diffLine, orig, mod *config.Tree, name string, node *config.ContainerNode, indent int) {
+func diffContainer(lines *[]diffLine, orig, mod *config.Tree, name string, node *config.ContainerNode, indent int, beneath bool) {
 	prefix := strings.Repeat("\t", indent)
 	origChild := orig.GetContainer(name)
 	modChild := mod.GetContainer(name)
@@ -348,7 +352,7 @@ func diffContainer(lines *[]diffLine, orig, mod *config.Tree, name string, node 
 		emitContainerMarked(lines, name, origChild, node, diffRemoved, indent)
 	default: // both present
 		if config.CanInlineContainer(modChild, node) {
-			diffContainerInline(lines, origChild, modChild, name, node, indent)
+			diffContainerInline(lines, origChild, modChild, name, node, indent, beneath)
 		} else {
 			var tb textbuf.Buffer
 			marker := diffUnchanged
@@ -356,7 +360,7 @@ func diffContainer(lines *[]diffLine, orig, mod *config.Tree, name string, node 
 				marker = diffModified
 			}
 			*lines = append(*lines, diffLine{marker, tb.Str(prefix).Str(diffActivationName(name, modChild.IsInactive())).Str(" {").String()})
-			diffWalkChildren(lines, origChild, modChild, node, indent+1)
+			diffWalkChildren(lines, origChild, modChild, node, indent+1, beneath)
 			*lines = append(*lines, diffLine{diffUnchanged, tb.Reset().Str(prefix).Byte('}').String()})
 		}
 	}
@@ -369,44 +373,70 @@ func diffContainer(lines *[]diffLine, orig, mod *config.Tree, name string, node 
 // A changed fold is that line as modified, then every statement the original
 // held and the working tree does not, as removed rows one level deeper
 // (diffRemovedBeneath): the modified line alone shows only what is there now,
-// so a dropped hop or a dropped peer would never appear.
-func diffContainerInline(lines *[]diffLine, origChild, modChild *config.Tree, name string, node *config.ContainerNode, indent int) {
+// so a dropped hop or a dropped peer would never appear. In a beneath walk
+// that line is dropped, so the removed rows go inside the container's block
+// instead (emitEnclosedRemoved).
+func diffContainerInline(lines *[]diffLine, origChild, modChild *config.Tree, name string, node *config.ContainerNode, indent int, beneath bool) {
 	// The working shape is authoritative even if comments made the original
 	// print differently or a nested plain list changed its presentation order.
 	modText := strings.TrimRight(config.SerializeSubtree(modChild, node), "\n")
 
+	prefix := strings.Repeat("\t", indent)
 	var tb textbuf.Buffer
-	modLine := tb.Str(strings.Repeat("\t", indent)).Str(diffActivationName(name, modChild.IsInactive())).Byte(' ').Str(modText).String()
+	modLine := tb.Str(prefix).Str(diffActivationName(name, modChild.IsInactive())).Byte(' ').Str(modText).String()
 
 	if config.SubtreesEqual(origChild, modChild, node) {
 		*lines = append(*lines, diffLine{diffUnchanged, modLine})
 		return
 	}
 	*lines = append(*lines, diffLine{diffModified, modLine})
-	diffRemovedBeneath(lines, origChild, modChild, node, indent+1)
+	removed := diffRemovedBeneath(origChild, modChild, node, indent+1)
+	if !beneath {
+		*lines = append(*lines, removed...)
+		return
+	}
+	if len(removed) == 0 {
+		return
+	}
+	opening := tb.Reset().Str(prefix).Str(diffActivationName(name, origChild.IsInactive())).Str(" {").String()
+	closing := tb.Reset().Str(prefix).Byte('}').String()
+	emitEnclosedRemoved(lines, opening, removed, closing)
 }
 
-// diffRemovedBeneath emits, as removed rows at indent, what the original
+// diffRemovedBeneath answers, as removed rows at indent, what the original
 // printed beneath a statement whose working form is one line: a folded
 // container, or a list entry printed on one line (a key-only entry, a
 // positional row, a list's one row on its own line, an inline entry). It
-// walks the two bodies as blocks and keeps
-// only the walk's removed rows. Every other row of that walk describes the one
-// working statement the caller already wrote as its one line, so emitting it
-// would break the one-to-one map between non-removed rows and working lines.
-// A statement only revalued or reactivated in place leaves no removed row, so
-// the caller's modified line is the whole change, as for a leaf.
-func diffRemovedBeneath(lines *[]diffLine, orig, mod *config.Tree, walker nodeWalker, indent int) {
+// walks the two bodies as blocks and keeps only the walk's removed rows.
+// Every other row of that walk describes the one working statement the
+// caller already wrote as its one line, so emitting it would break the
+// one-to-one map between non-removed rows and working lines. The walk runs
+// beneath, so a one-line statement in it keeps what it lost inside its own
+// opening and closing lines (emitEnclosedRemoved). A statement only revalued
+// or reactivated in place leaves no removed row, as for a leaf.
+func diffRemovedBeneath(orig, mod *config.Tree, walker nodeWalker, indent int) []diffLine {
 	var walked []diffLine
-	diffWalkChildren(&walked, orig, mod, walker, indent)
+	diffWalkChildren(&walked, orig, mod, walker, indent, true)
+	removed := walked[:0]
 	for _, line := range walked {
 		if line.Marker == diffRemoved {
-			*lines = append(*lines, line)
+			removed = append(removed, line)
 		}
 	}
+	return removed
 }
 
-func diffPresenceContainer(lines *[]diffLine, orig, mod *config.Tree, name string, node *config.ContainerNode, indent int) {
+// emitEnclosedRemoved writes rows, the removed rows beneath a statement,
+// between that statement's opening and closing lines as the original printed
+// them, both marked removed: they show which statement held the rows, and,
+// as removed rows, they map to no working line (renderDiffLines).
+func emitEnclosedRemoved(lines *[]diffLine, opening string, rows []diffLine, closing string) {
+	*lines = append(*lines, diffLine{diffRemoved, opening})
+	*lines = append(*lines, rows...)
+	*lines = append(*lines, diffLine{diffRemoved, closing})
+}
+
+func diffPresenceContainer(lines *[]diffLine, orig, mod *config.Tree, name string, node *config.ContainerNode, indent int, beneath bool) {
 	prefix := strings.Repeat("\t", indent)
 	origVal, origValOk := orig.Get(name)
 	modVal, modValOk := mod.Get(name)
@@ -432,19 +462,19 @@ func diffPresenceContainer(lines *[]diffLine, orig, mod *config.Tree, name strin
 	}
 
 	// Block form — delegate to container diff
-	diffContainer(lines, orig, mod, name, node, indent)
+	diffContainer(lines, orig, mod, name, node, indent, beneath)
 }
 
 // --- List diff ---
 
-func diffList(lines *[]diffLine, orig, mod *config.Tree, name string, node *config.ListNode, indent int) {
-	diffListEntries(lines, orig, mod, name, node, node.UserOrdered, indent)
+func diffList(lines *[]diffLine, orig, mod *config.Tree, name string, node *config.ListNode, indent int, beneath bool) {
+	diffListEntries(lines, orig, mod, name, node, node.UserOrdered, indent, beneath)
 }
 
 // diffListEntries follows the working printer. Only a user-ordered list treats
 // a change in relative order as a move; additions and deletions alone do not
 // move the surviving entries.
-func diffListEntries(lines *[]diffLine, orig, mod *config.Tree, name string, node config.Node, ordered bool, indent int) {
+func diffListEntries(lines *[]diffLine, orig, mod *config.Tree, name string, node config.Node, ordered bool, indent int, beneath bool) {
 	origEntries := orig.GetList(name)
 	modEntries := mod.GetList(name)
 	origKeys := diffListKeys(orig, name)
@@ -512,8 +542,10 @@ func diffListEntries(lines *[]diffLine, orig, mod *config.Tree, name string, nod
 		switch {
 		case origEntries[key] == nil, moved[key]:
 			emitReindentedLines(lines, text, diffAdded, indent)
-		default:
-			diffListEntry(lines, origEntries[key], entry, node, text, block, indent)
+		case !beneath, block:
+			diffListEntry(lines, origEntries[key], entry, node, text, block, indent, beneath)
+		default: // a one-line entry in a beneath walk, whose own line is dropped
+			diffListEntryBeneath(lines, origEntries[key], entry, node, name, orig.ListEntryKey(name, key), indent)
 		}
 		if !moved[key] {
 			emitRemoved(removed[key])
@@ -586,8 +618,9 @@ func diffListMoves(original, working []string) map[string]bool {
 // diffListEntry uses the printer's statement shape. A block is walked by
 // schema; a one-line statement (positional, inline, key-only) is one semantic
 // comparison, followed by what the original held beneath it and the working
-// entry no longer does (diffRemovedBeneath).
-func diffListEntry(lines *[]diffLine, orig, mod *config.Tree, node config.Node, text string, block bool, indent int) {
+// entry no longer does (diffRemovedBeneath). A one-line entry in a beneath
+// walk is diffListEntryBeneath's.
+func diffListEntry(lines *[]diffLine, orig, mod *config.Tree, node config.Node, text string, block bool, indent int, beneath bool) {
 	if config.SubtreesEqual(orig, mod, node) {
 		emitReindentedLines(lines, text, diffUnchanged, indent)
 		return
@@ -595,7 +628,7 @@ func diffListEntry(lines *[]diffLine, orig, mod *config.Tree, node config.Node, 
 	if !block {
 		emitReindentedLines(lines, text, diffModified, indent)
 		if walker, ok := node.(nodeWalker); ok {
-			diffRemovedBeneath(lines, orig, mod, walker, indent+1)
+			*lines = append(*lines, diffRemovedBeneath(orig, mod, walker, indent+1)...)
 		}
 		return
 	}
@@ -607,9 +640,41 @@ func diffListEntry(lines *[]diffLine, orig, mod *config.Tree, node config.Node, 
 	}
 	*lines = append(*lines, opening)
 	if walker, ok := node.(nodeWalker); ok {
-		diffWalkChildren(lines, orig, mod, walker, indent+1)
+		diffWalkChildren(lines, orig, mod, walker, indent+1, beneath)
 	}
 	*lines = append(*lines, printed[len(printed)-1])
+}
+
+// diffListEntryBeneath is diffListEntry for an entry the working tree prints
+// on one line, met in a beneath walk: the caller of that walk drops the
+// entry's line with every row that is not removed, so what the original held
+// beneath it goes inside the original statement, whose opening and closing
+// lines are written as removed rows (emitEnclosedRemoved). Dropping a hop's
+// weight under `next hop 192.0.2.1` writes `hop 192.0.2.1 {`, `weight 5`,
+// `}`. The statement is the entry's own (`interface ppp0 {`, not the row
+// `interface ppp0 2` a group would print), so an entry that only lost a
+// value never reads like a sibling removed beside it. A statement with no
+// block form (a leaf-list entry with its members, an inline entry with its
+// values) already holds what it lost on its one line, which is the one row
+// written. origKey is the key as the original wrote it
+// (config.Tree.ListEntryKey).
+func diffListEntryBeneath(lines *[]diffLine, orig, mod *config.Tree, node config.Node, name, origKey string, indent int) {
+	walker, ok := node.(nodeWalker)
+	if !ok {
+		panic("BUG: diffListEntryBeneath: a list node that names no children")
+	}
+	removed := diffRemovedBeneath(orig, mod, walker, indent+1)
+	if len(removed) == 0 {
+		return
+	}
+	statement, opens := diffPrintedListEntry(name, origKey, orig, node, listEntryFormStatement)
+	var printed []diffLine
+	emitReindentedLines(&printed, statement, diffRemoved, indent)
+	if !opens {
+		*lines = append(*lines, printed...)
+		return
+	}
+	emitEnclosedRemoved(lines, printed[0].Text, removed, printed[len(printed)-1].Text)
 }
 
 // listEntryForm names the statement shape the working printer gives the
@@ -671,7 +736,7 @@ func diffPrintedListEntry(name, key string, entry *config.Tree, node config.Node
 
 // --- Flex node diff ---
 
-func diffFlex(lines *[]diffLine, orig, mod *config.Tree, name string, node *config.FlexNode, indent int) {
+func diffFlex(lines *[]diffLine, orig, mod *config.Tree, name string, node *config.FlexNode, indent int, beneath bool) {
 	prefix := strings.Repeat("\t", indent)
 	var tb textbuf.Buffer
 
@@ -711,11 +776,11 @@ func diffFlex(lines *[]diffLine, orig, mod *config.Tree, name string, node *conf
 			*lines = append(*lines, diffLine{diffRemoved, closeLine})
 		default: // both present
 			*lines = append(*lines, diffLine{diffUnchanged, openLine})
-			diffWalkChildren(lines, origChild, modChild, node, indent+1)
+			diffWalkChildren(lines, origChild, modChild, node, indent+1, beneath)
 			*lines = append(*lines, diffLine{diffUnchanged, closeLine})
 		}
 	}
-	diffListEntries(lines, orig, mod, name, node, false, indent)
+	diffListEntries(lines, orig, mod, name, node, false, indent, beneath)
 }
 
 // diffFlexValueText follows the Flex scalar/multiple-value precedence without
