@@ -20,7 +20,23 @@ const (
 
 	// exabgpFamilyAll is ExaBGP's `family { all; }` keyword: every family it knows.
 	exabgpFamilyAll = "all"
+
+	// exabgpFamilyMinimal is ExaBGP's `family { minimal; }` keyword: only the
+	// unicast family of the peer's transport address.
+	exabgpFamilyMinimal = "minimal"
 )
+
+// minimalFamilyForAddr returns the unicast family (or families when addr is
+// unknown) selected by ExaBGP's `family { minimal; }`.
+func minimalFamilyForAddr(addr string) []string {
+	if strings.Contains(addr, ":") {
+		return []string{"ipv6/unicast"}
+	}
+	if addr != "" {
+		return []string{"ipv4/unicast"}
+	}
+	return []string{"ipv4/unicast", "ipv6/unicast"}
+}
 
 // convertFamilyToList converts ExaBGP family syntax to ZeBGP list entries.
 // ExaBGP: "ipv4 unicast;" -> ZeBGP: session > family list: key="ipv4/unicast".
@@ -29,12 +45,15 @@ const (
 // `family { all; }` means the same set: ExaBGP's ParseFamily.all appends every
 // NLRI.known_families() pair (configuration/neighbor/family.py), and ExaBGP
 // refuses `all` beside any other family, so it is never one entry of several.
-func convertFamilyToList(src, dst *config.Tree) {
+// `family { minimal; }` selects only the peer address's own unicast family.
+func convertFamilyToList(addr string, src, dst *config.Tree) {
 	var keys []string
 	if src != nil {
 		keys = src.Values()
 	}
-	if len(keys) == 0 || slices.Contains(keys, exabgpFamilyAll) {
+	if slices.Contains(keys, exabgpFamilyMinimal) {
+		keys = minimalFamilyForAddr(addr)
+	} else if len(keys) == 0 || slices.Contains(keys, exabgpFamilyAll) {
 		keys = family.RegisteredFamilyNames()
 	}
 	// Registry enumeration and source values both need deterministic output.

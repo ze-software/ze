@@ -212,12 +212,15 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 
 		// Parse then block → attributes.
 		var community string
+		var largeCommunity string
 		var rawAttr string
 		if then := route.GetContainer("then"); then != nil {
 			for _, key := range then.Values() {
 				val, _ := then.Get(key)
 				action, value := parseFlowMatchEntry(key, val)
 				switch action {
+				case "accept":
+					// Explicit no-op FlowSpec action (permit without traffic-rate).
 				case "discard":
 					extComms = append(extComms, "rate-limit:0")
 				case "rate-limit":
@@ -252,6 +255,8 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 					extComms = append(extComms, "action "+value)
 				case routeAttributeCommunity:
 					community = strings.Trim(value, "[] ")
+				case routeAttributeLargeCommunity:
+					largeCommunity = strings.Trim(value, "[] ")
 				case routeAttributeExtendedCommunity:
 					// Inline extended communities: "[ origin:... origin:... ]"
 					if err := bridge.CheckExtendedCommunityList(value); err != nil {
@@ -265,6 +270,8 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 						return fmt.Errorf("flow route %s: %w", name, err)
 					}
 					rawAttr = migrated
+				default:
+					return fmt.Errorf("flow route %s: unsupported then action %q", name, action)
 				}
 			}
 		}
@@ -307,6 +314,10 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 		if community != "" {
 			var tb textbuf.Buffer
 			attrBlock.Set(routeAttributeCommunity, tb.Byte('[').Str(community).Byte(']').String())
+		}
+		if largeCommunity != "" {
+			var tb textbuf.Buffer
+			attrBlock.Set(routeAttributeLargeCommunity, tb.Byte('[').Str(largeCommunity).Byte(']').String())
 		}
 		if rawAttr != "" {
 			attrBlock.Set("attribute", rawAttr)

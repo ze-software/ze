@@ -46,7 +46,7 @@ func migrationSupplied(path, defaultName string, produce migrationProducer) comm
 			}
 			name = label
 		}
-		answer := produce(data, name, args.Flag("dry-run"))
+		answer := produce(data, name, args.Flag("dry-run"), !args.Route().CallerLocal())
 		if err := args.Context().Err(); err != nil {
 			return migrationRefusal(path, "The migration request was canceled", err)
 		}

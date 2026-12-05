@@ -17,6 +17,7 @@ import (
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/env"
 )
 
 const suppliedMigrationConfig = `process announce {
@@ -244,7 +245,7 @@ func TestSuppliedExaBGPMigrationDaemonDispatch(t *testing.T) {
 func TestSuppliedExaBGPMigrationRefusesOversizedRemoteDiagnostic(t *testing.T) {
 	path := "show exabgp migration config"
 	oversized := strings.Repeat("w", command.BlobRemoteOctetsMax+1)
-	handler := migrationSupplied(path, "stdin", func(_ []byte, _ string, _ bool) command.LocalAnswer {
+	handler := migrationSupplied(path, "stdin", func(_ []byte, _ string, _, _ bool) command.LocalAnswer {
 		return command.LocalAnswer{
 			Code:       exitOK,
 			Payload:    command.Blob("ok\n"),
@@ -263,4 +264,19 @@ func TestSuppliedExaBGPMigrationRefusesOversizedRemoteDiagnostic(t *testing.T) {
 	require.Zero(t, local.Code)
 	require.Equal(t, command.Blob("ok\n"), local.Payload)
 	require.Equal(t, oversized, local.Diagnostic)
+}
+
+// TestSuppliedExaBGPMigrationRemoteIgnoresDaemonEnv proves that a remote
+// `show exabgp migration config` call does not leak the daemon's ambient
+// `exabgp_api_version` environment variable into migrated output.
+func TestSuppliedExaBGPMigrationRemoteIgnoresDaemonEnv(t *testing.T) {
+	t.Setenv("exabgp_api_version", "4")
+	env.ResetCache()
+	t.Cleanup(env.ResetCache)
+
+	answer := suppliedMigrationAnswer(t, context.Background(), "config", suppliedMigrationTokens(suppliedMigrationConfig))
+	require.Zero(t, answer.Code, answer.Diagnostic)
+	blob, ok := answer.Payload.(command.Blob)
+	require.True(t, ok)
+	require.NotContains(t, string(blob), "on-exit keep")
 }

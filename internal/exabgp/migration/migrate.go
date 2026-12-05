@@ -52,6 +52,14 @@ type MigrateResult struct {
 	Processes   []ExternalProcess // ExaBGP processes (handled by wrapper, not Ze)
 }
 
+// MigrateOptions controls process-level behavior of MigrateFromExaBGPWithOptions.
+type MigrateOptions struct {
+	// IgnoreProcessEnv disables reading ambient process environment variables
+	// (such as exabgp.api.version). Remote daemon RPC handlers set this so the
+	// daemon's own environment never leaks into an operator's migration output.
+	IgnoreProcessEnv bool
+}
+
 // MigrateFromExaBGP converts an ExaBGP config tree to ZeBGP format.
 //
 // Transformations applied:
@@ -63,6 +71,12 @@ type MigrateResult struct {
 //   - Every migrated peer carries explicit import and export accept policies
 //   - If GR, route-refresh, or API processes: declare bus > endpoint bgp-rib { internal bgp-rib; }
 func MigrateFromExaBGP(tree *config.Tree) (*MigrateResult, error) {
+	return MigrateFromExaBGPWithOptions(tree, MigrateOptions{})
+}
+
+// MigrateFromExaBGPWithOptions converts an ExaBGP config tree to ZeBGP format
+// using the supplied migration options.
+func MigrateFromExaBGPWithOptions(tree *config.Tree, opts MigrateOptions) (*MigrateResult, error) {
 	if tree == nil {
 		return nil, ErrNilTree
 	}
@@ -82,7 +96,7 @@ func MigrateFromExaBGP(tree *config.Tree) (*MigrateResult, error) {
 
 	// Migrate ExaBGP process definitions -> external bus endpoint metadata.
 	processes, endpointNames := migrateProcesses(tree, result)
-	apiVersion4 := isExaBGPAPIVersion4(tree)
+	apiVersion4 := isExaBGPAPIVersion4(tree, opts.IgnoreProcessEnv)
 
 	// Migrate neighbors -> peers (with template expansion) and emit script endpoints.
 	if err := migrateNeighbors(tree, result, processes, endpointNames, apiVersion4, templates); err != nil {
@@ -335,7 +349,7 @@ func migrateNeighbors(
 		peerName := uniquePeerName(expandedTree, &peerCounter, usedPeerNames)
 
 		// Convert neighbor to peer.
-		peer, err := migrateSingleNeighbor(expandedTree, peerName, result)
+		peer, err := migrateSingleNeighbor(expandedTree, addr, peerName, result)
 		if err != nil {
 			return fmt.Errorf("neighbor %s: %w", addr, err)
 		}
@@ -366,7 +380,7 @@ func migrateNeighbors(
 		}
 		var pathBuf textbuf.Buffer
 		peerPath := pathBuf.Str("/bgp/group/").Str(groupName).Str("/peer/").Str(peerName).String()
-		if err := endpoints.record(peerPath, addr, extractNeighborCaps(expandedTree), bound); err != nil {
+		if err := endpoints.record(peerPath, addr, extractNeighborCaps(expandedTree, addr), bound); err != nil {
 			return err
 		}
 
@@ -584,14 +598,30 @@ var neighborBlocksReplaced = []string{"capability", "family", "nexthop"}
 // follows 6.0, and warns when the values differ, because a neighbor that ran
 // under 4.2 or 5.0 then changes value.
 func expandInheritance(addr string, neighbor *config.Tree, templates map[string]*config.Tree, result *MigrateResult) (*config.Tree, error) {
+	return expandInheritanceVisited(addr, neighbor, templates, make(map[string]bool), result)
+}
+
+func expandInheritanceVisited(addr string, neighbor *config.Tree, templates map[string]*config.Tree, visiting map[string]bool, result *MigrateResult) (*config.Tree, error) {
 	var inherited []*config.Tree
 	var names []string
 	for _, name := range neighbor.GetSlice(inheritLeaf) {
+		if visiting[name] {
+			return nil, fmt.Errorf("neighbor %s: template inheritance cycle involving %q", addr, name)
+		}
 		tmpl, found := templates[name]
 		if !found {
+			var wb textbuf.Buffer
+			wb.Str("neighbor ").Str(addr).Str(": unknown template ").Str(name).Str(" ignored")
+			result.Warnings = append(result.Warnings, wb.String())
 			continue
 		}
-		inherited = append(inherited, tmpl)
+		visiting[name] = true
+		resolved, err := expandInheritanceVisited(addr, tmpl, templates, visiting, result)
+		delete(visiting, name)
+		if err != nil {
+			return nil, err
+		}
+		inherited = append(inherited, resolved)
 		names = append(names, name)
 	}
 	if len(inherited) == 0 {
@@ -1121,11 +1151,11 @@ func migrateHostnameToCapability(src, dstCap *config.Tree, hasCapabilities *bool
 // error of a flow route whose scope block ze cannot express, and of a route
 // attribute ExaBGP itself refuses. The flow routes ExaBGP drops with a warning
 // are left out with a warning in result.
-func copyContainers(src, dst *config.Tree, result *MigrateResult) error {
+func copyContainers(src *config.Tree, addr string, dst *config.Tree, result *MigrateResult) error {
 	// Copy and convert family block.
 	// ExaBGP: "ipv4 unicast" -> ZeBGP list entries: key="ipv4/unicast".
 	// Families go into session > family.
-	convertFamilyToList(src.GetContainer("family"), dst)
+	convertFamilyToList(addr, src.GetContainer("family"), dst)
 
 	// Convert announce block to update blocks.
 	if announce := src.GetContainer("announce"); announce != nil {
@@ -1301,7 +1331,7 @@ func copyOtherItems(src *config.Tree, result *MigrateResult) {
 // Used for both top-level neighbors and template neighbors. peerName is the
 // name the emitted peer carries, and the warnings this function writes name it
 // so an operator with several neighbors knows which one they are about.
-func migrateSingleNeighbor(neighborTree *config.Tree, peerName string, result *MigrateResult) (*config.Tree, error) {
+func migrateSingleNeighbor(neighborTree *config.Tree, addr, peerName string, result *MigrateResult) (*config.Tree, error) {
 	peer := config.NewTree()
 
 	// Copy simple fields.
@@ -1316,7 +1346,7 @@ func migrateSingleNeighbor(neighborTree *config.Tree, peerName string, result *M
 	}
 
 	// Copy other containers (family, etc.).
-	if err := copyContainers(neighborTree, peer, result); err != nil {
+	if err := copyContainers(neighborTree, addr, peer, result); err != nil {
 		return nil, err
 	}
 

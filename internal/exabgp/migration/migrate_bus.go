@@ -216,9 +216,10 @@ func ensureInternalEndpoint(dst *config.Tree, name string) {
 	bus.AddListEntry(busEndpointListKey, name, ep)
 }
 
-// isExaBGPAPIVersion4 reports whether the migration input or environment pins
-// the ExaBGP API version to 4 (where an unset process on-exit keeps routes).
-func isExaBGPAPIVersion4(tree *config.Tree) bool {
+// isExaBGPAPIVersion4 reports whether the migration input (or caller process
+// environment when ignoreProcessEnv is false) pins the ExaBGP API version to 4
+// (where an unset process on-exit keeps routes).
+func isExaBGPAPIVersion4(tree *config.Tree, ignoreProcessEnv bool) bool {
 	if tree != nil {
 		if envTree := tree.GetContainer("environment"); envTree != nil {
 			if exaTree := envTree.GetContainer("exabgp"); exaTree != nil {
@@ -232,6 +233,9 @@ func isExaBGPAPIVersion4(tree *config.Tree) bool {
 				}
 			}
 		}
+	}
+	if ignoreProcessEnv {
+		return false
 	}
 	v, err := bridge.APIVersionFromEnv()
 	return err == nil && v == bridge.APIV4
@@ -468,12 +472,14 @@ func isFormToken(apiKey string) bool {
 
 // extractNeighborCaps reads the virtual session capabilities stated by one
 // ExaBGP neighbor (family block, route-refresh, and ADD-PATH direction).
-func extractNeighborCaps(src *config.Tree) neighborCaps {
+func extractNeighborCaps(src *config.Tree, addr string) neighborCaps {
 	var caps neighborCaps
 
 	if srcFam := src.GetContainer("family"); srcFam != nil {
 		keys := srcFam.Values()
-		if len(keys) > 0 && !slices.Contains(keys, exabgpFamilyAll) {
+		if slices.Contains(keys, exabgpFamilyMinimal) {
+			caps.Families = minimalFamilyForAddr(addr)
+		} else if len(keys) > 0 && !slices.Contains(keys, exabgpFamilyAll) {
 			caps.Families = make([]string, 0, len(keys))
 			for _, k := range keys {
 				caps.Families = append(caps.Families, convertFamilySyntax(k))

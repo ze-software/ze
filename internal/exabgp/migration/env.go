@@ -47,16 +47,21 @@ func ParseExaBGPEnv(input string) ([]ExaEnvEntry, error) {
 			continue
 		}
 
-		// Section header.
-		if line[0] == '[' && line[len(line)-1] == ']' {
-			seenSection = true
-			section := line[1 : len(line)-1]
-			if strings.HasPrefix(section, "exabgp.") {
-				currentSection = section[len("exabgp."):]
-			} else {
-				currentSection = "" // Non-exabgp section, ignore keys.
+		// Section header (allowing trailing inline # or ; comments).
+		if line[0] == '[' {
+			if closeIdx := strings.IndexByte(line, ']'); closeIdx > 0 {
+				trailing := strings.TrimSpace(line[closeIdx+1:])
+				if isSectionTrailingComment(trailing) {
+					seenSection = true
+					section := strings.TrimSpace(line[1:closeIdx])
+					if strings.HasPrefix(section, "exabgp.") {
+						currentSection = section[len("exabgp."):]
+					} else {
+						currentSection = "" // Non-exabgp section, ignore keys.
+					}
+					continue
+				}
 			}
-			continue
 		}
 
 		// Key = value.
@@ -114,7 +119,7 @@ func MapEnvToZe(entries []ExaEnvEntry) string {
 		if e.Section == sectionLog && isEnvLogTopic(e.Key) {
 			subsystem := envTopicToSubsystem[e.Key]
 			level := "disabled"
-			if e.Value == configTrue {
+			if strings.EqualFold(e.Value, configTrue) {
 				level = "debug"
 			}
 			if existing, exists := subsystems[subsystem]; exists {
@@ -246,6 +251,18 @@ func ValidateEnvEntries(entries []ExaEnvEntry) error {
 		}
 	}
 	return nil
+}
+
+// isSectionTrailingComment reports whether the text following a closing ']' on
+// an INI section header line is empty or an inline comment.
+func isSectionTrailingComment(trailing string) bool {
+	if trailing == "" {
+		return true
+	}
+	if trailing[0] == '#' {
+		return true
+	}
+	return trailing[0] == ';'
 }
 
 // isEnvLogTopic returns true if the key is a known ExaBGP topic boolean.

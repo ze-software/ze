@@ -17,7 +17,7 @@ func migrationEnvironmentDryRunWarning() *opererr.Error {
 		"ze exabgp migrate --env <file>")
 }
 
-type migrationProducer func(data []byte, name string, dryRun bool) command.LocalAnswer
+type migrationProducer func(data []byte, name string, dryRun, remote bool) command.LocalAnswer
 
 // printMigrationFile adapts caller-local input to the byte producer the daemon
 // also serves. No producer opens a filename or writes to the process's streams.
@@ -27,18 +27,20 @@ func printMigrationFile(path, source string, dryRun bool, produce migrationProdu
 		return command.PrintLocalAnswer(path, migrationRefusal(path,
 			"The ExaBGP input could not be read", err))
 	}
-	return command.PrintLocalAnswer(path, produce(data, source, dryRun))
+	return command.PrintLocalAnswer(path, produce(data, source, dryRun, false))
 }
 
 // migrationConfigBytes preserves the converter's warning, RIB and process
 // diagnostics on both routes. Dry-run deliberately answers no converted bytes.
-func migrationConfigBytes(data []byte, name string, dryRun bool) command.LocalAnswer {
+func migrationConfigBytes(data []byte, name string, dryRun, remote bool) command.LocalAnswer {
 	const path = "show exabgp migration config"
 	tree, err := migration.ParseExaBGPConfig(string(data))
 	if err != nil {
 		return migrationRefusal(path, "The ExaBGP configuration could not be parsed", err)
 	}
-	result, err := migration.MigrateFromExaBGP(tree)
+	result, err := migration.MigrateFromExaBGPWithOptions(tree, migration.MigrateOptions{
+		IgnoreProcessEnv: remote,
+	})
 	if err != nil {
 		return migrationRefusal(path, "The ExaBGP configuration could not be converted", err)
 	}
@@ -63,7 +65,7 @@ func migrationConfigBytes(data []byte, name string, dryRun bool) command.LocalAn
 
 // migrationEnvironmentBytes maps the INI bytes without installing any value in
 // this process. As with the standalone --env form, dry-run warns and converts.
-func migrationEnvironmentBytes(data []byte, _ string, dryRun bool) command.LocalAnswer {
+func migrationEnvironmentBytes(data []byte, _ string, dryRun, _ bool) command.LocalAnswer {
 	const path = "show exabgp migration environment"
 	var diagnostic textbuf.Buffer
 	if dryRun {
