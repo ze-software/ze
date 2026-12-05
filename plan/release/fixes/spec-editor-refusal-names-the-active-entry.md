@@ -49,8 +49,26 @@ candidate stores the peer under, so its `fix:` line sets the active peer.
 paragraph says a plugin's own refusal names the entry as written: that
 sentence describes the current behavior, and this spec changes it.
 
-**Goal.** Every refusal and `fix:` line the editor shows, on SSH and on the
-web, names the entry the operator reaches at the prompt.
+**Goal.** Every configuration refusal that names a list entry, and every fix
+line of one, names the entry by the key the operator's own path reaches it by
+(`edge#1` for the active twin), on every surface that shows it: the editor on
+SSH, in `ze config edit`, on the console and on the web, a REST, gRPC or gNMI
+configuration session, `ze config validate`, the answer of `request reload`
+with the warning of `ze config set --reload` and `ze config deactivate
+--reload`, and the daemon log. The BGP producers are the census below (rows
+P-1 to P-19). The producers of the other subsystems, and the doctor findings
+whose fix names a list entry, are found and converted in the last
+implementation step (AC-15), so the goal has no remainder outside this spec.
+
+**What the judge refused (2026-12-05).** The first design covered the editor
+alone and called the text outside it "today's". The design judge refused it
+on three points, each verified at the producer: the warning of `ze config set
+--reload` is the same defect (B-1), the REST, gRPC and gNMI sessions address
+entries by storage key and were not covered (B-2), and `ze config validate`
+on a file does hold a generated key, because a repeat is stored under one
+whatever the source (B-3). This revision answers them with one rule: a
+refusal is readdressed once, by whoever holds the tree the operator's next
+command addresses ("Refinements of the approved points").
 
 **State (2026-12-05).** The main thread relayed that Thomas approved the
 design on 2026-12-05 (his answer, voice-transcribed, was "ok" after the design
@@ -63,8 +81,13 @@ uses the same translation; the plugin protocol gains an optional location on a
 verify refusal; a dynamic group is called `group g`. This spec makes those
 points concrete against the producers. Where the producers' text forced a
 detail the points do not state, "Refinements of the approved points" records
-it with its reason. No code is written. The spec still owes the design judge's
-verdict and Thomas's `./le spec design approve` from his terminal.
+it with its reason. No code is written. The judge refused the first design;
+this revision owes a fresh verdict from a judge that did not write it, then
+Thomas's `./le spec design approve` from his terminal. Three refinements
+change what Thomas was shown and are named for him under "Choices for
+Thomas": `ze config validate` and the reload answer name `edge#1`, the BGP
+subsystem's verify stops wrapping an entry refusal in its generic operator
+error, and the producers outside BGP are converted here.
 
 ## Required Reading
 
@@ -74,11 +97,11 @@ verdict and Thomas's `./le spec design approve` from his terminal.
 - [ ] `docs/guide/config-editor.md`, "Editor Commands" - the paragraph on deactivated entries and the `fix:` lines the editor promises
   → Constraint: the active `peer edge` written after `inactive: peer edge` is `peer edge#1`, and a fix line sets the active peer, never its twin. The sentence that a plugin's refusal names the entry as written is rewritten by this spec.
 - [ ] `docs/architecture/config/syntax.md`, "Entries written under one key" - which key each place holds for a repeat
-  → Constraint: a path typed in the editor or the web UI reaches an entry by its storage key; the printed file form shows the written key.
+  → Constraint: a repeat is stored under a generated key whatever its source, a file included: the first free `#N` in the order written. A path typed in the editor or the web UI, and every path a command takes (`ze config set <file> ...`), reaches an entry by its storage key; the printed file form shows the written key, so in a file both twins read `peer edge` and only the line tells them apart.
 - [ ] `docs/architecture/config/transaction-protocol.md`, "Phase 1: Verify", "Event Payloads", "Operation verify phase" - how a live plugin's verify refusal travels
   → Constraint: a live refusal leaves the plugin in the `config-verify` answer and reaches the transaction as the `verify-failed` acknowledgment. Both carry one text today, so both change.
-- [ ] `docs/architecture/cli/error-surface.md` - where a refusal appears on each surface
-  → Constraint: an operator error keeps its fix on the last line on every surface.
+- [ ] `docs/architecture/cli/error-surface.md`, "The operator error" and "A fix is framed for where the operator types it" - how a refusal renders on each surface, and who writes an editor fix
+  → Constraint: an operator error keeps its fix on the last line on every surface, a layer adds context to the first line only, and the unwind note of a refused reload takes a line of its own above the fix. A command's error answer carries a typed refusal only as the text of an operator error (`plugin.OperatorErrorResponse`): no other field carries one. An editor fix is a `cli.FixCommand` that `cli.FrameFix` writes for the operator's position.
 - [ ] `ai/rules/user-facing-errors.md` - what a refusal owes its reader
   → Constraint: the fix is the exact command, alone on the last line.
 - [ ] `ai/doors/system.md`, "Ze is a platform" - who builds a verify answer
@@ -88,7 +111,9 @@ verdict and Thomas's `./le spec design approve` from his terminal.
 - The pruned tree is what validation must judge, so the translation happens after the refusal is made, where the candidate's keys are known.
 - Only a typed location is safe to translate: a key can occur inside a value (a filter name, a bus path the daemon resolves).
 - `candidateKeys.candidatePath` already walks any path by the schema, at any depth, with keys of several leaves, and holds no BGP word.
-- A compiled-in plugin's refusal reaches the editor as a Go error from its in-process verifier. Only a refusal that a live plugin alone makes crosses the plugin protocol.
+- A compiled-in plugin's refusal reaches the editor as a Go error from its in-process verifier. On a reload it crosses the plugin protocol like any other: the BGP subsystem's own verify is an `OnConfigVerify` handler, so every row of the census reaches a reload's reader through the `config-verify` answer, as a text today.
+- The storage key is not an editor fact. Any reader of a text numbers its repeats the same way, so the daemon that loaded a file and the command that next opens it agree on `edge#1`. A session that holds a tree in memory is the one reader whose keys can differ, because it keeps the key of an entry after a sibling repeat is deleted.
+- A reload knows who started it: a session's commit reloads as `reloadSourceCommit`, and `request reload` and SIGHUP as `reloadSourceSignal`.
 
 ## Current Behavior (MANDATORY)
 
@@ -131,6 +156,29 @@ outside its test calls), `runStoredEditor` and `runEditor`
 (`cmd/ze/hub/editor_adapter.go`), `ValidateContentWithContext`
 (`internal/component/config/cli/cmd_validate.go`).
 
+Read for the judge's findings (2026-12-05, each by its producer):
+`runValidationWithContext`, the `config-bgp-peer` diagnostic and
+`sessionFixRefusal` (`internal/component/config/cli/cmd_validate.go`),
+`cmdSetImpl` (`internal/component/config/cli/cmd_set.go`),
+`configValidationHookWithStore` and `buildAPIShared` (`cmd/ze/hub/api.go`),
+`ConfigSessionManager.SetSegments`, `Commit` and `commitSession`
+(`internal/component/api/config_session.go`), the commit of a gNMI Set
+(`internal/component/gnmi/set.go`), `EditorManager.commit`
+(`internal/component/web/editor.go`), `newRequestReloadFunc`, `signalReload`
+and the subsystem reload of `runReloadContext` (`cmd/ze/hub/main_reload.go`),
+the BGP subsystem's `OnConfigVerify` handler and `wrapBGPVerifyErr`
+(`internal/component/bgp/plugin/register.go`), `FixCommand` and `FrameFix`
+(`internal/component/cli/fix_frame.go`), `RefusedValue`
+(`internal/component/config/yang/refusal.go`), `ParseBusBlockFromMap`
+(`internal/component/plugin/bus_config.go`), `diagnoseMissingReceive` and
+`diagnoseMissingSend` (`bus_requirements.go`), `checkPeerBFDProfiles`
+(`internal/component/bgp/reactor/peer_bfd.go`),
+`refuseLinkLocalCapabilityWithoutAddress`
+(`internal/component/bgp/plugins/llnh/llnh.go`), `findInvalidASSets` and the
+fix builders above it (`internal/component/bgp/plugins/filter_irr/config.go`),
+and the `cmdShowErrors` lines that print `Reload errors:`
+(`internal/component/cli/model_commands_commit.go`).
+
 **The producers.** Every BGP configuration refusal that names a peer or a
 group. "Design" marks a row the design pass read at its producer. "Census"
 marks a row the census pass of the same day read, which the implementation
@@ -143,36 +191,66 @@ reads again before it changes it.
 | P-3 | `ResolveBGPTree` (`resolve.go`): group name, peer name, duplicate name | `bgp/group <g> peer <p>: ...`, `bgp/peer <p>: ...`, `bgp/group <g>: duplicate peer name <p> (...)` | Design |
 | P-4 | `checkDuplicateRemoteIPs` (`resolve.go`) | `duplicate remote IP <ip> in peer <a> (already used by peer <b>)` | Census |
 | P-5 | `resolveDynamicGroup`, `validateDynamicGroupTTL` (`resolve.go`) | `bgp/group <g>: ...` | Census |
-| P-6 | the bus sources `/bgp/group/<g> > bus` and `/bgp/group/<g>/peer/<p> > bus` handed to the bus block parser (`peers.go`) | a source string in the parser's refusals | Census |
+| P-6 | the bus sources `/bgp/group/<g> > bus` and `/bgp/group/<g>/peer/<p> > bus` handed to the bus block parser (`peers.go`) | a source string in the parser's refusals. `ParseBusBlockFromMap` takes it as `location` and only prints it, so it is a location, not a value the bus resolves (AC-9) | Design |
 | P-7 | `validateFilterPolicies`, `validatePolicyLayer` (`redistribution.go`), through `policy.ParseChainFinal` and `policy.ExtractChain` | the paths `bgp`, `bgp/group/<g>`, `bgp/group/<g>/peer/<p>`, `bgp/peer/<p>` | Design |
 | P-8 | `validateExportPolicyReferences` (`peers.go`) | `<edit path of the reference>: export filter <f> is only supported on import ...`, then `top`, `deactivate <the same edit path>`, `commit now` | Design |
 | P-9 | `validateChainNames` and its callees (`peers.go`, `statement_checks.go`, the policy package's chain checks) | the context `peer <name> import filters` or `peer <name> export filters` | Census |
 | P-10 | the connection-mode check of `buildPeerPopulationsWithResolved` (`peers.go`) | `peer <name>: connect and accept cannot both be false` | Census |
-| P-11 | `patchRoutes`, `patchStaticRoutes` (`peers.go`) | `peer <name> routes: ...`, `peer <name> static route <r>: ...`, `peer <name> VPN route <r> requires at least one label` | Census |
+| P-11 | `patchRoutes`, `patchStaticRoutes` (`peers.go`) | `peer <name> routes: ...`, `peer <name> static route <r>: ...`, `peer <name> VPN route <r> requires at least one label`. A grouped peer takes routes from its group's layer and from its own, and both are reported under the peer's name; the refusal's entry is the layer the route is written on, so a route of the group's layer holds the group's path | Census; the dynamic-group call read |
 | P-12 | `insertionHolds`, `requiredInsertionRefusal` (`filter_insertion.go`) | `peer <name>: filter insertion <f>: ...`, `peer <name>: the <direction> filter list names <f> ...` | Design for the second |
 | P-13 | `compileLibraryChains` (`library_chains.go`) | `peer <name> import filters: ...`, `peer <name> export filters: ...` | Design |
 | P-14 | `statementRSImportPrependError`, `statementNoPrependImportError` (`statement_checks.go`) | an operator error whose problem and fix both name `peer <name>` or `group <g>` (`peerOrGroupLabel`) | Design |
 | P-15 | `hasFlowSpecFamily` (`flowspec_binding.go`) | `peer <name>: configured family "<f>" is not registered` | Design |
-| P-16 | `missingReceiveRequirementError`, `missingSendRequirementError`, `validatePeerProcessCapsOnGraph` (`bus_requirements.go`) | an operator error: `... peer "<name>" (<bus path>) ...`, with a fix in bus-path words | Design for the first and the third |
-| P-17 | the verifiers of the BGP plugins: `bgp-gr` (`peer <name>: graceful-restart ...`), `bgp-watchdog` (`peer <name> watchdog <w>: ...`), `bgp-role` (`bgp-role: peer <name> ...`), and `bgp-rs` | the peer's name in a plugin refusal | text seen by search; `bgp-rs` not read |
+| P-16 | `missingReceiveRequirementError`, `missingSendRequirementError`, `validatePeerProcessCapsOnGraph` (`bus_requirements.go`) | an operator error: `... peer "<name>" (<bus path>) ...`. A narrowing on the peer's side gets a fix in words (`add [ <messages> ] to <bus path> > bus > send > allow`, `add <endpoint path> to <bus path> > bus > send > to`), whatever block wrote it; a narrowing on the endpoint's side already gets a command (`set bus endpoint <name> receive allow <messages>`). The capability check's fix is words: `ensure an endpoint can send ... and remove any restrictive receive > from or send > allow block` | Design |
+| P-17 | the verifiers of the BGP plugins: `bgp-gr` (`peer <name>: graceful-restart ...`), `bgp-watchdog` (`peer <name> watchdog <w>: ...`), `bgp-role` (`bgp-role: peer <name> ...`), `bgp-rs`, `bgp-llnh` and `bgp-filter-irr` | the peer's name in a plugin refusal. `bgp-llnh` (`refuseLinkLocalCapabilityWithoutAddress`) prints `peer <name>: session capability link-local-nexthop requires session link-local, ...` and registers `OnConfigVerify` only, so it refuses at a reload and never at `commit verify`. `bgp-filter-irr` (`findInvalidASSets`, in-process) names `peer <name>` or `group <g>` with the fix `set bgp [group <g>] peer <name> session irr as-set <as-set>`, and its refresh fixes (`refreshGrantFix`, `routeRefreshFix`) are `set bgp [group <g>] peer <name> ...` lines too | `bgp-llnh` and `bgp-filter-irr` read, Design; the first three seen by search; `bgp-rs` not read |
+| P-18 | `checkPeerBFDProfiles` (`reactor/peer_bfd.go`), reached from the BGP subsystem's verify | `peer <address>: connection bfd: ...`: it names the peer by its remote address, not by its key | Design |
+| P-19 | the policy absence warnings (`infra.BGPPolicyAbsence`: an owner `peer <name>` or `group <name>` and a fix, both as text), shown by `ze config validate` and by the editor | a warning whose fix is an editor command naming the entry | type read; its producer and the editor's use not read (A-16) |
+
+Searched and set aside (2026-12-05, `grep` for `peer %s` and `group %s` in an
+error or a fix under `internal/component/bgp/plugins` and `internal/plugins`):
+`bgp-rib`, `bgp-bmp` and the peer command plugin name a peer in a runtime
+answer, not in a configuration refusal. `bgp-epe`, `bgp-rpki`,
+`bgp-adj-rib-in` and `bgp-ls-export` have no hit. `bgp-filter-community`
+(a `peer`/`group` label and a doctor fix `set bgp [group <g>] peer <name>
+blackhole ...`) and `bgp-softver` (`peer <address>: ...`) were seen by search
+and not read (A-15).
 
 A dynamic group is named `peer <g>` by rows P-9 to P-13 and P-15. They loop
 over the peer settings, where a dynamic group's settings carry the group's
 name as their name. `peerOrGroupLabel` and `peerConfigPathPrefix` already tell
 a standalone peer, a grouped peer and a dynamic group apart from the settings.
 
+**The surfaces.** Where a refusal of the active twin is shown today, what the
+reader does next, and so which key is right. Every row was read at its
+producer.
+
+| Surface | What it prints today | The reader's next step | Right key |
+|---------|----------------------|------------------------|-----------|
+| The SSH editor, `ze config edit`, the console of `ze start --cli`: `commit verify`, `commit` | the engine's words with `edge`, except a lone typed peer refusal | types a path at the prompt | the storage key of the session's tree |
+| The same sessions, a `commit` refused by the reload: the `commit failed:` line, and `Reload errors:` in `show \| errors` (`Editor.notifyReload` keeps the text in `lastReloadError`) | the reload's text with `edge` | types a path at the prompt | the storage key of the session's tree |
+| The web editor: `commit verify`, and a commit refused at validation (`validateStagedTree`) or by the reload (`EditorManager.commit` returns the hook's error; the editor never sees it) | `validation: config validation failed: ...` or the reload's text, with `edge` | types a path in the web terminal, or opens the entry | the storage key of the session's tree |
+| A REST or gRPC configuration session, and a gNMI Set (`ConfigSessionManager.Commit`) | `commit validation: config validation failed: ...` or `commit runtime reload failed: ...`, with `edge`; gNMI wraps it as `commit: ...` | sends a path to the same manager, which reaches an entry by its storage key (`SetSegments`) | the storage key of the session's tree |
+| `ze config validate` on a file | the engine's words under the `config-bgp-peer` code, with `edge` and no line; P-8's lines `top`, `deactivate bgp peer edge ...`, `commit now` included | opens the file, where both twins read `peer edge`, or runs `ze config set <file> ...` or `ze config edit -f <file>`, which take the storage key | the storage key of the file as parsed, with the line of the active entry |
+| The answer of `request reload`, from any caller (`handleDaemonReload`: `reload failed: <text>`), and SIGHUP in the log | the reload's text with `edge`; for a BGP refusal, inside the operator error of `wrapBGPVerifyErr` with the fix `show configuration bgp` | opens the editor or runs `ze config set <file> ...` | the storage key of the file the daemon loaded |
+| `ze config set --reload`, `ze config deactivate --reload` (`notifyDaemonReload`) | `warning: could not notify daemon: reload failed: <text>`, with `edge`. The command validates nothing before it saves, and the text is the error of an SSH exec | runs `ze config set <file> ...` again | the storage key of the file, which the daemon that loaded it also holds |
+| The daemon at start, in the log | the load's text with `edge` | opens the editor or the file | the storage key of the file as parsed |
+
 **Behavior to preserve:** a configuration with no deactivated twin keeps every
-message as it reads today, byte for byte, in the editor, in `ze config
-validate` on a file and in the daemon log. The exceptions are the dynamic
-group's label (AC-6) and the bus requirement's fix (AC-7).
+message as it reads today, byte for byte, on every surface of the table
+above. The exceptions, each with its acceptance criterion: the dynamic
+group's label (AC-6), the bus requirement's fix (AC-7), the frame the BGP
+subsystem's verify put around a refusal on a reload (AC-16), and the line
+`ze config validate` gains (AC-14).
 
 **Behavior to change:**
-- A refusal that names a list entry, shown in the editor on SSH or on the web, names the entry by the key the candidate stores it under, and its line is the entry's line.
+- A refusal that names a list entry names the entry by the storage key on every surface of the table above, and its line is the entry's line wherever the surface prints lines.
+- A refused reload names the storage key in its answer, in the `--reload` warning, in the `commit failed:` line, in `Reload errors:` and on the web and API commit.
 - A `fix:` line of such a refusal addresses that key. The `deactivate` line of an export filter that only runs on import deactivates the active entry's reference.
 - A refusal one layer wraps, or one of several joined refusals, is translated like a lone one. Members that name no entry are still shown.
 - A message about a dynamic group calls it `group g`.
-- A bus requirement's fix is an editor command.
-- A plugin's refusal of an entry carries the refusal as data, and the editor translates it the same way: at `commit verify` from the in-process verifier, and at `commit` from a live plugin through the plugin protocol.
+- A bus requirement's fix is an editor command, addressed to where the narrowing is written: the peer's `bus` block, its group's, or the `bus participant` entry.
+- A plugin's refusal of an entry carries the refusal as data, and its reader translates it the same way: at `commit verify` from the in-process verifier, and at a reload from a live plugin through the plugin protocol.
+- The BGP subsystem's verify passes an entry refusal through as it passes an operator error, so a reload shows the refusal's own words and fix.
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -180,8 +258,16 @@ group's label (AC-6) and the bus requirement's fix (AC-7).
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | Typed peer refusal | `infra.BGPPeerRefusal` (`internal/component/config/infra/bgp.go`), built by `peerRefusal` (`internal/component/bgp/reactor/config.go`) | Carries a refusal of one peer as a value naming the peer, its reason and the setting that ends it | replaces: one type for every entry, at any depth, in the config package. The peer type is deleted, not kept beside it |
 | Editor translation of one peer | `engineRefusalIssue`, `activePeer` (`internal/component/cli/validator.go`) | Readdresses a lone typed peer refusal by searching the bgp peer and group lists by name | replaces: the walk reads every typed refusal in the error and translates its paths by the schema; `activePeer` and its BGP words leave the editor |
-| Schema walk to the storage key | `candidateKeys.candidatePath`, `entryAddress` (`internal/component/cli/validator_candidate_keys.go`) | Rewrites any setting path to the keys the candidate stores, and answers the deepest entry's written key and repeat | extends: it becomes the one translation for every refusal, and the deepest address gives the line |
+| Schema walk to the storage key | `candidateKeys.candidatePath`, `entryAddress` (`internal/component/cli/validator_candidate_keys.go`) | Rewrites any setting path to the keys the candidate stores, and answers the deepest entry's written key and repeat. It imports the config package alone and holds no editor word | extends: it becomes the one translation for every refusal, the deepest address gives the line, and it moves to `internal/component/config`, beside `PruneInactive`, so that the loader and `ze config validate` record the keys of the text they prune and use the same walk |
 | Translation of a section value refusal | `candidateRefusal` (`internal/component/cli/validator.go`) | Readdresses the path of a `yang.ValidationError` on the value-refusal branch of `sectionErrors` | extends: applied to every section failure that carries a path |
+| Value refusal | `configyang.ValidationError` with `RefusedValue.Path`, `Correction`, `WithFix` (`internal/component/config/yang/refusal.go`) | The schema's refusal of one leaf's value: the setting path, the accepted values, a correction, and a fix a frame sets | extends, not duplicated: it stays the refusal of a value the schema judged, and the entry refusal is the refusal of an entry a judge made. Both answer the one readdress operation, which for the value refusal is what `candidateRefusal` does today, so one walk serves both and no judge builds a value refusal by hand |
+| Editor fix command | `cli.FixCommand`, `cli.FrameFix` (`internal/component/cli/fix_frame.go`; `error-surface.md`, "A fix is framed for where the operator types it") | Holds a proposed command as a verb, a position and words with marked placeholders, and writes it for the operator's position, once for every editor surface | extends: an entry refusal's typed fix, once readdressed, becomes a `FixCommand` from the root and is written by `FrameFix`, as `engineRefusalIssue` does for a peer today. No second writer of a fix line is added |
+| Operator error wrap of the BGP verify | `wrapBGPVerifyErr` (`internal/component/bgp/plugin/register.go`) | Passes an operator error through and wraps any other error of the BGP subsystem's verify as `BGP configuration verification failed`, with the fix `show configuration bgp` | extends: it passes an entry refusal through too, so one refusal reads the same at `commit verify` and at a reload, and its own fix is the only fix line |
+| Unwind note of a refused reload | `withUnwind`, `unwoundError` (`cmd/ze/hub/reload_unwind.go`) | Adds the unwind steps that failed: in parentheses after a one-line refusal, on a line of their own above the fix of an operator error | extends: it answers the readdress operation by readdressing the refusal it holds and keeping its steps, so its shape is unchanged |
+| Reload source | `reloadSource`, `signalReload`, `doReloadContext` (`cmd/ze/hub/main_reload.go`) | Tells a reload a session's commit started from one `request reload` or SIGHUP started, to promote the candidate by the right rule | extends: the same fact decides who readdresses a refusal: the reload itself for `reloadSourceSignal`, the session's editor for `reloadSourceCommit` |
+| Reload error of a session | `Editor.notifyReload`, `lastReloadError`, `cmdShowErrors` (`internal/component/cli`) | Keeps the text of the last refused reload and prints it under `Reload errors:` in `show \| errors` | extends: the text kept is the readdressed rendering, so the `commit failed:` line and `show \| errors` agree |
+| Configuration session of the API | `ConfigSessionManager`, `ConfigEditor` (`internal/component/api/config_session.go`), built by `buildAPIShared` (`cmd/ze/hub/api.go`) | Holds one editor per REST, gRPC or gNMI session, validates its working content through a hook and reloads through a hook | extends: `ConfigEditor` gains the readdress operation, and `Commit` asks the session's editor for both errors |
+| Web commit | `EditorManager.commit` (`internal/component/web/editor.go`) | Stages the user's candidate, calls the reload hook itself and returns the hook's error as it is | extends: it hands the hook's error to the user's editor, through the editor contract, before it returns it |
 | Written key of a repeated entry | `Tree.ListEntryKey` (`internal/component/config/tree.go`) | Answers the key a repeat was written under beside its generated storage key | does not apply: `candidateKeys` already records it; nothing new reads it |
 | Pruning of deactivated entries | `PruneInactive` (`internal/component/config/prune.go`) | Removes deactivated entries; the active repeat takes its written key | does not apply: the pruned tree stays what validation judges |
 | Edit path of a fix line | `config.FormatEditPath` (`internal/component/config/edit_path.go`) | Spells a path with the quoting of configuration keys | extends: the refusal spells a location with it, from the path it holds |
@@ -198,7 +284,12 @@ group's label (AC-6) and the bus requirement's fix (AC-7).
 | `docs/architecture/config/syntax.md` | Design decisions | `internal/component/config` | "The short form at the edge of the tree is a screen display only" | agrees | A refusal names a location by its path and storage key. It prints no configuration, so no form of the printer changes |
 | `docs/architecture/config/syntax.md` | Design decisions | `internal/component/config` | "A list the printer groups into one multi-entry block prints its entry on the list's own line" | agrees | Same: the change prints no configuration |
 | `docs/architecture/config/syntax.md` | Design decisions | `internal/component/config` | "A validation hint whose line is the line that opens a context" | agrees | The line of an entry refusal is the line that opens the entry. The design gives the refusal that line and changes no view, so a view under the entry's path still does not draw it |
-| `docs/architecture/config/syntax.md` | Entries written under one key | `internal/component/config` | "the generated key reaches the repeat" | agrees | The design relies on it: a message and a fix line shown at the prompt name the storage key |
+| `docs/architecture/config/syntax.md` | Entries written under one key | `internal/component/config` | "the generated key reaches the repeat" | agrees | The design relies on it: a message and a fix line name the storage key, on every surface |
+| `docs/architecture/config/syntax.md` | Entries written under one key | `internal/component/config` | "A later one is stored under a generated key, the written key followed by `#N` with the first free N" | agrees | The design relies on it twice. A file holds a generated key like any other source, so `ze config validate` and a reload with no session name it. And two readers of one text number its repeats alike, which is why the daemon's keys are the keys of the command that next opens the file |
+| `docs/architecture/cli/error-surface.md` | The operator error | `internal/component/cli` | "no other field and no second constructor carries a typed refusal into the answer" | agrees | The answer of `request reload` keeps its status and its text. The reload readdresses the refusal before `handleDaemonReload` renders it, so the text the `--reload` warning prints names the storage key and no field is added |
+| `docs/architecture/cli/error-surface.md` | The operator error | `internal/component/cli` | "The fix is always the last line, so a layer that prepends context to line 1 never moves it." | agrees | A readdressed refusal keeps each layer's words on its first line and one fix line, last. The BGP subsystem's verify stops adding a second operator error around an entry refusal, which would have put two fix lines in one text (AC-16) |
+| `docs/architecture/cli/error-surface.md` | The operator error | `internal/component/cli` | "reports those failures on a line of their own" | agrees | `unwoundError` keeps that shape and answers the readdress operation with the refusal it holds |
+| `docs/architecture/cli/error-surface.md` | A fix is framed for where the operator types it | `internal/component/cli` | "`cli.FrameFix` writes it for the operator's position, once, for every editor surface" | agrees | A typed fix of an entry refusal is a `cli.FixCommand` from the root, written by `FrameFix`. A surface with no editor prints the refusal's fix words and frames nothing |
 | `docs/guide/config-editor.md` | Editor Commands | `internal/component/config/cli` | "A plugin's own refusal names the entry as written." | departs | A plugin's refusal that carries the refusal as data names the entry by its storage key, as the editor's own messages do. Presented under "Documents departed from" |
 | `docs/architecture/config/transaction-protocol.md` | Phase 1: Verify | `internal/component/config` | "Every plugin that owns affected config roots validates the candidate config against its constraints." | agrees | The refusal is still made in this phase and still fails it. Only what the refusal carries changes |
 | `docs/architecture/config/transaction-protocol.md` | Event Payloads | `internal/component/config` | "Failure reason" | agrees | The `verify-failed` payload keeps its reason text and gains the optional refusal. The page gains the row |
@@ -241,7 +332,7 @@ group's label (AC-6) and the bus requirement's fix (AC-7).
 | `docs/architecture/api/architecture.md` | Design decisions | `internal/component/config` | "list written on a participant replaces the destinations its messages have by registration" | agrees | No bus list changes meaning |
 | `docs/architecture/api/architecture.md` | Design decisions | `internal/component/config` | "list limits who may address a participant. Absent means everybody; present and empty means nobody" | agrees | No bus list changes meaning |
 | `docs/architecture/api/architecture.md` | Design decisions | `internal/component/config` | "A send and a receive allow-list of message names" | agrees | The allow-lists keep their meaning. A requirement's fix names the `set` that widens one (AC-7) |
-| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/config` | "What is written on the participant and what is written in the" | agrees | The compile and its refusal of a disagreement are not touched |
+| `docs/architecture/api/architecture.md` | Design decisions | `internal/component/config` | "What is written on the participant and what is written in the" | agrees | The compile and its refusal of a disagreement are not touched. The design relies on the two places: a requirement's fix addresses the place the narrowing is written, the participant's own block or the `bus` section's entry (AC-7) |
 | `docs/architecture/api/architecture.md` | Design decisions | `internal/component/config` | "The bus does not arbitrate between participants" | agrees | No arbitration is added |
 | `docs/architecture/api/architecture.md` | Design decisions | `internal/component/config` | "One display shows every registered default beside what the operator wrote" | agrees | No display is touched |
 | `docs/architecture/api/architecture.md` | Design decisions | `internal/component/config` | "Keep allowing plaintext gNMI on loopback" | agrees | No gNMI listener is touched |
@@ -303,15 +394,23 @@ group's label (AC-6) and the bus requirement's fix (AC-7).
 ### Entry Point
 - The operator runs `commit`, `commit verify` or a web commit on a candidate. The SSH editor hands the candidate text to `ConfigValidator.ValidateTransition`. The web editor hands the serialized staged tree to the validator the hub injected (`Editor.validateStagedTree`).
 - On `commit` in an edit session of a running daemon, the editor then stages the candidate and calls the reload function the hub gave it (`Editor.notifyReload`).
+- A REST or gRPC client commits a configuration session, or a gNMI client sends a Set: `ConfigSessionManager.Commit`.
+- With no session: the operator runs `ze config validate <file>`, `request reload`, `ze config set <file> ... --reload` or `ze config deactivate <file> ... --reload`, sends SIGHUP, or starts the daemon.
 
 ### Transformation Path
 1. The editor clones the candidate, records where each list entry sits (`recordCandidateKeys`) and prunes the clone (`activeTree`). The web door's editor does the same over the tree it staged.
 2. The judges read the pruned configuration: the BGP peer resolution through `infra.ValidateBGPPeers`, the section walk, the in-process plugin verifiers, and on the web the content validator, which parses the serialized text and prunes it the same way.
 3. A judge that refuses a list entry answers an entry refusal: the path of the entry in the tree it read, the message as parts, and the fix as a verb, a setting and its values. A layer above it wraps it or joins it with others. The content validator keeps each such refusal reachable in its answer, as it keeps a value refusal today.
 4. The editor walks the error it gets back: every joined member, through every wrap. For an entry refusal it rewrites each path through `candidatePath`, renders the message again, takes the line from the deepest entry's address and builds the typed fix command from the readdressed path. Any other member is shown in its own words.
-5. On a `commit` the daemon runs the transaction. A live plugin that refuses the candidate answers `config-verify` with the refusal beside its text. The transaction bridge keeps it, the `verify-failed` acknowledgment carries it, and the orchestrator's error holds it. The reload function returns that error to the editor, which walks it as in step 4 and prints the `commit failed:` line.
+5. On a `commit` the daemon runs the transaction. A plugin that refuses the candidate, the BGP subsystem included, answers `config-verify` with the refusal beside its text. The transaction bridge keeps it, the `verify-failed` acknowledgment carries it, and the orchestrator's error holds it. A reload a session's commit started (`reloadSourceCommit`) returns that error as it was made. The session's editor readdresses it as in step 4: the SSH editor in `notifyReload`, which keeps the readdressed text for `Reload errors:` and returns it for the `commit failed:` line; the web commit by handing the hook's error to the user's editor; the API session by asking its editor.
 6. `ze config edit` beside a running daemon is such an edit session: it opens an interactive session on the daemon that owns the configuration (`runStoredEditor`, `sshclient.RunInteractive`), so its editor runs in the daemon and steps 1 to 5 hold for it. `ze config edit -f` edits a loose file with no reload function, so its `commit` reaches no live plugin.
-7. Outside the editor (`ze config validate` on a file, the daemon at load, the daemon log, the answer of `request reload`) nobody rewrites: the refusal renders the paths as the producer gave them, which is the text of today.
+7. A REST or gRPC configuration session and a gNMI Set hold an editor each (`ConfigSessionManager`). `Commit` validates the working content through the daemon's hook, then reloads through the commit hook. It asks the session's editor to readdress the error of either before it wraps it, so the answer of the API names the key the next request of that session addresses.
+8. Where no session holds a tree, the code that parsed the text readdresses, with the keys of its own parse, recorded before it prunes:
+   - `ze config validate` on a file (`runValidationWithContext`) readdresses each refusal before it becomes a diagnostic, and the diagnostic takes the line of the entry. `ValidateContentWithContext`, which the session doors call over the same walk, does not: it keeps each refusal as made, for the session's editor (step 4).
+   - The loader (`LoadConfig`) records the keys before it prunes and hands the record on, with the tree it parsed and with a refusal of its own. It readdresses nothing itself, because it does not know who started the load.
+   - A reload that `request reload` or SIGHUP started (`reloadSourceSignal`) readdresses the refusal it is about to return, the loader's or its transaction's, with that record. A reload a session started (`reloadSourceCommit`) does not. `handleDaemonReload` then builds `reload failed: <text>` from a text that already names the storage key, and `ze config set --reload` prints that text in its warning. No field is added to the command's answer.
+   - The daemon at start readdresses the loader's refusal the same way before it logs it.
+9. A refusal is readdressed once. The error type records that its paths hold storage keys, and a holder that meets such a refusal shows it as it is.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -320,8 +419,11 @@ group's label (AC-6) and the bus requirement's fix (AC-7).
 | Plugin to engine, in process | the Go error of an `InProcessConfigVerifier` | No |
 | Plugin to engine, over the protocol | the `config-verify` answer, then the `verify-failed` acknowledgment | No |
 | Engine to edit session | the error the hub's reload function returns, in process: the SSH service hands each session a function that calls the configuration owner's `Reload` directly, and the console of `ze start --cli` gets the same owner's (read in `cmd/ze/hub`, 2026-12-05). What `Reload` wraps below that call is A-8 | No |
-| Engine to web commit | the error of the reload the hub's commit function runs (A-11) | No |
+| Engine to web commit | the Go error of the reload hook `EditorManager.commit` calls, in process (read 2026-12-05); the manager hands it to the user's editor | No |
 | Editor to web | the editor that staged the tree walks the injected validator's error | No |
+| Engine to API session | the Go errors of the validation hook and of the commit hook `ConfigSessionManager.Commit` calls, in process; the manager hands each to the session's editor | No |
+| Daemon to a caller with no session | the text of `reload failed: <error>` in the answer of `request reload`, over any transport, SSH exec included. The reload readdressed the error before `handleDaemonReload` rendered it, so nothing typed crosses | No |
+| Loader to reload | the record of keys of the text the loader parsed, handed on with the parsed tree (A-13) | No |
 
 ### Changed-Wire Census
 
@@ -346,13 +448,17 @@ field with a kebab-case JSON key.
 Wires that stay as they are, with the reason:
 - The `config-operation-verify` answer and the `operation-verify-failed` acknowledgment. An operation verify judges one decomposed operation in the execution order (`transaction-protocol.md`, "Operation verify phase"). A refusal of a configuration entry belongs to Phase 1.
 - The `config-apply` answer and its acknowledgment. An apply failure is not a refusal of an entry.
-- The answer of `ze-plugin:system-daemon-reload` (`request reload`), which `handleDaemonReload` builds as `reload failed: <error text>`. No editor reads it. `ze config edit` beside a running daemon runs its editor in the daemon, where the reload is a Go call (step 6 of the transformation path). `newSocketReloadNotifier`, which reads that answer from the API socket, has no caller outside its test. `ze config set --reload` and `ze config deactivate --reload` send `request reload` over SSH after they saved (`notifyDaemonReload`) and print a failure as a warning, in the daemon's words; they are one-shot commands on a file, not an editor session.
+- The answer of `ze-plugin:system-daemon-reload` (`request reload`), which `handleDaemonReload` builds as `reload failed: <error text>`. Its shape stays: a status and a text, and `error-surface.md`, "The operator error", allows a command's answer no other carrier of a refusal. What changes is the text, which the reload has readdressed before the handler renders it (step 8 of the transformation path). Its readers are the operator who typed `request reload`, REST's convenience route, and `ze config set --reload` and `ze config deactivate --reload`, which send it over SSH after they saved (`notifyDaemonReload`) and print a failure as a warning. `ze config edit` beside a running daemon does not read it: its editor runs in the daemon, where the reload is a Go call. `newSocketReloadNotifier`, which reads that answer from the API socket, has no caller outside its test.
 
 ### Integration Points
 - `infra.ValidateBGPPeers` and `config.ValidateCustomSections`: unchanged signatures, richer errors.
 - `config.VerifyPluginConfigTransition`: relays an in-process verifier's refusal as the Go error it returned.
 - `Editor.validateStagedTree`, `VerifySession` and the draft save that calls the injected validator: walk the validator's error with the keys of the tree the editor holds.
-- `Editor.notifyReload` and the `commit failed:` line: walk the reload function's error the same way.
+- `Editor.notifyReload` and the `commit failed:` line: walk the reload function's error the same way, and keep the readdressed text for `show | errors`.
+- `EditorManager.commit` and `ConfigSessionManager.Commit`: hand the errors of their hooks to the editor they hold. The editor contract of each (`contract.Editor`, `api.ConfigEditor`) gains the one operation, which `cli.Editor` answers.
+- `LoadConfig` and `runValidationWithContext`: record the keys before `PruneInactive`. `runValidationWithContext` readdresses with them for `ze config validate`; `LoadConfig` hands the record to its caller.
+- `signalReload` and the daemon's start: readdress the refusal they return or log, with the loader's record.
+- `Plugin.configVerifyCallback`: matches the refusal in the handler's error (the public contract, under "What changes").
 
 ## Risks & Assumptions
 
@@ -365,11 +471,15 @@ Wires that stay as they are, with the reason:
 | A-4 | Other protocols call the policy package's chain checks with a context string | `internal/component/policy` is shared; callers not listed | Their call sites change in the same phase | `gopls references` on `ValidateName`, `ParseChainFinal`, `ExtractChain`, `CheckChain`, `ChainMemberCheck` | unvalidated |
 | A-5 | The `bgp-rs` verifier refuses a peer by name, as the `bgp-gr`, `bgp-watchdog` and `bgp-role` verifiers do | the three were seen by search; `bgp-rs` was not read | `bgp-rs` leaves the list of converted verifiers | reading its verifier | unvalidated |
 | A-6 | The staged tree of the web door, cloned and pruned, has the shape the content validator's own parse of the serialized text has | `validateStagedTree` serializes the tree it then validates; both sides prune with `PruneInactive` | A path the validator names is not found, and that refusal stays in the validator's words | the web-door test with a twin | unvalidated |
-| A-7 | The narrowing a peer's or a group's own `bus` block makes ends with one `set` or `delete` under that entry's `bus` block | the fix text names `<bus path> > bus > send > allow`; `diagnoseMissingReceive` and `diagnoseMissingSend` and the bus schema were not read | The fix keeps its words and names the entry by a path part spelled as an edit path | reading both functions and the bus YANG | unvalidated |
-| A-8 | Every wrap between the orchestrator's error and the configuration owner's `Reload`, which an edit session calls directly, keeps the chain (`%w`) | the session's call was read, and it is a direct Go call; the path below `Reload` down to the orchestrator was not read; the orchestrator's own line uses `%s` and changes with this spec | Each wrap on that path changes to keep the chain, in the same phase | reading the reload path from the configuration owner's `Reload` to the orchestrator, and `TestSessionReloadErrorHoldsRefusal` | unvalidated |
+| A-7 | The compiled bus can answer, for a rule that narrows, the configuration path of the block it is written in: the peer's `bus` block, its group's, or a `bus participant` entry | `diagnoseMissingReceive` and `diagnoseMissingSend` read the rule's origin (`AllowOrigin.Sources`, `ToOrigin.Sources`) as printed strings and fall back to the peer's bus path; the bus schema gives `bus endpoint` and `bus participant` the same `participant-bus` grouping the peer and group blocks use. The origin type itself was not read | The compiled bus's origin gains the path of the block, in the same step | reading the origin type of `pluginserver.CompiledBus` | unvalidated |
+| A-8 | Every wrap between the orchestrator's error and the reload a session calls keeps the chain (`%w`) | read 2026-12-05 in `runReloadContext`: the load, the subsystem reload and the later steps wrap with `%w` and `withUnwind`, whose `Unwrap` answers the refusal; the orchestrator's own line uses `%s` and changes with this spec. The plugin server's path between the orchestrator and `runReloadContext` was not read | Each wrap on that path changes to keep the chain, in the same phase | reading the plugin server's reload from the orchestrator's error up, and `TestSessionReloadErrorHoldsRefusal` | unvalidated |
+| A-13 | The loader can record the keys of the text before it prunes and hand the record on with the tree it parses, and `signalReload` can reach it when the transaction refuses | `LoadConfig` calls `PruneInactive` on the tree it parsed (`loader.go`), and the reload's loader returns that parse to `runReloadContext`; the result type was not read | The reload parses the staged text once more, on the refusal path only, to make the record | reading `LoadConfigResult` and `diskConfigLoaders` | unvalidated |
+| A-14 | A session door's tree and a fresh parse of its text number the repeats alike, except after a sibling repeat is deleted in the session | `Editor.WorkingContent` writes the set form with its record lines only for a session with metadata, and the hierarchical form otherwise, which a parser numbers again by the first free number (`syntax.md`, "Entries written under one key") | The session's editor is the one that readdresses for every session door, which is what the design already says; the assumption only explains why the content validator does not do it | the API session test with a twin after a deleted repeat | unvalidated |
+| A-15 | `bgp-filter-community` and `bgp-softver` name a peer or a group in a configuration refusal or in a fix | seen by search, not read | Each leaves the list of step 6, or joins step 9 when the hit is a doctor finding | reading both | unvalidated |
+| A-16 | The policy absence warnings name the entry by the key of the pruned tree, and the editor shows them without readdressing | `infra.BGPPolicyAbsence` holds its owner and its fix as text; its producer and the editor's use were not read | Row P-19 leaves the census | reading the producer and the editor's warning path | unvalidated |
 | A-12 | The functional harness can drive an editor session of a running daemon, `commit` included, and read what the session prints | not read; the compiled fixtures run single commands over SSH against a daemon under test | The session's path is proven by `TestSessionReloadErrorHoldsRefusal` and `TestCommitFailedNamesActiveTwin` together, and the harness gains the session driver in the same phase | reading `docs/functional-tests.md` and the fixture helpers under `internal/test/fixture` | unvalidated |
-| A-11 | The web commit gets the reload's error as a Go error, in process, where the editor that staged the tree can walk it | the hub builds the web's commit function over the same reload (`commitRuntimeConfig`); its body and the web handler were not read | The web commit's failure path changes to hand the editor the reload's Go error, in the same phase | reading `commitRuntimeConfig` and the web commit handler | unvalidated |
-| A-9 | The package that holds the orchestrator may build the config package's error type without an import cycle | not checked | The acknowledgment's refusal becomes the error type one layer up, where the plugin server returns the transaction's error | `go list -deps` on both packages | unvalidated |
+| A-11 | The web commit gets the reload's error as a Go error, in process, where the editor that staged the tree can walk it | read 2026-12-05: `EditorManager.commit` calls the hook under the user's editor lock and returns its error as it is, so the editor is in hand and never sees the error today | - | that read | validated |
+| A-9 | The package that holds the orchestrator may build the config package's error type without an import cycle | `go list -deps`, 2026-12-05: `internal/component/config` does not reach `internal/component/config/transaction`, and the transaction package does not reach the config package. The config package already reaches `pkg/plugin/rpc`, where the value is declared, and `pkg/plugin/sdk` does not reach the config package | - | that command | validated |
 | A-10 | No `.ci` file embeds a program that writes a `config-verify` answer of its own | `grep -rnE 'config-verify\|verify-failed' test --include='*.ci'`, with the comment lines removed, prints nothing: every `.ci` line that names either wire is a comment | Each such program is one more writer row, preserved as a text answer | that search, 2026-12-05 | validated |
 
 ### Risks
@@ -380,7 +490,9 @@ Wires that stay as they are, with the reason:
 | R-3 | A wrapper nobody listed hides a typed refusal | a twin test still names `edge` | the editor walk handles `errors.Join` and `%w` generically; each known wrapper has a test |
 | R-4 | The new label of a dynamic group reaches a pinned fixture | red in the BGP config or functional suites | each changed expectation is listed for the test judge |
 | R-5 | A plugin sends a refusal that names a path the candidate does not hold, or one built to mislead | the walk does not find the entry | the refusal is shown with the paths the plugin gave, and a refusal over its bounds is dropped for the plugin's text (AC-11) |
-| R-6 | The text and the refusal of one answer disagree | a reader that ignores the field shows another sentence | the SDK fills the text from the refusal's rendering; the page says the engine shows the refusal when one is present |
+| R-6 | The text and the refusal of one answer disagree | a reader that ignores the field shows another sentence | the text is the handler's whole error, which holds the refusal's rendering; the page says the engine shows the refusal when one is present |
+| R-7 | A refusal is readdressed twice, or by the wrong holder | a session's message names a key its tree does not hold | the error type records that it was readdressed; `TestSignalReloadReaddressesRefusal` asserts both reload sources; the API test runs after a deleted sibling repeat |
+| R-8 | The census of step 9 is larger than one work package | the census table grows past what one agent converts | the agent says so and the main thread cuts step 9 again; no producer is left out to fit |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -394,22 +506,36 @@ Wires that stay as they are, with the reason:
 | the reload an edit session calls, refused at a live verify with a refusal | → | the configuration owner's `Reload`, down to the orchestrator's error | `TestSessionReloadErrorHoldsRefusal`, beside the hub's reload tests |
 | `ze config edit` beside a running daemon, `commit` refused by a live plugin | → | `runStoredEditor`, the daemon's session editor, the configuration owner's `Reload` | `test/reload/tx-verify-refusal-session-commit.ci` |
 | editor `commit` whose reload function returns a transaction error that holds a refusal | → | `notifyReload`, the editor walk, the `commit failed:` line | `TestCommitFailedNamesActiveTwin`, beside the headless editor tests |
+| `show \| errors` after that refused `commit` | → | `notifyReload`, `lastReloadError`, the `Reload errors:` block | `TestShowErrorsReloadNamesActiveTwin`, beside the headless editor tests |
+| `ze config set --reload` on a file that holds the twin, beside a running daemon whose BGP verify refuses the active entry | → | `notifyDaemonReload`, `handleDaemonReload`, `signalReload`, the loader's record of keys | `test/reload/set-reload-warning-names-entry.ci` |
+| `request reload` typed at the daemon's CLI on the same file | → | `handleDaemonReload`, `signalReload` | `test/reload/request-reload-refusal-names-entry.ci` |
+| a REST configuration session that sets the active twin and commits, refused at validation | → | `ConfigSessionManager.Commit`, the validation hook, the session editor's readdress | `TestAPISessionCommitValidationNamesActiveTwin`, beside the configuration session tests |
+| the same session, refused by the reload hook with a transaction error that holds a refusal | → | `ConfigSessionManager.Commit`, `commitSession`, the session editor's readdress | `TestAPISessionCommitReloadNamesActiveTwin`, beside the configuration session tests |
+| a gNMI Set on the active twin, refused at commit | → | the gNMI Set's commit, `ConfigSessionManager.Commit` | `TestGNMISetCommitNamesActiveTwin`, beside the gNMI Set tests |
+| a REST commit through the session manager the hub builds | → | `buildAPIShared`, `configValidationHookWithStore`, `ValidateContentWithContext` | `TestAPISharedCommitNamesActiveTwin`, beside the hub's API tests |
+| `ze config validate` on a file that holds the twin | → | `runValidationWithContext`, the record of keys, the `config-bgp-peer` diagnostic | `test/parse/validate-inactive-twin-names-storage-key.ci` |
+| a web commit whose reload hook returns a transaction error that holds a refusal | → | `EditorManager.commit`, the user's editor | `TestWebCommitFailedNamesActiveTwin`, beside the web editor manager tests |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | In the editor, `inactive: peer edge { ... }` then an active `peer edge { ... }` (stored `edge#1`), standalone and inside a group, refused by each of the rows P-1 to P-16 | Every message names `peer edge#1`, its line is the active entry's line, and every `fix:` line, the `deactivate` line included, run as printed, changes the active entry and leaves the twin as it was | The same configuration without the twin keeps naming `peer edge`, because there the written key and the storage key are equal |
+| AC-1 | In the editor, `inactive: peer edge { ... }` then an active `peer edge { ... }` (stored `edge#1`), standalone and inside a group, refused by each of the rows P-1 to P-16 and P-18, and warned about by row P-19 | Every message names `peer edge#1`, its line is the active entry's line, and every `fix:` line, the `deactivate` line included, run as printed, changes the active entry and leaves the twin as it was | The same configuration without the twin keeps naming `peer edge`, because there the written key and the storage key are equal |
 | AC-2 | A dynamic group written beside a deactivated twin (`g#1`) that the template check or the template parser refuses | The refusal names `group g#1`, once, and its fix line acts on the active group | None beyond AC-1's |
-| AC-3 | The configuration of AC-1 committed, or checked with `commit verify`, through the web commit door | The web's refusal names `edge#1` in the message and in every fix line, as the SSH editor does for the same candidate | The frame around the findings (`validation: config validation failed:`) stays, because it is the web door's own |
+| AC-3 | The configuration of AC-1 committed, or checked with `commit verify`, through the web commit door, or committed through a REST or gRPC configuration session or a gNMI Set | The refusal names `edge#1` in the message and in every fix line, as the SSH editor does for the same candidate. A path the client then sends with that key reaches the active entry | The frame around the findings stays, because it is each door's own: `validation: config validation failed:` on the web, `commit validation: config validation failed:` on the API, with `commit:` before it on gNMI |
 | AC-4 | A compiled-in plugin's verifier refuses the active entry of AC-1 during `commit verify` or `commit` in the editor | The message names `edge#1`, and `docs/guide/config-editor.md` says so | A plugin whose verifier answers a plain error is shown in its own words, because nothing in a text says which entry to address |
-| AC-5 | Any refusal of this spec on a configuration with no twin, in the editor, in `ze config validate` and at daemon load | The text is today's, byte for byte | A dynamic group is named `group g` where it was named `peer g` (AC-6); a bus requirement's fix is a command (AC-7) |
+| AC-5 | Any refusal of this spec on a configuration with no twin, on every surface of "The surfaces" | The text is today's, byte for byte. P-8 keeps its three lines `top`, `deactivate <path>`, `commit now` as it prints them today, so no fix of it is framed again | A dynamic group is named `group g` where it was named `peer g` (AC-6); a bus requirement's fix is a command (AC-7); `ze config validate` adds the entry's line (AC-14); a reload shows a BGP entry refusal without the frame `BGP configuration verification failed` (AC-16); a typed fix shown in the editor is framed for the operator's position by `FrameFix`, as the peer refusal's fix is today |
 | AC-6 | A dynamic group refused by a chain, route, filter-insertion, family or connection-mode check, or by the template parser | The message names `group g`, never `peer g` | None |
-| AC-7 | A bus requirement that a peer's or a group's own `bus` block narrows | The fix is the editor command that widens it, addressed to the entry by its storage key | An endpoint-side fix already is a command and stays |
+| AC-7 | A bus requirement that a block narrows, written on the peer, on its group or on a `bus participant` entry; and a capability that needs a sending endpoint (`validatePeerProcessCapsOnGraph`) stopped by such a block | The fix is the editor command that widens the block where it is written: `set bgp [group <g>] peer <p> bus send allow <messages>` for the peer's own block, `set bgp group <g> bus ...` for an inherited one, `set bus participant <path> ...` for a participant entry, each addressed by storage key. The capability check reuses the send requirement's diagnosis and prints the same command | An endpoint-side fix already is a command and stays. Where no endpoint sends the message at all, the capability check keeps its words `ensure an endpoint can send ...`, because no single command adds an endpoint the operator has not named; the clause about removing a block leaves it |
 | AC-8 | Several joined refusals, one of which names an entry | Each is shown; the one naming an entry is translated; none is dropped | None |
-| AC-9 | A refusal whose value holds the entry's name (a filter named `edge`, a bus path `/bgp/peer/edge`) | The value is printed as written | None |
-| AC-10 | An edit session of a running daemon (SSH, `ze config edit` beside a running daemon, the console of `ze start --cli`, or the web commit) commits the candidate of AC-1, and a live plugin's verify refuses the active entry with a refusal that crossed the plugin protocol | The commit's failure message names `edge#1` (on SSH, the `commit failed:` line), and its fix line, run as printed, changes the active entry | A plugin that answers a text only is shown in its words. The warning of `ze config set --reload` and `ze config deactivate --reload` stays in the daemon's words, because those commands are not an editor session and read the answer of `request reload` as a text |
+| AC-9 | A refusal whose value holds the entry's name: a filter named `edge`, a bus path the daemon resolves (`/bgp/peer/edge` as a participant, a destination or a source of a rule) | The value is printed as written | A string that only says where a block is written (the bus block parser's `/bgp/group/g/peer/p > bus`, the `narrowed by` origin of a requirement) is a location, not a value: it is a path part and names the storage key |
+| AC-10 | A session of a running daemon (SSH, `ze config edit` beside a running daemon, the console of `ze start --cli`, the web commit, a REST or gRPC session, a gNMI Set) commits the candidate of AC-1, and a verify of the reload refuses the active entry with a refusal that crossed the plugin protocol: the BGP subsystem's, or `bgp-llnh`'s, which refuses nowhere else | The commit's failure message names `edge#1`: the `commit failed:` line and the `Reload errors:` block of `show \| errors` on SSH, the commit answer on the web and on the API. Its fix line, run as printed, changes the active entry | A plugin that answers a text only is shown in its words |
+| AC-12 | A file that holds the twin of AC-1, reloaded with no session: `request reload`, SIGHUP, `ze config set --reload`, `ze config deactivate --reload`, and the daemon's start | The answer `reload failed: ...`, the warning `warning: could not notify daemon: reload failed: ...` and the log line name `edge#1`, the key `ze config set <file> ...` and the editor reach the active entry by. The answer of `request reload` keeps its shape: a status and a text | A plugin that answers a text only is shown in its words |
+| AC-14 | `ze config validate` on a file that holds the twin of AC-1, refused by a row of the census | The finding names `edge#1`, carries the line of the active entry in the file, and P-8's `deactivate` line addresses `edge#1` | The same file without the twin keeps naming `edge`; it gains the line |
+| AC-15 | A verifier, a section check or a doctor finding outside BGP whose refusal or fix names a list entry (for example the interface MTU refusal with `set interface ethernet <name> mtu <n>`), on a configuration with a twin of that entry | It answers the entry refusal, so every surface of this spec names the storage key. Each producer the census of step 9 finds has a twin unit test | A producer whose message names no list entry |
+| AC-16 | A refusal that a layer wraps: `reload:`, `plugin <name> verify failed:`, `validation:`, `commit validation:`, `commit runtime reload failed:`, the unwind note of a refused reload, and the BGP subsystem's verify | The first line keeps each layer's words in their order, then the refusal's problem, readdressed. The unwind note keeps its place: in parentheses after a one-line refusal, on a line of its own above the fix otherwise. There is one `fix:` line, the refusal's own, and it is last. The BGP subsystem's verify adds nothing around an entry refusal | An error that holds no entry refusal keeps the operator error of `wrapBGPVerifyErr` |
 | AC-11 | A `config-verify` answer whose refusal is over its bounds, holds a control character, or has no problem | The reload is refused as before, and the plugin's text is shown; the refusal is dropped and never rendered | None |
+| AC-13 | A Go plugin that imports only `pkg/plugin/sdk` and `pkg/plugin/rpc`, run as another process, whose verify handler returns the public refusal value, alone or wrapped with `%w` | Its `config-verify` answer carries the refusal beside the text, and a reload names the storage key as it does for an in-tree plugin | A handler that returns any other error answers the text alone |
 
 ## 🧪 TDD Test Plan
 
@@ -428,13 +554,31 @@ Wires that stay as they are, with the reason:
 | editor: joined bus requirement refusals | AC-7, AC-8 | |
 | editor: a tree validator's refusal under `ErrCustomValidation` | AC-1 | |
 | editor: a reference failure of the section walk | AC-1 | |
-| sdk: a verify handler that returns a refusal answers it beside the text; a plain error answers the text alone | AC-10, the answer's writer | |
+| sdk: a verify handler that returns the public refusal value, alone or wrapped with `%w`, answers it beside the handler's whole text; the config package's error type answers the same match; a plain error answers the text alone | AC-10, AC-13, the answer's writer | |
+| each producer the census of step 9 finds: `errors.As` the type and its entry path, a no-twin golden of today's text, and a twin case naming the storage key | AC-15 | |
 | plugin server: a verify answer with a refusal becomes a `verify-failed` acknowledgment that carries it; a refusal over its bounds is dropped | AC-10, AC-11 | |
 | transaction: the error of a refused verify holds the acknowledgment's refusal | AC-10, the acknowledgment's reader | |
 | `TestSessionReloadErrorHoldsRefusal`: the error the configuration owner's `Reload` returns for a live verify refused with a refusal answers `errors.As` with that refusal | AC-10, the hop from the transaction to the edit session (A-8) | |
 | `TestCommitFailedNamesActiveTwin` | AC-10 at the editor | |
 | `TestWebEditorCommitNamesActiveTwin` | AC-3 | |
-| `TestWebCommitFailedNamesActiveTwin`: a web commit whose reload a live verify refuses with a refusal | AC-10 on the web (A-11) | |
+| `TestWebCommitFailedNamesActiveTwin`: a web commit whose reload a live verify refuses with a refusal | AC-10 on the web | |
+| `TestShowErrorsReloadNamesActiveTwin`: after a refused `commit`, `show \| errors` prints the readdressed text under `Reload errors:` | AC-10, the kept reload error | |
+| `TestAPISessionCommitValidationNamesActiveTwin`, `TestAPISessionCommitReloadNamesActiveTwin`: a configuration session whose validation hook, then whose commit hook, answers an error that holds a refusal; the second also after a sibling repeat was deleted in the session, where a fresh parse would number the entry otherwise | AC-3, AC-10 on the API (A-14) | |
+| `TestAPISharedCommitNamesActiveTwin`: the session manager the hub builds, with the real validation hook, on a candidate with a twin | AC-3 through the real hook | |
+| `TestGNMISetCommitNamesActiveTwin` | AC-3 on gNMI | |
+| config: the record of keys and the walk, in the config package: a path of the pruned tree becomes the storage keys; a list keyed by several leaves; a path the tree does not hold stops the walk | the moved translation (A-1, A-2) | |
+| config: a refusal already readdressed is not readdressed again | the once-only rule | |
+| `TestValidateNamesActiveTwin`: `runValidationWithContext` on a file text with a twin names `edge#1` and the active entry's line; `ValidateContentWithContext` on the same text keeps the refusal as made | AC-14, and the split between the command and the session doors | |
+| `TestLoadConfigRefusalCarriesKeyRecord`: the loader's own refusal of a text with a twin comes with the record of keys, and readdressed with it names the storage key | AC-12 at the loader (A-13) | |
+| `TestSignalReloadReaddressesRefusal`: a reload started as `reloadSourceSignal` whose transaction refuses with a refusal returns a text naming `edge#1`; the same reload started as `reloadSourceCommit` returns the refusal as made | AC-12, AC-10, the reload source rule | |
+| `TestReloadHandlerAnswersReaddressedText`: `handleDaemonReload` over a reload function that returns a readdressed refusal answers `reload failed:` with that text and no other field | AC-12, the answer's shape | |
+| bgp plugin: the subsystem's verify returns an entry refusal as it is, and wraps an error that holds none | AC-16 | |
+| hub: an unwound refusal readdressed keeps its failed steps and its shape, for a one-line refusal and for one that ends in a fix line | AC-16 | |
+| editor: a typed fix of a readdressed refusal is written by `FrameFix` at the root, inside the entry's own context and inside another context | AC-1, the fix frame | |
+| bgp config: a bus requirement narrowed on the peer, on its group and on a `bus participant` entry, each asserting the command and its target | AC-7 | |
+| plugin: the bus block parser's refusal holds the block's path as a path part | AC-9, the location rule | |
+| bgp plugins: `bgp-llnh` and `bgp-filter-irr` answer the type, with a no-twin golden of today's text | P-17 | |
+| reactor: the BFD profile refusal holds the peer's entry path and prints the address as today | P-18 | |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
@@ -446,27 +590,40 @@ Wires that stay as they are, with the reason:
 | `commit-verify-inactive-twin-plugin` | `test/editor/validation/` | A BGP plugin verifier's refusal of the peer names the active entry | |
 | `tx-verify-refusal-names-entry` | `test/reload/` | A plugin in another process refuses a reload with a refusal whose parts read differently from its text; the reload answer shows the parts' rendering, so a dropped field turns the test red | |
 | `tx-verify-refusal-session-commit` | `test/reload/` | An operator runs `ze config edit` beside a running daemon, writes the active twin and commits; a plugin in another process refuses it; the session prints the commit failure naming `edge#1`, and the printed fix changes the active peer (A-12) | |
+| `set-reload-warning-names-entry` | `test/reload/` | An operator runs `ze config set <file> ... --reload` on a file that holds the twin, with a value the BGP verify refuses; the warning names `edge#1`; the operator runs the printed fix as `ze config set <file> ...` and the active peer changes, the twin does not | |
+| `request-reload-refusal-names-entry` | `test/reload/` | The same file, reloaded with `request reload` at the daemon's CLI; the answer names `edge#1` and holds one `fix:` line, last | |
+| `validate-inactive-twin-names-storage-key` | `test/parse/` | `ze config validate` on that file prints `edge#1` and the line of the active `peer edge` | |
 
 Each editor test is modelled on `test/editor/validation/commit-verify-inactive-twin-peer.et`, and the reload test on `test/reload/tx-protocol-external-plugin.ci`.
 
 ## Subsystems changed
 <!-- Filled at design: one bullet per directory, never a file. -->
-- `internal/component/config` - the entry refusal error type beside the edit path
+- `internal/component/config` - the entry refusal error type beside the edit path; the record of storage keys and its walk, moved from the editor; the loader hands the record of keys on with its tree and with its refusal
 - `internal/component/config/infra` - the peer refusal type is deleted
-- `internal/component/config/cli` - the content validator's answer keeps each entry refusal typed
+- `internal/component/config/cli` - the content validator's answer keeps each entry refusal typed, and `ze config validate` readdresses to the keys of its own parse and prints the entry's line
 - `internal/component/config/transaction` - the verify-failed acknowledgment carries the refusal, and the transaction's error holds it
-- `internal/component/cli` - the editor walk, on SSH, on the staged tree of the web door and on the commit failure line
-- `internal/component/bgp/reactor` - the peer parser and the group template parser answer the new type
+- `internal/component/cli` - the editor's readdressing of a refusal: at validation, on the staged tree of a session door, on the commit failure line and in the reload errors of `show | errors`; the typed fix written by `FrameFix`
+- `internal/component/api` - the REST, gRPC and gNMI configuration session asks its editor to readdress the errors of its validation and of its reload
+- `internal/component/web` - the web commit hands the reload hook's error to the user's editor
+- `internal/component/bgp/reactor` - the peer parser, the group template parser and the BFD profile check answer the new type
 - `internal/component/bgp/config` - every producer of the census
+- `internal/component/bgp/plugin` - the BGP subsystem's verify passes an entry refusal through
 - `internal/component/policy` - the chain checks stop printing a context
+- `internal/component/plugin` - the bus block parser names the block it reads by a path part
 - `internal/component/bgp/plugins/rs` - its verifier answers the new type
 - `internal/component/bgp/plugins/gr` - its verifier answers the new type
 - `internal/component/bgp/plugins/watchdog` - its verifier answers the new type
 - `internal/component/bgp/plugins/role` - its verifier answers the new type
+- `internal/component/bgp/plugins/llnh` - its verifier answers the new type
+- `internal/component/bgp/plugins/filter_irr` - its verifier and its fix builders answer the new type
 - `internal/component/plugin/server` - the transaction bridge keeps the refusal of a verify answer
-- `pkg/plugin/rpc` - the verify answer's optional refusal
+- `pkg/plugin/rpc` - the refusal value, and the verify answer's optional refusal
 - `pkg/plugin/sdk` - the verify callback answers the refusal a handler returns
-- `cmd/ze/hub` - the reload function of an edit session keeps the refusal reachable
+- `cmd/ze/hub` - a reload no session started readdresses its refusal, a session's reload keeps it reachable, and the unwind note answers the readdress operation
+
+Step 9 of the implementation finds the producers outside BGP. Before its code
+is written it adds one row here for each directory its census finds, and the
+verdict rows those directories owe.
 - `test/editor/validation` - the editor tests
 - `test/reload` - the functional test of a refusal that crosses the plugin protocol
 
@@ -474,7 +631,7 @@ Each editor test is modelled on `test/editor/validation/commit-verify-inactive-t
 - [ ] YANG: N-A. No schema changes, and no YANG file names the verify answer or the acknowledgment (the census search)
 - [ ] CLI grammar: N-A. No command changes; fix lines use the editor's existing `set`, `delete` and `deactivate`
 - [ ] Plugin protocol: Yes. The `config-verify` answer and the `verify-failed` acknowledgment each gain the optional refusal
-- [ ] Doctor: N-A. No runtime dependency and no new log line
+- [ ] Doctor: No new check, runtime dependency or log line. A doctor finding whose fix names a list entry is a producer of step 9
 
 ### Documentation Update Checklist (BLOCKING)
 - [ ] Yes: `docs/guide/config-editor.md`, "Editor Commands" - the sentence on a plugin's refusal, rewritten to say when it names the storage key
@@ -482,18 +639,34 @@ Each editor test is modelled on `test/editor/validation/commit-verify-inactive-t
 - [ ] Yes: `docs/architecture/api/process-protocol.md` - the `config-verify` answer's refusal, with the field table of "What changes"
 - [ ] Yes: `docs/plugin-development/handlers.md` - how a verify handler returns a refusal
 - [ ] Yes: `docs/plugin-development/protocol.md`, `docs/plugin-development/testing.md` and `docs/guide/config-reload.md` - each names the verify answer or a refused reload (the docs search of the census); the refusal is added where the page states the answer's shape or prints a refusal's text
-- [ ] Yes: `docs/architecture/cli/error-surface.md`, "A fix is framed for where the operator types it" - the entry refusal as the source of an editor fix, in place of the peer-only refusal where the page names it
+- [ ] Yes: `docs/architecture/cli/error-surface.md`, "A fix is framed for where the operator types it" - the entry refusal as the source of an editor fix, in place of the peer-only refusal where the page names it; "The operator error" - a sentence that the unwind note keeps its place around a readdressed refusal
+- [ ] Yes: `docs/architecture/config/syntax.md`, "Entries written under one key" - a row for refusals: every surface names a repeat by its storage key, and `ze config validate` adds the line
+- [ ] Yes: `docs/guide/api.md` and `docs/architecture/api/architecture.md`, where each describes a configuration session's commit - a refused commit names an entry by the key the session's paths use
+- [ ] Yes: `docs/guide/command-reference.md`, `ze config validate` and `ze config set --reload` - the key a finding and a reload warning name
 - [ ] No: `ai/doors/config-yang.md` and `ai/doors/plugin-infra.md` - the type adds no boundary and no registration field
 
 ## Design presentation
 
 ### What changes
-- A refusal of a list entry carries where the entry is, as data. The editor reads that, not the text, to name the entry the operator can reach.
+- A refusal of a list entry carries where the entry is, as data. Its reader uses that, not the text, to name the entry the operator can reach.
 - The data is one value. A plugin sends the same value in its verify answer.
+- A refusal is readdressed once, by whoever holds the tree the operator's next command addresses. In a session (the SSH editor, `ze config edit`, the console, the web, a REST, gRPC or gNMI session) that is the session's editor. With no session (`ze config validate`, `request reload`, SIGHUP, the daemon's start) it is the code that parsed the text, with the keys of its own parse.
+- So the answer of `request reload`, the warning of `ze config set --reload` and the findings of `ze config validate` name the storage key too, with no new field on any answer.
 
 The refusal value. It is declared once, among the plugin protocol's public
 types, because a plugin outside the repository builds it. The config
 package's error type holds the value and, in process, the cause as a Go error.
+
+The public Go contract. The value is declared in `pkg/plugin/rpc` and aliased
+in `pkg/plugin/sdk`, and it is itself an error whose text is its rendering. A
+verify handler refuses an entry by returning it, alone or wrapped with `%w`.
+`Plugin.configVerifyCallback` looks for that value in the handler's error
+with `errors.As`; when it finds one, the answer carries it under `refusal`,
+and `error` stays the handler's whole text. The config package's error type
+is not a second thing to match: it answers the same `errors.As` with the
+value it holds, so an in-tree producer and a third-party plugin take one
+path through the SDK. A plugin in another language writes the `refusal`
+object of the tables below.
 
 | Field | JSON key | Type | Description |
 |-------|----------|------|-------------|
@@ -502,7 +675,7 @@ package's error type holds the value and, in process, the cause as a Go error.
 | Reason | `reason` | text | The cause, printed after the problem as `: <reason>` when set. In process the error type keeps the cause itself, so `errors.Is` and `errors.As` reach it |
 | Why | `why` | list of parts | The second line of an operator error, when the producer states one |
 | Fix words | `fix-text` | list of parts | The fix line in the producer's words, when the message prints one |
-| Fix | `fix` | verb, setting, values | The editor command that ends the refusal: `set`, `deactivate` or `delete`, the setting path under the entry, and the value words; no value means the `<value>` placeholder. Only the editor prints it |
+| Fix | `fix` | verb, path, values | The editor command that ends the refusal: `set` or `delete`, the full path of the setting from the root, and the value words; no value means the `<value>` placeholder. The path is its own, because the setting is not always under the refused entry: a bus narrowing can be written on the peer's group or on a `bus participant` entry. It is readdressed like any path part. An editor surface prints it, as a `cli.FixCommand` that `cli.FrameFix` writes for the operator's position; a surface with no editor prints the fix words |
 
 A part is literal words, or a reference to a path:
 
@@ -521,7 +694,7 @@ The two wires each gain one optional field that holds this value:
 
 | Wire | Field | JSON key | Meaning |
 |------|-------|----------|---------|
-| `config-verify` answer | Refusal | `refusal` | Present on a refused answer when the handler's error held a refusal. The `error` text stays. The SDK sets it to the refusal's rendering; the engine does not require the two to agree, and shows the refusal |
+| `config-verify` answer | Refusal | `refusal` | Present on a refused answer when the handler's error held a refusal. The `error` text stays the handler's whole text. The engine does not require the two to agree, and shows the refusal |
 | `verify-failed` acknowledgment | Refusal | `refusal` | The refusal of the answer the bridge read |
 
 A reader shows the refusal when one is present and within its bounds, and the
@@ -529,10 +702,17 @@ text otherwise.
 
 ### Before and after
 - **Before:** `inactive: peer edge` beside `peer edge` whose export list names a loop-detection filter. `commit verify` prints `bgp peer edge filter export filters LOOP: export filter ... deactivate bgp peer edge filter export filters LOOP`, with no line. Run as printed, it deactivates the twin's reference, and the commit is refused again.
-- **After:** the same check prints `bgp peer edge#1 filter export filters LOOP: ...`, on the active peer's line, with the fix `deactivate bgp peer edge#1 filter export filters LOOP`. `ze config validate` on the file prints `edge`, as today.
+- **After:** the same check prints `bgp peer edge#1 filter export filters LOOP: ...`, on the active peer's line, with the line `deactivate bgp peer edge#1 filter export filters LOOP`.
+- **Before:** `ze config validate` on a file with the same twin prints that refusal with `edge` and no line. Both entries read `peer edge` in the file, and `ze config set <file> bgp peer edge ...` changes the deactivated one. **After:** it prints `line 14: bgp peer edge#1 filter export filters LOOP: ...` (the line of the active entry) and `deactivate bgp peer edge#1 filter export filters LOOP`.
+- **Before:** `ze config set router.conf bgp peer edge#1 session connection connect false --reload`, where the peer then neither connects nor accepts, prints
+  `warning: could not notify daemon: reload failed: reload: plugin bgp verify failed: BGP configuration verification failed`, then `The candidate BGP configuration could not be validated.: peer edge: connect and accept cannot both be false`, then `fix: show configuration bgp`. It names the twin, and its fix shows the whole section.
+  **After:** `warning: could not notify daemon: reload failed: reload: plugin bgp verify failed: peer edge#1: connect and accept cannot both be false`. `request reload` typed at the CLI answers the same text after `reload failed:`.
+- **Before:** a REST session that sets `bgp.peer.edge#1...` and commits is answered `commit validation: config validation failed: ... peer edge: ...`. **After:** `... peer edge#1: ...`, the key its next request sends.
+- **Before:** after a `commit` a live verify refused, `show | errors` prints `Reload errors:` and the reload's text with `edge`. **After:** the same block names `edge#1`, as the `commit failed:` line does.
+- **Before:** a refused reload whose candidate cleanup also failed prints `reload: plugin bgp-role verify failed: bgp-role: peer edge ... (candidate cleanup failed: ...)`. **After:** `reload: plugin bgp-role verify failed: bgp-role: peer edge#1 ... (candidate cleanup failed: ...)`: each layer's words stay on the first line, and the note keeps its place.
 - **Before:** a dynamic group `ix` with a bad hold time prints `bgp/group ix: peer ix: invalid receive-hold-time ...`. **After:** `group ix: invalid receive-hold-time ...`.
 - **Before:** the role plugin refuses the active twin with `bgp-role: peer edge ...`. **After:** in the editor, `bgp-role: peer edge#1 ...`, on the active peer's line.
-- **Before:** a bus requirement the peer's own `bus` block narrows prints a fix in the words `add [ ... ] to <bus path> > bus > send > allow`. **After:** the fix is the `set` command under `bgp peer edge#1 bus`, and the bus path in the problem line stays `/bgp/peer/edge`.
+- **Before:** a bus requirement the peer's own `bus` block narrows prints a fix in the words `add [ ... ] to <bus path> > bus > send > allow`. **After:** the fix is `set bgp peer edge#1 bus send allow <messages>` when the peer's own block narrows, `set bgp group <g> bus send allow <messages>` when its group's does, and `set bus participant <path> send allow <messages>` when a participant entry does. The bus path in the problem line stays `/bgp/peer/edge`, because the daemon resolves it.
 
 ### Refinements of the approved points
 Each row is a detail the approved points do not state, with the producer text
@@ -541,7 +721,16 @@ that forces it.
 | Refinement | Why the producers need it |
 |------------|---------------------------|
 | The message is ordered parts, where the points say words before and after the entry | P-8 prints the location twice, in the prefix and in the `deactivate` line. P-3 prints the group key and the peer key (`bgp/group g peer p`). P-4 names two peers. P-14 and P-16 name the entry in the problem and again in the fix. One before and after pair holds none of the four |
-| The fix holds a verb and value words, where the points say a setting | P-8's fix is `deactivate <path>`, with no value. P-1's fix is `set <path> <value>` |
+| The fix holds a verb, its own path and value words, where the points say a setting | P-1's fix is `set <path> <value>`. A bus requirement's fix is a `set` whose path is the peer's block, its group's or a `bus participant` entry (`diagnoseMissingReceive` reads the rule's origin), so the path cannot be "under the refused entry". P-8 keeps its three lines `top`, `deactivate <path>`, `commit now` as fix words with the path as a part: they are exact from any position today, and framing them again would change the text of a configuration with no twin |
+| A refusal is readdressed once, by whoever holds the tree the operator's next command addresses; the points say the editor | The judge's B-1 and B-3. `ze config validate` prints the engine's words, P-8's `deactivate` line included, and the only tools that take that path take the storage key. `request reload` and the `--reload` warning carry the reload's text over an SSH exec, where no typed value crosses, and `error-surface.md` gives a command's answer no field for one. A local check before the reload would miss a verifier that only runs live (`bgp-llnh`) and would not cover `request reload` typed by hand. The daemon parsed the same text the next command opens, so it holds the right keys |
+| The record of keys and its walk move to the config package | The loader and `ze config validate` prune their own parse and are below the editor. `candidateKeys` imports the config package alone |
+| A session door's refusal is readdressed by the session's editor, never by the content validator or by the reload | `Editor.WorkingContent` hands the validator the hierarchical form unless the session has metadata, and a parser numbers the repeats of that form again. After a sibling repeat is deleted in the session, the validator's `edge#1` is the session's `edge#2`. The reload knows which case it is in: `reloadSourceCommit` or `reloadSourceSignal` |
+| The API session and the web commit hand their hooks' errors to the editor they hold | `ConfigSessionManager.Commit` wraps the hooks' errors itself, and `EditorManager.commit` calls the reload hook itself, so the editor never saw either error (B-2, I-4) |
+| The BGP subsystem's verify passes an entry refusal through | `wrapBGPVerifyErr` wraps every error that is not an operator error as `BGP configuration verification failed` with the fix `show configuration bgp`. Around a refusal that has its own fix there would be two fix lines, and the first line would not name the problem. The same refusal reads without that frame at `commit verify` today, so one refusal has one text on every path |
+| A wrapped refusal keeps its layers' words; three wrappers answer the readdress operation themselves | A layer that only prepends (`reload:`, `plugin <name> verify failed:`, `validation:`, `commit validation:`, `commit runtime reload failed:`) is rebuilt by the walk from its own words. An operator error that wraps a cause is rebuilt from its problem, why and fix. `unwoundError` and the content validator's answer place the refusal inside their own lines, so each rebuilds itself with the readdressed refusal (I-7) |
+| A location string is a path part; a string the daemon resolves is a value | `ParseBusBlockFromMap` takes `/bgp/group/g/peer/p > bus` as `location` and only prints it. The `narrowed by` origin of a requirement is printed the same way. A participant, a destination and a source of a rule are resolved by the bus, and stay as written (AC-9, I-6) |
+| The typed fix is written by `FrameFix` | `error-surface.md`, "A fix is framed for where the operator types it": one writer for every editor surface. `engineRefusalIssue` already builds a `FixCommand` for the peer refusal |
+| The producers outside BGP are converted in this spec, in its last step | The type and the walk hold no BGP word, and a verifier of any subsystem that names a list entry has the same defect (`set interface ethernet <name> mtu <n>` in the interface MTU refusal). No other spec's scope takes them, and a second spec for the same mechanism would be claimed, reviewed and closed for nothing |
 | The template parser's refusal reads `group g: <reason>` | Today it reads `bgp/group g: peer g: <reason>`: `groupTemplateError` rebuilds `peer <g>:` and the caller adds `bgp/group <g>:`. The points ask for one refusal and for the label `group g` |
 | `validatePeerProcessCapsOnGraph` is a producer | It prints `peer <name> (<bus path>): <capability> requires an endpoint ...`, as the two bus requirement builders do, and the census had missed it |
 | The whole refusal crosses the plugin protocol, where the points say a location | The editor never rewrites a text. With a location alone, the plugin's words would still name the twin. The parts cross, so the editor renders them again |
@@ -555,7 +744,11 @@ that forces it.
 - A function field that writes the message for a given path. Set aside: the plugin protocol carries the refusal, and a function does not cross it.
 - Keeping `infra.BGPPeerRefusal` beside the new type. Set aside: two types for one fact (`ai/rules/no-layering.md`).
 - Threading the group through every `peerRefusal` call site. Set aside: the resolved tree carries the group name, so the parser adds the step once where it returns.
-- Handing the candidate's keys to the content validator. Set aside: the validator also answers `ze config validate` on a file, where no generated key exists, and the editor already holds the keys.
+- Handing the candidate's keys to the content validator. Set aside: the validator parses a text of its own, so its entries are not the session's, and the session's editor already holds the keys and the tree. `ze config validate` on a file is the other case: there the validator's own parse is the only tree, a repeat in it is stored under a generated key like anywhere else, and the validator readdresses with it.
+- A typed refusal on the answer of `request reload`, read by `ze config set --reload`. Set aside: it departs from `error-surface.md`, "The operator error", which allows no field but the operator error's text, and it would leave `request reload` typed by hand untranslated.
+- Validating the candidate inside `ze config set --reload` before it asks for the reload. Set aside: a verifier that only runs live refuses nowhere else, the command would refuse or warn about what it does not judge today, and the answer of `request reload` would still name the twin.
+- Letting the reload readdress for a session too. Set aside: the reload parses the staged text, and a session's tree can number a repeat otherwise (A-14).
+- A new spec, or a journal row, for the producers outside BGP. Set aside: the mechanism is this spec's, and the rules ask for the lowest number of specs.
 
 ### Documents departed from
 - `docs/guide/config-editor.md`, "Editor Commands": "A plugin's own refusal names the entry as written."
@@ -563,18 +756,25 @@ that forces it.
   - **After:** the editor prints `bgp-role: peer edge#1 ...`. A plugin that answers a plain text is still shown in its own words, and the page says both.
 
 ### Choices for Thomas
-none
+The design takes the first answer of each. Each changes what Thomas was shown
+when he approved the core design, so the main session presents them.
+
+- **C-1, what `ze config validate` and a reload with no session print.** (a) The storage key, `edge#1`, with the entry's line in `ze config validate`: the key every path-taking command reaches the entry by. (b) The written key, `edge`, as the first design said: the text of today, and its `deactivate` and `set` lines act on the deactivated twin.
+- **C-2, the frame of the BGP subsystem's verify on a reload.** (a) An entry refusal passes through: `reload failed: reload: plugin bgp verify failed: peer edge#1: connect and accept cannot both be false`, and a refusal that has a fix ends with it. A refusal with no fix of its own then ends with no `fix:` line, as it does at `commit verify` today. (b) The frame stays around a refusal that has no fix: `BGP configuration verification failed`, the refusal on the second line, `fix: show configuration bgp`.
+- **C-3, the producers outside BGP.** (a) Converted here, in step 9, with AC-15. (b) Left to a spec of their own, and this spec's goal says BGP only.
 
 ## Implementation Steps
 
-1. **The type and the editor walk.** The value and the error type with their tests; the peer refusal type and `activePeer` deleted; the peer parser and the group template parser answer the new type; the editor walks joins and wraps, shows every member, translates the typed ones. One increment, because the old type is deleted first.
-2. **The resolver and the peer walk.** Rows P-3 to P-6, P-8, P-10, P-11.
-3. **The chain checks.** Rows P-7, P-9, P-13, P-14, with the policy package's signatures; the section walk's reference failures and tree validators.
-4. **The files other sessions hold.** Rows P-12, P-15, P-16, with the bus requirement's command fix.
-5. **The web door.** The content validator keeps the refusal typed; the editor that staged the tree walks it.
-6. **The plugin verifiers.** Row P-17: each verifier answers the type from its in-process verifier.
-7. **The protocol.** The answer's field and the SDK; the bridge and the acknowledgment; the transaction's error; the `commit failed:` line; the pages.
-8. **The editor tests, the reload test and the guide.**
+1. **The type, the record and the editor walk.** The value and the error type with their tests; the record of keys and its walk moved to the config package; the peer refusal type and `activePeer` deleted; the peer parser and the group template parser answer the new type; the editor walks joins and wraps, shows every member, translates the typed ones and writes a typed fix through `FrameFix`. One increment, because the old type is deleted first.
+2. **The resolver and the peer walk.** Rows P-3 to P-6, P-8, P-10, P-11, P-18, with the bus block parser's path part.
+3. **The chain checks.** Rows P-7, P-9, P-13, P-14, P-19, with the policy package's signatures; the section walk's reference failures and tree validators.
+4. **The files other sessions hold.** Rows P-12, P-15, P-16, with the bus requirement's command fix at the block that narrows.
+5. **The session doors.** The content validator keeps the refusal typed; the editor that staged the tree walks it; the API session and the web commit hand their hooks' errors to their editor; `show | errors`.
+6. **The plugin verifiers.** Row P-17: each verifier answers the type, from its in-process verifier or from its `OnConfigVerify` handler; the BGP subsystem's verify passes an entry refusal through.
+7. **The protocol.** The answer's field and the SDK's match; the bridge and the acknowledgment; the transaction's error; the `commit failed:` line; the pages.
+8. **No session.** `ze config validate` and the loader record and readdress; the reload readdresses for `reloadSourceSignal`; the unwind note answers the operation; the reload tests of `request reload` and `--reload`.
+9. **The producers outside BGP.** A census of every verifier, section check and doctor finding outside BGP whose message or fix names a list entry, written into this spec with its subsystem rows before the code; then each one answers the type, with a twin test.
+10. **The editor tests, the reload test and the guide.**
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
@@ -587,6 +787,10 @@ none
 | Fix lines run | Each printed fix is run by an editor test that then reads the active entry and the twin |
 | Both transports | A plugin's refusal reaches the editor from an in-process verifier and over the protocol |
 | One value | The answer, the acknowledgment and the error type hold the same value, declared once |
+| Once only | No refusal is readdressed twice: the session doors' validator and a session's reload return it as made, and a readdressed refusal is shown as it is |
+| No new answer field | The answer of `request reload` is still a status and a text, and no command's answer gained a typed refusal |
+| One fix line | Every rendering of a wrapped refusal ends with one `fix:` line or none, with nothing after it |
+| Every door | The web commit, the API session and gNMI each have a twin test through the function the hub wires, not only through the editor |
 
 ### Deliverables Checklist
 | Deliverable | Verification |
@@ -594,6 +798,9 @@ none
 | Every census producer converted | `errors.As` unit per producer |
 | Editor names the storage key on SSH and web | the twin units, the `.et` tests, the web-door test |
 | A live plugin's refusal names the storage key at `commit` | the SDK, bridge, transaction and editor units, and the reload test |
+| REST, gRPC and gNMI sessions name the storage key | the configuration session, hub and gNMI units |
+| `ze config validate`, `request reload` and the `--reload` warning name the storage key | the validate, loader and reload units, and the three functional tests |
+| Producers outside BGP converted | the census in this spec, and a twin unit per producer |
 | Guide and protocol pages updated | the pages read against the code |
 
 ### Security Review Checklist
@@ -612,8 +819,8 @@ none
 ## Checklist
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-11 all demonstrated
-- [ ] The targeted tests for what changed pass, run by the main thread: `./le test unit pkg path` on `internal/component/cli/`, `internal/component/config/`, `internal/component/config/cli/`, `internal/component/config/transaction/`, `internal/component/bgp/config/`, `internal/component/bgp/reactor/`, `internal/component/policy/`, `internal/component/plugin/server/`, the plugin packages touched, `pkg/plugin/` and `cmd/ze/hub/`, the editor suite `./le test functional editor`, and the reload suite `./le test functional reload`
+- [ ] AC-1..AC-16 all demonstrated
+- [ ] The targeted tests for what changed pass, run by the main thread: `./le test unit pkg path` on `internal/component/cli/`, `internal/component/config/`, `internal/component/config/cli/`, `internal/component/config/transaction/`, `internal/component/api/`, `internal/component/web/`, `internal/component/gnmi/`, `internal/component/bgp/config/`, `internal/component/bgp/reactor/`, `internal/component/bgp/plugin/`, `internal/component/policy/`, `internal/component/plugin/`, `internal/component/plugin/server/`, the plugin packages touched, `pkg/plugin/` and `cmd/ze/hub/`, the editor suite `./le test functional editor`, the reload suite `./le test functional reload`, and the parse suite `./le test functional parse`
 
 ### TDD
 - [ ] Tests written
