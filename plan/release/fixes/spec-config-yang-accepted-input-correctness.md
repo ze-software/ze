@@ -10,7 +10,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-13 |
+| Updated | 2026-12-05 |
 
 ## Task
 
@@ -52,6 +52,43 @@ single-key brace output already retains the key. This finding is
 source-traced, not runtime reproduced; the enum-refusal required-path tests
 exercise required Path/SetHint and raw dispatch, not serializer round trips.
 
+Also repair the silent loss of a list entry written in two blocks of a
+container written twice. The design judge of
+`plan/release/fixes/spec-editor-refusal-names-the-active-entry.md` found it on
+2026-12-05, and Thomas ruled, in the words that approved that design
+(voice-transcribed), that it is "fixed separately": that spec keeps its own
+rule, and this one takes the loss. `Tree.mergeFrom`
+(`internal/component/config/tree.go`, its list branch) stores the later
+block's entry, whole, in place of the earlier one under a key both blocks
+use, in every list that is not a sequence (`keepsRepeatedEntries`), and no
+message says so. Read, not run, and confirmed by that judge at the code:
+
+- `bgp { group g { peer a { } } }` then `bgp { group g { peer b { } } }`: the
+  second `group g` entry replaces the first, and peer a is gone.
+- `bgp { group g { inactive: peer a { } } }` then
+  `bgp { group g { peer a { } } }`: the deactivated peer is gone.
+- Under the ExaBGP migration schema, two active inline routes for one prefix
+  that differ only in `path-information`, written in two `static { }` blocks:
+  the later replaces the earlier, where one block keeps both.
+- Against the row of 2026-12-05 in the Design decisions of
+  `docs/architecture/config/syntax.md` (a deactivated entry never shares its
+  key with another entry): `static { inactive: route 10.0.0.0/8 next-hop
+  192.0.2.1 path-information 1; }`, then `static { route 10.0.0.0/8 next-hop
+  192.0.2.1 path-information 2; }`, then `static { route 10.0.0.0/8 next-hop
+  192.0.2.1 path-information 1; }` loads although its text writes the
+  forbidden pair, because the second block replaces the deactivated route
+  before the third is judged.
+
+Whether the fix merges the two entries or refuses the file is a design of its
+own, not made here. Two facts bind it. `docs/architecture/config/syntax.md`,
+"Entries written under one key", documents that a container written in two
+blocks keeps the second block's entry under a key both use, so the fix owes
+that page its change. The approved
+`plan/release/fixes/spec-editor-refusal-names-the-active-entry.md` plans
+`TestMergeRefusesDeactivatedTwinAcrossBlocks`, which asserts that two active
+entries keep the later block's, so that test is a user of the behaviour this
+fix changes and is converted with it.
+
 ## Acceptance Criteria
 
 - AC-8: traffic-control `default-class` is a leafref to `../class/name`; `ze config validate` refuses a config naming an absent class with the path and the fix, and accepts one naming a present class (functional test).
@@ -64,6 +101,8 @@ exercise required Path/SetHint and raw dispatch, not serializer round trips.
 
 - AC-15: a word after a presence container that the container's type does not accept (`graceful-restart disable`) is refused at parse, file and editor alike, naming the container and the fix; a presence container written with no word, or with a value its YANG declares, still loads. Moved 2026-11-14 from `plan/release/fixes/spec-yang-single-source-of-truth.md` with its two journal rows: accepted configuration that is silently wrong, this spec's release reason.
 
+- AC-16: a container written in two blocks loses no list entry without a message. In a list that is not a sequence, an entry of the later block under a key the earlier block holds is either merged with the earlier entry or refused with a message naming the container written twice, both entries and the fix, as this criterion's design decides, on every path that merges two blocks (the hierarchical parser, `ApplyRelocations`, the ExaBGP migration). Each of the four cases in the Task is proven by a test, and `docs/architecture/config/syntax.md` states the rule chosen. Added 2026-12-05 with its journal row: accepted configuration that is silently wrong, this spec's release reason.
+
 ## Owned journal rows
 
 | Class file | Date | Surface (short) |
@@ -73,6 +112,7 @@ exercise required Path/SetHint and raw dispatch, not serializer round trips.
 | `parser-refuses-a-form-its-producer-emits.md` | 2026-10-21 | goyang `ToEntry` refuses an augment of an action's absent `input` (the action-without-input row AC-11 classifies; moved 2026-11-14 from `spec-yang-single-source-of-truth`) |
 | `unwired-feature.md` | 2026-09-20 | a bare word after any presence container is stored as its value (`parseContainer` value mode); AC-15 |
 | `unwired-feature.md` | 2026-10-10 | the same `parseContainer` value mode seen from the SSH editor; AC-15 |
+| `silent-fall-through.md` | 2026-12-05 | `Tree.mergeFrom` replaces a list entry written in two blocks of a container written twice, with no message; AC-16 |
 
 ## Implementation Ownership
 
