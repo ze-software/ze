@@ -57,6 +57,7 @@ func untranslatedCapabilities(srcCap *config.Tree) []string {
 	}
 	translated["asn4"] = true
 	translated["add-path"] = true
+	translated["nexthop"] = true
 
 	var untranslated []string
 	// One keyword reaches three different stores. A typed leaf

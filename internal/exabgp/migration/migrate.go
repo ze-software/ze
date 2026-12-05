@@ -813,10 +813,14 @@ func migrateCapability(src, dst *config.Tree) {
 	hasCapabilities := false
 
 	if srcCap != nil {
-		// Fields that need "enable" suffix (Flex type in schema).
+		// Fields that map to capability-mode (`enable` / `disable`).
 		for _, field := range capabilityEnableFields {
-			if _, ok := srcCap.GetFlex(field); ok {
-				dstCap.Set(field, "enable")
+			if v, ok := srcCap.GetFlex(field); ok {
+				if isExaBGPDisabledValue(v) {
+					dstCap.Set(field, capabilityDisable)
+				} else {
+					dstCap.Set(field, "enable")
+				}
 				hasCapabilities = true
 			}
 		}
@@ -924,9 +928,12 @@ func migrateAddPathToUnified(srcCap, src, dstCap *config.Tree, hasCapabilities *
 				direction = "receive"
 			}
 		} else if v, ok := srcCap.GetFlex("add-path"); ok {
-			if v == configTrue || v == "enable" || v == "" {
+			switch {
+			case isExaBGPDisabledValue(v):
+				// Disabled ADD-PATH emits no add-path container.
+			case v == configTrue || v == "enable" || v == "":
 				direction = dirSendReceive
-			} else {
+			default:
 				direction = v
 			}
 		}
@@ -942,8 +949,7 @@ func migrateAddPathToUnified(srcCap, src, dstCap *config.Tree, hasCapabilities *
 			if len(parts) < 2 {
 				continue
 			}
-			var tb textbuf.Buffer
-			famKey := tb.Str(parts[0]).Byte('/').Str(parts[1]).String()
+			famKey := convertFamilySyntax(parts[0] + " " + parts[1])
 			entry := config.NewTree()
 			for _, p := range parts[2:] {
 				if n := parseLimit(p); n > 0 {

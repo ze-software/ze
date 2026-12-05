@@ -73,6 +73,9 @@ func migratedCapabilityValue(neighbor *config.Tree, field, value string) string 
 		}
 		return value
 	}
+	if isExaBGPDisabledValue(value) {
+		return capabilityDisable
+	}
 	switch value {
 	case "", configTrue:
 		return "enable"

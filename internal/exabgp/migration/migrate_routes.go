@@ -60,7 +60,7 @@ func convertAnnounceToUpdate(announce, dst *config.Tree) error {
 		}
 
 		// Process each SAFI (unicast, multicast, nlri-mpls, mpls-vpn, flow, vpls, evpn)
-		safis := []string{"unicast", "multicast", safiNLRIMPLS, "mpls-vpn", "flow", safiVPLS, "evpn"}
+		safis := []string{"unicast", "multicast", safiNLRIMPLS, "mpls-vpn", safiFlow, safiVPLS, "evpn"}
 		for _, safi := range safis {
 			// With ze:syntax "inline-list", routes are stored as list entries, not container values.
 			// Each list entry has: Key=prefix, Value=Tree containing attributes.
@@ -69,9 +69,9 @@ func convertAnnounceToUpdate(announce, dst *config.Tree) error {
 				continue
 			}
 
-			// Convert fam name
+			// Convert fam name using Ze's canonical SAFI (e.g. nlri-mpls -> mpls-label).
 			var tb textbuf.Buffer
-			fam := tb.Str(afi).Byte('/').Str(safi).String()
+			fam := tb.Str(afi).Byte('/').Str(canonicalSAFI(safi)).String()
 
 			// Process each route entry
 			for _, routeEntry := range routeList {
@@ -81,44 +81,28 @@ func convertAnnounceToUpdate(announce, dst *config.Tree) error {
 					return fmt.Errorf("route %s: %w", prefix, err)
 				}
 
+				attrBlock, err := buildUpdateAttributeBlock(prefix, attrTree)
+				if err != nil {
+					return err
+				}
+
 				update := config.NewTree()
-
-				// Build attribute block from route's attribute tree
-				attrBlock := config.NewTree()
-
-				// Default origin to igp if not specified
-				if origin, ok := attrTree.Get("origin"); ok {
-					attrBlock.Set("origin", origin)
-				} else {
-					attrBlock.Set("origin", "igp")
-				}
-
-				// Copy common attributes from the route's tree
-				attrFields := []string{routeAttributeNextHop, routeAttributeLocalPreference, routeAttributeMED, routeAttributeASPath, routeAttributeCommunity,
-					routeAttributeExtendedCommunity, routeAttributeLargeCommunity, "aggregator", routeAttributeOriginatorID, routeAttributeClusterList,
-					"rd", "label", "labels", "path-information"}
-				for _, field := range attrFields {
-					if v, ok := attrTree.Get(field); ok {
-						attrBlock.Set(field, v)
-					}
-				}
-				mapIPv6RouteIPv4NextHop(prefix, attrBlock)
-
 				update.SetContainer("attribute", attrBlock)
 
-				// Build nlri list entry
 				nlriEntry := config.NewTree()
-				nlriEntry.Set("content", "add "+prefix)
+				nlriEntry.Set("content", buildInlineNLRI(prefix, attrTree))
 				update.AddListEntry("nlri", fam, nlriEntry)
+
+				copyRouteWatchdog(attrTree, update)
 
 				// Add update to dst as list entry
 				dst.AddListEntry("update", "", update)
 			}
 		}
 
-		// Handle flex SAFIs (mcast-vpn, mup, vpls) which store values via AppendValue.
+		// Handle flex SAFIs which store inline values via AppendValue.
 		// These use ze:syntax "flex" in the ExaBGP YANG schema, so GetListOrdered returns nothing.
-		flexSafis := []string{"mcast-vpn", "mup", safiVPLS, "sr-policy"}
+		flexSafis := []string{"mcast-vpn", "mup", safiVPLS, "sr-policy", "evpn", safiFlow}
 		for _, safi := range flexSafis {
 			values := afiBlock.GetMultiValues(safi)
 			if len(values) == 0 {
@@ -195,8 +179,8 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 						notes = append(notes, note)
 					}
 				}
-				// Detect IPv6 by address content.
-				if (criterion == "source" || criterion == "destination") && strings.Contains(value, ":") {
+				// Detect IPv6 by address content or IPv6-only FlowSpec criteria.
+				if isIPv6FlowCriterion(criterion, value) {
 					isIPv6 = true
 				}
 				// Add AFI suffix to source/destination.
@@ -432,21 +416,66 @@ func convertRouteToUpdate(prefix string, attrTree, dst *config.Tree) error {
 	if err := checkExtCommunityAttr(attrTree); err != nil {
 		return fmt.Errorf("route %s: %w", prefix, err)
 	}
+	attrBlock, err := buildUpdateAttributeBlock(prefix, attrTree)
+	if err != nil {
+		return err
+	}
+
 	update := config.NewTree()
+	update.SetContainer("attribute", attrBlock)
 
+	// Detect fam from prefix format and route attributes.
+	isIPv6 := strings.Contains(prefix, ":")
+	_, hasRD := attrTree.Get("rd")
+	_, hasLabel := attrTree.Get("label")
+	fam := detectRouteFamily(isIPv6, hasRD, hasLabel)
+
+	nlriEntry := config.NewTree()
+	nlriEntry.Set("content", buildInlineNLRI(prefix, attrTree))
+	update.AddListEntry("nlri", fam, nlriEntry)
+
+	copyRouteWatchdog(attrTree, update)
+
+	dst.AddListEntry("update", "", update)
+	return nil
+}
+
+// buildUpdateAttributeBlock builds the Ze update > attribute container from an
+// ExaBGP route attribute tree, preserving explicit origin, re-bracketing
+// multi-word array attributes so SerializeTree never double-quotes them, and
+// mapping IPv4 next hops on IPv6 routes.
+func buildUpdateAttributeBlock(prefix string, attrTree *config.Tree) (*config.Tree, error) {
 	attrBlock := config.NewTree()
-	attrBlock.Set("origin", "igp")
+	if origin, ok := attrTree.Get("origin"); ok {
+		attrBlock.Set("origin", origin)
+	} else {
+		attrBlock.Set("origin", "igp")
+	}
 
-	// Path attributes that go in the attribute block.
+	// Scalar attributes that go in the attribute block.
 	// Note: rd and label are NOT here — they go inline in the NLRI line.
-	attrFields := []string{routeAttributeNextHop, routeAttributeLocalPreference, routeAttributeMED, routeAttributeASPath, routeAttributeCommunity,
-		routeAttributeExtendedCommunity, routeAttributeLargeCommunity, "aggregator", routeAttributeOriginatorID, routeAttributeClusterList,
-		"path-information", "labels", "split"}
-	for _, field := range attrFields {
+	scalarFields := []string{
+		routeAttributeNextHop, routeAttributeLocalPreference, routeAttributeMED,
+		"aggregator", routeAttributeOriginatorID, "path-information", "split",
+	}
+	for _, field := range scalarFields {
 		if v, ok := attrTree.Get(field); ok {
 			attrBlock.Set(field, v)
 		}
 	}
+
+	// Array attributes: value-or-array strips brackets, so re-wrap multi-word
+	// values so SerializeTree writes `[a b]` rather than quoted `"a b"`.
+	arrayFields := []string{
+		routeAttributeASPath, routeAttributeCommunity, routeAttributeExtendedCommunity,
+		routeAttributeLargeCommunity, routeAttributeClusterList, "labels",
+	}
+	for _, field := range arrayFields {
+		if v, ok := attrTree.Get(field); ok {
+			attrBlock.Set(field, bracketMultiWord(v))
+		}
+	}
+
 	mapIPv6RouteIPv4NextHop(prefix, attrBlock)
 
 	// BGP Prefix-SID (RFC 8669) — inline-list parser stores bracketed values via Set().
@@ -454,54 +483,52 @@ func convertRouteToUpdate(prefix string, attrTree, dst *config.Tree) error {
 		attrBlock.Set("bgp-prefix-sid", v)
 	}
 
-	// Handle atomic-aggregate (flag attribute stored as "true")
+	// Handle atomic-aggregate (flag attribute stored as "true").
 	if v, ok := attrTree.Get("atomic-aggregate"); ok && v == configTrue {
 		attrBlock.Set("atomic-aggregate", configTrue)
 	}
 
-	// The generic attribute, "[0x20 0xc0 0x...]" → "0x20 0xc0 0x...".
+	// The generic attribute, "[0x20 0xc0 0x...]" -> "0x20 0xc0 0x...".
 	if v, ok := attrTree.Get("attribute"); ok {
 		migrated, err := migrateRawAttribute(v)
 		if err != nil {
-			return fmt.Errorf("route %s: %w", prefix, err)
+			return nil, fmt.Errorf("route %s: %w", prefix, err)
 		}
 		attrBlock.Set("attribute", migrated)
 	}
+	return attrBlock, nil
+}
 
-	update.SetContainer("attribute", attrBlock)
+// bracketMultiWord wraps space-separated values in `[...]` when not already
+// bracketed so SerializeTree writes a Ze list instead of a quoted string.
+func bracketMultiWord(v string) string {
+	if !strings.Contains(v, " ") {
+		return v
+	}
+	if strings.HasPrefix(v, "[") {
+		return v
+	}
+	var tb textbuf.Buffer
+	return tb.Byte('[').Str(v).Byte(']').String()
+}
 
-	// Detect fam from prefix format and route attributes.
-	isIPv6 := strings.Contains(prefix, ":")
-	rdVal, hasRD := attrTree.Get("rd")
-	labelVal, hasLabel := attrTree.Get("label")
-
-	fam := detectRouteFamily(isIPv6, hasRD, hasLabel)
-
-	// Build NLRI value with inline rd/label (config loader parses these from NLRI line).
-	// Format: add [rd VALUE] [label VALUE] prefix
+// buildInlineNLRI builds `add [rd <rd>] [label <label>] <prefix>` for Ze's
+// update > nlri list entry.
+func buildInlineNLRI(prefix string, attrTree *config.Tree) string {
 	var tb textbuf.Buffer
 	tb.Str("add ")
-	if hasRD {
+	if rdVal, hasRD := attrTree.Get("rd"); hasRD {
 		tb.Str("rd ").Str(rdVal).Byte(' ')
 	}
-	if hasLabel {
+	if labelVal, hasLabel := attrTree.Get("label"); hasLabel {
 		tb.Str("label ").Str(labelVal).Byte(' ')
 	}
 	tb.Str(prefix)
-	nlriValue := tb.String()
+	return tb.String()
+}
 
-	nlriEntry := config.NewTree()
-	nlriEntry.Set("content", nlriValue)
-	update.AddListEntry("nlri", fam, nlriEntry)
-
-	// Handle watchdog attribute.
-	// ExaBGP: "route PREFIX ... watchdog NAME [withdraw];".
-	// Ze: "update { watchdog { name NAME; [withdraw true;] } ... }"
-	// A watchdog route marked withdraw starts withdrawn in ExaBGP: its RIB holds
-	// the route back until the process sends `announce watchdog NAME`
-	// (rib/outgoing.py, OutgoingRIB.add_to_rib_watchdog). Dropping the flag made
-	// ze announce it at session start, where ExaBGP sends nothing. The flag alone,
-	// with no watchdog, changes nothing in ExaBGP, so it is not carried then.
+// copyRouteWatchdog migrates `watchdog NAME [withdraw]` onto the update tree.
+func copyRouteWatchdog(attrTree, update *config.Tree) {
 	if wdName, ok := attrTree.Get("watchdog"); ok {
 		wdBlock := config.NewTree()
 		wdBlock.Set("name", wdName)
@@ -510,9 +537,19 @@ func convertRouteToUpdate(prefix string, attrTree, dst *config.Tree) error {
 		}
 		update.SetContainer("watchdog", wdBlock)
 	}
+}
 
-	dst.AddListEntry("update", "", update)
-	return nil
+// isIPv6FlowCriterion reports whether a FlowSpec match criterion implies IPv6.
+func isIPv6FlowCriterion(criterion, value string) bool {
+	switch criterion {
+	case "source", "destination":
+		return strings.Contains(value, ":")
+	case "source-ipv6", "destination-ipv6",
+		flowspec.KwFlowLabel, flowspec.KwNextHeader, flowspec.KwTrafficClass:
+		return true
+	default:
+		return false
+	}
 }
 
 // checkExtCommunityAttr refuses an extended-community attribute holding an

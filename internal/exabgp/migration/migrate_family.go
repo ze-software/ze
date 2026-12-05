@@ -16,6 +16,7 @@ import (
 const (
 	safiNLRIMPLS = "nlri-mpls"
 	safiVPLS     = "vpls"
+	safiFlow     = "flow"
 
 	// exabgpFamilyAll is ExaBGP's `family { all; }` keyword: every family it knows.
 	exabgpFamilyAll = "all"
@@ -46,9 +47,14 @@ func convertFamilyToList(src, dst *config.Tree) {
 		dst.SetContainer("session", sessionContainer)
 	}
 
+	seen := make(map[string]bool, len(keys))
 	for _, key := range keys {
 		// Convert "ipv4 unicast" -> "ipv4/unicast".
 		converted := convertFamilySyntax(key)
+		if seen[converted] {
+			continue
+		}
+		seen[converted] = true
 		// Every family requires prefix { maximum N; } (RFC 4486).
 		// Use 10000 as a sensible default for migrated configs.
 		familyTree := config.NewTree()
@@ -72,18 +78,20 @@ func convertFamilyToList(src, dst *config.Tree) {
 // here. TestExaBGPFamiliesAreRegistered holds every entry to a registered
 // family, so a pair that names none cannot reach a config as "afi-1/safi-133".
 var exabgpFamilies = map[string]family.Family{
-	"ipv4 unicast":   {AFI: family.AFIIPv4, SAFI: family.SAFIUnicast},
-	"ipv4 multicast": {AFI: family.AFIIPv4, SAFI: family.SAFIMulticast},
-	"ipv4 nlri-mpls": {AFI: family.AFIIPv4, SAFI: family.SAFIMPLSLabel},
-	"ipv4 flowspec":  {AFI: family.AFIIPv4, SAFI: family.SAFIFlowSpec},
-	"ipv4 mcast-vpn": {AFI: family.AFIIPv4, SAFI: family.SAFIMVPN},
-	"ipv6 unicast":   {AFI: family.AFIIPv6, SAFI: family.SAFIUnicast},
-	"ipv6 multicast": {AFI: family.AFIIPv6, SAFI: family.SAFIMulticast},
-	"ipv6 nlri-mpls": {AFI: family.AFIIPv6, SAFI: family.SAFIMPLSLabel},
-	"ipv6 flowspec":  {AFI: family.AFIIPv6, SAFI: family.SAFIFlowSpec},
-	"ipv6 mcast-vpn": {AFI: family.AFIIPv6, SAFI: family.SAFIMVPN},
-	"l2vpn vpls":     {AFI: family.AFIL2VPN, SAFI: family.SAFIVPLS},
-	"l2vpn evpn":     {AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN},
+	"ipv4 unicast":         {AFI: family.AFIIPv4, SAFI: family.SAFIUnicast},
+	"ipv4 multicast":       {AFI: family.AFIIPv4, SAFI: family.SAFIMulticast},
+	"ipv4 nlri-mpls":       {AFI: family.AFIIPv4, SAFI: family.SAFIMPLSLabel},
+	"ipv4 labeled-unicast": {AFI: family.AFIIPv4, SAFI: family.SAFIMPLSLabel},
+	"ipv4 flowspec":        {AFI: family.AFIIPv4, SAFI: family.SAFIFlowSpec},
+	"ipv4 mcast-vpn":       {AFI: family.AFIIPv4, SAFI: family.SAFIMVPN},
+	"ipv6 unicast":         {AFI: family.AFIIPv6, SAFI: family.SAFIUnicast},
+	"ipv6 multicast":       {AFI: family.AFIIPv6, SAFI: family.SAFIMulticast},
+	"ipv6 nlri-mpls":       {AFI: family.AFIIPv6, SAFI: family.SAFIMPLSLabel},
+	"ipv6 labeled-unicast": {AFI: family.AFIIPv6, SAFI: family.SAFIMPLSLabel},
+	"ipv6 flowspec":        {AFI: family.AFIIPv6, SAFI: family.SAFIFlowSpec},
+	"ipv6 mcast-vpn":       {AFI: family.AFIIPv6, SAFI: family.SAFIMVPN},
+	"l2vpn vpls":           {AFI: family.AFIL2VPN, SAFI: family.SAFIVPLS},
+	"l2vpn evpn":           {AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN},
 }
 
 // convertFamilySyntax converts an ExaBGP family phrase to its Ze family name.
@@ -164,7 +172,7 @@ func canonicalSAFI(safi string) string {
 	case safiNLRIMPLS, "labeled-unicast":
 		return "mpls-label"
 	case "flowspec":
-		return "flow"
+		return safiFlow
 	default: // pass through: unknown SAFIs are preserved for the Ze parser to validate
 		return safi
 	}
