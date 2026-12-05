@@ -213,6 +213,9 @@ func (j *oldJudge) judge(command string, recorded oldRecorded) (oldVerdict, stri
 	if slices.Equal(ours, theirs) {
 		return oldSame, ""
 	}
+	// Match upstream test_old_commands NOTHING_SENT: when 4.2/5.0 accepted a
+	// command (e.g. 5.0 mup-t1st) yet sent 0 wire messages, Ze sending the
+	// fixed 6.0 route is not a regression.
 	if nothing {
 		return oldNothingSent, ""
 	}

@@ -472,6 +472,7 @@ func parseExaBGPCI(configDir string, rec *runner.Record, ciFile string) (*exabgp
 				return nil, errors.New(tb.Str("invalid tcp_connections in ").Str(ciFile).String())
 			}
 			test.tcpConnections = count
+			continue
 		}
 		if line == "option=serial" {
 			test.serial = true
