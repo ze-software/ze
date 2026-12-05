@@ -145,6 +145,7 @@ job typed anywhere it can run.
 |------------|------|-----------------|
 | `hook-existing-patterns-false-positive` | 2026-11-11 | `bashRawHeavy`, `rawHeavy` on a quoted `;`: prose after a `;` inside a `./le commit create` body read as a raw `go vet` |
 | `bash-guard-misses-a-command-shape` | 2026-12-04 | the hooks parse each line as bash while the Bash tool runs zsh: a line only zsh parses loses its tree, and `ZE_ADMIT_GOVERNED_WRITE` lifts an unparsed `>>&!` write |
+| `bash-guard-misses-a-command-shape` | 2026-12-05 | `bashGovernedWrite` reads a redirect target only as a literal `plan/` or `ai/rules/` (`./plan/a.md`, `$PWD/plan/a.md` and quoted parts pass), and a string another shell runs is one word |
 | `gate-verdict-depends-on-the-machine` | 2026-11-13 | `fromSubagent`: a workflow agent's payload was never probed, and one that names no agent id is judged as the main thread |
 | `hook-existing-patterns-false-positive` | 2026-11-12 | `bashTestDeletion` line-wide words: a reader `for` loop's test paths read as targets of a later top-level `rm -f` |
 | `hook-existing-patterns-false-positive` | 2026-11-11 | `bashTestDeletion` line-wide words: test paths given to `git ls-tree` piped into `git update-index --index-info` read as targets of a scratch `rm -f` |
