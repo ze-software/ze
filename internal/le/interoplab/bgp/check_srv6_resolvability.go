@@ -137,9 +137,9 @@ func checkSRv6ResolvabilityFRR(ctx context.Context, check *interoplab.CheckConte
 	}, func(probe context.Context) (string, error) {
 		return check.Lab.Query(probe, "ze", showReceived, queryEnvironment("ze", showReceived))
 	}, func(output string) bool {
-		return srv6ResolvabilityRequireRowExcluded(output, frrAddr, srv6ResolvabilityVPNFamily, true) == nil
+		return srv6ResolvabilityRequireRowExcluded(output, frrAddr, true) == nil
 	}); err != nil {
-		return interoplab.WithSearchedOutput(fmt.Errorf("Ze did not mark SRv6 VPN route srv6-sid-unresolvable: %w", err), last)
+		return interoplab.WithSearchedOutput(fmt.Errorf("ze did not mark SRv6 VPN route srv6-sid-unresolvable: %w", err), last)
 	}
 
 	showDoctor := zeCommand("show doctor")
@@ -152,7 +152,7 @@ func checkSRv6ResolvabilityFRR(ctx context.Context, check *interoplab.CheckConte
 	}, func(output string) bool {
 		return srv6ResolvabilityRequireDoctor(output, true) == nil
 	}); err != nil {
-		return interoplab.WithSearchedOutput(fmt.Errorf("Ze show doctor missing %s: %w", srv6ResolvabilityDoctorCode, err), last)
+		return interoplab.WithSearchedOutput(fmt.Errorf("ze show doctor missing %s: %w", srv6ResolvabilityDoctorCode, err), last)
 	}
 
 	showBest := zeCommand("show bgp rib best")
@@ -168,7 +168,7 @@ func checkSRv6ResolvabilityFRR(ctx context.Context, check *interoplab.CheckConte
 	if err != nil {
 		return fmt.Errorf("query sink FRR IPv6 VPN table: %w", err)
 	}
-	if err := srv6ResolvabilityRequireFRRVPN(sinkVPNOut, srv6ResolvabilityVPNRD, zeAddr, ""); err != nil {
+	if err := srv6ResolvabilityRequireFRRVPN(sinkVPNOut, zeAddr, ""); err != nil {
 		return interoplab.WithSearchedOutput(fmt.Errorf("sink FRR unexpectedly held unresolvable SRv6 VPN route: %w", err), sinkVPNOut)
 	}
 
@@ -194,7 +194,7 @@ func checkSRv6ResolvabilityFRR(ctx context.Context, check *interoplab.CheckConte
 	}, func(output string) bool {
 		return srv6ResolvabilityRequireBestVPN(output, frrAddr, true) == nil
 	}); err != nil {
-		return interoplab.WithSearchedOutput(fmt.Errorf("Ze did not select retained SRv6 VPN route after locator resolved: %w", err), last)
+		return interoplab.WithSearchedOutput(fmt.Errorf("ze did not select retained SRv6 VPN route after locator resolved: %w", err), last)
 	}
 
 	if last, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
@@ -204,9 +204,9 @@ func checkSRv6ResolvabilityFRR(ctx context.Context, check *interoplab.CheckConte
 	}, func(probe context.Context) (string, error) {
 		return check.Lab.Query(probe, "ze", showReceived, queryEnvironment("ze", showReceived))
 	}, func(output string) bool {
-		return srv6ResolvabilityRequireRowExcluded(output, frrAddr, srv6ResolvabilityVPNFamily, false) == nil
+		return srv6ResolvabilityRequireRowExcluded(output, frrAddr, false) == nil
 	}); err != nil {
-		return interoplab.WithSearchedOutput(fmt.Errorf("Ze did not clear srv6-sid-unresolvable after locator resolved: %w", err), last)
+		return interoplab.WithSearchedOutput(fmt.Errorf("ze did not clear srv6-sid-unresolvable after locator resolved: %w", err), last)
 	}
 
 	if last, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
@@ -218,7 +218,7 @@ func checkSRv6ResolvabilityFRR(ctx context.Context, check *interoplab.CheckConte
 	}, func(output string) bool {
 		return srv6ResolvabilityRequireDoctor(output, false) == nil
 	}); err != nil {
-		return interoplab.WithSearchedOutput(fmt.Errorf("Ze show doctor retained %s after locator resolved: %w", srv6ResolvabilityDoctorCode, err), last)
+		return interoplab.WithSearchedOutput(fmt.Errorf("ze show doctor retained %s after locator resolved: %w", srv6ResolvabilityDoctorCode, err), last)
 	}
 
 	if last, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
@@ -228,7 +228,7 @@ func checkSRv6ResolvabilityFRR(ctx context.Context, check *interoplab.CheckConte
 	}, func(probe context.Context) (string, error) {
 		return check.Lab.Query(probe, peerFRRSink, []string{cmdVtysh, "-c", srv6ResolvabilityShowVPNJSON}, nil)
 	}, func(output string) bool {
-		return srv6ResolvabilityRequireFRRVPN(output, srv6ResolvabilityVPNRD, zeAddr, srv6IneligiblePrefix) == nil
+		return srv6ResolvabilityRequireFRRVPN(output, zeAddr, srv6IneligiblePrefix) == nil
 	}); err != nil {
 		return interoplab.WithSearchedOutput(fmt.Errorf("sink FRR did not receive SRv6 VPN route after locator resolved: %w", err), last)
 	}
@@ -245,9 +245,9 @@ func checkSRv6ResolvabilityFRR(ctx context.Context, check *interoplab.CheckConte
 }
 
 // srv6ResolvabilityRequireRowExcluded verifies Ze's `show bgp rib | received`
-// JSON holds a row from peer in fam whose SRv6 Service SID exclusion state
+// JSON holds a row from peer in srv6ResolvabilityVPNFamily whose SRv6 Service SID exclusion state
 // matches wantExcluded.
-func srv6ResolvabilityRequireRowExcluded(output, peer, fam string, wantExcluded bool) error {
+func srv6ResolvabilityRequireRowExcluded(output, peer string, wantExcluded bool) error {
 	var doc struct {
 		Routes []srv6ResolvabilityRIBRow `json:"routes"`
 	}
@@ -258,7 +258,7 @@ func srv6ResolvabilityRequireRowExcluded(output, peer, fam string, wantExcluded 
 		if row.Peer != peer {
 			continue
 		}
-		if row.Family != fam {
+		if row.Family != srv6ResolvabilityVPNFamily {
 			continue
 		}
 		if !srv6ResolvabilityMatchesVPNPrefix(row.Prefix) {
@@ -284,7 +284,7 @@ func srv6ResolvabilityRequireRowExcluded(output, peer, fam string, wantExcluded 
 		}
 		return nil
 	}
-	return fmt.Errorf("Ze received RIB lacks %s row from %s", fam, peer)
+	return fmt.Errorf("ze received RIB lacks %s row from %s", srv6ResolvabilityVPNFamily, peer)
 }
 
 // srv6ResolvabilityRequireBestVPN verifies Ze's `show bgp rib best` JSON
@@ -321,7 +321,7 @@ func srv6ResolvabilityRequireBestVPN(output, peer string, wantPresent bool) erro
 		}
 	}
 	if found != wantPresent {
-		return fmt.Errorf("Ze best-path %s from %s present=%t, want %t", srv6ResolvabilityVPNFamily, peer, found, wantPresent)
+		return fmt.Errorf("ze best-path %s from %s present=%t, want %t", srv6ResolvabilityVPNFamily, peer, found, wantPresent)
 	}
 	return nil
 }
@@ -346,16 +346,16 @@ func srv6ResolvabilityRequireDoctor(output string, wantPresent bool) error {
 		}
 	}
 	if found != wantPresent {
-		return fmt.Errorf("Ze show doctor %s present=%t, want %t", srv6ResolvabilityDoctorCode, found, wantPresent)
+		return fmt.Errorf("ze show doctor %s present=%t, want %t", srv6ResolvabilityDoctorCode, found, wantPresent)
 	}
 	return nil
 }
 
 // srv6ResolvabilityRequireFRRVPN validates FRR 10.7.1 `show bgp ipv6 vpn rd all
 // json`. When wantPrefix is empty, the table MUST be empty (`{}`). When
-// wantPrefix is non-empty, RD rd MUST carry wantPrefix from neighbor with
+// wantPrefix is non-empty, RD srv6ResolvabilityVPNRD MUST carry wantPrefix from neighbor with
 // AS_PATH 65001.
-func srv6ResolvabilityRequireFRRVPN(output, rd, neighbor, wantPrefix string) error {
+func srv6ResolvabilityRequireFRRVPN(output, neighbor, wantPrefix string) error {
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
 		return fmt.Errorf("decode FRR VPNv6 table JSON: %w", err)
@@ -380,10 +380,10 @@ func srv6ResolvabilityRequireFRRVPN(output, rd, neighbor, wantPrefix string) err
 	if err := json.Unmarshal([]byte(output), &table); err != nil {
 		return fmt.Errorf("decode FRR VPNv6 RD routes: %w", err)
 	}
-	rdRoutes := table.Routes.RDs[rd]
+	rdRoutes := table.Routes.RDs[srv6ResolvabilityVPNRD]
 	paths := rdRoutes[wantPrefix]
 	if len(paths) == 0 {
-		return fmt.Errorf("FRR VPNv6 RD %s lacks prefix %s", rd, wantPrefix)
+		return fmt.Errorf("FRR VPNv6 RD %s lacks prefix %s", srv6ResolvabilityVPNRD, wantPrefix)
 	}
 	for _, path := range paths {
 		if path.Peer != neighbor {
@@ -393,5 +393,5 @@ func srv6ResolvabilityRequireFRRVPN(output, rd, neighbor, wantPrefix string) err
 			return nil
 		}
 	}
-	return fmt.Errorf("FRR VPNv6 RD %s prefix %s has no path from %s with AS_PATH %s", rd, wantPrefix, neighbor, srv6ResolvabilityASPath)
+	return fmt.Errorf("FRR VPNv6 RD %s prefix %s has no path from %s with AS_PATH %s", srv6ResolvabilityVPNRD, wantPrefix, neighbor, srv6ResolvabilityASPath)
 }

@@ -24,15 +24,15 @@ func TestSRv6ResolvabilityPredicates(t *testing.T) {
 	wrongPrefixExcludedJSON := `{"routes":[{"peer":"172.30.0.3","family":"ipv6/mpls-vpn","prefix":"1:100:fd:e900:0:120:10d:dead/152","srv6-sid-resolvable":false,"ineligible-reason":"srv6-sid-unresolvable"}]}`
 	wrongPrefixResolvedJSON := `{"routes":[{"peer":"172.30.0.3","family":"ipv6/mpls-vpn","prefix":"fc00:0:1::/48"}]}`
 
-	require.NoError(t, srv6ResolvabilityRequireRowExcluded(excludedJSON, "172.30.0.3", srv6ResolvabilityVPNFamily, true))
-	require.NoError(t, srv6ResolvabilityRequireRowExcluded(excludedHumanJSON, "172.30.0.3", srv6ResolvabilityVPNFamily, true))
-	require.Error(t, srv6ResolvabilityRequireRowExcluded(excludedJSON, "172.30.0.3", srv6ResolvabilityVPNFamily, false))
-	require.NoError(t, srv6ResolvabilityRequireRowExcluded(resolvedJSON, "172.30.0.3", srv6ResolvabilityVPNFamily, false))
-	require.Error(t, srv6ResolvabilityRequireRowExcluded(resolvedJSON, "172.30.0.3", srv6ResolvabilityVPNFamily, true))
-	require.Error(t, srv6ResolvabilityRequireRowExcluded(otherPeerJSON, "172.30.0.3", srv6ResolvabilityVPNFamily, true))
-	require.Error(t, srv6ResolvabilityRequireRowExcluded(wrongPrefixExcludedJSON, "172.30.0.3", srv6ResolvabilityVPNFamily, true))
-	require.Error(t, srv6ResolvabilityRequireRowExcluded(wrongPrefixResolvedJSON, "172.30.0.3", srv6ResolvabilityVPNFamily, false))
-	require.Error(t, srv6ResolvabilityRequireRowExcluded("not-json", "172.30.0.3", srv6ResolvabilityVPNFamily, true))
+	require.NoError(t, srv6ResolvabilityRequireRowExcluded(excludedJSON, "172.30.0.3", true))
+	require.NoError(t, srv6ResolvabilityRequireRowExcluded(excludedHumanJSON, "172.30.0.3", true))
+	require.Error(t, srv6ResolvabilityRequireRowExcluded(excludedJSON, "172.30.0.3", false))
+	require.NoError(t, srv6ResolvabilityRequireRowExcluded(resolvedJSON, "172.30.0.3", false))
+	require.Error(t, srv6ResolvabilityRequireRowExcluded(resolvedJSON, "172.30.0.3", true))
+	require.Error(t, srv6ResolvabilityRequireRowExcluded(otherPeerJSON, "172.30.0.3", true))
+	require.Error(t, srv6ResolvabilityRequireRowExcluded(wrongPrefixExcludedJSON, "172.30.0.3", true))
+	require.Error(t, srv6ResolvabilityRequireRowExcluded(wrongPrefixResolvedJSON, "172.30.0.3", false))
+	require.Error(t, srv6ResolvabilityRequireRowExcluded("not-json", "172.30.0.3", true))
 
 	bestWithVPN := `{"best-path":[{"family":"ipv4/unicast","prefix":"10.92.52.0/24","best-peer":"172.30.0.3"},{"family":"ipv6/mpls-vpn","prefix":"1:100:fd:e900:0:120:10d:b892/152","best-peer":"172.30.0.3"}]}`
 	bestArrayWithVPN := `[{"family":"ipv4/unicast","prefix":"10.92.52.0/24","best-peer":"172.30.0.3"},{"family":"ipv6/mpls-vpn","prefix":"1:100:fd:e900:0:120:10d:b892/152","best-peer":"172.30.0.3"}]`
@@ -60,11 +60,11 @@ func TestSRv6ResolvabilityPredicates(t *testing.T) {
 	frrPresent := `{"totalRoutes":1,"totalPaths":1,"routes":{"routeDistinguishers":{"65001:1":{"2001:db8:9252:1::/64":[{"peerId":"172.30.0.2","path":"65001"}]}}}}`
 	frrWrongPeer := `{"totalRoutes":1,"totalPaths":1,"routes":{"routeDistinguishers":{"65001:1":{"2001:db8:9252:1::/64":[{"peerId":"172.30.0.9","path":"65001"}]}}}}`
 
-	require.NoError(t, srv6ResolvabilityRequireFRRVPN(frrEmpty, srv6ResolvabilityVPNRD, "172.30.0.2", ""))
-	require.Error(t, srv6ResolvabilityRequireFRRVPN(frrPresent, srv6ResolvabilityVPNRD, "172.30.0.2", ""))
-	require.Error(t, srv6ResolvabilityRequireFRRVPN("null", srv6ResolvabilityVPNRD, "172.30.0.2", ""))
+	require.NoError(t, srv6ResolvabilityRequireFRRVPN(frrEmpty, "172.30.0.2", ""))
+	require.Error(t, srv6ResolvabilityRequireFRRVPN(frrPresent, "172.30.0.2", ""))
+	require.Error(t, srv6ResolvabilityRequireFRRVPN("null", "172.30.0.2", ""))
 
-	require.NoError(t, srv6ResolvabilityRequireFRRVPN(frrPresent, srv6ResolvabilityVPNRD, "172.30.0.2", srv6IneligiblePrefix))
-	require.Error(t, srv6ResolvabilityRequireFRRVPN(frrEmpty, srv6ResolvabilityVPNRD, "172.30.0.2", srv6IneligiblePrefix))
-	require.Error(t, srv6ResolvabilityRequireFRRVPN(frrWrongPeer, srv6ResolvabilityVPNRD, "172.30.0.2", srv6IneligiblePrefix))
+	require.NoError(t, srv6ResolvabilityRequireFRRVPN(frrPresent, "172.30.0.2", srv6IneligiblePrefix))
+	require.Error(t, srv6ResolvabilityRequireFRRVPN(frrEmpty, "172.30.0.2", srv6IneligiblePrefix))
+	require.Error(t, srv6ResolvabilityRequireFRRVPN(frrWrongPeer, "172.30.0.2", srv6IneligiblePrefix))
 }
