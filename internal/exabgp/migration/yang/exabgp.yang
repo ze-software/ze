@@ -129,7 +129,11 @@ module exabgp {
         // Additional fields
         leaf host-name { type string; }
         leaf domain-name { type string; }
-        leaf inherit { type string; }
+        // One template name, a list `inherit [ a b ];`, or the statement
+        // repeated: ExaBGP reads all three as the list of templates to merge
+        // (src/exabgp/configuration/neighbor/parser.py inherit, an
+        // extend-command), and merges each template once.
+        leaf inherit { ze:syntax "value-or-array"; type string; }
         leaf md5-password { type string; }
         leaf ttl-security { type uint16; }
         leaf local-link-local { type string; }
@@ -241,10 +245,15 @@ module exabgp {
             }
         }
 
-        // L2VPN (structured to support inline + named blocks)
+        // L2VPN (structured to support inline, named and nameless blocks)
         container l2vpn {
             container vpls {
                 ze:syntax "flex";
+                // ExaBGP appends one route per vpls block, named or not
+                // (4.2 and 5.0 configuration/l2vpn/vpls.py ParseVPLS.pre, 6.0
+                // grammar/tree/l2vpn.py VPLS_BLOCK), so each nameless block is
+                // an entry of its own and never merges into the one before it.
+                ze:ordered;
                 uses route-attributes;
                 leaf endpoint { type uint16; }
                 leaf ve-id { type uint16; }
@@ -260,6 +269,11 @@ module exabgp {
         container flow {
             list route {
                 key "name";
+                // ExaBGP appends one route per route block, a repeated name
+                // included (4.2 and 5.0 configuration/flow/route.py
+                // ParseFlowRoute.pre, 6.0 grammar/tree/flow.py ROUTE_BLOCK): the
+                // name is a label, so two blocks under one name are two routes.
+                ze:ordered;
                 leaf name { type string; }
                 leaf rd { type string; }
                 leaf next-hop { type string; }

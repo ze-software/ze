@@ -142,6 +142,15 @@ func (p *Parser) parseFlex(tree *Tree, name string, node *FlexNode) error {
 			}
 		}
 
+		if node.Ordered {
+			// A sequence (ze:ordered) keeps each nameless block as an entry
+			// of its own, beside the named blocks parseFlexValue stores the
+			// same way: merging would overwrite the first block's leaves
+			// with the second's.
+			tree.AddListEntry(name, KeyDefault, child)
+			p.stmtTree = child
+			return nil
+		}
 		if err := tree.MergeContainer(name, child, node); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}

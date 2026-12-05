@@ -552,11 +552,12 @@ reads back as an anonymous entry setting that child (`entriesArePositional`).
 
 A list holds one entry per key, and a second entry under a key the list
 already holds is refused as a duplicate list key. The parser admits a second
-entry in four cases:
+entry in five cases:
 
 | Case | Example |
 |------|---------|
 | Either entry is deactivated, in any list, in either order | `inactive: hop 192.0.2.1 { }` then `hop 192.0.2.1 { }`, or the reverse |
+| A list its schema declares a sequence with `ze:ordered` | two `route r1 { }` blocks in the `flow` block of an ExaBGP config, which ExaBGP reads as two routes |
 | A keyless list with a display key | two `update { }` blocks under one peer |
 | A list whose only child is its `content` leaf | two `ipv4/unicast add ...` lines in one `nlri` block |
 | An inline list with `path-information`, when the two entries differ in it | two ADD-PATH routes under one prefix |
@@ -570,6 +571,22 @@ key. A later one is stored under a generated key, the written key followed by
 spelling, so a key the operator wrote with such an ending is that key: `x#1`
 beside `x` is two keys, and a repeat of `x` is stored under a key neither of
 them holds.
+
+`ze:ordered` is the schema's own declaration that a list is a sequence, so no
+parser names such a list. The set parser admits the same repeat, and a
+container written in two blocks keeps the entries of both when its list is a
+sequence, where any other list keeps the second block's entry under a key
+both use. A flex container (`ze:syntax "flex"`) takes the declaration too.
+Its named blocks (`vpls site5 { }`) are always entries. A nameless block
+(`vpls { }`) merges into one container, the later statement winning, unless
+the container is a sequence: then each nameless block is an entry of its own,
+stored under the anonymous key `default`. Only the ExaBGP migration schema
+declares a list or a flex container a sequence today.
+<!-- source: internal/component/config/parser_list.go -- allowsDuplicateParsedListEntries -->
+<!-- source: internal/component/config/parser_freeform.go -- (*Parser).parseFlex -->
+<!-- source: internal/component/config/tree.go -- keepsRepeatedEntries, (*Tree).mergeFrom -->
+<!-- source: internal/component/config/yang_schema.go -- getOrderedExtension -->
+<!-- source: internal/exabgp/migration/yang/exabgp.yang -- flow route, l2vpn vpls -->
 
 Every printer of the hierarchical form writes the key as written: the file
 form, `ze config fmt`, the editor's `show` with or without columns, the

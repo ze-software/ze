@@ -100,7 +100,9 @@ func MigrateFromExaBGP(tree *config.Tree) (*MigrateResult, error) {
 }
 
 // collectTemplates extracts template definitions for inheritance expansion.
-// Returns map of template name -> neighbor tree.
+// Returns map of template name -> neighbor tree. A template is filed under
+// the name the operator wrote, which is the name an `inherit` statement
+// gives, never under the storage key of its entry.
 func collectTemplates(tree *config.Tree) map[string]*config.Tree {
 	templates := make(map[string]*config.Tree)
 
@@ -111,7 +113,7 @@ func collectTemplates(tree *config.Tree) map[string]*config.Tree {
 
 	// Templates contain neighbor definitions.
 	for _, entry := range tmpl.GetListOrdered("neighbor") {
-		templates[entry.Key] = entry.Value
+		templates[tmpl.ListEntryKey("neighbor", entry.Key)] = entry.Value
 	}
 
 	return templates
@@ -300,17 +302,19 @@ func migrateNeighbors(
 
 	// Use ordered iteration for deterministic output.
 	for _, entry := range tree.GetListOrdered("neighbor") {
-		addr := entry.Key
+		// The address as the operator wrote it, not the storage key of the entry.
+		addr := tree.ListEntryKey("neighbor", entry.Key)
 		neighborTree := entry.Value
 
-		// Determine which group this peer belongs to.
+		// Determine which group this peer belongs to: the template it
+		// inherits, the first one listed when it inherits several.
 		groupName := "default"
-		if inheritName, hasInherit := neighborTree.Get("inherit"); hasInherit {
-			groupName = inheritName
+		if inherited := neighborTree.GetSlice(inheritLeaf); len(inherited) > 0 {
+			groupName = inherited[0]
 		}
 
 		// Check for template inheritance and expand if found.
-		expandedTree, err := expandInheritance(neighborTree, templates)
+		expandedTree, err := expandInheritance(addr, neighborTree, templates, result)
 		if err != nil {
 			return err
 		}
@@ -443,88 +447,152 @@ func sanitizePeerName(s string) string {
 	return strings.Trim(b.String(), "-")
 }
 
-// expandInheritance merges template properties into neighbor if inherit is specified.
-// Template properties are applied first, then neighbor properties override.
-func expandInheritance(neighbor *config.Tree, templates map[string]*config.Tree) (*config.Tree, error) {
-	// Check for inherit field.
-	inheritName, hasInherit := neighbor.Get("inherit")
-	if !hasInherit {
+// inheritLeaf is the ExaBGP neighbor leaf that names the templates the
+// neighbor inherits: one name, a list, or the statement repeated.
+const inheritLeaf = "inherit"
+
+// neighborBlocksReplaced names the neighbor blocks whose own copy replaces an
+// inherited one whole, where every other block is merged beside it. ExaBGP
+// merges these three by keyword too (Scope.transfer); the migration has always
+// replaced them, and merging a capability block needs its value keywords
+// (`graceful-restart 120;`) told apart from a list of routes, because a merge
+// appends both and the capability reader takes the first.
+var neighborBlocksReplaced = []string{"capability", "family", "nexthop"}
+
+// expandInheritance answers the neighbor with the templates it inherits merged
+// in, or the neighbor itself when it inherits none. A name no template carries
+// inherits nothing, as in ExaBGP. addr names the neighbor in a warning.
+//
+// ExaBGP merges each template into the neighbor (Scope.transfer in 4.2 and
+// 5.0, transfer in 6.0 configuration/grammar/tree/resolve.py): a list is
+// extended, so the routes and the api blocks of both sides add up, and a
+// section is merged by the same rule. So everything the neighbor holds reaches
+// the merged tree, every leaf, container and list, read from the neighbor
+// itself: a list of names here is what dropped its l2vpn and flow blocks.
+//
+// Which side wins a leaf both set differs by version. In 6.0 what is set first
+// wins: the neighbor, then each template in the order listed ("what the
+// neighbor already has wins", resolve.py). In 4.2 and 5.0 each template's
+// value overwrote the one before it, the neighbor's included. The migration
+// follows 6.0, and warns when the values differ, because a neighbor that ran
+// under 4.2 or 5.0 then changes value.
+func expandInheritance(addr string, neighbor *config.Tree, templates map[string]*config.Tree, result *MigrateResult) (*config.Tree, error) {
+	var inherited []*config.Tree
+	var names []string
+	for _, name := range neighbor.GetSlice(inheritLeaf) {
+		tmpl, found := templates[name]
+		if !found {
+			continue
+		}
+		inherited = append(inherited, tmpl)
+		names = append(names, name)
+	}
+	if len(inherited) == 0 {
 		return neighbor, nil
 	}
 
-	// Look up template.
-	tmpl, found := templates[inheritName]
-	if !found {
-		// Template not found - return original (warning could be added).
-		return neighbor, nil
+	// The lowest priority first: the template listed last, then each one
+	// listed before it, then the neighbor, each laid over what is merged so
+	// far. The routes of a template therefore come before the neighbor's own.
+	last := len(inherited) - 1
+	merged := inherited[last].Clone()
+	var differing []string
+	layers := make([]*config.Tree, 0, len(inherited))
+	for i := last - 1; i >= 0; i-- {
+		layers = append(layers, inherited[i])
 	}
-
-	// Create merged tree: template first, then neighbor overrides.
-	merged := tmpl.Clone()
-
-	// Merge simple values (neighbor overrides template).
-	// These are the known leaf fields in ExaBGP neighbor config.
-	leafFields := []string{
-		"description", "router-id", "local-address", "local-link-local", "local-as", "peer-as",
-		"hold-time", "passive", "listen", "connect", "ttl-security",
-		"md5-password", "md5-base64", "group-updates", "manual-eor", "shutdown",
-		"as-set", "tunnel-encapsulation",
-	}
-	for _, key := range leafFields {
-		if v, ok := neighbor.Get(key); ok {
-			// ExaBGP "local-link-local" -> Ze "link-local"
-			outKey := key
-			if key == "local-link-local" {
-				outKey = "link-local"
-			}
-			// ExaBGP "passive true" -> Ze connection { remote { connect false } } (handled in copySimpleFields)
-			if key == "passive" {
-				merged.Set("passive", v)
-				continue
-			}
-			merged.Set(outKey, v)
+	layers = append(layers, neighbor)
+	for _, layer := range layers {
+		leaves, err := overlayNeighbor(merged, layer)
+		if err != nil {
+			return nil, fmt.Errorf("neighbor %s: inherit %s: %w", addr, strings.Join(names, " "), err)
 		}
-	}
-
-	// Merge containers (neighbor overrides template, except static/announce which merge).
-	// These are the known container fields in ExaBGP neighbor config.
-	containerFields := []string{
-		"capability", "family", "nexthop",
-	}
-	for _, key := range containerFields {
-		if c := neighbor.GetContainer(key); c != nil {
-			merged.SetContainer(key, c.Clone())
-		}
-	}
-
-	// Merge static/announce containers (template + neighbor routes).
-	// Multiple static blocks become merged routes.
-	mergeContainerFields := []string{"static", "announce"}
-	for _, key := range mergeContainerFields {
-		if c := neighbor.GetContainer(key); c != nil {
-			if err := merged.MergeContainer(key, c.Clone(), nil); err != nil {
-				return nil, fmt.Errorf("inherit %s: %w", inheritName, err)
+		for _, leaf := range leaves {
+			if !slices.Contains(differing, leaf) {
+				differing = append(differing, leaf)
 			}
 		}
 	}
-
-	// Merge list entries (append neighbor's to template's).
-	// For static routes, we want template routes + neighbor routes.
-	// Both trees are ExaBGP input, which keeps its own `process` list
-	// (exabgp.yang); the rename applies to ze-native output alone.
-	// The api entries of the template and of the neighbor are both kept, which
-	// is what ExaBGP does with them: ParseAPI.flatten unions the processes and
-	// the per-direction flags of every api block a neighbor holds
-	// (src/exabgp/configuration/neighbor/api.py). Duplicate peer references for
-	// the same process are merged in scriptEndpointSet.record.
-	listFields := []string{"process", "static", "api"}
-	for _, key := range listFields {
-		for _, entry := range neighbor.GetListOrdered(key) {
-			merged.AddListEntry(key, neighbor.ListEntryKey(key, entry.Key), entry.Value.Clone())
-		}
+	for _, leaf := range differing {
+		result.Warnings = append(result.Warnings, inheritedLeafWarning(addr, names, leaf))
 	}
 
 	return merged, nil
+}
+
+// overlayNeighbor lays the neighbor or template block over on top of merged,
+// and answers the leaves over sets to another value than merged held.
+//
+// A leaf of over replaces the one merged holds. A container of over is merged
+// beside the one merged holds, its routes after the routes already there, a
+// list the ExaBGP schema declares a sequence keeping an entry written under a
+// name the other side used too (two flow routes named alike, two nameless
+// vpls blocks); the blocks of neighborBlocksReplaced replace it instead. Every
+// entry of a list of over is added after the entries merged holds: ExaBGP
+// unions the api blocks of a template and of its neighbor
+// (ParseAPI.flatten, src/exabgp/configuration/neighbor/api.py), and duplicate
+// peer references for one process are merged in scriptEndpointSet.record.
+func overlayNeighbor(merged, over *config.Tree) ([]string, error) {
+	var differing []string
+	for _, leaf := range over.Values() {
+		if leaf == inheritLeaf {
+			continue
+		}
+		value, _ := over.Get(leaf)
+		if held, ok := merged.Get(leaf); ok && held != value {
+			differing = append(differing, leaf)
+		}
+		merged.Set(leaf, value)
+	}
+
+	for _, name := range over.ContainerNames() {
+		block := over.GetContainer(name).Clone()
+		if slices.Contains(neighborBlocksReplaced, name) {
+			merged.SetContainer(name, block)
+			continue
+		}
+		if err := merged.MergeContainer(name, block, neighborBlockSchema(name)); err != nil {
+			return nil, err
+		}
+	}
+
+	for _, name := range over.ListNames() {
+		for _, entry := range over.GetListOrdered(name) {
+			merged.AddListEntry(name, over.ListEntryKey(name, entry.Key), entry.Value.Clone())
+		}
+	}
+
+	return differing, nil
+}
+
+// neighborBlockSchema answers the ExaBGP schema of the block name of a
+// neighbor. A merge of two such blocks reads it to know which of their lists
+// are sequences (exabgp.yang, ze:ordered). It answers nil for a name the
+// neighbor schema declares no block with children for (a freeform block),
+// which is the "no schema" Tree.MergeContainer documents.
+func neighborBlockSchema(name string) config.ChildProvider {
+	neighbor, ok := exaBGPSchema().Get("neighbor").(*config.ListNode)
+	if !ok {
+		panic("BUG: migration: the ExaBGP schema declares no neighbor list")
+	}
+	block, ok := neighbor.Get(name).(config.ChildProvider)
+	if !ok {
+		return nil
+	}
+	return block
+}
+
+// inheritedLeafWarning says a neighbor and the templates it inherits set one
+// leaf to different values, and which value the migrated peer keeps. It
+// prints no value: the leaf may be a password.
+func inheritedLeafWarning(addr string, templates []string, leaf string) string {
+	var tb textbuf.Buffer
+	tb.Str("neighbor ").Str(addr).Str(": ").Str(leaf).
+		Str(" is set to different values by the neighbor and the template it inherits (").
+		Join(templates, " ").
+		Str("). The migrated peer keeps the value set first, the neighbor's before a template's and a template's before those listed after it, as ExaBGP 6.0 does; ExaBGP 4.2 and 5.0 kept the value of the last template that sets it. To choose, set ").
+		Str(leaf).Str(" once, on the neighbor or in one template, and migrate again")
+	return tb.String()
 }
 
 // copySimpleFields copies simple leaf values from neighbor to peer.

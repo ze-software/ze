@@ -708,6 +708,7 @@ func (t *Tree) mergeFrom(other *Tree, schema ChildProvider) error {
 	if err := t.checkMergedRepeatsLocked(other, schema); err != nil {
 		return err
 	}
+	t.orderMergedValuesLocked(other)
 	maps.Copy(t.values, other.values)
 	maps.Copy(t.storedSecrets, other.storedSecrets)
 	t.mergeCommentsLocked(other)
@@ -761,8 +762,16 @@ func (t *Tree) mergeFrom(other *Tree, schema ChildProvider) error {
 			}
 			continue
 		}
+		sequence := keepsRepeatedEntries(schema, k)
 		for _, key := range other.listOrder[k] {
 			written := other.listEntryKeyLocked(k, key)
+			if sequence {
+				// A sequence keeps an entry written under a key it already
+				// holds, as its parser does: the second block's entries
+				// follow the first's, and none replaces another.
+				t.addListEntryLocked(k, written, v[key])
+				continue
+			}
 			replaced, exists := t.lists[k][key]
 			if exists && t.listEntryKeyLocked(k, key) != written {
 				// One storage key, two written keys: one entry is a repeat
@@ -784,6 +793,29 @@ func (t *Tree) mergeFrom(other *Tree, schema ChildProvider) error {
 		}
 	}
 	return nil
+}
+
+// orderMergedValuesLocked records, in t's insertion order, each value name
+// other orders that t does not hold yet, so Values reports the values a merge
+// brings: Values answers the recorded order alone once it holds a name, and a
+// value copied into the map without it was a statement of the second block
+// (`family { ipv6 unicast; }` after `family { ipv4 unicast; }`) no reader
+// that enumerates the block ever saw. It MUST run before the values are
+// copied. A tree that holds values and records no order is left as it is:
+// Values lists the whole map for it, the merged values included. Caller holds
+// t.mu, and holds the only reference to other.
+func (t *Tree) orderMergedValuesLocked(other *Tree) {
+	if len(t.valuesOrder) == 0 && len(t.values) > 0 {
+		return
+	}
+	for _, name := range other.valuesOrder {
+		if _, held := t.values[name]; held {
+			continue
+		}
+		if _, set := other.values[name]; set {
+			t.valuesOrder = append(t.valuesOrder, name)
+		}
+	}
 }
 
 // checkMergedRepeatsLocked answers an error when merging other into t would
@@ -826,6 +858,24 @@ func keepsRepeats(schema ChildProvider, name string) bool {
 		return n.Ordered
 	}
 	return true
+}
+
+// keepsRepeatedEntries reports whether a merge keeps every entry of the list
+// name under schema: a list or a flex block the schema declares a sequence
+// (ze:ordered) keeps an entry written under a key it already holds. Any other
+// list holds one entry per key, so with no schema, or a schema that declares
+// no sequence there, the merged entry replaces the one stored under its key.
+func keepsRepeatedEntries(schema ChildProvider, name string) bool {
+	if schema == nil {
+		return false
+	}
+	switch n := schema.Get(name).(type) {
+	case *ListNode:
+		return n.Ordered
+	case *FlexNode:
+		return n.Ordered
+	}
+	return false
 }
 
 // childSchema answers the schema node of the container name under schema, or

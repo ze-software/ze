@@ -260,20 +260,6 @@ func YANGValidator() (*yang.Validator, error) {
 // yangSchemaCache holds the schema.
 var yangValidatorCache resolvedCache[*yang.Validator]
 
-// validatorOf answers the value validator built over resolved. The set
-// DefaultLoader answers shares YANGValidator's cached build; any other set is
-// built for this call.
-func validatorOf(resolved *yang.Resolved) (*yang.Validator, error) {
-	shipped, err := yang.DefaultLoader()
-	if err != nil {
-		return nil, err
-	}
-	if shipped == resolved {
-		return YANGValidator()
-	}
-	return validatorFromResolved(resolved)
-}
-
 // validatorFromResolved builds the value validator over one resolved module set.
 func validatorFromResolved(loader *yang.Resolved) (*yang.Validator, error) {
 	v := yang.NewValidator(loader)
@@ -530,9 +516,12 @@ func getSyntaxExtension(entry *model.Node) string {
 }
 
 // getOrderedExtension reports whether the ze:ordered extension is present on a
-// leaf-list entry. It marks the leaf-list as an ordered SEQUENCE whose duplicate
-// values are meaningful (AS_PATH prepends, MPLS label stacks) rather than a set,
-// so the parser preserves duplicates instead of deduplicating.
+// YANG entry. It marks the node as an ordered SEQUENCE rather than a set. On a
+// leaf-list, duplicate values are meaningful (AS_PATH prepends, MPLS label
+// stacks), so the parser preserves them instead of deduplicating. On a list or
+// a flex block, an entry written under a key the node already holds is another
+// entry (two ExaBGP flow routes under one name, two nameless `vpls { }`
+// blocks), so the parser keeps both instead of refusing or merging the second.
 func getOrderedExtension(entry *model.Node) bool {
 	for _, ext := range entry.Extensions {
 		if ext.Name.Local == "ordered" {
@@ -1080,6 +1069,7 @@ func (b *schemaBuilder) yangToList(cursor yang.Cursor, path string) *ListNode {
 	l.Hidden = hasHiddenExtension(entry)
 	l.Ephemeral = hasEphemeralExtension(entry)
 	l.UserOrdered = entry.List != nil && entry.List.OrderedByUser
+	l.Ordered = getOrderedExtension(entry)
 	l.Listener = hasListenerExtension(entry)
 	l.Filter = hasFilterExtension(entry)
 	l.ReplaceWhole = hasReplaceWholeExtension(entry)
@@ -1134,6 +1124,7 @@ func (b *schemaBuilder) yangToFlex(cursor yang.Cursor, path string) *FlexNode {
 	if len(entry.Children) == 0 {
 		f := Flex()
 		f.Backend = getBackendExtension(entry)
+		f.Ordered = getOrderedExtension(entry)
 		return f
 	}
 
@@ -1147,6 +1138,7 @@ func (b *schemaBuilder) yangToFlex(cursor yang.Cursor, path string) *FlexNode {
 	}
 	f := Flex(fields...)
 	f.Backend = getBackendExtension(entry)
+	f.Ordered = getOrderedExtension(entry)
 	return f
 }
 

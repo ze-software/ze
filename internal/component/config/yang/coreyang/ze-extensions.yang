@@ -71,11 +71,22 @@ module ze-extensions {
     // repeats are load-bearing: AS_PATH prepends (RFC 4271 sec 5.1.2) and MPLS
     // label stacks (RFC 8277). The parser preserves order AND duplicates for
     // these nodes instead of deduplicating.
+    //
+    // On a list, or on a container with ze:syntax "flex", the same declaration
+    // says its entries are a sequence: an entry written under a key the node
+    // already holds is another entry, and each nameless block of a flex
+    // container is an entry of its own. Without it a list refuses the second
+    // entry as a duplicate key, and a flex container merges the second
+    // nameless block into the first. The ExaBGP schema declares it where
+    // ExaBGP appends a route per block: two flow routes under one name, two
+    // nameless `vpls { }` blocks (internal/exabgp/migration/yang/exabgp.yang).
     extension ordered {
-        description "Marks a leaf-list as an ordered sequence whose duplicate
-                     values are meaningful (AS_PATH prepends, MPLS label stacks),
-                     so the parser preserves duplicates instead of treating the
-                     leaf-list as a set.";
+        description "Marks a node as an ordered sequence rather than a set. On a
+                     leaf-list, duplicate values are meaningful (AS_PATH prepends,
+                     MPLS label stacks), so the parser preserves them. On a list,
+                     or on a container with ze:syntax flex, an entry written under
+                     a key the node already holds is another entry, so the parser
+                     keeps both instead of refusing or merging the second.";
     }
 
     // Extension: allow-unknown-fields

@@ -211,6 +211,27 @@ so the migrated peer stays held down as it was under ExaBGP, and `request peer
 administratively down").
 <!-- source: internal/exabgp/migration/migrate.go -- copySimpleFields; internal/exabgp/migration/migrate_serialize.go -->
 
+#### Templates
+
+A neighbor with `inherit <template>` migrates to one peer that holds the
+template's settings and its own. `inherit [ a b ];` and the statement written
+twice both name several templates, as in ExaBGP.
+
+| What both sides hold | What the migrated peer gets |
+|----------------------|-----------------------------|
+| Routes: `static`, `announce`, `flow` and `l2vpn` blocks | The routes of every template and the neighbor's own. Two flow routes with one name, and two `vpls { }` blocks with no name, stay two routes |
+| `api` and `process` blocks | Every block of every template and of the neighbor |
+| A `capability`, `family` or `nexthop` block | The neighbor's block, whole. ExaBGP merges these blocks keyword by keyword, so write in the neighbor's block every keyword of the template's block that it must keep |
+| A leaf, such as `hold-time` | The value set first: the neighbor's, then the value of the template listed first |
+
+ExaBGP 6.0 reads a leaf the same way. ExaBGP 4.2 and 5.0 kept the value of the
+last template that set it, over the neighbor's own. When the values differ,
+`ze exabgp migrate` prints one warning that names the neighbor, the templates
+and the leaf, and never the values. To choose the value yourself, set the leaf
+once, on the neighbor or in one template, and migrate again.
+<!-- source: internal/exabgp/migration/migrate.go -- expandInheritance, overlayNeighbor, inheritedLeafWarning, neighborBlocksReplaced -->
+<!-- source: internal/exabgp/migration/yang/exabgp.yang -- inherit -->
+
 #### Explicit route-exchange policy
 
 Ze rejects EBGP route import and export when the effective direction has no

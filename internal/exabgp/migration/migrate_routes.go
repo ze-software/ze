@@ -164,9 +164,14 @@ func convertStaticToUpdate(static, dst *config.Tree) error {
 // can match is left out with a warning in result, as ExaBGP 6.0 drops it at load
 // (configuration/grammar/tree/flow.py, propagated): the config still loads, and
 // ze would refuse the route.
+//
+// A route name may repeat (exabgp.yang, flow route): each block is a route of
+// its own, converted in the order written. Every message names the route as
+// the operator wrote it, never the storage key the tree gave a repeat.
 func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 	for _, entry := range flow.GetListOrdered("route") {
 		route := entry.Value
+		name := flow.ListEntryKey("route", entry.Key)
 
 		rd, _ := route.Get("rd")
 		nextHop, _ := route.Get(routeAttributeNextHop)
@@ -185,7 +190,7 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 				}
 				if criterion == flowspec.KwTrafficClass {
 					var note string
-					value, note = flowTrafficClassDSCP(entry.Key, value)
+					value, note = flowTrafficClassDSCP(name, value)
 					if note != "" {
 						notes = append(notes, note)
 					}
@@ -201,7 +206,7 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 
 		// RFC 8955 Section 4.2
 		if err := flowRouteMatchable(route.GetContainer("match"), isIPv6); err != nil {
-			result.Warnings = append(result.Warnings, "flow route "+entry.Key+" is not migrated: "+err.Error())
+			result.Warnings = append(result.Warnings, "flow route "+name+" is not migrated: "+err.Error())
 			continue
 		}
 		result.Warnings = append(result.Warnings, notes...)
@@ -214,7 +219,7 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 		// a traffic action's (0x80). Writing them first reproduces that order.
 		var extComms []string
 		if scope := route.GetContainer("scope"); scope != nil {
-			scopeComms, err := flowScopeExtCommunities(entry.Key, scope)
+			scopeComms, err := flowScopeExtCommunities(name, scope)
 			if err != nil {
 				return err
 			}
@@ -251,7 +256,7 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 					exaRedirectToNextHop, exaRedirectToNextHopIETF, exaRedirectToNextHopSimpson:
 					redirect, err := flowRedirectAction(action, value)
 					if err != nil {
-						return fmt.Errorf("flow route %s: %w", entry.Key, err)
+						return fmt.Errorf("flow route %s: %w", name, err)
 					}
 					if redirect.nextHop != "" {
 						nextHop = redirect.nextHop
@@ -266,14 +271,14 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 				case routeAttributeExtendedCommunity:
 					// Inline extended communities: "[ origin:... origin:... ]"
 					if err := bridge.CheckExtendedCommunityList(value); err != nil {
-						return fmt.Errorf("flow route %s: %w", entry.Key, err)
+						return fmt.Errorf("flow route %s: %w", name, err)
 					}
 					inner := strings.Trim(value, "[] ")
 					extComms = append(extComms, strings.Fields(inner)...)
 				case "attribute":
 					migrated, err := migrateRawAttribute(value)
 					if err != nil {
-						return fmt.Errorf("flow route %s: %w", entry.Key, err)
+						return fmt.Errorf("flow route %s: %w", name, err)
 					}
 					rawAttr = migrated
 				}
@@ -335,7 +340,10 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 }
 
 // convertL2VPNToUpdate converts neighbor-level l2vpn blocks to Ze update blocks.
-// Handles both inline VPLS routes (flex multi-values) and named VPLS blocks (list entries).
+// Handles inline VPLS routes (flex multi-values) and VPLS blocks (list
+// entries), named (`vpls site5 { }`) or nameless (`vpls { }`): the schema
+// declares vpls a sequence, so every block is an entry and none is merged
+// into another (exabgp.yang, l2vpn vpls).
 func convertL2VPNToUpdate(l2vpn, dst *config.Tree) error {
 	// Handle inline VPLS routes (stored via AppendValue by the flex parser).
 	vplsValues := l2vpn.GetMultiValues(safiVPLS)
@@ -345,7 +353,9 @@ func convertL2VPNToUpdate(l2vpn, dst *config.Tree) error {
 		}
 	}
 
-	// Handle named VPLS routes (stored via AddListEntry by the flex parser).
+	// Handle VPLS blocks, named or nameless (stored via AddListEntry by the
+	// flex parser, a nameless one under config.KeyDefault). The name is a
+	// label ExaBGP does not send, so it is not read.
 	for _, entry := range l2vpn.GetListOrdered(safiVPLS) {
 		if err := convertNamedVPLSToUpdate(entry.Value, dst); err != nil {
 			return err
@@ -354,8 +364,9 @@ func convertL2VPNToUpdate(l2vpn, dst *config.Tree) error {
 	return nil
 }
 
-// convertNamedVPLSToUpdate converts a named VPLS block (e.g., vpls site5 { ... })
-// to a Ze update block. The block's Tree has parsed fields like endpoint, base, rd, etc.
+// convertNamedVPLSToUpdate converts one VPLS block, named (vpls site5 { ... })
+// or nameless (vpls { ... }), to a Ze update block. The block's Tree has
+// parsed fields like endpoint, base, rd, etc.
 func convertNamedVPLSToUpdate(vpls, dst *config.Tree) error {
 	if err := checkExtCommunityAttr(vpls); err != nil {
 		return fmt.Errorf("vpls: %w", err)

@@ -256,6 +256,7 @@ type ListNode struct {
 	Hidden       bool           // ze:hidden -- kept out of completion, the web editor and the annotated views; the file form still prints it
 	Ephemeral    bool           // ze:ephemeral -- present in schema, not persisted to config file
 	UserOrdered  bool           // YANG `ordered-by user` -- the entry order is part of the value, so the file form keeps it (listBlockKeys)
+	Ordered      bool           // ze:ordered -- a sequence: an entry written under a key the list already holds is another entry, never a duplicate (allowsDuplicateParsedListEntries, keepsRepeatedEntries)
 	Listener     bool           // ze:listener -- marks list as a network listener for port conflict detection
 	Filter       bool           // ze:filter -- each entry is a named route policy filter instance (internal/component/policy)
 	ReplaceWhole bool           // ze:replace-whole -- replaces an inherited keyed list entry wholesale instead of merging
@@ -744,10 +745,15 @@ func valueOrArray(typ ValueType) *ValueOrArrayNode {
 
 // FlexNode can be a flag (;), value (word;), or block ({}).
 // Used for capabilities like graceful-restart which support all three forms.
+//
+// A named block (`vpls site5 { }`) is always an entry of the list of that
+// name. A nameless block (`vpls { }`) merges into one container, unless the
+// node is a sequence (Ordered): then it is an entry too, under KeyDefault.
 type FlexNode struct {
 	children map[string]Node
 	order    []string
 	Backend  []string // ze:backend -- supporting backends; nil = unrestricted (see backend_gate.go)
+	Ordered  bool     // ze:ordered -- a sequence: each nameless block is an entry of its own, never merged into the block before it (parseFlex, keepsRepeatedEntries)
 }
 
 func (n *FlexNode) Kind() NodeKind { return NodeFlex }

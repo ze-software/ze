@@ -163,6 +163,12 @@ l2vpn {
 }
 ```
 
+The name is optional: `vpls { ... }` is a route like `vpls <name> { ... }`.
+ExaBGP adds one route per block, so two nameless blocks are two routes, and
+`ze exabgp migrate` writes one update for each.
+<!-- source: internal/exabgp/migration/yang/exabgp.yang -- l2vpn vpls -->
+<!-- source: internal/exabgp/migration/migrate_routes.go -- convertL2VPNToUpdate -->
+
 ### EVPN
 
 EVPN routes use freeform syntax (passed through to ExaBGP-compatible parser):
@@ -202,6 +208,12 @@ flow {
     }
 }
 ```
+
+The route name is a label. ExaBGP adds one route per `route` block, so two
+blocks under one name are two routes: `ze exabgp migrate` converts both, in
+the order written, and names each `flow route <name>` in its messages.
+<!-- source: internal/exabgp/migration/yang/exabgp.yang -- flow route -->
+<!-- source: internal/exabgp/migration/migrate_routes.go -- convertFlowToUpdate -->
 
 ### Scope
 

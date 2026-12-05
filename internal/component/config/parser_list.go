@@ -384,9 +384,17 @@ func (p *Parser) addParsedListEntry(tree *Tree, name string, node *ListNode, key
 	return nil
 }
 
+// allowsDuplicateParsedListEntries reports whether list node keeps a second
+// active entry written under key: a list the schema declares a sequence
+// (ze:ordered), the anonymous entries of a keyless list with a display key,
+// and a list whose only child is its content leaf. The set parser asks the
+// same question of a repeat its text declares (list_repeat.go).
 func allowsDuplicateParsedListEntries(node *ListNode, key string) bool {
 	if node == nil {
 		return false
+	}
+	if node.Ordered {
+		return true
 	}
 	if key == KeyDefault && node.KeyName == "" && node.DisplayKey != "" {
 		return true
