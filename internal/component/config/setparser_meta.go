@@ -34,7 +34,10 @@ func (p *SetParser) ParseWithMeta(input string) (*Tree, *MetaTree, error) {
 			continue
 		}
 
-		// "# text" (hash + space) is a comment
+		// "#" or "# text" (hash + space) is a comment
+		if line == "#" {
+			continue
+		}
 		if strings.HasPrefix(line, "# ") {
 			continue
 		}
@@ -156,16 +159,28 @@ func extractMeta(line string) (MetaEntry, string) {
 
 		if remaining[0] == '^' {
 			// Previous value metadata: ^value or ^"multi word value".
-			// Quoted form supports backslash escapes: \" for quote, \\ for backslash.
+			// Quoted form supports backslash escapes: \", \\, \n, \r, \t.
 			if len(remaining) > 2 && remaining[1] == '"' {
 				// Quoted: find unescaped closing quote.
 				var prev textbuf.Buffer
 				i := 2
 				for i < len(remaining) {
 					if remaining[i] == '\\' && i+1 < len(remaining) {
-						next := remaining[i+1]
-						if next == '"' || next == '\\' {
-							prev.Byte(next)
+						switch remaining[i+1] {
+						case '"', '\\':
+							prev.Byte(remaining[i+1])
+							i += 2
+							continue
+						case 'n':
+							prev.Byte('\n')
+							i += 2
+							continue
+						case 'r':
+							prev.Byte('\r')
+							i += 2
+							continue
+						case 't':
+							prev.Byte('\t')
 							i += 2
 							continue
 						}
@@ -261,7 +276,7 @@ func (p *SetParser) parseLineWithMeta(tree *Tree, meta *MetaTree, line string, e
 		if err := p.parseDelete(tree, tokens, lineNum); err != nil {
 			return err
 		}
-		if err := p.recordDeleteMeta(meta, entry, tokens); err != nil {
+		if err := p.recordDeleteMeta(tree, meta, entry, tokens); err != nil {
 			return newLineError(lineNum, err)
 		}
 		return nil
@@ -304,7 +319,7 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 			p.skipUnknownField(lineNum, name)
 			return nil
 		}
-		return lineErrorf(lineNum, "unknown field: %s%s", name, p.unknownFieldHint(name, parent, tokens))
+		return p.unknownField(lineNum, name, parent, tokens)
 	}
 	if p.replaceMembersLine {
 		switch node.(type) {
@@ -443,22 +458,27 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 				validate = true
 			}
 		}
+		clean, deactivated := stripInactiveMemberPrefix(items)
 		if validate {
-			if err := p.validateValueOrArrayItems(valueOrArray, name, tokens, items, lineNum); err != nil {
+			if err := p.validateValueOrArrayItems(valueOrArray, name, tokens, clean, lineNum); err != nil {
 				return err
 			}
 		}
-		items = normalizeLeafListMembers(valueOrArray, items)
+		clean = normalizeLeafListMembers(valueOrArray, clean)
+		deactivated = normalizeLeafListMembers(valueOrArray, deactivated)
 		whole := p.replaceMembersLine
 		switch {
 		case whole:
-			tree.SetLeafListMembers(name, items)
+			tree.SetLeafListMembers(name, clean)
 		case p.wholeLeafListNop(tokens):
 			// Activation scope is independent of metadata ownership: a bracket
 			// nop carries the full sequence but does not become replace-members.
-			p.storeWholeLeafListNop(tree, valueOrArray, name, items)
+			p.storeWholeLeafListNop(tree, valueOrArray, name, clean)
 		default:
-			p.storeValueOrArrayMembers(tree, valueOrArray, name, items)
+			p.storeValueOrArrayMembers(tree, valueOrArray, name, clean)
+		}
+		for _, member := range deactivated {
+			_ = tree.DeactivateMultiValue(name, member)
 		}
 		if hasMetadata {
 			switch {
@@ -470,13 +490,13 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 				// contested-leaf serializer when annotations accumulate.
 				meta.SetEntry(name, entry)
 			case whole:
-				entry.Value = JoinLeafListMembers(items)
+				entry.Value = JoinLeafListMembers(clean)
 				meta.SetEntry(name, entry)
 			default:
 				// Session line: one entry per member so concurrent sessions
 				// can add/remove independent members without contesting the
 				// whole leaf.
-				for _, item := range items {
+				for _, item := range clean {
 					memberEntry := entry
 					memberEntry.Member = item
 					memberEntry.Value = item
@@ -515,7 +535,7 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 		if err := p.lineKeyRefusal(tree, lineNum, list, name, tokens); err != nil {
 			return err
 		}
-		addr, err := ParseListAddress(name, list, tokens)
+		addr, err := parseListAddressForTree(tree, name, list, tokens)
 		if err != nil {
 			return p.addressLineRefusal(lineNum, tokens, err)
 		}
@@ -555,11 +575,24 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 	}
 
 	if flex, ok := node.(*FlexNode); ok {
-		// If first token matches a child, recurse into container form.
+		if len(tokens) == 0 && p.nopLine {
+			if _, hasVal := tree.Get(name); !hasVal && len(tree.GetMultiValues(name)) == 0 && tree.GetContainer(name) != nil {
+				return nil
+			}
+		}
+		// If first token matches a child, recurse into container form before
+		// checking flexListKeyRecord so `set flex child "!list-key"` stays a leaf value.
 		if len(tokens) > 0 && flex.Get(tokens[0]) != nil {
 			child := tree.GetOrCreateContainer(name)
 			childMeta := meta.GetOrCreateContainer(name)
 			return p.walkAndSetWithMeta(child, childMeta, flex, entry, tokens, lineNum)
+		}
+		// The record line of a repeat files the named entry under its storage key.
+		if handled, err := p.flexListKeyRecord(tree, flex, name, tokens, lineNum); handled {
+			return err
+		}
+		if p.nopLine && len(tokens) == 1 && tree.GetList(name)[tokens[0]] != nil {
+			return nil
 		}
 		// A named block entry, as walkAndSet reads it (setFlexValue).
 		if isFlexListEntry(flex, tokens) {
@@ -585,8 +618,7 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 		contested := len(meta.entries[name]) > 1
 		meta.mu.RUnlock()
 		if contested {
-			tree.Delete(name)
-			tree.Set(name, value)
+			tree.ReplaceFlexValue(name, value)
 			return nil
 		}
 		if len(tokens) == 0 {
@@ -616,24 +648,29 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 			key := tokens[0]
 			entries := tree.GetList(name)
 			if entries == nil || entries[key] == nil {
+				if err := p.validateInlineListKey(tree, lineNum, il, name, key, tokens); err != nil {
+					return err
+				}
 				tree.AddListEntry(name, key, NewTree())
 			}
 			return nil
 		}
 		key := tokens[0]
-		tokens = tokens[1:]
 		entries := tree.GetList(name)
-		if entries == nil {
-			entries = make(map[string]*Tree)
+		var treeEntry *Tree
+		if entries != nil {
+			treeEntry = entries[key]
 		}
-		treeEntry := entries[key]
 		if treeEntry == nil {
+			if err := p.validateInlineListKey(tree, lineNum, il, name, key, tokens); err != nil {
+				return err
+			}
 			treeEntry = NewTree()
 			tree.AddListEntry(name, key, treeEntry)
 		}
 		listMeta := meta.GetOrCreateContainer(name)
 		entryMeta := listMeta.GetOrCreateListEntry(key)
-		return p.walkAndSetWithMeta(treeEntry, entryMeta, il, entry, tokens, lineNum)
+		return p.walkAndSetWithMeta(treeEntry, entryMeta, il, entry, tokens[1:], lineNum)
 	}
 
 	return lineErrorf(lineNum, "unknown node type %T for %s", node, name)
@@ -645,12 +682,12 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 //
 // It refuses a ^previous field in the $9$ form that does not decode, and a
 // list address the codec refuses.
-func (p *SetParser) recordDeleteMeta(meta *MetaTree, entry MetaEntry, tokens []string) error {
+func (p *SetParser) recordDeleteMeta(tree *Tree, meta *MetaTree, entry MetaEntry, tokens []string) error {
 	hasMetadata := entry.User != "" || !entry.Time.IsZero() || entry.Source != ""
 	if !hasMetadata || len(tokens) == 0 {
 		return nil
 	}
-	return p.walkAndRecordDeleteMeta(meta, p.schema.root, entry, tokens)
+	return p.walkAndRecordDeleteMeta(tree, meta, p.schema.root, entry, tokens)
 }
 
 // walkAndRecordDeleteMeta navigates the meta tree in parallel with the schema
@@ -659,7 +696,7 @@ func (p *SetParser) recordDeleteMeta(meta *MetaTree, entry MetaEntry, tokens []s
 // list address the codec refuses is an error.
 //
 //nolint:cyclop // exhaustive node type dispatch mirrors walkAndSetWithMeta
-func (p *SetParser) walkAndRecordDeleteMeta(meta *MetaTree, parent Node, entry MetaEntry, tokens []string) error {
+func (p *SetParser) walkAndRecordDeleteMeta(tree *Tree, meta *MetaTree, parent Node, entry MetaEntry, tokens []string) error {
 	if len(tokens) == 0 {
 		return nil
 	}
@@ -676,7 +713,7 @@ func (p *SetParser) walkAndRecordDeleteMeta(meta *MetaTree, parent Node, entry M
 	// Leaf-list member delete: record which member the delete targets, so a
 	// replay removes that member and never the whole leaf.
 	if isMemberLeafList(node) && len(tokens) == 1 {
-		entry.Member = tokens[0]
+		entry.Member = NormalizeLeafListMember(node, tokens[0])
 		meta.SetEntry(name, entry)
 		return nil
 	}
@@ -706,8 +743,12 @@ func (p *SetParser) walkAndRecordDeleteMeta(meta *MetaTree, parent Node, entry M
 		if len(tokens) == 0 {
 			return nil // Container-level delete, no leaf metadata to record.
 		}
+		var childTree *Tree
+		if tree != nil {
+			childTree = tree.GetContainer(name)
+		}
 		childMeta := meta.GetOrCreateContainer(name)
-		return p.walkAndRecordDeleteMeta(childMeta, container, entry, tokens)
+		return p.walkAndRecordDeleteMeta(childTree, childMeta, container, entry, tokens)
 	}
 
 	// List: navigate to specific entry.
@@ -718,16 +759,25 @@ func (p *SetParser) walkAndRecordDeleteMeta(meta *MetaTree, parent Node, entry M
 		// parseDelete stops at a container the tree does not hold, before
 		// it reaches this address, so the walk is the first to parse it: an
 		// address the codec refuses would drop the session's delete record.
-		addr, err := ParseListAddress(name, list, tokens)
+		addr, err := parseListAddressForTree(tree, name, list, tokens)
 		if err != nil {
+			if p.deletedRepeatKey != "" {
+				if raw, rawErr := parseListAddress(name, list, tokens, false); rawErr == nil && raw.Key == p.deletedRepeatKey && len(tokens) == raw.Tokens {
+					return nil
+				}
+			}
 			return fmt.Errorf("delete metadata for %s: %w", name, err)
 		}
 		if len(tokens) == addr.Tokens {
 			return nil // Entry-level delete, no leaf metadata.
 		}
+		var entryTree *Tree
+		if tree != nil {
+			entryTree = tree.GetList(name)[addr.Key]
+		}
 		listMeta := meta.GetOrCreateContainer(name)
 		entryMeta := listMeta.GetOrCreateListEntry(addr.Key)
-		return p.walkAndRecordDeleteMeta(entryMeta, list, entry, tokens[addr.Tokens:])
+		return p.walkAndRecordDeleteMeta(entryTree, entryMeta, list, entry, tokens[addr.Tokens:])
 	}
 
 	// Flex: navigate into child.
@@ -735,8 +785,12 @@ func (p *SetParser) walkAndRecordDeleteMeta(meta *MetaTree, parent Node, entry M
 		if len(tokens) == 0 {
 			return nil
 		}
+		var childTree *Tree
+		if tree != nil {
+			childTree = tree.GetContainer(name)
+		}
 		childMeta := meta.GetOrCreateContainer(name)
-		return p.walkAndRecordDeleteMeta(childMeta, flex, entry, tokens)
+		return p.walkAndRecordDeleteMeta(childTree, childMeta, flex, entry, tokens)
 	}
 
 	// InlineList: navigate to specific entry.
@@ -746,9 +800,13 @@ func (p *SetParser) walkAndRecordDeleteMeta(meta *MetaTree, parent Node, entry M
 		}
 		key := tokens[0]
 		tokens = tokens[1:]
+		var entryTree *Tree
+		if tree != nil {
+			entryTree = tree.GetList(name)[key]
+		}
 		listMeta := meta.GetOrCreateContainer(name)
 		entryMeta := listMeta.GetOrCreateListEntry(key)
-		return p.walkAndRecordDeleteMeta(entryMeta, il, entry, tokens)
+		return p.walkAndRecordDeleteMeta(entryTree, entryMeta, il, entry, tokens)
 	}
 	return nil
 }

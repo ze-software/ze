@@ -27,15 +27,31 @@ func setFreeformValue(tree *Tree, name string, tokens []string, lineNum int) err
 // block entry, or value.
 func (p *SetParser) setFlexValue(tree *Tree, flex *FlexNode, name string, tokens []string, lineNum int) error {
 	if len(tokens) == 0 {
+		if p.nopLine {
+			if _, hasVal := tree.Get(name); !hasVal && len(tree.GetMultiValues(name)) == 0 && tree.GetContainer(name) != nil {
+				return nil
+			}
+		}
 		// Flag form: just the name with no value.
 		tree.Set(name, configTrue)
 		return nil
 	}
 
 	// If the first token matches a child in the flex schema, recurse into container form.
+	// Checked before flexListKeyRecord because no YANG child name carries the `#N` suffix
+	// a generated repeat storage key requires, so `set flex child "!list-key"` stays a leaf value.
 	if flex.Get(tokens[0]) != nil {
 		child := tree.GetOrCreateContainer(name)
 		return p.walkAndSet(child, flex, tokens, lineNum)
+	}
+
+	// The record line of a repeat files the named entry under its storage key.
+	if handled, err := p.flexListKeyRecord(tree, flex, name, tokens, lineNum); handled {
+		return err
+	}
+
+	if p.nopLine && len(tokens) == 1 && tree.GetList(name)[tokens[0]] != nil {
+		return nil
 	}
 
 	if isFlexListEntry(flex, tokens) {
@@ -105,7 +121,7 @@ func (p *SetParser) walkAndSetListEntry(tree *Tree, list *ListNode, name string,
 	if err := p.lineKeyRefusal(tree, lineNum, list, name, tokens); err != nil {
 		return err
 	}
-	addr, err := ParseListAddress(name, list, tokens)
+	addr, err := parseListAddressForTree(tree, name, list, tokens)
 	if err != nil {
 		return p.addressLineRefusal(lineNum, tokens, err)
 	}
@@ -121,15 +137,29 @@ func (p *SetParser) walkAndSetListEntry(tree *Tree, list *ListNode, name string,
 // walkAndSetInlineListEntry creates or finds an inline list entry and recurses.
 func (p *SetParser) walkAndSetInlineListEntry(tree *Tree, il *InlineListNode, name string, tokens []string, lineNum int) error {
 	key := tokens[0]
-	tokens = tokens[1:]
 	entries := tree.GetList(name)
-	if entries == nil {
-		entries = make(map[string]*Tree)
+	var entry *Tree
+	if entries != nil {
+		entry = entries[key]
 	}
-	entry := entries[key]
 	if entry == nil {
+		if err := p.validateInlineListKey(tree, lineNum, il, name, key, tokens); err != nil {
+			return err
+		}
 		entry = NewTree()
 		tree.AddListEntry(name, key, entry)
 	}
-	return p.walkAndSet(entry, il, tokens, lineNum)
+	return p.walkAndSet(entry, il, tokens[1:], lineNum)
+}
+
+// validateInlineListKey checks key against il.KeyType when key does not
+// address an existing repeat entry in tree.
+func (p *SetParser) validateInlineListKey(tree *Tree, lineNum int, il *InlineListNode, name, key string, tokens []string) error {
+	if _, repeat := tree.listRepeat(name, key); repeat {
+		return nil
+	}
+	if err := ValidateValue(il.KeyType, key); err != nil {
+		return p.keyLineRefusal(lineNum, name, tokens, err)
+	}
+	return nil
 }

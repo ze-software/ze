@@ -370,7 +370,7 @@ func (p *SetParser) resolveCommentListEntry(tree *Tree, list *ListNode, name str
 	if err := p.lineKeyRefusal(tree, lineNum, list, name, tokens); err != nil {
 		return nil, ListAddress{}, err
 	}
-	addr, err := ParseListAddress(name, list, tokens)
+	addr, err := parseListAddressForTree(tree, name, list, tokens)
 	if err != nil {
 		return nil, ListAddress{}, p.addressLineRefusal(lineNum, tokens, err)
 	}

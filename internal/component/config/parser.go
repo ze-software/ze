@@ -355,19 +355,20 @@ func (p *Parser) parseInactiveValueOrArray(tree *Tree, name string, node *ValueO
 		return "", err
 	}
 	if !bracket && len(items) == 1 {
-		present, inactive := tree.MultiValueMemberState(name, items[0])
+		member = NormalizeLeafListMember(node, items[0])
+		present, inactive := tree.MultiValueMemberState(name, member)
 		if inactive {
-			return items[0], nil
+			return member, nil
 		}
 		if !present {
 			if err := p.storeValueOrArray(tree, name, node, items, tok); err != nil {
 				return "", err
 			}
 		}
-		if err := tree.DeactivateMultiValue(name, items[0]); err != nil {
-			return "", p.errorf(tok, "deactivate member %s %s: %v", name, items[0], err)
+		if err := tree.DeactivateMultiValue(name, member); err != nil {
+			return "", p.errorf(tok, "deactivate member %s %s: %v", name, member, err)
 		}
-		return items[0], nil
+		return member, nil
 	}
 	if err := p.storeValueOrArray(tree, name, node, items, tok); err != nil {
 		return "", err
@@ -387,20 +388,25 @@ func (p *Parser) parseInactiveBracketMember(tree *Tree, name string, node *Brack
 	if tok.kind != tokenWord && tok.kind != tokenString {
 		return "", p.errorf(tok, "expected '[' or a member after inactive: %s, got %s", name, tok.kind)
 	}
-	member := tok.value
+	raw := tok.value
 	p.tok.next()
 	if end := p.tok.peek(); end.kind != tokenSemicolon {
-		return "", p.errorf(end, "expected ';' after inactive: %s %s, got %s", name, member, end.kind)
+		return "", p.errorf(end, "expected ';' after inactive: %s %s, got %s", name, raw, end.kind)
 	}
 	p.tok.next()
+	member := NormalizeLeafListMember(node, raw)
 	present, inactive := tree.MultiValueMemberState(name, member)
 	if inactive {
 		return member, nil
 	}
 	if !present {
-		if err := ValidateLeafValue(node.memberLeaf(), []string{name}, member); p.refusesValue(err) {
+		refusal := ValidateLeafValue(node.memberLeaf(), []string{name}, raw)
+		if p.refusesValue(refusal) {
 			end := token{kind: tokenSemicolon, line: tok.line}
-			return "", p.valueRefusal(end, err, fileFix("inactive: "+name+" ", ";"), nil, "invalid value for %s: %v", name, err)
+			return "", p.valueRefusal(end, refusal, fileFix("inactive: "+name+" ", ";"), nil, "invalid value for %s: %v", name, refusal)
+		}
+		if refusal != nil {
+			member = raw
 		}
 		tree.AddMultiValueMember(name, member)
 	}
@@ -436,8 +442,23 @@ func applyInactive(tree *Tree, name string, node Node, p *Parser, line int) {
 			}
 		}
 	case *FlexNode:
-		// Flex landed as scalar (values), multi (multiValues), or as a
-		// container -- mark whichever the parser produced.
+		// Flex can hold a container, named list entries, and scalar/multi
+		// values under the same name. Mark the exact form this statement
+		// materialized (recorded in p.stmtTree for block/list forms) before
+		// falling back to scalar/multi values.
+		if sub := tree.GetContainer(name); sub != nil {
+			if p.stmtTree == sub {
+				sub.SetInactive(true)
+				return
+			}
+		}
+		if ordered := tree.GetListOrdered(name); len(ordered) > 0 {
+			last := ordered[len(ordered)-1].Value
+			if last != nil && p.stmtTree == last {
+				last.SetInactive(true)
+				return
+			}
+		}
 		if _, ok := tree.Get(name); ok {
 			tree.SetLeafInactive(name, true)
 			return

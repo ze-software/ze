@@ -37,15 +37,27 @@ func hasFlattenExtension(entry *model.Node) bool {
 	return false
 }
 
+// CanFlattenContainer reports whether a container's data has the shape the flat
+// form can carry.
+func CanFlattenContainer(tree *Tree, node *ContainerNode) bool {
+	return canFlattenContainer(tree, node)
+}
+
 // canFlattenContainer reports whether a container's DATA has the one shape the
-// flat form can carry: list entries and nothing else. A leaf, a nested
-// container, an inactive marker on the container itself, or a list written as a
-// list the printer writes positionally (a group of rows, or on a screen its one
-// row on its own line) has no flat spelling, so the caller falls back to the
-// next form serializeNode tries: in FormScreen the inline line when the
-// container holds that list's one row alone ("bind target lg x",
+// flat form can carry: active list entries and nothing else. A leaf, a nested
+// container, an inactive marker on the container or any list entry, or a list
+// the printer writes positionally (a group of rows, or on a screen its one row
+// on its own line) has no flat spelling, so the caller falls back to the next
+// form serializeNode tries: in FormScreen the inline line when the container
+// holds that list's one row alone ("bind target lg x",
 // Form.canInlineContainer), else the nested block, which is always valid.
 func canFlattenContainer(tree *Tree, node *ContainerNode) bool {
+	if tree == nil {
+		return false
+	}
+	if node == nil {
+		return false
+	}
 	tree.mu.RLock()
 	defer tree.mu.RUnlock()
 
@@ -71,6 +83,12 @@ func canFlattenContainer(tree *Tree, node *ContainerNode) bool {
 	}
 	for name, entries := range tree.lists {
 		for _, entry := range entries {
+			if entry == nil {
+				continue
+			}
+			if entry.IsInactive() {
+				return false
+			}
 			if entry.hasStatementComments() {
 				return false
 			}

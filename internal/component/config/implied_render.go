@@ -613,25 +613,25 @@ func annotateWrittenFilterLines(writtenText string, filters []ImpliedFilterMembe
 		// Strip inline trailing comment outside quotes before inspecting block braces.
 		code, hasComment := stripUnquotedComment(trimmed)
 
-		if len(pathStack) >= 2 && isFiltersStatement(code) && !hasComment {
-			dir := pathStack[len(pathStack)-1]
-			targetPath := "/" + textbuf.Join(pathStack[:len(pathStack)-1], "/")
-			indices := byKey[filterTargetDirKey{targetPath: targetPath, direction: dir}]
-			if len(indices) == 0 && strings.HasSuffix(targetPath, "/filter") {
-				stripped := strings.TrimSuffix(targetPath, "/filter")
-				indices = byKey[filterTargetDirKey{targetPath: stripped, direction: dir}]
-			}
-			if len(indices) > 0 {
-				var note textbuf.Buffer
-				note.Byte(' ').Str(impliedPrefix)
-				for j, fi := range indices {
-					if j > 0 {
-						note.Str("; ")
-					}
-					note.Str(sanitizeImpliedComment(formatImpliedFilterAnnotation(&filters[fi])))
-					placed[fi] = true
+		if !hasComment {
+			if targetPath, dir, ok := writtenFilterTargetDir(code, pathStack); ok {
+				indices := byKey[filterTargetDirKey{targetPath: targetPath, direction: dir}]
+				if len(indices) == 0 && strings.HasSuffix(targetPath, "/filter") {
+					stripped := strings.TrimSuffix(targetPath, "/filter")
+					indices = byKey[filterTargetDirKey{targetPath: stripped, direction: dir}]
 				}
-				lines[idx] = raw + note.String()
+				if len(indices) > 0 {
+					var note textbuf.Buffer
+					note.Byte(' ').Str(impliedPrefix)
+					for j, fi := range indices {
+						if j > 0 {
+							note.Str("; ")
+						}
+						note.Str(sanitizeImpliedComment(formatImpliedFilterAnnotation(&filters[fi])))
+						placed[fi] = true
+					}
+					lines[idx] = raw + note.String()
+				}
 			}
 		}
 
@@ -663,6 +663,43 @@ func annotateWrittenFilterLines(writtenText string, filters []ImpliedFilterMembe
 		}
 	}
 	return textbuf.Join(lines, "\n"), remaining
+}
+
+// writtenFilterTargetDir reports whether code is a written `filters ...` line
+// (either inside an explicit direction block or inlined as `import filters ...`
+// or `export filters ...`) and returns its target path and direction.
+func writtenFilterTargetDir(code string, pathStack []string) (targetPath, dir string, ok bool) {
+	stripped := strings.TrimSpace(strings.TrimPrefix(code, "inactive:"))
+	if len(pathStack) >= 2 && isFiltersStatement(stripped) {
+		dir = pathStack[len(pathStack)-1]
+		targetPath = "/" + textbuf.Join(pathStack[:len(pathStack)-1], "/")
+		return targetPath, dir, true
+	}
+	if len(pathStack) >= 1 {
+		if d, rest, matched := splitInlineFilterDirection(stripped); matched && isFiltersStatement(rest) {
+			return "/" + textbuf.Join(pathStack, "/"), d, true
+		}
+	}
+	return "", "", false
+}
+
+// splitInlineFilterDirection splits an inlined `import filters ...` or
+// `export filters ...` statement into its direction and the remaining text.
+func splitInlineFilterDirection(code string) (dir, rest string, ok bool) {
+	for _, candidate := range []string{"import", "export"} {
+		after, found := strings.CutPrefix(code, candidate)
+		if !found {
+			continue
+		}
+		if after == "" {
+			continue
+		}
+		if after[0] != ' ' && after[0] != '\t' {
+			continue
+		}
+		return candidate, strings.TrimSpace(after), true
+	}
+	return "", "", false
 }
 
 func isFiltersStatement(code string) bool {

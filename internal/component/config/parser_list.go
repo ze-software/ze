@@ -33,9 +33,15 @@ func (p *Parser) parseList(tree *Tree, name string, node *ListNode) error {
 			return p.addParsedListEntry(tree, name, node, KeyDefault, NewTree(), tok.line)
 		}
 
-		// If the first word is a known child field → anonymous entry
-		if (inner.kind == tokenWord || inner.kind == tokenString) && node.Get(inner.value) != nil {
-			return p.parseListFieldBlock(tree, name, node, KeyDefault, inner.line)
+		// If the first word is an inactive: prefix or a known child field -> anonymous entry.
+		// Quoted tokens are always entry keys (never keywords), so they enter parseListInlineBlock.
+		if inner.kind == tokenWord {
+			if inner.value == InactiveLeafName+":" {
+				return p.parseListFieldBlock(tree, name, node, KeyDefault, inner.line)
+			}
+			if node.Get(inner.value) != nil {
+				return p.parseListFieldBlock(tree, name, node, KeyDefault, inner.line)
+			}
 		}
 
 		// Otherwise → block of inline entries (each line = key [positional values...] ;)
@@ -45,6 +51,7 @@ func (p *Parser) parseList(tree *Tree, name string, node *ListNode) error {
 	// Word — this is the key
 	if tok.kind == tokenWord || tok.kind == tokenString {
 		key := tok.value
+		keyLine := tok.line
 		p.tok.next()
 
 		if err := ValidateListKey(node, []string{name}, key); err != nil {
@@ -60,7 +67,7 @@ func (p *Parser) parseList(tree *Tree, name string, node *ListNode) error {
 		}
 
 		// key [values...] ; — single inline entry with positional values
-		return p.parseListInlineEntry(tree, name, node, key)
+		return p.parseListInlineEntry(tree, name, node, key, keyLine)
 	}
 
 	return p.errorf(tok, "expected key or '{' for %s, got %s", name, tok.kind)
@@ -165,7 +172,7 @@ func (p *Parser) parseListInlineBlock(tree *Tree, name string, node *ListNode) e
 			continue
 		}
 
-		if err := p.parseListInlineEntry(tree, name, node, key); err != nil {
+		if err := p.parseListInlineEntry(tree, name, node, key, tok.line); err != nil {
 			return err
 		}
 	}
@@ -183,7 +190,7 @@ func (p *Parser) parseListInlineBlock(tree *Tree, name string, node *ListNode) e
 //     `nth 2 { asn [ 3491 ]; }` produce one tree.
 //   - Every other kind takes the space-joined text, brackets included, which is
 //     the NLRI form above.
-func (p *Parser) parseListInlineEntry(tree *Tree, name string, node *ListNode, key string) error {
+func (p *Parser) parseListInlineEntry(tree *Tree, name string, node *ListNode, key string, keyLine int) error {
 	entry := NewTree()
 	children := node.Children()
 
@@ -192,12 +199,14 @@ func (p *Parser) parseListInlineEntry(tree *Tree, name string, node *ListNode, k
 	lastIdx := len(children) - 1
 	childIdx := 0
 	var lastParts []string
+	var endTok token
 
 	lastIsLeafList := lastIdx >= 0 && isInlineLeafListChild(node.Get(children[lastIdx]))
 
 	for {
 		tok := p.tok.peek()
 		if tok.kind == tokenSemicolon {
+			endTok = tok
 			p.tok.next()
 			break
 		}
@@ -243,7 +252,7 @@ func (p *Parser) parseListInlineEntry(tree *Tree, name string, node *ListNode, k
 			// MEMBER, through the store the block form uses: a plain Set
 			// stored it where no printer reads a leaf-list, so `ze config fmt`
 			// dropped it (FuzzFormatRoundTrip, `pppoe { interface 0 0 }`).
-			if err := p.setInlineLastChild(entry, name, node, children[childIdx], []string{tok.value}); err != nil {
+			if err := p.setInlineLastChild(entry, name, node, children[childIdx], []string{tok.value}, tok); err != nil {
 				return prependSyntaxPath(err, key)
 			}
 			childIdx++
@@ -255,9 +264,13 @@ func (p *Parser) parseListInlineEntry(tree *Tree, name string, node *ListNode, k
 			if err != nil {
 				return p.errorf(tok, "%v", err)
 			}
-			if err := validateInlineListChildValue(node, children[childIdx], value); p.refusesValue(err) {
-				return p.valueRefusal(tok, err, fileFix(children[childIdx]+" ", ";"), []string{key, children[childIdx]},
-					"invalid value for %s.%s: %v", name, children[childIdx], err)
+			refusal := validateInlineListChildValue(node, children[childIdx], value)
+			if p.refusesValue(refusal) {
+				return p.valueRefusal(tok, refusal, fileFix(children[childIdx]+" ", ";"), []string{key, children[childIdx]},
+					"invalid value for %s.%s: %v", name, children[childIdx], refusal)
+			}
+			if refusal == nil {
+				value = NormalizeLeafNodeValue(leaf, value)
 			}
 			entry.Set(children[childIdx], value)
 			childIdx++
@@ -270,12 +283,12 @@ func (p *Parser) parseListInlineEntry(tree *Tree, name string, node *ListNode, k
 
 	// Store collected values in the last child
 	if lastIdx >= 0 && len(lastParts) > 0 {
-		if err := p.setInlineLastChild(entry, name, node, children[lastIdx], lastParts); err != nil {
+		if err := p.setInlineLastChild(entry, name, node, children[lastIdx], lastParts, endTok); err != nil {
 			return prependSyntaxPath(err, key)
 		}
 	}
 
-	return p.addParsedListEntry(tree, name, node, key, entry, p.tok.line)
+	return p.addParsedListEntry(tree, name, node, key, entry, keyLine)
 }
 
 // refuseInlineSlot refuses a value of a one-line list entry that lands on a
@@ -325,9 +338,7 @@ func isInlineLeafListChild(child Node) bool {
 // setInlineLastChild writes the tokens an inline list entry collected for its
 // last child. A leaf-list child takes them as members through the same store the
 // block form uses; every other kind takes the space-joined string.
-func (p *Parser) setInlineLastChild(entry *Tree, name string, node *ListNode, childName string, parts []string) error {
-	tok := token{line: p.tok.line}
-
+func (p *Parser) setInlineLastChild(entry *Tree, name string, node *ListNode, childName string, parts []string, tok token) error {
 	// The two stores leave the leaf's name to parseNode, which this path
 	// does not cross, so it is named here.
 	switch child := node.Get(childName).(type) {
@@ -344,8 +355,12 @@ func (p *Parser) setInlineLastChild(entry *Tree, name string, node *ListNode, ch
 	if err != nil {
 		return p.errorf(tok, "%v", err)
 	}
-	if err := validateInlineListChildValue(node, childName, value); p.refusesValue(err) {
-		return p.valueRefusal(tok, err, fileFix(childName+" ", ";"), []string{childName}, "invalid value for %s.%s: %v", name, childName, err)
+	refusal := validateInlineListChildValue(node, childName, value)
+	if p.refusesValue(refusal) {
+		return p.valueRefusal(tok, refusal, fileFix(childName+" ", ";"), []string{childName}, "invalid value for %s.%s: %v", name, childName, refusal)
+	}
+	if refusal == nil {
+		value = NormalizeLeafNodeValue(leaf, value)
 	}
 	entry.Set(childName, value)
 	return nil
@@ -423,10 +438,12 @@ func (p *Parser) listKeyRefusal(tok token, name, key string, err error) error {
 // replaces, so the leaf stays single-valued and a repeated statement wins.
 func (p *Parser) parseMultiLeaf(tree *Tree, name string, node *MultiLeafNode) error {
 	var words []string
+	var endTok token
 
 	for {
 		tok := p.tok.peek()
 		if tok.kind == tokenSemicolon {
+			endTok = tok
 			p.tok.next()
 			break
 		}
@@ -441,11 +458,11 @@ func (p *Parser) parseMultiLeaf(tree *Tree, name string, node *MultiLeafNode) er
 	// SetSlice with no words would delete the leaf, so a statement that names
 	// no value would read as one that was never written.
 	if len(words) == 0 {
-		return p.errorf(token{line: p.tok.line}, "expected value for %s, got ';'", name)
+		return p.errorf(endTok, "expected value for %s, got ';'", name)
 	}
 	joined := textbuf.Join(words, " ")
 	if err := ValidateLeafValue(node.memberLeaf(), []string{name}, joined); p.refusesValue(err) {
-		return p.valueRefusal(token{kind: tokenSemicolon, line: p.tok.line}, err, fileFix(name+" ", ";"), nil, "invalid value for %s: %v", name, err)
+		return p.valueRefusal(endTok, err, fileFix(name+" ", ";"), nil, "invalid value for %s: %v", name, err)
 	}
 	tree.SetSlice(name, words)
 	return nil

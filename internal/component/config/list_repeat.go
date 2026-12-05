@@ -249,9 +249,16 @@ func (p *SetParser) listKeyRecord(tree *Tree, list *ListNode, name string, token
 	return true, nil
 }
 
-// inlineListKeyRecord is listKeyRecord for an inline list, whose address is
-// one word: `<storage key> !list-key <key as written>`.
-func (p *SetParser) inlineListKeyRecord(tree *Tree, il *InlineListNode, name string, tokens []string, lineNum int) (handled bool, err error) {
+// singleWordListKeyRecord reads a single-word-key `!list-key` record line
+// (`<storage key> !list-key <key as written>`) for inline-list and Flex nodes.
+func (p *SetParser) singleWordListKeyRecord(
+	tree *Tree,
+	name string,
+	tokens []string,
+	lineNum int,
+	validateWritten func(string) error,
+	admits func(existing, incoming *Tree) bool,
+) (handled bool, err error) {
 	if len(tokens) < 2 {
 		return false, nil
 	}
@@ -264,6 +271,11 @@ func (p *SetParser) inlineListKeyRecord(tree *Tree, il *InlineListNode, name str
 			name, storage, configvalue.ListKeyField, len(tokens)-2, recordLineFix(p.lineAt(tokens), tokens[:1]))
 	}
 	written := tokens[2]
+	if validateWritten != nil {
+		if err := validateWritten(written); err != nil {
+			return true, lineErrorf(lineNum, "invalid key for %s: %w", name, err)
+		}
+	}
 	place := recordPlace{path: p.lineAt(tokens), address: tokens[:1], written: []string{written}}
 	if err := refuseListKeyRecord(tree, place, name, storage, written, lineNum); err != nil {
 		return true, err
@@ -272,9 +284,27 @@ func (p *SetParser) inlineListKeyRecord(tree *Tree, il *InlineListNode, name str
 	p.repeats = append(p.repeats, declaredRepeat{
 		tree: tree, name: name, storage: storage, written: written,
 		path: p.lineAt(tokens), address: tokens[:1], lineNum: lineNum,
-		admits: func(existing, incoming *Tree) bool { return allowsDuplicateInlineListEntry(il, existing, incoming) },
+		admits: admits,
 	})
 	return true, nil
+}
+
+// inlineListKeyRecord is listKeyRecord for an inline list, whose address is
+// one word: `<storage key> !list-key <key as written>`.
+func (p *SetParser) inlineListKeyRecord(tree *Tree, il *InlineListNode, name string, tokens []string, lineNum int) (handled bool, err error) {
+	return p.singleWordListKeyRecord(tree, name, tokens, lineNum,
+		func(written string) error { return ValidateValue(il.KeyType, written) },
+		func(existing, incoming *Tree) bool { return allowsDuplicateInlineListEntry(il, existing, incoming) },
+	)
+}
+
+// flexListKeyRecord is listKeyRecord for a Flex node's named block entries,
+// whose address is one word: `<storage key> !list-key <key as written>`.
+// It matches parseFlexValue, which admits repeated named blocks on a FlexNode.
+func (p *SetParser) flexListKeyRecord(tree *Tree, _ *FlexNode, name string, tokens []string, lineNum int) (handled bool, err error) {
+	return p.singleWordListKeyRecord(tree, name, tokens, lineNum, nil,
+		func(_, _ *Tree) bool { return true },
+	)
 }
 
 // refuseListKeyRecord refuses a record line whose storage key is not one the
@@ -386,7 +416,7 @@ func (p *SetParser) lineEntry(tree *Tree, list *ListNode, tokens []string, addr 
 // value the key leaf refuses is an address, the generated key the tree stores
 // the repeat under.
 func addressesRepeat(tree *Tree, list *ListNode, name string, tokens []string) bool {
-	addr, err := ParseListAddress(name, list, tokens)
+	addr, err := parseListAddressForTree(tree, name, list, tokens)
 	if err != nil {
 		return false
 	}

@@ -55,7 +55,10 @@ func DetectFormat(content string) ConfigFormat {
 			continue
 		}
 
-		// "# text" (hash + space) is a comment -- skip it
+		// "#" or "# text" (hash alone or hash + space) is a comment -- skip it
+		if line == "#" {
+			continue
+		}
 		if strings.HasPrefix(line, "# ") {
 			continue
 		}
@@ -169,7 +172,7 @@ func serializeSetChild(b *textbuf.Buffer, tree *Tree, name string, node Node, pr
 		}
 
 	case *MultiLeafNode:
-		if v, ok := tree.values[name]; ok {
+		if v, ok := multiLeafText(tree, name); ok {
 			leafPath := prefix + name
 			writeSetLeafLeading(b, tree, name, leafPath)
 			b.Str(setOrNop(tree, name))
@@ -488,6 +491,9 @@ func serializeSetFreeform(b *textbuf.Buffer, tree *Tree, name, prefix string) {
 
 	blockPath := prefix + name
 	writeSetBlockBefore(b, child, blockPath)
+	if child.IsInactive() {
+		b.Str(cmdInactive).Byte(' ').Str(blockPath).Byte('\n')
+	}
 
 	// child is a separate Tree from the outer RLock holder; lock it
 	// before reading its values map.
@@ -500,11 +506,11 @@ func serializeSetFreeform(b *textbuf.Buffer, tree *Tree, name, prefix string) {
 
 	for _, k := range keys {
 		v := child.values[k]
-		b.Str("set ")
+		b.Str(setOrNop(child, k))
 		b.Str(prefix)
 		b.Str(name)
 		b.Str(" ")
-		b.Str(k)
+		b.Str(QuoteIfNeeded(k))
 		if v != configTrue {
 			b.Str(" ")
 			b.Str(QuoteIfNeeded(v))
@@ -520,13 +526,32 @@ func serializeSetFreeform(b *textbuf.Buffer, tree *Tree, name, prefix string) {
 func serializeSetFlex(b *textbuf.Buffer, tree *Tree, name string, node *FlexNode, prefix string) {
 	var tb textbuf.Buffer
 	leafPath := prefix + name
+	child := tree.containers[name]
+	writeContainer := func() {
+		writeSetBlockBefore(b, child, leafPath)
+		// nop names the scalar flag; inactive names the block carrier.
+		if child.IsInactive() {
+			b.Str(cmdInactive).Byte(' ').Str(leafPath).Byte('\n')
+		}
+		childPrefix := tb.Reset().Str(prefix).Str(name).Byte(' ').String()
+		serializeSetNode(b, child, node, childPrefix)
+		writeSetBlockAfter(b, child, leafPath)
+	}
+	// An inactive line after a scalar value deactivates the whole flex name
+	// (walkAndMarkInactive), so an inactive container precedes any scalar value.
+	blockFirst := child != nil && child.IsInactive()
+	if blockFirst {
+		writeContainer()
+	}
+
 	_, hasVal := tree.values[name]
 	mv := tree.multiValues[name]
 	if hasVal || len(mv) > 0 {
 		writeSetLeafLeading(b, tree, name, leafPath)
+		cmd := setOrNop(tree, name)
 		if hasVal {
 			v := tree.values[name]
-			b.Str("set ")
+			b.Str(cmd)
 			b.Str(prefix)
 			b.Str(name)
 			if v != configTrue {
@@ -534,24 +559,24 @@ func serializeSetFlex(b *textbuf.Buffer, tree *Tree, name string, node *FlexNode
 				b.Str(QuoteIfNeeded(v))
 			}
 			b.Str("\n")
-		}
-		for _, v := range mv {
-			b.Str("set ")
-			b.Str(prefix)
-			b.Str(name)
-			b.Str(" ")
-			b.Str(QuoteIfNeeded(v))
-			b.Str("\n")
+		} else {
+			for _, v := range mv {
+				b.Str(cmd)
+				b.Str(prefix)
+				b.Str(name)
+				b.Str(" ")
+				b.Str(QuoteIfNeeded(v))
+				b.Str("\n")
+			}
 		}
 		writeSetLeafTrailing(b, tree, name, leafPath)
 	}
 
 	// Container form
-	if child := tree.containers[name]; child != nil {
-		writeSetBlockBefore(b, child, leafPath)
-		childPrefix := tb.Reset().Str(prefix).Str(name).Byte(' ').String()
-		serializeSetNode(b, child, node, childPrefix)
-		writeSetBlockAfter(b, child, leafPath)
+	if child != nil {
+		if !blockFirst {
+			writeContainer()
+		}
 	}
 
 	// List entries
@@ -559,10 +584,20 @@ func serializeSetFlex(b *textbuf.Buffer, tree *Tree, name string, node *FlexNode
 		keys := ListEntryKeys(entries, tree.listOrder[name])
 		for _, key := range keys {
 			entry := entries[key]
-			entryPath := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(tree.listEntryKeyLocked(name, key))).String()
+			if entry == nil {
+				continue
+			}
+			entryPath := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(key)).String()
+			written := tree.listEntryKeyLocked(name, key)
+			writeListKeyRecord(b, entryPath, key, written, []string{written})
 			writeSetBlockBefore(b, entry, entryPath)
 			entryPrefix := tb.Reset().Str(entryPath).Byte(' ').String()
 			serializeSetNode(b, entry, node, entryPrefix)
+			// inactive creates an empty named entry or marks an existing one
+			// without colliding with a scalar flex value.
+			if entry.IsInactive() {
+				b.Str(cmdInactive).Byte(' ').Str(entryPath).Byte('\n')
+			}
 			writeSetBlockAfter(b, entry, entryPath)
 		}
 	}
@@ -580,6 +615,9 @@ func serializeSetInlineList(b *textbuf.Buffer, tree *Tree, name string, node *In
 
 	for _, key := range keys {
 		entry := entries[key]
+		if entry == nil {
+			continue
+		}
 		// The address is the storage key and a repeat opens with its record
 		// line, as a keyed list entry does (serializeSetList).
 		entryPath := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(key)).String()
@@ -588,25 +626,12 @@ func serializeSetInlineList(b *textbuf.Buffer, tree *Tree, name string, node *In
 		entryPrefix := tb.Reset().Str(entryPath).Byte(' ').String()
 
 		writeSetBlockBefore(b, entry, entryPath)
-		// entry is a separate Tree: lock it before reading entry.values
-		// directly (the caller's lock covers tree, not entry).
-		entry.mu.RLock()
-		for _, childName := range node.Children() {
-			v, ok := entry.values[childName]
-			if !ok {
-				continue
-			}
-			childPath := entryPrefix + childName
-			writeSetLeafLeading(b, entry, childName, childPath)
-			b.Str("set ")
-			b.Str(entryPrefix)
-			b.Str(childName)
-			b.Str(" ")
-			b.Str(QuoteIfNeeded(v))
-			b.Str("\n")
-			writeSetLeafTrailing(b, entry, childName, childPath)
+		start := b.Len()
+		emitStructuralNop(b, entry, entryPath)
+		serializeSetNode(b, entry, node, entryPrefix)
+		if b.Len() == start {
+			b.Str("set ").Str(entryPath).Byte('\n')
 		}
-		entry.mu.RUnlock()
 		writeSetBlockAfter(b, entry, entryPath)
 	}
 }
@@ -629,7 +654,7 @@ func serializeSetExtraValues(b *textbuf.Buffer, tree *Tree, children []string, p
 	for _, k := range extraKeys {
 		leafPath := prefix + k
 		writeSetLeafLeading(b, tree, k, leafPath)
-		b.Str("set ")
+		b.Str(setOrNop(tree, k))
 		b.Str(prefix)
 		b.Str(k)
 		b.Str(" ")
@@ -677,14 +702,25 @@ func writeMetaPrefix(b *textbuf.Buffer, e MetaEntry) {
 	}
 	if e.Previous != "" {
 		b.Str("^")
-		if strings.ContainsAny(e.Previous, " \"\\") {
-			// Quote and escape backslashes then double quotes.
-			// Order matters: escape \ first to avoid double-escaping \".
-			escaped := strings.ReplaceAll(e.Previous, "\\", "\\\\")
-			escaped = strings.ReplaceAll(escaped, "\"", "\\\"")
-			b.Str("\"")
-			b.Str(escaped)
-			b.Str("\"")
+		if strings.ContainsAny(e.Previous, " \"\\\n\r\t") {
+			b.Byte('"')
+			for i := range len(e.Previous) {
+				switch e.Previous[i] {
+				case '\\':
+					b.Str(`\\`)
+				case '"':
+					b.Str(`\"`)
+				case '\n':
+					b.Str(`\n`)
+				case '\r':
+					b.Str(`\r`)
+				case '\t':
+					b.Str(`\t`)
+				default:
+					b.Byte(e.Previous[i])
+				}
+			}
+			b.Byte('"')
 		} else {
 			b.Str(e.Previous)
 		}
@@ -755,7 +791,7 @@ func serializeSetMetaChild(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name s
 		}
 
 	case *MultiLeafNode:
-		if v, ok := tree.values[name]; ok {
+		if v, ok := multiLeafText(tree, name); ok {
 			leafPath := tb.Reset().Str(prefix).Str(name).String()
 			writeSetLeafLeading(b, tree, name, leafPath)
 			pathPfx := tb.Reset().Str(prefix).Str(name).Byte(' ').String()
@@ -1145,43 +1181,60 @@ func serializeSetMetaList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name st
 }
 
 // leafLineWriter is a function that writes a single leaf line with metadata.
-// pathPrefix is the path up to and including the trailing space before the value.
-// value is the formatted value (may be empty for flag-style entries).
-// writeMetaLeafLine satisfies this signature for metadata-aware set serialization.
-type leafLineWriter func(b *textbuf.Buffer, meta *MetaTree, name, pathPrefix, value string)
+// cmd is "set " or "nop ". pathPrefix is the path up to and including the
+// trailing space before the value. value is the formatted value (may be empty
+// for flag-style entries). writeMetaLeafLineCmd satisfies this signature for
+// metadata-aware set serialization.
+type leafLineWriter func(b *textbuf.Buffer, meta *MetaTree, name, cmd, pathPrefix, value string)
 
 // serializeSetMetaFreeform handles freeform nodes with metadata.
 func serializeSetMetaFreeform(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name, prefix string) {
-	writeFreeformLines(b, tree, meta, name, prefix, writeMetaLeafLine)
+	writeFreeformLines(b, tree, meta, name, prefix, writeMetaLeafLineCmd)
 }
 
 // serializeSetMetaFlex handles flex nodes with metadata.
 func serializeSetMetaFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node *FlexNode, prefix string) {
-	writeFlexLines(b, tree, meta, name, node, prefix, writeMetaLeafLine)
+	writeFlexLines(b, tree, meta, name, node, prefix)
 }
 
 // serializeSetMetaInlineList handles inline list entries with metadata.
 func serializeSetMetaInlineList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node *InlineListNode, prefix string) {
-	writeInlineListLines(b, tree, meta, name, node, prefix, writeMetaLeafLine)
+	writeInlineListLines(b, tree, meta, name, node, prefix)
 }
 
 // writeFreeformLines is the shared implementation for freeform serialization.
 //
 // The non-meta writer ignores the childMeta argument (the nil path of
-// writeLine). The meta writer (writeMetaLeafLine) reads childMeta.entries,
+// writeLine). The meta writer (writeMetaLeafLineCmd) reads childMeta.entries,
 // which lives on a sub-MetaTree that the caller's meta.mu.RLock does NOT
 // cover; lock it here before handing it to writeLine.
 func writeFreeformLines(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name, prefix string, writeLine leafLineWriter) {
 	var tb textbuf.Buffer
 	child := tree.containers[name]
+	childMeta := metaContainerChild(meta, name)
 	if child == nil {
+		if childMeta == nil {
+			return
+		}
+		childMeta.mu.RLock()
+		keys := make([]string, 0, len(childMeta.entries))
+		for key := range childMeta.entries {
+			keys = append(keys, key)
+		}
+		slices.Sort(keys)
+		for _, k := range keys {
+			keyPrefix := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(k)).String()
+			writeFreeformMetaDeleteOrSet(b, childMeta.entries[k], keyPrefix)
+		}
+		childMeta.mu.RUnlock()
 		return
 	}
 
 	blockPath := prefix + name
 	writeSetBlockBefore(b, child, blockPath)
-
-	childMeta := metaContainerChild(meta, name)
+	if child.IsInactive() {
+		b.Str(cmdInactive).Byte(' ').Str(blockPath).Byte('\n')
+	}
 
 	// child is a separate Tree; lock it before reading its values map.
 	child.mu.RLock()
@@ -1194,27 +1247,27 @@ func writeFreeformLines(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name, pre
 		keys = append(keys, k)
 	}
 	if childMeta != nil {
-		for key, entries := range childMeta.entries {
+		for key := range childMeta.entries {
 			if _, present := child.values[key]; present {
 				continue
 			}
-			for _, entry := range entries {
-				if entry.Source != "" && entry.Value == "" {
-					keys = append(keys, key)
-					break
-				}
-			}
+			keys = append(keys, key)
 		}
 	}
 	slices.Sort(keys)
 
 	for _, k := range keys {
-		v := child.values[k]
+		v, present := child.values[k]
 		keyPrefix := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(k)).String()
+		if !present {
+			writeFreeformMetaDeleteOrSet(b, childMeta.entries[k], keyPrefix)
+			continue
+		}
+		cmd := setOrNop(child, k)
 		if v == configTrue {
-			writeLine(b, childMeta, k, keyPrefix, "")
+			writeLine(b, childMeta, k, cmd, keyPrefix, "")
 		} else {
-			writeLine(b, childMeta, k, tb.Reset().Str(keyPrefix).Byte(' ').String(), QuoteIfNeeded(v))
+			writeLine(b, childMeta, k, cmd, tb.Reset().Str(keyPrefix).Byte(' ').String(), QuoteIfNeeded(v))
 		}
 	}
 	if childMeta != nil {
@@ -1225,61 +1278,112 @@ func writeFreeformLines(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name, pre
 	writeSetBlockAfter(b, child, blockPath)
 }
 
-// writeFlexLines is the shared implementation for flex node serialization.
-// Container/list children always use serializeSetMetaNode (which recurses
-// through the standard child dispatch, reaching leaves that call writeLine).
-func writeFlexLines(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node *FlexNode, prefix string, writeLine leafLineWriter) {
+// writeFreeformMetaDeleteOrSet emits metadata-bearing delete/set lines for a
+// freeform key absent from the live tree.
+func writeFreeformMetaDeleteOrSet(b *textbuf.Buffer, entries []MetaEntry, keyPrefix string) {
+	for _, e := range entries {
+		writeMetaPrefix(b, e)
+		if e.Value == "" {
+			b.Str("delete ").Str(keyPrefix).Byte('\n')
+		} else {
+			b.Str("set ").Str(keyPrefix).Byte(' ').Str(QuoteIfNeeded(e.Value)).Byte('\n')
+		}
+	}
+}
+
+// writeFlexLines is the shared implementation for metadata-aware flex node serialization.
+// Container/list children use serializeSetMetaNode, which recurses through the
+// standard child dispatch.
+func writeFlexLines(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node *FlexNode, prefix string) {
 	var tb textbuf.Buffer
 	leafPath := prefix + name
+	child := tree.containers[name]
+	writeContainer := func() {
+		writeSetBlockBefore(b, child, leafPath)
+		if child.IsInactive() {
+			b.Str(cmdInactive).Byte(' ').Str(leafPath).Byte('\n')
+		}
+		childPrefix := tb.Reset().Str(prefix).Str(name).Byte(' ').String()
+		serializeSetMetaNode(b, child, metaContainerChild(meta, name), node, childPrefix)
+		writeSetBlockAfter(b, child, leafPath)
+	}
+	// As in serializeSetFlex: an inactive container precedes any scalar value
+	// so its inactive marker names the container alone.
+	blockFirst := child != nil && child.IsInactive()
+	if blockFirst {
+		writeContainer()
+	}
+
 	contested := meta != nil && len(meta.entries[name]) > 1
 	_, hasVal := tree.values[name]
 	mv := tree.multiValues[name]
-	if contested || hasVal || len(mv) > 0 {
+	if hasVal || len(mv) > 0 {
 		writeSetLeafLeading(b, tree, name, leafPath)
-		if contested {
+		cmd := setOrNop(tree, name)
+		switch {
+		case contested:
 			// The line writer emits every competing whole-leaf assignment.
 			// Calling it per occurrence would multiply the contested records.
-			writeLine(b, meta, name, prefix+name+" ", "")
-		} else {
+			// A deleted flex leaf (neither values nor multiValues) is left to
+			// writeDeleteMetaLines so its records are emitted once.
+			fallbackPrefix := prefix + name
+			fallbackValue := ""
 			if hasVal {
-				v := tree.values[name]
-				if v == configTrue {
-					writeLine(b, meta, name, prefix+name, "")
-				} else {
-					writeLine(b, meta, name, prefix+name+" ", QuoteIfNeeded(v))
+				if v := tree.values[name]; v != configTrue {
+					fallbackPrefix += " "
+					fallbackValue = QuoteIfNeeded(v)
 				}
+			} else if len(mv) > 0 {
+				fallbackPrefix += " "
+				fallbackValue = QuoteIfNeeded(mv[0])
 			}
-
+			writeMetaLeafLineCmd(b, meta, name, cmd, fallbackPrefix, fallbackValue)
+		case hasVal:
+			v := tree.values[name]
+			if v == configTrue {
+				writeMetaLeafLineCmd(b, meta, name, cmd, prefix+name, "")
+			} else {
+				writeMetaLeafLineCmd(b, meta, name, cmd, prefix+name+" ", QuoteIfNeeded(v))
+			}
+		default:
 			for _, v := range mv {
-				writeLine(b, meta, name, prefix+name+" ", QuoteIfNeeded(v))
+				writeMetaLeafLineCmd(b, meta, name, cmd, prefix+name+" ", QuoteIfNeeded(v))
 			}
 		}
 		writeSetLeafTrailing(b, tree, name, leafPath)
 	}
 
-	if child := tree.containers[name]; child != nil {
-		writeSetBlockBefore(b, child, leafPath)
-		childPrefix := tb.Reset().Str(prefix).Str(name).Byte(' ').String()
-		serializeSetMetaNode(b, child, metaContainerChild(meta, name), node, childPrefix)
-		writeSetBlockAfter(b, child, leafPath)
+	if child != nil {
+		if !blockFirst {
+			writeContainer()
+		}
 	}
 
 	if entries := tree.lists[name]; entries != nil {
 		keys := ListEntryKeys(entries, tree.listOrder[name])
 		for _, key := range keys {
 			entry := entries[key]
-			entryPath := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(tree.listEntryKeyLocked(name, key))).String()
+			if entry == nil {
+				continue
+			}
+			entryPath := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(key)).String()
+			written := tree.listEntryKeyLocked(name, key)
+			writeListKeyRecord(b, entryPath, key, written, []string{written})
 			writeSetBlockBefore(b, entry, entryPath)
 			entryPrefix := tb.Reset().Str(entryPath).Byte(' ').String()
 			entryMeta := metaListEntry(meta, name, key)
 			serializeSetMetaNode(b, entry, entryMeta, node, entryPrefix)
+			if entry.IsInactive() {
+				b.Str(cmdInactive).Byte(' ').Str(entryPath).Byte('\n')
+			}
 			writeSetBlockAfter(b, entry, entryPath)
 		}
 	}
 }
 
-// writeInlineListLines is the shared implementation for inline list serialization.
-func writeInlineListLines(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node *InlineListNode, prefix string, writeLine leafLineWriter) {
+// writeInlineListLines is the shared implementation for metadata-aware inline
+// list serialization.
+func writeInlineListLines(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node *InlineListNode, prefix string) {
 	var tb textbuf.Buffer
 	entries := tree.lists[name]
 	if entries == nil {
@@ -1290,6 +1394,9 @@ func writeInlineListLines(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name st
 
 	for _, key := range keys {
 		entry := entries[key]
+		if entry == nil {
+			continue
+		}
 		// The address is the storage key and a repeat opens with its record
 		// line, as a keyed list entry does (serializeSetList).
 		entryPath := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(key)).String()
@@ -1299,26 +1406,12 @@ func writeInlineListLines(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name st
 		entryMeta := metaListEntry(meta, name, key)
 
 		writeSetBlockBefore(b, entry, entryPath)
-		// entry and entryMeta are separate nodes; lock each before
-		// reading entry.values / entryMeta.entries.
-		entry.mu.RLock()
-		if entryMeta != nil {
-			entryMeta.mu.RLock()
+		start := b.Len()
+		emitStructuralNop(b, entry, entryPath)
+		serializeSetMetaNode(b, entry, entryMeta, node, entryPrefix)
+		if b.Len() == start {
+			b.Str("set ").Str(entryPath).Byte('\n')
 		}
-		for _, childName := range node.Children() {
-			v, ok := entry.values[childName]
-			if !ok {
-				continue
-			}
-			childPath := entryPrefix + childName
-			writeSetLeafLeading(b, entry, childName, childPath)
-			writeLine(b, entryMeta, childName, entryPrefix+childName+" ", QuoteIfNeeded(v))
-			writeSetLeafTrailing(b, entry, childName, childPath)
-		}
-		if entryMeta != nil {
-			entryMeta.mu.RUnlock()
-		}
-		entry.mu.RUnlock()
 		writeSetBlockAfter(b, entry, entryPath)
 	}
 }
@@ -1341,7 +1434,7 @@ func serializeSetMetaExtraValues(b *textbuf.Buffer, tree *Tree, meta *MetaTree, 
 	for _, k := range extraKeys {
 		leafPath := prefix + k
 		writeSetLeafLeading(b, tree, k, leafPath)
-		writeMetaLeafLine(b, meta, k, prefix+k+" ", QuoteIfNeeded(tree.values[k]))
+		writeMetaLeafLineCmd(b, meta, k, setOrNop(tree, k), prefix+k+" ", QuoteIfNeeded(tree.values[k]))
 		writeSetLeafTrailing(b, tree, k, leafPath)
 	}
 }

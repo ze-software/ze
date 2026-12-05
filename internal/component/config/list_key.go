@@ -136,6 +136,28 @@ func BuildListKey(listName string, node *ListNode, first string, valueOf func(le
 // right with no choice point, so no path reads two ways. A key leaf named
 // twice is refused, and each value is validated against its own leaf.
 func ParseListAddress(listName string, node *ListNode, tokens []string) (ListAddress, error) {
+	return parseListAddress(listName, node, tokens, true)
+}
+
+// parseListAddressForTree reads a list entry address in the context of tree.
+// If the raw address matches an existing repeat entry in tree (whose storage
+// key carries a generated `#N` suffix on its final key leaf, which the leaf's
+// YANG type would refuse), that address is returned without re-validating the
+// generated suffix; otherwise strict ParseListAddress validation applies.
+func parseListAddressForTree(tree *Tree, listName string, node *ListNode, tokens []string) (ListAddress, error) {
+	if tree != nil && node.HasMultiLeafKey() {
+		if raw, err := parseListAddress(listName, node, tokens, false); err == nil {
+			if _, ok := tree.listRepeat(listName, raw.Key); ok {
+				return raw, nil
+			}
+		}
+	}
+	return ParseListAddress(listName, node, tokens)
+}
+
+// parseListAddress is the shared implementation of ParseListAddress (with
+// validateLeaves true) and the unvalidated probe used by parseListAddressForTree.
+func parseListAddress(listName string, node *ListNode, tokens []string, validateLeaves bool) (ListAddress, error) {
 	if len(tokens) == 0 {
 		return ListAddress{}, errors.New("missing key for " + listName)
 	}
@@ -153,15 +175,17 @@ func ParseListAddress(listName string, node *ListNode, tokens []string) (ListAdd
 					" is given twice; a key leaf is set once, when the entry is created")
 			}
 		}
-		if leaf, ok := node.Get(leafName).(*LeafNode); ok {
-			// The refusal names the list and the address consumed before
-			// this key leaf; its caller adds the path before the list.
-			if err := ValidateLeafValue(leaf, []string{listName, addr.First, leafName}, value); err != nil {
-				if refusal, isValueRefusal := operatorRefusal(err); isValueRefusal {
-					path := append([]string{listName}, tokens[:addr.Tokens]...)
-					return ListAddress{}, refusal.WithPath(append(path, leafName))
+		if validateLeaves {
+			if leaf, ok := node.Get(leafName).(*LeafNode); ok {
+				// The refusal names the list and the address consumed before
+				// this key leaf; its caller adds the path before the list.
+				if err := ValidateLeafValue(leaf, []string{listName, addr.First, leafName}, value); err != nil {
+					if refusal, isValueRefusal := operatorRefusal(err); isValueRefusal {
+						path := append([]string{listName}, tokens[:addr.Tokens]...)
+						return ListAddress{}, refusal.WithPath(append(path, leafName))
+					}
+					return ListAddress{}, errors.New("invalid " + leafName + " for " + listName + ": " + err.Error())
 				}
-				return ListAddress{}, errors.New("invalid " + leafName + " for " + listName + ": " + err.Error())
 			}
 		}
 		addr.Pairs = append(addr.Pairs, ListKeyPair{Leaf: leafName, Value: value})

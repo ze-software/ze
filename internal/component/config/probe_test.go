@@ -126,7 +126,7 @@ func TestProbeConfigType(t *testing.T) {
 		{
 			name:    "bare_hash_line",
 			content: "#\nset bgp router-id 1.2.3.4",
-			want:    ConfigTypeUnknown, // bare # triggers FormatHierarchical in DetectFormat
+			want:    ConfigTypeBGP, // bare # is an empty comment line, so set format is detected
 		},
 		{
 			name:    "metadata_only_line",

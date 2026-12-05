@@ -126,14 +126,14 @@ func FuzzQuoteRoundTrip(f *testing.F) {
 }
 
 // FuzzFormatRoundTrip formats any input that parses, under the full YANG
-// schema, the way `ze config fmt` does.
+// schema, in both FormFile (`ze config fmt`) and FormScreen (`show`).
 //
-// VALIDATES: AC-10 for any input: the formatted text parses to the same map,
-// formatting it again changes no byte, and the comments of the two trees are
-// the same multiset of texts.
+// VALIDATES: AC-10 for any input: both FormFile and FormScreen parse back to
+// the same tree and map, formatting again changes no byte, and the comments of
+// the trees are the same multiset of texts.
 // PREVENTS: a comment the printer drops or duplicates, a comment text that
-// breaks out of its line (a `\r`, a very long line, binary bytes), and an
-// output a second fmt rewrites.
+// breaks out of its line (a `\r`, a very long line, binary bytes), a screen
+// fold that reads back to another tree, and an output a second fmt rewrites.
 // Method: seeded with every `.conf` under test/ that carries a comment, plus
 // hand-written shapes for each comment slot.
 func FuzzFormatRoundTrip(f *testing.F) {
@@ -171,6 +171,21 @@ func FuzzFormatRoundTrip(f *testing.F) {
 		sourceComments, reparsedComments := treeCommentTexts(source), treeCommentTexts(reparsed)
 		if !slices.Equal(sourceComments, reparsedComments) {
 			t.Fatalf("comments differ: source %q, formatted %q\n%s", sourceComments, reparsedComments, formatted)
+		}
+
+		screen := FormScreen.Serialize(source, schema)
+		screenReparsed, err := NewParser(schema).Parse(screen)
+		if err != nil {
+			t.Fatalf("screen text does not parse: %v\n%s", err, screen)
+		}
+		if !TreeEqual(reparsed, screenReparsed) {
+			t.Fatalf("screen text parses to another tree\nfile:\n%s\nscreen:\n%s", formatted, screen)
+		}
+		if again := FormScreen.Serialize(screenReparsed, schema); again != screen {
+			t.Fatalf("second screen format changes the output:\n%s\nvs\n%s", screen, again)
+		}
+		if screenComments := treeCommentTexts(screenReparsed); !slices.Equal(sourceComments, screenComments) {
+			t.Fatalf("screen comments differ: source %q, screen %q\n%s", sourceComments, screenComments, screen)
 		}
 	})
 }

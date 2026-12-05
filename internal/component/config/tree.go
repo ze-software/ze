@@ -222,6 +222,7 @@ func (t *Tree) pruneInactiveLeaves() {
 		delete(t.multiValues, name)
 		delete(t.mirrored, name)
 		delete(t.inactiveMembers, name)
+		delete(t.storedSecrets, name)
 		t.dropLeafCommentsLocked(name)
 	}
 	if len(t.valuesOrder) > 0 {
@@ -349,6 +350,22 @@ func (t *Tree) GetMultiValues(name string) []string {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	return t.activeMembersLocked(name)
+}
+
+// ReplaceFlexValue replaces a Flex leaf's stored scalar and any earlier
+// multi-value occurrences with value, preserving the leaf's whole-leaf
+// deactivation marker and comments.
+func (t *Tree) ReplaceFlexValue(name, value string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.multiValues, name)
+	delete(t.mirrored, name)
+	delete(t.inactiveMembers, name)
+	delete(t.storedSecrets, name)
+	if _, exists := t.values[name]; !exists {
+		t.valuesOrder = append(t.valuesOrder, name)
+	}
+	t.values[name] = value
 }
 
 // SetSlice replaces a whole leaf-list with items, preserving token
@@ -710,6 +727,18 @@ func (t *Tree) mergeFrom(other *Tree, schema ChildProvider) error {
 	}
 	t.orderMergedValuesLocked(other)
 	maps.Copy(t.values, other.values)
+	for k := range other.values {
+		if other.inactiveValues[k] {
+			t.inactiveValues[k] = true
+		} else {
+			delete(t.inactiveValues, k)
+		}
+	}
+	for k, inactive := range other.inactiveValues {
+		if inactive {
+			t.inactiveValues[k] = true
+		}
+	}
 	maps.Copy(t.storedSecrets, other.storedSecrets)
 	t.mergeCommentsLocked(other)
 	// The second block's leaf-list statements accumulate onto the first's, as
@@ -747,6 +776,9 @@ func (t *Tree) mergeFrom(other *Tree, schema ChildProvider) error {
 			// parent-then-child order (we still hold t.mu here).
 			if err := existing.mergeFrom(v, childSchema(schema, k)); err != nil {
 				return err
+			}
+			if v.IsInactive() {
+				existing.SetInactive(true)
 			}
 		} else {
 			t.containers[k] = v
@@ -1525,8 +1557,9 @@ func (t *Tree) CopyListEntry(listName, srcKey, dstKey string) error {
 		return fmt.Errorf("%s not found in %s", srcKey, listName)
 	}
 	if _, exists := list[dstKey]; exists {
+		err := t.listEntryTakenLocked(listName, dstKey)
 		t.mu.Unlock()
-		return t.listEntryTakenLocked(listName, dstKey)
+		return err
 	}
 
 	// Release t.mu before entry.Clone() to avoid holding t.mu while

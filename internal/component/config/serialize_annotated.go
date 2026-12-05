@@ -224,13 +224,15 @@ func (f Form) serializeAnnotatedTreeNode(b *textbuf.Buffer, tree *Tree, meta *Me
 				b.Str("inactive: ")
 			}
 			b.Str(name)
-			b.Str(" ")
-			b.Str(QuoteIfNeeded(normalizeBool(v)))
+			if n.Type != TypeEmpty {
+				b.Str(" ")
+				b.Str(QuoteIfNeeded(normalizeBool(v)))
+			}
 			b.Str("\n")
 		}
 
 	case *MultiLeafNode:
-		if v, ok := tree.values[name]; ok {
+		if v, ok := multiLeafText(tree, name); ok {
 			writeAnnotatedLeafGutter(b, meta, name, columns)
 			b.Str(prefix)
 			if tree.inactiveValues[name] {
@@ -317,8 +319,47 @@ func (f Form) serializeAnnotatedTreeNode(b *textbuf.Buffer, tree *Tree, meta *Me
 		f.serializeAnnotatedFlex(b, tree, meta, name, n, columns, indent)
 
 	case *InlineListNode:
-		serializeAnnotatedInlineList(b, tree, meta, name, n, columns, indent)
+		f.serializeAnnotatedInlineList(b, tree, meta, name, n, columns, indent)
 	}
+}
+
+// isHiddenNode reports whether node carries ze:hidden, which annotated and
+// blame views omit from display.
+func isHiddenNode(node Node) bool {
+	switch n := node.(type) {
+	case *LeafNode:
+		return n.Hidden
+	case *ContainerNode:
+		return n.Hidden
+	case *ListNode:
+		return n.Hidden
+	}
+	return false
+}
+
+// annotatedCanInlineContainer reports whether serializeAnnotatedContainer may
+// fold child onto one line after its gutter. Beyond Form.canInlineContainer, it
+// refuses containers with leading or trailing comments (which
+// serializeContainerInline writes on separate lines without gutters or beyond
+// the single line) and containers whose sole printed child is ze:hidden (which
+// the annotated view omits).
+func annotatedCanInlineContainer(f Form, child *Tree, node *ContainerNode) bool {
+	if !f.canInlineContainer(child, node) {
+		return false
+	}
+	child.mu.RLock()
+	defer child.mu.RUnlock()
+	if len(child.comments.Statement.Leading) > 0 {
+		return false
+	}
+	if len(child.comments.Statement.Trailing) > 0 {
+		return false
+	}
+	soleName, count := printedChildrenLocked(child, node)
+	if count != 1 {
+		return false
+	}
+	return !isHiddenNode(node.Get(soleName))
 }
 
 // serializeAnnotatedContainer handles container nodes in annotated tree view.
@@ -329,6 +370,9 @@ func (f Form) serializeAnnotatedContainer(b *textbuf.Buffer, tree *Tree, meta *M
 		if v, ok := tree.values[name]; ok {
 			writeAnnotatedLeafGutter(b, meta, name, columns)
 			b.Str(prefix)
+			if tree.inactiveValues[name] {
+				b.Str("inactive: ")
+			}
 			b.Str(name)
 			if v != configTrue {
 				b.Str(" ")
@@ -343,7 +387,7 @@ func (f Form) serializeAnnotatedContainer(b *textbuf.Buffer, tree *Tree, meta *M
 		case node.Flatten && canFlattenContainer(child, node):
 			// Flat form: "bind target looking-glass { ... }" (flatten.go).
 			f.serializeAnnotatedFlattenedContainer(b, child, childMeta, name, node, columns, indent)
-		case f.canInlineContainer(child, node):
+		case annotatedCanInlineContainer(f, child, node):
 			// Inline form: the gutter, then the one line serializeContainerInline
 			// writes ("remote ip 192.0.2.1", "next hop 192.0.2.1").
 			writeAnnotatedOpenBraceGutter(b, childMeta, columns)
@@ -375,9 +419,33 @@ func (f Form) serializeAnnotatedList(b *textbuf.Buffer, tree *Tree, meta *MetaTr
 
 	prefix := strings.Repeat("\t", indent)
 	keys := ListEntryKeys(entries, tree.listOrder[name])
+	// In FormFile, a grouped positional list prints its multi-entry block
+	// (`name {\n\tkey val\n}`) matching FormFile.Serialize. FormScreen keeps
+	// its one-row shortcut for a single entry and per-entry statements for 2+.
+	if !f.folds() && keyword == "" && listUsesMultiBlockForTree(tree, name, entries, node) {
+		listMeta := metaContainerChild(meta, name)
+		innerPrefix := strings.Repeat("\t", indent+1)
+		writeAnnotatedOpenBraceGutter(b, listMeta, columns)
+		b.Str(prefix).Str(name).Str(" {\n")
+		for _, key := range keys {
+			entry := entries[key]
+			if entry == nil {
+				continue
+			}
+			displayKey := tree.listEntryKeyLocked(name, key)
+			entryMeta := metaListEntry(meta, name, key)
+			writeAnnotatedOpenBraceGutter(b, entryMeta, columns)
+			b.Str(innerPrefix)
+			writePositionalRow(b, entry, displayKey, node)
+			b.Str("\n")
+		}
+		writeAnnotatedCloseBraceGutter(b, listMeta, columns)
+		b.Str(prefix).Str("}\n")
+		return
+	}
 	// The one row of a grouped list is one line on a screen (FormScreen), so it is one
 	// line here too, under its entry's gutter (WriteOneRowListEntry).
-	oneRow := f.folds() && ListPrintsOneRow(entries, node)
+	oneRow := f.folds() && listPrintsOneRowForTree(tree, name, entries, node)
 
 	for _, key := range keys {
 		entry := entries[key]
@@ -498,6 +566,9 @@ func (f Form) serializeAnnotatedFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTr
 	if v, ok := tree.values[name]; ok {
 		writeAnnotatedLeafGutter(b, meta, name, columns)
 		b.Str(prefix)
+		if tree.inactiveValues[name] {
+			b.Str("inactive: ")
+		}
 		b.Str(name)
 		if v != configTrue {
 			b.Str(" ")
@@ -508,6 +579,9 @@ func (f Form) serializeAnnotatedFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTr
 		for _, v := range mv {
 			writeAnnotatedLeafGutter(b, meta, name, columns)
 			b.Str(prefix)
+			if tree.inactiveValues[name] {
+				b.Str("inactive: ")
+			}
 			b.Str(name)
 			b.Str(" ")
 			b.Str(QuoteIfNeeded(v))
@@ -519,6 +593,9 @@ func (f Form) serializeAnnotatedFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTr
 		flexChildMeta := metaContainerChild(meta, name)
 		writeAnnotatedOpenBraceGutter(b, flexChildMeta, columns)
 		b.Str(prefix)
+		if child.IsInactive() {
+			b.Str("inactive: ")
+		}
 		b.Str(name)
 		b.Str(" {\n")
 		f.serializeAnnotatedTree(b, child, flexChildMeta, node, columns, indent+1)
@@ -531,9 +608,15 @@ func (f Form) serializeAnnotatedFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTr
 		keys := ListEntryKeys(entries, tree.listOrder[name])
 		for _, key := range keys {
 			entry := entries[key]
+			if entry == nil {
+				continue
+			}
 			entryMeta := metaListEntry(meta, name, key)
 			writeAnnotatedOpenBraceGutter(b, entryMeta, columns)
 			b.Str(prefix)
+			if entry.IsInactive() {
+				b.Str("inactive: ")
+			}
 			b.Str(name)
 			b.Str(" ")
 			b.Str(QuoteIfNeeded(tree.listEntryKeyLocked(name, key)))
@@ -547,7 +630,7 @@ func (f Form) serializeAnnotatedFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTr
 }
 
 // serializeAnnotatedInlineList handles inline list entries in annotated tree view.
-func serializeAnnotatedInlineList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node *InlineListNode, columns ShowColumns, indent int) {
+func (f Form) serializeAnnotatedInlineList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node *InlineListNode, columns ShowColumns, indent int) {
 	entries := tree.lists[name]
 	if entries == nil {
 		return
@@ -558,6 +641,9 @@ func serializeAnnotatedInlineList(b *textbuf.Buffer, tree *Tree, meta *MetaTree,
 
 	for _, key := range keys {
 		entry := entries[key]
+		if entry == nil {
+			continue
+		}
 		displayKey := tree.listEntryKeyLocked(name, key)
 		entryMeta := metaListEntry(meta, name, key)
 
@@ -565,54 +651,24 @@ func serializeAnnotatedInlineList(b *textbuf.Buffer, tree *Tree, meta *MetaTree,
 		// release to avoid recursive RLock when writeAnnotatedOpenBraceGutter
 		// calls firstSubtreeEntry (which self-locks entryMeta).
 		entry.mu.RLock()
-		useInline := len(entry.containers) == 0 && len(entry.lists) == 0
+		useInline := len(entry.containers) == 0 && len(entry.lists) == 0 &&
+			len(entry.inactiveValues) == 0 && len(entry.inactiveMembers) == 0
 		hasValues := useInline && len(entry.values) > 0
 		entry.mu.RUnlock()
 
 		writeAnnotatedOpenBraceGutter(b, entryMeta, columns)
 		if hasValues {
-			b.Str(prefix)
-			b.Str(name)
-			b.Str(" ")
-			b.Str(QuoteIfNeeded(displayKey))
-			entry.mu.RLock()
-			for _, attrName := range node.Children() {
-				if v, ok := entry.values[attrName]; ok {
-					b.Str(" ")
-					b.Str(attrName)
-					b.Str(" ")
-					b.Str(QuoteIfNeeded(v))
-				}
-			}
-			entry.mu.RUnlock()
-			b.Str("\n")
+			writeInlineListOneLineBody(b, entry, name, displayKey, node, prefix)
 		} else {
 			b.Str(prefix)
+			if entry.IsInactive() {
+				b.Str("inactive: ")
+			}
 			b.Str(name)
 			b.Str(" ")
 			b.Str(QuoteIfNeeded(displayKey))
 			b.Str(" {\n")
-			innerPrefix := strings.Repeat("\t", indent+1)
-			entry.mu.RLock()
-			if entryMeta != nil {
-				entryMeta.mu.RLock()
-			}
-			for _, childName := range node.Children() {
-				v, ok := entry.values[childName]
-				if !ok {
-					continue
-				}
-				writeAnnotatedLeafGutter(b, entryMeta, childName, columns)
-				b.Str(innerPrefix)
-				b.Str(childName)
-				b.Str(" ")
-				b.Str(QuoteIfNeeded(v))
-				b.Str("\n")
-			}
-			if entryMeta != nil {
-				entryMeta.mu.RUnlock()
-			}
-			entry.mu.RUnlock()
+			f.serializeAnnotatedTree(b, entry, entryMeta, node, columns, indent+1)
 			writeAnnotatedCloseBraceGutter(b, entryMeta, columns)
 			b.Str(prefix)
 			b.Str("}\n")
@@ -669,6 +725,31 @@ func serializeAnnotatedSetNode(b *textbuf.Buffer, tree *Tree, meta *MetaTree, pa
 		child := parent.Get(name)
 		serializeAnnotatedSetChild(b, tree, meta, name, child, columns, prefix)
 	}
+	serializeAnnotatedSetExtraValues(b, tree, meta, parent.Children(), columns, prefix)
+}
+
+// serializeAnnotatedSetExtraValues writes extra tree values in annotated set format.
+func serializeAnnotatedSetExtraValues(b *textbuf.Buffer, tree *Tree, meta *MetaTree, children []string, columns ShowColumns, prefix string) {
+	schemaNames := make(map[string]bool, len(children))
+	for _, name := range children {
+		schemaNames[name] = true
+	}
+
+	var extraKeys []string
+	for k := range tree.values {
+		if !schemaNames[k] {
+			extraKeys = append(extraKeys, k)
+		}
+	}
+	if len(extraKeys) == 0 {
+		return
+	}
+	slices.Sort(extraKeys)
+
+	for _, k := range extraKeys {
+		writeAnnotatedLeafGutter(b, meta, k, columns)
+		b.Str(setOrNop(tree, k)).Str(prefix).Str(k).Byte(' ').Str(QuoteIfNeeded(tree.values[k])).Byte('\n')
+	}
 }
 
 // serializeAnnotatedSetChild dispatches annotated set serialization by node type.
@@ -686,13 +767,15 @@ func serializeAnnotatedSetChild(b *textbuf.Buffer, tree *Tree, meta *MetaTree, n
 			writeAnnotatedLeafGutter(b, meta, name, columns)
 			b.Str(setOrNop(tree, name))
 			b.Str(path)
-			b.Str(" ")
-			b.Str(QuoteIfNeeded(normalizeBool(v)))
+			if n.Type != TypeEmpty || v != configTrue {
+				b.Str(" ")
+				b.Str(QuoteIfNeeded(normalizeBool(v)))
+			}
 			b.Str("\n")
 		}
 
 	case *MultiLeafNode:
-		if v, ok := tree.values[name]; ok {
+		if v, ok := multiLeafText(tree, name); ok {
 			writeAnnotatedLeafGutter(b, meta, name, columns)
 			b.Str(setOrNop(tree, name))
 			b.Str(path)
@@ -760,21 +843,40 @@ func serializeAnnotatedSetChild(b *textbuf.Buffer, tree *Tree, meta *MetaTree, n
 			break
 		}
 		if n.Presence {
+			child := tree.containers[name]
+			writeBlock := func() {
+				if child.IsInactive() {
+					writeEmptyAnnotatedGutter(b, columns)
+					b.Str(cmdInactive).Byte(' ').Str(path).Byte('\n')
+				}
+				childMeta := metaContainerChild(meta, name)
+				var tb textbuf.Buffer
+				childPrefix := tb.Str(path).Byte(' ').String()
+				serializeAnnotatedSetNode(b, child, childMeta, n, columns, childPrefix)
+			}
+			// Match serializeSetContainer: write a deactivated presence block
+			// before the value line so its inactive marker names the block alone.
+			blockFirst := child != nil && child.IsInactive()
+			if blockFirst {
+				writeBlock()
+			}
 			if v, ok := tree.values[name]; ok {
 				writeAnnotatedLeafGutter(b, meta, name, columns)
-				if v == configTrue {
-					fmt.Fprintf(b, "set %s\n", path) //nolint:errcheck // output
-				} else {
-					fmt.Fprintf(b, "set %s %s\n", path, QuoteIfNeeded(v)) //nolint:errcheck // output
+				b.Str(setOrNop(tree, name)).Str(path)
+				if v != configTrue {
+					b.Byte(' ').Str(QuoteIfNeeded(v))
 				}
+				b.Byte('\n')
 			}
+			if child != nil && !blockFirst {
+				writeBlock()
+			}
+			break
 		}
 		if child := tree.containers[name]; child != nil {
-			if !n.Presence && child.IsInactive() {
+			if child.IsInactive() {
 				writeEmptyAnnotatedGutter(b, columns)
-				b.Str("nop ")
-				b.Str(path)
-				b.Str("\n")
+				b.Str("nop ").Str(path).Byte('\n')
 			}
 			childMeta := metaContainerChild(meta, name)
 			var tb textbuf.Buffer
@@ -790,6 +892,10 @@ func serializeAnnotatedSetChild(b *textbuf.Buffer, tree *Tree, meta *MetaTree, n
 
 	case *FreeformNode:
 		if child := tree.containers[name]; child != nil {
+			if child.IsInactive() {
+				writeEmptyAnnotatedGutter(b, columns)
+				b.Str(cmdInactive).Byte(' ').Str(path).Byte('\n')
+			}
 			childMeta := metaContainerChild(meta, name)
 			// child and childMeta are separate nodes; lock before direct access.
 			child.mu.RLock()
@@ -804,11 +910,11 @@ func serializeAnnotatedSetChild(b *textbuf.Buffer, tree *Tree, meta *MetaTree, n
 			for _, k := range keys {
 				v := child.values[k]
 				writeAnnotatedLeafGutter(b, childMeta, k, columns)
-				if v == configTrue {
-					fmt.Fprintf(b, "set %s %s\n", path, k) //nolint:errcheck // output
-				} else {
-					fmt.Fprintf(b, "set %s %s [ %s ]\n", path, k, v) //nolint:errcheck // output
+				b.Str(setOrNop(child, k)).Str(path).Byte(' ').Str(QuoteIfNeeded(k))
+				if v != configTrue {
+					b.Byte(' ').Str(QuoteIfNeeded(v))
 				}
+				b.Byte('\n')
 			}
 			if childMeta != nil {
 				childMeta.mu.RUnlock()
@@ -875,32 +981,61 @@ func serializeAnnotatedSetList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, na
 // serializeAnnotatedSetFlex handles flex nodes in annotated set format.
 func serializeAnnotatedSetFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node *FlexNode, columns ShowColumns, path string) {
 	var tb textbuf.Buffer
+	child := tree.containers[name]
+	writeContainer := func() {
+		if child.IsInactive() {
+			writeEmptyAnnotatedGutter(b, columns)
+			b.Str(cmdInactive).Byte(' ').Str(path).Byte('\n')
+		}
+		childMeta := metaContainerChild(meta, name)
+		serializeAnnotatedSetNode(b, child, childMeta, node, columns, path+" ")
+	}
+	// Match serializeSetFlex: write an inactive flex container before scalar
+	// values so its inactive marker names the container alone.
+	blockFirst := child != nil && child.IsInactive()
+	if blockFirst {
+		writeContainer()
+	}
+
+	cmd := setOrNop(tree, name)
 	if v, ok := tree.values[name]; ok {
 		writeAnnotatedLeafGutter(b, meta, name, columns)
-		if v == configTrue {
-			fmt.Fprintf(b, "set %s\n", path) //nolint:errcheck // output
-		} else {
-			fmt.Fprintf(b, "set %s %s\n", path, QuoteIfNeeded(v)) //nolint:errcheck // output
+		b.Str(cmd).Str(path)
+		if v != configTrue {
+			b.Byte(' ').Str(QuoteIfNeeded(v))
 		}
+		b.Byte('\n')
 	} else if mv := tree.multiValues[name]; len(mv) > 0 {
 		for _, v := range mv {
 			writeAnnotatedLeafGutter(b, meta, name, columns)
-			b.Str("set ").Str(path).Byte(' ').Str(QuoteIfNeeded(v)).Byte('\n')
+			b.Str(cmd).Str(path).Byte(' ').Str(QuoteIfNeeded(v)).Byte('\n')
 		}
 	}
 
-	if child := tree.containers[name]; child != nil {
-		childMeta := metaContainerChild(meta, name)
-		serializeAnnotatedSetNode(b, child, childMeta, node, columns, path+" ")
+	if child != nil {
+		if !blockFirst {
+			writeContainer()
+		}
 	}
 
 	if entries := tree.lists[name]; entries != nil {
 		keys := ListEntryKeys(entries, tree.listOrder[name])
 		for _, key := range keys {
 			entry := entries[key]
-			entryPath := tb.Reset().Str(path).Byte(' ').Str(QuoteIfNeeded(tree.listEntryKeyLocked(name, key))).String()
+			if entry == nil {
+				continue
+			}
+			entryPath := tb.Reset().Str(path).Byte(' ').Str(QuoteIfNeeded(key)).String()
+			if written := tree.listEntryKeyLocked(name, key); written != key {
+				writeEmptyAnnotatedGutter(b, columns)
+				writeListKeyRecord(b, entryPath, key, written, []string{written})
+			}
 			entryMeta := metaListEntry(meta, name, key)
 			serializeAnnotatedSetNode(b, entry, entryMeta, node, columns, entryPath+" ")
+			if entry.IsInactive() {
+				writeEmptyAnnotatedGutter(b, columns)
+				b.Str(cmdInactive).Byte(' ').Str(entryPath).Byte('\n')
+			}
 		}
 	}
 }
@@ -917,6 +1052,9 @@ func serializeAnnotatedSetInlineList(b *textbuf.Buffer, tree *Tree, meta *MetaTr
 
 	for _, key := range keys {
 		entry := entries[key]
+		if entry == nil {
+			continue
+		}
 		// The address is the storage key and a repeat opens with its record
 		// line, as a keyed list entry does (serializeAnnotatedSetList).
 		entryPath := tb.Reset().Str(path).Byte(' ').Str(QuoteIfNeeded(key)).String()
@@ -924,24 +1062,17 @@ func serializeAnnotatedSetInlineList(b *textbuf.Buffer, tree *Tree, meta *MetaTr
 			writeEmptyAnnotatedGutter(b, columns)
 			writeListKeyRecord(b, entryPath, key, written, []string{written})
 		}
+		start := b.Len()
+		if entry.IsInactive() {
+			writeEmptyAnnotatedGutter(b, columns)
+			b.Str("nop ").Str(entryPath).Byte('\n')
+		}
 		entryMeta := metaListEntry(meta, name, key)
-
-		// entry and entryMeta are separate nodes; lock before direct access.
-		entry.mu.RLock()
-		if entryMeta != nil {
-			entryMeta.mu.RLock()
+		entryPrefix := tb.Reset().Str(entryPath).Byte(' ').String()
+		serializeAnnotatedSetNode(b, entry, entryMeta, node, columns, entryPrefix)
+		if b.Len() == start {
+			writeEmptyAnnotatedGutter(b, columns)
+			b.Str("set ").Str(entryPath).Byte('\n')
 		}
-		for _, childName := range node.Children() {
-			v, ok := entry.values[childName]
-			if !ok {
-				continue
-			}
-			writeAnnotatedLeafGutter(b, entryMeta, childName, columns)
-			fmt.Fprintf(b, "set %s %s %s\n", entryPath, childName, QuoteIfNeeded(v)) //nolint:errcheck // output
-		}
-		if entryMeta != nil {
-			entryMeta.mu.RUnlock()
-		}
-		entry.mu.RUnlock()
 	}
 }

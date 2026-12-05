@@ -321,6 +321,8 @@ func pruneScalarEqual(tree, baseline *Tree, name string, node Node) bool {
 		}
 		return normalizeBool(value) == normalizeBool(base)
 	case *MultiLeafNode:
+		value, present = multiLeafText(tree, name)
+		base, basePresent = multiLeafText(baseline, name)
 		return present == basePresent && value == base
 	case *BracketLeafListNode:
 		members, baseMembers := tree.multiValues[name], baseline.multiValues[name]
@@ -471,24 +473,46 @@ func pruneActiveNode(tree *Tree, node Node) {
 			}
 			// Keep inactive container but recurse to show its full subtree.
 
-		case *ListNode:
-			entries := tree.GetList(name)
-			if entries == nil {
-				continue
-			}
-			var toRemove []string
-			for key, entry := range entries {
-				if !entry.IsInactive() {
-					toRemove = append(toRemove, key)
+		case *ListNode, *InlineListNode:
+			pruneActiveList(tree, name)
+
+		case *FlexNode:
+			if sub := tree.GetContainer(name); sub != nil {
+				if !sub.IsInactive() {
+					tree.RemoveContainer(name)
 				}
 			}
-			for _, key := range toRemove {
-				tree.RemoveListEntry(name, key)
+			pruneActiveList(tree, name)
+
+		case *FreeformNode:
+			sub := tree.GetContainer(name)
+			if sub == nil {
+				continue
 			}
-			// A survivor written under a removed entry's key takes that key.
-			tree.promoteListRepeats(name)
+			if !sub.IsInactive() {
+				tree.RemoveContainer(name)
+			}
 		}
 	}
+}
+
+// pruneActiveList removes active entries from list name and promotes surviving repeats.
+func pruneActiveList(tree *Tree, name string) {
+	entries := tree.GetList(name)
+	if entries == nil {
+		return
+	}
+	var toRemove []string
+	for key, entry := range entries {
+		if !entry.IsInactive() {
+			toRemove = append(toRemove, key)
+		}
+	}
+	for _, key := range toRemove {
+		tree.RemoveListEntry(name, key)
+	}
+	// A survivor written under a removed entry's key takes that key.
+	tree.promoteListRepeats(name)
 }
 
 // pruneNode recursively removes inactive children from a tree node.
@@ -518,27 +542,54 @@ func pruneNode(tree *Tree, node Node) {
 			}
 			pruneNode(sub, child)
 
-		case *ListNode:
-			entries := tree.GetList(name)
-			if entries == nil {
-				continue
-			}
-			// Collect keys to remove (avoid mutation during iteration).
-			var toRemove []string
-			for key, entry := range entries {
-				if entry.IsInactive() {
-					toRemove = append(toRemove, key)
+		case *ListNode, *InlineListNode:
+			pruneInactiveList(tree, name, child)
+
+		case *FlexNode:
+			if sub := tree.GetContainer(name); sub != nil {
+				if sub.IsInactive() {
+					tree.RemoveContainer(name)
+				} else {
+					pruneNode(sub, child)
 				}
 			}
-			for _, key := range toRemove {
-				tree.RemoveListEntry(name, key)
+			pruneInactiveList(tree, name, child)
+
+		case *FreeformNode:
+			sub := tree.GetContainer(name)
+			if sub == nil {
+				continue
 			}
-			// A survivor written under a removed entry's key takes that key.
-			tree.promoteListRepeats(name)
-			// Recurse into remaining entries.
-			for _, entry := range tree.GetList(name) {
-				pruneNode(entry, child)
+			if sub.IsInactive() {
+				tree.RemoveContainer(name)
+				continue
 			}
+			sub.pruneInactiveLeaves()
 		}
+	}
+}
+
+// pruneInactiveList removes inactive entries from list name, promotes surviving
+// repeats, and recurses into remaining entries.
+func pruneInactiveList(tree *Tree, name string, child Node) {
+	entries := tree.GetList(name)
+	if entries == nil {
+		return
+	}
+	// Collect keys to remove (avoid mutation during iteration).
+	var toRemove []string
+	for key, entry := range entries {
+		if entry.IsInactive() {
+			toRemove = append(toRemove, key)
+		}
+	}
+	for _, key := range toRemove {
+		tree.RemoveListEntry(name, key)
+	}
+	// A survivor written under a removed entry's key takes that key.
+	tree.promoteListRepeats(name)
+	// Recurse into remaining entries.
+	for _, entry := range tree.GetList(name) {
+		pruneNode(entry, child)
 	}
 }

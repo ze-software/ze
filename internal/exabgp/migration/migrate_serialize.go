@@ -25,33 +25,25 @@ func SerializeTree(tree *config.Tree) string {
 }
 
 // needsQuotedValue reports whether v must be written as a quoted string for
-// ze's tokenizer to read it back as one value: it holds a blank, a quote, a
-// backslash or a character that ends a statement. A value the migration wrote
-// already bracketed or quoted is written as it is.
+// ze's tokenizer to read it back as one value. A value the migration wrote
+// already bracketed or quoted is written as it is; every other value follows
+// config.QuoteIfNeeded (configtext.QuoteToken), which quotes blanks, quotes,
+// backslashes, brackets, leading parentheses, newlines, and delimiters.
 func needsQuotedValue(v string) bool {
-	if strings.HasPrefix(v, "[") {
+	if strings.HasPrefix(v, "[") && strings.HasSuffix(v, "]") {
 		return false
 	}
-	if strings.HasPrefix(v, "\"") {
+	if strings.HasPrefix(v, "\"") && strings.HasSuffix(v, "\"") && len(v) >= 2 {
 		return false
 	}
-	return strings.ContainsAny(v, " \t'\"\\;{}#")
+	return config.QuoteIfNeeded(v) != v
 }
 
-// writeQuotedValue writes v in double quotes, escaping the two characters ze's
-// tokenizer reads as escapes there: a backslash and a double quote. A migrated
-// `run` line carries backslashes (bridge.JoinCommandLine writes an apostrophe
-// as `'\”`), and ze would read an unescaped one as an escape and drop it.
+// writeQuotedValue writes v using Ze's canonical token quoting, escaping
+// backslashes, double quotes, newlines, carriage returns, and tabs so ze's
+// tokenizer reads it back unchanged.
 func writeQuotedValue(buf *textbuf.Buffer, v string) {
-	buf.Byte('"')
-	for i := range len(v) {
-		c := v[i]
-		if c == '\\' || c == '"' {
-			buf.Byte('\\')
-		}
-		buf.Byte(c)
-	}
-	buf.Byte('"')
+	buf.Str(config.QuoteIfNeeded(v))
 }
 
 func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, isRoot bool) {

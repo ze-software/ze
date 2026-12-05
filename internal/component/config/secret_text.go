@@ -86,6 +86,9 @@ func encodeSecrets(tree *Tree, schema *Schema) (*Tree, error) {
 // the full walk; it never answers false for a tree that holds a secret. The
 // recursion is bounded by the tree's depth, which the schema bounds.
 func holdsValueNamed(tree *Tree, names map[string]bool) bool {
+	if tree == nil {
+		return false
+	}
 	tree.mu.RLock()
 	defer tree.mu.RUnlock()
 	for name := range tree.values {

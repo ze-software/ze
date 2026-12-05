@@ -82,6 +82,10 @@ type SetParser struct {
 	// repeats holds each repeat a record line declared in the text being
 	// parsed, judged once the text is read (refuseUnadmittedRepeats).
 	repeats []declaredRepeat
+	// deletedRepeatKey records the storage key of a list repeat removed by
+	// the most recent parseDelete so recordDeleteMeta recognizes it after
+	// removal from tree.
+	deletedRepeatKey string
 }
 
 // NewSetParser creates a new set-style parser with the given schema.
@@ -428,7 +432,7 @@ func (p *SetParser) walkAndSet(tree *Tree, parent Node, tokens []string, lineNum
 			if err := p.lineKeyRefusal(tree, lineNum, list, name, tokens); err != nil {
 				return err
 			}
-			addr, err := ParseListAddress(name, list, tokens)
+			addr, err := parseListAddressForTree(tree, name, list, tokens)
 			if err != nil {
 				return p.addressLineRefusal(lineNum, tokens, err)
 			}
@@ -464,6 +468,9 @@ func (p *SetParser) walkAndSet(tree *Tree, parent Node, tokens []string, lineNum
 			key := tokens[0]
 			entries := tree.GetList(name)
 			if entries == nil || entries[key] == nil {
+				if err := p.validateInlineListKey(tree, lineNum, il, name, key, tokens); err != nil {
+					return err
+				}
 				tree.AddListEntry(name, key, NewTree())
 			}
 			return nil
@@ -540,7 +547,8 @@ func (p *SetParser) nopBracketMember(tree *Tree, bracket *BracketLeafListNode, n
 	if !p.nopLine || len(tokens) != 1 || tokens[0] == "[" {
 		return false, nil
 	}
-	present, inactive := tree.MultiValueMemberState(name, tokens[0])
+	member := NormalizeLeafListMember(bracket, tokens[0])
+	present, inactive := tree.MultiValueMemberState(name, member)
 	if inactive {
 		return true, nil
 	}
@@ -554,9 +562,10 @@ func (p *SetParser) nopBracketMember(tree *Tree, bracket *BracketLeafListNode, n
 		if len(items) != 1 {
 			return false, nil
 		}
-		tree.AddMultiValueMember(name, items[0])
+		member = NormalizeLeafListMember(bracket, items[0])
+		tree.AddMultiValueMember(name, member)
 	}
-	return true, tree.DeactivateMultiValue(name, tokens[0])
+	return true, tree.DeactivateMultiValue(name, member)
 }
 
 // setBracketLine stores the members a bracket leaf-list's set line states. The
@@ -608,11 +617,12 @@ func (p *SetParser) markNopInactive(tree *Tree, parent Node, tokens []string) {
 		tree.SetLeafInactive(name, true)
 		return
 	}
-	if _, ok := node.(*BracketLeafListNode); ok {
+	if bracket, ok := node.(*BracketLeafListNode); ok {
 		// A member line was handled by nopBracketMember, which left the member
 		// deactivated; only a list line deactivates the whole leaf.
 		if len(tokens) == 1 {
-			if present, inactive := tree.MultiValueMemberState(name, tokens[0]); present && inactive {
+			member := NormalizeLeafListMember(bracket, tokens[0])
+			if present, inactive := tree.MultiValueMemberState(name, member); present && inactive {
 				return
 			}
 		}
@@ -620,13 +630,15 @@ func (p *SetParser) markNopInactive(tree *Tree, parent Node, tokens []string) {
 		return
 	}
 
-	if _, ok := node.(*ValueOrArrayNode); ok {
+	if valueOrArray, ok := node.(*ValueOrArrayNode); ok {
 		if len(bracketItems(tokens)) != len(tokens) {
 			tree.SetLeafInactive(name, true)
 			return
 		}
-		for _, item := range bracketItems(tokens) {
-			_ = tree.DeactivateMultiValue(name, item)
+		clean, _ := stripInactiveMemberPrefix(bracketItems(tokens))
+		for _, item := range clean {
+			member := NormalizeLeafListMember(valueOrArray, item)
+			_ = tree.DeactivateMultiValue(name, member)
 		}
 		return
 	}
@@ -654,7 +666,7 @@ func (p *SetParser) markNopInactive(tree *Tree, parent Node, tokens []string) {
 		if len(tokens) == 0 {
 			return
 		}
-		addr, err := ParseListAddress(name, list, tokens)
+		addr, err := parseListAddressForTree(tree, name, list, tokens)
 		if err != nil {
 			return // An address the codec refuses names no entry, so nothing is marked.
 		}
@@ -670,17 +682,64 @@ func (p *SetParser) markNopInactive(tree *Tree, parent Node, tokens []string) {
 		return
 	}
 
-	if flex, ok := node.(*FlexNode); ok {
-		child := tree.GetContainer(name)
-		if child == nil {
-			child = NewTree()
-			tree.SetContainer(name, child)
-		}
+	if _, ok := node.(*FreeformNode); ok {
 		if len(tokens) == 0 {
-			child.SetInactive(true)
+			tree.GetOrCreateContainer(name).SetInactive(true)
 			return
 		}
-		p.markNopInactive(child, flex, tokens)
+		child := tree.GetContainer(name)
+		if child == nil {
+			return
+		}
+		child.SetLeafInactive(tokens[0], true)
+		return
+	}
+
+	if flex, ok := node.(*FlexNode); ok {
+		if len(tokens) == 0 {
+			if treeHasFlexValue(tree, name) {
+				tree.SetLeafInactive(name, true)
+				return
+			}
+			if child := tree.GetContainer(name); child != nil {
+				child.SetInactive(true)
+			}
+			return
+		}
+		if flex.Get(tokens[0]) != nil {
+			if child := tree.GetContainer(name); child != nil {
+				p.markNopInactive(child, flex, tokens)
+			}
+			return
+		}
+		if entry := tree.GetList(name)[tokens[0]]; entry != nil {
+			if len(tokens) == 1 {
+				entry.SetInactive(true)
+				return
+			}
+			p.markNopInactive(entry, flex, tokens[1:])
+			return
+		}
+		_, hasVal := tree.Get(name)
+		if hasVal || len(tree.GetMultiValues(name)) > 0 {
+			tree.SetLeafInactive(name, true)
+		}
+		return
+	}
+
+	if il, ok := node.(*InlineListNode); ok {
+		if len(tokens) == 0 {
+			return
+		}
+		entry := tree.GetList(name)[tokens[0]]
+		if entry == nil {
+			return
+		}
+		if len(tokens) == 1 {
+			entry.SetInactive(true)
+			return
+		}
+		p.markNopInactive(entry, il, tokens[1:])
 	}
 }
 
@@ -745,25 +804,27 @@ func (p *SetParser) walkAndMarkInactive(tree *Tree, parent Node, tokens []string
 	// serializer writes `nop <path> <member>` now; `inactive <path> <member>`
 	// is the older spelling of the same thing, and the member MUST already be
 	// in the list.
-	if _, ok := node.(*BracketLeafListNode); ok {
+	if bracket, ok := node.(*BracketLeafListNode); ok {
 		switch len(tokens) {
 		case 0:
 			tree.SetLeafInactive(name, true)
 			return nil
 		case 1:
-			if present, _ := tree.MultiValueMemberState(name, tokens[0]); !present {
+			member := NormalizeLeafListMember(bracket, tokens[0])
+			if present, _ := tree.MultiValueMemberState(name, member); !present {
 				return lineErrorf(lineNum, "inactive %s %s names no member of %s; set the member in the %s list first", name, tokens[0], name, name)
 			}
-			return tree.DeactivateMultiValue(name, tokens[0])
+			return tree.DeactivateMultiValue(name, member)
 		}
 		return lineErrorf(lineNum, "inactive on leaf-list expects either no value or one value, got %d", len(tokens))
 	}
 
 	// valueOrArray: a final token denotes a single leaf-list value
 	// (deactivate one element); no token denotes the whole leaf-list.
-	if _, ok := node.(*ValueOrArrayNode); ok {
+	if valueOrArray, ok := node.(*ValueOrArrayNode); ok {
 		if len(tokens) == 1 {
-			return tree.DeactivateMultiValue(name, tokens[0])
+			member := NormalizeLeafListMember(valueOrArray, tokens[0])
+			return tree.DeactivateMultiValue(name, member)
 		}
 		if len(tokens) == 0 {
 			tree.SetLeafInactive(name, true)
@@ -805,7 +866,7 @@ func (p *SetParser) walkAndMarkInactive(tree *Tree, parent Node, tokens []string
 		if len(tokens) == 0 {
 			return lineErrorf(lineNum, "inactive on list %s requires a key", name)
 		}
-		addr, err := ParseListAddress(name, list, tokens)
+		addr, err := parseListAddressForTree(tree, name, list, tokens)
 		if err != nil {
 			return p.addressLineRefusal(lineNum, tokens, err)
 		}
@@ -820,17 +881,81 @@ func (p *SetParser) walkAndMarkInactive(tree *Tree, parent Node, tokens []string
 		return p.walkAndMarkInactive(entry, list, tokens[addr.Tokens:], lineNum)
 	}
 
-	if flex, ok := node.(*FlexNode); ok {
-		child := tree.GetContainer(name)
-		if child == nil {
-			child = NewTree()
-			tree.SetContainer(name, child)
-		}
+	if _, ok := node.(*FreeformNode); ok {
+		child := tree.GetOrCreateContainer(name)
 		if len(tokens) == 0 {
 			child.SetInactive(true)
 			return nil
 		}
-		return p.walkAndMarkInactive(child, flex, tokens, lineNum)
+		if len(tokens) != 1 {
+			return lineErrorf(lineNum, "inactive on freeform %s expects 0 or 1 key, got %d", name, len(tokens))
+		}
+		child.SetLeafInactive(tokens[0], true)
+		return nil
+	}
+
+	if flex, ok := node.(*FlexNode); ok {
+		hasValue := treeHasFlexValue(tree, name)
+		if len(tokens) == 0 {
+			child := tree.GetContainer(name)
+			if hasValue {
+				tree.SetLeafInactive(name, true)
+				if child != nil {
+					child.SetInactive(true)
+				}
+				return nil
+			}
+			if child == nil {
+				child = NewTree()
+				tree.SetContainer(name, child)
+			}
+			child.SetInactive(true)
+			return nil
+		}
+		if flex.Get(tokens[0]) != nil {
+			child := tree.GetOrCreateContainer(name)
+			return p.walkAndMarkInactive(child, flex, tokens, lineNum)
+		}
+		if entry := tree.GetList(name)[tokens[0]]; entry != nil {
+			if len(tokens) == 1 {
+				entry.SetInactive(true)
+				return nil
+			}
+			return p.walkAndMarkInactive(entry, flex, tokens[1:], lineNum)
+		}
+		if isFlexListEntry(flex, tokens) {
+			entry := ensureFlexListEntry(tree, name, tokens[0])
+			return p.walkAndMarkInactive(entry, flex, tokens[1:], lineNum)
+		}
+		if len(tokens) == 1 {
+			ensureFlexListEntry(tree, name, tokens[0]).SetInactive(true)
+			return nil
+		}
+		if hasValue {
+			tree.SetLeafInactive(name, true)
+			return nil
+		}
+		return p.unknownField(lineNum, tokens[0], flex, tokens[1:])
+	}
+
+	if il, ok := node.(*InlineListNode); ok {
+		if len(tokens) == 0 {
+			return lineErrorf(lineNum, "inactive on inline-list %s requires a key", name)
+		}
+		key := tokens[0]
+		entry := tree.GetList(name)[key]
+		if entry == nil {
+			if err := p.validateInlineListKey(tree, lineNum, il, name, key, tokens); err != nil {
+				return err
+			}
+			entry = NewTree()
+			tree.AddListEntry(name, key, entry)
+		}
+		if len(tokens) == 1 {
+			entry.SetInactive(true)
+			return nil
+		}
+		return p.walkAndMarkInactive(entry, il, tokens[1:], lineNum)
 	}
 
 	return lineErrorf(lineNum, "inactive not supported on %T (%s)", node, name)
@@ -838,6 +963,7 @@ func (p *SetParser) walkAndMarkInactive(tree *Tree, parent Node, tokens []string
 
 // parseDelete handles: delete <path...>.
 func (p *SetParser) parseDelete(tree *Tree, tokens []string, lineNum int) error {
+	p.deletedRepeatKey = ""
 	if len(tokens) < 1 {
 		return lineErrorf(lineNum, "delete requires path")
 	}
@@ -868,7 +994,8 @@ func (p *SetParser) walkAndDelete(tree *Tree, parent Node, tokens []string, line
 	// Leaf-list member delete: `delete <path> <member>` removes one member, of
 	// a plain or a bracket leaf-list alike.
 	if isMemberLeafList(node) && len(tokens) == 1 {
-		tree.RemoveMultiValueMember(name, tokens[0])
+		member := NormalizeLeafListMember(node, tokens[0])
+		tree.RemoveMultiValueMember(name, member)
 		return nil
 	}
 
@@ -964,7 +1091,7 @@ func (p *SetParser) deleteFromList(tree *Tree, list *ListNode, name string, toke
 		tree.DeleteList(name)
 		return nil
 	}
-	addr, err := ParseListAddress(name, list, tokens)
+	addr, err := parseListAddressForTree(tree, name, list, tokens)
 	if err != nil {
 		return p.addressLineRefusal(lineNum, tokens, err)
 	}
@@ -974,14 +1101,26 @@ func (p *SetParser) deleteFromList(tree *Tree, list *ListNode, name string, toke
 		return nil
 	}
 	if len(tokens) == 0 {
+		if _, isRepeat := tree.listRepeat(name, addr.Key); isRepeat {
+			p.deletedRepeatKey = addr.Key
+		}
 		tree.RemoveListEntry(name, addr.Key)
 		return nil
 	}
 	entry := entries[addr.Key]
+	// refuse-by-default: guards SetParser.walkAndDelete -- deleting a child of an absent list entry is an idempotent no-op.
 	if entry == nil {
 		return nil
 	}
 	return p.walkAndDelete(entry, list, tokens, lineNum)
+}
+
+// treeHasFlexValue reports whether name holds a scalar or multi-value on tree.
+func treeHasFlexValue(tree *Tree, name string) bool {
+	if _, ok := tree.Get(name); ok {
+		return true
+	}
+	return len(tree.GetMultiValues(name)) > 0
 }
 
 // deleteFreeformEntry handles delete for FreeformNode entries.
@@ -1019,35 +1158,39 @@ func (p *SetParser) deleteFromInlineList(tree *Tree, il *InlineListNode, name st
 		return nil
 	}
 	entry := entries[key]
+	// refuse-by-default: guards SetParser.walkAndDelete -- deleting a child of an absent inline-list entry is an idempotent no-op.
 	if entry == nil {
 		return nil
 	}
 	return p.walkAndDelete(entry, il, tokens, lineNum)
 }
 
-// Delete removes a leaf value, its multi-value members, and its
-// insertion-order entry. Clearing multiValues matters for leaf-lists: the
-// serializers read the multi-value store, so leaving it populated would
-// resurrect a deleted leaf-list on the next serialize.
+// Delete removes a leaf value, its multi-value members, its deactivation
+// markers, its stored secret, its comments, and its insertion-order entry.
+// Clearing multiValues matters for leaf-lists: the serializers read the
+// multi-value store, so leaving it populated would resurrect a deleted
+// leaf-list on the next serialize.
 // No-op if the key does not exist.
 func (t *Tree) Delete(name string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	delete(t.values, name)
 	delete(t.multiValues, name)
 	delete(t.mirrored, name)
+	delete(t.inactiveValues, name)
 	delete(t.inactiveMembers, name)
-	if _, exists := t.values[name]; !exists {
-		return
-	}
-	delete(t.values, name)
+	delete(t.storedSecrets, name)
+	t.dropLeafCommentsLocked(name)
 
-	// Remove from valuesOrder
-	for i, k := range t.valuesOrder {
-		if k == name {
-			t.valuesOrder = append(t.valuesOrder[:i], t.valuesOrder[i+1:]...)
-			break
+	if len(t.valuesOrder) > 0 {
+		filtered := t.valuesOrder[:0]
+		for _, k := range t.valuesOrder {
+			if k != name {
+				filtered = append(filtered, k)
+			}
 		}
+		t.valuesOrder = filtered
 	}
 }
 

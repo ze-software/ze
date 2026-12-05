@@ -123,13 +123,16 @@ func TreeFromPluginMap(m map[string]any) (*Tree, error) {
 							if IsInactiveMemberMetadata(name, entry) {
 								continue
 							}
+							if _, private := writtenListKeyOf(name, entry); private {
+								continue
+							}
 							item.target.listOrder[key] = []string{name}
 						}
 					}
 				}
 			case []string:
-				for _, text := range v {
-					item.target.AppendValue(key, text)
+				for _, entry := range v {
+					item.target.AppendValue(key, entry)
 				}
 			case []any:
 				for index, entry := range v {

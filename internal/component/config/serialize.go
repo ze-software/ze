@@ -38,8 +38,10 @@ const (
 	// groups as its row on the list's own line (`interface ppp0 2`,
 	// ListPrintsOneRow), and a container holding only such an entry on that
 	// line (`next hop 192.0.2.1`, `next interface ppp0 2`). The editor's
-	// `show`, with or without metadata columns, `ze config show`, the web
-	// terminal's `show` and the blame view print it.
+	// `show`, with or without metadata columns, `ze config show`, and the web
+	// terminal's `show` print it. The blame view (`SerializeBlame`) writes
+	// every container as a block while using the key-only and one-row list
+	// forms.
 	FormScreen
 )
 
@@ -123,8 +125,14 @@ func (f Form) canInlineContainer(tree *Tree, node *ContainerNode) bool {
 	// declares it, so the inline form of an undeclared name would not parse.
 	// A container child keeps the block too: the fold stops at one level.
 	switch child := node.Get(name).(type) {
-	case *LeafNode, *MultiLeafNode, *BracketLeafListNode:
+	case *LeafNode:
 		_, held := tree.values[name]
+		return held
+	case *MultiLeafNode:
+		_, held := multiLeafText(tree, name)
+		return held
+	case *BracketLeafListNode:
+		_, held := bracketBody(tree, name)
 		return held
 	case *ValueOrArrayNode:
 		return len(tree.multiValues[name]) > 0
@@ -159,13 +167,16 @@ func canInlineListEntry(tree *Tree, name string, list *ListNode) bool {
 		return false
 	}
 	for key, entry := range entries {
+		if entry == nil {
+			return false
+		}
 		if entry.hasStatementComments() {
 			return false
 		}
-		if ListPrintsOneRow(entries, list) {
+		if listPrintsOneRowForTree(tree, name, entries, list) {
 			return true
 		}
-		if ListUsesMultiBlock(entries, list) {
+		if listUsesMultiBlockForTree(tree, name, entries, list) {
 			return false
 		}
 		return keyOnlyListEntry(entry, tree.listEntryKeyLocked(name, key), list)
@@ -223,12 +234,43 @@ func keyOnlyListEntry(entry *Tree, key string, node *ListNode) bool {
 // keeps the block too. Caller holds tree.mu.RLock.
 func printedChildrenLocked(tree *Tree, node ChildProvider) (name string, count int) {
 	for child := range tree.values {
-		if childPrints(node.Get(child), true) {
+		childNode := node.Get(child)
+		// A mirrored leaf-list or multi-leaf value is already counted once in
+		// the multiValues loop below when declared in the schema.
+		if tree.mirrored[child] {
+			if childNode != nil {
+				continue
+			}
+		}
+		if _, isLeafList := childNode.(*ValueOrArrayNode); isLeafList {
+			continue
+		}
+		if _, isBracket := childNode.(*BracketLeafListNode); isBracket {
+			if len(tree.multiValues[child]) > 0 {
+				continue
+			}
+		}
+		if childPrints(childNode, true) {
 			name, count = child, count+1
 		}
 	}
 	for child, values := range tree.multiValues {
-		if len(values) > 0 && childPrints(node.Get(child), false) {
+		if len(values) == 0 {
+			continue
+		}
+		childNode := node.Get(child)
+		// serializeNode for *LeafNode only reads tree.values, never multiValues.
+		if _, isLeaf := childNode.(*LeafNode); isLeaf {
+			continue
+		}
+		if _, isMultiLeaf := childNode.(*MultiLeafNode); isMultiLeaf {
+			if !tree.mirrored[child] {
+				if _, hasVal := tree.values[child]; hasVal {
+					continue
+				}
+			}
+		}
+		if childPrints(childNode, false) {
 			name, count = child, count+1
 		}
 	}
@@ -330,10 +372,13 @@ func writeInlineContainerChild(b *textbuf.Buffer, child *Tree, node *ContainerNo
 func writeInlineListEntryKey(b *textbuf.Buffer, tree *Tree, name string, node *ListNode) bool {
 	entries := tree.lists[name]
 	for key, entry := range entries {
+		if entry == nil {
+			continue
+		}
 		written := tree.listEntryKeyLocked(name, key)
 		b.Str(" ")
 		b.Str(name)
-		if ListPrintsOneRow(entries, node) {
+		if listPrintsOneRowForTree(tree, name, entries, node) {
 			b.Str(" ")
 			writePositionalRow(b, entry, written, node)
 			return true
@@ -364,7 +409,7 @@ func writeInlineLeaf(b *textbuf.Buffer, tree *Tree, name string, node Node) bool
 			return true
 		}
 	case *MultiLeafNode:
-		if v, ok := tree.values[name]; ok {
+		if v, ok := multiLeafText(tree, name); ok {
 			b.Str(" ")
 			b.Str(name)
 			b.Str(" ")
@@ -372,11 +417,11 @@ func writeInlineLeaf(b *textbuf.Buffer, tree *Tree, name string, node Node) bool
 			return true
 		}
 	case *BracketLeafListNode:
-		if v, ok := tree.values[name]; ok {
+		if body, ok := bracketBody(tree, name); ok {
 			b.Str(" ")
 			b.Str(name)
 			b.Str(" [ ")
-			b.Str(v)
+			b.Str(body)
 			b.Str(" ]")
 			return true
 		}
@@ -581,7 +626,7 @@ func (f Form) serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Nod
 		}
 
 	case *MultiLeafNode:
-		if v, ok := tree.values[name]; ok {
+		if v, ok := multiLeafText(tree, name); ok {
 			comments := tree.leafCommentsLocked(name, "")
 			writeCommentsAbove(b, prefix, comments)
 			b.Str(prefix)
@@ -667,10 +712,10 @@ func (f Form) serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Nod
 		}
 		if entries := tree.lists[name]; entries != nil {
 			switch {
-			case f.folds() && ListPrintsOneRow(entries, n):
+			case f.folds() && listPrintsOneRowForTree(tree, name, entries, n):
 				// On a screen, the one row on the list's own line: name key val1 val2
 				serializeListOneRow(b, tree, name, n, prefix)
-			case ListUsesMultiBlock(entries, n):
+			case listUsesMultiBlockForTree(tree, name, entries, n):
 				// Multi-entry block: name { key1 val1; key2; ... }
 				serializeListMultiBlock(b, tree, name, n, indent)
 			default:
@@ -696,6 +741,9 @@ func (f Form) serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Nod
 		if v, ok := tree.values[name]; ok {
 			writeCommentsAbove(b, prefix, comments)
 			b.Str(prefix)
+			if tree.inactiveValues[name] {
+				b.Str("inactive: ")
+			}
 			b.Str(name)
 			if v != configTrue {
 				b.Str(" ")
@@ -708,6 +756,9 @@ func (f Form) serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Nod
 			writeCommentsAbove(b, prefix, comments)
 			for i, v := range mv {
 				b.Str(prefix)
+				if tree.inactiveValues[name] {
+					b.Str("inactive: ")
+				}
 				b.Str(name)
 				b.Str(" ")
 				b.Str(QuoteIfNeeded(v))
@@ -720,6 +771,9 @@ func (f Form) serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Nod
 		// Also serialize container form
 		if child := tree.containers[name]; child != nil {
 			writeBlock(b, prefix, child.commentsOfBlock(), func(open *textbuf.Buffer) {
+				if child.IsInactive() {
+					open.Str("inactive: ")
+				}
 				open.Str(name)
 			}, func(body *textbuf.Buffer) {
 				f.serializeFlexContainer(body, child, n, indent+1)
@@ -791,47 +845,127 @@ func ListPrintsOneRow(entries map[string]*Tree, node *ListNode) bool {
 	return ListUsesMultiBlock(entries, node)
 }
 
+// listUsesMultiBlockForTree is ListUsesMultiBlock when the caller holds tree's
+// read lock and can check written keys recorded in tree.listWritten as well as
+// storage keys.
+func listUsesMultiBlockForTree(tree *Tree, name string, entries map[string]*Tree, node *ListNode) bool {
+	return usesMultiBlockForm(node) && entriesArePositionalForTree(tree, name, entries, node)
+}
+
+// listPrintsOneRowForTree is ListPrintsOneRow when the caller holds tree's read
+// lock and can check written keys recorded in tree.listWritten as well as
+// storage keys.
+func listPrintsOneRowForTree(tree *Tree, name string, entries map[string]*Tree, node *ListNode) bool {
+	if len(entries) != 1 {
+		return false
+	}
+	if node.HasMultiLeafKey() {
+		return false
+	}
+	return listUsesMultiBlockForTree(tree, name, entries, node)
+}
+
 // entriesArePositional reports whether every entry can be written in the
 // positional multi-entry form. A value is read back by its position, so an
 // entry that sets a later child while an earlier one is absent would print
 // `key 1` for priority 1 and read back as link-local 1. Such a list is
 // written one block per entry instead, where every value carries its name.
 // So is a list with a comment inside an entry, which a positional line has no
-// room for, and a list with an entry whose key is one of its child names: the
-// parser reads `name { use 000 }` as an anonymous entry setting `use`
-// (parseList), while `name use { ... }` keeps `use` as the key. A deactivated
-// entry or value keeps the blocks too: a row has no place for an `inactive:`
-// marker (parseListInlineBlock reads none), so the group printed it active.
+// room for, a list with an anonymous KeyDefault entry (which has no key to
+// write), a list with extra values outside the schema, and a list with an
+// entry whose key is one of its child names: the parser reads
+// `name { use 000 }` as an anonymous entry setting `use` (parseList), while
+// `name use { ... }` keeps `use` as the key. A deactivated entry or value
+// keeps the blocks too: a row has no place for an `inactive:` marker
+// (parseListInlineBlock reads none), so the group printed it active.
 func entriesArePositional(entries map[string]*Tree, n *ListNode) bool {
+	return entriesArePositionalWithKeys(entries, n, nil)
+}
+
+// entriesArePositionalForTree checks entriesArePositional against both the
+// storage key and the written key recorded in tree. Caller holds tree.mu.RLock.
+func entriesArePositionalForTree(tree *Tree, name string, entries map[string]*Tree, n *ListNode) bool {
+	return entriesArePositionalWithKeys(entries, n, func(key string) string {
+		return tree.listEntryKeyLocked(name, key)
+	})
+}
+
+func entriesArePositionalWithKeys(entries map[string]*Tree, n *ListNode, writtenKey func(string) string) bool {
 	for key := range entries {
+		if key == KeyDefault {
+			return false
+		}
 		if n.Get(key) != nil {
 			return false
 		}
-	}
-	for _, entry := range entries {
-		entry.mu.RLock()
-		inner := entry.hasInnerCommentsLocked()
-		inactive := entry.inactive
-		inactiveLeaves := len(entry.inactiveValues) + len(entry.inactiveMembers)
-		entry.mu.RUnlock()
-		if inner {
-			return false
-		}
-		if inactive {
-			return false
-		}
-		if inactiveLeaves > 0 {
-			return false
-		}
-		gap := false
-		for _, name := range n.Children() {
-			if _, ok := entry.Get(name); !ok {
-				gap = true
-				continue
-			}
-			if gap {
+		if writtenKey != nil {
+			written := writtenKey(key)
+			if written == KeyDefault {
 				return false
 			}
+			if n.Get(written) != nil {
+				return false
+			}
+		}
+	}
+	for _, entry := range entries {
+		if !entryIsPositional(entry, n) {
+			return false
+		}
+	}
+	return true
+}
+
+// entryIsPositional reports whether one entry can be serialized as a positional
+// row under n without losing values, comments, or deactivation markers.
+func entryIsPositional(entry *Tree, n *ListNode) bool {
+	if entry == nil {
+		return false
+	}
+	entry.mu.RLock()
+	defer entry.mu.RUnlock()
+	if entry.hasInnerCommentsLocked() {
+		return false
+	}
+	if entry.inactive {
+		return false
+	}
+	if len(entry.inactiveValues) > 0 {
+		return false
+	}
+	if len(entry.inactiveMembers) > 0 {
+		return false
+	}
+	if len(entry.containers) > 0 {
+		return false
+	}
+	if len(entry.lists) > 0 {
+		return false
+	}
+	for _, mv := range entry.multiValues {
+		if len(mv) > 0 {
+			return false
+		}
+	}
+	for valName := range entry.values {
+		if !n.Has(valName) {
+			return false
+		}
+	}
+	gap := false
+	for _, name := range n.Children() {
+		// An ephemeral child is never printed in a positional row; treat it as
+		// absent so a later non-ephemeral value does not shift into its slot.
+		if leaf, ok := n.Get(name).(*LeafNode); ok && leaf.Ephemeral {
+			gap = true
+			continue
+		}
+		if _, ok := entry.values[name]; !ok {
+			gap = true
+			continue
+		}
+		if gap {
+			return false
 		}
 	}
 	return true
@@ -882,6 +1016,9 @@ func serializeListMultiBlock(b *textbuf.Buffer, tree *Tree, name string, node *L
 // tree.mu.RLock.
 func serializeListOneRow(b *textbuf.Buffer, tree *Tree, name string, node *ListNode, prefix string) {
 	for key, entry := range tree.lists[name] {
+		if entry == nil {
+			continue
+		}
 		WriteOneRowListEntry(b, entry, name, tree.listEntryKeyLocked(name, key), node, prefix)
 	}
 }
@@ -897,7 +1034,11 @@ func (f Form) serializeListBlocks(b *textbuf.Buffer, tree *Tree, name string, no
 	entries := tree.lists[name]
 
 	for _, key := range ListEntryKeys(entries, tree.listOrder[name]) {
-		f.writeListEntry(b, entries[key], name, tree.listEntryKeyLocked(name, key), node, prefix, keyword)
+		entry := entries[key]
+		if entry == nil {
+			continue
+		}
+		f.writeListEntry(b, entry, name, tree.listEntryKeyLocked(name, key), node, prefix, keyword)
 	}
 }
 
@@ -915,6 +1056,9 @@ func WriteListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *List
 // The caller MUST pass the key as written (Tree.ListEntryKey) and a prefix
 // consisting only of indentation tabs.
 func (f Form) writeListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *ListNode, prefix, keyword string) bool {
+	if entry == nil {
+		return false
+	}
 	comments := entry.commentsOfBlock()
 	open := func(line *textbuf.Buffer) {
 		if entry.IsInactive() {
@@ -981,13 +1125,21 @@ func WriteOneRowListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node
 
 // writePositionalRow writes a positional row with no indentation and no line
 // end: the key as written, then each value in the list's child order, each
-// quoted where the tokenizer would split it. The caller MUST NOT hold
-// entry.mu: Get takes it.
+// quoted where the tokenizer would split it. Write-only ze:ephemeral leaves
+// are skipped, and boolean leaves use normalizeBool matching serializeNode.
+// The caller MUST NOT hold entry.mu: Get takes it.
 func writePositionalRow(b *textbuf.Buffer, entry *Tree, key string, node *ListNode) {
 	b.Str(QuoteIfNeeded(ListKeyOpeningValue(node, key)))
 	for _, childName := range node.Children() {
+		leaf, isLeaf := node.Get(childName).(*LeafNode)
+		if isLeaf && leaf.Ephemeral {
+			continue
+		}
 		if v, ok := entry.Get(childName); ok {
 			b.Str(" ")
+			if isLeaf && leaf.Type == TypeBool {
+				v = normalizeBool(v)
+			}
 			b.Str(QuoteIfNeeded(v))
 		}
 	}
@@ -1004,7 +1156,13 @@ func WriteFlexListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *
 // The caller MUST pass the key as written (Tree.ListEntryKey) and a prefix
 // consisting only of indentation tabs.
 func (f Form) writeFlexListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *FlexNode, prefix string) {
+	if entry == nil {
+		return
+	}
 	writeBlock(b, prefix, entry.commentsOfBlock(), func(open *textbuf.Buffer) {
+		if entry.IsInactive() {
+			open.Str("inactive: ")
+		}
 		open.Str(name).Str(" ").Str(QuoteIfNeeded(key))
 	}, func(body *textbuf.Buffer) {
 		f.serializeFlexContainer(body, entry, node, len(prefix)+1)
@@ -1024,15 +1182,24 @@ func WriteInlineListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node
 // The caller MUST pass the key as written (Tree.ListEntryKey) and a prefix
 // consisting only of indentation tabs.
 func (f Form) writeInlineListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *InlineListNode, prefix string) bool {
+	if entry == nil {
+		return false
+	}
 	// The block branch releases this lock before recursing through the entry.
-	// Inner comments need their own lines, so they require the block form.
+	// Inner comments and deactivated child attributes need their own lines, so
+	// they require the block form.
 	entry.mu.RLock()
-	useInline := len(entry.containers) == 0 && len(entry.lists) == 0 && !entry.hasInnerCommentsLocked()
+	useInline := len(entry.containers) == 0 && len(entry.lists) == 0 &&
+		len(entry.inactiveValues) == 0 && len(entry.inactiveMembers) == 0 &&
+		!entry.hasInnerCommentsLocked()
 	hasValues := useInline && len(entry.values) > 0
 	if hasValues {
 		statement := entry.comments.Statement
 		writeCommentsAbove(b, prefix, statement)
 		b.Str(prefix)
+		if entry.inactive {
+			b.Str("inactive: ")
+		}
 		b.Str(name)
 		b.Str(" ")
 		b.Str(QuoteIfNeeded(key))
@@ -1044,14 +1211,19 @@ func (f Form) writeInlineListEntry(b *textbuf.Buffer, entry *Tree, name, key str
 				b.Str(QuoteIfNeeded(v))
 			}
 		}
-		// Also add any values not in schema order.
-		for k, v := range entry.values {
+		// Also add any values not in schema order, sorted for stability.
+		var extraKeys []string
+		for k := range entry.values {
 			if !node.Has(k) {
-				b.Str(" ")
-				b.Str(k)
-				b.Str(" ")
-				b.Str(QuoteIfNeeded(v))
+				extraKeys = append(extraKeys, k)
 			}
+		}
+		slices.Sort(extraKeys)
+		for _, k := range extraKeys {
+			b.Str(" ")
+			b.Str(k)
+			b.Str(" ")
+			b.Str(QuoteIfNeeded(entry.values[k]))
 		}
 		entry.mu.RUnlock()
 		writeCommentAfter(b, statement.Trailing)
@@ -1060,11 +1232,51 @@ func (f Form) writeInlineListEntry(b *textbuf.Buffer, entry *Tree, name, key str
 	}
 	entry.mu.RUnlock()
 	writeBlock(b, prefix, entry.commentsOfBlock(), func(open *textbuf.Buffer) {
+		if entry.IsInactive() {
+			open.Str("inactive: ")
+		}
 		open.Str(name).Str(" ").Str(QuoteIfNeeded(key))
 	}, func(body *textbuf.Buffer) {
 		f.serializeInlineListEntry(body, entry, node, len(prefix)+1)
 	})
 	return true
+}
+
+// writeInlineListOneLineBody writes one single-line InlineList entry with its
+// prefix, optional inactive marker, schema attributes, sorted extra values, and
+// trailing newline. Shared by annotated and blame views.
+func writeInlineListOneLineBody(b *textbuf.Buffer, entry *Tree, name, displayKey string, node *InlineListNode, prefix string) {
+	b.Str(prefix)
+	entry.mu.RLock()
+	if entry.inactive {
+		b.Str("inactive: ")
+	}
+	b.Str(name)
+	b.Str(" ")
+	b.Str(QuoteIfNeeded(displayKey))
+	for _, attrName := range node.Children() {
+		if v, ok := entry.values[attrName]; ok {
+			b.Str(" ")
+			b.Str(attrName)
+			b.Str(" ")
+			b.Str(QuoteIfNeeded(v))
+		}
+	}
+	var extraKeys []string
+	for k := range entry.values {
+		if !node.Has(k) {
+			extraKeys = append(extraKeys, k)
+		}
+	}
+	slices.Sort(extraKeys)
+	for _, k := range extraKeys {
+		b.Str(" ")
+		b.Str(k)
+		b.Str(" ")
+		b.Str(QuoteIfNeeded(entry.values[k]))
+	}
+	entry.mu.RUnlock()
+	b.Str("\n")
 }
 
 // ListEntryKeys returns every entry key once, in recorded order followed by
@@ -1344,6 +1556,17 @@ func writeInactiveMemberLine(b *textbuf.Buffer, tree *Tree, name, member, prefix
 func bracketBody(tree *Tree, name string) (string, bool) {
 	if items := tree.multiValues[name]; len(items) > 0 {
 		return JoinLeafListMembers(items), true
+	}
+	v, ok := tree.values[name]
+	return v, ok
+}
+
+// multiLeafText answers the quoted, space-joined text of a MultiLeafNode from
+// multiValues (preserving token quoting across TreeFromPluginMap) or, when no
+// multi-values are stored, from values. Caller holds tree.mu.RLock.
+func multiLeafText(tree *Tree, name string) (string, bool) {
+	if mv := tree.multiValues[name]; len(mv) > 0 {
+		return JoinLeafListMembers(mv), true
 	}
 	v, ok := tree.values[name]
 	return v, ok

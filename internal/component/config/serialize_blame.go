@@ -175,6 +175,12 @@ func reverseSortedMapKeys(m map[string]*MetaTree) []string {
 // SerializeBlame produces a hierarchical tree view with a fixed-width blame gutter
 // showing authorship and change markers for each leaf.
 func SerializeBlame(tree *Tree, meta *MetaTree, schema *Schema) string {
+	if schema == nil {
+		return ""
+	}
+	if tree == nil {
+		return ""
+	}
 	var b textbuf.Buffer
 	serializeBlameTree(&b, tree, meta, schema.root, 0)
 	return b.String()
@@ -217,13 +223,15 @@ func serializeBlameTreeNode(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name 
 				b.Str("inactive: ")
 			}
 			b.Str(name)
-			b.Str(" ")
-			b.Str(QuoteIfNeeded(normalizeBool(v)))
+			if n.Type != TypeEmpty {
+				b.Str(" ")
+				b.Str(QuoteIfNeeded(normalizeBool(v)))
+			}
 			b.Str("\n")
 		}
 
 	case *MultiLeafNode:
-		if v, ok := tree.values[name]; ok {
+		if v, ok := multiLeafText(tree, name); ok {
 			writeBlameGutter(b, meta, name)
 			b.Str(prefix)
 			if tree.inactiveValues[name] {
@@ -322,6 +330,9 @@ func serializeBlameContainer(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name
 		if v, ok := tree.values[name]; ok {
 			writeBlameGutter(b, meta, name)
 			b.Str(prefix)
+			if tree.inactiveValues[name] {
+				b.Str("inactive: ")
+			}
 			b.Str(name)
 			if v != configTrue {
 				b.Str(" ")
@@ -357,7 +368,7 @@ func serializeBlameList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name stri
 	keys := ListEntryKeys(entries, tree.listOrder[name])
 	// The one row of a grouped list is one line on a screen (FormScreen), so it is one
 	// line here too, under its entry's gutter (WriteOneRowListEntry).
-	oneRow := ListPrintsOneRow(entries, node)
+	oneRow := listPrintsOneRowForTree(tree, name, entries, node)
 
 	for _, key := range keys {
 		entry := entries[key]
@@ -463,6 +474,9 @@ func serializeBlameFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name stri
 	if v, ok := tree.values[name]; ok {
 		writeBlameGutter(b, meta, name)
 		b.Str(prefix)
+		if tree.inactiveValues[name] {
+			b.Str("inactive: ")
+		}
 		b.Str(name)
 		if v != configTrue {
 			b.Str(" ")
@@ -473,6 +487,9 @@ func serializeBlameFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name stri
 		for _, v := range mv {
 			writeBlameGutter(b, meta, name)
 			b.Str(prefix)
+			if tree.inactiveValues[name] {
+				b.Str("inactive: ")
+			}
 			b.Str(name)
 			b.Str(" ")
 			b.Str(QuoteIfNeeded(v))
@@ -484,6 +501,9 @@ func serializeBlameFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name stri
 		flexChildMeta := metaContainerChild(meta, name)
 		writeOpenBraceGutter(b, flexChildMeta)
 		b.Str(prefix)
+		if child.IsInactive() {
+			b.Str("inactive: ")
+		}
 		b.Str(name)
 		b.Str(" {\n")
 		serializeBlameTree(b, child, flexChildMeta, node, indent+1)
@@ -496,9 +516,15 @@ func serializeBlameFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name stri
 		keys := ListEntryKeys(entries, tree.listOrder[name])
 		for _, key := range keys {
 			entry := entries[key]
+			if entry == nil {
+				continue
+			}
 			entryMeta := metaListEntry(meta, name, key)
 			writeOpenBraceGutter(b, entryMeta)
 			b.Str(prefix)
+			if entry.IsInactive() {
+				b.Str("inactive: ")
+			}
 			b.Str(name)
 			b.Str(" ")
 			b.Str(QuoteIfNeeded(tree.listEntryKeyLocked(name, key)))
@@ -523,60 +549,33 @@ func serializeBlameInlineList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, nam
 
 	for _, key := range keys {
 		entry := entries[key]
+		if entry == nil {
+			continue
+		}
 		displayKey := tree.listEntryKeyLocked(name, key)
 		entryMeta := metaListEntry(meta, name, key)
 
 		// Snapshot inline/values decision under entry's lock; release
 		// before firstSubtreeEntry (self-locks entryMeta).
 		entry.mu.RLock()
-		useInline := len(entry.containers) == 0 && len(entry.lists) == 0
+		useInline := len(entry.containers) == 0 && len(entry.lists) == 0 &&
+			len(entry.inactiveValues) == 0 && len(entry.inactiveMembers) == 0
 		hasValues := useInline && len(entry.values) > 0
 		entry.mu.RUnlock()
 
 		writeOpenBraceGutter(b, entryMeta)
 		if hasValues {
-			b.Str(prefix)
-			b.Str(name)
-			b.Str(" ")
-			b.Str(QuoteIfNeeded(displayKey))
-			entry.mu.RLock()
-			for _, attrName := range node.Children() {
-				if v, ok := entry.values[attrName]; ok {
-					b.Str(" ")
-					b.Str(attrName)
-					b.Str(" ")
-					b.Str(QuoteIfNeeded(v))
-				}
-			}
-			entry.mu.RUnlock()
-			b.Str("\n")
+			writeInlineListOneLineBody(b, entry, name, displayKey, node, prefix)
 		} else {
 			b.Str(prefix)
+			if entry.IsInactive() {
+				b.Str("inactive: ")
+			}
 			b.Str(name)
 			b.Str(" ")
 			b.Str(QuoteIfNeeded(displayKey))
 			b.Str(" {\n")
-			innerPrefix := strings.Repeat("\t", indent+1)
-			entry.mu.RLock()
-			if entryMeta != nil {
-				entryMeta.mu.RLock()
-			}
-			for _, childName := range node.Children() {
-				v, ok := entry.values[childName]
-				if !ok {
-					continue
-				}
-				writeBlameGutter(b, entryMeta, childName)
-				b.Str(innerPrefix)
-				b.Str(childName)
-				b.Str(" ")
-				b.Str(QuoteIfNeeded(v))
-				b.Str("\n")
-			}
-			if entryMeta != nil {
-				entryMeta.mu.RUnlock()
-			}
-			entry.mu.RUnlock()
+			serializeBlameTree(b, entry, entryMeta, node, indent+1)
 			writeCloseBraceGutter(b, entryMeta)
 			b.Str(prefix)
 			b.Str("}\n")
