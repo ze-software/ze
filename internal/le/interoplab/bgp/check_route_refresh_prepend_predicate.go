@@ -24,11 +24,11 @@ type frrRefreshPrependRoute struct {
 }
 
 // refreshPrependASPathVerdict refuses FRR's answer unless it holds exactly one
-// path for refreshPrependPrefix and that path's AS_PATH string is want. One path, because
+// path for refreshPrependPrefix and that path's AS_PATH string is refreshPrependASPath. One path, because
 // ze is FRR's only neighbor: a second path is a route this scenario did not
 // send. Exact equality, because one prepend too many is the defect under test
 // and a containment check would accept it.
-func refreshPrependASPathVerdict(output, want string) error {
+func refreshPrependASPathVerdict(output string) error {
 	prefix := refreshPrependPrefix
 	var route frrRefreshPrependRoute
 	if err := json.Unmarshal([]byte(output), &route); err != nil {
@@ -47,8 +47,8 @@ func refreshPrependASPathVerdict(output, want string) error {
 	if aspath.String == nil {
 		return fmt.Errorf("route %s aspath carries no string", prefix)
 	}
-	if *aspath.String != want {
-		return fmt.Errorf("route %s AS_PATH is %q, want %q: one export prepend and Ze's own eBGP prepend", prefix, *aspath.String, want)
+	if *aspath.String != refreshPrependASPath {
+		return fmt.Errorf("route %s AS_PATH is %q, want %q: one export prepend and Ze's own eBGP prepend", prefix, *aspath.String, refreshPrependASPath)
 	}
 	return nil
 }

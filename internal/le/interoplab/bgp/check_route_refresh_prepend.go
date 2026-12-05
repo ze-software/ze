@@ -64,7 +64,7 @@ func checkRouteRefreshPrependFRR(ctx context.Context, check *interoplab.CheckCon
 		return fmt.Errorf("assertion 1: %w", err)
 	}
 	if err := waitFRRVerdict(ctx, check.Lab, frrShowRefreshPrependPrefixJSON, "FRR's AS_PATH for Ze's first send", func(output string) error {
-		return refreshPrependASPathVerdict(output, refreshPrependASPath)
+		return refreshPrependASPathVerdict(output)
 	}); err != nil {
 		return fmt.Errorf("assertion 2: %w", err)
 	}
@@ -89,7 +89,7 @@ func checkRouteRefreshPrependFRR(ctx context.Context, check *interoplab.CheckCon
 		if err != nil {
 			return fmt.Errorf("assertion %d: round %d: %w", answered+1, round+1, err)
 		}
-		if err := refreshPrependASPathVerdict(output, refreshPrependASPath); err != nil {
+		if err := refreshPrependASPathVerdict(output); err != nil {
 			return fmt.Errorf("assertion %d: round %d: %w", answered+1, round+1, interoplab.WithSearchedOutput(err, output))
 		}
 		before = after
