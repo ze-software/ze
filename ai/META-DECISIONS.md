@@ -606,4 +606,9 @@ rule: it goes in the spec or commit it applies to.
   discussion with him. The main session presents the departure the way it
   presents a design: before and after examples of what a user sees, the
   alternatives, and the documentation it contradicts. Once he agrees, the
-  documentation is corrected in the same work.
+  documentation is corrected in the same work. A departure, or any design
+  choice, whose answer follows from what Thomas has already ruled (an agreed
+  compatibility, an RFC, a decision row, how the design fits together) is not
+  put to him: the main session decides it, records the decision and its reason
+  in the spec, and the documentation is corrected in the same work. Only a
+  choice that nothing he ruled answers is asked.
