@@ -814,7 +814,14 @@ What follows, each through a mechanism that exists or a named extension:
    source half, of the kind `peerOptedOutOfProcess` already honours for a
    node that leaves a process no event at all. The validator reads the
    line on the node it is judging, and does not raise the second or the
-   third refusal on a node that carries it. The first refusal is
+   third refusal on a node that carries it, for the process whose
+   reception of that node's received updates the line removed (item 3:
+   the holder of the ordinary role) and for no other. A process that
+   claims a role explicitly, such as a route server, is judged on that
+   node as today: the line cuts nothing of its reception, so a source it
+   lost to a narrowed bus rule is still refused. A node the process is
+   not attached to at all is skipped by the validator's loop today, and
+   stays skipped. The first refusal is
    unchanged, and so is every refusal on a node with no such line. `rib
    from disable` changes nothing in the validator: on a peer it leaves the
    peer's grants as they are, which is how an explicit owner keeps its
@@ -826,7 +833,7 @@ What follows, each through a mechanism that exists or a named extension:
    | The first config, plus one peer with no `rib` line and default bus rules | Accepted: that peer is a source, and the RIB owns every peer that keeps its destination grants | Unchanged |
    | The first config, plus one peer that keeps the destination grants, carries no `rib` line, and whose received updates a narrowed bus rule keeps from the RIB | Refused, second refusal | Refused as today, with today's message and fix line. The refusal is raised on that peer: the peers that carry the line are passed over |
    | No peer carries a `rib` line, and a narrowed bus rule keeps every peer's received updates from the RIB | Refused, second refusal | Refused as today |
-   | The first config, plus one peer that `peerOptedOutOfProcess` excuses | Refused, second refusal, on a converted peer | Accepted: no node is left that feeds nothing to the RIB without having said so |
+   | The first config, plus one peer that `peerOptedOutOfProcess` excuses | Refused, second refusal, on a converted peer | Accepted: the converted peers are passed over, and that peer is excused as today |
    | A peer with `rib to disable` and `rib from disable`, alone or among converted peers | Refused, second refusal | Accepted, and the peer resolves none |
    | A peer with `rib to disable` that grants the RIB no destination send, while its state still reaches the RIB | Refused, third refusal | Accepted |
 
@@ -855,7 +862,8 @@ What follows, each through a mechanism that exists or a named extension:
      before it is acknowledged. Not read: `peerSettingsRestartReason`
      and `revokeRemovedSourceGrants` themselves.
    - A dynamic group's template is a node of the graph at load and at
-     reload, under the group's own path (`deliveryPeerPathForSettings`).
+     reload. Its path is the group's when its settings carry the group's
+     name (`deliveryPeerPathForSettings`); whether they do was not read.
      A template with no `rib to disable` that grants the source set is a
      source before any member of the group exists. The RIB is then the
      settings owner of every peer that keeps the destination grants,
@@ -1331,7 +1339,7 @@ fail today.
 |------|-----------|--------|
 | `TestRIBBlockCompilesIntoParticipantFilter` (new) | The `rib` block on an endpoint and on a central participant entry compiles into the participant's filter, both directions default `enable`, and the schema offers no `rib` block on a BGP node (AC-19) | |
 | `TestOwnerResolutionAnswersNoneForRIBFromDisabledPeer` (new) | Entered through `resolveDisseminationSettings` for the load, so that the validator runs first, and through the peer's owner snapshot for the live graph. Every resolution of the ordinary owner of a peer with `rib from disable` answers none. So does every resolution on a config whose peers all say `rib to disable`, which the validator accepts (design item 7). One peer without the line gives each peer with complete destination grants its owner, and at load so does a dynamic group's template without the line | |
-| `TestDisseminationValidatorTakesRIBToDisableAsOptOut` (new) | Entered through `Server.ResolveDisseminationOwners` and through `validateDisseminationOnGraph`. A graph whose peers keep a process's destination grants, and whose received updates a narrowed bus rule keeps from that process, with no `rib` line, is refused with today's message and fix line. The same graph with `rib to disable` on every peer in place of the narrowed rule is accepted, and each peer resolves none. With the line on every peer but one, which keeps the narrowed rule, it is refused, and the refusal names that peer. A peer with the line that grants no destination send is not refused for its incomplete source grants, and a peer `peerOptedOutOfProcess` excuses is still excused (AC-24) | |
+| `TestDisseminationValidatorTakesRIBToDisableAsOptOut` (new) | Entered through `Server.ResolveDisseminationOwners` and through `validateDisseminationOnGraph`. A graph whose peers keep a process's destination grants, and whose received updates a narrowed bus rule keeps from that process, with no `rib` line, is refused with today's message and fix line. The same graph with `rib to disable` on every peer in place of the narrowed rule is accepted, and each peer resolves none. With the line on every peer but one, which keeps the narrowed rule, it is refused, and the refusal names that peer. A peer with the line that grants no destination send is not refused for its incomplete source grants, a peer `peerOptedOutOfProcess` excuses is still excused, and a process that claims its role explicitly is still refused on a peer with the line when a narrowed bus rule cut that process's source (AC-24) | |
 | `TestDisseminationSettingsPreservesUnreadDynamicSources` (existing, not edited) | Its destination carries no `rib` line, so the removal of its only source is still refused. It stays green with design item 7 built, and goes red if the validator stops refusing a source lost with no `rib` line | |
 | `TestOfferOriginBatchKeepsRIBToDisabledSenderDirect` (new) | A sender with `rib to disable` stays on the direct rail toward a peer the RIB owns, where a sender without the line is offered to origin intake; a peer with no ordinary owner stays direct for every sender | |
 | `TestDirectRecordReplayedAtSessionUpAndRefresh` (new) | A new session of any peer, and the route refresh of a peer with `rib from disable`, are sent the routes `directOriginTable` holds for the peer, and none it no longer holds (AC-9, AC-20) | |
@@ -1970,6 +1978,10 @@ validator checks a path's syntax alone and is unchanged.
    validator's `rib to disable` opt-out, design item 7),
    `rib-transition.md` (the first Facts row, whose sentence that nothing
    excuses the refusal is corrected in the phase that builds the opt-out),
+   `docs/guide/route-reflection.md` ("Without Route Reflection", which
+   tells the operator to attach `bgp-rib` to the source and destination
+   peers and states no refusal: a sentence on a peer that says `rib to
+   disable`, which grants no received UPDATEs and is not refused for it),
    `docs/exabgp/exabgp-migration.md` (the `rib` lines, the `on-exit` rule
    and the name map of the run line), `api/commands.md` (the endpoints
    `create bgp peer` grants), `rib-storage-design.md` and
@@ -2069,7 +2081,8 @@ validator checks a path's syntax alone and is unchanged.
       item is the main session's reading of Thomas's decisions, shown to
       him with the design. Left:
       - Where a dynamic group's template takes its `rib` lines. Its node
-        carries the group's path. Whether a central `bus { participant
+        carries the group's path when its settings carry the group's
+        name, which was not read. Whether a central `bus { participant
         <path> }` entry on that path reaches the template, and the peers
         the group accepts, was not read. C-9's answer has to cover it
         with the created peer.
