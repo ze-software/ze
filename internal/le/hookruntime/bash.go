@@ -30,18 +30,40 @@ const catCommand = "cat"
 const gitCommand = "git"
 
 var (
-	goBuildCall      = regexp.MustCompile(`(^|[^A-Za-z0-9_])go\s+build([^A-Za-z0-9_]|$)`)
-	goBuildBin       = regexp.MustCompile(`-o\s+bin/`)
-	goBuildSession   = regexp.MustCompile(`-o\s+tmp/session/[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9._-]+/bin/`)
-	systemTmp        = regexp.MustCompile(`(^|[\s='"$(` + "`" + `:,<>}])/tmp(/|\s|$)`)
-	scratchWrite     = regexp.MustCompile(`(?:>>?\s*|\btee\s+(?:-a\s+)?)(["']?)([A-Za-z0-9_./-]*tmp/[^\s;|&)'\"]+)`)
-	waitKeyword      = regexp.MustCompile(`\b(while|until)\b`)
-	sleepCall        = regexp.MustCompile(`(?:^|[;&|(\s./])sleep\s*[0-9$"'(]`)
-	loopPGrep        = regexp.MustCompile(`\b(while|until)\s+(?:!\s*)?(?:\[\[?\s*)?pgrep\b`)
-	timeoutBound     = regexp.MustCompile(`(^|[^-A-Za-z0-9_])timeout\s+(?:-\S+\s+)*[0-9]+(?:\.[0-9]+)?[smhd]?\b`)
-	rmWord           = regexp.MustCompile(`(^|[\s;&|(/` + "`" + `])rm\s`)
-	governedPath     = regexp.MustCompile(`(?:plan/|ai/rules/)`)
+	goBuildCall    = regexp.MustCompile(`(^|[^A-Za-z0-9_])go\s+build([^A-Za-z0-9_]|$)`)
+	goBuildBin     = regexp.MustCompile(`-o\s+bin/`)
+	goBuildSession = regexp.MustCompile(`-o\s+tmp/session/[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9._-]+/bin/`)
+	// systemTmp and scratchWrite read every output operator the governed
+	// routes read (governedRedirect, governedClobber, governedDuplicate): `>`,
+	// `>>`, the clobber `|` (`>|`, `>>|`, `&>|`), zsh's `!` (`>!`, `>>!`,
+	// `&>!`) and the duplicate `>&` onto a file (`>&`, `>&|`, `>&!`). systemTmp
+	// reads an operator only where it stands right before /tmp, so a `|` or `&`
+	// alone (`x | grep -E 'a|/tmp/b'`) is no boundary.
+	systemTmp    = regexp.MustCompile(`(^|[\s='"$(` + "`" + `:,<>}]|>[>&|!]+)/tmp(/|\s|$)`)
+	scratchWrite = regexp.MustCompile(`(?:>[>&|!]*\s*|\btee\s+(?:-a\s+)?)(["']?)([A-Za-z0-9_./-]*tmp/[^\s;|&)'\"]+)`)
+	waitKeyword  = regexp.MustCompile(`\b(while|until)\b`)
+	sleepCall    = regexp.MustCompile(`(?:^|[;&|(\s./])sleep\s*[0-9$"'(]`)
+	loopPGrep    = regexp.MustCompile(`\b(while|until)\s+(?:!\s*)?(?:\[\[?\s*)?pgrep\b`)
+	timeoutBound = regexp.MustCompile(`(^|[^-A-Za-z0-9_])timeout\s+(?:-\S+\s+)*[0-9]+(?:\.[0-9]+)?[smhd]?\b`)
+	rmWord       = regexp.MustCompile(`(^|[\s;&|(/` + "`" + `])rm\s`)
+	governedPath = regexp.MustCompile(`(?:plan/|ai/rules/)`)
+	// governedRedirect is `>` and `>>` (and `&>`, `&>>` and `<>` through
+	// their `>`), read from the line's text on every line.
 	governedRedirect = regexp.MustCompile(`>>?[ \t]*["']?(?:plan/|ai/rules/)`)
+	// governedClobber and governedDuplicate read the other output operators
+	// from the text of a line the hook holds no trusted tree for: one that
+	// does not parse, or one treeMisreadsLine names (governedUnparsedWrite).
+	// governedClobber is the clobber `|` bash and zsh read and the `!` zsh
+	// reads (`>|`, `>>|`, `>!`, `>>!`, and `&>|` and `&>!` through their
+	// `>`). governedDuplicate is `>&` onto a file, `>&!` and `>>&!` included;
+	// its cd sink reads a target that is not a descriptor
+	// (governedDuplicateRelative), so `2>&1` and `>&-` after a cd into plan/
+	// stay free while `>& release/x.md` is a write. On any other line,
+	// the syntax tree finds those operators instead (governedPlainRedirects),
+	// so a quoted pattern that holds one (`grep -rnE '=>|plan/' docs`) is no
+	// redirection there.
+	governedClobber   = regexp.MustCompile(`>[>|!]*[ \t]*["']?(?:plan/|ai/rules/)`)
+	governedDuplicate = regexp.MustCompile(`>&[|!]?[ \t]*["']?(?:plan/|ai/rules/)`)
 	// The in-place flag is matched with an OPTIONAL argument prefix and inside a
 	// CLUSTER of short flags, because both halves were holes. It can be the first
 	// argument, `sed -i 's/a/b/' plan/x`, which a mandatory intervening argument
@@ -821,8 +843,9 @@ func bashSystemTmp(ctx context) *verdict {
 // bashScratch refuses ad-hoc scratch written at the tmp/ root. Sessions share
 // that tree, so an unqualified name collides with whatever another session wrote.
 //
-// Its text judgment (scratchWrite) refuses only a write: a `>` or `>>`
-// redirection, or a `tee`, into a tmp/ root name. A reader line
+// Its text judgment (scratchWrite) refuses only a write: an output
+// redirection (`>`, `>>`, their clobber `|` and zsh `!` spellings, and `>&`
+// onto a file), or a `tee`, into a tmp/ root name. A reader line
 // (ctxReaderLine) writes no file, because the predicate admits output only
 // onto /dev/null or another descriptor and `tee` is no reader, so such a
 // match there is text inside a quoted argument (`grep -rn '> tmp/out.log'
@@ -940,10 +963,11 @@ func governedReason(command string) bool {
 }
 
 // governedShellWrite reports whether the command writes into a governed tree by
-// any of the six routes: a redirect, an in-place editor, tee, a copy or move,
-// a Perl, Ruby, Python, Node, Deno or Bun script that writes a file, or a write
-// through a variable, pipe or cd that holds a governed path
-// (bash_governed_taint.go).
+// any of the six routes: a `>` or `>>` redirect, an in-place editor, tee, a
+// copy or move, a Perl, Ruby, Python, Node, Deno or Bun script that writes a
+// file, or a write through a variable, pipe or cd that holds a governed path
+// (bash_governed_taint.go). The other output operators reach these routes
+// through governedLineWrite (bash_governed_redirect.go).
 //
 // Each route is its own named test rather than one compound condition, so a
 // reader can see which route fired and a new route is a new line.
@@ -972,9 +996,27 @@ func governedShellWrite(command string) bool {
 //
 // bashGovernedWrite refuses a shell write into plan/ or ai/rules/. Those trees
 // are guarded by the Write/Edit hook, and a shell write runs none of its checks.
+// It first refuses any line holding zsh's forced overwrite (`>!`, `>>!`,
+// `>&!`: zshForcedOverwrite) that its syntax tree shows, wherever it writes:
+// the hook reads the line as bash, so it cannot tell which file such a
+// redirection writes, and a stated reason (governedReason) does not lift that
+// refusal. A forced overwrite no tree shows (the line does not parse, or
+// treeMisreadsLine names it and the tree hides the redirection) is read from
+// the text by governedLineWrite when it writes into a governed tree, and
+// refused as a governed write.
+//
+// It never asks whether the line is a reader line: every line is judged by
+// governedLineWrite, which reads the output operators beyond `>` and `>>`
+// from the syntax tree of a line that parses into a tree the hook trusts, so
+// a quoted pattern holding one (`grep -rnE '=>|plan/' docs`) is no
+// redirection.
 func bashGovernedWrite(ctx context) *verdict {
 	command := stringInput(ctx.input, "command")
-	if !governedShellWrite(withoutNestedTreeNames(rootRelative(ctx.root, command))) {
+	parse := ctx.commandParse()
+	if forced := forcedOverwriteIn(command, parse); forced != "" {
+		return forcedOverwriteVerdict(forced)
+	}
+	if !governedLineWrite(ctx.root, command, parse) {
 		return nil
 	}
 	if governedReason(command) {

@@ -8,6 +8,7 @@ package hookruntime
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -437,9 +438,11 @@ func (walk *readerWalk) call(call *syntax.CallExpr, place readerPlace) string {
 }
 
 // bareAssignment admits `name=value` alone on its statement when the name
-// is plain lower case and absent from the hook's environment. Bash gives no
-// lower-case name a meaning of its own, and a bare assignment exports
-// nothing, so the variable reaches only the shell and its functions; a name
+// is plain lower case, absent from the hook's environment, and none of the
+// lower-case names zsh gives a meaning of its own (zshLowerParameters). Bash
+// gives no lower-case name a meaning, but the Bash tool runs zsh, where
+// `path=/x` is `PATH=/x`; a bare assignment of any other lower-case name
+// exports nothing, so the variable reaches only the shell and its functions; a name
 // the environment already holds is exported, so assigning it changes what
 // every later program reads (PATH, IFS, CDPATH, GIT_*, and the identity
 // variables). The Bash tool's snapshot functions (grep, find, rg, pkill)
@@ -466,12 +469,48 @@ func (walk *readerWalk) bareAssignment(assign *syntax.Assign) string {
 	return outside
 }
 
+// zshLowerParameters holds the lower-case parameter names zsh 5.9 gives a
+// meaning of its own. Bash has none, but the Bash tool runs zsh, where
+// `path=/nonexistent; cat x` answers "command not found: cat" (path is tied
+// to PATH), and `for path in ...` and `read -r path` assign it the same way.
+// The source is zsh's own documentation: the special parameters of
+// zshparam(1) ("Parameters Set By The Shell", "Parameters Used By The
+// Shell"), cross-checked against `zsh -fc 'print -l
+// ${(ok)parameters[(R)*special*]}'` on zsh 5.9.2, and the parameters of the
+// modules zshmodules(1) documents, which zsh autoloads (zsh/parameter,
+// zsh/zleparameter, zsh/terminfo, zsh/termcap) or a profile can load
+// (zsh/mapfile, zsh/system, zsh/datetime, zsh/langinfo, zsh/curses,
+// zsh/db/gdbm, zsh/watch).
+var zshLowerParameters = map[string]bool{
+	// zshparam(1): the tied arrays and the other special parameters.
+	"argv": true, "cdpath": true, "fignore": true, "fpath": true, "histchars": true,
+	"mailpath": true, "manpath": true, "module_path": true, "path": true, "pipestatus": true,
+	"prompt": true, "psvar": true, "signals": true, "status": true, "watch": true,
+	"zsh_eval_context": true, "zsh_scheduled_events": true, "zle_bracketed_paste": true,
+	"zle_highlight": true, "match": true, "mbegin": true, "mend": true,
+	// zsh/parameter.
+	"aliases": true, "builtins": true, "commands": true, "dirstack": true, "dis_aliases": true,
+	"dis_builtins": true, "dis_functions": true, "dis_functions_source": true,
+	"dis_galiases": true, "dis_patchars": true, "dis_reswords": true, "dis_saliases": true,
+	"funcfiletrace": true, "funcsourcetrace": true, "funcstack": true, "functions": true,
+	"functions_source": true, "functrace": true, "galiases": true, "history": true,
+	"historywords": true, "jobdirs": true, "jobstates": true, "jobtexts": true, "modules": true,
+	"nameddirs": true, "options": true, "parameters": true, "patchars": true, "reswords": true,
+	"saliases": true, "userdirs": true, "usergroups": true,
+	// zsh/zleparameter, zsh/terminfo, zsh/termcap.
+	"keymaps": true, "widgets": true, "terminfo": true, "termcap": true,
+	// zsh/mapfile, zsh/system, zsh/datetime, zsh/langinfo, zsh/curses, zsh/db/gdbm.
+	"mapfile": true, "errnos": true, "sysparams": true, "epochtime": true, "langinfo": true,
+	"zcurses_attrs": true, "zcurses_colors": true, "zcurses_keycodes": true,
+	"zcurses_windows": true, "zgdbm_tied": true,
+}
+
 // plainLowerName answers "" when a shell variable a reader line may set is
-// lower-case letters, digits and `_` and absent from the hook's environment,
-// and the reason it may not otherwise. It reads the environment by name with
-// os.LookupEnv and registers no variable: the question is whether the agent's
-// shell inherited that name, and the Bash tool's shell inherits the
-// environment the hook inherits.
+// lower-case letters, digits and `_`, none of zshLowerParameters, and absent
+// from the hook's environment, and the reason it may not otherwise. It reads
+// the environment by name with os.LookupEnv and registers no variable: the
+// question is whether the agent's shell inherited that name, and the Bash
+// tool's shell inherits the environment the hook inherits.
 func plainLowerName(name string) string {
 	if name == "" {
 		return "an assignment with no name"
@@ -488,6 +527,9 @@ func plainLowerName(name string) string {
 			continue
 		}
 		return "an assignment to a name that is not lower case, which can be a variable bash or a program reads (PATH, IFS, GIT_*)"
+	}
+	if zshLowerParameters[name] {
+		return "an assignment to `" + name + "`, a parameter zsh gives a meaning of its own (`path` is PATH), and the Bash tool runs zsh"
 	}
 	if _, set := os.LookupEnv(name); set {
 		return "an assignment to a variable the environment already holds, which every program the line runs then reads"
@@ -611,6 +653,9 @@ func (walk *readerWalk) test(expression syntax.TestExpr) string {
 // here-string or a here-document, and output onto /dev/null or another
 // descriptor, wherever it is written. Any other output writes a file.
 func (walk *readerWalk) redirect(statement *syntax.Stmt, redirect *syntax.Redirect) string {
+	if zshForcedOverwrite(redirect) {
+		return "`" + walk.text(redirect) + "`, " + forcedOverwriteWhat + ": " + forcedOverwriteWhy + "; " + forcedOverwriteFix
+	}
 	if redirect.N != nil && strings.Trim(redirect.N.Value, "0123456789") != "" {
 		return "`" + walk.text(redirect) + "`, a redirection that assigns a descriptor to a variable"
 	}
@@ -646,13 +691,110 @@ func (walk *readerWalk) redirect(statement *syntax.Stmt, redirect *syntax.Redire
 		}
 		return ""
 	case syntax.RdrInOut, syntax.AppClob, syntax.RdrAllClob, syntax.AppAllClob:
-		// `<>` opens its target for writing, and the zsh forms are not bash.
+		// `<>` opens its target for writing. `>>|`, `&>|` and `&>>|` are
+		// zsh's forced writes, which the parser reads in bash mode too; the
+		// `!` spellings it does not (zshForcedOverwrite).
 		return walk.fileWrite(statement, redirect)
 	default:
 		// The operator set is the vendored parser's; one it adds later is
 		// judged a write until it earns a row.
 		return walk.fileWrite(statement, redirect)
 	}
+}
+
+// The words every guard gives for a forced overwrite zshForcedOverwrite finds:
+// what it is, why the hook cannot judge it, and the spelling that passes.
+const (
+	forcedOverwriteWhat = "zsh's forced overwrite"
+	forcedOverwriteWhy  = "the Bash tool can run zsh, where `>!` writes the file named after the `!`, " +
+		"and the hook reads the line as bash, where it writes a file whose name starts with the `!` " +
+		"(`>! x` writes `!` and x is an argument, `>!x` writes `!x`), " +
+		"so the hook cannot see which file the line writes"
+	forcedOverwriteFix = "write the line again with `|` where the `!` is (`>|`, `>>|`, `&>|`, `&>>|`), and `>&!` as `&>|`; " +
+		"to write a file whose name starts with `!`, quote the name (`> '!x'`)"
+)
+
+// zshForcedOverwrite reports whether a redirection writes and its target word
+// begins with an unquoted `!`. The Bash tool runs zsh, where `>!`, `>>!`,
+// `>&!`, `&>!` and `&>>!` force a write onto the file after the `!`. The hook
+// parses as bash, whose lexer reads `>!` as `>` and a target word that starts
+// with `!` (and `!(` as an extended glob), so the file zsh writes stands in
+// the tree as the next argument and every guard that reads the target judges
+// the wrong file. Only an input redirection (`<`, `<&`, a here-document, a
+// here-string) writes nothing; every other operator, one the parser adds later
+// included, counts as a write.
+func zshForcedOverwrite(redirect *syntax.Redirect) bool {
+	inputs := []syntax.RedirOperator{syntax.RdrIn, syntax.DplIn, syntax.Hdoc, syntax.DashHdoc, syntax.WordHdoc}
+	if slices.Contains(inputs, redirect.Op) {
+		return false
+	}
+	if redirect.Word == nil {
+		return false
+	}
+	if len(redirect.Word.Parts) == 0 {
+		return false
+	}
+	switch first := redirect.Word.Parts[0].(type) {
+	case *syntax.Lit:
+		return strings.HasPrefix(first.Value, "!")
+	case *syntax.ExtGlob:
+		return first.Op == syntax.GlobExcept
+	}
+	return false
+}
+
+// forcedOverwriteIn answers the text of the first redirection of a parsed
+// line that zshForcedOverwrite reports, wherever it stands (a substitution and
+// an unquoted here-document body included), and "" when the line holds none.
+// A line that does not parse answers "". A line whose tree names fewer
+// commands than bash runs (treeMisreadsLine) is still walked, since a
+// redirection its tree shows only adds a refusal; the one its tree hides is
+// read from the line's text by governedLineWrite when it writes into a
+// governed tree (governedClobber and governedDuplicate read the `!`).
+func forcedOverwriteIn(command string, parse commandParse) string {
+	// refuse-by-default: guards bashGovernedWrite -- a line that did not parse holds no tree; governedClobber and governedDuplicate read its text (governedUnparsedWrite)
+	if !parse.parsed() {
+		return ""
+	}
+	found := ""
+	syntax.Walk(parse.file, func(node syntax.Node) bool {
+		if found != "" {
+			return false
+		}
+		redirect, isRedirect := node.(*syntax.Redirect)
+		if !isRedirect {
+			return true
+		}
+		if !zshForcedOverwrite(redirect) {
+			return true
+		}
+		found = forcedOverwriteText(command, redirect)
+		return false
+	})
+	return found
+}
+
+// forcedOverwriteText answers a redirection as typed, or its operator and a
+// `!` when its offsets do not lie inside the line, so the answer is never "".
+func forcedOverwriteText(command string, redirect *syntax.Redirect) string {
+	start, end := redirect.Pos().Offset(), redirect.End().Offset()
+	if start >= end {
+		return redirect.Op.String() + "!"
+	}
+	if end > uint(len(command)) {
+		return redirect.Op.String() + "!"
+	}
+	return command[start:end]
+}
+
+// forcedOverwriteVerdict refuses a line holding a forced overwrite, in the
+// words of forcedOverwriteWhat, forcedOverwriteWhy and forcedOverwriteFix.
+func forcedOverwriteVerdict(source string) *verdict {
+	return &verdict{2, strings.Join([]string{
+		red + bold + "BLOCKED: `" + source + "` is " + forcedOverwriteWhat + ", which the hook cannot read" + reset,
+		"  why: " + forcedOverwriteWhy + ", so a write into plan/, ai/rules/ or tmp/spec-design/ would pass unseen",
+		"  fix: " + forcedOverwriteFix,
+	}, "\n")}
 }
 
 // hereDocument admits a here-document whose end bash and the parser find on

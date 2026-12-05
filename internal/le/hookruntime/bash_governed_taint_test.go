@@ -33,6 +33,19 @@ func TestGovernedTaintCatchesVariablePaths(t *testing.T) {
 		{"command-substitution", `sed -i 's/a/b/' $(find plan -name '*.md')`, true},
 		{"cd-in-place", `cd plan && sed -i 's/a/b/' x.md`, true},
 		{"cd-redirect", `cd ai/rules && echo x >> commands.md`, true},
+		// F2: `>&` onto a file through a cd or a variable, which bash writes
+		// as `&>`; a descriptor (`2>&1`, `2>&"1"`) and a close (`>&-`) stay free.
+		// These lines parse, so the syntax tree reads each `>&` and its target
+		// (governedPlainRedirects), whether or not the line is a reader line.
+		{"cd-duplicate", `cd plan && echo x >& release/x.md`, true},
+		{"cd-duplicate-quoted", `cd plan && echo x >& "release/x.md"`, true},
+		{"cd-duplicate-digit-led-name", `cd plan && echo x >&1x.md`, true},
+		{"cd-duplicate-dash-led-name", `cd plan && echo x >&-x.md`, true},
+		{"variable-duplicate", `d=plan/release; echo x >& "$d"/x.md`, true},
+		{"variable-duplicate-braced", `d=plan/release; echo x >&${d}/x.md`, true},
+		{"cd-stderr-onto-stdout", `cd plan && awk 1 x.md 2>&1`, false},
+		{"cd-stderr-onto-quoted-descriptor", `cd plan && awk 1 x.md 2>&"1"`, false},
+		{"cd-close-stdout", `cd plan && awk 1 x.md >&-`, false},
 		{"for-loop-over-tmp", `for f in tmp/*.md; do sed -i 's/a/b/' "$f"; done`, false},
 		{"read-into-scratch", `S=tmp/session/x/scratch; grep x plan/a.md > "$S/out"`, false},
 		{"read-only-editor", `f=plan/x.md; sed -n p "$f"`, false},
@@ -43,6 +56,47 @@ func TestGovernedTaintCatchesVariablePaths(t *testing.T) {
 		{"admitted", `ZE_ADMIT_GOVERNED_WRITE="bulk rename reviewed" for f in plan/*.md; do sed -i 's/a/b/' "$f"; done`, false},
 	}
 	assertGovernedRefusals(t, tests)
+}
+
+// TestGovernedWriteReadsTheLineBashRuns is B1 and B2 of the review of the
+// clobber and duplicate routes. It calls bashGovernedWrite alone
+// (judgeGuardRows), so another guard's refusal of a here-document or of a `$`
+// before a backslash-newline cannot answer for it, and it sits outside the
+// verdict corpus (corpusSourceTests), whose table holds HEAD's lines.
+// VALIDATES: a line whose tree names fewer commands than bash runs
+// (treeMisreadsLine) is judged by its text, as a line that does not parse
+// is, a forced overwrite (`>!`, `>&!`) its tree hides included, while one its
+// tree shows is still refused; and every route reads the line also with each
+// backslash-newline bash joins removed, so an operator or a target split by
+// one is read, while a newline after an escaped backslash still ends its
+// statement.
+// PREVENTS: a clobber into plan/ in a here-document body the parser starts a
+// line late (a comment that ends in a backslash), or in a substitution after
+// `$` and a backslash-newline, and a `>|`, `>&` or target split across a
+// backslash-newline, each writing a governed file unrefused.
+func TestGovernedWriteReadsTheLineBashRuns(t *testing.T) {
+	judgeGuardRows(t, t.TempDir(), []guardRow{
+		// B1: the tree misreads the line.
+		{"governed", bashGovernedWrite, "cat <<EOF # \\\nEOF\necho hi >| plan/a.md\nEOF", true},
+		{"governed", bashGovernedWrite, "echo \"$\\\n(echo hi >| plan/a.md)\"", true},
+		{"governed", bashGovernedWrite, "cat <<EOF # \\\nEOF\necho hi >! plan/a.md\nEOF", true},
+		{"governed", bashGovernedWrite, "cat <<EOF # \\\nEOF\necho hi >&! plan/a.md\nEOF", true},
+		{"governed", bashGovernedWrite, "echo \"$\\\n(echo hi >! plan/a.md)\"", true},
+		{"governed", bashGovernedWrite, "echo \"$\\\n(echo hi >&! plan/a.md)\"", true},
+		// A forced overwrite the misread tree still shows, onto a target the
+		// text routes do not read as governed.
+		{"governed", bashGovernedWrite, "echo x >!./plan/a.md # c \\\ntrue", true},
+		// B2: a backslash-newline inside or after an operator, or in a target.
+		{"governed", bashGovernedWrite, "echo hi >|\\\n plan/a.md", true},
+		{"governed", bashGovernedWrite, "echo hi >\\\n| plan/a.md", true},
+		{"governed", bashGovernedWrite, "echo hi >\\\n& plan/a.md", true},
+		{"governed", bashGovernedWrite, "echo hi > pl\\\nan/a.md", true},
+		{"governed", bashGovernedWrite, "echo hi > \\\n plan/a.md", true},
+		// A newline after an escaped backslash ends the statement, so the
+		// assignment it starts still taints the sed target.
+		{"governed", bashGovernedWrite, "echo a\\\\\nf=plan/x.md; sed -i 's/a/b/' \"$f\"", true},
+		{"governed", bashGovernedWrite, "grep -n Status \\\n plan/a.md", false},
+	})
 }
 
 // TestGovernedLiteralRouteStepsOverQuotedSemicolon drives the pretool-bash hook
@@ -133,10 +187,12 @@ func TestGovernedPathStartsAtTheTree(t *testing.T) {
 // blinds that sink, so the drift fails here instead.
 func TestGovernedSinksDeriveFromLiteralRoutes(t *testing.T) {
 	routes := map[string]*regexp.Regexp{
-		"governedSed":      governedSed,
-		"governedRedirect": governedRedirect,
-		"governedTee":      governedTee,
-		"governedCopy":     governedCopy,
+		"governedSed":       governedSed,
+		"governedRedirect":  governedRedirect,
+		"governedTee":       governedTee,
+		"governedCopy":      governedCopy,
+		"governedClobber":   governedClobber,
+		"governedDuplicate": governedDuplicate,
 	}
 	for name, route := range routes {
 		if !strings.HasSuffix(route.String(), governedPath.String()) {

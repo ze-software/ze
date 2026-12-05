@@ -75,11 +75,42 @@ func writeOwnerRecord(ctx context) *verdict {
 // from where the line starts or from a directory a literal cd on the line
 // moves to: `tmp//spec-design`, `tmp/./spec-design`, `tmp/spec\-design`,
 // `tmp/spec-desig[n]`, `tmp/*` and `cd tmp && echo x > spec-design/a` each
-// name it. A line the hook cannot read from its tree is refused when it names
-// the directory. A path built at run time hides from it: a variable, a
-// substitution, ANSI-C quoting (`$'...'`), a cd whose target the shell expands
-// (a tilde or `$CLAUDE_PROJECT_DIR` included), and a script whose own text
-// names it. That residue is the wrapper ai/META-DECISIONS.md already bans. A
+// name it. HEAD's reading is the base and every other reading only adds to
+// it (ownerRecordNamed): every word of the tree is read, a here-document body
+// as one word included, with each brace expanded whether quoted or not, and
+// each body is also read token by token as globs (ownerRecordBodyNamed), with
+// quoted braces both expanded and literal, from each quoting a token may start
+// in, joined through quoted blanks, and with bash's bracket syntax (`[!x]`,
+// `[[:alpha:]]`) beside path.Match's.
+//
+// One body is exempt from HEAD's one-word reading (ownerRecordExemptBodies):
+// on a line whose every command is a reader, or a bare `cat`, `tee` or
+// `mkdir` with no assignment in front and no expansion in its command word
+// (ownerRecordDataLine), the body of `cat` with its standard output
+// redirected to a file, or of `tee` with a file argument, whose output no pipe
+// or substitution takes. Neither runs the text, so it is read token by token
+// as data: a literal path, or a glob one of whose matched segments holds
+// anything but `*`, so `./*/spec-desig?` names it and `./internal/*/*/rs`
+// names nothing, and each whole text as one path. An interpreter's body is
+// code and keeps HEAD's reading, so an unbalanced brace in a python3 body
+// still names the directory. The words of a body's expansions and the
+// delimiter are read like any other word. The token readings of one line
+// share a work budget, past which the line names the directory. A line the
+// hook cannot read from its tree is read token by token as a script a shell
+// runs (ownerRecordUnparsedNamed), and refused when it names the directory.
+// A line that names it and holds zsh's forced overwrite (`>!`, `>>!`, `>&!`)
+// is refused (zshForcedOverwrite): the Bash tool runs zsh, and the bash
+// parse reads the file after the `!` as an argument rather than the target,
+// or, with no blank after the `!`, as a target word that starts with `!`,
+// which is also read with the `!` dropped (ownerRecordForcedTargetsNamed).
+// A path built at run time hides from it: a variable, a
+// substitution, ANSI-C quoting (`$'...'`), and a cd whose target the shell
+// expands (a tilde or `$CLAUDE_PROJECT_DIR` included). Open, for the owner to
+// decide: an exempt body's token made of bare stars (`./*/*/x`) or a typed
+// `tmp/*`, which the token reading does not refuse and refuses respectively;
+// a script written in one call and run in another, through a
+// file or a FIFO; the single-quoted line of `bash -c '...'`, whose braces are
+// not expanded; and the escapes of a here-string. A
 // write that reaches the directory through an ancestor or a link (`cp -r
 // x/spec-design tmp/`, a symlink into it) names no path inside it and is not
 // seen either: that is an open defect, not a wrapper, recorded in
@@ -88,7 +119,8 @@ func bashOwnerRecord(ctx context) *verdict {
 	command := stringInput(ctx.input, "command")
 	parse := ctx.commandParse()
 	starts, placed := ownerRecordStarts(worktreeLineStart(ctx.root, ctx.payload.Cwd), parse)
-	if !ownerRecordNamed(command, parse, starts, placed) {
+	dataLine := ownerRecordDataLine(command, parse, commandIdentityPrefix(ctx))
+	if !ownerRecordNamed(command, parse, starts, placed, dataLine) {
 		return nil
 	}
 	walk := readerWalk{source: command, admit: ownerRecordAdmission(starts), recordWrites: true}
@@ -194,33 +226,746 @@ func directoryChange(call *syntax.CallExpr) (string, bool) {
 	return "", false
 }
 
-// ownerRecordNamed reports whether a line names the records directory: its
-// text spells it (ownerRecordWord), or a word of its tree names it
-// (ownerRecordWordNamed) read from one of starts. A line whose starts are not
+// ownerRecordNamed reports whether a line names the records directory. HEAD's
+// reading is the base and stays whole: the line's text spells it
+// (ownerRecordWord), or a word of its tree names it (ownerRecordWordsNamed),
+// a here-document body read as one word included. Every other reading only
+// adds a refusal: a line with no tree is read token by token as a script a
+// shell runs (ownerRecordUnparsedNamed), and each here-document body is also
+// read token by token (ownerRecordBodiesNamed). A line whose starts are not
 // all placed is read as naming it, so a line with more cds than the hook
-// follows is judged whole.
-func ownerRecordNamed(command string, parse commandParse, starts []string, placed bool) bool {
+// follows is judged whole. The one exemption from HEAD's reading is a body
+// whose statement only writes it to a file, on a data line
+// (ownerRecordExemptBodies): its text is read token by token as data instead
+// of as one word, and the words of its expansions are still read. The words
+// are read before any body token, and the token readings of the line share
+// one budget (ownerRecordWork).
+func ownerRecordNamed(command string, parse commandParse, starts []string, placed, dataLine bool) bool {
 	if ownerRecordWord.MatchString(command) {
 		return true
 	}
+	work := ownerRecordWork{left: ownerRecordWorkMax}
 	if !parse.parsed() {
-		// refuse-by-default: guards bashOwnerRecord -- a line with no tree is read by its text alone, and that text did not spell the directory
-		return false
+		return ownerRecordUnparsedNamed(command, starts, &work)
 	}
 	if !placed {
 		return true
 	}
+	exempt := ownerRecordExemptBodies(parse.file, dataLine)
+	if ownerRecordWordsNamed(parse.file, starts, exempt) {
+		return true
+	}
+	if ownerRecordForcedTargetsNamed(parse.file, starts) {
+		return true
+	}
+	return ownerRecordBodiesNamed(parse.file, starts, exempt, &work)
+}
+
+// ownerRecordForcedTargetsNamed reports whether the target of a forced
+// overwrite (zshForcedOverwrite) under node names the records directory once
+// its leading `!` is dropped. zsh writes `>!tmp//spec-design/x` to the path
+// after the `!`, which the bash parse holds as the one word
+// `!tmp//spec-design/x`, so neither the text pattern nor the word reading
+// sees the directory in it. ownerRecordUnparsedNamed reads a line with no
+// tree the same way. An extended glob `!(a|b)` is read as each alternative.
+func ownerRecordForcedTargetsNamed(node syntax.Node, starts []string) bool {
 	named := false
-	syntax.Walk(parse.file, func(node syntax.Node) bool {
+	syntax.Walk(node, func(node syntax.Node) bool {
 		if named {
 			return false
 		}
-		if word, isWord := node.(*syntax.Word); isWord {
-			named = ownerRecordWordNamed(word, starts)
+		redirect, isRedirect := node.(*syntax.Redirect)
+		if !isRedirect {
+			return true
 		}
+		if !zshForcedOverwrite(redirect) {
+			return true
+		}
+		named = forcedTargetNamed(redirect.Word, starts)
 		return !named
 	})
 	return named
+}
+
+// forcedTargetNamed judges a forced overwrite's target word with its leading
+// `!` dropped, read as any other word is (ownerRecordWordNamed): a literal
+// first part loses the `!`, and an extended glob `!(a|b)` becomes each of its
+// alternatives in turn, the parts after it kept. zshForcedOverwrite answers
+// true only for those two first parts, so every other word names nothing.
+func forcedTargetNamed(target *syntax.Word, starts []string) bool {
+	var leads []string
+	switch first := target.Parts[0].(type) {
+	case *syntax.Lit:
+		leads = []string{strings.TrimPrefix(first.Value, "!")}
+	case *syntax.ExtGlob:
+		if first.Pattern != nil {
+			leads = strings.Split(first.Pattern.Value, "|")
+		}
+	}
+	for _, lead := range leads {
+		parts := slices.Clone(target.Parts)
+		parts[0] = &syntax.Lit{Value: lead}
+		if ownerRecordWordNamed(&syntax.Word{Parts: parts}, starts) {
+			return true
+		}
+	}
+	return false
+}
+
+// ownerRecordWorkMax bounds the work the token readings of one line do: the
+// bytes of each reading, once per start it is resolved from, and the worst
+// case of each brace expansion before it runs. A line that needs more is read
+// as naming the records directory, so a line built to be slow is refused well
+// inside the hook's time limit rather than passed by it.
+const ownerRecordWorkMax = 1 << 25
+
+// ownerRecordWork is the work budget of one line's token readings. It is not
+// safe for concurrent use; each line owns its own.
+type ownerRecordWork struct {
+	left int
+}
+
+// spend charges octets bytes judged times times, and reports whether the
+// budget still holds.
+func (work *ownerRecordWork) spend(octets, times int) bool {
+	work.left -= (octets + 1) * times
+	return work.left >= 0
+}
+
+// ownerRecordWordsNamed is HEAD's reading of a line's tree: whether a word
+// under node names the records directory (ownerRecordWordNamed), a
+// here-document body read as one word included, apart from each body exempt
+// holds, whose own words of expansion are still read.
+func ownerRecordWordsNamed(node syntax.Node, starts []string, exempt map[*syntax.Word]bool) bool {
+	named := false
+	syntax.Walk(node, func(node syntax.Node) bool {
+		if named {
+			return false
+		}
+		word, isWord := node.(*syntax.Word)
+		if !isWord {
+			return true
+		}
+		if exempt[word] {
+			return true
+		}
+		named = ownerRecordWordNamed(word, starts)
+		return !named
+	})
+	return named
+}
+
+// ownerRecordBodiesNamed reports whether the text of a here-document body
+// under node names the records directory, read token by token
+// (ownerRecordBodyNamed): as data for a body exempt holds, and as a script a
+// shell runs for every other.
+func ownerRecordBodiesNamed(node syntax.Node, starts []string, exempt map[*syntax.Word]bool, work *ownerRecordWork) bool {
+	named := false
+	syntax.Walk(node, func(node syntax.Node) bool {
+		if named {
+			return false
+		}
+		redirect, isRedirect := node.(*syntax.Redirect)
+		if !isRedirect {
+			return true
+		}
+		body := hereDocumentBody(redirect)
+		if body == nil {
+			return true
+		}
+		named = ownerRecordBodyNamed(body, starts, exempt[body], work)
+		return !named
+	})
+	return named
+}
+
+// hereDocumentBody answers the body of a here-document, `<<` or `<<-`, and
+// nil for every other redirection, a here-string included.
+func hereDocumentBody(redirect *syntax.Redirect) *syntax.Word {
+	if redirect.Op == syntax.Hdoc {
+		return redirect.Hdoc
+	}
+	if redirect.Op == syntax.DashHdoc {
+		return redirect.Hdoc
+	}
+	return nil
+}
+
+// ownerRecordExemptBodies answers the here-document bodies exempt from HEAD's
+// reading of a body as one word. A body is exempt when the line is a data line
+// (ownerRecordDataLine) and its statement only writes it to a file
+// (ownerRecordWritesOnly) with its output taken by no pipe or substitution
+// (ownerRecordOutputTaken). Neither cat nor tee runs the text it writes. An
+// interpreter, a shell and every other program may run it, so their bodies
+// keep HEAD's reading.
+func ownerRecordExemptBodies(file *syntax.File, dataLine bool) map[*syntax.Word]bool {
+	exempt := map[*syntax.Word]bool{}
+	if !dataLine {
+		return exempt
+	}
+	taken := ownerRecordOutputTaken(file)
+	syntax.Walk(file, func(node syntax.Node) bool {
+		statement, isStatement := node.(*syntax.Stmt)
+		if !isStatement {
+			return true
+		}
+		if taken[statement] {
+			return true
+		}
+		if !ownerRecordWritesOnly(statement) {
+			return true
+		}
+		for _, redirect := range statement.Redirs {
+			body := hereDocumentBody(redirect)
+			if body != nil {
+				exempt[body] = true
+			}
+		}
+		return true
+	})
+	return exempt
+}
+
+// ownerRecordOutputTaken answers each statement of file whose output another
+// command takes: one on the left of a pipe, or inside a command or process
+// substitution.
+func ownerRecordOutputTaken(file *syntax.File) map[*syntax.Stmt]bool {
+	taken := map[*syntax.Stmt]bool{}
+	mark := func(node syntax.Node) {
+		syntax.Walk(node, func(inner syntax.Node) bool {
+			if statement, isStatement := inner.(*syntax.Stmt); isStatement {
+				taken[statement] = true
+			}
+			return true
+		})
+	}
+	syntax.Walk(file, func(node syntax.Node) bool {
+		switch node := node.(type) {
+		case *syntax.BinaryCmd:
+			if pipeOperator(node.Op) {
+				mark(node.X)
+			}
+		case *syntax.CmdSubst:
+			mark(node)
+		case *syntax.ProcSubst:
+			mark(node)
+		}
+		return true
+	})
+	return taken
+}
+
+// ownerRecordWritesOnly reports whether a statement only writes its input to a
+// file: `cat` with its standard output redirected to a file
+// (stdoutRedirected), or `tee` with an argument that is not an option, as its
+// bare command word with no assignment in front.
+func ownerRecordWritesOnly(statement *syntax.Stmt) bool {
+	call, isCall := statement.Cmd.(*syntax.CallExpr)
+	if !isCall {
+		return false
+	}
+	if len(call.Assigns) != 0 {
+		return false
+	}
+	if len(call.Args) == 0 {
+		return false
+	}
+	command, err := readWord(call.Args[0])
+	// refuse-by-default: guards ownerRecordExemptBodies -- false is the strict side: a command word the hook cannot read exempts no body, which keeps HEAD's reading
+	if err != nil {
+		return false
+	}
+	if command.expands {
+		return false
+	}
+	if command.text == "cat" {
+		return stdoutRedirected(statement.Redirs)
+	}
+	if command.text == "tee" {
+		return teeNamesFile(call.Args[1:])
+	}
+	return false
+}
+
+// stdoutRedirected reports whether one of redirects sends standard output to
+// a file: `>`, `>>`, `>|`, `&>` or `&>>`, with no descriptor in front or
+// descriptor 1.
+func stdoutRedirected(redirects []*syntax.Redirect) bool {
+	operators := []syntax.RedirOperator{syntax.RdrOut, syntax.AppOut, syntax.ClbOut, syntax.RdrAll, syntax.AppAll}
+	for _, redirect := range redirects {
+		if !slices.Contains(operators, redirect.Op) {
+			continue
+		}
+		if redirect.N == nil {
+			return true
+		}
+		if redirect.N.Value == "1" {
+			return true
+		}
+	}
+	return false
+}
+
+// teeNamesFile reports whether one of tee's arguments is not an option, so
+// tee writes its input to that file.
+func teeNamesFile(arguments []*syntax.Word) bool {
+	for _, argument := range arguments {
+		value, err := readWord(argument)
+		if err != nil {
+			continue
+		}
+		if !strings.HasPrefix(value.text, "-") {
+			return true
+		}
+	}
+	return false
+}
+
+// ownerRecordDataLine reports whether every command of a line is one the
+// reader walk admits (readerAdmit), or a bare `cat`, `tee` or `mkdir`: its
+// command word typed as one of those three names with nothing the shell
+// expands, and no assignment in front. The walk refuses functions, process
+// substitutions and every construct it does not read; it leaves an
+// assignment in front and a command word the shell expands to the
+// admission, so this admission refuses both itself, through readerAdmit.
+// `$(echo sh /tmp/s)cat` and `${x}cat` run whatever the expansion builds
+// (`sh /tmp/scat`), and `x=1 cat` is no plain cat either. Any other command
+// (an interpreter, a shell, `find -exec`, `awk`, `make`, a program found on
+// PATH) could run what cat or tee wrote, so on such a line no body is exempt
+// and every body keeps HEAD's reading.
+func ownerRecordDataLine(command string, parse commandParse, identity string) bool {
+	admit := func(each lineCommand) string {
+		if len(each.call.Assigns) != 0 {
+			return readerAdmit(each)
+		}
+		if each.expands[0] {
+			return readerAdmit(each)
+		}
+		if oneOf(each.words[0], "cat", "tee", "mkdir") {
+			return ""
+		}
+		return readerAdmit(each)
+	}
+	_, outside := judgeReaderWalk(command, parse, identity, readerWalk{source: command, admit: admit, recordWrites: true})
+	return outside == ""
+}
+
+// ownerRecordBodyNamed reports whether the text of a here-document body names
+// the records directory, read token by token. For a body a shell may run
+// (data false) this reading only adds to HEAD's reading of the body as one
+// word (ownerRecordWordsNamed), and judges each token reading as a path or a
+// glob any of whose segments may be wildcards. For a body exempt from HEAD's
+// reading (data true, ownerRecordExemptBodies) it is the only reading of the
+// text: each token reading names the directory as a literal path, or as a
+// glob one of whose matched segments is typed (ownerRecordGuardedGlob), and
+// each whole text is also read as one literal path and as such a glob, so a
+// `..` that cancels a segment holding a blank is seen.
+//
+// The token readings are ownerRecordTokenReadings, and a token whose `{`
+// closes past it through blanks bash reads quoted is also read joined
+// (ownerRecordTokensNamed). Tokens split at a space, a tab and a newline. They
+// are read from the body with each part bash expands taken as a split and as
+// nothing, and with each backslash-newline joined. It answers true once work
+// is spent.
+func ownerRecordBodyNamed(body *syntax.Word, starts []string, data bool, work *ownerRecordWork) bool {
+	var split, joined strings.Builder
+	for _, part := range body.Parts {
+		literal, isLiteral := part.(*syntax.Lit)
+		if !isLiteral {
+			split.WriteByte(' ')
+			continue
+		}
+		split.WriteString(literal.Value)
+		joined.WriteString(literal.Value)
+	}
+	texts := []string{split.String(), joined.String(), strings.ReplaceAll(joined.String(), "\\\n", "")}
+	for _, text := range texts {
+		if data {
+			if !work.spend(len(text), len(starts)) {
+				return true
+			}
+			if ownerRecordValueNamed(text, false, starts) {
+				return true
+			}
+			if ownerRecordGuardedGlob(text, starts) {
+				return true
+			}
+		}
+		if ownerRecordTokensNamed(text, starts, data, work) {
+			return true
+		}
+	}
+	return false
+}
+
+// ownerRecordTokensNamed judges each token of a here-document body's text
+// (ownerRecordTokenNamed). A token holding a `{` that closes past it is judged
+// a second time joined up to that brace (braceJoinedEnd), because a quoted or
+// escaped blank or newline (`{design,"a b"}`, `{design,a\ b}`,
+// `{design,'x<newline>y'}`) does not split a brace group for the shell the
+// text may reach. It answers true once work is spent.
+func ownerRecordTokensNamed(text string, starts []string, data bool, work *ownerRecordWork) bool {
+	for _, span := range hereTokenSpans(text) {
+		start, end := span[0], span[1]
+		if ownerRecordTokenNamed(text[start:end], starts, data, work) {
+			return true
+		}
+		joined, scanned := braceJoinedEnd(text, start, end)
+		if !work.spend(scanned, 1) {
+			return true
+		}
+		if joined == end {
+			continue
+		}
+		if ownerRecordTokenNamed(text[start:joined], starts, data, work) {
+			return true
+		}
+	}
+	return false
+}
+
+// hereTokenSpans answers the start and end of each token of a here-document
+// body's text, split at hereTokenSeparator.
+func hereTokenSpans(text string) [][2]int {
+	spans := [][2]int{}
+	start := -1
+	for index := range len(text) {
+		if !hereTokenSeparator(rune(text[index])) {
+			if start < 0 {
+				start = index
+			}
+			continue
+		}
+		if start >= 0 {
+			spans = append(spans, [2]int{start, index})
+			start = -1
+		}
+	}
+	if start >= 0 {
+		spans = append(spans, [2]int{start, len(text)})
+	}
+	return spans
+}
+
+// ownerRecordTokenNamed judges one token of a here-document body, or of a
+// line the hook holds no tree for, by each of its readings
+// (ownerRecordTokenReadings): in a body read as data as a literal path or as a
+// glob with a typed segment, and otherwise as a glob any of whose segments may
+// be wildcards. It answers true once work is spent.
+func ownerRecordTokenNamed(token string, starts []string, data bool, work *ownerRecordWork) bool {
+	readings, read := ownerRecordTokenReadings(token, work)
+	// refuse-by-default: guards bashOwnerRecord -- true is the refusing side: a token past braceReadingsMax readings or past the line's work budget is read as naming the directory
+	if !read {
+		return true
+	}
+	for _, reading := range readings {
+		if !work.spend(len(reading), len(starts)) {
+			return true
+		}
+		if !data {
+			if ownerRecordTextNamed(reading, true, starts) {
+				return true
+			}
+			continue
+		}
+		if ownerRecordTextNamed(reading, false, starts) {
+			return true
+		}
+		if ownerRecordGuardedGlob(reading, starts) {
+			return true
+		}
+	}
+	return false
+}
+
+// ownerRecordTokenReadings answers the readings of one token: the token as
+// written and with its backslashes and quotes removed (shellUnquoted), each
+// with its brace expansions (braceExpansions); and for a token that holds a
+// `{`, the token read from outside quotes, from inside a single quote and
+// from inside a double quote, each brace-expanded and then quote-removed
+// (shellQuoteRemoved). The token is cut from text whose quoting is not known,
+// so every reading is kept: a quoted brace is expanded in one and literal in
+// another. It answers false past braceReadingsMax readings of one base or
+// once work is spent.
+func ownerRecordTokenReadings(token string, work *ownerRecordWork) ([]string, bool) {
+	readings := []string{}
+	for _, base := range []string{token, shellUnquoted(token)} {
+		expanded, read := braceExpansions(base, work)
+		if !read {
+			return nil, false
+		}
+		readings = append(readings, expanded...)
+	}
+	if strings.IndexByte(token, '{') < 0 {
+		return readings, true
+	}
+	for _, quote := range []string{"", "'", `"`} {
+		expanded, read := braceExpansions(quote+token, work)
+		if !read {
+			return nil, false
+		}
+		for _, each := range expanded {
+			readings = append(readings, shellQuoteRemoved(each))
+		}
+	}
+	return readings, true
+}
+
+// braceExpansions answers text as written and each word brace expansion makes
+// of it, read once with every brace a brace and once with a quoted or escaped
+// brace or comma literal (braceAlternatives), or, when its braces cannot all
+// be expanded, its braceReadings. Each expansion is charged to work at its
+// worst case before it runs. It answers false past braceReadingsMax readings
+// or once work is spent.
+func braceExpansions(text string, work *ownerRecordWork) ([]string, bool) {
+	readings := []string{text}
+	if strings.IndexByte(text, '{') < 0 {
+		return readings, true
+	}
+	for _, quoted := range []bool{false, true} {
+		if !work.spend(len(text), braceAlternativesMax) {
+			return nil, false
+		}
+		alternatives, placed := braceAlternatives(text, quoted)
+		if placed {
+			readings = append(readings, alternatives...)
+			continue
+		}
+		if !work.spend(len(text), braceReadingsMax) {
+			return nil, false
+		}
+		more, read := braceReadings(text, quoted)
+		if !read {
+			return nil, false
+		}
+		readings = append(readings, more...)
+	}
+	return readings, true
+}
+
+// braceReadingsMax bounds the readings braceReadings answers for one token; a
+// token with more is read as naming the directory rather than read further.
+const braceReadingsMax = 1024
+
+// braceSpan is one top-level brace group of a text: the indexes of its
+// opening and closing braces, and of the commas at its own level.
+type braceSpan struct {
+	open, closing int
+	commas        []int
+}
+
+// braceReadings answers the readings of a token whose braces braceAlternatives
+// cannot expand, past braceAlternativesMax or beside a `{` that never closes,
+// which stays a literal as bash keeps it. The token is read with every
+// top-level group as `*` that also takes the rest of its segment, since a
+// token of code carries its syntax after the path (`tmp/spec-{…}"])` reads as
+// `tmp/spec-*`). And for each alternative of each group, the token is read
+// with that alternative in place and every other group as `*`, once as
+// written and once with the other groups taking the rest of their segments; an
+// alternative that holds a group is read the same way in turn, so the readings
+// grow with the alternatives rather than with their product. quoted reads a
+// quoted or escaped brace or comma as a literal (braceCloses). It answers false
+// past braceReadingsMax readings.
+func braceReadings(token string, quoted bool) ([]string, bool) {
+	readings := []string{}
+	pending := []string{token}
+	for len(pending) > 0 {
+		item := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		spans := braceSpans(item, quoted)
+		if len(readings)+len(pending) >= braceReadingsMax {
+			return nil, false
+		}
+		if len(spans) == 0 {
+			readings = append(readings, item)
+			continue
+		}
+		readings = append(readings, braceReading(item, spans, -1, "", true))
+		for chosen, span := range spans {
+			for _, alternative := range braceSpanAlternatives(item, span) {
+				if len(readings)+len(pending)+2 > braceReadingsMax {
+					return nil, false
+				}
+				// Each alternative drops the group's own braces and the other groups
+				// become `*`, so every pending item holds fewer braces than its parent.
+				pending = append(pending, braceReading(item, spans, chosen, alternative, false))
+				readings = append(readings, braceReading(item, spans, chosen, alternative, true))
+			}
+		}
+	}
+	return readings, true
+}
+
+// braceReading answers text with the group spans[chosen] replaced by
+// alternative and every other group by `*`; no group is chosen when chosen is
+// -1. With absorb, each `*` also takes the rest of its segment, up to the next
+// slash or the chosen alternative.
+func braceReading(text string, spans []braceSpan, chosen int, alternative string, absorb bool) string {
+	var reading strings.Builder
+	from := 0
+	dropping := false
+	for index, span := range spans {
+		dropping = braceLiteral(&reading, text[from:span.open], dropping)
+		from = span.closing + 1
+		if index == chosen {
+			reading.WriteString(alternative)
+			dropping = false
+			continue
+		}
+		reading.WriteByte('*')
+		dropping = absorb
+	}
+	braceLiteral(&reading, text[from:], dropping)
+	return reading.String()
+}
+
+// braceLiteral writes literal to reading, and while dropping only from its
+// first slash on. It answers whether the next literal is still dropped: true
+// when dropping and literal holds no slash.
+func braceLiteral(reading *strings.Builder, literal string, dropping bool) bool {
+	if !dropping {
+		reading.WriteString(literal)
+		return false
+	}
+	slash := strings.IndexByte(literal, '/')
+	if slash < 0 {
+		return true
+	}
+	reading.WriteString(literal[slash:])
+	return false
+}
+
+// braceSpans answers the top-level brace groups of text that close, in order.
+// A `{` that never closes is a literal, as bash keeps it, and the groups after
+// it are still found. With quoted, a quoted or escaped brace or comma is
+// literal too (braceCloses, braceGroup).
+func braceSpans(text string, quoted bool) []braceSpan {
+	closes := braceCloses(text, quoted)
+	spans := []braceSpan{}
+	for index := 0; index < len(text); index++ {
+		if closes[index] < 0 {
+			continue
+		}
+		closing, commas := braceGroup(text, index, quoted)
+		spans = append(spans, braceSpan{open: index, closing: closing, commas: commas})
+		index = closing
+	}
+	return spans
+}
+
+// braceCloses answers, for each byte of text, the index of the brace that
+// closes it when it is a `{` that closes, and -1 for every other byte, in one
+// pass: the same brace braceGroup finds, without a scan per `{`. With quoted,
+// a brace inside quotes or after a backslash is a literal (shellQuoting).
+func braceCloses(text string, quoted bool) []int {
+	closes := make([]int, len(text))
+	opens := []int{}
+	var quoting shellQuoting
+	for index := range len(text) {
+		closes[index] = -1
+		if quoted {
+			if !quoting.next(text[index]) {
+				continue
+			}
+		}
+		switch text[index] {
+		case '{':
+			opens = append(opens, index)
+		case '}':
+			if len(opens) > 0 {
+				closes[opens[len(opens)-1]] = index
+				opens = opens[:len(opens)-1]
+			}
+		}
+	}
+	return closes
+}
+
+// braceSpanAlternatives answers the alternatives of one group of text: the
+// text between its commas, or `*` for a group with no comma at its own level
+// (`{n..n}`, a sequence), as braceAlternatives reads it.
+func braceSpanAlternatives(text string, span braceSpan) []string {
+	if len(span.commas) == 0 {
+		return []string{"*"}
+	}
+	alternatives := make([]string, 0, len(span.commas)+1)
+	from := span.open + 1
+	for _, comma := range append(span.commas, span.closing) {
+		alternatives = append(alternatives, text[from:comma])
+		from = comma + 1
+	}
+	return alternatives
+}
+
+// shellUnquoted answers a token with bash's quote removal applied as a shell
+// running it would: a backslash drops and keeps the next byte, and single and
+// double quotes drop.
+func shellUnquoted(token string) string {
+	var text strings.Builder
+	for index := 0; index < len(token); index++ {
+		character := token[index]
+		if character == '\\' && index+1 < len(token) {
+			index++
+			text.WriteByte(token[index])
+			continue
+		}
+		if character == '\'' {
+			continue
+		}
+		if character == '"' {
+			continue
+		}
+		text.WriteByte(character)
+	}
+	return text.String()
+}
+
+// ownerRecordGuardedGlob reports whether a text read as a glob from one of
+// starts reaches the records directory through segments of which at least one
+// is typed: one that holds anything but `*` (globTyped). `./tmp/spec-desig?`,
+// `./*/spec-design`, `./*/spec-desig?`, `./t*/s*` and `./[t][m][p]/[s]...`
+// do, and `./internal/*/*/rs` does not, since a run of bare stars matches any
+// two directories. Each segment is matched as path.Match and as bash match it
+// (segmentMatches).
+func ownerRecordGuardedGlob(text string, starts []string) bool {
+	if !strings.ContainsAny(text, "*?[") {
+		return false
+	}
+	directory := strings.Split(ownerRecordsDir, "/")
+	for _, start := range starts {
+		resolved := text
+		if !path.IsAbs(resolved) {
+			resolved = start + "/" + resolved
+		}
+		segments := strings.Split(path.Clean(resolved), "/")
+		for at := 0; at+len(directory) <= len(segments); at++ {
+			if guardedSegmentsMatch(segments[at:at+len(directory)], directory) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// guardedSegmentsMatch reports whether each segment matches the name beside
+// it (segmentMatches) and at least one of them is typed (globTyped).
+func guardedSegmentsMatch(segments, names []string) bool {
+	typed := false
+	for index, segment := range segments {
+		if !segmentMatches(segment, names[index]) {
+			return false
+		}
+		if globTyped(segment) {
+			typed = true
+		}
+	}
+	return typed
+}
+
+// hereTokenSeparator reports the bytes a here-document body's tokens split
+// at: a space, a tab and a newline, as bash splits a line.
+func hereTokenSeparator(character rune) bool {
+	return character == ' ' || character == '\t' || character == '\n'
 }
 
 // ownerRecordWordNamed reports whether one word, as bash passes it, names the
@@ -228,7 +973,12 @@ func ownerRecordNamed(command string, parse commandParse, starts []string, place
 // it or is a path or a pattern that reaches it from one of starts. A word bash
 // expands in any way is read as a pattern made of its literal parts, so a glob
 // that also carries a quote or a backslash (`"tmp"/*`, `tmp/spec\-desig?`)
-// is matched, and each brace alternative is read (braceAlternatives).
+// is matched, and each brace alternative is read: HEAD's reading, which
+// expands every brace of the quote-removed text, a quoted one included, since
+// a later shell may parse the word again (`bash -c "…{design,x}$X"`); and
+// beside it the word's shell text with its quoting kept (wordShellText),
+// where a quoted or escaped brace is literal, each alternative then
+// quote-removed (shellQuoteRemoved).
 func ownerRecordWordNamed(word *syntax.Word, starts []string) bool {
 	value, err := readWord(word)
 	// refuse-by-default: guards bashOwnerRecord -- a word readWord cannot read is ANSI-C or locale quoting, which bash decodes at run time, the residue bashOwnerRecord names; the line's text is still matched
@@ -237,12 +987,20 @@ func ownerRecordWordNamed(word *syntax.Word, starts []string) bool {
 	}
 	texts := []string{value.text}
 	if value.expands {
-		alternatives, placed := braceAlternatives(value.text)
+		alternatives, placed := braceAlternatives(value.text, false)
 		// refuse-by-default: guards bashOwnerRecord -- true is the refusing side: a brace word the hook cannot expand is read as naming the directory, so its line is judged whole
 		if !placed {
 			return true
 		}
 		texts = alternatives
+		quoted, quotedPlaced := braceAlternatives(wordShellText(word), true)
+		// refuse-by-default: guards bashOwnerRecord -- true is the refusing side, as above
+		if !quotedPlaced {
+			return true
+		}
+		for _, alternative := range quoted {
+			texts = append(texts, shellQuoteRemoved(alternative))
+		}
 	}
 	for _, text := range texts {
 		if ownerRecordTextNamed(text, value.expands, starts) {
@@ -272,14 +1030,18 @@ func ownerRecordTextNamed(text string, pattern bool, starts []string) bool {
 // with more is read as naming the directory rather than expanded further.
 const braceAlternativesMax = 64
 
-// braceAlternatives answers each word bash's brace expansion makes of text:
+// braceAlternatives answers each word brace expansion makes of text:
 // `tmp/spec-{design,old}` is `tmp/spec-design` and `tmp/spec-old`. A group
 // with no comma at its top level (`{n..n}`, a sequence) becomes `*`, which
 // matches whatever the sequence makes. It answers false past
-// braceAlternativesMax readings or an unbalanced brace it cannot place. The
-// quoting is gone from text, so a quoted brace is expanded too, which can only
-// add a reading.
-func braceAlternatives(text string) ([]string, bool) {
+// braceAlternativesMax readings or an unbalanced brace it cannot place.
+// Without quoted, every brace is a brace, as HEAD read the quote-removed text
+// of a word. With quoted, text holds its quoting, as bash's brace expansion
+// reads a word before quote removal: a brace or comma inside quotes or after a
+// backslash is a literal (`tmp/spec-{'}',design}` is `tmp/spec-'}'` and
+// `tmp/spec-design`), and each answer still holds its quoting, which the
+// caller removes.
+func braceAlternatives(text string, quoted bool) ([]string, bool) {
 	done := []string{}
 	pending := []string{text}
 	for len(pending) > 0 {
@@ -289,11 +1051,14 @@ func braceAlternatives(text string) ([]string, bool) {
 		current := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
 		open := strings.IndexByte(current, '{')
+		if quoted {
+			open = braceOpening(current)
+		}
 		if open < 0 {
 			done = append(done, current)
 			continue
 		}
-		closing, commas := braceGroup(current, open)
+		closing, commas := braceGroup(current, open, quoted)
 		if closing < 0 {
 			return nil, false
 		}
@@ -313,10 +1078,19 @@ func braceAlternatives(text string) ([]string, bool) {
 
 // braceGroup answers the index of the brace that closes the group opening at
 // open, and the commas at the group's own level; -1 when it never closes.
-func braceGroup(text string, open int) (int, []int) {
+// With quoted, open MUST be a `{` bash reads unquoted, and the quoting is read
+// from there: a brace or comma inside quotes or after a backslash is a
+// literal.
+func braceGroup(text string, open int, quoted bool) (int, []int) {
 	depth := 0
 	var commas []int
+	var quoting shellQuoting
 	for index := open; index < len(text); index++ {
+		if quoted {
+			if !quoting.next(text[index]) {
+				continue
+			}
+		}
 		switch text[index] {
 		case '{':
 			depth++
@@ -355,9 +1129,11 @@ func ownerRecordValueNamed(text string, pattern bool, starts []string) bool {
 }
 
 // ownerRecordSegments reports whether the segments of a cleaned path hold
-// those of ownerRecordsDir in a row. A glob's segment holds one when
-// path.Match matches it, so `tmp/*` and `tmp/spec-desig[n]` reach the
-// directory, and a segment path.Match cannot read is read as matching.
+// those of ownerRecordsDir in a row. A glob's segment holds one when it
+// matches as path.Match or as bash matches it (segmentMatches), so `tmp/*`,
+// `tmp/spec-desig[n]`, `tmp/spec-desig[!x]` and `tmp/spec-desig[[:alpha:]]`
+// reach the directory, and a segment path.Match cannot read is read as
+// matching.
 func ownerRecordSegments(segments []string, pattern bool) bool {
 	directory := strings.Split(ownerRecordsDir, "/")
 	for at := 0; at+len(directory) <= len(segments); at++ {
@@ -369,7 +1145,7 @@ func ownerRecordSegments(segments []string, pattern bool) bool {
 }
 
 // segmentsMatch reports whether each segment matches the name beside it:
-// equal, or for a glob, matched by path.Match.
+// equal, or for a glob, matched (segmentMatches).
 func segmentsMatch(segments, names []string, pattern bool) bool {
 	for index, segment := range segments {
 		if !pattern {
@@ -378,12 +1154,7 @@ func segmentsMatch(segments, names []string, pattern bool) bool {
 			}
 			continue
 		}
-		matched, err := path.Match(segment, names[index])
-		if err != nil {
-			// A glob path.Match cannot read is judged rather than passed.
-			continue
-		}
-		if !matched {
+		if !segmentMatches(segment, names[index]) {
 			return false
 		}
 	}

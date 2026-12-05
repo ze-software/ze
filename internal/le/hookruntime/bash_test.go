@@ -179,6 +179,12 @@ func TestNolintGuardAllowsTheFormTheStyleGuideRequires(t *testing.T) {
 
 // TestGovernedWriteLeavesReadsAlone pins the negative half. A read of a governed
 // tree carries no in-place flag, and the guard must not claim it.
+//
+// The F1 rows hold a quoted pattern with an operator the clobber and
+// duplicate routes read (`>|plan/`, `>|b`, `>|-`, `>&b`): on a line that
+// parses, those operators are read from the syntax tree, where a quoted
+// pattern is no redirection, so the rows stay reads whether or not the line
+// is a reader line (bashGovernedWrite never asks).
 func TestGovernedWriteLeavesReadsAlone(t *testing.T) {
 	allowed := []struct {
 		name    string
@@ -187,6 +193,13 @@ func TestGovernedWriteLeavesReadsAlone(t *testing.T) {
 		{"sed-n-print", `sed -n '1,40p' plan/post-release/engineering/spec-x.md`},
 		{"grep", `grep -n Status plan/post-release/engineering/spec-x.md`},
 		{"perl-no-in-place", `perl -ne 'print if /Status/' plan/post-release/engineering/spec-x.md`},
+		// A reader line: stderr onto stdout after a cd into plan/ writes no file.
+		{"stderr-onto-stdout-after-cd", `cd plan && grep -rn Status . 2>&1`},
+		{"F1 a pattern holding a clobber before plan/", `grep -rnE '=>|plan/' docs`},
+		{"F1 a pattern holding a clobber after a cd", `cd plan && grep -rnE 'a>|b' .`},
+		{"F1 a pattern holding a clobber before a dash after a cd", `cd plan && grep -E '=>|->' file`},
+		{"F1 a pattern holding a duplicate after a cd", `cd plan && grep -E 'a>&b' .`},
+		{"F1 a pattern holding a clobber on a line that is no reader line", `cd plan && ./le x | grep -E 'a>|b'`},
 	}
 	for _, test := range allowed {
 		t.Run(test.name, func(t *testing.T) {
@@ -1620,6 +1633,14 @@ func TestSystemTmpIgnoresATmpDirectoryUnderAnotherPath(t *testing.T) {
 		{"tmp", bashSystemTmp, `cat x >/tmp/f`, true},
 		{"tmp", bashSystemTmp, `cat x 2>>/tmp/f`, true},
 		{"tmp", bashSystemTmp, `sort </tmp/f`, true},
+		// F4: every output operator the governed routes read, written with no
+		// blank before /tmp; a `|` alone before /tmp in a pattern is no write.
+		{"tmp", bashSystemTmp, `cat x >|/tmp/f`, true},
+		{"tmp", bashSystemTmp, `cat x >>|/tmp/f`, true},
+		{"tmp", bashSystemTmp, `cat x &>|/tmp/f`, true},
+		{"tmp", bashSystemTmp, `cat x >&/tmp/f`, true},
+		{"tmp", bashSystemTmp, `cat x >!/tmp/f`, true},
+		{"tmp", bashSystemTmp, `awk 1 x | grep -E 'a|/tmp/b'`, false},
 	})
 }
 
@@ -2107,6 +2128,26 @@ func TestScratchGuardLiftsOnAReaderLine(t *testing.T) {
 		{"scratch", bashScratch, `grep -n x f 2> tmp/err.log`, true},
 		{"scratch", bashScratch, `grep x f | tee tmp/out.log`, true},
 		{"scratch", bashScratch, `bash -c "./le doc check all > tmp/out.log"`, true},
+	})
+}
+
+// TestScratchGuardReadsEveryOutputOperator is F4 of the review of the E1/G1
+// change. It sits outside the verdict corpus (corpusSourceTests), whose
+// table holds HEAD's lines.
+// VALIDATES: the scratch guard refuses a tmp/ root write by every output
+// operator the governed routes read: the clobber `|`, `>&` onto a file and
+// zsh's `!`, and leaves a descriptor duplicate alone.
+// PREVENTS: `echo x >| tmp/out.log`, the spelling the forced-overwrite
+// refusal advises, writing ad-hoc scratch unrefused.
+func TestScratchGuardReadsEveryOutputOperator(t *testing.T) {
+	judgeGuardRows(t, t.TempDir(), []guardRow{
+		{"scratch", bashScratch, `echo x >| tmp/out.log`, true},
+		{"scratch", bashScratch, `echo x >>| tmp/out.log`, true},
+		{"scratch", bashScratch, `echo x &>| tmp/out.log`, true},
+		{"scratch", bashScratch, `echo x >& tmp/out.log`, true},
+		{"scratch", bashScratch, `echo x >&tmp/out.log`, true},
+		{"scratch", bashScratch, `echo x >! tmp/out.log`, true},
+		{"scratch", bashScratch, `awk 1 x 2>&1 | grep -c y`, false},
 	})
 }
 

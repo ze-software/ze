@@ -24,7 +24,20 @@ var (
 	governedRedirectSink = governedSink(governedRedirect)
 	governedTeeSink      = governedSink(governedTee)
 	governedCopySink     = governedSink(governedCopy)
-	governedSinks        = []string{governedEditSink, governedRedirectSink, governedTeeSink, governedCopySink}
+	// governedSinks are the writes variableWrite reads before `$name` on
+	// every line.
+	governedSinks = []string{governedEditSink, governedRedirectSink, governedTeeSink, governedCopySink}
+
+	// governedClobberSink and governedDuplicateSink are the redirects only a
+	// line the hook holds no trusted tree for is read for (it does not parse,
+	// or treeMisreadsLine names it: governedUnparsedWrite); any other line
+	// has them rewritten to `>` from its tree (governedPlainRedirects). governedUnparsedSinks are their writes before
+	// `$name`. The duplicate sink needs no descriptor exclusion there: its
+	// target holds the tainted variable, which is no descriptor typed on the
+	// line.
+	governedClobberSink   = governedSink(governedClobber)
+	governedDuplicateSink = governedSink(governedDuplicate)
+	governedUnparsedSinks = []string{governedClobberSink, governedDuplicateSink}
 
 	// governedTreeWord is plan or ai/rules as a whole word, bare or with a path
 	// below it: `plan`, "plan/x.md", ./ai/rules. A bare word counts, because
@@ -54,14 +67,28 @@ var (
 	governedSubstitution = regexp.MustCompile(governedEditSink + `["']?(?:\$\(|` + "`" + `)[^)` + "`" + `]*` + governedTreeWord)
 
 	// governedRelativeSinks are the writes that land in a governed tree after a
-	// cd into one: any in-place editor, and a redirect, tee, copy or move whose
-	// target is relative. An absolute or variable target is judged elsewhere.
+	// cd into one: any in-place editor, and a `>` or `>>` redirect, tee, copy
+	// or move whose target is relative. An absolute or variable target is
+	// judged elsewhere.
 	governedRelative      = `[^\s/$&|;<>()'"~]`
 	governedRelativeSinks = []*regexp.Regexp{
 		regexp.MustCompile(governedEditSink),
 		regexp.MustCompile(governedRedirectSink + governedRelative),
 		regexp.MustCompile(governedTeeSink + governedRelative),
 		regexp.MustCompile(governedCopySink + governedRelative),
+	}
+	// governedDuplicateRelative is a relative target of `>&` that the shell
+	// writes as a file: it does not expand to digits alone (`2>&1`, `>&"1"`)
+	// or to `-` alone (`>&-`), which duplicate or close a descriptor. So it
+	// starts with a byte that is neither a digit nor `-`, or continues past
+	// its leading digits (`>&1x`) or its leading `-` (`>&-x`).
+	governedDuplicateRelative = `(?:[^\s/$&|;<>()'"~0-9-]|[0-9]+[^\s0-9$&|;<>()'"~]|-[^\s$&|;<>()'"~])`
+	// governedUnparsedRelativeSinks are the clobber and duplicate redirects
+	// whose relative target lands in a governed tree after a cd, read on a
+	// line the hook holds no trusted tree for (governedUnparsedWrite).
+	governedUnparsedRelativeSinks = []*regexp.Regexp{
+		regexp.MustCompile(governedClobberSink + governedRelative),
+		regexp.MustCompile(governedDuplicateSink + governedDuplicateRelative),
 	}
 )
 
@@ -135,11 +162,26 @@ func governedTaintWrite(command string) bool {
 	if governedSubstitution.MatchString(command) {
 		return true
 	}
-	if governedCdWrite(command) {
+	if governedCdWrite(command, governedRelativeSinks) {
 		return true
 	}
 	for _, name := range taintedNames(command) {
-		if variableWrite(command, name) {
+		if variableWrite(command, name, governedSinks) {
+			return true
+		}
+	}
+	return false
+}
+
+// governedUnparsedTaintWrite reports a clobber or duplicate redirect that
+// writes into a governed tree through a cd or a variable, on a line the hook
+// holds no trusted tree for (governedUnparsedWrite).
+func governedUnparsedTaintWrite(command string) bool {
+	if governedCdWrite(command, governedUnparsedRelativeSinks) {
+		return true
+	}
+	for _, name := range taintedNames(command) {
+		if variableWrite(command, name, governedUnparsedSinks) {
 			return true
 		}
 	}
@@ -157,15 +199,16 @@ func governedFanOutEdit(command string) bool {
 	return false
 }
 
-// governedCdWrite reports a write that lands in a governed tree because an
-// earlier cd or pushd moved into it. The cd taints the rest of the command.
-func governedCdWrite(command string) bool {
+// governedCdWrite reports a write by one of the sinks that lands in a governed
+// tree because an earlier cd or pushd moved into it. The cd taints the rest of
+// the command.
+func governedCdWrite(command string, sinks []*regexp.Regexp) bool {
 	location := taintCd.FindStringIndex(command)
 	if location == nil {
 		return false
 	}
 	rest := command[location[1]:]
-	for _, sink := range governedRelativeSinks {
+	for _, sink := range sinks {
 		if sink.MatchString(rest) {
 			return true
 		}
@@ -264,12 +307,12 @@ func statementTail(text string) string {
 	return text[start:]
 }
 
-// variableWrite reports whether any write sink targets the variable: an
-// in-place editor, a redirect, tee, or a copy or move, with `$name` or
+// variableWrite reports whether any of the write sinks targets the variable:
+// an in-place editor, a redirect, tee, or a copy or move, with `$name` or
 // `${name}` as the path, quoted or not.
-func variableWrite(command, name string) bool {
+func variableWrite(command, name string, sinks []string) bool {
 	target := `["']?[^\s"'|;&$]*\$\{?` + regexp.QuoteMeta(name) + `\b`
-	for _, sink := range governedSinks {
+	for _, sink := range sinks {
 		if regexp.MustCompile(sink + target).MatchString(command) {
 			return true
 		}

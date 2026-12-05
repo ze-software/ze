@@ -30,6 +30,48 @@ func readerLineCommands(command, identity string) ([]string, string) {
 	return words, ""
 }
 
+// TestReaderLineRefusesZshParameters is F6 of the review of the E1/G1
+// change.
+// VALIDATES: each route that assigns a name on a reader line (a bare
+// assignment, a `for` name, a `read` name) refuses the lower-case parameters
+// zsh gives a meaning of its own (zshLowerParameters), naming why, while a
+// plain lower-case name still passes. The Bash tool runs zsh, where `path` is
+// tied to PATH: `zsh -fc 'path=/nonexistent; cat </dev/null'` answers
+// "command not found: cat" and exits 127 (zsh 5.9.2), and `for path in ...`
+// does the same.
+// PREVENTS: a reader line that empties the command search path, or the
+// module, function or cd search path, passing as a line that runs only
+// readers.
+func TestReaderLineRefusesZshParameters(t *testing.T) {
+	for _, row := range []struct {
+		command string
+		named   string
+	}{
+		{`path=/nonexistent; cat x`, "`path`, a parameter zsh gives a meaning of its own"},
+		{`cdpath=/x`, "`cdpath`, a parameter zsh gives a meaning of its own"},
+		{`module_path=/x`, "`module_path`, a parameter zsh"},
+		{`options=x`, "`options`, a parameter zsh"},
+		{`for path in /nonexistent; do cat x; done`, "the loop variable `path`, an assignment to `path`, a parameter zsh"},
+		{`for fpath in a; do cat x; done`, "the loop variable `fpath`"},
+		{`read -r path`, "`read -r path`"},
+		{`read -r psvar`, "`read -r psvar`"},
+	} {
+		_, outside := readerLineCommands(row.command, "")
+		if !strings.Contains(outside, row.named) {
+			t.Errorf("%q: outside = %q, want a refusal naming %q", row.command, outside, row.named)
+		}
+	}
+	for _, command := range []string{
+		`paths=/x; cat x`,
+		`for f in a; do cat "$f"; done`,
+		`read -r line`,
+	} {
+		if _, outside := readerLineCommands(command, ""); outside != "" {
+			t.Errorf("%q: outside (%s), want a reader line: the name is none of zsh's", command, outside)
+		}
+	}
+}
+
 // VALIDATES: AC-5, AC-6 and AC-7 of spec-agent-economy-6-shell-parser. Each
 // row is a reader line through one admitted construct, or a reader line the
 // byte allow-list or the hand splitter refused. The predicate admits it and

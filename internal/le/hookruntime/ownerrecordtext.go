@@ -1,0 +1,503 @@
+// Design: docs/contributing/spec-workflow.md -- what bashOwnerRecord reads as naming tmp/spec-design/
+// Related: ownerrecord.go -- bashOwnerRecord and the brace readings these helpers serve
+// Related: shellparse.go -- readWord, the word value a word's shell text is read beside
+package hookruntime
+
+import (
+	"path"
+	"strings"
+
+	"mvdan.cc/sh/v3/syntax"
+)
+
+// shellQuoting follows bash's quoting through a text one byte at a time, from
+// outside any quote or from inside one. It is not safe for concurrent use.
+type shellQuoting struct {
+	// open is the quote that is open, `'` or `"`, and 0 outside quotes.
+	open byte
+	// escaped is set after a backslash, which quotes the byte that follows.
+	escaped bool
+}
+
+// next reads one byte and reports whether bash reads it unquoted: outside
+// quotes, not escaped, and neither a quote nor a backslash. A backslash
+// inside double quotes is read as quoting the next byte whatever it is, which
+// only matters for `\"`, the one escape that keeps the quote open.
+func (quoting *shellQuoting) next(character byte) bool {
+	if quoting.escaped {
+		quoting.escaped = false
+		return false
+	}
+	if quoting.open == '\'' {
+		if character == '\'' {
+			quoting.open = 0
+		}
+		return false
+	}
+	if character == '\\' {
+		quoting.escaped = true
+		return false
+	}
+	if quoting.open == '"' {
+		if character == '"' {
+			quoting.open = 0
+		}
+		return false
+	}
+	if character == '\'' {
+		quoting.open = character
+		return false
+	}
+	if character == '"' {
+		quoting.open = character
+		return false
+	}
+	return true
+}
+
+// shellQuoteRemoved answers text after bash's quote removal, read from outside
+// any quote. A backslash outside quotes drops and keeps the byte after it;
+// inside double quotes it does so only before `$`, a backquote, `"`, a
+// backslash or a newline. A backslash-newline drops whole. Single and double
+// quotes drop, and a quote that never closes runs to the end of text.
+func shellQuoteRemoved(text string) string {
+	var removed strings.Builder
+	var open byte
+	for index := 0; index < len(text); index++ {
+		character := text[index]
+		if open == '\'' {
+			if character == '\'' {
+				open = 0
+				continue
+			}
+			removed.WriteByte(character)
+			continue
+		}
+		if character == '\\' {
+			if shellEscapes(text, index, open) {
+				index++
+				if text[index] != '\n' {
+					removed.WriteByte(text[index])
+				}
+				continue
+			}
+			removed.WriteByte(character)
+			continue
+		}
+		if character == '"' {
+			if open == '"' {
+				open = 0
+				continue
+			}
+			open = '"'
+			continue
+		}
+		if character == '\'' {
+			if open == 0 {
+				open = '\''
+				continue
+			}
+		}
+		removed.WriteByte(character)
+	}
+	return removed.String()
+}
+
+// shellEscapes reports whether the backslash at text[index] escapes the byte
+// after it, inside the quote open (0 for none): always outside quotes, and
+// inside double quotes only before `$`, a backquote, `"`, a backslash or a
+// newline. A backslash that ends text escapes nothing.
+func shellEscapes(text string, index int, open byte) bool {
+	if index+1 == len(text) {
+		return false
+	}
+	if open == 0 {
+		return true
+	}
+	return strings.IndexByte("$`\"\\\n", text[index+1]) >= 0
+}
+
+// wordShellText answers a parsed word as bash's brace expansion reads it: its
+// literal parts with their quoting kept, so a quoted or escaped brace or comma
+// stays literal, and nothing of a part bash expands, as readWord keeps nothing
+// of one. A quote that is a literal byte of a part, as in a here-document
+// body, is written escaped, so it quotes nothing. Only a word readWord reads
+// is passed; shellQuoteRemoved turns each brace alternative of the answer
+// back into readWord's text.
+func wordShellText(word *syntax.Word) string {
+	var text strings.Builder
+	for _, part := range word.Parts {
+		// Every other part is one bash expands, of which readWord keeps nothing.
+		switch part := part.(type) {
+		case *syntax.Lit:
+			literalQuotesEscaped(&text, part.Value)
+		case *syntax.SglQuoted:
+			text.WriteByte('\'')
+			text.WriteString(part.Value)
+			text.WriteByte('\'')
+		case *syntax.DblQuoted:
+			text.WriteByte('"')
+			for _, inner := range part.Parts {
+				if literal, isLiteral := inner.(*syntax.Lit); isLiteral {
+					text.WriteString(literal.Value)
+				}
+			}
+			text.WriteByte('"')
+		}
+	}
+	return text.String()
+}
+
+// literalQuotesEscaped writes an unquoted literal to text with each quote it
+// holds as a byte escaped, and each backslash pair it holds as written.
+func literalQuotesEscaped(text *strings.Builder, literal string) {
+	for index := 0; index < len(literal); index++ {
+		character := literal[index]
+		if character == '\\' {
+			text.WriteByte(character)
+			if index+1 < len(literal) {
+				index++
+				text.WriteByte(literal[index])
+			}
+			continue
+		}
+		if strings.IndexByte(`'"`, character) >= 0 {
+			text.WriteByte('\\')
+		}
+		text.WriteByte(character)
+	}
+}
+
+// braceOpening answers the index of the first `{` of text that bash reads
+// unquoted, and -1 when text holds none.
+func braceOpening(text string) int {
+	var quoting shellQuoting
+	for index := range len(text) {
+		if !quoting.next(text[index]) {
+			continue
+		}
+		if text[index] == '{' {
+			return index
+		}
+	}
+	return -1
+}
+
+// braceJoinedEnd answers where the token of text from start to end ends once
+// joined with the text up to the farthest brace past end that closes one of
+// its `{`, and how many bytes past end it scanned. A `{` joins only through
+// blanks and newlines bash reads quoted or escaped, since an unquoted one
+// splits the word and the group with it, so a block of code over several
+// lines joins nothing. The token is read from each quoting it may start in
+// (outside quotes, inside a single and inside a double quote), because a token
+// of a here-document body is cut from text whose quoting is not known. It
+// answers end when no group closes past it.
+func braceJoinedEnd(text string, start, end int) (int, int) {
+	joined := end
+	scanned := 0
+	if strings.IndexByte(text[start:end], '{') < 0 {
+		return joined, scanned
+	}
+	for _, open := range []byte{0, '\'', '"'} {
+		closing, more := braceJoinClose(text, start, end, open)
+		scanned += more
+		if closing < end {
+			continue
+		}
+		after := strings.IndexFunc(text[closing:], hereTokenSeparator)
+		if after < 0 {
+			return len(text), scanned
+		}
+		joined = max(joined, closing+after)
+	}
+	return joined, scanned
+}
+
+// braceJoinClose answers the farthest brace past end that closes a `{` the
+// token of text from start to end holds unquoted, read from the quote open (0
+// for none), or -1 when none closes past end; and how many bytes past end it
+// scanned. The scan stops at the first blank or newline past end that bash
+// reads unquoted, and once every such `{` has closed.
+func braceJoinClose(text string, start, end int, open byte) (int, int) {
+	quoting := shellQuoting{open: open}
+	opens := []int{}
+	tokenOpens := 0
+	farthest := -1
+	scanned := 0
+	for index := start; index < len(text); index++ {
+		if index >= end {
+			if tokenOpens == 0 {
+				break
+			}
+			scanned++
+		}
+		character := text[index]
+		if !quoting.next(character) {
+			continue
+		}
+		if index >= end {
+			if hereTokenSeparator(rune(character)) {
+				break
+			}
+		}
+		if character == '{' {
+			opens = append(opens, index)
+			if index < end {
+				tokenOpens++
+			}
+			continue
+		}
+		if character != '}' {
+			continue
+		}
+		if len(opens) == 0 {
+			continue
+		}
+		opened := opens[len(opens)-1]
+		opens = opens[:len(opens)-1]
+		if opened >= end {
+			continue
+		}
+		tokenOpens--
+		if index >= end {
+			farthest = index
+		}
+	}
+	return farthest, scanned
+}
+
+// globSegmentMatches reports whether one segment of a path, read as a bash
+// glob, matches name: path.Match over the segment with bash's bracket syntax
+// translated (goGlob). A pattern path.Match still cannot read is read as
+// matching, so it is judged rather than passed.
+func globSegmentMatches(segment, name string) bool {
+	matched, err := path.Match(goGlob(segment), name)
+	// refuse-by-default: guards bashOwnerRecord -- true is the refusing side: a glob path.Match cannot read is read as reaching the directory, so its line is judged rather than passed
+	if err != nil {
+		return true
+	}
+	return matched
+}
+
+// goGlob answers a bash glob as path.Match reads it. A bracket expression is
+// translated (goBracket); a `[` that opens none is a literal to bash and is
+// written escaped, and so is a backslash that ends the pattern.
+func goGlob(pattern string) string {
+	var translated strings.Builder
+	for index := 0; index < len(pattern); index++ {
+		character := pattern[index]
+		if character == '\\' {
+			translated.WriteByte('\\')
+			if index+1 < len(pattern) {
+				index++
+				translated.WriteByte(pattern[index])
+				continue
+			}
+			translated.WriteByte('\\')
+			continue
+		}
+		if character != '[' {
+			translated.WriteByte(character)
+			continue
+		}
+		end := bracketEnd(pattern, index)
+		if end < 0 {
+			translated.WriteString(`\[`)
+			continue
+		}
+		translated.WriteString(goBracket(pattern[index:end]))
+		index = end - 1
+	}
+	return translated.String()
+}
+
+// goBracket answers one bash bracket expression, from its `[` to its closing
+// `]`, as path.Match reads one: a leading `!` or `^` negates, and each member
+// is written escaped, so a `]` or `-` that bash reads as a member stays one.
+// An expression that holds a class, an equivalence class or a collating
+// symbol (`[:alpha:]`, `[=a=]`, `[.a.]`) is `?`, which matches any one
+// character and so reads it as matching wider than bash, never narrower.
+func goBracket(expression string) string {
+	set := expression[1 : len(expression)-1]
+	for _, member := range []string{"[:", "[=", "[."} {
+		if strings.Contains(set, member) {
+			return "?"
+		}
+	}
+	var translated strings.Builder
+	translated.WriteByte('[')
+	if set != "" {
+		if strings.IndexByte("!^", set[0]) >= 0 {
+			translated.WriteByte('^')
+			set = set[1:]
+		}
+	}
+	members := []rune(set)
+	for index := 0; index < len(members); index++ {
+		index = bracketMemberWritten(&translated, members, index)
+		if index+2 >= len(members) {
+			continue
+		}
+		if members[index+1] != '-' {
+			continue
+		}
+		translated.WriteByte('-')
+		index = bracketMemberWritten(&translated, members, index+2)
+	}
+	translated.WriteByte(']')
+	return translated.String()
+}
+
+// bracketMemberWritten writes the member of a bracket set at members[index],
+// escaped, and answers the index of its last rune: a backslash and the rune
+// it escapes are one member.
+func bracketMemberWritten(translated *strings.Builder, members []rune, index int) int {
+	if members[index] == '\\' {
+		if index+1 < len(members) {
+			index++
+		}
+	}
+	translated.WriteByte('\\')
+	translated.WriteRune(members[index])
+	return index
+}
+
+// bracketEnd answers the index just past the bracket expression that opens at
+// pattern[open], read as bash reads one: a `!` or `^` after the `[` negates, a
+// `]` first in the set is a member, a backslash escapes the byte after it, and
+// a class, an equivalence class or a collating symbol is one member. It
+// answers -1 when the expression never closes; bash then reads the `[` as a
+// literal.
+func bracketEnd(pattern string, open int) int {
+	index := open + 1
+	if index < len(pattern) {
+		if strings.IndexByte("!^", pattern[index]) >= 0 {
+			index++
+		}
+	}
+	if index < len(pattern) {
+		if pattern[index] == ']' {
+			index++
+		}
+	}
+	for index < len(pattern) {
+		switch pattern[index] {
+		case ']':
+			return index + 1
+		case '\\':
+			index += 2
+			continue
+		case '[':
+			index = bracketClassEnd(pattern, index)
+			continue
+		}
+		index++
+	}
+	return -1
+}
+
+// bracketClassEnd answers the index after the class, equivalence class or
+// collating symbol that opens at pattern[open] inside a bracket expression
+// (`[:alpha:]`, `[=a=]`, `[.a.]`), and open+1 when the `[` opens none and is
+// a member.
+func bracketClassEnd(pattern string, open int) int {
+	if open+1 == len(pattern) {
+		return open + 1
+	}
+	kind := pattern[open+1]
+	if strings.IndexByte(":=.", kind) < 0 {
+		return open + 1
+	}
+	closing := strings.Index(pattern[open+2:], string([]byte{kind, ']'}))
+	if closing < 0 {
+		return open + 1
+	}
+	return open + 2 + closing + 2
+}
+
+// globTyped reports whether a glob segment holds anything but `*`: only a
+// segment of bare stars matches any name at all. `spec-desig?`, `t?p`, `s*`,
+// `?` and `[t][m][p]` are typed, since each narrows the names it matches.
+func globTyped(segment string) bool {
+	return strings.Trim(segment, "*") != ""
+}
+
+// segmentMatches reports whether a glob segment matches name, as path.Match
+// reads it (a pattern it cannot read is read as matching, as HEAD read one) or
+// as bash reads it (globSegmentMatches). Either match counts, so the bash
+// reading only adds matches.
+func segmentMatches(segment, name string) bool {
+	matched, err := path.Match(segment, name)
+	// refuse-by-default: guards bashOwnerRecord -- true is the refusing side: a glob path.Match cannot read is read as reaching the directory
+	if err != nil {
+		return true
+	}
+	if matched {
+		return true
+	}
+	return globSegmentMatches(segment, name)
+}
+
+// ownerRecordUnparsedNamed reports whether a line the hook holds no tree for
+// names the records directory, each of its tokens read as the tokens of a
+// body a shell runs are read (ownerRecordTokenNamed): every word, split where
+// bash splits one at a blank, a carriage return or an operator byte outside
+// quotes, and every token split at each of those bytes whatever the quoting,
+// since the quoting of a line the parser refused is not known. A token that
+// starts with `!` is also read without it: the Bash tool runs zsh, where
+// `>!`, `>>!` and `>&!` write the file after the `!` (zshForcedOverwrite).
+// HEAD read such a line by its text alone, so this reading only adds. It
+// answers true once work is spent.
+func ownerRecordUnparsedNamed(command string, starts []string, work *ownerRecordWork) bool {
+	tokens := strings.FieldsFunc(command, unparsedSeparator)
+	tokens = append(tokens, unparsedWords(command)...)
+	var targets []string
+	for _, token := range tokens {
+		target, forced := strings.CutPrefix(token, "!")
+		if !forced {
+			continue
+		}
+		// A lone `!` (`if ! grep ...`) leaves no target to read.
+		if target != "" {
+			targets = append(targets, target)
+		}
+	}
+	tokens = append(tokens, targets...)
+	for _, token := range tokens {
+		if ownerRecordTokenNamed(token, starts, false, work) {
+			return true
+		}
+	}
+	return false
+}
+
+// unparsedSeparator reports the bytes the tokens of a line the parser refused
+// split at: a blank, a newline, a carriage return and each byte of a bash
+// operator.
+func unparsedSeparator(character rune) bool {
+	return strings.ContainsRune(" \t\n\r;&|<>()", character)
+}
+
+// unparsedWords answers the words of text split at each unparsedSeparator byte
+// bash reads unquoted, with their quoting kept.
+func unparsedWords(text string) []string {
+	words := []string{}
+	var quoting shellQuoting
+	start := 0
+	for index := range len(text) {
+		if !quoting.next(text[index]) {
+			continue
+		}
+		if !unparsedSeparator(rune(text[index])) {
+			continue
+		}
+		if index > start {
+			words = append(words, text[start:index])
+		}
+		start = index + 1
+	}
+	if start < len(text) {
+		words = append(words, text[start:])
+	}
+	return words
+}

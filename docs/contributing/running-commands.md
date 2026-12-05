@@ -875,7 +875,7 @@ a line is a reader line when every node of the tree is one of these:
 | Node | Admitted when |
 |------|---------------|
 | Simple command | Its command word is text the shell does not expand, a member of `readerCommands`, and its judge admits its arguments; no assignment stands in front of it |
-| Bare assignment `name=value` | The name is lower-case letters, digits and `_`, and the hook's environment holds no variable of that name, so `PATH`, `IFS` and every exported name stay outside |
+| Bare assignment `name=value` | The name is lower-case letters, digits and `_`, is none of the lower-case parameters zsh gives a meaning of its own (`zshLowerParameters`: `path`, `cdpath`, `fpath`, `module_path`, `manpath`, `psvar` and the rest of zshparam(1)'s specials and the module parameters, since the Bash tool runs zsh, where `path=/x` is `PATH=/x`), and the hook's environment holds no variable of that name, so `PATH`, `IFS` and every exported name stay outside. `read` names and a `for` name follow the same rule |
 | `\|`, `\|&`, `&&`, `\|\|`, `;`, newline | Both sides are admitted |
 | `!`, `time`, `{ }`, `( )`, `if`, `while`, `until`, `case` | Everything they hold is admitted |
 | `for name in words` | The name passes the bare-assignment rule, and the body is admitted |

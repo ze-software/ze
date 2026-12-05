@@ -429,20 +429,103 @@ cannot write there, and its writes go elsewhere:
 | Any other command anywhere on the line (`rm`, `cp`, `tee`, `xargs`, `exec`, `bash`, `hash`, a function definition, an assignment in front of a command), whatever it is handed: `ls -d tmp/spec-design; rm -rf "$_"` | Refused |
 | A redirection into the directory, one whose target the shell builds (`> "$d/x"`), an output process substitution, or any write on a line that runs a `cd` | Refused |
 | A `./le` call that names a path there or expands a word (`./le job run rm -rf tmp/spec-design`) | Refused |
+| zsh's forced overwrite anywhere on the line (`echo x >! tmp/spec-design/away.md`, `>>!`, `>&!`, `&>!`, `>!tmp//spec-design/away.md`) | Refused |
+
+<!-- source: internal/le/hookruntime/readerline.go -- zshForcedOverwrite, forcedOverwriteIn, forcedOverwriteVerdict -->
+<!-- source: internal/le/hookruntime/ownerrecord.go -- ownerRecordForcedTargetsNamed -->
+The Bash tool runs zsh (5.9 on the owner's Mac), and the hook parses each line
+as bash. zsh reads `>!` as a forced write onto the file after the `!`; bash's
+lexer reads `>` and a target word that starts with `!`, so in the tree the
+file zsh writes is an argument of the command and the target is a file named
+`!`, or, with no blank after the `!`, a file whose name is the path with a
+`!` in front (`>!x` writes `!x`). Every guard that reads a redirection target
+would judge the wrong file. So an output redirection whose target starts with
+an unquoted `!` is refused: by `bashOwnerRecord` on a line that names the
+directory, and by `bashGovernedWrite` on any line, whatever it writes, before
+a stated `ZE_ADMIT_GOVERNED_WRITE` reason is read. Write the line again with
+`|` where the `!` is (`>|`, `>>|`, `&>|`, `&>>|`), and `>&!` as `&>|`; bash's
+parser reads those. A file whose name starts with `!` is written with the name
+quoted (`> '!x'`). A line that does not parse is read token by token with a
+leading `!` also removed, and on a line that parses, such a target word is
+read as a path with its `!` removed too, so `>!tmp//spec-design/away.md` names
+the directory.
 
 The line names the directory when its text spells it, or when a word's value
 as bash passes it reaches the directory from where the line starts or from a
 literal `cd` on it: `tmp//spec-design`, `tmp/spec\-design`,
 `tmp/spec-desig[n]`, `tmp/*`, and `cd tmp && echo x > spec-design/a` are each
-read as naming it. A line the hook cannot read from its tree (it does not
-parse, ends in a backslash, or names fewer commands than bash runs) is refused
-when it names the directory. A path built at run time (a variable, a
-substitution, `$'...'` quoting, a `cd` to an expanded target, a script whose
-own text names it) is not seen: that is the wrapper `ai/META-DECISIONS.md`
-bans. A write that reaches the directory through an ancestor or a link
-(`cp -r x/spec-design tmp/`, `rm -rf tmp`, a symlink into it) names no path
-inside it and is not seen either. That gap is an open defect, owned by
+read as naming it.
+
+<!-- source: internal/le/hookruntime/ownerrecord.go -- ownerRecordNamed, ownerRecordExemptBodies, ownerRecordDataLine, ownerRecordBodyNamed, ownerRecordGuardedGlob -->
+Every word of the line is read as above, and so is every here-document body,
+read as one word with its quoting removed and every brace expanded, a quoted
+one included, since a later shell may parse the text again. An unbalanced or
+oversized brace group names the directory. That reading is the base, and
+every other reading only adds a refusal to it: each body is also read token
+by token as globs, each token read as written, with its quotes removed, and
+from each quoting it may start in, with a quoted brace read both as a brace
+and as a literal, a brace group joined through blanks the shell reads quoted,
+and a glob's bracket expressions read as bash reads them (`[!x]`, `[]n]`,
+`[[:alpha:]]`) beside how `path.Match` reads them.
+
+There is one exemption from reading a body as one word. On a line whose every
+command is a reader, `cat`, `tee` or `mkdir` (the line defines no function,
+puts no assignment in front of a command, and types each of those three names
+as its whole command word, with nothing the shell expands in it), the body of `cat` with its
+standard output redirected to a file, or of `tee` with a file argument, whose
+output no pipe or substitution takes, only writes the text to a file. Its
+text is read token by token as data instead: it names the directory when a
+token reading is a literal path to it, or a glob one of whose matched
+segments holds anything but `*`, or when its whole text, read as one path or
+glob, reaches it. So a note with an unbalanced brace, minified JSON, a Go
+function body or `./internal/*/*/rs` passes beside `mkdir`, and
+`./*/spec-desig?/x`, `./[t][m][p]/[s]...` or `./tmp/x y/../spec-design/` in
+it still names the directory. The words of the body's expansions and the
+delimiter are still read like any other word. A command word the shell
+builds runs whatever its expansion holds (`$(echo sh /tmp/s)cat` runs
+`sh /tmp/scat`), so such a line, or one with `x=1 cat`, exempts no body.
+
+<!-- source: internal/le/hookruntime/ownerrecordtext.go -- shellQuoting, braceJoinedEnd, goGlob, globTyped, ownerRecordUnparsedNamed -->
+An interpreter's body (python, perl, ruby, node) is code and is never exempt,
+so a `python3` body with an unbalanced brace, more brace groups than the hook
+expands, or a `*/*` glob is refused beside the path it names. Write the file
+with the Write or Edit tool, or write the script with `cat` in one call and
+run it in another. The token readings of one line share a work budget, and
+a line that needs more, such as a long token of many brace groups in a body
+read as data, names the directory rather than running past the hook's time
+limit.
+
+A line the hook cannot read from its tree (it does not parse, ends in a
+backslash, or names fewer commands than bash runs) is refused when it names
+the directory. A line that does not parse, a carriage return included, is
+read token by token as a script a shell runs: split where bash splits words,
+outside quotes, and split at every blank, carriage return and operator byte
+whatever the quoting, so `echo a<CR>; rm -rf tmp/spec-desig?` names it. A
+path built at run time (a variable, a substitution, `$'...'`
+quoting, a `cd` to an expanded target) is not seen: that is the wrapper
+`ai/META-DECISIONS.md` bans. A write that reaches the directory through an
+ancestor or a link (`cp -r x/spec-design tmp/`, `rm -rf tmp`, a symlink into
+it) names no path inside it and is not seen either. That gap is an open
+defect, owned by
 `plan/post-release/engineering/spec-design-decisions-walk-past-rulings.md`.
+
+Open, for the owner to decide:
+
+- A token of bare stars (`./*/*/x`) in an exempt body can reach the
+  directory, and the hook does not refuse it.
+- A typed `tmp/*` in a note names the directory, so a `mkdir` on the same
+  line is refused.
+- A brace group with no comma is read as `*`, as a sequence is, so a format
+  string such as `"{root}/{name}-{suffix}"` in an exempt body reads as
+  `*/*-*`, whose typed `-` names the directory.
+- A line that does not parse is read from where it starts: a `cd` on it moves
+  nothing, so `cd tmp; rm -rf spec-desig?` after a carriage return is not
+  seen.
+- A script written in one call and run in another, from a file or by a shell
+  that an earlier call left reading a FIFO, is not seen.
+- The single-quoted line of `bash -c '...'` is read without brace expansion.
+- The escapes inside a here-string are read as written, not as a shell that
+  runs the string reads them.
 
 ### What reads the approval
 
