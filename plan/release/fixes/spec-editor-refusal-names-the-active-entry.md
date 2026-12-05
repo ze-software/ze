@@ -314,7 +314,8 @@ group's label (AC-6) and the bus requirement's fix (AC-7).
 | BGP engine to always-on config code | the error of `infra.ValidateBGPPeers`; the error type lives in `internal/component/config`, which the engine already imports | No |
 | Plugin to engine, in process | the Go error of an `InProcessConfigVerifier` | No |
 | Plugin to engine, over the protocol | the `config-verify` answer, then the `verify-failed` acknowledgment | No |
-| Engine to edit session | the error the hub's reload function returns, in process | No |
+| Engine to edit session | the error the hub's reload function returns, in process: the SSH service hands each session a function that calls the configuration owner's `Reload` directly, and the console of `ze start --cli` gets the same owner's (read in `cmd/ze/hub`, 2026-12-05). What `Reload` wraps below that call is A-8 | No |
+| Engine to web commit | the error of the reload the hub's commit function runs (A-11) | No |
 | Editor to web | the editor that staged the tree walks the injected validator's error | No |
 
 ### Changed-Wire Census
@@ -360,7 +361,8 @@ Wires that stay as they are, with the reason:
 | A-5 | The `bgp-rs` verifier refuses a peer by name, as the `bgp-gr`, `bgp-watchdog` and `bgp-role` verifiers do | the three were seen by search; `bgp-rs` was not read | `bgp-rs` leaves the list of converted verifiers | reading its verifier | unvalidated |
 | A-6 | The staged tree of the web door, cloned and pruned, has the shape the content validator's own parse of the serialized text has | `validateStagedTree` serializes the tree it then validates; both sides prune with `PruneInactive` | A path the validator names is not found, and that refusal stays in the validator's words | the web-door test with a twin | unvalidated |
 | A-7 | The narrowing a peer's or a group's own `bus` block makes ends with one `set` or `delete` under that entry's `bus` block | the fix text names `<bus path> > bus > send > allow`; `diagnoseMissingReceive` and `diagnoseMissingSend` and the bus schema were not read | The fix keeps its words and names the entry by a path part spelled as an edit path | reading both functions and the bus YANG | unvalidated |
-| A-8 | Every wrap between the orchestrator's error and the reload function of an edit session keeps the chain (`%w`) | not read; the orchestrator's own line uses `%s` and changes with this spec | Each wrap on that path changes to keep the chain, in the same phase | reading the reload path from `TxCoordinator` to `newSessionEditor`'s reload function | unvalidated |
+| A-8 | Every wrap between the orchestrator's error and the configuration owner's `Reload`, which an edit session calls directly, keeps the chain (`%w`) | the session's call was read, and it is a direct Go call; the path below `Reload` down to the orchestrator was not read; the orchestrator's own line uses `%s` and changes with this spec | Each wrap on that path changes to keep the chain, in the same phase | reading the reload path from the configuration owner's `Reload` to the orchestrator, and `TestSessionReloadErrorHoldsRefusal` | unvalidated |
+| A-11 | The web commit gets the reload's error as a Go error, in process, where the editor that staged the tree can walk it | the hub builds the web's commit function over the same reload (`commitRuntimeConfig`); its body and the web handler were not read | On the web, a refusal that only a live plugin makes is shown in the daemon's words, and that case joins the choice for Thomas | reading `commitRuntimeConfig` and the web commit handler | unvalidated |
 | A-9 | The package that holds the orchestrator may build the config package's error type without an import cycle | not checked | The acknowledgment's refusal becomes the error type one layer up, where the plugin server returns the transaction's error | `go list -deps` on both packages | unvalidated |
 | A-10 | No `.ci` file embeds a program that writes a `config-verify` answer of its own | `grep -rnE 'config-verify\|verify-failed' test --include='*.ci'`, with the comment lines removed, prints nothing: every `.ci` line that names either wire is a comment | Each such program is one more writer row, preserved as a text answer | that search, 2026-12-05 | validated |
 
@@ -383,6 +385,7 @@ Wires that stay as they are, with the reason:
 | editor `commit verify` on a twin peer a plugin verifier refuses | → | the plugin's verifier, `pluginVerifyTransitionError`, the editor walk | `test/editor/validation/commit-verify-inactive-twin-plugin.et` |
 | web commit of a candidate with a twin peer, through the editor factory the hub builds | → | `ValidateContentWithContext`, `validateStagedTree`, the editor walk | `TestWebEditorCommitNamesActiveTwin`, beside the hub's editor adapter tests |
 | a reload that a plugin in another process refuses with a refusal | → | the SDK callback, the transaction bridge, the orchestrator | `test/reload/tx-verify-refusal-names-entry.ci` |
+| the reload an edit session calls, refused at a live verify with a refusal | → | the configuration owner's `Reload`, down to the orchestrator's error | `TestSessionReloadErrorHoldsRefusal`, beside the hub's reload tests |
 | editor `commit` whose reload function returns a transaction error that holds a refusal | → | `notifyReload`, the editor walk, the `commit failed:` line | `TestCommitFailedNamesActiveTwin`, beside the headless editor tests |
 
 ## Acceptance Criteria
@@ -398,7 +401,7 @@ Wires that stay as they are, with the reason:
 | AC-7 | A bus requirement that a peer's or a group's own `bus` block narrows | The fix is the editor command that widens it, addressed to the entry by its storage key | An endpoint-side fix already is a command and stays |
 | AC-8 | Several joined refusals, one of which names an entry | Each is shown; the one naming an entry is translated; none is dropped | None |
 | AC-9 | A refusal whose value holds the entry's name (a filter named `edge`, a bus path `/bgp/peer/edge`) | The value is printed as written | None |
-| AC-10 | An edit session of a running daemon (SSH, or the console of `ze start --cli`) commits the candidate of AC-1, and a live plugin's verify refuses the active entry with a refusal that crossed the plugin protocol | The `commit failed:` line names `edge#1`, and its fix line, run as printed, changes the active entry | A plugin that answers a text only is shown in its words. `ze config edit` beside a running daemon reads the reload answer as a text over the API socket and shows the daemon's words ("Choices for Thomas") |
+| AC-10 | An edit session of a running daemon (SSH, the console of `ze start --cli`, or the web commit) commits the candidate of AC-1, and a live plugin's verify refuses the active entry with a refusal that crossed the plugin protocol | The commit's failure message names `edge#1` (on SSH, the `commit failed:` line), and its fix line, run as printed, changes the active entry | A plugin that answers a text only is shown in its words. `ze config edit` beside a running daemon reads the reload answer as a text over the API socket and shows the daemon's words ("Choices for Thomas") |
 | AC-11 | A `config-verify` answer whose refusal is over its bounds, holds a control character, or has no problem | The reload is refused as before, and the plugin's text is shown; the refusal is dropped and never rendered | None |
 
 ## 🧪 TDD Test Plan
@@ -421,8 +424,10 @@ Wires that stay as they are, with the reason:
 | sdk: a verify handler that returns a refusal answers it beside the text; a plain error answers the text alone | AC-10, the answer's writer | |
 | plugin server: a verify answer with a refusal becomes a `verify-failed` acknowledgment that carries it; a refusal over its bounds is dropped | AC-10, AC-11 | |
 | transaction: the error of a refused verify holds the acknowledgment's refusal | AC-10, the acknowledgment's reader | |
+| `TestSessionReloadErrorHoldsRefusal`: the error the configuration owner's `Reload` returns for a live verify refused with a refusal answers `errors.As` with that refusal | AC-10, the hop from the transaction to the edit session (A-8) | |
 | `TestCommitFailedNamesActiveTwin` | AC-10 at the editor | |
 | `TestWebEditorCommitNamesActiveTwin` | AC-3 | |
+| `TestWebCommitFailedNamesActiveTwin`: a web commit whose reload a live verify refuses with a refusal | AC-10 on the web (A-11) | |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
@@ -468,6 +473,7 @@ Each editor test is modelled on `test/editor/validation/commit-verify-inactive-t
 - [ ] Yes: `docs/architecture/config/transaction-protocol.md`, "Event Payloads" - the `refusal` row of the `verify-failed` payload
 - [ ] Yes: `docs/architecture/api/process-protocol.md` - the `config-verify` answer's refusal, with the field table of "What changes"
 - [ ] Yes: `docs/plugin-development/handlers.md` - how a verify handler returns a refusal
+- [ ] Yes: `docs/plugin-development/protocol.md`, `docs/plugin-development/testing.md` and `docs/guide/config-reload.md` - each names the verify answer or a refused reload (the docs search of the census); the refusal is added where the page states the answer's shape or prints a refusal's text
 - [ ] Yes: `docs/architecture/cli/error-surface.md`, "A fix is framed for where the operator types it" - the entry refusal as the source of an editor fix, in place of the peer-only refusal where the page names it
 - [ ] No: `ai/doors/config-yang.md` and `ai/doors/plugin-infra.md` - the type adds no boundary and no registration field
 
@@ -507,7 +513,7 @@ The two wires each gain one optional field that holds this value:
 
 | Wire | Field | JSON key | Meaning |
 |------|-------|----------|---------|
-| `config-verify` answer | Refusal | `refusal` | Present on a refused answer when the handler's error held a refusal. The `error` text stays, and holds the refusal's rendering |
+| `config-verify` answer | Refusal | `refusal` | Present on a refused answer when the handler's error held a refusal. The `error` text stays. The SDK sets it to the refusal's rendering; the engine does not require the two to agree, and shows the refusal |
 | `verify-failed` acknowledgment | Refusal | `refusal` | The refusal of the answer the bridge read |
 
 A reader shows the refusal when one is present and within its bounds, and the
