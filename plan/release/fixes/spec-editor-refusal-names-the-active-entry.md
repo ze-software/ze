@@ -260,6 +260,7 @@ operator to reach.
 | `docs/guide/config-editor.md` | YANG Completion | `internal/component/config/cli` | "deactivated entry under the same name is offered under that name" | departs | No entry is written beside a deactivated one under the same name, so the clause is removed. The rest of the bullet stays: a deactivated entry is not offered, and the block the cursor is in counts as active. Presented under "Documents departed from" |
 | `docs/architecture/config/yang-config-design.md` | Where a validator actually runs | `internal/component/config` | "never the generated key" | departs | The passage explains the editor's translation to the generated key. The translation is deleted. Presented under "Documents departed from" |
 | `docs/architecture/config/yang-config-design.md` | Layer 4: The BGP peer pipeline | `internal/component/config` | "the peer by the key the candidate stores it under (`edge#1`), the one a typed" | departs | The editor no longer readdresses a peer refusal: the key the engine names is the key the candidate holds. The refusal type and the `set` fix of its setting stay as the passage says. Presented under "Documents departed from" |
+| `docs/architecture/api/process-protocol.md` | 5-Stage Startup Protocol | `internal/component/config` | "neither does the active configuration's copy of an entry written beside a deactivated one" | departs | The paragraph's rule for `!list-key` stays, and the `update` and `nlri` examples stay. Its final sentence gives an active entry written beside a deactivated one as an example of an entry delivered under its written key, which holds only in a by-design list once the pair is refused. Presented under "Documents departed from" |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/config` | "The pipe wins: a command path names the subject and stops" | agrees | No command or pipe is added or changed |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/config` | "A pipe operation works on the answer of the command before it" | agrees | No pipe operation is touched |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/config` | "reserve storage for its restart marker before it is needed" | agrees | The restart marker is not touched |
@@ -540,7 +541,7 @@ parse test on `test/parse/inactive-peer.ci`.
 - [ ] Yes: `docs/guide/config-editor.md`, "Editor Commands" - the sentences on `peer edge#1` and on a plugin's refusal; the refusal of `rename` and `copy` onto a deactivated entry's key; "YANG Completion" - the bullet on an entry written beside a deactivated one
 - [ ] Yes: `docs/guide/config-deactivate.md` - a deactivated entry keeps its key, what the refusal says, and how to reuse the key
 - [ ] Yes: `docs/architecture/config/yang-config-design.md`, "Where a validator actually runs" and "Layer 4: The BGP peer pipeline" - the passages on the generated key and on `candidateKeys`
-- [ ] No: `docs/architecture/api/process-protocol.md`, the paragraph on an entry written under a key its list already holds - it names the `update` blocks and the `nlri` lines only, which do not change
+- [ ] Yes: `docs/architecture/api/process-protocol.md`, the paragraph on an entry written under a key its list already holds - its final sentence gives an active entry written beside a deactivated one as an example of an entry delivered under its written key, which now holds for by-design lists only
 - [ ] No: `docs/features.md`, the Configuration row - "duplicate list-key rejection" stays true
 - [ ] No: `ai/doors/config-yang.md`, `ai/doors/commands-cli.md`, `ai/doors/api-surfaces.md` - no boundary and no registration changes
 
@@ -622,7 +623,7 @@ position, so its fix is the command from the root. That is how
 - Leaving the flex container's named blocks and the two-block merge as they are, because the first is in the ExaBGP migration schema only and the second leaves no pair in the tree. Set aside: the decision row says the parser refuses a file that writes the pair, and in both places the file writes it.
 
 ### Documents departed from
-All ten follow from the one decision row this spec implements.
+All eleven follow from the one decision row this spec implements.
 - `docs/architecture/config/syntax.md`, "Entries written under one key": "where any other list keeps the second block's entry under a key".
   - **Before:** `bgp { inactive: peer edge { } }` then `bgp { peer edge { } }` loads, and the second block's peer replaces the deactivated one. Under the ExaBGP migration schema, `static { inactive: route 10.0.0.0/8 next-hop 192.0.2.1; }` then `static { route 10.0.0.0/8 next-hop 192.0.2.1; }` loads the same way, the deactivated route dropped.
   - **After:** both texts are refused when the two blocks are merged. Two active `peer edge` in two blocks still merge, the second block's winning, and so do two inline routes whose `path-information` differs.
@@ -653,6 +654,9 @@ All ten follow from the one decision row this spec implements.
 - `docs/architecture/config/yang-config-design.md`, "Where a validator actually runs": "never the generated key".
   - **Before:** the editor records the candidate's keys before it prunes, and rewrites its issues to them.
   - **After:** the editor reports an issue with the keys of the configuration it judged, which are the candidate's.
+- `docs/architecture/api/process-protocol.md`, "5-Stage Startup Protocol": "neither does the active configuration's copy of an entry written beside a deactivated one".
+  - **Before:** the paragraph's final sentence says the active configuration's copy of an entry written beside a deactivated one never carries `!list-key` and is delivered under its written key.
+  - **After:** the `!list-key` rule and its `update` and `nlri` examples stay; the final sentence's example holds only in a by-design list, because in any other list the pair is refused before a configuration exists.
 
 ### Choices for Thomas
 None. The ruling decides the rule, and what follows from it is under
