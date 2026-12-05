@@ -10,7 +10,7 @@
 | Depends | `spec-exabgp-6-api-compatibility` (closed 2026-10-24; its item 2 defines the error answer a script receives, which this spec uses for every refusal, and it edits the same files) |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-10-24 |
+| Updated | 2026-12-05 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -66,6 +66,16 @@ that configuration; Ze's own API, other plugins and config stay refused, and del
 guard is ruled out. The receive half is done in the exabgp-6 spec (`session as-set accept`,
 5ac5c3fc0d, 3c4106d89a).
 
+**Three migration losses found 2026-12-05 (AC-12 to AC-14).** A read-only survey of
+`ze exabgp migrate` found three ExaBGP forms the migration loses or refuses: a nameless
+`l2vpn { vpls { ... } }` block leaves the migrated config with no word, and two such blocks
+are merged into one first; a neighbor's `flow` block that repeats a route name is refused
+"duplicate list key"; and a neighbor with `inherit` loses its own `l2vpn` and `flow` blocks
+in `expandInheritance`. ExaBGP 4.2, 5.0 and 6.0 accept all three forms (Current Behavior
+names the source), so each fix is a translation, never a refusal. AC-2's consumed-node
+check would catch the two drops as unconsumed nodes, but a refusal there is still a loss
+for a config ExaBGP runs; AC-12 to AC-14 require the translation itself.
+
 ## Required Reading
 
 ### Architecture Docs
@@ -79,6 +89,8 @@ guard is ruled out. The receive half is done in the exabgp-6 spec (`session as-s
   → Constraint: a refusal reaches the script as that spec's error answer for the helper's API version; no second answer path
 - [ ] `ai/META-DECISIONS.md` - ExaBGP compatibility section
   → Decision: "Where ze is stricter than ExaBGP without an RFC MUST behind it, ExaBGP's behaviour wins"; this answers the EOR row's open owner question
+- [ ] `docs/architecture/buffer-architecture.md` - the `// Design:` page of `reactor_api_forward.go`
+  → Constraint: the explicit-EOR path keeps building the marker with `message.BuildEOR` as `announceEOR` does today; AC-7 adds no buffer or encoding path
 
 ### RFC Summaries (Scope: protocol)
 - [ ] `rfc/short/rfc4724.md` - End-of-RIB
@@ -100,11 +112,38 @@ guard is ruled out. The receive half is done in the exabgp-6 spec (`session as-s
 - [ ] `internal/plugins/exabgp/bridgerun/fleet.go` - an event with no BGP message is logged at Debug and dropped
 - [ ] `internal/exabgp/bridge/bridge_route_forms.go` - `convertEOR` answers `ipv4/unicast` for a bare `announce eor`, as ExaBGP does (row found fixed)
 
+**Source files read for AC-12 to AC-14 (verified 2026-12-05, read, not run):**
+- [ ] `internal/exabgp/migration/migrate_routes.go` - `convertL2VPNToUpdate` reads `GetMultiValues(vpls)` (inline routes) and `GetListOrdered(vpls)` (named blocks, each through `convertNamedVPLSToUpdate`), and nothing else, so a nameless `vpls { ... }` block produces no update; `convertFlowToUpdate` names a route by its storage key `entry.Key` in its traffic-class notes, its "is not migrated" warning and its `flow route %s` errors
+- [ ] `internal/component/config/parser_freeform.go` - `parseFlex` stores a `{ }` block as the container of its name through `tree.MergeContainer`, so a second nameless `vpls { }` merges into the first
+- [ ] `internal/component/config/tree.go` - `mergeFrom` copies the second block's leaves over the first's (`maps.Copy(t.values, other.values)`), so two nameless blocks with different endpoints become one block holding the second endpoint; `ListEntryKey` answers the key the operator wrote for a storage key `AddListEntry` generated for a repeat
+- [ ] `internal/exabgp/migration/yang/exabgp.yang` - neighbor `container l2vpn { container vpls { ze:syntax "flex"; ... } }`; `container flow { list route { key "name"; ... } }`
+- [ ] `internal/component/config/parser_list.go` - `addParsedListEntry` refuses a repeated key with "duplicate list key for %s: %s" unless `allowsDuplicateParsedListEntries` admits it (a keyless display list, or a list whose only child is a `content` leaf) or either entry is inactive, so `route r1 { } route r1 { }` under `flow` is refused at parse
+- [ ] `internal/exabgp/migration/migrate.go` - `collectTemplates` keys templates by `entry.Key`; `migrateNeighbors` takes the neighbor address from `entry.Key`; both read the storage key, latent while a repeat is refused. `expandInheritance` starts from `tmpl.Clone()` and copies back only the listed leaves, the `capability`, `family` and `nexthop` containers, merged `static` and `announce`, and the `process`, `static` and `api` list entries, so a neighbor's own `l2vpn` and `flow` blocks are lost when it has `inherit`
+
+**ExaBGP source (from the 2026-12-05 migration survey, cited by the journal rows; ExaBGP 4.2, 5.0 and 6.0 accept all three forms):**
+- [ ] 4.2 and 5.0 `configuration/l2vpn/vpls.py:131`, `ParseVPLS.pre()`: each `vpls` block, named or not, calls `append_route`, one route per block
+- [ ] 6.0 `configuration/grammar/tree/l2vpn.py`, `VPLS_BLOCK`: an optional name, `Keep.EXTEND`, so each block adds a route
+- [ ] 4.2 and 5.0 `configuration/flow/route.py:66/67`, `ParseFlowRoute.pre()`: each `route` block appends a route, a repeated name included
+- [ ] 6.0 `configuration/grammar/tree/flow.py:528`, `ROUTE_BLOCK`, `Keep.EXTEND`: a repeated route name adds a route
+- [ ] 4.2 and 5.0 `configuration/core/scope.py`, `Scope.transfer`; 6.0 `configuration/grammar/tree/resolve.py`: inheritance extends lists and merges dicts, so the neighbor's own blocks stay beside the template's (which side wins for a scalar is a finding of AC-14, not settled here)
+
 **Behavior to preserve:**
 - `ErrLineNotTranslated` for unknown lines; every translation the exabgp-compat suites prove today
 - Watchdog process migration and bgp-watchdog binding
+- The inline and named VPLS forms, which `convertL2VPNToUpdate` translates today
 
 **Behavior to change:** each owned row; listed in the AC table.
+
+## Existing Mechanisms (MANDATORY)
+
+| Mechanism | Where | What it does today | This spec |
+|-----------|-------|--------------------|-----------|
+| Named VPLS conversion | `internal/exabgp/migration/migrate_routes.go`, `convertNamedVPLSToUpdate` | turns one named `vpls <name> { ... }` block into one Ze update with its attributes and NLRI fields | extends: AC-12 sends each nameless `vpls { ... }` block through it, so a nameless block gives the fields a named one gives |
+| Written key of a list entry | `internal/component/config/tree.go`, `Tree.ListEntryKey` | answers the key the operator wrote for a storage key `AddListEntry` generated; the static and announce loops of `migrate_routes.go` already read it and pass the written key to `convertRouteToUpdate` | extends: AC-13 makes the flow converter, `collectTemplates` and the neighbor address read it instead of `entry.Key` |
+| Admitted repeat of a list key | `internal/component/config/parser_list.go`, `allowsDuplicateParsedListEntries` (called by `addParsedListEntry`) | the one point that lets a list keep two entries under one written key; `AddListEntry` then stores the repeat under a generated key and `ListEntryKey` answers the written one | extends: AC-13 needs the repeated flow route name kept at parse, and this is the point that admits it; the design decides what in the ExaBGP schema declares it, never a list of names |
+| Inheritance | ExaBGP `Scope.transfer` (4.2, 5.0) and `resolve.py` (6.0), against Ze's `expandInheritance` (`internal/exabgp/migration/migrate.go`) | ExaBGP keeps the neighbor's own containers and lists beside the template's; Ze copies back only the leaves and containers it lists | extends: AC-14 makes every container and list the neighbor holds reach the merged tree beside the template's; the shape of that change is the design's |
+| Refusal of an untranslated bridge line | `internal/exabgp/bridge/bridge_command.go`, `ErrLineNotTranslated` | the bridge refuses a line it does not read rather than forwarding it | extends: the shape every bridge refusal of this spec takes (AC-8) |
+| Refusal of an unread fixture option | `internal/le/interoplab/bgp/exabgp_case.go`, `readExaBGPOption` | the mock refuses any `option=` it neither acts on nor knows the runner reads | extends: AC-9 gives `parseExaBGPCI` the same refusal |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -185,6 +224,9 @@ guard is ruled out. The receive half is done in the exabgp-6 spec (`session as-s
 | AC-9 | A `.ci` case with `option=update:send-default-route` or any unread `option=` | the runner refuses the case, naming the line and the fix |
 | AC-10 | An event of a type a script subscribed to that the bridge cannot encode | a Warn once per type names the event type; an envelope that is routine (no message by design) stays at Debug |
 | AC-11 | A script writes `announce route 10.0.0.0/24 next-hop 1.2.3.4 as-path [ 65001 ] ( 65002 65003 )`, and another `as-path ( 3 4 )` | each reaches the peer with the AS_SET segment as written (RFC 9774 Section 3 operator exemption, owner 2026-10-22 and 2026-10-24); the same set sent through `send bgp ... update text` from Ze's API, another plugin or config is refused naming RFC 9774 Section 3; a set on a route the bridge did not originate is still withdrawn by the send guard; the AS_SET row of `oldAllowed` (`old_allowed_test.go`) is deleted and `docs/exabgp/exabgp-differences.md` drops the send paragraph; `rfc/short/rfc9774.md` records the send-half deviation and RFC9774-3-1 gains the exempt polarity with a fresh discrimination record |
+| AC-12 | `ze exabgp migrate` on a neighbor holding `l2vpn { vpls { endpoint 5; base 10702; offset 1; size 8; next-hop 192.0.2.1; } }` once, and again on a neighbor holding two nameless `vpls { ... }` blocks with different endpoints | one VPLS update per block, each carrying the same attribute and NLRI fields a named `vpls <name> { ... }` block with the same body gives; neither block is merged into the other, so both endpoints reach the migrated config (ExaBGP 4.2 and 5.0 `ParseVPLS.pre`, 6.0 `VPLS_BLOCK` `Keep.EXTEND`) |
+| AC-13 | A neighbor whose `flow` block holds `route r1 { ... }` twice, with different `match` criteria | both routes are migrated, in the order written; every note, warning and error about either route names it `flow route r1`, never the storage key (`r1#1`); `collectTemplates` and the neighbor address in `migrateNeighbors` read the written key (`ListEntryKey`) too (ExaBGP 4.2 and 5.0 `ParseFlowRoute.pre`, 6.0 `ROUTE_BLOCK` `Keep.EXTEND`) |
+| AC-14 | A neighbor with `inherit T` and its own `l2vpn` and `flow` blocks, where template `T` holds routes of its own | the migrated peer carries both its own routes and the template's, and none of the neighbor's containers is lost in `expandInheritance` (ExaBGP `Scope.transfer`, 6.0 `resolve.py`). Two further differences were seen and not chased, and are findings for the design to settle against ExaBGP: in `transfer` a template scalar overwrites the neighbor's own value, the reverse of `expandInheritance`'s "neighbor overrides template"; and ExaBGP accepts `inherit [ a b ]`, a list of templates, which `expandInheritance` reads as one name |
 
 ## End-to-End User Stories
 | # | User does | Path through system | Test proving it works |
@@ -210,6 +252,9 @@ guard is ruled out. The receive half is done in the exabgp-6 spec (`session as-s
 | `TestBridgeASPathSetForms` | `internal/exabgp/bridge/bridge_attribute_test.go` | AC-11: `( 3 4 )` and `[ 1 ( 2 3 ) ]` translate to the set spelling | |
 | `TestUpdateTextASSetNeedsBridgeGrant` | `internal/component/bgp/plugins/cmd/update/update_text_test.go` | AC-11: set spelling accepted with the grant, refused without, reason names RFC 9774 Section 3 | |
 | `TestWriteUpdateBodySendsBridgeOriginatedSet`, `TestWriteUpdateBodyWithdrawsOtherSet` | `internal/component/bgp/reactor/session_write_test.go` | AC-11: exemption by origin only; red with the exemption off | |
+| `TestMigrateNamelessVPLSBlocks` | `internal/exabgp/migration/migrate_test.go` | AC-12: one nameless block gives the update a named block with the same body gives; two nameless blocks give two updates with their own endpoints | |
+| `TestMigrateFlowRouteRepeatedName` | same | AC-13: both `route r1` blocks migrate in order; no note, warning or error names `r1#1` | |
+| `TestMigrateInheritKeepsNeighborL2VPNAndFlow` | same | AC-14: the inheriting neighbor's own `l2vpn` and `flow` routes and the template's all reach the migrated peer | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -294,6 +339,7 @@ guard is ruled out. The receive half is done in the exabgp-6 spec (`session as-s
 5. **Phase: consumption ledger** - AC-1, AC-2
 6. **Phase: bridge corpus and events** - AC-8, AC-10
 7. **Phase: AS_SET send half** - AC-11, after the registry work named in Task lands: `api-as-set` green under `--dut exabgp` first; then the grant, the set spelling, the exemption, each test red before; interop red with the exemption off; RFC 9774 records
+8. **Phase: migration losses** - AC-12 to AC-14, each unit test red before its translation
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
@@ -362,8 +408,11 @@ Correct the comment above `claimInitialSyncEOR` and quote RFC 4724 Section 2 abo
 | `unwired-feature.md` | 2026-10-17 | bridge refuses `announce vpls`, `withdraw vpls` and `ping` |
 | `unwired-feature.md` | 2026-10-17 | API-created peer does not attach the creating process |
 | `zero-value-as-valid-answer.md` | 2026-10-20 | `convertEOR` expands a bare `announce eor` over every family |
+| `silent-fall-through.md` | 2026-12-05 | `convertL2VPNToUpdate` drops a nameless `l2vpn { vpls { } }` block, and merges two (AC-12) |
+| `silent-fall-through.md` | 2026-12-05 | `expandInheritance` drops an inheriting neighbor's own `l2vpn` and `flow` blocks (AC-14) |
+| `parser-refuses-a-form-its-producer-emits.md` | 2026-12-05 | migrate refuses a repeated `flow route` name; the converter names the storage key (AC-13) |
 
-16 rows.
+19 rows.
 
 ## Rows found already fixed
 
@@ -395,7 +444,7 @@ Correct the comment above `claimInitialSyncEOR` and quote RFC 4724 Section 2 abo
 - [ ] Required Reading carries `→ Decision:` / `→ Constraint:` checkpoints
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-11 all demonstrated
+- [ ] AC-1..AC-14 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete
 - [ ] Targeted tests pass: the scoped package tests of each changed package under `./le job run`, `./le test functional exabgp` for the api and encoding cases named above, and `./le verify current fast`; the full gate (`./le verify current`) once over the closing commits
