@@ -4,6 +4,10 @@
 #            refused with "not supported in session mode"), shows as one change,
 #            and commits
 # PREVENTS: session editors refusing copy and leaf/path deactivation
+#
+# The global router-id is mandatory unless every active peer sets its own.
+# peer1 sets one (the copy carries it to peer2), so deactivating the global
+# router-id leaves a config that commits.
 
 tmpfs=test.conf:terminator=EOF_CONF
 bgp {
@@ -23,6 +27,7 @@ bgp {
       }
     }
     session {
+      router-id 5.6.7.8;
       asn {
         remote 65001
       }
