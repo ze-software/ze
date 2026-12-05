@@ -121,7 +121,11 @@ Read for the data flow, in the same pass: `Plugin.configVerifyCallback`
 (`internal/component/config/transaction/types.go`), the verify-failed case of
 the orchestrator (`internal/component/config/transaction/orchestrator.go`),
 `Editor.notifyReload` (`internal/component/cli/editor.go`),
-`newSocketReloadNotifier` (`internal/component/cli/reload.go`),
+`newSocketReloadNotifier` (`internal/component/cli/reload.go`, which no code
+outside its test calls), `runStoredEditor` and `runEditor`
+(`internal/component/config/cli/cmd_edit.go`), `notifyDaemonReload`
+(`internal/component/config/cli/reload_notify.go`), `handleDaemonReload`
+(`internal/component/plugin/server/system.go`),
 `commitCandidateAndReload` (`internal/component/cli/model_commands_commit.go`),
 `newSessionEditor` (`cmd/ze/hub/session_editor.go`), `newEditorFactory`
 (`cmd/ze/hub/editor_adapter.go`), `ValidateContentWithContext`
@@ -306,7 +310,8 @@ group's label (AC-6) and the bus requirement's fix (AC-7).
 3. A judge that refuses a list entry answers an entry refusal: the path of the entry in the tree it read, the message as parts, and the fix as a verb, a setting and its values. A layer above it wraps it or joins it with others. The content validator keeps each such refusal reachable in its answer, as it keeps a value refusal today.
 4. The editor walks the error it gets back: every joined member, through every wrap. For an entry refusal it rewrites each path through `candidatePath`, renders the message again, takes the line from the deepest entry's address and builds the typed fix command from the readdressed path. Any other member is shown in its own words.
 5. On a `commit` the daemon runs the transaction. A live plugin that refuses the candidate answers `config-verify` with the refusal beside its text. The transaction bridge keeps it, the `verify-failed` acknowledgment carries it, and the orchestrator's error holds it. The reload function returns that error to the editor, which walks it as in step 4 and prints the `commit failed:` line.
-6. Outside the editor (`ze config validate` on a file, the daemon at load, the daemon log, the reload answer on the API socket) nobody rewrites: the refusal renders the paths as the producer gave them, which is the text of today.
+6. `ze config edit` beside a running daemon is such an edit session: it opens an interactive session on the daemon that owns the configuration (`runStoredEditor`, `sshclient.RunInteractive`), so its editor runs in the daemon and steps 1 to 5 hold for it. `ze config edit -f` edits a loose file with no reload function, so its `commit` reaches no live plugin.
+7. Outside the editor (`ze config validate` on a file, the daemon at load, the daemon log, the answer of `request reload`) nobody rewrites: the refusal renders the paths as the producer gave them, which is the text of today.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -341,7 +346,7 @@ field with a kebab-case JSON key.
 Wires that stay as they are, with the reason:
 - The `config-operation-verify` answer and the `operation-verify-failed` acknowledgment. An operation verify judges one decomposed operation in the execution order (`transaction-protocol.md`, "Operation verify phase"). A refusal of a configuration entry belongs to Phase 1.
 - The `config-apply` answer and its acknowledgment. An apply failure is not a refusal of an entry.
-- The answer of `ze-plugin:system-daemon-reload` on the API socket, which `ze config edit` reads beside a running daemon (`newSocketReloadNotifier`). See "Choices for Thomas".
+- The answer of `ze-plugin:system-daemon-reload` (`request reload`), which `handleDaemonReload` builds as `reload failed: <error text>`. No editor reads it. `ze config edit` beside a running daemon runs its editor in the daemon, where the reload is a Go call (step 6 of the transformation path). `newSocketReloadNotifier`, which reads that answer from the API socket, has no caller outside its test. `ze config set --reload` and `ze config deactivate --reload` send `request reload` over SSH after they saved (`notifyDaemonReload`) and print a failure as a warning, in the daemon's words; they are one-shot commands on a file, not an editor session.
 
 ### Integration Points
 - `infra.ValidateBGPPeers` and `config.ValidateCustomSections`: unchanged signatures, richer errors.
@@ -362,7 +367,8 @@ Wires that stay as they are, with the reason:
 | A-6 | The staged tree of the web door, cloned and pruned, has the shape the content validator's own parse of the serialized text has | `validateStagedTree` serializes the tree it then validates; both sides prune with `PruneInactive` | A path the validator names is not found, and that refusal stays in the validator's words | the web-door test with a twin | unvalidated |
 | A-7 | The narrowing a peer's or a group's own `bus` block makes ends with one `set` or `delete` under that entry's `bus` block | the fix text names `<bus path> > bus > send > allow`; `diagnoseMissingReceive` and `diagnoseMissingSend` and the bus schema were not read | The fix keeps its words and names the entry by a path part spelled as an edit path | reading both functions and the bus YANG | unvalidated |
 | A-8 | Every wrap between the orchestrator's error and the configuration owner's `Reload`, which an edit session calls directly, keeps the chain (`%w`) | the session's call was read, and it is a direct Go call; the path below `Reload` down to the orchestrator was not read; the orchestrator's own line uses `%s` and changes with this spec | Each wrap on that path changes to keep the chain, in the same phase | reading the reload path from the configuration owner's `Reload` to the orchestrator, and `TestSessionReloadErrorHoldsRefusal` | unvalidated |
-| A-11 | The web commit gets the reload's error as a Go error, in process, where the editor that staged the tree can walk it | the hub builds the web's commit function over the same reload (`commitRuntimeConfig`); its body and the web handler were not read | On the web, a refusal that only a live plugin makes is shown in the daemon's words, and that case joins the choice for Thomas | reading `commitRuntimeConfig` and the web commit handler | unvalidated |
+| A-12 | The functional harness can drive an editor session of a running daemon, `commit` included, and read what the session prints | not read; the compiled fixtures run single commands over SSH against a daemon under test | The session's path is proven by `TestSessionReloadErrorHoldsRefusal` and `TestCommitFailedNamesActiveTwin` together, and the harness gains the session driver in the same phase | reading `docs/functional-tests.md` and the fixture helpers under `internal/test/fixture` | unvalidated |
+| A-11 | The web commit gets the reload's error as a Go error, in process, where the editor that staged the tree can walk it | the hub builds the web's commit function over the same reload (`commitRuntimeConfig`); its body and the web handler were not read | The web commit's failure path changes to hand the editor the reload's Go error, in the same phase | reading `commitRuntimeConfig` and the web commit handler | unvalidated |
 | A-9 | The package that holds the orchestrator may build the config package's error type without an import cycle | not checked | The acknowledgment's refusal becomes the error type one layer up, where the plugin server returns the transaction's error | `go list -deps` on both packages | unvalidated |
 | A-10 | No `.ci` file embeds a program that writes a `config-verify` answer of its own | `grep -rnE 'config-verify\|verify-failed' test --include='*.ci'`, with the comment lines removed, prints nothing: every `.ci` line that names either wire is a comment | Each such program is one more writer row, preserved as a text answer | that search, 2026-12-05 | validated |
 
@@ -386,6 +392,7 @@ Wires that stay as they are, with the reason:
 | web commit of a candidate with a twin peer, through the editor factory the hub builds | → | `ValidateContentWithContext`, `validateStagedTree`, the editor walk | `TestWebEditorCommitNamesActiveTwin`, beside the hub's editor adapter tests |
 | a reload that a plugin in another process refuses with a refusal | → | the SDK callback, the transaction bridge, the orchestrator | `test/reload/tx-verify-refusal-names-entry.ci` |
 | the reload an edit session calls, refused at a live verify with a refusal | → | the configuration owner's `Reload`, down to the orchestrator's error | `TestSessionReloadErrorHoldsRefusal`, beside the hub's reload tests |
+| `ze config edit` beside a running daemon, `commit` refused by a live plugin | → | `runStoredEditor`, the daemon's session editor, the configuration owner's `Reload` | `test/reload/tx-verify-refusal-session-commit.ci` |
 | editor `commit` whose reload function returns a transaction error that holds a refusal | → | `notifyReload`, the editor walk, the `commit failed:` line | `TestCommitFailedNamesActiveTwin`, beside the headless editor tests |
 
 ## Acceptance Criteria
@@ -401,7 +408,7 @@ Wires that stay as they are, with the reason:
 | AC-7 | A bus requirement that a peer's or a group's own `bus` block narrows | The fix is the editor command that widens it, addressed to the entry by its storage key | An endpoint-side fix already is a command and stays |
 | AC-8 | Several joined refusals, one of which names an entry | Each is shown; the one naming an entry is translated; none is dropped | None |
 | AC-9 | A refusal whose value holds the entry's name (a filter named `edge`, a bus path `/bgp/peer/edge`) | The value is printed as written | None |
-| AC-10 | An edit session of a running daemon (SSH, the console of `ze start --cli`, or the web commit) commits the candidate of AC-1, and a live plugin's verify refuses the active entry with a refusal that crossed the plugin protocol | The commit's failure message names `edge#1` (on SSH, the `commit failed:` line), and its fix line, run as printed, changes the active entry | A plugin that answers a text only is shown in its words. `ze config edit` beside a running daemon reads the reload answer as a text over the API socket and shows the daemon's words ("Choices for Thomas") |
+| AC-10 | An edit session of a running daemon (SSH, `ze config edit` beside a running daemon, the console of `ze start --cli`, or the web commit) commits the candidate of AC-1, and a live plugin's verify refuses the active entry with a refusal that crossed the plugin protocol | The commit's failure message names `edge#1` (on SSH, the `commit failed:` line), and its fix line, run as printed, changes the active entry | A plugin that answers a text only is shown in its words. The warning of `ze config set --reload` and `ze config deactivate --reload` stays in the daemon's words, because those commands are not an editor session and read the answer of `request reload` as a text |
 | AC-11 | A `config-verify` answer whose refusal is over its bounds, holds a control character, or has no problem | The reload is refused as before, and the plugin's text is shown; the refusal is dropped and never rendered | None |
 
 ## 🧪 TDD Test Plan
@@ -438,6 +445,7 @@ Wires that stay as they are, with the reason:
 | `commit-verify-inactive-twin-grouped-peer` | `test/editor/validation/` | A twin peer inside a group; the printed fix sets the active peer | |
 | `commit-verify-inactive-twin-plugin` | `test/editor/validation/` | A BGP plugin verifier's refusal of the peer names the active entry | |
 | `tx-verify-refusal-names-entry` | `test/reload/` | A plugin in another process refuses a reload with a refusal whose parts read differently from its text; the reload answer shows the parts' rendering, so a dropped field turns the test red | |
+| `tx-verify-refusal-session-commit` | `test/reload/` | An operator runs `ze config edit` beside a running daemon, writes the active twin and commits; a plugin in another process refuses it; the session prints the commit failure naming `edge#1`, and the printed fix changes the active peer (A-12) | |
 
 Each editor test is modelled on `test/editor/validation/commit-verify-inactive-twin-peer.et`, and the reload test on `test/reload/tx-protocol-external-plugin.ci`.
 
@@ -555,7 +563,7 @@ that forces it.
   - **After:** the editor prints `bgp-role: peer edge#1 ...`. A plugin that answers a plain text is still shown in its own words, and the page says both.
 
 ### Choices for Thomas
-- **`ze config edit` beside a running daemon.** That editor asks the daemon to reload over the API socket (`newSocketReloadNotifier`, `ze-plugin:system-daemon-reload`) and reads a text answer. The design as written leaves that answer a text. Everything the commit's own validation refuses is translated there, as on SSH. Only a refusal that a live plugin alone makes (a plugin with no in-process verifier, such as a third-party plugin) is shown in the daemon's words, naming `edge`. The other answer: the reload answer carries the refusal too. That is a third changed wire, read by every API client of that command, and `ze config edit` then prints `edge#1` in that case as well.
+none
 
 ## Implementation Steps
 
