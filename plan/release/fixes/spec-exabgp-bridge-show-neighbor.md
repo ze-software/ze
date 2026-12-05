@@ -91,7 +91,7 @@ uses the script's acknowledgment mode.
 | Peer-level authorization | `internal/component/plugin/server` `CompiledBus.MaySend`, `internal/component/bgp/reactor` `deliveryPeerPathForSettings`, `internal/plugins/exabgp/bridgerun` `deriveSendScope` | The compiled graph evaluates a message for a canonical target. The wrapper's route scope prioritizes the `cli:send bgp` rule. The `PermitSenderPeer` helper accepts an IP only. | Use the graph and the canonical peer path in the producer. The exact show target grant controls the result. |
 | Command-owned data operation | `internal/component/command` `RegisterPipeFilters`, `ReadDispatchLine`, `partitionPipeChain`, and `ValidatedArgs.PipeOperations` | The plugin server's dispatcher calls the command parser and passes the declared operation to the handler with validated arguments. | Use the existing registration and argument path to select the scoped projection before the answer records are serialized. |
 | Applied BGP settings | `internal/component/bgp/reactor` `GetConfigTree` and `PeersAndSkippedFromTree` | The running tree represents the applied configuration. The reactor snapshot walks built peers. The compiler reads resolved valid peer settings and separately reports skipped peers. | Join the authorized, resolved peer settings with the live snapshot to retain applicable configured-only rows. |
-| Read-only graph preview | `internal/component/plugin/server` `PreviewDeliveryGraph`, `BuildDeliveryGraph` and `txLock`, `internal/component/bgp/config` `disseminationPeersFromTree` | The configuration resolver produces canonical participant inputs. The preview delegates to the bus compiler. The server's transaction admission guard protects reload and rollback. | Compile an unpublished read graph from captured peer and bus inputs. Reuse the transaction guard to capture applied bus configuration and match the sender to its current endpoint declaration. |
+| Read-only graph preview | `internal/component/plugin/server` `PreviewDeliveryGraph`, `BuildDeliveryGraph`, and applied-config generation counter (`appliedGen` beside `txLock`), `internal/component/bgp/config` `disseminationPeersFromTree` | The configuration resolver produces canonical participant inputs. The preview delegates to the bus compiler. `txLock` is an exclusive write-transaction lock whose `tryAcquire()` fails concurrent operator commits immediately, so read commands must never acquire `txLock` directly. | Compile an unpublished read graph from captured peer and bus inputs under a read-side generation counter (`appliedGen`) bumped atomically on reload/rollback commit; refuse with retry-after-reload if a write transaction is active or `appliedGen` advances during compilation, without ever blocking operator commits. |
 | Standalone response reader | `internal/exabgp/bridge` `muxRunner.Status` | Reads a verdict for standalone dispatch and gives a named refusal for a query that needs payload data. | Retain the named refusal pattern unless the design calls for adding standalone payload handling. |
 | API process reply modes | `internal/exabgp/bridge` `StatusInJSON`, `StatusReply`, and `AckMode` | Selects status JSON for API 6 or a trailing `json`, formats the payload, and handles the terminator separately from the payload. | Reuse shared conventions. Keep the neighbor response distinct from the daemon status object and the asynchronous event envelope. |
 
@@ -277,16 +277,18 @@ using the existing answer and acknowledgment path.
   Apply the compiler's target verdict to the configured peer's canonical
   path using the full admitted command message.
 - Capture the applied peer tree, bus config, endpoint declarations, active
-  graph and exact requesting process registration together with the
-  server's existing configuration transaction guard. If the guard is held
-  or compensation is pending, refuse the read and tell the helper to retry
-  after the reload settles. Release the guard before compiling the captured
-  inputs. Before handing the answer to the record writer, verify under the
-  same guard that those applied input and sender identities are current,
-  or discard the response. A graph assembled with the live
-  `PreviewDeliveryGraph` accessor can include candidate bus settings, so
-  pass the captured inputs to the compiler. Keep the resulting read graph
-  local to the request.
+  graph, exact requesting process registration, and an atomic/RWMutex-guarded
+  applied-configuration generation counter (`appliedGen`) without acquiring the
+  exclusive write-transaction `txLock` (acquiring `txLock` on a read command
+  would let polling scripts fail concurrent operator commits via
+  `txLock.tryAcquire()`). If a write transaction or compensation is currently
+  active, refuse the read and tell the helper to retry after the reload
+  settles. Compile the captured inputs outside any lock. Before handing the
+  answer to the record writer, verify that no write transaction is active and
+  that `appliedGen` and the sender identity are unchanged, or discard the
+  response. A graph assembled with the live `PreviewDeliveryGraph` accessor can
+  include candidate bus settings, so pass the captured inputs to the compiler.
+  Keep the resulting read graph local to the request.
 - A granted configured-only peer produces its configured addresses and ASNs
   in API 6 JSON, or its allowed settings in legacy configuration text. An
   incomplete skipped peer or addressless template contributes no result.
@@ -312,7 +314,12 @@ decode the same NLRI again for this view.
   allowed peer.
 - The legacy address filter applies to every view. This preserves specificity
   where ExaBGP 5.0 searched the compound name or ignored the address for JSON.
-  Keep the existing global behavior of the separate `status` command.
+- Enforce the same canonical per-peer authorization in `handleBgpPeerDetail`
+  for non-operator / plugin senders (including the wrapper's `status` query via
+  `show bgp peer * detail`): a restricted script (`send { to [ /bgp/peer/p1 ]; }`)
+  must only see the peers its compiled `cli:show bgp peer` grant admits, never
+  an unguarded global peer list that bypasses the isolation boundary. Operator
+  callers continue to see all peers.
 
 ### Answer fields
 
@@ -571,5 +578,8 @@ Antigravity recorded an independent approval on 2026-12-03 for digest
 Thomas approved that digest from his terminal on 2026-12-03 with the words
 “I approve the ExaBGP neighbor inspection design”.
 
-The peer-state producer dependency still needs its own current design
-judgment and approval before implementation can proceed.
+Updated 2026-12-05: the peer-state producer dependency (`spec-bgp-peer-state-fsm-and-reason`)
+is now closed and shipped (`peer-state` and `state-reason` in `internal/component/bgp/plugins/cmd/peer/peer.go`,
+`addPeerStateFields`). Follow-up review updates above closed the `status` authorization bypass in
+`handleBgpPeerDetail` and replaced exclusive `txLock` acquisition on read paths with a non-blocking
+`appliedGen` generation check; re-approve the updated digest before implementation.
