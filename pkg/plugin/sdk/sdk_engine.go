@@ -577,6 +577,18 @@ func (p *Plugin) UnsubscribeEvents(ctx context.Context) error {
 	return p.callEngine(ctx, rpc.MethodUnsubscribeEvents, nil)
 }
 
+// UpdateEventFormat changes this process's wire event format on the engine at
+// runtime (for example, upgrading from "parsed" to "base64" when a live reload
+// widens the participant's receive filter). It also updates readyFormat so
+// callers before Stage 5 observe the same preference.
+func (p *Plugin) UpdateEventFormat(ctx context.Context, namespace, format string) error {
+	p.SetEventFormat(format)
+	return p.callEngine(ctx, rpc.MethodSubscribeEvents, &rpc.SubscribeEventsInput{
+		Namespace: namespace,
+		Format:    format,
+	})
+}
+
 // DecodeNLRI requests NLRI decoding from the engine via the plugin registry.
 // The engine routes the request to the in-process decoder for the given family.
 // Returns the JSON representation of the decoded NLRI.

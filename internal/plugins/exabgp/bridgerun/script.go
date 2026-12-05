@@ -437,18 +437,23 @@ func (s *script) writeLine(line []byte) {
 	}
 }
 
-// send queues one BGP event line for this script's stdin (lossy if full).
+// send copies and queues one BGP event line for this script's stdin (lossy if full).
 func (s *script) send(line []byte) {
 	held := make([]byte, len(line))
 	copy(held, line)
+	s.sendOwned(held)
+}
 
+// sendOwned queues a caller-owned BGP event line without allocating a copy.
+// The caller MUST NOT mutate line after passing it to sendOwned.
+func (s *script) sendOwned(line []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return
 	}
 	select {
-	case s.queue <- held:
+	case s.queue <- line:
 	default:
 		if s.dropped.Add(1) == 1 {
 			s.log.Warn("exabgp-bridge script is not reading its stdin; lines are dropped",

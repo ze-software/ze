@@ -232,6 +232,18 @@ func (f *Fleet) Broadcast(event string) {
 	}
 	f.sessions.Note(&read)
 
+	// Production wrappers always run one script per process; skip the
+	// multi-script render cache and redundant slice copy on the common path.
+	if len(f.scripts) == 1 {
+		s := f.scripts[0]
+		forms := s.forms.For(read.Peer, read.Direction)
+		variant := read.ForGrant(s.grantsNegotiated(read.Peer))
+		if line := variant.Lines(s.api.Format(), forms, f.log); len(line) > 0 {
+			s.sendOwned(line)
+		}
+		return
+	}
+
 	// rendered[0] holds lines with the session negotiated block attached;
 	// rendered[1] holds lines without it (Event.ForGrant).
 	var rendered [2][bridge.FormsCount][bridge.FormatCount][]byte
@@ -259,6 +271,15 @@ func (f *Fleet) broadcastRawUpdate(event string) {
 	raw, err := bridge.ReadBase64Update(event, scratch[:0])
 	if err != nil {
 		f.log.Warn("exabgp-bridge: invalid base64 update event", "code", codeDoctorInvalidBase64Update, "error", err)
+		return
+	}
+
+	if len(f.scripts) == 1 {
+		s := f.scripts[0]
+		forms := s.forms.For(raw.Peer, raw.Direction())
+		if line := f.sessions.RenderRawUpdate(raw, s.api.Format(), forms, s.grantsNegotiated(raw.Peer), f.log); len(line) > 0 {
+			s.sendOwned(line)
+		}
 		return
 	}
 

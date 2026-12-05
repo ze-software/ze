@@ -15,8 +15,10 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"sync"
 	"sync/atomic"
 
+	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/exabgp/bridge"
@@ -135,18 +137,48 @@ func runSDKWithPlugin(ctx context.Context, p *sdk.Plugin, endpointName string, o
 	})
 
 	// Set initial format before Stage 2; Stage 2 OnConfigure refines it from
-	// the participant's compiled bus filter.
-	p.SetEventFormat(bridgerun.EventFormat(nil, opts.Forms))
+	// the participant's compiled bus filter. After Stage 5 ready, live
+	// OnParticipantFilter updates coalesce onto a single updater goroutine so
+	// the engine switches wire format (e.g. parsed -> base64) without restart.
+	initialFormat := bridgerun.EventFormat(nil, opts.Forms)
+	p.SetEventFormat(initialFormat)
+
+	var (
+		started       atomic.Bool
+		formatMu      sync.Mutex
+		appliedFormat = initialFormat
+		desiredFormat = initialFormat
+		formatUpdates = make(chan struct{}, 1)
+		formatWG      sync.WaitGroup
+	)
+	requestFormat := func(format string) {
+		p.SetEventFormat(format)
+		formatMu.Lock()
+		desiredFormat = format
+		if !started.Load() {
+			appliedFormat = format
+			formatMu.Unlock()
+			return
+		}
+		changed := desiredFormat != appliedFormat
+		formatMu.Unlock()
+		if changed {
+			select {
+			case formatUpdates <- struct{}{}:
+			default:
+			}
+		}
+	}
 
 	p.OnConfigure(func([]sdk.ConfigSection) error {
 		filter := p.ParticipantFilter()
 		fleet.ApplyFilter(filter)
-		p.SetEventFormat(bridgerun.EventFormat(filter, opts.Forms))
+		requestFormat(bridgerun.EventFormat(filter, opts.Forms))
 		return nil
 	})
 	p.OnParticipantFilter(func(filter *rpc.BusParticipantFilter) {
 		fleet.ApplyFilter(filter)
-		p.SetEventFormat(bridgerun.EventFormat(filter, opts.Forms))
+		requestFormat(bridgerun.EventFormat(filter, opts.Forms))
 	})
 
 	// Stage 3 virtual session capabilities (E-4, Q-E9): scoped to the peers
@@ -168,7 +200,35 @@ func runSDKWithPlugin(ctx context.Context, p *sdk.Plugin, endpointName string, o
 		return nil
 	})
 
-	p.OnAllPluginsReady(func() error { return fleet.Start(fleetCtx, p) })
+	p.OnAllPluginsReady(func() error {
+		started.Store(true)
+		formatWG.Go(func() {
+			for {
+				select {
+				case <-runCtx.Done():
+					return
+				case <-formatUpdates:
+				}
+				formatMu.Lock()
+				want := desiredFormat
+				if want == appliedFormat {
+					formatMu.Unlock()
+					continue
+				}
+				formatMu.Unlock()
+				if err := p.UpdateEventFormat(runCtx, bgpevents.Namespace, want); err != nil {
+					if runCtx.Err() == nil {
+						writeStderrError("event format update", err)
+					}
+					continue
+				}
+				formatMu.Lock()
+				appliedFormat = want
+				formatMu.Unlock()
+			}
+		})
+		return fleet.Start(fleetCtx, p)
+	})
 
 	sdkErr := p.Run(runCtx, reg)
 	if !scriptExited.Load() {
@@ -178,6 +238,7 @@ func runSDKWithPlugin(ctx context.Context, p *sdk.Plugin, endpointName string, o
 		fleet.Shutdown()
 	}
 	cancelRun()
+	formatWG.Wait()
 	cancelFleet()
 	fleet.Stop()
 
