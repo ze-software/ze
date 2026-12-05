@@ -329,8 +329,10 @@ no rule of its own (08219b0706).
 
 In flight at handoff:
 - ExaBGP spec `plan/release/fixes/spec-exabgp-origin-intake-compatibility.md`:
-  six design judges refused, each on narrower points; the seventh judges
-  digest 6f0bccc2033e after 94ceda6824. On approval: present Thomas the 21
+  ten design judges refused, each on narrower points; after c9d9541c44 and
+  6412dab107 (bgp-adj-rib-in's learned-route replay is also off for a
+  `rib from disable` peer, new C-16 for Thomas, 23 departs rows) an eleventh
+  judge is owed on digest d7da603ba28d. Hook guard landed as d4ef454e50. On approval: present Thomas the 21
   departures and open questions C-4, C-6 to C-15 (C-14 second question
   decided), each with the spec's proposed answer.
 - Hook guard (`internal/le/hookruntime/`, uncommitted, untracked
