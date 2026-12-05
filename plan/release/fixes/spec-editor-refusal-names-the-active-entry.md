@@ -53,20 +53,24 @@ above the peer parser wrapped. The same paragraph says a plugin's own refusal
 names the entry as written. That sentence describes the current behaviour. It
 is not the fix.
 
-**What still names the pruned key.** Each producer below was read at its
-source on 2026-12-05:
+**What still names the pruned key.** The producers below were read at their
+source on 2026-12-05. They are the set known when this skeleton was written,
+not a census: other refusals in the same packages name a peer or a group the
+same way, and the design owes the full census of every BGP configuration
+refusal that names a peer or a group, on every path the editor and the web
+reach.
 
 | Producer | What it names |
 |----------|---------------|
 | `insertForPeer`, `insertionHolds`, `requiredInsertionRefusal` (`internal/component/bgp/config/filter_insertion.go`) | `peer <name>` in filter-list and filter-insertion refusals |
 | `compileLibraryChains` (`internal/component/bgp/config/library_chains.go`) | `peer <name>` in import and export chain refusals |
 | `hasFlowSpecFamily` (`internal/component/bgp/config/flowspec_binding.go`) | `peer <name>` with an unregistered family |
-| `buildPeerPopulationsWithResolved` (`internal/component/bgp/config/peers.go`) | the `bgp/peer/<key>` path of filter policies, and `peer <name>` when connect and accept are both false |
+| `buildPeerPopulationsWithResolved` (`internal/component/bgp/config/peers.go`) | the `bgp/peer/<key>` path of filter policies, `peer <name>` in the two `validateChainNames` refusals of its import and export filters, and `peer <name>` when connect and accept are both false |
 | `validateExportPolicyReferences` (`internal/component/bgp/config/peers.go`) | a `deactivate <location>` fix line built by `config.FormatEditPath`, which deactivates the twin |
-| `validateFilterPolicies` (`internal/component/bgp/config/redistribution.go`) | the `bgp/peer/<key>` path of a policy layer |
-| `ResolveBGPTree`, `checkDuplicateRemoteIPs` (`internal/component/bgp/config/resolve.go`) | group and standalone peer names in name-validation, duplicate-name and duplicate-address refusals |
-| the dynamic-group template refusal | a group twin `g#1` named `g` |
-| `validateStagedTree`, the web commit door | relays the text of `config/cli.ValidateContent` unchanged |
+| `validateFilterPolicies` (`internal/component/bgp/config/redistribution.go`) | the `bgp/group/<key>`, `bgp/group/<key>/peer/<key>` and `bgp/peer/<key>` paths of a policy layer |
+| `ResolveBGPTree`, `checkDuplicateRemoteIPs` (`internal/component/bgp/config/resolve.go`) | group and peer names in name-validation, duplicate-name (grouped and standalone) and duplicate-address refusals |
+| `resolveDynamicGroup` (`internal/component/bgp/config/resolve.go`) | `bgp/group <name>` in every dynamic-group template refusal, so a group twin `g#1` is named `g` |
+| `Editor.validateStagedTree` (`internal/component/cli/editor_commit.go`), the web commit door | wraps the error of the injected pre-commit validator, `config/cli.ValidateContent` on the web, as `validation: <text>`, with the text unchanged |
 | `ConfigValidator.ValidateTransition` (`internal/component/cli/validator.go`) | appends the plugin-verify error (`pluginVerifyTransitionError`), which names the entry as written |
 
 **Candidates, not designed.** Two shapes came up. In the first, every producer
@@ -106,7 +110,9 @@ web, names the entry the operator reaches at the prompt.
 - [ ] `internal/component/bgp/config/redistribution.go` - `validateFilterPolicies` uses the tree key
 - [ ] `internal/component/bgp/config/resolve.go` - `ResolveBGPTree`, `checkDuplicateRemoteIPs` use the tree key
 - [ ] `internal/component/config/tree.go` - `Tree.ListEntryKey`
-- [ ] `internal/component/config/prune.go` - `PruneInactive`
+- [ ] `internal/component/config/prune.go` - `PruneInactive`, `pruneNode`: after removing deactivated entries, `promoteListRepeats` gives a survivor written under a removed entry's key that key
+- [ ] `internal/component/cli/editor_commit.go` - `Editor.validateStagedTree` wraps the injected validator's text
+- [ ] `internal/component/bgp/config/resolve.go` - `resolveDynamicGroup` names the group by its tree key
 - [ ] `internal/component/config/edit_path.go` - `FormatEditPath`
 
 **Behavior to preserve:** a configuration with no deactivated twin keeps every message as it reads today.
@@ -172,7 +178,7 @@ A skeleton may leave this table partial; the design completes it.
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | In the editor, `inactive: peer edge { ... }` then an active `peer edge { ... }` (stored `edge#1`) that each producer in the Task table refuses | Every message names `peer edge#1`, and every `fix:` line, the `deactivate` line included, run as printed, changes the active entry | The same configuration without the twin keeps naming `peer edge`, because there the written key and the storage key are equal |
+| AC-1 | In the editor, `inactive: peer edge { ... }` then an active `peer edge { ... }` (stored `edge#1`), and the same for a peer inside a group, refused by every BGP configuration refusal that names a peer or a group (the census the design owes, which includes each producer in the Task table) | Every message names `peer edge#1`, and every `fix:` line, the `deactivate` line included, run as printed, changes the active entry | The same configuration without the twin keeps naming `peer edge`, because there the written key and the storage key are equal |
 | AC-2 | A dynamic group written beside a deactivated twin (`g#1`) that the template check refuses | The refusal names `g#1`, and its fix line acts on the active group | None beyond AC-1's |
 | AC-3 | The configuration of AC-1 committed through the web commit door | The web shows the same text and fix lines as the SSH editor | None: both surfaces run the same validation |
 | AC-4 | A plugin's in-process verifier refuses the active entry of AC-1 during `ValidateTransition` | The message names the entry the operator reaches at the prompt, and `docs/guide/config-editor.md` describes that instead of saying a plugin's refusal names the entry as written | None |
