@@ -331,10 +331,10 @@ func (f *Fleet) Shutdown() {
 		line, err := bridge.ShutdownLine(s.api.Format())
 		if err != nil {
 			f.log.Warn("exabgp-bridge: the shutdown line could not be written", "script", s.name, "error", err)
+			s.closeQueue()
 		} else {
-			s.send(line)
+			s.closeWithShutdown(line)
 		}
-		s.closeQueue()
 		started = append(started, s)
 	}
 

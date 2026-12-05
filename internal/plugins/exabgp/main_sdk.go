@@ -112,6 +112,12 @@ func runSDKWithPlugin(ctx context.Context, p *sdk.Plugin, endpointName string, o
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
 
+	// Decouple the child process context from the signal context so SIGTERM/SIGINT
+	// ends p.Run first and lets fleet.Shutdown deliver ExaBGP's shutdown line and
+	// wait up to shutdownWait before cancelFleet kills the child.
+	fleetCtx, cancelFleet := context.WithCancel(context.Background())
+	defer cancelFleet()
+
 	scripts := []bridgerun.Script{{
 		Name:    endpointName,
 		Argv:    opts.Cmd,
@@ -162,7 +168,7 @@ func runSDKWithPlugin(ctx context.Context, p *sdk.Plugin, endpointName string, o
 		return nil
 	})
 
-	p.OnAllPluginsReady(func() error { return fleet.Start(runCtx, p) })
+	p.OnAllPluginsReady(func() error { return fleet.Start(fleetCtx, p) })
 
 	sdkErr := p.Run(runCtx, reg)
 	if !scriptExited.Load() {
@@ -172,6 +178,7 @@ func runSDKWithPlugin(ctx context.Context, p *sdk.Plugin, endpointName string, o
 		fleet.Shutdown()
 	}
 	cancelRun()
+	cancelFleet()
 	fleet.Stop()
 
 	if scriptExited.Load() {

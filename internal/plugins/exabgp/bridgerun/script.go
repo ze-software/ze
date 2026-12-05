@@ -69,10 +69,14 @@ type script struct {
 	// group is the script's `group start` buffer (bridge.Group).
 	group bridge.Group
 
-	// queue carries the lines bound for the child's stdin, from event delivery
-	// and from this script's own acks. One writer goroutine drains it, so no two
-	// writes into the pipe interleave.
-	queue chan []byte
+	// queue carries BGP events bound for the child's stdin (lossy when full so
+	// a slow script cannot backpressure event delivery). control carries
+	// command acknowledgments and replies, which are prioritized over events
+	// and never dropped when the event queue fills. closing signals writeLoop
+	// to drain pending lines, emit shutdownLine (if any), and close stdin.
+	queue   chan []byte
+	control chan []byte
+	closing chan struct{}
 
 	// drained is closed by writeLoop once it has written its last queued line
 	// and closed the child's stdin; reaped is closed by runOnce once the child
@@ -82,13 +86,14 @@ type script struct {
 
 	dropped atomic.Uint64
 
-	// mu guards the child and its pipes across runOnce, writeLoop, and Stop.
-	// No write into a pipe is performed while it is held.
-	mu     sync.Mutex
-	closed bool
-	child  *exec.Cmd
-	stdin  io.WriteCloser
-	stdout io.ReadCloser
+	// mu guards the child, its pipes, closed, and shutdownLine across runOnce,
+	// writeLoop, and Stop. No write into a pipe is performed while it is held.
+	mu           sync.Mutex
+	closed       bool
+	shutdownLine []byte
+	child        *exec.Cmd
+	stdin        io.WriteCloser
+	stdout       io.ReadCloser
 }
 
 func newScript(log *slog.Logger, translator bridge.Translator, setting *atomic.Uint32, s Script) *script {
@@ -102,6 +107,8 @@ func newScript(log *slog.Logger, translator bridge.Translator, setting *atomic.U
 		negScope:   negotiatedAll,
 		ack:        bridge.NewAckMode(),
 		queue:      make(chan []byte, queueDepth),
+		control:    make(chan []byte, queueDepth),
+		closing:    make(chan struct{}),
 	}
 }
 
@@ -163,6 +170,8 @@ func (s *script) start(ctx context.Context) error {
 	}
 	sout, err := c.StdoutPipe()
 	if err != nil {
+		//nolint:errcheck // best-effort cleanup of stdin pipe on StdoutPipe failure.
+		_ = sin.Close()
 		return err
 	}
 	c.Stderr = os.Stderr
@@ -281,7 +290,7 @@ func (s *script) batch(ctx context.Context, d Dispatcher, lines []string) {
 		API:        s.api,
 		Ack:        &s.ack,
 		Group:      &s.group,
-	}.Batch(ctx, scriptRunner{s: s, d: d}, s.writer(), lines)
+	}.Batch(ctx, scriptRunner{s: s, d: d}, s.writer(ctx), lines)
 }
 
 // scriptRunner is how bridgerun reaches ze for one script's batch.
@@ -348,28 +357,63 @@ func (s *script) reap() error {
 	return exitErr
 }
 
-// writeLoop drains the queue into the child's stdin and closes drained after
-// closing the child's stdin.
+// writeLoop drains control replies (prioritized) and BGP events into the
+// child's stdin, writes any shutdown line once closing is signaled, and closes
+// drained after closing the child's stdin.
 func (s *script) writeLoop(drained chan<- struct{}) {
 	defer close(drained)
 
-	for line := range s.queue {
-		s.mu.Lock()
-		w := s.stdin
-		s.mu.Unlock()
-		if w == nil {
-			s.dropped.Add(1)
+	for {
+		// Prioritize command acks/replies so an UPDATE burst cannot starve a
+		// script waiting synchronously for `done` or `error`.
+		select {
+		case line := <-s.control:
+			s.writeLine(line)
 			continue
+		default:
 		}
-		// refuse-by-default: guards script.runOnce -- broken stdin pipe means the script exited; runOnce reads stdout to EOF, calls script.reap, and reports exit to Fleet.notifyScriptExit
-		if _, err := w.Write(line); err != nil {
-			s.log.Debug("exabgp-bridge write to script failed", "script", s.name, "error", err)
+
+		select {
+		case line := <-s.control:
+			s.writeLine(line)
+		case line := <-s.queue:
+			s.writeLine(line)
+		case <-s.closing:
+			s.drainAndClose()
+			return
 		}
 	}
+}
 
+// drainAndClose flushes buffered replies and events, writes the ExaBGP
+// shutdown line (if any) behind them, and closes the child's stdin.
+func (s *script) drainAndClose() {
+	for {
+		select {
+		case line := <-s.control:
+			s.writeLine(line)
+		default:
+			goto drainEvents
+		}
+	}
+drainEvents:
+	for {
+		select {
+		case line := <-s.queue:
+			s.writeLine(line)
+		default:
+			goto writeShutdown
+		}
+	}
+writeShutdown:
 	s.mu.Lock()
+	shutdownLine := s.shutdownLine
 	w := s.stdin
 	s.mu.Unlock()
+
+	if len(shutdownLine) > 0 {
+		s.writeLine(shutdownLine)
+	}
 	if w != nil {
 		// refuse-by-default: guards script.closeQueue -- teardown close of child stdin after queue closed
 		if err := w.Close(); err != nil {
@@ -378,7 +422,22 @@ func (s *script) writeLoop(drained chan<- struct{}) {
 	}
 }
 
-// send queues one line for this script's stdin.
+// writeLine writes one complete line to the child's stdin pipe.
+func (s *script) writeLine(line []byte) {
+	s.mu.Lock()
+	w := s.stdin
+	s.mu.Unlock()
+	if w == nil {
+		s.dropped.Add(1)
+		return
+	}
+	// refuse-by-default: guards script.runOnce -- broken stdin pipe means the script exited; runOnce reads stdout to EOF, calls script.reap, and reports exit to Fleet.notifyScriptExit
+	if _, err := w.Write(line); err != nil {
+		s.log.Debug("exabgp-bridge write to script failed", "script", s.name, "error", err)
+	}
+}
+
+// send queues one BGP event line for this script's stdin (lossy if full).
 func (s *script) send(line []byte) {
 	held := make([]byte, len(line))
 	copy(held, line)
@@ -398,6 +457,24 @@ func (s *script) send(line []byte) {
 	}
 }
 
+// sendControl queues one command reply or acknowledgment without dropping it
+// when the BGP event queue is full.
+func (s *script) sendControl(ctx context.Context, line []byte) {
+	held := make([]byte, len(line))
+	copy(held, line)
+
+	select {
+	case <-s.closing:
+		return
+	default:
+	}
+	select {
+	case s.control <- held:
+	case <-s.closing:
+	case <-ctx.Done():
+	}
+}
+
 // ended answers the channels the writer and watcher close when each ends.
 func (s *script) ended() (drained, reaped <-chan struct{}) {
 	s.mu.Lock()
@@ -407,13 +484,23 @@ func (s *script) ended() (drained, reaped <-chan struct{}) {
 
 // closeQueue ends the writer goroutine, which closes the child's stdin.
 func (s *script) closeQueue() {
+	s.closeWithShutdown(nil)
+}
+
+// closeWithShutdown records an optional ExaBGP shutdown line to be written
+// behind all buffered output, then signals writeLoop to drain and close stdin.
+func (s *script) closeWithShutdown(line []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return
 	}
+	if len(line) > 0 {
+		s.shutdownLine = make([]byte, len(line))
+		copy(s.shutdownLine, line)
+	}
 	s.closed = true
-	close(s.queue)
+	close(s.closing)
 }
 
 // reportDrops logs lines dropped when the script stopped reading stdin.
@@ -423,12 +510,16 @@ func (s *script) reportDrops() {
 	}
 }
 
-// writer answers an io.Writer that queues what is written to it.
-func (s *script) writer() io.Writer { return queueWriter{s: s} }
+// writer answers an io.Writer that queues command replies and acknowledgments
+// onto the prioritized lossless control channel.
+func (s *script) writer(ctx context.Context) io.Writer { return queueWriter{s: s, ctx: ctx} }
 
-type queueWriter struct{ s *script }
+type queueWriter struct {
+	s   *script
+	ctx context.Context
+}
 
 func (w queueWriter) Write(p []byte) (int, error) {
-	w.s.send(p)
+	w.s.sendControl(w.ctx, p)
 	return len(p), nil
 }
