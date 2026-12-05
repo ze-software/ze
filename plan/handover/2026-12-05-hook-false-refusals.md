@@ -78,5 +78,10 @@ text; commit them by hunk if the awk fix lands alone.
   suite. Thomas's option A row in docs/architecture/config/syntax.md Design
   decisions is uncommitted and waits for his `decision-change` commit.
 - plan/release/fixes/spec-editor-refusal-names-the-active-entry.md: design
-  refused by the design judge (3 blockers, 9 issues); a revision was in
-  progress when this session stopped. Its state file holds the handoffs.
+  refused by the design judge (3 blockers, 9 issues); revision committed as
+  0e7221da36, and a second round of spec edits is on disk UNCOMMITTED (keep
+  them). Handoff 5 of its state file
+  (tmp/session/2026-12-04-220043/state/session-state-editor-refusal-names-the-active-entry-e1d366df-5b4f-44a1-a028-bb7e3e76440f.md)
+  lists seven edits still to make, then the design check, the commit and a
+  fresh design judge. Its "Choices for Thomas" (C-1 to C-3) go to Thomas with
+  the approval command.
