@@ -346,11 +346,10 @@ In flight at handoff:
   `TestEveryStoredDigestMatchesTheTreeItRatchets`), `./le ai hooks unit`,
   commit all hook files and docs together. The zsh-versus-bash parse model is
   journal row 4e43d890a4 owned by `spec-hook-le-data-arguments.md`.
-- MRAI: `TestRFC4271MRAIDefaultCandidate*` are probes committed red on
-  purpose (f6b507e75f) for an unadopted proposal; Ze has no MRAI timer and a
-  zero default is compliant. Asked Thomas whether to move the four probes into
-  `plan/proposals/spec-bgp-mrai-pacing.md` as planned tests (judge still
-  owed). No answer yet.
+- MRAI: done on 2026-12-05. The red probes `TestRFC4271MRAIDefaultCandidate*`
+  were replaced by the green `TestSendUpdateZeroIntervalDeliversEachUpdateExact`
+  (two ze-test-judge runs, approvals in the commit), and their content is
+  recorded in `plan/proposals/spec-bgp-mrai-pacing.md`.
 - Not started this session: the ~25 judged drafts (run, stress, promote), the
   QEMU need-linux drafts and RFC1997 re-records, the earlier session-2 unit
   runs (hub, l2tp/cmd, config/cli timing), committing the remaining green

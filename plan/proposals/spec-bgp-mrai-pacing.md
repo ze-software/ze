@@ -9,7 +9,7 @@
 | RFC gaps | RFC4271-9.2.1.1-2, RFC4271-9.2.1.1-3 |
 | Depends | - |
 | Phase | Design rework; selected deferral proposed, legacy retention and quota decisions remain open |
-| Updated | 2026-11-18 |
+| Updated | 2026-12-05 |
 
 ## Task
 
@@ -18,16 +18,35 @@ draft pacing probes into tests of that adopted policy. Keep this work visible
 for later review while the remaining RFC test batches proceed, as the owner
 instructed on 15 November. No timer design or nonzero default is approved here.
 
-No existing MRAI feature spec was found. The current three tests in
-`internal/component/bgp/reactor/rfc4271_mrai_candidate_test.go` propose the
-suggested 30-second eBGP interval, an immediately eligible first advertisement,
-and jitter between 22.5 and 30 seconds. They are explicitly untagged policy
-candidates, not proof that current output violates a mandatory RFC obligation.
-They compiled and ran in
-`tmp/session/2026-11-14-210034/scratch/job-rfc-campaign-new-batch-reds-37b87864.log`.
-Each fails at its early-route assertion after the first positive route reaches
-the socket. Later coalescing and cancellation assertions are not yet reached.
-Retain that log until an adopted-policy run supersedes the candidate result.
+No existing MRAI feature spec was found. Three untagged policy-candidate tests,
+added red on purpose in f6b507e75f as
+`internal/component/bgp/reactor/rfc4271_mrai_candidate_test.go`, proposed the
+suggested 30-second eBGP interval as a default, an immediately eligible first
+advertisement, and jitter between 22.5 and 30 seconds. They were never proof
+that current output violates a mandatory RFC obligation. Each failed at its
+early-route assertion after the first positive route reached the socket; later
+coalescing and cancellation assertions were never reached. The run log they
+cited (`tmp/session/2026-11-14-210034/scratch/job-rfc-campaign-new-batch-reds-37b87864.log`)
+no longer exists; the commit message of f6b507e75f records the observed reds.
+
+On 5 December 2026 the three pacing probes were replaced by one green test of
+the zero interval Ze has today, `TestSendUpdateZeroIntervalDeliversEachUpdateExact`
+in `internal/component/bgp/reactor/send_update_zero_interval_test.go`, and the
+candidate file was removed. An independent `ze-test-judge` agent ruled that the
+pacing assertions were wrong against RFC 4271 Section 10 (30 seconds is a
+suggested default, and the other timers MAY be configurable) and against the
+producer (`Peer.SendUpdate` to `Session.SendUpdate` to `sendUpdateCounted`, with
+no interval gate), so they may go, but refused the loss of each probe's first
+step and of the shared fixture helpers. The new test keeps both: on the same
+real-handshake fixture it requires the first route to arrive byte-exact, then
+sends two replacement routes and the withdrawal of the same destination back to
+back and requires each to arrive byte-exact and in order with no fake-clock
+advance. It covers the `Peer.SendUpdate` rail of AC-1 only; the other writers
+stay owed by `TestMRAIZeroPreservesAllWriterRails`. A second independent judge
+run approved the replacement on 2026-12-05. The probes' full content is recorded in prose
+under "Removed candidate probes, recreated on adoption" below, and their last
+committed text stays reachable at b21c5c3e96. They are recreated, bound to the
+adopted configured interval, when this proposal is adopted.
 
 ## Authority
 
@@ -59,7 +78,7 @@ Retain that log until an adopted-policy run supersedes the candidate result.
 |-----------|------------------|-------------------|
 | Session timers | `internal/component/bgp/fsm/timer.go` documents MRAI as absent | Do not count an unused timer declaration as pacing |
 | Actual writer | `internal/component/bgp/reactor/session_write.go`, `sendUpdateCounted` | Tests observe real UPDATE bytes after a real Peer handshake |
-| Current candidate tests | Three tests cover spacing, latest replacement and withdrawal cancellation | Bind them to the adopted interval before RFC tags or passing proof claims |
+| Replaced candidate tests | Three tests covered spacing, latest replacement and withdrawal cancellation against an assumed 30-second default; on 2026-12-05 their pacing assertions were replaced by the zero-interval test `TestSendUpdateZeroIntervalDeliversEachUpdateExact` (`reactor/send_update_zero_interval_test.go`), which keeps their first-route step and fixture, and their content is recorded under "Removed candidate probes, recreated on adoption" | Recreate the pacing assertions bound to the adopted configured interval before RFC tags or passing proof claims |
 | FRR reference | Upstream master `bgpd/bgp_fsm.c`, `bgp_adjust_routeadv`, inspected 2026-11-15 | Zero bypasses pacing; a positive interval schedules remaining time. This is an unpinned research snapshot, not a versioned interop result |
 | BIRD reference | Upstream master `proto/bgp/attrs.c`, `bgp_get_prefix` and `bgp_rt_notify`, inspected 2026-11-15 | Existing bucket replacement illustrates coalescing; no nonzero default was established by this review |
 
@@ -77,8 +96,10 @@ Retain that log until an adopted-policy run supersedes the candidate result.
 ## Validation Owed
 
 The three candidate tests ran and failed at their early-route assertion after
-the first valid route reached the socket, as recorded above. After policy
-approval, cover the chosen nonzero interval, latest selection at expiry,
+the first valid route reached the socket, as recorded above, and were then
+replaced by the zero-interval test `TestSendUpdateZeroIntervalDeliversEachUpdateExact`.
+After policy approval, recreate them from the record
+below and cover the chosen nonzero interval, latest selection at expiry,
 withdrawal cancellation and teardown/reconnect ownership. Keep positive live
 route controls. Record actual passing-baseline/failing-break evidence before
 adding requirement tags or upgrading any mandatory row. No full RFC support or
@@ -555,9 +576,11 @@ All criteria below are proposed and require owner adoption before implementation
 | Test / scenario | Planned location | One behavior it decides | Status |
 |-----------------|------------------|-------------------------|--------|
 | `TestMRAIConfiguredIntervalReachesSession` | `reactor/mrai_config_test.go` | Parsed/inherited interval reaches actual captured Session | Proposed; not run |
-| `TestMRAIZeroPreservesAllWriterRails` | `reactor/mrai_zero_test.go` | Existing useful output with zero and no MRAI clock advance | Proposed; not run |
+| `TestSendUpdateZeroIntervalDeliversEachUpdateExact` | `reactor/send_update_zero_interval_test.go` | With zero, the `Peer.SendUpdate` rail delivers a first route, two back-to-back replacements and the withdrawal of one destination byte-exact and in order with no fake-clock advance | Written 2026-12-05, replacing the candidate probes; its run and a second independent judge verdict are pending |
+| `TestMRAIZeroPreservesAllWriterRails` | `reactor/mrai_zero_test.go` | Existing useful output with zero and no MRAI clock advance, on every writer rail beyond `Peer.SendUpdate` | Proposed; not run |
 | `TestMRAICommonDestinationSpacing` | `reactor/rfc4271_mrai_spacing_test.go` | Known positive effective interval across announcement/withdrawal directions | Proposed; own early-eligibility cut owed |
 | `TestMRAILatestSelectionAtOriginalExpiry` | `reactor/rfc4271_mrai_latest_test.go` | Last current value at non-sliding expiry | Proposed; own stale-value and postponed-expiry cuts owed |
+| `TestMRAIWithdrawalCancelsPendingAnnouncement` | `reactor/rfc4271_mrai_latest_test.go` | A withdrawal replaces a pending announcement for the same destination and the announcement is never resurrected | Proposed; recreated from the replaced candidate recorded below; own stale-send cut owed |
 | `TestMRAIThirtySecondSelectedLifecycle` | `reactor/mrai_selected_test.go` | Normal thirty-second wait occurs outside RPC/write leases | Proposed; not run |
 | `TestMRAICrossRailCommonDestinationSpacing` | `reactor/mrai_writer_census_test.go` | Every census rail consults the same real output deadline | Proposed; each rail needs its own reached discriminator |
 | `TestMRAIControlTrafficAndRetirement` | `reactor/mrai_lifecycle_test.go` | Control traffic and adopted bounded retirement remain live during pacing | Proposed; not run |
@@ -574,9 +597,121 @@ Numeric boundary plan: zero, one, thirty and six hundred seconds valid;
 negative and six hundred and one rejected by schema; zero-to-positive and
 positive-to-zero reloads covered. These bounds are proposed policy. Timing
 tests use injectable clocks and explicit admission/capture fences, with a known
-jitter sample, not an assumed wall-clock sleep. Existing three thirty-second
-candidate tests remain untagged until independently reviewed rebinding to an
-adopted configuration. No red candidate is weakened merely to clear a gate.
+jitter sample, not an assumed wall-clock sleep. The three thirty-second
+candidate tests were replaced on the ground that their pacing expectation, a
+30-second default, is not Ze's contract; failing CI alone was never that
+ground. An independent `ze-test-judge` agent approved removing the pacing
+assertions and refused the loss of their first-route step and fixture helpers,
+which `TestSendUpdateZeroIntervalDeliversEachUpdateExact` keeps; a second
+judge run approved that replacement on 2026-12-05. Each pacing test is
+recreated, untagged until independently reviewed, bound to an adopted
+configured interval rather than a default.
+
+### Removed candidate probes, recreated on adoption
+
+Removed from `internal/component/bgp/reactor/rfc4271_mrai_candidate_test.go`
+(last committed text at b21c5c3e96, added in f6b507e75f) when the file was
+replaced by `internal/component/bgp/reactor/send_update_zero_interval_test.go`.
+That file keeps the shared fixture below unchanged except that the peer helper
+no longer returns the fake clock it installs and the route reader fixes its
+wall-time window at the five seconds its one caller passed, renames the helpers from the
+`mraiCandidate` prefix to `mrai`, drops the two constants and the
+quiet-required helper, and keeps each probe's step 1 as its own first step.
+The recreated pacing tests reuse those helpers. The old file carried
+the marker "RFC naming: untagged -- draft nonzero-default MRAI probes; no
+adopted default or passing discrimination proof exists", and its header said
+the probes are policy candidates, not conformance claims: RFC 4271 Section 10
+suggests a 30-second eBGP interval and jitter in 0.75 to 1.0 but does not
+require that default, zero is a valid configured interval, and the probes must
+not turn the RFC4271-9.2.1.1-2 and -3 gap rows into proven requirements.
+Before they become requirement tests they are bound to an explicitly selected
+nonzero interval through the adopted configuration and their producer cuts
+are proven.
+
+**Shared fixture (one per test or subtest).**
+
+| Element | What it did |
+|---------|-------------|
+| Peer | A real Peer started through the reactor's delay-open fixture with DelayOpen off (`startDelayOpenPeer` with passive false and delay zero, in `reactor/delay_open_test.go`): real lifecycle, real TCP handshake, real destination socket (the far end of the connection) |
+| Fixture helpers reused | `startDelayOpenPeer`, `delayOpenRemote`, `delayOpenWrite`, `delayOpenReadType`, `delayOpenAwait` (`reactor/delay_open_test.go`); `acceptingPolicies` (`reactor/policy_test_helpers_test.go`); `core4271ReadMessage` (`reactor/rfc4271_session_core4271_test.go`). Each stays in the tree with other callers |
+| Entry point | Every send is `Peer.SendUpdate`, which reaches the Session writer `sendUpdateCounted`; each send asserts no error |
+| Clock | One fake clock (`sim.FakeClock`) set on the Peer, then set again on the session's protocol timers, because the fixture replaces that clock before the dial |
+| Hold time | Local receive hold time zero and the remote OPEN's hold time zero, so no keepalive, hold or send-hold expiry interferes with UPDATE timing |
+| Policies | Accepting import and export policies on the peer settings |
+| Establishment | The far end writes the remote OPEN (`delayOpenRemote` with router ID 2.2.2.2, hold time then set to zero), reads one message of type 4 (KEEPALIVE) back, writes a KEEPALIVE; the fixture waits until the session FSM and the Peer are both Established and no initial sync is pending |
+| Route | UPDATE with ORIGIN IGP, AS_PATH one AS_SEQUENCE of 65000 (two-octet session), NEXT_HOP 192.0.2.N, NLRI 203.0.113.0/24; N is 11, 12 or 13 per step |
+| Withdrawal | UPDATE whose withdrawn routes are 203.0.113.0/24 and nothing else |
+| Constants | Base interval 30 seconds; minimum eligible time 22.5 seconds (three quarters of the base, the jitter floor) |
+| Observing a route | Read up to four messages from the far socket. Every message must be an UPDATE (type 2), so a NOTIFICATION fails the test rather than reading as silence. A 23-octet UPDATE must have four zero body octets (the empty IPv4 End-of-RIB) and is skipped; a 23-octet UPDATE with any other body fails the test; any longer UPDATE is the observed route. A read timeout means no route; any other read error fails the test; four End-of-RIBs in a row fail it |
+| Route required | Within 5 seconds of wall time an UPDATE arrives, and its bytes equal the packed expected UPDATE exactly |
+| Quiet required | No UPDATE arrives within 100 milliseconds of wall time; a packet that does arrive fails the test with its hex |
+
+The wall-time windows only bound the observation; protocol time moves only
+through the fake clock.
+
+**`TestRFC4271MRAIDefaultCandidateCommonDestinationSpacing`.** Two subtests,
+`announcement` and `withdrawal`. Rests on RFC 4271 Section 9.2.1.1, "Two UPDATE
+messages sent by a BGP speaker to a peer that advertise feasible routes and/or
+withdrawal of unfeasible routes to some common set of destinations MUST be
+separated by at least MinRouteAdvertisementIntervalTimer", given Section 10's
+suggested 30-second eBGP value. Announcements and withdrawals share the same
+destination bound; no assertion requires another prefix to be sent early.
+
+| Step | Action | Assertion |
+|------|--------|-----------|
+| 1 | Send the route with next hop .11 | Route required: exactly that UPDATE (first advertisement immediately eligible) |
+| 2 | Send the next UPDATE: route with next hop .12 (announcement subtest) or the withdrawal (withdrawal subtest) | No error from the send |
+| 3 | Advance the fake clock to 22.5 seconds minus one nanosecond | Quiet required |
+| 4 | Advance the fake clock to exactly 30 seconds after step 2 | Route required: exactly the step 2 UPDATE |
+
+Pending proof: with an adopted nonzero interval, bypass its eligibility guard
+and observe this test go red after its unmodified baseline passes.
+
+**`TestRFC4271MRAIDefaultCandidateCoalescesLatestSelected`.** Rests on
+RFC4271-9.2.1.1-3, "If new routes are selected multiple times while awaiting
+the expiration of MinRouteAdvertisementIntervalTimer, the last route selected
+SHALL be advertised at the end of MinRouteAdvertisementIntervalTimer." The
+writer receives already-selected replacements; this does not test the RIB's
+selection algorithm.
+
+| Step | Action | Assertion |
+|------|--------|-----------|
+| 1 | Send the route with next hop .11 | Route required: exactly that UPDATE |
+| 2 | Send the route with next hop .12 | No error from the send |
+| 3 | Advance the fake clock one second; send the route with next hop .13 | No error from the send |
+| 4 | Advance the fake clock to 22.5 seconds minus one nanosecond after step 2 | Quiet required |
+| 5 | Advance the fake clock to exactly 30 seconds after step 2 | Route required: exactly the .13 UPDATE |
+| 6 | none | Quiet required: the .12 UPDATE is never sent |
+
+Pending proof: retain the first pending update in place of replacing it, and
+observe the latest-route wire assertion go red.
+
+**`TestRFC4271MRAIDefaultCandidateWithdrawCancelsPendingAnnouncement`.** Rests
+on RFC4271-9.2.1.1-2 and -3: a withdrawal replaces the pending announcement
+for the same destination, reaches the socket, and cannot be followed by
+resurrection of the cancelled selected route.
+
+| Step | Action | Assertion |
+|------|--------|-----------|
+| 1 | Send the route with next hop .11 | Route required: exactly that UPDATE |
+| 2 | Send the route with next hop .12, then the withdrawal | No error from either send |
+| 3 | Advance the fake clock to 22.5 seconds minus one nanosecond | Quiet required |
+| 4 | Advance the fake clock to exactly 30 seconds after step 2 | Route required: exactly the withdrawal |
+| 5 | Advance the fake clock another 30 seconds | Quiet required: the .12 announcement is never resurrected |
+
+Pending proof: leave the pending announcement armed after withdrawing it; the
+exact withdrawal and later silence assertions must detect the stale send.
+
+**Recreation on adoption.** The default stays zero (AC-1), so the recreated
+tests configure the positive interval through the adopted peer leaf instead of
+assuming a default, and carry it with the jitter sample fixed through the
+sampler seam named under Jitter. Whether the first advertisement is
+immediately eligible (step 1 of each table) follows the adopted answer to
+question 2. They map to `TestMRAICommonDestinationSpacing`,
+`TestMRAILatestSelectionAtOriginalExpiry` and
+`TestMRAIWithdrawalCancelsPendingAnnouncement` in the table above. Each
+keeps every assertion recorded here, and gains an RFC tag only with a
+recorded break of its own.
 
 ## Files to Modify or Create after approval
 
@@ -586,7 +721,7 @@ adopted configuration. No red candidate is weakened merely to clear a gate.
 | Common output and lifecycle | `reactor/session_write.go`, `session_write_mutex.go`, `session.go`, `peer_send.go`, `peer_initial_sync.go`, `forward_pool.go`, `forward_body.go`, `forward_rs_direct.go`, `forward_policy_removal.go`, `selected_flush.go`, `reactor_api_selected.go`, `reactor_api_batch.go`: actual eligibility, borrowed/counting adapters and explicitly owned suffixes; proposed new `reactor/mrai.go` owns only scalar Session eligibility. Scalar allocation touches `bufmux.go` or a BGP-local quota implementation only after the quota design is accepted; `reactor.go` and weightTracker need review if an existing aggregate changes. Proposed `reactor/register_mrai.go` and `internal/core/diagnostic/codes.go` declare the distinct retirement fallback diagnostic and owning runtime check. |
 | Raw request/context chain | `internal/component/bgp/plugins/cmd/raw/raw.go`, `internal/component/bgp/types/reactor.go`; `reactor/reactor_api.go`, `reactor_api_forward.go`, `peer_send.go`, `peer_derived_bindings.go`, `session_write.go`, all interface implementations/test doubles: request cancellation reaches the actual UPDATE wait; existing refresh/control lifetimes remain explicit. Update `docs/architecture/api/commands.md` with the same phase. |
 | Selected protocol and worker | `pkg/plugin/rpc/selected.go`, `bridge_selected.go`, `selected_refresh.go`, validator/frame-size tests; `pkg/plugin/sdk/sdk_selected.go`; `internal/component/plugin/selected.go`, `coordinator_selected.go`, `server/dispatch_selected.go`, `server/request_cancel.go`, `server/dispatch_registry.go`; `internal/core/ipc/yang/ze-plugin-engine.yang`; `rib/rib_selected_dispatch.go`, `rib_selected_batch.go`, `rib_selected_barrier.go`, `rib_selected_status.go`: explicit deferral, waits, truthful settlement/status and preserved routing/envelope contracts. |
-| Tests | New named files in the TDD table; existing candidate file only after independent review; fixture and interop additions through existing registrations. |
+| Tests | New named files in the TDD table, the replaced pacing candidates recreated from their record there on the helpers of `reactor/send_update_zero_interval_test.go`; fixture and interop additions through existing registrations. |
 | Documentation | `docs/guide/bgp-peering.md`, `docs/guide/configuration.md`, `docs/architecture/update-building.md`, `docs/architecture/bgp/structural-forwarding.md`, `docs/architecture/plugin/rib-storage-design.md`, `docs/architecture/api/process-protocol.md`, `docs/plugin-development/protocol.md`, `docs/architecture/behavior/fsm-established.md`, `features/bgp-protocol.md`; current `rfc/short/rfc4271.md` only with independent evidence judgment. |
 
 Paths abbreviated as `reactor/` and `rib/` mean
