@@ -115,6 +115,9 @@ func (g *Group) read(line string, asJSON, admitted bool) groupRead {
 		// The selector is every word between `peer` and the verb.
 		for k := 2; k < len(fields); k++ {
 			if fields[k] == groupWord {
+				if !admitted {
+					return groupRead{step: groupStepPass}
+				}
 				return groupInline(peerPrefix(trimmed, k), wordsFrom(trimmed, k+1), asJSON)
 			}
 			if fields[k] != announceVerb && fields[k] != withdrawVerb {
@@ -133,10 +136,19 @@ func (g *Group) read(line string, asJSON, admitted bool) groupRead {
 	if !g.open {
 		return groupRead{step: groupStepPass}
 	}
-	if strings.HasPrefix(lower, announceVerb) || strings.HasPrefix(lower, withdrawVerb) {
-		return g.hold(groupCommand{body: trimmed}, asJSON)
+	if !admitted {
+		return groupRead{step: groupStepPass}
 	}
-	return groupRead{step: groupStepPass}
+	if fields[0] != announceVerb && fields[0] != withdrawVerb {
+		return groupRead{step: groupStepPass}
+	}
+	if len(fields) < 2 {
+		return groupRead{step: groupStepPass}
+	}
+	if _, grouped := groupedRoutes[fields[1]]; !grouped {
+		return groupRead{step: groupStepPass}
+	}
+	return g.hold(groupCommand{body: trimmed}, asJSON)
 }
 
 // start opens the group (group_start).

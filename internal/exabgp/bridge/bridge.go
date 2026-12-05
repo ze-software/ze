@@ -585,8 +585,10 @@ func (b *Bridge) runIO(ctx context.Context, zeIn io.Reader, zeOutWriter, zeErr i
 	}
 	defer b.Stop()
 
-	// Shared writer for ze stdout -- both goroutines write MuxConn lines.
+	// Shared writers: both goroutines write MuxConn lines to zeOut and
+	// events/acks to pluginIn.
 	zeOut := &syncWriter{w: zeOutWriter}
+	pluginIn := &syncWriter{w: b.stdin}
 
 	// Pending responses: command goroutine registers flush requests,
 	// event goroutine signals when responses arrive.
@@ -602,13 +604,13 @@ func (b *Bridge) runIO(ctx context.Context, zeIn io.Reader, zeOutWriter, zeErr i
 	// blocking on os.Stdin EOF. Closing b.stdin on EOF lets a running script see
 	// the upstream close.
 	go func() {
-		b.zebgpToPluginWithScanner(runCtx, stdinScanner, b.stdin, zeOut, pending)
+		b.zebgpToPluginWithScanner(runCtx, stdinScanner, pluginIn, zeOut, pending)
 		_ = b.stdin.Close() //nolint:errcheck // best-effort EOF to child stdin
 	}()
 
 	// Plugin stdout -> ZeBGP stdout (translate commands, wrap in MuxConn dispatch + flush)
 	commands.Go(func() {
-		b.pluginToZebgp(runCtx, b.stdout, b.stdin, zeOut, pending)
+		b.pluginToZebgp(runCtx, b.stdout, pluginIn, zeOut, pending)
 	})
 
 	// Plugin stderr -> ZeBGP stderr (pass through)

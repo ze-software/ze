@@ -417,6 +417,9 @@ func (t Translator) Line(line string) (Translation, error) {
 	if translation, ok := convertLocalControl(collapsed); ok {
 		return translation, nil
 	}
+	if translation, ok, err := convertPeerIndependent(collapsed, line); ok {
+		return translation, err
+	}
 	selector, rest, unmatched := splitNeighborSelector(collapsed, t.everyPeer())
 	if !unmatched {
 		selector, unmatched = t.servedSelector(selector)
@@ -521,6 +524,59 @@ func convertLocalControl(rest string) (Translation, bool) {
 		return Translation{Local: LocalStatus}, true
 	}
 	return Translation{}, false
+}
+
+const (
+	createVerb = "create"
+	deleteVerb = "delete"
+)
+
+// convertPeerIndependent translates commands that do not address peers from
+// Translator.Peers (`shutdown`, `help`, `announce/withdraw watchdog`,
+// `create neighbor`, `delete neighbor`) so a receive-only endpoint with
+// `Translator.NoPeers == true` can still translate them; daemon-side bus and
+// command authorization remains authoritative.
+func convertPeerIndependent(collapsed, rawLine string) (Translation, bool, error) {
+	fields := strings.Fields(strings.ToLower(collapsed))
+	if len(fields) == 0 {
+		return Translation{}, false, nil
+	}
+	if fields[0] == createVerb {
+		return convertPeerIndependentNeighbor(collapsed, rawLine)
+	}
+	if fields[0] == deleteVerb {
+		return convertPeerIndependentNeighbor(collapsed, rawLine)
+	}
+	if len(fields) == 1 && fields[0] == shutdownWord {
+		return Translation{Commands: textCommands("request shutdown"), Selector: bridgeEveryPeer}, true, nil
+	}
+	if len(fields) == 2 && fields[0] == "request" && fields[1] == shutdownWord {
+		return Translation{Commands: textCommands("request shutdown"), Selector: bridgeEveryPeer}, true, nil
+	}
+	if len(fields) == 1 && fields[0] == bridgePassthrough {
+		return Translation{Commands: textCommands(bridgePassthrough)}, true, nil
+	}
+	if len(fields) == 3 && fields[1] == bridgeAttrWatchdog &&
+		(fields[0] == announceVerb || fields[0] == withdrawVerb) {
+		var tb textbuf.Buffer
+		name := strings.Fields(collapsed)[2]
+		return Translation{
+			Commands: textCommands(tb.Str("request bgp watchdog ").Str(fields[0]).Byte(' ').Str(name).String()),
+			Selector: bridgeEveryPeer,
+		}, true, nil
+	}
+	return Translation{}, false, nil
+}
+
+func convertPeerIndependentNeighbor(collapsed, rawLine string) (Translation, bool, error) {
+	translation, ok, err := convertNeighborControl(bridgeEveryPeer, collapsed)
+	if !ok {
+		return Translation{}, false, nil
+	}
+	if err != nil {
+		return Translation{}, true, fmt.Errorf("%w: %q", err, rawLine)
+	}
+	return translation, true, nil
 }
 
 func convertControl(selector, rest string) (Translation, bool) {
@@ -982,35 +1038,68 @@ func srPolicyKey(afi, distinguisher, color, endpoint string, withdraw bool) Rout
 //
 // ExaBGP parses the attributes of a withdrawal as it parses an announce
 // (sr_policy.py `_values`), so an extended-community item ExaBGP refuses is
-// reported here too (CheckExtendedCommunityList).
+// reported here too (CheckExtendedCommunityList), and next-hop or community
+// attributes are lifted before `mp` just like convertAnnounceSRPolicy.
 func convertWithdrawSRPolicy(selector, afi, rest string) (Command, error) {
 	rest = strings.TrimSpace(rest)
+	fields := strings.Fields(rest)
+
+	var nhop, distinguisher, color, endpoint string
+	var attrs, nlriTokens []string
+	for i := 0; i < len(fields); i++ {
+		key := strings.ToLower(fields[i])
+		switch key {
+		case bridgeAttrCommunity, bridgeAttrLargeCommunity, bridgeAttrExtCommunity:
+			value, next := collectBridgeAttrValue(fields, i+1)
+			if key == bridgeAttrExtCommunity {
+				if err := CheckExtendedCommunityList(value); err != nil {
+					return Command{}, err
+				}
+			}
+			attrs = append(attrs, key+" "+value)
+			i = next - 1
+		case bridgeAttrNextHop:
+			if i+1 < len(fields) {
+				nhop = fields[i+1]
+				i++
+			}
+		case srPolicyDistinguisher:
+			nlriTokens = append(nlriTokens, fields[i])
+			if i+1 < len(fields) {
+				distinguisher = fields[i+1]
+				nlriTokens = append(nlriTokens, fields[i+1])
+				i++
+			}
+		case srPolicyColor:
+			nlriTokens = append(nlriTokens, fields[i])
+			if i+1 < len(fields) {
+				color = fields[i+1]
+				nlriTokens = append(nlriTokens, fields[i+1])
+				i++
+			}
+		case srPolicyEndpoint:
+			nlriTokens = append(nlriTokens, fields[i])
+			if i+1 < len(fields) {
+				endpoint = fields[i+1]
+				nlriTokens = append(nlriTokens, fields[i+1])
+				i++
+			}
+		default:
+			nlriTokens = append(nlriTokens, fields[i])
+		}
+	}
 
 	var tb textbuf.Buffer
-	tb.Str("send bgp ").Str(selector).Str(" update text mp ").Str(afi).Str("/sr-policy del ").Str(rest)
-
-	// The withdraw form writes the policy fields through unchanged, so the key
-	// is read off the same three keywords convertAnnounceSRPolicy writes. A
-	// field the line does not state leaves the key without it, and a key naming
-	// a different set of fields matches no announce, which leaves both on the
-	// wire rather than canceling the wrong one.
-	fields := strings.Fields(rest)
-	var distinguisher, color, endpoint string
-	for i := 0; i+1 < len(fields); i++ {
-		switch strings.ToLower(fields[i]) {
-		case bridgeAttrExtCommunity:
-			value, next := collectBridgeAttrValue(fields, i+1)
-			if err := CheckExtendedCommunityList(value); err != nil {
-				return Command{}, err
-			}
-			i = next - 1
-		case srPolicyDistinguisher:
-			distinguisher = fields[i+1]
-		case srPolicyColor:
-			color = fields[i+1]
-		case srPolicyEndpoint:
-			endpoint = fields[i+1]
-		}
+	tb.Str("send bgp ").Str(selector).Str(" update text")
+	if nhop != "" {
+		tb.Str(" nhop ").Str(nhop)
+	}
+	for _, attr := range attrs {
+		tb.Byte(' ').Str(attr)
+	}
+	tb.Str(" mp ").Str(afi).Str("/sr-policy del")
+	if len(nlriTokens) > 0 {
+		tb.Byte(' ').Str(textbuf.Join(nlriTokens, " "))
 	}
 	return Command{Text: tb.String(), Key: srPolicyKey(afi, distinguisher, color, endpoint, true)}, nil
 }
@@ -1072,11 +1161,19 @@ func convertFlowSpec(selector, family, routeStr, verb string) (Command, error) {
 		Key:  RouteKey{Family: fam, NLRI: keyNLRI.String(), Withdraw: verb == nlriDel},
 	}
 	if verb == nlriAdd {
-		withdrawal, err := convertFlowSpec(selector, family, routeStr, nlriDel)
-		if err != nil {
-			return Command{}, err
+		delParts := make([]string, 1, len(attrs)+2)
+		delParts[0] = "send bgp " + selector + " update text"
+		delParts = append(delParts, attrs...)
+		var delNLRI textbuf.Buffer
+		delNLRI.Str("mp ").Str(fam).Byte(' ').Str(nlriDel)
+		if rd != "" {
+			delNLRI.Str(" rd ").Str(rd)
 		}
-		command.Withdrawal = withdrawal.Text
+		if nlri != "" {
+			delNLRI.Byte(' ').Str(nlri)
+		}
+		delParts = append(delParts, delNLRI.String())
+		command.Withdrawal = textbuf.Join(delParts, " ")
 	}
 	return command, nil
 }
@@ -1119,6 +1216,7 @@ func parseFlowSpecBridgeRoute(family, routeStr string) (string, []string, string
 					if err := CheckExtendedCommunityList(value); err != nil {
 						return "", nil, "", "", err
 					}
+					value = qualifyExtCommunities(value)
 					value = normalizeFlowSpecExtCommunityValue(value)
 				}
 				attrs = append(attrs, key+" "+value)

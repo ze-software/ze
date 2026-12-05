@@ -582,7 +582,14 @@ func appendEscapedRune(buf []byte, character rune) []byte {
 		buf = append(buf, `\x`...)
 		return appendLowerHexByte(buf, uint8(character))
 	}
-	buf = append(buf, `\u`...)
+	if character < 0x10000 {
+		buf = append(buf, `\u`...)
+		buf = appendLowerHexByte(buf, uint8(character>>8))
+		return appendLowerHexByte(buf, uint8(character))
+	}
+	buf = append(buf, `\U`...)
+	buf = appendLowerHexByte(buf, uint8(character>>24))
+	buf = appendLowerHexByte(buf, uint8(character>>16))
 	buf = appendLowerHexByte(buf, uint8(character>>8))
 	return appendLowerHexByte(buf, uint8(character))
 }

@@ -169,7 +169,7 @@ func hasV6Translation(words []string) bool {
 		return len(words) >= 3 && words[1] == adjRIBWord && words[2] == ribOutWord
 	case clearWord:
 		return len(words) >= 3 && words[1] == adjRIBWord && (words[2] == ribInWord || words[2] == ribOutWord)
-	case "create", "delete":
+	case createVerb, deleteVerb:
 		return len(words) >= 2 && words[1] == neighborWord
 	}
 	return false

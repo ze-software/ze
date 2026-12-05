@@ -158,6 +158,13 @@ type syncWriter struct {
 	w  io.Writer
 }
 
+// Write writes p to the underlying writer, protected by the mutex.
+func (sw *syncWriter) Write(p []byte) (int, error) {
+	sw.mu.Lock()
+	defer sw.mu.Unlock()
+	return sw.w.Write(p)
+}
+
 // Fprintln writes a line to the underlying writer, protected by the mutex.
 func (sw *syncWriter) Fprintln(s string) {
 	sw.mu.Lock()

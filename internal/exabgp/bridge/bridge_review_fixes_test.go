@@ -4,6 +4,7 @@
 package bridge
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -162,4 +163,122 @@ func TestBridgeFlowSpecMapsIPv4NextHopOnIPv6(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, flat.Commands, 1)
 	assert.Contains(t, flat.Commands[0].Text, "nhop ::ffff:192.0.2.1")
+}
+
+// TestGroupEnforcesAPIVersionAndPassesBareEOR verifies that group handling
+// enforces API version locking on `peer ... group` and inside open groups,
+// and lets bare `announce eor` pass through immediately like `peer * announce eor`.
+//
+// VALIDATES: v4-locked helper cannot run `peer * group ...`; v6-locked helper
+// cannot buffer v4 `announce route ...` inside `group start`; bare v4
+// `announce eor ipv4 unicast` inside `group start` dispatches immediately.
+// PREVENTS: API version bypasses in `Group.read` and broken bare EOR inside groups.
+func TestGroupEnforcesAPIVersionAndPassesBareEOR(t *testing.T) {
+	t.Run("v4-helper-refuses-peer-inline-group", func(t *testing.T) {
+		g := newGroupScript()
+		// Lock to API v4 first.
+		require.Equal(t, "done\n", g.send(t, "announce route 1.1.1.1/32 next-hop 11.11.11.11"))
+		got := g.send(t, "peer * group announce route 2.2.2.2/32 next-hop 11.11.11.11")
+		assert.Contains(t, got, "held to API 4")
+		assert.True(t, strings.HasSuffix(got, "\nerror\n"), "got %q", got)
+		assert.Len(t, g.runner.dispatched, 1)
+	})
+
+	t.Run("v6-helper-refuses-v4-announce-inside-open-group", func(t *testing.T) {
+		g := newGroupScript()
+		// Lock to API v6 first.
+		require.Equal(t, "done\n", g.send(t, "peer * announce route 1.1.1.1/32 next-hop 11.11.11.11"))
+		require.Contains(t, g.send(t, "group start"), `"group started"`)
+		got := g.send(t, "announce route 2.2.2.2/32 next-hop 11.11.11.11")
+		assert.Contains(t, got, "held to API 6")
+		assert.True(t, strings.HasSuffix(got, "\nerror\n"), "got %q", got)
+		end := g.send(t, "group end")
+		assert.Contains(t, end, `"commands": 0`)
+	})
+
+	t.Run("v4-bare-announce-eor-inside-group-dispatches-immediately", func(t *testing.T) {
+		g := newGroupScript()
+		require.Equal(t, "group started\ndone\n", g.send(t, "group start"))
+		require.Equal(t, "done\n", g.send(t, "announce route 1.1.1.1/32 next-hop 11.11.11.11"))
+		require.Equal(t, "done\n", g.send(t, "announce eor ipv4 unicast"))
+		require.Len(t, g.runner.dispatched, 1, "bare announce eor inside group must dispatch immediately")
+		assert.Contains(t, g.runner.dispatched[0], "eor")
+		got := g.send(t, "group end")
+		assert.Equal(t, "group processed: 1 announced, 0 withdrawn\ndone\n", got)
+	})
+}
+
+// TestNoPeersAllowsPeerIndependentCommands verifies that a receive-only
+// endpoint (`Translator.NoPeers == true`) can still translate peer-independent
+// commands (`shutdown`, `help`, `watchdog`, `create/delete neighbor`) while
+// peer-scoped route and RIB commands remain rejected.
+//
+// VALIDATES: peer-independent controls do not fail with `errSelectorMatchesNoPeer`.
+// PREVENTS: `send { to none; }` scripts being unable to issue `shutdown`, `help`,
+// `announce watchdog`, or `create neighbor`.
+func TestNoPeersAllowsPeerIndependentCommands(t *testing.T) {
+	tr := Translator{NoPeers: true}
+
+	cases := []struct {
+		line string
+		want string
+	}{
+		{"shutdown", "request shutdown"},
+		{"daemon shutdown", "request shutdown"},
+		{"help", "help"},
+		{"announce watchdog svc", "request bgp watchdog announce svc"},
+		{"withdraw watchdog svc", "request bgp watchdog withdraw svc"},
+		{"create neighbor 192.0.2.9 local-address 192.0.2.1 local-as 65001 peer-as 65002", "create bgp peer 192.0.2.9"},
+		{"delete neighbor 192.0.2.9", "delete bgp peer 192.0.2.9"},
+	}
+	for _, tc := range cases {
+		got, err := tr.Line(tc.line)
+		require.NoError(t, err, tc.line)
+		require.Len(t, got.Commands, 1, tc.line)
+		assert.Contains(t, got.Commands[0].Text, tc.want, tc.line)
+	}
+}
+
+// TestWithdrawSRPolicyLiftsAttributesBeforeMP verifies that SR-Policy
+// withdrawals lift `next-hop` and community attributes before `mp <afi>/sr-policy del`
+// just like announcements do.
+//
+// VALIDATES: `convertWithdrawSRPolicy` places attributes before `mp`.
+// PREVENTS: Ze's update-text parser rejecting attributes placed after `mp`.
+func TestWithdrawSRPolicyLiftsAttributesBeforeMP(t *testing.T) {
+	got, err := TranslateLine(
+		"neighbor 10.0.0.1 withdraw ipv4 sr-policy distinguisher 0 color 100 endpoint 10.0.0.2 next-hop 1.2.3.4 community [ no-advertise ] extended-community [ target:10.0.0.1:0 ]",
+	)
+	require.NoError(t, err)
+	require.Len(t, got.Commands, 1)
+	assert.Equal(t,
+		"send bgp 10.0.0.1 update text nhop 1.2.3.4 community [ no-advertise ] extended-community [ target:10.0.0.1:0 ] mp ipv4/sr-policy del distinguisher 0 color 100 endpoint 10.0.0.2",
+		got.Commands[0].Text,
+	)
+}
+
+// TestParseFlowSpecBridgeRouteQualifiesExtCommunities verifies that flat
+// FlowSpec routes qualify bare `<asn>:<n>` route-target extended communities
+// the same way unicast and braced FlowSpec routes do.
+//
+// VALIDATES: `parseFlowSpecBridgeRoute` calls `qualifyExtCommunities`.
+// PREVENTS: bare `65001:100` missing `target:` qualification on flat FlowSpec.
+func TestParseFlowSpecBridgeRouteQualifiesExtCommunities(t *testing.T) {
+	got, err := TranslateLine(
+		"announce ipv4 flow destination 10.0.0.0/24 extended-community [ 65001:100 ]",
+	)
+	require.NoError(t, err)
+	require.Len(t, got.Commands, 1)
+	assert.Contains(t, got.Commands[0].Text, "target:65001:100")
+}
+
+// TestAppendEscapedRuneSupplementaryPlane verifies that non-printable runes
+// above U+FFFF are escaped with Python's `\UXXXXXXXX` 8-digit form rather than
+// truncated to 16 bits with `\uXXXX`.
+//
+// VALIDATES: `appendEscapedRune` for supplementary-plane non-printable runes.
+// PREVENTS: 16-bit truncation of runes > 0xFFFF in text event output.
+func TestAppendEscapedRuneSupplementaryPlane(t *testing.T) {
+	got := string(appendEscapedRune(nil, rune(0xE0001)))
+	assert.Equal(t, `\U000e0001`, got)
 }

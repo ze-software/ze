@@ -136,9 +136,9 @@ func convertNeighborControl(selector, rest string) (Translation, bool, error) {
 		return convertDisable(selector, rest)
 	case verb == "enable":
 		return convertEnable(selector, fields)
-	case verb == "create" && names:
+	case verb == createVerb && names:
 		return convertNeighborCreate(fields[2:])
-	case verb == "delete" && names:
+	case verb == deleteVerb && names:
 		return convertNeighborDelete(fields[2:])
 	case verb == "receive":
 		return Translation{}, true, fmt.Errorf("%w: %q", errNeighborReceive, rest)
