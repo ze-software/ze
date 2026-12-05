@@ -77,7 +77,7 @@ func MigrateFromExaBGP(tree *config.Tree) (*MigrateResult, error) {
 	// Check if we need the RIB endpoint.
 	if needsRIBPlugin(tree) {
 		result.RIBInjected = true
-		ensureInternalEndpoint(result.Tree, "bgp-rib")
+		ensureInternalEndpoint(result.Tree, ribPluginName)
 	}
 
 	// Migrate ExaBGP process definitions -> external bus endpoint metadata.
@@ -297,8 +297,13 @@ func migrateNeighbors(
 
 	endpoints := newScriptEndpointSet(processes)
 
-	// Counter for generating peer names when no description is available.
+	// Counter for generating peer names when no description is available,
+	// plus global peer-name uniqueness tracking across all groups and a
+	// template-expansion route budget to prevent memory amplification.
 	peerCounter := 0
+	usedPeerNames := make(map[string]bool)
+	templateRouteCounts := countTemplateRoutes(templates)
+	expandedRoutes := 0
 
 	// Use ordered iteration for deterministic output.
 	for _, entry := range tree.GetListOrdered("neighbor") {
@@ -310,7 +315,14 @@ func migrateNeighbors(
 		// inherits, the first one listed when it inherits several.
 		groupName := "default"
 		if inherited := neighborTree.GetSlice(inheritLeaf); len(inherited) > 0 {
-			groupName = inherited[0]
+			groupName = sanitizeGroupName(inherited[0])
+			for _, tmplName := range inherited {
+				expandedRoutes += templateRouteCounts[tmplName]
+				if expandedRoutes > maxTemplateExpandedRoutes {
+					return fmt.Errorf("neighbor %s: template expansion exceeds %d routes; reduce template reuse or split the configuration",
+						addr, maxTemplateExpandedRoutes)
+				}
+			}
 		}
 
 		// Check for template inheritance and expand if found.
@@ -319,8 +331,8 @@ func migrateNeighbors(
 			return err
 		}
 
-		// Derive peer name from description or generate "peer-N".
-		peerName := derivePeerName(expandedTree, &peerCounter)
+		// Derive a globally unique, YANG-valid peer name.
+		peerName := uniquePeerName(expandedTree, &peerCounter, usedPeerNames)
 
 		// Convert neighbor to peer.
 		peer, err := migrateSingleNeighbor(expandedTree, peerName, result)
@@ -411,6 +423,101 @@ type processGrant struct {
 	Name     string
 	Events   []string
 	Selected bool
+}
+
+// maxTemplateExpandedRoutes bounds total routes materialized across template
+// inheritance in one migration call so a small crafted config (one large
+// template inherited by thousands of neighbors) cannot OOM a running daemon.
+const maxTemplateExpandedRoutes = 50000
+
+// maxPeerNodeNameLen matches Ze's BGP peer and group node-name limit.
+const maxPeerNodeNameLen = 255
+
+// reservedMigratedPeerNames are CLI subcommand keywords that ResolveBGPTree
+// refuses as BGP peer names.
+var reservedMigratedPeerNames = map[string]bool{
+	"all":        true,
+	"clear":      true,
+	"counters":   true,
+	"detail":     true,
+	"flush":      true,
+	"help":       true,
+	"list":       true,
+	"neighbors":  true,
+	"peers":      true,
+	"plugin":     true,
+	"prefix":     true,
+	"rib":        true,
+	"statistics": true,
+	"status":     true,
+	"summary":    true,
+}
+
+// countTemplateRoutes returns the route count stored in each template so
+// migrateNeighbors can enforce maxTemplateExpandedRoutes before cloning.
+func countTemplateRoutes(templates map[string]*config.Tree) map[string]int {
+	counts := make(map[string]int, len(templates))
+	for name, tmpl := range templates {
+		n := 0
+		if static := tmpl.GetContainer("static"); static != nil {
+			n += len(static.GetListOrdered("route"))
+		}
+		if announce := tmpl.GetContainer("announce"); announce != nil {
+			n += len(announce.GetListOrdered("route"))
+			for _, afi := range []string{"ipv4", "ipv6", "l2vpn"} {
+				afiBlock := announce.GetContainer(afi)
+				if afiBlock == nil {
+					continue
+				}
+				for _, listName := range afiBlock.ListNames() {
+					n += len(afiBlock.GetListOrdered(listName))
+				}
+				for _, mvName := range afiBlock.MultiValueNames() {
+					n += len(afiBlock.GetMultiValues(mvName))
+				}
+			}
+		}
+		if flow := tmpl.GetContainer("flow"); flow != nil {
+			n += len(flow.GetListOrdered("route"))
+		}
+		if l2vpn := tmpl.GetContainer("l2vpn"); l2vpn != nil {
+			n += len(l2vpn.GetListOrdered(safiVPLS))
+			n += len(l2vpn.GetMultiValues(safiVPLS))
+		}
+		counts[name] = n
+	}
+	return counts
+}
+
+// uniquePeerName derives a globally unique, YANG-valid BGP peer name that
+// never collides with another peer, a reserved CLI keyword, or the `dyn-`
+// dynamic-peer prefix.
+func uniquePeerName(neighborTree *config.Tree, counter *int, used map[string]bool) string {
+	base := derivePeerName(neighborTree, counter)
+	if reservedMigratedPeerNames[strings.ToLower(base)] || strings.HasPrefix(strings.ToLower(base), "dyn-") {
+		base = "peer-" + base
+	}
+	base = truncateASCII(base, maxPeerNodeNameLen)
+	candidate := base
+	for suffix := 2; used[candidate]; suffix++ {
+		var mark textbuf.Buffer
+		mark.Byte('-').Int(int64(suffix))
+		markStr := mark.String()
+		prefixLen := max(1, maxPeerNodeNameLen-len(markStr))
+		candidate = truncateASCII(base, prefixLen) + markStr
+	}
+	used[candidate] = true
+	return candidate
+}
+
+// sanitizeGroupName turns an ExaBGP template name into a YANG-valid BGP group
+// name, falling back to "default" when no valid characters remain.
+func sanitizeGroupName(name string) string {
+	sanitized := sanitizePeerName(strings.Trim(name, `"'`))
+	if sanitized == "" {
+		return "default"
+	}
+	return truncateASCII(sanitized, maxPeerNodeNameLen)
 }
 
 // derivePeerName generates a peer name from the neighbor's description field,
@@ -1053,6 +1160,9 @@ func copyContainers(src, dst *config.Tree, result *MigrateResult) error {
 	return nil
 }
 
+// ribPluginName is the internal plugin injected for RIB-backed ExaBGP features.
+const ribPluginName = "bgp-rib"
+
 // watchdogPluginName is the plugin that owns watchdog-controlled routes.
 const watchdogPluginName = "bgp-watchdog"
 
@@ -1080,6 +1190,7 @@ func collectProcessBindings(src *config.Tree, endpointNames map[string]string, d
 	// (src/exabgp/configuration/neighbor/api.py, ParseAPI.flatten), so every
 	// entry contributes its processes here.
 	for _, entry := range src.GetListOrdered("api") {
+		apiKey := src.ListEntryKey("api", entry.Key)
 		names := extractProcessList(entry.Value, "processes")
 		patterns := extractProcessList(entry.Value, processesMatchField)
 
@@ -1087,10 +1198,10 @@ func collectProcessBindings(src *config.Tree, endpointNames map[string]string, d
 		// choosing between them (src/exabgp/configuration/configuration.py,
 		// validate: "processes and processes-match are mutually exclusive").
 		if len(names) > 0 && len(patterns) > 0 {
-			return nil, fmt.Errorf("api %s: processes and processes-match are mutually exclusive", entry.Key)
+			return nil, fmt.Errorf("api %s: processes and processes-match are mutually exclusive", apiKey)
 		}
 		if len(patterns) > 0 {
-			matched, err := matchProcessNames(entry.Key, patterns, declared)
+			matched, err := matchProcessNames(apiKey, patterns, declared)
 			if err != nil {
 				return nil, err
 			}

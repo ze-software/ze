@@ -237,3 +237,30 @@ func TestSuppliedExaBGPMigrationDaemonDispatch(t *testing.T) {
 		})
 	}
 }
+
+// TestSuppliedExaBGPMigrationRefusesOversizedRemoteDiagnostic proves a remote
+// caller cannot receive an unbounded Diagnostic string while local callers keep
+// the full diagnostic output.
+func TestSuppliedExaBGPMigrationRefusesOversizedRemoteDiagnostic(t *testing.T) {
+	path := "show exabgp migration config"
+	oversized := strings.Repeat("w", command.BlobRemoteOctetsMax+1)
+	handler := migrationSupplied(path, "stdin", func(_ []byte, _ string, _ bool) command.LocalAnswer {
+		return command.LocalAnswer{
+			Code:       exitOK,
+			Payload:    command.Blob("ok\n"),
+			Diagnostic: oversized,
+		}
+	})
+	validated, err := command.ValidateModelArgs(path, suppliedMigrationTokens("x"), nil)
+	require.NoError(t, err)
+
+	remote := command.AnswerRemote(handler, validated.WithContext(context.Background()))
+	require.NotZero(t, remote.Code)
+	require.Nil(t, remote.Payload)
+	require.Contains(t, remote.Diagnostic, "diagnostic output exceeds the remote answer limit")
+
+	local := command.AnswerLocal(handler, validated.WithContext(context.Background()))
+	require.Zero(t, local.Code)
+	require.Equal(t, command.Blob("ok\n"), local.Payload)
+	require.Equal(t, oversized, local.Diagnostic)
+}

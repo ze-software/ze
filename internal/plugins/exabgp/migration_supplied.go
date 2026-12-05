@@ -51,6 +51,10 @@ func migrationSupplied(path, defaultName string, produce migrationProducer) comm
 			return migrationRefusal(path, "The migration request was canceled", err)
 		}
 		if !args.Route().CallerLocal() {
+			if len(answer.Diagnostic) > command.BlobRemoteOctetsMax {
+				return migrationRefusal(path,
+					"The migration diagnostic output exceeds the remote answer limit; use the local ze exabgp migrate command", nil)
+			}
 			if blob, isBlob := answer.Payload.(command.Blob); isBlob {
 				if len(blob) > command.BlobRemoteOctetsMax {
 					return migrationRefusal(path,

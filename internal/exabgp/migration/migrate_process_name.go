@@ -28,8 +28,14 @@ const endpointNameMax = 64
 // within 64 characters.
 func endpointProcessNames(exabgpNames []string) map[string]string {
 	names := make(map[string]string, len(exabgpNames))
-	taken := make(map[string]bool, len(exabgpNames))
+	taken := map[string]bool{
+		ribPluginName:      true,
+		watchdogPluginName: true,
+	}
 	for _, name := range exabgpNames {
+		if taken[name] {
+			continue
+		}
 		if ipc.ValidPluginName(name) {
 			names[name] = name
 			taken[name] = true

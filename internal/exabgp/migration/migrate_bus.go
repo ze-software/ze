@@ -264,19 +264,22 @@ func buildWrapperRunCommand(proc *migratedProcess, st *scriptEndpointState, form
 	tb.Str("ze exabgp plugin")
 
 	for _, fam := range slices.Sorted(maps.Keys(st.families)) {
-		tb.Str(" --family ").Str(fam)
+		tb.Str(" --family ").Str(bridge.JoinCommandLine([]string{fam}))
 	}
 	if st.routeRefresh {
 		tb.Str(" --route-refresh")
 	}
 	if st.addPathMode != "" {
-		tb.Str(" --add-path ").Str(st.addPathMode)
+		tb.Str(" --add-path ").Str(bridge.JoinCommandLine([]string{st.addPathMode}))
 	}
 	if proc.Encoder == bridge.EncoderJSON {
 		tb.Str(" --encoder json")
 	}
 	for _, spec := range formSpecs {
-		tb.Str(" --form ").Str(spec)
+		tb.Str(" --form ").Str(bridge.JoinCommandLine([]string{spec}))
+	}
+	if strings.HasPrefix(proc.RunCmd, "-") {
+		tb.Str(" --")
 	}
 	tb.Byte(' ').Str(proc.RunCmd)
 	return tb.String()
