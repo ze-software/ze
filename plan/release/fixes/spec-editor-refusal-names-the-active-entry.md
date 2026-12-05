@@ -94,7 +94,8 @@ written.
 
 **Key insights:**
 - A second entry under one written key is stored in two places only: where the tree adds an entry under a key already taken, and where the set parser files a record line. Every other writer adds an entry under a free key, returns the entry a key holds, or refuses a held key.
-- The pair is admitted by one clause in each of three judges: the hierarchical parser for a list, the same parser for an inline list, and the set parser's judgement of a record line. Remove the clause and each list's own rule is the only admission left. One writer asks no question at all: the named blocks of a flex container, which only the ExaBGP migration schema declares.
+- The pair is admitted by one clause in each of three judges: the hierarchical parser for a list, the same parser for an inline list, and the set parser's judgement of a record line. Remove the clause and each list's own rule is the only admission left.
+- Two more places take a file that writes the pair, and neither asks today: the named blocks of a flex container, which only the ExaBGP migration schema declares, keep both blocks, and the merge of a container written in two blocks keeps the later entry and drops the earlier one. The decision row says the parser refuses such a file, so both refuse the pair, and both keep what they do with two active entries.
 - The generated key, the written-key record and the re-keying on prune are not twin machinery: `update` blocks and `nlri` lines use them every day. Only the editor's translation and the completion view's displacement served the pair alone.
 - Once no pair exists, the active configuration and the candidate store every entry of a list that admits no repeat under the same key, so a refusal made from the active configuration already names the entry the operator reaches.
 
@@ -106,18 +107,22 @@ written.
 - [ ] `internal/component/config/list_repeat.go` (whole) - `listKeyRecord`, `inlineListKeyRecord`, `declaredRepeat.refusal`, `refuseUnadmittedRepeats`, `recordListRepeat`, `EnsureListRepeat`: the set parser files a record line's entry at once and judges it when the text is read; the judgement lets a repeat through when either entry is deactivated, and the fix line of its refusal is the `inactive` line that makes a pair
 - [ ] `internal/component/config/tree.go` - `AddListEntry`, `ListEntryKey`, `promoteListRepeats`, `mergeFrom`, `RenameListEntry`, `CopyListEntry`, `listEntryTakenLocked`: the generated key, the written-key record, the re-keying after a removal, the merge of a container written in two blocks, and the refusal of a rename or copy onto a held key
 - [ ] `internal/component/config/prune.go` - `PruneInactive`, `pruneNode`: removes deactivated entries, then stores a survivor under its written key when that key is free
+- [ ] `internal/component/config/parser.go` - the two calls of `Tree.MergeContainer`, for a container block and for a child written inline
+- [ ] `internal/component/config/relocated.go` - `ApplyRelocations`: it refuses a list entry configured under both positions before it merges
+- [ ] `internal/component/config/plugin_map.go` (whole) - `TreeFromPluginMap`: it restores the written key of a repeat and the deactivation of leaf-list members, and marks no entry inactive
+- [ ] `internal/component/cli/validated_span.go` - `pairedListKey`: entries of the candidate and of the text read back pair by place, never by storage key
 - [ ] `internal/component/config/list_key.go` - `EnsureListEntry`, `ListPathStep`: a path that names a key the list holds returns that entry, and creates one only under a free key
 - [ ] `internal/component/config/yang/validator.go` - the list step of `walkTree`: an entry is spelled `name[key]` in a refusal's path
 - [ ] `internal/component/config/infra/bgp.go` - `BGPPeerRefusal`: the peer, the reason and the setting that ends the refusal
 - [ ] `internal/component/cli/validator.go` - `activeTree`, `sectionErrors`, `bgpPeerErrors`, `engineRefusalIssue`, `activePeer`, `validatePeer`, `peerIssue`, `candidateRefusal`: the editor judges a pruned clone and translates keys back to the candidate
 - [ ] `internal/component/cli/validator_candidate_keys.go` (whole) - `candidateKeys`, `entryAddress`, `recordCandidateKeys`, `candidatePath`
 - [ ] `internal/component/cli/completer.go` - `completion.data`, `activateLeafBlocks`, `yieldRepeats`
-- [ ] `internal/component/cli/editor_commands.go` - the list step of `walkOrCreate`, the entry creation behind `CreateEntry`, `holdsRepeat`, `DeactivatePath`, `ActivatePath`: both toggles change the flag of the entry the path reaches and nothing else
+- [ ] `internal/component/cli/editor_commands.go` - the list step of `walkOrCreate`, the entry creation behind `CreateEntry`, `holdsRepeat`, `DeactivatePath`, `ActivatePath`: both toggles change the flag of the entry the path reaches and nothing else; `Editor.RenameListEntry`, `Editor.CopyListEntry`: each hands the destination key to the tree, which refuses a held one, or to the session's write-through
 - [ ] `internal/component/cli/editor_walk.go` - `walkOrCreateTreeLike`, `repeatIn`
 - [ ] `internal/component/cli/editor_discard_path.go` (whole) - `DiscardPath`, `restoreList`
 - [ ] `internal/component/cli/editor_load.go` - `loadNodeState`: a loaded entry toggles the flag of the entry its key holds
 - [ ] `internal/component/cli/fix_frame.go` - `FixCommand`, `FrameFix`
-- [ ] `internal/component/web/editor.go` - `EditorManager.CreateEntry`, `EditorManager.SetValue`: each calls the user's editor
+- [ ] `internal/component/web/editor.go` - `EditorManager.CreateEntry`, `SetValue`, `RenameListEntry`, `CopyListEntry`: each calls the user's editor. The rename form's handler calls the manager; no web handler that calls the manager's copy was found by search
 - [ ] `internal/component/api/config_session.go` - `ConfigSessionManager.Set`, `SetSegments`, `DeleteSegments`: each calls the session's editor
 - [ ] `internal/component/gnmi/set.go` - the update of a Set calls `SetSegments` of the session manager
 - [ ] `internal/component/config/cli/cmd_set.go` - `ze config set` opens the file as an editor and saves through it
@@ -133,9 +138,10 @@ written.
 
 Seen by search, not by the Read tool (2026-12-05): the `gopls references` of
 `AddListEntry`, `EnsureListRepeat`, `RestoreListEntry` and `recordListRepeat`;
-`editorReportsSectionFailure`; `errListEntryExists`; the web manager's
-`RenameListEntry` and `CopyListEntry`, which call the user's editor; the three
-lowerings `ToMap`, `ToPluginMap` and `ToRunningMap`.
+`editorReportsSectionFailure`; `errListEntryExists`; the session's
+write-through of a rename and of a copy, which call the tree's
+`RenameListEntry` and `CopyListEntry`; the three lowerings `ToMap`,
+`ToPluginMap` and `ToRunningMap`.
 
 **Where a second entry under one key can be stored.** From the references of
 the two storing functions.
@@ -149,8 +155,9 @@ the two storing functions.
 | `DeactivatePath`, `ActivatePath`, `loadNodeState` | Change a flag | No |
 | `EnsureListRepeat` from `walkOrCreateTreeLike` (a session's change tree) | Mirrors a repeat the working tree already holds | Only a pair the working tree holds |
 | `restoreList`, `Tree.RestoreListEntry` (`discard`) | Put back what the committed text holds, which the hierarchical parser read | Only a pair the committed text holds |
-| `Tree.mergeFrom` (a container written in two blocks) | In a list that is no sequence, the later block's entry replaces the earlier one under a key both use | No: one entry is left |
-| `parseFlexValue` and the sequence branch of `parseFlex` (a named block of a flex container, and a nameless block of one declared a sequence) | Store the block with no question about a held name: two named blocks under one name are both kept, active or not | Yes, in the ExaBGP migration schema only: no module of Ze's own schema declares a flex container (search) |
+| `Tree.mergeFrom` (a container written in two blocks), reached through `Tree.MergeContainer` from the hierarchical parser, from `ApplyRelocations` and from the ExaBGP migration | In a list that is no sequence, the later block's entry replaces the earlier one under a key both use, whether either is deactivated or not | No pair is left, but the file wrote one: `bgp { inactive: peer edge { } }` then `bgp { peer edge { } }` is accepted, and the deactivated peer is dropped |
+| `parseFlexValue` and the sequence branch of `parseFlex` (a named block of a flex container, and a nameless block of one declared a sequence) | Store the block with no question about a held name: two named blocks under one name are both kept, active or not | Yes, in the ExaBGP migration schema only: no module of Ze's own schema declares a flex container (search). The set parser creates a flex entry only under a free name (`ensureFlexListEntry`) |
+| `TreeFromPluginMap`, through `setListEntryKeyLocked` | Restores the written key of an entry a delivered map carries under a generated key | No: it marks no entry inactive, and a delivered map is lowered from the active configuration, which holds no deactivated entry |
 | The ExaBGP migration | Builds entries of its own; no file of it sets an entry inactive (search) | No |
 
 The web forms, a REST or gRPC configuration session and a gNMI Set hold an
@@ -190,13 +197,15 @@ operator to reach.
 **Behavior to preserve:**
 - The four by-design cases of "Entries written under one key": their parse, their printed forms, the `!list-key` record of the set form and of the lowered map, the generated storage key, and the re-keying of a survivor on prune. A deactivated entry among them stays legal.
 - A deactivated entry with a key of its own (`inactive: peer scratch`), a deactivated leaf, container and leaf-list member.
-- The merge of a container written in two blocks: the later block's entry replaces the earlier one under a key both use.
-- The named blocks of a flex container, which the ExaBGP migration schema alone declares: the parser keeps every block, whatever name an earlier one holds. The decision row's list of by-design lists does not name them, and this spec does not change how an ExaBGP file is read; the case is reported to the main thread.
+- The merge of a container written in two blocks, when both entries under a key are active: the later block's entry replaces the earlier one.
+- Two active named blocks of a flex container under one name: the parser keeps both. ExaBGP has no `inactive:` prefix, so no ExaBGP file reads otherwise after this spec.
 - The fix line of a peer refusal that names its setting (`infra.BGPPeerRefusal`): `set bgp [group <g>] peer <p> <setting> <value>`.
 - Every message of a configuration that holds no pair, byte for byte, except the two this spec rewords, the duplicate-key refusal of the parsers and the held-key refusal of `rename` and `copy`, and except the label of a dynamic group.
 
 **Behavior to change:**
 - A deactivated entry and another entry under one key, in a list whose own rule admits no repeat, is refused by both parsers, whichever of the two is deactivated and in either order.
+- The same pair written as two named blocks of a flex container that is no sequence is refused. Two active named blocks stay as today.
+- The same pair written across two blocks of one container is refused when the blocks are merged, in a list whose own rule admits no repeat. Two active entries stay as today: the later block's wins.
 - The refusal names the list, the key, both entries with their lines where the reader holds them, which one is deactivated, and the fix.
 - `rename` and `copy` onto a key a deactivated entry holds keep refusing, and the refusal says the holder is deactivated and gives the command that removes it.
 - The editor names every entry by the key the operator wrote, and holds no key translation. The completion view no longer marks the siblings of an entry inactive.
@@ -219,7 +228,9 @@ operator to reach.
 | Session doors that hold an editor | `EditorManager` (`internal/component/web/editor.go`), `ConfigSessionManager` (`internal/component/api/config_session.go`), the gNMI Set (`internal/component/gnmi/set.go`); `ai/doors/api-surfaces.md`, "Where it sits" | Each hands a set, a delete, an entry creation, a rename or a copy to the editor it holds | does not apply: no door builds an entry itself, so none needs a rule of its own. Each gets a test |
 | Mirror of a repeat in a change file | `walkOrCreateChange`, `EnsureListRepeat`, `repeatIn` (`internal/component/cli/editor_walk.go`) | Files in the session's change tree an entry the working tree holds as a repeat | does not apply: it mirrors, and the working tree holds by-design repeats only |
 | Restore on discard | `Tree.RestoreListEntry`, `restoreList` (`internal/component/cli/editor_discard_path.go`) | Puts back the entries of the committed text | does not apply: the committed text is read by the hierarchical parser |
-| Merge of a container written in two blocks | `Tree.mergeFrom`, `keepsRepeatedEntries` (`internal/component/config/tree.go`) | In a list that is no sequence, the later block's entry replaces the earlier one | does not apply: one entry is left, so no pair and no generated key. Today's rule stays |
+| Merge of a container written in two blocks | `Tree.MergeContainer`, `Tree.mergeFrom`, `keepsRepeatedEntries` (`internal/component/config/tree.go`); it already refuses one merge, a deactivated member an ordered leaf-list repeats (`checkMergedRepeatsLocked`) | In a list that is no sequence, the later block's entry replaces the earlier one, deactivated or not | extends: the merge refuses when either of the two entries under one key is deactivated and the list's own rule admits no repeat, beside the refusal it already makes. Two active entries keep the later-block-wins rule |
+| Named blocks of a flex container | `parseFlex`, `parseFlexValue` (`internal/component/config/parser_freeform.go`); `docs/architecture/config/syntax.md`, "Entries written under one key" | Stores every named block, and every nameless block of a sequence, with no question about a held name | extends: a named block under a name another block holds is refused when either is deactivated and the container is no sequence. Two active named blocks, and a sequence, are stored as today |
+| Place of an entry in the text read back | `internal/component/cli/validated_span.go`; `docs/architecture/config/syntax.md`, "Container (block)" | Matches a view's rows to the validated text by an entry's place in the printed order, never by its storage key | does not apply: a by-design entry can still be stored under a generated key in the candidate and under its written key in the text read back. The page's example, a pair of `peer edge`, is rewritten to a by-design list |
 | Operator error | `internal/core/opererr`; `docs/architecture/cli/error-surface.md`, "The operator error" | Renders a problem, why it matters and a fix on three lines | extends: the two reworded refusals are operator errors |
 | Editor fix command | `cli.FixCommand`, `cli.FrameFix` (`internal/component/cli/fix_frame.go`) | Writes a proposed command for the operator's position, once for every editor surface | extends: the fix of the held-key refusal is written by it |
 | Label of peer settings | `peerOrGroupLabel` (`internal/component/bgp/config/statement_checks.go`) | Answers `group <g>` for a dynamic group and `peer <p>` otherwise | extends: every producer that prints the settings' name as `peer <name>` uses it, so a dynamic group is named as the operator addresses it |
@@ -228,7 +239,7 @@ operator to reach.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/config` | "A deactivated list entry never shares its key with another entry of the same list." | agrees | The decision this spec implements. Both parsers refuse the pair, no command creates one, the by-design lists are left as they are, and the editor's key translation is deleted |
+| `docs/architecture/config/syntax.md` | Design decisions | `internal/component/config` | "A deactivated list entry never shares its key with another entry of the same list." | agrees | The decision this spec implements. Both parsers refuse the pair, in a list, in the named blocks of a flex container and across two blocks of one container. No command creates one, the four by-design lists are left as they are, and the editor's key translation is deleted |
 | `docs/architecture/config/syntax.md` | Design decisions | `internal/component/config` | "The short form at the edge of the tree is a screen display only" | agrees | No printer changes. A refused text prints nothing |
 | `docs/architecture/config/syntax.md` | Design decisions | `internal/component/config` | "A list the printer groups into one multi-entry block prints its entry on the list's own line" | agrees | No printer changes |
 | `docs/architecture/config/syntax.md` | Design decisions | `internal/component/config` | "A validation hint whose line is the line that opens a context" | agrees | The editor still places a peer's hint on the line that opens the peer. It finds that line by the peer's key alone, since no second block carries the key |
@@ -236,8 +247,11 @@ operator to reach.
 | `docs/architecture/config/syntax.md` | Entries written under one key | `internal/component/config` | "A later one is stored under a generated key, the written key followed by `#N` with the first free N" | agrees | The design relies on it for the four by-design cases, and changes nothing of it |
 | `docs/architecture/cli/error-surface.md` | The operator error | `internal/component/cli` | "The fix is always the last line, so a layer that prepends context to line 1 never moves it." | agrees | Each reworded refusal has one fix line, last |
 | `docs/architecture/cli/error-surface.md` | A fix is framed for where the operator types it | `internal/component/cli` | "`cli.FrameFix` writes it for the operator's position, once, for every editor surface" | agrees | The fix of the held-key refusal is a `cli.FixCommand` written by `FrameFix` |
-| `docs/guide/config-editor.md` | Editor Commands | `internal/component/config/cli` | "A plugin's own refusal names the entry as written." | departs | The sentence and the two before it describe the pair and the key `edge#1`. With no pair, every message names the entry as written. Presented under "Documents departed from" |
+| `docs/architecture/config/syntax.md` | Container (block) | `internal/component/config` | "two entries written `peer edge` the candidate can hold the survivor as" | departs | The rule the passage states stays: a view's rows are placed by an entry's place in the printed order, never by its storage key. Its example cannot exist any more, and the implementation rewrites it to a by-design list. Presented under "Documents departed from" |
+| `docs/guide/config-editor.md` | Editor Commands | `internal/component/config/cli` | "the active `peer edge` written after `inactive: peer edge` is" | departs | The passage says a list entry written beside a deactivated one under the same key is judged under that key, and that the editor names it `peer edge#1`. With no pair, neither can happen. The sentence after it, that a plugin's own refusal names the entry as written, stays true. Presented under "Documents departed from" |
+| `docs/guide/config-editor.md` | YANG Completion | `internal/component/config/cli` | "deactivated entry under the same name is offered under that name" | departs | No entry is written beside a deactivated one under the same name, so the clause is removed. The rest of the bullet stays: a deactivated entry is not offered, and the block the cursor is in counts as active. Presented under "Documents departed from" |
 | `docs/architecture/config/yang-config-design.md` | Where a validator actually runs | `internal/component/config` | "never the generated key" | departs | The passage explains the editor's translation to the generated key. The translation is deleted. Presented under "Documents departed from" |
+| `docs/architecture/config/yang-config-design.md` | Layer 4: The BGP peer pipeline | `internal/component/config` | "the peer by the key the candidate stores it under (`edge#1`), the one a typed" | departs | The editor no longer readdresses a peer refusal: the key the engine names is the key the candidate holds. The refusal type and the `set` fix of its setting stay as the passage says. Presented under "Documents departed from" |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/config` | "The pipe wins: a command path names the subject and stops" | agrees | No command or pipe is added or changed |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/config` | "A pipe operation works on the answer of the command before it" | agrees | No pipe operation is touched |
 | `docs/architecture/api/commands.md` | Design decisions | `internal/component/config` | "reserve storage for its restart marker before it is needed" | agrees | The restart marker is not touched |
@@ -331,6 +345,8 @@ operator to reach.
 ### Transformation Path
 1. The hierarchical parser reads an entry and asks whether the list already holds one written under the same key. It admits the entry only when the list's own rule admits a repeat: a sequence, a keyless list with a display key, a list whose only child is its `content` leaf, or an inline list whose two entries differ in `path-information`. Whether either entry is deactivated plays no part.
 2. Otherwise the parser refuses the text. The refusal names the list, the key, the line of the entry it is reading, the line of the entry the list holds, which of the two is deactivated, and the fix. Every reader of the hierarchical form calls this parser, so each of them answers the same refusal in its own frame.
+2a. The parser reads a named block of a flex container that is no sequence. When a block under that name is held and either of the two is deactivated, it refuses the text with the refusal of step 2. Two active blocks are stored as today.
+2b. The parser closes a container the tree already holds and merges the two blocks. For a list whose own rule admits no repeat, an entry of the later block under a key the earlier block holds is refused when either of the two is deactivated, with the same refusal, which also names the container written twice. Two active entries merge as today.
 3. The set parser files the entry a record line declares, as today. When the text is read it judges each declared repeat by the same list rule. A repeat in a list that admits none is refused, deactivated or not, with the line of the record and the fix.
 4. An editor `set` whose path names a key the list holds reaches the entry that holds it, deactivated or not. `rename` and `copy` onto a held key are refused by the tree; the refusal says whether the holder is deactivated, and its fix is the `delete` of the holder, written for the operator's position.
 5. At `commit verify` and `commit`, the editor prunes a clone of the candidate and judges it, as today. It reports each issue with the keys of that clone. For a list that admits no repeat these are the candidate's keys, so no translation runs and none exists.
@@ -357,6 +373,8 @@ No wire, file format or protocol field is added, removed or renamed.
 
 ### Integration Points
 - `addParsedListEntry`, `addParsedInlineListEntry`: the one admission question, and the refusal.
+- `parseFlexValue`: the refusal of a named block under a held name when either is deactivated.
+- `Tree.mergeFrom`: the refusal of a merged entry under a held key when either is deactivated. Its callers already return its error: the parser at both calls, `ApplyRelocations`, and the ExaBGP migration.
 - `declaredRepeat.refusal`: the same question for a record line.
 - `listEntryTakenLocked` and the editor command that calls rename and copy: the reworded refusal and its framed fix.
 - `ConfigValidator.activeTree` and its readers: the pruned clone is judged and reported with its own keys.
@@ -369,13 +387,16 @@ No wire, file format or protocol field is added, removed or renamed.
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | Outside the two parsers, no writer stores a second entry under a key a list holds | `gopls references` on `AddListEntry`, `EnsureListRepeat`, `RestoreListEntry`, `recordListRepeat`, 2026-12-05, every site under `internal/component/config` and `internal/component/cli` read: the editor's callers, the creator `EnsureListEntry`, and the set parser's entry creators for a list, an inline list and a flex container, each of which adds only under a free key. The one exception is the flex container of the ExaBGP migration schema ("Where a second entry under one key can be stored") | That writer gains the same admission question and the refusal, in the same phase | the door tests of AC-5 and AC-6 | validated |
-| A-2 | The web forms, the REST and gRPC configuration session and a gNMI Set change the tree through the editor they hold | read 2026-12-05: `EditorManager.CreateEntry` and `SetValue`, `ConfigSessionManager.Set`, `SetSegments` and `DeleteSegments`, and the gNMI update; the web manager's rename and copy seen by search | The door that builds an entry itself gains the admission question, and its test names it | that read, and the door tests | validated, except the web rename and copy |
+| A-2 | The web forms, the REST and gRPC configuration session and a gNMI Set change the tree through the editor they hold | read 2026-12-05: `EditorManager.CreateEntry`, `SetValue`, `RenameListEntry` and `CopyListEntry`, `ConfigSessionManager.Set`, `SetSegments` and `DeleteSegments`, the gNMI update, and the editor's own `RenameListEntry` and `CopyListEntry`. The web rename form's handler calls the manager (search). No web handler that calls the manager's copy was found by search, so the copy test calls the manager | The door that builds an entry itself gains the admission question, and its test names it | that read, and the door tests | validated; the caller of the web manager's copy not found |
 | A-3 | The hierarchical parser can answer the line of the entry a list already holds | `addParsedListEntry` receives the incoming entry's line only; whether the tree or the parser keeps the line an entry opened on was not read | The parser records, for the list it is reading, the line each entry opened on | reading the parser's token and line handling | unvalidated |
 | A-4 | No reference names an entry of `update` or of `nlri`, so the completion view loses nothing when `yieldRepeats` goes | the `update-block` grouping holds no `ze:reference` and no `leafref` (search in `ze-bgp-conf.yang`); a reference from another module into those lists was not searched, and how the editor spells the path of an `update` block at the prompt was not read: `activateLeafBlocks` reaches `yieldRepeats` only for a path that names the entry by a key | The view keeps displacing for the list such a reference names, and the spec says so before the code | `grep` of every `ze:reference` source and `leafref` path for the two lists, and the cases of `completer_reference_test.go` | unvalidated |
 | A-5 | No refusal carries the key of a by-design entry in a path or a fix line | read 2026-12-05: the four callers of the path translation, and the route refusals of `bgp_routes.go` and of the watchdog ("Who can name an entry by a key the candidate does not hold") | That producer is reported to the main thread with its text before the translation is deleted: the decision row forbids keeping a translation | the read above. No test can pin a refusal that no producer makes | validated |
 | A-6 | The ExaBGP migration writes no deactivated entry | `grep -rln 'SetInactive\|inactive: '` over the Go files of `internal/exabgp` outside tests prints nothing | Its output is a text the parser reads, so a pair in it is refused there | that search, 2026-12-05 | validated |
 | A-7 | The editor test harness can assert that the editor refuses to open a file | not read; the `.et` files read set `option=file` and assert on a loaded editor | The open is proven by a Go test of the editor's constructor, and the `.et` covers the commands only | reading `docs/functional-tests.md` and the `.et` runner | unvalidated |
 | A-8 | Every producer that prints `peer <name>` from peer settings can use `peerOrGroupLabel` where it stands | read 2026-12-05: each site holds the settings (`ps`) except `patchRoutes` and `patchStaticRoutes`, which take a name (`addr`), and the template parser, which is handed the group's name | The two route patches take the label from their caller, and the template parser's refusal drops its `peer <group>:` prefix | reading the callers of `patchRoutes` before the change | validated for the sites that hold the settings; the callers of `patchRoutes` not read |
+
+| A-9 | A refusal made in the merge reaches only a reader of a text, and no caller merges trees that legitimately hold the pair | `gopls references` on `Tree.MergeContainer`, 2026-12-05: the hierarchical parser twice (read), a freeform and a flex block of the same parser (the flex call read), `ApplyRelocations` (read: it refuses an entry configured under both positions before it merges) and the ExaBGP migration, which sets no entry inactive (A-6) | That caller is read before the change, and the refusal moves to the parser's side of the merge if a caller must keep merging | reading the freeform call and the migration's call before the change | validated for the parser's container calls and the relocation; the two others seen by search |
+| A-10 | The merge can tell a list whose own rule admits a repeat from one that admits none | `mergeFrom` receives the container's schema and already asks `keepsRepeatedEntries` for a sequence; the keyless display-key list, the content-only list and the inline list are answered by `allowsDuplicateParsedListEntries` and `allowsDuplicateInlineListEntry` from the same schema node | The merge is handed the list's node by the parser | reading how `mergeFrom` reaches a list's node | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -393,6 +414,8 @@ No wire, file format or protocol field is added, removed or renamed.
 |-------------|---|--------------|------|
 | `ze config validate` on a file that holds the pair | → | `addParsedListEntry`, the refusal | `test/parse/validate-refuses-deactivated-twin.ci` |
 | `ze config set <file> ...` on a file that holds the pair | → | the same parser, through the command's open of the file | `test/parse/config-set-refuses-deactivated-twin.ci` |
+| `ze config validate` on a file that writes `bgp { inactive: peer edge { } }` then `bgp { peer edge { } }` | → | the parser's container block, `Tree.MergeContainer`, `Tree.mergeFrom` | `test/parse/validate-refuses-deactivated-twin-across-blocks.ci` |
+| the migration schema's parser on an ExaBGP text with a deactivated named block beside a block of the same name | → | `parseFlexValue` | `TestFlexNamedBlockRefusesDeactivatedTwin`, beside the sequence tests of the config package |
 | `ze config fmt` on two `nlri` lines of one family | → | `allowsDuplicateParsedListEntries`, the printer of the written key | `test/parse/config-fmt-repeated-list-key.ci`, re-pointed |
 | the editor's `load` of a text that holds the pair | → | the parser, the editor's load | `TestEditorLoadRefusesDeactivatedTwin`, beside the editor load tests |
 | the editor opening a file that holds the pair | → | the parser, the editor's constructor | `TestEditorOpenRefusesDeactivatedTwin`, beside the editor tests (A-7) |
@@ -401,7 +424,8 @@ No wire, file format or protocol field is added, removed or renamed.
 | editor `set` on the key of a deactivated entry | → | `EnsureListEntry` | `test/editor/validation/set-on-deactivated-key.et` |
 | editor `commit verify` after a setting of an active peer is deleted, beside a deactivated peer of another name | → | `ConfigValidator.activeTree`, the peer pass, its fix line | `test/editor/validation/commit-verify-fix-names-written-key.et`, in place of `commit-verify-inactive-twin-peer.et` |
 | a session commit and restart over two `update` blocks, one deactivated | → | the set-form record line, the session commit | `test/editor/session/repeated-update-blocks-commit.et`, in place of `inactive-twin-peer-commit.et` |
-| the web add form and rename form on the key of a deactivated entry | → | `EditorManager`, the editor it holds | `TestWebEntryFormsOnDeactivatedKey`, beside the web editor tests |
+| the web add form and rename form on the key of a deactivated entry | → | the entry handlers, `EditorManager`, the editor it holds | `TestWebEntryFormsOnDeactivatedKey`, beside the web editor tests |
+| the web manager's copy onto the key of a deactivated entry | → | `EditorManager.CopyListEntry`, the editor it holds | `TestWebCopyOntoDeactivatedKeyRefused`, beside the web editor tests |
 | a REST configuration session that sets a path through the key of a deactivated entry | → | `ConfigSessionManager`, the editor it holds | `TestAPISessionSetOnDeactivatedKey`, beside the configuration session tests |
 | a gNMI Set on that path | → | the gNMI Set, the same session manager | `TestGNMISetOnDeactivatedKey`, beside the gNMI Set tests |
 | Tab on a reference inside a deactivated block | → | `completion.data` | `test/editor/completion/value-leafref-inside-deactivated-block.et`, unchanged |
@@ -411,11 +435,13 @@ No wire, file format or protocol field is added, removed or renamed.
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | A hierarchical text that writes a deactivated entry and another entry under one key, in a list that admits no repeat: a standalone peer, a peer inside a group, a static next hop keyed by an address, an entry of a list keyed by several leaves. In each order: deactivated first, deactivated second, both deactivated | The text is refused by the parser, so by every reader of it: `ze config validate`, `ze config fmt`, `ze config set`, `ze config deactivate` and `ze config activate` on the file, the daemon's start and reload, the editor's open and `load`, an upload. The refusal names the list, the key, both lines, which entry is deactivated, why, and the fix on its last line | The four by-design cases, which the list's own rule admits (AC-4). The named blocks of a flex container in the ExaBGP migration schema, which this spec leaves as they are |
+| AC-1 | A hierarchical text that writes a deactivated entry and another entry under one key, in a list that admits no repeat: a standalone peer, a peer inside a group, a static next hop keyed by an address, an entry of a list keyed by several leaves. In each order: deactivated first, deactivated second, both deactivated | The text is refused by the parser, so by every reader of it: `ze config validate`, `ze config fmt`, `ze config set`, `ze config deactivate` and `ze config activate` on the file, the daemon's start and reload, the editor's open and `load`, an upload. The refusal names the list, the key, both lines, which entry is deactivated, why, and the fix on its last line | The four by-design cases, which the list's own rule admits (AC-4) |
 | AC-2 | A hierarchical text, under the ExaBGP migration schema, with two entries of an inline list under one key and the same `path-information`, one of them deactivated | Refused as in AC-1 | Two entries that differ in `path-information`, deactivated or not |
 | AC-3 | A set-form text whose record line files a second entry under a key, in a list that admits no repeat, with either entry deactivated or neither | Refused when the text is read. The refusal names the line, the list, the generated key the line wrote and the key it repeats, why, and the fix. Its fix never proposes to deactivate an entry | A text whose later line deletes one of the two entries, as today |
 | AC-4 | The by-design lists: two `update` blocks, two `nlri` lines of one family, the entries of a sequence, each also with one entry deactivated | Parse, the printed forms, the set form with its record line, the lowered map with its `!list-key` field, and pruning read as today. The tests that pin them stay green unchanged | None |
-| AC-5 | In the editor, `rename` or `copy` of an entry onto a key that a deactivated entry of the same list holds; the same request from the web rename form | Refused. The message names the entry being moved, the entry that holds the key and that it is deactivated, and why. Its last line is the `delete` of the holder, written for the operator's position. Run as printed, it removes the holder, and the same `rename` or `copy` then succeeds | The same refusal for an active holder, without the word on deactivation |
+| AC-11 | A hierarchical text, under the ExaBGP migration schema, with a deactivated named block of a flex container and another named block of the same name, in either order, in a container that is no sequence | Refused as in AC-1 | Two active named blocks under one name, and the blocks of a container declared a sequence, are stored as today |
+| AC-12 | A hierarchical text that writes one container in two blocks, where the two blocks hold an entry under one key in a list that admits no repeat and either entry is deactivated: `bgp { inactive: peer edge { } }` then `bgp { peer edge { } }`, and the reverse | Refused when the blocks are merged, by every reader of the text. The refusal names the container written twice, the list, the key, which entry is deactivated, why, and the fix; it carries the line of the later block where the parser holds it | Two active entries under one key in two blocks merge as today: the later block's entry wins. A by-design list merges as today |
+| AC-5 | In the editor, `rename` or `copy` of an entry onto a key that a deactivated entry of the same list holds; the same request from the web rename form and through the web manager's copy | Refused. The message names the entry being moved, the entry that holds the key and that it is deactivated, and why. Its last line is the `delete` of the holder, written for the operator's position. Run as printed, it removes the holder, and the same `rename` or `copy` then succeeds | The same refusal for an active holder, without the word on deactivation |
 | AC-6 | A `set` whose path names the key of a deactivated entry, from the SSH editor, the web add form, a REST or gRPC configuration session and a gNMI Set; and a `deactivate` followed by such a `set` | The value lands in the deactivated entry. The list holds one entry under the key, and no printed form of the candidate (hierarchical, set, change view) shows a generated key or a record line for it | None |
 | AC-7 | `commit verify` over a configuration in which an active peer lacks a setting, with a deactivated peer of another name in the same list; and over a grouped peer the BGP engine refuses with a setting named | Each issue names its entry by the key the operator wrote, and the `fix:` line, run as printed, changes that entry. The editor holds no translation of keys: `candidateKeys`, `candidatePath`, `candidateRefusal` and `yieldRepeats` are gone, with no alias | `infra.BGPPeerRefusal` and the `set` fix built from it stay, because they are not a translation |
 | AC-8 | Tab on a reference typed inside a deactivated block; and the completion view built for a path that names a deactivated `update` block by its generated key, with an active block written under the same key | The first offers the names of the block the cursor is in, as today. In the second the view holds both blocks active, since nothing marks the sibling inactive | None |
@@ -448,13 +474,15 @@ third search lists.
 |------|-----------|--------|
 | `TestParserRefusesDeactivatedTwin`: each list and each order of AC-1; the message holds both lines, the word on deactivation and the fix line | AC-1 | |
 | `TestParserRefusesDeactivatedInlineTwin`: the inline list of AC-2, and the admitted case of a differing `path-information` | AC-2 | |
+| `TestFlexNamedBlockRefusesDeactivatedTwin`: a deactivated named block before and after a block of the same name is refused; two active named blocks are both kept; a sequence keeps a deactivated block | AC-11 | |
+| `TestMergeRefusesDeactivatedTwinAcrossBlocks`: the two orders of AC-12 are refused, for a container block and for a child written inline; two active entries keep the later block's; two `update` blocks, one deactivated, merge as today; a relocation and its conflict refusal are unchanged | AC-12 | |
 | `TestSetParserRefusesRepeatWhereNoneIsAdmitted`: the record line of AC-3 with the first entry deactivated, the second, both and neither; a later `delete` of one entry leaves the text accepted | AC-3 | |
 | `TestByDesignRepeatsKeepADeactivatedEntry`: `update`, `nlri` and a sequence, through the hierarchical parser, the set parser, the two printers, the lowered map and `PruneInactive` | AC-4 | |
 | `TestRenameOntoHeldKeyNamesHolder`, `TestCopyOntoHeldKeyNamesHolder`: the tree's refusal for a deactivated and for an active holder | AC-5 | |
 | `TestEditorRenameOntoDeactivatedKeyRefused`: the framed fix at the root and inside an `edit` context; the fix, then the rename, succeed | AC-5 | |
 | `TestEditorSetOnDeactivatedKeyEditsThatEntry`: the list holds one entry; the hierarchical, set and change forms show no generated key | AC-6 | |
 | `TestEditorLoadRefusesDeactivatedTwin`, `TestEditorOpenRefusesDeactivatedTwin`, `TestEditorSessionRefusesTwinRecord` | AC-1, AC-3 at the editor's doors | |
-| `TestWebEntryFormsOnDeactivatedKey`, `TestAPISessionSetOnDeactivatedKey`, `TestGNMISetOnDeactivatedKey` | AC-5, AC-6 at each session door (A-2) | |
+| `TestWebEntryFormsOnDeactivatedKey`, `TestWebCopyOntoDeactivatedKeyRefused`, `TestAPISessionSetOnDeactivatedKey`, `TestGNMISetOnDeactivatedKey` | AC-5, AC-6 at each session door (A-2) | |
 | `TestCommitVerifyNamesEntryByWrittenKey`: a peer's missing setting beside a deactivated peer of another name; a grouped peer's engine refusal with its `set` fix | AC-7 | |
 | `TestCompletionViewKeepsSiblingsOfADeactivatedBlock`: the view of `completion.data` for a path through a deactivated `update` block named by its generated key holds the active block too | AC-8 | |
 | `TestDynamicGroupRefusalsNameTheGroup`: one case for each check of AC-9, with a peer case beside it that keeps `peer <name>`; `TestGroupTemplateRefusalNamesGroupOnce` | AC-9 | |
@@ -463,6 +491,7 @@ third search lists.
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | `validate-refuses-deactivated-twin` | `test/parse/` | An operator runs `ze config validate` on a file with `inactive: peer edge` beside `peer edge`; the command fails, and its output names both lines and the fix | |
+| `validate-refuses-deactivated-twin-across-blocks` | `test/parse/` | An operator runs `ze config validate` on a file that writes `bgp` twice, a deactivated `peer edge` in one block and `peer edge` in the other; the command fails and names the peer, the block written twice and the fix | |
 | `config-set-refuses-deactivated-twin` | `test/parse/` | An operator runs `ze config set` on that file; the command refuses and writes nothing | |
 | `config-fmt-repeated-list-key` | `test/parse/` | Re-pointed: two `nlri` lines of one family format to two lines under the family, and no generated key is printed | |
 | `rename-onto-deactivated-key` | `test/editor/validation/` | The operator renames a peer onto the key of a deactivated one, reads the refusal, types the printed `delete`, and renames again | |
@@ -496,7 +525,7 @@ parse test on `test/parse/inactive-peer.ci`.
 - [ ] Doctor: No new check, runtime dependency or log line
 
 ### Documentation Update Checklist (BLOCKING)
-- [ ] Yes: `docs/architecture/config/syntax.md`, "Entries written under one key" - the first case leaves the table, the rule and its refusal are stated, and the rows on the set form, on a typed path and on the active configuration speak of the by-design lists only; "Inactive prefix (deactivate / activate)" - a deactivated entry keeps its key
+- [ ] Yes: `docs/architecture/config/syntax.md`, "Entries written under one key" - the first case leaves the table, the rule and its refusal are stated, and the rows on the set form, on a typed path and on the active configuration speak of the by-design lists only; the paragraph on a container written in two blocks and on a flex container's named blocks states the two refusals; "Inactive prefix (deactivate / activate)" - a deactivated entry keeps its key; "Container (block)", the paragraph on how a view's path enters a list entry - its example of two entries written `peer edge` and the survivor `edge#1` becomes a by-design list
 - [ ] Yes: `docs/guide/config-editor.md`, "Editor Commands" - the sentences on `peer edge#1` and on a plugin's refusal; the refusal of `rename` and `copy` onto a deactivated entry's key; "YANG Completion" - the bullet on an entry written beside a deactivated one
 - [ ] Yes: `docs/guide/config-deactivate.md` - a deactivated entry keeps its key, what the refusal says, and how to reuse the key
 - [ ] Yes: `docs/architecture/config/yang-config-design.md`, "Where a validator actually runs" and "Layer 4: The BGP peer pipeline" - the passages on the generated key and on `candidateKeys`
@@ -509,7 +538,7 @@ parse test on `test/parse/inactive-peer.ci`.
 ### What changes
 - A list holds one entry under a key, deactivated or not. A deactivated entry keeps its key until it is deleted or renamed.
 - The lists that keep several entries under one key by design are untouched: `update` blocks, `nlri` lines, a sequence, and ADD-PATH routes that differ in `path-information`.
-- A file, an upload or a session text that writes the pair is refused where it is read, with both entries named and the fix.
+- A file, an upload or a session text that writes the pair is refused where it is read, with both entries named and the fix. That holds when the two entries sit in two blocks of one container, and for the named blocks of a flex container in an ExaBGP file.
 - No editor or API command can make the pair. `rename` and `copy` onto a deactivated entry's key say so and give the `delete` that frees the key. A `set` on that key changes the deactivated entry.
 - The editor no longer translates keys. Every message, fix line and typed path uses the key the operator wrote.
 - A dynamic group is called `group <name>` in a refusal.
@@ -553,6 +582,8 @@ Inside an `edit` context the fix reads `top delete bgp peer edge`, as
 ### Before and after
 - **Before:** a file holds `inactive: peer edge { ... }` then `peer edge { ... }`. `ze config validate` answers `configuration valid`, and the editor stores the active peer as `edge#1`. **After:** `ze config validate` refuses the file with the three lines above.
 - **Before:** in the editor, the active peer of that file loses its remote ASN. The warning names `edge#1` and its fix is `set bgp peer edge#1 session asn remote <value>`, a key the operator never wrote. A refusal from the BGP engine or from a plugin names `edge`, and its fix changes the deactivated peer. **After:** the file cannot be opened with the pair. A configuration holds one `peer edge`, and every message and fix line names it `edge`.
+- **Before:** a file writes `bgp { inactive: peer edge { ... } }` and, further down, `bgp { peer edge { ... } }`. It loads, the second peer replaces the first, and the deactivated peer is gone from the next saved file. **After:** the file is refused: `bgp is written in two blocks, and both hold peer edge: the first one is deactivated`, then `A list holds one entry under a key, and a deactivated entry keeps its key.`, then `fix: delete the deactivated peer edge, or write one of the two under another key`. Two active `peer edge` in two blocks still merge, the later one winning.
+- **Before:** an ExaBGP file read for migration holds `inactive: vpls site5 { ... }` and `vpls site5 { ... }`, and both blocks are kept, the second under a generated key. **After:** the file is refused with the parser's three lines. An ExaBGP file has no `inactive:` prefix of its own, so no file ExaBGP accepts reads otherwise.
 - **Before:** `rename bgp peer backup to edge`, with `peer edge` deactivated, answers `edge already exists in peer: delete it first`. **After:** the three lines above.
 - **Before:** a session draft holds `set bgp peer "edge#1" !list-key edge` beside a deactivated `peer edge`, and reads back as two peers. **After:** the draft is refused when it is read, with the set parser's three lines.
 - **Before:** the set parser refuses two active entries under one key with the fix `inactive bgp peer edge#1`, which makes the pair. **After:** its fix is the one above.
@@ -568,17 +599,26 @@ Inside an `edit` context the fix reads `top delete bgp peer edge`, as
 - Forbidding a deactivated entry in the by-design lists as well. Set aside: the decision row says those lists keep holding several entries under one key, and a keyless list has no other key to give.
 - A check over the tree, run at every commit, for a pair some writer built. Set aside: every commit validates the candidate as a text, so both parsers already judge it, and a second judge would be a copy of their rule.
 - Code that converts a file holding the pair. Set aside: no conversion of a format change is written before the first release; the refusal names the fix, and the repository's own users are converted (AC-10).
-- Asking the admission question of a flex container's named blocks. Set aside: the parser keeps two named blocks under one name there, active or not, and only the ExaBGP migration schema declares such a container. Refusing the second block would change how an ExaBGP file is read, which the ruling does not ask for. The case is reported to the main thread, because the decision row's list of by-design lists does not name it.
-- Refusing a pair written across two blocks of one container. Set aside: the merge keeps the later block's entry for every list that is no sequence, active or not, so no pair results. The case is reported to the main thread, because there the file is accepted and one of the two entries is dropped, as today.
+- Refusing two active named blocks of a flex container under one name, or two active entries under one key in two blocks of a container, so that every place asks one question. Set aside: the decision row is about a deactivated entry. The first would change how an ExaBGP file is read, and the second would change the merge of every container written twice; neither is asked for.
+- Leaving the flex container's named blocks and the two-block merge as they are, because the first is in the ExaBGP migration schema only and the second leaves no pair in the tree. Set aside: the decision row says the parser refuses a file that writes the pair, and in both places the file writes it.
 
 ### Documents departed from
-All three follow from the one decision row this spec implements.
+All six follow from the one decision row this spec implements.
 - `docs/architecture/config/syntax.md`, "Entries written under one key": "Either entry is deactivated, in any list, in either order".
   - **Before:** `inactive: hop 192.0.2.1 { }` then `hop 192.0.2.1 { }` parses, and the active hop is stored as `192.0.2.1#1`.
   - **After:** the text is refused, naming both lines. The other four cases of the table stay.
-- `docs/guide/config-editor.md`, "Editor Commands": "A plugin's own refusal names the entry as written."
-  - **Before:** the editor's own messages name the active peer `edge#1`, and a plugin's name it `edge`, which is the deactivated one at the prompt.
-  - **After:** there is one `peer edge`, and every message names it `edge`.
+- `docs/architecture/config/syntax.md`, "Container (block)": "two entries written `peer edge` the candidate can hold the survivor as".
+  - **Before:** the page explains that a view's path enters a list entry by its place, with a pair of `peer edge` as its example.
+  - **After:** the rule is the same, and the example is an `update` block, since no two entries are written `peer edge`.
+- `docs/guide/config-editor.md`, "Editor Commands": "the active `peer edge` written after `inactive: peer edge` is".
+  - **Before:** a list entry written beside a deactivated one is judged under its key, and the editor's own messages name the active peer `edge#1`.
+  - **After:** there is one `peer edge`, and every message names it `edge`. The sentence that a plugin's own refusal names the entry as written stays.
+- `docs/guide/config-editor.md`, "YANG Completion": "deactivated entry under the same name is offered under that name".
+  - **Before:** an active entry written beside a deactivated one under the same name is offered by Tab under that name.
+  - **After:** no such entry exists. Tab offers a name an active entry holds, and never a deactivated entry's.
+- `docs/architecture/config/yang-config-design.md`, "Layer 4: The BGP peer pipeline": "the peer by the key the candidate stores it under (`edge#1`), the one a typed".
+  - **Before:** the SSH editor reads the engine's refusal of a peer and names the peer by the candidate's generated key.
+  - **After:** the engine's key is the candidate's key. The editor still builds the `set` fix from the setting the refusal names.
 - `docs/architecture/config/yang-config-design.md`, "Where a validator actually runs": "never the generated key".
   - **Before:** the editor records the candidate's keys before it prunes, and rewrites its issues to them.
   - **After:** the editor reports an issue with the keys of the configuration it judged, which are the candidate's.
@@ -589,7 +629,7 @@ None. The ruling decides the rule, and what follows from it is under
 
 ## Implementation Steps
 
-1. **The parsers.** The admission clause on deactivation is deleted in the hierarchical parser, for a list and for an inline list, and in the set parser's judgement. The refusals are reworded, with their unit tests. The repository's users of the pair are converted in the same step, because the suites go red with it: the fixtures, the inline test configurations and the pages of AC-10.
+1. **The parsers.** The admission clause on deactivation is deleted in the hierarchical parser, for a list and for an inline list, and in the set parser's judgement. The named block of a flex container and the merge of a container written in two blocks gain their refusal of the pair. The refusals are reworded, with their unit tests. The repository's users of the pair are converted in the same step, because the suites go red with it: the fixtures, the inline test configurations and the pages of AC-10.
 2. **The editor.** The key translation and the completion view's displacement are deleted, with the tests that pinned them; the peer pass, the required-field warnings and the section walk report with the keys of the configuration they judged. The comments that give the pair as their example are rewritten, in the editor and in the config package.
 3. **The held key.** The refusal of `rename` and `copy` onto a held key names the holder's state, and the editor frames its fix.
 4. **The doors.** The tests of AC-5 and AC-6 at the web forms, the API session and a gNMI Set.
@@ -600,7 +640,7 @@ None. The ruling decides the rule, and what follows from it is under
 | Check | What to verify for this spec |
 |-------|------------------------------|
 | Completeness | Every AC has an implementation and a test |
-| One rule | The hierarchical parser and the set parser ask the same admission question, and neither reads an entry's deactivation to answer it |
+| One rule | For a list, the hierarchical parser and the set parser ask the same admission question, and neither reads an entry's deactivation to answer it. The flex container's named blocks and the two-block merge refuse only when one of the two entries is deactivated, and do with two active entries what they did before |
 | By design untouched | No test of `update`, `nlri`, a sequence or `path-information` changed its expectation |
 | Nothing kept beside the rule | `candidateKeys`, `entryAddress`, `candidatePath`, `candidateRefusal`, `yieldRepeats` and the two clauses are gone, with no alias and no caller |
 | Not deleted by inertia | `infra.BGPPeerRefusal` and its `set` fix, `promoteListRepeats`, `EnsureListRepeat`, `RestoreListEntry` and the `!list-key` record are still there and still tested |
@@ -635,7 +675,7 @@ None. The ruling decides the rule, and what follows from it is under
 ## Checklist
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-10 all demonstrated
+- [ ] AC-1..AC-12 all demonstrated
 - [ ] The targeted tests for what changed pass, run by the main thread: `./le test unit pkg path` on `internal/component/config/`, `internal/component/config/cli/`, `internal/component/cli/`, `internal/component/web/`, `internal/component/api/`, `internal/component/gnmi/`, `internal/component/bgp/config/` and `internal/component/bgp/reactor/`, the parse suite `./le test functional parse`, the editor suite `./le test functional editor` and the UI suite `./le test functional ui`
 
 ### TDD
