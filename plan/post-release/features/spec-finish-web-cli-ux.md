@@ -8,7 +8,7 @@
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | Depends | - |
 | Phase | - |
-| Updated | 2026-07-16 |
+| Updated | 2026-12-05 |
 
 ## Post-Compaction Recovery
 
@@ -55,7 +55,37 @@ is a grammar defect -- the grammar half of that shard went to
   (`cmd/ze/ze_core_pipe.go`) joins argv into one pipe expression, so chaining needs a
   shell-quoted pipe. Accepting repeated operators natively is a usability change.
 
--> Constraint: none of the four items is a correctness gap. The AC-1 tail is explicitly
+### Work item (added 2026-12-05 from the config-printer review)
+
+Found by the main thread during the config-printer review work
+(`plan/handover/2026-12-04-config-printer-review-findings.md`) and recorded in
+`plan/journal/identity-default-hides-a-mapping.md`, row of 2026-12-05 on
+editor validation hints. It is too large for that work, because placing the
+hints needs a design of its own.
+
+- **Validation hints in a view under an `edit` path (AC-1)** - in the config
+  editor, a view under a path, such as `show` inside `edit bgp peer edge`,
+  places no validation hint on its rows. `Model.validationLineMapping`
+  (`internal/component/cli/model_render.go`) maps the rows of a view to the
+  lines of the text validation checked, which is numbered from the root. At
+  HEAD of 2026-12-04 it answered nil for a path view whenever the root display
+  and the validated text had equal line counts, and `highlightValidationIssues`
+  reads nil as identity, so the view's row i took the hint of root line i,
+  which belongs to another statement. The work landing on 2026-12-05 answers an
+  empty map for every path view: no hint rather than a wrong one, pinned by
+  `TestViewUnderAPathPlacesNoHintOnAnotherRow`. `docs/guide/config-editor.md`
+  now says a `show` inside an `edit` context shows no hints and `top show`
+  shows them. Placing the hints needs to know which validated line a path
+  view's first row is. The printer keeps no record of which statement owns
+  which line. Searching the root text for the subtree is unsafe: a subtree
+  can repeat, identical lines can sit under two parents, and the path can run
+  through a folded line. Two structural candidates came up: (1) the tree-diff
+  walker records the row range of the node at the path; (2) the printer
+  answers the line a subtree starts on. Not designed.
+
+-> Constraint: none of the four items above is a correctness gap. The fifth
+is a missing capability, not a wrong answer: since 2026-12-05 a path view
+shows no hint, and the guide says so. The AC-1 tail is explicitly
 cosmetic (enforcement lands elsewhere and is done); the nushell item leaves three
 working shells; both 2026-08-03 items are vocabulary and ergonomics on surfaces that
 work today. Do not let the spec's existence imply urgency it does not have.
@@ -122,6 +152,7 @@ work today. Do not let the spec's existence imply urgency it does not have.
 
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
+| AC-1 | A candidate with a validation error inside `bgp peer edge`, shown by `show` after `edit bgp peer edge`, including a peer that repeats a line another peer also holds and a path through a folded line | The hint sits on the row of the statement it names, the same statement `top show` marks, and no other row carries it; `docs/guide/config-editor.md` no longer says a view under a path shows no hints |
 | (fill during design) | | |
 
 ## 🧪 TDD Test Plan
@@ -163,6 +194,12 @@ work today. Do not let the spec's existence imply urgency it does not have.
   (work done, learned summary written, file `git rm`-ed) but its two open deferral rows kept
   naming the deleted file, so `commit_helper.py`'s destination check blocked unrelated
   commits repo-wide until someone re-homed them. Closure should re-point surviving deferrals.
+
+## Owned journal rows
+
+| Class file | Date | Surface (short) |
+|------------|------|-----------------|
+| `identity-default-hides-a-mapping.md` | 2026-12-05 | editor validation hints in a view under an `edit` path |
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |
