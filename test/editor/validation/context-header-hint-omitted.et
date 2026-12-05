@@ -1,0 +1,55 @@
+# Test: Context-header validation hint is omitted in that context's view and drawn at root
+#
+# The one question: when a peer's header line (`peer peer1 {`) carries a
+# missing-required-field hint (`session/asn/remote`), does `show` inside
+# `edit bgp peer peer1` omit that header-line hint while `top show` draws it?
+#
+# VALIDATES: docs/architecture/config/syntax.md Design decisions row 3 (2026-12-05:
+# a validation hint whose line opens a context is not shown in the view under
+# that context's path; `top show` draws it on its line).
+# PREVENTS: drawing a context-header hint on the first statement inside the
+# context's view, or failing to draw it in `top show`.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+	router-id 1.2.3.4;
+	session {
+		asn {
+			local 65000
+		}
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 1.1.1.1
+			}
+		}
+		timer {
+			receive-hold-time 90
+		}
+	}
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+
+# Enter peer1 context and show: the header-line warning is omitted inside the context.
+input=type:text=edit bgp peer peer1
+input=enter
+expect=context:path=bgp/peer/peer1
+
+input=type:text=show
+input=enter
+expect=viewport:contains=remote ip 1.1.1.1
+expect=viewport:not-contains=missing:
+expect=viewport:not-contains=←
+expect=error:none
+
+# Root view (`top show`) draws the header-line hint on `peer peer1 {`.
+input=type:text=top show
+input=enter
+expect=viewport:contains=peer peer1 {
+expect=viewport:contains=missing:
+expect=viewport:contains=←
+expect=error:none

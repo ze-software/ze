@@ -1,0 +1,54 @@
+# Test: Validation hint placed on its folded statement inside an edit path
+#
+# The one question: in the interactive editor, when a candidate carries an
+# invalid leaf value inside a folded container (`timer receive-hold-time 1`),
+# does `show` inside `edit bgp peer peer1` draw the inline validation hint on
+# that statement?
+#
+# VALIDATES: statement-level validation hint placement under an edit path
+# (docs/architecture/config/syntax.md, "Container (block)").
+# PREVENTS: views under an edit path dropping statement hints or misplacing
+# them onto the wrong row.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+	router-id 1.2.3.4;
+	session {
+		asn {
+			local 65000
+		}
+	}
+	peer peer1 {
+		connection {
+			remote {
+				ip 1.1.1.1
+			}
+		}
+		session {
+			asn {
+				remote 65001
+			}
+		}
+		timer {
+			receive-hold-time 90
+		}
+	}
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+
+# Seed an out-of-range receive-hold-time via the API writer (as error-display.et does).
+fixture=api-set:path=bgp peer peer1 timer receive-hold-time:value=1
+
+# Enter peer1 context and show: the folded statement carries its inline hint.
+input=type:text=edit bgp peer peer1
+input=enter
+expect=context:path=bgp/peer/peer1
+
+input=type:text=show
+input=enter
+expect=viewport:contains=timer receive-hold-time 1
+expect=viewport:contains=←
+expect=error:none

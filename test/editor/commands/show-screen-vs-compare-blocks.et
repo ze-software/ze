@@ -1,0 +1,79 @@
+# Test: Editor show prints screen short forms while show | compare prints full blocks
+#
+# The one question: in the interactive editor over the real static-route YANG,
+# does `show` print the screen's short forms (`next hop 192.0.2.1`,
+# `next interface ppp0 2`) while `show | compare` prints full YANG blocks
+# (`next {`, `hop 192.0.2.1 {`, `interface {`)?
+#
+# VALIDATES: docs/architecture/config/syntax.md Design decisions rows 1 and 2
+# (short forms are screen display only; `show | compare` never collapses).
+# PREVENTS: `show` printing empty hop blocks or `show | compare` collapsing
+# list entries into screen short forms.
+
+tmpfs=test.conf:terminator=EOF_CONF
+static {
+	table default {
+		route 10.0.0.0/8 {
+			next {
+				hop 192.0.2.1 {
+				}
+			}
+		}
+		route 10.6.0.0/16 {
+			next {
+				interface {
+					ppp0 2
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=modified.conf:terminator=EOF_MODIFIED
+static {
+	table default {
+		route 10.0.0.0/8 {
+			next {
+				hop 192.0.2.2 {
+				}
+			}
+		}
+		route 10.6.0.0/16 {
+			next {
+				interface {
+					ppp0 3
+				}
+			}
+		}
+	}
+}
+EOF_MODIFIED
+
+option=file:path=test.conf
+option=timeout:value=10s
+
+# Operator screen view (`show`) prints the short forms.
+input=type:text=show
+input=enter
+expect=viewport:contains=next hop 192.0.2.1
+expect=viewport:contains=next interface ppp0 2
+expect=viewport:not-contains=hop 192.0.2.1 {
+expect=error:none
+
+# Load modified config that changes both next-hop targets.
+input=type:text=load file absolute replace modified.conf
+input=enter
+expect=dirty:true
+expect=error:none
+
+# Compare never prints short forms: full blocks appear for both changed routes.
+input=type:text=show | compare
+input=enter
+expect=viewport:contains=+
+expect=viewport:contains=hop 192.0.2.2 {
+expect=viewport:contains=interface {
+expect=viewport:contains=ppp0 3
+expect=viewport:not-contains=next hop 192.0.2.2
+expect=viewport:not-contains=next interface ppp0 3
+expect=error:none

@@ -1,0 +1,105 @@
+# Test: ze config show writes the screen's short forms over real static-route YANG
+#
+# The one question: does the operator-facing `ze config show` command, over the
+# real static-route YANG, print the screen's short forms (`next hop 192.0.2.1`,
+# `next interface ppp0`, `next interface ppp0 2`) while keeping blocks for two
+# hops, a weighted hop, two interfaces, and a deactivated `next`? Unit tests in
+# internal/component/config/serialize_form_test.go decide the printer on a
+# synthetic schema; only this run proves the shipped `ze config show` command
+# over the joined static plugin YANG.
+#
+# VALIDATES: through the real `ze config show` entry point, a route whose next
+# holds one hop with no options prints `next hop 192.0.2.1`, with or without a
+# distance beside it; two hops print bare `hop 192.0.2.1` and `hop 192.0.2.2`
+# inside `next`'s block; a hop with a weight keeps its block; a deactivated next
+# keeps its block with `inactive:`; one interface prints `next interface ppp0`
+# or `next interface ppp0 2`; two interfaces keep `next { interface { ... } }`
+# (docs/architecture/config/syntax.md, "Design decisions": the short form at the
+# edge of the tree is a screen display only).
+# PREVENTS: `ze config show` printing empty `{ }` blocks for key-only entries or
+# wrapping one-entry grouped lists in blocks on an operator screen.
+tmpfs=test.conf:terminator=EOF_CONF
+static {
+	table default {
+		route 10.0.0.0/8 {
+			next {
+				hop 192.0.2.1 {
+				}
+			}
+		}
+		route 10.1.0.0/16 {
+			distance 250
+			next {
+				hop 192.0.2.1 {
+				}
+			}
+		}
+		route 10.2.0.0/16 {
+			next {
+				hop 192.0.2.1 {
+				}
+				hop 192.0.2.2 {
+				}
+			}
+		}
+		route 10.3.0.0/16 {
+			next {
+				hop 192.0.2.1 {
+					weight 3
+				}
+			}
+		}
+		route 10.4.0.0/16 {
+			inactive: next {
+				hop 192.0.2.1 {
+				}
+			}
+			blackhole {
+			}
+		}
+		route 10.5.0.0/16 {
+			next {
+				interface {
+					ppp0
+				}
+			}
+		}
+		route 10.6.0.0/16 {
+			next {
+				interface {
+					ppp0 2
+				}
+			}
+		}
+		route 10.7.0.0/16 {
+			next {
+				interface {
+					ppp0 2
+					eth0
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze config show test.conf
+expect=exit:code=0
+# A lone hop with no options folds onto next's line.
+expect=stdout:pattern=\n\t\troute 10\.0\.0\.0/8 \{\n\t\t\tnext hop 192\.0\.2\.1\n\t\t\}\n
+# A distance beside next still folds next onto its lone hop.
+expect=stdout:pattern=\n\t\troute 10\.1\.0\.0/16 \{\n\t\t\tdistance 250\n\t\t\tnext hop 192\.0\.2\.1\n\t\t\}\n
+# Two hops keep next's block while each key-only hop prints bare.
+expect=stdout:pattern=\n\t\troute 10\.2\.0\.0/16 \{\n\t\t\tnext \{\n\t\t\t\thop 192\.0\.2\.1\n\t\t\t\thop 192\.0\.2\.2\n\t\t\t\}\n\t\t\}\n
+# A hop with a weight keeps its own block inside next's block.
+expect=stdout:pattern=\n\t\troute 10\.3\.0\.0/16 \{\n\t\t\tnext \{\n\t\t\t\thop 192\.0\.2\.1 \{\n\t\t\t\t\tweight 3\n\t\t\t\t\}\n\t\t\t\}\n\t\t\}\n
+# A deactivated next folds onto its lone hop with inactive: on the line.
+expect=stdout:pattern=\n\t\troute 10\.4\.0\.0/16 \{\n\t\t\tinactive: next hop 192\.0\.2\.1\n\t\t\tblackhole \{\n\t\t\t\}\n\t\t\}\n
+# One interface with nothing beneath it prints on next's line.
+expect=stdout:pattern=\n\t\troute 10\.5\.0\.0/16 \{\n\t\t\tnext interface ppp0\n\t\t\}\n
+# One weighted interface prints on next's line with its weight.
+expect=stdout:pattern=\n\t\troute 10\.6\.0\.0/16 \{\n\t\t\tnext interface ppp0 2\n\t\t\}\n
+# Two interfaces keep next's block and the grouped interface block.
+expect=stdout:pattern=\n\t\troute 10\.7\.0\.0/16 \{\n\t\t\tnext \{\n\t\t\t\tinterface \{\n\t\t\t\t\tppp0 2\n\t\t\t\t\teth0\n\t\t\t\t\}\n\t\t\t\}\n\t\t\}\n
+# No empty hop block survives anywhere in screen output.
+reject=stdout:pattern=hop 192\.0\.2\.\d+ \{\n\t+\}
