@@ -255,7 +255,7 @@ func (p *Parser) parseListInlineEntry(tree *Tree, name string, node *ListNode, k
 			if err != nil {
 				return p.errorf(tok, "%v", err)
 			}
-			if err := validateInlineListChildValue(node, children[childIdx], value); err != nil {
+			if err := validateInlineListChildValue(node, children[childIdx], value); p.refusesValue(err) {
 				return p.valueRefusal(tok, err, fileFix(children[childIdx]+" ", ";"), []string{key, children[childIdx]},
 					"invalid value for %s.%s: %v", name, children[childIdx], err)
 			}
@@ -344,7 +344,7 @@ func (p *Parser) setInlineLastChild(entry *Tree, name string, node *ListNode, ch
 	if err != nil {
 		return p.errorf(tok, "%v", err)
 	}
-	if err := validateInlineListChildValue(node, childName, value); err != nil {
+	if err := validateInlineListChildValue(node, childName, value); p.refusesValue(err) {
 		return p.valueRefusal(tok, err, fileFix(childName+" ", ";"), []string{childName}, "invalid value for %s.%s: %v", name, childName, err)
 	}
 	entry.Set(childName, value)
@@ -444,7 +444,7 @@ func (p *Parser) parseMultiLeaf(tree *Tree, name string, node *MultiLeafNode) er
 		return p.errorf(token{line: p.tok.line}, "expected value for %s, got ';'", name)
 	}
 	joined := textbuf.Join(words, " ")
-	if err := ValidateLeafValue(node.memberLeaf(), []string{name}, joined); err != nil {
+	if err := ValidateLeafValue(node.memberLeaf(), []string{name}, joined); p.refusesValue(err) {
 		return p.valueRefusal(token{kind: tokenSemicolon, line: p.tok.line}, err, fileFix(name+" ", ";"), nil, "invalid value for %s: %v", name, err)
 	}
 	tree.SetSlice(name, words)
@@ -501,10 +501,15 @@ func (p *Parser) parseBracketLeafList(tree *Tree, name string, node *BracketLeaf
 // `[ a b ]` as the single value "a b" -- which is why a unit could not carry
 // two addresses. An ordered SEQUENCE (ze:ordered) preserves duplicates.
 func (p *Parser) storeBracketLeafList(tree *Tree, name string, node *BracketLeafListNode, items []string, tok token) error {
-	if err := validateMembers(node.memberLeaf(), []string{name}, items); err != nil {
-		return p.valueRefusal(tok, err, fileFix(name+" [ ", " ];"), nil, "invalid value for %s: %v", name, err)
+	refusal := validateMembers(node.memberLeaf(), []string{name}, items)
+	if p.refusesValue(refusal) {
+		return p.valueRefusal(tok, refusal, fileFix(name+" [ ", " ];"), nil, "invalid value for %s: %v", name, refusal)
 	}
-	items = normalizeLeafListMembers(node, items)
+	// A refused member a parser keeps (KeepRefusedValues) leaves the members
+	// as written.
+	if refusal == nil {
+		items = normalizeLeafListMembers(node, items)
+	}
 
 	if node.Ordered {
 		tree.AppendSequence(name, items)
@@ -587,13 +592,17 @@ func (p *Parser) storeValueOrArray(tree *Tree, name string, node *ValueOrArrayNo
 
 	// Each member is judged against the leaf-list's enumeration, type and
 	// patterns, the refusal naming the member it refused.
-	if err := validateMembers(node.memberLeaf(), []string{name}, clean); err != nil {
-		return p.valueRefusal(tok, err, fileFix(name+" ", ";"), nil, "invalid value for %s: %v", name, err)
+	refusal := validateMembers(node.memberLeaf(), []string{name}, clean)
+	if p.refusesValue(refusal) {
+		return p.valueRefusal(tok, refusal, fileFix(name+" ", ";"), nil, "invalid value for %s: %v", name, refusal)
 	}
 	// Each member in its stored spelling (a bare host as its prefix), so the
-	// dedup and the deactivations below match the stored members.
-	clean = normalizeLeafListMembers(node, clean)
-	deactivated = normalizeLeafListMembers(node, deactivated)
+	// dedup and the deactivations below match the stored members. A refused
+	// member a parser keeps (KeepRefusedValues) leaves the members as written.
+	if refusal == nil {
+		clean = normalizeLeafListMembers(node, clean)
+		deactivated = normalizeLeafListMembers(node, deactivated)
+	}
 
 	// Store clean members; AppendSlice (not SetSlice) so repeated `name value;`
 	// statements accumulate per YANG (RFC 7950 sec 7.7) instead of the last one

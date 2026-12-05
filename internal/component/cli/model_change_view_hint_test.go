@@ -101,28 +101,3 @@ static {
 		})
 	}
 }
-
-// TestViewUnderAPathPlacesNoHintOnAnotherRow checks a view inside a context
-// while a validation issue is pending.
-//
-// VALIDATES: the view under `bgp` carries an empty line map and shows no
-// hint: its rows are numbered from the context, validation lines from the
-// root, and nothing positions one against the other yet.
-// PREVENTS: the hint of the root's second line drawn on the second row of the
-// context, which is another statement (a nil line map reads the two
-// numberings as one).
-func TestViewUnderAPathPlacesNoHintOnAnotherRow(t *testing.T) {
-	m, _ := topTestModel(t)
-	const hint = "check this statement"
-	m.validationErrors = []ConfigValidationError{{Line: 2, Message: hint}}
-	m.showHints = true
-
-	view := m.configViewAtPath([]string{"bgp"})
-	require.NoError(t, view.renderError)
-	require.GreaterOrEqual(t, len(splitDiffLines(view.content)), 2, "the context prints a second row:\n%s", view.content)
-	assert.NotNil(t, view.lineMapping, "a view under a path names its rows as unplaced")
-	assert.Empty(t, view.lineMapping)
-
-	m.setViewportData(*view)
-	assert.NotContains(t, m.viewportContent, hint)
-}

@@ -141,6 +141,9 @@ func (m *Model) setViewportData(data viewportData) {
 	content := sanitizeForDisplay(data.content)
 	data.originalContent = sanitizeForDisplay(data.originalContent)
 	var gutterLines map[int]int
+	// diffedLines maps the text the gutter diffed onto the validated text:
+	// the view's own content, or the full blocks that stand in for it.
+	diffedLines := data.lineMapping
 
 	// Apply diff gutter when original was explicitly provided, content differs,
 	// and the changes column is enabled. The changes column controls all change indicators
@@ -153,11 +156,13 @@ func (m *Model) setViewportData(data viewportData) {
 			content, gutterLines = annotateContentWithTreeDiff(data.originalContent, data.content, m.editor.schema)
 		} else {
 			// The line diff prints the texts it is given, so a view that holds
-			// the screen's short forms hands it the full blocks instead.
+			// the screen's short forms hands it the full blocks instead, and
+			// the map of those blocks with them.
 			texts := changeTexts{content: data.content, original: data.originalContent}
 			if data.fullBlocks != nil {
 				texts.content = sanitizeForDisplay(data.fullBlocks.content)
 				texts.original = sanitizeForDisplay(data.fullBlocks.original)
+				diffedLines = data.fullBlocks.lineMapping
 			}
 			content, gutterLines = annotateContentWithGutter(texts.original, texts.content)
 		}
@@ -171,11 +176,14 @@ func (m *Model) setViewportData(data viewportData) {
 		errs, warns = nil, nil
 	}
 
+	// The gutter numbers its rows against the text it diffed, so its map is
+	// composed with the map of that text, never with the map of another print
+	// of the view.
 	lineMapping := data.lineMapping
 	if gutterLines != nil {
-		if lineMapping != nil {
+		if diffedLines != nil {
 			for display, working := range gutterLines {
-				gutterLines[display] = lineMapping[working]
+				gutterLines[display] = diffedLines[working]
 			}
 		}
 		lineMapping = gutterLines
@@ -248,7 +256,8 @@ func (m *Model) recoverableForView(masked string) (*config.Tree, error) {
 }
 
 func (m *Model) candidateConfigView(path []string, masked string, recoverable *config.Tree) *viewportData {
-	mapping := m.validationLineMapping(masked, path)
+	place := m.validationLinePlacer(path)
+	mapping := place(masked)
 	if recoverable != nil {
 		// The operator can copy this candidate back into Ze. Grouped change
 		// markers and prior values belong to the masked comparison view.
@@ -265,40 +274,71 @@ func (m *Model) candidateConfigView(path []string, masked string, recoverable *c
 	// With a change to mark, the view is the change view, which prints full
 	// blocks and never a short form. At the root the tree diff writes them from
 	// the two trees; under a path the gutter line-diffs two texts, so the view
-	// carries them in config.FormFile for it (viewportData.fullBlocks).
+	// carries them in config.FormFile for it (viewportData.fullBlocks), with
+	// their own map onto the validated text: their rows are not the rows of
+	// the screen's text the view holds.
 	if len(path) != 0 && view.originalContent != masked {
+		blocks := m.editor.displayContentAtPath(path, config.FormFile)
 		view.fullBlocks = &changeTexts{
-			content:  m.editor.displayContentAtPath(path, config.FormFile),
-			original: m.editor.displayOriginalContentAtPath(path, config.FormFile),
+			content:     blocks,
+			original:    m.editor.displayOriginalContentAtPath(path, config.FormFile),
+			lineMapping: place(blocks),
 		}
 	}
 	return view
 }
 
-// validationLineMapping maps a view of the whole configuration to the text
-// runValidation checked, which is the screen's text (Editor.ContentAtPath). An
+// validationLineMapping maps content, a view at path, to the text
+// runValidation checked, which is the screen's text of the whole
+// configuration (Editor.ContentAtPath): for each row, the 1-based line of
+// that text it stands for. Nil means the view is that text row for row. An
+// empty map places no hint.
+func (m *Model) validationLineMapping(content string, path []string) map[int]int {
+	return m.validationLinePlacer(path)(content)
+}
+
+// validationLinePlacer answers the function that maps a view at path to the
+// validated text (validationLineMapping). A view under a path and the full
+// blocks of its change view are two prints of the same statements, so a
+// caller that draws both asks once and places each.
+//
+// At the root the view is the validated text, or opens its lines
+// (rootLineMapping). Under a path the view's rows are numbered from its
+// context and validation lines from the root, so the placer first finds the
+// lines of the validated text the view prints (Editor.validatedSpanAt), then
+// reads the view's rows against them. When it cannot find them it answers an
+// empty map for every content, never nil: a nil map would read the two
+// numberings as one and put a hint on another statement's row.
+//
+// A hint on the line that opens the context itself (`peer edge {` for a
+// missing mandatory field or a duplicate remote address) is on no row of a
+// view under that path, which starts after that line: `show | errors` names
+// it and `top show` draws it.
+func (m *Model) validationLinePlacer(path []string) func(content string) map[int]int {
+	if len(m.validationErrors)+len(m.validationWarnings) == 0 {
+		return func(string) map[int]int { return nil }
+	}
+	validated := m.editor.ContentAtPath(nil)
+	if len(path) == 0 {
+		return func(content string) map[int]int { return m.rootLineMapping(content, validated) }
+	}
+	span, placed := m.editor.validatedSpanAt(validated, path)
+	if !placed {
+		return func(string) map[int]int { return map[int]int{} }
+	}
+	return span.positions
+}
+
+// rootLineMapping maps a view of the whole configuration to validated. An
 // ephemeral login password can add a canonical placeholder row to the view,
 // and open the short line of its entry into a block to hold it. A compare
 // prints every block the screen folds. Both are rows opening the validated
 // text's lines, which unfolding reads: a hint stays on the row of the
 // statement it names, and the rows the validated text does not print carry
 // none.
-//
-// A view under a path answers an empty map, which places no hint: its rows
-// are numbered from its context and validation lines from the root, and
-// nothing here knows which validated line the view's first row is. A nil map
-// would read the two numberings as one and put a hint on another statement's
-// row.
-func (m *Model) validationLineMapping(content string, path []string) map[int]int {
-	if len(m.validationErrors)+len(m.validationWarnings) == 0 {
-		return nil
-	}
+func (m *Model) rootLineMapping(content, validated string) map[int]int {
 	positions := make(map[int]int)
-	if len(path) != 0 {
-		return positions
-	}
 	e := m.editor
-	validated := e.ContentAtPath(nil)
 	if strings.Count(content, "\n") == strings.Count(validated, "\n") {
 		return nil
 	}

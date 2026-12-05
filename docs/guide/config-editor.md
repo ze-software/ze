@@ -404,9 +404,24 @@ replace it. An invalid intermediate edit, such as copying a peer before changing
 its duplicate remote IP, therefore keeps the peer's configuration visible.
 While you have pending changes, the view at the root prints full blocks, and a
 hint sits on the line of the statement it names: on `hop 192.0.2.1 {` for a
-route the plain `show` prints as `next hop 192.0.2.1`. A `show` inside an
-`edit` context shows no hints; `top show` shows them.
-<!-- source: internal/component/cli/model_render.go -- highlightValidationIssues, Model.validationLineMapping -->
+route the plain `show` prints as `next hop 192.0.2.1`.
+
+A `show` inside an `edit` context, and a `show` of a path such as `show bgp
+peer`, place their hints the same way: each hint sits on the row of the
+statement it names, the row `top show` marks. Two cases show no hint in such
+a view:
+
+- A hint on the line that opens the context itself, such as `peer edge {` for
+  a missing mandatory field. The view starts after that line. `show | errors`
+  lists the issue, and `top show` and `show bgp peer` draw it on its line.
+- A context the editor cannot place in the validated text: a candidate whose
+  text does not parse for a reason other than a value (a broken structure, a
+  list key out of its type), and a block that is not written statement by
+  statement. `top show` shows those hints. A value out of its type or range,
+  such as `receive-hold-time 1` set through the API, does not stop the
+  placement: its hint sits on its statement's row.
+<!-- source: internal/component/cli/model_render.go -- highlightValidationIssues, Model.validationLineMapping, Model.validationLinePlacer -->
+<!-- source: internal/component/cli/validated_span.go -- Editor.validatedSpanAt -->
 <!-- source: internal/component/cli/line_fold.go -- unfolding -->
 
 In the SSH editor and the web terminal, `commit now` is refused when your

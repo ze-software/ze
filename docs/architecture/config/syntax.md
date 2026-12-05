@@ -279,13 +279,52 @@ block and the removed rows map to no line, so a hint is drawn once and never
 on a statement it does not name. A row the screen prints as it stands maps to
 its line one to one. `show | compare` shows only what changed, which is not
 the validated text, and places no hint. When one of its sides does not parse,
-it prints both whole, in full blocks, and a compare of the candidate at the
-root then places its hints through the same reader.
+it prints both whole, in full blocks, and a compare of the candidate then
+places its hints through the same reader, at the root and, as the next
+paragraph states, under a path.
 
-A view under a path (a `show` after `edit bgp`) places no hint. Its rows are
-numbered from the context and validation lines from the root, and nothing
-positions one against the other yet; `top show` draws the root view with its
-hints.
+A view under a path (a `show` after `edit bgp peer edge`, `show bgp peer`, a
+path that ends on a leaf) numbers its rows from its own first statement, and
+validation numbers its lines from the root. The editor places one against the
+other by reading the validated text back with a parser that records the line
+of each statement (`Parser.RecordStatements`), then following the view's path
+in that tree. That parser stores a value it would refuse for its type or its
+YANG restrictions as written (`Parser.KeepRefusedValues`): a candidate can
+hold such a value, written by an API client that leaves the check to commit
+time, and the validator's hint for it names its statement's line, so the
+read-back must hold that statement too. The tree read back only places rows
+and is discarded; no other parse keeps a refused value.
+
+| The path ends on | Its rows start on |
+|------------------|-------------------|
+| A block the parser read statement by statement | The first row of the block's first statement, after the block's head comments, which a view under a path does not print |
+| A bare list | The first row of the first entry's statement |
+| A leaf | The first row of the leaf's statement |
+| A container the screen folds onto its line (`next hop 192.0.2.1`, `bgp router-id 192.0.2.2`), or a leaf of it | That line, which ends with the view's one row |
+
+A statement's first row is its first leading comment, or its own line when it
+has none. The path enters a container by its name and a list entry by its
+place in the order the printer writes the list, never by its storage key: of
+two entries written `peer edge` the candidate can hold the survivor as
+`edge#1` while the text read back holds it as `edge` ("Entries written under
+one key"). The rows the view would print from the tree read back are then
+compared with the validated text at that place, and the same reader as above
+matches the view's rows to them, in the screen's short forms or in the full
+blocks of the change view.
+
+The view places no hint when one of these steps cannot answer: the validated
+text does not parse for a reason other than a value (a broken structure, a
+refused list key), the path reaches nothing, the block is one the parser
+does not read statement by statement (a freeform or flex body, a row of
+positional values), or the lines found are not the view's rows. No hint is
+shown rather than one on another statement's row; `top show` draws the root
+view with its hints.
+
+A hint on the line that opens the context itself (`peer edge {`, for a
+missing mandatory field or a duplicate remote address) is on no row of the
+view under that path, which starts after that line ("Design decisions").
+`show | errors` names it, and `top show` and the view of the bare list (`show
+bgp peer`) draw it.
 
 Two statements the file form prints on one line follow the same rule:
 
@@ -303,6 +342,10 @@ Two statements the file form prints on one line follow the same rule:
 <!-- source: internal/component/cli/line_fold.go -- unfolding, unfoldedRest -->
 <!-- source: internal/component/cli/model_render.go -- Model.validationLineMapping -->
 <!-- source: internal/component/cli/model_commands_show.go -- compareViewUnpruned -->
+<!-- source: internal/component/cli/model_render.go -- Model.validationLinePlacer -->
+<!-- source: internal/component/cli/validated_span.go -- Editor.validatedSpanAt, readBackTarget.start, readBackWalk.pairedListKey -->
+<!-- source: internal/component/config/parser_record.go -- Parser.RecordStatements, Parser.Statements, Parser.KeepRefusedValues -->
+<!-- source: internal/component/config/parser_comments.go -- commentScope.end -->
 <!-- source: internal/component/cli/editor.go -- Editor.ContentAtPath -->
 
 Repeated Flex values keep the container's block on the screen too, because

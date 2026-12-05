@@ -73,19 +73,93 @@ hints needs a design of its own.
   reads nil as identity, so the view's row i took the hint of root line i,
   which belongs to another statement. The work landing on 2026-12-05 answers an
   empty map for every path view: no hint rather than a wrong one, pinned by
-  `TestViewUnderAPathPlacesNoHintOnAnotherRow`. `docs/guide/config-editor.md`
+  `TestViewUnderAPathPlacesNoHintOnAnotherRow` (deleted once the design below
+  placed the hints; the empty map of a view that cannot be placed is pinned by
+  `TestUnplaceableViewUnderAPathPlacesNoHint`). `docs/guide/config-editor.md`
   now says a `show` inside an `edit` context shows no hints and `top show`
   shows them. Placing the hints needs to know which validated line a path
   view's first row is. The printer keeps no record of which statement owns
   which line. Searching the root text for the subtree is unsafe: a subtree
   can repeat, identical lines can sit under two parents, and the path can run
-  through a folded line. Two structural candidates came up: (1) the tree-diff
-  walker records the row range of the node at the path; (2) the printer
-  answers the line a subtree starts on. Not designed.
+  through a folded line.
+
+  **Design (approved by Thomas on 2026-12-05; his answer, voice-transcribed,
+  was "ok A").** Existing mechanisms it extends: the comment scope of the
+  config parser, which already visits every statement of a block once; the
+  printer's list order; the reader that matches full-block rows to the
+  screen's short lines (`unfolding`); and the view printer of a path
+  (`serializeView`).
+
+  1. Parser record. The config parser gains an opt-in record, enabled the way
+     `SkipUnknownRoots` is: for each block, its statements in order, each with
+     its name, its first row (the line of its first leading comment, else of
+     its first word), its own line, and the tree it stored (none for a leaf).
+     The comment scope writes it in one place, where it ends a statement. A
+     block no comment scope reads has no record: a freeform or flex body, an
+     inline-list entry, a row of positional values, a container written on
+     its statement's line.
+     → Decision: opt-in, so every other parse pays nothing.
+     The read-back for placement also keeps a value the parser would refuse
+     for its type or its YANG restrictions as written, by a second opt-in
+     mode (`KeepRefusedValues`), so a candidate an API client wrote with such
+     a value (`receive-hold-time 1`) reads back whole and the validator's hint
+     on that statement is placed. A list key and every structural error stay
+     refused. The tree read back is discarded after placement.
+     → Decision (main thread, 2026-12-05): a lenient read for placement only,
+     never a record kept by a refusing parse; no other parse changes.
+  2. Position walk. The editor follows the view's path in the candidate tree
+     and in the tree read back from the validated text at once: a container
+     by name, a list entry by its place in the printer's order.
+     → Constraint: never by storage key. Of two entries written `peer edge`
+     the candidate can hold the survivor as `edge#1` while the text read back
+     holds it as `edge`. The two lists must agree, place by place, on the key
+     as written and on being deactivated, or the walk answers nothing.
+  3. Start line. A block starts on the first row of its first statement; a
+     bare list on the first row of its first entry; a leaf on the first row
+     of its statement in its parent's record; a container the screen folds
+     onto its line (`next hop X`, `bgp router-id X`) on that statement's line.
+  4. Baseline. The view at the translated path is printed from the read-back
+     tree, masked, in the screen's form, and the validated text must hold
+     exactly those rows at the start line, dedented by the first row's indent
+     (folded: the line ends with the one row).
+     → Constraint (found in implementation): the validated text holds each
+     secret's value and the view holds its placeholder, so a row that holds a
+     placeholder is compared with the same line of the masked print of the
+     whole read-back tree, which must have the validated text's line count.
+  5. Map. The view's rows are matched to the baseline by the `unfolding`
+     reader and shifted by the start line. Any miss in steps 2 to 5 answers
+     the empty map, never nil, because nil means identity.
+  6. Change view. The full blocks the gutter diffs under a path get their own
+     map, built from their own text, and the gutter's map is composed with
+     the map of the text it diffed.
+  7. Header hints (Thomas's option A). A hint whose line opens the context
+     itself, such as `peer edge {` for a missing mandatory field or a
+     duplicate remote address, is not shown in that context's view. The
+     status line names `show | errors`, and `top show` draws it. Recorded as
+     a row of the Design decisions section of
+     `docs/architecture/config/syntax.md`.
+  8. Defect found on the way, fixed in this work (AC-2): the peer field
+     search of the validator matched only a line that starts with the field,
+     so a value error under a container the screen folds onto one line
+     (`timer receive-hold-time 2`) fell back to the peer header.
+  9. The web terminal reaches the same placement through the editor's
+     command transport, proven by a unit in the web component.
+
+  State on 2026-12-05: implemented by an editing agent; the main thread ran
+  the config, cli and web packages, and one new test,
+  `TestChangeViewUnderAPathPlacesTheHint`, failed on a wrong expectation (it
+  asserted the change view prints `timer` on no row, but the file form keeps
+  a container's one leaf on its line). That test now asserts the folds the
+  file form opens (static routes) and keeps the peer case's placement. The
+  lenient read of step 1 and its tests were added the same day, and the
+  re-run of the owed tests waits on the main thread. The test judge approved
+  deleting `TestViewUnderAPathPlacesNoHintOnAnotherRow`; its guard (an empty
+  map, never nil, for a view that cannot be placed) is pinned by
+  `TestUnplaceableViewUnderAPathPlacesNoHint`.
 
 -> Constraint: none of the four items above is a correctness gap. The fifth
-is a missing capability, not a wrong answer: since 2026-12-05 a path view
-shows no hint, and the guide says so. The AC-1 tail is explicitly
+was a missing capability, not a wrong answer: a path view showed no hint,
+and the guide said so, until the design above placed them. The AC-1 tail is explicitly
 cosmetic (enforcement lands elsewhere and is done); the nushell item leaves three
 working shells; both 2026-08-03 items are vocabulary and ergonomics on surfaces that
 work today. Do not let the spec's existence imply urgency it does not have.
@@ -152,7 +226,9 @@ work today. Do not let the spec's existence imply urgency it does not have.
 
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
-| AC-1 | A candidate with a validation error inside `bgp peer edge`, shown by `show` after `edit bgp peer edge`, including a peer that repeats a line another peer also holds and a path through a folded line | The hint sits on the row of the statement it names, the same statement `top show` marks, and no other row carries it; `docs/guide/config-editor.md` no longer says a view under a path shows no hints |
+| AC-1 | A candidate with a validation error inside `bgp peer edge`, shown by `show` after `edit bgp peer edge`, including a peer that repeats a line another peer also holds, a path through a folded line, the change view under a path, and a value the config parser refuses that an API client wrote (`receive-hold-time 1`, the fixture of `test/editor/validation/error-display.et`) | The hint sits on the row of the statement it names, the same statement `top show` marks, and no other row carries it; a view the editor cannot place shows no hint (an empty map, never nil); `docs/guide/config-editor.md` no longer says a view under a path shows no hints |
+| AC-2 | A value error on a leaf whose container the screen folds onto one line inside a peer (`timer receive-hold-time 2`) | The issue's line is that folded line, not the peer's header line (scope widened on 2026-12-05 for the defect found while implementing AC-1) |
+| AC-3 | A validation issue whose line opens the context (`peer edge {`), shown by `show` after `edit bgp peer edge` | No row of that view carries the hint; `show bgp peer` and `top show` draw it on the header row (Thomas's option A, 2026-12-05) |
 | (fill during design) | | |
 
 ## 🧪 TDD Test Plan
@@ -160,13 +236,22 @@ work today. Do not let the spec's existence imply urgency it does not have.
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| (fill during design) | | | |
+| `TestParserRecordsStatementLines`, `TestParserRecordsARepeatedEntry`, `TestParserRecordsNoStatementOfAScopelessBlock` | `internal/component/config/parser_record_test.go` | AC-1: the record's lines for a head comment and a blank line, leading comments, a folded container line, a repeat, and a block with no scope | written, not run |
+| `TestParserKeepsARefusedValueForPlacement` | `internal/component/config/parser_record_test.go` | AC-1: a parser without `KeepRefusedValues` refuses a value outside its type on its line; with it the value is stored as written and every statement is recorded; a broken structure is still refused | written, not run |
+| `TestViewUnderAPathPlacesTheHintOnItsStatement`, `TestBareListAndLeafViewsPlaceTheHint`, `TestFoldedContextPlacesTheHint`, `TestChangeViewUnderAPathPlacesTheHint`, `TestTwinContextsShowTheHintInOneOnly`, `TestSurvivingTwinKeepsItsHint`, `TestHeadCommentInTheContextBlock`, `TestFreeformContextPlacesNoHint`, `TestSecretRowDoesNotLoseTheContextItsHints` | `internal/component/cli/validated_span_test.go` | AC-1 | written; `TestChangeViewUnderAPathPlacesTheHint` rewritten after a wrong expectation, not re-run |
+| `TestRefusedValuePlacesTheParserHint` | `internal/component/cli/validated_span_test.go` | AC-1: a candidate holding `receive-hold-time 1` set through `Editor.SetValue`, the validator's issue placed on `timer receive-hold-time 1` in the views of the peer and of `timer` | written, not run |
+| `TestUnplaceableViewUnderAPathPlacesNoHint` | `internal/component/cli/validated_span_test.go` | AC-1: a view under a path the editor cannot place (a two-statement flex block; a freeform view prints no row, so the first fixture never reached the guard) carries an empty map, not nil, and no hint, with the gutter off and on; red if `Model.validationLinePlacer` answers nil there | written; fixture changed after the first run, not re-run |
+| `TestContextHeaderHintIsNotShownInItsOwnView` | `internal/component/cli/validated_span_test.go` | AC-3 | written, not run |
+| `TestValueErrorUnderAFoldedContainer`, `TestFoldedValueErrorNamesItsOwnContainer`, `TestFindFoldedFieldInPeer` | `internal/component/cli/validator_fold_value_test.go` | AC-2 | written, not run |
+| `TestWebTerminalShowsHintsUnderAPath` | `internal/component/web/editor_hint_in_context_test.go` | AC-1 through the web terminal's producer | written, not run |
+| `TestViewUnderAPathPlacesNoHintOnAnotherRow` | `internal/component/cli/model_change_view_hint_test.go` | Superseded: it pinned the empty map of a path view. Its PREVENTS assertion lives on in `TestViewUnderAPathPlacesTheHintOnItsStatement`, and its empty-map guard in `TestUnplaceableViewUnderAPathPlacesNoHint` | deleted, the test judge approved |
 
 ### Functional Tests
 <!-- Provisional -- confirmed at the DESIGN gate. -->
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
 | `cli-completion-nushell` | `test/ui/cli-completion-nushell.ci` | An operator using nushell gets the same completions bash/zsh/fish already give. | planned |
+| `hint-in-edit-context` | `test/editor/validation/hint-in-edit-context.et` (drafted at `test/draft/editor/validation/`) | An operator types `edit bgp peer edge`, then `show`, on a peer with no local AS, and sees the hint on the `session {` row. | drafted, not run |
 
 ## Files to Modify
 - (fill during design)
@@ -179,6 +264,7 @@ work today. Do not let the spec's existence imply urgency it does not have.
 ### Wrong Assumptions
 | What was assumed | What was true | How discovered | Impact |
 |------------------|---------------|----------------|--------|
+| The change view under a path prints no `timer receive-hold-time 180` line, since it prints full blocks | The file form keeps a container's one leaf on its line (`Form.canInlineContainer`, the rule that keeps `bgp router-id X`); only the edge fold of a key-only entry and the one-row group fold are screen-only | `TestChangeViewUnderAPathPlacesTheHint` failed in the main thread's run, 2026-12-05 | The test now asserts the static-route folds the file form opens, and keeps the peer case's placement only |
 
 ### Failed Approaches
 | Approach | Why abandoned | Replacement |
@@ -208,6 +294,11 @@ work today. Do not let the spec's existence imply urgency it does not have.
 
 ## Known Limitations
 - (fill during design)
+- The value error of AC-2 is reached only by an issue the YANG tree walk
+  reports and the parser accepts. `receive-hold-time 2` itself is refused by
+  the parser (`range "0 | 3..65535"` in the BGP config model), whose error
+  carries its own line, so the fix is proven on the line search, not through
+  the validator's entry point.
 
 ## Review Gate
 

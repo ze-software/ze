@@ -1106,6 +1106,21 @@ func ListEntryKeys(entries map[string]*Tree, order []string) []string {
 	return keys
 }
 
+// ListKeysAsPrinted returns the storage keys of list name in the order every
+// printer writes its entries (ListEntryKeys), nil for a list with no entry.
+// A reader that pairs the entries of a tree with those of the tree parsed
+// back from its print pairs them by this order, never by storage key: the
+// parser gives a repeated key the first free generated key, which need not be
+// the one the printed tree stored the entry under.
+func (t *Tree) ListKeysAsPrinted(name string) []string {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	if len(t.lists[name]) == 0 {
+		return nil
+	}
+	return ListEntryKeys(t.lists[name], t.listOrder[name])
+}
+
 // inlineLeafListEntry reports whether a list entry renders as one line,
 // "name key [ member member ]", and returns the members when it does.
 //

@@ -731,12 +731,11 @@ func (v *ConfigValidator) validatePeer(peer peerRef, groupTree, bgpTree *config.
 	peerMap := resolved.ToMap()
 	yangErrs := v.yangValidator.ValidateTree(peerYANGPath, peerMap)
 	for i := range yangErrs {
-		field := yangLeafName(yangErrs[i].Path)
 		severity := severityError
 		if yangErrs[i].Type == yang.ErrTypeMissing {
 			severity = severityWarning
 		}
-		line := findErrorLine(lines, peer.at, field, yangErrs[i].Type)
+		line := findErrorLine(lines, peer.at, yangErrs[i].Path, yangErrs[i].Type)
 		ve := v.peerIssue(line, severity, peer, &yangErrs[i])
 		if severity == severityWarning {
 			*warns = append(*warns, ve)
@@ -965,16 +964,35 @@ func peerFieldPath(peerAddr, groupName string, field []string) []string {
 	return append(append(path, keyPeer, peerAddr), field...)
 }
 
-// findErrorLine returns the source line for a YANG error.
-// Missing fields highlight the peer header; value errors highlight the field itself.
-func findErrorLine(lines []string, peer entryAddress, field string, errType yang.ErrorType) int {
+// findErrorLine returns the source line for a YANG error at path.
+// Missing fields highlight the peer header; value errors highlight the field
+// itself: the line that starts with it, else the line of its container when
+// the screen folded the container onto it (`timer receive-hold-time 2`). A
+// field with no line of its own in the block, such as a value inherited from
+// a group, highlights the peer header.
+func findErrorLine(lines []string, peer entryAddress, path string, errType yang.ErrorType) int {
 	if errType == yang.ErrTypeMissing {
 		return findPeerLine(lines, peer)
 	}
+	container, field := yangContainerAndLeaf(path)
 	if line := findFieldInPeer(lines, peer, field); line > 0 {
 		return line
 	}
+	if line := findFoldedFieldInPeer(lines, peer, container, field); line > 0 {
+		return line
+	}
 	return findPeerLine(lines, peer)
+}
+
+// yangContainerAndLeaf splits a YANG path into its last segment, the leaf,
+// and the segment before it, the node that holds the leaf. The container is
+// "" for a path of one segment, which names no line a container is folded
+// onto.
+func yangContainerAndLeaf(path string) (container, leaf string) {
+	if holder, last, found := strings.CutLast(path, config.PathSep); found {
+		return yangLeafName(holder), last
+	}
+	return "", path
 }
 
 // findPeerLine returns the 1-based line number of the peer's own line in the
@@ -1055,26 +1073,63 @@ func findDeepestParentLine(lines []string, peer entryAddress, reqPath []string, 
 // container folded onto it) is the whole entry: no field sits beneath it, and
 // the lines after it belong to the next statement, such as `peer B {`.
 func findFieldInPeer(lines []string, peer entryAddress, field string) int {
-	header := findPeerLine(lines, peer)
-	if header == 0 {
-		return 0
-	}
-	opened := strings.TrimSpace(lines[header-1])
-	depth := strings.Count(opened, "{") - strings.Count(opened, "}")
-	if depth <= 0 {
-		return 0
-	}
-	for i := header; i < len(lines); i++ {
+	from, to := peerBlockRange(lines, peer)
+	for i := from; i < to; i++ {
 		trimmed := strings.TrimSpace(lines[i])
-		depth += strings.Count(trimmed, "{") - strings.Count(trimmed, "}")
-		if depth <= 0 {
-			break
-		}
 		if strings.HasPrefix(trimmed, field+" ") || strings.HasPrefix(trimmed, field+";") {
 			return i + 1
 		}
 	}
 	return 0
+}
+
+// findFoldedFieldInPeer returns the 1-based line number, inside the peer's
+// block, of container when the screen folded it onto its one statement and
+// that statement is field: `timer receive-hold-time 2` for the container
+// timer and the field receive-hold-time, as findFieldLine answers a folded
+// block. It answers 0 when the block holds no such line. Both names are
+// matched, so `local ip 192.0.2.9` is never the line of the ip under remote.
+// A line that opens or closes a block folds nothing: `timer {` holds its
+// field on a line of its own, which findFieldInPeer answers.
+func findFoldedFieldInPeer(lines []string, peer entryAddress, container, field string) int {
+	from, to := peerBlockRange(lines, peer)
+	for i := from; i < to; i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		if strings.ContainsAny(trimmed, "{}") {
+			continue
+		}
+		if !strings.HasPrefix(trimmed, container+" ") {
+			continue
+		}
+		if line := foldedFieldLine(trimmed, container, field, i+1); line > 0 {
+			return line
+		}
+	}
+	return 0
+}
+
+// peerBlockRange answers the lines inside the peer's block as the half-open
+// range [from, to) of indexes into lines: from the line after the peer's own
+// (findPeerLine) up to the line that closes the block. The range is empty
+// for a peer no line names, and for a peer line that opens no block.
+func peerBlockRange(lines []string, peer entryAddress) (from, to int) {
+	header := findPeerLine(lines, peer)
+	if header == 0 {
+		return 0, 0
+	}
+	opened := strings.TrimSpace(lines[header-1])
+	depth := strings.Count(opened, "{") - strings.Count(opened, "}")
+	if depth <= 0 {
+		return 0, 0
+	}
+	for i := header; i < len(lines); i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		depth += strings.Count(trimmed, "{") - strings.Count(trimmed, "}")
+		if depth <= 0 {
+			return header, i
+		}
+	}
+	return header, len(lines)
 }
 
 // findFieldLine returns the 1-based line number of a field inside a named block.

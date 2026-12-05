@@ -32,6 +32,11 @@ type commentScope struct {
 	started bool
 	leading []string
 	mark    int
+	// firstRow and line are where the statement begin last answered starts:
+	// the line of its first leading comment (the head left out), else of its
+	// first word, and the line of that word.
+	firstRow int
+	line     int
 }
 
 // newCommentScope starts the scope of a block whose statements land in block.
@@ -62,6 +67,11 @@ func (s *commentScope) begin() token {
 	}
 	s.started = true
 	s.leading = commentTexts(comments)
+	s.line = tok.line
+	s.firstRow = tok.line
+	if len(comments) > 0 {
+		s.firstRow = comments[0].line
+	}
 	s.mark = s.parser.tok.takenMark()
 	return tok
 }
@@ -69,12 +79,16 @@ func (s *commentScope) begin() token {
 // end attaches the leading comments kept by begin, then those read inside the
 // statement, to the statement just parsed: the container or list entry the
 // parser recorded in stmtTree, else leaf name (or its member line) in tree.
+// It is also the one place a recording parser notes where the statement sits
+// (Parser.Statements), from the two lines begin kept.
 func (s *commentScope) end(tree *Tree, name, member string) {
 	slot := tree.commentSlotOfLeaf(name, member)
-	if s.parser.stmtTree != nil {
-		slot = s.parser.stmtTree.commentSlotOfBlock()
+	stored := s.parser.stmtTree
+	if stored != nil {
+		slot = stored.commentSlotOfBlock()
 		s.parser.stmtTree = nil
 	}
+	s.parser.recordStatement(s.block, StatementPosition{Name: name, FirstRow: s.firstRow, Line: s.line, Tree: stored})
 	slot.addLeading(s.leading)
 	slot.addLeading(commentTexts(s.parser.tok.takeConsumed(s.mark)))
 	s.leading = nil

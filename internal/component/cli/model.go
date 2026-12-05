@@ -78,30 +78,41 @@ var (
 				Background(lipgloss.Color("58"))
 )
 
-// viewportData bundles content with its line mapping for display.
-// This ensures content and mapping always travel together, avoiding implicit coupling.
 // changeTexts is the pair of texts a diff gutter compares: the content a view
-// shows and the original it is marked against.
+// shows and the original it is marked against. lineMapping places the rows
+// of content in the validated text, as viewportData.lineMapping places the
+// rows of the view's own content.
 type changeTexts struct {
-	content  string
-	original string
+	content     string
+	original    string
+	lineMapping map[int]int
 }
 
+// viewportData bundles content with its line mapping for display.
+// This ensures content and mapping always travel together, avoiding implicit coupling.
 type viewportData struct {
-	renderError     error       // A protected credential could not be prepared for the requested view.
-	recoverable     bool        // The viewport contains credentials released by the edit policy.
-	content         string      // The text content to display
-	originalContent string      // Original content for diff gutter
-	hasOriginal     bool        // True when originalContent was explicitly set (distinguishes "not set" from "empty = new block")
-	forceChanges    bool        // Force diff gutter even when changes column is disabled (used by show changes and show | compare)
-	lineMapping     map[int]int // Maps displayed line (1-based) to original line (1-based), nil for full content
+	renderError     error  // A protected credential could not be prepared for the requested view.
+	recoverable     bool   // The viewport contains credentials released by the edit policy.
+	content         string // The text content to display
+	originalContent string // Original content for diff gutter
+	hasOriginal     bool   // True when originalContent was explicitly set (distinguishes "not set" from "empty = new block")
+	forceChanges    bool   // Force diff gutter even when changes column is disabled (used by show changes and show | compare)
+
+	// lineMapping maps each row of content (1-based) to the line of the
+	// validated text it stands for (1-based), at the root and under a path
+	// alike (Model.validationLineMapping). Nil means content is the validated
+	// text row for row. A row with no entry carries no hint, so an empty map
+	// places none.
+	lineMapping map[int]int
 
 	// fullBlocks holds content and originalContent in config.FormFile, for a
 	// view under a path whose two texts print the screen's short forms and
 	// differ. The diff gutter line-diffs two texts there, and a change view
-	// never prints a short form, so it diffs these. Nil at the root, where the
-	// tree diff reads the trees and writes its own lines, for a view with no
-	// change to mark, and for a compare, whose texts are full blocks already.
+	// never prints a short form, so it diffs these, and places its rows
+	// through their own lineMapping: the rows of the full blocks are not the
+	// rows of content. Nil at the root, where the tree diff reads the trees
+	// and writes its own lines, for a view with no change to mark, and for a
+	// compare, whose texts are full blocks already.
 	fullBlocks *changeTexts
 
 	// noValidationHighlight suppresses validation error/warning styling for views

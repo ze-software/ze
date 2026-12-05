@@ -1,6 +1,7 @@
 // Design: docs/architecture/config/syntax.md — the screen's short forms, and the full blocks that open them
 // Related: diff_tree.go — renderDiffLines maps the change view's rows onto the working text
 // Related: model_render.go — validationLineMapping maps a view onto the validated text
+// Related: validated_span.go — the lines of the validated text a view under a path prints
 
 package cli
 
@@ -23,8 +24,11 @@ import "strings"
 //
 // It is the one reader of this shape: the change view's rows against the
 // working text (renderDiffLines) and a view against the validated text
-// (Model.validationLineMapping) both walk it. The zero value has nothing
-// open. NOT safe for concurrent use.
+// (Model.validationLineMapping) both walk it. The view is the whole
+// configuration against the whole validated text, or a view under a path
+// against the lines of that text the path prints (validatedSpan), in the
+// screen's short forms or in the full blocks of its change view. The zero
+// value has nothing open. NOT safe for concurrent use.
 type unfolding struct {
 	line     int      // 1-based number of the short line the rows are opening
 	rest     string   // what that line holds that no row printed yet, as its row prints it; "" once printed

@@ -50,6 +50,14 @@ type Parser struct {
 	// skipUnknownRoots enables skips at the top level and at projected
 	// ancestors. Only the first pass uses it.
 	skipUnknownRoots bool
+	// recording is enabled only by RecordStatements. statements then holds,
+	// for each block a comment scope parsed, where its statements sit in the
+	// text (parser_record.go). It is nil until a recording parse stores one.
+	recording  bool
+	statements map[*Tree][]StatementPosition
+	// keepRefusedValues is enabled only by KeepRefusedValues: a value its
+	// check refuses is stored as written (parser_record.go, refusesValue).
+	keepRefusedValues bool
 }
 
 // NewParser creates a new parser with the given schema.
@@ -73,6 +81,7 @@ func (p *Parser) Parse(input string) (*Tree, error) {
 	p.tok = newTokenizer(input)
 	p.warnings = nil
 	p.stmtTree = nil
+	p.statements = nil
 	p.path = nil
 	tree, err := p.refuseUnterminated(p.parseRoot())
 	return tree, namedRefusal(err)
@@ -118,6 +127,7 @@ func (p *Parser) ParseAt(input string, contextPath []string) (*Tree, error) {
 	p.tok = newTokenizer(input)
 	p.warnings = nil
 	p.stmtTree = nil
+	p.statements = nil
 	context := slices.Clip(slices.Clone(contextPath))
 	p.path = slices.Clone(context)
 	var known []string
@@ -388,7 +398,7 @@ func (p *Parser) parseInactiveBracketMember(tree *Tree, name string, node *Brack
 		return member, nil
 	}
 	if !present {
-		if err := ValidateLeafValue(node.memberLeaf(), []string{name}, member); err != nil {
+		if err := ValidateLeafValue(node.memberLeaf(), []string{name}, member); p.refusesValue(err) {
 			end := token{kind: tokenSemicolon, line: tok.line}
 			return "", p.valueRefusal(end, err, fileFix("inactive: "+name+" ", ";"), nil, "invalid value for %s: %v", name, err)
 		}
@@ -552,14 +562,18 @@ func (p *Parser) parseLeaf(tree *Tree, name string, node *LeafNode) error {
 	value = decoded
 
 	// Validate value type and YANG restrictions (works on decoded plaintext too).
-	if err := ValidateLeafValue(node, []string{name}, value); err != nil {
-		return p.valueRefusal(tok, err, leafFix(node, name, value), nil, "invalid value for %s: %v", name, err)
+	refusal := ValidateLeafValue(node, []string{name}, value)
+	if p.refusesValue(refusal) {
+		return p.valueRefusal(tok, refusal, leafFix(node, name, value), nil, "invalid value for %s: %v", name, refusal)
 	}
 
 	// Rewrite the accepted value into the one spelling the tree stores
 	// (enable to true, an asdot AS number to its decimal value, a bare host
-	// address on a prefix leaf to /32 or /128).
-	value = NormalizeLeafNodeValue(node, value)
+	// address on a prefix leaf to /32 or /128). A refused value a parser
+	// keeps (KeepRefusedValues) is stored as written.
+	if refusal == nil {
+		value = NormalizeLeafNodeValue(node, value)
+	}
 
 	// Expect semicolon
 	tok = p.tok.peek()
