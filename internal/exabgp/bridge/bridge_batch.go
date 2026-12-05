@@ -335,63 +335,131 @@ func Net(lines []BatchLine) []BatchDispatch {
 				canceled[earlier] = true
 			}
 		}
-		netted = netRun(netted, all[start:i], canceled[start:i])
+		netted = netRun(netted, lines, all[start:i], canceled[start:i])
 		netted = append(netted, all[i])
 		start = i + 1
 	}
-	return netRun(netted, all[start:], canceled[start:])
+	return netRun(netted, lines, all[start:], canceled[start:])
 }
 
 // netRun applies the withdrawal rules of Net to one run of commands with no
 // adj-rib-out clear among them, and appends what survives to netted in the
 // order Net states. canceled marks the commands already canceled, and netRun
 // adds to it.
-func netRun(netted, run []BatchDispatch, canceled []bool) []BatchDispatch {
-	// announced holds, for each route this batch has announced and not yet had
-	// withdrawn, the entries that announced it. A withdrawal empties its own
-	// list, so a later announce of the same route survives an earlier
-	// withdrawal rather than being canceled by it.
+//
+// Each command's selector and watchdog travel with its route identity so a
+// withdrawal for peer B never cancels an announcement or withdrawal for peer A,
+// and a plain withdrawal never cancels a watchdog-owned announcement. When a
+// narrow withdrawal overlaps an earlier wider announcement (for example
+// `announce *` followed by `withdraw 10.0.0.1`), netRun flushes the earlier
+// segment first so the withdrawal dispatches after the wider announcement.
+func netRun(netted []BatchDispatch, lines []BatchLine, run []BatchDispatch, canceled []bool) []BatchDispatch {
+	segStart := 0
+	// announced holds, for each route this segment has announced and not yet
+	// had withdrawn on all its peers, the entry indices that announced it.
 	announced := make(map[routeIdentity][]int)
-	// withdrawn holds the routes this batch has already queued a withdrawal for,
-	// so a second `withdraw` of the same route adds nothing to the wire.
-	withdrawn := make(map[routeIdentity]bool)
+	// withdrawn holds, for each route this segment has already queued a
+	// withdrawal for, the selectors of those surviving withdrawals so a
+	// repeated withdrawal covered by an earlier one is dropped.
+	withdrawn := make(map[routeIdentity][]string)
 	for i := range run {
 		key := run[i].Command.Key
 		if !key.Route() || canceled[i] {
 			continue
 		}
-		id := key.identity()
+		id := key.identity(run[i].Command.Watchdog)
+		sel := lines[run[i].Line].Translation.Selector
 		if !key.Withdraw {
 			announced[id] = append(announced[id], i)
 			continue
 		}
+
+		needsBarrier := false
+		remaining := announced[id][:0]
 		for _, earlier := range announced[id] {
-			canceled[earlier] = true
+			earlierSel := lines[run[earlier].Line].Translation.Selector
+			if adjRIBOutClearCovers(sel, earlierSel) {
+				canceled[earlier] = true
+				continue
+			}
+			if selectorsOverlap(sel, earlierSel) {
+				needsBarrier = true
+			}
+			remaining = append(remaining, earlier)
 		}
-		delete(announced, id)
-		if withdrawn[id] {
+		if len(remaining) == 0 {
+			delete(announced, id)
+		} else {
+			announced[id] = remaining
+		}
+
+		if needsBarrier {
+			netted = appendNetSegment(netted, run[segStart:i], canceled[segStart:i])
+			segStart = i
+			clear(announced)
+			clear(withdrawn)
+		}
+
+		if selectorCoveredByAny(withdrawn[id], sel) {
 			// Upstream queues a withdrawal in a dict keyed by the NLRI index, so a
 			// repeat REPLACES rather than adds (_del_from_rib_impl,
 			// src/exabgp/rib/outgoing.py, upstream exa-networks/exabgp): two
-			// `withdraw X` lines in one read put one MP_UNREACH_NLRI on the wire,
-			// whatever announces of X stand between them. Canceling the LATER one
-			// keeps that count of one and leaves the withdrawal where the script
-			// first wrote it. api-flow is the recording.
+			// `withdraw X` lines for the same peer in one read put one
+			// MP_UNREACH_NLRI on the wire, whatever announces of X stand between
+			// them. Canceling the LATER one keeps that count of one and leaves the
+			// withdrawal where the script first wrote it. api-flow is the recording.
 			canceled[i] = true
 			continue
 		}
-		withdrawn[id] = true
+		withdrawn[id] = append(withdrawn[id], sel)
 	}
 
+	return appendNetSegment(netted, run[segStart:], canceled[segStart:])
+}
+
+// appendNetSegment appends the surviving commands of one barrier-free segment
+// in ExaBGP's dispatch order: withdrawals, then announcements, then non-routes.
+func appendNetSegment(netted, segment []BatchDispatch, canceled []bool) []BatchDispatch {
 	for _, wanted := range [3]func(RouteKey) bool{isWithdraw, isAnnounce, isNotRoute} {
-		for i := range run {
-			if canceled[i] || !wanted(run[i].Command.Key) {
+		for i := range segment {
+			if canceled[i] {
 				continue
 			}
-			netted = append(netted, run[i])
+			if !wanted(segment[i].Command.Key) {
+				continue
+			}
+			netted = append(netted, segment[i])
 		}
 	}
 	return netted
+}
+
+// selectorCoveredByAny reports whether any selector in earlier covers sel.
+func selectorCoveredByAny(earlier []string, sel string) bool {
+	for _, prior := range earlier {
+		if adjRIBOutClearCovers(prior, sel) {
+			return true
+		}
+	}
+	return false
+}
+
+// selectorsOverlap reports whether selectors a and b share at least one peer.
+func selectorsOverlap(a, b string) bool {
+	if a == bridgeEveryPeer {
+		return true
+	}
+	if b == bridgeEveryPeer {
+		return true
+	}
+	for left := range strings.SplitSeq(a, ",") {
+		for right := range strings.SplitSeq(b, ",") {
+			if left == right {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // adjRIBOutClearCovers reports whether a `clear adj-rib out` for clear reaches

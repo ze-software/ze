@@ -42,10 +42,11 @@ const (
 	zeMVPNSAFI        = "mvpn"
 )
 
-// The AFI ExaBGP writes for the two IP families the bridge translates.
+// The AFI ExaBGP writes for the IP and hyphenated families the bridge translates.
 const (
-	bridgeAFIv4 = "ipv4"
-	bridgeAFIv6 = "ipv6"
+	bridgeAFIv4    = "ipv4"
+	bridgeAFIv6    = "ipv6"
+	bridgeAFIBGPLS = "bgp-ls"
 )
 
 // bridgeSAFI maps the SAFI an ExaBGP script writes to the one ze names. Most

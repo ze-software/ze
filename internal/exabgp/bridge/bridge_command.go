@@ -163,15 +163,16 @@ type RouteKey struct {
 // (ai/rules/principles.md).
 func (k RouteKey) Route() bool { return k.Family != "" && k.NLRI != "" }
 
-// routeIdentity is one route without the action, which is what an announce and
-// its withdrawal share.
+// routeIdentity is one route without the action, scoped by watchdog ownership,
+// which is what an announce and its withdrawal share.
 type routeIdentity struct {
-	family string
-	nlri   string
+	watchdog string
+	family   string
+	nlri     string
 }
 
-func (k RouteKey) identity() routeIdentity {
-	return routeIdentity{family: k.Family, nlri: k.NLRI}
+func (k RouteKey) identity(watchdog string) routeIdentity {
+	return routeIdentity{watchdog: watchdog, family: k.Family, nlri: k.NLRI}
 }
 
 // textCommands wraps command lines that carry no route.
@@ -525,6 +526,12 @@ func convertLocalControl(rest string) (Translation, bool) {
 func convertControl(selector, rest string) (Translation, bool) {
 	if translation, ok := convertLocalControl(rest); ok {
 		return translation, true
+	}
+	// Peer-scoped API 6 RIB commands (`peer <sel> rib clear|flush ...`) arrive
+	// here with `rest` still in v6 spelling because v4ControlSpelling ran
+	// before splitNeighborSelector stripped the peer selector.
+	if strings.HasPrefix(strings.ToLower(rest), "rib ") {
+		rest = v4ControlSpelling(rest)
 	}
 	fields := strings.Fields(strings.ToLower(rest))
 	if len(fields) == 0 {
@@ -1093,7 +1100,7 @@ func parseFlowSpecBridgeRoute(family, routeStr string) (string, []string, string
 		switch key {
 		case bridgeAttrNextHop:
 			if i+1 < len(parts) {
-				attrs = append(attrs, "nhop "+parts[i+1])
+				attrs = append(attrs, "nhop "+familyNextHop(fam, parts[i+1]))
 				i += 2
 			} else {
 				i++

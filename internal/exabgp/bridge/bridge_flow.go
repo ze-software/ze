@@ -694,7 +694,7 @@ func (r *flowRoute) key(verb string) RouteKey {
 func (r *flowRoute) appendAttributes(parts []string) []string {
 	if r.nhop != "" {
 		var tb textbuf.Buffer
-		parts = append(parts, tb.Str("nhop ").Str(r.nhop).String())
+		parts = append(parts, tb.Str("nhop ").Str(familyNextHop(r.family, r.nhop)).String())
 	}
 	if len(r.communities) != 0 {
 		parts = append(parts, flowRouteAttrList("community", r.communities))

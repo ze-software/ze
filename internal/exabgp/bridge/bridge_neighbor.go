@@ -652,11 +652,15 @@ func neighborValueAsIs(value string) (string, error) { return value, nil }
 
 // neighborFamilies rewrites ExaBGP's family list into ze's.
 //
+// neighborFamilies translates an ExaBGP `family-allowed` list into Ze's comma
+// separated `afi/safi` list.
+//
 // ExaBGP separates families with `/` and joins the AFI to the SAFI with `-`
-// (_parse_families). ze writes one family as `afi/safi` and separates them with
-// a comma, so `ipv4-unicast/ipv6-unicast` becomes `ipv4/unicast,ipv6/unicast`.
-// The NAMES are not translated: ze validates each one against its family
-// registry and refuses the line naming the family it did not find.
+// (_parse_families), and both AFIs (`bgp-ls`) and SAFIs (`mpls-vpn`,
+// `nlri-mpls`, `flow-vpn`, `sr-policy`, `mcast-vpn`, `bgp-ls`) may contain
+// hyphens. ExaBGP SAFI aliases (`nlri-mpls`, `mcast-vpn`) are mapped to Ze's
+// canonical SAFI names; unknown families pass through for `create bgp peer` to
+// validate against its family registry.
 func neighborFamilies(value string) (string, error) {
 	if strings.EqualFold(value, "in-open") {
 		return "", errNeighborFamilyInOpen
@@ -665,12 +669,46 @@ func neighborFamilies(value string) (string, error) {
 	families := strings.Split(value, "/")
 	converted := make([]string, 0, len(families))
 	for _, exabgp := range families {
-		afi, safi, split := strings.Cut(exabgp, "-")
-		if !split || afi == "" || safi == "" || strings.Contains(safi, "-") {
+		afi, safi, split := splitExabgpHyphenFamily(exabgp)
+		if !split {
 			return "", fmt.Errorf("%w: %q", errNeighborFamilyForm, exabgp)
 		}
 		var tb textbuf.Buffer
-		converted = append(converted, tb.Str(afi).Byte('/').Str(safi).String())
+		converted = append(converted, tb.Str(afi).Byte('/').Str(canonicalExabgpSAFI(safi)).String())
 	}
 	return textbuf.Join(converted, ","), nil
+}
+
+// splitExabgpHyphenFamily splits one ExaBGP `<afi>-<safi>` token where either
+// half may contain hyphens (such as `bgp-ls-bgp-ls` or `ipv4-mpls-vpn`).
+func splitExabgpHyphenFamily(exabgp string) (afi, safi string, ok bool) {
+	if rest, cut := strings.CutPrefix(exabgp, bridgeAFIBGPLS+"-"); cut {
+		if rest == "" {
+			return "", "", false
+		}
+		if strings.HasPrefix(rest, "-") {
+			return "", "", false
+		}
+		if strings.HasSuffix(rest, "-") {
+			return "", "", false
+		}
+		return bridgeAFIBGPLS, rest, true
+	}
+	afi, safi, split := strings.Cut(exabgp, "-")
+	if !split {
+		return "", "", false
+	}
+	if afi == "" {
+		return "", "", false
+	}
+	if safi == "" {
+		return "", "", false
+	}
+	if strings.HasPrefix(safi, "-") {
+		return "", "", false
+	}
+	if strings.HasSuffix(safi, "-") {
+		return "", "", false
+	}
+	return afi, safi, true
 }
