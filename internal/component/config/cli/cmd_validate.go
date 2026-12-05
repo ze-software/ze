@@ -464,12 +464,6 @@ func runValidationWithContext(input, path string, vctx config.ValidationContext)
 	return runValidationUnansweredWithContext(input, path, nil, vctx)
 }
 
-// runValidationUnanswered judges input, the config named path, in this
-// process with local source capability.
-func runValidationUnanswered(input, path string, unanswered *config.DaemonUnanswered) *validationResult {
-	return runValidationUnansweredWithContext(input, path, unanswered, localSourceValidationContext(path))
-}
-
 // runValidationUnansweredWithContext judges input, the config named path, in
 // this process using vctx. unanswered is why no running ze judged it, for the
 // one caller that asked one first (judgeConfig), and nil for a caller that
@@ -815,7 +809,9 @@ func runValidationUnansweredWithContext(input, path string, unanswered *config.D
 	// Generic ze:required enforcement for non-BGP sections.
 	// BGP is handled above via CheckRequiredFields (inheritance-aware).
 	if config.HasNonBGPRequired(schema) {
-		nonBGPData := tree.ToMap()
+		// ToPluginMap carries the key a repeat was written under beside its
+		// fields, so a violation names the entry by that key (ToMap does not).
+		nonBGPData := tree.ToPluginMap()
 		delete(nonBGPData, "bgp")
 		for _, v := range config.CheckRequired(schema, nonBGPData) {
 			result.addWarning("config-required-missing",

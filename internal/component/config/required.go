@@ -35,7 +35,9 @@ func writtenEntryKey(storageKey string, entry map[string]any) string {
 
 // CheckRequired walks the schema for ListNodes carrying ze:required and
 // validates that each present config instance has the required descendant.
-// Operates on map[string]any (the output of Tree.ToMap or ResolveBGPTree).
+// Operates on map[string]any: the output of Tree.ToPluginMap, whose record of
+// the key a repeat was written under names the entry in EntryKey (Tree.ToMap
+// carries none, so a repeat is named by its storage key), or ResolveBGPTree.
 func CheckRequired(schema *Schema, data map[string]any) []RequiredViolation {
 	if schema == nil || len(data) == 0 {
 		return nil

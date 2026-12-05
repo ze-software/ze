@@ -6,6 +6,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/configvalue"
@@ -214,8 +215,8 @@ func (p *SetParser) listKeyRecord(tree *Tree, list *ListNode, name string, token
 	storage := textbuf.Join(tokens[:at], " ")
 	writtenTokens := tokens[at+1:]
 	if len(writtenTokens) == 0 {
-		return true, lineErrorf(lineNum, "%s %s: %s is followed by no key; it names the key the entry was written under",
-			name, storage, configvalue.ListKeyField)
+		return true, lineErrorf(lineNum, "%s %s: %s is followed by no key; it names the key the entry was written under\nfix: %s",
+			name, storage, configvalue.ListKeyField, recordLineFix(p.lineAt(tokens), tokens[:at]))
 	}
 	written := ListAddress{Key: KeyDefault, First: KeyDefault, Tokens: 1}
 	if len(writtenTokens) != 1 || writtenTokens[0] != KeyDefault {
@@ -228,9 +229,12 @@ func (p *SetParser) listKeyRecord(tree *Tree, list *ListNode, name string, token
 		}
 	}
 	if written.Tokens != len(writtenTokens) {
-		return true, lineErrorf(lineNum, "%s %s: %s is followed by more than one key", name, storage, configvalue.ListKeyField)
+		return true, lineErrorf(lineNum, "%s %s: %s is followed by more than one key\n"+
+			"a record line names the one key the entry was written under\nfix: %s",
+			name, storage, configvalue.ListKeyField, recordLineFix(p.lineAt(tokens), tokens[:at]))
 	}
-	if err := refuseListKeyRecord(tree, name, storage, written.Key, lineNum); err != nil {
+	place := recordPlace{path: p.lineAt(tokens), address: tokens[:at], written: ListKeyTokens(list, written.Key)}
+	if err := refuseListKeyRecord(tree, place, name, storage, written.Key, lineNum); err != nil {
 		return true, err
 	}
 	entry := tree.recordListRepeat(name, storage, written.Key)
@@ -256,11 +260,12 @@ func (p *SetParser) inlineListKeyRecord(tree *Tree, il *InlineListNode, name str
 	}
 	storage := tokens[0]
 	if len(tokens) != 3 {
-		return true, lineErrorf(lineNum, "%s %s: %s is followed by %d words; it names the one key the entry was written under",
-			name, storage, configvalue.ListKeyField, len(tokens)-2)
+		return true, lineErrorf(lineNum, "%s %s: %s is followed by %d words; it names the one key the entry was written under\nfix: %s",
+			name, storage, configvalue.ListKeyField, len(tokens)-2, recordLineFix(p.lineAt(tokens), tokens[:1]))
 	}
 	written := tokens[2]
-	if err := refuseListKeyRecord(tree, name, storage, written, lineNum); err != nil {
+	place := recordPlace{path: p.lineAt(tokens), address: tokens[:1], written: []string{written}}
+	if err := refuseListKeyRecord(tree, place, name, storage, written, lineNum); err != nil {
 		return true, err
 	}
 	tree.recordListRepeat(name, storage, written)
@@ -276,21 +281,90 @@ func (p *SetParser) inlineListKeyRecord(tree *Tree, il *InlineListNode, name str
 // tree generates for a repeat of written, or whose entry an earlier line
 // already filed under another key: the record line of a repeat comes before
 // its other lines, so an entry read first without it is an entry written
-// under the storage key itself.
-func refuseListKeyRecord(tree *Tree, name, storage, written string, lineNum int) error {
+// under the storage key itself. place is where the line sits, for the fix.
+func refuseListKeyRecord(tree *Tree, place recordPlace, name, storage, written string, lineNum int) error {
 	if !isGeneratedListKey(storage, written) {
-		return lineErrorf(lineNum, "%s %s: %s names the key %s, and an entry repeating that key is stored as %s#<number>",
-			name, storage, configvalue.ListKeyField, written, written)
+		return lineErrorf(lineNum, "%s %s: %s names the key %s, and an entry repeating that key is stored as %s#<number>\n"+
+			"the storage key and the key the entry was written under must agree\nfix: %s",
+			name, storage, configvalue.ListKeyField, written, written, place.freeRepeatFix(tree, name, written))
 	}
 	if tree.GetList(name)[storage] == nil {
 		return nil
 	}
 	if recorded := tree.ListEntryKey(name, storage); recorded != written {
+		var at textbuf.Buffer
+		writeListAddress(&at, place.path)
+		at.Byte(' ')
+		writeListAddress(&at, place.address)
 		return lineErrorf(lineNum, "%s %s: %s names the key %s, and an earlier line wrote this entry under the key %s; "+
-			"the %s line of an entry comes before its other lines",
-			name, storage, configvalue.ListKeyField, written, recorded, configvalue.ListKeyField)
+			"the %s line of an entry comes before its other lines\nfix: move this %s line above every other line of %s",
+			name, storage, configvalue.ListKeyField, written, recorded, configvalue.ListKeyField,
+			configvalue.ListKeyField, at.String())
 	}
 	return nil
+}
+
+// recordPlace is where a record line sits: path is the setting path of the
+// list, ending with its name, address the storage address the line typed,
+// and written the address of the key it names (ListKeyTokens).
+type recordPlace struct {
+	path    []string
+	address []string
+	written []string
+}
+
+// freeRepeatFix answers the record line that files a repeat of written under
+// the first storage key the list leaves free for it, as Tree.AddListEntry
+// would generate it.
+func (r recordPlace) freeRepeatFix(tree *Tree, name, written string) string {
+	entries := tree.GetList(name)
+	storage := slices.Clone(r.written)
+	last := storage[len(storage)-1]
+	// A list of n entries leaves one generated key free among 1..n+1.
+	for i := 1; i <= len(entries)+1; i++ {
+		var key textbuf.Buffer
+		key.Str(written).Byte('#').Int(int64(i))
+		if entries[key.String()] != nil {
+			continue
+		}
+		var suffix textbuf.Buffer
+		storage[len(storage)-1] = suffix.Str(last).Byte('#').Int(int64(i)).String()
+		break
+	}
+	var fix textbuf.Buffer
+	fix.Str("set ")
+	writeListAddress(&fix, r.path)
+	fix.Byte(' ')
+	writeListAddress(&fix, storage)
+	fix.Byte(' ').Str(configvalue.ListKeyField).Byte(' ')
+	writeListAddress(&fix, r.written)
+	return fix.String()
+}
+
+// recordLineFix answers the fix of a record line at path, the setting path of
+// the list ending with its name, for the storage address: the record line
+// naming the key that address repeats when it is a generated key, and
+// otherwise the line without a record, which files the entry under that
+// address as written.
+func recordLineFix(path, address []string) string {
+	var fix textbuf.Buffer
+	fix.Str("set ")
+	writeListAddress(&fix, path)
+	fix.Byte(' ')
+	writeListAddress(&fix, address)
+	last := address[len(address)-1]
+	cut := strings.LastIndexByte(last, '#')
+	if cut <= 0 {
+		return fix.String()
+	}
+	if !isGeneratedListKey(last, last[:cut]) {
+		return fix.String()
+	}
+	written := slices.Clone(address)
+	written[len(written)-1] = last[:cut]
+	fix.Byte(' ').Str(configvalue.ListKeyField).Byte(' ')
+	writeListAddress(&fix, written)
+	return fix.String()
 }
 
 // lineEntry answers the entry a line addresses in the list the line names

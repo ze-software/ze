@@ -146,10 +146,12 @@ func TestEditorSectionFixAddressesTheActiveTwin(t *testing.T) {
 // beside an active one lacking its address, through validateCore.
 //
 // VALIDATES: validateWithYANG rewrites the CheckRequired path through
-// candidatePath and names the entry by its storage key.
+// candidatePath, so the fix addresses the entry by its storage key, and the
+// message names the entry by the key the operator wrote.
 // PREVENTS: `set required-probe target one address <value>`, which sets the
-// deactivated twin.
+// deactivated twin, and a message naming `one#1`, a key no operator wrote.
 // Break: use rv.Path unchanged for the fix; it then names one and goes red.
+// Break: name the entry by entry.key in the message; it then reads one#1.
 func TestEditorRequiredFixAddressesTheActiveTwin(t *testing.T) {
 	t.Cleanup(yangtest.UseModule(t, "ze-required-hint-probe-conf.yang", requiredHintProbe))
 	v, err := NewConfigValidator()
@@ -167,6 +169,9 @@ func TestEditorRequiredFixAddressesTheActiveTwin(t *testing.T) {
 		}
 		matched = true
 		assert.Equal(t, []string{"required-probe", "target", "one#1", "address", "<value>"}, warning.Fix.Args)
+		assert.Contains(t, warning.Message, `required-probe/target one: missing required field "address"`,
+			"the message names the entry by the key as written")
+		assert.NotContains(t, warning.Message, "one#1:", "the message names a key no operator wrote")
 	}
 	assert.True(t, matched, "the active target lacks its address: %v", result.Warnings)
 }

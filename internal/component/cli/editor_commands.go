@@ -666,6 +666,13 @@ func (e *Editor) ensureListEntry(parentPath []string, listName string, address [
 	if e.schema != nil {
 		listNode = e.resolveListNode(parentPath, listName)
 		if listNode != nil {
+			// A repeat is stored under a generated key, which a typed key
+			// leaf refuses as typed. The address names an entry the tree
+			// holds, so there is nothing to create, as for any entry that
+			// exists (walkOrCreateChange reaches it the same way).
+			if e.holdsRepeat(parentPath, listName, listNode, address) {
+				return nil
+			}
 			if err := config.ValidateListKey(listNode, listPath, address[0]); err != nil {
 				return fmt.Errorf("invalid %s key %q: %w", listName, address[0], err)
 			}
@@ -698,6 +705,29 @@ func (e *Editor) ensureListEntry(parentPath []string, listName string, address [
 	}
 	e.dirty.Store(true)
 	return nil
+}
+
+// holdsRepeat reports whether address, typed after listName under
+// parentPath, names a repeat the working tree holds: an entry stored under a
+// generated key (config.Tree.AddListEntry, repeatIn).
+func (e *Editor) holdsRepeat(parentPath []string, listName string, listNode *config.ListNode, address []string) bool {
+	if e.tree == nil {
+		return false
+	}
+	holder := e.tree
+	if len(parentPath) > 0 {
+		holder = walkPath(e.tree, e.schema, parentPath)
+	}
+	addr, err := config.ParseListAddress(listName, listNode, address)
+	// refuse-by-default: guards ensureListEntry -- an address that does not parse names no repeat, and the checks after the call refuse it with their own message
+	if err != nil {
+		return false
+	}
+	if addr.Tokens != len(address) {
+		return false
+	}
+	_, isRepeat := repeatIn(holder, listName, addr.Key)
+	return isRepeat
 }
 
 // resolveListNode walks the config schema to find the ListNode for the given

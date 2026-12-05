@@ -839,10 +839,18 @@ func serializeAnnotatedSetList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, na
 		if entry == nil {
 			continue
 		}
-		addressTokens, view := setFormEntry(node, tree.listEntryKeyLocked(name, key))
+		// The address is the storage key, as in the set form
+		// (serializeSetList): two entries written under one key print under
+		// two addresses, and the record line of a repeat, before every other
+		// line of it, names the key it was written under.
+		addressTokens, view := setFormEntry(node, key)
 		tb.Reset().Str(path).Byte(' ')
 		writeListAddress(&tb, addressTokens)
 		entryPath := tb.String()
+		if written := tree.listEntryKeyLocked(name, key); written != key {
+			writeEmptyAnnotatedGutter(b, columns)
+			writeListKeyRecord(b, entryPath, key, written, ListKeyTokens(node, written))
+		}
 		start := b.Len()
 		if entry.IsInactive() {
 			writeEmptyAnnotatedGutter(b, columns)
@@ -909,8 +917,13 @@ func serializeAnnotatedSetInlineList(b *textbuf.Buffer, tree *Tree, meta *MetaTr
 
 	for _, key := range keys {
 		entry := entries[key]
-		displayKey := tree.listEntryKeyLocked(name, key)
-		entryPath := tb.Reset().Str(path).Byte(' ').Str(QuoteIfNeeded(displayKey)).String()
+		// The address is the storage key and a repeat opens with its record
+		// line, as a keyed list entry does (serializeAnnotatedSetList).
+		entryPath := tb.Reset().Str(path).Byte(' ').Str(QuoteIfNeeded(key)).String()
+		if written := tree.listEntryKeyLocked(name, key); written != key {
+			writeEmptyAnnotatedGutter(b, columns)
+			writeListKeyRecord(b, entryPath, key, written, []string{written})
+		}
 		entryMeta := metaListEntry(meta, name, key)
 
 		// entry and entryMeta are separate nodes; lock before direct access.

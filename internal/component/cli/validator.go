@@ -613,8 +613,9 @@ func (v *ConfigValidator) ValidateWithYANG(tree *config.Tree) ([]ConfigValidatio
 }
 
 // validateWithYANG validates the active configuration using YANG constraints.
-// Its issues name each entry, and their fixes address it, by the key the
-// candidate stores it under, the one a path typed in the editor reaches it by.
+// Its fixes address each entry by the key the candidate stores it under, the
+// one a path typed in the editor reaches it by. A peer issue names the peer by
+// that key too; a ze:required warning names the entry by the key as written.
 // When content is provided, errors are mapped to source line numbers.
 func (v *ConfigValidator) validateWithYANG(active activeConfig, content string) ([]ConfigValidationError, []ConfigValidationError) {
 	tree := active.tree
@@ -679,15 +680,18 @@ func (v *ConfigValidator) validateWithYANG(active activeConfig, content string) 
 	// Generic ze:required enforcement for non-BGP sections.
 	// BGP is handled above with group-merge inheritance awareness.
 	if config.HasNonBGPRequired(v.schema) {
-		treeData := tree.ToMap()
+		// ToPluginMap carries the key a repeat was written under beside its
+		// fields, which CheckRequired reads for rv.EntryKey; ToMap does not.
+		treeData := tree.ToPluginMap()
 		delete(treeData, "bgp")
 		for _, rv := range config.CheckRequired(v.schema, treeData) {
-			// rv names the entry by its key in the active configuration; the
-			// issue names it by the key the candidate stores it under.
+			// rv addresses the entry by its key in the active configuration;
+			// the fix addresses it by the key the candidate stores it under,
+			// and the message names it by the key the operator wrote.
 			path, entry, walked := active.keys.candidatePath(v.schema, tree, rv.Path)
 			entryKey := rv.EntryKey
 			if walked {
-				entryKey = entry.key
+				entryKey = entry.written
 			}
 			var tb textbuf.Buffer
 			tb.Str(rv.AnchorPath).Byte(' ').Str(configtext.QuoteToken(entryKey)).Str(": missing required field \"").Str(rv.FieldPath).Str("\" (")

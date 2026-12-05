@@ -273,10 +273,9 @@ func EnsureListEntry(tree *Tree, listPath []string, node *ListNode, addr ListAdd
 
 // setFormEntry returns the address tokens a set-form line writes for key, and
 // the schema view the emitter walks for the entry's body. The set writers
-// (serialize_set.go) pass the entry's storage key, so the lines of a repeat
-// reach it, and their record line names the key as written (list_repeat.go);
-// the annotated set display (serializeAnnotatedSetList) passes the key as
-// written (Tree.ListEntryKey). For a
+// (serialize_set.go) and the set view with columns (serializeAnnotatedSetList)
+// pass the entry's storage key, so the lines of a repeat reach it, and their
+// record line names the key as written (list_repeat.go). For a
 // multi-leaf-key list the view answers nil for each key leaf the address
 // already carries, so no line sets it on its own: replayed, such a line would
 // name the key leaf twice. Every other list gets its own node back.
