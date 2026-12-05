@@ -355,7 +355,7 @@ func serializeBlameList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name stri
 
 	prefix := strings.Repeat("\t", indent)
 	keys := ListEntryKeys(entries, tree.listOrder[name])
-	// The one row of a grouped list is one line in Serialize, so it is one
+	// The one row of a grouped list is one line on a screen (FormScreen), so it is one
 	// line here too, under its entry's gutter (WriteOneRowListEntry).
 	oneRow := ListPrintsOneRow(entries, node)
 
@@ -384,7 +384,7 @@ func serializeBlameList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name stri
 			b.Str(" ")
 			b.Str(QuoteIfNeeded(ListKeyOpeningValue(node, displayKey)))
 		}
-		// A key-only entry is its key line alone, as in Serialize: there is
+		// A key-only entry is its key line alone, as in FormScreen.Serialize: there is
 		// no closing brace, so no closing gutter either.
 		if keyOnlyListEntry(entry, displayKey, node) {
 			b.Str("\n")

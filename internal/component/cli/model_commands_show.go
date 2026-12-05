@@ -49,6 +49,9 @@ func (m *Model) cmdShow(args []string) (commandResult, error) {
 		source = pathArgs[0]
 		pathArgs = pathArgs[1:]
 	}
+	if err := m.refuseUnknownShowPath(source, pathArgs); err != nil {
+		return commandResult{}, err
+	}
 
 	// Path arguments: "show bgp" or "show confirmed bgp peer" navigates temporarily for display.
 	if len(pathArgs) > 0 {
@@ -86,22 +89,18 @@ func (m *Model) cmdShowDisplayWithSource(format, compareTarget, source string) (
 		if err != nil {
 			return commandResult{}, err
 		}
-		result, err := m.showAlternateSource(m.renderRawSourceAtPath(raw, m.contextPath, format))
-		if err == nil {
-			m.attachImpliedPlainNotice(&result, m.parseSourceTree(raw))
-		}
-		return result, err
+		result := m.showAlternateSource(m.renderRawSourceAtPath(raw, m.contextPath, format, config.FormScreen))
+		m.attachImpliedPlainNotice(&result, m.parseSourceTree(raw))
+		return result, nil
 	}
 	if source == srcSaved {
 		draft := m.editor.savedDraftContent()
 		if draft == "" {
 			return commandResult{output: noSavedDraft}, nil
 		}
-		result, err := m.showAlternateSource(m.renderRawSourceAtPath(draft, m.contextPath, format))
-		if err == nil {
-			m.attachImpliedPlainNotice(&result, m.parseSourceTree(draft))
-		}
-		return result, err
+		result := m.showAlternateSource(m.renderRawSourceAtPath(draft, m.contextPath, format, config.FormScreen))
+		m.attachImpliedPlainNotice(&result, m.parseSourceTree(draft))
+		return result, nil
 	}
 
 	// Default: working config.
@@ -132,9 +131,9 @@ func (m *Model) cmdShowDisplayWithSource(format, compareTarget, source string) (
 			tree = config.MaskSecrets(m.editor.tree, m.editor.schema)
 		}
 		if columns.AnyEnabled() {
-			result.output = m.editor.annotatedViewOfPrepared(tree, m.contextPath, columns, format == fmtConfig)
+			result.output = m.editor.annotatedViewOfPrepared(tree, m.contextPath, columns, format == fmtConfig, config.FormScreen)
 		} else {
-			result.output = m.renderPreparedTreeAtPath(tree, m.contextPath, fmtConfig)
+			result.output = m.renderPreparedTreeAtPath(tree, m.contextPath, fmtConfig, config.FormScreen)
 		}
 	}
 	m.attachImpliedPlainNotice(&result, workingTree)
@@ -176,7 +175,7 @@ func (m *Model) cmdShowImplied(format, source string) (commandResult, error) {
 	}
 
 	scoped := scopeImpliedReport(report, m.contextPath)
-	written := m.renderTreeAtPath(targetTree, m.contextPath, format)
+	written := m.renderTreeAtPath(targetTree, m.contextPath, format, config.FormScreen)
 
 	var rendered string
 	if format == fmtConfig {
@@ -338,17 +337,17 @@ func (m *Model) cmdShowFiltered(filter string, textFilters []PipeFilter) (comman
 // showAlternateSource displays pre-rendered content from a non-working source
 // (confirmed/saved). Compare is NOT handled here: it needs trees, and lives in
 // compareView, which serves every source.
-func (m *Model) showAlternateSource(content string) (commandResult, error) {
+func (m *Model) showAlternateSource(content string) commandResult {
 	if content == "" {
-		return commandResult{output: emptyConfiguration}, nil
+		return commandResult{output: emptyConfiguration}
 	}
-	return commandResult{configView: &viewportData{content: content, path: m.contextPath}}, nil
+	return commandResult{configView: &viewportData{content: content, path: m.contextPath}}
 }
 
 // renderRawSourceAtPath parses raw source content, then serializes only the
 // requested path in the requested format. Returns raw root content on parse
 // failure so legacy files remain visible instead of blank.
-func (m *Model) renderRawSourceAtPath(raw string, path []string, format string) string {
+func (m *Model) renderRawSourceAtPath(raw string, path []string, format string, form config.Form) string {
 	if m.editor == nil || m.editor.schema == nil {
 		return raw
 	}
@@ -359,32 +358,32 @@ func (m *Model) renderRawSourceAtPath(raw string, path []string, format string) 
 		}
 		return raw
 	}
-	return m.renderTreeAtPath(tree, path, format)
+	return m.renderTreeAtPath(tree, path, format, form)
 }
 
 // renderShowContent produces display content using the appropriate serializer
 // based on enabled columns and format preference.
 func (m *Model) renderShowContent(columns config.ShowColumns, format string) string {
 	if columns.AnyEnabled() {
-		return m.editor.annotatedView(m.contextPath, columns, format == fmtConfig)
+		return m.editor.annotatedView(m.contextPath, columns, format == fmtConfig, config.FormFile)
 	}
 	if format == fmtConfig {
-		return m.renderTreeAtPath(m.editor.tree, m.contextPath, fmtConfig)
+		return m.renderTreeAtPath(m.editor.tree, m.contextPath, fmtConfig, config.FormFile)
 	}
-	return m.editor.DisplayContentAtPath(m.contextPath)
+	return m.editor.displayContentAtPath(m.contextPath, config.FormFile)
 }
 
-func (m *Model) renderTreeAtPath(tree *config.Tree, path []string, format string) string {
+func (m *Model) renderTreeAtPath(tree *config.Tree, path []string, format string, form config.Form) string {
 	if tree == nil || m.editor == nil || m.editor.schema == nil {
 		return ""
 	}
 	// Mask every secret leaf value for display. MaskSecrets clones, so the
 	// editor's working tree keeps the real value for validation and persistence.
-	return m.renderPreparedTreeAtPath(config.MaskSecrets(tree, m.editor.schema), path, format)
+	return m.renderPreparedTreeAtPath(config.MaskSecrets(tree, m.editor.schema), path, format, form)
 }
 
 // renderPreparedTreeAtPath serializes only values already authorized for this view.
-func (m *Model) renderPreparedTreeAtPath(tree *config.Tree, path []string, format string) string {
+func (m *Model) renderPreparedTreeAtPath(tree *config.Tree, path []string, format string, form config.Form) string {
 	if tree == nil {
 		return ""
 	}
@@ -394,17 +393,85 @@ func (m *Model) renderPreparedTreeAtPath(tree *config.Tree, path []string, forma
 	if format == fmtConfig {
 		return config.FilterSetByPath(config.SerializeSet(tree, m.editor.schema), m.editor.schema, path)
 	}
-	if len(path) == 0 {
-		return config.Serialize(tree, m.editor.schema)
+	return m.editor.serializeView(tree, path, form)
+}
+
+// refuseUnknownShowPath refuses `show`, `show confirmed` and `show saved` at a
+// path the configuration schema does not define. Such a path renders nothing,
+// and "(empty configuration)" would then tell the operator that the source
+// holds nothing there, when the path itself is wrong. The fix names the
+// longest part of the path the schema knows.
+func (m *Model) refuseUnknownShowPath(source string, pathArgs []string) error {
+	if len(pathArgs) == 0 {
+		return nil
 	}
-	subtree, schemaNode := m.editor.walkPathWithSchemaFrom(tree, path)
-	if subtree != nil && schemaNode != nil {
-		return config.SerializeSubtree(subtree, schemaNode)
+	if m.editor == nil {
+		return nil
 	}
-	if content, ok := m.editor.serializeBareListAtPath(tree, path); ok {
-		return content
+	schema := m.editor.schema
+	// refuse-by-default: guards cmdShow -- with no schema every source renders as raw text, so no path can be judged unknown
+	if schema == nil {
+		return nil
 	}
-	return ""
+	full := append(append([]string{}, m.contextPath...), pathArgs...)
+	if schema.LookupTokenPath(full) != nil {
+		return nil
+	}
+	known := len(full) - 1
+	for known > 0 {
+		if schema.LookupTokenPath(full[:known]) != nil {
+			break
+		}
+		known--
+	}
+	// A freeform block takes any name below it, and LookupTokenPath does not
+	// step over an inline list's entry key the way the render walk
+	// (walkSchemaNode) does. Below either, the schema walk cannot call the rest
+	// of the path wrong, so the render answers for it.
+	switch schema.LookupTokenPath(full[:known]).(type) {
+	case *config.FreeformNode, *config.InlineListNode:
+		return nil
+	}
+
+	verb := showSourceCommand(source)
+	var problem textbuf.Buffer
+	problem.Str(verb).Str(": no configuration path \"").Join(full, " ").Byte('"')
+
+	held := "the candidate configuration"
+	switch source {
+	case srcConfirmed:
+		held = "the committed configuration"
+	case srcSaved:
+		held = "the saved draft"
+	}
+	var why textbuf.Buffer
+	why.Str("The configuration schema defines nothing at this path, so ").Str(held).Str(" cannot hold a value there.")
+
+	// The edit context is a path the schema knows, so the known part normally
+	// covers it and the fix stays relative to where the operator stands.
+	var fix textbuf.Buffer
+	if known >= len(m.contextPath) {
+		fix.Str(verb)
+		for _, token := range full[len(m.contextPath):known] {
+			fix.Byte(' ').Str(token)
+		}
+	} else {
+		fix.Str(cmdTop).Byte(' ').Str(verb)
+		for _, token := range full[:known] {
+			fix.Byte(' ').Str(token)
+		}
+	}
+	return opererr.New(problem.String(), why.String(), fix.String())
+}
+
+// showSourceCommand answers the show command that reads source: `show` for the
+// candidate, `show confirmed` or `show saved` for the other two.
+func showSourceCommand(source string) string {
+	if source == "" {
+		return cmdShow
+	}
+	var b textbuf.Buffer
+	return b.Str(cmdShow).Byte(' ').Str(source).String()
 }
 
 // showColumns returns the ShowColumns based on current DB preferences.
@@ -542,9 +609,9 @@ func (m *Model) sourceContent(source string, columns config.ShowColumns, format 
 		if err != nil {
 			return "", err
 		}
-		return m.renderRawSourceAtPath(raw, m.contextPath, format), nil
+		return m.renderRawSourceAtPath(raw, m.contextPath, format, config.FormFile), nil
 	case srcSaved:
-		return m.renderRawSourceAtPath(m.editor.savedDraftContent(), m.contextPath, format), nil
+		return m.renderRawSourceAtPath(m.editor.savedDraftContent(), m.contextPath, format, config.FormFile), nil
 	default:
 		return "", fmt.Errorf("unknown config source: %q", source)
 	}
@@ -568,15 +635,15 @@ func (m *Model) comparePrunedViews(displayed, baseline *config.Tree, columns con
 	config.PruneUnchanged(baselinePruned, displayed, m.editor.schema)
 
 	return m.renderPrunedContent(displayedPruned, columns, format),
-		m.renderTreeAtPath(baselinePruned, m.contextPath, format)
+		m.renderTreeAtPath(baselinePruned, m.contextPath, format, config.FormFile)
 }
 
 // renderPrunedContent mirrors renderShowContent over an explicitly supplied tree.
 func (m *Model) renderPrunedContent(tree *config.Tree, columns config.ShowColumns, format string) string {
 	if columns.AnyEnabled() {
-		return m.editor.annotatedViewOf(tree, m.contextPath, columns, format == fmtConfig)
+		return m.editor.annotatedViewOf(tree, m.contextPath, columns, format == fmtConfig, config.FormFile)
 	}
-	return m.renderTreeAtPath(tree, m.contextPath, format)
+	return m.renderTreeAtPath(tree, m.contextPath, format, config.FormFile)
 }
 
 // resolveCompareBaselineTree is resolveCompareBaseline returning the parsed tree
@@ -636,7 +703,7 @@ func (m *Model) parseSourceTree(raw string) *config.Tree {
 func (m *Model) resolveCompareBaseline(target, format string) (string, error) {
 	normalized := NormalizeCompareTarget(target)
 	if normalized == srcSaved {
-		return m.renderRawSourceAtPath(m.editor.savedDraftContent(), m.contextPath, format), nil
+		return m.renderRawSourceAtPath(m.editor.savedDraftContent(), m.contextPath, format, config.FormFile), nil
 	}
 
 	if normalized == cmdRollback {
@@ -644,7 +711,7 @@ func (m *Model) resolveCompareBaseline(target, format string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return m.renderRawSourceAtPath(raw, m.contextPath, format), nil
+		return m.renderRawSourceAtPath(raw, m.contextPath, format, config.FormFile), nil
 	}
 
 	if normalized == srcConfirmed {
@@ -652,7 +719,7 @@ func (m *Model) resolveCompareBaseline(target, format string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return m.renderRawSourceAtPath(raw, m.contextPath, format), nil
+		return m.renderRawSourceAtPath(raw, m.contextPath, format, config.FormFile), nil
 	}
 
 	// Treat as username: build baseline by reverting that user's changes.
@@ -663,9 +730,9 @@ func (m *Model) resolveCompareBaseline(target, format string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return m.renderRawSourceAtPath(raw, m.contextPath, format), nil
+		return m.renderRawSourceAtPath(raw, m.contextPath, format, config.FormFile), nil
 	}
-	return m.renderRawSourceAtPath(baseline, m.contextPath, format), nil
+	return m.renderRawSourceAtPath(baseline, m.contextPath, format, config.FormFile), nil
 }
 
 // NormalizeCompareTarget maps compare aliases to the shared target names used

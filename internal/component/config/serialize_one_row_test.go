@@ -42,16 +42,17 @@ func formatOneRow(t *testing.T, input string) string {
 	schema := oneRowSchema()
 	tree, err := NewParser(schema).Parse(input)
 	require.NoError(t, err)
-	output := Serialize(tree, schema)
+	output := FormScreen.Serialize(tree, schema)
 
 	again, err := NewParser(schema).Parse(output)
 	require.NoError(t, err, "the printed text does not parse:\n%s", output)
 	require.True(t, TreeEqual(tree, again), "the printed text parsed to another tree:\n%s", output)
-	require.Equal(t, output, Serialize(again, schema), "a second format changed the text")
+	require.Equal(t, output, FormScreen.Serialize(again, schema), "a second format changed the text")
 	return output
 }
 
-// TestSerializeOneRow checks which grouped lists print their one entry on
+// TestSerializeOneRow checks which grouped lists the screen form (FormScreen)
+// prints with their one entry on
 // the list's own line.
 //
 // VALIDATES: a list the printer groups, holding one entry, prints that
@@ -214,8 +215,8 @@ func TestSerializeOneRowShortFormInput(t *testing.T) {
 			assert.Equal(t, tc.weight != "", held, "the weight is held only when the line carries it")
 			assert.Equal(t, tc.weight, weight)
 
-			require.Equal(t, Serialize(fromGroup, schema), Serialize(fromShort, schema))
-			require.Equal(t, tc.short, Serialize(fromShort, schema))
+			require.Equal(t, FormScreen.Serialize(fromGroup, schema), FormScreen.Serialize(fromShort, schema))
+			require.Equal(t, tc.short, FormScreen.Serialize(fromShort, schema))
 		})
 	}
 }
@@ -223,7 +224,7 @@ func TestSerializeOneRowShortFormInput(t *testing.T) {
 // TestSerializeOneRowOtherPrinters checks the annotated and blame views.
 //
 // VALIDATES: `show` with and without a column writes the one-row lines
-// Serialize writes, folded into next or beside a hop, and the blame view
+// FormScreen.Serialize writes, folded into next or beside a hop, and the blame view
 // writes each as one line.
 // PREVENTS: one display printing a one-entry group as a block another prints
 // as one line.
@@ -233,12 +234,12 @@ func TestSerializeOneRowOtherPrinters(t *testing.T) {
 	tree, err := NewParser(schema).Parse(input)
 	require.NoError(t, err)
 
-	plain := Serialize(tree, schema)
+	plain := FormScreen.Serialize(tree, schema)
 	require.Contains(t, plain, "\t\tinterface ppp0 2\n")
 	require.Contains(t, plain, "route r2 {\n\tnext interface eth0 3\n}\n")
-	assert.Equal(t, plain, SerializeAnnotatedTree(tree, nil, schema, ShowColumns{}))
+	assert.Equal(t, plain, FormScreen.SerializeAnnotatedTree(tree, nil, schema, ShowColumns{}))
 
-	annotated := SerializeAnnotatedTree(tree, NewMetaTree(), schema, ShowColumns{Changes: true})
+	annotated := FormScreen.SerializeAnnotatedTree(tree, NewMetaTree(), schema, ShowColumns{Changes: true})
 	gutter := strings.Repeat(" ", annotatedChangesWidth+annotatedColumnSpacing)
 	var body strings.Builder
 	for line := range strings.SplitSeq(strings.TrimSuffix(annotated, "\n"), "\n") {

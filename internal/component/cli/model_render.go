@@ -152,7 +152,14 @@ func (m *Model) setViewportData(data viewportData) {
 		if m.hasEditor() && m.editor.schema != nil && len(data.path) == 0 {
 			content, gutterLines = annotateContentWithTreeDiff(data.originalContent, data.content, m.editor.schema)
 		} else {
-			content, gutterLines = annotateContentWithGutter(data.originalContent, data.content)
+			// The line diff prints the texts it is given, so a view that holds
+			// the screen's short forms hands it the full blocks instead.
+			texts := changeTexts{content: data.content, original: data.originalContent}
+			if data.fullBlocks != nil {
+				texts.content = sanitizeForDisplay(data.fullBlocks.content)
+				texts.original = sanitizeForDisplay(data.fullBlocks.original)
+			}
+			content, gutterLines = annotateContentWithGutter(texts.original, texts.content)
 		}
 	}
 
@@ -245,9 +252,9 @@ func (m *Model) candidateConfigView(path []string, masked string, recoverable *c
 	if recoverable != nil {
 		// The operator can copy this candidate back into Ze. Grouped change
 		// markers and prior values belong to the masked comparison view.
-		return &viewportData{content: m.editor.serializeView(recoverable, path, false), lineMapping: mapping, path: path, recoverable: true}
+		return &viewportData{content: m.editor.serializeView(recoverable, path, config.FormScreen), lineMapping: mapping, path: path, recoverable: true}
 	}
-	return &viewportData{
+	view := &viewportData{
 		content:         masked,
 		originalContent: m.editor.DisplayOriginalContentAtPath(path),
 		lineMapping:     mapping,
@@ -255,95 +262,57 @@ func (m *Model) candidateConfigView(path []string, masked string, recoverable *c
 		secretChanges:   m.editor.changedSecretsAt(path),
 		path:            path,
 	}
+	// With a change to mark, the view is the change view, which prints full
+	// blocks and never a short form. At the root the tree diff writes them from
+	// the two trees; under a path the gutter line-diffs two texts, so the view
+	// carries them in config.FormFile for it (viewportData.fullBlocks).
+	if len(path) != 0 && view.originalContent != masked {
+		view.fullBlocks = &changeTexts{
+			content:  m.editor.displayContentAtPath(path, config.FormFile),
+			original: m.editor.displayOriginalContentAtPath(path, config.FormFile),
+		}
+	}
+	return view
 }
 
-// validationLineMapping maps the candidate view to the text runValidation
-// checked. An ephemeral login password can add a canonical placeholder row
-// to that view. Exclude it while retaining diagnostics on subsequent rows.
+// validationLineMapping maps a view of the whole configuration to the text
+// runValidation checked, which is the screen's text (Editor.ContentAtPath). An
+// ephemeral login password can add a canonical placeholder row to the view,
+// and open the short line of its entry into a block to hold it. A compare
+// prints every block the screen folds. Both are rows opening the validated
+// text's lines, which unfolding reads: a hint stays on the row of the
+// statement it names, and the rows the validated text does not print carry
+// none.
+//
+// A view under a path answers an empty map, which places no hint: its rows
+// are numbered from its context and validation lines from the root, and
+// nothing here knows which validated line the view's first row is. A nil map
+// would read the two numberings as one and put a hint on another statement's
+// row.
 func (m *Model) validationLineMapping(content string, path []string) map[int]int {
 	if len(m.validationErrors)+len(m.validationWarnings) == 0 {
 		return nil
 	}
-	e := m.editor
-	root := content
-	if len(path) != 0 {
-		root = e.DisplayContentAtPath(nil)
-	}
-	validated := e.ContentAtPath(nil)
-	if strings.Count(root, "\n") == strings.Count(validated, "\n") {
-		return nil
-	}
 	positions := make(map[int]int)
 	if len(path) != 0 {
-		// Subtree rows are relative to their context, validation rows to the root.
 		return positions
+	}
+	e := m.editor
+	validated := e.ContentAtPath(nil)
+	if strings.Count(content, "\n") == strings.Count(validated, "\n") {
+		return nil
 	}
 	// Mask the validated text the same way as the display, so a real stored
 	// password matches its masked row. A display-only password has no such row.
-	baseline := splitDiffLines(e.serializeView(e.displayTreeOf(validated), nil, false))
+	baseline := splitDiffLines(e.serializeView(e.displayTreeOf(validated), nil, config.FormScreen))
 	if len(baseline) != len(splitDiffLines(validated)) {
 		return positions
 	}
-	next := 0
-	unfolded := "" // The rest of a folded baseline line the display opened as a block.
-	for i, line := range splitDiffLines(content) {
-		if unfolded != "" {
-			rest := unfolded
-			unfolded = ""
-			if isLineOrItsOpening(line, rest) {
-				continue // The inner half of a line counted on its first half.
-			}
-		}
-		if next >= len(baseline) {
-			continue
-		}
-		if isLineOrItsOpening(line, baseline[next]) {
-			next++
-			positions[i+1] = next
-			continue
-		}
-		if rest, ok := unfoldedRest(line, baseline[next]); ok {
-			next++
-			positions[i+1] = next
-			unfolded = rest
-		}
+	placed, complete := unfoldedPositions(splitDiffLines(content), baseline)
+	if !complete {
+		return positions // The two renders differ by more than inserted rows.
 	}
-	if next != len(baseline) {
-		clear(positions) // The two renders differ by more than inserted rows.
-	}
-	return positions
-}
-
-// isLineOrItsOpening reports whether a display line is want itself, or want
-// opened as a block (`user alice {` for `user alice`): a display-only row gave
-// a key-only entry a body.
-func isLineOrItsOpening(line, want string) bool {
-	if line == want {
-		return true
-	}
-	return line == want+" {"
-}
-
-// unfoldedRest matches a display line against the validated line it opens.
-// The printer writes a list entry with nothing beneath it as its key line
-// (`user alice`), and a container holding only that entry on the same line
-// (`authentication user alice`). A display-only password row gives the entry
-// a body, so the display writes `user alice {` for the first, and
-// `authentication {` then `user alice {` for the second. The caller matches
-// the first shape itself; for the second, unfoldedRest answers the line the
-// display writes next (the container's statement one tab deeper), which the
-// caller then counts as part of this one.
-func unfoldedRest(line, folded string) (string, bool) {
-	head, opened := strings.CutSuffix(line, " {")
-	if !opened {
-		return "", false
-	}
-	rest, ok := strings.CutPrefix(folded, head+" ")
-	if !ok {
-		return "", false
-	}
-	indent := head[:len(head)-len(strings.TrimLeft(head, "\t"))]
-	return indent + "\t" + rest, true
+	return placed
 }
 
 // setViewportContent is the one place content reaches the viewport. It keeps

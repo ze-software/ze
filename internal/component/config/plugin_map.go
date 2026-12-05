@@ -19,7 +19,8 @@ import (
 // until this call returns.
 // It also reconstructs what the lowerings carry beside the data: the private
 // inactive member intent of ToRunningMap, and the
-// written key of each list entry stored under a generated key. The
+// written key of each list entry stored under a generated key, and refuses
+// that record in any shape but its own, as configvalue.EntryKey does. The
 // caller MUST use ActiveConfigMap before exposing that running projection as
 // public configuration; reconstruction MUST restore intent after ordinary keys.
 func TreeFromPluginMap(m map[string]any) (*Tree, error) {
@@ -40,6 +41,14 @@ func TreeFromPluginMap(m map[string]any) (*Tree, error) {
 			// The list that holds this entry restores its written key below.
 			if _, private := writtenListKeyOf(key, value); private {
 				continue
+			}
+			// A record in any other shape is refused, as configvalue.EntryKey
+			// refuses it: read as a leaf it would put a key nobody wrote into
+			// play. A map is a list entry that happens to be keyed so.
+			if key == configvalue.ListKeyField {
+				if _, entry := value.(map[string]any); !entry {
+					return nil, errMalformedListKeyRecord(value)
+				}
 			}
 			if after, ok := strings.CutPrefix(key, configorder.KeyPrefix); ok {
 				listName := after
@@ -141,4 +150,13 @@ func TreeFromPluginMap(m map[string]any) (*Tree, error) {
 		}
 	}
 	return root, nil
+}
+
+// errMalformedListKeyRecord refuses a configvalue.ListKeyField whose value is
+// not the record ListKeyRecord reads.
+func errMalformedListKeyRecord(value any) error {
+	return fmt.Errorf("config map field %s holds %v, which is not the key a list entry was written under: "+
+		"the field MUST be an array holding that one key, such as [\"192.0.2.1\"]; "+
+		"fix the program that built the map to write that array, or to leave the field out "+
+		"for an entry stored under the key it was written under", configvalue.ListKeyField, value)
 }

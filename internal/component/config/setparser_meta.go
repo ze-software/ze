@@ -22,6 +22,7 @@ import (
 func (p *SetParser) ParseWithMeta(input string) (*Tree, *MetaTree, error) {
 	tree := NewTree()
 	meta := NewMetaTree()
+	p.repeats = nil
 
 	lineNum := 0
 
@@ -50,6 +51,14 @@ func (p *SetParser) ParseWithMeta(input string) (*Tree, *MetaTree, error) {
 			if p.collectLineRefusal(err) {
 				continue
 			}
+			return nil, nil, err
+		}
+	}
+
+	// A repeat is judged once the text is read: a later line can deactivate
+	// either of the two entries written under its key.
+	if err := p.refuseUnadmittedRepeats(); err != nil {
+		if !p.collectLineRefusal(err) {
 			return nil, nil, err
 		}
 	}
@@ -499,7 +508,11 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 			}
 			return nil // structural-only: list node declared, no entries
 		}
-		if err := p.lineKeyRefusal(lineNum, list, name, tokens); err != nil {
+		// The record line of a repeat files the entry under its storage key.
+		if handled, err := p.listKeyRecord(tree, list, name, tokens, lineNum); handled {
+			return err
+		}
+		if err := p.lineKeyRefusal(tree, lineNum, list, name, tokens); err != nil {
 			return err
 		}
 		addr, err := ParseListAddress(name, list, tokens)
@@ -513,7 +526,7 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 		}
 		// The creator judges the first key value as typed, `default` and
 		// `x#3` included.
-		treeEntry, err := EnsureListEntry(tree, p.lineAt(tokens), list, addr)
+		treeEntry, err := p.lineEntry(tree, list, tokens, addr)
 		if err != nil {
 			return p.keyLineRefusal(lineNum, name, tokens, err)
 		}
@@ -590,6 +603,10 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 				return lineErrorf(lineNum, "replace-members requires a leaf-list below %s", name)
 			}
 			return nil // structural-only: inline-list declared, no entries
+		}
+		// The record line of a repeat files the entry under its storage key.
+		if handled, err := p.inlineListKeyRecord(tree, il, name, tokens, lineNum); handled {
+			return err
 		}
 		if len(tokens) == 1 {
 			if p.replaceMembersLine {

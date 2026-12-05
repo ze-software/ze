@@ -694,9 +694,15 @@ list. A second prefix-list would give `prefix-list` a sidecar of its own.
 
 A list of one entry carries no sidecar, because one entry has one order. A
 plugin that does not read the order ignores the key. A plugin that needs the
-order reads it with `configorder.Entries` (`internal/core/configorder`), which
-refuses a list of two or more entries that arrives with no order rather than
-substituting a sorted one.
+order walks the `@<list>` array and looks each key up in the list object. A
+list of two or more entries always arrives with its array, so a plugin that
+needs the order and finds none refuses the section: a sorted order it
+substitutes is not the order the operator wrote. A plugin in the Ze repository
+reads the order with `configorder.Entries` (`internal/core/configorder`), which
+applies this rule. That package is internal to Ze's module: an external plugin
+cannot import it, and neither `pkg/plugin/sdk` nor `pkg/plugin/rpc` carries a
+reader for a section body, so an external plugin applies the rule to the JSON
+it receives.
 <!-- source: internal/core/configorder/configorder.go -- Entries, OrderKey -->
 <!-- source: internal/component/config/tree.go -- Tree.ToPluginMap -->
 
@@ -721,9 +727,14 @@ unique, and opaque. A plugin never parses them: `ipv4/unicast#1` above is a
 generated key, and an operator may write a key that ends the same way, which
 then arrives as written with no record. The key an entry was written under
 is its `!list-key` when it carries one, and its object key otherwise. A
-plugin that compares an entry's key with a value (a family, a name) reads
-it with `configvalue.EntryKey` (`internal/core/configvalue`), which refuses
-the reserved field in any other shape. A plugin that never reads entry keys
+plugin that compares an entry's key with a value (a family, a name) compares
+that key. A `!list-key` field in any other shape (a string, an empty array,
+an array of two, an array holding a value that is not a string) is a
+malformed section, and the plugin refuses it: answering the object key there
+would put a key nobody wrote into play. A plugin in the Ze repository reads
+the key with `configvalue.EntryKey` (`internal/core/configvalue`), which
+applies this rule; an external plugin cannot import that internal package and
+applies the rule to the JSON it receives. A plugin that never reads entry keys
 ignores the field, as it ignores the order key. A list whose keys are never
 repeated never carries it, and neither does the active configuration's copy
 of an entry written beside a deactivated one: with the deactivated entry

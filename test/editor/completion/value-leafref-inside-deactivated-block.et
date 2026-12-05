@@ -1,0 +1,55 @@
+# Test: Tab on a reference inside a deactivated block offers what it names
+# QUESTION: does Tab on a leafref typed inside a deactivated block, at the real
+#           editor prompt, offer the instances that block holds, and none that
+#           only a deactivated sibling holds? A unit test drives the completer
+#           with a hand-built tree; this one reads the file through the parser
+#           and the editor's own context path.
+# VALIDATES: traffic-control default-class (leafref "../class/name") inside a
+#            deactivated interface offers the interface's active classes
+#            (completion.data activates the enclosing blocks, then prunes).
+# PREVENTS: Tab inside a deactivated block showing only the type hint, and Tab
+#           offering a class that only a deactivated entry holds, which commit
+#           refuses once the block is activated.
+
+tmpfs=test.conf:terminator=EOF_CONF
+traffic {
+	control {
+		backend kernel
+		inactive: interface eth0 {
+			qdisc {
+				type htb
+				class voice {
+					rate 10mbit
+					ceil 100mbit
+					priority 0
+				}
+				class data {
+					rate 90mbit
+					ceil 100mbit
+					priority 1
+				}
+				inactive: class bulk {
+					rate 1mbit
+					ceil 100mbit
+					priority 2
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+
+# Enter the qdisc of the deactivated interface
+input=type:text=edit traffic control interface eth0 qdisc
+input=enter
+expect=context:path=traffic/control/interface/eth0/qdisc
+
+# default-class offers the two active classes of the block the cursor is in,
+# never the deactivated bulk
+input=type:text=set default-class
+input=space
+expect=completion:contains=data,voice
+expect=completion:excludes=bulk

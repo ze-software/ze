@@ -80,6 +80,13 @@ var (
 
 // viewportData bundles content with its line mapping for display.
 // This ensures content and mapping always travel together, avoiding implicit coupling.
+// changeTexts is the pair of texts a diff gutter compares: the content a view
+// shows and the original it is marked against.
+type changeTexts struct {
+	content  string
+	original string
+}
+
 type viewportData struct {
 	renderError     error       // A protected credential could not be prepared for the requested view.
 	recoverable     bool        // The viewport contains credentials released by the edit policy.
@@ -88,6 +95,14 @@ type viewportData struct {
 	hasOriginal     bool        // True when originalContent was explicitly set (distinguishes "not set" from "empty = new block")
 	forceChanges    bool        // Force diff gutter even when changes column is disabled (used by show changes and show | compare)
 	lineMapping     map[int]int // Maps displayed line (1-based) to original line (1-based), nil for full content
+
+	// fullBlocks holds content and originalContent in config.FormFile, for a
+	// view under a path whose two texts print the screen's short forms and
+	// differ. The diff gutter line-diffs two texts there, and a change view
+	// never prints a short form, so it diffs these. Nil at the root, where the
+	// tree diff reads the trees and writes its own lines, for a view with no
+	// change to mark, and for a compare, whose texts are full blocks already.
+	fullBlocks *changeTexts
 
 	// noValidationHighlight suppresses validation error/warning styling for views
 	// whose lines do not correspond to the validated content.

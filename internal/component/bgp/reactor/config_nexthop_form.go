@@ -6,11 +6,12 @@
 package reactor
 
 import (
-	"fmt"
+	"errors"
 	"net/netip"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/policychain"
+	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 )
 
@@ -33,7 +34,7 @@ import (
 // leaf names the config leaf for the operator; peer names the peer.
 func ValidatePeerGlobalNextHop(peer, leaf string, addr netip.Addr) error {
 	if err := attribute.ValidateGlobalNextHop(addr); err != nil {
-		return fmt.Errorf("peer %s: %s: %w", peer, leaf, err)
+		return peerRefusalf(peer, "%s: %w", leaf, err)
 	}
 	return nil
 }
@@ -54,14 +55,18 @@ func applyLocalAddress(ps *PeerSettings, name string, connMap map[string]any) er
 		}
 	}
 	if localAddrStr == "" {
-		return fmt.Errorf("peer %s: local ip is required (use IP address or \"auto\")", name)
+		return &infra.BGPPeerRefusal{
+			Peer:    name,
+			Reason:  errors.New(`local ip is required (use IP address or "auto")`),
+			Setting: []string{"connection", "local", "ip"},
+		}
 	}
 	if localAddrStr == valAuto {
 		return nil
 	}
 	la, err := netip.ParseAddr(localAddrStr)
 	if err != nil {
-		return fmt.Errorf("peer %s: invalid local ip: %w", name, err)
+		return peerRefusalf(name, "invalid local ip: %w", err)
 	}
 	ps.LocalAddress = la.Unmap()
 	return nil
@@ -80,7 +85,7 @@ func applyLinkLocal(ps *PeerSettings, name string, sessionMap map[string]any) er
 	}
 	ll, err := netip.ParseAddr(v)
 	if err != nil {
-		return fmt.Errorf("peer %s: invalid link-local: %w", name, err)
+		return peerRefusalf(name, "invalid link-local: %w", err)
 	}
 	ps.LinkLocal = ll
 	return nil

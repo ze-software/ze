@@ -19,8 +19,8 @@ import (
 // annotatedView returns config content annotated with the enabled metadata columns.
 // When setFormat is true, produces flat set commands; otherwise hierarchical tree.
 // At a sub-path, the metadata tree is walked to match the context path.
-func (e *Editor) annotatedView(path []string, columns config.ShowColumns, setFormat bool) string {
-	return e.annotatedViewOf(e.tree, path, columns, setFormat)
+func (e *Editor) annotatedView(path []string, columns config.ShowColumns, setFormat bool, form config.Form) string {
+	return e.annotatedViewOf(e.tree, path, columns, setFormat, form)
 }
 
 // annotatedViewOf is annotatedView over an explicitly supplied tree, so callers can
@@ -30,13 +30,15 @@ func (e *Editor) annotatedView(path []string, columns config.ShowColumns, setFor
 // The metadata tree is NOT pruned in step: SerializeAnnotated* walks the config tree
 // and looks metadata up per node, so nodes absent from a pruned tree are simply never
 // consulted.
-func (e *Editor) annotatedViewOf(tree *config.Tree, path []string, columns config.ShowColumns, setFormat bool) string {
-	return e.annotatedViewOfPrepared(config.MaskSecrets(tree, e.schema), path, columns, setFormat)
+func (e *Editor) annotatedViewOf(tree *config.Tree, path []string, columns config.ShowColumns, setFormat bool, form config.Form) string {
+	return e.annotatedViewOfPrepared(config.MaskSecrets(tree, e.schema), path, columns, setFormat, form)
 }
 
 // annotatedViewOfPrepared reads a tree whose values are already suitable for
 // the caller. The metadata lookup uses the node, independent of its value.
-func (e *Editor) annotatedViewOfPrepared(tree *config.Tree, path []string, columns config.ShowColumns, setFormat bool) string {
+// form is the caller's surface: config.FormScreen for a show an operator reads,
+// config.FormFile for a side of a compare, which never prints a short form.
+func (e *Editor) annotatedViewOfPrepared(tree *config.Tree, path []string, columns config.ShowColumns, setFormat bool, form config.Form) string {
 	meta := e.meta
 	schema := e.schema
 	if meta == nil {
@@ -50,7 +52,7 @@ func (e *Editor) annotatedViewOfPrepared(tree *config.Tree, path []string, colum
 			// Walk meta tree in parallel
 			meta = e.walkMetaPath(meta, path)
 			// Use SerializeAnnotatedTree/Set with a schema wrapper
-			return e.annotatedAtNode(subtree, meta, schemaNode, columns, setFormat)
+			return e.annotatedAtNode(subtree, meta, schemaNode, columns, setFormat, form)
 		}
 		if parent, listName, listNode, ok := e.walkBareListFrom(tree, path); ok {
 			if parent == nil {
@@ -69,14 +71,14 @@ func (e *Editor) annotatedViewOfPrepared(tree *config.Tree, path []string, colum
 			if setFormat {
 				return config.SerializeAnnotatedSubtreeSet(onlyList, parentMeta, cp, columns)
 			}
-			return config.SerializeAnnotatedSubtree(onlyList, parentMeta, cp, columns)
+			return form.SerializeAnnotatedSubtree(onlyList, parentMeta, cp, columns)
 		}
 	}
 
 	if setFormat {
 		return config.SerializeAnnotatedSet(tree, meta, schema, columns)
 	}
-	return config.SerializeAnnotatedTree(tree, meta, schema, columns)
+	return form.SerializeAnnotatedTree(tree, meta, schema, columns)
 }
 
 // singleChildProvider exposes one named schema child for bare-list annotated rendering.
@@ -84,6 +86,10 @@ type singleChildProvider struct {
 	name string
 	node config.Node
 }
+
+// Kind makes the provider a schema node config.Form.SerializeSubtree accepts:
+// it stands for the container that holds the one list.
+func (singleChildProvider) Kind() config.NodeKind { return config.NodeContainer }
 
 func (s singleChildProvider) Children() []string { return []string{s.name} }
 
@@ -95,7 +101,7 @@ func (s singleChildProvider) Get(name string) config.Node {
 }
 
 // annotatedAtNode renders annotated output at a specific schema node (for sub-paths).
-func (e *Editor) annotatedAtNode(tree *config.Tree, meta *config.MetaTree, node config.Node, columns config.ShowColumns, setFormat bool) string {
+func (e *Editor) annotatedAtNode(tree *config.Tree, meta *config.MetaTree, node config.Node, columns config.ShowColumns, setFormat bool, form config.Form) string {
 	cp, ok := node.(interface {
 		Children() []string
 		Get(string) config.Node
@@ -107,7 +113,7 @@ func (e *Editor) annotatedAtNode(tree *config.Tree, meta *config.MetaTree, node 
 	if setFormat {
 		return config.SerializeAnnotatedSubtreeSet(tree, meta, cp, columns)
 	}
-	return config.SerializeAnnotatedSubtree(tree, meta, cp, columns)
+	return form.SerializeAnnotatedSubtree(tree, meta, cp, columns)
 }
 
 // walkMetaPath walks the metadata tree along the same path as the config tree.

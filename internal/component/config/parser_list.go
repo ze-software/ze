@@ -366,7 +366,8 @@ func (p *Parser) addParsedListEntry(tree *Tree, name string, node *ListNode, key
 		key = canonical
 	}
 	if entries := tree.GetList(name); entries != nil {
-		incomingInactive := entry.IsInactive()
+		// An `inactive:` entry is marked only after it is stored.
+		incomingInactive := entry.IsInactive() || p.parsingInactiveStatement()
 		allowDuplicate := allowsDuplicateParsedListEntries(node, key)
 		for existingKey, existing := range entries {
 			if tree.ListEntryKey(name, existingKey) != key {

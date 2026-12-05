@@ -88,7 +88,7 @@ func TestEditorValidateVerifiesActiveConfiguration(t *testing.T) {
 	// each anchors on the active tree validateCore answers for it.
 	_, active, parseErr := v.validateCore(repeatedStaticHop)
 	require.NoError(t, parseErr)
-	route := active.GetContainer("static").GetList("table")["default"].GetList("route")["198.51.100.0/24"]
+	route := active.tree.GetContainer("static").GetList("table")["default"].GetList("route")["198.51.100.0/24"]
 	require.NotNil(t, route)
 	next := route.GetContainer("next")
 	require.NotNil(t, next)
@@ -105,7 +105,7 @@ func TestEditorValidateVerifiesActiveConfiguration(t *testing.T) {
 
 	_, active, parseErr = v.validateCore(deactivatedUnknownStaticTable)
 	require.NoError(t, parseErr)
-	static := active.GetContainer("static")
+	static := active.tree.GetContainer("static")
 	require.NotNil(t, static)
 	assert.Empty(t, static.GetList("table"), "the deactivated table is pruned")
 	deactivated := v.Validate(deactivatedUnknownStaticTable)
@@ -235,7 +235,7 @@ func TestEditorValidateTransitionJudgesActivePeers(t *testing.T) {
 
 	_, active, parseErr := v.validateCore(repeatedBGPPeer)
 	require.NoError(t, parseErr)
-	bgp := active.GetContainer("bgp")
+	bgp := active.tree.GetContainer("bgp")
 	require.NotNil(t, bgp)
 	assert.Equal(t, []string{"edge"}, slices.Sorted(maps.Keys(bgp.GetList("peer"))), "the active peer under the name as written")
 

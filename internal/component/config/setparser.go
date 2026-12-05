@@ -79,6 +79,9 @@ type SetParser struct {
 	quotedTokens []bool
 	// skipUnknownRoots allows the first pass to skip paths outside its schema.
 	skipUnknownRoots bool
+	// repeats holds each repeat a record line declared in the text being
+	// parsed, judged once the text is read (refuseUnadmittedRepeats).
+	repeats []declaredRepeat
 }
 
 // NewSetParser creates a new set-style parser with the given schema.
@@ -160,6 +163,7 @@ func (p *SetParser) skipUnknownField(lineNum int, name string) {
 // Parse parses the input string into a config tree.
 func (p *SetParser) Parse(input string) (*Tree, error) {
 	tree := NewTree()
+	p.repeats = nil
 
 	lineNum := 0
 
@@ -176,6 +180,14 @@ func (p *SetParser) Parse(input string) (*Tree, error) {
 			if p.collectLineRefusal(err) {
 				continue
 			}
+			return nil, err
+		}
+	}
+
+	// A repeat is judged once the text is read: a later line can deactivate
+	// either of the two entries written under its key.
+	if err := p.refuseUnadmittedRepeats(); err != nil {
+		if !p.collectLineRefusal(err) {
 			return nil, err
 		}
 	}
@@ -403,18 +415,24 @@ func (p *SetParser) walkAndSet(tree *Tree, parent Node, tokens []string, lineNum
 		if len(tokens) == 0 {
 			return nil // structural-only: list node declared, no entries
 		}
+		// The record line of a repeat files the entry under its storage key.
+		if handled, err := p.listKeyRecord(tree, list, name, tokens, lineNum); handled {
+			return err
+		}
 		if len(tokens) == 1 {
 			// Key-only: create the empty entry (incomplete config tolerance)
 			// through the one creator. The typed key is judged first, as the
-			// line types it, whether or not its entry is stored.
-			if err := p.lineKeyRefusal(lineNum, list, name, tokens); err != nil {
+			// line types it, whether or not its entry is stored; the storage
+			// address of a repeat the tree holds is the one exception
+			// (lineKeyRefusal).
+			if err := p.lineKeyRefusal(tree, lineNum, list, name, tokens); err != nil {
 				return err
 			}
 			addr, err := ParseListAddress(name, list, tokens)
 			if err != nil {
 				return p.addressLineRefusal(lineNum, tokens, err)
 			}
-			if _, err := EnsureListEntry(tree, p.lineAt(tokens), list, addr); err != nil {
+			if _, err := p.lineEntry(tree, list, tokens, addr); err != nil {
 				return p.keyLineRefusal(lineNum, name, tokens, err)
 			}
 			return nil
@@ -436,6 +454,10 @@ func (p *SetParser) walkAndSet(tree *Tree, parent Node, tokens []string, lineNum
 	if il, ok := node.(*InlineListNode); ok {
 		if len(tokens) == 0 {
 			return nil // structural-only: inline-list declared, no entries
+		}
+		// The record line of a repeat files the entry under its storage key.
+		if handled, err := p.inlineListKeyRecord(tree, il, name, tokens, lineNum); handled {
+			return err
 		}
 		if len(tokens) == 1 {
 			// Key-only: create empty inline-list entry (incomplete config tolerance).
@@ -787,7 +809,7 @@ func (p *SetParser) walkAndMarkInactive(tree *Tree, parent Node, tokens []string
 		if err != nil {
 			return p.addressLineRefusal(lineNum, tokens, err)
 		}
-		entry, err := EnsureListEntry(tree, p.lineAt(tokens), list, addr)
+		entry, err := p.lineEntry(tree, list, tokens, addr)
 		if err != nil {
 			return p.keyLineRefusal(lineNum, name, tokens, err)
 		}

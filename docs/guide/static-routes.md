@@ -79,11 +79,33 @@ static {
 }
 ```
 
-This is the form `ze config fmt` prints for a route through one interface.
-The block form, `next { interface pppoe0 { } }`, reads the same. A value
-after the interface name is its weight, so `next interface pppoe0 3` is the
-one interface with weight 3. Two interfaces print as one `interface` block
-with one row each, `interface { pppoe0 3; pppoe1 1; }`.
+This short form is what you type, and it is what the editor's `show`, `show
+config` and the web config view display for a route through one interface.
+`ze config fmt`, `show | compare`, the editor's change view and a saved file
+in the hierarchical form never use the short form. They print the full block form:
+
+```
+static {
+    table default {
+        route 0.0.0.0/0 {
+            next {
+                interface {
+                    pppoe0
+                }
+            }
+        }
+    }
+}
+```
+
+Both forms read back to the same route, so you can type either one. The same
+holds for `next hop 192.0.2.1`, which the full block form writes as a `hop
+192.0.2.1` block inside `next`. A value after the interface name is its
+weight, so `next interface pppoe0 3` is the one interface with weight 3. Two
+interfaces print as one `interface` block with one row each, `interface {
+pppoe0 3; pppoe1 1; }`, on the screen and in the file.
+<!-- source: internal/component/config/serialize.go -- Serialize, Form, FormFile, FormScreen, Form.Serialize -->
+<!-- source: internal/component/config/parser_list.go -- parseListInlineEntry -->
 
 When the interface is a `pppoe-client` the configuration declares, the route
 waits for the session rather than failing. It is committed while the session is

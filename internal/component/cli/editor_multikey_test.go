@@ -100,13 +100,13 @@ func TestEditorSetsTwoEntriesForOnePeerOnTwoInterfaces(t *testing.T) {
 	})
 
 	t.Run("set display of entry fe80::b shows that entry only", func(t *testing.T) {
-		shown := m.renderTreeAtPath(ed.Tree(), splitArgs("bfd single-hop-session fe80::b"), fmtConfig)
+		shown := m.renderTreeAtPath(ed.Tree(), splitArgs("bfd single-hop-session fe80::b"), fmtConfig, config.FormScreen)
 		require.NotEmpty(t, shown)
 		for line := range strings.SplitSeq(strings.TrimSpace(shown), "\n") {
 			assert.NotContains(t, line, "interface", "a line of a link entry leaked into entry fe80::b: %q", line)
 		}
 		assert.Contains(t, shown, "set bfd single-hop-session fe80::b profile fast")
-		both := m.renderTreeAtPath(ed.Tree(), splitArgs("bfd single-hop-session fe80::b interface zbl1"), fmtConfig)
+		both := m.renderTreeAtPath(ed.Tree(), splitArgs("bfd single-hop-session fe80::b interface zbl1"), fmtConfig, config.FormScreen)
 		assert.Contains(t, both, "set bfd single-hop-session fe80::b interface zbl1 profile fast")
 		assert.NotContains(t, both, "zbl0")
 	})

@@ -126,7 +126,7 @@ func TestInactiveLeafListBlameAndAnnotatedMatchSerialize(t *testing.T) {
 
 			// A column is enabled, because with none SerializeAnnotatedTree
 			// returns Serialize itself and the annotated branch never runs.
-			lines := strings.Split(SerializeAnnotatedTree(tree, NewMetaTree(), schema, ShowColumns{Author: true}), "\n")
+			lines := strings.Split(FormScreen.SerializeAnnotatedTree(tree, NewMetaTree(), schema, ShowColumns{Author: true}), "\n")
 			for i, line := range lines {
 				lines[i] = strings.TrimLeft(line, " ")
 			}

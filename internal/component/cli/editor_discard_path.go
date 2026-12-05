@@ -46,7 +46,7 @@ func (e *Editor) DiscardPath(fullPath []string) error {
 	}
 	if isEntry && entry.End == len(path) {
 		return e.restoreElement(committed, entry.ParentPath, func(working, original *config.Tree) {
-			restoreListEntry(working, original, entry.ListName, entry.Address.Key)
+			working.RestoreListEntry(entry.ListName, entry.Address.Key, original)
 		})
 	}
 
@@ -137,21 +137,6 @@ func restoreList(working, original *config.Tree, name string) {
 	for _, item := range original.GetListOrdered(name) {
 		working.AddListEntry(name, original.ListEntryKey(name, item.Key), item.Value.Clone())
 	}
-}
-
-// restoreListEntry puts the committed entry key of list name back under
-// working at its committed place, or removes it when original holds none.
-func restoreListEntry(working, original *config.Tree, name, key string) {
-	working.RemoveListEntry(name, key)
-	if original == nil {
-		return
-	}
-	entry, ok := original.GetList(name)[key]
-	if !ok {
-		return
-	}
-	working.AddListEntry(name, original.ListEntryKey(name, key), entry.Clone())
-	working.RepositionListEntries(name, []string{key}, original)
 }
 
 // restoreMember makes one leaf-list member what the committed config holds:

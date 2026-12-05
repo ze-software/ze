@@ -53,7 +53,7 @@ func TestTreeDiffWholeLeafActivationMatchesSerializer(t *testing.T) {
 					}
 					assert.Equal(t, strings.TrimSpace(want), lines[0].Text)
 					assert.Equal(t, state.marker, lines[0].Marker)
-					assertTreeDiffWorkingMapping(t, lines, state.after)
+					assertEdgeFoldMapping(t, lines, state.after)
 				})
 			}
 		})
@@ -95,7 +95,7 @@ func TestTreeDiffContainerActivationMatchesSerializer(t *testing.T) {
 					}
 					assert.Equal(t, strings.Split(strings.TrimSpace(want), "\n")[0], lines[0].Text)
 					assert.Equal(t, state.marker, lines[0].Marker)
-					assertTreeDiffWorkingMapping(t, lines, state.after)
+					assertEdgeFoldMapping(t, lines, state.after)
 				})
 			}
 		})

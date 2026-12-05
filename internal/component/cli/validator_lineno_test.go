@@ -23,7 +23,7 @@ func TestValidationHintPlacement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse original: %v", err)
 	}
-	originalContent := config.Serialize(origTree, schema)
+	originalContent := config.FormScreen.Serialize(origTree, schema)
 
 	workSP := config.NewSetParser(schema)
 	workSP.SetPreMigration(true)
@@ -34,7 +34,7 @@ func TestValidationHintPlacement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse working: %v", err)
 	}
-	workingContent := config.Serialize(workTree, schema)
+	workingContent := config.FormScreen.Serialize(workTree, schema)
 
 	v, err := NewConfigValidator()
 	if err != nil {

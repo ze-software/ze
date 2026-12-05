@@ -82,7 +82,7 @@ func (e *Editor) writeThroughSet(path []string, key, value, stored string) error
 	}
 
 	// Apply the set to the change tree.
-	changeTarget, err := e.walkOrCreateIn(changeTree, path)
+	changeTarget, err := e.walkOrCreateChange(changeTree, path)
 	if err != nil {
 		return fmt.Errorf("write-through set change path: %w", err)
 	}
@@ -169,7 +169,7 @@ func (e *Editor) writeThroughCreate(path []string) error {
 	}
 
 	// Create the path in the change tree (no leaf set).
-	if _, walkErr := e.walkOrCreateIn(changeTree, path); walkErr != nil {
+	if _, walkErr := e.walkOrCreateChange(changeTree, path); walkErr != nil {
 		return fmt.Errorf("write-through create change path: %w", walkErr)
 	}
 	// A tree path alone has no session owner. SaveDraft and commit replay only
@@ -238,7 +238,7 @@ func (e *Editor) writeThroughDelete(path []string, key string) error {
 	// to the metadata node. The leaf itself is NOT set (it's a delete), and a
 	// value this session set earlier goes: left in the change tree, it would
 	// be written as a set beside the delete and replayed in its place.
-	changeTarget, walkErr := e.walkOrCreateIn(changeTree, path)
+	changeTarget, walkErr := e.walkOrCreateChange(changeTree, path)
 	if walkErr != nil {
 		return fmt.Errorf("write-through delete change path: %w", walkErr)
 	}

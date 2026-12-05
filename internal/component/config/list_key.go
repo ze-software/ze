@@ -271,8 +271,12 @@ func EnsureListEntry(tree *Tree, listPath []string, node *ListNode, addr ListAdd
 	return entry, nil
 }
 
-// setFormEntry returns the address tokens a set-form line writes for the
-// key as written (Tree.ListEntryKey), and the schema view the emitter walks for the entry's body. For a
+// setFormEntry returns the address tokens a set-form line writes for key, and
+// the schema view the emitter walks for the entry's body. The set writers
+// (serialize_set.go) pass the entry's storage key, so the lines of a repeat
+// reach it, and their record line names the key as written (list_repeat.go);
+// the annotated set display (serializeAnnotatedSetList) passes the key as
+// written (Tree.ListEntryKey). For a
 // multi-leaf-key list the view answers nil for each key leaf the address
 // already carries, so no line sets it on its own: replayed, such a line would
 // name the key leaf twice. Every other list gets its own node back.
@@ -609,7 +613,14 @@ var errSameListKey = errors.New("new key must differ from current key")
 // carries over from the source, and a destination that gives one another
 // value is refused, naming the leaf and saying to delete the entry and
 // create it again. A destination equal to the source is refused too.
-func ListEntryDestination(verb string, parentPath []string, listName string, node *ListNode, oldKey string, dst []string) (string, error) {
+//
+// oldKey is the source's storage key, which addresses it and is its identity;
+// writtenKey is the key it was written under (Tree.ListEntryKey), which holds
+// the values of its key leaves. The two differ for a repeat stored under a
+// generated key: `fe80::b interface zbl1#1` was written `fe80::b interface
+// zbl1`, and its interface is zbl1, so the carried-over pairs come from
+// writtenKey alone.
+func ListEntryDestination(verb string, parentPath []string, listName string, node *ListNode, oldKey, writtenKey string, dst []string) (string, error) {
 	addr, err := ParseListAddress(listName, node, dst)
 	if err != nil {
 		return "", err
@@ -632,7 +643,7 @@ func ListEntryDestination(verb string, parentPath []string, listName string, nod
 		fix.Str(" to ").Str(refusal.CorrectionText())
 		return "", refusal.WithFix(fix.String())
 	}
-	_, srcPairs := SplitListKey(node, oldKey)
+	_, srcPairs := SplitListKey(node, writtenKey)
 	source := ListAddress{Pairs: srcPairs}
 	sourceValue := func(leaf string) (string, bool) {
 		if value, ok := source.pairValue(leaf); ok {
@@ -644,7 +655,7 @@ func ListEntryDestination(verb string, parentPath []string, listName string, nod
 		if value, ok := sourceValue(pair.Leaf); ok && value == pair.Value {
 			continue
 		}
-		return "", keyLeafMoveRefusal(verb, parentPath, listName, node, oldKey, addr, pair)
+		return "", keyLeafMoveRefusal(verb, parentPath, listName, node, oldKey, source, addr, pair)
 	}
 	newKey, err := BuildListKey(listName, node, addr.First, source.pairValue)
 	if err != nil {
@@ -657,10 +668,10 @@ func ListEntryDestination(verb string, parentPath []string, listName string, nod
 }
 
 // keyLeafMoveRefusal writes the refusal of a rename or copy that changes a
-// non-first key leaf, with the delete and set lines that move the entry.
-func keyLeafMoveRefusal(verb string, parentPath []string, listName string, node *ListNode, oldKey string, dst ListAddress, changed ListKeyPair) error {
-	_, srcPairs := SplitListKey(node, oldKey)
-	source := ListAddress{Pairs: srcPairs}
+// non-first key leaf, with the delete and set lines that move the entry. The
+// delete line addresses the entry by its storage key oldKey; the set line is
+// built from source, the pairs of the key it was written under.
+func keyLeafMoveRefusal(verb string, parentPath []string, listName string, node *ListNode, oldKey string, source, dst ListAddress, changed ListKeyPair) error {
 	movedValue := func(leaf string) (string, bool) {
 		if value, ok := dst.pairValue(leaf); ok {
 			return value, true

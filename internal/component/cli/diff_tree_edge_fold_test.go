@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -32,6 +33,54 @@ func TestUnfoldedRest(t *testing.T) {
 	assert.False(t, ok, "a line that opens no block is the caller's plain match")
 	_, ok = unfoldedRest("\t\tauth {", "\t\tauthentication user alice")
 	assert.False(t, ok, "a head that is not a whole word of the folded line")
+	_, ok = unfoldedRest("\tpeer A {", "\tpeer A {")
+	assert.False(t, ok, "a line that opens a block folds nothing")
+	_, ok = unfoldedRest("\tpeer A {", "\tpeer A B {")
+	assert.False(t, ok, "another entry's opening line is not this row's short form")
+}
+
+// TestUnfoldedPositionsKeepsTheHintOnTheStatementRow checks a display that
+// opens two lines of the validated text to hold a display-only password row,
+// with the expected map written out.
+//
+// VALIDATES: `authentication {`, `user alice {`, the password row and the two
+// closing rows against `authentication user alice` place only the `user
+// alice {` row on that line; `basic-auth {`, the password row, `username u`
+// and `}` against `basic-auth username u` place only the `username u` row,
+// though the password row comes first; the rows after them keep their own
+// lines; a validated line no row opens answers not complete.
+// PREVENTS: a hint drawn on the opening `authentication {` row or on the
+// password row, which name another statement, and a closing row of an opened
+// block read as the validated text's next `}`.
+func TestUnfoldedPositionsKeepsTheHintOnTheStatementRow(t *testing.T) {
+	rows := []string{
+		"system {",
+		"\tauthentication {",
+		"\t\tuser alice {",
+		"\t\t\tplaintext-password SECRET-DATA",
+		"\t\t}",
+		"\t}",
+		"\tbasic-auth {",
+		"\t\tplaintext-password SECRET-DATA",
+		"\t\tusername u",
+		"\t}",
+		"\thost-name r1",
+		"}",
+	}
+	validated := []string{
+		"system {",
+		"\tauthentication user alice",
+		"\tbasic-auth username u",
+		"\thost-name r1",
+		"}",
+	}
+
+	positions, complete := unfoldedPositions(rows, validated)
+	assert.True(t, complete)
+	assert.Equal(t, map[int]int{1: 1, 3: 2, 9: 3, 11: 4, 12: 5}, positions)
+
+	_, complete = unfoldedPositions(rows[:11], validated)
+	assert.False(t, complete, "the validated text's closing line has no row")
 }
 
 // edgeFoldDiffCase is one change-view comparison: the diff lines want, and
@@ -42,10 +91,12 @@ type edgeFoldDiffCase struct {
 	want               []diffLine
 }
 
-// runEdgeFoldDiffCases checks each case's diff lines, then that the lines
-// which are not removed rows match the working text's lines one to one:
-// renderDiffLines maps exactly those rows onto the working text, and a
-// removed row maps to no working line.
+// runEdgeFoldDiffCases checks each case's diff lines, then the map
+// renderDiffLines builds onto the working text (assertEdgeFoldMapping). The
+// working text is the screen's (config.FormScreen), short forms included: it
+// is what the editor hands the mapper (Model.candidateConfigView passes
+// Editor.DisplayContentAtPath) and what the validator numbers
+// (Editor.ContentAtPath).
 func runEdgeFoldDiffCases(t *testing.T, schema *config.Schema, cases []edgeFoldDiffCase) {
 	t.Helper()
 	for _, tc := range cases {
@@ -56,33 +107,211 @@ func runEdgeFoldDiffCases(t *testing.T, schema *config.Schema, cases []edgeFoldD
 
 			tree, err := config.NewParser(schema).Parse(tc.modified)
 			require.NoError(t, err)
-			working := config.Serialize(tree, schema)
-			var kept []string
-			for _, line := range lines {
-				if line.Marker != diffRemoved {
-					kept = append(kept, line.Text)
-				}
-			}
-			assert.Equal(t, splitDiffLines(working), kept,
-				"the change view's non-removed lines differ from the working text:\n%s", working)
+			assertEdgeFoldMapping(t, lines, config.FormScreen.Serialize(tree, schema))
 		})
 	}
 }
 
-// TestTreeDiffEdgeFold checks that the change view prints a key-only list
-// entry, and a container folded onto it, as the one line Serialize prints,
-// and that a statement the working text no longer holds still shows.
+// assertEdgeFoldMapping walks the rows that are not removed against the
+// working text's lines, in order, and checks renderDiffLines's map for each.
+// It reads the shapes with its own string checks, never with the reader the
+// mapper uses, so the mapper does not decide its own expectations.
 //
-// VALIDATES: an added, a changed and a folded key-only entry each give one
-// diff line with no `{` and no `}` line; what the original held beneath a
-// line that now folds (a peer's connection, a router-id the fold replaced, a
-// whole peer beside a revalued router-id) follows that line as removed rows;
-// a block the folded entry lost shows inside the entry's original `peer A {`
-// and `}` lines, written as removed rows; a fold revalued in place is one
-// modified line.
-// PREVENTS: the change view treating the one-line entry as a block, drifting
-// from the working text's line count that validation highlighting maps
-// through, or hiding a deleted statement behind one `~` line.
+// A row equal to the next working line maps to that line. Every other row
+// opens the next working line, which prints on one line what the rows print
+// as blocks:
+//
+//   - `peer A {` and its `}` against `peer A`, a key-only entry: the opening
+//     row maps to the line, the closing row to none.
+//   - `bgp {`, `router-id 192.0.2.2`, `}` against `bgp router-id 192.0.2.2`;
+//     `next {`, `hop 192.0.2.1 {`, `}`, `}` against `next hop 192.0.2.1`;
+//     `next {`, `interface {`, `ppp0 2`, `}`, `}` against `next interface
+//     ppp0 2`. Each opening row holds the line's next words, one tab deeper
+//     than the row before it, and maps to none. The row of the statement the
+//     line ends on maps to the line, so the line's validation hint stays on
+//     the screen. Each closing row maps to none.
+//
+// The words of those rows, in order, are exactly the working line. A removed
+// row maps to no working line, and every working line that holds a statement
+// is consumed once.
+func assertEdgeFoldMapping(t *testing.T, lines []diffLine, working string) {
+	t.Helper()
+	_, mapping := renderDiffLines(lines, working)
+	source := splitDiffLines(working)
+	next := 0             // index into source of the next working line to consume
+	var closings []string // the closing rows the opened blocks owe, innermost last
+	owed := ""            // the words of the opened line no row printed yet
+	indent := ""          // the indentation the next row of the opened line has
+	for i, line := range lines {
+		display := i + 1
+		position, mapped := mapping[display]
+		if line.Marker == diffRemoved {
+			assert.False(t, mapped, "removed row %q maps to working line %d", line.Text, position)
+			continue
+		}
+		if len(closings) > 0 && owed == "" {
+			require.Equal(t, closings[len(closings)-1], line.Text, "the row after the opened line's statement is not its closing row:\n%s", working)
+			assert.False(t, mapped, "closing row %q of the opened block maps to line %d", line.Text, position)
+			closings = closings[:len(closings)-1]
+			continue
+		}
+		if len(closings) > 0 {
+			statement, indented := strings.CutPrefix(line.Text, indent)
+			require.True(t, indented, "row %q is not one level under the row that opened the line:\n%s", line.Text, working)
+			head, opens := strings.CutSuffix(statement, " {")
+			if head == owed {
+				assert.True(t, mapped, "row %q, the statement the working line ends on, maps to no line:\n%s", line.Text, working)
+				assert.Equal(t, next, position, "row %q maps to line %d, want %d:\n%s", line.Text, position, next, working)
+				owed = ""
+				if opens {
+					closings = append(closings, indent+"}")
+				}
+				continue
+			}
+			inner, holds := strings.CutPrefix(owed, head+" ")
+			require.True(t, opens, "row %q is not the statement %q the working line still owes:\n%s", line.Text, owed, working)
+			require.True(t, holds, "row %q opens no block of the words %q the working line still owes:\n%s", line.Text, owed, working)
+			assert.False(t, mapped, "opening row %q of the opened block maps to line %d", line.Text, position)
+			closings = append(closings, indent+"}")
+			owed = inner
+			indent += "\t"
+			continue
+		}
+		for next < len(source) && isCommentOrBlankLine(source[next]) {
+			next++
+		}
+		require.Less(t, next, len(source), "row %q has no working line left:\n%s", line.Text, working)
+		short := source[next]
+		next++
+		if line.Text == short {
+			assert.Equal(t, next, position, "row %q maps to line %d, want %d:\n%s", line.Text, position, next, working)
+			continue
+		}
+		head, opens := strings.CutSuffix(line.Text, " {")
+		require.True(t, opens, "row %q differs from working line %q:\n%s", line.Text, short, working)
+		rowIndent := head[:len(head)-len(strings.TrimLeft(head, "\t"))]
+		closings = append(closings, rowIndent+"}")
+		if head == short {
+			assert.Equal(t, next, position, "row %q, a key-only entry's block, maps to line %d, want %d:\n%s", line.Text, position, next, working)
+			continue
+		}
+		inner, holds := strings.CutPrefix(short, head+" ")
+		require.True(t, holds, "row %q does not open working line %q:\n%s", line.Text, short, working)
+		assert.False(t, mapped, "opening row %q of the opened block maps to line %d", line.Text, position)
+		owed = inner
+		indent = rowIndent + "\t"
+	}
+	assert.Empty(t, owed, "the opened block never printed the statement its line ends on")
+	assert.Empty(t, closings, "the opened block never closed")
+	for next < len(source) && isCommentOrBlankLine(source[next]) {
+		next++
+	}
+	assert.Equal(t, len(source), next, "working lines no row stands for:\n%s", working)
+}
+
+// TestRenderDiffLinesMapsScreenShortForms checks the line map of full-block
+// rows against a working text that prints the screen's three short forms,
+// with the expected map written out.
+//
+// VALIDATES: `next {` then `hop 192.0.2.2 {` against `next hop 192.0.2.2`
+// maps the hop's row to that line, trailing comment or not; `next {`,
+// `interface {`, `ppp0 2` against `next interface ppp0 2` maps the `ppp0 2`
+// row; `peer A {` against the key-only `peer A` maps that row; every opening
+// row above the statement, every closing row of an opened block and every
+// removed row map to none; the rows after each short form map to their own
+// lines.
+// PREVENTS: the validation hint of a statement the screen folds dropped from
+// the change view, and the closing `}` of an opened block taken for a later
+// `}` of the working text, which puts every hint after it on another row.
+func TestRenderDiffLinesMapsScreenShortForms(t *testing.T) {
+	diffs := []diffLine{
+		{diffUnchanged, "route 10.0.0.0/8 {"},
+		{diffUnchanged, "\tnext {"},
+		{diffRemoved, "\t\thop 192.0.2.1 {"},
+		{diffRemoved, "\t\t}"},
+		{diffUnchanged, "\t\thop 192.0.2.2 {"},
+		{diffUnchanged, "\t\t}"},
+		{diffUnchanged, "\t}"},
+		{diffUnchanged, "}"},
+		{diffAdded, "route 10.0.1.0/24 {"},
+		{diffAdded, "\tnext {"},
+		{diffAdded, "\t\tinterface {"},
+		{diffAdded, "\t\t\tppp0 2"},
+		{diffAdded, "\t\t}"},
+		{diffAdded, "\t}"},
+		{diffAdded, "}"},
+		{diffUnchanged, "peers {"},
+		{diffUnchanged, "\tpeer A {"},
+		{diffUnchanged, "\t}"},
+		{diffUnchanged, "\tpeer B {"},
+		{diffUnchanged, "\t\tweight 5"},
+		{diffUnchanged, "\t}"},
+		{diffUnchanged, "}"},
+	}
+	working := "route 10.0.0.0/8 {\n" +
+		"\tnext hop 192.0.2.2 # the survivor\n" +
+		"}\n" +
+		"route 10.0.1.0/24 {\n" +
+		"\tnext interface ppp0 2\n" +
+		"}\n" +
+		"peers {\n" +
+		"\tpeer A\n" +
+		"\tpeer B {\n" +
+		"\t\tweight 5\n" +
+		"\t}\n" +
+		"}\n"
+
+	_, mapping := renderDiffLines(diffs, working)
+	assert.Equal(t, map[int]int{
+		1: 1, 5: 2, 8: 3,
+		9: 4, 12: 5, 15: 6,
+		16: 7, 17: 8, 19: 9, 20: 10, 21: 11, 22: 12,
+	}, mapping)
+}
+
+// TestRenderDiffLinesMapsAnOpenedContainer checks the line map of a
+// container the change view opened into its block while the working text
+// prints it on one line, followed by a block the working text prints as one.
+//
+// VALIDATES: the opened block's leaf row (`\trouter-id 192.0.2.2`) maps to
+// the working line `bgp router-id 192.0.2.2`; its opening and closing rows
+// and its removed rows map to none; the `next` block after it maps row for
+// row, its own `next {` taken as a plain block, not an opening.
+// PREVENTS: the opened container's validation hint dropped, and its closing
+// `}` row taken for the next `}` in the working text, which would push every
+// later row past its own line.
+func TestRenderDiffLinesMapsAnOpenedContainer(t *testing.T) {
+	diffs := []diffLine{
+		{diffUnchanged, "bgp {"},
+		{diffModified, "\trouter-id 192.0.2.2"},
+		{diffRemoved, "\tpeer A {"},
+		{diffRemoved, "\t}"},
+		{diffUnchanged, "}"},
+		{diffUnchanged, "next {"},
+		{diffUnchanged, "\thop 192.0.2.1 {"},
+		{diffUnchanged, "\t}"},
+		{diffUnchanged, "}"},
+	}
+	working := "bgp router-id 192.0.2.2\nnext {\n\thop 192.0.2.1 {\n\t}\n}\n"
+
+	_, mapping := renderDiffLines(diffs, working)
+	assert.Equal(t, map[int]int{2: 1, 6: 2, 7: 3, 8: 4, 9: 5}, mapping)
+}
+
+// TestTreeDiffEdgeFold checks that the change view never folds: a key-only
+// list entry, and a container holding only such an entry, print in full
+// blocks, and a statement the working text no longer holds still shows.
+//
+// VALIDATES: an added, a changed and an unchanged key-only entry each print
+// as `peer A {` and `}`; a container whose only statement is a key-only
+// entry keeps its `bgp {` block, with what it lost as removed rows inside it;
+// a one-leaf container (`bgp router-id`, the inline form that predates the
+// edge fold) is one modified line only when its leaf was revalued in place,
+// and opens into its block when it lost another statement (a whole peer),
+// its leaf row then mapping to the working line `bgp router-id 192.0.2.2`.
+// PREVENTS: the short form of the screen (`peer A`, `bgp peer A`) in the
+// change view (syntax.md, "Design decisions": "Show compare never
+// collapse"), and a deleted statement hidden behind one `~` line.
 func TestTreeDiffEdgeFold(t *testing.T) {
 	schema, err := config.YANGSchema()
 	require.NoError(t, err)
@@ -101,7 +330,8 @@ func TestTreeDiffEdgeFold(t *testing.T) {
 			want: []diffLine{
 				{diffUnchanged, "bgp {"},
 				{diffUnchanged, "\trouter-id 192.0.2.1"},
-				{diffAdded, "\tpeer A"},
+				{diffAdded, "\tpeer A {"},
+				{diffAdded, "\t}"},
 				{diffUnchanged, "}"},
 			},
 		},
@@ -112,10 +342,11 @@ func TestTreeDiffEdgeFold(t *testing.T) {
 			want: []diffLine{
 				{diffUnchanged, "bgp {"},
 				{diffUnchanged, "\trouter-id 192.0.2.1"},
-				{diffModified, "\tpeer A"},
+				{diffUnchanged, "\tpeer A {"},
 				{diffRemoved, "\t\tconnection {"},
 				{diffRemoved, "\t\t\tremote ip 192.0.2.9"},
 				{diffRemoved, "\t\t}"},
+				{diffUnchanged, "\t}"},
 				{diffUnchanged, "}"},
 			},
 		},
@@ -126,48 +357,55 @@ func TestTreeDiffEdgeFold(t *testing.T) {
 			want: []diffLine{
 				{diffUnchanged, "bgp {"},
 				{diffUnchanged, "\trouter-id 192.0.2.1"},
-				{diffUnchanged, "\tpeer A"},
+				{diffUnchanged, "\tpeer A {"},
+				{diffUnchanged, "\t}"},
 				{diffUnchanged, "}"},
 			},
 		},
 		{
-			name:     "container folded onto the entry",
+			name:     "container whose only statement is a key-only entry",
 			original: noPeer,
 			modified: peerAlone,
 			want: []diffLine{
-				{diffModified, "bgp peer A"},
+				{diffUnchanged, "bgp {"},
 				{diffRemoved, "\trouter-id 192.0.2.1"},
+				{diffAdded, "\tpeer A {"},
+				{diffAdded, "\t}"},
+				{diffUnchanged, "}"},
 			},
 		},
 		{
-			name:     "leaf fold beside a dropped peer",
+			name:     "one-leaf container beside a dropped peer",
 			original: withRemote,
 			modified: otherRouterID,
 			want: []diffLine{
-				{diffModified, "bgp router-id 192.0.2.2"},
+				{diffUnchanged, "bgp {"},
+				{diffModified, "\trouter-id 192.0.2.2"},
 				{diffRemoved, "\tpeer A {"},
 				{diffRemoved, "\t\tconnection {"},
 				{diffRemoved, "\t\t\tremote ip 192.0.2.9"},
 				{diffRemoved, "\t\t}"},
 				{diffRemoved, "\t}"},
+				{diffUnchanged, "}"},
 			},
 		},
 		{
-			name:     "container folded onto an entry that lost its block",
+			name:     "container whose only statement is an entry that lost its block",
 			original: withRemote,
 			modified: peerAlone,
 			want: []diffLine{
-				{diffModified, "bgp peer A"},
+				{diffUnchanged, "bgp {"},
 				{diffRemoved, "\trouter-id 192.0.2.1"},
-				{diffRemoved, "\tpeer A {"},
+				{diffUnchanged, "\tpeer A {"},
 				{diffRemoved, "\t\tconnection {"},
 				{diffRemoved, "\t\t\tremote ip 192.0.2.9"},
 				{diffRemoved, "\t\t}"},
-				{diffRemoved, "\t}"},
+				{diffUnchanged, "\t}"},
+				{diffUnchanged, "}"},
 			},
 		},
 		{
-			name:     "leaf fold revalued in place",
+			name:     "one-leaf container revalued in place",
 			original: noPeer,
 			modified: otherRouterID,
 			want: []diffLine{
@@ -195,16 +433,15 @@ func edgeFoldDiffSchema() *config.Schema {
 }
 
 // TestTreeDiffEdgeFoldShowsRemovedHops checks the change view of a next
-// container that folds after a change.
+// container the screen would fold after the change.
 //
-// VALIDATES: deleting one of two hops shows `~ next hop 192.0.2.2` and the
-// deleted hop as a removed row; dropping a hop's weight shows the folded line,
-// then the weight inside the hop's original `hop 192.0.2.1 {` and `}` lines,
-// all three as removed rows.
-// PREVENTS: `~ next hop 192.0.2.2` alone, which hides the deleted hop the
-// block form of the change view showed as `- hop 192.0.2.1`, and a removed
-// `weight 5` two levels below the fold with no line naming the hop that held
-// it.
+// VALIDATES: deleting one of two hops shows the `next {` block with the
+// deleted hop's `hop 192.0.2.1 {` and `}` as removed rows and the survivor's
+// block unchanged; dropping a hop's weight shows the hop's own block with
+// `weight 5` removed inside it; both at once show both.
+// PREVENTS: `~ next hop 192.0.2.2`, the screen's short form, in the change
+// view, and a hop that only lost its weight read like a hop replaced (the
+// entry's opening and closing lines are unchanged rows, never removed ones).
 func TestTreeDiffEdgeFoldShowsRemovedHops(t *testing.T) {
 	runEdgeFoldDiffCases(t, edgeFoldDiffSchema(), []edgeFoldDiffCase{
 		{
@@ -212,8 +449,12 @@ func TestTreeDiffEdgeFoldShowsRemovedHops(t *testing.T) {
 			original: "next {\n\thop 192.0.2.1 {\n\t}\n\thop 192.0.2.2 {\n\t}\n}\n",
 			modified: "next {\n\thop 192.0.2.2 {\n\t}\n}\n",
 			want: []diffLine{
-				{diffModified, "next hop 192.0.2.2"},
-				{diffRemoved, "\thop 192.0.2.1"},
+				{diffUnchanged, "next {"},
+				{diffRemoved, "\thop 192.0.2.1 {"},
+				{diffRemoved, "\t}"},
+				{diffUnchanged, "\thop 192.0.2.2 {"},
+				{diffUnchanged, "\t}"},
+				{diffUnchanged, "}"},
 			},
 		},
 		{
@@ -221,10 +462,11 @@ func TestTreeDiffEdgeFoldShowsRemovedHops(t *testing.T) {
 			original: "next {\n\thop 192.0.2.1 {\n\t\tweight 5\n\t}\n}\n",
 			modified: "next {\n\thop 192.0.2.1 {\n\t}\n}\n",
 			want: []diffLine{
-				{diffModified, "next hop 192.0.2.1"},
-				{diffRemoved, "\thop 192.0.2.1 {"},
+				{diffUnchanged, "next {"},
+				{diffUnchanged, "\thop 192.0.2.1 {"},
 				{diffRemoved, "\t\tweight 5"},
-				{diffRemoved, "\t}"},
+				{diffUnchanged, "\t}"},
+				{diffUnchanged, "}"},
 			},
 		},
 		{
@@ -232,11 +474,13 @@ func TestTreeDiffEdgeFoldShowsRemovedHops(t *testing.T) {
 			original: "next {\n\thop 192.0.2.1 {\n\t\tweight 5\n\t}\n\thop 192.0.2.2 {\n\t}\n}\n",
 			modified: "next {\n\thop 192.0.2.1 {\n\t}\n}\n",
 			want: []diffLine{
-				{diffModified, "next hop 192.0.2.1"},
-				{diffRemoved, "\thop 192.0.2.1 {"},
+				{diffUnchanged, "next {"},
+				{diffUnchanged, "\thop 192.0.2.1 {"},
 				{diffRemoved, "\t\tweight 5"},
+				{diffUnchanged, "\t}"},
+				{diffRemoved, "\thop 192.0.2.2 {"},
 				{diffRemoved, "\t}"},
-				{diffRemoved, "\thop 192.0.2.2"},
+				{diffUnchanged, "}"},
 			},
 		},
 	})
@@ -260,7 +504,8 @@ func TestTreeDiffPresenceContainerKeepsBlock(t *testing.T) {
 			modified: "tracked {\n\tprobe p1 {\n\t}\n}\n",
 			want: []diffLine{
 				{diffAdded, "tracked {"},
-				{diffAdded, "\tprobe p1"},
+				{diffAdded, "\tprobe p1 {"},
+				{diffAdded, "\t}"},
 				{diffAdded, "}"},
 			},
 		},
@@ -270,8 +515,10 @@ func TestTreeDiffPresenceContainerKeepsBlock(t *testing.T) {
 			modified: "tracked {\n\tprobe p2 {\n\t}\n}\n",
 			want: []diffLine{
 				{diffUnchanged, "tracked {"},
-				{diffRemoved, "\tprobe p1"},
-				{diffAdded, "\tprobe p2"},
+				{diffRemoved, "\tprobe p1 {"},
+				{diffRemoved, "\t}"},
+				{diffAdded, "\tprobe p2 {"},
+				{diffAdded, "\t}"},
 				{diffUnchanged, "}"},
 			},
 		},

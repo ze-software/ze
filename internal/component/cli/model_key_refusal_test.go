@@ -82,10 +82,10 @@ func TestKeyRefusalNamesTheWholeLine(t *testing.T) {
 //
 // VALIDATES: AC-33 (SSH editor) -- `bogus` refused with `fix: set ospf
 // redistribute source <...>`; `connected` stores the `connected` entry of
-// `redistribute`, which the file form writes as the list's one row on its own
-// line, folded with its ospf parent: `ospf redistribute connected` at the top
-// level (docs/architecture/config/syntax.md,
-// "Design decisions").
+// `redistribute`, which the file form writes inside the list's block, in
+// ospf's block: WorkingContent is the saved text, which never holds the
+// screen's one-line form `ospf redistribute connected`
+// (docs/architecture/config/syntax.md, "Design decisions").
 // PREVENTS: a fix that names the key in the place of the key leaf keyword.
 func TestKeyLeafFormJudgesTheKey(t *testing.T) {
 	m, _ := topTestModel(t)
@@ -95,8 +95,10 @@ func TestKeyLeafFormJudgesTheKey(t *testing.T) {
 
 	created := enterLine(t, m, "set ospf redistribute source connected")
 	require.NoError(t, created.err)
-	assert.Contains(t, created.editor.WorkingContent(), "\nospf redistribute connected\n",
-		"the one redistribute entry is the whole of ospf, so ospf folds onto its line at the top level")
+	saved := created.editor.WorkingContent()
+	assert.Contains(t, saved, "\nospf {\n\tredistribute {\n\t\tconnected\n\t}\n}\n",
+		"the saved text keeps the one redistribute entry in its group, and ospf in its block")
+	assert.NotContains(t, saved, "ospf redistribute connected", "the screen's short form is never saved")
 }
 
 // TestRenameCopyRefuseTheDestinationKey proves rename and copy refuse a

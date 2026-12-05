@@ -102,7 +102,7 @@ func ensureFlexListEntry(tree *Tree, name, key string) *Tree {
 
 // walkAndSetListEntry creates or finds a list entry and recurses.
 func (p *SetParser) walkAndSetListEntry(tree *Tree, list *ListNode, name string, tokens []string, lineNum int) error {
-	if err := p.lineKeyRefusal(lineNum, list, name, tokens); err != nil {
+	if err := p.lineKeyRefusal(tree, lineNum, list, name, tokens); err != nil {
 		return err
 	}
 	addr, err := ParseListAddress(name, list, tokens)
@@ -111,7 +111,7 @@ func (p *SetParser) walkAndSetListEntry(tree *Tree, list *ListNode, name string,
 	}
 	// The creator judges the first key value as typed, `default` and `x#3`
 	// included.
-	entry, err := EnsureListEntry(tree, p.lineAt(tokens), list, addr)
+	entry, err := p.lineEntry(tree, list, tokens, addr)
 	if err != nil {
 		return p.keyLineRefusal(lineNum, name, tokens, err)
 	}

@@ -113,7 +113,7 @@ func TestSerializeAnnotatedTree(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := SerializeAnnotatedTree(tree, meta, schema, tt.columns)
+			result := FormScreen.SerializeAnnotatedTree(tree, meta, schema, tt.columns)
 			assert.Contains(t, result, tt.want)
 			// bgp has one leaf child -> inlined as "bgp router-id 1.2.3.4"
 			assert.Contains(t, result, "bgp router-id 1.2.3.4")
@@ -172,7 +172,7 @@ func TestSerializeAnnotatedTreeNoMeta(t *testing.T) {
 	// No metadata at all
 	meta := NewMetaTree()
 
-	result := SerializeAnnotatedTree(tree, meta, schema, ShowColumns{Author: true})
+	result := FormScreen.SerializeAnnotatedTree(tree, meta, schema, ShowColumns{Author: true})
 	// bgp has one leaf child -> inlined as "bgp router-id 1.2.3.4"
 	assert.Contains(t, result, "bgp router-id 1.2.3.4")
 
@@ -194,7 +194,7 @@ func TestAnnotatedGutterWidth(t *testing.T) {
 	tree, meta, schema := buildMultiLeafTreeWithMeta(t)
 
 	// Author + Date columns enabled
-	result := SerializeAnnotatedTree(tree, meta, schema, ShowColumns{Author: true, Date: true})
+	result := FormScreen.SerializeAnnotatedTree(tree, meta, schema, ShowColumns{Author: true, Date: true})
 	lines := strings.Split(strings.TrimRight(result, "\n"), "\n")
 
 	// All non-empty lines should have a consistent gutter width
@@ -217,7 +217,7 @@ func TestAnnotatedGutterWidth(t *testing.T) {
 func TestAnnotatedContainerInheritance(t *testing.T) {
 	tree, meta, schema := buildMultiLeafTreeWithMeta(t)
 
-	result := SerializeAnnotatedTree(tree, meta, schema, ShowColumns{Author: true})
+	result := FormScreen.SerializeAnnotatedTree(tree, meta, schema, ShowColumns{Author: true})
 	lines := strings.Split(strings.TrimRight(result, "\n"), "\n")
 
 	// Find the "bgp {" line -- should have thomas (first child's metadata)
@@ -252,10 +252,14 @@ func TestAnnotatedContainerInheritance(t *testing.T) {
 func TestSerializeAnnotatedTreeNoColumns(t *testing.T) {
 	tree, _, schema := buildSimpleTreeWithMeta(t)
 
-	annotated := SerializeAnnotatedTree(tree, nil, schema, ShowColumns{})
-	plain := Serialize(tree, schema)
+	// The same form on both sides: with no column the annotated view is the
+	// plain text of the form it was asked for.
+	annotated := FormScreen.SerializeAnnotatedTree(tree, nil, schema, ShowColumns{})
+	plain := FormScreen.Serialize(tree, schema)
 
 	assert.Equal(t, plain, annotated, "no-column annotated should equal bare Serialize")
+	assert.Equal(t, Serialize(tree, schema), FormFile.SerializeAnnotatedTree(tree, nil, schema, ShowColumns{}),
+		"no-column annotated in the file form should equal the file form")
 }
 
 // TestAnnotatedAuthorTruncation verifies long usernames are truncated to 14 chars.
@@ -277,7 +281,7 @@ func TestAnnotatedAuthorTruncation(t *testing.T) {
 		Time:   testAnnotatedTime(),
 	})
 
-	result := SerializeAnnotatedTree(tree, meta, schema, ShowColumns{Author: true})
+	result := FormScreen.SerializeAnnotatedTree(tree, meta, schema, ShowColumns{Author: true})
 	// Username should be truncated: "averylongusern" (14 chars)
 	assert.Contains(t, result, "averylongusern")
 	assert.NotContains(t, result, "averylongusernamehere")
@@ -292,8 +296,8 @@ func TestSerializeAnnotatedNilInputs(t *testing.T) {
 	require.NoError(t, schemaErr)
 	tree := NewTree()
 
-	assert.Equal(t, "", SerializeAnnotatedTree(nil, nil, schema, ShowColumns{Author: true}))
-	assert.Equal(t, "", SerializeAnnotatedTree(tree, nil, nil, ShowColumns{Author: true}))
+	assert.Equal(t, "", FormScreen.SerializeAnnotatedTree(nil, nil, schema, ShowColumns{Author: true}))
+	assert.Equal(t, "", FormScreen.SerializeAnnotatedTree(tree, nil, nil, ShowColumns{Author: true}))
 	assert.Equal(t, "", SerializeAnnotatedSet(nil, nil, schema, ShowColumns{Author: true}))
 	assert.Equal(t, "", SerializeAnnotatedSet(tree, nil, nil, ShowColumns{Author: true}))
 }

@@ -427,7 +427,8 @@ func (p *Parser) addParsedInlineListEntry(
 	line int,
 ) error {
 	if entries := tree.GetList(name); entries != nil {
-		incomingInactive := entry.IsInactive()
+		// An `inactive:` entry is marked only after it is stored.
+		incomingInactive := entry.IsInactive() || p.parsingInactiveStatement()
 		for existingKey, existing := range entries {
 			if tree.ListEntryKey(name, existingKey) != key {
 				continue

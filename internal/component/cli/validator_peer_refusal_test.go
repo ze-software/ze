@@ -51,7 +51,7 @@ func TestFormatPeerErrorPassesTheRefusalThrough(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			issue := v.peerIssue(7, severityError, "peer1", tc.group, refusal)
+			issue := v.peerIssue(7, severityError, peerRef{at: entryAddress{key: "peer1", written: "peer1"}, group: tc.group}, refusal)
 			text := issue.Text(nil)
 			assert.Equal(t, 7, issue.Line)
 			assert.Equal(t, severityError, issue.Severity)

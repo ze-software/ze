@@ -1,21 +1,27 @@
-# Test: ze config fmt drops the braces at the edge of the tree
-# VALIDATES: through the real `ze config fmt` entry point and the static route
-# YANG, a route whose next holds one hop with no options prints `next hop
-# 192.0.2.1` inside the route's block; a route with a distance keeps its block
-# around that folded line; two hops keep next's block and print as bare `hop`
-# lines; a hop with a weight keeps its own block and next's; a deactivated next
-# folds with its `inactive:` marker. The interface list, which the printer
-# groups (a key and one leaf), prints its one entry on next's line, with its
-# weight when it has one (`next interface ppp0 2`), and keeps its group and
-# next's block for two entries (docs/architecture/config/syntax.md,
-# "Container (block)" and "Design decisions").
-# PREVENTS: `hop 192.0.2.1 { }` empty blocks, a fold that reaches past one
-# level, or a one-entry interface group printed as `next { interface { ppp0 }
-# }`, in the text an operator formats. The unit tests in
-# internal/component/config/serialize_edge_fold_test.go and
-# serialize_one_row_test.go judge the printer on a synthetic schema; only this
-# run proves the shipped command, the joined YANG of the static plugin and the
-# file reader print the same form.
+# Test: ze config fmt writes full blocks, never the screen's short forms
+#
+# The one question: does the formatter an operator runs, over the real static
+# route YANG, write every list entry in its block and every grouped list in its
+# group, whether the file it reads holds the block form or the short form? The
+# unit tests in internal/component/config/serialize_form_test.go decide the
+# printer on a synthetic schema; only this run decides the shipped command, the
+# joined YANG of the static plugin and the file reader.
+#
+# VALIDATES: through the real `ze config fmt` entry point, a route whose next
+# holds one hop with no options prints `next { hop 192.0.2.1 { } }`, with or
+# without a distance beside it; two hops print a block each; a hop with a
+# weight keeps its block; a deactivated next keeps its `inactive:` marker on
+# its block (its route holds an active blackhole, because the action choice is
+# mandatory and a deactivated case does not satisfy it). The interface list, which the printer groups (a key and one
+# leaf), keeps its group for one entry, with or without a weight, and for two.
+# A route written in the short form (`next hop 192.0.2.9`, `next interface
+# ppp1 4`) is read and formatted to the same blocks
+# (docs/architecture/config/syntax.md, "Design decisions": the short form is a
+# screen display only; Thomas, voice-transcribed: "Save document in the yang
+# format don't collapse neither").
+# PREVENTS: `next hop 192.0.2.1`, a bare `hop 192.0.2.1` line or `next
+# interface ppp0 2` in the text an operator formats and saves, and a formatter
+# that refuses the short form as input.
 tmpfs=test.conf:terminator=EOF_CONF
 static {
 	table default {
@@ -52,6 +58,8 @@ static {
 				hop 192.0.2.1 {
 				}
 			}
+			blackhole {
+			}
 		}
 		route 10.5.0.0/16 {
 			next {
@@ -75,29 +83,41 @@ static {
 				}
 			}
 		}
+		route 10.8.0.0/16 {
+			next hop 192.0.2.9
+		}
+		route 10.9.0.0/16 {
+			next interface ppp1 4
+		}
 	}
 }
 EOF_CONF
 
 cmd=foreground:seq=1:exec=ze config fmt test.conf
 expect=exit:code=0
-# A lone key-only hop folds into next; the route keeps its block, because it
-# holds a container (the fold stops at one level).
-expect=stdout:pattern=\n\t\troute 10\.0\.0\.0/8 \{\n\t\t\tnext hop 192\.0\.2\.1\n\t\t\}\n
-# A distance beside next keeps the route's block around the folded line.
-expect=stdout:pattern=\n\t\troute 10\.1\.0\.0/16 \{\n\t\t\tdistance 250\n\t\t\tnext hop 192\.0\.2\.1\n\t\t\}\n
-# Two hops: next keeps its block, each hop is its bare key line.
-expect=stdout:pattern=\n\t\troute 10\.2\.0\.0/16 \{\n\t\t\tnext \{\n\t\t\t\thop 192\.0\.2\.1\n\t\t\t\thop 192\.0\.2\.2\n\t\t\t\}\n\t\t\}\n
+# A lone hop with no options keeps its block, and next keeps its block.
+expect=stdout:pattern=\n\t\troute 10\.0\.0\.0/8 \{\n\t\t\tnext \{\n\t\t\t\thop 192\.0\.2\.1 \{\n\t\t\t\t\}\n\t\t\t\}\n\t\t\}\n
+# A distance beside next changes nothing about next's block.
+expect=stdout:pattern=\n\t\troute 10\.1\.0\.0/16 \{\n\t\t\tdistance 250\n\t\t\tnext \{\n\t\t\t\thop 192\.0\.2\.1 \{\n\t\t\t\t\}\n\t\t\t\}\n\t\t\}\n
+# Two hops: a block each, in the order written.
+expect=stdout:pattern=\n\t\troute 10\.2\.0\.0/16 \{\n\t\t\tnext \{\n\t\t\t\thop 192\.0\.2\.1 \{\n\t\t\t\t\}\n\t\t\t\thop 192\.0\.2\.2 \{\n\t\t\t\t\}\n\t\t\t\}\n\t\t\}\n
 # A hop with a weight keeps its own block, and next keeps its block.
 expect=stdout:pattern=\n\t\troute 10\.3\.0\.0/16 \{\n\t\t\tnext \{\n\t\t\t\thop 192\.0\.2\.1 \{\n\t\t\t\t\tweight 3\n\t\t\t\t\}\n\t\t\t\}\n\t\t\}\n
-# A deactivated next folds with its marker.
-expect=stdout:pattern=\n\t\troute 10\.4\.0\.0/16 \{\n\t\t\tinactive: next hop 192\.0\.2\.1\n\t\t\}\n
-# One interface with nothing beneath it: the group's one row folds onto the
-# interface line, and that line onto next's.
-expect=stdout:pattern=\n\t\troute 10\.5\.0\.0/16 \{\n\t\t\tnext interface ppp0\n\t\t\}\n
-# One interface with a weight folds the same way, its weight on the line.
-expect=stdout:pattern=\n\t\troute 10\.6\.0\.0/16 \{\n\t\t\tnext interface ppp0 2\n\t\t\}\n
-# Two interfaces keep the group, one row each, and next keeps its block.
+# A deactivated next keeps its marker on its block, ahead of the blackhole
+# that is the route's active action.
+expect=stdout:pattern=\n\t\troute 10\.4\.0\.0/16 \{\n\t\t\tinactive: next \{\n\t\t\t\thop 192\.0\.2\.1 \{\n\t\t\t\t\}\n\t\t\t\}\n\t\t\tblackhole \{\n\t\t\t\}\n\t\t\}\n
+# One interface with nothing beneath it keeps its group of one row.
+expect=stdout:pattern=\n\t\troute 10\.5\.0\.0/16 \{\n\t\t\tnext \{\n\t\t\t\tinterface \{\n\t\t\t\t\tppp0\n\t\t\t\t\}\n\t\t\t\}\n\t\t\}\n
+# One interface with a weight keeps its group, its weight on its row.
+expect=stdout:pattern=\n\t\troute 10\.6\.0\.0/16 \{\n\t\t\tnext \{\n\t\t\t\tinterface \{\n\t\t\t\t\tppp0 2\n\t\t\t\t\}\n\t\t\t\}\n\t\t\}\n
+# Two interfaces keep the group, one row each.
 expect=stdout:pattern=\n\t\troute 10\.7\.0\.0/16 \{\n\t\t\tnext \{\n\t\t\t\tinterface \{\n\t\t\t\t\tppp0 2\n\t\t\t\t\teth0\n\t\t\t\t\}\n\t\t\t\}\n\t\t\}\n
-# No empty block survives anywhere in the output.
-reject=stdout:pattern=\{\n\s*\}
+# The short form of a lone hop is read and formatted to its blocks.
+expect=stdout:pattern=\n\t\troute 10\.8\.0\.0/16 \{\n\t\t\tnext \{\n\t\t\t\thop 192\.0\.2\.9 \{\n\t\t\t\t\}\n\t\t\t\}\n\t\t\}\n
+# The short form of a lone weighted interface is read and formatted to its group.
+expect=stdout:pattern=\n\t\troute 10\.9\.0\.0/16 \{\n\t\t\tnext \{\n\t\t\t\tinterface \{\n\t\t\t\t\tppp1 4\n\t\t\t\t\}\n\t\t\t\}\n\t\t\}\n
+# No short form survives anywhere in the output: no container folded onto its
+# one entry, no hop written as its key line, no interface outside its group.
+reject=stdout:pattern=next (hop|interface)\x20
+reject=stdout:pattern=hop 192\.0\.2\.\d+\n
+reject=stdout:pattern=interface (ppp|eth)

@@ -10,19 +10,21 @@
 # storage key is not even a value the key accepts.
 #
 # VALIDATES: `inactive: hop 192.0.2.1 { }` followed by `hop 192.0.2.1 { }`
-#   formats to the deactivated block and the active hop's key line, each under
+#   formats to the deactivated block and the active hop's block, each under
 #   192.0.2.1 (docs/architecture/config/syntax.md, "Entries written under one
-#   key").
+#   key"). The formatter writes the file form, so the active hop keeps its
+#   block: the key line alone is the screen's short form
+#   (docs/architecture/config/syntax.md, "Design decisions").
 # PREVENTS: the active hop printed under the storage key the tree keeps it
 #   under (`hop "192.0.2.1#1"`), a key the operator never wrote and that does
 #   not parse back as an address; and the active hop dropped from the output.
 #
 # Every stream assertion is FILE-level (docs/architecture/testing/ci-format.md).
 # Discrimination, one assertion per property:
-#   the pattern matches a line that is `hop 192.0.2.1` and nothing else. The
-#     deactivated entry's line starts with `inactive:` and ends in ` {`, so it
-#     cannot satisfy it: the assertion fails when the active hop is missing or
-#     is written under any other key.
+#   the pattern matches a line that is `hop 192.0.2.1 {` and nothing else. The
+#     deactivated entry's line starts with `inactive:`, so it cannot satisfy
+#     it: the assertion fails when the active hop is missing or is written
+#     under any other key.
 #   the contains needle is the deactivated entry, which must survive the format.
 #   the reject names the generated storage key. Make WriteListEntry write the
 #     storage key instead of Tree.ListEntryKey, and the reject and the pattern
@@ -42,6 +44,6 @@ static {
 EOF_REPEATED
 
 cmd=foreground:seq=1:exec=ze config fmt -:stdin=repeated:exit=0
-expect=stdout:pattern=(?m)^\s*hop 192\.0\.2\.1$
+expect=stdout:pattern=(?m)^\s*hop 192\.0\.2\.1 \{$
 expect=stdout:contains=inactive: hop 192.0.2.1 {
 reject=stdout:contains=#1

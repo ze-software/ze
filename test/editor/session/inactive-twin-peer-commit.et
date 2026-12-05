@@ -1,0 +1,79 @@
+# Test: a session commit keeps an active peer beside its deactivated twin
+# QUESTION: does a session-mode commit, which writes the candidate in set+meta
+#           form, keep a deactivated peer and an active peer written under
+#           one name as two entries, so the editor reads both back? Only the
+#           whole path (session WorkingContent, commit, file, restart) shows
+#           what the set form carries.
+# VALIDATES: after `commit now` and a restart, the deactivated peer still holds
+#            remote ASN 65001 and the active peer 65002.
+# PREVENTS: the set form writing both entries as `peer edge` lines, which the
+#           set parser merges into one deactivated peer (EnsureListEntry finds
+#           the first entry under the key): the active peer is silently
+#           deactivated on commit, and the twin's values are overwritten.
+#           Every ValidateTransition(OriginalContent(), WorkingContent()) of a
+#           session reads that merged form too.
+# FIXTURE: both peers carry `connection local ip auto`. The engine refuses a
+#          peer with no local address (reactor applyLocalAddress), and a
+#          session commit that validation refuses answers a status, not an
+#          error, and stays dirty, so a fixture without it never commits.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+  inactive: peer edge {
+  	connection {
+  		remote {
+  			ip 192.0.2.1
+  		}
+  		local {
+  			ip auto
+  		}
+  	}
+  	session {
+  		asn {
+  			remote 65001
+  		}
+  	}
+    timer { receive-hold-time 90; }
+  }
+  peer edge {
+  	connection {
+  		remote {
+  			ip 192.0.2.1
+  		}
+  		local {
+  			ip auto
+  		}
+  	}
+  	session {
+  		asn {
+  			remote 65002
+  		}
+  	}
+    timer { receive-hold-time 90; }
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+option=session:user=thomas:origin=ssh
+
+input=type:text=set bgp router-id 1.2.3.5
+input=enter
+expect=error:none
+
+input=type:text=commit now
+input=enter
+expect=error:none
+expect=dirty:false
+
+restart=editor
+expect=content:contains=inactive: peer edge
+expect=content:contains=remote 65001
+expect=content:contains=remote 65002

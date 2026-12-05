@@ -970,7 +970,17 @@ func (e *Editor) listEntryDestination(verb string, parentPath []string, listName
 		}
 		return dst[0], nil
 	}
-	return config.ListEntryDestination(verb, parentPath, listName, listNode, oldKey, dst)
+	// The key leaves of a repeat carried over from the key it was written
+	// under, never from its generated storage key.
+	holder := e.tree
+	if len(parentPath) > 0 {
+		holder = e.WalkPath(parentPath)
+	}
+	if holder == nil {
+		return "", errPathNotFound
+	}
+	writtenKey := holder.ListEntryKey(listName, oldKey)
+	return config.ListEntryDestination(verb, parentPath, listName, listNode, oldKey, writtenKey, dst)
 }
 
 // InsertLeafListValue inserts a value into a leaf-list at the specified position.

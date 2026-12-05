@@ -183,7 +183,7 @@ func TestShowBareKeyedListMasksSecrets(t *testing.T) {
 	assert.NotContains(t, display, storedCLISecret)
 	assert.NotContains(t, display, "enabled", "bare list must not include sibling container leaves")
 
-	rendered := m.renderTreeAtPath(tree, listPath, fmtTree)
+	rendered := m.renderTreeAtPath(tree, listPath, fmtTree, config.FormScreen)
 	assert.Contains(t, rendered, "fleet")
 	assert.Contains(t, rendered, config.SecretDataPlaceholder)
 	assert.NotContains(t, rendered, storedCLISecret)

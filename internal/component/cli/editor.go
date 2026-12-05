@@ -607,13 +607,13 @@ func (e *Editor) OriginalContentAtPath(path []string) string {
 		return e.originalContent
 	}
 	if len(path) == 0 {
-		return config.Serialize(origTree, e.schema)
+		return config.FormScreen.Serialize(origTree, e.schema)
 	}
 	subtree, schemaNode := e.walkPathWithSchemaFrom(origTree, path)
 	if subtree != nil && schemaNode != nil {
-		return config.SerializeSubtree(subtree, schemaNode)
+		return config.FormScreen.SerializeSubtree(subtree, schemaNode)
 	}
-	if content, ok := e.serializeBareListAtPath(origTree, path); ok {
+	if content, ok := e.serializeBareListAtPath(origTree, path, config.FormScreen); ok {
 		return content
 	}
 	return ""
@@ -621,12 +621,15 @@ func (e *Editor) OriginalContentAtPath(path []string) string {
 
 // ContentAtPath returns the serialized content at the given context path in tree format.
 // Always returns tree (junos-style) format for display, regardless of session state.
+// It is the screen's text unmasked (config.FormScreen): the validator reads it,
+// and the line numbers it reports index the lines the operator's show prints.
+// The saved text is WorkingContent, which keeps every block.
 // Bare keyed list paths serialize only that list's entries (or empty when none exist).
 // If an unrecognized path doesn't resolve, falls back to full tree content.
 func (e *Editor) ContentAtPath(path []string) string {
 	if len(path) == 0 {
 		if e.treeValid && e.tree != nil && e.schema != nil {
-			return config.Serialize(e.tree, e.schema)
+			return config.FormScreen.Serialize(e.tree, e.schema)
 		}
 		return e.workingContent
 	}
@@ -636,12 +639,12 @@ func (e *Editor) ContentAtPath(path []string) string {
 
 	subtree, schemaNode := e.walkPathWithSchema(path)
 	if subtree != nil && schemaNode != nil {
-		return config.SerializeSubtree(subtree, schemaNode)
+		return config.FormScreen.SerializeSubtree(subtree, schemaNode)
 	}
-	if content, ok := e.serializeBareListAtPath(e.tree, path); ok {
+	if content, ok := e.serializeBareListAtPath(e.tree, path, config.FormScreen); ok {
 		return content
 	}
-	return config.Serialize(e.tree, e.schema)
+	return config.FormScreen.Serialize(e.tree, e.schema)
 }
 
 // activeContentAtPath returns config text showing only active nodes (inactive pruned).
@@ -894,10 +897,14 @@ func (e *Editor) walkBareListFrom(tree *config.Tree, path []string) (*config.Tre
 }
 
 // serializeBareListAtPath serializes every entry of a bare list path in
-// hierarchical tree format. It returns ("", true) when the path names a valid
-// bare list that currently holds no entries, and ("", false) when the path does
-// not end at a bare list.
-func (e *Editor) serializeBareListAtPath(tree *config.Tree, path []string) (string, bool) {
+// hierarchical tree format, in the form its caller's surface prints. It
+// returns ("", true) when the path names a valid bare list that currently
+// holds no entries, and ("", false) when the path does not end at a bare list.
+//
+// The list is printed by the printer's own walk over a tree that holds it
+// alone (config.Tree.ListSubtree), so it prints here as it does inside its
+// parent, in either form.
+func (e *Editor) serializeBareListAtPath(tree *config.Tree, path []string, form config.Form) (string, bool) {
 	parent, name, node, ok := e.walkBareListFrom(tree, path)
 	if !ok {
 		return "", false
@@ -905,52 +912,10 @@ func (e *Editor) serializeBareListAtPath(tree *config.Tree, path []string) (stri
 	if parent == nil {
 		return "", true
 	}
-	entries := parent.GetList(name)
-	if len(entries) == 0 {
+	if len(parent.GetList(name)) == 0 {
 		return "", true
 	}
-
-	ordered := parent.GetListOrdered(name)
-	order := make([]string, len(ordered))
-	for i, item := range ordered {
-		order[i] = item.Key
-	}
-	keys := config.ListEntryKeys(entries, order)
-
-	var b textbuf.Buffer
-	switch n := node.(type) {
-	case *config.ListNode:
-		if config.ListPrintsOneRow(entries, n) {
-			for _, key := range keys {
-				if entry := entries[key]; entry != nil {
-					config.WriteOneRowListEntry(&b, entry, name, parent.ListEntryKey(name, key), n, "")
-				}
-			}
-			return b.String(), true
-		}
-		if config.ListUsesMultiBlock(entries, n) {
-			b.Str(name).Str(" {\n")
-			for _, key := range keys {
-				if entry := entries[key]; entry != nil {
-					config.WritePositionalListEntry(&b, entry, parent.ListEntryKey(name, key), n, "\t")
-				}
-			}
-			b.Str("}\n")
-			return b.String(), true
-		}
-		for _, key := range keys {
-			if entry := entries[key]; entry != nil {
-				config.WriteListEntry(&b, entry, name, parent.ListEntryKey(name, key), n, "", "")
-			}
-		}
-	case *config.InlineListNode:
-		for _, key := range keys {
-			if entry := entries[key]; entry != nil {
-				config.WriteInlineListEntry(&b, entry, name, parent.ListEntryKey(name, key), n, "")
-			}
-		}
-	}
-	return b.String(), true
+	return form.SerializeSubtree(parent.ListSubtree(name), singleChildProvider{name: name, node: node}), true
 }
 
 // WalkPath navigates the tree using the schema to distinguish containers from list keys.
@@ -1453,7 +1418,7 @@ func (e *Editor) Diff() string {
 		}
 	}
 
-	b.Str(diffOrderedLines(e.DisplayOriginalContentAtPath(nil), e.DisplayContentAtPath(nil)))
+	b.Str(diffOrderedLines(e.displayOriginalContentAtPath(nil, config.FormFile), e.displayContentAtPath(nil, config.FormFile)))
 	for _, leafPath := range e.changedSecretsAt(nil) {
 		b.Str(secretChangeLine(leafPath)).Byte('\n')
 	}

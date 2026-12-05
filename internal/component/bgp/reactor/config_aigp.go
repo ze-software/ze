@@ -18,24 +18,24 @@ func applyAIGPSettings(ps *PeerSettings, name string, session map[string]any) er
 	if raw, present := cfg["enabled"]; present {
 		value, valid := mapBool(cfg, "enabled")
 		if !valid {
-			return fmt.Errorf("peer %s: invalid aigp enabled value %v", name, raw)
+			return peerRefusalf(name, "invalid aigp enabled value %v", raw)
 		}
 		ps.AIGPSession = &value
 	}
 	if raw, present := cfg["originate"]; present {
 		value, valid := mapBool(cfg, "originate")
 		if !valid {
-			return fmt.Errorf("peer %s: invalid aigp originate value %v", name, raw)
+			return peerRefusalf(name, "invalid aigp originate value %v", raw)
 		}
 		ps.AIGPOriginate = value
 	}
 	if raw, present := cfg["link-metric"]; present {
 		value, err := strconv.ParseUint(fmt.Sprint(raw), 10, 64)
 		if err != nil {
-			return fmt.Errorf("peer %s: invalid aigp link-metric: %w", name, err)
+			return peerRefusalf(name, "invalid aigp link-metric: %w", err)
 		}
 		if value == 0 {
-			return fmt.Errorf("peer %s: aigp link-metric must be non-zero", name)
+			return peerRefusalf(name, "aigp link-metric must be non-zero")
 		}
 		ps.AIGPLinkMetric = value
 	}
@@ -43,10 +43,10 @@ func applyAIGPSettings(ps *PeerSettings, name string, session map[string]any) er
 		// zt:asn admits every RFC 5396 spelling, so asdot reaches this parse.
 		value, err := asn.Parse(text)
 		if err != nil {
-			return fmt.Errorf("peer %s: invalid aigp domain-as: %w", name, err)
+			return peerRefusalf(name, "invalid aigp domain-as: %w", err)
 		}
 		if value == 0 {
-			return fmt.Errorf("peer %s: aigp domain-as cannot be zero", name)
+			return peerRefusalf(name, "aigp domain-as cannot be zero")
 		}
 		ps.AIGPDomainAS = append(ps.AIGPDomainAS, value)
 	}

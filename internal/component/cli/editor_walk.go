@@ -15,9 +15,48 @@ func (e *Editor) walkOrCreateIn(tree *config.Tree, path []string) (*config.Tree,
 	return walkOrCreateTree(tree, e.schema, path)
 }
 
+// walkOrCreateChange is walkOrCreateIn for the session's change tree, which
+// holds only what the session changed. A path that names a repeat the working
+// tree holds (an entry stored under a generated key, config.Tree.AddListEntry)
+// files the entry in the change tree as that repeat: under the same storage
+// key, with the key it was written under recorded. The change file then opens
+// the entry with its record line (config.SerializeChangeFile), so the file
+// reads back, and a list whose key type refuses the generated key's spelling
+// takes the edit as any other list does.
+func (e *Editor) walkOrCreateChange(changeTree *config.Tree, path []string) (*config.Tree, error) {
+	return walkOrCreateTreeLike(changeTree, e.tree, e.schema, path)
+}
+
 // walkOrCreateTree is shared by editor writes and structural creation replay.
 // Both MUST resolve the same schema token path, including multi-key list entries.
 func walkOrCreateTree(tree *config.Tree, schema *config.Schema, path []string) (*config.Tree, error) {
+	return walkOrCreateTreeLike(tree, nil, schema, path)
+}
+
+// repeatIn answers the key the entry of list name stored under storageKey in
+// like was written under, when like holds that entry as a repeat. ok is false
+// for a nil like, for a key like does not hold, and for an entry stored under
+// the key it was written under.
+func repeatIn(like *config.Tree, name, storageKey string) (written string, ok bool) {
+	if like == nil {
+		return "", false
+	}
+	if like.GetList(name)[storageKey] == nil {
+		return "", false
+	}
+	written = like.ListEntryKey(name, storageKey)
+	if written == storageKey {
+		return "", false
+	}
+	return written, true
+}
+
+// walkOrCreateTreeLike walks path in tree, creating what is absent. like is
+// the tree whose repeats tree mirrors, walked beside it through containers
+// and list entries, or nil when tree mirrors none: a list entry like holds as
+// a repeat is filed in tree as that repeat, and every other entry is created
+// by the one creator, which judges a typed key.
+func walkOrCreateTreeLike(tree, like *config.Tree, schema *config.Schema, path []string) (*config.Tree, error) {
 	if tree == nil {
 		return nil, errTreeOrSchemaNotAvailable
 	}
@@ -34,6 +73,10 @@ func walkOrCreateTree(tree *config.Tree, schema *config.Schema, path []string) (
 	i := 0
 	for i < len(path) {
 		name := path[i]
+		// Only a container and a list entry carry like down; every other
+		// step leaves it, so a later list is never read in the wrong tree.
+		above := like
+		like = nil
 		schemaNode := currentSchema.Get(name)
 		if schemaNode == nil {
 			return nil, fmt.Errorf("unknown path element: %s", name)
@@ -43,6 +86,9 @@ func walkOrCreateTree(tree *config.Tree, schema *config.Schema, path []string) (
 			child := currentTree.GetOrCreateContainer(name)
 			currentTree = child
 			currentSchema = container
+			if above != nil {
+				like = above.GetContainer(name)
+			}
 			i++
 			continue
 		}
@@ -55,9 +101,16 @@ func walkOrCreateTree(tree *config.Tree, schema *config.Schema, path []string) (
 			if err != nil {
 				return nil, err
 			}
-			currentTree, err = config.EnsureListEntry(currentTree, path[:i+1], listNode, addr)
-			if err != nil {
-				return nil, err
+			if written, isRepeat := repeatIn(above, name, addr.Key); isRepeat {
+				currentTree = currentTree.EnsureListRepeat(name, addr.Key, written)
+			} else {
+				currentTree, err = config.EnsureListEntry(currentTree, path[:i+1], listNode, addr)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if above != nil {
+				like = above.GetList(name)[addr.Key]
 			}
 			currentSchema = listNode
 			i += 1 + addr.Tokens

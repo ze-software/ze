@@ -17,17 +17,17 @@ import (
 // into `peer B {` and marks peer B's line for peer A's error.
 func TestFindFieldInPeerKeyOnlyEntry(t *testing.T) {
 	lines := strings.Split("bgp {\n\tpeer A\n\tpeer B {\n\t\tdescription b\n\t}\n}", "\n")
-	assert.Equal(t, 0, findFieldInPeer(lines, "A", "description"),
+	assert.Equal(t, 0, findFieldInPeer(lines, entryAddress{key: "A", written: "A"}, "description"),
 		"peer A holds no description; line 4 is peer B's")
-	assert.Equal(t, 4, findFieldInPeer(lines, "B", "description"))
+	assert.Equal(t, 4, findFieldInPeer(lines, entryAddress{key: "B", written: "B"}, "description"))
 
 	folded := strings.Split("bgp peer A\nsystem {\n\tdescription s\n}", "\n")
-	assert.Equal(t, 0, findFieldInPeer(folded, "A", "description"),
+	assert.Equal(t, 0, findFieldInPeer(folded, entryAddress{key: "A", written: "A"}, "description"),
 		"the folded bgp line is the whole peer")
 
 	// `peer A1` also holds the needle `peer A`; the search goes on to A's block.
 	prefixed := strings.Split("bgp {\n\tpeer A1\n\tpeer A {\n\t\tdescription a\n\t}\n}", "\n")
-	assert.Equal(t, 4, findFieldInPeer(prefixed, "A", "description"))
+	assert.Equal(t, 4, findFieldInPeer(prefixed, entryAddress{key: "A", written: "A"}, "description"))
 }
 
 // TestFindFieldLineFoldedBlock checks the field search of a block the printer

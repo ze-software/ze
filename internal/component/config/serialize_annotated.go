@@ -38,17 +38,18 @@ func (c ShowColumns) AnyEnabled() bool {
 }
 
 // SerializeAnnotatedTree produces a hierarchical tree view with a configurable
-// metadata gutter. When no columns are enabled, delegates to Serialize for
-// identical output.
-func SerializeAnnotatedTree(tree *Tree, meta *MetaTree, schema *Schema, columns ShowColumns) string {
+// metadata gutter, in form f: FormScreen for a show an operator reads,
+// FormFile for a side of a compare, which never prints a short form. When no
+// columns are enabled, delegates to f.Serialize for identical output.
+func (f Form) SerializeAnnotatedTree(tree *Tree, meta *MetaTree, schema *Schema, columns ShowColumns) string {
 	if schema == nil || tree == nil {
 		return ""
 	}
 	if !columns.AnyEnabled() {
-		return Serialize(tree, schema)
+		return f.Serialize(tree, schema)
 	}
 	var b textbuf.Buffer
-	serializeAnnotatedTree(&b, tree, meta, schema.root, columns, 0)
+	f.serializeAnnotatedTree(&b, tree, meta, schema.root, columns, 0)
 	return b.String()
 }
 
@@ -170,9 +171,9 @@ func writeAnnotatedCloseBraceGutter(b *textbuf.Buffer, meta *MetaTree, columns S
 
 // SerializeAnnotatedSubtree produces annotated hierarchical output for a subtree
 // at a specific schema node (used when showing config at a sub-path).
-func SerializeAnnotatedSubtree(tree *Tree, meta *MetaTree, parent ChildProvider, columns ShowColumns) string {
+func (f Form) SerializeAnnotatedSubtree(tree *Tree, meta *MetaTree, parent ChildProvider, columns ShowColumns) string {
 	var b textbuf.Buffer
-	serializeAnnotatedTree(&b, tree, meta, parent, columns, 0)
+	f.serializeAnnotatedTree(&b, tree, meta, parent, columns, 0)
 	return b.String()
 }
 
@@ -191,7 +192,7 @@ func SerializeAnnotatedSubtreeSet(tree *Tree, meta *MetaTree, parent ChildProvid
 // Holds tree.mu.RLock (and meta.mu.RLock when meta is non-nil) for the walk
 // so callees can read tree / meta internals directly. Recursion into sub-
 // trees and sub-metas acquires their own locks independently.
-func serializeAnnotatedTree(b *textbuf.Buffer, tree *Tree, meta *MetaTree, parent ChildProvider, columns ShowColumns, indent int) {
+func (f Form) serializeAnnotatedTree(b *textbuf.Buffer, tree *Tree, meta *MetaTree, parent ChildProvider, columns ShowColumns, indent int) {
 	tree.mu.RLock()
 	defer tree.mu.RUnlock()
 	if meta != nil {
@@ -200,7 +201,7 @@ func serializeAnnotatedTree(b *textbuf.Buffer, tree *Tree, meta *MetaTree, paren
 	}
 	for _, name := range parent.Children() {
 		child := parent.Get(name)
-		serializeAnnotatedTreeNode(b, tree, meta, name, child, columns, indent)
+		f.serializeAnnotatedTreeNode(b, tree, meta, name, child, columns, indent)
 	}
 	serializeAnnotatedExtraValues(b, tree, meta, parent.Children(), columns, indent)
 }
@@ -208,7 +209,7 @@ func serializeAnnotatedTree(b *textbuf.Buffer, tree *Tree, meta *MetaTree, paren
 // serializeAnnotatedTreeNode dispatches annotated serialization by node type.
 //
 //nolint:cyclop // exhaustive switch over all node types is intentional
-func serializeAnnotatedTreeNode(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node Node, columns ShowColumns, indent int) {
+func (f Form) serializeAnnotatedTreeNode(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node Node, columns ShowColumns, indent int) {
 	prefix := strings.Repeat("\t", indent)
 
 	switch n := node.(type) {
@@ -301,19 +302,19 @@ func serializeAnnotatedTreeNode(b *textbuf.Buffer, tree *Tree, meta *MetaTree, n
 		if n.Hidden || n.Ephemeral {
 			break
 		}
-		serializeAnnotatedContainer(b, tree, meta, name, n, columns, indent)
+		f.serializeAnnotatedContainer(b, tree, meta, name, n, columns, indent)
 
 	case *ListNode:
 		if n.Hidden || n.Ephemeral {
 			break
 		}
-		serializeAnnotatedList(b, tree, meta, name, n, columns, indent, "")
+		f.serializeAnnotatedList(b, tree, meta, name, n, columns, indent, "")
 
 	case *FreeformNode:
 		serializeAnnotatedFreeform(b, tree, meta, name, columns, indent)
 
 	case *FlexNode:
-		serializeAnnotatedFlex(b, tree, meta, name, n, columns, indent)
+		f.serializeAnnotatedFlex(b, tree, meta, name, n, columns, indent)
 
 	case *InlineListNode:
 		serializeAnnotatedInlineList(b, tree, meta, name, n, columns, indent)
@@ -321,7 +322,7 @@ func serializeAnnotatedTreeNode(b *textbuf.Buffer, tree *Tree, meta *MetaTree, n
 }
 
 // serializeAnnotatedContainer handles container nodes in annotated tree view.
-func serializeAnnotatedContainer(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node *ContainerNode, columns ShowColumns, indent int) {
+func (f Form) serializeAnnotatedContainer(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node *ContainerNode, columns ShowColumns, indent int) {
 	prefix := strings.Repeat("\t", indent)
 
 	if node.Presence {
@@ -341,8 +342,8 @@ func serializeAnnotatedContainer(b *textbuf.Buffer, tree *Tree, meta *MetaTree, 
 		switch {
 		case node.Flatten && canFlattenContainer(child, node):
 			// Flat form: "bind target looking-glass { ... }" (flatten.go).
-			serializeAnnotatedFlattenedContainer(b, child, childMeta, name, node, columns, indent)
-		case CanInlineContainer(child, node):
+			f.serializeAnnotatedFlattenedContainer(b, child, childMeta, name, node, columns, indent)
+		case f.canInlineContainer(child, node):
 			// Inline form: the gutter, then the one line serializeContainerInline
 			// writes ("remote ip 192.0.2.1", "next hop 192.0.2.1").
 			writeAnnotatedOpenBraceGutter(b, childMeta, columns)
@@ -355,7 +356,7 @@ func serializeAnnotatedContainer(b *textbuf.Buffer, tree *Tree, meta *MetaTree, 
 			}
 			b.Str(name)
 			b.Str(" {\n")
-			serializeAnnotatedTree(b, child, childMeta, node, columns, indent+1)
+			f.serializeAnnotatedTree(b, child, childMeta, node, columns, indent+1)
 			writeAnnotatedCloseBraceGutter(b, childMeta, columns)
 			b.Str(prefix)
 			b.Str("}\n")
@@ -366,7 +367,7 @@ func serializeAnnotatedContainer(b *textbuf.Buffer, tree *Tree, meta *MetaTree, 
 // serializeAnnotatedList handles list nodes in annotated tree view.
 // keyword is empty for a plain list, and holds the parent container's name for
 // a child of a ze:flatten container (flatten.go).
-func serializeAnnotatedList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node *ListNode, columns ShowColumns, indent int, keyword string) {
+func (f Form) serializeAnnotatedList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node *ListNode, columns ShowColumns, indent int, keyword string) {
 	entries := tree.lists[name]
 	if entries == nil {
 		return
@@ -374,9 +375,9 @@ func serializeAnnotatedList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name 
 
 	prefix := strings.Repeat("\t", indent)
 	keys := ListEntryKeys(entries, tree.listOrder[name])
-	// The one row of a grouped list is one line in Serialize, so it is one
+	// The one row of a grouped list is one line on a screen (FormScreen), so it is one
 	// line here too, under its entry's gutter (WriteOneRowListEntry).
-	oneRow := ListPrintsOneRow(entries, node)
+	oneRow := f.folds() && ListPrintsOneRow(entries, node)
 
 	for _, key := range keys {
 		entry := entries[key]
@@ -415,14 +416,14 @@ func serializeAnnotatedList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name 
 			b.Str("\n")
 			continue
 		}
-		// A key-only entry is its key line alone, as in Serialize: there is
+		// A key-only entry is its key line alone, as in FormScreen.Serialize: there is
 		// no closing brace, so no closing gutter either.
-		if keyOnlyListEntry(entry, displayKey, node) {
+		if f.folds() && keyOnlyListEntry(entry, displayKey, node) {
 			b.Str("\n")
 			continue
 		}
 		b.Str(" {\n")
-		serializeAnnotatedTree(b, entry, entryMeta, node, columns, indent+1)
+		f.serializeAnnotatedTree(b, entry, entryMeta, node, columns, indent+1)
 		writeAnnotatedCloseBraceGutter(b, entryMeta, columns)
 		b.Str(prefix)
 		b.Str("}\n")
@@ -491,7 +492,7 @@ func serializeAnnotatedFreeform(b *textbuf.Buffer, tree *Tree, meta *MetaTree, n
 }
 
 // serializeAnnotatedFlex handles flex nodes in annotated tree view.
-func serializeAnnotatedFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node *FlexNode, columns ShowColumns, indent int) {
+func (f Form) serializeAnnotatedFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node *FlexNode, columns ShowColumns, indent int) {
 	prefix := strings.Repeat("\t", indent)
 
 	if v, ok := tree.values[name]; ok {
@@ -520,7 +521,7 @@ func serializeAnnotatedFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name 
 		b.Str(prefix)
 		b.Str(name)
 		b.Str(" {\n")
-		serializeAnnotatedTree(b, child, flexChildMeta, node, columns, indent+1)
+		f.serializeAnnotatedTree(b, child, flexChildMeta, node, columns, indent+1)
 		writeAnnotatedCloseBraceGutter(b, flexChildMeta, columns)
 		b.Str(prefix)
 		b.Str("}\n")
@@ -537,7 +538,7 @@ func serializeAnnotatedFlex(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name 
 			b.Str(" ")
 			b.Str(QuoteIfNeeded(tree.listEntryKeyLocked(name, key)))
 			b.Str(" {\n")
-			serializeAnnotatedTree(b, entry, entryMeta, node, columns, indent+1)
+			f.serializeAnnotatedTree(b, entry, entryMeta, node, columns, indent+1)
 			writeAnnotatedCloseBraceGutter(b, entryMeta, columns)
 			b.Str(prefix)
 			b.Str("}\n")

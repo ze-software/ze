@@ -250,7 +250,12 @@ context. `commit verify` and `show | errors` give the same list and apply
 nothing. They judge the configuration the daemon loads, without its
 deactivated entries: a deactivated peer beside an active one at the same
 remote address is no duplicate, and a list entry written beside a deactivated
-one under the same key is judged under that key.
+one under the same key is judged under that key. The editor's own messages
+and their `fix:` lines name such an entry by the key you reach it by at the
+prompt: the active `peer edge` written after `inactive: peer edge` is
+`peer edge#1`, so `fix: set bgp peer edge#1 session asn remote <value>` sets
+the active peer, never its deactivated twin. A plugin's own refusal names the
+entry as written.
 The web terminal and the web CLI bar run the same validation and
 answer with the same text, the CLI bar as an error notification, and a
 refused commit leaves your changes pending there too.
@@ -314,15 +319,39 @@ active and inactive is still marked as a change in the gutter. Container and
 list-entry openings retain their activation markers too. `show confirmed`
 continues to display the last committed state until the candidate is committed.
 
-A statement printed on one line, such as `next hop 192.0.2.2` or a list entry
-with nothing beneath it, is marked as changed when it differs from the
-original, and anything the original held beneath it that the candidate no
-longer has follows it as removed lines, one level deeper. Deleting one of two
-hops shows `next hop 192.0.2.2` as changed and `hop 192.0.2.1` as removed
-below it. A removed line always shows inside the statement that held it:
-dropping a hop's weight shows `next hop 192.0.2.1` as changed, then
-`hop 192.0.2.1 {`, `weight 5` and `}` as removed lines.
-<!-- source: internal/component/cli/diff_tree.go -- diffLeaf, diffMultiLeaf, diffBracketLeaf, diffValueOrArray, diffContainer, diffListEntry, diffContainerInline, diffRemovedBeneath, diffListEntryBeneath, emitEnclosedRemoved -->
+`show` prints a statement at the edge of the tree in a short form, to keep the
+screen easy to read. A `next` block that holds one hop with no options shows as
+`next hop 192.0.2.1`, and one weighted interface shows as `next interface ppp0
+2`. Only the screens you read use the short form: `show`, `show config` and
+the web config view. `show | compare`, the change view, a saved file in the
+hierarchical form and `ze config fmt` print the full block form. You can type
+either form. For example, the route that `show` displays as:
+
+```
+route 10.0.0.0/8 {
+	next hop 192.0.2.1
+}
+```
+
+is written to a saved file in the hierarchical form, and printed by
+`ze config fmt`, as:
+
+```
+route 10.0.0.0/8 {
+	next {
+		hop 192.0.2.1 {
+		}
+	}
+}
+```
+
+The change view and a tree comparison (`show | compare` with a target, below)
+show a removed statement as removed lines inside the full block that held it. Deleting one of two hops shows
+`hop 192.0.2.1 {` and its `}` as removed lines inside `next`'s block. Dropping
+a hop's weight shows `weight 5` as a removed line inside the block of
+`hop 192.0.2.1`.
+<!-- source: internal/component/cli/diff_tree.go -- diffLeaf, diffMultiLeaf, diffBracketLeaf, diffValueOrArray, diffContainer, diffListEntry -->
+<!-- source: internal/component/config/serialize.go -- Serialize, Form, FormFile, FormScreen, Form.Serialize -->
 
 `show <path>`, `show confirmed <path>` and `show saved <path>` show the
 candidate, the committed configuration or the saved draft at that path. A path
@@ -373,7 +402,12 @@ reserving memory for the requested count.
 Inline validation hints follow the highlighted configuration line; they never
 replace it. An invalid intermediate edit, such as copying a peer before changing
 its duplicate remote IP, therefore keeps the peer's configuration visible.
-<!-- source: internal/component/cli/model_render.go -- highlightValidationIssues -->
+While you have pending changes, the view at the root prints full blocks, and a
+hint sits on the line of the statement it names: on `hop 192.0.2.1 {` for a
+route the plain `show` prints as `next hop 192.0.2.1`. A `show` inside an
+`edit` context shows no hints; `top show` shows them.
+<!-- source: internal/component/cli/model_render.go -- highlightValidationIssues, Model.validationLineMapping -->
+<!-- source: internal/component/cli/line_fold.go -- unfolding -->
 
 In the SSH editor and the web terminal, `commit now` is refused when your
 change conflicts with another user's pending change (LIVE) or with a value

@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -38,7 +39,11 @@ const referenceProbeModule = `module ze-test-reference-conf {
             key "region name";
             leaf region { type string; }
             leaf name { type string; }
-            list slot { key id; leaf id { type string; } }
+            list slot {
+                key id;
+                leaf id { type string; }
+                leaf twin { type leafref { path "../../slot/id"; } }
+            }
             leaf primary { type leafref { path "../slot/id"; } }
             leaf pool { type leafref { path "../../pool/name"; } }
             leaf tint { type string; ze:reference "cli-probe-tint"; }
@@ -324,6 +329,83 @@ func TestCompleterReferenceInsideRepeat(t *testing.T) {
 	require.Len(t, sites, 2, "completion prunes a clone and leaves the candidate whole")
 	assert.True(t, sites["eu name a"].IsInactive())
 	assert.False(t, sites["eu name a#1"].IsInactive())
+}
+
+// nestedRepeatSiteTree configures site eu/a twice, deactivated with slot s1
+// and then active, and inside the active one slot s5 twice, deactivated and
+// then active, and slot s6: the candidate stores the active site under
+// "eu name a#1" and its active s5 under "s5#1".
+func nestedRepeatSiteTree() *config.Tree {
+	probe := config.NewTree()
+	retired := config.NewTree()
+	retired.SetInactive(true)
+	retired.AddListEntry("slot", "s1", config.NewTree())
+	probe.AddListEntry("site", "eu name a", retired)
+	current := config.NewTree()
+	spare := config.NewTree()
+	spare.SetInactive(true)
+	current.AddListEntry("slot", "s5", spare)
+	current.AddListEntry("slot", "s5", config.NewTree())
+	current.AddListEntry("slot", "s6", config.NewTree())
+	probe.AddListEntry("site", "eu name a", current)
+	root := config.NewTree()
+	root.SetContainer("test-reference", probe)
+	return root
+}
+
+// TestCompleterReferenceInsideNestedRepeat checks that a relative reference
+// typed inside an entry that is itself a repeat, within an entry that is a
+// repeat, completes from that inner entry. Method: the probe module over
+// nestedRepeatSiteTree, completing the slot leafref twin (../../slot/id) in
+// the active s5 of the active site, both addressed by their generated keys.
+//
+// VALIDATES: completion.data rewrites both keys of the leaf's data path, the
+// site's and the slot's, to the keys pruning stores them under, so the walk
+// reaches the inner entry and reads its site's slots, deactivated twins
+// pruned and no generated key among them.
+// PREVENTS: Tab in a repeat nested in a repeat showing only the type hint, or
+// offering "s5#1".
+// Break: rewrite only the first enclosing block in data's re-addressing
+// loop; the walk then misses the slot and the assertion reads the type hint.
+func TestCompleterReferenceInsideNestedRepeat(t *testing.T) {
+	c := referenceCompleter(t)
+	tree := nestedRepeatSiteTree()
+
+	assert.Equal(t, []string{"s5", "s6"}, completionTexts(c.Complete(tree, "set test-reference site eu name a#1 slot s5#1 twin ", nil)))
+
+	sites := tree.GetContainer("test-reference").GetList("site")
+	require.Len(t, sites, 2, "completion prunes a clone and leaves the candidate whole")
+	require.Len(t, sites["eu name a#1"].GetList("slot"), 3, "completion prunes a clone and leaves the candidate whole")
+}
+
+// TestCompleterReferenceWithoutValueSchema checks that a reference completes
+// no name when the schema the pruning needs cannot be built. Method: the
+// probe module over deactivatedPoolTree, with a positive control first, then
+// the completer's value schema failed in place.
+//
+// VALIDATES: completion.data answers false on a value-schema failure, and
+// referenceCompletions and referenceKeyVocabulary then offer nothing from the
+// configuration.
+// PREVENTS: a fallback to the unpruned candidate offering "p1#1", a name no
+// operator wrote, and p3, which only a deactivated entry holds and commit
+// refuses.
+// Break: answer c.tree.ToPluginMap() and leafPath with true in data's
+// valueSchema error branch; the value completion then reads p1, p1#1, p2 and
+// p3, and goes red.
+func TestCompleterReferenceWithoutValueSchema(t *testing.T) {
+	tree := deactivatedPoolTree()
+	working := referenceCompleter(t)
+	assert.Equal(t, []string{"p1", "p2"}, completionTexts(working.Complete(tree, "set test-reference site eu name a pool ", nil)),
+		"the control: with the schema built, the active names are offered")
+
+	c := referenceCompleter(t)
+	c.valuesOnce.Do(func() { c.valuesErr = errors.New("probe: the value schema could not be built") })
+	value := completionTexts(c.Complete(tree, "set test-reference site eu name a pool ", nil))
+	key := completionTexts(c.Complete(tree, "set test-reference binding p", nil))
+	for _, name := range []string{"p1", "p1#1", "p2", "p3"} {
+		assert.NotContains(t, value, name, "a value completion read a configuration it could not prune")
+		assert.NotContains(t, key, name, "a key completion read a configuration it could not prune")
+	}
 }
 
 // TestCompleterReferenceRepeatOwnsItsKey checks that Tab inside a deactivated

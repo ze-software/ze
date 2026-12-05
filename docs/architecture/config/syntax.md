@@ -208,66 +208,133 @@ keyword {
 }
 ```
 
-The printer drops the braces at the edge of the tree, where a block holds one
-statement with nothing beneath it. A non-presence container with one leaf
-prints inline when that leaf has a one-line representation (`remote ip
-192.0.2.1`). One whose only content is one entry of one list, an entry with a
-key and nothing beneath it, prints on that entry's line:
+A non-presence container with one leaf prints inline when that leaf has a
+one-line representation (`remote ip 192.0.2.1`).
+
+The short form is for the screen only. It helps an operator who reads the
+configuration, so only the screens an operator reads print it: the editor's
+`show` (with or without columns), `show config` and the web config view. On
+those screens the printer drops the braces at the edge of the tree, where a
+block holds one statement with nothing beneath it. A container whose only
+content is one entry of one list, an entry with a key and nothing beneath it,
+prints on that entry's line. Every other output prints the full block form:
+
+- `show | compare` and the editor's change view
+- every saved or file form: a commit, a backup, an archive, `ze config migrate`,
+  and `ze config fmt` with or without `-w`
+
+The parser reads both forms, so an operator can type either one. A route
+typed in the short form shows like this on the screen:
 
 ```
-next hop 192.0.2.1
+route 10.0.0.0/8 {
+	next hop 192.0.2.1
+}
 ```
 
-rather than `next { hop 192.0.2.1 }`. The fold stops at one level: a
-container holding a container keeps its braces, and so does a container
-holding two statements, or an entry with a value, such as a hop with a
-`weight` (the one entry of a grouped list is the exception, below). The parser reads the inline line through automatic brace insertion,
-so it reads back to the same tree as the block. `ze config fmt`, the editor's
-`show` with or without columns, and its change view print these inline lines;
-the blame view (`show | blame`) writes every container as a block. The one
-statement is counted by what the block would print: a `ze:ephemeral` child,
-such as a write-only `plaintext-password` beside a `username`, is never
-printed, so it neither blocks the fold nor appears on the line, and the first
-format and the format after one reparse are the same text. A container whose
-only child is ephemeral keeps its (empty) block.
+`ze config fmt` and the saved file print the same route as full blocks:
 
-When a folded line differs from the original, the change view marks it
-modified (`~`) and writes below it, one level deeper, every statement the
-original held beneath it that the working tree no longer does, as removed rows
-(`-`). Deleting one of two hops shows `~ next hop 192.0.2.2` followed by
-`- hop 192.0.2.1`; emptying a peer to `peer A` shows `~ peer A` followed by
-the removed `connection` block. A fold changed only in its value or its
-activation is the one modified line, as a leaf is. The same holds for every
-list entry printed on one line (a key-only entry, a grouped row, an inline
-entry). A removed statement always shows under the statement that held it.
-When that statement is the entry the folded line ends on, the entry's own
-statement is written around them as removed rows: its opening line, the
-removed statements, and its closing brace. Dropping a hop's weight shows
-`~ next hop 192.0.2.1`, then `- hop 192.0.2.1 {`, `- weight 5` and `- }`;
-deleting a lone interface's weight shows `~ next interface ppp0`, then
-`- interface ppp0 {`, `- weight 2` and `- }`, never the row `interface ppp0
-2`, which would read like a removed interface. An entry whose statement has no
-block form (a leaf-list entry with its members) is its original line as the
-one removed row. Removed rows map to no working line, so validation
-highlighting still reads the other rows one to one against the working text.
+```
+route 10.0.0.0/8 {
+	next {
+		hop 192.0.2.1 {
+		}
+	}
+}
+```
 
-Repeated Flex values keep the container's block, because each value needs its
-own statement. Value-or-array leaves retain all their members. Comments or
-deactivation markers inside the container also keep the block, and so does a
-comment on the folded entry, because the parser would give a comment on the
-inline line to the container.
+On the screen, the fold stops at one level. A container holding a container
+keeps its braces. So does a container holding two statements, or an entry
+with a value, such as a hop with a `weight` (the one entry of a grouped list
+is the exception, below). The parser reads the inline line through automatic
+brace insertion, so it reads back to the same tree as the block. The blame
+view (`show | blame`) writes every container as a block. The one statement is
+counted by what the block would print. A `ze:ephemeral` child, such as a
+write-only `plaintext-password` beside a `username`, is never printed, so it
+neither blocks the fold nor appears on the line. A container whose only child
+is ephemeral keeps its (empty) block.
+
+The change view (`show | compare`, and the editor's change view) never prints
+the short form. It walks full blocks, so a removed statement shows as removed
+rows (`-`) inside the full block that held it. Deleting one of two hops shows
+the removed `hop 192.0.2.1 {` and `}` rows inside `next`'s block. Dropping a hop's weight shows the removed
+`weight 5` row inside the block of `hop 192.0.2.1`.
+
+The validator numbers the lines of the screen's text, short forms included,
+so a line number it reports is the one an operator's `show` prints. The
+editor's change view at the root is drawn over that same text while its rows
+are full blocks, so one screen line can be several rows. One reader matches
+rows to lines (`unfolding`):
+
+| Screen line | Rows of the change view | Row that carries the line's hint |
+|-------------|-------------------------|----------------------------------|
+| `hop 192.0.2.1` | `hop 192.0.2.1 {`, `}` | `hop 192.0.2.1 {` |
+| `next hop 192.0.2.1` | `next {`, `hop 192.0.2.1 {`, `}`, `}` | `hop 192.0.2.1 {` |
+| `next interface ppp0 2` | `next {`, `interface {`, `ppp0 2`, `}`, `}` | `ppp0 2` |
+| `bgp router-id 192.0.2.2`, opened as below | `bgp {`, `router-id 192.0.2.2`, `}` | `router-id 192.0.2.2` |
+
+A validation hint sits on the row of the statement its line ends on. The rows
+that open the containers above that statement, the closing rows of an opened
+block and the removed rows map to no line, so a hint is drawn once and never
+on a statement it does not name. A row the screen prints as it stands maps to
+its line one to one. `show | compare` shows only what changed, which is not
+the validated text, and places no hint. When one of its sides does not parse,
+it prints both whole, in full blocks, and a compare of the candidate at the
+root then places its hints through the same reader.
+
+A view under a path (a `show` after `edit bgp`) places no hint. Its rows are
+numbered from the context and validation lines from the root, and nothing
+positions one against the other yet; `top show` draws the root view with its
+hints.
+
+Two statements the file form prints on one line follow the same rule:
+
+- A container whose one statement is a leaf (`bgp router-id 192.0.2.2`)
+  stays one modified row while it loses nothing. When it loses another
+  statement, the change view opens it into its block: `bgp {`, the modified
+  `router-id 192.0.2.2` row, the removed rows, then `}`. The leaf row maps to
+  the screen line `bgp router-id 192.0.2.2`, the last row of the table above.
+- A one-line list entry (a positional row in a group, a leaf-list entry, an
+  inline entry) that only changed or gained a value is one modified row
+  (`~ ppp0 3`). One that lost a value has no line that can show the loss, so
+  the change view prints its original row as removed and its working row as
+  added (`- ppp0 2`, `+ ppp0`). The added row maps to the working line.
+<!-- source: internal/component/cli/diff_tree.go -- diffContainer, diffNothingRemoved, renderDiffLines, diffListEntries -->
+<!-- source: internal/component/cli/line_fold.go -- unfolding, unfoldedRest -->
+<!-- source: internal/component/cli/model_render.go -- Model.validationLineMapping -->
+<!-- source: internal/component/cli/model_commands_show.go -- compareViewUnpruned -->
+<!-- source: internal/component/cli/editor.go -- Editor.ContentAtPath -->
+
+Repeated Flex values keep the container's block on the screen too, because
+each value needs its own statement. Value-or-array leaves retain all their
+members. Comments or deactivation markers inside the container also keep the
+block, and so does a comment on the folded entry, because the parser would
+give a comment on the inline line to the container.
 
 A list the printer groups into one multi-entry block (a list with one key
 leaf whose other children are at most two plain leaves, written `interface {
-ppp0 2; eth0 }`) prints its entry on the list's own line when it holds
-exactly one: the row the group would hold, after the list name, values
-included, `interface ppp0 2`. A container whose only statement is that list
-folds onto the line under the one-level rule, so a static route through one
-interface prints:
+ppp0 2; eth0 }`) prints its entry on the list's own line, on the screen, when
+it holds exactly one: the row the group would hold, after the list name,
+values included, `interface ppp0 2`. A container whose only statement is that
+list folds onto the line under the one-level rule, so the screen shows a
+static route through one interface as:
 
 ```
 route 0.0.0.0/0 {
 	next interface ppp0 2
+}
+```
+
+`show | compare`, the editor's change view and every saved or file form print
+the group in its full block, as `ze config fmt` does:
+
+```
+route 0.0.0.0/0 {
+	next {
+		interface {
+			ppp0 2
+		}
+	}
 }
 ```
 
@@ -280,32 +347,30 @@ tree: the values land in the list's child order, and a key or value holding
 a space or a character the tokenizer splits on is quoted on the line as it
 is in the group. The entry's comments above the line and after it are the
 ones the group carried, and the parser gives them back to the entry. Where
-the line would not read back the same, the printer keeps another form:
+the line would not read back the same, the screen keeps another form:
 
 | Shape | Form kept | Why |
 |-------|-----------|-----|
 | A list keyed by several leaves | The group | The row's first word is only the first part of the entry's address |
-| An entry or a value deactivated | One block per entry | A row has no place for `inactive:`, and the group printed the entry active (it lost the deactivation before this rule) |
+| An entry or a value deactivated | One block per entry, in every form, the saved file and `ze config fmt` included | A row has no place for `inactive:`, and the group printed the entry active (it lost the deactivation before this rule) |
 | An entry setting a later child with an earlier one unset | One block per entry | The later value would read back into the earlier child |
 | A comment inside an entry | One block per entry | A row has no line for it |
 | An entry whose key is one of the list's child names | One block per entry | The parser reads `name { use 000 }` as an anonymous entry setting `use` |
 | A comment above or after the entry, inside a container that would fold | The container's block, the entry on its own line | The parser gives a comment on a folded line to the container |
 
-`ze config fmt`, the editor's `show` with or without columns and the change
+The editor's `show` with or without columns, `show config` and the web config
 view print the same lines. The blame view writes every container as a block,
-so it prints `interface ppp0 2` inside `next`'s block; with `show` columns on,
+so it prints `interface ppp0 2` inside `next`'s block. With `show` columns on,
 a group of two or more entries still prints one statement per entry (`name
-key {` with its block, or the key line alone), as it did before this rule. A comment read inside the group's braces belongs to the
-entry, so the line prints it above. In the change view, an entry removed
-beside a list now printed this way follows the line as a removed row in the
-same form: deleting the second of two interfaces shows `~ next interface
-ppp0 2` followed by `- interface eth0 3`. Adding a second interface shows the
-container and the group opened again, with the new row added.
-<!-- source: internal/component/config/serialize.go -- CanInlineContainer, canInlineListEntry, printedChildrenLocked, writeInlineContainerChild, writeInlineLeaf, writeInlineListEntryKey, ListPrintsOneRow, ListUsesMultiBlock, entriesArePositional, WriteOneRowListEntry, writePositionalRow -->
+key {` with its block, or the key line alone), as it did before this rule. A
+comment read inside the group's braces belongs to the entry, so the line
+prints it above. In the change view, the group keeps its full block: deleting
+the second of two interfaces shows the removed `eth0 3` row inside the
+`interface` block.
+<!-- source: internal/component/config/serialize.go -- CanInlineContainer, canInlineListEntry, printedChildrenLocked, writeInlineContainerChild, writeInlineLeaf, writeInlineListEntryKey, ListPrintsOneRow, ListUsesMultiBlock, entriesArePositional, WriteOneRowListEntry, writePositionalRow, Form, FormFile, FormScreen, Form.canInlineContainer, Form.writeListEntry -->
 <!-- source: internal/component/config/serialize_annotated.go -- serializeAnnotatedList -->
 <!-- source: internal/component/config/serialize_blame.go -- serializeBlameList -->
-<!-- source: internal/component/cli/diff_tree.go -- listEntryFormOf, diffPrintedListEntry -->
-<!-- source: internal/component/cli/diff_tree.go -- diffContainerInline, diffListEntry, diffRemovedBeneath, diffListEntryBeneath, emitEnclosedRemoved -->
+<!-- source: internal/component/cli/diff_tree.go -- diffContainer, diffListEntries, diffListEntry -->
 
 A bare presence container or a leaf declared `type empty` is a flag. Its
 set-format spelling ends at the keyword, for example `set system conntrack
@@ -433,31 +498,39 @@ value that falls on a container or a list (`peer A "x"` gives `x` to the
 peer's first child, the `connection` container) is refused, because no printer
 could write it back (`refuseInlineSlot`).
 
-An entry with a key and nothing beneath it prints as its key line alone,
-`hop 192.0.2.1`, never as `hop 192.0.2.1 { }`: the line is a one-line entry
-with no values, and `parseListInlineEntry` stores the same empty entry the
-empty block stores. The entry keeps its block when it is the keyless default
-entry or a repeat of it, when it is deactivated (`inactive: hop 192.0.2.1 { }`), or when a
-comment sits inside its braces. A comment above the entry or after it stays on
-its line. The line writes the entry's key exactly as the block's opening line
-does, so it reads back to the same key. Every hierarchical printer writes
-this form for a keyed list (`ze config fmt`, the editor's `show` with or
-without columns, the change view and the blame view), with one exception: an
-entry of an inline list (`ze:syntax "inline-list"`) with nothing beneath it
-still prints as an empty block, `name key {` then `}`, because
-`WriteInlineListEntry` writes its one-line form only for an entry that holds a
-value.
+On the screen, an entry with a key and nothing beneath it prints as its key
+line alone, `hop 192.0.2.1`, never as `hop 192.0.2.1 { }`. The line is a
+one-line entry with no values, and `parseListInlineEntry` stores the same empty
+entry the empty block stores, so an operator can type either form. The entry
+keeps its block when it is the keyless default entry or a repeat of it, when it
+is deactivated (`inactive: hop 192.0.2.1 { }`), or when a comment sits inside
+its braces. A comment above the entry or after it stays on its line. The line
+writes the entry's key exactly as the block's opening line does, so it reads
+back to the same key. The screens write this form for a keyed list: the
+editor's `show` with or without columns, `show config`, the web config view
+and the blame view. An entry of an inline list (`ze:syntax "inline-list"`)
+with nothing beneath it is the one exception, and still prints as an empty
+block, `name key {` then `}`, because `WriteInlineListEntry` writes its
+one-line form only for an entry that holds a value. `show | compare`, the
+editor's change view and every saved or file form (a commit, a backup, an
+archive, `ze config migrate`, `ze config fmt`) print the entry's full block,
+`hop 192.0.2.1 {` then `}`.
 
 "Nothing beneath it" is judged by what the block would print, not by what the
 tree holds. An entry whose only content is a `ze:ephemeral` leaf, such as a user
-whose `plaintext-password` is not yet hashed, prints as its key line, because
+whose `plaintext-password` is not yet hashed, prints on the screen as its key line, because
 the printer never writes that leaf. The editor's display does show the pending
-password, so it writes `user alice {` with the masked row inside. Its
-validation-hint mapping treats that opened line, and an unfolded
-`authentication {` above it, as the one folded line of the validated text, so a
-hint still lands on the row it names.
+password, so it writes `user alice {` with the masked row inside, and
+`authentication {` above it where the screen would print `authentication user
+alice`. The validated text is the screen's text without that row. The reader
+that matches the change view's rows to screen lines ("One reader matches rows
+to lines", above) matches this display the same way: the `user alice {` row
+carries the hint of the validated line `user alice` or `authentication user
+alice`, and the password row, the opening `authentication {` row and the
+closing rows carry none.
 <!-- source: internal/component/config/serialize.go -- keyOnlyListEntry, WriteListEntry, printedChildrenLocked, childPrints, WriteInlineListEntry -->
-<!-- source: internal/component/cli/model_render.go -- Model.validationLineMapping, unfoldedRest -->
+<!-- source: internal/component/cli/model_render.go -- Model.validationLineMapping -->
+<!-- source: internal/component/cli/line_fold.go -- unfolding, unfoldedRest -->
 <!-- source: internal/component/config/serialize_annotated.go -- serializeAnnotatedList -->
 <!-- source: internal/component/config/serialize_blame.go -- serializeBlameList -->
 <!-- source: internal/component/cli/diff_tree.go -- diffPrintedListEntry -->
@@ -483,7 +556,7 @@ entry in four cases:
 
 | Case | Example |
 |------|---------|
-| Either entry is deactivated, in any list | `inactive: hop 192.0.2.1 { }` then `hop 192.0.2.1 { }` |
+| Either entry is deactivated, in any list, in either order | `inactive: hop 192.0.2.1 { }` then `hop 192.0.2.1 { }`, or the reverse |
 | A keyless list with a display key | two `update { }` blocks under one peer |
 | A list whose only child is its `content` leaf | two `ipv4/unicast add ...` lines in one `nlri` block |
 | An inline list with `path-information`, when the two entries differ in it | two ADD-PATH routes under one prefix |
@@ -498,20 +571,21 @@ spelling, so a key the operator wrote with such an ending is that key: `x#1`
 beside `x` is two keys, and a repeat of `x` is stored under a key neither of
 them holds.
 
-Every printer writes the key as written: the file form, `ze config fmt`, the
-editor's `show` with or without columns, the change view, the blame view and
-the set form. In the file form a config parses, prints and parses back to the
-same entries, repeats and their order included. Two entries are the same only
-when they were written under the same key: a repeat of `x` and a literal
-`x#1` are different entries to the change view.
+Every printer of the hierarchical form writes the key as written: the file
+form, `ze config fmt`, the editor's `show` with or without columns, the
+change view and the blame view. In the file form and in the set form a config
+parses, prints and parses back to the same entries, repeats and their order
+included. Two entries are the same only when they were written under the same
+key: a repeat of `x` and a literal `x#1` are different entries to the change
+view.
 
 Three places hold a repeat in a form of their own:
 
 | Place | What it holds for a repeat |
 |-------|----------------------------|
-| The set form | Each line addresses an entry by its key, so the lines of a repeat address the first entry written under that key: a config printed in set form reads back with the entries of one key merged into one |
-| The lowered map (`ToPluginMap`, `ToRunningMap`, `ToMap`) | The repeat under its storage key, such as `ipv4/unicast#1`, because a map holds one entry per key. `ToPluginMap` and `ToRunningMap` put the written key inside that entry under the reserved key `!list-key`, as an array of that one key, which no YANG node name can be; `TreeFromPluginMap` restores it, so a tree rebuilt from a delivered map prints and reads the repeat under its written key. `ToMap` carries no reserved key |
-| A path typed in the editor or the web UI, and a change file | The storage key: `hop 192.0.2.1` reaches the first entry written under that key, and the generated key reaches the repeat |
+| The set form, with or without metadata (`SerializeSet`, `SerializeSetWithMeta`: the editor's working content, a session commit, a draft) | Each line addresses an entry by its storage key, so every line names one entry. A repeat opens with its record line, `set <list> <generated key> !list-key <key as written>`, before any other line of the entry: `set bgp peer "edge#1" !list-key edge`. `!list-key` is the reserved word the lowered map uses, which no YANG node name can be. The set parser files the entry under the generated key with the written key recorded, so a deactivated entry and an active one written under one key read back as two entries. It judges the written key as typed and refuses a storage key that is not the written key, `#` and a number. Once the text is read it refuses a repeat the hierarchical form would refuse: two active entries under one key in a list that admits none. A set line that names the generated key of a repeat the tree holds reaches it, on a list whose key type refuses that spelling too. The set view with columns (`SerializeAnnotatedSet`) is a display: it writes the key as written and no record line |
+| The lowered map (`ToPluginMap`, `ToRunningMap`, `ToMap`) | The repeat under its storage key, such as `ipv4/unicast#1`, because a map holds one entry per key. `ToPluginMap` and `ToRunningMap` put the written key inside that entry under the reserved key `!list-key`, as an array of that one key, which no YANG node name can be; `TreeFromPluginMap` restores it, so a tree rebuilt from a delivered map prints and reads the repeat under its written key, and refuses the reserved key in any other shape. `ToMap` carries no reserved key |
+| A path typed in the editor or the web UI, and a change file | The storage key: `hop 192.0.2.1` reaches the first entry written under that key, and the generated key reaches the repeat. The storage key is the entry's identity, and the written key holds its key values: a rename or copy of a repeat in a list keyed by several leaves carries over the key leaves it was written under, never the generated suffix, a rename or copy onto a repeat's generated key is refused naming the key that entry was written under, and `discard` puts a deleted repeat back under the storage key it held. A change file holds only what its session changed, so the entry written first under the key is not in it: a session edit under a repeat files the entry in the change file as that repeat, opened by its record line as in the set form, and the file reads back for the next edit and for the commit. The edit therefore reaches the repeat on a list whose key type refuses the generated key's spelling too (an address, an enumeration, a pattern such as a peer name's) |
 
 The active configuration holds no deactivated entry (`PruneInactive`), so an
 active entry written beside a deactivated one is its key's only entry there,
@@ -530,7 +604,12 @@ other shape. The delivered shape is described for plugin authors in
 <!-- source: internal/component/config/parser_freeform.go -- addParsedInlineListEntry, allowsDuplicateInlineListEntry -->
 <!-- source: internal/component/config/tree.go -- (*Tree).AddListEntry, (*Tree).ListEntryKey, (*Tree).promoteListRepeats, (*Tree).ToRunningMap -->
 <!-- source: internal/component/config/serialize.go -- WriteListEntry, WritePositionalListEntry, WriteInlineListEntry -->
-<!-- source: internal/component/config/list_key.go -- setFormEntry, ListKeyTokens -->
+<!-- source: internal/component/config/list_key.go -- setFormEntry, ListKeyTokens, ListEntryDestination -->
+<!-- source: internal/component/config/list_repeat.go -- writeListKeyRecord, (*SetParser).listKeyRecord, (*SetParser).inlineListKeyRecord, (*SetParser).refuseUnadmittedRepeats, addressesRepeat -->
+<!-- source: internal/component/config/serialize_set.go -- serializeSetList, serializeSetMetaList -->
+<!-- source: internal/component/config/setparser_refusal.go -- (*SetParser).lineKeyRefusal -->
+<!-- source: internal/component/cli/editor_walk.go -- (*Editor).walkOrCreateChange, walkOrCreateTreeLike, repeatIn -->
+<!-- source: internal/component/config/tree_restore.go -- (*Tree).RestoreListEntry -->
 <!-- source: internal/component/config/running_map.go -- writtenListKeyOf, ActiveConfigMap -->
 <!-- source: internal/component/config/plugin_map.go -- TreeFromPluginMap -->
 <!-- source: internal/component/config/prune.go -- PruneInactive, pruneListsEqual -->
@@ -725,10 +804,14 @@ value from hierarchical, set or metadata-bearing set form does not invent a
 change. Ephemeral nodes remain omitted; hidden persisted nodes still count.
 <!-- source: internal/component/config/prune.go -- PruneUnchanged, SubtreesEqual -->
 
-The visual diff uses the same entry writers as the hierarchical printer,
-including grouped positional rows, a grouped list's one row on its own line
-and inline leaf-list entries.
-<!-- source: internal/component/config/serialize.go -- ListUsesMultiBlock, ListPrintsOneRow, WriteListEntry, WritePositionalListEntry, WriteOneRowListEntry, WriteFlexListEntry, WriteInlineListEntry -->
+The visual diff uses the entry writers of the hierarchical printer's file form
+(`FormFile`), including grouped positional rows and inline leaf-list entries.
+It never writes a key-only entry on its key line or a grouped list's one row
+on the list's own line: those are the screen's forms (`FormScreen`, written by
+`Form.writeListEntry` and `WriteOneRowListEntry`, and folded onto a
+container's line where `Form.canInlineContainer` allows it).
+<!-- source: internal/component/config/serialize.go -- Form, FormFile, FormScreen, Form.canInlineContainer, Form.writeListEntry, ListUsesMultiBlock, ListPrintsOneRow, WriteListEntry, WritePositionalListEntry, WriteOneRowListEntry, WriteFlexListEntry, WriteInlineListEntry -->
+<!-- source: internal/component/cli/diff_tree.go -- diffListEntries, diffPrintedListEntry -->
 
 `ze config diff` compares every root of the two configurations. The `bgp`
 block is compared resolved, after group and bgp-level values are inherited
@@ -928,7 +1011,7 @@ keeps the comments of both. The last same-line comment stays on the line, and
 the earlier ones print above the statement.
 
 A container whose inside carries a comment, or whose entries carry one when it
-is `ze:flatten` or when it would fold onto its one entry, prints as a block
+is `ze:flatten` or, on the screen, when it would fold onto its one entry, prints as a block
 rather than on one line, because a one-line spelling has no line for the
 comment. The container's own comment above it keeps the one-line spelling.
 

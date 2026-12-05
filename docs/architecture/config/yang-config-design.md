@@ -1241,15 +1241,28 @@ runs it over a clone pruned of inactive nodes (`activeTree`), as `LoadConfig`
 prunes before it walks, and reports every failure as an error that blocks the
 commit, bgp global failures excepted because its own bgp pass reports those
 already. The editor builds that clone once per check (`validateCore`), and its
-own YANG and peer pass, its plugin verifiers and its BGP peer resolution read
-it too, which is the configuration the daemon loads: a deactivated entry is
-not verified, a deactivated peer is not counted against an active one at the
-same remote address, and an active entry written beside a deactivated one
+own YANG and peer pass and its BGP peer resolution read it too, and so do the
+plugin verifiers of `Validate`; the plugin verifiers of `ValidateTransition`
+read the previous and the candidate text parsed again
+(`pluginVerifyTransitionError`), which `parseTreeWithYANG` prunes the same
+way. Either way it is the configuration the daemon loads: a deactivated entry
+is not verified, a deactivated peer is not counted against an active one at
+the same remote address, and an active entry written beside a deactivated one
 under the same key reaches a verifier under that key, never the generated key
-the candidate stores it under. The secret-placeholder checks read the whole
-candidate, because commit writes deactivated blocks to the file too.
+the candidate stores it under. An issue is fixed at the editor prompt, where a
+typed path reaches such an entry by that generated key, so the issues the
+editor builds itself (the peer pass, the `ze:required` warnings, a section
+walk refusal) name the entry, and address it in their fix, by the key the
+candidate stores it under (`candidateKeys`, recorded on the clone before it is
+pruned): the active `peer edge` beside an `inactive: peer edge` is `edge#1`
+there, and its warning lands on its own line. A plugin verifier's or the BGP
+peer resolution's message is the plugin's own text about the active
+configuration, and names the key as written. The secret-placeholder checks
+read the whole candidate, because commit writes deactivated blocks to the file
+too.
 
-<!-- source: internal/component/cli/validator.go -- Validate, ValidateTransition, validateCore, activeTree, sectionErrors -->
+<!-- source: internal/component/cli/validator.go -- Validate, ValidateTransition, validateCore, activeTree, sectionErrors, pluginVerifyTransitionError -->
+<!-- source: internal/component/cli/validator_candidate_keys.go -- candidateKeys, candidatePath -->
 
 The check above cannot see that: it asks whether the validator FUNCTION exists,
 never whether the walk reaches it, so a dead annotation and a live one are
@@ -1387,6 +1400,18 @@ pre-commit validator the daemon injects into every editor it hands out
 (`newEditorFactory` passes `config/cli.ValidateContent`, which calls the same
 seam).
 
+The engine names a peer by its list key in the tree it was handed. A refusal
+its peer parser makes of one statically configured peer is an
+`infra.BGPPeerRefusal`: it holds the peer's key apart from what is refused, and
+for a missing local address the setting that ends the refusal. The SSH editor's
+check judges the active configuration, where a peer written beside a
+deactivated twin carries the key as written, so it reads that refusal and names
+the peer by the key the candidate stores it under (`edge#1`), the one a typed
+path reaches. When the refusal names a setting, the issue's fix is the `set` of
+that setting under the peer. Every other refusal of the peer pipeline (a filter
+chain, a route, the group and peer resolution, a dynamic group's template) is
+shown in the engine's words, with the key as written.
+
 The editor door runs the check over the tree the commit is about to WRITE, not
 over the draft. `Editor.SaveDraft` validates the shared draft base plus this
 session's entries; a commit writes the committed file plus this session's
@@ -1398,6 +1423,9 @@ config and the staged config the same config.
 <!-- source: internal/component/bgp/config/bus_requirements.go -- validatePeerProcessCapsOnGraph -->
 <!-- source: internal/component/config/infra/bgp.go -- ValidateBGPPeers -->
 <!-- source: internal/component/cli/validator.go -- bgpPeerErrors -->
+<!-- source: internal/component/config/infra/bgp.go -- BGPPeerRefusal -->
+<!-- source: internal/component/bgp/reactor/config.go -- peerRefusal -->
+<!-- source: internal/component/cli/validator.go -- engineRefusalIssue -->
 <!-- source: internal/component/cli/editor_commit.go -- validateStagedTree -->
 <!-- source: cmd/ze/hub/editor_adapter.go -- newEditorFactory -->
 

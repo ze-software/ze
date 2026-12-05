@@ -169,7 +169,7 @@ func TestValidationHintsPreserveConfigLines(t *testing.T) {
 }
 
 // A pending login adds a protected password row to the view. The validator
-// numbers the file form, where that transient input has no row.
+// numbers the screen's text, where that transient input has no row.
 func TestPendingPasswordKeepsTheFollowingValidationHintOnItsUser(t *testing.T) {
 	m := editModelOverRealSchema(t)
 	_, err := m.dispatchCommand("set system authentication user alice plaintext-password " + typedCLISecret)

@@ -93,11 +93,23 @@ func (p *SetParser) keyLineRefusal(lineNum int, name string, tokens []string, er
 // line; the set parser refused it before the creator judged keys, and every
 // value refused before stays refused. The refusal is the creator's, framed
 // the same way, so the two read the same.
-func (p *SetParser) lineKeyRefusal(lineNum int, list *ListNode, name string, tokens []string) error {
-	if err := ValidateListKey(list, p.lineAt(tokens), tokens[0]); err != nil {
-		return p.keyLineRefusal(lineNum, name, tokens, err)
+//
+// One refused value is an address: the generated key of a repeat tree holds
+// in that list, stored with the key it was written under recorded
+// (Tree.AddListEntry, the record line of list_repeat.go). The repeat was
+// judged under the key it was written under, and its generated key is the
+// only word that reaches it, so the line is let through. A key that only
+// ends like a generated one, stored with no record, is a key an operator
+// wrote, and stays refused.
+func (p *SetParser) lineKeyRefusal(tree *Tree, lineNum int, list *ListNode, name string, tokens []string) error {
+	err := ValidateListKey(list, p.lineAt(tokens), tokens[0])
+	if err == nil {
+		return nil
 	}
-	return nil
+	if addressesRepeat(tree, list, name, tokens) {
+		return nil
+	}
+	return p.keyLineRefusal(lineNum, name, tokens, err)
 }
 
 // addressLineRefusal ties err, the refusal ParseListAddress gave the address

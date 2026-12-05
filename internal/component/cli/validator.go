@@ -139,7 +139,7 @@ func (v *ConfigValidator) Validate(content string) ConfigValidationResult {
 	result, active, parseErr := v.validateCore(content)
 	if parseErr == nil {
 		editorRefused := len(result.Errors) > 0
-		for _, err := range config.VerifyPluginConfig(active) {
+		for _, err := range config.VerifyPluginConfig(active.tree) {
 			if !editorReportsPluginVerifyError(err, editorRefused) {
 				continue
 			}
@@ -153,24 +153,48 @@ func (v *ConfigValidator) Validate(content string) ConfigValidationResult {
 	return result
 }
 
+// activeConfig is the configuration the daemon loads from a candidate
+// (activeTree), and where each of its list entries sits in that candidate.
+type activeConfig struct {
+	tree *config.Tree
+	keys candidateKeys
+}
+
+// candidateItself answers tree read as its own candidate: a caller that hands
+// the validator a tree it already holds (ValidateWithYANG) addresses every
+// entry by the key the tree stores it under.
+func candidateItself(tree *config.Tree) activeConfig {
+	return activeConfig{tree: tree, keys: recordCandidateKeys(tree)}
+}
+
 // activeTree answers a clone of tree with every inactive node pruned: the
 // configuration LoadConfig judges and the plugins receive, since
-// parseTreeWithYANG prunes before either runs. validateCore builds it once,
-// and every judge the daemon applies after pruning reads it: the editor's
-// YANG and peer pass, the plugin verifiers, the BGP peer resolution and the
-// section walk. A judge handed the candidate itself judges deactivated entries
-// the daemon never loads (a deactivated peer beside an active one at the same
-// remote address read as a duplicate), and reads a list entry written beside a
-// deactivated one under the generated key the candidate stores it under, which
-// the active configuration re-keys to the key as written: a static hop
-// delivered as "192.0.2.1#1" is refused as no address.
-func (v *ConfigValidator) activeTree(tree *config.Tree) *config.Tree {
+// parseTreeWithYANG prunes before either runs. validateCore builds it once per
+// check, and the judges the daemon applies after pruning read it: the
+// editor's YANG and peer pass, the section walk, the BGP peer resolution, and
+// in Validate the plugin verifiers (ValidateTransition's verifiers read the
+// previous and the candidate text parsed again, which parseTreeWithYANG prunes
+// the same way). A judge handed the candidate itself judges deactivated
+// entries the daemon never loads (a deactivated peer beside an active one at
+// the same remote address read as a duplicate), and reads a list entry written
+// beside a deactivated one under the generated key the candidate stores it
+// under, which the active configuration re-keys to the key as written: a
+// static hop delivered as "192.0.2.1#1" is refused as no address.
+//
+// That re-keying is why the answer carries the candidate's keys too: an issue
+// is fixed at the editor prompt, where a typed path reaches an entry by its
+// storage key (docs/architecture/config/syntax.md, "Entries written under one
+// key"). The active `peer edge` beside an `inactive: peer edge` is stored as
+// "edge#1"; a fix written for the active configuration's "edge" would set
+// the deactivated twin.
+func (v *ConfigValidator) activeTree(tree *config.Tree) activeConfig {
 	if tree == nil {
-		return nil
+		return activeConfig{}
 	}
 	active := tree.Clone()
+	keys := recordCandidateKeys(active)
 	config.PruneInactive(active, v.schema)
-	return active
+	return activeConfig{tree: active, keys: keys}
 }
 
 // ValidateTransition validates a candidate config with access to the previous
@@ -229,13 +253,15 @@ func pluginVerifyTransitionError(previous, candidate string, editorRefused bool)
 //
 // active is the candidate as activeTree prunes it, as LoadConfig prunes
 // inactive nodes before it walks, so an inactive subtree is not held to rules
-// the daemon never applies to it. A walk that cannot run refuses: a validator
-// that cannot be built must not wave the config through.
-func (v *ConfigValidator) sectionErrors(active *config.Tree) []ConfigValidationError {
-	if active == nil {
+// the daemon never applies to it; a value refusal's fix addresses each entry
+// by the key the candidate stores it under (candidateRefusal). A walk that
+// cannot run refuses: a validator that cannot be built must not wave the
+// config through.
+func (v *ConfigValidator) sectionErrors(active activeConfig) []ConfigValidationError {
+	if active.tree == nil {
 		return nil
 	}
-	failures, err := config.ValidateCustomSections(active)
+	failures, err := config.ValidateCustomSections(active.tree)
 	var errs []ConfigValidationError
 	scopedGNMIReported := false
 	scopedLGReported := false
@@ -273,7 +299,7 @@ func (v *ConfigValidator) sectionErrors(active *config.Tree) []ConfigValidationE
 				canRenderValue = true
 			}
 			if canRenderValue {
-				errs = append(errs, v.refusalIssue(f.Err.LineNumber, refusal))
+				errs = append(errs, v.refusalIssue(f.Err.LineNumber, v.candidateRefusal(active, refusal)))
 				continue
 			}
 		}
@@ -284,7 +310,7 @@ func (v *ConfigValidator) sectionErrors(active *config.Tree) []ConfigValidationE
 		})
 	}
 	if !scopedGNMIReported {
-		if gnmiCfg, ok := config.ResolveGNMIConfig(active); ok {
+		if gnmiCfg, ok := config.ResolveGNMIConfig(active.tree); ok {
 			for _, refusal := range gnmiCfg.Refusals() {
 				errs = append(errs, ConfigValidationError{
 					Message:  refusal.Error(),
@@ -293,7 +319,9 @@ func (v *ConfigValidator) sectionErrors(active *config.Tree) []ConfigValidationE
 			}
 		}
 	}
-	for _, d := range config.ValidateLGEndpoints(active, v.validationCtx, !scopedLGReported) {
+	lgFindings := config.ValidateLGEndpoints(active.tree, v.validationCtx, !scopedLGReported)
+	for i := range lgFindings {
+		d := &lgFindings[i]
 		if d.Severity != diagnostic.SeverityError {
 			continue
 		}
@@ -357,21 +385,85 @@ func editorReportsPluginVerifyError(err error, editorRefused bool) bool {
 // the operator still has it on the screen. Every peer-pipeline refusal is
 // covered, not just the newest one.
 //
-// The tree is CLONED: PeersFromConfigTree prunes inactive nodes in place, and
-// the caller keeps reading this tree. With the BGP engine compiled out the seam
-// is nil and this reports nothing.
-func (v *ConfigValidator) bgpPeerErrors(tree *config.Tree) []ConfigValidationError {
-	if tree == nil || tree.GetContainer("bgp") == nil {
+// The tree is CLONED because the engine's resolution changes the tree it is
+// handed (peerSettingsFromTree prunes inactive nodes in place), and the caller
+// keeps reading this one. The caller hands in the active configuration, so
+// that pruning finds nothing left to remove; the clone keeps any other change
+// the resolution makes off the caller's tree. With the BGP engine compiled out
+// the seam is nil and this reports nothing.
+//
+// The engine names a peer by its key in that active configuration, so its
+// refusal of one peer is shown with the peer's key in the candidate
+// (engineRefusalIssue).
+func (v *ConfigValidator) bgpPeerErrors(active activeConfig) []ConfigValidationError {
+	if active.tree == nil {
 		return nil
 	}
-	err := infra.ValidateBGPPeers(tree.Clone())
+	if active.tree.GetContainer(keyBGP) == nil {
+		return nil
+	}
+	err := infra.ValidateBGPPeers(active.tree.Clone())
 	if err == nil {
 		return nil
 	}
-	return []ConfigValidationError{{
-		Message:  err.Error(),
-		Severity: severityError,
-	}}
+	return []ConfigValidationError{engineRefusalIssue(active, err)}
+}
+
+// engineRefusalIssue answers the issue the engine's refusal err of the active
+// configuration is shown as. The engine's refusal of one peer
+// (infra.BGPPeerRefusal) names the peer by its key there, which at the editor
+// prompt reaches a deactivated twin written under the same name. The issue
+// names the peer by the key the candidate stores it under, and when the engine
+// names the setting that ends the refusal its fix is the `set` of that
+// setting, from the root: `set bgp [group <name>] peer <peer> <setting>
+// <value>`.
+//
+// Three refusals are relayed in the engine's words, since nothing in them
+// says which entry to address: one that is not of a peer, one of a peer the
+// active configuration does not hold, and one a layer above the peer parser
+// wrapped, whose words around the peer a rewrite would drop.
+func engineRefusalIssue(active activeConfig, err error) ConfigValidationError {
+	relayed := ConfigValidationError{Message: err.Error(), Severity: severityError}
+	refusal, ofPeer := errors.AsType[*infra.BGPPeerRefusal](err)
+	if !ofPeer {
+		return relayed
+	}
+	if refusal.Error() != relayed.Message {
+		return relayed
+	}
+	at, group, held := activePeer(active, refusal.Peer)
+	if !held {
+		return relayed
+	}
+	addressed := infra.BGPPeerRefusal{Peer: at.key, Reason: refusal.Reason}
+	if len(refusal.Setting) == 0 {
+		return ConfigValidationError{Message: addressed.Error(), Severity: severityError}
+	}
+	args := append(peerFieldPath(at.key, group, refusal.Setting), "<value>")
+	fix := (FixCommand{Verb: cmdSet, Args: args}).withPlaceholders(len(args) - 1)
+	return issueWithFix(0, severityError, addressed.Error()+"\nfix: ", fix, "")
+}
+
+// activePeer answers where the candidate holds the peer the active
+// configuration stores under name: its address, and the storage key of its
+// group, "" for a standalone peer. held is false when the active configuration
+// holds no peer of that name. The engine resolves every peer of the bgp block,
+// grouped or not, into one map keyed by name and refuses a name written twice
+// (ResolveBGPTree), so a refusal its peer parser made names one entry.
+func activePeer(active activeConfig, name string) (at entryAddress, group string, held bool) {
+	bgp := active.tree.GetContainer(keyBGP)
+	if bgp == nil {
+		return entryAddress{}, "", false
+	}
+	if _, standalone := bgp.GetList(keyPeer)[name]; standalone {
+		return active.keys.address(bgp, keyPeer, name), "", true
+	}
+	for groupName, groupTree := range bgp.GetList(keyGroup) {
+		if _, member := groupTree.GetList(keyPeer)[name]; member {
+			return active.keys.address(groupTree, keyPeer, name), active.keys.address(bgp, keyGroup, groupName).key, true
+		}
+	}
+	return entryAddress{}, "", false
 }
 
 // validateCore parses content and runs the checks Validate and
@@ -379,7 +471,7 @@ func (v *ConfigValidator) bgpPeerErrors(tree *config.Tree) []ConfigValidationErr
 // (activeTree), which those checks after it read, and the parse error. The
 // YANG and peer pass reads the active configuration, as LoadConfig does; the
 // secret checks read the whole candidate.
-func (v *ConfigValidator) validateCore(content string) (ConfigValidationResult, *config.Tree, error) {
+func (v *ConfigValidator) validateCore(content string) (ConfigValidationResult, activeConfig, error) {
 	var result ConfigValidationResult
 
 	format := config.DetectFormat(content)
@@ -394,7 +486,7 @@ func (v *ConfigValidator) validateCore(content string) (ConfigValidationResult, 
 		if parseErr != nil {
 			result.Errors = append(result.Errors, v.parseError(parseErr))
 			if tree == nil {
-				return result, nil, parseErr
+				return result, activeConfig{}, parseErr
 			}
 		}
 	case config.FormatHierarchical:
@@ -403,7 +495,7 @@ func (v *ConfigValidator) validateCore(content string) (ConfigValidationResult, 
 		if parseErr != nil {
 			result.Errors = append(result.Errors, v.parseError(parseErr))
 			if tree == nil {
-				return result, nil, parseErr
+				return result, activeConfig{}, parseErr
 			}
 		}
 		for _, warn := range parser.Warnings() {
@@ -514,14 +606,18 @@ func holdsMembers(node config.Node) bool {
 // Group peers inherit group-level fields merged with peer-level fields.
 // Returns (errors, warnings). Value errors are errors, and so is a missing
 // mandatory leaf at the bgp global level. A missing mandatory leaf inside a
-// peer is a warning here, so it does not block editing.
+// peer is a warning here, so it does not block editing. Every entry is named
+// by the key tree stores it under (candidateItself).
 func (v *ConfigValidator) ValidateWithYANG(tree *config.Tree) ([]ConfigValidationError, []ConfigValidationError) {
-	return v.validateWithYANG(tree, "")
+	return v.validateWithYANG(candidateItself(tree), "")
 }
 
-// validateWithYANG validates the parsed tree using YANG constraints.
+// validateWithYANG validates the active configuration using YANG constraints.
+// Its issues name each entry, and their fixes address it, by the key the
+// candidate stores it under, the one a path typed in the editor reaches it by.
 // When content is provided, errors are mapped to source line numbers.
-func (v *ConfigValidator) validateWithYANG(tree *config.Tree, content string) ([]ConfigValidationError, []ConfigValidationError) {
+func (v *ConfigValidator) validateWithYANG(active activeConfig, content string) ([]ConfigValidationError, []ConfigValidationError) {
+	tree := active.tree
 	if tree == nil || v.yangValidator == nil {
 		return nil, nil
 	}
@@ -535,20 +631,23 @@ func (v *ConfigValidator) validateWithYANG(tree *config.Tree, content string) ([
 		// Validate standalone peers (directly under bgp)
 		peers := bgp.GetList(keyPeer)
 		for peerAddr, peerTree := range peers {
-			v.validatePeer(peerAddr, "", peerTree, nil, bgp, lines, &errs, &warns)
+			peer := peerRef{at: active.keys.address(bgp, keyPeer, peerAddr), keys: active.keys, tree: peerTree}
+			v.validatePeer(peer, nil, bgp, lines, &errs, &warns)
 		}
 
 		// Validate group peers (bgp > group > peer) — merge group defaults with peer values
 		groups := bgp.GetList(keyGroup)
 		for groupName, groupTree := range groups {
+			group := active.keys.address(bgp, keyGroup, groupName).key
 			groupPeers := groupTree.GetList(keyPeer)
 			for peerAddr, peerTree := range groupPeers {
-				v.validatePeer(peerAddr, groupName, peerTree, groupTree, bgp, lines, &errs, &warns)
+				peer := peerRef{at: active.keys.address(groupTree, keyPeer, peerAddr), group: group, keys: active.keys, tree: peerTree}
+				v.validatePeer(peer, groupTree, bgp, lines, &errs, &warns)
 			}
 		}
 
 		// Check for duplicate remote > ip across all peers.
-		v.checkDuplicateRemoteIPs(bgp, lines, &errs)
+		v.checkDuplicateRemoteIPs(bgp, active.keys, lines, &errs)
 
 		// Validate BGP-level fields — YANG schema defines which are mandatory.
 		bgpMap := bgp.ToMap()
@@ -583,9 +682,16 @@ func (v *ConfigValidator) validateWithYANG(tree *config.Tree, content string) ([
 		treeData := tree.ToMap()
 		delete(treeData, "bgp")
 		for _, rv := range config.CheckRequired(v.schema, treeData) {
+			// rv names the entry by its key in the active configuration; the
+			// issue names it by the key the candidate stores it under.
+			path, entry, walked := active.keys.candidatePath(v.schema, tree, rv.Path)
+			entryKey := rv.EntryKey
+			if walked {
+				entryKey = entry.key
+			}
 			var tb textbuf.Buffer
-			tb.Str(rv.AnchorPath).Byte(' ').Str(configtext.QuoteToken(rv.EntryKey)).Str(": missing required field \"").Str(rv.FieldPath).Str("\" (")
-			fix := (FixCommand{Verb: cmdSet, Args: append(slices.Clone(rv.Path), "<value>")}).withPlaceholders(len(rv.Path))
+			tb.Str(rv.AnchorPath).Byte(' ').Str(configtext.QuoteToken(entryKey)).Str(": missing required field \"").Str(rv.FieldPath).Str("\" (")
+			fix := (FixCommand{Verb: cmdSet, Args: append(path, "<value>")}).withPlaceholders(len(path))
 			warns = append(warns, issueWithFix(0, severityWarning, tb.String(), fix, ")"))
 		}
 	}
@@ -593,9 +699,23 @@ func (v *ConfigValidator) validateWithYANG(tree *config.Tree, content string) ([
 	return errs, warns
 }
 
+// peerRef is a peer the walk judges, as the editor reaches it. at is the
+// peer's place in the candidate and group the storage key of its group, ""
+// for a standalone peer: messages and fix commands name these, so a fix typed
+// at the prompt reaches the active peer, never a deactivated twin written
+// under the same name. tree is the peer's entry in the active configuration,
+// and keys addresses the entries under it as the candidate holds them.
+type peerRef struct {
+	at    entryAddress
+	group string
+	keys  candidateKeys
+	tree  *config.Tree
+}
+
 // validatePeer validates a single peer, optionally merging group defaults.
 // When groupTree is non-nil, group-level fields are applied first, then peer-level fields override.
-func (v *ConfigValidator) validatePeer(peerAddr, groupName string, peerTree, groupTree, bgpTree *config.Tree, lines []string, errs, warns *[]ConfigValidationError) {
+func (v *ConfigValidator) validatePeer(peer peerRef, groupTree, bgpTree *config.Tree, lines []string, errs, warns *[]ConfigValidationError) {
+	peerTree := peer.tree
 	resolved := peerTree
 	if groupTree != nil {
 		resolved = v.mergeGroupDefaults(peerTree, groupTree)
@@ -612,8 +732,8 @@ func (v *ConfigValidator) validatePeer(peerAddr, groupName string, peerTree, gro
 		if yangErrs[i].Type == yang.ErrTypeMissing {
 			severity = severityWarning
 		}
-		line := findErrorLine(lines, peerAddr, field, yangErrs[i].Type)
-		ve := v.peerIssue(line, severity, peerAddr, groupName, &yangErrs[i])
+		line := findErrorLine(lines, peer.at, field, yangErrs[i].Type)
+		ve := v.peerIssue(line, severity, peer, &yangErrs[i])
 		if severity == severityWarning {
 			*warns = append(*warns, ve)
 		} else {
@@ -629,29 +749,44 @@ func (v *ConfigValidator) validatePeer(peerAddr, groupName string, peerTree, gro
 			if hasResolvedValue(resolved, reqPath) || hasResolvedValue(bgpTree, reqPath) {
 				continue
 			}
-			*warns = append(*warns, missingFieldIssue(findDeepestParentLine(lines, peerAddr, reqPath, peerTree),
-				peerAddr, groupName, reqPath))
+			*warns = append(*warns, missingFieldIssue(findDeepestParentLine(lines, peer.at, reqPath, peerTree),
+				peer.at.key, peer.group, reqPath))
 		}
 	}
 }
 
-// peerIssue answers the issue the walk's refusal yerr of a field under the
-// peer peerAddr (a member of groupName, or standalone when it is empty) is
-// shown as, at line. A missing mandatory field names the `set` that adds it
+// peerIssue answers the issue the walk's refusal yerr of a field under peer
+// is shown as, at line. A missing mandatory field names the `set` that adds it
 // (missingFieldIssue). An enum, range, length or pattern refusal is the
 // schema's own, passed through with the peer it was found under in its path,
 // and its fix the `set` of that path (refusalIssue). Any other refusal keeps
 // the peer framing formatPeerError writes.
-func (v *ConfigValidator) peerIssue(line int, severity, peerAddr, groupName string, yerr *yang.ValidationError) ConfigValidationError {
+func (v *ConfigValidator) peerIssue(line int, severity string, peer peerRef, yerr *yang.ValidationError) ConfigValidationError {
 	if under, inPeer := missingUnderPeer(*yerr); inPeer {
-		return missingFieldIssue(line, peerAddr, groupName, strings.Split(under, config.PathSep))
+		return missingFieldIssue(line, peer.at.key, peer.group, strings.Split(under, config.PathSep))
 	}
 	if yerr.HoldsOperatorError() {
 		if under, inPeer := strings.CutPrefix(yerr.Path, peerYANGPath+config.PathSep); inPeer {
-			return v.refusalIssue(line, yerr.WithPath(peerFieldPath(peerAddr, groupName, strings.Split(under, config.PathSep))))
+			field := strings.Split(under, config.PathSep)
+			if peerList := v.peerListNode(); peerList != nil {
+				field, _, _ = peer.keys.candidatePath(peerList, peer.tree, field)
+			}
+			return v.refusalIssue(line, yerr.WithPath(peerFieldPath(peer.at.key, peer.group, field)))
 		}
 	}
-	return ConfigValidationError{Line: line, Message: formatPeerError(peerAddr, yangLeafName(yerr.Path), *yerr), Severity: severity}
+	return ConfigValidationError{Line: line, Message: formatPeerError(peer.at.key, yangLeafName(yerr.Path), *yerr), Severity: severity}
+}
+
+// candidateRefusal answers refusal, a refusal the section walk made of the
+// active configuration, with its path addressing every entry by the key the
+// candidate stores it under.
+func (v *ConfigValidator) candidateRefusal(active activeConfig, refusal *yang.ValidationError) *yang.ValidationError {
+	path := refusal.Segments()
+	addressed, _, _ := active.keys.candidatePath(v.schema, active.tree, path)
+	if slices.Equal(addressed, path) {
+		return refusal
+	}
+	return refusal.WithPath(addressed)
 }
 
 // peerListNode returns the ListNode for bgp > peer from the config schema.
@@ -828,26 +963,53 @@ func peerFieldPath(peerAddr, groupName string, field []string) []string {
 
 // findErrorLine returns the source line for a YANG error.
 // Missing fields highlight the peer header; value errors highlight the field itself.
-func findErrorLine(lines []string, peerAddr, field string, errType yang.ErrorType) int {
+func findErrorLine(lines []string, peer entryAddress, field string, errType yang.ErrorType) int {
 	if errType == yang.ErrTypeMissing {
-		return findPeerLine(lines, peerAddr)
+		return findPeerLine(lines, peer)
 	}
-	if line := findFieldInPeer(lines, peerAddr, field); line > 0 {
+	if line := findFieldInPeer(lines, peer, field); line > 0 {
 		return line
 	}
-	return findPeerLine(lines, peerAddr)
+	return findPeerLine(lines, peer)
 }
 
-// findPeerLine returns the 1-based line number of "peer <addr>" in the config.
-func findPeerLine(lines []string, addr string) int {
-	var tb textbuf.Buffer
-	needle := tb.Str("peer ").Str(addr).String()
+// findPeerLine returns the 1-based line number of the peer's own line in the
+// config, or 0 when no line names it: the line of the peer.repeat-th entry
+// written `peer <peer.written>`, so the active peer written after a
+// deactivated twin of the same name is found on its own line, never on the
+// twin's.
+func findPeerLine(lines []string, peer entryAddress) int {
+	seen := 0
 	for i, line := range lines {
-		if strings.Contains(line, needle) {
+		if !namesPeer(line, peer.written) {
+			continue
+		}
+		if seen == peer.repeat {
 			return i + 1
 		}
+		seen++
 	}
 	return 0
+}
+
+// namesPeer reports whether line writes the word peer followed by the key
+// written, as a block, a key-only entry, a folded `bgp peer A` and a set-form
+// line each do. The key is a whole word: `peer A1` does not name peer A.
+func namesPeer(line, written string) bool {
+	quoted := configtext.QuoteToken(written)
+	fields := strings.Fields(line)
+	for i := 0; i+1 < len(fields); i++ {
+		if fields[i] != keyPeer {
+			continue
+		}
+		if fields[i+1] == written {
+			return true
+		}
+		if fields[i+1] == quoted {
+			return true
+		}
+	}
+	return false
 }
 
 // findDeepestParentLine finds the source line of the deepest existing parent
@@ -857,8 +1019,8 @@ func findPeerLine(lines []string, addr string) int {
 // Stops at inline containers: a line like "asn remote 65099" shows a specific
 // leaf value, so attaching an unrelated "missing: local" hint there is misleading.
 // The hint goes on the parent container instead.
-func findDeepestParentLine(lines []string, peerAddr string, reqPath []string, peerTree *config.Tree) int {
-	peerLine := findPeerLine(lines, peerAddr)
+func findDeepestParentLine(lines []string, peer entryAddress, reqPath []string, peerTree *config.Tree) int {
+	peerLine := findPeerLine(lines, peer)
 	if peerLine == 0 || peerTree == nil || len(reqPath) < 2 {
 		return peerLine
 	}
@@ -870,7 +1032,7 @@ func findDeepestParentLine(lines []string, peerAddr string, reqPath []string, pe
 		if child == nil {
 			break
 		}
-		line := findFieldInPeer(lines, peerAddr, seg)
+		line := findFieldInPeer(lines, peer, seg)
 		if line > 0 {
 			trimmed := strings.TrimSpace(lines[line-1])
 			if !strings.Contains(trimmed, "{") {
@@ -883,37 +1045,29 @@ func findDeepestParentLine(lines []string, peerAddr string, reqPath []string, pe
 	return bestLine
 }
 
-// findFieldInPeer returns the 1-based line number of a field inside a peer
-// block, or 0 when the peer holds no such line. A peer line that opens no
-// block (`peer A`, a key-only entry, or `bgp peer A`, its container folded
-// onto it) is the whole entry: no field sits beneath it, and the lines after
-// it belong to the next statement, such as `peer B {`, so the scan goes on
-// looking for the peer's block rather than reading them.
-func findFieldInPeer(lines []string, addr, field string) int {
-	var tb textbuf.Buffer
-	needle := tb.Str("peer ").Str(addr).String()
-	inPeer := false
-	depth := 0
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if !inPeer && strings.Contains(trimmed, needle) {
-			inPeer = true
-			depth = strings.Count(trimmed, "{") - strings.Count(trimmed, "}")
-			if depth <= 0 {
-				// The needle is a substring, so this line may be another
-				// peer's (`peer AB`): keep looking for the peer's block.
-				inPeer = false
-			}
-			continue
+// findFieldInPeer returns the 1-based line number of a field inside the
+// peer's block (findPeerLine), or 0 when the peer holds no such line. A peer
+// line that opens no block (`peer A`, a key-only entry, or `bgp peer A`, its
+// container folded onto it) is the whole entry: no field sits beneath it, and
+// the lines after it belong to the next statement, such as `peer B {`.
+func findFieldInPeer(lines []string, peer entryAddress, field string) int {
+	header := findPeerLine(lines, peer)
+	if header == 0 {
+		return 0
+	}
+	opened := strings.TrimSpace(lines[header-1])
+	depth := strings.Count(opened, "{") - strings.Count(opened, "}")
+	if depth <= 0 {
+		return 0
+	}
+	for i := header; i < len(lines); i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		depth += strings.Count(trimmed, "{") - strings.Count(trimmed, "}")
+		if depth <= 0 {
+			break
 		}
-		if inPeer {
-			depth += strings.Count(trimmed, "{") - strings.Count(trimmed, "}")
-			if depth <= 0 {
-				break
-			}
-			if strings.HasPrefix(trimmed, field+" ") || strings.HasPrefix(trimmed, field+";") {
-				return i + 1
-			}
+		if strings.HasPrefix(trimmed, field+" ") || strings.HasPrefix(trimmed, field+";") {
+			return i + 1
 		}
 	}
 	return 0
@@ -967,11 +1121,13 @@ func foldedFieldLine(trimmed, block, field string, line int) int {
 }
 
 // checkDuplicateRemoteIPs checks that no two peers share the same remote > ip value.
-// Collects IPs from both standalone and grouped peers and reports duplicates as errors.
-func (v *ConfigValidator) checkDuplicateRemoteIPs(bgp *config.Tree, lines []string, errs *[]ConfigValidationError) {
+// Collects IPs from both standalone and grouped peers and reports duplicates as errors,
+// each peer named by the key the candidate stores it under (keys).
+func (v *ConfigValidator) checkDuplicateRemoteIPs(bgp *config.Tree, keys candidateKeys, lines []string, errs *[]ConfigValidationError) {
 	seen := make(map[string]string) // remote IP -> first peer name
 
-	checkPeer := func(peerName string, peerTree *config.Tree) {
+	checkPeer := func(parent *config.Tree, peerName string, peerTree *config.Tree) {
+		peer := keys.address(parent, keyPeer, peerName)
 		connContainer := peerTree.GetContainer("connection")
 		if connContainer == nil {
 			return
@@ -987,24 +1143,24 @@ func (v *ConfigValidator) checkDuplicateRemoteIPs(bgp *config.Tree, lines []stri
 		if firstPeer, exists := seen[ip]; exists {
 			var tb textbuf.Buffer
 			*errs = append(*errs, ConfigValidationError{
-				Line:     findPeerLine(lines, peerName),
-				Message:  tb.Str("duplicate remote IP ").Str(ip).Str(" in peer ").Str(peerName).Str(" (already used by peer ").Str(firstPeer).Byte(')').String(),
+				Line:     findPeerLine(lines, peer),
+				Message:  tb.Str("duplicate remote IP ").Str(ip).Str(" in peer ").Str(peer.key).Str(" (already used by peer ").Str(firstPeer).Byte(')').String(),
 				Severity: severityError,
 			})
 			return
 		}
-		seen[ip] = peerName
+		seen[ip] = peer.key
 	}
 
 	// Standalone peers.
 	for peerName, peerTree := range bgp.GetList(keyPeer) {
-		checkPeer(peerName, peerTree)
+		checkPeer(bgp, peerName, peerTree)
 	}
 
 	// Group peers.
 	for _, groupTree := range bgp.GetList(keyGroup) {
 		for peerName, peerTree := range groupTree.GetList(keyPeer) {
-			checkPeer(peerName, peerTree)
+			checkPeer(groupTree, peerName, peerTree)
 		}
 	}
 }

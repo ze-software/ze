@@ -20,20 +20,21 @@ func oneRowDiffSchema() *config.Schema {
 }
 
 // TestTreeDiffOneRow checks the change view of a grouped list that gains or
-// loses its second entry.
+// loses its second entry, or whose one entry changes.
 //
-// VALIDATES: adding a second interface to `next interface ppp0 2` shows the
-// unfolded block and group with the new row added; removing the second
-// interface shows `~ next interface ppp0 2` followed by the removed
-// `interface eth0 3`; a lone interface beside a hop shows its line unchanged
-// and the removed interface below it; a lone interface's weight changed is
-// one modified line; a lone interface's weight deleted shows the weight
-// inside the entry's own `interface ppp0 {` and `}` lines, all three removed
-// rows. Every non-removed row matches the working text.
-// PREVENTS: `~ next interface ppp0 2` alone, which hides the deleted
-// interface, a removed row printed as a bare group row with no group
-// around it, and a deleted weight printed as `weight 2` under no line naming
-// the interface that held it.
+// VALIDATES: a grouped list holding one entry prints its group in its block,
+// `next {`, `interface {`, `ppp0 2`, `}`, `}`, in every case: adding or
+// removing a second interface is one added or removed row in the group; a
+// lone interface beside a hop keeps its group and the hop its block; a lone
+// interface's weight revalued is one modified row; a row that lost its weight
+// is its original row removed and its working row added; a survivor that
+// lost its weight beside a removed interface gives two removed rows in the
+// same row form. Every non-removed row maps onto the screen's working text,
+// where a lone interface prints as `next interface ppp0 2`
+// (assertEdgeFoldMapping).
+// PREVENTS: the screen's one-row line (`next interface ppp0 2`) in the change
+// view (syntax.md, "Design decisions": "Show compare never collapse"), and a
+// deleted weight hidden behind one `~` row.
 func TestTreeDiffOneRow(t *testing.T) {
 	runEdgeFoldDiffCases(t, oneRowDiffSchema(), []edgeFoldDiffCase{
 		{
@@ -54,8 +55,12 @@ func TestTreeDiffOneRow(t *testing.T) {
 			original: "next {\n\tinterface {\n\t\tppp0 2\n\t\teth0 3\n\t}\n}\n",
 			modified: "next {\n\tinterface {\n\t\tppp0 2\n\t}\n}\n",
 			want: []diffLine{
-				{diffModified, "next interface ppp0 2"},
-				{diffRemoved, "\tinterface eth0 3"},
+				{diffUnchanged, "next {"},
+				{diffUnchanged, "\tinterface {"},
+				{diffUnchanged, "\t\tppp0 2"},
+				{diffRemoved, "\t\teth0 3"},
+				{diffUnchanged, "\t}"},
+				{diffUnchanged, "}"},
 			},
 		},
 		{
@@ -64,9 +69,12 @@ func TestTreeDiffOneRow(t *testing.T) {
 			modified: "next {\n\thop 192.0.2.1\n\tinterface {\n\t\tppp0 2\n\t}\n}\n",
 			want: []diffLine{
 				{diffUnchanged, "next {"},
-				{diffUnchanged, "\thop 192.0.2.1"},
-				{diffUnchanged, "\tinterface ppp0 2"},
-				{diffRemoved, "\tinterface eth0 3"},
+				{diffUnchanged, "\thop 192.0.2.1 {"},
+				{diffUnchanged, "\t}"},
+				{diffUnchanged, "\tinterface {"},
+				{diffUnchanged, "\t\tppp0 2"},
+				{diffRemoved, "\t\teth0 3"},
+				{diffUnchanged, "\t}"},
 				{diffUnchanged, "}"},
 			},
 		},
@@ -75,7 +83,11 @@ func TestTreeDiffOneRow(t *testing.T) {
 			original: "next {\n\tinterface {\n\t\tppp0 2\n\t}\n}\n",
 			modified: "next {\n\tinterface {\n\t\tppp0 3\n\t}\n}\n",
 			want: []diffLine{
-				{diffModified, "next interface ppp0 3"},
+				{diffUnchanged, "next {"},
+				{diffUnchanged, "\tinterface {"},
+				{diffModified, "\t\tppp0 3"},
+				{diffUnchanged, "\t}"},
+				{diffUnchanged, "}"},
 			},
 		},
 		{
@@ -83,10 +95,26 @@ func TestTreeDiffOneRow(t *testing.T) {
 			original: "next {\n\tinterface {\n\t\tppp0 2\n\t}\n}\n",
 			modified: "next {\n\tinterface {\n\t\tppp0\n\t}\n}\n",
 			want: []diffLine{
-				{diffModified, "next interface ppp0"},
-				{diffRemoved, "\tinterface ppp0 {"},
-				{diffRemoved, "\t\tweight 2"},
-				{diffRemoved, "\t}"},
+				{diffUnchanged, "next {"},
+				{diffUnchanged, "\tinterface {"},
+				{diffRemoved, "\t\tppp0 2"},
+				{diffAdded, "\t\tppp0"},
+				{diffUnchanged, "\t}"},
+				{diffUnchanged, "}"},
+			},
+		},
+		{
+			name:     "a survivor's weight deleted beside a removed interface",
+			original: "next {\n\tinterface {\n\t\tppp0 2\n\t\teth0 3\n\t}\n}\n",
+			modified: "next {\n\tinterface {\n\t\tppp0\n\t}\n}\n",
+			want: []diffLine{
+				{diffUnchanged, "next {"},
+				{diffUnchanged, "\tinterface {"},
+				{diffRemoved, "\t\tppp0 2"},
+				{diffAdded, "\t\tppp0"},
+				{diffRemoved, "\t\teth0 3"},
+				{diffUnchanged, "\t}"},
+				{diffUnchanged, "}"},
 			},
 		},
 	})

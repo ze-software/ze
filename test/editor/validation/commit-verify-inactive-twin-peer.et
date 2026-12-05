@@ -1,0 +1,88 @@
+# Test: commit verify judges the active peer beside its deactivated twin
+# QUESTION: does `commit verify` at the editor prompt, over a file holding a
+#           deactivated peer and an active peer under one name and remote
+#           address, judge the configuration the daemon loads, and does the
+#           warning for the active peer carry a fix that reaches it? A unit
+#           test calls ValidateTransition with a string; this one runs the
+#           editor's commit path over the parsed file and the typed path the
+#           fix proposes.
+# VALIDATES: the deactivated twin is not counted as a second session at the
+#            same remote address; once the active peer loses its remote ASN,
+#            the warning names it by the key a typed path reaches it by
+#            (edge#1), and that path reaches it.
+# PREVENTS: `duplicate remote IP 192.0.2.1 in peer edge#1`, refusing a config
+#           the daemon loads; and `fix: set bgp peer edge session asn remote
+#           <value>`, which sets the deactivated twin.
+# FIXTURE: both peers carry `connection local ip auto`. The engine refuses a
+#          peer with no local address (reactor applyLocalAddress), which commit
+#          verify reports through its peer resolution whatever the twin does,
+#          so a fixture without it never reaches the question above.
+
+tmpfs=test.conf:terminator=EOF_CONF
+bgp {
+  router-id 1.2.3.4;
+  session {
+  	asn {
+  		local 65000
+  	}
+  }
+  inactive: peer edge {
+  	connection {
+  		remote {
+  			ip 192.0.2.1
+  		}
+  		local {
+  			ip auto
+  		}
+  	}
+  	session {
+  		asn {
+  			remote 65001
+  		}
+  	}
+    timer { receive-hold-time 90; }
+  }
+  peer edge {
+  	connection {
+  		remote {
+  			ip 192.0.2.1
+  		}
+  		local {
+  			ip auto
+  		}
+  	}
+  	session {
+  		asn {
+  			remote 65002
+  		}
+  	}
+    timer { receive-hold-time 90; }
+  }
+}
+EOF_CONF
+
+option=file:path=test.conf
+option=timeout:value=10s
+
+expect=errors:count=0
+
+input=type:text=commit verify
+input=enter
+expect=status:contains=valid
+expect=viewport:not-contains=duplicate remote IP
+
+# The active peer loses its remote ASN; the warning's fix names the key that
+# reaches it.
+input=type:text=delete bgp peer edge#1 session asn remote
+input=enter
+expect=error:none
+expect=warnings:contains=edge#1
+
+# The path the fix names reaches the active peer: setting it clears the warning
+# and leaves the deactivated twin as it was.
+input=type:text=set bgp peer edge#1 session asn remote 65003
+input=enter
+expect=error:none
+expect=content:contains=remote 65001
+expect=content:contains=remote 65003
+expect=errors:count=0

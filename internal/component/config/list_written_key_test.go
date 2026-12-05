@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -37,8 +38,13 @@ func writtenKeys(tree *Tree, name string) []string {
 // key another entry holds.
 //
 // VALIDATES: an inactive hop and an active hop written under one key print
-// under that key in the file form, the annotated view, the blame view and the
-// set form, and the tree answers that key for both, in the order written.
+// under that key in the file form, the screen form, the annotated view and
+// the blame view, and the tree answers that key for both, in the order
+// written. The file form keeps the active hop's block; the screen form prints
+// it as its key line. The set form addresses each entry by its storage key:
+// the generated key 192.0.2.1#1 appears only on an address that a record line
+// above it declares as written under 192.0.2.1, and the text reads back to
+// the same storage keys, written keys and activations.
 // PREVENTS: the storage key the tree generated for the second entry
 // (192.0.2.1#1) reaching a printed line, where it reads back as another key.
 func TestListRepeatIsWrittenUnderItsKey(t *testing.T) {
@@ -55,15 +61,68 @@ func TestListRepeatIsWrittenUnderItsKey(t *testing.T) {
 
 	printed := map[string]string{
 		"file":      Serialize(tree, schema),
-		"annotated": SerializeAnnotatedTree(tree, NewMetaTree(), schema, ShowColumns{}),
+		"screen":    FormScreen.Serialize(tree, schema),
+		"annotated": FormScreen.SerializeAnnotatedTree(tree, NewMetaTree(), schema, ShowColumns{}),
 		"blame":     SerializeBlame(tree, NewMetaTree(), schema),
-		"set":       SerializeSet(tree, schema),
 	}
 	for form, text := range printed {
 		assert.NotContains(t, text, "#1", "%s form writes a generated key:\n%s", form, text)
 		assert.Contains(t, text, "hop 192.0.2.1", "%s form:\n%s", form, text)
 	}
-	assert.Contains(t, printed["file"], "\t\tinactive: hop 192.0.2.1 {\n\t\t}\n\t\thop 192.0.2.1\n")
+	assert.Contains(t, printed["file"], "\t\tinactive: hop 192.0.2.1 {\n\t\t}\n\t\thop 192.0.2.1 {\n\t\t}\n")
+	assert.Contains(t, printed["screen"], "\t\tinactive: hop 192.0.2.1 {\n\t\t}\n\t\thop 192.0.2.1\n")
+
+	set := SerializeSet(tree, schema)
+	assert.Contains(t, set, "hop 192.0.2.1", "set form:\n%s", set)
+	assert.Contains(t, set, "set route r1 next hop \"192.0.2.1#1\" "+configvalue.ListKeyField+" 192.0.2.1\n",
+		"the record line of the repeat:\n%s", set)
+	assert.Equal(t, 1, strings.Count(set, " "+configvalue.ListKeyField+" "), "one repeat, one record line:\n%s", set)
+	assertGeneratedKeysDeclared(t, set)
+
+	replayed, err := NewSetParser(schema).Parse(set)
+	require.NoError(t, err, "the set form does not parse:\n%s", set)
+	replayedNext := hopsOf(t, replayed)
+	assert.Equal(t, storageKeys(next, "hop"), storageKeys(replayedNext, "hop"), "set form:\n%s", set)
+	assert.Equal(t, writtenKeys(next, "hop"), writtenKeys(replayedNext, "hop"), "set form:\n%s", set)
+	replayedHops := replayedNext.GetListOrdered("hop")
+	require.Len(t, replayedHops, 2, "set form:\n%s", set)
+	assert.True(t, replayedHops[0].Value.IsInactive(), "the hop written first stays inactive, set form:\n%s", set)
+	assert.False(t, replayedHops[1].Value.IsInactive(), "the hop written second stays active, set form:\n%s", set)
+	assert.Equal(t, printed["file"], Serialize(replayed, schema), "the set form read back to another tree:\n%s", set)
+}
+
+// assertGeneratedKeysDeclared asserts every `#1` in the set text sits on an
+// address a record line declared on an earlier line, or on the record line's
+// own address: the address before ` !list-key `, never the written key after
+// it. A line holding `#1` past the end of every declared address names a
+// generated key nothing records, which reads back as another key.
+func assertGeneratedKeysDeclared(t *testing.T, set string) {
+	t.Helper()
+	marker := " " + configvalue.ListKeyField + " "
+	var declared []string // addresses record lines declared, verb dropped
+	for line := range strings.Lines(set) {
+		line = strings.TrimSuffix(line, "\n")
+		_, path, _ := strings.Cut(line, " ")
+		if address, written, found := strings.Cut(path, marker); found {
+			assert.NotContains(t, written, "#1", "a record line declares a generated key as written: %q", line)
+			declared = append(declared, address)
+			continue
+		}
+		if !strings.Contains(path, "#1") {
+			continue
+		}
+		onDeclared := false
+		for _, address := range declared {
+			if path != address && !strings.HasPrefix(path, address+" ") {
+				continue
+			}
+			if strings.Contains(path[len(address):], "#1") {
+				continue
+			}
+			onDeclared = true
+		}
+		assert.True(t, onDeclared, "a generated key on no address a record line above declares: %q\n%s", line, set)
+	}
 }
 
 // TestListRepeatRoundTripsThroughTheFileForm checks parse, print, parse.
@@ -160,7 +219,7 @@ func TestKeylessRepeatsKeepTheirOrder(t *testing.T) {
 	output := Serialize(tree, schema)
 	for form, text := range map[string]string{
 		"file":      output,
-		"annotated": SerializeAnnotatedTree(tree, NewMetaTree(), schema, ShowColumns{}),
+		"annotated": FormScreen.SerializeAnnotatedTree(tree, NewMetaTree(), schema, ShowColumns{}),
 		"blame":     SerializeBlame(tree, NewMetaTree(), schema),
 	} {
 		assert.NotContains(t, text, KeyDefault, "%s form writes a key for a keyless entry:\n%s", form, text)

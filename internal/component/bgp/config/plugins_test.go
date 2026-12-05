@@ -244,6 +244,58 @@ func TestValidatePluginReferences_GroupPeerValidPlugin(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+// repeatedProcessTree answers a config whose peer binds process `my-plugin`
+// twice, as the parser stores a binding written beside another under one
+// name: first under `my-plugin`, repeat under the generated key
+// `my-plugin#1`. first is the entry written first.
+func repeatedProcessTree(t *testing.T, first *config.Tree) *config.Tree {
+	t.Helper()
+	tree := config.NewTree()
+	bgp := config.NewTree()
+	peerTree := config.NewTree()
+	attach := peerTree.GetOrCreateContainer("attach")
+	attach.AddListEntry("process", "my-plugin", first)
+	repeat := config.NewTree()
+	repeat.Set("send", "update")
+	attach.AddListEntry("process", "my-plugin", repeat)
+	require.Equal(t, "my-plugin", attach.ListEntryKey("process", "my-plugin#1"), "the repeat is stored under a generated key")
+	bgp.AddListEntry("peer", "peer1", peerTree)
+	tree.SetContainer("bgp", bgp)
+	return tree
+}
+
+// TestValidatePluginReferences_RepeatedProcessIsJudgedByItsWrittenName binds a
+// declared plugin beside a deactivated binding of the same name.
+//
+// VALIDATES: the repeat is looked up under the name the operator wrote.
+// PREVENTS: the generated storage key (`my-plugin#1`) looked up as a plugin
+// name and the config refused for an undefined plugin.
+func TestValidatePluginReferences_RepeatedProcessIsJudgedByItsWrittenName(t *testing.T) {
+	deactivated := config.NewTree()
+	deactivated.SetInactive(true)
+	tree := repeatedProcessTree(t, deactivated)
+
+	err := ValidatePluginReferences(tree, []reactor.PluginConfig{{Name: "my-plugin"}})
+	assert.NoError(t, err)
+}
+
+// TestValidatePluginReferences_RepeatedProcessRefusalNamesTheWrittenName binds
+// an undeclared plugin in a repeat; the entry written first is inline, so only
+// the repeat is judged.
+//
+// VALIDATES: the refusal names the plugin as the operator wrote it.
+// PREVENTS: a refusal naming `my-plugin#1`, a name the config does not hold.
+func TestValidatePluginReferences_RepeatedProcessRefusalNamesTheWrittenName(t *testing.T) {
+	inline := config.NewTree()
+	inline.Set("run", "/usr/local/bin/my-process")
+	tree := repeatedProcessTree(t, inline)
+
+	err := ValidatePluginReferences(tree, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `undefined plugin "my-plugin"`)
+	assert.NotContains(t, err.Error(), "#1")
+}
+
 // TestValidatePluginReferences_GroupPeerInlinePlugin verifies that inline plugins
 // (with run defined) in grouped peers are accepted without declaration.
 //

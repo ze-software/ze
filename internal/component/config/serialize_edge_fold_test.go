@@ -76,10 +76,10 @@ func formatTwice(t *testing.T, input string) string {
 	schema := edgeFoldSchema()
 	tree, err := NewParser(schema).Parse(input)
 	require.NoError(t, err)
-	output := Serialize(tree, schema)
+	output := FormScreen.Serialize(tree, schema)
 	again, err := NewParser(schema).Parse(output)
 	require.NoError(t, err, "the printed text does not parse:\n%s", output)
-	require.Equal(t, output, Serialize(again, schema), "a second format changed the text")
+	require.Equal(t, output, FormScreen.Serialize(again, schema), "a second format changed the text")
 	return output
 }
 
@@ -92,16 +92,17 @@ func formatEdgeFold(t *testing.T, input string) string {
 	schema := edgeFoldSchema()
 	tree, err := NewParser(schema).Parse(input)
 	require.NoError(t, err)
-	output := Serialize(tree, schema)
+	output := FormScreen.Serialize(tree, schema)
 
 	again, err := NewParser(schema).Parse(output)
 	require.NoError(t, err, "the printed text does not parse:\n%s", output)
 	require.True(t, TreeEqual(tree, again), "the printed text parsed to another tree:\n%s", output)
-	require.Equal(t, output, Serialize(again, schema), "a second format changed the text")
+	require.Equal(t, output, FormScreen.Serialize(again, schema), "a second format changed the text")
 	return output
 }
 
-// TestSerializeEdgeFold checks which statements print without braces.
+// TestSerializeEdgeFold checks which statements the screen form (FormScreen)
+// prints without braces.
 //
 // VALIDATES: a list entry with a key and nothing beneath it prints as its
 // key line alone, and a non-presence container whose one statement is such
@@ -239,11 +240,11 @@ func TestSerializeEdgeFoldJudgesWhatPrints(t *testing.T) {
 	_, held := tree.GetList("route")["r9"].Get("secret")
 	require.True(t, held, "the entry must hold the ephemeral value for this test to mean anything")
 
-	output := Serialize(tree, schema)
+	output := FormScreen.Serialize(tree, schema)
 	require.Equal(t, "route r9\n", output)
 	again, err := NewParser(schema).Parse(output)
 	require.NoError(t, err)
-	require.Equal(t, output, Serialize(again, schema))
+	require.Equal(t, output, FormScreen.Serialize(again, schema))
 }
 
 // TestSerializeEdgeFoldShortFormInput checks that the folded spelling an
@@ -265,13 +266,13 @@ func TestSerializeEdgeFoldShortFormInput(t *testing.T) {
 	require.NoError(t, err)
 
 	require.True(t, TreeEqual(fromBlock, fromShort), "the short form parsed to another tree")
-	require.Equal(t, Serialize(fromBlock, schema), Serialize(fromShort, schema))
-	require.Equal(t, short, Serialize(fromShort, schema))
+	require.Equal(t, FormScreen.Serialize(fromBlock, schema), FormScreen.Serialize(fromShort, schema))
+	require.Equal(t, short, FormScreen.Serialize(fromShort, schema))
 }
 
 // TestSerializeEdgeFoldOtherPrinters checks the annotated and blame views.
 //
-// VALIDATES: `show` with columns writes the folded forms Serialize writes,
+// VALIDATES: `show` with columns writes the folded forms FormScreen.Serialize writes,
 // and the blame view writes a key-only entry as its key line.
 // PREVENTS: one display folding a statement another prints as a block.
 func TestSerializeEdgeFoldOtherPrinters(t *testing.T) {
@@ -280,10 +281,10 @@ func TestSerializeEdgeFoldOtherPrinters(t *testing.T) {
 	tree, err := NewParser(schema).Parse(input)
 	require.NoError(t, err)
 
-	plain := Serialize(tree, schema)
+	plain := FormScreen.Serialize(tree, schema)
 	require.Contains(t, plain, "route r2 {\n\tnext hop 192.0.2.3\n}\n")
 	require.Contains(t, plain, "tracked {\n\tprobe p1\n}\n")
-	assert.Equal(t, plain, SerializeAnnotatedTree(tree, nil, schema, ShowColumns{}))
+	assert.Equal(t, plain, FormScreen.SerializeAnnotatedTree(tree, nil, schema, ShowColumns{}))
 
 	blame := SerializeBlame(tree, NewMetaTree(), schema)
 	var hops []string
@@ -297,10 +298,10 @@ func TestSerializeEdgeFoldOtherPrinters(t *testing.T) {
 }
 
 // TestSerializeEdgeFoldAnnotatedColumns checks `show` with a column on, the
-// annotated writer's own walk (with no column it delegates to Serialize).
+// annotated writer's own walk (with no column it delegates to FormScreen.Serialize).
 //
 // VALIDATES: with the changes column on, every line is the empty gutter
-// followed by the line Serialize prints: the folded next line, the key-only
+// followed by the line FormScreen.Serialize prints: the folded next line, the key-only
 // hops, and both presence containers (a list child, a leaf child) as blocks.
 // PREVENTS: the annotated walk folding a presence container (`flagged level
 // 3`, which reads back as the presence value) or opening a key-only entry.
@@ -309,10 +310,10 @@ func TestSerializeEdgeFoldAnnotatedColumns(t *testing.T) {
 	input := "route r1 {\n\tdistance 5\n\tnext {\n\t\thop 192.0.2.1 {\n\t\t}\n\t\thop 192.0.2.2 {\n\t\t}\n\t}\n}\nroute r2 {\n\tnext {\n\t\thop 192.0.2.3 {\n\t\t}\n\t}\n}\ntracked {\n\tprobe p1 {\n\t}\n}\nflagged {\n\tlevel 3\n}\n"
 	tree, err := NewParser(schema).Parse(input)
 	require.NoError(t, err)
-	plain := Serialize(tree, schema)
+	plain := FormScreen.Serialize(tree, schema)
 	require.Contains(t, plain, "flagged {\n\tlevel 3\n}\n")
 
-	annotated := SerializeAnnotatedTree(tree, NewMetaTree(), schema, ShowColumns{Changes: true})
+	annotated := FormScreen.SerializeAnnotatedTree(tree, NewMetaTree(), schema, ShowColumns{Changes: true})
 	gutter := strings.Repeat(" ", annotatedChangesWidth+annotatedColumnSpacing)
 	var body strings.Builder
 	for line := range strings.SplitSeq(strings.TrimSuffix(annotated, "\n"), "\n") {
@@ -360,7 +361,7 @@ func TestSerializeEdgeFoldKeylessRepeatKeepsBlock(t *testing.T) {
 	tree, err := NewParser(schema).Parse("notes {\n}\nnotes {\n}\n")
 	require.NoError(t, err)
 	require.Len(t, tree.GetList("notes"), 2, "the parser must store the repeat for this test to mean anything")
-	output := Serialize(tree, schema)
+	output := FormScreen.Serialize(tree, schema)
 	assert.Equal(t, 2, strings.Count(output, "{"), "each keyless entry keeps its block:\n%s", output)
 }
 

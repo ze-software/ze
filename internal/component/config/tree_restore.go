@@ -124,3 +124,50 @@ func savedLeafOf(from *Tree, name string) savedLeaf {
 	saved.present = saved.hasValue || saved.members != nil
 	return saved
 }
+
+// RestoreListEntry makes the entry of list name stored under key in t what it
+// is in from: the entry from holds under that storage key, written under the
+// key from records for it (ListEntryKey), at its place in from's order. A nil
+// from, or a from that holds no entry under key, removes the entry from t.
+// Every other entry of the list in t, and its pending change, stays.
+//
+// It serves the editor's `discard <path>` for one list entry (cli
+// Editor.DiscardPath). The entry goes back under its own storage key, never
+// through AddListEntry: a repeat added again under its written key takes the
+// first free storage key of that key, which is the storage key of the entry
+// written first when that one's deletion is still pending, and discarding
+// that entry next would then remove the restored repeat in its place.
+//
+// Safe for concurrent use. t and from MUST be different trees.
+func (t *Tree) RestoreListEntry(name, key string, from *Tree) {
+	if t == from {
+		return
+	}
+	t.RemoveListEntry(name, key)
+	if from == nil {
+		return
+	}
+	from.mu.RLock()
+	entry, stored := from.lists[name][key]
+	written := from.listEntryKeyLocked(name, key)
+	from.mu.RUnlock()
+	if !stored {
+		return
+	}
+	// Cloned outside both locks: Clone takes the entry's own lock.
+	restored := entry.Clone()
+
+	t.mu.Lock()
+	if t.lists[name] == nil {
+		t.lists[name] = make(map[string]*Tree)
+	}
+	if _, taken := t.lists[name][key]; !taken {
+		t.listOrder[name] = append(t.listOrder[name], key)
+	}
+	t.lists[name][key] = restored
+	t.setListEntryKeyLocked(name, key, written)
+	t.mu.Unlock()
+
+	// RepositionListEntries takes t.mu itself.
+	t.RepositionListEntries(name, []string{key}, from)
+}

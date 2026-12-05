@@ -36,5 +36,5 @@ func applyASSetPolicy(ps *PeerSettings, name string, session map[string]any) err
 		ps.AcceptASSet = false
 		return nil
 	}
-	return fmt.Errorf("peer %s: invalid session as-set %q: use withdraw or accept", name, value)
+	return peerRefusalf(name, "invalid session as-set %q: use withdraw or accept", value)
 }

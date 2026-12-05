@@ -85,7 +85,7 @@ func (e *Editor) writeThroughSetMember(path []string, key, member string) error 
 		return nil
 	}
 
-	changeTarget, err := e.walkOrCreateIn(changeTree, path)
+	changeTarget, err := e.walkOrCreateChange(changeTree, path)
 	if err != nil {
 		return fmt.Errorf("write-through set change path: %w", err)
 	}
@@ -207,7 +207,7 @@ func (e *Editor) writeThroughDeleteMember(path []string, key, member string) err
 	// Drop the member from the change tree in case this session added it
 	// earlier, and ensure the parent path exists so the serializer can
 	// navigate to the delete-intent metadata.
-	if _, walkErr := e.walkOrCreateIn(changeTree, path); walkErr != nil {
+	if _, walkErr := e.walkOrCreateChange(changeTree, path); walkErr != nil {
 		return fmt.Errorf("write-through delete change path: %w", walkErr)
 	}
 	if changeTarget := walkPath(changeTree, e.schema, path); changeTarget != nil {
@@ -292,7 +292,7 @@ func (e *Editor) writeThroughMemberOp(path []string, opType config.StructuralOpT
 		return err
 	}
 	if createdParent {
-		if _, err := e.walkOrCreateIn(changeTree, path); err != nil {
+		if _, err := e.walkOrCreateChange(changeTree, path); err != nil {
 			return err
 		}
 		// Replay needs the same parent before it can apply the member operation.

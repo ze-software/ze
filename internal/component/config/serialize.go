@@ -12,24 +12,76 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// Form is the shape the hierarchical printer writes a tree in. The printer is
+// one walk (serializeNode); the form decides only whether a list entry may
+// leave its block. The parser reads both forms back to the same tree.
+//
+// Thomas's ruling (voice-transcribed): "Show compare never collapse, Save
+// document in the yang format don't collapse neither, The collapse is to help
+// the operator when you read the screen".
+type Form uint8
+
+const (
+	// formUnspecified is the zero value, which names no form. Printing in it
+	// is a Ze defect (Form.folds).
+	formUnspecified Form = iota
+	// FormFile writes every list entry in its block: `next { hop 192.0.2.1 {
+	// } }`, `next { interface { ppp0 2 } }`. It is the form of every saved or
+	// formatted text (a commit, a backup, an archive, `ze config fmt`, `ze
+	// config migrate`) and of the texts `show | compare` and the editor's
+	// change view walk. Serialize, SerializeSubtree and the exported entry
+	// writers print it.
+	FormFile
+	// FormScreen writes the short forms an operator reads on a screen, and
+	// nothing saves: a list entry with nothing beneath it as its key line
+	// (`hop 192.0.2.1`, keyOnlyListEntry), the one entry of a list the printer
+	// groups as its row on the list's own line (`interface ppp0 2`,
+	// ListPrintsOneRow), and a container holding only such an entry on that
+	// line (`next hop 192.0.2.1`, `next interface ppp0 2`). The editor's
+	// `show`, with or without metadata columns, `ze config show`, the web
+	// terminal's `show` and the blame view print it.
+	FormScreen
+)
+
+// folds reports whether f writes the short forms of FormScreen.
+func (f Form) folds() bool {
+	switch f {
+	case FormFile:
+		return false
+	case FormScreen:
+		return true
+	case formUnspecified:
+	}
+	panic("BUG: config: the printer was given no form to print in")
+}
+
 // maxInlineDepth controls the maximum container inlining depth in serialized output.
-// When set to 1, a container whose one statement sits at the edge of the tree
-// is serialized inline: one leaf child ("local ip 1.2.3.4" instead of
-// "local {\n\tip 1.2.3.4\n}"), one key-only list entry ("next hop
-// 192.0.2.1" instead of "next {\n\thop 192.0.2.1\n}"), or the one row of a
-// list the printer would group ("next interface ppp0 2", ListPrintsOneRow). A
-// container child, a list entry with a block beneath it and repeated Flex
-// children keep the block form, so a container holding a container never folds.
+// When set to 1, a container whose one statement is a leaf is serialized
+// inline in every form ("local ip 1.2.3.4" instead of
+// "local {\n\tip 1.2.3.4\n}"). FormScreen writes a container inline for one
+// list entry too: a key-only entry ("next hop 192.0.2.1" instead of
+// "next {\n\thop 192.0.2.1 {\n\t}\n}"), or the one row of a list the printer
+// would group ("next interface ppp0 2", ListPrintsOneRow). A container child,
+// a list entry with a block beneath it and repeated Flex children keep the
+// block form, so a container holding a container never folds.
 const maxInlineDepth = 1
 
-// CanInlineContainer reports whether a container's only child can be written
-// inline without losing values, deactivation markers or inner comments.
+// CanInlineContainer reports whether FormFile writes a container on one line:
+// its only statement is a leaf, which can be written inline without losing
+// values, deactivation markers or inner comments. A container holding a list
+// entry keeps its block in that form. The answer also promises that
+// SerializeSubtree prints the container's body as one line, which the
+// editor's change view relies on to write the inline line itself.
+func CanInlineContainer(tree *Tree, node *ContainerNode) bool {
+	return FormFile.canInlineContainer(tree, node)
+}
+
+// canInlineContainer reports whether f writes a container on one line: its
+// only statement is one f can write inline without losing values,
+// deactivation markers or inner comments.
 // The schema distinguishes a leaf-list's array from repeated Flex statements:
 // both use multiValues, but only the former has a one-line representation.
-// The answer also promises that SerializeSubtree prints the container's body
-// as one line, which the editor's change view relies on to write the inline
-// line itself (diffContainerInline, emitContainerMarked).
-func CanInlineContainer(tree *Tree, node *ContainerNode) bool {
+func (f Form) canInlineContainer(tree *Tree, node *ContainerNode) bool {
 	if maxInlineDepth < 1 {
 		return false
 	}
@@ -77,13 +129,17 @@ func CanInlineContainer(tree *Tree, node *ContainerNode) bool {
 	case *ValueOrArrayNode:
 		return len(tree.multiValues[name]) > 0
 	case *ListNode:
+		// A list entry leaves its block on a screen only (FormScreen).
+		if !f.folds() {
+			return false
+		}
 		return canInlineListEntry(tree, name, child)
 	}
 	return false
 }
 
 // canInlineListEntry reports whether list name of tree, the only statement of a
-// container, is one entry the container writes on its own line: a key-only
+// container, is one entry FormScreen writes on the container's line: a key-only
 // entry, "next hop 192.0.2.1", or the one row of a list the printer would
 // group, "next interface ppp0 2" (ListPrintsOneRow). parseContainer reads
 // that line back through automatic brace insertion: the list name is a child
@@ -118,9 +174,10 @@ func canInlineListEntry(tree *Tree, name string, list *ListNode) bool {
 }
 
 // keyOnlyListEntry reports whether a list entry sits at the edge of the
-// printed tree: a key with nothing beneath it. Such an entry prints as its
-// statement alone, "hop 192.0.2.1", with no braces (syntax.md, "Design
-// decisions"). parseList reads that line through parseListInlineEntry, which
+// printed tree: a key with nothing beneath it. FormScreen prints such an
+// entry as its statement alone, "hop 192.0.2.1", with no braces (syntax.md,
+// "Design decisions"); FormFile keeps its block, "hop 192.0.2.1 {\n}".
+// parseList reads the bare line through parseListInlineEntry, which
 // stores an empty entry under the key through addParsedListEntry, as
 // parseListFieldBlock does for `hop 192.0.2.1 { }`.
 //
@@ -216,11 +273,13 @@ func writeListKey(b *textbuf.Buffer, node *ListNode, key string) {
 	b.Str(QuoteIfNeeded(ListKeyOpeningValue(node, key)))
 }
 
-// serializeContainerInline writes a container CanInlineContainer accepted on
-// one line, without braces: "containerName childName value\n" for its one
-// leaf, "containerName listName key\n" for its one key-only list entry,
-// "containerName listName key value\n" for the one row of a grouped list,
-// with the container's own comments above the line and after it.
+// serializeContainerInline writes a container Form.canInlineContainer accepted
+// on one line, without braces: "containerName childName value\n" for its one
+// leaf, and in FormScreen "containerName listName key\n" for its one key-only
+// list entry or "containerName listName key value\n" for the one row of a
+// grouped list, with the container's own comments above the line and after it.
+// It takes no form: the tree holds one printed statement, and the caller's
+// form already accepted its kind.
 func serializeContainerInline(b *textbuf.Buffer, child *Tree, name string, node *ContainerNode, indent int) {
 	child.mu.RLock()
 	defer child.mu.RUnlock()
@@ -242,11 +301,11 @@ func serializeContainerInline(b *textbuf.Buffer, child *Tree, name string, node 
 // " name value" for a leaf, " name key" for a key-only list entry, " name key
 // value" for the one row of a grouped list. Caller
 // holds child.mu.RLock. The child is always one the schema declares:
-// CanInlineContainer refuses a container whose one statement is not.
+// Form.canInlineContainer refuses a container whose one statement is not.
 func writeInlineContainerChild(b *textbuf.Buffer, child *Tree, node *ContainerNode) {
 	// Find the single printed child in schema order and write it inline. A
 	// ze:ephemeral child may hold data beside it, and it is never written: it
-	// is not the statement CanInlineContainer counted (printedChildrenLocked).
+	// is not the statement canInlineContainer counted (printedChildrenLocked).
 	for _, childName := range node.Children() {
 		childNode := node.Get(childName)
 		if !childPrints(childNode, false) {
@@ -267,7 +326,7 @@ func writeInlineContainerChild(b *textbuf.Buffer, child *Tree, node *ContainerNo
 // writeInlineListEntryKey writes " name key" for the one entry list name holds
 // in tree, followed by its values when the list prints that entry as a
 // positional row (ListPrintsOneRow), and reports whether it held one. Caller
-// holds tree.mu.RLock and selected the form with CanInlineContainer.
+// holds tree.mu.RLock and selected the form with FormScreen.canInlineContainer.
 func writeInlineListEntryKey(b *textbuf.Buffer, tree *Tree, name string, node *ListNode) bool {
 	entries := tree.lists[name]
 	for key, entry := range entries {
@@ -357,18 +416,26 @@ func normalizeBool(v string) string {
 	}
 }
 
-// Serialize converts a Tree back to config text format. A ze:sensitive leaf
-// prints in its $9$ form (encodeSecrets), never in clear: every writer of
-// config text (fmt, migrate, the editor) prints through here or SerializeSet.
+// Serialize converts a Tree back to config text in FormFile, the full block
+// form every saved or formatted file holds. A screen an operator reads prints
+// FormScreen.Serialize instead.
+func Serialize(tree *Tree, schema *Schema) string {
+	return FormFile.Serialize(tree, schema)
+}
+
+// Serialize converts a Tree back to config text format, in form f. A
+// ze:sensitive leaf prints in its $9$ form (encodeSecrets), never in clear:
+// every writer of config text (fmt, migrate, the editor) prints through here
+// or SerializeSet.
 //
 // Every comment the tree carries is printed beside its statement
 // (serialize_comments.go). The file's head comes first, so a schema stamp the
 // parser read from line 1 stays on line 1 for ScanStampRelease.
-func Serialize(tree *Tree, schema *Schema) string {
+func (f Form) Serialize(tree *Tree, schema *Schema) string {
 	var b textbuf.Buffer
 	encoded := EncodeSecrets(tree, schema)
 	writeBlockBody(&b, "", encoded.commentsOfBlock(), func(body *textbuf.Buffer) {
-		serializeTree(body, encoded, schema.root, 0)
+		f.serializeTree(body, encoded, schema.root, 0)
 	})
 	return b.String()
 }
@@ -379,15 +446,22 @@ type ChildProvider interface {
 	Get(name string) Node
 }
 
-// SerializeSubtree serializes a subtree using the given schema node for ordering.
-// Works with *ContainerNode, *ListNode, or *FlexNode.
+// SerializeSubtree serializes a subtree in FormFile, using the given schema
+// node for ordering. A screen an operator reads prints
+// FormScreen.SerializeSubtree instead.
 func SerializeSubtree(tree *Tree, node Node) string {
+	return FormFile.SerializeSubtree(tree, node)
+}
+
+// SerializeSubtree serializes a subtree in form f, using the given schema node
+// for ordering. Works with *ContainerNode, *ListNode, or *FlexNode.
+func (f Form) SerializeSubtree(tree *Tree, node Node) string {
 	cp, ok := node.(ChildProvider)
 	if !ok {
 		return ""
 	}
 	var b textbuf.Buffer
-	serializeWithChildren(&b, tree, cp, 0)
+	f.serializeWithChildren(&b, tree, cp, 0)
 	return b.String()
 }
 
@@ -404,7 +478,8 @@ func SerializeLeaf(parent *Tree, name string, node Node) (content string, ok boo
 	var b textbuf.Buffer
 	parent.mu.RLock()
 	defer parent.mu.RUnlock()
-	serializeNode(&b, parent, name, node, 0)
+	// A leaf's statement is the same line in every form.
+	FormFile.serializeNode(&b, parent, name, node, 0)
 	return b.String(), true
 }
 
@@ -446,12 +521,12 @@ func serializeExtraValues(b *textbuf.Buffer, tree *Tree, children []string, inde
 // Holds tree.mu.RLock for the duration so callees can read tree.values /
 // tree.containers / tree.lists directly. Recursion into child trees acquires
 // the child's own lock independently.
-func serializeWithChildren(b *textbuf.Buffer, tree *Tree, node ChildProvider, indent int) {
+func (f Form) serializeWithChildren(b *textbuf.Buffer, tree *Tree, node ChildProvider, indent int) {
 	tree.mu.RLock()
 	defer tree.mu.RUnlock()
 	for _, name := range node.Children() {
 		child := node.Get(name)
-		serializeNode(b, tree, name, child, indent)
+		f.serializeNode(b, tree, name, child, indent)
 	}
 
 	serializeExtraValues(b, tree, node.Children(), indent)
@@ -461,22 +536,25 @@ func serializeWithChildren(b *textbuf.Buffer, tree *Tree, node ChildProvider, in
 // schema-ordered walk. Recursion crosses to child trees via serializeNode,
 // which re-enters serializeTree / serializeListEntry / etc. on a different
 // tree that locks its own mutex.
-func serializeTree(b *textbuf.Buffer, tree *Tree, node *ContainerNode, indent int) {
+func (f Form) serializeTree(b *textbuf.Buffer, tree *Tree, node *ContainerNode, indent int) {
 	tree.mu.RLock()
 	defer tree.mu.RUnlock()
 	for _, name := range node.Children() {
 		child := node.Get(name)
-		serializeNode(b, tree, name, child, indent)
+		f.serializeNode(b, tree, name, child, indent)
 	}
 
 	serializeExtraValues(b, tree, node.Children(), indent)
 }
 
-func serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Node, indent int) {
+// serializeNode writes the statements tree holds under the child name of its
+// schema node, in form f. It is the one walk every hierarchical text comes
+// from: f decides only whether a list entry may leave its block (Form).
+func (f Form) serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Node, indent int) {
 	prefix := strings.Repeat("\t", indent)
 
-	// Serialize is the file form `ze config fmt` and `ze config migrate`
-	// write, so a ze:hidden node the tree holds is printed: hidden keeps a
+	// This walk writes the file form `ze config fmt` and `ze config migrate`
+	// save, so a ze:hidden node the tree holds is printed: hidden keeps a
 	// node out of completion and the web editor, and dropping it here would
 	// delete operator config on write. Only ze:ephemeral is never persisted.
 	switch n := node.(type) {
@@ -564,12 +642,12 @@ func serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Node, indent
 			break
 		}
 		if n.Presence {
-			serializePresenceContainer(b, tree, name, n, indent)
+			f.serializePresenceContainer(b, tree, name, n, indent)
 		} else if child := tree.containers[name]; child != nil {
 			switch {
 			case n.Flatten && canFlattenContainer(child, n):
-				serializeFlattenedContainer(b, child, name, n, indent)
-			case CanInlineContainer(child, n):
+				f.serializeFlattenedContainer(b, child, name, n, indent)
+			case f.canInlineContainer(child, n):
 				serializeContainerInline(b, child, name, n, indent)
 			default:
 				writeBlock(b, prefix, child.commentsOfBlock(), func(open *textbuf.Buffer) {
@@ -578,7 +656,7 @@ func serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Node, indent
 					}
 					open.Str(name)
 				}, func(body *textbuf.Buffer) {
-					serializeTree(body, child, n, indent+1)
+					f.serializeTree(body, child, n, indent+1)
 				})
 			}
 		}
@@ -589,15 +667,15 @@ func serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Node, indent
 		}
 		if entries := tree.lists[name]; entries != nil {
 			switch {
-			case ListPrintsOneRow(entries, n):
-				// The one row on the list's own line: name key val1 val2
+			case f.folds() && ListPrintsOneRow(entries, n):
+				// On a screen, the one row on the list's own line: name key val1 val2
 				serializeListOneRow(b, tree, name, n, prefix)
 			case ListUsesMultiBlock(entries, n):
 				// Multi-entry block: name { key1 val1; key2; ... }
 				serializeListMultiBlock(b, tree, name, n, indent)
 			default:
 				// Individual blocks: name key { ... }
-				serializeListBlocks(b, tree, name, n, indent, "")
+				f.serializeListBlocks(b, tree, name, n, indent, "")
 			}
 		}
 
@@ -644,14 +722,14 @@ func serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Node, indent
 			writeBlock(b, prefix, child.commentsOfBlock(), func(open *textbuf.Buffer) {
 				open.Str(name)
 			}, func(body *textbuf.Buffer) {
-				serializeFlexContainer(body, child, n, indent+1)
+				f.serializeFlexContainer(body, child, n, indent+1)
 			})
 		}
 		// Also serialize list entries (e.g., vpls site5 { ... })
 		if entries := tree.lists[name]; entries != nil {
 			keys := ListEntryKeys(entries, tree.listOrder[name])
 			for _, key := range keys {
-				WriteFlexListEntry(b, entries[key], name, tree.listEntryKeyLocked(name, key), n, prefix)
+				f.writeFlexListEntry(b, entries[key], name, tree.listEntryKeyLocked(name, key), n, prefix)
 			}
 		}
 
@@ -660,7 +738,7 @@ func serializeNode(b *textbuf.Buffer, tree *Tree, name string, node Node, indent
 			keys := ListEntryKeys(entries, tree.listOrder[name])
 
 			for _, key := range keys {
-				WriteInlineListEntry(b, entries[key], name, tree.listEntryKeyLocked(name, key), n, prefix)
+				f.writeInlineListEntry(b, entries[key], name, tree.listEntryKeyLocked(name, key), n, prefix)
 			}
 		}
 	}
@@ -678,18 +756,18 @@ func allChildrenAreLeaves(n *ListNode) bool {
 }
 
 // ListUsesMultiBlock reports whether the whole list prints in positional
-// form: one block of positional rows, or, for a list ListPrintsOneRow
-// accepts, its one row on the list's own line. Callers MUST pass the complete
-// entry map, not a singleton: one non-positional entry changes the form of
-// every sibling. Callers of WritePositionalListEntry MUST select that form
-// through this predicate, and through ListPrintsOneRow before it.
+// form: one block of positional rows, or, in FormScreen for a list
+// ListPrintsOneRow accepts, its one row on the list's own line. Callers MUST
+// pass the complete entry map, not a singleton: one non-positional entry
+// changes the form of every sibling. Callers of WritePositionalListEntry MUST
+// select that form through this predicate.
 func ListUsesMultiBlock(entries map[string]*Tree, node *ListNode) bool {
 	return usesMultiBlockForm(node) && entriesArePositional(entries, node)
 }
 
 // ListPrintsOneRow reports whether a positional list (ListUsesMultiBlock)
-// holds one entry, which prints as its row on the list's own line,
-// "interface ppp0 2", rather than as a group of one row,
+// holds one entry, which FormScreen prints as its row on the list's own line,
+// "interface ppp0 2", rather than as the group of one row FormFile keeps,
 // "interface {\n\tppp0 2\n}" (syntax.md, "Design decisions"). The line is
 // the group's row with the list's name in front, and parseList reads it
 // through parseListInlineEntry, the reader parseListInlineBlock calls for
@@ -814,21 +892,29 @@ func serializeListOneRow(b *textbuf.Buffer, tree *Tree, name string, node *ListN
 // (flatten.go).
 // Each entry is written under the key the operator wrote, in the order tree
 // recorded. Caller holds tree.mu.RLock.
-func serializeListBlocks(b *textbuf.Buffer, tree *Tree, name string, node *ListNode, indent int, keyword string) {
+func (f Form) serializeListBlocks(b *textbuf.Buffer, tree *Tree, name string, node *ListNode, indent int, keyword string) {
 	prefix := strings.Repeat("\t", indent)
 	entries := tree.lists[name]
 
 	for _, key := range ListEntryKeys(entries, tree.listOrder[name]) {
-		WriteListEntry(b, entries[key], name, tree.listEntryKeyLocked(name, key), node, prefix, keyword)
+		f.writeListEntry(b, entries[key], name, tree.listEntryKeyLocked(name, key), node, prefix, keyword)
 	}
 }
 
-// WriteListEntry writes one keyed list statement in its canonical file form.
-// It reports whether the statement uses a block rather than one line: the
-// leaf-list form, or the key alone for an entry with nothing beneath it.
+// WriteListEntry writes one keyed list statement in its canonical file form
+// (FormFile). It reports whether the statement uses a block rather than the
+// one-line leaf-list form. The caller MUST pass the key as written
+// (Tree.ListEntryKey) and a prefix consisting only of indentation tabs.
+func WriteListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *ListNode, prefix, keyword string) bool {
+	return FormFile.writeListEntry(b, entry, name, key, node, prefix, keyword)
+}
+
+// writeListEntry writes one keyed list statement in form f. It reports
+// whether the statement uses a block rather than one line: the leaf-list
+// form, or in FormScreen the key alone for an entry with nothing beneath it.
 // The caller MUST pass the key as written (Tree.ListEntryKey) and a prefix
 // consisting only of indentation tabs.
-func WriteListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *ListNode, prefix, keyword string) bool {
+func (f Form) writeListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *ListNode, prefix, keyword string) bool {
 	comments := entry.commentsOfBlock()
 	open := func(line *textbuf.Buffer) {
 		if entry.IsInactive() {
@@ -851,7 +937,7 @@ func WriteListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *List
 		b.Str("\n")
 		return false
 	}
-	if keyOnlyListEntry(entry, key, node) {
+	if f.folds() && keyOnlyListEntry(entry, key, node) {
 		writeCommentsAbove(b, prefix, comments.Statement)
 		b.Str(prefix)
 		open(b)
@@ -860,7 +946,7 @@ func WriteListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *List
 		return false
 	}
 	writeBlock(b, prefix, comments, open, func(body *textbuf.Buffer) {
-		serializeListEntry(body, entry, node, len(prefix)+1)
+		f.serializeListEntry(body, entry, node, len(prefix)+1)
 	})
 	return true
 }
@@ -876,7 +962,8 @@ func WritePositionalListEntry(b *textbuf.Buffer, entry *Tree, key string, node *
 }
 
 // WriteOneRowListEntry writes the one entry of a list on the list's own line,
-// "interface ppp0 2": the list name, then the row a group would hold, with
+// "interface ppp0 2", the form of FormScreen alone: the list name, then the
+// row a group would hold, with
 // the entry's comments above the line and after it. The caller MUST select
 // the form with ListPrintsOneRow over the whole list and pass the key as
 // written (Tree.ListEntryKey) and a prefix consisting only of indentation
@@ -906,22 +993,37 @@ func writePositionalRow(b *textbuf.Buffer, entry *Tree, key string, node *ListNo
 	}
 }
 
-// WriteFlexListEntry writes one named Flex block in its canonical file form.
+// WriteFlexListEntry writes one named Flex block in its canonical file form
+// (FormFile). The caller MUST pass the key as written (Tree.ListEntryKey) and
+// a prefix consisting only of indentation tabs.
+func WriteFlexListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *FlexNode, prefix string) {
+	FormFile.writeFlexListEntry(b, entry, name, key, node, prefix)
+}
+
+// writeFlexListEntry writes one named Flex block, its body in form f.
 // The caller MUST pass the key as written (Tree.ListEntryKey) and a prefix
 // consisting only of indentation tabs.
-func WriteFlexListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *FlexNode, prefix string) {
+func (f Form) writeFlexListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *FlexNode, prefix string) {
 	writeBlock(b, prefix, entry.commentsOfBlock(), func(open *textbuf.Buffer) {
 		open.Str(name).Str(" ").Str(QuoteIfNeeded(key))
 	}, func(body *textbuf.Buffer) {
-		serializeFlexContainer(body, entry, node, len(prefix)+1)
+		f.serializeFlexContainer(body, entry, node, len(prefix)+1)
 	})
 }
 
 // WriteInlineListEntry writes one InlineList statement in its canonical file
-// form, reporting whether it uses a block rather than the one-line form.
+// form (FormFile), reporting whether it uses a block rather than the one-line
+// form. The caller MUST pass the key as written (Tree.ListEntryKey) and a
+// prefix consisting only of indentation tabs.
+func WriteInlineListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *InlineListNode, prefix string) bool {
+	return FormFile.writeInlineListEntry(b, entry, name, key, node, prefix)
+}
+
+// writeInlineListEntry writes one InlineList statement, a block body in form
+// f, reporting whether it uses a block rather than the one-line form.
 // The caller MUST pass the key as written (Tree.ListEntryKey) and a prefix
 // consisting only of indentation tabs.
-func WriteInlineListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *InlineListNode, prefix string) bool {
+func (f Form) writeInlineListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node *InlineListNode, prefix string) bool {
 	// The block branch releases this lock before recursing through the entry.
 	// Inner comments need their own lines, so they require the block form.
 	entry.mu.RLock()
@@ -960,7 +1062,7 @@ func WriteInlineListEntry(b *textbuf.Buffer, entry *Tree, name, key string, node
 	writeBlock(b, prefix, entry.commentsOfBlock(), func(open *textbuf.Buffer) {
 		open.Str(name).Str(" ").Str(QuoteIfNeeded(key))
 	}, func(body *textbuf.Buffer) {
-		serializeInlineListEntry(body, entry, node, len(prefix)+1)
+		f.serializeInlineListEntry(body, entry, node, len(prefix)+1)
 	})
 	return true
 }
@@ -1070,12 +1172,12 @@ func writeInlineLeafListMembers(b *textbuf.Buffer, members []string) {
 	b.Str(" ]")
 }
 
-func serializeListEntry(b *textbuf.Buffer, tree *Tree, node *ListNode, indent int) {
+func (f Form) serializeListEntry(b *textbuf.Buffer, tree *Tree, node *ListNode, indent int) {
 	tree.mu.RLock()
 	defer tree.mu.RUnlock()
 	for _, name := range node.Children() {
 		child := node.Get(name)
-		serializeNode(b, tree, name, child, indent)
+		f.serializeNode(b, tree, name, child, indent)
 	}
 
 	serializeExtraValues(b, tree, node.Children(), indent)
@@ -1115,7 +1217,7 @@ func serializeFreeform(b *textbuf.Buffer, tree *Tree, indent int) {
 
 // serializePresenceContainer serializes a presence container in flag, value, or block form.
 // Mirrors FlexNode serialization: checks values, multiValues, containers, and lists.
-func serializePresenceContainer(b *textbuf.Buffer, tree *Tree, name string, node *ContainerNode, indent int) {
+func (f Form) serializePresenceContainer(b *textbuf.Buffer, tree *Tree, name string, node *ContainerNode, indent int) {
 	prefix := strings.Repeat("\t", indent)
 
 	// Check for simple value or flag. The value lines are one leaf statement
@@ -1156,28 +1258,28 @@ func serializePresenceContainer(b *textbuf.Buffer, tree *Tree, name string, node
 			}
 			open.Str(name)
 		}, func(body *textbuf.Buffer) {
-			serializeTree(body, child, node, indent+1)
+			f.serializeTree(body, child, node, indent+1)
 		})
 	}
 }
 
-func serializeFlexContainer(b *textbuf.Buffer, tree *Tree, node *FlexNode, indent int) {
+func (f Form) serializeFlexContainer(b *textbuf.Buffer, tree *Tree, node *FlexNode, indent int) {
 	tree.mu.RLock()
 	defer tree.mu.RUnlock()
 	for _, name := range node.Children() {
 		child := node.Get(name)
-		serializeNode(b, tree, name, child, indent)
+		f.serializeNode(b, tree, name, child, indent)
 	}
 
 	serializeExtraValues(b, tree, node.Children(), indent)
 }
 
-func serializeInlineListEntry(b *textbuf.Buffer, tree *Tree, node *InlineListNode, indent int) {
+func (f Form) serializeInlineListEntry(b *textbuf.Buffer, tree *Tree, node *InlineListNode, indent int) {
 	tree.mu.RLock()
 	defer tree.mu.RUnlock()
 	for _, name := range node.Children() {
 		child := node.Get(name)
-		serializeNode(b, tree, name, child, indent)
+		f.serializeNode(b, tree, name, child, indent)
 	}
 
 	serializeExtraValues(b, tree, node.Children(), indent)

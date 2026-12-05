@@ -367,14 +367,14 @@ func (p *SetParser) resolveCommentListEntry(tree *Tree, list *ListNode, name str
 	if len(tokens) == 0 {
 		return nil, ListAddress{}, lineErrorf(lineNum, "comment on list %s requires a key", name)
 	}
-	if err := p.lineKeyRefusal(lineNum, list, name, tokens); err != nil {
+	if err := p.lineKeyRefusal(tree, lineNum, list, name, tokens); err != nil {
 		return nil, ListAddress{}, err
 	}
 	addr, err := ParseListAddress(name, list, tokens)
 	if err != nil {
 		return nil, ListAddress{}, p.addressLineRefusal(lineNum, tokens, err)
 	}
-	entry, err := EnsureListEntry(tree, p.lineAt(tokens), list, addr)
+	entry, err := p.lineEntry(tree, list, tokens, addr)
 	if err != nil {
 		return nil, ListAddress{}, p.keyLineRefusal(lineNum, name, tokens, err)
 	}

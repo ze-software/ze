@@ -113,8 +113,8 @@ func TestEditorValidationSkipsTheEngineWithoutABGPBlock(t *testing.T) {
 	validator, err := NewConfigValidator()
 	require.NoError(t, err)
 
-	assert.Empty(t, validator.bgpPeerErrors(nil), "a config that did not parse has no peer to validate")
-	assert.Empty(t, validator.bgpPeerErrors(config.NewTree()), "no bgp block, no peer to validate")
+	assert.Empty(t, validator.bgpPeerErrors(validator.activeTree(nil)), "a config that did not parse has no peer to validate")
+	assert.Empty(t, validator.bgpPeerErrors(validator.activeTree(config.NewTree())), "no bgp block, no peer to validate")
 	assert.False(t, asked, "the seam is not consulted in either case")
 }
 

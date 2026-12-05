@@ -178,7 +178,7 @@ var listOrderPrinters = []listOrderPrinter{
 	}},
 	{"SerializeSetWithMeta", SerializeSetWithMeta},
 	{"SerializeAnnotatedTree", func(tree *Tree, meta *MetaTree, schema *Schema) string {
-		return SerializeAnnotatedTree(tree, meta, schema, ShowColumns{Author: true, Changes: true})
+		return FormScreen.SerializeAnnotatedTree(tree, meta, schema, ShowColumns{Author: true, Changes: true})
 	}},
 	{"SerializeAnnotatedSet", func(tree *Tree, meta *MetaTree, schema *Schema) string {
 		return SerializeAnnotatedSet(tree, meta, schema, ShowColumns{Author: true, Changes: true})
@@ -540,13 +540,20 @@ func TestListEntryWritersMatchCanonicalForms(t *testing.T) {
 				if grouped != tc.grouped {
 					t.Fatalf("grouped form = %v, want %v", grouped, tc.grouped)
 				}
-				// A grouped list holding one entry prints its row on the
-				// list's own line, "entry zulu 123" (ListPrintsOneRow).
-				if grouped && !ListPrintsOneRow(entries, node) {
-					t.Fatal("a grouped list of one entry prints it as its one row")
-				}
+				// The canonical file form keeps a grouped list's one entry in
+				// its group, "entry {\n\tzulu 123\n}"; only a screen prints
+				// the row on the list's own line (FormScreen).
 				if grouped {
-					WriteOneRowListEntry(&printed, entry, "entry", "zulu", node, "")
+					printed.Str("entry {\n")
+					WritePositionalListEntry(&printed, entry, "zulu", node, "\t")
+					printed.Str("}\n")
+					// String empties the buffer, so the text is written back
+					// for the reparse below.
+					got := printed.String()
+					if want := Serialize(tree, schema); got != want {
+						t.Errorf("the entry writer printed:\n%s\nthe file form prints:\n%s", got, want)
+					}
+					printed.Str(got)
 				} else {
 					block = WriteListEntry(&printed, entry, "entry", "zulu", node, "", "")
 				}

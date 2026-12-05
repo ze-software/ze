@@ -35,6 +35,14 @@ type Parser struct {
 	// KeywordHint whether a compiled-out plugin owns it there. parseNode
 	// pushes and pops it; ParseAt seeds it with the context.
 	path []string
+	// inactiveDepth is the len(path) of the statement an `inactive:` prefix
+	// marks while that statement parses, and 0 outside one. The marker lands
+	// on the entry only after its body parsed (applyInactive), so the
+	// duplicate-key check of a list entry reads this to know the entry it
+	// stores is deactivated: an active `hop x` then `inactive: hop x` is two
+	// entries, as the reverse order is. A statement's len(path) is at least 1,
+	// so 0 never matches one.
+	inactiveDepth int
 	// collecting is enabled only by ParseDiagnostics. Refused scalar
 	// statements are collected at their terminator; no invalid tree escapes.
 	collecting bool
@@ -305,11 +313,23 @@ func (p *Parser) parseNodeInactive(tree *Tree, name string, node Node, line int)
 			return member, prependSyntaxPath(err, name)
 		}
 	}
-	if err := p.parseNode(tree, name, node); err != nil {
+	// parseNode pushes name, so the statement parses at len(p.path)+1. A
+	// nested `inactive:` statement sets its own depth and restores this one.
+	outer := p.inactiveDepth
+	p.inactiveDepth = len(p.path) + 1
+	err = p.parseNode(tree, name, node)
+	p.inactiveDepth = outer
+	if err != nil {
 		return "", err
 	}
 	applyInactive(tree, name, node, p, line)
 	return "", nil
+}
+
+// parsingInactiveStatement reports whether the statement being parsed carries
+// an `inactive:` prefix whose marker applyInactive has not set yet.
+func (p *Parser) parsingInactiveStatement() bool {
+	return p.inactiveDepth == len(p.path)
 }
 
 // parseInactiveValueOrArray handles `inactive: <leaf-list> ...` statements.

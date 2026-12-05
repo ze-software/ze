@@ -456,10 +456,15 @@ func serializeSetList(b *textbuf.Buffer, tree *Tree, name string, node *ListNode
 		if entry == nil {
 			continue
 		}
-		addressTokens, view := setFormEntry(node, tree.listEntryKeyLocked(name, key))
+		// The address is the storage key, so the lines of a repeat reach it
+		// and not the first entry written under its key; the record line,
+		// before every other line of the repeat, names that key.
+		addressTokens, view := setFormEntry(node, key)
 		tb.Reset().Str(prefix).Str(name).Byte(' ')
 		writeListAddress(&tb, addressTokens)
 		entryPath := tb.String()
+		written := tree.listEntryKeyLocked(name, key)
+		writeListKeyRecord(b, entryPath, key, written, ListKeyTokens(node, written))
 		writeSetBlockBefore(b, entry, entryPath)
 		start := b.Len()
 		emitStructuralNop(b, entry, entryPath)
@@ -575,8 +580,11 @@ func serializeSetInlineList(b *textbuf.Buffer, tree *Tree, name string, node *In
 
 	for _, key := range keys {
 		entry := entries[key]
-		displayKey := tree.listEntryKeyLocked(name, key)
-		entryPath := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(displayKey)).String()
+		// The address is the storage key and a repeat opens with its record
+		// line, as a keyed list entry does (serializeSetList).
+		entryPath := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(key)).String()
+		written := tree.listEntryKeyLocked(name, key)
+		writeListKeyRecord(b, entryPath, key, written, []string{written})
 		entryPrefix := tb.Reset().Str(entryPath).Byte(' ').String()
 
 		writeSetBlockBefore(b, entry, entryPath)
@@ -1112,10 +1120,15 @@ func serializeSetMetaList(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name st
 		if entry == nil {
 			continue
 		}
-		addressTokens, view := setFormEntry(node, tree.listEntryKeyLocked(name, key))
+		// The address is the storage key, so the lines of a repeat reach it
+		// and not the first entry written under its key; the record line,
+		// before every other line of the repeat, names that key.
+		addressTokens, view := setFormEntry(node, key)
 		tb.Reset().Str(prefix).Str(name).Byte(' ')
 		writeListAddress(&tb, addressTokens)
 		entryPath := tb.String()
+		written := tree.listEntryKeyLocked(name, key)
+		writeListKeyRecord(b, entryPath, key, written, ListKeyTokens(node, written))
 		writeSetBlockBefore(b, entry, entryPath)
 		start := b.Len()
 		emitStructuralNop(b, entry, entryPath)
@@ -1277,8 +1290,11 @@ func writeInlineListLines(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name st
 
 	for _, key := range keys {
 		entry := entries[key]
-		displayKey := tree.listEntryKeyLocked(name, key)
-		entryPath := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(displayKey)).String()
+		// The address is the storage key and a repeat opens with its record
+		// line, as a keyed list entry does (serializeSetList).
+		entryPath := tb.Reset().Str(prefix).Str(name).Byte(' ').Str(QuoteIfNeeded(key)).String()
+		written := tree.listEntryKeyLocked(name, key)
+		writeListKeyRecord(b, entryPath, key, written, []string{written})
 		entryPrefix := tb.Reset().Str(entryPath).Byte(' ').String()
 		entryMeta := metaListEntry(meta, name, key)
 

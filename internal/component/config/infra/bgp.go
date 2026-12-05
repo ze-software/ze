@@ -27,8 +27,30 @@ type BGPTreeResolver func(tree *config.Tree) (map[string]any, error)
 // BGPPeerValidator reports whether every peer in the tree resolves to complete,
 // consistent settings. It returns only the error because callers use it purely
 // as a validation gate; the built peer objects are BGP types the always-on side
-// must not name.
+// must not name. A refusal the engine's peer parser makes of one statically
+// configured peer is a *BGPPeerRefusal; any other refusal is a plain error.
 type BGPPeerValidator func(tree *config.Tree) error
+
+// BGPPeerRefusal is the engine's refusal of one statically configured peer,
+// with the peer kept apart from what is refused. The engine names a peer by
+// its list key in the tree it was handed. A caller that reaches the peer by
+// another key reads Peer and names it by its own: the config editor judges
+// the active configuration, where a peer written beside a deactivated twin
+// carries the key as written, and its candidate stores that peer under a
+// generated key, the only one a typed path reaches it by.
+type BGPPeerRefusal struct {
+	Peer    string   // the peer's list key in the tree the validator was handed
+	Reason  error    // what the engine refuses, without the peer's name
+	Setting []string // the setting under the peer whose value ends the refusal; nil when the engine names none
+}
+
+// Error names the peer by the key the engine read it under.
+func (r *BGPPeerRefusal) Error() string {
+	return "peer " + r.Peer + ": " + r.Reason.Error()
+}
+
+// Unwrap answers the reason, so errors.Is and errors.As reach its cause.
+func (r *BGPPeerRefusal) Unwrap() error { return r.Reason }
 
 // BGPPolicyAbsence explains a missing policy on one peer or dynamic group.
 // Its Code distinguishes RFC8212 external rejection from ordinary internal

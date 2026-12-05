@@ -93,7 +93,7 @@ func TestTreeDiffUserOrderedMoveIsChange(t *testing.T) {
 	if !slices.Equal(openings, want) {
 		t.Fatalf("entry moves = %#v, want %#v", openings, want)
 	}
-	assertTreeDiffWorkingMapping(t, lines, working)
+	assertEdgeFoldMapping(t, lines, working)
 }
 
 // TestTreeDiffListShapesFollowWorking checks every list-shaped printer with
@@ -141,7 +141,7 @@ func TestTreeDiffListShapesFollowWorking(t *testing.T) {
 				if changed && marks == 0 {
 					t.Error("value edit has no change marker")
 				}
-				assertTreeDiffWorkingMapping(t, lines, working)
+				assertEdgeFoldMapping(t, lines, working)
 			}
 			working := treeDiffWorking(t, schema, tc.entry("zulu", "old")+tc.entry("bravo", "new")+tc.entry("mike", "old"))
 			lines, err := computeTreeAnnotatedDiff(original, working, schema)
@@ -165,7 +165,7 @@ func TestTreeDiffListShapesFollowWorking(t *testing.T) {
 			if !slices.Equal(entries, []string{"zulu", "alpha", "bravo", "mike"}) {
 				t.Errorf("deletion predecessor order = %v", entries)
 			}
-			assertTreeDiffWorkingMapping(t, lines, working)
+			assertEdgeFoldMapping(t, lines, working)
 		})
 	}
 }
@@ -187,7 +187,7 @@ func TestTreeDiffNestedOrderAndFlexValues(t *testing.T) {
 			t.Errorf("plain nested reorder marked %q on %q", line.Marker, line.Text)
 		}
 	}
-	assertTreeDiffWorkingMapping(t, lines, working)
+	assertEdgeFoldMapping(t, lines, working)
 }
 
 // TestTreeDiffMoveKeepsInactiveCommentsAndMasking moves an inactive entry with
@@ -321,7 +321,7 @@ func TestTreeDiffFlexValueBoundaries(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("statements = %q, want %q", got, want)
 			}
-			assertTreeDiffWorkingMapping(t, lines, working)
+			assertEdgeFoldMapping(t, lines, working)
 		})
 	}
 }
@@ -368,61 +368,19 @@ func TestTreeDiffBracketLeafInsideList(t *testing.T) {
 			if found != 1 {
 				t.Errorf("found %d exact bracket rows %q, want one; diff: %+v", found, tc.want, lines)
 			}
-			assertTreeDiffWorkingMapping(t, lines, working)
+			assertEdgeFoldMapping(t, lines, working)
 		})
 	}
 }
 
-// treeDiffWorking obtains the statement shape that the editor actually shows.
+// treeDiffWorking obtains the statement shape that the editor actually shows:
+// the screen's text (config.FormScreen), which the editor hands the mapper as
+// the working text (Model.candidateConfigView).
 func treeDiffWorking(t *testing.T, schema *config.Schema, source string) string {
 	t.Helper()
 	tree, err := config.NewParser(schema).Parse(source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return config.Serialize(tree, schema)
-}
-
-// assertTreeDiffWorkingMapping proves that each surviving row is the exact
-// working statement it maps to and that removed rows consume no working line.
-func assertTreeDiffWorkingMapping(t *testing.T, lines []diffLine, working string) {
-	t.Helper()
-	_, mapping := renderDiffLines(lines, working)
-	statements := workingStatementLines(working)
-	source := strings.Split(working, "\n")
-	mapped := 0
-	for i, line := range lines {
-		position, ok := mapping[i+1]
-		if line.Marker == diffRemoved {
-			if ok {
-				t.Errorf("removed row %q maps to working line %d", line.Text, position)
-			}
-			continue
-		}
-		mapped++
-		if !ok {
-			t.Errorf("working row %q has no mapping", line.Text)
-			continue
-		}
-		if line.Text != source[position-1] {
-			t.Errorf("row %q maps to %q at %d", line.Text, source[position-1], position)
-		}
-	}
-	if mapped != len(statements) {
-		t.Errorf("mapped %d statements, working has %d:\n%s", mapped, len(statements), working)
-	}
-}
-
-// workingStatementLines answers the 1-based numbers of the lines of working
-// that hold a statement, in order: every line but a blank one and a comment
-// on its own line.
-func workingStatementLines(working string) []int {
-	var numbers []int
-	for i, line := range splitDiffLines(working) {
-		if isCommentOrBlankLine(line) {
-			continue
-		}
-		numbers = append(numbers, i+1)
-	}
-	return numbers
+	return config.FormScreen.Serialize(tree, schema)
 }

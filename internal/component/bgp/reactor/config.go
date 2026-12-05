@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/infra"
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
@@ -52,6 +53,37 @@ func (e *IncompletePeerError) Error() string {
 
 // Unwrap makes the error match ErrIncompleteConfig.
 func (e *IncompletePeerError) Unwrap() error { return ErrIncompleteConfig }
+
+// peerRefusal answers reason as the refusal of the peer name, with the peer
+// kept apart from what is refused (infra.BGPPeerRefusal), so the config editor
+// names the peer by the key its candidate stores it under without parsing
+// text. The text is the one the fmt.Errorf form printed before the type
+// existed: `peer <name>: <reason>`. name is the peer's list key, except from
+// ParseDynamicGroupTemplate, which hands parsePeerSettings a group's name and
+// takes the peer back off the refusal (groupTemplateError).
+func peerRefusal(name string, reason error) error {
+	return &infra.BGPPeerRefusal{Peer: name, Reason: reason}
+}
+
+// peerRefusalf is peerRefusal with the reason formatted as fmt.Errorf formats
+// it, so a %w verb keeps the chain to the cause.
+func peerRefusalf(name, format string, args ...any) error {
+	return peerRefusal(name, fmt.Errorf(format, args...))
+}
+
+// groupTemplateError answers a refusal parsePeerSettings made of a dynamic
+// group's template with the text it had and without the peer it names. The
+// name parsePeerSettings was handed there is the group's, and a reader of
+// infra.BGPPeerRefusal takes Peer for a peer's list key: the config editor
+// would look for a peer of the group's name. parsePeerSettings answers a
+// refusal as it was built, with no layer added, so the one in err is err.
+func groupTemplateError(err error) error {
+	refusal, ofPeer := errors.AsType[*infra.BGPPeerRefusal](err)
+	if !ofPeer {
+		return err
+	}
+	return fmt.Errorf("peer %s: %w", refusal.Peer, refusal.Reason)
+}
 
 // SkippedPeer is a configured peer PeersAndSkippedFromTree did not build
 // because its resolved config is incomplete.
@@ -113,7 +145,7 @@ func parsePeerFromTree(name string, tree map[string]any, localAS, routerID uint3
 	}
 	ip, err := netip.ParseAddr(remoteIPStr)
 	if err != nil {
-		return nil, fmt.Errorf("peer %s: invalid remote ip %q: %w", name, remoteIPStr, err)
+		return nil, peerRefusalf(name, "invalid remote ip %q: %w", remoteIPStr, err)
 	}
 
 	// AddPeer indexes the connection by its unmapped address. The candidate
@@ -140,7 +172,7 @@ func parsePeerFromTree(name string, tree map[string]any, localAS, routerID uint3
 func ParseDynamicGroupTemplate(groupName string, tree map[string]any, localAS, routerID uint32) (*PeerSettings, error) {
 	ps, err := parsePeerSettings(groupName, tree, netip.Addr{}, 0, localAS, routerID)
 	if err != nil {
-		return nil, err
+		return nil, groupTemplateError(err)
 	}
 	ps.Name = groupName
 	ps.GroupName = groupName
@@ -218,7 +250,7 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 		if v, ok := mapString(sessionMap, "router-id"); ok {
 			id, err := parseRouterID(v)
 			if err != nil {
-				return nil, fmt.Errorf("peer %s: %w", name, err)
+				return nil, peerRefusal(name, err)
 			}
 			peerRouterID = id
 		}
@@ -243,7 +275,7 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 	ps.LocalASReplaceAS = localASReplaceAS
 
 	if err := setMigrationAS(ps, migrationAS); err != nil {
-		return nil, fmt.Errorf("peer %s: %w", name, err)
+		return nil, peerRefusal(name, err)
 	}
 
 	// Timer container (receive-hold-time, send-hold-time, connect-retry, delay-open).
@@ -252,14 +284,14 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 		if v, ok := mapUint32(timerMap, "receive-hold-time"); ok {
 			// RFC 4271 Section 4.2: Hold Time MUST be either zero or at least three seconds.
 			if v >= 1 && v <= 2 {
-				return nil, fmt.Errorf("peer %s: invalid receive-hold-time %d: RFC 4271 requires 0 or >= 3 seconds", name, v)
+				return nil, peerRefusalf(name, "invalid receive-hold-time %d: RFC 4271 requires 0 or >= 3 seconds", v)
 			}
 			ps.ReceiveHoldTime = time.Duration(v) * time.Second
 		}
 		if v, ok := mapUint32(timerMap, "send-hold-time"); ok {
 			// RFC 9687: Send Hold Timer. 0 = auto (max(8min, 2x receive-hold-time)).
 			if v != 0 && v < 480 {
-				return nil, fmt.Errorf("peer %s: invalid send-hold-time %d: RFC 9687 requires 0 (auto) or >= 480 seconds", name, v)
+				return nil, peerRefusalf(name, "invalid send-hold-time %d: RFC 9687 requires 0 (auto) or >= 480 seconds", v)
 			}
 			// RFC 9687 Section 4.4: "If SendHoldTime is non-zero, then it MUST be
 			// greater than the value of HoldTime". HoldTime is the negotiated
@@ -268,15 +300,14 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 			// configuration can reach. Refusing here is what makes the FSM
 			// attribute conformant for all of them.
 			if v != 0 && time.Duration(v)*time.Second <= ps.ReceiveHoldTime {
-				return nil, fmt.Errorf("peer %s: invalid send-hold-time %d: RFC 9687 requires it to be greater than receive-hold-time %d seconds",
-					name, v, uint32(ps.ReceiveHoldTime/time.Second))
+				return nil, peerRefusalf(name, "invalid send-hold-time %d: RFC 9687 requires it to be greater than receive-hold-time %d seconds", v, uint32(ps.ReceiveHoldTime/time.Second))
 			}
 			ps.SendHoldTime = time.Duration(v) * time.Second
 		}
 		if v, ok := mapUint32(timerMap, "keepalive"); ok {
 			// RFC 4271 Section 4.4: keepalive must leave room for hold timer failure detection.
 			if v > 0 && ps.ReceiveHoldTime > 0 && time.Duration(v)*time.Second >= ps.ReceiveHoldTime {
-				return nil, fmt.Errorf("peer %s: keepalive %ds must be less than receive-hold-time %ds", name, v, uint32(ps.ReceiveHoldTime/time.Second))
+				return nil, peerRefusalf(name, "keepalive %ds must be less than receive-hold-time %ds", v, uint32(ps.ReceiveHoldTime/time.Second))
 			}
 			ps.KeepaliveTime = time.Duration(v) * time.Second
 		}
@@ -285,7 +316,7 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 		}
 		if v, ok := mapUint32(timerMap, "delay-open"); ok {
 			if v > 240 {
-				return nil, fmt.Errorf("peer %s: timer delay-open %d is outside 0..240 seconds; set timer delay-open to 0 (off) or 1..240", name, v)
+				return nil, peerRefusalf(name, "timer delay-open %d is outside 0..240 seconds; set timer delay-open to 0 (off) or 1..240", v)
 			}
 			ps.DelayOpen = time.Duration(v) * time.Second
 		}
@@ -305,7 +336,7 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 		}
 	}
 	if !ps.Connection.Connect && !ps.Connection.Accept {
-		return nil, fmt.Errorf("peer %s: connect and accept cannot both be false", name)
+		return nil, peerRefusalf(name, "connect and accept cannot both be false")
 	}
 
 	// The two endpoints hold one port each, and they are DIFFERENT numbers.
@@ -317,7 +348,7 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 		if connLocalMap, ok := mapMap(connMap, "local"); ok {
 			if v, ok := mapUint32(connLocalMap, "port"); ok {
 				if v < 1 || v > 65535 {
-					return nil, fmt.Errorf("peer %s: local port must be 1-65535, got %d", name, v)
+					return nil, peerRefusalf(name, "local port must be 1-65535, got %d", v)
 				}
 				ps.LocalPort = uint16(v)
 			}
@@ -325,7 +356,7 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 		if connRemoteMap, ok := mapMap(connMap, "remote"); ok {
 			if v, ok := mapUint32(connRemoteMap, "port"); ok {
 				if v < 1 || v > 65535 {
-					return nil, fmt.Errorf("peer %s: remote port must be 1-65535, got %d", name, v)
+					return nil, peerRefusalf(name, "remote port must be 1-65535, got %d", v)
 				}
 				ps.Port = uint16(v)
 			}
@@ -335,13 +366,13 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 	if _, specified := behaviorMap["op-queue-size"]; specified {
 		size, ok := mapUint32(behaviorMap, "op-queue-size")
 		if !ok {
-			return nil, fmt.Errorf("peer %s: behavior op-queue-size must be a positive integer", name)
+			return nil, peerRefusalf(name, "behavior op-queue-size must be a positive integer")
 		}
 		if size == 0 {
-			return nil, fmt.Errorf("peer %s: behavior op-queue-size must be at least 1", name)
+			return nil, peerRefusalf(name, "behavior op-queue-size must be at least 1")
 		}
 		if size > maxOpQueueSize {
-			return nil, fmt.Errorf("peer %s: behavior op-queue-size exceeds %d", name, maxOpQueueSize)
+			return nil, peerRefusalf(name, "behavior op-queue-size exceeds %d", maxOpQueueSize)
 		}
 		ps.OpQueueSize = size
 	}
@@ -402,7 +433,7 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 		if v, ok := mapString(sessionMap, "cluster-id"); ok {
 			cid, err := netip.ParseAddr(v)
 			if err != nil {
-				return nil, fmt.Errorf("peer %s: invalid cluster-id: %w", name, err)
+				return nil, peerRefusalf(name, "invalid cluster-id: %w", err)
 			}
 			ps.ClusterID = ipToUint32(cid)
 		}
@@ -469,12 +500,12 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 	}
 	// RFC 6793 Section 4.1: without the capability the peer AS is My AS, two octets.
 	if err := checkASN4DisabledReachable(ps); err != nil {
-		return nil, fmt.Errorf("peer %s: %w", name, err)
+		return nil, peerRefusal(name, err)
 	}
 
 	// Parse per-peer bus filter block and canonical bus path.
 	if err := parsePeerBusFromTree(name, tree, ps); err != nil {
-		return nil, fmt.Errorf("peer %s: %w", name, err)
+		return nil, peerRefusal(name, err)
 	}
 
 	// TCP MD5 authentication (RFC 2385) from connection > md5.
@@ -490,12 +521,12 @@ func parsePeerSettings(name string, tree map[string]any, ip netip.Addr, peerAS, 
 				if md5ip, ok := mapString(md5Map, "ip"); ok {
 					a, err := netip.ParseAddr(md5ip)
 					if err != nil {
-						return nil, fmt.Errorf("peer %s: invalid md5 ip: %w", name, err)
+						return nil, peerRefusalf(name, "invalid md5 ip: %w", err)
 					}
 					ps.MD5IP = a
 				}
 			} else if _, hasMD5IP := mapString(md5Map, "ip"); hasMD5IP {
-				return nil, fmt.Errorf("peer %s: md5 ip requires md5 password", name)
+				return nil, peerRefusalf(name, "md5 ip requires md5 password")
 			}
 		}
 	}
@@ -564,8 +595,7 @@ func parseCaptureSettings(peerName string, captureMap map[string]any, out *Captu
 	}
 	if v, ok := mapUint32(captureMap, "maximum-size"); ok {
 		if v < MinimumCaptureSize || v > MaximumCaptureSize {
-			return fmt.Errorf("peer %s: capture maximum-size must be %d-%d megabytes, got %d",
-				peerName, MinimumCaptureSize, MaximumCaptureSize, v)
+			return peerRefusalf(peerName, "capture maximum-size must be %d-%d megabytes, got %d", MinimumCaptureSize, MaximumCaptureSize, v)
 		}
 		out.MaximumSize = v
 	}
@@ -576,14 +606,14 @@ func parseCaptureSettings(peerName string, captureMap map[string]any, out *Captu
 		case "stop":
 			out.OnLimit = CaptureLimitStop
 		default:
-			return fmt.Errorf("peer %s: capture on-limit must be rotate or stop, got %q", peerName, v)
+			return peerRefusalf(peerName, "capture on-limit must be rotate or stop, got %q", v)
 		}
 	}
 	if out.Enabled && out.Directory == "" {
-		return fmt.Errorf("peer %s: capture is enabled but its directory is empty", peerName)
+		return peerRefusalf(peerName, "capture is enabled but its directory is empty")
 	}
 	if out.Enabled && out.MaximumSize == 0 {
-		return fmt.Errorf("peer %s: capture is enabled but its maximum-size is zero", peerName)
+		return peerRefusalf(peerName, "capture is enabled but its maximum-size is zero")
 	}
 	return nil
 }
@@ -607,7 +637,7 @@ func parseTTLSettings(peerName string, ttlMap map[string]any) (uint8, uint8, err
 		return 0, 0, err
 	}
 	if hasMax && (hasSet || hasMin) {
-		return 0, 0, fmt.Errorf("peer %s: ttl max cannot be combined with ttl set or ttl min", peerName)
+		return 0, 0, peerRefusalf(peerName, "ttl max cannot be combined with ttl set or ttl min")
 	}
 	if hasMax {
 		return 255, uint8(256 - int(maxTTL)), nil
@@ -622,7 +652,7 @@ func parseTTLValue(peerName string, ttlMap map[string]any, key string) (uint8, b
 	}
 	n, err := strconv.ParseUint(raw, 10, 8)
 	if err != nil {
-		return 0, false, fmt.Errorf("peer %s: ttl %s must be in range 0..255", peerName, key)
+		return 0, false, peerRefusalf(peerName, "ttl %s must be in range 0..255", key)
 	}
 	if n == 0 {
 		return 0, false, nil
@@ -647,7 +677,7 @@ func parseBFDSettings(peerName string, bfdMap map[string]any) (*BFDSettings, err
 			bs.MultiHop = true
 		}
 		if mode != "single-hop" && mode != "multi-hop" {
-			return nil, fmt.Errorf("peer %s: invalid bfd mode %q (expected single-hop or multi-hop)", peerName, mode)
+			return nil, peerRefusalf(peerName, "invalid bfd mode %q (expected single-hop or multi-hop)", mode)
 		}
 	}
 	if v, ok := mapString(bfdMap, "profile"); ok {
@@ -655,7 +685,7 @@ func parseBFDSettings(peerName string, bfdMap map[string]any) (*BFDSettings, err
 	}
 	if v, ok := mapUint8(bfdMap, "min-ttl"); ok {
 		if bs.MultiHop && v == 0 {
-			return nil, fmt.Errorf("peer %s: bfd min-ttl must be non-zero for multi-hop mode", peerName)
+			return nil, peerRefusalf(peerName, "bfd min-ttl must be non-zero for multi-hop mode")
 		}
 		bs.MinTTL = v
 	}
@@ -672,7 +702,7 @@ func parseBFDSettings(peerName string, bfdMap map[string]any) (*BFDSettings, err
 	// test, a dynamic-group template) reaches this function too.
 	if v, ok := mapUint32(bfdMap, "hold-time"); ok {
 		if v == 0 || v > math.MaxUint16 {
-			return nil, fmt.Errorf("peer %s: bfd hold-time %d out of range (1-65535 seconds)", peerName, v)
+			return nil, peerRefusalf(peerName, "bfd hold-time %d out of range (1-65535 seconds)", v)
 		}
 		bs.HoldTime = uint16(v)
 	}
@@ -713,9 +743,7 @@ func validateBFDHoldDown(peerName string, bfd *BFDSettings, holdTime time.Durati
 	if holdDown < holdTime {
 		return nil
 	}
-	return fmt.Errorf(
-		"peer %s: bfd hold-down %s is not shorter than the hold time %s, so the peer sends nothing for the whole interval and the far end times out",
-		peerName, holdDown, holdTime)
+	return peerRefusalf(peerName, "bfd hold-down %s is not shorter than the hold time %s, so the peer sends nothing for the whole interval and the far end times out", holdDown, holdTime)
 }
 
 // Globals holds the BGP-wide defaults a configuration declares: the global
@@ -902,7 +930,7 @@ func PeersAndSkippedFromTree(bgpTree map[string]any) ([]*PeerSettings, []Skipped
 		val := peerMap[peerName]
 		peerTree, ok := val.(map[string]any)
 		if !ok {
-			return nil, nil, fmt.Errorf("peer %s: invalid config (expected map)", peerName)
+			return nil, nil, peerRefusalf(peerName, "invalid config (expected map)")
 		}
 		ps, err := parsePeerFromTree(peerName, peerTree, localAS, routerID)
 		if err != nil {
@@ -976,10 +1004,10 @@ func applyNegotiationConfig(peerName string, sessionMap map[string]any, ps *Peer
 		return nil
 	}
 	if err := parseFamiliesFromTree(sessionMap, ps); err != nil {
-		return fmt.Errorf("peer %s: %w", peerName, err)
+		return peerRefusal(peerName, err)
 	}
 	if err := parseCapabilitiesFromTree(sessionMap, ps); err != nil {
-		return fmt.Errorf("peer %s: capability %w", peerName, err)
+		return peerRefusalf(peerName, "capability %w", err)
 	}
 	return nil
 }

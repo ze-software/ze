@@ -64,7 +64,7 @@ func renderImpliedEnvelopeText(answer json.RawMessage) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		writtenText = config.Serialize(cfgTree, schema)
+		writtenText = config.FormScreen.Serialize(cfgTree, schema)
 	}
 	return config.RenderImpliedText(writtenText, env.Implied), nil
 }

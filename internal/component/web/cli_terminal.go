@@ -166,6 +166,11 @@ func HandleCLITerminalWithDispatchAuthorizerAndAudit(mgr *EditorManager, schema 
 		if configCommand {
 			feedback = terminalFeedback(cmd, result.output)
 		}
+		if feedback == "" {
+			// The message area is the terminal's status line, where the CLI
+			// shows a display's notice too.
+			feedback = result.notice
+		}
 		selected := terminalSelectedOutput(result.output)
 		if result.selectedOutput != nil {
 			selected = *result.selectedOutput
@@ -255,6 +260,11 @@ type terminalCommandResult struct {
 	path           []string
 	mode           string
 	output         string
+	// notice is the editor's status line for a display (the implied notice),
+	// kept apart from output so a pipe after the display never carries it.
+	// The terminal shows it in its message area; a pane with no message area
+	// of its own shows it above the output through paneOutput.
+	notice         string
 	selectedOutput *terminalSelectedOutput
 	completion     *plugin.RenderedResponse
 	confirmation   string
@@ -271,6 +281,16 @@ type terminalCommandResult struct {
 	// the audit row follows the editor's answer and never the output text: a
 	// refusal and a path discard each print their own line.
 	discarded bool
+}
+
+// paneOutput answers what a pane with no message area of its own shows: the
+// editor's status notice on the line above the output, or the output alone
+// when the editor gave no notice.
+func (r terminalCommandResult) paneOutput() string {
+	if r.notice == "" {
+		return r.output
+	}
+	return r.notice + "\n" + r.output
 }
 
 func executeTerminalCommand(ctx context.Context, schema *config.Schema, viewTree *config.Tree, mgr *EditorManager, username, remoteAddr string, contextPath []string, mode string, cmd cliCommand, raw string, dispatch CommandDispatcher, registered ...func(string) bool) terminalCommandResult {
@@ -623,7 +643,7 @@ func terminalCommandFailed(output string) bool {
 // using the same cli.ApplyPipeFilter as the SSH CLI.
 func executeTerminalNav(_ *config.Schema, _ *config.Tree, mgr *EditorManager, username string, contextPath []string, cmd cliCommand) string {
 	if shared, handled := executeTerminalEditorCommand(mgr, username, contextPath, cmd); handled {
-		return shared.output
+		return shared.paneOutput()
 	}
 	if !knownCLIVerbs[cmd.Verb] && cmd.Verb != "" {
 		var tb textbuf.Buffer
@@ -705,7 +725,7 @@ func serializeTreeAtPath(tree *config.Tree, schema *config.Schema, path []string
 	// goes to any authenticated session (secret.go).
 	tree = config.MaskSecrets(tree, schema)
 	if len(path) == 0 {
-		return config.Serialize(tree, schema)
+		return config.FormScreen.Serialize(tree, schema)
 	}
 	node, err := walkSchema(schema, path)
 	if err != nil {
@@ -721,7 +741,7 @@ func serializeTreeAtPath(tree *config.Tree, schema *config.Schema, path []string
 	if subtree == nil {
 		return ""
 	}
-	return config.SerializeSubtree(subtree, node)
+	return config.FormScreen.SerializeSubtree(subtree, node)
 }
 
 func serializeBareListAtPath(tree *config.Tree, schema *config.Schema, path []string, node config.Node) string {
@@ -734,7 +754,7 @@ func serializeBareListAtPath(tree *config.Tree, schema *config.Schema, path []st
 		entries := parentTree.GetListOrdered(listName)
 		if len(entries) > 0 {
 			listTree := parentTree.ListSubtree(listName)
-			return config.SerializeSubtree(listTree, singleChildSchemaNode{name: listName, node: node})
+			return config.FormScreen.SerializeSubtree(listTree, singleChildSchemaNode{name: listName, node: node})
 		}
 	}
 	var tb textbuf.Buffer

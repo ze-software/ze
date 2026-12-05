@@ -70,7 +70,11 @@ func validatePeerProcessRefs(peerTree *config.Tree, pluginNames map[string]bool,
 		return nil
 	}
 	processList := attach.GetList("process")
-	for name, processTree := range processList {
+	for storageKey, processTree := range processList {
+		// The plugin is named by the key as written: a binding written beside
+		// a deactivated one under the same name is stored under a generated
+		// key, which names no plugin.
+		name := attach.ListEntryKey("process", storageKey)
 		if name == config.KeyDefault {
 			continue
 		}

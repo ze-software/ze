@@ -46,9 +46,16 @@ func (e *Editor) displayTreeOf(raw string) *config.Tree {
 }
 
 // serializeView renders a tree already prepared for its reader at path. Bare keyed-list paths
-// render only that list's entries (or empty when none exist). wholeOnMiss says
-// what a path that does not resolve answers: the whole tree, or nothing.
-func (e *Editor) serializeView(tree *config.Tree, path []string, wholeOnMiss bool) string {
+// render only that list's entries (or empty when none exist), and a path that
+// ends on a leaf renders that leaf's statement. A path that holds nothing in
+// tree answers "", never the whole tree: the show commands refuse a path the
+// schema does not define before they render (Model.refuseUnknownShowPath), so
+// "" here means the path is known and the tree holds nothing there.
+//
+// form is the caller's surface: config.FormScreen for a show an operator
+// reads, config.FormFile for the two sides of a compare or of a change view,
+// which never print a short form.
+func (e *Editor) serializeView(tree *config.Tree, path []string, form config.Form) string {
 	if tree == nil {
 		return ""
 	}
@@ -56,19 +63,37 @@ func (e *Editor) serializeView(tree *config.Tree, path []string, wholeOnMiss boo
 		return ""
 	}
 	if len(path) == 0 {
-		return config.Serialize(tree, e.schema)
+		return form.Serialize(tree, e.schema)
 	}
 	subtree, schemaNode := e.walkPathWithSchemaFrom(tree, path)
 	if subtree != nil && schemaNode != nil {
-		return config.SerializeSubtree(subtree, schemaNode)
+		return form.SerializeSubtree(subtree, schemaNode)
 	}
-	if content, ok := e.serializeBareListAtPath(tree, path); ok {
+	if content, ok := e.serializeBareListAtPath(tree, path, form); ok {
 		return content
 	}
-	if wholeOnMiss {
-		return config.Serialize(tree, e.schema)
+	if content, ok := e.serializeLeafAtPath(tree, path); ok {
+		return content
 	}
 	return ""
+}
+
+// serializeLeafAtPath renders the statement of the leaf a path ends on. The
+// walk (walkSchemaNode) stops at the block that holds a value, so a path that
+// names the value itself (`show bgp router-id`) is answered here. The leaf is
+// read from its parent's tree, which the caller already prepared for its
+// reader, so a secret leaf stays masked. ok is false when the path does not end
+// on a leaf, or when the block that would hold it is absent: either way there
+// is nothing to show. A one-token path reads the leaf from the root.
+func (e *Editor) serializeLeafAtPath(tree *config.Tree, path []string) (string, bool) {
+	parent := tree
+	if len(path) > 1 {
+		parent, _ = e.walkPathWithSchemaFrom(tree, path[:len(path)-1])
+	}
+	if parent == nil {
+		return "", false
+	}
+	return config.SerializeLeaf(parent, path[len(path)-1], e.schema.LookupTokenPath(path))
 }
 
 // displayTree answers the whole working tree with every secret leaf masked, and
@@ -136,7 +161,7 @@ func (e *Editor) prunedContentAtPath(path []string, prune func(*config.Tree, *co
 	clone := e.tree.Clone()
 	prune(clone, e.schema)
 	config.MaskSecretsInPlace(clone, e.schema)
-	return e.serializeView(clone, path, true)
+	return e.serializeView(clone, path, config.FormScreen)
 }
 
 // changedSecretsAt names every secret leaf under path whose value differs
@@ -207,13 +232,23 @@ func (e *Editor) changedSecretsBetween(base, work *config.Tree, path []string) [
 }
 
 // DisplayContentAtPath mirrors ContentAtPath but masks every secret leaf value
-// for display. It MUST NOT be used on the validation or persistence path:
+// for display, and a path that holds nothing answers "" where ContentAtPath
+// answers the whole tree (serializeView). It MUST NOT be used on the validation or persistence path:
 // ContentAtPath stays unmasked there so the real value is validated and written.
 // The display may add a password line for a write-only input the file
 // serializer omits. The viewport maps validation diagnostics across that line.
+//
+// It prints the screen's short forms (config.FormScreen): it is what a show
+// writes for an operator to read.
 func (e *Editor) DisplayContentAtPath(path []string) string {
+	return e.displayContentAtPath(path, config.FormScreen)
+}
+
+// displayContentAtPath is DisplayContentAtPath in the form the caller's
+// surface prints: a compare and a change view pass config.FormFile.
+func (e *Editor) displayContentAtPath(path []string, form config.Form) string {
 	if masked := e.displayTree(); masked != nil {
-		return e.serializeView(masked, path, true)
+		return e.serializeView(masked, path, form)
 	}
 	return e.workingContent
 }
@@ -223,8 +258,14 @@ func (e *Editor) DisplayContentAtPath(path []string) string {
 // gutter compares masked against masked. An unchanged secret is not flagged as
 // changed, and changedSecretsAt (editor.go) is what reports one that moved.
 func (e *Editor) DisplayOriginalContentAtPath(path []string) string {
+	return e.displayOriginalContentAtPath(path, config.FormScreen)
+}
+
+// displayOriginalContentAtPath is DisplayOriginalContentAtPath in the form the
+// caller's surface prints, the same form as the text it is compared with.
+func (e *Editor) displayOriginalContentAtPath(path []string, form config.Form) string {
 	if masked := e.displayTreeOf(e.originalContent); masked != nil {
-		return e.serializeView(masked, path, false)
+		return e.serializeView(masked, path, form)
 	}
 	if len(path) == 0 {
 		return e.originalContent

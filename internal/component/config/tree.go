@@ -762,7 +762,16 @@ func (t *Tree) mergeFrom(other *Tree, schema ChildProvider) error {
 			continue
 		}
 		for _, key := range other.listOrder[k] {
+			written := other.listEntryKeyLocked(k, key)
 			replaced, exists := t.lists[k][key]
+			if exists && t.listEntryKeyLocked(k, key) != written {
+				// One storage key, two written keys: one entry is a repeat
+				// under a generated key, the other was written with that
+				// spelling (`hop "x#1"` beside the second `hop x`). They are
+				// two entries, so neither replaces the other.
+				t.addListEntryLocked(k, written, v[key])
+				continue
+			}
 			if !exists {
 				t.listOrder[k] = append(t.listOrder[k], key)
 			}
@@ -771,7 +780,7 @@ func (t *Tree) mergeFrom(other *Tree, schema ChildProvider) error {
 			}
 			t.lists[k][key] = v[key]
 			// The entry now stored under key is other's, written as other wrote it.
-			t.setListEntryKeyLocked(k, key, other.listEntryKeyLocked(k, key))
+			t.setListEntryKeyLocked(k, key, written)
 		}
 	}
 	return nil
@@ -851,14 +860,21 @@ func (t *Tree) GetList(name string) map[string]*Tree {
 // active one), the entry is stored under a generated key, `key#N` with the
 // first free N, and the tree records that it was written as key. The storage
 // key is the entry's address in this tree: the key of GetList's map, of
-// GetListOrdered and of every path that reaches the entry. It is never the
-// key a printer writes, and its spelling says nothing: ListEntryKey answers
-// the key as written. A caller that copies an entry from another tree MUST
-// pass that tree's ListEntryKey, not its storage key.
+// GetListOrdered and of every path that reaches the entry. The hierarchical
+// printer writes the key as written, never a generated key. The set form
+// addresses every entry by its storage key, and for an entry stored under a
+// generated key it writes a `!list-key` record line naming the key as written
+// (list_repeat.go). The storage key's spelling says nothing: ListEntryKey
+// answers the key as written. A caller that copies an entry from another tree
+// MUST pass that tree's ListEntryKey, not its storage key.
 func (t *Tree) AddListEntry(name, key string, entry *Tree) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.addListEntryLocked(name, key, entry)
+}
 
+// addListEntryLocked is AddListEntry for a caller that holds t.mu.
+func (t *Tree) addListEntryLocked(name, key string, entry *Tree) {
 	if t.lists[name] == nil {
 		t.lists[name] = make(map[string]*Tree)
 	}
@@ -892,7 +908,9 @@ func (t *Tree) ListEntryKey(name, storageKey string) string {
 	return t.listEntryKeyLocked(name, storageKey)
 }
 
-// listEntryKeyLocked is ListEntryKey for a caller that holds t.mu.
+// listEntryKeyLocked is ListEntryKey for a caller that holds t.mu, or that
+// holds the only reference to t: a tree under construction or a merge source
+// no other goroutine can reach (TreeFromPluginMap, mergeFrom's other).
 func (t *Tree) listEntryKeyLocked(name, storageKey string) string {
 	if written, generated := t.listWritten[name][storageKey]; generated {
 		return written
@@ -902,7 +920,9 @@ func (t *Tree) listEntryKeyLocked(name, storageKey string) string {
 
 // setListEntryKeyLocked records that the entry of list name stored under
 // storageKey was written as written, and drops the record when the two are
-// one key. Caller MUST hold t.mu.
+// one key. Caller MUST hold t.mu, or hold the only reference to t: a tree
+// under construction that no other goroutine can reach yet, as
+// TreeFromPluginMap's trees are until it returns.
 func (t *Tree) setListEntryKeyLocked(name, storageKey, written string) {
 	if storageKey == written {
 		delete(t.listWritten[name], storageKey)
@@ -919,7 +939,7 @@ func (t *Tree) setListEntryKeyLocked(name, storageKey, written string) {
 
 // promoteListRepeats stores under its written key every entry of list name
 // that holds a generated storage key while no entry holds the written key,
-// earliest entry first. Removing entries can leave such an entry:
+// earliest entry first, until no such entry is left. Removing entries can leave such an entry:
 // `inactive: hop 192.0.2.1 { }` then `hop 192.0.2.1 { }` leaves the active hop
 // under a generated key once PruneInactive removed the inactive one, and a
 // reader of GetList or of the lowered map would take that key for the hop.
@@ -934,22 +954,31 @@ func (t *Tree) promoteListRepeats(name string) {
 		return
 	}
 	list := t.lists[name]
-	for i, storageKey := range t.listOrder[name] {
-		key, generated := written[storageKey]
-		if !generated {
-			continue
+	// A promotion frees the storage key it leaves, and that key can be the
+	// written key of an entry this pass already visited: the repeat of a
+	// written `x#1`, stored as `x#1#1`, placed before the repeat of `x` stored
+	// as `x#1`. So the pass runs again until it promotes nothing. Each
+	// promotion deletes one record, so at most len(written)+1 passes run.
+	for promoted := true; promoted; {
+		promoted = false
+		for i, storageKey := range t.listOrder[name] {
+			key, generated := written[storageKey]
+			if !generated {
+				continue
+			}
+			if _, taken := list[key]; taken {
+				continue
+			}
+			entry, stored := list[storageKey]
+			if !stored {
+				continue
+			}
+			list[key] = entry
+			delete(list, storageKey)
+			delete(written, storageKey)
+			t.listOrder[name][i] = key
+			promoted = true
 		}
-		if _, taken := list[key]; taken {
-			continue
-		}
-		entry, stored := list[storageKey]
-		if !stored {
-			continue
-		}
-		list[key] = entry
-		delete(list, storageKey)
-		delete(written, storageKey)
-		t.listOrder[name][i] = key
 	}
 }
 
@@ -1380,6 +1409,20 @@ func errListEntryExists(key, listName string) error {
 	return fmt.Errorf("%s already exists in %s: delete it first", key, listName)
 }
 
+// listEntryTakenLocked refuses a rename or copy onto the storage key key of
+// list listName, which an entry holds. When that entry is a repeat stored
+// under a generated key, nothing is written key, so the refusal names the key
+// the entry was written under: "x#1 already exists" alone names an entry the
+// operator cannot find in the file. Caller MUST hold t.mu.
+func (t *Tree) listEntryTakenLocked(listName, key string) error {
+	written := t.listEntryKeyLocked(listName, key)
+	if written == key {
+		return errListEntryExists(key, listName)
+	}
+	return fmt.Errorf("%s already exists in %s: %s is the address of a repeated %s written %s; "+
+		"delete that entry first, or choose another key", key, listName, key, listName, written)
+}
+
 // RenameListEntry changes the key of a list entry, preserving its subtree and position.
 // Returns an error if the old key does not exist or the new key already exists.
 func (t *Tree) RenameListEntry(listName, oldKey, newKey string) error {
@@ -1395,7 +1438,7 @@ func (t *Tree) RenameListEntry(listName, oldKey, newKey string) error {
 		return fmt.Errorf("%s not found in %s", oldKey, listName)
 	}
 	if _, exists := list[newKey]; exists {
-		return errListEntryExists(newKey, listName)
+		return t.listEntryTakenLocked(listName, newKey)
 	}
 
 	// Move entry to new key
@@ -1433,7 +1476,7 @@ func (t *Tree) CopyListEntry(listName, srcKey, dstKey string) error {
 	}
 	if _, exists := list[dstKey]; exists {
 		t.mu.Unlock()
-		return errListEntryExists(dstKey, listName)
+		return t.listEntryTakenLocked(listName, dstKey)
 	}
 
 	// Release t.mu before entry.Clone() to avoid holding t.mu while
@@ -1455,7 +1498,7 @@ func (t *Tree) CopyListEntry(listName, srcKey, dstKey string) error {
 		return fmt.Errorf("%s removed from %s during clone", srcKey, listName)
 	}
 	if _, exists := list[dstKey]; exists {
-		return errListEntryExists(dstKey, listName)
+		return t.listEntryTakenLocked(listName, dstKey)
 	}
 	list[dstKey] = cloned
 	delete(t.listWritten[listName], dstKey)

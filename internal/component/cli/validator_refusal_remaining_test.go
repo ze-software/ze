@@ -22,7 +22,7 @@ func TestEditorSectionRefusalFramesTheFix(t *testing.T) {
 	tree, err := config.NewParser(v.schema).Parse("ospf { interfaces { interface eth0 { cost 10; } } }")
 	require.NoError(t, err)
 	tree.GetContainer("ospf").GetContainer("interfaces").GetList("interface")["eth0"].Set("cost", "0")
-	issues := v.sectionErrors(tree)
+	issues := v.sectionErrors(candidateItself(tree))
 	var matched bool
 	for _, issue := range issues {
 		if !strings.Contains(issue.Message, "is outside the accepted range") {
@@ -60,13 +60,13 @@ func TestRequiredHintFramesTheFix(t *testing.T) {
 	content := "required-probe { target one {} }"
 	tree, err := config.NewParser(v.schema).Parse(content)
 	require.NoError(t, err)
-	_, warnings := v.validateWithYANG(tree, content)
+	_, warnings := v.validateWithYANG(candidateItself(tree), content)
 	require.Len(t, warnings, 1)
 	issue := warnings[0]
 	require.NotNil(t, issue.Fix)
 	assert.Contains(t, issue.Text(nil), "(set required-probe target one address <value>)")
 	assert.Contains(t, issue.Text([]string{"bgp"}), "(top set required-probe target one address <value>)")
 	tree.GetContainer("required-probe").GetList("target")["one"].Set("address", "ready")
-	_, warnings = v.validateWithYANG(tree, content)
+	_, warnings = v.validateWithYANG(candidateItself(tree), content)
 	assert.Empty(t, warnings, "setting the missing field resolves the warning")
 }

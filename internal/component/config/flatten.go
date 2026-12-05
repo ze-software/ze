@@ -40,11 +40,11 @@ func hasFlattenExtension(entry *model.Node) bool {
 // canFlattenContainer reports whether a container's DATA has the one shape the
 // flat form can carry: list entries and nothing else. A leaf, a nested
 // container, an inactive marker on the container itself, or a list written as a
-// list the printer writes positionally (a group of rows, or its one row on its
-// own line) has no flat spelling, so the caller falls back to the next form
-// serializeNode tries: the inline line when the container holds that list's
-// one row alone ("bind target lg x", CanInlineContainer), else the nested
-// block, which is always valid.
+// list the printer writes positionally (a group of rows, or on a screen its one
+// row on its own line) has no flat spelling, so the caller falls back to the
+// next form serializeNode tries: in FormScreen the inline line when the
+// container holds that list's one row alone ("bind target lg x",
+// Form.canInlineContainer), else the nested block, which is always valid.
 func canFlattenContainer(tree *Tree, node *ContainerNode) bool {
 	tree.mu.RLock()
 	defer tree.mu.RUnlock()
@@ -98,7 +98,7 @@ func usesMultiBlockForm(node *ListNode) bool {
 
 // serializeFlattenedContainer writes each entry of each list child with the
 // container name in front: "bind target looking-glass { ... }".
-func serializeFlattenedContainer(b *textbuf.Buffer, tree *Tree, name string, node *ContainerNode, indent int) {
+func (f Form) serializeFlattenedContainer(b *textbuf.Buffer, tree *Tree, name string, node *ContainerNode, indent int) {
 	tree.mu.RLock()
 	defer tree.mu.RUnlock()
 
@@ -113,14 +113,14 @@ func serializeFlattenedContainer(b *textbuf.Buffer, tree *Tree, name string, nod
 			continue // A hidden list is file content: see serializeNode.
 		}
 		if entries := tree.lists[childName]; entries != nil {
-			serializeListBlocks(b, tree, childName, listNode, indent, name)
+			f.serializeListBlocks(b, tree, childName, listNode, indent, name)
 		}
 	}
 }
 
 // serializeAnnotatedFlattenedContainer is serializeFlattenedContainer for the
 // annotated view: same blocks, each line carrying its gutter.
-func serializeAnnotatedFlattenedContainer(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node *ContainerNode, columns ShowColumns, indent int) {
+func (f Form) serializeAnnotatedFlattenedContainer(b *textbuf.Buffer, tree *Tree, meta *MetaTree, name string, node *ContainerNode, columns ShowColumns, indent int) {
 	tree.mu.RLock()
 	defer tree.mu.RUnlock()
 	if meta != nil {
@@ -133,6 +133,6 @@ func serializeAnnotatedFlattenedContainer(b *textbuf.Buffer, tree *Tree, meta *M
 		if !ok || listNode.Hidden || listNode.Ephemeral {
 			continue
 		}
-		serializeAnnotatedList(b, tree, meta, childName, listNode, columns, indent, name)
+		f.serializeAnnotatedList(b, tree, meta, childName, listNode, columns, indent, name)
 	}
 }

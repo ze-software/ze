@@ -8,16 +8,29 @@ import (
 	"slices"
 
 	"github.com/ze-software/ze/internal/core/configtext"
+	"github.com/ze-software/ze/internal/core/configvalue"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // RequiredViolation reports a missing ze:required field on a list entry.
 type RequiredViolation struct {
 	AnchorPath string   // schema path to the list (e.g., "bgp/peer")
-	EntryKey   string   // list entry key (e.g., "london")
+	EntryKey   string   // list entry key as the operator wrote it (e.g., "london")
 	FieldPath  string   // missing descendant path (e.g., "connection/remote/ip")
-	SetHint    string   // suggested set command
-	Path       []string // instance path words, including every ancestor list key
+	SetHint    string   // suggested set command, each list entry addressed as in Path
+	Path       []string // instance path words; a list entry is named by its storage key, the address a set line reaches it by
+}
+
+// writtenEntryKey answers the key the entry a lowered map holds under
+// storageKey was written under. An entry written under a key its list already
+// held is lowered under a generated key, and ToPluginMap and ToRunningMap put
+// the written key beside its fields (configvalue.ListKeyField). ToMap carries
+// no such record, so for a map it lowered the answer is storageKey.
+func writtenEntryKey(storageKey string, entry map[string]any) string {
+	if written, recorded := configvalue.ListKeyRecord(entry[configvalue.ListKeyField]); recorded {
+		return written
+	}
+	return storageKey
 }
 
 // CheckRequired walks the schema for ListNodes carrying ze:required and
@@ -93,7 +106,7 @@ func checkListRequired(listNode *ListNode, data map[string]any, anchorPath strin
 				}
 				*violations = append(*violations, RequiredViolation{
 					AnchorPath: anchorPath,
-					EntryKey:   entryKey,
+					EntryKey:   writtenEntryKey(entryKey, entryData),
 					FieldPath:  fieldStr,
 					SetHint:    tb.Str(" <value>").String(),
 					Path:       setting,

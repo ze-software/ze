@@ -35,6 +35,10 @@ import (
 // asn.local + replace-as, for a global (non-local-use) AS112 node.
 const as112ASN = "112"
 
+// bgpSection is the name of the bgp config section, the container these
+// checks read and the first word of every place they name (bgpPlace).
+const bgpSection = "bgp"
+
 // as112CoveringPrefixes are the four fixed AS112 covering prefixes (RFC 7534
 // Section 3.4 Direct Delegation, RFC 7535 Section 3.1 DNAME Redirection) --
 // not operator-configurable. Parsed once into netip.Prefix so a non-canonical
@@ -63,7 +67,7 @@ var as112CoveringPrefixes = []netip.Prefix{
 // AS112 route at startup before the DNS service is confirmed healthy
 // (RFC 7534 Section 3.3).
 func checkAS112WatchdogWithdraw(tree *config.Tree) []diagnostic.Diagnostic {
-	bgp := tree.GetContainer("bgp")
+	bgp := tree.GetContainer(bgpSection)
 	if bgp == nil {
 		return nil
 	}
@@ -71,7 +75,7 @@ func checkAS112WatchdogWithdraw(tree *config.Tree) []diagnostic.Diagnostic {
 	var diags []diagnostic.Diagnostic
 	var tb textbuf.Buffer
 
-	check := func(path string, update *config.Tree) {
+	check := func(place configPlace, update *config.Tree) {
 		if !updateCarriesAS112CoveringPrefix(update) {
 			return
 		}
@@ -80,34 +84,79 @@ func checkAS112WatchdogWithdraw(tree *config.Tree) []diagnostic.Diagnostic {
 		}
 		diags = append(diags, diagnostic.Diagnostic{
 			Code:     codeDoctorAS112WatchdogMissingWithdraw,
-			Fix:      "set " + path + " watchdog withdraw true",
+			Fix:      place.command("set", "watchdog", "withdraw", "true"),
 			Severity: diagnostic.SeverityWarning,
-			Message: tb.Reset().Str(path).
+			Message: tb.Reset().Str(place.shown).
 				Str(": update block announces an AS112 covering prefix without watchdog{withdraw true} -- the route will be announced at startup before AS112 health is confirmed (RFC 7534 Section 3.3)").
 				String(),
 		})
 	}
 
+	root := bgpPlace()
 	for _, u := range bgp.GetListOrdered("update") {
-		check(tb.Reset().Str("bgp/update/").Str(u.Key).String(), u.Value)
+		check(root.entry(bgp, "update", u.Key), u.Value)
 	}
 	for _, p := range bgp.GetListOrdered("peer") {
+		peer := root.entry(bgp, "peer", p.Key)
 		for _, u := range p.Value.GetListOrdered("update") {
-			check(tb.Reset().Str("bgp/peer/").Str(p.Key).Str("/update/").Str(u.Key).String(), u.Value)
+			check(peer.entry(p.Value, "update", u.Key), u.Value)
 		}
 	}
 	for _, g := range bgp.GetListOrdered("group") {
+		group := root.entry(bgp, "group", g.Key)
 		for _, u := range g.Value.GetListOrdered("update") {
-			check(tb.Reset().Str("bgp/group/").Str(g.Key).Str("/update/").Str(u.Key).String(), u.Value)
+			check(group.entry(g.Value, "update", u.Key), u.Value)
 		}
 		for _, p := range g.Value.GetListOrdered("peer") {
+			peer := group.entry(g.Value, "peer", p.Key)
 			for _, u := range p.Value.GetListOrdered("update") {
-				check(tb.Reset().Str("bgp/group/").Str(g.Key).Str("/peer/").Str(p.Key).Str("/update/").Str(u.Key).String(), u.Value)
+				check(peer.entry(p.Value, "update", u.Key), u.Value)
 			}
 		}
 	}
 
 	return diags
+}
+
+// configPlace names one config entry twice. shown is how a message names it:
+// a slash path holding, for each list entry on the way, the key the operator
+// wrote. address is how a set-form line reaches it: the words of the path
+// holding, for each list entry, its storage key. The two differ for an entry
+// written under a key its list already held (two update blocks with no name,
+// an entry written beside a deactivated one): the tree stores it under a
+// generated key, the only word that reaches it and a word no operator wrote.
+type configPlace struct {
+	shown   string
+	address []string
+}
+
+// bgpPlace answers the place of the bgp section, where every walk here starts.
+func bgpPlace() configPlace {
+	return configPlace{shown: bgpSection, address: []string{bgpSection}}
+}
+
+// entry answers the place of the entry of list stored under storageKey in
+// holder, the tree at p. Every list these checks walk is keyed by one word.
+func (p configPlace) entry(holder *config.Tree, list, storageKey string) configPlace {
+	var tb textbuf.Buffer
+	return configPlace{
+		shown:   tb.Str(p.shown).Byte('/').Str(list).Byte('/').Str(holder.ListEntryKey(list, storageKey)).String(),
+		address: append(slices.Clip(p.address), list, storageKey),
+	}
+}
+
+// command answers the line that applies verb to the words of rest at p, each
+// word of the address quoted where the config tokenizer needs it.
+func (p configPlace) command(verb string, rest ...string) string {
+	var tb textbuf.Buffer
+	tb.Str(verb)
+	for _, word := range p.address {
+		tb.Byte(' ').Str(config.QuoteIfNeeded(word))
+	}
+	for _, word := range rest {
+		tb.Byte(' ').Str(word)
+	}
+	return tb.String()
 }
 
 // updateCarriesAS112CoveringPrefix mirrors the production watchdog pool
@@ -173,7 +222,7 @@ func updateHasWatchdogWithdraw(update *config.Tree) bool {
 // AS112 origin, which RFC 7534 Section 3.2/Section 5 requires coordinating
 // before deploying.
 func checkAS112GlobalOriginCoordination(tree *config.Tree) []diagnostic.Diagnostic {
-	bgp := tree.GetContainer("bgp")
+	bgp := tree.GetContainer(bgpSection)
 	if bgp == nil {
 		return nil
 	}
@@ -188,7 +237,7 @@ func checkAS112GlobalOriginCoordination(tree *config.Tree) []diagnostic.Diagnost
 	var diags []diagnostic.Diagnostic
 	var tb textbuf.Buffer
 
-	check := func(path string, group, peer *config.Tree) {
+	check := func(place configPlace, group, peer *config.Tree) {
 		local, ok := inheritedValue(group, peer, "session", "asn", "local")
 		if !ok {
 			local = globalLocal
@@ -212,9 +261,9 @@ func checkAS112GlobalOriginCoordination(tree *config.Tree) []diagnostic.Diagnost
 		}
 		diags = append(diags, diagnostic.Diagnostic{
 			Code:     codeDoctorAS112GlobalOriginUncoordinated,
-			Fix:      "delete " + path + " session asn local-options replace-as",
+			Fix:      place.command("delete", "session", "asn", "local-options", "replace-as"),
 			Severity: diagnostic.SeverityWarning,
-			Message: tb.Reset().Str(path).
+			Message: tb.Reset().Str(place.shown).
 				Str(": asn.local 112 with replace-as is set on an eBGP session to non-private ASN ").Str(remoteStr).
 				Str(" -- this makes the node an uncoordinated global AS112 origin (RFC 7534 Section 3.2/Section 5); coordinate before deploying outside a local-use mirror").
 				String(),
@@ -222,11 +271,11 @@ func checkAS112GlobalOriginCoordination(tree *config.Tree) []diagnostic.Diagnost
 	}
 
 	for _, p := range bgp.GetListOrdered("peer") {
-		check(tb.Reset().Str("bgp/peer/").Str(p.Key).String(), nil, p.Value)
+		check(bgpPlace().entry(bgp, "peer", p.Key), nil, p.Value)
 	}
 	for _, g := range bgp.GetListOrdered("group") {
 		for _, p := range g.Value.GetListOrdered("peer") {
-			check(tb.Reset().Str("bgp/group/").Str(g.Key).Str("/peer/").Str(p.Key).String(), g.Value, p.Value)
+			check(bgpPlace().entry(bgp, "group", g.Key).entry(g.Value, "peer", p.Key), g.Value, p.Value)
 		}
 	}
 
@@ -304,7 +353,7 @@ func checkAS112RedistributeOriginCoordination(tree *config.Tree) []diagnostic.Di
 		return nil
 	}
 
-	bgp := tree.GetContainer("bgp")
+	bgp := tree.GetContainer(bgpSection)
 	if bgp == nil {
 		return nil
 	}
@@ -312,7 +361,7 @@ func checkAS112RedistributeOriginCoordination(tree *config.Tree) []diagnostic.Di
 
 	var diags []diagnostic.Diagnostic
 	var tb textbuf.Buffer
-	check := func(path string, group, peer *config.Tree) {
+	check := func(place configPlace, group, peer *config.Tree) {
 		remoteStr, ok := inheritedValue(group, peer, "session", "asn", "remote")
 		if !ok || remoteStr == "" {
 			return
@@ -335,9 +384,9 @@ func checkAS112RedistributeOriginCoordination(tree *config.Tree) []diagnostic.Di
 		}
 		diags = append(diags, diagnostic.Diagnostic{
 			Code:     codeDoctorAS112RedistributeOriginUncoordinated,
-			Fix:      "set " + path + " policy export <filter>",
+			Fix:      place.command("set", "policy", "export", "<filter>"),
 			Severity: diagnostic.SeverityWarning,
-			Message: tb.Reset().Str(path).
+			Message: tb.Reset().Str(place.shown).
 				Str(": service as112 originates AS112 (asn 112) via 'import as112' toward the eBGP non-private ASN ").Str(remoteStr).
 				Str(" -- this makes the node an uncoordinated global AS112 origin (RFC 7534 Section 3.2/Section 5); coordinate before deploying, restrict the route with an egress community/prefix filter, or set an operator/private asn").
 				String(),
@@ -345,11 +394,11 @@ func checkAS112RedistributeOriginCoordination(tree *config.Tree) []diagnostic.Di
 	}
 
 	for _, p := range bgp.GetListOrdered("peer") {
-		check(tb.Reset().Str("bgp/peer/").Str(p.Key).String(), nil, p.Value)
+		check(bgpPlace().entry(bgp, "peer", p.Key), nil, p.Value)
 	}
 	for _, g := range bgp.GetListOrdered("group") {
 		for _, p := range g.Value.GetListOrdered("peer") {
-			check(tb.Reset().Str("bgp/group/").Str(g.Key).Str("/peer/").Str(p.Key).String(), g.Value, p.Value)
+			check(bgpPlace().entry(bgp, "group", g.Key).entry(g.Value, "peer", p.Key), g.Value, p.Value)
 		}
 	}
 	return diags

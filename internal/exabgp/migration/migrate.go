@@ -1027,7 +1027,9 @@ func collectProcessBindings(src *config.Tree, endpointNames map[string]string, d
 
 	// Then, handle ZeBGP-style process blocks (ordered for deterministic output).
 	for _, entry := range src.GetListOrdered("process") {
-		key := entry.Key
+		// The process is named by the key as written: a block written under a
+		// name another block holds is stored under a generated key.
+		key := src.ListEntryKey("process", entry.Key)
 		procTree := entry.Value
 
 		// Check if this is old-style (has "processes" field) or new-style (named).
