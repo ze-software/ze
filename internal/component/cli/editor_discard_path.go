@@ -35,7 +35,7 @@ func (e *Editor) DiscardPath(fullPath []string) error {
 	if err != nil {
 		return fmt.Errorf("discard address: %w", err)
 	}
-	committed, err := config.NewParser(e.schema).Parse(e.originalContent)
+	committed, _, err := parseConfigWithFormat(e.originalContent, e.schema)
 	if err != nil {
 		return fmt.Errorf("discard '%s': the committed config does not parse, so its content cannot be read back: %w", textbuf.Join(path, " "), err)
 	}
@@ -59,6 +59,7 @@ func (e *Editor) DiscardPath(fullPath []string) error {
 			isLeafList = e.bracketLeafList(memberParent, leafName) != nil
 		}
 		if isLeafList {
+			member = e.normalizeLeafListMember(memberParent, leafName, member)
 			return e.restoreElement(committed, memberParent, func(working, original *config.Tree) {
 				restoreMember(working, original, leafName, member)
 			})
@@ -115,10 +116,13 @@ func (e *Editor) restoreElement(committed *config.Tree, parentPath []string, res
 	return nil
 }
 
-// restoreContainer puts the committed container name back under working, or
-// removes it when original holds none.
+// restoreContainer puts the committed container name (plus any presence or flex
+// scalar/flag value and flex named list entries carried under the same name)
+// back under working, or removes them when original holds none.
 func restoreContainer(working, original *config.Tree, name string) {
+	working.RestoreValue(name, original)
 	working.DeleteContainer(name)
+	restoreList(working, original, name)
 	if original == nil {
 		return
 	}

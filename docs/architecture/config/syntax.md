@@ -213,7 +213,8 @@ one-line representation (`remote ip 192.0.2.1`).
 
 The short form is for the screen only. It helps an operator who reads the
 configuration, so only the screens an operator reads print it: the editor's
-`show` (with or without columns), `show config` and the web config view. On
+`show` (with or without columns), `ze config show`, `show config source`,
+`show config running | implied`, and the web config view. On
 those screens the printer drops the braces at the edge of the tree, where a
 block holds one statement with nothing beneath it. A container whose only
 content is one entry of one list, an entry with a key and nothing beneath it,
@@ -401,11 +402,13 @@ the line would not read back the same, the screen keeps another form:
 | An entry whose key is one of the list's child names | One block per entry | The parser reads `name { use 000 }` as an anonymous entry setting `use` |
 | A comment above or after the entry, inside a container that would fold | The container's block, the entry on its own line | The parser gives a comment on a folded line to the container |
 
-The editor's `show` with or without columns, `show config` and the web config
-view print the same lines. The blame view writes every container as a block,
-so it prints `interface ppp0 2` inside `next`'s block. With `show` columns on,
-a group of two or more entries still prints one statement per entry (`name
-key {` with its block, or the key line alone), as it did before this rule. A
+The editor's `show` with or without columns, `ze config show`, `show config
+source`, `show config running | implied`, and the web config view print the
+same lines. The blame view writes every container as a block, so it prints
+`interface ppp0 2` inside `next`'s block. With `show` columns on, or in
+`show | blame`, a group of two or more entries still prints one statement per
+entry (`name key {` with its block, or the key line alone), as it did before
+this rule. A
 comment read inside the group's braces belongs to the entry, so the line
 prints it above. In the change view, the group keeps its full block: deleting
 the second of two interfaces shows the removed `eth0 3` row inside the
@@ -550,8 +553,9 @@ is deactivated (`inactive: hop 192.0.2.1 { }`), or when a comment sits inside
 its braces. A comment above the entry or after it stays on its line. The line
 writes the entry's key exactly as the block's opening line does, so it reads
 back to the same key. The screens write this form for a keyed list: the
-editor's `show` with or without columns, `show config`, the web config view
-and the blame view. An entry of an inline list (`ze:syntax "inline-list"`)
+editor's `show` with or without columns, `ze config show`, `show config
+source`, `show config running | implied`, the web config view and the blame
+view. An entry of an inline list (`ze:syntax "inline-list"`)
 with nothing beneath it is the one exception, and still prints as an empty
 block, `name key {` then `}`, because `WriteInlineListEntry` writes its
 one-line form only for an entry that holds a value. `show | compare`, the
@@ -1093,8 +1097,9 @@ An editor with no session writes the hierarchical form and keeps its comments,
 its stamp replaced rather than stacked (`SerializeStamped`).
 
 The editor's displays print the operator's comments where the tree carries
-them: `show` prints through `config.Serialize`, or `SerializeSubtree` below
-the root, and set output prints `comment` lines alongside `set`/`nop` lines. The
+them: `show` prints through `config.FormScreen.Serialize`, or
+`config.FormScreen.SerializeSubtree` below the root, and set output prints
+`comment` lines alongside `set`/`nop` lines. The
 editor's change view ignores comments when it compares configuration, so a
 comment never marks a line changed. It prints no comment line; its validation
 highlight still lands on the statement's line in the working text, below any

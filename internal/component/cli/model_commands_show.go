@@ -341,7 +341,11 @@ func (m *Model) showAlternateSource(content string) commandResult {
 	if content == "" {
 		return commandResult{output: emptyConfiguration}
 	}
-	return commandResult{configView: &viewportData{content: content, path: m.contextPath}}
+	return commandResult{configView: &viewportData{
+		content:               content,
+		path:                  m.contextPath,
+		noValidationHighlight: true,
+	}}
 }
 
 // renderRawSourceAtPath parses raw source content, then serializes only the
@@ -567,6 +571,8 @@ func (m *Model) compareViewUnpruned(format, compareTarget, source string, column
 	}
 	if (source == "" || source == cmdEdit) && format == fmtTree && !columns.AnyEnabled() {
 		view.lineMapping = m.validationLineMapping(content, m.contextPath)
+	} else {
+		view.noValidationHighlight = true
 	}
 	return commandResult{configView: view}, nil
 }

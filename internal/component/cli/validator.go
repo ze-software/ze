@@ -670,7 +670,7 @@ func (v *ConfigValidator) validateWithYANG(active activeConfig, content string) 
 			field := yangLeafName(yangErrs[i].Path)
 			var tb textbuf.Buffer
 			errs = append(errs, ConfigValidationError{
-				Line:     findFieldLine(lines, "bgp", field),
+				Line:     findFieldLineAtPath(lines, keyBGP, yangErrs[i].Path),
 				Message:  tb.Str(field).Str(": ").Str(yangErrs[i].Message).String(),
 				Severity: severityError,
 			})
@@ -966,19 +966,24 @@ func peerFieldPath(peerAddr, groupName string, field []string) []string {
 
 // findErrorLine returns the source line for a YANG error at path.
 // Missing fields highlight the peer header; value errors highlight the field
-// itself: the line that starts with it, else the line of its container when
-// the screen folded the container onto it (`timer receive-hold-time 2`). A
-// field with no line of its own in the block, such as a value inherited from
-// a group, highlights the peer header.
+// itself: under its container first (folded or block) when path names one,
+// else the first matching field line in the peer block. A field with no line
+// of its own in the block, such as a value inherited from a group, highlights
+// the peer header.
 func findErrorLine(lines []string, peer entryAddress, path string, errType yang.ErrorType) int {
 	if errType == yang.ErrTypeMissing {
 		return findPeerLine(lines, peer)
 	}
 	container, field := yangContainerAndLeaf(path)
-	if line := findFieldInPeer(lines, peer, field); line > 0 {
-		return line
+	if container != "" && container != keyPeer {
+		if line := findFoldedFieldInPeer(lines, peer, container, field); line > 0 {
+			return line
+		}
+		if line := findFieldInPeerContainer(lines, peer, container, field); line > 0 {
+			return line
+		}
 	}
-	if line := findFoldedFieldInPeer(lines, peer, container, field); line > 0 {
+	if line := findFieldInPeer(lines, peer, field); line > 0 {
 		return line
 	}
 	return findPeerLine(lines, peer)
@@ -1017,19 +1022,77 @@ func findPeerLine(lines []string, peer entryAddress) int {
 // namesPeer reports whether line writes the word peer followed by the key
 // written, as a block, a key-only entry, a folded `bgp peer A` and a set-form
 // line each do. The key is a whole word: `peer A1` does not name peer A.
+// Comments starting with `#` are ignored, and quoted keys containing spaces
+// stay intact as one token.
 func namesPeer(line, written string) bool {
 	quoted := configtext.QuoteToken(written)
-	fields := strings.Fields(line)
-	for i := 0; i+1 < len(fields); i++ {
-		if fields[i] != keyPeer {
+	words := scanConfigWords(line)
+	for i := 0; i+1 < len(words); i++ {
+		if words[i] != keyPeer {
 			continue
 		}
-		if fields[i+1] == written {
+		tok := words[i+1]
+		if tok == written {
 			return true
 		}
-		if fields[i+1] == quoted {
+		if tok == quoted {
 			return true
 		}
+		if len(tok) >= 2 && (tok[0] == '"' || tok[0] == '\'') && tok[len(tok)-1] == tok[0] {
+			if tok[1:len(tok)-1] == written {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// scanConfigWords splits line into words, keeping quoted strings intact as
+// single tokens and stopping at any unquoted `#` comment.
+func scanConfigWords(line string) []string {
+	var words []string
+	i := 0
+	for i < len(line) {
+		switch line[i] {
+		case ' ', '\t', '\r', ';':
+			i++
+		case '#':
+			return words
+		case '{', '}':
+			words = append(words, line[i:i+1])
+			i++
+		case '"', '\'':
+			quote := line[i]
+			start := i
+			i++
+			for i < len(line) {
+				if line[i] == '\\' && i+1 < len(line) {
+					i += 2
+					continue
+				}
+				if line[i] == quote {
+					i++
+					break
+				}
+				i++
+			}
+			words = append(words, line[start:i])
+		default:
+			start := i
+			for i < len(line) && !isWordStop(line[i]) {
+				i++
+			}
+			words = append(words, line[start:i])
+		}
+	}
+	return words
+}
+
+// isWordStop reports whether b ends an unquoted word in scanConfigWords.
+func isWordStop(b byte) bool {
+	switch b {
+	case ' ', '\t', '\r', ';', '{', '}', '#':
+		return true
 	}
 	return false
 }
@@ -1090,12 +1153,12 @@ func findFieldInPeer(lines []string, peer entryAddress, field string) int {
 // block. It answers 0 when the block holds no such line. Both names are
 // matched, so `local ip 192.0.2.9` is never the line of the ip under remote.
 // A line that opens or closes a block folds nothing: `timer {` holds its
-// field on a line of its own, which findFieldInPeer answers.
+// field on a line of its own, which findFieldInPeerContainer answers.
 func findFoldedFieldInPeer(lines []string, peer entryAddress, container, field string) int {
 	from, to := peerBlockRange(lines, peer)
 	for i := from; i < to; i++ {
 		trimmed := strings.TrimSpace(lines[i])
-		if strings.ContainsAny(trimmed, "{}") {
+		if hasUnquotedBrace(trimmed) {
 			continue
 		}
 		if !strings.HasPrefix(trimmed, container+" ") {
@@ -1103,6 +1166,32 @@ func findFoldedFieldInPeer(lines []string, peer entryAddress, container, field s
 		}
 		if line := foldedFieldLine(trimmed, container, field, i+1); line > 0 {
 			return line
+		}
+	}
+	return 0
+}
+
+// findFieldInPeerContainer returns the 1-based line number of field inside a
+// named sub-container block within the peer's block, or 0 when absent.
+func findFieldInPeerContainer(lines []string, peer entryAddress, container, field string) int {
+	from, to := peerBlockRange(lines, peer)
+	depth := 0
+	for i := from; i < to; i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		delta := braceDelta(trimmed)
+		if depth == 0 {
+			if strings.HasPrefix(trimmed, container+" ") && delta > 0 {
+				depth = delta
+			}
+			continue
+		}
+		depth += delta
+		if depth <= 0 {
+			depth = 0
+			continue
+		}
+		if depth == 1 && (strings.HasPrefix(trimmed, field+" ") || strings.HasPrefix(trimmed, field+";")) {
+			return i + 1
 		}
 	}
 	return 0
@@ -1118,18 +1207,95 @@ func peerBlockRange(lines []string, peer entryAddress) (from, to int) {
 		return 0, 0
 	}
 	opened := strings.TrimSpace(lines[header-1])
-	depth := strings.Count(opened, "{") - strings.Count(opened, "}")
+	depth := braceDelta(opened)
 	if depth <= 0 {
 		return 0, 0
 	}
 	for i := header; i < len(lines); i++ {
 		trimmed := strings.TrimSpace(lines[i])
-		depth += strings.Count(trimmed, "{") - strings.Count(trimmed, "}")
+		depth += braceDelta(trimmed)
 		if depth <= 0 {
 			return header, i
 		}
 	}
 	return header, len(lines)
+}
+
+// findFieldLineAtPath returns the 1-based line number of a YANG path inside a
+// top-level block (such as "bgp"), matching direct children at depth 1 and
+// nested sub-containers outside peer/group blocks.
+func findFieldLineAtPath(lines []string, block, yangPath string) int {
+	container, field := yangContainerAndLeaf(yangPath)
+	if container == "" {
+		return findFieldLine(lines, block, field)
+	}
+	if container == block {
+		return findFieldLine(lines, block, field)
+	}
+	inBlock := false
+	depth := 0
+	skipping := false
+	containerDepth := 0
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		delta := braceDelta(trimmed)
+		if !inBlock && strings.HasPrefix(trimmed, block+" ") {
+			inBlock = true
+			depth = delta
+			if depth <= 0 {
+				return foldedFieldLine(trimmed, block, field, i+1)
+			}
+			continue
+		}
+		if !inBlock {
+			continue
+		}
+		prevDepth := depth
+		depth += delta
+		if depth <= 0 {
+			break
+		}
+		if skipping {
+			if depth <= 1 {
+				skipping = false
+			}
+			continue
+		}
+		if prevDepth == 1 && delta > 0 && (isBlockNamed(trimmed, keyPeer) || isBlockNamed(trimmed, keyGroup)) {
+			skipping = true
+			continue
+		}
+		if containerDepth == 0 {
+			if strings.HasPrefix(trimmed, container+" ") {
+				if delta > 0 {
+					containerDepth = delta
+					continue
+				}
+				if !hasUnquotedBrace(trimmed) {
+					if found := foldedFieldLine(trimmed, container, field, i+1); found > 0 {
+						return found
+					}
+				}
+			}
+			continue
+		}
+		containerDepth += delta
+		if containerDepth <= 0 {
+			containerDepth = 0
+			continue
+		}
+		if containerDepth == 1 && (strings.HasPrefix(trimmed, field+" ") || strings.HasPrefix(trimmed, field+";")) {
+			return i + 1
+		}
+	}
+	return findFieldLine(lines, block, field)
+}
+
+// isBlockNamed reports whether a trimmed block header opens a statement named
+// name, with or without a leading `inactive: ` marker.
+func isBlockNamed(trimmed, name string) bool {
+	rest := strings.TrimPrefix(trimmed, "inactive: ")
+	return strings.HasPrefix(rest, name+" ")
 }
 
 // findFieldLine returns the 1-based line number of a field inside a named block.
@@ -1143,16 +1309,17 @@ func findFieldLine(lines []string, block, field string) int {
 	depth := 0
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
+		delta := braceDelta(trimmed)
 		if !inBlock && strings.HasPrefix(trimmed, block+" ") {
 			inBlock = true
-			depth = strings.Count(trimmed, "{") - strings.Count(trimmed, "}")
+			depth = delta
 			if depth <= 0 {
 				return foldedFieldLine(trimmed, block, field, i+1)
 			}
 			continue
 		}
 		if inBlock {
-			depth += strings.Count(trimmed, "{") - strings.Count(trimmed, "}")
+			depth += delta
 			if depth <= 0 {
 				break
 			}
@@ -1163,6 +1330,63 @@ func findFieldLine(lines []string, block, field string) int {
 		}
 	}
 	return 0
+}
+
+// braceDelta counts net `{` minus `}` outside double/single quotes and stops at
+// any unquoted `#` comment.
+func braceDelta(line string) int {
+	delta := 0
+	var quote byte
+	for i := 0; i < len(line); i++ {
+		if quote != 0 {
+			if line[i] == '\\' {
+				i++
+				continue
+			}
+			if line[i] == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch line[i] {
+		case '"', '\'':
+			quote = line[i]
+		case '#':
+			return delta
+		case '{':
+			delta++
+		case '}':
+			delta--
+		}
+	}
+	return delta
+}
+
+// hasUnquotedBrace reports whether line contains `{` or `}` outside quotes and
+// before any unquoted `#` comment.
+func hasUnquotedBrace(line string) bool {
+	var quote byte
+	for i := 0; i < len(line); i++ {
+		if quote != 0 {
+			if line[i] == '\\' {
+				i++
+				continue
+			}
+			if line[i] == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch line[i] {
+		case '"', '\'':
+			quote = line[i]
+		case '#':
+			return false
+		case '{', '}':
+			return true
+		}
+	}
+	return false
 }
 
 // foldedFieldLine answers line, the 1-based number of the folded block line

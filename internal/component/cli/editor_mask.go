@@ -4,6 +4,8 @@
 package cli
 
 import (
+	"slices"
+
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -43,6 +45,25 @@ func (e *Editor) displayTreeOf(raw string) *config.Tree {
 		}
 	}
 	return config.MaskSecrets(tree, e.schema)
+}
+
+// displayTreeOfValidated parses validated config text while keeping API-refused
+// leaf values as written (config.Parser.KeepRefusedValues), then masks every
+// secret leaf in place. Falls back to displayTreeOf for non-hierarchical formats
+// or structural parse failures.
+func (e *Editor) displayTreeOfValidated(validated string) *config.Tree {
+	if e.schema == nil {
+		return nil
+	}
+	if config.DetectFormat(validated) == config.FormatHierarchical {
+		parser := config.NewParser(e.schema)
+		parser.KeepRefusedValues()
+		if tree, err := parser.Parse(validated); err == nil {
+			config.MaskSecretsInPlace(tree, e.schema)
+			return tree
+		}
+	}
+	return e.displayTreeOf(validated)
 }
 
 // serializeView renders a tree already prepared for its reader at path. Bare keyed-list paths
@@ -228,7 +249,47 @@ func (e *Editor) changedSecretsBetween(base, work *config.Tree, path []string) [
 			}
 		}
 	}
-	return changed
+	if len(changed) > 0 {
+		return changed
+	}
+	return e.changedSecretAtLeaf(base, work, path)
+}
+
+// changedSecretAtLeaf checks a path that ends directly on a secret leaf (for
+// example `show bgp peer edge connection md5-password`), delegating to
+// ChangedSecretPaths or ChangedSecretPathsSubtree on its parent so bcrypt
+// canonical/ephemeral pairs follow the same rule.
+func (e *Editor) changedSecretAtLeaf(base, work *config.Tree, path []string) []string {
+	leaf, isLeaf := e.schema.LookupTokenPath(path).(*config.LeafNode)
+	// refuse-by-default: guards Editor.changedSecretsBetween -- non-leaf paths have no single leaf secret to compare.
+	if !isLeaf {
+		return nil
+	}
+	if !config.LeafHoldsSecret(leaf) {
+		return nil
+	}
+	leafName := path[len(path)-1]
+	var parentChanged []string
+	if len(path) == 1 {
+		parentChanged = config.ChangedSecretPaths(base, work, e.schema)
+	} else {
+		baseParent, parentNode := e.walkPathWithSchemaFrom(base, path[:len(path)-1])
+		workParent, _ := e.walkPathWithSchemaFrom(work, path[:len(path)-1])
+		if baseParent == nil {
+			return nil
+		}
+		if workParent == nil {
+			return nil
+		}
+		if parentNode == nil {
+			return nil
+		}
+		parentChanged = config.ChangedSecretPathsSubtree(baseParent, workParent, parentNode)
+	}
+	if slices.Contains(parentChanged, leafName) {
+		return []string{leafName}
+	}
+	return nil
 }
 
 // DisplayContentAtPath mirrors ContentAtPath but masks every secret leaf value

@@ -139,6 +139,7 @@ func (m *Model) setViewportData(data viewportData) {
 		return
 	}
 	content := sanitizeForDisplay(data.content)
+	data.content = content
 	data.originalContent = sanitizeForDisplay(data.originalContent)
 	var gutterLines map[int]int
 	// diffedLines maps the text the gutter diffed onto the validated text:
@@ -150,11 +151,18 @@ func (m *Model) setViewportData(data viewportData) {
 	// (both diff gutter markers and annotated column markers).
 	changesEnabled := data.forceChanges || !m.hasEditor() || m.editor.diffGutterEnabled()
 	if changesEnabled && data.hasOriginal && data.originalContent != data.content {
+		treeDiffed := false
 		// The view's own path decides, not the model's position: a root view
 		// drawn inside a context (`top show`) is still a root view.
 		if m.hasEditor() && m.editor.schema != nil && len(data.path) == 0 {
-			content, gutterLines = annotateContentWithTreeDiff(data.originalContent, data.content, m.editor.schema)
-		} else {
+			if diffs, err := computeTreeAnnotatedDiff(data.originalContent, data.content, m.editor.schema); err == nil {
+				treeDiffed = true
+				if len(diffs) > 0 {
+					content, gutterLines = renderDiffLines(diffs, data.content)
+				}
+			}
+		}
+		if !treeDiffed {
 			// The line diff prints the texts it is given, so a view that holds
 			// the screen's short forms hands it the full blocks instead, and
 			// the map of those blocks with them.
@@ -273,11 +281,12 @@ func (m *Model) candidateConfigView(path []string, masked string, recoverable *c
 	}
 	// With a change to mark, the view is the change view, which prints full
 	// blocks and never a short form. At the root the tree diff writes them from
-	// the two trees; under a path the gutter line-diffs two texts, so the view
-	// carries them in config.FormFile for it (viewportData.fullBlocks), with
-	// their own map onto the validated text: their rows are not the rows of
-	// the screen's text the view holds.
-	if len(path) != 0 && view.originalContent != masked {
+	// the two trees and falls back to the line diff when either side does not
+	// parse; under a path the gutter line-diffs two texts directly. In both
+	// cases the view carries full blocks in config.FormFile
+	// (viewportData.fullBlocks), with their own map onto the validated text:
+	// their rows are not the rows of the screen's text the view holds.
+	if view.originalContent != masked {
 		blocks := m.editor.displayContentAtPath(path, config.FormFile)
 		view.fullBlocks = &changeTexts{
 			content:     blocks,
@@ -344,7 +353,9 @@ func (m *Model) rootLineMapping(content, validated string) map[int]int {
 	}
 	// Mask the validated text the same way as the display, so a real stored
 	// password matches its masked row. A display-only password has no such row.
-	baseline := splitDiffLines(e.serializeView(e.displayTreeOf(validated), nil, config.FormScreen))
+	// KeepRefusedValues retains API-refused leaf values so root hints are not
+	// dropped when a display-only password or compare fallback opens lines.
+	baseline := splitDiffLines(e.serializeView(e.displayTreeOfValidated(validated), nil, config.FormScreen))
 	if len(baseline) != len(splitDiffLines(validated)) {
 		return positions
 	}

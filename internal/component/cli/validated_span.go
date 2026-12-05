@@ -321,7 +321,9 @@ type validatedLines struct {
 }
 
 // hold reports whether the validated text holds rows from line first on,
-// each one tab-indented as deep as that line.
+// each one tab-indented as deep as that line. Blank separator lines (such as
+// the blank line writeBlockBody emits after a block's head comment) carry no
+// leading tabs and match "" directly.
 func (l validatedLines) hold(first int, rows []string) bool {
 	if first < 1 {
 		return false
@@ -332,6 +334,9 @@ func (l validatedLines) hold(first int, rows []string) bool {
 	indent := lineIndent(l.validated[first-1])
 	for i, row := range rows {
 		if !l.matches(first+i, row, func(text string) bool {
+			if row == "" {
+				return text == ""
+			}
 			rest, indented := strings.CutPrefix(text, indent)
 			if !indented {
 				return false
@@ -346,9 +351,11 @@ func (l validatedLines) hold(first int, rows []string) bool {
 
 // endsWith reports whether the validated line ends with row after another
 // word: the line of a container folded onto its one statement, which is row.
+// Any trailing comment on the folded container line belongs to the container,
+// not to the inner row, so it is stripped before matching.
 func (l validatedLines) endsWith(line int, row string) bool {
 	return l.matches(line, row, func(text string) bool {
-		return strings.HasSuffix(strings.TrimLeft(text, "\t"), " "+row)
+		return strings.HasSuffix(strings.TrimLeft(foldStatement(text), "\t"), " "+row)
 	})
 }
 

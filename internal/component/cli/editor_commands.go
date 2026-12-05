@@ -265,7 +265,8 @@ func (e *Editor) storeLeaf(target *config.Tree, path []string, key, value string
 				target.SetLeafListMembers(key, config.SplitLeafListMembers(value))
 				return
 			case *config.FlexNode:
-				target.Delete(key)
+				target.ReplaceFlexValue(key, value)
+				return
 			}
 		}
 	}
@@ -1416,22 +1417,22 @@ func (e *Editor) RestoreOriginalContent(content string) error {
 	return nil
 }
 
-// Discard reverts working content and tree to original state.
+// Discard reverts working content, tree, and metadata to original state.
 func (e *Editor) Discard() error {
 	e.workingContent = e.originalContent
 	e.dirty.Store(false)
 
-	// Re-parse original content into tree
+	// Re-parse original content into tree and metadata.
 	if e.schema != nil {
-		parser := config.NewParser(e.schema)
-		tree, err := parser.Parse(e.originalContent)
+		tree, meta, err := parseConfigWithFormat(e.originalContent, e.schema)
 		if err == nil {
 			e.tree = tree
+			e.meta = meta
 			e.treeValid = true
 		}
 	}
 
-	// Delete edit file on discard
+	// Delete edit file on discard.
 	e.deleteEditFile()
 
 	return nil

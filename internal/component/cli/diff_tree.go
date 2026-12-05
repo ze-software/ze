@@ -227,7 +227,9 @@ func diffWalkNode(lines *[]diffLine, orig, mod *config.Tree, name string, node c
 
 	switch n := node.(type) {
 	case *config.LeafNode:
-		diffLeaf(lines, orig, mod, name, prefix)
+		if !n.Ephemeral {
+			diffLeaf(lines, orig, mod, name, prefix, n.Type == config.TypeEmpty)
+		}
 
 	case *config.MultiLeafNode:
 		diffMultiLeaf(lines, orig, mod, name, prefix)
@@ -239,6 +241,9 @@ func diffWalkNode(lines *[]diffLine, orig, mod *config.Tree, name string, node c
 		diffValueOrArray(lines, orig, mod, name, prefix)
 
 	case *config.ContainerNode:
+		if n.Ephemeral {
+			break
+		}
 		if n.Presence {
 			diffPresenceContainer(lines, orig, mod, name, n, indent)
 		} else {
@@ -254,7 +259,7 @@ func diffWalkNode(lines *[]diffLine, orig, mod *config.Tree, name string, node c
 		diffFlex(lines, orig, mod, name, n, indent)
 
 	case *config.InlineListNode:
-		diffListEntries(lines, orig, mod, name, n, false, indent)
+		diffListEntries(lines, orig, mod, name, n, false, "", indent)
 
 	case *config.FreeformNode:
 		diffNodeFallback(lines, orig, mod, name, node, indent)
@@ -273,8 +278,32 @@ func diffActivationName(name string, inactive bool) string {
 	return text.Str("inactive: ").Str(name).String()
 }
 
-func diffLeaf(lines *[]diffLine, orig, mod *config.Tree, name, prefix string) {
+func diffLeaf(lines *[]diffLine, orig, mod *config.Tree, name, prefix string, empty bool) {
+	if empty {
+		diffEmptyLeaf(lines, orig, mod, name, prefix)
+		return
+	}
 	diffFormattedLeaf(lines, orig, mod, name, prefix, formatLeafValue)
+}
+
+// diffEmptyLeaf diffs a YANG "type empty" leaf, which serializes as a bare
+// presence flag without a value (matching serialize.go).
+func diffEmptyLeaf(lines *[]diffLine, orig, mod *config.Tree, name, prefix string) {
+	_, origOk := orig.Get(name)
+	_, modOk := mod.Get(name)
+	origName := diffActivationName(name, orig.IsLeafInactive(name))
+	modName := diffActivationName(name, mod.IsLeafInactive(name))
+	var tb textbuf.Buffer
+	switch {
+	case origOk && modOk && origName == modName:
+		*lines = append(*lines, diffLine{diffUnchanged, tb.Str(prefix).Str(modName).String()})
+	case origOk && modOk:
+		*lines = append(*lines, diffLine{diffModified, tb.Str(prefix).Str(modName).String()})
+	case origOk:
+		*lines = append(*lines, diffLine{diffRemoved, tb.Str(prefix).Str(origName).String()})
+	case modOk:
+		*lines = append(*lines, diffLine{diffAdded, tb.Str(prefix).Str(modName).String()})
+	}
 }
 
 func diffMultiLeaf(lines *[]diffLine, orig, mod *config.Tree, name, prefix string) {
@@ -334,11 +363,12 @@ func bracketDisplay(tree *config.Tree, name string) (string, bool) {
 	return tree.Get(name)
 }
 
-// memberDisplay renders a leaf-list's members for the tree diff, marking any
-// deactivated member with the inactive: prefix. Per-member deactivation lives
-// out-of-band on the Tree; reconstructing the compact prefix here keeps a
-// deactivation change visible in the diff (byte-identical to the pre-refactor
-// in-band display) rather than silently dropping the member.
+// memberDisplay renders a leaf-list's members for the tree diff, quoting values
+// that require it and marking any deactivated member with the inactive: prefix.
+// Per-member deactivation lives out-of-band on the Tree; reconstructing the
+// compact prefix here keeps a deactivation change visible in the diff
+// (byte-identical to the pre-refactor in-band display) rather than silently
+// dropping the member.
 func memberDisplay(tree *config.Tree, name string) []string {
 	state := tree.GetMultiValuesState(name)
 	if len(state) == 0 {
@@ -347,21 +377,24 @@ func memberDisplay(tree *config.Tree, name string) []string {
 	out := make([]string, len(state))
 	var tb textbuf.Buffer
 	for i, m := range state {
+		quoted := config.QuoteIfNeeded(m.Value)
 		if m.Inactive {
-			out[i] = tb.Reset().Str("inactive:").Str(m.Value).String()
+			out[i] = tb.Reset().Str("inactive:").Str(quoted).String()
 		} else {
-			out[i] = m.Value
+			out[i] = quoted
 		}
 	}
 	return out
 }
 
 func diffValueOrArray(lines *[]diffLine, orig, mod *config.Tree, name, prefix string) {
-	origText := formatSlice(memberDisplay(orig, name))
-	modText := formatSlice(memberDisplay(mod, name))
+	origInactive := orig.IsLeafInactive(name)
+	modInactive := mod.IsLeafInactive(name)
+	origText := formatSlice(memberDisplay(orig, name), origInactive)
+	modText := formatSlice(memberDisplay(mod, name), modInactive)
 
-	origName := diffActivationName(name, orig.IsLeafInactive(name))
-	modName := diffActivationName(name, mod.IsLeafInactive(name))
+	origName := diffActivationName(name, origInactive)
+	modName := diffActivationName(name, modInactive)
 
 	var tb textbuf.Buffer
 	switch {
@@ -396,6 +429,21 @@ func diffContainer(lines *[]diffLine, orig, mod *config.Tree, name string, node 
 	case modChild == nil:
 		emitContainerMarked(lines, name, origChild, node, diffRemoved, indent)
 	default: // both present
+		if node.Flatten {
+			if config.CanFlattenContainer(modChild, node) {
+				if config.CanFlattenContainer(origChild, node) {
+					diffFlattenedContainer(lines, origChild, modChild, name, node, indent)
+					return
+				}
+				// Working prints flattened while original printed as a block
+				// (for example, an inactive entry was just activated). Emit the
+				// original block as removed and the flattened working entries as
+				// added so renderDiffLines maps working rows one-to-one.
+				emitContainerMarked(lines, name, origChild, node, diffRemoved, indent)
+				emitContainerMarked(lines, name, modChild, node, diffAdded, indent)
+				return
+			}
+		}
 		var body []diffLine
 		diffWalkChildren(&body, origChild, modChild, node, indent+1)
 		if config.CanInlineContainer(modChild, node) && diffNothingRemoved(body) {
@@ -413,6 +461,22 @@ func diffContainer(lines *[]diffLine, orig, mod *config.Tree, name string, node 
 		*lines = append(*lines, diffLine{marker, tb.Str(prefix).Str(diffActivationName(name, modChild.IsInactive())).Str(" {").String()})
 		*lines = append(*lines, body...)
 		*lines = append(*lines, diffLine{diffUnchanged, tb.Reset().Str(prefix).Byte('}').String()})
+	}
+}
+
+// diffFlattenedContainer diffs a ze:flatten container whose present sides both
+// satisfy config.CanFlattenContainer, emitting each list entry prefixed with
+// the container's name (matching serializeFlattenedContainer in flatten.go).
+func diffFlattenedContainer(lines *[]diffLine, orig, mod *config.Tree, name string, node *config.ContainerNode, indent int) {
+	for _, childName := range node.Children() {
+		listNode, ok := node.Get(childName).(*config.ListNode)
+		if !ok {
+			continue
+		}
+		if listNode.Ephemeral {
+			continue
+		}
+		diffListEntries(lines, orig, mod, childName, listNode, listNode.UserOrdered, name, indent)
 	}
 }
 
@@ -441,11 +505,11 @@ func diffPresenceContainer(lines *[]diffLine, orig, mod *config.Tree, name strin
 	prefix := strings.Repeat("\t", indent)
 	origVal, origValOk := orig.Get(name)
 	modVal, modValOk := mod.Get(name)
-	origChild := orig.GetContainer(name)
-	modChild := mod.GetContainer(name)
 
-	// Simple value form
-	if (origValOk || modValOk) && origChild == nil && modChild == nil {
+	// Handle value/flag form and child block independently (matching
+	// serializePresenceContainer), so switching flag <-> block or holding both
+	// never drops either side.
+	if origValOk || modValOk {
 		origFmt := formatPresenceValue(diffActivationName(name, orig.IsLeafInactive(name)), origVal, origValOk)
 		modFmt := formatPresenceValue(diffActivationName(name, mod.IsLeafInactive(name)), modVal, modValOk)
 		var tb textbuf.Buffer
@@ -453,16 +517,15 @@ func diffPresenceContainer(lines *[]diffLine, orig, mod *config.Tree, name strin
 		case origFmt == modFmt:
 			*lines = append(*lines, diffLine{diffUnchanged, tb.Str(prefix).Str(origFmt).String()})
 		case origFmt == "":
-			*lines = append(*lines, diffLine{diffAdded, tb.Reset().Str(prefix).Str(modFmt).String()})
+			*lines = append(*lines, diffLine{diffAdded, tb.Str(prefix).Str(modFmt).String()})
 		case modFmt == "":
-			*lines = append(*lines, diffLine{diffRemoved, tb.Reset().Str(prefix).Str(origFmt).String()})
-		case origFmt != modFmt:
-			*lines = append(*lines, diffLine{diffModified, tb.Reset().Str(prefix).Str(modFmt).String()})
+			*lines = append(*lines, diffLine{diffRemoved, tb.Str(prefix).Str(origFmt).String()})
+		default:
+			*lines = append(*lines, diffLine{diffModified, tb.Str(prefix).Str(modFmt).String()})
 		}
-		return
 	}
 
-	// Block form — delegate to container diff
+	// Block form — delegate to container diff (no-op if neither side has a container).
 	diffContainer(lines, orig, mod, name, node, indent)
 }
 
@@ -477,7 +540,7 @@ type listNode interface {
 }
 
 func diffList(lines *[]diffLine, orig, mod *config.Tree, name string, node *config.ListNode, indent int) {
-	diffListEntries(lines, orig, mod, name, node, node.UserOrdered, indent)
+	diffListEntries(lines, orig, mod, name, node, node.UserOrdered, "", indent)
 }
 
 // diffListEntries follows the file printer. Only a user-ordered list treats
@@ -487,7 +550,10 @@ func diffList(lines *[]diffLine, orig, mod *config.Tree, name string, node *conf
 // (config.Tree.ListEntryKey): a repeat of `x`, stored under `x#1`, and a
 // literal `x#1` are a removed entry and an added one, as
 // config.SubtreesEqual judges them.
-func diffListEntries(lines *[]diffLine, orig, mod *config.Tree, name string, node listNode, ordered bool, indent int) {
+//
+// keyword is empty for a plain list and holds the parent container's name for
+// a child of a ze:flatten container.
+func diffListEntries(lines *[]diffLine, orig, mod *config.Tree, name string, node listNode, ordered bool, keyword string, indent int) {
 	origEntries := orig.GetList(name)
 	modEntries := mod.GetList(name)
 	origKeys := diffListKeys(orig, name)
@@ -536,7 +602,9 @@ func diffListEntries(lines *[]diffLine, orig, mod *config.Tree, name string, nod
 	// A list the file form groups prints each entry as a positional row inside
 	// one block, a one-entry list included (syntax.md, "Design decisions": the
 	// one-row line is the screen's alone). A removed entry takes that row only
-	// when the original wrote it positionally too.
+	// when the original wrote it positionally too; when the modified list is
+	// grouped and the original was block-form, removed block entries are emitted
+	// at the outer indent outside the grouped block rather than nested inside it.
 	grouped, removedGrouped := false, false
 	if list, ok := node.(*config.ListNode); ok {
 		entries := modEntries
@@ -546,6 +614,7 @@ func diffListEntries(lines *[]diffLine, orig, mod *config.Tree, name string, nod
 		grouped = config.ListUsesMultiBlock(entries, list)
 		removedGrouped = grouped && config.ListUsesMultiBlock(origEntries, list)
 	}
+	baseIndent := indent
 	prefix := strings.Repeat("\t", indent)
 	groupMarker := diffUnchanged
 	if len(origKeys) == 0 {
@@ -554,42 +623,67 @@ func diffListEntries(lines *[]diffLine, orig, mod *config.Tree, name string, nod
 	if len(modKeys) == 0 {
 		groupMarker = diffRemoved
 	}
+	var groupLines, removedBefore, removedAfter []diffLine
+	target := lines
+	splitRemoved := grouped && !removedGrouped
 	if grouped {
-		*lines = append(*lines, diffLine{groupMarker, prefix + name + " {"})
+		if splitRemoved {
+			target = &groupLines
+			groupLines = append(groupLines, diffLine{groupMarker, prefix + name + " {"})
+		} else {
+			*lines = append(*lines, diffLine{groupMarker, prefix + name + " {"})
+		}
 		indent++
 	}
-	emitRemoved := func(keys ...string) {
+	emitRemoved := func(dst *[]diffLine, rowIndent int, keys ...string) {
 		for _, key := range keys {
-			text, _ := diffPrintedListEntry(name, orig.ListEntryKey(name, key), origEntries[key], node, removedGrouped)
-			emitReindentedLines(lines, text, diffRemoved, indent)
+			text, _ := diffPrintedListEntry(name, orig.ListEntryKey(name, key), origEntries[key], node, removedGrouped, keyword)
+			emitReindentedLines(dst, text, diffRemoved, rowIndent)
 		}
 	}
-	emitRemoved(leading...)
+	if splitRemoved {
+		emitRemoved(&removedBefore, baseIndent, leading...)
+	} else {
+		emitRemoved(target, indent, leading...)
+	}
 	for _, key := range modKeys {
 		entry := modEntries[key]
-		text, block := diffPrintedListEntry(name, mod.ListEntryKey(name, key), entry, node, grouped)
+		text, block := diffPrintedListEntry(name, mod.ListEntryKey(name, key), entry, node, grouped, keyword)
 		switch {
 		case differs(key), moved[key]:
-			emitReindentedLines(lines, text, diffAdded, indent)
+			emitReindentedLines(target, text, diffAdded, indent)
 		case block:
-			diffListEntry(lines, origEntries[key], entry, node, text, indent)
+			diffListEntry(target, origEntries[key], entry, node, text, indent)
 		case config.SubtreesEqual(origEntries[key], entry, node):
-			emitReindentedLines(lines, text, diffUnchanged, indent)
+			emitReindentedLines(target, text, diffUnchanged, indent)
 		case diffBodyNothingRemoved(origEntries[key], entry, node):
-			emitReindentedLines(lines, text, diffModified, indent)
+			emitReindentedLines(target, text, diffModified, indent)
 		default:
 			// A one-line statement (a positional row, a leaf-list entry, an
 			// inline entry) cannot show a statement its original held and it
 			// does not: the original line is removed and the working one added.
-			emitRemoved(key)
-			emitReindentedLines(lines, text, diffAdded, indent)
+			if splitRemoved {
+				emitRemoved(&removedBefore, baseIndent, key)
+			} else {
+				emitRemoved(target, indent, key)
+			}
+			emitReindentedLines(target, text, diffAdded, indent)
 		}
 		if !moved[key] {
-			emitRemoved(removed[key]...)
+			if splitRemoved {
+				emitRemoved(&removedAfter, baseIndent, removed[key]...)
+			} else {
+				emitRemoved(target, indent, removed[key]...)
+			}
 		}
 	}
 	if grouped {
-		*lines = append(*lines, diffLine{groupMarker, prefix + "}"})
+		*target = append(*target, diffLine{groupMarker, prefix + "}"})
+	}
+	if splitRemoved {
+		*lines = append(*lines, removedBefore...)
+		*lines = append(*lines, groupLines...)
+		*lines = append(*lines, removedAfter...)
 	}
 }
 
@@ -684,7 +778,7 @@ func diffBodyNothingRemoved(orig, mod *config.Tree, node listNode) bool {
 // ListNode, the positional row the file form writes inside a grouped list
 // (config.ListUsesMultiBlock); the other kinds have one form each. It reports
 // whether the statement is a block.
-func diffPrintedListEntry(name, key string, entry *config.Tree, node listNode, grouped bool) (string, bool) {
+func diffPrintedListEntry(name, key string, entry *config.Tree, node listNode, grouped bool, keyword string) (string, bool) {
 	var text textbuf.Buffer
 	block := true
 	switch n := node.(type) {
@@ -693,7 +787,7 @@ func diffPrintedListEntry(name, key string, entry *config.Tree, node listNode, g
 			config.WritePositionalListEntry(&text, entry, key, n, "")
 			block = false
 		} else {
-			block = config.WriteListEntry(&text, entry, name, key, n, "", "")
+			block = config.WriteListEntry(&text, entry, name, key, n, "", keyword)
 		}
 	case *config.FlexNode:
 		config.WriteFlexListEntry(&text, entry, name, key, n, "")
@@ -749,7 +843,7 @@ func diffFlex(lines *[]diffLine, orig, mod *config.Tree, name string, node *conf
 			*lines = append(*lines, diffLine{diffUnchanged, closeLine})
 		}
 	}
-	diffListEntries(lines, orig, mod, name, node, false, indent)
+	diffListEntries(lines, orig, mod, name, node, false, "", indent)
 }
 
 // diffFlexValueText follows the Flex scalar/multiple-value precedence without
@@ -791,9 +885,19 @@ func diffNodeFallback(lines *[]diffLine, orig, mod *config.Tree, name string, no
 
 // --- Helpers ---
 
-// emitContainerMarked uses the working serializer's inline or block shape.
-// CanInlineContainer refuses a presence container, whose block always prints.
+// emitContainerMarked uses the working serializer's flattened, inline or block
+// shape. CanInlineContainer refuses a presence container, whose block always
+// prints.
 func emitContainerMarked(lines *[]diffLine, name string, tree *config.Tree, node *config.ContainerNode, marker diffMarker, indent int) {
+	if node.Flatten && config.CanFlattenContainer(tree, node) {
+		empty := config.NewTree()
+		if marker == diffRemoved {
+			diffFlattenedContainer(lines, tree, empty, name, node, indent)
+		} else {
+			diffFlattenedContainer(lines, empty, tree, name, node, indent)
+		}
+		return
+	}
 	prefix := strings.Repeat("\t", indent)
 	var tb textbuf.Buffer
 	if config.CanInlineContainer(tree, node) {
@@ -869,16 +973,18 @@ func diffExtraTreeValues(lines *[]diffLine, orig, mod *config.Tree, children []s
 
 		origFmt := config.QuoteIfNeeded(origVal)
 		modFmt := config.QuoteIfNeeded(modVal)
+		origName := diffActivationName(k, orig.IsLeafInactive(k))
+		modName := diffActivationName(k, mod.IsLeafInactive(k))
 
 		switch {
-		case origOk && modOk && origFmt == modFmt:
-			*lines = append(*lines, diffLine{diffUnchanged, tb.Reset().Str(prefix).Str(k).Byte(' ').Str(origFmt).String()})
+		case origOk && modOk && origFmt == modFmt && origName == modName:
+			*lines = append(*lines, diffLine{diffUnchanged, tb.Reset().Str(prefix).Str(modName).Byte(' ').Str(origFmt).String()})
 		case origOk && modOk:
-			*lines = append(*lines, diffLine{diffModified, tb.Reset().Str(prefix).Str(k).Byte(' ').Str(modFmt).String()})
+			*lines = append(*lines, diffLine{diffModified, tb.Reset().Str(prefix).Str(modName).Byte(' ').Str(modFmt).String()})
 		case origOk:
-			*lines = append(*lines, diffLine{diffRemoved, tb.Reset().Str(prefix).Str(k).Byte(' ').Str(origFmt).String()})
+			*lines = append(*lines, diffLine{diffRemoved, tb.Reset().Str(prefix).Str(origName).Byte(' ').Str(origFmt).String()})
 		case modOk:
-			*lines = append(*lines, diffLine{diffAdded, tb.Reset().Str(prefix).Str(k).Byte(' ').Str(modFmt).String()})
+			*lines = append(*lines, diffLine{diffAdded, tb.Reset().Str(prefix).Str(modName).Byte(' ').Str(modFmt).String()})
 		}
 	}
 }
@@ -942,19 +1048,15 @@ func formatFlexValue(name, v string, ok bool) string {
 	return tb.Str(name).Byte(' ').Str(config.QuoteIfNeeded(v)).String()
 }
 
-func formatSlice(items []string) string {
+func formatSlice(items []string, keepBrackets bool) string {
 	if len(items) == 0 {
 		return ""
 	}
-	if len(items) == 1 {
-		return config.QuoteIfNeeded(items[0])
-	}
-	parts := make([]string, len(items))
-	for i, item := range items {
-		parts[i] = config.QuoteIfNeeded(item)
+	if len(items) == 1 && !keepBrackets {
+		return items[0]
 	}
 	var tb textbuf.Buffer
-	return tb.Str("[ ").Join(parts, " ").Str(" ]").String()
+	return tb.Str("[ ").Join(items, " ").Str(" ]").String()
 }
 
 func diffNormalizeBool(v string) string {
