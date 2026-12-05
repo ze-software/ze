@@ -310,12 +310,14 @@ neighbor 10.0.0.1 {
 }
 
 // TestMigrateWithGRBare verifies bare graceful-restart; states ExaBGP's
-// Restart Time.
+// Restart Time inside Ze's short-lived container.
 //
-// VALIDATES: Bare graceful-restart; becomes graceful-restart 180;, the hold
-// time ExaBGP borrows for it (migrate_defaults.go), not "true" and not a bare
-// "enable" that would leave ze's default of 120.
-// PREVENTS: Parser "true" placeholder leaking to output.
+// VALIDATES: Bare graceful-restart; becomes graceful-restart { short-lived {
+// restart-time 180 } }, the hold time ExaBGP borrows for it
+// (migrate_defaults.go), not scalar "graceful-restart 180", "true", or
+// "enable".
+// PREVENTS: Parser "true" placeholder leaking to output or emitting scalar
+// graceful-restart ignored by bgp-gr and reactor.
 func TestMigrateWithGRBare(t *testing.T) {
 	input := `
 neighbor 10.0.0.1 {
@@ -334,10 +336,17 @@ neighbor 10.0.0.1 {
 
 	output := SerializeTree(result.Tree)
 
-	// Must contain "graceful-restart 180", not "graceful-restart true" or "enable".
-	assert.Contains(t, output, "graceful-restart 180")
+	// Must emit the short-lived container with restart-time 180, not scalar forms.
+	assert.NotContains(t, output, "graceful-restart 180")
 	assert.NotContains(t, output, "graceful-restart true")
 	assert.NotContains(t, output, "graceful-restart enable")
+
+	caps := peerCapabilityMap(t, output)
+	grMap, ok := caps["graceful-restart"].(map[string]any)
+	require.True(t, ok, "graceful-restart must lower to a map:\n%s", output)
+	shortMap, ok := grMap["short-lived"].(map[string]any)
+	require.True(t, ok, "graceful-restart must contain short-lived:\n%s", output)
+	assert.Equal(t, "180", shortMap["restart-time"])
 }
 
 // TestMigrateWithRR verifies route-refresh injects RIB plugin.

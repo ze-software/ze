@@ -80,6 +80,32 @@ func migratedCapabilityValue(neighbor *config.Tree, field, value string) string 
 	return value
 }
 
+// isExaBGPDisabledValue reports whether an ExaBGP boolean/capability value
+// explicitly disables the setting.
+func isExaBGPDisabledValue(v string) bool {
+	switch v {
+	case capabilityDisable, configFalse, "no":
+		return true
+	default:
+		return false
+	}
+}
+
+// migratedGracefulRestartValue builds Ze's graceful-restart container
+// (`graceful-restart { short-lived { restart-time <N>; } }`) from an ExaBGP
+// scalar or bare `graceful-restart` statement. Returns nil when ExaBGP
+// explicitly disabled Graceful Restart (`disable`, `false`, `no`).
+func migratedGracefulRestartValue(neighbor *config.Tree, value string) *config.Tree {
+	if isExaBGPDisabledValue(value) {
+		return nil
+	}
+	gr := config.NewTree()
+	shortLived := config.NewTree()
+	shortLived.Set("restart-time", migratedCapabilityValue(neighbor, capabilityGracefulRestart, value))
+	gr.SetContainer("short-lived", shortLived)
+	return gr
+}
+
 // migratedCapabilityContainer copies a capability ExaBGP states in container
 // form. A graceful-restart container places restart-time under short-lived (Ze's
 // ze-graceful-restart.yang shape) and fills in ExaBGP's hold-time default when

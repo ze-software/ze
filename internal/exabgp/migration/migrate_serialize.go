@@ -83,6 +83,26 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 		}
 	}
 
+	// Write the environment root (for example reactor > update-groups false)
+	// before bus and bgp so migrated configs preserve ExaBGP's per-peer
+	// UPDATE building on disk.
+	if envTree := tree.GetContainer("environment"); envTree != nil && isRoot {
+		buf.WriteString(indent)
+		buf.WriteString("environment {\n")
+		serializeTreeIndent(envTree, buf, indent+"\t", false)
+		buf.WriteString(indent)
+		buf.WriteString("}\n")
+	}
+
+	// Write reactor container (environment > reactor).
+	if reactorTree := tree.GetContainer("reactor"); reactorTree != nil {
+		buf.WriteString(indent)
+		buf.WriteString("reactor {\n")
+		serializeTreeIndent(reactorTree, buf, indent+"\t", false)
+		buf.WriteString(indent)
+		buf.WriteString("}\n")
+	}
+
 	// Write the bus root (internal and external endpoints with their receive/send
 	// filters) before the bgp root so operators see declared endpoints first.
 	if bus := tree.GetContainer(busContainerKey); bus != nil && isRoot {
@@ -331,6 +351,30 @@ func serializeTreeIndent(tree *config.Tree, buf *textbuf.Buffer, indent string, 
 		buf.WriteString(indent)
 		buf.WriteString("hostname {\n")
 		serializeTreeIndent(hostname, buf, indent+"\t", false)
+		buf.WriteString(indent)
+		buf.WriteString("}\n")
+	}
+
+	// Write graceful-restart container (session > capability > graceful-restart)
+	// and its short-lived / long-lived sub-containers (ze-graceful-restart.yang).
+	if gr := tree.GetContainer(capabilityGracefulRestart); gr != nil {
+		buf.WriteString(indent)
+		buf.WriteString("graceful-restart {\n")
+		serializeTreeIndent(gr, buf, indent+"\t", false)
+		buf.WriteString(indent)
+		buf.WriteString("}\n")
+	}
+	if shortLived := tree.GetContainer("short-lived"); shortLived != nil {
+		buf.WriteString(indent)
+		buf.WriteString("short-lived {\n")
+		serializeTreeIndent(shortLived, buf, indent+"\t", false)
+		buf.WriteString(indent)
+		buf.WriteString("}\n")
+	}
+	if longLived := tree.GetContainer("long-lived"); longLived != nil {
+		buf.WriteString(indent)
+		buf.WriteString("long-lived {\n")
+		serializeTreeIndent(longLived, buf, indent+"\t", false)
 		buf.WriteString(indent)
 		buf.WriteString("}\n")
 	}

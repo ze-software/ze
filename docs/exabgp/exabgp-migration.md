@@ -278,10 +278,12 @@ stated `hold-time` is carried as it is.
 ExaBGP enables Graceful Restart without a time (a bare `graceful-restart;`, or
 `graceful-restart 0;`) by advertising the neighbor's hold time as the Restart
 Time, capped at 4095, the most the twelve-bit field holds. Ze's `restart-time`
-defaults to 120, so the migration writes that time explicitly:
-`graceful-restart 180` for a neighbor with no `hold-time`. A stated time is
-carried as it is.
-<!-- source: internal/exabgp/migration/migrate_defaults.go -- exabgpHoldTimeDefault, exabgpGracefulRestartTime, migratedCapabilityValue -->
+defaults to 120, so the migration writes that time explicitly inside Ze's
+`short-lived` container: `graceful-restart { short-lived { restart-time 180; } }`
+for a neighbor with no `hold-time`. A stated time is carried the same way, and
+`graceful-restart disable;` omits the container so Graceful Restart is not
+advertised.
+<!-- source: internal/exabgp/migration/migrate_defaults.go -- exabgpHoldTimeDefault, exabgpGracefulRestartTime, migratedGracefulRestartValue -->
 <!-- source: internal/exabgp/migration/migrate.go -- copySimpleFields, migrateCapability -->
 
 #### auto-flush

@@ -151,11 +151,11 @@ func neighborNeedsRIB(neighborTree *config.Tree) bool {
 		if cap.GetContainer("graceful-restart") != nil {
 			return true
 		}
-		if _, ok := cap.GetFlex("graceful-restart"); ok {
+		if v, ok := cap.GetFlex("graceful-restart"); ok && !isExaBGPDisabledValue(v) {
 			return true
 		}
 		// route-refresh requires RIB for refresh response.
-		if _, ok := cap.GetFlex("route-refresh"); ok {
+		if v, ok := cap.GetFlex("route-refresh"); ok && !isExaBGPDisabledValue(v) {
 			return true
 		}
 	}
@@ -843,6 +843,13 @@ func migrateCapability(src, dst *config.Tree) {
 			}
 			// Check for value form (e.g., graceful-restart 120;).
 			if v, ok := srcCap.GetFlex(field); ok {
+				if field == capabilityGracefulRestart {
+					if gr := migratedGracefulRestartValue(src, v); gr != nil {
+						dstCap.SetContainer(field, gr)
+						hasCapabilities = true
+					}
+					continue
+				}
 				dstCap.Set(field, migratedCapabilityValue(src, field, v))
 				hasCapabilities = true
 			}

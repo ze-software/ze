@@ -104,7 +104,19 @@ func TestMigrateGracefulRestartTimeFromHoldTime(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			input := "neighbor 10.0.0.1 {\n\tlocal-as 65001\n\tpeer-as 65002\n" + tt.hold +
 				"\tcapability {\n\t\t" + tt.gr + "\n\t}\n}\n"
-			requireLine(t, migrateNeighborOutput(t, input), "graceful-restart", tt.want)
+			output := migrateNeighborOutput(t, input)
+			caps := peerCapabilityMap(t, output)
+			grMap, ok := caps["graceful-restart"].(map[string]any)
+			if !ok {
+				t.Fatalf("graceful-restart must lower to a map, got %T:\n%s", caps["graceful-restart"], output)
+			}
+			shortMap, ok := grMap["short-lived"].(map[string]any)
+			if !ok {
+				t.Fatalf("graceful-restart must contain short-lived container:\n%s", output)
+			}
+			if got := shortMap["restart-time"]; got != tt.want {
+				t.Fatalf("short-lived restart-time = %v, want %q:\n%s", got, tt.want, output)
+			}
 		})
 	}
 }
