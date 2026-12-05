@@ -325,4 +325,4 @@ zero-length next hop as the default for all other peers.
 
 ---
 
-**Last Updated:** 2026-02-22
+**Last Updated:** 2026-12-05

@@ -1,8 +1,11 @@
 # ExaBGP to Ze Code Map
 
-> **Note:** This code map was generated in January 2026 and many file paths are now stale
-> due to package restructuring. The `capability/` directory was consolidated from ~16 files
-> to ~6, and `message/` was reorganized. See `./le repo inventory` for current package layout.
+> **Historical snapshot (superseded):** This code map was generated in January 2026
+> and is retained only for historical reference. File paths, package boundaries
+> (`internal/core/bgp/` vs `internal/component/bgp/`), and the ExaBGP bridge layout
+> (`internal/exabgp/`, `internal/plugins/exabgp/`) have changed substantially.
+> Run `./le repo inventory` and read [exabgp-bridge.md](../architecture/exabgp-bridge.md)
+> for the current codebase layout.
 
 ## TL;DR (Read This First)
 

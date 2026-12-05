@@ -467,13 +467,14 @@ than inside a shared in-daemon fleet. The differences from ExaBGP are:
   or peer also announced. In ExaBGP, last-announcer ownership means one script's
   exit withdraws a route another script announced earlier
   (`internal/component/bgp/reactor/origin_runtime.go` -- `EndOriginOwnerWithPolicy`).
-- **Virtual session capabilities are declared per wrapper.** Address families,
-  route-refresh, and ADD-PATH are stated at Stage 3 from the wrapper's
-  `--family`, `--route-refresh`, and `--add-path` flags (written on the `run`
-  line by `ze exabgp migrate`), never by a separate config root. Two endpoints
+- **Virtual session capabilities are declared per wrapper.** Address families
+  (`--family`) are declared at Stage 1, while route-refresh (`--route-refresh`)
+  and ADD-PATH (`--add-path`) are declared at Stage 3 from the wrapper's flags
+  (written on the `run` line by `ze exabgp migrate`), never by a separate config
+  root. Two endpoints
   declaring the same capability code with identical payload bytes deduplicate on
   the wire; differing values for the same capability code toward one real peer
-  are refused (`internal/plugins/exabgp/main_sdk.go` -- `runSDKMode`).
+  are refused (`internal/plugins/exabgp/main_sdk.go` -- `runSDKMode`, `buildRegistration`, `buildCapabilityDecls`).
 - **Process restart limits and runtime `api version` exit behavior.** When a
   script exits, its wrapper exits with the script's outcome, and Ze's process
   manager restarts the endpoint according to `external { respawn }`. Ze allows

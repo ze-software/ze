@@ -1,10 +1,12 @@
 # ZeBGP vs ExaBGP Implementation Comparison Report
 
-> **Note:** This report was generated in December 2025 and has not been updated to reflect
-> subsequent development. Many features listed as "missing" have since been implemented,
-> including: VPLS, RTC, config reload, Adj-RIB-In/Out, FlowSpec, Graceful Restart,
-> and dynamic peer management. Capability count has increased from 9 to 12+.
-> See `docs/features.md` for the current feature list.
+> **Historical snapshot (superseded):** This report was generated in December 2025
+> against an early ZeBGP prototype and is retained only for historical reference.
+> Do not use it to judge current Ze behavior or missing features: VPLS, RTC, config
+> reload, Adj-RIB-In/Out, FlowSpec, Graceful Restart, dynamic peers, and the
+> ExaBGP bus wrapper have since landed. For current behavior, see
+> [exabgp-bridge.md](../architecture/exabgp-bridge.md),
+> [exabgp-differences.md](exabgp-differences.md), and `docs/features.md`.
 
 **Generated:** 2025-12-20
 **Purpose:** Identify logic differences between ZeBGP (Go) and ExaBGP (Python) implementations

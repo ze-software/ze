@@ -54,8 +54,9 @@ out of the command, and the next section says what that cost.
 
 Up, `bridge_event.go` reads one ze event into a `bridge.Event`. Each encoder
 renders that. `exabgpJSON` writes one JSON object per event, in envelope version
-6.0.0. `AppendText` writes ExaBGP's one-event-per-line text. A script's own
-`encoder` leaf decides which one it gets.
+6.0.0. `AppendText` writes ExaBGP's one-event-per-line text. The wrapper's
+`--encoder` flag on the endpoint's `run` line (written by `ze exabgp migrate`
+from the ExaBGP process's `encoder` leaf) decides which one it gets.
 
 Every JSON line's `neighbor` states `address` and `asn`, both halves, and
 `router-id` when the session has one. Only a BGP message (open, update,
@@ -220,21 +221,23 @@ Ze's `connected` event is ExaBGP's state `connected` under `neighbor-changes`
 (`neighbor 192.0.2.1 connected` on the text line), and ze's `fsm` event is
 ExaBGP's `fsm` with the state entered, under the `fsm` key. Ze's `signal`
 event is ExaBGP's `signal`, `"code": "15", "name": "SIGTERM"` inside
-`neighbor`, under the `signal` key, and gets no text line, as in ExaBGP. When
-the engine stops the bridge, which it does by closing the plugin's connection
-with no `bye` (`ProcessManager.Stop`), both runners write every script
-ExaBGP's shutdown line in the script's own format, whatever its api block
-grants: `{"notification": "shutdown", "type": "notification"}` in JSON and
-`shutdown <pid> <ppid>` in text, the ids being the bridge's own. The line
-goes behind whatever the script was already sent, then the script's stdin
-closes, and the runner waits for each script to read up to that EOF and exit
-before it kills the rest. The wait is one second for all the scripts together,
-and a script still running when it ends is logged and killed. ExaBGP gives a
-script the same chance: it writes the line, then sends SIGTERM and waits up to
-two seconds before it kills. The external runner gets that chance only on
-Linux: elsewhere the engine kills a stopped plugin's process group at once
-(`docs/architecture/api/process-protocol.md`), so its scripts seldom see the
-line, and `exabgp-bridge-shutdown-external.ci` runs in the Linux guest.
+`neighbor`, under the `signal` key, and gets no text line, as in ExaBGP. When the engine stops a bus endpoint wrapper (`ze exabgp plugin` over TLS,
+via `ProcessManager.Stop` or `SIGTERM`/`SIGINT`), the wrapper's `bridgerun`
+runner (`Fleet.Shutdown`) writes the script ExaBGP's shutdown line in the
+script's own format, whatever its api block grants:
+`{"notification": "shutdown", "type": "notification"}` in JSON and
+`shutdown <pid> <ppid>` in text, the ids being the wrapper's own pid and ppid.
+(The standalone stdin/stdout runner `bridge.Bridge` exits on stdin EOF without
+writing a shutdown line.) The line is delivered on the script's prioritized
+control path behind earlier control replies, then the script's stdin closes,
+and the runner waits for the script to read up to that EOF and exit before it
+kills it. The wait is one second, and a script still running when it ends is
+logged and killed. ExaBGP gives a script the same chance: it writes the line,
+then sends SIGTERM and waits up to two seconds before it kills. The external
+runner gets that chance only on Linux: elsewhere the engine kills a stopped
+plugin's process group at once (`docs/architecture/api/process-protocol.md`),
+so its scripts seldom see the line, and `exabgp-bridge-shutdown-external.ci`
+runs in the Linux guest.
 <!-- source: internal/exabgp/bridge/bridge_event_fsm.go -- writeSignal -->
 <!-- source: internal/exabgp/bridge/bridge_shutdown.go -- ShutdownLine -->
 <!-- source: internal/plugins/exabgp/bridgerun/fleet.go -- Fleet.Shutdown -->
@@ -445,11 +448,14 @@ and it is spelled the same on both sides.
 The passthrough used to be wider, and what it carried is gone. ze declared a bare
 form for each `announce` and `withdraw` command, a script reached those forms
 through the passthrough, and no ExaBGP spelling collided with one of them because
-ExaBGP spells its own forms `route` or a family. Those six forms are translator
-output now: `announce route <prefix>` becomes `send bgp * unicast ...` and the
-family forms follow, so a genuine ExaBGP script reaches them by writing ExaBGP.
-That is a gain rather than a break, because the bare ExaBGP form did not work at
-all before the translator learned it.
+ExaBGP spells its own forms `route` or a family. Those six wire methods remain
+Ze's own operator CLI origination commands (`send bgp <selector> unicast ...`,
+etc.), while the translator converts every ExaBGP route announcement and
+withdrawal (`announce route`, `withdraw route`, and the family forms) into
+`send bgp <selector> update text ...` (`peer-update`), so a genuine ExaBGP
+script reaches the BGP engine by writing ExaBGP. That is a gain rather than a
+break, because the bare ExaBGP form did not work at all before the translator
+learned it.
 
 What remained of the passthrough after that was an untyped path from a script's
 stdout to ze's dispatcher, by which a script could type any ze command. A line
@@ -463,9 +469,9 @@ before the narrowing landed).
 
 | Wire method | How a script reaches it | What a rename costs |
 |---|---|---|
-| `announce-unicast`, `announce-blackhole`, `announce-flowspec`, `withdraw-tag`, `withdraw-id`, `withdraw-all` | translator output, from `announce route`, `withdraw route` and the family forms. An operator types the ze spelling at ze's own CLI | nothing for a script |
+| `announce-unicast`, `announce-blackhole`, `announce-flowspec`, `withdraw-tag`, `withdraw-id`, `withdraw-all` | not emitted by the translator; these are Ze's own operator CLI commands (`send bgp <selector> unicast`, etc.). ExaBGP `announce route`, `withdraw route`, and family forms translate to `peer-update` | nothing for a script |
 | `help` | passthrough, with one spelling on both sides | a break for a script that asks for help |
-| `peer-update` | translator output, from `neighbor <address> announce` | one edit in the translator, done: the translator writes `send bgp <selector> update text ...` |
+| `peer-update` | translator output, from `announce route`, `withdraw route`, `neighbor <address> announce`, and the family forms | one edit in the translator, done: the translator writes `send bgp <selector> update text ...` |
 | `peer-raw` | neither, because the translator never writes the word `raw` | one edit, done |
 
 `ze-meta:bgp-help` is the one member `bridgeSurface` keeps, so the eight BGP methods
@@ -482,9 +488,11 @@ ExaBGP's bytes, then `done`:
 | `ping`, `session ping`, `ping <client-uuid> <client-start-time>` | `{"pong": "<uuid>", "active": true}` |
 | any of these with the word `text` | `pong <uuid> active=true` |
 
-The UUID is a version 4 UUID drawn once per process, as ExaBGP draws its
-`daemon_uuid` once per reactor, so every script of one ze daemon reads the same
-value. `active` is always true: ExaBGP keeps no list of clients and answers
+The UUID is a version 4 UUID drawn once per wrapper process (`ze exabgp plugin`):
+unlike ExaBGP's single reactor-wide `daemon_uuid`, each endpoint wrapper process
+draws its own UUID and keeps it stable for the lifetime of that wrapper
+(`docs/exabgp/exabgp-differences.md`, "One wrapper endpoint per script").
+`active` is always true: ExaBGP keeps no list of clients and answers
 true. The answer line is written whatever the ack state, and only the `done`
 follows it, because ExaBGP writes the pong with `processes.write` and the
 `done` with `answer_done_sync`.
@@ -503,8 +511,8 @@ otherwise, as ExaBGP's `_answers_in_json` decides:
 ExaBGP Daemon Status
 ====================
 Version: 6.0.0
-UUID: <the ping UUID>
-PID: <ze's pid>
+UUID: <the wrapper's ping UUID>
+PID: <the wrapper's pid>
 Uptime: 0h 1m 5s
 Peers: 1
   - neighbor 127.0.0.1 local-ip 127.0.0.1 local-as 65535 peer-as 65535 router-id 127.0.0.1 family-allowed in-open: ESTABLISHED
@@ -822,9 +830,9 @@ the packet line of an OPEN then carries the empty session: no family, hold time
 Ze states the block once, in its own `bgp:negotiated` event, so the wrapper
 keeps it per `(peer, connectionID)` in `bridge.Sessions`, from that event to
 the peer's `down`, ensuring reconnects never reuse a stale `negotiated` block
-even if `bgp:state` is not delivered. `as4` and `context_id` are stamped on
-`bgp:update` events so `overlayASPath` needs no hidden `bgp:negotiated`
-subscription. The engine emits `negotiated` on entry to OpenConfirm, before the
+even if `bgp:state` is not delivered. `"asn4"` is stamped on `bgp:update`
+events (`internal/component/bgp/format/text_update.go`) so `overlayASPath`
+needs no hidden `bgp:negotiated` subscription. The engine emits `negotiated` on entry to OpenConfirm, before the
 KEEPALIVE that answers the peer's OPEN (`Peer.announceNegotiated`), so both
 OpenConfirm KEEPALIVE lines carry the session's block, as the pin writes them,
 and the OPEN lines of a first session carry the empty session. `Event.ForGrant`
@@ -1037,8 +1045,8 @@ for two others. The bridge answers each the way ExaBGP 6.0 does.
 | A route line holding a `\u` escape without four hexadecimal digits | refused, naming the escape and the two ways to write it |
 | `split /<n>` shorter than the prefix | the prefix is sent whole, the line is done, a warning says so |
 | `watchdog` or `name` as the last word of a route line | the route is sent with neither, as ExaBGP reads the empty word there; for `watchdog` a warning says the route went to no watchdog and names the fix, `watchdog <name>` |
-| `watchdog <name>` on an API route | the route is the watchdog's, as at the 6.0 pin (`announce_route` gives it to `add_to_rib_watchdog` with its owner, ExaBGP c43f90f79): the bridge hands it to the `bgp-watchdog` plugin with `request bgp watchdog give`, which sends it now, or, with the `withdraw` flag, holds it until `announce watchdog <name>`. `announce watchdog <name>` and `withdraw watchdog <name>` move it with the watchdog's configured routes. A withdrawal of the route ignores the watchdog, as `withdraw_route` does. A refused send (the peer does not attach `bgp-watchdog` with `send [ update ]`) is answered `error`, never `done`. 5.0.1 and 4.2 sent such a route at once (`inject_change`); a script written for them that names a watchdog now waits on it |
-| The script that gave a watchdog routes exits, with `on-exit withdraw` | before the exit's own withdrawals, the bridge sends `request bgp watchdog forget <script>`: the plugin withdraws the given routes it holds announced, restoring a configured route of the same prefix, and forgets them all, so a later `announce watchdog <name>` does not bring them back (`_forget_watchdog_owner`, `withdraw_owner`, `rib/outgoing.py` at the pin) |
+| `watchdog <name>` on an API route | the route is the watchdog's, as at the 6.0 pin (`announce_route` gives it to `add_to_rib_watchdog` with its owner, ExaBGP c43f90f79): the bridge hands it to the `bgp-watchdog` plugin with `request bgp watchdog give`, which sends it now, or, with the `withdraw` flag, holds it until `announce watchdog <name>`. `announce watchdog <name>` and `withdraw watchdog <name>` move it with the watchdog's configured routes. A withdrawal of the route ignores the watchdog, as `withdraw_route` does. A refused send (for example, `bgp-watchdog` is not declared as a `bus > endpoint` or its bus policy refuses sending updates to the peer) is answered `error`, never `done`. 5.0.1 and 4.2 sent such a route at once (`inject_change`); a script written for them that names a watchdog now waits on it |
+| The script that gave a watchdog routes exits, with `on-exit withdraw` | the BGP engine withdraws the endpoint's originated routes, and `bgp-watchdog` reacts to the generic `bus:participant-exit` lifecycle message by withdrawing the given routes it holds announced, restoring a configured route of the same prefix, and forgetting them all, so a later `announce watchdog <name>` does not bring them back (`_forget_watchdog_owner`, `withdraw_owner`, `rib/outgoing.py` at the pin) |
 
 The route with no carrying peer is refused by Ze itself, as ExaBGP refuses it:
 `update text` asks the reactor whether any selected peer is configured for each
@@ -1253,21 +1261,26 @@ its script's exit and writes no withdrawals to stdout.
 
 ## One script cannot stall another
 
-Each script runs in its own endpoint process with its own bounded stdin queue
-(1000 lines) and writer goroutine. A script that stops reading fills only its
-own pipe and queue, where excess lines are dropped and counted without blocking
-other endpoints or the daemon's event loop. Having one writer goroutine also
-guarantees that an event and an ack never interleave on a single line.
+Each script runs in its own endpoint process with its own bounded stdin event
+queue (1000 lines), a prioritized lossless control channel for command replies
+(`done`, `error`, `pong`, `status`) and the shutdown line, and a single writer
+goroutine. A script that stops reading fills only its own pipe and event queue,
+where excess BGP events are dropped and counted without blocking other endpoints
+or the daemon's event loop, while command replies and shutdown notices are never
+dropped behind an event burst. Having one writer goroutine also guarantees that
+an event and an ack never interleave on a single line.
 
-<!-- source: internal/plugins/exabgp/bridgerun/script.go -- queueDepth, script.send -->
+<!-- source: internal/plugins/exabgp/bridgerun/script.go -- queueDepth, script.send, script.sendControl -->
 
 ## Virtual session capabilities and migration output
 
-A script's virtual session capabilities — address families, route refresh, and
-ADD-PATH — are declared in the plugin protocol at Stage 1 from the wrapper's
-`run`-line flags (`--family`, `--route-refresh`, `--add-path`), never from a
-bridge config section. `ze exabgp migrate` reads them from the ExaBGP
-configuration and writes them onto each endpoint's `run` line. When two
+A script's virtual session capabilities are declared in the plugin protocol
+from the wrapper's `run`-line flags, never from a bridge config section:
+address families (`--family`) are declared at Stage 1 (`buildRegistration`),
+while route refresh (`--route-refresh`) and ADD-PATH (`--add-path`) are
+declared at Stage 3 (`buildCapabilityDecls`, scoped to the peers permitted by
+`send > to`). `ze exabgp migrate` reads them from the ExaBGP configuration and
+writes them onto each endpoint's `run` line. When two
 endpoints declare the same capability code with identical payload bytes toward
 one peer, the wire OPEN deduplicates them cleanly; differing values of one
 capability code toward one real peer are refused at start and at verify naming

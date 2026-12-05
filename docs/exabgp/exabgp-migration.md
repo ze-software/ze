@@ -19,8 +19,8 @@ Ze aims for **easy migration from ExaBGP**, not 100% compatibility.
 - Deprecated ExaBGP syntax MUST be migrated automatically
 
 ### 2. API Output
-- Ze uses different JSON structure for UPDATE events
-- Differences documented below
+- Native Ze plugins use Ze's JSON structure for UPDATE events (differences documented below)
+- Existing ExaBGP scripts run through the `ze exabgp plugin` wrapper keep ExaBGP's JSON or text wire format without rewriting their parser (see [Running ExaBGP Plugins](#running-exabgp-plugins) and [exabgp-differences.md](exabgp-differences.md))
 
 ### 3. API Commands
 - Ze MAY extend command syntax
@@ -395,4 +395,4 @@ process manager restarts the endpoint according to `external { respawn }`. See
 
 ---
 
-**Updated:** 2026-11-25
+**Updated:** 2026-12-05
