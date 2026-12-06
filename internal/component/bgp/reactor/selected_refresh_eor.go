@@ -153,6 +153,9 @@ func (s *Session) routeRefreshBoRRBeforeEOR(body []byte) bool {
 // It MUST NOT be copied into a replacement observedBGPWriter.
 func (w *observedBGPWriter) complete(frame []byte) {
 	w.session.wireMessages.sent.Add(1)
+	if len(frame) >= message.HeaderLen {
+		w.session.sessionMessages.addSent(msgtype.MessageType(frame[18]))
+	}
 	if peer := w.session.peerWireMessages; peer != nil {
 		peer.sent.Add(1)
 	}

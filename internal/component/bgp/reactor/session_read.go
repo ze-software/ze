@@ -157,6 +157,7 @@ func (s *Session) observeReceivedFrame(kind msgtype.MessageType, wire []byte) {
 		return
 	}
 	s.wireMessages.received.Add(1)
+	s.sessionMessages.addReceived(kind)
 	if s.peerWireMessages != nil {
 		s.peerWireMessages.received.Add(1)
 	}

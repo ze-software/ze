@@ -1,0 +1,107 @@
+// VALIDATES: `show bgp peer <sel> detail | session-facts` dispatches through the
+// registered pipe filter, orders rows by numeric address/port/canonical path,
+// preserves multiple peers sharing an IP on different ports, and answers an
+// empty slice with no error on an empty match.
+// PREVENTS: dropping a second same-IP peer or mis-sorting rows in session-facts.
+
+package peer
+
+import (
+	"encoding/json"
+	"net/netip"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
+
+func TestSessionFactsPipeDispatchesOrderedAndPreservesSameIPPeers(t *testing.T) {
+	reactor := &mockReactor{
+		peers: []plugin.PeerInfo{
+			{
+				Address:     netip.MustParseAddr("192.0.2.10"),
+				RemotePort:  179,
+				Name:        "ten",
+				LocalAS:     65000,
+				PeerAS:      rpc.RemoteASOf(65010),
+				FSMState:    fsmstate.Idle,
+				State:       plugin.PeerStateIdleHold,
+				StateReason: plugin.PeerStateReasonOperatorShutdown,
+			},
+			{
+				Address:    netip.MustParseAddr("192.0.2.2"),
+				RemotePort: 1179,
+				Name:       "edge-b",
+				LocalAS:    65000,
+				PeerAS:     rpc.RemoteASOf(65002),
+				FSMState:   fsmstate.Established,
+				State:      plugin.PeerStateEstablished,
+				Uptime:     65 * time.Second,
+			},
+			{
+				Address:    netip.MustParseAddr("192.0.2.2"),
+				RemotePort: 179,
+				Name:       "edge-a",
+				LocalAS:    65000,
+				PeerAS:     rpc.RemoteASOf(65001),
+				FSMState:   fsmstate.Established,
+				State:      plugin.PeerStateEstablished,
+				Uptime:     30 * time.Second,
+			},
+		},
+	}
+
+	ctx := newDispatchContext(reactor)
+
+	// Wildcard returns all 3 peers sorted by numeric IP, then remote port, then canonical path.
+	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer * detail | session-facts")
+	require.NoError(t, err)
+	require.Equal(t, plugin.StatusDone, resp.Status)
+
+	raw, err := json.Marshal(resp.Data)
+	require.NoError(t, err)
+
+	var all struct {
+		Peers []map[string]any `json:"peers"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &all))
+	require.Len(t, all.Peers, 3)
+	assert.Equal(t, "192.0.2.2", all.Peers[0]["address"])
+	assert.Equal(t, float64(179), all.Peers[0]["remote-port"])
+	assert.Equal(t, "/bgp/peer/edge-a", all.Peers[0]["canonical-path"])
+	assert.Equal(t, "192.0.2.2", all.Peers[1]["address"])
+	assert.Equal(t, float64(1179), all.Peers[1]["remote-port"])
+	assert.Equal(t, "/bgp/peer/edge-b", all.Peers[1]["canonical-path"])
+	assert.Equal(t, "192.0.2.10", all.Peers[2]["address"])
+	assert.Equal(t, "operator-shutdown", all.Peers[2]["state-reason"])
+
+	// Exact IP preserves BOTH same-IP peers on different ports.
+	resp, err = ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer 192.0.2.2 detail | session-facts")
+	require.NoError(t, err)
+	raw, err = json.Marshal(resp.Data)
+	require.NoError(t, err)
+	var sameIP struct {
+		Peers []map[string]any `json:"peers"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &sameIP))
+	require.Len(t, sameIP.Peers, 2)
+	assert.Equal(t, "/bgp/peer/edge-a", sameIP.Peers[0]["canonical-path"])
+	assert.Equal(t, "/bgp/peer/edge-b", sameIP.Peers[1]["canonical-path"])
+
+	// Non-matching IP returns an empty peers slice with no error.
+	resp, err = ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer 198.51.100.1 detail | session-facts")
+	require.NoError(t, err)
+	raw, err = json.Marshal(resp.Data)
+	require.NoError(t, err)
+	var empty struct {
+		Peers []map[string]any `json:"peers"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &empty))
+	require.NotNil(t, empty.Peers)
+	assert.Empty(t, empty.Peers)
+}

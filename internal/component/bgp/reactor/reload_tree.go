@@ -27,6 +27,19 @@ func (r *Reactor) SetTreeReloadFunc(fn TreeReloadFunc) {
 	r.treeReloadFunc = fn
 }
 
+// StaticPeersFromTreeFunc resolves the concrete static peers of an immutable
+// applied configuration tree for read-only peer inspection, skipping incomplete
+// peers and excluding addressless dynamic templates.
+type StaticPeersFromTreeFunc func(tree map[string]any) ([]*PeerSettings, error)
+
+// SetStaticPeersFromTreeFunc installs the read-only static peer resolver used
+// by AppliedStaticPeers.
+func (r *Reactor) SetStaticPeersFromTreeFunc(fn StaticPeersFromTreeFunc) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.staticPeersFromTreeFunc = fn
+}
+
 // loadPeersFromConfig loads the peers of the whole configuration tree the
 // reload coordinator hands ApplyConfigDiff.
 //

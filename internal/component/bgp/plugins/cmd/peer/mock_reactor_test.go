@@ -333,7 +333,7 @@ func (m *mockReactor) SoftClearPeer(sel *selector.Selector, _ plugin.Sender) ([]
 // which writes the file that path names.
 func newTestContext(reactor plugin.ReactorLifecycle) *pluginserver.CommandContext {
 	server, _ := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
-	return &pluginserver.CommandContext{Server: server}
+	return &pluginserver.CommandContext{Server: server, Sender: plugin.OperatorSender()}
 }
 
 func (m *mockReactor) WithdrawAdvertised(_ context.Context, sel *selector.Selector, afi uint16, safi uint8, _ plugin.Sender) (int, error) {

@@ -553,7 +553,7 @@ func defaultNamespaceDeclarations(namespace string) ([]rpc.MessageSendDecl, []rp
 	if namespace == "" {
 		return nil, nil
 	}
-	if reg := registry.Lookup(namespace); reg != nil {
+	if reg := registry.LookupWithoutYANG(namespace); reg != nil {
 		if len(reg.Sends) > 0 {
 			return reg.Sends, reg.Receives
 		}
@@ -1268,6 +1268,7 @@ func (g *DeliveryGraph) Len() int {
 func (s *Server) SetBusConfig(cfg plugin.BusConfig) {
 	cloned := cfg.Clone()
 	s.busConfig.Store(&cloned)
+	s.appliedGen.Add(1)
 }
 
 // SetBusConfigTree publishes the active (or in-flight reload) config tree for
@@ -1277,10 +1278,12 @@ func (s *Server) SetBusConfig(cfg plugin.BusConfig) {
 func (s *Server) SetBusConfigTree(tree map[string]any) {
 	if tree == nil {
 		s.busConfigTree.Store(nil)
+		s.appliedGen.Add(1)
 		return
 	}
 	t := tree
 	s.busConfigTree.Store(&t)
+	s.appliedGen.Add(1)
 }
 
 // currentBusConfigTree returns the atomic config-tree snapshot governing
@@ -1435,6 +1438,7 @@ func (s *Server) swapDeliveryGraphLocked(
 	if prev := s.deliveryGraph.Swap(g); prev != nil {
 		s.prevDeliveryGraph.Store(prev)
 	}
+	s.appliedGen.Add(1)
 	return g, nil
 }
 
@@ -1482,9 +1486,12 @@ func (s *Server) collectBusEndpointInputs(namespace string, busCfg plugin.BusCon
 // bootSchemas is supplied only by Stage 1 validation of the initial config.
 // Read it alongside the live registration for each current process lifetime.
 func (s *Server) busEndpointInputs(namespace string, busCfg plugin.BusConfig, bootSchemas *[]busTagSource) []BusParticipantInput {
+	return s.busEndpointInputsWithTree(namespace, busCfg, s.currentBusConfigTree(), bootSchemas)
+}
+
+func (s *Server) busEndpointInputsWithTree(namespace string, busCfg plugin.BusConfig, cfgTree map[string]any, bootSchemas *[]busTagSource) []BusParticipantInput {
 	seen := make(map[string]bool)
 	var out []BusParticipantInput
-	cfgTree := s.currentBusConfigTree()
 
 	addEndpoint := func(epName, regName string, liveReg *plugin.PluginRegistration) {
 		if epName == "" {
@@ -1495,6 +1502,25 @@ func (s *Server) busEndpointInputs(namespace string, busCfg plugin.BusConfig, bo
 		}
 		seen[epName] = true
 		if regName == namespace && epName == namespace {
+			return
+		}
+		var compiled *registry.Registration
+		if regName != "" {
+			compiled = registry.LookupWithoutYANG(regName)
+		}
+		// A plugin that declares several participant nodes hosts them: its
+		// configured entries are the participants, supplied by the graph it
+		// publishes, and it is no endpoint itself. Its declaration decides
+		// that, never the graph's namespace alone: the namespace stays empty
+		// until the host's first publication, which its own Stage 2 configure
+		// triggers, so an endpoint compiled before then would hand the host a
+		// scope that the published graph no longer holds.
+		if compiled != nil && epName == regName && hostsParticipants(compiled.ParticipantNodes) {
+			return
+		}
+		// An external plugin declares its nodes at Stage 1, so its live
+		// registration decides the same for it.
+		if compiled == nil && liveReg != nil && hostsParticipants(liveReg.ParticipantNodes) {
 			return
 		}
 		if regName == "" && (liveReg == nil || (!liveReg.Done && len(liveReg.Sends) == 0 && len(liveReg.Receives) == 0 && !liveReg.WantsValidateOpen)) {
@@ -1512,15 +1538,13 @@ func (s *Server) busEndpointInputs(namespace string, busCfg plugin.BusConfig, bo
 			sends = liveReg.Sends
 			receives = liveReg.Receives
 		}
-		if regName != "" {
-			if compiled := registry.Lookup(regName); compiled != nil {
-				if len(sends) == 0 && len(receives) == 0 {
-					sends = compiled.Sends
-					receives = compiled.Receives
-				}
-				if compiled.Name != namespace {
-					singletonPath = singletonParticipantPath(compiled.ParticipantNodes)
-				}
+		if compiled != nil {
+			if len(sends) == 0 && len(receives) == 0 {
+				sends = compiled.Sends
+				receives = compiled.Receives
+			}
+			if compiled.Name != namespace {
+				singletonPath = singletonParticipantPath(compiled.ParticipantNodes)
 			}
 		}
 		if liveReg != nil && liveReg.WantsValidateOpen && namespace != "" {
@@ -1587,7 +1611,7 @@ func (s *Server) busEndpointInputs(namespace string, busCfg plugin.BusConfig, bo
 		// Only endpoints absent from pm and s.config reach here. Never infer a
 		// compiled registration when cfgTree declares the endpoint as external
 		// (AC-13, R-4).
-		if !isExternalBusEndpointInTree(cfgTree, epName) && registry.Lookup(epName) != nil {
+		if !isExternalBusEndpointInTree(cfgTree, epName) && registry.LookupWithoutYANG(epName) != nil {
 			regName = epName
 		}
 		addEndpoint(epName, regName, nil)
@@ -1614,6 +1638,15 @@ func isExternalBusEndpointInTree(cfgTree map[string]any, epName string) bool {
 	}
 	_, hasExternal := epMap["external"]
 	return hasExternal
+}
+
+// hostsParticipants reports whether nodes declare participants other than the
+// plugin itself: nodes are declared, and they do not name one singleton path.
+func hostsParticipants(nodes []rpc.ParticipantNodeDecl) bool {
+	if len(nodes) == 0 {
+		return false
+	}
+	return singletonParticipantPath(nodes) == ""
 }
 
 func singletonParticipantPath(nodes []rpc.ParticipantNodeDecl) string {

@@ -17,7 +17,7 @@ import (
 // simulating the production dispatch chain.
 func newDispatchContext(reactor plugin.ReactorLifecycle) *pluginserver.CommandContext {
 	server, _ := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
-	return &pluginserver.CommandContext{Server: server}
+	return &pluginserver.CommandContext{Server: server, Sender: plugin.OperatorSender()}
 }
 
 // TestDispatchPeerListRequiresShowVerb verifies "peer list" requires the show verb.

@@ -164,6 +164,13 @@ type Server struct {
 	startupDone        chan struct{} // closed when signalStartupComplete runs
 	startupDoneOnce    sync.Once
 	postStartupStarted atomic.Bool // Replacements admitted during the initial fan-out owe the same callback.
+	// postStartupHeld is true from HoldPostStartup until its release: the
+	// daemon-wide fan-out and every single delivery wait for the owner that
+	// starts after the plugins (poststartup.go).
+	postStartupHeld atomic.Bool
+	// postStartupOwed records that startup completed while the fan-out was
+	// held, so the release makes it. Guarded by lifecycleMu.
+	postStartupOwed bool
 	// lastStopRecorded is true once this server wrote the last-stop record
 	// (last_stop.go), so its own startup end does not delete it as a clean start.
 	lastStopRecorded atomic.Bool
@@ -215,6 +222,13 @@ type Server struct {
 	doctorWorkersNotify chan struct{}
 
 	txLock txLock // Transaction exclusion (one config transaction at a time)
+
+	// appliedGen advances atomically whenever applied bus config, delivery
+	// graph, reload acceptance, or rollback compensation settles. Read-only
+	// inspection paths check appliedGen and reload state without acquiring
+	// txLock, so polling reads never fail concurrent operator commits.
+	appliedGen          atomic.Uint64
+	readPreviewCompiles atomic.Uint64
 
 	// reloadGen is the monotonic "reload processed" fence surfaced by
 	// `show system reload status`. Advanced by MarkReloadProcessed once a whole
@@ -676,6 +690,12 @@ func (s *Server) Monitors() *MonitorManager {
 // Used by BGP hook implementations to iterate plugin processes.
 func (s *Server) ProcessManager() *process.ProcessManager {
 	return s.procManager.Load()
+}
+
+// SetProcessManager installs a process manager on s. Used by tests that wire
+// process registrations without running the full startup coordinator.
+func (s *Server) SetProcessManager(pm *process.ProcessManager) {
+	s.procManager.Store(pm)
 }
 
 // EventRing returns the global event history ring for CLI queries.
@@ -1188,6 +1208,24 @@ func (s *Server) stopUnderWay() bool {
 	default:
 		return false
 	}
+}
+
+// TearingDown reports whether the whole-daemon teardown has begun: Stop has
+// started closing every plugin, or the server context has ended. A plugin
+// generation that ends from here ends because the daemon stops it, never
+// because it failed or was removed, so its cleanup MUST NOT run the exit
+// policy of a plugin that died (no bus:participant-exit, no route withdrawal).
+// Narrower than IsStopping: across the config fence and the stop drain every
+// plugin connection is still up, and a plugin that ends there ended on its own.
+// Safe for concurrent use.
+func (s *Server) TearingDown() bool {
+	if s.stopping.Load() {
+		return true
+	}
+	if s.ctx == nil {
+		return false
+	}
+	return s.ctx.Err() != nil
 }
 
 // IsStopping reports whether the daemon has begun stopping (shutdown requested,

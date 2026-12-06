@@ -49,13 +49,18 @@ type reloadCompensation struct {
 // claimReloadOwnership runs under transaction exclusion. A no-diff reload also
 // claims its tree: accepting it supersedes an older pending publication.
 func (s *Server) claimReloadOwnership(pending *reloadAcceptance) {
+	s.txLock.mu.Lock()
+	prevOwner := s.txLock.configOwner
+	s.txLock.mu.Unlock()
 	pending.mu.Lock()
 	if !pending.claimed {
-		pending.previous = s.txLock.configOwner
+		pending.previous = prevOwner
 		pending.claimed = true
 	}
 	pending.mu.Unlock()
+	s.txLock.mu.Lock()
 	s.txLock.configOwner = pending
+	s.txLock.mu.Unlock()
 }
 
 // recordReloadCompensation names before and after as what a rejection of this
@@ -119,14 +124,19 @@ func (s *Server) compensateReload(ctx context.Context) error {
 				undo.err = s.restoreReload(pending, undo)
 			}
 			if undo.err != nil {
+				s.txLock.mu.Lock()
 				s.txLock.pendingCompensation = pending
+				s.txLock.mu.Unlock()
 				return &transaction.IncompleteRollbackError{Cause: fmt.Errorf("restore committed configuration: %w", undo.err)}
 			}
 		}
+		s.txLock.mu.Lock()
 		if s.txLock.pendingCompensation == pending {
 			s.txLock.pendingCompensation = nil
 		}
 		s.txLock.configOwner = previous
+		s.txLock.mu.Unlock()
+		s.appliedGen.Add(1)
 		if finished {
 			pending.complete(false)
 		}

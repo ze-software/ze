@@ -148,6 +148,7 @@ func CreateReactorFromTree(tree *config.Tree, configDir, configPath string, plug
 	// started from stdin ("-") or by the chaos in-process run has no file to
 	// re-read, but it still builds peers from its running tree.
 	r.SetTreeReloadFunc(createTreeReloadFunc())
+	r.SetStaticPeersFromTreeFunc(createStaticPeersFromTreeFunc())
 	r.SetDoctorConfigFindings(savedBGPDoctorFindings)
 
 	// Start the Prometheus metrics HTTP exporter from the telemetry config block
@@ -330,6 +331,24 @@ func createTreeReloadFunc() reactor.TreeReloadFunc {
 			return nil, reactor.Globals{}, nil, fmt.Errorf("rebuild config tree: %w", err)
 		}
 		return reloadPeersFromTree(rebuilt)
+	}
+}
+
+func createStaticPeersFromTreeFunc() reactor.StaticPeersFromTreeFunc {
+	return func(tree map[string]any) ([]*reactor.PeerSettings, error) {
+		rebuilt, err := config.TreeFromPluginMap(tree)
+		if err != nil {
+			return nil, fmt.Errorf("rebuild config tree: %w", err)
+		}
+		if rebuilt.GetContainer("bgp") == nil {
+			return nil, nil
+		}
+		parsed, err := peerSettingsFromTree(rebuilt)
+		if err != nil {
+			return nil, err
+		}
+		applyPortOverride(parsed.peers)
+		return parsed.peers, nil
 	}
 }
 

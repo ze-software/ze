@@ -7,9 +7,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ze-software/ze/internal/core/textbuf"
-
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // Message-type label values, the `type` label of
@@ -151,6 +151,96 @@ type peerNotification struct {
 type wireMessageCounts struct {
 	received atomic.Uint64
 	sent     atomic.Uint64
+}
+
+// sessionMessageCounts tracks per-kind complete BGP wire frames on one physical
+// Session. Counts reset naturally when the session is replaced, End-of-RIB is
+// counted once as an UPDATE, and late callbacks stay bound to their session.
+// Safe for concurrent use.
+type sessionMessageCounts struct {
+	openSent             atomic.Uint64
+	openReceived         atomic.Uint64
+	notificationSent     atomic.Uint64
+	notificationReceived atomic.Uint64
+	keepaliveSent        atomic.Uint64
+	keepaliveReceived    atomic.Uint64
+	updateSent           atomic.Uint64
+	updateReceived       atomic.Uint64
+	refreshSent          atomic.Uint64
+	refreshReceived      atomic.Uint64
+}
+
+func (c *sessionMessageCounts) addReceived(kind msgtype.MessageType) {
+	switch kind {
+	case msgtype.TypeOPEN:
+		c.openReceived.Add(1)
+	case msgtype.TypeUPDATE:
+		c.updateReceived.Add(1)
+	case msgtype.TypeNOTIFICATION:
+		c.notificationReceived.Add(1)
+	case msgtype.TypeKEEPALIVE:
+		c.keepaliveReceived.Add(1)
+	case msgtype.TypeROUTEREFRESH:
+		c.refreshReceived.Add(1)
+	default:
+		// Open wire enum: unrecognized message types do not increment a known kind.
+	}
+}
+
+func (c *sessionMessageCounts) addSent(kind msgtype.MessageType) {
+	switch kind {
+	case msgtype.TypeOPEN:
+		c.openSent.Add(1)
+	case msgtype.TypeUPDATE:
+		c.updateSent.Add(1)
+	case msgtype.TypeNOTIFICATION:
+		c.notificationSent.Add(1)
+	case msgtype.TypeKEEPALIVE:
+		c.keepaliveSent.Add(1)
+	case msgtype.TypeROUTEREFRESH:
+		c.refreshSent.Add(1)
+	default:
+		// Open wire enum: unrecognized message types do not increment a known kind.
+	}
+}
+
+func (c *sessionMessageCounts) snapshot() plugin.SessionMessageCounts {
+	return plugin.SessionMessageCounts{
+		OpenSent:             c.openSent.Load(),
+		OpenReceived:         c.openReceived.Load(),
+		NotificationSent:     c.notificationSent.Load(),
+		NotificationReceived: c.notificationReceived.Load(),
+		KeepaliveSent:        c.keepaliveSent.Load(),
+		KeepaliveReceived:    c.keepaliveReceived.Load(),
+		UpdateSent:           c.updateSent.Load(),
+		UpdateReceived:       c.updateReceived.Load(),
+		RefreshSent:          c.refreshSent.Load(),
+		RefreshReceived:      c.refreshReceived.Load(),
+	}
+}
+
+// sessionPrefixCounts tracks cumulative validated NLRI announcements and
+// withdrawals observed on one physical Session before policy. Safe for
+// concurrent use.
+type sessionPrefixCounts struct {
+	received  atomic.Uint64
+	withdrawn atomic.Uint64
+}
+
+func (c *sessionPrefixCounts) add(received, withdrawn uint64) {
+	if received > 0 {
+		c.received.Add(received)
+	}
+	if withdrawn > 0 {
+		c.withdrawn.Add(withdrawn)
+	}
+}
+
+func (c *sessionPrefixCounts) snapshot() plugin.SessionPrefixCounts {
+	return plugin.SessionPrefixCounts{
+		Received:  c.received.Load(),
+		Withdrawn: c.withdrawn.Load(),
+	}
 }
 
 // Stats returns a snapshot of the peer's counters.

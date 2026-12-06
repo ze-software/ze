@@ -34,6 +34,9 @@ type NegotiatedCapabilities struct {
 	pathsLimitSend    map[string]uint16
 	pathsLimitReceive map[string]uint16
 
+	// addPath holds per-family negotiated ADD-PATH directions (RFC 7911).
+	addPath map[family.Family]capability.AddPathMode
+
 	// RFC 4271 Section 4.2: negotiated hold time in seconds.
 	HoldTime uint16
 
@@ -71,6 +74,12 @@ func NewNegotiatedCapabilities(neg *capability.Negotiated) *NegotiatedCapabiliti
 	for _, f := range neg.Families() {
 		// f is capability.Family which is now family.Family (type alias)
 		nc.families[f] = true
+		if mode := neg.AddPathMode(f); mode != 0 {
+			if nc.addPath == nil {
+				nc.addPath = make(map[family.Family]capability.AddPathMode)
+			}
+			nc.addPath[f] = mode
+		}
 	}
 
 	return nc

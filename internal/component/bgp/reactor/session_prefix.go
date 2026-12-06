@@ -268,6 +268,11 @@ type prefixCounts struct {
 	// carries no set and pays nothing.
 	sets map[uint32]map[string]struct{}
 
+	// peakSet records the highest cardinality reached by each sets[fk] map so
+	// reclaimEmptyPrefixSets can delete empty maps that grew past
+	// prefixSetReclaimMinPeak and release their Go map buckets.
+	peakSet map[uint32]int
+
 	// installed holds the family keys whose `count` leaf asked for
 	// PrefixCountInstalled. Nil when no family did, which is the check every
 	// UPDATE makes before it does anything different. Resolved ONCE, when the
@@ -519,7 +524,20 @@ func (s *Session) collectPrefixSections(wu *wireu.WireUpdate, out *[maxPrefixSec
 //
 // RFC 4486 Section 4: "Maximum Number of Prefixes Reached" -- Cease subcode 1.
 func (s *Session) checkPrefixLimits(wu *wireu.WireUpdate) (notif *message.Notification, drop bool) {
+	var buf [maxPrefixSections]prefixSection
+	sections := buf[:s.collectPrefixSections(wu, &buf)]
+
 	if s.prefixCounts == nil {
+		var announced, withdrawn uint64
+		for _, sec := range sections {
+			n := uint64(countPrefixEntries(sec.fk, sec.bytes, sec.addPath, !sec.announce))
+			if sec.announce {
+				announced += n
+			} else {
+				withdrawn += n
+			}
+		}
+		s.sessionPrefixes.add(announced, withdrawn)
 		return nil, false
 	}
 
@@ -540,8 +558,8 @@ func (s *Session) checkPrefixLimits(wu *wireu.WireUpdate) (notif *message.Notifi
 		}
 	}()
 
-	var buf [maxPrefixSections]prefixSection
-	sections := buf[:s.collectPrefixSections(wu, &buf)]
+	var sectionCounts [maxPrefixSections]int
+	var sectionCounted [maxPrefixSections]bool
 
 	// Families that asked to count what ze installed are settled on the whole
 	// message, before any of it is counted. A peer whose families all keep the
@@ -558,19 +576,31 @@ func (s *Session) checkPrefixLimits(wu *wireu.WireUpdate) (notif *message.Notifi
 				s.rollbackPrefixSets()
 				s.restoreInstalledPrefixCounts(sections)
 			}
+			s.reclaimEmptyPrefixSets(sections)
+			s.prefixSetWalk.set = nil
 			clear(s.prefixSetJournal)
 			s.prefixSetJournal = s.prefixSetJournal[:0]
 		}()
-		if n, d := s.applyInstalledPrefixSections(sections, hasLimits); n != nil || d {
+		n, d := s.applyInstalledPrefixSections(sections, hasLimits, &sectionCounts, &sectionCounted)
+		if n != nil {
 			return n, d
+		}
+		if d {
+			return nil, true
 		}
 	}
 
-	for _, sec := range sections {
+	for i, sec := range sections {
 		if s.prefixCounts.installed[sec.fk] {
 			continue // already applied above
 		}
-		delta := int64(countPrefixEntries(sec.fk, sec.bytes, sec.addPath, !sec.announce))
+		count := sectionCounts[i]
+		if !sectionCounted[i] {
+			count = countPrefixEntries(sec.fk, sec.bytes, sec.addPath, !sec.announce)
+			sectionCounts[i] = count
+			sectionCounted[i] = true
+		}
+		delta := int64(count)
 		if delta == 0 {
 			continue
 		}
@@ -589,6 +619,19 @@ func (s *Session) checkPrefixLimits(wu *wireu.WireUpdate) (notif *message.Notifi
 			return n, d
 		}
 	}
+
+	var announced, withdrawn uint64
+	for i, sec := range sections {
+		if !sectionCounted[i] {
+			continue
+		}
+		if sec.announce {
+			announced += uint64(sectionCounts[i])
+		} else {
+			withdrawn += uint64(sectionCounts[i])
+		}
+	}
+	s.sessionPrefixes.add(announced, withdrawn)
 
 	return nil, false
 }
@@ -637,12 +680,19 @@ type prefixSetChange struct {
 // throwing it away, and a Go map does not return its buckets when its entries go.
 // The count this reports is therefore maximum+1: the size at which the family
 // crossed its bound, not the size the whole message would have reached.
-func (s *Session) applyInstalledPrefixSections(sections []prefixSection, hasLimits bool) (*message.Notification, bool) {
-	for _, sec := range sections {
+func (s *Session) applyInstalledPrefixSections(
+	sections []prefixSection,
+	hasLimits bool,
+	sectionCounts *[maxPrefixSections]int,
+	sectionCounted *[maxPrefixSections]bool,
+) (*message.Notification, bool) {
+	for i, sec := range sections {
 		if !s.prefixCounts.installed[sec.fk] && !s.prefixCounts.retained[sec.fk] {
 			continue
 		}
-		maximum, over := s.applyInstalledPrefixSection(sec, hasLimits)
+		maximum, over, visited := s.applyInstalledPrefixSection(sec, hasLimits)
+		sectionCounts[i] = visited
+		sectionCounted[i] = true
 		if !over {
 			continue
 		}
@@ -685,11 +735,17 @@ func (s *Session) applyInstalledPrefixSections(sections []prefixSection, hasLimi
 // Announcing a prefix the set already holds and withdrawing one it does not both
 // journal nothing, which is what makes the count immune to a repeated
 // announcement and to an unmatched withdrawal.
-func (s *Session) applyInstalledPrefixSection(sec prefixSection, hasLimits bool) (maximum uint32, over bool) {
+func (s *Session) applyInstalledPrefixSection(sec prefixSection, hasLimits bool) (maximum uint32, over bool, visited int) {
 	if s.prefixSetVisit == nil {
 		// A nil visitor would walk the section, count it, and change nothing, so
 		// the family would report an empty set with no error anywhere.
 		panic("BUG: applyInstalledPrefixSection: prefixSetVisit is unbound, so this Session did not come from NewSession")
+	}
+
+	if !sec.announce {
+		if set := s.prefixCounts.sets[sec.fk]; len(set) == 0 {
+			return 0, false, countPrefixEntries(sec.fk, sec.bytes, sec.addPath, true)
+		}
 	}
 
 	w := &s.prefixSetWalk
@@ -706,9 +762,47 @@ func (s *Session) applyInstalledPrefixSection(sec prefixSection, hasLimits bool)
 		w.maximum, _, w.hasMax = s.prefixConfigLookup(sec.fk)
 	}
 
-	forEachPrefixEntry(sec.fk, sec.bytes, sec.addPath, !sec.announce, s.prefixSetVisit)
+	visited = forEachPrefixEntry(sec.fk, sec.bytes, sec.addPath, !sec.announce, s.prefixSetVisit)
+	if sec.announce {
+		if n := len(w.set); n > s.prefixCounts.peakSet[sec.fk] {
+			if s.prefixCounts.peakSet == nil {
+				s.prefixCounts.peakSet = make(map[uint32]int, len(s.prefixCounts.sets))
+			}
+			s.prefixCounts.peakSet[sec.fk] = n
+		}
+	}
+	w.set = nil
 
-	return w.maximum, w.over
+	return w.maximum, w.over, visited
+}
+
+// prefixSetReclaimMinPeak is the peak cardinality at or above which an emptied
+// per-family prefix set is deleted so Go can collect its map buckets.
+const prefixSetReclaimMinPeak = 4096
+
+// reclaimEmptyPrefixSets deletes per-family sets that grew to at least
+// prefixSetReclaimMinPeak entries and have drained to zero, releasing Go map
+// bucket allocations on long-lived sessions. setFor recreates the map lazily
+// on the next announcement.
+func (s *Session) reclaimEmptyPrefixSets(sections []prefixSection) {
+	pc := s.prefixCounts
+	if pc.peakSet == nil {
+		return
+	}
+	for _, sec := range sections {
+		if pc.peakSet[sec.fk] < prefixSetReclaimMinPeak {
+			continue
+		}
+		set, ok := pc.sets[sec.fk]
+		if !ok {
+			continue
+		}
+		if len(set) != 0 {
+			continue
+		}
+		delete(pc.sets, sec.fk)
+		delete(pc.peakSet, sec.fk)
+	}
 }
 
 // prefixSetWalk is the state one call to applyInstalledPrefixSection hands its

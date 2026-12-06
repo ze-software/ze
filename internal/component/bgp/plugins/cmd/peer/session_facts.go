@@ -1,0 +1,1018 @@
+// Design: docs/architecture/api/commands.md — peer session-facts pipe operation and per-peer bus authorization
+// Overview: peer.go — BGP peer detail command handler and pipe filter registration
+
+package peer
+
+import (
+	"cmp"
+	"errors"
+	"maps"
+	"net/netip"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ze-software/ze/internal/component/command"
+	"github.com/ze-software/ze/internal/component/plugin"
+	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
+	"github.com/ze-software/ze/internal/core/bgp/fsmstate"
+	"github.com/ze-software/ze/internal/core/opererr"
+	peersel "github.com/ze-software/ze/internal/core/selector"
+	"github.com/ze-software/ze/internal/core/textbuf"
+)
+
+// pipeOpSessionFacts is the declared pipe operation on `show bgp peer detail`
+// that projects structured, deterministically ordered per-session peer facts.
+const pipeOpSessionFacts = "session-facts"
+
+// Shared JSON field keys used across peer detail and session-facts responses.
+const (
+	fieldASN4                 = "asn4"
+	fieldRouteRefresh         = "route-refresh"
+	fieldEnhancedRouteRefresh = "enhanced-route-refresh"
+	fieldExtendedMessage      = "extended-message"
+	fieldGracefulRestart      = "graceful-restart"
+	fieldReceived             = "received"
+	fieldSent                 = "sent"
+	fieldWithdrawn            = "withdrawn"
+	fieldTotal                = "total"
+)
+
+// maxSnapshotRetries bounds retries when the active delivery graph or applied
+// bus configuration settles while a read authorization check is running.
+const maxSnapshotRetries = 2
+
+// peerIdentityKey uniquely identifies a peer instance when joining live
+// reactor peers with resolved applied static peers.
+type peerIdentityKey struct {
+	canonicalPath string
+	address       netip.Addr
+	port          uint16
+}
+
+// sessionFactEntry is one authorized row (either a live runtime peer or a
+// configured-only static peer) ready for deterministic sorting and projection.
+type sessionFactEntry struct {
+	live           bool
+	address        netip.Addr
+	configuredPort uint16
+	canonicalPath  string
+	peer           *plugin.PeerInfo
+	applied        *plugin.AppliedPeerInfo
+}
+
+// hasPipeOperation reports whether validated carries a declared pipe operation
+// with name.
+func hasPipeOperation(validated command.ValidatedArgs, name string) bool {
+	for _, op := range validated.PipeOperations() {
+		if strings.EqualFold(op.Name, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func peerInspectionMissingSenderError() (*plugin.Response, error) {
+	fault := opererr.New(
+		"peer inspection requires a named sender",
+		"the request arrived without an operator or plugin sender identity, so peer visibility cannot be authorized",
+		"run the command from an authenticated CLI session or a declared bus endpoint",
+	)
+	return plugin.OperatorErrorResponse(fault), fault
+}
+
+// showBGPPeerBusPrefix is the admitted bus command prefix required for plugin
+// peer inspection authorization (`cli:show bgp peer` or a more specific path
+// beneath it).
+const showBGPPeerBusPrefix = "cli:show bgp peer"
+
+func isShowBGPPeerBusMessage(msg string) bool {
+	if msg == showBGPPeerBusPrefix {
+		return true
+	}
+	return strings.HasPrefix(msg, showBGPPeerBusPrefix+" ")
+}
+
+func peerInspectionMissingBusContextError() (*plugin.Response, error) {
+	fault := opererr.New(
+		"peer inspection refused for plugin caller without bus authorization context",
+		"the server delivery graph or admitted cli:show bgp peer bus message is missing",
+		"show bus delivery",
+	)
+	return plugin.OperatorErrorResponse(fault), fault
+}
+
+func peerInspectionReloadInProgressError(cause error) (*plugin.Response, error) {
+	fault := opererr.Wrap(
+		cause,
+		"configuration reload is in progress",
+		"peer inspection cannot authorize configured peers while candidate bus grants are unsettled",
+		"retry the command after the configuration reload completes",
+	)
+	return plugin.OperatorErrorResponse(fault), fault
+}
+
+func peerInspectionPreviewError(cause error) (*plugin.Response, error) {
+	fault := opererr.Wrap(
+		cause,
+		"cannot authorize configured BGP peers for inspection",
+		"compiling the read-only delivery graph preview failed, so unscoped configuration cannot be returned",
+		"show bus delivery",
+	)
+	return plugin.OperatorErrorResponse(fault), fault
+}
+
+// authorizeLiveDetailPeers enforces canonical per-peer bus authorization for
+// `show bgp peer <sel> detail` (including the ExaBGP wrapper's `status` query).
+// Operator callers see all matching peers; plugin callers see only the peers
+// admitted by their compiled `cli:show bgp peer` grant on the active delivery
+// graph. A zero-value Sender is refused fail-closed.
+func authorizeLiveDetailPeers(ctx *pluginserver.CommandContext, selectorStr string) ([]plugin.PeerInfo, *plugin.Response, error) {
+	if ctx == nil {
+		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
+	}
+	if ctx.Reactor() == nil {
+		return nil, &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
+	}
+	if ctx.Sender.IsOperator() {
+		return filterPeersBySelectorValue(ctx, selectorStr)
+	}
+	procName, isProc := ctx.Sender.Process()
+	if !isProc {
+		errResp, err := peerInspectionMissingSenderError()
+		return nil, errResp, err
+	}
+	if ctx.Server == nil {
+		errResp, err := peerInspectionMissingBusContextError()
+		return nil, errResp, err
+	}
+	if !isShowBGPPeerBusMessage(ctx.BusCLIMessage) {
+		errResp, err := peerInspectionMissingBusContextError()
+		return nil, errResp, err
+	}
+
+	senderPath := plugin.EndpointPath(procName)
+	for range maxSnapshotRetries {
+		if ctx.Server.ReloadInProgress() {
+			errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrReloadInProgress)
+			return nil, errResp, err
+		}
+		genBefore := ctx.Server.AppliedGen()
+		graphBefore := ctx.Server.DeliveryGraph()
+		if graphBefore == nil {
+			errResp, err := peerInspectionMissingBusContextError()
+			return nil, errResp, err
+		}
+		compiled := graphBefore.Compiled()
+		if compiled == nil {
+			errResp, err := peerInspectionMissingBusContextError()
+			return nil, errResp, err
+		}
+
+		allPeers := ctx.Reactor().Peers()
+		authorized := make([]plugin.PeerInfo, 0, len(allPeers))
+		for i := range allPeers {
+			targetPath := canonicalPeerPath(&allPeers[i])
+			if targetPath == "" {
+				continue
+			}
+			if ok, _ := compiled.MaySend(senderPath, ctx.BusCLIMessage, targetPath); ok {
+				authorized = append(authorized, allPeers[i])
+			}
+		}
+
+		if ctx.Server.ReloadInProgress() {
+			errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrReloadInProgress)
+			return nil, errResp, err
+		}
+		if ctx.Server.AppliedGen() != genBefore {
+			continue
+		}
+		if ctx.Server.DeliveryGraph() != graphBefore {
+			continue
+		}
+		return selectLegacyDetailPeers(authorized, selectorStr), nil, nil
+	}
+
+	errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrAppliedConfigChanged)
+	return nil, errResp, err
+}
+
+// selectLegacyDetailPeers applies the `show bgp peer <sel> detail` selector
+// rules over an already-authorized peer slice.
+func selectLegacyDetailPeers(allPeers []plugin.PeerInfo, selectorStr string) []plugin.PeerInfo {
+	sel := peersel.ParseDefault(selectorStr)
+
+	switch sel.SelectorKind() {
+	case peersel.KindAll:
+		return allPeers
+
+	case peersel.KindAddr:
+		ip := sel.IP()
+		for i := range allPeers {
+			if allPeers[i].Address == ip {
+				if sel.IsExclude() {
+					return excludePeer(allPeers, i)
+				}
+				return []plugin.PeerInfo{allPeers[i]}
+			}
+		}
+		if sel.IsExclude() {
+			return allPeers
+		}
+		return nil
+
+	case peersel.KindName:
+		name := sel.NameValue()
+		for i := range allPeers {
+			if allPeers[i].Name == name {
+				if sel.IsExclude() {
+					return excludePeer(allPeers, i)
+				}
+				return []plugin.PeerInfo{allPeers[i]}
+			}
+		}
+		if sel.IsExclude() {
+			return allPeers
+		}
+		return nil
+
+	case peersel.KindASN:
+		asn := sel.ASNValue()
+		var matched []plugin.PeerInfo
+		for i := range allPeers {
+			peerAS, known := allPeers[i].PeerAS.ASN()
+			asnMatch := known && peerAS == asn
+			if sel.IsExclude() {
+				asnMatch = !asnMatch
+			}
+			if asnMatch {
+				matched = append(matched, allPeers[i])
+			}
+		}
+		return matched
+
+	case peersel.KindAddrs, peersel.KindGlob:
+		var matched []plugin.PeerInfo
+		for i := range allPeers {
+			if sel.Matches(allPeers[i].Address) {
+				matched = append(matched, allPeers[i])
+			}
+		}
+		return matched
+
+	default:
+		panic("BUG: invalid parsed peer selector kind")
+	}
+}
+
+// handleBgpPeerSessionFacts projects `show bgp peer <sel> detail | session-facts`
+// as a deterministically ordered list of authorized neutral peer session rows.
+//
+// Live peers are joined with resolved applied static peers by canonical path,
+// address, and configured port. Ordinary live-only queries authorize against
+// the active delivery graph with zero preview compilation. Only when a selected
+// resolved static peer has no live object does a plugin query capture applied
+// inputs without acquiring txLock, compile one request-local read preview, and
+// verify the applied snapshot before serializing.
+func handleBgpPeerSessionFacts(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if ctx == nil {
+		return &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
+	}
+	if ctx.Reactor() == nil {
+		return &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
+	}
+
+	isOperator := ctx.Sender.IsOperator()
+	procName, isProc := ctx.Sender.Process()
+	if !isOperator {
+		if !isProc {
+			return peerInspectionMissingSenderError()
+		}
+		if ctx.Server == nil {
+			return peerInspectionMissingBusContextError()
+		}
+		if !isShowBGPPeerBusMessage(ctx.BusCLIMessage) {
+			return peerInspectionMissingBusContextError()
+		}
+	}
+
+	selector := ctx.PeerSelector()
+	args := validated.Tokens()
+	if len(args) > 0 {
+		if args[0] != "" {
+			selector = args[0]
+		}
+	}
+
+	entries, errResp, err := collectAuthorizedSessionFacts(ctx, selector, isOperator, procName)
+	if errResp != nil {
+		return errResp, err
+	}
+
+	slices.SortFunc(entries, compareSessionFactEntries)
+
+	rows := make([]map[string]any, 0, len(entries))
+	for _, entry := range entries {
+		if entry.live {
+			rows = append(rows, buildSessionFactsRow(entry.peer))
+		} else {
+			rows = append(rows, buildConfiguredOnlyFactsRow(entry.applied))
+		}
+	}
+
+	return &plugin.Response{
+		Status: plugin.StatusDone,
+		Data: plugin.Map{
+			fieldPeers: rows,
+		},
+	}, nil
+}
+
+func collectAuthorizedSessionFacts(
+	ctx *pluginserver.CommandContext,
+	selector string,
+	isOperator bool,
+	procName string,
+) ([]*sessionFactEntry, *plugin.Response, error) {
+	senderPath := ""
+	if !isOperator {
+		senderPath = plugin.EndpointPath(procName)
+	}
+
+	for attempt := range maxSnapshotRetries {
+		if !isOperator {
+			if ctx.Server.ReloadInProgress() {
+				errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrReloadInProgress)
+				return nil, errResp, err
+			}
+		}
+
+		var genBefore uint64
+		var graphBefore *pluginserver.DeliveryGraph
+		if !isOperator {
+			genBefore = ctx.Server.AppliedGen()
+			graphBefore = ctx.Server.DeliveryGraph()
+			if graphBefore == nil {
+				errResp, err := peerInspectionMissingBusContextError()
+				return nil, errResp, err
+			}
+			if graphBefore.Compiled() == nil {
+				errResp, err := peerInspectionMissingBusContextError()
+				return nil, errResp, err
+			}
+		}
+
+		allLive := ctx.Reactor().Peers()
+		selectedLive := selectSessionFactPeers(allLive, selector)
+
+		var missingStatic []plugin.AppliedPeerInfo
+		if provider, ok := ctx.Reactor().(plugin.AppliedPeerSettingsProvider); ok {
+			allStatic, err := provider.AppliedStaticPeers()
+			if err != nil {
+				errResp, opErr := peerInspectionPreviewError(err)
+				return nil, errResp, opErr
+			}
+			selectedStatic := selectAppliedStaticPeers(allStatic, selector)
+			missingStatic = findMissingStaticPeers(allLive, selectedStatic)
+		}
+
+		if isOperator {
+			entries := make([]*sessionFactEntry, 0, len(selectedLive)+len(missingStatic))
+			for i := range selectedLive {
+				entries = append(entries, liveFactEntry(&selectedLive[i]))
+			}
+			for i := range missingStatic {
+				entries = append(entries, appliedFactEntry(&missingStatic[i]))
+			}
+			return entries, nil, nil
+		}
+
+		if len(missingStatic) == 0 {
+			compiled := graphBefore.Compiled()
+			entries := make([]*sessionFactEntry, 0, len(selectedLive))
+			for i := range selectedLive {
+				entry := liveFactEntry(&selectedLive[i])
+				if entry.canonicalPath == "" {
+					continue
+				}
+				if ok, _ := compiled.MaySend(senderPath, ctx.BusCLIMessage, entry.canonicalPath); ok {
+					entries = append(entries, entry)
+				}
+			}
+			if ctx.Server.ReloadInProgress() {
+				errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrReloadInProgress)
+				return nil, errResp, err
+			}
+			if ctx.Server.AppliedGen() != genBefore {
+				if attempt+1 < maxSnapshotRetries {
+					continue
+				}
+				errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrAppliedConfigChanged)
+				return nil, errResp, err
+			}
+			if ctx.Server.DeliveryGraph() != graphBefore {
+				if attempt+1 < maxSnapshotRetries {
+					continue
+				}
+				errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrAppliedConfigChanged)
+				return nil, errResp, err
+			}
+			return entries, nil, nil
+		}
+
+		snap, err := ctx.Server.CaptureAppliedBusSnapshot(ctx, bgpevents.Namespace)
+		if err != nil {
+			errResp, opErr := peerInspectionReloadInProgressError(err)
+			return nil, errResp, opErr
+		}
+		if snap.Gen() != genBefore {
+			if attempt+1 < maxSnapshotRetries {
+				continue
+			}
+			errResp, opErr := peerInspectionReloadInProgressError(pluginserver.ErrAppliedConfigChanged)
+			return nil, errResp, opErr
+		}
+		preview, err := pluginserver.CompileReadOnlyDeliveryPreview(snap, deliveryPeersFromApplied(missingStatic))
+		if err != nil {
+			errResp, opErr := peerInspectionPreviewError(err)
+			return nil, errResp, opErr
+		}
+		compiled := preview.Compiled()
+		entries := make([]*sessionFactEntry, 0, len(selectedLive)+len(missingStatic))
+		for i := range selectedLive {
+			entry := liveFactEntry(&selectedLive[i])
+			if entry.canonicalPath == "" {
+				continue
+			}
+			if ok, _ := compiled.MaySend(senderPath, ctx.BusCLIMessage, entry.canonicalPath); ok {
+				entries = append(entries, entry)
+			}
+		}
+		for i := range missingStatic {
+			entry := appliedFactEntry(&missingStatic[i])
+			if entry.canonicalPath == "" {
+				continue
+			}
+			if ok, _ := compiled.MaySend(senderPath, ctx.BusCLIMessage, entry.canonicalPath); ok {
+				entries = append(entries, entry)
+			}
+		}
+		if err := pluginserver.VerifyAppliedBusSnapshot(snap); err != nil {
+			if errors.Is(err, pluginserver.ErrAppliedConfigChanged) {
+				if attempt+1 < maxSnapshotRetries {
+					continue
+				}
+			}
+			errResp, opErr := peerInspectionReloadInProgressError(err)
+			return nil, errResp, opErr
+		}
+		return entries, nil, nil
+	}
+
+	errResp, err := peerInspectionReloadInProgressError(pluginserver.ErrAppliedConfigChanged)
+	return nil, errResp, err
+}
+
+func liveFactEntry(p *plugin.PeerInfo) *sessionFactEntry {
+	return &sessionFactEntry{
+		live:           true,
+		address:        p.Address,
+		configuredPort: effectiveConfiguredPort(p),
+		canonicalPath:  canonicalPeerPath(p),
+		peer:           p,
+	}
+}
+
+func appliedFactEntry(sp *plugin.AppliedPeerInfo) *sessionFactEntry {
+	return &sessionFactEntry{
+		live:           false,
+		address:        sp.Address,
+		configuredPort: sp.ConfiguredPort,
+		canonicalPath:  canonicalAppliedPeerPath(sp),
+		applied:        sp,
+	}
+}
+
+func effectiveConfiguredPort(p *plugin.PeerInfo) uint16 {
+	if p.ConfiguredPort != 0 {
+		return p.ConfiguredPort
+	}
+	return p.RemotePort
+}
+
+func findMissingStaticPeers(allLive []plugin.PeerInfo, selectedStatic []plugin.AppliedPeerInfo) []plugin.AppliedPeerInfo {
+	if len(selectedStatic) == 0 {
+		return nil
+	}
+	liveKeys := make(map[peerIdentityKey]struct{}, len(allLive))
+	for i := range allLive {
+		p := &allLive[i]
+		liveKeys[peerIdentityKey{
+			canonicalPath: canonicalPeerPath(p),
+			address:       p.Address,
+			port:          effectiveConfiguredPort(p),
+		}] = struct{}{}
+	}
+	var missing []plugin.AppliedPeerInfo
+	for i := range selectedStatic {
+		sp := &selectedStatic[i]
+		key := peerIdentityKey{
+			canonicalPath: canonicalAppliedPeerPath(sp),
+			address:       sp.Address,
+			port:          sp.ConfiguredPort,
+		}
+		if _, present := liveKeys[key]; !present {
+			missing = append(missing, *sp)
+		}
+	}
+	return missing
+}
+
+func deliveryPeersFromApplied(peers []plugin.AppliedPeerInfo) []pluginserver.DeliveryPeer {
+	out := make([]pluginserver.DeliveryPeer, 0, len(peers))
+	for i := range peers {
+		sp := &peers[i]
+		path := sp.Bus.Path
+		if path == "" {
+			path = canonicalAppliedPeerPath(sp)
+		}
+		addr := ""
+		secondary := slices.Clone(sp.Bus.SecondaryPaths)
+		if sp.Address.IsValid() {
+			addr = sp.Address.String()
+			if len(secondary) == 0 {
+				ipPath := "/bgp/ip/" + addr
+				if path != ipPath {
+					secondary = []string{ipPath}
+				}
+			}
+		}
+		origin := pluginserver.BusOriginWritten
+		if sp.Bus.BusInherited {
+			origin = pluginserver.BusOriginInherited
+		}
+		out = append(out, pluginserver.DeliveryPeer{
+			Addr:            addr,
+			Name:            sp.Name,
+			Path:            path,
+			ParentPath:      sp.Bus.ParentPath,
+			SecondaryPaths:  secondary,
+			Bus:             sp.Bus.Bus.Clone(),
+			BusOrigin:       origin,
+			BusSource:       sp.Bus.BusSource,
+			OwnBus:          sp.Bus.OwnBus.Clone(),
+			ParentBus:       sp.Bus.ParentBus.Clone(),
+			ParentBusSource: sp.Bus.ParentBusSource,
+			SessionFacts:    maps.Clone(sp.Bus.SessionFacts),
+		})
+	}
+	return out
+}
+
+// selectSessionFactPeers filters allPeers by selector without collapsing
+// multiple peers that share an IP address on different ports.
+func selectSessionFactPeers(allPeers []plugin.PeerInfo, selector string) []plugin.PeerInfo {
+	selector = strings.TrimSpace(selector)
+	if selector == "" {
+		return slices.Clone(allPeers)
+	}
+	if selector == "*" {
+		return slices.Clone(allPeers)
+	}
+	if addr, err := netip.ParseAddr(selector); err == nil {
+		var matched []plugin.PeerInfo
+		for i := range allPeers {
+			if allPeers[i].Address == addr {
+				matched = append(matched, allPeers[i])
+			}
+		}
+		return matched
+	}
+
+	sel := peersel.ParseDefault(selector)
+	var matched []plugin.PeerInfo
+	for i := range allPeers {
+		if peerMatchesSelector(&allPeers[i], sel) {
+			matched = append(matched, allPeers[i])
+		}
+	}
+	return matched
+}
+
+// selectAppliedStaticPeers filters resolved applied static peers by selector,
+// preserving multiple peers sharing an IP on different ports.
+func selectAppliedStaticPeers(allStatic []plugin.AppliedPeerInfo, selector string) []plugin.AppliedPeerInfo {
+	selector = strings.TrimSpace(selector)
+	if selector == "" {
+		return slices.Clone(allStatic)
+	}
+	if selector == "*" {
+		return slices.Clone(allStatic)
+	}
+	if addr, err := netip.ParseAddr(selector); err == nil {
+		var matched []plugin.AppliedPeerInfo
+		for i := range allStatic {
+			if allStatic[i].Address == addr {
+				matched = append(matched, allStatic[i])
+			}
+		}
+		return matched
+	}
+
+	sel := peersel.ParseDefault(selector)
+	var matched []plugin.AppliedPeerInfo
+	for i := range allStatic {
+		if appliedPeerMatchesSelector(&allStatic[i], sel) {
+			matched = append(matched, allStatic[i])
+		}
+	}
+	return matched
+}
+
+// peerMatchesSelector reports whether peer matches sel, evaluating exclusions
+// and allowing multiple peers to share an address or name.
+func peerMatchesSelector(p *plugin.PeerInfo, sel *peersel.Selector) bool {
+	switch sel.SelectorKind() {
+	case peersel.KindAll:
+		return true
+	case peersel.KindAddr:
+		match := p.Address == sel.IP()
+		if sel.IsExclude() {
+			return !match
+		}
+		return match
+	case peersel.KindName:
+		match := p.Name == sel.NameValue()
+		if sel.IsExclude() {
+			return !match
+		}
+		return match
+	case peersel.KindASN:
+		peerAS, known := p.PeerAS.ASN()
+		match := known && peerAS == sel.ASNValue()
+		if sel.IsExclude() {
+			return !match
+		}
+		return match
+	case peersel.KindAddrs, peersel.KindGlob:
+		return sel.Matches(p.Address)
+	default:
+		panic("BUG: invalid parsed peer selector kind")
+	}
+}
+
+func appliedPeerMatchesSelector(sp *plugin.AppliedPeerInfo, sel *peersel.Selector) bool {
+	switch sel.SelectorKind() {
+	case peersel.KindAll:
+		return true
+	case peersel.KindAddr:
+		match := sp.Address == sel.IP()
+		if sel.IsExclude() {
+			return !match
+		}
+		return match
+	case peersel.KindName:
+		match := sp.Name == sel.NameValue()
+		if sel.IsExclude() {
+			return !match
+		}
+		return match
+	case peersel.KindASN:
+		match := sp.PeerAS != 0 && sp.PeerAS == sel.ASNValue()
+		if sel.IsExclude() {
+			return !match
+		}
+		return match
+	case peersel.KindAddrs, peersel.KindGlob:
+		return sel.Matches(sp.Address)
+	default:
+		panic("BUG: invalid parsed peer selector kind")
+	}
+}
+
+// compareSessionFactEntries orders peer entries deterministically by numeric
+// address, configured port, and canonical participant path.
+func compareSessionFactEntries(a, b *sessionFactEntry) int {
+	if c := a.address.Compare(b.address); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(a.configuredPort, b.configuredPort); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.canonicalPath, b.canonicalPath)
+}
+
+// canonicalPeerPath returns the resolved canonical bus participant path for a
+// live peer, deriving it from group, name, and address when CanonicalPath was
+// not pre-populated by a synthetic test fixture.
+func canonicalPeerPath(p *plugin.PeerInfo) string {
+	if p.CanonicalPath != "" {
+		return p.CanonicalPath
+	}
+	return deriveCanonicalPeerPath(p.GroupName, p.Name, p.Address)
+}
+
+func canonicalAppliedPeerPath(sp *plugin.AppliedPeerInfo) string {
+	if sp.CanonicalPath != "" {
+		return sp.CanonicalPath
+	}
+	return deriveCanonicalPeerPath(sp.GroupName, sp.Name, sp.Address)
+}
+
+func deriveCanonicalPeerPath(groupName, name string, addr netip.Addr) string {
+	var tb textbuf.Buffer
+	if groupName != "" {
+		if name != "" {
+			return tb.Str("/bgp/group/").Str(groupName).Str("/peer/").Str(name).String()
+		}
+		if addr.IsValid() {
+			return tb.Str("/bgp/group/").Str(groupName).Str("/peer/").Addr(addr).String()
+		}
+		return tb.Str("/bgp/group/").Str(groupName).String()
+	}
+	if name != "" {
+		return tb.Str("/bgp/peer/").Str(name).String()
+	}
+	if addr.IsValid() {
+		return tb.Str("/bgp/ip/").Addr(addr).String()
+	}
+	return ""
+}
+
+// buildSessionFactsRow projects one live PeerInfo snapshot into neutral
+// kebab-case JSON fields. Authentication material is never included.
+func buildSessionFactsRow(p *plugin.PeerInfo) map[string]any {
+	fsm := p.FSMState.LowerString()
+	if fsm == "" {
+		fsm = fsmstate.Idle.LowerString()
+	}
+	reason := p.StateReason
+	if reason == plugin.PeerStateReasonUnspecified {
+		reason = plugin.PeerStateReasonNone
+	}
+	configuredPort := effectiveConfiguredPort(p)
+	localHold := p.ConfiguredHoldTime
+	if localHold == 0 {
+		localHold = p.ReceiveHoldTime
+	}
+	localHoldSec := int(localHold / time.Second)
+	passive := p.ConfiguredPassive || (!p.Connect && p.Accept)
+
+	row := map[string]any{
+		"live":                 true,
+		"canonical-path":       canonicalPeerPath(p),
+		fieldAddress:           p.Address.String(),
+		"configured-port":      configuredPort,
+		"remote-port":          p.RemotePort,
+		fieldState:             fsm,
+		fieldPeerState:         p.State.String(),
+		fieldStateReason:       reason.String(),
+		"uptime-seconds":       int64(p.Uptime / time.Second),
+		"downtime-seconds":     int64(p.Downtime / time.Second),
+		"has-established":      p.HasEstablished,
+		"passive":              passive,
+		"local-hold-time":      localHoldSec,
+		"hold-time":            localHoldSec,
+		"remote-open-received": p.RemoteOpenReceived,
+		"local-capabilities":   capabilityOfferMap(p.ConfiguredCapabilities),
+		"negotiated-capabilities": map[string]any{
+			"complete":                p.NegotiationComplete,
+			"as4":                     p.NegotiatedASN4,
+			fieldRouteRefresh:         p.NegotiatedRouteRefresh,
+			fieldEnhancedRouteRefresh: p.NegotiatedEnhancedRR,
+			fieldExtendedMessage:      p.NegotiatedExtMsg,
+			fieldGracefulRestart:      p.GracefulRestart,
+			"graceful-restart-time":   p.GRRestartTime,
+		},
+		"session-messages": map[string]any{
+			fieldReceived: sessionMessageDirMap(
+				p.SessionMessageCounts.OpenReceived,
+				p.SessionMessageCounts.NotificationReceived,
+				p.SessionMessageCounts.KeepaliveReceived,
+				p.SessionMessageCounts.UpdateReceived,
+				p.SessionMessageCounts.RefreshReceived,
+			),
+			fieldSent: sessionMessageDirMap(
+				p.SessionMessageCounts.OpenSent,
+				p.SessionMessageCounts.NotificationSent,
+				p.SessionMessageCounts.KeepaliveSent,
+				p.SessionMessageCounts.UpdateSent,
+				p.SessionMessageCounts.RefreshSent,
+			),
+		},
+		"session-prefixes": map[string]any{
+			fieldReceived:  p.SessionPrefixCounts.Received,
+			fieldWithdrawn: p.SessionPrefixCounts.Withdrawn,
+		},
+		"messages": map[string]any{
+			fieldReceived: messageCounters(p.OpensReceived, p.UpdatesReceived, p.NotificationsReceived, p.KeepalivesReceived, p.RefreshReceived, p.EORReceived),
+			fieldSent:     messageCounters(p.OpensSent, p.UpdatesSent, p.NotificationsSent, p.KeepalivesSent, p.RefreshSent, p.EORSent),
+		},
+	}
+
+	if p.Name != "" {
+		row[fieldName] = p.Name
+	}
+	if p.GroupName != "" {
+		row[fieldGroup] = p.GroupName
+	}
+	if p.ReasonDetail != "" {
+		row[fieldReasonDetail] = p.ReasonDetail
+	}
+	if p.LocalAddress.IsValid() {
+		row["local-address"] = p.LocalAddress.String()
+	}
+	if p.ConfiguredLocalAddress.IsValid() {
+		row["configured-local-address"] = p.ConfiguredLocalAddress.String()
+	}
+	if p.LocalAS != 0 {
+		row[fieldLocalAS] = p.LocalAS
+	}
+	if peerAS, known := p.PeerAS.ASN(); known {
+		row["peer-as"] = peerAS
+		row[fieldRemoteAS] = peerAS
+	}
+	if p.RouterID != 0 {
+		row[fieldRouterID] = ipv4FromUint32(p.RouterID)
+	}
+	ttl := p.ConfiguredTTL
+	if ttl == 0 {
+		ttl = p.GTSMOutTTL
+	}
+	if ttl != 0 {
+		row["ttl"] = ttl
+	}
+	if p.GTSMMinTTL != 0 {
+		row["gtsm-min-ttl"] = p.GTSMMinTTL
+	}
+	if p.NegotiatedHoldTime > 0 {
+		row["negotiated-hold-time"] = int(p.NegotiatedHoldTime / time.Second)
+	}
+	if p.RemoteOpenReceived {
+		if p.RemoteRouterID != 0 {
+			row["remote-router-id"] = ipv4FromUint32(p.RemoteRouterID)
+		}
+		row["remote-hold-time"] = p.RemoteHoldTime
+		row["remote-capabilities"] = capabilityOfferMap(p.RemoteCapabilities)
+		remoteFams := make([]string, len(p.RemoteFamilies))
+		for i, f := range p.RemoteFamilies {
+			remoteFams[i] = f.String()
+		}
+		row["remote-families"] = remoteFams
+	}
+	if len(p.ConfiguredFamilies) > 0 {
+		fams := make([]string, len(p.ConfiguredFamilies))
+		for i, f := range p.ConfiguredFamilies {
+			fams[i] = f.String()
+		}
+		row["configured-families"] = fams
+	}
+	if p.NegotiationComplete {
+		negFams := make([]string, len(p.NegotiatedFamilies))
+		for i, f := range p.NegotiatedFamilies {
+			negFams[i] = f.String()
+		}
+		row["negotiated-families"] = negFams
+	}
+
+	addPath := map[string]any{}
+	if len(p.ConfiguredAddPath) > 0 {
+		addPath["configured"] = addPathDirsMap(p.ConfiguredAddPath)
+	}
+	if p.RemoteOpenReceived {
+		if len(p.RemoteAddPath) > 0 {
+			addPath["remote"] = addPathDirsMap(p.RemoteAddPath)
+		}
+	}
+	if p.NegotiationComplete {
+		if len(p.NegotiatedAddPathDirs) > 0 {
+			addPath["negotiated"] = addPathDirsMap(p.NegotiatedAddPathDirs)
+		}
+	}
+	if len(addPath) > 0 {
+		row["add-path"] = addPath
+	}
+
+	caps := map[string]any{
+		fieldNegotiationComplete:  p.NegotiationComplete,
+		fieldASN4:                 p.NegotiatedASN4,
+		fieldExtendedMessage:      p.NegotiatedExtMsg,
+		fieldRouteRefresh:         p.NegotiatedRouteRefresh,
+		fieldEnhancedRouteRefresh: p.NegotiatedEnhancedRR,
+	}
+	if p.NegotiationComplete {
+		fams := make([]string, len(p.NegotiatedFamilies))
+		for i, f := range p.NegotiatedFamilies {
+			fams[i] = f.String()
+		}
+		caps["families"] = fams
+		if p.NegotiatedAddPath != nil {
+			caps["add-path"] = p.NegotiatedAddPath
+		}
+		if p.GracefulRestart {
+			caps[fieldGracefulRestart] = map[string]any{
+				"restart-time": p.GRRestartTime,
+			}
+		}
+	}
+	row["capabilities"] = caps
+
+	return row
+}
+
+// buildConfiguredOnlyFactsRow projects one authorized applied static peer that
+// has no live runtime peer object into neutral non-secret kebab-case JSON fields.
+func buildConfiguredOnlyFactsRow(sp *plugin.AppliedPeerInfo) map[string]any {
+	holdSec := int(sp.ConfiguredHoldTime / time.Second)
+	row := map[string]any{
+		"live":               false,
+		"canonical-path":     canonicalAppliedPeerPath(sp),
+		fieldAddress:         sp.Address.String(),
+		"configured-port":    sp.ConfiguredPort,
+		"remote-port":        sp.ConfiguredPort,
+		"passive":            sp.ConfiguredPassive,
+		"local-hold-time":    holdSec,
+		"hold-time":          holdSec,
+		"local-capabilities": capabilityOfferMap(sp.ConfiguredCapabilities),
+	}
+	if sp.Name != "" {
+		row[fieldName] = sp.Name
+	}
+	if sp.GroupName != "" {
+		row[fieldGroup] = sp.GroupName
+	}
+	if sp.ConfiguredLocalAddress.IsValid() {
+		addrStr := sp.ConfiguredLocalAddress.String()
+		row["local-address"] = addrStr
+		row["configured-local-address"] = addrStr
+	}
+	if sp.LocalAS != 0 {
+		row[fieldLocalAS] = sp.LocalAS
+	}
+	if sp.PeerAS != 0 {
+		row["peer-as"] = sp.PeerAS
+		row[fieldRemoteAS] = sp.PeerAS
+	}
+	if sp.RouterID != 0 {
+		row[fieldRouterID] = ipv4FromUint32(sp.RouterID)
+	}
+	if sp.ConfiguredTTL != 0 {
+		row["ttl"] = sp.ConfiguredTTL
+	}
+	if sp.GTSMMinTTL != 0 {
+		row["gtsm-min-ttl"] = sp.GTSMMinTTL
+	}
+	if len(sp.ConfiguredFamilies) > 0 {
+		fams := make([]string, len(sp.ConfiguredFamilies))
+		for i, f := range sp.ConfiguredFamilies {
+			fams[i] = f.String()
+		}
+		row["configured-families"] = fams
+	}
+	if len(sp.ConfiguredAddPath) > 0 {
+		row["add-path"] = map[string]any{
+			"configured": addPathDirsMap(sp.ConfiguredAddPath),
+		}
+	}
+	return row
+}
+
+func capabilityOfferMap(c plugin.PeerCapabilityOffer) map[string]any {
+	return map[string]any{
+		"as4":                     c.AS4,
+		fieldRouteRefresh:         c.RouteRefresh,
+		fieldEnhancedRouteRefresh: c.EnhancedRR,
+		fieldExtendedMessage:      c.ExtendedMessage,
+		fieldGracefulRestart:      c.GracefulRestart,
+		"graceful-restart-time":   c.GRRestartTime,
+	}
+}
+
+func addPathDirsMap(dirs []plugin.PeerAddPathDirections) map[string]any {
+	out := make(map[string]any, len(dirs))
+	for _, d := range dirs {
+		out[d.Family.String()] = map[string]any{
+			"send":    d.Send,
+			"receive": d.Receive,
+		}
+	}
+	return out
+}
+
+func sessionMessageDirMap(open, notification, keepalive, update, refresh uint64) map[string]any {
+	return map[string]any{
+		"open":         open,
+		"notification": notification,
+		"keepalive":    keepalive,
+		"update":       update,
+		"refresh":      refresh,
+		fieldTotal:     open + notification + keepalive + update + refresh,
+	}
+}
+
+// ipv4FromUint32 formats a 4-octet BGP identifier as dotted decimal.
+func ipv4FromUint32(id uint32) string {
+	return netip.AddrFrom4([4]byte{byte(id >> 24), byte(id >> 16), byte(id >> 8), byte(id)}).String()
+}

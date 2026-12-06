@@ -69,6 +69,7 @@ type reloadAcceptance struct {
 	// to wait for.
 	entered       bool
 	accepted      bool
+	settled       bool
 	completeOnce  sync.Once
 	batches       []*reloadOperationBatch
 	finishDone    chan struct{}
@@ -221,6 +222,10 @@ func (a *reloadAcceptance) finishWithLock(accepted, acquire bool) (result error)
 	a.batches = nil
 	a.mu.Unlock()
 	a.complete(true)
+	a.mu.Lock()
+	a.settled = true
+	a.mu.Unlock()
+	a.server.appliedGen.Add(1)
 	return result
 }
 

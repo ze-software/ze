@@ -40,6 +40,9 @@ import (
 // RFC 7911 Section 4: "send" means we include a Path Identifier when advertising.
 const addPathSendDirection = "send"
 
+// addPathReceiveDirection is the ADD-PATH receive direction keyword.
+const addPathReceiveDirection = "receive"
+
 // apiStateObserver emits peer state change messages via the EventDispatcher.
 type apiStateObserver struct {
 	dispatcher *bgpserver.EventDispatcher
@@ -309,7 +312,8 @@ func (a *reactorAPIAdapter) peerSnapshots() ([]plugin.PeerInfo, []netip.AddrPort
 		if p.health != nil {
 			info.FlapCount = p.health.FlapCount()
 		}
-		if neg := p.negotiated.Load(); neg != nil {
+		neg := p.negotiated.Load()
+		if neg != nil {
 			info.NegotiatedFamilies = neg.Families()
 			info.NegotiationComplete = true
 			info.NegotiatedASN4 = neg.ASN4
@@ -335,6 +339,7 @@ func (a *reactorAPIAdapter) peerSnapshots() ([]plugin.PeerInfo, []netip.AddrPort
 				info.PeerDomainName = neg.PeerFQDN.DomainName
 			}
 		}
+		populateSessionFactsSnapshot(&info, s, session, neg)
 		result = append(result, info)
 	}
 	return result, peerKeys

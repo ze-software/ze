@@ -209,6 +209,48 @@ func (c CloseCause) String() string {
 	}
 }
 
+// PeerCapabilityOffer holds neutral BGP capability flags advertised by one side
+// (either locally configured or received in the selected session's remote OPEN).
+type PeerCapabilityOffer struct {
+	AS4             bool
+	RouteRefresh    bool
+	EnhancedRR      bool
+	ExtendedMessage bool
+	GracefulRestart bool
+	GRRestartTime   uint16
+}
+
+// PeerAddPathDirections reports per-family ADD-PATH send and receive support.
+type PeerAddPathDirections struct {
+	Family  family.Family
+	Send    bool
+	Receive bool
+}
+
+// SessionMessageCounts holds per-kind sent and received message counts for the
+// selected physical BGP session. Counts reset to zero when the session closes
+// or is replaced, and End-of-RIB is counted once as an UPDATE.
+type SessionMessageCounts struct {
+	OpenSent             uint64
+	OpenReceived         uint64
+	NotificationSent     uint64
+	NotificationReceived uint64
+	KeepaliveSent        uint64
+	KeepaliveReceived    uint64
+	UpdateSent           uint64
+	UpdateReceived       uint64
+	RefreshSent          uint64
+	RefreshReceived      uint64
+}
+
+// SessionPrefixCounts holds cumulative validated NLRI prefix counts observed on
+// the selected physical BGP session before policy. Counts reset on session
+// replacement.
+type SessionPrefixCounts struct {
+	Received  uint64
+	Withdrawn uint64
+}
+
 // PeerInfo is a snapshot of BGP peer state for API output.
 //
 // AddrStr and LocalAddrStr return the cached address strings with fallback.
@@ -473,6 +515,36 @@ type PeerInfo struct {
 	// exchange finishes. Used by `show bgp family` to report the
 	// summary table to peers carrying a given address family.
 	NegotiatedFamilies []family.Family
+
+	// CanonicalPath is the resolved canonical bus participant path for this peer
+	// (e.g. "/bgp/peer/edge1", "/bgp/group/ixp/peer/p1"). Populated by the
+	// reactor command snapshot for canonical per-peer authorization and ordering.
+	CanonicalPath string `json:"-"`
+
+	// Allowlisted configured peer settings (never authentication material).
+	ConfiguredPort         uint16                  `json:"-"`
+	ConfiguredLocalAddress netip.Addr              `json:"-"`
+	ConfiguredHoldTime     time.Duration           `json:"-"`
+	ConfiguredPassive      bool                    `json:"-"`
+	ConfiguredTTL          uint8                   `json:"-"`
+	ConfiguredCapabilities PeerCapabilityOffer     `json:"-"`
+	ConfiguredAddPath      []PeerAddPathDirections `json:"-"`
+
+	// Selected-session remote OPEN raw facts (populated only when the selected
+	// physical session has admitted a remote OPEN).
+	RemoteOpenReceived bool                    `json:"-"`
+	RemoteHoldTime     uint16                  `json:"-"`
+	RemoteCapabilities PeerCapabilityOffer     `json:"-"`
+	RemoteFamilies     []family.Family         `json:"-"`
+	RemoteAddPath      []PeerAddPathDirections `json:"-"`
+
+	// NegotiatedAddPathDirs carries per-family negotiated ADD-PATH send and
+	// receive directions for the selected session.
+	NegotiatedAddPathDirs []PeerAddPathDirections `json:"-"`
+
+	// Selected-session per-kind frame counters and cumulative validated NLRI counts.
+	SessionMessageCounts SessionMessageCounts `json:"-"`
+	SessionPrefixCounts  SessionPrefixCounts  `json:"-"`
 }
 
 // AddrStr returns the cached address string, falling back to Address.String().
@@ -576,6 +648,52 @@ type ReactorIntrospector interface {
 	// PeerNegotiatedCapabilities returns negotiated capabilities for a peer.
 	// Returns nil if peer not found or negotiation not complete.
 	PeerNegotiatedCapabilities(addr netip.Addr) *PeerCapabilitiesInfo
+}
+
+// AppliedPeerBusInfo carries the non-secret bus participant wiring for a
+// resolved applied static peer so a read-only delivery graph preview can
+// authorize configured-only rows without mutating the active delivery graph.
+type AppliedPeerBusInfo struct {
+	Path            string
+	ParentPath      string
+	SecondaryPaths  []string
+	Bus             BusBlock
+	BusInherited    bool
+	BusSource       string
+	OwnBus          BusBlock
+	ParentBus       BusBlock
+	ParentBusSource string
+	SessionFacts    map[string]string
+}
+
+// AppliedPeerInfo holds allowlisted, non-secret settings for one resolved
+// static peer from the immutable applied BGP configuration tree.
+// Authentication material (MD5 keys, TCP-AO keys) is never carried here.
+type AppliedPeerInfo struct {
+	Name                   string
+	GroupName              string
+	CanonicalPath          string
+	Address                netip.Addr
+	ConfiguredPort         uint16
+	ConfiguredLocalAddress netip.Addr
+	LocalAS                uint32
+	PeerAS                 uint32
+	RouterID               uint32
+	ConfiguredHoldTime     time.Duration
+	ConfiguredPassive      bool
+	ConfiguredTTL          uint8
+	GTSMMinTTL             uint8
+	ConfiguredFamilies     []family.Family
+	ConfiguredCapabilities PeerCapabilityOffer
+	ConfiguredAddPath      []PeerAddPathDirections
+	Bus                    AppliedPeerBusInfo
+}
+
+// AppliedPeerSettingsProvider is an optional interface implemented by the BGP
+// reactor to return resolved static peers from the immutable applied config
+// tree, excluding incomplete skipped peers and addressless dynamic templates.
+type AppliedPeerSettingsProvider interface {
+	AppliedStaticPeers() ([]AppliedPeerInfo, error)
 }
 
 // PolicyRuleTrace records one evaluated rule inside a policy statement during

@@ -59,13 +59,13 @@ var (
 // contributes to the total.
 func messageCounters(opens, updates, notifications, keepalives, refresh, eor uint32) map[string]any {
 	return map[string]any{
-		"opens":         opens,
-		"updates":       updates,
-		"notifications": notifications,
-		"keepalives":    keepalives,
-		"route-refresh": refresh,
-		"eor":           eor,
-		"total":         uint64(opens) + uint64(updates) + uint64(notifications) + uint64(keepalives) + uint64(refresh),
+		"opens":           opens,
+		"updates":         updates,
+		"notifications":   notifications,
+		"keepalives":      keepalives,
+		fieldRouteRefresh: refresh,
+		"eor":             eor,
+		fieldTotal:        uint64(opens) + uint64(updates) + uint64(notifications) + uint64(keepalives) + uint64(refresh),
 	}
 }
 
@@ -79,6 +79,11 @@ func init() {
 	registerColumns()
 	registerShapes()
 	registerAliases()
+	command.RegisterPipeFilters([]string{cmdBgpPeerDetail}, command.PipeFilter{
+		Name:        pipeOpSessionFacts,
+		Description: "Project per-session peer inspection facts in deterministic order",
+		Argument:    command.ArgNone,
+	})
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-list", Handler: handleBgpPeerList},
@@ -437,8 +442,17 @@ func handleBgpPeerList(ctx *pluginserver.CommandContext, validated command.Valid
 // Used by "show bgp peer <selector> detail" - filters to matching peers.
 // The selector is extracted by dispatcher into ctx.Peer.
 func handleBgpPeerDetail(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
+	if hasPipeOperation(validated, pipeOpSessionFacts) {
+		return handleBgpPeerSessionFacts(ctx, validated)
+	}
 	args := validated.Tokens()
-	peers, errResp, err := filterPeersByArgs(ctx, args)
+	selector := ctx.PeerSelector()
+	if len(args) > 0 {
+		if args[0] != "" {
+			selector = args[0]
+		}
+	}
+	peers, errResp, err := authorizeLiveDetailPeers(ctx, selector)
 	if errResp != nil {
 		return errResp, err
 	}
@@ -470,8 +484,8 @@ func handleBgpPeerDetail(ctx *pluginserver.CommandContext, validated command.Val
 			fieldEORReceived:        p.EORReceived,
 			fieldEORSent:            p.EORSent,
 			"messages": map[string]any{
-				"received": messageCounters(p.OpensReceived, p.UpdatesReceived, p.NotificationsReceived, p.KeepalivesReceived, p.RefreshReceived, p.EORReceived),
-				"sent":     messageCounters(p.OpensSent, p.UpdatesSent, p.NotificationsSent, p.KeepalivesSent, p.RefreshSent, p.EORSent),
+				fieldReceived: messageCounters(p.OpensReceived, p.UpdatesReceived, p.NotificationsReceived, p.KeepalivesReceived, p.RefreshReceived, p.EORReceived),
+				fieldSent:     messageCounters(p.OpensSent, p.UpdatesSent, p.NotificationsSent, p.KeepalivesSent, p.RefreshSent, p.EORSent),
 			},
 			"connections-established": p.ConnectionsEstablished,
 			fieldConnectionsDropped:   p.ConnectionsDropped,
@@ -556,11 +570,11 @@ func handleBgpPeerDetail(ctx *pluginserver.CommandContext, validated command.Val
 			row["export-policy"] = p.ExportPolicy
 		}
 		caps := map[string]any{
-			fieldNegotiationComplete: p.NegotiationComplete,
-			"asn4":                   p.NegotiatedASN4,
-			"extended-message":       p.NegotiatedExtMsg,
-			"route-refresh":          p.NegotiatedRouteRefresh,
-			"enhanced-route-refresh": p.NegotiatedEnhancedRR,
+			fieldNegotiationComplete:  p.NegotiationComplete,
+			fieldASN4:                 p.NegotiatedASN4,
+			fieldExtendedMessage:      p.NegotiatedExtMsg,
+			fieldRouteRefresh:         p.NegotiatedRouteRefresh,
+			fieldEnhancedRouteRefresh: p.NegotiatedEnhancedRR,
 		}
 		if p.NegotiationComplete {
 			famStrs := make([]string, len(p.NegotiatedFamilies))
@@ -573,7 +587,7 @@ func handleBgpPeerDetail(ctx *pluginserver.CommandContext, validated command.Val
 			}
 			addPathsLimitFields(caps, p.NegotiatedPathsLimitSend, p.NegotiatedPathsLimitReceive)
 			if p.GracefulRestart {
-				caps["graceful-restart"] = map[string]any{
+				caps[fieldGracefulRestart] = map[string]any{
 					"restart-time": p.GRRestartTime,
 				}
 			}
