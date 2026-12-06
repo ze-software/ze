@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | protocol |
 | Priority | P1 |
 | Subsystem | bgp |
@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-26 |
+| Updated | 2026-12-06 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -495,6 +495,8 @@ This child spec repairs the 54 remaining open BGP engine defects under `ai/doors
 
 2. **Choice 2 (AC-6) — Confirm departure on `docs/architecture/api/text-format.md` (`Current Format`) for unsplit MP NLRIs:**
    Approve extending `<update-body>` with top-level `["next" <address>] nlri-error <family> <action> <reason-token> raw <hex>` (updated in lockstep in `text-format.md`, `textparse/keywords.go`, and `plugins/rs/server_text.go`).
+
+   **Owner decision (2026-12-06):** Approved both choices — Option A for Choice 1 (unconfigured peers advertise implicit `ipv4/unicast` plus only families of plugins attached to that peer) and `nlri-error` text-format departure for Choice 2 (`Approved BGP engine design: Option A for unconfigured peer families and nlri-error text-format departure`).
 
 ## Implementation Steps
 
