@@ -1613,7 +1613,7 @@ On the direct rail, unicast is bare because the Withdrawn Routes field carries n
 
 Until 2026-09-06 every direct withdrawal took the bare shape, so `send bgp <selector> update text <attributes> nlri <family> del <nlri>` was acknowledged and the attributes never reached the wire.
 
-Today the rail is chosen by the destination peer alone: a peer whose configured ordinary owner takes origin intake gets the RIB's withdrawal, and any other peer gets the direct one. The bus `rib` block that chooses the rail per producer was decided on 2026-12-04 and is not built yet (`docs/architecture/api/architecture.md`, Design decisions).
+The rail is chosen by the producing bus participant's compiled `rib to` setting: a producer with `rib { to disable; }` writes directly to the peer on the direct rail, while a producer with `rib { to enable; }` (the default) enters the RIB's origin intake whenever the destination peer has an ordinary owner that takes origin intake, and takes the direct rail when no such owner feeds the peer (`docs/architecture/api/architecture.md`, Design decisions).
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- buildBatchWithdrawUpdate, planBatchAttrs -->
 <!-- source: internal/component/bgp/reactor/selected_flush.go -- writeSelectedWithdrawal -->
 <!-- source: internal/component/bgp/reactor/origin_intake.go -- offerOriginBatch -->
