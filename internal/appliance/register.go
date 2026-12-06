@@ -55,7 +55,7 @@ func init() {
 	})
 
 	registry.RegisterCommandFlags("appliance key generate", []registry.FlagSpec{
-		{Name: "--agent-key", Description: "OpenSSH ssh-ed25519 public key line held in an SSH agent", ValueHint: registry.FlagValueNone},
+		{Name: "--agent-key", Description: "OpenSSH ecdsa-sha2-nistp384 or ssh-mldsa-87 public key line held in an SSH agent", ValueHint: registry.FlagValueNone},
 		{Name: "--rotate", Description: "append a new signing key while keeping existing trusted public keys", ValueHint: registry.FlagValueNone},
 	})
 

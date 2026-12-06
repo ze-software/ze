@@ -319,9 +319,9 @@ func runtimeKernelDiagnostic(message string) []diagnostic.Diagnostic {
 }
 
 // checkApplianceSigningKeys verifies that every configured appliance instance
-// under the appliance directory holds at least one valid ssh-ed25519 public key
-// in secrets/image-signing.pub (covering both local-key and SSH-agent-key
-// instances).
+// under the appliance directory holds at least one valid signing public key
+// (ecdsa-sha2-nistp384 or ssh-mldsa-87) in secrets/image-signing.pub (covering
+// both local-key and SSH-agent-key instances).
 func checkApplianceSigningKeys(_ diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	dir := ResolveDir("")
 	entries, err := os.ReadDir(dir)
@@ -333,7 +333,7 @@ func checkApplianceSigningKeys(_ diagnostic.DoctorCheckContext) []diagnostic.Dia
 			Code:     codeApplianceNoSigningKey,
 			Severity: diagnostic.SeverityWarning,
 			Message:  "cannot read appliance directory " + dir + ": " + err.Error(),
-			Help:     "ze doctor checks each appliance instance for an ssh-ed25519 signing key in secrets/image-signing.pub",
+			Help:     "ze doctor checks each appliance instance for an " + updatesig.SupportedKeyTypesSummary + " signing key in secrets/image-signing.pub",
 			Fix:      "ze appliance list",
 		}}
 	}
@@ -370,7 +370,7 @@ func checkApplianceSigningKeys(_ diagnostic.DoctorCheckContext) []diagnostic.Dia
 			Code:     codeApplianceNoSigningKey,
 			Severity: diagnostic.SeverityWarning,
 			Message:  "appliance " + name + " has no image signing key",
-			Help:     "ze appliance build and ze appliance push require an ssh-ed25519 public key in secrets/image-signing.pub so devices can verify pushed images",
+			Help:     "ze appliance build and ze appliance push require an " + updatesig.SupportedKeyTypesSummary + " public key in secrets/image-signing.pub so devices can verify pushed images",
 			Fix:      "ze appliance key generate " + name,
 		})
 	}

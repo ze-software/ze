@@ -835,23 +835,24 @@ module ze-system-conf {
             leaf url {
                 type string;
                 description "Ze fetches a signed JSON manifest containing a base64-encoded
-                             binary statement and an OpenSSH Ed25519 SSHSIG signature. Plain
+                             binary statement and an OpenSSH SSHSIG signature. Plain
                              HTTP is accepted only for loopback addresses.";
                 ze:help "HTTPS URL serving a signed binary update manifest.";
             }
 
             leaf-list trusted-key {
                 type string {
-                    length "1..512";
+                    length "1..8192";
                 }
                 max-elements 16;
                 ze:validate "update-trusted-key";
-                description "OpenSSH ssh-ed25519 public key lines trusted to verify binary update
-                             statements. When at least one trusted-key is configured, this list
-                             replaces the compiled-in Ze release signing keys instead of adding
-                             to them. Each entry must be a single plain key line without
-                             authorized_keys options; any other key type is refused.";
-                ze:help "Trusted ssh-ed25519 public key lines replacing the built-in release keys.";
+                description "OpenSSH ecdsa-sha2-nistp384 or ssh-mldsa-87 public key lines
+                             trusted to verify binary update statements. When at least one
+                             trusted-key is configured, this list replaces the compiled-in Ze
+                             release signing keys instead of adding to them. Each entry must
+                             be a single plain key line without authorized_keys options; any
+                             other key type is refused.";
+                ze:help "Trusted ecdsa-sha2-nistp384 or ssh-mldsa-87 public key lines.";
             }
 
             leaf interval {

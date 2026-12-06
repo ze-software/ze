@@ -92,7 +92,7 @@ func assembleUpdatesigPackage(srcDir, destination string) error {
 	}
 
 	var tb textbuf.Buffer
-	goMod := tb.Str("module ").Str(UpdatesigModule).Str("\n\ngo 1.26\n").String()
+	goMod := tb.Str("module ").Str(UpdatesigModule).Str("\n\ngo 1.27\n").String()
 	if err := writeFileAtomic(filepath.Join(destination, GoModName), []byte(goMod), 0o600); err != nil {
 		return fmt.Errorf("updatesig bridge: write go.mod: %w", err)
 	}

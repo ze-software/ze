@@ -4,7 +4,8 @@ package system
 
 import (
 	"context"
-	"crypto/ed25519"
+	"crypto"
+	"crypto/ecdsa"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -25,7 +26,7 @@ import (
 	"github.com/ze-software/ze/pkg/updatesig"
 )
 
-func testSigningKeyPair(t *testing.T) (updatesig.PublicKey, ed25519.PrivateKey) {
+func testSigningKeyPair(t *testing.T) (updatesig.PublicKey, *ecdsa.PrivateKey) {
 	t.Helper()
 	pub, priv, err := updatesig.GenerateKey()
 	if err != nil {
@@ -36,7 +37,7 @@ func testSigningKeyPair(t *testing.T) (updatesig.PublicKey, ed25519.PrivateKey) 
 
 func makeSignedManifest(
 	t *testing.T,
-	priv ed25519.PrivateKey,
+	priv crypto.Signer,
 	stmt updatesig.BinaryStatement,
 	paused bool,
 ) updatesig.BinaryManifest {
@@ -77,7 +78,7 @@ func makeSignedManifest(
 	}
 }
 
-func writeSignedVersionJSON(t *testing.T, w http.ResponseWriter, ver string, priv ed25519.PrivateKey) {
+func writeSignedVersionJSON(t *testing.T, w http.ResponseWriter, ver string, priv crypto.Signer) {
 	t.Helper()
 	w.Header().Set("Content-Type", "application/json")
 	m := makeSignedManifest(t, priv, updatesig.BinaryStatement{Version: ver}, false)
@@ -433,17 +434,22 @@ func TestExtractUpdateCheckTrustedKeySingleAndMultiple(t *testing.T) {
 	}
 }
 
-// VALIDATES: AC-25 and YANG trusted-key bounds -- valid ssh-ed25519 keys (up to
-// 16) pass LoadConfig while non-Ed25519 key types (RSA, ECDSA, sk-ssh-ed25519),
-// authorized_keys options, malformed lines, and 17 entries are refused.
-// PREVENTS: malformed or non-Ed25519 keys entering running configuration.
+// VALIDATES: AC-25 and YANG trusted-key bounds -- valid ecdsa-sha2-nistp384
+// and ssh-mldsa-87 keys (up to 16) pass LoadConfig while unsupported key types
+// (RSA, ECDSA P-256, Ed25519, sk-ssh-ed25519), authorized_keys options,
+// malformed lines, and 17 entries are refused.
+// PREVENTS: malformed or unsupported keys entering running configuration.
 func TestTrustedKeyLeafValidated(t *testing.T) {
 	pub, _ := testSigningKeyPair(t)
+	mldsaPub, _, err := updatesig.GenerateMLDSA87Key()
+	if err != nil {
+		t.Fatalf("updatesig.GenerateMLDSA87Key: %v", err)
+	}
 	cfgPath := filepath.Join(t.TempDir(), "trusted-key.conf")
 
-	validCfg := fmt.Sprintf("system {\n\tupdate-check {\n\t\turl \"https://updates.example.com/version.json\";\n\t\ttrusted-key %q;\n\t}\n}\n", pub.AuthorizedKey())
+	validCfg := fmt.Sprintf("system {\n\tupdate-check {\n\t\turl \"https://updates.example.com/version.json\";\n\t\ttrusted-key %q;\n\t\ttrusted-key %q;\n\t}\n}\n", pub.AuthorizedKey(), mldsaPub.AuthorizedKey())
 	if _, err := config.LoadConfig(validCfg, cfgPath, nil); err != nil {
-		t.Fatalf("LoadConfig refused valid ssh-ed25519 trusted-key: %v", err)
+		t.Fatalf("LoadConfig refused valid P-384 and ML-DSA-87 trusted-keys: %v", err)
 	}
 
 	// Boundary test: 16 entries accepted, 17 entries refused (max-elements 16).
@@ -469,19 +475,20 @@ func TestTrustedKeyLeafValidated(t *testing.T) {
 		t.Fatal("LoadConfig accepted 17 trusted-key entries, expected max-elements 16 refusal")
 	}
 
-	// Direct validator checks for non-Ed25519 types, options, and multi-line lines.
+	// Direct validator checks for unsupported key types, options, and multi-line lines.
 	v := config.UpdateTrustedKeyValidator()
 	rejected := []struct {
 		name    string
 		keyLine string
 		wantSub string
 	}{
+		{"ed25519", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGqep+l01OsktwNyNfjcBKR2uQjq/BZjozb2DIYClNT6 test", "ssh-ed25519"},
 		{"rsa", "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ test", "ssh-rsa"},
-		{"ecdsa", "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTY= test", "ecdsa-sha2-nistp256"},
+		{"ecdsa-p256", "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTY= test", "ecdsa-sha2-nistp256"},
 		{"sk-ed25519", "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29t test", "sk-ssh-ed25519@openssh.com"},
-		{"authorized_keys option", `from="10.0.0.1" ` + pub.AuthorizedKey(), "ssh-ed25519"},
-		{"multiline", pub.AuthorizedKey() + "\n" + pub.AuthorizedKey(), "ssh-ed25519"},
-		{"malformed", "not-a-valid-key", "ssh-ed25519"},
+		{"authorized_keys option", `from="10.0.0.1" ` + pub.AuthorizedKey(), updatesig.KeyTypeECDSAP384},
+		{"multiline", pub.AuthorizedKey() + "\n" + pub.AuthorizedKey(), updatesig.KeyTypeECDSAP384},
+		{"malformed", "not-a-valid-key", updatesig.KeyTypeECDSAP384},
 	}
 	for _, tc := range rejected {
 		t.Run(tc.name, func(t *testing.T) {

@@ -851,14 +851,14 @@ func (rt *versionRuntime) loadTrustedKeys(keysFile string) ([]updatesig.PublicKe
 	if keysFile != "" {
 		data, err := os.ReadFile(keysFile) //nolint:gosec // operator-specified key file
 		if err != nil {
-			return nil, opererr.Wrap(err, "cannot read trusted keys file "+keysFile, "verification requires readable ssh-ed25519 public keys", "check permissions on "+keysFile)
+			return nil, opererr.Wrap(err, "cannot read trusted keys file "+keysFile, "verification requires readable "+updatesig.SupportedKeyTypesSummary+" public keys", "check permissions on "+keysFile)
 		}
 		keys, err := updatesig.ParseAuthorizedKeys(data)
 		if err != nil {
-			return nil, opererr.Wrap(err, "invalid trusted keys file "+keysFile, "only ssh-ed25519 public keys are accepted", "check "+keysFile)
+			return nil, opererr.Wrap(err, "invalid trusted keys file "+keysFile, "only "+updatesig.SupportedKeyTypesSummary+" public keys are accepted", "check "+keysFile)
 		}
 		if len(keys) == 0 {
-			return nil, opererr.New("trusted keys file "+keysFile+" contains no keys", "verification fails closed without at least one trusted ssh-ed25519 key", "add a valid ssh-ed25519 release key to "+keysFile)
+			return nil, opererr.New("trusted keys file "+keysFile+" contains no keys", "verification fails closed without at least one trusted "+updatesig.SupportedKeyTypesSummary+" key", "add a valid "+updatesig.SupportedKeyTypesSummary+" release key to "+keysFile)
 		}
 		return keys, nil
 	}
@@ -866,7 +866,7 @@ func (rt *versionRuntime) loadTrustedKeys(keysFile string) ([]updatesig.PublicKe
 	if len(keys) == 0 {
 		return nil, opererr.New(
 			"no trusted release signing keys are compiled into this build",
-			"verification fails closed without trusted ssh-ed25519 release keys",
+			"verification fails closed without trusted "+updatesig.SupportedKeyTypesSummary+" release keys",
 			"pass --trusted-keys <keys-file> or use an official release build",
 		)
 	}

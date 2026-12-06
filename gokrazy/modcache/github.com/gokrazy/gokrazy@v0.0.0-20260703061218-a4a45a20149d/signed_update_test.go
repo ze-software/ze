@@ -2,7 +2,7 @@ package gokrazy
 
 import (
 	"bytes"
-	"crypto/ed25519"
+	"crypto/ecdsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -23,7 +23,7 @@ import (
 type signedTestFixture struct {
 	verifier      *signedUpdateVerifier
 	pub           updatesig.PublicKey
-	priv          ed25519.PrivateKey
+	priv          *ecdsa.PrivateKey
 	rootPath      string
 	bootPath      string
 	mbrPath       string
@@ -96,7 +96,7 @@ func crc32HexBytes(data []byte) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func buildSignedImageEnvelope(t *testing.T, priv ed25519.PrivateKey, namespace, appliance, arch string, issued time.Time, rootBytes, bootBytes, mbrBytes []byte) ([]byte, []byte) {
+func buildSignedImageEnvelope(t *testing.T, priv *ecdsa.PrivateKey, namespace, appliance, arch string, issued time.Time, rootBytes, bootBytes, mbrBytes []byte) ([]byte, []byte) {
 	t.Helper()
 	stmt := updatesig.ImageStatement{
 		Format:    updatesig.FormatImage,

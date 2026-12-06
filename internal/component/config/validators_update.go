@@ -12,12 +12,12 @@ import (
 	"github.com/ze-software/ze/pkg/updatesig"
 )
 
-const updateTrustedKeyFix = `set system update-check trusted-key "ssh-ed25519 <base64> [comment]"`
+const updateTrustedKeyFix = `set system update-check trusted-key "ecdsa-sha2-nistp384 <base64> [comment]"`
 
 // UpdateTrustedKeyValidator validates each system update-check trusted-key
-// entry as a single plain OpenSSH ssh-ed25519 public key line without
-// authorized_keys options. Any malformed line, multi-line value, or non-Ed25519
-// key type is refused.
+// entry as a single plain OpenSSH public key line (ecdsa-sha2-nistp384 or
+// ssh-mldsa-87) without authorized_keys options. Any malformed line,
+// multi-line value, or unsupported key type is refused.
 func UpdateTrustedKeyValidator() yang.CustomValidator {
 	return yang.CustomValidator{
 		ValidateFn: func(path string, value any) error {
@@ -32,14 +32,14 @@ func UpdateTrustedKeyValidator() yang.CustomValidator {
 			if keyTypeErr, ok := errors.AsType[*updatesig.UnsupportedKeyTypeError](err); ok {
 				return opererr.New(
 					path+" uses unsupported SSH key type "+keyTypeErr.KeyType,
-					"Ze accepts only "+updatesig.KeyTypeEd25519+" public keys for update verification",
+					"Ze accepts only "+updatesig.SupportedKeyTypesSummary+" public keys for update verification",
 					updateTrustedKeyFix,
 				)
 			}
 			return opererr.Wrap(
 				err,
-				path+" is not a valid OpenSSH "+updatesig.KeyTypeEd25519+" public key line",
-				"trusted-key requires a single plain "+updatesig.KeyTypeEd25519+" public key line without authorized_keys options",
+				path+" is not a valid OpenSSH "+updatesig.SupportedKeyTypesSummary+" public key line",
+				"trusted-key requires a single plain "+updatesig.SupportedKeyTypesSummary+" public key line without authorized_keys options",
 				updateTrustedKeyFix,
 			)
 		},

@@ -54,7 +54,7 @@ type verifiedManifest struct {
 }
 
 // fetchAndVerifyManifest fetches the remote version.json manifest with the
-// shared same-origin client and verifies its Ed25519 SSHSIG signature and
+// shared same-origin client and verifies its SSHSIG signature and
 // target compatibility before returning the parsed statement.
 func fetchAndVerifyManifest(
 	ctx context.Context,
@@ -92,7 +92,7 @@ func fetchAndVerifyManifest(
 }
 
 // verifyManifestResponse decodes rawBody as a BinaryManifest envelope, resolves
-// the trusted key set, verifies the Ed25519 SSHSIG signature under
+// the trusted key set, verifies the SSHSIG signature under
 // NamespaceBinary, and validates that OS, arch, and flavor match the running
 // binary. Untrusted statement bytes are never parsed before signature
 // verification succeeds.
@@ -189,13 +189,13 @@ func resolveTrustedKeys(configuredKeys []string) ([]updatesig.PublicKey, error) 
 				if ktErr, ok := errors.AsType[*updatesig.UnsupportedKeyTypeError](err); ok {
 					return nil, opererr.New(
 						"configured trusted-key uses unsupported SSH key type "+ktErr.KeyType,
-						"Ze accepts only "+updatesig.KeyTypeEd25519+" public keys for update verification",
+						"Ze accepts only "+updatesig.SupportedKeyTypesSummary+" public keys for update verification",
 						fixTrustedKey,
 					)
 				}
 				return nil, opererr.Wrap(
 					err,
-					"configured trusted-key is not a valid OpenSSH "+updatesig.KeyTypeEd25519+" public key line",
+					"configured trusted-key is not a valid OpenSSH "+updatesig.SupportedKeyTypesSummary+" public key line",
 					"Ze cannot verify update signatures with a malformed trusted key",
 					fixTrustedKey,
 				)
@@ -250,7 +250,7 @@ func mapVerifyBinaryError(err error, manifestURL string) *opererr.Error {
 	if ktErr, ok := errors.AsType[*updatesig.UnsupportedKeyTypeError](err); ok {
 		return opererr.New(
 			"the update signature from "+redact.URL(manifestURL)+" uses unsupported key type "+ktErr.KeyType,
-			"Ze accepts only "+updatesig.KeyTypeEd25519+" signatures for update verification",
+			"Ze accepts only "+updatesig.SupportedKeyTypesSummary+" signatures for update verification",
 			fixSignBinary,
 		)
 	}

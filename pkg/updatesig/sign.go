@@ -1,16 +1,22 @@
-// Design: docs/architecture/appliance/self-update.md -- OpenSSH SSHSIG Ed25519 signature creation.
+// Design: docs/architecture/appliance/self-update.md -- OpenSSH SSHSIG signature creation.
 // Related: verify.go, statement.go -- SSHSIG verification and statement schemas.
 
 package updatesig
 
 import (
+	"crypto"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha512"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"reflect"
 )
 
 const (
@@ -19,9 +25,11 @@ const (
 	sshsigArmorWidth  = 70
 )
 
-// SignFunc produces a raw 64-byte Ed25519 signature over data. Callers using
-// an external signer such as an SSH agent wrap their agent call in a SignFunc
-// so pkg/updatesig stays free of third-party imports.
+// SignFunc produces the SSH wire inner signature payload over data (the
+// PROTOCOL.sshsig preimage): mpint(r) || mpint(s) for ecdsa-sha2-nistp384, or
+// the 4627-byte pure ML-DSA-87 signature for ssh-mldsa-87. Callers using an
+// external signer such as an SSH agent return sig.Blob from agent.Sign so
+// pkg/updatesig stays free of third-party imports.
 type SignFunc func(data []byte) ([]byte, error)
 
 // SignPreimage returns the exact PROTOCOL.sshsig signed-data preimage over
@@ -52,12 +60,13 @@ func SignWith(message []byte, namespace string, pub PublicKey, signFn SignFunc) 
 	if err != nil {
 		return nil, err
 	}
-	if len(sigBytes) != ed25519.SignatureSize {
-		return nil, fmt.Errorf("signer returned %d signature bytes, want %d", len(sigBytes), ed25519.SignatureSize)
+	if err := pub.impl.validateSignatureBlob(sigBytes); err != nil {
+		return nil, fmt.Errorf("signer returned invalid %s signature: %w", pub.Type(), err)
 	}
 
-	sigBlob := make([]byte, 0, 4+len(KeyTypeEd25519)+4+ed25519.SignatureSize)
-	sigBlob = appendSSHString(sigBlob, []byte(KeyTypeEd25519))
+	keyType := pub.Type()
+	sigBlob := make([]byte, 0, 4+len(keyType)+4+len(sigBytes))
+	sigBlob = appendSSHString(sigBlob, []byte(keyType))
 	sigBlob = appendSSHString(sigBlob, sigBytes)
 
 	wireSize := len(sshsigMagic) + 4 +
@@ -78,32 +87,92 @@ func SignWith(message []byte, namespace string, pub PublicKey, signFn SignFunc) 
 	return armorSSHSIG(wire), nil
 }
 
-// Sign signs message under namespace using priv, returning an OpenSSH-compatible
-// armored SSHSIG blob.
-func Sign(message []byte, namespace string, priv ed25519.PrivateKey) ([]byte, error) {
-	if len(priv) != ed25519.PrivateKeySize {
-		return nil, fmt.Errorf("expected %d-byte Ed25519 private key, got %d", ed25519.PrivateKeySize, len(priv))
+// NewSigner validates priv as an accepted update signing private key
+// (*ecdsa.PrivateKey on NIST P-384 or *mldsa.PrivateKey on ML-DSA-87) and
+// returns its PublicKey (with optional single-line comment) and a SignFunc
+// producing SSH wire inner signature bytes over the SSHSIG preimage.
+func NewSigner(priv crypto.Signer, comment string) (PublicKey, SignFunc, error) {
+	if priv == nil {
+		return PublicKey{}, nil, fmt.Errorf("%w: signing private key is nil", ErrMalformedPublicKey)
 	}
-	edPub, ok := priv.Public().(ed25519.PublicKey)
-	if !ok {
-		return nil, errors.New("private key did not yield an Ed25519 public key")
+	switch k := priv.(type) {
+	case *ecdsa.PrivateKey:
+		pub, err := PublicKeyFromECDSA(&k.PublicKey, comment)
+		if err != nil {
+			return PublicKey{}, nil, err
+		}
+		signFn := func(preimage []byte) ([]byte, error) {
+			digest := sha512.Sum384(preimage)
+			r, s, signErr := ecdsa.Sign(rand.Reader, k, digest[:])
+			if signErr != nil {
+				return nil, signErr
+			}
+			var out []byte
+			out = appendSSHMPInt(out, r)
+			out = appendSSHMPInt(out, s)
+			return out, nil
+		}
+		return pub, signFn, nil
+	case *mldsa.PrivateKey:
+		pub, err := PublicKeyFromMLDSA87(k.PublicKey(), comment)
+		if err != nil {
+			return PublicKey{}, nil, err
+		}
+		signFn := func(preimage []byte) ([]byte, error) {
+			// Pure ML-DSA-87 with empty context per draft-sfluhrer-ssh-mldsa-08 Sections 6 and 8.
+			return k.Sign(rand.Reader, preimage, nil)
+		}
+		return pub, signFn, nil
+	default:
+		return PublicKey{}, nil, &UnsupportedKeyTypeError{KeyType: describeUnsupportedPrivateKey(priv)}
 	}
-	pub, err := PublicKeyFromEd25519(edPub, "")
+}
+
+func describeUnsupportedPrivateKey(priv crypto.Signer) string {
+	switch k := priv.(type) {
+	case ed25519.PrivateKey, *ed25519.PrivateKey:
+		return "ssh-ed25519"
+	case *rsa.PrivateKey:
+		return "ssh-rsa"
+	default:
+		return reflect.TypeOf(k).String()
+	}
+}
+
+// Sign signs message under namespace using priv (*ecdsa.PrivateKey on P-384 or
+// *mldsa.PrivateKey on ML-DSA-87), returning an OpenSSH-compatible armored
+// SSHSIG blob.
+func Sign(message []byte, namespace string, priv crypto.Signer) ([]byte, error) {
+	pub, signFn, err := NewSigner(priv, "")
 	if err != nil {
 		return nil, err
 	}
-	return SignWith(message, namespace, pub, func(data []byte) ([]byte, error) {
-		return ed25519.Sign(priv, data), nil
-	})
+	return SignWith(message, namespace, pub, signFn)
 }
 
-// GenerateKey generates a new Ed25519 key pair for signing Ze update statements.
-func GenerateKey() (PublicKey, ed25519.PrivateKey, error) {
-	edPub, priv, err := ed25519.GenerateKey(rand.Reader)
+// GenerateKey generates a new ECDSA P-384 key pair for signing Ze update
+// statements. ECDSA P-384 is the default because OpenSSH ssh-keygen -Y and
+// SSH agents interoperate with ecdsa-sha2-nistp384 today.
+func GenerateKey() (PublicKey, *ecdsa.PrivateKey, error) {
+	priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return PublicKey{}, nil, err
 	}
-	pub, err := PublicKeyFromEd25519(edPub, "")
+	pub, err := PublicKeyFromECDSA(&priv.PublicKey, "")
+	if err != nil {
+		return PublicKey{}, nil, err
+	}
+	return pub, priv, nil
+}
+
+// GenerateMLDSA87Key generates a new FIPS 204 ML-DSA-87 key pair for signing
+// Ze update statements.
+func GenerateMLDSA87Key() (PublicKey, *mldsa.PrivateKey, error) {
+	priv, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	if err != nil {
+		return PublicKey{}, nil, err
+	}
+	pub, err := PublicKeyFromMLDSA87(priv.PublicKey(), "")
 	if err != nil {
 		return PublicKey{}, nil, err
 	}

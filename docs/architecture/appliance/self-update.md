@@ -61,8 +61,9 @@ appliance has its own update mechanism.
   from the selected tree. A missing or malformed value starts empty. Signature
   refusals are recorded as `failed-signature` and raised on the report bus under
   `doctor-update-signature-invalid`.
-- **Every update path verifies an OpenSSH `ssh-ed25519` SSHSIG signature over
-  exact statement bytes before downloading or advertising a release.**
+- **Every update path verifies an OpenSSH SSHSIG signature (`ecdsa-sha2-nistp384`
+  or `ssh-mldsa-87`) over exact statement bytes before downloading or
+  advertising a release.**
   `check`, `manualDownload`, `manualApply`, and `UpdateChecker` share one
   verification helper (`verifyManifestResponse` calling `updatesig.VerifyBinary`
   with namespace `ze-update@ze-software.net`). Manual apply and manual download
@@ -105,7 +106,7 @@ appliance has its own update mechanism.
 <!-- source: internal/component/config/system/selfupdate.go -- fetchManifest, downloadArchive, binaryFetchError, binaryRedirectFix -->
 <!-- source: internal/core/fetch/fetch.go -- SameOrigin, RedirectRefused -->
 
-The restart fixture generates an ephemeral Ed25519 key pair, configures it via
+The restart fixture generates an ephemeral ECDSA P-384 key pair, configures it via
 `trusted-key`, and serves a signed local manifest whose `minimum-version`
 constraint the running daemon cannot meet (`99.12.31` requiring `99.12.30`). The
 auto-updater records its refusal before any binary download. After stopping both

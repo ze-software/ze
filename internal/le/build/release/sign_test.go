@@ -9,7 +9,7 @@ package buildrelease
 
 import (
 	"context"
-	"crypto/ed25519"
+	"crypto"
 	"errors"
 	"net"
 	"os"
@@ -54,7 +54,8 @@ func (f *fakeGPGSigner) DetachSignBinary(_ context.Context, _ []byte) ([]byte, e
 
 type fakeUpdateSigner struct {
 	pub      updatesig.PublicKey
-	priv     ed25519.PrivateKey
+	priv     crypto.Signer
+	signFn   func(statementBytes []byte) ([]byte, error)
 	checkErr error
 }
 
@@ -75,6 +76,9 @@ func (f *fakeUpdateSigner) CheckKey(_ context.Context) (updatesig.PublicKey, err
 }
 
 func (f *fakeUpdateSigner) SignStatement(_ context.Context, statementBytes []byte) ([]byte, error) {
+	if f.signFn != nil {
+		return f.signFn(statementBytes)
+	}
 	return updatesig.Sign(statementBytes, updatesig.NamespaceBinary, f.priv)
 }
 

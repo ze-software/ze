@@ -11,7 +11,7 @@ package buildrelease
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"encoding/json"
 	"errors"
 	"io"
@@ -115,17 +115,27 @@ func fakeDeterministicSBOMWriter(binaryPath, outPath, version string, createdAt 
 }
 
 func deterministicFakeUpdateSigner() *fakeUpdateSigner {
-	seed := make([]byte, ed25519.SeedSize)
+	seed := make([]byte, mldsa.PrivateKeySize)
 	for i := range seed {
 		seed[i] = byte(i + 1)
 	}
-	priv := ed25519.NewKeyFromSeed(seed)
-	edPub, _ := priv.Public().(ed25519.PublicKey)
-	pub, err := updatesig.PublicKeyFromEd25519(edPub, "ze-test-release")
+	priv, err := mldsa.NewPrivateKey(mldsa.MLDSA87(), seed)
 	if err != nil {
 		panic("BUG: deterministicFakeUpdateSigner: " + err.Error())
 	}
-	return &fakeUpdateSigner{pub: pub, priv: priv}
+	pub, err := updatesig.PublicKeyFromMLDSA87(priv.PublicKey(), "ze-test-release")
+	if err != nil {
+		panic("BUG: deterministicFakeUpdateSigner: " + err.Error())
+	}
+	return &fakeUpdateSigner{
+		pub:  pub,
+		priv: priv,
+		signFn: func(statementBytes []byte) ([]byte, error) {
+			return updatesig.SignWith(statementBytes, updatesig.NamespaceBinary, pub, func(preimage []byte) ([]byte, error) {
+				return priv.SignDeterministic(preimage, nil)
+			})
+		},
+	}
 }
 
 func fakeDeterministicCompletions(_ context.Context, _ string, _ TagMetadata, hostBinary string) (PackageCompletions, error) {

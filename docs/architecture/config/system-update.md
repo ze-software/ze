@@ -76,8 +76,9 @@ refuse it.
 
 **It verifies signed manifests through the same verifier as `selfUpdater`.**
 `UpdateChecker` calls `fetchAndVerifyManifest` (`update_verify.go`) using
-`updatesig.VerifyBinary` over `ssh-ed25519` OpenSSH SSHSIG signatures under
-namespace `ze-update@ze-software.net`. Configured `trusted-key` entries (read
+`updatesig.VerifyBinary` over `ecdsa-sha2-nistp384` or `ssh-mldsa-87` OpenSSH
+SSHSIG signatures under namespace `ze-update@ze-software.net`. Configured
+`trusted-key` entries (read
 via `configvalue.LeafList` on reload and `GetSlice` on startup) replace the
 compiled-in release keys. On a missing or invalid signature, `UpdateChecker`
 clears any active `update-available` warning, records the error in

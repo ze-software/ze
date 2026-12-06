@@ -198,13 +198,14 @@ configured-user precedence apply to both password and key login. Outbound
 Secrets are encrypted with a key derived by Argon2id and sealed with
 XChaCha20-Poly1305. Files are written atomically and keys are zeroed after use.
 
-Each appliance instance owns an Ed25519 image signing key pair created at
+Each appliance instance owns an ECDSA P-384 image signing key pair created at
 `ze appliance init` (and managed with `ze appliance key generate` / `key show`):
-the private key lives at `secrets/image-signing.key` encrypted via `WriteSecret`
-beside `update.token` (or is omitted when configured with `--agent-key` to sign
-through `SSH_AUTH_SOCK`), and the newline-separated OpenSSH `ssh-ed25519` public
-key list lives at `secrets/image-signing.pub` so rotation can carry both current
-and next keys. `ze appliance rekey` re-encrypts `secrets/image-signing.key`
+the private key lives at `secrets/image-signing.key` (PKCS#8 PEM) encrypted via
+`WriteSecret` beside `update.token` (or is omitted when configured with
+`--agent-key` to sign through `SSH_AUTH_SOCK`), and the newline-separated
+OpenSSH public key list (`ecdsa-sha2-nistp384` or `ssh-mldsa-87`) lives at
+`secrets/image-signing.pub` so rotation can carry both current and next keys.
+`ze appliance rekey` re-encrypts `secrets/image-signing.key`
 alongside `update.token`, `key.pem`, and `ca-key.pem`, skipping cleanly when an
 agent-key instance has no local private key. `ze appliance export` includes
 `secrets/image-signing.key`, `secrets/image-signing.pub`, and `last-issued.txt`

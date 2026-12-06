@@ -168,7 +168,7 @@ func runApplianceBuildSignedStatement(ctx context.Context, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("generate binary signing key: %w", err)
 	}
-	binKeyPath := filepath.Join(dir, "binary_ed25519")
+	binKeyPath := filepath.Join(dir, "binary_ecdsa_p384")
 	if err := writeOpenSSHPrivateKey(binKeyPath, binPriv); err != nil {
 		return err
 	}

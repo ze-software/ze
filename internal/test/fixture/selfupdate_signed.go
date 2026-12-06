@@ -8,7 +8,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/ed25519"
+	"crypto/ecdsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -154,7 +154,7 @@ func copyExecutableAndHash(srcPath, dstPath string) (string, int64, error) {
 
 // prepareSignedZECopy copies zePath into a private temp dir under the current
 // working directory, signs a BinaryStatement for releaseVersion with an
-// ephemeral Ed25519 key pair, and writes <copy>.statement and <copy>.statement.sig.
+// ephemeral ECDSA P-384 key pair, and writes <copy>.statement and <copy>.statement.sig.
 func prepareSignedZECopy(zePath, releaseVersion string) (string, updatesig.PublicKey, string, error) {
 	relDir, err := os.MkdirTemp(".", "ze-signed-bin-")
 	if err != nil {
@@ -404,15 +404,15 @@ func selfUpdateFetchURL(ctx context.Context, targetURL string) (int, string, err
 	return resp.StatusCode, string(body), nil
 }
 
-func writeOpenSSHPrivateKey(path string, priv ed25519.PrivateKey) error {
+func writeOpenSSHPrivateKey(path string, priv *ecdsa.PrivateKey) error {
 	block, err := ssh.MarshalPrivateKey(priv, "ze-selfupdate-fixture")
 	if err != nil {
-		return fmt.Errorf("marshal OpenSSH Ed25519 key: %w", err)
+		return fmt.Errorf("marshal OpenSSH ECDSA P-384 key: %w", err)
 	}
 	return writeFixtureFileAtomic(path, pem.EncodeToMemory(block), 0o600)
 }
 
-func buildSignedBinaryManifestBytes(releaseVersion string, priv ed25519.PrivateKey) ([]byte, error) {
+func buildSignedBinaryManifestBytes(releaseVersion string, priv *ecdsa.PrivateKey) ([]byte, error) {
 	stmtBytes, err := json.Marshal(updatesig.BinaryStatement{
 		Format:  updatesig.FormatBinary,
 		Version: releaseVersion,
@@ -534,7 +534,7 @@ func selfUpdateSignedDownload(ctx context.Context, dir string) error {
 	if err != nil {
 		return fmt.Errorf("generate signing key: %w", err)
 	}
-	keyPath := filepath.Join(dir, "release_ed25519")
+	keyPath := filepath.Join(dir, "release_ecdsa_p384")
 	if err := writeOpenSSHPrivateKey(keyPath, priv); err != nil {
 		return err
 	}

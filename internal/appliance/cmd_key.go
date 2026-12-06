@@ -52,7 +52,7 @@ func keyUsage() {
 func runKeyGenerate(args []string) int {
 	fs := flag.NewFlagSet("appliance key generate", flag.ContinueOnError)
 	rotateFlag := fs.Bool("rotate", false, "Append new signing key while keeping existing trusted public keys")
-	agentKeyFlag := fs.String("agent-key", "", "OpenSSH ssh-ed25519 public key line held in an SSH agent")
+	agentKeyFlag := fs.String("agent-key", "", "OpenSSH ecdsa-sha2-nistp384 or ssh-mldsa-87 public key line held in an SSH agent")
 
 	fs.Usage = func() {
 		textbuf.New().Str("Usage: ").Str(kernelbuilder.HostDriver).

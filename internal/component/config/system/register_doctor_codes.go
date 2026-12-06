@@ -132,7 +132,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeUpdateNoTrustedKey,
 		Title:       "No trusted update signing key configured",
-		Description: "system update-check has a URL configured, but neither trusted-key entries nor compiled-in Ze release keys are present. Ze refuses all updates until at least one ssh-ed25519 public key is trusted.",
+		Description: "system update-check has a URL configured, but neither trusted-key entries nor compiled-in Ze release keys are present. Ze refuses all updates until at least one ecdsa-sha2-nistp384 or ssh-mldsa-87 public key is trusted.",
 		Examples:    []string{exampleDoctorJSON, "ze show diagnostic doctor-update-no-trusted-key"},
 	},
 	{

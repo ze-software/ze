@@ -3,7 +3,10 @@
 package appliance
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
 	"net"
@@ -17,11 +20,11 @@ import (
 	"github.com/ze-software/ze/pkg/updatesig"
 )
 
-// TestSignBinaryLocalKey verifies `ze appliance sign binary` using an OpenSSH
-// Ed25519 private key file produces a statement and SSHSIG verified by
-// updatesig.VerifyBinary.
-// VALIDATES: binary statement signing with local Ed25519 key files.
-// PREVENTS: broken OpenSSH key parsing or malformed binary statements.
+// TestSignBinaryLocalKey verifies `ze appliance sign binary` using OpenSSH and
+// PKCS#8 ECDSA P-384 and ML-DSA-87 private key files produces statements and
+// SSHSIG signatures verified by updatesig.VerifyBinary, and refuses Ed25519 keys.
+// VALIDATES: binary statement signing with local ECDSA P-384 and ML-DSA-87 key files.
+// PREVENTS: broken OpenSSH/PKCS#8 key parsing or accepting deprecated Ed25519 keys.
 func TestSignBinaryLocalKey(t *testing.T) {
 	tmp := t.TempDir()
 	binPath := filepath.Join(tmp, "ze")
@@ -38,7 +41,7 @@ func TestSignBinaryLocalKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal OpenSSH private key: %v", err)
 	}
-	keyPath := filepath.Join(tmp, "id_ed25519")
+	keyPath := filepath.Join(tmp, "id_ecdsa_p384")
 	if err := os.WriteFile(keyPath, pem.EncodeToMemory(pemBlock), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +86,55 @@ func TestSignBinaryLocalKey(t *testing.T) {
 	}
 	if verified.Statement.SHA256 != wantHash || verified.Statement.Size != int64(len(binBytes)) {
 		t.Errorf("digest = (%s, %d), want (%s, %d)", verified.Statement.SHA256, verified.Statement.Size, wantHash, len(binBytes))
+	}
+
+	// Verify signing also works with PKCS#8 PEM ML-DSA-87 private key files.
+	mldsaPub, mldsaPriv, err := updatesig.GenerateMLDSA87Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mldsaDER, err := x509.MarshalPKCS8PrivateKey(mldsaPriv)
+	if err != nil {
+		t.Fatalf("marshal ML-DSA-87 PKCS#8: %v", err)
+	}
+	mldsaKeyPath := filepath.Join(tmp, "id_mldsa87.pem")
+	if err := os.WriteFile(mldsaKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: mldsaDER}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := runSign([]string{"binary", binPath, "version", "26.12.03", "key", mldsaKeyPath}); code != exitOK {
+		t.Fatalf("sign binary with ML-DSA-87 key returned %d, want 0", code)
+	}
+	mldsaStmt, err := os.ReadFile(binPath + statementSuffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mldsaSig, err := os.ReadFile(binPath + signatureSuffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifiedMLDSA, err := updatesig.VerifyBinary(mldsaStmt, mldsaSig, []updatesig.PublicKey{mldsaPub})
+	if err != nil {
+		t.Fatalf("VerifyBinary(ML-DSA-87): %v", err)
+	}
+	if verifiedMLDSA.Signer.Type() != updatesig.KeyTypeMLDSA87 {
+		t.Errorf("signer type = %q, want %q", verifiedMLDSA.Signer.Type(), updatesig.KeyTypeMLDSA87)
+	}
+
+	// Verify an Ed25519 private key file is refused.
+	_, edPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edBlock, err := ssh.MarshalPrivateKey(edPriv, "deprecated-ed25519")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edKeyPath := filepath.Join(tmp, "id_ed25519")
+	if err := os.WriteFile(edKeyPath, pem.EncodeToMemory(edBlock), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := runSign([]string{"binary", binPath, "version", "26.12.04", "key", edKeyPath}); code == exitOK {
+		t.Fatal("sign binary unexpectedly accepted deprecated Ed25519 private key")
 	}
 }
 
@@ -164,13 +216,17 @@ func TestSignBinarySSHAgent(t *testing.T) {
 		t.Errorf("version = %q, want 26.12.02.1", verified.Statement.Version)
 	}
 
-	// Verify signing also works with raw 64-byte Ed25519 private key files.
-	rawKeyPath := filepath.Join(tmp, "raw.key")
-	if err := os.WriteFile(rawKeyPath, priv, 0o600); err != nil {
+	// Verify signing also works with PKCS#8 PEM ECDSA P-384 private key files.
+	pkcs8DER, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		t.Fatalf("marshal PKCS#8 key: %v", err)
+	}
+	pkcs8KeyPath := filepath.Join(tmp, "pkcs8.key")
+	if err := os.WriteFile(pkcs8KeyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8DER}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code := runSign([]string{"binary", binPath, "version", "26.12.02.2", "key", rawKeyPath}); code != exitOK {
-		t.Fatalf("sign binary with raw key returned %d", code)
+	if code := runSign([]string{"binary", binPath, "version", "26.12.02.2", "key", pkcs8KeyPath}); code != exitOK {
+		t.Fatalf("sign binary with PKCS#8 PEM key returned %d", code)
 	}
 }
 

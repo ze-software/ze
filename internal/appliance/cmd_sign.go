@@ -4,7 +4,6 @@
 package appliance
 
 import (
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -261,35 +260,20 @@ func loadBinarySigner(opts signBinaryOptions) (imageSigner, func(), error) {
 		if err != nil {
 			return imageSigner{}, noop, opererr.Wrap(err,
 				"Cannot read signing key "+opts.keyFile,
-				"Provide a readable unencrypted Ed25519 private key file, or sign through an SSH agent",
+				"Provide a readable unencrypted "+updatesig.SupportedKeyTypesSummary+" private key file, or sign through an SSH agent",
 				"ze appliance sign binary "+opts.path+" version "+opts.version+" key <keyfile>",
 			)
 		}
-		priv, parseErr := parsePrivateKeyBytes(raw)
+		signer, cleanup, parseErr := parsePrivateKeySigner(raw)
 		ZeroBytes(raw)
 		if parseErr != nil {
 			return imageSigner{}, noop, opererr.Wrap(parseErr,
 				"Invalid signing key "+opts.keyFile,
-				"Only ssh-ed25519 private keys are accepted for Ze update signatures",
-				"ssh-keygen -t ed25519 -N \"\" -f <keyfile>",
+				"Only "+updatesig.SupportedKeyTypesSummary+" private keys are accepted for Ze update signatures",
+				"ssh-keygen -t ecdsa -b 384 -N \"\" -f <keyfile>",
 			)
 		}
-		edPub, ok := priv.Public().(ed25519.PublicKey)
-		if !ok {
-			ZeroBytes(priv)
-			return imageSigner{}, noop, errors.New("private key did not yield an Ed25519 public key")
-		}
-		pub, err := updatesig.PublicKeyFromEd25519(edPub, "")
-		if err != nil {
-			ZeroBytes(priv)
-			return imageSigner{}, noop, err
-		}
-		return imageSigner{
-			pub: pub,
-			signFn: func(preimage []byte) ([]byte, error) {
-				return ed25519.Sign(priv, preimage), nil
-			},
-		}, func() { ZeroBytes(priv) }, nil
+		return signer, cleanup, nil
 	}
 
 	selector := opts.agentSelector

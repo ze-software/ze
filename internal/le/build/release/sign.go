@@ -375,7 +375,7 @@ func UpdateStatementSigName(tag string, target Target) string {
 	return tb.String()
 }
 
-// UpdateSigner abstracts OpenSSH SSHSIG Ed25519 signing for AC-57 official
+// UpdateSigner abstracts OpenSSH SSHSIG signing for AC-57 official
 // binary update statements. Production builds use SSHAgentUpdateSigner so
 // private keys never touch disk; unit tests supply an in-memory signer.
 type UpdateSigner interface {
@@ -384,8 +384,9 @@ type UpdateSigner interface {
 }
 
 // SSHAgentUpdateSigner signs AC-57 update statements through an active SSH
-// agent over SSH_AUTH_SOCK (or an explicit SocketPath) using an ssh-ed25519
-// key under updatesig.NamespaceBinary.
+// agent over SSH_AUTH_SOCK (or an explicit SocketPath) using a supported
+// signing key (ecdsa-sha2-nistp384 or ssh-mldsa-87) under
+// updatesig.NamespaceBinary.
 type SSHAgentUpdateSigner struct {
 	SocketPath  string
 	KeySelector string
@@ -400,8 +401,8 @@ func NewSSHAgentUpdateSigner(keySelector string, allowed []updatesig.PublicKey) 
 	}
 }
 
-// CheckKey connects to the SSH agent and verifies an eligible ssh-ed25519
-// signing key is loaded (R-10, AC-57).
+// CheckKey connects to the SSH agent and verifies an eligible signing key
+// (ecdsa-sha2-nistp384 or ssh-mldsa-87) is loaded (R-10, AC-57).
 func (s *SSHAgentUpdateSigner) CheckKey(ctx context.Context) (updatesig.PublicKey, error) {
 	_, pub, cleanup, err := s.dialAgent(ctx)
 	if err != nil {
@@ -425,7 +426,7 @@ func (s *SSHAgentUpdateSigner) SignStatement(ctx context.Context, statementBytes
 		return nil, opererr.Wrap(
 			err,
 			"cannot sign release update statement through SSH agent",
-			"Ensure the ssh-ed25519 release signing key is unlocked in your SSH agent.",
+			"Ensure the "+updatesig.SupportedKeyTypesSummary+" release signing key is unlocked in your SSH agent.",
 			sshAddFix,
 		)
 	}
@@ -441,8 +442,8 @@ func (s *SSHAgentUpdateSigner) dialAgent(ctx context.Context) (updatesig.SignFun
 	if sock == "" {
 		return nil, updatesig.PublicKey{}, noop, opererr.New(
 			"SSH_AUTH_SOCK is not set, so release build cannot sign update statements",
-			"Official update statements (AC-57) are signed through an ssh-ed25519 key loaded in ssh-agent rather than a private key file on disk.",
-			`eval "$(ssh-agent -s)" && ssh-add <ed25519-key>`,
+			"Official update statements (AC-57) are signed through an "+updatesig.SupportedKeyTypesSummary+" key loaded in ssh-agent rather than a private key file on disk.",
+			`eval "$(ssh-agent -s)" && ssh-add <ecdsa-p384-key>`,
 		)
 	}
 
@@ -457,7 +458,7 @@ func (s *SSHAgentUpdateSigner) dialAgent(ctx context.Context) (updatesig.SignFun
 				return nil, updatesig.PublicKey{}, noop, opererr.Wrap(
 					err,
 					"invalid SSH agent key selector for release signing",
-					"Provide either an ssh-ed25519 public key line or a SHA256:... fingerprint.",
+					"Provide either an "+updatesig.SupportedKeyTypesSummary+" public key line or a SHA256:... fingerprint.",
 					sshAddFix,
 				)
 			}
@@ -483,18 +484,18 @@ func (s *SSHAgentUpdateSigner) dialAgent(ctx context.Context) (updatesig.SignFun
 		return nil, updatesig.PublicKey{}, noop, opererr.Wrap(
 			err,
 			"cannot list keys from SSH agent",
-			"The SSH agent must expose at least one ssh-ed25519 signing key.",
+			"The SSH agent must expose at least one "+updatesig.SupportedKeyTypesSummary+" signing key.",
 			sshAddFix,
 		)
 	}
 
 	var matchedKey *agent.Key
 	var matchedPub updatesig.PublicKey
-	var nonEdTypes []string
+	var unsupportedTypes []string
 
 	for _, ak := range listed {
-		if ak.Format != updatesig.KeyTypeEd25519 {
-			nonEdTypes = append(nonEdTypes, ak.Format)
+		if !updatesig.IsSupportedKeyType(ak.Format) {
+			unsupportedTypes = append(unsupportedTypes, ak.Format)
 			continue
 		}
 		line := ak.Format + " " + base64.StdEncoding.EncodeToString(ak.Blob)
@@ -512,12 +513,12 @@ func (s *SSHAgentUpdateSigner) dialAgent(ctx context.Context) (updatesig.SignFun
 
 	if matchedKey == nil {
 		conn.Close() //nolint:errcheck // closing agent connection on key miss
-		why := "Load an ssh-ed25519 release signing key into your SSH agent before building a release."
-		if len(nonEdTypes) > 0 {
-			why = "Only ssh-ed25519 keys are accepted for release update statements (agent holds: " + strings.Join(nonEdTypes, ", ") + ")."
+		why := "Load an " + updatesig.SupportedKeyTypesSummary + " release signing key into your SSH agent before building a release."
+		if len(unsupportedTypes) > 0 {
+			why = "Only " + updatesig.SupportedKeyTypesSummary + " keys are accepted for release update statements (agent holds: " + strings.Join(unsupportedTypes, ", ") + ")."
 		}
 		return nil, updatesig.PublicKey{}, noop, opererr.New(
-			"no matching ssh-ed25519 key found in SSH agent",
+			"no matching "+updatesig.SupportedKeyTypesSummary+" key found in SSH agent",
 			why,
 			sshAddFix,
 		)
@@ -528,7 +529,7 @@ func (s *SSHAgentUpdateSigner) dialAgent(ctx context.Context) (updatesig.SignFun
 		if signErr != nil {
 			return nil, signErr
 		}
-		if sig.Format != updatesig.KeyTypeEd25519 {
+		if sig.Format != matchedPub.Type() {
 			return nil, &updatesig.UnsupportedKeyTypeError{KeyType: sig.Format}
 		}
 		return sig.Blob, nil
@@ -575,7 +576,7 @@ func EmitUpdateStatements(ctx context.Context, opts *UpdateStatementOptions) ([]
 	if opts.Signer == nil {
 		return nil, opererr.New(
 			"cannot emit update statements: update signer is nil",
-			"Official update statements (AC-57) must be signed with an ssh-ed25519 key through ssh-agent.",
+			"Official update statements (AC-57) must be signed with an "+updatesig.SupportedKeyTypesSummary+" key through ssh-agent.",
 			sshAddFix,
 		)
 	}

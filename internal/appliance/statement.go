@@ -5,12 +5,13 @@ package appliance
 
 import (
 	"bytes"
-	"crypto/ed25519"
+	"crypto"
+	"crypto/ecdsa"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +23,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"crypto/x509"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -41,8 +44,9 @@ const (
 // the monotonic issued-timestamp floor guard (R-2) without sleeping.
 var imageSignNowFn = time.Now
 
-// imageSigner binds a validated ssh-ed25519 public key to its signing callback,
-// whether backed by an encrypted local private key or an SSH agent.
+// imageSigner binds a validated public key (ecdsa-sha2-nistp384 or ssh-mldsa-87)
+// to its signing callback, whether backed by an encrypted local private key or
+// an SSH agent.
 type imageSigner struct {
 	pub    updatesig.PublicKey
 	signFn updatesig.SignFunc
@@ -95,48 +99,54 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 	return nil
 }
 
-// parsePrivateKeyBytes parses either a raw 64-byte Ed25519 private key (as
-// stored in secrets/image-signing.key) or an unencrypted OpenSSH/PEM Ed25519
-// private key file. Non-Ed25519 keys are refused.
-func parsePrivateKeyBytes(raw []byte) (ed25519.PrivateKey, error) {
-	if len(raw) == ed25519.PrivateKeySize {
-		derived := ed25519.NewKeyFromSeed(raw[:ed25519.SeedSize])
-		defer ZeroBytes(derived)
-		if subtle.ConstantTimeCompare(raw, derived) == 1 {
-			out := make(ed25519.PrivateKey, ed25519.PrivateKeySize)
-			copy(out, raw)
-			return out, nil
-		}
-	}
-
-	parsed, err := ssh.ParseRawPrivateKey(raw)
+// parsePrivateKeySigner parses an unencrypted PKCS#8 PEM, OpenSSH PEM, or SEC1
+// EC PEM private key file into a validated updatesig signer (ECDSA P-384 or
+// ML-DSA-87). Any other key type (including Ed25519, RSA, P-256, and
+// ML-DSA-44/65) is refused with *updatesig.UnsupportedKeyTypeError.
+func parsePrivateKeySigner(raw []byte) (imageSigner, func(), error) {
+	noop := func() {}
+	parsed, err := parseRawSigningKey(raw)
 	if err != nil {
-		return nil, fmt.Errorf("parse Ed25519 private key: %w", err)
+		return imageSigner{}, noop, err
 	}
-	switch k := parsed.(type) {
-	case *ed25519.PrivateKey:
-		if len(*k) != ed25519.PrivateKeySize {
-			return nil, errors.New("parsed Ed25519 private key has invalid length")
-		}
-		out := make(ed25519.PrivateKey, ed25519.PrivateKeySize)
-		copy(out, *k)
-		ZeroBytes(*k)
-		return out, nil
-	case ed25519.PrivateKey:
-		if len(k) != ed25519.PrivateKeySize {
-			return nil, errors.New("parsed Ed25519 private key has invalid length")
-		}
-		out := make(ed25519.PrivateKey, ed25519.PrivateKeySize)
-		copy(out, k)
-		ZeroBytes(k)
-		return out, nil
-	default:
-		return nil, &updatesig.UnsupportedKeyTypeError{KeyType: reflect.TypeOf(parsed).String()}
+	signerKey, ok := parsed.(crypto.Signer)
+	if !ok {
+		return imageSigner{}, noop, &updatesig.UnsupportedKeyTypeError{KeyType: reflect.TypeOf(parsed).String()}
 	}
+	pub, signFn, err := updatesig.NewSigner(signerKey, "")
+	if err != nil {
+		return imageSigner{}, noop, err
+	}
+	cleanup := func() {
+		if ecKey, isEC := signerKey.(*ecdsa.PrivateKey); isEC && ecKey.D != nil {
+			ecKey.D.SetInt64(0)
+		}
+	}
+	return imageSigner{pub: pub, signFn: signFn}, cleanup, nil
 }
 
-// loadTrustedImageKeys reads and validates the newline-separated ssh-ed25519
-// public keys trusted for appliance name.
+func parseRawSigningKey(raw []byte) (any, error) {
+	block, _ := pem.Decode(raw)
+	if block != nil {
+		if parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
+			return parsed, nil
+		}
+		if parsed, err := x509.ParseECPrivateKey(block.Bytes); err == nil {
+			return parsed, nil
+		}
+	}
+	if parsed, err := x509.ParsePKCS8PrivateKey(raw); err == nil {
+		return parsed, nil
+	}
+	parsed, err := ssh.ParseRawPrivateKey(raw)
+	if err != nil {
+		return nil, fmt.Errorf("parse private key: %w", err)
+	}
+	return parsed, nil
+}
+
+// loadTrustedImageKeys reads and validates the newline-separated public keys
+// (ecdsa-sha2-nistp384 or ssh-mldsa-87) trusted for appliance name.
 func loadTrustedImageKeys(appDir, name string) ([]updatesig.PublicKey, error) {
 	pubPath := filepath.Join(appDir, secretsDirName, imageSigningPubFile)
 	data, err := os.ReadFile(pubPath) //nolint:gosec // appliance public key file
@@ -158,14 +168,14 @@ func loadTrustedImageKeys(appDir, name string) ([]updatesig.PublicKey, error) {
 	if err != nil {
 		return nil, opererr.Wrap(err,
 			"Image signing public key for appliance "+name+" is invalid",
-			"secrets/image-signing.pub must contain only valid ssh-ed25519 public key lines",
+			"secrets/image-signing.pub must contain only valid "+updatesig.SupportedKeyTypesSummary+" public key lines",
 			"ze appliance key generate "+name,
 		)
 	}
 	if len(keys) == 0 {
 		return nil, opererr.New(
 			"Appliance "+name+" has no image signing key",
-			"secrets/image-signing.pub contains no ssh-ed25519 public key",
+			"secrets/image-signing.pub contains no "+updatesig.SupportedKeyTypesSummary+" public key",
 			"ze appliance key generate "+name,
 		)
 	}
@@ -182,21 +192,34 @@ func formatAuthorizedKeys(keys []updatesig.PublicKey) []byte {
 	return tb.Bytes()
 }
 
-// generateInstanceSigningKey generates a fresh Ed25519 image signing key pair
-// for appliance name, storing the private key through WriteSecret and the
-// public key atomically in secrets/image-signing.pub. When rotate is true,
-// existing trusted public keys are preserved ahead of the new key.
+// generateInstanceSigningKey generates a fresh ECDSA P-384 image signing key
+// pair for appliance name, storing the PKCS#8 PEM private key through
+// WriteSecret and the public key atomically in secrets/image-signing.pub. When
+// rotate is true, existing trusted public keys are preserved ahead of the new
+// key.
 func generateInstanceSigningKey(dir, name string, passphrase []byte, rotate bool) (updatesig.PublicKey, error) {
 	rawPub, priv, err := updatesig.GenerateKey()
 	if err != nil {
 		return updatesig.PublicKey{}, fmt.Errorf("generate image signing key: %w", err)
 	}
-	defer ZeroBytes(priv)
+	defer func() {
+		if priv.D != nil {
+			priv.D.SetInt64(0)
+		}
+	}()
 
-	pub, err := updatesig.PublicKeyFromEd25519(rawPub.Ed25519(), "ze-appliance-"+name)
+	pub, err := rawPub.WithComment("ze-appliance-" + name)
 	if err != nil {
 		return updatesig.PublicKey{}, fmt.Errorf("format image signing public key: %w", err)
 	}
+
+	keyDER, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		return updatesig.PublicKey{}, fmt.Errorf("marshal image signing key: %w", err)
+	}
+	defer ZeroBytes(keyDER)
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+	defer ZeroBytes(keyPEM)
 
 	var keys []updatesig.PublicKey
 	pubPath := secretFilePath(dir, name, imageSigningPubFile)
@@ -210,7 +233,7 @@ func generateInstanceSigningKey(dir, name string, passphrase []byte, rotate bool
 	keys = appendUniquePublicKey(keys, pub)
 
 	keyPath := secretFilePath(dir, name, imageSigningKeyFile)
-	if err := WriteSecret(keyPath, priv, passphrase); err != nil {
+	if err := WriteSecret(keyPath, keyPEM, passphrase); err != nil {
 		return updatesig.PublicKey{}, fmt.Errorf("write image signing key: %w", err)
 	}
 	if err := writeFileAtomic(pubPath, formatAuthorizedKeys(keys), 0o600); err != nil {
@@ -219,16 +242,17 @@ func generateInstanceSigningKey(dir, name string, passphrase []byte, rotate bool
 	return pub, nil
 }
 
-// configureAgentSigningKey configures appliance name to trust an ssh-ed25519
-// public key held in an SSH agent. When rotate is false, any local private key
-// file is removed so builds and signing use the agent.
+// configureAgentSigningKey configures appliance name to trust a supported
+// public key (ecdsa-sha2-nistp384 or ssh-mldsa-87) held in an SSH agent. When
+// rotate is false, any local private key file is removed so builds and signing
+// use the agent.
 func configureAgentSigningKey(dir, name, pubLine string, rotate bool) (updatesig.PublicKey, error) {
 	pub, err := updatesig.ParsePublicKey(pubLine)
 	if err != nil {
 		return updatesig.PublicKey{}, opererr.Wrap(err,
-			"Invalid ssh-ed25519 public key for --agent-key",
-			"Only plain single-line ssh-ed25519 OpenSSH public keys are accepted for signing",
-			"ze appliance key generate --agent-key \"ssh-ed25519 <base64>\" "+name,
+			"Invalid public key for --agent-key",
+			"Only plain single-line "+updatesig.SupportedKeyTypesSummary+" OpenSSH public keys are accepted for signing",
+			"ze appliance key generate --agent-key \"ecdsa-sha2-nistp384 <base64>\" "+name,
 		)
 	}
 
@@ -277,9 +301,10 @@ func appendUniquePublicKey(keys []updatesig.PublicKey, candidate updatesig.Publi
 	return append(keys, candidate)
 }
 
-// connectSSHAgent connects to SSH_AUTH_SOCK and selects an ssh-ed25519 key
-// matching selector (a public key line or SHA256 fingerprint) or allowed.
-// Callers MUST invoke the returned cleanup function after signing completes.
+// connectSSHAgent connects to SSH_AUTH_SOCK and selects a supported signing key
+// (ecdsa-sha2-nistp384 or ssh-mldsa-87) matching selector (a public key line or
+// SHA256 fingerprint) or allowed. Callers MUST invoke the returned cleanup
+// function after signing completes.
 func connectSSHAgent(selector string, allowed []updatesig.PublicKey) (imageSigner, func(), error) {
 	noop := func() {}
 	sock := os.Getenv("SSH_AUTH_SOCK")
@@ -287,7 +312,7 @@ func connectSSHAgent(selector string, allowed []updatesig.PublicKey) (imageSigne
 		return imageSigner{}, noop, opererr.New(
 			"SSH_AUTH_SOCK is not set, so Ze cannot reach an SSH agent",
 			"Signing without a local key file requires an active ssh-agent or gpg-agent with SSH support",
-			"eval \"$(ssh-agent -s)\" && ssh-add <ed25519-key>",
+			"eval \"$(ssh-agent -s)\" && ssh-add <ecdsa-p384-key>",
 		)
 	}
 
@@ -301,7 +326,7 @@ func connectSSHAgent(selector string, allowed []updatesig.PublicKey) (imageSigne
 			if err != nil {
 				return imageSigner{}, noop, opererr.Wrap(err,
 					"Invalid SSH agent key selector",
-					"Provide either an ssh-ed25519 public key line or a SHA256:... fingerprint",
+					"Provide either an "+updatesig.SupportedKeyTypesSummary+" public key line or a SHA256:... fingerprint",
 					"ssh-add -l",
 				)
 			}
@@ -325,18 +350,18 @@ func connectSSHAgent(selector string, allowed []updatesig.PublicKey) (imageSigne
 		conn.Close() //nolint:errcheck // closing failed agent connection
 		return imageSigner{}, noop, opererr.Wrap(err,
 			"Cannot list keys from SSH agent",
-			"The agent must expose at least one ssh-ed25519 signing key",
+			"The agent must expose at least one "+updatesig.SupportedKeyTypesSummary+" signing key",
 			"ssh-add -l",
 		)
 	}
 
 	var matchedKey *agent.Key
 	var matchedPub updatesig.PublicKey
-	var nonEdTypes []string
+	var unsupportedTypes []string
 
 	for _, ak := range listed {
-		if ak.Format != updatesig.KeyTypeEd25519 {
-			nonEdTypes = append(nonEdTypes, ak.Format)
+		if !updatesig.IsSupportedKeyType(ak.Format) {
+			unsupportedTypes = append(unsupportedTypes, ak.Format)
 			continue
 		}
 		line := ak.Format + " " + base64.StdEncoding.EncodeToString(ak.Blob)
@@ -354,12 +379,12 @@ func connectSSHAgent(selector string, allowed []updatesig.PublicKey) (imageSigne
 
 	if matchedKey == nil {
 		conn.Close() //nolint:errcheck // closing agent connection on miss
-		why := "Load an ssh-ed25519 key into your SSH agent before signing"
-		if len(nonEdTypes) > 0 {
-			why = "Only ssh-ed25519 keys are accepted (agent holds: " + strings.Join(nonEdTypes, ", ") + ")"
+		why := "Load an " + updatesig.SupportedKeyTypesSummary + " key into your SSH agent before signing"
+		if len(unsupportedTypes) > 0 {
+			why = "Only " + updatesig.SupportedKeyTypesSummary + " keys are accepted (agent holds: " + strings.Join(unsupportedTypes, ", ") + ")"
 		}
 		return imageSigner{}, noop, opererr.New(
-			"No matching ssh-ed25519 key found in SSH agent",
+			"No matching "+updatesig.SupportedKeyTypesSummary+" key found in SSH agent",
 			why,
 			"ssh-add -l",
 		)
@@ -370,7 +395,7 @@ func connectSSHAgent(selector string, allowed []updatesig.PublicKey) (imageSigne
 		if signErr != nil {
 			return nil, fmt.Errorf("SSH agent sign: %w", signErr)
 		}
-		if sig.Format != updatesig.KeyTypeEd25519 {
+		if sig.Format != matchedPub.Type() {
 			return nil, &updatesig.UnsupportedKeyTypeError{KeyType: sig.Format}
 		}
 		return sig.Blob, nil
@@ -419,52 +444,32 @@ func loadInstanceSigner(dir, name string, passphrase []byte) (imageSigner, func(
 			"ze appliance unlock",
 		)
 	}
-	priv, err := parsePrivateKeyBytes(rawKey)
+	signer, cleanup, err := parsePrivateKeySigner(rawKey)
 	ZeroBytes(rawKey)
 	if err != nil {
 		return imageSigner{}, noop, opererr.Wrap(err,
 			"Image signing private key for appliance "+name+" is invalid",
-			"secrets/image-signing.key must hold a valid Ed25519 private key",
+			"secrets/image-signing.key must hold a valid "+updatesig.SupportedKeyTypesSummary+" private key",
 			"ze appliance key generate "+name,
 		)
 	}
 
-	edPub, ok := priv.Public().(ed25519.PublicKey)
-	if !ok {
-		ZeroBytes(priv)
-		return imageSigner{}, noop, errors.New("private key did not yield an Ed25519 public key")
-	}
-	pub, err := updatesig.PublicKeyFromEd25519(edPub, "")
-	if err != nil {
-		ZeroBytes(priv)
-		return imageSigner{}, noop, err
-	}
-
 	inTrusted := false
 	for _, tk := range trusted {
-		if tk.Equal(pub) {
+		if tk.Equal(signer.pub) {
 			inTrusted = true
 			break
 		}
 	}
 	if !inTrusted {
-		ZeroBytes(priv)
+		cleanup()
 		return imageSigner{}, noop, opererr.New(
-			"Local signing key "+pub.Fingerprint()+" is not in secrets/image-signing.pub for appliance "+name,
+			"Local signing key "+signer.pub.Fingerprint()+" is not in secrets/image-signing.pub for appliance "+name,
 			"An image signed with an unlisted key would be rejected by the device",
 			"ze appliance key generate "+name,
 		)
 	}
 
-	signer := imageSigner{
-		pub: pub,
-		signFn: func(preimage []byte) ([]byte, error) {
-			return ed25519.Sign(priv, preimage), nil
-		},
-	}
-	cleanup := func() {
-		ZeroBytes(priv)
-	}
 	return signer, cleanup, nil
 }
 

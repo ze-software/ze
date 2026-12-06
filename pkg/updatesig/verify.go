@@ -1,11 +1,13 @@
-// Design: docs/architecture/appliance/self-update.md -- OpenSSH SSHSIG Ed25519 signature verification.
+// Design: docs/architecture/appliance/self-update.md -- OpenSSH SSHSIG signature verification.
 // Related: statement.go, sign.go -- statement schemas and SSHSIG signature generation.
 
 package updatesig
 
 import (
 	"bytes"
-	"crypto/ed25519"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"crypto/sha512"
 	"crypto/subtle"
@@ -14,13 +16,19 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"math/big"
 	"strings"
 )
 
 const (
-	// KeyTypeEd25519 is the sole OpenSSH key type accepted for update signatures.
-	KeyTypeEd25519 = "ssh-ed25519"
+	// KeyTypeECDSAP384 is the OpenSSH ECDSA NIST P-384 key type accepted for update signatures.
+	KeyTypeECDSAP384 = "ecdsa-sha2-nistp384"
+	// KeyTypeMLDSA87 is the OpenSSH pure ML-DSA-87 key type accepted for update signatures.
+	KeyTypeMLDSA87 = "ssh-mldsa-87"
+	// SupportedKeyTypesSummary names every accepted SSH key type for user-facing messages.
+	SupportedKeyTypesSummary = KeyTypeECDSAP384 + " or " + KeyTypeMLDSA87
 
+	ecdsaCurveNISTP384  = "nistp384"
 	pemTypeSSHSignature = "SSH SIGNATURE"
 	sshsigMagic         = "SSHSIG"
 	sshsigVersion       = uint32(1)
@@ -36,21 +44,33 @@ var (
 	ErrMalformedPublicKey = errors.New("malformed SSH public key")
 	// ErrMalformedSignature is returned when an SSHSIG PEM block or wire blob is malformed.
 	ErrMalformedSignature = errors.New("malformed SSH signature")
-	// ErrSignatureInvalid is returned when the Ed25519 signature fails verification.
+	// ErrSignatureInvalid is returned when signature verification fails.
 	ErrSignatureInvalid = errors.New("SSH signature verification failed")
 	// ErrUnknownKey is wrapped by UnknownKeyError so callers can match with errors.Is.
 	ErrUnknownKey = errors.New("signing key is not trusted")
 )
 
-// UnsupportedKeyTypeError reports an OpenSSH key or signature type other than
-// ssh-ed25519.
+// IsSupportedKeyType reports whether keyType is accepted for Ze update signatures.
+// Future composite types such as OpenSSH's ssh-mldsa87-p384 register here alongside
+// a matching publicKeyImpl implementation.
+func IsSupportedKeyType(keyType string) bool {
+	switch keyType {
+	case KeyTypeECDSAP384, KeyTypeMLDSA87:
+		return true
+	default:
+		return false
+	}
+}
+
+// UnsupportedKeyTypeError reports an OpenSSH key or signature type outside the
+// accepted set (ecdsa-sha2-nistp384 and ssh-mldsa-87).
 type UnsupportedKeyTypeError struct {
 	KeyType string
 }
 
 // Error implements error.
 func (e *UnsupportedKeyTypeError) Error() string {
-	return "unsupported SSH key type " + e.KeyType + ": only " + KeyTypeEd25519 + " is accepted"
+	return "unsupported SSH key type " + e.KeyType + ": only " + SupportedKeyTypesSummary + " is accepted"
 }
 
 // NamespaceMismatchError reports an SSHSIG whose namespace does not match the
@@ -65,8 +85,8 @@ func (e *NamespaceMismatchError) Error() string {
 	return "SSHSIG namespace mismatch: got " + e.Got + ", want " + e.Want
 }
 
-// UnknownKeyError reports a signature created by an ssh-ed25519 key that is
-// absent from the trusted key set.
+// UnknownKeyError reports a signature created by a supported key that is absent
+// from the trusted key set.
 type UnknownKeyError struct {
 	Fingerprint string
 }
@@ -81,14 +101,77 @@ func (e *UnknownKeyError) Unwrap() error {
 	return ErrUnknownKey
 }
 
-// PublicKey is a validated OpenSSH ssh-ed25519 public key.
+// publicKeyImpl is the sealed per-algorithm verifier carried inside PublicKey.
+// Adding a new algorithm (such as composite ssh-mldsa87-p384 once x/crypto/ssh
+// ships it) adds one implementation here and one arm in parsePublicKeyWireBlob.
+type publicKeyImpl interface {
+	keyType() string
+	validateSignatureBlob(sigBlob []byte) error
+	verifyPreimage(preimage, sigBlob []byte) error
+}
+
+type ecdsaP384Key struct {
+	key *ecdsa.PublicKey
+}
+
+func (k ecdsaP384Key) keyType() string {
+	return KeyTypeECDSAP384
+}
+
+func (k ecdsaP384Key) validateSignatureBlob(sigBlob []byte) error {
+	_, _, err := parseECDSAP384SignatureBlob(sigBlob)
+	return err
+}
+
+func (k ecdsaP384Key) verifyPreimage(preimage, sigBlob []byte) error {
+	r, s, err := parseECDSAP384SignatureBlob(sigBlob)
+	if err != nil {
+		return err
+	}
+	digest := sha512.Sum384(preimage)
+	if !ecdsa.Verify(k.key, digest[:], r, s) {
+		return ErrSignatureInvalid
+	}
+	return nil
+}
+
+type mldsa87Key struct {
+	key *mldsa.PublicKey
+}
+
+func (k mldsa87Key) keyType() string {
+	return KeyTypeMLDSA87
+}
+
+func (k mldsa87Key) validateSignatureBlob(sigBlob []byte) error {
+	want := mldsa.MLDSA87().SignatureSize()
+	if len(sigBlob) != want {
+		return fmt.Errorf("%w: expected %d-byte ML-DSA-87 signature, got %d", ErrMalformedSignature, want, len(sigBlob))
+	}
+	return nil
+}
+
+func (k mldsa87Key) verifyPreimage(preimage, sigBlob []byte) error {
+	if err := k.validateSignatureBlob(sigBlob); err != nil {
+		return err
+	}
+	// Pure ML-DSA-87 with empty context per draft-sfluhrer-ssh-mldsa-08 Sections 6 and 8.
+	if err := mldsa.Verify(k.key, preimage, sigBlob, nil); err != nil {
+		return ErrSignatureInvalid
+	}
+	return nil
+}
+
+// PublicKey is a validated OpenSSH public key of an accepted update signing
+// algorithm (ecdsa-sha2-nistp384 or ssh-mldsa-87).
 //
 // Zero contract: the zero value PublicKey{} is invalid (IsValid reports false)
 // and is never accepted by SignWith or matched by Verify. Construct values
-// through ParsePublicKey, ParseAuthorizedKeys, PublicKeyFromEd25519, or
-// GenerateKey. Safe for concurrent read use.
+// through ParsePublicKey, ParseAuthorizedKeys, PublicKeyFromECDSA,
+// PublicKeyFromMLDSA87, GenerateKey, or GenerateMLDSA87Key. Safe for
+// concurrent read use.
 type PublicKey struct {
-	key         ed25519.PublicKey
+	impl        publicKeyImpl
 	blob        []byte
 	fingerprint string
 	comment     string
@@ -112,36 +195,91 @@ type VerifiedImage struct {
 	Signer       PublicKey
 }
 
-// PublicKeyFromEd25519 constructs a validated PublicKey from a 32-byte Ed25519
+// PublicKeyFromECDSA constructs a validated PublicKey from a NIST P-384 ECDSA
 // public key and an optional single-line comment.
-func PublicKeyFromEd25519(pub ed25519.PublicKey, comment string) (PublicKey, error) {
-	if len(pub) != ed25519.PublicKeySize {
-		return PublicKey{}, fmt.Errorf("%w: expected %d-byte Ed25519 public key, got %d", ErrMalformedPublicKey, ed25519.PublicKeySize, len(pub))
+func PublicKeyFromECDSA(pub *ecdsa.PublicKey, comment string) (PublicKey, error) {
+	if pub == nil {
+		return PublicKey{}, fmt.Errorf("%w: ECDSA public key is nil", ErrMalformedPublicKey)
+	}
+	if pub.Curve != elliptic.P384() {
+		curveName := "unknown"
+		if pub.Curve != nil {
+			curveName = pub.Curve.Params().Name
+		}
+		return PublicKey{}, &UnsupportedKeyTypeError{KeyType: "ecdsa-" + curveName}
 	}
 	if strings.ContainsAny(comment, "\r\n") {
 		return PublicKey{}, fmt.Errorf("%w: comment must be a single line", ErrMalformedPublicKey)
 	}
-	keyCopy := make(ed25519.PublicKey, ed25519.PublicKeySize)
-	copy(keyCopy, pub)
+	qBytes, err := pub.Bytes()
+	if err != nil {
+		return PublicKey{}, fmt.Errorf("%w: invalid P-384 public key: %w", ErrMalformedPublicKey, err)
+	}
+	keyCopy, err := ecdsa.ParseUncompressedPublicKey(elliptic.P384(), qBytes)
+	if err != nil {
+		return PublicKey{}, fmt.Errorf("%w: invalid P-384 public key: %w", ErrMalformedPublicKey, err)
+	}
 
-	blob := make([]byte, 0, 4+len(KeyTypeEd25519)+4+ed25519.PublicKeySize)
-	blob = appendSSHString(blob, []byte(KeyTypeEd25519))
-	blob = appendSSHString(blob, keyCopy)
+	blob := make([]byte, 0, 4+len(KeyTypeECDSAP384)+4+len(ecdsaCurveNISTP384)+4+len(qBytes))
+	blob = appendSSHString(blob, []byte(KeyTypeECDSAP384))
+	blob = appendSSHString(blob, []byte(ecdsaCurveNISTP384))
+	blob = appendSSHString(blob, qBytes)
 
+	return newValidatedPublicKey(ecdsaP384Key{key: keyCopy}, blob, comment), nil
+}
+
+// PublicKeyFromMLDSA87 constructs a validated PublicKey from a FIPS 204
+// ML-DSA-87 public key and an optional single-line comment.
+func PublicKeyFromMLDSA87(pub *mldsa.PublicKey, comment string) (PublicKey, error) {
+	if pub == nil {
+		return PublicKey{}, fmt.Errorf("%w: ML-DSA public key is nil", ErrMalformedPublicKey)
+	}
+	if pub.Parameters() != mldsa.MLDSA87() {
+		return PublicKey{}, &UnsupportedKeyTypeError{KeyType: pub.Parameters().String()}
+	}
+	if strings.ContainsAny(comment, "\r\n") {
+		return PublicKey{}, fmt.Errorf("%w: comment must be a single line", ErrMalformedPublicKey)
+	}
+	raw := pub.Bytes()
+	keyCopy, err := mldsa.NewPublicKey(mldsa.MLDSA87(), raw)
+	if err != nil {
+		return PublicKey{}, fmt.Errorf("%w: invalid ML-DSA-87 public key: %w", ErrMalformedPublicKey, err)
+	}
+
+	blob := make([]byte, 0, 4+len(KeyTypeMLDSA87)+4+len(raw))
+	blob = appendSSHString(blob, []byte(KeyTypeMLDSA87))
+	blob = appendSSHString(blob, raw)
+
+	return newValidatedPublicKey(mldsa87Key{key: keyCopy}, blob, comment), nil
+}
+
+func newValidatedPublicKey(impl publicKeyImpl, blob []byte, comment string) PublicKey {
 	sum := sha256.Sum256(blob)
 	fp := fingerprintPrefix + base64.RawStdEncoding.EncodeToString(sum[:])
-
 	return PublicKey{
-		key:         keyCopy,
+		impl:        impl,
 		blob:        blob,
 		fingerprint: fp,
 		comment:     strings.TrimSpace(comment),
-	}, nil
+	}
+}
+
+// WithComment returns a copy of k carrying the single-line comment.
+func (k PublicKey) WithComment(comment string) (PublicKey, error) {
+	if !k.IsValid() {
+		return PublicKey{}, fmt.Errorf("%w: public key is invalid", ErrMalformedPublicKey)
+	}
+	if strings.ContainsAny(comment, "\r\n") {
+		return PublicKey{}, fmt.Errorf("%w: comment must be a single line", ErrMalformedPublicKey)
+	}
+	out := k
+	out.comment = strings.TrimSpace(comment)
+	return out, nil
 }
 
 // ParsePublicKey parses a single plain OpenSSH public key line of the form
 // "<type> <base64> [comment]". Multi-line input, authorized_keys options, and
-// any key type other than ssh-ed25519 are refused.
+// any key type other than ecdsa-sha2-nistp384 or ssh-mldsa-87 are refused.
 func ParsePublicKey(line string) (PublicKey, error) {
 	trimmed := strings.TrimSpace(line)
 	if trimmed == "" {
@@ -163,8 +301,8 @@ func ParsePublicKey(line string) (PublicKey, error) {
 		return PublicKey{}, fmt.Errorf("%w: missing base64 key blob", ErrMalformedPublicKey)
 	}
 
-	if keyType != KeyTypeEd25519 {
-		return PublicKey{}, classifyNonEd25519KeyLine(keyType, blobB64)
+	if !IsSupportedKeyType(keyType) {
+		return PublicKey{}, classifyUnsupportedKeyLine(keyType, blobB64)
 	}
 
 	blob, err := base64.StdEncoding.DecodeString(blobB64)
@@ -175,13 +313,17 @@ func ParsePublicKey(line string) (PublicKey, error) {
 	if err != nil {
 		return PublicKey{}, err
 	}
+	if pk.Type() != keyType {
+		return PublicKey{}, fmt.Errorf("%w: key line type %q does not match wire blob type %q", ErrMalformedPublicKey, keyType, pk.Type())
+	}
 	pk.comment = strings.TrimSpace(comment)
 	return pk, nil
 }
 
 // ParseAuthorizedKeys parses newline-separated OpenSSH public keys, skipping
 // blank lines and '#' comment lines. Any malformed line, option-bearing line,
-// or non-ssh-ed25519 key refuses the entire input without returning partial keys.
+// or unsupported key type refuses the entire input without returning partial
+// keys.
 func ParseAuthorizedKeys(data []byte) ([]PublicKey, error) {
 	var keys []PublicKey
 	for rawLine := range bytes.SplitSeq(data, []byte{'\n'}) {
@@ -201,9 +343,9 @@ func ParseAuthorizedKeys(data []byte) ([]PublicKey, error) {
 	return keys, nil
 }
 
-// IsValid reports whether k holds a validated 32-byte Ed25519 public key.
+// IsValid reports whether k holds a validated public key.
 func (k PublicKey) IsValid() bool {
-	return len(k.key) == ed25519.PublicKeySize
+	return k.impl != nil && len(k.blob) > 0
 }
 
 // Fingerprint returns the OpenSSH SHA256 fingerprint ("SHA256:<base64>").
@@ -211,12 +353,13 @@ func (k PublicKey) Fingerprint() string {
 	return k.fingerprint
 }
 
-// Type returns "ssh-ed25519" for a valid key, or "" for the zero value.
+// Type returns the OpenSSH algorithm identifier for a valid key, or "" for the
+// zero value.
 func (k PublicKey) Type() string {
 	if !k.IsValid() {
 		return ""
 	}
-	return KeyTypeEd25519
+	return k.impl.keyType()
 }
 
 // Comment returns the optional single-line key comment.
@@ -224,17 +367,7 @@ func (k PublicKey) Comment() string {
 	return k.comment
 }
 
-// Ed25519 returns a fresh copy of the raw 32-byte Ed25519 public key.
-func (k PublicKey) Ed25519() ed25519.PublicKey {
-	if !k.IsValid() {
-		return nil
-	}
-	out := make(ed25519.PublicKey, len(k.key))
-	copy(out, k.key)
-	return out
-}
-
-// WireBlob returns a fresh copy of the RFC 8709 SSH wire public-key blob.
+// WireBlob returns a fresh copy of the SSH wire public-key blob.
 func (k PublicKey) WireBlob() []byte {
 	if !k.IsValid() {
 		return nil
@@ -250,7 +383,7 @@ func (k PublicKey) AuthorizedKey() string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString(KeyTypeEd25519)
+	b.WriteString(k.impl.keyType())
 	b.WriteByte(' ')
 	b.WriteString(base64.StdEncoding.EncodeToString(k.blob))
 	if k.comment != "" {
@@ -260,7 +393,7 @@ func (k PublicKey) AuthorizedKey() string {
 	return b.String()
 }
 
-// Equal reports whether k and other represent the same valid Ed25519 public key.
+// Equal reports whether k and other represent the same valid public key.
 // Two invalid zero keys are never considered equal.
 func (k PublicKey) Equal(other PublicKey) bool {
 	if !k.IsValid() {
@@ -269,7 +402,7 @@ func (k PublicKey) Equal(other PublicKey) bool {
 	if !other.IsValid() {
 		return false
 	}
-	return subtle.ConstantTimeCompare(k.key, other.key) == 1
+	return subtle.ConstantTimeCompare(k.blob, other.blob) == 1
 }
 
 // OpenSSH PROTOCOL.sshsig wire specification enforced by Verify and SignWith:
@@ -292,11 +425,17 @@ func (k PublicKey) Equal(other PublicKey) bool {
 //   | ...    | signature  | string: SSH wire signature blob                 |
 //   +--------+------------+-------------------------------------------------+
 //
-// RFC 8709 ssh-ed25519 public key blob:
-//   string("ssh-ed25519") || string(ed25519_pubkey[32])
+// RFC 5656 ecdsa-sha2-nistp384 public key blob:
+//   string("ecdsa-sha2-nistp384") || string("nistp384") || string(Q[97])
 //
-// RFC 8709 ssh-ed25519 signature blob:
-//   string("ssh-ed25519") || string(ed25519_signature[64])
+// RFC 5656 ecdsa-sha2-nistp384 signature blob:
+//   string("ecdsa-sha2-nistp384") || string(mpint(r) || mpint(s))
+//
+// draft-sfluhrer-ssh-mldsa-08 ssh-mldsa-87 public key blob:
+//   string("ssh-mldsa-87") || string(mldsa87_pubkey[2592])
+//
+// draft-sfluhrer-ssh-mldsa-08 ssh-mldsa-87 signature blob:
+//   string("ssh-mldsa-87") || string(mldsa87_signature[4627])
 //
 // PROTOCOL.sshsig signed-data preimage ("SSHSIG" || fields):
 //   +--------+------------+-------------------------------------------------+
@@ -309,11 +448,13 @@ func (k PublicKey) Equal(other PublicKey) bool {
 //   | digest | string     | SHA-512(message) (64 raw bytes)                 |
 //   +--------+------------+-------------------------------------------------+
 //
-// Only ssh-ed25519 keys with sha512 hashing are accepted.
+// Only ecdsa-sha2-nistp384 and ssh-mldsa-87 keys with sha512 outer hashing are
+// accepted.
 
 // Verify verifies an armored OpenSSH SSHSIG over message under
-// expectedNamespace against trusted. It accepts only ssh-ed25519 keys with
-// sha512 hashing and fails closed when trusted contains no valid keys.
+// expectedNamespace against trusted. It accepts only ecdsa-sha2-nistp384 and
+// ssh-mldsa-87 keys with sha512 outer hashing and fails closed when trusted
+// contains no valid keys.
 func Verify(message, armor []byte, expectedNamespace string, trusted []PublicKey) (PublicKey, error) {
 	if !hasValidTrustedKey(trusted) {
 		return PublicKey{}, ErrNoTrustedKeys
@@ -357,8 +498,8 @@ func Verify(message, armor []byte, expectedNamespace string, trusted []PublicKey
 
 	msgHash := sha512.Sum512(message)
 	preimage := buildPreimage(parsed.namespace, parsed.reserved, msgHash[:])
-	if !ed25519.Verify(matched.key, preimage, parsed.sigBytes) {
-		return PublicKey{}, ErrSignatureInvalid
+	if err := matched.impl.verifyPreimage(preimage, parsed.sigBytes); err != nil {
+		return PublicKey{}, err
 	}
 	return matched, nil
 }
@@ -466,7 +607,7 @@ func parseSSHSIGBlob(blob []byte) (parsedSSHSIG, error) {
 		return parsedSSHSIG{}, fmt.Errorf("%w: trailing bytes after signature blob", ErrMalformedSignature)
 	}
 
-	sigBytes, err := parseSignatureWireBlob(sigBlob)
+	sigBytes, err := parseSignatureWireBlob(sigBlob, signer)
 	if err != nil {
 		return parsedSSHSIG{}, err
 	}
@@ -489,20 +630,55 @@ func parsePublicKeyWireBlob(blob []byte) (PublicKey, error) {
 	if keyType == "" {
 		return PublicKey{}, fmt.Errorf("%w: empty wire key type", ErrMalformedPublicKey)
 	}
-	if keyType != KeyTypeEd25519 {
+
+	switch keyType {
+	case KeyTypeECDSAP384:
+		return parseECDSAP384PublicKeyTail(&r)
+	case KeyTypeMLDSA87:
+		return parseMLDSA87PublicKeyTail(&r)
+	default:
 		return PublicKey{}, &UnsupportedKeyTypeError{KeyType: keyType}
 	}
-	rawKey, err := r.readString()
+}
+
+func parseECDSAP384PublicKeyTail(r *sshReader) (PublicKey, error) {
+	curveBytes, err := r.readString()
 	if err != nil {
-		return PublicKey{}, fmt.Errorf("%w: missing Ed25519 key bytes: %w", ErrMalformedPublicKey, err)
+		return PublicKey{}, fmt.Errorf("%w: missing ECDSA curve name: %w", ErrMalformedPublicKey, err)
+	}
+	if string(curveBytes) != ecdsaCurveNISTP384 {
+		return PublicKey{}, fmt.Errorf("%w: expected ECDSA curve %q, got %q", ErrMalformedPublicKey, ecdsaCurveNISTP384, string(curveBytes))
+	}
+	qBytes, err := r.readString()
+	if err != nil {
+		return PublicKey{}, fmt.Errorf("%w: missing ECDSA public point: %w", ErrMalformedPublicKey, err)
 	}
 	if len(r.rem) != 0 {
 		return PublicKey{}, fmt.Errorf("%w: trailing bytes in public key blob", ErrMalformedPublicKey)
 	}
-	return PublicKeyFromEd25519(rawKey, "")
+	pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P384(), qBytes)
+	if err != nil {
+		return PublicKey{}, fmt.Errorf("%w: invalid P-384 public point: %w", ErrMalformedPublicKey, err)
+	}
+	return PublicKeyFromECDSA(pub, "")
 }
 
-func parseSignatureWireBlob(blob []byte) ([]byte, error) {
+func parseMLDSA87PublicKeyTail(r *sshReader) (PublicKey, error) {
+	rawKey, err := r.readString()
+	if err != nil {
+		return PublicKey{}, fmt.Errorf("%w: missing ML-DSA-87 key bytes: %w", ErrMalformedPublicKey, err)
+	}
+	if len(r.rem) != 0 {
+		return PublicKey{}, fmt.Errorf("%w: trailing bytes in public key blob", ErrMalformedPublicKey)
+	}
+	pub, err := mldsa.NewPublicKey(mldsa.MLDSA87(), rawKey)
+	if err != nil {
+		return PublicKey{}, fmt.Errorf("%w: invalid ML-DSA-87 public key: %w", ErrMalformedPublicKey, err)
+	}
+	return PublicKeyFromMLDSA87(pub, "")
+}
+
+func parseSignatureWireBlob(blob []byte, signer PublicKey) ([]byte, error) {
 	r := sshReader{rem: blob}
 	sigTypeBytes, err := r.readString()
 	if err != nil {
@@ -512,8 +688,11 @@ func parseSignatureWireBlob(blob []byte) ([]byte, error) {
 	if sigType == "" {
 		return nil, fmt.Errorf("%w: empty signature algorithm", ErrMalformedSignature)
 	}
-	if sigType != KeyTypeEd25519 {
+	if !IsSupportedKeyType(sigType) {
 		return nil, &UnsupportedKeyTypeError{KeyType: sigType}
+	}
+	if sigType != signer.Type() {
+		return nil, fmt.Errorf("%w: signature algorithm %q does not match signer key type %q", ErrMalformedSignature, sigType, signer.Type())
 	}
 	sigBytes, err := r.readString()
 	if err != nil {
@@ -522,17 +701,40 @@ func parseSignatureWireBlob(blob []byte) ([]byte, error) {
 	if len(r.rem) != 0 {
 		return nil, fmt.Errorf("%w: trailing bytes in signature blob", ErrMalformedSignature)
 	}
-	if len(sigBytes) != ed25519.SignatureSize {
-		return nil, fmt.Errorf("%w: expected %d-byte Ed25519 signature, got %d", ErrMalformedSignature, ed25519.SignatureSize, len(sigBytes))
+	if err := signer.impl.validateSignatureBlob(sigBytes); err != nil {
+		return nil, err
 	}
 	return sigBytes, nil
 }
 
-func classifyNonEd25519KeyLine(keyType, blobB64 string) error {
+func parseECDSAP384SignatureBlob(blob []byte) (rVal, sVal *big.Int, err error) {
+	sr := sshReader{rem: blob}
+	rVal, err = sr.readPositiveMPInt()
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: ECDSA r: %w", ErrMalformedSignature, err)
+	}
+	sVal, err = sr.readPositiveMPInt()
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: ECDSA s: %w", ErrMalformedSignature, err)
+	}
+	if len(sr.rem) != 0 {
+		return nil, nil, fmt.Errorf("%w: trailing bytes in ECDSA signature", ErrMalformedSignature)
+	}
+	order := elliptic.P384().Params().N
+	if rVal.Cmp(order) >= 0 {
+		return nil, nil, fmt.Errorf("%w: ECDSA r out of curve order range", ErrMalformedSignature)
+	}
+	if sVal.Cmp(order) >= 0 {
+		return nil, nil, fmt.Errorf("%w: ECDSA s out of curve order range", ErrMalformedSignature)
+	}
+	return rVal, sVal, nil
+}
+
+func classifyUnsupportedKeyLine(keyType, blobB64 string) error {
 	if strings.ContainsAny(keyType, "=,\\\"") {
 		return fmt.Errorf("%w: authorized_keys options are not allowed", ErrMalformedPublicKey)
 	}
-	if isKnownNonEd25519KeyType(keyType) {
+	if isKnownUnsupportedKeyType(keyType) {
 		return &UnsupportedKeyTypeError{KeyType: keyType}
 	}
 	// Check whether the second token decodes as an SSH wire blob whose embedded
@@ -551,10 +753,11 @@ func classifyNonEd25519KeyLine(keyType, blobB64 string) error {
 	return fmt.Errorf("%w: unrecognized key type or options %q", ErrMalformedPublicKey, keyType)
 }
 
-func isKnownNonEd25519KeyType(keyType string) bool {
+func isKnownUnsupportedKeyType(keyType string) bool {
 	switch keyType {
-	case "ssh-rsa", "ssh-dss",
-		"ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521",
+	case "ssh-ed25519", "ssh-rsa", "ssh-dss",
+		"ecdsa-sha2-nistp256", "ecdsa-sha2-nistp521",
+		"ssh-mldsa-44", "ssh-mldsa-65",
 		"sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com":
 		return true
 	default:
@@ -596,6 +799,19 @@ func appendSSHString(dst, data []byte) []byte {
 	return append(dst, data...)
 }
 
+func appendSSHMPInt(dst []byte, v *big.Int) []byte {
+	raw := v.Bytes()
+	if len(raw) == 0 {
+		return appendSSHString(dst, nil)
+	}
+	if raw[0]&0x80 != 0 {
+		dst = binary.BigEndian.AppendUint32(dst, uint32(len(raw)+1))
+		dst = append(dst, 0x00)
+		return append(dst, raw...)
+	}
+	return appendSSHString(dst, raw)
+}
+
 type sshReader struct {
 	rem []byte
 }
@@ -612,6 +828,33 @@ func (r *sshReader) readString() ([]byte, error) {
 	out := r.rem[:length]
 	r.rem = r.rem[length:]
 	return out, nil
+}
+
+// readPositiveMPInt decodes a strictly positive RFC 4251 Section 5 mpint.
+func (r *sshReader) readPositiveMPInt() (*big.Int, error) {
+	raw, err := r.readString()
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) == 0 {
+		return nil, errors.New("zero mpint")
+	}
+	if raw[0]&0x80 != 0 {
+		return nil, errors.New("negative mpint")
+	}
+	if raw[0] == 0x00 {
+		if len(raw) < 2 {
+			return nil, errors.New("non-minimal mpint")
+		}
+		if raw[1]&0x80 == 0 {
+			return nil, errors.New("non-minimal mpint")
+		}
+	}
+	v := new(big.Int).SetBytes(raw)
+	if v.Sign() <= 0 {
+		return nil, errors.New("non-positive mpint")
+	}
+	return v, nil
 }
 
 func cutWhitespace(s string) (head, tail string, found bool) {

@@ -1,9 +1,9 @@
 // Design: docs/architecture/appliance/self-update.md -- compiled-in Ze release signing keys.
-// Related: pkg/updatesig/verify.go -- Ed25519 SSHSIG verification.
+// Related: pkg/updatesig/verify.go -- ECDSA P-384 and ML-DSA-87 SSHSIG verification.
 
-// Package releasekeys holds the compiled-in OpenSSH Ed25519 public keys used
-// to verify official Ze binary update statements when no operator trusted-key
-// is configured.
+// Package releasekeys holds the compiled-in OpenSSH public keys
+// (ecdsa-sha2-nistp384 or ssh-mldsa-87) used to verify official Ze binary
+// update statements when no operator trusted-key is configured.
 package releasekeys
 
 import (

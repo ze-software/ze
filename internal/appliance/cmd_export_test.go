@@ -29,7 +29,7 @@ func setupExportTestAppliance(t *testing.T, dir, name string) {
 		{filepath.Join(appDir, "secrets", "password.hash"), "fakehash"},
 		{filepath.Join(appDir, "secrets", "update.token"), "faketoken"},
 		{filepath.Join(appDir, "secrets", imageSigningKeyFile), "fakesignkey"},
-		{filepath.Join(appDir, "secrets", imageSigningPubFile), "ssh-ed25519 AAAA fake"},
+		{filepath.Join(appDir, "secrets", imageSigningPubFile), "ecdsa-sha2-nistp384 AAAA fake"},
 		{filepath.Join(appDir, "secrets", ".encrypted"), ""},
 		{filepath.Join(appDir, "secrets", "tls", "cert.pem"), "fakecert"},
 		{filepath.Join(appDir, "secrets", "tls", "key.pem"), "fakekey"},

@@ -52,9 +52,8 @@ func setupSignedServeBinary(t *testing.T) (binPath string, pub updatesig.PublicK
 	require.NoError(t, os.WriteFile(binPath, payload, 0o755))
 
 	sum := sha256.Sum256(payload)
-	var priv []byte
 	var err error
-	pub, priv, err = updatesig.GenerateKey()
+	pub, priv, err := updatesig.GenerateKey()
 	require.NoError(t, err)
 
 	stmtBytes, err := json.Marshal(updatesig.BinaryStatement{
@@ -531,9 +530,8 @@ func setupSignedServeArchive(t *testing.T, archivePath string, payload []byte) (
 	require.NoError(t, os.WriteFile(archivePath, payload, 0o644))
 
 	sum := sha256.Sum256(payload)
-	var priv []byte
 	var err error
-	pub, priv, err = updatesig.GenerateKey()
+	pub, priv, err := updatesig.GenerateKey()
 	require.NoError(t, err)
 
 	stmtBytes, err := json.Marshal(updatesig.BinaryStatement{
