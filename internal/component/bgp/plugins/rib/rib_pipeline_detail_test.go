@@ -24,9 +24,7 @@ func TestRIBDetailAddressShowsEveryPathOfLongestPrefix(t *testing.T) {
 		r.bgpPeers[owner] = in
 		r.peerMeta[owner] = &peerMetadata{Address: address}
 	}
-	r.ribOut[2] = map[family.Family]map[ribOutKey]ribOutEntry{
-		fam: {{Prefix: netip.MustParsePrefix("203.0.113.0/24")}: {}},
-	}
+	r.ribOut.Set(2, fam, ribOutKey{Prefix: netip.MustParsePrefix("203.0.113.0/24")}, ribOutEntry{})
 	r.noteSentPathIDLocked(2, fam, 0)
 
 	var result struct {
@@ -58,12 +56,8 @@ func TestRIBDetailAdvertisementsKeepReceivedPathIdentity(t *testing.T) {
 		SourceOwner: 1, SourceConnectionID: 2, SourceMessageID: 4, SourcePolicyEpoch: 6,
 		SourceAddPath: true, SourcePath: 0,
 	}
-	r.ribOut[3] = map[family.Family]map[ribOutKey]ribOutEntry{
-		fam: {
-			{Prefix: prefix, PathID: 7}: sent,
-			{Prefix: prefix, PathID: 8}: sent,
-		},
-	}
+	r.ribOut.Set(3, fam, ribOutKey{Prefix: prefix, PathID: 7}, sent)
+	r.ribOut.Set(3, fam, ribOutKey{Prefix: prefix, PathID: 8}, sent)
 	r.noteSentPathIDLocked(3, fam, 7)
 
 	peers, paths := r.detailAdvertisements(fam, prefix)

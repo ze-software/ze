@@ -448,7 +448,7 @@ func TestReplayRetiredSessionCauseSettlesAsNonDelivery(t *testing.T) {
 					require.Nil(t, tracker.stage, "in-flight stage and candidate must be released")
 					require.Zero(t, tracker.pendingAckTxID)
 					require.Zero(t, r.replayPending.count, "pending desired entry and W certificate must be dropped")
-					_, hasS2 := r.ribOut[destOwner][family.IPv4Unicast][key]
+					_, hasS2 := r.ribOut.Get(destOwner, family.IPv4Unicast, key)
 					r.peerMu.RUnlock()
 					require.False(t, hasS2, "no S2 or receipt may be installed on retired-session refusal")
 					require.Equal(t, baseline, pool.RibOut.Metrics().LiveSlots, "pool references must return to exact baseline")

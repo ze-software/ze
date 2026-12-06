@@ -403,10 +403,10 @@ type RIBManager struct {
 	// address and current Session; neither is an alternative authority index.
 	bgpPeers map[uint64]*storage.PeerRIB
 
-	// ribOut stores routes sent TO peers (Adj-RIB-Out), keyed per-family.
-	// Enables per-family operations (route refresh, LLGR readvertisement).
+	// ribOut stores routes sent TO peers (Adj-RIB-Out), keyed per-family in a
+	// compact pointer-free CIDR store with an opaque fallback (ribout_store.go).
 	// Wire attribute bytes are deduplicated in pool.RibOut (idx 16).
-	ribOut map[uint64]map[family.Family]map[ribOutKey]ribOutEntry // original destination owner -> family -> sent path
+	ribOut ribOutStore // original destination owner -> family -> sent path
 	// Per owner and family, record whether a nonzero advertised path ID was
 	// ever stored. Missing entries require the same walk as ADD-PATH.
 	ribOutMultipleIDs map[uint64]map[family.Family]bool
@@ -699,23 +699,21 @@ func (r *RIBManager) updateMetrics() {
 	for peer, count := range inCounts {
 		m.routesInVec.With(peer).Set(float64(count))
 	}
-	currentOut := make(map[string]bool, len(r.ribOut))
+	currentOut := make(map[string]bool, r.ribOut.PeerCount())
 	totalOut := 0
 	outCounts := make(map[string]int)
-	for peer, peerFamilies := range r.ribOut {
-		count := 0
-		for _, familyRoutes := range peerFamilies {
-			count += len(familyRoutes)
-		}
+	r.ribOut.RangePeers(func(peer uint64) bool {
+		count := r.ribOut.PeerLen(peer)
 		address, known := r.peerAddressLocked(peer)
 		if !known {
-			continue
+			return true
 		}
 		label := address.String()
 		outCounts[label] += count
 		currentOut[label] = true
 		totalOut += count
-	}
+		return true
+	})
 
 	r.peerMu.RUnlock()
 
@@ -846,7 +844,6 @@ func newRIBManager(plugin *sdk.Plugin) *RIBManager {
 			bmpProtocolID: make(map[string]*storage.PeerRIB),
 		},
 		bgpPeers:         make(map[uint64]*storage.PeerRIB),
-		ribOut:           make(map[uint64]map[family.Family]map[ribOutKey]ribOutEntry),
 		replaySessions:   make(map[replayDestSession]*replaySessionTracker),
 		peerUp:           make(map[uint64]bool),
 		peerNames:        make(map[uint64]string),
@@ -1346,9 +1343,6 @@ func (r *RIBManager) handleSent(event *Event) {
 	defer r.peerMu.Unlock()
 	r.recordSentDestinationLocked(destinationOwner, address)
 
-	if r.ribOut[destinationOwner] == nil {
-		r.ribOut[destinationOwner] = make(map[family.Family]map[ribOutKey]ribOutEntry)
-	}
 	for _, fam := range event.RawWithdrawnFamilies() {
 		withdrawn, err := event.GetRawWithdrawnBytes(fam)
 		if err != nil {
@@ -1382,12 +1376,6 @@ func (r *RIBManager) handleSent(event *Event) {
 				if rawStored(event.GetRawNLRIBytes, fam) {
 					continue
 				}
-				if r.ribOut[destinationOwner] == nil {
-					r.ribOut[destinationOwner] = make(map[family.Family]map[ribOutKey]ribOutEntry)
-				}
-				if r.ribOut[destinationOwner][fam] == nil {
-					r.ribOut[destinationOwner][fam] = make(map[ribOutKey]ribOutEntry)
-				}
 				for _, nlriVal := range op.NLRIs {
 					prefix, pathID := parseNLRIValue(nlriVal)
 					if prefix == "" {
@@ -1402,7 +1390,6 @@ func (r *RIBManager) handleSent(event *Event) {
 						continue
 					}
 					key := ribOutKey{Prefix: pfx.Masked(), PathID: pathID}
-					old, existed := r.ribOut[destinationOwner][fam][key]
 					stored := ribOutEntry{
 						MsgID:              msgID,
 						DestinationSession: event.DestinationSession,
@@ -1423,11 +1410,11 @@ func (r *RIBManager) handleSent(event *Event) {
 					input.stamp(&stored, fam)
 					setSentPathSource(&stored, fam, ordinal, sourcePaths, &sourceIndex)
 					ordinal++
+					stored.addRefs()
+					old, existed := r.ribOut.Set(destinationOwner, fam, key, stored)
 					if existed {
 						old.release()
 					}
-					stored.addRefs()
-					r.ribOut[destinationOwner][fam][key] = stored
 					r.supersedePendingForSentLocked(destinationOwner, event.DestinationSession, fam, key, stored.AddPath)
 					r.noteSentPathIDLocked(destinationOwner, fam, key.PathID)
 					if recovery {
@@ -1437,12 +1424,12 @@ func (r *RIBManager) handleSent(event *Event) {
 						r.projectForwardedWriteLocked(destinationOwner, fam, key)
 					}
 				}
+				r.ribOut.PruneEmpty(destinationOwner, fam)
 			case routeaction.Del:
 				if rawStored(event.GetRawWithdrawnBytes, fam) {
 					continue
 				}
-				familyRoutes := r.ribOut[destinationOwner][fam]
-				if familyRoutes == nil {
+				if !r.ribOut.HasFamily(destinationOwner, fam) {
 					continue
 				}
 				for _, nlriVal := range op.NLRIs {
@@ -1456,18 +1443,11 @@ func (r *RIBManager) handleSent(event *Event) {
 					}
 					key := ribOutKey{Prefix: pfx.Masked(), PathID: pathID}
 					addPath := event.AddPath[fam] || sentNLRIHasPathID(nlriVal)
-					if old, exists := familyRoutes[key]; exists {
+					if old, exists := r.ribOut.Delete(destinationOwner, fam, key); exists {
 						addPath = old.AddPath
 						old.release()
-						delete(familyRoutes, key)
 					}
 					r.supersedePendingForSentLocked(destinationOwner, event.DestinationSession, fam, key, addPath)
-				}
-				if len(familyRoutes) == 0 {
-					delete(r.ribOut[destinationOwner], fam)
-				}
-				if len(r.ribOut[destinationOwner]) == 0 {
-					delete(r.ribOut, destinationOwner)
 				}
 			case routeaction.Unspecified, routeaction.Update, routeaction.Withdraw:
 				// Only Add and Del change this sent-route inventory.

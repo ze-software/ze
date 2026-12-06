@@ -106,7 +106,7 @@ func (r *RIBManager) collectPeerUpReplay(destinationOwner uint64, seenBefore boo
 	// Say it rather than decline silently (ai/rules/evidence.md): a
 	// non-empty Adj-RIB-Out here means the reordering actually happened and a
 	// duplicate was suppressed, which is invisible everywhere else.
-	if n := len(r.ribOut[destinationOwner]); n > 0 {
+	if n := r.ribOut.PeerFamilyCount(destinationOwner); n > 0 {
 		logger().Info("adj-rib-out replay skipped on a peer's first session: entries were recorded by this session's own sends",
 			"peer", destinationOwner, "families", n)
 	}
@@ -132,8 +132,7 @@ func (r *RIBManager) collectGroupedRibOutRoutesForFamily(destinationOwner uint64
 // Test the emptiness you
 // mean (len(groups) == 0), never the nil-ness of the return.
 func (r *RIBManager) collectGroupedRibOutRoutesFiltered(destinationOwner uint64, filterFam family.Family, peerUp bool) []replayGroup {
-	peerFamilies := r.ribOut[destinationOwner]
-	if peerFamilies == nil {
+	if !r.ribOut.HasPeer(destinationOwner) {
 		return nil
 	}
 
@@ -150,23 +149,23 @@ func (r *RIBManager) collectGroupedRibOutRoutesFiltered(destinationOwner uint64,
 	groups := make(map[groupKey]*pendingGroup)
 	hasFilter := filterFam != (family.Family{})
 
-	for fam, familyRoutes := range peerFamilies {
+	r.ribOut.RangePeerFamilies(destinationOwner, func(fam family.Family, familyRoutes ribOutFamilyView) bool {
 		if hasFilter && fam != filterFam {
-			continue
+			return true
 		}
 		refused := replaySourceRefused(fam, familyRoutes)
-		for key, entry := range familyRoutes {
+		familyRoutes.Range(func(key ribOutKey, entry ribOutEntry) bool {
 			if peerUp && entry.ConfigStatic {
-				continue
+				return true
 			}
 			// One source lookup answers both: whether the copy is still current
 			// (peer-up only) and whether its source route arrived LLGR_STALE.
 			current, receivedLLGRStale := r.sentSourceState(fam, key, entry)
 			if peerUp && !current {
-				continue
+				return true
 			}
 			if _, ineligible := refused[key]; ineligible {
-				continue
+				return true
 			}
 			gk := groupKey{
 				Family:     fam,
@@ -208,8 +207,10 @@ func (r *RIBManager) collectGroupedRibOutRoutesFiltered(destinationOwner uint64,
 			if entry.MsgID < pg.minMsgID {
 				pg.minMsgID = entry.MsgID
 			}
-		}
-	}
+			return true
+		})
+		return true
+	})
 
 	if len(groups) == 0 {
 		return nil
@@ -893,9 +894,9 @@ func extCommunitiesEqual(a, b []attribute.ExtendedCommunity) bool {
 // destination session and family, mapping NextHopSelf rows to route.NextHop =
 // "self" so FormatAnnounceCommand emits "nhop set self". Caller MUST hold peerMu.
 func (r *RIBManager) collectDirectRefeedRowsLocked(owner, session uint64, fam family.Family) []*Route {
-	familyRoutes := r.ribOut[owner][fam]
+	familyRoutes := r.ribOut.FamilyView(owner, fam)
 	// refuse-by-default: guards refeedLocal -- a peer/family with no sent routes has no direct rows to rebuild
-	if len(familyRoutes) == 0 {
+	if familyRoutes.Empty() {
 		return nil
 	}
 	type directCandidate struct {
@@ -904,26 +905,26 @@ func (r *RIBManager) collectDirectRefeedRowsLocked(owner, session uint64, fam fa
 		label string
 	}
 	var candidates []directCandidate
-	for key := range familyRoutes {
-		entry := familyRoutes[key]
+	familyRoutes.Range(func(key ribOutKey, entry ribOutEntry) bool {
 		if !entry.LocalOrigin {
-			continue
+			return true
 		}
 		if entry.ConfigStatic {
-			continue
+			return true
 		}
 		if entry.Selected {
-			continue
+			return true
 		}
 		if entry.DestinationSession != session {
-			continue
+			return true
 		}
 		candidates = append(candidates, directCandidate{
 			key:   key,
 			entry: entry,
 			label: ribOutKeyLabel(key, entry),
 		})
-	}
+		return true
+	})
 	// refuse-by-default: guards refeedLocal -- no matching direct rows in this family and session
 	if len(candidates) == 0 {
 		return nil

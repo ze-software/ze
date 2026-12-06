@@ -347,7 +347,7 @@ func TestRIBOutInternsUndrainedAttrs(t *testing.T) {
 
 		// Verify ribOut interned U (LOCAL_PREF 100, NO COMMUNITIES).
 		r.peerMu.RLock()
-		entry, exists := r.ribOut[1][family.IPv4Unicast][ribOutKey{Prefix: pfx}]
+		entry, exists := r.ribOut.Get(1, family.IPv4Unicast, ribOutKey{Prefix: pfx})
 		r.peerMu.RUnlock()
 		require.True(t, exists)
 		stored, err := pool.RibOut.Get(entry.AttrHandle)
@@ -363,7 +363,7 @@ func TestRIBOutInternsUndrainedAttrs(t *testing.T) {
 			RawMessage: &bgptypes.RawMessage{WireUpdate: wu, AttrsWire: aw},
 		})
 		r.peerMu.RLock()
-		entryAfter := r.ribOut[1][family.IPv4Unicast][ribOutKey{Prefix: pfx}]
+		entryAfter := testRibOutGet(&r.ribOut, 1, family.IPv4Unicast, ribOutKey{Prefix: pfx})
 		r.peerMu.RUnlock()
 		assert.Equal(t, uint64(42), entryAfter.MsgID, "drain replay feedback must not overwrite ribOut")
 	})
@@ -414,7 +414,7 @@ func TestRIBOutInternsUndrainedAttrs(t *testing.T) {
 		r.handleSent(ev)
 
 		r.peerMu.RLock()
-		entry, exists := r.ribOut[1][family.IPv4Unicast][ribOutKey{Prefix: pfx}]
+		entry, exists := r.ribOut.Get(1, family.IPv4Unicast, ribOutKey{Prefix: pfx})
 		r.peerMu.RUnlock()
 		require.True(t, exists)
 		stored, err := pool.RibOut.Get(entry.AttrHandle)
@@ -534,15 +534,12 @@ func TestRIBOutCoversAdjRIBOut(t *testing.T) {
 
 	// Verify exact ribOut key inventory (7 active routes across 4 families; withdrawn route absent).
 	r.peerMu.RLock()
-	totalStored := 0
-	for _, famMap := range r.ribOut[destOwner] {
-		totalStored += len(famMap)
-	}
-	_, withdrawnStillPresent := r.ribOut[destOwner][family.IPv4Unicast][ribOutKey{Prefix: netip.MustParsePrefix("198.51.3.0/24")}]
-	eOrig := r.ribOut[destOwner][family.IPv4Unicast][ribOutKey{Prefix: netip.MustParsePrefix("198.51.1.0/24")}]
-	eFwd := r.ribOut[destOwner][family.IPv4Unicast][ribOutKey{Prefix: netip.MustParsePrefix("198.51.2.0/24")}]
-	eAP0 := r.ribOut[destOwner][family.IPv4Unicast][ribOutKey{Prefix: netip.MustParsePrefix("203.0.113.0/24"), PathID: 0}]
-	eAP7 := r.ribOut[destOwner][family.IPv4Unicast][ribOutKey{Prefix: netip.MustParsePrefix("203.0.113.0/24"), PathID: 7}]
+	totalStored := r.ribOut.PeerLen(destOwner)
+	_, withdrawnStillPresent := r.ribOut.Get(destOwner, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix("198.51.3.0/24")})
+	eOrig := testRibOutGet(&r.ribOut, destOwner, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix("198.51.1.0/24")})
+	eFwd := testRibOutGet(&r.ribOut, destOwner, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix("198.51.2.0/24")})
+	eAP0 := testRibOutGet(&r.ribOut, destOwner, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix("203.0.113.0/24"), PathID: 0})
+	eAP7 := testRibOutGet(&r.ribOut, destOwner, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix("203.0.113.0/24"), PathID: 7})
 	r.peerMu.RUnlock()
 
 	assert.Equal(t, 7, totalStored, "ribOut must hold exactly the 7 live advertised routes")

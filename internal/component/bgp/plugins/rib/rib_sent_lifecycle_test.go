@@ -67,13 +67,11 @@ func TestRIBSentProjectionOfPurgedOwnerRemoves(t *testing.T) {
 
 				recoverySentEvent(t, r, site, destination, fam, raw, tc.marked)
 				t.Cleanup(func() {
-					for _, entry := range r.ribOut[201][fam] {
-						entry.release()
-					}
+					r.ribOut.ReleaseAndDeletePeer(201)
 				})
 
 				r.peerMu.Lock()
-				_, stored := r.ribOut[201][fam][key]
+				_, stored := r.ribOut.Get(201, fam, key)
 				pending := append([]sentLifecycleWrite(nil), r.recoveryPending...)
 				r.peerMu.Unlock()
 				if eventPath != 0 {
@@ -289,13 +287,7 @@ func lifecycleProjection(t *testing.T, site string, removed bool, before func(r 
 		for _, received := range r.bgpPeers {
 			received.Release()
 		}
-		for _, families := range r.ribOut {
-			for _, routes := range families {
-				for _, entry := range routes {
-					entry.release()
-				}
-			}
-		}
+		r.ribOut.ReleaseAll()
 	})
 	lifecycle := 0
 	r.updateHook = func(string, map[string]any) { lifecycle++ }
@@ -307,7 +299,7 @@ func lifecycleProjection(t *testing.T, site string, removed bool, before func(r 
 	recoverySentEvent(t, r, site, destination, fam, []byte{24, 192, 0, 2}, false)
 
 	r.peerMu.Lock()
-	_, stored := r.ribOut[201][fam][key]
+	_, stored := r.ribOut.Get(201, fam, key)
 	pending := append([]sentLifecycleWrite(nil), r.recoveryPending...)
 	r.peerMu.Unlock()
 	if lifecycle != 0 {
@@ -471,11 +463,7 @@ func TestRIBForwardedProjectionKeyShapes(t *testing.T) {
 				r.peerMeta[101] = &peerMetadata{Address: source}
 				t.Cleanup(func() {
 					received.Release()
-					for _, routes := range r.ribOut[201] {
-						for _, entry := range routes {
-							entry.release()
-						}
-					}
+					r.ribOut.ReleaseAndDeletePeer(201)
 				})
 				received.SetAddPath(tc.fam, true)
 				in := append([]byte{0, 0, 0, 7}, tc.stored...)
@@ -502,7 +490,7 @@ func TestRIBForwardedProjectionKeyShapes(t *testing.T) {
 					t.Fatal("key rejected")
 				}
 				r.peerMu.Lock()
-				_, stored := r.ribOut[201][tc.fam][key]
+				_, stored := r.ribOut.Get(201, tc.fam, key)
 				pending := len(r.recoveryPending)
 				r.peerMu.Unlock()
 				if present {

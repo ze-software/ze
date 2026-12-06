@@ -82,14 +82,7 @@ func TestGRSourceAuxiliaryOutputOwnsOriginalLease(t *testing.T) {
 						// shutdown; fixture teardown MUST NOT manufacture join.
 						r.sourceLeases.stop()
 						r.sourceLeases = nil
-						for _, destinations := range r.ribOut {
-							for _, routes := range destinations {
-								for _, entry := range routes {
-									entry.release()
-								}
-							}
-						}
-						r.ribOut = nil
+						r.ribOut.ReleaseAll()
 					})
 					go func() {
 						if operation == "expiry" {
@@ -135,8 +128,8 @@ func TestGRSourceAuxiliaryOutputOwnsOriginalLease(t *testing.T) {
 					require.Equal(t, uint64(51), sameAddress.SourceConnectionID())
 					successor := grSourceCommandRead(t, r, 1270, 72)
 					require.Equal(t, uint64(42), successor.SourceConnectionID())
-					require.Contains(t, r.ribOut[2271][family.IPv4Unicast], ribOutKey{Prefix: netip.MustParsePrefix("71.0.0.0/8")})
-					require.Contains(t, r.ribOut[2270][family.IPv4Unicast], ribOutKey{Prefix: netip.MustParsePrefix("72.0.0.0/8")})
+					require.Contains(t, testRibOutFamilySnapshot(&r.ribOut, 2271, family.IPv4Unicast), ribOutKey{Prefix: netip.MustParsePrefix("71.0.0.0/8")})
+					require.Contains(t, testRibOutFamilySnapshot(&r.ribOut, 2270, family.IPv4Unicast), ribOutKey{Prefix: netip.MustParsePrefix("72.0.0.0/8")})
 					require.Zero(t, calls.count(rpc.SourceLeaseRelease, 8271))
 					require.Zero(t, calls.count(rpc.SourceLeaseRelease, 8272))
 				})

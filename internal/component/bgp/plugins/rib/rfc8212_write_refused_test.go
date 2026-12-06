@@ -53,7 +53,7 @@ func TestRFC8212SourcePolicyRIBWriteRefusedFailsPhase(t *testing.T) {
 
 		r.updateRefuseHook = nil
 		require.NoError(t, runSourcePolicy(t, r, rpc.SourcePolicyAbort, "tx1", f.source, 5, 7))
-		require.Len(t, r.ribOut[sourcePolicyDestinationPeerOwner], 1, "the abort returns the copy to the sent inventory")
+		require.Equal(t, 1, r.ribOut.PeerFamilyCount(sourcePolicyDestinationPeerOwner), "the abort returns the copy to the sent inventory")
 	})
 
 	t.Run("abort", func(t *testing.T) {

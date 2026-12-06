@@ -21,7 +21,7 @@ func rfc7313ReadyRIB(t *testing.T) (*RIBManager, *[]string) {
 	t.Helper()
 	r := newTestRIBManager(t)
 	addr := netip.MustParseAddr(rfc7313RefreshPeer)
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {MsgID: 1, Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
 			"10.0.1.0/24": {MsgID: 2, Family: family.IPv4Unicast, Prefix: "10.0.1.0/24", NextHop: "1.1.1.1"},

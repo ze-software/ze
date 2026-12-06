@@ -274,7 +274,7 @@ func TestOutboundShowWithAttributes(t *testing.T) {
 	med := uint32(100)
 	localPref := uint32(200)
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {
 				Family:           family.IPv4Unicast,
@@ -330,7 +330,7 @@ func TestRibStatusEmitsPerPeerRouteCounts(t *testing.T) {
 	in1.Insert(family.IPv4Unicast, attrBytes, []byte{24, 10, 0, 1})
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 	r.bgpPeers[1] = in1
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "10.0.0.1", Origin: new(OriginIGP)},
 			"10.0.1.0/24": {Family: family.IPv4Unicast, Prefix: "10.0.1.0/24", NextHop: "10.0.0.1", Origin: new(OriginIGP)},
@@ -380,7 +380,7 @@ func TestRibStatusFamilyScopedRouteCounts(t *testing.T) {
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 	r.bgpPeers[1] = in
 	// Advertised: two IPv4, one IPv6 (Adj-RIB-Out).
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "10.0.0.1", Origin: new(OriginIGP)},
 			"10.0.1.0/24": {Family: family.IPv4Unicast, Prefix: "10.0.1.0/24", NextHop: "10.0.0.1", Origin: new(OriginIGP)},
@@ -488,7 +488,7 @@ func TestOutboundShowMinimalAttributes(t *testing.T) {
 	r := newTestRIBManager(t)
 
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
-	r.ribOut[2] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 2, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {
 				Family:  family.IPv4Unicast,

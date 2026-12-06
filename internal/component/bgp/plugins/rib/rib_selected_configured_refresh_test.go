@@ -183,7 +183,7 @@ func TestSelectedRefreshJoinsOnlyCurrentConfiguredOutput(t *testing.T) {
 			r.peerMu.Lock()
 			r.handleReplayTransitionSentLocked(owner, session, receipt+50, receipt, bgptypes.ReplayTransitionPolicyWithdrawn, v4,
 				ribOutKey{Prefix: netip.MustParsePrefix("198.51.100.0/24")}, false)
-			_, stillHeld := r.ribOut[owner][v4][ribOutKey{Prefix: netip.MustParsePrefix("198.51.100.0/24")}]
+			_, stillHeld := r.ribOut.Get(owner, v4, ribOutKey{Prefix: netip.MustParsePrefix("198.51.100.0/24")})
 			pendingCfg, hasPendingCfg := r.lookupPendingDesiredLocked(replayPendingKey{
 				dest: replayDestSession{owner: owner, session: session}, family: v4,
 				entry: replayPendingEntryKey{key: ribOutKey{Prefix: netip.MustParsePrefix("198.51.100.0/24")}},
@@ -230,7 +230,7 @@ func TestSelectedRefreshJoinsOnlyCurrentConfiguredOutput(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, []string{replayControlActionOffer, replayControlActionCommit, replayControlActionAck}, txActions)
 			r.peerMu.RLock()
-			restoredCfg, hasRestoredCfg := r.ribOut[owner][v4][ribOutKey{Prefix: netip.MustParsePrefix("198.51.100.0/24")}]
+			restoredCfg, hasRestoredCfg := r.ribOut.Get(owner, v4, ribOutKey{Prefix: netip.MustParsePrefix("198.51.100.0/24")})
 			r.peerMu.RUnlock()
 			require.True(t, hasRestoredCfg, "joined configured restore must install S2 into ribOut")
 			require.Equal(t, receipt+60, restoredCfg.MsgID)

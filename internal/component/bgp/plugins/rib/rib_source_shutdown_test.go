@@ -60,7 +60,7 @@ func TestRIBShutdownReleasesOriginalSourceReferences(t *testing.T) {
 				require.Zero(t, routes.Len(), "received storage must release its attribute owners")
 			}
 			require.Empty(t, manager.bgpPeers)
-			require.Empty(t, manager.ribOut)
+			require.Equal(t, 0, manager.ribOut.TotalLen())
 			require.Empty(t, manager.sourcePolicy)
 			require.Empty(t, manager.grState)
 			require.Empty(t, manager.sourceLeases.leases)

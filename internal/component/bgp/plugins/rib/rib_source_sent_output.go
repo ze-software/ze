@@ -7,6 +7,7 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -218,22 +219,22 @@ func joinPhysicalSentOutputs(ctx context.Context, r *RIBManager, outputs []*ribS
 // SENT receipt has no original destination session. Current metadata is never a
 // substitute. Caller MUST hold peerMu; live source leases were captured outside.
 func (r *RIBManager) physicalSentOutputReadyLocked(source ribPhysicalSource, receipts []uint64) error {
-	for _, destinations := range r.ribOut {
-		for _, routes := range destinations {
-			for _, entry := range routes {
-				if !source.matchesSent(&entry) {
-					continue
-				}
-				if entry.DestinationSession == 0 {
-					return sourceCommandRefused("Original auxiliary output has no captured destination session")
-				}
-				if len(receipts) == 0 {
-					return sourceCommandRefused("Original auxiliary output has no pending source lease")
-				}
-			}
+	var err error
+	r.ribOut.RangeAll(func(_ uint64, _ family.Family, _ ribOutKey, entry ribOutEntry) bool {
+		if !source.matchesSent(&entry) {
+			return true
 		}
-	}
-	return nil
+		if entry.DestinationSession == 0 {
+			err = sourceCommandRefused("Original auxiliary output has no captured destination session")
+			return false
+		}
+		if len(receipts) == 0 {
+			err = sourceCommandRefused("Original auxiliary output has no pending source lease")
+			return false
+		}
+		return true
+	})
+	return err
 }
 
 // joinPhysicalSourceOutput uses the same finite operation budget as the

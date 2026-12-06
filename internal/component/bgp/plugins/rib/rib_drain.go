@@ -18,6 +18,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/drainverdict"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -123,19 +124,19 @@ func (r *RIBManager) drainReplayWalk(req drainReplayRequest) (map[string]any, er
 	groupsToResend := make(map[uint64][]replayGroup)
 	destinations := make(map[uint64]replayDestination)
 
-	for peer := range r.ribOut {
+	r.ribOut.RangePeers(func(peer uint64) bool {
 		if !r.peerUp[peer] {
-			continue
+			return true
 		}
 		address, known := r.peerAddressLocked(peer)
 		if !known {
-			continue
+			return true
 		}
 		target, captured := r.replayDestinationLocked(peer, address)
 		if !captured {
 			logger().Warn("bgp drain replay skipped a destination whose captured session names another peer",
 				"peer", address, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
-			continue
+			return true
 		}
 		groups := r.collectGroupedRibOutRoutesForDrainLocked(peer, req.cut)
 		if len(groups) > 0 {
@@ -143,7 +144,8 @@ func (r *RIBManager) drainReplayWalk(req drainReplayRequest) (map[string]any, er
 			destinations[peer] = target
 			groupsToResend[peer] = groups
 		}
-	}
+		return true
+	})
 	r.peerMu.Unlock()
 
 	slices.Sort(peersToResend)
@@ -168,9 +170,8 @@ func (r *RIBManager) drainReplayWalk(req drainReplayRequest) (map[string]any, er
 //
 // Caller MUST hold r.peerMu.
 func (r *RIBManager) collectGroupedRibOutRoutesForDrainLocked(destinationOwner, cut uint64) []replayGroup {
-	peerFamilies := r.ribOut[destinationOwner]
 	// refuse-by-default: guards drainReplayCommand -- a peer with zero advertised routes has no ribOut bucket yet
-	if peerFamilies == nil {
+	if !r.ribOut.HasPeer(destinationOwner) {
 		return nil
 	}
 
@@ -183,51 +184,50 @@ func (r *RIBManager) collectGroupedRibOutRoutesForDrainLocked(destinationOwner, 
 
 	groups := make(map[groupKey]*pendingGroup)
 
-	for fam, familyRoutes := range peerFamilies {
-		for key, entry := range familyRoutes {
-			if cut > 0 && entry.MsgID > cut {
-				// RFC 4271 Section 9.2: a write whose sent receipt carries a
-				// message ID above the cut M already went out under the new
-				// drain scope, so skipping it avoids a duplicate UPDATE.
-				continue
-			}
-			_, receivedLLGRStale := r.sentSourceState(fam, key, entry)
-			gk := groupKey{
-				Family:            fam,
-				AttrHandle:        entry.AttrHandle,
-				PathID:            key.PathID,
-				StaleLevel:        storage.AdvertisedStaleLevel(entry.StaleLevel, receivedLLGRStale),
-				AddPath:           entry.AddPath,
-				NextHop:           entry.NextHop,
-				SourcePeer:        entry.SourcePeer,
-				MessageID:         entry.MsgID,
-				SourceID:          entry.SourceID,
-				SourceOwner:       entry.SourceOwner,
-				SourcePath:        entry.SourcePath,
-				SourceAddPath:     entry.SourceAddPath,
-				LocalOrigin:       entry.LocalOrigin,
-				SourceMessage:     entry.SourceMessageID,
-				SourcePolicyEpoch: entry.SourcePolicyEpoch,
-			}
-			pg, ok := groups[gk]
-			if !ok {
-				pg = &pendingGroup{
-					key:      gk,
-					firstKey: key,
-					minMsgID: entry.MsgID,
-				}
-				groups[gk] = pg
-			}
-			if key.Prefix.IsValid() {
-				pg.prefixes = append(pg.prefixes, key.Prefix.String())
-			} else {
-				pg.prefixes = append(pg.prefixes, hex.EncodeToString([]byte(entry.NativeNLRI)))
-			}
-			if entry.MsgID < pg.minMsgID {
-				pg.minMsgID = entry.MsgID
-			}
+	r.ribOut.RangePeer(destinationOwner, func(fam family.Family, key ribOutKey, entry ribOutEntry) bool {
+		if cut > 0 && entry.MsgID > cut {
+			// RFC 4271 Section 9.2: a write whose sent receipt carries a
+			// message ID above the cut M already went out under the new
+			// drain scope, so skipping it avoids a duplicate UPDATE.
+			return true
 		}
-	}
+		_, receivedLLGRStale := r.sentSourceState(fam, key, entry)
+		gk := groupKey{
+			Family:            fam,
+			AttrHandle:        entry.AttrHandle,
+			PathID:            key.PathID,
+			StaleLevel:        storage.AdvertisedStaleLevel(entry.StaleLevel, receivedLLGRStale),
+			AddPath:           entry.AddPath,
+			NextHop:           entry.NextHop,
+			SourcePeer:        entry.SourcePeer,
+			MessageID:         entry.MsgID,
+			SourceID:          entry.SourceID,
+			SourceOwner:       entry.SourceOwner,
+			SourcePath:        entry.SourcePath,
+			SourceAddPath:     entry.SourceAddPath,
+			LocalOrigin:       entry.LocalOrigin,
+			SourceMessage:     entry.SourceMessageID,
+			SourcePolicyEpoch: entry.SourcePolicyEpoch,
+		}
+		pg, ok := groups[gk]
+		if !ok {
+			pg = &pendingGroup{
+				key:      gk,
+				firstKey: key,
+				minMsgID: entry.MsgID,
+			}
+			groups[gk] = pg
+		}
+		if key.Prefix.IsValid() {
+			pg.prefixes = append(pg.prefixes, key.Prefix.String())
+		} else {
+			pg.prefixes = append(pg.prefixes, hex.EncodeToString([]byte(entry.NativeNLRI)))
+		}
+		if entry.MsgID < pg.minMsgID {
+			pg.minMsgID = entry.MsgID
+		}
+		return true
+	})
 
 	if len(groups) == 0 {
 		return nil

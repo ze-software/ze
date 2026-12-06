@@ -91,7 +91,7 @@ func TestUpdateMetrics(t *testing.T) {
 
 	// Populate ribOut with a peer having routes
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.2")}
-	r.ribOut[2] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 2, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {Family: family.IPv4Unicast, Prefix: "10.0.0.0/24"},
 			"10.0.1.0/24": {Family: family.IPv4Unicast, Prefix: "10.0.1.0/24"},
@@ -169,13 +169,13 @@ func TestUpdateMetricsMultiplePeers(t *testing.T) {
 
 	// Two peers in ribOut
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.1")}
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {Family: family.IPv4Unicast, Prefix: "10.0.0.0/24"},
 		},
 	})
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.2")}
-	r.ribOut[2] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 2, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.1.0.0/24": {Family: family.IPv4Unicast, Prefix: "10.1.0.0/24"},
 			"10.1.1.0/24": {Family: family.IPv4Unicast, Prefix: "10.1.1.0/24"},
@@ -221,7 +221,7 @@ func TestUpdateMetricsStalePeerCleanup(t *testing.T) {
 
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.1")}
 
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {Family: family.IPv4Unicast, Prefix: "10.0.0.0/24"},
 		},
@@ -236,7 +236,7 @@ func TestUpdateMetricsStalePeerCleanup(t *testing.T) {
 
 	// Cycle 2: remove peer 10.0.0.2 from ribInPool and 10.0.0.1 from ribOut
 	delete(r.bgpPeers, 2)
-	delete(r.ribOut, 1)
+	r.ribOut.DeletePeer(1)
 
 	r.updateMetrics()
 

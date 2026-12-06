@@ -92,7 +92,7 @@ func TestRFC2918ConfigStaticRetainedForRefresh(t *testing.T) {
 func TestRFC2918RefreshDoesNotSendToDownPeer(t *testing.T) {
 	r := newTestRIBManager(t)
 	peer := netip.MustParseAddr("192.0.2.2")
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {"198.51.100.0/24": {Prefix: "198.51.100.0/24", NextHop: "192.0.2.1"}},
 	})
 	r.dispatchHook = func(command string) { t.Errorf("marker sent to down peer: %s", command) }

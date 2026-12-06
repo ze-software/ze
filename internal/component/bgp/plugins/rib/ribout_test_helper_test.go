@@ -62,13 +62,49 @@ func testRibOutMap(routes map[string]*Route) map[ribOutKey]ribOutEntry {
 	return result
 }
 
-// testRibOutFamilyMap builds a ribOut peer map from family->key->Route values.
-func testRibOutFamilyMap(routes map[family.Family]map[string]*Route) map[family.Family]map[ribOutKey]ribOutEntry {
-	result := make(map[family.Family]map[ribOutKey]ribOutEntry, len(routes))
+// setTestRibOutFamilyMap replaces owner's Adj-RIB-Out families in s with routes
+// built from family->key->Route maps.
+func setTestRibOutFamilyMap(s *ribOutStore, owner uint64, routes map[family.Family]map[string]*Route) {
+	s.DeletePeer(owner)
 	for fam, familyRoutes := range routes {
-		result[fam] = testRibOutMap(familyRoutes)
+		setTestRibOutMap(s, owner, fam, familyRoutes)
 	}
-	return result
+}
+
+// setTestRibOutMap installs routes built from key->Route under (owner, fam) in s.
+func setTestRibOutMap(s *ribOutStore, owner uint64, fam family.Family, routes map[string]*Route) {
+	for key, rt := range routes {
+		prefix, pathID := parseOutRouteKey(key)
+		pfx, _ := netip.ParsePrefix(prefix)
+		s.Set(owner, fam, ribOutKey{Prefix: pfx, PathID: pathID}, testRibOutEntry(rt))
+	}
+}
+
+// setTestRibOutEntries installs pre-built ribOutEntry values under (owner, fam) in s.
+func setTestRibOutEntries(s *ribOutStore, owner uint64, fam family.Family, entries map[ribOutKey]ribOutEntry) {
+	for key, entry := range entries {
+		s.Set(owner, fam, key, entry)
+	}
+}
+
+// testRibOutGet returns the stored entry (or zero value if absent).
+func testRibOutGet(s *ribOutStore, owner uint64, fam family.Family, key ribOutKey) ribOutEntry {
+	entry, _ := s.Get(owner, fam, key)
+	return entry
+}
+
+// testRibOutFamilySnapshot materializes a family view into a map for test assertions.
+func testRibOutFamilySnapshot(s *ribOutStore, owner uint64, fam family.Family) map[ribOutKey]ribOutEntry {
+	view := s.FamilyView(owner, fam)
+	if view.Empty() {
+		return nil
+	}
+	out := make(map[ribOutKey]ribOutEntry, view.Len())
+	view.Range(func(k ribOutKey, e ribOutEntry) bool {
+		out[k] = e
+		return true
+	})
+	return out
 }
 
 // packTestRouteAttrs builds minimal wire attribute bytes from a Route for testing.

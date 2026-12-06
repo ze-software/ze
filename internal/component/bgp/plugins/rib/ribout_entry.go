@@ -1,5 +1,6 @@
 // Design: docs/architecture/pool-architecture.md — Adj-RIB-Out compact storage
 // RFC: standards/rfc/short/rfc4271.md -- AS_PATH / community wire formats reconstructed for replay
+// Related: ribout_store.go — compact pointer-free CIDR backing store for r.ribOut
 // Related: rib_replay.go — collectGroupedRibOutRoutes, collectGroupedRibOutRoutesForFamily
 //
 // ribOutEntry replaces *Route in ribOut maps. Wire attribute bytes are
@@ -304,15 +305,15 @@ func extractNextHopFromMPReach(value []byte) string {
 // each at the stale level the refresh rail hands on (replayStaleLevel). Caller
 // holds peerMu.
 func (r *RIBManager) collectRibOutRoutes(destinationOwner uint64, fam family.Family) []*Route {
-	familyRoutes := r.ribOut[destinationOwner][fam]
-	if familyRoutes == nil {
+	familyRoutes := r.ribOut.FamilyView(destinationOwner, fam)
+	if familyRoutes.Empty() {
 		return nil
 	}
-	routes := make([]*Route, 0, len(familyRoutes))
+	routes := make([]*Route, 0, familyRoutes.Len())
 	refused := replaySourceRefused(fam, familyRoutes)
-	for key, entry := range familyRoutes {
+	familyRoutes.Range(func(key ribOutKey, entry ribOutEntry) bool {
 		if _, ineligible := refused[key]; ineligible {
-			continue
+			return true
 		}
 		route := reconstructRoute(entry, fam, key)
 		// RFC 9494 Section 4.3: the ROUTE-REFRESH rail sends a copy of a route
@@ -321,10 +322,11 @@ func (r *RIBManager) collectRibOutRoutes(destinationOwner uint64, fam family.Fam
 		// A recorded input that cannot be read leaves the route out of the
 		// refresh (stampReplayInput logs it).
 		if !entry.stampReplayInput(route) {
-			continue
+			return true
 		}
 		routes = append(routes, route)
-	}
+		return true
+	})
 	return routes
 }
 

@@ -429,11 +429,12 @@ type outboundSource struct {
 func newOutboundSource(r *RIBManager, selectorStr string) *outboundSource {
 	sel := selector.ParseDefault(selectorStr)
 	var peers []uint64
-	for peer := range r.ribOut {
+	r.ribOut.RangePeers(func(peer uint64) bool {
 		if r.selectsDestination(sel, peer) {
 			peers = append(peers, peer)
 		}
-	}
+		return true
+	})
 	// Sorted for the reason newInboundSource states.
 	slices.Sort(peers)
 	return &outboundSource{r: r, peers: peers}
@@ -477,29 +478,28 @@ func (s *outboundSource) Next() (RouteItem, bool) {
 		// the lock is gone. That is why this half needs no reference where the
 		// inbound halves do.
 		s.r.peerMu.RLock()
-		for fam, familyRoutes := range s.r.ribOut[peer] {
-			for key, entry := range familyRoutes {
-				rt := reconstructRoute(entry, fam, key)
-				destination, native := key.Prefix, key.Native
-				if fam.SAFI == family.SAFIMPLSLabel {
-					if _, prefix, valid := parsePrevKey(fam, []byte(native), false); valid {
-						destination, native = prefix, ""
-					}
-				} else if ribevents.IsFlowSpec(fam) {
-					// Received FlowSpec storage uses a canonical wire NLRI. The
-					// sent table key omits its length octets.
-					native = ribevents.FlowSpecKey([]byte(entry.NativeNLRI))
+		s.r.ribOut.RangePeer(peer, func(fam family.Family, key ribOutKey, entry ribOutEntry) bool {
+			rt := reconstructRoute(entry, fam, key)
+			destination, native := key.Prefix, key.Native
+			if fam.SAFI == family.SAFIMPLSLabel {
+				if _, prefix, valid := parsePrevKey(fam, []byte(native), false); valid {
+					destination, native = prefix, ""
 				}
-				s.items = append(s.items, RouteItem{
-					Peer:      peerStr,
-					Family:    fam,
-					Prefix:    rt.Prefix,
-					Direction: rpc.DirectionSent,
-					OutRoute:  rt,
-					route:     destination, nativeDestination: native,
-				})
+			} else if ribevents.IsFlowSpec(fam) {
+				// Received FlowSpec storage uses a canonical wire NLRI. The
+				// sent table key omits its length octets.
+				native = ribevents.FlowSpecKey([]byte(entry.NativeNLRI))
 			}
-		}
+			s.items = append(s.items, RouteItem{
+				Peer:      peerStr,
+				Family:    fam,
+				Prefix:    rt.Prefix,
+				Direction: rpc.DirectionSent,
+				OutRoute:  rt,
+				route:     destination, nativeDestination: native,
+			})
+			return true
+		})
 		s.r.peerMu.RUnlock()
 
 		// The source has already materialized this peer's bounded route

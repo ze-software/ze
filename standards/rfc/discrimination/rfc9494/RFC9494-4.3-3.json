@@ -80,23 +80,23 @@
     "rid": "RFC9494-4.3-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc9494_llgr_replay_stale_test.go::TestRIBReplayMetaReadsSourceIngressLevel",
-    "unit-sha": "86f3bd6e708076d2",
+    "unit-sha": "5f886cd54055a3b4",
     "claim-sha": "6df4f7ed29d4c984",
-    "route": "mutant",
-    "producer": "internal/component/bgp/plugins/rib/ribout_entry.go::collectRibOutRoutes",
-    "producer-sha": "a38ca8afc04cf6da",
-    "break": "line 303: \"route.StaleLevel = r.replayStaleLevel(fam, key, entry)\" -\u003e \"route.StaleLevel = entry.StaleLevel /* MUTATION-APPLIED: omit received LLGR stale on refresh */\""
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/rib_replay.go::RIBManager.resendRoutesWithCursor",
+    "producer-sha": "63e5072b15041f26",
+    "break": "body of RIBManager.resendRoutesWithCursor replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC9494-4.3-3",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rib/rfc9494_llgr_replay_stale_test.go::TestRIBReplayMetaReadsSourceIngressLevel",
-    "unit-sha": "86f3bd6e708076d2",
+    "unit-sha": "5f886cd54055a3b4",
     "claim-sha": "5011e9cf0c2ad4ba",
-    "route": "mutant",
-    "producer": "internal/component/bgp/plugins/rib/sent_owner.go::replayStaleLevel",
-    "producer-sha": "9bce6bf846282098",
-    "break": "line 284: \"storage.AdvertisedStaleLevel(sent.StaleLevel, receivedLLGRStale)\" -\u003e \"storage.AdvertisedStaleLevel(sent.StaleLevel, receivedLLGRStale || !receivedLLGRStale /* MUTATION-APPLIED: mark fresh replay LLGR stale */)\""
+    "route": "revert",
+    "producer": "internal/component/bgp/plugins/rib/rib_commands.go::RIBManager.sendRoutes",
+    "producer-sha": "711a1c52182d0708",
+    "break": "body of RIBManager.sendRoutes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC9494-4.3-3",

@@ -48,8 +48,8 @@ func (r *RIBManager) recoveryRoutes(request ribevents.RecoveryRequest) ([]ribeve
 		// RFC 7911 Section 3: ADD-PATH already advertised the surviving paths,
 		// so no election runs; each excluded source's sent identifiers,
 		// including zero, are withdrawn. A limited request elects below.
-		entries := r.ribOut[request.DestinationOwner][request.Family]
-		if entries == nil {
+		entries := r.ribOut.FamilyView(request.DestinationOwner, request.Family)
+		if entries.Empty() {
 			if _, seen := r.ribOutMultipleIDs[request.DestinationOwner][request.Family]; !seen {
 				r.reportRecoveryDestinationUntracked(request.Destination, request.DestinationOwner, request.Family, len(request.Keys))
 			}
@@ -81,21 +81,22 @@ func (r *RIBManager) recoveryRoutes(request ribevents.RecoveryRequest) ([]ribeve
 // A sent identity that cannot be written back as a withdrawal fails the whole
 // request: the reactor treats a failed lookup as no answer, never as "nothing
 // owned". The caller MUST hold peerMu.
-func recoverySentAddPathLocked(request *ribevents.RecoveryRequest, identities []ribOutKey, entries map[ribOutKey]ribOutEntry, outcomes []ribevents.RecoveryOutcome) error {
+func recoverySentAddPathLocked(request *ribevents.RecoveryRequest, identities []ribOutKey, entries ribOutFamilyView, outcomes []ribevents.RecoveryOutcome) error {
 	keysByIdentity := make(map[ribOutKey][]int, len(identities))
 	for i, identity := range identities {
 		outcomes[i].Withdraw = true
 		keysByIdentity[identity] = append(keysByIdentity[identity], i)
 	}
-	for sentKey, entry := range entries {
+	var walkErr error
+	entries.Range(func(sentKey ribOutKey, entry ribOutEntry) bool {
 		match := sentKey
 		match.PathID = 0
 		indexes, affected := keysByIdentity[match]
 		if !affected {
-			continue
+			return true
 		}
 		if !entry.AddPath {
-			continue
+			return true
 		}
 		var sent []byte
 		for _, i := range indexes {
@@ -106,13 +107,15 @@ func recoverySentAddPathLocked(request *ribevents.RecoveryRequest, identities []
 				// RFC 7911 Section 3: withdrawal names the advertised identifier.
 				var err error
 				if sent, err = recoverySentNLRI(request.Family, sentKey, entry); err != nil {
-					return err
+					walkErr = err
+					return false
 				}
 			}
 			outcomes[i].Sent = append(outcomes[i].Sent, sent)
 		}
-	}
-	return nil
+		return true
+	})
+	return walkErr
 }
 
 // recoveryExcludes reports whether the sent owner is in the key's excluded set.

@@ -612,7 +612,7 @@ func (r *RIBManager) sendRoutesTransactional(ctx context.Context, target replayD
 			continue
 		}
 		r.peerMu.RLock()
-		entry, exists := r.ribOut[target.owner][fam][key]
+		entry, exists := r.ribOut.Get(target.owner, fam, key)
 		if !exists {
 			r.peerMu.RUnlock()
 			continue

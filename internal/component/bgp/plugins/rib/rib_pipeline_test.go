@@ -381,7 +381,7 @@ func TestShowPipelineBothDirections(t *testing.T) {
 
 	// Add outbound route
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
-	r.ribOut[2] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 2, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"172.16.0.0/24": {
 				Family: family.IPv4Unicast, Prefix: "172.16.0.0/24", NextHop: "10.0.0.1",
@@ -414,7 +414,7 @@ func TestShowPipelineReceivedScope(t *testing.T) {
 
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
 
-	r.ribOut[2] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 2, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"172.16.0.0/24": {
 				Family: family.IPv4Unicast, Prefix: "172.16.0.0/24", NextHop: "10.0.0.1",
@@ -444,12 +444,8 @@ func TestShowRIBTotalsCountsPrefixesAndPaths(t *testing.T) {
 	r.peerMeta[1] = &peerMetadata{Address: addr}
 	r.bgpPeers[1] = peerRIB
 	sentPrefix := netip.MustParsePrefix("10.0.0.0/24")
-	r.ribOut[1] = map[family.Family]map[ribOutKey]ribOutEntry{
-		fam: {
-			{Prefix: sentPrefix, PathID: 8}: {AddPath: true},
-			{Prefix: sentPrefix, PathID: 9}: {AddPath: true},
-		},
-	}
+	r.ribOut.Set(1, fam, ribOutKey{Prefix: sentPrefix, PathID: 8}, ribOutEntry{AddPath: true})
+	r.ribOut.Set(1, fam, ribOutKey{Prefix: sentPrefix, PathID: 9}, ribOutEntry{AddPath: true})
 
 	for _, tc := range []struct {
 		scope, prefix   string
@@ -485,9 +481,7 @@ func TestShowRIBTotalsCountOneFlowSpecRuleAcrossDirections(t *testing.T) {
 	wire := []byte{240, 5, 1, 24, 203, 0, 113}
 	sent, ok := ribOutRouteKey(fam, wire, false)
 	require.True(t, ok)
-	r.ribOut[1] = map[family.Family]map[ribOutKey]ribOutEntry{
-		fam: {sent: {NativeNLRI: string(wire)}},
-	}
+	r.ribOut.Set(1, fam, sent, ribOutEntry{NativeNLRI: string(wire)})
 	result := r.showPipeline("*", ribPipe("sent-received", "family", fam.String(), "totals"))
 	_, _, err := commandAnswer(result)
 	require.NoError(t, err)
@@ -511,7 +505,7 @@ func TestShowPipelineSentScope(t *testing.T) {
 
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
 
-	r.ribOut[2] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 2, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"172.16.0.0/24": {
 				Family: family.IPv4Unicast, Prefix: "172.16.0.0/24", NextHop: "10.0.0.1",
@@ -540,7 +534,7 @@ func TestShowPipelineAdvertisedScope(t *testing.T) {
 
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
 
-	r.ribOut[2] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 2, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"172.16.0.0/24": {Family: family.IPv4Unicast, Prefix: "172.16.0.0/24", NextHop: "10.0.0.1"},
 		},
@@ -601,7 +595,7 @@ func TestShowPipelineComposed(t *testing.T) {
 
 	med100 := uint32(100)
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {
 				Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "10.0.0.1",
@@ -985,7 +979,7 @@ func TestShowPipelineExplicitSentReceived(t *testing.T) {
 
 	// Add outbound route
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
-	r.ribOut[2] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 2, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"172.16.0.0/24": {
 				Family: family.IPv4Unicast, Prefix: "172.16.0.0/24", NextHop: "10.0.0.1",
@@ -1346,7 +1340,7 @@ func TestShowOutboundSourceLazy(t *testing.T) {
 		peer := fixture.peer
 		prefix := "10.0." + strconv.Itoa(i) + ".0/24"
 		r.peerMeta[fixture.owner] = &peerMetadata{Address: netip.MustParseAddr(peer)}
-		r.ribOut[fixture.owner] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+		setTestRibOutFamilyMap(&r.ribOut, fixture.owner, map[family.Family]map[string]*Route{
 			family.IPv4Unicast: {
 				prefix: {Family: family.IPv4Unicast, Prefix: prefix, NextHop: "10.0.0.1"},
 			},
@@ -1401,7 +1395,7 @@ func TestShowJSONContractIsFlatRows(t *testing.T) {
 	// Outbound route
 	med := uint32(100)
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
-	r.ribOut[2] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 2, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"172.16.0.0/24": {Family: family.IPv4Unicast, Prefix: "172.16.0.0/24", NextHop: "10.0.0.1", MED: &med},
 		},
@@ -1581,7 +1575,6 @@ func BenchmarkShowLargeTable(b *testing.B) {
 	newRIB := func() *RIBManager {
 		r := &RIBManager{
 			bgpPeers:  make(map[uint64]*storage.PeerRIB),
-			ribOut:    make(map[uint64]map[family.Family]map[ribOutKey]ribOutEntry),
 			ribInPool: make(map[redistevents.ProtocolID]map[string]*storage.PeerRIB),
 			peerUp:    make(map[uint64]bool),
 			peerMeta:  make(map[uint64]*peerMetadata),
@@ -1636,7 +1629,7 @@ func BenchmarkShowLargeTable(b *testing.B) {
 				}
 			}
 			r.peerMeta[owner] = &peerMetadata{Address: peer}
-			r.ribOut[owner] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+			setTestRibOutFamilyMap(&r.ribOut, owner, map[family.Family]map[string]*Route{
 				fam: routes,
 			})
 		}

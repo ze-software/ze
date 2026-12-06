@@ -78,9 +78,10 @@ func prePolicyEntries(t *testing.T, r *RIBManager) []ribOutEntry {
 	r.peerMu.RLock()
 	defer r.peerMu.RUnlock()
 	var entries []ribOutEntry
-	for _, entry := range r.ribOut[1][family.IPv4Unicast] {
+	r.ribOut.RangeFamily(1, family.IPv4Unicast, func(_ ribOutKey, entry ribOutEntry) bool {
 		entries = append(entries, entry)
-	}
+		return true
+	})
 	if len(entries) != 2 {
 		t.Fatalf("stored %d entries, want 2", len(entries))
 	}
@@ -328,7 +329,7 @@ func TestRefreshPolicyDenialAndRestorationFeedback(t *testing.T) {
 			}
 
 			r.peerMu.RLock()
-			storedS, hasS := r.ribOut[destOwner][family.IPv4Unicast][key]
+			storedS, hasS := r.ribOut.Get(destOwner, family.IPv4Unicast, key)
 			r.peerMu.RUnlock()
 			require.True(t, hasS)
 			require.Equal(t, losslessSrcID, storedS.SourceMessageID, "ribOut must keep exact 64-bit source-message-id")
@@ -411,7 +412,7 @@ func TestRefreshPolicyDenialAndRestorationFeedback(t *testing.T) {
 
 			// Verify S removed from ribOut, excluded from show/status, and pending desired entry holds W + cut + pre-policy input.
 			r.peerMu.RLock()
-			_, stillInRibOut := r.ribOut[destOwner][family.IPv4Unicast][key]
+			_, stillInRibOut := r.ribOut.Get(destOwner, family.IPv4Unicast, key)
 			pendingW, hasPending := r.lookupPendingDesiredLocked(replayPendingKey{
 				dest: replayDestSession{owner: destOwner, session: destSession}, family: family.IPv4Unicast,
 				entry: replayPendingEntryKey{key: key},
@@ -490,7 +491,7 @@ func TestRefreshPolicyDenialAndRestorationFeedback(t *testing.T) {
 
 			// Verify S2 was installed from RIB stage with post-policy display AND pre-policy input, and pending entry consumed.
 			r.peerMu.RLock()
-			restoredEntry, hasS2 := r.ribOut[destOwner][family.IPv4Unicast][key]
+			restoredEntry, hasS2 := r.ribOut.Get(destOwner, family.IPv4Unicast, key)
 			_, stillPending := r.lookupPendingDesiredLocked(replayPendingKey{
 				dest: replayDestSession{owner: destOwner, session: destSession}, family: family.IPv4Unicast,
 				entry: replayPendingEntryKey{key: key},
@@ -510,10 +511,10 @@ func TestRefreshPolicyDenialAndRestorationFeedback(t *testing.T) {
 			r.peerMu.Lock()
 			s3 := restoredEntry
 			s3.MsgID = receiptS3
-			r.ribOut[destOwner][family.IPv4Unicast][key] = s3
+			r.ribOut.Set(destOwner, family.IPv4Unicast, key, s3)
 			r.handleReplayTransitionSentLocked(destOwner, destSession, receiptS+50, receiptS, bgptypes.ReplayTransitionPolicyWithdrawn, family.IPv4Unicast, key, false)
 			r.handleReplayTransitionSentLocked(destOwner, destSession, receiptS2, receiptS, bgptypes.ReplayTransitionPolicyRestored, family.IPv4Unicast, key, false)
-			afterNotices, existsAfter := r.ribOut[destOwner][family.IPv4Unicast][key]
+			afterNotices, existsAfter := r.ribOut.Get(destOwner, family.IPv4Unicast, key)
 			r.peerMu.Unlock()
 			require.True(t, existsAfter, "delayed policy-withdrawn for old S must not remove successor S3")
 			require.Equal(t, receiptS3, afterNotices.MsgID, "delayed policy-restored must not overwrite successor S3")
@@ -549,7 +550,7 @@ func TestRefreshPolicyDenialAndRestorationFeedback(t *testing.T) {
 		})
 		r.peerMu.Lock()
 		r.handleReplayTransitionSentLocked(destOwner, destSession, receiptS+1, receiptS, bgptypes.ReplayTransitionPolicyWithdrawn, family.IPv4Unicast, key, false)
-		_, inOut := r.ribOut[destOwner][family.IPv4Unicast][key]
+		_, inOut := r.ribOut.Get(destOwner, family.IPv4Unicast, key)
 		pendingCount := r.replayPending.count
 		r.peerMu.Unlock()
 		require.False(t, inOut)

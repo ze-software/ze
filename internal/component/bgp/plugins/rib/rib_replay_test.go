@@ -232,7 +232,7 @@ func TestPeerUpEmptyRibOutSignalsReady(t *testing.T) {
 		// No r.ribOut entry for this peer at all: a fresh session that has never
 		// been sent a route. This is collectGroupedRibOutRoutesFiltered's
 		// `peerFamilies == nil` return path (rib_replay.go:54-56).
-		require.Empty(t, r.ribOut, "precondition: Adj-RIB-Out must be empty")
+		require.Equal(t, 0, r.ribOut.TotalLen(), "precondition: Adj-RIB-Out must be empty")
 
 		r.handleState(&Event{
 			InitialReplay: initialReplay, PeerOwner: 1, DestinationSession: initialReplay,
@@ -252,7 +252,7 @@ func TestPeerUpEmptyRibOutSignalsReady(t *testing.T) {
 		var dispatched []string
 		r.dispatchHook = func(cmd string) { dispatched = append(dispatched, cmd) }
 
-		require.Empty(t, r.ribOut, "precondition: Adj-RIB-Out must be empty")
+		require.Equal(t, 0, r.ribOut.TotalLen(), "precondition: Adj-RIB-Out must be empty")
 
 		r.handleStructuredState(&rpc.StructuredEvent{
 			PeerAddress:   addr,

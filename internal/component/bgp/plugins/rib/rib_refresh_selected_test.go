@@ -986,12 +986,11 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 				Address: peer, Session: session,
 				refreshOwner: owner, refreshSession: session,
 			}
-			r.ribOut[owner] = map[family.Family]map[ribOutKey]ribOutEntry{family.IPv4Unicast: {}}
 			for i, msgID := range msgIDs {
 				handle, err := pool.RibOut.Intern([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1})
 				require.NoError(t, err)
 				pfx := netip.PrefixFrom(netip.AddrFrom4([4]byte{198, 51, byte(100 + i), 0}), 24)
-				r.ribOut[owner][family.IPv4Unicast][ribOutKey{Prefix: pfx}] = ribOutEntry{
+				r.ribOut.Set(owner, family.IPv4Unicast, ribOutKey{Prefix: pfx}, ribOutEntry{
 					MsgID:              msgID,
 					DestinationSession: session,
 					AttrHandle:         handle,
@@ -1000,15 +999,11 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 					InputKind:          ribOutInputSharesSent,
 					InputRail:          wireu.PrePolicyRailAnnounce,
 					InputASN4:          true,
-				}
+				})
 			}
 			t.Cleanup(func() {
 				r.peerMu.Lock()
-				for _, entries := range r.ribOut[owner] {
-					for _, entry := range entries {
-						entry.release()
-					}
-				}
+				r.ribOut.ReleaseAndDeletePeer(owner)
 				r.peerMu.Unlock()
 			})
 			return r
@@ -1217,21 +1212,15 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 				pfx := netip.PrefixFrom(netip.AddrFrom4([4]byte{198, 51, byte(101 + i), 0}), 24)
 				r.peerUp[ow] = true
 				r.peerMeta[ow] = &peerMetadata{Address: addr, refreshOwner: ow, refreshSession: 42 + uint64(i)}
-				r.ribOut[ow] = map[family.Family]map[ribOutKey]ribOutEntry{family.IPv4Unicast: {
-					{Prefix: pfx}: {
-						MsgID: 1700 + ow, DestinationSession: 42 + uint64(i), AttrHandle: handle, LocalOrigin: true,
-						InputKind: ribOutInputSharesSent, InputRail: wireu.PrePolicyRailAnnounce, InputASN4: true,
-					},
-				}}
+				r.ribOut.Set(ow, family.IPv4Unicast, ribOutKey{Prefix: pfx}, ribOutEntry{
+					MsgID: 1700 + ow, DestinationSession: 42 + uint64(i), AttrHandle: handle, LocalOrigin: true,
+					InputKind: ribOutInputSharesSent, InputRail: wireu.PrePolicyRailAnnounce, InputASN4: true,
+				})
 			}
 			t.Cleanup(func() {
 				r.peerMu.Lock()
 				for _, ow := range owners {
-					for _, entries := range r.ribOut[ow] {
-						for _, entry := range entries {
-							entry.release()
-						}
-					}
+					r.ribOut.ReleaseAndDeletePeer(ow)
 				}
 				r.peerMu.Unlock()
 			})
@@ -1372,10 +1361,10 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 			{name: "g2_missing_immutable_snapshot", run: func(t *testing.T) error {
 				r := newAuxFixture(t, 702)
 				pfx := netip.MustParsePrefix("198.51.101.0/24")
-				entry := r.ribOut[702][family.IPv4Unicast][ribOutKey{Prefix: pfx}]
+				entry := testRibOutGet(&r.ribOut, 702, family.IPv4Unicast, ribOutKey{Prefix: pfx})
 				entry.release()
 				entry.AttrHandle = attrpool.InvalidHandle
-				r.ribOut[702][family.IPv4Unicast][ribOutKey{Prefix: pfx}] = entry
+				r.ribOut.Set(702, family.IPv4Unicast, ribOutKey{Prefix: pfx}, entry)
 				st, _, err := r.handleCommand(ownerExcludedResendCommand, "*", []string{"owner", "701", "family", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
 				return err
@@ -1415,12 +1404,10 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 				t.Cleanup(func() { _ = pool.RibOut.Release(handle) })
 				r.peerUp[702] = true
 				r.peerMeta[702] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.70"), refreshOwner: 702, refreshSession: 42}
-				r.ribOut[702] = map[family.Family]map[ribOutKey]ribOutEntry{family.IPv4Unicast: {
-					{Prefix: netip.MustParsePrefix("198.51.101.0/24")}: {
-						MsgID: 2702, DestinationSession: 42, AttrHandle: handle, LocalOrigin: true,
-						InputKind: ribOutInputSharesSent, InputRail: wireu.PrePolicyRailAnnounce, InputASN4: true,
-					},
-				}}
+				r.ribOut.Set(702, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix("198.51.101.0/24")}, ribOutEntry{
+					MsgID: 2702, DestinationSession: 42, AttrHandle: handle, LocalOrigin: true,
+					InputKind: ribOutInputSharesSent, InputRail: wireu.PrePolicyRailAnnounce, InputASN4: true,
+				})
 				r.updateHook = func(string, map[string]any) {}
 				r.updateRefuseHook = func(in rpc.UpdateRouteInput) error {
 					if in.PeerMarker == "" {

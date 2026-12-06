@@ -199,10 +199,10 @@ func TestRIBRefeedLocalNextHopSelfAndExplicit(t *testing.T) {
 
 	// Verify stored scalars on DirectBridge ingest, including spoof rejection.
 	r.peerMu.RLock()
-	entrySelf := r.ribOut[ownerDirect][family.IPv6Unicast][ribOutKey{Prefix: pfxSelf}]
-	entryExplicit := r.ribOut[ownerDirect][family.IPv6Unicast][ribOutKey{Prefix: pfxExplicit}]
-	entrySelected := r.ribOut[ownerDirect][family.IPv6Unicast][ribOutKey{Prefix: pfxSelected}]
-	entryConfig := r.ribOut[ownerDirect][family.IPv6Unicast][ribOutKey{Prefix: pfxConfig}]
+	entrySelf := testRibOutGet(&r.ribOut, ownerDirect, family.IPv6Unicast, ribOutKey{Prefix: pfxSelf})
+	entryExplicit := testRibOutGet(&r.ribOut, ownerDirect, family.IPv6Unicast, ribOutKey{Prefix: pfxExplicit})
+	entrySelected := testRibOutGet(&r.ribOut, ownerDirect, family.IPv6Unicast, ribOutKey{Prefix: pfxSelected})
+	entryConfig := testRibOutGet(&r.ribOut, ownerDirect, family.IPv6Unicast, ribOutKey{Prefix: pfxConfig})
 	r.peerMu.RUnlock()
 
 	assert.True(t, entrySelf.LocalOrigin)
@@ -367,10 +367,10 @@ func TestRIBRefeedLocalNextHopSelfAndExplicit(t *testing.T) {
 	})
 
 	r.peerMu.RLock()
-	ordSelf := r.ribOut[ownerOrd][family.IPv6Unicast][ribOutKey{Prefix: pfxSelf}]
-	ordExp := r.ribOut[ownerOrd][family.IPv6Unicast][ribOutKey{Prefix: pfxExplicit}]
-	ordSel := r.ribOut[ownerOrd][family.IPv6Unicast][ribOutKey{Prefix: pfxSelected}]
-	ordCfg := r.ribOut[ownerOrd][family.IPv6Unicast][ribOutKey{Prefix: pfxConfig}]
+	ordSelf := testRibOutGet(&r.ribOut, ownerOrd, family.IPv6Unicast, ribOutKey{Prefix: pfxSelf})
+	ordExp := testRibOutGet(&r.ribOut, ownerOrd, family.IPv6Unicast, ribOutKey{Prefix: pfxExplicit})
+	ordSel := testRibOutGet(&r.ribOut, ownerOrd, family.IPv6Unicast, ribOutKey{Prefix: pfxSelected})
+	ordCfg := testRibOutGet(&r.ribOut, ownerOrd, family.IPv6Unicast, ribOutKey{Prefix: pfxConfig})
 	r.peerMu.RUnlock()
 	assert.True(t, ordSelf.NextHopSelf)
 	assert.False(t, ordSelf.Selected)

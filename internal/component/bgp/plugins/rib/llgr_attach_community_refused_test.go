@@ -29,14 +29,14 @@ func unwalkableSentAttrs() []byte {
 
 // breakSentCopy makes the sent view of one stored copy unwalkable and answers
 // the entry as stored after the swap.
-func breakSentCopy(t *testing.T, routes map[ribOutKey]ribOutEntry, key ribOutKey) ribOutEntry {
+func breakSentCopy(t *testing.T, s *ribOutStore, owner uint64, fam family.Family, key ribOutKey) ribOutEntry {
 	t.Helper()
 	broken, err := pool.RibOut.Intern(unwalkableSentAttrs())
 	require.NoError(t, err)
-	entry, present := routes[key]
+	entry, present := s.Get(owner, fam, key)
 	require.True(t, present, "the sent copy to break is stored")
 	entry.replaceSentHandle(broken)
-	routes[key] = entry
+	s.Set(owner, fam, key, entry)
 	return entry
 }
 
@@ -60,13 +60,7 @@ func TestAttachCommunityReportsUndecoratedSentCopy(t *testing.T) {
 	r.peerMeta[101] = &peerMetadata{Address: source}
 	t.Cleanup(func() {
 		peer.Release()
-		for _, families := range r.ribOut {
-			for _, routes := range families {
-				for _, entry := range routes {
-					entry.release()
-				}
-			}
-		}
+		r.ribOut.ReleaseAll()
 	})
 	fam := family.IPv4Unicast
 	raw := []byte{24, 192, 0, 2}
@@ -83,7 +77,7 @@ func TestAttachCommunityReportsUndecoratedSentCopy(t *testing.T) {
 	require.NoError(t, err)
 	key, ok := ribOutRouteKey(fam, raw, false)
 	require.True(t, ok)
-	missed := breakSentCopy(t, r.ribOut[203][fam], key)
+	missed := breakSentCopy(t, &r.ribOut, 203, fam, key)
 
 	status, data, err := r.handleCommand("request bgp rib attach-community", "*",
 		[]string{source.String(), fam.String(), "ffff0006"})
@@ -97,13 +91,13 @@ func TestAttachCommunityReportsUndecoratedSentCopy(t *testing.T) {
 	require.Contains(t, refusal.Why(), "RFC 9494 Section 4.3")
 	require.Equal(t, "ze request bgp rib purge-stale 192.0.2.10 ipv4/unicast", refusal.Fix())
 
-	decorated := r.ribOut[201][fam][key]
+	decorated := testRibOutGet(&r.ribOut, 201, fam, key)
 	sent, err := pool.RibOut.Get(decorated.AttrHandle)
 	require.NoError(t, err)
 	require.Equal(t, appendAttr(nativeSentAttrs(), byte(attribute.AttrCommunity), 0xc0, []byte{0xff, 0xff, 0, 6}), sent,
 		"the copy that could take the community is decorated")
 	require.Equal(t, storage.DepreferenceThreshold, decorated.StaleLevel)
-	require.Equal(t, missed, r.ribOut[203][fam][key], "the missed copy is left as it was")
+	require.Equal(t, missed, testRibOutGet(&r.ribOut, 203, fam, key), "the missed copy is left as it was")
 	unchanged, err := pool.RibOut.Get(missed.AttrHandle)
 	require.NoError(t, err)
 	require.True(t, bytes.Equal(unwalkableSentAttrs(), unchanged))
@@ -138,7 +132,7 @@ func TestSourceAttachCommunityReportsUndecoratedSentCopy(t *testing.T) {
 		entry.SourceMessageID = 1091
 		sent[key] = entry
 	}
-	r.ribOut[781] = map[family.Family]map[ribOutKey]ribOutEntry{family.IPv4Unicast: sent}
+	setTestRibOutEntries(&r.ribOut, 781, family.IPv4Unicast, sent)
 	t.Cleanup(func() {
 		for _, entry := range sent {
 			entry.release()
@@ -147,7 +141,7 @@ func TestSourceAttachCommunityReportsUndecoratedSentCopy(t *testing.T) {
 	grSourceCommandRun(t, r, "mark-stale", 771, 131, "restart-time", "0")
 	missedKey := ribOutKey{Prefix: netip.MustParsePrefix("61.0.0.0/8")}
 	decoratedKey := ribOutKey{Prefix: netip.MustParsePrefix("60.0.0.0/8")}
-	missed := breakSentCopy(t, sent, missedKey)
+	missed := breakSentCopy(t, &r.ribOut, 781, family.IPv4Unicast, missedKey)
 
 	status, _, err := r.handleCommand("request bgp rib source attach-community", "*",
 		[]string{"owner", "771", "connection", "131", "family", "ipv4/unicast", "community", "ffff0006"})
@@ -157,6 +151,10 @@ func TestSourceAttachCommunityReportsUndecoratedSentCopy(t *testing.T) {
 	require.True(t, isOperatorError, "the refusal is an operator error: %v", err)
 	require.Contains(t, refusal.Problem(), "connection 131, family ipv4/unicast: 0 received, 1 sent to neighbors")
 	require.Equal(t, "ze request bgp rib source purge-stale owner 771 connection 131 family ipv4/unicast", refusal.Fix())
-	require.Equal(t, storage.DepreferenceThreshold, sent[decoratedKey].StaleLevel, "the other copy is decorated")
-	require.Equal(t, missed, sent[missedKey], "the missed copy is left as it was")
+	decoratedEntry, decoratedOK := r.ribOut.Get(781, family.IPv4Unicast, decoratedKey)
+	require.True(t, decoratedOK)
+	require.Equal(t, storage.DepreferenceThreshold, decoratedEntry.StaleLevel, "the other copy is decorated")
+	missedEntry, missedOK := r.ribOut.Get(781, family.IPv4Unicast, missedKey)
+	require.True(t, missedOK)
+	require.Equal(t, missed, missedEntry, "the missed copy is left as it was")
 }

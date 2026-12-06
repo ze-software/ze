@@ -192,17 +192,10 @@ func (r *RIBManager) shutdownReceivedSources() {
 		for _, transaction := range r.sourcePolicy {
 			transaction.releaseSent()
 		}
-		for _, families := range r.ribOut {
-			for _, routes := range families {
-				for _, entry := range routes {
-					entry.release()
-				}
-			}
-		}
+		r.ribOut.ReleaseAll()
 		r.retireAllReplayStateLocked()
 		clear(r.bgpPeers)
 		clear(r.ribInPool)
-		clear(r.ribOut)
 		clear(r.sourcePolicy)
 		clear(r.peerUp)
 		clear(r.peerMeta)

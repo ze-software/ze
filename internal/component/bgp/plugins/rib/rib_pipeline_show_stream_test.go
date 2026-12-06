@@ -166,7 +166,7 @@ func TestShowPipelineOrdersTheSameWithAndWithoutATerminal(t *testing.T) {
 
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 
-	r.ribOut[2] = testRibOutFamilyMap(
+	setTestRibOutFamilyMap(&r.ribOut, 2,
 		map[family.Family]map[string]*Route{
 			family.IPv6Unicast: {
 				"2001:db8:2::/48": {Family: family.IPv6Unicast, Prefix: "2001:db8:2::/48"},

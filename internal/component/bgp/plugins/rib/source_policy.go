@@ -243,32 +243,26 @@ func sourcePolicyRestoreRefused(source netip.Addr, refused error) error {
 func (r *RIBManager) pinDeniedSentLocked(source uint64, denied removedReceivedOwners, txn *sourcePolicyTxn) []sentLifecycleWrite {
 	r.fenceSentLifecycleLocked(source)
 	var writes []sentLifecycleWrite
-	for destination, destinations := range r.ribOut {
+	r.ribOut.RangePeers(func(destination uint64) bool {
 		for fam, owners := range denied {
-			routes := destinations[fam]
-			for key, entry := range routes {
+			r.ribOut.UpdateFamily(destination, fam, func(key ribOutKey, entry *ribOutEntry) (bool, bool) {
 				if entry.SourceOwner != source {
-					continue
+					return false, false
 				}
-				owner, ok := sentReceivedOwner(fam, key, &entry)
+				owner, ok := sentReceivedOwner(fam, key, entry)
 				if !ok {
-					continue
+					return false, false
 				}
 				if _, deny := owners[owner]; !deny {
-					continue
+					return false, false
 				}
-				writes = append(writes, r.sentRemoval(destination, fam, key, &entry))
-				delete(routes, key)
-				txn.sent = append(txn.sent, sourcePolicySent{destination: destination, fam: fam, key: key, entry: entry})
-			}
-			if len(routes) == 0 {
-				delete(destinations, fam)
-			}
+				writes = append(writes, r.sentRemoval(destination, fam, key, entry))
+				txn.sent = append(txn.sent, sourcePolicySent{destination: destination, fam: fam, key: key, entry: *entry})
+				return false, true
+			})
 		}
-		if len(destinations) == 0 {
-			delete(r.ribOut, destination)
-		}
-	}
+		return true
+	})
 	return writes
 }
 
@@ -400,8 +394,7 @@ func (r *RIBManager) restoreSentLocked(txn *sourcePolicyTxn, restored removedRec
 		address, _ := r.peerAddressLocked(s.destination)
 		write := sentLifecycleWrite{owner: s.destination, peer: address.String(),
 			command: bgp.FormatAnnounceCommand(reconstructRoute(s.entry, s.fam, s.key)), message: s.entry.MsgID}
-		destinations := r.ribOut[s.destination]
-		if _, taken := destinations[s.fam][s.key]; taken {
+		if _, taken := r.ribOut.Get(s.destination, s.fam, s.key); taken {
 			// RFC 4271 Section 9.1: the restored path is a candidate again,
 			// and another owner (a recovery survivor) holds the key. The
 			// re-send still goes out: the reactor owes it to the recovery
@@ -412,15 +405,8 @@ func (r *RIBManager) restoreSentLocked(txn *sourcePolicyTxn, restored removedRec
 			continue
 		}
 		writes = append(writes, write)
-		if destinations == nil {
-			destinations = make(map[family.Family]map[ribOutKey]ribOutEntry)
-			r.ribOut[s.destination] = destinations
-		}
-		if destinations[s.fam] == nil {
-			destinations[s.fam] = make(map[ribOutKey]ribOutEntry)
-		}
 		s.entry.SourcePolicyEpoch = target
-		destinations[s.fam][s.key] = s.entry
+		r.ribOut.Set(s.destination, s.fam, s.key, s.entry)
 	}
 	clear(txn.sent[len(kept):])
 	txn.sent = kept

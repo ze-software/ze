@@ -880,21 +880,21 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 	destinations := make(map[uint64]replayDestination)
 	var ordinaryTargets []localOrdinaryRefreshTarget
 
-	for peer := range r.ribOut {
+	r.ribOut.RangePeers(func(peer uint64) bool {
 		if !r.selectsDestination(sel, peer) {
-			continue
+			return true
 		}
 		if !r.peerUp[peer] {
-			continue // Only resend to up peers
+			return true // Only resend to up peers
 		}
 		if meta := r.peerMeta[peer]; meta != nil {
 			if meta.refreshOrdinary {
-				continue // Ordinary destinations refresh solely through selectedDispatch below.
+				return true // Ordinary destinations refresh solely through selectedDispatch below.
 			}
 		}
 		address, known := r.peerAddressLocked(peer)
 		if !known {
-			continue
+			return true
 		}
 		// The resend is bound to the Session whose Adj-RIB-Out this lock
 		// reads, so it relays a route of a retained source that is down.
@@ -902,7 +902,7 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 		if !captured {
 			logger().Warn("clear bgp rib out skipped a destination whose captured session names another peer",
 				"peer", address, "code", codeDoctorBGPSelectedOutput, "fix", "ze show bgp rib status")
-			continue
+			return true
 		}
 		destinations[peer] = target
 		var groups []replayGroup
@@ -915,7 +915,8 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 			peersToResend = append(peersToResend, peer)
 			groupsToResend[peer] = groups
 		}
-	}
+		return true
+	})
 
 	if validFamFilter {
 		for owner, up := range r.peerUp {
@@ -939,14 +940,16 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 				continue
 			}
 			var configured []family.Family
-			for fam, routes := range r.ribOut[owner] {
-				for _, route := range routes {
+			r.ribOut.RangePeerFamilies(owner, func(fam family.Family, routes ribOutFamilyView) bool {
+				routes.Range(func(_ ribOutKey, route ribOutEntry) bool {
 					if route.configuredForSession(meta.refreshSession) {
 						configured = append(configured, fam)
-						break
+						return false
 					}
-				}
-			}
+					return true
+				})
+				return true
+			})
 			for _, fam := range r.configuredPendingFamiliesLocked(owner, meta.refreshSession) {
 				if !slices.Contains(configured, fam) {
 					configured = append(configured, fam)
@@ -1164,25 +1167,28 @@ func (r *RIBManager) statusWithPrefixCounts(famFilter string, distinct bool) map
 	}
 
 	routesOut := 0
-	for owner, peerFamilies := range r.ribOut {
+	r.ribOut.RangePeers(func(owner uint64) bool {
 		var peerCount ribStatusCount
-		for fam, familyRoutes := range peerFamilies {
-			routesOut += len(familyRoutes)
+		r.ribOut.RangePeerFamilies(owner, func(fam family.Family, familyRoutes ribOutFamilyView) bool {
+			n := familyRoutes.Len()
+			routesOut += n
 			if !scoped || fam == scopeFam {
-				peerCount.out += len(familyRoutes)
+				peerCount.out += n
 				if distinct {
 					if r.sentUsesSingleKeyLocked(owner, fam) {
-						peerCount.sent += len(familyRoutes)
+						peerCount.sent += n
 					} else {
 						peerCount.sent += outDestinationCount(familyRoutes)
 					}
 				}
 			}
-		}
+			return true
+		})
 		if addr, known := r.peerAddressLocked(owner); known {
 			counts.add(owner, addr, peerCount)
 		}
-	}
+		return true
+	})
 
 	result := map[string]any{
 		"running":               true,
@@ -1399,20 +1405,13 @@ func (r *RIBManager) markStaleCommand(args []string) (string, any, error) {
 		// meta["stale"] through ForwardUpdate to egress filters.
 		// SourcePeer belongs to each destination's advertisement, so two destinations
 		// may retain the same native key from different source peers independently.
-		for _, peerFamilies := range r.ribOut {
-			for fam, familyRoutes := range peerFamilies {
-				if selected != (family.Family{}) && fam != selected {
-					continue
-				}
-				for key, entry := range familyRoutes {
-					if entry.SourceOwner != owner {
-						continue
-					}
-					entry.StaleLevel = staleLevel
-					familyRoutes[key] = entry
-				}
+		r.ribOut.UpdateAll(selected, func(_ uint64, _ family.Family, _ ribOutKey, entry *ribOutEntry) (bool, bool) {
+			if entry.SourceOwner != owner {
+				return false, false
 			}
-		}
+			entry.StaleLevel = staleLevel
+			return true, false
+		})
 
 		// Cancel existing expiry timer if consecutive restart.
 		r.stopGRExpiryLocked(r.grState[owner])

@@ -90,7 +90,7 @@ func TestRIBAsksForkedGateInBatches(t *testing.T) {
 	calls = 0
 	target := netip.MustParseAddr("192.0.2.200")
 	r.peerMeta[4] = &peerMetadata{Address: target}
-	r.ribOut[4] = testRibOutFamilyMap(map[family.Family]map[string]*Route{family.IPv4Unicast: {
+	setTestRibOutFamilyMap(&r.ribOut, 4, map[family.Family]map[string]*Route{family.IPv4Unicast: {
 		"203.0.113.0/24":  {SourcePeer: "192.0.2.1"},
 		"198.51.100.0/24": {SourcePeer: "192.0.2.1"},
 		"192.0.2.0/24":    {SourcePeer: "192.0.2.1"},

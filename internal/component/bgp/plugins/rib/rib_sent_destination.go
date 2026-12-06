@@ -33,12 +33,7 @@ func (r *RIBManager) sentUsesSingleKeyLocked(owner uint64, fam family.Family) bo
 // This owns no I/O: the removed peer's engine lifecycle already retires its
 // connection. Its finite SENT maps and currently open transactions bound work.
 func (r *RIBManager) retireSentDestinationLocked(owner uint64) {
-	for _, routes := range r.ribOut[owner] {
-		for _, entry := range routes {
-			entry.release()
-		}
-	}
-	delete(r.ribOut, owner)
+	r.ribOut.ReleaseAndDeletePeer(owner)
 	delete(r.ribOutMultipleIDs, owner)
 	r.retireReplayDestinationExceptSessionLocked(owner, 0)
 	for _, transaction := range r.sourcePolicy {

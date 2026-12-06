@@ -141,12 +141,12 @@ func TestHandleSent_StoresRoutes(t *testing.T) {
 
 	r.handleSent(event)
 
-	require.Contains(t, r.ribOut[1], family.IPv4Unicast)
-	assert.Len(t, r.ribOut[1][family.IPv4Unicast], 2)
-	assert.Contains(t, r.ribOut[1][family.IPv4Unicast], ribOutKey{Prefix: netip.MustParsePrefix("10.0.0.0/24")})
-	assert.Contains(t, r.ribOut[1][family.IPv4Unicast], ribOutKey{Prefix: netip.MustParsePrefix("10.0.1.0/24")})
+	require.True(t, r.ribOut.HasFamily(1, family.IPv4Unicast))
+	assert.Equal(t, 2, r.ribOut.FamilyLen(1, family.IPv4Unicast))
+	assert.Contains(t, testRibOutFamilySnapshot(&r.ribOut, 1, family.IPv4Unicast), ribOutKey{Prefix: netip.MustParsePrefix("10.0.0.0/24")})
+	assert.Contains(t, testRibOutFamilySnapshot(&r.ribOut, 1, family.IPv4Unicast), ribOutKey{Prefix: netip.MustParsePrefix("10.0.1.0/24")})
 
-	entry := r.ribOut[1][family.IPv4Unicast][ribOutKey{Prefix: netip.MustParsePrefix("10.0.0.0/24")}]
+	entry := testRibOutGet(&r.ribOut, 1, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix("10.0.0.0/24")})
 	assert.Equal(t, uint64(100), entry.MsgID)
 }
 
@@ -170,7 +170,7 @@ func TestHandleSent_Withdraw(t *testing.T) {
 		},
 	}
 	r.handleSent(announce)
-	assert.Len(t, r.ribOut[1][family.IPv4Unicast], 1)
+	assert.Equal(t, 1, r.ribOut.FamilyLen(1, family.IPv4Unicast))
 
 	// Then withdraw
 	withdraw := &Event{
@@ -185,7 +185,7 @@ func TestHandleSent_Withdraw(t *testing.T) {
 	}
 	r.handleSent(withdraw)
 	// After withdrawing all routes in a family, the family map is cleaned up
-	assert.Empty(t, r.ribOut[1])
+	assert.Equal(t, 0, r.ribOut.PeerLen(1))
 }
 
 // TestHandleReceived_StoresRoutes verifies routes are stored in Adj-RIB-In.
@@ -277,7 +277,7 @@ func TestHandleState_PeerUp(t *testing.T) {
 
 	// Pre-populate ribOut
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.1"), Session: 11}
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {MsgID: 1, Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
 			"10.0.1.0/24": {MsgID: 2, Family: family.IPv4Unicast, Prefix: "10.0.1.0/24", NextHop: "1.1.1.1"},
@@ -297,7 +297,7 @@ func TestHandleState_PeerUp(t *testing.T) {
 	// Verify internal state: peer is marked as up
 	assert.True(t, r.peerUp[1], "peer should be marked as up")
 	// ribOut should be preserved (routes are replayed via SDK RPC, not text output)
-	assert.Len(t, r.ribOut[1][family.IPv4Unicast], 2, "ribOut should still have routes")
+	assert.Equal(t, 2, r.ribOut.FamilyLen(1, family.IPv4Unicast), "ribOut should still have routes")
 }
 
 // TestHandleState_PeerDown verifies Adj-RIB-In is cleared on peer down.
@@ -338,7 +338,7 @@ func TestHandleState_PeerDown(t *testing.T) {
 
 	// Pre-populate ribOut
 	r.peerMeta[1].Session = 11
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.1.0/24": {Family: family.IPv4Unicast, Prefix: "10.0.1.0/24"},
 		},
@@ -362,7 +362,7 @@ func TestHandleState_PeerDown(t *testing.T) {
 	assert.Equal(t, &peerMetadata{Address: netip.MustParseAddr("10.0.0.1"), Session: 11}, r.peerMeta[1],
 		"peer down clears protocol metadata while preserving its exact session observation")
 	// ribOut should be preserved for replay
-	assert.Len(t, r.ribOut[1][family.IPv4Unicast], 1)
+	assert.Equal(t, 1, r.ribOut.FamilyLen(1, family.IPv4Unicast))
 }
 
 // TestStatusJSON verifies status command output.
@@ -387,7 +387,7 @@ func TestStatusJSON(t *testing.T) {
 	r.handleReceived(event)
 
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.2"), Session: 11}
-	r.ribOut[2] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 2, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {},
 		},
@@ -453,12 +453,7 @@ func TestDispatch_RoutesToCorrectHandler(t *testing.T) {
 			for _, peerRIB := range r.bgpPeers {
 				totalIn += peerRIB.Len()
 			}
-			totalOut := 0
-			for _, peerFamilies := range r.ribOut {
-				for _, familyRoutes := range peerFamilies {
-					totalOut += len(familyRoutes)
-				}
-			}
+			totalOut := r.ribOut.TotalLen()
 
 			assert.Equal(t, tt.wantRibIn, totalIn, "ribInPool count")
 			assert.Equal(t, tt.wantRibOut, totalOut, "ribOut count")
@@ -475,7 +470,7 @@ func TestHandleState_ConcurrentUpDown(t *testing.T) {
 
 	// Pre-populate ribOut
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.1"), Session: 11}
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {MsgID: 1, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
 		},
@@ -524,7 +519,7 @@ func TestHandleState_ConcurrentUpDown(t *testing.T) {
 
 	// Verify no panic and state is consistent
 	r.peerMu.RLock()
-	_, hasRibOut := r.ribOut[1]
+	hasRibOut := r.ribOut.HasPeer(1)
 	r.peerMu.RUnlock()
 
 	// ribOut should always exist (we never delete it)
@@ -696,7 +691,7 @@ func TestHandleCommand_RIBStatus(t *testing.T) {
 
 	r.peerMeta[1].Session = 11
 	r.peerUp[1] = true
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {},
 			"10.0.1.0/24": {},
@@ -852,13 +847,13 @@ func TestHandleCommand_RIBShowSent(t *testing.T) {
 	r := newTestRIBManager(t)
 
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.1")}
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
 		},
 	})
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.2")}
-	r.ribOut[2] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 2, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.1.0/24": {Family: family.IPv4Unicast, Prefix: "10.0.1.0/24", NextHop: "2.2.2.2"},
 		},
@@ -879,13 +874,13 @@ func TestHandleCommand_RIBOutboundResend(t *testing.T) {
 	r := newTestRIBManager(t)
 
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.1"), Session: 11}
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {MsgID: 1, Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
 		},
 	})
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.2"), Session: 11}
-	r.ribOut[2] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 2, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.1.0/24": {MsgID: 2, Family: family.IPv4Unicast, Prefix: "10.0.1.0/24", NextHop: "2.2.2.2"},
 		},
@@ -912,7 +907,7 @@ func TestHandleCommand_RIBOutboundResend_DownPeer(t *testing.T) {
 
 	// Peer has routes but is DOWN
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.1")}
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {MsgID: 1, Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
 		},
@@ -961,7 +956,7 @@ func TestRIBPluginHandleCommandCanonicalNames(t *testing.T) {
 	r.handleReceived(announce)
 	r.peerMeta[1].Session = 11
 	r.peerUp[1] = true
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.1.0/24": {MsgID: 1, Family: family.IPv4Unicast, Prefix: "10.0.1.0/24", NextHop: "2.2.2.2"},
 		},
@@ -1056,7 +1051,7 @@ func TestHandleRefresh_InternalState(t *testing.T) {
 		PeerAddress: "10.0.0.1", PeerOwner: 1, DestinationSession: 11,
 		State: rpc.SessionStateUp, Reason: rpc.ReasonAttached,
 	})
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {MsgID: 1, Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
 			"10.0.1.0/24": {MsgID: 2, Family: family.IPv4Unicast, Prefix: "10.0.1.0/24", NextHop: "1.1.1.1"},
@@ -1112,7 +1107,7 @@ func TestHandleRefresh_InternalState(t *testing.T) {
 	// Peer should still be up after refresh
 	assert.True(t, r.peerUp[1], "peer should still be up after refresh")
 	// RibOut should be unchanged (refresh re-advertises, doesn't modify)
-	assert.Len(t, r.ribOut[1], 2, "ribOut should have 2 families unchanged after refresh")
+	assert.Equal(t, 2, r.ribOut.PeerFamilyCount(1), "ribOut should have 2 families unchanged after refresh")
 }
 
 // TestHandleRefresh_PeerNotUp verifies refresh is ignored for down peers.
@@ -1150,7 +1145,7 @@ func TestHandleRefresh_PeerNotUp(t *testing.T) {
 		Address: netip.MustParseAddr("10.0.0.1"), Session: 11,
 		refreshOwner: 1, refreshSession: 11,
 	}
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {MsgID: 1, Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
 		},
@@ -1203,7 +1198,7 @@ func TestHandleRefresh_IPv6Family(t *testing.T) {
 	r := newTestRIBManager(t)
 
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.1"), Session: 11}
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
 		},
@@ -1227,7 +1222,7 @@ func TestHandleRefresh_IPv6Family(t *testing.T) {
 
 	// State should be preserved
 	assert.True(t, r.peerUp[1])
-	assert.Len(t, r.ribOut[1], 2, "ribOut should have 2 families")
+	assert.Equal(t, 2, r.ribOut.PeerFamilyCount(1), "ribOut should have 2 families")
 }
 
 // =============================================================================
@@ -1644,7 +1639,7 @@ func TestDispatch_RefreshEvents(t *testing.T) {
 	r := newTestRIBManager(t)
 
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.1"), Session: 11}
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
 		},
@@ -2057,15 +2052,14 @@ func TestHandleSentPerFamily(t *testing.T) {
 	r.handleSent(event)
 
 	// Verify per-family structure
-	peerFamilies := r.ribOut[1]
-	require.Len(t, peerFamilies, 2, "should have 2 family maps")
-	require.Contains(t, peerFamilies, family.IPv4Unicast)
-	require.Contains(t, peerFamilies, family.IPv6Unicast)
-	assert.Len(t, peerFamilies[family.IPv4Unicast], 1)
-	assert.Len(t, peerFamilies[family.IPv6Unicast], 1)
+	require.Equal(t, 2, r.ribOut.PeerFamilyCount(1), "should have 2 family maps")
+	require.True(t, r.ribOut.HasFamily(1, family.IPv4Unicast))
+	require.True(t, r.ribOut.HasFamily(1, family.IPv6Unicast))
+	assert.Equal(t, 1, r.ribOut.FamilyLen(1, family.IPv4Unicast))
+	assert.Equal(t, 1, r.ribOut.FamilyLen(1, family.IPv6Unicast))
 
 	// Verify entry exists
-	_, hasEntry := peerFamilies[family.IPv4Unicast][ribOutKey{Prefix: netip.MustParsePrefix("10.0.0.0/24")}]
+	_, hasEntry := r.ribOut.Get(1, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix("10.0.0.0/24")})
 	assert.True(t, hasEntry, "should have entry for 10.0.0.0/24")
 }
 
@@ -2100,8 +2094,8 @@ func TestHandleSentWithdrawalPerFamily(t *testing.T) {
 	r.handleSent(del)
 
 	// ipv4 should have 1 route, ipv6 untouched
-	assert.Len(t, r.ribOut[1][family.IPv4Unicast], 1)
-	assert.Len(t, r.ribOut[1][family.IPv6Unicast], 1)
+	assert.Equal(t, 1, r.ribOut.FamilyLen(1, family.IPv4Unicast))
+	assert.Equal(t, 1, r.ribOut.FamilyLen(1, family.IPv6Unicast))
 }
 
 // TestHandleSentWithdrawalCleansEmptyMaps verifies empty maps are removed.
@@ -2121,7 +2115,7 @@ func TestHandleSentWithdrawalCleansEmptyMaps(t *testing.T) {
 		},
 	}
 	r.handleSent(add)
-	require.Contains(t, r.ribOut, uint64(1))
+	require.True(t, r.ribOut.HasPeer(1))
 
 	// Withdraw the only route
 	del := &Event{
@@ -2135,7 +2129,7 @@ func TestHandleSentWithdrawalCleansEmptyMaps(t *testing.T) {
 	r.handleSent(del)
 
 	// Both family map and peer map should be gone
-	_, hasPeer := r.ribOut[1]
+	hasPeer := r.ribOut.HasPeer(1)
 	assert.False(t, hasPeer, "empty peer map should be removed from ribOut")
 }
 
@@ -2149,7 +2143,7 @@ func TestHandleRefreshPerFamily(t *testing.T) {
 	r.peerUp[1] = true
 
 	// Pre-populate ribOut with two families
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {MsgID: 1, Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
 		},
@@ -2170,8 +2164,8 @@ func TestHandleRefreshPerFamily(t *testing.T) {
 	r.handleRefresh(refreshEvent)
 
 	// ribOut should be unchanged (routes are sent, not removed)
-	assert.Len(t, r.ribOut[1][family.IPv4Unicast], 1)
-	assert.Len(t, r.ribOut[1][family.IPv6Unicast], 1)
+	assert.Equal(t, 1, r.ribOut.FamilyLen(1, family.IPv4Unicast))
+	assert.Equal(t, 1, r.ribOut.FamilyLen(1, family.IPv6Unicast))
 }
 
 // TestHandleStateReplayAllFamilies verifies all families are replayed on peer-up.
@@ -2183,7 +2177,7 @@ func TestHandleStateReplayAllFamilies(t *testing.T) {
 
 	// Pre-populate ribOut with two families
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.1"), Session: 11}
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {MsgID: 1, Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
 		},
@@ -2201,7 +2195,7 @@ func TestHandleStateReplayAllFamilies(t *testing.T) {
 	r.handleState(upEvent)
 
 	// ribOut should be preserved (routes are replayed, not consumed)
-	assert.Len(t, r.ribOut[1], 2, "both families should still be in ribOut")
+	assert.Equal(t, 2, r.ribOut.PeerFamilyCount(1), "both families should still be in ribOut")
 }
 
 // TestOutboundResendAllFamilies verifies resend without family sends everything.
@@ -2212,7 +2206,7 @@ func TestOutboundResendAllFamilies(t *testing.T) {
 	r := newTestRIBManager(t)
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.1"), Session: 11}
 	r.peerUp[1] = true
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {MsgID: 1, Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
 		},
@@ -2241,7 +2235,7 @@ func TestOutboundResendSingleFamily(t *testing.T) {
 	r := newTestRIBManager(t)
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.1"), Session: 11}
 	r.peerUp[1] = true
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {MsgID: 1, Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
 		},
@@ -2268,7 +2262,7 @@ func TestOutboundResendSingleFamily(t *testing.T) {
 func TestStatusJSONMultiFamilyCount(t *testing.T) {
 	r := newTestRIBManager(t)
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.1")}
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {MsgID: 1, Family: family.IPv4Unicast, Prefix: "10.0.0.0/24"},
 			"10.0.1.0/24": {MsgID: 2, Family: family.IPv4Unicast, Prefix: "10.0.1.0/24"},
@@ -2291,7 +2285,7 @@ func TestStatusJSONMultiFamilyCount(t *testing.T) {
 func TestOutboundSourceMultiFamily(t *testing.T) {
 	r := newTestRIBManager(t)
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.1")}
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {MsgID: 1, Family: family.IPv4Unicast, Prefix: "10.0.0.0/24"},
 		},
@@ -2344,12 +2338,12 @@ func TestOutboundResendSelectorFromArgs(t *testing.T) {
 	r.peerUp[1] = true
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("10.0.0.2"), Session: 11}
 	r.peerUp[2] = true
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.1.0.0/24": {MsgID: 1, Family: family.IPv4Unicast, Prefix: "10.1.0.0/24", NextHop: "1.1.1.1"},
 		},
 	})
-	r.ribOut[2] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 2, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.2.0.0/24": {MsgID: 2, Family: family.IPv4Unicast, Prefix: "10.2.0.0/24", NextHop: "2.2.2.2"},
 		},

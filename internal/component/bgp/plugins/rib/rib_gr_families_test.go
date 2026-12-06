@@ -25,27 +25,22 @@ func TestGRReceivedFamilyRetentionAndLLGRScope(t *testing.T) {
 				peer := netip.MustParseAddr("192.0.2.1")
 				destination := netip.MustParseAddr("192.0.2.3")
 				r.peerMeta[3] = &peerMetadata{Address: destination}
-				r.ribOut[3] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+				setTestRibOutFamilyMap(&r.ribOut, 3, map[family.Family]map[string]*Route{
 					family.IPv4Unicast: {"10.0.0.0/24": {Prefix: "10.0.0.0/24", NextHop: "192.0.2.1", SourcePeer: peer.String()}},
 					family.IPv6Unicast: {"2001:db8::/32": {Prefix: "2001:db8::/32", NextHop: "::1", SourcePeer: peer.String()}},
 				})
-				for _, routes := range r.ribOut[3] {
-					for key, entry := range routes {
-						entry.SourceOwner = 1
-						routes[key] = entry
+				r.ribOut.UpdateAll(family.Family{}, func(owner uint64, _ family.Family, _ ribOutKey, entry *ribOutEntry) (bool, bool) {
+					if owner != 3 {
+						return false, false
 					}
-				}
+					entry.SourceOwner = 1
+					return true, false
+				})
 				t.Cleanup(func() {
 					for _, routes := range r.bgpPeers {
 						routes.Release()
 					}
-					for _, families := range r.ribOut {
-						for _, routes := range families {
-							for _, entry := range routes {
-								entry.release()
-							}
-						}
-					}
+					r.ribOut.ReleaseAll()
 				})
 				r.peerUp[1] = true
 				r.peerMeta[1].Session = 11
@@ -82,11 +77,11 @@ func TestGRReceivedFamilyRetentionAndLLGRScope(t *testing.T) {
 				if r.bgpPeers[2].StaleCount() != 0 {
 					t.Fatal("another source was marked stale")
 				}
-				sent4 := r.ribOut[3][family.IPv4Unicast][ribOutKey{Prefix: netip.MustParsePrefix("10.0.0.0/24")}]
+				sent4 := testRibOutGet(&r.ribOut, 3, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix("10.0.0.0/24")})
 				if sent4.StaleLevel != 2 {
 					t.Fatal("selected sent family did not enter LLGR")
 				}
-				sent6, found := r.ribOut[3][family.IPv6Unicast][ribOutKey{Prefix: netip.MustParsePrefix("2001:db8::/32")}]
+				sent6, found := r.ribOut.Get(3, family.IPv6Unicast, ribOutKey{Prefix: netip.MustParsePrefix("2001:db8::/32")})
 				if found != scope.keepIPv6 {
 					t.Fatal("sent ownership differs from retained family scope")
 				}

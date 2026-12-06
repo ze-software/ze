@@ -34,7 +34,7 @@ func TestSentCleanupKeepsReceiptAfterProjectionRemoval(t *testing.T) {
 	r.peerMu.Lock()
 	writes := r.pruneSentSourceLocked(101, nil)
 	r.peerMu.Unlock()
-	if len(writes) != 1 || len(r.ribOut[201]) != 0 {
+	if len(writes) != 1 || r.ribOut.PeerLen(201) != 0 {
 		t.Fatalf("cleanup did not remove exactly one projected route: writes=%d", len(writes))
 	}
 	replacement := nativeSentEvent(t, destination, 201, 101, family.IPv4Unicast, raw, nativeSentAttrs(), false, false)
@@ -43,11 +43,7 @@ func TestSentCleanupKeepsReceiptAfterProjectionRemoval(t *testing.T) {
 	replacement.RouteMeta[bgptypes.SourceOwnerMeta] = "102"
 	r.handleSent(replacement)
 	t.Cleanup(func() {
-		for _, routes := range r.ribOut[201] {
-			for _, entry := range routes {
-				entry.release()
-			}
-		}
+		r.ribOut.ReleaseAndDeletePeer(201)
 	})
 	calls := 0
 	r.updateHook = func(_ string, meta map[string]any) {
@@ -75,11 +71,7 @@ func TestSentReplayGroupsKeepDistinctReceipts(t *testing.T) {
 		r.handleSent(event)
 	}
 	t.Cleanup(func() {
-		for _, routes := range r.ribOut[201] {
-			for _, entry := range routes {
-				entry.release()
-			}
-		}
+		r.ribOut.ReleaseAndDeletePeer(201)
 	})
 	r.peerMu.RLock()
 	groups := r.collectGroupedRibOutRoutes(201)
@@ -124,7 +116,7 @@ func TestSentSourceProvenanceExternalJSON(t *testing.T) {
 			{Family: fam, Ordinal: 0, PathID: 0},
 			{Family: fam, Ordinal: 1, PathID: 4294967295},
 		}}
-	encoded := format.AppendSentMessage(nil, &plugin.PeerInfo{ConnectionID: 41, Address: destination, PeerOwner: 201}, msg,
+	encoded := format.AppendSentMessage(nil, &plugin.PeerInfo{ConnectionID: 41, Address: destination, PeerOwner: 201}, &msg,
 		bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatFull})
 	event, err := parseEvent(encoded)
 	if err != nil {
@@ -132,12 +124,10 @@ func TestSentSourceProvenanceExternalJSON(t *testing.T) {
 	}
 	r.handleSent(event)
 	t.Cleanup(func() {
-		for _, entry := range r.ribOut[201][fam] {
-			entry.release()
-		}
+		r.ribOut.ReleaseAndDeletePeer(201)
 	})
 	for i, prefix := range []string{"192.0.2.0/24", "198.51.100.0/24"} {
-		entry, exists := r.ribOut[201][fam][ribOutKey{Prefix: netip.MustParsePrefix(prefix)}]
+		entry, exists := r.ribOut.Get(201, fam, ribOutKey{Prefix: netip.MustParsePrefix(prefix)})
 		if !exists || entry.SourceOwner != 18446744073709551615 || entry.SourceID != 17 ||
 			entry.SourceMessageID != 81 || !entry.SourceAddPath || entry.LocalOrigin ||
 			entry.SourcePeer != "192.0.2.10" {
@@ -189,9 +179,7 @@ func TestInitialReplayRequiresExactReceivedHistory(t *testing.T) {
 			}
 			r.handleSent(event)
 			t.Cleanup(func() {
-				for _, entry := range r.ribOut[201][fam] {
-					entry.release()
-				}
+				r.ribOut.ReleaseAndDeletePeer(201)
 			})
 			switch change {
 			case "new-message":
@@ -284,9 +272,7 @@ func TestInitialReplayUsesReceivedPolicyEpoch(t *testing.T) {
 					}
 					r.handleSent(event)
 					t.Cleanup(func() {
-						for _, sent := range r.ribOut[201][fam] {
-							sent.release()
-						}
+						r.ribOut.ReleaseAndDeletePeer(201)
 					})
 					r.peerUp[201] = false // A known, re-establishing destination.
 					announced := 0

@@ -70,11 +70,11 @@ func TestSentNativeInventoryRoundTrip(t *testing.T) {
 					if !ok {
 						t.Fatal("native key rejected")
 					}
-					entries := r.ribOut[201][tc.fam]
-					if len(entries) != 1 {
-						t.Fatalf("stored %d entries, want one", len(entries))
+					entries := r.ribOut.FamilyView(201, tc.fam)
+					if entries.Len() != 1 {
+						t.Fatalf("stored %d entries, want one", entries.Len())
 					}
-					entry, ok := entries[key]
+					entry, ok := entries.Get(key)
 					if !ok {
 						t.Fatal("stored key differs from helper key")
 					}
@@ -130,10 +130,10 @@ func TestSentNativeInventoryRoundTrip(t *testing.T) {
 					} else {
 						r.handleSent(nativeSentEvent(t, peer, 201, 0, tc.fam, raw, nil, addPath, true))
 					}
-					if len(r.ribOut[201][tc.fam]) != 0 {
+					if r.ribOut.FamilyLen(201, tc.fam) != 0 {
 						t.Fatal("withdrawal retained sent entry")
 					}
-					if r.ribOut[201][tc.fam][key].SourcePeer != "" {
+					if testRibOutGet(&r.ribOut, 201, tc.fam, key).SourcePeer != "" {
 						t.Fatal("withdrawal retained source reference")
 					}
 				})
@@ -174,10 +174,10 @@ func TestSentNativeIdentityRetainsLatestWire(t *testing.T) {
 	second := bytes.Clone(updated)
 	binary.BigEndian.PutUint32(second[:4], 7)
 	r.storeSentEntries(201, fam, second, true, entry, "192.0.2.10", false, false, nil, 0)
-	if len(r.ribOut[201][fam]) != 2 {
+	if r.ribOut.FamilyLen(201, fam) != 2 {
 		t.Fatal("ADD-PATH identifiers collapsed")
 	}
-	if r.ribOut[201][fam][key].NativeNLRI != string(updated) {
+	if testRibOutGet(&r.ribOut, 201, fam, key).NativeNLRI != string(updated) {
 		t.Fatal("semantic replacement lost latest label")
 	}
 	groups := r.collectGroupedRibOutRoutesForFamily(201, fam)
@@ -204,16 +204,16 @@ func TestSentNativeIdentityRetainsLatestWire(t *testing.T) {
 		}
 	}
 	r.removeSentNLRIs(201, fam, raw, true)
-	if len(r.ribOut[201][fam]) != 1 {
+	if r.ribOut.FamilyLen(201, fam) != 1 {
 		t.Fatal("withdrawal removed another path identifier")
 	}
 	// A duplicate withdrawal must not consume the other destination's source ref.
 	r.removeSentNLRIs(201, fam, raw, true)
-	if r.ribOut[202][fam][key].SourcePeer != "192.0.2.10" {
+	if testRibOutGet(&r.ribOut, 202, fam, key).SourcePeer != "192.0.2.10" {
 		t.Fatal("duplicate withdrawal released another destination's source")
 	}
 	r.removeSentNLRIs(202, fam, raw, true)
-	if r.ribOut[202][fam][key].SourcePeer != "" {
+	if testRibOutGet(&r.ribOut, 202, fam, key).SourcePeer != "" {
 		t.Fatal("final destination did not release source")
 	}
 	r.removeSentNLRIs(201, fam, second, true)
@@ -228,7 +228,7 @@ func TestSentLabeledWithdrawalCompatibility(t *testing.T) {
 	fam := family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIMPLSLabel}
 	r.storeSentEntries(201, fam, []byte{32, 0, 6, 0x41, 10}, false, ribOutEntry{}, "192.0.2.10", false, false, nil, 0)
 	r.removeSentNLRIs(201, fam, []byte{32, 0x80, 0, 0, 10}, false)
-	if len(r.ribOut[201][fam]) != 0 {
+	if r.ribOut.FamilyLen(201, fam) != 0 {
 		t.Fatal("compatibility withdrawal missed labeled identity")
 	}
 }
@@ -304,7 +304,7 @@ func TestSentJSONTextKeepsZeroPathID(t *testing.T) {
 	event.FamilyOps[family.IPv4Unicast][0].NLRIs = []any{map[string]any{"prefix": "192.0.2.0/24", "path-id": float64(0)}}
 	r.handleSent(event)
 	key := ribOutKey{Prefix: netip.MustParsePrefix("192.0.2.0/24")}
-	if !r.ribOut[201][family.IPv4Unicast][key].AddPath {
+	if !testRibOutGet(&r.ribOut, 201, family.IPv4Unicast, key).AddPath {
 		t.Fatal("parsed JSON lost explicit path ID zero")
 	}
 	groups := r.collectGroupedRibOutRoutes(201)
@@ -334,9 +334,9 @@ func TestSentNativeReplayCarriesStaleMetadata(t *testing.T) {
 	if !ok {
 		t.Fatal("native key rejected")
 	}
-	entry := r.ribOut[201][fam][key]
+	entry := testRibOutGet(&r.ribOut, 201, fam, key)
 	entry.StaleLevel = 2
-	r.ribOut[201][fam][key] = entry
+	r.ribOut.Set(201, fam, key, entry)
 	groups := r.collectGroupedRibOutRoutes(201)
 	announcements := 0
 	ready := 0

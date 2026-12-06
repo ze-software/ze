@@ -410,7 +410,7 @@ func TestPrefixTextFilterUnchanged(t *testing.T) {
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.1")}
 
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
-	r.ribOut[2] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 2, map[family.Family]map[string]*Route{
 		fam: {
 			"10.0.0.0/24":  {Family: fam, Prefix: "10.0.0.0/24", NextHop: "10.0.0.1"},
 			"10.0.1.0/24":  {Family: fam, Prefix: "10.0.1.0/24", NextHop: "10.0.0.1"},

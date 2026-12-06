@@ -347,6 +347,8 @@ func TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes(t *testing.T) 
 			events = append(events, "borr:"+input.Family)
 		case rpc.SelectedRefreshEnd:
 			events = append(events, "eorr:"+input.Family)
+		case rpc.SelectedRefreshUnspecified:
+			// Neither marker: the recorded order holds only BoRR and EoRR.
 		}
 		mu.Unlock()
 		return selectedRefreshReceipt(input), nil
@@ -371,7 +373,7 @@ func TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes(t *testing.T) 
 	}
 	// Populate ribOut for this ordinary destination as handleSentStructured does in production;
 	// outboundResend MUST NOT run a duplicate legacy resend alongside selectedDispatch.
-	ordRIB.ribOut[55] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&ordRIB.ribOut, 55, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.55.0.0/24": {MsgID: 1, Family: family.IPv4Unicast, Prefix: "10.55.0.0/24", NextHop: "192.0.2.1"},
 		},

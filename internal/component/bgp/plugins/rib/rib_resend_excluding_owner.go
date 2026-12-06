@@ -312,14 +312,16 @@ func (request *ownerExcludedResend) selected(r *RIBManager, target replayDestina
 		// The configured writer also serves families with no selected route.
 		// Finish reading SENT state before taking the dispatcher lock.
 		r.peerMu.RLock()
-		for fam, routes := range r.ribOut[target.owner] {
-			for _, route := range routes {
+		r.ribOut.RangePeerFamilies(target.owner, func(fam family.Family, routes ribOutFamilyView) bool {
+			routes.Range(func(_ ribOutKey, route ribOutEntry) bool {
 				if route.configuredForSession(target.session) {
 					families[fam] = struct{}{}
-					break
+					return false
 				}
-			}
-		}
+				return true
+			})
+			return true
+		})
 		for _, fam := range r.configuredPendingFamiliesLocked(target.owner, target.session) {
 			families[fam] = struct{}{}
 		}
@@ -723,7 +725,7 @@ func (r *RIBManager) resendExcludedSent(ctx context.Context, snapshot excludedSe
 // under peerMu and builds a fresh Route and ref-counted ribOutEntry copy.
 // Caller MUST hold peerMu.
 func (r *RIBManager) rebuildExcludedRowLocked(owner uint64, fam family.Family, key ribOutKey) (*Route, uint8, ribOutEntry, bool, error) {
-	entry, exists := r.ribOut[owner][fam][key]
+	entry, exists := r.ribOut.Get(owner, fam, key)
 	if !exists {
 		return nil, 0, ribOutEntry{}, false, nil
 	}

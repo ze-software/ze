@@ -44,13 +44,7 @@ func TestLLGRSentLifecycleOwnership(t *testing.T) {
 				r.peerMeta[101] = &peerMetadata{Address: source}
 				t.Cleanup(func() {
 					peer.Release()
-					for _, families := range r.ribOut {
-						for _, routes := range families {
-							for _, entry := range routes {
-								entry.release()
-							}
-						}
-					}
+					r.ribOut.ReleaseAll()
 				})
 				peer.SetAddPath(tc.fam, true)
 				in := append([]byte{0, 0, 0, 7}, tc.stored...)
@@ -75,7 +69,7 @@ func TestLLGRSentLifecycleOwnership(t *testing.T) {
 				if !ok {
 					t.Fatal("key rejected")
 				}
-				original := r.ribOut[202][tc.fam][key].AttrHandle
+				original := testRibOutGet(&r.ribOut, 202, tc.fam, key).AttrHandle
 				if _, _, err := r.markStaleCommand([]string{source.String(), "0"}); err != nil {
 					t.Fatal(err)
 				}
@@ -93,7 +87,7 @@ func TestLLGRSentLifecycleOwnership(t *testing.T) {
 					if _, _, err := r.attachCommunityCommand([]string{source.String(), tc.fam.String(), "ffff0006"}); err != nil {
 						t.Fatal(err)
 					}
-					entry := r.ribOut[201][tc.fam][key]
+					entry := testRibOutGet(&r.ribOut, 201, tc.fam, key)
 					wire, err := pool.RibOut.Get(entry.AttrHandle)
 					if err != nil {
 						t.Fatal(err)
@@ -120,11 +114,11 @@ func TestLLGRSentLifecycleOwnership(t *testing.T) {
 					event.RouteMeta["replay"] = true
 					r.handleSent(event)
 					delete(event.RouteMeta, "replay")
-					if r.ribOut[201][tc.fam][key].AttrHandle != entry.AttrHandle {
+					if testRibOutGet(&r.ribOut, 201, tc.fam, key).AttrHandle != entry.AttrHandle {
 						t.Fatal("replay rolled back locally decorated attrs")
 					}
 				}
-				removedHandle := r.ribOut[201][tc.fam][key].AttrHandle
+				removedHandle := testRibOutGet(&r.ribOut, 201, tc.fam, key).AttrHandle
 				withdrawals := make(map[string]int)
 				r.updateHook = func(command string, meta map[string]any) {
 					if meta["rib-lifecycle"] != true {
@@ -175,14 +169,14 @@ func TestLLGRSentLifecycleOwnership(t *testing.T) {
 				if len(withdrawals) != wantWrites {
 					t.Fatalf("withdrew an unowned route: %#v", withdrawals)
 				}
-				if _, remains := r.ribOut[201][tc.fam][key]; remains {
+				if _, remains := r.ribOut.Get(201, tc.fam, key); remains {
 					t.Fatal("purged received ownership survived in sent inventory")
 				}
 				wantSurvivors := 1
 				if operation == "release" {
 					wantSurvivors = 0
 				}
-				if len(r.ribOut[201][tc.fam]) != wantSurvivors {
+				if r.ribOut.FamilyLen(201, tc.fam) != wantSurvivors {
 					t.Fatal("purge removed another path's refreshed ownership")
 				}
 				if operation != "no-llgr" {
@@ -190,7 +184,7 @@ func TestLLGRSentLifecycleOwnership(t *testing.T) {
 						t.Fatal("purged decorated attribute reference leaked")
 					}
 				}
-				if len(r.ribOut[202][tc.fam]) != 1 {
+				if r.ribOut.FamilyLen(202, tc.fam) != 1 {
 					t.Fatal("purge removed another source's advertisement")
 				}
 				if wire, err := pool.RibOut.Get(original); err != nil || !bytes.Equal(wire, attrs) {
@@ -199,7 +193,7 @@ func TestLLGRSentLifecycleOwnership(t *testing.T) {
 				// Late replay feedback is not authority to recreate removed ownership.
 				event.RouteMeta["replay"] = true
 				r.handleSent(event)
-				if _, remains := r.ribOut[201][tc.fam][key]; remains {
+				if _, remains := r.ribOut.Get(201, tc.fam, key); remains {
 					t.Fatal("late replay resurrected purged ownership")
 				}
 			})
@@ -243,13 +237,7 @@ func testRetainRoutesSentOwnership(t *testing.T, onDown bool) {
 			r.peerUp[101] = true
 			t.Cleanup(func() {
 				peer.Release()
-				for _, families := range r.ribOut {
-					for _, routes := range families {
-						for _, entry := range routes {
-							entry.release()
-						}
-					}
-				}
+				r.ribOut.ReleaseAll()
 			})
 			attrs := nativeSentAttrs()
 			v4 := []byte{24, 192, 0, 2}
@@ -299,7 +287,7 @@ func testRetainRoutesSentOwnership(t *testing.T, onDown bool) {
 			if onDown {
 				wantPending = 1
 			}
-			if len(r.ribOut[201][tc.fam]) != wantPending {
+			if r.ribOut.FamilyLen(201, tc.fam) != wantPending {
 				t.Fatal("unretained sent ownership did not match the DOWN handoff")
 			}
 			if onDown {
@@ -313,14 +301,14 @@ func testRetainRoutesSentOwnership(t *testing.T, onDown bool) {
 					t.Fatalf("DOWN withdrawal handoff: outcomes=%v error=%v", outcomes, err)
 				}
 				r.handleSent(nativeSentEvent(t, dest, 201, 101, tc.fam, tc.wire, nil, false, true))
-				if len(r.ribOut[201][tc.fam]) != 0 {
+				if r.ribOut.FamilyLen(201, tc.fam) != 0 {
 					t.Fatal("successful sent withdrawal did not prune unretained ownership")
 				}
 			}
-			if len(r.ribOut[201][family.IPv4Unicast]) != 1 {
+			if r.ribOut.FamilyLen(201, family.IPv4Unicast) != 1 {
 				t.Fatal("retained sent family was removed")
 			}
-			if len(r.ribOut[202][tc.fam]) != 1 {
+			if r.ribOut.FamilyLen(202, tc.fam) != 1 {
 				t.Fatal("another source's sent family was removed")
 			}
 		})
@@ -341,13 +329,7 @@ func TestLLGRLifecycleScopeKeepsFreshProjection(t *testing.T) {
 			r.peerMeta[101] = &peerMetadata{Address: source}
 			t.Cleanup(func() {
 				peer.Release()
-				for _, families := range r.ribOut {
-					for _, routes := range families {
-						for _, entry := range routes {
-							entry.release()
-						}
-					}
-				}
+				r.ribOut.ReleaseAll()
 			})
 			fam := family.IPv4Unicast
 			peer.SetAddPath(fam, true)
@@ -386,7 +368,7 @@ func TestLLGRLifecycleScopeKeepsFreshProjection(t *testing.T) {
 			peer.ModifyFamilyEntry(fam, fresh, func(entry *storage.RouteEntry) { entry.MsgID = 92 })
 			freshKey := ribOutKey{Prefix: netip.MustParsePrefix("192.0.2.0/24"), PathID: 41}
 			staleKey := ribOutKey{Prefix: freshKey.Prefix, PathID: 42}
-			before := r.ribOut[201][fam][freshKey]
+			before := testRibOutGet(&r.ribOut, 201, fam, freshKey)
 			var writes []string
 			r.updateHook = func(command string, meta map[string]any) {
 				if meta[bgptypes.SentOwnerMessageMeta] != "102" && meta[bgptypes.SentOwnerMessageMeta] != "103" {
@@ -420,7 +402,7 @@ func TestLLGRLifecycleScopeKeepsFreshProjection(t *testing.T) {
 			if input, err := pool.RibOut.Get(before.InputHandle); err != nil || !bytes.Equal(input, nativeSentAttrs()) {
 				t.Fatalf("fresh path's export input = % x (%v), want % x", input, err, nativeSentAttrs())
 			}
-			after, present := r.ribOut[201][fam][freshKey]
+			after, present := r.ribOut.Get(201, fam, freshKey)
 			// Every field is compared, the policy metadata map by content:
 			// the entry is no longer comparable with != since it holds it.
 			if !present || !reflect.DeepEqual(after, before) {
@@ -430,7 +412,7 @@ func TestLLGRLifecycleScopeKeepsFreshProjection(t *testing.T) {
 			wantCommand := "update text nlri path-information 42 del 192.0.2.0/24"
 			if operation == "attach" {
 				wantWrites = 0
-				decorated := r.ribOut[201][fam][staleKey]
+				decorated := testRibOutGet(&r.ribOut, 201, fam, staleKey)
 				data, err := pool.RibOut.Get(decorated.AttrHandle)
 				if err != nil || !bytes.Contains(data, []byte{255, 255, 0, 6}) {
 					t.Fatal("matching stale received path was not decorated")

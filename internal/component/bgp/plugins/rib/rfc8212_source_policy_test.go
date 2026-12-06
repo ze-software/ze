@@ -79,11 +79,11 @@ func newSourcePolicyFixture(t *testing.T) *sourcePolicyFixture {
 	}
 	handle, err := pool.RibOut.Intern(nativeSentAttrs())
 	require.NoError(t, err)
-	r.ribOut[sourcePolicyDestinationPeerOwner] = map[family.Family]map[ribOutKey]ribOutEntry{family.IPv4Unicast: {
-		ribOutKey{Prefix: netip.MustParsePrefix("10.1.0.0/24")}: {MsgID: 900, AttrHandle: handle,
+	r.ribOut.Set(sourcePolicyDestinationPeerOwner, family.IPv4Unicast,
+		ribOutKey{Prefix: netip.MustParsePrefix("10.1.0.0/24")},
+		ribOutEntry{MsgID: 900, AttrHandle: handle,
 			NativeNLRI: string([]byte{24, 10, 1, 0}), NextHop: "10.0.0.1", SourcePeer: f.source.String(),
-			SourceMessageID: 100, SourcePolicyEpoch: 5, SourceOwner: sourcePolicyPeerOwner},
-	}}
+			SourceMessageID: 100, SourcePolicyEpoch: 5, SourceOwner: sourcePolicyPeerOwner})
 	return f
 }
 
@@ -124,7 +124,7 @@ func TestRFC8212SourcePolicyRIBLifecycle(t *testing.T) {
 	require.Greater(t, f.bus.eventCount(), events, "apply must publish the source-only prefix's withdrawal")
 	require.Len(t, f.commands, 1, "apply must withdraw the forwarded copy")
 	require.Contains(t, f.commands[0], "10.1.0.0/24")
-	require.Empty(t, r.ribOut[sourcePolicyDestinationPeerOwner], "the withdrawn copy leaves the sent inventory")
+	require.Equal(t, 0, r.ribOut.PeerLen(sourcePolicyDestinationPeerOwner), "the withdrawn copy leaves the sent inventory")
 	require.Equal(t, 1, r.bgpPeers[sourcePolicyAlternativePeerOwner].Len(), "the alternative is untouched")
 
 	events, commands := f.bus.eventCount(), len(f.commands)
@@ -143,7 +143,7 @@ func TestRFC8212SourcePolicyRIBLifecycle(t *testing.T) {
 	require.NotEqual(t, f.commands[0], f.commands[commands])
 	require.Contains(t, f.commands[commands], "nlri ipv4/unicast add 180a0100")
 
-	sent, held := r.ribOut[sourcePolicyDestinationPeerOwner][family.IPv4Unicast][ribOutKey{Prefix: netip.MustParsePrefix("10.1.0.0/24")}]
+	sent, held := r.ribOut.Get(sourcePolicyDestinationPeerOwner, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix("10.1.0.0/24")})
 	require.True(t, held, "abort returns the announced copy to the sent inventory")
 	require.Equal(t, uint64(7), sent.SourcePolicyEpoch, "the restored copy carries the restored path's epoch")
 	txn := r.sourcePolicy[sourcePolicyPeerOwner]

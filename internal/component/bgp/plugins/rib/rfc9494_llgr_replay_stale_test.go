@@ -82,13 +82,9 @@ func replayStaleFixture(t *testing.T, stale bool) *RIBManager {
 	}
 	r.handleSent(event)
 	t.Cleanup(func() {
-		for _, routes := range r.ribOut[201] {
-			for _, entry := range routes {
-				entry.release()
-			}
-		}
+		r.ribOut.ReleaseAndDeletePeer(201)
 	})
-	copyEntry, ok := r.ribOut[201][family.IPv4Unicast][replayStaleKey]
+	copyEntry, ok := r.ribOut.Get(201, family.IPv4Unicast, replayStaleKey)
 	require.True(t, ok, "the destination holds the sent copy")
 	require.Equal(t, uint8(0), copyEntry.StaleLevel, "the sent handler stores the copy at level 0")
 	return r
@@ -98,10 +94,9 @@ func replayStaleFixture(t *testing.T, stale bool) *RIBManager {
 // attachSentSourceCommunityLocked do, so a test can show the rails do not take
 // the received fact from that field.
 func setCopyStaleLevel(r *RIBManager, level uint8) {
-	routes := r.ribOut[201][family.IPv4Unicast]
-	entry := routes[replayStaleKey]
+	entry, _ := r.ribOut.Get(201, family.IPv4Unicast, replayStaleKey)
 	entry.StaleLevel = level
-	routes[replayStaleKey] = entry
+	r.ribOut.Set(201, family.IPv4Unicast, replayStaleKey, entry)
 }
 
 // captureStaleMeta records the meta["stale"] of every route command a rail
@@ -219,7 +214,7 @@ func TestRIBReplayMetaReadsSourceIngressLevel(t *testing.T) {
 		feedReplayStaleSource(r, receivedStaleUpdate(communityLLGRStaleWire), ingressStaleMeta(), replayStaleSourceMsgID+1)
 
 		r.peerMu.RLock()
-		copyEntry := r.ribOut[201][family.IPv4Unicast][replayStaleKey]
+		copyEntry := testRibOutGet(&r.ribOut, 201, family.IPv4Unicast, replayStaleKey)
 		current, _ := r.sentSourceState(family.IPv4Unicast, replayStaleKey, copyEntry)
 		refresh := r.collectRibOutRoutes(201, family.IPv4Unicast)
 		r.peerMu.RUnlock()

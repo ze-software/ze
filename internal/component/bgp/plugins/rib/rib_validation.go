@@ -253,30 +253,31 @@ func (r *RIBManager) reconcileReceivedNLRIs(peer string, fam family.Family, data
 // asked once per ribevents.EligibilityBatchMax copies rather than once per
 // route. A locally injected route has no source peer and is never refused. A
 // nil set refuses none. Caller MUST hold r.peerMu.
-func replaySourceRefused(fam family.Family, familyRoutes map[ribOutKey]ribOutEntry) map[ribOutKey]struct{} {
+func replaySourceRefused(fam family.Family, familyRoutes ribOutFamilyView) map[ribOutKey]struct{} {
 	if !ribevents.ValidationEnabled() {
 		return nil
 	}
 	var refused map[ribOutKey]struct{}
-	keys := make([]ribOutKey, 0, len(familyRoutes))
-	queries := make([]ribevents.EligibilityQuery, 0, len(familyRoutes))
-	for key, entry := range familyRoutes {
+	keys := make([]ribOutKey, 0, familyRoutes.Len())
+	queries := make([]ribevents.EligibilityQuery, 0, familyRoutes.Len())
+	familyRoutes.Range(func(key ribOutKey, entry ribOutEntry) bool {
 		if !key.Prefix.IsValid() {
-			continue
+			return true
 		}
 		if entry.SourcePeer == "" {
-			continue
+			return true
 		}
 		peer, err := netip.ParseAddr(entry.SourcePeer)
 		if err != nil {
 			refused = refuseReplay(refused, key)
-			continue
+			return true
 		}
 		keys = append(keys, key)
 		queries = append(queries, ribevents.EligibilityQuery{Route: ribevents.ValidationRoute{
 			Peer: peer, PeerOwner: entry.SourceOwner, ConnectionID: entry.SourceConnectionID, Family: fam, Prefix: key.Prefix, PathID: key.PathID,
 		}})
-	}
+		return true
+	})
 	answers := make([]bool, len(queries))
 	ribevents.RouteEligibleBatch(queries, answers)
 	for i, eligible := range answers {

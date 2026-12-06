@@ -169,11 +169,15 @@ func TestReplayGroupsSplitOnExportInput(t *testing.T) {
 	together := r.collectGroupedRibOutRoutes(1)
 	// Give one of the two entries another input width: same sent block, same
 	// input bytes, a different input.
-	for key, entry := range r.ribOut[1][family.IPv4Unicast] {
+	changedOne := false
+	r.ribOut.UpdateFamily(1, family.IPv4Unicast, func(_ ribOutKey, entry *ribOutEntry) (bool, bool) {
+		if changedOne {
+			return false, false
+		}
 		entry.InputASN4 = false
-		r.ribOut[1][family.IPv4Unicast][key] = entry
-		break
-	}
+		changedOne = true
+		return true, false
+	})
 	apart := r.collectGroupedRibOutRoutes(1)
 	r.peerMu.Unlock()
 
@@ -217,21 +221,23 @@ func TestReplayRefusesUnrecordedInput(t *testing.T) {
 	// Mark one of the two entries as recorded, leaving the other unrecorded,
 	// so we prove refusal is per-entry and does not drop recorded siblings.
 	var recordedKey ribOutKey
-	for key, entry := range r.ribOut[1][family.IPv4Unicast] {
-		entry.InputKind = ribOutInputSharesSent
-		entry.InputRail = wireu.PrePolicyRailAnnounce
-		entry.InputASN4 = true
-		entry.ConfigStatic = false
-		r.ribOut[1][family.IPv4Unicast][key] = entry
-		recordedKey = key
-		break
-	}
-	for key, entry := range r.ribOut[1][family.IPv4Unicast] {
+	recordedOne := false
+	r.ribOut.UpdateFamily(1, family.IPv4Unicast, func(key ribOutKey, entry *ribOutEntry) (bool, bool) {
+		if !recordedOne {
+			entry.InputKind = ribOutInputSharesSent
+			entry.InputRail = wireu.PrePolicyRailAnnounce
+			entry.InputASN4 = true
+			entry.ConfigStatic = false
+			recordedKey = key
+			recordedOne = true
+			return true, false
+		}
 		if key != recordedKey {
 			entry.ConfigStatic = false
-			r.ribOut[1][family.IPv4Unicast][key] = entry
+			return true, false
 		}
-	}
+		return false, false
+	})
 	groups := r.collectGroupedRibOutRoutes(1)
 	peerUp := r.collectPeerUpReplay(1, true)
 	routes := r.collectRibOutRoutes(1, family.IPv4Unicast)
@@ -260,10 +266,10 @@ func TestReplayRefusesUnrecordedInput(t *testing.T) {
 	rCfg.peerMu.Unlock()
 	sendPrePolicy(t, rCfg, true, 10, wireu.PrePolicyInput{})
 	rCfg.peerMu.Lock()
-	for key, entry := range rCfg.ribOut[1][family.IPv4Unicast] {
+	rCfg.ribOut.UpdateFamily(1, family.IPv4Unicast, func(_ ribOutKey, entry *ribOutEntry) (bool, bool) {
 		entry.DestinationSession = 5
-		rCfg.ribOut[1][family.IPv4Unicast][key] = entry
-	}
+		return true, false
+	})
 	rCfg.peerMu.Unlock()
 
 	sent := 0

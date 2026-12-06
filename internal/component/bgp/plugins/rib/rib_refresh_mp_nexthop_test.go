@@ -143,8 +143,11 @@ func mpHopEntries(t *testing.T, r *RIBManager, fam family.Family) map[ribOutKey]
 	t.Helper()
 	r.peerMu.RLock()
 	defer r.peerMu.RUnlock()
-	entries := make(map[ribOutKey]ribOutEntry, len(r.ribOut[mpHopOwner][fam]))
-	maps.Copy(entries, r.ribOut[mpHopOwner][fam])
+	entries := make(map[ribOutKey]ribOutEntry, r.ribOut.FamilyLen(mpHopOwner, fam))
+	r.ribOut.RangeFamily(mpHopOwner, fam, func(k ribOutKey, e ribOutEntry) bool {
+		entries[k] = e
+		return true
+	})
 	return entries
 }
 
@@ -156,14 +159,7 @@ func newMPHopRIB(t *testing.T) *RIBManager {
 	t.Cleanup(func() {
 		r.peerMu.Lock()
 		defer r.peerMu.Unlock()
-		for _, families := range r.ribOut {
-			for _, routes := range families {
-				for _, entry := range routes {
-					entry.release()
-				}
-			}
-		}
-		r.ribOut = make(map[uint64]map[family.Family]map[ribOutKey]ribOutEntry)
+		r.ribOut.ReleaseAll()
 	})
 	return r
 }

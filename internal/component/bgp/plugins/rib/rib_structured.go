@@ -665,10 +665,6 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 	defer r.peerMu.Unlock()
 	r.recordSentDestinationLocked(destinationOwner, address)
 
-	if r.ribOut[destinationOwner] == nil {
-		r.ribOut[destinationOwner] = make(map[family.Family]map[ribOutKey]ribOutEntry)
-	}
-
 	// Withdrawals first here too, and for the same reason as the receive path above.
 	// RFC 4271 Section 4.3 says an UPDATE naming one prefix in both WITHDRAWN ROUTES and
 	// NLRI is treated as though WITHDRAWN did not name it (RFC4271-4.3-5,
@@ -753,26 +749,139 @@ func (r *RIBManager) storeSentEntries(destinationOwner uint64, fam family.Family
 		r.reportInternalDefect("sent-family/"+fam.String(), "sent event carried unsupported NLRI family", nil)
 		return ordinal
 	}
-	if r.ribOut[destinationOwner] == nil {
-		r.ribOut[destinationOwner] = make(map[family.Family]map[ribOutKey]ribOutEntry)
+	peer, famStore := r.ribOut.peerFamilyForWrite(destinationOwner, fam)
+	var provCache ribOutProvCache
+	isCIDR := storage.IsCIDRFamily(fam) && fam.SAFI != family.SAFIMPLSLabel
+	needKey := r.replayPending.count > 0 || recovery || followed
+	sourceIndex := 0
+	var err error
+	if isCIDR && (fam.AFI == family.AFIIPv4 || fam.AFI == family.AFIIPv6) {
+		head := 0
+		if addPath {
+			head = 4
+		}
+		maxBits := uint8(32)
+		if fam.AFI == family.AFIIPv6 {
+			maxBits = 128
+		}
+		offset := 0
+		for offset < len(nlriData) {
+			if offset+head >= len(nlriData) {
+				_, err = split(nlriData[offset:], addPath, nil)
+				break
+			}
+			prefixLen := nlriData[offset+head]
+			if prefixLen > 128 {
+				_, err = split(nlriData[offset:], addPath, nil)
+				break
+			}
+			end := offset + head + 1 + int(prefixLen+7)/8
+			if end > len(nlriData) {
+				_, err = split(nlriData[offset:], addPath, nil)
+				break
+			}
+			raw := nlriData[offset:end]
+			offset = end
+
+			stored := entry
+			setSentPathSource(&stored, fam, ordinal, sources, &sourceIndex)
+			ordinal++
+			stored.AddPath = addPath
+			stored.SourcePeer = sourcePeer
+
+			if prefixLen > maxBits {
+				logger().Warn("sent: invalid NLRI key", "code", diagnostic.CodeDoctorInternalDefect, "family", fam)
+				r.reportInternalDefect("sent-nlri-key/"+fam.String(), "sent event carried invalid NLRI key", nil)
+				continue
+			}
+			if fam.AFI == family.AFIIPv4 {
+				k4, valid := wireToCIDR4OutKey(raw, addPath)
+				if !valid {
+					logger().Warn("sent: invalid NLRI key", "code", diagnostic.CodeDoctorInternalDefect, "family", fam)
+					r.reportInternalDefect("sent-nlri-key/"+fam.String(), "sent event carried invalid NLRI key", nil)
+					continue
+				}
+				stored.addRefs()
+				old, existed := peer.putCIDR4(famStore, k4, stored, &provCache)
+				if existed {
+					old.release()
+				}
+				r.noteSentPathIDLocked(destinationOwner, fam, k4.pathID)
+				if needKey {
+					key := k4.ribOutKey()
+					r.supersedePendingForSentLocked(destinationOwner, stored.DestinationSession, fam, key, addPath)
+					if recovery {
+						r.projectRecoveryWriteLocked(destinationOwner, fam, key)
+					}
+					if followed {
+						r.projectForwardedWriteLocked(destinationOwner, fam, key)
+					}
+				}
+				continue
+			}
+			k6, valid := wireToCIDR6OutKey(raw, addPath)
+			if !valid {
+				logger().Warn("sent: invalid NLRI key", "code", diagnostic.CodeDoctorInternalDefect, "family", fam)
+				r.reportInternalDefect("sent-nlri-key/"+fam.String(), "sent event carried invalid NLRI key", nil)
+				continue
+			}
+			stored.addRefs()
+			old, existed := peer.putCIDR6(famStore, k6, stored, &provCache)
+			if existed {
+				old.release()
+			}
+			r.noteSentPathIDLocked(destinationOwner, fam, k6.pathID)
+			if needKey {
+				key := k6.ribOutKey()
+				r.supersedePendingForSentLocked(destinationOwner, stored.DestinationSession, fam, key, addPath)
+				if recovery {
+					r.projectRecoveryWriteLocked(destinationOwner, fam, key)
+				}
+				if followed {
+					r.projectForwardedWriteLocked(destinationOwner, fam, key)
+				}
+			}
+		}
+	} else {
+		ordinal, err = r.storeSentEntriesOpaque(split, destinationOwner, fam, nlriData, addPath, entry, sourcePeer, recovery, followed, sources, ordinal)
 	}
-	if r.ribOut[destinationOwner][fam] == nil {
-		r.ribOut[destinationOwner][fam] = make(map[ribOutKey]ribOutEntry)
+	if err != nil {
+		logger().Warn("sent: invalid NLRI framing", "code", diagnostic.CodeDoctorInternalDefect, "family", fam, "error", err)
+		r.reportInternalDefect("sent-nlri-framing/"+fam.String(), "sent event carried invalid NLRI framing", err)
 	}
+	r.ribOut.PruneEmpty(destinationOwner, fam)
+	return ordinal
+}
+
+// storeSentEntriesOpaque handles non-CIDR families via nlrisplit. Kept out of
+// storeSentEntries so its callback closure does not force ordinal or
+// sourceIndex to escape on the IPv4/IPv6 CIDR fast path.
+func (r *RIBManager) storeSentEntriesOpaque(
+	split nlrisplit.Splitter,
+	destinationOwner uint64,
+	fam family.Family,
+	nlriData []byte,
+	addPath bool,
+	entry ribOutEntry,
+	sourcePeer string,
+	recovery, followed bool,
+	sources []wireu.SentPathSource,
+	ordinal uint32,
+) (uint32, error) {
 	sourceIndex := 0
 	_, err := split(nlriData, addPath, func(raw []byte) bool {
 		stored := entry
 		setSentPathSource(&stored, fam, ordinal, sources, &sourceIndex)
 		ordinal++
+		stored.AddPath = addPath
+		stored.SourcePeer = sourcePeer
+
 		key, valid := ribOutRouteKey(fam, raw, addPath)
 		if !valid {
 			logger().Warn("sent: invalid NLRI key", "code", diagnostic.CodeDoctorInternalDefect, "family", fam)
 			r.reportInternalDefect("sent-nlri-key/"+fam.String(), "sent event carried invalid NLRI key", nil)
 			return true
 		}
-		old, existed := r.ribOut[destinationOwner][fam][key]
-		stored.AddPath = addPath
-		stored.SourcePeer = sourcePeer
 		if !key.Prefix.IsValid() {
 			if key.Native == string(raw) {
 				stored.NativeNLRI = key.Native
@@ -780,11 +889,11 @@ func (r *RIBManager) storeSentEntries(destinationOwner uint64, fam family.Family
 				stored.NativeNLRI = string(raw)
 			}
 		}
+		stored.addRefs()
+		old, existed := r.ribOut.Set(destinationOwner, fam, key, stored)
 		if existed {
 			old.release()
 		}
-		stored.addRefs()
-		r.ribOut[destinationOwner][fam][key] = stored
 		r.supersedePendingForSentLocked(destinationOwner, stored.DestinationSession, fam, key, addPath)
 		r.noteSentPathIDLocked(destinationOwner, fam, key.PathID)
 		if recovery {
@@ -795,18 +904,14 @@ func (r *RIBManager) storeSentEntries(destinationOwner uint64, fam family.Family
 		}
 		return true
 	})
-	if err != nil {
-		logger().Warn("sent: invalid NLRI framing", "code", diagnostic.CodeDoctorInternalDefect, "family", fam, "error", err)
-		r.reportInternalDefect("sent-nlri-framing/"+fam.String(), "sent event carried invalid NLRI framing", err)
-	}
-	return ordinal
+	return ordinal, err
 }
 
 // removeSentNLRIs walks NLRI bytes and removes ribOutEntry records from ribOut.
 // Caller must hold write lock.
 func (r *RIBManager) removeSentNLRIs(destinationOwner uint64, fam family.Family, wdData []byte, addPath bool) {
-	familyRoutes := r.ribOut[destinationOwner][fam]
-	if familyRoutes == nil && r.replayPending.count == 0 {
+	view := r.ribOut.FamilyView(destinationOwner, fam)
+	if view.Empty() && r.replayPending.count == 0 {
 		return
 	}
 
@@ -816,17 +921,52 @@ func (r *RIBManager) removeSentNLRIs(destinationOwner uint64, fam family.Family,
 		r.reportInternalDefect("sent-withdraw-family/"+fam.String(), "sent withdrawal carried unsupported NLRI family", nil)
 		return
 	}
+	isCIDR := storage.IsCIDRFamily(fam) && fam.SAFI != family.SAFIMPLSLabel
+	hasPending := r.replayPending.count > 0
 	_, err := split(wdData, addPath, func(raw []byte) bool {
+		if isCIDR && fam.AFI == family.AFIIPv4 {
+			k4, valid := wireToCIDR4OutKey(raw, addPath)
+			if !valid {
+				logger().Warn("sent withdrawal: invalid NLRI key", "code", diagnostic.CodeDoctorInternalDefect, "family", fam)
+				r.reportInternalDefect("sent-withdraw-key/"+fam.String(), "sent withdrawal carried invalid NLRI key", nil)
+				return true
+			}
+			if !view.Empty() {
+				if old, exists := view.peer.removeCIDR4(view.family, k4); exists {
+					old.release()
+				}
+			}
+			if hasPending {
+				r.supersedePendingForSentLocked(destinationOwner, 0, fam, k4.ribOutKey(), addPath)
+			}
+			return true
+		}
+		if isCIDR && fam.AFI == family.AFIIPv6 {
+			k6, valid := wireToCIDR6OutKey(raw, addPath)
+			if !valid {
+				logger().Warn("sent withdrawal: invalid NLRI key", "code", diagnostic.CodeDoctorInternalDefect, "family", fam)
+				r.reportInternalDefect("sent-withdraw-key/"+fam.String(), "sent withdrawal carried invalid NLRI key", nil)
+				return true
+			}
+			if !view.Empty() {
+				if old, exists := view.peer.removeCIDR6(view.family, k6); exists {
+					old.release()
+				}
+			}
+			if hasPending {
+				r.supersedePendingForSentLocked(destinationOwner, 0, fam, k6.ribOutKey(), addPath)
+			}
+			return true
+		}
 		key, valid := ribOutRouteKeyForAction(fam, raw, addPath, true)
 		if !valid {
 			logger().Warn("sent withdrawal: invalid NLRI key", "code", diagnostic.CodeDoctorInternalDefect, "family", fam)
 			r.reportInternalDefect("sent-withdraw-key/"+fam.String(), "sent withdrawal carried invalid NLRI key", nil)
 			return true
 		}
-		if familyRoutes != nil {
-			if old, exists := familyRoutes[key]; exists {
+		if !view.Empty() {
+			if old, exists := view.peer.deleteKey(view.family, key); exists {
 				old.release()
-				delete(familyRoutes, key)
 			}
 		}
 		r.supersedePendingForSentLocked(destinationOwner, 0, fam, key, addPath)
@@ -837,12 +977,7 @@ func (r *RIBManager) removeSentNLRIs(destinationOwner uint64, fam family.Family,
 		r.reportInternalDefect("sent-withdraw-framing/"+fam.String(), "sent withdrawal carried invalid NLRI framing", err)
 	}
 
-	if familyRoutes != nil && len(familyRoutes) == 0 {
-		delete(r.ribOut[destinationOwner], fam)
-	}
-	if len(r.ribOut[destinationOwner]) == 0 {
-		delete(r.ribOut, destinationOwner)
-	}
+	r.ribOut.PruneEmpty(destinationOwner, fam)
 }
 
 // handleSentStructuredReplayTransition applies writer-owned policy-withdrawn

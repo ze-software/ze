@@ -29,7 +29,7 @@ func TestRIBJSONTerminalEqualsBareCommand(t *testing.T) {
 	t.Run("show bgp rib", func(t *testing.T) {
 		r := newTestRIBManager(t)
 		seedShowRows(t, r, 3)
-		r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+		setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 			family.IPv4Unicast: {
 				"10.9.0.0/24": {Family: family.IPv4Unicast, Prefix: "10.9.0.0/24"},
 			},

@@ -1104,13 +1104,7 @@ func (r *RIBManager) applyCommittedStage(stage *replayInFlightStage, res *rpc.Re
 	}
 
 	// Never override a later SENT projection or reinstall the same receipt.
-	if r.ribOut[stage.destinationOwner] == nil {
-		r.ribOut[stage.destinationOwner] = make(map[family.Family]map[ribOutKey]ribOutEntry)
-	}
-	if r.ribOut[stage.destinationOwner][stage.family] == nil {
-		r.ribOut[stage.destinationOwner][stage.family] = make(map[ribOutKey]ribOutEntry)
-	}
-	existing, existed := r.ribOut[stage.destinationOwner][stage.family][stage.key]
+	existing, existed := r.ribOut.Get(stage.destinationOwner, stage.family, stage.key)
 	if existed {
 		if existing.MsgID >= res.FinalMessageID {
 			r.removePendingDesiredLocked(pk)
@@ -1148,11 +1142,10 @@ func (r *RIBManager) applyCommittedStage(stage *replayInFlightStage, res *rpc.Re
 		InputMPNextHop:     stage.inputMPNextHop,
 		InputMeta:          stage.inputMeta,
 	}
-	if existed {
-		existing.release()
-	}
 	restored.addRefs()
-	r.ribOut[stage.destinationOwner][stage.family][stage.key] = restored
+	if prev, hadPrev := r.ribOut.Set(stage.destinationOwner, stage.family, stage.key, restored); hadPrev {
+		prev.release()
+	}
 	r.recordSentDestinationLocked(stage.destinationOwner, stage.peer)
 	r.noteSentPathIDLocked(stage.destinationOwner, stage.family, stage.key.PathID)
 	r.removePendingDesiredLocked(pk)
@@ -1168,20 +1161,12 @@ func (r *RIBManager) applyCommittedDenialLocked(stage *replayInFlightStage, res 
 	fam := stage.family
 	key := stage.key
 
-	if routes := r.ribOut[destOwner][fam]; routes != nil {
-		if old, exists := routes[key]; exists {
-			matchesPrior := stage.priorReceipt == 0 || old.MsgID == stage.priorReceipt
-			matchesSession := old.DestinationSession == 0 || old.DestinationSession == stage.destinationSession
-			if matchesPrior && matchesSession && old.AddPath == stage.addPath {
-				delete(routes, key)
-				old.release()
-				if len(routes) == 0 {
-					delete(r.ribOut[destOwner], fam)
-				}
-				if len(r.ribOut[destOwner]) == 0 {
-					delete(r.ribOut, destOwner)
-				}
-			}
+	if old, exists := r.ribOut.Get(destOwner, fam, key); exists {
+		matchesPrior := stage.priorReceipt == 0 || old.MsgID == stage.priorReceipt
+		matchesSession := old.DestinationSession == 0 || old.DestinationSession == stage.destinationSession
+		if matchesPrior && matchesSession && old.AddPath == stage.addPath {
+			r.ribOut.Delete(destOwner, fam, key)
+			old.release()
 		}
 	}
 
@@ -1274,11 +1259,7 @@ func (r *RIBManager) handleReplayTransitionSentLocked(destOwner, destSession, ms
 
 	switch transition {
 	case bgptypes.ReplayTransitionPolicyWithdrawn:
-		routes := r.ribOut[destOwner][fam]
-		if routes == nil {
-			return
-		}
-		old, exists := routes[key]
+		old, exists := r.ribOut.Get(destOwner, fam, key)
 		if !exists {
 			return
 		}
@@ -1299,13 +1280,7 @@ func (r *RIBManager) handleReplayTransitionSentLocked(destOwner, destSession, ms
 		}
 
 		// Remove precisely predecessor S from actual SENT.
-		delete(routes, key)
-		if len(routes) == 0 {
-			delete(r.ribOut[destOwner], fam)
-		}
-		if len(r.ribOut[destOwner]) == 0 {
-			delete(r.ribOut, destOwner)
-		}
+		r.ribOut.Delete(destOwner, fam, key)
 
 		// If the source is independently live and desires this export (never a
 		// consumed one-shot), transfer its original input into replayPending

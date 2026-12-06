@@ -98,6 +98,9 @@ func sourceLeaseTestRIBWithOutput(t *testing.T, native, forwarding bool, output 
 	if native {
 		bridge := rpc.NewDirectBridge()
 		bridge.SetDispatchNative(func(_ context.Context, method string, raw any) (any, bool, error) {
+			if method == rpc.MethodUpdateRoute {
+				return nil, false, nil
+			}
 			if method != rpc.MethodSourceLease {
 				return nil, false, errors.New("unexpected engine operation")
 			}

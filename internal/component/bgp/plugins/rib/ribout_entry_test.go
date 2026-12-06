@@ -8,13 +8,12 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
 )
 
@@ -121,17 +120,17 @@ func TestRibOutSourceOwnership(t *testing.T) {
 	r.peerMeta[202] = &peerMetadata{Address: second}
 	r.storeSentEntries(201, fam, raw, false, ribOutEntry{SourceOwner: 101}, "192.0.2.10", false, false, nil, 0)
 	r.storeSentEntries(202, fam, raw, false, ribOutEntry{SourceOwner: 102}, "192.0.2.11", false, false, nil, 0)
-	assert.Equal(t, "192.0.2.10", r.ribOut[201][fam][key].SourcePeer)
-	assert.Equal(t, "192.0.2.11", r.ribOut[202][fam][key].SourcePeer)
+	assert.Equal(t, "192.0.2.10", testRibOutGet(&r.ribOut, 201, fam, key).SourcePeer)
+	assert.Equal(t, "192.0.2.11", testRibOutGet(&r.ribOut, 202, fam, key).SourcePeer)
 	_, _, err := r.markStaleCommand([]string{"192.0.2.10", "0", "2"})
 	require.NoError(t, err)
-	assert.Equal(t, uint8(2), r.ribOut[201][fam][key].StaleLevel)
-	assert.Zero(t, r.ribOut[202][fam][key].StaleLevel, "a different destination's origin must stay fresh")
+	assert.Equal(t, uint8(2), testRibOutGet(&r.ribOut, 201, fam, key).StaleLevel)
+	assert.Zero(t, testRibOutGet(&r.ribOut, 202, fam, key).StaleLevel, "a different destination's origin must stay fresh")
 	r.removeSentNLRIs(201, fam, raw, false)
 	r.removeSentNLRIs(201, fam, raw, false)
-	assert.Equal(t, "192.0.2.11", r.ribOut[202][fam][key].SourcePeer)
+	assert.Equal(t, "192.0.2.11", testRibOutGet(&r.ribOut, 202, fam, key).SourcePeer)
 	r.removeSentNLRIs(202, fam, raw, false)
-	assert.Empty(t, r.ribOut)
+	assert.Equal(t, 0, r.ribOut.TotalLen())
 }
 
 // TestRibOutSourceReplay preserves received ownership on replay feedback, while
@@ -145,11 +144,11 @@ func TestRibOutSourceReplay(t *testing.T) {
 	r.peerMeta[201] = &peerMetadata{Address: peer}
 	r.storeSentEntries(201, fam, raw, false, ribOutEntry{StaleLevel: 2, SourceOwner: 101}, "192.0.2.10", false, false, nil, 0)
 	r.storeSentEntries(201, fam, raw, false, ribOutEntry{}, "", true, false, nil, 0)
-	assert.Equal(t, "192.0.2.10", r.ribOut[201][fam][key].SourcePeer)
-	assert.Equal(t, uint8(2), r.ribOut[201][fam][key].StaleLevel)
+	assert.Equal(t, "192.0.2.10", testRibOutGet(&r.ribOut, 201, fam, key).SourcePeer)
+	assert.Equal(t, uint8(2), testRibOutGet(&r.ribOut, 201, fam, key).StaleLevel)
 	r.storeSentEntries(201, fam, raw, false, ribOutEntry{}, "", false, false, nil, 0)
-	assert.Empty(t, r.ribOut[201][fam][key].SourcePeer)
-	assert.Zero(t, r.ribOut[201][fam][key].StaleLevel)
+	assert.Empty(t, testRibOutGet(&r.ribOut, 201, fam, key).SourcePeer)
+	assert.Zero(t, testRibOutGet(&r.ribOut, 201, fam, key).StaleLevel)
 	r.removeSentNLRIs(201, fam, raw, false)
 }
 

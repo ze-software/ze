@@ -33,12 +33,13 @@ func TestRecoverySentInventoryExcludesExactOwnerWithPathZero(t *testing.T) {
 	identity := ribOutKey{Prefix: prefix}
 	request := ribevents.RecoveryRequest{Family: family.IPv4Unicast,
 		Keys: []ribevents.RecoveryKey{{Excluded: []uint64{42}}}}
-	entries := map[ribOutKey]ribOutEntry{
+	var store ribOutStore
+	setTestRibOutEntries(&store, 1, family.IPv4Unicast, map[ribOutKey]ribOutEntry{
 		{Prefix: prefix, PathID: 0}: {SourcePeer: "192.0.2.1", SourceOwner: 42, AddPath: true},
 		{Prefix: prefix, PathID: 7}: {SourcePeer: "192.0.2.1", SourceOwner: 43, AddPath: true},
-	}
+	})
 	outcomes := make([]ribevents.RecoveryOutcome, 1)
-	if err := recoverySentAddPathLocked(&request, []ribOutKey{identity}, entries, outcomes); err != nil {
+	if err := recoverySentAddPathLocked(&request, []ribOutKey{identity}, store.FamilyView(1, family.IPv4Unicast), outcomes); err != nil {
 		t.Fatal(err)
 	}
 	if len(outcomes[0].Sent) != 1 {

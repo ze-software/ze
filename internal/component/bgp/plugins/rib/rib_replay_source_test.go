@@ -18,12 +18,12 @@ var replaySourceKeys = []string{bgptypes.ReplaySourcePeerMeta, bgptypes.SourceOw
 func stampReplaySource(r *RIBManager, source bgptypes.ReplaySource) {
 	r.peerMu.Lock()
 	defer r.peerMu.Unlock()
-	for key, entry := range r.ribOut[1][family.IPv4Unicast] {
+	r.ribOut.UpdateFamily(1, family.IPv4Unicast, func(_ ribOutKey, entry *ribOutEntry) (bool, bool) {
 		entry.SourcePeer, entry.SourceOwner = source.Peer, source.Owner
 		entry.SourceConnectionID, entry.SourceMessageID = source.ConnectionID, source.Message
 		entry.SourcePath, entry.SourceAddPath = source.Path, source.AddPath
-		r.ribOut[1][family.IPv4Unicast][key] = entry
-	}
+		return true, false
+	})
 }
 
 // TestForwardReplayNamesReceivedSource stores one sent UPDATE of two routes

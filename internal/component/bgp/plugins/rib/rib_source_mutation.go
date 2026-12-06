@@ -301,32 +301,26 @@ func (r *RIBManager) withdrawPhysicalRemovedSentLocked(source ribPhysicalSource,
 	r.fenceSentLifecycleLocked(source.owner)
 	r.retirePendingPhysicalRemovedLocked(source, removed)
 	var writes []sentLifecycleWrite
-	for destination, destinations := range r.ribOut {
+	r.ribOut.RangePeers(func(destination uint64) bool {
 		for fam, owners := range removed {
-			routes := destinations[fam]
-			for key, entry := range routes {
-				if !source.matchesSent(&entry) {
-					continue
+			r.ribOut.UpdateFamily(destination, fam, func(key ribOutKey, entry *ribOutEntry) (bool, bool) {
+				if !source.matchesSent(entry) {
+					return false, false
 				}
-				original, known := sentReceivedOwner(fam, key, &entry)
+				original, known := sentReceivedOwner(fam, key, entry)
 				if !known {
-					continue
+					return false, false
 				}
 				if _, gone := owners[original]; !gone {
-					continue
+					return false, false
 				}
-				writes = append(writes, r.sentRemoval(destination, fam, key, &entry))
-				delete(routes, key)
+				writes = append(writes, r.sentRemoval(destination, fam, key, entry))
 				entry.release()
-			}
-			if len(routes) == 0 {
-				delete(destinations, fam)
-			}
+				return false, true
+			})
 		}
-		if len(destinations) == 0 {
-			delete(r.ribOut, destination)
-		}
-	}
+		return true
+	})
 	return writes
 }
 

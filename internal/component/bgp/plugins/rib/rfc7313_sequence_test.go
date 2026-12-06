@@ -98,11 +98,9 @@ func consumedRefreshRoutes(t *testing.T, groups []bgptypes.NLRIGroup) []refreshR
 func rfc7313SequencedRIB(t *testing.T) (*RIBManager, *[]string) {
 	t.Helper()
 	r, _ := rfc7313ReadyRIB(t)
-	r.ribOut[1][family.IPv6Unicast] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
-		family.IPv6Unicast: {
-			"2001:db8::/32": {MsgID: 3, Family: family.IPv6Unicast, Prefix: "2001:db8::/32", NextHop: "::1"},
-		},
-	})[family.IPv6Unicast]
+	setTestRibOutMap(&r.ribOut, 1, family.IPv6Unicast, map[string]*Route{
+		"2001:db8::/32": {MsgID: 3, Family: family.IPv6Unicast, Prefix: "2001:db8::/32", NextHop: "::1"},
+	})
 
 	sequence := &[]string{}
 	r.dispatchHook = func(cmd string) { *sequence = append(*sequence, "marker "+cmd) }

@@ -26,24 +26,18 @@ func TestSentSameAddressOwnersRemainIndependent(t *testing.T) {
 	r.handleSent(nativeSentEvent(t, address, 202, 102, family.IPv4Unicast, raw, nativeSentAttrs(), false, false))
 	key := ribOutKey{Prefix: netip.MustParsePrefix("198.51.100.0/24")}
 	t.Cleanup(func() {
-		for _, families := range r.ribOut {
-			for _, routes := range families {
-				for _, entry := range routes {
-					entry.release()
-				}
-			}
-		}
+		r.ribOut.ReleaseAll()
 	})
-	require.Equal(t, uint64(101), r.ribOut[201][family.IPv4Unicast][key].SourceOwner)
-	require.Equal(t, uint64(102), r.ribOut[202][family.IPv4Unicast][key].SourceOwner)
+	require.Equal(t, uint64(101), testRibOutGet(&r.ribOut, 201, family.IPv4Unicast, key).SourceOwner)
+	require.Equal(t, uint64(102), testRibOutGet(&r.ribOut, 202, family.IPv4Unicast, key).SourceOwner)
 	r.peerMu.Lock()
 	writes := r.pruneSentSourceLocked(101, nil)
 	r.peerMu.Unlock()
 	require.Len(t, writes, 1)
 	require.Equal(t, uint64(201), writes[0].owner)
 	require.Equal(t, address.String(), writes[0].peer)
-	require.Empty(t, r.ribOut[201])
-	require.Equal(t, uint64(102), r.ribOut[202][family.IPv4Unicast][key].SourceOwner)
+	require.Equal(t, 0, r.ribOut.PeerLen(201))
+	require.Equal(t, uint64(102), testRibOutGet(&r.ribOut, 202, family.IPv4Unicast, key).SourceOwner)
 	require.NotEmpty(t, r.collectRibOutRoutes(202, family.IPv4Unicast), "the sibling destination retains useful output")
 }
 

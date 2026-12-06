@@ -25,12 +25,8 @@ func TestRIBStatusCountsDestinationsPerOwner(t *testing.T) {
 	r.peerMeta[2] = &peerMetadata{Address: addr}
 	r.peerUp[2] = true
 	prefix := netip.MustParsePrefix("10.0.0.0/24")
-	r.ribOut[1] = map[family.Family]map[ribOutKey]ribOutEntry{
-		fam: {
-			{Prefix: prefix, PathID: 1}: {},
-			{Prefix: prefix, PathID: 2}: {},
-		},
-	}
+	r.ribOut.Set(1, fam, ribOutKey{Prefix: prefix, PathID: 1}, ribOutEntry{})
+	r.ribOut.Set(1, fam, ribOutKey{Prefix: prefix, PathID: 2}, ribOutEntry{})
 
 	plain := r.status(fam.String()).(map[string]any)
 	plainOwners := plain["route-counts-by-owner"].(map[string]any)

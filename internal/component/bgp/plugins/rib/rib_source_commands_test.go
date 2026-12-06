@@ -132,7 +132,7 @@ func TestGRSourceSentProjectionKeepsSuccessor(t *testing.T) {
 		}
 		sent[key] = entry
 	}
-	r.ribOut[761] = map[family.Family]map[ribOutKey]ribOutEntry{family.IPv4Unicast: sent}
+	setTestRibOutEntries(&r.ribOut, 761, family.IPv4Unicast, sent)
 	defer func() {
 		for _, entry := range sent {
 			entry.release()
@@ -144,11 +144,17 @@ func TestGRSourceSentProjectionKeepsSuccessor(t *testing.T) {
 	grSourceCommandRun(t, r, "attach-community", 751, 111, "family", "ipv4/unicast", "community", "ffff0006")
 	oldKey := ribOutKey{Prefix: netip.MustParsePrefix("60.0.0.0/8")}
 	newKey := ribOutKey{Prefix: netip.MustParsePrefix("61.0.0.0/8")}
-	require.Equal(t, uint8(2), sent[oldKey].StaleLevel)
-	require.Zero(t, sent[newKey].StaleLevel)
+	oldEntry, oldOK := r.ribOut.Get(761, family.IPv4Unicast, oldKey)
+	require.True(t, oldOK)
+	require.Equal(t, uint8(2), oldEntry.StaleLevel)
+	newEntry, newOK := r.ribOut.Get(761, family.IPv4Unicast, newKey)
+	require.True(t, newOK)
+	require.Zero(t, newEntry.StaleLevel)
 	grSourceCommandRun(t, r, "release-routes", 751, 111)
-	require.NotContains(t, sent, oldKey)
-	require.Contains(t, sent, newKey)
+	_, oldPresent := r.ribOut.Get(761, family.IPv4Unicast, oldKey)
+	_, newPresent := r.ribOut.Get(761, family.IPv4Unicast, newKey)
+	require.False(t, oldPresent)
+	require.True(t, newPresent)
 	require.Len(t, writes, 1)
 	require.Equal(t, "761", writes[0]["destination-owner"])
 	require.Equal(t, "201", writes[0]["sent-owner-message"])

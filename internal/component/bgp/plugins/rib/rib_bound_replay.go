@@ -4,6 +4,7 @@
 package rib
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/ze-software/ze/internal/core/family"
@@ -110,17 +111,20 @@ func (r *RIBManager) replayBound(request boundReplayRequest) boundReplayResult {
 // holding peerMu. The selected worker rechecks the tuple under its own lock.
 func (r *RIBManager) boundOrdinaryTargetLocked(target replayDestination, fam family.Family) localOrdinaryRefreshTarget {
 	result := localOrdinaryRefreshTarget{peer: target.peer, owner: target.owner, session: target.session}
-	for _, route := range r.ribOut[target.owner][fam] {
+	found := false
+	r.ribOut.RangeFamily(target.owner, fam, func(_ ribOutKey, route ribOutEntry) bool {
 		if route.configuredForSession(target.session) {
 			result.configuredFamilies = []family.Family{fam}
-			return result
+			found = true
+			return false
 		}
+		return true
+	})
+	if found {
+		return result
 	}
-	for _, pendingFam := range r.configuredPendingFamiliesLocked(target.owner, target.session) {
-		if pendingFam == fam {
-			result.configuredFamilies = []family.Family{fam}
-			break
-		}
+	if slices.Contains(r.configuredPendingFamiliesLocked(target.owner, target.session), fam) {
+		result.configuredFamilies = []family.Family{fam}
 	}
 	return result
 }

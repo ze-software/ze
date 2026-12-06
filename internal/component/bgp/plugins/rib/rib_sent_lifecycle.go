@@ -96,32 +96,26 @@ func (r *RIBManager) withdrawRemovedSentLocked(source uint64, removed removedRec
 	r.retirePendingRemovedLocked(source, removed)
 	r.markRetiredStagesForRemovedLocked(source, removed)
 	var writes []sentLifecycleWrite
-	for destination, destinations := range r.ribOut {
+	r.ribOut.RangePeers(func(destination uint64) bool {
 		for fam, owners := range removed {
-			routes := destinations[fam]
-			for key, entry := range routes {
+			r.ribOut.UpdateFamily(destination, fam, func(key ribOutKey, entry *ribOutEntry) (bool, bool) {
 				if entry.SourceOwner != source {
-					continue
+					return false, false
 				}
-				owner, ok := sentReceivedOwner(fam, key, &entry)
+				owner, ok := sentReceivedOwner(fam, key, entry)
 				if !ok {
-					continue
+					return false, false
 				}
-				if _, removed := owners[owner]; !removed {
-					continue
+				if _, gone := owners[owner]; !gone {
+					return false, false
 				}
-				writes = append(writes, r.sentRemoval(destination, fam, key, &entry))
-				delete(routes, key)
+				writes = append(writes, r.sentRemoval(destination, fam, key, entry))
 				entry.release()
-			}
-			if len(routes) == 0 {
-				delete(destinations, fam)
-			}
+				return false, true
+			})
 		}
-		if len(destinations) == 0 {
-			delete(r.ribOut, destination)
-		}
-	}
+		return true
+	})
 	return writes
 }
 
@@ -133,27 +127,16 @@ func (r *RIBManager) pruneSentSourceLocked(source uint64, keep []family.Family) 
 	r.retirePendingSourceFamiliesLocked(source, keep)
 	r.markRetiredStagesForSourceFamiliesLocked(source, keep)
 	var writes []sentLifecycleWrite
-	for destination, destinations := range r.ribOut {
-		for fam, routes := range destinations {
-			if slices.Contains(keep, fam) {
-				continue
-			}
-			for key, entry := range routes {
-				if entry.SourceOwner != source {
-					continue
-				}
-				writes = append(writes, r.sentRemoval(destination, fam, key, &entry))
-				delete(routes, key)
-				entry.release()
-			}
-			if len(routes) == 0 {
-				delete(destinations, fam)
-			}
+	r.ribOut.UpdateAllMatchingFamilies(func(fam family.Family) bool {
+		return !slices.Contains(keep, fam)
+	}, func(destination uint64, fam family.Family, key ribOutKey, entry *ribOutEntry) (bool, bool) {
+		if entry.SourceOwner != source {
+			return false, false
 		}
-		if len(destinations) == 0 {
-			delete(r.ribOut, destination)
-		}
-	}
+		writes = append(writes, r.sentRemoval(destination, fam, key, entry))
+		entry.release()
+		return false, true
+	})
 	return writes
 }
 
@@ -188,31 +171,28 @@ func (r *RIBManager) attachSentSourceCommunityLocked(source uint64, fam family.F
 		}
 		return true
 	})
-	for _, destinations := range r.ribOut {
-		routes := destinations[fam]
-		for key, entry := range routes {
-			if entry.SourceOwner != source {
-				continue
-			}
-			owner, ok := sentReceivedOwner(fam, key, &entry)
-			if !ok {
-				continue
-			}
-			level, present := owners[owner]
-			if !present {
-				continue
-			}
-			if level < storage.DepreferenceThreshold {
-				continue
-			}
-			if !attachSentCommunity(&entry, community) {
-				refused++
-				continue
-			}
-			entry.StaleLevel = level
-			routes[key] = entry
+	r.ribOut.UpdateAll(fam, func(_ uint64, _ family.Family, key ribOutKey, entry *ribOutEntry) (bool, bool) {
+		if entry.SourceOwner != source {
+			return false, false
 		}
-	}
+		owner, ok := sentReceivedOwner(fam, key, entry)
+		if !ok {
+			return false, false
+		}
+		level, present := owners[owner]
+		if !present {
+			return false, false
+		}
+		if level < storage.DepreferenceThreshold {
+			return false, false
+		}
+		if !attachSentCommunity(entry, community) {
+			refused++
+			return false, false
+		}
+		entry.StaleLevel = level
+		return true, false
+	})
 	return refused
 }
 
@@ -367,7 +347,7 @@ func sentLifecycleMeta(write sentLifecycleWrite) map[string]any {
 // recovery-removal dispatcher, never sent on the event path. Caller MUST hold
 // peerMu.
 func (r *RIBManager) projectRecoveryWriteLocked(destination uint64, fam family.Family, key ribOutKey) {
-	entry, stored := r.ribOut[destination][fam][key]
+	entry, stored := r.ribOut.Get(destination, fam, key)
 	if !stored {
 		return
 	}
@@ -400,7 +380,7 @@ func (r *RIBManager) projectRecoveryWriteLocked(destination uint64, fam family.F
 // The caller MUST call it only for an event lifecycleFollowedLocked reported
 // true for. Caller MUST hold peerMu.
 func (r *RIBManager) projectForwardedWriteLocked(destination uint64, fam family.Family, key ribOutKey) {
-	entry, stored := r.ribOut[destination][fam][key]
+	entry, stored := r.ribOut.Get(destination, fam, key)
 	if !stored {
 		return
 	}
@@ -415,9 +395,9 @@ func (r *RIBManager) projectForwardedWriteLocked(destination uint64, fam family.
 // event path. Caller MUST hold peerMu.
 func (r *RIBManager) removeProjectedLocked(destination uint64, fam family.Family, key ribOutKey, entry ribOutEntry) {
 	r.queueRecoveryRemovalLocked(r.sentRemoval(destination, fam, key, &entry))
-	// The family map stays even when empty: storeSentEntries is still
-	// writing into it for the rest of the UPDATE.
-	delete(r.ribOut[destination][fam], key)
+	// The family container stays even when empty: storeSentEntries is still
+	// writing into it for the rest of the UPDATE and calls PruneEmpty at end.
+	r.ribOut.DeleteKeepingContainer(destination, fam, key)
 	entry.release()
 }
 

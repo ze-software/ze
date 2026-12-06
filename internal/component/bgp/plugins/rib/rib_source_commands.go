@@ -269,22 +269,17 @@ func (r *RIBManager) markPhysicalSourceCommand(_ string, args []string) (string,
 			})
 		}
 	}
-	for _, families := range r.ribOut {
-		for fam, routes := range families {
-			if selected != nil {
-				if *selected != fam {
-					continue
-				}
-			}
-			for key, entry := range routes {
-				if !source.matchesSent(&entry) {
-					continue
-				}
-				entry.StaleLevel = level
-				routes[key] = entry
-			}
-		}
+	filterFam := family.Family{}
+	if selected != nil {
+		filterFam = *selected
 	}
+	r.ribOut.UpdateAll(filterFam, func(_ uint64, _ family.Family, _ ribOutKey, entry *ribOutEntry) (bool, bool) {
+		if !source.matchesSent(entry) {
+			return false, false
+		}
+		entry.StaleLevel = level
+		return true, false
+	})
 	r.stopGRExpiryLocked(state)
 	now := time.Now()
 	// Marking replaces the timer's identity, never the cycle's membership.
@@ -358,22 +353,20 @@ func (r *RIBManager) attachPhysicalSourceCommunityCommand(_ string, args []strin
 		})
 	}
 	// The sent inventory carries its own original physical provenance.
-	for _, families := range r.ribOut {
-		for key, entry := range families[selected] {
-			if !source.matchesSent(&entry) {
-				continue
-			}
-			if entry.StaleLevel == storage.StaleLevelFresh {
-				continue
-			}
-			if !attachSentCommunity(&entry, community[:]) {
-				missed.sent++
-				continue
-			}
-			entry.StaleLevel = storage.DepreferenceThreshold
-			families[selected][key] = entry
+	r.ribOut.UpdateAll(selected, func(_ uint64, _ family.Family, _ ribOutKey, entry *ribOutEntry) (bool, bool) {
+		if !source.matchesSent(entry) {
+			return false, false
 		}
-	}
+		if entry.StaleLevel == storage.StaleLevelFresh {
+			return false, false
+		}
+		if !attachSentCommunity(entry, community[:]) {
+			missed.sent++
+			return false, false
+		}
+		entry.StaleLevel = storage.DepreferenceThreshold
+		return true, false
+	})
 	subject := r.physicalSourceSubjectLocked(source)
 	r.peerMu.Unlock()
 	// RFC 9494 Section 4.3. The decorated copies are reelected whether or not

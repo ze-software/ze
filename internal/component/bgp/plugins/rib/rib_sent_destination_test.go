@@ -43,7 +43,7 @@ func TestRIBPermanentDestinationRemovalReleasesSentHistory(t *testing.T) {
 				current := sourceIdentityPeer{owner: 10001 + cycle, name: "recreated-destination", session: 20001 + cycle*2}
 				current.state(t, r, jsonRail, rpc.SessionStateUp, rpc.ReasonAttached)
 				entry := destinationRetirementSent(t, r, jsonRail, current, 30001+cycle, nil)
-				require.Len(t, r.ribOut, 2, "only the current destination and its live sibling own SENT history")
+				require.Equal(t, 2, r.ribOut.PeerCount(), "only the current destination and its live sibling own SENT history")
 				require.True(t, entry.LocalOrigin)
 				require.Zero(t, entry.SourceOwner)
 				current.state(t, r, jsonRail, rpc.SessionStateDown, rpc.ReasonTCPFailure)
@@ -56,10 +56,10 @@ func TestRIBPermanentDestinationRemovalReleasesSentHistory(t *testing.T) {
 				current.session++
 				current.state(t, r, jsonRail, rpc.SessionStateUp, rpc.ReasonAttached)
 				current.state(t, r, jsonRail, rpc.SessionStateDown, rpc.ReasonPeerRemoved)
-				assert.NotContains(t, r.ribOut, current.owner, "the permanently removed owner cannot retain history")
+				assert.False(t, r.ribOut.HasPeer(current.owner), "the permanently removed owner cannot retain history")
 				_, err = pool.RibOut.Get(entry.AttrHandle)
 				assert.Error(t, err, "the actual removed destination's last pool reference must be released")
-				require.Len(t, r.ribOut, 1, "recreation must not accumulate old configured owners")
+				require.Equal(t, 1, r.ribOut.PeerCount(), "recreation must not accumulate old configured owners")
 				require.Len(t, r.peerMeta, 1)
 				require.Len(t, r.peerUp, 1)
 				require.Len(t, r.peerNames, 1)
@@ -144,10 +144,10 @@ func TestRIBPermanentDestinationRemovalRetiresSourcePolicyPins(t *testing.T) {
 				require.Equal(t, strconv.FormatUint(healthyCopy.MsgID, 10), commands[0].Meta[bgptypes.SentOwnerMessageMeta])
 				require.Equal(t, uint64(7), commands[0].SourcePolicyEpoch)
 				require.Contains(t, commands[0].Command, "nlri ipv4/unicast add 180a4d01")
-				require.NotContains(t, r.ribOut, removed.owner)
+				require.False(t, r.ribOut.HasPeer(removed.owner))
 				require.NotContains(t, r.peerMeta, removed.owner)
-				require.Len(t, r.ribOut, 1)
-				restored := r.ribOut[healthy.owner][family.IPv4Unicast][ribOutKey{Prefix: netip.MustParsePrefix("10.77.1.0/24")}]
+				require.Equal(t, 1, r.ribOut.PeerCount())
+				restored := testRibOutGet(&r.ribOut, healthy.owner, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix("10.77.1.0/24")})
 				require.Equal(t, healthyCopy.AttrHandle, restored.AttrHandle)
 				require.Equal(t, uint64(7), restored.SourcePolicyEpoch)
 				require.Equal(t, source.owner, restored.SourceOwner)
@@ -200,7 +200,7 @@ func destinationRetirementSent(t *testing.T, r *RIBManager, jsonRail bool, desti
 				PrePolicy: wireu.PrePolicyInput{Rail: wireu.PrePolicyRailAnnounce, ASN4: true}}})
 	}
 	r.peerMu.RLock()
-	entry, found := r.ribOut[destination.owner][family.IPv4Unicast][ribOutKey{Prefix: netip.MustParsePrefix("10.77.1.0/24")}]
+	entry, found := r.ribOut.Get(destination.owner, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix("10.77.1.0/24")})
 	r.peerMu.RUnlock()
 	require.True(t, found, "the real SENT consumer must first own a useful route")
 	require.True(t, entry.AttrHandle.IsValid())
@@ -216,14 +216,7 @@ func destinationRetirementCleanup(t *testing.T, r *RIBManager) {
 	t.Cleanup(func() {
 		r.peerMu.Lock()
 		defer r.peerMu.Unlock()
-		for _, families := range r.ribOut {
-			for _, routes := range families {
-				for _, entry := range routes {
-					entry.release()
-				}
-			}
-		}
-		clear(r.ribOut)
+		r.ribOut.ReleaseAll()
 		for _, transaction := range r.sourcePolicy {
 			transaction.releaseSent()
 		}

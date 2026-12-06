@@ -41,16 +41,12 @@ func ownerExcludedResendFixture(t *testing.T) *RIBManager {
 		require.NoError(t, err)
 		r.peerUp[item.owner] = true
 		r.peerMeta[item.owner] = &peerMetadata{Address: netip.MustParseAddr(item.address), refreshOwner: item.owner, refreshSession: item.session}
-		r.ribOut[item.owner] = map[family.Family]map[ribOutKey]ribOutEntry{family.IPv4Unicast: {
-			{Prefix: netip.MustParsePrefix(item.prefix)}: {MsgID: item.owner + 1000, AttrHandle: handle, LocalOrigin: true,
-				InputKind: ribOutInputSharesSent, InputRail: wireu.PrePolicyRailAnnounce, InputASN4: true},
-		}}
+		r.ribOut.Set(item.owner, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix(item.prefix)}, ribOutEntry{
+			MsgID: item.owner + 1000, AttrHandle: handle, LocalOrigin: true,
+			InputKind: ribOutInputSharesSent, InputRail: wireu.PrePolicyRailAnnounce, InputASN4: true,
+		})
 		t.Cleanup(func() {
-			for _, entries := range r.ribOut[item.owner] {
-				for _, entry := range entries {
-					entry.release()
-				}
-			}
+			r.ribOut.ReleaseAndDeletePeer(item.owner)
 		})
 	}
 	return r
@@ -223,7 +219,7 @@ func TestOwnerExcludedOrdinaryResendJoinsCapturedEnd(t *testing.T) {
 	status, _, err := r.handleCommand(ownerExcludedResendCommand, "*", []string{"owner", "701", "family", "ipv4/unicast"})
 	require.NoError(t, err)
 	require.Equal(t, statusDone, status)
-	require.Empty(t, r.ribOut, "ordinary refresh must not need a SENT projection")
+	require.Equal(t, 0, r.ribOut.TotalLen(), "ordinary refresh must not need a SENT projection")
 }
 
 func ownerExcludedSingleAuxFixture(t *testing.T) (*RIBManager, ribOutKey) {
@@ -237,19 +233,13 @@ func ownerExcludedSingleAuxFixture(t *testing.T) (*RIBManager, ribOutKey) {
 	r.peerUp[702] = true
 	r.peerMeta[702] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.70"), refreshOwner: 702, refreshSession: 42}
 	key := ribOutKey{Prefix: netip.MustParsePrefix("198.51.101.0/24")}
-	r.ribOut[702] = map[family.Family]map[ribOutKey]ribOutEntry{family.IPv4Unicast: {
-		key: {
-			MsgID: 1702, DestinationSession: 42, AttrHandle: handle, LocalOrigin: true,
-			InputKind: ribOutInputSharesSent, InputRail: wireu.PrePolicyRailAnnounce, InputASN4: true,
-		},
-	}}
+	r.ribOut.Set(702, family.IPv4Unicast, key, ribOutEntry{
+		MsgID: 1702, DestinationSession: 42, AttrHandle: handle, LocalOrigin: true,
+		InputKind: ribOutInputSharesSent, InputRail: wireu.PrePolicyRailAnnounce, InputASN4: true,
+	})
 	t.Cleanup(func() {
 		r.peerMu.Lock()
-		for _, entries := range r.ribOut[702] {
-			for _, entry := range entries {
-				entry.release()
-			}
-		}
+		r.ribOut.ReleaseAndDeletePeer(702)
 		r.peerMu.Unlock()
 	})
 	return r, key
@@ -326,9 +316,9 @@ func TestRIBOwnerExcludedResendRetriesOvertakenReplay(t *testing.T) {
 						events = append(events, "ack")
 						if overtakenOnce {
 							r.peerMu.Lock()
-							entry := r.ribOut[702][family.IPv4Unicast][key]
+							entry := testRibOutGet(&r.ribOut, 702, family.IPv4Unicast, key)
 							entry.MsgID = 9002
-							r.ribOut[702][family.IPv4Unicast][key] = entry
+							r.ribOut.Set(702, family.IPv4Unicast, key, entry)
 							r.peerMu.Unlock()
 						}
 						return &rpc.UpdateRouteOutput{
@@ -379,9 +369,8 @@ func TestRIBOwnerExcludedResendRetriesOvertakenReplay(t *testing.T) {
 					case replayControlActionAck:
 						events = append(events, "ack")
 						r.peerMu.Lock()
-						if entry, exists := r.ribOut[702][family.IPv4Unicast][key]; exists {
+						if entry, exists := r.ribOut.Delete(702, family.IPv4Unicast, key); exists {
 							entry.release()
-							delete(r.ribOut[702][family.IPv4Unicast], key)
 						}
 						r.peerMu.Unlock()
 						return &rpc.UpdateRouteOutput{
@@ -601,9 +590,9 @@ func TestRIBOwnerExcludedResendRetriesOvertakenReplay(t *testing.T) {
 					if receipt == "1702" && !warnedOnce {
 						warnedOnce = true
 						r.peerMu.Lock()
-						entry := r.ribOut[702][family.IPv4Unicast][key]
+						entry := testRibOutGet(&r.ribOut, 702, family.IPv4Unicast, key)
 						entry.MsgID = 9102
-						r.ribOut[702][family.IPv4Unicast][key] = entry
+						r.ribOut.Set(702, family.IPv4Unicast, key, entry)
 						r.peerMu.Unlock()
 						return &rpc.UpdateRouteOutput{
 							Announced: 1,
@@ -636,9 +625,8 @@ func TestRIBOwnerExcludedResendRetriesOvertakenReplay(t *testing.T) {
 					receipt, _ := in.Meta[bgptypes.SentOwnerMessageMeta].(string)
 					events = append(events, "replay:"+receipt)
 					r.peerMu.Lock()
-					if entry, exists := r.ribOut[702][family.IPv4Unicast][key]; exists {
+					if entry, exists := r.ribOut.Delete(702, family.IPv4Unicast, key); exists {
 						entry.release()
-						delete(r.ribOut[702][family.IPv4Unicast], key)
 					}
 					r.peerMu.Unlock()
 					return &rpc.UpdateRouteOutput{

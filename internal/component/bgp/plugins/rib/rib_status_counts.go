@@ -63,14 +63,6 @@ func encodeRIBStatusCounts(counts map[string]ribStatusCount, distinct bool) map[
 
 // outDestinationCount uses the same semantic key as the advertised table,
 // without its per-path identifier.
-func outDestinationCount(routes map[ribOutKey]ribOutEntry) int {
-	if len(routes) == 0 {
-		return 0
-	}
-	distinct := make(map[ribOutKey]struct{}, len(routes))
-	for key := range routes {
-		key.PathID = 0
-		distinct[key] = struct{}{}
-	}
-	return len(distinct)
+func outDestinationCount(routes ribOutFamilyView) int {
+	return routes.DistinctPrefixCount()
 }

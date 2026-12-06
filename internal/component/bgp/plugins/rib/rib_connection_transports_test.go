@@ -67,7 +67,7 @@ func TestRIBSentOriginalConnectionSurvivesBothTransports(t *testing.T) {
 					PeerAddress: destination.String(), PeerAS: rpc.RemoteASOf(65001), LocalAS: 65000, MessageID: 99, RawMessage: &message})
 			} else {
 				peer := pluginapi.PeerInfo{PeerOwner: destinationOwner, ConnectionID: 812, Address: destination, PeerAS: rpc.RemoteASOf(65001), LocalAS: 65000}
-				data := format.AppendSentMessage(nil, &peer, message, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
+				data := format.AppendSentMessage(nil, &peer, &message, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull})
 				event, err := parseEvent(data)
 				require.NoError(t, err)
 				require.Equal(t, uint64(812), event.ConnectionID)
@@ -78,7 +78,7 @@ func TestRIBSentOriginalConnectionSurvivesBothTransports(t *testing.T) {
 				}
 				r.handleSent(event)
 			}
-			entry, found := r.ribOut[destinationOwner][fam][ribOutKey{Prefix: prefix}]
+			entry, found := r.ribOut.Get(destinationOwner, fam, ribOutKey{Prefix: prefix})
 			require.True(t, found, "useful sent route remains in the destination inventory")
 			require.Equal(t, sourceConnection, entry.SourceConnectionID)
 			require.Equal(t, uint64(81), entry.SourceOwner)
@@ -91,7 +91,7 @@ func TestRIBSentOriginalConnectionSurvivesBothTransports(t *testing.T) {
 				r.handleSentStructured(&rpc.StructuredEvent{PeerOwner: destinationOwner, ConnectionID: 812, PeerAddress: destination.String(), PeerAS: rpc.RemoteASOf(65001), LocalAS: 65000, MessageID: 99, RawMessage: &message})
 			} else {
 				peer := pluginapi.PeerInfo{PeerOwner: destinationOwner, ConnectionID: 812, Address: destination, PeerAS: rpc.RemoteASOf(65001), LocalAS: 65000}
-				event, err := parseEvent(format.AppendSentMessage(nil, &peer, message, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull}))
+				event, err := parseEvent(format.AppendSentMessage(nil, &peer, &message, bgptypes.ContentConfig{Encoding: pluginapi.EncodingJSON, Format: pluginapi.FormatFull}))
 				require.NoError(t, err)
 				if rail == "family-ops" {
 					event.RawNLRI = nil
@@ -99,18 +99,11 @@ func TestRIBSentOriginalConnectionSurvivesBothTransports(t *testing.T) {
 				}
 				r.handleSent(event)
 			}
-			local, found := r.ribOut[destinationOwner][fam][ribOutKey{Prefix: prefix}]
+			local, found := r.ribOut.Get(destinationOwner, fam, ribOutKey{Prefix: prefix})
 			require.True(t, found, "explicit local origin remains useful without a received connection")
 			require.True(t, local.LocalOrigin)
 			require.Zero(t, local.SourceConnectionID, "local replacement cannot inherit the former learned source connection")
-			for _, families := range r.ribOut {
-				for _, routes := range families {
-					for _, entry := range routes {
-						entry.release()
-					}
-				}
-			}
-			r.ribOut = make(map[uint64]map[family.Family]map[ribOutKey]ribOutEntry)
+			r.ribOut.ReleaseAll()
 		})
 	}
 	for _, invalid := range []any{float64(sourceConnection), "-1", "1.5", "18446744073709551616", nil} {

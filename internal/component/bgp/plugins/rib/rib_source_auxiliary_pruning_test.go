@@ -51,14 +51,7 @@ func TestGRSourceAuxiliaryDebtPrunesOnlyCompletedBatches(t *testing.T) {
 				}
 				r.sourceLeases.stop()
 				r.sourceLeases = nil
-				for _, destinations := range r.ribOut {
-					for _, routes := range destinations {
-						for _, entry := range routes {
-							entry.release()
-						}
-					}
-				}
-				r.ribOut = nil
+				r.ribOut.ReleaseAll()
 			})
 			source := netip.MustParseAddr("192.0.2.253")
 			grSourceCommandRoute(t, r, source, 1280, 41, 8280, 80, []byte{0xff, 0xff, 0, 7})

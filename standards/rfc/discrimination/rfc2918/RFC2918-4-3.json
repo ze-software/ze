@@ -14,55 +14,34 @@
     "rid": "RFC2918-4-3",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rib/rfc2918_config_static_test.go::TestRFC2918RefreshDoesNotSendToDownPeer",
-    "unit-sha": "c4dcae6e4bf2c19d",
+    "unit-sha": "923c3f010e29db10",
     "claim-sha": "cc8cea8b01d8ded9",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rib/rib_structured.go::handleRefreshStructured",
-    "producer-sha": "877df789f93608fb",
+    "producer-sha": "7781cecd656d0739",
     "break": "body of handleRefreshStructured replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC2918-4-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_InternalState",
-    "unit-sha": "3ddf80d223a19fbf",
+    "unit-sha": "41f4a541c4ed58e4",
     "claim-sha": "365dcdddfa2cf2a0",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rib/rib_commands.go::sendRoutes",
-    "producer-sha": "14f44ee159945932",
+    "producer-sha": "711a1c52182d0708",
     "break": "body of sendRoutes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC2918-4-3",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rib/rib_test.go::TestHandleRefresh_PeerNotUp",
-    "unit-sha": "539e42247bd1ad06",
+    "unit-sha": "0af184b51aeb3d0c",
     "claim-sha": "a95d33ce89b48447",
-    "route": "mutant",
+    "route": "revert",
     "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh.go::currentRefreshSession",
     "producer-sha": "74a51b7fe55339eb",
-    "break": "line 585: \"!r.peerUp[owner] ||\" -\u003e \"false ||\"",
-    "paired": [
-      {
-        "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh.go::replayLegacyRefresh",
-        "producer-sha": "b7be0ceb20c33740",
-        "break": "line 530: \"!r.peerUp[owner]\" -\u003e \"false\""
-      }
-    ],
-    "solo": [
-      {
-        "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh.go::currentRefreshSession",
-        "break": "line 585: \"!r.peerUp[owner] ||\" -\u003e \"false ||\"",
-        "seconds": 12,
-        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/plugins/rib\t0.014s"
-      },
-      {
-        "producer": "internal/component/bgp/plugins/rib/rib_selected_refresh.go::replayLegacyRefresh",
-        "break": "line 530: \"!r.peerUp[owner]\" -\u003e \"false\"",
-        "seconds": 12,
-        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/plugins/rib\t0.020s"
-      }
-    ]
+    "break": "body of currentRefreshSession replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC2918-4-3",

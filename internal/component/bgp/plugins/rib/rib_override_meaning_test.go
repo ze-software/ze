@@ -227,7 +227,7 @@ func seedOverrideMeaningRows(t *testing.T, r *RIBManager) {
 
 	localPref := uint32(200)
 	r.peerMeta[2] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.2")}
-	r.ribOut[2] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 2, map[family.Family]map[string]*Route{
 		fam: {
 			"172.16.0.0/24": {
 				Family:              fam,
@@ -244,13 +244,7 @@ func seedOverrideMeaningRows(t *testing.T, r *RIBManager) {
 	t.Cleanup(func() {
 		first.Release()
 		third.Release()
-		for _, families := range r.ribOut {
-			for _, entries := range families {
-				for _, entry := range entries {
-					entry.release()
-				}
-			}
-		}
+		r.ribOut.ReleaseAll()
 	})
 }
 

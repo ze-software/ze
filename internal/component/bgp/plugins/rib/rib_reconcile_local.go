@@ -231,9 +231,8 @@ func ribOutKeyLabel(key ribOutKey, entry ribOutEntry) string {
 //
 // Caller MUST hold r.peerMu.
 func (r *RIBManager) collectReconcileExportLocalLocked(destinationOwner, sessionID uint64, selectedKeys map[advertiseKey]struct{}) ([]replayGroup, int) {
-	peerFamilies := r.ribOut[destinationOwner]
 	// refuse-by-default: guards reconcileExportLocal -- a peer with zero advertised routes has no ribOut bucket yet
-	if peerFamilies == nil {
+	if !r.ribOut.HasPeer(destinationOwner) {
 		return nil, 0
 	}
 
@@ -248,74 +247,73 @@ func (r *RIBManager) collectReconcileExportLocalLocked(destinationOwner, session
 	groups := make(map[groupKey]*pendingGroup)
 	skippedUnrecorded := 0
 
-	for fam, familyRoutes := range peerFamilies {
-		for key, entry := range familyRoutes {
-			if !entry.LocalOrigin {
-				continue
-			}
-			if entry.ConfigStatic {
-				continue
-			}
-			if sessionID > 0 {
-				if entry.DestinationSession != sessionID {
-					continue
-				}
-			}
-			if len(selectedKeys) > 0 {
-				if advKey, ok := ribOutAdvertiseKey(fam, key, entry); ok {
-					if _, owned := selectedKeys[advKey]; owned {
-						continue
-					}
-				}
-			}
-			if entry.InputKind == ribOutInputUnrecorded {
-				// Fail closed: never read or replay post-policy AttrHandle bytes
-				// when no pre-policy export input was recorded.
-				unrecorded := Route{
-					Family: fam,
-					Prefix: ribOutKeyLabel(key, entry),
-					MsgID:  entry.MsgID,
-				}
-				entry.stampReplayInput(&unrecorded)
-				skippedUnrecorded++
-				continue
-			}
-
-			_, receivedLLGRStale := r.sentSourceState(fam, key, entry)
-			gk := groupKey{
-				Family:            fam,
-				AttrHandle:        entry.AttrHandle,
-				PathID:            key.PathID,
-				StaleLevel:        storage.AdvertisedStaleLevel(entry.StaleLevel, receivedLLGRStale),
-				AddPath:           entry.AddPath,
-				NextHop:           entry.NextHop,
-				SourcePeer:        entry.SourcePeer,
-				MessageID:         entry.MsgID,
-				SourceID:          entry.SourceID,
-				SourceOwner:       entry.SourceOwner,
-				SourcePath:        entry.SourcePath,
-				SourceAddPath:     entry.SourceAddPath,
-				LocalOrigin:       entry.LocalOrigin,
-				SourceMessage:     entry.SourceMessageID,
-				SourcePolicyEpoch: entry.SourcePolicyEpoch,
-				Input:             entry.replayInputKey(),
-			}
-			pg, ok := groups[gk]
-			if !ok {
-				pg = &pendingGroup{
-					key:        gk,
-					firstKey:   key,
-					firstEntry: entry,
-					minMsgID:   entry.MsgID,
-				}
-				groups[gk] = pg
-			}
-			pg.prefixes = append(pg.prefixes, ribOutKeyLabel(key, entry))
-			if entry.MsgID < pg.minMsgID {
-				pg.minMsgID = entry.MsgID
+	r.ribOut.RangePeer(destinationOwner, func(fam family.Family, key ribOutKey, entry ribOutEntry) bool {
+		if !entry.LocalOrigin {
+			return true
+		}
+		if entry.ConfigStatic {
+			return true
+		}
+		if sessionID > 0 {
+			if entry.DestinationSession != sessionID {
+				return true
 			}
 		}
-	}
+		if len(selectedKeys) > 0 {
+			if advKey, ok := ribOutAdvertiseKey(fam, key, entry); ok {
+				if _, owned := selectedKeys[advKey]; owned {
+					return true
+				}
+			}
+		}
+		if entry.InputKind == ribOutInputUnrecorded {
+			// Fail closed: never read or replay post-policy AttrHandle bytes
+			// when no pre-policy export input was recorded.
+			unrecorded := Route{
+				Family: fam,
+				Prefix: ribOutKeyLabel(key, entry),
+				MsgID:  entry.MsgID,
+			}
+			entry.stampReplayInput(&unrecorded)
+			skippedUnrecorded++
+			return true
+		}
+
+		_, receivedLLGRStale := r.sentSourceState(fam, key, entry)
+		gk := groupKey{
+			Family:            fam,
+			AttrHandle:        entry.AttrHandle,
+			PathID:            key.PathID,
+			StaleLevel:        storage.AdvertisedStaleLevel(entry.StaleLevel, receivedLLGRStale),
+			AddPath:           entry.AddPath,
+			NextHop:           entry.NextHop,
+			SourcePeer:        entry.SourcePeer,
+			MessageID:         entry.MsgID,
+			SourceID:          entry.SourceID,
+			SourceOwner:       entry.SourceOwner,
+			SourcePath:        entry.SourcePath,
+			SourceAddPath:     entry.SourceAddPath,
+			LocalOrigin:       entry.LocalOrigin,
+			SourceMessage:     entry.SourceMessageID,
+			SourcePolicyEpoch: entry.SourcePolicyEpoch,
+			Input:             entry.replayInputKey(),
+		}
+		pg, ok := groups[gk]
+		if !ok {
+			pg = &pendingGroup{
+				key:        gk,
+				firstKey:   key,
+				firstEntry: entry,
+				minMsgID:   entry.MsgID,
+			}
+			groups[gk] = pg
+		}
+		pg.prefixes = append(pg.prefixes, ribOutKeyLabel(key, entry))
+		if entry.MsgID < pg.minMsgID {
+			pg.minMsgID = entry.MsgID
+		}
+		return true
+	})
 
 	if len(groups) == 0 {
 		return nil, skippedUnrecorded

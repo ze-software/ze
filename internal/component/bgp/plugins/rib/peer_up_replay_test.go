@@ -50,17 +50,17 @@ func stateEventFor(t *testing.T, state string, session uint64) *Event {
 func oneRouteRibOut(t *testing.T, r *RIBManager) {
 	t.Helper()
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr(replayTestPeer)}
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: {
 			"10.0.0.0/24": {MsgID: 9, Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
 		},
 	})
 	// This fixture represents a locally injected route, not a source-less
 	// forwarded route. Production sent receipts name that origin explicitly.
-	for key, entry := range r.ribOut[1][family.IPv4Unicast] {
+	r.ribOut.UpdateFamily(1, family.IPv4Unicast, func(_ ribOutKey, entry *ribOutEntry) (bool, bool) {
 		entry.LocalOrigin = true
-		r.ribOut[1][family.IPv4Unicast][key] = entry
-	}
+		return true, false
+	})
 }
 
 // TestPeerUpReplaySkippedOnFirstSession is the regression for the second duplicate
@@ -88,7 +88,7 @@ func TestPeerUpReplaySkippedOnFirstSession(t *testing.T) {
 		"the suppressed duplicate must be visible; a guard that neither denies nor speaks does not exist")
 	assert.NotContains(t, out, "update-route failed",
 		"no route command may be attempted: attempting one IS the duplicate")
-	assert.Len(t, r.ribOut[1], 1,
+	assert.Equal(t, 1, r.ribOut.PeerFamilyCount(1),
 		"declining to replay must not discard the Adj-RIB-Out itself")
 }
 
@@ -239,13 +239,13 @@ func TestPeerUpReplayAsyncDoesNotDeadlockDirectBridge(t *testing.T) {
 	}
 	r.peerMu.Lock()
 	r.peerMeta[1] = &peerMetadata{Address: netip.MustParseAddr(replayTestPeer)}
-	r.ribOut[1] = testRibOutFamilyMap(map[family.Family]map[string]*Route{
+	setTestRibOutFamilyMap(&r.ribOut, 1, map[family.Family]map[string]*Route{
 		family.IPv4Unicast: routes,
 	})
-	for key, entry := range r.ribOut[1][family.IPv4Unicast] {
+	r.ribOut.UpdateFamily(1, family.IPv4Unicast, func(_ ribOutKey, entry *ribOutEntry) (bool, bool) {
 		entry.LocalOrigin = true
-		r.ribOut[1][family.IPv4Unicast][key] = entry
-	}
+		return true, false
+	})
 	r.peerMu.Unlock()
 
 	// Run handleStructuredState on the same goroutine that drains eventChan.

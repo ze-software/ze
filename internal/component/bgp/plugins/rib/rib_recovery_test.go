@@ -21,13 +21,7 @@ import (
 func recoveryTestCleanup(t *testing.T, r *RIBManager) {
 	t.Helper()
 	t.Cleanup(func() {
-		for _, families := range r.ribOut {
-			for _, routes := range families {
-				for _, entry := range routes {
-					entry.release()
-				}
-			}
-		}
+		r.ribOut.ReleaseAll()
 	})
 }
 
@@ -248,7 +242,7 @@ func TestRecoveryElectsWithoutSentEntry(t *testing.T) {
 	dest := netip.MustParseAddr("192.0.2.20")
 	prefix := []byte{24, 198, 51, 100}
 	recoveryReceived(t, r, source, 102, 702, prefix, 100, 81, false, nil)
-	require.Empty(t, r.ribOut[201])
+	require.Equal(t, 0, r.ribOut.PeerLen(201))
 	request := ribevents.RecoveryRequest{Destination: dest, DestinationOwner: 201, Family: family.IPv4Unicast,
 		Keys: []ribevents.RecoveryKey{recoveryKey(prefix)}}
 	outcomes, err := r.recoveryRoutes(request)
@@ -475,14 +469,14 @@ func TestRecoveryAddPathDepartureWithdrawsEverySentIdentifier(t *testing.T) {
 				key, ok := ribOutRouteKeyForAction(tc.fam, sent, true, true)
 				require.True(t, ok)
 				ids[key.PathID] = true
-				require.Contains(t, r.ribOut[201][tc.fam], key)
+				require.Contains(t, testRibOutFamilySnapshot(&r.ribOut, 201, tc.fam), key)
 				if tc.fam.SAFI == family.SAFIMPLSLabel || tc.fam.SAFI == family.SAFIVPN {
 					require.Equal(t, []byte{0x80, 0, 0}, sent[5:8])
 				}
 				r.handleSent(nativeSentEvent(t, dest, 201, 101, tc.fam, sent, nil, true, true))
 			}
 			require.Equal(t, map[uint32]bool{0: true, 7: true, 99: true}, ids)
-			require.Len(t, r.ribOut[201][tc.fam], 1, "only the survivor remains")
+			require.Equal(t, 1, r.ribOut.FamilyLen(201, tc.fam), "only the survivor remains")
 			// RFC 7911 Section 3: repeating DOWN cannot withdraw a different path.
 			outcomes, err = r.recoveryRoutes(request)
 			require.NoError(t, err)
@@ -512,7 +506,7 @@ func TestRecoveryLabeledKeyMatchesNativeSentStack(t *testing.T) {
 	asked := []byte{48, 0, 9, 1, 198, 51, 100}
 	identity, err := recoveryIdentity(fam, asked, false)
 	require.NoError(t, err)
-	require.Contains(t, r.ribOut[201][fam], identity, "the one-label key names the advertised stack's identity")
+	require.Contains(t, testRibOutFamilySnapshot(&r.ribOut, 201, fam), identity, "the one-label key names the advertised stack's identity")
 	outcomes, err := r.recoveryRoutes(ribevents.RecoveryRequest{Destination: dest, DestinationOwner: 201, Family: fam,
 		Keys: []ribevents.RecoveryKey{recoveryKey(asked, 101)}})
 	require.NoError(t, err)
@@ -577,7 +571,7 @@ func TestRecoveryBatchedIdentitiesShareOneElectionResult(t *testing.T) {
 	for _, sent := range unique {
 		r.handleSent(nativeSentEvent(t, destination, 201, 101, request.Family, sent, nil, true, true))
 	}
-	require.Len(t, r.ribOut[201][request.Family], 64, "only the survivors remain")
+	require.Equal(t, 64, r.ribOut.FamilyLen(201, request.Family), "only the survivors remain")
 	outcomes, err = r.recoveryRoutes(request)
 	require.NoError(t, err)
 	for _, outcome := range outcomes {
@@ -678,7 +672,9 @@ func TestRecoverySentNLRIRefusalFailsTheAnswer(t *testing.T) {
 	request := ribevents.RecoveryRequest{Family: fam, SentAddPath: true,
 		Keys: []ribevents.RecoveryKey{recoveryKey([]byte{24, 198, 51}, 101)}}
 	outcomes := make([]ribevents.RecoveryOutcome, 1)
-	err = recoverySentAddPathLocked(&request, []ribOutKey{identity}, map[ribOutKey]ribOutEntry{broken: entry}, outcomes)
+	var store ribOutStore
+	store.Set(1, fam, broken, entry)
+	err = recoverySentAddPathLocked(&request, []ribOutKey{identity}, store.FamilyView(1, fam), outcomes)
 	require.Error(t, err, "a refused sent identity must fail the answer")
 }
 

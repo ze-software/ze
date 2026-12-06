@@ -179,11 +179,12 @@ func (r *RIBManager) detailAdvertisements(fam family.Family, prefix netip.Prefix
 	}
 	r.peerMu.RLock()
 	owners := make([]uint64, 0)
-	for owner, tables := range r.ribOut {
-		if len(tables[fam]) != 0 {
+	r.ribOut.RangePeers(func(owner uint64) bool {
+		if r.ribOut.HasFamily(owner, fam) {
 			owners = append(owners, owner)
 		}
-	}
+		return true
+	})
 	r.peerMu.RUnlock()
 	slices.Sort(owners)
 	peers := make([]detailAdvertisedPeer, 0)
@@ -197,7 +198,7 @@ func (r *RIBManager) detailAdvertisements(fam family.Family, prefix netip.Prefix
 		}
 		peer := detailAdvertisedPeer{Peer: address.String(), Owner: owner}
 		found := false
-		routes := r.ribOut[owner][fam]
+		routes := r.ribOut.FamilyView(owner, fam)
 		for entry := range sentPathsAtPrefix(routes, needle, labeled, r.sentUsesSingleKeyLocked(owner, fam)) {
 			if !found {
 				peers = append(peers, peer)
@@ -218,25 +219,29 @@ func (r *RIBManager) detailAdvertisements(fam family.Family, prefix netip.Prefix
 	return peers, bySource
 }
 
-func sentPathsAtPrefix(routes map[ribOutKey]ribOutEntry, needle, labeled ribOutKey, singleKey bool) iter.Seq[ribOutEntry] {
+func sentPathsAtPrefix(routes ribOutFamilyView, needle, labeled ribOutKey, singleKey bool) iter.Seq[ribOutEntry] {
 	return func(yield func(ribOutEntry) bool) {
 		if singleKey {
-			if entry, exists := routes[needle]; exists && !yield(entry) {
+			if entry, exists := routes.Get(needle); exists && !yield(entry) {
 				return
 			}
 			if labeled.Native != "" {
-				if entry, exists := routes[labeled]; exists {
+				if entry, exists := routes.Get(labeled); exists {
 					yield(entry)
 				}
 			}
 			return
 		}
-		for key, entry := range routes {
+		routes.Range(func(key ribOutKey, entry ribOutEntry) bool {
 			key.PathID = 0
-			if (key == needle || labeled.Native != "" && key == labeled) && !yield(entry) {
-				return
+			if key == needle {
+				return yield(entry)
 			}
-		}
+			if labeled.Native != "" && key == labeled {
+				return yield(entry)
+			}
+			return true
+		})
 	}
 }
 

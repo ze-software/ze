@@ -37,7 +37,7 @@ func TestRFC8212SourcePolicyRIBAbortBeforeApply(t *testing.T) {
 	require.Equal(t, 1, f.sourceCandidates(t, shared))
 	require.Equal(t, events, f.bus.eventCount(), "an abort before apply publishes nothing")
 	require.Len(t, f.commands, commands, "an abort before apply writes nothing downstream")
-	sent := r.ribOut[sourcePolicyDestinationPeerOwner][family.IPv4Unicast][ribOutKey{Prefix: netip.MustParsePrefix("10.1.0.0/24")}]
+	sent := testRibOutGet(&r.ribOut, sourcePolicyDestinationPeerOwner, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix("10.1.0.0/24")})
 	require.Equal(t, uint64(5), sent.SourcePolicyEpoch, "the sent inventory is untouched")
 	require.Nil(t, r.sourcePolicy[sourcePolicyPeerOwner].received, "abort releases the pins")
 	require.NoError(t, runSourcePolicy(t, r, rpc.SourcePolicyAbort, "tx1", f.source, 5, 0), "duplicate abort")

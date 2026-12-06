@@ -67,13 +67,14 @@ func (r *RIBManager) replayConfiguredSent(ctx context.Context, input rpc.SelectR
 		if live {
 			state.pending = make([]configuredRefreshItem, 0)
 			seen := make(map[configuredRefreshItem]struct{})
-			for key, entry := range rows {
+			rows.Range(func(key ribOutKey, entry ribOutEntry) bool {
 				if entry.configuredForSession(input.DestinationSession) {
 					item := configuredRefreshItem{key: key, addPath: entry.AddPath}
 					seen[item] = struct{}{}
 					state.pending = append(state.pending, item)
 				}
-			}
+				return true
+			})
 			pendingRows := r.collectPendingDesiredLocked(input.PeerOwner, input.DestinationSession, fam, true)
 			for _, p := range pendingRows {
 				item := configuredRefreshItem{key: p.key, addPath: p.addPath}
@@ -96,7 +97,7 @@ func (r *RIBManager) replayConfiguredSent(ctx context.Context, input rpc.SelectR
 		item := state.pending[0]
 		r.peerMu.RLock()
 		rows, live := r.configuredRefreshFamilyLocked(peer, input, fam)
-		entry, hasHeld := rows[item.key]
+		entry, hasHeld := rows.Get(item.key)
 		if hasHeld && !entry.configuredForSession(input.DestinationSession) {
 			hasHeld = false
 		}
@@ -193,15 +194,15 @@ func (r *RIBManager) replayConfiguredSent(ctx context.Context, input rpc.SelectR
 
 // configuredRefreshFamilyLocked borrows the exact active destination's SENT
 // family while peerMu is held. The worker releases peerMu before the SDK call.
-func (r *RIBManager) configuredRefreshFamilyLocked(peer netip.Addr, input rpc.SelectRefreshInput, fam family.Family) (map[ribOutKey]ribOutEntry, bool) {
+func (r *RIBManager) configuredRefreshFamilyLocked(peer netip.Addr, input rpc.SelectRefreshInput, fam family.Family) (ribOutFamilyView, bool) {
 	meta := r.peerMeta[input.PeerOwner]
 	if input.PeerOwner == 0 || input.DestinationSession == 0 || !r.peerUp[input.PeerOwner] || meta == nil {
-		return nil, false
+		return ribOutFamilyView{}, false
 	}
 	if meta.Address != peer || !meta.refreshOrdinary || meta.refreshOwner != input.PeerOwner || meta.refreshSession != input.DestinationSession {
-		return nil, false
+		return ribOutFamilyView{}, false
 	}
-	return r.ribOut[input.PeerOwner][fam], true
+	return r.ribOut.FamilyView(input.PeerOwner, fam), true
 }
 
 func sendConfiguredRefreshRoute(ctx context.Context, input rpc.SelectRefreshInput, route *Route,
