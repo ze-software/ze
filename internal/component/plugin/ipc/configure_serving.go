@@ -37,13 +37,13 @@ func (pc *PluginConn) SendConfigureServing(
 		case request, ok := <-pc.mux.Requests():
 			if !ok {
 				cancel()
-				<-done
+				<-done //nolint:errcheck // joins the canceled worker; this path answers its own error
 				return rpc.ErrMuxConnClosed
 			}
 			consumed, err := serve(request)
 			if err != nil {
 				cancel()
-				<-done
+				<-done //nolint:errcheck // joins the canceled worker; this path answers its own error
 				return err
 			}
 			if consumed {
@@ -55,7 +55,7 @@ func (pc *PluginConn) SendConfigureServing(
 			return <-done
 		case <-ctx.Done():
 			cancel()
-			<-done
+			<-done //nolint:errcheck // joins the canceled worker; this path answers its own error
 			return ctx.Err()
 		}
 	}

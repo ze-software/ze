@@ -251,7 +251,7 @@ func startISISRuntimeRollbackPluginWithBackend(t *testing.T, bridged bool, initi
 		control.serve(ctx)
 	}()
 	var bridge *rpc.DirectBridge
-	var conn net.Conn = pluginEnd
+	conn := pluginEnd
 	if bridged {
 		bridge = rpc.NewDirectBridge()
 		bridge.SetDispatchRPC(func(_ context.Context, method string, _ json.RawMessage) (json.RawMessage, error) {

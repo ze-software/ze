@@ -26,10 +26,13 @@ const (
 	// leaves first.
 	failedRowsMax = 16
 	// fetchAnswerWaitDefault bounds how long the fetch command waits for its
-	// fetch. A plugin command is cut at 30 seconds and the command
-	// declaration has no field for a longer bound yet, so the command answers
-	// before the cut: a fetch that runs longer goes on in the worker, and the
-	// listing shows it fetching, then present, or failed with its code.
+	// fetch. The command declares a bound of one hour, but a forked plugin's
+	// SDK answers execute-command on its socket loop
+	// (pkg/plugin/sdk/sdk_dispatch.go), so a handler that waited for the
+	// whole fetch would hold every other callback of the plugin. The command
+	// answers early instead: a fetch that runs longer goes on in the worker,
+	// and the listing shows it fetching, then present, or failed with its
+	// code.
 	fetchAnswerWaitDefault = 20 * time.Second
 )
 
@@ -83,10 +86,11 @@ func (e *fetchError) Unwrap() error { return e.err }
 // store's one worker, so fetches run one at a time and at most eight wait. A
 // fetch of a reference already queued or running is joined, never repeated.
 //
-// The answer wait exists because a plugin command is cut at 30 seconds: a
-// fetch that takes longer is answered with an operator error that says it is
-// still running and names the listing, and it goes on to its end in the
-// worker, so the cut costs the caller the wait and never the image.
+// The answer wait exists because a forked plugin answers its commands on the
+// SDK's socket loop (fetchAnswerWaitDefault): a fetch that takes longer is
+// answered with an operator error that says it is still running and names the
+// listing, and it goes on to its end in the worker, so the early answer costs
+// the caller the wait and never the image.
 func (s *Store) FetchImage(ctx context.Context, text string) (container.FetchAnswer, error) {
 	reference, err := registry.ParseReference(text)
 	if err != nil {
@@ -111,7 +115,7 @@ func (s *Store) FetchImage(ctx context.Context, text string) (container.FetchAns
 	case <-wait.C:
 		return container.FetchAnswer{}, opererr.New(
 			"image "+reference.String()+" is still being fetched, and the command answers before its fetch ends",
-			"a plugin command is answered within 30 seconds; the fetch goes on, and the image listing shows its bytes received, then the image present, or the failure and its code",
+			"the command answers within 20 seconds and does not wait for the whole fetch; the fetch goes on, and the image listing shows its bytes received, then the image present, or the failure and its code",
 			container.FixShowImageList,
 		)
 	case <-ctx.Done():

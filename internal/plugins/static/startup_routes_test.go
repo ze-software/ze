@@ -68,7 +68,9 @@ func TestStaticStartupRoutesWaitForAllPluginsReady(t *testing.T) {
 				case "ze-plugin-engine:route-install":
 					if !runtime.Load() {
 						premature.Add(1)
-						err = mux.SendError(ctx, request.ID, "route-install is unavailable during configure; call it after ready")
+						// The answer the engine gives a call made before ready
+						// (refuseStartupEngineOp in plugin/server).
+						err = mux.SendError(ctx, request.ID, "method ze-plugin-engine:route-install is unavailable until the plugin's startup handshake ends; call it after ready, from OnStarted or a later callback")
 						break
 					}
 					var input rpc.RouteInstallInput

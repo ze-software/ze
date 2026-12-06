@@ -44,8 +44,7 @@ func saveTime(ctx context.Context, client stateClient, t time.Time) error {
 	callCtx, cancel := context.WithTimeout(ctx, stateCallTimeout)
 	defer cancel()
 	if err := client.StatePut(callCtx, zefs.KeyNTPLastTime.Pattern, buf); err != nil {
-		var stateErr *rpc.StateError
-		if errors.As(err, &stateErr) {
+		if stateErr, isState := errors.AsType[*rpc.StateError](err); isState {
 			if stateErr.Status == rpc.StateUnavailable {
 				return nil
 			}

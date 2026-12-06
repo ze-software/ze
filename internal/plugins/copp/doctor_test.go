@@ -56,7 +56,7 @@ func TestDoctorCheckCoppWithConfig(t *testing.T) {
 func TestCoppDoctorNamesMissingDropTerm(t *testing.T) {
 	tree := config.NewTree()
 	tree.GetOrCreateContainer("control-plane-protection").GetOrCreateContainer("bgp").Set("rate", "100/second")
-	tree.GetOrCreateContainer("bgp").AddListEntry("peer", "edge", peerTree("192.0.2.1"))
+	tree.GetOrCreateContainer("bgp").AddListEntry("peer", "edge", peerTree())
 
 	want, err := expectedTable(tree)
 	if err != nil {
@@ -106,9 +106,9 @@ func TestCoppDoctorNamesMissingDropTerm(t *testing.T) {
 	}
 }
 
-// peerTree is a static BGP peer whose remote address is ip.
-func peerTree(ip string) *config.Tree {
+// peerTree is a static BGP peer whose remote address is 192.0.2.1.
+func peerTree() *config.Tree {
 	peer := config.NewTree()
-	peer.GetOrCreateContainer("connection").GetOrCreateContainer("remote").Set("ip", ip)
+	peer.GetOrCreateContainer("connection").GetOrCreateContainer("remote").Set("ip", "192.0.2.1")
 	return peer
 }

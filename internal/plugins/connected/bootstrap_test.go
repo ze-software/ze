@@ -236,7 +236,7 @@ func startBootstrapConsumer(t *testing.T, mode string, addresses map[string]json
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	pluginEnd, engineEnd := net.Pipe()
 	h := &bootstrapHost{ctx: ctx, mux: rpc.NewMuxConn(rpc.NewConn(engineEnd, engineEnd)), seen: make(chan string, 64), rib: locrib.NewRIB(), addresses: addresses, stopped: make(chan struct{})}
-	var conn net.Conn = pluginEnd
+	conn := pluginEnd
 	if mode == "direct" {
 		h.bridge = rpc.NewDirectBridge()
 		h.bridge.SetDispatchRPC(func(_ context.Context, method string, body json.RawMessage) (json.RawMessage, error) {

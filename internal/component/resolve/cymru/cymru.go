@@ -95,7 +95,7 @@ func originCacheKey(ip string) string {
 // AS" and "I could not find out" are never reported as each other. Only a
 // name is cached, so an AS Team Cymru does not name is asked again on the
 // next lookup. The lookup ends at ctx's deadline when the TXT resolver
-// honours it, as the hub's does (cmd/ze/hub/main_system.go newResolvers).
+// honors it, as the hub's does (cmd/ze/hub/main_system.go newResolvers).
 func (r *CymruResolver) LookupASNName(ctx context.Context, asn uint32) (string, error) {
 	key := "asn:" + textbuf.StringUint32(asn)
 

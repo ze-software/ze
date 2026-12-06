@@ -126,12 +126,6 @@ type sharedCoSReportPending struct{ access *sharedCoSAccess }
 func (pending *sharedCoSReportPending) sharedOwner() *sharedCoSAccess { return pending.access }
 func (*sharedCoSReportPending) sharedAccessState()                    {}
 
-// readSharedMaps is an observation, never a config-derived default. GetLink's
-// VLAN type is the backend's declaration that its map fields were reported.
-func (h *cosHandler) readSharedMaps(name string) (coreCos.Profile, error) {
-	return readSharedAccessMaps(h.readLink, name)
-}
-
 func readSharedAccessMaps(read func(string) (*iface.InterfaceInfo, error), name string) (coreCos.Profile, error) {
 	link, err := read(name)
 	if err != nil {

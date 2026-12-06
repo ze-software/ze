@@ -253,7 +253,7 @@ func schemaStopFix(entry *server.LastStopEntry, at string) string {
 // (registry.MissingDependencyError).
 //
 // Boot also adds the data-plane writer a NeedsDataPlane producer needs
-// (appendDataPlaneWriter); plugin-dataplane-writer reports that refusal
+// (appendDataPlaneWriterWithReason); plugin-dataplane-writer reports that refusal
 // (check_dataplane_writer.go), so it is not repeated here.
 func checkPluginAutoload(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	// A context holding no *config.Tree, and a nil one, are both no parsed

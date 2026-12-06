@@ -43,8 +43,7 @@ func registerCleanupCommand(handlers map[string]func([]string, string) (string, 
 
 func sharedCoSCleanupFailure(result sharedCoSCleanupResult, cause error) (string, any, error) {
 	fix := cleanupFix
-	var unavailable *originalCoSTargetUnavailable
-	if errors.As(cause, &unavailable) {
+	if _, unavailable := errors.AsType[*originalCoSTargetUnavailable](cause); unavailable {
 		fix = originalCoSTargetFix
 	}
 	refusal := opererr.Wrap(cause, fmt.Sprintf("Class-of-service cleanup did not finish: attempted=%d recovered=%d", result.Attempted, result.Recovered),

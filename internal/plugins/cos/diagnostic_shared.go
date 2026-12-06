@@ -48,8 +48,7 @@ func (h *cosHandler) policyFailure(labels sessionDiagnostic, name, profile strin
 // Caller MUST hold h.mu and pass the retained original access and raw cause.
 func (h *cosHandler) cleanupFailure(access *sharedCoSAccess, labels sessionDiagnostic, cause error) error {
 	fix := cleanupFix
-	var unavailable *originalCoSTargetUnavailable
-	if errors.As(cause, &unavailable) {
+	if _, unavailable := errors.AsType[*originalCoSTargetUnavailable](cause); unavailable {
 		fix = originalCoSTargetFix
 	}
 	if _, unowned := access.target.(*unresolvedCoSTarget); unowned {

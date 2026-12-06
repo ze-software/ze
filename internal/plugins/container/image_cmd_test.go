@@ -22,10 +22,8 @@ import (
 // Method: marshal the plugin's declarations as the SDK sends them, and read
 // the bound key, "timeout" in whole seconds, of the two commands.
 //
-// Red until the plugin protocol carries a command's own bound: the Stage 1
-// command declaration has no such field, and adding one changes the public
-// plugin protocol, which waits for the owner's agreement
-// (spec-container-2-image-store, "Deviations from Plan").
+// MUTATION: drop Timeout from the fetch declaration. The fetch then declares
+// no timeout key and is cut at the 30-second default.
 func TestFetchCommandDeclaresItsBound(t *testing.T) {
 	encoded, err := json.Marshal(commandDecls())
 	if err != nil {

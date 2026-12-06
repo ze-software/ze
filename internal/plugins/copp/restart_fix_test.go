@@ -26,7 +26,7 @@ import (
 func TestCoppDoctorNamesTheRestartForThisProcess(t *testing.T) {
 	tree := config.NewTree()
 	tree.GetOrCreateContainer("control-plane-protection").GetOrCreateContainer("bgp").Set("rate", "100/second")
-	tree.GetOrCreateContainer("bgp").AddListEntry("peer", "edge", peerTree("192.0.2.1"))
+	tree.GetOrCreateContainer("bgp").AddListEntry("peer", "edge", peerTree())
 
 	saved := readKernelTables
 	readKernelTables = func() ([]firewall.Table, error) { return nil, nil }

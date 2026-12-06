@@ -5,6 +5,7 @@
 package plugin
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -107,10 +108,8 @@ func PathSegments(path string) []string {
 		return nil
 	}
 	parts := strings.Split(trimmed, "/")
-	for _, seg := range parts {
-		if seg == "" {
-			return nil
-		}
+	if slices.Contains(parts, "") {
+		return nil
 	}
 	return parts
 }

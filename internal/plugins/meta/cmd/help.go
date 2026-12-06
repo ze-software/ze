@@ -34,7 +34,14 @@ func init() {
 		pluginserver.RPCRegistration{WireMethod: "ze-meta:bgp-event-list", Handler: handleBgpEventList},
 		pluginserver.RPCRegistration{WireMethod: "ze-meta:event-monitor", Handler: pluginserver.StreamingOnlyRPC},
 	)
+	// The help answer is one record about one command, whose lists vary with
+	// the command asked about; without the declaration `| count` would count
+	// the pipe operations of a record that holds one list.
+	command.RegisterShape([]string{cmdShowCommandHelp}, command.ShapeDoc)
 }
+
+// cmdShowCommandHelp is the command path of ze-meta:bgp-command-help.
+const cmdShowCommandHelp = "show command help"
 
 func bgpEventTypes() []string {
 	names := events.ValidEventNames(bgpevents.Namespace)

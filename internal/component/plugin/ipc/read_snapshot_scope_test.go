@@ -60,7 +60,7 @@ func TestRawSnapshotReadKeepsExactConnectionScope(t *testing.T) {
 				cleanup, finish := context.WithTimeout(context.Background(), time.Second)
 				defer finish()
 				select {
-				case <-done: // Early assertion failure intentionally closes the owned pipe.
+				case <-done: //nolint:errcheck // Early assertion failure intentionally closes the owned pipe.
 				case <-cleanup.Done():
 					t.Error("raw snapshot provider did not join")
 				}

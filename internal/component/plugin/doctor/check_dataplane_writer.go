@@ -24,7 +24,7 @@ import (
 // no plugin programs the data plane the config selects, or this build
 // compiled that writer out. It keys on the registration, never on a list of
 // producers, and asks registry.DataPlaneWriter, the judgement the daemon
-// makes (Server.appendDataPlaneWriter).
+// makes (Server.appendDataPlaneWriterWithReason).
 func checkDataPlaneWriter(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 	// A context holding no *config.Tree, and a nil one, are both no parsed
 	// config: one fact, one guard.

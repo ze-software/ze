@@ -300,7 +300,7 @@ func TestISISLocatorOriginatorSnapshot(t *testing.T) {
 		})
 		bgplsStoreLSP(t, eng, lsdb.Level1, pe3, 1, 1200, []packet.TLV{
 			testTLV140(addrPE3),
-			packet.TLV{Type: tlvMTIPv6Reachability, Value: []byte{0, 2, 0, 0, 0, 10, 0, 64, 0x20, 0x01}},
+			{Type: tlvMTIPv6Reachability, Value: []byte{0, 2, 0, 0, 0, 10, 0, 64, 0x20, 0x01}},
 			testTLV27(testTLV27Entry(tlv237Loc, testPrefixFlagsSubTLV(0))),
 		})
 

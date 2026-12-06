@@ -60,15 +60,19 @@ const (
 	fixShowImageList        = "ze show container image list"
 )
 
+// fetchCommandTimeoutSeconds is the bound the fetch and the update declare
+// (rpc.CommandDecl.Timeout): one hour, the ceiling the protocol allows, since
+// a fetch of a large image over a slow link takes minutes.
+const fetchCommandTimeoutSeconds = rpc.CommandTimeoutCeilingSeconds
+
 // imageCommandDecls are the image commands this plugin answers (SDK Stage
 // 1), in the order of the operator surface's command table. commandDecls
 // declares them after the restart, so the registration and the engine entry
 // declare the same list.
 //
 // The fetch and the update run for minutes, and a plugin command is bounded
-// at 30 seconds unless it declares its own bound. The command declaration has
-// no field for a bound yet: adding one changes the plugin protocol and waits
-// for the owner, so TestFetchCommandDeclaresItsBound stays red until it lands.
+// at 30 seconds unless it declares its own bound, so those two declare
+// fetchCommandTimeoutSeconds.
 func imageCommandDecls() []sdk.CommandDecl {
 	return []sdk.CommandDecl{
 		{
@@ -96,12 +100,14 @@ func imageCommandDecls() []sdk.CommandDecl {
 			ShortHelp: "Fetch an image into the store and start the containers that wait for it.",
 			Args:      []string{referenceKeyword, "<image>"},
 			Shape:     shapeDocument,
+			Timeout:   fetchCommandTimeoutSeconds,
 		},
 		{
 			Name:      cmdUpdateImage,
 			ShortHelp: "Fetch the named container's image again and move it to a new digest.",
 			Args:      []string{selectorKeyword, containerPlaceholder},
 			Shape:     shapeDocument,
+			Timeout:   fetchCommandTimeoutSeconds,
 		},
 		{
 			Name:      cmdUpdateImageRollback,

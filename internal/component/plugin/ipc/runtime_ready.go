@@ -40,17 +40,17 @@ func (pc *PluginConn) SendRuntimeReadyServing(ctx context.Context, serve func(*r
 		case request, ok := <-pc.mux.Requests():
 			if !ok {
 				cancel()
-				<-done
+				<-done //nolint:errcheck // joins the canceled worker; this path answers its own error
 				return rpc.ErrMuxConnClosed
 			}
 			if err := serve(request); err != nil {
 				cancel()
-				<-done
+				<-done //nolint:errcheck // joins the canceled worker; this path answers its own error
 				return err
 			}
 		case <-ctx.Done():
 			cancel()
-			<-done
+			<-done //nolint:errcheck // joins the canceled worker; this path answers its own error
 			return ctx.Err()
 		}
 	}

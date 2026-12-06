@@ -26,9 +26,9 @@ func TestStaticIPv6RestoreChecksDeviceAndLease(t *testing.T) {
 	const cidr = "2001:db8:253:3::/127"
 	cfg := &ifaceConfig{
 		Backend: "kernel",
-		Wireguard: []wireguardEntry{{ifaceEntry: ifaceEntry{
+		Wireguard: []wireguardEntry{{
 			Name: device, Units: []unitEntry{{IPv6: &ipv6Settings{Addresses: []string{cidr}}}},
-		}}},
+		}},
 	}
 	for _, tc := range []struct {
 		name       string

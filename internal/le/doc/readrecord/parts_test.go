@@ -34,9 +34,11 @@ func recordRange(t *testing.T, marker, text string, first, last int) {
 	}
 }
 
-// requireSectionRead asserts SectionRead's answer for heading of text.
-func requireSectionRead(t *testing.T, marker, text, heading string, want bool, what string) {
+// requireSectionRead asserts SectionRead's answer for the Design decisions
+// section of text.
+func requireSectionRead(t *testing.T, marker, text string, want bool, what string) {
 	t.Helper()
+	const heading = "Design decisions"
 	section, found := Find(Sections(text), heading)
 	if !found {
 		t.Fatalf("the section %q was not found", heading)
@@ -57,9 +59,9 @@ func requireSectionRead(t *testing.T, marker, text, heading string, want bool, w
 func TestPartialReadsTogetherRecordTheSection(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), ".section-read-page-sess")
 	recordRange(t, marker, recordPage, 1, 10)
-	requireSectionRead(t, marker, recordPage, "Design decisions", false, "after the first part")
+	requireSectionRead(t, marker, recordPage, false, "after the first part")
 	recordRange(t, marker, recordPage, 8, 19)
-	requireSectionRead(t, marker, recordPage, "Design decisions", true, "after both overlapping parts")
+	requireSectionRead(t, marker, recordPage, true, "after both overlapping parts")
 }
 
 // TestAGapBetweenPartialReadsLeavesTheSectionOwed is the gap. Method: Reads of
@@ -70,14 +72,14 @@ func TestAGapBetweenPartialReadsLeavesTheSectionOwed(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), ".section-read-page-sess")
 	recordRange(t, marker, recordPage, 1, 10)
 	recordRange(t, marker, recordPage, 12, 19)
-	requireSectionRead(t, marker, recordPage, "Design decisions", false, "with line 11 unread")
+	requireSectionRead(t, marker, recordPage, false, "with line 11 unread")
 	recordRange(t, marker, recordPage, 11, 11)
-	requireSectionRead(t, marker, recordPage, "Design decisions", true, "once line 11 was read")
+	requireSectionRead(t, marker, recordPage, true, "once line 11 was read")
 
 	short := filepath.Join(t.TempDir(), ".section-read-page-sess")
 	recordRange(t, short, recordPage, 5, 10)
 	recordRange(t, short, recordPage, 11, 17)
-	requireSectionRead(t, short, recordPage, "Design decisions", false, "with the closing heading unread")
+	requireSectionRead(t, short, recordPage, false, "with the closing heading unread")
 }
 
 // TestALineChangedAfterThePartialReadsOwesTheSection is the freshness. Method:
@@ -89,16 +91,16 @@ func TestALineChangedAfterThePartialReadsOwesTheSection(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), ".section-read-page-sess")
 	recordRange(t, marker, recordPage, 1, 10)
 	recordRange(t, marker, recordPage, 11, 19)
-	requireSectionRead(t, marker, recordPage, "Design decisions", true, "after both parts")
+	requireSectionRead(t, marker, recordPage, true, "after both parts")
 
 	changed := strings.Replace(recordPage, "Inside.", "Inside, changed.", 1)
-	requireSectionRead(t, marker, changed, "Design decisions", false, "after a line of the section changed")
+	requireSectionRead(t, marker, changed, false, "after a line of the section changed")
 
 	elsewhere := strings.Replace(recordPage, "JSON.", "JSON, always.", 1)
-	requireSectionRead(t, marker, elsewhere, "Design decisions", true, "after another section changed")
+	requireSectionRead(t, marker, elsewhere, true, "after another section changed")
 
 	moved := strings.Replace(recordPage, "How it answers.\n", "How it answers.\nAnd why.\n", 1)
-	requireSectionRead(t, marker, moved, "Design decisions", false, "after a line was inserted above it")
+	requireSectionRead(t, marker, moved, false, "after a line was inserted above it")
 }
 
 // TestPartialReadsSplitOnABlankLineLeaveNoGap is the blank line at a part's
@@ -112,7 +114,7 @@ func TestPartialReadsSplitOnABlankLineLeaveNoGap(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), ".section-read-page-sess")
 	recordRange(t, marker, recordPage, 1, 12)
 	recordRange(t, marker, recordPage, 13, 19)
-	requireSectionRead(t, marker, recordPage, "Design decisions", true, "split after a blank line")
+	requireSectionRead(t, marker, recordPage, true, "split after a blank line")
 }
 
 // TestTheWholeSectionReadStillRecordsIt is the record that stands without
@@ -130,7 +132,7 @@ func TestTheWholeSectionReadStillRecordsIt(t *testing.T) {
 	if !strings.Contains(string(body), section.Digest()+"\t"+section.Heading+"\n") {
 		t.Fatalf("a Read of the whole section wrote no section line:\n%s", body)
 	}
-	requireSectionRead(t, marker, recordPage, "Design decisions", true, "after a Read of the whole section")
+	requireSectionRead(t, marker, recordPage, true, "after a Read of the whole section")
 
 	whole := filepath.Join(t.TempDir(), ".section-read-page-sess")
 	if err := RecordRead(whole, recordPage, 1, strings.Count(recordPage, "\n")+1); err != nil {
@@ -143,7 +145,7 @@ func TestTheWholeSectionReadStillRecordsIt(t *testing.T) {
 	if strings.Contains(string(body), spanPrefix) {
 		t.Fatalf("a Read of the whole page wrote a span line:\n%s", body)
 	}
-	requireSectionRead(t, whole, recordPage, "Design decisions", true, "after a Read of the whole page")
+	requireSectionRead(t, whole, recordPage, true, "after a Read of the whole page")
 }
 
 // TestAReadWiderThanTheAdvisedRangeRecordsTheSection pins that the advised
@@ -157,12 +159,12 @@ func TestTheWholeSectionReadStillRecordsIt(t *testing.T) {
 func TestAReadWiderThanTheAdvisedRangeRecordsTheSection(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), ".section-read-page-sess")
 	recordRange(t, marker, recordPage, 3, 20)
-	requireSectionRead(t, marker, recordPage, "Design decisions", true, "after one Read wider at both ends")
+	requireSectionRead(t, marker, recordPage, true, "after one Read wider at both ends")
 
 	parts := filepath.Join(t.TempDir(), ".section-read-page-sess")
 	recordRange(t, parts, recordPage, 2, 12)
 	recordRange(t, parts, recordPage, 10, 21)
-	requireSectionRead(t, parts, recordPage, "Design decisions", true, "after two Reads each wider at its outer end")
+	requireSectionRead(t, parts, recordPage, true, "after two Reads each wider at its outer end")
 }
 
 // TestASmallSectionIsAdvisedAsOneRead is the advice for a section that fits
@@ -245,10 +247,10 @@ func TestTheAdvisedPartsOfALargeSectionAreSatisfiable(t *testing.T) {
 	for _, part := range parts[:len(parts)-1] {
 		recordRange(t, marker, page, part.Offset, part.Last())
 	}
-	requireSectionRead(t, marker, page, "Design decisions", false, "with the last part unread")
+	requireSectionRead(t, marker, page, false, "with the last part unread")
 	last := parts[len(parts)-1]
 	recordRange(t, marker, page, last.Offset, last.Last())
-	requireSectionRead(t, marker, page, "Design decisions", true, "after every advised part")
+	requireSectionRead(t, marker, page, true, "after every advised part")
 
 	// A single Read of more lines than one record line carries.
 	recordRange(t, marker, page, 1, 2300)
@@ -270,5 +272,5 @@ func TestTheAdvisedPartsOfALargeSectionAreSatisfiable(t *testing.T) {
 	if spans < len(parts)+3 {
 		t.Fatalf("the record holds %d span lines, want the 2,300-line Read split across several", spans)
 	}
-	requireSectionRead(t, marker, page, "Design decisions", true, "after a Read wider than one record line")
+	requireSectionRead(t, marker, page, true, "after a Read wider than one record line")
 }

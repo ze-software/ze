@@ -70,9 +70,12 @@ func TestCoSOriginalTargetUnsupportedRecoveryRetainsWarning(t *testing.T) {
 	var clears int
 	var fix string
 	f.handler.reportIssue = func(input rpc.ReportIssueInput) error {
-		if input.Action == rpc.ReportClear {
+		// The test counts clears and keeps the fix of a raise.
+		//exhaustive:ignore
+		switch input.Action {
+		case rpc.ReportClear:
 			clears++
-		} else if input.Action == rpc.ReportRaise {
+		case rpc.ReportRaise:
 			fix = input.Fix
 		}
 		return nil
@@ -84,8 +87,7 @@ func TestCoSOriginalTargetUnsupportedRecoveryRetainsWarning(t *testing.T) {
 	access := f.handler.accesses[sharedCoSTestInterface].sharedOwner()
 	before := f.writes
 	result, err := f.handler.retrySharedCleanup()
-	var unavailable *originalCoSTargetUnavailable
-	if !errors.As(err, &unavailable) {
+	if _, unavailable := errors.AsType[*originalCoSTargetUnavailable](err); !unavailable {
 		t.Fatalf("unowned retry did not report original-recipient refusal: %v", err)
 	}
 	if result.Attempted != 1 || result.Recovered != 0 {
@@ -127,8 +129,7 @@ func TestCoSOriginalTargetTransferRefusesUnownedCallbacks(t *testing.T) {
 	}, discardCoSReportForTest, f.handler.stopOwners())
 	t.Cleanup(replacement.stop)
 	err := replacement.departSharedSession(fixtureCoSKey(sharedCoSTestTunnel, session))
-	var unavailable *originalCoSTargetUnavailable
-	if !errors.As(err, &unavailable) {
+	if _, unavailable := errors.AsType[*originalCoSTargetUnavailable](err); !unavailable {
 		t.Fatalf("transferred unowned departure did not refuse: %v", err)
 	}
 	if f.writes != before || replacement.accesses[sharedCoSTestInterface].sharedOwner() != access {

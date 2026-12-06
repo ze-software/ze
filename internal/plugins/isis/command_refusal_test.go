@@ -44,8 +44,7 @@ func TestISISUnknownCommandReportsRepair(t *testing.T) {
 				t.Errorf("refusal must end with its executable repair command: %q", message)
 			}
 			if bridged {
-				var operatorError *opererr.Error
-				if !errors.As(err, &operatorError) {
+				if _, isOperator := errors.AsType[*opererr.Error](err); !isOperator {
 					t.Errorf("direct callback returned %T instead of an operator error", err)
 				}
 			}

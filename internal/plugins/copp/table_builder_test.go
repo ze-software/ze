@@ -29,7 +29,7 @@ func TestCoppRegistersItsTableBuilder(t *testing.T) {
 
 	t.Run("absent control-plane-protection returns no tables", func(t *testing.T) {
 		tree := config.NewTree()
-		tree.GetOrCreateContainer("bgp").AddListEntry("peer", "edge", peerTree("192.0.2.1"))
+		tree.GetOrCreateContainer("bgp").AddListEntry("peer", "edge", peerTree())
 
 		tables, err := builder(tree)
 		if err != nil {
@@ -46,7 +46,7 @@ func TestCoppRegistersItsTableBuilder(t *testing.T) {
 		cppBGP.Set("rate", "100/second")
 		cppBGP.Set("burst", "20")
 		cppBGP.Set("over-limit-policy", "drop")
-		tree.GetOrCreateContainer(bgpConfigRoot).AddListEntry("peer", "edge", peerTree("192.0.2.1"))
+		tree.GetOrCreateContainer(bgpConfigRoot).AddListEntry("peer", "edge", peerTree())
 
 		got, err := builder(tree)
 		if err != nil {
