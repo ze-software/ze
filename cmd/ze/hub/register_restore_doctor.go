@@ -29,7 +29,7 @@ func init() {
 		Code:        codeDoctorFilterRestorePending,
 		Title:       "A selected configuration restore requires recovery",
 		Description: "Ze retained recovery data because its selected configuration or filter inputs could not be confirmed as a complete policy. On the next start it resolves the saved publication against the installed active version before starting the filters.",
-		Examples:    []string{"ze doctor", "ze show doctor", "ze start"},
+		Examples:    []string{"ze doctor", showDoctorCommand, "ze start"},
 	}); err != nil {
 		panic("BUG: filter restore doctor code registration failed: " + err.Error())
 	}
@@ -37,7 +37,7 @@ func init() {
 		Code:        codeDoctorFilterRestoreDeferredFirewall,
 		Title:       "Firewall changes queued during a filter restore could not be applied",
 		Description: "Ze resolved the filter restore, then tried to apply ordinary firewall changes that waited behind it. The reported error comes from that separate firewall update. Inspect the applied rules, correct the reported failure, and retry the affected update through its owner.",
-		Examples:    []string{"ze show doctor", filterRestoreDeferredFirewallFix, "ze show errors"},
+		Examples:    []string{showDoctorCommand, filterRestoreDeferredFirewallFix, "ze show errors"},
 	}); err != nil {
 		panic("BUG: deferred firewall doctor code registration failed: " + err.Error())
 	}
@@ -49,14 +49,14 @@ func init() {
 	}
 	if err := diagnostic.RegisterDoctorCheck(diagnostic.DoctorCheck{
 		Name: "storage-filter-restore", Phase: diagnostic.DoctorPhasePreConfig,
-		Component: "storage", Dependencies: []string{"storage"}, Platforms: []string{diagnostic.DoctorPlatformAny},
+		Component: doctorCheckStorage, Dependencies: []string{doctorCheckStorage}, Platforms: []string{diagnostic.DoctorPlatformAny},
 		Codes: []string{codeDoctorFilterRestorePending}, Check: checkFilterRestoreOnDisk,
 	}); err != nil {
 		panic("BUG: filter restore doctor check registration failed: " + err.Error())
 	}
 	if err := diagnostic.RegisterDoctorCheck(diagnostic.DoctorCheck{
 		Name: "storage-filter-restore-runtime", Phase: diagnostic.DoctorPhaseRuntime,
-		Component: "storage", Dependencies: []string{"storage"}, Platforms: []string{diagnostic.DoctorPlatformAny},
+		Component: doctorCheckStorage, Dependencies: []string{doctorCheckStorage}, Platforms: []string{diagnostic.DoctorPlatformAny},
 		Codes: []string{codeDoctorFilterRestorePending}, Check: checkFilterRestoreRuntime,
 	}); err != nil {
 		panic("BUG: filter restore runtime doctor registration failed: " + err.Error())

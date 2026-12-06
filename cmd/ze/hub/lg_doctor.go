@@ -83,8 +83,8 @@ func lgListenerDiagnosticsWithTarget(tree *zeconfig.Tree, target zeconfig.LGTarg
 // on its own line, and the cause, when there is one, as what was found.
 //
 // Every error lgListenerConfigFrom answers and every problem planLGEndpoints
-// records is an operator error (lgListenUnreadable, lgTLSNeedsCertificate,
-// lgCertificateUnpresentable), so any other error is a Ze defect.
+// records is an operator error (zeconfig.LGListenUnreadable, lgTLSNeedsCertificate,
+// zeconfig.LGCertificateUnpresentable), so any other error is a Ze defect.
 func lgListenerDiagnostic(code string, severity diagnostic.Severity, err error) diagnostic.Diagnostic {
 	failure, isOperatorError := errors.AsType[*opererr.Error](err)
 	if !isOperatorError {

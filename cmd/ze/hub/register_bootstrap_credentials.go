@@ -12,7 +12,7 @@ func init() {
 		Phase:        diagnostic.DoctorPhasePreConfig,
 		Order:        140,
 		Component:    localAdminCredentialSource,
-		Dependencies: []string{"storage"},
+		Dependencies: []string{doctorCheckStorage},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes:        []string{codeDoctorLocalAdminCredentials},
 		Check:        checkLocalAdminCredentials,

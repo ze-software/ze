@@ -750,7 +750,7 @@ func TestReloadHashesPlaintextPassword(t *testing.T) {
 
 	// The map the plugin runtime receives carries the same hash, so a plugin
 	// reading credentials after a SIGHUP sees the hashed leaf, not an empty one.
-	assert.Equal(t, hash, reloadUserPassword(t, treeMap, "lab"))
+	assert.Equal(t, hash, reloadUserPassword(t, treeMap))
 
 	reactor := &reloadTestReactor{tree: map[string]any{}}
 	server, err := pluginserver.NewServer(&pluginserver.ServerConfig{}, reactor)
@@ -758,7 +758,7 @@ func TestReloadHashesPlaintextPassword(t *testing.T) {
 	t.Cleanup(func() { server.Stop() })
 
 	require.NoError(t, doReload(server, nil, store, configPath, loadBoth, nil))
-	installed := reloadUserPassword(t, reactor.setTree, "lab")
+	installed := reloadUserPassword(t, reactor.setTree)
 	assert.NoError(t, bcrypt.CompareHashAndPassword([]byte(installed), []byte("labsecret")),
 		"the tree the reload installed carries a hash of the operator's password")
 	// R-6, measured here rather than assumed: bcrypt salts randomly, so each
@@ -769,10 +769,11 @@ func TestReloadHashesPlaintextPassword(t *testing.T) {
 	assert.NotEqual(t, hash, installed, "each load re-salts, so the two hashes differ")
 }
 
-// reloadUserPassword reads system.authentication.user.<name>.password out of a
+// reloadUserPassword reads system.authentication.user.lab.password out of a
 // tree map, the shape Tree.ToMap produces (a list is a map keyed by list key).
-func reloadUserPassword(t *testing.T, tree map[string]any, name string) string {
+func reloadUserPassword(t *testing.T, tree map[string]any) string {
 	t.Helper()
+	const name = "lab"
 	users := reloadTreeUsers(t, tree)
 	entry, ok := users[name].(map[string]any)
 	require.True(t, ok, "the user list carries %q", name)
@@ -917,21 +918,21 @@ func TestDiskConfigLoadersKeepAcceptedPasswordVerifier(t *testing.T) {
 	boot, err := zeconfig.LoadConfigForStart(candidate, path, nil)
 	require.NoError(t, err)
 	coordinator := plugin.NewCoordinator(boot.Tree.ToRunningMap())
-	first := reloadUserPassword(t, coordinator.GetConfigTree(), "lab")
+	first := reloadUserPassword(t, coordinator.GetConfigTree())
 	_, load := diskConfigLoaders(store, path, nil, nil, coordinator.GetConfigTree, defaultLocalCASourceForTest(t))
 	reloaded, _, _, err := load()
 	require.NoError(t, err)
-	assert.Equal(t, first, reloadUserPassword(t, reloaded, "lab"))
+	assert.Equal(t, first, reloadUserPassword(t, reloaded))
 
 	const rotated = "set system authentication user lab plaintext-password replacement\n"
 	require.NoError(t, os.WriteFile(path, []byte(rotated), 0o600))
 	changed, _, _, err := load()
 	require.NoError(t, err)
-	second := reloadUserPassword(t, changed, "lab")
+	second := reloadUserPassword(t, changed)
 	assert.NotEqual(t, first, second)
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(second), []byte("replacement")))
 	coordinator.SetConfigTree(changed)
 	reloaded, _, _, err = load()
 	require.NoError(t, err)
-	assert.Equal(t, second, reloadUserPassword(t, reloaded, "lab"))
+	assert.Equal(t, second, reloadUserPassword(t, reloaded))
 }

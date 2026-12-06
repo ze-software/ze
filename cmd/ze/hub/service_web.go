@@ -101,7 +101,7 @@ func (s *webService) Shutdown(ctx context.Context) error {
 			}
 			s.stopError = errors.Join(serverError, historyError)
 			if historyError != nil {
-				slogutil.Logger("web.server").Error("web command history cleanup failed", "code", diagnostic.CodeDoctorCLIHistoryWrite, "fix", "ze show doctor", "error", historyError)
+				slogutil.Logger("web.server").Error("web command history cleanup failed", "code", diagnostic.CodeDoctorCLIHistoryWrite, "fix", showDoctorCommand, "error", historyError)
 			}
 		}()
 	})
@@ -196,7 +196,7 @@ func runWebOnly(store storage.Storage, listenAddr string, insecureWeb bool) (exi
 			prefix = "The web interface could not prepare its commands: "
 		} else {
 			refusal = opererr.Wrap(commandErr, "The web interface could not prepare its commands.",
-				"No web server was started, and no configuration was applied.", "ze show doctor")
+				"No web server was started, and no configuration was applied.", showDoctorCommand)
 		}
 		fmt.Fprintf(os.Stderr, "error: %s%v\n", prefix, refusal)
 		return 1
@@ -217,7 +217,7 @@ func runWebOnly(store storage.Storage, listenAddr string, insecureWeb bool) (exi
 		}
 		if cleanupError != nil {
 			refusal := opererr.Wrap(cleanupError, "The web interface could not finish cleanup.",
-				"Web requests or command-owned resources did not stop cleanly; store recovery is not confirmed.", "ze show doctor")
+				"Web requests or command-owned resources did not stop cleanly; store recovery is not confirmed.", showDoctorCommand)
 			fmt.Fprintf(os.Stderr, "error: %v\n", refusal)
 			exit = 1
 		}

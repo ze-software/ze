@@ -328,12 +328,10 @@ func TestServerDispatcherContextThreading(t *testing.T) {
 		mu.Lock()
 		current = p
 		mu.Unlock()
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			defer close(p.finished)
 			_, _ = d(ctx, plugin.CallerIdentity{}, "test ctx wait")
-		}()
+		})
 		select {
 		case <-p.started:
 		case <-time.After(2 * time.Second):

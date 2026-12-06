@@ -476,8 +476,7 @@ func (r *liveFilterRestore) abortWith(lifetime context.Context, reloadErr error,
 	if r.settled {
 		return nil
 	}
-	var incomplete *transaction.IncompleteRollbackError
-	if errors.As(reloadErr, &incomplete) {
+	if _, incomplete := errors.AsType[*transaction.IncompleteRollbackError](reloadErr); incomplete {
 		return r.retain(reloadErr)
 	}
 	if r.tables != nil && r.outcome != firewall.TableRestorePrevious {

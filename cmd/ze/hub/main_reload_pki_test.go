@@ -243,7 +243,7 @@ func TestLGCertificateEnvWins(t *testing.T) {
 	// another after the next restart.
 	//
 	// Both paths call lgListenerConfigFrom (lg_transport.go), which reads the
-	// name through lgCertificateName: the startup gate in cmd/ze/hub/main.go
+	// name through zeconfig.ResolveEffectiveLG: the startup gate in cmd/ze/hub/main.go
 	// takes its value from it, and the reload subtest below drives runReload,
 	// which reaches the same function through the real reload.
 	require.NoError(t, env.Set("ze.looking-glass.certificate", "pinned"))

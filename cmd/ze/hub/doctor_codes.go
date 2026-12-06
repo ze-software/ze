@@ -22,7 +22,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "Local recovery credentials cannot be loaded",
 		Description: "The stored local recovery account could not be read or validated, so it cannot log in. Configured operator accounts remain available. " +
 			"From the console or another working login, stop Ze, restore the affected meta/auth/local credential frame from a known backup, and restart Ze.",
-		Examples:     []string{"ze doctor --json", "ze show doctor", "ze data --path <database> write <credential-key> <credential-backup-file>"},
+		Examples:     []string{"ze doctor --json", showDoctorCommand, "ze data --path <database> write <credential-key> <credential-backup-file>"},
 		RelatedCodes: []string{diagnostic.CodeDoctorStoreIntegrity},
 	},
 	{
@@ -49,7 +49,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "When ze started, the configuration of one service could not be served: an environment variable that names its addresses does not parse, its config block is inconsistent, or its listener could not be built. " +
 			"ze started without that service and runs its other services, so that the box stays reachable. A reload that carries the same configuration is refused. " +
 			"The finding names the service, what is wrong and the fix. Apply the fix, then restart ze.",
-		Examples: []string{"ze doctor", "ze show doctor", "ze show diagnostic doctor-service-not-started"},
+		Examples: []string{"ze doctor", showDoctorCommand, "ze show diagnostic doctor-service-not-started"},
 	},
 }
 
@@ -61,3 +61,11 @@ func registerDoctorCodes() {
 		}
 	}
 }
+
+// showDoctorCommand is the command that lists every doctor finding, named as
+// the fix or the example of a finding.
+const showDoctorCommand = "ze show doctor"
+
+// doctorCheckStorage names the storage doctor check: the component the checks
+// that read the store report under, and the dependency each of them declares.
+const doctorCheckStorage = "storage"

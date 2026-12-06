@@ -258,7 +258,7 @@ func (o *managedClientOwner) startWith(storeFlag func() error) (bool, error) {
 	client.OnChainState = run.storeChainStatus
 	ctx, cancel := context.WithCancel(context.Background())
 	run.cancel = cancel
-	go o.serve(ctx, run, *client)
+	go o.serve(ctx, run, client)
 
 	o.mu.Lock()
 	o.running = run
@@ -290,9 +290,9 @@ func (o *managedClientOwner) claimSlot() bool {
 // serve runs one client until its context is canceled or it ends on its own,
 // then closes done. It MUST be the only goroutine started for run (startWith
 // does).
-func (o *managedClientOwner) serve(ctx context.Context, run *managedClientRun, client managed.ClientConfig) {
+func (o *managedClientOwner) serve(ctx context.Context, run *managedClientRun, client *managed.ClientConfig) {
 	defer close(run.done)
-	o.run(ctx, client)
+	o.run(ctx, *client)
 }
 
 // stopWith runs storeFlag, then ends the running client and returns once its

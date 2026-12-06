@@ -257,14 +257,8 @@ func lgTLSNeedsCertificate(addr string) *opererr.Error {
 	return zeconfig.LGTLSNeedsCertificate(addr, true)
 }
 
-// lgCertificateUnpresentable is the operator error of a server entry that asks
-// for TLS while the certificate the looking glass names cannot be presented.
-func lgCertificateUnpresentable(addr, certName string, cause error) *opererr.Error {
-	return zeconfig.LGCertificateUnpresentable(addr, certName, cause)
-}
-
 // reportLGNotStarted tells the operator that a start runs without the looking
-// glass because the addresses it binds cannot be read (lgListenUnreadable): an
+// glass because the addresses it binds cannot be read (zeconfig.LGListenUnreadable): an
 // error line on log under the doctor code `ze doctor` reports the value with,
 // and the same text on console.
 func reportLGNotStarted(log *slog.Logger, console io.Writer, cause error) {
@@ -328,10 +322,4 @@ func reportLGServerDown(log *slog.Logger, console io.Writer, down lgUnservable) 
 // it (lg_doctor.go), so the three say the same thing.
 func lgDowngradeWarning(addr string) *opererr.Error {
 	return zeconfig.LGDowngradeWarning(addr)
-}
-
-// lgListenUnreadable is the refusal of a ze.looking-glass.listen value that
-// does not parse: the looking glass cannot tell which addresses to bind.
-func lgListenUnreadable(listen string, cause error) *opererr.Error {
-	return zeconfig.LGListenUnreadable(listen, cause)
 }

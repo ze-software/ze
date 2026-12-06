@@ -43,7 +43,7 @@ func managedListeners(hub *zePlugin.HubConfig) ([]pluginserver.ManagedListener, 
 // consumer applies them. The caller has already installed the candidate PKI store.
 func prepareManagedReload(tree *zeconfig.Tree, srv *pluginserver.ManagedServer) (*pluginserver.ManagedListenerPlan, error) {
 	if tree == nil {
-		return nil, nil // A reload with no parsed configuration supplies no listener declarations.
+		return nil, nil //nolint:nilnil // a reload with no parsed configuration supplies no listener declarations: no plan to apply
 	}
 	cfg, err := zeconfig.ExtractHubConfig(tree)
 	if err != nil {
@@ -53,7 +53,7 @@ func prepareManagedReload(tree *zeconfig.Tree, srv *pluginserver.ManagedServer) 
 		return nil, opererr.Wrap(err, "the managed listener configuration is invalid", "the hub cannot prepare this candidate for reload", "edit bus hub")
 	}
 	if srv == nil {
-		return nil, nil // No managed store was opened by this daemon.
+		return nil, nil //nolint:nilnil // no managed store was opened by this daemon: no plan to apply
 	}
 	listens, certificate := managedListeners(&cfg)
 	return srv.PrepareManagedListenersWithHistoryAlarmsAndAudit(listens, certificate, cfg.History, cfg.Alarms, cfg.Audit)
@@ -107,7 +107,7 @@ func startManagedServer(ctx context.Context, store storage.Storage, hubConfig *z
 	if err != nil {
 		problem, found := errors.AsType[*opererr.Error](err)
 		if !found {
-			problem = opererr.Wrap(err, "the managed config server could not be constructed", "the hub cannot serve device configurations", "ze show doctor")
+			problem = opererr.Wrap(err, "the managed config server could not be constructed", "the hub cannot serve device configurations", showDoctorCommand)
 		}
 		managedServerStartupFailed(problem)
 		return nil

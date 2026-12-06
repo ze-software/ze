@@ -29,17 +29,21 @@ func reloadManagedHubConfig(t *testing.T, srv *pluginserver.Server, cp *zeconfig
 	tree, err := zeconfig.ParseTreeWithYANG(text, nil)
 	require.NoError(t, err)
 	load := func() (map[string]any, *zeconfig.Tree, reloadSelection, error) {
-		return tree.ToPluginMap(), tree, nil, nil
+		pluginMap := tree.ToPluginMap()
+		return pluginMap, tree, nil, nil
 	}
 	return runReload(srv, cp, load, lm)
 }
 
 func dialManagedPresentedCert(t *testing.T, addr string) *x509.Certificate {
 	t.Helper()
-	conn, err := tls.Dial("tcp", addr, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13}) //nolint:gosec // test inspects presented leaf directly
+	dialer := &tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13}} //nolint:gosec // test inspects presented leaf directly
+	conn, err := dialer.DialContext(t.Context(), "tcp", addr)
 	require.NoError(t, err)
-	defer conn.Close()
-	state := conn.ConnectionState()
+	defer func() { _ = conn.Close() }()
+	tlsConn, isTLS := conn.(*tls.Conn)
+	require.True(t, isTLS, "a TLS dialer answers a TLS connection")
+	state := tlsConn.ConnectionState()
 	require.NotEmpty(t, state.PeerCertificates)
 	return state.PeerCertificates[0]
 }
@@ -238,7 +242,7 @@ func TestReloadAppliesManagedListenerClientsLive(t *testing.T) {
 	require.True(t, managed.Serves("edge-01"))
 
 	client := dialHubClient(t, managed.Addrs()[0].String(), "edge-01", secret)
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 	require.Eventually(t, func() bool {
 		dev, devErr := pluginserver.ManagedDeviceByName("edge-01")
 		return devErr == nil && dev.Connected && dev.Labels["site"] == "lon"

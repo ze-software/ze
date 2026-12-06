@@ -58,7 +58,7 @@ func init() {
 		Phase:        diagnostic.DoctorPhaseParsedConfig,
 		Order:        728,
 		Component:    "lg",
-		Dependencies: []string{"storage"},
+		Dependencies: []string{doctorCheckStorage},
 		Platforms:    []string{diagnostic.DoctorPlatformAny},
 		Codes: []string{
 			diagnostic.CodeConfigLGInvalid,

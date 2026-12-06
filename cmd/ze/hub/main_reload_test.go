@@ -1193,7 +1193,8 @@ func TestLGAndGNMIAuthReloadRefusal(t *testing.T) {
 		if withCandidatePKI {
 			tree.SetContainer("pki", candPKISubtree.Clone())
 		}
-		return tree.ToRunningMap(), tree
+		runningMap := tree.ToRunningMap()
+		return runningMap, tree
 	}
 
 	makeLGBlock := func(enabled, mode, secret, ip, port, tlsVal string) *zeconfig.Tree {

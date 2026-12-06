@@ -107,7 +107,7 @@ The web server is not started without the store, for the whole listener, earlier
 Its credentials and its config live there whatever it serves.
 
 <!-- source: internal/component/config/lg_transport.go -- PlanLGEndpoints, LGTargetCapability -->
-<!-- source: cmd/ze/hub/lg_transport.go -- planLGEndpoints, planLGTransports, lgTLSNeedsCertificate, lgCertificateUnpresentable, resolveLGListeners, reportLGServerDown -->
+<!-- source: cmd/ze/hub/lg_transport.go -- planLGEndpoints, planLGTransports, lgTLSNeedsCertificate, resolveLGListeners, reportLGServerDown -->
 <!-- source: cmd/ze/hub/service_lg.go -- startLGService, the plan applied at start -->
 <!-- source: cmd/ze/hub/listener_migrate.go -- checkLGTransport, setDaemonStore -->
 
@@ -208,7 +208,7 @@ that was rolled back.
 
 <!-- source: cmd/ze/hub/main_reload.go -- the web and environment.looking-glass.certificate reference checks, restorePKIAfter -->
 <!-- source: cmd/ze/hub/lg_transport.go -- lgListenerConfigFrom -->
-<!-- source: cmd/ze/hub/main_reload.go -- lgCertificateName -->
+<!-- source: internal/component/config/lg_transport.go -- ResolveEffectiveLG -->
 <!-- source: cmd/ze/hub/listener_migrate.go -- checkLGTransport -->
 <!-- source: cmd/ze/hub/main_reload.go -- runningListenerCertificates, restoreOn, the restoreCertificates undo -->
 <!-- source: cmd/ze/hub/listener_migrate.go -- restoreLGTransport, applyLGPlan -->
@@ -259,7 +259,7 @@ no separate per-connection plaintext refusal in `handleRFC8522`.
 ## Decision: a looking glass with no TLS entry makes the leaf inert
 
 A looking glass whose every `server` entry says `tls false` presents no
-certificate. `lgCertificateName` reports no name for it, so neither the startup
+certificate. `zeconfig.ResolveEffectiveLG` clears its certificate name, so neither the startup
 gate nor the reload reads the `certificate` leaf. A commit refused over a name
 that no listener reads would reject a config the same daemon starts without a
 complaint.
@@ -274,7 +274,7 @@ there. An operator who adds a name to that deployment gets HTTPS on that
 listener from its next connection, with no restart, because that is what a
 restart with the same config serves.
 
-<!-- source: cmd/ze/hub/main_reload.go -- lgCertificateName, the looking glass with no TLS entry reports no name -->
+<!-- source: internal/component/config/lg_transport.go -- ResolveEffectiveLG, the looking glass with no TLS entry reports no name -->
 <!-- source: cmd/ze/hub/lg_transport.go -- lgAsksForTLS -->
 <!-- source: cmd/ze/hub/register_lg.go -- the protocol and certificate handle is installed whatever the looking glass serves -->
 

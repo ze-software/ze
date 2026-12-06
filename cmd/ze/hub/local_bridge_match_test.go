@@ -32,32 +32,6 @@ const matchUndeclaredWord = "ze-match-no-such-word"
 // it as a file name, so the test writes matchConfig under that name.
 const matchStringValue = "x"
 
-// matchConfig is a valid configuration, written under every word a file
-// command reads as its file, so both routes read a real file and the answers
-// compare rather than two refusals of a missing one.
-const matchConfig = `
-bgp {
-    router-id 1.1.1.1;
-    session {
-        asn {
-            local 65000;
-        }
-    }
-    peer peer1 {
-        connection {
-            remote {
-                ip 10.0.0.1;
-            }
-        }
-        session {
-            asn {
-                remote 65001;
-            }
-        }
-    }
-}
-`
-
 // TestLocalCommandDaemonMatchesLocal runs every local-data command the daemon
 // serves through the local route and through the daemon dispatcher, and
 // compares what an operator reads.
