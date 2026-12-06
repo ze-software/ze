@@ -1,13 +1,13 @@
 {
-  "note": "Re-judged 2026-10-31 by an independent auditor who authored none of the change. RFC text (rfc7705): \": When the BGP router receives inbound BGP UPDATEs from its eBGP neighbor configured with this option, it MUST NOT append the\" be95c10053 replaced lowLiveSettings with acceptingLiveSettings for source and destination (FinalAccept import and export, no refs). An accepting policy neither refuses nor rewrites AS_PATH, so the absence of the prepended Local AS on installation and advertisement still comes from the No Prepend producer. Assertions unchanged. Verdict unchanged: enforced. Earlier judgements are in this file's git history.",
+  "note": "Independent re-judgement 2026-12-06 against RFC 7705 Section 3.3 (\"\\\"No Prepend Inbound\\\": When the BGP router receives inbound BGP UPDATEs from its eBGP neighbor configured with this option, it MUST NOT append the \\\"Local AS\\\" ASN value in the AS_PATH attribute when installing the route or advertising that UPDATE to iBGP neighbors\"). Commit 40389717a9 added installLiveNextHop(t, source.Address) in TestRFC7705NoPrependInstalledAndAdvertised so the live Loc-RIB resolves NEXT_HOP 192.0.2.1 for ordinary RFC 4271 Section 9.1.2 route selection. No assertion changed: both cases (received AS_PATH without legacy ASN 65010, and received AS_PATH already carrying legacy ASN 65010) still verify exact AS_PATH bytes both in the installed live RIB and on the wire advertised to the internal neighbor, confirming no-prepend neither appends 65010 nor strips an existing occurrence.",
   "requirement_sha": "435fb533d22e9143",
   "tests": {
-    "internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705NoPrependInstalledAndAdvertised": "835ed5c75442387f",
-    "internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705NoPrependInstalledAndAdvertised#2": "835ed5c75442387f"
+    "internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705NoPrependInstalledAndAdvertised": "293fb869cdff65be",
+    "internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705NoPrependInstalledAndAdvertised#2": "293fb869cdff65be"
   },
   "units": {
-    "internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705NoPrependInstalledAndAdvertised": "f3e7f3d732376c4b",
-    "internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705NoPrependInstalledAndAdvertised#2": "f3e7f3d732376c4b"
+    "internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705NoPrependInstalledAndAdvertised": "5089aa7e0e68de48",
+    "internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705NoPrependInstalledAndAdvertised#2": "5089aa7e0e68de48"
   },
   "verdict": "enforced"
 }

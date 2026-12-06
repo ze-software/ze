@@ -1,20 +1,20 @@
 {
-  "note": "RFC 5492 Section 5 says: The Data field in the NOTIFICATION message MUST list the set of capabilities that causes the speaker to send the message. Each such capability is encoded in the same way as it would be encoded in the OPEN message. Both current actual-OPEN matrices retain every prior input and exact wire assertion. Refused capability and required/refused ADD-PATH family settings are now installed before Accept freezes the proposal, so both handleOpen and processOpen reach the intended admission rule. Fourteen generic cases require exact code 2/7 and original local-required or peer-refused ASN4, repeated Graceful Restart, ADD-PATH and hostname values while excluding satisfied or unrelated capabilities. Eight family cases require the causing family's original direction and capability grouping, including exact complete 3771-octet NOTIFICATIONs from legal extended OPENs. The existing causing-set unit independently checks both missing capabilities, only the still-missing one, unknown-code exclusion and useful acceptance; builder units check original ASN4 and empty-valued tuples and no-causes nil. Current producers select actual OPEN capabilities and use their OPEN encoders, retaining repeated instances and bounded ADD-PATH grouping. No expected value or rejection assertion was weakened. The wire and builder controls would fail on missing, extra, substituted, reversed or flattened causing data.",
+  "note": "Independent re-judgement 2026-12-06 against RFC 5492 Section 5 (\"The Data field in the NOTIFICATION message MUST list the set of capabilities that causes the speaker to send the message. Each such capability is encoded in the same way as it would be encoded in the OPEN message.\"). Commit 40389717a9 updated TestUnsupportedAddPathNotificationPreservesFamilyTuples (required-repeated-family-grouping leg) to unpack the actual coalesced local OPEN written on the wire, assert its single coalesced ADD-PATH capability carrying IPv4/Send and IPv6/Both, and assert the exact 27-octet NOTIFICATION listing the causing IPv4 tuple [69, 4, 0, 1, 1, 2], while the peer-refused leg still asserts the exact 3771-octet NOTIFICATION preserving the peer's 15 repeated capability tuples and excluding the noncausing family. Both legs match RFC 5492 Section 5's requirement that each causing capability is encoded as in the OPEN message. All other tagged units (TestUnsupportedCapabilityNotificationPreservesOpenTuples, TestRFC5492UnsupportedCapabilityDataListsTheCausingSet, TestBuildUnsupportedCapabilityDataCodes, _Empty, _MultipleCodes) are unchanged in body.",
   "requirement_sha": "52485c7d9b26a4db",
   "tests": {
-    "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedAddPathNotificationPreservesFamilyTuples": "b83e41aef3680a38",
-    "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedAddPathNotificationPreservesFamilyTuples#2": "b83e41aef3680a38",
-    "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedCapabilityNotificationPreservesOpenTuples": "b83e41aef3680a38",
-    "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedCapabilityNotificationPreservesOpenTuples#2": "b83e41aef3680a38",
+    "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedAddPathNotificationPreservesFamilyTuples": "b3ef37187c8d04f7",
+    "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedAddPathNotificationPreservesFamilyTuples#2": "b3ef37187c8d04f7",
+    "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedCapabilityNotificationPreservesOpenTuples": "b3ef37187c8d04f7",
+    "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedCapabilityNotificationPreservesOpenTuples#2": "b3ef37187c8d04f7",
     "internal/component/bgp/reactor/rfc5492_reactor_b_test.go::TestRFC5492UnsupportedCapabilityDataListsTheCausingSet": "3ff184a23c494343",
     "internal/component/bgp/reactor/rfc5492_reactor_b_test.go::TestRFC5492UnsupportedCapabilityDataListsTheCausingSet#2": "3ff184a23c494343",
-    "internal/component/bgp/reactor/session_test.go::TestBuildUnsupportedCapabilityDataCodes": "65b78caa8bc5491e",
+    "internal/component/bgp/reactor/session_test.go::TestBuildUnsupportedCapabilityDataCodes": "d503e561d1f1f8a4",
     "internal/component/bgp/reactor/session_validate_test.go::TestBuildUnsupportedCapabilityDataCodes_Empty": "691edbcfc38472b4",
     "internal/component/bgp/reactor/session_validate_test.go::TestBuildUnsupportedCapabilityDataCodes_MultipleCodes": "691edbcfc38472b4"
   },
   "units": {
-    "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedAddPathNotificationPreservesFamilyTuples": "11972ba2a4f2fa4a",
-    "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedAddPathNotificationPreservesFamilyTuples#2": "11972ba2a4f2fa4a",
+    "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedAddPathNotificationPreservesFamilyTuples": "32b4203fc2f0ada2",
+    "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedAddPathNotificationPreservesFamilyTuples#2": "32b4203fc2f0ada2",
     "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedCapabilityNotificationPreservesOpenTuples": "cf50fd8bf7cd667c",
     "internal/component/bgp/reactor/rfc5492_open_session_test.go::TestUnsupportedCapabilityNotificationPreservesOpenTuples#2": "cf50fd8bf7cd667c",
     "internal/component/bgp/reactor/rfc5492_reactor_b_test.go::TestRFC5492UnsupportedCapabilityDataListsTheCausingSet": "c77bf0fcbe60e220",

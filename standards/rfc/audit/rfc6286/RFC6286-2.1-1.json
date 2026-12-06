@@ -1,15 +1,16 @@
 {
   "code": {
-    "internal/component/bgp/reactor/config.go::GlobalsFromTree": "cdda6a47a330c020",
-    "internal/component/bgp/reactor/config.go::parsePeerSettings": "90870d4317cd488c",
+    "internal/component/bgp/reactor/config.go::GlobalsFromTree": "d1bd066a031f4a03",
+    "internal/component/bgp/reactor/config.go::parsePeerSettings": "e977e24f60b80238",
     "internal/component/bgp/reactor/config.go::parseRouterID": "725c2d1de404f605",
     "internal/component/bgp/reactor/reload_globals.go::applyGlobalsJournaled": "40dbe0c4d2f50194",
-    "internal/component/bgp/reactor/session_negotiate.go::buildOpenFromSnapshot": "e5af9bf2a77f2c40"
+    "internal/component/bgp/reactor/session_negotiate.go::buildOpenFromSnapshot": "56763cd6d4504033",
+    "internal/component/bgp/reactor/session_negotiate.go::buildOpenMessage": "e8471602eb1a0386"
   },
-  "note": "Independent re-judgment against RFC 6286 Section 2.1 ('The BGP Identifier is a 4-octet, unsigned, non-zero integer that should be unique within an AS. The value of the BGP Identifier for a BGP speaker is determined on startup and is the same for every local interface and every BGP peer.') after export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified changes: config.go::parsePeerSettings removed only the deleted applyNextHopMode call without touching routerID/parseRouterID; session_negotiate.go::buildOpenFromSnapshot added only coalesceAddPath(caps) without touching BGPIdentifier; config_test.go removed only unrelated TestParsePeerFromTree_NextHopMode while TestParsePeerFromTreeInvalid remained byte-identical. All six tagged test entries (zero global/peer router-id rejection, 0.0.0.1 acceptance, shared wire OPEN BGPIdentifier across IPv4/IPv6 local addresses and repeated sessions, and unchanged-reload preservation) and all five cited producers remain intact on the default configuration path.",
+  "note": "Independent re-judgement 2026-12-06 against RFC 6286 Section 2.1 (\"The BGP Identifier is a 4-octet, unsigned, non-zero integer that should be unique within an AS. The value of the BGP Identifier for a BGP speaker is determined on startup and is the same for every local interface and every BGP peer.\"). Verified producer changes since 5956b5b518: GlobalsFromTree added parseDrainOnShutdown while keeping router-id -> parseRouterID unchanged; parsePeerSettings added unrelated peer fields and peerRefusal wrapping while keeping router-id -> parseRouterID unchanged; parseRouterID and applyGlobalsJournaled are unchanged in logic; buildOpenFromSnapshot was refactored into a wrapper around buildOpenMessage (now cited in code too), which still sets BGPIdentifier: settings.RouterID verbatim. All 6 tagged test entries across config_test.go, rfc6286_default_identifier_test.go, rfc6286_default_reload_test.go and rfc6286_router_id_test.go are unchanged and prove zero-ID rejection, non-zero acceptance, shared wire BGPIdentifier across peers/interfaces, and unchanged-reload preservation on the default path.",
   "requirement_sha": "922fb6533dd43d00",
   "tests": {
-    "internal/component/bgp/reactor/config_test.go::TestParsePeerFromTreeInvalid": "f9fa8ddd6738d11f",
+    "internal/component/bgp/reactor/config_test.go::TestParsePeerFromTreeInvalid": "b9e96cc19ac7c4a5",
     "internal/component/bgp/reactor/rfc6286_default_identifier_test.go::TestRFC6286DefaultIdentifierSharedOnWire": "8ca21d7e602ee3da",
     "internal/component/bgp/reactor/rfc6286_default_reload_test.go::TestRFC6286DefaultIdentifierSurvivesUnchangedReload": "3fc2a1511fa4de89",
     "internal/component/bgp/reactor/rfc6286_router_id_test.go::TestRFC6286GlobalZeroRouterIDRejected": "c50ce7d9ac200072",
