@@ -14,8 +14,8 @@ count-only assertions, wrapper struct pattern, plugin placement anchor bias).
 ## Public: what never goes here
 
 This folder is tracked and pushed, so it is public. Never record private work
-here (`plan/private/`, or anything Thomas says is not public). Its notes stay
-under `plan/private/`. Facts other agents need about the development machines
+here (anything Thomas says is not public). Its notes stay under `private/` at
+the root of the checkout, which git ignores. Facts other agents need about the development machines
 belong here or in `ai/owner/machines.md`.
 
 Owner rules for agent behaviour live in `ai/META-DECISIONS.md` as plain rules,

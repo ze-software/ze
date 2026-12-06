@@ -34,6 +34,8 @@ tmp/*
 /plan/release/roadmap.md
 
 # Owner's private plans and confidential configs, never committed.
+/private/
+# The old location, kept ignored so a stale path cannot commit private work.
 /plan/private/
 
 # Build outputs (kernel, initrd, pxe, ipxe)
