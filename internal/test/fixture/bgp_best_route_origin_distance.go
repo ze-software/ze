@@ -74,7 +74,6 @@ func bgpBestRouteOriginDistance(ctx context.Context, plugin *sdk.Plugin, address
 	if err := bgpBestRouteOriginDistanceAnnouncement(initialUnrelated, unrelated, localPath); err != nil {
 		return fmt.Errorf("initial unrelated admitted API output: %w", err)
 	}
-	unrelatedAttributes := append([]byte(nil), initialUnrelated.PathAttributes...)
 	output, err := plugin.UpdateRouteResult(ctx, addrLoopbackThird,
 		"update text origin igp nhop 192.0.2.3 nlri add 10.254.16.0/24")
 	if err != nil {
@@ -139,9 +138,9 @@ func bgpBestRouteOriginDistance(ctx context.Context, plugin *sdk.Plugin, address
 		if err := bgpBestRouteReload(ctx, plugin, activeConfig, config.Serialize(tree, schema)); err != nil {
 			return fmt.Errorf("apply static distance %s: %w", step.distance, err)
 		}
-		// Preference publication renews every admitted-origin scope, including
-		// U's unchanged winner. The two keys have no inter-prefix order.
-		if err := bgpBestRouteOriginDistanceRenewal(target, prefix, step.path, unrelated, unrelatedAttributes); err != nil {
+		// Each preference change sends one UPDATE: P with the newly selected
+		// path. U's winner is unchanged, so U is not advertised again.
+		if err := bgpBestRouteOriginDistanceReselection(target, prefix, step.path, unrelated); err != nil {
 			return fmt.Errorf("static%s reselection without reannouncing either candidate: %w", step.distance, err)
 		}
 	}
@@ -180,46 +179,23 @@ func bgpBestRouteOriginDistance(ctx context.Context, plugin *sdk.Plugin, address
 	return policyFinalSessions(ctx, plugin, 2)
 }
 
-// bgpBestRouteOriginDistanceRenewal requires the complete two-key publication,
-// in either order. It consumes no unrelated, duplicate or withdrawal output.
-func bgpBestRouteOriginDistanceRenewal(target net.Conn, prefix, path, unrelated, unrelatedAttributes []byte) error {
-	var selectedSeen, unrelatedSeen bool
-	for range 2 {
-		update, err := atomicAggregatePolicyRead(target)
-		if err != nil {
-			return err
-		}
-		if len(update.WithdrawnRoutes) != 0 {
-			return fmt.Errorf("preference publication withdrew %x, want no withdrawal", update.WithdrawnRoutes)
-		}
-		switch {
-		case bytes.Equal(update.NLRI, prefix):
-			if selectedSeen {
-				return fmt.Errorf("preference publication duplicated selected prefix %x", prefix)
-			}
-			if err := bgpBestRouteOriginDistanceAnnouncement(update, prefix, path); err != nil {
-				return err
-			}
-			selectedSeen = true
-		case bytes.Equal(update.NLRI, unrelated):
-			if unrelatedSeen {
-				return fmt.Errorf("preference publication duplicated unrelated prefix %x", unrelated)
-			}
-			if !bytes.Equal(update.PathAttributes, unrelatedAttributes) {
-				return fmt.Errorf("preference publication changed unrelated attributes=%x, want original %x", update.PathAttributes, unrelatedAttributes)
-			}
-			unrelatedSeen = true
-		default:
-			return fmt.Errorf("preference publication announced %x, want only %x and %x", update.NLRI, prefix, unrelated)
-		}
+// bgpBestRouteOriginDistanceReselection requires exactly one UPDATE for a
+// preference change: P with the newly selected path, and no withdrawal. U's
+// winner did not change, and RFC 4271 Section 9.2 says a speaker "SHOULD NOT
+// advertise a given feasible BGP route from its Adj-RIB-Out if it would
+// produce an UPDATE message containing the same BGP route as was previously
+// advertised" (docs/architecture/update-building.md: "The retained
+// advertisement adds no UPDATE"). A re-announcement of U fails here, and one
+// that arrives after the last step fails at U's withdrawal fence.
+func bgpBestRouteOriginDistanceReselection(target net.Conn, prefix, path, unrelated []byte) error {
+	update, err := atomicAggregatePolicyRead(target)
+	if err != nil {
+		return err
 	}
-	if !selectedSeen {
-		return errors.New("preference publication omitted the newly selected prefix")
+	if bytes.Equal(update.NLRI, unrelated) {
+		return fmt.Errorf("preference publication re-announced unchanged unrelated prefix %x, want only %x", unrelated, prefix)
 	}
-	if !unrelatedSeen {
-		return errors.New("preference publication omitted the unrelated admitted origin")
-	}
-	return nil
+	return bgpBestRouteOriginDistanceAnnouncement(update, prefix, path)
 }
 
 // bgpBestRouteOriginDistanceAnnouncement preserves the selected-wire helper's

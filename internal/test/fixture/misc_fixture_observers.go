@@ -307,23 +307,39 @@ func reloadPolicyScenario(ctx context.Context, plugin *sdk.Plugin) error {
 	if peer[fieldPeerState] != stateEstablished {
 		return fmt.Errorf("session must survive import-policy edit, peer-state=%v", peer[fieldPeerState])
 	}
-	evaluate := func(selector string) (string, error) {
+	// evaluate answers the dry-run's action and resulting text for the route.
+	evaluate := func(selector string) (action, textAfter string, err error) {
 		status, value, err := dispatchMap(ctx, plugin, "show policy test peer "+selector+" import update "+update)
-		if err != nil || status != statusDone {
-			return "", fmt.Errorf("policy test %s status=%s: %w", selector, status, err)
+		if err != nil {
+			return "", "", fmt.Errorf("policy test %s: %w", selector, err)
 		}
-		action, _ := value["action"].(string)
-		return action, nil
+		if status != statusDone {
+			return "", "", fmt.Errorf("policy test %s status=%s", selector, status)
+		}
+		action, _ = value["action"].(string)
+		textAfter, _ = value["text-after"].(string)
+		return action, textAfter, nil
 	}
-	control, err := evaluate("control-peer")
-	if err != nil || control != actionAccept {
-		return fmt.Errorf("unedited ALLOW chain must accept, got %q: %w", control, err)
+	control, _, err := evaluate("control-peer")
+	if err != nil {
+		return err
 	}
-	after, err := evaluate("peer1")
-	if err != nil || after != actionReject {
-		return fmt.Errorf("DENY chain must reject after reload, got %q: %w", after, err)
+	if control != actionAccept {
+		return fmt.Errorf("unedited ALLOW chain must accept, got %q", control)
 	}
-	fmt.Fprintln(os.Stderr, "OK: the edited chain rejects the route the unedited chain accepts")
+	// An import denial that is not a teardown shows what the session delivers:
+	// the withdrawal of the route the peer sent before (dryRunImportDenial).
+	after, textAfter, err := evaluate("peer1")
+	if err != nil {
+		return err
+	}
+	if after != actionWithdraw {
+		return fmt.Errorf("DENY chain must withdraw after reload, got %q", after)
+	}
+	if textAfter != "nlri del 10.0.0.0/24" {
+		return fmt.Errorf("DENY chain must withdraw 10.0.0.0/24 after reload, got text-after %q", textAfter)
+	}
+	fmt.Fprintln(os.Stderr, "OK: the edited chain withdraws the route the unedited chain accepts")
 	return nil
 }
 
@@ -403,6 +419,10 @@ func managedRejectObserver(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("managed reject observer takes no arguments")
 	}
+	declaration := &sdk.Registration{WantsConfig: []string{namespaceBGP}}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
 	plugin, err := newObserver("managed-reject-plugin")
 	if err != nil {
 		return err
@@ -420,5 +440,5 @@ func managedRejectObserver(ctx context.Context, args []string) error {
 	if err := declareObserverAppliesNothing(plugin); err != nil {
 		return err
 	}
-	return runObserver(ctx, plugin, &sdk.Registration{WantsConfig: []string{namespaceBGP}})
+	return runObserver(ctx, plugin, declaration)
 }

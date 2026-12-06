@@ -7,16 +7,14 @@
 #            silence the way VerifyBudget is.
 
 # The slog line escapes the quoted plugin name (\"), hence ..? around it.
-# A refused plugin does not stop ze (its registration, and so its failure
-# policy, was never stored), so the peer stops the daemon with SIGTERM.
+# The refused plugin is mandatory, as every plugin is at boot unless the
+# operator writes `no` for it, so its failed start stops ze from starting:
+# `ze start` exits 1 with the refusal on stderr. The peer is a sink that
+# requires no session, since the daemon may stop before it connects.
 
-stdin=peer:terminator=EOF_PEER
-option=tcp_connections:value=1
 option=timeout:value=15s
 
-expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
-
-action=sigterm:conn=1:seq=2
+stdin=peer:terminator=EOF_PEER
 EOF_PEER
 
 tmpfs=ze-bgp.conf:terminator=EOF_CONF
@@ -60,7 +58,7 @@ bgp {
 }
 EOF_CONF
 
-cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=background:seq=1:exec=le test peer --mode sink --port $PORT:stdin=peer
 cmd=foreground:seq=2:exec=ze start ze-bgp.conf:timeout=15s
-expect=exit:code=0
+expect=exit:code=1
 expect=stderr:pattern=plugin ..?drain-over-ceiling..? declares drain-budget 61 s, above the daemon drain ceiling of 60 s

@@ -24,12 +24,7 @@ func init() {
 	Register("plugin/rib-reconnect", func(ctx context.Context, _ []string) error {
 		return plugin14RunUntilShutdown(ctx, "announce-routes", []plugin14Update{{"*", "update text nhop 10.0.0.1 nlri add 192.168.1.0/24"}})
 	})
-	Register("plugin/rib-withdrawal", func(ctx context.Context, _ []string) error {
-		return plugin14RunUntilShutdown(ctx, "announce-routes", []plugin14Update{
-			{"*", "update text nhop 10.0.0.1 nlri add 192.168.1.0/24"},
-			{"*", "update text nlri del 192.168.1.0/24"},
-		})
-	})
+	Register("plugin/rib-withdrawal", plugin14RIBWithdrawal)
 	Register("plugin/role-otc-egress-filter", plugin14Observer("test-egress", plugin14OTCEgressFilter), StopsDaemon)
 	Register("plugin/role-otc-egress-stamp", plugin14Observer("test-stamp", plugin14OTCEgressStamp), StopsDaemon)
 	Register("plugin/role-otc-export-unknown", plugin14Observer("test-unknown", plugin14OTCExportUnknown), StopsDaemon)
@@ -84,7 +79,7 @@ func plugin14RunUntilShutdown(ctx context.Context, name string, updates []plugin
 	defer plugin.Close() //nolint:errcheck // fixture teardown, so a close failure changes no assertion
 
 	result := make(chan error, 1)
-	// Both .ci scripts reconnect once; their second initial sync completes the
+	// The .ci script reconnects once; its second initial sync completes the
 	// replay assertion. Wait outside the readiness callback so peers can start.
 	waitReplay := func() {
 		if !p12WaitPeerCounter(ctx, plugin, "peer1", "eor-sent", 2) {
@@ -117,6 +112,63 @@ func plugin14RunUntilShutdown(ctx context.Context, name string, updates []plugin
 	default:
 		return runErr
 	}
+}
+
+func plugin14RIBWithdrawal(ctx context.Context, _ []string) error {
+	declaration := &sdk.Registration{}
+	if declared, err := answerQuery(mergeObserverSends(declaration)); declared {
+		return err
+	}
+	plugin, err := newObserver("announce-routes")
+	if err != nil {
+		return fmt.Errorf("connect observer announce-routes: %w", err)
+	}
+	defer plugin.Close() //nolint:errcheck // fixture teardown, so a close failure changes no assertion
+
+	result := make(chan error, 1)
+	// Run outside OnAllPluginsReady so peers start before this fixture polls
+	// peer1. Sending announce and withdrawal during startup lets OriginIntake
+	// cancel them in Loc-RIB before peer1 establishes.
+	runScenario := func() {
+		result <- plugin14RunRIBWithdrawal(ctx, plugin)
+	}
+	plugin.OnAllPluginsReady(func() error {
+		go runScenario()
+		return nil
+	})
+
+	runErr := runObserver(ctx, plugin, declaration)
+	select {
+	case scenarioErr := <-result:
+		return errors.Join(scenarioErr, runErr)
+	default:
+		return runErr
+	}
+}
+
+func plugin14RunRIBWithdrawal(ctx context.Context, plugin *sdk.Plugin) error {
+	if !p12WaitPeerCounter(ctx, plugin, peerNameOne, "eor-sent", 1) {
+		return errors.New("peer1 never sent its initial-sync End-of-RIB")
+	}
+	if _, _, err := plugin.UpdateRoute(ctx, "*", "update text nhop 10.0.0.1 nlri add 192.168.1.0/24"); err != nil {
+		return fmt.Errorf("announce 192.168.1.0/24: %w", err)
+	}
+	if err := plugin14Quiesce(ctx, plugin); err != nil {
+		return err
+	}
+	if !p12WaitPeerCounter(ctx, plugin, peerNameOne, "updates-sent", 2) {
+		return errors.New("peer1 was never sent the 192.168.1.0/24 announcement")
+	}
+	if _, _, err := plugin.UpdateRoute(ctx, "*", "update text nlri del 192.168.1.0/24"); err != nil {
+		return fmt.Errorf("withdraw 192.168.1.0/24: %w", err)
+	}
+	if err := plugin14Quiesce(ctx, plugin); err != nil {
+		return err
+	}
+	if !p12WaitPeerCounter(ctx, plugin, peerNameOne, "eor-sent", 2) {
+		return errors.New("peer1 never completed its reconnect initial sync")
+	}
+	return nil
 }
 
 func plugin14Observer(name string, scenario ObserverScenario) Driver {
@@ -866,21 +918,81 @@ func plugin14CollectEventAttempts(ctx context.Context, events <-chan plugin14Eve
 	return collected
 }
 
-func plugin14DecoratorMerge(ctx context.Context, _ *sdk.Plugin, events <-chan plugin14Event) error {
-	collected := plugin14CollectEventAttempts(ctx, events, 30, 500*time.Millisecond, func(event plugin14Event) bool {
-		return plugin14MessageType(event) == messageTypeUpdateRPKI
-	})
-	if len(collected) == 0 {
-		return errors.New("no update-rpki events received")
+func plugin14RPKISyncedVRPs(ctx context.Context, plugin *sdk.Plugin, minIPv4 uint64) error {
+	var cache struct {
+		Running *bool   `json:"running"`
+		Synced  *bool   `json:"synced"`
+		VRPs    *uint64 `json:"vrp-count-ipv4"`
 	}
+	status, err := Dispatch(ctx, plugin, "show bgp rpki status", &cache)
+	if err != nil {
+		return err
+	}
+	if status != rpc.StatusDone {
+		return fmt.Errorf("RPKI status answered %q instead of done", status)
+	}
+	if cache.Running == nil {
+		return errors.New("RPKI status omitted running")
+	}
+	if !*cache.Running {
+		return errors.New("RPKI is not running")
+	}
+	if cache.Synced == nil {
+		return errors.New("RPKI status omitted synced")
+	}
+	if !*cache.Synced {
+		return errors.New("RPKI cache has not synchronized")
+	}
+	if cache.VRPs == nil {
+		return errors.New("RPKI status omitted vrp-count-ipv4")
+	}
+	if *cache.VRPs < minIPv4 {
+		return fmt.Errorf("RPKI cache has %d IPv4 VRPs, want at least %d", *cache.VRPs, minIPv4)
+	}
+	return nil
+}
+
+func plugin14DecoratorMerge(ctx context.Context, plugin *sdk.Plugin, events <-chan plugin14Event) error {
+	// Wait until bgp-rpki has synced both covering VRPs from the mock RTR server
+	// before releasing peer1's routes; otherwise under load the routes arrive
+	// before sync or before rpki-dec-test subscribes and rpki-decorator's union
+	// timeout emits an unmerged event with empty rpki state.
+	last := errors.New("RPKI cache state has not been inspected")
+	if !Poll(ctx, 100, 100*time.Millisecond, func() bool {
+		last = plugin14RPKISyncedVRPs(ctx, plugin, 2)
+		return last == nil
+	}) {
+		return fmt.Errorf("RPKI cache never synced both VRPs: %w", last)
+	}
+	if err := os.WriteFile("rpki-ready.gate", nil, 0o600); err != nil {
+		return fmt.Errorf("write rpki-ready.gate: %w", err)
+	}
+	deadline := time.Now().Add(15 * time.Second)
 	foundValid, foundInvalid, foundNotFound := false, false, false
-	for index, event := range collected {
+	seen := 0
+	for {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			break
+		}
+		wait := min(remaining, 500*time.Millisecond)
+		event, ok := plugin14NextEvent(ctx, events, wait)
+		if !ok {
+			if ctx.Err() != nil {
+				break
+			}
+			continue
+		}
+		if plugin14MessageType(event) != messageTypeUpdateRPKI {
+			continue
+		}
+		seen++
 		bgp := plugin14Map(event["bgp"])
 		update := plugin14Map(bgp["update"])
 		// Each event's message, update and rpki section, so a run that misses a
 		// state shows which event carried what rather than only the count.
 		var line textbuf.Buffer
-		line.Str("update-rpki event ").Int(int64(index + 1)).
+		line.Str("update-rpki event ").Int(int64(seen)).
 			Str(": message=").Str(plugin14Text(bgp["message"])).
 			Str(" update=").Str(plugin14Text(update)).
 			Str(" rpki=").Str(plugin14Text(bgp["rpki"])).Byte('\n')
@@ -897,6 +1009,14 @@ func plugin14DecoratorMerge(ctx context.Context, _ *sdk.Plugin, events <-chan pl
 		foundValid = foundValid || family["9.0.1.0/24"] == verdictValid
 		foundInvalid = foundInvalid || family["10.0.1.0/24"] == verdictInvalid
 		foundNotFound = foundNotFound || family["11.0.1.0/24"] == "not-found"
+		if foundValid && foundInvalid && foundNotFound {
+			var okLine textbuf.Buffer
+			okLine.Str("OK: all 3 validation states found in ").Int(int64(seen)).Str(" update-rpki events\n")
+			return okLine.StdErr()
+		}
+	}
+	if seen == 0 {
+		return errors.New("no update-rpki events received")
 	}
 	missing := make([]string, 0, 3)
 	if !foundValid {
@@ -908,11 +1028,7 @@ func plugin14DecoratorMerge(ctx context.Context, _ *sdk.Plugin, events <-chan pl
 	if !foundNotFound {
 		missing = append(missing, "not-found (11.0.1.0/24)")
 	}
-	if len(missing) != 0 {
-		return fmt.Errorf("missing states: %s in %d events", strings.Join(missing, ", "), len(collected))
-	}
-	fmt.Fprintf(os.Stderr, "OK: all 3 validation states found in %d update-rpki events\n", len(collected))
-	return nil
+	return fmt.Errorf("missing states: %s in %d events", strings.Join(missing, ", "), seen)
 }
 
 func plugin14DecoratorTimeout(ctx context.Context, _ *sdk.Plugin, events <-chan plugin14Event) error {

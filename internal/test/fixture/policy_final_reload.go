@@ -97,12 +97,12 @@ func policyFinalReloadScenario(ctx context.Context, plugin *sdk.Plugin, state *p
 	}
 	exportBefore, ok := destinationBefore[addrLoopbackSecond]["export-policy"].(map[string]any)
 	if !ok {
-		return fmt.Errorf("before final reject: destination omitted export-policy: %v", destinationBefore)
+		return fmt.Errorf("before final deny: destination omitted export-policy: %v", destinationBefore)
 	}
 	filter.SetContainer("export", export)
 	export.Set("final", "deny")
-	reject := config.Serialize(tree, schema)
-	if err := policyFinalReload(ctx, plugin, reject, "applied"); err != nil {
+	deny := config.Serialize(tree, schema)
+	if err := policyFinalReload(ctx, plugin, deny, "applied"); err != nil {
 		return err
 	}
 	destinationAfter, err := peerRows03(ctx, plugin, addrLoopbackSecond)
@@ -118,12 +118,12 @@ func policyFinalReloadScenario(ctx context.Context, plugin *sdk.Plugin, state *p
 		return fmt.Errorf("after applied final deny: installed export-policy=%v, want final deny", exportAfter)
 	}
 	if _, present := exportAfter["final-source"]; present {
-		return fmt.Errorf("after applied final reject: configured export-policy unexpectedly reports final-source: %v", exportAfter)
+		return fmt.Errorf("after applied final deny: configured export-policy unexpectedly reports final-source: %v", exportAfter)
 	}
 	if !reflect.DeepEqual(exportBefore["filters"], exportAfter["filters"]) {
 		return fmt.Errorf("final-only reload changed installed export filters: before=%v after=%v", exportBefore, exportAfter)
 	}
-	if err := state.wait(ctx, "final reject withdrew both advertisements"); err != nil {
+	if err := state.wait(ctx, "final deny withdrew both advertisements"); err != nil {
 		return err
 	}
 	if err := policyFinalReload(ctx, plugin, string(base), "applied"); err != nil {
@@ -139,7 +139,7 @@ func policyFinalReloadScenario(ctx context.Context, plugin *sdk.Plugin, state *p
 	if after != before {
 		return fmt.Errorf("source sent an UPDATE during final-only reconciliation: %d -> %d", before, after)
 	}
-	if err := policyFinalAlternate(ctx, plugin, state, string(base), reject); err != nil {
+	if err := policyFinalAlternate(ctx, plugin, state, string(base), deny); err != nil {
 		return err
 	}
 	if err := policyFinalSessions(ctx, plugin, 3); err != nil {

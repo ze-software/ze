@@ -37,6 +37,23 @@ func rfc8212ReloadFaultDriver(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("rfc8212 fault participant takes no arguments")
 	}
+	unsupported, err := rfc8212ReloadUnsupportedOwner()
+	if err != nil {
+		return err
+	}
+	registration := &sdk.Registration{
+		WantsConfig: []string{rfc8212RootEnvironment}, ApplyBudget: 5,
+		// The SDK derives SourcePolicy from a registered handler and this
+		// process registers none, so the declaration alone is what the
+		// preflight sees: retained source state it cannot invalidate.
+		SourcePolicyOwner: unsupported,
+		ConfigOperations:  []rpc.ConfigOperationDecl{{Root: rfc8212RootEnvironment, Decompose: true, Operations: []rpc.ConfigOperationType{rfc8212FaultOperation}}},
+		Sends:             defaultObserverSends,
+		Receives:          bgpReceiveDecls([]string{eventUpdate, eventState}, nil),
+	}
+	if declared, err := answerQuery(registration); declared {
+		return err
+	}
 	p, err := newObserver("rfc8212-owner")
 	if err != nil {
 		return err
@@ -176,20 +193,7 @@ func rfc8212ReloadFaultDriver(ctx context.Context, args []string) error {
 		}
 		return nil
 	})
-	unsupported, err := rfc8212ReloadUnsupportedOwner()
-	if err != nil {
-		return err
-	}
-	err = p.Run(ctx, &sdk.Registration{
-		WantsConfig: []string{rfc8212RootEnvironment}, ApplyBudget: 5,
-		// The SDK derives SourcePolicy from a registered handler and this
-		// process registers none, so the declaration alone is what the
-		// preflight sees: retained source state it cannot invalidate.
-		SourcePolicyOwner: unsupported,
-		ConfigOperations:  []rpc.ConfigOperationDecl{{Root: rfc8212RootEnvironment, Decompose: true, Operations: []rpc.ConfigOperationType{rfc8212FaultOperation}}},
-		Sends:             defaultObserverSends,
-		Receives:          bgpReceiveDecls([]string{eventUpdate, eventState}, nil),
-	})
+	err = p.Run(ctx, registration)
 	state.mu.Lock()
 	died := state.died
 	state.mu.Unlock()
@@ -202,6 +206,10 @@ func rfc8212ReloadFaultDriver(ctx context.Context, args []string) error {
 func rfc8212ReloadFinalizer(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("rfc8212 finalizer takes no arguments")
+	}
+	declaration := &sdk.Registration{WantsConfig: []string{rfc8212RootBGP}}
+	if declared, err := answerQuery(declaration); declared {
+		return err
 	}
 	p, err := newObserver("rfc8212-finalizer")
 	if err != nil {
@@ -223,12 +231,16 @@ func rfc8212ReloadFinalizer(ctx context.Context, args []string) error {
 		}
 		return errors.New("rfc8212 deliberate finalization receipt failure")
 	})
-	return p.Run(ctx, &sdk.Registration{WantsConfig: []string{rfc8212RootBGP}})
+	return p.Run(ctx, declaration)
 }
 
 func rfc8212ReloadRefusalGuard(ctx context.Context, args []string) error {
 	if len(args) != 0 {
 		return errors.New("rfc8212 refusal guard takes no arguments")
+	}
+	declaration := &sdk.Registration{WantsConfig: []string{rfc8212RootBGP}}
+	if declared, err := answerQuery(declaration); declared {
+		return err
 	}
 	p, err := newObserver("rfc8212-refusal-guard")
 	if err != nil {
@@ -238,7 +250,7 @@ func rfc8212ReloadRefusalGuard(ctx context.Context, args []string) error {
 	p.OnConfigApply(func([]sdk.ConfigDiffSection) error {
 		return os.WriteFile("refusal.applied", []byte("apply reached"), 0o600)
 	})
-	return p.Run(ctx, &sdk.Registration{WantsConfig: []string{rfc8212RootBGP}})
+	return p.Run(ctx, declaration)
 }
 
 // rfc8212ReloadUnsupportedOwner reports whether `reload/rfc8212-select-owner

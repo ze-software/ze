@@ -2,7 +2,8 @@
 # VALIDATES: Consumer receives merged update-rpki event with UPDATE data + rpki validation state
 # PREVENTS: Decorator not correlating events, not emitting merged events, or wrong validation state
 
-# ze-peer: send three routes with different validation outcomes
+# ze-peer: send three routes with different validation outcomes once RPKI VRPs
+# are synced and the observer has subscribed (rpki-ready.gate).
 # 9.0.1.0/24 from AS 65001 → Valid   (9 % 3 == 0, VRP ASN=65001 matches)
 # 10.0.1.0/24 from AS 65001 → Invalid (10 % 3 == 1, VRP ASN=65099 != 65001)
 # 11.0.1.0/24 from AS 65001 → NotFound (11 % 3 == 2, no VRP)
@@ -10,6 +11,7 @@ stdin=peer:terminator=EOF_PEER
 option=tcp_connections:value=1
 option=linger:value=true
 option=timeout:value=20s
+option=await-file:path=rpki-ready.gate
 option=update:value=send-route:prefix=9.0.1.0/24:origin-as=65001:next-hop=10.0.0.1
 option=update:value=send-route:prefix=10.0.1.0/24:origin-as=65001:next-hop=10.0.0.1
 option=update:value=send-route:prefix=11.0.1.0/24:origin-as=65001:next-hop=10.0.0.1

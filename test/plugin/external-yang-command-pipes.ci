@@ -13,11 +13,13 @@
 #
 # What each pipe answers, read from the producing code (ApplyPipes,
 # internal/component/command/pipe.go): `| count` counts rows, and a document
-# has none, so it is refused by name (rowOperatorRefusal: "count needs rows,
-# and this answer has none: it holds one document"), with `| text | count` as
-# the fix, which counts rendered lines. That is the generic behaviour of
-# `| count` for every answer (ai/META-DECISIONS.md, pipe operations), so the
-# plugin's answer takes it as a builtin's does.
+# has none, so it is refused by name, with `| text | count` as the fix, which
+# counts rendered lines. That is the generic behaviour of `| count` for every
+# answer (ai/META-DECISIONS.md, pipe operations), so the plugin's answer is
+# refused as a builtin's is. The builtin declares its answer shape, so it is
+# refused before dispatch (validateDeclaredShape: "count cannot apply here");
+# the plugin's answer is refused after dispatch from the document it returned
+# (rowOperatorRefusal: "count needs rows, and this answer has none").
 #
 # VALIDATES: spec-plugin-external-yang-at-startup AC-38: `| json` and `| count`
 #   on the plugin's answer, and an undeclared pipe refused as on any command.
@@ -88,10 +90,13 @@ expect=stdout:contains="args"
 
 # `| count` on the compiled-in document: refused by name, with the fix.
 cmd=foreground:seq=4:exec=ze cli -c 'system command help name "show version" | count':exit=1
-expect=stderr:contains=count needs rows, and this answer has none: it holds one document
+expect=stderr:contains=count cannot apply here: this command answers one document, and count acts on rows
 expect=stderr:contains=| text | count
 
-# `| count` on the plugin's document: the same refusal, the same fix.
+# `| count` on the plugin's document: refused too, with the same fix. The
+# wording differs: the builtin's answer shape is declared, so its refusal
+# comes before dispatch, while the plugin's answer is judged after dispatch
+# from the document it returned (rowOperatorRefusal).
 cmd=foreground:seq=5:exec=ze cli -c "show acme-monitor status | count":exit=1
 expect=stderr:contains=count needs rows, and this answer has none: it holds one document
 expect=stderr:contains=| text | count

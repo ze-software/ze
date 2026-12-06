@@ -17,7 +17,7 @@ import (
 // destination's alternate behind a denied, preferred path.
 const policyFinalAlternatePrefix = "10.72.3.0/24"
 
-func policyFinalAlternate(ctx context.Context, plugin *sdk.Plugin, state *policyFinalWireState, accept, reject string) error {
+func policyFinalAlternate(ctx context.Context, plugin *sdk.Plugin, state *policyFinalWireState, accept, deny string) error {
 	// The permitted, longer AS_PATH arrives first and owns the destination's
 	// entry. The shorter preferred route arrives last but its ASN is denied.
 	// Source peers have no RS send attachment: only the destination receives
@@ -51,16 +51,16 @@ func policyFinalAlternate(ctx context.Context, plugin *sdk.Plugin, state *policy
 	state.mu.Lock()
 	state.protectAlternate = false
 	state.mu.Unlock()
-	if err := policyFinalReload(ctx, plugin, reject, "applied"); err != nil {
+	if err := policyFinalReload(ctx, plugin, deny, "applied"); err != nil {
 		return err
 	}
-	if err := state.wait(ctx, "final reject withdrew every candidate"); err != nil {
+	if err := state.wait(ctx, "final deny withdrew every candidate"); err != nil {
 		return err
 	}
 	if err := policyFinalReload(ctx, plugin, accept, "applied"); err != nil {
 		return err
 	}
-	if err := state.wait(ctx, "restored permitted alternate behind rejected preferred", prefix72First, "10.72.2.0/24", policyFinalAlternatePrefix, "10.72.253.0/24"); err != nil {
+	if err := state.wait(ctx, "restored permitted alternate behind denied preferred", prefix72First, "10.72.2.0/24", policyFinalAlternatePrefix, "10.72.253.0/24"); err != nil {
 		return err
 	}
 	after, err := peerRows03(ctx, plugin, "*")

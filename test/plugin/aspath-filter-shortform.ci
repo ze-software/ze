@@ -2,7 +2,7 @@
 # VALIDATES: a filter-type short form `remove-private-as:NAME` resolves to the
 #   bgp-filter-remove-private-as plugin (policy.CanonicalName through
 #   registry.FilterTypesMap), a second type beside prefix-filter-shortform's
-#   `modify:NAME`.
+#   `NAME`.
 # VALIDATES: composable (standalone chain with a short-form reference)
 # PREVENTS: Short-form reference "<type>:NAME" not resolved to its plugin
 #
