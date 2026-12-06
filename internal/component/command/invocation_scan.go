@@ -91,12 +91,68 @@ type invocationScan struct {
 	quoteAt int
 }
 
+// estimateInvocationTokens counts whitespace-delimited runs in trimmed to
+// pre-size the token slice in one allocation. It skips escaped bytes inside
+// double quotes and stops at the first unquoted pipe when stopAtPipe is true,
+// so a long pipe chain never inflates the command-part slice.
+func estimateInvocationTokens(trimmed string, stopAtPipe bool) int {
+	count := 0
+	inWord := false
+	inQuote := false
+	for i := 0; i < len(trimmed); i++ {
+		c := trimmed[i]
+		if inQuote {
+			if c == '\\' {
+				i++
+				continue
+			}
+			if c == '"' {
+				inQuote = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inQuote = true
+			if !inWord {
+				count++
+				inWord = true
+			}
+		case '|':
+			if stopAtPipe {
+				return count
+			}
+			if !inWord {
+				count++
+				inWord = true
+			}
+		case ' ', '\t':
+			inWord = false
+		default:
+			if !inWord {
+				count++
+				inWord = true
+			}
+		}
+	}
+	return count
+}
+
 func scanInvocation(input string, stopAtPipe bool) (invocationScan, error) {
 	trimmed := strings.TrimLeftFunc(input, unicode.IsSpace)
 	lead := len(input) - len(trimmed)
 	result := invocationScan{pipeAt: -1, quoteAt: -1}
+	if trimmed == "" {
+		return result, nil
+	}
+	if capHint := estimateInvocationTokens(trimmed, stopAtPipe); capHint > 0 {
+		result.tokens = make([]string, 0, capHint)
+	}
 	var current textbuf.Buffer
+	bufReady := false
+	usingBuf := false
 	wordStarted := false
+	tokenStart := 0
 	for i := 0; i < len(trimmed); i++ {
 		c := trimmed[i]
 		if c == '\\' {
@@ -105,8 +161,12 @@ func scanInvocation(input string, stopAtPipe bool) (invocationScan, error) {
 					// The pipe chain keeps a backslash outside quotes as a
 					// literal character (scanChain); only the command part
 					// refuses it.
-					current.Byte(c)
-					wordStarted = true
+					if usingBuf {
+						current.Byte(c)
+					} else if !wordStarted {
+						tokenStart = i
+						wordStarted = true
+					}
 					continue
 				}
 				result.tokens = nil
@@ -122,6 +182,16 @@ func scanInvocation(input string, stopAtPipe bool) (invocationScan, error) {
 			continue
 		}
 		if c == '"' {
+			if !usingBuf {
+				if !bufReady {
+					current.Reset()
+					bufReady = true
+				}
+				if wordStarted {
+					current.Str(trimmed[tokenStart:i])
+				}
+				usingBuf = true
+			}
 			wordStarted = true
 			if result.quoteAt < 0 {
 				result.quoteAt = lead + i
@@ -134,23 +204,41 @@ func scanInvocation(input string, stopAtPipe bool) (invocationScan, error) {
 			result.pipeAt = lead + i
 			if stopAtPipe {
 				if wordStarted {
-					result.tokens = append(result.tokens, current.String())
+					if usingBuf {
+						result.tokens = append(result.tokens, current.String())
+					} else {
+						result.tokens = append(result.tokens, trimmed[tokenStart:i])
+					}
 				}
 				return result, nil
 			}
 		}
-		if (c == ' ' || c == '\t') && result.quoteAt < 0 {
+		isSpace := c == ' ' || c == '\t'
+		if result.quoteAt < 0 && isSpace {
 			if wordStarted {
-				result.tokens = append(result.tokens, current.String())
+				if usingBuf {
+					result.tokens = append(result.tokens, current.String())
+					usingBuf = false
+				} else {
+					result.tokens = append(result.tokens, trimmed[tokenStart:i])
+				}
 				wordStarted = false
 			}
 			continue
 		}
-		current.Byte(c)
-		wordStarted = true
+		if usingBuf {
+			current.Byte(c)
+		} else if !wordStarted {
+			tokenStart = i
+			wordStarted = true
+		}
 	}
 	if wordStarted {
-		result.tokens = append(result.tokens, current.String())
+		if usingBuf {
+			result.tokens = append(result.tokens, current.String())
+		} else {
+			result.tokens = append(result.tokens, trimmed[tokenStart:])
+		}
 	}
 	return result, nil
 }

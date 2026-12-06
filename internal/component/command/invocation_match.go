@@ -13,39 +13,62 @@ import "strings"
 // Definitions MUST be the immutable registered values, never reconstructed
 // unrestricted placeholders. Input words and the declaration bound all loops.
 func MatchInvocationPath(tokens []string, key string, defs []ArgDef) ([]string, map[string]string, bool) {
-	keyTokens := strings.Fields(key)
-	if len(keyTokens) == 0 || len(tokens) < len(keyTokens) {
+	return MatchInvocationPathFields(tokens, strings.Fields(key), defs)
+}
+
+// MatchInvocationPathFields is MatchInvocationPath for callers that already
+// split the registered command path into whitespace-delimited words, avoiding
+// repeated strings.Fields allocations on every dispatch.
+func MatchInvocationPathFields(tokens, pathFields []string, defs []ArgDef) ([]string, map[string]string, bool) {
+	if len(pathFields) == 0 {
 		return nil, nil, false
 	}
-	defByName := make(map[string]*ArgDef, len(defs))
-	for i := range defs {
-		defByName[strings.ToLower(defs[i].Name())] = &defs[i]
+	if len(tokens) < len(pathFields) {
+		return nil, nil, false
+	}
+	if !strings.EqualFold(tokens[0], pathFields[0]) {
+		return nil, nil, false
 	}
 	inIdx := 0
-	selectors := make(map[string]string)
-	for keyIdx, keyTok := range keyTokens {
-		if inIdx >= len(tokens) || !strings.EqualFold(tokens[inIdx], keyTok) {
+	var selectors map[string]string
+	for keyIdx, keyTok := range pathFields {
+		if inIdx >= len(tokens) {
 			return nil, nil, false
 		}
-		if def, ok := defByName[strings.ToLower(keyTok)]; ok && def.Kind() != ArgFlag && !def.positionalOnly && inIdx+1 < len(tokens) {
-			if keyIdx+1 >= len(keyTokens) || !strings.EqualFold(tokens[inIdx+1], keyTokens[keyIdx+1]) {
-				// The keyword declares the slot. ValidateArgs later names any
-				// bound it breaks instead of reporting an unknown command.
-				selectors[def.Name()] = tokens[inIdx+1]
-				inIdx += 2
-				continue
+		if !strings.EqualFold(tokens[inIdx], keyTok) {
+			return nil, nil, false
+		}
+		if len(defs) > 0 && inIdx+1 < len(tokens) {
+			if def := findDefByNameFold(defs, keyTok); def != nil && def.Kind() != ArgFlag && !def.positionalOnly {
+				nextMatchesPath := keyIdx+1 < len(pathFields) && strings.EqualFold(tokens[inIdx+1], pathFields[keyIdx+1])
+				if !nextMatchesPath {
+					// The keyword declares the slot. ValidateArgs later names any
+					// bound it breaks instead of reporting an unknown command.
+					if selectors == nil {
+						selectors = make(map[string]string)
+					}
+					selectors[def.Name()] = tokens[inIdx+1]
+					inIdx += 2
+					continue
+				}
 			}
 		}
-		if keyIdx+1 < len(keyTokens) && inIdx+1 < len(tokens) && !strings.EqualFold(tokens[inIdx+1], keyTokens[keyIdx+1]) {
+		if keyIdx+1 < len(pathFields) && inIdx+1 < len(tokens) && !strings.EqualFold(tokens[inIdx+1], pathFields[keyIdx+1]) {
 			if def := AnchoredInvocationArg(keyTok, defs, selectors); def != nil {
+				if selectors == nil {
+					selectors = make(map[string]string)
+				}
 				selectors[def.Name()] = tokens[inIdx+1]
 				inIdx += 2
 				continue
 			}
-			if def := ImplicitInvocationArg(keyTokens, defs, selectors); def != nil {
+			if def := ImplicitInvocationArg(pathFields, defs, selectors); def != nil {
 				value := tokens[inIdx+1]
 				if err := ValidateArgString(value, def); err != nil {
 					return nil, nil, false
+				}
+				if selectors == nil {
+					selectors = make(map[string]string)
 				}
 				selectors[def.Name()] = value
 				inIdx += 2
@@ -54,10 +77,18 @@ func MatchInvocationPath(tokens []string, key string, defs []ArgDef) ([]string, 
 		}
 		inIdx++
 	}
-	if len(selectors) == 0 {
-		selectors = nil
-	}
 	return tokens[inIdx:], selectors, true
+}
+
+// findDefByNameFold returns the last definition in defs whose name matches
+// name case-insensitively, or nil when none does.
+func findDefByNameFold(defs []ArgDef, name string) *ArgDef {
+	for i := len(defs) - 1; i >= 0; i-- {
+		if strings.EqualFold(defs[i].Name(), name) {
+			return &defs[i]
+		}
+	}
+	return nil
 }
 
 // AnchoredInvocationArg answers the one unmatched leaf whose declared anchor

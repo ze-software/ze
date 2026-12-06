@@ -116,6 +116,10 @@ func lookupPipeFilters(command string) (pipeFilterSet, bool) {
 	return pipeFilterRegistry.lookup(command)
 }
 
+func lookupPipeFiltersWords(words []string) (pipeFilterSet, bool) {
+	return pipeFilterRegistry.lookupWords(words)
+}
+
 // PipeFiltersForCommand returns command-specific pipe filters registered for a command.
 func PipeFiltersForCommand(command string) []PipeFilter {
 	set, ok := lookupPipeFilters(command)

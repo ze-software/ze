@@ -22,15 +22,34 @@ func invocationMatchesPathPrefix(words []string, path string) bool {
 	return slices.Equal(words[:len(segments)], segments)
 }
 
+// invocationMatchesPathPrefixFold compares pre-split registered path segments
+// with complete decoded invocation words case-insensitively, touching only the
+// leading len(segments) words. An empty segment list never matches.
+func invocationMatchesPathPrefixFold(words, segments []string) bool {
+	if len(segments) == 0 {
+		return false
+	}
+	if len(words) < len(segments) {
+		return false
+	}
+	for i, seg := range segments {
+		if !strings.EqualFold(words[i], seg) {
+			return false
+		}
+	}
+	return true
+}
+
 // invocationReachesCommandPath reports whether words reach the command
-// registered at path, the question a per-command declaration lookup asks
-// (commandRegistry.lookupPath). A command whose model declares a value inside
-// its path, such as the peer selector of `show bgp peer <selector> rib`, is
-// typed with that value between two path keywords, so the positional prefix
-// match never reaches its declaration. Such a path is matched the way the
-// dispatcher matches the command itself (MatchInvocationPath), over the
-// definitions the model declares for it (argDefSource), so a selector or
-// positional value is skipped exactly where dispatch binds one, on every route.
+// registered at path (with pre-split segments), the question a per-command
+// declaration lookup asks (commandRegistry.lookupPathWords). A command whose
+// model declares a value inside its path, such as the peer selector of
+// `show bgp peer <selector> rib`, is typed with that value between two path
+// keywords, so the positional prefix match never reaches its declaration. Such
+// a path is matched the way the dispatcher matches the command itself
+// (MatchInvocationPathFields), over the definitions the model declares for it
+// (argDefSource), so a selector or positional value is skipped exactly where
+// dispatch binds one, on every route.
 //
 // A path the model declares no definition for, a process with no source, and
 // a model that could not answer keep the positional match alone: those words
@@ -39,11 +58,10 @@ func invocationMatchesPathPrefix(words []string, path string) bool {
 //
 // The source is called with the caller's registry lock held, so it MUST NOT
 // call the declaration registries; the YANG source reads its own map.
-func invocationReachesCommandPath(words []string, path string) bool {
-	if invocationMatchesPathPrefix(words, path) {
+func invocationReachesCommandPath(words []string, path string, segments []string) bool {
+	if invocationMatchesPathPrefixFold(words, segments) {
 		return true
 	}
-	segments := strings.Fields(path)
 	if len(segments) < 2 {
 		return false
 	}
@@ -53,33 +71,40 @@ func invocationReachesCommandPath(words []string, path string) bool {
 	if len(words) <= len(segments) {
 		return false
 	}
-	if words[0] != segments[0] {
+	if !strings.EqualFold(words[0], segments[0]) {
 		return false
 	}
-	if !segmentsAppearInOrder(words, segments) {
+	// MatchInvocationPathFields advances inIdx by at most 2 per path keyword
+	// (keyword + at most one inline value), so every segment must appear
+	// within the first 2*len(segments)-1 words. Bounding the scan avoids
+	// walking long trailing argument lists.
+	limit := min(len(words), 2*len(segments)-1)
+	if !segmentsAppearInOrderFold(words[:limit], segments) {
 		return false
 	}
 	if argDefSource == nil {
 		return false
 	}
 	defs, err := argDefSource(ModelPath(path))
+	// refuse-by-default: guards commandRegistry.lookupPathWords -- a model that cannot answer keeps the positional prefix match alone
 	if err != nil {
 		return false
 	}
 	if len(defs) == 0 {
 		return false
 	}
-	_, _, matched := MatchInvocationPath(words, path, defs)
+	_, _, matched := MatchInvocationPathFields(words, segments, defs)
 	return matched
 }
 
-// segmentsAppearInOrder reports whether every keyword in segments appears in
-// words in the same order, matching MatchInvocationPath's necessary condition
-// without consulting the YANG argument source.
-func segmentsAppearInOrder(words, segments []string) bool {
+// segmentsAppearInOrderFold reports whether every keyword in segments appears
+// in words in the same order (case-insensitively), matching
+// MatchInvocationPathFields's necessary condition without consulting the YANG
+// argument source.
+func segmentsAppearInOrderFold(words, segments []string) bool {
 	matched := 0
 	for _, word := range words {
-		if word == segments[matched] {
+		if strings.EqualFold(word, segments[matched]) {
 			matched++
 			if matched == len(segments) {
 				return true

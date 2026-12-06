@@ -34,6 +34,25 @@ func tableStyleForCommand(path string) tableStyle {
 	return tableStyle{orders: ColumnsForCommand(path), values: values, labels: labels}
 }
 
+func tableStyleForWords(words []string) tableStyle {
+	values, _ := tableColumnValues.lookupWords(words)
+	labels, _ := tableColumnLabels.lookupWords(words)
+	orders, _ := columnRegistry.lookupWords(words)
+	return tableStyle{orders: orders, values: values, labels: labels}
+}
+
+func hasTableStyleOp(ops []pipeOp) bool {
+	for i := range ops {
+		if ops[i].kind == pipeTable {
+			return true
+		}
+		if ops[i].kind == pipeText {
+			return true
+		}
+	}
+	return false
+}
+
 func (s tableStyle) heading(field string) string {
 	if label := s.labels[field]; label != "" {
 		return label

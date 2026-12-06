@@ -374,6 +374,18 @@ func ValidateArgs(args []string, defs []ArgDef, preMatched map[string]string) (V
 	if ordered {
 		return bindOrderedArgs(args, defs, preMatched)
 	}
+	if len(defs) == 0 {
+		var keyed map[string]string
+		if len(preMatched) > 0 {
+			keyed = maps.Clone(preMatched)
+		}
+		tokens := slices.Clone(args)
+		positional := tokens
+		if len(tokens) == 0 {
+			positional = []string{}
+		}
+		return ValidatedArgs{tokens: tokens, keyed: keyed, positional: positional}, nil
+	}
 	matched := make(map[string]bool, len(preMatched))
 	defByName := make(map[string]*ArgDef, len(defs))
 	for i := range defs {
@@ -486,21 +498,51 @@ func ValidateArgs(args []string, defs []ArgDef, preMatched map[string]string) (V
 	// a bad value or a keyword the handler reads is a question the definitions
 	// alone cannot answer, and a later token can still fill a definition this
 	// one could not.
+	//
+	// Track the remaining positional definitions so excess handler tokens do not
+	// rescan defs once every positional leaf is already bound. Only collect
+	// unplaced indices while an open positional or mandatory leaf can read them.
+	openPositional := unmatchedDefCount(defs, matched)
+	unmatchedMandatory := 0
+	for i := range defs {
+		if defs[i].mandatory && !matched[defs[i].name] {
+			unmatchedMandatory++
+		}
+	}
 	var bound, boundValue string
-	unplaced := make([]int, 0, len(args))
-	placed := make(map[int]*ArgDef, spare)
+	var unplaced []int
+	var placed map[int]*ArgDef
 	positional := make([]string, 0, spare)
 	for i, arg := range args {
 		if consumed[i] {
 			continue
 		}
 		positional = append(positional, arg)
+		if openPositional == 0 {
+			if unmatchedMandatory > 0 {
+				if unplaced == nil {
+					unplaced = make([]int, 0, spare)
+				}
+				unplaced = append(unplaced, i)
+			}
+			continue
+		}
 		def := positionalDef(arg, defs, matched)
 		if def == nil {
+			if unplaced == nil {
+				unplaced = make([]int, 0, spare)
+			}
 			unplaced = append(unplaced, i)
 			continue
 		}
 		matched[def.name] = true
+		openPositional--
+		if def.mandatory {
+			unmatchedMandatory--
+		}
+		if placed == nil {
+			placed = make(map[int]*ArgDef, min(spare, openPositional+1))
+		}
 		placed[i] = def
 		if spare == 1 {
 			bound, boundValue = def.name, arg
@@ -518,7 +560,7 @@ func ValidateArgs(args []string, defs []ArgDef, preMatched map[string]string) (V
 	// `show policy test peer`). The dispatcher then has no ground to name any
 	// token as the fault, and the missing mandatory argument below is what is
 	// certainly wrong with the call.
-	open := unmatchedDefCount(defs, matched)
+	open := openPositional
 	if len(unplaced) > 0 && open > 0 && len(unplaced) <= open {
 		for _, at := range unplaced {
 			faults.add(typedAt(positionalError(args[at], defs, matched), at, 1))
@@ -536,7 +578,10 @@ func ValidateArgs(args []string, defs []ArgDef, preMatched map[string]string) (V
 	var unplacedValues []string
 	missing := false
 	for i := range defs {
-		if !defs[i].mandatory || matched[defs[i].name] {
+		if !defs[i].mandatory {
+			continue
+		}
+		if matched[defs[i].name] {
 			continue
 		}
 		if unplacedValues == nil {
@@ -565,7 +610,16 @@ func ValidateArgs(args []string, defs []ArgDef, preMatched map[string]string) (V
 	if err := faults.verdict(); err != nil {
 		return ValidatedArgs{}, err
 	}
-	return ValidatedArgs{tokens: slices.Clone(all), bound: bound, boundValue: boundValue, keyed: keyed, flags: flags, positional: positional}, nil
+	var tokens []string
+	if len(args) == len(all) && spare == len(all) && len(all) > 0 {
+		// positional already owns a fresh copy of every token in all; Tokens
+		// and PositionalTokens each return defensive clones, so sharing the
+		// immutable backing slice avoids a duplicate copy.
+		tokens = positional
+	} else {
+		tokens = slices.Clone(all)
+	}
+	return ValidatedArgs{tokens: tokens, bound: bound, boundValue: boundValue, keyed: keyed, flags: flags, positional: positional}, nil
 }
 
 func isOrderedPositionalDef(def *ArgDef) bool {
@@ -636,11 +690,14 @@ func bindOrderedArgs(args []string, defs []ArgDef, preMatched map[string]string)
 // definition to refuse. The count of unplaced tokens and of matched
 // definitions is unchanged, so no refusal is loosened and none is added; only
 // which token is named changes. placed maps a token's index to the definition
-// it filled and is updated in place.
+// it filled and is updated in place. unplaced MUST be in ascending index order,
+// as Phase 2 produces it.
 func reattributeUnplaced(args []string, defs []ArgDef, matched map[string]bool, placed map[int]*ArgDef, unplaced []int) []int {
-	declared := make(map[string]int, len(defs))
-	for i := range defs {
-		declared[defs[i].name] = i
+	if len(unplaced) == 0 {
+		return unplaced
+	}
+	if len(placed) == 0 {
+		return unplaced
 	}
 	firstOpen := len(defs)
 	for i := range defs {
@@ -649,29 +706,50 @@ func reattributeUnplaced(args []string, defs []ArgDef, matched map[string]bool, 
 			break
 		}
 	}
+	if firstOpen == len(defs) {
+		return unplaced
+	}
+	declared := make(map[string]int, len(defs))
+	for i := range defs {
+		declared[defs[i].name] = i
+	}
+	candidates := make([]int, 0, len(placed))
+	for p, def := range placed {
+		if declared[def.name] > firstOpen {
+			candidates = append(candidates, p)
+		}
+	}
+	if len(candidates) == 0 {
+		return unplaced
+	}
+	slices.Sort(candidates)
 	out := slices.Clone(unplaced)
 	for n, at := range out {
-		swap := -1
-		for p := range at {
-			def, ok := placed[p]
-			if !ok {
+		swapIdx := -1
+		for ci, p := range candidates {
+			if p >= at {
+				break
+			}
+			if ValidateArgString(args[at], placed[p]) != nil {
 				continue
 			}
-			if declared[def.name] <= firstOpen {
-				continue
-			}
-			if ValidateArgString(args[at], def) != nil {
-				continue
-			}
-			swap = p
+			swapIdx = ci
 			break
 		}
-		if swap < 0 {
+		if swapIdx < 0 {
 			continue
 		}
+		swap := candidates[swapIdx]
 		placed[at] = placed[swap]
 		delete(placed, swap)
 		out[n] = swap
+		// Keep candidates sorted in ascending index order after moving swap -> at.
+		j := swapIdx
+		for j+1 < len(candidates) && candidates[j+1] < at {
+			candidates[j] = candidates[j+1]
+			j++
+		}
+		candidates[j] = at
 	}
 	slices.Sort(out)
 	return out

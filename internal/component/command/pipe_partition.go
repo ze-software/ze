@@ -58,7 +58,27 @@ type pipePartition struct {
 // does, an operation that is neither generic nor declared is refused with the
 // valid set (unknownFilterError).
 func partitionPipeChain(command string, ops []pipeOp) pipePartition {
-	part := pipePartition{command: strings.TrimSpace(command), meta: collectPipeMeta(ops)}
+	trimmed := strings.TrimSpace(command)
+	if len(ops) == 0 {
+		return pipePartition{command: trimmed}
+	}
+	return partitionPipeChainWith(trimmed, ops, func() (pipeFilterSet, bool) {
+		return lookupPipeFilters(trimmed)
+	})
+}
+
+func partitionPipeChainWords(command string, words []string, ops []pipeOp) pipePartition {
+	trimmed := strings.TrimSpace(command)
+	if len(ops) == 0 {
+		return pipePartition{command: trimmed}
+	}
+	return partitionPipeChainWith(trimmed, ops, func() (pipeFilterSet, bool) {
+		return lookupPipeFiltersWords(words)
+	})
+}
+
+func partitionPipeChainWith(trimmed string, ops []pipeOp, lookupFilters func() (pipeFilterSet, bool)) pipePartition {
+	part := pipePartition{command: trimmed, meta: collectPipeMeta(ops)}
 	if msg := validateKnownPipeArguments(ops); msg != "" {
 		part.residual = []pipeOp{{kind: pipeInvalid, arg: msg}}
 		return part
@@ -68,8 +88,12 @@ func partitionPipeChain(command string, ops []pipeOp) pipePartition {
 		return part
 	}
 
-	set, ok := lookupPipeFilters(part.command)
-	if !ok || len(set.filters) == 0 {
+	set, ok := lookupFilters()
+	if !ok {
+		part.residual = ops
+		return part
+	}
+	if len(set.filters) == 0 {
 		part.residual = ops
 		return part
 	}

@@ -210,25 +210,59 @@ func parseExecutionPipeChain(input string) (command string, ops []pipeOp, err er
 		return "", nil, err
 	}
 	if scanned.pipeAt == -1 {
-		command, ops = expandPipeChain(strings.TrimSpace(input), nil)
-		return command, ops, nil
+		return strings.TrimSpace(input), nil, nil
 	}
-	command, ops = expandPipeChain(strings.TrimSpace(input[:scanned.pipeAt]), chainPipeOps(chain.operations))
+	command = strings.TrimSpace(input[:scanned.pipeAt])
+	ops = expandPipeChainWords(scanned.tokens, chainPipeOps(chain.operations))
 	return command, ops, nil
 }
 
 func expandPipeChain(command string, ops []pipeOp) (string, []pipeOp) {
+	if len(ops) == 0 {
+		return command, ops
+	}
 	ops = expandAliases(command, ops)
 	return command, bindAddressFields(command, ops)
+}
+
+func expandPipeChainWords(words []string, ops []pipeOp) []pipeOp {
+	if len(ops) == 0 {
+		return ops
+	}
+	ops = expandAliasesWords(words, ops)
+	return bindAddressFieldsWords(words, ops)
 }
 
 // bindAddressFields fixes the declaration onto each address operator before
 // the partition splits the chain (partitionPipeChain). The declaration is copied so
 // a later registry withdrawal cannot change an in-flight chain.
 func bindAddressFields(command string, ops []pipeOp) []pipeOp {
-	fields := AddressFieldsForCommand(command)
+	if !hasAddressOp(ops) {
+		return ops
+	}
+	return applyBoundAddressFields(ops, AddressFieldsForCommand(command))
+}
+
+func bindAddressFieldsWords(words []string, ops []pipeOp) []pipeOp {
+	if !hasAddressOp(ops) {
+		return ops
+	}
+	fields, _ := addressFieldRegistry.lookupWords(words)
+	return applyBoundAddressFields(ops, fields)
+}
+
+func hasAddressOp(ops []pipeOp) bool {
 	for i := range ops {
-		if ops[i].kind != pipeResolve && ops[i].kind != pipeOrigin {
+		if isAddressOp(ops[i].kind) {
+			return true
+		}
+	}
+	return false
+}
+
+func applyBoundAddressFields(ops []pipeOp, fields []string) []pipeOp {
+	for i := range ops {
+		if !isAddressOp(ops[i].kind) {
 			continue
 		}
 		ops[i].addressFields = append([]string(nil), fields...)
@@ -247,7 +281,29 @@ func bindAddressFields(command string, ops []pipeOp) []pipeOp {
 // An alias takes no argument. A word after the name is refused rather than
 // dropped, so an operator who expected it to filter is told that it does not.
 func expandAliases(command string, ops []pipeOp) []pipeOp {
+	return expandAliasesWith(ops, func(name string) (aliasEntry, bool) {
+		return lookupAlias(command, name)
+	})
+}
+
+func expandAliasesWords(words []string, ops []pipeOp) []pipeOp {
+	return expandAliasesWith(ops, func(name string) (aliasEntry, bool) {
+		return lookupAliasWords(words, name)
+	})
+}
+
+func expandAliasesWith(ops []pipeOp, lookup func(name string) (aliasEntry, bool)) []pipeOp {
 	if len(ops) == 0 {
+		return ops
+	}
+	hasUnknown := false
+	for i := range ops {
+		if ops[i].kind == pipeUnknown && len(ops[i].words) > 0 {
+			hasUnknown = true
+			break
+		}
+	}
+	if !hasUnknown {
 		return ops
 	}
 
@@ -263,7 +319,7 @@ func expandAliases(command string, ops []pipeOp) []pipeOp {
 			expanded = append(expanded, op)
 			continue
 		}
-		entry, ok := lookupAlias(command, op.words[0])
+		entry, ok := lookup(op.words[0])
 		if !ok {
 			expanded = append(expanded, op)
 			continue

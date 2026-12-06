@@ -47,15 +47,17 @@ func ReadDispatchLine(input string) (DispatchLine, error) {
 	}
 	line := DispatchLine{words: scanned.tokens}
 	commandPart := strings.TrimSpace(input)
-	var ops []pipeOp
-	if scanned.pipeAt >= 0 {
-		commandPart = strings.TrimSpace(input[:scanned.pipeAt])
-		line.chain = chain.operations
-		ops = chainPipeOps(chain.operations)
+	if scanned.pipeAt < 0 {
+		line.part = partitionPipeChain(commandPart, nil)
+		return line, nil
 	}
-	commandPart, ops = expandPipeChain(commandPart, ops)
-	line.style = tableStyleForCommand(commandPart)
-	line.part = partitionPipeChain(commandPart, ops)
+	commandPart = strings.TrimSpace(input[:scanned.pipeAt])
+	line.chain = chain.operations
+	ops := expandPipeChainWords(scanned.tokens, chainPipeOps(chain.operations))
+	line.part = partitionPipeChainWords(commandPart, scanned.tokens, ops)
+	if hasTableStyleOp(line.part.residual) {
+		line.style = tableStyleForWords(scanned.tokens)
+	}
 	return line, nil
 }
 

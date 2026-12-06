@@ -142,27 +142,37 @@ func RegisterChildBoundary(parent string, acceptedArgument func(string) bool) {
 // what survives a removal. A stored value that differs from the held one is the
 // point there rather than a defect. A registry holding ONE package's
 // declaration about a path embeds this one and adds declare below.
+type commandRegistryEntry[T any] struct {
+	value    T
+	segments []string
+}
+
+type childBoundaryEntry struct {
+	acceptedArgument func(string) bool
+	segments         []string
+}
+
 type commandRegistry[T any] struct {
 	mu              sync.RWMutex
-	byCommand       map[string]T
-	childBoundaries map[string]func(string) bool
+	byCommand       map[string]commandRegistryEntry[T]
+	childBoundaries map[string]childBoundaryEntry
 }
 
 func newCommandRegistry[T any]() *commandRegistry[T] {
 	return &commandRegistry[T]{
-		byCommand:       make(map[string]T),
-		childBoundaries: make(map[string]func(string) bool),
+		byCommand:       make(map[string]commandRegistryEntry[T]),
+		childBoundaries: make(map[string]childBoundaryEntry),
 	}
 }
 
 func (r *commandRegistry[T]) registerChildBoundary(parent string, acceptedArgument func(string) bool) {
-	parent = normalizeCommand(parent)
+	parent, segments := normalizeCommandSegments(parent)
 	if parent == "" {
 		panic("BUG: child inheritance boundary has no parent command")
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.childBoundaries[parent] = acceptedArgument
+	r.childBoundaries[parent] = childBoundaryEntry{acceptedArgument: acceptedArgument, segments: segments}
 }
 
 func (r *commandRegistry[T]) register(commands []string, value T) {
@@ -170,11 +180,11 @@ func (r *commandRegistry[T]) register(commands []string, value T) {
 	defer r.mu.Unlock()
 
 	for _, command := range commands {
-		command = normalizeCommand(command)
+		command, segments := normalizeCommandSegments(command)
 		if command == "" {
 			continue
 		}
-		r.byCommand[command] = value
+		r.byCommand[command] = commandRegistryEntry[T]{value: value, segments: segments}
 	}
 }
 
@@ -210,12 +220,17 @@ func (r *commandRegistry[T]) get(command string) (T, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	value, found := r.byCommand[command]
-	return value, found
+	entry, found := r.byCommand[command]
+	return entry.value, found
 }
 
 func (r *commandRegistry[T]) lookup(command string) (T, bool) {
 	value, _, found := r.lookupPath(command)
+	return value, found
+}
+
+func (r *commandRegistry[T]) lookupWords(words []string) (T, bool) {
+	value, _, found := r.lookupPathWords(words)
 	return value, found
 }
 
@@ -234,8 +249,16 @@ func (r *commandRegistry[T]) lookupPath(command string) (T, string, bool) {
 		var empty T
 		return empty, "", false
 	}
-	for index, word := range words {
-		words[index] = strings.ToLower(word)
+	return r.lookupPathWords(words)
+}
+
+// lookupPathWords is lookupPath over already-scanned invocation words, so
+// callers that scanned the line once avoid rescanning or lowercasing trailing
+// argument tokens. It does not mutate words.
+func (r *commandRegistry[T]) lookupPathWords(words []string) (T, string, bool) {
+	if len(words) == 0 {
+		var empty T
+		return empty, "", false
 	}
 
 	r.mu.RLock()
@@ -245,30 +268,32 @@ func (r *commandRegistry[T]) lookupPath(command string) (T, string, bool) {
 	bestPath := ""
 	bestLen := -1
 	found := false
-	for prefix, value := range r.byCommand {
+	for prefix, entry := range r.byCommand {
+		if len(prefix) <= bestLen {
+			continue
+		}
 		// A value the model places inside the path (a peer selector) is
 		// skipped as the dispatcher skips it (invocationReachesCommandPath).
-		if !invocationReachesCommandPath(words, prefix) {
+		if !invocationReachesCommandPath(words, prefix, entry.segments) {
 			continue
 		}
-		if len(prefix) > bestLen {
-			best = value
-			bestPath = prefix
-			bestLen = len(prefix)
-			found = true
-		}
+		best = entry.value
+		bestPath = prefix
+		bestLen = len(prefix)
+		found = true
 	}
-	for parent, acceptedArgument := range r.childBoundaries {
-		if !invocationMatchesPathPrefix(words, parent) {
+	for parent, boundary := range r.childBoundaries {
+		if !invocationMatchesPathPrefixFold(words, boundary.segments) {
 			continue
 		}
-		tail := words[len(strings.Fields(parent)):]
+		tail := words[len(boundary.segments):]
 		if len(tail) == 0 {
 			continue
 		}
+		tailFirst := strings.ToLower(tail[0])
 		if len(tail) == 1 {
-			if acceptedArgument != nil {
-				if acceptedArgument(tail[0]) {
+			if boundary.acceptedArgument != nil {
+				if boundary.acceptedArgument(tailFirst) {
 					continue
 				}
 			}
@@ -276,8 +301,9 @@ func (r *commandRegistry[T]) lookupPath(command string) (T, string, bool) {
 		// The first decoded token is the child floor. Preserve quoting when
 		// that token contains spaces, so its provenance remains one word.
 		var floorPath textbuf.Buffer
+		floorPath.Reset()
 		floorPath.Str(parent).Byte(' ')
-		WriteInvocationValue(&floorPath, tail[0])
+		WriteInvocationValue(&floorPath, tailFirst)
 		floor := floorPath.String()
 		if len(floor) > bestLen {
 			var empty T
@@ -300,8 +326,8 @@ func (r *commandRegistry[T]) each(visit func(command string, value T)) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	for command, value := range r.byCommand {
-		visit(command, value)
+	for command, entry := range r.byCommand {
+		visit(command, entry.value)
 	}
 }
 
@@ -309,8 +335,8 @@ func (r *commandRegistry[T]) reset() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.byCommand = make(map[string]T)
-	r.childBoundaries = make(map[string]func(string) bool)
+	r.byCommand = make(map[string]commandRegistryEntry[T])
+	r.childBoundaries = make(map[string]childBoundaryEntry)
 }
 
 // emptyForTest empties the registry for one test and answers the function that
@@ -326,8 +352,8 @@ func (r *commandRegistry[T]) emptyForTest() (restore func()) {
 	defer r.mu.Unlock()
 
 	byCommand, childBoundaries := r.byCommand, r.childBoundaries
-	r.byCommand = make(map[string]T)
-	r.childBoundaries = make(map[string]func(string) bool)
+	r.byCommand = make(map[string]commandRegistryEntry[T])
+	r.childBoundaries = make(map[string]childBoundaryEntry)
 	return func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -381,8 +407,8 @@ func newDeclarationRegistry[T any](name string, isEmpty func(value T) bool) *dec
 		isEmpty: isEmpty,
 		byOwner: make(map[string]map[string]priorDeclaration[T]),
 	}
-	registry.byCommand = make(map[string]T)
-	registry.childBoundaries = make(map[string]func(string) bool)
+	registry.byCommand = make(map[string]commandRegistryEntry[T])
+	registry.childBoundaries = make(map[string]childBoundaryEntry)
 	return registry
 }
 
@@ -416,23 +442,23 @@ func (r *declarationRegistry[T]) declare(commands []string, value T) {
 
 	empty := r.isEmpty(value)
 	for _, command := range commands {
-		command = normalizeCommand(command)
+		command, segments := normalizeCommandSegments(command)
 		if command == "" {
 			continue
 		}
 		held, found := r.byCommand[command]
 		if !found {
-			r.byCommand[command] = value
+			r.byCommand[command] = commandRegistryEntry[T]{value: value, segments: segments}
 			continue
 		}
 		if empty {
 			continue
 		}
-		if r.isEmpty(held) {
-			r.byCommand[command] = value
+		if r.isEmpty(held.value) {
+			r.byCommand[command] = commandRegistryEntry[T]{value: value, segments: segments}
 			continue
 		}
-		if reflect.DeepEqual(held, value) {
+		if reflect.DeepEqual(held.value, value) {
 			continue
 		}
 		// The message is built with textbuf and joined over two lines, which is
@@ -444,7 +470,7 @@ func (r *declarationRegistry[T]) declare(commands []string, value T) {
 		var tb textbuf.Buffer
 		tb.Str("two packages declare a different ").Str(r.name).
 			Str(" for ").Quoted(command).Str(": ").
-			Str(fmt.Sprint(held)).Str(" and ").Str(fmt.Sprint(value))
+			Str(fmt.Sprint(held.value)).Str(" and ").Str(fmt.Sprint(value))
 		panic("BUG: " +
 			tb.String())
 	}
@@ -479,7 +505,7 @@ func (r *declarationRegistry[T]) declareFor(owner, command string, value T) erro
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	command = normalizeCommand(command)
+	command, segments := normalizeCommandSegments(command)
 	if command == "" {
 		var tb textbuf.Buffer
 		tb.Str("an ").Str(r.name).Str(" is declared for no command path")
@@ -493,15 +519,15 @@ func (r *declarationRegistry[T]) declareFor(owner, command string, value T) erro
 	case r.isEmpty(value):
 		// A declaration of nothing is a floor. It never overrides a value.
 		return nil
-	case r.isEmpty(held):
+	case r.isEmpty(held.value):
 		// The path holds a floor, and a value replaces one.
-	case reflect.DeepEqual(held, value):
+	case reflect.DeepEqual(held.value, value):
 		// The declaration the path already holds, restated.
 		return nil
 	default:
 		var tb textbuf.Buffer
 		tb.Quoted(command).Str(" already declares the ").Str(r.name).Str(" ").
-			Str(fmt.Sprint(held)).Str(", so it cannot also declare ").Str(fmt.Sprint(value))
+			Str(fmt.Sprint(held.value)).Str(", so it cannot also declare ").Str(fmt.Sprint(value))
 		return errors.New(tb.String())
 	}
 
@@ -511,9 +537,9 @@ func (r *declarationRegistry[T]) declareFor(owner, command string, value T) erro
 		r.byOwner[owner] = byPath
 	}
 	if _, recorded := byPath[command]; !recorded {
-		byPath[command] = priorDeclaration[T]{value: held, held: found}
+		byPath[command] = priorDeclaration[T]{value: held.value, held: found}
 	}
-	r.byCommand[command] = value
+	r.byCommand[command] = commandRegistryEntry[T]{value: value, segments: segments}
 	return nil
 }
 
@@ -546,7 +572,7 @@ func (r *declarationRegistry[T]) withdraw(owner string) {
 			delete(r.byCommand, command)
 			continue
 		}
-		r.byCommand[command] = prior.value
+		r.byCommand[command] = commandRegistryEntry[T]{value: prior.value, segments: strings.Fields(command)}
 	}
 }
 
@@ -579,8 +605,8 @@ func (r *declarationRegistry[T]) reset() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.byCommand = make(map[string]T)
-	r.childBoundaries = make(map[string]func(string) bool)
+	r.byCommand = make(map[string]commandRegistryEntry[T])
+	r.childBoundaries = make(map[string]childBoundaryEntry)
 	r.byOwner = make(map[string]map[string]priorDeclaration[T])
 }
 
@@ -592,8 +618,8 @@ func (r *declarationRegistry[T]) emptyForTest() (restore func()) {
 	defer r.mu.Unlock()
 
 	byCommand, childBoundaries, byOwner := r.byCommand, r.childBoundaries, r.byOwner
-	r.byCommand = make(map[string]T)
-	r.childBoundaries = make(map[string]func(string) bool)
+	r.byCommand = make(map[string]commandRegistryEntry[T])
+	r.childBoundaries = make(map[string]childBoundaryEntry)
 	r.byOwner = make(map[string]map[string]priorDeclaration[T])
 	return func() {
 		r.mu.Lock()
@@ -605,6 +631,17 @@ func (r *declarationRegistry[T]) emptyForTest() (restore func()) {
 
 func normalizeCommand(command string) string {
 	return strings.ToLower(textbuf.Join(strings.Fields(command), " "))
+}
+
+func normalizeCommandSegments(command string) (string, []string) {
+	fields := strings.Fields(command)
+	if len(fields) == 0 {
+		return "", nil
+	}
+	for i, field := range fields {
+		fields[i] = strings.ToLower(field)
+	}
+	return textbuf.Join(fields, " "), fields
 }
 
 // commandMatchesPrefix reports whether prefix is the command itself or an

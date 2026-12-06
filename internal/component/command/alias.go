@@ -564,6 +564,22 @@ func lookupAlias(command, name string) (aliasEntry, bool) {
 	return entry, carries
 }
 
+func lookupAliasWords(words []string, name string) (aliasEntry, bool) {
+	name = strings.ToLower(name)
+
+	if set, ok := aliasRegistry.lookupWords(words); ok {
+		if entry, carries := set.byName[name]; carries {
+			return entry, true
+		}
+	}
+
+	globalAliases.mu.RLock()
+	defer globalAliases.mu.RUnlock()
+
+	entry, carries := globalAliases.byName[name]
+	return entry, carries
+}
+
 // AliasesForCommand returns the aliases a command answers to, sorted by name.
 // A command-specific alias replaces the global one of the same name, which is
 // what lookupAlias answers for the same pair.
