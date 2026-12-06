@@ -32,24 +32,44 @@ import (
 // shape of the original defect: one captured, valid PADR, replayed.
 const tunnelPPPoEFloodReplayCount = 10000
 
-// tunnelPPPoEFloodOneSessionFDs is the descriptor cost of the ONE session
-// this flood is entitled to create: one AF_PPPOX socket (kernel_linux.go,
-// pppoeCreate) plus two /dev/ppp opens, channel and unit (devppp_linux.go,
-// DevPPPSetup), both held by the session until it ends (server.go, handlePADR
-// storing sess.PppoxFD and handing ChanFD/UnitFD to the PPP driver). AC-6
-// bounds growth to "one session's worth", not to zero, because the very
-// first replay in the flood IS a legitimate admission.
-const tunnelPPPoEFloodOneSessionFDs = 3
+// tunnelPPPoEFloodOneSessionFDs is the descriptor footprint of the first
+// kernel PPPoE session this flood is entitled to admit, counting every FD
+// retained across that initial admission:
+//  1. AF_PPPOX transport socket
+//     (internal/component/l2tp/pppoe/dataplane/kernel/socket_linux.go,
+//     openTransportWithOps)
+//  2. /dev/ppp channel file (internal/component/l2tp/ppp/kernel/created_channel_linux.go,
+//     CreatePPPChannel)
+//  3. channel.namespace netns FD (internal/component/l2tp/ppp/kernel/created_channel_linux.go,
+//     originalPPPChannelNamespace)
+//  4. channel interruptible wake eventfd (internal/component/l2tp/ppp/kernel/created_channel.go,
+//     wrapChannel -> relay_owned_unit_linux.go, newInterruptibleSessionFile)
+//  5. /dev/ppp unit file (internal/component/l2tp/ppp/kernel/created_unit_linux.go,
+//     createOriginalPPPUnit)
+//  6. unit.namespace netns FD (internal/component/l2tp/ppp/kernel/created_unit_linux.go,
+//     createOriginalPPPUnit -> session_namespace_linux.go, captureSessionNamespace)
+//  7. unit interruptible wake eventfd (internal/component/l2tp/ppp/kernel/relay_owned_unit_linux.go,
+//     newInterruptibleCreatedUnit -> newInterruptibleSessionFile)
+//  8. unit.nativeOperations per-unit netlink writer socket
+//     (internal/component/l2tp/ppp/kernel/created_unit_operations.go, BindNativeOperations ->
+//     internal/plugins/iface/netlink/native_ppp_linux.go, BindNativePPPUnit)
+//  9. netlinkBackend.counters.socket opened lazily on the first CreateLinkCounterReader
+//     (internal/plugins/iface/netlink/counter_create_linux.go, CreateLinkCounterReader ->
+//     counter_linux.go, counterSource.open)
+//
+// AC-6 bounds growth from baseline to one session's worth, and the post-admission
+// delta check separately proves zero additional FD growth across all 10000 replays.
+const tunnelPPPoEFloodOneSessionFDs = 9
 
 // tunnelPPPoEFloodReplay proves AC-6: replaying one valid, already-admitted
 // PADR 10000 times from one MAC inside one second must not grow the AC's
-// open file descriptor count beyond one session's worth, and the AC must
-// still answer a fresh PADI afterward. Before this spec, every replay past
-// the first re-entered the allocation path (a fresh SID, AF_PPPOX socket,
-// /dev/ppp channel and unit each time) because the PADR dedup branch only
-// covered a session still in StateDiscovery; matchLiveCookie (session.go)
-// now answers a replay of the SAME cookie in every live state, so none of
-// the 10000 replays after the first should allocate anything at all.
+// open file descriptor count beyond the initial session (zero additional FDs
+// across the replays), and the AC must still answer a fresh PADI afterward.
+// Before this spec, every replay past the first re-entered the allocation path
+// (a fresh SID, AF_PPPOX socket, and kernel PPP channel/unit each time) because
+// the PADR dedup branch only covered a session still in StateDiscovery;
+// matchLiveCookie (session.go) now answers a replay of the SAME cookie in every
+// live state, so none of the 10000 replays after the first allocate any FD.
 func tunnelPPPoEFloodReplay(ctx context.Context, args []string) error {
 	metricsPort, err := tunnelArgPort(args, 0)
 	if err != nil {
@@ -93,6 +113,15 @@ func tunnelPPPoEFloodReplay(ctx context.Context, args []string) error {
 	tb.Str("OK: initial session admitted, session-id=").Uint(uint64(sid)).Byte('\n')
 	if err := tb.StdOut(); err != nil {
 		return err
+	}
+
+	afterInitial, err := tunnelPPPoEProcessOpenFDs(ctx, metricsURL)
+	if err != nil {
+		return fmt.Errorf("read post-admission process_open_fds: %w", err)
+	}
+	if delta := afterInitial - baseline; delta > tunnelPPPoEFloodOneSessionFDs {
+		return fmt.Errorf("process_open_fds grew by %.0f on initial session admission, want at most %d (one session's worth)",
+			delta, tunnelPPPoEFloodOneSessionFDs)
 	}
 
 	deadline := time.Now().Add(time.Second)
@@ -140,6 +169,10 @@ func tunnelPPPoEFloodReplay(ctx context.Context, args []string) error {
 	afterFlood, err := tunnelPPPoEProcessOpenFDs(ctx, metricsURL)
 	if err != nil {
 		return fmt.Errorf("read post-flood process_open_fds: %w", err)
+	}
+	if delta := afterFlood - afterInitial; delta > 0 {
+		return fmt.Errorf("process_open_fds grew by %.0f during %d PADR replays from one MAC (after initial admission), want 0",
+			delta, tunnelPPPoEFloodReplayCount)
 	}
 	if delta := afterFlood - baseline; delta > tunnelPPPoEFloodOneSessionFDs {
 		return fmt.Errorf("process_open_fds grew by %.0f after %d PADR replays from one MAC, want at most %d (one session's worth)",
@@ -197,7 +230,12 @@ func (wire *tunnelPPPoEWire) drainUntilQuiet() (int, error) {
 // Checks"), so this fixture's own baseline read is the only thing that can
 // run before the server has necessarily finished starting its listener.
 func tunnelPPPoEProcessOpenFDs(ctx context.Context, metricsURL string) (float64, error) {
-	client := &http.Client{Timeout: 5 * time.Second}
+	// Disable keep-alives on a per-call transport so neither the fixture nor
+	// the AC's metrics server retains idle TCP sockets across the baseline,
+	// post-admission, and post-flood scrapes.
+	transport := &http.Transport{DisableKeepAlives: true}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Timeout: 5 * time.Second, Transport: transport}
 	var value float64
 	var lastErr error
 	ok := Poll(ctx, 20, 250*time.Millisecond, func() bool {
