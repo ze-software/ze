@@ -2,5 +2,6 @@
 
 cmd=foreground:seq=1:exec=ze install local --prefix /usr/local --dry-run
 expect=exit:code=0
-expect=stderr:contains=would copy
-expect=stderr:contains=/usr/local/bin/ze
+expect=stdout:contains=launcher path: /usr/local/bin/ze (placed by release tarball)
+expect=stdout:pattern=would (create|skip) /etc/ze
+reject=stdout:contains=created
