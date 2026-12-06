@@ -207,7 +207,8 @@ func FirstSRv6ServiceSID(data []byte) (netip.Addr, bool) {
 // Every value of this type has passed validatePrefixSIDTLVs, so its framing is
 // known good before any reader walks it.
 type PrefixSID struct {
-	tlvs []byte
+	tlvs    []byte
+	partial bool
 }
 
 var _ Attribute = (*PrefixSID)(nil)
@@ -246,9 +247,14 @@ func ParsePrefixSID(data []byte) (*PrefixSID, error) {
 
 func (p *PrefixSID) Code() AttributeCode { return AttrPrefixSID }
 
-// Flags reports the categories RFC 8669 Section 3 assigns, where it says the
-// BGP Prefix-SID attribute "is an optional, transitive BGP path attribute".
-func (p *PrefixSID) Flags() AttributeFlags { return FlagOptional | FlagTransitive }
+// Flags reports the categories RFC 8669 Section 3 assigns, preserving
+// FlagPartial when received from a peer (RFC 4271 Section 5).
+func (p *PrefixSID) Flags() AttributeFlags {
+	if p.partial {
+		return FlagOptional | FlagTransitive | FlagPartial
+	}
+	return FlagOptional | FlagTransitive
+}
 
 func (p *PrefixSID) Len() int { return len(p.tlvs) }
 

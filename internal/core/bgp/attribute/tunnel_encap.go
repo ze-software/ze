@@ -31,7 +31,8 @@ type TunnelTLV struct {
 // TunnelEncap is the Tunnel Encapsulation attribute (RFC 9012, code 23).
 // Flags: Optional, Transitive.
 type TunnelEncap struct {
-	TLVs []TunnelTLV
+	TLVs    []TunnelTLV
+	partial bool
 }
 
 // ParseTunnelEncap parses the attribute value into TunnelEncap.
@@ -57,7 +58,12 @@ func ParseTunnelEncap(data []byte) (*TunnelEncap, error) {
 
 func (te *TunnelEncap) Code() AttributeCode { return AttrTunnelEncap }
 
-func (te *TunnelEncap) Flags() AttributeFlags { return FlagOptional | FlagTransitive }
+func (te *TunnelEncap) Flags() AttributeFlags {
+	if te.partial {
+		return FlagOptional | FlagTransitive | FlagPartial
+	}
+	return FlagOptional | FlagTransitive
+}
 
 // Len returns the total value length (all TLVs including their headers).
 func (te *TunnelEncap) Len() int {

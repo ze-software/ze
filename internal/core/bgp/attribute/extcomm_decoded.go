@@ -60,9 +60,19 @@ const (
 	extCommTrafficRatePackets = 0x800c // RFC 8955 Section 7.2: traffic-rate-packets
 	extCommLayer2Info         = 0x800a // RFC 4761 Section 3.2.4: Layer2 Info, VPLS pseudowire control
 	extCommRedirectToIPv4     = 0x010c // draft-ietf-idr-flowspec-redirect-ip: redirect to an IPv4 next hop
-	extCommMUPDirectSegment   = 0x0c00 // draft-ietf-bess-mup-safi Section 3.2: MUP, Direct-Type Segment Identifier
+	extCommMUPDirectSegment   = 0x0c00 // draft-ietf-bess-mup-safi Section 3.2.1: MUP, Direct Segment, 2-octet AS
+	extCommMUPDirectIPv4      = 0x0c01 // draft-ietf-bess-mup-safi Section 3.2.2: MUP, Direct Segment, IPv4 address
+	extCommMUPDirectAS4       = 0x0c02 // draft-ietf-bess-mup-safi Section 3.2.3: MUP, Direct Segment, 4-octet AS
+	extCommMUPInterworkAS2    = 0x0c03 // draft-ietf-bess-mup-safi Section 3.2.1: MUP, Interwork Segment, 2-octet AS
+	extCommMUPInterworkIPv4   = 0x0c04 // draft-ietf-bess-mup-safi Section 3.2.2: MUP, Interwork Segment, IPv4 address
+	extCommMUPInterworkAS4    = 0x0c05 // draft-ietf-bess-mup-safi Section 3.2.3: MUP, Interwork Segment, 4-octet AS
 	extCommInterfaceSet       = 0x0702 // draft-ietf-idr-flowspec-interfaceset Section 5: interface set, transitive
 	extCommInterfaceSetNT     = 0x4702 // the same community, non-transitive
+)
+
+const (
+	mupDirectPrefix    = "mup:"
+	mupInterworkPrefix = "mup:interwork:"
 )
 
 // interfaceSetDirections name the two flag bits above the group identifier, in
@@ -133,10 +143,23 @@ func (e ExtendedCommunity) AppendDecoded(buf []byte) []byte {
 	case extCommInterfaceSetNT:
 		return appendExtCommInterfaceSet(buf, e, false)
 	case extCommMUPDirectSegment:
-		// The two halves are a Direct-Type Segment Identifier, not an AS and a
-		// local administrator, but they split the six value octets exactly
-		// where RFC 4360 Section 3.1 splits them, so one writer serves both.
-		return appendExtCommAS2Specific(buf, "mup:", e)
+		// draft-ietf-bess-mup-safi Section 3.2.1: Direct Segment, 2-octet AS.
+		return appendExtCommAS2Specific(buf, mupDirectPrefix, e)
+	case extCommMUPDirectIPv4:
+		// draft-ietf-bess-mup-safi Section 3.2.2: Direct Segment, IPv4 address.
+		return appendExtCommIPv4Specific(buf, mupDirectPrefix, e)
+	case extCommMUPDirectAS4:
+		// draft-ietf-bess-mup-safi Section 3.2.3: Direct Segment, 4-octet AS.
+		return appendExtCommAS4Specific(buf, mupDirectPrefix, e)
+	case extCommMUPInterworkAS2:
+		// draft-ietf-bess-mup-safi Section 3.2.1: Interwork Segment, 2-octet AS.
+		return appendExtCommAS2Specific(buf, mupInterworkPrefix, e)
+	case extCommMUPInterworkIPv4:
+		// draft-ietf-bess-mup-safi Section 3.2.2: Interwork Segment, IPv4 address.
+		return appendExtCommIPv4Specific(buf, mupInterworkPrefix, e)
+	case extCommMUPInterworkAS4:
+		// draft-ietf-bess-mup-safi Section 3.2.3: Interwork Segment, 4-octet AS.
+		return appendExtCommAS4Specific(buf, mupInterworkPrefix, e)
 	case extCommRedirectToIPv4:
 		return appendExtCommRedirectToIPv4(buf, e)
 	case extCommLayer2Info:
@@ -179,12 +202,12 @@ func appendExtCommAS2Specific(buf []byte, name string, e ExtendedCommunity) []by
 	return strconv.AppendUint(buf, uint64(binary.BigEndian.Uint32(e[4:8])), 10)
 }
 
-// The MUP arm above reuses appendExtCommAS2Specific. What it writes there is
-// `mup:<2-octet segment id>:<4-octet segment id>`, the spelling Ze's config
-// parser reads (parseMUPExtCommunity, component/bgp/config/routeattr_community.go)
-// and the one ExaBGP prints (MUPExtendedCommunity.__repr__, its mup.py).
-// Rendering the octets left a MUP segment identifier an operator configured
-// coming back as "0x0c00:000a0000000a", which that parser refuses.
+// The six MUP arms above reuse appendExtCommAS2Specific, appendExtCommIPv4Specific,
+// and appendExtCommAS4Specific for draft-ietf-bess-mup-safi Section 3.2: Direct
+// Segment sub-types 0x00/0x01/0x02 render under `mup:<admin>:<val>`, and
+// Interwork Segment sub-types 0x03/0x04/0x05 render under
+// `mup:interwork:<admin>:<val>`. ParseSingleExtCommunity (builder_parse.go)
+// reads every one of those spellings back.
 
 // appendExtCommInterfaceSet appends
 // "interface-set:<transitivity>:<direction>:<AS number>:<group identifier>".

@@ -162,8 +162,10 @@ func (b *Builder) ParseAIGP(s string) error {
 // Supports formats:
 //   - "target:65000:100" or "rt:65000:100" - Route Target (2-byte ASN)
 //   - "origin:65000:100" or "soo:65000:100" - Route Origin (2-byte ASN)
-//   - "target:1.2.3.4:100" - Route Target (IPv4 address)
-//   - "origin:1.2.3.4:100" - Route Origin (IPv4 address)
+//   - "target:1.2.3.4:100" / "origin:1.2.3.4:100" - IPv4 administrator
+//   - "target:65536:100" / "origin:65536:100" - 4-byte ASN administrator
+//   - "mup:[direct|interwork:]<admin>:<val>" / "mup-direct:<admin>:<val>" /
+//     "mup-interwork:<admin>:<val>" - MUP Segment Identifier (2-byte ASN, IPv4, 4-byte ASN)
 func (b *Builder) ParseExtCommunity(s string) error {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -224,13 +226,17 @@ func ParseSingleExtCommunity(s string) (ExtendedCommunity, error) {
 	case "origin", "soo":
 		subtype = 0x03 // Route Origin
 	case "mup":
-		// draft-ietf-bess-mup-safi Section 3.2: the MUP Extended Community has
-		// ONE administrator form, a 2-octet and a 4-octet Direct-Type Segment
-		// Identifier under type 0x0c sub-type 0x00, so it never reaches the
-		// administrator probe below.
-		return parseMUPSegmentIdentifier(parts[1], parts[2])
+		// draft-ietf-bess-mup-safi Section 3.2: the MUP Extended Community uses
+		// type 0x0c with Direct Segment (0x00 AS2, 0x01 IPv4, 0x02 AS4) and
+		// Interwork Segment (0x03 AS2, 0x04 IPv4, 0x05 AS4) sub-types, chosen
+		// by administrator form just as for Route Target and Route Origin.
+		return parseMUPExtCommunity(parts[1], parts[2])
+	case "mup-direct":
+		return parseMUPSegmentIdentifier(parts[1], parts[2], false)
+	case "mup-interwork":
+		return parseMUPSegmentIdentifier(parts[1], parts[2], true)
 	default:
-		return ExtendedCommunity{}, fmt.Errorf("unknown extended-community type: %s (expected target, origin or mup)", parts[0])
+		return ExtendedCommunity{}, fmt.Errorf("unknown extended-community type: %s (expected target, origin, mup, mup-direct or mup-interwork)", parts[0])
 	}
 
 	// Detect admin field format: IPv4 address or ASN
@@ -350,27 +356,91 @@ func parseExtCommunityLocalAdmin4(text string) (uint32, error) {
 	return uint32(value), nil //nolint:gosec // G115: bounded by ParseUint 32-bit
 }
 
-// parseMUPSegmentIdentifier reads `mup:<2-octet>:<4-octet>` into the eight
-// octets draft-ietf-bess-mup-safi Section 3.2 gives the MUP Extended Community.
+const (
+	// draft-ietf-bess-mup-safi Section 3.2: BGP MUP Extended Community wire
+	// type and sub-type bases. The administrator form adds +0 (2-octet AS,
+	// Section 3.2.1), +1 (IPv4 address, Section 3.2.2), or +2 (4-octet AS,
+	// Section 3.2.3).
+	extCommTypeMUP          byte = 0x0c
+	mupSubtypeDirectBase    byte = 0x00
+	mupSubtypeInterworkBase byte = 0x03
+)
+
+// parseMUPExtCommunity dispatches `mup:<admin>:<val>`, `mup:direct:<admin>:<val>`,
+// and `mup:interwork:<admin>:<val>` to parseMUPSegmentIdentifier.
+func parseMUPExtCommunity(first, rest string) (ExtendedCommunity, error) {
+	switch strings.ToLower(first) {
+	case "direct":
+		admin, value, ok := strings.Cut(rest, ":")
+		if !ok {
+			return ExtendedCommunity{}, fmt.Errorf("invalid mup direct extended-community format: %s (expected mup:direct:admin:value)", rest)
+		}
+		return parseMUPSegmentIdentifier(admin, value, false)
+	case "interwork":
+		admin, value, ok := strings.Cut(rest, ":")
+		if !ok {
+			return ExtendedCommunity{}, fmt.Errorf("invalid mup interwork extended-community format: %s (expected mup:interwork:admin:value)", rest)
+		}
+		return parseMUPSegmentIdentifier(admin, value, true)
+	default:
+		return parseMUPSegmentIdentifier(first, rest, false)
+	}
+}
+
+// parseMUPSegmentIdentifier parses a BGP MUP Extended Community into the eight
+// wire octets defined by draft-ietf-bess-mup-safi Section 3.2 (type 0x0c).
 //
-// Exported behavior lives here rather than beside the config parser because
-// this function is the one that reads AppendDecoded's output back, and
-// AppendDecoded renders `mup:` (extcomm_decoded.go). The config parser's own
-// copy (parseMUPExtCommunity) writes the same octets from the same text; the
-// two are checked against each other by the round-trip test in this package.
-func parseMUPSegmentIdentifier(segment2, segment4 string) (ExtendedCommunity, error) {
-	high, err := strconv.ParseUint(segment2, 10, 16)
-	if err != nil {
-		return ExtendedCommunity{}, fmt.Errorf("invalid mup segment identifier: %s", segment2)
+// The administrator selects the format and sub-type offset just as for Route
+// Target and Route Origin (RFC 4360 Sections 3.1/3.2, RFC 5668 Section 2):
+//   - 2-octet AS + 4-octet local administrator -> sub-type 0x00 (Direct) or 0x03 (Interwork)
+//   - IPv4 address + 2-octet local administrator -> sub-type 0x01 (Direct) or 0x04 (Interwork)
+//   - 4-octet AS + 2-octet local administrator -> sub-type 0x02 (Direct) or 0x05 (Interwork)
+func parseMUPSegmentIdentifier(admin, value string, interwork bool) (ExtendedCommunity, error) {
+	baseSubtype := mupSubtypeDirectBase
+	if interwork {
+		baseSubtype = mupSubtypeInterworkBase
 	}
-	low, err := strconv.ParseUint(segment4, 10, 32)
-	if err != nil {
-		return ExtendedCommunity{}, fmt.Errorf("invalid mup segment identifier: %s", segment4)
-	}
+
 	var ec ExtendedCommunity
-	ec[0] = 0x0c                                      // draft-ietf-bess-mup-safi Section 3.2: Generic Transitive Experimental Use
-	ec[1] = 0x00                                      // Direct-Type Segment Identifier
-	binary.BigEndian.PutUint16(ec[2:4], uint16(high)) //nolint:gosec // G115: bounded by ParseUint 16-bit
-	binary.BigEndian.PutUint32(ec[4:8], uint32(low))  //nolint:gosec // G115: bounded by ParseUint 32-bit
+	ec[0] = extCommTypeMUP
+
+	if addr, addrErr := netip.ParseAddr(admin); addrErr == nil && addr.Unmap().Is4() {
+		// draft-ietf-bess-mup-safi Section 3.2.2: IPv4 address global admin (4 octets) + local admin (2 octets).
+		ip4 := addr.Unmap().As4()
+		val, err := strconv.ParseUint(value, 10, 16)
+		if err != nil {
+			return ExtendedCommunity{}, fmt.Errorf("invalid mup segment identifier value (IPv4 format max 65535): %s", value)
+		}
+		ec[1] = baseSubtype + 1
+		copy(ec[2:6], ip4[:])
+		binary.BigEndian.PutUint16(ec[6:8], uint16(val)) //nolint:gosec // G115: bounded by ParseUint 16-bit
+		return ec, nil
+	}
+
+	asn, forced4Byte, err := ParseExtCommunityAdmin(admin)
+	if err != nil {
+		return ExtendedCommunity{}, fmt.Errorf("invalid mup segment identifier administrator: %s", admin)
+	}
+
+	if !forced4Byte && asn <= 65535 {
+		// draft-ietf-bess-mup-safi Section 3.2.1: 2-octet AS global admin (2 octets) + local admin (4 octets).
+		local, localErr := parseExtCommunityLocalAdmin4(value)
+		if localErr != nil {
+			return ExtendedCommunity{}, fmt.Errorf("invalid mup segment identifier value: %s", value)
+		}
+		ec[1] = baseSubtype
+		binary.BigEndian.PutUint16(ec[2:4], uint16(asn)) //nolint:gosec // G115: bounded by check
+		binary.BigEndian.PutUint32(ec[4:8], local)
+		return ec, nil
+	}
+
+	// draft-ietf-bess-mup-safi Section 3.2.3: 4-octet AS global admin (4 octets) + local admin (2 octets).
+	val, valErr := strconv.ParseUint(value, 10, 16)
+	if valErr != nil {
+		return ExtendedCommunity{}, fmt.Errorf("invalid mup segment identifier value (4-byte ASN format max 65535): %s", value)
+	}
+	ec[1] = baseSubtype + 2
+	binary.BigEndian.PutUint32(ec[2:6], asn)
+	binary.BigEndian.PutUint16(ec[6:8], uint16(val)) //nolint:gosec // G115: bounded by ParseUint 16-bit
 	return ec, nil
 }

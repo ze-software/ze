@@ -409,6 +409,7 @@ func (a *reactorAPIAdapter) peerSettingsFromOperationConfig(op *rpc.ConfigOperat
 	if err != nil {
 		return nil, err
 	}
+	settings.Name = peerName
 	if a == nil {
 		return settings, nil
 	}

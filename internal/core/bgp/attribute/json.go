@@ -25,7 +25,12 @@ var jsonFormatters [256]*JSONFormatter
 // RegisterJSONFormatter registers a JSON formatter for an attribute code.
 // MUST only be called from init() functions. Not safe for concurrent use.
 func RegisterJSONFormatter(code AttributeCode, key string, fn func(buf []byte, attr Attribute) []byte) {
-	jsonFormatters[code] = &JSONFormatter{Key: key, AppendValue: fn}
+	jsonFormatters[code] = &JSONFormatter{
+		Key: key,
+		AppendValue: func(buf []byte, attr Attribute) []byte {
+			return fn(buf, Unwrap(attr))
+		},
+	}
 }
 
 // GetJSONFormatter returns the registered JSON formatter for an attribute

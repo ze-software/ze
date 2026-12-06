@@ -254,18 +254,31 @@ func (a *AttributesWire) parseSpan(span Span) (Attribute, error) {
 		return nil, fmt.Errorf("unknown source context ID: %d", a.sourceCtxID)
 	}
 
-	// Try known attribute parsers first
+	// Read received flags from header: packed[offset - hdrLen].
+	flags := AttributeFlags(a.packed[span.Offset-uint16(span.HdrLen)])
+
+	// Try known attribute parsers first.
 	attr, err := parseKnownAttribute(span.Code, valueBytes, srcCtx)
 	if err != nil {
 		return nil, err
 	}
 	if attr != nil {
+		// RFC 4271 Section 5: "If a path with a recognized, transitive optional
+		// attribute is accepted and passed along to other BGP peers and the
+		// Partial bit in the Attribute Flags octet is set to 1 by some previous
+		// AS, it MUST NOT be set back to 0 by the current AS."
+		//
+		// Well-known and optional non-transitive attributes keep Partial=0 per
+		// RFC 4271 Section 4.3, so only optional-transitive attributes preserve
+		// a received Partial bit.
+		const optionalTransitive = FlagOptional | FlagTransitive
+		if flags.IsPartial() && attr.Flags()&optionalTransitive == optionalTransitive {
+			return markPartial(attr), nil
+		}
 		return attr, nil
 	}
 
-	// Unknown attribute: read original flags from header for preservation
-	// Flags are at the start of the header: packed[offset - hdrLen]
-	flags := AttributeFlags(a.packed[span.Offset-uint16(span.HdrLen)])
+	// Unknown attribute: preserve original flags for forwarding.
 	return NewOpaqueAttribute(flags, span.Code, valueBytes), nil
 }
 
@@ -355,7 +368,7 @@ func ParseKnownAttribute(code AttributeCode, data []byte, fourByteAS bool) (Attr
 
 // parseKnownAttribute parses a known attribute value by code.
 // Returns (nil, nil) for unknown attribute codes - caller handles as OpaqueAttribute.
-// Known attributes derive their flags from type; only OpaqueAttribute needs stored flags.
+// Received Partial bits on optional-transitive attributes are applied by parseSpan.
 // REQUIRES: ctx != nil (caller must validate context exists).
 func parseKnownAttribute(code AttributeCode, data []byte, ctx *bgpctx.EncodingContext) (Attribute, error) {
 	if ctx == nil {

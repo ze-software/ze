@@ -159,104 +159,109 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		sourcePeer.mu.RUnlock()
 	}
 
-	r.mu.RLock()
 	var peersBuf [16]*Peer
 	matchingPeers := peersBuf[:0]
 	var srcIsRRClient, srcIsIBGP bool
 	var srcRemoteRouterID uint32
 	var skipped []rpc.ForwardTarget
 
-	for _, peer := range r.peers {
-		addr := peer.Settings().Address
-		if addr == sourcePeerAddr {
-			srcIsIBGP = peer.Settings().IsIBGP()
-			srcIsRRClient = peer.Settings().RouteReflectorClient
-			srcRemoteRouterID = peer.RemoteRouterID()
-			continue
+	// Released by defer: this runs under panic-recovering session goroutines,
+	// so a bare RUnlock would leave the reactor-wide r.mu read-held on panic.
+	func() {
+		r.mu.RLock()
+		defer r.mu.RUnlock()
+
+		for _, peer := range r.peers {
+			addr := peer.Settings().Address
+			if addr == sourcePeerAddr {
+				srcIsIBGP = peer.Settings().IsIBGP()
+				srcIsRRClient = peer.Settings().RouteReflectorClient
+				srcRemoteRouterID = peer.RemoteRouterID()
+				continue
+			}
+			// The redo reads only the source's facts here: the first pass already
+			// handed back what its policy skipped, and the loop over only below
+			// decides each redone destination again, so a redo's skipped list
+			// names redone destinations alone.
+			if only != nil {
+				continue
+			}
+			pf := peer.forwardFacts()
+			if pf == nil {
+				continue
+			}
+			// The fast path forwards in place of the route server's cached
+			// forward, so it sends nothing to a peer granting the route server no
+			// `send [ update ]`. It hands that peer back on the skipped list, as
+			// it does a peer its policy skips, so the cached rail decides it the
+			// way it would with no fast path: filterPermittedPeers refuses the
+			// forward and sendPermissionDenied reports it. Passing over it here
+			// instead made the two rails differ: with no granted destination the
+			// UPDATE fell back to the route server, which reported the refusal,
+			// and with one granted destination the refused one went unreported.
+			if !pf.rsRelaySend {
+				skipped = append(skipped, pf.forwardTarget())
+				continue
+			}
+			// RFC 8212 Section 3: cached forwarding applies the same destination admission.
+			if !pf.exportPolicy.CanAcceptExport(pf.isEBGP, filterapi.ExportExplicit) {
+				skipped = append(skipped, pf.forwardTarget())
+				continue
+			}
+			// A destination whose replay fence is up is the route server's to
+			// decide. Its peer-up replay carries every UPDATE at or below the cut it
+			// took when it saw the peer up (rs PeerState.ForwardFrom), and only the
+			// plugin rail knows that cut: this rail decides at receipt, possibly
+			// before the route server has seen the peer at all. Parked here, an
+			// UPDATE the replay also carries reached the peer twice, and the copy
+			// released from the fence after the replay overtook nothing but still
+			// landed behind it, out of the source's order (RFC 4271 Section 9.2:
+			// "All newly installed routes and all newly unfeasible routes for which
+			// there is no replacement route SHALL be advertised to its peers by
+			// means of an UPDATE message."). Handed back, the plugin rail applies
+			// the cut (batchForwardUpdateSkipped), and what it forwards waits behind
+			// the same fence.
+			if peer.replayOwns(updateID) {
+				skipped = append(skipped, pf.forwardTarget())
+				continue
+			}
+			matchingPeers = append(matchingPeers, peer)
 		}
-		// The redo reads only the source's facts here: the first pass already
-		// handed back what its policy skipped, and the loop over only below
-		// decides each redone destination again, so a redo's skipped list
-		// names redone destinations alone.
-		if only != nil {
-			continue
+		for _, peer := range only {
+			settings := peer.Settings()
+			if r.peers[settings.PeerKey()] != peer {
+				continue
+			}
+			if settings.Address == sourcePeerAddr {
+				continue
+			}
+			pf := peer.forwardFacts()
+			if pf == nil {
+				continue
+			}
+			// The retry rechecks the send permission with the other live facts:
+			// a reload between passes can revoke the grant. A refused client is
+			// handed back as the first pass hands it back.
+			if !pf.rsRelaySend {
+				skipped = append(skipped, pf.forwardTarget())
+				continue
+			}
+			// RFC 8212 Section 3: retry uses the current coherent destination facts.
+			if !pf.exportPolicy.CanAcceptExport(pf.isEBGP, filterapi.ExportExplicit) {
+				skipped = append(skipped, pf.forwardTarget())
+				continue
+			}
+			// A session that came up between the passes raised its replay fence,
+			// and the route server's peer-up replay now owns the UPDATE for it,
+			// exactly as on the first pass above: hand it back rather than park a
+			// section the replay also carries.
+			if peer.replayOwns(updateID) {
+				skipped = append(skipped, pf.forwardTarget())
+				continue
+			}
+			matchingPeers = append(matchingPeers, peer)
 		}
-		pf := peer.forwardFacts()
-		if pf == nil {
-			continue
-		}
-		// The fast path forwards in place of the route server's cached
-		// forward, so it sends nothing to a peer granting the route server no
-		// `send [ update ]`. It hands that peer back on the skipped list, as
-		// it does a peer its policy skips, so the cached rail decides it the
-		// way it would with no fast path: filterPermittedPeers refuses the
-		// forward and sendPermissionDenied reports it. Passing over it here
-		// instead made the two rails differ: with no granted destination the
-		// UPDATE fell back to the route server, which reported the refusal,
-		// and with one granted destination the refused one went unreported.
-		if !pf.rsRelaySend {
-			skipped = append(skipped, pf.forwardTarget())
-			continue
-		}
-		// RFC 8212 Section 3: cached forwarding applies the same destination admission.
-		if !pf.exportPolicy.CanAcceptExport(pf.isEBGP, filterapi.ExportExplicit) {
-			skipped = append(skipped, pf.forwardTarget())
-			continue
-		}
-		// A destination whose replay fence is up is the route server's to
-		// decide. Its peer-up replay carries every UPDATE at or below the cut it
-		// took when it saw the peer up (rs PeerState.ForwardFrom), and only the
-		// plugin rail knows that cut: this rail decides at receipt, possibly
-		// before the route server has seen the peer at all. Parked here, an
-		// UPDATE the replay also carries reached the peer twice, and the copy
-		// released from the fence after the replay overtook nothing but still
-		// landed behind it, out of the source's order (RFC 4271 Section 9.2:
-		// "All newly installed routes and all newly unfeasible routes for which
-		// there is no replacement route SHALL be advertised to its peers by
-		// means of an UPDATE message."). Handed back, the plugin rail applies
-		// the cut (batchForwardUpdateSkipped), and what it forwards waits behind
-		// the same fence.
-		if peer.replayOwns(updateID) {
-			skipped = append(skipped, pf.forwardTarget())
-			continue
-		}
-		matchingPeers = append(matchingPeers, peer)
-	}
-	for _, peer := range only {
-		settings := peer.Settings()
-		if r.peers[settings.PeerKey()] != peer {
-			continue
-		}
-		if settings.Address == sourcePeerAddr {
-			continue
-		}
-		pf := peer.forwardFacts()
-		if pf == nil {
-			continue
-		}
-		// The retry rechecks the send permission with the other live facts:
-		// a reload between passes can revoke the grant. A refused client is
-		// handed back as the first pass hands it back.
-		if !pf.rsRelaySend {
-			skipped = append(skipped, pf.forwardTarget())
-			continue
-		}
-		// RFC 8212 Section 3: retry uses the current coherent destination facts.
-		if !pf.exportPolicy.CanAcceptExport(pf.isEBGP, filterapi.ExportExplicit) {
-			skipped = append(skipped, pf.forwardTarget())
-			continue
-		}
-		// A session that came up between the passes raised its replay fence,
-		// and the route server's peer-up replay now owns the UPDATE for it,
-		// exactly as on the first pass above: hand it back rather than park a
-		// section the replay also carries.
-		if peer.replayOwns(updateID) {
-			skipped = append(skipped, pf.forwardTarget())
-			continue
-		}
-		matchingPeers = append(matchingPeers, peer)
-	}
-	r.mu.RUnlock()
+	}()
 
 	if len(matchingPeers) == 0 {
 		return skipped, 0, nil
@@ -279,20 +284,22 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 	var srcKnown bool
 	if runsExportChain(matchingPeers) {
 		srcFilter = filterapi.PeerFilterInfo{Address: sourcePeerAddr}
-		r.mu.RLock()
-		if srcPeer, ok := r.findPeerByAddr(sourcePeerAddr); ok {
-			srcKnown = true
-			// Guarded PeerAS: the source peer may be dynamic and still resolving its ASN
-			// on another goroutine; Name/GroupName are immutable after construction.
-			srcFilter.PeerAS = srcPeer.PeerAS()
-			srcFilter.LocalAS = srcPeer.Settings().LocalAS
-			srcFilter.Name = srcPeer.Settings().Name
-			srcFilter.GroupName = srcPeer.Settings().GroupName
-			// The one IBGP rule (PeerSettings.IsIBGP), so no filter reads a
-			// silent false here or compares PeerAS with LocalAS instead.
-			srcFilter.IsIBGP = srcPeer.IsIBGP()
-		}
-		r.mu.RUnlock()
+		func() {
+			r.mu.RLock()
+			defer r.mu.RUnlock()
+			if srcPeer, ok := r.findPeerByAddr(sourcePeerAddr); ok {
+				srcKnown = true
+				// Guarded PeerAS: the source peer may be dynamic and still resolving its ASN
+				// on another goroutine; Name/GroupName are immutable after construction.
+				srcFilter.PeerAS = srcPeer.PeerAS()
+				srcFilter.LocalAS = srcPeer.Settings().LocalAS
+				srcFilter.Name = srcPeer.Settings().Name
+				srcFilter.GroupName = srcPeer.Settings().GroupName
+				// The one IBGP rule (PeerSettings.IsIBGP), so no filter reads a
+				// silent false here or compares PeerAS with LocalAS instead.
+				srcFilter.IsIBGP = srcPeer.IsIBGP()
+			}
+		}()
 	}
 
 	// Pooled per-UPDATE scratch holds the staging array, accumulator, AS_PATH

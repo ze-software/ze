@@ -36,15 +36,21 @@ import (
 //	 attribute of an UPDATE message."
 type AS4Path struct {
 	Segments []ASPathSegment
+	partial  bool
 }
 
 // Code returns AttrAS4Path.
 func (p *AS4Path) Code() AttributeCode { return AttrAS4Path }
 
-// Flags returns FlagOptional | FlagTransitive (AS4_PATH is optional transitive).
+// Flags returns FlagOptional | FlagTransitive, preserving FlagPartial when received.
 //
 // RFC 6793 Section 3: AS4_PATH is "optional transitive".
-func (p *AS4Path) Flags() AttributeFlags { return FlagOptional | FlagTransitive }
+func (p *AS4Path) Flags() AttributeFlags {
+	if p.partial {
+		return FlagOptional | FlagTransitive | FlagPartial
+	}
+	return FlagOptional | FlagTransitive
+}
 
 // Len returns the packed length in bytes (always 4-byte ASN format).
 //
@@ -263,15 +269,21 @@ func (p *AS4Path) ToASPath() *ASPath {
 type AS4Aggregator struct {
 	ASN     uint32
 	Address netip.Addr
+	partial bool
 }
 
 // Code returns AttrAS4Aggregator.
 func (a *AS4Aggregator) Code() AttributeCode { return AttrAS4Aggregator }
 
-// Flags returns FlagOptional | FlagTransitive (AS4_AGGREGATOR is optional transitive).
+// Flags returns FlagOptional | FlagTransitive, preserving FlagPartial when received.
 //
 // RFC 6793 Section 3: AS4_AGGREGATOR is "optional transitive".
-func (a *AS4Aggregator) Flags() AttributeFlags { return FlagOptional | FlagTransitive }
+func (a *AS4Aggregator) Flags() AttributeFlags {
+	if a.partial {
+		return FlagOptional | FlagTransitive | FlagPartial
+	}
+	return FlagOptional | FlagTransitive
+}
 
 // Len returns 8 (4-byte AS + 4-byte IPv4 address).
 //

@@ -111,40 +111,6 @@ func TestBuildRIBRouteUpdate_AttributesNeverReachTheNLRIRegion(t *testing.T) {
 	})
 }
 
-// TestBuildWithdrawNLRI_RejectsNLRITooLargeForItsRegion covers the queued
-// withdraw builder, whose two regions share one slot in the opposite arrangement:
-// the NLRI at a fixed offset of 2048, the MP_UNREACH_NLRI attribute built from
-// offset 0 by copying FROM that region.
-//
-// Both bounds are load-bearing. An NLRI longer than the tail walks past len(buf)
-// (WriteNLRI's index writes panic); an attribute block longer than 2048 overwrites
-// the NLRI bytes it is still copying from, which corrupts the withdrawal instead
-// of failing it.
-//
-// VALIDATES: buildWithdrawNLRI returns nil rather than writing past its regions.
-// PREVENTS: a panic, and an overlapping copy silently corrupting an MP withdrawal.
-func TestBuildWithdrawNLRI_RejectsNLRITooLargeForItsRegion(t *testing.T) {
-	v6 := nlri.NewINET(family.IPv6Unicast, netip.MustParsePrefix("2001:db8::1/128"), 0, false)
-
-	t.Run("mp-nlri-past-the-tail-region", func(t *testing.T) {
-		// 2048 + 17 > 2050: the NLRI does not fit above nlriRegion.
-		assert.Nil(t, buildWithdrawNLRI(make([]byte, 2050), v6, false),
-			"an NLRI that does not fit above the 2048-byte region must be rejected")
-	})
-
-	t.Run("full-size-buffer-still-builds", func(t *testing.T) {
-		update := buildWithdrawNLRI(make([]byte, message.MaxMsgLen), v6, false)
-		require.NotNil(t, update, "the ordinary case must keep working")
-		assert.NotEmpty(t, update.PathAttributes)
-	})
-
-	t.Run("ipv4-into-a-buffer-shorter-than-the-nlri", func(t *testing.T) {
-		v4 := nlri.NewINET(family.IPv4Unicast, netip.MustParsePrefix("10.0.0.0/24"), 0, false)
-		assert.Nil(t, buildWithdrawNLRI(make([]byte, 2), v4, false),
-			"an NLRI longer than the whole buffer must be rejected, not written past len")
-	})
-}
-
 // TestSendUpdateWithSplit_RejectedBuildIsRouteScoped pins the contract that lets
 // every builder above answer nil.
 //

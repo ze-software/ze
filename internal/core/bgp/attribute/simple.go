@@ -304,10 +304,16 @@ func parseAtomicAggregate(data []byte) (Attribute, error) {
 type Aggregator struct {
 	ASN     uint32
 	Address netip.Addr
+	partial bool
 }
 
-func (a *Aggregator) Code() AttributeCode   { return AttrAggregator }
-func (a *Aggregator) Flags() AttributeFlags { return FlagOptional | FlagTransitive }
+func (a *Aggregator) Code() AttributeCode { return AttrAggregator }
+func (a *Aggregator) Flags() AttributeFlags {
+	if a.partial {
+		return FlagOptional | FlagTransitive | FlagPartial
+	}
+	return FlagOptional | FlagTransitive
+}
 
 // Len returns the packed length. Always returns 8 (4-byte AS format).
 // Note: RFC 4271 specifies 6 bytes (2-byte AS), but this implementation

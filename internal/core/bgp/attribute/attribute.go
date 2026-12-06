@@ -383,7 +383,7 @@ func WriteAttrToWithContext(attr Attribute, buf []byte, off int, srcCtx, dstCtx 
 //
 // For other attributes: returns Len() (context-independent).
 func attrLenWithContext(attr Attribute, dstCtx *bgpctx.EncodingContext) int {
-	switch a := attr.(type) {
+	switch a := Unwrap(attr).(type) {
 	case *ASPath:
 		return a.LenWithContext(nil, dstCtx)
 	case *Aggregator:

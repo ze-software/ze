@@ -195,7 +195,7 @@ func appendSingleAttr(buf []byte, attr attribute.Attribute, first bool) ([]byte,
 	}
 	sep := len(buf)
 
-	switch a := attr.(type) {
+	switch a := attribute.Unwrap(attr).(type) {
 	case attribute.Origin:
 		buf = a.AppendText(buf)
 	case *attribute.ASPath:

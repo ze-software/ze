@@ -15,7 +15,6 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/rib"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
-	"github.com/ze-software/ze/internal/core/family"
 )
 
 // buildRIBRouteUpdate builds an UPDATE message from a RIB route.
@@ -283,68 +282,6 @@ func logRIBRouteTooLarge(n nlri.NLRI, bufLen int, stage string) {
 		"action", "route not sent to this peer; reduce the route's attributes")
 }
 
-// buildWithdrawNLRI builds an UPDATE message to withdraw an NLRI.
-// buf is a caller-provided buffer (from getBuildBuf, session.go).
-// For IPv4 unicast, NLRI is written at buf[0:]. For MP families, NLRI is
-// written at a high offset to avoid overlap with the MP_UNREACH_NLRI header.
-// RFC 4760: IPv4 unicast uses WithdrawnRoutes, others use MP_UNREACH_NLRI.
-// RFC 7911: addPath indicates ADD-PATH capability for NLRI encoding.
-//
-// No production caller remains: the opQueue drains frame a queued withdrawal
-// through queuedWithdrawal (reactor_api_batch.go). Deleting this function
-// deletes its bounds test, which needs the owner's approval.
-//
-// Returns nil when the NLRI does not fit, for the same reason
-// buildRIBRouteUpdate does. The two regions here share one pooled slot and BOTH
-// bounds matter: an NLRI longer than the tail region walks past len(buf) (a panic,
-// via WriteNLRI's index writes), and an attribute block longer than nlriRegion
-// overwrites the NLRI bytes it is still copying FROM -- an overlapping copy that
-// corrupts the withdrawal rather than failing it.
-func buildWithdrawNLRI(buf []byte, n nlri.NLRI, addPath bool) *message.Update {
-	fam := n.Family()
-	nlriLen := nlri.LenWithContext(n, addPath)
-	if nlriLen < 0 {
-		logRIBRouteTooLarge(n, len(buf), "withdraw-nlri")
-		return nil
-	}
-
-	if fam.AFI == family.AFIIPv4 && fam.SAFI == family.SAFIUnicast {
-		// IPv4 unicast: write NLRI at start, use WithdrawnRoutes field
-		if nlriLen > len(buf) {
-			logRIBRouteTooLarge(n, len(buf), "withdraw-nlri")
-			return nil
-		}
-		nlri.WriteNLRI(n, buf, 0, addPath)
-		return &message.Update{
-			WithdrawnRoutes: buf[:nlriLen],
-		}
-	}
-
-	// MP families: write NLRI at high offset so WriteAttrTo can build
-	// the MP_UNREACH_NLRI attribute from buf[0:] without overlapping.
-	const nlriRegion = 2048
-	// MP_UNREACH_NLRI is 4 header + AFI(2) + SAFI(1) + the NLRI, all written from
-	// offset 0, so it must stop before nlriRegion or it clobbers its own source.
-	const mpUnreachOverhead = 4 + 3
-	if nlriRegion+nlriLen > len(buf) || mpUnreachOverhead+nlriLen > nlriRegion {
-		logRIBRouteTooLarge(n, len(buf), "withdraw-mp-unreach")
-		return nil
-	}
-	nlri.WriteNLRI(n, buf, nlriRegion, addPath)
-	nlriData := buf[nlriRegion : nlriRegion+nlriLen]
-
-	mpUnreach := &attribute.MPUnreachNLRI{
-		AFI:  attribute.AFI(fam.AFI),
-		SAFI: attribute.SAFI(fam.SAFI),
-		NLRI: nlriData,
-	}
-	attrLen := attribute.WriteAttrTo(mpUnreach, buf, 0)
-
-	return &message.Update{
-		PathAttributes: buf[:attrLen],
-	}
-}
-
 // ribRouteRedirectsToNextHop reports whether a stored route's action is the
 // FlowSpec redirect-to-IP-next-hop community AND it has a next hop to carry
 // (attribute.FlowSpecRedirectsToNextHop). Without an address the route keeps
@@ -356,7 +293,7 @@ func ribRouteRedirectsToNextHop(route *rib.Route, nextHop netip.Addr) bool {
 		return false
 	}
 	for _, attr := range route.Attributes() {
-		if ecs, ok := attr.(attribute.ExtendedCommunities); ok {
+		if ecs, ok := attribute.Unwrap(attr).(attribute.ExtendedCommunities); ok {
 			return ecs.RedirectsToNextHop()
 		}
 	}

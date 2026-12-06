@@ -42,7 +42,7 @@ func ExtractAttrsFromWire(wire *attribute.AttributesWire) CommonAttrs {
 	}
 
 	for _, a := range all {
-		switch v := a.(type) {
+		switch v := attribute.Unwrap(a).(type) {
 		case attribute.Origin:
 			attrs.Origin = v
 		case attribute.LocalPref:

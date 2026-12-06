@@ -517,7 +517,7 @@ func parseRawAttributeInto(attrs *ParsedRouteAttributes, src *StaticRouteConfig,
 	keyword, _ := textparse.AttributeKeyword(code)
 	twice := fmt.Errorf("attribute 0x%02x (%s) is given twice, by the generic attribute and by %s, and RFC 4271 Section 6.3 makes an attribute given twice a Malformed Attribute List: keep one of the two",
 		raw.Code, code, keyword)
-	switch typed := raw.Typed.(type) {
+	switch typed := attribute.Unwrap(raw.Typed).(type) {
 	case attribute.Origin:
 		if src.Origin != "" {
 			return twice

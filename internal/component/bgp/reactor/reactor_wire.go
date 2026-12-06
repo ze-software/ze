@@ -429,7 +429,7 @@ func writeAnnounceUpdate(buf []byte, off int, route bgptypes.RouteSpec, linkLoca
 		}
 		// Extract COMMUNITY
 		if commAttr, err := route.Wire.Get(attribute.AttrCommunity); err == nil {
-			if comms, ok := commAttr.(attribute.Communities); ok {
+			if comms, ok := attribute.Unwrap(commAttr).(attribute.Communities); ok {
 				communities = make([]uint32, len(comms))
 				for i, c := range comms {
 					communities[i] = uint32(c)
@@ -438,13 +438,13 @@ func writeAnnounceUpdate(buf []byte, off int, route bgptypes.RouteSpec, linkLoca
 		}
 		// Extract LARGE_COMMUNITY
 		if lcAttr, err := route.Wire.Get(attribute.AttrLargeCommunity); err == nil {
-			if lc, ok := lcAttr.(attribute.LargeCommunities); ok {
+			if lc, ok := attribute.Unwrap(lcAttr).(attribute.LargeCommunities); ok {
 				largeCommunities = lc
 			}
 		}
 		// Extract EXTENDED_COMMUNITIES
 		if ecAttr, err := route.Wire.Get(attribute.AttrExtCommunity); err == nil {
-			if ec, ok := ecAttr.(attribute.ExtendedCommunities); ok {
+			if ec, ok := attribute.Unwrap(ecAttr).(attribute.ExtendedCommunities); ok {
 				extCommunities = ec
 			}
 		}

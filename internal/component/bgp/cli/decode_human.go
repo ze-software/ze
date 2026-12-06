@@ -6,6 +6,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -153,15 +154,38 @@ func formatUpdateHuman(result map[string]any) string {
 	return sb.String()
 }
 
+const (
+	attrKeyOrigin           = "origin"
+	attrKeyASPath           = "as-path"
+	attrKeyNextHop          = "next-hop"
+	attrKeyLocalPref        = "local-preference"
+	attrKeyMED              = "med"
+	attrKeyCommunity        = "community"
+	attrKeyExtCommunity     = "extended-community"
+	attrKeyIPv6ExtCommunity = "ipv6-extended-community"
+	attrKeyLargeCommunity   = "large-community"
+	attrKeyAtomicAggregate  = "atomic-aggregate"
+	attrKeyAggregator       = "aggregator"
+	attrKeyOriginatorID     = "originator-id"
+	attrKeyClusterList      = "cluster-list"
+)
+
 // formatAttributesHuman formats path attributes for human output.
+// Well-known and common attributes appear first in canonical order with their
+// established labels; every remaining present attribute (plugin-decoded maps
+// such as bgp-ls, and unknown attribute codes filed as "attr-<code>") follows
+// in sorted key order so nothing present in the UPDATE is silently omitted.
 func formatAttributesHuman(sb *textbuf.Buffer, attrs map[string]any) {
-	if origin, ok := unwrapAttr(attrs["origin"]).(string); ok {
-		writeAttrLine(sb, "origin", origin)
+	rendered := make(map[string]struct{}, len(attrs))
+
+	if origin, ok := unwrapAttr(attrs[attrKeyOrigin]).(string); ok {
+		writeAttrLine(sb, attrKeyOrigin, origin)
+		rendered[attrKeyOrigin] = struct{}{}
 	}
 
-	switch asPath := unwrapAttr(attrs["as-path"]).(type) {
+	switch asPath := unwrapAttr(attrs[attrKeyASPath]).(type) {
 	case []uint32:
-		writeAttrLabel(sb, "as-path")
+		writeAttrLabel(sb, attrKeyASPath)
 		for i, asn := range asPath {
 			if i > 0 {
 				sb.WriteByte(' ')
@@ -169,8 +193,9 @@ func formatAttributesHuman(sb *textbuf.Buffer, attrs map[string]any) {
 			sb.Str(textbuf.StringUint32(asn))
 		}
 		sb.WriteByte('\n')
+		rendered[attrKeyASPath] = struct{}{}
 	case []any:
-		writeAttrLabel(sb, "as-path")
+		writeAttrLabel(sb, attrKeyASPath)
 		for i, v := range asPath {
 			if i > 0 {
 				sb.WriteByte(' ')
@@ -178,36 +203,86 @@ func formatAttributesHuman(sb *textbuf.Buffer, attrs map[string]any) {
 			sb.Str(formatNumber(v))
 		}
 		sb.WriteByte('\n')
+		rendered[attrKeyASPath] = struct{}{}
 	}
 
-	if nh, ok := unwrapAttr(attrs["next-hop"]).(string); ok {
-		writeAttrLine(sb, "next-hop", nh)
+	if nh, ok := unwrapAttr(attrs[attrKeyNextHop]).(string); ok {
+		writeAttrLine(sb, attrKeyNextHop, nh)
+		rendered[attrKeyNextHop] = struct{}{}
 	}
 
-	if lp := unwrapAttr(attrs["local-preference"]); lp != nil {
-		writeAttrLine(sb, "local-preference", formatNumber(lp))
+	if lp := unwrapAttr(attrs[attrKeyLocalPref]); lp != nil {
+		writeAttrLine(sb, attrKeyLocalPref, formatNumber(lp))
+		rendered[attrKeyLocalPref] = struct{}{}
 	}
 
-	if med := unwrapAttr(attrs["med"]); med != nil {
-		writeAttrLine(sb, "med", formatNumber(med))
+	if med := unwrapAttr(attrs[attrKeyMED]); med != nil {
+		writeAttrLine(sb, attrKeyMED, formatNumber(med))
+		rendered[attrKeyMED] = struct{}{}
 	}
 
 	// The four community attributes, in attribute-code order (8, 16, 25, 32).
 	// Each value is what renderAttributeZe (decode_update.go) put in the map,
 	// so the types here are the Go types that function returns, never the
 	// []any a JSON round trip would give.
-	writeCommunityLine(sb, "community", attrs)
-	writeExtendedCommunityLine(sb, attrs)
-	writeCommunityLine(sb, "ipv6-extended-community", attrs)
-	writeCommunityLine(sb, "large-community", attrs)
+	if writeCommunityLine(sb, attrKeyCommunity, attrs) {
+		rendered[attrKeyCommunity] = struct{}{}
+	}
+	if writeExtendedCommunityLine(sb, attrs) {
+		rendered[attrKeyExtCommunity] = struct{}{}
+	}
+	if writeCommunityLine(sb, attrKeyIPv6ExtCommunity, attrs) {
+		rendered[attrKeyIPv6ExtCommunity] = struct{}{}
+	}
+	if writeCommunityLine(sb, attrKeyLargeCommunity, attrs) {
+		rendered[attrKeyLargeCommunity] = struct{}{}
+	}
+
+	if aa, ok := unwrapAttr(attrs[attrKeyAtomicAggregate]).(bool); ok {
+		writeAttrLine(sb, attrKeyAtomicAggregate, strconv.FormatBool(aa))
+		rendered[attrKeyAtomicAggregate] = struct{}{}
+	}
+
+	if agg, ok := unwrapAttr(attrs[attrKeyAggregator]).(string); ok {
+		writeAttrLine(sb, attrKeyAggregator, agg)
+		rendered[attrKeyAggregator] = struct{}{}
+	}
+
+	if oid, ok := unwrapAttr(attrs[attrKeyOriginatorID]).(string); ok {
+		writeAttrLine(sb, attrKeyOriginatorID, oid)
+		rendered[attrKeyOriginatorID] = struct{}{}
+	}
+
+	if writeStringListAttrLine(sb, attrKeyClusterList, attrs) {
+		rendered[attrKeyClusterList] = struct{}{}
+	}
+
+	// Render every remaining present attribute (plugin-decoded attributes such
+	// as bgp-ls or tunnel-encapsulation, and unknown codes filed as attr-<code>)
+	// in sorted key order so output is deterministic and nothing is dropped.
+	remaining := make([]string, 0, len(attrs))
+	for k := range attrs {
+		if strings.HasPrefix(k, "_") {
+			continue
+		}
+		if _, done := rendered[k]; done {
+			continue
+		}
+		remaining = append(remaining, k)
+	}
+	slices.Sort(remaining)
+
+	for _, k := range remaining {
+		writeGenericAttrHuman(sb, k, unwrapAttr(attrs[k]), "    ")
+	}
 }
 
 // writeCommunityLine writes one line for a community attribute whose value is a
 // list of rendered strings.
-func writeCommunityLine(sb *textbuf.Buffer, label string, attrs map[string]any) {
+func writeCommunityLine(sb *textbuf.Buffer, label string, attrs map[string]any) bool {
 	comms, ok := unwrapAttr(attrs[label]).([]string)
 	if !ok {
-		return
+		return false
 	}
 
 	writeAttrLabel(sb, label)
@@ -218,18 +293,48 @@ func writeCommunityLine(sb *textbuf.Buffer, label string, attrs map[string]any) 
 		sb.Str(comm)
 	}
 	sb.WriteByte('\n')
+	return true
+}
+
+// writeStringListAttrLine writes a space-separated string-list attribute such
+// as cluster-list, accepting both []string and JSON-decoded []any.
+func writeStringListAttrLine(sb *textbuf.Buffer, label string, attrs map[string]any) bool {
+	switch items := unwrapAttr(attrs[label]).(type) {
+	case []string:
+		writeAttrLabel(sb, label)
+		for i, item := range items {
+			if i > 0 {
+				sb.WriteByte(' ')
+			}
+			sb.Str(item)
+		}
+		sb.WriteByte('\n')
+		return true
+	case []any:
+		writeAttrLabel(sb, label)
+		for i, item := range items {
+			if i > 0 {
+				sb.WriteByte(' ')
+			}
+			sb.Str(formatNumber(item))
+		}
+		sb.WriteByte('\n')
+		return true
+	default:
+		return false
+	}
 }
 
 // writeExtendedCommunityLine writes the EXTENDED_COMMUNITIES line. It is the
 // one community attribute rendered as objects rather than as strings
 // (decode_extcomm.go), so it reads the decoded name out of each object.
-func writeExtendedCommunityLine(sb *textbuf.Buffer, attrs map[string]any) {
-	extComms, ok := unwrapAttr(attrs["extended-community"]).([]map[string]any)
+func writeExtendedCommunityLine(sb *textbuf.Buffer, attrs map[string]any) bool {
+	extComms, ok := unwrapAttr(attrs[attrKeyExtCommunity]).([]map[string]any)
 	if !ok {
-		return
+		return false
 	}
 
-	writeAttrLabel(sb, "extended-community")
+	writeAttrLabel(sb, attrKeyExtCommunity)
 	for i, extComm := range extComms {
 		if i > 0 {
 			sb.WriteByte(' ')
@@ -238,6 +343,69 @@ func writeExtendedCommunityLine(sb *textbuf.Buffer, attrs map[string]any) {
 			sb.Str(text)
 		}
 	}
+	sb.WriteByte('\n')
+	return true
+}
+
+// writeGenericAttrHuman renders any remaining attribute key/value pair,
+// including nested plugin-decoded maps (such as bgp-ls) and unknown attribute
+// codes ("attr-<code>" with hex value).
+func writeGenericAttrHuman(sb *textbuf.Buffer, key string, value any, indent string) {
+	switch v := value.(type) {
+	case map[string]any:
+		sb.Str(indent)
+		sb.Str(key)
+		sb.Str(":\n")
+		keys := make([]string, 0, len(v))
+		for k := range v {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		childIndent := indent + "  "
+		for _, k := range keys {
+			writeGenericAttrHuman(sb, k, v[k], childIndent)
+		}
+	case []map[string]any:
+		sb.Str(indent)
+		sb.Str(key)
+		sb.Str(":\n")
+		childIndent := indent + "  "
+		for _, item := range v {
+			keys := make([]string, 0, len(item))
+			for k := range item {
+				keys = append(keys, k)
+			}
+			slices.Sort(keys)
+			for _, k := range keys {
+				writeGenericAttrHuman(sb, k, item[k], childIndent)
+			}
+		}
+	case []string:
+		writeIndentedAttrLine(sb, indent, key, strings.Join(v, " "))
+	case []any:
+		parts := make([]string, 0, len(v))
+		for _, item := range v {
+			parts = append(parts, formatNumber(item))
+		}
+		writeIndentedAttrLine(sb, indent, key, strings.Join(parts, " "))
+	case string:
+		writeIndentedAttrLine(sb, indent, key, v)
+	case bool:
+		writeIndentedAttrLine(sb, indent, key, strconv.FormatBool(v))
+	default:
+		writeIndentedAttrLine(sb, indent, key, formatNumber(v))
+	}
+}
+
+// writeIndentedAttrLine writes "<indent><name><padding> <value>\n".
+func writeIndentedAttrLine(sb *textbuf.Buffer, indent, name, value string) {
+	sb.Str(indent)
+	sb.Str(name)
+	for i := len(name); i < attrLabelWidth; i++ {
+		sb.WriteByte(' ')
+	}
+	sb.WriteByte(' ')
+	sb.Str(value)
 	sb.WriteByte('\n')
 }
 

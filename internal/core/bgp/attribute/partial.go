@@ -137,3 +137,55 @@ func SetPartialOnUnrecognizedTransitive(section []byte) int {
 	}
 	return stamped
 }
+
+// partialAttribute wraps a slice-typed optional-transitive Attribute
+// (Communities, ExtendedCommunities, IPv6ExtendedCommunities, LargeCommunities)
+// parsed from wire bytes carrying the Partial bit (0x20), so Flags() preserves
+// FlagPartial across re-encoding without changing the underlying slice types.
+type partialAttribute struct {
+	Attribute
+}
+
+// Flags returns the wrapped attribute's flags with FlagPartial set.
+func (p partialAttribute) Flags() AttributeFlags {
+	return p.Attribute.Flags() | FlagPartial
+}
+
+// Unwrap returns the underlying Attribute if attr carries a Partial wrapper,
+// or attr unchanged otherwise. Callers that type-switch on slice-typed
+// community attributes call Unwrap first so Partial=1 attributes decode
+// identically to complete ones.
+func Unwrap(attr Attribute) Attribute {
+	if p, ok := attr.(partialAttribute); ok {
+		return p.Attribute
+	}
+	return attr
+}
+
+// markPartial returns attr with FlagPartial preserved on its Flags() answer.
+// Struct-typed optional-transitive attributes carry a partial field directly so
+// callers keep their concrete pointer type; slice-typed community attributes
+// are wrapped in partialAttribute.
+func markPartial(attr Attribute) Attribute {
+	switch a := attr.(type) {
+	case *Aggregator:
+		a.partial = true
+		return a
+	case *AS4Path:
+		a.partial = true
+		return a
+	case *AS4Aggregator:
+		a.partial = true
+		return a
+	case *TunnelEncap:
+		a.partial = true
+		return a
+	case *PrefixSID:
+		a.partial = true
+		return a
+	case partialAttribute:
+		return a
+	default:
+		return partialAttribute{Attribute: attr}
+	}
+}
