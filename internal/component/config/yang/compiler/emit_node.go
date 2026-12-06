@@ -51,7 +51,7 @@ func (e *schemaEmitter) node(entry *gyang.Entry, module *model.Module, parent []
 	// The artificial case shares the member's statement and copies its config,
 	// but only the member declared those properties.
 	statement := entry.Node.Statement()
-	if kind != model.NodeCase || statement.Keyword == "case" {
+	if kind != model.NodeCase || statement.Keyword == keywordCase {
 		node.Declared = emitDeclaredProperties(statement)
 	} else {
 		node.Config = model.Unspecified
@@ -68,8 +68,7 @@ func (e *schemaEmitter) node(entry *gyang.Entry, module *model.Module, parent []
 	if kind == model.NodeLeaf || kind == model.NodeLeafList {
 		node.Type, err = emitType(entryTypeStatement(entry), owner, module)
 		if err != nil {
-			var invalid *leafrefSyntaxError
-			if errors.As(err, &invalid) {
+			if invalid, isSyntax := errors.AsType[*leafrefSyntaxError](err); isSyntax {
 				root := entry
 				for root.Parent != nil {
 					root = root.Parent
@@ -136,7 +135,7 @@ func (e *schemaEmitter) implicitSection(section *gyang.Entry, module *model.Modu
 		return nil, err
 	}
 	hasLocalAugment := slices.ContainsFunc(section.Augmented, func(augment *gyang.Entry) bool {
-		return augment.Node != nil && augment.Node.ParentNode().Kind() == "uses"
+		return augment.Node != nil && augment.Node.ParentNode().Kind() == keywordUses
 	})
 	if !hasLocalAugment {
 		return nil, nil
@@ -163,15 +162,15 @@ func emitNodeKind(entry *gyang.Entry) (model.NodeKind, error) {
 		return model.NodeLeafList, nil
 	}
 	switch entry.Node.Kind() {
-	case "container":
+	case keywordContainer:
 		return model.NodeContainer, nil
-	case "list":
+	case keywordList:
 		return model.NodeList, nil
-	case "leaf":
+	case keywordLeaf:
 		return model.NodeLeaf, nil
-	case "choice":
+	case keywordChoice:
 		return model.NodeChoice, nil
-	case "case":
+	case keywordCase:
 		return model.NodeCase, nil
 	case "rpc":
 		return model.NodeRPC, nil
@@ -183,9 +182,9 @@ func emitNodeKind(entry *gyang.Entry) (model.NodeKind, error) {
 		return model.NodeOutput, nil
 	case "notification":
 		return model.NodeNotification, nil
-	case "anydata":
+	case keywordAnydata:
 		return model.NodeAnyData, nil
-	case "anyxml":
+	case keywordAnyxml:
 		return model.NodeAnyXML, nil
 	default:
 		return model.NodeUnspecified, fmt.Errorf("%s: %s: unsupported schema node kind %q",
@@ -271,7 +270,10 @@ func (e *schemaEmitter) extensions(statements []*gyang.Statement) ([]model.Exten
 
 // emitExtensionStatements descends through the source's parsed statement tree.
 func emitExtensionStatements(statements []*gyang.Statement, origin model.Origin) []model.Statement {
-	var emitted []model.Statement
+	if len(statements) == 0 {
+		return nil
+	}
+	emitted := make([]model.Statement, 0, len(statements))
 	for _, statement := range statements {
 		at := origin
 		at.Location = emitStatementLocation(statement)
@@ -285,3 +287,16 @@ func emitExtensionStatements(statements []*gyang.Statement, origin model.Origin)
 	}
 	return emitted
 }
+
+// The YANG statement keywords the compiler branches on, as goyang's
+// Statement.Keyword and Node.Kind spell them.
+const (
+	keywordAnydata   = "anydata"
+	keywordAnyxml    = "anyxml"
+	keywordCase      = "case"
+	keywordChoice    = "choice"
+	keywordContainer = "container"
+	keywordLeaf      = "leaf"
+	keywordList      = "list"
+	keywordUses      = "uses"
+)

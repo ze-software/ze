@@ -23,7 +23,7 @@ func TestEmitTypePreservesNumericAndUnionConstraints(t *testing.T) {
 	const source = `module emit-numbers {
 		namespace "urn:ze:test:emit:numbers"; prefix n;
 		typedef fixed {
-			units "metres";
+			units "meters";
 			default "-1.25";
 			type decimal64 {
 				fraction-digits 2;
@@ -55,7 +55,7 @@ func TestEmitTypePreservesNumericAndUnionConstraints(t *testing.T) {
 	require.Len(t, fixed.TypedefChain, 1)
 	assert.Equal(t, model.QualifiedName{Module: module.Name, Local: "fixed"}, fixed.TypedefChain[0].Name)
 	assert.Equal(t, uint8(2), fixed.FractionDigits)
-	assert.Equal(t, "metres", fixed.Units)
+	assert.Equal(t, "meters", fixed.Units)
 	assert.True(t, fixed.HasDefault)
 	assert.Equal(t, "-1.25", fixed.Default)
 	assert.Equal(t, "Choose a supported offset", fixed.RangeMessage)

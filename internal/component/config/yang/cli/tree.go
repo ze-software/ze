@@ -98,6 +98,9 @@ func walkYANGEntry(parent *AnalysisNode, cursor yang.Cursor) {
 	if entry == nil {
 		return
 	}
+	// Operations and notifications are not config tree nodes; every other
+	// kind is walked.
+	//exhaustive:ignore
 	switch entry.Kind {
 	case model.NodeRPC, model.NodeAction, model.NodeNotification:
 		return

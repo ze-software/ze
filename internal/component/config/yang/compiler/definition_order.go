@@ -81,7 +81,7 @@ type childOrderWalk struct {
 func (w *childOrderWalk) block(holder *gyang.Entry) {
 	if holder.Node != nil {
 		stmt := holder.Node.Statement()
-		if w.keepChoices && holder.IsCase() && stmt.Keyword != "case" {
+		if w.keepChoices && holder.IsCase() && stmt.Keyword != keywordCase {
 			// FixChoice gives each shorthand case its member's statement.
 			w.place(stmt, holder.Dir[stmt.Argument], DefinitionAugment{})
 		} else {
@@ -101,7 +101,7 @@ func (w *childOrderWalk) block(holder *gyang.Entry) {
 func (w *childOrderWalk) statements(stmt *gyang.Statement, scope gyang.Node, holder *gyang.Entry, augment DefinitionAugment) {
 	for _, sub := range stmt.SubStatements() {
 		switch sub.Keyword {
-		case "uses":
+		case keywordUses:
 			grouping := gyang.FindGrouping(scope, sub.Argument, map[string]bool{})
 			if grouping == nil {
 				continue // goyang refused the module set already.
@@ -109,15 +109,15 @@ func (w *childOrderWalk) statements(stmt *gyang.Statement, scope gyang.Node, hol
 			w.statements(grouping.Statement(), grouping, holder, augment)
 		case "include":
 			w.include(scope, sub.Argument, holder, augment)
-		case "choice":
+		case keywordChoice:
 			child := holder.Dir[sub.Argument]
 			if w.keepChoices {
 				w.place(sub, child, augment)
 			} else {
 				w.choice(child)
 			}
-		case "leaf", "leaf-list", "container", "list",
-			"anydata", "anyxml", "action", "notification", "rpc":
+		case keywordLeaf, "leaf-list", keywordContainer, keywordList,
+			keywordAnydata, keywordAnyxml, "action", "notification", "rpc":
 			w.place(sub, holder.Dir[sub.Argument], augment)
 		}
 	}
@@ -171,19 +171,19 @@ func (w *childOrderWalk) choiceStatements(stmt *gyang.Statement, choice *gyang.E
 			continue
 		}
 		switch sub.Keyword {
-		case "case":
+		case keywordCase:
 			if w.keepChoices {
 				w.place(sub, member, augment)
 			} else {
 				w.block(member)
 			}
-		case "choice":
+		case keywordChoice:
 			if w.keepChoices {
 				w.place(sub, member, augment)
 			} else {
 				w.choice(shorthandMember(member, sub.Argument))
 			}
-		case "leaf", "leaf-list", "container", "list", "anydata", "anyxml":
+		case keywordLeaf, "leaf-list", keywordContainer, keywordList, keywordAnydata, keywordAnyxml:
 			if w.keepChoices {
 				w.place(sub, member, augment)
 			} else {

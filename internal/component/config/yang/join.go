@@ -7,6 +7,7 @@ package yang
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -498,12 +499,7 @@ func collectFirstPassPaths(r *Resolved) []string {
 			}
 		}
 	}
-	var paths []string
-	for name := range seen {
-		paths = append(paths, name)
-	}
-	slices.Sort(paths)
-	return paths
+	return slices.Sorted(maps.Keys(seen))
 }
 
 // FirstPassRoots answers the marked paths that are top-level config roots.

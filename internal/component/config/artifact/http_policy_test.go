@@ -363,7 +363,7 @@ func TestBackupHTTPRefusals(t *testing.T) {
 		corrupt, readOnly  bool
 		status             int
 	}{
-		{"anonymous", "", "https://example.com", false, false, http.StatusUnauthorized},
+		{"anonymous", "", "https://example.com", false, false, http.StatusSeeOther},
 		{"read-only", "alice", "https://example.com", false, true, http.StatusForbidden},
 		{"cross-origin", "alice", "https://other.example", false, false, http.StatusForbidden},
 		{"corrupt", "alice", "https://example.com", true, false, http.StatusBadRequest},
@@ -376,6 +376,10 @@ func TestBackupHTTPRefusals(t *testing.T) {
 			}
 			response := fixture.upload(t, source, test.user, test.origin)
 			assert.Equal(t, test.status, response.Code, response.Body.String())
+			if test.status == http.StatusSeeOther {
+				assert.True(t, strings.HasPrefix(response.Header().Get("Location"), "/login?return_to="),
+					"anonymous upload must redirect to the login page, got Location %q", response.Header().Get("Location"))
+			}
 			state := fixture.owner.FixtureState()
 			assert.Empty(t, state.Workspaces)
 			assert.Zero(t, state.Bytes)

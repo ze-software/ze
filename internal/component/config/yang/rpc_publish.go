@@ -134,8 +134,10 @@ func collectRPCPointers(parent Cursor, module string, pointers map[string]string
 	})
 	for _, child := range children {
 		node := child.Node()
-		switch {
-		case node.Kind == model.NodeInput, node.Kind == model.NodeOutput:
+		if node.Kind == model.NodeInput {
+			continue
+		}
+		if node.Kind == model.NodeOutput {
 			continue
 		}
 		if target := GetRPCExtension(node); target != "" {

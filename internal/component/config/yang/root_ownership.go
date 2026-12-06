@@ -148,6 +148,10 @@ func augmentableRoot(kind model.NodeKind) bool {
 	switch kind {
 	case model.NodeContainer, model.NodeList:
 		return true
+	case model.NodeUnspecified, model.NodeLeaf, model.NodeLeafList, model.NodeChoice, model.NodeCase,
+		model.NodeRPC, model.NodeAction, model.NodeInput, model.NodeOutput, model.NodeNotification,
+		model.NodeAnyData, model.NodeAnyXML:
+		return false
 	default:
 		return false
 	}

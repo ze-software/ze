@@ -36,14 +36,14 @@ func TestStagesRunEveryStageOfResolve(t *testing.T) {
 	for _, fn := range []*ast.FuncDecl{
 		loaderFunc(inputFile, "StageLoad"),
 		loaderFunc(loaderFile, "resolveRaw"),
-		loaderFunc(boundaryFile, "Compile"),
+		loaderFunc(boundaryFile, "CompileWithBusParticipants"),
 	} {
 		require.NotNil(t, fn)
 		stages = append(stages, buildStages(fn)...)
 	}
 	for _, known := range []string{"NewLoader", "AddModuleSources", "refuseLoad", "process",
 		"checkExtensions", "checkPatterns", "checkStructure", "resolveRaw",
-		"emitRaw", "Link", "CheckReferences"} {
+		"emitRaw", "LinkWithBusParticipants", "CheckReferences"} {
 		require.Contains(t, stages, known, "the collector missed a current compiler stage")
 	}
 

@@ -222,7 +222,7 @@ func (l *Loader) resolveRaw() (*rawResolved, error) {
 		return nil, processErr
 	}
 	extensionErr := l.checkExtensions()
-	_, patternErr := l.checkPatterns()
+	patternErr := l.checkPatterns()
 	structureErr := l.checkStructure()
 	if err := errors.Join(processErr, extensionErr, patternErr, structureErr); err != nil {
 		return nil, err
@@ -291,7 +291,7 @@ func (l *Loader) moduleCheckErrors(mod *yang.Module) error {
 		Modules: l.modules.Modules, texts: l.modules.texts, judged: judged, resolved: true,
 	}}
 	extensionErr := alone.checkExtensions()
-	_, patternErr := alone.checkPatterns()
+	patternErr := alone.checkPatterns()
 	structureErr := alone.checkStructure()
 	return errors.Join(extensionErr, patternErr, structureErr)
 }
@@ -332,15 +332,15 @@ func (l *Loader) checkExtensions() error {
 
 // checkPatterns walks the statements of every loaded module and submodule and
 // returns one error per `pattern` statement that compilePattern refuses,
-// joined, and every pattern it compiled, keyed by its text. goyang keeps a pattern without compiling it (types.go: "These
+// joined. goyang keeps a pattern without compiling it (types.go: "These
 // patterns are not checked because there is no support for W3C regexes by
 // Go"), so this is the only place an uncompilable one is refused. Without it
 // the config validator reported the pattern on every value and the command
 // argument builder dropped it, leaving the argument open to any string.
 //
-// The answer also holds the patterns of the judged modules (markJudged), which
-// the walk skips: a Resolved holds every pattern of its modules.
-func (l *Loader) checkPatterns() (compiledPatterns, error) {
+// The walk starts from the patterns of the judged modules (markJudged), which
+// it skips, so a pattern text is compiled once.
+func (l *Loader) checkPatterns() error {
 	mods := l.modules.sourceModules()
 	compiled := make(compiledPatterns, len(l.modules.judgedPatterns))
 	maps.Copy(compiled, l.modules.judgedPatterns)
@@ -348,13 +348,13 @@ func (l *Loader) checkPatterns() (compiledPatterns, error) {
 	for _, mod := range mods {
 		errs = append(errs, modulePatternErrors(mod, compiled)...)
 	}
-	return compiled, errors.Join(errs...)
+	return errors.Join(errs...)
 }
 
 // patternOwnerKeywords are the statements whose name an operator recognizes
 // as the owner of a `pattern`: the node or the named type the restriction
 // constrains. The pattern error names the nearest one enclosing it.
-var patternOwnerKeywords = []string{"leaf", "leaf-list", "typedef", "deviation"}
+var patternOwnerKeywords = []string{keywordLeaf, "leaf-list", "typedef", "deviation"}
 
 // pendingPattern is one statement on the modulePatternErrors walk, carrying
 // the nearest enclosing owner statement (nil at the module's top level).

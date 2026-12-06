@@ -734,8 +734,10 @@ func namesTypeBound(expression string) bool {
 		lower, upper, _ := strings.Cut(part, "..")
 		for _, bound := range []string{lower, upper} {
 			bound = strings.TrimSpace(bound)
-			switch {
-			case bound == boundaryMin, bound == boundaryMax:
+			if bound == boundaryMin {
+				return true
+			}
+			if bound == boundaryMax {
 				return true
 			}
 		}
@@ -784,8 +786,10 @@ var unrestrictedLength = lengthSpan{lower: 0, upper: ^uint64(0)}
 func restrictedLengthSpan(typ *yang.Type) (lengthSpan, error) {
 	if typ.YangType == nil {
 		kind := yang.TypeKindFromName[typ.Name]
-		switch {
-		case kind == yang.Ystring, kind == yang.Ybinary:
+		if kind == yang.Ystring {
+			return unrestrictedLength, nil
+		}
+		if kind == yang.Ybinary {
 			return unrestrictedLength, nil
 		}
 		return lengthSpan{}, fmt.Errorf("type %s is unresolved, so min and max name no bounds", typ.Name)

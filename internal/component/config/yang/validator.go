@@ -593,7 +593,10 @@ func (v *Validator) validateBoolean(path string, value any) error {
 		// is a string with a value of "true" or "false"". The config spelling enable and
 		// disable is rewritten to these by NormalizeLeafValue before the
 		// tree stores a value, so it never reaches this validator.
-		if val == "true" || val == "false" {
+		if val == yangBooleanTrue {
+			return nil
+		}
+		if val == "false" {
 			return nil
 		}
 	}

@@ -486,6 +486,9 @@ func TestUpdateCmdModule(t *testing.T) {
 	loader := newFixtureCompiler()
 	err := loader.AddCoreSources()
 	require.NoError(t, err)
+	// ze-update-cmd imports ze-raw-cmd for the selector leaf send bgp update
+	// inherits, so the module resolves only with it loaded.
+	loadCmdModule(t, loader, cmdPluginBase+"cmd/raw/yang/ze-raw-cmd.yang")
 	loadCmdModule(t, loader, cmdPluginBase+"cmd/update/yang/ze-update-cmd.yang")
 	schema, err := loader.Resolve()
 	require.NoError(t, err)

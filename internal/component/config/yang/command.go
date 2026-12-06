@@ -421,7 +421,7 @@ func (schema *Resolved) mergeYANGEntry(node *command.Node, entry Cursor) {
 		}
 		for _, ext := range child.Extensions {
 			if ext.Name.Local == "hidden" {
-				if ext.Argument == "true" {
+				if ext.Argument == yangBooleanTrue {
 					target.Hidden = true
 				}
 			}
@@ -891,16 +891,16 @@ func collectUIResource(entry Cursor, prefix string, result map[string]UIResource
 func getUIResourceExtensions(entry *model.Node) UIResourceEntry {
 	var info UIResourceEntry
 	for _, ext := range entry.Extensions {
-		switch {
-		case ext.Name.Local == "ui-resource":
+		switch ext.Name.Local {
+		case "ui-resource":
 			p := ext.Argument
 			if p == "" || strings.Contains(p, "..") || strings.HasPrefix(p, "/") {
 				continue
 			}
 			info.Path = p
-		case ext.Name.Local == "ui-permissions":
+		case "ui-permissions":
 			info.Permissions = ext.Argument
-		case ext.Name.Local == "ui-csp":
+		case "ui-csp":
 			info.CSP = ext.Argument
 		}
 	}

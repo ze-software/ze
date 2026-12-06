@@ -5,6 +5,7 @@ package yang
 
 import (
 	"iter"
+	"slices"
 
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -174,8 +175,8 @@ func (c Cursor) Path() string {
 	}
 	var path textbuf.Buffer
 	path.Byte('/').Str(c.module.Name)
-	for index := len(reversed) - 1; index >= 0; index-- {
-		path.Byte('/').Str(reversed[index])
+	for _, segment := range slices.Backward(reversed) {
+		path.Byte('/').Str(segment)
 	}
 	return path.String()
 }

@@ -1,5 +1,5 @@
 // Design: docs/architecture/config/yang-config-design.md — YANG schema handling
-// Related: reference_path.go — pathStatement, deviationStatement, checkStepNamespace
+// Related: compiler/reference_path.go — pathDefinition, the statement that holds a leafref path
 // Related: reference_prefix_test.go — the prefix checks these extend
 
 package yang
@@ -16,7 +16,7 @@ import (
 // module, so a prefix that module imports loads and one it does not declare
 // is refused naming the fix, and no refusal calls the module a Ze defect.
 //
-// VALIDATES: pathStatement through deviationStatement, then checkPathPrefix,
+// VALIDATES: a deviate's leafref path read in the module that wrote it, then checkPathPrefix,
 // through Loader.Resolve (RFC 7950 Section 7.20.3.2: "The argument "replace"
 // replaces properties of the target node."; Section 6.4.1: prefixes come from
 // the module where the XPath expression is specified).
@@ -218,7 +218,7 @@ func TestLeafrefPrefixedIntoOtherConfSection(t *testing.T) {
 // and the including module's prefix, which the submodule does not declare, is
 // refused naming the submodule's prefix.
 //
-// VALIDATES: deviationStatement's search of submodules, then checkPathPrefix,
+// VALIDATES: a deviate written in a submodule, then checkPathPrefix,
 // through Loader.Resolve (RFC 7950 Section 7.20.3.2: "The argument "replace"
 // replaces properties of the target node."; Section 7.2.2: the belongs-to
 // prefix "is used to refer to definitions in the module").
@@ -247,7 +247,7 @@ func TestLeafrefFromSubmoduleDeviation(t *testing.T) {
 // naming no node is refused, and one with a prefix naming the wrong module
 // is refused naming the right prefix.
 //
-// VALIDATES: pathStatement reading a leaf-list's type and the deviate's,
+// VALIDATES: the path of a leaf-list's type and of its deviate's,
 // then leafrefTarget, through Loader.Resolve (RFC 7950 Section 7.20.3.2:
 // "The argument "replace" replaces properties of the target node.").
 // PREVENTS: a leaf-list's deviated type escaping the path checks.

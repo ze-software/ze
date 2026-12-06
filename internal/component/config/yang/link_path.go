@@ -23,6 +23,9 @@ func childrenForTarget(node *model.Node, target model.QualifiedName) []*model.No
 	if node.Module != target.Module {
 		return children
 	}
+	// Only an operation carries input and output children to link; every other
+	// kind keeps its children.
+	//exhaustive:ignore
 	switch node.Kind {
 	case model.NodeRPC, model.NodeAction:
 	default:

@@ -238,7 +238,7 @@ func (e *schemaEmitter) children(holder *gyang.Entry, module *model.Module, path
 	// An applied augment can use an empty grouping and still instantiate an
 	// implicit operation section. Record the graft even if it has no children.
 	for _, augment := range augmentsInOrder(holder) {
-		if augment.Node.ParentNode().Kind() == "uses" {
+		if augment.Node.ParentNode().Kind() == keywordUses {
 			continue
 		}
 		grafter := e.modules[augment.Order.Module]
@@ -256,7 +256,7 @@ func moduleLevelAugment(augment gyang.Node) bool {
 	if augment == nil {
 		return false
 	}
-	return augment.ParentNode().Kind() != "uses"
+	return augment.ParentNode().Kind() != keywordUses
 }
 
 // indexExtensionSources retains the lexical scope of each extension. goyang

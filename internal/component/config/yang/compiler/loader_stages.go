@@ -50,7 +50,7 @@ func (r *CompilerStages) StageEmit() ([]*model.Module, error) {
 // StageLink measures composition of compiled declarations. Reference checking
 // is measured separately with CheckReferences on the linked result.
 func StageLink(modules []*model.Module) (*configyang.Resolved, error) {
-	return configyang.Link(modules)
+	return configyang.LinkWithBusParticipants(modules, nil)
 }
 
 // StageReferences measures the linked schema's leafref checks.
@@ -91,7 +91,7 @@ func (r *CompilerStages) RecheckPatterns() error {
 	if err != nil {
 		return err
 	}
-	_, err = l.checkPatterns()
+	err = l.checkPatterns()
 	return err
 }
 

@@ -74,8 +74,7 @@ func (s *Resolved) identityClosure() (map[model.QualifiedName][]model.QualifiedN
 
 func deriveIdentityDescendants(bases []model.QualifiedName, edges map[model.QualifiedName]*identityEdges) map[model.QualifiedName][]model.QualifiedName {
 	derived := make(map[model.QualifiedName][]model.QualifiedName, len(bases))
-	for index := len(bases) - 1; index >= 0; index-- {
-		base := bases[index]
+	for _, base := range slices.Backward(bases) {
 		children := edges[base].children
 		var descendants []model.QualifiedName
 		for _, child := range children {

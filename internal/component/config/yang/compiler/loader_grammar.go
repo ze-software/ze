@@ -335,8 +335,10 @@ func checkDecimalValue(argument string) error {
 // non-negative-integer-value".
 func checkLengthArgument(argument string) error {
 	return checkBoundaryExpression(argument, func(boundary string) error {
-		switch {
-		case boundary == boundaryMin, boundary == boundaryMax:
+		if boundary == boundaryMin {
+			return nil
+		}
+		if boundary == boundaryMax {
 			return nil
 		}
 		return checkNonNegativeInteger(boundary)
@@ -351,8 +353,10 @@ func checkLengthArgument(argument string) error {
 // integer-value / decimal-value".
 func checkRangeArgument(argument string) error {
 	return checkBoundaryExpression(argument, func(boundary string) error {
-		switch {
-		case boundary == boundaryMin, boundary == boundaryMax:
+		if boundary == boundaryMin {
+			return nil
+		}
+		if boundary == boundaryMax {
 			return nil
 		}
 		if checkIntegerValue(boundary) == nil {

@@ -62,7 +62,10 @@ func ExtractRPCs(schema *Resolved, moduleName string) []RPCMeta {
 		operations = module.RPCs
 	}
 
-	var rpcs []RPCMeta
+	if len(operations) == 0 {
+		return nil
+	}
+	rpcs := make([]RPCMeta, 0, len(operations))
 	for _, rpc := range operations {
 		meta := RPCMeta{
 			WireMethod:  GetMethodExtension(rpc.Extensions),
@@ -72,6 +75,8 @@ func ExtractRPCs(schema *Resolved, moduleName string) []RPCMeta {
 			Description: rpc.Description,
 		}
 		for _, child := range rpc.Children {
+			// An operation's input and output carry its leaves; no other child does.
+			//exhaustive:ignore
 			switch child.Kind {
 			case model.NodeInput:
 				meta.Input = operationLeaves(child)
@@ -94,7 +99,10 @@ func ExtractNotifications(schema *Resolved, moduleName string) []NotificationMet
 		events = module.Notifications
 	}
 
-	var notifications []NotificationMeta
+	if len(events) == 0 {
+		return nil
+	}
+	notifications := make([]NotificationMeta, 0, len(events))
 	for _, node := range events {
 		notifications = append(notifications, NotificationMeta{
 			WireMethod: GetMethodExtension(node.Extensions),

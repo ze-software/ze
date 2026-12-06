@@ -436,18 +436,3 @@ func moduleFileName(text string, i int) string {
 	}
 	return "m" + string(rune('a'+i)) + ".yang"
 }
-
-const rfc7950Base = `module ext { namespace "urn:ext"; prefix ext;
-  typedef port { type uint16; }
-  grouping g { leaf x { type string; } }
-  extension mark { argument text; }
-  container top { leaf a { type string; } }
-}`
-
-// moduleLoadCase is one module set the loader MUST refuse (wantErr) or MUST
-// load (!wantErr), with the id and polarity it proves.
-type moduleLoadCase struct {
-	name    string
-	texts   []string
-	wantErr string
-}
