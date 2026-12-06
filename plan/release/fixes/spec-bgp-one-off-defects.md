@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P1 |
 | Subsystem | bgp |
@@ -118,7 +118,7 @@ Every defect retired at HEAD is recorded here with exact symbol and commit evide
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Umbrella ↔ Child specs 1–3 | Disjoint `## Owned journal rows` tables and `## Work Not Done` cross-links | No |
+| Umbrella ↔ Child specs 1–3 | Disjoint `## Owned journal rows` tables and `## Work Not Done` cross-links | Yes |
 
 ### Changed-Wire Census
 
@@ -145,8 +145,8 @@ Every defect retired at HEAD is recorded here with exact symbol and commit evide
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | All 58 retired rows (33 here, 25 across Children 1 to 3) are genuinely repaired at HEAD and need no further product edit | Verified against HEAD source files and git commits on 2026-11-26 and 2026-12-06 | Re-open the specific row in its door-scoped child spec | Source inspection and commit log review | validated |
-| A-2 | The 74 open journal rows partition cleanly with zero overlap across Children 1 to 3 | Verified across all 132 original rows (`33 + 25` retired + `54 + 12 + 8` open `= 132`) | Any misrouted row moves cleanly to its true door child | `UnownedOpenRows` check at commit time | unvalidated |
+| A-1 | All 58 retired rows (33 here, 25 across Children 1 to 3) are genuinely repaired at HEAD and need no further product edit | Verified against HEAD source files and git commits on 2026-11-26 and 2026-12-06 | Re-open the specific row in its door-scoped child spec | Source inspection and commit log review (`c6f6672895`, `42bdb05df3`, `1c6795e9e4`, `9886507d51`, `b561f1c5e1`, `445c5e3f97`, `381e927417`, `4db24861ee`, `d07e4dc944`, `238bdb62e9`, `b60d8b92a5`, `9779726169`, `6399061087`, `2cfa63332e`, and Children 1–3 audits) | confirmed |
+| A-2 | The 74 open journal rows partition cleanly with zero overlap across Children 1 to 3 | Verified across all 132 original rows (`33 + 25` retired + `54 + 12 + 8` open `= 132`) | Any misrouted row moves cleanly to its true door child | `UnownedOpenRows` check on Children 1–3 closure commits (`c7ada0d4b1`, `587e795550`, `2d77c3d097`) and `git grep` over `plan/journal/` showing 0 unfixed rows | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -187,12 +187,12 @@ Every defect retired at HEAD is recorded here with exact symbol and commit evide
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| Child 1–3 `.ci` functional tests | `test/plugin/*.ci`, `test/parse/*.ci`, `test/encode/*.ci` | End-to-end daemon, plugin, and config behavior | |
+| Child 1–3 `.ci` functional tests | `test/plugin/*.ci`, `test/parse/*.ci`, `test/encode/*.ci` | End-to-end daemon, plugin, and config behavior | Done |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| Child 1 and Child 3 interop scenarios | `test/interop/scenarios/` | FRR / GoBGP / BIRD | Wire-visible BGP compliance across real peers | |
+| Child 1 and Child 3 interop scenarios | `test/interop/scenarios/` | FRR / GoBGP / BIRD | Wire-visible BGP compliance across real peers | Done |
 
 ## Files to Modify
 - None (umbrella routes work to Children 1 to 3 and holds the retirement ledger).
@@ -274,12 +274,16 @@ none
 
 ## Work Not Done
 
-All 74 remaining open rows from the original 132-row table (after 33 retired here and 25 retired across Children 1 to 3) are owned by these sibling/child specs (zero work left unowned):
+All 74 remaining open rows from the original 132-row table (after 33 retired here and 25 retired across Children 1 to 3) were routed to these sibling/child specs (zero work left unowned; all three children and sibling are now closed):
 
-- `spec-bgp-one-off-defects-1-bgp-engine` - Closed; 53 BGP engine journal rows repaired/retired and 6 retired pre-impl across reactor, FSM, wire/wireu, BGP config, CLI decode, format/textparse, core BGP attributes, and lockstep `plugins/rs/server_text.go`; 1 post-release macOS-only GTSM row transferred to `plan/post-release/features/spec-bgp-gtsm-macos.md`.
-- `spec-bgp-one-off-defects-2-bgp-plugins` - Closed; 12 BGP plugin journal rows repaired and 12 retired across `cmd/peer`, `filter_community`, `rib`, `adj_rib_in`, `rr`, `rpki`, and `nlri/{ls,mvpn,rtc,vpls,mup,flowspec}`.
-- `spec-bgp-one-off-defects-3-tests-and-interop` - Closed; 8 test/fixture/interop/RFC-short journal rows repaired and 7 retired (`RFC2545-3-2` unit proof & `new-v6.ci`, `draft-simpson-idr-flowspec-redirect-02` enrollment, Prefix-SID FRR peer difference in `interop.md`, multihop link-local idempotent route setup, `plugin/rfc2545-joint-subnet-frr` QEMU fixture, `bgp-labeled-withdraw-compatibility-frr` OPENSENT 5/0, `rpki-decorator-merge.ci`, and promoted `rib-rail-two-octet-source.ci`).
-- `spec-rfc2545-readvertise-on-condition-flip` - Closed sibling release fix for RFC 2545 condition-flip re-advertisement (`refreshPeerLinkScopes` re-advertise half of historical AC-10).
+- `spec-bgp-one-off-defects-1-bgp-engine` - Closed (`9481f841d0` / `c7ada0d4b1`); 53 BGP engine journal rows repaired/retired and 6 retired pre-impl across reactor, FSM, wire/wireu, BGP config, CLI decode, format/textparse, core BGP attributes, and lockstep `plugins/rs/server_text.go`; 1 post-release macOS-only GTSM row transferred to `plan/post-release/features/spec-bgp-gtsm-macos.md`.
+- `spec-bgp-one-off-defects-2-bgp-plugins` - Closed (`144b6fc077` / `587e795550`); 12 BGP plugin journal rows repaired and 12 retired across `cmd/peer`, `filter_community`, `rib`, `adj_rib_in`, `rr`, `rpki`, and `nlri/{ls,mvpn,rtc,vpls,mup,flowspec}`.
+- `spec-bgp-one-off-defects-3-tests-and-interop` - Closed (`e20b710b06`, `eda1c12f5a`, `afd8655ff2` / `2d77c3d097`); 8 test/fixture/interop/RFC-short journal rows repaired and 7 retired (`RFC2545-3-2` unit proof & `new-v6.ci`, `draft-simpson-idr-flowspec-redirect-02` enrollment, Prefix-SID FRR peer difference in `interop.md`, multihop link-local idempotent route setup, `plugin/rfc2545-joint-subnet-frr` QEMU fixture, `bgp-labeled-withdraw-compatibility-frr` OPENSENT 5/0, `rpki-decorator-merge.ci`, and promoted `rib-rail-two-octet-source.ci`).
+- `spec-rfc2545-readvertise-on-condition-flip` - Closed (`33957b8f1b` / `3ddb24bfec`) sibling release fix for RFC 2545 condition-flip re-advertisement (`refreshPeerLinkScopes` re-advertise half of historical AC-10).
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| macOS-only GTSM socket-option row (1 of Child 1's 54 rows) | Production is Linux; non-Linux defects wait until post-release (`ai/META-DECISIONS.md`), transferred when Child 1 closed (`9481f841d0`) | `plan/post-release/features/spec-bgp-gtsm-macos.md` |
 
 ## Owned journal rows
 
@@ -326,10 +330,130 @@ All 74 remaining open rows from the original 132-row table (after 33 retired her
 | (no journal row; AC-62) | 2026-11-14 | MRT TABLE_DUMP_V2 ADD-PATH Path Identifier | `d07e4dc944`, `4db24861ee` (`internal/plugins/mrt/dump.go` `OnRouteAddPath`) |
 | (no journal row; AC-24 part 2) | 2026-10-13 | MRT `onPeerEstablished` / `onPeerClosed` callback type | `238bdb62e9` (`internal/component/bgp/reactor/reactor_notify.go` `callbackAdapter`) |
 
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Umbrella routing spec modified zero runtime Go, YANG, CLI, API, or config files; it retired 33 already-fixed BGP/MRT journal rows with HEAD file, symbol, and commit SHA evidence and partitioned the remaining 74 open rows across three door-scoped child specs plus the independent RFC 2545 re-advertise sibling, all of which are now closed in git history:
+  - Child 1 (`spec-bgp-one-off-defects-1-bgp-engine`): closed in `9481f841d0` / `c7ada0d4b1` (53 rows fixed/retired, 6 retired pre-impl, 1 macOS-only GTSM row transferred to `plan/post-release/features/spec-bgp-gtsm-macos.md`; operator news published in `website/changes/fragments/bgp-one-off-defects-1-bgp-engine.md`).
+  - Child 2 (`spec-bgp-one-off-defects-2-bgp-plugins`): closed in `144b6fc077` / `587e795550` (12 rows fixed, 12 retired; operator news published in `website/changes/fragments/bgp-one-off-defects-2-bgp-plugins.md`).
+  - Child 3 (`spec-bgp-one-off-defects-3-tests-and-interop`): impl `e20b710b06` (+ `eda1c12f5a`), closed in `afd8655ff2` / `2d77c3d097` (8 rows fixed, 7 retired).
+  - Sibling (`spec-rfc2545-readvertise-on-condition-flip`): closed in `33957b8f1b` / `3ddb24bfec`.
+- Cleared all tracked external work-folder citations of `plan/release/fixes/spec-bgp-one-off-defects.md` in `plan/post-release/engineering/tooling-one-off-evidence.md`, `plan/post-release/features/spec-bgp-ls-receiver-accept-and-limit-controls.md`, and `plan/release/fixes/spec-typed-identity-keys.md` ahead of umbrella removal.
+
+### Bugs Found/Fixed
+- None in the umbrella itself; all product, plugin, test, fixture, and interop defects were fixed and verified inside Children 1–3 and the sibling spec.
+
+### Documentation Updates
+- None in `docs/` (umbrella modifies zero product source files; `bin/le-child1-ci/le spec citation anchors spec plan/release/fixes/spec-bgp-one-off-defects.md` exits 0 with zero anchored pages; RFC/doc updates landed in Children 1–3).
+- Updated tracked `plan/` citers (`plan/post-release/engineering/tooling-one-off-evidence.md`, `plan/post-release/features/spec-bgp-ls-receiver-accept-and-limit-controls.md`, `plan/release/fixes/spec-typed-identity-keys.md`) to restate bare stem `spec-bgp-one-off-defects` (closed).
+- `bin/le-child1-ci/le doc check all`: 0 findings on umbrella or citer edits (2 pre-existing unrelated drift issues in `docs/guide/dataplane-features.md` and `internal/component/doctor/doctor_checks.go` from concurrent sessions; 3183 digest anchors resolve).
+
+### Deviations from Plan
+- One macOS-only GTSM row in Child 1 was transferred to `plan/post-release/features/spec-bgp-gtsm-macos.md` upon Child 1 closure (`9481f841d0`) per `ai/META-DECISIONS.md` (production is Linux; non-Linux defects wait until post-release).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| none | | | | |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Retire 33 already-fixed BGP/MRT rows with HEAD evidence | Done | `plan/release/fixes/spec-bgp-one-off-defects.md` (`## Existing Mechanisms`, `## Rows found already fixed`) | All 33 rows verified at HEAD and `fixed:` in `plan/journal/` |
+| Partition remaining 74 open rows across 3 door-scoped children (25 more retired during child audits) | Done | `c7ada0d4b1`, `587e795550`, `2d77c3d097` | Disjoint partition (`54 + 12 + 8 = 74`), 0 overlap, all 3 children closed |
+| Keep umbrella `## Owned journal rows` empty and close after children close | Done | `plan/release/fixes/spec-bgp-one-off-defects.md` (`## Owned journal rows`) | 0 open rows in umbrella; 0 unfixed `spec-bgp-one-off-defects` rows in `plan/journal/` |
+| Clear all external tracked work-folder citations before spec removal | Done | `plan/post-release/engineering/tooling-one-off-evidence.md`, `plan/post-release/features/spec-bgp-ls-receiver-accept-and-limit-controls.md`, `plan/release/fixes/spec-typed-identity-keys.md` | `git grep` over `plan/release/ plan/post-release/ docs/ internal/ cmd/ pkg/` shows only self-references |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-U1 | Done | `c7ada0d4b1`, `587e795550`, `2d77c3d097`, `ls -la plan/release/fixes/spec-bgp-one-off-defects*` | All 3 children absent from `plan/release/fixes/` and closed in git history; 73 rows repaired/retired + 1 macOS-only GTSM row transferred to `plan/post-release/features/spec-bgp-gtsm-macos.md` |
+| AC-U2 | Done | `git grep -n "spec-bgp-one-off-defects" -- plan/journal/ \| grep -v "fixed:"` (0 hits) | All 132 original rows accounted for (`33 + 25` retired + `54 + 12 + 8` child-owned); 0 duplicate or unowned open rows |
+| AC-U3 | Done | `3ddb24bfec` (`spec-rfc2545-readvertise-on-condition-flip`), `c7ada0d4b1` (Child 1 `peerOnLink`) | Both specs closed cleanly without duplicating `reactor_readvertise.go` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Child 1 unit, functional `.ci`, and FRR interop tests | Done | `9481f841d0` / `c7ada0d4b1` | Closed after CLEAN Round 2 review and live FRR interop verification |
+| Child 2 unit and functional `.ci` tests | Done | `144b6fc077` / `587e795550` | Closed after CLEAN Round 1 review and scoped unit/functional verification |
+| Child 3 unit, `.ci`, QEMU fixture, and FRR 10.7.1 interop tests | Done | `e20b710b06`, `eda1c12f5a`, `afd8655ff2` / `2d77c3d097` | Closed after CLEAN Round 1 review and live QEMU/FRR 10.7.1 verification |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| None (umbrella modifies no runtime code) | Done | `Files to Modify` and `Files to Create` are `None`; closure edits only the umbrella spec and 3 tracked `plan/` citer files |
+
+### Audit Summary
+- **Total items:** 10 (4 task requirements, 3 ACs, 3 child test suites)
+- **Done:** 10
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (macOS-only GTSM row moved to `plan/post-release/features/spec-bgp-gtsm-macos.md` per Linux-only release target in `ai/META-DECISIONS.md`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Retire 33 already-fixed BGP/MRT journal rows (plus 25 in child audits = 58 total) with HEAD proof | Source inspection + git history | Verified against HEAD source (`rfc7606.go`, `fsm.go`, `session_hold_expiry.go`, `routeattr.go`, `rib_replay.go`, `attrparse.go`, `adj_rib_in/rib.go`, `server/events.go`, `mrt/dump.go`, `md5_freebsd.go`) and `git grep` over `plan/journal/` returning 0 unfixed rows |
+| Partition and close all 74 remaining open BGP one-off defects by subsystem door with zero overlap | Git history + child closure verification | Child 1 closed `c7ada0d4b1` (`9481f841d0`), Child 2 closed `587e795550` (`144b6fc077`), Child 3 closed `2d77c3d097` (`e20b710b06`, `eda1c12f5a`, `afd8655ff2`), sibling RFC 2545 closed `3ddb24bfec`; `ls` confirms all four absent from `plan/release/fixes/` |
+| Keep umbrella approved design digest intact and clear all tracked citations ahead of removal | Native spec checks + `git grep` | `bin/le-child1-ci/le spec design check spec plan/release/fixes/spec-bgp-one-off-defects.md` reports `ready to present` on approved digest `8386534c86e9`; `git grep -n "spec-bgp-one-off-defects\.md" -- plan/release/ plan/post-release/ docs/ internal/ cmd/ pkg/` returns only self-references |
+
 ## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/bgp-one-off-defects-a94054b2-4ae5-4d65-85c8-e2ca796720c0.md` |
+| `./le spec review check` | clean |
+| Rounds | 1 |
+| Reviewer lenses used | spec-completeness, journal-ownership, citation-hygiene, design-documents, security-and-docs |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| - | none | 0 BLOCKER, 0 ISSUE, 0 NOTE in Round 1 independent review | `plan/release/fixes/spec-bgp-one-off-defects.md`, 3 tracked `plan/` citers | Clean on Round 1 |
 
 ### AC-7 historical storage review (landed in `c0fad815db`, `30d31d0b49`, `313de90fee`, `6c22530c23`)
 
 | Run | Scope | Independent reviewer | Result |
 |-----|-------|----------------------|--------|
 | Storage 1 | RIB storage Partial bit preservation (`storage/routeentry.go`, `attrparse.go`, `familyrib.go`), AS4 conversion, community rebuilds, Prefix-SID cleanup | Independent `classic_daemon_publication_review` context | Source clean; storage, AS4, community, and Prefix-SID repairs landed on `main`. Remaining peer-visible AC-7 wire proof completed in Child 1 (`spec-bgp-one-off-defects-1-bgp-engine`, closed). |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `plan/post-release/features/spec-bgp-gtsm-macos.md` | Yes | `ls -la`: `-rw-r--r--@ 1 thomas staff 5098 6 Dec 06:24 plan/post-release/features/spec-bgp-gtsm-macos.md` |
+| `website/changes/fragments/bgp-one-off-defects-1-bgp-engine.md` | Yes | `ls -la`: `-rw-r--r--@ 1 thomas staff 5145 6 Dec 06:24 website/changes/fragments/bgp-one-off-defects-1-bgp-engine.md` |
+| `website/changes/fragments/bgp-one-off-defects-2-bgp-plugins.md` | Yes | `ls -la`: `-rw-r--r--@ 1 thomas staff 4207 6 Dec 03:07 website/changes/fragments/bgp-one-off-defects-2-bgp-plugins.md` |
+| Children 1–3 and sibling removed from `plan/release/fixes/` | Yes | `ls -la plan/release/fixes/spec-bgp-one-off-defects* plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md` returns only `plan/release/fixes/spec-bgp-one-off-defects.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-U1 | All 3 child specs closed and all 74 open rows resolved (73 repaired/retired + 1 macOS-only GTSM moved post-release) | `git log -n 2 --oneline` confirms closures `c7ada0d4b1` (`9481f841d0`), `587e795550` (`144b6fc077`), `2d77c3d097` (`afd8655ff2`, `e20b710b06`); `ls` confirms all 3 absent from `plan/release/fixes/` and `spec-bgp-gtsm-macos.md` present |
+| AC-U2 | Zero duplicate or unowned open journal rows across the 132-row set | `## Owned journal rows` in umbrella is empty (0 rows); `git grep -n "spec-bgp-one-off-defects" -- plan/journal/ \| grep -v "fixed:"` returns `ZERO open journal rows for spec-bgp-one-off-defects` |
+| AC-U3 | Sibling `spec-rfc2545-readvertise-on-condition-flip` closed without duplicating `peerOnLink` | `git log -n 2 --oneline -- plan/release/fixes/spec-rfc2545-readvertise-on-condition-flip.md` confirms closure `3ddb24bfec` (`33957b8f1b`); `ls` confirms absent from `plan/release/fixes/` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Spec set discovery & design check (`specset.GroupSets`, `specjournal.UnownedOpenRows`, `specdesign.DesignDigest`) | N/A (umbrella edits no runtime code; Child 1–3 `.ci` & interop suites verified in `c7ada0d4b1`, `587e795550`, `2d77c3d097`) | Yes (`bin/le-child1-ci/le spec design check spec plan/release/fixes/spec-bgp-one-off-defects.md` returns `ready to present` on approved digest `8386534c86e9`; `bin/le-child1-ci/le spec citation anchors` exits 0) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | All 58 retired rows (33 here, 25 across Children 1–3) verified at HEAD source and git commits (`c6f6672895`, `42bdb05df3`, `1c6795e9e4`, `9886507d51`, `b561f1c5e1`, `445c5e3f97`, `381e927417`, `4db24861ee`, `d07e4dc944`, `238bdb62e9`, `b60d8b92a5`, `9779726169`, `6399061087`, `2cfa63332e`) with `fixed:` markers in `plan/journal/` |
+| A-2 | confirmed | All 74 open rows partitioned with zero overlap (`54 + 12 + 8`) across Children 1–3, all three closed cleanly (`c7ada0d4b1`, `587e795550`, `2d77c3d097`), and `git grep` confirms 0 unfixed journal rows remain |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Anchored docs & non-applicable categories (#1–8, #10–17) | `bin/le-child1-ci/le spec citation anchors spec plan/release/fixes/spec-bgp-one-off-defects.md` exited 0 (umbrella modifies no runtime source files); `bin/le-child1-ci/le doc check all` reported 0 findings on umbrella or citer edits | Yes |
+| RFC behavior category (#9) | Completed and verified in Child 1 (`c7ada0d4b1`) and Child 3 (`e20b710b06` / `2d77c3d097`) | Yes |
+| External tracked spec citers cleared | `git grep -n "spec-bgp-one-off-defects\.md" -- plan/release/ plan/post-release/ docs/ internal/ cmd/ pkg/` finds only self-references inside `plan/release/fixes/spec-bgp-one-off-defects.md` (historical `plan/learned/051-rfc-verdict-test-fix-pass.md` left untouched per `ai/META-DECISIONS.md`) | Yes |

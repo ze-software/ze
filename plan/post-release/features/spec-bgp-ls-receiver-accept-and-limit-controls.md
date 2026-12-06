@@ -50,7 +50,8 @@ in `standards/rfc/short/rfc9552.md` are unannotated and untested today.
 - **The family-less peer fallback remains a named gap.** A peer with NO
   `family` block still advertises every plugin decode family via
   `offeredMultiprotocol` (`session_negotiate.go`), BGP-LS included. Fixing that
-  cross-family fallback is owned by `plan/release/fixes/spec-bgp-one-off-defects.md`
+  cross-family fallback was owned by `spec-bgp-one-off-defects` (closed; see
+  `spec-bgp-one-off-defects-1-bgp-engine`, closed)
   (journal `plan/journal/silent-fall-through.md`, 2026-08-16). Per owner decision
   (2026-10-13), `RFC9552-8.2.3-1` lands now with scoped evidence ("peers
   carrying an explicit `family` block") and names the no-family-block fallback
@@ -97,8 +98,8 @@ in `standards/rfc/short/rfc9552.md` are unannotated and untested today.
 advertise half of `8.2.3-1` (advertisement rate limit `8.2.3-2`, abstracted
 topologies `8.2.3-4`, and 4096-byte BGP-LS UPDATE size limit `8.2.3-7`) stay
 with `plan/post-release/features/spec-bgp-ls-origination-and-the-scheduled-marker.md`.
-Fixing the no-`family`-block plugin fallback stays with
-`plan/release/fixes/spec-bgp-one-off-defects.md`.
+Fixing the no-`family`-block plugin fallback stayed with
+`spec-bgp-one-off-defects` (closed; see `spec-bgp-one-off-defects-1-bgp-engine`, closed).
 
 ## Owner decisions (2026-10-13)
 
@@ -159,7 +160,7 @@ unfolded across this spec:
 - [ ] `internal/component/bgp/reactor/session_prefix.go` - `forEachPrefixEntry` and `countPrefixEntries` dispatch through `nlrisplit.Get` / `GetWithdraw`. `prefixCounts` is per `Session` (`newPrefixCounts`) and tracks `installed` sets (keyed by `nlrisplit.GetPrefixKey` + 4-octet ADD-PATH ID) only for families whose peer config sets `count installed` (or `retained` for `rs-client` offered limits). `checkPrefixLimits` -> `applyInstalledPrefixSections` -> `rollbackPrefixSets` enforces per-peer limits only; nothing counts across peers.
 - [ ] `internal/component/bgp/reactor/session_validation.go` and `internal/component/bgp/reactor/session_read.go` - `validateUpdateFamilies` walks MP_REACH/MP_UNREACH and, for any family absent from `Negotiated().SupportsFamily`, drops the UPDATE (`IgnoreFamilyMismatch` or `mode ignore`) or returns `ErrFamilyNotNegotiated`, which `processMessage` (`session_read.go:548-572`) turns into NOTIFICATION 3/9 (`NotifyUpdateMessage` / `NotifyUpdateOptionalAttr`) and closes the connection. `checkPrefixLimits` runs at `session_read.go:593` before plugin dispatch; on `prefixDrop`, `EventUpdateMsg` restarts the HoldTimer and the message is not dispatched.
 - [ ] `internal/component/bgp/reactor/session_ownership.go` and `internal/component/bgp/reactor/reactor_api_forward.go` - outbound sections are withheld for unnegotiated families by `negotiated.SupportsFamily(fam)` at `session_ownership.go:900` (covering relayed, forwarded, originated, and raw writes), and by `nc.Has(fam)` in `reactor_api_forward.go:143`, `reactor_api_batch.go:740,1342`, `selected_origin.go:49`, `relay_recovery.go:465`, and `peer_static_wire.go:113`.
-- [ ] `internal/component/bgp/reactor/session_negotiate.go` - `offeredMultiprotocol` advertises configured families when a peer carries a `family` block, and falls back to all plugin decode families (including BGP-LS) when no `family` block is configured (documented `KNOWN DEFECT`, owned by `plan/release/fixes/spec-bgp-one-off-defects.md`).
+- [ ] `internal/component/bgp/reactor/session_negotiate.go` - `offeredMultiprotocol` advertises configured families when a peer carries a `family` block, and falls back to all plugin decode families (including BGP-LS) when no `family` block is configured (historically tracked by `spec-bgp-one-off-defects`, closed, and `spec-bgp-one-off-defects-1-bgp-engine`, closed).
 - [ ] `internal/component/bgp/plugins/filter_family/config.go` and `handler.go` - `parseFamilyFilters` parses `policy > family-filter` instances (forbidding `tear-down` in export chains); `evaluateFamilyFilter` / `judgeFamily` strips or suppresses matching families on either `import` or `export` chains.
 - [ ] `internal/component/bgp/yang/ze-bgp-conf.yang` - `container bgp` has no `prefix-limit` container today; per-peer `session > list family` validates keys with `ze:validate "registered-address-family"` and holds `container prefix { maximum (uint32 range "1..max"); warning (uint32); teardown; count; idle-timeout; reconnect; }`.
 - [ ] `internal/component/bgp/reactor/config.go`, `config_prefix.go`, `reload_globals.go`, `reactor_api.go`, and `internal/component/bgp/config/loader_create.go` - `Globals{RouterID, LocalAS}` is parsed by `GlobalsFromTree` at both startup (`treeGlobals`, `loader_create.go:44`) and reload (`reloadPeersFromTree`, `loader_create.go:340`; `loadPeersFullOrTree`, `reactor_api.go:1087`), and applied transactionally on reload by `applyGlobalsJournaled` (`reload_globals.go:22`, called from `reconcilePeersJournaled`, `reactor_api.go:1148`). `parsePrefixLimitFromFamily` (`config_prefix.go`) enforces `maximum > 0`, `warning < maximum`, and default `warning = maximum * 9 / 10`.
@@ -169,7 +170,7 @@ unfolded across this spec:
 - [ ] `standards/rfc/short/rfc9552.md` - `RFC9552-8.2.3-1` and `RFC9552-8.2.3-3` are unannotated and untested; `RFC9552-8.2.6-1` is proven with no `{gap}`; `RFC9552-8.2.6-2` is `{not-applicable}`.
 
 **Behavior to preserve:**
-- A peer with no `family` block keeps today's `offeredMultiprotocol` negotiation (owned by `plan/release/fixes/spec-bgp-one-off-defects.md`).
+- A peer with no `family` block keeps today's `offeredMultiprotocol` negotiation (historically tracked by `spec-bgp-one-off-defects`, closed, and `spec-bgp-one-off-defects-1-bgp-engine`, closed).
 - A peer whose `family` block names `bgp-ls/bgp-ls` keeps accepting and propagating BGP-LS unchanged when no router ceiling is configured.
 - Per-peer, per-family `prefix { maximum; warning; teardown; count; idle-timeout; reconnect; }` keeps its exact enforcement order, NOTIFICATION 6/1 encoding, report codes, and metrics.
 - With no `bgp > prefix-limit` configured, no session allocates or maintains any extra installed set, and the UPDATE receive path pays zero extra work.
@@ -350,7 +351,7 @@ No BGP wire format, capability TLV, NOTIFICATION code/subcode, plugin RPC payloa
 | R-5 | Graceful Restart keeps stale routes in `bgp-rib` while the restarted `Session` starts with an empty installed set, under-counting during the restart window | ceiling count drops during GR restart while `bgp-rib` retains stale paths | accepted by owner decision (2026-10-13) as a documented Known Limitation |
 | R-6 | Dropping the crossing UPDATE while keeping sessions up desynchronizes Ze's view from the peer that sent it | operator sees missing routes with session still Established | accepted by owner decision (2026-10-13), matching per-peer `teardown false`; operational error report names peer, family, count, and maximum, and `ze_bgp_family_ceiling_refused_total` increments |
 | R-7 | Lowering `maximum` at reload below the current router-wide count evicts nothing, leaving count above the new bound until withdrawals or teardowns occur | `ze_bgp_family_ceiling_count > ze_bgp_family_ceiling_maximum` after reload | documented: ceiling refuses new NLRIs and never evicts (matching FRR `maximum-prefix` and per-peer limits); pinned by `AC-8` |
-| R-8 | A peer with NO `family` block still advertises BGP-LS via `offeredMultiprotocol` | a peer without a `family` block negotiates and receives BGP-LS | accepted by owner decision (2026-10-13): `AC-1`..`AC-4` and `RFC9552-8.2.3-1` state the explicit-`family`-block precondition; the fallback fix belongs to `plan/release/fixes/spec-bgp-one-off-defects.md` |
+| R-8 | A peer with NO `family` block still advertises BGP-LS via `offeredMultiprotocol` | a peer without a `family` block negotiates and receives BGP-LS | accepted by owner decision (2026-10-13): `AC-1`..`AC-4` and `RFC9552-8.2.3-1` state the explicit-`family`-block precondition; the fallback fix belonged to `spec-bgp-one-off-defects` (closed; see `spec-bgp-one-off-defects-1-bgp-engine`, closed) |
 | R-9 | Adding a ceiling family at reload while sessions are already Established leaves existing sessions without an installed set for already-held NLRIs | reload enables a new ceiling family on live sessions; pre-existing NLRIs from before reload were not in `prefixCounts.sets` | lazy set creation on first UPDATE of a ceiling family tracks all subsequent arrivals cleanly; documented in `docs/guide/configuration.md` that enabling a new ceiling family on an already-established session counts newly received NLRIs until session reset or refresh |
 
 ## Blast Radius
@@ -373,7 +374,7 @@ No BGP wire format, capability TLV, NOTIFICATION code/subcode, plugin RPC payloa
 
 ## Acceptance Criteria
 
-"Peer with a `family` block" is a precondition of AC-1..AC-4 because of the no-family-block fallback owned by `plan/release/fixes/spec-bgp-one-off-defects.md` (R-8).
+"Peer with a `family` block" is a precondition of AC-1..AC-4 because of the no-family-block fallback historically owned by `spec-bgp-one-off-defects` (closed; see `spec-bgp-one-off-defects-1-bgp-engine`, closed) (R-8).
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
@@ -643,7 +644,7 @@ none
 
 ## Known Limitations
 - Section 8.2.3's producer-side SHOULDs other than the advertise half of `8.2.3-1` (rate limit `8.2.3-2`, abstracted topologies `8.2.3-4`, 4096-byte UPDATE size `8.2.3-7`) stay with `plan/post-release/features/spec-bgp-ls-origination-and-the-scheduled-marker.md`.
-- A peer with NO `family` block still advertises all plugin decode families including BGP-LS (`offeredMultiprotocol`, `session_negotiate.go`; R-8); fixing that cross-family fallback is owned by `plan/release/fixes/spec-bgp-one-off-defects.md` (journal `plan/journal/silent-fall-through.md`, 2026-08-16).
+- A peer with NO `family` block still advertises all plugin decode families including BGP-LS (`offeredMultiprotocol`, `session_negotiate.go`; R-8); fixing that cross-family fallback was owned by `spec-bgp-one-off-defects` (closed; see `spec-bgp-one-off-defects-1-bgp-engine`, closed; journal `plan/journal/silent-fall-through.md`, 2026-08-16).
 - During a Graceful Restart window, stale routes retained in `bgp-rib` while the restarted `Session` starts with an empty installed set are not counted in the reactor ceiling (R-5, accepted by owner decision 2026-10-13).
 - Enabling a new ceiling family via config reload on already-Established sessions tracks NLRIs received after the reload until those sessions reset or refresh (R-9).
 
@@ -661,7 +662,7 @@ The ceiling's refusal check in `router_ceiling.go` / `session_prefix.go` carries
 
 | RFC / section | Default configuration and required behavior | Explicit options / extensions to preserve | Tests of default behavior | Tests preserving options / extensions |
 |---------------|---------------------------------------------|-------------------------------------------|---------------------------|---------------------------------------|
-| RFC 9552 §8.2.3 (`RFC9552-8.2.3-1`) | Peers with an explicit `session > family` block negotiate `bgp-ls/bgp-ls` only when listed; unnegotiated inbound BGP-LS triggers NOTIFICATION 3/9 (`validateUpdateFamilies`) and unnegotiated destinations receive no AFI 16388 MP_REACH (`session_ownership.go`). Gap: peers with no `family` block still advertise plugin families (`plan/release/fixes/spec-bgp-one-off-defects.md`). | `family { mode ignore; }` / `ignore-mismatch enable` (silent drop keeping session up); `policy { family-filter }` `action remove` on `import` or `export` for one-direction control | `TestRFC9552ListedNeighborsLinkStateNLRIIsAccepted`, `TestRFC9552UnlistedNeighborsLinkStateNLRIIsNotAccepted`, `rfc9552-823-accept-by-family.ci`, `rfc9552-823-advertise-by-family.ci`, `bgp-ls-accept-by-family-gobgp` | `rfc9552-823-accept-by-family.ci` (`mode ignore` and `family-filter` import/export) |
+| RFC 9552 §8.2.3 (`RFC9552-8.2.3-1`) | Peers with an explicit `session > family` block negotiate `bgp-ls/bgp-ls` only when listed; unnegotiated inbound BGP-LS triggers NOTIFICATION 3/9 (`validateUpdateFamilies`) and unnegotiated destinations receive no AFI 16388 MP_REACH (`session_ownership.go`). Gap: peers with no `family` block still advertise plugin families (`spec-bgp-one-off-defects`, closed; see `spec-bgp-one-off-defects-1-bgp-engine`, closed). | `family { mode ignore; }` / `ignore-mismatch enable` (silent drop keeping session up); `policy { family-filter }` `action remove` on `import` or `export` for one-direction control | `TestRFC9552ListedNeighborsLinkStateNLRIIsAccepted`, `TestRFC9552UnlistedNeighborsLinkStateNLRIIsNotAccepted`, `rfc9552-823-accept-by-family.ci`, `rfc9552-823-advertise-by-family.ci`, `bgp-ls-accept-by-family-gobgp` | `rfc9552-823-accept-by-family.ci` (`mode ignore` and `family-filter` import/export) |
 | RFC 9552 §8.2.3 (`RFC9552-8.2.3-3`) | Default `bgp > prefix-limit` is unset (unbounded, zero overhead); when configured for `bgp-ls/bgp-ls`, total installed Link-State NLRIs summed across all active sessions are capped at `maximum`, dropping crossing UPDATEs without session teardown | Generic over any registered address family; per-peer `prefix { maximum; teardown; count; }` preserved unchanged and evaluated first | `TestRFC9552RouterCeilingAcceptsUpToTheMaximum`, `TestRFC9552RouterCeilingRefusesTheNextLinkStateNLRI`, `rfc9552-823-rib-ceiling.ci`, `bgp-ls-rib-ceiling-gobgp` | `TestNoRouterCeilingAddsNoInstalledSet`, `TestPerPeerMaximumIsCheckedBeforeRouterCeiling`, `TestRouterCeilingLoweredAtReloadEvictsNothing` |
 
 ## Review Gate

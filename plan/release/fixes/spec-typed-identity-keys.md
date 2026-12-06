@@ -144,7 +144,7 @@ Verified against HEAD on 2026-11-26.
 | `configjson.PeerConfigKey`, `PeerKey`, `GroupKey`, `KeyFor`, `LookupPeerConfig` | `internal/component/bgp/configjson/traverse.go` | Builds per-peer and dynamic-group config keys and looks them up in peer-then-group precedence; `Template` separates the group namespace | Extends: turns the existing `configjson` package into the single compiler-enforced owner of `PeerConfigKey` with unexported `netip.Addr`/`group`/`template` fields, canonical `PeerKey`/`AddrKey`/`LookupPeerConfig`, and read accessors |
 | Per-consumer address canonicalization | `internal/component/bgp/blackholecfg/blackholecfg.go` `Parse`; `internal/component/bgp/plugins/rpki/rpki_config.go` `parsePeerActions`; `internal/component/bgp/plugins/filter_community/blackhole.go` `newBlackholeAgreements` | Each consumer re-parses raw IP strings via `netip.ParseAddr` because `PeerKey` kept raw text | Replaces: deleted once `configjson.PeerKey` canonicalizes at the single boundary (no layering) |
 | `role` string key and capability selector | `internal/component/bgp/plugins/role/config.go`; `configjson.CapabilityGroupKey`, `PeerSelectors` | String map that also feeds `CapabilityDecl.Peers` across the plugin RPC boundary | Extends: peer address strings are derived from `configjson.PeerKey`'s canonical accessor so `configs`, `nameToIP`, `configuredPeerKeys`, and `CapabilityDecl.Peers` match `PeerSelectors` across IPv6 spellings |
-| `peerConfigNameFor`, `recordCreatedPeerLocked` | `internal/component/bgp/reactor/reactor_api.go` | Derives and writes the running-tree peer NAME for runtime `create bgp peer` | Does not apply: moved to `plan/release/fixes/spec-bgp-one-off-defects.md` under Thomas's 2026-11-14 ruling |
+| `peerConfigNameFor`, `recordCreatedPeerLocked` | `internal/component/bgp/reactor/reactor_api.go` | Derives and writes the running-tree peer NAME for runtime `create bgp peer` | Does not apply: moved to `spec-bgp-one-off-defects` (closed) under Thomas's 2026-11-14 ruling |
 | Forward body cache (`fwdBodyCacheKey`, `fwdBodyCache`, `bodySlots`) | `internal/component/bgp/reactor/forward_body.go` `fwdBodyCacheKey`; `forward_rs.go` `bodySlots`; `reactor_api_forward.go` `fwdBodyCache` | Per-fan-out cache sharing `buildFwdBody` results across destinations with equal `(destCtxID, wire, extended, preserveOpaque)`, currently constructed by four struct literals in package `reactor` | Replaces key type: keeps the per-fan-out `fwdBodyCache` map and 4-slot `bodySlots` cache intact while moving the key type into `internal/component/bgp/reactor/fwdkey/` with unexported fields and a single value constructor |
 | Forward facts snapshot | `internal/component/bgp/reactor/peer_forward_facts.go` `peerForwardFacts` | Holds `sendCtxID`, `extendedMsg`, and derived `maxMsgSize` per destination | Extends: `reactor/fwdkey` constructor takes the destination facts that identify a body; `maxMsgSize` stays derived from `extendedMsg` |
 | One type per lifecycle state | `docs/contributing/ze-go-style.md`, "One type per lifecycle state"; D1 of `spec-single-owner-lifecycle` (closed) | A type with unexported fields in its own package enforces a single constructor via the compiler | Extends: applied directly to the three identity keys |
@@ -279,7 +279,7 @@ Verified against HEAD on 2026-11-26.
 |----------|--------|
 | What breaks if this is wrong? | Route reflector clients retain stale routes or lose live ones on withdrawal or source down; per-peer `rpki`, `role`, `rib`, `cmd/announce`, or `filter_community` config fails to match or advertises no Role capability; a forwarded UPDATE body built for one destination is sent to a destination requiring different framing |
 | How is it reverted? | One commit per key or single clean revert; no persisted format or external config schema changes |
-| Who else touches this path? | `spec-bgp-one-off-defects.md` (reactor and rr rows); forward pool and route-reflector replay work |
+| Who else touches this path? | `spec-bgp-one-off-defects` (closed; reactor and rr rows); forward pool and route-reflector replay work |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -434,7 +434,7 @@ Three BGP identity keys move behind compiler-enforced constructors with unexport
 | One shared route identity key type in `internal/core/bgp/nlri` for both `bgp-rr` and `bgp-rs` | `bgp-rs` is already keyed correctly and outside the three cases Thomas scoped on 2026-11-14; the shared identity logic already lives once in `nlrisplit.GetPrefixKey` |
 | Keeping `fwdBodyCacheKey` inside package `reactor` with a constructor function | Inside `reactor`, nothing stops a fifth composite literal from bypassing the constructor |
 | Creating a brand-new package for `PeerConfigKey` | `internal/component/bgp/configjson` is already its own package imported by every consumer; unexporting its fields enforces constructor-only construction with minimal churn |
-| Keeping `recordCreatedPeerLocked` in this spec | Moved to `spec-bgp-one-off-defects.md` under Thomas's 2026-11-14 ruling: it is a running-tree peer NAME built at one site whose defect is a missing collision refusal, not a typed identity key |
+| Keeping `recordCreatedPeerLocked` in this spec | Moved to `spec-bgp-one-off-defects` (closed) under Thomas's 2026-11-14 ruling: it is a running-tree peer NAME built at one site whose defect is a missing collision refusal, not a typed identity key |
 
 ### Documents departed from
 
@@ -518,9 +518,9 @@ none
 | index-key-derived-from-mutable-field | 2026-08-11 | iface dhcp route removal metric | `plan/release/fixes/spec-network-services-one-off-defects.md` |
 | identifier-reused-after-its-owner-is-gone | 2026-08-19 | iface vpp GRE, IPIP, VXLAN create | `plan/release/fixes/spec-network-services-one-off-defects.md` |
 | identifier-reused-after-its-owner-is-gone | 2026-08-18 | netlink monitor late event name | `plan/release/fixes/spec-network-services-one-off-defects.md` |
-| two-owners-share-one-name | 2026-10-10 | `recordCreatedPeerLocked` overwrites an operator's peer name | `plan/release/fixes/spec-bgp-one-off-defects.md` |
-| declared-format-contradicts-payload | 2026-10-20 | adj-rib-in `handleReceived` | `plan/release/fixes/spec-bgp-one-off-defects.md` |
-| gate-excludes-part-of-its-population | 2026-09-02 | `countPeerUpBarrier` by process name | `plan/release/fixes/spec-bgp-one-off-defects.md` |
+| two-owners-share-one-name | 2026-10-10 | `recordCreatedPeerLocked` overwrites an operator's peer name | `spec-bgp-one-off-defects` (closed) |
+| declared-format-contradicts-payload | 2026-10-20 | adj-rib-in `handleReceived` | `spec-bgp-one-off-defects` (closed) |
+| gate-excludes-part-of-its-population | 2026-09-02 | `countPeerUpBarrier` by process name | `spec-bgp-one-off-defects` (closed) |
 
 ## Key Design Decisions
 

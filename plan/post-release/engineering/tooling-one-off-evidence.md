@@ -58,7 +58,7 @@ authenticity of the missing run or proof that any runtime defect was repaired.
 | IPC `rpc_decode_nlri_context_test.go` | Rename at `d3e5b4a770`; diff inspected; stored RFC8277-2.4-1 positive/negative records name renamed carrier, inspected as stored evidence only |
 | OSPF `rfc5250_dd_capability_test.go` | Naming marker at `875eaecb9b`; diff inspected |
 | EAP `rfc5216_resumption_defect_test.go` probe | Marker at `f201867a36`; deletion at `37dbe54095` inspected. Replacement implementation/proof at that commit is E-reported, not inspected here |
-| RS `rfc4271_replacement_red_test.go` probe | Preserved red probe; runtime obligation remains separately owned by `plan/release/fixes/spec-bgp-one-off-defects.md`. Naming disposition cannot close it |
+| RS `rfc4271_replacement_red_test.go` probe | Preserved red probe; runtime obligation was separately owned by `spec-bgp-one-off-defects` (closed). Naming disposition cannot close it |
 
 The archive is `plan/records/rfc-verdict-test-fix-pass/data/`.
 RS archive commit `a9ddcd495ec822e6d252e07dbad984730ca82b12`
@@ -1875,7 +1875,7 @@ from this change: both its sessions are eBGP (OPENs carry AS 65001 and
 65002 against Ze's 65000), its bulk UPDATE is the same single 65535-octet
 message, and its missing `reason=overflow` line is the open forward-rail
 defect `injected-route-never-announced` 2026-10-30, owned by
-`plan/release/fixes/spec-bgp-one-off-defects.md` and dated a week before
+`spec-bgp-one-off-defects` (closed) and dated a week before
 `6e3d409685`.
 
 Found, not caused: on eBGP the generated AS_PATH still starts with the
