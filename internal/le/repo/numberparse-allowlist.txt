@@ -137,6 +137,8 @@
 1 internal/plugins/cos/config.go
 1 internal/plugins/dhcpserver/config.go
 1 internal/plugins/dnsresolver/config.go
+# parseLabelOwnerBucketKey reads the numeric AF_MPLS label-owner bucket index (0..4095), not an AS number.
+1 internal/plugins/fib/kernel/mplsowner.go
 1 internal/plugins/fib/vpp/fibvpp.go
 1 internal/plugins/firewall/nft/lower_linux.go
 1 internal/plugins/flowexport/config.go

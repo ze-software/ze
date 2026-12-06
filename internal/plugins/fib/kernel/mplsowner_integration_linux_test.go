@@ -387,7 +387,7 @@ func requireSingleZeV4Route(t *testing.T, h *netlink.Handle, prefix netip.Prefix
 // restores on static removal, installs plain IP with no label 3 on Implicit
 // NULL, and falls back immediately to plain OSPF on teardown.
 // PREVENTS: RSVP-TE table-0 ingress LSPs bypassing sysrib arbitration, dropping
-// PathMTU before netlink RTAX_MTU, clobbering static routes, or imposing
+// PathMTU before kernel RTAX_MTU, clobbering static routes, or imposing
 // Implicit NULL label 3 on the wire.
 func TestOwnershipIntegration_RSVPTEDistanceAndPathMTU(t *testing.T) {
 	if !userns.Enter(t) {

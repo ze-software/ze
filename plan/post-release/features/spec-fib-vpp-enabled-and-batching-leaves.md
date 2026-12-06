@@ -7,7 +7,7 @@
 | Subsystem | vpp |
 | Release reason | Post-release by owner ruling of 2026-11-28 (voice-transcribed: "VPP is for post-release"; "we do not have the time to complete VPP before the release"; `ai/META-DECISIONS.md`, Goal and scope): the first release ships the kernel dataplane and does not present VPP as supported, so this VPP work no longer holds it. It stays owed before VPP is announced as supported. Earlier release reason: VPP enable and batching schema promises must agree with actual application and refusal behavior. |
 | Scope | plugin |
-| Depends | AC-1 and AC-2 only: `plan/release/fixes/spec-fib-kernel-label-ownership.md`, which adds `BestChangeEntry.PathMTU`, moves RSVP-TE ingress LSPs into `locrib` at distance 100, moves LDP label bindings into `sysrib` decoration and deletes `fib-vpp`'s table-0 push. The three leaves depend on nothing |
+| Depends | AC-1 and AC-2 only: `spec-fib-kernel-label-ownership` (landed: added `BestChangeEntry.PathMTU`, moved RSVP-TE ingress LSPs into `locrib` at distance 100, moved LDP label bindings into `sysrib` decoration, and deleted `fib-vpp`'s table-0 push). The three leaves depend on nothing |
 | Phase | - |
 | Handoff | - |
 | Updated | 2026-11-28 |
@@ -79,7 +79,7 @@ not duplicate it.
 
 **Also carried here: the VPP halves of the label-ownership fix.** On
 2026-11-28 the owner ruled VPP post-release (`ai/META-DECISIONS.md`, Goal and
-scope), and `plan/release/fixes/spec-fib-kernel-label-ownership.md` kept its
+scope), and `spec-fib-kernel-label-ownership` kept its
 kernel work and handed this spec its two VPP-only obligations, AC-1 and AC-2
 below. That spec moves every table-0 label push onto the system RIB, so an
 RSVP-TE ingress LSP reaches `fib-vpp` as a labeled `(system-rib, best-change)`
@@ -192,8 +192,8 @@ release spec (its AC-10).
      observable behavior, never as the mechanism used to reach it. -->
 | AC ID | Input / Condition | Expected Behavior |
 |-------|-------------------|-------------------|
-| AC-1 | RSVP-TE signals a table-0 ingress LSP with `PathMTU = 1400` and label `200` for a prefix also learned via OSPF (`110`), with `interface { backend vpp; }`, so `fib-vpp` receives the winning `rsvp-te` route as a `(system-rib, best-change)` entry carrying `Labels: [200]` and `PathMTU: 1400`; a second ingress LSP then arrives with `PathMTU = 1300` | `fib-vpp` installs the prefix in VPP as a labeled route with label `200`, and raises `doctor-fib-vpp-mpls-path-mtu` once for the writer: one warning log line and one `fib-vpp-label-entries` finding in `ze show doctor`, not one per entry. A best-change entry with `PathMTU = 0` raises nothing. Moved from `plan/release/fixes/spec-fib-kernel-label-ownership.md` AC-7 (its `fib-vpp` half) on 2026-11-28 |
-| AC-2 | BGP labeled-unicast (or `static` at distance 10) wins a prefix and `fib-vpp` has installed it, then LDP advertises a label binding for that FEC (or RSVP-TE signals an ingress LSP at default distance 100 for it) | The route in VPP stays unchanged: no add, replace or delete reaches the VPP API for that prefix, and `fib-vpp`'s installed record still names the winner's next hop and labels. Moved from `plan/release/fixes/spec-fib-kernel-label-ownership.md` AC-1 (its VPP clause) on 2026-11-28 |
+| AC-1 | RSVP-TE signals a table-0 ingress LSP with `PathMTU = 1400` and label `200` for a prefix also learned via OSPF (`110`), with `interface { backend vpp; }`, so `fib-vpp` receives the winning `rsvp-te` route as a `(system-rib, best-change)` entry carrying `Labels: [200]` and `PathMTU: 1400`; a second ingress LSP then arrives with `PathMTU = 1300` | `fib-vpp` installs the prefix in VPP as a labeled route with label `200`, and raises `doctor-fib-vpp-mpls-path-mtu` once for the writer: one warning log line and one `fib-vpp-label-entries` finding in `ze show doctor`, not one per entry. A best-change entry with `PathMTU = 0` raises nothing. Moved from `spec-fib-kernel-label-ownership` AC-7 (its `fib-vpp` half) on 2026-11-28 |
+| AC-2 | BGP labeled-unicast (or `static` at distance 10) wins a prefix and `fib-vpp` has installed it, then LDP advertises a label binding for that FEC (or RSVP-TE signals an ingress LSP at default distance 100 for it) | The route in VPP stays unchanged: no add, replace or delete reaches the VPP API for that prefix, and `fib-vpp`'s installed record still names the winner's next hop and labels. Moved from `spec-fib-kernel-label-ownership` AC-1 (its VPP clause) on 2026-11-28 |
 
 ## End-to-End User Stories
 

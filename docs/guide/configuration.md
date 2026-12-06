@@ -3277,9 +3277,10 @@ restored.
 The leaf defaults to 254. A default route ze learns from the network (a DHCP lease,
 a PPPoE session) is installed at that metric, so it ranks below a static route and
 below every route a routing protocol produces. The number matches the order
-`rib distance` uses for protocols: connected 5, static 10, ebgp 20, ospf 110,
-isis 115, ibgp 200. Those six are declared in one place and every protocol reads
-its own from there:
+`rib distance` uses for protocols: connected 5, static 10, ebgp 20, rsvp-te 100,
+ospf 110, isis 115, ibgp 200. Those seven are declared in one place and every
+protocol reads its own from there:
+<!-- source: internal/component/sysrib/yang/ze-rib-conf.yang -- distance -->
 
 ```
 rib {
@@ -3287,6 +3288,7 @@ rib {
         connected 5;
         static 10;
         ebgp 20;
+        rsvp-te 100;
         ospf 110;
         isis 115;
         ibgp 200;

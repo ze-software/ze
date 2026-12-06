@@ -8,7 +8,7 @@
 #           meta/fib-kernel/label-owner/in-label/{bucket}, reclaim active LDP
 #           egress pops (labels 16 and 17) without EEXIST, and sweep a dropped
 #           attributed in-label (label 18) after sweep-delay?
-# Why a .ci: Unit and netlink integration tests drive fibKernel in one process
+# Why a .ci: Unit and Linux kernel integration tests drive fibKernel in one process
 #            with an in-memory store. This test runs two real Ze processes
 #            against the same disk zefs store and Linux network namespace,
 #            proving end-to-end persistence, restart reclaim, sweep, and doctor

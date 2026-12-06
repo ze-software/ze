@@ -41,7 +41,7 @@ func newMPLSMockBackend() *mplsMockBackend {
 }
 
 // mplsContextMockBackend extends mplsMockBackend with mplsContextBackend so
-// private-table OpPush handling can be verified without Linux netlink.
+// private-table OpPush handling can be verified without Linux netlink sockets.
 type mplsContextMockBackend struct {
 	*mplsMockBackend
 	contextsAdded []RichRoute

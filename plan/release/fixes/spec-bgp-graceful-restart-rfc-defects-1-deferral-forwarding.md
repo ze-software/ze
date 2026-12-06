@@ -150,7 +150,7 @@ violating process boundaries for either `bgp-rib` or `sysrib`:
 
 **Key insights:**
 - `sysrib` no longer performs cross-protocol arbitration; the daemon's `locrib.RIB` is the single selection authority for both internal and forked `sysrib`. Seeding retained BGP routes into `locrib.Default()` solves D7 at the true authority and works identically whether `bgp-rib` or `sysrib` runs internal or forked.
-- Because `locrib` holds the stale BGP route as `Best` during deferral and `sysrib` emits no FIB install for a losing IGP route, `fib-kernel`'s `replaceOwnedRoute` is never invoked for the losing IGP route, so D7 composes cleanly with `plan/release/fixes/spec-fib-kernel-label-ownership.md` regardless of landing order.
+- Because `locrib` holds the stale BGP route as `Best` during deferral and `sysrib` emits no FIB install for a losing IGP route, `fib-kernel`'s `replaceOwnedRoute` is never invoked for the losing IGP route, so D7 composes cleanly with `spec-fib-kernel-label-ownership` (landed).
 - Never rely on `ribevents.ActiveSelectionDeferral()` (process-global atomic) for sweep coordination: a forked `bgp-rib` process cannot set the daemon's atomic, so sweep coordination uses the EventBus (`SelectionFamilyComplete`, `SelectionComplete`) bounded by a timer derived from the daemon's own `bgp update-delay max-delay` config.
 
 ## Current Behavior (MANDATORY)
@@ -174,7 +174,7 @@ violating process boundaries for either `bgp-rib` or `sysrib`:
 - During deferral, a prefix R whose retained BGP candidate loses on administrative distance (for example, static distance 1 or `rib { distance }` ranking OSPF below eBGP) takes the winning IGP route immediately.
 - `fib-kernel`'s `startupSweep`, `waitAndSweepStale`, `staleTables`, `retained`, and `TestRFC4724RestartingSpeakerForwardingState` are untouched.
 - Internal (`local-authority`) and forked (`selected-feed`) `sysrib`, and internal and forked `bgp-rib`, exhibit identical selection and forwarding behavior.
-- Composition with `plan/release/fixes/spec-fib-kernel-label-ownership.md` is preserved in either landing order.
+- Composition with `spec-fib-kernel-label-ownership` (landed) is preserved.
 
 **Behavior to change:**
 - On restart with `flush-on-stop` false and `bgp update-delay max-delay > 0`, retained BGP routes from the previous run's Loc-RIB compete in `locrib.Default()` as `Stale: true` candidates at BGP's real administrative distance until BGP's deferred selection replaces or sweeps them.
@@ -388,7 +388,7 @@ violating process boundaries for either `bgp-rib` or `sysrib`:
 | R-2 | `bgp-rib` crashes or is disabled on restart, so `SelectionComplete` never arrives and `Stale: true` candidates would block IGP routes forever | `TestRetainedStaleSweepFallbackTimer` | Daemon arms a fallback timer (`maxDelay + 30s`) in `BeforeStart` (cleaned up on `Server.OnStop`) that calls `locrib.Default().SweepStale(bgpProtoID)` unconditionally |
 | R-3 | `request reboot` writes `KeyBGPRetainedRoutes` even though OS reboot clears the kernel FIB, blackholing traffic on the rebooted host during deferral; or `ze` crashes (`SIGKILL`) | `TestBeforeStartSeedsBeforeTiersAndStopSkipsReboot` (reboot subtest) | `cmd/ze/hub/infra_setup.go` passes `reboot = true` to `infra.WriteGRMarker` on `request reboot`, and `OnDrain` checks `DrainRestartReboot`: both explicitly skip snapshotting and call `RemoveRetainedRoutes(store)`. `SIGKILL` is documented under Known Limitations (RFC 4724 Section 4.1 "retain, if possible") |
 | R-4 | A higher-priority IGP route beats the stale BGP candidate during deferral, installs into the kernel (replacing the BGP route), and then withdraws BEFORE deferral ends; OR a fresh BGP route with identical `fibUnproved` gateway replaces an unprogrammed stale winner | Unit test `TestSysRIBDeferralRetainsBGPWinnerOverIGP_LocalAndForked` | In `recomputeForwarding`, if `s.programmedByZe(key)` is true when `winner.retainedStale` takes back `Best`, emit an Update restoring the retained BGP route; and include `prev.retainedStale == winner.retainedStale` in the no-op check so fresh BGP replacing an unprogrammed stale winner always emits an Add refresh even when `verdict == fibUnproved` |
-| R-5 | Interaction with `plan/release/fixes/spec-fib-kernel-label-ownership.md` | Both touch restarting-speaker forwarding retention | Disjoint files: this spec edits `locrib`, `sysrib`, `grmarker`, `ribevents`, `zefs`, `rpc/route_view.go`, `plugin/registry`, `plugin/server/startup.go`, `config/infra/bgp.go`, and `cmd/ze/hub/infra_setup.go`, and does NOT edit `fib-kernel`; when BGP wins during deferral `fib-kernel` receives no IGP install at all |
+| R-5 | Interaction with `spec-fib-kernel-label-ownership` (landed) | Both touch restarting-speaker forwarding retention | Disjoint files: this spec edits `locrib`, `sysrib`, `grmarker`, `ribevents`, `zefs`, `rpc/route_view.go`, `plugin/registry`, `plugin/server/startup.go`, `config/infra/bgp.go`, and `cmd/ze/hub/infra_setup.go`, and does NOT edit `fib-kernel`; when BGP wins during deferral `fib-kernel` receives no IGP install at all |
 
 ## Blast Radius
 
@@ -396,7 +396,7 @@ violating process boundaries for either `bgp-rib` or `sysrib`:
 |----------|--------|
 | What breaks if this is wrong? | Retained BGP routes displaced by IGP during deferral (current bug), or stale BGP candidates lingering after deferral and blocking IGP failover (mitigated by `SelectionFamilyComplete`, `SelectionComplete`, and fallback timer) |
 | How is it reverted? | Single commit revert per phase; `KeyBGPRetainedRoutes` is single-use and ignored/absent after revert |
-| Who else touches this path? | `plan/release/fixes/spec-fib-kernel-label-ownership.md` (disjoint files in `fib-kernel`; composes cleanly in either landing order); parent `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` |
+| Who else touches this path? | `spec-fib-kernel-label-ownership` (landed; disjoint files in `fib-kernel`); parent `plan/release/fixes/spec-bgp-graceful-restart-rfc-defects.md` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 

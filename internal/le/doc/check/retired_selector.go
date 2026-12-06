@@ -235,7 +235,6 @@ var selectorDecisionCopies = struct {
 		"plan/release/fixes/spec-daemon-runtime-one-off-defects-4-hub-runtime.md":                   true,
 		"plan/release/fixes/spec-explicit-plugin-and-attach-config.md":                              true,
 		"plan/post-release/features/spec-fault-investigation-0-umbrella.md":                         true,
-		"plan/release/fixes/spec-fib-kernel-label-ownership.md":                                     true,
 		"plan/release/fixes/spec-fixit-selector-narrows-through-a-pipe.md":                          true,
 		"plan/release/fixes/spec-lifecycle-invariants.md":                                           true,
 		"plan/release/fixes/spec-login-identity-for-looking-glass-and-gnmi.md":                      true,

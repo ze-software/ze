@@ -522,4 +522,228 @@ No open choices remain; awaiting Thomas's design approval after independent judg
 - [x] Tests FAIL (observed red before fix: `push-keeps-labeled-system-rib-route` and `restart-keeps-bgp-route-at-push-slot` failed on `198.51.100.0/24: priority = 110, want 20` before BGP-LU Loc-RIB unification; all 28 RFC discrimination records observed red under `./le rfc record`)
 - [x] Tests PASS (all 14 unit test suites under `-race`, all 23 Linux kernel integration tests in QEMU 7.3.0-ze, all 3 promoted `test/ldp/*.ci` suites + 8/8 stress iterations each + `test/plugin/fib-dummy-labels-refused.ci` + `test/ldp/ldp-session.ci`)
 - [x] Scoped verification run by main thread across modified packages and QEMU integration tests: `redistevents`, `locrib`, `distance`, `routeinstall`, `mplsfib`, `sysrib`, `sysrib/events`, `sysrib/yang`, `plugin/server`, `plugin/all`, `bgp/plugins/rib`, `ospf/spf`, `isis/spf`, `static/events`, `ospf`, `rsvpte`, `ldp`, `fib/kernel`, `fib/vpp`, `fib/dummy`, `test/runner`, QEMU Linux `fib/kernel` integration tests (23/23 PASS), and QEMU `.ci` suites (`test/ldp/*.ci` + `fib-dummy-labels-refused.ci`)
-- [ ] Closure: append `plan/templates/TEMPLATE-CLOSURE.md`, complete `/ze-review` gate, land Commit A + Commit B (`remove plan/release/fixes/spec-fib-kernel-label-ownership.md`)
+- [x] Closure: append `plan/templates/TEMPLATE-CLOSURE.md`, complete `/ze-review` gate, land Commit A + Commit B (`remove plan/release/fixes/spec-fib-kernel-label-ownership.md`)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 (`3785954002`) — `locrib` / `sysrib` plumbing (`PathMTU`, `rsvp-te` distance, LDP binding decoration):**
+  - Carried `PathMTU uint32` through `locrib.Path`, `rpc.RouteInstallEntry`, `routeinstall.Sink`, `dispatch_route.go` (`parseRouteInstall`), `rpc.RouteViewPath`, `sysrib` (`projectionPath`, `routeViewCopyEntry`, `prepareRouteViewSelectedMetadata`, `recomputeForwarding`, `routeViewOutputEntryBytes`, `events.BestChangeEntry`), and `fib-kernel` (`changeToRichRoute`, `hasRichFields`).
+  - Added `rib { distance { rsvp-te } }` (range `1..255`, default `100`) to `internal/component/sysrib/yang/ze-rib-conf.yang` and `"rsvp-te": 100` to `internal/core/rib/distance/distance.go` (`bootstrap`).
+  - Added `RegisterLDPDecoratable` / `LDPDecoratable` in `internal/core/redistevents/registry.go` (fail-closed `(false, false)` for unknown IDs).
+  - Added `LabelBinding`, `LabelBindingBatch`, `(mpls-fib, label-binding)`, and `(mpls-fib, binding-replay-request)` in `internal/core/mplsfib/events.go` and wired `sysrib` `ldpBindings` decoration (`internal/component/sysrib/ldp_binding.go`) with per-path `forwardingPath.protocol` tracking (`ecmp.go`) and replay across internal and forked `routeViewClient`.
+- **Phase 2B & 2C (`812f6d8188`) — RSVP-TE & LDP off table-0 `OpPush`:**
+  - Registered `"rsvp-te"` protocol (`internal/plugins/rsvpte/register.go`), routed table-0 ingress LSPs and head-end ingress FRR repair through `locrib` / `routeinstall.Sink` keyed by `Instance: uint32(key.TunnelID)` carrying `Labels` and `PathMTU` (Implicit NULL installs plain IP with empty `Labels`, RFC 3032 §2.1), and kept `TableID != 0` bypasses and transit swap/pop on `mplsfib.Apply`.
+  - Moved LDP remote bindings (`internal/plugins/ldp/{fib,lib,register}.go`) onto `(mpls-fib, label-binding)` with `(mpls-fib, binding-replay-request)` replay while keeping local egress `OpPop` on `mplsfib.Apply`; updated `RFC3031-3.16-1` discrimination record.
+- **Phase 2A (`38666fea01`) — OSPF SR primary labels & LDP-decoratable registrations:**
+  - Attached primary Prefix-SID `Labels` onto `spf.RouteEntry` (`internal/plugins/ospf/spf/{route,computer,install}.go`, `spf_wiring.go`) so `Installer.Apply` writes OSPF SR labels onto `locrib.Path` atomically in-process and forked; `srInstaller` emits only transit `OpSwap`/`OpPop` and Adj-SID pops on `(mpls-fib, entry)`.
+  - Registered `ospf`, `isis`, and `static` via `redistevents.RegisterLDPDecoratable` in their own `init()` (`ospf/spf/register.go`, `isis/spf/register.go`, `static/events/register.go`); refreshed 23 RFC 8665/8666 discrimination records.
+- **Phase 3 & 4 (`bfed5941ca`) — Narrow `mpls-fib` & `fib-kernel` `AF_MPLS` lifecycle:**
+  - Refused `OpPush` with `TableID == 0` in `mplsfib.ValidateEntry` (`internal/core/mplsfib/label.go`); deleted table-0 `OpPush` from `fib-kernel` (`mplscontext.go`, `mplsentry.go`) and `fib-vpp` (`mplsentry.go`, `fibvpp.go`); updated `RFC3032-2.1-1` and `RFC3032-2.4.3-1` through `ze-test-judge` and `./le rfc record`.
+  - Added bucketed `in-label -> source` persistence under `meta/fib-kernel/label-owner/in-label/{bucket}` (`internal/plugins/fib/kernel/mplsowner.go`: three-pass batching, 5s timeout bailout, dirty-bucket retry, `fib-label-owner-unsaved`) and `AF_MPLS` open reconcile, saved-source reclaim, sweep with AF_MPLS fix, post-sweep `emitLabelReplayRequest` outside `f.mu`, and stop flush (`mplsstale.go`, `mplsentry_linux.go`, `fibkernel.go`, `register.go`).
+- **Phase 5 (`2b47c0b6b1`) — BGP-LU Loc-RIB unification, QEMU integration, `.ci` suites, RFC audits:**
+  - Fixed BGP labeled-unicast (`SAFIMPLSLabel`) mirroring into SAFI 1 under `bgpLocRIBInstanceLabeled` (`internal/component/bgp/plugins/rib/{rib_remote,rib_next_hop}.go`, `locrib_labeled_unicast_test.go`) so BGP-LU arbitrates directly against OSPF/IS-IS/static/RSVP-TE/BGP-unicast.
+  - Added Linux QEMU integration test `TestOwnershipIntegration_RSVPTEDistanceAndPathMTU`, promoted `test/ldp/{push-keeps-labeled-system-rib-route,restart-reclaims-leftover-labels,restart-keeps-bgp-route-at-push-slot}.ci`, strengthened OSPF negative RFC tests (`RFC8665-5-4`, `RFC8665-5-6`, `RFC8666-6-5`), and recorded all RFC audit verdicts (`rfc3032`, `rfc3209`, `rfc4724`, `rfc5036`, `rfc8665`, `rfc8666`).
+
+### Bugs Found/Fixed
+- **BGP-LU (SAFI 4) mirrored into separate Loc-RIB family from SAFI 1:** Discovered when `push-keeps-labeled-system-rib-route.ci` and `restart-keeps-bgp-route-at-push-slot.ci` failed red on `198.51.100.0/24: priority = 110, want 20` — BGP-LU routes were inserted into `IPv4MPLSLabel` instead of `IPv4Unicast`, so OSPF (110) won in `IPv4Unicast` alongside BGP-LU (20). Fixed in `2b47c0b6b1` (`internal/component/bgp/plugins/rib/rib_remote.go` `bgpLocRIBTarget` / `bgpLocRIBInstanceLabeled`, `rib_next_hop.go`) and proven by `TestBGPLabeledUnicastMirrorsIntoUnicastLocRIB` (+ 4 siblings in `locrib_labeled_unicast_test.go`) and both `.ci` suites.
+- **`docs/guide/configuration.md` omitted `rsvp-te 100` from `rib { distance }` defaults:** Caught during closure review; updated in Commit A with source anchor to `internal/component/sysrib/yang/ze-rib-conf.yang -- distance`.
+- **`docs/architecture/core-design.md:4744` cited deleted spec path instead of commit SHA:** Caught during closure review; updated `Source` cell to `3785954002` in Commit A.
+- **`internal/plugins/fib/kernel/mplsowner.go` missing from `internal/le/repo/numberparse-allowlist.txt` and 3 retired-selector comments in test/`.ci` files:** Caught by `./le repo check` and `./le doc check retired-selector-values`; fixed in Commit A.
+
+### Documentation Updates
+- `docs/architecture/core-design.md` — 2026-11-28 `Design decisions` row (`Source: 3785954002`), System RIB `RSVP-TE` / `RegisterLDPDecoratable`, FIB Kernel `AF_MPLS` sweep/flush (`<!-- source: internal/plugins/fib/kernel/mplsstale.go -- startupMPLSSweep, sweepStaleMPLSLocked, flushMPLSOnStop -->`).
+- `docs/architecture/rib/unified-locrib.md` — `PathMTU`, `rsvp-te` distance, LDP binding decoration (`<!-- source: internal/component/sysrib/ldp_binding.go -- applyLabelBindings, decorateLDP -->`), and BGP-LU SAFI 4 -> SAFI 1 mirroring (`<!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- bgpLocRIBTarget, bgpLocRIBInstanceLabeled -->`).
+- `docs/architecture/forked-route-install.md` — `PathMTU` carry-through (`<!-- source: internal/core/rib/routeinstall/sink.go -- Sink -->`).
+- `docs/architecture/mpls/mpls-kernel.md` — rewritten "Constraint: the push shares the FIB with other writers", added "Label routes a previous run left in the kernel", updated "Doctor checks" (`<!-- source: internal/plugins/fib/kernel/mplsowner.go -- labelOwnerStore -->`, `<!-- source: internal/plugins/fib/kernel/mplsstale.go -- startupMPLSSweep -->`).
+- `docs/architecture/rsvpte/mpls-rsvp-te.md` — updated "Dataplane" for async table-0 ingress LSPs via `locrib`/`sysrib` vs synchronous `mpls-fib` transit/bypass (`<!-- source: internal/plugins/rsvpte/fib.go -- programPush -->`).
+- `docs/architecture/rsvpte/mpls-rsvp-te-fast-reroute.md` — updated "Decision: local repair moves data and control traffic" (`<!-- source: internal/plugins/rsvpte/frr.go -- tryLocalRepair -->`).
+- `docs/architecture/ldp/mpls-ldp.md` — updated "Decision: LDP names no forwarding writer" and "Decision: the doctor check is self-contained" (`<!-- source: internal/plugins/ldp/fib.go -- applyRemoteBinding -->`).
+- `docs/architecture/doctor-and-health-checks.md` — updated `ldp-label-entries`, `ospf-sr-label-entries`, `rsvp-te-label-entries` rows.
+- `docs/guide/configuration.md` — added `rsvp-te 100` to `rib { distance { ... } }` defaults and example (`<!-- source: internal/component/sysrib/yang/ze-rib-conf.yang -- distance -->`).
+- `ai/digests/fib-programming.md`, `ai/digests/mpls-signaling.md` — updated ownership and lifecycle summaries.
+- `website/changes/fragments/fib-kernel-label-ownership.md` — operator release fragment.
+- `./le doc check all`: 0 source-anchor errors across all modified docs, 3,183/3,183 digest anchors resolve, 0 retired-selector hits across all touched files (only 2 pre-existing unrelated drift issues in `docs/guide/dataplane-features.md` and `internal/le/cli/catalog/catalog.go`).
+
+### Deviations from Plan
+- **VPP-only halves moved post-release (2026-11-28, owner-approved):** AC-1's VPP proof and AC-7's `fib-vpp` `PathMTU` warning moved to `plan/post-release/features/spec-fib-vpp-enabled-and-batching-leaves.md` (AC-1, AC-2) under Thomas's 2026-11-28 VPP post-release ruling. Table-0 `OpPush` deletion in `fib-vpp` stayed in this spec (AC-10).
+- **BGP-LU Loc-RIB unification added in Phase 5 (`2b47c0b6b1`):** `internal/component/bgp/plugins/rib/{rib_remote,rib_next_hop}.go` and `locrib_labeled_unicast_test.go` were not in the initial file list because the SAFI 4 vs SAFI 1 split was discovered when running the red `.ci` suites; required for AC-1 and AC-16 to hold end-to-end.
+- **Separate `register.go` files for `RegisterLDPDecoratable`:** Added tiny `init()` files `internal/plugins/{ospf/spf,isis/spf,static/events}/register.go` instead of modifying `install.go`/`events.go` so each package registers cleanly without extra imports.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | Assumed BGP-LU (SAFI 4) already arbitrated in the same `locrib` family as OSPF/IS-IS/static (SAFI 1) | `bgp-rib` mirrored SAFI 4 into `IPv4MPLSLabel`/`IPv6MPLSLabel`, leaving OSPF to win SAFI 1 in parallel | Red `.ci` runs (`push-keeps-labeled-system-rib-route`, `restart-keeps-bgp-route-at-push-slot`) saw `priority = 110, want 20` | Mirrored SAFI 4 into SAFI 1 under `bgpLocRIBInstanceLabeled` (`2b47c0b6b1`) and documented in `unified-locrib.md` |
+| approach | Phase 1 added `rib { distance { rsvp-te 100 } }` in YANG and `unified-locrib.md` without updating `docs/guide/configuration.md` | `docs/guide/configuration.md:3280` listed "Those six" distances | Closure docs audit | Updated `docs/guide/configuration.md` with `rsvp-te 100` and YANG source anchor in Commit A |
+| approach | Phase 1B put the spec path `plan/release/fixes/spec-fib-kernel-label-ownership.md` in `core-design.md:4744` `Source` cell | Spec paths dangle after Commit B deletes the spec; `DecisionRow` requires a commit SHA or surviving record | Closure citer audit (`git grep`) | Updated `Source` cell to `3785954002` in Commit A (carries `decision-change` for Thomas's terminal) |
+| approach | Phase 4/5 added `strconv.ParseUint` in `mplsowner.go` without allowlist entry and 3 test/`.ci` comments containing retired selector word `netlink` | `./le repo check` enforces `numberparse-allowlist.txt` and `./le doc check retired-selector-values` scans comments | Closure light checks | Added `mplsowner.go` to `numberparse-allowlist.txt` and reworded the 3 comments in Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| D-1: Table-0 pushes do not overwrite better BGP-LU/static routes | Done | `internal/component/sysrib/ldp_binding.go`, `internal/component/bgp/plugins/rib/rib_remote.go`, `internal/core/mplsfib/label.go` | Hybrid `locrib`/`sysrib` single-writer model + BGP-LU SAFI 4 -> SAFI 1 |
+| D-2: Push withdraw never deletes another owner's route | Done | `internal/plugins/ldp/fib.go`, `internal/plugins/fib/kernel/mplsentry.go`, `internal/core/mplsfib/label.go` | Table-0 `OpPush` removed from `(mpls-fib, entry)`; LDP withdraws bindings via `sysrib` |
+| D-3: Single table-0 protocol-250 writer eliminates cross-priority collisions | Done | `internal/component/sysrib/sysrib.go`, `internal/plugins/fib/kernel/fibkernel.go` | Only `sysrib` programs table-0 IP routes in `fib-kernel` |
+| D-4: `AF_MPLS` restart reclaim, saved-source ownership, sweep & post-sweep replay | Done | `internal/plugins/fib/kernel/{mplsowner,mplsstale,mplsentry_linux}.go` | Bucketed `zefs` store, `startupMPLSSweep`, `sweepStaleMPLSLocked`, `emitPostSweepLabelReplay` |
+| D-5: Restarting `fib-kernel` reclaims leftover labeled table-0 routes without `EEXIST` | Done | `internal/plugins/fib/kernel/fibkernel.go`, `internal/component/sysrib/ldp_binding.go` | Unified under `sysrib`'s normal replay and `startupSweep` IP retention |
+| D-6: `flush-on-stop true` flushes all owned and attributed stale `AF_MPLS` entries | Done | `internal/plugins/fib/kernel/{fibkernel,mplsstale}.go` (`flushRoutes`, `flushMPLSOnStop`) | Deletes `mplsSwaps` and attributed `staleMPLS`, forgets in store |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestSysRIBDecoratesEligibleRoutesWithLDPBindings`, `TestRSVPTEAdminDistanceDefaultAndOverride`, `TestBGPLabeledUnicastMirrorsIntoUnicastLocRIB`, `test/ldp/push-keeps-labeled-system-rib-route.ci` | VPP clause moved to `spec-fib-vpp-enabled-and-batching-leaves.md` AC-2 on 2026-11-28 |
+| AC-2 | Done | `TestSysRIBDecoratesEligibleRoutesWithLDPBindings`, `TestLDPBindingsEmitLabelBindingAndKeepEgressPop`, `test/ldp/push-keeps-labeled-system-rib-route.ci` | Plain OSPF -> 16 -> 17 -> plain OSPF in place |
+| AC-3 | Done | `TestSysRIBDecoratesEligibleRoutesWithLDPBindings` | Skips mismatched NH, absent FEC, `connected`, `bgp`, already-labeled |
+| AC-4 | Done | `TestSysRIBDecoratesEligibleRoutesWithLDPBindings`, `internal/plugins/static/events/events_test.go` | Unlabeled `static` (10) decorated on matching NH |
+| AC-5 | Done | `TestSysRIBDecoratesEligibleRoutesWithLDPBindings` | Per-member ECMP decoration (`forwardingPath.protocol`) |
+| AC-6 | Done | `TestOSPFSRLabelsAttachedToLocRIBPath` (`ospf/sr_install_test.go`, `ospf/spf/install_test.go`) | Primary labels on `RouteEntry` -> `locrib.Path`; `srInstaller` emits swap/pop only |
+| AC-7 | Done | `TestPathMTUEqualAndRouteInstallRPC`, `TestRSVPTEAdminDistanceDefaultAndOverride`, `TestFIBKernelPathMTUFromBestChange`, `TestOwnershipIntegration_RSVPTEDistanceAndPathMTU` | `fib-vpp` warn moved to `spec-fib-vpp-enabled-and-batching-leaves.md` AC-1 on 2026-11-28 |
+| AC-8 | Done | `TestRSVPTEIngressLSPUsesLocRIBAndBypassUsesMPLSFIB`, `TestOwnershipIntegration_RSVPTEDistanceAndPathMTU` | Implicit NULL -> plain IP; ingress FRR -> `locrib.Path`; `TableID != 0` -> `mplsfib.Apply` |
+| AC-9 | Done | `TestSysRIBLabelBindingInternalAndForkedReplay`, `TestLDPBindingsEmitLabelBindingAndKeepEgressPop` | Internal and forked `routeViewClient` emit `(mpls-fib, binding-replay-request)` |
+| AC-10 | Done | `TestValidateEntryRefusesTableZeroPush`, `TestFIBKernelPathMTUFromBestChange`, `TestFibVPPRefusesTableZeroPush` | `mplsfib.ValidateEntry`, `fib-kernel`, `fib-vpp` all refuse table-0 `OpPush` |
+| AC-11 | Done | `TestLDPBindingsEmitLabelBindingAndKeepEgressPop`, `internal/plugins/fib/dummy/labels_test.go`, `test/plugin/fib-dummy-labels-refused.ci` | Local egress `OpPop` stays on `mplsfib.Apply` |
+| AC-12 | Done | `TestFIBKernelReclaimsAndSweepsLeftoverLabels`, `TestMPLSIntegration_LeftoverLabelReclaimedByNextWriter`, `test/ldp/restart-reclaims-leftover-labels.ci` | Saved-source reclaim with `replace=true`, 0 `EEXIST` |
+| AC-13 | Done | `TestFIBKernelReclaimsAndSweepsLeftoverLabels`, `TestMPLSIntegration_LeftoverLabelReclaimedByNextWriter` | Other source refused with `EEXIST`, replay owed |
+| AC-14 | Done | `TestFIBKernelReclaimsAndSweepsLeftoverLabels`, `TestMPLSIntegration_LeftoverLabelReclaimedByNextWriter`, `test/ldp/restart-reclaims-leftover-labels.ci` | Sweeps unreclaimed attributed labels, calls `emitLabelReplayRequest` outside `f.mu` |
+| AC-15 | Done | `TestFIBKernelReclaimsAndSweepsLeftoverLabels` | Unattributed refused with `EEXIST`, kept across sweep/flush, reported under `doctor-fib-sweep-incomplete`/`doctor-fib-flush-incomplete` |
+| AC-16 | Done | `TestBGPLabeledUnicastMirrorsIntoUnicastLocRIB`, `test/ldp/restart-reclaims-leftover-labels.ci`, `test/ldp/restart-keeps-bgp-route-at-push-slot.ci` | Leftover labeled IP routes retained and reclaimed cleanly across restart and BGP GR deferral |
+| AC-17 | Done | `TestFIBKernelLabelOwnerStoreBatchAndDirtyRetry` | 1,000 entries over 40 buckets, once-per-bucket writes, timeout bailout + `fib-label-owner-unsaved` + dirty retry |
+| AC-18 | Done | `TestFIBKernelReclaimsAndSweepsLeftoverLabels` | Unlisted saved labels dropped at open with 0 kernel writes; skipped on listing error |
+| AC-19 | Done | `TestFlushRemovesAFMPSEntries`, `TestMPLSIntegration_LeftoverLabelReclaimedByNextWriter` | `flush-on-stop true` removes `mplsSwaps` and attributed stale labels, reports failures/unattributed |
+| AC-20 | Done | `TestFlushRemovesAFMPSEntries` | `flush-on-stop false` removes nothing, flushes dirty buckets once |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestPathMTUEqualAndRouteInstallRPC` | Done | `internal/core/rib/locrib/candidate_test.go`, `internal/component/plugin/server/dispatch_route_test.go` | PASS `-race` |
+| `TestRSVPTEAdminDistanceDefaultAndOverride` | Done | `internal/component/sysrib/declare_distances_test.go`, `internal/core/rib/distance/distance_test.go` | PASS `-race` |
+| `TestSysRIBDecoratesEligibleRoutesWithLDPBindings` | Done | `internal/component/sysrib/ldp_binding_test.go` | PASS `-race` |
+| `TestSysRIBLabelBindingInternalAndForkedReplay` | Done | `internal/component/sysrib/ldp_binding_test.go` | PASS `-race` |
+| `TestValidateEntryRefusesTableZeroPush` | Done | `internal/core/mplsfib/label_test.go` | PASS `-race` |
+| `TestOSPFSRLabelsAttachedToLocRIBPath` | Done | `internal/plugins/ospf/sr_install_test.go`, `internal/plugins/ospf/spf/install_test.go` | PASS `-race` |
+| `TestRSVPTEIngressLSPUsesLocRIBAndBypassUsesMPLSFIB` | Done | `internal/plugins/rsvpte/fib_test.go`, `rfc3209_engine_test.go` | PASS `-race` |
+| `TestLDPBindingsEmitLabelBindingAndKeepEgressPop` | Done | `internal/plugins/ldp/fib_test.go` | PASS `-race` |
+| `TestFIBKernelPathMTUFromBestChange` | Done | `internal/plugins/fib/kernel/fibkernel_test.go` | PASS `-race` |
+| `TestFibVPPRefusesTableZeroPush` | Done | `internal/plugins/fib/vpp/mplsentry_table0_test.go` | PASS `-race` |
+| `TestFIBKernelReclaimsAndSweepsLeftoverLabels` | Done | `internal/plugins/fib/kernel/mplsstale_test.go` | PASS `-race` |
+| `TestFIBKernelLabelOwnerStoreBatchAndDirtyRetry` | Done | `internal/plugins/fib/kernel/mplsowner_test.go` | PASS `-race` |
+| `TestFlushRemovesAFMPSEntries` | Done | `internal/plugins/fib/kernel/fibkernel_flush_test.go` | PASS `-race` |
+| `TestBGPLabeledUnicastMirrorsIntoUnicastLocRIB` (+ 4 siblings) | Done | `internal/component/bgp/plugins/rib/locrib_labeled_unicast_test.go` | PASS `-race` (added in Phase 5) |
+| `TestOwnershipIntegration_RSVPTEDistanceAndPathMTU` | Done | `internal/plugins/fib/kernel/mplsowner_integration_linux_test.go` | PASS in QEMU 7.3.0-ze |
+| `TestMPLSIntegration_LeftoverLabelReclaimedByNextWriter` | Done | `internal/plugins/fib/kernel/mplsentry_integration_linux_test.go` | PASS in QEMU 7.3.0-ze |
+| `test/ldp/push-keeps-labeled-system-rib-route.ci` | Done | `test/ldp/push-keeps-labeled-system-rib-route.ci` | PASS in QEMU + 8/8 stress |
+| `test/ldp/restart-reclaims-leftover-labels.ci` | Done | `test/ldp/restart-reclaims-leftover-labels.ci` | PASS in QEMU + 8/8 stress |
+| `test/ldp/restart-keeps-bgp-route-at-push-slot.ci` | Done | `test/ldp/restart-keeps-bgp-route-at-push-slot.ci` | PASS in QEMU + 8/8 stress |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 44 planned modified files (Phases 1–5 + docs + digests) | Done | Landed across `3785954002`, `812f6d8188`, `38666fea01`, `bfed5941ca`, `2b47c0b6b1`; `docs/guide/configuration.md` + `core-design.md:4744` + `unified-locrib.md` + `numberparse-allowlist.txt` + `retired_selector.go` finalized in Commit A |
+| All 18 created files (planned + `register.go` helpers + `locrib_labeled_unicast_test.go` + Linux `.ci` fixture) | Done | Verified via `ls -la` in Pre-Commit Verification |
+| `internal/component/bgp/plugins/rib/{rib_remote,rib_next_hop}.go` | Changed (Added) | Added in `2b47c0b6b1` for BGP-LU SAFI 4 -> SAFI 1 Loc-RIB unification (Deviations) |
+
+### Audit Summary
+- **Total items:** 45 (6 task goals, 20 ACs, 19 TDD unit/integration/`.ci` test groups)
+- **Done:** 45
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 (VPP halves moved to `spec-fib-vpp-enabled-and-batching-leaves.md` on 2026-11-28 by owner ruling; BGP-LU SAFI 4 -> SAFI 1 unification added in `2b47c0b6b1`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| D-1/D-2/D-3: Single IP-table writer (`sysrib`) preserves BGP-LU over OSPF+LDP, decorates/relabels/withdraws OSPF in place without deleting OSPF | Functional `.ci` (QEMU 7.3.0-ze) + unit tests | `test/ldp/push-keeps-labeled-system-rib-route.ci` (observed RED on `priority = 110, want 20` before `2b47c0b6b1`; PASS + 8/8 stress after); `TestSysRIBDecoratesEligibleRoutesWithLDPBindings`, `TestBGPLabeledUnicastMirrorsIntoUnicastLocRIB` |
+| D-1/AC-7/AC-8: RSVP-TE ingress LSPs compete in `locrib` at default distance 100 with `PathMTU` -> `RTAX_MTU`, Implicit NULL plain IP, immediate fallback | Linux kernel integration test (QEMU 7.3.0-ze) + unit tests | `TestOwnershipIntegration_RSVPTEDistanceAndPathMTU` (`internal/plugins/fib/kernel/mplsowner_integration_linux_test.go`, PASS in QEMU 7.3.0-ze alongside all 23 `fib/kernel` Linux integration tests); `TestRSVPTEIngressLSPUsesLocRIBAndBypassUsesMPLSFIB` |
+| D-4/D-5/AC-12..AC-18: `AF_MPLS` in-label ownership persisted, reclaimed across restart without `EEXIST`, unreclaimed swept after `sweep-delay`, labeled IP routes retained across restart/BGP GR | Functional `.ci` (QEMU 7.3.0-ze) + Linux integration + unit tests | `test/ldp/restart-reclaims-leftover-labels.ci` (PASS + 8/8 stress), `test/ldp/restart-keeps-bgp-route-at-push-slot.ci` (observed RED before `2b47c0b6b1`; PASS + 8/8 stress after), `TestMPLSIntegration_LeftoverLabelReclaimedByNextWriter` (QEMU PASS), `TestFIBKernelReclaimsAndSweepsLeftoverLabels`, `TestFIBKernelLabelOwnerStoreBatchAndDirtyRetry` |
+| D-6/AC-19/AC-20: `flush-on-stop true` removes `mplsSwaps` and attributed stale in-labels; `flush-on-stop false` preserves routes and flushes dirty buckets | Linux integration (QEMU 7.3.0-ze) + unit tests | `TestMPLSIntegration_LeftoverLabelReclaimedByNextWriter` (QEMU PASS), `TestFlushRemovesAFMPSEntries` (`internal/plugins/fib/kernel/fibkernel_flush_test.go`, PASS `-race`) |
+| AC-6/AC-10/AC-11: OSPF SR primary labels via `locrib.Path`, table-0 `OpPush` refused everywhere, `fib-dummy` preserves `ldp-label-entries` on `OpPop` | Functional `.ci` + RFC discrimination records + unit tests | `test/plugin/fib-dummy-labels-refused.ci` (PASS), `TestOSPFSRLabelsAttachedToLocRIBPath`, `TestValidateEntryRefusesTableZeroPush`, `TestFibVPPRefusesTableZeroPush`, 28 RFC discrimination records & 7 RFC trees at 0 `proof pending` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| `fib-vpp` warning `doctor-fib-vpp-mpls-path-mtu` on labeled `BestChangeEntry.PathMTU > 0` (former AC-7 `fib-vpp` half) | Owner ruled VPP post-release on 2026-11-28 (`ai/META-DECISIONS.md`) | `plan/post-release/features/spec-fib-vpp-enabled-and-batching-leaves.md` (AC-1) |
+| VPP proof that BGP-LU / static stays unchanged in VPP under LDP/RSVP-TE (former AC-1 VPP clause; `fib-vpp` table-0 push deletion itself landed here) | Owner ruled VPP post-release on 2026-11-28 (`ai/META-DECISIONS.md`) | `plan/post-release/features/spec-fib-vpp-enabled-and-batching-leaves.md` (AC-2) |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/fib-kernel-label-ownership-cf49fbb4-5f22-4b53-a5a5-2ec828367d87.md` |
+| `./le spec review check` | `review_gate: OK (118 code files, clean, hashes match tmp/review/fib-kernel-label-ownership-cf49fbb4-5f22-4b53-a5a5-2ec828367d87.md)` |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring (AC-1..AC-20 + BGP-LU), security+edge-cases+locking+alloc, style+RFC+design-docs+citers |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | NOTE (docs) | `docs/guide/configuration.md:3280` listed six `rib distance` defaults, omitting `rsvp-te 100` | `docs/guide/configuration.md:3280-3295` | Added `rsvp-te 100` and YANG source anchor in Commit A |
+| 2 | NOTE (docs) | `docs/architecture/rib/unified-locrib.md:120` omitted BGP-LU SAFI 4 -> SAFI 1 mirroring at `bgpLocRIBInstanceLabeled` | `docs/architecture/rib/unified-locrib.md:119-128` | Documented `bgpLocRIBInstanceLabeled` with source anchor in Commit A |
+| 3 | NOTE (citer) | `docs/architecture/core-design.md:4744` `Source` cell cited the closing spec path instead of commit SHA | `docs/architecture/core-design.md:4744` | Updated `Source` to `3785954002` in Commit A (`decision-change` on Thomas's terminal) |
+| 4 | NOTE (repo/doc checks) | `mplsowner.go` missing from `numberparse-allowlist.txt`; 3 test/`.ci` comments used retired selector word `netlink` | `internal/le/repo/numberparse-allowlist.txt`, `mplsowner_integration_linux_test.go:390`, `rfc3032_mplsentry_test.go:44`, `restart-reclaims-leftover-labels.ci:11` | Allowlisted `mplsowner.go` and reworded the 3 comments in Commit A (`./le test weakened check` clean) |
+| 5 | NOTE (advisory) | `internal/test/fixture/ldp_label_ownership_linux.go` is 1,357 lines (>1,000-line advisory, test-only fixture) | `internal/test/fixture/ldp_label_ownership_linux.go` | Accepted as non-blocking test-only fixture per `ai/rules/planning.md` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/bgp/plugins/rib/locrib_labeled_unicast_test.go` | Yes | `-rw-r--r--@ 1 thomas staff 19394 6 Dec 02:50` |
+| `internal/component/sysrib/ldp_binding.go`, `ldp_binding_test.go` | Yes | `11965` bytes, `28367` bytes |
+| `internal/core/rib/locrib/candidate_test.go` | Yes | `3344` bytes |
+| `internal/plugins/fib/kernel/mplsowner.go`, `mplsowner_test.go` | Yes | `10980` bytes, `16861` bytes |
+| `internal/plugins/fib/kernel/mplsstale.go`, `mplsstale_test.go` | Yes | `15784` bytes, `14100` bytes |
+| `internal/plugins/fib/vpp/mplsentry_table0_test.go` | Yes | `1742` bytes |
+| `internal/plugins/{isis/spf,ospf/spf,static/events}/register.go`, `static/events/events_test.go` | Yes | `317`, `316`, `312`, `757` bytes |
+| `internal/test/fixture/{ldp_label_ownership_linux.go,register_ldp_label_ownership_linux.go}` | Yes | `44741` bytes, `705` bytes |
+| `test/ldp/push-keeps-labeled-system-rib-route.ci` | Yes | `2175` bytes |
+| `test/ldp/restart-keeps-bgp-route-at-push-slot.ci` | Yes | `2254` bytes |
+| `test/ldp/restart-reclaims-leftover-labels.ci` | Yes | `2218` bytes |
+| `test/plugin/fib-dummy-labels-refused.ci` | Yes | `3511` bytes |
+| `website/changes/fragments/fib-kernel-label-ownership.md` | Yes | `2822` bytes |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-5 | Single table-0 writer, BGP-LU wins over OSPF+LDP, LDP decorates eligible `ospf`/`isis`/`static` primary+ECMP paths on matching NH | Source verified in `internal/component/sysrib/ldp_binding.go` (`applyLabelBindings`, `decorateLDP`), `internal/component/bgp/plugins/rib/rib_remote.go` (`bgpLocRIBTarget`), `test/ldp/push-keeps-labeled-system-rib-route.ci` |
+| AC-6 | OSPF SR primary labels on `RouteEntry` -> `locrib.Path`; `srInstaller` emits swap/pop only | Source verified in `internal/plugins/ospf/spf/{route,computer,install}.go`, `sr_install.go`; 23 RFC 8665/8666 records verified in `./le rfc tree` (0 `proof pending`) |
+| AC-7, AC-8 | RSVP-TE distance 100, `PathMTU` -> `RTAX_MTU`, Implicit NULL plain IP, ingress FRR via `locrib`, `TableID != 0` via `mplsfib.Apply` | Source verified in `internal/component/sysrib/yang/ze-rib-conf.yang` (`leaf rsvp-te`, `default 100`), `internal/plugins/rsvpte/{fib,frr,reroute}.go`, `internal/plugins/fib/kernel/mplsowner_integration_linux_test.go` |
+| AC-9 | Internal and forked `sysrib` replay `(mpls-fib, binding-replay-request)` | Source verified in `internal/component/sysrib/{register,route_view_client,route_view_worker_operations,ldp_binding}.go` and `internal/plugins/ldp/register.go` |
+| AC-10, AC-11 | Table-0 `OpPush` refused in `mplsfib`/`fib-kernel`/`fib-vpp`; `fib-dummy` still refuses LDP `OpPop` | Source verified in `internal/core/mplsfib/label.go` (`validateEntryKey`), `internal/plugins/fib/{kernel,vpp}/mplsentry.go`, `test/plugin/fib-dummy-labels-refused.ci` |
+| AC-12..AC-15, AC-17..AC-20 | `AF_MPLS` bucketed store, reclaim, sweep, post-sweep replay outside `f.mu`, unattributed doctor report, stop flush | Source verified in `internal/plugins/fib/kernel/{mplsowner,mplsstale,mplsentry_linux,fibkernel,register}.go`; `mplsowner.go` cleared `./le repo check` |
+| AC-16 | Restart with `flush-on-stop false` preserves BGP-LU and reclaims labeled IP routes cleanly | Verified in `test/ldp/restart-reclaims-leftover-labels.ci`, `test/ldp/restart-keeps-bgp-route-at-push-slot.ci`, and `standards/rfc/audit/rfc4724/` verdicts |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| BGP-LU + OSPF + LDP table-0 arbitration, relabel, and withdraw | `test/ldp/push-keeps-labeled-system-rib-route.ci` | Yes — read file; drives real `ze` daemon with OSPF + LDP + BGP-LU on Linux netns, asserts priority 20 BGP-LU survival, fallback to LDP-decorated OSPF, and plain OSPF after LDP withdraw |
+| `ze` restart (`flush-on-stop false`) `AF_MPLS` reclaim and sweep | `test/ldp/restart-reclaims-leftover-labels.ci` | Yes — read file; runs two real `ze` processes on disk `zefs` store, verifies `meta/fib-kernel/label-owner/in-label/{bucket}`, reclaim of labels 16/17 with 0 `EEXIST`, sweep of dropped label 18 |
+| `ze` restart (`flush-on-stop false`) BGP GR + BGP-LU without MED + LDP | `test/ldp/restart-keeps-bgp-route-at-push-slot.ci` | Yes — read file; runs restarting `ze` speaker with BGP-LU (no MED) + OSPF + LDP, asserts BGP-LU route preserved across GR deferral and post-`SelectionComplete` |
+| RSVP-TE ingress LSP distance 100, `RTAX_MTU`, Implicit NULL, teardown | `internal/plugins/fib/kernel/mplsowner_integration_linux_test.go` (`TestOwnershipIntegration_RSVPTEDistanceAndPathMTU`) | Yes — read file; drives `locrib` -> `sysrib` -> `fib-kernel` against real Linux kernel in isolated netns |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | All 5 label source IDs (`RSVP-TE` 1, `LDP` 2, `OSPF-SR` 3, `OSPFv3-SR` 4, `BGP-EPE` 5) are package constants preserved unchanged across restarts |
+| R-1 | mitigated | Audited all `OpPush` callers and updated producer/FIB tests; zero remaining table-0 `OpPush` callers |
+| R-2 | mitigated | Both `rfc3032_mplsentry_test.go` files judged via `ze-test-judge` and recorded via `./le rfc record` (`RFC3032-2.1-1`, `RFC3032-2.4.3-1`); `RFC3032-2.1-1` audited in `standards/rfc/audit/rfc3032/` |
+| R-3 | mitigated | `LabelBinding.NextHops` carries resolved interface NH, peer addresses, and `PeerAddr` (`internal/plugins/ldp/fib.go`) |
+| R-4 | mitigated | `sysrib` declares `mpls-fib:label-binding` / `mpls-fib:binding-replay-request` and triggers replay on sync and `reopenOnce` (`TestSysRIBLabelBindingInternalAndForkedReplay`) |
+| R-5 | mitigated | `labelOwnerStore` batches once per dirty bucket per pass, bails on first error/timeout, raises `fib-label-owner-unsaved`, retries on next batch/stop (`TestFIBKernelLabelOwnerStoreBatchAndDirtyRetry`) |
+| R-6 | accepted | Unattributed leftover `AF_MPLS` in-labels stay untouched and are reported under `doctor-fib-sweep-incomplete` (`ip -f mpls route del <label>`) and `doctor-fib-flush-incomplete` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Architecture docs (`core-design.md`, `unified-locrib.md`, `forked-route-install.md`, `mpls-kernel.md`, `mpls-rsvp-te.md`, `mpls-rsvp-te-fast-reroute.md`, `mpls-ldp.md`, `doctor-and-health-checks.md`) | Every `<!-- source: -->` anchor verified by `./le doc check all` (0 errors in touched docs); `core-design.md:4744` `Source` updated to `3785954002` | Yes |
+| User configuration guide (`docs/guide/configuration.md`) | `rib { distance { rsvp-te 100 } }` matches `internal/component/sysrib/yang/ze-rib-conf.yang` (`leaf rsvp-te`, `default 100`); source anchor resolves in `./le doc check all` | Yes |
+| AI digests (`ai/digests/fib-programming.md`, `ai/digests/mpls-signaling.md`) | `./le doc check all`: `checked 3183 anchors across 23 digests, all resolve` | Yes |
+| Operator news fragment (`website/changes/fragments/fib-kernel-label-ownership.md`) | Valid `spec: fib-kernel-label-ownership`, `topic: MPLS` (`website/data/topics.json`), `found-by: review`, six fixed headings, zero repo jargon | Yes |
+| Spec citers & owned journal rows | `git grep -n "spec-fib-kernel-label-ownership\.md"` returns only line 525 of this closing spec; all 5 owned rows in `reconciler-claims-state-another-owner-installed.md` and `guard-added-to-one-half-of-a-pair.md` marked `fixed:` (452–496 chars, <= 600 cap); `./le spec citation` OK | Yes |
+| RFC summaries & trees | `./le rfc tree` shows 0 `proof pending` on MUSTs for `rfc3031`, `rfc3032`, `rfc3209`, `rfc4724`, `rfc5036`, `rfc8665`, `rfc8666`; `./le rfc update` produced 0 diff for our RFCs | Yes |

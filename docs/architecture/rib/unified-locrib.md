@@ -117,10 +117,16 @@ between a trie and a `map[NLRIKey]T`. BART is the only prefix index.
 Per-path-id semantics live in BGP storage's `pathSet`, and locrib's
 `PathGroup.Paths` is keyed by `(Source, Instance)`. BGP elects one best path
 per prefix across every peer and ADD-PATH path before it mirrors anything, so
-it writes one path per prefix at Instance 0 (`bgpLocRIBInstance`). ADD-PATH sessions gain
+it writes one path per prefix at Instance 0 (`bgpLocRIBInstance`). BGP
+labeled-unicast (SAFI 4, RFC 8277) mirrors into the matching unicast family
+(SAFI 1) at `bgpLocRIBInstanceLabeled` (Instance 2), so BGP-LU arbitrates
+against OSPF, IS-IS, static, connected, RSVP-TE and BGP unicast in one
+`PathGroup` without colliding with plain BGP unicast (`Instance 0`) or
+aggregates (`Instance 1`). ADD-PATH sessions gain
 longest-prefix match and iteration. A caller that needs per-path-id lookup puts
 a path-id map in the value layer.
 <!-- source: internal/component/bgp/plugins/rib/storage/pathset.go -- value-layer ADD-PATH wrapper -->
+<!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- bgpLocRIBTarget, bgpLocRIBInstanceLabeled -->
 
 **Cross-source best path runs off a distance table.** `Path.AdminDistance
 uint8` orders before metric inside `selectBest`. The defaults follow Cisco and
