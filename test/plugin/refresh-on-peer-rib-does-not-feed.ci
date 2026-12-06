@@ -1,0 +1,138 @@
+# QUESTION: When a peer with `rib { from disable; }` and Enhanced Route Refresh
+# negotiated sends a ROUTE-REFRESH, does the reactor itself answer with BoRR,
+# the configured static route, the standing direct route, and EoRR, and does
+# `clear bgp rib out` also re-send both routes between BoRR and EoRR with
+# non-zero counts?
+# A unit test cannot decide this because it spans real Enhanced Route Refresh
+# capability negotiation, incoming type-5 ROUTE-REFRESH dispatch, `clear bgp rib
+# out` command routing across `bgp-rib` and reactor, and the exact BoRR/UPDATE/
+# EoRR sequence on the peer's TCP socket.
+#
+# VALIDATES: spec-exabgp-origin-intake-compatibility AC-20, C-14.
+# PREVENTS: peers with `rib { from disable; }` receiving silent or empty answers
+#           to ROUTE-REFRESH or `clear bgp rib out`, missing BoRR/EoRR brackets,
+#           or losing configured or direct routes on refresh.
+#
+# WIRE SEQUENCE on peer1 (iBGP AS 1, Enhanced Route Refresh negotiated):
+#   seq=1: configured static route 192.168.1.0/24 (18C0A801)
+#   seq=2: EOR (00170200000000)
+#   seq=3: direct route 192.168.2.0/24 (18C0A802) announced by engine-steps
+#   seq=4: peer1 sends ROUTE-REFRESH for ipv4/unicast (00170500010001)
+#   seq=5: BoRR (00170500010101)
+#   seq=6: re-sent static route 192.168.1.0/24
+#   seq=7: re-sent direct route 192.168.2.0/24
+#   seq=8: EoRR (00170500010201)
+#   Then engine-steps runs `clear bgp rib out 127.0.0.1` (asserts peers=1,
+#   resent=2, refused=0):
+#   seq=9:  BoRR (00170500010101)
+#   seq=10: re-sent static route 192.168.1.0/24
+#   seq=11: re-sent direct route 192.168.2.0/24
+#   seq=12: EoRR (00170500010201)
+
+option=timeout:value=35s
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=asn:value=1
+option=linger:value=true
+# Initial sync: configured static route 192.168.1.0/24, then EOR.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000014005040000006418C0A801
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# Direct route 192.168.2.0/24 announced by engine-steps.
+expect=bgp:conn=1:seq=3:announced=18C0A802
+# Peer sends ROUTE-REFRESH for ipv4/unicast (AFI 1, subtype 0, SAFI 1).
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010001
+# Reactor answers ROUTE-REFRESH: BoRR, static route, direct route, EoRR.
+expect=bgp:conn=1:seq=5:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+expect=bgp:conn=1:seq=6:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000014005040000006418C0A801
+expect=bgp:conn=1:seq=7:announced=18C0A802
+expect=bgp:conn=1:seq=8:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010201
+# `clear bgp rib out 127.0.0.1` answer: BoRR, static route, direct route, EoRR.
+expect=bgp:conn=1:seq=9:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010101
+expect=bgp:conn=1:seq=10:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00300200000015400101004002004003040A0000014005040000006418C0A801
+expect=bgp:conn=1:seq=11:announced=18C0A802
+expect=bgp:conn=1:seq=12:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170500010201
+EOF_PEER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint engine-steps {
+		external {
+			run "le mock engine-steps ./engine-steps.json";
+		}
+		encoding json;
+	}
+	participant /bgp/peer/peer1 {
+		rib {
+			from disable;
+		}
+	}
+}
+bgp {
+	router-id 1.2.3.4;
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 1; remote 1; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability {
+				route-refresh enable;
+				graceful-restart disable;
+			}
+		}
+		behavior { group-updates disable; }
+		update {
+			attribute {
+				origin igp;
+				next-hop 10.0.0.1;
+				local-preference 100;
+			}
+			nlri {
+				ipv4/unicast add 192.168.1.0/24;
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=35s
+
+# Wait for initial sync (static route + EOR -> updates-sent=2).
+command=show bgp peer peer1 detail
+expect=output:matches=established:timeout=15
+command=show bgp peer peer1 detail
+expect=output:contains="updates-sent":2:timeout=15
+
+# Announce direct route 192.168.2.0/24 (updates-sent -> 3), which releases
+# peer1's ROUTE-REFRESH and triggers reactor re-advertisement of both routes
+# (updates-sent -> 5).
+command=send bgp 127.0.0.1 update text origin igp nhop 10.0.0.2 local-preference 100 nlri add 192.168.2.0/24
+expect=output:json=announced=1:timeout=5
+command=show bgp peer peer1 detail
+expect=output:contains="updates-sent":5:timeout=15
+
+# Operator runs `clear bgp rib out` for the `rib { from disable; }` peer:
+# reactor answers with non-zero counts and re-sends both routes (updates-sent -> 7).
+command=clear bgp rib out 127.0.0.1
+expect=output:json=peers=1:timeout=5
+expect=output:json=resent=2:timeout=5
+expect=output:json=refused=0:timeout=5
+command=show bgp peer peer1 detail
+expect=output:contains="updates-sent":7:timeout=15
+
+expect=exit:code=0
+expect=stderr:contains=engine-steps: all steps passed
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

@@ -1,0 +1,182 @@
+# QUESTION: On a config that loads `bgp-adj-rib-in` via `bgp-rpki`, when a
+# normal peer A has stored routes and a peer B carrying `rib { from disable; }`
+# comes up, does B receive NO replayed route from A while still receiving its
+# own configured routes, End-of-RIB, and direct routes, and does `request bgp
+# adj-rib-in replay` targeting B refuse naming B and `rib { from disable; }`?
+# A unit test cannot decide this because it spans live RPKI validation into
+# `bgp-adj-rib-in`, UP state-event projection of `rib-from-disable`, session-
+# ready signaling for End-of-RIB, live peer-B wire bytes, and CLI dispatch of
+# `request bgp adj-rib-in replay`.
+#
+# VALIDATES: spec-exabgp-origin-intake-compatibility AC-22 (design item 6).
+# PREVENTS: `bgp-adj-rib-in` replaying learned routes to a `rib { from disable; }`
+#           peer on session up, stalling End-of-RIB by failing to report the
+#           session ready, or accepting explicit `request bgp adj-rib-in replay`
+#           for that peer.
+#
+# NON-VACUITY:
+#   1. Peer A (127.0.0.1, AS 65001) sends 10.0.1.0/24 (valid under VRP
+#      10.0.0.0/8,24,65001) and we wait until `show bgp adj-rib-in` holds
+#      10.0.1.0/24 BEFORE peer B even starts listening.
+#   2. Peer B (127.0.0.2, AS 65002, `rib { from disable; }`) then connects: it
+#      receives its configured route 192.168.10.0/24 (18C0A80A) and EOR
+#      (proving session-ready fired), and MUST NEVER receive 10.0.1.0/24
+#      (180A0001).
+#   3. `request bgp adj-rib-in replay 127.0.0.2 0` is refused (exit 1) naming
+#      127.0.0.2 and `rib { from disable; }`.
+#   4. A direct route 198.51.100.0/24 (18C63364) still reaches peer B, acting
+#      as a final wire fence proving the refused replay sent nothing.
+
+option=storage:value=disk
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+# Peer A -- eBGP, AS 65001, normal. Sends 10.0.1.0/24 (origin AS 65001, VRP Valid).
+stdin=peerA:terminator=EOF_PEERA
+option=tcp_connections:value=1
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=linger:value=true
+option=update:value=send-route:prefix=10.0.1.0/24:origin-as=65001:next-hop=192.0.2.1
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEERA
+
+# Peer B -- eBGP, AS 65002, `rib { from disable; }`. Started only after peerA's
+# 10.0.1.0/24 is stored in bgp-adj-rib-in. Receives its configured route
+# 192.168.10.0/24 (18C0A80A), EOR, and direct fence route 198.51.100.0/24
+# (18C63364), and rejects peerA's 10.0.1.0/24 (180A0001).
+stdin=peerB:terminator=EOF_PEERB
+option=tcp_connections:value=1
+option=asn:value=65002
+option=open:value=router-id:id=127.0.0.2
+option=linger:value=true
+expect=bgp:conn=1:seq=1:announced=18C0A80A
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+action=rewrite:conn=1:seq=2:source=eor-marker:dest=peerB.eor
+expect=bgp:conn=1:seq=3:announced=18C63364
+action=rewrite:conn=1:seq=3:source=fence-marker:dest=peerB.fence
+reject=bgp:conn=1:scope=announced:pattern=180A0001
+EOF_PEERB
+
+tmpfs=eor-marker:terminator=EOF_EOR_MARKER
+peerB received configured route and End-of-RIB
+EOF_EOR_MARKER
+
+tmpfs=fence-marker:terminator=EOF_FENCE_MARKER
+peerB received direct fence route after refused replay
+EOF_FENCE_MARKER
+
+tmpfs=adj-rib-in-from-disable.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+bus {
+	endpoint rpki {
+		internal bgp-rpki;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+	participant /bgp/peer/peerB {
+		rib {
+			from disable;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	rpki {
+		cache-server 127.0.0.1 {
+			trusted-network true;
+			port $PORT2;
+		}
+	}
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peerA {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peerB {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		timer { connect-retry 2; }
+		update {
+			attribute {
+				origin igp;
+				next-hop 192.0.2.254;
+			}
+			nlri {
+				ipv4/unicast add 192.168.10.0/24;
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=rtr:exec=le mock rtr --port $PORT2 --vrp 10.0.0.0/8,24,65001:ready=le mock rtr: listening on
+cmd=background:seq=3:name=peerA:exec=le test peer --port $PORT:stdin=peerA
+cmd=background:seq=4:name=daemon:exec=ze start adj-rib-in-from-disable.conf:ready=Ze running.
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# Causal fence: wait until peerA's 10.0.1.0/24 is RPKI-validated and stored in bgp-adj-rib-in.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp adj-rib-in" 10.0.1.0/24:exit=0
+
+# Start peerB only AFTER peerA's route is stored; wait for its configured route + EOR.
+cmd=background:seq=6:name=peerB:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peerB
+cmd=foreground:seq=7:exec=le test fixture plugin/bus-wait-file peerB.eor:exit=0
+
+# Explicit replay targeting peerB MUST be refused naming peerB and `rib { from disable; }`.
+cmd=foreground:seq=8:exec=ze cli -c "request bgp adj-rib-in replay 127.0.0.2 0":exit=1
+expect=stderr:contains=127.0.0.2
+expect=stderr:contains=rib { from disable; }
+
+# Direct route fence proves peerB still receives producer routes and received
+# nothing from the refused replay.
+cmd=foreground:seq=9:exec=ze cli -c "send bgp 127.0.0.2 update text origin igp nhop 192.0.2.9 nlri add 198.51.100.0/24":exit=0
+cmd=foreground:seq=10:exec=le test fixture plugin/bus-wait-file peerB.fence:exit=0
+
+cmd=stop:seq=11:name=daemon:signal=term
+cmd=stop:seq=12:name=peerB
+cmd=stop:seq=13:name=peerA
+cmd=stop:seq=14:name=rtr

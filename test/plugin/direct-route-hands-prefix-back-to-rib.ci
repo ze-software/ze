@@ -1,0 +1,182 @@
+# QUESTION: When a `rib { to disable; }` endpoint announces a prefix directly to
+# a RIB-fed peer, does it displace the RIB's route, hold back a subsequent RIB
+# re-selection while standing, hand the prefix back to the RIB's current route on
+# direct withdrawal with no bare withdrawal, and refuse a second direct withdrawal
+# of the now-RIB-held slot with `route.ErrWithdrawHeldForRIB`?
+# A unit test cannot decide this because it spans live `bgp-rib` selection,
+# direct-rail API dispatch from a `rib { to disable; }` endpoint, the reactor's
+# final writer hand-back RPC to `bgp-rib`, and the exact UPDATE frames on peer B's
+# TCP socket.
+#
+# VALIDATES: spec-exabgp-origin-intake-compatibility AC-16, design item 5, C-15.
+# PREVENTS: direct routes failing to displace RIB routes, RIB re-selection
+#           overwriting a standing direct route, direct withdrawal emitting a
+#           bare withdrawal instead of handing back the RIB's current route, or
+#           a second direct withdrawal removing the RIB's route or answering bare
+#           done without `route.ErrWithdrawHeldForRIB`.
+#
+# SEQUENCE (strictly causal, no sleeps):
+#   1. Peer A (eBGP AS 65001) waits for peerB.up, then sends 10.10.0.0/24 via
+#      next-hop 192.0.2.1 with MED 111 (8004040000006F). `predicate-cover`
+#      resolves 192.0.2.1/32 portably on macOS and Linux via route-install RPC.
+#      bgp-rib selects it and sends it to peer B (seq=2 on peer B).
+#   2. `engine-steps` (carrying `rib { to disable; }`) announces 10.10.0.0/24
+#      directly to peer B with next-hop 192.0.2.99 (400304C0000263), displacing
+#      the RIB's route on peer B (seq=3 on peer B).
+#   3. `engine-steps` triggers peer A (via barrier 192.0.2.0/24) to update
+#      10.10.0.0/24 via 192.0.2.1 with MED 222 (800404000000DE). Once `show bgp
+#      rib best` holds `"value":222`, peer B's `updates-sent` is still 3: the
+#      RIB's re-selection was held back while the direct route stands.
+#   4. `engine-steps` withdraws 10.10.0.0/24 directly on peer B: peer B receives
+#      the RIB's CURRENT route (MED 222, seq=4), never a bare withdrawal
+#      (`reject=bgp:conn=1:scope=withdrawn:pattern=180A0A00`).
+#   5. `engine-steps` withdraws 10.10.0.0/24 directly a second time (slot now
+#      held by RIB): command answers with `route.ErrWithdrawHeldForRIB` warning
+#      and peer B receives no withdrawal (`updates-sent` stays 4).
+
+option=timeout:value=45s
+
+# Peer A -- eBGP, AS 65001, source of the RIB's route for 10.10.0.0/24.
+stdin=peerA:terminator=EOF_PEERA
+option=tcp_connections:value=1
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=linger:value=true
+option=await-file:path=peerB.up
+# seq=1: EOR from ze.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# seq=2: announce 10.10.0.0/24 (180A0A00), ORIGIN IGP, AS_PATH [65001], NEXT_HOP 192.0.2.1, MED 111 (0x6F).
+action=send:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304C00002018004040000006F180A0A00
+# seq=3: BARRIER 192.0.2.0/24 (18C00002) sent by engine-steps once direct route stands on peerB.
+expect=bgp:conn=1:seq=3:contains=18C00002
+# seq=4: update 10.10.0.0/24 (180A0A00) with NEXT_HOP 192.0.2.1, MED 222 (0xDE) to trigger RIB re-selection.
+action=send:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE9400304C0000201800404000000DE180A0A00
+EOF_PEERA
+
+# Peer B -- iBGP, AS 65000, fed by bgp-rib.
+stdin=peerB:terminator=EOF_PEERB
+option=tcp_connections:value=1
+option=asn:value=65000
+option=open:value=router-id:id=127.0.0.2
+option=linger:value=true
+option=established-file:path=peerB.up
+# seq=1: EOR from ze.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# seq=2: RIB's initial selected route for 10.10.0.0/24 with MED 111 (8004040000006F).
+expect=bgp:conn=1:seq=2:contains=8004040000006F
+# seq=3: direct route from engine-steps (`rib { to disable; }`) with NEXT_HOP 192.0.2.99 (400304C0000263).
+expect=bgp:conn=1:seq=3:contains=400304C0000263
+# seq=4: hand-back to RIB's CURRENT selected route with MED 222 (800404000000DE).
+expect=bgp:conn=1:seq=4:contains=800404000000DE
+# Peer B MUST NEVER receive a bare withdrawal of 10.10.0.0/24 (180A0A00).
+reject=bgp:conn=1:scope=withdrawn:pattern=180A0A00
+EOF_PEERB
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint predicate-cover {
+		external {
+			run "le test fixture plugin/engine-steps-predicate-cover";
+		}
+		encoding json;
+	}
+	endpoint engine-steps {
+		external {
+			run "le mock engine-steps ./engine-steps.json";
+		}
+		encoding json;
+		rib {
+			to disable;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peerA {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peerB {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65000; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		filter {
+			export { filters [ next-hop:unchanged ]; final accept; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peerA
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peerB
+cmd=foreground:seq=3:exec=ze -:stdin=ze-bgp:timeout=45s
+
+# 1. Wait until both peers are established and bgp-rib has sent 10.10.0.0/24 (MED 111) to peerB.
+command=show bgp peer peerA detail
+expect=output:matches=established:timeout=15
+command=show bgp peer peerB detail
+expect=output:matches=established:timeout=15
+command=show bgp rib best
+expect=output:contains="value":111:timeout=15
+command=show bgp peer peerB detail
+expect=output:contains="updates-sent":2:timeout=15
+
+# 2. Announce 10.10.0.0/24 directly to peerB (displacing RIB's route).
+command=send bgp 127.0.0.2 update text origin igp nhop 192.0.2.99 local-preference 100 nlri add 10.10.0.0/24
+expect=output:json=announced=1:timeout=5
+command=show bgp peer peerB detail
+expect=output:contains="updates-sent":3:timeout=15
+
+# 3. Trigger peerA to re-advertise 10.10.0.0/24 with MED 222; confirm RIB
+# re-selected MED 222 while peerB still received no overwrite (updates-sent stays 3).
+command=send bgp 127.0.0.1 update text origin igp nhop 10.0.0.1 nlri add 192.0.2.0/24
+expect=output:json=announced=1:timeout=5
+command=show bgp rib best
+expect=output:contains="value":222:timeout=15
+command=show bgp peer peerB detail
+expect=output:contains="updates-sent":3:timeout=5
+
+# 4. Withdraw the direct route: reactor hands 10.10.0.0/24 back to bgp-rib,
+# sending MED 222 to peerB (updates-sent becomes 4) with no bare withdrawal.
+command=send bgp 127.0.0.2 update text nlri del 10.10.0.0/24
+expect=output:json=withdrawn=1:timeout=5
+command=show bgp peer peerB detail
+expect=output:contains="updates-sent":4:timeout=15
+
+# 5. Withdraw 10.10.0.0/24 directly a second time (now held by RIB, not direct):
+# held back with route.ErrWithdrawHeldForRIB warning; peerB updates-sent stays 4.
+command=send bgp 127.0.0.2 update text nlri del 10.10.0.0/24
+expect=output:contains=withdrawal held back because the RIB's selected route holds this prefix on the peer:timeout=5
+command=show bgp peer peerB detail
+expect=output:contains="updates-sent":4:timeout=5
+
+expect=exit:code=0
+expect=stderr:contains=engine-steps: all steps passed
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

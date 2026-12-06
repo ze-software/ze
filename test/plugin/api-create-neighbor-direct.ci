@@ -1,0 +1,260 @@
+# Test: a dynamically created neighbor created by a migrated script (`rib { to disable; from enable; }`) inherits the creator's `rib to disable` (so it does not feed the RIB or restart existing peers) and receives the script's announcements and attributed withdrawals on the direct rail.
+# QUESTION: when a migrated ExaBGP config (one static converted peer `static-peer` at 127.0.0.2 and a script endpoint `creator`, both carrying `rib { to disable; from enable; }`, with no bus rule for 127.0.0.3) is running and `creator` runs `create neighbor 127.0.0.3 local-address 127.0.0.1 local-as 65000 peer-as 65000 router-id 192.0.2.254 family-allowed ipv4-unicast/ipv6-mup group-updates false api creator`:
+# (1) does `static-peer` keep its session without restarting (`tcp_connections=1`) and receive NO route from `127.0.0.3`?
+# (2) when the created peer `127.0.0.3` sends learned route 198.51.100.0/24, does `creator` receive it over JSON stdin (`updates-received == 1`) while `show bgp rib` does NOT hold 198.51.100.0/24 (proving the created peer inherited `rib to disable`)?
+# (3) do `creator`'s IPv6 MUP announce + attributed withdrawal (exact 115-byte UPDATE carrying written attributes, not bare) and IPv4 announce 203.0.113.0/24 reach `127.0.0.3` on the direct rail?
+# A unit test cannot decide this because the path spans `ze exabgp migrate`, live `create neighbor` translation through `ze exabgp plugin`, dynamic peer bus-graph inheritance without restarting sibling sessions, live RIB isolation inspected via `show bgp rib`, and exact wire encoding on the created peer's TCP session.
+#
+# VALIDATES: spec-exabgp-origin-intake-compatibility AC-14 (C-9, design item 8).
+# PREVENTS: a script-created peer defaulting to `rib to enable` (feeding `bgp-rib`, changing converted peers' owners, and restarting running sessions) or routing the creator's announcements through origin intake instead of the direct rail.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+done
+EOF_MARKER
+
+tmpfs=ssh-snippet.conf:terminator=EOF_SSH
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+EOF_SSH
+
+tmpfs=exabgp-create-direct.conf:terminator=EOF_EXABGP
+process creator {
+	run ./creator.py;
+	encoder json;
+}
+
+neighbor 127.0.0.2 {
+	description "static-peer";
+	router-id 192.0.2.254;
+	local-address 127.0.0.1;
+	local-as 65000;
+	peer-as 65000;
+	group-updates false;
+
+	family {
+		ipv4 unicast;
+	}
+
+	capability {
+		route-refresh;
+	}
+}
+EOF_EXABGP
+
+tmpfs=creator.py:mode=755:terminator=EOF_CREATOR
+#!/usr/bin/env python3
+import json
+import subprocess
+import sys
+
+
+def read_until_ack(cmd: str, events: list[str]) -> None:
+    sys.stdout.write(cmd + "\n")
+    sys.stdout.flush()
+    while True:
+        raw = sys.stdin.readline()
+        if not raw:
+            raise SystemExit(f"stdin closed waiting for ack of {cmd!r}")
+        s = raw.strip()
+        if not s:
+            continue
+        if s == "done":
+            return
+        if s == "error":
+            raise SystemExit(f"command answered error: {cmd!r}")
+        if s.startswith("{"):
+            events.append(s)
+
+
+def main() -> None:
+    events: list[str] = []
+    subprocess.check_call(
+        ["le", "test", "fixture", "plugin/bus-wait-file", "static.up"],
+        stdout=subprocess.DEVNULL,
+    )
+    read_until_ack(
+        "create neighbor 127.0.0.3 local-address 127.0.0.1 "
+        "local-as 65000 peer-as 65000 router-id 192.0.2.254 "
+        "family-allowed ipv4-unicast/ipv6-mup group-updates false api creator",
+        events,
+    )
+
+    # Wait until we have observed the created peer's learned route 198.51.100.0/24 on stdin.
+    learned_line = ""
+    for ev in events:
+        if "198.51.100.0/24" in ev:
+            learned_line = ev
+            break
+    while not learned_line:
+        raw = sys.stdin.readline()
+        if not raw:
+            raise SystemExit("stdin closed before 198.51.100.0/24 update arrived from created peer")
+        s = raw.strip()
+        if not s or not s.startswith("{"):
+            continue
+        obj = json.loads(s)
+        if obj.get("type") == "update" and "198.51.100.0/24" in s:
+            learned_line = s
+            break
+    with open("creator.received", "w", encoding="utf-8") as fh:
+        fh.write(learned_line + "\n")
+
+    # Wait until created peer has finished its initial EoRs, then announce & withdraw on direct rail.
+    subprocess.check_call(
+        ["le", "test", "fixture", "plugin/bus-wait-file", "created.eors"],
+        stdout=subprocess.DEVNULL,
+    )
+    read_until_ack(
+        "neighbor 127.0.0.3 announce ipv6 mup mup-isd 2001::/64 rd 100:100 next-hop 2001::2 "
+        "extended-community [target:10:10] "
+        "bgp-prefix-sid-srv6 ( l3-service 2001:db8:1:1:: 0x47 [64,24,16,0,0,0] )",
+        events,
+    )
+    read_until_ack(
+        "neighbor 127.0.0.3 withdraw ipv6 mup mup-isd 2001::/64 rd 100:100 next-hop 2001::2 "
+        "extended-community [target:10:10] "
+        "bgp-prefix-sid-srv6 ( l3-service 2001:db8:1:1:: 0x47 [64,24,16,0,0,0] )",
+        events,
+    )
+    read_until_ack(
+        "neighbor 127.0.0.3 announce route 203.0.113.0/24 next-hop 10.0.0.2",
+        events,
+    )
+    subprocess.check_call(
+        ["le", "test", "fixture", "plugin/bus-touch-file", "creator.done"],
+        stdout=subprocess.DEVNULL,
+    )
+    for _ in sys.stdin:
+        pass
+
+
+if __name__ == "__main__":
+    main()
+EOF_CREATOR
+
+tmpfs=verify-migrate.py:mode=755:terminator=EOF_MIGRATE
+#!/usr/bin/env python3
+import subprocess
+
+out = subprocess.check_output(["ze", "exabgp", "migrate", "exabgp-create-direct.conf"], text=True)
+with open("migrated.conf", "w", encoding="utf-8") as fh:
+    fh.write(out)
+
+for required in (
+    "endpoint bgp-rib {",
+    "endpoint creator {",
+    "participant /bgp/group/default/peer/static-peer {",
+    "--api-endpoint creator=creator",
+    "to disable",
+    "from enable",
+):
+    if required not in out:
+        raise SystemExit(f"migrated.conf missing {required!r}:\n{out}")
+
+subprocess.check_call(["ze", "config", "validate", "migrated.conf"])
+print("OK: migrated.conf validated with rib opt-out and --api-endpoint creator=creator")
+EOF_MIGRATE
+
+tmpfs=verify-received.py:mode=755:terminator=EOF_RECV
+#!/usr/bin/env python3
+import json
+
+with open("creator.received", encoding="utf-8") as fh:
+    raw = fh.read().strip()
+ev = json.loads(raw)
+if ev.get("type") != "update":
+    raise SystemExit(f"creator.received type = {ev.get('type')!r}, want 'update'")
+if ev.get("neighbor", {}).get("address", {}).get("peer") != "127.0.0.3":
+    raise SystemExit(f"creator.received peer != 127.0.0.3: {ev}")
+if "198.51.100.0/24" not in raw:
+    raise SystemExit(f"creator.received missing 198.51.100.0/24: {raw}")
+print("OK: creator received 198.51.100.0/24 from dynamically created peer 127.0.0.3")
+EOF_RECV
+
+# Static converted peer (127.0.0.2, iBGP AS 65000): tcp_connections=1 proves creating 127.0.0.3
+# does NOT change static-peer's owner or restart its session, and 198.51.100.0/24 never leaks.
+stdin=static-peer:terminator=EOF_STATIC
+option=tcp_connections:value=1
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.2
+option=linger:value=true
+option=established-file:path=static.up
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+reject=bgp:conn=1:scope=announced:pattern=18C63364
+EOF_STATIC
+
+# Dynamically created peer (127.0.0.3, iBGP AS 65000):
+#   seq=1: sends 198.51.100.0/24 to Ze, expects both EoRs -> writes created.eors
+#   seq=2: exact IPv6 MUP announce (133B, 0x0085)
+#   seq=3: exact IPv6 MUP attributed withdrawal (115B, 0x0073 — proves direct rail)
+#   seq=4: 203.0.113.0/24 (18CB0071) -> writes created.done
+stdin=created-peer:terminator=EOF_CREATED
+option=tcp_connections:value=1
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.3
+option=linger:value=true
+option=established-file:path=created.up
+# iBGP ORIGIN=IGP, empty AS_PATH, NEXT_HOP=192.0.2.3, LOCAL_PREF=100, NLRI=198.51.100.0/24.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0030020000001540010100400200400304C00002034005040000006418C63364
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001E0200000007900F0003000255
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=created.eors
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0085020000006E800E2A0002551020010000000000000000000000000002000100011100000064000000644020010000000000004001010040020040050400000064C010080002000A0000000AC028250500220001001E0020010DB800010001000000000000000000004700010006401810000000
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0073020000005C800F180002550100011100000064000000644020010000000000004001010040020040050400000064C010080002000A0000000AC028250500220001001E0020010DB800010001000000000000000000004700010006401810000000
+expect=bgp:conn=1:seq=4:announced=18CB0071
+action=rewrite:conn=1:seq=4:source=marker.txt:dest=created.done
+EOF_CREATED
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=python3 verify-migrate.py:exit=0
+expect=stdout:contains=OK: migrated.conf validated with rib opt-out and --api-endpoint creator=creator
+
+cmd=foreground:seq=3:exec=le test fixture plugin/bus-assert-implied merge-config migrated.conf ssh-snippet.conf migrated-ssh.conf:exit=0
+expect=stdout:contains=OK: merged migrated.conf + ssh-snippet.conf -> migrated-ssh.conf
+
+cmd=background:seq=4:name=static-peer:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=static-peer
+cmd=background:seq=5:name=created-peer:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=created-peer
+cmd=background:seq=6:name=daemon:exec=ze start migrated-ssh.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=7:exec=le test fixture plugin/bus-wait-file creator.done:exit=0
+expect=stdout:contains=OK: marker file creator.done appeared
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-wait-file created.done:exit=0
+expect=stdout:contains=OK: marker file created.done appeared
+
+# Confirm Ze received the created peer's UPDATE, yet bgp-rib holds NO 198.51.100.0/24.
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show bgp peer 127.0.0.3 detail | json" '"updates-received": 1':exit=0
+expect=stdout:contains=OK:
+cmd=foreground:seq=10:exec=ze cli -c "show bgp rib":exit=0
+reject=stdout:contains=198.51.100.0/24
+
+cmd=stop:seq=11:name=daemon:signal=term
+cmd=stop:seq=12:name=static-peer
+cmd=stop:seq=13:name=created-peer
+
+cmd=foreground:seq=14:exec=python3 verify-received.py:exit=0
+expect=stdout:contains=OK: creator received 198.51.100.0/24 from dynamically created peer 127.0.0.3

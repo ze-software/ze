@@ -1,0 +1,210 @@
+# Test: a migrated script with `rib { to disable; from enable; }` stays on the direct rail toward a converted peer even when a hand-written RIB-feeding peer makes `bgp-rib` that converted peer's ordinary owner.
+# QUESTION: when an ExaBGP config (script endpoint + converted iBGP peer `conv` carrying `rib { to disable; from enable; }`, `group-updates true`, families `ipv4 unicast` and `ipv6 mup`) is migrated with `ze exabgp migrate` and one hand-written eBGP peer (`rib-feeder`, no `rib` block, announcing 198.51.100.0/24) is added so `bgp-rib` owns `conv` (proven because 198.51.100.0/24 reaches `conv`):
+# (1) does the script's IPv6 MUP withdrawal carrying explicit attributes (`extended-community`, `bgp-prefix-sid-srv6`) reach `conv` with all written attributes intact (exact 115-byte UPDATE, NOT stripped to a bare MP_UNREACH_NLRI by origin intake), and
+# (2) does the script's grouped IPv4 batch (`group announce route 1.1.1.1/32 ... ; announce route 2.2.2.2/32 ...`) reach `conv` in ONE 54-byte UPDATE (NOT split into two separate 49-byte UPDATEs)?
+# A unit test cannot decide this because the path spans `ze exabgp migrate`, live `ze exabgp plugin` batch translation, live `bgp-rib` owner resolution when a hand-written peer is present, `offerOriginBatch` sender-line inspection, and exact wire encoding on the TCP socket.
+#
+# VALIDATES: spec-exabgp-origin-intake-compatibility AC-23 (design item 1, R-7).
+# PREVENTS: `offerOriginBatch` ignoring the sender's `rib to disable` when the target peer is RIB-owned, which would strip non-unicast withdrawal attributes and split multi-NLRI batches.
+
+option=timeout:value=90s
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+done
+EOF_MARKER
+
+tmpfs=exabgp-direct.conf:terminator=EOF_EXABGP
+process announce-routes {
+	run ./helper.py;
+	encoder json;
+}
+
+neighbor 127.0.0.2 {
+	description "conv";
+	router-id 10.0.0.1;
+	local-address 127.0.0.1;
+	local-as 65000;
+	peer-as 65000;
+	group-updates true;
+
+	family {
+		ipv4 unicast;
+		ipv6 mup;
+	}
+
+	capability {
+		graceful-restart;
+	}
+
+	api {
+		processes [ announce-routes ];
+	}
+}
+EOF_EXABGP
+
+tmpfs=helper.py:mode=755:terminator=EOF_HELPER
+#!/usr/bin/env python3
+import subprocess
+import sys
+
+
+def send_expect_done(cmd: str) -> None:
+    sys.stdout.write(cmd + "\n")
+    sys.stdout.flush()
+    while True:
+        line = sys.stdin.readline()
+        if not line:
+            raise SystemExit(f"stdin closed waiting for ack of {cmd!r}")
+        s = line.strip()
+        if s == "done":
+            return
+        if s == "error":
+            raise SystemExit(f"command answered error: {cmd!r}")
+
+
+def main() -> None:
+    # Wait until conv has received both EoRs AND rib-feeder's 198.51.100.0/24,
+    # proving bgp-rib is conv's active ordinary owner before the script writes.
+    subprocess.check_call(
+        ["le", "test", "fixture", "plugin/bus-wait-file", "conv-rib-proven.ready"],
+        stdout=subprocess.DEVNULL,
+    )
+    send_expect_done(
+        "announce ipv6 mup mup-isd 2001::/64 rd 100:100 next-hop 2001::2 "
+        "extended-community [target:10:10] "
+        "bgp-prefix-sid-srv6 ( l3-service 2001:db8:1:1:: 0x47 [64,24,16,0,0,0] )"
+    )
+    send_expect_done(
+        "group attributes origin igp local-preference 100 "
+        "extended-community [target:10:10] "
+        "bgp-prefix-sid-srv6 ( l3-service 2001:db8:1:1:: 0x47 [64,24,16,0,0,0] ) ; "
+        "withdraw ipv6 mup mup-isd 2001::/64 rd 100:100 next-hop 0.0.0.0"
+    )
+    send_expect_done(
+        "group announce route 1.1.1.1/32 next-hop 11.11.11.11 ; "
+        "announce route 2.2.2.2/32 next-hop 11.11.11.11"
+    )
+    subprocess.check_call(
+        ["le", "test", "fixture", "plugin/bus-touch-file", "helper.done"],
+        stdout=subprocess.DEVNULL,
+    )
+    for _ in sys.stdin:
+        pass
+
+
+if __name__ == "__main__":
+    main()
+EOF_HELPER
+
+tmpfs=prepare.py:mode=755:terminator=EOF_PREPARE
+#!/usr/bin/env python3
+import subprocess
+
+out = subprocess.check_output(["ze", "exabgp", "migrate", "exabgp-direct.conf"], text=True)
+for required in (
+    "endpoint bgp-rib {",
+    "endpoint announce-routes {",
+    "participant /bgp/group/default/peer/conv {",
+    "to disable",
+    "from enable",
+):
+    if required not in out:
+        raise SystemExit(f"migrated config missing {required!r}:\n{out}")
+
+# Seed a portable terminal static /32 cover for 192.0.2.1 in locrib.Default() during
+# OnStarted (before BGP peers dial) so bgp-rib resolves rib-feeder's NEXT_HOP under
+# RFC 4271 Section 9.1.2 without needing Linux loopback netlink.
+cover_endpoint = (
+    "\tendpoint predicate-cover {\n"
+    "\t\texternal {\n"
+    '\t\t\trun "le test fixture plugin/engine-steps-predicate-cover";\n'
+    "\t\t}\n"
+    "\t\tencoding json;\n"
+    "\t}\n"
+)
+if "bus {\n" not in out:
+    raise SystemExit(f"migrated config missing bus block:\n{out}")
+with_cover = out.replace("bus {\n", "bus {\n" + cover_endpoint, 1)
+
+# Append one hand-written eBGP peer with NO rib block inside bgp { ... } so bgp-rib
+# gains a source and becomes conv's ordinary owner.
+rib_feeder = """
+\tpeer rib-feeder {
+\t\tconnection {
+\t\t\tremote { ip 127.0.0.3; }
+\t\t\tlocal { ip 127.0.0.1; accept false; }
+\t\t}
+\t\tsession {
+\t\t\tasn { local 65000; remote 65002; }
+\t\t\trouter-id 10.0.0.1;
+\t\t\tfamily { ipv4/unicast { prefix { maximum 10000; } } }
+\t\t\tcapability { graceful-restart disable; }
+\t\t}
+\t\tbehavior { group-updates disable; }
+\t\tfilter {
+\t\t\timport { final accept; }
+\t\t\texport { final accept; }
+\t\t}
+\t}
+}
+"""
+idx = with_cover.rfind("\n}\n")
+if idx < 0:
+    raise SystemExit(f"cannot locate closing bgp brace:\n{with_cover}")
+combined = with_cover[:idx] + "\n" + rib_feeder + with_cover[idx + 3 :]
+with open("combined.conf", "w", encoding="utf-8") as fh:
+    fh.write(combined)
+
+subprocess.check_call(["ze", "config", "validate", "combined.conf"])
+print("OK: prepared combined.conf (migrated config + hand-written rib-feeder)")
+EOF_PREPARE
+
+# Hand-written eBGP peer (127.0.0.3, AS 65002) announces 198.51.100.0/24 into bgp-rib.
+stdin=feeder:terminator=EOF_FEEDER
+option=tcp_connections:value=1
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.3
+option=linger:value=true
+# ORIGIN=IGP, 4-byte AS_PATH=[65002], NEXT_HOP=192.0.2.1 (covered by predicate-cover), NLRI=198.51.100.0/24 (18C63364).
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA400304C000020118C63364
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_FEEDER
+
+# Converted peer (127.0.0.2, iBGP AS 65000):
+#   seq=1: ipv4/unicast EoR + ipv6/mup EoR + RIB-fed 198.51.100.0/24 (proving bgp-rib owns conv)
+#          -> writes conv-rib-proven.ready to release the script.
+#   seq=2: exact IPv6 MUP announce (133B, 0x0085, MP_REACH_NLRI first per RFC 7606 §5.1).
+#   seq=3: exact IPv6 MUP withdrawal WITH attributes (115B, 0x0073 — red if stripped to bare).
+#   seq=4: exact grouped IPv4 announce carrying both 1.1.1.1/32 and 2.2.2.2/32 in ONE UPDATE
+#          (54B, 0x0036 — red if split into two 49B UPDATEs).
+stdin=conv:terminator=EOF_CONV
+option=tcp_connections:value=1
+option=asn:value=65000
+option=open:value=router-id:id=192.0.2.2
+option=linger:value=true
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF001E0200000007900F0003000255
+expect=bgp:conn=1:seq=1:announced=18C63364
+action=rewrite:conn=1:seq=1:source=marker.txt:dest=conv-rib-proven.ready
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0085020000006E800E2A0002551020010000000000000000000000000002000100011100000064000000644020010000000000004001010040020040050400000064C010080002000A0000000AC028250500220001001E0020010DB800010001000000000000000000004700010006401810000000
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0073020000005C800F180002550100011100000064000000644020010000000000004001010040020040050400000064C010080002000A0000000AC028250500220001001E0020010DB800010001000000000000000000004700010006401810000000
+expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00360200000015400101004002004003040B0B0B0B4005040000006420010101012002020202
+action=rewrite:conn=1:seq=4:source=marker.txt:dest=conv.done
+EOF_CONV
+
+cmd=foreground:seq=1:exec=python3 prepare.py:exit=0
+expect=stdout:contains=OK: prepared combined.conf (migrated config + hand-written rib-feeder)
+
+cmd=background:seq=2:name=conv:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=conv
+cmd=background:seq=3:name=feeder:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=feeder
+cmd=background:seq=4:name=daemon:exec=ze start combined.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file helper.done:exit=0
+expect=stdout:contains=OK: marker file helper.done appeared
+cmd=foreground:seq=6:exec=le test fixture plugin/bus-wait-file conv.done:exit=0
+expect=stdout:contains=OK: marker file conv.done appeared
+
+cmd=stop:seq=7:name=daemon:signal=term
+cmd=stop:seq=8:name=conv
+cmd=stop:seq=9:name=feeder

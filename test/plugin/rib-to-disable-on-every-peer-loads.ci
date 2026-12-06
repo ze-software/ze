@@ -1,0 +1,314 @@
+# QUESTION: Does a config declaring `bgp-rib` where every peer carries
+# `rib { to disable; from enable; }` pass `ze config validate`, start, serve on
+# the direct rail, and reload cleanly, while a config making the same cut via a
+# narrowed bus rule with no `rib` line is refused by `ze config validate`?
+# A unit test cannot decide this because it spans the shipped `ze config validate`
+# CLI entrypoint, full daemon startup, live SIGHUP reload, and live BGP delivery.
+#
+# VALIDATES: spec-exabgp-origin-intake-compatibility AC-24 (design item 7).
+# PREVENTS: `validateDisseminationProcess` refusing valid all-`rib to disable`
+#           configs (such as migrated ExaBGP configs) at validate, start, or
+#           reload, or loosening its refusal of narrowed bus rules that omit
+#           `rib { to disable; }`.
+#
+# NON-VACUITY:
+#   1. `all-rib-to-disable.conf` passes `ze config validate` (exit 0), starts,
+#      delivers a direct route to peer1, and applies a SIGHUP reload adding peer2
+#      (also carrying `rib { to disable; from enable; }`).
+#   2. `narrowed-no-rib-line.conf` makes the identical cut (dropping received
+#      updates to bgp-rib while keeping destination grants) via a narrowed bus
+#      rule with no `rib` block and is refused by `ze config validate` (exit 1)
+#      with "has no complete source on this same instance".
+#   3. `mixed-one-narrowed.conf` combines peer1 (`rib { to disable; from enable; }`)
+#      with peer2 (narrowed bus rule, no `rib` line) and is refused naming peer2.
+
+option=timeout:value=60s
+
+# Peer 1 -- eBGP, AS 65001, receives EOR and a direct route after reload proves
+# the all-`rib to disable` daemon starts, reloads, and serves on the direct rail.
+stdin=peer1:terminator=EOF_PEER1
+option=tcp_connections:value=1
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=linger:value=true
+option=established-file:path=peer1.up
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:announced=18C63364
+EOF_PEER1
+
+# Part 1 valid config (also used verbatim for daemon start via stdin=ze-bgp).
+tmpfs=all-rib-to-disable.conf:terminator=EOF_VALID
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+	participant /bgp/peer/peer1 {
+		rib {
+			to disable;
+			from enable;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_VALID
+
+# Reload candidate: adds peer2 (also carrying `rib { to disable; from enable; }`)
+# so SIGHUP runs full dissemination validation on a real diff.
+tmpfs=all-rib-to-disable-reload.conf:terminator=EOF_RELOAD
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+	participant /bgp/peer/peer1 {
+		rib {
+			to disable;
+			from enable;
+		}
+	}
+	participant /bgp/peer/peer2 {
+		rib {
+			to disable;
+			from enable;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peer2 {
+		connection {
+			remote { ip 127.0.0.2; port $PORT2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		timer { connect-retry 60; }
+	}
+}
+EOF_RELOAD
+
+# Part 2 refused config: cuts received updates to bgp-rib with a narrowed bus
+# rule and NO `rib` line. Must be refused by `ze config validate`.
+tmpfs=narrowed-no-rib-line.conf:refused=config-bgp-peer:terminator=EOF_NARROWED
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		bus {
+			send {
+				to [ /bus/endpoint/bgp-rib ];
+				allow [ bgp:state bgp:refresh bgp:update ];
+				message bgp:update {
+					tag direction {
+						value [ sent ];
+					}
+				}
+			}
+			receive {
+				from [ /bus/endpoint/bgp-rib ];
+				allow [ bgp:update ];
+			}
+		}
+	}
+}
+EOF_NARROWED
+
+# Part 3 refused config: peer1 carries `rib { to disable; from enable; }`, while
+# peer2 carries the narrowed bus rule with NO `rib` line. Refusal must name peer2.
+tmpfs=mixed-one-narrowed.conf:refused=config-bgp-peer:terminator=EOF_MIXED
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	participant /bgp/peer/peer1 {
+		rib {
+			to disable;
+			from enable;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peer2 {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		bus {
+			send {
+				to [ /bus/endpoint/bgp-rib ];
+				allow [ bgp:state bgp:refresh bgp:update ];
+				message bgp:update {
+					tag direction {
+						value [ sent ];
+					}
+				}
+			}
+			receive {
+				from [ /bus/endpoint/bgp-rib ];
+				allow [ bgp:update ];
+			}
+		}
+	}
+}
+EOF_MIXED
+
+tmpfs=stages.script:terminator=EOF_STAGES
+await-file peer1.up
+has show bgp peer peer1 detail => "state":"established"
+reload all-rib-to-disable-reload.conf
+has show system reload status => "last-outcome":"applied"
+has show bgp peer peer2 detail => "remote-as":65002
+route 127.0.0.1 update text origin igp nhop 192.0.2.1 nlri add 198.51.100.0/24
+has show bgp peer peer1 detail => "updates-sent":2
+say OK: all-rib-to-disable validated, started, served, and reloaded cleanly
+EOF_STAGES
+
+# Daemon initial config (identical to all-rib-to-disable.conf, written to ze-bgp.conf).
+stdin=ze-bgp:terminator=EOF_DAEMON
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+	participant /bgp/peer/peer1 {
+		rib {
+			to disable;
+			from enable;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_DAEMON
+
+# Validate all three configs first.
+cmd=foreground:seq=1:exec=ze config validate all-rib-to-disable.conf:timeout=15s:exit=0
+expect=stdout:contains=configuration valid: all-rib-to-disable.conf
+
+cmd=foreground:seq=2:exec=ze config validate narrowed-no-rib-line.conf:timeout=15s:exit=1
+expect=stdout:contains=has no complete source on this same instance
+
+cmd=foreground:seq=3:exec=ze config validate mixed-one-narrowed.conf:timeout=15s:exit=1
+expect=stdout:contains=has no complete source on this same instance
+expect=stdout:contains=peer2
+
+# Start and reload the valid all-`rib to disable` config.
+cmd=background:seq=4:exec=le test peer --port $PORT:stdin=peer1
+cmd=foreground:seq=5:exec=ze -:stdin=ze-bgp:timeout=45s
+expect=exit:code=0
+expect=stderr:contains=OK: all-rib-to-disable validated, started, served, and reloaded cleanly
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

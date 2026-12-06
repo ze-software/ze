@@ -1,0 +1,200 @@
+# QUESTION: Does a peer with `rib { to disable; }` deliver its received UPDATEs
+# to subscribed scripts while keeping them out of `bgp-rib` and off another peer
+# fed by `bgp-rib`, and does a script endpoint with `rib { from disable; }` still
+# receive updates from peers while receiving nothing whose sender is `bgp-rib`?
+# A unit test cannot decide this because it spans live delivery-graph compilation,
+# live BGP TCP sessions, `bgp-rib` best-path/selected-output dissemination, and an
+# external script endpoint receiving real JSON events over the plugin IPC bus.
+#
+# VALIDATES: spec-exabgp-origin-intake-compatibility AC-17, AC-18 (design item 3).
+# PREVENTS: peer `rib { to disable; }` leaking received routes into `bgp-rib` or
+#           to RIB-fed peers, or cutting subscribed scripts; and endpoint
+#           `rib { from disable; }` cutting peer-originated updates.
+#
+# NON-VACUITY:
+#   peerA (127.0.0.1, AS 65001) has `rib { to disable; }` and announces 10.10.0.0/24.
+#   peerC (127.0.0.3, AS 65003) is a normal control source announcing 203.0.113.0/24
+#   only AFTER `script-sub` has already recorded peerA's 10.10.0.0/24.
+#   peerB (127.0.0.2, AS 65002) is fed by `bgp-rib`: it MUST receive peerC's
+#   203.0.113.0/24 (proving `bgp-rib` selection and dissemination to peerB work,
+#   and acting as a causal fence strictly after peerA's UPDATE was processed) and
+#   MUST NEVER receive peerA's 10.10.0.0/24.
+#   `script-sub` carries `rib { from disable; }` and still receives peerA's UPDATE.
+
+option=storage:value=disk
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Peer A -- eBGP, AS 65001, `rib { to disable; }`. Sends 10.10.0.0/24 (180A0A00).
+stdin=peerA:terminator=EOF_PEERA
+option=tcp_connections:value=1
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=linger:value=true
+option=established-file:path=peerA.up
+option=update:value=send-route:prefix=10.10.0.0/24:origin-as=65001:next-hop=192.0.2.1
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEERA
+
+# Peer B -- eBGP, AS 65002, fed by bgp-rib. Must receive peerC's control route
+# 203.0.113.0/24 (18CB0071) and must never receive peerA's 10.10.0.0/24 (180A0A00).
+stdin=peerB:terminator=EOF_PEERB
+option=tcp_connections:value=1
+option=asn:value=65002
+option=open:value=router-id:id=127.0.0.2
+option=linger:value=true
+option=established-file:path=peerB.up
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:announced=18CB0071
+action=rewrite:conn=1:seq=2:source=fence-marker:dest=peerB.got-control
+reject=bgp:conn=1:scope=announced:pattern=180A0A00
+EOF_PEERB
+
+# Peer C -- eBGP, AS 65003, normal control source. Holds 203.0.113.0/24 until
+# script-sub has recorded peerA's 10.10.0.0/24, creating a strict causal fence.
+stdin=peerC:terminator=EOF_PEERC
+option=tcp_connections:value=1
+option=asn:value=65003
+option=open:value=router-id:id=127.0.0.3
+option=linger:value=true
+option=await-file:path=script.got-peerA
+option=update:value=send-route:prefix=203.0.113.0/24:origin-as=65003:next-hop=192.0.2.1
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEERC
+
+tmpfs=fence-marker:terminator=EOF_MARKER
+peerB received the bgp-rib control route
+EOF_MARKER
+
+tmpfs=rib-to-disable.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint predicate-cover {
+		external {
+			run "le test fixture plugin/engine-steps-predicate-cover";
+		}
+		encoding json;
+	}
+	endpoint script-sub {
+		external {
+			run "le test fixture plugin/bus-bgp-collector script.log";
+		}
+		encoding json;
+		rib {
+			from disable;
+		}
+	}
+	participant /bgp/peer/peerA {
+		rib {
+			to disable;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peerA {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peerB {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peerC {
+		connection {
+			remote { ip 127.0.0.3; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65003; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=peerA:exec=le test peer --port $PORT:stdin=peerA
+cmd=background:seq=3:name=peerB:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peerB
+cmd=background:seq=4:name=peerC:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=peerC
+cmd=background:seq=5:name=daemon:exec=ze start rib-to-disable.conf:ready=Ze running.
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# Wait for peerA and peerB sessions to establish, and for script-sub (with
+# `rib { from disable; }`) to receive peerA's 10.10.0.0/24 UPDATE.
+cmd=foreground:seq=6:exec=le test fixture plugin/bus-wait-file peerA.up:exit=0
+cmd=foreground:seq=7:exec=le test fixture plugin/bus-wait-file peerB.up:exit=0
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-assert-implied poll-file-contains script.log 10.10.0.0/24:exit=0
+cmd=foreground:seq=9:exec=le test fixture plugin/bus-assert-implied file-contains script.log 127.0.0.1:exit=0
+
+# Release peerC's control route 203.0.113.0/24, and wait for it to reach bgp-rib
+# and peerB's wire.
+cmd=foreground:seq=10:exec=le test fixture plugin/bus-touch-file script.got-peerA:exit=0
+cmd=foreground:seq=11:exec=le test fixture daemon/await-answer-all "show bgp rib" 203.0.113.0/24:exit=0
+cmd=foreground:seq=12:exec=le test fixture plugin/bus-wait-file peerB.got-control:exit=0
+
+# bgp-rib holds peerC's control route and holds NOTHING from peerA.
+cmd=foreground:seq=13:exec=ze cli -c "show bgp rib":exit=0
+expect=stdout:contains=203.0.113.0/24
+reject=stdout:contains=10.10.0.0/24
+
+# script-sub (with `rib { from disable; }`) received peer updates and nothing
+# whose sender is bgp-rib.
+cmd=foreground:seq=14:exec=le test fixture plugin/bus-assert-implied file-contains script.log 10.10.0.0/24:exit=0
+cmd=foreground:seq=15:exec=le test fixture plugin/bus-assert-implied file-not-contains script.log '"sender":"bgp-rib"':exit=0
+
+cmd=stop:seq=16:name=daemon:signal=term
+cmd=stop:seq=17:name=peerC
+cmd=stop:seq=18:name=peerB
+cmd=stop:seq=19:name=peerA

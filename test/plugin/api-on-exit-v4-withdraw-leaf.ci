@@ -1,0 +1,229 @@
+# Test: an API 4 ExaBGP helper whose endpoint carries explicit `external { on-exit withdraw; }` withdraws its routes on exit, overriding the wrapper's runtime API 4 `keep` disposition.
+# QUESTION: when an ExaBGP config declares `process one-shot { run ./one-shot.py; encoder text; respawn false; on-exit withdraw; }` and is migrated with `ze exabgp migrate` under `exabgp_api_version=4`:
+# (1) does `ze exabgp migrate` preserve `external { on-exit withdraw; respawn false; }` on `one-shot` (and omit `on-exit` on a sibling `marker` process that declared none)?
+# (2) when started with `exabgp.api.version=4` (so the wrapper states runtime `keep` for API 4), after `one-shot` announces 203.0.113.0/24 and exits, does the explicit `on-exit withdraw` leaf override the wrapper's runtime `keep` statement and withdraw 203.0.113.0/24 on the wire before `marker` announces 198.51.100.0/24?
+# A unit test cannot decide this because the path spans `ze exabgp migrate` preservation of explicit `on-exit withdraw`, live `ze exabgp plugin` API 4 exit-disposition reporting, ProcessManager exit handling, reactor `directOriginTable.endOwner` precedence, and live BGP wire withdrawal before a causal fence route.
+#
+# VALIDATES: spec-exabgp-origin-intake-compatibility AC-10.
+# PREVENTS: `ze exabgp migrate` dropping explicit `on-exit withdraw` or the wrapper's runtime API 4 `keep` statement overriding the operator's `on-exit withdraw` leaf.
+
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=exabgp.api.version:value=4
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+done
+EOF_MARKER
+
+tmpfs=ssh-snippet.conf:terminator=EOF_SSH
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+EOF_SSH
+
+tmpfs=exabgp-v4-withdraw.conf:terminator=EOF_EXABGP
+process one-shot {
+	run ./one-shot.py;
+	encoder text;
+	respawn false;
+	on-exit withdraw;
+}
+
+process marker {
+	run ./marker.py;
+	encoder text;
+}
+
+neighbor 127.0.0.2 {
+	description "edge1";
+	router-id 192.0.2.254;
+	local-address 127.0.0.1;
+	local-as 65001;
+	peer-as 65001;
+	group-updates false;
+
+	family {
+		ipv4 unicast;
+	}
+
+	api {
+		processes [ one-shot marker ];
+	}
+}
+EOF_EXABGP
+
+tmpfs=one-shot.py:mode=755:terminator=EOF_ONESHOT
+#!/usr/bin/env python3
+import subprocess
+import sys
+
+
+def main() -> None:
+    subprocess.check_call(
+        ["le", "test", "fixture", "plugin/bus-wait-file", "edge1.up"],
+        stdout=subprocess.DEVNULL,
+    )
+    sys.stdout.write("announce route 203.0.113.0/24 next-hop 10.0.0.1\n")
+    sys.stdout.flush()
+    while True:
+        line = sys.stdin.readline()
+        if not line:
+            raise SystemExit("one-shot stdin closed before ack")
+        s = line.strip()
+        if s == "done":
+            break
+        if s == "error":
+            raise SystemExit("one-shot announce answered error")
+    subprocess.check_call(
+        ["le", "test", "fixture", "plugin/bus-touch-file", "oneshot.announced"],
+        stdout=subprocess.DEVNULL,
+    )
+    subprocess.check_call(
+        ["le", "test", "fixture", "plugin/bus-wait-file", "oneshot.exit"],
+        stdout=subprocess.DEVNULL,
+    )
+
+
+if __name__ == "__main__":
+    main()
+EOF_ONESHOT
+
+tmpfs=marker.py:mode=755:terminator=EOF_MARKER_SCRIPT
+#!/usr/bin/env python3
+import subprocess
+import sys
+
+
+def main() -> None:
+    subprocess.check_call(
+        ["le", "test", "fixture", "plugin/bus-wait-file", "marker.go"],
+        stdout=subprocess.DEVNULL,
+    )
+    sys.stdout.write("announce route 198.51.100.0/24 next-hop 10.0.0.2\n")
+    sys.stdout.flush()
+    while True:
+        line = sys.stdin.readline()
+        if not line:
+            raise SystemExit("marker stdin closed before ack")
+        s = line.strip()
+        if s == "done":
+            break
+        if s == "error":
+            raise SystemExit("marker announce answered error")
+    subprocess.check_call(
+        ["le", "test", "fixture", "plugin/bus-touch-file", "marker.done"],
+        stdout=subprocess.DEVNULL,
+    )
+    for _ in sys.stdin:
+        pass
+
+
+if __name__ == "__main__":
+    main()
+EOF_MARKER_SCRIPT
+
+tmpfs=verify-migrate.py:mode=755:terminator=EOF_MIGRATE
+#!/usr/bin/env python3
+import os
+import re
+import subprocess
+
+env = dict(os.environ)
+env["exabgp_api_version"] = "4"
+out = subprocess.check_output(
+    ["ze", "exabgp", "migrate", "exabgp-v4-withdraw.conf"],
+    text=True,
+    env=env,
+)
+with open("migrated.conf", "w", encoding="utf-8") as fh:
+    fh.write(out)
+
+
+def endpoint_block(text: str, name: str) -> str:
+    m = re.search(rf"endpoint {re.escape(name)} \{{(.*?)\n\t\}}", text, re.S)
+    if not m:
+        raise SystemExit(f"endpoint {name} not found in:\n{text}")
+    return m.group(1)
+
+
+oneshot_blk = endpoint_block(out, "one-shot")
+if "on-exit withdraw" not in oneshot_blk:
+    raise SystemExit(f"endpoint one-shot missing explicit on-exit withdraw:\n{oneshot_blk}")
+if "respawn false" not in oneshot_blk:
+    raise SystemExit(f"endpoint one-shot missing respawn false:\n{oneshot_blk}")
+
+marker_blk = endpoint_block(out, "marker")
+if "on-exit" in marker_blk:
+    raise SystemExit(f"endpoint marker must omit unset on-exit even under API 4:\n{marker_blk}")
+
+subprocess.check_call(["ze", "config", "validate", "migrated.conf"])
+print("OK: ze exabgp migrate preserved on-exit withdraw on one-shot and omitted on-exit on marker")
+EOF_MIGRATE
+
+# edge1 (127.0.0.2, iBGP AS 65001):
+#   seq=1: EoR
+#   seq=2: 203.0.113.0/24 (18CB0071) announced by one-shot
+#   seq=3: 203.0.113.0/24 (18CB0071) WITHDRAWN when one-shot exits (overrides API 4 runtime keep)
+#   seq=4: 198.51.100.0/24 (18C63364) announced by marker after one-shot stopped
+stdin=edge1:terminator=EOF_EDGE1
+option=tcp_connections:value=1
+option=asn:value=65001
+option=open:value=router-id:id=192.0.2.1
+option=linger:value=true
+option=established-file:path=edge1.up
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:announced=18CB0071
+expect=bgp:conn=1:seq=3:withdrawn=18CB0071
+expect=bgp:conn=1:seq=4:announced=18C63364
+action=rewrite:conn=1:seq=4:source=marker.txt:dest=edge1.done
+EOF_EDGE1
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=foreground:seq=2:exec=python3 verify-migrate.py:exit=0
+expect=stdout:contains=OK: ze exabgp migrate preserved on-exit withdraw on one-shot and omitted on-exit on marker
+
+cmd=foreground:seq=3:exec=le test fixture plugin/bus-assert-implied merge-config migrated.conf ssh-snippet.conf migrated-ssh.conf:exit=0
+expect=stdout:contains=OK: merged migrated.conf + ssh-snippet.conf -> migrated-ssh.conf
+
+cmd=background:seq=4:name=edge1:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=edge1
+cmd=background:seq=5:name=daemon:exec=ze start migrated-ssh.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=6:exec=le test fixture plugin/bus-wait-file oneshot.announced:exit=0
+expect=stdout:contains=OK: marker file oneshot.announced appeared
+
+# Release one-shot to exit; wait until ProcessManager reports it stopped, then release marker.
+cmd=foreground:seq=7:exec=le test fixture plugin/bus-touch-file oneshot.exit:exit=0
+expect=stdout:contains=OK: wrote marker file oneshot.exit
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show warnings | json" doctor-plugin-stopped:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=9:exec=le test fixture plugin/bus-touch-file marker.go:exit=0
+expect=stdout:contains=OK: wrote marker file marker.go
+cmd=foreground:seq=10:exec=le test fixture plugin/bus-wait-file marker.done:exit=0
+expect=stdout:contains=OK: marker file marker.done appeared
+cmd=foreground:seq=11:exec=le test fixture plugin/bus-wait-file edge1.done:exit=0
+expect=stdout:contains=OK: marker file edge1.done appeared
+
+cmd=stop:seq=12:name=daemon:signal=term
+cmd=stop:seq=13:name=edge1

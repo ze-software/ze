@@ -1,0 +1,220 @@
+# Test: a migrated two-neighbor ExaBGP config does not re-advertise learned routes from one converted peer to the other, while each still receives its own configured and script routes and the script receives the learned route.
+# QUESTION: when a two-neighbor ExaBGP config (peerA at 127.0.0.2 AS 65002 feeding updates to `helper`, and peerB at 127.0.0.3 AS 65003 with static route 192.0.2.0/24 and `helper` bound to send) is migrated with `ze exabgp migrate`:
+# (1) does `ze exabgp migrate` emit `rib { to disable; from enable; }` on the script endpoint and both converted peer participants, write no `rib` inside `bgp { ... }`, and print the migration warning naming `rib { to disable; from enable; }`?
+# (2) when started unedited against live concurrent peerA and peerB, and peerA sends learned route 198.51.100.0/24 (which `helper` receives over JSON stdin, proving Ze accepted it) before `helper` announces 203.0.113.0/24 to peerB (causal fence), does peerB receive its configured route 192.0.2.0/24 and script route 203.0.113.0/24 and receive NO learned route 198.51.100.0/24 from peerA?
+# A unit test cannot decide this because the path spans `ze exabgp migrate` CLI output and warnings, unedited daemon startup, two concurrent live BGP sessions, real `bgp-rib` dissemination ownership, and wire UPDATE assertions on peerB.
+#
+# VALIDATES: spec-exabgp-origin-intake-compatibility AC-8 (A-2).
+# PREVENTS: migrated ExaBGP neighbors feeding `bgp-rib` and re-advertising learned routes to each other (turning a pure ExaBGP configuration into a transit router).
+
+option=timeout:value=90s
+
+tmpfs=marker.txt:terminator=EOF_MARKER
+done
+EOF_MARKER
+
+tmpfs=exabgp-two-neighbors.conf:terminator=EOF_EXABGP
+process helper {
+	run ./helper.py;
+	encoder json;
+}
+
+neighbor 127.0.0.2 {
+	description "peerA";
+	router-id 192.0.2.254;
+	local-address 127.0.0.1;
+	local-as 65001;
+	peer-as 65002;
+	group-updates false;
+
+	family {
+		ipv4 unicast;
+	}
+
+	capability {
+		route-refresh;
+	}
+
+	api {
+		processes [ helper ];
+		receive {
+			update;
+		}
+	}
+}
+
+neighbor 127.0.0.3 {
+	description "peerB";
+	router-id 192.0.2.254;
+	local-address 127.0.0.1;
+	local-as 65001;
+	peer-as 65003;
+	group-updates false;
+
+	static {
+		route 192.0.2.0/24 next-hop 192.0.2.10;
+	}
+
+	family {
+		ipv4 unicast;
+	}
+
+	capability {
+		route-refresh;
+	}
+
+	api {
+		processes [ helper ];
+	}
+}
+EOF_EXABGP
+
+tmpfs=helper.py:mode=755:terminator=EOF_HELPER
+#!/usr/bin/env python3
+import json
+import subprocess
+import sys
+
+
+def main() -> None:
+    subprocess.check_call(
+        ["le", "test", "fixture", "plugin/bus-wait-file", "peerB.up"],
+        stdout=subprocess.DEVNULL,
+    )
+    # Wait for peerA's learned route 198.51.100.0/24 on stdin, proving Ze accepted it.
+    seen = False
+    for raw in sys.stdin:
+        s = raw.strip()
+        if not s or not s.startswith("{"):
+            continue
+        ev = json.loads(s)
+        if ev.get("type") == "update" and "198.51.100.0/24" in s:
+            with open("helper.learned", "w", encoding="utf-8") as fh:
+                fh.write(s + "\n")
+            seen = True
+            break
+    if not seen:
+        raise SystemExit("stdin closed before helper received 198.51.100.0/24 from peerA")
+
+    # Announce peerB's own script route as positive control and causal fence after peerA's UPDATE.
+    sys.stdout.write("neighbor 127.0.0.3 announce route 203.0.113.0/24 next-hop 192.0.2.20\n")
+    sys.stdout.flush()
+    for raw in sys.stdin:
+        s = raw.strip()
+        if s == "done":
+            with open("helper.ack", "w", encoding="utf-8") as fh:
+                fh.write("done\n")
+            break
+        if s == "error":
+            raise SystemExit("announce to peerB answered error")
+
+    subprocess.check_call(
+        ["le", "test", "fixture", "plugin/bus-touch-file", "helper.done"],
+        stdout=subprocess.DEVNULL,
+    )
+    for _ in sys.stdin:
+        pass
+
+
+if __name__ == "__main__":
+    main()
+EOF_HELPER
+
+tmpfs=verify-migrate.py:mode=755:terminator=EOF_MIGRATE
+#!/usr/bin/env python3
+import subprocess
+
+proc = subprocess.run(
+    ["ze", "exabgp", "migrate", "exabgp-two-neighbors.conf"],
+    capture_output=True,
+    text=True,
+    check=True,
+)
+out = proc.stdout
+err = proc.stderr
+with open("migrated.conf", "w", encoding="utf-8") as fh:
+    fh.write(out)
+
+if "rib { to disable; from enable; }" not in err:
+    raise SystemExit(f"migration stderr missing rib opt-out warning:\n{err}")
+
+for required in (
+    "endpoint bgp-rib {",
+    "endpoint helper {",
+    "participant /bgp/group/default/peer/peerA {",
+    "participant /bgp/group/default/peer/peerB {",
+    "to disable",
+    "from enable",
+):
+    if required not in out:
+        raise SystemExit(f"migrated.conf missing {required!r}:\n{out}")
+
+bgp_idx = out.find("\nbgp {")
+if bgp_idx < 0:
+    raise SystemExit(f"migrated.conf missing bgp block:\n{out}")
+if "rib {" in out[bgp_idx:]:
+    raise SystemExit(f"migrated.conf must carry no rib block inside bgp:\n{out[bgp_idx:]}")
+
+subprocess.check_call(["ze", "config", "validate", "migrated.conf"])
+print("OK: migrated.conf has rib opt-out on endpoint and both peers, no bgp rib block, and warning")
+EOF_MIGRATE
+
+tmpfs=verify-events.py:mode=755:terminator=EOF_EVENTS
+#!/usr/bin/env python3
+with open("helper.learned", encoding="utf-8") as fh:
+    learned = fh.read()
+if "198.51.100.0/24" not in learned:
+    raise SystemExit(f"helper.learned missing 198.51.100.0/24: {learned!r}")
+with open("helper.ack", encoding="utf-8") as fh:
+    ack = fh.read().strip()
+if ack != "done":
+    raise SystemExit(f"helper.ack = {ack!r}, want 'done'")
+print("OK: helper received peerA learned route and announced peerB script route")
+EOF_EVENTS
+
+# Peer A (127.0.0.2, eBGP AS 65002): sends learned route 198.51.100.0/24 (18C63364).
+stdin=peerA:terminator=EOF_PEERA
+option=tcp_connections:value=1
+option=asn:value=65002
+option=open:value=router-id:id=192.0.2.2
+option=linger:value=true
+option=established-file:path=peerA.up
+# ORIGIN=IGP, 4-byte AS_PATH=[65002], NEXT_HOP=192.0.2.2, NLRI=198.51.100.0/24 (18C63364).
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002F02000000144001010040020602010000FDEA400304C000020218C63364
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEERA
+
+# Peer B (127.0.0.3, eBGP AS 65003): receives configured 192.0.2.0/24 (18C00002) and
+# script 203.0.113.0/24 (18CB0071), and MUST NEVER receive peerA's 198.51.100.0/24 (18C63364).
+stdin=peerB:terminator=EOF_PEERB
+option=tcp_connections:value=1
+option=asn:value=65003
+option=open:value=router-id:id=192.0.2.3
+option=linger:value=true
+option=established-file:path=peerB.up
+expect=bgp:conn=1:seq=1:announced=18C00002
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:announced=18CB0071
+action=rewrite:conn=1:seq=2:source=marker.txt:dest=peerB.done
+reject=bgp:conn=1:scope=announced:pattern=18C63364
+EOF_PEERB
+
+cmd=foreground:seq=1:exec=python3 verify-migrate.py:exit=0
+expect=stdout:contains=OK: migrated.conf has rib opt-out on endpoint and both peers, no bgp rib block, and warning
+
+cmd=background:seq=2:name=peerA:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peerA
+cmd=background:seq=3:name=peerB:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=peerB
+cmd=background:seq=4:name=daemon:exec=ze start migrated.conf:ready=Ze running.
+reject=stderr:pattern=panic
+
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file helper.done:exit=0
+expect=stdout:contains=OK: marker file helper.done appeared
+cmd=foreground:seq=6:exec=le test fixture plugin/bus-wait-file peerB.done:exit=0
+expect=stdout:contains=OK: marker file peerB.done appeared
+
+cmd=stop:seq=7:name=daemon:signal=term
+cmd=stop:seq=8:name=peerA
+cmd=stop:seq=9:name=peerB
+
+cmd=foreground:seq=10:exec=python3 verify-events.py:exit=0
+expect=stdout:contains=OK: helper received peerA learned route and announced peerB script route

@@ -1,0 +1,189 @@
+# QUESTION: When a daemon starts with `bgp-rib` and every configured peer
+# carrying `rib { to disable; from enable; }` (so no peer initially has an
+# ordinary owner), and the operator runs `create bgp peer` to add the first peer
+# with default `rib to enable`, does the previously configured peer's owner
+# re-resolve to `bgp-rib`, does its session re-establish under `bgp-rib`, and do
+# BOTH readers agree (its new UP state event carries `ordinary-replay-owned` and
+# a producer with no `rib` block takes origin intake toward it)?
+# A unit test cannot decide this because it spans runtime `create bgp peer`
+# dispatch, live delivery-graph owner re-resolution, daemon-initiated TCP session
+# restart on a lingering peer, live UP event JSON delivery, and live origin-
+# intake admission RPC between reactor and `bgp-rib`.
+#
+# VALIDATES: spec-exabgp-origin-intake-compatibility AC-25 (design item 8).
+# PREVENTS: `peer.settings.DisseminationOwner` disagreeing with the UP state
+#           event owner after runtime peer creation, or a producer with no `rib`
+#           block staying on the direct rail once `bgp-rib` becomes the peer's
+#           owner.
+#
+# NON-VACUITY:
+#   1. On conn=1 (before `create bgp peer`), peerA has no ordinary owner:
+#      - collector.log (scoped to peerA alone) has peerA's UP event with NO
+#        `"ordinary-replay-owned":true`.
+#      - `send bgp 127.0.0.1 update text ... 198.51.100.0/24 | json compact`
+#        takes the DIRECT rail (succeeds with `"announced":1` and NO
+#        `"admissions"`). We withdraw 198.51.100.0/24 cleanly before creation.
+#   2. Operator runs `create bgp peer 127.0.0.2 ...` (default `rib to enable`).
+#      Because peerA has `option=linger:value=true`, peerA cannot close conn=1
+#      itself: conn=2 (`peerA.up-2`) happens ONLY because Ze re-established
+#      peerA when its owner changed to `bgp-rib`.
+#   3. On conn=2 (after `create bgp peer`), BOTH readers agree on `bgp-rib`:
+#      - collector.log now holds `"ordinary-replay-owned":true` for peerA.
+#      - `send bgp 127.0.0.1 update text ... 203.0.113.0/24 | json compact`
+#        takes ORIGIN INTAKE (`"admissions"` present with `"outcome":1`,
+#        `"disposition":1`) and delivers 203.0.113.0/24 on conn=2.
+
+option=storage:value=disk
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Peer A -- eBGP, AS 65001, `rib { to disable; from enable; }`.
+# `option=linger:value=true` guarantees peerA never closes conn=1 itself; conn=2
+# can only occur when Ze restarts peerA on owner change.
+stdin=peerA:terminator=EOF_PEERA
+option=tcp_connections:value=2
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=linger:value=true
+option=established-file:path=peerA.up
+# conn=1: initial unowned session -- EOR, direct announce, direct withdraw,
+# then NOTIFICATION Cease / Other Configuration Change (code 6, subcode 6) sent
+# by Ze when `create bgp peer` re-resolves peerA's owner to bgp-rib.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=1:seq=2:announced=18C63364
+expect=bgp:conn=1:seq=3:contains=18C63364
+action=rewrite:conn=1:seq=3:source=marker-conn1:dest=peerA.conn1-clean
+expect=bgp:conn=1:seq=4:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0015030606
+# conn=2: re-established session owned by bgp-rib -- EOR, then origin-intake route.
+expect=bgp:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=2:seq=2:announced=18CB0071
+action=rewrite:conn=2:seq=2:source=marker-conn2:dest=peerA.conn2-done
+EOF_PEERA
+
+# Peer B -- eBGP, AS 65002, created at runtime via `create bgp peer`.
+stdin=peerB:terminator=EOF_PEERB
+option=tcp_connections:value=1
+option=asn:value=65002
+option=open:value=router-id:id=127.0.0.2
+option=linger:value=true
+option=established-file:path=peerB.up
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEERB
+
+tmpfs=marker-conn1:terminator=EOF_M1
+peerA conn=1 direct route withdrawn cleanly
+EOF_M1
+
+tmpfs=marker-conn2:terminator=EOF_M2
+peerA conn=2 received origin-intake route
+EOF_M2
+
+tmpfs=owner-creation.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT2; }
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint collector {
+		external {
+			run "le test fixture plugin/bus-bgp-collector collector.log";
+		}
+		encoding json;
+		receive {
+			from [ /bgp/peer/peerA ];
+		}
+	}
+	participant /bgp/peer/peerA {
+		rib {
+			to disable;
+			from enable;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peerA {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		timer { connect-retry 2; }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=peerA:exec=le test peer --port $PORT:stdin=peerA
+cmd=background:seq=3:name=peerB:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peerB
+cmd=background:seq=4:name=daemon:exec=ze start owner-creation.conf:ready=Ze running.
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# 1. Verify conn=1 state BEFORE `create bgp peer`: peerA is UP with no ordinary
+# owner (`ordinary-replay-owned` absent) and operator update takes direct rail
+# (`admissions` absent).
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file peerA.up:exit=0
+cmd=foreground:seq=6:exec=le test fixture plugin/bus-assert-implied poll-file-contains collector.log '"state":"up"':exit=0
+cmd=foreground:seq=7:exec=le test fixture plugin/bus-assert-implied file-not-contains collector.log '"ordinary-replay-owned":true':exit=0
+
+cmd=foreground:seq=8:exec=ze cli -c "send bgp 127.0.0.1 update text origin igp nhop 192.0.2.1 nlri add 198.51.100.0/24 | json compact":exit=0
+expect=stdout:contains="announced":1
+reject=stdout:contains="admissions"
+
+cmd=foreground:seq=9:exec=ze cli -c "send bgp 127.0.0.1 update text nlri del 198.51.100.0/24":exit=0
+cmd=foreground:seq=10:exec=le test fixture plugin/bus-wait-file peerA.conn1-clean:exit=0
+
+# 2. Operator creates the first peer with default `rib to enable` (feeding bgp-rib).
+cmd=foreground:seq=11:exec=ze cli -c "create bgp peer 127.0.0.2 asn 65002 local-as 65000 local-address 127.0.0.1 router-id 192.0.2.254 accept false":exit=0
+
+# 3. peerA re-establishes on conn=2 (peerA.up-2) and its new UP event carries
+# `"ordinary-replay-owned":true`.
+cmd=foreground:seq=12:exec=le test fixture plugin/bus-wait-file peerB.up:exit=0
+cmd=foreground:seq=13:exec=le test fixture plugin/bus-wait-file peerA.up-2:exit=0
+cmd=foreground:seq=14:exec=le test fixture plugin/bus-assert-implied poll-file-contains collector.log '"ordinary-replay-owned":true':exit=0
+
+# 4. A producer with no `rib` block now takes ORIGIN INTAKE toward peerA
+# (`admissions` present with retained+selected outcome), matching its UP owner.
+cmd=foreground:seq=15:exec=ze cli -c "send bgp 127.0.0.1 update text origin igp nhop 192.0.2.2 nlri add 203.0.113.0/24 | json compact":exit=0
+expect=stdout:contains="admissions"
+expect=stdout:contains="destination":"127.0.0.1"
+expect=stdout:contains="outcome":1
+expect=stdout:contains="disposition":1
+
+cmd=foreground:seq=16:exec=le test fixture plugin/bus-wait-file peerA.conn2-done:exit=0
+
+cmd=stop:seq=17:name=daemon:signal=term
+cmd=stop:seq=18:name=peerB
+cmd=stop:seq=19:name=peerA

@@ -1,0 +1,151 @@
+# QUESTION: When a candidate reload changes `rib { to ...; }` on a running
+# script endpoint (from `disable` to `enable`), does Ze refuse the reload whole,
+# naming the endpoint, `rib to`, and restarting `ze`, while keeping the running
+# configuration and continuing to serve on the existing BGP session?
+# A unit test cannot decide this because it spans the live SIGHUP reload path,
+# running external endpoint detection in `ProcessManager`, whole-reload refusal
+# before peer apply, reload-status reporting, and continued live BGP service on
+# the unchanged TCP session.
+#
+# VALIDATES: spec-exabgp-origin-intake-compatibility AC-15, C-6.
+# PREVENTS: a live reload flipping a running endpoint's `rib to` between direct
+#           and intake rails mid-incarnation, or applying sibling BGP changes
+#           from a refused candidate config.
+#
+# NON-VACUITY:
+#   Initial config runs `direct-script` with `rib { to disable; from enable; }`
+#   and peer1 with default receive-hold-time 90. Candidate config2.conf changes
+#   `direct-script` to `rib { to enable; from enable; }` AND changes peer1's
+#   `timer { receive-hold-time 120; }` (which would trigger a peer restart if applied).
+#   The reload MUST be refused whole (`last-outcome: "failed"`, naming
+#   `"direct-script"`, `rib to`, and `restart ze`), peer1 MUST stay on its
+#   single TCP connection (`reject=stderr:pattern=peer restart required`), and
+#   a route announced after the refused reload MUST reach peer1 on that same
+#   connection before clean shutdown.
+
+option=timeout:value=60s
+
+stdin=peer:terminator=EOF_PEER
+option=tcp_connections:value=1
+option=asn:value=65000
+option=established-file:path=established
+# seq=1: EOR from ze.
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+# seq=2: route 198.51.100.0/24 (18C63364) sent AFTER the refused reload on the SAME connection.
+expect=bgp:conn=1:seq=2:announced=18C63364
+# seq=3: clean Administrative Shutdown NOTIFICATION on the SAME connection (RFC 4486 / RFC 8203).
+expect=bgp:conn=1:seq=3:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF002D0306021741646D696E6973747261746976652053687574646F776E
+EOF_PEER
+
+stdin=ze-bgp:terminator=EOF_CONF
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+	endpoint direct-script {
+		external {
+			run "le test fixture plugin/bus-bgp-collector script.log";
+		}
+		encoding json;
+		rib {
+			to disable;
+			from enable;
+		}
+	}
+}
+bgp {
+	router-id 1.2.3.4;
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65000; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+# Candidate reload: changes running endpoint direct-script's `rib { to enable; }`
+# AND changes peer1 receive-hold-time to 120 (proving whole-reload refusal keeps peer1
+# untouched). The live-stages block is byte-identical so the observer survives.
+tmpfs=config2.conf:terminator=EOF_CONF2
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint live-stages {
+		external {
+			run "le test fixture reload/live-stages stages.script";
+		}
+		encoding json;
+	}
+	endpoint direct-script {
+		external {
+			run "le test fixture plugin/bus-bgp-collector script.log";
+		}
+		encoding json;
+		rib {
+			to enable;
+			from enable;
+		}
+	}
+}
+bgp {
+	router-id 1.2.3.4;
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peer1 {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65000; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		timer { receive-hold-time 120; }
+	}
+}
+EOF_CONF2
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+await-file established
+has show bgp peer peer1 detail => "state":"established"
+reload config2.conf
+has show system reload status => "last-outcome":"failed"
+route 127.0.0.1 update text origin igp nhop 192.0.2.1 local-preference 100 nlri add 198.51.100.0/24
+has show bgp peer peer1 detail => "updates-sent":2
+say RIB-TO-RELOAD-REFUSED: reload refused whole, daemon still serving
+EOF_SCRIPT
+
+cmd=background:seq=1:exec=le test peer --port $PORT:stdin=peer
+cmd=foreground:seq=2:exec=ze -:stdin=ze-bgp:timeout=60s
+
+expect=exit:code=0
+expect=stderr:contains=direct-script
+expect=stderr:contains=rib to
+expect=stderr:contains=restart ze
+expect=stderr:contains=RIB-TO-RELOAD-REFUSED: reload refused whole, daemon still serving
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=peer restart required
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

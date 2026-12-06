@@ -1,0 +1,215 @@
+# QUESTION: On a config that loads `bgp-adj-rib-in` via `bgp-rpki`, when peer A
+# carrying `rib { to disable; from enable; }` sends a route, does `bgp-adj-rib-in`
+# store nothing from peer A and replay nothing from peer A to peer B (at peer-up
+# or on explicit `request bgp adj-rib-in replay`), while `bgp-rpki` runs without
+# error, subscribed scripts still receive peer A's route, and a normal control
+# peer C's route IS stored and replayed to peer B?
+# A unit test cannot decide this because it spans live RPKI validation, UP state
+# projection of `rib-to-disable` into `bgp-adj-rib-in`, live `show bgp adj-rib-in`
+# storage queries, live peer-up self-replay, and explicit replay wire bytes.
+#
+# VALIDATES: spec-exabgp-origin-intake-compatibility AC-26 (design item 9).
+# PREVENTS: `bgp-adj-rib-in` storing routes from a `rib { to disable; }` peer or
+#           replaying them to other peers when `bgp-rpki` loads the store, or
+#           `bgp-rpki` failing on routes from such a peer.
+#
+# NON-VACUITY:
+#   1. Peer A (127.0.0.1, AS 65001, `rib { to disable; from enable; }`) sends
+#      10.0.1.0/24 (180A0001). `collector` records 10.0.1.0/24 in collector.log
+#      (proving peer A's route entered Ze and was not dropped on import).
+#   2. Only AFTER collector recorded 10.0.1.0/24, control Peer C (127.0.0.3,
+#      AS 65003, normal) sends 10.0.2.0/24 (180A0002, origin-as 65001, VRP Valid).
+#      `show bgp adj-rib-in` holds 10.0.2.0/24 and holds NOTHING for 10.0.1.0/24.
+#   3. Peer B (127.0.0.2, AS 65002, normal) then starts: it receives peer C's
+#      10.0.2.0/24 on peer-up self-replay (seq=1) and EOR (seq=2), and again on
+#      explicit `request bgp adj-rib-in replay 127.0.0.2 0` (seq=3), while
+#      rejecting peer A's 10.0.1.0/24 (`reject=bgp:conn=1:scope=announced:pattern=180A0001`).
+
+option=storage:value=disk
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT3
+EOF_INIT
+
+# Peer A -- eBGP, AS 65001, `rib { to disable; from enable; }`. Sends 10.0.1.0/24.
+stdin=peerA:terminator=EOF_PEERA
+option=tcp_connections:value=1
+option=asn:value=65001
+option=open:value=router-id:id=127.0.0.1
+option=linger:value=true
+option=update:value=send-route:prefix=10.0.1.0/24:origin-as=65001:next-hop=192.0.2.1
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEERA
+
+# Peer C -- eBGP, AS 65003, normal control source. Holds 10.0.2.0/24 until
+# collector has recorded peerA's 10.0.1.0/24.
+stdin=peerC:terminator=EOF_PEERC
+option=tcp_connections:value=1
+option=asn:value=65003
+option=open:value=router-id:id=127.0.0.3
+option=linger:value=true
+option=await-file:path=collector.got-peerA
+option=update:value=send-route:prefix=10.0.2.0/24:origin-as=65001:next-hop=192.0.2.3
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_PEERC
+
+# Peer B -- eBGP, AS 65002, normal. Started strictly after peerC's 10.0.2.0/24
+# is stored in bgp-adj-rib-in. Receives 10.0.2.0/24 (180A0002) on peer-up
+# replay + EOR, and again on explicit replay; MUST NEVER receive peerA's
+# 10.0.1.0/24 (180A0001).
+stdin=peerB:terminator=EOF_PEERB
+option=tcp_connections:value=1
+option=asn:value=65002
+option=open:value=router-id:id=127.0.0.2
+option=linger:value=true
+expect=bgp:conn=1:seq=1:announced=180A0002
+expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+action=rewrite:conn=1:seq=2:source=marker-peerup:dest=peerB.peerup-done
+expect=bgp:conn=1:seq=3:announced=180A0002
+action=rewrite:conn=1:seq=3:source=marker-explicit:dest=peerB.explicit-done
+reject=bgp:conn=1:scope=announced:pattern=180A0001
+EOF_PEERB
+
+tmpfs=marker-peerup:terminator=EOF_M_PEERUP
+peerB received peerC peer-up replay and EOR
+EOF_M_PEERUP
+
+tmpfs=marker-explicit:terminator=EOF_M_EXPLICIT
+peerB received peerC explicit replay
+EOF_M_EXPLICIT
+
+tmpfs=adj-rib-in-to-disable.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main { ip 127.0.0.1; port $PORT3; }
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+		receive {
+			from none;
+		}
+		send {
+			to none;
+		}
+	}
+	endpoint rpki {
+		internal bgp-rpki;
+	}
+	endpoint adj-rib-in {
+		internal bgp-adj-rib-in;
+	}
+	endpoint collector {
+		external {
+			run "le test fixture plugin/bus-bgp-collector collector.log";
+		}
+		encoding json;
+	}
+	participant /bgp/peer/peerA {
+		rib {
+			to disable;
+			from enable;
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.254;
+	rpki {
+		cache-server 127.0.0.1 {
+			trusted-network true;
+			port $PORT2;
+		}
+	}
+	filter {
+		import { final accept; }
+		export { final accept; }
+	}
+	peer peerA {
+		connection {
+			remote { ip 127.0.0.1; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65001; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+	peer peerB {
+		connection {
+			remote { ip 127.0.0.2; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65002; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+		timer { connect-retry 2; }
+	}
+	peer peerC {
+		connection {
+			remote { ip 127.0.0.3; }
+			local { ip 127.0.0.1; accept false; }
+		}
+		session {
+			asn { local 65000; remote 65003; }
+			family { ipv4/unicast { prefix { maximum 10000; } } }
+			capability { graceful-restart disable; }
+		}
+		behavior { group-updates disable; }
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=rtr:exec=le mock rtr --port $PORT2 --vrp 10.0.0.0/8,24,65001:ready=le mock rtr: listening on
+cmd=background:seq=3:name=peerA:exec=le test peer --port $PORT:stdin=peerA
+cmd=background:seq=4:name=peerC:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=peerC
+cmd=background:seq=5:name=daemon:exec=ze start adj-rib-in-to-disable.conf:ready=Ze running.
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# 1. Confirm peerA's 10.0.1.0/24 reached Ze and its subscribed script.
+cmd=foreground:seq=6:exec=le test fixture plugin/bus-assert-implied poll-file-contains collector.log 10.0.1.0/24:exit=0
+
+# 2. Release control peerC and wait until 10.0.2.0/24 is stored in bgp-adj-rib-in.
+cmd=foreground:seq=7:exec=le test fixture plugin/bus-touch-file collector.got-peerA:exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp adj-rib-in" 10.0.2.0/24:exit=0
+
+# 3. bgp-adj-rib-in holds peerC's 10.0.2.0/24 and holds NOTHING from peerA.
+cmd=foreground:seq=9:exec=ze cli -c "show bgp adj-rib-in":exit=0
+expect=stdout:contains=10.0.2.0/24
+reject=stdout:contains=10.0.1.0/24
+
+# 4. Start peerB strictly after storage: peerB gets peerC's 10.0.2.0/24 on
+# peer-up replay and on explicit replay, and NEVER peerA's 10.0.1.0/24.
+cmd=background:seq=10:name=peerB:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=peerB
+cmd=foreground:seq=11:exec=le test fixture plugin/bus-wait-file peerB.peerup-done:exit=0
+cmd=foreground:seq=12:exec=ze cli -c "request bgp adj-rib-in replay 127.0.0.2 0":exit=0
+cmd=foreground:seq=13:exec=le test fixture plugin/bus-wait-file peerB.explicit-done:exit=0
+
+cmd=stop:seq=14:name=daemon:signal=term
+cmd=stop:seq=15:name=peerB
+cmd=stop:seq=16:name=peerC
+cmd=stop:seq=17:name=peerA
+cmd=stop:seq=18:name=rtr
