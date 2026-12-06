@@ -62,7 +62,7 @@ func TestAPISetFixtureRefusesBadDeclarations(t *testing.T) {
 func TestAPISetFixtureKeepsTokenAndValueBoundaries(t *testing.T) {
 	for _, value := range []string{"", "target:65000:1"} {
 		t.Run(value, func(t *testing.T) {
-			tc, err := parseETFile("fixture=api-set:path=policy prefix-list sample entry 2001:db8::/32 action:value=" + value)
+			tc, err := parseETFile("fixture=api-set:path=policy statement sample rule documentation when prefix 2001:db8::/32 le:value=" + value)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -70,7 +70,7 @@ func TestAPISetFixtureKeepsTokenAndValueBoundaries(t *testing.T) {
 				t.Fatal("fixture was not retained as an ordered step")
 			}
 			fixture := tc.Fixtures[0]
-			if fixture.path[4] != "2001:db8::/32" || fixture.value != value {
+			if fixture.path[7] != "2001:db8::/32" || fixture.value != value {
 				t.Fatalf("fixture boundaries changed: %+v", fixture)
 			}
 			if tc.Steps[0].Type != StepFixture || tc.Steps[0].FixtureIndex != 0 {

@@ -17,7 +17,7 @@ import (
 // parent layers with no peers and parents that inheritance could otherwise repair.
 func TestPolicyFinalConfiguration(t *testing.T) {
 	for _, direction := range []string{"import", "export"} {
-		for _, final := range []string{"accept", "reject"} {
+		for _, final := range []string{"accept", "deny"} {
 			t.Run(direction+"/"+final, func(t *testing.T) {
 				_, err := config.LoadConfig("bgp { filter { "+direction+" { final "+final+"; } } }", "", nil)
 				if err != nil {
@@ -50,7 +50,7 @@ func TestPolicyFinalConfiguration(t *testing.T) {
 		if err == nil {
 			t.Fatalf("obsolete %s policy loaded", direction)
 		}
-		if !strings.Contains(err.Error(), "bgp/filter/"+direction) || !strings.Contains(err.Error(), "write:") || !strings.Contains(err.Error(), "accept|reject") {
+		if !strings.Contains(err.Error(), "bgp/filter/"+direction) || !strings.Contains(err.Error(), "write:") || !strings.Contains(err.Error(), "accept|deny") {
 			t.Fatalf("refusal lacks path and schema-driven correction: %v", err)
 		}
 		// An unknown final is the one value refusal: the setting path with
@@ -63,10 +63,30 @@ func TestPolicyFinalConfiguration(t *testing.T) {
 		want := "parse config: line 1: bgp filter " + direction + " final: \"permit\" is not an accepted value\n" +
 			"final accepts only these values:\n" +
 			"  accept  Accept a route that passes every filter\n" +
-			"  reject  Reject a route that passes every filter\n" +
-			"fix: final <accept|reject>;"
+			"  deny    Deny a route that passes every filter\n" +
+			"fix: final <accept|deny>;"
 		if err.Error() != want {
 			t.Fatalf("unknown-final refusal:\n got: %q\nwant: %q", err.Error(), want)
+		}
+	}
+}
+
+// TestPolicyFinalRejectIsRefused proves the retired final value is refused at
+// load, never read as deny, and that the refusal names the value to write.
+func TestPolicyFinalRejectIsRefused(t *testing.T) {
+	for _, direction := range []string{"import", "export"} {
+		_, err := config.LoadConfig("bgp { filter { "+direction+" { final reject; } } }", "", nil)
+		if err == nil {
+			t.Fatalf("retired final reject loaded for %s", direction)
+		}
+		for _, want := range []string{
+			"bgp filter " + direction + " final: \"reject\" is not an accepted value",
+			"  deny    Deny a route that passes every filter",
+			"fix: final <accept|deny>;",
+		} {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("final reject refusal lacks %q: %v", want, err)
+			}
 		}
 	}
 }
@@ -140,7 +160,7 @@ func TestPolicyInactiveContainerIsAbsent(t *testing.T) {
 // leaves the other direction absent, rather than treating both as empty chains.
 func TestPolicyFinalOnlyPeer(t *testing.T) {
 	for _, direction := range []string{"import", "export"} {
-		for _, final := range []string{"accept", "reject"} {
+		for _, final := range []string{"accept", "deny"} {
 			tree := config.NewTree()
 			bgp := buildBGPBlock()
 			peer := buildMinimalPeer("192.0.2.2", "65001", "auto")
@@ -175,7 +195,7 @@ func TestPolicyFinalOnlyPeer(t *testing.T) {
 // TestPolicyDynamicTemplateFinal proves a group's final replaces the global
 // final without losing cumulative filters or automatic loop detection.
 func TestPolicyDynamicTemplateFinal(t *testing.T) {
-	for _, final := range []string{"accept", "reject"} {
+	for _, final := range []string{"accept", "deny"} {
 		tree, err := config.ParseTreeWithYANG(parityConfig, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -235,7 +255,7 @@ func TestPolicySetSyntaxRefusals(t *testing.T) {
 		if err == nil {
 			t.Fatalf("invalid set policy loaded: %s", statement)
 		}
-		for _, want := range []string{"bgp/filter/", "write:", "accept|reject"} {
+		for _, want := range []string{"bgp/filter/", "write:", "accept|deny"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Fatalf("set refusal lacks %q: %v", want, err)
 			}
@@ -250,8 +270,8 @@ func TestPolicySetSyntaxRefusals(t *testing.T) {
 	want := "parse config: line 1: bgp filter export final: \"permit\" is not an accepted value\n" +
 		"final accepts only these values:\n" +
 		"  accept  Accept a route that passes every filter\n" +
-		"  reject  Reject a route that passes every filter\n" +
-		"fix: set bgp filter export final <accept|reject>"
+		"  deny    Deny a route that passes every filter\n" +
+		"fix: set bgp filter export final <accept|deny>"
 	if err.Error() != want {
 		t.Fatalf("unknown-final set refusal:\n got: %q\nwant: %q", err.Error(), want)
 	}

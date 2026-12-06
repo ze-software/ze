@@ -182,10 +182,10 @@ func TestOSPFRedistSelfImportRejected(t *testing.T) {
 	assert.True(t, ok, "source 'ospf' registered; matches consumer name so self-import is auto-rejected")
 }
 
-// staticTagChain is the export chain `filters [ static-e1 ]; final reject;`
-// compiles to when static-e1 is a modify instance matching tag 7 that sets
-// metric 50, metric-type type-1 and tag 900: it accepts only those routes,
-// with those sets.
+// staticTagChain is what the export chain `filters [ static-e1 ]; final deny;`
+// compiles to when static-e1 is a policy statement whose one rule is
+// `when { tag [ 7 ]; } set { metric 50; metric-type type-1; tag 900; } action accept;`:
+// it accepts only those routes, with those sets.
 type staticTagChain struct{}
 
 func (staticTagChain) Evaluate(r ribpolicy.Route) ribpolicy.Verdict {

@@ -28,16 +28,18 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	hubyang "github.com/ze-software/ze/internal/component/hub/yang"
+	policyyang "github.com/ze-software/ze/internal/component/policy/yang"
 )
 
 // testModules names the modules this file's model is built from: the closure of
 // what the leaves under test need.
 func testModules() map[string]string {
 	return map[string]string{
-		// ze-bgp-conf imports ze-hub-conf, so the closure carries both.
-		"ze-hub-conf.yang": hubyang.ZeHubConf.SourceText(),
-		"ze-bgp-conf.yang": bgpyang.ZeBGPConf.SourceText(),
-		"ze-rpki.yang":     rpkiyang.ZeRPKI.SourceText(),
+		// ze-bgp-conf imports ze-hub-conf and ze-policy-conf, so the closure carries them.
+		"ze-hub-conf.yang":    hubyang.ZeHubConf.SourceText(),
+		"ze-policy-conf.yang": policyyang.ZePolicyConf.SourceText(),
+		"ze-bgp-conf.yang":    bgpyang.ZeBGPConf.SourceText(),
+		"ze-rpki.yang":        rpkiyang.ZeRPKI.SourceText(),
 	}
 }
 

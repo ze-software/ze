@@ -282,7 +282,7 @@ func TestParseIRRConfigUsesIRR(t *testing.T) {
 // mistaken for a filter, while either final leaves real IRR references visible.
 func TestIRRPolicyFinalOnlyDoesNotEnroll(t *testing.T) {
 	for _, direction := range []string{"import", "export"} {
-		for _, final := range []string{"accept", "reject"} {
+		for _, final := range []string{"accept", "deny"} {
 			policy := map[string]any{"final": final}
 			level := map[string]any{"filter": map[string]any{direction: policy}}
 			if chainReferencesIRR(level) {

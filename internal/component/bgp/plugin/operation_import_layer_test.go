@@ -74,7 +74,7 @@ func TestBGPOperationDecomposerInheritedImportChangeModifiesPeer(t *testing.T) {
 	t.Run("bgp-level", func(t *testing.T) {
 		active := `{"bgp":{"filter":{"import":{"final":"accept"}},"peer":{"edge":` + rfc8212EdgePeer + `}}}`
 		candidate := `{"bgp":{"filter":{"import":{"final":"deny"}},"peer":{"edge":` + rfc8212EdgePeer + `}}}`
-		ops := decomposeImportLayer(t, active, candidate, `{"bgp/filter/import/final":{"old":"accept","new":"reject"}}`)
+		ops := decomposeImportLayer(t, active, candidate, `{"bgp/filter/import/final":{"old":"accept","new":"deny"}}`)
 		requireModifyEdgeAndResidual(t, ops)
 	})
 	t.Run("group-level", func(t *testing.T) {

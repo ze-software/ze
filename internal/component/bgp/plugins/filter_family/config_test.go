@@ -118,7 +118,7 @@ func cloneMap(m map[string]any) map[string]any {
 // effective at global/group levels and distinguishes a final-only empty policy.
 func TestExportPolicyFinalDoesNotHideReferences(t *testing.T) {
 	instances := map[string]*familyFilter{"Kill": {action: actionTearDown}}
-	for _, final := range []string{"accept", "reject"} {
+	for _, final := range []string{"accept", "deny"} {
 		empty := map[string]any{"filter": map[string]any{
 			"export": map[string]any{"final": final},
 		}}

@@ -27,10 +27,10 @@ import (
 func TestWorkbenchHTTPPendingMarkerBelongsToTheEditingAccount(t *testing.T) {
 	const content = `policy {
     prefix-list alpha {
-        entry 192.0.2.0/24 { action accept; }
+        entry documentation { prefix 192.0.2.0/24; le 24; }
     }
     prefix-list beta {
-        entry 198.51.100.0/24 { action accept; }
+        entry documentation { prefix 198.51.100.0/24; le 24; }
     }
 }`
 	schema, err := config.YANGSchema()
@@ -76,17 +76,17 @@ func TestWorkbenchHTTPPendingMarkerBelongsToTheEditingAccount(t *testing.T) {
 	assert.Equal(t, clean, renderMarkers("testuser"), "a fresh editor must render both clean rows")
 	terminal := HandleCLITerminalWithDispatchAuthorizerAndAudit(manager, schema, tree, nil, nil, nil)
 	answer := runTerminalCommandForm(t, terminal, url.Values{
-		"command": {"set policy prefix-list alpha entry 192.0.2.0/24 action reject"},
+		"command": {"set policy prefix-list alpha entry documentation le 32"},
 		"mode":    {terminalModeConfig},
 	})
 	require.NotContains(t, answer.Output, "error:")
 	require.Equal(t, 1, manager.ChangeCount("testuser"))
 	entry := walkTree(manager.snapshotTree("testuser"), schema,
-		[]string{"policy", "prefix-list", "alpha", "entry", "192.0.2.0/24"})
+		[]string{"policy", "prefix-list", "alpha", "entry", "documentation"})
 	require.NotNil(t, entry)
-	action, found := entry.Get("action")
+	upper, found := entry.Get("le")
 	require.True(t, found)
-	require.Equal(t, "reject", action)
+	require.Equal(t, "32", upper)
 
 	pending := map[string]bool{"alpha": true, "beta": false}
 	assert.Equal(t, pending, renderMarkers("testuser"), "only the edited list entry may be marked")

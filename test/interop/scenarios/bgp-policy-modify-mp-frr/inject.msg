@@ -8,9 +8,10 @@
 # (4-octet, the injector's ASN pinned in inject-args). An IPv6 next hop is
 # ::ffff:172.30.0.9 and an IPv4 one 172.30.0.9.
 #
-# Ze's import chain on this peer is `prefix-list-INJECT-IN`, a match on
-# prefix-list INJECT-IN, which accepts 2001:db8:1::/48, 10.61.1.0/24 and everything under 2001:db8:100::/48,
-# and rejects every other prefix by the implicit deny (ze.conf).
+# Ze's import chain on this peer is the statement `prefix-list-INJECT-IN`,
+# whose rule passes a route in prefix-list INJECT-IN on to `final accept`:
+# 2001:db8:1::/48, 10.61.1.0/24 and everything under 2001:db8:100::/48
+# (`le 128`). Its `default deny` refuses every other prefix (ze.conf).
 option=tcp_connections:value=1
 # Bind all interfaces: the default is loopback only, which Ze cannot dial from
 # another container.

@@ -104,8 +104,8 @@ func TestConfigKeyDOMIDsRemainDistinct(t *testing.T) {
 // producer-built links, then reads both the candidate and the rendered field.
 func TestGraphicalPrefixKeyURLSaveReadback(t *testing.T) {
 	mgr, terminal := newYANGTerminal(t)
-	webTerminalLine(t, terminal, "", `set policy prefix-list edge entry 192.0.2.0/24 action accept`)
-	path := []string{"policy", "prefix-list", "edge", "entry", "192.0.2.0/24"}
+	webTerminalLine(t, terminal, "", `set ospf areas area 0.0.0.1 ranges range 192.0.2.0/24 advertise advertise`)
+	path := []string{"ospf", "areas", "area", "0.0.0.1", "ranges", "range", "192.0.2.0/24"}
 	renderer, err := NewRenderer()
 	require.NoError(t, err)
 	list := buildFragmentData(mgr.schema, mgr.snapshotTree("testuser"), path[:len(path)-1])
@@ -118,7 +118,7 @@ func TestGraphicalPrefixKeyURLSaveReadback(t *testing.T) {
 			}
 		}
 	}
-	require.Equal(t, "/show/policy/prefix-list/edge/entry/192.0.2.0%2F24/", entryURL)
+	require.Equal(t, "/show/ospf/areas/area/0.0.0.1/ranges/range/192.0.2.0%2F24/", entryURL)
 	parsed, err := ParseURL(httptest.NewRequestWithContext(t.Context(), http.MethodGet, entryURL, http.NoBody))
 	require.NoError(t, err)
 	require.Equal(t, path, parsed.Path)
@@ -126,35 +126,36 @@ func TestGraphicalPrefixKeyURLSaveReadback(t *testing.T) {
 	require.NotEmpty(t, data.Fields)
 	var fieldPath string
 	for _, field := range data.Fields {
-		if field.Leaf == "action" {
+		if field.Leaf == "advertise" {
 			fieldPath = field.Path
 		}
 	}
 	require.Equal(t, encodeConfigPath(path), fieldPath)
 	target := configSetURL(fieldPath)
-	form := url.Values{"leaf": {"action"}, "value": {"reject"}}
+	form := url.Values{"leaf": {"advertise"}, "value": {"not-advertise"}}
 	req := authedRequest(t, http.MethodPost, target, form)
 	req.Header.Set("HX-Request", "true")
 	rec := httptest.NewRecorder()
 	HandleConfigSetWithAuthorizer(mgr, mgr.schema, renderer, nil)(rec, req)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	value, exists := walkTree(mgr.snapshotTree("testuser"), mgr.schema, path).Get("action")
+	value, exists := walkTree(mgr.snapshotTree("testuser"), mgr.schema, path).Get("advertise")
 	require.True(t, exists)
-	assert.Equal(t, "reject", value)
+	assert.Equal(t, "not-advertise", value)
 	reload := authedRequest(t, http.MethodGet, fragmentURL(fieldPath), nil)
 	shown := httptest.NewRecorder()
 	HandleFragment(renderer, mgr.schema, mgr.snapshotTree("testuser"), mgr, false, nil)(shown, reload)
 	require.Equal(t, http.StatusOK, shown.Code, shown.Body.String())
-	assert.Contains(t, shown.Body.String(), `value="reject" selected`)
+	// The advertise editor of this literal-key entry, not merely some select, shows the saved value.
+	assert.Regexp(t, `id="`+fieldInputID(fieldPath, "advertise")+`"[^>]*>(?:[^<]|</?option[^>]*>)*?<option value="not-advertise" selected`, shown.Body.String())
 	// Read-only denial and schema rejection keep the same literal-key candidate.
 	denied := httptest.NewRecorder()
-	HandleConfigSetWithAuthorizer(mgr, mgr.schema, renderer, fakeAuthorizer{allowEdit: false})(denied, authedRequest(t, http.MethodPost, target, url.Values{"leaf": {"action"}, "value": {"accept"}}))
+	HandleConfigSetWithAuthorizer(mgr, mgr.schema, renderer, fakeAuthorizer{allowEdit: false})(denied, authedRequest(t, http.MethodPost, target, url.Values{"leaf": {"advertise"}, "value": {"advertise"}}))
 	assert.Equal(t, http.StatusForbidden, denied.Code)
 	invalid := httptest.NewRecorder()
-	HandleConfigSetWithAuthorizer(mgr, mgr.schema, renderer, nil)(invalid, authedRequest(t, http.MethodPost, target, url.Values{"leaf": {"action"}, "value": {"invented"}}))
+	HandleConfigSetWithAuthorizer(mgr, mgr.schema, renderer, nil)(invalid, authedRequest(t, http.MethodPost, target, url.Values{"leaf": {"advertise"}, "value": {"invented"}}))
 	assert.Equal(t, http.StatusBadRequest, invalid.Code)
-	value, _ = walkTree(mgr.snapshotTree("testuser"), mgr.schema, path).Get("action")
-	assert.Equal(t, "reject", value)
+	value, _ = walkTree(mgr.snapshotTree("testuser"), mgr.schema, path).Get("advertise")
+	assert.Equal(t, "not-advertise", value)
 }
 
 // TestRelatedToolKeyIDsKeepTokenBoundaries protects distinct pinned overlays
