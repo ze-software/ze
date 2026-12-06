@@ -351,11 +351,16 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 	// goroutine still owns the wire until it has written the family-specific
 	// routes below, so a concurrent plugin command must still be queued rather
 	// than overtake them.
+	drainedBelowCap := false
 	if processed > 0 {
 		p.opQueue = p.opQueue[processed:]
+		drainedBelowCap = len(p.opQueue) < p.opQueueMax
 	}
 	p.mu.Unlock()
 	queueLocked = false
+	if drainedBelowCap {
+		p.clearOpQueueFullIfWarned()
+	}
 
 	if queueLen > 0 {
 		routesLogger().Debug("processed queue ops", "peer", addr, "processed", processed, "remaining", len(p.opQueue), "teardown", hasTeardown)
@@ -713,19 +718,30 @@ func (p *Peer) drainAndCloseQueueGate(session *Session, addr string, opMaxMsgSiz
 			// queued for the next session, and an operation already sent or
 			// dropped here must not be drained again there.
 			p.opQueue = p.opQueue[finalProcessed:]
+			drainedBelowCap := len(p.opQueue) < p.opQueueMax
 			p.mu.Unlock()
 			queueLocked = false
+			if drainedBelowCap {
+				p.clearOpQueueFullIfWarned()
+			}
 			p.runQueuedTeardown(session, addr, op)
 			return true
 		default:
 			panic("BUG: invalid queued peer operation")
 		}
 	}
+	drainedBelowCap := false
 	if finalProcessed > 0 {
 		p.opQueue = p.opQueue[finalProcessed:]
+		drainedBelowCap = len(p.opQueue) < p.opQueueMax
 		routesLogger().Debug("drained queued ops before the end-of-rib", "peer", addr, "count", finalProcessed)
 	}
 	session.sendingInitialRoutes.Store(0)
+	p.mu.Unlock()
+	queueLocked = false
+	if drainedBelowCap {
+		p.clearOpQueueFullIfWarned()
+	}
 	return false
 }
 

@@ -56,6 +56,7 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/network"
@@ -931,7 +932,7 @@ func (r *Reactor) StartPeers() error {
 	// path, and one added before it is in this copy (Reactor.peersStarted).
 	peersToStart := r.openPeerStartBarrier()
 	for _, peer := range peersToStart {
-		peer.StartWithContext(r.ctx)
+		r.startPeerOrHoldOpenTooLarge(peer)
 	}
 	reactorLogger().Info("bgp peers started")
 	return nil
@@ -1625,6 +1626,9 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 		r.abortStartup()
 		return err
 	}
+	// Subscribe to plugin participant exits after r.api is initialized so any
+	// replay fence owner that exits lowers its hold instead of wedging forwarding.
+	r.subscribeReplayFenceExit()
 
 	// Run post-start hook after API server is ready.
 	// This wires deferred components that depend on the Dispatcher.
@@ -1737,7 +1741,7 @@ func (r *Reactor) StartWithContext(ctx context.Context) error {
 		barrierPeers := r.openPeerStartBarrierLocked()
 		r.mu.Unlock()
 		for _, peer := range barrierPeers {
-			peer.StartWithContext(r.ctx)
+			r.startPeerOrHoldOpenTooLarge(peer)
 		}
 	}
 	// When externalServer: peers deferred to StartPeers() call after all
@@ -1936,6 +1940,33 @@ func (r *Reactor) startSignalHandler() {
 		)
 	})
 	r.signals.StartWithContext(r.ctx)
+}
+
+// subscribeReplayFenceExit watches bus:participant-exit on the plugin server so
+// a replay-fence owner that exits before calling `plugin session ready` lowers
+// its hold instead of wedging live forwards for the session.
+func (r *Reactor) subscribeReplayFenceExit() {
+	if r.api == nil {
+		return
+	}
+	unsub := events.BusParticipantExit.Subscribe(r.api, func(ev events.ParticipantExitEvent) {
+		r.releaseReplayFenceOwner(ev.Endpoint)
+	})
+	r.eventBusUnsubs = append(r.eventBusUnsubs, unsub)
+}
+
+// releaseReplayFenceOwner releases any replay-fence hold owned by owner across
+// every published peer without taking r.mu.
+func (r *Reactor) releaseReplayFenceOwner(owner string) {
+	if owner == "" {
+		return
+	}
+	if r.peerList.Load() == nil {
+		return
+	}
+	for _, peer := range r.publishedPeers() {
+		peer.releaseReplayFenceOwner(owner, "owner-exited")
+	}
 }
 
 // releaseEventSubscriptions unsubscribes every EventBus handler registered by

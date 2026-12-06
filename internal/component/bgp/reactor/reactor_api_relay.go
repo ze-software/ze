@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/bgp/message"
@@ -250,10 +251,13 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 
 	// A receipt is Session-wide. Resolving it is bounded by this call's routes
 	// and creates neither a per-route authority cache nor an address fallback.
-	// Reused across routes: scanAttrBlock replaces the contents each call, so one
-	// slice serves the whole replay instead of allocating per route.
+	// Reused across routes: scanAttrBlock replaces the contents each call, and
+	// scratch avoids borrowing a second read-pool buffer alongside out so a
+	// 1-slot pool can never deadlock itself.
 	var spansBuf [16]relayAttrSpan
 	spans := spansBuf[:0]
+	var scratch relayBuildScratch
+	waitedForPool := false
 
 	var lastErr error
 	relayed := 0
@@ -342,7 +346,28 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 			i += run
 			continue
 		}
-		update, updateID, consumed, buildErr := a.buildRelayUpdate(routes[i:i+run], &src, &spans)
+		var (
+			update   *ReceivedUpdate
+			updateID uint64
+			consumed int
+			needExt  bool
+			buildErr error
+		)
+		for {
+			update, updateID, consumed, needExt, buildErr = a.buildRelayUpdateWithScratch(routes[i:i+run], &src, &spans, &scratch)
+			if !errors.Is(buildErr, errRelayBufferPool) {
+				break
+			}
+			if !waitedForPool {
+				waitedForPool = true
+				fwdLogger().Info("relay-stored-route: waiting for read buffer pool",
+					"source", route.SourcePeer, "destination", destination, "family", route.Family)
+			}
+			if waitErr := a.awaitRelayReadBuf(ctx, targets, &src, bound, needExt); waitErr != nil {
+				buildErr = waitErr
+				break
+			}
+		}
 		if buildErr != nil {
 			// The whole run is dropped, not just its first route. Every reason
 			// buildRelayUpdate refuses is read off the fields the run shares --
@@ -351,16 +376,27 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 			// size-derived refusal cannot fire for a run, because the fill loop
 			// stops at the ceiling rather than overrunning it, and reports too
 			// large only when a SINGLE route cannot be encoded.
+			refusalClass := forwardRecoveryFailed
+			if errors.Is(buildErr, errRelayNoSource) {
+				refusalClass = forwardSourceMissing
+			}
 			for _, peer := range targets {
-				peer.recordRefusal(forwardRecoveryFailed, run, refusalDetail{})
+				peer.recordRefusal(refusalClass, run, refusalDetail{})
 			}
 			fwdLogger().Error("relay-stored-route: reconstruction failed",
 				"code", codeDoctorBGPForwardSuppressed,
 				"source", route.SourcePeer, "destination", destination,
 				"family", route.Family, "routes", run, "err", buildErr)
 			lastErr = buildErr
+			if isRelayWaitAbort(buildErr) {
+				break
+			}
 			i += run
 			continue
+		}
+		if consumed < run {
+			// Remaining routes of this run will be counted when the loop visits i+consumed.
+			eligible -= run - consumed
 		}
 
 		// Drop the build-time retain LAST, and unconditionally. forwardUpdateCore
@@ -407,12 +443,31 @@ func (a *reactorAPIAdapter) relayRoutesToPeers(ctx context.Context, destination 
 			fwdLogger().Debug("relay-stored-route: suppressed for destination",
 				"source", route.SourcePeer, "destination", destination,
 				"family", route.Family, "routes", consumed)
+		case errors.Is(fwdErr, errRelayBufferPool):
+			if !waitedForPool {
+				waitedForPool = true
+				fwdLogger().Info("relay-stored-route: waiting for read buffer pool",
+					"source", route.SourcePeer, "destination", destination, "family", route.Family)
+			}
+			if waitErr := a.awaitRelayReadBuf(ctx, targets, &src, bound, needExt); waitErr != nil {
+				fwdLogger().Error("relay-stored-route: forward failed",
+					"code", codeDoctorBGPForwardSuppressed,
+					"source", route.SourcePeer, "destination", destination,
+					"family", route.Family, "routes", consumed, "err", waitErr)
+				lastErr = waitErr
+				break
+			}
+			eligible -= consumed
+			continue
 		default:
 			fwdLogger().Error("relay-stored-route: forward failed",
 				"code", codeDoctorBGPForwardSuppressed,
 				"source", route.SourcePeer, "destination", destination,
 				"family", route.Family, "routes", consumed, "err", fwdErr)
 			lastErr = fwdErr
+		}
+		if isRelayWaitAbort(lastErr) {
+			break
 		}
 		i += consumed
 	}
@@ -496,13 +551,141 @@ func relayRunLen(routes []rpc.StoredRoute) int {
 // These maps MUST NOT be written: egress and sent-event consumers only read.
 var relayRebuiltMeta = map[string]any{filterapi.MetaKeyRebuilt: true}
 
+// relayBuildScratch holds caller-scoped decode/compaction storage for
+// buildRelayUpdateWithScratch so reconstruction consumes only ONE read-pool
+// buffer (the output WireUpdate buffer) instead of two. That prevents a 1-slot
+// read pool from deadlocking against itself during peer-up replay.
+type relayBuildScratch struct {
+	std [message.MaxMsgLen]byte
+	ext []byte
+}
+
+func (s *relayBuildScratch) buf(extended bool) []byte {
+	if !extended {
+		return s.std[:]
+	}
+	if len(s.ext) < message.ExtMsgLen {
+		s.ext = make([]byte, message.ExtMsgLen)
+	}
+	return s.ext
+}
+
+// awaitRelayReadBuf blocks peer-up replay until the needed read-buffer pool can
+// lend a buffer, or until the caller context, reactor, bound plugin owner,
+// source peer, or every destination target stops. Mirrors Session.awaitReadBuffer
+// by subscribing to pool.freed() before probing Get so no concurrent Return can
+// be missed.
+func (a *reactorAPIAdapter) awaitRelayReadBuf(ctx context.Context, targets []*Peer, src *relaySource, bound *boundForwardRequest, extended bool) error {
+	pool := bufMuxStd
+	if extended {
+		pool = bufMuxExt
+	}
+	var rctx context.Context
+	if a.r != nil {
+		a.r.mu.RLock()
+		stopping := a.r.stopping
+		rctx = a.r.ctx
+		a.r.mu.RUnlock()
+		if stopping {
+			return context.Canceled
+		}
+	}
+	var rDone <-chan struct{}
+	if rctx != nil {
+		rDone = rctx.Done()
+	}
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if rctx != nil {
+			if err := rctx.Err(); err != nil {
+				return err
+			}
+		}
+		if a.r != nil {
+			a.r.mu.RLock()
+			stopping := a.r.stopping
+			a.r.mu.RUnlock()
+			if stopping {
+				return context.Canceled
+			}
+		}
+		if bound != nil {
+			if err := bound.owner.Current(); err != nil {
+				return err
+			}
+		}
+		if src.info.peer != nil && !forwardSourceCurrent(src.info.peer, src.generation) {
+			return errRelayNoSource
+		}
+		if !anyRelayTargetLive(targets) {
+			return ErrNotConnected
+		}
+
+		// Subscribe before Get so a Return between Get and select wakes us.
+		freed := pool.freed()
+		if probe := pool.Get(); probe.Buf != nil {
+			pool.Return(probe)
+			return nil
+		}
+
+		var timerC <-chan time.Time
+		var stopTimer func()
+		if a.r != nil && a.r.clock != nil {
+			timer := a.r.clock.NewTimer(readBufferRecheck)
+			timerC = timer.C()
+			stopTimer = func() { timer.Stop() }
+		} else {
+			timer := time.NewTimer(readBufferRecheck)
+			timerC = timer.C
+			stopTimer = func() { timer.Stop() }
+		}
+
+		select {
+		case <-freed:
+			stopTimer()
+		case <-timerC:
+			stopTimer()
+		case <-ctx.Done():
+			stopTimer()
+			return ctx.Err()
+		case <-rDone:
+			stopTimer()
+			return rctx.Err()
+		}
+	}
+}
+
+func anyRelayTargetLive(targets []*Peer) bool {
+	for _, peer := range targets {
+		if peer.State() == PeerStateEstablished {
+			return true
+		}
+	}
+	return false
+}
+
+func isRelayWaitAbort(err error) bool {
+	return errors.Is(err, context.Canceled) ||
+		errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, ErrNotConnected)
+}
+
 func (a *reactorAPIAdapter) buildRelayUpdate(routes []rpc.StoredRoute, src *relaySource, spans *[]relayAttrSpan) (*ReceivedUpdate, uint64, int, error) {
+	var scratch relayBuildScratch
+	update, id, consumed, _, err := a.buildRelayUpdateWithScratch(routes, src, spans, &scratch)
+	return update, id, consumed, err
+}
+
+func (a *reactorAPIAdapter) buildRelayUpdateWithScratch(routes []rpc.StoredRoute, src *relaySource, spans *[]relayAttrSpan, scratch *relayBuildScratch) (*ReceivedUpdate, uint64, int, bool, error) {
 	// Every field read here outside the NLRI section is shared by the whole run,
 	// which is what relayRunLen guarantees, so the first route states them all.
 	route := &routes[0]
 	fam, known := family.LookupFamily(route.Family)
 	if !known {
-		return nil, 0, 0, errRelayFamily
+		return nil, 0, 0, false, errRelayFamily
 	}
 
 	// The reconstruction is emitted under the source's relabeled receive
@@ -531,10 +714,10 @@ func (a *reactorAPIAdapter) buildRelayUpdate(routes []rpc.StoredRoute, src *rela
 		case rpc.NLRIFramingSourceWire:
 			// The bytes already carry the source's framing, identifiers included.
 		case rpc.NLRIFramingUnrecorded:
-			return nil, 0, 0, errRelayNLRIFraming
+			return nil, 0, 0, false, errRelayNLRIFraming
 		default:
 			// Plugin framing codes form an open set; refuse unknown values before touching a buffer.
-			return nil, 0, 0, errRelayNLRIFraming
+			return nil, 0, 0, false, errRelayNLRIFraming
 		}
 	}
 	if route.Withdraw {
@@ -547,16 +730,16 @@ func (a *reactorAPIAdapter) buildRelayUpdate(routes []rpc.StoredRoute, src *rela
 	nhLen := hex.DecodedLen(len(route.NextHopHex))
 	firstNLRILen := hex.DecodedLen(len(route.NLRIHex))
 	if firstNLRILen == 0 || (nhLen == 0 && fam.NeedsNextHop()) {
-		return nil, 0, 0, errRelayHex
+		return nil, 0, 0, false, errRelayHex
 	}
 	if len(route.NextHopHex)%2 != 0 {
-		return nil, 0, 0, errRelayHex
+		return nil, 0, 0, false, errRelayHex
 	}
 	if nhLen > maxNextHopLen {
 		if fam == family.IPv4Unicast {
-			return nil, 0, 0, errRelayNextHopLen
+			return nil, 0, 0, false, errRelayNextHopLen
 		}
-		return nil, 0, 0, errRelayTooLarge
+		return nil, 0, 0, false, errRelayTooLarge
 	}
 	var nextHopBuf [maxNextHopLen]byte
 	nextHop := nextHopBuf[:nhLen]
@@ -565,60 +748,52 @@ func (a *reactorAPIAdapter) buildRelayUpdate(routes []rpc.StoredRoute, src *rela
 	// route. A hand-rolled decoder was tried here and reverted: it was premised
 	// on an allocation that measurement showed does not happen.
 	if _, err := hex.Decode(nextHop, []byte(route.NextHopHex)); err != nil {
-		return nil, 0, 0, errRelayHex
+		return nil, 0, 0, false, errRelayHex
 	}
 
-	// Decode the stored attribute block and NLRI run into ONE pooled scratch
-	// buffer rather than separate heap slices. A stored AttrHex from a 4K
-	// multiprotocol UPDATE still carries the source's full MP_REACH_NLRI (up to
-	// ~4073 bytes), so decoding AttrHex and all run NLRIs side-by-side would
-	// exceed 4K and demand a 64K bufMuxExt slot even on standard 4K peers.
-	// Compacting surviving attributes in place after scanAttrBlock strips
-	// MP_REACH/MP_UNREACH first, leaving the rest of the 4K scratch buffer free
-	// for the contiguous NLRI region.
+	// Decode the stored attribute block and NLRI run into the caller-scoped
+	// scratch buffer so reconstruction borrows only ONE read-pool slot (out)
+	// rather than two. Compacting surviving attributes in place after
+	// scanAttrBlock strips MP_REACH/MP_UNREACH first, leaving the rest of the
+	// 4K scratch buffer free for the contiguous NLRI region.
 	//
 	// Coalescing also respects the source's negotiated message limit: a standard
 	// 4K source never sent an UPDATE body above stdBodyMax, so capping coalescing
-	// there keeps both scratch and output in bufMuxStd. If an extended source
-	// asks bufMuxExt and the 64K pool is exhausted, fall back to a 4K scratch
-	// when the attribute block fits so replay degrades cleanly to 4K frames.
+	// there keeps output in bufMuxStd. If an extended source cannot allocate any
+	// 64K block under the current shared budget and attributes fit in 4K, cap
+	// coalescing at stdBodyMax so replay degrades cleanly to 4K frames.
 	attrsNeedExt := attrLen > message.MaxMsgLen
 	coalesceMax := stdBodyMax
 	wantExt := attrsNeedExt
 	if srcExtMsg {
-		coalesceMax = maxUpdateBodyLen
-		if !wantExt {
-			runNLRILen := 0
-			for i := range routes {
-				runNLRILen += pathIDLen + hex.DecodedLen(len(routes[i].NLRIHex))
-				if runNLRILen > stdBodyMax {
-					wantExt = true
-					break
+		extAlloc, _ := bufMuxExt.Stats()
+		if attrsNeedExt || extAlloc > 0 || bufMuxExt.lendable() > 0 {
+			coalesceMax = maxUpdateBodyLen
+			if !wantExt {
+				runNLRILen := 0
+				for i := range routes {
+					runNLRILen += pathIDLen + hex.DecodedLen(len(routes[i].NLRIHex))
+					if runNLRILen > stdBodyMax {
+						wantExt = true
+						break
+					}
 				}
 			}
 		}
 	}
-	scratch := getReadBuf(wantExt)
-	if scratch.Buf == nil && wantExt && !attrsNeedExt {
-		scratch = getReadBuf(false)
-		coalesceMax = stdBodyMax
+	scratchSlice := scratch.buf(wantExt)
+	if attrLen > len(scratchSlice) {
+		return nil, 0, 0, false, errRelayTooLarge
 	}
-	if scratch.Buf == nil {
-		return nil, 0, 0, errRelayBufferPool
-	}
-	defer func() { returnReadBuffer(scratch) }()
-	if attrLen > len(scratch.Buf) {
-		return nil, 0, 0, errRelayTooLarge
-	}
-	attrs := scratch.Buf[:attrLen]
+	attrs := scratchSlice[:attrLen]
 	if _, err := hex.Decode(attrs, []byte(route.AttrHex)); err != nil {
-		return nil, 0, 0, errRelayHex
+		return nil, 0, 0, false, errRelayHex
 	}
 
 	scanned, ok := scanAttrBlock(*spans, attrs)
 	*spans = scanned
 	if !ok {
-		return nil, 0, 0, errRelayAttrs
+		return nil, 0, 0, false, errRelayAttrs
 	}
 
 	if len(nextHop) == 0 && !fam.NeedsNextHop() {
@@ -638,17 +813,17 @@ func (a *reactorAPIAdapter) buildRelayUpdate(routes []rpc.StoredRoute, src *rela
 		case 4:
 			if _, _, value, found := attribute.AttrFind(attrs, attribute.AttrNextHop); found {
 				if len(value) != 4 {
-					return nil, 0, 0, errRelayNextHopLen
+					return nil, 0, 0, false, errRelayNextHopLen
 				}
 				copy(value, nextHop)
 			}
 		case 16, 32:
 			ctx := bgpctx.Registry.Get(src.ctxID)
 			if ctx == nil || ctx.ExtendedNextHopFor(fam) != family.AFIIPv6 {
-				return nil, 0, 0, errRelayNextHopLen
+				return nil, 0, 0, false, errRelayNextHopLen
 			}
 		default:
-			return nil, 0, 0, errRelayNextHopLen
+			return nil, 0, 0, false, errRelayNextHopLen
 		}
 	}
 
@@ -666,31 +841,28 @@ func (a *reactorAPIAdapter) buildRelayUpdate(routes []rpc.StoredRoute, src *rela
 		}
 		n := s.end - s.start
 		if keptAttrLen != s.start {
-			copy(scratch.Buf[keptAttrLen:keptAttrLen+n], attrs[s.start:s.end])
+			copy(scratchSlice[keptAttrLen:keptAttrLen+n], attrs[s.start:s.end])
 		}
 		scanned[idx] = relayAttrSpan{code: s.code, start: keptAttrLen, end: keptAttrLen + n}
 		keptAttrLen += n
 	}
 	// If a single route's surviving attributes plus its first NLRI still exceed
-	// a 4K scratch buffer, upgrade once to a 64K buffer before declaring it too
-	// large. Only the FIRST element has to fit: a run longer than one message
-	// stops in the fill loop below and resumes on the next iteration.
-	if keptAttrLen+pathIDLen+firstNLRILen > len(scratch.Buf) {
-		if len(scratch.Buf) < message.ExtMsgLen {
-			ext := getReadBuf(true)
-			if ext.Buf == nil {
-				return nil, 0, 0, errRelayBufferPool
-			}
-			copy(ext.Buf[:keptAttrLen], scratch.Buf[:keptAttrLen])
-			returnReadBuffer(scratch)
-			scratch = ext
+	// a 4K scratch buffer, upgrade once to the 64K scratch slice before
+	// declaring it too large. Only the FIRST element has to fit: a run longer
+	// than one message stops in the fill loop below and resumes on the next
+	// iteration.
+	if keptAttrLen+pathIDLen+firstNLRILen > len(scratchSlice) {
+		if len(scratchSlice) < message.ExtMsgLen {
+			extSlice := scratch.buf(true)
+			copy(extSlice[:keptAttrLen], scratchSlice[:keptAttrLen])
+			scratchSlice = extSlice
 		}
-		if keptAttrLen+pathIDLen+firstNLRILen > len(scratch.Buf) {
-			return nil, 0, 0, errRelayTooLarge
+		if keptAttrLen+pathIDLen+firstNLRILen > len(scratchSlice) {
+			return nil, 0, 0, false, errRelayTooLarge
 		}
 	}
-	attrs = scratch.Buf[:keptAttrLen]
-	nlriRegion := scratch.Buf[keptAttrLen:]
+	attrs = scratchSlice[:keptAttrLen]
+	nlriRegion := scratchSlice[keptAttrLen:]
 
 	// Fill the NLRI section with as much of the run as this UPDATE can carry.
 	// relayPayloadLen is asked before each element is accepted, so the message
@@ -715,7 +887,7 @@ func (a *reactorAPIAdapter) buildRelayUpdate(routes []rpc.StoredRoute, src *rela
 		elem := nlriRegion[nlriLen : nlriLen+elemLen]
 		if _, err := hex.Decode(elem[pathIDLen:], []byte(routes[i].NLRIHex)); err != nil {
 			if consumed == 0 {
-				return nil, 0, 0, errRelayHex
+				return nil, 0, 0, false, errRelayHex
 			}
 			break
 		}
@@ -725,7 +897,7 @@ func (a *reactorAPIAdapter) buildRelayUpdate(routes []rpc.StoredRoute, src *rela
 		trialSize, fits := relayPayloadLen(scanned, nextHop, nlriRegion[:nlriLen+elemLen], fam, needNextHop)
 		if !fits {
 			if consumed == 0 {
-				return nil, 0, 0, errRelayTooLarge
+				return nil, 0, 0, false, errRelayTooLarge
 			}
 			break
 		}
@@ -737,20 +909,21 @@ func (a *reactorAPIAdapter) buildRelayUpdate(routes []rpc.StoredRoute, src *rela
 		consumed++
 	}
 	if consumed == 0 {
-		return nil, 0, 0, errRelayHex
+		return nil, 0, 0, false, errRelayHex
 	}
 	nlri := nlriRegion[:nlriLen]
 
 	// The reconstruction buffer is NOT returned here: it backs the WireUpdate for
 	// the whole forward, including asynchronous per-peer writes, and is returned
 	// when the cache evicts the entry.
-	out := getReadBuf(size > stdBodyMax)
+	needExtOut := size > stdBodyMax
+	out := getReadBuf(needExtOut)
 	if out.Buf == nil {
-		return nil, 0, 0, errRelayBufferPool
+		return nil, 0, 0, needExtOut, errRelayBufferPool
 	}
 	if size > len(out.Buf) {
 		returnReadBuffer(out)
-		return nil, 0, 0, errRelayTooLarge
+		return nil, 0, 0, false, errRelayTooLarge
 	}
 	n := writeRelayPayload(out.Buf, 0, scanned, attrs, nextHop, nlri, fam, needNextHop)
 
@@ -824,7 +997,7 @@ func (a *reactorAPIAdapter) buildRelayUpdate(routes []rpc.StoredRoute, src *rela
 	a.r.recentUpdates.retainN(updateID, 1)
 	a.r.recentUpdates.Activate(updateID, 0)
 
-	return ru, updateID, consumed, nil
+	return ru, updateID, consumed, needExtOut, nil
 }
 
 // relayUseOriginalRetirement reports whether a stored withdrawal retires an
@@ -863,21 +1036,22 @@ func relayUseOriginalRetirement(route *rpc.StoredRoute) bool {
 
 // buildRelayWithdrawal carries a removed validation path through the same
 // source identity and ADD-PATH regeneration as its former advertisement.
-func (a *reactorAPIAdapter) buildRelayWithdrawal(route *rpc.StoredRoute, src *relaySource, fam family.Family, pathIDLen int) (*ReceivedUpdate, uint64, int, error) {
+func (a *reactorAPIAdapter) buildRelayWithdrawal(route *rpc.StoredRoute, src *relaySource, fam family.Family, pathIDLen int) (*ReceivedUpdate, uint64, int, bool, error) {
 	nlriLen := pathIDLen + hex.DecodedLen(len(route.NLRIHex))
 	if nlriLen == pathIDLen {
-		return nil, 0, 0, errRelayHex
+		return nil, 0, 0, false, errRelayHex
 	}
 	size := 4 + nlriLen
 	if fam != family.IPv4Unicast {
 		size += attrHeaderLen(3+nlriLen) + 3
 	}
 	if size > maxUpdateBody {
-		return nil, 0, 0, errRelayTooLarge
+		return nil, 0, 0, false, errRelayTooLarge
 	}
-	out := getReadBuf(size > message.MaxMsgLen-message.HeaderLen)
+	needExtOut := size > message.MaxMsgLen-message.HeaderLen
+	out := getReadBuf(needExtOut)
 	if out.Buf == nil {
-		return nil, 0, 0, errRelayBufferPool
+		return nil, 0, 0, needExtOut, errRelayBufferPool
 	}
 	buf := out.Buf[:size]
 	clear(buf[:4])
@@ -899,7 +1073,7 @@ func (a *reactorAPIAdapter) buildRelayWithdrawal(route *rpc.StoredRoute, src *re
 	}
 	if _, err := hex.Decode(buf[off:off+nlriLen-pathIDLen], []byte(route.NLRIHex)); err != nil {
 		returnReadBuffer(out)
-		return nil, 0, 0, errRelayHex
+		return nil, 0, 0, false, errRelayHex
 	}
 	var sourceOwner uint64
 	if src.info.peer != nil {
@@ -929,7 +1103,7 @@ func (a *reactorAPIAdapter) buildRelayWithdrawal(route *rpc.StoredRoute, src *re
 	a.r.recentUpdates.Add(update)
 	a.r.recentUpdates.retainN(updateID, 1)
 	a.r.recentUpdates.Activate(updateID, 0)
-	return update, updateID, 1, nil
+	return update, updateID, 1, needExtOut, nil
 }
 
 // relayFlowSpecNextHop returns the next-hop field of the stored MP_REACH_NLRI

@@ -211,7 +211,11 @@ func doctorCheckBGPPeerConfig(ctx diagnostic.DoctorCheckContext) []diagnostic.Di
 	if tree == nil || tree.GetContainer("bgp") == nil {
 		return nil
 	}
-	err := validatePeersFromTree(tree.Clone())
+	// Peer/group name collisions are isolated per-peer at startup and reported
+	// by bgp-peer-group-name-collision under CodeDoctorBGPPeerGroupNameCollision
+	// (2026-12-01 ruling), so PeersFromConfigTree is read here rather than the
+	// commit-strict validatePeersFromTree gate.
+	_, err := PeersFromConfigTree(tree.Clone())
 	if err == nil {
 		return nil
 	}

@@ -619,6 +619,32 @@ func sameLinkLayerSegment(connected []netip.Prefix, advertiser, client netip.Add
 	return false
 }
 
+// sharesReceivingSegment reports whether this destination peer and the
+// receiving peer (advertiser) share ONE non-link-local connected subnet in this
+// snapshot.
+//
+// draft-ietf-idr-linklocal-capability Section 4: "If the internal peer is one
+// IP hop away, and the route is not locally-originated, and the route was
+// received from a peer on the same interface as the peer the route is being
+// announced to, the BGP speaker MAY include the received Link-Local IPv6
+// nexthop for the route."
+//
+// peerOnLink alone answers whether this peer sits in ANY connected subnet,
+// which is wider than the same-interface condition: a route received on one
+// connected subnet and relayed to a peer on another connected subnet would
+// carry an unreachable Link-Local next hop. Asking both addresses together via
+// sameLinkLayerSegment enforces one shared connected subnet and rejects
+// fe80::/64 as shared-segment evidence.
+func (ls *linkScope) sharesReceivingSegment(advertiser netip.Addr) bool {
+	if ls == nil {
+		return false
+	}
+	if !ls.peerOnLink {
+		return false
+	}
+	return sameLinkLayerSegment(ls.connected, advertiser, ls.peer)
+}
+
 // connectedPrefixes returns the subnets this snapshot was settled against.
 //
 // A nil scope has read no interface table and answers the empty list, which

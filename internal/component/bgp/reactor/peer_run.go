@@ -593,6 +593,8 @@ func (p *Peer) runOnce() (runErr error) {
 		// happen -- holding them would deliver this session's UPDATEs to its
 		// replacement, after that session's own initial sync.
 		p.wakeForwardOverflow()
+		// Stop any armed replay-fence timer so it cannot outlive this ended session.
+		p.stopReplayFenceTimer()
 		// A new session owes the peer a fresh End-of-RIB per family. After the
 		// join, so no claim of this session's sync lands after the reset.
 		p.resetInitialSyncEOR()
@@ -848,6 +850,8 @@ func (p *Peer) cleanup() {
 	// peer waiting for an operator, and this one is gone. Unconditional, like
 	// the other clears here -- ClearWarning on an unraised subject is a no-op.
 	clearPrefixHold(p.peerAddrLabel())
+	p.clearOpQueueFull()
+	p.stopReplayFenceTimer()
 	// RFC 6286 Section 2.1: a stopped peer holds no BGP Identifier. Safe under any caller's
 	// locks -- the claim registry never takes r.mu or p.mu.
 	p.clearEncodingContexts()

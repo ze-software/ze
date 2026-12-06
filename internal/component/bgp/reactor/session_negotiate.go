@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
@@ -279,12 +280,29 @@ func (s *Session) openSettingsSnapshot() *PeerSettings {
 // advertisement sends an OPEN message to its BGP peer, the message MAY include
 // an Optional Parameter, called Capabilities."
 func (s *Session) buildOpenFromSnapshot(settings *PeerSettings, configCaps []capability.Capability, plugins pluginCapabilitySnapshot) (*message.Open, error) {
+	return buildOpenMessage(settings, configCaps, s.pluginFamiliesGetter, s.asMigrationFallback, plugins)
+}
+
+// ValidatePeerOpenSize verifies that settings's configured OPEN message fits
+// within the RFC 8654 Section 6 4096-octet ceiling using the single OPEN
+// producer (buildOpenMessage). Called by config validation, commit, and reload.
+func ValidatePeerOpenSize(settings *PeerSettings) error {
+	if settings == nil {
+		return nil
+	}
+	_, err := buildOpenMessage(settings, settings.Capabilities, nil, nil, pluginCapabilitySnapshot{})
+	return err
+}
+
+// buildOpenMessage is the single producer of Ze's OPEN message, shared by
+// Session.buildOpenFromSnapshot, ValidatePeerOpenSize, and startup peer checks.
+func buildOpenMessage(settings *PeerSettings, configCaps []capability.Capability, pluginFamilies func() []string, asMigrationFallback *atomic.Bool, plugins pluginCapabilitySnapshot) (*message.Open, error) {
 	// Build capabilities in RFC-expected order:
-	// 1. Multiprotocol (from config OR plugin decode families - not both)
+	// 1. Multiprotocol (from config OR per-peer attached plugin decode families - not both)
 	// 2. ASN4
 	// 3. Other capabilities (extended-message, route-refresh, etc.)
 	// 4. Plugin-declared capabilities
-	caps := offeredMultiprotocol(configCaps, s.pluginFamiliesGetter)
+	caps := offeredMultiprotocol(configCaps, pluginFamilies)
 	var otherCaps []capability.Capability
 	for _, c := range configCaps {
 		if c.Code() != capability.CodeMultiprotocol {
@@ -296,7 +314,7 @@ func (s *Session) buildOpenFromSnapshot(settings *PeerSettings, configCaps []cap
 	// capability and the ASN4 field the encoder reads all take it from here, because two
 	// resolutions is how a header saying one AS and a capability saying another get
 	// written (openLocalAS, session_as_migration.go).
-	openAS := openLocalAS(settings, s.asMigrationFallback)
+	openAS := openLocalAS(settings, asMigrationFallback)
 
 	// Add ASN4 unless disabled in config.
 	if !settings.DisableASN4 {
@@ -351,7 +369,7 @@ func (s *Session) buildOpenFromSnapshot(settings *PeerSettings, configCaps []cap
 		myAS = 23456 // AS_TRANS
 	}
 
-	return &message.Open{
+	open := &message.Open{
 		Version:        4,
 		MyAS:           myAS,
 		HoldTime:       uint16(settings.ReceiveHoldTime / time.Second), //nolint:gosec // Hold time max 65535s
@@ -359,7 +377,18 @@ func (s *Session) buildOpenFromSnapshot(settings *PeerSettings, configCaps []cap
 		ASN4:           openAS,
 		OptionalParams: optParams,
 		ExtendedParams: extendedParams,
-	}, nil
+	}
+
+	// RFC 8654 Section 4: "Applications generating information that might be
+	// encapsulated within BGP messages MUST limit the size of their payload to
+	// take the maximum message size into account."
+	// RFC 8654 Section 6: "This document changes the latter number to 65,535
+	// for all messages except for OPEN and KEEPALIVE messages."
+	if openLen := open.Len(nil); openLen > message.MaxMsgLen {
+		return nil, newOpenTooLargeError(settings, openLen, caps)
+	}
+
+	return open, nil
 }
 
 // appendUniquePluginCapabilities appends pluginCaps to base, skipping any
@@ -557,31 +586,16 @@ func coalesceAddPath(caps []capability.Capability) ([]capability.Capability, err
 }
 
 // offeredMultiprotocol is the Multiprotocol capability list ze's OPEN offers a
-// peer: the configured families when the config names any, and every plugin
-// decode family otherwise. buildOpen sends it, and
-// reactorAPIAdapter.SelectedPeersCarry reads it to answer whether a selected
-// peer is configured for a route's family, so the two cannot disagree.
+// peer: the configured families when the config names any, and the decode
+// families of plugins attached to this peer otherwise (Peer.getPluginFamilies).
+// buildOpenMessage sends it, and reactorAPIAdapter.SelectedPeersCarry reads it
+// to answer whether a selected peer is configured for a route's family, so the
+// two cannot disagree.
 //
-// If config has NO family block, use ALL plugin decode families.
-// This allows plugins to define what families are available.
-//
-// KNOWN DEFECT, and the fix is a DESIGN decision, not a patch here. In the
-// shipped tree this fallback advertises 17 families and none of them is
-// ipv4/unicast, because every in-tree NLRI plugin declares decode families
-// and none of them declares the core family. Negotiate applies its implicit
-// ipv4/unicast default only when the local set is EMPTY, so 17 families
-// means the default never fires and the OPEN positively states that ze does
-// not speak IPv4 unicast. A peer with no family block negotiates nothing
-// usable against an ordinary neighbor, and is offered BGP-LS nobody asked
-// for.
-//
-// Three readings, and picking one silently is what this comment prevents:
-// the fallback should ADD ipv4/unicast (breaks a deliberate single-family
-// plugin, which TestBuildOpenPluginFamiliesUnchanged legitimately pins);
-// config silence should mean ipv4/unicast alone, as ExaBGP does (drops the
-// plugin-fills-the-gap behavior AC-3 was written for); or the getter's
-// population is wrong, because the whole in-tree NLRI catalog is not an
-// operator choice the way one purpose-built plugin is.
+// When neither a `family` block nor an attached decode plugin supplies a family,
+// this returns an empty slice so capability.Negotiate applies RFC 4271 implicit
+// ipv4/unicast without advertising unrelated loaded decode plugins (owner
+// decision 2026-12-06, Choice 1 Option A).
 func offeredMultiprotocol(configCaps []capability.Capability, pluginFamilies func() []string) []capability.Capability {
 	var caps []capability.Capability
 	for _, c := range configCaps {

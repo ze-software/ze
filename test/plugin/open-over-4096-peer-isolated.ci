@@ -1,0 +1,87 @@
+# QUESTION: When one peer's OPEN exceeds RFC 8654 Section 6's 4096-octet ceiling
+# at `ze start`, does Ze remain in service with healthy peers established while
+# leaving only the oversized peer unstarted under `doctor-bgp-open-too-large`, and
+# does an accepted corrective commit retry the held peer without restarting the
+# healthy peer? A unit test cannot prove end-to-end daemon boot, external plugin
+# Stage 3 capability injection, `show doctor | json` output, SSH commit retry, and
+# live TCP OPEN/EOR exchange across both peers.
+# VALIDATES: spec-bgp-one-off-defects-1-bgp-engine AC-11 (2026-12-01 BGP peer
+# failure and commit-retry rulings).
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+stdin=healthy-peer:terminator=EOF_HEALTHY
+option=tcp_connections:value=1
+option=linger:value=true
+option=asn:value=65001
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_HEALTHY
+
+stdin=oversized-peer:terminator=EOF_OVERSIZED
+option=tcp_connections:value=1
+option=linger:value=true
+option=asn:value=65002
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+EOF_OVERSIZED
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
+}
+environment { ssh { enabled true; server main { ip 127.0.0.1; port $PORT2; } } }
+bus {
+	endpoint cap-bloat {
+		external {
+			run "le test fixture plugin/bgp-open-over-4096-caps";
+		}
+	}
+}
+bgp {
+	router-id 192.0.2.1;
+	session { asn { local 65000; } }
+	peer healthy {
+		connection { local { ip 127.0.0.1; accept false; } remote { ip 127.0.0.3; port $PORT; } }
+		timer { connect-retry 2; }
+		session { asn { remote 65001; } family { ipv4/unicast { prefix { maximum 100; } } } }
+		filter { import { final deny; } export { final deny; } }
+	}
+	peer oversized {
+		description "inject-oversized-open";
+		connection { local { ip 127.0.0.1; accept false; } remote { ip 127.0.0.2; port $PORT; } }
+		timer { connect-retry 2; }
+		session { asn { remote 65002; } family { ipv4/unicast { prefix { maximum 100; } } } }
+		filter { import { final deny; } export { final deny; } }
+	}
+}
+EOF_CONF
+
+tmpfs=correct.script:terminator=EOF_CORRECT
+send delete bgp peer oversized description
+send commit now
+wait Session committed:
+EOF_CORRECT
+
+cmd=background:seq=1:exec=le test peer --bind 127.0.0.3 --port $PORT:stdin=healthy-peer
+cmd=background:seq=2:exec=le test peer --bind 127.0.0.2 --port $PORT:stdin=oversized-peer
+cmd=foreground:seq=3:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=4:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show bgp peer healthy detail | json" established '"eor-sent": 1':timeout=40s:exit=0
+cmd=foreground:seq=6:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:pattern="code": ?"doctor-bgp-open-too-large"
+expect=stdout:contains=127.0.0.2
+expect=stdout:contains=4096
+cmd=foreground:seq=7:exec=le test fixture plugin/session-editor $PORT2 ze-bgp.conf correct.script:timeout=40s:exit=0
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show bgp peer oversized detail | json" established '"eor-sent": 1':timeout=40s:exit=0
+cmd=foreground:seq=9:exec=ze cli -c "show doctor | json":exit=0
+expect=stdout:contains="diagnostics"
+reject=stdout:contains=doctor-bgp-open-too-large
+cmd=stop:seq=10:name=daemon:signal=term

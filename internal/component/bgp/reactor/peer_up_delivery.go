@@ -24,7 +24,8 @@ import "sync"
 // Safe for concurrent use.
 type peerUpDelivery struct {
 	// returned is closed when the plugin notification has returned.
-	returned chan struct{}
+	returned     chan struct{}
+	returnedOnce sync.Once
 	// gateWaiter is closed when a joined writer parked behind the session's
 	// initial-sync gate while the notification was still running.
 	gateWaiter     chan struct{}
@@ -41,10 +42,13 @@ func (s *Session) openPeerUpDelivery() *peerUpDelivery {
 	return delivery
 }
 
-// finish records that the plugin notification has returned. MUST be called
-// exactly once, by the caller of openPeerUpDelivery.
+// finish records that the plugin notification has returned. Safe to call more
+// than once.
 func (d *peerUpDelivery) finish() {
-	close(d.returned)
+	if d == nil {
+		return
+	}
+	d.returnedOnce.Do(func() { close(d.returned) })
 }
 
 // noteInitialGateWaiter records that a writer the engine joins is parked behind
@@ -160,15 +164,21 @@ func (p *Peer) startEstablishedSession(session *Session) {
 	// session's gate before it publishes PeerStateEstablished, so shouldQueue()
 	// is true here and stays true through the notification below.
 	delivery := session.openPeerUpDelivery()
-	// Deferred, so a notification that panics does not leave the sync waiting
-	// for a return that cannot come.
-	defer delivery.finish()
 
 	// Send static routes from config (one-time per-session lifecycle goroutine),
 	// unless the startup convergence hold owns this peer's initial routing
-	// update and will run it when it releases (update_delay.go).
+	// update and will run both the initial sync and peer-up delivery when it
+	// releases (update_delay.go). Deferring peer-up delivery with the hold
+	// keeps the FSM callback / read loop unblocked so inbound routes and
+	// End-of-RIB markers settle the hold, and ensures peer-up replays run once
+	// the initial-sync gate can open instead of timing out behind a closed gate.
 	peerLogger().Debug("spawning sendInitialRoutes", "peer", p.addrString)
-	p.startInitialRoutes(session)
+	if p.holdOrStartInitialRoutes(session, delivery) {
+		return
+	}
+	// Deferred, so a notification that panics does not leave the sync waiting
+	// for a return that cannot come.
+	defer delivery.finish()
 
 	// Notify the reactor that the session is established.
 	p.mu.RLock()

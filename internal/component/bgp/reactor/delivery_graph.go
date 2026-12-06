@@ -259,6 +259,7 @@ func (r *Reactor) publishDeliveryGraphLocked() {
 		r.api.UpdateDeliveryGraph(bgpevents.Namespace, peers)
 		// The index is live from here, so every later peer change republishes.
 		r.deliveryPublished = true
+		r.releaseAbsentReplayFenceOwnersLocked(r.api.DeliveryGraph())
 		return
 	}
 	g, err := pluginserver.BuildDeliveryGraph(bgpevents.Namespace, peers, r.busConfig, r.testBusEndpoints)
@@ -268,6 +269,21 @@ func (r *Reactor) publishDeliveryGraphLocked() {
 	}
 	r.deliveryGraph.Store(g)
 	r.deliveryPublished = true
+	r.releaseAbsentReplayFenceOwnersLocked(g)
+}
+
+// releaseAbsentReplayFenceOwnersLocked releases any replay fence owner that is
+// no longer attached to a peer in the newly published delivery graph. Caller
+// MUST hold r.mu.
+func (r *Reactor) releaseAbsentReplayFenceOwnersLocked(g *pluginserver.DeliveryGraph) {
+	if g == nil {
+		return
+	}
+	for _, peer := range r.peers {
+		if peer.releaseReplayFenceAbsentOwners(g.ProcessListForPeer(peer.addrString)) {
+			peer.wakeForwardOverflow()
+		}
+	}
 }
 
 // resolveRegistrationName maps a configured endpoint/process name to its

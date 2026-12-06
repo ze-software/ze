@@ -116,7 +116,7 @@ func init() {
 	// `ze config dump|diff|validate` and the daemon reboot path reach BGP
 	// behavior without importing this package. With ze_bgp off these stay
 	// nil and every caller takes its no-BGP branch.
-	infra.SetBGPTreeResolver(ResolveBGPTree)
+	infra.SetBGPTreeResolver(resolveBGPTreeForInfra)
 	infra.SetBGPPeerValidator(validatePeersFromTree)
 	infra.SetBGPPolicyValidator(policyAbsencesFromTree)
 	infra.SetBGPPeerSummarizer(peerSummariesFromTree)
@@ -162,10 +162,25 @@ func doctorRegistrationFailed(check string, err error) {
 	panic("BUG: bgp: " + check + " doctor check registration failed: " + err.Error())
 }
 
+// resolveBGPTreeForInfra wraps ResolveBGPTree for the always-on infra seam
+// (diff and dump), stripping the internal nameCollisionsKey so external map
+// walkers never observe a synthetic key.
+func resolveBGPTreeForInfra(tree *zeconfig.Tree) (map[string]any, error) {
+	resolved, err := ResolveBGPTree(tree)
+	if err != nil {
+		return nil, err
+	}
+	delete(resolved, nameCollisionsKey)
+	return resolved, nil
+}
+
 // validatePeersFromTree adapts PeersFromConfigTree to the infra.BGPPeerValidator
 // seam: callers use it purely as a gate, and the built []*reactor.PeerSettings
 // is a BGP type the always-on side must not name.
 func validatePeersFromTree(tree *zeconfig.Tree) error {
+	if err := refusePeerGroupNameCollisionsInTree(tree); err != nil {
+		return err
+	}
 	_, err := PeersFromConfigTree(tree)
 	return err
 }
@@ -181,6 +196,9 @@ func validatePeersFromTree(tree *zeconfig.Tree) error {
 // reactor warns then. The zero PeerAS is that "decided by the OPEN" case, not
 // a missing answer.
 func policyAbsencesFromTree(tree *zeconfig.Tree) ([]infra.BGPPolicyAbsence, error) {
+	if err := refusePeerGroupNameCollisionsInTree(tree); err != nil {
+		return nil, err
+	}
 	peers, groups, err := peersAndDynamicGroups(tree)
 	if err != nil {
 		return nil, err

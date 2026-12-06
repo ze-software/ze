@@ -31,6 +31,7 @@ import (
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/configorder"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -687,10 +688,16 @@ func (a *reactorAPIAdapter) RestoreCreatedPeers(before map[string]any, created m
 		if _, taken := a.r.findPeerByAddr(peer.settings.Address); taken {
 			continue
 		}
+		if err := a.r.createdPeerNameCollisionLocked(peer.settings.Address, peer.settings.Name); err != nil {
+			continue
+		}
 		if err := a.r.addPeerLocked(peer.settings); err != nil {
 			return fmt.Errorf("restore created peer %s: %w", peer.settings.Name, err)
 		}
-		a.r.recordCreatedPeerLocked(peer.settings.Address, peer.settings.Name, peer.entry)
+		if err := a.r.recordCreatedPeerLocked(peer.settings.Address, peer.settings.Name, peer.entry); err != nil {
+			a.r.dropPeerLocked(peer.settings.PeerKey())
+			return fmt.Errorf("restore created peer %s: %w", peer.settings.Name, err)
+		}
 	}
 	for addr, name := range created {
 		peer, running := a.r.findPeerByAddr(addr)
@@ -823,7 +830,14 @@ const configListNamePeer = "peer"
 // writing and MUST call this in the critical section that published the peer
 // (Reactor.AddDynamicPeer), so no reload sees the peer without its mark and its
 // entry, and none replaces the tree between the entry and the mark.
-func (r *Reactor) recordCreatedPeerLocked(addr netip.Addr, name string, peerTree map[string]any) {
+//
+// Refuses with an operator error when name already belongs to another peer at a
+// different address, leaving r.createdPeers and r.configTree untouched.
+func (r *Reactor) recordCreatedPeerLocked(addr netip.Addr, name string, peerTree map[string]any) error {
+	addr = addr.Unmap()
+	if err := r.createdPeerNameCollisionLocked(addr, name); err != nil {
+		return err
+	}
 	if r.createdPeers == nil {
 		r.createdPeers = make(map[netip.Addr]string)
 	}
@@ -840,6 +854,65 @@ func (r *Reactor) recordCreatedPeerLocked(addr netip.Addr, name string, peerTree
 	writePeerList(bgp, peers, order)
 	r.configTree = root
 	r.configTreeSnap.Store(&root)
+	return nil
+}
+
+// createdPeerNameCollisionLocked reports an operator error when name already
+// belongs to a configured or running peer at an address other than addr.
+// Caller MUST hold r.mu (read or write).
+func (r *Reactor) createdPeerNameCollisionLocked(addr netip.Addr, name string) error {
+	target := addr.Unmap()
+	for _, peer := range r.peers {
+		s := peer.Settings()
+		if s.Name == name && s.Address.Unmap() != target {
+			return createdPeerNameCollisionError(target, name, s.Address.Unmap())
+		}
+	}
+	if bgp, ok := r.configTree[configRootNameBGP].(map[string]any); ok {
+		if peers, ok := bgp[configListNamePeer].(map[string]any); ok {
+			if entry, exists := peers[name]; exists {
+				existingAddr, hasAddr := peerEntryRemoteAddr(entry)
+				if !hasAddr {
+					return createdPeerNameCollisionError(target, name, existingAddr)
+				}
+				if existingAddr != target {
+					return createdPeerNameCollisionError(target, name, existingAddr)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// peerEntryRemoteAddr extracts connection > remote > ip from a running config
+// peer entry, returning the normalized address when valid.
+func peerEntryRemoteAddr(entry any) (netip.Addr, bool) {
+	peer, isMap := entry.(map[string]any)
+	if !isMap {
+		return netip.Addr{}, false
+	}
+	connection, _ := peer["connection"].(map[string]any)
+	remote, _ := connection["remote"].(map[string]any)
+	ip, _ := remote["ip"].(string)
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	return addr.Unmap(), true
+}
+
+func createdPeerNameCollisionError(addr netip.Addr, name string, existingAddr netip.Addr) error {
+	var problem, why, fix textbuf.Buffer
+	problem.Str("cannot create BGP peer ").Str(addr.String()).
+		Str(": derived peer name ").Quoted(name).
+		Str(" already belongs to configured peer")
+	if existingAddr.IsValid() {
+		problem.Str(" at ").Str(existingAddr.String())
+	}
+	why.Str("create bgp peer stores runtime peers under bgp peer ").Str(name).
+		Str("; continuing would overwrite the existing configured peer in the running configuration.")
+	fix.Str("set bgp peer <name> connection remote ip ").Str(addr.String())
+	return opererr.New(problem.String(), why.String(), fix.String())
 }
 
 // dropPeerConfig takes one peer's configuration out of the running
@@ -1078,6 +1151,9 @@ func (a *reactorAPIAdapter) VerifyConfig(tree map[string]any) error {
 	if err := a.r.resolveDisseminationSettings(loaded.peers, loaded.groups); err != nil {
 		return err
 	}
+	if err := validateConfigOpenSizes(loaded); err != nil {
+		return err
+	}
 	// RFC 8212 Section 3
 	return a.verifyImportRelaxations(loaded)
 }
@@ -1224,6 +1300,24 @@ func (a *reactorAPIAdapter) reconcilePeers(newPeers []*PeerSettings, globals Glo
 // whose own router-id overrides the global keeps its settings and its session.
 func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, globals Globals, groups dynamicGroupsLoad, label string, j configJournal) error {
 	r := a.r
+	// Only candidate commits and reloads refuse oversized OPENs here.
+	// RebuildRunningPeers (a.rebuild == true) rebuilds the running boot config
+	// before StartPeers, where startPeerOrHoldOpenTooLarge isolates only the
+	// oversized peer under CodeDoctorBGPOpenTooLarge (2026-12-01 rulings).
+	if !a.rebuild {
+		if err := r.validateCandidateOpenSizes(newPeers); err != nil {
+			return err
+		}
+		if groups.read {
+			for _, g := range groups.groups {
+				if g != nil && g.Settings != nil {
+					if err := r.validateCandidatePeerOpenSize(g.Settings); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
 	if err := r.resolveDisseminationSettings(newPeers, groups); err != nil {
 		return err
 	}
@@ -1273,11 +1367,15 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 	currentPeers := make(map[netip.AddrPort]*PeerSettings)
 	currentSessions := make(map[netip.AddrPort]*Session)
 	openSnapshots := make(map[netip.AddrPort]peerOpenSnapshot)
+	openSizeHeld := make(map[netip.AddrPort]bool)
 	for key, peer := range r.peers {
 		currentPeers[key] = peer.reloadSettingsSnapshot()
 		snapshot := peer.snapshotOpenSessions()
 		currentSessions[key] = snapshot.current
 		openSnapshots[key] = snapshot
+		if peer.openTooLargeRefusal() != nil {
+			openSizeHeld[key] = true
+		}
 	}
 	created := maps.Clone(r.createdPeers)
 	r.mu.RUnlock()
@@ -1349,6 +1447,15 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 				continue
 			}
 			toRemove = append(toRemove, key)
+			continue
+		}
+		// A peer held unstarted at boot for an oversized OPEN is always retried
+		// once a candidate commit passes validateCandidateOpenSizes above, without
+		// disturbing unrelated established peers (2026-12-01 ruling).
+		if !a.rebuild && openSizeHeld[key] {
+			toRemove = append(toRemove, key)
+			restarted[key] = true
+			toAdd = append(toAdd, newSettings)
 			continue
 		}
 		// Equal settings are not yet an unchanged peer: a plugin capability the

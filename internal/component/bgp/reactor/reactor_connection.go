@@ -199,7 +199,42 @@ func (r *Reactor) listenerPeerKey(addr netip.Addr, port int) netip.AddrPort {
 	if port == DefaultBGPPort {
 		return netip.AddrPort{}
 	}
+	if r.hasWildcardDynamicGroupOnPort(port) {
+		return netip.AddrPort{}
+	}
 	return only.PeerKey()
+}
+
+// hasWildcardDynamicGroupOnPort reports whether any passive dynamic group
+// without a specific local address (auto-local or wildcard 0.0.0.0/::) accepts
+// connections on port. Such a group relies on remote-IP attribution on every
+// local address bound to that port, because a specific-address socket wins
+// kernel delivery over a wildcard listener on the same port.
+// Must be called with r.mu held.
+func (r *Reactor) hasWildcardDynamicGroupOnPort(port int) bool {
+	if port <= 0 {
+		return false
+	}
+	if port > 65535 {
+		return false
+	}
+	listenPort := uint16(port)
+	for _, dg := range r.dynamicGroups {
+		if dg.Settings == nil {
+			continue
+		}
+		if !dg.Settings.Connection.IsPassive() {
+			continue
+		}
+		localAddr := dg.Settings.LocalAddress.Unmap()
+		if localAddr.IsValid() && !localAddr.IsUnspecified() {
+			continue
+		}
+		if r.dynamicPeerAcceptsPort(dg.Settings, listenPort) {
+			return true
+		}
+	}
+	return false
 }
 
 // listenerClaimants reports how many configured objects need the binding at

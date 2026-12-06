@@ -30,6 +30,7 @@ import (
 	"bytes"
 	"context"
 	"net/netip"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -485,11 +486,14 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 			item.writeBody = 0
 			// RFC 4271 Section 9.1.3: admit source removals before output or
 			// EOR. An active RIB owner may settle the wire decision later.
+			pendingBeforeRemoval := len(session.aigpPending)
 			if err := session.writePolicyRemovals(item); err != nil {
+				flushAcceptedBatchBeforeError(session, peer, pendingBeforeRemoval)
 				failRecoveryWrites(items, session, err)
 				return
 			}
 			for index, body := range item.rawBodies {
+				pendingBefore := len(session.aigpPending)
 				var err error
 				if item.originated {
 					// writeOriginatedBodyPreFiltered MUST keep this installed
@@ -501,6 +505,7 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 				if err != nil {
 					reportForwardWorkerWriteFailure(session, peer, item.originated, err)
 					if item.originated && isRouteScopedSendError(err) {
+						discardPendingAIGPSince(session, pendingBefore)
 						var lost int
 						for _, unsent := range item.rawBodies[index:] {
 							lost += refusalUnits(unsent, session.sendCtxID)
@@ -508,17 +513,20 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 						peer.recordOriginRefusal(err, lost, routeWriteFailed)
 						break
 					}
+					flushAcceptedBatchBeforeError(session, peer, pendingBefore)
 					failRecoveryWrites(items, session, err)
 					return
 				}
 				item.writeBody++
 			}
 			for index, update := range item.updates {
+				pendingBefore := len(session.aigpPending)
 				// Forward sections already passed policy; originated items
 				// retain the ordinary writer's export gate.
 				if err := session.writeUpdateGated(update, item.originated); err != nil {
 					reportForwardWorkerWriteFailure(session, peer, item.originated, err)
 					if item.originated && isRouteScopedSendError(err) {
+						discardPendingAIGPSince(session, pendingBefore)
 						var lost int
 						for _, unsent := range item.updates[index:] {
 							lost += refusalUnits(fwdPackUpdateBody(unsent), session.sendCtxID)
@@ -528,6 +536,7 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 						// or the flush of bytes already accepted in the batch.
 						break
 					}
+					flushAcceptedBatchBeforeError(session, peer, pendingBefore)
 					failRecoveryWrites(items, session, err)
 					return
 				}
@@ -550,6 +559,43 @@ func fwdBatchHandler(key fwdKey, items []fwdItem) {
 		if recovery := items[i].recovery; recovery != nil && !recovery.settled && recovery.err == nil {
 			recovery.settle()
 		}
+	}
+}
+
+// discardPendingAIGPSince drops uncommitted AIGP write receipts appended since
+// pendingBefore so a failed item's receipt is discarded while earlier items'
+// accepted receipts stay eligible for commit on flush (RFC 7311 Section 3.4.3).
+// Caller MUST hold session.writeMu.
+func discardPendingAIGPSince(session *Session, pendingBefore int) {
+	if pendingBefore < len(session.aigpPending) {
+		clear(session.aigpPending[pendingBefore:])
+		session.aigpPending = session.aigpPending[:pendingBefore]
+	}
+}
+
+// flushAcceptedBatchBeforeError flushes bytes and commits AIGP write receipts
+// for earlier items in the batch when a later item fails without retiring the
+// session (for example, a filter or framing error). Pending AIGP entries added
+// by the failed item itself (from pendingBefore onward) are discarded first.
+// Without this flush, the deferred commitAIGPWrites(false) would discard the
+// receipts of earlier items whose buffered bytes still reach the wire on the
+// next flush, preventing RFC 7311 Section 3.4.3 AIGP re-advertisement on a
+// later distance change. Caller MUST hold session.writeMu.
+func flushAcceptedBatchBeforeError(session *Session, peer *Peer, pendingBefore int) {
+	discardPendingAIGPSince(session, pendingBefore)
+	if session.writeFailed != nil {
+		return
+	}
+	if !session.writePending && len(session.aigpPending) == 0 {
+		return
+	}
+	if err := session.flushWrites(); err != nil {
+		session.forwardCondition.writeFailed.Store(true)
+		fwdLogger().Warn("forward batch flush failed",
+			"code", codeDoctorBGPPeerCongested,
+			"peer", peer.Settings().Address,
+			"err", err,
+		)
 	}
 }
 
@@ -1675,13 +1721,21 @@ func (fp *fwdPool) safeBatchHandle(key fwdKey, items []fwdItem) {
 	}()
 	defer func() {
 		if r := recover(); r != nil {
+			buf := make([]byte, 4096)
+			n := runtime.Stack(buf, false)
 			reportEngineDefect("forward worker",
 				"A BGP forwarding worker panicked and stopped processing its work.")
 			fwdLogger().Error("forward worker panic",
 				"code", diagnostic.CodeDoctorInternalDefect,
 				"peer", key.peerAddr,
 				"panic", r,
+				"stack", string(buf[:n]),
 			)
+			// Tear down the affected peer session cleanly: the rest of the
+			// batch and any interrupted write bytes dropped by
+			// discardInterruptedWrite never reached the peer, so leaving the
+			// session Established would leave a silent hole in its RIB.
+			teardownPeerAfterForwardPanic(items)
 		}
 	}()
 	start := 0
@@ -1704,6 +1758,41 @@ func (fp *fwdPool) safeBatchHandle(key fwdKey, items []fwdItem) {
 	if start < len(items) {
 		fp.handler(key, items[start:])
 	}
+}
+
+// teardownPeerAfterForwardPanic ends the destination peer's current session
+// after a recovered panic in safeBatchHandle, sending NOTIFICATION Cease /
+// Unspecific and closing the connection as Session.ceaseAfterPanic and
+// Peer.endSessionAfterSyncPanic do. No-op when the batch names no live session
+// or the panicked session has already been replaced.
+func teardownPeerAfterForwardPanic(items []fwdItem) {
+	var (
+		peer        *Peer
+		itemSession *Session
+	)
+	for i := range items {
+		if items[i].peer != nil {
+			peer = items[i].peer
+			itemSession = items[i].session
+			break
+		}
+	}
+	if peer == nil {
+		return
+	}
+	peer.mu.RLock()
+	session := peer.session
+	peer.mu.RUnlock()
+	if session == nil {
+		return
+	}
+	if itemSession != nil && itemSession != session {
+		return
+	}
+	// Connecting before teardown, matching endSessionAfterSyncPanic: a
+	// reconnect racing the close must not collide against Established.
+	peer.setState(PeerStateConnecting)
+	session.ceaseAfterPanic()
 }
 
 // drainBatch collects available items from the channel without blocking.

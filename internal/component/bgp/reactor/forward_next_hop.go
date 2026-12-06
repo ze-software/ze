@@ -1232,22 +1232,58 @@ func egressNextHopLinkLocalOnlyOffLink(dest *Peer, mods *filterapi.ModAccumulato
 	return effectiveNextHop(mods, base).linkLocalOnly()
 }
 
+// egressNextHopRelayedLinkLocalDifferentSegment reports whether a relayed
+// 16-octet Link-Local-only next hop is about to cross from the receiving peer's
+// connected subnet onto a different connected subnet of this speaker.
+//
+// draft-ietf-idr-linklocal-capability Section 4 permits relaying a received
+// Link-Local next hop to an internal peer only when "the route was received
+// from a peer on the same interface as the peer the route is being announced
+// to". Checking destOnLink alone accepts any connected subnet of this speaker
+// and relays an unreachable Link-Local across interfaces. Asking both
+// advertiser and destination together (linkScope.sharesReceivingSegment)
+// restricts a relayed Link-Local-only next hop to peers sharing one connected
+// subnet.
+//
+// An MP_REACH_NLRI next-hop rewrite recorded in mods (for example next-hop-self
+// or an explicit export policy replacement) is not the received Link-Local and
+// is governed by destOnLink instead. A zero advertiser carries no receiving
+// peer identity to compare. For external destinations receiving IPv6 routes
+// over an IPv4 transport peer (RFC 2545 Section 4), only IPv6-to-IPv6 relays
+// share a comparable IPv6 subnet table.
+func egressNextHopRelayedLinkLocalDifferentSegment(dest *Peer, f *peerForwardFacts, mods *filterapi.ModAccumulator, base nextHopValue, advertiser netip.Addr) bool {
+	if !effectiveNextHop(mods, base).linkLocalOnly() {
+		return false
+	}
+	if written, set := modsNextHop(mods, base.mpFamily); set && written.mpWireLen > 0 {
+		return false
+	}
+	if !advertiser.IsValid() {
+		return false
+	}
+	if f.isEBGP && (!advertiser.Unmap().Is6() || !f.addr.Unmap().Is6()) {
+		return false
+	}
+	return !dest.llScope.Load().sharesReceivingSegment(advertiser)
+}
+
 // withholdGate names the egress next-hop gate that refused ONE destination the
 // announcement (egressNextHopWithheld). The zero value is never returned.
 type withholdGate uint8
 
 const (
-	withholdUnspecified            withholdGate = iota
-	withholdNone                                // no gate refused the announcement
-	withholdNextHopSelfAbsent                   // next-hop self with no local address
-	withholdPeerOwn                             // the next hop is the destination's own address
-	withholdReflectedLinkLocalOnly              // RR: Link-Local-only, client off the advertiser's segment
-	withholdLinkLocalOnlyOffLink                // Link-Local-only, destination more than one hop away
-	withholdNoExtendedNextHop                   // IPv6 next hop for IPv4 NLRI without RFC 8950
-	withholdLinkLocalOnlyRefused                // Link-Local-only to a session that may not carry it
-	withholdUnusableGlobal                      // unusable address in the IPv6 Global slot
-	withholdInvalidPair                         // second address is not IPv6 link-local unicast
-	withholdInvalidWidth                        // wire field length is not valid for IPv6 unicast
+	withholdUnspecified                   withholdGate = iota
+	withholdNone                                       // no gate refused the announcement
+	withholdNextHopSelfAbsent                          // next-hop self with no local address
+	withholdPeerOwn                                    // the next hop is the destination's own address
+	withholdReflectedLinkLocalOnly                     // RR: Link-Local-only, client off the advertiser's segment
+	withholdLinkLocalOnlyOffLink                       // Link-Local-only, destination more than one hop away
+	withholdLinkLocalOnlyDifferentSegment              // Link-Local-only relayed across different connected subnets
+	withholdNoExtendedNextHop                          // IPv6 next hop for IPv4 NLRI without RFC 8950
+	withholdLinkLocalOnlyRefused                       // Link-Local-only to a session that may not carry it
+	withholdUnusableGlobal                             // unusable address in the IPv6 Global slot
+	withholdInvalidPair                                // second address is not IPv6 link-local unicast
+	withholdInvalidWidth                               // wire field length is not valid for IPv6 unicast
 )
 
 // rfc2545Section3 names the section a withheld IPv6 next hop violates.
@@ -1256,15 +1292,16 @@ const rfc2545Section3 = "RFC 2545 Section 3"
 // withholdGateText is the operator log line and the governing document of each
 // gate, indexed by the gate.
 var withholdGateText = [...]struct{ message, rfc string }{
-	withholdNextHopSelfAbsent:      {"withholding route: next-hop self is configured and the session has no local address", "RFC 4271 Section 5.1.3"},
-	withholdPeerOwn:                {"withholding route: its next hop is this peer's own address", "RFC 4271 Section 5.1.3"},
-	withholdReflectedLinkLocalOnly: {"withholding route: its next hop is link-local-only and this client is not on the advertiser's link-layer segment", "draft-ietf-idr-linklocal-capability Section 4"},
-	withholdLinkLocalOnlyOffLink:   {"withholding route: its next hop is link-local-only and this peer is more than one IP hop away", "draft-ietf-idr-linklocal-capability Section 4"},
-	withholdNoExtendedNextHop:      {"withholding route: its IPv6 next hop for IPv4 NLRI needs the Extended Next Hop capability this peer did not negotiate", "RFC 8950 Section 4"},
-	withholdLinkLocalOnlyRefused:   {"withholding route: its next hop is link-local-only and this peer did not negotiate the Link-Local Next Hop capability", "draft-ietf-idr-linklocal-capability Section 2"},
-	withholdUnusableGlobal:         {"withholding route: its IPv6 global next-hop slot has no usable global address", rfc2545Section3},
-	withholdInvalidPair:            {"withholding route: its IPv6 next-hop pair has a non-link-local second address", rfc2545Section3},
-	withholdInvalidWidth:           {"withholding route: its next-hop wire length is invalid for IPv6 unicast", rfc2545Section3},
+	withholdNextHopSelfAbsent:             {"withholding route: next-hop self is configured and the session has no local address", "RFC 4271 Section 5.1.3"},
+	withholdPeerOwn:                       {"withholding route: its next hop is this peer's own address", "RFC 4271 Section 5.1.3"},
+	withholdReflectedLinkLocalOnly:        {"withholding route: its next hop is link-local-only and this client is not on the advertiser's link-layer segment", "draft-ietf-idr-linklocal-capability Section 4"},
+	withholdLinkLocalOnlyOffLink:          {"withholding route: its next hop is link-local-only and this peer is more than one IP hop away", "draft-ietf-idr-linklocal-capability Section 4"},
+	withholdLinkLocalOnlyDifferentSegment: {"withholding route: its relayed link-local-only next hop was received from a peer on a different subnet", "draft-ietf-idr-linklocal-capability Section 4"},
+	withholdNoExtendedNextHop:             {"withholding route: its IPv6 next hop for IPv4 NLRI needs the Extended Next Hop capability this peer did not negotiate", "RFC 8950 Section 4"},
+	withholdLinkLocalOnlyRefused:          {"withholding route: its next hop is link-local-only and this peer did not negotiate the Link-Local Next Hop capability", "draft-ietf-idr-linklocal-capability Section 2"},
+	withholdUnusableGlobal:                {"withholding route: its IPv6 global next-hop slot has no usable global address", rfc2545Section3},
+	withholdInvalidPair:                   {"withholding route: its IPv6 next-hop pair has a non-link-local second address", rfc2545Section3},
+	withholdInvalidWidth:                  {"withholding route: its next-hop wire length is invalid for IPv6 unicast", rfc2545Section3},
 }
 
 // warn logs the suppression. draft-ietf-idr-linklocal-capability Section 4 asks
@@ -1405,6 +1442,9 @@ func egressNextHopWithheldWithSelf(dest *Peer, f *peerForwardFacts, mods *filter
 	}
 	if egressNextHopLinkLocalOnlyOffLink(dest, mods, base) {
 		return withholdLinkLocalOnlyOffLink
+	}
+	if egressNextHopRelayedLinkLocalDifferentSegment(dest, f, mods, base, advertiser) {
+		return withholdLinkLocalOnlyDifferentSegment
 	}
 	if egressNextHopLacksExtendedNextHop(dest, mods, base) {
 		return withholdNoExtendedNextHop

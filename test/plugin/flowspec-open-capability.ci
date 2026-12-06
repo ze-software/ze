@@ -1,16 +1,25 @@
-# FlowSpec OPEN capability injection test
-# Verifies that loading the flowspec plugin auto-adds Multiprotocol capabilities to OPEN
-# WITHOUT explicit family configuration - the engine infers from plugin decode declarations
+# FlowSpec OPEN capability advertisement test
+# QUESTION: When a peer configures the four FlowSpec families while loading
+# ze.bgp-nlri-flowspec, does Ze advertise all four FlowSpec Multiprotocol
+# capabilities (ipv4/flow, ipv4/flow-vpn, ipv6/flow, ipv6/flow-vpn) on the wire
+# in OPEN without adding unrelated families?
+# Why a unit test cannot decide it: proves end-to-end config parsing, plugin
+# loading, and wire OPEN encoding through the running ze binary.
+#
+# Per spec-bgp-one-off-defects-1-bgp-engine AC-1 (Option A), an unconfigured
+# peer with no attached decode plugin gets RFC 4271 implicit ipv4/unicast;
+# declaring the four FlowSpec families explicitly verifies exact FlowSpec
+# Multiprotocol capability advertisement.
 
 # ze-peer expectations
 # The OPEN message should contain Multiprotocol capabilities for FlowSpec families:
 # - IPv4 FlowSpec: AFI=1 (0x0001), SAFI=133 (0x85) → cap bytes: 01 04 00 01 00 85
-# - IPv6 FlowSpec: AFI=2 (0x0002), SAFI=133 (0x85) → cap bytes: 01 04 00 02 00 85
 # - IPv4 FlowSpec VPN: AFI=1, SAFI=134 (0x86) → cap bytes: 01 04 00 01 00 86
+# - IPv6 FlowSpec: AFI=2 (0x0002), SAFI=133 (0x85) → cap bytes: 01 04 00 02 00 85
 # - IPv6 FlowSpec VPN: AFI=2, SAFI=134 (0x86) → cap bytes: 01 04 00 02 00 86
 stdin=peer:terminator=EOF_PEER
 option=open:value=inspect-open-message
-# Expected OPEN with FlowSpec Multiprotocol capabilities (no explicit family config)
+# Expected OPEN with the four FlowSpec Multiprotocol capabilities
 # Structure: marker(16) + len(2) + type(1=OPEN) + version(1) + ASN(2) + hold(2) + router-id(4) + opt-params-len(1) + opt-params
 # ASN=1 (0x0001), hold=90s (0x005A default), router-id=1.2.3.4 (0x01020304)
 # Opt params (32 bytes = 0x20): bundled in single type-2 param (RFC 5492)
@@ -20,8 +29,6 @@ option=open:value=inspect-open-message
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003D01040001005A0102030420021E010400010085010400010086010400020085010400020086410400000001
 EOF_PEER
 
-# ze bgp configuration - NO explicit family block!
-# Plugin declares decode for flowspec families, engine should auto-add Multiprotocol caps
 stdin=ze-bgp:terminator=EOF_CONF
 bgp {
 	peer peer1 {
@@ -40,9 +47,13 @@ bgp {
 				remote 1
 			}
 			router-id 1.2.3.4
+			family {
+				ipv4/flow { prefix { maximum 10000; } }
+				ipv4/flow-vpn { prefix { maximum 10000; } }
+				ipv6/flow { prefix { maximum 10000; } }
+				ipv6/flow-vpn { prefix { maximum 10000; } }
+			}
 		}
-
-		# NOTE: No explicit family block - relying on plugin to inject capabilities
 	}
 }
 EOF_CONF

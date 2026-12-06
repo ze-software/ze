@@ -105,6 +105,11 @@ func (p *Peer) setInboundConnection(conn net.Conn) {
 			closeConnQuietly(conn)
 			return
 		}
+		if p.openTooLarge.Load() != nil {
+			p.mu.Unlock()
+			closeConnQuietly(conn)
+			return
+		}
 	}
 	old := p.storeInboundLocked(&incomingSocket{conn: conn})
 	p.mu.Unlock()

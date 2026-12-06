@@ -268,6 +268,7 @@ type Peer struct {
 	importHoldExpired           atomic.Bool
 	asSetWithdrawn              atomic.Uint64
 	openValidation              atomic.Pointer[openValidationSnapshot]
+	openTooLarge                atomic.Pointer[OpenTooLargeError]
 	establishedForwardCondition atomic.Pointer[forwardCondition]
 	// releasedAfterRefusal marks a member that an accepted correction started
 	// while another peer still blocked the global startup barrier. Under r.mu.
@@ -519,8 +520,9 @@ type Peer struct {
 	// Ordered operation queue: Used when session is NOT established.
 	// Maintains strict ordering of announce/withdraw/teardown operations.
 	// Processed on session establishment; teardowns act as batch separators.
-	opQueue    []peerOp
-	opQueueMax int
+	opQueue           []peerOp
+	opQueueMax        int
+	opQueueFullWarned atomic.Bool
 
 	// establishedSession is the session whose initial-sync gate the forward
 	// worker reads (forwardOrderHold), published without p.mu because that
@@ -611,7 +613,10 @@ type Peer struct {
 	exportPolicyFrom atomic.Uint64
 	// replayFence names the processes whose report lowers initialUpdateOwed:
 	// the reporters that declared registry.FencesLiveForwards. Protected by p.mu.
-	replayFence []string
+	replayFence        []string
+	replayFenceTimer   clock.Timer   // Bounded fallback timer so an unresponsive owner cannot wedge forwarding. Guarded by p.mu.
+	replayFenceSeq     uint64        // Monotonic generation identifying the armed replayFenceTimer. Guarded by p.mu.
+	replayFenceTimeout time.Duration // Zero selects defaultReplayFenceTimeout. Guarded by p.mu.
 
 	// Peer-up barrier: plugins that must have PROCESSED this session's peer-up
 	// event before its initial-sync End-of-RIB goes out, so that "End-of-RIB
@@ -1093,8 +1098,13 @@ func (p *Peer) SetDialer(d network.Dialer) {
 // The names are deduplicated and sorted by initialUpdateReporters, so no
 // process appears twice and the report set below can be compared against this
 // one by length.
+// defaultReplayFenceTimeout bounds how long an unresponsive replay-fence owner
+// can hold live forwards parked behind initialUpdateOwed.
+const defaultReplayFenceTimeout = 60 * time.Second
+
 func (p *Peer) resetAPISync(expected []string) {
 	p.mu.Lock()
+	p.stopReplayFenceTimerLocked()
 	p.apiSyncExpected = expected
 	p.apiSyncSignalled = make(map[string]struct{}, len(expected))
 	p.replayFence = nil
@@ -1109,7 +1119,13 @@ func (p *Peer) resetAPISync(expected []string) {
 func (p *Peer) raiseReplayFence() {
 	p.mu.Lock()
 	p.replayFence = p.replayFenceOwners()
-	p.initialUpdateOwed.Store(len(p.replayFence) > 0)
+	raised := len(p.replayFence) > 0
+	p.initialUpdateOwed.Store(raised)
+	if raised {
+		p.armReplayFenceTimerLocked()
+	} else {
+		p.stopReplayFenceTimerLocked()
+	}
 	p.mu.Unlock()
 }
 
@@ -1301,7 +1317,164 @@ func (p *Peer) lowerReplayFence() bool {
 		}
 	}
 	p.initialUpdateOwed.Store(false)
+	p.stopReplayFenceTimerLocked()
 	return true
+}
+
+func (p *Peer) effectiveReplayFenceTimeoutLocked() time.Duration {
+	if p.replayFenceTimeout > 0 {
+		return p.replayFenceTimeout
+	}
+	return defaultReplayFenceTimeout
+}
+
+// armReplayFenceTimerLocked arms a bounded fallback timer for the current
+// replay fence so a dead or unresponsive owner cannot wedge live forwarding.
+// Caller MUST hold p.mu.
+func (p *Peer) armReplayFenceTimerLocked() {
+	p.stopReplayFenceTimerLocked()
+	seq := p.replayFenceSeq
+	timeout := p.effectiveReplayFenceTimeoutLocked()
+	clk := p.clock
+	if clk == nil {
+		clk = clock.RealClock{}
+	}
+	p.replayFenceTimer = clk.AfterFunc(timeout, func() {
+		p.expireReplayFence(seq)
+	})
+}
+
+// stopReplayFenceTimerLocked stops any armed replay fence timer and advances
+// the fence sequence so a racing callback becomes a no-op. Caller MUST hold p.mu.
+func (p *Peer) stopReplayFenceTimerLocked() {
+	p.replayFenceSeq++
+	if p.replayFenceTimer != nil {
+		p.replayFenceTimer.Stop()
+		p.replayFenceTimer = nil
+	}
+}
+
+// stopReplayFenceTimer stops any armed replay fence timer outside p.mu.
+func (p *Peer) stopReplayFenceTimer() {
+	p.mu.Lock()
+	p.stopReplayFenceTimerLocked()
+	p.mu.Unlock()
+}
+
+func (p *Peer) expireReplayFence(seq uint64) {
+	p.mu.Lock()
+	if p.replayFenceSeq != seq {
+		p.mu.Unlock()
+		return
+	}
+	if !p.initialUpdateOwed.Load() {
+		p.mu.Unlock()
+		return
+	}
+	var unreported []string
+	for _, name := range p.replayFence {
+		if _, reported := p.apiSyncSignalled[name]; !reported {
+			unreported = append(unreported, name)
+		}
+	}
+	timeout := p.effectiveReplayFenceTimeoutLocked()
+	p.initialUpdateOwed.Store(false)
+	p.replayFenceTimer = nil
+	p.mu.Unlock()
+
+	routesLogger().Warn("replay fence timed out before owner reported ready; releasing live forwards",
+		"code", CodeDoctorBGPReplayFenceReleased,
+		"fix", exampleShowBGPPeerList,
+		"peer", p.peerAddrLabel(),
+		"owners", unreported,
+		"timeout", timeout,
+	)
+	p.wakeForwardOverflow()
+}
+
+// releaseReplayFenceOwner drops owner's hold on this peer's replay fence when
+// the owning plugin exits or fails before reporting ready, lowering the fence
+// and waking parked live forwards once no remaining owner is pending.
+func (p *Peer) releaseReplayFenceOwner(owner, reason string) bool {
+	if owner == "" {
+		return false
+	}
+	p.mu.Lock()
+	if !p.initialUpdateOwed.Load() {
+		p.mu.Unlock()
+		return false
+	}
+	if !slices.Contains(p.replayFence, owner) {
+		p.mu.Unlock()
+		return false
+	}
+	if _, reported := p.apiSyncSignalled[owner]; reported {
+		p.mu.Unlock()
+		return false
+	}
+	if p.apiSyncSignalled == nil {
+		p.apiSyncSignalled = make(map[string]struct{}, len(p.replayFence))
+	}
+	p.apiSyncSignalled[owner] = struct{}{}
+	lowered := p.lowerReplayFence()
+	p.mu.Unlock()
+
+	routesLogger().Warn("replay fence owner left before reporting ready; releasing owner hold",
+		"code", CodeDoctorBGPReplayFenceReleased,
+		"fix", exampleShowBGPPeerList,
+		"peer", p.peerAddrLabel(),
+		"owner", owner,
+		"reason", reason,
+		"lowered", lowered,
+	)
+	if lowered {
+		p.wakeForwardOverflow()
+	}
+	return lowered
+}
+
+// releaseReplayFenceAbsentOwners credits any replay fence owner that is no
+// longer attached to this peer in the delivery graph (e.g. removed on reload),
+// returning true when this call lowered the fence so the caller wakes overflow
+// after releasing any reactor lock.
+func (p *Peer) releaseReplayFenceAbsentOwners(present []string) bool {
+	if !p.initialUpdateOwed.Load() {
+		return false
+	}
+	p.mu.Lock()
+	if !p.initialUpdateOwed.Load() {
+		p.mu.Unlock()
+		return false
+	}
+	var removed []string
+	for _, owner := range p.replayFence {
+		if _, reported := p.apiSyncSignalled[owner]; reported {
+			continue
+		}
+		if slices.Contains(present, owner) {
+			continue
+		}
+		if p.apiSyncSignalled == nil {
+			p.apiSyncSignalled = make(map[string]struct{}, len(p.replayFence))
+		}
+		p.apiSyncSignalled[owner] = struct{}{}
+		removed = append(removed, owner)
+	}
+	if len(removed) == 0 {
+		p.mu.Unlock()
+		return false
+	}
+	lowered := p.lowerReplayFence()
+	p.mu.Unlock()
+
+	routesLogger().Warn("replay fence owner removed from peer delivery graph; releasing owner hold",
+		"code", CodeDoctorBGPReplayFenceReleased,
+		"fix", exampleShowBGPPeerList,
+		"peer", p.peerAddrLabel(),
+		"owners", removed,
+		"lowered", lowered,
+	)
+	return lowered
 }
 
 // ResetPeerUpBarrier clears the peer-up barrier for a new session.
@@ -1683,24 +1856,14 @@ func (p *Peer) openPolicyPlugins() []string {
 	return r.api.PluginsWithPerPeerOpenPolicy(capabilitySelectors(settings)...)
 }
 
-// getPluginFamilies returns families from plugins that declared decode capability.
-// Used as callback for Session.setPluginFamiliesGetter().
-// Plugins that can decode a family should advertise it in OPEN Multiprotocol capabilities.
+// getPluginFamilies returns decode families declared by plugins attached to
+// THIS peer in the compiled delivery graph (owner decision 2026-12-06,
+// Choice 1 Option A).
 //
-// KNOWN DEFECT, and the fix is NOT the obvious one. This is the whole PROCESS's
-// decode set, so a peer whose config names no family block takes every loaded
-// plugin's families into its OPEN, link-state among them; and because that set is
-// never empty, capability.Negotiate's implicit ipv4/unicast default cannot fire.
-// An ordinary eBGP peer therefore negotiates a family list no operator asked for.
-//
-// Narrowing it to the processes ATTACHED to this peer is the obvious fix and it
-// breaks a deliberate feature. test/plugin/flowspec-open-capability.ci pins that
-// loading a plugin auto-adds its Multiprotocol capabilities "WITHOUT explicit
-// family configuration", and the peer in that test attaches no process. The
-// defect and the feature are the same behavior seen from two sides, so which
-// one wins is an operator-visible decision about the feature rather than a defect
-// fix. PluginRegistry.DecodeFamiliesForPlugins is the narrowing, written and
-// tested, and is not called from here until that decision is made.
+// Used as callback for Session.setPluginFamiliesGetter(). A peer with no
+// explicit `family` block and no attached decode plugin receives nil so
+// capability.Negotiate applies RFC 4271 implicit ipv4/unicast without
+// advertising unrelated loaded decode plugins (FlowSpec, BGP-LS, MUP, etc.).
 func (p *Peer) getPluginFamilies() []string {
 	p.mu.RLock()
 	r := p.reactor
@@ -1709,8 +1872,51 @@ func (p *Peer) getPluginFamilies() []string {
 	if r == nil || r.api == nil {
 		return nil
 	}
+	g := r.DeliveryGraph()
+	if g == nil {
+		return nil
+	}
 
-	return r.api.GetDecodeFamilies()
+	return r.api.DecodeFamiliesForPlugins(g.ProcessListForPeer(p.addrString))
+}
+
+// checkOpenSize builds this peer's OPEN message through the single OPEN
+// producer (buildOpenMessage) and returns an *OpenTooLargeError when it
+// exceeds the RFC 8654 Section 6 4096-octet ceiling.
+func (p *Peer) checkOpenSize() *OpenTooLargeError {
+	settings := p.settingsSnapshot()
+	plugins := p.pluginCapabilitySnapshot()
+	_, err := buildOpenMessage(settings, settings.Capabilities, p.getPluginFamilies, &p.asMigrationFallback, plugins)
+	if err == nil {
+		return nil
+	}
+	if tooLarge, ok := errors.AsType[*OpenTooLargeError](err); ok {
+		return tooLarge
+	}
+	return nil
+}
+
+// holdOpenTooLarge records that this peer was left unstarted because its OPEN
+// message exceeds 4096 octets and logs the declared doctor code.
+func (p *Peer) holdOpenTooLarge(err *OpenTooLargeError) {
+	p.openTooLarge.Store(err)
+	peerLogger().Error("peer not started: OPEN message exceeds 4096-octet RFC 8654 limit",
+		"code", CodeDoctorBGPOpenTooLarge,
+		"fix", err.Fix,
+		"peer", p.peerAddrLabel(),
+		"owner", err.Owner,
+		"size", err.Size,
+		"limit", err.Limit,
+		"capabilities", summarizeCapabilitySet(err.Capabilities),
+	)
+}
+
+func (p *Peer) clearOpenTooLarge() {
+	p.openTooLarge.Store(nil)
+}
+
+func (p *Peer) openTooLargeRefusal() *OpenTooLargeError {
+	return p.openTooLarge.Load()
 }
 
 // validateOpen checks router-ID uniqueness and delegates OPEN validation to plugins.
@@ -3012,8 +3218,26 @@ func (p *Peer) raiseOpQueueFull(size, limit int, operation string) {
 		message.Str(" The queue is at the largest supported size. Reduce the operation rate and retry the dropped operation after the queue drains.")
 		fix = peerShowFix(p.addrString)
 	}
+	p.opQueueFullWarned.Store(true)
 	report.RaiseWarningFix(reportSourceBGP, codeDoctorBGPOpQueueFull, p.addrString, message.String(), fix,
 		map[string]any{"operation": operation, "queue-size": size, "queue-max": limit})
+}
+
+// clearOpQueueFull removes any active op-queue-full warning for this peer from
+// the report bus. Called unconditionally from Peer.cleanup (ClearWarning on an
+// unraised subject is a no-op). Caller MUST NOT hold p.mu.
+func (p *Peer) clearOpQueueFull() {
+	p.opQueueFullWarned.Store(false)
+	report.ClearWarning(reportSourceBGP, codeDoctorBGPOpQueueFull, p.addrString)
+}
+
+// clearOpQueueFullIfWarned clears the op-queue-full warning once the operation
+// queue drains below its cap, avoiding report-bus lock contention on normal
+// drains where the warning was never raised. Caller MUST NOT hold p.mu.
+func (p *Peer) clearOpQueueFullIfWarned() {
+	if p.opQueueFullWarned.Swap(false) {
+		report.ClearWarning(reportSourceBGP, codeDoctorBGPOpQueueFull, p.addrString)
+	}
 }
 
 // QueueWithdraw queues a route withdrawal for when session establishes.

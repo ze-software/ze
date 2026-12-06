@@ -166,12 +166,12 @@ type updateDelayHold struct {
 	// the race started.
 	expected map[*Peer]struct{}
 
-	// held is the set of peers whose initial routing update this hold owns,
-	// each with the session that asked for it (holdInitialUpdate). A later
-	// session of the same peer replaces the earlier one. Pruned by peerDown, so
-	// it means "is Established and still held" rather than "has been
-	// Established at some point".
-	held map[*Peer]*Session
+	// held is the set of peers whose initial routing update (and, when
+	// established through startEstablishedSession, deferred peer-up delivery)
+	// this hold owns. A later session of the same peer replaces the earlier
+	// one. Pruned by peerDown, so it means "is Established and still held"
+	// rather than "has been Established at some point".
+	held map[*Peer]heldInitialUpdate
 
 	// tracked carries the convergence state of the expected peers that have
 	// established. A peer leaves it when it leaves Established, so a session
@@ -225,7 +225,7 @@ func (h *updateDelayHold) arm(ctx context.Context, clk clock.Clock, settings Upd
 	for _, p := range peers {
 		h.expected[p] = struct{}{}
 	}
-	h.held = make(map[*Peer]*Session, len(peers))
+	h.held = make(map[*Peer]heldInitialUpdate, len(peers))
 	h.tracked = make(map[*Peer]*updateDelayPeer, len(peers))
 
 	reactorLogger().Info("update-delay armed: the initial routing update is held",
@@ -250,7 +250,10 @@ func (h *updateDelayHold) replaceExpected(old, next *Peer) {
 	defer h.mu.Unlock()
 	if _, exists := h.expected[old]; exists {
 		delete(h.expected, old)
-		delete(h.held, old)
+		if prev, ok := h.held[old]; ok {
+			prev.delivery.finish()
+			delete(h.held, old)
+		}
 		delete(h.tracked, old)
 		h.expected[next] = struct{}{}
 	}
@@ -291,25 +294,58 @@ func (h *updateDelayHold) startDeadlinesLocked(clk clock.Clock) {
 // neither be counted after the release that would have carried it nor be left
 // behind by a release that started between the two halves.
 func (h *updateDelayHold) holdInitialUpdate(p *Peer, session *Session) bool {
+	owned, _ := h.holdInitialUpdateWithDelivery(p, session, nil)
+	return owned
+}
+
+// holdInitialUpdateWithDelivery registers this peer's initial routing update
+// (and optional deferred peer-up delivery) with the hold.
+//
+// It returns (owned, stillHeld):
+//   - owned == false: the hold is not armed or already released; the caller
+//     owns starting the initial sync and delivering peer-up.
+//   - owned == true, stillHeld == true: the hold kept ownership of both the
+//     initial sync and delivery until release; the caller MUST NOT start the
+//     sync, call delivery.finish, or call announceEstablished.
+//   - owned == true, stillHeld == false: this establishment converged and
+//     released the hold immediately; the hold started session's initial sync
+//     (plus sync and deferred peer-up delivery for any previously held peers),
+//     and the caller still owns delivery.finish and announceEstablished for p.
+func (h *updateDelayHold) holdInitialUpdateWithDelivery(p *Peer, session *Session, delivery *peerUpDelivery) (owned, stillHeld bool) {
 	h.mu.Lock()
 
 	if !h.armed || h.released {
 		h.mu.Unlock()
-		return false
+		return false, false
 	}
 
 	// One entry per peer: a later session of the same peer replaces an earlier
 	// one peerDown has not yet pruned, so the release starts the current
 	// session's sync and nothing for the one that ended.
-	h.held[p] = session
+	if prev, ok := h.held[p]; ok {
+		prev.delivery.finish()
+	}
+	h.held[p] = heldInitialUpdate{peer: p, session: session, delivery: delivery}
 	if _, expected := h.expected[p]; expected {
 		h.trackLocked(p)
 	}
 
 	peers := h.releaseIfConvergedLocked()
+	if peers == nil {
+		h.mu.Unlock()
+		return true, true
+	}
+	// Released immediately on this establishment: this caller still owns its
+	// own announceEstablished and delivery.finish, while previously held peers
+	// keep their deferred deliveries.
+	for i := range peers {
+		if peers[i].peer == p && peers[i].session == session {
+			peers[i].delivery = nil
+		}
+	}
 	h.mu.Unlock()
 	runHeldInitialUpdates(peers)
-	return true
+	return true, false
 }
 
 // trackLocked starts counting one expected peer's convergence, and settles it at
@@ -435,7 +471,10 @@ func (h *updateDelayHold) peerDown(p *Peer) {
 	if !h.armed || h.released {
 		return
 	}
-	delete(h.held, p)
+	if prev, ok := h.held[p]; ok {
+		prev.delivery.finish()
+		delete(h.held, p)
+	}
 	delete(h.tracked, p)
 }
 
@@ -522,11 +561,13 @@ func (h *updateDelayHold) releaseIfConvergedLocked() []heldInitialUpdate {
 	return h.releaseLocked(updateDelayConverged)
 }
 
-// heldInitialUpdate is one initial routing update the hold owed: the peer and
-// the session that asked for it.
+// heldInitialUpdate is one initial routing update the hold owed: the peer, the
+// session that asked for it, and (when deferred from startEstablishedSession)
+// its open peer-up delivery to complete once the hold releases.
 type heldInitialUpdate struct {
-	peer    *Peer
-	session *Session
+	peer     *Peer
+	session  *Session
+	delivery *peerUpDelivery
 }
 
 // releaseLocked marks the hold ended, stops both deadlines, and returns the
@@ -551,8 +592,8 @@ func (h *updateDelayHold) releaseLocked(reason updateDelayReleaseReason) []heldI
 	}
 
 	updates := make([]heldInitialUpdate, 0, len(h.held))
-	for p, session := range h.held {
-		updates = append(updates, heldInitialUpdate{peer: p, session: session})
+	for _, entry := range h.held {
+		updates = append(updates, entry)
 	}
 
 	// The counts are FROZEN into the final report before the maps go, so
@@ -599,17 +640,50 @@ func (h *updateDelayHold) stoppingLocked() bool {
 
 // runHeldInitialUpdates starts the initial routing update the hold owed for each
 // held session, through that session's start latch, exactly as the unheld path
-// starts it (Peer.startInitialRoutes).
+// starts it (Peer.startInitialRoutes). When a session's peer-up notification
+// was deferred with the hold (update.delivery != nil), it also runs
+// announceEstablished on a one-time startup-release goroutine beside
+// runInitialSync so any plugin peer-up replay joins after the initial-sync gate
+// can open and precedes End-of-RIB (RFC 4724 Section 4.1).
 //
-// A session that ended while it was held is not filtered out here. Its latch
-// refuses it: the runOnce session-end defer moved the latch to ended
-// (Session.endInitialSync), so the start spawns nothing. One refusal, in the
-// session that owns the fact, rather than a second liveness test here that
-// would disagree with it.
+// A session that ended while it was held is refused by its start latch
+// (Session.endInitialSync moved it to ended): neither its sync nor its
+// deferred peer-up notification runs.
 func runHeldInitialUpdates(held []heldInitialUpdate) {
 	for _, update := range held {
-		update.peer.spawnInitialSync(update.session)
+		if update.delivery == nil {
+			update.peer.spawnInitialSync(update.session)
+			continue
+		}
+		if !update.session.claimInitialSyncStart() {
+			update.delivery.finish()
+			continue
+		}
+		go update.peer.runInitialSync(update.session)                          // goroutine-lifecycle: per-session lifecycle, not per-event
+		go runHeldPeerUpDelivery(update.peer, update.session, update.delivery) // goroutine-lifecycle: one-time update-delay startup release
 	}
+}
+
+// runHeldPeerUpDelivery delivers a held session's peer-up notification once the
+// startup convergence hold has released and the session's initial sync is
+// running. Finishing delivery unblocks sendInitialRoutes' End-of-RIB phase.
+func runHeldPeerUpDelivery(p *Peer, session *Session, delivery *peerUpDelivery) {
+	defer delivery.finish()
+	select {
+	case <-session.Done():
+		return
+	default:
+	}
+	if p.currentSession() != session {
+		return
+	}
+	p.mu.RLock()
+	reactor := p.reactor
+	p.mu.RUnlock()
+	if reactor == nil {
+		return
+	}
+	p.announceEstablished(reactor, session)
 }
 
 // UpdateDelayStatus reports the startup convergence hold for `show bgp
@@ -680,6 +754,24 @@ func (p *Peer) startInitialRoutes(session *Session) {
 		return
 	}
 	p.spawnInitialSync(session)
+}
+
+// holdOrStartInitialRoutes hands session and its open peer-up delivery to the
+// startup convergence hold when armed, or starts session's initial sync at
+// once. Returns true ONLY when the hold kept ownership of session and delivery
+// until a later release (caller must not finish delivery or announce
+// Established). Returns false when the initial sync has already started and
+// the caller owns finishing delivery and calling announceEstablished.
+func (p *Peer) holdOrStartInitialRoutes(session *Session, delivery *peerUpDelivery) bool {
+	r := p.reactor
+	if r != nil {
+		owned, stillHeld := r.updateDelay.holdInitialUpdateWithDelivery(p, session, delivery)
+		if owned {
+			return stillHeld
+		}
+	}
+	p.spawnInitialSync(session)
+	return false
 }
 
 // updateDelayPeerDown tells the startup convergence hold this peer has left

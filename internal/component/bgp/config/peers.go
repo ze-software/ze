@@ -69,6 +69,11 @@ func peersAndDynamicGroups(tree *config.Tree) ([]*reactor.PeerSettings, []*react
 	if err != nil {
 		return nil, nil, err
 	}
+	for _, ps := range populationSettings(peers, groups) {
+		if err := reactor.ValidatePeerOpenSize(ps); err != nil {
+			return nil, nil, err
+		}
+	}
 	if err := validateBGPBusRequirementsForPopulations(tree, peers, groups, resolvedBGPTree, nil); err != nil {
 		return nil, nil, err
 	}

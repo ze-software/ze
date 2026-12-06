@@ -7,6 +7,7 @@ package reactor
 
 import (
 	"math"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -134,12 +135,100 @@ func newBufBlock(id uint32, bufSize, count int) *bufBlock {
 // using an atomic counter. Lock-free reads make it safe to call from within
 // growLocked() without risking cross-mux deadlock (AC-27).
 //
-// Each BufMux that shares a budget calls recordGrow/recordCollapse when
-// blocks are added/removed. The canGrow check is O(1) and never acquires
-// another mux's lock.
+// Each BufMux that shares a budget calls tryReserve/releaseBytes when blocks
+// are added/removed, and registers itself as a member so a starved mux can ask
+// idle siblings to yield fully-returned blocks (including their last block)
+// without ever nesting two mux mutexes.
 type combinedBudget struct {
 	allocated atomic.Int64 // total allocated bytes across all muxes
 	maxBytes  atomic.Int64 // 0 = unlimited; updated by weight tracker
+
+	// membersMu protects members and is NEVER nested with any BufMux.mu.
+	membersMu sync.RWMutex
+	members   []*BufMux
+}
+
+// addMember registers m with this shared budget (idempotent).
+func (cb *combinedBudget) addMember(m *BufMux) {
+	cb.membersMu.Lock()
+	defer cb.membersMu.Unlock()
+	if slices.Contains(cb.members, m) {
+		return
+	}
+	cb.members = append(cb.members, m)
+}
+
+// removeMember unregisters m from this shared budget.
+func (cb *combinedBudget) removeMember(m *BufMux) {
+	cb.membersMu.Lock()
+	defer cb.membersMu.Unlock()
+	for i, existing := range cb.members {
+		if existing != m {
+			continue
+		}
+		copy(cb.members[i:], cb.members[i+1:])
+		last := len(cb.members) - 1
+		cb.members[last] = nil
+		cb.members = cb.members[:last]
+		return
+	}
+}
+
+// snapshotSiblings appends every member other than requester into dst.
+// Caller MUST NOT hold any BufMux.mu.
+func (cb *combinedBudget) snapshotSiblings(requester *BufMux, dst []*BufMux) []*BufMux {
+	cb.membersMu.RLock()
+	for _, m := range cb.members {
+		if m != requester {
+			dst = append(dst, m)
+		}
+	}
+	cb.membersMu.RUnlock()
+	return dst
+}
+
+// reclaimIdleFromSiblings asks sibling muxes on this shared budget to release
+// fully-returned blocks until at least needBytes have been freed or no idle
+// sibling blocks remain. Caller MUST NOT hold any BufMux.mu.
+func (cb *combinedBudget) reclaimIdleFromSiblings(requester *BufMux, needBytes int) int64 {
+	if needBytes <= 0 {
+		return 0
+	}
+	var stack [4]*BufMux
+	siblings := cb.snapshotSiblings(requester, stack[:0])
+	var reclaimed int64
+	for _, sib := range siblings {
+		remaining := needBytes - int(reclaimed)
+		if remaining <= 0 {
+			break
+		}
+		reclaimed += sib.reclaimIdleBlocks(cb, remaining)
+	}
+	return reclaimed
+}
+
+// reclaimableFromSiblings returns the total bytes currently held in
+// fully-returned blocks of sibling muxes on this shared budget. Caller MUST NOT
+// hold any BufMux.mu.
+func (cb *combinedBudget) reclaimableFromSiblings(requester *BufMux) int64 {
+	var stack [4]*BufMux
+	siblings := cb.snapshotSiblings(requester, stack[:0])
+	var total int64
+	for _, sib := range siblings {
+		total += sib.idleBlockBytes(cb)
+	}
+	return total
+}
+
+// signalSiblings wakes any waiter blocked on a sibling mux's freed signal after
+// a block in sender became fully returned and therefore reclaimable. Caller
+// MUST NOT hold any BufMux.mu.
+func (cb *combinedBudget) signalSiblings(sender *BufMux) {
+	var stack [4]*BufMux
+	siblings := cb.snapshotSiblings(sender, stack[:0])
+	for _, sib := range siblings {
+		sib.freed.signal()
+	}
 }
 
 // newCombinedBudget creates a shared budget. maxBytes <= 0 means unlimited.
@@ -271,6 +360,14 @@ func (m *BufMux) setMaxBlocks(n int) {
 // are added to the budget counter so accounting stays consistent.
 func (m *BufMux) setBudget(cb *combinedBudget) {
 	m.mu.Lock()
+	old := m.budget
+	if old == cb {
+		m.mu.Unlock()
+		if cb != nil {
+			cb.addMember(m)
+		}
+		return
+	}
 	m.budget = cb
 	if cb != nil {
 		for range m.blocks {
@@ -278,15 +375,44 @@ func (m *BufMux) setBudget(cb *combinedBudget) {
 		}
 	}
 	m.mu.Unlock()
+	if old != nil {
+		old.removeMember(m)
+	}
+	if cb != nil {
+		cb.addMember(m)
+	}
 }
 
 // Get returns a buffer handle from the lowest block with free buffers.
 // If no block has free buffers, a new block is grown (unless at maximum).
+// When a shared budget denies growth, idle blocks held by sibling muxes on that
+// budget (including a sibling's last idle block) are reclaimed before failing.
 // Returns zero-value BufHandle (Buf == nil) when pool is exhausted.
 //
 // Caller MUST call Return() when done with the buffer to avoid resource
 // exhaustion. Every Get() must be paired with exactly one Return().
 func (m *BufMux) Get() BufHandle {
+	m.mu.Lock()
+	if h := m.getLocked(); h.Buf != nil {
+		m.mu.Unlock()
+		return h
+	}
+	budget := m.budget
+	need := m.blockBytes()
+	atMaxBlocks := m.maxBlocks > 0 && len(m.blocks) >= m.maxBlocks
+	m.mu.Unlock()
+
+	// refuse-by-default: guards BufMux.getLocked -- a standalone mux without a shared combinedBudget has no sibling pool to reclaim from, so zero BufHandle is the caller's pool-exhausted sentinel.
+	if budget == nil {
+		return BufHandle{}
+	}
+	if atMaxBlocks {
+		return BufHandle{}
+	}
+	if budget.reclaimIdleFromSiblings(m, need) == 0 {
+		return BufHandle{}
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.getLocked()
@@ -339,13 +465,21 @@ func (m *BufMux) Return(h BufHandle) {
 		return
 	}
 	b.put(h.idx)
-	if len(m.blocks) > 1 && b.fullyReturned() {
+	becameIdle := b.fullyReturned()
+	if len(m.blocks) > 1 && becameIdle {
 		m.collapseLocked()
 	}
+	budget := m.budget
 	m.mu.Unlock()
 
 	// After the unlock: a woken reader's Get takes mu at once.
 	m.freed.signal()
+	if becameIdle && budget != nil {
+		// A fully-returned block can now be reclaimed by a sibling mux sharing
+		// this budget (for example, an idle 64K block yielding to a waiting 4K
+		// reader in awaitReadBuffer).
+		budget.signalSiblings(m)
+	}
 }
 
 // Stats returns the total allocated buffer slots and the number currently
@@ -363,14 +497,14 @@ func (m *BufMux) Stats() (allocated, inUse int) {
 
 // lendable reports how many buffers Get could hand out now if none were
 // returned: the free slots of every block, plus the slots of the blocks
-// growLocked may still add under maxBlocks and the shared budget. Session
-// reads and the other mux draw on the same slots and budget at once, so the
-// answer sizes a burst and promises nothing: Get stays the authority, and a
-// caller still handles a nil buffer. Unlimited growth answers math.MaxInt.
-// Safe for concurrent use (acquires mu).
+// growLocked may still add under maxBlocks and the shared budget (including
+// fully-returned blocks idle sibling muxes can yield). Session reads and the
+// other mux draw on the same slots and budget at once, so the answer sizes a
+// burst and promises nothing: Get stays the authority, and a caller still
+// handles a nil buffer. Unlimited growth answers math.MaxInt.
+// Safe for concurrent use (acquires mu, never nested with sibling mu).
 func (m *BufMux) lendable() int {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	free := 0
 	for _, b := range m.blocks {
 		free += b.freeCount
@@ -379,17 +513,70 @@ func (m *BufMux) lendable() int {
 	if m.maxBlocks > 0 {
 		blocks = max(0, m.maxBlocks-len(m.blocks))
 	}
-	if m.budget != nil {
-		if limit := m.budget.maxBytes.Load(); limit > 0 {
+	budget := m.budget
+	blockBytes := m.blockBytes()
+	blockSize := m.blockSize
+	m.mu.Unlock()
+
+	if budget != nil {
+		if limit := budget.maxBytes.Load(); limit > 0 {
+			reclaimable := budget.reclaimableFromSiblings(m)
+			avail := min(limit, max(0, limit-budget.allocatedBytes()+reclaimable))
 			// Rounded down: growLocked reserves whole blocks only.
-			room := (limit - m.budget.allocatedBytes()) / int64(m.blockBytes())
-			blocks = min(blocks, int(max(0, room)))
+			room := avail / int64(blockBytes)
+			blocks = min(blocks, int(room))
 		}
 	}
-	if blocks > (math.MaxInt-free)/m.blockSize {
+	if blocks > (math.MaxInt-free)/blockSize {
 		return math.MaxInt
 	}
-	return free + blocks*m.blockSize
+	return free + blocks*blockSize
+}
+
+// reclaimIdleBlocks releases fully-returned blocks (including the last block)
+// from m back to cb until at least needBytes are freed or no idle block
+// remains. Returns the number of bytes released.
+func (m *BufMux) reclaimIdleBlocks(cb *combinedBudget, needBytes int) int64 {
+	if needBytes <= 0 {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.budget != cb {
+		return 0
+	}
+	var reclaimed int64
+	blockBytes := m.blockBytes()
+	for i := len(m.blocks) - 1; i >= 0 && reclaimed < int64(needBytes); i-- {
+		if !m.blocks[i].fullyReturned() {
+			continue
+		}
+		copy(m.blocks[i:], m.blocks[i+1:])
+		last := len(m.blocks) - 1
+		m.blocks[last] = nil
+		m.blocks = m.blocks[:last]
+		cb.releaseBytes(blockBytes)
+		reclaimed += int64(blockBytes)
+	}
+	return reclaimed
+}
+
+// idleBlockBytes returns the total bytes held by fully-returned blocks in m
+// while m belongs to cb.
+func (m *BufMux) idleBlockBytes(cb *combinedBudget) int64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.budget != cb {
+		return 0
+	}
+	var idle int64
+	blockBytes := int64(m.blockBytes())
+	for _, b := range m.blocks {
+		if b.fullyReturned() {
+			idle += blockBytes
+		}
+	}
+	return idle
 }
 
 // blockBytes returns the byte size of one block (blockSize * bufSize).

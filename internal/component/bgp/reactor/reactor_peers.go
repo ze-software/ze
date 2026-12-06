@@ -542,6 +542,19 @@ func (r *Reactor) removePeerLocked(key netip.AddrPort, peer *Peer, subcode uint8
 // where nothing reads them, so every call failed with "missing required
 // connection > remote > ip" (ai/rules/principles.md).
 func (r *Reactor) AddDynamicPeer(addr netip.Addr, tree map[string]any) error {
+	addr = addr.Unmap()
+	name := peerConfigNameFor(addr)
+
+	// Refuse before mutating tree, building settings, or publishing a peer when
+	// the derived name already belongs to another peer (rechecked under the
+	// write lock below before addPeerLocked publishes anything).
+	r.mu.RLock()
+	collisionErr := r.createdPeerNameCollisionLocked(addr, name)
+	r.mu.RUnlock()
+	if collisionErr != nil {
+		return collisionErr
+	}
+
 	conn := treeContainer(tree, "connection")
 	treeContainer(conn, "remote")["ip"] = addr.String()
 
@@ -558,6 +571,9 @@ func (r *Reactor) AddDynamicPeer(addr netip.Addr, tree map[string]any) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if err := r.createdPeerNameCollisionLocked(settings.Address.Unmap(), settings.Name); err != nil {
+		return err
+	}
 	if err := r.addPeerLocked(settings); err != nil {
 		return err
 	}
@@ -568,7 +584,10 @@ func (r *Reactor) AddDynamicPeer(addr netip.Addr, tree map[string]any) error {
 	// marked, it would remove, while this call went on to mark and record a
 	// peer that no longer runs. The address is the one addPeerLocked
 	// normalized, which is the one the reload compares the marks against.
-	r.recordCreatedPeerLocked(settings.Address, settings.Name, tree)
+	if err := r.recordCreatedPeerLocked(settings.Address, settings.Name, tree); err != nil {
+		r.dropPeerLocked(settings.PeerKey())
+		return err
+	}
 	return nil
 }
 
