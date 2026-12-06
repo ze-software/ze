@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC7617-2-3",
+    "polarity": "positive",
+    "unit": "internal/plugins/container/registry/rfc7617_challenge_test.go::TestRFC7617BasicChallengeIgnoresUnknownParameters",
+    "unit-sha": "4cab99db467fcc4f",
+    "claim-sha": "04b2d79539482e03",
+    "route": "revert",
+    "producer": "internal/plugins/container/registry/auth.go::Client.answerChallenge",
+    "producer-sha": "ac9b7e083cb827c8",
+    "break": "body of Client.answerChallenge replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7617-2-3",
+    "polarity": "negative",
+    "unit": "internal/plugins/container/registry/rfc7617_challenge_test.go::TestRFC7617BasicChallengeIgnoresUnknownParameters",
+    "unit-sha": "4cab99db467fcc4f",
+    "claim-sha": "851481825b326d9b",
+    "route": "revert",
+    "producer": "internal/plugins/container/registry/auth.go::parseChallenge",
+    "producer-sha": "40e42a0c77047826",
+    "break": "body of parseChallenge replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

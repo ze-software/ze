@@ -182,7 +182,15 @@ func parseChallenge(header string) (string, map[string]string, error) {
 		if err != nil {
 			return "", nil, err
 		}
-		params[strings.ToLower(strings.TrimSpace(key))] = value
+		name := strings.ToLower(strings.TrimSpace(key))
+		if name == "" {
+			return "", nil, errors.New("a parameter has no name")
+		}
+		// RFC 7235 Section 2.1: "Authentication parameters are name=value pairs, where the name token is matched case-insensitively, and each parameter name MUST only occur once per challenge."
+		if _, exists := params[name]; exists {
+			return "", nil, errors.New("duplicate parameter " + name)
+		}
+		params[name] = value
 		rest = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(remaining), ","))
 	}
 	return scheme, params, nil

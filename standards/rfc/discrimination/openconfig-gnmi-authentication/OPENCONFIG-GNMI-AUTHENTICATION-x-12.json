@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-12",
+    "polarity": "positive",
+    "unit": "internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go::TestOpenConfigGNMIAuthNoUnencryptedFallback",
+    "unit-sha": "b414f5fb7152cbd4",
+    "claim-sha": "61ad391e3f6626a8",
+    "route": "revert",
+    "producer": "internal/component/gnmi/tls.go::loadTLSCredentials",
+    "producer-sha": "075faa3de4671232",
+    "break": "body of loadTLSCredentials replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-12",
+    "polarity": "negative",
+    "unit": "internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go::TestOpenConfigGNMIAuthNoUnencryptedFallback",
+    "unit-sha": "b414f5fb7152cbd4",
+    "claim-sha": "dbc36c1de99ef85b",
+    "route": "revert",
+    "producer": "internal/component/gnmi/server.go::Config.tlsNamed",
+    "producer-sha": "60f5cee926be69d6",
+    "break": "body of Config.tlsNamed replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

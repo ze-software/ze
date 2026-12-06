@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "RFC7617-2-1",
+    "polarity": "positive",
+    "unit": "internal/component/telemetry/exporter/rfc7617_basic_auth_test.go::TestRFC7617BasicChallengeIncludesRequiredRealm",
+    "unit-sha": "86b81e6f7aff19fa",
+    "claim-sha": "001927b2c649d67f",
+    "route": "revert",
+    "producer": "internal/component/telemetry/exporter/server.go::basicAuthMiddleware",
+    "producer-sha": "1db517abf9eaec66",
+    "break": "body of basicAuthMiddleware replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

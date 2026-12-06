@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-6",
+    "polarity": "positive",
+    "unit": "internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go::TestOpenConfigGNMIAuthSingleServiceEndpoint",
+    "unit-sha": "44be8fb69561b58f",
+    "claim-sha": "547f0b6d9cf68424",
+    "route": "revert",
+    "producer": "internal/component/gnmi/server.go::Server.Serve",
+    "producer-sha": "c93b247a88ae3e72",
+    "break": "body of Server.Serve replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

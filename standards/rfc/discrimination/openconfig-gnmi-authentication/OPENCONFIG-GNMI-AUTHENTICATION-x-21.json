@@ -1,0 +1,13 @@
+[
+  {
+    "rid": "OPENCONFIG-GNMI-AUTHENTICATION-x-21",
+    "polarity": "positive",
+    "unit": "internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go::TestOpenConfigGNMIAuthNoPerMessageTelemetryAuth",
+    "unit-sha": "520cfadaa06e30bb",
+    "claim-sha": "86856e7c3fc9ffe3",
+    "route": "revert",
+    "producer": "internal/component/gnmi/subscribe.go::Server.handleSubscribeStream",
+    "producer-sha": "2fa16ed29f4e1d85",
+    "break": "body of Server.handleSubscribeStream replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]

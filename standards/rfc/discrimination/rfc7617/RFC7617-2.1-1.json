@@ -1,0 +1,24 @@
+[
+  {
+    "rid": "RFC7617-2.1-1",
+    "polarity": "positive",
+    "unit": "internal/component/telemetry/exporter/rfc7617_basic_auth_test.go::TestRFC7617BasicUserIDUsernameCasePreserved",
+    "unit-sha": "e684b0fa3dbe8bb0",
+    "claim-sha": "1660434150ace9b5",
+    "route": "revert",
+    "producer": "internal/component/telemetry/exporter/server.go::basicAuthAccepted",
+    "producer-sha": "2c08fc21639e075f",
+    "break": "body of basicAuthAccepted replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7617-2.1-1",
+    "polarity": "negative",
+    "unit": "internal/component/telemetry/exporter/rfc7617_basic_auth_test.go::TestRFC7617BasicUserIDUsernameCasePreserved",
+    "unit-sha": "e684b0fa3dbe8bb0",
+    "claim-sha": "8217bd35cdd0ebfc",
+    "route": "revert",
+    "producer": "internal/component/telemetry/exporter/server.go::basicAuthMiddleware",
+    "producer-sha": "1db517abf9eaec66",
+    "break": "body of basicAuthMiddleware replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  }
+]
