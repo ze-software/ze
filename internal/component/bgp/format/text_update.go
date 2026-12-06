@@ -765,7 +765,9 @@ func appendIPv4PrefixesFromWire(buf, data []byte, addPath bool) ([]byte, error) 
 		copy(addr[:], data[offset:offset+prefixBytes])
 		offset += prefixBytes
 
-		pfx := netip.PrefixFrom(netip.AddrFrom4(addr), prefixBits)
+		// RFC 4271 Section 4.3: trailing bits in the last partial octet are
+		// irrelevant; mask them to match nlri.ParseINET and the direct renderer.
+		pfx := netip.PrefixFrom(netip.AddrFrom4(addr), prefixBits).Masked()
 		if !first {
 			buf = append(buf, ',')
 		}

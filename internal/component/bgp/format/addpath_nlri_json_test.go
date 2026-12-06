@@ -178,3 +178,66 @@ func TestNLRIJSONKeepsAZeroPathIdentifier(t *testing.T) {
 		})
 	}
 }
+
+// TestAppendIPv4PrefixesFromWireMasksTrailingHostBits proves that the fast
+// body-NLRI JSON writer masks irrelevant trailing host bits in partial IPv4
+// prefix octets (RFC 4271 Section 4.3), matching nlri.ParseINET and the direct
+// ExaBGP bridge renderer.
+//
+// VALIDATES: appendIPv4PrefixesFromWire canonicalizes non-zero host bits in
+// wire prefixes (both plain and ADD-PATH) to the same masked CIDR string as
+// nlri.ParseINET + appendNLRIJSONValue.
+// PREVENTS: a fallback wire-JSON render disagreeing with nlri.ParseINET and the
+// direct bridge renderer when a peer sends non-zero trailing prefix bits.
+func TestAppendIPv4PrefixesFromWireMasksTrailingHostBits(t *testing.T) {
+	cases := []struct {
+		name    string
+		data    []byte
+		addPath bool
+		want    string
+	}{
+		{
+			name:    "plain /25 with all host bits set",
+			data:    []byte{25, 10, 0, 1, 0xff},
+			addPath: false,
+			want:    `"10.0.1.128/25"`,
+		},
+		{
+			name:    "plain /20 with low nibble host bits set",
+			data:    []byte{20, 192, 168, 0x1f},
+			addPath: false,
+			want:    `"192.168.16.0/20"`,
+		},
+		{
+			name:    "add-path /25 with host bits set",
+			data:    []byte{0, 0, 0, 7, 25, 10, 0, 1, 0xff},
+			addPath: true,
+			want:    `{"prefix":"10.0.1.128/25","path-id":7}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed, rest, err := nlri.ParseINET(family.AFIIPv4, family.SAFIUnicast, tc.data, tc.addPath)
+			if err != nil {
+				t.Fatalf("parse NLRI: %v", err)
+			}
+			if len(rest) != 0 {
+				t.Fatalf("want the whole section consumed, %d octets left", len(rest))
+			}
+
+			gotParsed := string(appendNLRIJSONValue(nil, parsed, family.IPv4Unicast, false))
+			if gotParsed != tc.want {
+				t.Errorf("appendNLRIJSONValue wrote %s, want %s", gotParsed, tc.want)
+			}
+
+			fromWireBytes, err := appendIPv4PrefixesFromWire(nil, tc.data, tc.addPath)
+			if err != nil {
+				t.Fatalf("appendIPv4PrefixesFromWire: %v", err)
+			}
+			if gotWire := string(fromWireBytes); gotWire != tc.want {
+				t.Errorf("appendIPv4PrefixesFromWire wrote %s, want %s", gotWire, tc.want)
+			}
+		})
+	}
+}
