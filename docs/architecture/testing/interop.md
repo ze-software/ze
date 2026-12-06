@@ -3125,8 +3125,12 @@ subsystem's level without changing the shared default.
 `out-of-sa-request-notified-over-sa` proves RFC 7296 Section 2.21.4 against
 strongSwan. Once the PSK tunnel is up, strongSwan sends Ze, from its own
 address and port 4500, a header-only IKE datagram whose SPI pair names no IKE SA.
-`rawprobe -p udp -x` (`test/interop-ipsec/rawprobe.c`) writes it through a raw IP
-socket, as `craftedProbe` writes its probes.
+`rawprobe -p udp -s 4500 -d 4500 -x <hex> -B` (`test/interop-ipsec/rawprobe.c`) writes it through a raw IP
+socket with a per-socket outbound `IP_XFRM_POLICY` bypass (`XFRM_POLICY_OUT`,
+`XFRM_POLICY_ALLOW`, zero selector and no templates), so the datagram leaves
+strongSwan in the clear outside the `0.0.0.0/0` tunnel-mode Child SA just as a
+real out-of-SA IKE packet on UDP 4500 does, while `craftedProbe` omits `-B` so
+its inner-checksum probes traverse ESP.
 charon logs a `parsed INFORMATIONAL request` line only for a message it
 decrypted under an IKE SA, so a line carrying `N(INVAL_IKE_SPI)` shows that Ze's
 notice arrived protected over the existing SA. A copy marked as a response goes

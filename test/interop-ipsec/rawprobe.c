@@ -22,9 +22,14 @@
  * The kernel writes the IPv4 header (no IP_HDRINCL); this program writes the UDP or
  * TCP header and its checksum, which a raw socket never computes. With -b the
  * checksum is deliberately wrong, which is what a NAT leaves behind on a
- * transport-mode flow (RFC 3948 Section 3.1.2).
+ * transport-mode flow (RFC 3948 Section 3.1.2). With -B the socket installs a
+ * per-socket outbound IP_XFRM_POLICY bypass (XFRM_POLICY_OUT, XFRM_POLICY_ALLOW,
+ * zero selector, no templates), matching charon's add_socket_bypass and Ze's
+ * BypassIKESocket, so an injected IKE datagram leaves in the clear outside any
+ * Child SA. Without -B the datagram traverses XFRM normally so Child SA probes
+ * (such as natt-*-inner-checksum) are ESP-encapsulated.
  *
- * usage: rawprobe -p udp|tcp -d DPORT [-s SPORT] [-x PAYLOAD-HEX] [-b] TARGET
+ * usage: rawprobe -p udp|tcp -d DPORT [-s SPORT] [-x PAYLOAD-HEX] [-b] [-B] TARGET
  */
 #include <arpa/inet.h>
 #include <errno.h>
@@ -36,11 +41,19 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+/* Included after <netinet/in.h> and <sys/socket.h> so musl/linux-headers
+ * libc-compat guards prevent struct redefinitions. */
+#include <linux/xfrm.h>
+
+#ifndef IP_XFRM_POLICY
+#define IP_XFRM_POLICY 17
+#endif
+
 #define MAX_SEGMENT 1400
 
 static void usage(void)
 {
-	fprintf(stderr, "usage: rawprobe -p udp|tcp -d DPORT [-s SPORT] [-x PAYLOAD-HEX] [-b] TARGET\n");
+	fprintf(stderr, "usage: rawprobe -p udp|tcp -d DPORT [-s SPORT] [-x PAYLOAD-HEX] [-b] [-B] TARGET\n");
 	exit(2);
 }
 
@@ -112,17 +125,42 @@ static uint16_t transport_checksum(struct in_addr source, struct in_addr target,
 	return result;
 }
 
+/* Install a per-socket outbound XFRM bypass policy (XFRM_POLICY_OUT +
+ * XFRM_POLICY_ALLOW, zero selector, no templates), matching strongSwan's
+ * add_socket_bypass and Ze's BypassIKESocket. */
+static void install_xfrm_bypass(int fd)
+{
+	struct xfrm_userpolicy_info policy;
+	memset(&policy, 0, sizeof policy);
+	policy.sel.family = AF_INET;
+	policy.dir = XFRM_POLICY_OUT;
+	policy.action = XFRM_POLICY_ALLOW;
+	if (setsockopt(fd, IPPROTO_IP, IP_XFRM_POLICY, &policy, sizeof policy) != 0) {
+		fprintf(stderr, "rawprobe: setsockopt IP_XFRM_POLICY: %s (needs CAP_NET_ADMIN)\n",
+			strerror(errno));
+		close(fd);
+		exit(1);
+	}
+}
+
 /* The source address the kernel will write, learned from a connected UDP socket,
  * because the checksum's pseudo header must carry it. */
-static struct in_addr route_source(struct in_addr target)
+static struct in_addr route_source(struct in_addr target, int bypass)
 {
 	struct sockaddr_in remote = {.sin_family = AF_INET, .sin_port = htons(9), .sin_addr = target};
 	struct sockaddr_in local;
 	socklen_t size = sizeof local;
 	int fd = socket(AF_INET, SOCK_DGRAM, 0);
-	if (fd < 0 || connect(fd, (struct sockaddr *)&remote, sizeof remote) != 0 ||
+	if (fd < 0) {
+		fprintf(stderr, "rawprobe: no route to %s: %s\n", inet_ntoa(target), strerror(errno));
+		exit(1);
+	}
+	if (bypass)
+		install_xfrm_bypass(fd);
+	if (connect(fd, (struct sockaddr *)&remote, sizeof remote) != 0 ||
 	    getsockname(fd, (struct sockaddr *)&local, &size) != 0) {
 		fprintf(stderr, "rawprobe: no route to %s: %s\n", inet_ntoa(target), strerror(errno));
+		close(fd);
 		exit(1);
 	}
 	close(fd);
@@ -132,17 +170,18 @@ static struct in_addr route_source(struct in_addr target)
 int main(int argc, char **argv)
 {
 	const char *protocol_name = NULL;
-	int dport = 0, sport = 0, bad = 0, option;
+	int dport = 0, sport = 0, bad = 0, bypass = 0, option;
 	uint8_t payload[MAX_SEGMENT];
 	size_t payload_length = 0;
 
-	while ((option = getopt(argc, argv, "p:d:s:x:b")) != -1) {
+	while ((option = getopt(argc, argv, "p:d:s:x:bB")) != -1) {
 		switch (option) {
 		case 'p': protocol_name = optarg; break;
 		case 'd': dport = parse_port(optarg, "destination port"); break;
 		case 's': sport = parse_port(optarg, "source port"); break;
 		case 'x': payload_length = parse_hex(optarg, payload, sizeof payload); break;
 		case 'b': bad = 1; break;
+		case 'B': bypass = 1; break;
 		default: usage();
 		}
 	}
@@ -171,7 +210,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "rawprobe: target %s is not an IPv4 address\n", argv[optind]);
 		exit(2);
 	}
-	struct in_addr source = route_source(target);
+	struct in_addr source = route_source(target, bypass);
 
 	uint8_t segment[MAX_SEGMENT + 20];
 	size_t length = header + payload_length;
@@ -214,13 +253,16 @@ int main(int argc, char **argv)
 		fprintf(stderr, "rawprobe: raw socket: %s (needs CAP_NET_RAW)\n", strerror(errno));
 		return 1;
 	}
+	if (bypass)
+		install_xfrm_bypass(fd);
 	struct sockaddr_in remote = {.sin_family = AF_INET, .sin_addr = target};
 	if (sendto(fd, segment, length, 0, (struct sockaddr *)&remote, sizeof remote) != (ssize_t)length) {
 		fprintf(stderr, "rawprobe: send to %s: %s\n", argv[optind], strerror(errno));
+		close(fd);
 		return 1;
 	}
 	close(fd);
-	printf("SENT %s %s:%d > %s:%d len=%zu csum=0x%04x%s\n", protocol_name, inet_ntoa(source), sport,
-	       argv[optind], dport, length, checksum, bad ? " (corrupt)" : "");
+	printf("SENT %s %s:%d > %s:%d len=%zu csum=0x%04x%s%s\n", protocol_name, inet_ntoa(source), sport,
+	       argv[optind], dport, length, checksum, bad ? " (corrupt)" : "", bypass ? " (xfrm-bypass)" : "");
 	return 0;
 }
