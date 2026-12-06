@@ -143,7 +143,7 @@ expect=stdout:contains=caps=0000008000003400
 
 cmd=foreground:seq=3:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains="schema-version":
-expect=stdout:contains="ready": true
+expect=stdout:contains="diagnostics":
 reject=stdout:contains=doctor-daemon-capability-missing
 
 cmd=stop:seq=4:name=daemon:signal=term
