@@ -196,11 +196,14 @@ End-of-RIB marker RFC 4724 Section 4 requires for it. The same rule applies to
 the peer: a peer that advertises no Multiprotocol capability is read as
 supporting IPv4 unicast.
 
-A plugin fills the same gap. When the config declares no family, Ze advertises
-the families the loaded plugins can decode. Config families win: a peer with a
-`family` block ignores the plugin families.
+A decode plugin attached to that peer fills the same gap. When the config
+declares no family, Ze advertises the families decoded by plugins attached to
+that peer; when no decode plugin is attached to the peer, Ze sends no
+Multiprotocol capability and falls back to RFC 4271 implicit `ipv4/unicast`.
+Config families win: a peer with a `family` block ignores plugin decode
+families.
 <!-- source: internal/core/bgp/capability/negotiated.go -- Negotiate treats a side with no Multiprotocol capability as advertising ipv4/unicast -->
-<!-- source: internal/component/bgp/reactor/session_negotiate.go -- buildOpenFromSnapshot falls back to the plugin decode families -->
+<!-- source: internal/component/bgp/reactor/session_negotiate.go -- buildOpenFromSnapshot falls back to peer-attached plugin decode families -->
 
 ### Prefix Limits
 

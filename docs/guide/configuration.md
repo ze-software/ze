@@ -1292,9 +1292,11 @@ the one Ze itself owns: static routes, `default-originate` and the peer's
 (owner ruling, 2026-09-18), and routes it pushes after the marker are delivered
 as ordinary updates.
 
-A loaded plugin changes what Ze advertises. When the config declares no family,
-Ze advertises every family the loaded plugins can decode, and the session
-negotiates those.
+A decode plugin attached to the peer changes what Ze advertises. When the
+config declares no family, Ze advertises the families decoded by plugins
+attached to that peer, and the session negotiates those; if no decode plugin
+is attached to that peer, Ze sends no Multiprotocol capability and falls back
+to implicit `ipv4/unicast`.
 
 Declare the block for any other family. The block replaces the implicit family,
 so it must name IPv4 unicast too when the peer carries it:
@@ -1327,7 +1329,7 @@ peer transit-a {
 ```
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- peer-fields, filter-policy -->
 <!-- source: internal/core/bgp/capability/negotiated.go -- Negotiate treats a side with no Multiprotocol capability as advertising ipv4/unicast -->
-<!-- source: internal/component/bgp/reactor/session_negotiate.go -- buildOpenFromSnapshot, plugin decode families when the config declares none -->
+<!-- source: internal/component/bgp/reactor/session_negotiate.go -- buildOpenFromSnapshot, peer-attached plugin decode families when the config declares none -->
 <!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- sendInitialRoutes, one End-of-RIB marker per negotiated family -->
 
 ### Prefix Limits

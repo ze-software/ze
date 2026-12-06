@@ -287,6 +287,7 @@ func appendAttributesText(buf []byte, result bgpfilter.FilterResult) []byte {
 // Short forms: next (next-hop), path (as-path), pref (local-preference),
 // s-com (community), l-com (large-community), x-com (extended-community).
 func appendAttributeText(buf []byte, code attribute.AttributeCode, attr attribute.Attribute) []byte {
+	attr = attribute.Unwrap(attr)
 	switch code {
 	case attribute.AttrOrigin:
 		switch o := attr.(type) {

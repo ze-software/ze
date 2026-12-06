@@ -3218,7 +3218,7 @@ func batchRedirectsToNextHop(batch *bgptypes.NLRIBatch, nextHop netip.Addr) bool
 		if block == nil {
 			var scratch [attribute.BuilderInlineAttrs]attribute.Attribute
 			for _, attr := range batch.Attrs.AppendAttributes(scratch[:0]) {
-				if ecs, ok := attr.(attribute.ExtendedCommunities); ok {
+				if ecs, ok := attribute.Unwrap(attr).(attribute.ExtendedCommunities); ok {
 					return ecs.RedirectsToNextHop()
 				}
 			}
