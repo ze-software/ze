@@ -80,7 +80,7 @@ func goroutinesFull() (*plugin.Response, error) {
 		g.mu.Unlock()
 		return &plugin.Response{
 			Status: plugin.StatusDone,
-			Data:   plugin.Map{keyMode: goroutineModeFull, "stacks": res},
+			Data:   plugin.Map{keyMode: goroutineModeFull, keyStacks: res},
 		}, nil
 	}
 	g.running = true
@@ -99,7 +99,7 @@ func goroutinesFull() (*plugin.Response, error) {
 
 	return &plugin.Response{
 		Status: plugin.StatusDone,
-		Data:   plugin.Map{keyMode: goroutineModeFull, "stacks": stacks},
+		Data:   plugin.Map{keyMode: goroutineModeFull, keyStacks: stacks},
 	}, nil
 }
 
@@ -141,7 +141,7 @@ func goroutinesFiltered(onlyBlocked bool) (*plugin.Response, error) {
 
 func buildGoroutinesMap(mode, stacks string) map[string]any {
 	if mode == goroutineModeFull {
-		return map[string]any{keyMode: goroutineModeFull, "stacks": stacks}
+		return map[string]any{keyMode: goroutineModeFull, keyStacks: stacks}
 	}
 
 	onlyBlocked := mode == goroutineModeBlocked
@@ -212,3 +212,6 @@ func parseGoroutineHeader(header string) (id, state string) {
 	}
 	return id, state
 }
+
+// keyStacks is the answer key that holds the goroutine stack dump.
+const keyStacks = "stacks"
