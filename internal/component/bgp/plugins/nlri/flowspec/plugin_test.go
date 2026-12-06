@@ -954,3 +954,90 @@ func TestFlowSpecDecodeSurfacesParseCause(t *testing.T) {
 		assert.Equal(t, "decoded unknown\n", out.String())
 	})
 }
+
+// TestDecodeNLRIHexSection verifies that DecodeNLRIHex walks a whole FlowSpec
+// NLRI section, returning a single object for one rule, a slice for multiple
+// packed rules (including VPN and ADD-PATH Path Identifiers), and an error for
+// an empty section or malformed trailing octets.
+//
+// VALIDATES: AC-8 (flowspec/plugin.go & plugin_decode.go multi-NLRI section walk and trailing-byte refusal).
+// PREVENTS: silently dropping trailing FlowSpec rules or malformed trailing bytes in DecodeNLRIHex.
+func TestDecodeNLRIHexSection(t *testing.T) {
+	t.Parallel()
+
+	const (
+		flowOneHex    = "0501180A0000"
+		flowTwoHex    = "050118C0A801"
+		flowVPNOneHex = "0D0000FDE90000006401180A0000"
+		flowVPNTwoHex = "0D0000FDEA000000C80118C0A801"
+	)
+
+	t.Run("single_nlri_returns_object", func(t *testing.T) {
+		t.Parallel()
+		decoded, err := DecodeNLRIHex("ipv4/flow", flowOneHex, false, false)
+		require.NoError(t, err)
+		m, ok := decoded.(map[string]any)
+		require.True(t, ok, "single NLRI must return map[string]any, got %T", decoded)
+		assert.Equal(t, [][]string{{"10.0.0.0/24/0"}}, m["destination-ipv4"])
+	})
+
+	t.Run("multi_nlri_decodes_every_rule", func(t *testing.T) {
+		t.Parallel()
+		decoded, err := DecodeNLRIHex("ipv4/flow", flowOneHex+flowTwoHex, false, false)
+		require.NoError(t, err)
+		rules, ok := decoded.([]map[string]any)
+		require.True(t, ok, "multi NLRI must return []map[string]any, got %T", decoded)
+		require.Len(t, rules, 2)
+		assert.Equal(t, [][]string{{"10.0.0.0/24/0"}}, rules[0]["destination-ipv4"])
+		assert.Equal(t, [][]string{{"192.168.1.0/24/0"}}, rules[1]["destination-ipv4"])
+	})
+
+	t.Run("multi_vpn_nlri_decodes_every_rule", func(t *testing.T) {
+		t.Parallel()
+		decoded, err := DecodeNLRIHex("ipv4/flow-vpn", flowVPNOneHex+flowVPNTwoHex, false, false)
+		require.NoError(t, err)
+		rules, ok := decoded.([]map[string]any)
+		require.True(t, ok, "multi VPN NLRI must return []map[string]any, got %T", decoded)
+		require.Len(t, rules, 2)
+		assert.Equal(t, "0:65001:100", rules[0]["rd"])
+		assert.Equal(t, "0:65002:200", rules[1]["rd"])
+	})
+
+	t.Run("multi_nlri_with_addpath_preserves_each_path_id", func(t *testing.T) {
+		t.Parallel()
+		section := "00000000" + flowOneHex + "00000009" + flowTwoHex
+		decoded, err := DecodeNLRIHex("ipv4/flow", section, true, false)
+		require.NoError(t, err)
+		rules, ok := decoded.([]map[string]any)
+		require.True(t, ok, "multi ADD-PATH NLRI must return []map[string]any, got %T", decoded)
+		require.Len(t, rules, 2)
+		assert.Equal(t, uint32(0), rules[0]["path-id"])
+		assert.Equal(t, uint32(9), rules[1]["path-id"])
+	})
+
+	t.Run("malformed_trailing_bytes_refused", func(t *testing.T) {
+		t.Parallel()
+		cases := []struct {
+			name    string
+			family  string
+			hex     string
+			addPath bool
+		}{
+			{"empty section", "ipv4/flow", "", false},
+			{"truncated trailing rule", "ipv4/flow", flowOneHex + "0501", false},
+			{"zero-length trailing rule", "ipv4/flow", flowOneHex + "00", false},
+			{"unknown component in trailing rule", "ipv4/flow", flowOneHex + "02FF00", false},
+			{"truncated trailing VPN rule", "ipv4/flow-vpn", flowVPNOneHex + "0501", false},
+			{"truncated ADD-PATH on second rule", "ipv4/flow", "00000001" + flowOneHex + "000001", true},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				decoded, err := DecodeNLRIHex(tc.family, tc.hex, tc.addPath, false)
+				require.Error(t, err)
+				assert.True(t, errors.Is(err, errNoValidFlowspecDecoded))
+				assert.Nil(t, decoded)
+			})
+		}
+	})
+}

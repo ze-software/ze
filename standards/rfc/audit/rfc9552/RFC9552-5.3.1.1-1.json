@@ -1,17 +1,17 @@
 {
-  "note": "D2 rejudge 2026-10-16 (independent judge, BGP-LS codec moved to internal/core/bgp/nlri/bgpls). Tagged units changed only by the package move: identifiers re-qualified with bgpls., comments re-pointed; producer bodies byte-identical modulo the writeTLV->WriteTLV and field-export renames (TLV code constants verified unchanged). RFC 9552: \"The bits that are not defined MUST be set to 0 by the originator and MUST be ignored by the receiver.\" Originator: ls_export TestRFC9552NativeDefinedFlags / TestRFC9552NativeReservedFlagsCleared (unchanged). Receiver: Node Flag Bits (0xA8 vs 0xAB; 0x03 sets no O/T/E/B/R/V), the walk continues to the next TLV; key constant now bgpls.JSONKeyReserved, same \"RSV\".",
+  "note": "Rejudged after lsNodeFlagBits.ToJSON and TestRFC9552UndefinedNodeBitsDoNotSetDefinedFlags updated bit 1 (0x40) from RFC 7752 'T' to RFC 9552 Section 5.3.1.1 Table 7 and Section 7.1.4 Table 14 'A' (Attached Bit). Requirement: \"The bits that are not defined MUST be set to 0 by the originator and MUST be ignored by the receiver.\" Originator (ls_export/export_encode.go::clearOriginatedReserved masks TLV 1024 with 0xfc): TestRFC9552NativeDefinedFlags (positive, 0xfc preserved) and TestRFC9552NativeReservedFlagsCleared (negative, 0x03 cleared to 0x00). Receiver (nlri/ls/attr_node.go::decodeNodeFlagBits + lsNodeFlagBits.ToJSON): TestRFC9552NodeFlagBitsUndefinedBitsIgnored (positive, 0xA8 vs 0xAB yields identical O/A/E/B/R/V bits without error and decodes trailing Node Name) and TestRFC9552UndefinedNodeBitsDoNotSetDefinedFlags (negative, 0x03 sets no defined O/A/E/B/R/V bit and trailing Node Name decodes). All four tagged units carry discrimination records.",
   "requirement_sha": "d8c43762436e2f5e",
   "tests": {
     "internal/component/bgp/plugins/ls_export/rfc9552_export_test.go::TestRFC9552NativeDefinedFlags": "5c48f3abb69d222b",
     "internal/component/bgp/plugins/ls_export/rfc9552_export_test.go::TestRFC9552NativeReservedFlagsCleared": "5c48f3abb69d222b",
-    "internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go::TestRFC9552NodeFlagBitsUndefinedBitsIgnored": "717f40f12de4b66c",
-    "internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go::TestRFC9552UndefinedNodeBitsDoNotSetDefinedFlags": "717f40f12de4b66c"
+    "internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go::TestRFC9552NodeFlagBitsUndefinedBitsIgnored": "75b47b25abf2a48a",
+    "internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go::TestRFC9552UndefinedNodeBitsDoNotSetDefinedFlags": "75b47b25abf2a48a"
   },
   "units": {
     "internal/component/bgp/plugins/ls_export/rfc9552_export_test.go::TestRFC9552NativeDefinedFlags": "42cfaacdb6bd222c",
     "internal/component/bgp/plugins/ls_export/rfc9552_export_test.go::TestRFC9552NativeReservedFlagsCleared": "94d7393a20d84170",
     "internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go::TestRFC9552NodeFlagBitsUndefinedBitsIgnored": "f2f36615eea056b1",
-    "internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go::TestRFC9552UndefinedNodeBitsDoNotSetDefinedFlags": "f45695bc5bfb66cf"
+    "internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go::TestRFC9552UndefinedNodeBitsDoNotSetDefinedFlags": "0df1c6e28cb94f18"
   },
   "verdict": "enforced"
 }

@@ -13,7 +13,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/flowspec"
+	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -29,6 +31,70 @@ func isValidFlowSpecFamily(name string) bool {
 		return false
 	}
 	return slices.Contains(flowSpecFamilySet, fam)
+}
+
+// decodeFlowSpecSection decodes every FlowSpec NLRI packed into one
+// MP_REACH_NLRI or MP_UNREACH_NLRI section.
+//
+// RFC 8955 Section 4.1 frames each FlowSpec NLRI with a 1-octet length
+// (< 240) or 2-octet extended length (0xF000..0xFFFF) followed by that many
+// octets of RD (SAFI 134) and components:
+//
+//	+-----------------------------------+
+//	| Path Identifier (4 octets, opt)   |  offset 0 (only when ADD-PATH)
+//	+-----------------------------------+
+//	| Length (1 octet, or 2 if >= 0xF0) |  offset p
+//	+-----------------------------------+
+//	| RD (8 octets, SAFI 134 only)      |  offset p+L
+//	+-----------------------------------+
+//	| FlowSpec Components (variable)    |  offset p+L (+8 for VPN)
+//	+-----------------------------------+
+//
+// nlrisplit.SplitFlowSpec walks the whole section bounded by len(data), so
+// packed multi-NLRI sections decode every rule and malformed trailing octets
+// fail the whole decode rather than silently dropping the remainder.
+func decodeFlowSpecSection(famName string, data []byte, addPath bool) ([]map[string]any, error) {
+	if len(data) == 0 {
+		return nil, flowspec.ErrFlowSpecTruncated
+	}
+
+	var results []map[string]any
+	var decodeErr error
+	_, splitErr := nlrisplit.SplitFlowSpec(data, addPath, func(part []byte) bool {
+		// RFC 7911 Section 3: "the NLRI encoding MUST be extended by prepending
+		// the Path Identifier field, which is of four octets."
+		pathID, value, err := nlri.SplitPathID(part, addPath)
+		if err != nil {
+			decodeErr = err
+			return false
+		}
+		entry, err := decodeFlowSpecNLRI(famName, value)
+		if err != nil {
+			decodeErr = err
+			return false
+		}
+		if addPath {
+			entry["path-id"] = pathID
+		}
+		results = append(results, entry)
+		return true
+	})
+	if splitErr != nil {
+		return nil, splitErr
+	}
+	if decodeErr != nil {
+		return nil, decodeErr
+	}
+	return results, nil
+}
+
+// flowSpecSectionJSON returns one object for a single decoded FlowSpec NLRI or
+// a slice of objects for multiple NLRIs, matching decode_mp.go's nlriRoutes.
+func flowSpecSectionJSON(results []map[string]any) any {
+	if len(results) == 1 {
+		return results[0]
+	}
+	return results
 }
 
 // decodeFlowSpecNLRI decodes FlowSpec NLRI wire bytes to JSON map.

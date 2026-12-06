@@ -181,7 +181,7 @@ identifier in `nlri <family> info <id> add|del <prefix>`, including zero.
 <!-- source: internal/component/bgp/format/text_human.go -- appendTextFamilyNLRIs -->
 <!-- source: internal/core/bgp/nlri/inet.go -- INET.String -->
 
-MVPN prints a route type name from RFC 6514 Section 4, such as `source-active` or `shared-tree-join`, and `type(<N>)` for a route type it does not name. It adds `rd <rd>` whenever the route body was long enough to hold a Route Distinguisher and that Route Distinguisher parsed. Route types 1 to 4 keep their body as octets, and ze still reads the Route Distinguisher at the front of it.
+MVPN prints a route type name from RFC 6514 Section 4, such as `source-active` or `shared-tree-join`, and `type(<N>)` for a route type it does not name. It adds `rd <rd>` for route types whose RFC 6514 wire layout carries a leading Route Distinguisher (types 1, 2, 3, 5, 6, and 7) when the route body holds a valid Route Distinguisher. Route types 1 to 3 keep their body as octets and ze still reads the Route Distinguisher at the front of it; Leaf A-D route type 4 opens with a variable Route Key and carries no Route Distinguisher of its own (RFC 6514 Section 4.4), so it prints `leaf-ad` with no `rd`.
 <!-- source: internal/component/bgp/plugins/nlri/mvpn/types.go -- MVPN.String, MVPN.parseBody -->
 
 MUP prints a route type name from draft-ietf-bess-mup-safi, one of `isd`, `dsd`, `t1st` and `t2st`, and `type(<N>)` for any other route type. It adds `rd <rd>` only for a route type ze decodes, which is these four under architecture type 3gpp-5G. Every other pair of architecture type and route type prints the route type name alone. Ze keeps the octets of such a route and does not read them.

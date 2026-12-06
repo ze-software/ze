@@ -151,3 +151,103 @@ func TestSimpleNLRIDecodeReturnsExitOneOnWriteError(t *testing.T) {
 		t.Fatalf("RunDecode unknown exit code = %d, want 1 on stdout write error", code)
 	}
 }
+
+// TestDecodeNLRIHexSection verifies that DecodeNLRIHex walks a whole MUP NLRI
+// section, returning a single object for one route, a slice for multiple
+// packed routes (including ADD-PATH Path Identifiers), and an error for an
+// empty section or malformed trailing octets.
+//
+// VALIDATES: AC-8 (mup/mup.go DecodeNLRIHex multi-NLRI section walk and trailing-byte refusal).
+// PREVENTS: silently dropping trailing rest bytes in DecodeNLRIHex.
+func TestDecodeNLRIHexSection(t *testing.T) {
+	t.Parallel()
+
+	const (
+		mupOneHex = "0100010c0000fde900000064180a0000"
+		mupTwoHex = "0100010c0000fdea000000c818c0a801"
+	)
+
+	t.Run("single_nlri_returns_object", func(t *testing.T) {
+		t.Parallel()
+		decoded, err := DecodeNLRIHex("ipv4/mup", mupOneHex, false, false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		m, ok := decoded.(map[string]any)
+		if !ok {
+			t.Fatalf("single NLRI returned %T, want map[string]any", decoded)
+		}
+		if m["rd"] != "0:65001:100" {
+			t.Errorf("rd = %v, want 0:65001:100", m["rd"])
+		}
+	})
+
+	t.Run("multi_nlri_decodes_every_route", func(t *testing.T) {
+		t.Parallel()
+		decoded, err := DecodeNLRIHex("ipv4/mup", mupOneHex+mupTwoHex, false, false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		routes, ok := decoded.([]map[string]any)
+		if !ok {
+			t.Fatalf("multi NLRI returned %T, want []map[string]any", decoded)
+		}
+		if len(routes) != 2 {
+			t.Fatalf("len(routes) = %d, want 2", len(routes))
+		}
+		if routes[0]["rd"] != "0:65001:100" {
+			t.Errorf("routes[0].rd = %v, want 0:65001:100", routes[0]["rd"])
+		}
+		if routes[1]["rd"] != "0:65002:200" {
+			t.Errorf("routes[1].rd = %v, want 0:65002:200", routes[1]["rd"])
+		}
+	})
+
+	t.Run("multi_nlri_with_addpath_preserves_each_path_id", func(t *testing.T) {
+		t.Parallel()
+		section := "00000000" + mupOneHex + "0000002a" + mupTwoHex
+		decoded, err := DecodeNLRIHex("ipv4/mup", section, true, false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		routes, ok := decoded.([]map[string]any)
+		if !ok {
+			t.Fatalf("multi ADD-PATH NLRI returned %T, want []map[string]any", decoded)
+		}
+		if len(routes) != 2 {
+			t.Fatalf("len(routes) = %d, want 2", len(routes))
+		}
+		if routes[0]["path-id"] != uint32(0) {
+			t.Errorf("routes[0].path-id = %v, want 0", routes[0]["path-id"])
+		}
+		if routes[1]["path-id"] != uint32(42) {
+			t.Errorf("routes[1].path-id = %v, want 42", routes[1]["path-id"])
+		}
+	})
+
+	t.Run("malformed_trailing_bytes_refused", func(t *testing.T) {
+		t.Parallel()
+		cases := []struct {
+			name    string
+			hex     string
+			addPath bool
+		}{
+			{"empty section", "", false},
+			{"trailing 1-byte header", mupOneHex + "01", false},
+			{"truncated second NLRI body", mupOneHex + "01000110", false},
+			{"truncated ADD-PATH on second NLRI", "00000001" + mupOneHex + "0001", true},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				decoded, err := DecodeNLRIHex("ipv4/mup", tc.hex, tc.addPath, false)
+				if err == nil {
+					t.Fatalf("expected error for %s, got decoded=%v", tc.name, decoded)
+				}
+				if decoded != nil {
+					t.Errorf("expected nil result on error, got %v", decoded)
+				}
+			})
+		}
+	})
+}

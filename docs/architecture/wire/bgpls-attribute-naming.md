@@ -23,7 +23,7 @@ Input = output symmetry: what you type is what you see.
 
 | TLV | RFC Name | Ze Name | ExaBGP Name | GoBGP JSON | Type | Notes |
 |-----|----------|---------|-------------|------------|------|-------|
-| 1024 | Node Flag Bits | `node-flags` | N/A | `node_flags` | object | {O,T,E,B,R,V,RSV} |
+| 1024 | Node Flag Bits | `node-flags` | N/A | `node_flags` | object | {O,A,E,B,R,V,RSV} (RFC 9552 Table 7) |
 | 1025 | Opaque Node Attribute | `opaque-node-attr` | N/A | `node_opaque_attribute` | string | hex |
 | 1026 | Node Name | `node-name` | N/A | `node_name` | string | UTF-8 |
 | 1027 | IS-IS Area Identifier | `area-id` | N/A | `isis_area_id` | string | hex |
@@ -187,4 +187,4 @@ send bgp * update text bgp-ls igp-metric set 10 node-name set "router1" adj-sids
 For list attributes: `add` appends, `set` replaces, `del` removes.
 For scalar attributes: `set` replaces, `del` removes.
 
-**Last Updated:** 2026-09-21
+**Last Updated:** 2026-12-06

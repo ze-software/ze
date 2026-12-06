@@ -20,7 +20,6 @@ import (
 	"log/slog"
 	"net"
 
-	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/flowspec"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -65,11 +64,16 @@ func runFlowSpecPlugin(conn net.Conn) int {
 	return 0
 }
 
-// DecodeNLRIHex decodes FlowSpec NLRI from hex bytes, returning a data structure.
-// This is the in-process fast path registered in the plugin registry.
-// Same logic as the OnDecodeNLRI SDK callback but callable without RPC.
+// DecodeNLRIHex decodes a FlowSpec NLRI section from hex bytes, returning a
+// data structure. This is the in-process fast path registered in the plugin
+// registry. Same logic as the OnDecodeNLRI SDK callback but callable without
+// RPC.
 //
-// addPath states whether the NLRI carries a 4-octet Path Identifier ahead of it
+// The hex is a whole MP_REACH_NLRI or MP_UNREACH_NLRI section, which packs as
+// many NLRIs as fit, so every one of them is decoded. One NLRI answers as an
+// object and several answer as an array, matching decode_mp.go's nlriRoutes.
+//
+// addPath states whether each NLRI carries a 4-octet Path Identifier ahead of it
 // (RFC 7911 Section 3). The hex alone cannot say, so the flag travels with it.
 func DecodeNLRIHex(family, hexStr string, addPath, _ bool) (any, error) {
 	if !isValidFlowSpecFamily(family) {
@@ -81,22 +85,12 @@ func DecodeNLRIHex(family, hexStr string, addPath, _ bool) (any, error) {
 		return nil, fmt.Errorf("invalid hex: %w", err)
 	}
 
-	// RFC 7911 Section 3: "the NLRI encoding MUST be extended by prepending the
-	// Path Identifier field, which is of four octets."
-	pathID, data, err := nlri.SplitPathID(data, addPath)
-	if err != nil {
-		return nil, err
-	}
-
-	result, err := decodeFlowSpecNLRI(family, data)
+	results, err := decodeFlowSpecSection(family, data, addPath)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errNoValidFlowspecDecoded, err)
 	}
 
-	if addPath {
-		result["path-id"] = pathID
-	}
-	return result, nil
+	return flowSpecSectionJSON(results), nil
 }
 
 // EncodeNLRIHex encodes FlowSpec NLRI from text args, returning hex bytes.
@@ -142,7 +136,7 @@ func RunCLIDecode(hexData, family string, textOutput bool, output, errOut io.Wri
 		return 1
 	}
 
-	result, err := decodeFlowSpecNLRI(family, data)
+	results, err := decodeFlowSpecSection(family, data, false)
 	if err != nil {
 		var eb textbuf.Buffer
 		_, _ = io.WriteString(errOut, eb.Str("error: ").Err(errNoValidFlowspecDecoded).Str(": ").Err(err).Byte('\n').String())
@@ -150,13 +144,14 @@ func RunCLIDecode(hexData, family string, textOutput bool, output, errOut io.Wri
 	}
 
 	if textOutput {
-		text := formatFlowSpecText(result)
-		_, _ = fmt.Fprintln(output, text) //nolint:errcheck // output
+		for _, r := range results {
+			_, _ = fmt.Fprintln(output, formatFlowSpecText(r)) //nolint:errcheck // output
+		}
 		return 0
 	}
 
 	// JSON output (default)
-	jsonBytes, err := json.MarshalIndent(result, "", "  ")
+	jsonBytes, err := json.MarshalIndent(flowSpecSectionJSON(results), "", "  ")
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "error: JSON encoding failed: %v\n", err) //nolint:errcheck // output
 		return 1

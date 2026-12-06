@@ -100,6 +100,26 @@ func (t MVPNRouteType) bodyParsed() bool {
 	return false
 }
 
+// hasLeadingRD reports whether this MVPN route type opens its route type
+// specific field with an 8-octet Route Distinguisher.
+//
+// RFC 6514 Section 4 places an 8-octet RD at offset 0 of the route type
+// specific field for types 1, 2, 3, 5, 6, and 7. RFC 6514 Section 4.4 defines
+// Leaf A-D (type 4) as Route Key (variable) followed by Originating Router's
+// IP Address, with no RD of its own. Unknown route types outside 1..7 have no
+// RFC-defined layout and are not assumed to begin with an RD.
+func (t MVPNRouteType) hasLeadingRD() bool {
+	switch t {
+	case MVPNIntraASIPMSIAD, MVPNInterASIPMSIAD, MVPNSPMSIAD,
+		MVPNSourceActive, MVPNSharedTreeJoin, MVPNSourceTreeJoin:
+		return true
+	case MVPNLeafAD:
+		return false
+	default: // The wire route-type registry is open; unknown types have no defined layout.
+		return false
+	}
+}
+
 // hasSourceAS reports whether this route type carries the Source AS field.
 //
 // RFC 6514 Section 4.6 gives a Shared Tree Join and a Source Tree Join route
@@ -244,18 +264,36 @@ func parseMVPN(afi AFI, data []byte) (*MVPN, []byte, error) {
 }
 
 // parseBody reads the route type specific field of the route types ze parses,
-// and records nothing but the Route Distinguisher for the rest.
+// and records only the leading Route Distinguisher for unparsed route types
+// whose RFC 6514 wire layout carries one (types 1, 2, and 3).
+//
+// RFC 6514 Section 4.4: "A Leaf A-D Route Type specific MCAST-VPN NLRI
+// consists of the following:"
+//
+//	+-----------------------------------+
+//	|      Route Key (variable)         |  offset 0 (of Route Type specific)
+//	+-----------------------------------+
+//	|   Originating Router's IP Addr    |  offset len(Route Key)
+//	+-----------------------------------+
+//
+// Leaf A-D (type 4) carries no Route Distinguisher of its own, so reading its
+// first 8 octets as an RD would mislabel octets of the embedded Route Key.
 //
 // A route type ze does not parse keeps its octets and is published as
 // parsed:false, which is what ExaBGP's GenericMVPN does with the same bytes.
-// The Route Distinguisher is still read where the body is long enough to hold
-// one, because String() names it and the command round-trip reads that name.
+// For types 1 to 3, the leading Route Distinguisher is still read where the
+// body is long enough to hold one, because String() names it and the command
+// round-trip reads that name.
 func (m *MVPN) parseBody(routeType MVPNRouteType, body []byte) error {
 	if !routeType.bodyParsed() {
-		if len(body) >= rdLen {
-			if rd, err := nlri.ParseRouteDistinguisher(body[:rdLen]); err == nil {
-				m.rd, m.rdPresent = rd, true
-			}
+		if !routeType.hasLeadingRD() {
+			return nil
+		}
+		if len(body) < rdLen {
+			return nil
+		}
+		if rd, err := nlri.ParseRouteDistinguisher(body[:rdLen]); err == nil {
+			m.rd, m.rdPresent = rd, true
 		}
 		return nil
 	}

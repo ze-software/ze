@@ -36,11 +36,11 @@
     "rid": "RFC9552-5.3.1.1-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go::TestRFC9552UndefinedNodeBitsDoNotSetDefinedFlags",
-    "unit-sha": "1ce99b21103b131b",
-    "claim-sha": "5d80676647d03535",
+    "unit-sha": "c336382c5dade6e6",
+    "claim-sha": "72f09ddea227c72b",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/nlri/ls/attr_node.go::decodeNodeFlagBits",
     "producer-sha": "36f34abae66a48d9",
-    "break": "body of decodeNodeFlagBits replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of decodeNodeFlagBits replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

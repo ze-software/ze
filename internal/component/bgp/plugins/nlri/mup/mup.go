@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -87,10 +88,24 @@ func runMUPPlugin(conn net.Conn) int {
 	return 0
 }
 
-// DecodeNLRIHex decodes MUP NLRI from hex bytes, returning a data structure.
-// This is the in-process fast path registered in the plugin registry.
+// errMUPEmptySection reports a MUP NLRI section with no octets in it.
+var errMUPEmptySection = errors.New("mup: empty NLRI section")
+
+// mupRoute pairs one decoded MUP NLRI with the RFC 7911 Path Identifier that
+// preceded it under ADD-PATH (zero and unused otherwise).
+type mupRoute struct {
+	nlri   *MUP
+	pathID uint32
+}
+
+// DecodeNLRIHex decodes a MUP NLRI section from hex bytes, returning a data
+// structure. This is the in-process fast path registered in the plugin registry.
 //
-// addPath states whether the NLRI carries a 4-octet Path Identifier ahead of it
+// The hex is a whole MP_REACH_NLRI or MP_UNREACH_NLRI section, which packs as
+// many NLRIs as fit, so every one of them is decoded. One NLRI answers as an
+// object and several answer as an array, matching decode_mp.go's nlriRoutes.
+//
+// addPath states whether each NLRI carries a 4-octet Path Identifier ahead of it
 // (RFC 7911 Section 3). The hex alone cannot say, so the flag travels with it.
 func DecodeNLRIHex(family, hexStr string, addPath, _ bool) (any, error) {
 	afi, err := familyToAFI(family)
@@ -103,23 +118,73 @@ func DecodeNLRIHex(family, hexStr string, addPath, _ bool) (any, error) {
 		return nil, fmt.Errorf("invalid hex: %w", err)
 	}
 
-	// RFC 7911 Section 3: "the NLRI encoding MUST be extended by prepending the
-	// Path Identifier field, which is of four octets."
-	pathID, data, err := nlri.SplitPathID(data, addPath)
+	routes, err := decodeMUPSection(afi, data, addPath)
 	if err != nil {
 		return nil, err
 	}
+	return mupSectionJSON(routes, addPath), nil
+}
 
-	mup, _, err := ParseMUP(afi, data)
-	if err != nil {
-		return nil, fmt.Errorf("parse MUP failed: %w", err)
+// decodeMUPSection decodes every NLRI packed into one MUP NLRI section.
+//
+// draft-ietf-bess-mup-safi Section 3.1 frames each MUP NLRI as:
+//
+//	+-----------------------------------+
+//	| Path Identifier (4 octets, opt)   |  offset 0 (only when ADD-PATH)
+//	+-----------------------------------+
+//	| Architecture Type (1 octet)       |  offset p
+//	+-----------------------------------+
+//	| Route Type (2 octets)             |  offset p+1
+//	+-----------------------------------+
+//	| Length (1 octet)                  |  offset p+3
+//	+-----------------------------------+
+//	| Route Type specific (variable)    |  offset p+4, Length octets
+//	+-----------------------------------+
+//
+// Any remainder that fails to parse is an error rather than the end of the
+// walk, so trailing malformed octets are never silently discarded. The walk is
+// bounded by len(data) because each successful ParseMUP consumes at least the
+// 4-octet MUP header.
+func decodeMUPSection(afi AFI, data []byte, addPath bool) ([]mupRoute, error) {
+	if len(data) == 0 {
+		return nil, errMUPEmptySection
 	}
 
-	result := mupToJSON(mup)
-	if addPath {
-		result["path-id"] = pathID
+	var routes []mupRoute
+	for remaining := data; len(remaining) > 0; {
+		// RFC 7911 Section 3: "the NLRI encoding MUST be extended by prepending
+		// the Path Identifier field, which is of four octets."
+		pathID, rest, err := nlri.SplitPathID(remaining, addPath)
+		if err != nil {
+			return nil, err
+		}
+
+		m, tail, err := ParseMUP(afi, rest)
+		if err != nil {
+			return nil, fmt.Errorf("parse MUP failed: %w", err)
+		}
+
+		routes = append(routes, mupRoute{nlri: m, pathID: pathID})
+		remaining = tail
 	}
-	return result, nil
+	return routes, nil
+}
+
+// mupSectionJSON renders a decoded MUP section as one JSON object for a single
+// NLRI or a slice of objects for multiple NLRIs.
+func mupSectionJSON(routes []mupRoute, addPath bool) any {
+	objects := make([]map[string]any, 0, len(routes))
+	for _, route := range routes {
+		object := mupToJSON(route.nlri)
+		if addPath {
+			object["path-id"] = route.pathID
+		}
+		objects = append(objects, object)
+	}
+	if len(objects) == 1 {
+		return objects[0]
+	}
+	return objects
 }
 
 // RunCLIDecode decodes MUP NLRI from hex string for CLI mode.
@@ -146,19 +211,20 @@ func RunCLIDecode(hexData, family string, textOutput bool, output, errOut io.Wri
 		return 1
 	}
 
-	mup, _, err := ParseMUP(afi, data)
+	routes, err := decodeMUPSection(afi, data, false)
 	if err != nil {
-		writeErr("error: parse MUP failed: %v\n", err)
+		writeErr("error: %v\n", err)
 		return 1
 	}
 
 	if textOutput {
-		writeOut(mup.String())
+		for _, route := range routes {
+			writeOut(route.nlri.String())
+		}
 		return 0
 	}
 
-	result := mupToJSON(mup)
-	jsonBytes, err := json.MarshalIndent(result, "", "  ")
+	jsonBytes, err := json.MarshalIndent(mupSectionJSON(routes, false), "", "  ")
 	if err != nil {
 		writeErr("error: JSON encoding failed: %v\n", err)
 		return 1

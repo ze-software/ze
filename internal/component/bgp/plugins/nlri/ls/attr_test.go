@@ -6,10 +6,10 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/bgp/nlri/bgpls"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/bgp/nlri/bgpls"
 )
 
 // --- Framework Tests ---
@@ -161,10 +161,10 @@ func tlvRoundTrip[T lsAttrTLV](t *testing.T, original T) T {
 
 // TestNodeFlagBitsRoundTrip tests TLV 1024 encode/decode.
 //
-// VALIDATES: Node Flag Bits round-trip with non-zero flags.
-// PREVENTS: Flag bit ordering errors.
+// VALIDATES: Node Flag Bits round-trip with non-zero flags per RFC 9552 Table 7.
+// PREVENTS: Flag bit ordering or legacy key naming errors.
 func TestNodeFlagBitsRoundTrip(t *testing.T) {
-	original := &lsNodeFlagBits{Flags: 0xEC} // O=1, T=1, E=1, B=0, R=1, V=1, RSV=0
+	original := &lsNodeFlagBits{Flags: 0xEC} // O=1, A=1, E=1, B=0, R=1, V=1, RSV=0
 	decoded := tlvRoundTrip(t, original)
 	assert.Equal(t, original.Flags, decoded.Flags)
 
@@ -172,11 +172,34 @@ func TestNodeFlagBitsRoundTrip(t *testing.T) {
 	flags, ok := j["node-flags"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, 1, flags["O"])
-	assert.Equal(t, 1, flags["T"])
+	assert.Equal(t, 1, flags["A"])
+	assert.NotContains(t, flags, "T")
 	assert.Equal(t, 1, flags["E"])
 	assert.Equal(t, 0, flags["B"])
 	assert.Equal(t, 1, flags["R"])
 	assert.Equal(t, 1, flags["V"])
+}
+
+// TestNodeFlagBitsAttachedBitIsA verifies that bit 6 (0x40, RFC 9552 Section
+// 5.3.1.1 Table 7 Attached Bit) decodes under JSON key "A" and never legacy "T".
+//
+// VALIDATES: AC-8 (ls/attr_node.go lsNodeFlagBits.ToJSON bit 6 key is "A").
+// PREVENTS: publishing RFC 7752's obsolete "T" key for Attached Bit.
+func TestNodeFlagBitsAttachedBitIsA(t *testing.T) {
+	decoded := tlvRoundTrip(t, &lsNodeFlagBits{Flags: 0x40})
+	j := decoded.ToJSON()
+	flags, ok := j["node-flags"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, map[string]any{
+		"O":                   0,
+		"A":                   1,
+		"E":                   0,
+		"B":                   0,
+		"R":                   0,
+		"V":                   0,
+		bgpls.JSONKeyReserved: 0,
+	}, flags)
+	assert.NotContains(t, flags, "T")
 }
 
 // TestOpaqueNodeAttrRoundTrip tests TLV 1025 encode/decode.

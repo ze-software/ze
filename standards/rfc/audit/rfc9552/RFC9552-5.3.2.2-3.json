@@ -4,8 +4,8 @@
   "tests": {
     "internal/component/bgp/plugins/ls_export/rfc9552_export_test.go::TestRFC9552NativeDefinedFlags": "5c48f3abb69d222b",
     "internal/component/bgp/plugins/ls_export/rfc9552_export_test.go::TestRFC9552NativeReservedFlagsCleared": "5c48f3abb69d222b",
-    "internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go::TestRFC9552MPLSProtocolMaskDecode": "717f40f12de4b66c",
-    "internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go::TestRFC9552MPLSProtocolMaskReservedIgnored": "717f40f12de4b66c"
+    "internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go::TestRFC9552MPLSProtocolMaskDecode": "75b47b25abf2a48a",
+    "internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go::TestRFC9552MPLSProtocolMaskReservedIgnored": "75b47b25abf2a48a"
   },
   "units": {
     "internal/component/bgp/plugins/ls_export/rfc9552_export_test.go::TestRFC9552NativeDefinedFlags": "42cfaacdb6bd222c",

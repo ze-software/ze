@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -55,10 +56,24 @@ func runVPLSPlugin(conn net.Conn) int {
 	return 0
 }
 
-// DecodeNLRIHex decodes VPLS NLRI from hex bytes, returning a data structure.
-// This is the in-process fast path registered in the plugin registry.
+// errVPLSEmptySection reports a VPLS NLRI section with no octets in it.
+var errVPLSEmptySection = errors.New("vpls: empty NLRI section")
+
+// vplsRoute pairs one decoded VPLS NLRI with the RFC 7911 Path Identifier that
+// preceded it under ADD-PATH (zero and unused otherwise).
+type vplsRoute struct {
+	nlri   *VPLS
+	pathID uint32
+}
+
+// DecodeNLRIHex decodes a VPLS NLRI section from hex bytes, returning a data
+// structure. This is the in-process fast path registered in the plugin registry.
 //
-// addPath states whether the NLRI carries a 4-octet Path Identifier ahead of it
+// The hex is a whole MP_REACH_NLRI or MP_UNREACH_NLRI section, which packs as
+// many NLRIs as fit, so every one of them is decoded. One NLRI answers as an
+// object and several answer as an array, matching decode_mp.go's nlriRoutes.
+//
+// addPath states whether each NLRI carries a 4-octet Path Identifier ahead of it
 // (RFC 7911 Section 3). The hex alone cannot say, so the flag travels with it.
 func DecodeNLRIHex(family, hexStr string, addPath, _ bool) (any, error) {
 	if family != familyVPLS {
@@ -70,23 +85,77 @@ func DecodeNLRIHex(family, hexStr string, addPath, _ bool) (any, error) {
 		return nil, fmt.Errorf("invalid hex: %w", err)
 	}
 
-	// RFC 7911 Section 3: "the NLRI encoding MUST be extended by prepending the
-	// Path Identifier field, which is of four octets."
-	pathID, data, err := nlri.SplitPathID(data, addPath)
+	routes, err := decodeVPLSSection(data, addPath)
 	if err != nil {
 		return nil, err
 	}
+	return vplsSectionJSON(routes, addPath), nil
+}
 
-	vpls, _, err := ParseVPLS(data)
-	if err != nil {
-		return nil, fmt.Errorf("parse VPLS failed: %w", err)
+// decodeVPLSSection decodes every NLRI packed into one VPLS NLRI section.
+//
+// RFC 4761 Section 3.2.2 frames each VPLS NLRI as:
+//
+//	+-----------------------------------+
+//	| Path Identifier (4 octets, opt)   |  offset 0 (only when ADD-PATH)
+//	+-----------------------------------+
+//	| Length (2 octets, >= 17)          |  offset p
+//	+-----------------------------------+
+//	| Route Distinguisher (8 octets)    |  offset p+2
+//	+-----------------------------------+
+//	| VE ID (2 octets)                  |  offset p+10
+//	+-----------------------------------+
+//	| VE Block Offset (2 octets)        |  offset p+12
+//	+-----------------------------------+
+//	| VE Block Size (2 octets)          |  offset p+14
+//	+-----------------------------------+
+//	| Label Base (3 octets)             |  offset p+16
+//	+-----------------------------------+
+//
+// Any remainder that fails to parse is an error rather than the end of the
+// walk, so trailing malformed octets are never silently discarded. The walk is
+// bounded by len(data) because each successful ParseVPLS consumes at least 19
+// octets.
+func decodeVPLSSection(data []byte, addPath bool) ([]vplsRoute, error) {
+	if len(data) == 0 {
+		return nil, errVPLSEmptySection
 	}
 
-	result := vplsToJSON(vpls)
-	if addPath {
-		result["path-id"] = pathID
+	var routes []vplsRoute
+	for remaining := data; len(remaining) > 0; {
+		// RFC 7911 Section 3: "the NLRI encoding MUST be extended by prepending
+		// the Path Identifier field, which is of four octets."
+		pathID, rest, err := nlri.SplitPathID(remaining, addPath)
+		if err != nil {
+			return nil, err
+		}
+
+		v, tail, err := ParseVPLS(rest)
+		if err != nil {
+			return nil, fmt.Errorf("parse VPLS failed: %w", err)
+		}
+
+		routes = append(routes, vplsRoute{nlri: v, pathID: pathID})
+		remaining = tail
 	}
-	return result, nil
+	return routes, nil
+}
+
+// vplsSectionJSON renders a decoded VPLS section as one JSON object for a
+// single NLRI or a slice of objects for multiple NLRIs.
+func vplsSectionJSON(routes []vplsRoute, addPath bool) any {
+	objects := make([]map[string]any, 0, len(routes))
+	for _, route := range routes {
+		object := vplsToJSON(route.nlri)
+		if addPath {
+			object["path-id"] = route.pathID
+		}
+		objects = append(objects, object)
+	}
+	if len(objects) == 1 {
+		return objects[0]
+	}
+	return objects
 }
 
 // RunCLIDecode decodes VPLS NLRI from hex string for CLI mode.
@@ -112,19 +181,20 @@ func RunCLIDecode(hexData, family string, textOutput bool, output, errOut io.Wri
 		return 1
 	}
 
-	vpls, _, err := ParseVPLS(data)
+	routes, err := decodeVPLSSection(data, false)
 	if err != nil {
-		writeErr("error: parse VPLS failed: %v\n", err)
+		writeErr("error: %v\n", err)
 		return 1
 	}
 
 	if textOutput {
-		writeOut(vpls.String())
+		for _, route := range routes {
+			writeOut(route.nlri.String())
+		}
 		return 0
 	}
 
-	result := vplsToJSON(vpls)
-	jsonBytes, err := json.MarshalIndent(result, "", "  ")
+	jsonBytes, err := json.MarshalIndent(vplsSectionJSON(routes, false), "", "  ")
 	if err != nil {
 		writeErr("error: JSON encoding failed: %v\n", err)
 		return 1

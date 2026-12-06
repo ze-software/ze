@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri-bgpls.md — BGP-LS node attribute TLVs
-// RFC: standards/rfc/short/rfc7752.md — BGP-LS node attribute TLV types (Section 3.3.1)
+// RFC: standards/rfc/short/rfc9552.md — BGP-LS node attribute TLV types (Section 5.3.1)
 // Overview: attr.go — TLV interface, registration, and iterator
 // Related: attr_link.go — link attribute TLV types
 // Related: attr_prefix.go — prefix attribute TLV types
@@ -17,11 +17,22 @@ import (
 // --- TLV 1024: Node Flag Bits ---
 
 // lsNodeFlagBits represents BGP-LS Node Flag Bits (TLV 1024).
-// RFC 7752 Section 3.3.1.1: 1 byte of flags.
+// RFC 9552 Section 5.3.1.1 (obsoleting RFC 7752 Section 3.3.1.1):
+// "The value is a 1-octet-length bit array of flags, where each bit represents
+// a node-operational state or attribute."
 //
-//	+--+--+--+--+--+--+--+--+
-//	|O |T |E |B |R |V |  RSV |
-//	+--+--+--+--+--+--+--+--+
+// Wire format (TLV header 4 octets + 1-octet flags at offset 4):
+//
+//	 0                   1                   2                   3
+//	 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+//	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+//	|          Type (1024)          |          Length (1)           |  offset 0..3
+//	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+//	|O|A|E|B|R|V|RSV|                                                  offset 4
+//	+-+-+-+-+-+-+-+-+
+//
+// RFC 9552 Section 5.3.1.1 Table 7 and Section 7.1.4 Table 14 define bit 1
+// (value bit 6, 0x40) as 'A' (Attached Bit), replacing RFC 7752's 'T' label.
 type lsNodeFlagBits struct {
 	Flags uint8
 }
@@ -36,10 +47,12 @@ func (t *lsNodeFlagBits) WriteTo(buf []byte, off int) int {
 }
 
 func (t *lsNodeFlagBits) ToJSON() map[string]any {
+	// RFC 9552 Section 5.3.1.1 Table 7 and Section 7.1.4 Table 14: bit 1
+	// (value bit 6, 0x40) is 'A' (Attached Bit), replacing RFC 7752's 'T'.
 	return map[string]any{
 		"node-flags": map[string]any{
 			"O":                   int((t.Flags >> 7) & 1),
-			"T":                   int((t.Flags >> 6) & 1),
+			"A":                   int((t.Flags >> 6) & 1),
 			"E":                   int((t.Flags >> 5) & 1),
 			"B":                   int((t.Flags >> 4) & 1),
 			"R":                   int((t.Flags >> 3) & 1),

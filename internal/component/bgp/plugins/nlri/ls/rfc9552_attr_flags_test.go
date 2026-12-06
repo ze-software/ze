@@ -17,10 +17,10 @@ package ls
 import (
 	"testing"
 
-	"github.com/ze-software/ze/internal/core/bgp/nlri/bgpls"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/bgp/nlri/bgpls"
 )
 
 // flagAttrWithTrailer builds a BGP-LS Attribute holding one one-octet flag TLV
@@ -125,14 +125,14 @@ func TestRFC9552IGPFlagsUndefinedBitsIgnored(t *testing.T) {
 
 // TestRFC9552UndefinedNodeBitsDoNotSetDefinedFlags checks that reserved-only
 // flags cannot turn on a defined node capability in the consumer's JSON view.
-// RFC requirement: RFC9552-5.3.1.1-1 negative -- setting only the undefined node flag bits sets no defined O, T, E, B, R or V bit and does not suppress the following Node Name.
+// RFC requirement: RFC9552-5.3.1.1-1 negative -- setting only the undefined node flag bits sets no defined O, A, E, B, R or V bit and does not suppress the following Node Name.
 func TestRFC9552UndefinedNodeBitsDoNotSetDefinedFlags(t *testing.T) {
 	got := AttrTLVsToJSON(flagAttrWithTrailer(bgpls.TLVNodeFlagBits, 0x03))
 	flags, ok := got["node-flags"].(map[string]any)
 	require.True(t, ok)
 	delete(flags, bgpls.JSONKeyReserved) // The CLI may display the raw reserved bits.
 	assert.Equal(t, map[string]any{
-		"node-flags": map[string]any{"O": 0, "T": 0, "E": 0, "B": 0, "R": 0, "V": 0},
+		"node-flags": map[string]any{"O": 0, "A": 0, "E": 0, "B": 0, "R": 0, "V": 0},
 		"node-name":  "core1",
 	}, got)
 }
