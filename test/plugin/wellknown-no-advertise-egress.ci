@@ -24,8 +24,16 @@
 # advertisements from withdrawals rather than treating every UPDATE as a route leak.
 #
 # ORDERING. The fence is sent LAST on one TCP stream that ze processes in order on one
-# goroutine, so the observer seeing it forwarded proves the two governed routes ahead of it
-# were already decided.
+# goroutine, so when the fence is selected the two governed routes ahead of it were already
+# decided. That orders the test's own steps at ingress, not the wire: the RIB's selected
+# output owes no order between UPDATEs for different prefixes to one destination
+# (docs/architecture/plugin/rib-storage-design.md, "Design decisions"). So on the internal
+# session 10.2.0.0/24 and the fence share one seq group and may arrive in either order, and a
+# governed route ze wrongly advertised could reach a session in the fence's batch, after it.
+# The rejects therefore do not rest on the fence arriving last: they hold for the whole
+# connection, a reject that fires during the linger hold retracts the peer's success, and
+# the observer (plugin16WellknownNoAdvertise) requires EXACT UPDATE counts on both sessions,
+# 2 internal and 1 external, so a counted extra advertisement fails it.
 
 # Source peer -- external, AS 65001, on 127.0.0.1.
 # Linux-only: static `next { interface lo { } }` resolves loopback `lo` via the Linux netlink socket.
@@ -50,7 +58,8 @@ option=linger:value=true
 # Well-3 negative: NO_EXPORT_SUBCONFED permits an internal peer. 180A0200 is 10.2.0.0/24.
 expect=bgp:conn=1:seq=1:announced=180A0200
 # Well-2 negative: the fence reaches this session too. 18C00002 is 192.0.2.0/24.
-expect=bgp:conn=1:seq=2:announced=18C00002
+# Same seq group as 10.2.0.0/24: no order is owed between the two prefixes (ORDERING above).
+expect=bgp:conn=1:seq=1:announced=18C00002
 # Well-2 positive: NO_ADVERTISE refuses an internal peer as well. 180A0100 is 10.1.0.0/24.
 reject=bgp:conn=1:scope=announced:pattern=180A0100
 reject=bgp:conn=1:scope=withdrawn:pattern=180A0100
