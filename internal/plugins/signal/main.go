@@ -3,6 +3,11 @@
 // Package signal provides the `ze signal` and `ze status` CLI commands.
 // Commands are sent to the daemon via SSH. Status is checked by dialing
 // the SSH port (TCP connect).
+//
+// Both commands dial the address `ze cli` dials, which the SSH client
+// resolves (sshclient.DaemonAddress): the ze.ssh.host / ze.ssh.port pair,
+// then the address `ze init` stored with the login, then 127.0.0.1:2222.
+// --host and --port each replace their own half of that address.
 package signal
 
 import (
@@ -10,11 +15,10 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"time"
 
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
-	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/suggest"
 )
 
@@ -26,11 +30,20 @@ const (
 	ExitSignalFailed  = 4
 )
 
-// Default SSH connection target.
+// Help text for the address options, shared by both commands so their help
+// states one precedence.
 const (
-	defaultHost = "127.0.0.1"
-	defaultPort = "2222"
-	dialTimeout = 2 * time.Second
+	hostOptionHelp = "SSH host (default: ze.ssh.host, then the host stored by ze init, then 127.0.0.1)"
+	portOptionHelp = "SSH port (default: ze.ssh.port, then the port stored by ze init, then 2222)"
+	envPairHelp    = "setting either ze.ssh.host or ze.ssh.port replaces the stored address"
+)
+
+// execCommand and probeDaemon are the seams that let tests observe the address
+// each command dials without a daemon. Only tests assign them, so a test that
+// replaces one MUST NOT call t.Parallel.
+var (
+	execCommand = sshclient.ExecCommand
+	probeDaemon = sshclient.ProbeDaemon
 )
 
 // Command describes a signal subcommand.
@@ -97,8 +110,8 @@ func lookup(name string) *Command {
 // Returns an exit code.
 func Run(args []string) int {
 	fs := flag.NewFlagSet("signal", flag.ContinueOnError)
-	host := fs.String("host", "", "SSH host (default from env or 127.0.0.1)")
-	port := fs.String("port", "", "SSH port (default from env or 2222)")
+	host := fs.String("host", "", hostOptionHelp)
+	port := fs.String("port", "", portOptionHelp)
 	user := fs.String("user", "", "SSH login username (overrides zefs super-admin)")
 	fs.StringVar(user, "u", "", "Short alias for --user")
 
@@ -113,13 +126,14 @@ func Run(args []string) int {
 			Usage:     []string{"ze signal <command> [options]"},
 			Sections: []helpfmt.HelpSection{
 				{Title: "Commands", Entries: cmdEntries},
-				{Title: "Options", Entries: []helpfmt.HelpEntry{
-					{Name: "--host", Desc: "SSH host (default from env or 127.0.0.1)"},
-					{Name: "--port", Desc: "SSH port (default from env or 2222)"},
+				{Title: "Options (before or after the command)", Entries: []helpfmt.HelpEntry{
+					{Name: "--host", Desc: hostOptionHelp},
+					{Name: "--port", Desc: portOptionHelp},
+					{Name: "--user, -u", Desc: "SSH login username (overrides zefs super-admin)"},
 				}},
 				{Title: "Environment", Entries: []helpfmt.HelpEntry{
-					{Name: "ze_ssh_host / ze.ssh.host", Desc: "Override connection host"},
-					{Name: "ze_ssh_port / ze.ssh.port", Desc: "Override connection port"},
+					{Name: "ze_ssh_host / ze.ssh.host", Desc: "Override connection host; " + envPairHelp},
+					{Name: "ze_ssh_port / ze.ssh.port", Desc: "Override connection port; " + envPairHelp},
 				}},
 			},
 			Examples: []string{
@@ -144,11 +158,6 @@ func Run(args []string) int {
 
 	name := remaining[0]
 
-	// Resolve SSH target
-	h := resolveHost(*host)
-	p := resolvePort(*port)
-	addr := net.JoinHostPort(h, p)
-
 	cmd := lookup(name)
 	if cmd == nil {
 		fmt.Fprintf(os.Stderr, "unknown signal command: %s\n", name)
@@ -158,7 +167,35 @@ func Run(args []string) int {
 		fs.Usage()
 		return ExitNotRunning
 	}
-	return cmdSSHExec(addr, cmd.ExecCommand, *user)
+
+	// The flag package stops at the first word that is not an option, so the
+	// options after the command (`ze signal stop --port 7022`) are parsed by a
+	// second pass over the same set. Without it they were dropped in silence.
+	if err := fs.Parse(remaining[1:]); err != nil {
+		return ExitNotRunning
+	}
+	if fs.NArg() > 0 {
+		refuseExtraArgument("ze signal "+name, fs.Arg(0), "ze signal --help")
+		return ExitNotRunning
+	}
+	return cmdSSHExec(cmd.ExecCommand, *user, *host, *port)
+}
+
+// refuseExtraArgument reports a word left over after the command line was
+// parsed. command is what the operator ran, word the first word left over.
+func refuseExtraArgument(command, word, fix string) {
+	writeError(opererr.New(
+		command+" does not take the argument \""+word+"\"",
+		"every word after the command must be an option such as --host or --port, and nothing was sent",
+		fix,
+	))
+}
+
+// writeError prints an operator error on stderr behind the "error: " label
+// the other messages of these commands carry. It takes the operator error type,
+// not a plain error, so every message it prints carries its fix.
+func writeError(err *opererr.Error) {
+	fmt.Fprintln(os.Stderr, "error:", err) //nolint:errcheck // CLI diagnostic
 }
 
 // RunStatus executes the ze status command with the given arguments.
@@ -166,8 +203,8 @@ func Run(args []string) int {
 // Returns an exit code.
 func RunStatus(args []string) int {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
-	host := fs.String("host", "", "SSH host (default from env or 127.0.0.1)")
-	port := fs.String("port", "", "SSH port (default from env or 2222)")
+	host := fs.String("host", "", hostOptionHelp)
+	port := fs.String("port", "", portOptionHelp)
 
 	fs.Usage = func() {
 		p := helpfmt.Page{
@@ -177,15 +214,16 @@ func RunStatus(args []string) int {
 			Sections: []helpfmt.HelpSection{
 				{Title: "Exit codes", Entries: []helpfmt.HelpEntry{
 					{Name: "0", Desc: "Daemon is running (SSH port reachable)"},
-					{Name: "1", Desc: "Daemon is not running"},
+					{Name: "1", Desc: "Daemon is not running, or the command line was refused"},
+					{Name: "2", Desc: "The stored daemon address could not be read (pass --host and --port)"},
 				}},
 				{Title: "Options", Entries: []helpfmt.HelpEntry{
-					{Name: "--host", Desc: "SSH host (default from env or 127.0.0.1)"},
-					{Name: "--port", Desc: "SSH port (default from env or 2222)"},
+					{Name: "--host", Desc: hostOptionHelp},
+					{Name: "--port", Desc: portOptionHelp},
 				}},
 				{Title: "Environment", Entries: []helpfmt.HelpEntry{
-					{Name: "ze_ssh_host / ze.ssh.host", Desc: "Override connection host"},
-					{Name: "ze_ssh_port / ze.ssh.port", Desc: "Override connection port"},
+					{Name: "ze_ssh_host / ze.ssh.host", Desc: "Override connection host; " + envPairHelp},
+					{Name: "ze_ssh_port / ze.ssh.port", Desc: "Override connection port; " + envPairHelp},
 				}},
 			},
 			Examples: []string{
@@ -199,38 +237,76 @@ func RunStatus(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return ExitNotRunning
 	}
+	if fs.NArg() > 0 {
+		refuseExtraArgument("ze status", fs.Arg(0), "ze status --help")
+		return ExitNotRunning
+	}
 
-	// Resolve SSH target
-	h := resolveHost(*host)
-	p := resolvePort(*port)
+	h, p, err := daemonTarget(*host, *port)
+	if err != nil {
+		writeError(opererr.Wrap(err,
+			"ze status could not read the daemon address stored with the SSH login",
+			"without it there is no address to dial; --host and --port together skip the store",
+			"ze status --host 127.0.0.1 --port 2222",
+		))
+		return ExitNoCredentials
+	}
 	addr := net.JoinHostPort(h, p)
 
-	// Dial SSH port to check liveness
-	d := net.Dialer{Timeout: dialTimeout}
-	conn, err := d.Dial("tcp", addr)
-	if err != nil {
+	if err := probeDaemon(addr); err != nil {
 		fmt.Fprintf(os.Stderr, "daemon is not running (%s)\n", addr)
 		return ExitNotRunning
 	}
-	conn.Close() //nolint:errcheck // probe connection
 
 	fmt.Printf("daemon is running (%s)\n", addr)
 	return ExitSuccess
 }
 
-// cmdSSHExec sends a command to the daemon via SSH exec.
-func cmdSSHExec(addr, command, user string) int {
+// daemonTarget answers the host and port `ze status` dials. With both flags
+// given it reads nothing, so an operator whose store cannot be read still has
+// a way to ask. Otherwise it starts from the address `ze cli` dials
+// (sshclient.DaemonAddress: the env pair, the stored address, the default),
+// where a missing store is not an error, and applies the flags over it.
+func daemonTarget(flagHost, flagPort string) (host, port string, err error) {
+	if flagHost != "" {
+		if flagPort != "" {
+			return flagHost, flagPort, nil
+		}
+	}
+	host, port, err = sshclient.DaemonAddress()
+	if err != nil {
+		return "", "", err
+	}
+	host, port = overlayFlags(host, port, flagHost, flagPort)
+	return host, port, nil
+}
+
+// overlayFlags applies --host and --port over a resolved address. Each flag,
+// when given, replaces its own half, so the two apply independently: an empty
+// flag means the operator did not type it.
+func overlayFlags(host, port, flagHost, flagPort string) (string, string) {
+	if flagHost != "" {
+		host = flagHost
+	}
+	if flagPort != "" {
+		port = flagPort
+	}
+	return host, port
+}
+
+// cmdSSHExec sends a command to the daemon via SSH exec. The login and the
+// address come from the SSH client's resolution, the same one `ze cli` uses,
+// and --host / --port then replace their half of the address.
+func cmdSSHExec(command, user, flagHost, flagPort string) int {
 	creds, err := sshclient.LoadCredentialsWithFlags(user)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		fmt.Fprintf(os.Stderr, "hint: run 'ze init' to set up credentials\n")
 		return ExitNoCredentials
 	}
+	creds.Host, creds.Port = overlayFlags(creds.Host, creds.Port, flagHost, flagPort)
 
-	// Override credentials' host/port with flag-specified addr
-	creds.Host, creds.Port, _ = net.SplitHostPort(addr)
-
-	result, err := sshclient.ExecCommand(creds, command)
+	result, err := execCommand(creds, command)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return ExitSignalFailed
@@ -239,30 +315,4 @@ func cmdSSHExec(addr, command, user string) int {
 		fmt.Println(result)
 	}
 	return ExitSuccess
-}
-
-// resolveHost returns the SSH host from flag, env var, or default.
-// env.Get normalizes dot/underscore and case automatically, so a single
-// call handles ze.ssh.host, ze_ssh_host, ZE_SSH_HOST, etc.
-func resolveHost(flagVal string) string {
-	if flagVal != "" {
-		return flagVal
-	}
-	if v := env.Get("ze.ssh.host"); v != "" {
-		return v
-	}
-	return defaultHost
-}
-
-// resolvePort returns the SSH port from flag, env var, or default.
-// env.Get normalizes dot/underscore and case automatically, so a single
-// call handles ze.ssh.port, ze_ssh_port, ZE_SSH_PORT, etc.
-func resolvePort(flagVal string) string {
-	if flagVal != "" {
-		return flagVal
-	}
-	if v := env.Get("ze.ssh.port"); v != "" {
-		return v
-	}
-	return defaultPort
 }

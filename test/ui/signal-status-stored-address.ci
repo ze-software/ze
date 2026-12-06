@@ -1,0 +1,72 @@
+# Test: `ze status` and `ze signal` reach a daemon on the port `ze init` stored
+#       with the login, with no --host/--port flag and no ze.ssh.host or
+#       ze.ssh.port setting.
+# QUESTION: does the real ze binary dial the address stored with the login?
+#           The unit tests (internal/plugins/signal/main_test.go) stub the
+#           dial, so only the binary against a daemon proves the store is read
+#           and the stored login is accepted at that address.
+# VALIDATES: RunStatus and Run (internal/plugins/signal/main.go) dial the
+#            address the SSH client resolves from the store
+#            (sshclient.DaemonAddress, sshclient.LoadCredentialsWithFlags), the
+#            address `ze cli` dials.
+# PREVENTS: both commands dialing 127.0.0.1:2222 whatever `ze init` stored:
+#           `ze status` answered "daemon is not running (127.0.0.1:2222)" and
+#           `ze signal` "connect to 127.0.0.1:2222: ... connection refused"
+#           for a running daemon on another port.
+#
+# Expected RED before the fix: seq=3 exits 1 with
+# "daemon is not running (127.0.0.1:2222)".
+
+option=timeout:value=60s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+# The daemon's config holds its own bcrypt hash of testpass, so the stored
+# hash-as-token would not match it: the login password comes from the env, as
+# in test/ui/cli-transcript-redacts-credential.ci. It selects no address.
+option=env:var=ze.ssh.password:value=testpass
+# The SSH listener announces itself at INFO; the ready= barrier below reads it.
+option=env:var=ze.log:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+
+EOF_INIT
+
+tmpfs=stored-address.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start stored-address.conf:name=daemon:ready=SSH server listening
+
+# No flag, no ze.ssh.host / ze.ssh.port: the address comes from the store.
+cmd=foreground:seq=3:exec=ze status:exit=0
+expect=stdout:pattern=daemon is running \(127\.0\.0\.1:[0-9]+\)
+reject=stdout:contains=127.0.0.1:2222)
+
+# The same address and the stored login reach the daemon over SSH exec: a
+# no-diff reload answers exit 0 (as in test/plugin/failure-policy-ignore-reload.ci).
+cmd=foreground:seq=4:exec=ze signal reload:exit=0
+reject=stderr:contains=connection refused
+
+cmd=stop:seq=5:name=daemon:signal=term

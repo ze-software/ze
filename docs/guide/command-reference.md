@@ -588,18 +588,35 @@ ze signal quit                   # Goroutine dump to stderr, then graceful shutd
 
 | Flag | Purpose |
 |------|---------|
-| `--host` | SSH host (default: 127.0.0.1 or `ze_ssh_host`) |
-| `--port` | SSH port (default: 2222 or `ze_ssh_port`) |
+| `--host` | SSH host |
+| `--port` | SSH port |
+| `--user`, `-u` | SSH login username (default: the login `ze init` stored) |
 
-Exit codes: 0 = ok, 1 = not running, 4 = command failed.
+Options go before or after the command: `ze signal stop --port 7022` and
+`ze signal --port 7022 stop` are the same. Any other word after the command is
+refused, and nothing is sent.
+
+`ze signal` dials the address `ze cli` dials. Each of host and port comes from
+the first of:
+
+1. its flag, `--host` or `--port`;
+2. the `ze.ssh.host` / `ze.ssh.port` environment pair (`ZE_SSH_HOST`,
+   `ZE_SSH_PORT`): setting either one replaces the stored address, and the
+   other then defaults to 127.0.0.1 or 2222;
+3. the address `ze init` stored with the login;
+4. 127.0.0.1:2222.
+
+Exit codes: 0 = ok, 1 = the command line was refused, 2 = no SSH credentials
+(run `ze init`), 4 = command failed, including no daemon listening.
 Reload is transactional: the daemon stages the new config as a candidate version,
 runs verification and apply, then promotes the candidate to active only after the
 runtime accepts it.
-<!-- source: internal/plugins/signal/main.go -- Commands registry, ExitSuccess/ExitNotRunning/ExitNoCredentials/ExitSignalFailed -->
+<!-- source: internal/plugins/signal/main.go -- Commands registry, Run, cmdSSHExec, overlayFlags, ExitSuccess/ExitNotRunning/ExitNoCredentials/ExitSignalFailed -->
+<!-- source: internal/component/cli/sshclient/client.go -- resolveHostPort, DaemonAddress -->
 
 ### ze status
 
-Check if the daemon is running.
+Check if the daemon is running by connecting to its SSH port.
 
 ```
 ze status
@@ -610,8 +627,13 @@ ze status
 | `--host` | SSH host |
 | `--port` | SSH port |
 
-Exit codes: 0 = running, 1 = not running.
-<!-- source: internal/plugins/signal/main.go -- RunStatus -->
+`ze status` dials the same address as `ze signal`, resolved in the same
+order. Without a store it dials 127.0.0.1:2222. With both `--host` and
+`--port` it does not read the store. `ze status` takes no other word.
+
+Exit codes: 0 = running, 1 = not running or the command line was refused,
+2 = the stored daemon address could not be read (pass `--host` and `--port`).
+<!-- source: internal/plugins/signal/main.go -- RunStatus, daemonTarget -->
 
 ### ze bgp
 

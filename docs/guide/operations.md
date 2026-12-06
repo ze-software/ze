@@ -378,10 +378,17 @@ and warns under `doctor-service-stop` if `TimeoutStopUSec` is below 90 s or
 | Code | Meaning |
 |------|---------|
 | 0 | Success |
-| 1 | Daemon not running |
+| 1 | The command line was refused: no command, an unknown command, or a word after it that is not an option |
 | 2 | No SSH credentials (run `ze init`) |
-| 4 | Signal delivery failed |
-<!-- source: internal/plugins/signal/main.go -- ExitSuccess/ExitNotRunning/ExitNoCredentials/ExitSignalFailed -->
+| 4 | Signal delivery failed, including no daemon listening at the address |
+<!-- source: internal/plugins/signal/main.go -- Run, cmdSSHExec, ExitSuccess/ExitNotRunning/ExitNoCredentials/ExitSignalFailed -->
+
+`ze signal` and `ze status` dial the address `ze cli` dials: `--host` and
+`--port` first (each before or after the command), then the
+`ze.ssh.host` / `ze.ssh.port` pair, then the address `ze init` stored with the
+login, then `127.0.0.1:2222`. A daemon `ze init` set up on another port is
+reached with no flag.
+<!-- source: internal/plugins/signal/main.go -- cmdSSHExec, daemonTarget, overlayFlags -->
 
 ## Health Checks
 
@@ -392,7 +399,10 @@ ze status                      # exit 0 = running, exit 1 = not running
 ```
 
 This dials the SSH port without completing a handshake. Suitable for systemd watchdog or load balancer TCP check.
-<!-- source: internal/plugins/signal/main.go -- RunStatus, net.Dialer -->
+Exit 2 means the address stored with the login could not be read; `--host`
+with `--port` dials without reading it.
+<!-- source: internal/plugins/signal/main.go -- RunStatus, daemonTarget -->
+<!-- source: internal/component/cli/sshclient/client.go -- ProbeDaemon -->
 
 ### Scripting
 

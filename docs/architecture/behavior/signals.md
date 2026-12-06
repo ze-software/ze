@@ -291,9 +291,19 @@ Daemon liveness is detected by TCP dial to the SSH port. CLI tools (`ze signal s
 
 **Package:** `internal/plugins/signal/`
 
-Usage: `ze signal <command>`
+Usage: `ze signal <command> [options]`, with the options before or after the
+command. A word after the command that is not an option is refused (exit 1)
+and nothing is sent.
 
-| Command | Mechanism | Exit 0 | Exit 1 |
+`ze signal` and `ze status` dial the address `ze cli` dials. The SSH client
+resolves it (`sshclient.DaemonAddress`): the `ze.ssh.host` / `ze.ssh.port`
+pair, then the address `ze init` stored with the login, then 127.0.0.1:2222.
+`--host` and `--port` then each replace their own half. `ze signal` logs in
+with the login resolved for that same client address.
+<!-- source: internal/plugins/signal/main.go -- Run, cmdSSHExec, daemonTarget, overlayFlags -->
+<!-- source: internal/component/cli/sshclient/client.go -- resolveHostPort, DaemonAddress -->
+
+| Command | Mechanism | Exit 0 | Exit 4 |
 |---------|-----------|--------|--------|
 | reload | SSH exec `request reload` | Reload sent | Not running / SSH error |
 | stop | SSH exec `stop` | Stop sent | Not running / SSH error |
@@ -301,7 +311,7 @@ Usage: `ze signal <command>`
 | reboot | SSH exec `reboot` | Reboot sent | Not running / SSH error |
 | status | SSH exec `show status` | Status returned | Not running / SSH error |
 | quit | SSH exec `request halt` | Quit sent | Not running / SSH error |
-<!-- source: internal/plugins/signal/main.go -- Commands registry, ExitSuccess, ExitNotRunning -->
+<!-- source: internal/plugins/signal/main.go -- Commands registry, ExitSuccess, ExitSignalFailed -->
 
 ### Startup Paths
 
