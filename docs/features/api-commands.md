@@ -14,7 +14,8 @@ Commands sent through `ze cli`, `ze cli -c`, `ze show`, or process stdin.
 | `update bgp config` | Write the running peer set to the configuration file |
 | `request peer <addr> pause` | Pause reading from peer (flow control) |
 | `request peer <addr> resume` | Resume reading from peer |
-| `show bgp peer <addr> capabilities` | Show negotiated capabilities |
+| `show bgp peer <addr> detail \| capabilities` | Show negotiated capabilities (also `show bgp \| capabilities`) |
+| `show bgp peer <addr> detail \| statistics` | Show per-peer update statistics with rates (also `show bgp \| statistics`) |
 | `show bgp` | BGP summary table with statistics |
 
 Read commands can select peers by IP, name, ASN (`as65001`), glob (`192.168.*.*`), exclusion (`!addr`, `!as65001`), or `*` for all peers. Teardown, pause, resume and deletion take one peer. They refuse `*`, exclusions and selectors that match multiple peers. Tab completion for peer selectors is available in `ze show` and `ze cli` when the daemon is running.

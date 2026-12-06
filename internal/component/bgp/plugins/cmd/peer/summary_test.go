@@ -280,7 +280,7 @@ func TestPeerCapabilitiesHandler(t *testing.T) {
 	ctx := newTestContext(reactor)
 	ctx.Peer = "192.0.2.1"
 
-	resp, err := handleBgpPeerCapabilities(ctx, commandtest.Args())
+	resp, err := handleBgpPeerDetail(ctx, peerViewArgs(pipeOpCapabilities))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -323,7 +323,7 @@ func TestPeerShowStatistics(t *testing.T) {
 	ctx := newTestContext(reactor)
 	ctx.Peer = "192.0.2.1"
 
-	resp, err := handleBgpPeerStatistics(ctx, commandtest.Args())
+	resp, err := handleBgpPeerDetail(ctx, peerViewArgs(pipeOpStatistics))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -364,7 +364,7 @@ func TestPeerShowStatisticsZeroUptime(t *testing.T) {
 	ctx := newTestContext(reactor)
 	ctx.Peer = "192.0.2.1"
 
-	resp, err := handleBgpPeerStatistics(ctx, commandtest.Args())
+	resp, err := handleBgpPeerDetail(ctx, peerViewArgs(pipeOpStatistics))
 	require.NoError(t, err)
 
 	data := firstPeerRow(t, resp)
@@ -440,7 +440,7 @@ func TestBgpPeerStatisticsUptimeTruncatedRatesExact(t *testing.T) {
 	ctx := newTestContext(reactor)
 	ctx.Peer = "192.0.2.1"
 
-	resp, err := handleBgpPeerStatistics(ctx, commandtest.Args())
+	resp, err := handleBgpPeerDetail(ctx, peerViewArgs(pipeOpStatistics))
 	require.NoError(t, err)
 
 	data := firstPeerRow(t, resp)
@@ -679,7 +679,7 @@ func TestPeerCapabilitiesNotEstablished(t *testing.T) {
 	ctx := newTestContext(reactor)
 	ctx.Peer = "192.0.2.1"
 
-	resp, err := handleBgpPeerCapabilities(ctx, commandtest.Args())
+	resp, err := handleBgpPeerDetail(ctx, peerViewArgs(pipeOpCapabilities))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -797,28 +797,38 @@ func assertOneShapeWhateverTheInput(t *testing.T, handler peerRowHandler) {
 	assert.Equal(t, 1, oneConfigured.rows)
 }
 
-// TestPeerStatisticsAnswersRowsForOnePeer holds `show bgp peer statistics` to
+// peerViewArgs returns ValidatedArgs carrying one declared peer view pipe
+// operation (`capabilities` or `statistics`).
+func peerViewArgs(pipeName string) command.ValidatedArgs {
+	return commandtest.Args().WithPipeOperations([]command.PipeOperation{{Name: pipeName}})
+}
+
+// TestPeerStatisticsAnswersRowsForOnePeer holds `| statistics` to
 // one answer shape whatever its input.
 //
 // VALIDATES: AC-8, AC-9 -- one matched peer answers rows in the same spelling
 // several matched peers use, and `| count` answers 1 over that answer.
 // PREVENTS: an answer that changes shape with its input. The handler answered a
 // flat object for one matched peer and an array for several, so
-// `show bgp peer statistics | count` answered on a three-peer router and was
-// refused on a one-peer router, and no declaration can describe both.
+// `show bgp peer * detail | statistics | count` answered on a three-peer router
+// and was refused on a one-peer router, and no declaration can describe both.
 func TestPeerStatisticsAnswersRowsForOnePeer(t *testing.T) {
-	assertOneShapeWhateverTheInput(t, handleBgpPeerStatistics)
+	assertOneShapeWhateverTheInput(t, func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		return handleBgpPeerDetail(ctx, peerViewArgs(pipeOpStatistics))
+	})
 }
 
-// TestPeerCapabilitiesAnswersRowsForOnePeer holds `show bgp peer capabilities`
+// TestPeerCapabilitiesAnswersRowsForOnePeer holds `| capabilities`
 // to one answer shape whatever its input.
 //
 // VALIDATES: AC-10 -- one matched peer answers rows in the same spelling
 // several matched peers use.
-// PREVENTS: the same input-dependent shape on the second of the two handlers
+// PREVENTS: the same input-dependent shape on the second of the two views
 // that carried it.
 func TestPeerCapabilitiesAnswersRowsForOnePeer(t *testing.T) {
-	assertOneShapeWhateverTheInput(t, handleBgpPeerCapabilities)
+	assertOneShapeWhateverTheInput(t, func(ctx *pluginserver.CommandContext, _ command.ValidatedArgs) (*plugin.Response, error) {
+		return handleBgpPeerDetail(ctx, peerViewArgs(pipeOpCapabilities))
+	})
 }
 
 // declaredColumnNames returns every name in the orders registered for a command.
@@ -888,6 +898,14 @@ func TestBgpSummaryColumnsMatchPayload(t *testing.T) {
 	mergeRIBTableStats(data, &rib)
 	assert.Equal(t, uint64(512), data[fieldRIBRecordBytes])
 
+	reactor.peerCaps = &plugin.PeerCapabilitiesInfo{Families: []string{"ipv4/unicast"}, ASN4: true}
+	capsResp, err := handleBgpOverview(ctx, peerViewArgs(pipeOpCapabilities))
+	require.NoError(t, err)
+	capsRow := firstPeerRow(t, capsResp)
+	statsResp, err := handleBgpOverview(ctx, peerViewArgs(pipeOpStatistics))
+	require.NoError(t, err)
+	statsRow := firstPeerRow(t, statsResp)
+
 	declared := declaredColumnNames(t, "show bgp")
 	for key := range row {
 		assert.True(t, declared[key], "peer row key %q is not declared, so it renders after the ordered columns", key)
@@ -895,10 +913,18 @@ func TestBgpSummaryColumnsMatchPayload(t *testing.T) {
 	for key := range summary {
 		assert.True(t, declared[key], "summary record key %q is not declared", key)
 	}
+	for key := range capsRow {
+		assert.True(t, declared[key], "capabilities row key %q is not declared", key)
+	}
+	for key := range statsRow {
+		assert.True(t, declared[key], "statistics row key %q is not declared", key)
+	}
 	for name := range declared {
 		_, inRow := row[name]
 		_, inSummary := summary[name]
-		assert.True(t, inRow || inSummary, "declared column %q is in no payload the handler builds", name)
+		_, inCaps := capsRow[name]
+		_, inStats := statsRow[name]
+		assert.True(t, inRow || inSummary || inCaps || inStats, "declared column %q is in no payload the handler builds", name)
 	}
 }
 
@@ -1134,15 +1160,24 @@ func TestShowBgpCarriesTheSummaryOrder(t *testing.T) {
 	const showBgp = "show bgp"
 
 	orders := command.ColumnsForCommand(showBgp)
-	require.Len(t, orders, 2, "`show bgp` renders two record shapes, so it declares one order for each")
+	require.Len(t, orders, 4, "`show bgp` renders four record shapes (peer summary, router summary, capabilities, statistics)")
 	assert.Equal(t, "address", orders[0][0], "a peer row opens with the peer")
 	assert.Contains(t, orders[0], "connections-dropped", "the peer-row order carries the counters last")
 	assert.Equal(t, "router-id", orders[1][0], "the record holding the rows opens with the router id")
 	assert.Contains(t, orders[1], "peers-established", "the aggregate order carries the peer counts")
+	assert.Equal(t, bgpPeerCapabilitiesColumns, orders[2], "capabilities view order")
+	assert.Equal(t, bgpPeerStatisticsColumns, orders[3], "statistics view order")
 
 	names := aliasNames(t, showBgp)
 	assert.True(t, names["summary"], "`show bgp | summary` gives the aggregate fields")
 	assert.True(t, names["peers"], "`show bgp | peers` gives the peer rows")
+
+	filters := command.PipeFiltersForCommand(showBgp)
+	filterNames := make([]string, 0, len(filters))
+	for _, f := range filters {
+		filterNames = append(filterNames, f.Name)
+	}
+	assert.Equal(t, []string{pipeOpCapabilities, pipeOpStatistics}, filterNames)
 }
 
 // TestChildCommandsDoNotInheritTheSummaryOrder verifies AC-7 and A-1, driven
@@ -1207,54 +1242,35 @@ func TestChildCommandsDoNotInheritTheSummaryOrder(t *testing.T) {
 	//     typed form resolving `show bgp`, or nothing at its floor.
 	//   - the plugin paths, which `./le cli list` does not report.
 	//   - `show bgp decode`, an offline handler the inventory does not report.
-	commands := []commandOrder{
-		{command: "show bgp irr check", orders: []command.ColumnOrder{{"prefix", "asn", "accepted", "matched-entry"}}},
-		{command: "show bgp irr prefix", orders: []command.ColumnOrder{{"asn", "as-set", "prefixes"}}},
-		{command: "show bgp peer capabilities", orders: []command.ColumnOrder{{
-			"peer", "state", "peer-state", "state-reason", "reason-detail", "next-retry", "negotiation-complete", "negotiated",
-		}}},
-		{command: "show bgp peer detail", orders: []command.ColumnOrder{{
+	peerDetailOrders := []command.ColumnOrder{
+		{
 			"name", "hostname", "domain", "group", "remote-as", "local-as", "peer-type", "router-id",
 			"state", "peer-state", "state-reason", "reason-detail", "next-retry", "uptime", "last-notification",
 			"local-ip", "timer", "capabilities",
-		}}},
+			"connect", "accept", "messages",
+			"connections-established", "connections-dropped", "flap-count", "connect-retry-counter",
+		},
+		bgpPeerCapabilitiesColumns,
+		bgpPeerStatisticsColumns,
+	}
+	commands := []commandOrder{
+		{command: "show bgp irr check", orders: []command.ColumnOrder{{"prefix", "asn", "accepted", "matched-entry"}}},
+		{command: "show bgp irr prefix", orders: []command.ColumnOrder{{"asn", "as-set", "prefixes"}}},
+		{command: "show bgp peer detail", orders: peerDetailOrders},
 		{command: "show bgp peer history", orders: []command.ColumnOrder{{"timestamp", "from", "to", "reason"}}},
 		{command: "show bgp peer list", orders: []command.ColumnOrder{{
 			"name", "hostname", "domain", "group", "remote-as", "state", "peer-state", "state-reason", "reason-detail", "next-retry", "uptime",
 		}}},
 		{command: "show bgp peer rib", orders: []command.ColumnOrder{ribRoutes}},
-		{command: "show bgp peer statistics", orders: []command.ColumnOrder{{
-			"address", "remote-as", "state", "peer-state", "state-reason", "reason-detail", "next-retry", "uptime",
-			"updates-received", "updates-sent",
-			"keepalives-received", "keepalives-sent",
-			"eor-received", "eor-sent",
-			"rate-updates-received", "rate-updates-sent",
-			"rate-keepalives-received", "rate-keepalives-sent",
-		}}},
 		// The SELECTOR spellings resolve the leaf the dispatcher routes them
 		// to, never `show bgp`: the lookup matches a path whose model declares
 		// a value inside it the way the dispatcher does
 		// (invocationReachesCommandPath, internal/component/command/
 		// invocation_path.go), so `show bgp peer 192.0.2.1 detail` reads what
 		// `show bgp peer detail` declares, exactly as the bare spelling does.
-		{command: "show bgp peer 192.0.2.1 capabilities", orders: []command.ColumnOrder{{
-			"peer", "state", "peer-state", "state-reason", "reason-detail", "next-retry", "negotiation-complete", "negotiated",
-		}}},
-		{command: "show bgp peer 192.0.2.1 detail", orders: []command.ColumnOrder{{
-			"name", "hostname", "domain", "group", "remote-as", "local-as", "peer-type", "router-id",
-			"state", "peer-state", "state-reason", "reason-detail", "next-retry", "uptime", "last-notification",
-			"local-ip", "timer", "capabilities",
-		}}},
+		{command: "show bgp peer 192.0.2.1 detail", orders: peerDetailOrders},
 		{command: "show bgp peer 192.0.2.1 history", orders: []command.ColumnOrder{{"timestamp", "from", "to", "reason"}}},
 		{command: "show bgp peer 192.0.2.1 rib", orders: []command.ColumnOrder{ribRoutes}},
-		{command: "show bgp peer 192.0.2.1 statistics", orders: []command.ColumnOrder{{
-			"address", "remote-as", "state", "peer-state", "state-reason", "reason-detail", "next-retry", "uptime",
-			"updates-received", "updates-sent",
-			"keepalives-received", "keepalives-sent",
-			"eor-received", "eor-sent",
-			"rate-updates-received", "rate-updates-sent",
-			"rate-keepalives-received", "rate-keepalives-sent",
-		}}},
 		{command: "show bgp rib best", orders: []command.ColumnOrder{{"family", "prefix", "best-peer", "multipath-peers", "attributes"}}},
 		{command: "show bgp rib best status", orders: []command.ColumnOrder{{"running", "peers-with-rib", "total-routes"}}},
 		// `show bgp rib commands` is registered by the bgp-rib plugin PROCESS

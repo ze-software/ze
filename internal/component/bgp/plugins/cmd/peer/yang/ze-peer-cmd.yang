@@ -8,7 +8,7 @@ module ze-peer-cmd {
     // and delete bgp peer command surface. Its show, create and delete subtrees
     // container-merge onto the show, create and delete verb roots.
     description "BGP peer operations: create, show, delete, and control peer sessions.";
-    revision 2026-12-06 { description "Add endpoint leaf on create bgp peer to grant send access to declared bus endpoints."; }
+    revision 2026-12-06 { description "Add endpoint leaf on create bgp peer to grant send access to declared bus endpoints; move peer capabilities and statistics views from subcommands to | capabilities and | statistics pipe operations on show bgp, show bgp family, and show bgp peer detail."; }
     revision 2026-12-03 { description "Document the session FSM state, peer lifecycle and current reason on peer inspection commands."; }
     revision 2026-12-01 { description "Declare the address-family view under show bgp family."; }
     revision 2026-11-26 { description "Added hidden show fleet source bgp-peer read-only sample producer."; }
@@ -72,7 +72,8 @@ to one address family.";
                 description "Lists sessions configured to carry the selected AFI and SAFI,
 including peers whose sessions are down or have not negotiated that family.
 Each row shows the session FSM state, peer lifecycle and current reason, and
-reports whether the session negotiated the selected family.";
+reports whether the session negotiated the selected family. Pipe to capabilities
+or statistics for those per-peer views scoped to the family.";
                 ze:help "Show the BGP peer overview for one address family.";
                 uses bgpapi:overview-family-input;
             }
@@ -83,7 +84,7 @@ reports whether the session negotiated the selected family.";
 that one selector. 'list' is the exception: it declares ze:inherit none and
 reads every peer. A selector is an address, a peer name, an AS pattern such as
 as65001, a glob, or *.";
-                ze:help "Peer state, capabilities, statistics, history, and RIB views.";
+                ze:help "Peer state, detail, history, and RIB views.";
 
                 // The peer every command below reads. It is declared here, on
                 // the keyword the operator types it after, and each of those
@@ -126,38 +127,11 @@ under capabilities.paths-limit, keyed by family: send is the peer's maximum
 paths per prefix enforced on our outbound updates; receive is our advertised
 receive request, not a locally enforced inbound limit. Zero or absent limits
 are omitted. When the peer advertised a valid FQDN capability (code 73), its
-hostname and domain appear on the peer row and under capabilities.fqdn.";
+hostname and domain appear on the peer row and under capabilities.fqdn.
+Pipe to '| capabilities' for per-peer negotiated capabilities, '| statistics'
+for per-peer update counters and rates, or '| session-facts' for ordered
+per-session inspection facts.";
                     ze:help "Show full detail for one or more peers.";
-                }
-
-                container capabilities {
-                    config false;
-                    ze:command "ze-bgp:peer-capabilities";
-                    ze:rpc "ze-bgp-api:peer-show-capabilities";
-                    description "The row carries the peer address, the session FSM state, the peer lifecycle
-and the current reason. Once the OPEN exchange completed, a negotiated map
-follows with the address families, the extended
-message capability, enhanced route refresh, and 4-byte ASN support.
-negotiated.paths-limit carries nonzero limits keyed by family: send is the
-peer's maximum paths per prefix enforced on our outbound updates; receive is
-our advertised receive request, not a locally enforced inbound limit. Zero or
-absent limits are omitted. When the peer advertised a valid FQDN capability
-(code 73), negotiated.fqdn carries its hostname and/or domain name for
-troubleshooting display. A selector that matches no peer is refused with
-'no matching peers'.";
-                    ze:help "Show what capabilities were negotiated with a peer.";
-                }
-
-                container statistics {
-                    config false;
-                    ze:command "ze-bgp:peer-statistics";
-                    ze:rpc "ze-bgp-api:peer-show-statistics";
-                    description "Each row carries the peer address, its ASN, the session FSM state, the peer
-lifecycle, the current reason and the session uptime. Six counters follow,
-for UPDATE, KEEPALIVE and End-of-RIB messages in
-each direction. Each rate is the cumulative counter divided by the uptime in
-seconds, so a session that is not established reports 0.";
-                    ze:help "Show UPDATE throughput for your peers.";
                 }
 
                 container history {

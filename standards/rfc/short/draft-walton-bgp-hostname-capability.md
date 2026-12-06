@@ -76,7 +76,7 @@ Capability Code: 73 (0x49). Capability Length: variable.
   cleared on session teardown. `format.NegotiatedToDecoded` and
   `(*JSONEncoder).Negotiated` (`internal/component/bgp/format/`) emit `"fqdn"`
   on `negotiated` events when present. `show bgp`, `show bgp peer list`,
-  `show bgp peer detail`, and `show bgp peer capabilities`
+  `show bgp peer detail`, and `show bgp peer detail | capabilities` (plus `show bgp | capabilities`)
   (`internal/component/bgp/plugins/cmd/peer/`) display `hostname`, `domain`,
   and `fqdn` for troubleshooting when present and omit them when absent.
 - Config: `session > capability > hostname > host` and `> domain`.

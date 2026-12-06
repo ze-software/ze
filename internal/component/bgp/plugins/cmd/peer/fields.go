@@ -29,9 +29,8 @@ import (
 // prefix_update.go name YANG schema nodes.
 const (
 	// The peer address, under the two names the answers give it. `show bgp`
-	// and `show bgp peer statistics` call it "address"; `show bgp health` and
-	// `show bgp peer capabilities` call it "peer" (summary.go documents why
-	// the two rows differ).
+	// and `| statistics` call it "address"; `show bgp health` and
+	// `| capabilities` call it "peer".
 	fieldAddress = "address"
 	fieldPeer    = "peer"
 
@@ -76,8 +75,8 @@ const (
 	// this key, so an operator reading one reads all three the same way.
 	fieldMessage = "message"
 
-	// The same counters divided by uptime, which `show bgp peer statistics`
-	// answers beside them.
+	// The same counters divided by uptime, which `| statistics` answers beside
+	// them.
 	fieldRateUpdatesReceived    = "rate-updates-received"
 	fieldRateUpdatesSent        = "rate-updates-sent"
 	fieldRateKeepalivesReceived = "rate-keepalives-received"

@@ -245,8 +245,8 @@ func TestPeerCmdModule(t *testing.T) {
 	require.NotNil(t, showPeer)
 	assert.Equal(t, "ze-bgp:peer-list", GetCommandExtension(showPeer.Child("list")))
 	assert.Equal(t, "ze-bgp:peer-detail", GetCommandExtension(showPeer.Child("detail")))
-	assert.Equal(t, "ze-bgp:peer-capabilities", GetCommandExtension(showPeer.Child("capabilities")))
-	assert.Equal(t, "ze-bgp:peer-statistics", GetCommandExtension(showPeer.Child("statistics")))
+	assert.Nil(t, showPeer.Child("capabilities"), "capabilities is a pipe operation, not a subcommand")
+	assert.Nil(t, showPeer.Child("statistics"), "statistics is a pipe operation, not a subcommand")
 	assert.Equal(t, "ze-bgp:peer-history", GetCommandExtension(showPeer.Child("history")))
 	assert.Equal(t, "ze-bgp:peer-rib", GetCommandExtension(showPeer.Child("rib")))
 

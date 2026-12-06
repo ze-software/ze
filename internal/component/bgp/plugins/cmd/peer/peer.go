@@ -17,20 +17,44 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
+	"github.com/ze-software/ze/internal/core/opererr"
 	peersel "github.com/ze-software/ze/internal/core/selector"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // The command paths these handlers answer, as an operator types them.
 const (
-	cmdBgp                 = "show bgp"
-	cmdBgpFamily           = "show bgp family"
-	cmdBgpPeerList         = "show bgp peer list"
-	cmdBgpPeerDetail       = "show bgp peer detail"
-	cmdBgpPeerHistory      = "show bgp peer history"
-	cmdBgpPeerCapabilities = "show bgp peer capabilities"
-	cmdBgpPeerStatistics   = "show bgp peer statistics"
+	cmdBgp            = "show bgp"
+	cmdBgpFamily      = "show bgp family"
+	cmdBgpPeerList    = "show bgp peer list"
+	cmdBgpPeerDetail  = "show bgp peer detail"
+	cmdBgpPeerHistory = "show bgp peer history"
 )
+
+// Declared command-owned pipe operations for peer capabilities and statistics
+// views on `show bgp`, `show bgp family`, and `show bgp peer <sel> detail`.
+const (
+	pipeOpCapabilities = "capabilities"
+	pipeOpStatistics   = "statistics"
+)
+
+// bgpPeerCapabilitiesColumns orders a `| capabilities` row.
+var bgpPeerCapabilitiesColumns = command.ColumnOrder{
+	fieldPeer, fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail, fieldNextRetry,
+	fieldNegotiationComplete, "negotiated",
+}
+
+// bgpPeerStatisticsColumns orders a `| statistics` row: peer identity and
+// state, cumulative counters, then the per-second rates derived from them.
+var bgpPeerStatisticsColumns = command.ColumnOrder{
+	fieldAddress, fieldRemoteAS, fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail,
+	fieldNextRetry, fieldUptime,
+	fieldUpdatesReceived, fieldUpdatesSent,
+	fieldKeepalivesReceived, fieldKeepalivesSent,
+	fieldEORReceived, fieldEORSent,
+	fieldRateUpdatesReceived, fieldRateUpdatesSent,
+	fieldRateKeepalivesReceived, fieldRateKeepalivesSent,
+}
 
 // cmdBgpUpdateDelayColumns is the order an operator reads the hold in: is the
 // feature on, is it holding, and if not why did it stop; then what it is still
@@ -79,11 +103,29 @@ func init() {
 	registerColumns()
 	registerShapes()
 	registerAliases()
-	command.RegisterPipeFilters([]string{cmdBgpPeerDetail}, command.PipeFilter{
-		Name:        pipeOpSessionFacts,
-		Description: "Project per-session peer inspection facts in deterministic order",
+	pipeCapabilities := command.PipeFilter{
+		Name:        pipeOpCapabilities,
+		Description: "Show negotiated capabilities per peer",
 		Argument:    command.ArgNone,
-	})
+	}
+	pipeStatistics := command.PipeFilter{
+		Name:        pipeOpStatistics,
+		Description: "Show per-peer update statistics with rates",
+		Argument:    command.ArgNone,
+	}
+	command.RegisterPipeFilters([]string{cmdBgp, cmdBgpFamily},
+		pipeCapabilities,
+		pipeStatistics,
+	)
+	command.RegisterPipeFilters([]string{cmdBgpPeerDetail},
+		command.PipeFilter{
+			Name:        pipeOpSessionFacts,
+			Description: "Project per-session peer inspection facts in deterministic order",
+			Argument:    command.ArgNone,
+		},
+		pipeCapabilities,
+		pipeStatistics,
+	)
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-list", Handler: handleBgpPeerList},
@@ -127,8 +169,8 @@ func init() {
 // It is not alphabetical, which put connections-dropped second and state
 // fifteenth.
 func registerColumns() {
-	// Two orders, because `show bgp` renders two record shapes and both carry
-	// an "uptime" key: the peer rows, and the record that holds them.
+	// Four orders: peer summary rows, router-level summary record, and the
+	// `| capabilities` and `| statistics` row views.
 	command.RegisterColumns([]string{cmdBgp, cmdBgpFamily},
 		command.ColumnOrder{
 			fieldAddress, fieldName, fieldHostname, fieldDomain, fieldDescription, fieldGroup, fieldRemoteAS, fieldPeerType,
@@ -150,6 +192,8 @@ func registerColumns() {
 			"family", "peers-in-family", "table-version", "rib-entries", fieldRIBRecordBytes,
 			fieldPeerRecordBytes, fieldPeerOutgoingBufferBytes, fieldPeers,
 		},
+		bgpPeerCapabilitiesColumns,
+		bgpPeerStatisticsColumns,
 	)
 	// `show bgp peer list` indexes its rows by address, so the address is
 	// already the first column and the order carries the fields that follow it.
@@ -161,17 +205,22 @@ func registerColumns() {
 	)
 	// `show bgp peer detail` indexes its rows by address as the list does, so
 	// its order carries the fields that follow it, in the four-part sequence
-	// above. It names the fields the answer LEADS with and stops there: an
-	// order never hides a key (tableStyle.declaredKeys in
-	// internal/component/command/pipe_table.go), so the eleven counters follow
-	// alphabetically and reading them in that sequence loses nothing.
+	// above. Including the seven always-present detail session/counter summary
+	// keys ensures bestColumnOrder still picks this detail order over
+	// bgpPeerStatisticsColumns even for a minimal peer with no optional fields.
+	// The capabilities and statistics pipe views declare their own row orders
+	// alongside detail so bestColumnOrder selects the matching shape.
 	command.RegisterColumns([]string{cmdBgpPeerDetail},
 		command.ColumnOrder{
 			fieldName, fieldHostname, fieldDomain, fieldGroup, fieldRemoteAS, fieldLocalAS, fieldPeerType, fieldRouterID,
 			fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail, fieldNextRetry, fieldUptime,
 			"last-notification",
 			"local-ip", "timer", "capabilities",
+			"connect", "accept", "messages",
+			"connections-established", fieldConnectionsDropped, "flap-count", "connect-retry-counter",
 		},
+		bgpPeerCapabilitiesColumns,
+		bgpPeerStatisticsColumns,
 	)
 	// A transition row reads as a sentence: when it happened, what it left,
 	// what it reached, and why.
@@ -208,25 +257,27 @@ func registerShapes() {
 	command.RegisterShape([]string{cmdBgpPeerHistory}, command.ShapeTab)
 
 	// `| resolve` and `| origin` act on a field holding an IP address, and no
-	// shape says a field does. `show bgp`'s peer rows carry the peer address in
-	// an "address" field, so both operators are honest here and are published.
+	// shape says a field does. `show bgp` and `show bgp family` carry the peer
+	// address in "address" (summary and `| statistics`) or "peer"
+	// (`| capabilities`), so both operators are honest here and are published.
 	//
 	// `show bgp peer list` declares none deliberately: its rows are keyed BY
 	// the address and carry no address field, so the transforms would find
 	// nothing to decorate and publishing them would assert support the answer
 	// cannot honor.
 	//
-	// The parent boundary also stops "address" reaching a child. A branch
-	// that holds addresses declares its own fields, as rib and health do.
-	command.RegisterAddressFields([]string{cmdBgp, cmdBgpFamily}, fieldAddress)
+	// The parent boundary also stops "address" and "peer" reaching a child. A
+	// branch that holds addresses declares its own fields, as rib and health do.
+	command.RegisterAddressFields([]string{cmdBgp, cmdBgpFamily}, fieldAddress, fieldPeer)
 	command.RegisterAddressFields([]string{cmdBgpPeerList})
 
-	// `show bgp peer detail` carries one field that holds an address: the local
-	// end of the session. Two more values in the row are dotted quads and are
-	// NOT addresses: RFC 6286 Section 2.1 makes the BGP Identifier a 4-octet
-	// unsigned integer that no longer needs to be an IPv4 address, which
-	// governs "router-id" and, through RFC 4456 Section 7, "cluster-id".
-	command.RegisterAddressFields([]string{cmdBgpPeerDetail}, "local-ip")
+	// `show bgp peer detail` carries "local-ip" in its default detail view,
+	// "peer" in its `| capabilities` view, and "address" in its `| statistics`
+	// view. Two other dotted-quad fields in detail are NOT addresses: RFC 6286
+	// Section 2.1 makes the BGP Identifier a 4-octet unsigned integer that no
+	// longer needs to be an IPv4 address, which governs "router-id" and,
+	// through RFC 4456 Section 7, "cluster-id".
+	command.RegisterAddressFields([]string{cmdBgpPeerDetail}, "local-ip", fieldPeer, fieldAddress)
 
 	// A transition row carries a timestamp and two state names
 	// (handlePeerHistory), so neither operator has a field to decorate and both
@@ -438,13 +489,12 @@ func handleBgpPeerList(ctx *pluginserver.CommandContext, validated command.Valid
 	}, nil
 }
 
-// handleBgpPeerDetail returns detailed peer information indexed by IP.
+// handleBgpPeerDetail returns detailed peer information indexed by IP, or
+// projects the `| capabilities`, `| statistics`, or `| session-facts` view
+// when that command-owned pipe operation is present.
 // Used by "show bgp peer <selector> detail" - filters to matching peers.
 // The selector is extracted by dispatcher into ctx.Peer.
 func handleBgpPeerDetail(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	if hasPipeOperation(validated, pipeOpSessionFacts) {
-		return handleBgpPeerSessionFacts(ctx, validated)
-	}
 	args := validated.Tokens()
 	selector := ctx.PeerSelector()
 	if len(args) > 0 {
@@ -452,9 +502,35 @@ func handleBgpPeerDetail(ctx *pluginserver.CommandContext, validated command.Val
 			selector = args[0]
 		}
 	}
+	baseSelector := selector
+	if baseSelector == "" {
+		baseSelector = "*"
+	}
+	view, errResp, err := selectPeerViewPipe(validated, true, "show bgp peer "+baseSelector+" detail")
+	if err != nil {
+		return errResp, err
+	}
+	if view == pipeOpSessionFacts {
+		return handleBgpPeerSessionFacts(ctx, validated)
+	}
 	peers, errResp, err := authorizeLiveDetailPeers(ctx, selector)
 	if errResp != nil {
 		return errResp, err
+	}
+	switch view {
+	case pipeOpCapabilities, pipeOpStatistics:
+		if len(peers) == 0 {
+			fault := opererr.New(
+				"no matching peers",
+				"no configured BGP peer matched the selector for "+view,
+				"show bgp peer list",
+			)
+			return plugin.OperatorErrorResponse(fault), fault
+		}
+		if view == pipeOpCapabilities {
+			return buildPeerCapabilitiesResponse(ctx.Reactor(), peers), nil
+		}
+		return buildPeerStatisticsResponse(peers), nil
 	}
 
 	result := make(map[string]any, len(peers))
@@ -969,8 +1045,8 @@ func handlePeerHistory(ctx *pluginserver.CommandContext, validated command.Valid
 		return &plugin.Response{Status: plugin.StatusError, Error: "no peer specified"}, nil
 	}
 	peers, errResp, err := filterPeersByArgs(ctx, args)
-	if err != nil {
-		return errResp, nil //nolint:nilerr // operational error in Response
+	if errResp != nil {
+		return errResp, err
 	}
 	if len(peers) == 0 {
 		return &plugin.Response{Status: plugin.StatusError, Error: "peer not found"}, nil

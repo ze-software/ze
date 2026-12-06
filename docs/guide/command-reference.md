@@ -4589,8 +4589,8 @@ Many commands take a `peer <selector>` argument:
 | `show bgp peer list` | read-only | List all peers (IP, ASN, state, uptime). A dynamic peer whose OPEN has not arrived has no AS yet, so its row carries no `remote-as` rather than AS 0; `show bgp`, `show bgp peer <sel> detail` and the `as` of `show bgp health` do the same <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- setRemoteAS; internal/component/bgp/plugins/cmd/peer/health.go -- handleShowBGPHealth --> |
 | `show bgp peer <sel> detail` | read-only | Detailed peer info (config, state, counters, `prefix-updated` date, `doctor-bgp-prefix-stale` warning). Plugin callers see only peers admitted by their compiled `cli:show bgp peer` bus grant; operator callers see all matching peers <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleBgpPeerDetail; internal/component/bgp/plugins/cmd/peer/session_facts.go -- authorizeLiveDetailPeers --> |
 | `show bgp peer <sel> detail \| session-facts` | read-only | Deterministically ordered (`address`, `configured-port`, `canonical-path`) neutral per-session peer projection joining live peers with authorized configured-only static peers, carrying configured/remote OPEN facts, directional ADD-PATH, selected-session message counts, and validated receive-boundary prefix counts while omitting authentication secrets <!-- source: internal/component/bgp/plugins/cmd/peer/session_facts.go -- handleBgpPeerSessionFacts --> |
-| `show bgp peer <sel> capabilities` | read-only | Negotiated capabilities |
-| `show bgp peer <sel> statistics` | read-only | Per-peer update statistics with rates |
+| `show bgp peer <sel> detail \| capabilities` | read-only | Negotiated capabilities for matched peers (also `show bgp \| capabilities` and `show bgp family <afi> <safi> \| capabilities`) |
+| `show bgp peer <sel> detail \| statistics` | read-only | Per-peer update statistics with rates for matched peers (also `show bgp \| statistics` and `show bgp family <afi> <safi> \| statistics`) |
 | `show bgp peer <sel> history` | read-only | FSM transition history |
 | `show bgp` | read-only | BGP summary table (all peers) |
 | `show bgp update-delay` | read-only | The startup convergence hold: whether this speaker is withholding its first advertisement, which condition ended a hold that has finished (`converged`, `establish-wait`, `max-delay`), and how many of the expected peers have converged. Read it when a speaker has come up and advertised nothing: it separates a working hold from a wedged daemon <!-- source: internal/component/bgp/plugins/cmd/peer/update_delay.go -- handleBgpUpdateDelay --> |
@@ -4604,7 +4604,8 @@ Many commands take a `peer <selector>` argument:
 | `request peer <sel> enable` | write | Release the hold of `disable` or of the config `shutdown` container; the peer connects straight away. Takes no argument <!-- source: internal/component/bgp/reactor/peer_admin.go -- Peer.Enable --> |
 | `request peer <sel> flush` | write | Block until all queued updates for peer are on the wire <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- peer command handlers; internal/component/bgp/plugins/cmd/peer/yang/ze-peer-cmd.yang --> |
 
-`show bgp peer <sel> capabilities` and `show bgp peer <sel> statistics` answer
+The `| capabilities` and `| statistics` pipes on `show bgp`,
+`show bgp family <afi> <safi>`, and `show bgp peer <sel> detail` answer
 one row for each matched peer, under a `peers` key, whatever the number of
 matched peers:
 
@@ -4627,16 +4628,16 @@ When a peer advertised a valid FQDN capability (code 73,
 `draft-walton-bgp-hostname-capability`), `show bgp`, `show bgp peer list`, and
 `show bgp peer <sel> detail` include its `hostname` and/or `domain` on the peer
 row, and `show bgp peer <sel> detail` (`capabilities.fqdn`) and
-`show bgp peer <sel> capabilities` (`negotiated.fqdn`) carry the same fields
-under `fqdn`. Empty halves and absent capabilities are omitted, and strings
-containing invalid UTF-8 or control characters are withheld.
+`show bgp peer <sel> detail | capabilities` (`negotiated.fqdn`) carry the same
+fields under `fqdn`. Empty halves and absent capabilities are omitted, and
+strings containing invalid UTF-8 or control characters are withheld.
 <!-- source: internal/component/bgp/plugins/cmd/peer/fields.go -- addPeerFQDNRowFields, addFQDNFields -->
 
-Until 2026-08 each command answered a bare object for one matched peer and an
-array for several. `show bgp peer * statistics | count` therefore answered on a
-router with three peers, and was refused on a router with one. A script that
-reads the single-peer form must now read the first element of `peers`.
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpPeerCapabilities, handleBgpPeerStatistics -->
+Until 2026-08 each view answered a bare object for one matched peer and an
+array for several. `show bgp peer * detail | statistics | count` therefore
+answers consistently whether a router has one peer or many. A script that
+reads the single-peer form reads the first element of `peers`.
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- buildPeerCapabilitiesResponse, buildPeerStatisticsResponse -->
 
 Peer rows come in ascending order of peer address and port. This holds for every
 command that reads the reactor's peer table, `show bgp`, `show bgp health` and

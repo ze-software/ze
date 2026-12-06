@@ -344,15 +344,50 @@ system {
 
 	tests := []struct {
 		commandTemplate string
+		overviewCommand string
 		addressKey      string
 	}{
-		{commandTemplate: "show bgp peer %s statistics", addressKey: fieldAddress},
-		{commandTemplate: "show bgp peer %s capabilities", addressKey: fieldPeer},
+		{
+			commandTemplate: "show bgp peer %s detail | statistics",
+			overviewCommand: "show bgp | statistics",
+			addressKey:      fieldAddress,
+		},
+		{
+			commandTemplate: "show bgp peer %s detail | capabilities",
+			overviewCommand: "show bgp | capabilities",
+			addressKey:      fieldPeer,
+		},
 	}
 
 	for _, test := range tests {
 		severalCommand := fmt.Sprintf(test.commandTemplate, "*")
 		oneCommand := fmt.Sprintf(test.commandTemplate, "192.0.2.1")
+
+		overviewRows, err := rowsOf(ctx, fixture, cliEnv, test.overviewCommand)
+		if err != nil {
+			return err
+		}
+		if err := fixture.Observe(
+			len(overviewRows) == 2,
+			"%s matched %d peers, want 2",
+			test.overviewCommand,
+			len(overviewRows),
+		); err != nil {
+			return err
+		}
+		overviewAddresses, err := rowStrings(overviewRows, test.addressKey)
+		if err != nil {
+			return fmt.Errorf("%s lost a peer row: %v: %w", test.overviewCommand, overviewRows, err)
+		}
+		slices.Sort(overviewAddresses)
+		if err := fixture.Observe(
+			uiShowBgpPeerRowsEqualStrings(overviewAddresses, []string{addrTestNet1First, addrTestNet1Second}),
+			"%s lost a peer row: %v",
+			test.overviewCommand,
+			overviewRows,
+		); err != nil {
+			return err
+		}
 
 		several, err := rowsOf(ctx, fixture, cliEnv, severalCommand)
 		if err != nil {
@@ -542,7 +577,11 @@ func rowsOf(ctx context.Context, fixture peerRowsFixture, env []string, command 
 	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 		return nil, fmt.Errorf("decode %s answer %q: %w", command, text, err)
 	}
-	rows, err := rowsFromValue(parsed)
+	value := parsed
+	if envelope, ok := parsed.(map[string]any); ok {
+		value = envelope["peers"]
+	}
+	rows, err := rowsFromValue(value)
 	if err != nil {
 		return nil, fmt.Errorf("%s did not answer rows: %q: %w", command, text, err)
 	}

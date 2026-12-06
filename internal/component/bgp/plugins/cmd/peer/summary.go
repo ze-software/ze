@@ -26,65 +26,44 @@ import (
 
 var (
 	errFamilyArgumentIsEmpty = errors.New("family argument is empty")
-	errNoMatchingPeers       = errors.New("no matching peers")
 )
 
 func init() {
-	registerPeerRowShapes()
 	registerFleetSourceBGPPeer()
 
 	pluginserver.RegisterRPCs(
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:overview", Handler: handleBgpOverview},
 		pluginserver.RPCRegistration{WireMethod: "ze-bgp:overview-family", Handler: handleBgpFamilyOverview},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-capabilities", Handler: handleBgpPeerCapabilities},
-		pluginserver.RPCRegistration{WireMethod: "ze-bgp:peer-statistics", Handler: handleBgpPeerStatistics},
 	)
 }
 
-// registerPeerRowShapes declares what the two per-peer answers below hold.
-//
-// Both answer one row for each matched peer under "peers", whatever the number
-// matched, so both are `tab` and the row operators apply on a one-peer router
-// exactly as they do on a hundred-peer one. That is the property the handlers
-// were changed to hold: before it, `show bgp peer statistics | count` answered
-// on a three-peer router and was refused on a one-peer router, and no
-// declaration could describe both.
-//
-// The two rows name the peer address differently, "peer" here and "address"
-// there. Each declaration names the field its own handler writes, so the
-// inconsistency costs the declaration channel nothing.
-func registerPeerRowShapes() {
-	command.RegisterShape([]string{cmdBgpPeerCapabilities}, command.ShapeTab)
-	command.RegisterShape([]string{cmdBgpPeerStatistics}, command.ShapeTab)
-
-	// Which peer, is it up, did the negotiation finish, and what came out of
-	// it. "negotiated" is absent until the negotiation completes, and an order
-	// never hides or invents a key: it sequences the keys the record has.
-	command.RegisterColumns([]string{cmdBgpPeerCapabilities},
-		command.ColumnOrder{
-			fieldPeer, fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail, fieldNextRetry,
-			fieldNegotiationComplete, "negotiated",
-		},
-	)
-	// Which peer, is it up, then the cumulative counters, then the rates those
-	// counters divide into. The rates come last because pairing each rate with
-	// its counter would put four rate columns between "uptime" and the counts.
-	command.RegisterColumns([]string{cmdBgpPeerStatistics},
-		command.ColumnOrder{
-			fieldAddress, fieldRemoteAS, fieldState, fieldPeerState, fieldStateReason, fieldReasonDetail,
-			fieldNextRetry, fieldUptime,
-			fieldUpdatesReceived, fieldUpdatesSent,
-			fieldKeepalivesReceived, fieldKeepalivesSent,
-			fieldEORReceived, fieldEORSent,
-			fieldRateUpdatesReceived, fieldRateUpdatesSent,
-			fieldRateKeepalivesReceived, fieldRateKeepalivesSent,
-		},
-	)
-
-	// One field of each row holds the peer address as a bare string, which is
-	// the one form `| resolve` and `| origin` decorate.
-	command.RegisterAddressFields([]string{cmdBgpPeerCapabilities}, fieldPeer)
-	command.RegisterAddressFields([]string{cmdBgpPeerStatistics}, fieldAddress)
+// selectPeerViewPipe picks the single mutually exclusive view pipe operation
+// (`capabilities`, `statistics`, or optionally `session-facts`) carried by
+// validated, returning an operator error when two different views are chained.
+func selectPeerViewPipe(validated command.ValidatedArgs, allowSessionFacts bool, baseCommand string) (string, *plugin.Response, error) {
+	selected := ""
+	for _, op := range validated.PipeOperations() {
+		name := strings.ToLower(op.Name)
+		isView := name == pipeOpCapabilities || name == pipeOpStatistics
+		if allowSessionFacts && name == pipeOpSessionFacts {
+			isView = true
+		}
+		if !isView {
+			continue
+		}
+		if selected != "" {
+			if selected != name {
+				fault := opererr.New(
+					"conflicting peer view pipes: "+selected+" and "+name,
+					"capabilities, statistics, and session-facts each build a different peer view and cannot be combined in one pipe chain",
+					baseCommand+" | "+selected,
+				)
+				return "", plugin.OperatorErrorResponse(fault), fault
+			}
+		}
+		selected = name
+	}
+	return selected, nil, nil
 }
 
 // lastErrorString renders a peer's last NOTIFICATION for the "last-error"
@@ -241,11 +220,12 @@ const maxFamilyArgLen = 32
 // reaching the rejection message.
 var familyArgRE = regexp.MustCompile(`^[a-z0-9/_-]+$`)
 
-// handleBgpOverview answers the all-family view and diagnoses retired spellings.
+// handleBgpOverview answers the all-family view (or its `| capabilities` /
+// `| statistics` peer views) and diagnoses retired spellings.
 func handleBgpOverview(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
 	args := validated.Tokens()
 	if len(args) == 0 {
-		return handleBgpSummary(ctx, family.Family{})
+		return handleBgpOverviewView(ctx, validated, family.Family{})
 	}
 	if strings.EqualFold(args[0], "summary") {
 		path := retiredFamilyPath(args[1:])
@@ -255,6 +235,52 @@ func handleBgpOverview(ctx *pluginserver.CommandContext, validated command.Valid
 		return unknownBgpPath(args[:min(len(args), 2)], "uses a retired family spelling; use "+path)
 	}
 	return unknownBgpPath(args[:1], "names no subcommand; see ze help command")
+}
+
+// handleBgpOverviewView dispatches `show bgp` and `show bgp family` across the
+// default summary view and the `| capabilities` / `| statistics` pipe views.
+func handleBgpOverviewView(ctx *pluginserver.CommandContext, validated command.ValidatedArgs, selected family.Family) (*plugin.Response, error) {
+	baseCommand := cmdBgp
+	if selected != (family.Family{}) {
+		afi, safi, ok := strings.Cut(selected.String(), "/")
+		if ok {
+			baseCommand = cmdBgpFamily + " " + afi + " " + safi
+		}
+	}
+	view, errResp, err := selectPeerViewPipe(validated, false, baseCommand)
+	if err != nil {
+		return errResp, err
+	}
+	if view == "" {
+		return handleBgpSummary(ctx, selected)
+	}
+	if ctx == nil {
+		return &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
+	}
+	if ctx.Reactor() == nil {
+		return &plugin.Response{Status: plugin.StatusError, Error: errReactorNotAvailable.Error()}, errReactorNotAvailable
+	}
+	peers := peersForFamily(ctx.Reactor().Peers(), selected)
+	if view == pipeOpCapabilities {
+		return buildPeerCapabilitiesResponse(ctx.Reactor(), peers), nil
+	}
+	return buildPeerStatisticsResponse(peers), nil
+}
+
+// peersForFamily returns allPeers unchanged when selected is zero, or only the
+// peers that configured or negotiated selected.
+func peersForFamily(allPeers []plugin.PeerInfo, selected family.Family) []plugin.PeerInfo {
+	if selected == (family.Family{}) {
+		return allPeers
+	}
+	matched := make([]plugin.PeerInfo, 0, len(allPeers))
+	for i := range allPeers {
+		p := &allPeers[i]
+		if slices.Contains(p.NegotiatedFamilies, selected) || slices.Contains(p.ConfiguredFamilies, selected) {
+			matched = append(matched, allPeers[i])
+		}
+	}
+	return matched
 }
 
 func retiredFamilyPath(args []string) string {
@@ -316,7 +342,7 @@ func handleBgpFamilyOverview(ctx *pluginserver.CommandContext, validated command
 			"show bgp family ipv4 unicast")
 		return plugin.OperatorErrorResponse(err), err
 	}
-	return handleBgpSummary(ctx, selected)
+	return handleBgpOverviewView(ctx, validated, selected)
 }
 
 // handleBgpSummary builds the same peer rows for all families or one selected
@@ -526,29 +552,14 @@ func expandFamilyShorthand(in string) string {
 	return in
 }
 
-// handleBgpPeerCapabilities returns negotiated capabilities for matched peers.
-// If no OPEN exchange completed, returns negotiation-complete=false per peer.
+// buildPeerCapabilitiesResponse builds the negotiated capabilities response
+// for peers. If no OPEN exchange completed, negotiation-complete is false per
+// peer.
 //
 // The answer is one row for each matched peer, under "peers", whatever the
-// number matched. It used to be a flat object for one peer and an array for
-// several, so its shape followed its input and no declaration could describe
-// it: `show bgp peer capabilities | count` answered on a router with several
-// peers and was refused on a router with one.
-func handleBgpPeerCapabilities(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	peers, errResp, err := filterPeersByArgs(ctx, args)
-	if errResp != nil {
-		return errResp, err
-	}
-
-	if len(peers) == 0 {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "no matching peers",
-		}, errNoMatchingPeers
-	}
-
-	reactor := ctx.Reactor()
+// number matched, so row operators such as `| count` behave identically for
+// one peer and for several.
+func buildPeerCapabilitiesResponse(reactor plugin.ReactorLifecycle, peers []plugin.PeerInfo) *plugin.Response {
 	rows := make(plugin.Slice[plugin.Map], len(peers))
 	for i := range peers {
 		peer := &peers[i]
@@ -577,29 +588,16 @@ func handleBgpPeerCapabilities(ctx *pluginserver.CommandContext, validated comma
 		rows[i] = entry
 	}
 
-	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{fieldPeers: rows}}, nil
+	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{fieldPeers: rows}}
 }
 
-// handleBgpPeerStatistics returns per-peer update statistics with rates.
+// buildPeerStatisticsResponse builds per-peer update statistics with rates.
 // Rate is computed from cumulative counters and uptime: counter / uptime_seconds.
 // Returns 0 for all rates when uptime is zero (peer not established).
 //
 // The answer is one row for each matched peer, under "peers", whatever the
-// number matched, for the reason handleBgpPeerCapabilities states.
-func handleBgpPeerStatistics(ctx *pluginserver.CommandContext, validated command.ValidatedArgs) (*plugin.Response, error) {
-	args := validated.Tokens()
-	peers, errResp, err := filterPeersByArgs(ctx, args)
-	if errResp != nil {
-		return errResp, err
-	}
-
-	if len(peers) == 0 {
-		return &plugin.Response{
-			Status: plugin.StatusError,
-			Error:  "no matching peers",
-		}, errNoMatchingPeers
-	}
-
+// number matched, for the reason buildPeerCapabilitiesResponse states.
+func buildPeerStatisticsResponse(peers []plugin.PeerInfo) *plugin.Response {
 	rows := make(plugin.Slice[plugin.Map], len(peers))
 	for i := range peers {
 		p := &peers[i]
@@ -635,5 +633,5 @@ func handleBgpPeerStatistics(ctx *pluginserver.CommandContext, validated command
 		rows[i] = entry
 	}
 
-	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{fieldPeers: rows}}, nil
+	return &plugin.Response{Status: plugin.StatusDone, Data: plugin.Map{fieldPeers: rows}}
 }

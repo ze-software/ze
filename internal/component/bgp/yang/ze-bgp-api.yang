@@ -10,6 +10,10 @@ module ze-bgp-api {
          RPCs for peer management, route operations, cache control,
          and event subscriptions. Notifications for BGP events.";
 
+    revision 2026-12-06 {
+        description "Remove peer-show-capabilities and peer-show-statistics RPCs; capabilities and statistics are pipe operations on overview, overview-family, and peer-show.";
+    }
+
     revision 2026-12-03 {
         description "Report the session FSM, peer lifecycle and current reason on peer inspection commands.";
     }
@@ -495,134 +499,6 @@ reason detail and retry time.";
                 type uint32;
                 description "The number of peers configured to carry the selected family.";
                 ze:help "Peers configured for this family.";
-            }
-        }
-    }
-
-    rpc peer-show-capabilities {
-        description "The answer carries the peer address, the session FSM state, the peer lifecycle,
-the current reason and a boolean that is true once the OPEN exchange completed.
-The mandatory selector chooses which peers to inspect.";
-        ze:help "Show negotiated capabilities for peer.";
-        input {
-            leaf selector {
-                type zt:peer-selector;
-                mandatory true;
-                description "A peer address, a peer name, or a comma-separated list of them. The selector
-is mandatory, so no request reads every peer by default.";
-                ze:help "Peer filter";
-            }
-        }
-        output {
-            leaf peer {
-                type zt:ip-address;
-                description "The IP address of the peer the capabilities belong to.";
-                ze:help "Peer address";
-            }
-            uses zt:peer-session-state;
-            leaf negotiation-complete {
-                type boolean;
-                description "True once both OPEN messages were exchanged and the capabilities are known.
-While it is false the negotiated families and the add-path fields are absent.";
-                ze:help "True if OPEN exchange completed";
-            }
-        }
-    }
-
-    rpc peer-show-statistics {
-        description "The answer carries the peer address, its ASN, the session FSM state, the peer
-lifecycle, the current reason and the session uptime. Six counters follow,
-for UPDATE, KEEPALIVE and End-of-RIB messages in
-each direction. Four rate fields give the UPDATE and KEEPALIVE traffic per
-second.";
-        ze:help "Show per-peer update statistics with rates.";
-        input {
-            leaf selector {
-                type zt:peer-selector;
-                description "A peer address, a peer name, '*', or a comma-separated list of them. A
-selector that matches no peer is refused.";
-                ze:help "Peer filter";
-            }
-        }
-        output {
-            leaf address {
-                type zt:ip-address;
-                description "The IP address of the peer this row describes.";
-                ze:help "Peer address";
-            }
-            leaf remote-as {
-                type zt:asn-notated;
-                description "The AS number of the peer. Its notation is the one the bgp/as-notation leaf
-selects, asplain or asdot.";
-                ze:help "Peer ASN, in the notation bgp/as-notation selects";
-            }
-            uses zt:peer-session-state;
-            leaf uptime {
-                type string;
-                description "The time since the session became Established, truncated to whole seconds
-and written as a Go duration such as '5m3s'. It is zero while the session is not
-Established.";
-                ze:help "Session uptime";
-            }
-            leaf updates-received {
-                type uint32;
-                description "The count of UPDATE messages received from the peer. rate-updates-received
-divides it by the uptime.";
-                ze:help "UPDATE messages received";
-            }
-            leaf updates-sent {
-                type uint32;
-                description "The count of UPDATE messages sent to the peer. rate-updates-sent divides it
-by the uptime.";
-                ze:help "UPDATE messages sent";
-            }
-            leaf keepalives-received {
-                type uint32;
-                description "The count of KEEPALIVE messages received from the peer.
-rate-keepalives-received divides it by the uptime.";
-                ze:help "KEEPALIVE messages received";
-            }
-            leaf keepalives-sent {
-                type uint32;
-                description "The count of KEEPALIVE messages sent to the peer. rate-keepalives-sent
-divides it by the uptime.";
-                ze:help "KEEPALIVE messages sent";
-            }
-            leaf eor-received {
-                type uint32;
-                description "The count of End-of-RIB markers received from the peer, one for each address
-family whose initial table the peer finished sending.";
-                ze:help "End-of-RIB markers received";
-            }
-            leaf eor-sent {
-                type uint32;
-                description "The count of End-of-RIB markers sent to the peer, one for each address family
-whose initial table Ze finished sending.";
-                ze:help "End-of-RIB markers sent";
-            }
-            leaf rate-updates-received {
-                type string;
-                description "The updates-received count divided by the uptime in seconds, as a decimal
-number. It is 0 while the uptime is zero.";
-                ze:help "Updates received per second";
-            }
-            leaf rate-updates-sent {
-                type string;
-                description "The updates-sent count divided by the uptime in seconds, as a decimal number.
-It is 0 while the uptime is zero.";
-                ze:help "Updates sent per second";
-            }
-            leaf rate-keepalives-received {
-                type string;
-                description "The keepalives-received count divided by the uptime in seconds, as a decimal
-number. It is 0 while the uptime is zero.";
-                ze:help "Keepalives received per second";
-            }
-            leaf rate-keepalives-sent {
-                type string;
-                description "The keepalives-sent count divided by the uptime in seconds, as a decimal
-number. It is 0 while the uptime is zero.";
-                ze:help "Keepalives sent per second";
             }
         }
     }

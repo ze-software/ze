@@ -62,17 +62,6 @@ type sessionFactEntry struct {
 	applied        *plugin.AppliedPeerInfo
 }
 
-// hasPipeOperation reports whether validated carries a declared pipe operation
-// with name.
-func hasPipeOperation(validated command.ValidatedArgs, name string) bool {
-	for _, op := range validated.PipeOperations() {
-		if strings.EqualFold(op.Name, name) {
-			return true
-		}
-	}
-	return false
-}
-
 func peerInspectionMissingSenderError() (*plugin.Response, error) {
 	fault := opererr.New(
 		"peer inspection requires a named sender",

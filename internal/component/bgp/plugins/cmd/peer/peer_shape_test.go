@@ -140,11 +140,12 @@ func TestShowBgpChildrenDeclareNoAddressField(t *testing.T) {
 		}
 	}
 
-	// The parent still declares its own: its peer rows carry the peer address
-	// in an "address" field, so blanking the children must not blank it.
+	// The parent still declares its own: its summary and `| statistics` rows
+	// carry the peer address in "address", and its `| capabilities` rows carry
+	// it in "peer", so blanking the children must not blank either.
 	fields := command.AddressFieldsForCommand(cmdBgp)
-	if len(fields) != 1 || fields[0] != "address" {
-		t.Errorf("%s = %v, want [address]", cmdBgp, fields)
+	if !slices.Equal(fields, []string{fieldAddress, fieldPeer}) {
+		t.Errorf("%s = %v, want [%s %s]", cmdBgp, fields, fieldAddress, fieldPeer)
 	}
 }
 
@@ -283,20 +284,23 @@ func TestDeclaredColumnsExistInPayload(t *testing.T) {
 	peer.NextRetry = time.Date(2026, 12, 3, 12, 0, 11, 0, time.UTC)
 
 	cases := []struct {
-		path    string
-		handler peerRowHandler
-		record  func(*testing.T, *plugin.Response) map[string]any
+		name       string
+		path       string
+		orderIndex int
+		args       command.ValidatedArgs
+		handler    peerRowHandler
+		record     func(*testing.T, *plugin.Response) map[string]any
 	}{
-		{cmdBgpPeerList, handleBgpPeerList, keyedPeerRow},
-		{cmdBgpPeerDetail, handleBgpPeerDetail, keyedPeerRow},
-		{cmdBgpPeerCapabilities, handleBgpPeerCapabilities, arrayRowOf("peers")},
-		{cmdBgpPeerStatistics, handleBgpPeerStatistics, arrayRowOf("peers")},
-		{cmdBgpPeerHistory, handlePeerHistory, arrayRowOf("transitions")},
-		{cmdBgpHealth, handleShowBGPHealth, arrayRowOf("peers")},
+		{cmdBgpPeerList, cmdBgpPeerList, 0, commandtest.Args(), handleBgpPeerList, keyedPeerRow},
+		{cmdBgpPeerDetail, cmdBgpPeerDetail, 0, commandtest.Args(), handleBgpPeerDetail, keyedPeerRow},
+		{cmdBgpPeerDetail + " | capabilities", cmdBgpPeerDetail, 1, peerViewArgs(pipeOpCapabilities), handleBgpPeerDetail, arrayRowOf("peers")},
+		{cmdBgpPeerDetail + " | statistics", cmdBgpPeerDetail, 2, peerViewArgs(pipeOpStatistics), handleBgpPeerDetail, arrayRowOf("peers")},
+		{cmdBgpPeerHistory, cmdBgpPeerHistory, 0, commandtest.Args(), handlePeerHistory, arrayRowOf("transitions")},
+		{cmdBgpHealth, cmdBgpHealth, 0, commandtest.Args(), handleShowBGPHealth, arrayRowOf("peers")},
 	}
 
 	for _, tc := range cases {
-		t.Run(tc.path, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			reactor := &mockReactor{
 				peers:    []plugin.PeerInfo{peer},
 				peerCaps: &plugin.PeerCapabilitiesInfo{Families: []string{"ipv4/unicast"}, ASN4: true},
@@ -310,19 +314,17 @@ func TestDeclaredColumnsExistInPayload(t *testing.T) {
 			ctx := newTestContext(reactor)
 			ctx.Peer = peer.Address.String()
 
-			resp, err := tc.handler(ctx, commandtest.Args())
+			resp, err := tc.handler(ctx, tc.args)
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, resp.Status, "handler answered %q", resp.Error)
 
 			row := tc.record(t, resp)
 			orders := command.ColumnsForCommand(tc.path)
-			require.NotEmpty(t, orders, "%s declares no column order", tc.path)
+			require.Greater(t, len(orders), tc.orderIndex, "%s declares %d column orders, need index %d", tc.path, len(orders), tc.orderIndex)
 
-			for _, order := range orders {
-				for _, name := range order {
-					_, written := row[name]
-					assert.True(t, written, "%s declares column %q; the handler writes %v", tc.path, name, sortedKeys(row))
-				}
+			for _, name := range orders[tc.orderIndex] {
+				_, written := row[name]
+				assert.True(t, written, "%s declares column %q; the handler writes %v", tc.name, name, sortedKeys(row))
 			}
 		})
 	}
@@ -342,15 +344,37 @@ func TestDeclaredColumnsExistInPayload(t *testing.T) {
 func TestDeclaredAddressFieldsHoldAnAddress(t *testing.T) {
 	peer := fullyPopulatedPeer()
 
-	cases := []struct {
-		path    string
+	type viewCase struct {
+		args    command.ValidatedArgs
 		handler peerRowHandler
 		record  func(*testing.T, *plugin.Response) map[string]any
+	}
+	cases := []struct {
+		path  string
+		views []viewCase
 	}{
-		{cmdBgpPeerDetail, handleBgpPeerDetail, keyedPeerRow},
-		{cmdBgpPeerCapabilities, handleBgpPeerCapabilities, arrayRowOf("peers")},
-		{cmdBgpPeerStatistics, handleBgpPeerStatistics, arrayRowOf("peers")},
-		{cmdBgpHealth, handleShowBGPHealth, arrayRowOf("peers")},
+		{
+			path: cmdBgp,
+			views: []viewCase{
+				{commandtest.Args(), handleBgpOverview, arrayRowOf("peers")},
+				{peerViewArgs(pipeOpCapabilities), handleBgpOverview, arrayRowOf("peers")},
+				{peerViewArgs(pipeOpStatistics), handleBgpOverview, arrayRowOf("peers")},
+			},
+		},
+		{
+			path: cmdBgpPeerDetail,
+			views: []viewCase{
+				{commandtest.Args(), handleBgpPeerDetail, keyedPeerRow},
+				{peerViewArgs(pipeOpCapabilities), handleBgpPeerDetail, arrayRowOf("peers")},
+				{peerViewArgs(pipeOpStatistics), handleBgpPeerDetail, arrayRowOf("peers")},
+			},
+		},
+		{
+			path: cmdBgpHealth,
+			views: []viewCase{
+				{commandtest.Args(), handleShowBGPHealth, arrayRowOf("peers")},
+			},
+		},
 	}
 
 	for _, tc := range cases {
@@ -359,23 +383,105 @@ func TestDeclaredAddressFieldsHoldAnAddress(t *testing.T) {
 				peers:    []plugin.PeerInfo{peer},
 				peerCaps: &plugin.PeerCapabilitiesInfo{Families: []string{"ipv4/unicast"}, ASN4: true},
 			}
-			ctx := newTestContext(reactor)
-			ctx.Peer = peer.Address.String()
-
-			resp, err := tc.handler(ctx, commandtest.Args())
-			require.NoError(t, err)
-			row := tc.record(t, resp)
-
 			fields := command.AddressFieldsForCommand(tc.path)
 			require.NotEmpty(t, fields, "%s declares no address field", tc.path)
-			for _, name := range fields {
-				value, written := row[name]
-				require.True(t, written, "%s declares address field %q; the handler writes %v", tc.path, name, sortedKeys(row))
-				text, isString := value.(string)
-				require.True(t, isString, "%s: %q holds %T, and only a string value is decorated", tc.path, name, value)
-				_, err := netip.ParseAddr(text)
-				assert.NoError(t, err, "%s: %q holds %q, which netip.ParseAddr refuses, so neither transform decorates it", tc.path, name, text)
+			seen := make(map[string]bool, len(fields))
+
+			for _, view := range tc.views {
+				ctx := newTestContext(reactor)
+				ctx.Peer = peer.Address.String()
+
+				resp, err := view.handler(ctx, view.args)
+				require.NoError(t, err)
+				row := view.record(t, resp)
+
+				for _, name := range fields {
+					value, written := row[name]
+					if !written {
+						continue
+					}
+					seen[name] = true
+					text, isString := value.(string)
+					require.True(t, isString, "%s: %q holds %T, and only a string value is decorated", tc.path, name, value)
+					_, err := netip.ParseAddr(text)
+					assert.NoError(t, err, "%s: %q holds %q, which netip.ParseAddr refuses, so neither transform decorates it", tc.path, name, text)
+				}
 			}
+			for _, name := range fields {
+				require.True(t, seen[name], "%s declares address field %q, which none of its views wrote", tc.path, name)
+			}
+		})
+	}
+}
+
+// TestDetailColumnOrderBeatsStatisticsForMinimalPeer proves that registering
+// bgpPeerStatisticsColumns alongside detail on cmdBgpPeerDetail never causes
+// bestColumnOrder to pick the statistics order for a minimal anonymous peer.
+func TestDetailColumnOrderBeatsStatisticsForMinimalPeer(t *testing.T) {
+	minimal := plugin.PeerInfo{
+		Address:            netip.MustParseAddr("192.0.2.1"),
+		PeerAS:             rpc.RemoteASOf(65001),
+		LocalAS:            65000,
+		RouterID:           0xC0000201,
+		PeerType:           "external",
+		State:              plugin.PeerStateEstablished,
+		Uptime:             time.Minute,
+		UpdatesReceived:    5,
+		UpdatesSent:        3,
+		KeepalivesReceived: 10,
+		KeepalivesSent:     10,
+	}
+	ctx := newTestContext(&mockReactor{peers: []plugin.PeerInfo{minimal}})
+	ctx.Peer = minimal.Address.String()
+
+	resp, err := handleBgpPeerDetail(ctx, commandtest.Args())
+	require.NoError(t, err)
+	encoded, err := json.Marshal(resp.Data)
+	require.NoError(t, err)
+
+	_, format, errMsg := command.ProcessPipesDefaultFormatChecked(cmdBgpPeerDetail+" | text", "")
+	require.Empty(t, errMsg)
+	rendered := format(string(encoded))
+
+	localASIdx := strings.Index(rendered, "local-as")
+	updatesIdx := strings.Index(rendered, "updates-received")
+	require.NotEqual(t, -1, localASIdx, "rendered detail missing local-as:\n%s", rendered)
+	require.NotEqual(t, -1, updatesIdx, "rendered detail missing updates-received:\n%s", rendered)
+	assert.Less(t, localASIdx, updatesIdx, "minimal detail must follow detail column order (local-as before updates-received):\n%s", rendered)
+}
+
+// TestPeerCapabilitiesAndStatisticsSupportResolve proves `| resolve` decorates
+// the peer address field on `| capabilities` ("peer") and `| statistics`
+// ("address") for both `show bgp` and `show bgp peer <sel> detail`.
+func TestPeerCapabilitiesAndStatisticsSupportResolve(t *testing.T) {
+	cases := []struct {
+		command   string
+		payload   string
+		wantField string
+	}{
+		{
+			command:   "show bgp | capabilities | resolve | json compact",
+			payload:   `{"peers":[{"peer":"192.0.2.1","state":"Established"}]}`,
+			wantField: `"peer-name"`,
+		},
+		{
+			command:   "show bgp peer 192.0.2.1 detail | capabilities | resolve | json compact",
+			payload:   `{"peers":[{"peer":"192.0.2.1","state":"Established"}]}`,
+			wantField: `"peer-name"`,
+		},
+		{
+			command:   "show bgp peer 192.0.2.1 detail | statistics | resolve | json compact",
+			payload:   `{"peers":[{"address":"192.0.2.1","state":"Established"}]}`,
+			wantField: `"address-name"`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.command, func(t *testing.T) {
+			_, format, errMsg := command.ProcessPipesDefaultFormatChecked(tc.command, "")
+			require.Empty(t, errMsg)
+			out := format(tc.payload)
+			assert.Contains(t, out, tc.wantField, "resolve did not decorate %s: %s", tc.wantField, out)
 		})
 	}
 }

@@ -13,6 +13,7 @@
 | A pipe operation works on the answer of the command before it. It may narrow that answer, extend it, transform it, or deliver it somewhere, such as to a file, and it never changes what the command does. Every pipe operation has a generic implementation that works on any answer. A command may replace the generic implementation of any operation that works on its data with its own, provided its answer has the same data format as the generic's. The output format, paging, `save` and `log` only shape or deliver the answer, so a command never replaces them | Describing a pipe as only a filter; a pipe operation that changes what the command does; refusing a pipe operation because it adds to the answer or sends it elsewhere; limiting the operations a command may replace to a fixed list of names; a replacement whose answer has another data format than the generic's; a command replacing the output format, paging, `save` or `log` | 69944ce197, a3e50d5b37, 938a56772d, 2e8d9c853b | 2026-11-30 |
 | When BGP graceful restart is enabled, reserve storage for its restart marker before it is needed. If Ze cannot persist the marker, restart, reboot and full-store restore report the error and keep the running daemon and peers. A rejected restore discards its unaccepted snapshot. | A successful acknowledgement or a teardown after marker publication failed | plan/records/ruling-bgp-graceful-restart-marker.md | 2026-12-01 |
 | In `\| text` and `\| table` output, a record holding scalar keys beside a nested list renders its scalar key-value block above and each nested list full-width below under its key heading, and a list holding a single object renders vertically as key-value rows instead of horizontal columns; structured formats (`\| json`, `\| yaml`, `\| ndjson`, `\| raw`) keep their data shape unchanged | Nesting a sibling list inside the right-hand value column of a key-value record; rendering a single-object list as horizontal columns in `\| text` or `\| table`; changing structured JSON, YAML, NDJSON, or raw payloads to achieve the layout | plan/records/ruling-cli-table-layout-and-single-row.md | 2026-12-06 |
+| BGP peer `capabilities` and `statistics` views are declared command-owned pipe operations (`\| capabilities` and `\| statistics`) on `show bgp`, `show bgp family`, and `show bgp peer <sel> detail` (moving onto bare `show bgp peer` when `spec-fixit-selector-narrows-through-a-pipe.md` lands), never subcommands under `show bgp peer`; `RegisterChildBoundary` confines a parent command's declared pipe filters to the parent just like its shapes, columns, and aliases | Subcommands `show bgp peer <sel> capabilities` or `show bgp peer <sel> statistics` (or `show bgp peer capabilities \| limit ...`); leaking `show bgp`'s declared pipe filters to unrelated `show bgp *` children | plan/records/ruling-cli-table-layout-and-single-row.md | 2026-12-06 |
 
 ## Facts
 
@@ -96,7 +97,7 @@ produce continuously-updating output.
 | Daemon | shutdown, reload, restart, status |
 | Session | ack, sync, reset, ping, bye |
 | System | help, version, api version, show system triage (single-call bounded live triage snapshot), show system trace (flight-recorder status and snapshot fetch), request system trace snapshot (on-demand trace capture), show system reload status (reload fence), show system reload history (32-entry reload transaction journal), show system watchdog (daemon liveness watchdog and hung handlers) |
-| Peer | list, detail, capabilities, statistics, set (add/save), delete, teardown, notify, flush |
+| Peer | list, detail (plus `\| capabilities`, `\| statistics`, `\| session-facts` pipe views), set (add/save), delete, teardown, notify, flush |
 | Announce | route, flow, vpls, eor, operational |
 | Withdraw | route, flow, vpls, watchdog |
 | RIB | routes, best, status, clear |
@@ -2069,11 +2070,13 @@ applied. Given no file, it refuses and names `show config running`. REST
 ### Peer Commands
 
 ```
+show bgp                              # Router summary and all peers (also | summary, | peers, | capabilities, | statistics)
+show bgp family <afi> <safi>          # Peers for one family (also | summary, | peers, | capabilities, | statistics)
 show bgp peer list                    # List all peers
 show bgp peer <selector> detail       # Show specific peer detail
 show bgp peer <selector> detail | session-facts  # Structured ordered per-session facts (live + configured-only)
-show bgp peer <selector> capabilities # Show specific peer capabilities
-show bgp peer <selector> statistics   # Show specific peer statistics
+show bgp peer <selector> detail | capabilities   # Show negotiated capabilities for matched peers
+show bgp peer <selector> detail | statistics     # Show per-peer update statistics with rates
 show bgp peer <selector> history      # Show FSM transition history
 request peer <selector> teardown [<cease-subcode>]  # Disconnect peer
 request peer <selector> notify <code> <subcode> [<text>]  # Disconnect one peer with any NOTIFICATION
@@ -2086,7 +2089,7 @@ request peer <sel> flush           # Wait for forward pool to drain (barrier)
 <!-- source: internal/component/bgp/yang/ze-bgp-api.yang -- peer RPCs -->
 
 `show bgp`, `show bgp family <afi> <safi>`, and the peer list, detail, health,
-capabilities and statistics answers report two states for each peer:
+`| capabilities`, and `| statistics` answers report two states for each peer:
 
 | Key | Meaning |
 |-----|---------|
@@ -2099,7 +2102,7 @@ capabilities and statistics answers report two states for each peer:
 The peer history command reports recorded transitions with uppercase names in
 `from` and `to` and the recorded transition `reason`.
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- handleBgpPeerList, handleBgpPeerDetail, handlePeerHistory -->
-<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpSummary, handleBgpPeerCapabilities, handleBgpPeerStatistics -->
+<!-- source: internal/component/bgp/plugins/cmd/peer/summary.go -- handleBgpSummary, buildPeerCapabilitiesResponse, buildPeerStatisticsResponse -->
 
 `show bgp` answers one row per peer. Two of its keys carry what the operator
 configured to identify the peer, and each has one source:
@@ -3055,13 +3058,9 @@ bgp
 
 peer
 ├── list
-├── detail
-├── capabilities
-├── statistics
+├── detail [| capabilities|statistics|session-facts]
 └── <selector>
-    ├── detail
-    ├── capabilities
-    ├── statistics
+    ├── detail [| capabilities|statistics|session-facts]
     ├── teardown
     ├── announce
     ├── withdraw
@@ -4120,12 +4119,12 @@ generic over the same rows.
 <!-- source: internal/component/command/argbind.go -- RefusePipeOperationWords -->
 <!-- source: internal/component/plugin/server/command.go -- typedCommandHead -->
 
-An owner can confine its shape, columns, address fields and aliases to a parent
-with `RegisterChildBoundary`. Lookup derives an empty floor from the first typed
-keyword after that parent. An equal or longer explicit declaration wins, and
-removing a runtime value exposes the floor again. This is an inheritance rule,
-not a command inventory: it also masks unknown typed paths, whose dispatch still
-requires registration. Pipe filters keep their existing subtree inheritance.
+An owner can confine its shape, columns, address fields, aliases and pipe
+filters to a parent with `RegisterChildBoundary`. Lookup derives an empty floor
+from the first typed keyword after that parent. An equal or longer explicit
+declaration wins, and removing a runtime value exposes the floor again. This is
+an inheritance rule, not a command inventory: it also masks unknown typed paths,
+whose dispatch still requires registration.
 <!-- source: internal/component/command/column_order.go -- RegisterChildBoundary, lookupPath -->
 
 The owner can supply an argument predicate. One accepted token after the parent

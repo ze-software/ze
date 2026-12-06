@@ -1,15 +1,16 @@
-# Test: `show bgp peer <selector> statistics` and `... capabilities` answer ONE
+# Test: `show bgp | statistics`, `show bgp | capabilities`,
+# `show bgp peer <selector> detail | statistics`, and
+# `show bgp peer <selector> detail | capabilities` answer ONE
 # accept-only: the registered native fixture enforces this scenario's behavioral contract
 # shape whatever the number of peers the selector matched.
 #
 # VALIDATES: spec-cli-show-bgp-answer-shapes AC-8, AC-9, AC-10. One matched peer
 #   answers rows in the spelling several matched peers use, and `| count`
 #   answers 1 over that answer.
-# PREVENTS: an answer whose shape follows its input. Both handlers answered a
+# PREVENTS: an answer whose shape follows its input. Both views used to answer a
 #   flat object for one matched peer and an array for several, so
-#   `show bgp peer * statistics | count` answered on a router with several peers
-#   and was refused on a router with one. No declaration can describe an answer
-#   of two shapes, which is why neither command declared one.
+#   `show bgp peer * detail | statistics | count` answered on a router with
+#   several peers and was refused on a router with one.
 #
 # The daemon runs with an ephemeral SSH listener; ZE_SSH_* carry the credentials
 # `ze cli` has no flags for. The peers never establish, and nothing here needs

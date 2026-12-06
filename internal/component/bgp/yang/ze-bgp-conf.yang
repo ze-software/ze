@@ -9,6 +9,10 @@ module ze-bgp-conf {
 
     description "BGP configuration for ZeBGP";
 
+    revision 2026-12-06 {
+        description "Route peer-capabilities and peer-statistics related workbench tools through show bgp peer <sel> detail | capabilities and | statistics.";
+    }
+
     revision 2026-12-04 {
         description "Augment policy statement rules with inline BGP community matching and BGP attribute set, del, increment, and decrement operations.";
     }
@@ -367,8 +371,8 @@ module ze-bgp-conf {
                 // selector walks to the parent group's remote IP when the
                 // peer omits its own (Spec D7).
                 ze:related 'id=peer-detail; label="Peer Detail"; command="show bgp peer ${path-inherit:connection/remote/ip|key} detail"; placement=row; presentation=drawer; class=inspect';
-                ze:related 'id=peer-capabilities; label="Capabilities"; command="show bgp peer ${path-inherit:connection/remote/ip|key} capabilities"; placement=row; presentation=modal; class=inspect';
-                ze:related 'id=peer-statistics; label="Statistics"; command="show bgp peer ${path-inherit:connection/remote/ip|key} statistics"; placement=row; presentation=modal; class=inspect';
+                ze:related 'id=peer-capabilities; label="Capabilities"; command="show bgp peer ${path-inherit:connection/remote/ip|key} detail | capabilities"; placement=row; presentation=modal; class=inspect';
+                ze:related 'id=peer-statistics; label="Statistics"; command="show bgp peer ${path-inherit:connection/remote/ip|key} detail | statistics"; placement=row; presentation=modal; class=inspect';
                 ze:related 'id=peer-flush; label="Flush"; command="request peer ${path-inherit:connection/remote/ip|key} flush"; placement=row; presentation=modal; class=refresh';
                 ze:related 'id=peer-teardown; label="Teardown"; command="request peer ${path-inherit:connection/remote/ip|key} teardown 4"; placement=row; presentation=modal; confirm="Tear down BGP session?"; class=danger';
 
@@ -404,8 +408,8 @@ module ze-bgp-conf {
             // Selector resolves the peer's remote IP, falling back to the
             // peer's list key when the IP is unset.
             ze:related 'id=peer-detail; label="Peer Detail"; command="show bgp peer ${path:connection/remote/ip|key} detail"; placement=row; presentation=drawer; class=inspect';
-            ze:related 'id=peer-capabilities; label="Capabilities"; command="show bgp peer ${path:connection/remote/ip|key} capabilities"; placement=row; presentation=modal; class=inspect';
-            ze:related 'id=peer-statistics; label="Statistics"; command="show bgp peer ${path:connection/remote/ip|key} statistics"; placement=row; presentation=modal; class=inspect';
+            ze:related 'id=peer-capabilities; label="Capabilities"; command="show bgp peer ${path:connection/remote/ip|key} detail | capabilities"; placement=row; presentation=modal; class=inspect';
+            ze:related 'id=peer-statistics; label="Statistics"; command="show bgp peer ${path:connection/remote/ip|key} detail | statistics"; placement=row; presentation=modal; class=inspect';
             ze:related 'id=peer-flush; label="Flush"; command="request peer ${path:connection/remote/ip|key} flush"; placement=row; presentation=modal; class=refresh';
             ze:related 'id=peer-teardown; label="Teardown"; command="request peer ${path:connection/remote/ip|key} teardown 4"; placement=row; presentation=modal; confirm="Tear down BGP session?"; class=danger';
 

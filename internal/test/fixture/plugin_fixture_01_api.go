@@ -415,7 +415,7 @@ func plugin01APIPeerCapabilities(ctx context.Context, plugin *sdk.Plugin) error 
 	if !plugin01WaitPeers(ctx, plugin, 1, 40) {
 		return errors.New("no peer reached established")
 	}
-	data, err := plugin01RequireDone(ctx, plugin, "show bgp peer peer1 capabilities")
+	data, err := plugin01RequireDone(ctx, plugin, "show bgp peer peer1 detail | capabilities")
 	if err != nil {
 		return err
 	}

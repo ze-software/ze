@@ -2,8 +2,8 @@
 // (draft-walton-bgp-hostname-capability, code 73).
 //
 // VALIDATES: show bgp, show bgp peer list, show bgp peer detail, and
-//            show bgp peer capabilities display a peer's advertised hostname
-//            and domain name when present and omit those keys when absent.
+//            show bgp peer detail | capabilities display a peer's advertised
+//            hostname and domain name when present and omit those keys when absent.
 // PREVENTS:  received code 73 FQDN values being dropped before operator display,
 //            or emitting empty hostname/domain/fqdn keys for peers that did not
 //            advertise code 73.
@@ -124,8 +124,8 @@ func TestPeerShowCommandsDisplayFQDN(t *testing.T) {
 			require.True(t, ok)
 			assertCapFQDN(t, "show bgp peer detail capabilities", detailCaps, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
 
-			// 4. show bgp peer capabilities
-			capsResp, err := handleBgpPeerCapabilities(ctx, commandtest.Args())
+			// 4. show bgp peer detail | capabilities
+			capsResp, err := handleBgpPeerDetail(ctx, peerViewArgs(pipeOpCapabilities))
 			require.NoError(t, err)
 			require.Equal(t, plugin.StatusDone, capsResp.Status)
 			capsRaw, err := json.Marshal(capsResp.Data)
@@ -135,7 +135,7 @@ func TestPeerShowCommandsDisplayFQDN(t *testing.T) {
 			capsRow := capsDoc["peers"].([]any)[0].(map[string]any)
 			neg, ok := capsRow["negotiated"].(map[string]any)
 			require.True(t, ok)
-			assertCapFQDN(t, "show bgp peer capabilities negotiated", neg, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
+			assertCapFQDN(t, "show bgp peer detail | capabilities negotiated", neg, tt.hostname, tt.domain, tt.wantHostname, tt.wantDomain, tt.wantFQDNObject)
 		})
 	}
 }

@@ -419,7 +419,7 @@ func p05CommunityTag(ctx context.Context, args []string) error {
 
 func p05ConfigAddpathMode(ctx context.Context, args []string) error {
 	return p05Observe(ctx, args, "addpath-test", func(ctx context.Context, plugin *sdk.Plugin) error {
-		_, value, err := p05PollCommand(ctx, plugin, "show bgp peer peer1 capabilities", 50, func(status string, value any) bool {
+		_, value, err := p05PollCommand(ctx, plugin, "show bgp peer peer1 detail | capabilities", 50, func(status string, value any) bool {
 			if status != statusDone {
 				return false
 			}
@@ -531,7 +531,7 @@ func p05ConfigEditSSH(ctx context.Context, args []string) error {
 
 func p05ConfigExtNexthop(ctx context.Context, args []string) error {
 	return p05Observe(ctx, args, "ext-nh-test", func(ctx context.Context, plugin *sdk.Plugin) error {
-		_, value, err := p05PollCommand(ctx, plugin, "show bgp peer peer1 capabilities", 50, func(status string, value any) bool {
+		_, value, err := p05PollCommand(ctx, plugin, "show bgp peer peer1 detail | capabilities", 50, func(status string, value any) bool {
 			return status == statusDone && p05Map(p05PeerRow(value, "peer1"))["negotiation-complete"] == true
 		})
 		if err != nil {

@@ -1,6 +1,7 @@
 package peer
 
 import (
+	"encoding/json"
 	"net/netip"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -114,37 +116,130 @@ func TestDispatchShowBGPPeerDetail(t *testing.T) {
 	assert.Contains(t, peers, "192.0.2.2")
 }
 
-// TestDispatchShowBGPPeerCapabilities verifies peer selector before capabilities grammar.
+// dispatchedPeerRows decodes the peer rows from a dispatched response whose
+// payload may be either a raw plugin.Map or a pipe-decorated plugin.RawJSON.
+func dispatchedPeerRows(t *testing.T, resp *plugin.Response) []map[string]any {
+	t.Helper()
+	raw, isRaw := resp.Data.(plugin.RawJSON)
+	if !isRaw {
+		return []map[string]any{map[string]any(firstPeerRow(t, resp))}
+	}
+	var envelope struct {
+		Peers []map[string]any `json:"peers"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(raw), &envelope))
+	return envelope.Peers
+}
+
+// TestDispatchShowBGPPeerCapabilities verifies `| capabilities` on `show bgp`,
+// `show bgp family`, and `show bgp peer <sel> detail`, and that the retired
+// subcommand spelling is refused.
 func TestDispatchShowBGPPeerCapabilities(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
-			{Address: netip.MustParseAddr("192.0.2.1"), PeerAS: rpc.RemoteASOf(65001), State: plugin.PeerStateEstablished},
+			{
+				Address:            netip.MustParseAddr("192.0.2.1"),
+				PeerAS:             rpc.RemoteASOf(65001),
+				State:              plugin.PeerStateEstablished,
+				ConfiguredFamilies: []family.Family{family.IPv4Unicast},
+			},
+			{
+				Address:            netip.MustParseAddr("2001:db8::2"),
+				PeerAS:             rpc.RemoteASOf(65002),
+				State:              plugin.PeerStateEstablished,
+				ConfiguredFamilies: []family.Family{family.IPv6Unicast},
+			},
 		},
 		peerCaps: &plugin.PeerCapabilitiesInfo{Families: []string{"ipv4/unicast"}, ASN4: true},
 	}
 	ctx := newDispatchContext(reactor)
 
-	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer 192.0.2.1 capabilities")
-	require.NoError(t, err)
-	assert.Equal(t, plugin.StatusDone, resp.Status)
+	cases := []struct {
+		cmd       string
+		wantCount int
+	}{
+		{"show bgp | capabilities", 2},
+		{"show bgp family ipv4 unicast | capabilities", 1},
+		{"show bgp peer 192.0.2.1 detail | capabilities", 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.cmd, func(t *testing.T) {
+			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, tc.cmd)
+			require.NoError(t, err)
+			assert.Equal(t, plugin.StatusDone, resp.Status)
+			rows := dispatchedPeerRows(t, resp)
+			require.Len(t, rows, tc.wantCount)
+			assert.Equal(t, "192.0.2.1", rows[0]["peer"])
+		})
+	}
 
-	assert.Equal(t, "192.0.2.1", firstPeerRow(t, resp)["peer"])
+	_, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer 192.0.2.1 capabilities")
+	require.Error(t, err, "retired subcommand spelling must be refused")
 }
 
-// TestDispatchShowBGPPeerStatistics verifies peer selector before statistics grammar.
+// TestDispatchShowBGPPeerStatistics verifies `| statistics` on `show bgp`,
+// `show bgp family`, and `show bgp peer <sel> detail`, and that the retired
+// subcommand spelling and conflicting view pipes are refused.
 func TestDispatchShowBGPPeerStatistics(t *testing.T) {
 	reactor := &mockReactor{
 		peers: []plugin.PeerInfo{
-			{Address: netip.MustParseAddr("192.0.2.1"), PeerAS: rpc.RemoteASOf(65001), State: plugin.PeerStateEstablished, Uptime: time.Minute},
+			{
+				Address:            netip.MustParseAddr("192.0.2.1"),
+				PeerAS:             rpc.RemoteASOf(65001),
+				State:              plugin.PeerStateEstablished,
+				Uptime:             time.Minute,
+				ConfiguredFamilies: []family.Family{family.IPv4Unicast},
+			},
+			{
+				Address:            netip.MustParseAddr("2001:db8::2"),
+				PeerAS:             rpc.RemoteASOf(65002),
+				State:              plugin.PeerStateEstablished,
+				Uptime:             time.Minute,
+				ConfiguredFamilies: []family.Family{family.IPv6Unicast},
+			},
 		},
 	}
 	ctx := newDispatchContext(reactor)
 
-	resp, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer 192.0.2.1 statistics")
-	require.NoError(t, err)
-	assert.Equal(t, plugin.StatusDone, resp.Status)
+	cases := []struct {
+		cmd       string
+		wantCount int
+	}{
+		{"show bgp | statistics", 2},
+		{"show bgp family ipv4 unicast | statistics", 1},
+		{"show bgp peer 192.0.2.1 detail | statistics", 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.cmd, func(t *testing.T) {
+			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, tc.cmd)
+			require.NoError(t, err)
+			assert.Equal(t, plugin.StatusDone, resp.Status)
+			rows := dispatchedPeerRows(t, resp)
+			require.Len(t, rows, tc.wantCount)
+			assert.Equal(t, "192.0.2.1", rows[0]["address"])
+		})
+	}
 
-	assert.Equal(t, "192.0.2.1", firstPeerRow(t, resp)["address"])
+	_, err := ctx.Server.Dispatcher().Dispatch(ctx, "show bgp peer 192.0.2.1 statistics")
+	require.Error(t, err, "retired subcommand spelling must be refused")
+
+	conflicts := []struct {
+		cmd     string
+		wantFix string
+	}{
+		{"show bgp | capabilities | statistics", "show bgp | capabilities"},
+		{"show bgp family ipv4 unicast | capabilities | statistics", "show bgp family ipv4 unicast | capabilities"},
+		{"show bgp peer 192.0.2.1 detail | capabilities | statistics", "show bgp peer 192.0.2.1 detail | capabilities"},
+		{"show bgp peer 192.0.2.1 detail | session-facts | capabilities", "show bgp peer 192.0.2.1 detail | session-facts"},
+	}
+	for _, tc := range conflicts {
+		t.Run("conflict/"+tc.cmd, func(t *testing.T) {
+			resp, err := ctx.Server.Dispatcher().Dispatch(ctx, tc.cmd)
+			require.Error(t, err)
+			assert.Equal(t, plugin.StatusError, resp.Status)
+			assert.Contains(t, err.Error(), tc.wantFix)
+		})
+	}
 }
 
 // TestDispatchShowBGPPeerHistory verifies peer selector before history grammar.

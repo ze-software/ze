@@ -91,7 +91,7 @@ func TestUnsplitOperationIsLogged(t *testing.T) {
 		t.Fatal("an operation carrying the error member was not reported as skipped")
 	}
 	line := out.String()
-	for _, want := range []string{"level=WARN", "peer=192.0.2.1", "family=ipv6/unicast", "action=del", `error="nlri: short read"`, "raw-octets=3", "raw=40FDAB", "show bgp peer <peer> capabilities", "ADD-PATH"} {
+	for _, want := range []string{"level=WARN", "peer=192.0.2.1", "family=ipv6/unicast", "action=del", `error="nlri: short read"`, "raw-octets=3", "raw=40FDAB", "show bgp peer <peer> detail | capabilities", "ADD-PATH"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("the warning lacks %s:\n%s", want, line)
 		}

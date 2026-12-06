@@ -627,7 +627,7 @@ const maxPeerNameLen = 255
 // bgp` (ze-raw-cmd.yang, ze-update-cmd.yang) and the root `peer` container was
 // deleted.
 var reservedPeerNames = map[string]bool{
-	"list": true, "detail": true, "capabilities": true, "statistics": true,
+	"list": true, "detail": true,
 	"history": true, "rib": true,
 	"pause": true, "resume": true, "flush": true, "teardown": true,
 	"refresh": true, "borr": true, "eorr": true,

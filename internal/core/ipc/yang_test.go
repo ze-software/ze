@@ -128,7 +128,7 @@ func TestYANGBGPAPIRPCs(t *testing.T) {
 	expectedRPCs := []string{
 		"help", "command-list", "command-help", "command-complete",
 		"plugin-encoding", "plugin-format", "plugin-ack",
-		"overview", "peer-show-capabilities", "peer-show-statistics", "peer-clear-soft",
+		"overview", "peer-clear-soft",
 		"peer-list", "peer-show", "peer-create", "peer-delete", "peer-teardown",
 		"peer-update",
 		"peer-borr", "peer-eorr", "peer-raw",

@@ -97,7 +97,8 @@ what `show | blame` reports for the changes the console commits.
 | `update bgp config` | Write the running peer set to the configuration file |
 | `request peer <sel> pause` | Pause reading from peer (flow control) |
 | `request peer <sel> resume` | Resume reading from peer |
-| `show bgp peer <sel> capabilities` | Show negotiated capabilities |
+| `show bgp peer <sel> detail \| capabilities` | Show negotiated capabilities (also `show bgp \| capabilities`) |
+| `show bgp peer <sel> detail \| statistics` | Show per-peer update statistics with rates (also `show bgp \| statistics`) |
 | `show bgp` | BGP summary table |
 
 **Peer selector:** `*` (all), exact IP, glob patterns (`192.168.*.*`), exclusion (`!addr`), or peer name.

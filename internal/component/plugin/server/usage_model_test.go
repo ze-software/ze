@@ -435,23 +435,11 @@ func TestDeclaredValuesKeepAcceptedInvocations(t *testing.T) {
 			selectors: map[string]string{"selector": "edge1"},
 		},
 		{
-			path:      "show bgp peer capabilities",
-			input:     "show bgp peer edge1 capabilities",
-			args:      []string{},
-			selectors: map[string]string{"selector": "edge1"},
-		},
-		{
 			path:             "show bgp peer history",
 			input:            "show bgp peer edge1 history",
 			requiresSelector: true,
 			args:             []string{},
 			selectors:        map[string]string{"selector": "edge1"},
-		},
-		{
-			path:      "show bgp peer statistics",
-			input:     "show bgp peer edge1 statistics",
-			args:      []string{},
-			selectors: map[string]string{"selector": "edge1"},
 		},
 		{
 			path:             "update bgp peer prefix",

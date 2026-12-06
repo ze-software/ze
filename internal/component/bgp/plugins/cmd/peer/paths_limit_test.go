@@ -1,8 +1,8 @@
 // Design: docs/guide/command-reference.md -- the operator-facing half of
 // PATHS-LIMIT, capability 76 (draft-abraitis-idr-addpath-paths-limit). The
 // number that silently caps what Ze announces to a peer must be readable from
-// `show bgp peer detail` and `show bgp peer capabilities`, in both directions,
-// from the negotiated state.
+// `show bgp peer detail` and `show bgp peer detail | capabilities`, in both
+// directions, from the negotiated state.
 //
 // VALIDATES: addPathsLimitFields writes capabilities.paths-limit for both
 //            directions, and writes nothing when there is no limit.
@@ -18,7 +18,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -96,7 +95,7 @@ func TestPeerDetailOmitsPathsLimitWithoutAddPath(t *testing.T) {
 }
 
 // TestPeerCapabilitiesShowsBothPathsLimitDirections reads the second surface.
-// An operator asking what was negotiated goes to `show bgp peer capabilities`,
+// An operator asking what was negotiated goes to `| capabilities`,
 // so the limit is owed there as well as on the detail row.
 func TestPeerCapabilitiesShowsBothPathsLimitDirections(t *testing.T) {
 	reactor := pathsLimitReactor(
@@ -107,7 +106,7 @@ func TestPeerCapabilitiesShowsBothPathsLimitDirections(t *testing.T) {
 	ctx := newTestContext(reactor)
 	ctx.Peer = "192.0.2.1"
 
-	response, err := handleBgpPeerCapabilities(ctx, commandtest.Args())
+	response, err := handleBgpPeerDetail(ctx, peerViewArgs(pipeOpCapabilities))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, response.Status)
 
@@ -129,7 +128,7 @@ func TestPeerCapabilitiesOmitsPathsLimitWhenAddPathCarriesNoLimit(t *testing.T) 
 	ctx := newTestContext(reactor)
 	ctx.Peer = "192.0.2.1"
 
-	response, err := handleBgpPeerCapabilities(ctx, commandtest.Args())
+	response, err := handleBgpPeerDetail(ctx, peerViewArgs(pipeOpCapabilities))
 	require.NoError(t, err)
 
 	negotiated, isMap := firstPeerRow(t, response)["negotiated"].(map[string]any)

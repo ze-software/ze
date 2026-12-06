@@ -508,7 +508,7 @@ func TestBgpPeerCapabilitiesHandler(t *testing.T) {
 	ctx := newTestContext(reactor)
 	ctx.Peer = "192.0.2.1"
 
-	resp, err := handleBgpPeerCapabilities(ctx, commandtest.Args())
+	resp, err := handleBgpPeerDetail(ctx, peerViewArgs(pipeOpCapabilities))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusDone, resp.Status)
 
@@ -526,23 +526,23 @@ func TestBgpPeerCapabilitiesHandler(t *testing.T) {
 	assert.Len(t, families, 2)
 }
 
-// TestBgpPeerCapabilitiesNoPeer verifies error for wildcard selector.
+// TestBgpPeerCapabilitiesNoPeer verifies error for wildcard selector with no peers.
 //
-// VALIDATES: Capabilities handler requires specific peer.
-// PREVENTS: Ambiguous capabilities output for wildcard selector.
+// VALIDATES: Capabilities pipe returns no-matching-peers error when no peers exist.
+// PREVENTS: Ambiguous capabilities output for empty peer match.
 func TestBgpPeerCapabilitiesNoPeer(t *testing.T) {
 	reactor := &mockReactor{}
 	ctx := newTestContext(reactor)
 	ctx.Peer = "*"
 
-	resp, err := handleBgpPeerCapabilities(ctx, commandtest.Args())
+	resp, err := handleBgpPeerDetail(ctx, peerViewArgs(pipeOpCapabilities))
 	require.Error(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 }
 
 // TestBgpPeerCapabilitiesNotFound verifies error for unknown peer.
 //
-// VALIDATES: Capabilities handler returns error for unknown peer address.
+// VALIDATES: Capabilities pipe returns error for unknown peer address.
 // PREVENTS: Nil pointer on peer not found.
 func TestBgpPeerCapabilitiesNotFound(t *testing.T) {
 	reactor := &mockReactor{
@@ -553,7 +553,7 @@ func TestBgpPeerCapabilitiesNotFound(t *testing.T) {
 	ctx := newTestContext(reactor)
 	ctx.Peer = "192.0.2.99"
 
-	resp, err := handleBgpPeerCapabilities(ctx, commandtest.Args())
+	resp, err := handleBgpPeerDetail(ctx, peerViewArgs(pipeOpCapabilities))
 	require.Error(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 }

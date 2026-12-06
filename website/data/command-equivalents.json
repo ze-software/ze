@@ -178,7 +178,7 @@
       "category": "BGP",
       "intent": "Negotiated BGP capabilities for a peer",
       "ze": [
-        "show bgp peer capabilities"
+        "show bgp peer detail | capabilities"
       ],
       "vendors": {
         "junos-mx": [],

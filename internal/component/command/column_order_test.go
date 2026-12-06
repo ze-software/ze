@@ -345,3 +345,51 @@ func TestRegisterIdenticalIsNoOp(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: RegisterChildBoundary confines a parent command's declared pipe
+// filters to the parent and its accepted single-token arguments, never leaking
+// them to child branches.
+// PREVENTS: registering `| capabilities` or `| statistics` on `show bgp`
+// leaking those pipe operations onto unrelated children such as `show bgp
+// health` or `show bgp peer list`.
+func TestRegisterChildBoundaryStopsPipeFilterInheritance(t *testing.T) {
+	restoreFilters := pipeFilterRegistry.emptyForTest()
+	t.Cleanup(restoreFilters)
+	restoreShapes := shapeRegistry.emptyForTest()
+	t.Cleanup(restoreShapes)
+	restoreColumns := columnRegistry.emptyForTest()
+	t.Cleanup(restoreColumns)
+	restoreValues := tableColumnValues.emptyForTest()
+	t.Cleanup(restoreValues)
+	restoreLabels := tableColumnLabels.emptyForTest()
+	t.Cleanup(restoreLabels)
+	restoreAddr := addressFieldRegistry.emptyForTest()
+	t.Cleanup(restoreAddr)
+	restoreAliases := aliasRegistry.emptyForTest()
+	t.Cleanup(restoreAliases)
+
+	RegisterChildBoundary("show bgp", func(tok string) bool { return tok == "ipv4" })
+	RegisterPipeFilters([]string{"show bgp"},
+		PipeFilter{Name: "capabilities", Description: "Show peer capabilities", Argument: ArgNone},
+		PipeFilter{Name: "statistics", Description: "Show peer statistics", Argument: ArgNone},
+	)
+	RegisterPipeFilters([]string{"show bgp peer detail"},
+		PipeFilter{Name: "capabilities", Description: "Show peer capabilities", Argument: ArgNone},
+	)
+
+	if got := PipeFiltersForCommand("show bgp"); len(got) != 2 {
+		t.Fatalf("show bgp filters = %v, want 2", got)
+	}
+	if got := PipeFiltersForCommand("show bgp ipv4"); len(got) != 2 {
+		t.Fatalf("show bgp ipv4 filters = %v, want 2 (accepted parent argument)", got)
+	}
+	if got := PipeFiltersForCommand("show bgp health"); len(got) != 0 {
+		t.Errorf("show bgp health filters = %v, want none across child boundary", got)
+	}
+	if got := PipeFiltersForCommand("show bgp peer list"); len(got) != 0 {
+		t.Errorf("show bgp peer list filters = %v, want none across child boundary", got)
+	}
+	if got := PipeFiltersForCommand("show bgp peer detail"); len(got) != 1 || got[0].Name != "capabilities" {
+		t.Errorf("show bgp peer detail filters = %v, want own declared [capabilities]", got)
+	}
+}

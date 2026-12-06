@@ -22,7 +22,6 @@ ze-bgp:monitor
 ze-bgp:overview
 ze-bgp:overview-family
 ze-bgp:peer-borr
-ze-bgp:peer-capabilities
 ze-bgp:peer-clear-soft
 ze-bgp:peer-create
 ze-bgp:peer-delete
@@ -40,7 +39,6 @@ ze-bgp:peer-refresh
 ze-bgp:peer-resume
 ze-bgp:peer-rib
 ze-bgp:peer-save
-ze-bgp:peer-statistics
 ze-bgp:peer-teardown
 ze-bgp:peer-update
 ze-bgp:plugin-session-peer-ready

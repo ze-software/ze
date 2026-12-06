@@ -103,8 +103,8 @@ func ResetColumnsForTest() {
 	columnRegistry.reset()
 }
 
-// RegisterChildBoundary confines a parent's shape, columns, address fields and
-// aliases to that parent.
+// RegisterChildBoundary confines a parent's shape, columns, address fields,
+// aliases, and declared pipe filters to that parent.
 // Every typed child branch resolves an empty floor at its first keyword unless
 // an equal or longer path declares its own value. Selector tokens inserted
 // farther down the branch therefore cannot expose the parent's declarations.
@@ -125,6 +125,7 @@ func RegisterChildBoundary(parent string, acceptedArgument func(string) bool) {
 	tableColumnLabels.registerChildBoundary(parent, acceptedArgument)
 	addressFieldRegistry.registerChildBoundary(parent, acceptedArgument)
 	aliasRegistry.registerChildBoundary(parent, acceptedArgument)
+	pipeFilterRegistry.registerChildBoundary(parent, acceptedArgument)
 }
 
 // commandRegistry maps a command path to one value and resolves a command to

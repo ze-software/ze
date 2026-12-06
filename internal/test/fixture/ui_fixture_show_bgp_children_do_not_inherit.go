@@ -166,39 +166,56 @@ system {
 		return fmt.Errorf("the parent alias answered no aggregates: %q", result.stdout)
 	}
 
-	// Each child is driven with BOTH names, because they are registered together
-	// and a repair that reaches one can miss the other.
-	children := []string{
-		cmdShowBGPPeerList,
-		"show bgp peer 192.0.2.1 detail",
-		"show bgp peer 192.0.2.1 statistics",
-		"show bgp peer 192.0.2.1 capabilities",
+	// Each child is driven with every parent-only pipe name, because they are
+	// registered together and a repair that reaches one can miss the other.
+	// `show bgp peer list` declares no pipe filters so it refuses with
+	// "unknown pipe operator"; `show bgp peer <sel> detail` declares its own
+	// pipe filters (capabilities, session-facts, statistics) so it refuses
+	// parent aliases with "unknown pipe filter".
+	children := []struct {
+		command        string
+		refusedPipes   []string
+		expectedPhrase string
+	}{
+		{
+			command:        cmdShowBGPPeerList,
+			refusedPipes:   []string{aliasPeers, aliasSummary, "capabilities", "statistics"},
+			expectedPhrase: "unknown pipe operator",
+		},
+		{
+			command:        "show bgp peer 192.0.2.1 detail",
+			refusedPipes:   []string{aliasPeers, aliasSummary},
+			expectedPhrase: "unknown pipe filter",
+		},
 	}
 	for _, child := range children {
 		// The child must answer on its own, so the refusals below cannot be a
 		// command that was broken before any pipe was parsed.
-		result, err = uiShowBgpChildrenDoNotInheritRunZE(ctx, cliEnv, "cli", "-c", child+" | text")
+		result, err = uiShowBgpChildrenDoNotInheritRunZE(ctx, cliEnv, "cli", "-c", child.command+" | text")
 		if err != nil {
 			return err
 		}
 		if result.code != 0 {
-			return fmt.Errorf("%s exit=%d: %s%s", child, result.code, result.stdout, result.stderr)
+			return fmt.Errorf("%s exit=%d: %s%s", child.command, result.code, result.stdout, result.stderr)
 		}
 		if strings.TrimSpace(result.stdout) == "" {
-			return fmt.Errorf("%s answered nothing: %q", child, result.stdout)
+			return fmt.Errorf("%s answered nothing: %q", child.command, result.stdout)
 		}
 
-		for _, alias := range []string{aliasPeers, aliasSummary} {
-			command := child + " | " + alias
+		for _, pipeName := range child.refusedPipes {
+			command := child.command + " | " + pipeName
 			result, err = uiShowBgpChildrenDoNotInheritRunZE(ctx, cliEnv, "cli", "-c", command)
 			if err != nil {
 				return err
 			}
 			refusal := result.stdout + result.stderr
-			if !strings.Contains(refusal, "unknown pipe operator") {
-				return fmt.Errorf("%s: the inherited alias was accepted: exit=%d %q", command, result.code, refusal)
+			if result.code == 0 {
+				return fmt.Errorf("%s: the inherited pipe was accepted: exit=0 %q", command, refusal)
 			}
-			if !strings.Contains(refusal, alias) {
+			if !strings.Contains(refusal, child.expectedPhrase) {
+				return fmt.Errorf("%s: unexpected refusal (want %q): exit=%d %q", command, child.expectedPhrase, result.code, refusal)
+			}
+			if !strings.Contains(refusal, pipeName) {
 				return fmt.Errorf("%s: the refusal does not name it: %q", command, refusal)
 			}
 		}

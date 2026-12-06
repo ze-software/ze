@@ -96,28 +96,49 @@ type pathsLimitPeerOutput struct {
 func checkPathsLimitPeerOutput(ctx context.Context, session *cliWireSession) error {
 	wantSend := map[string]uint16{familyIPv4Unicast: 1, familyIPv6Unicast: 2}
 	wantReceive := map[string]uint16{familyIPv4Unicast: 9, familyIPv6Unicast: 9}
-	for _, surface := range []string{"capabilities", "detail"} {
-		args := []string{"show", namespaceBGP, fieldPeer, addrLoopback, surface, "|", "json"}
+	surfaces := []struct {
+		name string
+		args []string
+	}{
+		{
+			name: "capabilities",
+			args: []string{"show", namespaceBGP, fieldPeer, addrLoopback, "detail", "|", "capabilities", "|", "json"},
+		},
+		{
+			name: "detail",
+			args: []string{"show", namespaceBGP, fieldPeer, addrLoopback, "detail", "|", "json"},
+		},
+	}
+	for _, surface := range surfaces {
+		args := surface.args
 		result := session.run(ctx, args...)
 		if result.code != 0 {
-			return fmt.Errorf("peer %s JSON exit=%d: %s", surface, result.code, result.out)
+			return fmt.Errorf("peer %s JSON exit=%d: %s", surface.name, result.code, result.out)
 		}
 		var limits *pathsLimitPeerOutput
-		if surface == "capabilities" {
-			var answer []struct {
-				Peer                string `json:"peer"`
-				NegotiationComplete bool   `json:"negotiation-complete"`
-				Negotiated          struct {
-					PathsLimit *pathsLimitPeerOutput `json:"paths-limit"`
-				} `json:"negotiated"`
+		if surface.name == "capabilities" {
+			var answer struct {
+				Peers []struct {
+					Peer                string `json:"peer"`
+					NegotiationComplete bool   `json:"negotiation-complete"`
+					Negotiated          struct {
+						PathsLimit *pathsLimitPeerOutput `json:"paths-limit"`
+					} `json:"negotiated"`
+				} `json:"peers"`
 			}
 			if err := json.Unmarshal([]byte(result.out), &answer); err != nil {
 				return fmt.Errorf("peer capabilities JSON: %w: %s", err, result.out)
 			}
-			if len(answer) != 1 || answer[0].Peer != addrLoopback || !answer[0].NegotiationComplete {
+			if len(answer.Peers) != 1 {
 				return fmt.Errorf("peer capabilities lost established peer: %s", result.out)
 			}
-			limits = answer[0].Negotiated.PathsLimit
+			if answer.Peers[0].Peer != addrLoopback {
+				return fmt.Errorf("peer capabilities named unexpected peer: %s", result.out)
+			}
+			if !answer.Peers[0].NegotiationComplete {
+				return fmt.Errorf("peer capabilities negotiation incomplete: %s", result.out)
+			}
+			limits = answer.Peers[0].Negotiated.PathsLimit
 		} else {
 			var answer struct {
 				Peers map[string]struct {
@@ -137,13 +158,13 @@ func checkPathsLimitPeerOutput(ctx context.Context, session *cliWireSession) err
 			limits = peer.Capabilities.PathsLimit
 		}
 		if limits == nil || !maps.Equal(limits.Send, wantSend) || !maps.Equal(limits.Receive, wantReceive) {
-			return fmt.Errorf("peer %s lost PATHS-LIMIT send=%v receive=%v: %s", surface, wantSend, wantReceive, result.out)
+			return fmt.Errorf("peer %s lost PATHS-LIMIT send=%v receive=%v: %s", surface.name, wantSend, wantReceive, result.out)
 		}
 
 		args[len(args)-1] = renderText
 		result = session.run(ctx, args...)
 		if result.code != 0 {
-			return fmt.Errorf("peer %s text exit=%d: %s", surface, result.code, result.out)
+			return fmt.Errorf("peer %s text exit=%d: %s", surface.name, result.code, result.out)
 		}
 		// Match the standard nested table's direction, family and value cells,
 		// not padding, explanatory wording, or whole output.
