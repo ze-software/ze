@@ -6,11 +6,13 @@ package reactor
 
 import (
 	"bytes"
+	"encoding/binary"
 	"sync"
 
-	"github.com/ze-software/ze/internal/core/bgp/msgtype"
-
 	"github.com/ze-software/ze/internal/component/bgp/message"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
+	"github.com/ze-software/ze/internal/core/family"
 )
 
 // bucketBodyParts holds the parsed components of an UPDATE body for bucket grouping.
@@ -265,27 +267,48 @@ func fwdBucketMaxBodySize(extendedMessage bool) int {
 	return int(message.MaxMessageLength(msgtype.TypeUPDATE, extendedMessage)) - message.HeaderLen
 }
 
+// recoveryPackKind classifies the accumulation mode of the trailing section
+// inside recoveryBucketMerge.
+type recoveryPackKind uint8
+
+const (
+	recoveryPackUnspecified recoveryPackKind = iota
+	recoveryPackNone                         // Section stays alone with its existing rawBodies or updates.
+	recoveryPackAnnounce                     // Section packs adjacent announcements with equal attributes and owner.
+	recoveryPackWithdraw                     // Section packs adjacent staged recovery withdrawals of one family and demotion state.
+)
+
 // recoveryBucketMerge returns the sections of a recovery admission that admit
 // decided to write, in staging order, with ADJACENT sections packed into
-// shared UPDATEs. Recovery stages one UPDATE per owed key, so without the
-// pack a burst of owed keys reaches the destination as one UPDATE per
-// prefix, where the ordinary rail forwards the source's single multi-prefix
-// UPDATE.
+// shared UPDATEs. Recovery stages one item per owed key, so without the pack
+// a burst of owed keys reaches the destination as one UPDATE per prefix, where
+// the ordinary rail forwards the source's single multi-prefix UPDATE.
 //
 // Announcements of one candidate source's same received message (session
 // generation and message ID equal) with byte-identical attributes and the
-// same writer authority, session and AIGP send state pack. fwdBucketMerge
-// never sees these items: it takes only unowned forwards (authority
-// adjOutUnspecified, sourceMessageID 0, no recovery), because the item it
-// emits carries only the run head's peer, metadata and source fields. Here
-// a section is a full copy of its first member, every field its write
+// same writer authority, session and AIGP send state pack. Staged recovery
+// withdrawals (carrying recoveryWithdrawFam and recoveryWithdrawNLRI) pack
+// when adjacent and sharing writer authority, session, pathsLimitDemotion
+// state and address family: IPv4 unicast packs into the legacy Withdrawn
+// Routes field (RFC 4271 Section 4.3), and every other family packs into
+// MP_UNREACH_NLRI as the sole path attribute (RFC 4760 Section 4, RFC 7606
+// Section 5.1). Every staged recovery withdrawal section — including a
+// single-prefix one — is materialized into one raw body here.
+//
+// fwdBucketMerge never sees these items: it takes only unowned forwards
+// (authority adjOutUnspecified, sourceMessageID 0, no recovery), because the
+// item it emits carries only the run head's peer, metadata and source fields.
+// Here a section is a full copy of its first member, every field its write
 // consults must be equal to join, and each key's ownership is settled per
 // staged key by the admission after the flush, never read from the section.
-// A withdrawal stays alone. Every owed key of an admission is a distinct
-// key, so a pack never moves one operation across another on the same
-// prefix. A section with provenance (an ADD-PATH source), more than one
-// UPDATE, an AIGP replay or MP framing stays alone too. A packed section is
-// written as one raw body.
+// Withdrawals never pack with announcements and never reorder across
+// announcements (preserving pathsLimitWithdrawFirst), and pathsLimitDemotion
+// withdrawals never pack with ordinary withdrawals. Every owed key of an
+// admission is a distinct key, so a pack never moves one operation across
+// another on the same prefix. A pre-built raw-body withdrawal, or an
+// announcement with provenance (an ADD-PATH source), more than one UPDATE, an
+// AIGP replay or MP framing stays alone. A packed section is written as one
+// raw body.
 //
 // staged[k] holds the admission item indexes section k writes, so a source
 // that ends between admit and the write re-owes every key the section
@@ -304,40 +327,205 @@ func fwdBucketMaxBodySize(extendedMessage bool) int {
 // RFC 8654 Section 2: "BGP Extended Messages have a maximum message size of
 // 65,535 octets."
 func recoveryBucketMerge(admission *recoveryAdmission, maxBodySize int) (sections []fwdItem, staged [][]int) {
-	var lead bucketBodyParts // Parts of the last section's first member.
-	var packed []byte        // The pieces the last section packs so far.
-	leadPacks := false
+	var lead bucketBodyParts // Parts of the last section's first member (announcements only).
+	var packed []byte        // The NLRI pieces the last section packs so far.
+	leadKind := recoveryPackNone
 	for j := range admission.items {
 		if !admission.writes(j) {
 			continue
 		}
 		item := &admission.items[j]
-		parts, piece, packs := recoveryPackParts(item)
 		last := len(sections) - 1
+		if recoveryWithdrawShape(item) {
+			piece := item.recoveryWithdrawNLRI
+			// RFC 4271 Section 4.3, RFC 4760 Section 4: pack consecutive
+			// withdrawals of the same family and demotion state within the
+			// negotiated maximum UPDATE body size.
+			if leadKind == recoveryPackWithdraw &&
+				recoveryWithdrawJoins(&sections[last], item) &&
+				recoveryWithdrawBodyLen(item.recoveryWithdrawFam, len(packed)+len(piece)) <= maxBodySize {
+				packed = append(packed, piece...)
+				staged[last] = append(staged[last], j)
+				continue
+			}
+			if last >= 0 {
+				finalizeRecoverySection(&sections[last], leadKind, &lead, packed, len(staged[last]))
+			}
+			sections = append(sections, *item)
+			staged = append(staged, []int{j})
+			lead, leadKind = bucketBodyParts{}, recoveryPackWithdraw
+			packed = append(packed[:0], piece...)
+			continue
+		}
+		parts, piece, packs := recoveryPackParts(item)
 		// RFC 4271 Section 4.3: one UPDATE carries the routes that share
 		// these path attributes. RFC 4271 Section 4 and RFC 8654 Section 2
 		// bound the packed body: 4 is the two length fields around the
 		// attributes.
-		if packs && leadPacks && recoveryPackJoins(&sections[last], item, &lead, &parts) &&
+		if packs && leadKind == recoveryPackAnnounce && recoveryPackJoins(&sections[last], item, &lead, &parts) &&
 			4+lead.attrLen+len(packed)+len(piece) <= maxBodySize {
 			packed = append(packed, piece...)
 			staged[last] = append(staged[last], j)
 			continue
 		}
-		if last >= 0 && len(staged[last]) > 1 {
-			sections[last].rawBodies = [][]byte{buildBucketBody(&lead, packed)}
-			sections[last].updates = nil
+		if last >= 0 {
+			finalizeRecoverySection(&sections[last], leadKind, &lead, packed, len(staged[last]))
 		}
 		sections = append(sections, *item)
 		staged = append(staged, []int{j})
-		lead, leadPacks = parts, packs
-		packed = append(packed[:0], piece...)
+		if packs {
+			lead, leadKind = parts, recoveryPackAnnounce
+			packed = append(packed[:0], piece...)
+		} else {
+			lead, leadKind = bucketBodyParts{}, recoveryPackNone
+			packed = packed[:0]
+		}
 	}
-	if last := len(sections) - 1; last >= 0 && len(staged[last]) > 1 {
-		sections[last].rawBodies = [][]byte{buildBucketBody(&lead, packed)}
-		sections[last].updates = nil
+	if last := len(sections) - 1; last >= 0 {
+		finalizeRecoverySection(&sections[last], leadKind, &lead, packed, len(staged[last]))
 	}
 	return sections, staged
+}
+
+// finalizeRecoverySection writes the packed wire body onto section when it
+// accumulated one or more staged recovery withdrawals or two or more
+// announcements. A single announcement keeps its staged rawBodies or updates.
+func finalizeRecoverySection(section *fwdItem, kind recoveryPackKind, lead *bucketBodyParts, packed []byte, count int) {
+	switch kind {
+	case recoveryPackWithdraw:
+		section.rawBodies = [][]byte{buildRecoveryWithdrawBody(section.recoveryWithdrawFam, packed)}
+		section.updates = nil
+		section.recoveryWithdrawNLRI = nil
+		section.recoveryWithdrawFam = family.Family{}
+	case recoveryPackAnnounce:
+		if count > 1 {
+			section.rawBodies = [][]byte{buildBucketBody(lead, packed)}
+			section.updates = nil
+		}
+	case recoveryPackNone:
+	case recoveryPackUnspecified:
+		panic("BUG: recovery section finalized with unspecified pack kind")
+	}
+}
+
+// recoveryWithdrawShape reports whether item is a staged recovery withdrawal
+// carrying destination-framed wire NLRI bytes rather than a pre-built body.
+func recoveryWithdrawShape(item *fwdItem) bool {
+	if len(item.recoveryWithdrawNLRI) == 0 {
+		return false
+	}
+	if len(item.rawBodies) != 0 {
+		return false
+	}
+	if len(item.updates) != 0 {
+		return false
+	}
+	if item.originated {
+		return false
+	}
+	if item.provenance != nil {
+		return false
+	}
+	if len(item.policyRemovals) != 0 {
+		return false
+	}
+	if item.aigpReplay != nil {
+		return false
+	}
+	if item.endOfRIB != nil {
+		return false
+	}
+	return item.receivedPeer == nil
+}
+
+// recoveryWithdrawJoins reports whether a staged recovery withdrawal may join
+// section: the same writer authority, destination session, PATHS-LIMIT
+// demotion state, address family, and writer metadata.
+func recoveryWithdrawJoins(section, item *fwdItem) bool {
+	if section.authority != item.authority {
+		return false
+	}
+	if section.session != item.session {
+		return false
+	}
+	if section.pathsLimitDemotion != item.pathsLimitDemotion {
+		return false
+	}
+	if section.recoveryWithdrawFam != item.recoveryWithdrawFam {
+		return false
+	}
+	if section.receivedPeer != item.receivedPeer {
+		return false
+	}
+	if section.receivedGeneration != item.receivedGeneration {
+		return false
+	}
+	if section.sourcePolicyEpoch != item.sourcePolicyEpoch {
+		return false
+	}
+	if section.sourceReceipt != item.sourceReceipt {
+		return false
+	}
+	if section.selected != item.selected {
+		return false
+	}
+	if section.exportGeneration != item.exportGeneration {
+		return false
+	}
+	if section.scopeGeneration != item.scopeGeneration {
+		return false
+	}
+	if section.sourceMessageID != item.sourceMessageID {
+		return false
+	}
+	if section.sourcePeerStr != item.sourcePeerStr {
+		return false
+	}
+	if section.aigpOrigin != item.aigpOrigin {
+		return false
+	}
+	if section.aigpRevision != item.aigpRevision {
+		return false
+	}
+	return section.aigpCostWithheld == item.aigpCostWithheld
+}
+
+// recoveryWithdrawBodyLen returns the wire UPDATE body length in octets for a
+// withdrawal carrying nlriLen octets of destination-framed NLRI in fam.
+// RFC 4271 Section 4.3 (IPv4 unicast) and RFC 4760 Section 4 (MP_UNREACH_NLRI).
+func recoveryWithdrawBodyLen(fam family.Family, nlriLen int) int {
+	if fam == family.IPv4Unicast {
+		return 4 + nlriLen
+	}
+	valueLen := 3 + nlriLen
+	return 4 + attrHeaderLen(valueLen) + valueLen
+}
+
+// buildRecoveryWithdrawBody builds a wire UPDATE body carrying one or more
+// destination-framed withdrawn NLRIs of fam. IPv4 unicast uses the legacy
+// Withdrawn Routes field (RFC 4271 Section 4.3); every other family encodes
+// MP_UNREACH_NLRI as the sole path attribute (RFC 4760 Section 4, RFC 7606
+// Section 5.1).
+//
+// Caller MUST ensure recoveryWithdrawBodyLen(fam, len(nlri)) <= maxUpdateBody.
+func buildRecoveryWithdrawBody(fam family.Family, nlri []byte) []byte {
+	size := recoveryWithdrawBodyLen(fam, len(nlri))
+	buf := make([]byte, size)
+	if fam == family.IPv4Unicast {
+		binary.BigEndian.PutUint16(buf[0:2], uint16(len(nlri)))
+		copy(buf[2:], nlri)
+		// buf[2+len(nlri) : 4+len(nlri)] is zero (Total Path Attribute Length = 0).
+		return buf
+	}
+	// buf[0:2] is zero (Withdrawn Routes Length = 0).
+	binary.BigEndian.PutUint16(buf[2:4], uint16(size-4))
+	off := 4
+	off += writeAttrHeader(buf, off, byte(attribute.FlagOptional), attribute.AttrMPUnreachNLRI, 3+len(nlri))
+	binary.BigEndian.PutUint16(buf[off:off+2], uint16(fam.AFI))
+	buf[off+2] = byte(fam.SAFI)
+	off += 3
+	copy(buf[off:], nlri)
+	return buf
 }
 
 // recoveryPackParts parses a recovery section's body and reports whether it

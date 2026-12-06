@@ -390,12 +390,14 @@ func (a *reactorAPIAdapter) queuePathsLimitElection(outcome *ribevents.RecoveryO
 		staged++
 	}
 	announced := len(admission.items)
-	raw := make([]byte, 4+len(route))
-	copy(raw[4:], route)
-	for _, id := range plan.withdrawals(staged) {
+	withdrawals := plan.withdrawals(staged)
+	stride := 4 + len(route)
+	slab := make([]byte, len(withdrawals)*stride)
+	for idx, id := range withdrawals {
+		raw := slab[idx*stride : (idx+1)*stride]
 		binary.BigEndian.PutUint32(raw, id)
-		withdraw := rpc.StoredRoute{Family: fam.String(), NLRIHex: hex.EncodeToString(raw), Withdraw: true}
-		if err := a.queueRecoveryWithdrawal(admission.peer, &withdraw, fam, admission, true); err != nil {
+		copy(raw[4:], route)
+		if err := queueRecoveryWithdrawal(admission.peer, raw, fam, admission, true); err != nil {
 			return err
 		}
 	}

@@ -448,7 +448,7 @@ func drainRecoverySources(ctx context.Context, sources map[*Peer]recoverySourceR
 // run by the destination's worker; this command only owes and waits, so its
 // synchronous contract with the plugin holds. Canceling the wait stops only
 // the waiter: the keys stay owed and the worker still decides them.
-func (a *reactorAPIAdapter) recoverNLRIBatch(ctx context.Context, batch bgptypes.NLRIBatch, destinations []*Peer, _ plugin.Sender) error {
+func (a *reactorAPIAdapter) recoverNLRIBatch(ctx context.Context, batch *bgptypes.NLRIBatch, destinations []*Peer, _ plugin.Sender) error {
 	if len(batch.NLRIs) == 0 {
 		return nil
 	}
@@ -478,7 +478,7 @@ func (a *reactorAPIAdapter) recoverNLRIBatch(ctx context.Context, batch bgptypes
 			_ = session.teardownAutomatic(message.NotifyCeaseOutOfResources, "")
 			continue
 		}
-		keys, err := oweDeparture(destination, session, &batch)
+		keys, err := oweDeparture(destination, session, batch)
 		if err != nil {
 			return err
 		}
@@ -685,10 +685,11 @@ func (a *reactorAPIAdapter) admitRecovery(admission *recoveryAdmission, outcomes
 	for k := range outcomes {
 		err := a.queueRecoveryOutcome(&outcomes[k], k, fam, admission, sender)
 		if errors.Is(err, errRelayBufferPool) {
-			// Each staged key holds a read buffer until its write completes,
-			// so a pool shared with every session's reads can run dry inside
-			// one chunk. A buffer shortage is transient: the keys not staged
-			// stay owed for a later round, and only the decided ones leave.
+			// Each staged survivor holds a read buffer until its write
+			// completes, so a pool shared with every session's reads can run
+			// dry inside one chunk. A buffer shortage is transient: the keys
+			// not staged stay owed for a later round, and only the decided
+			// ones leave.
 			a.releaseRecoveryTail(admission)
 			admission.keys = admission.keys[:k]
 			partial = true
@@ -724,8 +725,8 @@ func (a *reactorAPIAdapter) admitRecovery(admission *recoveryAdmission, outcomes
 }
 
 // releaseRecoveryTail releases the items staged for a key that was not
-// marked: a key whose staging failed part way, such as an ADD-PATH withdrawal
-// whose second identifier found no buffer, is decided by a later round.
+// marked: a key whose staging failed part way, such as a PATHS-LIMIT election
+// whose second survivor found no buffer, is decided by a later round.
 func (a *reactorAPIAdapter) releaseRecoveryTail(admission *recoveryAdmission) {
 	a.releaseRecoveryItemsFrom(admission, len(admission.itemKeys))
 }
@@ -766,8 +767,7 @@ func (a *reactorAPIAdapter) queueRecoveryOutcome(outcome *ribevents.RecoveryOutc
 			sent = outcome.Sent
 		}
 		for _, raw := range sent {
-			withdraw := rpc.StoredRoute{Family: fam.String(), NLRIHex: hex.EncodeToString(raw), Withdraw: true}
-			if err := a.queueRecoveryWithdrawal(admission.peer, &withdraw, fam, admission, false); err != nil {
+			if err := queueRecoveryWithdrawal(admission.peer, raw, fam, admission, false); err != nil {
 				return err
 			}
 		}
@@ -831,8 +831,7 @@ func (a *reactorAPIAdapter) queueRecoveryOutcome(outcome *ribevents.RecoveryOutc
 	// particular Adj-RIB-Out, the previously advertised route in that
 	// Adj-RIB-Out MUST be withdrawn from service by means of an UPDATE
 	// message (see 9.2)." Here no candidate may be sent.
-	withdraw := rpc.StoredRoute{Family: fam.String(), NLRIHex: hex.EncodeToString(admission.nlri), Withdraw: true}
-	return a.queueRecoveryWithdrawal(admission.peer, &withdraw, fam, admission, false)
+	return queueRecoveryWithdrawal(admission.peer, admission.nlri, fam, admission, false)
 }
 
 // unsendableSurvivor decides key k when its elected survivor's source has no
@@ -969,21 +968,30 @@ func (a *reactorAPIAdapter) queueRecovery(destination *Peer, route *rpc.StoredRo
 	return a.forwardUpdateCore(update, id, []*Peer{destination}, source.info)
 }
 
-// queueRecoveryWithdrawal uses destination framing, including the advertised
-// ADD-PATH identifier. The admission's per-key fence captures its obsolete owner.
-// demotion marks a PATHS-LIMIT election's withdrawal of a current path.
+// queueRecoveryWithdrawal stages one destination-framed withdrawal NLRI
+// (including any advertised four-octet ADD-PATH Path Identifier) directly on
+// the admission without checking out a read buffer or entering recentUpdates.
+// recoveryBucketMerge packs adjacent matching withdrawals into wire UPDATE
+// bodies after admit. The caller MUST pass an immutable slice (such as
+// adjOutOwed.nlri, outcome.Sent, or a fresh buffer). The admission's per-key
+// fence captures its obsolete owner. demotion marks a PATHS-LIMIT election's
+// withdrawal of a current path.
 // RFC 7911 Section 3: "The combination of the address prefix and the Path
 // Identifier can be used to identify a route advertised by a BGP speaker.".
-func (a *reactorAPIAdapter) queueRecoveryWithdrawal(destination *Peer, route *rpc.StoredRoute, fam family.Family, admission *recoveryAdmission, demotion bool) error {
-	source := relaySource{addr: destination.Settings().Address, ctxID: destination.sendContextID()}
-	update, id, _, err := a.buildRelayWithdrawal(route, &source, fam, 0)
-	if err != nil {
-		return err
+func queueRecoveryWithdrawal(destination *Peer, rawNLRI []byte, fam family.Family, admission *recoveryAdmission, demotion bool) error {
+	if len(rawNLRI) == 0 {
+		return errRelayHex
 	}
-	// The staged item owns the cache reference until the operation is released.
-	admission.items = append(admission.items, fwdItem{peer: destination,
-		session: admission.session, authority: adjOutRecovery, pathsLimitDemotion: demotion,
-		rawBodies: [][]byte{update.WireUpdate.Payload()},
-		done:      func() { a.r.recentUpdates.Release(id) }})
+	if recoveryWithdrawBodyLen(fam, len(rawNLRI)) > maxUpdateBody {
+		return errRelayTooLarge
+	}
+	admission.items = append(admission.items, fwdItem{
+		peer:                 destination,
+		session:              admission.session,
+		authority:            adjOutRecovery,
+		pathsLimitDemotion:   demotion,
+		recoveryWithdrawFam:  fam,
+		recoveryWithdrawNLRI: rawNLRI,
+	})
 	return nil
 }

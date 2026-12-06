@@ -40,6 +40,7 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/env"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
@@ -85,6 +86,14 @@ type fwdItem struct {
 	// ranked outside the peer's PATHS-LIMIT: its owner is current, and the
 	// recovery writer withdraws it anyway (session_paths_limit_elect.go).
 	pathsLimitDemotion bool
+	// recoveryWithdrawFam and recoveryWithdrawNLRI hold a staged recovery
+	// withdrawal's address family and destination-framed wire NLRI bytes
+	// (including any four-octet ADD-PATH Path Identifier), staged without a
+	// read buffer or recentUpdates entry. recoveryBucketMerge packs adjacent
+	// matching withdrawals into wire UPDATE bodies before fwdBatchHandler
+	// writes them. Zero/nil on every other item.
+	recoveryWithdrawFam  family.Family
+	recoveryWithdrawNLRI []byte
 	// registryRetirement is a restriction from a genuine accepted-entry registry
 	// context, never caller metadata or selection authority. Its old direct
 	// cleanup MUST spare output subsequently owned by a selecting process.
