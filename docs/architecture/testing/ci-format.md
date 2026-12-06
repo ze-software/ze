@@ -1627,6 +1627,17 @@ an exabgp-compat config is left alone for the same reason.
 <!-- source: internal/test/runner/loopback_bsd.go -- SIOCAIFADDR on macOS and FreeBSD -->
 <!-- source: internal/le/setup/actions.go -- Answer -->
 
+Before starting the mock server or daemon for an exabgp-compat case,
+`runOneExaBGPTest` also runs `ensureExaBGPPythonModule` over the helper scripts
+referenced by the case's `option=file:` configs. When any helper script imports
+Python's `exabgp` package (such as `api-healthcheck-module.run`, distinct from
+local helper modules like `exabgp_api`), the runner probes `python3 -c "import
+exabgp"` up front and refuses the case immediately with the
+`./le test functional exabgp` / `uv run` fix rather than letting the script
+crash repeatedly until the session times out.
+<!-- source: internal/test/cli/cmd_exabgp.go -- runOneExaBGPTest, ensureExaBGPPythonModule, exabgpScriptsRequiringPythonModule -->
+<!-- test: internal/test/cli/cmd_exabgp_test.go -- TestEnsureExaBGPPythonModule -->
+
 An exabgp-compat case runs TWO processes, ze and the mock BGP server, and its
 verdict names which one ended the case:
 

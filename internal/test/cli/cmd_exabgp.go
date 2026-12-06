@@ -722,6 +722,18 @@ func runOneExaBGPTest(ctx context.Context, test *exabgpTestEntry, cli exabgpCLI)
 		return false, exabgpRunDetail{}
 	}
 
+	// Refuse up front when a fixture script imports Python's `exabgp` package
+	// (such as api-healthcheck-module) and the python3 on PATH does not have it
+	// installed. Without this check the script dies repeatedly and the case
+	// times out 70s later with no cause (gate-verdict-depends-on-the-machine.md,
+	// 2026-10-20).
+	if err := ensureExaBGPPythonModule(ctx, test.configs, probePythonExaBGPModule); err != nil {
+		rec.SetState(runner.StateFail)
+		rec.Duration = time.Since(rec.StartTime)
+		rec.Error = err
+		return false, exabgpRunDetail{}
+	}
+
 	testCtx, cancel := context.WithTimeout(ctx, cli.timeout)
 	defer cancel()
 
@@ -1380,4 +1392,176 @@ func migrateExaBGPConfig(ctx context.Context, zeBinary, source string, fixtureEn
 		return "", fmt.Errorf("migrate %s: %w", source, err)
 	}
 	return absoluteBridgeRun(string(output), filepath.Dir(source)), nil
+}
+
+const exabgpPythonModuleTimeout = 5 * time.Second
+
+// ensureExaBGPPythonModule verifies that python3 can import `exabgp` before
+// launching a case whose helper script imports it (for example,
+// api-healthcheck-module). Cases whose scripts do not import `exabgp` skip the
+// probe entirely.
+func ensureExaBGPPythonModule(ctx context.Context, configs []string, probe func(context.Context) error) error {
+	scripts, err := exabgpScriptsRequiringPythonModule(configs)
+	if err != nil {
+		return err
+	}
+	if len(scripts) == 0 {
+		return nil
+	}
+	if err := probe(ctx); err != nil {
+		return fmt.Errorf(
+			"helper script %s imports Python module \"exabgp\", which is unavailable to python3 on PATH (%w); "+
+				"fix: run ./le test functional exabgp (which supplies the pinned ExaBGP distribution via uv), "+
+				"or run directly under uv: uv run --python 3.12 --with exabgp==5.0.15 ./le test exabgp api <case>",
+			strings.Join(scripts, ", "), err,
+		)
+	}
+	return nil
+}
+
+// probePythonExaBGPModule checks whether python3 on PATH can import `exabgp`.
+func probePythonExaBGPModule(ctx context.Context) error {
+	probeCtx, cancel := context.WithTimeout(ctx, exabgpPythonModuleTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(probeCtx, "python3", "-c", "import exabgp")
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		detail := strings.TrimSpace(string(output))
+		if detail != "" {
+			return fmt.Errorf("%w: %s", err, detail)
+		}
+		return err
+	}
+	return nil
+}
+
+// exabgpScriptsRequiringPythonModule inspects every `run` script declared by
+// configs and returns those whose source imports Python's `exabgp` package
+// (not local helper modules such as `exabgp_api`).
+func exabgpScriptsRequiringPythonModule(configs []string) ([]string, error) {
+	var need []string
+	seen := make(map[string]bool)
+	for _, cfgPath := range configs {
+		data, err := os.ReadFile(cfgPath) //nolint:gosec // cfgPath comes from the discovered ExaBGP fixture set.
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read ExaBGP config %s: %w", cfgPath, err)
+		}
+		cfgDir := filepath.Dir(cfgPath)
+		for _, scriptPath := range extractExaBGPRunScripts(string(data), cfgDir) {
+			if seen[scriptPath] {
+				continue
+			}
+			seen[scriptPath] = true
+			imports, err := scriptImportsPythonExaBGP(scriptPath)
+			if err != nil {
+				return nil, err
+			}
+			if imports {
+				need = append(need, scriptPath)
+			}
+		}
+	}
+	return need, nil
+}
+
+// extractExaBGPRunScripts returns resolved file paths referenced by `run ...;`
+// directives in an ExaBGP config body.
+func extractExaBGPRunScripts(configText, configDir string) []string {
+	var paths []string
+	for line := range strings.SplitSeq(configText, "\n") {
+		if idx := strings.IndexByte(line, '#'); idx >= 0 {
+			line = line[:idx]
+		}
+		trimmed := strings.TrimSpace(line)
+		rest, ok := strings.CutPrefix(trimmed, "run ")
+		if !ok {
+			continue
+		}
+		rest = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(rest), ";"))
+		rest = strings.Trim(rest, `"'`)
+		fields := strings.Fields(rest)
+		if len(fields) == 0 {
+			continue
+		}
+		target := fields[0]
+		base := filepath.Base(target)
+		if (base == "python" || base == "python3") && len(fields) >= 2 {
+			target = fields[1]
+		}
+		target = strings.Trim(target, `"'`)
+		if target == "" {
+			continue
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(configDir, target)
+		}
+		paths = append(paths, target)
+	}
+	return paths
+}
+
+// scriptImportsPythonExaBGP reports whether scriptPath is an existing regular
+// file containing a Python import of `exabgp` (e.g. `import exabgp` or
+// `from exabgp.application.healthcheck import main`).
+func scriptImportsPythonExaBGP(scriptPath string) (bool, error) {
+	info, err := os.Stat(scriptPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("stat ExaBGP helper script %s: %w", scriptPath, err)
+	}
+	if !info.Mode().IsRegular() {
+		return false, nil
+	}
+	data, err := os.ReadFile(scriptPath) //nolint:gosec // scriptPath is resolved from the fixture's own run directive.
+	if err != nil {
+		return false, fmt.Errorf("read ExaBGP helper script %s: %w", scriptPath, err)
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if pythonLineImportsExaBGP(line) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// isPythonExaBGPModule reports whether a Python module token refers to the
+// `exabgp` package (and not a distinct module like `exabgp_api`).
+func isPythonExaBGPModule(mod string) bool {
+	if mod == "exabgp" {
+		return true
+	}
+	return strings.HasPrefix(mod, "exabgp.")
+}
+
+// pythonLineImportsExaBGP reports whether one Python source line imports the
+// `exabgp` package (excluding distinct top-level modules like `exabgp_api`).
+func pythonLineImportsExaBGP(line string) bool {
+	if idx := strings.IndexByte(line, '#'); idx >= 0 {
+		line = line[:idx]
+	}
+	fields := strings.Fields(strings.TrimSpace(line))
+	if len(fields) < 2 {
+		return false
+	}
+	switch fields[0] {
+	case "from":
+		return isPythonExaBGPModule(fields[1])
+	case "import":
+		rest := strings.Join(fields[1:], " ")
+		for item := range strings.SplitSeq(rest, ",") {
+			itemFields := strings.Fields(strings.TrimSpace(item))
+			if len(itemFields) == 0 {
+				continue
+			}
+			if isPythonExaBGPModule(itemFields[0]) {
+				return true
+			}
+		}
+	}
+	return false
 }

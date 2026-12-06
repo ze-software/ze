@@ -1,0 +1,68 @@
+# Test: ze exabgp migrate keeps every repeated flow route, nameless vpls block and inherited neighbor block
+# VALIDATES: spec-exabgp-bridge-refuses-untranslated AC-12 (each nameless vpls block is its own route),
+#            AC-13 (a flow route name written twice is two routes, in order, named by the written key),
+#            AC-14 (a neighbor that inherits a template keeps its own l2vpn and flow blocks)
+# PREVENTS: the migration dropping a nameless vpls block, refusing a repeated flow route name, or
+#           losing the neighbor's own blocks beside the template's
+
+tmpfs=exabgp.conf:terminator=EOF_CONF
+template {
+	neighbor base {
+		local-as 65001;
+		peer-as 65002;
+		flow {
+			route r1 {
+				match {
+					destination 198.51.100.1/32;
+				}
+				then {
+					discard;
+				}
+			}
+		}
+	}
+}
+neighbor 10.0.0.1 {
+	inherit base;
+	l2vpn {
+		vpls {
+			endpoint 5;
+			base 10702;
+			offset 1;
+			size 8;
+			next-hop 192.0.2.1;
+		}
+		vpls {
+			endpoint 6;
+			base 10702;
+			offset 1;
+			size 8;
+			next-hop 192.0.2.1;
+		}
+	}
+	flow {
+		route r1 {
+			match {
+				destination 198.51.100.2/32;
+			}
+			then {
+				discard;
+			}
+		}
+		route r1 {
+			match {
+				destination 198.51.100.3/32;
+			}
+			then {
+				discard;
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze exabgp migrate exabgp.conf
+expect=exit:code=0
+expect=stdout:pattern=(?s)ipv4/flow add destination-ipv4 198\.51\.100\.1/32.*ipv4/flow add destination-ipv4 198\.51\.100\.2/32.*ipv4/flow add destination-ipv4 198\.51\.100\.3/32
+expect=stdout:pattern=(?s)l2vpn/vpls add endpoint 5 base 10702 offset 1 size 8.*l2vpn/vpls add endpoint 6 base 10702 offset 1 size 8
+reject=stdout:contains=r1#1

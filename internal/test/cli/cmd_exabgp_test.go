@@ -658,3 +658,83 @@ func TestParseExaBGPCIRefusesUnknownOption(t *testing.T) {
 		}
 	})
 }
+
+// VALIDATES: ensureExaBGPPythonModule detects scripts importing Python's
+// `exabgp` package (including real api-healthcheck-module.conf), skips probing
+// scripts that only import local helpers like `exabgp_api`, and fails up front
+// naming the script and the uv/functional fix when `exabgp` is missing.
+// PREVENTS: direct `./le test exabgp api api-healthcheck-module` hanging for
+// 70s on repeated script crashes without naming the missing Python module.
+func TestEnsureExaBGPPythonModule(t *testing.T) {
+	dir := t.TempDir()
+	runDir := filepath.Join(dir, "run")
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(rel, body string) string {
+		path := filepath.Join(dir, rel)
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	write("run/uses-exabgp.run", "#!/usr/bin/env python3\nfrom exabgp.application.healthcheck import main\n")
+	write("run/uses-local.run", "#!/usr/bin/env python3\nfrom exabgp_api import send\n")
+	cfgNeeds := write("needs.conf", "process hc {\n\trun ./run/uses-exabgp.run;\n}\n")
+	cfgLocal := write("local.conf", "process loc {\n\trun ./run/uses-local.run;\n}\n")
+
+	t.Run("local-helper-script-does-not-probe", func(t *testing.T) {
+		probed := false
+		err := ensureExaBGPPythonModule(t.Context(), []string{cfgLocal}, func(context.Context) error {
+			probed = true
+			return os.ErrNotExist
+		})
+		if err != nil {
+			t.Fatalf("unexpected error for local helper script: %v", err)
+		}
+		if probed {
+			t.Error("probe should not run for a script that only imports exabgp_api")
+		}
+	})
+
+	t.Run("missing-exabgp-module-refuses-with-fix", func(t *testing.T) {
+		err := ensureExaBGPPythonModule(t.Context(), []string{cfgNeeds}, func(context.Context) error {
+			return os.ErrNotExist
+		})
+		if err == nil {
+			t.Fatal("expected refusal when python3 cannot import exabgp")
+		}
+		msg := err.Error()
+		for _, want := range []string{"uses-exabgp.run", `Python module "exabgp"`, "./le test functional exabgp", "uv run"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("refusal %q missing %q", msg, want)
+			}
+		}
+	})
+
+	t.Run("present-exabgp-module-passes", func(t *testing.T) {
+		probed := false
+		err := ensureExaBGPPythonModule(t.Context(), []string{cfgNeeds}, func(context.Context) error {
+			probed = true
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("unexpected error when exabgp is importable: %v", err)
+		}
+		if !probed {
+			t.Error("expected probe to run for script importing exabgp")
+		}
+	})
+
+	t.Run("tracked-api-healthcheck-module-detected", func(t *testing.T) {
+		tracked := filepath.Join("..", "..", "..", "test", "exabgp-compat", "etc", "api-healthcheck-module.conf")
+		got, err := exabgpScriptsRequiringPythonModule([]string{tracked})
+		if err != nil {
+			t.Fatalf("exabgpScriptsRequiringPythonModule(%s): %v", tracked, err)
+		}
+		if len(got) != 1 || filepath.Base(got[0]) != "api-healthcheck-module.run" {
+			t.Fatalf("exabgpScriptsRequiringPythonModule(%s) = %v, want [api-healthcheck-module.run]", tracked, got)
+		}
+	})
+}
