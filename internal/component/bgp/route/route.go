@@ -92,6 +92,16 @@ var (
 	// reach, because a zero UPDATE count with a bare `done` is the silent
 	// no-op this rail must never produce (ai/rules/principles.md).
 	ErrWithdrawWithheld = errors.New("withdrawal withheld: this session has advertised no route to the peer")
+
+	// ErrWithdrawHeldForRIB reports a direct withdrawal the API rail did not
+	// write, because the RIB's selected route currently holds the prefix on
+	// that peer with no direct route standing there.
+	//
+	// Writing the withdrawal would remove the RIB's selected route from the
+	// peer. Like ErrWithdrawWithheld, it is a WARNING to the caller rather than
+	// a failure, kept distinct so operators and counters tell a RIB-held slot
+	// apart from a session that has never advertised any route.
+	ErrWithdrawHeldForRIB = errors.New("withdrawal held back because the RIB's selected route holds this prefix on the peer")
 )
 
 // splitPrefix splits a prefix into more-specific prefixes with the given length.

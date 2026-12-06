@@ -66,7 +66,7 @@ func (r *RIBManager) dispatchStructured(se *rpc.StructuredEvent) {
 	case rpc.EventKindUnspecified, rpc.EventKindOpen, rpc.EventKindNotification,
 		rpc.EventKindKeepalive, rpc.EventKindEOR,
 		rpc.EventKindSent, rpc.EventKindNegotiated, rpc.EventKindUpdateFiltered,
-		rpc.EventKindCount:
+		rpc.EventKindUpdatePrePolicyOut, rpc.EventKindCount:
 		// These structured events do not change the RIB.
 	default:
 		// The plugin event set is open; unknown events do not change the RIB.
@@ -1034,6 +1034,12 @@ func (r *RIBManager) handleRefreshStructured(se *rpc.StructuredEvent) {
 	}
 	switch msg.RawBytes[2] {
 	case 0:
+		if se.RIBFromDisable {
+			return
+		}
+		if r.peerRIBFromDisabled(se.PeerOwner) {
+			return
+		}
 		r.queueSelectedRefresh(se.PeerAddress, se.PeerOwner,
 			se.DestinationSession, se.SelectedDestination, fam)
 	case 1:

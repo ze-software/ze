@@ -21,7 +21,10 @@ import (
 // JSON keys of a route in the adj-rib-in command and validation answers. Each
 // key is named once so the show, dump and validation payloads cannot drift.
 const (
+	routeKeyPeer            = "peer"
 	routeKeyFamily          = "family"
+	routeKeyPathID          = "path-id"
+	routeKeyConnectionID    = "connection-id"
 	routeKeyAttrHex         = "attr-hex"
 	routeKeyNHopHex         = "nhop-hex"
 	routeKeyNLRIHex         = "nlri-hex"
@@ -422,7 +425,7 @@ func (r *AdjRIBInManager) show(selectorStr string) any {
 				routeKeyAttrHex: rt.AttrHex,
 				routeKeyNLRIHex: rt.NLRIHex,
 				"seq-index":     seq,
-				"peer-owner":    textbuf.StringUint(rt.SourceOwner), "connection-id": textbuf.StringUint(rt.ConnectionID),
+				"peer-owner":    textbuf.StringUint(rt.SourceOwner), routeKeyConnectionID: textbuf.StringUint(rt.ConnectionID),
 				routeKeyValidationState: rt.ValidationState,
 				routeKeyIneligible:      rt.Ineligible,
 				routeKeyFiltered:        rt.ImportFiltered,
@@ -467,6 +470,17 @@ func (r *AdjRIBInManager) replayCommand(args []string) (string, any, error) {
 	targetPeer, err := netip.ParseAddr(args[0])
 	if err != nil {
 		return statusError, "", fmt.Errorf("adj-rib-in replay: invalid target peer address %q: %w (expected an IP address)", args[0], err)
+	}
+	if r.peerRIBFromDisabled(targetPeer) {
+		var problem textbuf.Buffer
+		problem.Str("cannot replay learned routes to peer ").Str(args[0])
+		var fix textbuf.Buffer
+		fix.Str("remove `rib { from disable; }` from the peer's `bus { participant <path> }` entry (peer ").Str(args[0]).Str(")")
+		return statusError, "", opererr.New(
+			problem.String(),
+			"The peer's current session has `rib from disable`, so it does not receive routes from the RIB or learned-route store.",
+			fix.String(),
+		)
 	}
 	var fromIndex uint64
 	if len(args) > 1 {
@@ -722,7 +736,7 @@ func (r *AdjRIBInManager) revalidateCommand(args []string) (string, any, error) 
 				return true
 			}
 			routes = append(routes, map[string]any{
-				"peer":                  peer.address.String(),
+				routeKeyPeer:            peer.address.String(),
 				routeKeyFamily:          famStr,
 				"prefix":                key.routeName(),
 				routeKeyAttrHex:         rt.AttrHex,
@@ -730,9 +744,9 @@ func (r *AdjRIBInManager) revalidateCommand(args []string) (string, any, error) 
 				routeKeyNLRIHex:         rt.NLRIHex,
 				routeKeyValidationState: rt.ValidationState,
 				routeKeyIneligible:      rt.Ineligible,
-				"path-id":               rt.PathID,
+				routeKeyPathID:          rt.PathID,
 				"msg-id":                rt.MsgID,
-				"peer-owner":            textbuf.StringUint(rt.SourceOwner), "connection-id": textbuf.StringUint(rt.ConnectionID),
+				"peer-owner":            textbuf.StringUint(rt.SourceOwner), routeKeyConnectionID: textbuf.StringUint(rt.ConnectionID),
 				"source-receipt": textbuf.StringUint(rt.SourceReceipt),
 			})
 			return true

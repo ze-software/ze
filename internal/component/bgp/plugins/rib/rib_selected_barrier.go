@@ -167,6 +167,9 @@ func (d *selectedDispatch) settledLocked(destination *selectedDestination) bool 
 	if destination.reofferLearned {
 		return false
 	}
+	if len(destination.reofferKeys) > 0 {
+		return false
+	}
 	if len(destination.inFlight) > 0 {
 		return false
 	}

@@ -9,6 +9,13 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+// peerBusFacts holds the peer-level bus rib-direction facts carried on an UP
+// state event.
+type peerBusFacts struct {
+	ribFromDisable bool
+	ribToDisable   bool
+}
+
 // sourceLive is the captured current physical connection for one original
 // owner. Its zero value is unrecorded and is never installed by a state event.
 // AdjRIBInManager.mu protects every read and write.
@@ -16,19 +23,33 @@ type sourceLive struct {
 	address        netip.Addr
 	connectionID   uint64
 	processedMsgID uint64 // Whole original UPDATE effects committed, never a global ingest maximum.
+	ribFromDisable bool
+	ribToDisable   bool
 }
 
-// recordSourceStateLocked applies captured physical state. Address-only legacy
-// DOWN clears only unowned observations; it cannot clear an authenticated
-// source, authorize policy, or identify a physical connection.
-// A newer UP preserves received bytes with their original connection facts;
-// delayed DOWN from the previous connection cannot retire the current owner.
+// recordSourceStateLocked applies captured physical state with default bus facts.
 // Caller MUST hold mu and finish with unlockValidation.
 func (r *AdjRIBInManager) recordSourceStateLocked(address netip.Addr, up bool, owner, connectionID uint64) bool {
+	return r.recordSourceStateWithFactsLocked(address, up, owner, connectionID, peerBusFacts{})
+}
+
+// recordSourceStateWithFactsLocked applies captured physical state and records
+// the session's bus rib-direction facts. Address-only legacy DOWN clears only
+// unowned observations; it cannot clear an authenticated source, authorize
+// policy, or identify a physical connection. A newer UP preserves received
+// bytes with their original connection facts unless ribToDisable is set, in
+// which case any pre-UP routes for that source are purged. Delayed DOWN from
+// the previous connection cannot retire the current owner.
+// Caller MUST hold mu and finish with unlockValidation.
+func (r *AdjRIBInManager) recordSourceStateWithFactsLocked(address netip.Addr, up bool, owner, connectionID uint64, facts peerBusFacts) bool {
 	if owner == 0 {
 		if up {
 			r.clearPeerUpDoctorStateLocked(receivedPeer{address: address})
+			if facts.ribToDisable {
+				r.removeObservedRoutesLocked(address)
+			}
 			r.peerUp[address] = true
+			r.setAddressBusFactsLocked(address, facts)
 			return true
 		}
 		r.removeObservedRoutesLocked(address)
@@ -41,6 +62,7 @@ func (r *AdjRIBInManager) recordSourceStateLocked(address netip.Addr, up bool, o
 				break
 			}
 		}
+		r.recomputeAddressBusFactsLocked(address)
 		return true
 	}
 	if connectionID == 0 {
@@ -56,7 +78,17 @@ func (r *AdjRIBInManager) recordSourceStateLocked(address netip.Addr, up bool, o
 				return false
 			}
 			if connectionID == current.connectionID {
-				return current.address == address
+				if current.address != address {
+					return false
+				}
+				current.ribFromDisable = facts.ribFromDisable
+				current.ribToDisable = facts.ribToDisable
+				r.sourceLive[owner] = current
+				if facts.ribToDisable {
+					r.purgeSourceRoutesLocked(receivedPeer{address: address, owner: owner})
+				}
+				r.recomputeAddressBusFactsLocked(address)
+				return true
 			}
 			r.clearPeerDoctorStateLocked(receivedPeer{address: current.address, owner: owner})
 		}
@@ -64,8 +96,20 @@ func (r *AdjRIBInManager) recordSourceStateLocked(address netip.Addr, up bool, o
 			return false
 		}
 		r.clearPeerUpDoctorStateLocked(receivedPeer{address: address, owner: owner})
-		r.sourceLive[owner] = sourceLive{address: address, connectionID: connectionID}
+		r.sourceLive[owner] = sourceLive{
+			address:        address,
+			connectionID:   connectionID,
+			ribFromDisable: facts.ribFromDisable,
+			ribToDisable:   facts.ribToDisable,
+		}
+		if facts.ribToDisable {
+			r.purgeSourceRoutesLocked(receivedPeer{address: address, owner: owner})
+		}
 		r.peerUp[address] = true
+		r.recomputeAddressBusFactsLocked(address)
+		if exists && current.address != address {
+			r.recomputeAddressBusFactsLocked(current.address)
+		}
 		return true
 	}
 	if !exists {
@@ -93,21 +137,74 @@ func (r *AdjRIBInManager) recordSourceStateLocked(address netip.Addr, up bool, o
 			break
 		}
 	}
+	r.recomputeAddressBusFactsLocked(address)
 	return true
 }
 
-// removeSourceInstalledLocked retires only the captured original owner. No
-// address aggregate is used by the lifecycle path. Caller MUST hold mu and
-// finish with unlockValidation, after any pending-removal notification.
-func (r *AdjRIBInManager) removeSourceInstalledLocked(address netip.Addr, owner uint64) {
-	source := receivedPeer{address: address, owner: owner}
-	if owner != 0 {
-		if err := r.retentionVerdicts.End(owner); err != nil {
-			return
-		}
-	}
+// purgeSourceRoutesLocked drops any installed, pending, or early-decision
+// entries for source when its session declares `rib to disable`. Caller MUST
+// hold mu and finish with unlockValidation.
+func (r *AdjRIBInManager) purgeSourceRoutesLocked(source receivedPeer) {
 	r.removePeerInstalled(source)
 	r.clearPeerPending(source)
+}
+
+func (r *AdjRIBInManager) setAddressBusFactsLocked(address netip.Addr, facts peerBusFacts) {
+	if facts.ribFromDisable {
+		if r.peerRIBFromDisable == nil {
+			r.peerRIBFromDisable = make(map[netip.Addr]bool)
+		}
+		r.peerRIBFromDisable[address] = true
+	} else {
+		delete(r.peerRIBFromDisable, address)
+	}
+	if facts.ribToDisable {
+		if r.peerRIBToDisable == nil {
+			r.peerRIBToDisable = make(map[netip.Addr]bool)
+		}
+		r.peerRIBToDisable[address] = true
+	} else {
+		delete(r.peerRIBToDisable, address)
+	}
+}
+
+func (r *AdjRIBInManager) recomputeAddressBusFactsLocked(address netip.Addr) {
+	var facts peerBusFacts
+	for _, live := range r.sourceLive {
+		if live.address != address {
+			continue
+		}
+		if live.ribFromDisable {
+			facts.ribFromDisable = true
+		}
+		if live.ribToDisable {
+			facts.ribToDisable = true
+		}
+	}
+	r.setAddressBusFactsLocked(address, facts)
+}
+
+// sourceRIBToDisabledLocked reports whether source's live session carries
+// `rib to disable`, so routes and validation decisions for it are ignored.
+// Caller MUST hold mu.
+func (r *AdjRIBInManager) sourceRIBToDisabledLocked(source receivedPeer, connectionID uint64) bool {
+	if source.owner != 0 {
+		if live, known := r.sourceLive[source.owner]; known {
+			if live.address == source.address && (connectionID == 0 || live.connectionID == connectionID) {
+				return live.ribToDisable
+			}
+		}
+		return false
+	}
+	return r.peerRIBToDisable[source.address]
+}
+
+// peerRIBFromDisabled reports whether any active session for address carries
+// `rib from disable`.
+func (r *AdjRIBInManager) peerRIBFromDisabled(address netip.Addr) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.peerRIBFromDisable[address]
 }
 
 // removeObservedRoutesLocked clears the separate observation store. Missing
@@ -201,14 +298,20 @@ func (r *AdjRIBInManager) endSourceOwner(owner uint64) {
 			break
 		}
 	}
+	r.recomputeAddressBusFactsLocked(current.address)
 }
 
 // sourceDecisionAdmittedLocked permits a live source's pre-UPDATE decision or
 // an exact generation of bytes this store actually still holds, including GR
 // retention. Missing source state cannot recreate early debt after cleanup.
+// A source whose current session carries `rib to disable` stores no routes and
+// ignores validation decisions immediately without buffering or dropping.
 // Observational owner zero remains separate from authenticated owners.
 // Caller MUST hold mu; this predicate creates no state and grants no sending.
 func (r *AdjRIBInManager) sourceDecisionAdmittedLocked(source receivedPeer, key compactRouteKey, decision *rpc.ValidationDecision) bool {
+	if r.sourceRIBToDisabledLocked(source, decision.ConnectionID) {
+		return false
+	}
 	if source.owner == 0 {
 		return true
 	}

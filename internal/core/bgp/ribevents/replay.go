@@ -95,9 +95,26 @@ const RefeedLocalCommand = "request bgp rib refeed-local"
 // selected refresh rail for one captured destination session and address family
 // and answer only after that destination settles.
 //
-// Arguments: "<peer> owner <peer-owner> session <destination-session> family <afi/safi>",
-// matching RefeedLocalCommand.
+// Full-family form (condition-flip / whole-family refresh, with BoRR/EoRR):
+//
+//	<peer> owner <peer-owner> session <destination-session> family <afi/safi>
+//
+// Prefix-restricted form (direct-withdrawal hand-back of displaced RIB slots,
+// with NO BoRR and NO EoRR):
+//
+//	<peer> owner <peer-owner> session <destination-session> family <afi/safi> prefix <key> [<key> ...]
+//
+// Each <key> is either a canonical CIDR prefix for CIDR-keyed families (such as
+// "10.0.0.0/24") or hex-encoded native advertisement-framed NLRI bytes (the
+// same bytes carried in rpc.SelectedRoute.KeyNLRI, valid for every family).
+// When prefix arguments are supplied, only those keys are re-offered to the
+// destination's selection worker as fresh selected writes without BoRR/EoRR;
+// any named key for which the RIB currently holds no winner is left unwritten.
 const RefreshSelectedCommand = "request bgp rib refresh-selected"
+
+// RefreshSelectedPrefixArgument introduces the optional trailing prefix key
+// list on RefreshSelectedCommand for direct-withdrawal hand-back.
+const RefreshSelectedPrefixArgument = "prefix"
 
 // ReplayPage is one answer to ReplayRoutesCommand or ReplayPathCommand.
 //

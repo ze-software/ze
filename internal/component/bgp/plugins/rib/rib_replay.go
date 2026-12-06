@@ -158,6 +158,12 @@ func (r *RIBManager) collectGroupedRibOutRoutesFiltered(destinationOwner uint64,
 			if peerUp && entry.ConfigStatic {
 				return true
 			}
+			if peerUp && entry.LocalOrigin && !entry.Selected {
+				// Direct local-origin rows are replayed at session up by the
+				// reactor from directOriginTable on every peer (spec design
+				// item 4). Legacy refresh (peerUp == false) keeps them.
+				return true
+			}
 			// One source lookup answers both: whether the copy is still current
 			// (peer-up only) and whether its source route arrived LLGR_STALE.
 			current, receivedLLGRStale := r.sentSourceState(fam, key, entry)
@@ -385,18 +391,15 @@ func asPathString(path []uint32) string {
 	return b.String()
 }
 
-// signalReplayReady carries the same captured Session receipt as every initial
-// restore command, including the zero-route case where no writer is called.
-func (r *RIBManager) signalReplayReady(peerAddr string, initialReplay uint64) {
-	r.signalReplayReadyContext(context.Background(), peerAddr, initialReplay)
-}
-
 func (r *RIBManager) signalReplayReadyContext(parent context.Context, peerAddr string, initialReplay uint64) {
 	var tb textbuf.Buffer
 	command := tb.Str("request peer ").Str(peerAddr).Str(" plugin session ready session ").Uint(initialReplay).String()
 	if r.dispatchHook != nil {
 		r.dispatchHook(command)
 		r.clearSessionReadyFailure(peerAddr)
+		return
+	}
+	if r.plugin == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)

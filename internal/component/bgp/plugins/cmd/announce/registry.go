@@ -202,7 +202,15 @@ func (r *Registry) withdrawEntryByID(peer string, id uint64) (found bool, err er
 		return false, nil
 	}
 
-	return true, r.withdraw(e.Selector, e.Batch, e.Sender)
+	err = r.withdraw(e.Selector, e.Batch, e.Sender)
+	if errors.Is(err, route.ErrWithdrawHeldForRIB) {
+		// The RIB's selected route holds the prefix on the peer with no direct
+		// route standing there, so the withdrawal was held back to preserve the
+		// RIB's route. The registry entry is retracted either way.
+		announceLogger().Info("withdraw held back for RIB selected route", "id", id, "error", err)
+		return true, nil
+	}
+	return true, err
 }
 
 // listFilter controls which entries List returns.
@@ -273,6 +281,13 @@ func (r *Registry) withdrawEntryByTimer(id uint64) {
 	}
 	if err := r.withdraw(e.Selector, e.Batch, e.Sender); err != nil {
 		sel := selectorLabel(e.Selector)
+		if errors.Is(err, route.ErrWithdrawHeldForRIB) {
+			announceLogger().Info("timed announcement withdrawal held back for RIB selected route",
+				"id", id, "tag", e.TagKey, "value", e.TagValue,
+				"selector", sel, "family", e.Family,
+				"process", e.Sender.String(), "error", err)
+			return
+		}
 		fix := timedWithdrawFix(e)
 		subject := timedWithdrawSubject(id, e)
 		var msg textbuf.Buffer
@@ -384,6 +399,14 @@ func (r *Registry) withdrawEntries(entries []*tagEntry) (int, error) {
 			// retracted either way, so the command SUCCEEDED. The reason is
 			// named here because this answer carries no warning field.
 			announceLogger().Info("withdraw withheld", "error", err)
+			continue
+		}
+		if errors.Is(err, route.ErrWithdrawHeldForRIB) {
+			// The RIB's selected route holds the prefix on the peer with no
+			// direct route standing there, so the withdrawal was held back to
+			// preserve the RIB's route. The entry is retracted either way, so
+			// the command SUCCEEDED.
+			announceLogger().Info("withdraw held back for RIB selected route", "error", err)
 			continue
 		}
 		lastErr = err

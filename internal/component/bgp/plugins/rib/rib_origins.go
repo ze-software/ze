@@ -414,12 +414,12 @@ func (d *selectedDispatch) originResult(scope originScope, key advertiseKey, id 
 				if !ack.settles(selected.wire.Revision) {
 					continue
 				}
-				if ack.possible {
+				if ack.possible && !ack.heldBack {
 					installed = true
 					if newAdmission {
 						count = 1
 					}
-				} else {
+				} else if !ack.possible {
 					suppressed = true
 				}
 			}

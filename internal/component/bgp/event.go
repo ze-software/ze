@@ -39,6 +39,8 @@ var KnownFields = map[string]bool{
 	"peer-owner":            true,
 	"selected-destination":  true,
 	"ordinary-replay-owned": true,
+	"rib-from-disable":      true,
+	"rib-to-disable":        true,
 	"update-send-denied":    true,
 	"rs-client":             true,
 	"is-ibgp":               true,
@@ -545,6 +547,8 @@ type Event struct {
 	DestinationSession  uint64 `json:"destination-session,string,omitempty"`
 	SelectedDestination bool   `json:"selected-destination,omitempty"`
 	OrdinaryReplayOwned bool   `json:"ordinary-replay-owned,omitempty"`
+	RIBFromDisable      bool   `json:"rib-from-disable,omitempty"`
+	RIBToDisable        bool   `json:"rib-to-disable,omitempty"`
 	// UpdateSendDenied is a captured per-recipient UP denial advisory. Its
 	// absence grants no output authority; writers still enforce current grants.
 	UpdateSendDenied bool `json:"update-send-denied,omitempty"`

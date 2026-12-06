@@ -69,6 +69,7 @@ func (d *selectedDispatch) settleRetiredLocked(destination *selectedDestination,
 	destination.refreshActive = nil
 	destination.refreshPending = nil
 	destination.refreshOrder = nil
+	destination.reofferKeys = nil
 }
 
 // selectedRetiredError reports a destination whose Session the engine retired

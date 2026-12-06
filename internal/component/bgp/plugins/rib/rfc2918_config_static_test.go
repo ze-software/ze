@@ -78,9 +78,10 @@ func TestRFC2918ConfigStaticRetainedForRefresh(t *testing.T) {
 	if groups := r.collectGroupedRibOutRoutesForFamily(1, family.IPv4Unicast); len(groups) != 1 {
 		t.Fatalf("refresh lost route: %v", groups)
 	}
-	// A new plugin advertisement is not a refresh and takes ownership.
+	// A new selected plugin advertisement is not a refresh and takes ownership.
 	sent.Meta = nil
 	raw.SourceLocal = true
+	raw.Selected = true
 	r.handleSentStructured(&sent)
 	if groups := r.collectPeerUpReplay(1, true); len(groups) != 1 {
 		t.Fatalf("replacement plugin route not replayed: %v", groups)

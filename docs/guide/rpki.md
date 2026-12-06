@@ -353,7 +353,7 @@ never validated fails closed instead.
 
 1. Ze connects to configured RTR cache servers and downloads VRPs
 2. A BGP UPDATE arrives from a peer
-3. The adj-rib-in plugin stores the route as "pending"
+3. The adj-rib-in plugin stores the route as "pending" — except for a peer whose compiled `bus { participant <path> }` filter sets `rib { to disable; }`, which stores no routes in `bgp-adj-rib-in`, ignores validation decisions for that session, and bypasses the store's empty-table ineligibility check so live forwarding is not blocked
 4. The rpki plugin extracts the origin AS (rightmost AS in final AS_SEQUENCE segment)
 5. For each NLRI prefix, the rpki plugin looks up covering VRPs and computes the validation state
 6. The configured actions determine eligibility. Rejected routes retain their received data and validation state, but cannot be selected or exported.

@@ -159,3 +159,44 @@ func TestDoctorWithdrawWithheldLoggedAtInfo(t *testing.T) {
 	assert.NotContains(t, logs.String(), "level=WARN")
 	assert.NotContains(t, logs.String(), "level=ERROR")
 }
+
+// TestDoctorWithdrawHeldForRIBLoggedAtInfo proves that a direct withdrawal held
+// back for the RIB's selected route succeeds cleanly across batch, by-ID, and
+// timer expiry paths without raising a doctor error.
+//
+// VALIDATES: spec item 15 (route.ErrWithdrawHeldForRIB handling in cmd/announce/registry.go).
+// PREVENTS: a RIB-held direct withdrawal failing as a hard error or doctor fault.
+func TestDoctorWithdrawHeldForRIBLoggedAtInfo(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+
+	logs := captureAnnounceLogs(t, slog.LevelInfo)
+	r := NewRegistry(func(_ *selector.Selector, _ types.NLRIBatch, _ plugin.Sender) error {
+		return route.ErrWithdrawHeldForRIB
+	})
+
+	_, err := r.Announce("mitigation", "batch", selector.ParseDefault("192.0.2.1"),
+		types.NLRIBatch{Family: family.IPv4Unicast}, "cli", plugin.OperatorSender(), time.Hour)
+	require.NoError(t, err)
+	n, err := r.withdrawAll("192.0.2.1")
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+
+	idByID, err := r.Announce("mitigation", "by-id", selector.ParseDefault("192.0.2.1"),
+		types.NLRIBatch{Family: family.IPv4Unicast}, "cli", plugin.OperatorSender(), time.Hour)
+	require.NoError(t, err)
+	found, err := r.withdrawEntryByID("192.0.2.1", idByID)
+	require.NoError(t, err)
+	assert.True(t, found)
+
+	idTimer, err := r.Announce("mitigation", "timer", selector.ParseDefault("192.0.2.1"),
+		types.NLRIBatch{Family: family.IPv4Unicast}, "cli", plugin.OperatorSender(), 0)
+	require.NoError(t, err)
+	r.withdrawEntryByTimer(idTimer)
+
+	assert.Empty(t, report.Errors(0))
+	assert.Contains(t, logs.String(), "level=INFO")
+	assert.Contains(t, logs.String(), "held back for RIB selected route")
+	assert.NotContains(t, logs.String(), "level=WARN")
+	assert.NotContains(t, logs.String(), "level=ERROR")
+}

@@ -228,12 +228,14 @@ func TestReplayRefusesUnrecordedInput(t *testing.T) {
 			entry.InputRail = wireu.PrePolicyRailAnnounce
 			entry.InputASN4 = true
 			entry.ConfigStatic = false
+			entry.Selected = true
 			recordedKey = key
 			recordedOne = true
 			return true, false
 		}
 		if key != recordedKey {
 			entry.ConfigStatic = false
+			entry.Selected = true
 			return true, false
 		}
 		return false, false

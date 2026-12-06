@@ -36,13 +36,15 @@ type selectedScopedRoute struct {
 }
 
 // selectedAcknowledgment contains no route payload. possible includes written
-// or unchanged output and an admitted request whose final answer was lost. Such a
-// key MUST retain its retirement obligation until an explicit final receipt.
+// or unchanged output, output held back behind a direct route (heldBack), and
+// an admitted request whose final answer was lost. Such a key MUST retain its
+// retirement obligation until an explicit final receipt.
 type selectedAcknowledgment struct {
 	revision  scopedRevision
 	native    []byte
 	source    uint64
 	possible  bool
+	heldBack  bool
 	uncertain bool
 	family    string
 	absence   selectedItemBudget
@@ -99,6 +101,7 @@ type selectedDestination struct {
 	ready           bool
 	reofferLearned  bool
 	reofferAll      bool
+	reofferKeys     map[advertiseKey]struct{}
 	failure         error
 	envelope        selectedBatchEnvelope
 	refreshEnvelope selectedBatchEnvelope
@@ -490,6 +493,17 @@ func (d *selectedDispatch) run(destination *selectedDestination) {
 				}
 				destination.reofferLearned = false
 			}
+			if len(destination.reofferKeys) > 0 {
+				// Prefix-restricted hand-back from direct withdrawal: consume
+				// only after any predecessor request settled so an earlier
+				// held-back receipt cannot erase this fresh write.
+				for key := range destination.reofferKeys {
+					if d.currentForLocked(destination, key) != nil {
+						destination.pending[key] = struct{}{}
+					}
+				}
+				clear(destination.reofferKeys)
+			}
 			if d.refreshQueuedLocked(destination) {
 				refresh := d.startRefreshLocked(destination)
 				d.mu.Unlock()
@@ -632,6 +646,13 @@ func (d *selectedDispatch) completeLocked(destination *selectedDestination, item
 		case rpc.SelectedWritten, rpc.SelectedUnchanged:
 			destination.acknowledged[item.key] = selectedAcknowledgment{revision: scopedRevision(item.route.Revision),
 				native: item.route.KeyNLRI, source: item.source, possible: true, family: item.route.Family, absence: item.absence}
+		case rpc.SelectedHeldBack:
+			// A direct route currently holds the slot on the peer. Keep
+			// possible true so the key remains eligible to re-advertise on
+			// hand-back or retire on withdrawal, while marking heldBack true
+			// to record that it is not currently on the wire.
+			destination.acknowledged[item.key] = selectedAcknowledgment{revision: scopedRevision(item.route.Revision),
+				native: item.route.KeyNLRI, source: item.source, possible: true, heldBack: true, family: item.route.Family, absence: item.absence}
 		case rpc.SelectedSuppressed, rpc.SelectedAbsent:
 			if d.currentForLocked(destination, item.key) != nil {
 				destination.acknowledged[item.key] = selectedAcknowledgment{revision: scopedRevision(item.route.Revision),

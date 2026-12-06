@@ -252,6 +252,7 @@ func getStructuredEvent(peer *plugin.PeerInfo, msg *bgptypes.RawMessage) *rpc.St
 	if msg.Type == msgtype.TypeROUTEREFRESH {
 		se.DestinationSession = peer.DestinationSession
 		se.SelectedDestination = peer.SelectedDestination
+		se.RIBFromDisable = peer.RIBFromDisable
 	}
 	return se
 }
@@ -281,6 +282,8 @@ func getStructuredStateEvent(peer *plugin.PeerInfo, state rpc.SessionState, reas
 	se.DestinationSession = peer.DestinationSession
 	se.SelectedDestination = peer.SelectedDestination
 	se.OrdinaryReplayOwned = peer.OrdinaryReplayOwned
+	se.RIBFromDisable = peer.RIBFromDisable
+	se.RIBToDisable = peer.RIBToDisable
 	se.UpdateSendDenied = peer.UpdateSendDenied
 	se.SessionGeneration = peer.SessionGeneration
 	se.Reason = reason
@@ -1131,6 +1134,18 @@ func peerSessionFactValue(peer *plugin.PeerInfo, fact string) (string, bool) {
 	}
 }
 
+// peerUpProcessTracker is an optional extension of plugin.PeerInfo.PeerUpReceipt.
+// It tracks which process's peer-up handler is actively running inside
+// deliverPeerState (so an origin offer made synchronously from inside that
+// handler does not wait on a later process in the same sequential loop) and
+// records when each process finishes handling this session's UP state, whether
+// or not it declared PeerUpBarrier.
+type peerUpProcessTracker interface {
+	BeginPeerUpDelivery(process string)
+	EndPeerUpDelivery(process string)
+	AcknowledgeProcessPeerUp(process string)
+}
+
 // deliverPeerState delivers one peer state event to procs, sequentially and in
 // reverse dependency order, and arms the peer-up barrier for the ones that
 // declare it. It fills fmtCache with the text rendering of each encoding it
@@ -1217,6 +1232,10 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 	// before the next starts, enabling inter-plugin coordination.
 	// Structured consumers get StructuredEvent; text consumers get formatted text.
 	// StructuredEvent pool return is owned by delivery.go (deliveryLoop).
+	var peerUpTracker peerUpProcessTracker
+	if state == rpc.SessionStateUp && peer.PeerUpReceipt != nil {
+		peerUpTracker, _ = peer.PeerUpReceipt.(peerUpProcessTracker)
+	}
 	acknowledged := 0
 	for _, proc := range procs {
 		var delivery process.EventDelivery
@@ -1234,7 +1253,13 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 			}
 			delivery = process.EventDelivery{Output: output, Result: results}
 		}
+		if peerUpTracker != nil {
+			peerUpTracker.BeginPeerUpDelivery(proc.Name())
+		}
 		if !proc.Deliver(delivery) {
+			if peerUpTracker != nil {
+				peerUpTracker.EndPeerUpDelivery(proc.Name())
+			}
 			// Says so: the only other trace of a refused delivery is the peer's
 			// End-of-RIB quietly meaning less than it claims.
 			if barrier > 0 && procRequiresPeerUpBarrier(proc) {
@@ -1244,6 +1269,12 @@ func deliverPeerState(s *pluginserver.Server, peer *plugin.PeerInfo, procs []*pr
 			continue
 		}
 		r := <-results
+		if peerUpTracker != nil {
+			peerUpTracker.EndPeerUpDelivery(proc.Name())
+			if r.Err == nil {
+				peerUpTracker.AcknowledgeProcessPeerUp(proc.Name())
+			}
+		}
 		if r.Err != nil {
 			if !s.IsStopping() {
 				// RFC 4724 Section 4.2

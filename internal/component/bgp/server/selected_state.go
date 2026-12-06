@@ -18,6 +18,8 @@ func selectedStatePeer(peer *plugin.PeerInfo, recipient string, state rpc.Sessio
 	projected := *peer
 	projected.SelectedDestination = false
 	projected.OrdinaryReplayOwned = false
+	projected.RIBFromDisable = false
+	projected.RIBToDisable = false
 	projected.UpdateSendDenied = false
 	if state != rpc.SessionStateUp {
 		return projected
@@ -25,6 +27,11 @@ func selectedStatePeer(peer *plugin.PeerInfo, recipient string, state rpc.Sessio
 	if peer.DestinationSession == 0 {
 		return projected
 	}
+	// Peer-level bus rib facts apply to every recipient of this captured UP,
+	// including when SelectedOwner is empty (which is always the case for a
+	// peer with rib from disable, and for peers when no node feeds the RIB).
+	projected.RIBFromDisable = peer.RIBFromDisable
+	projected.RIBToDisable = peer.RIBToDisable
 	if peer.SelectedOwner == "" {
 		return projected
 	}
@@ -73,6 +80,8 @@ func processStatePeer(peer *plugin.PeerInfo, proc *process.Process, state rpc.Se
 func selectedRefreshPeer(peer *plugin.PeerInfo, recipient string, direction rpc.MessageDirection) plugin.PeerInfo {
 	projected := *peer
 	projected.SelectedDestination = false
+	projected.RIBFromDisable = false
+	projected.RIBToDisable = false
 	projected.InitialReplay = 0
 	if direction != rpc.DirectionReceived {
 		return projected
@@ -80,6 +89,7 @@ func selectedRefreshPeer(peer *plugin.PeerInfo, recipient string, direction rpc.
 	if peer.DestinationSession == 0 {
 		return projected
 	}
+	projected.RIBFromDisable = peer.RIBFromDisable
 	if peer.SelectedOwner == "" {
 		return projected
 	}

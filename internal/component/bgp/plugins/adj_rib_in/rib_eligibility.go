@@ -73,6 +73,12 @@ func (r *AdjRIBInManager) routeEligible(key ribevents.ValidationRoute, msgID uin
 	if ribevents.IsFlowSpec(key.Family) {
 		return true
 	}
+	// Peers whose compiled bus rib block says `to disable` store no routes in
+	// Adj-RIB-In (spec design item 9). Bypass the empty-ribIn check so live
+	// forwarding on bgp-rr/bgp-rs is not blocked while RPKI validation is active.
+	if r.sourceRIBToDisabledLocked(receivedPeerOf(key.Peer, key.PeerOwner, key.ConnectionID), key.ConnectionID) {
+		return true
+	}
 	rk, named := validationRouteKey(key)
 	if !named {
 		return false

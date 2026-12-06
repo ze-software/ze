@@ -287,6 +287,7 @@ type peerMetadata struct {
 	refreshOwner    uint64
 	refreshSession  uint64
 	refreshOrdinary bool
+	ribFromDisable  bool
 }
 
 // peerGRState holds per-peer Graceful Restart metadata in the RIB plugin.
@@ -1240,7 +1241,7 @@ func (r *RIBManager) dispatch(event *Event) {
 		r.handleEoRR(event)
 	case rpc.EventKindUnspecified, rpc.EventKindOpen, rpc.EventKindNotification,
 		rpc.EventKindKeepalive, rpc.EventKindEOR, rpc.EventKindNegotiated,
-		rpc.EventKindUpdateFiltered, rpc.EventKindCount:
+		rpc.EventKindUpdateFiltered, rpc.EventKindUpdatePrePolicyOut, rpc.EventKindCount:
 		// These events do not change the RIB.
 	default:
 		// The plugin event set is open; unknown events do not change the RIB.
@@ -1846,6 +1847,12 @@ func (r *RIBManager) removePoolNLRIs(peerRIB *storage.PeerRIB, fam family.Family
 // RFC 7313 Section 3: When receiving a route refresh request, the speaker
 // SHOULD send BoRR, re-advertise Adj-RIB-Out, then send EoRR.
 func (r *RIBManager) handleRefresh(event *Event) {
+	if event.RIBFromDisable {
+		return
+	}
+	if r.peerRIBFromDisabled(event.PeerOwner) {
+		return
+	}
 	fam := family.Family{AFI: event.AFI, SAFI: event.SAFI}
 	r.queueSelectedRefresh(event.GetPeerAddress(), event.PeerOwner,
 		event.DestinationSession, event.SelectedDestination, fam)
@@ -1864,7 +1871,7 @@ func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 	if r.consumeExportPolicy(peerAddr, state == rpc.SessionStateUp, se.SelectedDestination, se.DestinationSession, se.Reason) {
 		return
 	}
-	r.rememberRefreshSession(peerAddr, se.PeerOwner, se.DestinationSession, state == rpc.SessionStateUp, se.SelectedDestination)
+	r.rememberRefreshSession(peerAddr, se.PeerOwner, se.DestinationSession, state == rpc.SessionStateUp, se.SelectedDestination, se.RIBFromDisable)
 	ordinaryDestination := r.updateSelectedDestination(peerAddr, state == rpc.SessionStateUp, se.SelectedDestination, se.PeerOwner, se.DestinationSession)
 	peerOwner := se.PeerOwner
 	if peerOwner == 0 {
@@ -1898,6 +1905,7 @@ func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 	isUp := state == rpc.SessionStateUp
 	r.peerUp[peerOwner] = isUp
 	r.recordPeerStateLocked(peerOwner, peerAddr, se.DestinationSession, se.ConnectionID, isUp)
+	r.setPeerRIBFromDisableLocked(peerOwner, peerAddr, isUp && se.RIBFromDisable)
 	r.recordPeerName(peerOwner, se.PeerName)
 
 	// cameUp records the down->up TRANSITION explicitly. It must not be inferred
@@ -1926,10 +1934,16 @@ func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 		r.retireReplayDestinationExceptSessionLocked(peerOwner, se.DestinationSession)
 		// Ordinary destinations replay current selection through their captured
 		// worker, including on attach. Legacy attached observers have no replay
-		// receipt or send authority. Both are still recorded up for source state.
+		// receipt or send authority. A peer with `rib from disable` receives no
+		// routes from the RIB, though it still signals session ready when an
+		// initial-replay fence is armed so End-of-RIB / live forwards are not held.
 		if !ordinaryDestination && se.Reason != rpc.ReasonAttached {
-			cameUp = true
-			replayGroups = r.collectPeerUpReplay(peerOwner, seenBefore)
+			if se.RIBFromDisable {
+				cameUp = se.InitialReplay != 0
+			} else {
+				cameUp = true
+				replayGroups = r.collectPeerUpReplay(peerOwner, seenBefore)
+			}
 		}
 	} else if departed {
 		r.cancelPeerReplayLocked(peerOwner)
@@ -1980,7 +1994,7 @@ func (r *RIBManager) handleStructuredState(se *rpc.StructuredEvent) {
 	// Call on every peer-up, including with zero groups: replayRoutesWithCursor
 	// is what signals "plugin session ready", and an empty Adj-RIB-Out still has
 	// to say "nothing to replay, proceed".
-	r.launchPeerUpReplay(peerOwner, se.PeerAddress, cameUp, replayGroups, se.InitialReplay, peerBecameUp && se.Reason != rpc.ReasonAttached)
+	r.launchPeerUpReplay(peerOwner, se.PeerAddress, cameUp, replayGroups, se.InitialReplay, peerBecameUp && se.Reason != rpc.ReasonAttached && !se.RIBFromDisable)
 }
 
 // handleState processes peer state changes.
@@ -1998,7 +2012,7 @@ func (r *RIBManager) handleState(event *Event) {
 	if r.consumeExportPolicy(peerAddr, state == "up", event.SelectedDestination, event.DestinationSession, event.Reason) {
 		return
 	}
-	r.rememberRefreshSession(peerAddr, event.PeerOwner, event.DestinationSession, state == "up", event.SelectedDestination)
+	r.rememberRefreshSession(peerAddr, event.PeerOwner, event.DestinationSession, state == "up", event.SelectedDestination, event.RIBFromDisable)
 	ordinaryDestination := r.updateSelectedDestination(peerAddr, state == "up", event.SelectedDestination, event.PeerOwner, event.DestinationSession)
 	peerOwner := event.PeerOwner
 	if peerOwner == 0 {
@@ -2032,6 +2046,7 @@ func (r *RIBManager) handleState(event *Event) {
 	isUp := state == "up"
 	r.peerUp[peerOwner] = isUp
 	r.recordPeerStateLocked(peerOwner, peerAddr, event.DestinationSession, event.ConnectionID, isUp)
+	r.setPeerRIBFromDisableLocked(peerOwner, peerAddr, isUp && event.RIBFromDisable)
 	r.recordPeerName(peerOwner, event.GetPeerName())
 
 	// See handleStructuredState for why the transition is tracked explicitly
@@ -2057,8 +2072,12 @@ func (r *RIBManager) handleState(event *Event) {
 		delete(r.retainedPeers, peerOwner)
 		r.retireReplayDestinationExceptSessionLocked(peerOwner, event.DestinationSession)
 		if !ordinaryDestination && event.Reason != rpc.ReasonAttached {
-			cameUp = true
-			replayGroups = r.collectPeerUpReplay(peerOwner, seenBefore)
+			if event.RIBFromDisable {
+				cameUp = event.InitialReplay != 0
+			} else {
+				cameUp = true
+				replayGroups = r.collectPeerUpReplay(peerOwner, seenBefore)
+			}
 		}
 	} else if departed {
 		r.cancelPeerReplayLocked(peerOwner)
@@ -2108,7 +2127,7 @@ func (r *RIBManager) handleState(event *Event) {
 
 	// I/O operations after releasing lock. Called on every peer-up, including
 	// with zero groups (see handleStructuredState).
-	r.launchPeerUpReplay(peerOwner, event.GetPeerAddress(), cameUp, replayGroups, event.InitialReplay, peerBecameUp && event.Reason != rpc.ReasonAttached)
+	r.launchPeerUpReplay(peerOwner, event.GetPeerAddress(), cameUp, replayGroups, event.InitialReplay, peerBecameUp && event.Reason != rpc.ReasonAttached && !event.RIBFromDisable)
 }
 
 // updatePeerMetadata extracts and stores peer metadata from received events.

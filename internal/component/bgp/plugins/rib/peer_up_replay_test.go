@@ -55,10 +55,12 @@ func oneRouteRibOut(t *testing.T, r *RIBManager) {
 			"10.0.0.0/24": {MsgID: 9, Family: family.IPv4Unicast, Prefix: "10.0.0.0/24", NextHop: "1.1.1.1"},
 		},
 	})
-	// This fixture represents a locally injected route, not a source-less
-	// forwarded route. Production sent receipts name that origin explicitly.
+	// This fixture represents a selected local route that peer-up replay owns
+	// (direct non-selected LocalOrigin rows are replayed by the reactor from
+	// directOriginTable; see spec design item 4).
 	r.ribOut.UpdateFamily(1, family.IPv4Unicast, func(_ ribOutKey, entry *ribOutEntry) (bool, bool) {
 		entry.LocalOrigin = true
+		entry.Selected = true
 		return true, false
 	})
 }
@@ -244,6 +246,7 @@ func TestPeerUpReplayAsyncDoesNotDeadlockDirectBridge(t *testing.T) {
 	})
 	r.ribOut.UpdateFamily(1, family.IPv4Unicast, func(_ ribOutKey, entry *ribOutEntry) (bool, bool) {
 		entry.LocalOrigin = true
+		entry.Selected = true
 		return true, false
 	})
 	r.peerMu.Unlock()

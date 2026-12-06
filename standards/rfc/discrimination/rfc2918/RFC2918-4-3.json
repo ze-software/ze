@@ -3,11 +3,11 @@
     "rid": "RFC2918-4-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc2918_config_static_test.go::TestRFC2918ConfigStaticRetainedForRefresh",
-    "unit-sha": "187495d7f1bbafea",
+    "unit-sha": "93d9ac68daf07abd",
     "claim-sha": "08eef7c8adfedc90",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rib/ribout_entry.go::collectRibOutRoutes",
-    "producer-sha": "a38ca8afc04cf6da",
+    "producer-sha": "abb974742b8fc713",
     "break": "body of collectRibOutRoutes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {

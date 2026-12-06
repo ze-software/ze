@@ -275,6 +275,9 @@ func (e *JSONEncoder) routeRefreshPayload(peer *plugin.PeerInfo, decoded Decoded
 	if peer.SelectedDestination {
 		outer["selected-destination"] = true
 	}
+	if peer.RIBFromDisable {
+		outer["rib-from-disable"] = true
+	}
 	return outer
 }
 

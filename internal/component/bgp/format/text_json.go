@@ -545,6 +545,12 @@ func appendStateChangeJSON(buf []byte, peer *plugin.PeerInfo, state rpc.SessionS
 	if peer.OrdinaryReplayOwned {
 		buf = append(buf, `,"ordinary-replay-owned":true`...)
 	}
+	if peer.RIBFromDisable {
+		buf = append(buf, `,"rib-from-disable":true`...)
+	}
+	if peer.RIBToDisable {
+		buf = append(buf, `,"rib-to-disable":true`...)
+	}
 	if peer.SessionGeneration != 0 {
 		buf = append(buf, `,"session-generation":"`...)
 		buf = strconv.AppendUint(buf, peer.SessionGeneration, 10)

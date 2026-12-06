@@ -29,7 +29,7 @@ func (d *selectedDispatch) unsettledStatus() []selectedOutputStatus {
 			continue
 		}
 		entry := selectedOutputStatus{Destination: destination.peer, Session: destination.session,
-			Pending: len(destination.pending), InFlight: len(destination.inFlight), Ready: destination.ready}
+			Pending: len(destination.pending) + len(destination.reofferKeys), InFlight: len(destination.inFlight), Ready: destination.ready}
 		entry.RefreshPending = len(destination.refreshOrder)
 		entry.RefreshActive = destination.refreshActive != nil
 		if destination.failure != nil {

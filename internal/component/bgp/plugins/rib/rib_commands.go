@@ -13,6 +13,7 @@ package rib
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -891,6 +892,9 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 			if meta.refreshOrdinary {
 				return true // Ordinary destinations refresh solely through selectedDispatch below.
 			}
+			if meta.ribFromDisable {
+				return true // Peers with `rib from disable` are answered by the reactor.
+			}
 		}
 		address, known := r.peerAddressLocked(peer)
 		if !known {
@@ -931,6 +935,9 @@ func (r *RIBManager) outboundResend(selectorStr, famStr string) any {
 				continue
 			}
 			if !meta.refreshOrdinary {
+				continue
+			}
+			if meta.ribFromDisable {
 				continue
 			}
 			if !meta.Address.IsValid() {
@@ -2129,14 +2136,15 @@ const (
 	fixRefreshSelectedCmd = "ze request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>"
 )
 
-// boundFamilyRequest carries the validated arguments of the hidden condition-flip
+// boundFamilyRequest carries the validated arguments of the hidden internal
 // commands (`request bgp rib refeed-local` and `request bgp rib refresh-selected`):
-// `<peer> owner <peer-owner> session <destination-session> family <afi/safi>`.
+// `<peer> owner <peer-owner> session <destination-session> family <afi/safi> [prefix <key> ...]`.
 type boundFamilyRequest struct {
-	peer    netip.Addr
-	owner   uint64
-	session uint64
-	family  family.Family
+	peer     netip.Addr
+	owner    uint64
+	session  uint64
+	family   family.Family
+	prefixes []advertiseKey
 }
 
 // parseBoundFamilyCommand parses `<peer> owner <peer-owner> session <destination-session> family <afi/safi>`.
@@ -2191,10 +2199,72 @@ func parseBoundFamilyCommand(cmdName, fixUsage string, args []string) (boundFami
 	}, nil
 }
 
+// parseRefreshSelectedCommand parses `<peer> owner <peer-owner> session <destination-session> family <afi/safi> [prefix <key> ...]`.
+func parseRefreshSelectedCommand(args []string) (boundFamilyRequest, error) {
+	if len(args) <= 7 {
+		return parseBoundFamilyCommand(ribevents.RefreshSelectedCommand, fixRefreshSelectedCmd, args)
+	}
+	req, err := parseBoundFamilyCommand(ribevents.RefreshSelectedCommand, fixRefreshSelectedCmd, args[:7])
+	if err != nil {
+		return boundFamilyRequest{}, err
+	}
+	const whyPrefix = "Supply `prefix <key> [<key> ...]` after `family <afi/safi>`, where each key is a CIDR prefix or hex-encoded native NLRI."
+	if args[7] != ribevents.RefreshSelectedPrefixArgument {
+		return boundFamilyRequest{}, opererr.New(
+			ribevents.RefreshSelectedCommand+": expected keyword \"prefix\" before prefix keys",
+			whyPrefix,
+			fixRefreshSelectedCmd,
+		)
+	}
+	if len(args) < 9 {
+		return boundFamilyRequest{}, opererr.New(
+			ribevents.RefreshSelectedCommand+": missing prefix key after \"prefix\"",
+			whyPrefix,
+			fixRefreshSelectedCmd,
+		)
+	}
+	keys := make([]advertiseKey, 0, len(args)-8)
+	for _, token := range args[8:] {
+		key, parseErr := parseRefreshSelectedKey(req.family, token)
+		if parseErr != nil {
+			var problem textbuf.Buffer
+			problem.Str(ribevents.RefreshSelectedCommand).Str(": invalid prefix key ").Str(token)
+			return boundFamilyRequest{}, opererr.Wrap(parseErr, problem.String(), whyPrefix, fixRefreshSelectedCmd)
+		}
+		keys = append(keys, key)
+	}
+	req.prefixes = keys
+	return req, nil
+}
+
+// parseRefreshSelectedKey parses one prefix key argument for fam: either a
+// canonical CIDR prefix for CIDR-keyed families, or hex-encoded native
+// advertisement-framed NLRI bytes (matching rpc.SelectedRoute.KeyNLRI).
+func parseRefreshSelectedKey(fam family.Family, token string) (advertiseKey, error) {
+	if storage.IsCIDRFamily(fam) {
+		if pfx, err := netip.ParsePrefix(token); err == nil {
+			if fam.AFI == family.AFIIPv4 && pfx.Addr().Is4() {
+				return advertiseKey{family: fam, prefix: pfx.Masked()}, nil
+			}
+			if fam.AFI == family.AFIIPv6 && pfx.Addr().Is6() {
+				return advertiseKey{family: fam, prefix: pfx.Masked()}, nil
+			}
+		}
+	}
+	raw, err := hex.DecodeString(token)
+	if err != nil {
+		return advertiseKey{}, errors.New("prefix key must be a valid CIDR prefix or non-empty hex-encoded native NLRI")
+	}
+	if len(raw) == 0 {
+		return advertiseKey{}, errors.New("prefix key must be a valid CIDR prefix or non-empty hex-encoded native NLRI")
+	}
+	return selectedDispatchKey(fam.String(), raw)
+}
+
 // refreshSelectedCommand handles the hidden internal command
-// `request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi>`.
+// `request bgp rib refresh-selected <peer> owner <peer-owner> session <destination-session> family <afi/safi> [prefix <key> ...]`.
 func (r *RIBManager) refreshSelectedCommand(_ string, args []string) (string, any, error) {
-	req, err := parseBoundFamilyCommand(ribevents.RefreshSelectedCommand, fixRefreshSelectedCmd, args)
+	req, err := parseRefreshSelectedCommand(args)
 	if err != nil {
 		return statusError, nil, err
 	}
@@ -2208,7 +2278,8 @@ func (r *RIBManager) refreshSelectedCommand(_ string, args []string) (string, an
 }
 
 // refreshSelected queues a selected refresh for req on the ordinary deciding
-// dispatcher and waits for that destination to settle before returning.
+// dispatcher and waits for that destination to settle before returning. When
+// req.prefixes is non-empty, only those keys are re-offered without BoRR/EoRR.
 func (r *RIBManager) refreshSelected(ctx context.Context, req boundFamilyRequest) (map[string]any, error) {
 	if r.selectedDispatch == nil {
 		return nil, opererr.New(
@@ -2225,7 +2296,13 @@ func (r *RIBManager) refreshSelected(ctx context.Context, req boundFamilyRequest
 		)
 	}
 	d := r.selectedDispatch
-	dest, err := d.requestRefreshTarget(req.peer, req.owner, req.session, req.family)
+	var dest *selectedDestination
+	var err error
+	if len(req.prefixes) > 0 {
+		dest, err = d.requestPrefixRefreshTarget(req.peer, req.owner, req.session, req.family, req.prefixes)
+	} else {
+		dest, err = d.requestRefreshTarget(req.peer, req.owner, req.session, req.family)
+	}
 	if err != nil {
 		return nil, opererr.Wrap(
 			err,

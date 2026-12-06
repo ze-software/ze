@@ -133,6 +133,62 @@ func (d *selectedDispatch) requestRefreshTarget(peer netip.Addr, owner, session 
 	return destination, nil
 }
 
+// requestPrefixRefreshTarget queues only the named keys of fam for a fresh
+// selected write on the captured destination without BoRR or EoRR markers
+// (spec C-15 hand-back from direct withdrawal). Keys with no current RIB winner
+// are left unwritten so the reactor can write its held-back withdrawal.
+func (d *selectedDispatch) requestPrefixRefreshTarget(peer netip.Addr, owner, session uint64, fam family.Family, keys []advertiseKey) (*selectedDestination, error) {
+	if owner == 0 {
+		return nil, errors.New("selected refresh has no captured owner or Session; preserve the receiving connection's event facts")
+	}
+	if session == 0 {
+		return nil, errors.New("selected refresh has no captured owner or Session; preserve the receiving connection's event facts")
+	}
+	known, registered := family.LookupFamily(fam.String())
+	if !registered {
+		return nil, errors.New("selected refresh family is not registered; preserve the receiving connection's negotiated family")
+	}
+	if known != fam {
+		return nil, errors.New("selected refresh family is not registered; preserve the receiving connection's negotiated family")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.fatal != nil {
+		return nil, d.fatal
+	}
+	if d.stopped {
+		return nil, errors.New("selected refresh dispatcher has stopped; reconnect the deciding process")
+	}
+	destination := d.destinations[selectedDestinationID{peer: peer, session: session}]
+	if destination == nil {
+		return nil, errors.New("selected refresh names no admitted destination Session; use its current ordinary UP receipt")
+	}
+	if destination.owner != owner {
+		return nil, errors.New("selected refresh owner differs from its captured destination; preserve the original Peer owner")
+	}
+	if destination.retired != nil {
+		return nil, selectedRetiredError(selectedDestinationID{peer: peer, session: session}, destination.retired)
+	}
+	if _, admitted := destination.refreshFamilies[fam]; !admitted {
+		return nil, errors.New("selected refresh family was not registered for this captured Session; use a family from its OPEN")
+	}
+	queued := false
+	for _, key := range keys {
+		if d.currentForLocked(destination, key) == nil {
+			continue
+		}
+		if destination.reofferKeys == nil {
+			destination.reofferKeys = make(map[advertiseKey]struct{}, len(keys))
+		}
+		destination.reofferKeys[key] = struct{}{}
+		queued = true
+	}
+	if queued {
+		d.signalLocked()
+	}
+	return destination, nil
+}
+
 // localOrdinaryRefreshTarget snapshots one matching ordinary destination and
 // its config-static SENT families under RIBManager.peerMu before entering
 // selectedDispatch.mu, preserving the strict lock order (never d.mu -> peerMu).
@@ -670,7 +726,7 @@ func (r *RIBManager) sendRoutesTransactional(ctx context.Context, target replayD
 // rememberRefreshSession stores only the latest live state observation in the
 // existing peer metadata. It grants nothing and keeps no ended-Session ledger.
 // Callers MUST invoke it before taking peerMu, on both ordinary state rails.
-func (r *RIBManager) rememberRefreshSession(peer netip.Addr, owner, session uint64, up, ordinary bool) {
+func (r *RIBManager) rememberRefreshSession(peer netip.Addr, owner, session uint64, up, ordinary, ribFromDisable bool) {
 	if session == 0 {
 		return
 	}
@@ -683,9 +739,37 @@ func (r *RIBManager) rememberRefreshSession(peer netip.Addr, owner, session uint
 			r.peerMeta[owner] = metadata
 		}
 		metadata.refreshOwner, metadata.refreshSession, metadata.refreshOrdinary = owner, session, ordinary
+		metadata.ribFromDisable = ribFromDisable
 	} else if metadata != nil && metadata.refreshSession == session {
 		metadata.refreshOwner, metadata.refreshSession, metadata.refreshOrdinary = 0, 0, false
+		metadata.ribFromDisable = false
 	}
+}
+
+// setPeerRIBFromDisableLocked updates the current session's `rib from disable`
+// fact under peerMu so even synthetic state events without a captured session
+// token record and clear it consistently.
+func (r *RIBManager) setPeerRIBFromDisableLocked(owner uint64, addr netip.Addr, disabled bool) {
+	metadata := r.peerMeta[owner]
+	if metadata == nil {
+		if !disabled {
+			return
+		}
+		metadata = &peerMetadata{Address: addr}
+		r.peerMeta[owner] = metadata
+	}
+	metadata.ribFromDisable = disabled
+}
+
+// peerRIBFromDisabled reports whether owner's current session carries `rib from disable`.
+func (r *RIBManager) peerRIBFromDisabled(owner uint64) bool {
+	if owner == 0 {
+		return false
+	}
+	r.peerMu.RLock()
+	defer r.peerMu.RUnlock()
+	metadata := r.peerMeta[owner]
+	return metadata != nil && metadata.ribFromDisable
 }
 
 // copyRefreshSessionLocked MUST run under peerMu when UPDATE metadata replaces
@@ -695,6 +779,7 @@ func (r *RIBManager) copyRefreshSessionLocked(peer uint64, metadata *peerMetadat
 		metadata.refreshOwner = previous.refreshOwner
 		metadata.refreshSession = previous.refreshSession
 		metadata.refreshOrdinary = previous.refreshOrdinary
+		metadata.ribFromDisable = previous.ribFromDisable
 	}
 }
 

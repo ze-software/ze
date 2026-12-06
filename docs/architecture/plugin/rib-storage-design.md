@@ -303,15 +303,42 @@ A late old-Session event cannot create a replacement destination.
 <!-- source: internal/component/bgp/plugins/rib/rib_selected_policy.go -- reofferExportPolicy, consumeExportPolicy -->
 <!-- source: internal/component/bgp/server/export_policy_event.go -- OnPeerExportPolicy -->
 
-The engine also sends `ordinary-replay-owned` to state observers of that
-captured UP. Adj-RIB-In records the peer state and reports readiness, but skips
-both received-route and FlowSpec automatic replay while ordinary selection owns
-the connection. This prevents retained but unresolved input from bypassing the
-current selection on reconnect. With no ordinary owner, existing RS/RR claims
-and per-peer unheld-role fallback still decide auxiliary replay. Explicit replay
-commands are unchanged.
-<!-- source: internal/component/bgp/server/selected_state.go -- selectedStatePeer -->
+The engine also sends `ordinary-replay-owned`, `rib-from-disable`, and
+`rib-to-disable` to state observers of that captured UP (and carries
+`rib-from-disable` on received ROUTE-REFRESH events). Adj-RIB-In records the
+peer state and reports readiness, but skips both received-route and FlowSpec
+automatic replay while `ordinary-replay-owned` or `rib-from-disable` is set
+(with `rib-from-disable`, `request bgp adj-rib-in replay <peer>` is also refused,
+naming the peer and the `rib from` line to remove). This prevents retained
+input from bypassing current selection on reconnect or reaching a peer excluded
+from the RIB. With neither flag set, existing RS/RR claims and per-peer
+unheld-role fallback still decide auxiliary replay.
+
+`bgp-rib` likewise skips peer-up SENT-history replay, aggregate replay,
+ROUTE-REFRESH handling, and `clear bgp rib out` resend for a peer whose current
+session carries `rib-from-disable` (the reactor answers that peer's refresh from
+its configured and direct tables), while still signaling session ready when a
+replay fence is armed. On every peer, `collectPeerUpReplay` leaves direct
+non-selected local-origin rows (`LocalOrigin && !Selected`) to the reactor at
+session up while retaining them in legacy refresh (`peerUp == false`).
+
+When a direct route currently holds a prefix slot on an ordinary destination,
+the engine answers `SelectRoutes` with `SelectedHeldBack`: `bgp-rib` keeps
+`acknowledged[key].possible` true (so the key stays eligible for hand-back and
+withdrawal) while marking `heldBack` true so the worker settles without retry
+and local-origin intake reports zero on-wire announcements. When the direct
+route is later withdrawn, the reactor hands the displaced prefix back through
+the prefix-restricted form of `request bgp rib refresh-selected`
+(`... family <afi/safi> prefix <key> ...`), which queues only those keys on the
+destination worker as fresh selected writes with no BoRR or EoRR markers and
+leaves keys with no current RIB winner unwritten.
+<!-- source: internal/component/bgp/server/selected_state.go -- selectedStatePeer, selectedRefreshPeer -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- handleStructuredState, handleState -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib_commands.go -- replayCommand -->
+<!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- collectGroupedRibOutRoutesFiltered -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_dispatch.go -- completeLocked -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh.go -- requestPrefixRefreshTarget -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- parseRefreshSelectedCommand, refreshSelected -->
 
 Ordinary Route Refresh carries its receiving Peer owner and exact Session
 through both public event rails. The existing destination worker coalesces at
@@ -1857,7 +1884,14 @@ remain in its accepted RIB.
 
 On the bridge ingest path (`handleReceivedStructured`, the in-process plugin),
 `bgp-adj-rib-in` stores one entry per received route, keyed by family, path
-identifier and the route the NLRI names. The plain unicast and multicast
+identifier and the route the NLRI names — except for a peer whose current
+session carries `rib-to-disable`. When a peer's UP event carries
+`rib-to-disable`, any pre-UP routes for that source are purged, subsequent
+structured and JSON UPDATEs from that session store nothing in `ribIn` or
+`pending` (so nothing is replayed or served to `replay-routes` / `replay-path`),
+validation decisions for it are ignored without early-decision buffering or
+drop-counter increments, and `routeEligible` returns `true` so live forwarding
+on `bgp-rr` or `bgp-rs` is not blocked while RPKI validation is active. The plain unicast and multicast
 families key on their prefix. Every other family is split by its registered
 `nlrisplit` splitter and keyed by the family's own decoder, never by reading its
 octets as an address: labeled unicast keys on the prefix behind its label stack,
@@ -1903,6 +1937,8 @@ left out are deleted before the next read, which costs the owner one empty page.
 <!-- source: internal/component/bgp/plugins/adj_rib_in/compact_key.go -- compactRouteKey, routeKeyFromNLRI -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_complex.go -- installComplexNLRIs, removeComplexNLRIs -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- handleReceived, buildReplayRoutes, walkReplayRoutes -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/source_state.go -- recordSourceStateWithFactsLocked, sourceDecisionAdmittedLocked -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib_eligibility.go -- routeEligible -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/replay_page.go -- buildReplayPage -->
 
 ### Selecting a session by its name

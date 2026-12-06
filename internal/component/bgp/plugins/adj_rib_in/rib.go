@@ -178,6 +178,12 @@ type AdjRIBInManager struct {
 	// peerUp tracks which peers are currently up.
 	peerUp map[netip.Addr]bool
 
+	// peerRIBFromDisable and peerRIBToDisable track address-level bus rib facts
+	// derived from active sessions (and observational owner-0 sessions).
+	// Protected by mu.
+	peerRIBFromDisable map[netip.Addr]bool
+	peerRIBToDisable   map[netip.Addr]bool
+
 	// seqCounter is the monotonic sequence counter for incremental replay.
 	seqCounter uint64
 
@@ -553,7 +559,7 @@ func runAdjRIBInPlugin(conn net.Conn) int {
 			case rpc.EventKindUnspecified, rpc.EventKindOpen, rpc.EventKindNotification,
 				rpc.EventKindKeepalive, rpc.EventKindRefresh, rpc.EventKindEOR,
 				rpc.EventKindBoRR, rpc.EventKindEoRR, rpc.EventKindSent,
-				rpc.EventKindNegotiated, rpc.EventKindCount:
+				rpc.EventKindNegotiated, rpc.EventKindUpdatePrePolicyOut, rpc.EventKindCount:
 				// These events do not change Adj-RIB-In.
 			default:
 				// The plugin event set is open; unknown events do not change Adj-RIB-In.
@@ -714,6 +720,9 @@ func (r *AdjRIBInManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 	source := receivedPeerOf(peerAddr, se.PeerOwner, se.ConnectionID)
 	r.mu.Lock()
 	defer r.unlockValidation()
+	if r.sourceRIBToDisabledLocked(source, se.ConnectionID) {
+		return
+	}
 	defer r.rememberValidationPeer(source, se.ConnectionID, validationPeer{
 		Name: se.PeerName, Group: se.PeerGroup, ASN: se.PeerAS, LocalAS: se.LocalAS,
 	})
@@ -916,7 +925,10 @@ func (r *AdjRIBInManager) handleStructuredState(se *rpc.StructuredEvent) {
 	isUp := state == rpc.SessionStateUp
 	initialReplay := se.InitialReplay
 
-	if !r.recordPeerState(peerAddr, isUp, se.PeerOwner, se.ConnectionID) {
+	if !r.recordPeerStateWithFacts(peerAddr, isUp, se.PeerOwner, se.ConnectionID, peerBusFacts{
+		ribFromDisable: se.RIBFromDisable,
+		ribToDisable:   se.RIBToDisable,
+	}) {
 		return
 	}
 
@@ -934,6 +946,13 @@ func (r *AdjRIBInManager) handleStructuredState(se *rpc.StructuredEvent) {
 	if se.OrdinaryReplayOwned {
 		// The ordinary owner replays current selection, including FlowSpec.
 		// Received input retained here can be ineligible for local forwarding.
+		r.signalSessionReady(peer, se.PeerAddress, initialReplay)
+		return
+	}
+	if se.RIBFromDisable {
+		// The peer's compiled bus rib block says `from disable`: replay neither
+		// stored routes nor FlowSpec rules, and still report session ready so
+		// End-of-RIB is not held.
 		r.signalSessionReady(peer, se.PeerAddress, initialReplay)
 		return
 	}
@@ -1075,7 +1094,7 @@ func (r *AdjRIBInManager) dispatch(event *bgp.Event) {
 	case rpc.EventKindUnspecified, rpc.EventKindOpen, rpc.EventKindNotification,
 		rpc.EventKindKeepalive, rpc.EventKindRefresh, rpc.EventKindEOR,
 		rpc.EventKindBoRR, rpc.EventKindEoRR, rpc.EventKindSent,
-		rpc.EventKindNegotiated, rpc.EventKindCount:
+		rpc.EventKindNegotiated, rpc.EventKindUpdatePrePolicyOut, rpc.EventKindCount:
 		// These events do not change Adj-RIB-In.
 	default:
 		// The plugin event set is open; unknown events do not change Adj-RIB-In.
@@ -1113,6 +1132,9 @@ func (r *AdjRIBInManager) handleReceived(event *bgp.Event) {
 	source := receivedPeerOf(peerAddr, event.PeerOwner, event.ConnectionID)
 	r.mu.Lock()
 	defer r.unlockValidation()
+	if r.sourceRIBToDisabledLocked(source, event.ConnectionID) {
+		return
+	}
 	defer r.rememberValidationPeer(source, event.ConnectionID, peer)
 
 	// The event's own next-hop is an address STRING, so it cannot express the
@@ -1333,7 +1355,10 @@ func (r *AdjRIBInManager) handleState(event *bgp.Event) {
 	isUp := state == stateUp
 	initialReplay := event.InitialReplay
 
-	if !r.recordPeerState(peerAddr, isUp, event.PeerOwner, event.ConnectionID) {
+	if !r.recordPeerStateWithFacts(peerAddr, isUp, event.PeerOwner, event.ConnectionID, peerBusFacts{
+		ribFromDisable: event.RIBFromDisable,
+		ribToDisable:   event.RIBToDisable,
+	}) {
 		return
 	}
 
@@ -1354,6 +1379,12 @@ func (r *AdjRIBInManager) handleState(event *bgp.Event) {
 		r.signalSessionReady(peer, event.GetPeerAddress(), initialReplay)
 		return
 	}
+	if event.RIBFromDisable {
+		// Match typed delivery: skip stored-route and FlowSpec replay while
+		// still signaling session ready so End-of-RIB is not held.
+		r.signalSessionReady(peer, event.GetPeerAddress(), initialReplay)
+		return
+	}
 	if !r.replayDrivenElsewhere(event.UnheldRoles) {
 		r.runPeerUpReplay(peer, event.GetPeerAddress(), event.PeerOwner, initialReplay)
 	}
@@ -1364,13 +1395,19 @@ func (r *AdjRIBInManager) handleState(event *bgp.Event) {
 // releases it, and answers whether it was admitted. A peer going down loses its
 // installed and pending routes. The caller's replay MUST run after this returns.
 func (r *AdjRIBInManager) recordPeerState(peerAddr netip.Addr, isUp bool, owner, connectionID uint64) bool {
+	return r.recordPeerStateWithFacts(peerAddr, isUp, owner, connectionID, peerBusFacts{})
+}
+
+// recordPeerStateWithFacts applies one peer's up or down together with the
+// session's bus rib-direction facts under the mutation owner.
+func (r *AdjRIBInManager) recordPeerStateWithFacts(peerAddr netip.Addr, isUp bool, owner, connectionID uint64, facts peerBusFacts) bool {
 	if err := r.admitMutation(false); err != nil {
 		return false
 	}
 	defer r.mutationMu.Unlock()
 
 	r.mu.Lock()
-	admitted := r.recordSourceStateLocked(peerAddr, isUp, owner, connectionID)
+	admitted := r.recordSourceStateWithFactsLocked(peerAddr, isUp, owner, connectionID, facts)
 	r.unlockValidation()
 	return admitted
 }

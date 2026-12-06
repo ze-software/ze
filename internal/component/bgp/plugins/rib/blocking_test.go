@@ -95,7 +95,7 @@ func TestRIBPluginSentEventsSurviveReplay(t *testing.T) {
 
 	// Step 1: Send a "sent" event to populate ribOut with a route.
 	// This is a "type":"sent" event — the rib plugin stores it in ribOut.
-	sentEvent := `{"type":"sent","peer-owner":1,"msg-id":1,"peer":{"address":"10.0.0.1","remote":{"address":"10.0.0.1","as":65001}},"route-meta":{"source-local":true},"origin":"igp","raw":{"pre-policy-rail":"announce","pre-policy-asn4":true},"ipv4/unicast":[{"next-hop":"1.1.1.1","action":"add","nlri":["10.0.0.0/24"]}]}`
+	sentEvent := `{"type":"sent","peer-owner":1,"msg-id":1,"peer":{"address":"10.0.0.1","remote":{"address":"10.0.0.1","as":65001}},"route-meta":{"source-local":true,"selected":true},"origin":"igp","raw":{"pre-policy-rail":"announce","pre-policy-asn4":true},"ipv4/unicast":[{"next-hop":"1.1.1.1","action":"add","nlri":["10.0.0.0/24"]}]}`
 	deliverEventSync(t, ctx, mux, sentEvent)
 
 	firstUpdateRoute := make(chan struct{})

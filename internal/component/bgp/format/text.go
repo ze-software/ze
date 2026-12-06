@@ -279,6 +279,9 @@ func AppendRouteRefresh(buf []byte, peer *plugin.PeerInfo, decoded DecodedRouteR
 	if peer.SelectedDestination {
 		buf = append(buf, " selected-destination true"...)
 	}
+	if peer.RIBFromDisable {
+		buf = append(buf, " rib-from-disable true"...)
+	}
 	buf = append(buf, " family "...)
 	buf = decoded.Family.AppendTo(buf)
 	buf = append(buf, '\n')
