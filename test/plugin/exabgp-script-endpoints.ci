@@ -101,7 +101,6 @@ for forbidden in ("exabgp {", "attach process", "exabgp-bridge", "plugin {"):
 for required in (
     "bus {",
     "endpoint p1 {",
-    'run "ze exabgp plugin --encoder json ./p1.sh"',
     "from [ /bgp/group/default/peer/peerA ]",
     "allow [ bgp:update ]",
     "message bgp:update {",
@@ -109,12 +108,20 @@ for required in (
     "value [ received ]",
     "to [ /bgp/group/default/peer/peerA ]",
     "endpoint p2 {",
-    'run "ze exabgp plugin ./p2.sh"',
     "from none",
     "to [ /bgp/group/default/peer/peerB ]",
 ):
     if required not in out:
         raise SystemExit(f"migrated.conf missing required clause {required!r}:\n{out}")
+
+import re
+if not re.search(r'run "ze exabgp plugin (?:--family \S+ )+--encoder json \./p1\.sh"', out):
+    raise SystemExit(f"migrated.conf missing explicit --family flags on p1 run line:\n{out}")
+if not re.search(r'run "ze exabgp plugin (?:--family \S+ )+\./p2\.sh"', out):
+    raise SystemExit(f"migrated.conf missing explicit --family flags on p2 run line:\n{out}")
+for fam in ("--family ipv4/unicast", "--family ipv6/unicast"):
+    if fam not in out:
+        raise SystemExit(f"migrated.conf missing expanded family flag {fam!r}:\n{out}")
 
 subprocess.check_call(["ze", "config", "validate", "migrated.conf"])
 print("OK: migrated.conf matches S17 bus endpoint structure and validates cleanly")

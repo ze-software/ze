@@ -1,0 +1,40 @@
+# Test: ze exabgp migrate refuses an ExaBGP config holding an untranslated node
+#
+# VALIDATES: AC-1, AC-2 — migration's runtime consumption ledger refuses an
+# untranslated ExaBGP config node with exit code 1 and an error naming the
+# ExaBGP path, why it was not translated, and the fix.
+# PREVENTS: `ze exabgp migrate` silently dropping unhandled ExaBGP statements
+# and exiting 0.
+
+stdin=config:terminator=EOF_STDIN
+bgp {
+	router-id 203.0.113.253
+}
+EOF_STDIN
+
+tmpfs=exabgp.conf:terminator=EOF_CONF
+process helper {
+	run ./helper.py;
+}
+neighbor 10.0.0.1 {
+	router-id 1.1.1.1;
+	local-address 10.0.0.2;
+	local-as 65001;
+	peer-as 65002;
+	api {
+		processes [ helper ];
+		receive {
+			update;
+			unknown-exabgp-event;
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze exabgp migrate exabgp.conf
+expect=exit:code=1
+expect=stderr:contains=neighbor 10.0.0.1
+expect=stderr:contains=unknown-exabgp-event
+expect=stderr:contains=cannot be migrated
+expect=stderr:contains=docs/exabgp/exabgp-migration.md
+reject=stderr:pattern=panic

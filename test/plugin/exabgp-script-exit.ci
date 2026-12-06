@@ -172,7 +172,7 @@ bus {
 	endpoint bgp-rib { internal bgp-rib; }
 	endpoint s1 {
 		external {
-			run "ze exabgp plugin --route-refresh ./s1-respawn.sh";
+			run "ze exabgp plugin --family ipv4/unicast --route-refresh ./s1-respawn.sh";
 		}
 		encoding json;
 		receive { from none; }
@@ -218,7 +218,7 @@ bus {
 	endpoint bgp-rib { internal bgp-rib; }
 	endpoint s1 {
 		external {
-			run "ze exabgp plugin --route-refresh ./s1-norespawn.sh";
+			run "ze exabgp plugin --family ipv4/unicast --route-refresh ./s1-norespawn.sh";
 			respawn false;
 		}
 		encoding json;
@@ -265,7 +265,7 @@ bus {
 	endpoint bgp-rib { internal bgp-rib; }
 	endpoint s1 {
 		external {
-			run "ze exabgp plugin --route-refresh ./s1-keep.sh";
+			run "ze exabgp plugin --family ipv4/unicast --route-refresh ./s1-keep.sh";
 			on-exit keep;
 			respawn false;
 		}
@@ -275,7 +275,7 @@ bus {
 	}
 	endpoint fence {
 		external {
-			run "ze exabgp plugin ./fence-r3.sh";
+			run "ze exabgp plugin --family ipv4/unicast ./fence-r3.sh";
 		}
 		encoding json;
 		receive { from none; }

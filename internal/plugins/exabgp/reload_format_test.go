@@ -37,7 +37,7 @@ func TestWrapperLiveReloadUpgradesEventFormat(t *testing.T) {
 	scriptPath := filepath.Join(dir, "wait.sh")
 	require.NoError(t, os.WriteFile(scriptPath, []byte("#!/bin/sh\nwhile IFS= read -r _; do :; done\n"), 0o700))
 
-	opts, _, err := parsePluginArgs([]string{"--encoder", "json", scriptPath}, io.Discard)
+	opts, _, err := parsePluginArgs([]string{"--family", "ipv4/unicast", "--encoder", "json", scriptPath}, io.Discard)
 	require.NoError(t, err)
 	reg, err := buildRegistration(opts.Families)
 	require.NoError(t, err)

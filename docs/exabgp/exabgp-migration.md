@@ -162,26 +162,42 @@ file/stdin forms remain available without a running daemon.
 <!-- source: internal/plugins/exabgp/migration_bytes.go -- migrationConfigBytes, migrationEnvironmentBytes -->
 <!-- source: internal/plugins/exabgp/yang/ze-exabgp-migration-cmd.yang -- migration-source, show exabgp migration -->
 
-A capability the migration does not translate (`multi-session`, `operational`,
-or any other keyword) is dropped with one warning per peer naming each one, and
-the rest of the config is converted. Ze supports neither BGP multi-session nor
-the OPERATIONAL message (`ai/META-DECISIONS.md`).
-<!-- source: internal/exabgp/migration/migrate_unimplemented.go -- untranslatedCapabilities, untranslatedCapabilityWarning -->
+Documented-difference features (`capability { multi-session; }`,
+`capability { operational; }`, and a neighbor-level `operational { ... }`
+block) emit one warning per peer naming the feature and
+`docs/exabgp/exabgp-differences.md`, and the rest of the config is converted.
+Ze supports neither BGP multi-session nor the OPERATIONAL message
+(`ai/META-DECISIONS.md`). ExaBGP's `capability { aigp; }` knob also warns and
+is dropped (RFC 7311 defines no BGP OPEN capability code for AIGP).
+
+Any other ExaBGP configuration node that `ze exabgp migrate` has no translator
+for is **refused** rather than dropped silently. A runtime consumption ledger
+records every leaf, multi-value, container, and list entry consumed during
+translation (including accepted no-ops such as `auto-flush` and documented
+differences such as `operational` and `multi-session`), then walks the input
+tree and fails with the unconsumed ExaBGP path, why it was not translated, and
+how to fix it (remove or replace the setting in the ExaBGP config, or configure
+the equivalent Ze setting after migration).
+<!-- source: internal/exabgp/migration/migrate_unimplemented.go -- untranslatedCapabilities, untranslatedCapabilityWarning, operationalBlockWarning -->
+<!-- source: internal/exabgp/migration/migrate_ledger.go -- consumptionLedger, untranslatedNodeError -->
 
 Each ExaBGP `process` block becomes one ordinary external bus endpoint under
-`bus { endpoint <name> { external { run "ze exabgp plugin [options] <cmd> [args...]"; } } }`.
+`bus { endpoint <name> { external { run "ze exabgp plugin --family <afi>/<safi> [options] <cmd> [args...]"; } } }`.
 There is no `exabgp` config root and no per-peer process attachment block: the endpoint's
 own `bus` filter (`send { to [...]; }`, `receive { from [...]; allow [...]; }`,
 and per-message `receive { message <name> { from [...]; tag direction [...]; } }`
-entries) carries the neighbor scope, and the wrapper's `run` line carries the
-virtual session capabilities (`--family`, `--route-refresh`, `--add-path`)
-derived from the neighbors naming the process, plus `--encoder` and `--form`
-modifiers where non-default (`docs/architecture/exabgp-bridge.md`). A quoted
+entries) carries the neighbor scope, and the wrapper's `run` line always carries
+explicit `--family` flags for every effective family of the neighbors naming the
+process (expanding omitted `family` blocks and `family { all; }` to all
+registered families, and `family { minimal; }` to the peer's transport unicast
+family), alongside `--route-refresh`, `--add-path`, `--encoder`, and `--form`
+modifiers where applicable (`docs/architecture/exabgp-bridge.md`). A quoted
 argument on the ExaBGP `run` line stays one argument: `run python3
 /opt/inject.py "two words";` preserves the argument boundary inside the wrapper
 command line.
 <!-- source: internal/exabgp/migration/migrate.go -- migrateProcesses -->
-<!-- source: internal/exabgp/migration/migrate_bus.go -- buildWrapperRunCommand, populateEndpointBusFilters -->
+<!-- source: internal/exabgp/migration/migrate_bus.go -- buildWrapperRunCommand, extractNeighborCaps, populateEndpointBusFilters -->
+<!-- source: internal/exabgp/migration/migrate_family.go -- effectiveNeighborFamilies -->
 
 A process block's `respawn` leaf becomes `external { respawn false; }` when
 explicitly disabled (`true` is both ExaBGP's default and what the wrapper's
@@ -221,15 +237,16 @@ twice both name several templates, as in ExaBGP.
 |----------------------|-----------------------------|
 | Routes: `static`, `announce`, `flow` and `l2vpn` blocks | The routes of every template and the neighbor's own. Two flow routes with one name, and two `vpls { }` blocks with no name, stay two routes |
 | `api` and `process` blocks | Every block of every template and of the neighbor |
-| A `capability`, `family` or `nexthop` block | The neighbor's block, whole. ExaBGP merges these blocks keyword by keyword, so write in the neighbor's block every keyword of the template's block that it must keep |
+| A `capability`, `family` or `nexthop` block | Both blocks merged keyword by keyword: keywords present only in the template or only in the neighbor both survive, and on conflict the neighbor's statement wins (matching ExaBGP 6.0 `resolve.py`) |
 | A leaf, such as `hold-time` | The value set first: the neighbor's, then the value of the template listed first |
 
-ExaBGP 6.0 reads a leaf the same way. ExaBGP 4.2 and 5.0 kept the value of the
-last template that set it, over the neighbor's own. When the values differ,
-`ze exabgp migrate` prints one warning that names the neighbor, the templates
-and the leaf, and never the values. To choose the value yourself, set the leaf
-once, on the neighbor or in one template, and migrate again.
-<!-- source: internal/exabgp/migration/migrate.go -- expandInheritance, overlayNeighbor, inheritedLeafWarning, neighborBlocksReplaced -->
+ExaBGP 6.0 reads a leaf and merged capability/nexthop conflict the same way.
+ExaBGP 4.2 and 5.0 kept the value of the last template that set it, over the
+neighbor's own. When the values differ, `ze exabgp migrate` prints one warning
+that names the neighbor, the templates and the leaf or keyword, and never the
+values. To choose the value yourself, set the leaf once, on the neighbor or in
+one template, and migrate again.
+<!-- source: internal/exabgp/migration/migrate.go -- expandInheritance, overlayNeighbor, overlayCapability, overlayNexthop, inheritedLeafWarning -->
 <!-- source: internal/exabgp/migration/yang/exabgp.yang -- inherit -->
 
 #### Explicit route-exchange policy
@@ -373,17 +390,22 @@ and stdout when invoked by hand for testing:
 
 ```bash
 # Standalone (hand testing on stdin/stdout, no connection to Ze)
-ze exabgp plugin /path/to/exabgp-plugin.py
+ze exabgp plugin --family ipv4/unicast /path/to/exabgp-plugin.py
 
-# In Ze config (one endpoint per script)
+# In Ze config (one endpoint per script; at least one --family flag is required)
 bus {
     endpoint exabgp-compat {
         external {
-            run "ze exabgp plugin /path/to/plugin.py";
+            run "ze exabgp plugin --family ipv4/unicast /path/to/plugin.py";
         }
     }
 }
 ```
+
+At least one `--family <afi>/<safi>` flag is required: `ze exabgp plugin`
+refuses to start when `--family` is omitted rather than silently narrowing to
+`ipv4/unicast` alone. `ze exabgp migrate` writes the explicit `--family` flags
+automatically from the migrated neighbor definitions.
 
 The wrapper translates bidirectionally:
 - Ze bus events -> ExaBGP JSON or text (to script stdin, selected by `--encoder`)
@@ -395,4 +417,4 @@ process manager restarts the endpoint according to `external { respawn }`. See
 
 ---
 
-**Updated:** 2026-12-05
+**Updated:** 2026-12-06

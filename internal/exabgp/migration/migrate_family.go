@@ -38,6 +38,42 @@ func minimalFamilyForAddr(addr string) []string {
 	return []string{"ipv4/unicast", "ipv6/unicast"}
 }
 
+func sortedRegisteredFamilies() []string {
+	names := family.RegisteredFamilyNames()
+	slices.Sort(names)
+	return names
+}
+
+// effectiveNeighborFamilies answers the sorted, deduplicated list of canonical
+// Ze family names for one ExaBGP neighbor.
+//
+// An omitted or empty family block, or one containing `all`, expands to every
+// registered family (matching ExaBGP's ParseFamily.all default). `minimal`
+// expands to the peer address's unicast family while preserving any other
+// explicit families merged from template inheritance.
+func effectiveNeighborFamilies(addr string, src *config.Tree) []string {
+	var keys []string
+	if src != nil {
+		keys = src.Values()
+	}
+	if len(keys) == 0 {
+		return sortedRegisteredFamilies()
+	}
+	if slices.Contains(keys, exabgpFamilyAll) {
+		return sortedRegisteredFamilies()
+	}
+	out := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if key == exabgpFamilyMinimal {
+			out = append(out, minimalFamilyForAddr(addr)...)
+			continue
+		}
+		out = append(out, convertFamilySyntax(key))
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // convertFamilyToList converts ExaBGP family syntax to ZeBGP list entries.
 // ExaBGP: "ipv4 unicast;" -> ZeBGP: session > family list: key="ipv4/unicast".
 // An omitted or empty block means every registered family, matching ExaBGP's
@@ -47,17 +83,7 @@ func minimalFamilyForAddr(addr string) []string {
 // refuses `all` beside any other family, so it is never one entry of several.
 // `family { minimal; }` selects only the peer address's own unicast family.
 func convertFamilyToList(addr string, src, dst *config.Tree) {
-	var keys []string
-	if src != nil {
-		keys = src.Values()
-	}
-	if slices.Contains(keys, exabgpFamilyMinimal) {
-		keys = minimalFamilyForAddr(addr)
-	} else if len(keys) == 0 || slices.Contains(keys, exabgpFamilyAll) {
-		keys = family.RegisteredFamilyNames()
-	}
-	// Registry enumeration and source values both need deterministic output.
-	slices.Sort(keys)
+	families := effectiveNeighborFamilies(addr, src)
 
 	// Families go into session > family.
 	sessionContainer := dst.GetContainer("session")
@@ -66,14 +92,7 @@ func convertFamilyToList(addr string, src, dst *config.Tree) {
 		dst.SetContainer("session", sessionContainer)
 	}
 
-	seen := make(map[string]bool, len(keys))
-	for _, key := range keys {
-		// Convert "ipv4 unicast" -> "ipv4/unicast".
-		converted := convertFamilySyntax(key)
-		if seen[converted] {
-			continue
-		}
-		seen[converted] = true
+	for _, converted := range families {
 		// Every family requires prefix { maximum N; } (RFC 4486).
 		// Use 10000 as a sensible default for migrated configs.
 		familyTree := config.NewTree()

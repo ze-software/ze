@@ -128,7 +128,7 @@ bus {
 	endpoint bgp-rib { internal bgp-rib; }
 	endpoint a {
 		external {
-			run "ze exabgp plugin ./ep-a1.sh";
+			run "ze exabgp plugin --family ipv4/unicast ./ep-a1.sh";
 			respawn false;
 		}
 		encoding json;
@@ -137,7 +137,7 @@ bus {
 	}
 	endpoint b {
 		external {
-			run "ze exabgp plugin ./ep-b1.sh";
+			run "ze exabgp plugin --family ipv4/unicast ./ep-b1.sh";
 		}
 		encoding json;
 		receive { from none; }
@@ -185,7 +185,7 @@ bus {
 	endpoint bgp-rib { internal bgp-rib; }
 	endpoint a {
 		external {
-			run "ze exabgp plugin ./ep-a2.sh";
+			run "ze exabgp plugin --family ipv4/unicast ./ep-a2.sh";
 			on-exit keep;
 			respawn false;
 		}
@@ -195,7 +195,7 @@ bus {
 	}
 	endpoint b2 {
 		external {
-			run "ze exabgp plugin ./ep-b2.sh";
+			run "ze exabgp plugin --family ipv4/unicast ./ep-b2.sh";
 		}
 		encoding json;
 		receive { from none; }

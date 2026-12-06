@@ -49,7 +49,7 @@ for k in list(env):
         env.pop(k, None)
 
 proc = subprocess.Popen(
-    ["ze", "exabgp", "plugin", script_path],
+    ["ze", "exabgp", "plugin", "--family", "ipv4/unicast", script_path],
     stdin=subprocess.PIPE,
     stdout=subprocess.PIPE,
     stderr=subprocess.PIPE,

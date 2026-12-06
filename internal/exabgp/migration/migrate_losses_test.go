@@ -392,3 +392,165 @@ func TestMigrateInheritList(t *testing.T) {
 		})
 	}
 }
+
+// TestMigrateInheritMergesCapabilityFamilyNexthop migrates a neighbor with
+// `inherit` whose own `capability`, `family`, and `nexthop` blocks coexist with
+// the template's blocks of the same name.
+//
+// VALIDATES: AC-15. Keywords present only in the template or only in the
+// neighbor both survive in the migrated peer, and on keyword conflicts the
+// neighbor's statement wins (matching ExaBGP 6.0 resolve.py).
+// PREVENTS: overlayNeighbor replacing a template's capability, family, or
+// nexthop block whole when the inheriting neighbor defines its own.
+func TestMigrateInheritMergesCapabilityFamilyNexthop(t *testing.T) {
+	t.Run("capability-family-nexthop-merged-neighbor-wins", func(t *testing.T) {
+		tmpl := "\t\tcapability {\n" +
+			"\t\t\troute-refresh;\n" +
+			"\t\t\tgraceful-restart 120;\n" +
+			"\t\t}\n" +
+			"\t\tfamily {\n" +
+			"\t\t\tipv4 unicast;\n" +
+			"\t\t}\n" +
+			"\t\tnexthop {\n" +
+			"\t\t\tipv4 unicast ipv6;\n" +
+			"\t\t}\n"
+		neighbor := "\tcapability {\n" +
+			"\t\tgraceful-restart 60;\n" +
+			"\t\tadd-path send;\n" +
+			"\t}\n" +
+			"\tfamily {\n" +
+			"\t\tipv6 unicast;\n" +
+			"\t}\n" +
+			"\tnexthop {\n" +
+			"\t\tipv4 multicast ipv6;\n" +
+			"\t}\n"
+
+		result := migrateResult(t, inheritingConfig(tmpl, neighbor))
+		output := SerializeTree(result.Tree)
+
+		// Capability: template's route-refresh + neighbor's add-path + neighbor's GR 60.
+		assert.Contains(t, output, "route-refresh enable")
+		assert.Contains(t, output, "direction send")
+		assert.Contains(t, output, "restart-time 60")
+		assert.NotContains(t, output, "restart-time 120")
+
+		// Family: both ipv4/unicast and ipv6/unicast survive.
+		assert.Contains(t, output, "ipv4/unicast {")
+		assert.Contains(t, output, "ipv6/unicast {")
+
+		// Nexthop: both template's ipv4/unicast ipv6 and neighbor's ipv4/multicast ipv6 survive.
+		assert.Contains(t, output, "ipv4/unicast ipv6")
+		assert.Contains(t, output, "ipv4/multicast ipv6")
+
+		// Scalar conflict warning emitted for graceful-restart.
+		said := scalarWarnings(result)
+		require.Len(t, said, 1, "warnings: %q", result.Warnings)
+		assert.Contains(t, said[0], "capability graceful-restart")
+	})
+
+	t.Run("capability-cross-form-and-subcontainer-merge", func(t *testing.T) {
+		tmpl := "\t\tcapability {\n" +
+			"\t\t\tgraceful-restart { restart-time 120; }\n" +
+			"\t\t\tadd-path { send true; }\n" +
+			"\t\t}\n" +
+			"\t\tfamily {\n" +
+			"\t\t\tminimal;\n" +
+			"\t\t}\n" +
+			"\t\tnexthop {\n" +
+			"\t\t\tipv4 unicast ipv6;\n" +
+			"\t\t}\n"
+		neighbor := "\tcapability {\n" +
+			"\t\tgraceful-restart 45;\n" +
+			"\t\tadd-path { receive true; }\n" +
+			"\t}\n" +
+			"\tfamily {\n" +
+			"\t\tipv6 unicast;\n" +
+			"\t}\n" +
+			"\tnexthop {\n" +
+			"\t\tipv4 unicast ipv4;\n" +
+			"\t}\n"
+
+		result := migrateResult(t, inheritingConfig(tmpl, neighbor))
+		output := SerializeTree(result.Tree)
+
+		assert.Contains(t, output, "restart-time 45")
+		assert.NotContains(t, output, "restart-time 120")
+		assert.Contains(t, output, "direction send/receive")
+		assert.Contains(t, output, "ipv4/unicast {")
+		assert.Contains(t, output, "ipv6/unicast {")
+		assert.Contains(t, output, "ipv4/unicast ipv4")
+		assert.NotContains(t, output, "ipv4/unicast ipv6")
+	})
+}
+
+// TestMigrateWarnsOnInputCapabilitiesAndOperational verifies that `ze exabgp
+// migrate` reads `capability multi-session`, `capability operational`, and a
+// neighbor-level `operational { ... }` block from the input tree and emits
+// documented-difference notices naming docs/exabgp/exabgp-differences.md
+// without aborting migration of the rest of the neighbor.
+//
+// VALIDATES: AC-4. Warnings fire from the input tree and point operators to
+// docs/exabgp/exabgp-differences.md; supported capabilities emit no notice.
+// PREVENTS: silent loss of operational/multi-session declarations or warnings
+// that omit the documented-differences reference.
+func TestMigrateWarnsOnInputCapabilitiesAndOperational(t *testing.T) {
+	t.Run("capability-multi-session-and-operational", func(t *testing.T) {
+		input := `
+neighbor 10.0.0.1 {
+	local-as 65001;
+	peer-as 65002;
+	capability {
+		route-refresh;
+		multi-session enable;
+		operational enable;
+	}
+}
+`
+		result := migrateResult(t, input)
+		said := strings.Join(result.Warnings, "\n")
+		assert.Contains(t, said, "multi-session")
+		assert.Contains(t, said, "operational")
+		assert.Contains(t, said, exabgpDiffDocPath)
+
+		output := SerializeTree(result.Tree)
+		assert.Contains(t, output, "route-refresh enable")
+		assert.NotContains(t, output, "multi-session")
+		assert.NotContains(t, output, "operational")
+	})
+
+	t.Run("neighbor-operational-block-warns-and-migrates", func(t *testing.T) {
+		tree := config.NewTree()
+		neighbor := config.NewTree()
+		neighbor.Set("local-as", "65001")
+		neighbor.Set("peer-as", "65002")
+		opBlock := config.NewTree()
+		opBlock.Set("advisory ipv4 unicast hello", configTrue)
+		neighbor.SetContainer("operational", opBlock)
+		tree.AddListEntry("neighbor", "10.0.0.1", neighbor)
+
+		result, err := MigrateFromExaBGP(tree)
+		require.NoError(t, err)
+
+		said := strings.Join(result.Warnings, "\n")
+		assert.Contains(t, said, "operational")
+		assert.Contains(t, said, exabgpDiffDocPath)
+		assert.NotContains(t, SerializeTree(result.Tree), "operational")
+	})
+
+	t.Run("parsed-neighbor-operational-block", func(t *testing.T) {
+		input := `
+neighbor 10.0.0.1 {
+	local-as 65001;
+	peer-as 65002;
+	operational {
+		advisory ipv4 unicast "hello";
+	}
+}
+`
+		result := migrateResult(t, input)
+		said := strings.Join(result.Warnings, "\n")
+		assert.Contains(t, said, "operational")
+		assert.Contains(t, said, exabgpDiffDocPath)
+		assert.NotContains(t, SerializeTree(result.Tree), "operational")
+	})
+}

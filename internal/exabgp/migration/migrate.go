@@ -84,9 +84,10 @@ func MigrateFromExaBGPWithOptions(tree *config.Tree, opts MigrateOptions) (*Migr
 	result := &MigrateResult{
 		Tree: config.NewTree(),
 	}
+	ledger := newConsumptionLedger()
 
 	// Collect templates for inheritance expansion.
-	templates := collectTemplates(tree)
+	templates := collectTemplatesWithLedger(tree, ledger)
 
 	// Check if we need the RIB endpoint.
 	if needsRIBPlugin(tree) {
@@ -95,16 +96,22 @@ func MigrateFromExaBGPWithOptions(tree *config.Tree, opts MigrateOptions) (*Migr
 	}
 
 	// Migrate ExaBGP process definitions -> external bus endpoint metadata.
-	processes, endpointNames := migrateProcesses(tree, result)
-	apiVersion4 := isExaBGPAPIVersion4(tree, opts.IgnoreProcessEnv)
+	processes, endpointNames := migrateProcesses(tree, result, ledger)
+	apiVersion4 := isExaBGPAPIVersion4(tree, opts.IgnoreProcessEnv, ledger)
 
 	// Migrate neighbors -> peers (with template expansion) and emit script endpoints.
-	if err := migrateNeighbors(tree, result, processes, endpointNames, apiVersion4, templates); err != nil {
+	if err := migrateNeighbors(tree, result, processes, endpointNames, apiVersion4, templates, ledger); err != nil {
 		return nil, err
 	}
 
 	// Copy other top-level items (excluding templates - they're expanded)
 	copyOtherItems(tree, result)
+
+	// Refuse any input node that no translator, no-op, or documented-difference
+	// notice consumed.
+	if err := ledger.check(tree, ""); err != nil {
+		return nil, err
+	}
 
 	// ExaBGP builds UPDATEs per-peer with no cross-peer sharing.
 	// Disable update groups to preserve this behavior in migrated configs.
@@ -118,15 +125,23 @@ func MigrateFromExaBGPWithOptions(tree *config.Tree, opts MigrateOptions) (*Migr
 // the name the operator wrote, which is the name an `inherit` statement
 // gives, never under the storage key of its entry.
 func collectTemplates(tree *config.Tree) map[string]*config.Tree {
+	return collectTemplatesWithLedger(tree, nil)
+}
+
+func collectTemplatesWithLedger(tree *config.Tree, ledger *consumptionLedger) map[string]*config.Tree {
 	templates := make(map[string]*config.Tree)
 
 	tmpl := tree.GetContainer("template")
 	if tmpl == nil {
 		return templates
 	}
+	ledger.markContainer(tree, "template")
 
-	// Templates contain neighbor definitions.
+	// Templates contain neighbor definitions. Each inherited template's nodes
+	// are audited after expansion into every inheriting neighbor's tree.
 	for _, entry := range tmpl.GetListOrdered("neighbor") {
+		ledger.markListEntry(tmpl, "neighbor", entry.Key)
+		ledger.markSubtree(entry.Value)
 		templates[tmpl.ListEntryKey("neighbor", entry.Key)] = entry.Value
 	}
 
@@ -203,7 +218,7 @@ func neighborNeedsRIB(neighborTree *config.Tree) bool {
 //
 // It returns the ordered migrated processes and a map from each ExaBGP process
 // name to the sanitized bus endpoint name chosen by endpointProcessNames.
-func migrateProcesses(tree *config.Tree, result *MigrateResult) (processes []migratedProcess, endpointNames map[string]string) {
+func migrateProcesses(tree *config.Tree, result *MigrateResult, ledger *consumptionLedger) (processes []migratedProcess, endpointNames map[string]string) {
 	processes = make([]migratedProcess, 0, 2)
 	carried := make([]string, 0, 2)
 	for _, entry := range tree.GetListOrdered("process") {
@@ -220,6 +235,17 @@ func migrateProcesses(tree *config.Tree, result *MigrateResult) (processes []mig
 		if len(argv) == 0 {
 			continue
 		}
+		ledger.markListEntry(tree, "process", entry.Key)
+		ledger.markValue(entry.Value, "run")
+		if _, ok := entry.Value.Get("encoder"); ok {
+			ledger.markValue(entry.Value, "encoder")
+		}
+		if _, ok := entry.Value.Get("respawn"); ok {
+			ledger.markValue(entry.Value, "respawn")
+		}
+		if _, ok := entry.Value.Get("on-exit"); ok {
+			ledger.markValue(entry.Value, "on-exit")
+		}
 		runCmd := bridge.JoinCommandLine(argv)
 		result.Processes = append(result.Processes, ExternalProcess{
 			Name:   entry.Key,
@@ -227,7 +253,8 @@ func migrateProcesses(tree *config.Tree, result *MigrateResult) (processes []mig
 		})
 		encoder, err := exabgpEncoder(entry.Value)
 		if err != nil {
-			result.Warnings = append(result.Warnings, fmt.Sprintf("process %s: %v", entry.Key, err))
+			var wb textbuf.Buffer
+			result.Warnings = append(result.Warnings, wb.Str("process ").Str(entry.Key).Str(": ").Err(err).String())
 		}
 		endpointName := endpointNames[entry.Key]
 		if endpointName != entry.Key {
@@ -305,6 +332,7 @@ func migrateNeighbors(
 	endpointNames map[string]string,
 	apiVersion4 bool,
 	templates map[string]*config.Tree,
+	ledger *consumptionLedger,
 ) error {
 	// Track which group each peer belongs to.
 	groups := make(map[string]*config.Tree) // group name -> group tree
@@ -321,6 +349,7 @@ func migrateNeighbors(
 
 	// Use ordered iteration for deterministic output.
 	for _, entry := range tree.GetListOrdered("neighbor") {
+		ledger.markListEntry(tree, "neighbor", entry.Key)
 		// The address as the operator wrote it, not the storage key of the entry.
 		addr := tree.ListEntryKey("neighbor", entry.Key)
 		neighborTree := entry.Value
@@ -329,6 +358,7 @@ func migrateNeighbors(
 		// inherits, the first one listed when it inherits several.
 		groupName := "default"
 		if inherited := neighborTree.GetSlice(inheritLeaf); len(inherited) > 0 {
+			ledger.markValue(neighborTree, inheritLeaf)
 			groupName = sanitizeGroupName(inherited[0])
 			for _, tmplName := range inherited {
 				expandedRoutes += templateRouteCounts[tmplName]
@@ -344,12 +374,15 @@ func migrateNeighbors(
 		if err != nil {
 			return err
 		}
+		if len(expandedTree.GetSlice(inheritLeaf)) > 0 {
+			ledger.markValue(expandedTree, inheritLeaf)
+		}
 
 		// Derive a globally unique, YANG-valid peer name.
 		peerName := uniquePeerName(expandedTree, &peerCounter, usedPeerNames)
 
 		// Convert neighbor to peer.
-		peer, err := migrateSingleNeighbor(expandedTree, addr, peerName, result)
+		peer, err := migrateSingleNeighbor(expandedTree, addr, peerName, result, ledger)
 		if err != nil {
 			return fmt.Errorf("neighbor %s: %w", addr, err)
 		}
@@ -374,7 +407,7 @@ func migrateNeighbors(
 
 		// Collect ExaBGP api / process bindings for bus endpoint filters and
 		// virtual session capability options.
-		bound, err := collectProcessBindings(expandedTree, endpointNames, result.Processes)
+		bound, err := collectProcessBindingsWithLedger(expandedTree, endpointNames, result.Processes, ledger)
 		if err != nil {
 			return fmt.Errorf("neighbor %s: %w", addr, err)
 		}
@@ -382,6 +415,17 @@ func migrateNeighbors(
 		peerPath := pathBuf.Str("/bgp/group/").Str(groupName).Str("/peer/").Str(peerName).String()
 		if err := endpoints.record(peerPath, addr, extractNeighborCaps(expandedTree, addr), bound); err != nil {
 			return err
+		}
+
+		// Audit the expanded neighbor tree so any untranslated node from either
+		// the neighbor or an inherited template is refused with its ExaBGP path.
+		var neighborPrefix textbuf.Buffer
+		neighborPrefix.Str("neighbor ").Str(addr)
+		if err := ledger.check(expandedTree, neighborPrefix.String()); err != nil {
+			return err
+		}
+		if expandedTree != neighborTree {
+			ledger.markSubtree(neighborTree)
 		}
 
 		// Any route an API process announces can name a watchdog
@@ -572,31 +616,23 @@ func sanitizePeerName(s string) string {
 // neighbor inherits: one name, a list, or the statement repeated.
 const inheritLeaf = "inherit"
 
-// neighborBlocksReplaced names the neighbor blocks whose own copy replaces an
-// inherited one whole, where every other block is merged beside it. ExaBGP
-// merges these three by keyword too (Scope.transfer); the migration has always
-// replaced them, and merging a capability block needs its value keywords
-// (`graceful-restart 120;`) told apart from a list of routes, because a merge
-// appends both and the capability reader takes the first.
-var neighborBlocksReplaced = []string{"capability", "family", "nexthop"}
-
 // expandInheritance answers the neighbor with the templates it inherits merged
 // in, or the neighbor itself when it inherits none. A name no template carries
 // inherits nothing, as in ExaBGP. addr names the neighbor in a warning.
 //
 // ExaBGP merges each template into the neighbor (Scope.transfer in 4.2 and
 // 5.0, transfer in 6.0 configuration/grammar/tree/resolve.py): a list is
-// extended, so the routes and the api blocks of both sides add up, and a
-// section is merged by the same rule. So everything the neighbor holds reaches
-// the merged tree, every leaf, container and list, read from the neighbor
-// itself: a list of names here is what dropped its l2vpn and flow blocks.
+// extended, so the routes and the api blocks of both sides add up, and every
+// section (`capability`, `family`, `nexthop`, routes, etc.) is merged by the
+// same rule. So everything the neighbor holds reaches the merged tree, every
+// leaf, container and list, read from the neighbor itself.
 //
-// Which side wins a leaf both set differs by version. In 6.0 what is set first
-// wins: the neighbor, then each template in the order listed ("what the
-// neighbor already has wins", resolve.py). In 4.2 and 5.0 each template's
-// value overwrote the one before it, the neighbor's included. The migration
-// follows 6.0, and warns when the values differ, because a neighbor that ran
-// under 4.2 or 5.0 then changes value.
+// Which side wins a leaf or capability keyword both set differs by version. In
+// 6.0 what is set first wins: the neighbor, then each template in the order
+// listed ("what the neighbor already has wins", resolve.py). In 4.2 and 5.0
+// each template's value overwrote the one before it, the neighbor's included.
+// The migration follows 6.0, and warns when the values differ, because a
+// neighbor that ran under 4.2 or 5.0 then changes value.
 func expandInheritance(addr string, neighbor *config.Tree, templates map[string]*config.Tree, result *MigrateResult) (*config.Tree, error) {
 	return expandInheritanceVisited(addr, neighbor, templates, make(map[string]bool), result)
 }
@@ -658,15 +694,16 @@ func expandInheritanceVisited(addr string, neighbor *config.Tree, templates map[
 }
 
 // overlayNeighbor lays the neighbor or template block over on top of merged,
-// and answers the leaves over sets to another value than merged held.
+// and answers the leaves or capability/nexthop keywords over sets to another
+// value than merged held.
 //
-// A leaf of over replaces the one merged holds. A container of over is merged
-// beside the one merged holds, its routes after the routes already there, a
-// list the ExaBGP schema declares a sequence keeping an entry written under a
-// name the other side used too (two flow routes named alike, two nameless
-// vpls blocks); the blocks of neighborBlocksReplaced replace it instead. Every
-// entry of a list of over is added after the entries merged holds: ExaBGP
-// unions the api blocks of a template and of its neighbor
+// A leaf of over replaces the one merged holds. Every container of over —
+// including `capability`, `family`, and `nexthop` — is merged keyword by
+// keyword with over winning on conflict (matching ExaBGP 6.0 resolve.py). A
+// list the ExaBGP schema declares a sequence keeps entries written under a
+// name the other side used too (two flow routes named alike, two nameless vpls
+// blocks). Every entry of a list of over is added after the entries merged
+// holds: ExaBGP unions the api blocks of a template and of its neighbor
 // (ParseAPI.flatten, src/exabgp/configuration/neighbor/api.py), and duplicate
 // peer references for one process are merged in scriptEndpointSet.record.
 func overlayNeighbor(merged, over *config.Tree) ([]string, error) {
@@ -683,13 +720,20 @@ func overlayNeighbor(merged, over *config.Tree) ([]string, error) {
 	}
 
 	for _, name := range over.ContainerNames() {
-		block := over.GetContainer(name).Clone()
-		if slices.Contains(neighborBlocksReplaced, name) {
-			merged.SetContainer(name, block)
-			continue
-		}
-		if err := merged.MergeContainer(name, block, neighborBlockSchema(name)); err != nil {
-			return nil, err
+		switch name {
+		case "capability":
+			capDiff, err := overlayCapability(merged, over.GetContainer(name))
+			if err != nil {
+				return nil, err
+			}
+			differing = append(differing, capDiff...)
+		case "nexthop":
+			differing = append(differing, overlayNexthop(merged, over.GetContainer(name))...)
+		default:
+			block := over.GetContainer(name).Clone()
+			if err := merged.MergeContainer(name, block, neighborBlockSchema(name)); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -700,6 +744,109 @@ func overlayNeighbor(merged, over *config.Tree) ([]string, error) {
 	}
 
 	return differing, nil
+}
+
+const capabilityPrefix = "capability "
+
+// overlayCapability merges overCap into merged's `capability` container keyword
+// by keyword with overCap winning on conflict, including across scalar, flex
+// value (`multiValues`), and sub-container representations of one keyword.
+func overlayCapability(merged, overCap *config.Tree) ([]string, error) {
+	mergedCap := merged.GetContainer("capability")
+	if mergedCap == nil {
+		merged.SetContainer("capability", overCap.Clone())
+		return nil, nil
+	}
+
+	var differing []string
+	seen := make(map[string]bool)
+	for _, names := range [][]string{overCap.Values(), overCap.MultiValueNames()} {
+		for _, key := range names {
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			value, _ := overCap.GetFlex(key)
+			if mergedCap.GetContainer(key) != nil {
+				differing = append(differing, capabilityPrefix+key)
+				mergedCap.DeleteContainer(key)
+			} else if held, ok := mergedCap.GetFlex(key); ok && held != value {
+				differing = append(differing, capabilityPrefix+key)
+			}
+			mergedCap.ReplaceFlexValue(key, value)
+		}
+	}
+
+	capSchema := neighborBlockSchema("capability")
+	for _, key := range overCap.ContainerNames() {
+		overSub := overCap.GetContainer(key)
+		if _, hasFlex := mergedCap.GetFlex(key); hasFlex {
+			differing = append(differing, capabilityPrefix+key)
+			mergedCap.Delete(key)
+			mergedCap.SetContainer(key, overSub.Clone())
+			continue
+		}
+		mergedSub := mergedCap.GetContainer(key)
+		if mergedSub == nil {
+			mergedCap.SetContainer(key, overSub.Clone())
+			continue
+		}
+		for _, leaf := range overSub.Values() {
+			ov, _ := overSub.Get(leaf)
+			if held, ok := mergedSub.Get(leaf); ok && held != ov {
+				var tb textbuf.Buffer
+				differing = append(differing, tb.Str(capabilityPrefix).Str(key).Byte(' ').Str(leaf).String())
+			}
+		}
+		var subSchema config.ChildProvider
+		if capSchema != nil {
+			if child, ok := capSchema.Get(key).(config.ChildProvider); ok {
+				subSchema = child
+			}
+		}
+		if err := mergedCap.MergeContainer(key, overSub.Clone(), subSchema); err != nil {
+			return nil, err
+		}
+	}
+
+	return differing, nil
+}
+
+// overlayNexthop merges overNH into merged's `nexthop` container entry by
+// entry. Two entries naming the same `<afi> <safi>` with different next-hop
+// AFIs keep overNH's statement (matching ExaBGP 6.0).
+func overlayNexthop(merged, overNH *config.Tree) []string {
+	mergedNH := merged.GetContainer("nexthop")
+	if mergedNH == nil {
+		merged.SetContainer("nexthop", overNH.Clone())
+		return nil
+	}
+
+	var differing []string
+	for _, key := range overNH.Values() {
+		val, _ := overNH.Get(key)
+		overParts := strings.Fields(key)
+		if len(overParts) == 3 {
+			overFam := convertFamilySyntax(overParts[0] + " " + overParts[1])
+			for _, heldKey := range mergedNH.Values() {
+				heldParts := strings.Fields(heldKey)
+				if len(heldParts) != 3 {
+					continue
+				}
+				heldFam := convertFamilySyntax(heldParts[0] + " " + heldParts[1])
+				if heldFam != overFam {
+					continue
+				}
+				if heldParts[2] != overParts[2] {
+					mergedNH.Delete(heldKey)
+					var tb textbuf.Buffer
+					differing = append(differing, tb.Str("nexthop ").Str(overParts[0]).Byte(' ').Str(overParts[1]).String())
+				}
+			}
+		}
+		mergedNH.Set(key, val)
+	}
+	return differing
 }
 
 // neighborBlockSchema answers the ExaBGP schema of the block name of a
@@ -744,7 +891,7 @@ func inheritedLeafWarning(addr string, templates []string, leaf string) string {
 //   - group-updates -> behavior > group-updates
 //   - manual-eor -> behavior > manual-eor
 //   - local-link-local -> session > link-local <addr>
-func copySimpleFields(src, dst *config.Tree) {
+func copySimpleFields(src, dst *config.Tree, ledger *consumptionLedger) {
 	// Fields that remain as direct leaves on the peer.
 	directFields := []string{
 		"description",
@@ -752,6 +899,7 @@ func copySimpleFields(src, dst *config.Tree) {
 
 	for _, field := range directFields {
 		if v, ok := src.Get(field); ok {
+			ledger.markValue(src, field)
 			dst.Set(field, v)
 		}
 	}
@@ -759,6 +907,9 @@ func copySimpleFields(src, dst *config.Tree) {
 	// ExaBGP "hold-time" -> Ze "timer > receive-hold-time". The leaf is written
 	// for every neighbor, stated or not, because the two defaults differ:
 	// exabgpHoldTime answers ExaBGP's 180 where ze's own leaf would answer 90.
+	if _, ok := src.Get("hold-time"); ok {
+		ledger.markValue(src, "hold-time")
+	}
 	timerContainer := config.NewTree()
 	timerContainer.Set("receive-hold-time", exabgpHoldTime(src))
 	dst.SetContainer("timer", timerContainer)
@@ -770,6 +921,7 @@ func copySimpleFields(src, dst *config.Tree) {
 	// changes no behavior is worse in a migrated config than in a schema: the
 	// operator reads it back as a setting that took effect.
 	if v, ok := src.Get("local-link-local"); ok {
+		ledger.markValue(src, "local-link-local")
 		sessionContainer := dst.GetContainer("session")
 		if sessionContainer == nil {
 			sessionContainer = config.NewTree()
@@ -780,6 +932,7 @@ func copySimpleFields(src, dst *config.Tree) {
 
 	// ExaBGP "router-id" -> Ze session > router-id
 	if v, ok := src.Get("router-id"); ok {
+		ledger.markValue(src, "router-id")
 		sessionContainer := dst.GetContainer("session")
 		if sessionContainer == nil {
 			sessionContainer = config.NewTree()
@@ -790,6 +943,7 @@ func copySimpleFields(src, dst *config.Tree) {
 
 	// ExaBGP "ttl-security" -> Ze connection > ttl > max
 	if v, ok := src.Get("ttl-security"); ok {
+		ledger.markValue(src, "ttl-security")
 		connContainer := dst.GetContainer("connection")
 		if connContainer == nil {
 			connContainer = config.NewTree()
@@ -802,6 +956,7 @@ func copySimpleFields(src, dst *config.Tree) {
 
 	// ExaBGP "md5-password" -> Ze connection > md5 > password
 	if v, ok := src.Get("md5-password"); ok {
+		ledger.markValue(src, "md5-password")
 		connContainer := dst.GetContainer("connection")
 		if connContainer == nil {
 			connContainer = config.NewTree()
@@ -824,11 +979,15 @@ func copySimpleFields(src, dst *config.Tree) {
 	// (bgp/neighbor.py) and f9bfb853b (bgp/neighbor/neighbor.py) only parse,
 	// compare and print it, and every route goes out at once. Writing nothing
 	// gives a migrated peer the same effect on the remote router.
+	if _, ok := src.Get("auto-flush"); ok {
+		ledger.markValue(src, "auto-flush")
+	}
 	for _, field := range []string{"group-updates", "manual-eor"} {
 		v, ok := src.Get(field)
 		if !ok {
 			continue
 		}
+		ledger.markValue(src, field)
 		dst.GetOrCreateContainer("behavior").Set(field, v)
 	}
 
@@ -836,13 +995,22 @@ func copySimpleFields(src, dst *config.Tree) {
 	// `neighbor <ip> enable` (ExaBGP peer.py, issue #1013). ze's peer shutdown
 	// container holds the peer the same way; `shutdown false` is the default and
 	// writes nothing.
-	if v, ok := src.Get("shutdown"); ok && v == configTrue {
-		dst.GetOrCreateContainer("shutdown")
+	if v, ok := src.Get("shutdown"); ok {
+		ledger.markValue(src, "shutdown")
+		if v == configTrue {
+			dst.GetOrCreateContainer("shutdown")
+		}
 	}
 
 	// Fields that move into session > asn: local-as -> local, peer-as -> remote.
 	localAS, hasLocalAS := src.Get("local-as")
+	if hasLocalAS {
+		ledger.markValue(src, "local-as")
+	}
 	peerAS, hasPeerAS := src.Get("peer-as")
+	if hasPeerAS {
+		ledger.markValue(src, "peer-as")
+	}
 	if hasLocalAS || hasPeerAS {
 		sessionContainer := dst.GetContainer("session")
 		if sessionContainer == nil {
@@ -864,7 +1032,13 @@ func copySimpleFields(src, dst *config.Tree) {
 
 	// Fields that move into connection > local: local-address -> ip, passive -> accept true.
 	localAddr, hasLocalAddr := src.Get("local-address")
+	if hasLocalAddr {
+		ledger.markValue(src, "local-address")
+	}
 	passive, hasPassive := src.Get("passive")
+	if hasPassive {
+		ledger.markValue(src, "passive")
+	}
 	isPassive := hasPassive && passive == configTrue
 	if hasLocalAddr || isPassive {
 		connContainer := dst.GetContainer("connection")
@@ -944,15 +1118,18 @@ func keepExaBGPSoftwareVersionFraming(dstCap *config.Tree) {
 // It answers nothing: every keyword it does not translate is REPORTED by
 // migrateSingleNeighbor rather than refused here (migrate_unimplemented.go), so
 // there is no longer an ExaBGP capability block this function can fail on.
-func migrateCapability(src, dst *config.Tree) {
+func migrateCapability(src, dst *config.Tree, ledger *consumptionLedger) {
 	srcCap := src.GetContainer("capability")
 	dstCap := config.NewTree()
 	hasCapabilities := false
 
 	if srcCap != nil {
+		ledger.markContainer(src, "capability")
+
 		// Fields that map to capability-mode (`enable` / `disable`).
 		for _, field := range capabilityEnableFields {
 			if v, ok := srcCap.GetFlex(field); ok {
+				ledger.markValue(srcCap, field)
 				if isExaBGPDisabledValue(v) {
 					dstCap.Set(field, capabilityDisable)
 				} else {
@@ -964,6 +1141,7 @@ func migrateCapability(src, dst *config.Tree) {
 
 		// asn4 preserves disable value (ExaBGP allows "asn4 disable;").
 		if v, ok := srcCap.GetFlex("asn4"); ok {
+			ledger.markValue(srcCap, "asn4")
 			if v == "disable" || v == configFalse {
 				dstCap.Set("asn4", "disable")
 			} else {
@@ -976,6 +1154,7 @@ func migrateCapability(src, dst *config.Tree) {
 		for _, field := range capabilityValueFields {
 			// Check for container form first (e.g., graceful-restart { restart-time 120; }).
 			if container := srcCap.GetContainer(field); container != nil {
+				ledger.markContainerSubtree(srcCap, field)
 				// Copy the container, stating ExaBGP's Restart Time when it
 				// names none (exabgpGracefulRestartTime).
 				dstCap.SetContainer(field, migratedCapabilityContainer(src, field, container))
@@ -984,6 +1163,7 @@ func migrateCapability(src, dst *config.Tree) {
 			}
 			// Check for value form (e.g., graceful-restart 120;).
 			if v, ok := srcCap.GetFlex(field); ok {
+				ledger.markValue(srcCap, field)
 				if field == capabilityGracefulRestart {
 					if gr := migratedGracefulRestartValue(src, v); gr != nil {
 						dstCap.SetContainer(field, gr)
@@ -996,6 +1176,11 @@ func migrateCapability(src, dst *config.Tree) {
 			}
 		}
 
+		// capability { nexthop enable|disable; } is read by extendedNextHopDisabled.
+		if _, ok := srcCap.GetFlex("nexthop"); ok {
+			ledger.markValue(srcCap, "nexthop")
+		}
+
 		keepExaBGPSoftwareVersionFraming(dstCap)
 	}
 
@@ -1004,12 +1189,14 @@ func migrateCapability(src, dst *config.Tree) {
 	// ExaBGP capability: add-path { send true; receive true; }
 	// ExaBGP neighbor: add-path { ipv4 unicast; ipv4 unicast limit 10; }
 	// Ze: capability { add-path { direction send/receive; family { ipv4/unicast { limit 10; } } } }
-	migrateAddPathToUnified(srcCap, src, dstCap, &hasCapabilities)
+	migrateAddPathToUnified(srcCap, src, dstCap, &hasCapabilities, ledger)
 
 	// RFC 8950: Move nexthop block into capability.
 	// ExaBGP: nexthop { ipv4 unicast ipv6; } at neighbor level
 	// ZeBGP: session { capability { nexthop { ipv4/unicast ipv6; } } }
 	if nexthop := src.GetContainer("nexthop"); nexthop != nil {
+		ledger.markContainer(src, "nexthop")
+		ledger.markAllValues(nexthop)
 		dstCap.SetContainer("nexthop", convertNexthopBlock(nexthop))
 		hasCapabilities = true
 	}
@@ -1024,7 +1211,7 @@ func migrateCapability(src, dst *config.Tree) {
 	// Convert host-name/domain-name from peer level to capability hostname block.
 	// ExaBGP: host-name foo; domain-name bar; (at neighbor level)
 	// ZeBGP: session { capability { hostname { host foo; domain bar; } } }
-	migrateHostnameToCapability(src, dstCap, &hasCapabilities)
+	migrateHostnameToCapability(src, dstCap, &hasCapabilities, ledger)
 
 	if hasCapabilities {
 		// Capabilities go into session > capability.
@@ -1048,14 +1235,21 @@ const dirSendReceive = "send/receive"
 // ExaBGP's per-family limit is the receive request its OPEN advertises
 // (PATHS-LIMIT), and ExaBGP has no send-side limit, so only `receive` is
 // written. A family named without a limit gets no limit container.
-func migrateAddPathToUnified(srcCap, src, dstCap *config.Tree, hasCapabilities *bool) {
+func migrateAddPathToUnified(srcCap, src, dstCap *config.Tree, hasCapabilities *bool, ledger *consumptionLedger) {
 	var direction string
 
 	// Extract direction from capability-level add-path.
 	if srcCap != nil {
 		if container := srcCap.GetContainer("add-path"); container != nil {
-			s, _ := container.Get("send")
-			r, _ := container.Get("receive")
+			ledger.markContainer(srcCap, "add-path")
+			s, hasSend := container.Get("send")
+			if hasSend {
+				ledger.markValue(container, "send")
+			}
+			r, hasRecv := container.Get("receive")
+			if hasRecv {
+				ledger.markValue(container, "receive")
+			}
 			switch {
 			case s == configTrue && r == configTrue:
 				direction = dirSendReceive
@@ -1065,6 +1259,7 @@ func migrateAddPathToUnified(srcCap, src, dstCap *config.Tree, hasCapabilities *
 				direction = "receive"
 			}
 		} else if v, ok := srcCap.GetFlex("add-path"); ok {
+			ledger.markValue(srcCap, "add-path")
 			switch {
 			case isExaBGPDisabledValue(v):
 				// Disabled ADD-PATH emits no add-path container.
@@ -1080,12 +1275,14 @@ func migrateAddPathToUnified(srcCap, src, dstCap *config.Tree, hasCapabilities *
 	// ExaBGP freeform parser joins all words into the key: "ipv4 unicast limit 10" -> key, "true" -> value.
 	var familyBlock *config.Tree
 	if ap := src.GetContainer("add-path"); ap != nil {
+		ledger.markContainer(src, "add-path")
 		familyBlock = config.NewTree()
 		for _, key := range ap.Values() {
 			parts := strings.Fields(key)
 			if len(parts) < 2 {
 				continue
 			}
+			ledger.markValue(ap, key)
 			famKey := convertFamilySyntax(parts[0] + " " + parts[1])
 			entry := config.NewTree()
 			for _, p := range parts[2:] {
@@ -1128,7 +1325,7 @@ func parseLimit(s string) int {
 
 // migrateHostnameToCapability converts peer-level host-name/domain-name
 // to capability { hostname { host ...; domain ...; } } format.
-func migrateHostnameToCapability(src, dstCap *config.Tree, hasCapabilities *bool) {
+func migrateHostnameToCapability(src, dstCap *config.Tree, hasCapabilities *bool, ledger *consumptionLedger) {
 	hostName, hasHost := src.Get("host-name")
 	domainName, hasDomain := src.Get("domain-name")
 
@@ -1138,9 +1335,11 @@ func migrateHostnameToCapability(src, dstCap *config.Tree, hasCapabilities *bool
 
 	hostnameBlock := config.NewTree()
 	if hasHost {
+		ledger.markValue(src, "host-name")
 		hostnameBlock.Set("host", hostName)
 	}
 	if hasDomain {
+		ledger.markValue(src, "domain-name")
 		hostnameBlock.Set("domain", domainName)
 	}
 	dstCap.SetContainer("hostname", hostnameBlock)
@@ -1151,29 +1350,36 @@ func migrateHostnameToCapability(src, dstCap *config.Tree, hasCapabilities *bool
 // error of a flow route whose scope block ze cannot express, and of a route
 // attribute ExaBGP itself refuses. The flow routes ExaBGP drops with a warning
 // are left out with a warning in result.
-func copyContainers(src *config.Tree, addr string, dst *config.Tree, result *MigrateResult) error {
+func copyContainers(src *config.Tree, addr string, dst *config.Tree, result *MigrateResult, ledger *consumptionLedger) error {
 	// Copy and convert family block.
 	// ExaBGP: "ipv4 unicast" -> ZeBGP list entries: key="ipv4/unicast".
 	// Families go into session > family.
+	if fam := src.GetContainer("family"); fam != nil {
+		ledger.markContainer(src, "family")
+		ledger.markAllValues(fam)
+	}
 	convertFamilyToList(addr, src.GetContainer("family"), dst)
 
 	// Convert announce block to update blocks.
 	if announce := src.GetContainer("announce"); announce != nil {
-		if err := convertAnnounceToUpdate(announce, dst); err != nil {
+		ledger.markContainer(src, "announce")
+		if err := convertAnnounceToUpdate(announce, dst, ledger); err != nil {
 			return err
 		}
 	}
 
 	// Convert static block to update blocks.
 	if static := src.GetContainer("static"); static != nil {
-		if err := convertStaticToUpdate(static, dst); err != nil {
+		ledger.markContainer(src, "static")
+		if err := convertStaticToUpdate(static, dst, ledger); err != nil {
 			return err
 		}
 	}
 
 	// Convert flow block to update blocks.
 	if flow := src.GetContainer("flow"); flow != nil {
-		if err := convertFlowToUpdate(flow, dst, result); err != nil {
+		ledger.markContainer(src, "flow")
+		if err := convertFlowToUpdate(flow, dst, result, ledger); err != nil {
 			return err
 		}
 	}
@@ -1181,7 +1387,8 @@ func copyContainers(src *config.Tree, addr string, dst *config.Tree, result *Mig
 	// Convert neighbor-level l2vpn block to update blocks.
 	// ExaBGP has l2vpn { vpls ... } at the neighbor level for VPLS routes.
 	if l2vpn := src.GetContainer("l2vpn"); l2vpn != nil {
-		if err := convertL2VPNToUpdate(l2vpn, dst); err != nil {
+		ledger.markContainer(src, "l2vpn")
+		if err := convertL2VPNToUpdate(l2vpn, dst, ledger); err != nil {
 			return err
 		}
 	}
@@ -1213,6 +1420,10 @@ func peerHasWatchdogRoute(peer *config.Tree) bool {
 // declared is every ExaBGP process the config runs, which is what a
 // processes-match pattern selects from.
 func collectProcessBindings(src *config.Tree, endpointNames map[string]string, declared []ExternalProcess) ([]processGrant, error) {
+	return collectProcessBindingsWithLedger(src, endpointNames, declared, nil)
+}
+
+func collectProcessBindingsWithLedger(src *config.Tree, endpointNames map[string]string, declared []ExternalProcess, ledger *consumptionLedger) ([]processGrant, error) {
 	var bound []processGrant
 
 	// First, handle ExaBGP-style api blocks. A neighbor can name several, and
@@ -1220,9 +1431,16 @@ func collectProcessBindings(src *config.Tree, endpointNames map[string]string, d
 	// (src/exabgp/configuration/neighbor/api.py, ParseAPI.flatten), so every
 	// entry contributes its processes here.
 	for _, entry := range src.GetListOrdered("api") {
+		ledger.markListEntry(src, "api", entry.Key)
 		apiKey := src.ListEntryKey("api", entry.Key)
 		names := extractProcessList(entry.Value, "processes")
+		if _, ok := entry.Value.GetFlex("processes"); ok {
+			ledger.markValue(entry.Value, "processes")
+		}
 		patterns := extractProcessList(entry.Value, processesMatchField)
+		if _, ok := entry.Value.GetFlex(processesMatchField); ok {
+			ledger.markValue(entry.Value, processesMatchField)
+		}
 
 		// ExaBGP refuses a neighbor that carries both lists rather than
 		// choosing between them (src/exabgp/configuration/configuration.py,
@@ -1238,7 +1456,7 @@ func collectProcessBindings(src *config.Tree, endpointNames map[string]string, d
 			names = matched
 		}
 
-		events := apiBlockEvents(entry.Value)
+		events := apiBlockEvents(entry.Value, ledger)
 		for _, name := range names {
 			if _, ok := endpointNames[name]; !ok {
 				continue // No endpoint created for this process -- skip binding.
@@ -1249,6 +1467,7 @@ func collectProcessBindings(src *config.Tree, endpointNames map[string]string, d
 
 	// Then, handle ZeBGP-style process blocks (ordered for deterministic output).
 	for _, entry := range src.GetListOrdered("process") {
+		ledger.markListEntry(src, "process", entry.Key)
 		// The process is named by the key as written: a block written under a
 		// name another block holds is stored under a generated key.
 		key := src.ListEntryKey("process", entry.Key)
@@ -1256,6 +1475,9 @@ func collectProcessBindings(src *config.Tree, endpointNames map[string]string, d
 
 		// Check if this is old-style (has "processes" field) or new-style (named).
 		processNames := extractProcessList(procTree, "processes")
+		if len(processNames) > 0 {
+			ledger.markValue(procTree, "processes")
+		}
 
 		if len(processNames) > 0 {
 			for _, name := range processNames {
@@ -1331,22 +1553,27 @@ func copyOtherItems(src *config.Tree, result *MigrateResult) {
 // Used for both top-level neighbors and template neighbors. peerName is the
 // name the emitted peer carries, and the warnings this function writes name it
 // so an operator with several neighbors knows which one they are about.
-func migrateSingleNeighbor(neighborTree *config.Tree, addr, peerName string, result *MigrateResult) (*config.Tree, error) {
+func migrateSingleNeighbor(neighborTree *config.Tree, addr, peerName string, result *MigrateResult, ledger *consumptionLedger) (*config.Tree, error) {
 	peer := config.NewTree()
 
 	// Copy simple fields.
-	copySimpleFields(neighborTree, peer)
+	copySimpleFields(neighborTree, peer, ledger)
 
 	// Migrate capability block.
-	migrateCapability(neighborTree, peer)
+	migrateCapability(neighborTree, peer, ledger)
 
 	// Say what the capability block asked for and the migration left out.
-	if warning := untranslatedCapabilityWarning(neighborTree.GetContainer("capability"), peerName); warning != "" {
+	if warning := untranslatedCapabilityWarning(neighborTree.GetContainer("capability"), peerName, ledger); warning != "" {
+		result.Warnings = append(result.Warnings, warning)
+	}
+
+	// Documented difference: neighbor-level operational block (not supported by Ze).
+	if warning := operationalBlockWarning(neighborTree, peerName, ledger); warning != "" {
 		result.Warnings = append(result.Warnings, warning)
 	}
 
 	// Copy other containers (family, etc.).
-	if err := copyContainers(neighborTree, addr, peer, result); err != nil {
+	if err := copyContainers(neighborTree, addr, peer, result, ledger); err != nil {
 		return nil, err
 	}
 
@@ -1357,7 +1584,7 @@ func migrateSingleNeighbor(neighborTree *config.Tree, addr, peerName string, res
 	}
 
 	// ExaBGP 6.0 receive policy: write ze's leaf, or refuse a value ze cannot reproduce.
-	if err := applyReceivePolicy(neighborTree, peer); err != nil {
+	if err := applyReceivePolicy(neighborTree, peer, ledger); err != nil {
 		return nil, err
 	}
 
@@ -1371,8 +1598,10 @@ func migrateSingleNeighbor(neighborTree *config.Tree, addr, peerName string, res
 		filter.SetContainer(direction, policy)
 	}
 	peer.SetContainer("filter", filter)
-	result.Warnings = append(result.Warnings, fmt.Sprintf(
-		"peer %s: added explicit import and export final accept policies to preserve ExaBGP route-exchange intent under RFC 8212", peerName))
+	var rfc8212Warn textbuf.Buffer
+	rfc8212Warn.Str("peer ").Str(peerName).
+		Str(": added explicit import and export final accept policies to preserve ExaBGP route-exchange intent under RFC 8212")
+	result.Warnings = append(result.Warnings, rfc8212Warn.String())
 
 	// Check for unsupported features.
 	checkUnsupported(neighborTree, result)

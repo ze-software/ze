@@ -77,7 +77,7 @@ func TestWrapperDeclaresWhatItsTranslatorEmits(t *testing.T) {
 func TestWrapperOptions(t *testing.T) {
 	t.Run("defaults", func(t *testing.T) {
 		var errBuf bytes.Buffer
-		opts, helped, err := parsePluginArgs([]string{"/usr/local/bin/watcher.py"}, &errBuf)
+		opts, helped, err := parsePluginArgs([]string{"--family", "ipv4/unicast", "/usr/local/bin/watcher.py"}, &errBuf)
 		require.NoError(t, err)
 		assert.False(t, helped)
 		assert.Equal(t, bridge.EncoderText, opts.Encoder)
@@ -244,7 +244,7 @@ func TestWrapperExitsWithItsScript(t *testing.T) {
 		scriptPath := filepath.Join(dir, "exit3.sh")
 		require.NoError(t, os.WriteFile(scriptPath, []byte("#!/bin/sh\necho fork >> "+forksFile+"\nexit 3\n"), 0o700))
 
-		opts, _, err := parsePluginArgs([]string{"--encoder", "json", "--route-refresh", scriptPath}, io.Discard)
+		opts, _, err := parsePluginArgs([]string{"--family", "ipv4/unicast", "--encoder", "json", "--route-refresh", scriptPath}, io.Discard)
 		require.NoError(t, err)
 		reg, err := buildRegistration(opts.Families)
 		require.NoError(t, err)
@@ -375,5 +375,36 @@ func TestWrapperExitsWithItsScript(t *testing.T) {
 
 		_, statErr := os.Stat(sentinel)
 		assert.True(t, os.IsNotExist(statErr), "query mode must never start the script")
+	})
+}
+
+// TestWrapperFamilyExplicit verifies that `ze exabgp plugin` refuses to start
+// when no `--family` flag is supplied, rather than silently narrowing to
+// `ipv4/unicast`, and preserves every explicit `--family` flag passed.
+//
+// VALIDATES: AC-3 (Wiring Test).
+// PREVENTS: silent fallback to `ipv4/unicast` alone when `--family` is omitted.
+func TestWrapperFamilyExplicit(t *testing.T) {
+	t.Run("missing-family-refused", func(t *testing.T) {
+		var errBuf bytes.Buffer
+		_, helped, err := parsePluginArgs([]string{"/usr/local/bin/watcher.py"}, &errBuf)
+		require.Error(t, err, "omitting --family must fail explicitly")
+		assert.False(t, helped)
+		assert.Contains(t, err.Error(), "--family")
+		assert.Contains(t, err.Error(), "ipv4/unicast")
+
+		assert.Equal(t, exitError, cmdPlugin([]string{"/usr/local/bin/watcher.py"}))
+	})
+
+	t.Run("explicit-families-preserved", func(t *testing.T) {
+		var errBuf bytes.Buffer
+		opts, helped, err := parsePluginArgs([]string{
+			"--family", "ipv6/unicast",
+			"--family", "ipv4/mpls-vpn",
+			"/usr/local/bin/watcher.py",
+		}, &errBuf)
+		require.NoError(t, err)
+		assert.False(t, helped)
+		assert.Equal(t, []string{"ipv6/unicast", "ipv4/mpls-vpn"}, opts.Families)
 	})
 }

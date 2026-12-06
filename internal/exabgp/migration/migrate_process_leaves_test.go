@@ -69,9 +69,9 @@ neighbor 192.168.0.1 {
 
 	want := []string{
 		"endpoint public {",
-		`run "ze exabgp plugin ./run/api-multiple-public.run"`,
+		`run "ze exabgp plugin ` + wantAllFamilyFlags() + ` ./run/api-multiple-public.run"`,
 		"endpoint private {",
-		`run "ze exabgp plugin --encoder json ./run/api-multiple-private.run"`,
+		`run "ze exabgp plugin ` + wantAllFamilyFlags() + ` --encoder json ./run/api-multiple-private.run"`,
 	}
 	for _, line := range want {
 		if !strings.Contains(output, line) {

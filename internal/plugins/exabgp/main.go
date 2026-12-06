@@ -18,6 +18,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/helpfmt"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/suggest"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/exabgp/bridge"
@@ -79,12 +80,12 @@ func usage() {
 			}},
 		},
 		Examples: []string{
-			"ze exabgp plugin /path/to/exabgp-plugin.py",
+			"ze exabgp plugin --family ipv4/unicast /path/to/exabgp-plugin.py",
 			"ze exabgp migrate /path/to/exabgp.conf > ze-bgp.conf",
 			"Use in ze config:",
 			"  bus {",
 			"      endpoint exabgp-compat {",
-			`          external { run "ze exabgp plugin /path/to/plugin.py"; }`,
+			`          external { run "ze exabgp plugin --family ipv4/unicast /path/to/plugin.py"; }`,
 			"      }",
 			"  }",
 		},
@@ -117,7 +118,7 @@ func parsePluginArgs(args []string, errOut io.Writer) (pluginOptions, bool, erro
 	fs.SetOutput(errOut)
 
 	var families familyList
-	fs.Var(&families, "family", "Address family to support (repeatable, e.g., ipv4/unicast)")
+	fs.Var(&families, "family", "Address family to support (required, repeatable, e.g., ipv4/unicast)")
 	routeRefresh := fs.Bool("route-refresh", false, "Enable route-refresh capability (RFC 2918)")
 	addPath := fs.String("add-path", "", "ADD-PATH mode: receive, send, or both (RFC 7911)")
 	encoderName := fs.String("encoder", "text", "Script event encoding: text or json (default: text)")
@@ -128,10 +129,10 @@ func parsePluginArgs(args []string, errOut io.Writer) (pluginOptions, bool, erro
 		p := helpfmt.Page{
 			Command:   "ze exabgp plugin",
 			ShortHelp: "Run an ExaBGP script as a ze bus endpoint by translating between formats",
-			Usage:     []string{"ze exabgp plugin [flags] <cmd> [args...]"},
+			Usage:     []string{"ze exabgp plugin --family <afi>/<safi> [flags] <cmd> [args...]"},
 			Sections: []helpfmt.HelpSection{
 				{Title: "Flags", Entries: []helpfmt.HelpEntry{
-					{Name: "--family <family>", Desc: "Address family to support (repeatable, default: ipv4/unicast)"},
+					{Name: "--family <family>", Desc: "Address family to support (required, repeatable, e.g., ipv4/unicast)"},
 					{Name: "--route-refresh", Desc: "Enable route-refresh capability (RFC 2918)"},
 					{Name: "--add-path <mode>", Desc: "ADD-PATH mode: receive, send, both (RFC 7911)"},
 					{Name: "--encoder <text|json>", Desc: "Event encoding written to the script (default: text)"},
@@ -139,14 +140,14 @@ func parsePluginArgs(args []string, errOut io.Writer) (pluginOptions, bool, erro
 				}},
 			},
 			Examples: []string{
-				"ze exabgp plugin /path/to/exabgp-plugin.py",
-				"ze exabgp plugin --encoder json --route-refresh /path/to/plugin.py",
+				"ze exabgp plugin --family ipv4/unicast /path/to/exabgp-plugin.py",
+				"ze exabgp plugin --family ipv4/unicast --encoder json --route-refresh /path/to/plugin.py",
 				"ze exabgp plugin --family ipv4/unicast --family ipv6/unicast /path/to/plugin.py",
-				"ze exabgp plugin --add-path receive python3 /path/to/plugin.py",
+				"ze exabgp plugin --family ipv4/unicast --add-path receive python3 /path/to/plugin.py",
 				"Use in ze config:",
 				"  bus {",
 				"      endpoint exabgp-compat {",
-				`          external { run "ze exabgp plugin --encoder json --route-refresh /path/to/plugin.py"; }`,
+				`          external { run "ze exabgp plugin --family ipv4/unicast --encoder json --route-refresh /path/to/plugin.py"; }`,
 				"      }",
 				"  }",
 			},
@@ -188,19 +189,22 @@ func parsePluginArgs(args []string, errOut io.Writer) (pluginOptions, bool, erro
 		return pluginOptions{}, false, err
 	}
 
+	if len(families) == 0 {
+		return pluginOptions{}, false, opererr.New(
+			"missing --family flag for `ze exabgp plugin`",
+			"the ExaBGP wrapper does not fall back to ipv4/unicast alone when no address family is declared",
+			"pass at least one --family <afi>/<safi> flag (for example: ze exabgp plugin --family ipv4/unicast <cmd>)",
+		)
+	}
+
 	for _, fam := range families {
 		if err := bridge.ValidateFamily(fam); err != nil {
 			return pluginOptions{}, false, err
 		}
 	}
 
-	effectiveFamilies := []string(families)
-	if len(effectiveFamilies) == 0 {
-		effectiveFamilies = []string{"ipv4/unicast"}
-	}
-
 	return pluginOptions{
-		Families:     effectiveFamilies,
+		Families:     []string(families),
 		RouteRefresh: *routeRefresh,
 		AddPath:      strings.ToLower(*addPath),
 		Encoder:      enc,

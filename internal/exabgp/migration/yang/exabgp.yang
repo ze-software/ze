@@ -295,5 +295,10 @@ module exabgp {
 
         // Add-path per family
         container add-path { ze:syntax "freeform"; }
+
+        // Neighbor-level OPERATIONAL message block (draft-ietf-idr-operational-message).
+        // Ze does not support BGP OPERATIONAL (documented difference); migration
+        // emits a notice naming docs/exabgp/exabgp-differences.md.
+        container operational { ze:syntax "freeform"; }
     }
 }

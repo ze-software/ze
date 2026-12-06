@@ -102,7 +102,7 @@ neighbor 192.0.2.2 {
 		p1 := endpoints["p1"]
 		require.NotNil(t, p1)
 		p1Run, _ := p1.GetContainer("external").Get("run")
-		assert.Equal(t, "ze exabgp plugin --encoder json ./p1.py", p1Run)
+		assert.Equal(t, "ze exabgp plugin "+wantAllFamilyFlags()+" --encoder json ./p1.py", p1Run)
 		p1Recv := p1.GetContainer("receive")
 		require.NotNil(t, p1Recv)
 		assert.Equal(t, []string{"/bgp/group/default/peer/peerA"}, p1Recv.GetSlice("from"))
@@ -120,7 +120,7 @@ neighbor 192.0.2.2 {
 		p2 := endpoints["p2"]
 		require.NotNil(t, p2)
 		p2Run, _ := p2.GetContainer("external").Get("run")
-		assert.Equal(t, "ze exabgp plugin ./p2.py", p2Run)
+		assert.Equal(t, "ze exabgp plugin "+wantAllFamilyFlags()+" ./p2.py", p2Run)
 		p2Recv := p2.GetContainer("receive")
 		require.NotNil(t, p2Recv)
 		assert.Equal(t, []string{"none"}, p2Recv.GetSlice("from"))
@@ -253,7 +253,7 @@ neighbor 192.0.2.2 {
 		require.NotNil(t, ep)
 
 		runLine, _ := ep.GetContainer("external").Get("run")
-		assert.Equal(t, "ze exabgp plugin --encoder json --form 192.0.2.1:receive-packets ./p1.py", runLine)
+		assert.Equal(t, "ze exabgp plugin "+wantAllFamilyFlags()+" --encoder json --form 192.0.2.1:receive-packets ./p1.py", runLine)
 
 		recv := ep.GetContainer("receive")
 		require.NotNil(t, recv)
@@ -424,7 +424,7 @@ process solo {
 		ep := reparsed.GetContainer("bus").GetList("endpoint")["solo"]
 		require.NotNil(t, ep)
 		runLine, _ := ep.GetContainer("external").Get("run")
-		assert.Equal(t, "ze exabgp plugin ./solo.py", runLine)
+		assert.Equal(t, "ze exabgp plugin "+wantAllFamilyFlags()+" ./solo.py", runLine)
 		assert.Nil(t, ep.GetContainer("receive"))
 		assert.Nil(t, ep.GetContainer("send"))
 	})

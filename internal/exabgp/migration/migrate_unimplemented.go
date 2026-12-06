@@ -36,9 +36,29 @@
 package migration
 
 import (
+	"slices"
+
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+const (
+	exabgpDiffDocPath = "docs/exabgp/exabgp-differences.md"
+	capMultiSession   = "multi-session"
+	capOperational    = "operational"
+	capAIGP           = "aigp"
+)
+
+// documentedDifferenceCapabilities are ExaBGP capability keywords that Ze
+// deliberately does not support per docs/exabgp/exabgp-differences.md.
+var documentedDifferenceCapabilities = []string{capMultiSession, capOperational}
+
+// warnOnlyUntranslatedCapabilities are capability keywords that emit a warning
+// without aborting migration: documented differences plus `aigp` (ExaBGP's
+// capability-block knob for RFC 7311, which has no BGP OPEN capability code).
+// Any other unrecognized key in a capability block is left unconsumed so the
+// consumption ledger refuses it.
+var warnOnlyUntranslatedCapabilities = []string{capMultiSession, capOperational, capAIGP}
 
 // untranslatedCapabilities answers the keys of an ExaBGP capability block that
 // migrateCapability does not translate, in the order the block declares them.
@@ -48,7 +68,7 @@ func untranslatedCapabilities(srcCap *config.Tree) []string {
 		return nil
 	}
 
-	translated := make(map[string]bool, len(capabilityEnableFields)+len(capabilityValueFields)+2)
+	translated := make(map[string]bool, len(capabilityEnableFields)+len(capabilityValueFields)+3)
 	for _, field := range capabilityEnableFields {
 		translated[field] = true
 	}
@@ -69,7 +89,10 @@ func untranslatedCapabilities(srcCap *config.Tree) []string {
 	seen := make(map[string]bool)
 	for _, names := range [][]string{srcCap.Values(), srcCap.MultiValueNames(), srcCap.ContainerNames()} {
 		for _, name := range names {
-			if translated[name] || seen[name] {
+			if translated[name] {
+				continue
+			}
+			if seen[name] {
 				continue
 			}
 			seen[name] = true
@@ -79,32 +102,71 @@ func untranslatedCapabilities(srcCap *config.Tree) []string {
 	return untranslated
 }
 
-// untranslatedCapabilityWarning answers the warning text for a peer whose
-// capability block holds keywords the migration does not translate, or "" when
-// it holds none.
-//
-// One warning naming every keyword, rather than one per keyword: api-open.conf
-// in the ported ExaBGP suite asks for three the migration cannot carry, and an
-// operator reading three lines learns the same thing as one reading one.
-func untranslatedCapabilityWarning(srcCap *config.Tree, peerName string) string {
+// untranslatedCapabilityWarning marks warn-only untranslated capability
+// keywords (`multi-session`, `operational`, `aigp`) consumed in ledger and
+// answers one warning naming them (and docs/exabgp/exabgp-differences.md for
+// documented differences), or "" when the block holds none. Any other
+// unrecognized capability keyword is left unconsumed so the ledger refuses it.
+func untranslatedCapabilityWarning(srcCap *config.Tree, peerName string, ledger *consumptionLedger) string {
 	untranslated := untranslatedCapabilities(srcCap)
 	if len(untranslated) == 0 {
 		return ""
 	}
 
+	var warned []string
+	hasDocDiff := false
+	for _, name := range untranslated {
+		if !slices.Contains(warnOnlyUntranslatedCapabilities, name) {
+			continue
+		}
+		warned = append(warned, name)
+		if slices.Contains(documentedDifferenceCapabilities, name) {
+			hasDocDiff = true
+		}
+		ledger.markValue(srcCap, name)
+		if srcCap.GetContainer(name) != nil {
+			ledger.markContainerSubtree(srcCap, name)
+		}
+	}
+	if len(warned) == 0 {
+		return ""
+	}
+
 	var message textbuf.Buffer
 	message.Str("peer ").Str(peerName).Str(": the capability block asks for ")
-	for index, name := range untranslated {
+	for index, name := range warned {
 		if index > 0 {
 			message.Str(", ")
 		}
 		message.Byte('"').Str(name).Byte('"')
 	}
 	message.Str(", which `ze exabgp migrate` does not translate, so the migrated config does not ask for ")
-	if len(untranslated) == 1 {
+	if len(warned) == 1 {
 		message.Str("it")
 	} else {
 		message.Str("them")
 	}
+	if hasDocDiff {
+		message.Str(" (documented difference: see ").Str(exabgpDiffDocPath).Byte(')')
+	}
+	return message.String()
+}
+
+// operationalBlockWarning marks a neighbor-level `operational { ... }` block
+// consumed in ledger and returns a documented-difference notice naming
+// docs/exabgp/exabgp-differences.md, or "" when the neighbor has no such block.
+func operationalBlockWarning(src *config.Tree, peerName string, ledger *consumptionLedger) string {
+	if src == nil {
+		return ""
+	}
+	if src.GetContainer(capOperational) == nil {
+		return ""
+	}
+	ledger.markContainerSubtree(src, capOperational)
+
+	var message textbuf.Buffer
+	message.Str("peer ").Str(peerName).
+		Str(`: the neighbor "operational" block is not translated because Ze does not support the BGP OPERATIONAL message (documented difference: see `).
+		Str(exabgpDiffDocPath).Byte(')')
 	return message.String()
 }

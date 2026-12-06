@@ -80,10 +80,14 @@ neighbor 10.0.0.1 {
 	if err != nil {
 		t.Fatalf("split %q: %v", run, err)
 	}
-	argvWant := []string{
-		"ze", "exabgp", "plugin", "--encoder", "json",
-		"python3", "/opt/scripts/inject.py", "--label", "two words", "--quote", "it's", "plain",
+	argvWant := []string{"ze", "exabgp", "plugin"}
+	for _, fam := range sortedRegisteredFamilies() {
+		argvWant = append(argvWant, "--family", fam)
 	}
+	argvWant = append(argvWant,
+		"--encoder", "json",
+		"python3", "/opt/scripts/inject.py", "--label", "two words", "--quote", "it's", "plain",
+	)
 	if !slices.Equal(argv, argvWant) {
 		t.Errorf("argv = %q, want %q", argv, argvWant)
 	}

@@ -51,13 +51,14 @@ var flexAttrKeywords = map[string]bool{
 // Ze: update { attribute { next-hop NH; } nlri { ipv4/unicast PREFIX; } }.
 //
 // It reports an attribute ExaBGP itself refuses (checkExtCommunityAttr).
-func convertAnnounceToUpdate(announce, dst *config.Tree) error {
+func convertAnnounceToUpdate(announce, dst *config.Tree, ledger *consumptionLedger) error {
 	// Process each AFI (ipv4, ipv6, l2vpn)
 	for _, afi := range []string{"ipv4", "ipv6", "l2vpn"} {
 		afiBlock := announce.GetContainer(afi)
 		if afiBlock == nil {
 			continue
 		}
+		ledger.markContainer(announce, afi)
 
 		// Process each SAFI (unicast, multicast, nlri-mpls, mpls-vpn, flow, vpls, evpn)
 		safis := []string{"unicast", "multicast", safiNLRIMPLS, "mpls-vpn", safiFlow, safiVPLS, "evpn"}
@@ -75,13 +76,14 @@ func convertAnnounceToUpdate(announce, dst *config.Tree) error {
 
 			// Process each route entry
 			for _, routeEntry := range routeList {
+				ledger.markListEntry(afiBlock, safi, routeEntry.Key)
 				prefix := afiBlock.ListEntryKey(safi, routeEntry.Key)
 				attrTree := routeEntry.Value
 				if err := checkExtCommunityAttr(attrTree); err != nil {
 					return fmt.Errorf("route %s: %w", prefix, err)
 				}
 
-				attrBlock, err := buildUpdateAttributeBlock(prefix, attrTree)
+				attrBlock, err := buildUpdateAttributeBlock(prefix, attrTree, ledger)
 				if err != nil {
 					return err
 				}
@@ -90,10 +92,10 @@ func convertAnnounceToUpdate(announce, dst *config.Tree) error {
 				update.SetContainer("attribute", attrBlock)
 
 				nlriEntry := config.NewTree()
-				nlriEntry.Set("content", buildInlineNLRI(prefix, attrTree))
+				nlriEntry.Set("content", buildInlineNLRI(prefix, attrTree, ledger))
 				update.AddListEntry("nlri", fam, nlriEntry)
 
-				copyRouteWatchdog(attrTree, update)
+				copyRouteWatchdog(attrTree, update, ledger)
 
 				// Add update to dst as list entry
 				dst.AddListEntry("update", "", update)
@@ -108,6 +110,7 @@ func convertAnnounceToUpdate(announce, dst *config.Tree) error {
 			if len(values) == 0 {
 				continue
 			}
+			ledger.markValue(afiBlock, safi)
 			if err := convertFlexToUpdate(afi, safi, values, dst); err != nil {
 				return err
 			}
@@ -118,7 +121,8 @@ func convertAnnounceToUpdate(announce, dst *config.Tree) error {
 	// This uses inline-list as well, so use GetListOrdered.
 	routeList := announce.GetListOrdered("route")
 	for _, routeEntry := range routeList {
-		if err := convertRouteToUpdate(announce.ListEntryKey("route", routeEntry.Key), routeEntry.Value, dst); err != nil {
+		ledger.markListEntry(announce, "route", routeEntry.Key)
+		if err := convertRouteToUpdate(announce.ListEntryKey("route", routeEntry.Key), routeEntry.Value, dst, ledger); err != nil {
 			return err
 		}
 	}
@@ -128,11 +132,12 @@ func convertAnnounceToUpdate(announce, dst *config.Tree) error {
 // convertStaticToUpdate converts ExaBGP static blocks to Ze update blocks.
 // ExaBGP: static { route PREFIX next-hop NH; }.
 // Ze: update { attribute { next-hop NH; } nlri { ipv4/unicast PREFIX; } }.
-func convertStaticToUpdate(static, dst *config.Tree) error {
+func convertStaticToUpdate(static, dst *config.Tree, ledger *consumptionLedger) error {
 	// With ze:syntax "inline-list", routes are stored as list entries.
 	routeList := static.GetListOrdered("route")
 	for _, routeEntry := range routeList {
-		if err := convertRouteToUpdate(static.ListEntryKey("route", routeEntry.Key), routeEntry.Value, dst); err != nil {
+		ledger.markListEntry(static, "route", routeEntry.Key)
+		if err := convertRouteToUpdate(static.ListEntryKey("route", routeEntry.Key), routeEntry.Value, dst, ledger); err != nil {
 			return err
 		}
 	}
@@ -152,13 +157,20 @@ func convertStaticToUpdate(static, dst *config.Tree) error {
 // A route name may repeat (exabgp.yang, flow route): each block is a route of
 // its own, converted in the order written. Every message names the route as
 // the operator wrote it, never the storage key the tree gave a repeat.
-func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
+func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult, ledger *consumptionLedger) error {
 	for _, entry := range flow.GetListOrdered("route") {
+		ledger.markListEntry(flow, "route", entry.Key)
 		route := entry.Value
 		name := flow.ListEntryKey("route", entry.Key)
 
-		rd, _ := route.Get("rd")
-		nextHop, _ := route.Get(routeAttributeNextHop)
+		rd, hasRD := route.Get("rd")
+		if hasRD {
+			ledger.markValue(route, "rd")
+		}
+		nextHop, hasNextHop := route.Get(routeAttributeNextHop)
+		if hasNextHop {
+			ledger.markValue(route, routeAttributeNextHop)
+		}
 
 		// Parse match criteria and detect IPv6.
 		isIPv6 := false
@@ -166,6 +178,8 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 		// The notes of a rewritten traffic-class, said only once the route is migrated.
 		var notes []string
 		if match := route.GetContainer("match"); match != nil {
+			ledger.markContainer(route, "match")
+			ledger.markAllValues(match)
 			for _, key := range match.Values() {
 				val, _ := match.Get(key)
 				criterion, value := parseFlowMatchEntry(key, val)
@@ -190,6 +204,8 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 
 		// RFC 8955 Section 4.2
 		if err := flowRouteMatchable(route.GetContainer("match"), isIPv6); err != nil {
+			// Unmatchable route intentionally dropped with a warning (matches ExaBGP 6.0).
+			ledger.markSubtree(route)
 			result.Warnings = append(result.Warnings, "flow route "+name+" is not migrated: "+err.Error())
 			continue
 		}
@@ -203,10 +219,12 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 		// a traffic action's (0x80). Writing them first reproduces that order.
 		var extComms []string
 		if scope := route.GetContainer("scope"); scope != nil {
+			ledger.markContainer(route, "scope")
 			scopeComms, err := flowScopeExtCommunities(name, scope)
 			if err != nil {
 				return err
 			}
+			ledger.markAllValues(scope)
 			extComms = append(extComms, scopeComms...)
 		}
 
@@ -215,6 +233,7 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 		var largeCommunity string
 		var rawAttr string
 		if then := route.GetContainer("then"); then != nil {
+			ledger.markContainer(route, "then")
 			for _, key := range then.Values() {
 				val, _ := then.Get(key)
 				action, value := parseFlowMatchEntry(key, val)
@@ -273,6 +292,7 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 				default:
 					return fmt.Errorf("flow route %s: unsupported then action %q", name, action)
 				}
+				ledger.markValue(then, key)
 			}
 		}
 
@@ -339,10 +359,11 @@ func convertFlowToUpdate(flow, dst *config.Tree, result *MigrateResult) error {
 // entries), named (`vpls site5 { }`) or nameless (`vpls { }`): the schema
 // declares vpls a sequence, so every block is an entry and none is merged
 // into another (exabgp.yang, l2vpn vpls).
-func convertL2VPNToUpdate(l2vpn, dst *config.Tree) error {
+func convertL2VPNToUpdate(l2vpn, dst *config.Tree, ledger *consumptionLedger) error {
 	// Handle inline VPLS routes (stored via AppendValue by the flex parser).
 	vplsValues := l2vpn.GetMultiValues(safiVPLS)
 	if len(vplsValues) > 0 {
+		ledger.markValue(l2vpn, safiVPLS)
 		if err := convertFlexToUpdate("l2vpn", safiVPLS, vplsValues, dst); err != nil {
 			return err
 		}
@@ -352,7 +373,8 @@ func convertL2VPNToUpdate(l2vpn, dst *config.Tree) error {
 	// flex parser, a nameless one under config.KeyDefault). The name is a
 	// label ExaBGP does not send, so it is not read.
 	for _, entry := range l2vpn.GetListOrdered(safiVPLS) {
-		if err := convertNamedVPLSToUpdate(entry.Value, dst); err != nil {
+		ledger.markListEntry(l2vpn, safiVPLS, entry.Key)
+		if err := convertNamedVPLSToUpdate(entry.Value, dst, ledger); err != nil {
 			return err
 		}
 	}
@@ -362,7 +384,7 @@ func convertL2VPNToUpdate(l2vpn, dst *config.Tree) error {
 // convertNamedVPLSToUpdate converts one VPLS block, named (vpls site5 { ... })
 // or nameless (vpls { ... }), to a Ze update block. The block's Tree has
 // parsed fields like endpoint, base, rd, etc.
-func convertNamedVPLSToUpdate(vpls, dst *config.Tree) error {
+func convertNamedVPLSToUpdate(vpls, dst *config.Tree, ledger *consumptionLedger) error {
 	if err := checkExtCommunityAttr(vpls); err != nil {
 		return fmt.Errorf("vpls: %w", err)
 	}
@@ -375,6 +397,7 @@ func convertNamedVPLSToUpdate(vpls, dst *config.Tree) error {
 	simpleFields := []string{routeAttributeNextHop, "origin", routeAttributeLocalPreference, routeAttributeMED, routeAttributeOriginatorID}
 	for _, field := range simpleFields {
 		if v, ok := vpls.Get(field); ok {
+			ledger.markValue(vpls, field)
 			attrBlock.Set(field, v)
 		}
 	}
@@ -382,6 +405,7 @@ func convertNamedVPLSToUpdate(vpls, dst *config.Tree) error {
 	arrayFields := []string{routeAttributeASPath, routeAttributeCommunity, routeAttributeExtendedCommunity, routeAttributeLargeCommunity, routeAttributeClusterList}
 	for _, field := range arrayFields {
 		if v, ok := vpls.Get(field); ok {
+			ledger.markValue(vpls, field)
 			if strings.Contains(v, " ") && !strings.HasPrefix(v, "[") {
 				var tb textbuf.Buffer
 				v = tb.Byte('[').Str(v).Byte(']').String()
@@ -399,11 +423,13 @@ func convertNamedVPLSToUpdate(vpls, dst *config.Tree) error {
 	// VPLS parser expects rd before operation keyword.
 	var nlriParts []string
 	if v, ok := vpls.Get("rd"); ok {
+		ledger.markValue(vpls, "rd")
 		nlriParts = append(nlriParts, "rd", v)
 	}
 	nlriParts = append(nlriParts, "add")
 	for _, field := range []string{"endpoint", "ve-id", "base", "offset", "ve-block-offset", "size", "ve-block-size"} {
 		if v, ok := vpls.Get(field); ok {
+			ledger.markValue(vpls, field)
 			nlriParts = append(nlriParts, field, v)
 		}
 	}
@@ -423,11 +449,11 @@ func convertNamedVPLSToUpdate(vpls, dst *config.Tree) error {
 //
 // Family detection: rd present → mpls-vpn, label present (no rd) → nlri-mpls, else → unicast.
 // RD and label go inline in the NLRI (config loader expects them there, not in attribute block).
-func convertRouteToUpdate(prefix string, attrTree, dst *config.Tree) error {
+func convertRouteToUpdate(prefix string, attrTree, dst *config.Tree, ledger *consumptionLedger) error {
 	if err := checkExtCommunityAttr(attrTree); err != nil {
 		return fmt.Errorf("route %s: %w", prefix, err)
 	}
-	attrBlock, err := buildUpdateAttributeBlock(prefix, attrTree)
+	attrBlock, err := buildUpdateAttributeBlock(prefix, attrTree, ledger)
 	if err != nil {
 		return err
 	}
@@ -442,10 +468,10 @@ func convertRouteToUpdate(prefix string, attrTree, dst *config.Tree) error {
 	fam := detectRouteFamily(isIPv6, hasRD, hasLabel)
 
 	nlriEntry := config.NewTree()
-	nlriEntry.Set("content", buildInlineNLRI(prefix, attrTree))
+	nlriEntry.Set("content", buildInlineNLRI(prefix, attrTree, ledger))
 	update.AddListEntry("nlri", fam, nlriEntry)
 
-	copyRouteWatchdog(attrTree, update)
+	copyRouteWatchdog(attrTree, update, ledger)
 
 	dst.AddListEntry("update", "", update)
 	return nil
@@ -455,9 +481,10 @@ func convertRouteToUpdate(prefix string, attrTree, dst *config.Tree) error {
 // ExaBGP route attribute tree, preserving explicit origin, re-bracketing
 // multi-word array attributes so SerializeTree never double-quotes them, and
 // mapping IPv4 next hops on IPv6 routes.
-func buildUpdateAttributeBlock(prefix string, attrTree *config.Tree) (*config.Tree, error) {
+func buildUpdateAttributeBlock(prefix string, attrTree *config.Tree, ledger *consumptionLedger) (*config.Tree, error) {
 	attrBlock := config.NewTree()
 	if origin, ok := attrTree.Get("origin"); ok {
+		ledger.markValue(attrTree, "origin")
 		attrBlock.Set("origin", origin)
 	} else {
 		attrBlock.Set("origin", "igp")
@@ -471,6 +498,7 @@ func buildUpdateAttributeBlock(prefix string, attrTree *config.Tree) (*config.Tr
 	}
 	for _, field := range scalarFields {
 		if v, ok := attrTree.Get(field); ok {
+			ledger.markValue(attrTree, field)
 			attrBlock.Set(field, v)
 		}
 	}
@@ -483,6 +511,7 @@ func buildUpdateAttributeBlock(prefix string, attrTree *config.Tree) (*config.Tr
 	}
 	for _, field := range arrayFields {
 		if v, ok := attrTree.Get(field); ok {
+			ledger.markValue(attrTree, field)
 			attrBlock.Set(field, bracketMultiWord(v))
 		}
 	}
@@ -491,22 +520,39 @@ func buildUpdateAttributeBlock(prefix string, attrTree *config.Tree) (*config.Tr
 
 	// BGP Prefix-SID (RFC 8669) — inline-list parser stores bracketed values via Set().
 	if v, ok := attrTree.Get("bgp-prefix-sid"); ok {
+		ledger.markValue(attrTree, "bgp-prefix-sid")
 		attrBlock.Set("bgp-prefix-sid", v)
 	}
 
+	// BGP Prefix-SID SRv6 (RFC 9252) — flex parser stores parenthesized content via Set/AppendValue.
+	if v, ok := attrTree.GetFlex("bgp-prefix-sid-srv6"); ok {
+		ledger.markValue(attrTree, "bgp-prefix-sid-srv6")
+		attrBlock.Set("bgp-prefix-sid-srv6", v)
+	}
+
 	// Handle atomic-aggregate (flag attribute stored as "true").
-	if v, ok := attrTree.Get("atomic-aggregate"); ok && v == configTrue {
-		attrBlock.Set("atomic-aggregate", configTrue)
+	if v, ok := attrTree.Get("atomic-aggregate"); ok {
+		ledger.markValue(attrTree, "atomic-aggregate")
+		if v == configTrue {
+			attrBlock.Set("atomic-aggregate", configTrue)
+		}
 	}
 
 	// The generic attribute, "[0x20 0xc0 0x...]" -> "0x20 0xc0 0x...".
 	if v, ok := attrTree.Get("attribute"); ok {
+		ledger.markValue(attrTree, "attribute")
 		migrated, err := migrateRawAttribute(v)
 		if err != nil {
 			return nil, fmt.Errorf("route %s: %w", prefix, err)
 		}
 		attrBlock.Set("attribute", migrated)
 	}
+
+	// ExaBGP `name <label>` is an internal display label never sent on the wire.
+	if _, ok := attrTree.Get("name"); ok {
+		ledger.markValue(attrTree, "name")
+	}
+
 	return attrBlock, nil
 }
 
@@ -525,26 +571,36 @@ func bracketMultiWord(v string) string {
 
 // buildInlineNLRI builds `add [rd <rd>] [label <label>] <prefix>` for Ze's
 // update > nlri list entry.
-func buildInlineNLRI(prefix string, attrTree *config.Tree) string {
+func buildInlineNLRI(prefix string, attrTree *config.Tree, ledger *consumptionLedger) string {
 	var tb textbuf.Buffer
 	tb.Str("add ")
 	if rdVal, hasRD := attrTree.Get("rd"); hasRD {
+		ledger.markValue(attrTree, "rd")
 		tb.Str("rd ").Str(rdVal).Byte(' ')
 	}
 	if labelVal, hasLabel := attrTree.Get("label"); hasLabel {
+		ledger.markValue(attrTree, "label")
 		tb.Str("label ").Str(labelVal).Byte(' ')
 	}
 	tb.Str(prefix)
 	return tb.String()
 }
 
+const routeAttributeWithdraw = "withdraw"
+
 // copyRouteWatchdog migrates `watchdog NAME [withdraw]` onto the update tree.
-func copyRouteWatchdog(attrTree, update *config.Tree) {
+// `withdraw` without `watchdog` changes nothing in ExaBGP and is an explicit
+// no-op (docs/exabgp/exabgp-migration.md).
+func copyRouteWatchdog(attrTree, update *config.Tree, ledger *consumptionLedger) {
+	if _, held := attrTree.GetFlex(routeAttributeWithdraw); held {
+		ledger.markValue(attrTree, routeAttributeWithdraw)
+	}
 	if wdName, ok := attrTree.Get("watchdog"); ok {
+		ledger.markValue(attrTree, "watchdog")
 		wdBlock := config.NewTree()
 		wdBlock.Set("name", wdName)
-		if _, held := attrTree.Get("withdraw"); held {
-			wdBlock.Set("withdraw", configTrue)
+		if _, held := attrTree.GetFlex(routeAttributeWithdraw); held {
+			wdBlock.Set(routeAttributeWithdraw, configTrue)
 		}
 		update.SetContainer("watchdog", wdBlock)
 	}

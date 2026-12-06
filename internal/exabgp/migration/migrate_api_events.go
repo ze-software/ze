@@ -51,17 +51,23 @@ const apiFormParsed = "parsed"
 var apiDirections = []string{"receive", "send"}
 
 // apiBlockEvents answers the events one api block grants, in the names
-// bridge.Event.APIKey answers.
+// bridge.Event.APIKey answers, and marks every recognized flag, direction
+// container, message keyword, and form keyword consumed in ledger. Unrecognized
+// entries inside `receive` or `send` remain unmarked so the consumption ledger
+// refuses them.
 //
 // ExaBGP reads an ABSENT leaf as a refusal rather than as a default: flatten
 // takes `data.get(action, False)`, so `api { processes [ p ]; }` with no
 // direction block grants p no event at all, and its script is fed nothing. That
 // is why the answer can legitimately be empty, and why an empty answer must not
 // be read as "the block stated no selection".
-func apiBlockEvents(api *config.Tree) []string {
+func apiBlockEvents(api *config.Tree, ledger *consumptionLedger) []string {
 	events := make([]string, 0, len(apiFlagEvents)+len(apiDirections)*len(apiMessageEvents))
 
 	for _, flag := range apiFlagEvents {
+		if _, ok := api.Get(flag); ok {
+			ledger.markValue(api, flag)
+		}
 		if apiGranted(api, flag) {
 			events = append(events, flag)
 		}
@@ -72,14 +78,18 @@ func apiBlockEvents(api *config.Tree) []string {
 		if block == nil {
 			continue
 		}
+		ledger.markContainer(api, direction)
 		for _, message := range apiMessageEvents {
+			if _, ok := block.Get(message); ok {
+				ledger.markValue(block, message)
+			}
 			if !apiGranted(block, message) {
 				continue
 			}
 			var tb textbuf.Buffer
 			events = append(events, tb.Str(direction).Byte('-').Str(message).String())
 		}
-		events = appendFormGrants(events, block, direction)
+		events = appendFormGrants(events, block, direction, ledger)
 	}
 
 	slices.Sort(events)
@@ -88,15 +98,21 @@ func apiBlockEvents(api *config.Tree) []string {
 
 // appendFormGrants appends the form words one direction block grants
 // (apiFormWords), `parsed` included when another form is granted beside it.
-func appendFormGrants(events []string, block *config.Tree, direction string) []string {
+func appendFormGrants(events []string, block *config.Tree, direction string, ledger *consumptionLedger) []string {
 	other := false
 	for _, form := range apiFormWords {
+		if _, ok := block.Get(form); ok {
+			ledger.markValue(block, form)
+		}
 		if !apiGranted(block, form) {
 			continue
 		}
 		other = true
 		var tb textbuf.Buffer
 		events = append(events, tb.Str(direction).Byte('-').Str(form).String())
+	}
+	if _, ok := block.Get(apiFormParsed); ok {
+		ledger.markValue(block, apiFormParsed)
 	}
 	if !other {
 		return events

@@ -108,7 +108,7 @@ tmpfs=bad-nosuch.conf:refused=config-validator-unavailable:terminator=EOF_NOSUCH
 bus {
 	endpoint collector {
 		external {
-			run "ze exabgp plugin ./noop-collector.sh";
+			run "ze exabgp plugin --family ipv4/unicast ./noop-collector.sh";
 		}
 		encoding json;
 		receive {

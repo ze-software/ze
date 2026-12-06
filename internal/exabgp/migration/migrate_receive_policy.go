@@ -41,11 +41,11 @@ const zeASSetAccept = "accept"
 // with ze's own leaf when one is needed. Any other value stops the migration:
 // a peer that withdraws routes ExaBGP kept, or passes on an attribute ExaBGP
 // dropped, is not a migration.
-func applyReceivePolicy(neighbor, peer *config.Tree) error {
-	if err := applyASSetPolicy(neighbor, peer); err != nil {
+func applyReceivePolicy(neighbor, peer *config.Tree, ledger *consumptionLedger) error {
+	if err := applyASSetPolicy(neighbor, peer, ledger); err != nil {
 		return err
 	}
-	return checkTunnelEncapsulationPolicy(neighbor)
+	return checkTunnelEncapsulationPolicy(neighbor, ledger)
 }
 
 // applyASSetPolicy writes nothing for `as-set withdraw`, ExaBGP's default,
@@ -61,15 +61,17 @@ func applyReceivePolicy(neighbor, peer *config.Tree) error {
 // [RFC7606] upon reception of BGP UPDATE messages containing AS_SETs or
 // AS_CONFED_SETs in the AS_PATH or AS4_PATH [RFC6793]." The ExaBGP line is that
 // operator configuration.
-func applyASSetPolicy(neighbor, peer *config.Tree) error {
+func applyASSetPolicy(neighbor, peer *config.Tree, ledger *consumptionLedger) error {
 	value, ok := neighbor.Get("as-set")
 	if !ok {
 		return nil
 	}
 	if value == exabgpASSetWithdraw {
+		ledger.markValue(neighbor, "as-set")
 		return nil
 	}
 	if value == exabgpASSetAccept {
+		ledger.markValue(neighbor, "as-set")
 		peerSession(peer).Set("as-set", zeASSetAccept)
 		return nil
 	}
@@ -98,15 +100,17 @@ func peerSession(peer *config.Tree) *config.Tree {
 //
 // `filter` drops the attribute from that neighbor on every session type, and
 // ze has no attribute 23 filter to write, so it is refused.
-func checkTunnelEncapsulationPolicy(neighbor *config.Tree) error {
+func checkTunnelEncapsulationPolicy(neighbor *config.Tree, ledger *consumptionLedger) error {
 	value, ok := neighbor.Get("tunnel-encapsulation")
 	if !ok {
 		return nil
 	}
 	if value == exabgpTunnelEncapAccept {
+		ledger.markValue(neighbor, "tunnel-encapsulation")
 		return nil
 	}
 	if value == exabgpTunnelEncapAuto {
+		ledger.markValue(neighbor, "tunnel-encapsulation")
 		return nil
 	}
 	if value == exabgpTunnelEncapFilter {

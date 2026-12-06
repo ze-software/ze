@@ -53,7 +53,7 @@ environment {
 bus {
 	endpoint collector {
 		external {
-			run "ze exabgp plugin ./collector.sh";
+			run "ze exabgp plugin --family ipv4/unicast ./collector.sh";
 		}
 		encoding json;
 	}
@@ -122,7 +122,7 @@ environment {
 bus {
 	endpoint collector {
 		external {
-			run "ze exabgp plugin ./collector.sh";
+			run "ze exabgp plugin --family ipv4/unicast ./collector.sh";
 		}
 		encoding json;
 	}
@@ -191,7 +191,7 @@ environment {
 bus {
 	endpoint collector {
 		external {
-			run "ze exabgp plugin ./collector.sh";
+			run "ze exabgp plugin --family ipv4/unicast ./collector.sh";
 		}
 		encoding json;
 	}
@@ -265,7 +265,7 @@ environment {
 bus {
 	endpoint collector {
 		external {
-			run "ze exabgp plugin ./collector.sh";
+			run "ze exabgp plugin --family ipv4/unicast ./collector.sh";
 		}
 		encoding json;
 	}

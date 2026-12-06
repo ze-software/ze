@@ -219,15 +219,21 @@ func ensureInternalEndpoint(dst *config.Tree, name string) {
 // isExaBGPAPIVersion4 reports whether the migration input (or caller process
 // environment when ignoreProcessEnv is false) pins the ExaBGP API version to 4
 // (where an unset process on-exit keeps routes).
-func isExaBGPAPIVersion4(tree *config.Tree, ignoreProcessEnv bool) bool {
+func isExaBGPAPIVersion4(tree *config.Tree, ignoreProcessEnv bool, ledger *consumptionLedger) bool {
 	if tree != nil {
 		if envTree := tree.GetContainer("environment"); envTree != nil {
 			if exaTree := envTree.GetContainer("exabgp"); exaTree != nil {
 				if apiTree := exaTree.GetContainer("api"); apiTree != nil {
-					if raw, ok := apiTree.Get("version"); ok && raw != "" {
-						v, err := bridge.ParseAPIVersion(strings.Trim(raw, `"';`))
-						if err == nil {
-							return v == bridge.APIV4
+					if raw, ok := apiTree.Get("version"); ok {
+						ledger.markContainer(tree, "environment")
+						ledger.markContainer(envTree, "exabgp")
+						ledger.markContainer(exaTree, "api")
+						ledger.markValue(apiTree, "version")
+						if raw != "" {
+							v, err := bridge.ParseAPIVersion(strings.Trim(raw, `"';`))
+							if err == nil {
+								return v == bridge.APIV4
+							}
 						}
 					}
 				}
@@ -262,12 +268,18 @@ func resolveEndpointOnExit(onExit string, apiVersion4 bool) string {
 
 // buildWrapperRunCommand builds the `external > run` shell line invoking
 // `ze exabgp plugin` with deterministic options followed by the original script
-// command line. Never emits --respawn or --on-exit (E-6, Q-E11).
+// command line. Always writes explicit `--family` flags so `ze exabgp plugin`
+// never narrows silently to `ipv4/unicast`. Never emits --respawn or --on-exit
+// (E-6, Q-E11).
 func buildWrapperRunCommand(proc *migratedProcess, st *scriptEndpointState, formSpecs []string) string {
 	var tb textbuf.Buffer
 	tb.Str("ze exabgp plugin")
 
-	for _, fam := range slices.Sorted(maps.Keys(st.families)) {
+	families := slices.Sorted(maps.Keys(st.families))
+	if len(families) == 0 {
+		families = sortedRegisteredFamilies()
+	}
+	for _, fam := range families {
 		tb.Str(" --family ").Str(bridge.JoinCommandLine([]string{fam}))
 	}
 	if st.routeRefresh {
@@ -472,22 +484,11 @@ func isFormToken(apiKey string) bool {
 
 // extractNeighborCaps reads the virtual session capabilities stated by one
 // ExaBGP neighbor (family block, route-refresh, and ADD-PATH direction).
+// Omitted, empty, or `all` family blocks expand to every registered family so
+// the wrapper's `--family` flags match the peer's negotiated families.
 func extractNeighborCaps(src *config.Tree, addr string) neighborCaps {
 	var caps neighborCaps
-
-	if srcFam := src.GetContainer("family"); srcFam != nil {
-		keys := srcFam.Values()
-		if slices.Contains(keys, exabgpFamilyMinimal) {
-			caps.Families = minimalFamilyForAddr(addr)
-		} else if len(keys) > 0 && !slices.Contains(keys, exabgpFamilyAll) {
-			caps.Families = make([]string, 0, len(keys))
-			for _, k := range keys {
-				caps.Families = append(caps.Families, convertFamilySyntax(k))
-			}
-			slices.Sort(caps.Families)
-			caps.Families = slices.Compact(caps.Families)
-		}
-	}
+	caps.Families = effectiveNeighborFamilies(addr, src.GetContainer("family"))
 
 	if srcCap := src.GetContainer("capability"); srcCap != nil {
 		if v, ok := srcCap.GetFlex("route-refresh"); ok && exabgpBoolean(v) {
