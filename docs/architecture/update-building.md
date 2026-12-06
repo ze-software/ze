@@ -18,9 +18,9 @@
 
 | Fact | Source | Status | Date |
 |------|--------|--------|------|
-| A withdrawal on the direct rail is written whatever holds its slot, and the final writer stages no owed work for it. Such a withdrawal reaches `adjOutWrite.allow` as an originated write with no authority, so `sourceBound` is false, and `owesWithdrawal` answers false for every write that is not source-bound and for every slot whose owner has no received source. The withdrawal is admitted, on a slot a selecting process holds for a selected route included; only a registry retirement, an own-route policy removal and an unowned stale batch are refused there. | internal/component/bgp/reactor/session_ownership.go adjOutWrite.allow, internal/component/bgp/reactor/session_ownership.go owesWithdrawal, internal/component/bgp/reactor/reactor_api_batch.go initBatchOwner, internal/component/bgp/reactor/reactor_api_batch.go queueBehindForwards | verified: read `allow` from its withdrawal branch to its return, `sourceBound` and `owesWithdrawal`, and `initBatchOwner` and `queueBehindForwards` for the item a direct batch carries. Outside this fact and not read: whether `bgp-rib` selects again when the sent event of that withdrawal reaches it | 2026-12-04 |
-| This row covers three of the announcements `adjOutWrite.allow` admits, a selecting process's, a direct one and a plugin's peer-up replay, and of the three only the last is refused a populated slot; the forwarded, expected and recovery branches are outside it. A selecting process's announcement (`adjOutSelected`) is checked for its selection and, for a local route, for its issued origin record, and by no test of who holds the slot. A direct announcement is an originated write with no authority, so `sourceBound` is false and no authority branch runs for it. Both then reach the end of the function, which reads the slot only when its bytes equal the write's, to withhold the repeat, and otherwise records the write's owner on the slot. A peer-up replay (`adjOutInitial`) is not written when the slot holds a route. | internal/component/bgp/reactor/session_ownership.go adjOutWrite.allow, internal/component/bgp/reactor/session_ownership.go sourceBound, internal/component/bgp/reactor/reactor_api_batch.go initBatchOwner | verified: read `allow` whole, `sourceBound`, and `initBatchOwner` for the authority a batch carries, which it sets only for a write that names a sent receipt or an initial-replay token. Not read: `holdsLocal` and `suppressesLocalDuplicate`, which decide the equality; `beginAdjOut` and `selectedWrite.current`, which run before `allow`; `writeSelected` | 2026-12-04 |
-| The reactor answers no ROUTE-REFRESH by itself, and it writes a BoRR or an EoRR only when a process asks for one. `Session.handleRouteRefresh` screens and counts a received ROUTE-REFRESH and returns. `bgp-rib` answers a normal request from the refresh event: for an ordinary destination it asks its selection worker for a refresh, whose Configured phase re-sends the config-static and direct local rows of the session, and for any other peer it replays its sent history between a BoRR and an EoRR. `clear bgp rib out` is a command of `bgp-rib` that resends in the same two ways. The markers are written by `SelectRefresh` for the selecting process, by `SendBoundRefresh` for a replay bound to a session, and by `sendRouteRefresh` for the sender that asked. | internal/component/bgp/reactor/session_handlers.go handleRouteRefresh, internal/component/bgp/reactor/selected_refresh.go SelectRefresh, internal/component/bgp/reactor/destination_marker.go SendBoundRefresh, internal/component/bgp/plugins/rib/rib_structured.go handleRefreshStructured, internal/component/bgp/plugins/rib/rib_selected_refresh.go replayLegacyRefresh, internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go replayConfiguredSent, internal/component/bgp/plugins/rib/rib_commands.go outboundResend, internal/component/bgp/plugins/cmd/rib/rib.go forwardRibClearOut | verified: read `handleRouteRefresh`, `SelectRefresh`, `SendBoundRefresh` with `sendBoundMarker`, `handleRefreshStructured`, `queueSelectedRefresh`, `replayLegacyRefresh`, `replayConfiguredSent` with `configuredForSession`, `outboundResend`, `resendFamiliesBracketed`, `sendRefreshMarker` and `forwardRibClearOut`, and searched the reactor for the two marker subtypes: the three writers named are the only ones. Not read: the callback that delivers the received message as an event, `selectedDispatch.requestRefresh` and `requestLocalRefresh`, the body of `sendRouteRefresh`, and what `bgp-rs` writes after it forwards a refresh request to its other clients | 2026-12-04 |
+| A direct-rail withdrawal inspects the slot under `adjOut.mu`: when another direct participant's route survives it re-announces the survivor; when the last direct route held a slot that displaced or held back a RIB selection (`directHeld && displacedRIB`), `writeWithdrawNLRIBatch` clears both marks and calls prefix-restricted `refresh-selected` to hand the prefix back, writing the held-back withdrawal immediately whenever `refresh-selected` fails or returns without installing a replacement; when the RIB holds the slot and no direct route does (`!directHeld && selection != nil`), the withdrawal is held back, counted in `adjRIBOut.heldForRIB`, logged at Info, and returned as `route.ErrWithdrawHeldForRIB` (separate from `route.ErrWithdrawWithheld`). | internal/component/bgp/reactor/session_ownership.go adjOutWrite.allow, internal/component/bgp/reactor/reactor_api_batch.go writeWithdrawNLRIBatch, internal/component/bgp/reactor/reactor_api_batch.go partitionDirectWithdrawals, internal/component/bgp/reactor/reactor_api_batch.go handBackDisplacedPrefixes | verified: implemented and traced through `adjOutWrite.allow`, `writeWithdrawNLRIBatch`, `partitionDirectWithdrawals`, and `handBackDisplacedPrefixes` | 2026-12-06 |
+| This row covers three of the announcements `adjOutWrite.allow` admits — a selecting process's, a direct one, and a plugin's peer-up replay. A direct announcement (`isDirectOriginWrite`, including the reactor's own session-up replay of `directOriginTable`) takes the slot regardless of prior holder, sets `directHeld`, and records `displacedRIB` if it displaced a selected route; `holdsLocal` yields when a direct write takes a non-direct-held slot even with identical bytes. A selecting process's announcement (`adjOutSelected`) while `directHeld` is set is held back without wire output or sent event, records `displacedRIB`, and returns `rpc.SelectedHeldBack`; a RIB withdrawal or export-policy denial clears `displacedRIB` via `clearDisplacedForSelected` without wire output. A plugin's peer-up replay (`adjOutInitial`) is still refused a populated slot. | internal/component/bgp/reactor/session_ownership.go adjOutWrite.allow, internal/component/bgp/reactor/session_ownership.go isDirectOriginWrite, internal/component/bgp/reactor/session_ownership_walk.go recordNLRI, internal/component/bgp/reactor/selected_flush.go writeSelected, internal/component/bgp/reactor/selected_flush.go retireSelected, internal/component/bgp/reactor/selected_output.go setDisplacedRIB, internal/component/bgp/reactor/selected_output.go clearDisplacedForSelected | verified: implemented and traced across `allow`, `holdsLocal`, `recordNLRI`, `writeSelected`, `retireSelected`, and `clearDisplacedForSelected` | 2026-12-06 |
+| For a peer whose compiled bus filter sets `rib from disable`, `Session.handleRouteRefresh` answers a normal ROUTE-REFRESH directly through `Reactor.ResendDirectAndConfiguredForPeer`, and `clear bgp rib out` reaches the same helper via `ResendRIBFromDisabledPeers`. When Enhanced Route Refresh is negotiated, the reactor brackets configured static, default-originate, and standing direct routes with BoRR and EoRR via `Session.sendEngineRefreshMarker` under the engine-owned `engineRefreshHolder`, which no plugin can overwrite or close. For all other peers, `bgp-rib` still answers via `SelectRefresh` or `SendBoundRefresh`. | internal/component/bgp/reactor/session_handlers.go handleRouteRefresh, internal/component/bgp/reactor/reactor_rib_refresh.go ResendDirectAndConfiguredForPeer, internal/component/bgp/reactor/reactor_rib_refresh.go ResendRIBFromDisabledPeers, internal/component/bgp/reactor/selected_refresh.go sendEngineRefreshMarker, internal/component/bgp/reactor/selected_refresh_owner.go engineRefreshHolder | verified: implemented across `handleRouteRefresh`, `ResendDirectAndConfiguredForPeer`, `ResendRIBFromDisabledPeers`, `sendEngineRefreshMarker`, and `engineRefreshHolder` | 2026-12-06 |
 | Before the repair, Ze sent byte-identical UPDATEs when a selected local IPv4 unicast or IPv4 FlowSpec announcement was repeated on the same session. | internal/component/bgp/reactor/session_ownership.go adjOutWrite.allow, internal/component/bgp/reactor/selected_origin_writer_test.go selectedOriginFixture.issue, 4619064bf576 | verified: issued two receipts for identical unicast input and compared the socket bodies. For both repeated FlowSpec rules the writer trace showed selected local authority, an existing slot, identical native NLRI, no replay and no attribute signature comparison. | 2026-11-30 |
 | FRR 10.7.1 enables outbound duplicate suppression by default. An unchanged active local static path is ignored, and the outbound comparison checks labels and accepts matching attributes from either the advertised path or a queued advertisement. | https://github.com/FRRouting/frr f8c0b08dcb0c78f9e42b9b86ae70b049e4e617c1 doc/user/bgp.rst suppress-duplicates, https://github.com/FRRouting/frr f8c0b08dcb0c78f9e42b9b86ae70b049e4e617c1 bgpd/bgp_route.c bgp_static_update, https://github.com/FRRouting/frr f8c0b08dcb0c78f9e42b9b86ae70b049e4e617c1 bgpd/bgp_updgrp_adv.c bgp_adj_out_set_subgroup | verified: read the documented default, the identical active static-path return and the update subgroup’s duplicate check | 2026-11-30 |
 | FRR 10.7.1 forces readvertisement for the negotiated family when it receives a normal ROUTE-REFRESH. Its ordinary outbound duplicate comparison exempts those forced updates. | https://github.com/FRRouting/frr f8c0b08dcb0c78f9e42b9b86ae70b049e4e617c1 bgpd/bgp_packet.c bgp_route_refresh_receive, https://github.com/FRRouting/frr f8c0b08dcb0c78f9e42b9b86ae70b049e4e617c1 bgpd/bgp_updgrp_adv.c bgp_adj_out_set_subgroup | verified: traced the received normal request to the forced announcement and checked the forced-update exception in the subgroup comparison | 2026-11-30 |
@@ -793,14 +793,59 @@ the same restriction when accepted while down. Both initial-sync drains
 reattach it to an owned write for their actual Session, then split the write.
 A current selection can reach that Session after Established publication and
 before the queue drains. The queued cleanup MUST still check the final owner.
-<!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- sendQueuedWithdrawal -->
-<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- initBatchOwner, queueBehindForwards -->
+
+Direct-rail routes and RIB-selected routes arbitrate each Adj-RIB-Out slot at
+the final writer (`adjRIBOutRoute.directHeld`, `displacedRIB`,
+`displacedOwner`, `displacedRevision`):
+
+- A direct announcement (`isDirectOriginWrite`, including the reactor's
+  session-up replay of `directOriginTable` in `replayDirectOriginsForSession`)
+  takes the slot whoever held it, sets `directHeld`, and records `displacedRIB`
+  with the displaced selected owner and revision when replacing a selected slot.
+- A RIB selected announcement (`adjOutSelected`) against a `directHeld` slot
+  writes nothing to the wire, emits no sent event, records `displacedRIB`, and
+  returns `rpc.SelectedHeldBack`.
+- A RIB withdrawal or export-policy denial against a `directHeld` slot clears
+  `displacedRIB` through `clearDisplacedForSelected` without wire output; RIB
+  incarnation exit clears matching `displacedOwner` marks in
+  `retireSelectedOwnerKind` via `clearDisplacedOwnerLocked`.
+- When the last direct route for a prefix is withdrawn from a slot with
+  `directHeld && displacedRIB`, `writeWithdrawNLRIBatch` clears both marks,
+  releases locks, and hands the prefix back to the peer's ordinary owner via
+  prefix-restricted `request bgp rib refresh-selected ... prefix <key>`. After
+  `refresh-selected` returns, the reactor inspects the slot; whenever the RPC
+  fails or returns without installing a replacement selected route (and no
+  concurrent direct announce retook the slot), it writes the held-back
+  withdrawal immediately and raises a readvertise warning on RPC failure.
+- When a direct withdrawal targets a slot held by the RIB with no standing
+  direct route (`!directHeld && selection != nil`), the writer does not emit a
+  withdrawal, increments `adjRIBOut.heldForRIB` (`HeldForRIBCount()`), logs an
+  Info line naming the peer and prefix, and returns a wrapped
+  `route.ErrWithdrawHeldForRIB` (distinct from `route.ErrWithdrawWithheld`).
+
+On the forward and relay rails, `Peer.mayForwardOrRelay` and
+`filterForwardPermittedPeers` block non-explicit cached-UPDATE forwards and
+stored-route relays toward any peer whose compiled bus filter sets
+`rib from disable`, permitting only an explicit dissemination owner (such as a
+route-server or route-reflector process holding an explicit claim on that peer)
+so nothing writes forwarded routes outside the reactor's refresh bracket.
+<!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- sendQueuedWithdrawal, replayDirectOriginsForSession -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- initBatchOwner, queueBehindForwards, writeWithdrawNLRIBatch, partitionDirectWithdrawals, handBackDisplacedPrefixes -->
 <!-- source: internal/component/bgp/reactor/forward_policy_removal.go -- policyRemovalItem -->
-<!-- source: internal/component/bgp/reactor/session_ownership.go -- allow -->
+<!-- source: internal/component/bgp/reactor/session_ownership.go -- allow, isDirectOriginWrite -->
+<!-- source: internal/component/bgp/reactor/session_ownership_walk.go -- recordNLRI -->
+<!-- source: internal/component/bgp/reactor/selected_output.go -- setDisplacedRIB, clearDisplacedForSelected, clearDisplacedOwnerLocked -->
+<!-- source: internal/component/bgp/reactor/selected_flush.go -- writeSelected, retireSelected -->
+<!-- source: internal/component/bgp/reactor/selected_cleanup.go -- hasSelectedOwner, retireSelectedOwnerKind -->
+<!-- source: internal/component/bgp/reactor/send_permission.go -- mayForwardOrRelay, filterForwardPermittedPeers -->
 <!-- source: internal/component/bgp/reactor/origin_runtime.go -- endOwner, replayOrigin -->
 <!-- source: internal/component/bgp/reactor/origin_registry.go -- retireTrackedLineage -->
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- withdrawNLRIBatch -->
 <!-- source: internal/component/bgp/reactor/selected_origin.go -- selectOrigin, writeContext -->
+<!-- test: internal/component/bgp/reactor/rib_slot_refresh_test.go TestDirectRecordReplayedAtSessionUpAndRefresh -->
+<!-- test: internal/component/bgp/reactor/rib_slot_refresh_test.go TestSelectedWriteHeldBackOnDirectHeldSlot -->
+<!-- test: internal/component/bgp/reactor/rib_slot_refresh_test.go TestDirectWithdrawalHandsPrefixBackToRIB -->
+<!-- test: internal/component/bgp/reactor/rib_slot_refresh_test.go TestWithheldAndHeldForRIBAnswersStayDistinct -->
 
 #### Shared ownership admission
 
@@ -1494,10 +1539,28 @@ joins the original connection, even for an empty replay. Source-specific route
 revocation does not retire a healthy process's unfinished refresh. A new Session
 starts with no history, and a successor cannot overwrite or complete an older
 incarnation's pending Begin.
-<!-- source: internal/component/bgp/reactor/selected_refresh.go -- SelectRefresh -->
-<!-- source: internal/component/bgp/reactor/selected_refresh_owner.go -- selectedRefreshPending, recordSelectedRefresh -->
+
+For a peer whose compiled bus filter sets `rib from disable` (including a
+route-server client with `rib from disable`), `bgp-rib` does not feed the peer,
+so the reactor answers both received normal ROUTE-REFRESH (`handleRouteRefresh`)
+and locally initiated `clear bgp rib out` (`ResendRIBFromDisabledPeers` /
+`ResendRIBFromDisabledPeersFamily`) directly through
+`ResendDirectAndConfiguredForPeer`. When Enhanced Route Refresh is negotiated,
+`Session.sendEngineRefreshMarker` emits BoRR before and EoRR after the resend
+under the internal `engineRefreshHolder` sentinel, which no plugin can overwrite
+or end and which session teardown clears. Inside the bracket, the reactor
+resends configured static routes and `default-originate` (skipping any prefix
+currently held by a standing direct route), followed by all standing direct
+routes in `directOriginTable`.
+<!-- source: internal/component/bgp/reactor/selected_refresh.go -- SelectRefresh, sendEngineRefreshMarker -->
+<!-- source: internal/component/bgp/reactor/selected_refresh_owner.go -- selectedRefreshPending, selectedRefreshHolder, engineRefreshHolder, recordSelectedRefreshHolder -->
+<!-- source: internal/component/bgp/reactor/reactor_rib_refresh.go -- ResendDirectAndConfiguredForPeer, ResendRIBFromDisabledPeers, ResendRIBFromDisabledPeersFamily -->
+<!-- source: internal/component/bgp/reactor/session_handlers.go -- handleRouteRefresh -->
 <!-- source: internal/component/bgp/reactor/selected_cleanup.go -- retireSelectedOwner -->
 <!-- source: internal/component/bgp/reactor/selected_refresh_eor.go -- complete -->
+<!-- test: internal/component/bgp/reactor/rib_slot_refresh_test.go TestReactorAnswersRefreshForPeerRIBDoesNotFeed -->
+<!-- test: internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go TestRFC2918ReactorReAdvertisesAdjRIBOutOnRefreshForRIBFromDisablePeer -->
+<!-- test: internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer -->
 
 Config-driven initial sync, transaction sends and API origination all establish
 local ownership at the same final boundary. The old API-only post-send record
@@ -1526,9 +1589,13 @@ A withheld withdrawal writes nothing, so it does not arm the connection either: 
 
 The answer is a WARNING and never a failure. The command did what it asked for, so `send bgp <selector> update text ... mp <family> del <nlri>` still answers `done` with the reason in its warnings. A zero UPDATE count with a bare `done` and no reason is the silent no-op this rail exists to avoid.
 
+A direct withdrawal on an ARMED connection whose slot is currently held by the RIB's selected route (with no standing direct route) is a separate condition: it is counted in `adjRIBOut.heldForRIB` (`HeldForRIBCount()`), logged at Info via `logWithdrawHeldForRIB`, and returned as a wrapped `route.ErrWithdrawHeldForRIB` rather than `route.ErrWithdrawWithheld`.
+
 ExaBGP has the same asymmetry, reached another way: `include_withdraw` starts False for each session and becomes True only when the first update pass exhausts, and its packing layer drops every withdrawn NLRI while it is False. `api-fast` is the recording: the withdrawal its first burst writes never reaches the wire, and the one its second burst writes does.
 <!-- source: internal/component/bgp/reactor/session_write.go -- Session.advertised, noteAdvertised, bodyIsReachable -->
-<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- withdrawBatchFromPeers, logWithdrawWithheld -->
+<!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- withdrawBatchFromPeers, logWithdrawWithheld, logWithdrawHeldForRIB -->
+<!-- source: internal/component/bgp/reactor/adj_rib_out.go -- HeldForRIBCount, recordHeldForRIB -->
+<!-- test: internal/component/bgp/reactor/rib_slot_refresh_test.go TestWithheldAndHeldForRIBAnswersStayDistinct -->
 
 ### What a Withdrawal Carries
 

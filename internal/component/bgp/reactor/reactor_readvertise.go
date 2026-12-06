@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"time"
 
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
@@ -448,7 +449,21 @@ func (p *Peer) runExplicitReadvertisePass(ctx, passCtx context.Context, session 
 		}
 		p.readvertiseStaticRoutesForFamily(passCtx, session, fam)
 		p.sendDefaultOriginateRoutesForFamily(passCtx, session, nc, fam)
-		if err := p.runRefeedLocalIfAvailable(passCtx, session, ownerStr, sessionStr, fam); err != nil {
+		if r.DeliveryGraph().PeerRIBFromDisabledAddr(p.addrString) {
+			if err := p.rebuildDirectOriginsForFamily(passCtx, session, nc, fam); err != nil {
+				if errors.Is(err, errRecoveryDestinationClosed) {
+					return
+				}
+				if p.currentSession() != session {
+					return
+				}
+				if ctx.Err() != nil {
+					return
+				}
+				p.raiseReadvertiseWarning("direct-origin rebuild failed for "+fam.String()+": "+err.Error(), defaultReadvertiseDiagFix)
+				return
+			}
+		} else if err := p.runRefeedLocalIfAvailable(passCtx, session, ownerStr, sessionStr, fam); err != nil {
 			if errors.Is(err, errRecoveryDestinationClosed) {
 				return
 			}
@@ -767,11 +782,33 @@ func (p *Peer) runRefeedLocalIfAvailable(passCtx context.Context, session *Sessi
 	return p.dispatchBoundFamilyCommand(passCtx, session, ribevents.RefeedLocalCommand, ownerStr, sessionStr, fam)
 }
 
-func (p *Peer) dispatchBoundFamilyCommand(ctx context.Context, session *Session, command, ownerStr, sessionStr string, fam family.Family) error {
+// rebuildDirectOriginsForFamily rebuilds standing direct-origin rows of fam
+// for a peer with `rib from disable` on a condition-flip re-advertisement pass
+// (C-14). Each populated slot carries its stored sent receipt with ReplayNone
+// so the slot keeps its owner and advances its revision; empty slots are
+// written fresh.
+func (p *Peer) rebuildDirectOriginsForFamily(passCtx context.Context, session *Session, nc *NegotiatedCapabilities, fam family.Family) error {
 	if p.currentSession() != session {
 		return errRecoveryDestinationClosed
 	}
-	args := []string{p.addrString, readvertiseArgOwner, ownerStr, readvertiseArgSession, sessionStr, readvertiseArgFamily, fam.String()}
+	if p.reactor == nil {
+		return nil
+	}
+	entries := p.reactor.directOrigins.snapshotPeer(p, fam)
+	if len(entries) == 0 {
+		return nil
+	}
+	_, _, err := p.sendDirectOriginEntries(passCtx, session, nc, entries, true, bgptypes.ReplayNone)
+	return err
+}
+
+func (p *Peer) dispatchBoundFamilyCommand(ctx context.Context, session *Session, command, ownerStr, sessionStr string, fam family.Family, extraArgs ...string) error {
+	if p.currentSession() != session {
+		return errRecoveryDestinationClosed
+	}
+	args := make([]string, 0, 7+len(extraArgs))
+	args = append(args, p.addrString, readvertiseArgOwner, ownerStr, readvertiseArgSession, sessionStr, readvertiseArgFamily, fam.String())
+	args = append(args, extraArgs...)
 	status, _, err := p.reactor.dispatchReadvertiseCommand(ctx, plugin.Sender{}, command, args...)
 	if err != nil {
 		return err

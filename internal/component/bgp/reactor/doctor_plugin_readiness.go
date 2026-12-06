@@ -19,6 +19,9 @@ type sessionPluginReadiness struct {
 	pending       map[string]bool
 	barrierFailed bool
 	markerWithout map[string]bool
+	inDelivery    map[string]int
+	acked         map[string]bool
+	waiters       map[string]chan struct{}
 }
 
 func (s *sessionPluginReadiness) ExpectPeerUp(name string) {

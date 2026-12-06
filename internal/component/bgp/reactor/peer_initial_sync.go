@@ -280,7 +280,7 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 			update := buildRIBRouteUpdateWithRedirect(attrHandle.Buf, op.Route, nextHop, p.settings.LocalAS, p.settings.IsIBGP(), p.asn4(), addPath, p.settings.FlowSpecRedirectNextHop)
 			p.mu.Unlock()
 			queueLocked = false
-			owner := fwdItem{peer: p, session: session, originated: true, nextHopSelf: nextHopSelf, allowASSet: op.AllowASSet}
+			owner := fwdItem{peer: p, session: session, originated: true, nextHopSelf: nextHopSelf, allowASSet: op.AllowASSet, legacyOriginFallback: op.LegacyOriginFallback}
 			sendErr := session.sendUpdateOwnedWithSplit(context.Background(), update, opMaxMsgSize, addPath, op.Replay, &owner, (*Session).writeUpdate)
 			putBuildBuf(attrHandle)
 			if sendErr != nil {
@@ -410,6 +410,13 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 		// Send family-specific routes (config-originated).
 		p.sendPluginRoutesVia(session, session.sendUpdateHeld)
 	}()
+
+	// Replay standing direct-origin routes after the main opQueue drain and
+	// plugin routes, and before drainAndCloseQueueGate opens the queueing gate
+	// and before End-of-RIB (Design item 4, A-8). Written directly through the
+	// session writer with ReplayNone so bgp-rib records the row with the new
+	// session (A-10).
+	p.replayDirectOriginsForSession(session, nc)
 
 	// Everything this goroutine owns is on the wire, so the queueing gate closes
 	// here rather than after the marker. Drain under the lock until the queue is
@@ -541,6 +548,25 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 	}
 }
 
+// replayDirectOriginsForSession sends all standing direct-origin routes held
+// for this peer on session during sendInitialRoutes (after main opQueue drain
+// and plugin routes, before drainAndCloseQueueGate and End-of-RIB). Writes go
+// directly through the session writer without consulting shouldQueue() and
+// carry ReplayNone so bgp-rib records the row on the new session.
+func (p *Peer) replayDirectOriginsForSession(session *Session, nc *NegotiatedCapabilities) {
+	if p.reactor == nil {
+		return
+	}
+	entries := p.reactor.directOrigins.snapshotPeer(p, family.Family{})
+	if len(entries) == 0 {
+		return
+	}
+	if _, _, err := p.sendDirectOriginEntries(context.Background(), session, nc, entries, false, bgptypes.ReplayNone); err != nil {
+		routesLogger().Warn("direct origin session-up replay finished with error",
+			"code", codeDoctorBGPRouteNotSent, "peer", p.addrString, "error", err)
+	}
+}
+
 // logRetiredAcceptedDropped records that a drain dropped a queued accepted
 // original its own withdrawal had retired. It is the designed outcome, not a
 // failure: the withdrawal behind it in the queue answers for the route, so the
@@ -637,7 +663,7 @@ func (p *Peer) drainAndCloseQueueGate(session *Session, addr string, opMaxMsgSiz
 			update := buildRIBRouteUpdateWithRedirect(attrHandle.Buf, op.Route, nextHop, p.settings.LocalAS, p.settings.IsIBGP(), p.asn4(), addPath, p.settings.FlowSpecRedirectNextHop)
 			p.mu.Unlock()
 			queueLocked = false
-			owner := fwdItem{peer: p, session: session, originated: true, nextHopSelf: nextHopSelf, allowASSet: op.AllowASSet}
+			owner := fwdItem{peer: p, session: session, originated: true, nextHopSelf: nextHopSelf, allowASSet: op.AllowASSet, legacyOriginFallback: op.LegacyOriginFallback}
 			sendErr := session.sendUpdateOwnedWithSplit(context.Background(), update, opMaxMsgSize, addPath, op.Replay, &owner, (*Session).writeUpdate)
 			putBuildBuf(attrHandle)
 			if sendErr != nil {
@@ -1300,6 +1326,151 @@ func (p *Peer) sendDefaultOriginateRoutes(session *Session, nc *NegotiatedCapabi
 // Used by the condition-flip static pass so only the affected family re-emits.
 func (p *Peer) sendDefaultOriginateRoutesForFamily(ctx context.Context, session *Session, nc *NegotiatedCapabilities, filterFamily family.Family) {
 	p.sendDefaultOriginateRoutesWithMode(ctx, session, nc, false, filterFamily)
+}
+
+// refreshDefaultOriginateRoutesForFamily re-advertises default-originate routes
+// for filterFamily on session during a reactor-answered refresh for a peer with
+// `rib from disable` (C-14). Skips any default prefix currently held by a
+// standing direct route in skipDirectEntries. Each route carries its slot's
+// stored sent receipt with ReplayRefresh (keeping owner/revision and allowing
+// export-policy denial to withdraw it), or writes fresh when the slot is empty.
+func (p *Peer) refreshDefaultOriginateRoutesForFamily(ctx context.Context, session *Session, nc *NegotiatedCapabilities, filterFamily family.Family, skipDirectEntries []directOriginSnapshotEntry) (sentCount, refusedCount int, err error) {
+	if p == nil {
+		return 0, 0, nil
+	}
+	if session == nil {
+		return 0, 0, nil
+	}
+	if nc == nil {
+		return 0, 0, nil
+	}
+	if len(p.settings.DefaultOriginate) == 0 {
+		return 0, 0, nil
+	}
+	addr := p.settings.Address.String()
+	destOwner := p.sourceOwner
+	destSession := session.initialReplay.Load()
+	bindDest := destOwner != 0 && destSession != 0 && p.establishedSession.Load() == session
+
+	var lastErr error
+	for familyKey, enabled := range p.settings.DefaultOriginate {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return sentCount, refusedCount, ctxErr
+		}
+		if !enabled {
+			continue
+		}
+		fam, ok := family.LookupFamily(familyKey)
+		if !ok {
+			continue
+		}
+		if fam != filterFamily {
+			continue
+		}
+		if !nc.Has(fam) {
+			continue
+		}
+		defaultPrefix, nextHop, ok := defaultRouteForAFI(fam.AFI, p.settings.LocalAddress)
+		if !ok {
+			continue
+		}
+		defaultStatic := StaticRoute{Prefix: defaultPrefix}
+		if directEntriesCoverStatic(skipDirectEntries, &defaultStatic) {
+			continue
+		}
+		nextHopPolicy := bgptypes.NewNextHopExplicit(nextHop)
+		if !nextHop.IsValid() {
+			nextHopPolicy = bgptypes.NewNextHopSelf()
+		}
+		resolvedNextHop, nextHopSelf, nhErr := p.resolveNextHopIntent(session, nextHopPolicy, fam)
+		if nhErr != nil {
+			refusedCount++
+			p.warnDefaultOriginateRefused(familyKey, defaultPrefix, nextHop, nhErr)
+			lastErr = nhErr
+			continue
+		}
+		nextHop = resolvedNextHop
+
+		addPath := p.addPathFor(fam)
+		scopeGen := p.scopeGeneration.Load()
+		ub := message.GetUpdateBuilder(p.settings.LocalAS, p.IsIBGP(), p.asn4(), addPath)
+		params := message.UnicastParams{
+			Prefix:           defaultPrefix,
+			NextHop:          nextHop,
+			Origin:           attribute.OriginIGP,
+			LinkLocalNextHop: p.linkLocalNextHopFor(session, nextHop, fam),
+		}
+		update, buildErr := ub.BuildUnicast(&params)
+		if buildErr != nil {
+			message.PutUpdateBuilder(ub)
+			refusedCount++
+			p.warnDefaultOriginateRefused(familyKey, defaultPrefix, nextHop, buildErr)
+			lastErr = buildErr
+			continue
+		}
+		rev, hasRev := p.configuredSlotRevision(session, update)
+		if filterName := p.settings.DefaultOriginateFilter[familyKey]; filterName != "" {
+			p.mu.RLock()
+			sendCtxID := p.sendCtxID
+			p.mu.RUnlock()
+			accepted, reason := p.defaultOriginateFilterDecision(filterName, defaultRouteWire(update, sendCtxID))
+			if !accepted {
+				if hasRev && reason == "" {
+					owner := fwdItem{
+						peer:            p,
+						session:         session,
+						originated:      true,
+						configStatic:    true,
+						nextHopSelf:     nextHopSelf,
+						scopeGeneration: scopeGen,
+						authority:       adjOutExpected,
+						expectedMessage: rev,
+					}
+					if bindDest {
+						owner.destinationOwner = destOwner
+						owner.destinationSession = destSession
+					}
+					if wdErr := session.sendUpdateCounted(ctx, update, nil, bgptypes.ReplayRefresh, &owner, (*Session).writeHeldReplayDenialWithdrawal); wdErr != nil {
+						refusedCount++
+						lastErr = wdErr
+						routesLogger().Warn("default-originate: refresh denial withdrawal failed",
+							"code", codeDoctorBGPRouteNotSent, "peer", addr, "family", familyKey, "error", wdErr)
+					}
+				}
+				message.PutUpdateBuilder(ub)
+				continue
+			}
+		}
+		owner := fwdItem{
+			peer:            p,
+			session:         session,
+			originated:      true,
+			configStatic:    true,
+			nextHopSelf:     nextHopSelf,
+			scopeGeneration: scopeGen,
+		}
+		replay := bgptypes.ReplayNone
+		if hasRev {
+			owner.authority = adjOutExpected
+			owner.expectedMessage = rev
+			if bindDest {
+				owner.destinationOwner = destOwner
+				owner.destinationSession = destSession
+			}
+			replay = bgptypes.ReplayRefresh
+		}
+		var sent updateSendCounts
+		sendErr := session.sendUpdateCounted(ctx, update, &sent, replay, &owner, (*Session).writeUpdate)
+		message.PutUpdateBuilder(ub)
+		if sendErr != nil {
+			refusedCount++
+			p.warnDefaultOriginateSendFailed(familyKey, defaultPrefix, nextHop, sendErr)
+			lastErr = sendErr
+			continue
+		}
+		sentCount++
+	}
+	return sentCount, refusedCount, lastErr
 }
 
 // sendDefaultOriginateRoutesWithMode evaluates and advertises configured

@@ -3,6 +3,8 @@
 package reactor
 
 import (
+	"slices"
+
 	"github.com/ze-software/ze/internal/component/bgp/filterapi"
 	"github.com/ze-software/ze/internal/component/plugin"
 )
@@ -50,19 +52,23 @@ func (table *adjRIBOut) setSelected(key adjOutKey, entry *adjRIBOutRoute, next s
 }
 
 func (table *adjRIBOut) dropSelected(key adjOutKey, original fwdPathKey) {
-	slots, found := table.selectedPaths[original]
+	dropPathIndex(table.selectedPaths, key, original)
+}
+
+func dropPathIndex(index map[fwdPathKey]selectedSlots, key adjOutKey, original fwdPathKey) {
+	slots, found := index[original]
 	if !found {
 		return
 	}
 	if slots.first == key {
 		if len(slots.rest) == 0 {
-			delete(table.selectedPaths, original)
+			delete(index, original)
 			return
 		}
 		slots.first = slots.rest[len(slots.rest)-1]
 		slots.rest[len(slots.rest)-1] = adjOutKey{}
 		slots.rest = slots.rest[:len(slots.rest)-1]
-		table.selectedPaths[original] = slots
+		index[original] = slots
 		return
 	}
 	for i, candidate := range slots.rest {
@@ -72,7 +78,7 @@ func (table *adjRIBOut) dropSelected(key adjOutKey, original fwdPathKey) {
 		slots.rest[i] = slots.rest[len(slots.rest)-1]
 		slots.rest[len(slots.rest)-1] = adjOutKey{}
 		slots.rest = slots.rest[:len(slots.rest)-1]
-		table.selectedPaths[original] = slots
+		index[original] = slots
 		return
 	}
 }
@@ -82,13 +88,18 @@ func (table *adjRIBOut) dropSelected(key adjOutKey, original fwdPathKey) {
 func (table *adjRIBOut) hasSelectedPath(original fwdPathKey) bool {
 	table.mu.Lock()
 	defer table.mu.Unlock()
+	return table.hasSelectedPathLocked(original)
+}
+
+func (table *adjRIBOut) hasSelectedPathLocked(original fwdPathKey) bool {
 	_, found := table.selectedPaths[original]
 	return found
 }
 
 // checkSelectedRevision fences an older request before it can write any
 // output. Policy can move a route to a different final slot, so the check
-// covers every surviving slot for this owner's original native selection.
+// covers every surviving slot for this owner's original native selection,
+// including any direct-held slot that records this owner as displaced.
 // A new session or selecting incarnation can start its own revision sequence.
 func (table *adjRIBOut) checkSelectedRevision(session *Session, work *selectedWrite) error {
 	table.mu.Lock()
@@ -96,28 +107,159 @@ func (table *adjRIBOut) checkSelectedRevision(session *Session, work *selectedWr
 	if table.session != session {
 		return nil
 	}
-	slots, found := table.selectedPaths[work.output.key]
-	// refuse-by-default: guards writeSelected -- the first selection has no installed revision to supersede
-	if !found {
-		return nil
+	if slots, found := table.selectedPaths[work.output.key]; found {
+		for i := -1; i < len(slots.rest); i++ {
+			key := slots.first
+			if i >= 0 {
+				key = slots.rest[i]
+			}
+			entry := table.routes[key]
+			if entry == nil {
+				return errAdjOutProvenance
+			}
+			if !entry.hasSelection() {
+				continue
+			}
+			if work.owns(*entry.selection) {
+				if entry.selection.revision > work.output.revision {
+					return errSelectedRevision
+				}
+			}
+		}
 	}
-	for i := -1; i < len(slots.rest); i++ {
-		key := slots.first
-		if i >= 0 {
-			key = slots.rest[i]
-		}
-		entry := table.routes[key]
-		if entry == nil {
-			return errAdjOutProvenance
-		}
-		if !entry.hasSelection() {
-			continue
-		}
-		if work.owns(*entry.selection) {
-			if entry.selection.revision > work.output.revision {
-				return errSelectedRevision
+	if slots, found := table.displacedPaths[work.output.key]; found {
+		for i := -1; i < len(slots.rest); i++ {
+			key := slots.first
+			if i >= 0 {
+				key = slots.rest[i]
+			}
+			d, ok := table.displacedEntry(key)
+			if !ok {
+				continue
+			}
+			if work.output.owner.SameIncarnation(d.owner) {
+				if d.revision > work.output.revision {
+					return errSelectedRevision
+				}
 			}
 		}
 	}
 	return nil
+}
+
+// setDisplacedRIB records that a direct-held slot displaced or held back sel.
+// Caller MUST hold table.mu.
+func (table *adjRIBOut) setDisplacedRIB(key adjOutKey, entry *adjRIBOutRoute, sel selectedOutput) {
+	if entry == nil {
+		return
+	}
+	if prev, ok := table.displaced[key]; ok {
+		table.dropDisplaced(key, prev.key)
+		delete(table.displaced, key)
+	}
+	if sel.owner.Done() == nil {
+		return
+	}
+	if table.displaced == nil {
+		table.displaced = make(map[adjOutKey]displacedRIBEntry)
+	}
+	table.displaced[key] = displacedRIBEntry{
+		owner:    sel.owner,
+		key:      sel.key,
+		revision: sel.revision,
+		attempt:  sel.attempt,
+	}
+	if table.displacedPaths == nil {
+		table.displacedPaths = make(map[fwdPathKey]selectedSlots)
+	}
+	slots, found := table.displacedPaths[sel.key]
+	if !found {
+		table.displacedPaths[sel.key] = selectedSlots{first: key}
+		return
+	}
+	if slots.first == key {
+		return
+	}
+	if slices.Contains(slots.rest, key) {
+		return
+	}
+	slots.rest = append(slots.rest, key)
+	table.displacedPaths[sel.key] = slots
+}
+
+// clearDisplacedRIBLocked removes key's displaced-RIB record and index link.
+// Caller MUST hold table.mu.
+func (table *adjRIBOut) clearDisplacedRIBLocked(key adjOutKey) {
+	if len(table.displaced) == 0 {
+		return
+	}
+	d, ok := table.displaced[key]
+	if !ok {
+		return
+	}
+	table.dropDisplaced(key, d.key)
+	delete(table.displaced, key)
+}
+
+func (table *adjRIBOut) dropDisplaced(key adjOutKey, original fwdPathKey) {
+	dropPathIndex(table.displacedPaths, key, original)
+}
+
+// clearDisplacedForSelected clears displaced-RIB metadata on direct-held slots
+// for work.output.key when the RIB withdraws the route (work.absent) or export
+// policy denies it (no heldBack recorded for work.output.attempt). Writes
+// nothing to the wire. Caller MUST hold writeMu and NOT table.mu.
+func (table *adjRIBOut) clearDisplacedForSelected(session *Session, work *selectedWrite) error {
+	table.mu.Lock()
+	defer table.mu.Unlock()
+	if table.session != session {
+		return nil
+	}
+	if slots, found := table.displacedPaths[work.output.key]; found {
+		var toClear []adjOutKey
+		for i := -1; i < len(slots.rest); i++ {
+			key := slots.first
+			if i >= 0 {
+				key = slots.rest[i]
+			}
+			d, ok := table.displacedEntry(key)
+			if !ok {
+				continue
+			}
+			if !work.output.owner.SameIncarnation(d.owner) {
+				continue
+			}
+			if d.revision > work.output.revision {
+				return errSelectedRevision
+			}
+			if d.attempt == work.output.attempt {
+				continue
+			}
+			toClear = append(toClear, key)
+		}
+		for _, key := range toClear {
+			table.clearDisplacedRIBLocked(key)
+			table.outputCut++
+		}
+	}
+	return nil
+}
+
+// clearDisplacedOwnerLocked removes displaced-RIB metadata from every
+// direct-held slot whose displaced owner matches the exiting owner.
+// Caller MUST hold table.mu.
+func (table *adjRIBOut) clearDisplacedOwnerLocked(owner plugin.SelectedOwner) {
+	if len(table.displaced) == 0 {
+		return
+	}
+	var toClear []adjOutKey
+	for key, d := range table.displaced {
+		if d.owner.Done() != nil && owner.SameIncarnation(d.owner) {
+			toClear = append(toClear, key)
+		}
+	}
+	for _, key := range toClear {
+		table.clearDisplacedRIBLocked(key)
+		table.outputCut++
+	}
 }

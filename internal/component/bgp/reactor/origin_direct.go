@@ -7,17 +7,22 @@ package reactor
 import (
 	"cmp"
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
 	"sync"
 
+	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/bgp/route"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
+	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -577,6 +582,9 @@ func (a *reactorAPIAdapter) withdrawDirectOrigin(ctx context.Context, peer *Peer
 	if errors.Is(err, route.ErrWithdrawWithheld) {
 		return nil
 	}
+	if errors.Is(err, route.ErrWithdrawHeldForRIB) {
+		return nil
+	}
 	if errors.Is(err, route.ErrNoPeersAcceptedFamily) {
 		return nil
 	}
@@ -703,4 +711,346 @@ func (t *directOriginTable) isContributionCurrent(peer *Peer, fam family.Family,
 		return 0, false
 	}
 	return best.seq, true
+}
+
+// directOriginSnapshotEntry is one standing direct-origin route for a peer,
+// representing the current winning participant contribution for its prefix.
+type directOriginSnapshotEntry struct {
+	family    family.Family
+	key       fwdPathKey
+	pathID    uint32
+	hasPathID bool
+	nlriItem  nlri.NLRI
+	build     *originBuildValue
+	seq       uint64
+}
+
+// directOriginReplayGroup holds a batch of standing direct routes sharing
+// identical build attributes, next-hop policy, allowASSet, and optional sent
+// slot revision.
+type directOriginReplayGroup struct {
+	batch    bgptypes.NLRIBatch
+	revision uint64
+}
+
+// snapshotPeer returns the standing winning direct routes for peer, optionally
+// filtered to filterFamily (zero means all families). Entries are sorted
+// deterministically by family, sequence, and native NLRI key. Safe for
+// concurrent use.
+func (t *directOriginTable) snapshotPeer(peer *Peer, filterFamily family.Family) []directOriginSnapshotEntry {
+	if t == nil {
+		return nil
+	}
+	if peer == nil {
+		return nil
+	}
+	peerOwner := peer.sourceOwner
+
+	t.mu.Lock()
+	peerKeys := t.byPeer[peer]
+	if len(peerKeys) == 0 {
+		t.mu.Unlock()
+		return nil
+	}
+	entries := make([]directOriginSnapshotEntry, 0, len(peerKeys))
+	for key := range peerKeys {
+		if peerOwner != 0 && key.peerOwner != peerOwner {
+			continue
+		}
+		if filterFamily != (family.Family{}) && key.family != filterFamily {
+			continue
+		}
+		best := pickDirectSurvivor(t.entries[key])
+		if best == nil {
+			continue
+		}
+		if best.build == nil {
+			continue
+		}
+		if best.nlriItem == nil {
+			continue
+		}
+		entries = append(entries, directOriginSnapshotEntry{
+			family:    key.family,
+			key:       key.path,
+			pathID:    key.pathID,
+			hasPathID: key.hasPathID,
+			nlriItem:  best.nlriItem,
+			build:     best.build,
+			seq:       best.seq,
+		})
+	}
+	t.mu.Unlock()
+
+	slices.SortFunc(entries, func(a, b directOriginSnapshotEntry) int {
+		if c := cmp.Compare(a.family.AFI, b.family.AFI); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.family.SAFI, b.family.SAFI); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.seq, b.seq); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(string(a.build.native), string(b.build.native)); c != 0 {
+			return c
+		}
+		if a.hasPathID != b.hasPathID {
+			if a.hasPathID {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Compare(a.pathID, b.pathID)
+	})
+	return entries
+}
+
+// directOriginBuildGroupKey builds a comparable grouping key for standing
+// direct routes so routes sharing family, next-hop, originAS, allowASSet,
+// attribute block, and slot revision share one UPDATE batch.
+func directOriginBuildGroupKey(b *originBuildValue, revision uint64) string {
+	var tb textbuf.Buffer
+	tb.Uint(uint64(b.family.AFI)).Byte('/').Uint(uint64(b.family.SAFI))
+	tb.Byte('|').Uint(uint64(b.nextHop.Policy)).Byte(':').Str(b.nextHop.Addr.String())
+	tb.Byte('|').Uint(uint64(b.originAS))
+	tb.Byte('|').Bool(b.allowASSet)
+	tb.Byte('|').Bool(b.attributesExplicit)
+	tb.Byte('|').Uint(uint64(b.attributeContext))
+	tb.Byte('|').Uint(revision)
+	tb.Byte('|').Str(hex.EncodeToString(b.attributes))
+	return tb.String()
+}
+
+// groupDirectOriginEntries groups standing direct routes that share build
+// attributes, next-hop policy, allowASSet, and optional sent slot revision.
+func groupDirectOriginEntries(entries []directOriginSnapshotEntry, revisionFor func(directOriginSnapshotEntry) uint64) []directOriginReplayGroup {
+	if len(entries) == 0 {
+		return nil
+	}
+	index := make(map[string]int, len(entries))
+	groups := make([]directOriginReplayGroup, 0, len(entries))
+	for _, entry := range entries {
+		var rev uint64
+		if revisionFor != nil {
+			rev = revisionFor(entry)
+		}
+		gk := directOriginBuildGroupKey(entry.build, rev)
+		if idx, found := index[gk]; found {
+			groups[idx].batch.NLRIs = append(groups[idx].batch.NLRIs, entry.nlriItem)
+			continue
+		}
+		batch := bgptypes.NLRIBatch{
+			Family:           entry.family,
+			NLRIs:            []nlri.NLRI{entry.nlriItem},
+			NextHop:          entry.build.nextHop,
+			OriginAS:         entry.build.originAS,
+			AllowASSet:       entry.build.allowASSet,
+			SentOwnerMessage: rev,
+		}
+		if entry.build.wire != nil {
+			batch.Wire = entry.build.wire
+		}
+		index[gk] = len(groups)
+		groups = append(groups, directOriginReplayGroup{batch: batch, revision: rev})
+	}
+	return groups
+}
+
+// directWithdrawKeyFor computes the destination session's Adj-RIB-Out key for
+// one direct-rail withdrawal NLRI.
+func directWithdrawKeyFor(peer *Peer, fam family.Family, n nlri.NLRI) (adjOutKey, bool) {
+	if peer == nil {
+		return adjOutKey{}, false
+	}
+	if n == nil {
+		return adjOutKey{}, false
+	}
+	raw := originNativeBytes(n)
+	if len(raw) == 0 {
+		return adjOutKey{}, false
+	}
+	addPath := peer.addPathFor(fam)
+	id := uint32(0)
+	if addPath {
+		id = n.PathID()
+	}
+	key := adjOutKey{addPath: addPath}
+	var scratch [nlrisplit.PrefixKeyScratchSize]byte
+	if err := fwdPathKeyFor(&key.path, fam, id, raw, true, scratch[:]); err != nil {
+		return adjOutKey{}, false
+	}
+	return key, true
+}
+
+// refreshSelectedPrefixArg formats n as a prefix argument accepted by bgp-rib's
+// `request bgp rib refresh-selected ... prefix <key>` command.
+func refreshSelectedPrefixArg(fam family.Family, n nlri.NLRI) string {
+	if inet, ok := n.(*nlri.INET); ok {
+		if fam == family.IPv4Unicast {
+			return inet.Prefix().Masked().String()
+		}
+		if fam == family.IPv6Unicast {
+			return inet.Prefix().Masked().String()
+		}
+	}
+	raw := originNativeBytes(n)
+	if nlrisplit.CarriesCompatibility(fam) && len(raw) >= 4 {
+		copied := slices.Clone(raw)
+		oweAnnouncementFraming(fam, copied)
+		raw = copied
+	}
+	return hex.EncodeToString(raw)
+}
+
+// sendDirectOriginEntries builds and writes standing direct-origin entries for
+// peer on session directly through the session writer, grouping routes that
+// share build attributes and (when carryReceipt is true) slot revision.
+//
+// When carryReceipt is false (session-up replay), writes carry
+// adjOutUnspecified and ReplayNone so they take populated slots, mark
+// directHeld, and record fresh SENT rows on the new session.
+//
+// When carryReceipt is true (ROUTE-REFRESH, clear bgp rib out, or
+// condition-flip rebuild), each entry reads its current slot revision from
+// p.adjOut under mu: populated slots carry adjOutExpected + expectedMessage +
+// replayKind (ReplayRefresh keeps owner and revision; ReplayNone keeps owner
+// and advances revision), while empty slots are announced fresh under
+// adjOutUnspecified + ReplayNone.
+func (p *Peer) sendDirectOriginEntries(
+	ctx context.Context,
+	session *Session,
+	nc *NegotiatedCapabilities,
+	entries []directOriginSnapshotEntry,
+	carryReceipt bool,
+	replayKind bgptypes.ReplayKind,
+) (sentRoutes, refusedRoutes int, err error) {
+	if len(entries) == 0 {
+		return 0, 0, nil
+	}
+	if session == nil {
+		return 0, 0, nil
+	}
+	if nc == nil {
+		return 0, 0, nil
+	}
+	if p.reactor == nil {
+		return 0, 0, nil
+	}
+
+	var revisionFor func(directOriginSnapshotEntry) uint64
+	if carryReceipt {
+		revisionFor = func(entry directOriginSnapshotEntry) uint64 {
+			addPath := p.addPathFor(entry.family)
+			slotKey := adjOutKey{path: entry.key, addPath: addPath}
+			if addPath {
+				slotKey.path.received = entry.pathID
+			}
+			rev, _ := p.adjOut.slotRevision(session, slotKey)
+			return rev
+		}
+	}
+
+	groups := groupDirectOriginEntries(entries, revisionFor)
+	if len(groups) == 0 {
+		return 0, 0, nil
+	}
+
+	maxMsgSize := int(message.MaxMessageLength(msgtype.TypeUPDATE, nc.ExtendedMessage))
+	attrHandle := getBuildBuf()
+	nlriHandle := getBuildBuf()
+	defer putBuildBuf(attrHandle)
+	defer putBuildBuf(nlriHandle)
+
+	adapter := &reactorAPIAdapter{r: p.reactor}
+	isIBGP := p.IsIBGP()
+	destOwner := p.sourceOwner
+	destSession := session.initialReplay.Load()
+	bindDest := destOwner != 0 && destSession != 0 && p.establishedSession.Load() == session
+
+	var lastErr error
+	for i := range groups {
+		g := &groups[i]
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return sentRoutes, refusedRoutes, ctxErr
+		}
+		if !nc.Has(g.batch.Family) {
+			continue
+		}
+		scopeGen := p.scopeGeneration.Load()
+		nextHop, nextHopSelf, nhErr := p.resolveNextHopIntent(session, g.batch.NextHop, g.batch.Family)
+		if nhErr != nil && g.batch.Family.NeedsNextHop() {
+			p.recordRefusal(routeNextHopFailed, len(g.batch.NLRIs), refusalDetail{fix: staticNextHopFix})
+			refusedRoutes += len(g.batch.NLRIs)
+			lastErr = retainAnnounceError(lastErr, nhErr)
+			continue
+		}
+		facts := announceFactsFor(p, g.batch.Family, nextHop, isIBGP, nc)
+		unitLen := nlriUnitLen(len(g.batch.NLRIs), facts.groupUpdates)
+		for off := 0; ; off += unitLen {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return sentRoutes, refusedRoutes, ctxErr
+			}
+			end := min(off+unitLen, len(g.batch.NLRIs))
+			unit := g.batch
+			unit.NLRIs = g.batch.NLRIs[off:end]
+
+			update, skippedPrepend, buildErr := adapter.buildBatchAnnounceOutcome(attrHandle.Buf, nlriHandle.Buf, unit, facts)
+			if skippedPrepend {
+				p.recordRefusal(prependSkipped, len(unit.NLRIs), refusalDetail{})
+			}
+			if update == nil {
+				remaining := len(g.batch.NLRIs) - off
+				p.recordOriginFailure(buildErr, remaining)
+				refusedRoutes += remaining
+				lastErr = retainAnnounceError(lastErr, buildErr)
+				break
+			}
+
+			owner := fwdItem{
+				peer:            p,
+				session:         session,
+				originated:      true,
+				allowASSet:      unit.AllowASSet,
+				nextHopSelf:     nextHopSelf,
+				scopeGeneration: scopeGen,
+			}
+			replay := bgptypes.ReplayNone
+			if carryReceipt && g.revision != 0 {
+				owner.authority = adjOutExpected
+				owner.expectedMessage = g.revision
+				if bindDest {
+					owner.destinationOwner = destOwner
+					owner.destinationSession = destSession
+				}
+				replay = replayKind
+			}
+			sendErr := session.sendUpdateOwnedWithSplit(ctx, update, maxMsgSize, facts.addPath, replay, &owner, (*Session).writeUpdate)
+			if sendErr != nil {
+				p.recordOriginRefusal(sendErr, len(unit.NLRIs), routeWriteFailed)
+				refusedRoutes += len(unit.NLRIs)
+				lastErr = retainAnnounceError(lastErr, sendErr)
+				if !isRouteScopedSendError(sendErr) {
+					return sentRoutes, refusedRoutes, lastErr
+				}
+			} else {
+				sentRoutes += len(unit.NLRIs)
+			}
+			if end >= len(g.batch.NLRIs) {
+				break
+			}
+		}
+	}
+	return sentRoutes, refusedRoutes, lastErr
+}
+
+// directEntriesCoverStatic reports whether any standing direct entry holds the
+// same destination prefix and path identifier as configured static route r.
+func directEntriesCoverStatic(entries []directOriginSnapshotEntry, r *StaticRoute) bool {
+	for i := range entries {
+		if staticRouteNamesRaw(r, entries[i].family, entries[i].pathID, entries[i].build.native) {
+			return true
+		}
+	}
+	return false
 }

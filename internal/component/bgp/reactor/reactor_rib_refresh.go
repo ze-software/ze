@@ -1,0 +1,229 @@
+// Design: docs/architecture/update-building.md -- reactor-answered refresh for peers with rib from disable (C-14).
+// RFC: standards/rfc/short/rfc2918.md -- Section 4 re-advertisement of Adj-RIB-Out on ROUTE-REFRESH.
+// RFC: standards/rfc/short/rfc7313.md -- Section 4 BoRR/EoRR bracketing for peer-requested and local refreshes.
+// Related: selected_refresh.go -- sendEngineRefreshMarker and engineRefreshHolder.
+// Related: origin_direct.go -- directOriginTable snapshot and grouped direct writer.
+// Related: peer_static_wire.go -- refreshStaticRoutesForFamily.
+// Related: peer_initial_sync.go -- refreshDefaultOriginateRoutesForFamily.
+package reactor
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+
+	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/selector"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
+
+// ResendDirectAndConfiguredForPeer re-advertises a single negotiated family's
+// Adj-RIB-Out for a peer whose compiled bus filter sets `rib from disable`
+// (C-14): BoRR (when Enhanced Route Refresh was negotiated), then configured
+// static and default-originate routes (skipping any prefix held by a standing
+// direct route), then standing direct routes from directOriginTable, then EoRR.
+//
+// Each route carries its current Adj-RIB-Out slot's stored sent receipt with
+// ReplayRefresh so duplicate suppression does not withhold it, export policy
+// is re-evaluated (denying a held route withdraws it), and permitted routes
+// keep their owner and revision. Empty slots (previously denied by export
+// policy) are announced fresh.
+//
+// RFC 2918 Section 4: "Otherwise, the BGP speaker shall re-advertise to that
+// peer the Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its
+// outbound route filtering policy."
+// RFC 7313 Section 4: BoRR before re-advertisement, EoRR after completion.
+// Safe for concurrent use.
+func (r *Reactor) ResendDirectAndConfiguredForPeer(ctx context.Context, peer *Peer, session *Session, fam family.Family) (resent, refused int, err error) {
+	if r == nil {
+		return 0, 0, nil
+	}
+	if peer == nil {
+		return 0, 0, nil
+	}
+	if session == nil {
+		return 0, 0, nil
+	}
+	if !r.DeliveryGraph().PeerRIBFromDisabledAddr(peer.addrString) {
+		return 0, 0, nil
+	}
+	if peer.currentSession() != session {
+		return 0, 0, errAdjOutSession
+	}
+	if peer.State() != PeerStateEstablished {
+		return 0, 0, ErrInvalidState
+	}
+	nc := peer.negotiated.Load()
+	if nc == nil && session.negotiated != nil {
+		nc = NewNegotiatedCapabilities(session.negotiated)
+	}
+	if nc == nil {
+		return 0, 0, errAdjOutSession
+	}
+	if !nc.Has(fam) {
+		return 0, 0, ErrFamilyNotNegotiated
+	}
+
+	borrWritten, borrErr := session.sendEngineRefreshMarker(ctx, peer, fam, rpc.SelectedRefreshBegin)
+	if borrErr != nil {
+		return 0, 0, borrErr
+	}
+
+	// Snapshot standing direct routes before writing configured routes so a
+	// prefix present in both sets is sent once, as the direct route, and the
+	// configured route never overwrites it while the direct route stands.
+	directEntries := r.directOrigins.snapshotPeer(peer, fam)
+
+	var errs []error
+	staticSent, staticRefused, staticErr := peer.refreshStaticRoutesForFamily(ctx, session, fam, directEntries)
+	resent += staticSent
+	refused += staticRefused
+	if staticErr != nil {
+		errs = append(errs, staticErr)
+	}
+
+	defSent, defRefused, defErr := peer.refreshDefaultOriginateRoutesForFamily(ctx, session, nc, fam, directEntries)
+	resent += defSent
+	refused += defRefused
+	if defErr != nil {
+		errs = append(errs, defErr)
+	}
+
+	directSent, directRefused, directErr := peer.sendDirectOriginEntries(ctx, session, nc, directEntries, true, bgptypes.ReplayRefresh)
+	resent += directSent
+	refused += directRefused
+	if directErr != nil {
+		errs = append(errs, directErr)
+	}
+
+	if borrWritten {
+		if _, eorrErr := session.sendEngineRefreshMarker(ctx, peer, fam, rpc.SelectedRefreshEnd); eorrErr != nil {
+			errs = append(errs, eorrErr)
+		}
+	}
+
+	return resent, refused, errors.Join(errs...)
+}
+
+// ResendRIBFromDisabledPeers re-advertises all negotiated families for every
+// established peer matching rawSel whose compiled bus filter sets `rib from
+// disable` (used by `clear bgp rib out`, C-14). Safe for concurrent use.
+func (r *Reactor) ResendRIBFromDisabledPeers(ctx context.Context, rawSel string) (resent, refused, peers int, err error) {
+	return r.ResendRIBFromDisabledPeersFamily(ctx, rawSel, family.Family{})
+}
+
+// ResendRIBFromDisabledPeersFamily re-advertises filterFam (or every negotiated
+// family when filterFam is zero) for every established peer matching rawSel
+// whose compiled bus filter sets `rib from disable` (C-14). Safe for concurrent
+// use.
+func (r *Reactor) ResendRIBFromDisabledPeersFamily(ctx context.Context, rawSel string, filterFam family.Family) (resent, refused, peers int, err error) {
+	if r == nil {
+		return 0, 0, 0, nil
+	}
+	var sel *selector.Selector
+	if rawSel == "" {
+		sel = selector.All()
+	} else {
+		var parseErr error
+		sel, parseErr = selector.Parse(rawSel)
+		if parseErr != nil {
+			return 0, 0, 0, parseErr
+		}
+	}
+	graph := r.DeliveryGraph()
+	if graph == nil {
+		return 0, 0, 0, nil
+	}
+
+	r.mu.RLock()
+	matched := make([]*Peer, 0, len(r.peers))
+	for _, peer := range r.peers {
+		if peer.State() != PeerStateEstablished {
+			continue
+		}
+		if !sel.Matches(peer.Settings().Address) {
+			continue
+		}
+		if !graph.PeerRIBFromDisabledAddr(peer.addrString) {
+			continue
+		}
+		matched = append(matched, peer)
+	}
+	r.mu.RUnlock()
+
+	slices.SortFunc(matched, func(a, b *Peer) int {
+		return cmp.Compare(a.addrString, b.addrString)
+	})
+
+	var errs []error
+	for _, peer := range matched {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			errs = append(errs, ctxErr)
+			break
+		}
+		session := peer.currentSession()
+		if session == nil {
+			continue
+		}
+		nc := peer.negotiated.Load()
+		if nc == nil && session.negotiated != nil {
+			nc = NewNegotiatedCapabilities(session.negotiated)
+		}
+		if nc == nil {
+			continue
+		}
+		var families []family.Family
+		if filterFam == (family.Family{}) {
+			families = nc.Families()
+		} else {
+			if !nc.Has(filterFam) {
+				continue
+			}
+			families = []family.Family{filterFam}
+		}
+		if len(families) == 0 {
+			continue
+		}
+		peers++
+		for _, fam := range families {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				errs = append(errs, ctxErr)
+				break
+			}
+			fSent, fRefused, fErr := r.ResendDirectAndConfiguredForPeer(ctx, peer, session, fam)
+			resent += fSent
+			refused += fRefused
+			if fErr != nil {
+				errs = append(errs, fErr)
+			}
+		}
+	}
+	return resent, refused, peers, errors.Join(errs...)
+}
+
+// ResendRIBFromDisabledPeers delegates `clear bgp rib out` resends for `rib
+// from disable` peers from the plugin command front to the reactor.
+func (a *reactorAPIAdapter) ResendRIBFromDisabledPeers(ctx context.Context, rawSel string) (resent, refused, peers int, err error) {
+	if a == nil {
+		return 0, 0, 0, nil
+	}
+	if a.r == nil {
+		return 0, 0, 0, nil
+	}
+	return a.r.ResendRIBFromDisabledPeers(ctx, rawSel)
+}
+
+// ResendRIBFromDisabledPeersFamily delegates family-filtered `clear bgp rib
+// out` resends for `rib from disable` peers from the plugin command front to
+// the reactor.
+func (a *reactorAPIAdapter) ResendRIBFromDisabledPeersFamily(ctx context.Context, rawSel string, filterFam family.Family) (resent, refused, peers int, err error) {
+	if a == nil {
+		return 0, 0, 0, nil
+	}
+	if a.r == nil {
+		return 0, 0, 0, nil
+	}
+	return a.r.ResendRIBFromDisabledPeersFamily(ctx, rawSel, filterFam)
+}

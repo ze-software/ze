@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/opererr"
 )
@@ -331,11 +332,16 @@ func (r *Reactor) RemovePeer(addr netip.Addr) error {
 	if err != nil {
 		return err
 	}
+	norm := addr.Unmap()
+	r.mu.Lock()
+	delete(r.createdPeerMeta, norm)
+	r.mu.Unlock()
 	// The Cease, the removal down and the index without the peer, in that
 	// order, after releasing r.mu (completeRemovals).
 	if removal.removed != nil {
 		r.completeRemovals(removal)
 	}
+	r.reconcileRunningDisseminationOwners(nil)
 	return nil
 }
 
@@ -542,6 +548,16 @@ func (r *Reactor) removePeerLocked(key netip.AddrPort, peer *Peer, subcode uint8
 // where nothing reads them, so every call failed with "missing required
 // connection > remote > ip" (ai/rules/principles.md).
 func (r *Reactor) AddDynamicPeer(addr netip.Addr, tree map[string]any) error {
+	return r.AddDynamicPeerWithGrant(addr, tree, "", nil)
+}
+
+// AddDynamicPeerWithGrant adds a peer at addr from tree and records its
+// runtime creator (createdBy, empty for operator-created peers), granted bus
+// endpoints (grantedEndpoints), and inherited RIB lines derived from createdBy's
+// compiled filter. After publishing the peer and delivery graph, running peers'
+// dissemination owners are re-resolved over the updated node set and only peers
+// whose effective owner changed are re-established.
+func (r *Reactor) AddDynamicPeerWithGrant(addr netip.Addr, tree map[string]any, createdBy string, grantedEndpoints []string) error {
 	addr = addr.Unmap()
 	name := peerConfigNameFor(addr)
 
@@ -568,13 +584,35 @@ func (r *Reactor) AddDynamicPeer(addr netip.Addr, tree map[string]any) error {
 		return err
 	}
 
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	meta := r.computeCreatedPeerMeta(createdBy, grantedEndpoints)
 
-	if err := r.createdPeerNameCollisionLocked(settings.Address.Unmap(), settings.Name); err != nil {
+	r.mu.Lock()
+	normAddr := settings.Address.Unmap()
+	if _, exists := r.peers[settings.PeerKey()]; exists {
+		r.mu.Unlock()
+		return ErrPeerExists
+	}
+	if err := r.createdPeerNameCollisionLocked(normAddr, settings.Name); err != nil {
+		r.mu.Unlock()
 		return err
 	}
+	// Stage the created-peer mark and metadata before addPeerLocked publishes
+	// the delivery graph so the very first published graph carries the creator
+	// grant and inherited RIB lines with no ungranted window.
+	if r.createdPeers == nil {
+		r.createdPeers = make(map[netip.Addr]string)
+	}
+	r.createdPeers[normAddr] = settings.Name
+	if !meta.isEmpty() {
+		if r.createdPeerMeta == nil {
+			r.createdPeerMeta = make(map[netip.Addr]createdPeerMeta)
+		}
+		r.createdPeerMeta[normAddr] = meta
+	}
 	if err := r.addPeerLocked(settings); err != nil {
+		delete(r.createdPeers, normAddr)
+		delete(r.createdPeerMeta, normAddr)
+		r.mu.Unlock()
 		return err
 	}
 	// The mark and the running configuration entry are written in the critical
@@ -585,10 +623,69 @@ func (r *Reactor) AddDynamicPeer(addr netip.Addr, tree map[string]any) error {
 	// peer that no longer runs. The address is the one addPeerLocked
 	// normalized, which is the one the reload compares the marks against.
 	if err := r.recordCreatedPeerLocked(settings.Address, settings.Name, tree); err != nil {
+		delete(r.createdPeers, normAddr)
+		delete(r.createdPeerMeta, normAddr)
 		r.dropPeerLocked(settings.PeerKey())
+		if r.deliveryPublished {
+			r.publishDeliveryGraphLocked()
+		}
+		r.mu.Unlock()
 		return err
 	}
+	addedPeer := r.peers[settings.PeerKey()]
+	r.mu.Unlock()
+
+	r.reconcileRunningDisseminationOwners(addedPeer)
 	return nil
+}
+
+// CreatedPeerInheritedRIB returns the inherited RIB exchange policy and origin
+// recorded when the runtime peer at addr was created, if any. Safe for
+// concurrent use.
+func (r *Reactor) CreatedPeerInheritedRIB(addr netip.Addr) (plugin.BusRIBConfig, string, bool) {
+	if r == nil {
+		return plugin.BusRIBConfig{}, "", false
+	}
+	if !addr.IsValid() {
+		return plugin.BusRIBConfig{}, "", false
+	}
+	norm := addr.Unmap()
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if _, active := r.createdPeers[norm]; !active {
+		return plugin.BusRIBConfig{}, "", false
+	}
+	meta, ok := r.createdPeerMeta[norm]
+	if !ok {
+		return plugin.BusRIBConfig{}, "", false
+	}
+	if meta.InheritedRIB.IsEmpty() {
+		return plugin.BusRIBConfig{}, "", false
+	}
+	return meta.InheritedRIB, meta.InheritedRIBOrigin, true
+}
+
+// CreatedPeerBusPath returns the canonical short bus path of the runtime peer
+// created at addr (e.g. "/bgp/peer/peer-192.0.2.9"), if it is currently tracked
+// as a runtime-created peer. Safe for concurrent use.
+func (r *Reactor) CreatedPeerBusPath(addr netip.Addr) (string, bool) {
+	if r == nil {
+		return "", false
+	}
+	if !addr.IsValid() {
+		return "", false
+	}
+	norm := addr.Unmap()
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	name, active := r.createdPeers[norm]
+	if !active {
+		return "", false
+	}
+	if name == "" {
+		return "", false
+	}
+	return "/bgp/peer/" + name, true
 }
 
 // createdPeerSettings answers the settings of the peer `create bgp peer`

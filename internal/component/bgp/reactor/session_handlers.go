@@ -8,11 +8,13 @@
 package reactor
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
+	"github.com/ze-software/ze/internal/core/family"
 
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/bgp/message"
@@ -742,7 +744,8 @@ func (s *Session) handleRouteRefresh(body []byte) error {
 		s.onRefreshRecv()
 	}
 
-	if _, err := message.UnpackRouteRefresh(body); err != nil {
+	rr, err := message.UnpackRouteRefresh(body)
+	if err != nil {
 		return fmt.Errorf("unpack ROUTE-REFRESH: %w", err)
 	}
 
@@ -770,17 +773,28 @@ func (s *Session) handleRouteRefresh(body []byte) error {
 	// specified in this section is applicable only when a BGP speaker has
 	// received the 'Enhanced Route Refresh Capability' from a peer." Section 4
 	// scopes the operation half the same way. A peer that did not send
-	// capability 70 is still speaking RFC 2918. The octet is still Reserved, and
-	// its value changes nothing about how this message is handled.
-	if !s.negotiated.EnhancedRouteRefresh {
+	// capability 70 is still speaking RFC 2918, so every well-formed message is
+	// a normal ROUTE-REFRESH; when Enhanced Route Refresh is negotiated, only
+	// subtype 0 is a normal request (subtypes 1 and 2 are BoRR and EoRR).
+	if s.negotiated.EnhancedRouteRefresh && rr.Subtype != message.RouteRefreshNormal {
 		return nil
 	}
 
-	// A subtype other than 0, 1 or 2 never reaches here: screenRouteRefresh
-	// ignored it above, before the read path delivered it to any consumer.
-	// Valid subtypes 0, 1, 2 are handled via onMessageReceived callback
-	// which already forwarded the message to the API before this handler runs.
-	// No additional action needed here - the API processes refresh/borr/eorr events.
+	// C-14: for a peer whose compiled bus filter sets `rib from disable`,
+	// bgp-rib sends nothing, so the reactor answers a normal ROUTE-REFRESH
+	// itself (configured routes + standing direct routes, bracketed with
+	// BoRR/EoRR when Enhanced Route Refresh was negotiated). Subscribed
+	// scripts still received the refresh event via deliverReceivedMessage.
+	// RFC 2918 Section 4.
+	if p := s.drainPeer(); p != nil && p.reactor != nil {
+		if p.reactor.DeliveryGraph().PeerRIBFromDisabledAddr(p.addrString) {
+			fam := family.Family{AFI: rr.AFI, SAFI: rr.SAFI}
+			if _, _, resendErr := p.reactor.ResendDirectAndConfiguredForPeer(context.Background(), p, s, fam); resendErr != nil {
+				sessionLogger().Warn("route-refresh answer for rib-from-disable peer failed",
+					"code", codeDoctorBGPRouteNotSent, "peer", s.settings.Address, "family", fam, "error", resendErr)
+			}
+		}
+	}
 	return nil
 }
 

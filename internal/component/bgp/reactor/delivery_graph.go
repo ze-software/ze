@@ -10,6 +10,7 @@
 package reactor
 
 import (
+	"net/netip"
 	"slices"
 	"strconv"
 
@@ -20,6 +21,124 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
+
+// createdPeerMeta holds runtime bus send-target grants and inherited RIB
+// policy recorded for a peer created at run time via `create bgp peer`.
+type createdPeerMeta struct {
+	CreatedBy          string
+	GrantedEndpoints   []string
+	InheritedRIB       plugin.BusRIBConfig
+	InheritedRIBOrigin string
+}
+
+func (m createdPeerMeta) isEmpty() bool {
+	return m.CreatedBy == "" && len(m.GrantedEndpoints) == 0 && m.InheritedRIB.IsEmpty()
+}
+
+func applyCreatedPeerMetaMap(
+	dp *pluginserver.DeliveryPeer,
+	addr netip.Addr,
+	created map[netip.Addr]string,
+	metaMap map[netip.Addr]createdPeerMeta,
+) {
+	if dp == nil {
+		return
+	}
+	if !addr.IsValid() {
+		return
+	}
+	if len(created) == 0 {
+		return
+	}
+	if len(metaMap) == 0 {
+		return
+	}
+	norm := addr.Unmap()
+	if _, active := created[norm]; !active {
+		return
+	}
+	meta, ok := metaMap[norm]
+	if !ok {
+		return
+	}
+	dp.CreatedBy = meta.CreatedBy
+	dp.GrantedEndpoints = slices.Clone(meta.GrantedEndpoints)
+	dp.InheritedRIB = meta.InheritedRIB
+	dp.InheritedRIBOrigin = meta.InheritedRIBOrigin
+}
+
+// applyCreatedPeerMetaLocked populates runtime-created peer metadata on dp when
+// addr is an active created peer. The caller MUST hold r.mu (read or write).
+func (r *Reactor) applyCreatedPeerMetaLocked(dp *pluginserver.DeliveryPeer, addr netip.Addr) {
+	if r == nil {
+		return
+	}
+	applyCreatedPeerMetaMap(dp, addr, r.createdPeers, r.createdPeerMeta)
+}
+
+// applyCreatedPeerMeta populates runtime-created peer metadata on dp when addr
+// is an active created peer. Safe for concurrent use; caller MUST NOT hold r.mu.
+func (r *Reactor) applyCreatedPeerMeta(dp *pluginserver.DeliveryPeer, addr netip.Addr) {
+	if r == nil {
+		return
+	}
+	if dp == nil {
+		return
+	}
+	if !addr.IsValid() {
+		return
+	}
+	r.mu.RLock()
+	r.applyCreatedPeerMetaLocked(dp, addr)
+	r.mu.RUnlock()
+}
+
+// computeCreatedPeerMeta derives the runtime-created peer's send-target grants
+// and inherited RIB lines from createdBy's compiled endpoint filter. Safe to
+// call without r.mu.
+func (r *Reactor) computeCreatedPeerMeta(createdBy string, grantedEndpoints []string) createdPeerMeta {
+	meta := createdPeerMeta{
+		CreatedBy:        createdBy,
+		GrantedEndpoints: slices.Clone(grantedEndpoints),
+	}
+	if createdBy == "" {
+		return meta
+	}
+	if ef := r.DeliveryGraph().Compiled().EndpointFilter(createdBy); ef != nil {
+		var inherited plugin.BusRIBConfig
+		if ef.RIBToOrigin.Origin != pluginserver.BusOriginRegistered {
+			inherited.To = ef.RIB.To
+		}
+		if ef.RIBFromOrigin.Origin != pluginserver.BusOriginRegistered {
+			inherited.From = ef.RIB.From
+		}
+		if !inherited.IsEmpty() {
+			meta.InheritedRIB = inherited
+			meta.InheritedRIBOrigin = "peer creation by " + plugin.EndpointPath(createdBy)
+		}
+	}
+	return meta
+}
+
+// dynamicGroupDeliveryPeer projects one dynamic group's template into a
+// DeliveryPeer node for dissemination source evaluation and validation.
+func dynamicGroupDeliveryPeer(group *DynamicGroupConfig, sourceOnly bool) (pluginserver.DeliveryPeer, bool) {
+	if group == nil {
+		return pluginserver.DeliveryPeer{}, false
+	}
+	if group.Settings == nil {
+		return pluginserver.DeliveryPeer{}, false
+	}
+	candidate := *group.Settings
+	node := deliveryPeerFromSettings(&candidate)
+	node.Addr = "dynamic-group:" + group.GroupName
+	node.SourceOnly = sourceOnly
+	node.SecondaryPaths = nil
+	if node.Path == "" && group.GroupName != "" {
+		node.Path = "/bgp/group/" + group.GroupName
+	}
+	return node, true
+}
 
 const bgpSecondaryIPPrefix = "/bgp/ip/"
 
@@ -250,9 +369,16 @@ func DisseminationPeersFromSettings(peers []*PeerSettings) []pluginserver.Delive
 // delivers only a feed-only change while holding r.mu, so reading it here under
 // r.mu without p.mu is safe.
 func (r *Reactor) publishDeliveryGraphLocked() {
-	peers := make([]pluginserver.DeliveryPeer, 0, len(r.peers))
+	peers := make([]pluginserver.DeliveryPeer, 0, len(r.peers)+len(r.dynamicGroups))
 	for _, peer := range r.peers {
-		peers = append(peers, deliveryPeerFromSettingsWithAS(peer.settings, peer.resolvedPeerAS.Load()))
+		dp := deliveryPeerFromSettingsWithAS(peer.settings, peer.resolvedPeerAS.Load())
+		r.applyCreatedPeerMetaLocked(&dp, peer.settings.Address)
+		peers = append(peers, dp)
+	}
+	for _, group := range r.dynamicGroups {
+		if node, ok := dynamicGroupDeliveryPeer(group, true); ok {
+			peers = append(peers, node)
+		}
 	}
 	dedupSecondaryPaths(peers)
 	if r.api != nil {

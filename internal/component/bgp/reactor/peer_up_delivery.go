@@ -6,7 +6,10 @@
 
 package reactor
 
-import "sync"
+import (
+	"context"
+	"sync"
+)
 
 // peerUpDelivery is one session's peer-up notification, as the initial sync of
 // that session reads it. The FSM Established callback opens it before it starts
@@ -155,15 +158,17 @@ func (p *Peer) startEstablishedSession(session *Session) {
 	// calls land on must already belong to this session.
 	p.ResetPeerUpBarrier()
 
+	// The initial-sync gate is already closed: enterEstablished closes the
+	// session's gate before it publishes PeerStateEstablished, so shouldQueue()
+	// is true here and stays true through the notification below. Open the
+	// peer-up delivery latch before starting BFD so origin offers racing
+	// establishment observe it immediately.
+	delivery := session.openPeerUpDelivery()
+
 	// Open a BFD session for this peer if the operator opted in via
 	// `bgp peer connection bfd { ... }` and the BFD plugin is loaded. No-op
 	// otherwise.
 	p.startBFDClient()
-
-	// The initial-sync gate is already closed: enterEstablished closes the
-	// session's gate before it publishes PeerStateEstablished, so shouldQueue()
-	// is true here and stays true through the notification below.
-	delivery := session.openPeerUpDelivery()
 
 	// Send static routes from config (one-time per-session lifecycle goroutine),
 	// unless the startup convergence hold owns this peer's initial routing
@@ -219,4 +224,146 @@ func (p *Peer) awaitPeerUpDeliveryForMarker(session *Session) bool {
 		return false
 	}
 	return p.waitPeerUpBarrier(session) != peerUpBarrierSessionEnded
+}
+
+// BeginPeerUpDelivery records that process is actively executing its peer-up
+// handler inside deliverPeerState for this session. Safe for concurrent use.
+func (s *sessionPluginReadiness) BeginPeerUpDelivery(process string) {
+	if s == nil {
+		return
+	}
+	if process == "" {
+		return
+	}
+	s.mu.Lock()
+	if s.inDelivery == nil {
+		s.inDelivery = make(map[string]int)
+	}
+	s.inDelivery[process]++
+	s.mu.Unlock()
+}
+
+// EndPeerUpDelivery records that process exited its peer-up handler inside
+// deliverPeerState for this session. Safe for concurrent use.
+func (s *sessionPluginReadiness) EndPeerUpDelivery(process string) {
+	if s == nil {
+		return
+	}
+	if process == "" {
+		return
+	}
+	s.mu.Lock()
+	if n := s.inDelivery[process]; n > 1 {
+		s.inDelivery[process] = n - 1
+	} else {
+		delete(s.inDelivery, process)
+	}
+	s.mu.Unlock()
+}
+
+// IsInPeerUpDelivery reports whether process is currently executing inside
+// deliverPeerState for this session. Safe for concurrent use.
+func (s *sessionPluginReadiness) IsInPeerUpDelivery(process string) bool {
+	if s == nil {
+		return false
+	}
+	if process == "" {
+		return false
+	}
+	s.mu.Lock()
+	active := s.inDelivery[process] > 0
+	s.mu.Unlock()
+	return active
+}
+
+// AcknowledgeProcessPeerUp records that process finished handling this
+// session's UP state event and wakes every waiter waiting on process. Safe for
+// concurrent use.
+func (s *sessionPluginReadiness) AcknowledgeProcessPeerUp(process string) {
+	if s == nil {
+		return
+	}
+	if process == "" {
+		return
+	}
+	s.mu.Lock()
+	if s.acked == nil {
+		s.acked = make(map[string]bool)
+	}
+	s.acked[process] = true
+	if ch, ok := s.waiters[process]; ok {
+		close(ch)
+		delete(s.waiters, process)
+	}
+	s.mu.Unlock()
+}
+
+// WaitProcessPeerUp blocks until process acknowledges this session's UP state,
+// sessionDone closes, or ctx expires. Returns nil when process acknowledged or
+// the session ended, and ctx.Err() on caller cancellation/deadline. Safe for
+// concurrent use.
+func (s *sessionPluginReadiness) WaitProcessPeerUp(ctx context.Context, process string, sessionDone <-chan struct{}) error {
+	return s.waitProcessPeerUpOrReturned(ctx, process, nil, sessionDone)
+}
+
+func (s *sessionPluginReadiness) waitProcessPeerUpOrReturned(ctx context.Context, process string, deliveryReturned, sessionDone <-chan struct{}) error {
+	if s == nil {
+		return nil
+	}
+	if process == "" {
+		return nil
+	}
+	s.mu.Lock()
+	if s.acked[process] {
+		s.mu.Unlock()
+		return nil
+	}
+	if s.waiters == nil {
+		s.waiters = make(map[string]chan struct{})
+	}
+	ch, ok := s.waiters[process]
+	if !ok {
+		ch = make(chan struct{})
+		s.waiters[process] = ch
+	}
+	s.mu.Unlock()
+	select {
+	case <-ch:
+		return nil
+	case <-deliveryReturned:
+		return nil
+	case <-sessionDone:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// waitOwnerPeerUp waits until the deciding process owner has acknowledged this
+// session's UP state before an origin offer proceeds to OriginIntake. It skips
+// waiting when no peer-up delivery is open, when senderName is itself inside
+// deliverPeerState (preventing deadlock for plugins announcing from
+// handleStateUp), or when the peer-up notification has already returned.
+func (s *Session) waitOwnerPeerUp(ctx context.Context, owner, senderName string) error {
+	if s == nil {
+		return nil
+	}
+	if owner == "" {
+		return nil
+	}
+	delivery := s.peerUpDelivery.Load()
+	if delivery == nil {
+		return nil
+	}
+	if senderName != "" && s.pluginReadiness.IsInPeerUpDelivery(senderName) {
+		return nil
+	}
+	select {
+	case <-delivery.returned:
+		return nil
+	case <-s.Done():
+		return nil
+	default:
+	}
+	return s.pluginReadiness.waitProcessPeerUpOrReturned(ctx, owner, delivery.returned, s.Done())
 }

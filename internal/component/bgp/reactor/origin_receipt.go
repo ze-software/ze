@@ -7,10 +7,12 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // originContributionKey identifies one source contribution in one configured
@@ -67,6 +69,119 @@ type originReceiptStore struct {
 	intakes    map[*originIssue]struct{}
 }
 
+// inFlightOriginOffer coordinates one in-flight OriginIntake RPC for an issued
+// originReceiptRecord so that concurrent identical offers join the same RPC
+// without invalidating or compensating it. The underlying RPC runs under a
+// shared context canceled only when the last attached waiter detaches or the
+// store/record cancels it.
+//
+// Safe for concurrent use.
+type inFlightOriginOffer struct {
+	mu      sync.Mutex
+	build   *originBuildValue
+	source  *originSource
+	ctx     context.Context
+	cancel  context.CancelFunc
+	waiters int
+	settled bool
+	done    chan struct{}
+	result  *rpc.UpdateRouteOutput
+	err     error
+}
+
+func newInFlightOriginOffer(parent context.Context, source *originSource, build *originBuildValue) *inFlightOriginOffer {
+	work, cancel := context.WithCancel(parent)
+	return &inFlightOriginOffer{
+		build:   build,
+		source:  source,
+		ctx:     work,
+		cancel:  cancel,
+		waiters: 1,
+		done:    make(chan struct{}),
+	}
+}
+
+func (o *inFlightOriginOffer) attach() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.settled {
+		return false
+	}
+	o.waiters++
+	return true
+}
+
+func (o *inFlightOriginOffer) detach() {
+	o.mu.Lock()
+	if o.waiters > 0 {
+		o.waiters--
+	}
+	cancelNow := o.waiters == 0 && !o.settled
+	o.mu.Unlock()
+	if cancelNow {
+		o.cancel()
+	}
+}
+
+func (o *inFlightOriginOffer) finish(result *rpc.UpdateRouteOutput, err error) {
+	o.mu.Lock()
+	if o.settled {
+		o.mu.Unlock()
+		return
+	}
+	o.settled = true
+	o.result = result
+	o.err = err
+	close(o.done)
+	o.mu.Unlock()
+	o.cancel()
+}
+
+func (o *inFlightOriginOffer) wait(ctx context.Context) (*rpc.UpdateRouteOutput, error) {
+	select {
+	case <-o.done:
+		return cloneUpdateRouteOutput(o.result), o.err
+	case <-ctx.Done():
+		o.detach()
+		return nil, ctx.Err()
+	}
+}
+
+func cloneUpdateRouteOutput(src *rpc.UpdateRouteOutput) *rpc.UpdateRouteOutput {
+	if src == nil {
+		return nil
+	}
+	out := *src
+	out.Admissions = slices.Clone(src.Admissions)
+	out.Warnings = slices.Clone(src.Warnings)
+	return &out
+}
+
+func (s *originSource) sameOffer(other *originSource) bool {
+	if s == other {
+		return true
+	}
+	if s == nil {
+		return false
+	}
+	if other == nil {
+		return false
+	}
+	if s.identity != other.identity {
+		return false
+	}
+	if s.metric != other.metric {
+		return false
+	}
+	if s.distance != other.distance {
+		return false
+	}
+	if s.hasDistance != other.hasDistance {
+		return false
+	}
+	return s.accepted == other.accepted
+}
+
 type originReceiptRecord struct {
 	originScope
 	store     *originReceiptStore
@@ -74,6 +189,7 @@ type originReceiptRecord struct {
 	lineage   uint64 // First accepted receipt, preserved only by reissue.
 	source    *originSource
 	build     *originBuildValue
+	inFlight  *inFlightOriginOffer // store.mu: non-nil while an origin offer RPC is in flight
 	ctx       context.Context
 	cancel    context.CancelFunc
 	revoked   bool // store.mu
@@ -143,37 +259,63 @@ func (store *originReceiptStore) issue(ctx context.Context, producer originProdu
 	return store.issueOriginal(ctx, producer, source, build, peer, provider, nil)
 }
 
+// issueOrJoin either joins an identical still-in-flight offer for the same
+// producer, source, key, peer, provider and build value, or issues a new
+// receipt with a fresh shared inFlightOriginOffer.
+func (store *originReceiptStore) issueOrJoin(ctx context.Context, producer originProducer, source *originSource, build *originBuildValue, peer *Peer, provider plugin.SelectedOwner) (uint64, *inFlightOriginOffer, bool, error) {
+	return store.issueOriginalOffer(ctx, producer, source, build, peer, provider, nil, true)
+}
+
+func (store *originReceiptStore) clearInFlightOffer(receipt uint64, offer *inFlightOriginOffer) {
+	if store == nil {
+		return
+	}
+	if offer == nil {
+		return
+	}
+	store.mu.Lock()
+	if record := store.receipts[receipt]; record != nil && record.inFlight == offer {
+		record.inFlight = nil
+	}
+	store.mu.Unlock()
+}
+
 // issueOriginal accepts an engine-owned original only when it is still current.
 // A retained original never turns an ended Process into an ingress authority.
 func (store *originReceiptStore) issueOriginal(ctx context.Context, producer originProducer, source *originSource, build *originBuildValue, peer *Peer, provider plugin.SelectedOwner, original *originReceiptRecord) (uint64, error) {
+	id, _, _, err := store.issueOriginalOffer(ctx, producer, source, build, peer, provider, original, false)
+	return id, err
+}
+
+func (store *originReceiptStore) issueOriginalOffer(ctx context.Context, producer originProducer, source *originSource, build *originBuildValue, peer *Peer, provider plugin.SelectedOwner, original *originReceiptRecord, joinInFlight bool) (uint64, *inFlightOriginOffer, bool, error) {
 	if store == nil {
-		return 0, errors.New("origin issuer is missing")
+		return 0, nil, false, errors.New("origin issuer is missing")
 	}
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return 0, nil, false, err
 	}
 	if source == nil {
-		return 0, errors.New("origin source is missing")
+		return 0, nil, false, errors.New("origin source is missing")
 	}
 	if build == nil {
-		return 0, errors.New("origin build data is missing")
+		return 0, nil, false, errors.New("origin build data is missing")
 	}
 	if build.originIdentity == nil {
-		return 0, errors.New("origin native identity is missing")
+		return 0, nil, false, errors.New("origin native identity is missing")
 	}
 	if _, bound := provider.ProcessContext(); !bound {
-		return 0, errors.New("origin deciding process has no captured connection lifetime")
+		return 0, nil, false, errors.New("origin deciding process has no captured connection lifetime")
 	}
 	if peer == nil {
-		return 0, errors.New("origin peer scope is missing")
+		return 0, nil, false, errors.New("origin peer scope is missing")
 	}
 	if peer.sourceOwner == 0 {
-		return 0, errors.New("origin original Peer identity is missing")
+		return 0, nil, false, errors.New("origin original Peer identity is missing")
 	}
 	key := originKey(producer, source, build.originIdentity, peer.sourceOwner)
 	intake, err := store.beginIssue(ctx, originScope{key: key, peer: peer, provider: provider})
 	if err != nil {
-		return 0, err
+		return 0, nil, false, err
 	}
 	defer store.endIssue(intake)
 	store.mu.Lock()
@@ -181,10 +323,10 @@ func (store *originReceiptStore) issueOriginal(ctx context.Context, producer ori
 	producerErr := store.issueProducerCurrent(intake)
 	store.mu.Unlock()
 	if err := producerErr; err != nil {
-		return 0, err
+		return 0, nil, false, err
 	}
 	if peer.stopping.Load() {
-		return 0, errors.New("origin original Peer has been removed")
+		return 0, nil, false, errors.New("origin original Peer has been removed")
 	}
 	// Same sender grant guard as getMatchingPeersSel, on its concrete Peer.
 	// The ingress adapter must resolve the selector before it reaches this domain.
@@ -192,10 +334,10 @@ func (store *originReceiptStore) issueOriginal(ctx context.Context, producer ori
 	permitted, refused := filterPermittedPeers([]*Peer{peer}, announceOrigin(producer.sender()))
 	peer.mu.RUnlock()
 	if refused != 0 {
-		return 0, errors.New("origin producer has no update grant for this Peer")
+		return 0, nil, false, errors.New("origin producer has no update grant for this Peer")
 	}
 	if len(permitted) != 1 {
-		return 0, errors.New("origin producer scope is not authorized")
+		return 0, nil, false, errors.New("origin producer scope is not authorized")
 	}
 	publication := peer.selectedOwnerSnapshot()
 	snapshot := publication
@@ -205,52 +347,64 @@ func (store *originReceiptStore) issueOriginal(ctx context.Context, producer ori
 		snapshot = peer.buildDisseminationSnapshot(nil, peer.settingsSnapshot())
 	}
 	if snapshot.owner.Explicit() {
-		return 0, errors.New("origin ordinary intake cannot replace an explicit dissemination role")
+		return 0, nil, false, errors.New("origin ordinary intake cannot replace an explicit dissemination role")
 	}
 	if _, err := snapshot.ExportKind(provider, false); err != nil {
-		return 0, err
+		return 0, nil, false, err
 	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	if err := store.live(); err != nil {
-		return 0, err
+		return 0, nil, false, err
 	}
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return 0, nil, false, err
 	}
 	if intake.revoked {
-		return 0, errors.New("origin intake was revoked before admission; submit a fresh contribution under current permission")
+		return 0, nil, false, errors.New("origin intake was revoked before admission; submit a fresh contribution under current permission")
 	}
 	if peer.stopping.Load() {
-		return 0, errors.New("origin original Peer has been removed")
+		return 0, nil, false, errors.New("origin original Peer has been removed")
 	}
 	if err := store.issueProducerCurrent(intake); err != nil {
-		return 0, err
+		return 0, nil, false, err
 	}
 	if err := provider.Current(); err != nil {
-		return 0, err
+		return 0, nil, false, err
 	}
 	if current := peer.selectedOwnerSnapshot(); current != publication {
 		if publication != nil {
-			return 0, errors.New("origin Peer ownership changed during admission")
+			return 0, nil, false, errors.New("origin Peer ownership changed during admission")
 		}
 		if current == nil {
-			return 0, errors.New("origin Peer ownership changed during admission")
+			return 0, nil, false, errors.New("origin Peer ownership changed during admission")
 		}
 		if current.err != nil {
-			return 0, errors.New("origin Peer ownership changed during admission")
+			return 0, nil, false, errors.New("origin Peer ownership changed during admission")
 		}
 		if current.owner != snapshot.owner {
-			return 0, errors.New("origin Peer ownership changed during admission")
+			return 0, nil, false, errors.New("origin Peer ownership changed during admission")
+		}
+	}
+	if joinInFlight && original == nil {
+		if old := store.current[key]; old != nil && !old.revoked && old.originScope == intake.originScope &&
+			old.inFlight != nil && old.inFlight.build.Equal(build) && old.inFlight.source.sameOffer(source) {
+			if old.inFlight.attach() {
+				return old.id, old.inFlight, true, nil
+			}
 		}
 	}
 	if store.next == math.MaxUint64 {
-		return 0, errors.New("origin receipt identities exhausted; restart Ze before admitting another origin")
+		return 0, nil, false, errors.New("origin receipt identities exhausted; restart Ze before admitting another origin")
 	}
 	store.next++
 	work, cancel := context.WithCancel(store.lifetime)
+	var offer *inFlightOriginOffer
+	if joinInFlight && original == nil {
+		offer = newInFlightOriginOffer(store.lifetime, source, build)
+	}
 	record := &originReceiptRecord{originScope: intake.originScope, store: store, id: store.next, lineage: store.next,
-		source: source, build: build, ctx: work, cancel: cancel}
+		source: source, build: build, inFlight: offer, ctx: work, cancel: cancel}
 	if original != nil {
 		record.retained = original.retained
 	}
@@ -271,7 +425,7 @@ func (store *originReceiptStore) issueOriginal(ctx context.Context, producer ori
 		record.lineage = intake.original.lineage
 	}
 	store.current[key], store.receipts[record.id] = record, record
-	return record.id, nil
+	return record.id, offer, false, nil
 }
 
 func originKey(producer originProducer, source *originSource, identity *originIdentity, peerOwner uint64) originContributionKey {

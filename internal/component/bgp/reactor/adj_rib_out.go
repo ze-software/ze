@@ -6,9 +6,11 @@ package reactor
 
 import (
 	"bytes"
+	"maps"
 	"sync"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
@@ -40,6 +42,19 @@ type adjRIBOut struct {
 	// selectedPaths is a derived index over current routes, not a selection
 	// history. It retires exact output slots after a selected source changes.
 	selectedPaths map[fwdPathKey]selectedSlots
+	// displacedPaths indexes direct-held slots that displaced or held back a
+	// RIB selected route, keyed by the original selected fwdPathKey. Nil until
+	// a direct route collides with a RIB route; cleared on RIB withdrawal,
+	// RIB exit, hand-back, slot deletion, or session reset.
+	displacedPaths map[fwdPathKey]selectedSlots
+	// displaced stores the displaced or held-back RIB-selected route per
+	// direct-held slot. Stored lazily on adjRIBOut rather than inline on
+	// adjRIBOutRoute so non-colliding routes keep adjRIBOutRoute <= 152 bytes.
+	displaced map[adjOutKey]displacedRIBEntry
+	// heldBackAttempt records the most recent Session.selectedAttempt whose
+	// selected announcement was held back by a directHeld slot, read under mu
+	// by writeSelected while writeMu is still held.
+	heldBackAttempt uint64
 	// owed holds the keys whose owner withdrawal this destination did not
 	// emit, because the RIB elects what replaces the route
 	// (adjOutWrite.allow). Every reset of routes clears it: a record is framed
@@ -92,6 +107,10 @@ type adjRIBOut struct {
 	// same reason: an operator reading a peer that received no UPDATE must be
 	// able to tell which decision produced the silence.
 	withheld atomic.Uint64
+	// heldForRIB counts direct withdrawals that were held back because the
+	// RIB's selected route held the prefix slot and no direct route did. Kept
+	// separate from withheld so the two outcomes never conflate.
+	heldForRIB atomic.Uint64
 }
 
 // adjOutAuthority separates forwarded paths from fenced maintenance.
@@ -487,6 +506,16 @@ func (a *adjRIBOut) releasePath(key *adjOutKey, entry *adjRIBOutRoute) {
 	a.outputCut++
 }
 
+// displacedRIBEntry records a RIB-selected route that a direct-held slot
+// displaced or held back while directHeld stood. Kept in adjRIBOut.displaced
+// so adjRIBOutRoute stays compact (<= 152 bytes).
+type displacedRIBEntry struct {
+	owner    plugin.SelectedOwner
+	key      fwdPathKey
+	revision uint64
+	attempt  uint64
+}
+
 // adjRIBOutRoute retains no forwarded attributes. Local advertisements share
 // one signature per body. A source-bound initial relay shares a fixed-size
 // digest as evidence for a live copy of the same original UPDATE. Local,
@@ -510,6 +539,34 @@ type adjRIBOutRoute struct {
 	// recovery write). The owner's own re-announcement is the election only
 	// while it is clear. It dies with the entry.
 	contested bool
+	// directHeld is true while a direct-rail route owns this slot. While set,
+	// RIB selected announcements are held back (recording displaced metadata in
+	// adjRIBOut.displaced) rather than overwriting the slot.
+	directHeld bool
+}
+
+// displacedEntry returns the displaced-RIB record for key, if any.
+// Caller MUST hold mu.
+func (a *adjRIBOut) displacedEntry(key adjOutKey) (displacedRIBEntry, bool) {
+	if len(a.displaced) == 0 {
+		return displacedRIBEntry{}, false
+	}
+	d, ok := a.displaced[key]
+	if !ok {
+		return displacedRIBEntry{}, false
+	}
+	if d.owner.Done() == nil {
+		return displacedRIBEntry{}, false
+	}
+	return d, true
+}
+
+// hasDisplacedRIB reports whether key records a displaced or held-back RIB
+// selected route waiting for hand-back on direct withdrawal.
+// Caller MUST hold mu.
+func (a *adjRIBOut) hasDisplacedRIB(key adjOutKey) bool {
+	_, ok := a.displacedEntry(key)
+	return ok
 }
 
 // hasSelection reports whether this route slot carries a RIB-selected output.
@@ -597,6 +654,9 @@ func (a *adjRIBOut) clearRoutes() {
 	}
 	a.sourcePaths = nil
 	a.selectedPaths = nil
+	a.displacedPaths = nil
+	a.displaced = nil
+	a.heldBackAttempt = 0
 	a.routes = nil
 	a.entries.clear()
 	a.tombstones = nil
@@ -630,6 +690,12 @@ func (a *adjRIBOut) maybeReclaimLocked() {
 		}
 		if len(a.selectedPaths) == 0 {
 			a.selectedPaths = nil
+		}
+		if len(a.displacedPaths) == 0 {
+			a.displacedPaths = nil
+		}
+		if len(a.displaced) == 0 {
+			a.displaced = nil
 		}
 		a.peakRoutes = 0
 		return
@@ -666,19 +732,29 @@ func (a *adjRIBOut) compactLocked() {
 		a.sourcePaths = nil
 	} else {
 		freshSource := make(map[adjOutSourceKey]uint32, len(a.sourcePaths))
-		for key, id := range a.sourcePaths {
-			freshSource[key] = id
-		}
+		maps.Copy(freshSource, a.sourcePaths)
 		a.sourcePaths = freshSource
 	}
 	if len(a.selectedPaths) == 0 {
 		a.selectedPaths = nil
 	} else {
 		freshSelected := make(map[fwdPathKey]selectedSlots, len(a.selectedPaths))
-		for key, slots := range a.selectedPaths {
-			freshSelected[key] = slots
-		}
+		maps.Copy(freshSelected, a.selectedPaths)
 		a.selectedPaths = freshSelected
+	}
+	if len(a.displacedPaths) == 0 {
+		a.displacedPaths = nil
+	} else {
+		freshDisplacedPaths := make(map[fwdPathKey]selectedSlots, len(a.displacedPaths))
+		maps.Copy(freshDisplacedPaths, a.displacedPaths)
+		a.displacedPaths = freshDisplacedPaths
+	}
+	if len(a.displaced) == 0 {
+		a.displaced = nil
+	} else {
+		freshDisplaced := make(map[adjOutKey]displacedRIBEntry, len(a.displaced))
+		maps.Copy(freshDisplaced, a.displaced)
+		a.displaced = freshDisplaced
 	}
 }
 
@@ -769,6 +845,38 @@ func (a *adjRIBOut) withheldCount() uint64 {
 	return a.withheld.Load()
 }
 
+// HeldForRIBCount is how many direct withdrawals were held back on this peer
+// because the RIB's selected route held the prefix slot and no direct route did.
+// Kept separate from withheldCount. Safe for concurrent use.
+func (a *adjRIBOut) HeldForRIBCount() uint64 {
+	return a.heldForRIB.Load()
+}
+
+// slotRevision returns the current sent revision recorded for key on session,
+// or (0, false) when session does not match or key has no installed entry.
+// Safe for concurrent use.
+func (a *adjRIBOut) slotRevision(session *Session, key adjOutKey) (uint64, bool) {
+	if a == nil {
+		return 0, false
+	}
+	if session == nil {
+		return 0, false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.session != session {
+		return 0, false
+	}
+	entry := a.routes[key]
+	if entry == nil {
+		return 0, false
+	}
+	if entry.revision == 0 {
+		return 0, false
+	}
+	return entry.revision, true
+}
+
 // hasSourceOwnedOrdinary reports whether this destination session's Adj-RIB-Out
 // currently holds at least one source-owned non-FlowSpec route.
 func (a *adjRIBOut) hasSourceOwnedOrdinary(session *Session) bool {
@@ -800,6 +908,16 @@ func (a *adjRIBOut) recordWithheld(routes int) {
 	adjRIBOutWithheld.Add(uint64(routes))
 }
 
+// recordHeldForRIB counts direct withdrawals held back because the RIB's
+// selected route holds the slot. Kept separate from recordWithheld.
+func (a *adjRIBOut) recordHeldForRIB(routes int) {
+	if routes <= 0 {
+		return
+	}
+	a.heldForRIB.Add(uint64(routes)) //nolint:gosec // G115: a batch's NLRI count is non-negative
+	adjRIBOutHeldForRIB.Add(uint64(routes))
+}
+
 // adjRIBOutSuppressed is the same count over every peer, for a test that has no
 // Peer in hand.
 var adjRIBOutSuppressed atomic.Uint64
@@ -807,6 +925,10 @@ var adjRIBOutSuppressed atomic.Uint64
 // adjRIBOutWithheld is withheldCount over every peer, for a test that has no
 // Peer in hand.
 var adjRIBOutWithheld atomic.Uint64
+
+// adjRIBOutHeldForRIB is HeldForRIBCount over every peer, for a test that has
+// no Peer in hand.
+var adjRIBOutHeldForRIB atomic.Uint64
 
 // recordSuppressed counts routes withheld from one peer.
 func (a *adjRIBOut) recordSuppressed(routes int) {

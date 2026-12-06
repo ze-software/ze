@@ -14,15 +14,37 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+// selectedRefreshHolder identifies who opened an Enhanced Route Refresh
+// bracket on a family: either the BGP engine itself (answering a refresh for a
+// peer with `rib from disable`, C-14) or a specific selecting plugin
+// incarnation. The two kinds never match, so no plugin can overwrite or close
+// an engine bracket and plugin exit cleanup never retires one.
+type selectedRefreshHolder struct {
+	engine bool
+	owner  plugin.SelectedOwner
+}
+
+var engineRefreshHolder = selectedRefreshHolder{engine: true}
+
+func (h selectedRefreshHolder) same(other selectedRefreshHolder) bool {
+	if h.engine {
+		return other.engine
+	}
+	if other.engine {
+		return false
+	}
+	return h.owner.SameIncarnation(other.owner)
+}
+
 // selectedRefreshPending is an immutable snapshot of actual unfinished Begin
 // writes, bounded by this Session's negotiated families. Its zero value and a
-// nil pointer both mean no pending markers. Only recordSelectedRefresh creates
-// populated snapshots, after a validated marker actually reaches the wire.
-// Marker writers MUST hold selectedMu and writeMu. Terminal cleanup clears
-// only after sealing under selectedMu. Readers may load concurrently.
+// nil pointer both mean no pending markers. Only recordSelectedRefreshHolder
+// creates populated snapshots, after a validated marker actually reaches the
+// wire. Marker writers MUST hold selectedMu and writeMu. Terminal cleanup
+// clears only after sealing under selectedMu. Readers may load concurrently.
 type selectedRefreshPending struct {
 	connection *selectedRefreshConnection
-	owners     map[family.Family]plugin.SelectedOwner
+	owners     map[family.Family]selectedRefreshHolder
 }
 
 // selectedRefreshConnection retains the one socket claim even after ordinary
@@ -39,6 +61,13 @@ type selectedRefreshConnection struct {
 // earlier incarnation's actual wire obligation. The caller MUST hold both
 // selectedMu and writeMu, after checking the captured Session's authority.
 func (s *Session) selectedRefreshOwner(fam family.Family, owner plugin.SelectedOwner) error {
+	return s.selectedRefreshHolderAllowed(fam, selectedRefreshHolder{owner: owner})
+}
+
+// selectedRefreshHolderAllowed enforces exclusive per-family BoRR/EoRR bracket
+// ownership between plugin incarnations and the engine's own refresh holder.
+// The caller MUST hold both selectedMu and writeMu.
+func (s *Session) selectedRefreshHolderAllowed(fam family.Family, holder selectedRefreshHolder) error {
 	pending := s.selectedRefresh.Load()
 	if pending == nil {
 		return nil
@@ -47,8 +76,11 @@ func (s *Session) selectedRefreshOwner(fam family.Family, owner plugin.SelectedO
 	if !found {
 		return nil
 	}
-	if previous.SameIncarnation(owner) {
+	if previous.same(holder) {
 		return nil
+	}
+	if previous.engine {
+		return errors.New("select-refresh family has an unfinished engine-initiated Begin; wait for the engine refresh to complete")
 	}
 	return errors.New("select-refresh family has an unfinished Begin from another selecting process incarnation; finish its cleanup before refreshing this session")
 }
@@ -60,6 +92,13 @@ func (s *Session) selectedRefreshOwner(fam family.Family, owner plugin.SelectedO
 // Copying this bounded control snapshot lets cleanup skip unrelated Sessions
 // without acquiring their selectedMu or joining their blocked writers.
 func (s *Session) recordSelectedRefresh(conn net.Conn, fam family.Family, action rpc.SelectedRefreshAction, owner plugin.SelectedOwner) {
+	s.recordSelectedRefreshHolder(conn, fam, action, selectedRefreshHolder{owner: owner})
+}
+
+// recordSelectedRefreshHolder updates the session's unfinished-Begin snapshot
+// for holder (either a selecting process incarnation or engineRefreshHolder).
+// Caller MUST hold both selectedMu and writeMu.
+func (s *Session) recordSelectedRefreshHolder(conn net.Conn, fam family.Family, action rpc.SelectedRefreshAction, holder selectedRefreshHolder) {
 	// Pair publication with claimSocket: either it observes our new pending
 	// snapshot, or this post-publication load observes its matching claim.
 	// writeMu prevents that claim being cleared before this recheck.
@@ -70,19 +109,19 @@ func (s *Session) recordSelectedRefresh(conn net.Conn, fam family.Family, action
 			return
 		}
 		s.selectedRefresh.Store(&selectedRefreshPending{connection: &selectedRefreshConnection{conn: conn},
-			owners: map[family.Family]plugin.SelectedOwner{fam: owner}})
+			owners: map[family.Family]selectedRefreshHolder{fam: holder}})
 		return
 	}
 	if action == rpc.SelectedRefreshBegin {
 		if current, found := previous.owners[fam]; found {
-			if current.SameIncarnation(owner) {
+			if current.same(holder) {
 				return
 			}
 		}
 	}
 	next := &selectedRefreshPending{connection: previous.connection, owners: maps.Clone(previous.owners)}
 	if action == rpc.SelectedRefreshBegin {
-		next.owners[fam] = owner
+		next.owners[fam] = holder
 	} else {
 		delete(next.owners, fam)
 	}
@@ -108,12 +147,26 @@ func (s *Session) pendingSelectedRefreshOwner(owner plugin.SelectedOwner) *selec
 	if pending == nil {
 		return nil
 	}
-	for _, pendingOwner := range pending.owners {
-		if pendingOwner.SameIncarnation(owner) {
+	for _, holder := range pending.owners {
+		if holder.engine {
+			continue
+		}
+		if holder.owner.SameIncarnation(owner) {
 			return pending
 		}
 	}
 	return nil
+}
+
+// hasEngineRefreshPending reports whether the engine currently holds an
+// unfinished BoRR bracket for fam on this session. Safe for concurrent use.
+func (s *Session) hasEngineRefreshPending(fam family.Family) bool {
+	pending := s.selectedRefresh.Load()
+	if pending == nil {
+		return false
+	}
+	holder, found := pending.owners[fam]
+	return found && holder.engine
 }
 
 // captureSelectedRefreshClose links only the exact pending wire to its real

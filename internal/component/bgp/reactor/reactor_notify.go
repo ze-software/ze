@@ -655,7 +655,7 @@ func (r *Reactor) notifyOneMessage(originalPeer *Peer, captured *Session, peerAd
 		}
 		if msgType == msgtype.TypeROUTEREFRESH {
 			if direction == rpc.DirectionReceived {
-				peerInfo.DestinationSession, peerInfo.SelectedOwner = peer.selectedDestinationForSession(captured)
+				peerInfo.DestinationSession, peerInfo.SelectedOwner, peerInfo.RIBFromDisable, peerInfo.RIBToDisable = peer.selectedDestinationStateForSession(captured)
 			}
 		}
 		if session != nil {

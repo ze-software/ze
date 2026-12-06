@@ -173,6 +173,114 @@ func (p *Peer) maySend(origin sendOrigin) bool {
 	return p.reactor.DeliveryGraph().MaySend(p.addrString, process, origin.sendType)
 }
 
+// explicitDisseminationOwner returns the explicit dissemination owner (such as
+// bgp-rs or bgp-rr) holding an explicit claim on this peer, if any.
+func (p *Peer) explicitDisseminationOwner() (string, bool) {
+	if snapshot := p.selectedOwnerSnapshot(); snapshot != nil && snapshot.err == nil && snapshot.peer == p {
+		if snapshot.owner.IsSet() && snapshot.owner.Explicit() {
+			return snapshot.owner.Name(), true
+		}
+		return "", false
+	}
+	owner := p.Settings().DisseminationOwner
+	if owner.IsSet() && owner.Explicit() {
+		return owner.Name(), true
+	}
+	return "", false
+}
+
+// mayForwardOrRelay reports whether origin may forward a cached UPDATE or relay
+// a stored route to this peer (A-9). When the peer's compiled bus filter sets
+// `rib from disable`, only its explicit dissemination owner (e.g. bgp-rs or
+// bgp-rr holding an explicit claim on this peer) may write forwarded/relayed
+// routes; every other sender (including OperatorSender and non-explicit
+// processes) is refused so nothing writes outside the reactor's refresh
+// bracket.
+func (p *Peer) mayForwardOrRelay(origin sendOrigin) (permitted, blockedByRIBFromDisable bool) {
+	if !p.reactor.DeliveryGraph().PeerRIBFromDisabledAddr(p.addrString) {
+		if origin.sender.IsOperator() {
+			return true, false
+		}
+		return p.maySend(origin), false
+	}
+	if ownerName, isExplicit := p.explicitDisseminationOwner(); isExplicit {
+		if procName, named := origin.sender.Process(); named && procName == ownerName {
+			return p.maySend(origin), false
+		}
+	}
+	return false, true
+}
+
+// filterForwardPermittedPeers filters matched destinations for cached-UPDATE
+// forwarding and stored-route relay, applying both bus send permissions and
+// the A-9 `rib from disable` explicit-owner guard. Filters IN PLACE; caller
+// MUST hold r.mu (read or write).
+func filterForwardPermittedPeers(matched []*Peer, origin sendOrigin, routes ...permissionRoutes) (permitted []*Peer, refused int) {
+	permitted = matched[:0]
+	for _, peer := range matched {
+		ok, ribBlocked := peer.mayForwardOrRelay(origin)
+		if ok {
+			permitted = append(permitted, peer)
+			continue
+		}
+		refused++
+		if ribBlocked {
+			sendForwardRIBFromDisableDenied(peer, origin, routes...)
+		} else {
+			sendPermissionDenied(peer, origin, routes...)
+		}
+	}
+	return permitted, refused
+}
+
+// sendForwardRIBFromDisableDenied reports a cached-UPDATE forward or stored
+// route relay refused because the destination peer has `rib from disable` and
+// the sender is not its explicit dissemination owner (A-9).
+func sendForwardRIBFromDisableDenied(peer *Peer, origin sendOrigin, routes ...permissionRoutes) {
+	process := origin.sender.String()
+	participant := busSendParticipant(origin.sender)
+	msg := busSendMessage(origin.sendType)
+	if msg == bgpUpdateBusMessage {
+		name, _ := origin.sender.Process()
+		units := 1
+		if len(routes) != 0 {
+			units = routes[0].refusedUnits(peer)
+		}
+		peer.recordRefusal(busUpdateDenied, units, refusalDetail{subject: name})
+	}
+	peerPath := deliveryPeerPathForSettings(peer.settings)
+	if peerPath == "" {
+		peerPath = peer.settings.Address.String()
+	}
+	var actionBuf textbuf.Buffer
+	action := actionBuf.Str("remove rib { from disable; } from bus { participant ").Str(peerPath).
+		Str(" } or forward through an explicit dissemination owner").String()
+
+	var reportMsg textbuf.Buffer
+	reportMsg.Str("forward/relay refused: ").Str(peerPath).
+		Str(" has rib { from disable; } and ").Str(participant).
+		Str(" is not its explicit dissemination owner")
+
+	routesLogger().Warn("forward/relay refused: peer has rib from disable and sender is not its explicit dissemination owner",
+		"peer", peer.settings.Address,
+		"peer-participant", peerPath,
+		"participant", participant,
+		"process", process,
+		"message", msg,
+		"send-type", origin.sendType,
+		"effect", "nothing was forwarded or relayed to this peer",
+		"action", action,
+		"code", diagnostic.CodeDoctorPluginRequestRefused)
+	pluginserver.RecordBusSendRefused(participant, msg)
+	report.RaiseErrorFix(
+		reportSourceBGPReactor,
+		diagnostic.CodeDoctorPluginRequestRefused,
+		fitSendRefusalSubject(participant),
+		report.FitMessage(reportMsg.String()),
+		fitSendRefusalFix(action),
+	)
+}
+
 // filterPermittedPeers keeps the peers whose config permits origin, reports
 // every refusal, and returns how many it refused.
 //

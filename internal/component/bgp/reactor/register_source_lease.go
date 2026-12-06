@@ -62,7 +62,7 @@ func sourceGenerationCleanup(server *pluginserver.Server, proc *process.Process)
 		sealOriginOwnerAtDaemonStop(server, proc, owner)
 		return
 	}
-	keep := proc.Config().OnExit == plugin.OnExitKeep
+	keep := proc.KeepsOnExit()
 	var originErr error
 	switch origins := server.Reactor().(type) {
 	case interface {

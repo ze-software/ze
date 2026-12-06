@@ -3,6 +3,7 @@
 package reactor
 
 import (
+	"bytes"
 	"errors"
 	"slices"
 
@@ -130,4 +131,63 @@ func newOriginBuildValue(input originBuildInput) (*originBuildValue, error) {
 	}
 	return &originBuildValue{originIdentity: identity, attributes: attributes,
 		attributesExplicit: input.attributesExplicit, attributeContext: input.attributeContext, wire: wire, nextHop: input.nextHop, originAS: input.originAS, allowASSet: input.allowASSet}, nil
+}
+
+// Equal reports whether b and other carry identical local-origin identity,
+// attributes, encoding context, next-hop policy, origin AS, and AS_SET flag.
+// Safe for concurrent use.
+func (b *originBuildValue) Equal(other *originBuildValue) bool {
+	if b == other {
+		return true
+	}
+	if b == nil {
+		return false
+	}
+	if other == nil {
+		return false
+	}
+	if !b.originIdentity.equal(other.originIdentity) {
+		return false
+	}
+	if b.attributesExplicit != other.attributesExplicit {
+		return false
+	}
+	if b.attributeContext != other.attributeContext {
+		return false
+	}
+	if b.nextHop != other.nextHop {
+		return false
+	}
+	if b.originAS != other.originAS {
+		return false
+	}
+	if b.allowASSet != other.allowASSet {
+		return false
+	}
+	return bytes.Equal(b.attributes, other.attributes)
+}
+
+func (id *originIdentity) equal(other *originIdentity) bool {
+	if id == other {
+		return true
+	}
+	if id == nil {
+		return false
+	}
+	if other == nil {
+		return false
+	}
+	if id.family != other.family {
+		return false
+	}
+	if id.key != other.key {
+		return false
+	}
+	if id.hasPathID != other.hasPathID {
+		return false
+	}
+	if id.hasPathID && id.pathID != other.pathID {
+		return false
+	}
+	return bytes.Equal(id.native, other.native)
 }

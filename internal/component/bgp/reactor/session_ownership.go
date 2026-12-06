@@ -63,9 +63,11 @@ type adjOutWrite struct {
 	expectedSkipped map[adjOutKey]struct{}
 	announces       map[adjOutKey]adjOutPath
 	contested       map[adjOutKey]struct{}
+	directHeldBack  map[adjOutKey]selectedOutput
 	keyScratch      [nlrisplit.PrefixKeyScratchSize]byte
 	removed         int
 	suppressed      int
+	heldForRIB      int
 	source          *Peer
 	policyEpoch     uint64
 	sourceReceipt   uint64
@@ -97,6 +99,7 @@ var adjOutWritePool = sync.Pool{New: func() any {
 		expectedSkipped: make(map[adjOutKey]struct{}),
 		announces:       make(map[adjOutKey]adjOutPath),
 		contested:       make(map[adjOutKey]struct{}),
+		directHeldBack:  make(map[adjOutKey]selectedOutput),
 		ordinals:        make(map[family.Family]uint32),
 	}
 	w.allowVisit, w.recordVisit = w.allowNLRI, w.recordNLRI
@@ -211,7 +214,7 @@ func (w *adjOutWrite) release() {
 	w.recoveryAnswers = w.recoveryAnswers[:0]
 	w.session, w.table = nil, nil
 	w.encoding = nil
-	w.removed, w.suppressed = 0, 0
+	w.removed, w.suppressed, w.heldForRIB = 0, 0, 0
 	w.source, w.pathSources = nil, nil
 	w.selectedRepeat = nil
 	w.sourceSet = false
@@ -346,6 +349,29 @@ func adjOutSameOwner(a, b adjOutPath) bool {
 func (w *adjOutWrite) sourceBound() bool {
 	item := w.session.sentForward
 	return item != nil && item.authority != adjOutUnspecified
+}
+
+// isDirectOriginWrite reports whether item represents a direct-rail route
+// origination (announce, session-up direct replay, or direct rebuild of an
+// empty slot) rather than a configured static/default/plugin route or a
+// source-bound write.
+func isDirectOriginWrite(item *fwdItem) bool {
+	if item == nil {
+		return false
+	}
+	if !item.originated {
+		return false
+	}
+	if item.configStatic {
+		return false
+	}
+	if item.reconcileConfigured {
+		return false
+	}
+	if item.legacyOriginFallback {
+		return false
+	}
+	return item.authority == adjOutUnspecified
 }
 
 // isBoundExpected reports whether this write is an adjOutExpected write bound
@@ -660,6 +686,22 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 			} else {
 				owner.message = item.sourceMessageID
 			}
+			// Slot ownership rule: while a direct-rail route holds this slot,
+			// the RIB's selected announcement is held back (not written to the
+			// wire, no sent event) and recorded as displaced so direct
+			// withdrawal hands the prefix back to the RIB.
+			if entry != nil && entry.directHeld {
+				if d, ok := w.table.displacedEntry(key); ok && item.selected.output.owner.SameIncarnation(d.owner) {
+					if d.revision > item.selected.output.revision {
+						return false, errSelectedRevision
+					}
+				}
+				if w.directHeldBack == nil {
+					w.directHeldBack = make(map[adjOutKey]selectedOutput)
+				}
+				w.directHeldBack[key] = item.selected.output
+				return false, nil
+			}
 		}
 	}
 	if withdraw {
@@ -674,6 +716,13 @@ func (w *adjOutWrite) allow(fam family.Family, raw []byte, withdraw, multiprotoc
 		// recorded under this same final socket/table lock. Manual API writes
 		// carry no registry restriction and keep their existing semantics.
 		if item != nil && item.registryRetirement && entry.hasSelection() {
+			return false, nil
+		}
+		// Direct withdrawal on a slot currently held by the RIB's selected
+		// route (and no direct route) is held back so the withdrawal cannot
+		// remove the RIB's route from the peer (spec item 15).
+		if !w.sourceBound() && entry != nil && !entry.directHeld && entry.hasSelection() {
+			w.heldForRIB++
 			return false, nil
 		}
 		own := item != nil && item.ownRouteWithdrawal
@@ -774,6 +823,13 @@ func (w *adjOutWrite) holdsLocal(key adjOutKey, entry *adjRIBOutRoute, raw []byt
 		return false
 	}
 	if metaReplayKind(w.session.sentMeta).IsReplay() && !w.isReconcileLocal() {
+		return false
+	}
+	// A direct announce meeting a slot that is not yet direct-held (for
+	// example, a RIB-selected local route or configured route with identical
+	// attributes) must still take the slot so directHeld and displacedRIB are
+	// recorded on the entry.
+	if isDirectOriginWrite(w.session.sentForward) && !entry.directHeld {
 		return false
 	}
 	return sig.equal(entry.signature) && adjOutExactNLRI(entry, key, raw)
@@ -1025,6 +1081,8 @@ func (w *adjOutWrite) clearStaged() {
 	clear(w.expectedSkipped)
 	clear(w.announces)
 	clear(w.contested)
+	clear(w.directHeldBack)
+	w.heldForRIB = 0
 }
 
 // applyStaged MUST run once, under the table mutex, after the last filter
@@ -1062,6 +1120,16 @@ func (w *adjOutWrite) applyStaged() {
 				mutated = true
 			}
 		}
+	}
+	for key, sel := range w.directHeldBack {
+		if entry := w.table.routes[key]; entry != nil && entry.directHeld {
+			w.table.setDisplacedRIB(key, entry, sel)
+			w.table.heldBackAttempt = sel.attempt
+			mutated = true
+		}
+	}
+	if w.heldForRIB != 0 {
+		w.table.recordHeldForRIB(w.heldForRIB)
 	}
 	merged := false
 	for key, owner := range w.announces {
@@ -1402,6 +1470,7 @@ func (w *adjOutWrite) recordDeletion(key adjOutKey) {
 		if entry.hasSelection() {
 			w.table.dropSelected(key, entry.selection.key)
 		}
+		w.table.clearDisplacedRIBLocked(key)
 		// The entry's last read is above: keepReleased and releasePath copy
 		// what they keep, so the slot can serve the next key installed.
 		w.table.entries.free(entry)

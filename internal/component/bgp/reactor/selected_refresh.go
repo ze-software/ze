@@ -10,6 +10,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	"github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -123,4 +124,88 @@ func (a *reactorAPIAdapter) SelectRefresh(ctx context.Context, request *plugin.S
 	session.recordSelectedRefresh(conn, request.Family(), input.Action, owner)
 	output.Outcome = rpc.SelectedRefreshWritten
 	return output, nil
+}
+
+// sendEngineRefreshMarker writes an engine-owned BoRR or EoRR marker for fam
+// on s (used when the reactor itself answers ROUTE-REFRESH or `clear bgp rib
+// out` for a peer with `rib from disable`, C-14). Takes selectedMu and writeMu
+// in the same order as SelectRefresh, enforces RFC 7313 Section 4's EoR gate
+// before BoRR, and records engineRefreshHolder so no plugin can close the
+// engine's bracket. Returns (false, nil) when Enhanced Route Refresh was not
+// negotiated on this session.
+func (s *Session) sendEngineRefreshMarker(ctx context.Context, peer *Peer, fam family.Family, action rpc.SelectedRefreshAction) (bool, error) {
+	if s == nil {
+		return false, errAdjOutSession
+	}
+	if peer == nil {
+		return false, errAdjOutSession
+	}
+	if err := s.selectedMu.LockContext(ctx); err != nil {
+		return false, err
+	}
+	defer s.selectedMu.Unlock()
+	if err := s.acquireWriteContext(ctx, s.controlWriteDeadline()); err != nil {
+		return false, err
+	}
+	defer s.releaseWrites()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if peer.currentSession() != s {
+		return false, errAdjOutSession
+	}
+	if s.tearingDown.Load() {
+		return false, errAdjOutSession
+	}
+	if s.fsm.State() != fsm.StateEstablished {
+		return false, ErrInvalidState
+	}
+	negotiated := peer.negotiated.Load()
+	if negotiated == nil && s.negotiated != nil {
+		negotiated = NewNegotiatedCapabilities(s.negotiated)
+	}
+	if negotiated == nil {
+		return false, errAdjOutSession
+	}
+	if !negotiated.Has(fam) {
+		return false, ErrFamilyNotNegotiated
+	}
+	if !negotiated.EnhancedRouteRefresh {
+		return false, nil
+	}
+	if err := s.selectedRefreshHolderAllowed(fam, engineRefreshHolder); err != nil {
+		return false, err
+	}
+	// RFC 7313 Section 4: "For a BGP speaker that supports the BGP Graceful Restart, it MUST NOT send a BoRR for an <AFI, SAFI> to a neighbor before it sends the EoR for the <AFI, SAFI> to the neighbor."
+	if action == rpc.SelectedRefreshBegin {
+		if err := s.checkBoRRAllowedHeld(fam); err != nil {
+			return false, err
+		}
+	}
+	conn := s.conn
+	if conn == nil {
+		return false, ErrNotConnected
+	}
+	cleanup, err := s.requestWriteDeadline(ctx, conn)
+	if err != nil {
+		return false, err
+	}
+	defer cleanup()
+	subtype := message.RouteRefreshBoRR
+	if action == rpc.SelectedRefreshEnd {
+		subtype = message.RouteRefreshEoRR
+	}
+	marker := &message.RouteRefresh{AFI: fam.AFI, SAFI: fam.SAFI, Subtype: subtype}
+	// RFC 7313 Section 4: "Before the speaker starts a route refresh that is either initiated locally, or in response to a \"normal route refresh request\" from the peer, the speaker MUST send a BoRR message."
+	// RFC 7313 Section 4: "After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer, it MUST send an EoRR message."
+	if err := s.writeMessageHeld(marker); err != nil {
+		if canceled := ctx.Err(); canceled != nil {
+			dropConn(conn)
+			return false, canceled
+		}
+		return false, err
+	}
+	peer.incrRefreshSent()
+	s.recordSelectedRefreshHolder(conn, fam, action, engineRefreshHolder)
+	return true, nil
 }

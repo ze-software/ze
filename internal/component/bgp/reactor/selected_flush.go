@@ -20,6 +20,7 @@ func (a *reactorAPIAdapter) writeSelected(ctx context.Context, peer *Peer, work 
 	session := work.session
 	owner := fwdItem{peer: peer, session: session, authority: adjOutSelected, selected: work}
 	var counts updateSendCounts
+	heldBack := false
 	err := session.sendUpdateCounted(ctx, &message.Update{}, &counts, bgptypes.ReplayNone, &owner,
 		func(s *Session, _ *message.Update) (result error) {
 			// A late failure after a prior body buffered bytes cannot hand a
@@ -67,6 +68,9 @@ func (a *reactorAPIAdapter) writeSelected(ctx context.Context, peer *Peer, work 
 					}
 				}
 			}
+			peer.adjOut.mu.Lock()
+			heldBack = peer.adjOut.session == s && peer.adjOut.heldBackAttempt == work.output.attempt
+			peer.adjOut.mu.Unlock()
 			s.sentForward = &owner
 			if err := s.retireSelected(work); err != nil {
 				return err
@@ -82,6 +86,8 @@ func (a *reactorAPIAdapter) writeSelected(ctx context.Context, peer *Peer, work 
 		outcome = rpc.SelectedAbsent
 	case counts.announcedRoutes != 0:
 		outcome = rpc.SelectedWritten
+	case heldBack:
+		outcome = rpc.SelectedHeldBack
 	case len(work.retained) != 0:
 		outcome = rpc.SelectedUnchanged
 	}
@@ -198,6 +204,9 @@ func (s *Session) writeSelectedItem(item *fwdItem) error {
 func (s *Session) retireSelected(work *selectedWrite) error {
 	if s.adjOut == nil {
 		return nil
+	}
+	if err := s.adjOut.clearDisplacedForSelected(s, work); err != nil {
+		return err
 	}
 	s.adjOut.mu.Lock()
 	slots, found := s.adjOut.selectedPaths[work.output.key]

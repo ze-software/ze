@@ -20,5 +20,27 @@
     "producer": "internal/component/bgp/plugins/rib/rib_commands.go::RIBManager.outboundResend",
     "producer-sha": "9dfdacc68e1e64b9",
     "break": "body of RIBManager.outboundResend replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7313-4-13",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer",
+    "unit-sha": "7d20662e1c5b197d",
+    "claim-sha": "355651c2c7d791d5",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendRIBFromDisabledPeers",
+    "producer-sha": "d23c49c371b0704a",
+    "break": "body of Reactor.ResendRIBFromDisabledPeers replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7313-4-13",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer",
+    "unit-sha": "7d20662e1c5b197d",
+    "claim-sha": "29a16d1ed369955d",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendRIBFromDisabledPeers",
+    "producer-sha": "d23c49c371b0704a",
+    "break": "body of Reactor.ResendRIBFromDisabledPeers replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

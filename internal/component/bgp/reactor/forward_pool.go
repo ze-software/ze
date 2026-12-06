@@ -99,6 +99,12 @@ type fwdItem struct {
 	// context, never caller metadata or selection authority. Its old direct
 	// cleanup MUST spare output subsequently owned by a selecting process.
 	registryRetirement bool
+	// legacyOriginFallback marks a direct-rail announcement routed around an
+	// ordinary selecting owner solely because that owner did not support
+	// OriginIntake at announcement time (not because of `rib to disable` or
+	// absent ordinary owner). Such a fallback does NOT mark directHeld, so a
+	// later OriginIntake-capable restart can supersede the slot cleanly.
+	legacyOriginFallback bool
 	// ownRouteWithdrawal limits a non-stale unowned policy removal to a
 	// non-selected local route (adjOutWrite.allow), sparing both received
 	// routes and RIB-selected local outputs.

@@ -9,5 +9,16 @@
     "producer": "internal/component/bgp/plugins/rib/rib.go::handleRefresh",
     "producer-sha": "f25a97249dff978b",
     "break": "body of handleRefresh replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC7313-4-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer",
+    "unit-sha": "7d20662e1c5b197d",
+    "claim-sha": "894e7d1060472add",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendDirectAndConfiguredForPeer",
+    "producer-sha": "52de3cdb6f041a5a",
+    "break": "body of Reactor.ResendDirectAndConfiguredForPeer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

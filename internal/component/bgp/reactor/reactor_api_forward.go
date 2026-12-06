@@ -616,7 +616,7 @@ func (a *reactorAPIAdapter) ForwardUpdate(sel *selector.Selector, updateID uint6
 	// The permission is resolved under the same lock the match ran under, and
 	// before the source is judged: a destination this process may not reach is
 	// not a destination, whatever the source turns out to be.
-	permittedPeers, refused := filterPermittedPeers(matchingPeers, origin, permissionRoutes{wire: update.WireUpdate})
+	permittedPeers, refused := filterForwardPermittedPeers(matchingPeers, origin, permissionRoutes{wire: update.WireUpdate})
 	a.r.mu.RUnlock()
 
 	if len(permittedPeers) == 0 && refused > 0 {
@@ -658,7 +658,7 @@ func (a *reactorAPIAdapter) recordUnavailableForward(sel *selector.Selector, ori
 		if !sel.Matches(peer.Settings().Address) {
 			continue
 		}
-		if origin.sender.IsOperator() || peer.maySend(origin) {
+		if ok, _ := peer.mayForwardOrRelay(origin); ok {
 			peer.recordRefusal(reason, count, refusalDetail{})
 		}
 	}

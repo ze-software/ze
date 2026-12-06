@@ -123,6 +123,37 @@ lookup grants this authority. A stored locally originated path explicitly carrie
 advertisement already accepted on that session. Its stored sent receipt remains
 the revision used by later refresh/cleanup.
 
+Standing direct-origin routes held by the reactor's `directOriginTable` are
+replayed by the reactor itself during `sendInitialRoutes`
+(`replayDirectOriginsForSession`), after main `opQueue` drain and plugin routes
+and before `drainAndCloseQueueGate` and End-of-RIB. Unlike plugin peer-up
+replay, direct-origin replay writes directly through the session writer with
+`adjOutUnspecified` and `ReplayNone` (no `initial-replay` token): it takes any
+populated slot, marks `directHeld`, and emits an ordinary sent event so `bgp-rib`
+records the row on the new session.
+
+For a peer whose compiled bus filter sets `rib from disable`, `bgp-rib` does not
+feed the peer, so the reactor also drives its refresh and condition-flip paths:
+- On ROUTE-REFRESH or `clear bgp rib out`, `ResendDirectAndConfiguredForPeer`
+  sends configured static routes, `default-originate` (skipping prefixes held
+  by standing direct routes), and standing direct routes carrying each held
+  slot's stored sent receipt with `ReplayRefresh` (or writing fresh when the
+  slot is empty), bracketed with BoRR/EoRR via `sendEngineRefreshMarker` when
+  Enhanced Route Refresh is negotiated.
+- On a policy or condition flip (`runExplicitReadvertisePass`), the reactor
+  rebuilds standing direct rows through `rebuildDirectOriginsForFamily`,
+  carrying each slot's stored sent receipt with `ReplayNone` so the final writer
+  preserves `directHeld` while advancing the slot's revision to the rebuilt
+  message's receipt (without calling `bgp-rib refeed-local`).
+<!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- replayDirectOriginsForSession, refreshDefaultOriginateRoutesForFamily -->
+<!-- source: internal/component/bgp/reactor/origin_direct.go -- directOriginTable.snapshotPeer, sendDirectOriginEntries -->
+<!-- source: internal/component/bgp/reactor/peer_static_wire.go -- refreshStaticRoutesForFamily -->
+<!-- source: internal/component/bgp/reactor/reactor_rib_refresh.go -- ResendDirectAndConfiguredForPeer, ResendRIBFromDisabledPeers -->
+<!-- source: internal/component/bgp/reactor/reactor_readvertise.go -- runExplicitReadvertisePass, rebuildDirectOriginsForFamily -->
+<!-- test: internal/component/bgp/reactor/rib_slot_refresh_test.go TestDirectRecordReplayedAtSessionUpAndRefresh -->
+<!-- test: internal/component/bgp/reactor/rib_slot_refresh_test.go TestReactorAnswersRefreshForPeerRIBDoesNotFeed -->
+<!-- test: internal/component/bgp/reactor/rib_slot_refresh_test.go TestReadvertisePassRebuildsDirectRowsForRIBFromDisabledPeer -->
+
 Forwarded sent history retains a stable source-Peer incarnation receipt and the
 received path identifier and presence, independently of the destination's
 ADD-PATH encoding. The existing sent event carries typed body-common source

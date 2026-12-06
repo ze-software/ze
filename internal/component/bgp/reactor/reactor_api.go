@@ -684,6 +684,7 @@ func (a *reactorAPIAdapter) RestoreCreatedPeers(before map[string]any, created m
 	a.r.mu.Lock()
 	defer a.r.mu.Unlock()
 
+	restoredAny := false
 	for _, peer := range rebuilt {
 		if _, taken := a.r.findPeerByAddr(peer.settings.Address); taken {
 			continue
@@ -691,13 +692,21 @@ func (a *reactorAPIAdapter) RestoreCreatedPeers(before map[string]any, created m
 		if err := a.r.createdPeerNameCollisionLocked(peer.settings.Address, peer.settings.Name); err != nil {
 			continue
 		}
+		norm := peer.settings.Address.Unmap()
+		if a.r.createdPeers == nil {
+			a.r.createdPeers = make(map[netip.Addr]string)
+		}
+		a.r.createdPeers[norm] = peer.settings.Name
 		if err := a.r.addPeerLocked(peer.settings); err != nil {
+			delete(a.r.createdPeers, norm)
 			return fmt.Errorf("restore created peer %s: %w", peer.settings.Name, err)
 		}
 		if err := a.r.recordCreatedPeerLocked(peer.settings.Address, peer.settings.Name, peer.entry); err != nil {
+			delete(a.r.createdPeers, norm)
 			a.r.dropPeerLocked(peer.settings.PeerKey())
 			return fmt.Errorf("restore created peer %s: %w", peer.settings.Name, err)
 		}
+		restoredAny = true
 	}
 	for addr, name := range created {
 		peer, running := a.r.findPeerByAddr(addr)
@@ -711,6 +720,10 @@ func (a *reactorAPIAdapter) RestoreCreatedPeers(before map[string]any, created m
 			a.r.createdPeers = make(map[netip.Addr]string)
 		}
 		a.r.createdPeers[addr] = name
+		restoredAny = true
+	}
+	if restoredAny && a.r.deliveryPublished {
+		a.r.publishDeliveryGraphLocked()
 	}
 	return nil
 }
@@ -1318,7 +1331,8 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 			}
 		}
 	}
-	if err := r.resolveDisseminationSettings(newPeers, groups); err != nil {
+	candidateRIB, err := r.resolveDisseminationSettingsWithRIB(newPeers, groups)
+	if err != nil {
 		return err
 	}
 	beforeGraph := r.DeliveryGraph()
@@ -1344,7 +1358,7 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 	}
 	var afterGraph *pluginserver.DeliveryGraph
 	if r.api != nil && r.deliveryPublished {
-		if preview, err := r.api.PreviewDeliveryGraph(bgpevents.Namespace, deliveryPeersFromSettings(newPeers)); err == nil {
+		if preview, err := r.api.PreviewDeliveryGraph(bgpevents.Namespace, r.previewDeliveryPeers(newPeers, groups)); err == nil {
 			afterGraph = preview
 		}
 	}
@@ -1365,11 +1379,20 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 	// stays a pure function of two PeerSettings and needs no lock of its own.
 	r.mu.RLock()
 	currentPeers := make(map[netip.AddrPort]*PeerSettings)
+	currentRIB := make(map[netip.AddrPort]pluginserver.PeerRIBState)
 	currentSessions := make(map[netip.AddrPort]*Session)
 	openSnapshots := make(map[netip.AddrPort]peerOpenSnapshot)
 	openSizeHeld := make(map[netip.AddrPort]bool)
 	for key, peer := range r.peers {
 		currentPeers[key] = peer.reloadSettingsSnapshot()
+		if snap := peer.selectedOwnerSnapshot(); snap != nil && snap.err == nil {
+			currentRIB[key] = pluginserver.PeerRIBState{
+				FromDisabled: snap.ribFromDisable,
+				ToDisabled:   snap.ribToDisable,
+			}
+		} else if beforeGraph != nil {
+			currentRIB[key] = beforeGraph.PeerRIBState(key.Addr().String())
+		}
 		snapshot := peer.snapshotOpenSessions()
 		currentSessions[key] = snapshot.current
 		openSnapshots[key] = snapshot
@@ -1463,6 +1486,10 @@ func (a *reactorAPIAdapter) reconcilePeersJournaled(newPeers []*PeerSettings, gl
 		// PeerSettings field holds (Session.pluginCapabilitiesKept), or a central
 		// bus > endpoint filter edit may have changed this peer's effective edges.
 		effDiff := diffEffectivePeerEdges(beforeGraph, afterGraph, key.Addr().String())
+		if nextRIB, hasRIB := candidateRIB[key]; hasRIB && currentRIB[key] != nextRIB {
+			effDiff.changed = true
+			effDiff.ribChanged = true
+		}
 		if !effDiff.changed && peerSettingsEqual(currentPeers[key], newSettings) && currentSessions[key].pluginCapabilitiesKept() {
 			continue
 		}
@@ -2089,7 +2116,7 @@ func (a *reactorAPIAdapter) RemovePeer(addr netip.Addr) error {
 		return err
 	}
 	a.r.mu.Lock()
-	delete(a.r.createdPeers, addr)
+	delete(a.r.createdPeers, addr.Unmap())
 	a.r.mu.Unlock()
 	if held {
 		a.dropPeerConfig(name)
@@ -2107,6 +2134,24 @@ func (a *reactorAPIAdapter) RemovePeer(addr netip.Addr) error {
 // in (the remote address, and `auto` for the local one).
 func (a *reactorAPIAdapter) AddDynamicPeer(addr netip.Addr, tree map[string]any) error {
 	return a.r.AddDynamicPeer(addr, tree)
+}
+
+// AddDynamicPeerWithGrant adds a peer from a YANG-parsed config tree while
+// recording its runtime creator, granted endpoints, and inherited RIB policy.
+func (a *reactorAPIAdapter) AddDynamicPeerWithGrant(addr netip.Addr, tree map[string]any, createdBy string, grantedEndpoints []string) error {
+	return a.r.AddDynamicPeerWithGrant(addr, tree, createdBy, grantedEndpoints)
+}
+
+// CreatedPeerInheritedRIB returns the inherited RIB exchange policy and origin
+// recorded when the runtime peer at addr was created, if any.
+func (a *reactorAPIAdapter) CreatedPeerInheritedRIB(addr netip.Addr) (plugin.BusRIBConfig, string, bool) {
+	return a.r.CreatedPeerInheritedRIB(addr)
+}
+
+// CreatedPeerBusPath returns the canonical short bus path of the runtime peer
+// created at addr, if it is currently tracked as a runtime-created peer.
+func (a *reactorAPIAdapter) CreatedPeerBusPath(addr netip.Addr) (string, bool) {
+	return a.r.CreatedPeerBusPath(addr)
 }
 
 // RIBInRoutes returns routes from Adj-RIB-In.

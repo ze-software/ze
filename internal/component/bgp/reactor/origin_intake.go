@@ -153,19 +153,35 @@ func captureOriginBuild(batch *bgptypes.NLRIBatch, n nlri.NLRI) (*originBuildVal
 // refuses before direct output. Known live legacy owners, explicit roles and
 // API-only/no-RIB peers preserve their rails. No daemon candidate election occurs.
 func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptypes.NLRIBatch, sender plugin.Sender, peers []*Peer, operation rpc.OriginIntakeOperation, output *rpc.UpdateRouteOutput) ([]*Peer, error) {
+	direct, _, err := a.offerOriginBatchWithFallback(ctx, batch, sender, peers, operation, output)
+	return direct, err
+}
+
+// offerOriginBatchWithFallback is offerOriginBatch that also reports which
+// direct-rail peers fell back solely because their ordinary owner lacked
+// OriginIntake support (`!supported`), distinguishing legacy-provider fallback
+// from authoritative direct writes (`rib to disable` or no ordinary owner).
+func (a *reactorAPIAdapter) offerOriginBatchWithFallback(ctx context.Context, batch *bgptypes.NLRIBatch, sender plugin.Sender, peers []*Peer, operation rpc.OriginIntakeOperation, output *rpc.UpdateRouteOutput) ([]*Peer, map[*Peer]struct{}, error) {
 	if operation == rpc.OriginIntakeWithdraw {
 		if retirement, tracked := plugin.OriginRetirementFromContext(ctx); tracked {
-			return a.retireTrackedOriginBatch(ctx, batch, sender, peers, retirement, output)
+			direct, err := a.retireTrackedOriginBatch(ctx, batch, sender, peers, retirement, output)
+			return direct, nil, err
 		}
 	}
 	if !originBatchEligible(batch) {
 		if batch.OriginAdmissionID != 0 {
-			return nil, errors.New("accepted redistribution cannot claim received, replay or SENT provenance")
+			return nil, nil, errors.New("accepted redistribution cannot claim received, replay or SENT provenance")
 		}
-		return peers, nil
+		return peers, nil, nil
+	}
+	if senderName, named := sender.Process(); named {
+		if a.r.DeliveryGraph().SenderRIBToDisabled(senderName) {
+			return peers, nil, nil
+		}
 	}
 	direct := peers
 	partitioned := false
+	var legacyFallback map[*Peer]struct{}
 	var producer originProducer
 	var source *originSource
 	var builds []*originBuildValue
@@ -173,18 +189,18 @@ func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptype
 	var counted []bool
 	if batch.OriginAdmissionID != 0 {
 		if len(batch.NLRIs) != 1 {
-			return nil, errors.New("one accepted redistribution ID must name exactly one native route")
+			return nil, nil, errors.New("one accepted redistribution ID must name exactly one native route")
 		}
 		var err error
 		producer, err = originBatchProducerOperation(ctx, batch, sender, operation)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		builds = make([]*originBuildValue, 1)
 		if operation == rpc.OriginIntakeAnnounce {
 			builds[0], err = captureOriginBuild(batch, batch.NLRIs[0])
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		counted = make([]bool, 1)
@@ -196,7 +212,7 @@ func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptype
 			var err error
 			acceptedSource, err = originSourceFromAdmission(ctx, producer, batch.OriginAdmissionID, batch.NLRIs[0], builds[0], peer, operation)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		peer.mu.RLock()
@@ -209,17 +225,27 @@ func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptype
 			continue
 		}
 		if a.r.api == nil {
-			return nil, opererr.New("BGP route origination has no deciding-process connection", "A concrete destination has a configured ordinary owner; its unavailable capability cannot authorize direct output", "ze show doctor")
+			return nil, nil, opererr.New("BGP route origination has no deciding-process connection", "A concrete destination has a configured ordinary owner; its unavailable capability cannot authorize direct output", "ze show doctor")
 		}
 		owner, supported, err := a.r.api.OriginIntakeOwner(configured.Name())
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !supported {
+			if legacyFallback == nil {
+				legacyFallback = make(map[*Peer]struct{})
+			}
+			legacyFallback[peer] = struct{}{}
 			if partitioned {
 				direct = append(direct, peer)
 			}
 			continue
+		}
+		if sess := peer.currentSession(); sess != nil && peer.State() == PeerStateEstablished {
+			senderName, _ := sender.Process()
+			if err := sess.waitOwnerPeerUp(ctx, configured.Name(), senderName); err != nil {
+				return nil, nil, err
+			}
 		}
 		if !partitioned {
 			direct = append(make([]*Peer, 0, len(peers)), peers[:peerIndex]...)
@@ -228,15 +254,15 @@ func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptype
 		if !prepared {
 			producer, err = originBatchProducerOperation(ctx, batch, sender, operation)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if batch.OriginAdmissionID == 0 {
 				source, err = newOriginSource(originSourceInput{kind: originSourceLocalBGP})
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 			} else if len(batch.NLRIs) != 1 {
-				return nil, errors.New("one accepted redistribution ID must name exactly one native route")
+				return nil, nil, errors.New("one accepted redistribution ID must name exactly one native route")
 			}
 
 			builds = make([]*originBuildValue, len(batch.NLRIs))
@@ -244,7 +270,7 @@ func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptype
 				for i, n := range batch.NLRIs {
 					builds[i], err = captureOriginBuild(batch, n)
 					if err != nil {
-						return nil, err
+						return nil, nil, err
 					}
 				}
 			}
@@ -253,7 +279,7 @@ func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptype
 		}
 		for i, n := range batch.NLRIs {
 			if err := ctx.Err(); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			currentSource := source
 			if batch.OriginAdmissionID != 0 {
@@ -264,14 +290,14 @@ func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptype
 				result, err = a.offerOriginToPeer(ctx, producer, currentSource, builds[i], peer, owner)
 			} else {
 				if n == nil {
-					return nil, errors.New("origin withdrawal native path is nil")
+					return nil, nil, errors.New("origin withdrawal native path is nil")
 				}
 				if n.Family() != batch.Family {
-					return nil, errors.New("origin withdrawal native family differs")
+					return nil, nil, errors.New("origin withdrawal native family differs")
 				}
 				identity, identityErr := newOriginIdentity(batch.Family, originNativeBytes(n), n.PathID(), nlri.HasPathID(n))
 				if identityErr != nil {
-					return nil, identityErr
+					return nil, nil, identityErr
 				}
 				result, err = a.withdrawOriginFromPeer(ctx, producer, currentSource, identity, peer, owner)
 			}
@@ -290,11 +316,11 @@ func (a *reactorAPIAdapter) offerOriginBatch(ctx context.Context, batch *bgptype
 				}
 			}
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	}
-	return direct, nil
+	return direct, legacyFallback, nil
 }
 
 func originIntakeValue(producer originProducer, source *originSource, build *originBuildValue, peer *Peer, receipt uint64, operation rpc.OriginIntakeOperation) rpc.OriginIntakeInput {
@@ -326,11 +352,34 @@ func (a *reactorAPIAdapter) offerOriginToPeer(ctx context.Context, producer orig
 	if store == nil {
 		return nil, errors.New("origin intake was declared but its engine domain has not started")
 	}
-	receipt, err := store.issue(ctx, producer, source, build, peer, owner)
+	receipt, offer, joined, err := store.issueOrJoin(ctx, producer, source, build, peer, owner)
 	if err != nil {
 		return nil, err
 	}
-	return a.offerIssuedOrigin(ctx, receipt, peer, owner, false)
+	if joined {
+		return offer.wait(ctx)
+	}
+	stopDetach := context.AfterFunc(ctx, offer.detach)
+	var (
+		output   *rpc.UpdateRouteOutput
+		offerErr error
+		settled  bool
+	)
+	defer func() {
+		stopDetach()
+		if !settled {
+			offer.finish(nil, errors.New("origin intake offer aborted"))
+			store.clearInFlightOffer(receipt, offer)
+		}
+	}()
+	output, offerErr = a.offerIssuedOrigin(offer.ctx, receipt, peer, owner, false)
+	settled = true
+	offer.finish(output, offerErr)
+	store.clearInFlightOffer(receipt, offer)
+	if offerErr == nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return cloneUpdateRouteOutput(output), offerErr
 }
 
 // offerIssuedOrigin MUST enroll before reaching any provider mutation and MUST

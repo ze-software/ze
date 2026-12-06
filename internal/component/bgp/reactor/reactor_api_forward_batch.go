@@ -141,7 +141,7 @@ func (a *reactorAPIAdapter) forwardUpdates(updateIDs []uint64, destinations []ne
 	// aimed at a mixed set serves the destinations it may reach, which is what
 	// getMatchingPeersSel does for a selector.
 	a.r.mu.RLock()
-	permitted, refused := filterPermittedPeers(matchingPeers, origin, permissionRoutes{cachedIDs: updateIDs})
+	permitted, refused := filterForwardPermittedPeers(matchingPeers, origin, permissionRoutes{cachedIDs: updateIDs})
 	a.r.mu.RUnlock()
 	if len(permitted) == 0 && refused > 0 {
 		if bound == nil {

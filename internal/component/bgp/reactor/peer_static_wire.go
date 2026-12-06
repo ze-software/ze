@@ -16,7 +16,9 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
+	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/report"
 )
@@ -1048,4 +1050,153 @@ func cloneMessageUpdate(u *message.Update) *message.Update {
 		PathAttributes:  bytes.Clone(u.PathAttributes),
 		NLRI:            bytes.Clone(u.NLRI),
 	}
+}
+
+// configuredSlotRevision reads the current sent revision from p.adjOut for the
+// single announced route encoded in update on session. Returns (0, false) when
+// the slot is empty (e.g., previously denied by export policy) or unbound.
+func (p *Peer) configuredSlotRevision(session *Session, update *message.Update) (uint64, bool) {
+	if p == nil {
+		return 0, false
+	}
+	if session == nil {
+		return 0, false
+	}
+	if update == nil {
+		return 0, false
+	}
+	handle := getBuildBuf()
+	defer putBuildBuf(handle)
+
+	body, ok := updateBody(handle.Buf, update)
+	if !ok {
+		return 0, false
+	}
+	encoding := bgpctx.Registry.Get(session.sendCtxID)
+	var scratch [nlrisplit.PrefixKeyScratchSize]byte
+	var rev uint64
+	found := false
+	err := walkAnnouncedNLRI(body, encoding, func(fam family.Family, raw []byte, _ bool, _ int) bool {
+		key, keyErr := adjOutKeyFor(encoding, fam, raw, false, scratch[:])
+		if keyErr != nil {
+			return false
+		}
+		rev, found = p.adjOut.slotRevision(session, key)
+		return false
+	})
+	if err != nil {
+		return 0, false
+	}
+	return rev, found
+}
+
+// refreshStaticRoutesForFamily re-advertises configured static routes of fam on
+// session during a reactor-answered refresh for a peer with `rib from disable`
+// (C-14). Skips any prefix currently held by a standing direct route in
+// skipDirectEntries so the direct route wins while standing. Each configured
+// route carries its slot's stored sent receipt with ReplayRefresh when
+// populated (keeping owner/revision and allowing export-policy denial to
+// withdraw it), or writes fresh when the slot has no entry.
+func (p *Peer) refreshStaticRoutesForFamily(ctx context.Context, session *Session, fam family.Family, skipDirectEntries []directOriginSnapshotEntry) (sentCount, refusedCount int, err error) {
+	if p == nil {
+		return 0, 0, nil
+	}
+	if session == nil {
+		return 0, 0, nil
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return 0, 0, ctxErr
+	}
+	p.staticMu.Lock()
+	defer p.staticMu.Unlock()
+
+	if p.currentSession() != session {
+		return 0, 0, nil
+	}
+	nc := p.negotiated.Load()
+	if nc == nil {
+		return 0, 0, nil
+	}
+	if !nc.Has(fam) {
+		return 0, 0, nil
+	}
+
+	allConfigured := p.staticRoutes()
+	if len(allConfigured) == 0 {
+		return 0, 0, nil
+	}
+
+	maxMsgSize := int(message.MaxMessageLength(msgtype.TypeUPDATE, nc.ExtendedMessage))
+	prefixSIDAllowed := p.prefixSIDAllowed()
+	addr := p.addrString
+	destOwner := p.sourceOwner
+	destSession := session.initialReplay.Load()
+	bindDest := destOwner != 0 && destSession != 0 && p.establishedSession.Load() == session
+
+	var lastErr error
+	for i := range allConfigured {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return sentCount, refusedCount, ctxErr
+		}
+		rt := &allConfigured[i]
+		if rt.Family() != fam {
+			continue
+		}
+		if directEntriesCoverStatic(skipDirectEntries, rt) {
+			continue
+		}
+		nextHop, nextHopSelf, nhErr := p.resolveNextHopIntent(session, rt.NextHop, fam)
+		if nhErr != nil {
+			p.warnStaticNextHopUnresolved(addr, rt.Prefix, nhErr)
+			refusedCount++
+			lastErr = nhErr
+			continue
+		}
+		addPath := p.addPathFor(fam)
+		scopeGen := p.scopeGeneration.Load()
+		ub := message.GetUpdateBuilder(p.settings.LocalAS, p.IsIBGP(), p.asn4(), addPath)
+		update, buildErr := buildStaticRouteUpdateNew(ub, rt, nextHop, p.linkLocalNextHopFor(session, nextHop, fam), p.sendCtx.Load(), prefixSIDAllowed)
+		if buildErr != nil {
+			message.PutUpdateBuilder(ub)
+			p.recordOriginFailure(buildErr, 1)
+			routesLogger().Warn("static route not sent", "code", codeDoctorBGPRouteNotSent, "peer", addr, "prefix", rt.Prefix, "error", buildErr)
+			refusedCount++
+			lastErr = buildErr
+			continue
+		}
+		rev, hasRev := p.configuredSlotRevision(session, update)
+		owner := fwdItem{
+			peer:            p,
+			session:         session,
+			originated:      true,
+			configStatic:    true,
+			nextHopSelf:     nextHopSelf,
+			scopeGeneration: scopeGen,
+		}
+		replay := bgptypes.ReplayNone
+		if hasRev {
+			owner.authority = adjOutExpected
+			owner.expectedMessage = rev
+			if bindDest {
+				owner.destinationOwner = destOwner
+				owner.destinationSession = destSession
+			}
+			replay = bgptypes.ReplayRefresh
+		}
+		sendErr := session.sendUpdateOwnedWithSplit(ctx, update, maxMsgSize, addPath, replay, &owner, (*Session).writeUpdate)
+		message.PutUpdateBuilder(ub)
+		if sendErr != nil {
+			p.recordOriginRefusal(sendErr, 1, routeWriteFailed)
+			refusedCount++
+			lastErr = sendErr
+			if isSessionFatalStaticSendError(session, sendErr) {
+				routesLogger().Debug("static route refresh stopped: session closed", "peer", addr, "prefix", rt.Prefix.String(), "error", sendErr)
+				return sentCount, refusedCount, lastErr
+			}
+			p.warnStaticSendFailed(addr, "static route refresh send failed", rt.Prefix.String(), sendErr)
+			continue
+		}
+		sentCount++
+	}
+	return sentCount, refusedCount, lastErr
 }

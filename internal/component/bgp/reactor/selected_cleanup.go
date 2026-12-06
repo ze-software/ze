@@ -75,18 +75,21 @@ func (table *adjRIBOut) hasSelectedOwner(session *Session, owner plugin.Selected
 		return false
 	}
 	for _, entry := range table.routes {
-		if !entry.hasSelection() {
-			continue
-		}
-		if !owner.SameIncarnation(entry.selection.owner) {
-			continue
-		}
-		if source != nil {
-			if entry.owner.source != source {
-				continue
+		if entry.hasSelection() && owner.SameIncarnation(entry.selection.owner) {
+			if source == nil {
+				return true
+			}
+			if entry.owner.source == source {
+				return true
 			}
 		}
-		return true
+	}
+	if source == nil {
+		for _, d := range table.displaced {
+			if d.owner.Done() != nil && owner.SameIncarnation(d.owner) {
+				return true
+			}
+		}
 	}
 	return false
 }
@@ -153,6 +156,9 @@ func (s *Session) retireSelectedOwnerKind(ctx context.Context, peer *Peer, owner
 			if peer.adjOut.session != session {
 				peer.adjOut.mu.Unlock()
 				return errAdjOutSession
+			}
+			if source == nil && !kind.Known() {
+				peer.adjOut.clearDisplacedOwnerLocked(owner)
 			}
 			keys := make([]fwdPathKey, 0, len(peer.adjOut.selectedPaths))
 			for key := range peer.adjOut.selectedPaths {

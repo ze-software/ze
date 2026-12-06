@@ -164,10 +164,11 @@ type peerOp struct {
 	// under, zero for every other announce. Retired is set under p.mu by the
 	// queued withdrawal of the same ID and route (QueueWithdraw), and both
 	// drains drop a retired announce instead of writing it.
-	Admission  uint64    // For PeerOpAnnounce
-	Retired    bool      // For PeerOpAnnounce
-	AllowASSet bool      // For PeerOpAnnounce: bridge-granted RFC 9774 AS_SET origination
-	NLRI       nlri.NLRI // For PeerOpWithdraw
+	Admission            uint64    // For PeerOpAnnounce
+	Retired              bool      // For PeerOpAnnounce
+	AllowASSet           bool      // For PeerOpAnnounce: bridge-granted RFC 9774 AS_SET origination
+	LegacyOriginFallback bool      // For PeerOpAnnounce: fallback around non-OriginIntake ordinary owner
+	NLRI                 nlri.NLRI // For PeerOpWithdraw
 	// Withdrawal is the command a PeerOpWithdraw came from, so the drain frames
 	// the same UPDATE the direct write would have (queuedWithdrawal).
 	Withdrawal *queuedWithdrawal // For PeerOpWithdraw
@@ -3210,15 +3211,16 @@ func handshakeInFlight(session *Session) bool {
 // caller that cannot tell a queued route from a dropped one reports success for
 // a RIB the peer will never receive (ai/rules/principles.md).
 func (p *Peer) QueueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPolicy, replay bgptypes.ReplayKind) error {
-	return p.queueAnnounce(route, nextHopPolicy, replay, 0, false)
+	return p.queueAnnounce(route, nextHopPolicy, replay, 0, false, false)
 }
 
 // queueAnnounce is QueueAnnounce that also keeps the accepted redistribution
 // ID the announce was admitted under, so a later queued withdrawal of that
 // original can retire it before any drain writes it (peerOp.Admission), and
-// carries allowASSet for verified ExaBGP bridge AS_SET origination.
+// carries allowASSet for verified ExaBGP bridge AS_SET origination and
+// legacyOriginFallback for non-OriginIntake ordinary-owner fallback.
 // admission is zero for every other announce.
-func (p *Peer) queueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPolicy, replay bgptypes.ReplayKind, admission uint64, allowASSet bool) error {
+func (p *Peer) queueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPolicy, replay bgptypes.ReplayKind, admission uint64, allowASSet, legacyOriginFallback bool) error {
 	p.mu.Lock()
 	if !p.queueGateClosedLocked() {
 		p.mu.Unlock()
@@ -3231,7 +3233,7 @@ func (p *Peer) queueAnnounce(route *rib.Route, nextHopPolicy bgptypes.NextHopPol
 		p.raiseOpQueueFull(size, limit, "announcement")
 		return ErrOpQueueFull
 	}
-	p.opQueue = append(p.opQueue, peerOp{Type: PeerOpAnnounce, Route: route, NextHopPolicy: nextHopPolicy, Replay: replay, Admission: admission, AllowASSet: allowASSet})
+	p.opQueue = append(p.opQueue, peerOp{Type: PeerOpAnnounce, Route: route, NextHopPolicy: nextHopPolicy, Replay: replay, Admission: admission, AllowASSet: allowASSet, LegacyOriginFallback: legacyOriginFallback})
 	p.mu.Unlock()
 	return nil
 }

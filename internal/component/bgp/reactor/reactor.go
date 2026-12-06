@@ -421,6 +421,12 @@ type Reactor struct {
 	// reconcilePeersJournaled, reactor_api.go). Guarded by mu.
 	createdPeers map[netip.Addr]string
 
+	// createdPeerMeta holds runtime bus authority (creator, granted endpoints,
+	// and inherited RIB lines) recorded when `create bgp peer` builds a peer.
+	// Entries survive temporary reload takeover so RestoreCreatedPeers keeps
+	// them, and are removed when the peer leaves via RemovePeer. Guarded by mu.
+	createdPeerMeta map[netip.Addr]createdPeerMeta
+
 	connCallback    connectionCallback
 	messageReceiver MessageReceiver       // Receives raw BGP messages
 	eventBus        ze.EventBus           // Namespaced pub/sub for cross-component notifications (nil until SetEventBus)

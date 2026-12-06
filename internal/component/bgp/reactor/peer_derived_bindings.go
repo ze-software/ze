@@ -188,6 +188,9 @@ func busReceivePermitsEndpoint(d plugin.BusDirectionBlock, endpointName string) 
 // send grant toward this peer. Any change to Bus.Receive, to bgp:open delivery,
 // or to the feed of an endpoint that holds a send grant forces a session restart.
 func onlyReceiveOnlyBusDiffers(current, next plugin.BusBlock) bool {
+	if current.RIB != next.RIB {
+		return false
+	}
 	if !plugin.BusDirectionBlockEqual(current.Receive, next.Receive) {
 		return false
 	}
@@ -710,6 +713,7 @@ type effectivePeerBusDiff struct {
 	changed     bool
 	sendChanged bool
 	gainedOpen  bool
+	ribChanged  bool
 	gained      []string
 	lost        []string
 	afterRecv   map[string][]string
@@ -725,6 +729,10 @@ func diffEffectivePeerEdges(before, after *pluginserver.DeliveryGraph, peerAddr 
 	}
 	if peerAddr == "" {
 		return diff
+	}
+	if before.PeerRIBState(peerAddr) != after.PeerRIBState(peerAddr) {
+		diff.changed = true
+		diff.ribChanged = true
 	}
 	beforeEdges := before.PeerProcessEdges(peerAddr)
 	afterEdges := after.PeerProcessEdges(peerAddr)
@@ -797,6 +805,9 @@ func effectiveBusDeliverable(diff *effectivePeerBusDiff, s *Session) bool {
 		return false
 	}
 	if diff.gainedOpen {
+		return false
+	}
+	if diff.ribChanged {
 		return false
 	}
 	for _, name := range diff.gained {

@@ -223,10 +223,24 @@ func (w *adjOutWrite) recordNLRI(raw []byte) bool {
 		w.keepReleased(key, entry)
 	}
 	w.table.setOwner(&key, entry, owner)
-	if item := w.session.sentForward; item != nil && item.authority == adjOutSelected {
+	item := w.session.sentForward
+	switch {
+	case item != nil && item.authority == adjOutSelected:
+		entry.directHeld = false
+		w.table.clearDisplacedRIBLocked(key)
 		w.table.setSelected(key, entry, item.selected.output)
 		w.table.removeOwed(key, w.table.owed[key])
-	} else if item == nil || item.authority != adjOutExpected {
+	case isDirectOriginWrite(item):
+		if entry.hasSelection() {
+			w.table.setDisplacedRIB(key, entry, *entry.selection)
+		}
+		if entry.selection != nil {
+			w.table.setSelected(key, entry, selectedOutput{})
+		}
+		entry.directHeld = true
+	case item == nil || item.authority != adjOutExpected:
+		entry.directHeld = false
+		w.table.clearDisplacedRIBLocked(key)
 		if entry.selection != nil {
 			w.table.setSelected(key, entry, selectedOutput{})
 		}

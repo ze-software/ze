@@ -28,6 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
+	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -187,6 +188,9 @@ type announceTarget struct {
 	// unowned stale batch (Stale > 0, SentOwnerMessage == 0, InitialReplay == 0),
 	// including non-opted peers that clear Stale before running full export policy.
 	forbidWithdrawals bool
+	// legacyOriginFallback marks a direct-rail target routed around an ordinary
+	// owner solely because that owner lacked OriginIntake support.
+	legacyOriginFallback bool
 	// nextHopSelf records whether this target resolved its next hop from
 	// next-hop self intent (explicit NextHopSelf or NextHopDefault selecting self).
 	nextHopSelf bool
@@ -342,7 +346,7 @@ func (target announceTarget) sendBatchUpdate(ctx context.Context, update *messag
 // originated ownership or waive initial-replay admission.
 func (target announceTarget) initBatchOwner(ctx context.Context, owner *fwdItem, batch *bgptypes.NLRIBatch) error {
 	_, retirement := plugin.OriginRetirementFromContext(ctx)
-	*owner = fwdItem{peer: target.peer, session: target.session, originated: true, allowASSet: batch.AllowASSet, nextHopSelf: target.nextHopSelf || batch.NextHop.IsSelf(), reconcile: batch.Reconcile, exportGeneration: target.exportGeneration, scopeGeneration: target.scopeGeneration, registryRetirement: retirement, forbidWithdrawals: target.forbidWithdrawals, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
+	*owner = fwdItem{peer: target.peer, session: target.session, originated: true, allowASSet: batch.AllowASSet, nextHopSelf: target.nextHopSelf || batch.NextHop.IsSelf(), reconcile: batch.Reconcile, exportGeneration: target.exportGeneration, scopeGeneration: target.scopeGeneration, registryRetirement: retirement, legacyOriginFallback: target.legacyOriginFallback, forbidWithdrawals: target.forbidWithdrawals, destinationOwner: target.destinationOwner, destinationSession: target.destinationSession}
 	if batch.SentOwnerMessage != 0 {
 		owner.authority = adjOutExpected
 		owner.expectedMessage = batch.SentOwnerMessage
@@ -677,7 +681,7 @@ func (a *reactorAPIAdapter) announceNLRIBatch(ctx context.Context, sel *selector
 		attrs = append(attrs, attribute.OriginIGP)
 	}
 
-	peers, intakeErr := a.offerOriginBatch(ctx, &batch, sender, peers, rpc.OriginIntakeAnnounce, output)
+	peers, legacyFallback, intakeErr := a.offerOriginBatchWithFallback(ctx, &batch, sender, peers, rpc.OriginIntakeAnnounce, output)
 	if intakeErr != nil {
 		return intakeErr
 	}
@@ -690,7 +694,7 @@ func (a *reactorAPIAdapter) announceNLRIBatch(ctx context.Context, sel *selector
 	if trackDirect {
 		directBuilds = captureDirectOriginBuilds(&batch)
 	}
-	return a.writeDirectAnnounceNLRIBatch(ctx, peers, batch, sender, attrs, userASPath, initialSource, initialGeneration, initialState, output, directOwner, directBuilds)
+	return a.writeDirectAnnounceNLRIBatchWithFallback(ctx, peers, batch, sender, attrs, userASPath, initialSource, initialGeneration, initialState, output, directOwner, directBuilds, legacyFallback)
 }
 
 func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
@@ -706,6 +710,24 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
 	output *rpc.UpdateRouteOutput,
 	directOwner plugin.SelectedOwner,
 	directBuilds []*originBuildValue,
+) error {
+	return a.writeDirectAnnounceNLRIBatchWithFallback(ctx, peers, batch, sender, attrs, userASPath, initialSource, initialGeneration, initialState, output, directOwner, directBuilds, nil)
+}
+
+func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatchWithFallback(
+	ctx context.Context,
+	peers []*Peer,
+	batch bgptypes.NLRIBatch,
+	sender plugin.Sender,
+	attrs []attribute.Attribute,
+	userASPath *attribute.ASPath,
+	initialSource *Peer,
+	initialGeneration uint64,
+	initialState PeerState,
+	output *rpc.UpdateRouteOutput,
+	directOwner plugin.SelectedOwner,
+	directBuilds []*originBuildValue,
+	legacyFallback map[*Peer]struct{},
 ) error {
 	var lastErr error
 	// acceptedCount is what went out: one for each peer whose operations were
@@ -757,6 +779,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
 			}
 			queued = false
 		}
+		_, isLegacyFallback := legacyFallback[peer]
 		// peerBatch is what this peer is sent directly. It is the whole batch
 		// unless the queueing gate opened partway through queueing it, and then
 		// it is the NLRIs the queue refused, which no update group shares.
@@ -772,7 +795,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
 				queuedEVPNChecked = true
 			}
 			// Session not established or queue draining: queue to preserve order.
-			refused, queueErr := a.queueAnnounceForPeer(ctx, peer, &batch, attrs, userASPath, isIBGP)
+			refused, queueErr := a.queueAnnounceForPeerWithFallback(ctx, peer, &batch, attrs, userASPath, isIBGP, isLegacyFallback)
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -799,7 +822,7 @@ func (a *reactorAPIAdapter) writeDirectAnnounceNLRIBatch(
 				partial = true
 			}
 		}
-		target := announceTarget{peer: peer, source: initialSource, sourceGeneration: initialGeneration, sourceState: initialState, sender: sender, expectedSkipped: &boundExpectedSkipped}
+		target := announceTarget{peer: peer, source: initialSource, sourceGeneration: initialGeneration, sourceState: initialState, sender: sender, legacyOriginFallback: isLegacyFallback, expectedSkipped: &boundExpectedSkipped}
 		target.session = peer.currentSession()
 		if err := destinationCurrent(peer, target.session, sender); err != nil {
 			return err
@@ -1289,6 +1312,148 @@ func logWithdrawWithheld(peer *Peer, unit *bgptypes.NLRIBatch) {
 		"rfc", "RFC 4271 Section 4.3")
 }
 
+// logWithdrawHeldForRIB says which direct withdrawal was held back because the
+// RIB's selected route owns the slot on this peer (spec item 15). Kept distinct
+// from logWithdrawWithheld and adjRIBOut.withheldCount.
+func logWithdrawHeldForRIB(peer *Peer, fam family.Family, item nlri.NLRI) {
+	prefix := unknownLabel
+	if item != nil {
+		prefix = item.String()
+	}
+	routesLogger().Info("direct withdrawal held back: the RIB's selected route holds this prefix on the peer",
+		"peer", peer.Settings().Address,
+		"family", fam,
+		"prefix", prefix)
+}
+
+// directWithdrawHandBack records one direct-held prefix slot whose displaced
+// RIB route must be handed back via prefix-restricted refresh-selected.
+type directWithdrawHandBack struct {
+	item         nlri.NLRI
+	key          adjOutKey
+	preRevision  uint64
+	displacedKey fwdPathKey
+	prefixArg    string
+}
+
+// partitionDirectWithdrawals inspects peer.adjOut under mu for a direct
+// withdrawal on session:
+//   - Case B (directHeld && displacedRIB): clears directHeld/displacedRIB and
+//     moves the NLRI to handBacks so the RIB can re-announce its winner.
+//   - Case D (!directHeld && hasSelection): holds the withdrawal back so it
+//     cannot remove the RIB's route (ErrWithdrawHeldForRIB).
+//   - Cases C & E (directHeld && !displacedRIB, or empty/non-selected slot):
+//     keeps the NLRI in immediateWithdraw.
+func partitionDirectWithdrawals(peer *Peer, session *Session, fam family.Family, nlris []nlri.NLRI) (immediate []nlri.NLRI, handBacks []directWithdrawHandBack, held []nlri.NLRI) {
+	peer.adjOut.mu.Lock()
+	defer peer.adjOut.mu.Unlock()
+	if peer.adjOut.session != session {
+		return nlris, nil, nil
+	}
+	changed := false
+	for i, n := range nlris {
+		slotKey, ok := directWithdrawKeyFor(peer, fam, n)
+		if !ok {
+			if changed {
+				immediate = append(immediate, n)
+			}
+			continue
+		}
+		entry := peer.adjOut.routes[slotKey]
+		if entry != nil && entry.directHeld {
+			if d, hasDisplaced := peer.adjOut.displacedEntry(slotKey); hasDisplaced {
+				if !changed {
+					immediate = append(make([]nlri.NLRI, 0, len(nlris)), nlris[:i]...)
+					changed = true
+				}
+				handBacks = append(handBacks, directWithdrawHandBack{
+					item:         n,
+					key:          slotKey,
+					preRevision:  entry.revision,
+					displacedKey: d.key,
+					prefixArg:    refreshSelectedPrefixArg(fam, n),
+				})
+				entry.directHeld = false
+				peer.adjOut.clearDisplacedRIBLocked(slotKey)
+				peer.adjOut.outputCut++
+				continue
+			}
+		}
+		if entry != nil && !entry.directHeld && entry.hasSelection() {
+			if !changed {
+				immediate = append(make([]nlri.NLRI, 0, len(nlris)), nlris[:i]...)
+				changed = true
+			}
+			held = append(held, n)
+			continue
+		}
+		if changed {
+			immediate = append(immediate, n)
+		}
+	}
+	if !changed {
+		return nlris, nil, nil
+	}
+	return immediate, handBacks, held
+}
+
+// handBackDisplacedPrefixes asks the peer's ordinary selecting owner to
+// re-offer only the handed-back prefixes via prefix-restricted refresh-selected
+// (C-15), then checks peer.adjOut to verify whether a replacement selected
+// announce actually wrote to each slot. Any prefix whose RPC failed OR
+// completed without writing a replacement route is returned so the caller
+// immediately emits the held-back withdrawal. MUST be called without writer or
+// adjOut locks held.
+func (a *reactorAPIAdapter) handBackDisplacedPrefixes(ctx context.Context, peer *Peer, session *Session, fam family.Family, handBacks []directWithdrawHandBack) []nlri.NLRI {
+	if len(handBacks) == 0 {
+		return nil
+	}
+	extraArgs := make([]string, 0, 1+len(handBacks))
+	extraArgs = append(extraArgs, ribevents.RefreshSelectedPrefixArgument)
+	for i := range handBacks {
+		extraArgs = append(extraArgs, handBacks[i].prefixArg)
+	}
+	destOwner := peer.sourceOwner
+	destSession := session.initialReplay.Load()
+	var rpcErr error
+	if peer.reactor == nil || peer.reactor.api == nil {
+		rpcErr = errors.New("plugin API unavailable for direct withdrawal hand-back")
+	} else {
+		rpcErr = peer.dispatchBoundFamilyCommand(ctx, session, ribevents.RefreshSelectedCommand,
+			textbuf.StringUint(destOwner), textbuf.StringUint(destSession), fam, extraArgs...)
+	}
+	if rpcErr != nil {
+		if !errors.Is(rpcErr, errRecoveryDestinationClosed) && peer.currentSession() == session && ctx.Err() == nil {
+			peer.raiseReadvertiseWarning("direct withdrawal hand-back failed for "+fam.String()+": "+rpcErr.Error(), defaultReadvertiseDiagFix)
+		}
+	}
+	peer.adjOut.mu.Lock()
+	defer peer.adjOut.mu.Unlock()
+	if peer.adjOut.session != session {
+		return nil
+	}
+	var unreplaced []nlri.NLRI
+	for i := range handBacks {
+		hb := &handBacks[i]
+		replaced := false
+		cur := peer.adjOut.routes[hb.key]
+		switch {
+		case cur != nil && cur.directHeld:
+			// A concurrent direct announce retook the slot during hand-back;
+			// never withdraw that live direct route.
+			replaced = true
+		case cur != nil && cur.hasSelection() && cur.revision != hb.preRevision:
+			replaced = true
+		case hb.key.addPath && peer.adjOut.hasSelectedPathLocked(hb.displacedKey):
+			replaced = true
+		}
+		if !replaced {
+			unreplaced = append(unreplaced, hb.item)
+		}
+	}
+	return unreplaced
+}
+
 // queueAnnounceForPeer queues batch's NLRIs on peer's opQueue, in order. It
 // answers the error that stopped it and the index of the NLRI it stopped at,
 // so a caller told errQueueGateOpen sends batch.NLRIs[refused:] directly: the
@@ -1307,6 +1472,10 @@ func logWithdrawWithheld(peer *Peer, unit *bgptypes.NLRIBatch) {
 // because it keeps the queueing gate closed for up to `max-delay`
 // (update_delay.go).
 func (a *reactorAPIAdapter) queueAnnounceForPeer(ctx context.Context, peer *Peer, batch *bgptypes.NLRIBatch, attrs []attribute.Attribute, userASPath *attribute.ASPath, isIBGP bool) (refused int, err error) {
+	return a.queueAnnounceForPeerWithFallback(ctx, peer, batch, attrs, userASPath, isIBGP, false)
+}
+
+func (a *reactorAPIAdapter) queueAnnounceForPeerWithFallback(ctx context.Context, peer *Peer, batch *bgptypes.NLRIBatch, attrs []attribute.Attribute, userASPath *attribute.ASPath, isIBGP, legacyOriginFallback bool) (refused int, err error) {
 	var nextHop netip.Addr
 	if !batch.NextHop.IsSelf() {
 		nextHop = batch.NextHop.Addr
@@ -1319,7 +1488,7 @@ func (a *reactorAPIAdapter) queueAnnounceForPeer(ctx context.Context, peer *Peer
 		ribRoute := rib.NewRouteWithASPath(n, nextHop, attrs, asPath)
 		// The accepted ID travels with the queued original, so its queued
 		// withdrawal can retire it (Peer.retireQueuedAcceptedLocked).
-		if err := peer.queueAnnounce(ribRoute, batch.NextHop.Policy, batch.Replay, batch.OriginAdmissionID, batch.AllowASSet); err != nil {
+		if err := peer.queueAnnounce(ribRoute, batch.NextHop.Policy, batch.Replay, batch.OriginAdmissionID, batch.AllowASSet, legacyOriginFallback); err != nil {
 			return i, err
 		}
 	}
@@ -1400,6 +1569,9 @@ func (a *reactorAPIAdapter) writeWithdrawNLRIBatch(ctx context.Context, peers []
 	// withheld names the peers this connection had advertised nothing to, so the
 	// answer can carry them (RFC 4271 Section 4.3, withdrawBatchFromPeers).
 	var withheld []string
+	// heldForRIB names direct withdrawals held back because the RIB's selected
+	// route owns the prefix slot (spec item 15), kept distinct from withheld.
+	var heldForRIB []string
 
 	// Group-aware path for withdraw: peers whose facts are equal produce
 	// identical withdraw UPDATEs and share one build.
@@ -1431,6 +1603,37 @@ func (a *reactorAPIAdapter) writeWithdrawNLRIBatch(ctx context.Context, peers []
 		// no update group shares.
 		peerBatch := *batch
 		partial := false
+		queued := destinationBatchQueues(peer, destinationOwner, batch.SentOwnerMessage, batch.OriginAdmissionID)
+		if !queued && batch.SentOwnerMessage == 0 && batch.InitialReplay == 0 && !batch.RecoverySource.IsValid() {
+			if session := peer.currentSession(); session != nil {
+				_, retirement := plugin.OriginRetirementFromContext(ctx)
+				immediate, handBacks, peerHeld := partitionDirectWithdrawals(peer, session, peerBatch.Family, peerBatch.NLRIs)
+				for _, n := range peerHeld {
+					if !retirement {
+						peer.adjOut.recordHeldForRIB(1)
+						logWithdrawHeldForRIB(peer, peerBatch.Family, n)
+						var tb textbuf.Buffer
+						tb.Str(peer.addrString).Byte(' ').Str(n.String())
+						heldForRIB = append(heldForRIB, tb.String())
+					}
+					acceptedCount++
+				}
+				if len(handBacks) > 0 {
+					unreplaced := a.handBackDisplacedPrefixes(ctx, peer, session, peerBatch.Family, handBacks)
+					acceptedCount += len(handBacks) - len(unreplaced)
+					if len(unreplaced) > 0 {
+						immediate = append(immediate, unreplaced...)
+					}
+				}
+				if len(handBacks) > 0 || len(peerHeld) > 0 {
+					if len(immediate) == 0 {
+						continue
+					}
+					peerBatch.NLRIs = immediate
+					partial = true
+				}
+			}
+		}
 		if batch.RestoreConfigured {
 			// A withdrawn NLRI this peer's config also announces gives the
 			// configured route back instead (restoreConfigured).
@@ -1444,7 +1647,7 @@ func (a *reactorAPIAdapter) writeWithdrawNLRIBatch(ctx context.Context, peers []
 				partial = true
 			}
 		}
-		if destinationBatchQueues(peer, destinationOwner, batch.SentOwnerMessage, batch.OriginAdmissionID) {
+		if queued {
 			// Session not established or queue draining: queue to preserve order
 			// A dropped withdrawal is worse than a dropped announce: the peer
 			// keeps forwarding to a prefix this speaker has taken back. Same
@@ -1545,9 +1748,22 @@ func (a *reactorAPIAdapter) writeWithdrawNLRIBatch(ctx context.Context, peers []
 	if lastErr == nil {
 		output.Withdrawn = uint32(len(batch.NLRIs))
 	} //nolint:gosec // completed command count includes withheld withdrawals
-	if lastErr == nil && len(withheld) > 0 {
-		return fmt.Errorf("%w: %s, peers %s", route.ErrWithdrawWithheld,
-			batch.Family, textbuf.Join(withheld, ", "))
+	if lastErr == nil {
+		var warnErrs []error
+		if len(withheld) > 0 {
+			warnErrs = append(warnErrs, fmt.Errorf("%w: %s, peers %s", route.ErrWithdrawWithheld,
+				batch.Family, textbuf.Join(withheld, ", ")))
+		}
+		if len(heldForRIB) > 0 {
+			warnErrs = append(warnErrs, fmt.Errorf("%w: %s held by the RIB's selected route (%s)", route.ErrWithdrawHeldForRIB,
+				batch.Family, textbuf.Join(heldForRIB, ", ")))
+		}
+		if len(warnErrs) == 1 {
+			return warnErrs[0]
+		}
+		if len(warnErrs) > 1 {
+			return errors.Join(warnErrs...)
+		}
 	}
 	return lastErr
 }

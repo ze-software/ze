@@ -41,7 +41,7 @@ func boundPeerInfo(peer *Peer, session *Session) plugin.PeerInfo {
 	}
 	info.ConnectionID = session.connectionID
 	info.SessionGeneration = session.publishedGeneration.Load()
-	info.DestinationSession, info.SelectedOwner = peer.selectedDestinationForSession(session)
+	info.DestinationSession, info.SelectedOwner, info.RIBFromDisable, info.RIBToDisable = peer.selectedDestinationStateForSession(session)
 	session.mu.RLock()
 	activeSettings := settings
 	if session.proposal != nil {

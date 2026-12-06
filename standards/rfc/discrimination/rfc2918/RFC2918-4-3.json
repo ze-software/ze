@@ -79,6 +79,28 @@
   {
     "rid": "RFC2918-4-3",
     "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC2918ReactorReAdvertisesAdjRIBOutOnRefreshForRIBFromDisablePeer",
+    "unit-sha": "aa7871f52c017570",
+    "claim-sha": "f809bd050ee1b1bd",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendDirectAndConfiguredForPeer",
+    "producer-sha": "52de3cdb6f041a5a",
+    "break": "body of Reactor.ResendDirectAndConfiguredForPeer replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2918-4-3",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC2918ReactorReAdvertisesAdjRIBOutOnRefreshForRIBFromDisablePeer",
+    "unit-sha": "aa7871f52c017570",
+    "claim-sha": "b475e347806d2620",
+    "route": "revert",
+    "producer": "internal/component/bgp/reactor/session_handlers.go::Session.handleRouteRefresh",
+    "producer-sha": "f82c04f6883d2f5f",
+    "break": "body of Session.handleRouteRefresh replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+  },
+  {
+    "rid": "RFC2918-4-3",
+    "polarity": "positive",
     "unit": "test/plugin/refresh-config-static.ci",
     "unit-sha": "e8c5dbf23384a3f1",
     "claim-sha": "def37428f24761e2",

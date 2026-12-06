@@ -222,7 +222,7 @@ func (a *reactorAPIAdapter) relayStoredRoutes(ctx context.Context, destination n
 
 	// One destination, so the permission is all or nothing here.
 	a.r.mu.RLock()
-	permitted, refused := filterPermittedPeers(matchingPeers, origin, permissionRoutes{routes: len(routes)})
+	permitted, refused := filterForwardPermittedPeers(matchingPeers, origin, permissionRoutes{routes: len(routes)})
 	a.r.mu.RUnlock()
 	if refused > 0 {
 		return sendNotPermitted("destination "+destination.String(), origin)
