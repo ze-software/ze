@@ -2,35 +2,39 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | design |
 | Scope | protocol |
 | Priority | P1 |
 | Subsystem | bgp |
-| Release reason | Umbrella routing the remaining shipped BGP one-off defects (wire, RIB, FSM, plugin relay, and protocol test/interop proofs) by subsystem door while retiring 33 already-fixed journal rows and 22 already-fixed acceptance criteria with HEAD evidence |
+| Release reason | Umbrella routing the 74 remaining open shipped BGP one-off defects (wire, RIB, FSM, plugin relay, and protocol test/interop proofs) by subsystem door while retiring 58 already-fixed journal rows (33 here, 25 across children 1–3) with HEAD evidence |
 | RFC gaps | - |
 | Depends | - |
 | Phase | split-by-door umbrella |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-11-26 |
+| Updated | 2026-12-06 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-Set: this file is the umbrella of `spec-bgp-one-off-defects-<N>-<name>.md`, children 1 to 3, all in `plan/release/fixes/`. Per `ai/META-DECISIONS.md` ("a spec whose edits need many doors is split into narrower child specs"), the 99 open journal rows that survived the 2026-11-26 HEAD audit are partitioned with zero overlap across three single-door child specs (`bgp-engine.md`, `bgp-plugins.md`, `le-tooling.md`). The umbrella edits no code itself, holds the retirement ledger for every defect already fixed at HEAD, holds zero `## Owned journal rows` of its own, and closes once all three children close.
+Set: this file is the umbrella of `spec-bgp-one-off-defects-<N>-<name>.md`, children 1 to 3, all in `plan/release/fixes/`. Per `ai/META-DECISIONS.md` ("a spec whose edits need many doors is split into narrower child specs"), the 74 open journal rows that survived the 2026-11-26 umbrella audit (33 retired here) and the 2026-12-06 child-spec audits (25 more retired: 6 in Child 1, 12 in Child 2, 7 in Child 3; 58 retired total) are partitioned with zero overlap across three door-scoped child specs (`bgp-engine.md`, `bgp-plugins.md`, `le-tooling.md`). The umbrella edits no code itself, holds the initial 33-row retirement ledger, holds zero `## Owned journal rows` of its own, and closes once all three children close.
 
 ## Task
 
-The 2026-10-23 journal sweep gathered 67 BGP one-off defects and later amendments added rows up to 132 owned journal entries spanning BGP engine packages, BGP plugins, MRT, and functional/interop test suites. On 2026-11-26 every acceptance criterion and owned journal row was audited against HEAD code and git history:
+The 2026-10-23 journal sweep gathered 67 BGP one-off defects and later amendments added rows up to 132 owned journal entries spanning BGP engine packages, BGP plugins, MRT, and functional/interop test suites. Audits against HEAD code and git history on 2026-11-26 and 2026-12-06 retired 58 already-fixed rows and partitioned the remaining 74 open rows:
 
-- **33 owned journal rows** (covering 22 whole or partial acceptance criteria, plus AC-62 and the MRT callback type half of AC-24) are already fixed at HEAD and are retired below into `## Existing Mechanisms` and `## Rows found already fixed`, with exact file, symbol, and commit SHA evidence. All MRT one-off rows (`AC-50`, `AC-58` MRT abbreviated `MP_REACH_NLRI`, `AC-62` ADD-PATH Path ID, and the `AC-24` callback type) landed in `238bdb62e9`, `381e927417`, `4db24861ee`, and `d07e4dc944`, leaving zero open `system-plugins.md` MRT work in this set.
-- **99 open journal rows** remain and are split cleanly by subsystem door with zero duplicate AC or journal ownership across three release-fix child specs:
-  1. `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md` (`ai/doors/bgp-engine.md`, 60 open rows)
-  2. `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md` (`ai/doors/bgp-plugins.md`, 24 open rows)
-  3. `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` (`ai/doors/le-tooling.md`, 15 open rows)
+- **33 owned journal rows** (covering 22 whole or partial acceptance criteria, plus AC-62 and the MRT callback type half of AC-24) were retired on 2026-11-26 into `## Existing Mechanisms` and `## Rows found already fixed` below, with exact file, symbol, and commit SHA evidence. All MRT one-off rows (`AC-50`, `AC-58` MRT abbreviated `MP_REACH_NLRI`, `AC-62` ADD-PATH Path ID, and the `AC-24` callback type) landed in `238bdb62e9`, `381e927417`, `4db24861ee`, and `d07e4dc944`, leaving zero open `system-plugins.md` MRT work in this set.
+- **25 additional journal rows** were verified already fixed at HEAD on 2026-12-06 during independent design review of the three children and retired into each child's `## Rows found already fixed` with `fixed:` markers in `plan/journal/` (6 in Child 1, 12 in Child 2, 7 in Child 3), bringing total retired rows to **58**.
+- **74 open journal rows** remain (`54 + 12 + 8 = 74`; `58 + 74 = 132`) and are split cleanly by subsystem door with zero duplicate AC or journal ownership across three release-fix child specs:
+  1. `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md` (`ai/doors/bgp-engine.md`, plus `ai/doors/bgp-plugins.md` for lockstep `plugins/rs/server_text.go` in AC-6; 54 open rows, 6 retired)
+  2. `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md` (`ai/doors/bgp-plugins.md`; 12 open rows, 12 retired)
+  3. `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` (`ai/doors/le-tooling.md`, plus `ai/doors/bgp-engine.md` & `ai/doors/core.md` for the `internal/core/bgp/attribute` unit test; 8 open rows, 7 retired)
 
 Standing architectural constraints that every child spec enforces:
-1. **Ze always starts (2026-11-26 ruling, `docs/architecture/core-design.md`)**: no new BGP configuration refusal may exit `ze start`; invalid per-peer or per-service configuration refuses at commit, reload, and `ze config validate`, while daemon start leaves only the affected peer or endpoint unstarted and reports it under a declared doctor code in logs and `ze doctor`.
+1. **Startup, essential-service boot, and per-peer BGP failures (`docs/architecture/core-design.md`, `Design decisions`)**:
+   - Essential services (BGP, the RIB, and every BGP filter) hold the boot (2026-11-29) and keep only the management plane running on a mandatory plugin boot failure (2026-11-30; plugin boot-failure recovery itself is post-release per `ai/META-DECISIONS.md`): no child spec starts Ze in service with BGP, the RIB, or a BGP filter left out or pruned.
+   - Individual invalid BGP peer definitions (such as an oversized OPEN > 4096 octets or a peer/group name collision) are reported for the affected peers under a declared doctor code while Ze remains in service when the BGP engine runs, and an accepted configuration commit retries corrected peers whose effective definition requires re-establishment (2026-12-01); commit, reload, and `ze config validate` still refuse.
+   - The 2026-11-26 "Ze always starts" rows apply to additional services only.
 2. **Process-boundary parity (`docs/architecture/plugin/plugin-system.md`, `docs/architecture/api/process-protocol.md`)**: BGP plugin fixes work both internal and forked; transient report-bus issues from forkable plugins use `sdk.Plugin.RaiseIssue` through `issuequeue` rather than direct `internal/core/report` calls, register every code with `diagnostic.Register` and `diagnostic.RegisterEventCode`, and declare emitted EventBus events in both `registry.Registration.Sends` and Stage 1 `sdk.Registration.Sends`.
 3. **Wire-visible protocol proofs and test governance**: every wire-visible fix names its interop scenario under `test/interop/scenarios/` (or records an explicit departure); every test expectation or RFC-tag change is judged by `ze-test-judge`; functional plugin/LG tests live under `test/plugin/*.ci`.
 
@@ -38,22 +42,22 @@ Standing architectural constraints that every child spec enforces:
 
 | # | Spec | Subsystem Door | Open Rows | Scope | Status |
 |---|------|----------------|-----------|-------|--------|
-| 1 | `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md` | `ai/doors/bgp-engine.md` | 60 | Reactor, FSM, wire/wireu, BGP config, BGP CLI decode, BGP server/format, core BGP attributes | design |
-| 2 | `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md` | `ai/doors/bgp-plugins.md` | 24 | BGP plugins (`cmd/peer`, `cmd/announce`, `cmd/update`, `filter_community`, `filter_prefix`, `rib`, `adj_rib_in`, `rs`, `rr`, `bmp`, `rpki`, `nlri/*`) | design |
-| 3 | `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` | `ai/doors/le-tooling.md` | 15 | `.ci` functional tests, `test/interop/scenarios/`, `standards/rfc/short/` enrollment, `docs/architecture/testing/interop.md` | design |
+| 1 | `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md` | `ai/doors/bgp-engine.md` (+ `ai/doors/bgp-plugins.md` for `plugins/rs/server_text.go` AC-6) | 54 | Reactor, FSM, wire/wireu, BGP config, BGP CLI decode, BGP server/format/textparse, core BGP attributes, lockstep `plugins/rs/server_text.go` (6 retired) | design |
+| 2 | `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md` | `ai/doors/bgp-plugins.md` | 12 | BGP plugins (`cmd/peer`, `filter_community`, `rib`, `adj_rib_in`, `rr`, `rpki`, `nlri/{ls,mvpn,rtc,vpls,mup,flowspec}`) (12 retired) | design |
+| 3 | `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` | `ai/doors/le-tooling.md` (+ `bgp-engine.md` / `core.md` for `attribute` unit test) | 8 | `.ci` functional tests, QEMU/Linux Go fixtures, `test/interop/scenarios/`, `internal/le/interoplab/bgp/`, `standards/rfc/short/` enrollment, `docs/architecture/testing/interop.md` (7 retired) | design |
 
 ## Required Reading
 
 ### Architecture Docs
 - [ ] `ai/doors/system.md` - platform contracts, process boundary, public `pkg/` API, compile-out boundaries, and operator message rules
   → Constraint: every child fix must survive running plugins forked, keep compile-out isolation, and produce operator messages naming what failed, why, and the exact fix.
-- [ ] `docs/architecture/core-design.md` - 2026-11-26 "Ze always starts" design decision and component boundaries
-  → Constraint: no new configuration refusal may exit `ze start`; bad service or peer config stays down with a declared doctor code while `ze` starts with its working services, whereas commit, reload, and `ze config validate` still refuse.
+- [ ] `docs/architecture/core-design.md` - component boundaries and `Design decisions` on additional-service start (2026-11-26), essential services holding boot (2026-11-29), mandatory boot failure keeping only the management plane (2026-11-30), and per-peer BGP failures and commit retry (2026-12-01)
+  → Constraint: the 2026-11-26 "Ze always starts" rows apply to additional services only; essential services (BGP, RIB, BGP filters) hold the boot and never start in service with an essential service left out or pruned (with plugin boot-failure recovery itself post-release per `ai/META-DECISIONS.md`); individual invalid BGP peer definitions stay unstarted and are reported under a declared doctor code while Ze remains in service when the BGP engine runs, an accepted commit retries corrected peers, and commit, reload, and `ze config validate` still refuse.
 - [ ] `plan/journal/README.md` - owned journal row rules and `fixed:` marker format
   → Constraint: every open row belongs to exactly one child spec's `## Owned journal rows` table; retiring a row requires HEAD commit evidence and flipping the row's Fix marker to `fixed: `.
 
 **Key insights:**
-- Auditing HEAD before designing retired 33 of 132 journal rows and all MRT defects (`system-plugins.md`), allowing a clean three-door split with zero cross-door sprawl.
+- Auditing HEAD before designing and during child-spec judging retired 58 of 132 journal rows (33 here including all MRT defects in `system-plugins.md`, plus 25 across Children 1 to 3 on 2026-12-06), leaving 74 open rows split cleanly across three door-scoped child specs with zero cross-door sprawl.
 
 ## Current Behavior (MANDATORY)
 
@@ -88,14 +92,18 @@ Every defect retired at HEAD is recorded here with exact symbol and commit evide
 | MRT TABLE_DUMP_V2 SAFI, abbreviated MP_REACH_NLRI, ADD-PATH Path ID, and peer callback type (AC-50, AC-58 MRT, AC-62, AC-24 callback) | `internal/plugins/mrt/dump.go` `writeTableDumpV2` (`381e927417`, `4db24861ee`, `d07e4dc944`); `internal/component/bgp/reactor/reactor_notify.go` `callbackAdapter.OnPeerEstablished` (`238bdb62e9`) | Emits `RIB_GENERIC` / `RIB_GENERIC_ADDPATH`, abbreviates `MP_REACH_NLRI` per RFC 6396 §4.3.4, carries 4-octet ADD-PATH Path ID via `OnRouteAddPath`, and adapts `*Peer` to `*plugin.PeerInfo` | Does not apply: all MRT defects retired as already fixed at HEAD |
 | Adj-RIB-In complex-family JSON ingest & peer-up barrier registration identity (AC-59, AC-60) | `internal/component/bgp/plugins/adj_rib_in/rib.go` `handleReceived` (`b60d8b92a5`, `44411d90c3`); `internal/component/bgp/server/events.go` `procRequiresPeerUpBarrier` (`9779726169`) | Routes non-simple families through `installComplexNLRIsWithFilter` preserving RD per NLRI; resolves peer-up barrier via `proc.RegistrationName()` | Does not apply: AC-59 and AC-60 retired as already fixed at HEAD |
 | Duplicate raw attribute refusal, RFC 8654 asymmetric receive limit, RFC 7313 unknown subtype ignore, no-family EOR, initial-sync hold removal, ordinary selected-route egress, FreeBSD MD5 check, superseded route store deletion, legacy FlowSpec reader deletion, and reactor hygiene fixes (AC-1a, AC-23c, AC-34 FreeBSD, AC-35, AC-39, AC-40, AC-43b/c, AC-55, plus 6 unnumbered rows) | `config/routeattr.go` `parseRawAttributeInto` (`6399061087`); `rfc8654_directional_session_test.go` (`a936e853c7`, `737e5494f6`); `session_handlers.go` `screenRouteRefresh` (`d7bccb81ed`); `peer_initial_sync_test.go` `TestInitialSyncEORSentWhenNeitherSideDeclaredAFamily` (`df44d8d279`); `peer_initial_sync.go` (`9c93f82bb4`); `a27a951239`; `5682b2c17c`; `md5_freebsd.go` (`2cfa63332e`); `1ba6055caf`; `1b1b36cb5f`; `ca7f979d74`; `c8a7d38c3f`; `7825b5ec49`; `d4737dfa1b`; `86b381c3b4`; `3917f8277d` | Each defect is repaired and covered at HEAD | Does not apply: all retired with commit evidence in `## Rows found already fixed` |
-| Journal ownership and door-scoped spec sets | `internal/le/spec/journal/owner.go` `UnownedOpenRows`; `internal/le/spec/status/specset.go` `GroupSets` | Tracks open journal rows across all specs and groups bare umbrella stems with numbered children | Extends: splits the remaining 99 open rows cleanly across Children 1 to 3 with zero duplicate ownership |
+| Journal ownership and door-scoped spec sets | `internal/le/spec/journal/owner.go` `UnownedOpenRows`; `internal/le/spec/status/specset.go` `GroupSets` | Tracks open journal rows across all specs and groups bare umbrella stems with numbered children | Extends: splits the remaining 74 open rows cleanly across Children 1 to 3 (`54 + 12 + 8`) with zero duplicate ownership, alongside 58 retired rows (33 here, 25 in Children 1 to 3) |
 
 ## Design documents
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `ai/doors/system.md` | A plugin can run in another process | the door every change reads | "Every plugin, ours included, runs either internal (a goroutine in the daemon) or external (a forked subprocess that talks only over TLS and RPC). The SDK hides which. Code that only works internal is broken." | agrees | Every child spec preserves process-boundary parity; no child adds direct cross-process calls into daemon state. |
-| `docs/architecture/core-design.md` | Design decisions | 2026-11-26 owner ruling ("Ze always starts") | "Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start: a service whose configuration cannot be served is not started, ze runs with its other services, and the service is reported with its fix by an error line in the log under a doctor code and by `ze doctor` under the same code." | agrees | Children 1 to 3 enforce this ruling: new BGP config refusals reject at commit, reload, and `ze config validate`, while `ze start` keeps unaffected peers running and reports any unstarted peer or endpoint under a declared doctor code. |
+| `docs/architecture/core-design.md` | Design decisions | 2026-11-26 owner ruling (additional services only, narrowed by 2026-11-29) | "Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start: a service whose configuration cannot be served is not started" | agrees | Applies to additional services only (as narrowed by the 2026-11-29 row); no child spec exits `ze start` over an additional-service failure, and reload remains refused on invalid config. |
+| `docs/architecture/core-design.md` | Design decisions | 2026-11-29 owner ruling (essential services hold boot) | "The two rows of 2026-11-26 above hold for the additional services only. The essential services, which are the interfaces, the firewall, the FIB, the RIB, the IGPs (OSPF, IS-IS), BGP, static routes and every BGP filter, hold the boot" | agrees | Children 1 to 3 never start Ze in service with BGP, the RIB, or any BGP filter left out or pruned when its boot configuration fails. |
+| `docs/architecture/core-design.md` | Design decisions | 2026-11-30 owner ruling (mandatory plugin boot failure) | "When a plugin whose `mandatory` value is `yes` fails at boot, ze keeps only the management plane running" | agrees | No child spec enters service or leaves non-management plugins running on a mandatory plugin boot failure; plugin boot-failure recovery itself is post-release per `ai/META-DECISIONS.md`, so no child adds first-release recovery work. |
+| `docs/architecture/core-design.md` | Design decisions | 2026-12-01 owner ruling (per-peer BGP failures stay in service) | "An incomplete BGP peer definition, an undecodable peer family or a dynamic group that cannot construct its members is reported for the affected peers." | agrees | Children 1 to 3 treat individual invalid BGP peer definitions (such as oversized OPEN > 4096 or peer/group name collision) as peer-level failures reported under a declared doctor code while Ze remains in service when the BGP engine runs; commit, reload, and `ze config validate` still refuse. |
+| `docs/architecture/core-design.md` | Design decisions | 2026-12-01 owner ruling (accepted commit retries corrected peers) | "An accepted configuration commit retries every BGP neighbour whose effective definition requires re-establishment, including a neighbour held at startup whose configuration was corrected." | agrees | Children 1 to 3 preserve live-commit retry for corrected BGP neighbours held at startup without restarting unrelated established peers. |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -125,9 +133,9 @@ Every defect retired at HEAD is recorded here with exact symbol and commit evide
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | Yes | Umbrella changes no code; each child stays within its single subsystem door |
-| No unintended coupling (components stay isolated) | Yes | Three child specs split cleanly on `bgp-engine.md`, `bgp-plugins.md`, and `le-tooling.md` |
-| No duplicated functionality (extends existing, does not recreate) | Yes | 33 already-fixed rows retired into `## Existing Mechanisms` rather than re-implemented |
+| No bypassed layers (data flows through the intended path) | Yes | Umbrella changes no code; each child stays within its declared subsystem door(s) |
+| No unintended coupling (components stay isolated) | Yes | Three child specs split cleanly across `bgp-engine.md`, `bgp-plugins.md`, and `le-tooling.md` |
+| No duplicated functionality (extends existing, does not recreate) | Yes | 58 already-fixed rows retired into `## Existing Mechanisms` / `## Rows found already fixed` (33 here, 25 across Children 1 to 3) rather than re-implemented |
 | Zero-copy preserved where applicable (refs, not copies) | Yes | Child 1 preserves pooled buffer-first encoding on every wire fix |
 | Registration over hardcoding, outbound | Yes | Child 1 and Child 2 preserve registry-driven dispatch and doctor code registration |
 | Registration over hardcoding, inbound | Yes | No central switch or hardcoded list added by any child spec |
@@ -137,8 +145,8 @@ Every defect retired at HEAD is recorded here with exact symbol and commit evide
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | All 33 retired rows are genuinely repaired at HEAD and need no further product edit | Verified against HEAD source files and git commits on 2026-11-26 | Re-open the specific row in its door-scoped child spec | Source inspection and commit log review | validated |
-| A-2 | The 99 open journal rows partition cleanly with zero overlap across Children 1 to 3 | Verified across all 132 original rows (`33 + 60 + 24 + 15 = 132`) | Any misrouted row moves cleanly to its true door child | `UnownedOpenRows` check at commit time | unvalidated |
+| A-1 | All 58 retired rows (33 here, 25 across Children 1 to 3) are genuinely repaired at HEAD and need no further product edit | Verified against HEAD source files and git commits on 2026-11-26 and 2026-12-06 | Re-open the specific row in its door-scoped child spec | Source inspection and commit log review | validated |
+| A-2 | The 74 open journal rows partition cleanly with zero overlap across Children 1 to 3 | Verified across all 132 original rows (`33 + 25` retired + `54 + 12 + 8` open `= 132`) | Any misrouted row moves cleanly to its true door child | `UnownedOpenRows` check at commit time | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -164,8 +172,8 @@ Every defect retired at HEAD is recorded here with exact symbol and commit evide
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-U1 | All three child specs (`1-bgp-engine`, `2-bgp-plugins`, `3-tests-and-interop`) complete and close | Every one of the 99 remaining open BGP one-off journal rows is repaired with red-first evidence or retired with HEAD proof, and all three child specs are closed | None: every owned row must reach a verified `fixed:` state before this umbrella closes |
-| AC-U2 | Cross-spec journal ownership check runs across the umbrella and all three children | Every open journal row from the original 132-row table is owned by exactly one child spec with zero duplicate rows and zero unowned open rows | The 33 retired rows are marked `fixed:` in `plan/journal/` and recorded in `## Rows found already fixed`, so they need no open owner |
+| AC-U1 | All three child specs (`1-bgp-engine`, `2-bgp-plugins`, `3-tests-and-interop`) complete and close | Every one of the 74 remaining open BGP one-off journal rows (54 in Child 1, 12 in Child 2, 8 in Child 3) is repaired with red-first evidence or retired with HEAD proof, and all three child specs are closed | None: every owned row must reach a verified `fixed:` state before this umbrella closes |
+| AC-U2 | Cross-spec journal ownership check runs across the umbrella and all three children | Every open journal row from the original 132-row table is owned by exactly one child spec with zero duplicate rows and zero unowned open rows | The 58 retired rows (33 in this umbrella and 25 across Children 1 to 3) are marked `fixed:` in `plan/journal/` and recorded in `## Rows found already fixed`, so they need no open owner |
 | AC-U3 | Sibling overlap with `spec-rfc2545-readvertise-on-condition-flip.md` | Condition-flip re-advertisement stays owned by `spec-rfc2545-readvertise-on-condition-flip.md` while Child 1 owns `peerOnLink` receiving-interface scope without duplicating work | Sibling spec owns re-advertisement so neither spec duplicates `reactor_readvertise.go` |
 
 ## 🧪 TDD Test Plan
@@ -234,20 +242,20 @@ Every defect retired at HEAD is recorded here with exact symbol and commit evide
 
 ### What changes
 
-This umbrella retires 33 already-fixed BGP journal rows (including all MRT one-off defects and 22 whole or partial acceptance criteria verified at HEAD) into `## Existing Mechanisms` and `## Rows found already fixed`, and splits the remaining 99 open rows cleanly by subsystem door into three focused release-fix child specs: BGP engine (`1-bgp-engine`), BGP plugins (`2-bgp-plugins`), and BGP tests/interop/RFC enrollment (`3-tests-and-interop`). Operators see no direct change from the umbrella itself; each child delivers its door's fixes independently.
+This umbrella retires 33 already-fixed BGP journal rows (including all MRT one-off defects and 22 whole or partial acceptance criteria verified at HEAD) into `## Existing Mechanisms` and `## Rows found already fixed`, while 2026-12-06 child-spec audits retired 25 additional rows (6 in Child 1, 12 in Child 2, 7 in Child 3; 58 retired total) and partitioned the remaining 74 open rows cleanly by subsystem door into three focused release-fix child specs: BGP engine (`1-bgp-engine`, 54 open), BGP plugins (`2-bgp-plugins`, 12 open), and BGP tests/interop/RFC enrollment (`3-tests-and-interop`, 8 open). Operators see no direct change from the umbrella itself; each child delivers its door's fixes independently.
 
 ### Before and after
 
-1. **Multi-door spec gating before:** editing `plan/release/fixes/spec-bgp-one-off-defects.md` required loading five unrelated doors (`bgp-engine.md`, `bgp-plugins.md`, `system-plugins.md`, `commands-cli.md`, `le-tooling.md`) and re-auditing 33 already-fixed defects alongside 99 open ones. **After:** the umbrella edits no code and holds the verified retirement ledger; each child edits files under a single subsystem door (`bgp-engine.md`, `bgp-plugins.md`, or `le-tooling.md`), with zero duplicate journal or AC ownership.
-2. **MRT and retired RFC/engine defects before:** `AC-2`, `AC-6`, `AC-8`, `AC-9`, `AC-14`, `AC-17`, `AC-19`, `AC-35`, `AC-39`, `AC-40`, `AC-50`, `AC-55`, `AC-57`, `AC-58` (MRT), `AC-59`, `AC-60`, `AC-62`, and 6 unnumbered journal rows appeared open in the spec despite already landing on `main`. **After:** every retired defect is documented with exact file, symbol, and commit SHA evidence, and its `plan/journal/` Fix marker is `fixed: `.
+1. **Multi-door spec gating before:** editing `plan/release/fixes/spec-bgp-one-off-defects.md` required loading five unrelated doors (`bgp-engine.md`, `bgp-plugins.md`, `system-plugins.md`, `commands-cli.md`, `le-tooling.md`) and re-auditing 58 already-fixed defects alongside 74 open ones. **After:** the umbrella edits no code and holds the initial 33-row retirement ledger; each child holds its own retired rows and scopes open edits to its declared subsystem door(s) (`bgp-engine.md` plus lockstep `plugins/rs/server_text.go` in Child 1; `bgp-plugins.md` in Child 2; `le-tooling.md` plus the `internal/core/bgp/attribute` `RFC2545-3-2` unit test in Child 3), with zero duplicate journal or AC ownership.
+2. **MRT and retired RFC/engine defects before:** `AC-2`, `AC-6`, `AC-8`, `AC-9`, `AC-14`, `AC-17`, `AC-19`, `AC-35`, `AC-39`, `AC-40`, `AC-50`, `AC-55`, `AC-57`, `AC-58` (MRT), `AC-59`, `AC-60`, `AC-62`, 6 unnumbered journal rows, and 25 additional rows verified fixed across Children 1 to 3 appeared open in the spec despite already landing on `main`. **After:** every retired defect is documented with exact file, symbol, and commit SHA evidence, and its `plan/journal/` Fix marker is `fixed: `.
 
 ### Alternatives set aside
 
 | Alternative | Why set aside |
 |-------------|---------------|
-| Keep all 99 open rows in one monolithic spec | Violates `ai/META-DECISIONS.md` ("a spec whose edits need many doors is split into narrower child specs") and forces every implementation session to load three unrelated doors |
-| Split into one spec per individual defect (60+ micro-specs) | Violates `ai/META-DECISIONS.md` ("The number of specs is kept as low as the work allows"); one child per subsystem door matches `spec-dropped-error-0-umbrella` |
-| Leave the 33 already-fixed rows in `## Owned journal rows` | Keeps solved defects in release-fix scope and wastes implementation time rediscovering landed commits |
+| Keep all 74 open rows in one monolithic spec | Violates `ai/META-DECISIONS.md` ("a spec whose edits need many doors is split into narrower child specs") and forces every implementation session to load three unrelated doors |
+| Split into one spec per individual defect (70+ micro-specs) | Violates `ai/META-DECISIONS.md` ("The number of specs is kept as low as the work allows"); one child per subsystem door matches `spec-dropped-error-0-umbrella` |
+| Leave the 58 already-fixed rows (33 umbrella, 25 child) in `## Owned journal rows` | Keeps solved defects in release-fix scope and wastes implementation time rediscovering landed commits |
 
 ### Documents departed from
 
@@ -266,11 +274,11 @@ none
 
 ## Work Not Done
 
-All remaining open work from the original 132-row table is owned by these sibling/child specs (zero work left unowned):
+All 74 remaining open rows from the original 132-row table (after 33 retired here and 25 retired across Children 1 to 3) are owned by these sibling/child specs (zero work left unowned):
 
-- `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md` - 60 open BGP engine journal rows (AC-4, AC-5, AC-7 wire proof, AC-10 `peerOnLink`, AC-12 engine fixtures, AC-13, AC-15, AC-18, AC-21, AC-23 RUnlock, AC-24 EOR/capture timestamp, AC-26, AC-29, AC-30, AC-34 macOS note, AC-36 human decode, AC-37, AC-38, AC-41 engine tags, AC-44 `SendRoutes`, AC-45, AC-46, AC-47, AC-49, AC-51, AC-52, AC-53 engine gaps, AC-61, and open reactor journal rows).
-- `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md` - 24 open BGP plugin journal rows (AC-1 `destination` keyword & `cmd/update`, AC-3, AC-16, AC-22, AC-25, AC-27 `rr` log level, AC-31, AC-32, AC-33, AC-36 VPN best, AC-41 plugin tags, AC-43 `LARGE_COMMUNITY`, AC-44 `announceAndTrack`/`DecodeNLRIHex`/`lsNodeFlagBits`, AC-53 plugin gaps, AC-56, AC-58 MVPN Leaf A-D, AC-63, and open plugin journal rows).
-- `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` - 15 open test/fixture/interop/RFC-short journal rows (AC-11, AC-12 `test/parse`, AC-20, AC-28, AC-42, AC-48, AC-54, `new-v6.ci` RFC2545-3-2 tag, and open FRR interop rows).
+- `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md` - 54 open BGP engine journal rows (6 retired in Child 1; 21 active engine ACs across reactor, FSM, wire/wireu, BGP config, CLI decode, format/textparse, core BGP attributes, and lockstep `plugins/rs/server_text.go`).
+- `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md` - 12 open BGP plugin journal rows (12 retired in Child 2; 12 active plugin ACs across `cmd/peer`, `filter_community`, `rib`, `adj_rib_in`, `rr`, `rpki`, and `nlri/{ls,mvpn,rtc,vpls,mup,flowspec}`).
+- `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` - 8 open test/fixture/interop/RFC-short journal rows (7 retired in Child 3; 8 active ACs covering `RFC2545-3-2` unit proof & `new-v6.ci`, `draft-simpson-idr-flowspec-redirect-02` enrollment, Prefix-SID FRR peer difference in `interop.md`, multihop link-local idempotent route setup, `plugin/rfc2545-joint-subnet-frr` QEMU fixture, `bgp-labeled-withdraw-compatibility-frr` OPENSENT 5/0, `rpki-decorator-merge.ci`, and untracked `rib-rail-two-octet-source.ci`).
 - `spec-rfc2545-readvertise-on-condition-flip` - Closed sibling release fix for RFC 2545 condition-flip re-advertisement (`refreshPeerLinkScopes` re-advertise half of historical AC-10).
 
 ## Owned journal rows
