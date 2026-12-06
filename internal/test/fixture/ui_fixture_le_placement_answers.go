@@ -69,7 +69,7 @@ func lePlacementAnswers(ctx context.Context) error {
 	}
 
 	command := func(args ...string) (leCommandResult, error) {
-		return leRun(ctx, root, binary, args...)
+		return leRun(ctx, root, binary, leArgv(args)...)
 	}
 
 	// The checkout is expected to satisfy every placement gate. Valid gate

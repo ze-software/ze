@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	docyangcontract "github.com/ze-software/ze/internal/le/doc/yangcontract"
 )
 
 const (
@@ -335,7 +337,10 @@ func leDocvalidTree(source, tree string) error {
 			if walkErr != nil {
 				return walkErr
 			}
-			if entry.IsDir() || (entry.Name() != "register.go" && path != filepath.Join(source, "cmd", "ze", "main.go")) {
+			if entry.IsDir() {
+				return nil
+			}
+			if !leDocvalidSnapshotted(source, path) {
 				return nil
 			}
 			relative, err := filepath.Rel(source, path)
@@ -373,6 +378,17 @@ func leDocvalidTree(source, tree string) error {
 		}
 	}
 	return nil
+}
+
+// leDocvalidSnapshotted reports whether the frozen tree carries path: every
+// file the command contract reads for local handlers, judged by the contract's
+// own predicate. A filter of its own here copied register.go alone, so every
+// command registered from a register_*.go file read as having no handler.
+func leDocvalidSnapshotted(source, path string) bool {
+	if path == filepath.Join(source, "cmd", "ze", "main.go") {
+		return true
+	}
+	return docyangcontract.LocalCommandRegistrySource(path)
 }
 
 func uiLeDocvalidAnswersRunCommand(ctx context.Context, dir string, overrides map[string]string, name string, args ...string) (uiLeDocvalidAnswersCommandResult, error) {

@@ -67,11 +67,11 @@ func runLEInventoryAnswers(ctx context.Context) error {
 
 	// The command registry has the same checkout-wide, working-directory
 	// independent contract, including row ordering.
-	commandsAtRoot, err := executeClean(ctx, root, childEnv, binary, "cli list")
+	commandsAtRoot, err := executeClean(ctx, root, childEnv, binary, areaCLI, "list")
 	if err != nil {
 		return err
 	}
-	commandsAtFixture, err := executeClean(ctx, here, childEnv, binary, "cli list")
+	commandsAtFixture, err := executeClean(ctx, here, childEnv, binary, areaCLI, "list")
 	if err != nil {
 		return err
 	}
@@ -168,7 +168,7 @@ func runLEInventoryAnswers(ctx context.Context) error {
 		}
 	}
 
-	listing, err := executeClean(ctx, here, childEnv, binary, "cli list", "|", "json")
+	listing, err := executeClean(ctx, here, childEnv, binary, areaCLI, "list", "|", "json")
 	if err != nil {
 		return err
 	}
@@ -190,7 +190,7 @@ func runLEInventoryAnswers(ctx context.Context) error {
 
 	// A row operator acts on command rows and answers a number rather than the
 	// rendered page.
-	counted, err := executeClean(ctx, here, childEnv, binary, "cli list", "|", "count")
+	counted, err := executeClean(ctx, here, childEnv, binary, areaCLI, "list", "|", "count")
 	if err != nil {
 		return err
 	}

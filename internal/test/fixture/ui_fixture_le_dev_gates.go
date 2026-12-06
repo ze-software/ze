@@ -42,7 +42,7 @@ func runLEDevAnswers(ctx context.Context) error {
 	}
 
 	le := func(args ...string) (uiLeDevGatesAnswersCommandAnswer, error) {
-		return uiLeDevGatesAnswersExecute(ctx, here, binary, args...)
+		return uiLeDevGatesAnswersExecute(ctx, here, binary, leArgv(args)...)
 	}
 
 	// These are the direct page contracts formerly established indirectly by

@@ -115,7 +115,7 @@ func runLECodegenAnswers(ctx context.Context) error {
 
 	productEnv := uiLeCodegenAnswersSetEnv(os.Environ(), "ZE_REPO_ROOT", root)
 	runLE := func(args ...string) uiLeCodegenAnswersCommandResult {
-		return uiLeCodegenAnswersRunCommand(ctx, work, productEnv, binary, args...)
+		return uiLeCodegenAnswersRunCommand(ctx, work, productEnv, binary, leArgv(args)...)
 	}
 
 	generatedPaths := []string{

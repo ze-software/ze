@@ -242,11 +242,11 @@ func runLEEvidenceAnswers(ctx context.Context) error {
 		return uiLeEvidenceAnswersEnvironment(overrides)
 	}
 	le := func(args []string, record string, extra map[string]string) uiLeEvidenceAnswersCommandResult {
-		return uiLeEvidenceAnswersRunCommand(ctx, work, binary, args, environment("", "", record, extra))
+		return uiLeEvidenceAnswersRunCommand(ctx, work, binary, leArgv(args), environment("", "", record, extra))
 	}
 	// leAtTerminal runs a whole-tree verb, which refuses pipes by design.
 	leAtTerminal := func(args []string, status, exitCode, record string) uiLeEvidenceAnswersCommandResult {
-		return uiLeEvidenceAnswersRunAtTerminal(ctx, work, binary, args, environment(status, exitCode, record, nil))
+		return uiLeEvidenceAnswersRunAtTerminal(ctx, work, binary, leArgv(args), environment(status, exitCode, record, nil))
 	}
 
 	// Both commands must be present in the composition root used by help.

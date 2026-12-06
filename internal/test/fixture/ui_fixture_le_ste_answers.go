@@ -298,8 +298,9 @@ func leSTEAnswers(ctx context.Context) error {
 	if err := json.Unmarshal(actionsResult.stdout, &area); err != nil {
 		return leSTEFailf("decoding the ste action payload: %v", err)
 	}
-	if len(area.Actions) != 3 {
-		return leSTEFailf("the area lists %d actions, want 3", len(area.Actions))
+	// check, review, review-changed and readability (internal/le/doc/ste/actions.go).
+	if len(area.Actions) != 4 {
+		return leSTEFailf("the area lists %d actions, want 4", len(area.Actions))
 	}
 	for i, action := range area.Actions {
 		if action.Writes {

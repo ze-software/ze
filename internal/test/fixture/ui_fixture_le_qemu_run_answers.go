@@ -153,7 +153,7 @@ func leQEMURunAnswers(ctx context.Context) error {
 			"QEMU_GUEST_CODE": guestCode,
 			"QEMU_RECORD":     recordPath,
 		})
-		return uiLeQemuRunAnswersRunCommand(ctx, work, env, binary, args...)
+		return uiLeQemuRunAnswersRunCommand(ctx, work, env, binary, leArgv(args)...)
 	}
 
 	listing := runLE("0", "listing.ndjson", "test", "qemu")

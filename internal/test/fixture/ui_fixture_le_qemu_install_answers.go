@@ -74,10 +74,10 @@ func leQEMUInstallAnswers(ctx context.Context) error {
 		args := make([]string, 0, 2+len(pipes))
 		args = append(args, areaQEMU, action)
 		args = append(args, pipes...)
-		return runQEMUInstallCommand(ctx, work, runEnv, binary, args...)
+		return runQEMUInstallCommand(ctx, work, runEnv, binary, leArgv(args)...)
 	}
 
-	listing := runQEMUInstallCommand(ctx, work, runEnv, binary, areaQEMU)
+	listing := runQEMUInstallCommand(ctx, work, runEnv, binary, leArgv([]string{areaQEMU})...)
 	if listing.startErr != nil {
 		return fmt.Errorf("FAIL: qemu listing failed: %w", listing.startErr)
 	}

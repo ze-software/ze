@@ -59,7 +59,7 @@ func leDiscoveryAnswers(ctx context.Context) error {
 		if tree == "" {
 			tree = wiringTree
 		}
-		return uiLeDiscoveryAnswersRunCommand(ctx, here, map[string]string{envRepoRoot: tree}, binary, args...)
+		return uiLeDiscoveryAnswersRunCommand(ctx, here, map[string]string{envRepoRoot: tree}, binary, leArgv(args)...)
 	}
 
 	// Exercise each generator over authored source and documentation. Its

@@ -676,7 +676,13 @@ func dockerMain() {
         record(args)
         fmt.Println("vpp: container log")
         return
-    case "run":
+    case "start":
+        // A detached container is made by "docker create" and run by
+        // "docker start" (interoplab createAndStart). The create carries
+        // every argument the proof is judged on and is the call recorded, one
+        // per container as the single "docker run -d" it replaced was.
+        return
+    case "run", "create":
         if strings.Contains(joined, "doctor --json kernel-capabilities") {
             // The Docker kernel check's probe: a kernel with every feature.
             fmt.Println("{\"ready\":true,\"capabilities\":[{\"subsystem\":\"netlink\",\"kernel\":\"CONFIG_NET\",\"state\":\"present\"}]}")

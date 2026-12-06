@@ -76,7 +76,7 @@ func leRulesAnswers(ctx context.Context) error {
 
 	le := func(tree string, args ...string) (uiLeRulesAnswersCommandResult, error) {
 		env := uiLeRulesAnswersSetEnv(os.Environ(), "ZE_REPO_ROOT", tree)
-		return uiLeRulesAnswersExecute(ctx, work, env, binary, args...)
+		return uiLeRulesAnswersExecute(ctx, work, env, binary, leArgv(args)...)
 	}
 
 	// The four read-only corpus gates run against the real checkout. In addition

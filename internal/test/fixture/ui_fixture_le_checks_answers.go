@@ -61,9 +61,9 @@ func runLEChecksAnswers(ctx context.Context) error {
 
 	runLE := func(env map[string]string, args ...string) (leChecksResult, error) {
 		if len(args) != 0 && args[0] == checkRepoCompiles {
-			return leChecksRunEnvironment(ctx, buildTree, buildEnv, binary, args...)
+			return leChecksRunEnvironment(ctx, buildTree, buildEnv, binary, leArgv(args)...)
 		}
-		return leChecksRun(ctx, here, env, binary, args...)
+		return leChecksRun(ctx, here, env, binary, leArgv(args)...)
 	}
 
 	// These are the developer-facing invocations for every ported gate. A clean
