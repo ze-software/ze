@@ -18,6 +18,7 @@ import (
 	"errors"
 	"net"
 
+	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -25,8 +26,6 @@ import (
 var errFilterAspathInvalidBgpConfigJson = errors.New("filter-aspath: invalid bgp config JSON")
 
 var logger = slogutil.LazyLogger("bgp.filter.aspath")
-
-const configRootBGP = "bgp"
 
 // runFilterAsPath runs the AS-path filter plugin using the SDK RPC protocol.
 // This is the in-process entry point called via InternalPluginRunner.
@@ -39,7 +38,7 @@ func runFilterAsPath(conn net.Conn) int {
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
 	if err := p.Run(ctx, &sdk.Registration{
-		WantsConfig: []string{configRootBGP},
+		WantsConfig: []string{configRoot, policy.RootName},
 	}); err != nil {
 		logger().Error("filter-aspath plugin failed", "error", err)
 		return 1

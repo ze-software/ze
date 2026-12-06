@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -37,7 +38,23 @@ var (
 	errFamilyDeclarationMissingName             = errors.New("family declaration missing name")
 
 	startupRegistrationMu sync.Mutex
+
+	// stage1DisseminationValidateHook is an optional test observer invoked
+	// immediately before each Stage 1 validateDisseminationForProcess run.
+	stage1DisseminationValidateHook atomic.Pointer[func(*Server)]
 )
+
+// tierGraphSync deduplicates Stage 1 dissemination validation and the initial
+// Stage 2 DeliveryGraph refresh across all plugins sharing one tier barrier.
+// Safe for concurrent use by every handshake goroutine in the tier.
+type tierGraphSync struct {
+	procs           []*process.Process
+	deferValidation bool
+	validateOnce    sync.Once
+	validateErr     error
+	validateOwner   *process.Process
+	refreshOnce     sync.Once
+}
 
 // Family mode constants (mirrored from root registration.go — unexported, not cross-package accessible).
 const (
@@ -809,10 +826,19 @@ func (s *Server) runTierHandshake(ctx context.Context, procs []*process.Process)
 	s.coordinator = newCoord
 	s.coordinatorMu.Unlock()
 
+	// Deduplicate Stage 1 dissemination validation and the initial Stage 2
+	// DeliveryGraph refresh across all processes sharing this tier barrier.
+	// Reload tiers keep per-plugin Stage 1 validation so a fatal-policy
+	// sibling's attribution stays unchanged under reloadOwnsStartup.
+	tier := &tierGraphSync{
+		procs:           procs,
+		deferValidation: len(procs) > 1 && !reloadOwnsStartup(ctx),
+	}
+
 	var procWg sync.WaitGroup
 	for _, proc := range procs {
 		procWg.Go(func() {
-			s.handleProcessStartupWithin(ctx, proc, newCoord)
+			s.handleProcessStartupWithinTier(ctx, proc, newCoord, tier)
 		})
 	}
 	procWg.Wait()
@@ -900,6 +926,12 @@ func (s *Server) handleProcessStartupRPCWithin(ctx context.Context, proc *proces
 // reaches every handshake read, send and barrier wait. coord is this
 // handshake's tier coordinator, or nil for an unbarriered handshake.
 func (s *Server) handleProcessStartupWithin(ctx context.Context, proc *process.Process, coord *plugin.StartupCoordinator) {
+	s.handleProcessStartupWithinTier(ctx, proc, coord, nil)
+}
+
+// handleProcessStartupWithinTier drives one handshake within an optional tier
+// graph-synchronization scope.
+func (s *Server) handleProcessStartupWithinTier(ctx context.Context, proc *process.Process, coord *plugin.StartupCoordinator, tier *tierGraphSync) {
 	proc.SetStage(plugin.StageRegistration)
 
 	// Signal coordinator on early exit if startup didn't complete.
@@ -929,7 +961,7 @@ func (s *Server) handleProcessStartupWithin(ctx context.Context, proc *process.P
 		return
 	}
 
-	if err := runStartupHandshake(ctx, &engineStartupSink{s: s, proc: proc, coord: coord, startup: ctx}); err != nil {
+	if err := runStartupHandshake(ctx, &engineStartupSink{s: s, proc: proc, coord: coord, tier: tier, startup: ctx}); err != nil {
 		logger().Debug("rpc startup: handshake ended before running", "plugin", proc.Name(), "error", err)
 		proc.SetStartupError(err)
 		// The final barrier precedes the ready acknowledgement. A failed write
@@ -951,6 +983,7 @@ type engineStartupSink struct {
 	s     *Server
 	proc  *process.Process
 	coord *plugin.StartupCoordinator
+	tier  *tierGraphSync
 	// startup bounds the barrier waits, as the handshake's own context bounds
 	// its reads. Nil means the server lifetime (see lifetime).
 	startup context.Context
@@ -1012,8 +1045,10 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 	reg.Name = proc.Config().Name
 	joinConfigReads(reg, registryConfigReads(proc.Config()))
 	proc.SetRegistration(reg)
-	if err := s.validateDisseminationForProcess(proc); err != nil {
-		return fmt.Errorf("dissemination grants: %w", err)
+	if !e.shouldDeferDisseminationValidation() {
+		if err := s.runStage1DisseminationValidation(proc); err != nil {
+			return fmt.Errorf("dissemination grants: %w", err)
+		}
 	}
 	proc.SetCacheConsumer(input.CacheConsumer)
 	if input.CacheConsumer && s.reactor != nil {
@@ -1135,7 +1170,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 // plugin REFUSED the configuration and its registration asked for that; see
 // deliverConfigRPC and configRefusalIsFatal.
 func (e *engineStartupSink) deliverConfig(ctx context.Context) error {
-	return e.s.deliverConfigRPCWithCoordinator(ctx, e.proc, e.coord)
+	return e.s.deliverConfigRPCWithRefresh(ctx, e.proc, e.coord, e.tier != nil)
 }
 
 // OnCapabilities converts and registers the plugin's declared capabilities into
@@ -1250,12 +1285,102 @@ func (e *engineStartupSink) publishTransport(conn *plugipc.PluginConn, input *rp
 	}
 }
 
+// shouldDeferDisseminationValidation reports whether Stage 1 dissemination
+// validation is deferred from per-plugin onRegistration to the once-per-tier
+// Stage 1 to Stage 2 barrier.
+func (e *engineStartupSink) shouldDeferDisseminationValidation() bool {
+	if e.tier == nil {
+		return false
+	}
+	return e.tier.deferValidation
+}
+
+// runStage1DisseminationValidation invokes the test observer (when set) and
+// validates dissemination grants for proc.
+func (s *Server) runStage1DisseminationValidation(proc *process.Process) error {
+	if hook := stage1DisseminationValidateHook.Load(); hook != nil {
+		(*hook)(s)
+	}
+	return s.validateDisseminationForProcess(proc)
+}
+
+// finishStage1TierBarrier runs once-per-tier Stage 1 dissemination validation
+// (when deferred from per-plugin onRegistration) and compiles the tier's
+// DeliveryGraph once before any plugin in the tier enters Stage 2 configure.
+func (e *engineStartupSink) finishStage1TierBarrier() bool {
+	if e.tier.deferValidation {
+		e.tier.validateOnce.Do(func() {
+			e.tier.validateErr = e.s.runStage1DisseminationValidation(e.proc)
+			if e.tier.validateErr != nil {
+				e.tier.validateOwner = selectDisseminationErrorOwner(e.tier.procs, e.tier.validateErr)
+			}
+		})
+		if e.tier.validateErr != nil {
+			wrapped := fmt.Errorf("dissemination grants: %w", e.tier.validateErr)
+			if e.proc == e.tier.validateOwner {
+				e.proc.SetStartupError(wrapped)
+			}
+			if e.coord != nil {
+				e.coord.PluginFailed(e.proc.Index(), wrapped.Error())
+			}
+			e.proc.Stop()
+			return false
+		}
+	}
+	e.tier.refreshOnce.Do(func() {
+		e.s.RefreshDeliveryGraph()
+	})
+	return true
+}
+
+// selectDisseminationErrorOwner picks one process in procs to carry a tier's
+// dissemination refusal so siblings record errStartupBarrierAborted cleanly.
+func selectDisseminationErrorOwner(procs []*process.Process, err error) *process.Process {
+	msg := err.Error()
+	var firstDissemination *process.Process
+	for _, proc := range procs {
+		reg := proc.Registration()
+		if reg == nil {
+			continue
+		}
+		if len(reg.Dissemination) == 0 {
+			continue
+		}
+		if firstDissemination == nil {
+			firstDissemination = proc
+		}
+		if strings.Contains(msg, proc.Name()) {
+			return proc
+		}
+	}
+	if firstDissemination != nil {
+		return firstDissemination
+	}
+	for _, proc := range procs {
+		if strings.Contains(msg, proc.Name()) {
+			return proc
+		}
+	}
+	// refuse-by-default: guards finishStage1TierBarrier -- an empty tier has no process to attribute a refusal to.
+	if len(procs) == 0 {
+		return nil
+	}
+	return procs[0]
+}
+
 // Transition advances the tier barrier from one stage to the next and records
 // the new process stage. A nil coordinator (ad-hoc or restart session) makes
 // stageTransition an immediate success.
 func (e *engineStartupSink) transition(from, to plugin.PluginStage) bool {
 	if !e.s.stageTransition(e.lifetime(), e.coord, e.proc, e.proc.Name(), from, to) {
 		return false
+	}
+	if to == plugin.StageConfig {
+		if e.tier != nil {
+			if !e.finishStage1TierBarrier() {
+				return false
+			}
+		}
 	}
 	e.proc.SetStage(to)
 	return true
@@ -1273,6 +1398,13 @@ func (s *Server) deliverConfigRPC(ctx context.Context, proc *process.Process) er
 // build-sections error is logged and delivery proceeds with whatever sections
 // were built.
 func (s *Server) deliverConfigRPCWithCoordinator(ctx context.Context, proc *process.Process, coord *plugin.StartupCoordinator) error {
+	return s.deliverConfigRPCWithRefresh(ctx, proc, coord, false)
+}
+
+// deliverConfigRPCWithRefresh is deliverConfigRPCWithCoordinator with an
+// explicit flag stating whether the tier barrier already refreshed the
+// DeliveryGraph for all Stage 1 registrations in this tier.
+func (s *Server) deliverConfigRPCWithRefresh(ctx context.Context, proc *process.Process, coord *plugin.StartupCoordinator, tierRefreshed bool) error {
 	reg := proc.Registration()
 	conn := proc.Conn()
 	if conn == nil {
@@ -1321,18 +1453,20 @@ func (s *Server) deliverConfigRPCWithCoordinator(ctx context.Context, proc *proc
 	}
 
 	busCatalog := s.buildBusCatalog()
-	participantFilter := s.DeliveryGraph().Stage2FilterFor(proc.Name())
-	needsRefresh := participantFilter == nil
-	if !needsRefresh && reg != nil {
-		if len(reg.Sends) > 0 && len(participantFilter.SendRules) == 0 {
-			needsRefresh = true
+	if !tierRefreshed {
+		participantFilter := s.DeliveryGraph().Stage2FilterFor(proc.Name())
+		needsRefresh := participantFilter == nil
+		if !needsRefresh && reg != nil {
+			if len(reg.Sends) > 0 && len(participantFilter.SendRules) == 0 {
+				needsRefresh = true
+			}
+			if len(reg.Receives) > 0 && len(participantFilter.ReceiveRules) == 0 {
+				needsRefresh = true
+			}
 		}
-		if len(reg.Receives) > 0 && len(participantFilter.ReceiveRules) == 0 {
-			needsRefresh = true
+		if needsRefresh {
+			s.RefreshDeliveryGraph()
 		}
-	}
-	if needsRefresh {
-		s.RefreshDeliveryGraph()
 	}
 	err := s.configureParticipantFilter(ctx, ctx, proc, conn, func(filter *rpc.BusParticipantFilter) error {
 		return conn.SendConfigureServing(ctx, sections, claims, busCatalog, filter, func(req *rpc.Request) (bool, error) {

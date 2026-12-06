@@ -12,6 +12,9 @@ import (
 // filterTypeName is the pure-data as-path-list this plugin owns under the policy root.
 const filterTypeName = "as-path-list"
 
+// configRoot is the nested policy list path that auto-loads this plugin.
+const configRoot = policy.RootName + "/" + filterTypeName
+
 func init() {
 	// The as-path condition of a policy statement or match instance
 	// (condition.go), keyed by the field it reads and judged at a BGP chain
@@ -30,9 +33,9 @@ func init() {
 	reg := registry.Registration{
 		Name:                    "bgp-filter-aspath",
 		Description:             "Named AS-path regex filter (ordered entries, first match wins, accept/reject)",
-		ConfigRoots:             []string{configRootBGP},
+		ConfigRoots:             []string{configRoot},
 		ConfigReads:             []string{policy.RootName},
-		Dependencies:            []string{configRootBGP, policy.PluginName},
+		Dependencies:            []string{policy.PluginName},
 		YANG:                    fayang.ZeFilterAsPath,
 		RunEngine:               runFilterAsPath,
 		InProcessConfigVerifier: verifyAsPathConfig,

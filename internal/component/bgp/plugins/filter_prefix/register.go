@@ -30,9 +30,9 @@ func init() {
 	reg := registry.Registration{
 		Name:                    "bgp-filter-prefix",
 		Description:             "Named prefix-list filter (CIDR + ge/le + accept/reject)",
-		ConfigRoots:             []string{configRootBGP},
+		ConfigRoots:             []string{policy.RootName + "/" + filterTypeName},
 		ConfigReads:             []string{policy.RootName},
-		Dependencies:            []string{configRootBGP, policy.PluginName},
+		Dependencies:            []string{policy.PluginName},
 		YANG:                    fpyang.ZeFilterPrefix,
 		RunEngine:               RunFilterPrefix,
 		InProcessConfigVerifier: verifyPrefixConfig,

@@ -8,8 +8,9 @@ import (
 	"github.com/ze-software/ze/internal/component/policy"
 )
 
-// The BGP daemon appears twice under one spelling: as the config subtree this
-// plugin reads, and as the plugin it depends on. Each meaning gets its name.
+// The BGP daemon appears twice under one spelling: as the config subtree
+// listed in Stage 1 WantsConfig, and as the plugin this filter orders after
+// when BGP is selected. Each meaning gets its name.
 const (
 	configRootBGP = "bgp"
 	pluginNameBGP = "bgp"
@@ -28,9 +29,10 @@ func init() {
 	reg := registry.Registration{
 		Name:         "bgp-filter-remove-private-as",
 		Description:  "Named AS-path action filter that removes RFC 6996 Private Use ASNs",
-		ConfigRoots:  []string{configRootBGP},
+		ConfigRoots:  []string{policy.RootName + "/" + filterTypeName},
 		ConfigReads:  []string{policy.RootName},
-		Dependencies: []string{pluginNameBGP, policy.PluginName},
+		Dependencies: []string{policy.PluginName},
+		StartAfter:   []string{pluginNameBGP},
 		YANG:         frpayang.ZeFilterRemovePrivateAS,
 		FilterTypes:  []string{filterTypeName},
 		Sends:        filterapi.DefinitionSends(),

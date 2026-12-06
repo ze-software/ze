@@ -36,9 +36,10 @@ func init() {
 	reg := registry.Registration{
 		Name:         "bgp-filter-path-asn",
 		Description:  "Named reject-asn list: rejects a route whose AS_PATH carries a listed ASN at a listed position",
-		ConfigRoots:  []string{configRootBGP},
-		ConfigReads:  []string{policy.RootName},
-		Dependencies: []string{configRootBGP, policy.PluginName},
+		ConfigRoots:  []string{policy.RootName + "/" + filterTypeName},
+		ConfigReads:  []string{policy.RootName, configRootBGP},
+		Dependencies: []string{policy.PluginName},
+		StartAfter:   []string{configRootBGP},
 		YANG:         fpayang.ZeFilterPathAsn,
 		RunEngine:    runFilterPathASN,
 		Commands:     commandDecls(),

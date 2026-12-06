@@ -35,9 +35,9 @@ func init() {
 	reg := registry.Registration{
 		Name:                    "bgp-filter-community-match",
 		Description:             "Named community match filter (ordered entries, first match wins, accept/reject)",
-		ConfigRoots:             []string{configRootBGP},
+		ConfigRoots:             []string{policy.RootName + "/" + filterTypeName},
 		ConfigReads:             []string{policy.RootName},
-		Dependencies:            []string{configRootBGP, policy.PluginName},
+		Dependencies:            []string{policy.PluginName},
 		YANG:                    cmyang.ZeFilterCommunityMatch,
 		RunEngine:               runFilterCommunityMatch,
 		InProcessConfigVerifier: verifyCommunityMatchConfig,

@@ -24,9 +24,10 @@ func init() {
 	reg := registry.Registration{
 		Name:         pluginName,
 		Description:  "Named address-family policy filter: remove a family's NLRI or tear down the session",
-		ConfigRoots:  []string{configRootBGP},
-		ConfigReads:  []string{policy.RootName},
-		Dependencies: []string{configRootBGP, policy.PluginName},
+		ConfigRoots:  []string{policy.RootName + "/" + filterTypeName},
+		ConfigReads:  []string{policy.RootName, configRootBGP},
+		Dependencies: []string{policy.PluginName},
+		StartAfter:   []string{configRootBGP},
 		YANG:         ffyang.ZeFilterFamily,
 		FilterTypes:  []string{filterTypeName},
 		// The Stage 1 registration (runFilterFamily) declares the same grant.

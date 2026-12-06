@@ -37,9 +37,9 @@ func init() {
 	reg := registry.Registration{
 		Name:         "bgp-filter-aspath-length",
 		Description:  "Named AS-path length filter (accept/reject based on hop count)",
-		ConfigRoots:  []string{configRootBGP},
+		ConfigRoots:  []string{policy.RootName + "/" + filterTypeName},
 		ConfigReads:  []string{policy.RootName},
-		Dependencies: []string{configRootBGP, policy.PluginName},
+		Dependencies: []string{policy.PluginName},
 		YANG:         falyang.ZeFilterAsPathLength,
 		RunEngine:    RunFilterAsPathLength,
 	}
