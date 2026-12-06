@@ -214,6 +214,9 @@ var observerWaitFamilies = []observerWaitFamily{
 		// that peer's graceful-restart session went down and its routes
 		// were marked stale: a wait on that peer's session state.
 		"awaitGRState": {kind: observerWaitSelector, index: 2},
+	}, exempt: []string{
+		// The driver ends no run: the .ci waits on edge1's received marker before stopping ze.
+		"busSendAllowListNamespacesDriver",
 	}},
 }
 

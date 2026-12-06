@@ -25,6 +25,7 @@ option=linger:value=true
 option=established-file:path=edge1-restricted.established
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 expect=bgp:conn=1:seq=1:announced=18CB0071
+action=rewrite:conn=1:seq=1:source=edge1-received-marker:dest=edge1-restricted.received
 EOF_EDGE1_R
 
 # Peer for Run 2 (control): expects EOR + announced 203.0.113.0/24 (18CB0071).
@@ -36,7 +37,14 @@ option=linger:value=true
 option=established-file:path=edge1-control.established
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 expect=bgp:conn=1:seq=1:announced=18CB0071
+action=rewrite:conn=1:seq=1:source=edge1-received-marker:dest=edge1-control.received
 EOF_EDGE1_C
+
+# Marker edge1 copies once it has received End-of-RIB and the route; the
+# stop of each daemon waits on that copy.
+tmpfs=edge1-received-marker:terminator=EOF_MARKER
+edge1 received End-of-RIB and 203.0.113.0/24.
+EOF_MARKER
 
 # Run 1 config: ops2 narrowed to send { allow [ bgp:update ]; }.
 tmpfs=restricted.conf:terminator=EOF_CONF_R
@@ -132,21 +140,25 @@ cmd=foreground:seq=3:exec=le test fixture plugin/bus-wait-file restricted.done:e
 expect=stdout:contains=OK: marker file restricted.done appeared
 cmd=foreground:seq=4:exec=le test fixture plugin/bus-assert-refused-count $PORT3 /bus/endpoint/ops2 2:exit=0
 expect=stdout:contains=OK: ze_bus_send_refused_total for /bus/endpoint/ops2 = 2
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-wait-file edge1-restricted.received:exit=0
+expect=stdout:contains=OK: marker file edge1-restricted.received appeared
 
-cmd=stop:seq=5:name=daemon1:signal=term
-cmd=stop:seq=6:name=edge1-r
+cmd=stop:seq=6:name=daemon1:signal=term
+cmd=stop:seq=7:name=edge1-r
 
 # --- Run 2: control without allow-list ---
-cmd=background:seq=7:name=edge1-c:exec=le test peer --port $PORT:stdin=edge1-control
-cmd=background:seq=8:name=daemon2:exec=ze start control.conf:ready=Ze running.
+cmd=background:seq=8:name=edge1-c:exec=le test peer --port $PORT:stdin=edge1-control
+cmd=background:seq=9:name=daemon2:exec=ze start control.conf:ready=Ze running.
 expect=stderr:contains=OK: bus-send-allow-list-namespaces control verified
 reject=stderr:pattern=ZE-OBSERVER-FAIL
 reject=stderr:pattern=panic
 
-cmd=foreground:seq=9:exec=le test fixture plugin/bus-wait-file control.done:exit=0
+cmd=foreground:seq=10:exec=le test fixture plugin/bus-wait-file control.done:exit=0
 expect=stdout:contains=OK: marker file control.done appeared
-cmd=foreground:seq=10:exec=le test fixture plugin/bus-assert-refused-count $PORT3 /bus/endpoint/ops2 0:exit=0
+cmd=foreground:seq=11:exec=le test fixture plugin/bus-assert-refused-count $PORT3 /bus/endpoint/ops2 0:exit=0
 expect=stdout:contains=OK: ze_bus_send_refused_total for /bus/endpoint/ops2 = 0
+cmd=foreground:seq=12:exec=le test fixture plugin/bus-wait-file edge1-control.received:exit=0
+expect=stdout:contains=OK: marker file edge1-control.received appeared
 
-cmd=stop:seq=11:name=daemon2:signal=term
-cmd=stop:seq=12:name=edge1-c
+cmd=stop:seq=13:name=daemon2:signal=term
+cmd=stop:seq=14:name=edge1-c
