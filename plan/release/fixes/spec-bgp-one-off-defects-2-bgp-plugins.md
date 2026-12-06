@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | verification |
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | bgp |
 | Release reason | Each remaining open item repairs incorrect shipped BGP plugin behavior (`cmd/peer`, `filter_community`, `rib`, `adj_rib_in`, `rr`, `rpki`, `nlri/{ls,mvpn,rtc,vpls,mup,flowspec}`) owned under `ai/doors/bgp-plugins.md` |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 4/4 |
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
@@ -181,8 +181,8 @@ Standing architectural rules applied to every item here:
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Daemon ↔ BGP plugin (internal or forked) | DirectBridge / TLS RPC (`pkg/plugin/sdk`, `pkg/plugin/rpc`) | No |
-| BGP peer ↔ `bgp-rpki` / `bgp-rib` / `filter_community` | Engine UPDATE/state events and egress filter verdicts | No |
+| Daemon ↔ BGP plugin (internal or forked) | DirectBridge / TLS RPC (`pkg/plugin/sdk`, `pkg/plugin/rpc`) | Yes (`./le plugin boundary check` 0 issues; `TestBlackholeAgreementEvaluatesEgressModifiedCommunities` fast+forked; `TestRecoveryAddPathUntrackedDestinationWarnsAndRaisesIssue` `issuequeue`) |
+| BGP peer ↔ `bgp-rpki` / `bgp-rib` / `filter_community` | Engine UPDATE/state events and egress filter verdicts | Yes (`blackhole-policy-add-refused.ci` 80/80 PASS; `bgp-rib-maximum-paths-reload.ci` 1/1 PASS; 7/7 `rpki-aspa-*.ci` PASS) |
 
 ### Changed-Wire Census
 
@@ -204,20 +204,20 @@ Standing architectural rules applied to every item here:
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No bypassed layers (data flows through the intended path) | No | All plugin fixes stay inside `internal/component/bgp/plugins/*` |
-| No unintended coupling (components stay isolated) | No | Zero cross-plugin package imports added (`./le arch tier check`) |
-| No duplicated functionality (extends existing, does not recreate) | No | AC-11 deletes the duplicate loop in `adj_rib_in/rib_shape_test.go` |
-| Zero-copy preserved where applicable (refs, not copies) | No | No new hot-path allocations in `rib`, `rr`, or `filter_community` |
-| Registration over hardcoding, outbound | No | `registry.Registration` and Stage 1 `sdk.Registration` declarations stay symmetric |
-| Registration over hardcoding, inbound | No | No core switch learns any plugin name |
+| No bypassed layers (data flows through the intended path) | Yes | All 12 plugin fixes stay inside `internal/component/bgp/plugins/*`; transient diagnostics route through `sdk.Plugin.RaiseIssue` (`issuequeue`); `./le plugin boundary check` 0 issues |
+| No unintended coupling (components stay isolated) | Yes | Zero cross-plugin package imports added; `./le go lint run`, `./le arch operator-error check`, and `./le arch doctor-coverage check` 0 issues on all Child 2 files |
+| No duplicated functionality (extends existing, does not recreate) | Yes | AC-11 replaces the duplicate `declareShapes` loop in `adj_rib_in/rib_shape_test.go` with `command.PluginShapesFromDecls`; AC-1 unifies `teardown`/`notify`/`disable` onto shared `buildValidatedShutdownData` and `shutdownCommunicationRefusal` |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | `TestBlackholeEgressRefusedAllocatesNothing` proves 0 allocs/op on `blackholeCommunitiesRefused` and `blackholeEgressRefused`; `ExtractSRv6SIDForFamily` allocates 0; `isNoEstablishedPeersError` runs only on error path |
+| Registration over hardcoding, outbound | Yes | `communityFilterDecls()` stays single source for both `registry.Registration` and Stage 1 `sdk.Registration`; `codeDoctorBGPRecoveryDestinationUntracked` registered in `doctorDiagnosticCodes` and `doctorEventCodes` |
+| Registration over hardcoding, inbound | Yes | No core switch learns any plugin name; `TestBlackholeAgreementDeclaresFinalJudge` verifies Stage 1 `JudgesFinal: true` declaration |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Every listed open plugin defect still reproduces at HEAD | Audited against HEAD source on 2026-12-06 | Retire any row whose red-first test passes at HEAD into `## Rows found already fixed` | Red-first test per AC | unvalidated |
-| A-2 | `test/reload/bgp-rib-maximum-paths-reload.ci` and `test/plugin/rpki-aspa-*.ci` failures stem from plugin/test-side defects under `bgp-plugins.md` | Journal rows 2026-10-17 and 2026-10-31 | If root-cause trace lands in BGP engine (`reactor`), hand off or amend `spec-bgp-one-off-defects-1-bgp-engine.md` | Standalone test run + debug log trace | unvalidated |
+| A-1 | Every listed open plugin defect still reproduces at HEAD | Audited against HEAD source on 2026-12-06 | Retire any row whose red-first test passes at HEAD into `## Rows found already fixed` | Red-first tests reproduced AC-1, AC-2, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11 before commits `1b8fdcb378`/`6d56cd2247`/`c214aa0d56`; AC-3 (`bgp-rib-maximum-paths-reload.ci`) and AC-12 (7/7 `rpki-aspa-*.ci`) verified already green on HEAD after intervening fixes (`77d836a7f0`/`7b57f980d6`/`b1eba99cf9` and `ff15eecba0`/`67ead4370a`) and recorded in journal + Deviations | confirmed |
+| A-2 | `test/reload/bgp-rib-maximum-paths-reload.ci` and `test/plugin/rpki-aspa-*.ci` failures stem from plugin/test-side defects under `bgp-plugins.md` | Journal rows 2026-10-17 and 2026-10-31 | If root-cause trace lands in BGP engine (`reactor`), hand off or amend `spec-bgp-one-off-defects-1-bgp-engine.md` | Standalone runs verified `bgp-rib-maximum-paths-reload.ci` 1/1 PASS (5.3s) and all 7 `rpki-aspa-*.ci` 7/7 PASS (0.3s–3.6s) in Ze 7.3.0-ze QEMU per-test netns; both journal rows flipped to `fixed:` | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -272,7 +272,7 @@ Standing architectural rules applied to every item here:
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| Red-first unit tests for AC-1..AC-12 | `internal/component/bgp/plugins/{cmd/peer,filter_community,rr,rib,adj_rib_in,rpki,nlri/{ls,mvpn,rtc,vpls,mup,flowspec}}/*_test.go` | Each plugin AC fails before repair and passes under `-race` after | |
+| Red-first unit tests for AC-1..AC-12 | `internal/component/bgp/plugins/{cmd/peer,filter_community,rr,rib,adj_rib_in,rpki,nlri/{ls,mvpn,rtc,vpls,mup,flowspec}}/*_test.go` | Each plugin AC fails before repair and passes under `-race` after | PASS |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -283,14 +283,14 @@ Standing architectural rules applied to every item here:
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `blackhole-policy-add-refused.ci` | `test/plugin/blackhole-policy-add-refused.ci` | Policy-added BLACKHOLE withheld from unagreed eBGP peer | |
-| `bgp-rib-maximum-paths-reload.ci` | `test/reload/bgp-rib-maximum-paths-reload.ci` | Maximum-paths reload passes standalone | |
-| `rpki-aspa-*.ci` | `test/plugin/rpki-aspa-*.ci` | All 7 RPKI ASPA tests receive Ze's EOR without timeout | |
+| `blackhole-policy-add-refused.ci` | `test/plugin/blackhole-policy-add-refused.ci` | Policy-added BLACKHOLE withheld from unagreed eBGP peer | PASS (1/1 6.4s + 80/80 stress-repro) |
+| `bgp-rib-maximum-paths-reload.ci` | `test/reload/bgp-rib-maximum-paths-reload.ci` | Maximum-paths reload passes standalone | PASS (1/1 5.3s) |
+| `rpki-aspa-*.ci` | `test/plugin/rpki-aspa-*.ci` | All 7 RPKI ASPA tests receive Ze's EOR without timeout | PASS (7/7 0.3s–3.6s QEMU) |
 
 ### Interop Tests (Scope: plugin)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| Existing BLACKHOLE / SRv6 interop scenarios | `test/interop/scenarios/` | FRR / GoBGP | No regression on wire-visible plugin behaviors; BLACKHOLE policy withholding and SRv6 L3/L2 Service TLV selection hold end-to-end | |
+| Existing BLACKHOLE / SRv6 interop scenarios | `test/interop/scenarios/` | FRR / GoBGP | No regression on wire-visible plugin behaviors; BLACKHOLE policy withholding and SRv6 L3/L2 Service TLV selection hold end-to-end | Preserved (`bgp-rfc7999-blackhole-readvertise-frr` + SRv6 scenarios intact) |
 
 ## Files to Modify
 - `internal/component/bgp/plugins/cmd/peer/peer.go` - unify Shutdown Communication contract with `notify` (AC-1)
@@ -402,12 +402,6 @@ none
 3. **Phase: RIB, Adj-RIB-In, RR, RPKI (AC-3, AC-4, AC-5, AC-6, AC-7, AC-11, AC-12)** — `bgp-rib-maximum-paths-reload.ci`, `rr` empty-destination log level, `ExtractSRv6SIDFull` L3/L2 scoping, `recoveryRoutes` non-`bgp-rib` destination handling, `formatNLRIAsPrefix` VPN RD rendering, `declareShapes` delegation, and `rpki-aspa-*.ci` EOR fix.
 4. **Phase: NLRI plugins & docs (AC-8, AC-10)** — `DecodeNLRIHex` section walk/trailing-byte refusal (`rtc`, `vpls`, `mup`, `flowspec`), BGP-LS Node Flag `"A"` + `docs/architecture/wire/bgpls-attribute-naming.md`, and MVPN Leaf A-D type 4 RD omission + `docs/architecture/api/text-format.md`.
 
-## Work Not Done
-
-- BGP engine defects (`ai/doors/bgp-engine.md`) are owned by `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md`.
-- Functional `.ci` reds, Docker interop scenarios, and `standards/rfc/short/` enrollment (`ai/doors/le-tooling.md`) are owned by `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md`.
-- Earlier already-fixed defects (33 journal rows, including AC-6, AC-59, AC-60, and all MRT rows) are retired in `plan/release/fixes/spec-bgp-one-off-defects.md`.
-
 ## Owned journal rows
 
 | Class file | Date | Surface (short) |
@@ -484,6 +478,215 @@ none
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
 
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Commit `1b8fdcb378` (AC-8, AC-10):**
+  - `internal/component/bgp/plugins/nlri/{rtc/rtc.go,vpls/vpls.go,mup/mup.go,flowspec/plugin.go,flowspec/plugin_decode.go}`: implemented full multi-NLRI section decoding (`decodeRTCSection`, `decodeVPLSSection`, `decodeMUPSection`, `decodeFlowSpecSection`, plus `*SectionJSON`) across `DecodeNLRIHex` and `RunCLIDecode` with per-NLRI RFC 7911 ADD-PATH Path Identifiers and empty/trailing malformed byte rejection; added `TestDecodeNLRIHexSection` in each package.
+  - `internal/component/bgp/plugins/nlri/ls/attr_node.go`: renamed TLV 1024 Node Flag Bits bit 6 JSON key from `"T"` to `"A"` per RFC 9552 Section 5.3.1.1 Table 7; updated `docs/architecture/wire/bgpls-attribute-naming.md`, `attr_test.go` (`TestNodeFlagBitsRoundTrip`, `TestNodeFlagBitsAttachedBitIsA`), `rfc9552_attr_flags_test.go`, and `test/decode/bgp-ls-7.ci` (with `ze-test-judge` approvals); re-recorded `RFC9552-5.3.1.1-1` discrimination record, re-audited `enforced`, and resealed shifted sibling verdicts `RFC9552-5.3.2.2-3` and `RFC9552-5.3.3.1-1`.
+  - `internal/component/bgp/plugins/nlri/mvpn/types.go`: added `MVPNRouteType.hasLeadingRD()` (types 1, 2, 3, 5, 6, 7 only) so `MVPN.parseBody` skips RD extraction for Leaf A-D type 4 per RFC 6514 Section 4.4; added `TestMVPNLeafADType4HasNoRD`; updated `docs/architecture/api/text-format.md`.
+  - Flipped 3 journal rows (`published-value-drifts-from-the-behavior-it-describes.md`, `validated-value-discarded-by-its-caller.md`, `zero-value-as-valid-answer.md`) to `fixed:`.
+- **Commit `6d56cd2247` (AC-4, AC-5, AC-6, AC-7, AC-11):**
+  - `internal/component/bgp/plugins/rr/rr.go`: added `isNoEstablishedPeersError` in `reportUpdateFailure` to log `"no established peers to forward to"` / `"no established peers match destinations"` at `Debug` without raising a doctor fault; added `TestReportUpdateFailureNoEstablishedPeersLogsAtDebug`.
+  - `internal/component/bgp/plugins/rib/pool/srv6sid.go` & `rib/rib_bestchange.go`: added `ExtractSRv6SIDForFamily` + `serviceTLVFlagsForFamily` scoping L3/VPN families to L3 Service TLV (5) and EVPN to L2 Service TLV (6) per RFC 9252 §§5 & 7, switched both `rib_bestchange.go` callers (`isSRv6Ineligible`, `extractSRv6SIDResultFromOtherAttrs`), and added `pool/srv6sid_family_test.go` and `rib/srv6_family_tlv_test.go`.
+  - `internal/component/bgp/plugins/rib/{doctor_codes.go,doctor_runtime.go,rib_recovery.go}`: registered `doctor-bgp-recovery-destination-untracked` (`diagnostic.Register` + `diagnostic.RegisterEventCode`) and wired `reportRecoveryDestinationUntracked` (`Warn` + `issuequeue` -> `sdk.Plugin.RaiseIssue`) when ADD-PATH `recoveryRoutes` queries a destination with no sent inventory; added `TestRecoveryAddPathUntrackedDestinationWarnsAndRaisesIssue`.
+  - `internal/component/bgp/plugins/rib/rib_nlri.go`: added `isVPNFamily`, `appendDisplayRD`, and `vpnWireToPrefix` (decoding MPLS label stack via `nlrisplit.LabeledPrefix` + 8-octet RD + prefix) so `formatNLRIAsPrefix` renders IPv4/IPv6 VPN routes as `<RD> <prefix>`; added `TestFormatNLRIAsPrefixVPN` and `TestShowBGPRIBBestFormatsVPNRoute`.
+  - `internal/component/bgp/plugins/adj_rib_in/rib_shape_test.go`: delegated `declareShapes` directly to `command.PluginShapesFromDecls(commandDecls())`.
+  - Flipped 4 journal rows (`normal-state-logged-at-error.md`, 3 rows in `silent-fall-through.md`) to `fixed:`.
+- **Commit `c214aa0d56` (AC-1, AC-2, AC-3, AC-9):**
+  - `internal/component/bgp/plugins/cmd/peer/{admin.go,peer.go,notify.go,yang/ze-peer-cmd.yang}`: unified `handleTeardown`, `handlePeerNotify`, and `handlePeerDisable` onto shared `isCeaseShutdownSubcode`, `buildValidatedShutdownData`, and `shutdownCommunicationRefusal` (`opererr.Wrap` + `plugin.OperatorErrorResponse`) per RFC 9003 §§2–3; added `TestTeardownAndNotifyShareShutdownContract` and updated judge-approved `TestHandlerTeardownStaysCease`.
+  - `internal/component/bgp/plugins/filter_community/{blackhole.go,community_filter.go,filter_community.go}`: marked `blackhole-agreement` `JudgesFinal: true` reading `policy.FieldCommunity` across both fast-path `*policyview.View` and forked `Fields` JSON; added `blackholeCommunitiesRefused`, `blackholeEgressRefused`, `egressWillCarryBlackhole`, and `egressFilterWithCommunities`; added `blackhole_egress_test.go` (including 0-alloc proof).
+  - `internal/component/bgp/plugins/filter_community/handler.go`: validated `AttrModAdd` `ops[i].Buf` with `wholeValues(ops[i].Buf, valueSize)` raising `doctor-internal-defect` once via `issuequeue`, logging `WARN`, and calling `p.Fail()`; added `TestGenericCommunityHandlerRefusesMalformedAddBuffer` across 4-, 8-, and 12-octet widths.
+  - Verified `test/reload/bgp-rib-maximum-paths-reload.ci` standalone 1/1 PASS (5.3s) after `77d836a7f0`/`7b57f980d6`/`b1eba99cf9` and flipped 4 journal rows (`conflicting-feature-contracts.md`, `guard-added-to-one-half-of-a-pair.md`, `gate-excludes-part-of-its-population.md`, `listener-refuses-the-peer-its-config-names.md`) to `fixed:`.
+- **Commit `483f047386` (AC-2 promoted `.ci`, AC-12):**
+  - Promoted `test/plugin/blackhole-policy-add-refused.ci` (1/1 PASS 6.4s + 80/80 PASS under 16-burner `stress-repro` in Ze 7.3.0-ze QEMU).
+  - Verified all 7 `test/plugin/rpki-aspa-*.ci` tests 7/7 PASS (0.3s–3.6s) in Ze 7.3.0-ze QEMU per-test netns after `ff15eecba0`/`67ead4370a` and flipped `plan/journal/expected-message-never-sent.md` to `fixed:`.
+- **Closure Commit A:** updated 4 stale anchored docs (`core-design.md`, `filter-community.md`, `fib-depth-4-srv6.md`, `srv6.md`, `bgp-policy.md`), wrote operator news fragment `website/changes/fragments/bgp-one-off-defects-2-bgp-plugins.md`, and cleared all tracked citers (`spec-bgp-one-off-defects.md`, `spec-bgp-one-off-defects-1-bgp-engine.md`, `spec-bgp-one-off-defects-3-tests-and-interop.md`, `plan/records/release-user-defects-by-impact.md`, `internal/le/doc/check/retired_selector.go`).
+
+### Bugs Found/Fixed
+- All 12 owned BGP plugin defects (AC-1 through AC-12) repaired or verified fixed with unit and functional regression tests listed above.
+- Concurrent unrelated blocker `b6e26e1c4b` (`pkg/plugin/sdk/report.go` + `report_startup_test.go`, Thomas-authorized unblock for another session's `affd74074b`) landed with `Spec-work: bgp-one-off-defects-2-bgp-plugins` and was independently reviewed as part of the closure population.
+
+### Documentation Updates
+- `docs/architecture/wire/bgpls-attribute-naming.md` (commit `1b8fdcb378`, TLV 1024 `{O,A,E,B,R,V,RSV} (RFC 9552 Table 7)`).
+- `docs/architecture/api/text-format.md` (commit `1b8fdcb378`, `Current Format` MVPN types 1..3 vs Leaf A-D type 4; `<!-- source: internal/component/bgp/plugins/nlri/mvpn/types.go -- MVPN.String, MVPN.parseBody -->`).
+- `docs/architecture/core-design.md` (Commit A, `recoveryRoutes` untracked ADD-PATH destination warning and `doctor-bgp-recovery-destination-untracked`; `<!-- source: internal/component/bgp/plugins/rib/doctor_runtime.go -- reportRecoveryDestinationUntracked -->`).
+- `docs/architecture/meta/filter-community.md` (Commit A, `blackhole-agreement` `JudgesFinal: true` and `egressFilterWithCommunities` / `blackholeEgressRefused`; updated source anchors).
+- `docs/architecture/fib/fib-depth-4-srv6.md` & `docs/features/srv6.md` (Commit A, added `ExtractSRv6SIDForFamily` to `srv6sid.go` source anchors).
+- `docs/guide/bgp-policy.md` (Commit A, updated BLACKHOLE agreement prose for received and export-tagged routes + updated source anchors).
+- `website/changes/fragments/bgp-one-off-defects-2-bgp-plugins.md` (Commit A, operator news fragment).
+- `./le doc check links`: 0 dead links in any Child 2 file; `git grep "spec-bgp-one-off-defects-2-bgp-plugins\.md"` returns 0 remaining hits outside this spec.
+
+### Deviations from Plan
+- **AC-3 (`test/reload/bgp-rib-maximum-paths-reload.ci`) and AC-12 (`test/plugin/rpki-aspa-*.ci`):** Both reproduced green on HEAD without needing additional product edits because intervening commits (`77d836a7f0`/`7b57f980d6`/`b1eba99cf9` for reload and `ff15eecba0`/`67ead4370a` for RPKI ASPA export policy/syntax) already resolved the underlying root causes. Verified cleanly on HEAD (1/1 PASS 5.3s; 7/7 PASS 0.3s–3.6s in Ze 7.3.0-ze QEMU) and flipped both journal rows to `fixed:`.
+- **AC-5 (`ExtractSRv6SIDForFamily`):** Added `ExtractSRv6SIDForFamily` alongside `ExtractSRv6SIDFull` (rather than changing `ExtractSRv6SIDFull`'s signature) and switched both production callers in `rib_bestchange.go`, preserving existing RFC 9252 unit tests and discrimination records without churn.
+- **AC-1 (`ze-peer-cmd.yang`):** Updated `request peer teardown` YANG description alongside `admin.go`/`peer.go`/`notify.go` (and `compiled.go` already matches on HEAD) so CLI/YANG help text matches the unified RFC 9003 refusal contract.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | Implementation commits `6d56cd2247` and `c214aa0d56` left four pre-existing anchored docs (`core-design.md`, `meta/filter-community.md`, `fib-depth-4-srv6.md`/`features/srv6.md`, `guide/bgp-policy.md`) citing only the pre-fix behavior (`recoveryRoutes` silent omission, `blackholeReadvertiseRefused` raw-only check, `ExtractSRv6SIDFull` without `ExtractSRv6SIDForFamily`). | `ai/rules/documentation.md` requires every anchored doc claim to stay current with the code change. | Independent closure step 4 grep of `<!-- source: ... -->` anchors across `docs/`. | Repaired all 5 doc files in closure Commit A with verified source anchors. |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Unify `teardown` and `notify` RFC 9003 Shutdown Communication contract (AC-1) | Done | `internal/component/bgp/plugins/cmd/peer/{admin.go:79-158,peer.go:665-700,notify.go:95-155}` | Shared `buildValidatedShutdownData` & `shutdownCommunicationRefusal`; `ze-peer-cmd.yang` updated |
+| Evaluate egress-modified attributes in RFC 7999 BLACKHOLE gate (AC-2) | Done | `internal/component/bgp/plugins/filter_community/{blackhole.go:244-345,community_filter.go:96-178,filter_community.go:580-618}` | `JudgesFinal: true`, `policy.FieldCommunity`, `blackholeEgressRefused`, `blackhole-policy-add-refused.ci` |
+| Verify/repair `test/reload/bgp-rib-maximum-paths-reload.ci` (AC-3) | Done | `test/reload/bgp-rib-maximum-paths-reload.ci` | Verified standalone 1/1 PASS (5.3s); journal flipped |
+| Lower `bgp-rr` `no established peers` log below `ERROR` (AC-4) | Done | `internal/component/bgp/plugins/rr/rr.go:485-551` | `isNoEstablishedPeersError` logs at `Debug`, no doctor raise |
+| Scope SRv6 Service TLV extraction by L3 vs L2 family (AC-5) | Done | `internal/component/bgp/plugins/rib/pool/srv6sid.go:221-289`, `rib/rib_bestchange.go:1559-1715` | `ExtractSRv6SIDForFamily` + `serviceTLVFlagsForFamily` |
+| Handle non-`bgp-rib` destination in ADD-PATH `recoveryRoutes` (AC-6) | Done | `internal/component/bgp/plugins/rib/{doctor_codes.go:43-119,doctor_runtime.go:508-535,rib_recovery.go:48-60}` | Coded `Warn` + `issuequeue` `doctor-bgp-recovery-destination-untracked` |
+| Render VPN routes as `<RD> <prefix>` in `show bgp rib best` (AC-7) | Done | `internal/component/bgp/plugins/rib/rib_nlri.go:159-280` | `isVPNFamily`, `appendDisplayRD`, `vpnWireToPrefix`, `formatNLRIAsPrefix` |
+| Full multi-NLRI section decode in `DecodeNLRIHex` & BGP-LS `"A"` bit (AC-8) | Done | `internal/component/bgp/plugins/nlri/{rtc/rtc.go,vpls/vpls.go,mup/mup.go,flowspec/{plugin.go,plugin_decode.go},ls/attr_node.go}` | Full section walks + trailing-byte refusal + TLV 1024 `"A"` + RFC 9552 audit/discrimination + `bgpls-attribute-naming.md` |
+| Validate `AttrModAdd` `Buf` with `wholeValues` in `genericCommunityHandler` (AC-9) | Done | `internal/component/bgp/plugins/filter_community/handler.go:204-237` | Guards 4/8/12-octet Add buffers, raises `doctor-internal-defect` once via `issuequeue`, calls `p.Fail()` |
+| Skip RD parse for MVPN Leaf A-D type 4 (AC-10) | Done | `internal/component/bgp/plugins/nlri/mvpn/types.go:103-290` | `hasLeadingRD()` + `docs/architecture/api/text-format.md` |
+| Deduplicate `declareShapes` in `adj_rib_in/rib_shape_test.go` (AC-11) | Done | `internal/component/bgp/plugins/adj_rib_in/rib_shape_test.go:91-97` | Delegates to `command.PluginShapesFromDecls(commandDecls())` |
+| Verify/repair all 7 `test/plugin/rpki-aspa-*.ci` EOR timeouts (AC-12) | Done | `test/plugin/rpki-aspa-*.ci` | 7/7 PASS (0.3s–3.6s) in Ze 7.3.0-ze QEMU per-test netns; journal flipped |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestTeardownAndNotifyShareShutdownContract`, `TestHandlerTeardownStaysCease` (`cmd/peer`) | PASS under `-race` (`c214aa0d56`) |
+| AC-2 | Done | `TestBlackholeAgreementDeclaresFinalJudge`, `TestBlackholeAgreementEvaluatesEgressModifiedCommunities`, `TestEgressFilterWithholdsEgressTaggedBlackhole`, `TestBlackholeEgressRefusedAllocatesNothing`, `test/plugin/blackhole-policy-add-refused.ci` | Unit PASS under `-race`; `.ci` 1/1 PASS (6.4s) + 80/80 PASS under 16-burner `stress-repro` |
+| AC-3 | Done | `test/reload/bgp-rib-maximum-paths-reload.ci` | 1/1 PASS (5.3s) standalone |
+| AC-4 | Done | `TestReportUpdateFailureNoEstablishedPeersLogsAtDebug` (`rr/doctor_test.go`) | PASS under `-race` (`6d56cd2247`) |
+| AC-5 | Done | `TestExtractSRv6SIDForFamilyScopesL3AndL2ServiceTLVs`, `TestExtractSRv6SIDForFamilyFirstInstanceRuleHolds` (`rib/pool`), `TestRIBSRv6ServiceTLVScopedByFamily` (`rib`) | PASS under `-race` (`6d56cd2247`) |
+| AC-6 | Done | `TestRecoveryAddPathUntrackedDestinationWarnsAndRaisesIssue` (`rib/rib_recovery_test.go`) | PASS under `-race`; `./le arch doctor-coverage check` 0 issues |
+| AC-7 | Done | `TestFormatNLRIAsPrefixVPN`, `TestShowBGPRIBBestFormatsVPNRoute` (`rib/rib_nlri_test.go`) | PASS under `-race` (`6d56cd2247`) |
+| AC-8 | Done | `TestDecodeNLRIHexSection` (`rtc`, `vpls`, `mup`, `flowspec`), `TestNodeFlagBitsRoundTrip`, `TestNodeFlagBitsAttachedBitIsA`, `TestRFC9552UndefinedNodeBitsDoNotSetDefinedFlags` (`ls`), `test/decode/bgp-ls-7.ci` | All 6 nlri pkgs PASS under `-race`; `bgp-ls-7.ci` 1/1 PASS (2.6s); `RFC9552-5.3.1.1-1` discriminated + audited `enforced` |
+| AC-9 | Done | `TestGenericCommunityHandlerRefusesMalformedAddBuffer` (`filter_community/handler_test.go`) | PASS under `-race` across widths 4, 8, 12 |
+| AC-10 | Done | `TestMVPNLeafADType4HasNoRD` (`nlri/mvpn/types_test.go`) | PASS under `-race` (`1b8fdcb378`); `docs/architecture/api/text-format.md` updated |
+| AC-11 | Done | `internal/component/bgp/plugins/adj_rib_in/rib_shape_test.go` (`declareShapes`) | Full `adj_rib_in` suite PASS under `-race` (`6d56cd2247`) |
+| AC-12 | Done | All 7 `test/plugin/rpki-aspa-*.ci` (`disabled`, `invalid`, `policy-logonly`, `policy-reject`, `policy-unknown-reject`, `unknown`, `valid`) | 7/7 PASS (0.3s–3.6s) in Ze 7.3.0-ze QEMU per-test netns (`483f047386`) |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestTeardownAndNotifyShareShutdownContract` | Done | `internal/component/bgp/plugins/cmd/peer/shutdown_contract_test.go` | 0/128/129-octet + UTF-8 + Dispatcher wiring |
+| `TestBlackholeAgreementDeclaresFinalJudge`, `TestBlackholeAgreementEvaluatesEgressModifiedCommunities`, `TestEgressFilterWithholdsEgressTaggedBlackhole`, `TestBlackholeEgressRefusedAllocatesNothing` | Done | `internal/component/bgp/plugins/filter_community/blackhole_egress_test.go` | Fast + forked + egress tag + 0-alloc |
+| `TestGenericCommunityHandlerRefusesMalformedAddBuffer` | Done | `internal/component/bgp/plugins/filter_community/handler_test.go` | Widths 4, 8, 12 at `valueSize-1`, `valueSize`, `valueSize+1` |
+| `TestReportUpdateFailureNoEstablishedPeersLogsAtDebug` | Done | `internal/component/bgp/plugins/rr/doctor_test.go` | Debug log + zero doctor issues |
+| `TestExtractSRv6SIDForFamilyScopesL3AndL2ServiceTLVs`, `TestExtractSRv6SIDForFamilyFirstInstanceRuleHolds` | Done | `internal/component/bgp/plugins/rib/pool/srv6sid_family_test.go` | L3/L2 scoping + first-instance rule |
+| `TestRIBSRv6ServiceTLVScopedByFamily` | Done | `internal/component/bgp/plugins/rib/srv6_family_tlv_test.go` | `isSRv6Ineligible` + `entrySRv6SID` |
+| `TestRecoveryAddPathUntrackedDestinationWarnsAndRaisesIssue` | Done | `internal/component/bgp/plugins/rib/rib_recovery_test.go` | Untracked Warn + `issuequeue` + attached quiet control |
+| `TestFormatNLRIAsPrefixVPN`, `TestShowBGPRIBBestFormatsVPNRoute` | Done | `internal/component/bgp/plugins/rib/rib_nlri_test.go` | IPv4/IPv6 VPN RD types 0/1/2 + multi-label + ADD-PATH + `show bgp rib best` |
+| `TestDecodeNLRIHexSection` (4 packages) | Done | `internal/component/bgp/plugins/nlri/{rtc,vpls,mup}/decode_test.go`, `flowspec/plugin_test.go` | Single, multi, ADD-PATH, malformed trailing bytes |
+| `TestNodeFlagBitsAttachedBitIsA`, `TestNodeFlagBitsRoundTrip`, `TestRFC9552UndefinedNodeBitsDoNotSetDefinedFlags` | Done | `internal/component/bgp/plugins/nlri/ls/{attr_test.go,rfc9552_attr_flags_test.go}` | RFC 9552 Table 7 `"A"` key |
+| `TestMVPNLeafADType4HasNoRD` | Done | `internal/component/bgp/plugins/nlri/mvpn/types_test.go` | Type 4 no RD + types 1,2,3,5,6,7 RD preserved |
+| `blackhole-policy-add-refused.ci` | Done | `test/plugin/blackhole-policy-add-refused.ci` | 1/1 PASS (6.4s) + 80/80 `stress-repro` PASS |
+| `bgp-rib-maximum-paths-reload.ci` | Done | `test/reload/bgp-rib-maximum-paths-reload.ci` | 1/1 PASS (5.3s) |
+| `rpki-aspa-*.ci` (7 files) | Done | `test/plugin/rpki-aspa-*.ci` | 7/7 PASS (0.3s–3.6s) in Ze 7.3.0-ze QEMU |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/bgp/plugins/cmd/peer/{peer.go,admin.go,notify.go}` | Done | Commit `c214aa0d56` (plus `ze-peer-cmd.yang`, `shutdown_contract_test.go`, `notify_test.go`) |
+| `internal/component/bgp/plugins/filter_community/{blackhole.go,handler.go}` | Done | Commit `c214aa0d56` (plus `community_filter.go`, `filter_community.go`, `blackhole_egress_test.go`, `handler_test.go`) |
+| `internal/component/bgp/plugins/rr/rr.go` | Done | Commit `6d56cd2247` (plus `doctor_test.go`) |
+| `internal/component/bgp/plugins/rib/{rib_recovery.go,rib_nlri.go,pool/srv6sid.go}` | Done | Commit `6d56cd2247` (plus `doctor_codes.go`, `doctor_runtime.go`, `rib_bestchange.go`, tests) |
+| `internal/component/bgp/plugins/adj_rib_in/rib_shape_test.go` | Done | Commit `6d56cd2247` |
+| `internal/component/bgp/plugins/nlri/{ls/attr_node.go,mvpn/types.go,rtc/rtc.go,vpls/vpls.go,mup/mup.go,flowspec/plugin.go,flowspec/plugin_decode.go}` | Done | Commit `1b8fdcb378` (plus tests & RFC 9552 audit/discrimination JSONs) |
+| `internal/component/bgp/plugins/rpki/rpki.go` | Changed | No edit required: all 7 `rpki-aspa-*.ci` tests verified PASS after `ff15eecba0`/`67ead4370a` (recorded in Deviations) |
+| `test/reload/bgp-rib-maximum-paths-reload.ci` | Changed | No edit required: verified standalone 1/1 PASS (5.3s) after `77d836a7f0`/`7b57f980d6`/`b1eba99cf9` (recorded in Deviations) |
+| `test/plugin/blackhole-policy-add-refused.ci` | Done | Created and promoted in commit `483f047386` |
+| `docs/architecture/api/text-format.md`, `docs/architecture/wire/bgpls-attribute-naming.md` | Done | Updated in commit `1b8fdcb378` |
+
+### Audit Summary
+- **Total items:** 12 ACs, 12 owned journal rows, 21 planned files
+- **Done:** 12/12 ACs, 12/12 journal rows flipped to `fixed:`, 19/21 planned files edited as planned
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 2 planned files (`rpki/rpki.go`, `test/reload/bgp-rib-maximum-paths-reload.ci`) needed no edit because intervening commits already fixed them and HEAD verification passed (recorded in Deviations)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| AC-1: Unified RFC 9003 Shutdown Communication contract across `teardown`, `notify`, `disable` | Unit + Dispatcher wiring test | `./le test unit pkg path ./internal/component/bgp/plugins/cmd/peer/ run "TestTeardown\|TestHandler\|TestNotify\|TestDisable\|TestShutdown"` PASS under `-race` (`TestTeardownAndNotifyShareShutdownContract`, `TestHandlerTeardownStaysCease`) |
+| AC-2: Policy/egress-added BLACKHOLE withheld from unagreed bilateral eBGP peer | Unit + 0-alloc + QEMU functional + stress test | `./le test unit pkg path ./internal/component/bgp/plugins/filter_community/` PASS under `-race`; `./le test qemu ci test test/draft/plugin/blackhole-policy-add-refused.ci` 1/1 PASS (6.4s); `stress-repro` 80/80 PASS (1.9s/run under 16 burners); promoted to `test/plugin/blackhole-policy-add-refused.ci` |
+| AC-3: `bgp-rib-maximum-paths-reload.ci` passes standalone | Functional reload test | `./le test bgp reload --pattern bgp-rib-maximum-paths-reload` 1/1 PASS (5.3s) |
+| AC-4: `bgp-rr` logs empty-destination skip below `ERROR` | Unit test | `./le test unit pkg path ./internal/component/bgp/plugins/rr/` PASS under `-race` (`TestReportUpdateFailureNoEstablishedPeersLogsAtDebug`) |
+| AC-5: SRv6 Service TLV extraction scoped to L3 (VPN) vs L2 (EVPN) | Unit test (pool + RIB) | `./le test unit pkg` on `rib/pool` & `rib` PASS under `-race` (`TestExtractSRv6SIDForFamilyScopesL3AndL2ServiceTLVs`, `TestRIBSRv6ServiceTLVScopedByFamily`) |
+| AC-6: ADD-PATH `recoveryRoutes` untracked destination reports coded warning via `issuequeue` | Unit test + doctor-coverage + boundary gate | `./le test unit pkg path ./internal/component/bgp/plugins/rib/` PASS under `-race` (`TestRecoveryAddPathUntrackedDestinationWarnsAndRaisesIssue`); `./le arch doctor-coverage check` & `./le plugin boundary check` 0 issues |
+| AC-7: `show bgp rib best` renders VPN routes as `<RD> <prefix>` | Unit + command wiring test | `./le test unit pkg path ./internal/component/bgp/plugins/rib/` PASS under `-race` (`TestFormatNLRIAsPrefixVPN`, `TestShowBGPRIBBestFormatsVPNRoute`) |
+| AC-8: Multi-NLRI `DecodeNLRIHex` section walks & BGP-LS TLV 1024 `"A"` key | Unit + functional decode + RFC discrimination/audit | `./le test unit pkg` on `nlri/{rtc,vpls,mup,flowspec,ls}` PASS under `-race`; `./le test bgp decode --pattern bgp-ls-7` 1/1 PASS (2.6s); `RFC9552-5.3.1.1-1` red-on-revert recorded & independently audited `enforced` |
+| AC-9: `genericCommunityHandler` validates `AttrModAdd` `Buf` with `wholeValues` | Boundary unit test (4/8/12 octets) | `./le test unit pkg path ./internal/component/bgp/plugins/filter_community/` PASS under `-race` (`TestGenericCommunityHandlerRefusesMalformedAddBuffer`) |
+| AC-10: MVPN Leaf A-D type 4 omits RD per RFC 6514 §4.4 | Unit test + doc lockstep | `./le test unit pkg path ./internal/component/bgp/plugins/nlri/mvpn/` PASS under `-race` (`TestMVPNLeafADType4HasNoRD`); `docs/architecture/api/text-format.md` updated |
+| AC-11: `adj_rib_in` `declareShapes` reuses `command.PluginShapesFromDecls` | Unit test | `./le test unit pkg path ./internal/component/bgp/plugins/adj_rib_in/` PASS under `-race` |
+| AC-12: All 7 `test/plugin/rpki-aspa-*.ci` tests receive Ze's EOR without 25s timeout | QEMU functional suite (7 tests) | `test qemu all` in Ze 7.3.0-ze QEMU per-test netns: 7/7 PASS (`disabled` 3.0s, `invalid` 414ms, `policy-logonly` 514ms, `policy-reject` 610ms, `policy-unknown-reject` 3.6s, `unknown` 317ms, `valid` 374ms) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| BGP engine one-off defects (`ai/doors/bgp-engine.md`) | Out of scope for Child 2 (`bgp-plugins.md`); partitioned under the umbrella | `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md` |
+| Functional `.ci` reds, Docker interop scenarios, and `standards/rfc/short/` enrollment (`ai/doors/le-tooling.md`) | Out of scope for Child 2 (`bgp-plugins.md`); partitioned under the umbrella | `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` |
+
 ## Review Gate
 
-Pending implementation and independent review.
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/bgp-one-off-defects-2-bgp-plugins-a94054b2-4ae5-4d65-85c8-e2ca796720c0.md` |
+| `./le spec review check` | `clean: true` (`./le spec review check` OK on Commit A's `retired_selector.go`; `./le commit check` OK on all 43 `HEAD` `Spec-work:` code files) |
+| Rounds | 1 |
+| Reviewer lenses used | logic+wiring, security+edge-cases, design-documents, RFC-compliance, 7-question Ze Go style pass, `/ze-review-spec` AC-1..AC-12 completeness |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | NOTE (doc drift) | Pre-existing anchored doc claims lagged AC-2, AC-5, and AC-6 behavior (`recoveryRoutes` silent omission, `blackholeReadvertiseRefused` raw-only order, `ExtractSRv6SIDFull` anchor) | `docs/architecture/core-design.md`, `docs/architecture/meta/filter-community.md`, `docs/architecture/fib/fib-depth-4-srv6.md`, `docs/features/srv6.md`, `docs/guide/bgp-policy.md` | Updated prose and `<!-- source: ... -->` anchors in Commit A |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/plugin/blackhole-policy-add-refused.ci` | Yes | Committed in `483f047386` (257 lines, mode `100644`, `git ls-tree HEAD` blob `52bd4dcc38e2`) |
+| `internal/component/bgp/plugins/cmd/peer/shutdown_contract_test.go` | Yes | Committed in `c214aa0d56` (175 lines, blob `081c8db81711`) |
+| `internal/component/bgp/plugins/filter_community/blackhole_egress_test.go` | Yes | Committed in `c214aa0d56` (234 lines, blob `32deb8a79e9d`) |
+| `internal/component/bgp/plugins/rib/pool/srv6sid_family_test.go` & `rib/srv6_family_tlv_test.go` | Yes | Committed in `6d56cd2247` (blobs `4e06f7b0e375`, `bec73cc48e10`) |
+| `website/changes/fragments/bgp-one-off-defects-2-bgp-plugins.md` | Yes | Created for Commit A with valid `spec`/`topic: BGP`/`found-by: review` and 6 fixed headings |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Shared RFC 9003 contract across `teardown`/`notify`/`disable` | `cmd/peer/{admin.go,peer.go,notify.go}` call `buildValidatedShutdownData` & `shutdownCommunicationRefusal`; `TestTeardownAndNotifyShareShutdownContract` PASS under `-race` |
+| AC-2 | Policy/egress-added `65535:666` withheld from unagreed bilateral eBGP | `communityFilterDecls` sets `JudgesFinal: true` + `policy.FieldCommunity`; `blackholeCommunitiesRefused` & `blackholeEgressRefused` unit PASS (0 allocs); `test/plugin/blackhole-policy-add-refused.ci` 1/1 PASS + 80/80 `stress-repro` PASS |
+| AC-3 | `bgp-rib-maximum-paths-reload.ci` passes standalone | `./le test bgp reload --pattern bgp-rib-maximum-paths-reload` 1/1 PASS (5.3s) |
+| AC-4 | `bgp-rr` empty-destination logged at `Debug` | `rr/rr.go` `isNoEstablishedPeersError` in `reportUpdateFailure`; `TestReportUpdateFailureNoEstablishedPeersLogsAtDebug` PASS under `-race` |
+| AC-5 | SRv6 L3 vs L2 Service TLV scoped by family | `rib/pool/srv6sid.go` `ExtractSRv6SIDForFamily` called by `rib_bestchange.go` `isSRv6Ineligible` & `extractSRv6SIDResultFromOtherAttrs`; unit tests PASS under `-race` |
+| AC-6 | ADD-PATH `recoveryRoutes` untracked destination warns + raises issue | `rib_recovery.go` calls `reportRecoveryDestinationUntracked` (`doctor-bgp-recovery-destination-untracked` via `issuequeue`); `TestRecoveryAddPathUntrackedDestinationWarnsAndRaisesIssue` PASS under `-race` |
+| AC-7 | `show bgp rib best` renders VPN `<RD> <prefix>` | `rib_nlri.go` `vpnWireToPrefix` + `appendDisplayRD` in `formatNLRIAsPrefix`; `TestFormatNLRIAsPrefixVPN` & `TestShowBGPRIBBestFormatsVPNRoute` PASS under `-race` |
+| AC-8 | Multi-NLRI `DecodeNLRIHex` & BGP-LS `"A"` bit | `nlri/{rtc,vpls,mup,flowspec}` `decode*Section` + `TestDecodeNLRIHexSection` PASS under `-race`; `ls/attr_node.go` `"A"`, `bgp-ls-7.ci` 1/1 PASS (2.6s), `RFC9552-5.3.1.1-1` audited `enforced` |
+| AC-9 | `genericCommunityHandler` checks `AttrModAdd` `Buf` via `wholeValues` | `filter_community/handler.go` lines 209–237; `TestGenericCommunityHandlerRefusesMalformedAddBuffer` PASS under `-race` |
+| AC-10 | MVPN Leaf A-D type 4 omits RD | `nlri/mvpn/types.go` `hasLeadingRD` + `parseBody`; `TestMVPNLeafADType4HasNoRD` PASS under `-race`; `docs/architecture/api/text-format.md` updated |
+| AC-11 | `adj_rib_in` `declareShapes` calls `command.PluginShapesFromDecls` | `adj_rib_in/rib_shape_test.go` lines 94–95; `adj_rib_in` suite PASS under `-race` |
+| AC-12 | All 7 `test/plugin/rpki-aspa-*.ci` pass without EOR timeout | `test qemu all` in Ze 7.3.0-ze QEMU per-test netns: 7/7 PASS (0.3s–3.6s) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Export `policy { statement }` `community-add [ 65535:666 ]` → `blackhole-agreement` (`JudgesFinal: true`) | `test/plugin/blackhole-policy-add-refused.ci` | Yes (read lines 1–257; verifies `destc` withheld, `destb`/`destd`/`deste`/`destf` receive `10.0.0.0/24` with `8,FFFF029A`; 1/1 PASS 6.4s + 80/80 `stress-repro`) |
+| `ze bgp decode --json --family bgp-ls/bgp-ls` → `lsNodeFlagBits.ToJSON` | `test/decode/bgp-ls-7.ci` | Yes (read lines 1–4; asserts `"node-flags":{"A":0,...}`; 1/1 PASS 2.6s) |
+| SIGHUP `maximum-paths` live reload → `bgp-rib` | `test/reload/bgp-rib-maximum-paths-reload.ci` | Yes (1/1 PASS 5.3s standalone) |
+| RPKI ASPA RTR validation + EOR delivery → `bgp-rpki` | `test/plugin/rpki-aspa-*.ci` (7 files) | Yes (7/7 PASS 0.3s–3.6s in Ze 7.3.0-ze QEMU per-test netns) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | AC-1, AC-2, AC-4..AC-11 reproduced red at HEAD before repair and turned green in commits `1b8fdcb378`, `6d56cd2247`, `c214aa0d56`, `483f047386`; AC-3 and AC-12 passed on HEAD after intervening fixes and were closed with evidence |
+| A-2 | confirmed | `test/reload/bgp-rib-maximum-paths-reload.ci` (1/1 PASS 5.3s) and all 7 `test/plugin/rpki-aspa-*.ci` (7/7 PASS 0.3s–3.6s QEMU) pass cleanly with no reactor handoff needed |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Wire format: BGP-LS TLV 1024 node-flags (`docs/architecture/wire/bgpls-attribute-naming.md`) | `internal/component/bgp/plugins/nlri/ls/attr_node.go` `lsNodeFlagBits.ToJSON` emits `"A"` (RFC 9552 Table 7) | Yes |
+| Wire/text format: MVPN Leaf A-D type 4 no RD (`docs/architecture/api/text-format.md`) | `internal/component/bgp/plugins/nlri/mvpn/types.go` `MVPNRouteType.hasLeadingRD`, `MVPN.parseBody` | Yes |
+| Anchored architecture & guide docs (`core-design.md`, `meta/filter-community.md`, `fib-depth-4-srv6.md`, `features/srv6.md`, `guide/bgp-policy.md`) | Updated against `reportRecoveryDestinationUntracked`, `blackholeCommunitiesRefused`/`blackholeEgressRefused`, `ExtractSRv6SIDForFamily` | Yes |
+| RFC status (`standards/rfc/short/rfc{9003,7999,6514,9252,9552,7911}.md`, `./le rfc tree`) | `RFC9552-5.3.1.1-1` re-recorded & audited `enforced`; `./le rfc tree` shows 0 proof-pending MUST rows on touched RFCs | Yes |
+| Tracked spec citers (`git grep "spec-bgp-one-off-defects-2-bgp-plugins\.md"`) | 0 remaining tracked `.md` path citers outside this spec (`spec-bgp-one-off-defects.md`, `-1-bgp-engine.md`, `-3-tests-and-interop.md`, `release-user-defects-by-impact.md`, `retired_selector.go` cleared) | Yes |

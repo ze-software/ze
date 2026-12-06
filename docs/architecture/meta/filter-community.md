@@ -101,13 +101,19 @@ would give every destination a distinct edit set and defeat that dedup
 RFC 7999 guard costs nothing at all when its leaf is `none`: the leaf is read
 before the payload is, so a peer that did not ask for it pays no wire scan.
 
-The egress filter also refuses one route class, for RFC 7999 Section 3.1: a
-route carrying BLACKHOLE towards an eBGP destination that is not a route-server
-client and whose `blackhole` container does not list the community
-(`blackholeReadvertiseRefused`). It runs before the filter-config lookup, since
-a destination with no community policy still owes the agreement, and in the
-order cheapest first: the session type (`PeerFilterInfo.IsIBGP`, `RSClient`),
-then the 4-octet COMMUNITIES scan, then the lookup. The lookup reads the
+The egress path also refuses one route class, for RFC 7999 Section 3.1: any
+route whose transmitted COMMUNITIES will carry BLACKHOLE (whether received on
+ingress or added by an export `policy { statement }` or egress community tag)
+towards an eBGP destination that is not a route-server client and whose
+`blackhole` container does not list the community. `blackhole-agreement`
+declares `JudgesFinal: true` and reads `policy.FieldCommunity` (both on the
+in-process `*policyview.View` and over forked `Fields` JSON) so
+`blackholeCommunitiesRefused` judges the post-policy egress attributes, and
+`egressFilterWithCommunities` applies any peer egress strip/tag rules first and
+then evaluates `blackholeEgressRefused` over the resulting communities even
+when the destination has no community filter config. Both check cheapest first:
+the session type (`PeerFilterInfo.IsIBGP`, `RSClient`), then the 4-octet
+COMMUNITIES scan, then the lookup. The lookup reads the
 `blackholecfg.Parse` map re-keyed once at config time into an address map and a
 group-template map, so no string is built per route. The cache is one part of
 the plugin's config value (`communityConfig`: definitions, per-peer filter
@@ -131,8 +137,9 @@ apply notice, the previous value is swapped back, the same members are told
 again with `phase` `"rollback"`, and the apply is refused
 (`docs/architecture/core-design.md`, "Policy Filter Chain").
 
-<!-- source: internal/component/bgp/plugins/filter_community/blackhole.go -- blackholeReadvertiseRefused, blackholeAgreements -->
-<!-- source: internal/component/bgp/plugins/filter_community/filter_community.go -- newCommunityConfigTx, publishCommunityConfig, changedCommunityExports, egressFilter -->
+<!-- source: internal/component/bgp/plugins/filter_community/blackhole.go -- blackholeReadvertiseRefused, blackholeCommunitiesRefused, blackholeEgressRefused, blackholeAgreements -->
+<!-- source: internal/component/bgp/plugins/filter_community/community_filter.go -- communityFilterDecls, evaluateCommunityFilter -->
+<!-- source: internal/component/bgp/plugins/filter_community/filter_community.go -- newCommunityConfigTx, publishCommunityConfig, changedCommunityExports, egressFilter, egressFilterWithCommunities -->
 
 <!-- source: internal/component/bgp/plugins/filter_community/filter.go -- applyRelationTag, applyIngressFilter -->
 <!-- source: internal/component/bgp/plugins/filter_community/blackhole.go -- blackholePropagationGuard -->

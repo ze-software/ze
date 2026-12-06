@@ -12,7 +12,7 @@ dedicated SRv6 NLRI family. The RIB pool extracts the SID from the attribute and
 the RIB manager writes it onto the selected Loc-RIB path. The route-install RPC
 and sysrib's live and replay batches preserve it.
 
-<!-- source: internal/component/bgp/plugins/rib/pool/srv6sid.go -- ExtractSRv6SID, ExtractSRv6SIDFull -->
+<!-- source: internal/component/bgp/plugins/rib/pool/srv6sid.go -- ExtractSRv6SID, ExtractSRv6SIDFull, ExtractSRv6SIDForFamily -->
 
 This matters because an SRv6 NLRI family is often assumed to be the prerequisite
 for SRv6 forwarding. It is not. Any change that only needs `SRv6SID` populated

@@ -507,7 +507,7 @@ This child spec repairs the 54 remaining open BGP engine defects under `ai/doors
 
 ## Work Not Done
 
-- BGP plugin defects (`ai/doors/bgp-plugins.md`) are owned by `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md`.
+- BGP plugin defects (`ai/doors/bgp-plugins.md`) were completed by `spec-bgp-one-off-defects-2-bgp-plugins` (closed).
 - Functional `.ci` reds, Docker interop scenarios, and `standards/rfc/short/` enrollment (`ai/doors/le-tooling.md`) are owned by `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md`.
 - RFC 2545 condition-flip re-advertisement was completed by `spec-rfc2545-readvertise-on-condition-flip`.
 - Already-fixed defects (33 journal rows) are retired in `plan/release/fixes/spec-bgp-one-off-defects.md`, and 6 additional engine rows verified fixed at HEAD are retired in `## Rows found already fixed` below.

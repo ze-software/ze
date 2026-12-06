@@ -27,7 +27,7 @@ The 2026-10-23 journal sweep gathered 67 BGP one-off defects and later amendment
 - **25 additional journal rows** were verified already fixed at HEAD on 2026-12-06 during independent design review of the three children and retired into each child's `## Rows found already fixed` with `fixed:` markers in `plan/journal/` (6 in Child 1, 12 in Child 2, 7 in Child 3), bringing total retired rows to **58**.
 - **74 open journal rows** remain (`54 + 12 + 8 = 74`; `58 + 74 = 132`) and are split cleanly by subsystem door with zero duplicate AC or journal ownership across three release-fix child specs:
   1. `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md` (`ai/doors/bgp-engine.md`, plus `ai/doors/bgp-plugins.md` for lockstep `plugins/rs/server_text.go` in AC-6; 54 open rows, 6 retired)
-  2. `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md` (`ai/doors/bgp-plugins.md`; 12 open rows, 12 retired)
+  2. `spec-bgp-one-off-defects-2-bgp-plugins` (closed; `ai/doors/bgp-plugins.md`; 12 rows repaired and 12 retired)
   3. `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` (`ai/doors/le-tooling.md`, plus `ai/doors/bgp-engine.md` & `ai/doors/core.md` for the `internal/core/bgp/attribute` unit test; 8 open rows, 7 retired)
 
 Standing architectural constraints that every child spec enforces:
@@ -43,7 +43,7 @@ Standing architectural constraints that every child spec enforces:
 | # | Spec | Subsystem Door | Open Rows | Scope | Status |
 |---|------|----------------|-----------|-------|--------|
 | 1 | `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md` | `ai/doors/bgp-engine.md` (+ `ai/doors/bgp-plugins.md` for `plugins/rs/server_text.go` AC-6) | 54 | Reactor, FSM, wire/wireu, BGP config, BGP CLI decode, BGP server/format/textparse, core BGP attributes, lockstep `plugins/rs/server_text.go` (6 retired) | design |
-| 2 | `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md` | `ai/doors/bgp-plugins.md` | 12 | BGP plugins (`cmd/peer`, `filter_community`, `rib`, `adj_rib_in`, `rr`, `rpki`, `nlri/{ls,mvpn,rtc,vpls,mup,flowspec}`) (12 retired) | design |
+| 2 | `spec-bgp-one-off-defects-2-bgp-plugins` | `ai/doors/bgp-plugins.md` | 0 (12 fixed) | BGP plugins (`cmd/peer`, `filter_community`, `rib`, `adj_rib_in`, `rr`, `rpki`, `nlri/{ls,mvpn,rtc,vpls,mup,flowspec}`) (12 retired) | closed |
 | 3 | `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` | `ai/doors/le-tooling.md` (+ `bgp-engine.md` / `core.md` for `attribute` unit test) | 8 | `.ci` functional tests, QEMU/Linux Go fixtures, `test/interop/scenarios/`, `internal/le/interoplab/bgp/`, `standards/rfc/short/` enrollment, `docs/architecture/testing/interop.md` (7 retired) | design |
 
 ## Required Reading
@@ -122,11 +122,11 @@ Every defect retired at HEAD is recorded here with exact symbol and commit evide
 
 ### Changed-Wire Census
 
-**Search evidence:** No runtime or wire code is modified by this umbrella (`## Files to Modify` and `## Files to Create` are empty). Every wire-visible change and its paired writer/reader census is owned by Child 1 (`plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md`) and Child 2 (`plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md`).
+**Search evidence:** No runtime or wire code is modified by this umbrella (`## Files to Modify` and `## Files to Create` are empty). Every wire-visible change and its paired writer/reader census is owned by Child 1 (`plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md`) and Child 2 (`spec-bgp-one-off-defects-2-bgp-plugins`, closed).
 
 ### Integration Points
 - `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md` - BGP engine defects (`ai/doors/bgp-engine.md`).
-- `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md` - BGP plugin defects (`ai/doors/bgp-plugins.md`).
+- `spec-bgp-one-off-defects-2-bgp-plugins` - Closed BGP plugin defects (`ai/doors/bgp-plugins.md`).
 - `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` - Functional tests, interop scenarios, and RFC short enrollment (`ai/doors/le-tooling.md`).
 - `spec-rfc2545-readvertise-on-condition-flip` - Closed sibling release fix that delivered RFC 2545 condition-flip re-advertisement (the re-advertisement half of historical AC-10).
 
@@ -182,7 +182,7 @@ Every defect retired at HEAD is recorded here with exact symbol and commit evide
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
 | Child 1 unit tests | `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md` | All BGP engine defects | |
-| Child 2 unit tests | `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md` | All BGP plugin defects | |
+| Child 2 unit tests | `spec-bgp-one-off-defects-2-bgp-plugins` (closed) | All BGP plugin defects | Done |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
@@ -268,7 +268,7 @@ none
 ## Implementation Steps
 
 1. Implement and close `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md` (`ai/doors/bgp-engine.md`).
-2. Implement and close `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md` (`ai/doors/bgp-plugins.md`).
+2. Implement and close `spec-bgp-one-off-defects-2-bgp-plugins` (`ai/doors/bgp-plugins.md`) — closed.
 3. Implement and close `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` (`ai/doors/le-tooling.md`).
 4. Close this umbrella once all three child specs have closed.
 
@@ -277,7 +277,7 @@ none
 All 74 remaining open rows from the original 132-row table (after 33 retired here and 25 retired across Children 1 to 3) are owned by these sibling/child specs (zero work left unowned):
 
 - `plan/release/fixes/spec-bgp-one-off-defects-1-bgp-engine.md` - 54 open BGP engine journal rows (6 retired in Child 1; 21 active engine ACs across reactor, FSM, wire/wireu, BGP config, CLI decode, format/textparse, core BGP attributes, and lockstep `plugins/rs/server_text.go`).
-- `plan/release/fixes/spec-bgp-one-off-defects-2-bgp-plugins.md` - 12 open BGP plugin journal rows (12 retired in Child 2; 12 active plugin ACs across `cmd/peer`, `filter_community`, `rib`, `adj_rib_in`, `rr`, `rpki`, and `nlri/{ls,mvpn,rtc,vpls,mup,flowspec}`).
+- `spec-bgp-one-off-defects-2-bgp-plugins` - Closed; 12 BGP plugin journal rows repaired and 12 retired across `cmd/peer`, `filter_community`, `rib`, `adj_rib_in`, `rr`, `rpki`, and `nlri/{ls,mvpn,rtc,vpls,mup,flowspec}`.
 - `plan/release/fixes/spec-bgp-one-off-defects-3-tests-and-interop.md` - 8 open test/fixture/interop/RFC-short journal rows (7 retired in Child 3; 8 active ACs covering `RFC2545-3-2` unit proof & `new-v6.ci`, `draft-simpson-idr-flowspec-redirect-02` enrollment, Prefix-SID FRR peer difference in `interop.md`, multihop link-local idempotent route setup, `plugin/rfc2545-joint-subnet-frr` QEMU fixture, `bgp-labeled-withdraw-compatibility-frr` OPENSENT 5/0, `rpki-decorator-merge.ci`, and untracked `rib-rail-two-octet-source.ci`).
 - `spec-rfc2545-readvertise-on-condition-flip` - Closed sibling release fix for RFC 2545 condition-flip re-advertisement (`refreshPeerLinkScopes` re-advertise half of historical AC-10).
 
