@@ -3,7 +3,7 @@
     "rid": "RFC8210-7-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery",
-    "unit-sha": "2bb7ad003f6c53ac",
+    "unit-sha": "eecb8afd881f8dac",
     "claim-sha": "770421bb5a66cce3",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.connectAndSync",

@@ -497,7 +497,8 @@ func TestFirstPDUOnConnectionIsAQuery(t *testing.T) {
 
 		_ = conn.Close() // ends readLoop so connectAndSync returns
 		select {
-		case <-done:
+		case err := <-done:
+			t.Logf("done delivered: %v", err)
 		case <-time.After(10 * time.Second):
 			t.Fatal("connectAndSync did not return after the cache closed the connection")
 		}
