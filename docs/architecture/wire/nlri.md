@@ -790,12 +790,15 @@ through inventory and peer-down command parsing.
 An `INET` is never handed to a plugin family's decoder (`appendNLRIJSONValue`).
 Its `Bytes` are the CIDR, not the family's wire form, so a labeled decoder would
 read the prefix octets as a label stack. `WireNLRI.String` names a route of a
-CIDR-keyed family by its prefix, the way `INET.String` does. For labeled unicast,
-the reflector pairs the announcement's `WireNLRI` with the withdrawal's `INET`
-by family and prefix. Under ADD-PATH, both keys also carry the negotiated Path
-Identifier, including zero; the reflector retains the announcement's native
-hex and ADD-PATH framing for peer-down commands. Plain labeled inventory keeps
-its existing CIDR form.
+CIDR-keyed family by its prefix, the way `INET.String` does. For labeled unicast
+and every other wire family, the reflector splits raw announcement and
+withdrawal sections with `nlrisplit.Get` and `nlrisplit.GetWithdraw`, separates
+any negotiated Path Identifier with `nlri.SplitPathID`, and normalizes both arms
+through `nlrisplit.GetPrefixKey`. For labeled unicast, `keyLabeled` strips the
+label stack on announcements and the Compatibility field on withdrawals. Each
+inventory key carries the family, Path Identifier (including zero), and
+normalized prefix key. Every wire entry retains its native hex, with ADD-PATH
+framing when negotiated, for peer-down commands.
 The route server keys both arms by the prefix and Path Identifier
 (`appendOpaqueRecords`, `appendParsedRecords`) and keeps the announcement's
 hex for its peer-down withdrawal. Inventory extraction keeps CIDR scratch in
@@ -805,7 +808,8 @@ Families without CIDR keys do not call the CIDR decoder.
 <!-- source: internal/component/bgp/wireu/mpwire.go -- ParseWithdrawnNLRIs, wrapNLRI -->
 <!-- source: internal/core/bgp/nlri/wire.go -- WireNLRI.String -->
 <!-- source: internal/component/bgp/plugins/rs/server_inventory.go -- appendOpaqueRecords -->
-<!-- source: internal/component/bgp/plugins/rr/withdrawal.go -- walkNLRIsAllocating -->
+<!-- source: internal/component/bgp/plugins/rr/withdrawal.go -- updateWithdrawalMapWire -->
+<!-- source: internal/component/bgp/plugins/rr/stored_membership.go -- nativeInventory, applyInventoryLocked -->
 
 ### Native VPN inventory identity
 

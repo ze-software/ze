@@ -2442,7 +2442,7 @@ live forward preceded authorization.
 <!-- source: internal/component/bgp/plugins/rs/server_validation.go -- processValidation, replayFlowSpecs -->
 <!-- source: internal/component/bgp/plugins/rr/validation.go -- startValidation, replayValidation, replayFlowSpecs -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- handleStructuredState, handleState -->
-<!-- source: internal/component/bgp/plugins/adj_rib_in/rib_replay_path.go -- replayFlowSpecs -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib_replay_path.go -- replayFlowSpecsTo -->
 
 ### Who Reads a Best-Path Change
 

@@ -184,7 +184,8 @@ under the identifier that destination was sent. Toward a destination that
 negotiated ADD-PATH send, that is ze's own identifier, not the source's
 (RFC 7911 Section 2). The reflector's VPN and labeled departures go out the
 same way.
-<!-- source: internal/component/bgp/plugins/rr/withdrawal.go -- walkUnicastNLRIs -->
+<!-- source: internal/component/bgp/plugins/rr/withdrawal.go -- updateWithdrawalMapWire -->
+<!-- source: internal/component/bgp/plugins/rr/stored_membership.go -- nativeInventory, applyInventoryLocked -->
 <!-- source: internal/component/bgp/plugins/rr/rr.go -- sendPeerDown, recoverRouteSel -->
 <!-- source: test/plugin/addpath-departure-rr-addpath-receiver.ci -- unicast departure under ze's identifiers -->
 <!-- source: test/plugin/addpath-departure-rr-addpath-receiver-vpn.ci -- VPNv4 departure under ze's identifiers -->
@@ -411,7 +412,7 @@ export checks. An up whose reason is `attached` replays nothing: a reload
 attached `bgp-adj-rib-in` to a session that was already up, and the peer's
 initial update went out without it.
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- handleStructuredState, handleState -->
-<!-- source: internal/component/bgp/plugins/adj_rib_in/rib_replay_path.go -- replayFlowSpecs -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib_replay_path.go -- replayFlowSpecsTo -->
 
 The route server and reflector advertise the same `bgp-peer-up-replay` role
 at startup. Adj-RIB-In consumes that claim during configure, before peers
