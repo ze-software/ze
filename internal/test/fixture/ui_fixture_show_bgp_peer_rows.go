@@ -470,6 +470,41 @@ system {
 		); err != nil {
 			return err
 		}
+
+		// Under the 2026-12-06 layout decision, selecting one peer renders
+		// vertically as key-value rows while selecting multiple peers renders
+		// horizontally as a columnar table.
+		oneRendered, err := cli(ctx, fixture, cliEnv, oneCommand+" | text")
+		if err != nil {
+			return err
+		}
+		oneFirstLine, _, _ := strings.Cut(oneRendered, "\n")
+		oneFirstFields := strings.Fields(oneFirstLine)
+		if err := fixture.Observe(
+			len(oneFirstFields) >= 2 && oneFirstFields[0] == test.addressKey && oneFirstFields[1] == addrTestNet1First,
+			"%s | text did not render single peer vertically: first line = %q\nfull:\n%s",
+			oneCommand,
+			oneFirstLine,
+			oneRendered,
+		); err != nil {
+			return err
+		}
+
+		severalRendered, err := cli(ctx, fixture, cliEnv, severalCommand+" | text")
+		if err != nil {
+			return err
+		}
+		severalFirstLine, _, _ := strings.Cut(severalRendered, "\n")
+		severalFirstFields := strings.Fields(severalFirstLine)
+		if err := fixture.Observe(
+			slices.Contains(severalFirstFields, test.addressKey) && slices.Contains(severalFirstFields, fieldState),
+			"%s | text did not render multi-peer header horizontally: first line = %q\nfull:\n%s",
+			severalCommand,
+			severalFirstLine,
+			severalRendered,
+		); err != nil {
+			return err
+		}
 	}
 
 	if err := daemon.Stop(); err != nil {

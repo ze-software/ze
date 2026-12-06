@@ -252,11 +252,11 @@ system {
 		return fmt.Errorf("show bgp | text exit=%d: %s%s", code, out, stderr)
 	}
 
-	// The peer table is the value of the outer record's peers key, so its
-	// header shares a line with that key. connections-dropped identifies the
-	// header unambiguously because no value in the table carries that text,
-	// and the column has no heading of its own. The other columns are headed
-	// by the headings the command declares, so each is mapped back to its key.
+	// The peer table renders full-width below the "peers:" heading line.
+	// connections-dropped identifies its header unambiguously because no value
+	// in the table carries that text, and the column has no heading of its own.
+	// The other columns are headed by the headings the command declares, so each
+	// is mapped back to its key.
 	var header []string
 	for line := range strings.SplitSeq(out, "\n") {
 		if strings.Contains(line, columnConnectionsDropped) {
@@ -289,9 +289,15 @@ system {
 	}
 
 	// The outer record carries its own order because it and the peer rows both
-	// hold an uptime key in a different place.
+	// hold an uptime key in a different place. Under the 2026-12-06 layout
+	// decision, the scalar block sits above a "\n\npeers:\n" heading and the
+	// peer table renders full-width below it.
+	outerBlock, _, foundPeers := strings.Cut(out, "\n\n"+aliasPeers+":\n")
+	if !foundPeers {
+		return fmt.Errorf("missing %s section heading below scalar summary block: %q", aliasPeers, out)
+	}
 	var record []string
-	for line := range strings.SplitSeq(out, "\n") {
+	for line := range strings.SplitSeq(outerBlock, "\n") {
 		if line == "" {
 			continue
 		}

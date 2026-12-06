@@ -42,9 +42,13 @@ expect=stdout:pattern=name: request mrt dump-rib
 reject=stdout:pattern=name: static
 
 cmd=foreground:seq=3:exec=ze cli -c "show plugin declarations | match mrt | table":exit=0
-# The table rendering gives `state` a column of its own, and the row reads
-# under it. Its nested cell carries the command the two encodings carry.
-expect=stdout:pattern=name +\S kind +\S state
-expect=stdout:pattern=mrt +\S internal \S declared
-expect=stdout:pattern=request mrt dump-rib +\S Write the current RIB
+# `match mrt` selects a single plugin carrying a single command, so both render
+# vertically as key-value boxes with `commands:` placed full-width below the
+# plugin's scalar fields.
+expect=stdout:pattern=\S name +\S mrt +\S
+expect=stdout:pattern=\S kind +\S internal +\S
+expect=stdout:pattern=\S state +\S declared +\S
+expect=stdout:pattern=(?m)^commands:$
+expect=stdout:pattern=\S name +\S request mrt dump-rib +\S
+expect=stdout:pattern=\S short-help +\S Write the current RIB
 reject=stdout:pattern=\bstatic\b

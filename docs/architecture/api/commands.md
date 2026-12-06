@@ -4284,13 +4284,21 @@ A command can also declare a heading for a column of a row table, with
 `RegisterTableColumnLabels`. `show bgp` heads its peer rows as an operator
 expects to read a session summary: `address` as `Neighbor`, `remote-as` as
 `Remote AS`, `accepted-prefixes` as `PfxRcd`, and so on. A heading may hold
-spaces. It replaces the key in the header row of `| table` and `| text` alone.
-The key a record line starts with keeps its name, and `| display`, `| fill`,
+spaces. It replaces the key in the header row of `| table` and `| text` alone,
+and on the key column when a single-object list renders vertically as key-value
+rows. The key a top-level record line starts with keeps its name, and `| display`, `| fill`,
 `| json`, `| ndjson` and `| yaml` read and write the original keys.
 A program or a test that reads the rendered header therefore reads headings,
 and one that splits a header line on spaces splits a heading in two.
+
+In `| text` and `| table`, a record holding scalar keys beside one or more
+nested lists renders its scalar key-value block above and places each nested
+list full-width below under a `<key>:` heading. A list holding a single object
+renders vertically as key-value rows instead of horizontal columns, while a
+list of two or more objects stays columnar. Structured formats (`| json`,
+`| yaml`, `| ndjson`, `| raw`) keep the underlying data shape unchanged.
 <!-- source: internal/component/command/column_order.go -- RegisterTableColumnValues, RegisterTableColumnLabels -->
-<!-- source: internal/component/command/pipe_table.go -- tableStyle.heading -->
+<!-- source: internal/component/command/pipe_table.go -- tableStyle.heading, tableStyle.renderRecord, tableStyle.renderList -->
 <!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- registerPipeFilters -->
 
 A command declares one order per record shape. `show bgp` renders an

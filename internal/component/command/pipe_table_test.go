@@ -393,6 +393,29 @@ func headerFields(t *testing.T, rendered string) []string {
 	return nil
 }
 
+// recordFieldOrder returns the key column of each row in a vertical key-value
+// text or table rendering.
+func recordFieldOrder(t *testing.T, rendered string) []string {
+	t.Helper()
+	var keys []string
+	for line := range strings.SplitSeq(rendered, "\n") {
+		line = strings.Map(func(r rune) rune {
+			if strings.ContainsRune("│┌┐└┘├┤┬┴┼─", r) {
+				return ' '
+			}
+			return r
+		}, line)
+		fields := strings.Fields(line)
+		if len(fields) > 0 {
+			keys = append(keys, fields[0])
+		}
+	}
+	if len(keys) == 0 {
+		t.Fatalf("no key-value rows in %q", rendered)
+	}
+	return keys
+}
+
 // VALIDATES: declared columns render in the declared order, not alphabetically (AC-1).
 // PREVENTS: a registration that is resolved and then ignored by the renderer.
 //
@@ -403,7 +426,7 @@ func TestRenderListDeclaredOrder(t *testing.T) {
 	t.Cleanup(ResetColumnsForTest)
 	RegisterColumns([]string{"show test peers"}, ColumnOrder{"state", "address", "uptime", "remote-as"})
 
-	payload := `{"peers":[{"address":"192.0.2.1","remote-as":65001,"state":"established","uptime":"1h0m0s"}]}`
+	payload := `{"peers":[{"address":"192.0.2.1","remote-as":65001,"state":"established","uptime":"1h0m0s"},{"address":"192.0.2.2","remote-as":65002,"state":"idle","uptime":"0s"}]}`
 	want := []string{"state", "address", "uptime", "remote-as"}
 
 	for _, input := range []string{"show test peers | text", "show test peers | table"} {
@@ -423,7 +446,7 @@ func TestRenderListUndeclaredKeysFollowAlphabetically(t *testing.T) {
 	t.Cleanup(ResetColumnsForTest)
 	RegisterColumns([]string{"show test peers"}, ColumnOrder{"state", "address"})
 
-	payload := `{"peers":[{"address":"192.0.2.1","description":"transit","state":"established","uptime":"1h0m0s"}]}`
+	payload := `{"peers":[{"address":"192.0.2.1","description":"transit","state":"established","uptime":"1h0m0s"},{"address":"192.0.2.2","description":"peering","state":"idle","uptime":"0s"}]}`
 	want := []string{"state", "address", "description", "uptime"}
 
 	got := headerFields(t, renderThroughPipes(t, "show test peers | text", payload))
@@ -439,7 +462,7 @@ func TestRenderListNoDeclarationUnchanged(t *testing.T) {
 	t.Cleanup(ResetColumnsForTest)
 	RegisterColumns([]string{"show test peers"}, ColumnOrder{"state", "address"})
 
-	payload := `{"peers":[{"address":"192.0.2.1","description":"transit","state":"established","uptime":"1h0m0s"}]}`
+	payload := `{"peers":[{"address":"192.0.2.1","description":"transit","state":"established","uptime":"1h0m0s"},{"address":"192.0.2.2","description":"peering","state":"idle","uptime":"0s"}]}`
 
 	if got, want := renderThroughPipes(t, "show other peers | table", payload), ApplyTable(payload); got != want {
 		t.Errorf("undeclared command rendered %q, want the alphabetical rendering %q", got, want)
@@ -482,7 +505,7 @@ func TestDeclaredColumnUnknownKeyIsInert(t *testing.T) {
 	t.Cleanup(ResetColumnsForTest)
 	RegisterColumns([]string{"show test peers"}, ColumnOrder{"state", "routes-sent", "address"})
 
-	payload := `{"peers":[{"address":"192.0.2.1","description":"transit","state":"established"}]}`
+	payload := `{"peers":[{"address":"192.0.2.1","description":"transit","state":"established"},{"address":"192.0.2.2","description":"peering","state":"idle"}]}`
 	rendered := renderThroughPipes(t, "show test peers | text", payload)
 
 	got := headerFields(t, rendered)
@@ -527,21 +550,19 @@ func TestRenderPicksOrderMatchingTheRecordShape(t *testing.T) {
 	payload := `{"summary":{"local-as":65000,"peers":[{"address":"192.0.2.1","state":"established","uptime":"1h0m0s"}],"router-id":"192.0.2.254","uptime":"2h0m0s"}}`
 	rendered := renderThroughPipes(t, "show test summary | text", payload)
 
-	var outer []string
-	for line := range strings.SplitSeq(strings.TrimSpace(rendered), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) > 0 && !strings.HasPrefix(line, " ") {
-			outer = append(outer, fields[0])
-		}
+	outerBlock, peerBlock, found := strings.Cut(rendered, "\n\npeers:\n")
+	if !found {
+		t.Fatalf("missing peers section heading below scalar block:\n%q", rendered)
 	}
-	wantOuter := []string{"router-id", "local-as", "uptime", "peers"}
+	outer := recordFieldOrder(t, outerBlock)
+	wantOuter := []string{"router-id", "local-as", "uptime"}
 	if !slices.Equal(outer, wantOuter) {
 		t.Errorf("outer record keys = %v, want %v", outer, wantOuter)
 	}
-	peerHeader := strings.Index(rendered, "address")
-	stateAt := strings.Index(rendered, "state")
-	if peerHeader < 0 || stateAt < peerHeader {
-		t.Errorf("the peer rows did not take the peer-row order: %q", rendered)
+	peerKeys := recordFieldOrder(t, peerBlock)
+	wantPeer := []string{"address", "state", "uptime"}
+	if !slices.Equal(peerKeys, wantPeer) {
+		t.Errorf("peer record keys = %v, want %v", peerKeys, wantPeer)
 	}
 }
 
@@ -698,4 +719,200 @@ func TestApplyTableNullIsEmptyNotGoNil(t *testing.T) {
 			}
 		})
 	}
+}
+
+// VALIDATES: a single-object list renders vertically as key-value rows in both
+// table and text modes, keeping declared column order and labels.
+// PREVENTS: wide single-row columnar tables when one item is selected.
+func TestRenderSingleObjectListRendersVertically(t *testing.T) {
+	ResetColumnsForTest()
+	restoreLabels := tableColumnLabels.emptyForTest()
+	t.Cleanup(func() {
+		restoreLabels()
+		ResetColumnsForTest()
+	})
+	RegisterColumns([]string{"show test stats"}, ColumnOrder{"address", "state", "updates-received"})
+	RegisterTableColumnLabels([]string{"show test stats"}, map[string]string{
+		"address": "Neighbor",
+		"state":   "State",
+	})
+
+	payload := `{"peers":[{"address":"192.0.2.1","state":"established","updates-received":42}]}`
+
+	textOut := renderThroughPipes(t, "show test stats | text", payload)
+	wantText := "Neighbor          192.0.2.1\nState             established\nupdates-received  42\n"
+	if textOut != wantText {
+		t.Errorf("single-item text =\n%q\nwant:\n%q", textOut, wantText)
+	}
+
+	tableOut := renderThroughPipes(t, "show test stats | table", payload)
+	// Vertical key-value box has no column-header separator row (├...┤).
+	if strings.Contains(tableOut, "├") {
+		t.Errorf("single-item table drew a columnar header separator:\n%s", tableOut)
+	}
+	lines := strings.Split(strings.TrimRight(tableOut, "\n"), "\n")
+	// top border + 3 key-value rows + bottom border = 5 lines.
+	if len(lines) != 5 {
+		t.Fatalf("single-item table had %d lines, want 5:\n%s", len(lines), tableOut)
+	}
+	if !strings.Contains(lines[1], "Neighbor") || !strings.Contains(lines[1], "192.0.2.1") {
+		t.Errorf("line 1 = %q, want Neighbor and 192.0.2.1", lines[1])
+	}
+	if !strings.Contains(lines[2], "State") || !strings.Contains(lines[2], "established") {
+		t.Errorf("line 2 = %q, want State and established", lines[2])
+	}
+	if !strings.Contains(lines[3], "updates-received") || !strings.Contains(lines[3], "42") {
+		t.Errorf("line 3 = %q, want updates-received and 42", lines[3])
+	}
+}
+
+// VALIDATES: a record holding scalar fields beside a nested list renders its
+// scalar block above and the list full-width below under a "<key>:" heading,
+// in both text and table modes, with multi-item lists columnar and single-item
+// lists vertical.
+// PREVENTS: the longest scalar key indenting every line of the peer table or
+// stretching the outer box in | table to the full width of the nested list.
+func TestRenderRecordPlacesNestedListFullWidthBelowScalars(t *testing.T) {
+	ResetColumnsForTest()
+	t.Cleanup(ResetColumnsForTest)
+	RegisterColumns([]string{"show test overview"},
+		ColumnOrder{"address", "state"},
+		ColumnOrder{"router-id", "peer-outgoing-buffer-bytes", "peers"},
+	)
+
+	twoPeers := `{"router-id":"192.0.2.254","peer-outgoing-buffer-bytes":8192,` +
+		`"peers":[{"address":"192.0.2.1","state":"established"},{"address":"192.0.2.2","state":"idle"}]}`
+
+	textOut := renderThroughPipes(t, "show test overview | text", twoPeers)
+	wantText := "router-id                   192.0.2.254\n" +
+		"peer-outgoing-buffer-bytes  8192\n" +
+		"\n" +
+		"peers:\n" +
+		"address    state\n" +
+		"192.0.2.1  established\n" +
+		"192.0.2.2  idle\n"
+	if textOut != wantText {
+		t.Errorf("mixed record text =\n%q\nwant:\n%q", textOut, wantText)
+	}
+
+	tableOut := renderThroughPipes(t, "show test overview | table", twoPeers)
+	// Two separate boxes: one narrow scalar box above, one peer table below.
+	if got := strings.Count(tableOut, "┌"); got != 2 {
+		t.Errorf("mixed record table had %d top-left borders, want 2:\n%s", got, tableOut)
+	}
+	if !strings.Contains(tableOut, "\n\npeers:\n┌") {
+		t.Errorf("mixed record table did not place peers box under heading:\n%s", tableOut)
+	}
+
+	onePeer := `{"router-id":"192.0.2.254","peer-outgoing-buffer-bytes":8192,` +
+		`"peers":[{"address":"192.0.2.1","state":"established"}]}`
+	onePeerText := renderThroughPipes(t, "show test overview | text", onePeer)
+	wantOnePeerText := "router-id                   192.0.2.254\n" +
+		"peer-outgoing-buffer-bytes  8192\n" +
+		"\n" +
+		"peers:\n" +
+		"address  192.0.2.1\n" +
+		"state    established\n"
+	if onePeerText != wantOnePeerText {
+		t.Errorf("mixed record with 1 peer text =\n%q\nwant:\n%q", onePeerText, wantOnePeerText)
+	}
+}
+
+// VALIDATES: edge cases of mixed-record and single-object-list rendering:
+// nested maps/lists with aligned box widths, zero-scalar multi-list records,
+// empty lists staying in the scalar block, outer vs nested heading scope,
+// empty/pipe-only single-element arrays, and unchanged structured formats.
+// PREVENTS: ragged boxes, leading blank lines, heading leaks onto outer keys,
+// or regressions in json/yaml/ndjson/raw output.
+func TestRenderLayoutEdgeCases(t *testing.T) {
+	t.Run("single-object with nested map and nested lists aligns boxes", func(t *testing.T) {
+		payload := `[{"name":"mrt","meta":{"kind":"internal"},"commands":[{"name":"dump","desc":"write"}],` +
+			`"events":[{"type":"a","v":1},{"type":"b","v":2}]}]`
+		textOut := applyTableStyled(payload, tableStyle{plain: true})
+		if !strings.Contains(textOut, "\n\ncommands:\n") || !strings.Contains(textOut, "\n\nevents:\n") {
+			t.Errorf("nested lists missing section headings:\n%q", textOut)
+		}
+		if !strings.Contains(textOut, "desc  write") {
+			t.Errorf("nested 1-item list did not render vertically:\n%q", textOut)
+		}
+		if !strings.Contains(textOut, "type  v\na     1\nb     2\n") {
+			t.Errorf("nested 2-item list did not render columnar:\n%q", textOut)
+		}
+
+		tableOut := applyTableStyled(payload, tableStyle{})
+		// Check each box-drawn block has uniform rune width on all its lines.
+		var blockWidth int
+		for line := range strings.SplitSeq(tableOut, "\n") {
+			if strings.HasPrefix(line, "┌") {
+				blockWidth = len([]rune(line))
+				continue
+			}
+			if strings.HasPrefix(line, "│") || strings.HasPrefix(line, "├") || strings.HasPrefix(line, "└") {
+				if got := len([]rune(line)); got != blockWidth {
+					t.Errorf("box line width %d != %d: %q\nfull:\n%s", got, blockWidth, line, tableOut)
+				}
+			}
+		}
+	})
+
+	t.Run("zero scalars with two lists has no leading blank line", func(t *testing.T) {
+		payload := `{"alpha":[{"k":"1"}],"beta":[{"k":"2"},{"k":"3"}]}`
+		got := applyTableStyled(payload, tableStyle{plain: true})
+		want := "alpha:\nk  1\n\nbeta:\nk\n2\n3\n"
+		if got != want {
+			t.Errorf("got:\n%q\nwant:\n%q", got, want)
+		}
+	})
+
+	t.Run("empty list stays in scalar block", func(t *testing.T) {
+		payload := `{"router-id":"192.0.2.1","peers":[]}`
+		got := applyTableStyled(payload, tableStyle{plain: true})
+		want := "peers      \nrouter-id  192.0.2.1\n"
+		if got != want {
+			t.Errorf("got:\n%q\nwant:\n%q", got, want)
+		}
+	})
+
+	t.Run("shared key uses raw name on outer record and heading on 1-item list", func(t *testing.T) {
+		ResetColumnsForTest()
+		restoreLabels := tableColumnLabels.emptyForTest()
+		t.Cleanup(func() {
+			restoreLabels()
+			ResetColumnsForTest()
+		})
+		RegisterTableColumnLabels([]string{"show test shared"}, map[string]string{"local-as": "Local AS"})
+		payload := `{"local-as":65000,"peers":[{"local-as":65001}]}`
+		got := renderThroughPipes(t, "show test shared | text", payload)
+		want := "local-as  65000\n\npeers:\nLocal AS  65001\n"
+		if got != want {
+			t.Errorf("got:\n%q\nwant:\n%q", got, want)
+		}
+	})
+
+	t.Run("empty or pipe-only single-object array returns empty marker", func(t *testing.T) {
+		for _, payload := range []string{`[{}]`, `[{"pipe":{"match":"x"}}]`} {
+			if got := applyTableStyled(payload, tableStyle{plain: true}); got != emptyMarker {
+				t.Errorf("%s text = %q, want %q", payload, got, emptyMarker)
+			}
+			if got := applyTableStyled(payload, tableStyle{}); got != emptyMarker {
+				t.Errorf("%s table = %q, want %q", payload, got, emptyMarker)
+			}
+		}
+	})
+
+	t.Run("structured formats stay unchanged for mixed and single-item payloads", func(t *testing.T) {
+		payload := `{"router-id":"192.0.2.254","peers":[{"address":"192.0.2.1","state":"established"}]}`
+		if got := renderThroughPipes(t, "show test overview | raw", payload); got != payload {
+			t.Errorf("| raw changed: got %q, want %q", got, payload)
+		}
+		if got := renderThroughPipes(t, "show test overview | json", payload); got != applyJSON(payload, jsonPretty) {
+			t.Errorf("| json changed: got %q", got)
+		}
+		if got := renderThroughPipes(t, "show test overview | yaml", payload); got != applyYAML(payload) {
+			t.Errorf("| yaml changed: got %q", got)
+		}
+		if got := renderThroughPipes(t, "show test overview | ndjson", payload); got != applyNDJSON(payload) {
+			t.Errorf("| ndjson changed: got %q", got)
+		}
+	})
 }

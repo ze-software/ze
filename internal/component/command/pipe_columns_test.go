@@ -193,7 +193,7 @@ func TestColumnOpsSurviveFoldFiltersOnFilteredCommand(t *testing.T) {
 		}
 	}
 
-	got := headerFields(t, renderThroughPipes(t, "show test rib | display state address | text", columnsPayload))
+	got := recordFieldOrder(t, renderThroughPipes(t, "show test rib | display state address | text", columnsPayload))
 	want := []string{"state", "address"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want %v: the request did not reach the renderer", got, want)
@@ -209,7 +209,7 @@ func TestDisplayAloneSelectsAndSequences(t *testing.T) {
 	t.Cleanup(ResetColumnsForTest)
 
 	for _, input := range []string{"show test peers | display state address | text", "show test peers | display state address | table"} {
-		got := headerFields(t, renderThroughPipes(t, input, columnsPayload))
+		got := recordFieldOrder(t, renderThroughPipes(t, input, columnsPayload))
 		want := []string{"state", "address"}
 		if !slices.Equal(got, want) {
 			t.Errorf("%q header = %v, want %v", input, got, want)
@@ -232,13 +232,13 @@ func TestDisplayThenFillAlpha(t *testing.T) {
 	ResetColumnsForTest()
 	t.Cleanup(ResetColumnsForTest)
 
-	got := headerFields(t, renderThroughPipes(t, "show test peers | display state address | fill alpha | text", columnsPayload))
+	got := recordFieldOrder(t, renderThroughPipes(t, "show test peers | display state address | fill alpha | text", columnsPayload))
 	want := []string{"state", "address", "description", "remote-as", "uptime"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want the displayed fields then the rest by name %v", got, want)
 	}
 
-	got = headerFields(t, renderThroughPipes(t, "show test peers | display state address | fill alpha reverse | text", columnsPayload))
+	got = recordFieldOrder(t, renderThroughPipes(t, "show test peers | display state address | fill alpha reverse | text", columnsPayload))
 	want = []string{"state", "address", "uptime", "remote-as", "description"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want the rest in reverse name order %v", got, want)
@@ -254,7 +254,7 @@ func TestFillAloneOrdersEveryField(t *testing.T) {
 	t.Cleanup(ResetColumnsForTest)
 	RegisterColumns([]string{"show test peers"}, ColumnOrder{"state", "address"})
 
-	got := headerFields(t, renderThroughPipes(t, "show test peers | fill alpha | text", columnsPayload))
+	got := recordFieldOrder(t, renderThroughPipes(t, "show test peers | fill alpha | text", columnsPayload))
 	want := []string{"address", "description", "remote-as", "state", "uptime"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want every field by name %v", got, want)
@@ -273,14 +273,14 @@ func TestDisplayOverridesRegisteredOrder(t *testing.T) {
 		ColumnOrder{"address", "description", "remote-as", "state", "uptime"},
 	)
 
-	got := headerFields(t, renderThroughPipes(t, "show test peers | display uptime state | fill alpha | text", columnsPayload))
+	got := recordFieldOrder(t, renderThroughPipes(t, "show test peers | display uptime state | fill alpha | text", columnsPayload))
 	want := []string{"uptime", "state", "address", "description", "remote-as"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want the operator's order then the rest %v", got, want)
 	}
 
 	// The declared order still governs when the operator asks for nothing.
-	declared := headerFields(t, renderThroughPipes(t, "show test peers | text", columnsPayload))
+	declared := recordFieldOrder(t, renderThroughPipes(t, "show test peers | text", columnsPayload))
 	wantDeclared := []string{"address", "description", "remote-as", "state", "uptime"}
 	if !slices.Equal(declared, wantDeclared) {
 		t.Errorf("header = %v, want the declared order %v", declared, wantDeclared)
@@ -296,7 +296,7 @@ func TestDisplayUnknownFieldIsInert(t *testing.T) {
 	t.Cleanup(ResetColumnsForTest)
 
 	rendered := renderThroughPipes(t, "show test peers | display state routes-sent | fill alpha | text", columnsPayload)
-	got := headerFields(t, rendered)
+	got := recordFieldOrder(t, rendered)
 	want := []string{"state", "address", "description", "remote-as", "uptime"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want %v", got, want)
@@ -305,7 +305,7 @@ func TestDisplayUnknownFieldIsInert(t *testing.T) {
 		t.Errorf("a name absent from the payload created a column: %q", rendered)
 	}
 
-	got = headerFields(t, renderThroughPipes(t, "show test peers | display state routes-sent | text", columnsPayload))
+	got = recordFieldOrder(t, renderThroughPipes(t, "show test peers | display state routes-sent | text", columnsPayload))
 	want = []string{"state"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want only the name that matched %v", got, want)
@@ -518,7 +518,7 @@ func TestDisplayKeepsTheDeclaredOrderOfAnUnnamedNestedRecord(t *testing.T) {
 	)
 
 	payload := `{"peers":[{"accepted-prefixes":3,"address":"192.0.2.1","state":"established"}],"router-id":"192.0.2.254"}`
-	header := headerFields(t, renderThroughPipes(t, "show test summary | display peers | text", payload))
+	header := recordFieldOrder(t, renderThroughPipes(t, "show test summary | display peers | text", payload))
 	if len(header) != 0 && header[0] == "peers" {
 		header = header[1:]
 	}
@@ -567,19 +567,19 @@ func TestFillDefaultUsesTheDeclaredOrderForTheRemainder(t *testing.T) {
 		ColumnOrder{"state", "address", "description", "uptime", "remote-as"},
 	)
 
-	got := headerFields(t, renderThroughPipes(t, "show test peers | display state address | fill | text", columnsPayload))
+	got := recordFieldOrder(t, renderThroughPipes(t, "show test peers | display state address | fill | text", columnsPayload))
 	want := []string{"state", "address", "description", "uptime", "remote-as"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want the remainder in the declared order %v", got, want)
 	}
 
-	got = headerFields(t, renderThroughPipes(t, "show test peers | display state address | fill alpha | text", columnsPayload))
+	got = recordFieldOrder(t, renderThroughPipes(t, "show test peers | display state address | fill alpha | text", columnsPayload))
 	want = []string{"state", "address", "description", "remote-as", "uptime"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want alpha to force name order over the declaration %v", got, want)
 	}
 
-	got = headerFields(t, renderThroughPipes(t, "show test peers | display state address | fill reverse | text", columnsPayload))
+	got = recordFieldOrder(t, renderThroughPipes(t, "show test peers | display state address | fill reverse | text", columnsPayload))
 	want = []string{"state", "address", "remote-as", "uptime", "description"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want the declared remainder reversed %v", got, want)
@@ -587,7 +587,7 @@ func TestFillDefaultUsesTheDeclaredOrderForTheRemainder(t *testing.T) {
 
 	// A command that declared nothing leaves the remainder by name.
 	ResetColumnsForTest()
-	got = headerFields(t, renderThroughPipes(t, "show test peers | display state address | fill | text", columnsPayload))
+	got = recordFieldOrder(t, renderThroughPipes(t, "show test peers | display state address | fill | text", columnsPayload))
 	want = []string{"state", "address", "description", "remote-as", "uptime"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want name order where no order is declared %v", got, want)
@@ -612,7 +612,7 @@ func TestFillDefaultAloneMatchesTheBuiltInOrder(t *testing.T) {
 		t.Errorf("| fill changed the built-in answer:\nplain  = %q\nfilled = %q", plain, filled)
 	}
 
-	got := headerFields(t, renderThroughPipes(t, "show test peers | fill reverse | text", columnsPayload))
+	got := recordFieldOrder(t, renderThroughPipes(t, "show test peers | fill reverse | text", columnsPayload))
 	want := []string{"remote-as", "uptime", "description", "address", "state"}
 	if !slices.Equal(got, want) {
 		t.Errorf("header = %v, want the declared order reversed %v", got, want)
@@ -781,5 +781,40 @@ func TestDisplayWithNothingInCommonIsRefused(t *testing.T) {
 	}
 	if !strings.HasPrefix(msg, "display ") {
 		t.Errorf("refusal %q does not name the operator", msg)
+	}
+}
+
+// VALIDATES: `| display` and `| fill` sequence columns over multi-row columnar
+// tables in both text and table modes, complementing the single-row vertical
+// tests above.
+// PREVENTS: a regression in renderList's multi-row columnar branch going
+// unseen because columnsPayload holds a single peer.
+func TestDisplayAndFillOverMultiRowColumnarTable(t *testing.T) {
+	ResetColumnsForTest()
+	t.Cleanup(ResetColumnsForTest)
+	RegisterColumns([]string{"show test peers"},
+		ColumnOrder{"state", "address", "description", "uptime", "remote-as"},
+	)
+
+	const twoPeers = `{"peers":[` +
+		`{"address":"192.0.2.1","description":"transit","remote-as":65001,"state":"established","uptime":"1h0m0s"},` +
+		`{"address":"192.0.2.2","description":"peering","remote-as":65002,"state":"idle","uptime":"0s"}` +
+		`]}`
+
+	for _, tc := range []struct {
+		chain string
+		want  []string
+	}{
+		{"show test peers | display state address | text", []string{"state", "address"}},
+		{"show test peers | display state address | table", []string{"state", "address"}},
+		{"show test peers | display state address | fill | text", []string{"state", "address", "description", "uptime", "remote-as"}},
+		{"show test peers | display state address | fill alpha | text", []string{"state", "address", "description", "remote-as", "uptime"}},
+		{"show test peers | display state address | fill reverse | text", []string{"state", "address", "remote-as", "uptime", "description"}},
+		{"show test peers | fill alpha | text", []string{"address", "description", "remote-as", "state", "uptime"}},
+	} {
+		got := headerFields(t, renderThroughPipes(t, tc.chain, twoPeers))
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%q header = %v, want %v", tc.chain, got, tc.want)
+		}
 	}
 }

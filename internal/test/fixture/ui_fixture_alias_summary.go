@@ -222,12 +222,11 @@ func aliasSummaryRunAssertions(ctx context.Context, daemon *aliasSummaryDaemon, 
 		return fmt.Errorf("the second peer row is missing from `| summary`: %q", only)
 	}
 
-	// "peers" is a prefix of two aggregate keys, so look for the rows array by
-	// checking the key at the start of each non-empty line.
+	// "peers" is a prefix of two aggregate keys, so look for the section
+	// heading line that introduces the full-width peer table below the scalars.
 	rowsKept := false
 	for line := range strings.SplitSeq(only, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) != 0 && fields[0] == aliasPeers {
+		if strings.TrimSpace(line) == aliasPeers+":" {
 			rowsKept = true
 			break
 		}

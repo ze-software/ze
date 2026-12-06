@@ -27,11 +27,18 @@ set cli format          # shows the current default
 
 | Format | Description |
 |--------|-------------|
-| `text` | Space-aligned columns, no box-drawing (default) |
-| `table` | Box-drawing table |
+| `text` | Space-aligned columns and key-value rows, no box-drawing (default) |
+| `table` | Box-drawing table and key-value boxes |
 | `json` | Pretty-printed JSON |
 | `yaml` | YAML output |
 | `ndjson` | One compact JSON object per line |
+
+In `text` and `table`, a record carrying scalar totals beside a nested list
+(such as `show bgp`) prints the scalar key-value block first and each nested
+list full-width below under its `<key>:` heading. A list containing a single
+object renders vertically as key-value rows so wide single-item answers fit the
+terminal, while multi-item lists render as columnar tables.
+<!-- source: internal/component/command/pipe_table.go -- tableStyle.renderRecord, tableStyle.renderList -->
 
 The choice persists for the session via the `ze.cli.format` setting; it can
 also be set permanently through YANG config.
@@ -243,17 +250,9 @@ comparison.
 declares, and every column it does not name after those, alphabetically. A
 command that declares nothing renders every column alphabetically, as before.
 
-`show bgp` declares the order an operator reads a peer in:
-
-```
-address  name  description  group  remote-as  peer-type
-state  uptime  state-changed  last-error
-routes-received  routes-accepted  routes-sent
-updates-received  updates-sent  keepalives-received  keepalives-sent
-eor-received  eor-sent  connections-dropped
-```
-
-The columns come in the order you read a peer in:
+`show bgp` declares the order an operator reads a peer in, and
+`ze help command "show bgp" --json` prints it whole under `column-orders`. The
+columns come in the order you read a peer in:
 
 - which peer the row is about
 - whether the session is up, and why it last went down
@@ -309,6 +308,9 @@ show bgp peer list | fill alpha reverse            # every column, reverse by na
 The two operators are independent. `| display` names the fields that lead, and
 `| fill` says what happens to the ones it did not name. With no `| display`
 every column is a remaining column, so `| fill alpha` sorts the whole table.
+A nested record that holds none of the fields you displayed is kept whole, in
+the command's own order: `show bgp | display peers` keeps every peer column,
+and each row still leads with the peer's address.
 
 Each takes one type of argument, and that is deliberate: `| display` takes field
 names, `| fill` takes keywords. A token that is a field name in one position and
@@ -335,16 +337,19 @@ show bgp peer list | display state name | json     # two fields per peer
 ### A name for a chain: pipe aliases
 
 Some selections are worth a name. `show bgp` answers its aggregate
-fields and its peer rows side by side, and an operator usually wants one half:
+fields and its peer rows side by side, and an operator usually wants either the
+rows alone or a compact view of both:
 
 ```
-show bgp | peers      # the peer rows, as a table
-show bgp | summary    # router-id, local AS, uptime and the peer counts
+show bgp | peers      # the complete peer rows, as a table
+show bgp | summary    # router and table counters, and a compact session table
 ```
 
 Each is a name for a `| display` you would otherwise type in full. `| peers` is
-`| display peers`, and `| summary` names the five aggregate fields. Press Tab
-after the pipe character and both are offered beside the operators.
+`| display peers`. `| summary` names the router and table aggregates and the
+session columns of each peer row: state, peer state, reason, up/down time,
+message counters, queue depths and prefix counts. Press Tab after the pipe
+character and both are offered beside the operators.
 
 An alias is fixed at registration, which keeps it readable:
 

@@ -230,16 +230,82 @@ func (s tableStyle) renderMapOfMaps(m map[string]any, childKeys []string) string
 	return b.String()
 }
 
-// renderRecord renders a map as a two-column key-value table.
-func (s tableStyle) renderRecord(m map[string]any) string {
-	keys := s.orderKeys(tableSortedKeys(m))
+// objectList returns the non-empty slice when v is a list of JSON objects.
+func objectList(v any) ([]any, bool) {
+	arr, ok := v.([]any)
+	if !ok {
+		return nil, false
+	}
+	if len(arr) == 0 {
+		return nil, false
+	}
+	if _, ok := arr[0].(map[string]any); !ok {
+		return nil, false
+	}
+	return arr, true
+}
 
+// renderRecord renders a map as a two-column key-value table, placing any
+// sibling object lists full-width below the scalar block under a "<key>:"
+// heading.
+func (s tableStyle) renderRecord(m map[string]any) string {
+	return s.renderRecordWithHeadings(m, false)
+}
+
+func (s tableStyle) renderRecordWithHeadings(m map[string]any, useHeadings bool) string {
+	keys := s.orderKeys(tableSortedKeys(m))
+	if len(keys) == 0 {
+		return emptyMarker
+	}
+
+	type listSection struct {
+		key string
+		arr []any
+	}
+	var scalarKeys []string
+	var lists []listSection
+	for _, k := range keys {
+		if arr, isList := objectList(m[k]); isList {
+			lists = append(lists, listSection{key: k, arr: arr})
+			continue
+		}
+		scalarKeys = append(scalarKeys, k)
+	}
+
+	if len(lists) == 0 {
+		return s.renderKeyValues(m, scalarKeys, useHeadings)
+	}
+
+	var b textbuf.Buffer
+	if len(scalarKeys) > 0 {
+		b.WriteString(s.renderKeyValues(m, scalarKeys, useHeadings))
+	}
+	for _, section := range lists {
+		if b.Len() > 0 {
+			b.Byte('\n')
+		}
+		label := section.key
+		if useHeadings {
+			label = s.heading(section.key)
+		}
+		b.WriteString(label)
+		b.WriteString(":\n")
+		b.WriteString(s.renderList(section.arr))
+	}
+	return b.String()
+}
+
+func (s tableStyle) renderKeyValues(m map[string]any, keys []string, useHeadings bool) string {
 	keyCells := make([]tableCell, len(keys))
 	valCells := make([]tableCell, len(keys))
 	keyWidth, valWidth := 0, 0
 
 	for i, k := range keys {
-		keyCells[i] = cellFromString(k)
+		label := k
+		if useHeadings {
+			label = s.heading(k)
+		}
+		keyCells[i] = cellFromString(label)
 		valCells[i] = s.cellFromField(k, m[k])
 		if keyCells[i].width > keyWidth {
 			keyWidth = keyCells[i].width
@@ -259,8 +325,15 @@ func (s tableStyle) renderRecord(m map[string]any) string {
 	return b.String()
 }
 
-// renderList renders an array of objects as a columnar table with headers.
+// renderList renders an array of objects as a columnar table with headers, or
+// as vertical key-value rows when the array holds a single object.
 func (s tableStyle) renderList(arr []any) string {
+	if len(arr) == 1 {
+		if m, ok := arr[0].(map[string]any); ok {
+			return s.renderRecordWithHeadings(m, true)
+		}
+	}
+
 	// Collect union of all keys.
 	keySet := make(map[string]bool)
 	for _, item := range arr {
