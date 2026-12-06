@@ -354,3 +354,79 @@ In flight at handoff:
   QEMU need-linux drafts and RFC1997 re-records, the earlier session-2 unit
   runs (hub, l2tp/cmd, config/cli timing), committing the remaining green
   session-2 work in coherent pieces.
+
+## Session 4 state (2026-12-05/06, verify run 47505024609 and Dec 5 nightlies)
+
+CI logs of this round: `tmp/ci-dec05/` (job-id named, ANSI stripped). Commit
+namespace `a81aa2ee`; approval ledgers `tmp/commit-weakening-approved-a81aa2ee.md`
+and `tmp/commit-rfc-approved-a81aa2ee.md`. Hand-written `Test-judge:` trailers
+waiting for their commits are in `tmp/session/2026-12-05-232013/scratch/*-trailers.txt`.
+
+Landed: 0ed63772a9 + srv6 lint (interoplab/bgp, half of HEAD's compile break),
+a302c6a7bf (repo compiles generates YANG glue in the export), 1ba2fdaf8c (CI lint
+-j, stage bound, cache 404), le launcher require_go, IPsec checkers (EAP peer
+name, FWD default), 20d0b76785 policy-rename test/config conversions,
+ed79f46aaa web graphical values, 54320bd2e4 registry/alias/launcher tests,
+01709008ea retired-selector sweep, RFC ledger tests, inventory split.
+
+HEAD STILL DOES NOT COMPILE `internal/component/bgp/reactor` tests: committed tests
+call `*NLRIBatch` signatures whose production half is in the uncommitted
+session-2 BGP lint set (reactor's dependency closure reaches ~44 modified
+packages). Landing that set is the top remaining item; it needs the reactor
+package to compile in the tree (another session's in-flight
+`session_prefix_count_test.go` / `applyInstalledPrefixSection` edit blocked it).
+
+Written and judged, uncommitted, tests green unless noted:
+- policychain grouped decision lines (RunGrouped reports via shared `stmtTally`;
+  refusal held until the deciding pass, `MatchRoute.CountRefusal`), filter_prefix
+  and filter_path_asn tests, docs route-policy.md / bgp-policy.md /
+  filter-path-asn.md: green. Plus the withdrawal rule (a statement judges only
+  announced prefixes, RFC 4271 s9/s4.3; `statement_withdrawn_test.go`):
+  unrun; `TestBGPMatchPrefixListParity` three cases owe a judge verdict (agent
+  running at handoff); docs filter-irr.md + `keepWithdrawals` comment being
+  corrected; `nlrisplit.LabeledPrefix(..., true)` maybe dead.
+- SSH login keeps the welcome (`cmd/ze/hub/session_factory.go` SetStartMode,
+  `TestSessionFactoryOperationalLoginCarriesWelcome`) + fixtures
+  monitor_remote_as_stream.go / plugin_fixture_10_process.go (trailers in
+  `ssh-web-trailers.txt`): hub green apart from darwin-only reds; functional
+  `monitor-remote-as-stream`, `pipe-review-remote-contracts` owed.
+- `test/web/graphical-prefix-key-path.wb` on a statement rule key: judged, run owed.
+- Prefix rule-order test: `test/draft/plugin/prefix-filter-rule-order.ci` +
+  observer `p12PrefixRuleOrder` judged; promote and remove
+  `test/plugin/prefix-filter-entry-order.ci`, `p12PrefixEntryOrder` and its
+  Register line in one commit.
+- Six policy drafts in `test/draft/plugin/` (one-instance, four RFC 8212
+  final-accept configs, lg-auth-mode-unset) + `validate_corpus_lg_test.go`,
+  `cmd_set_refusal_test.go`, `handler_bgp_test.go`, `same_members_test.go`
+  (trailers in `policy-redesign-trailers.txt`): promote, then config/cli and web
+  runs. Web goldens nav-show-policy, post-cli, post-cli-terminal owe
+  `-update-golden` into scratch, a judge, then copy back.
+- Lab fixtures answer the declaration query: ~65 sites through `answerQuery`,
+  guard `TestEndpointFixturesAnswerDeclarationQuery` (947 run strings). Second
+  revision unrun.
+- BMP YANG tests + CLI screen width: `RFC8671-5.2-1` record re-taken; commit
+  waits for a judge on another session's uint8 cast removals in the same file
+  (whole file must be committed for the record to match).
+- reactor `TestInitialSyncSuppressesAnotherProducersEORWhileItsOwnIsOwed`
+  builds a pool-less reactor; l2tp/cmd `backend_linux_test.go` (Linux run owed).
+- Commit compile gate (`internal/le/commit/compilegate.go`,
+  `internal/le/repo/compiles/change.go`): written, unrun. It reverses the
+  rejection recorded in tracked-build-gate.md; Thomas is having another session
+  review it before he decides. Known defect: it compiles inside create without
+  job admission.
+
+Still red, classified: macOS-only (hub resolv/container/streaming, l2tp
+TestConfig_*, config mirror, managed host samples, plugin/all positional order);
+other sessions' (cli pending-change display, web terminal changes, plugin/all
+YANGSchemaProviders, retired-selector hits in hookruntime/antigravity_test.go
+tc-N ids, web port_check_test.go, fib mplsowner test, wiki.json Netlink line);
+pre-existing timeouts config/cli (registry deep copy per validation) and le/rfc
+(volume; inventory split landed, unmeasured).
+
+Not reproduced yet (need runs): plugin 266 bus-plugin-own-section, 1209
+rfc9774 replay, 1235 rib-withdrawal, reload 145 rfc7999. Nightly defects with no
+journal row or spec yet: L2TP scale (16 sessions lost LCP), PPPoE PADR fd leak,
+forked rib/static duplicate `show rib`, fib replay/IPv6 default tests, IPsec
+out-of-sa notify, interop suite 9000s bound, QEMU guest lacks git, hosted-kernel
+PPPoE integration tests. Owner: perf record on the Mac (`./le setup docker host
+start`, then `./le perf record evidence`), push.
