@@ -22,6 +22,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -69,8 +70,13 @@ type Process struct {
 	// (empty for a foreign external program). State grants, filter references
 	// and lifecycle lookups read it instead of the operator's endpoint alias.
 	registryName string
-	index        int // Plugin index for coordinator (0-based)
-	cmd          *exec.Cmd
+	// allowsASSetOrigination records whether this external process was
+	// configured with a verified direct `ze exabgp plugin` command. Minted once
+	// at construction from config.RunsExternalProgram() and config.Run; never
+	// exposed on or set from any SDK or RPC wire type.
+	allowsASSetOrigination bool
+	index                  int // Plugin index for coordinator (0-based)
+	cmd                    *exec.Cmd
 
 	stderr io.ReadCloser
 
@@ -201,11 +207,12 @@ type Process struct {
 // NewProcess creates a new process with the given configuration.
 func NewProcess(config plugin.PluginConfig) *Process {
 	proc := &Process{
-		config:             config,
-		registryName:       config.CompiledIdentity(),
-		capabilities:       &plugin.PluginCapabilities{},
-		stageCh:            make(chan struct{}),
-		runtimeCleanupDone: make(chan struct{}),
+		config:                 config,
+		registryName:           config.CompiledIdentity(),
+		allowsASSetOrigination: config.RunsExternalProgram() && isVerifiedExaBGPPluginCommand(config.Run),
+		capabilities:           &plugin.PluginCapabilities{},
+		stageCh:                make(chan struct{}),
+		runtimeCleanupDone:     make(chan struct{}),
 	}
 	proc.registration.Store(&plugin.PluginRegistration{})
 	return proc
@@ -582,6 +589,240 @@ func (p *Process) Name() string {
 // endpoint alias or transport.
 func (p *Process) RegistrationName() string {
 	return p.registryName
+}
+
+const (
+	zeBinaryName           = "ze"
+	zeDefaultInstallPath   = "/usr/local/bin/ze"
+	exabgpSubcommand       = "exabgp"
+	exabgpPluginSubcommand = "plugin"
+)
+
+// AllowsASSetOrigination reports whether this process holds the daemon-minted
+// ExaBGP bridge grant to originate AS_SET segments under the RFC 9774 Section 3
+// operator-configured transition exemption. Only external processes whose
+// verified launch command invokes `ze exabgp plugin` directly receive this
+// grant; it is never exposed on any SDK or RPC wire type.
+//
+// Safe for concurrent use. Returns false for a nil receiver.
+func (p *Process) AllowsASSetOrigination() bool {
+	if p == nil {
+		return false
+	}
+	return p.allowsASSetOrigination
+}
+
+// isVerifiedExaBGPPluginCommand reports whether run is a direct invocation of
+// `ze exabgp plugin <args...>` with no shell chaining, redirection, or command
+// substitution.
+func isVerifiedExaBGPPluginCommand(run string) bool {
+	return isVerifiedExaBGPPluginCommandWithPaths(run, runningZeBinaryPaths()...)
+}
+
+// isVerifiedExaBGPPluginCommandWithPaths evaluates isVerifiedExaBGPPluginCommand
+// against an explicit set of running-binary paths so unit tests can verify path
+// matching without depending on the go test binary name.
+func isVerifiedExaBGPPluginCommandWithPaths(run string, runningPaths ...string) bool {
+	argv, ok := tokenizeShellWords(run)
+	if !ok {
+		return false
+	}
+	if len(argv) < 4 {
+		return false
+	}
+	if !isVerifiedZeBinary(argv[0], runningPaths...) {
+		return false
+	}
+	if argv[1] != exabgpSubcommand {
+		return false
+	}
+	return argv[2] == exabgpPluginSubcommand
+}
+
+// runningZeBinaryPaths returns the known paths of the current daemon binary.
+func runningZeBinaryPaths() []string {
+	var paths []string
+	if exe, err := os.Executable(); err == nil {
+		paths = append(paths, exe)
+	}
+	if len(os.Args) > 0 && os.Args[0] != "" {
+		paths = append(paths, os.Args[0])
+		if abs, err := filepath.Abs(os.Args[0]); err == nil {
+			paths = append(paths, abs)
+		}
+	}
+	return paths
+}
+
+// isVerifiedZeBinary reports whether arg0 invokes the Ze binary directly: bare
+// "ze", the standard install path "/usr/local/bin/ze", or an explicit path
+// whose basename is "ze" matching the running daemon binary.
+func isVerifiedZeBinary(arg0 string, runningPaths ...string) bool {
+	if arg0 == zeBinaryName {
+		return true
+	}
+	cleaned := filepath.Clean(arg0)
+	if filepath.Base(cleaned) != zeBinaryName {
+		return false
+	}
+	if cleaned == zeDefaultInstallPath {
+		return true
+	}
+	for _, candidate := range runningPaths {
+		if candidate == "" {
+			continue
+		}
+		if cleaned == filepath.Clean(candidate) {
+			return true
+		}
+	}
+	return false
+}
+
+// tokenizeShellWords splits a POSIX shell command string into top-level words
+// while respecting single and double quotes and backslash escapes. It rejects
+// any unquoted shell control operator (`;`, `&`, `|`, `<`, `>`, backtick,
+// `$(`, newline, carriage return, parentheses, or `#` comments), command
+// substitution inside double quotes (backtick or `$(`), and unclosed quotes.
+func tokenizeShellWords(run string) ([]string, bool) {
+	var words []string
+	var word textbuf.Buffer
+
+	i := 0
+	for i < len(run) {
+		for i < len(run) {
+			if run[i] != ' ' && run[i] != '\t' {
+				break
+			}
+			i++
+		}
+		if i >= len(run) {
+			break
+		}
+
+		word.Reset()
+		hasWord := false
+		for i < len(run) {
+			ch := run[i]
+			if ch == ' ' {
+				break
+			}
+			if ch == '\t' {
+				break
+			}
+			switch ch {
+			case ';', '&', '|', '<', '>', '`', '\n', '\r', '(', ')':
+				return nil, false
+			case '#':
+				if !hasWord {
+					return nil, false
+				}
+				hasWord = true
+				word.Byte(ch)
+				i++
+			case '$':
+				if i+1 < len(run) && run[i+1] == '(' {
+					return nil, false
+				}
+				hasWord = true
+				word.Byte(ch)
+				i++
+			case '\'':
+				nextIdx, ok := readSingleQuotedWord(run, i, &word)
+				if !ok {
+					return nil, false
+				}
+				hasWord = true
+				i = nextIdx
+			case '"':
+				nextIdx, ok := readDoubleQuotedWord(run, i, &word)
+				if !ok {
+					return nil, false
+				}
+				hasWord = true
+				i = nextIdx
+			case '\\':
+				if i+1 >= len(run) {
+					return nil, false
+				}
+				escaped := run[i+1]
+				switch escaped {
+				case '\n', '\r':
+					return nil, false
+				}
+				hasWord = true
+				word.Byte(escaped)
+				i += 2
+			default:
+				hasWord = true
+				word.Byte(ch)
+				i++
+			}
+		}
+		if hasWord {
+			words = append(words, word.String())
+		}
+	}
+	return words, true
+}
+
+// readSingleQuotedWord appends the literal contents of a single-quoted segment
+// starting at openIdx into dst and returns the index immediately after the
+// closing quote.
+func readSingleQuotedWord(run string, openIdx int, dst *textbuf.Buffer) (int, bool) {
+	i := openIdx + 1
+	for i < len(run) {
+		ch := run[i]
+		if ch == '\'' {
+			return i + 1, true
+		}
+		dst.Byte(ch)
+		i++
+	}
+	return 0, false
+}
+
+// readDoubleQuotedWord appends the contents of a double-quoted segment starting
+// at openIdx into dst and returns the index immediately after the closing
+// quote. Rejects command substitution (backtick or `$()`), newlines, and
+// unclosed quotes because /bin/sh evaluates command substitution inside double
+// quotes.
+func readDoubleQuotedWord(run string, openIdx int, dst *textbuf.Buffer) (int, bool) {
+	i := openIdx + 1
+	for i < len(run) {
+		ch := run[i]
+		switch ch {
+		case '"':
+			return i + 1, true
+		case '`', '\n', '\r':
+			return 0, false
+		case '$':
+			if i+1 < len(run) && run[i+1] == '(' {
+				return 0, false
+			}
+			dst.Byte(ch)
+			i++
+		case '\\':
+			if i+1 >= len(run) {
+				return 0, false
+			}
+			escaped := run[i+1]
+			switch escaped {
+			case '\n', '\r':
+				return 0, false
+			case '"', '\\', '$', '`':
+				dst.Byte(escaped)
+			default:
+				dst.Byte('\\')
+				dst.Byte(escaped)
+			}
+			i += 2
+		default:
+			dst.Byte(ch)
+			i++
+		}
+	}
+	return 0, false
 }
 
 // Index returns the plugin index for coordinator tracking.

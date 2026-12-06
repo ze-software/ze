@@ -14,11 +14,14 @@ import (
 	"bytes"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 )
 
 // captureWarnings routes the default slog logger into a buffer for the test,
@@ -404,5 +407,153 @@ func TestGroupAddressRouteIsMulticast(t *testing.T) {
 		if got := translation.Commands[0].Text; !strings.Contains(got, tc.family) {
 			t.Errorf("TranslateLine(%q) = %q, want it to carry %q", tc.line, got, tc.family)
 		}
+	}
+}
+
+// TestBridgeASPathSetForms verifies AC-11 ExaBGP bridge translation of AS_PATH
+// values carrying AS_SET segments into Ze `update text` syntax compatible with
+// attribute.ParseASPathArgsWithSets.
+//
+// VALIDATES: top-level `as-path ( 3 4 )`, adjacent `as-path [ 65001 ] ( 65002 65003 )`,
+// nested `as-path [ 65001 ( 65002 65003 ) ]`, `as-path [ ( 3 4 ) ]`, compact
+// `as-path [65001](65002 65003)`, trailing sequence after set, `announce attributes`,
+// and plain sequence forms all translate cleanly and round-trip through
+// attribute.ParseASPathArgsWithSets; unclosed set groups are refused.
+// PREVENTS: ExaBGP `as-path ( 3 4 )` or `as-path [ 65001 ] ( 65002 65003 )`
+// failing in the bridge as unknown attribute tokens.
+func TestBridgeASPathSetForms(t *testing.T) {
+	cases := []struct {
+		name     string
+		line     string
+		want     string
+		wantSegs []attribute.ASPathSegment
+	}{
+		{
+			name: "top-level spaced set",
+			line: "announce route 10.0.0.0/24 next-hop 1.2.3.4 as-path ( 3 4 )",
+			want: "send bgp * update text nhop 1.2.3.4 as-path [ ( 3 4 ) ] nlri add 10.0.0.0/24",
+			wantSegs: []attribute.ASPathSegment{
+				{Type: attribute.ASSet, ASNs: []uint32{3, 4}},
+			},
+		},
+		{
+			name: "top-level compact set",
+			line: "announce route 10.0.0.0/24 next-hop 1.2.3.4 as-path (3 4)",
+			want: "send bgp * update text nhop 1.2.3.4 as-path [ (3 4) ] nlri add 10.0.0.0/24",
+			wantSegs: []attribute.ASPathSegment{
+				{Type: attribute.ASSet, ASNs: []uint32{3, 4}},
+			},
+		},
+		{
+			name: "adjacent bracket sequence then set",
+			line: "announce route 10.0.0.0/24 next-hop 1.2.3.4 as-path [ 65001 ] ( 65002 65003 )",
+			want: "send bgp * update text nhop 1.2.3.4 as-path [ 65001 ( 65002 65003 ) ] nlri add 10.0.0.0/24",
+			wantSegs: []attribute.ASPathSegment{
+				{Type: attribute.ASSequence, ASNs: []uint32{65001}},
+				{Type: attribute.ASSet, ASNs: []uint32{65002, 65003}},
+			},
+		},
+		{
+			name: "bracketed sequence and nested set",
+			line: "announce route 10.0.0.0/24 next-hop 1.2.3.4 as-path [ 65001 ( 65002 65003 ) ]",
+			want: "send bgp * update text nhop 1.2.3.4 as-path [ 65001 ( 65002 65003 ) ] nlri add 10.0.0.0/24",
+			wantSegs: []attribute.ASPathSegment{
+				{Type: attribute.ASSequence, ASNs: []uint32{65001}},
+				{Type: attribute.ASSet, ASNs: []uint32{65002, 65003}},
+			},
+		},
+		{
+			name: "bracketed single sequence and set",
+			line: "announce route 10.0.0.0/24 next-hop 1.2.3.4 as-path [ 1 ( 2 3 ) ]",
+			want: "send bgp * update text nhop 1.2.3.4 as-path [ 1 ( 2 3 ) ] nlri add 10.0.0.0/24",
+			wantSegs: []attribute.ASPathSegment{
+				{Type: attribute.ASSequence, ASNs: []uint32{1}},
+				{Type: attribute.ASSet, ASNs: []uint32{2, 3}},
+			},
+		},
+		{
+			name: "bracketed set only",
+			line: "announce route 10.0.0.0/24 next-hop 1.2.3.4 as-path [ ( 3 4 ) ]",
+			want: "send bgp * update text nhop 1.2.3.4 as-path [ ( 3 4 ) ] nlri add 10.0.0.0/24",
+			wantSegs: []attribute.ASPathSegment{
+				{Type: attribute.ASSet, ASNs: []uint32{3, 4}},
+			},
+		},
+		{
+			name: "sequence set sequence across adjacent groups",
+			line: "announce route 10.0.0.0/24 next-hop 1.2.3.4 as-path [ 65001 ] ( 65002 65003 ) [ 65004 ]",
+			want: "send bgp * update text nhop 1.2.3.4 as-path [ 65001 ( 65002 65003 ) 65004 ] nlri add 10.0.0.0/24",
+			wantSegs: []attribute.ASPathSegment{
+				{Type: attribute.ASSequence, ASNs: []uint32{65001}},
+				{Type: attribute.ASSet, ASNs: []uint32{65002, 65003}},
+				{Type: attribute.ASSequence, ASNs: []uint32{65004}},
+			},
+		},
+		{
+			name: "adjacent unspaced bracket and set",
+			line: "announce route 10.0.0.0/24 next-hop 1.2.3.4 as-path [65001](65002 65003)",
+			want: "send bgp * update text nhop 1.2.3.4 as-path [ 65001 (65002 65003) ] nlri add 10.0.0.0/24",
+			wantSegs: []attribute.ASPathSegment{
+				{Type: attribute.ASSequence, ASNs: []uint32{65001}},
+				{Type: attribute.ASSet, ASNs: []uint32{65002, 65003}},
+			},
+		},
+		{
+			name: "announce attributes form with adjacent set",
+			line: "announce attributes next-hop 1.2.3.4 as-path [ 65001 ] ( 65002 65003 ) nlri 10.0.0.0/24",
+			want: "send bgp * update text nhop 1.2.3.4 as-path [ 65001 ( 65002 65003 ) ] nlri add 10.0.0.0/24",
+			wantSegs: []attribute.ASPathSegment{
+				{Type: attribute.ASSequence, ASNs: []uint32{65001}},
+				{Type: attribute.ASSet, ASNs: []uint32{65002, 65003}},
+			},
+		},
+		{
+			name: "plain bracketed sequence unchanged",
+			line: "announce route 10.0.0.0/24 next-hop 1.2.3.4 as-path [ 65001 65002 ]",
+			want: "send bgp * update text nhop 1.2.3.4 as-path [ 65001 65002 ] nlri add 10.0.0.0/24",
+			wantSegs: []attribute.ASPathSegment{
+				{Type: attribute.ASSequence, ASNs: []uint32{65001, 65002}},
+			},
+		},
+		{
+			name: "single bare ASN unchanged",
+			line: "announce route 10.0.0.0/24 next-hop 1.2.3.4 as-path 65001",
+			want: "send bgp * update text nhop 1.2.3.4 as-path 65001 nlri add 10.0.0.0/24",
+			wantSegs: []attribute.ASPathSegment{
+				{Type: attribute.ASSequence, ASNs: []uint32{65001}},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			translation, err := TranslateLine(tc.line)
+			require.NoError(t, err)
+			assert.Equal(t, []string{tc.want}, commandTexts(translation))
+
+			fields := strings.Fields(translation.Commands[0].Text)
+			asPathIdx := slices.Index(fields, bridgeAttrASPath)
+			require.NotEqual(t, -1, asPathIdx, "translated command missing as-path: %q", translation.Commands[0].Text)
+
+			parsed, consumed, err := attribute.ParseASPathArgsWithSets(fields[asPathIdx+1:])
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantSegs, parsed.Segments)
+			require.Less(t, asPathIdx+1+consumed, len(fields))
+			assert.Equal(t, "nlri", fields[asPathIdx+1+consumed])
+		})
+	}
+
+	malformed := []string{
+		"announce route 10.0.0.0/24 next-hop 1.2.3.4 as-path ( 3 4",
+		"announce route 10.0.0.0/24 next-hop 1.2.3.4 as-path [ 65001 ] ( 65002 65003",
+		"announce route 10.0.0.0/24 next-hop 1.2.3.4 as-path [ 65001 ( 65002 ]",
+	}
+	for _, line := range malformed {
+		t.Run("malformed/"+line, func(t *testing.T) {
+			translation, err := TranslateLine(line)
+			require.ErrorIs(t, err, errUnclosedGroup)
+			require.ErrorIs(t, err, ErrLineNotTranslated)
+			assert.Empty(t, translation.Commands)
+		})
 	}
 }

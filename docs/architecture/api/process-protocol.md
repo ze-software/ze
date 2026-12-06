@@ -6686,6 +6686,24 @@ operator command syntax stay unchanged.
 <!-- test: internal/component/bgp/reactor/sent_destination_capture_test.go TestSentDestinationCaptureKeepsOriginalSession -->
 <!-- test: internal/component/bgp/server/events_sent_destination_test.go TestStructuredSentKeepsCapturedDestinationSession -->
 
+### Launch-verified ExaBGP bridge AS_SET grant
+
+RFC 9774 Section 3 forbids advertising `AS_SET` or `AS_CONFED_SET` segments by
+default, while permitting an explicit operator-configured transition exemption.
+Because `ze exabgp plugin` runs as an external OS process over TLS connect-back
+rather than as a compiled-in registration, `process.NewProcess` mints one
+unexported, non-wire boolean grant (`allowsASSetOrigination`) on `process.Process`
+only when the process runs an external program (`PluginConfig.RunsExternalProgram`)
+whose configured `run` command passes `isVerifiedExaBGPPluginCommand`: top-level
+POSIX word tokenization rejects any unquoted shell control operator or double-quoted
+command substitution and requires a direct `ze exabgp plugin <args...>` invocation
+using `ze`, `/usr/local/bin/ze`, or the running `ze` binary path. Compiled-in
+plugins (in-daemon or separate-process), arbitrary external plugins, wrapped shell
+commands, and nil processes receive `false` from `Process.AllowsASSetOrigination`.
+The grant is never exposed on or claimable through any SDK or RPC wire type.
+<!-- source: internal/component/plugin/process/process.go -- Process.AllowsASSetOrigination, isVerifiedExaBGPPluginCommand -->
+<!-- test: internal/component/plugin/process/as_set_grant_test.go TestProcessAllowsASSetOrigination -->
+
 ## Design decisions
 
 | Decision | It forbids | Source | Date |

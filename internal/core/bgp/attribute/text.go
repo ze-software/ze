@@ -20,9 +20,18 @@ import (
 
 	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/stringsx"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-var errMissingAsPathValue = errors.New("missing as-path value")
+var (
+	errMissingAsPathValue   = errors.New("missing as-path value")
+	errEmptyASSet           = errors.New("empty AS_SET segment in as-path")
+	errUnclosedASSet        = errors.New("unclosed '(' in as-path")
+	errUnexpectedASSetClose = errors.New("unexpected ')' in as-path")
+	errNestedASSet          = errors.New("nested '(' in as-path AS_SET")
+	errUnclosedASPathList   = errors.New("unclosed '[' in as-path")
+	errTrailingASPathToken  = errors.New("unexpected trailing characters after closing delimiter in as-path")
+)
 
 // wellKnownCanonicalNames is the sorted, deterministic list of canonical
 // (kebab-case) well-known community names. Built once from communityNames.
@@ -231,8 +240,11 @@ func ParseBracketedList(args []string) ([]string, int) {
 	return expanded, 1
 }
 
-// ParseASPath parses AS_PATH in format [ ASN1 ASN2 ... ] or [ASN1,ASN2,...].
+// ParseASPathText parses AS_PATH in format [ ASN1 ASN2 ... ] or [ASN1,ASN2,...].
 // Returns the parsed AS numbers and how many tokens were consumed.
+// Refuses parenthesized AS_SET tokens so default callers preserve RFC 9774
+// Section 3 behavior; authorized ExaBGP bridge callers use
+// ParseASPathTextWithSets or ParseASPathArgsWithSets.
 func ParseASPathText(args []string) ([]uint32, int, error) {
 	if len(args) == 0 {
 		return nil, 0, errMissingAsPathValue
@@ -251,6 +263,204 @@ func ParseASPathText(args []string) ([]uint32, int, error) {
 	}
 
 	return asPath, consumed, nil
+}
+
+// ContainsASSet reports whether p carries an AS_SET (type 1) or AS_CONFED_SET
+// (type 4) segment per RFC 9774 Section 3. Returns false for a nil ASPath.
+func ContainsASSet(p *ASPath) bool {
+	if p == nil {
+		return false
+	}
+	for _, seg := range p.Segments {
+		switch seg.Type {
+		case ASSet, ASConfedSet:
+			return true
+		case ASSequence, ASConfedSequence:
+			// Ordered sequence segment.
+		default:
+			// Segment types are open to callers; unknown types are not sets.
+		}
+	}
+	return false
+}
+
+// ParseASPathTextWithSets parses a text AS_PATH carrying AS_SEQUENCE (type 2)
+// and parenthesized AS_SET (type 1) segments (such as "( 3 4 )",
+// "65001 ( 65002 65003 )", "65001 (65002 65003) 65004", or
+// "[ 65001 ( 65002 65003 ) ]"). Callers MUST invoke this parser only when
+// AS_SET origination is explicitly authorized under RFC 9774 Section 3;
+// ordinary callers MUST continue using ParseASPathText.
+func ParseASPathTextWithSets(s string) (*ASPath, error) {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return &ASPath{}, nil
+	}
+	if strings.HasPrefix(trimmed, "[") {
+		if !strings.HasSuffix(trimmed, "]") {
+			return nil, errUnclosedASPathList
+		}
+		trimmed = trimmed[1 : len(trimmed)-1]
+	}
+	atoms := tokenizeASPathAtoms(trimmed)
+	return parseASPathAtoms(atoms)
+}
+
+// ParseASPathArgsWithSets consumes one AS_PATH argument value from args
+// (bracketed "[ ... ]", parenthesized "( ... )", or a single bare/comma token)
+// and parses it with ParseASPathTextWithSets, returning the parsed ASPath and
+// the number of args consumed.
+func ParseASPathArgsWithSets(args []string) (*ASPath, int, error) {
+	if len(args) == 0 {
+		return nil, 0, errMissingAsPathValue
+	}
+	first := args[0]
+	if strings.HasPrefix(first, "[") {
+		raw, consumed, err := takeDelimitedASPathArgs(args, '[', ']', errUnclosedASPathList)
+		if err != nil {
+			return nil, consumed, err
+		}
+		path, err := ParseASPathTextWithSets(raw)
+		return path, consumed, err
+	}
+	if strings.HasPrefix(first, "(") {
+		raw, consumed, err := takeDelimitedASPathArgs(args, '(', ')', errUnclosedASSet)
+		if err != nil {
+			return nil, consumed, err
+		}
+		path, err := ParseASPathTextWithSets(raw)
+		return path, consumed, err
+	}
+	path, err := ParseASPathTextWithSets(first)
+	return path, 1, err
+}
+
+// takeDelimitedASPathArgs collects command arguments from args[0] until the
+// matching closing delimiter brings depth back to zero, returning the joined
+// text and the count of args consumed. Rejects trailing characters attached
+// after the closing delimiter within the same argument.
+func takeDelimitedASPathArgs(args []string, open, closeDelim byte, unclosedErr error) (string, int, error) {
+	depth := 0
+	var tb textbuf.Buffer
+	for i, arg := range args {
+		if i > 0 {
+			tb.Byte(' ')
+		}
+		tb.Str(arg)
+		for j := range len(arg) {
+			switch arg[j] {
+			case open:
+				depth++
+			case closeDelim:
+				depth--
+				if depth < 0 {
+					return "", i + 1, errUnexpectedASSetClose
+				}
+				if depth == 0 {
+					if j+1 < len(arg) {
+						return "", i + 1, errTrailingASPathToken
+					}
+					return tb.String(), i + 1, nil
+				}
+			}
+		}
+	}
+	return "", len(args), unclosedErr
+}
+
+// tokenizeASPathAtoms splits an AS_PATH text string into delimiter atoms
+// ("(", ")", "[", "]") and non-delimiter ASN candidate tokens, separating on
+// whitespace and commas.
+func tokenizeASPathAtoms(s string) []string {
+	var atoms []string
+	start := -1
+	for i := range len(s) {
+		ch := s[i]
+		switch ch {
+		case ' ', '\t', '\n', '\r', ',':
+			if start >= 0 {
+				atoms = append(atoms, s[start:i])
+				start = -1
+			}
+		case '(', ')', '[', ']':
+			if start >= 0 {
+				atoms = append(atoms, s[start:i])
+				start = -1
+			}
+			atoms = append(atoms, s[i:i+1])
+		default:
+			if start < 0 {
+				start = i
+			}
+		}
+	}
+	if start >= 0 {
+		atoms = append(atoms, s[start:])
+	}
+	return atoms
+}
+
+// parseASPathAtoms builds an ordered multi-segment ASPath from tokenized atoms,
+// placing bare ASNs in AS_SEQUENCE (type 2) segments and parenthesized ASNs in
+// AS_SET (type 1) segments.
+func parseASPathAtoms(atoms []string) (*ASPath, error) {
+	var (
+		segments  []ASPathSegment
+		seqASNs   []uint32
+		setASNs   []uint32
+		inSet     bool
+		totalASNs int
+	)
+
+	flushSeq := func() {
+		if len(seqASNs) == 0 {
+			return
+		}
+		segments = append(segments, ASPathSegment{Type: ASSequence, ASNs: seqASNs})
+		seqASNs = nil
+	}
+
+	for _, atom := range atoms {
+		switch atom {
+		case "[", "]":
+			return nil, fmt.Errorf("unexpected bracket %q in as-path", atom)
+		case "(":
+			if inSet {
+				return nil, errNestedASSet
+			}
+			flushSeq()
+			inSet = true
+		case ")":
+			if !inSet {
+				return nil, errUnexpectedASSetClose
+			}
+			if len(setASNs) == 0 {
+				return nil, errEmptyASSet
+			}
+			segments = append(segments, ASPathSegment{Type: ASSet, ASNs: setASNs})
+			setASNs = nil
+			inSet = false
+		default:
+			// asn.Parse reads asplain, asdot and asdot+, matching ParseASPathText.
+			number, err := asn.Parse(atom)
+			if err != nil {
+				return nil, fmt.Errorf("invalid ASN in as-path: %s", atom)
+			}
+			totalASNs++
+			if totalASNs > MaxASPathTotalLength {
+				return nil, ErrMalformedASPath
+			}
+			if inSet {
+				setASNs = append(setASNs, number)
+			} else {
+				seqASNs = append(seqASNs, number)
+			}
+		}
+	}
+	if inSet {
+		return nil, errUnclosedASSet
+	}
+	flushSeq()
+	return &ASPath{Segments: segments}, nil
 }
 
 // Text formatting for BGP attributes lives in text_append.go (attribute-level

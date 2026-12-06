@@ -39,9 +39,14 @@ const (
 	// arityList is a keyword followed by one token or by a bracketed list,
 	// which ExaBGP writes `[ a b c ]` and may write unspaced as `[a b c]`.
 	arityList
-	// arityGroup is a keyword followed by one token or a parenthesised group,
+	// arityGroup is a keyword followed by one token or a parenthesized group,
 	// `( ... )`.
 	arityGroup
+	// arityASPath is ExaBGP's AS_PATH value: a bare ASN, a bracketed list
+	// `[ ... ]` (which may itself contain `( ... )` AS_SET segments), a
+	// parenthesized AS_SET `( ... )`, or adjacent `[ ... ]` and `( ... )`
+	// segments such as `[ 65001 ] ( 65002 65003 )`.
+	arityASPath
 )
 
 // bridgeRouteAttr is one attribute of ExaBGP's route grammar and the ze
@@ -88,7 +93,7 @@ var bridgeRouteAttrs = map[string]bridgeRouteAttr{
 	bridgeAttrOrigin:          {Ze: bridgeAttrOrigin, Arity: arityValue},
 	bridgeAttrMED:             {Ze: bridgeAttrMED, Arity: arityValue},
 	bridgeAttrLocalPreference: {Ze: bridgeAttrLocalPreference, Arity: arityValue},
-	bridgeAttrASPath:          {Ze: bridgeAttrASPath, Arity: arityList},
+	bridgeAttrASPath:          {Ze: bridgeAttrASPath, Arity: arityASPath},
 	bridgeAttrCommunity:       {Ze: bridgeAttrCommunity, Arity: arityList},
 	bridgeAttrLargeCommunity:  {Ze: bridgeAttrLargeCommunity, Arity: arityList},
 	bridgeAttrExtCommunity:    {Ze: bridgeAttrExtCommunity, Arity: arityList},
@@ -658,9 +663,182 @@ func takeAttrValue(arity bridgeAttrArity, parts []string, start int) (string, in
 		return takeDelimited(parts, start, '[', ']')
 	case arityGroup:
 		return takeDelimited(parts, start, '(', ')')
+	case arityASPath:
+		return takeASPathValue(parts, start)
 	default:
 		panic("BUG: invalid bridge attribute arity")
 	}
+}
+
+// takeASPathValue reads an ExaBGP `as-path` value starting at parts[start] and
+// translates top-level parenthesized AS_SET or multi-segment forms into one
+// bracketed `update text` value (such as `[ 65001 ( 65002 65003 ) ]` or
+// `[ ( 3 4 ) ]`). Plain single-ASN and single-bracketed forms are returned as
+// written.
+//
+// ExaBGP 4.2, 5.0 and 6.0 accept `as-path ( 3 4 )`, `as-path [ 65001 ] ( 65002 65003 )`,
+// `as-path [ 65001 ( 65002 65003 ) ]`, and `as-path [ ( 3 4 ) ]`.
+func takeASPathValue(parts []string, start int) (string, int, error) {
+	if start >= len(parts) {
+		return "", start, errMissingAttrValue
+	}
+	first := parts[start]
+	if first == "" {
+		return first, start + 1, nil
+	}
+	if first[0] != '[' && first[0] != '(' {
+		return first, start + 1, nil
+	}
+
+	// Single bracketed segment with no adjacent segment group keeps its exact
+	// spelling so plain `as-path [ 65001 65002 ]` and
+	// `as-path [ 65001 ( 65002 65003 ) ]` preserve byte-for-byte formatting.
+	if first[0] == '[' {
+		seg, next, err := takeDelimited(parts, start, '[', ']')
+		if err != nil {
+			return "", start, err
+		}
+		if strings.HasSuffix(seg, "]") && !startsASPathGroup(parts, next) {
+			if !hasBalancedParens(seg) {
+				return "", start, errUnclosedGroup
+			}
+			return seg, next, nil
+		}
+	}
+
+	segments, next, err := takeASPathSegments(parts, start)
+	if err != nil {
+		return "", start, err
+	}
+	if len(segments) == 0 {
+		return "[]", next, nil
+	}
+	var tb textbuf.Buffer
+	return tb.Str("[ ").Str(textbuf.Join(segments, " ")).Str(" ]").String(), next, nil
+}
+
+// startsASPathGroup reports whether parts[idx] opens an AS_PATH bracket or set
+// segment.
+func startsASPathGroup(parts []string, idx int) bool {
+	if idx >= len(parts) {
+		return false
+	}
+	if parts[idx] == "" {
+		return false
+	}
+	if parts[idx][0] == '[' {
+		return true
+	}
+	return parts[idx][0] == '('
+}
+
+// hasBalancedParens reports whether every '(' in s has a matching ')' without
+// negative depth.
+func hasBalancedParens(s string) bool {
+	depth := 0
+	for i := range len(s) {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth < 0 {
+				return false
+			}
+		}
+	}
+	return depth == 0
+}
+
+// takeASPathSegments consumes one or more adjacent `[ ... ]` or `( ... )`
+// AS_PATH segments starting at parts[start], returning the inner text of each
+// `[ ... ]` segment (omitting empty ones) and each `( ... )` segment intact.
+func takeASPathSegments(parts []string, start int) ([]string, int, error) {
+	var segments []string
+	i := start
+	pending := ""
+
+	for {
+		var cur string
+		if pending != "" {
+			cur = pending
+			pending = ""
+		} else {
+			if !startsASPathGroup(parts, i) {
+				break
+			}
+			cur = parts[i]
+			i++
+		}
+
+		open := cur[0]
+		closeDelim := byte(']')
+		if open == '(' {
+			closeDelim = ')'
+		}
+
+		seg, nextIdx, tail, err := takeASPathDelimited(cur, parts, i, open, closeDelim)
+		if err != nil {
+			return nil, start, err
+		}
+		i = nextIdx
+		if tail != "" {
+			if tail[0] != '[' && tail[0] != '(' {
+				return nil, start, errUnclosedGroup
+			}
+			pending = tail
+		}
+
+		if open == '[' {
+			if !hasBalancedParens(seg) {
+				return nil, start, errUnclosedGroup
+			}
+			inner := strings.TrimSpace(seg[1 : len(seg)-1])
+			if inner != "" {
+				segments = append(segments, inner)
+			}
+			continue
+		}
+		segments = append(segments, seg)
+	}
+	return segments, i, nil
+}
+
+// takeASPathDelimited reads one delimited AS_PATH group starting with first
+// (which already begins with open) and continuing across parts[next:] until
+// depth returns to zero. If the closing delimiter sits inside a token such as
+// "[65001](65002", tail holds the remainder after the closing delimiter.
+func takeASPathDelimited(first string, parts []string, next int, open, closeDelim byte) (string, int, string, error) {
+	depth := 0
+	var tb textbuf.Buffer
+
+	scan := func(tok string) (closed bool, rem string) {
+		for j := range len(tok) {
+			switch tok[j] {
+			case open:
+				depth++
+			case closeDelim:
+				depth--
+				if depth == 0 {
+					tb.Str(tok[:j+1])
+					return true, tok[j+1:]
+				}
+			}
+		}
+		tb.Str(tok)
+		return false, ""
+	}
+
+	if closed, rem := scan(first); closed {
+		return tb.String(), next, rem, nil
+	}
+	for i := next; i < len(parts); i++ {
+		tb.Byte(' ')
+		if closed, rem := scan(parts[i]); closed {
+			return tb.String(), i + 1, rem, nil
+		}
+	}
+	return "", next, "", errUnclosedGroup
 }
 
 // attrValueName names what an attribute's value is, for a refusal that tells
