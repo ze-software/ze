@@ -31,6 +31,7 @@
 # it, and $PORT cannot be used: the runner's range is above 1024.
 
 option=needs-linux:lacks-caps=net-bind
+option=env:var=ze.log.bgp.reactor:value=info
 
 stdin=ze-bgp:terminator=EOF_CONF
 bgp {

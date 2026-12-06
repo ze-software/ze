@@ -41,12 +41,17 @@ option=timeout:value=30s
 option=asn:value=65002
 option=linger:value=true
 option=established-file:path=destination.up
+# Both routes are one seq group: the RIB's selected output owes no order between
+# UPDATEs for different prefixes to one destination
+# (docs/architecture/plugin/rib-storage-design.md, "Design decisions"), so
+# 10.88.2.0/24 may reach this session before 10.88.1.0/24. Each hex= is still
+# the exact UPDATE for its prefix.
 # Route 1: conditional bh matched 65000:666 -> NEXT_HOP 192.0.2.66 (C0000242)
 # wins over auto-appended trailing next-hop:auto; AS_PATH [65000,65001].
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003A020000001F4001010040020A02020000FDE80000FDE9400304C0000242C00804FDE8029A180A5801
 # Route 2: unmatched by bh -> reaches trailing next-hop:auto on eBGP ->
 # NEXT_HOP rewritten to Ze's local endpoint 127.0.0.4 (7F000004); AS_PATH [65000,65001].
-expect=bgp:conn=1:seq=2:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000184001010040020A02020000FDE80000FDE94003047F000004180A5802
+expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF003302000000184001010040020A02020000FDE80000FDE94003047F000004180A5802
 EOF_DESTINATION
 
 stdin=ze-bgp:terminator=EOF_CONF

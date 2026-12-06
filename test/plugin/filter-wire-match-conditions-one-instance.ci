@@ -1,15 +1,21 @@
-# Test: ONE `match` instance carrying all five BGP match conditions accepts
-# only the UPDATE that meets every one of them
+# Test: ONE policy statement rule carrying all five BGP match conditions
+# accepts only the UPDATE that meets every one of them
 # VALIDATES: spec-filter-wire-0-umbrella Wiring Test row "filter { import {
 #            filters [ <match instance with as-path, as-path-length,
 #            community, reject-asn and prefix-list conditions> ]; final
-#            accept; } } on a peer", in its literal shape: one instance names
-#            the five conditions. The conditions of one instance combine with
-#            AND (policy.Match.Matches: a route matches only when every check
-#            holds; with action accept, Rejects refuses any other route).
-#            Each of U1 to U5 fails exactly one condition and meets the other
-#            four, so only AND refuses all five. Sibling of
-#            filter-wire-match-conditions.ci (one instance per condition).
+#            accept; } } on a peer", in its literal shape: one statement rule
+#            names the five conditions. The conditions of one rule's `when`
+#            combine with AND (a rule matches only when every condition
+#            holds; action continue passes the route on, and default deny
+#            refuses any other route). Each of U1 to U5 fails exactly one
+#            condition and meets the other four, so only AND refuses all
+#            five. Sibling of filter-wire-match-conditions.ci (one statement
+#            per condition).
+#            The lists are pure data (no per-entry action), so AP and COM
+#            each hold only what passes: AP's one regex admits [65001]
+#            followed by ASNs of at most four digits, which refuses U2's
+#            64999 and admits U3's 1 2 3 and U5's 3356; COM holds 65001:100,
+#            which U4 lacks.
 # PREVENTS: conditions combined with OR (U1 to U5 accepted and relayed), a
 #           condition dropped from a multi-condition instance or accepting
 #           every route (its UPDATE relayed), a condition rejecting every
@@ -107,26 +113,20 @@ policy {
 			le 24;
 		}
 	}
-	as-path-list AP-DENY {
-		entry "^65001 64999" {}
-	}
-	as-path-list AP-ALLOW {
-		entry "^65001" {}
+	as-path-list AP {
+		entry "^65001( [0-9][0-9]?[0-9]?[0-9]?)*$" {}
 	}
 	as-path-length LEN {
 		max 3
 	}
-	community-match COM-DENY {
-		entry 65001:666 { type standard; }
-	}
-	community-match COM-ALLOW {
+	community-match COM {
 		entry 65001:100 { type standard; }
 	}
 	reject-asn RA {
 		indirect [ 3356 ]
 	}
-	# One match instance carrying all five conditions: a route passes only
-	# when it meets every one of them.
+	# One rule carrying all five conditions: a route passes only when it
+	# meets every one of them.
 	statement M-ALL {
 		rule match {
 			when {
