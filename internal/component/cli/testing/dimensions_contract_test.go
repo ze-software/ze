@@ -32,9 +32,9 @@ func TestETDimensionsReachScreens(t *testing.T) {
 		columns int
 		rows    int
 	}{
-		{name: "defaults", columns: 76, rows: 24},
-		{name: "width", options: "option=width:value=101\n", columns: 97, rows: 24},
-		{name: "height", options: "option=height:value=37\n", columns: 76, rows: 37},
+		{name: "defaults", columns: 80, rows: 24},
+		{name: "width", options: "option=width:value=101\n", columns: 101, rows: 24},
+		{name: "height", options: "option=height:value=37\n", columns: 80, rows: 37},
 	} {
 		for _, mode := range []struct {
 			name    string
@@ -57,7 +57,7 @@ func TestETDimensionsReachScreens(t *testing.T) {
 					if len(lines) != dimensions.rows {
 						return fmt.Errorf("%s: rendered %d rows, want %d", exp.Values["stage"], len(lines), dimensions.rows)
 					}
-					// The editor reserves four terminal columns around the viewport.
+					// The viewport spans the full terminal width: no box frames it.
 					if columns := ansi.StringWidth(lines[0]); columns != dimensions.columns {
 						return fmt.Errorf("%s: viewport renders %d columns, want %d", exp.Values["stage"], columns, dimensions.columns)
 					}

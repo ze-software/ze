@@ -28,16 +28,18 @@ import (
 	"github.com/ze-software/ze/internal/component/config/yang/coreyang"
 	"github.com/ze-software/ze/internal/component/config/yang/model"
 	hubyang "github.com/ze-software/ze/internal/component/hub/yang"
+	policyyang "github.com/ze-software/ze/internal/component/policy/yang"
 )
 
 // testModules names the modules this file's model is built from: the closure of
 // what the leaves under test need.
 func testModules() map[string]string {
 	return map[string]string{
-		// ze-bgp-conf imports ze-hub-conf, so the closure carries both.
-		"ze-hub-conf.yang": hubyang.ZeHubConf.SourceText(),
-		"ze-bgp-conf.yang": bgpyang.ZeBGPConf.SourceText(),
-		"ze-bmp-conf.yang": bmpyang.ZeBMPConf.SourceText(),
+		// ze-bgp-conf imports ze-hub-conf and ze-policy-conf, so the closure carries them.
+		"ze-hub-conf.yang":    hubyang.ZeHubConf.SourceText(),
+		"ze-policy-conf.yang": policyyang.ZePolicyConf.SourceText(),
+		"ze-bgp-conf.yang":    bgpyang.ZeBGPConf.SourceText(),
+		"ze-bmp-conf.yang":    bmpyang.ZeBMPConf.SourceText(),
 	}
 }
 
@@ -119,11 +121,16 @@ func TestRouteMonitoringPolicyNamesMatchTheYANGModel(t *testing.T) {
 // `monitor` with one warning line as the only signal. With the value gone,
 // the native enum refusal rejects it on every config path.
 func TestRouteActionEnumIsMonitorOnly(t *testing.T) {
+	// ze-hub-conf owns the environment root; ze-bmp-conf grafts its bmp
+	// container onto it (augment "/hub:environment"), so the walk starts at the
+	// owner's root and the leaf's namespace proves which module declared it.
 	path := []string{"environment", "bmp", "route-action"}
 
-	require.Equal(t, []string{"monitor"}, yangEnumValues(t, "ze-bmp-conf", path...))
+	require.Equal(t, []string{"monitor"}, yangEnumValues(t, "ze-hub-conf", path...))
 
-	def, ok := yangLeafEntry(t, "ze-bmp-conf", path...).SingleDefaultValue()
+	leaf := yangLeafEntry(t, "ze-hub-conf", path...)
+	require.Equal(t, "ze-bmp-conf", leaf.Module, "YANG leaf %v is not declared by ze-bmp-conf", path)
+	def, ok := leaf.SingleDefaultValue()
 	require.True(t, ok, "YANG leaf ze-bmp-conf/%v declares no single default", path)
 	require.Equal(t, "monitor", def)
 }

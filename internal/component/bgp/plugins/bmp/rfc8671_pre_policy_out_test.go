@@ -14,11 +14,11 @@ import (
 	"net"
 	"testing"
 
-	gyang "github.com/openconfig/goyang/pkg/yang"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/config/yang/model"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/bgp/wire"
@@ -66,8 +66,7 @@ func buildIPv6TestUpdate() []byte {
 	nh := []byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}
 	nlri := []byte{48, 0x20, 0x01, 0x0d, 0xb8, 0x00, 0x01}
 	mpVal := make([]byte, 0, 3+1+len(nh)+1+len(nlri))
-	mpVal = append(mpVal, 0x00, 0x02, 0x01) // AFI=2 (IPv6), SAFI=1 (unicast)
-	mpVal = append(mpVal, byte(len(nh)))
+	mpVal = append(mpVal, 0x00, 0x02, 0x01, byte(len(nh))) // AFI=2 (IPv6), SAFI=1 (unicast), next-hop length
 	mpVal = append(mpVal, nh...)
 	mpVal = append(mpVal, 0x00) // reserved
 	mpVal = append(mpVal, nlri...)
@@ -143,7 +142,7 @@ func TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero(t *testing.T) {
 	require.NoError(t, got.err)
 	rm, ok := got.msg.(*RouteMonitoring)
 	require.True(t, ok, "expected *RouteMonitoring, got %T", got.msg)
-	require.Equal(t, uint8(PeerFlagO), rm.Peer.Flags&(PeerFlagO|PeerFlagL|peerFlagsReserved),
+	require.Equal(t, PeerFlagO, rm.Peer.Flags&(PeerFlagO|PeerFlagL|peerFlagsReserved),
 		"pre-policy Adj-RIB-Out must set O=1, L=0, reserved=0; got flags %#x", rm.Peer.Flags)
 	require.False(t, rm.Peer.isPostPolicy(), "L flag must be 0 for pre-policy Adj-RIB-Out")
 	require.True(t, rm.Peer.isAdjRIBOut(), "O flag must be 1 for pre-policy Adj-RIB-Out")
@@ -170,7 +169,7 @@ func TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero(t *testing.T) {
 		require.NoError(t, err)
 		if rm, ok := msg.(*RouteMonitoring); ok {
 			if len(rm.BGPUpdate) > message.HeaderLen+4 {
-				require.Equal(t, uint8(PeerFlagO), rm.Peer.Flags&(PeerFlagO|PeerFlagL),
+				require.Equal(t, PeerFlagO, rm.Peer.Flags&(PeerFlagO|PeerFlagL),
 					"replayed pre-policy Adj-RIB-Out route must carry O=1, L=0; got %#x", rm.Peer.Flags)
 				replayedPrePolicyRoute = true
 			}
@@ -186,7 +185,7 @@ func TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero(t *testing.T) {
 func TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff(t *testing.T) {
 	// Verify YANG schema declares adj-rib-out-pre-policy as boolean default false.
 	leaf := yangLeafEntry(t, "ze-bgp-conf", "bgp", "bmp", "sender", "adj-rib-out-pre-policy")
-	require.Equal(t, gyang.Ybool, leaf.Type.Kind)
+	require.Equal(t, model.TypeBoolean, leaf.Type.Kind)
 	def, ok := leaf.SingleDefaultValue()
 	require.True(t, ok, "adj-rib-out-pre-policy must declare a default")
 	require.Equal(t, "false", def)
@@ -208,7 +207,7 @@ func TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff(t *te
 	require.NoError(t, gotPost.err)
 	rmPost, ok := gotPost.msg.(*RouteMonitoring)
 	require.True(t, ok, "expected *RouteMonitoring, got %T", gotPost.msg)
-	require.Equal(t, uint8(PeerFlagO|PeerFlagL), rmPost.Peer.Flags&(PeerFlagO|PeerFlagL),
+	require.Equal(t, PeerFlagO|PeerFlagL, rmPost.Peer.Flags&(PeerFlagO|PeerFlagL),
 		"post-policy Adj-RIB-Out must keep O=1 and L=1; got %#x", rmPost.Peer.Flags)
 
 	// Even with adjRIBOutPrePolicy=true, post-policy sent and pre-policy received
@@ -232,7 +231,7 @@ func TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff(t *te
 	require.NoError(t, gotPost2.err)
 	rmPost2, ok := gotPost2.msg.(*RouteMonitoring)
 	require.True(t, ok)
-	require.Equal(t, uint8(PeerFlagO|PeerFlagL), rmPost2.Peer.Flags&(PeerFlagO|PeerFlagL),
+	require.Equal(t, PeerFlagO|PeerFlagL, rmPost2.Peer.Flags&(PeerFlagO|PeerFlagL),
 		"post-policy Adj-RIB-Out must not lose L=1 when pre-policy Adj-RIB-Out is enabled; got %#x", rmPost2.Peer.Flags)
 }
 
