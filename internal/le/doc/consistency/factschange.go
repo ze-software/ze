@@ -1,6 +1,6 @@
 // Design: docs/architecture/README.md -- the page format: a fact row is judged when a commit adds or changes it
 // Overview: facts.go -- the section parser and the row judgment
-// Related: decisionschange.go -- the carried sections both change-set checks read
+// Related: decisionschange.go -- the carried sections both row judges read
 //
 // factschange.go judges what a commit does to the Facts sections of the pages
 // it carries: a row it adds, a changed row included, is judged as the tree
@@ -16,11 +16,10 @@ import (
 	"github.com/ze-software/ze/internal/le/commit/changecheck"
 )
 
-// factsCheckName is the name the Facts change-set check registers under: the
-// bare command, which runs the same gate as `check`. `doc consistency check`
-// names the decisions check, and a name is registered once; the refusal
-// prints `./le <name>`, so it must be a line the reader can type.
-const factsCheckName = name
+// factsCheckName is the name the change-set check that judges fact rows is
+// registered under: the package's one check (register.go, judgeDocRows),
+// which judges the decision rows beside them.
+const factsCheckName = changeCheckName
 
 // factsPagesTree is the tree whose pages the commit check judges: the design
 // documentation, where the page format applies. The tree check also judges a

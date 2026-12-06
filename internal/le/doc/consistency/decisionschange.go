@@ -77,7 +77,7 @@ type LostDecision struct {
 	Changed bool
 }
 
-// carriedSection is a page section the change-set checks read: the Design
+// carriedSection is a page section the row judges read: the Design
 // decisions and the Facts sections.
 type carriedSection interface {
 	Present() bool

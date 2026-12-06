@@ -54,9 +54,35 @@ func init() {
 	// the count cannot fall for a tool nothing can reach.
 
 	// `./le commit create` judges the decision rows the commit adds, changes
-	// or removes (decisionschange.go).
-	changecheck.Register(changecheck.Check{Name: name + " " + checkVerb, Judge: judgeDecisionRows})
+	// or removes (decisionschange.go), and the fact rows it adds or changes
+	// (factschange.go), through this package's one change-set check.
+	changecheck.Register(changecheck.Check{Name: changeCheckName, Judge: judgeDocRows})
+}
 
-	// It judges the fact rows the commit adds or changes (factschange.go).
-	changecheck.Register(changecheck.Check{Name: factsCheckName, Judge: judgeFactRows})
+// changeCheckName is the name the package's change-set check registers
+// under. A change-set check is its package, so a package registers one: every
+// `ze point:` binding in it binds that one name (internal/le/ai/rules,
+// changeset.go), and a second registration would leave the binding unable to
+// say which check it gates.
+const changeCheckName = name + " " + checkVerb
+
+// judgeDocRows answers the refusal of a commit for its decision rows and its
+// fact rows together: each judge's refusal, the decisions first, or "" when
+// neither refuses. A judge that cannot judge stops the check with its error.
+func judgeDocRows(change changecheck.Change) (string, error) {
+	decisions, err := judgeDecisionRows(change)
+	if err != nil {
+		return "", err
+	}
+	facts, err := judgeFactRows(change)
+	if err != nil {
+		return "", err
+	}
+	if decisions == "" {
+		return facts, nil
+	}
+	if facts == "" {
+		return decisions, nil
+	}
+	return decisions + "\n" + facts, nil
 }

@@ -120,6 +120,14 @@ var wiringAllowlist = map[allowKey]bool{
 	// IS-IS LSDB changes: "Every LSDB change is published as an lsp-change
 	// event" (docs/architecture/isis/isis-6-lsdb.md).
 	{Path: "internal/plugins/isis/events.go", Name: "LSPChange"}: true,
+	// IS-IS adjacency state: isisSends (internal/plugins/isis/register.go),
+	// and "The session-up, session-down and lsp-change events are how other
+	// plugins learn of IS-IS adjacency and database changes"
+	// (docs/architecture/isis/isis-4-component-config.md, its backticks
+	// dropped here). IS-IS itself acts on an adjacency change through the
+	// circuit's own transition hook (flooding_wiring.go), not the bus.
+	{Path: "internal/plugins/isis/events.go", Name: "SessionUp"}:   true,
+	{Path: "internal/plugins/isis/events.go", Name: "SessionDown"}: true,
 	// OSPF key-chain exhaustion: ospfSends, and the last-key-expiration event
 	// of docs/guide/ospf.md (RFC 5709 Section 3.2).
 	{Path: "internal/plugins/ospf/events.go", Name: "LastKeyExpiration"}: true,
