@@ -3,22 +3,22 @@
     "rid": "RFC8522-3.3-1",
     "polarity": "positive",
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands",
-    "unit-sha": "157703f0e6d89bba",
+    "unit-sha": "4ad6addeb42acaa8",
     "claim-sha": "516d957508e3d733",
     "route": "revert",
     "producer": "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522Commands",
-    "producer-sha": "c5c8f2dc90f96869",
+    "producer-sha": "b6ec525b27a58003",
     "break": "body of LGServer.handleRFC8522Commands replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8522-3.3-1",
     "polarity": "negative",
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands",
-    "unit-sha": "157703f0e6d89bba",
+    "unit-sha": "4ad6addeb42acaa8",
     "claim-sha": "478d99440c170a5b",
     "route": "revert",
     "producer": "internal/component/lg/handler_rfc8522.go::LGServer.handleRFC8522",
-    "producer-sha": "2e5055159e302c51",
+    "producer-sha": "bbc00be416df2bbe",
     "break": "body of LGServer.handleRFC8522 replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

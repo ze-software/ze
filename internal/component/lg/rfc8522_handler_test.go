@@ -110,10 +110,10 @@ func rfc8522RequestFrom(t *testing.T, srv *LGServer, method, target, remoteAddr 
 }
 
 // rfc8522Request sends a request through the full LGServer handler chain with
-// TLS populated (when useTLS is true) and returns the recorded response.
-func rfc8522Request(t *testing.T, srv *LGServer, method, target string, useTLS bool) *httptest.ResponseRecorder {
+// TLS populated and returns the recorded response.
+func rfc8522Request(t *testing.T, srv *LGServer, method, target string) *httptest.ResponseRecorder {
 	t.Helper()
-	return rfc8522RequestFrom(t, srv, method, target, "198.51.100.10:54321", useTLS)
+	return rfc8522RequestFrom(t, srv, method, target, "198.51.100.10:54321", true)
 }
 
 func newRFC8522TestServer(t *testing.T, dispatch CommandDispatcher, rateLimit int) *LGServer {
@@ -244,7 +244,7 @@ func TestRFC8522WellKnownPrefixAndRejections(t *testing.T) {
 	srv := newRFC8522TestServer(t, rfc8522MockDispatch(&calls), 0)
 
 	// Positive 2-1: well-known prefix answers JSend success.
-	rec := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers", true)
+	rec := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("well-known prefix status = %d, want 200", rec.Code)
 	}
@@ -256,7 +256,7 @@ func TestRFC8522WellKnownPrefixAndRejections(t *testing.T) {
 
 	// Positive 2-2 & 2-3: allowlisted ping reaches CommandDispatcher with no redirect.
 	calls = nil
-	recPing := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1", true)
+	recPing := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1")
 	if recPing.Code != http.StatusOK {
 		t.Fatalf("allowlisted ping status = %d, want 200; body=%s", recPing.Code, recPing.Body.String())
 	}
@@ -271,7 +271,7 @@ func TestRFC8522WellKnownPrefixAndRejections(t *testing.T) {
 	failSrv := newRFC8522TestServer(t, func(_ context.Context, _ plugin.CallerIdentity, _ string) (*plugin.Response, error) {
 		return nil, errRFC8522TestEngineFailed
 	}, 0)
-	recErr := rfc8522Request(t, failSrv, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1", true)
+	recErr := rfc8522Request(t, failSrv, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1")
 	if recErr.Code != http.StatusBadGateway {
 		t.Fatalf("backend error status = %d, want 502", recErr.Code)
 	}
@@ -281,7 +281,7 @@ func TestRFC8522WellKnownPrefixAndRejections(t *testing.T) {
 	}
 
 	// Negative 2-1: path outside /.well-known/looking-glass does not serve RFC 8522.
-	recOutside := rfc8522Request(t, srv, http.MethodGet, "/looking-glass/v1/routers", true)
+	recOutside := rfc8522Request(t, srv, http.MethodGet, "/looking-glass/v1/routers")
 	if recOutside.Code != http.StatusNotFound {
 		t.Fatalf("non-well-known path status = %d, want 404", recOutside.Code)
 	}
@@ -306,7 +306,7 @@ func TestRFC8522WellKnownPrefixAndRejections(t *testing.T) {
 	}
 	for _, tc := range rejected {
 		t.Run(tc.name, func(t *testing.T) {
-			r := rfc8522Request(t, srv, tc.method, tc.path, true)
+			r := rfc8522Request(t, srv, tc.method, tc.path)
 			if r.Code != http.StatusBadRequest {
 				t.Fatalf("%s status = %d, want 400; body=%s", tc.name, r.Code, r.Body.String())
 			}
@@ -348,7 +348,7 @@ func TestRFC8522RandomParameterIgnored(t *testing.T) {
 	var calls []string
 	srv := newRFC8522TestServer(t, rfc8522MockDispatch(&calls), 0)
 
-	baseRec := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1", true)
+	baseRec := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1")
 	if baseRec.Code != http.StatusOK {
 		t.Fatalf("baseline status = %d, want 200", baseRec.Code)
 	}
@@ -360,7 +360,7 @@ func TestRFC8522RandomParameterIgnored(t *testing.T) {
 		"/.well-known/looking-glass/v1/ping/192.0.2.1?RANDOM=ignored;value|test",
 	}
 	for _, target := range targets {
-		rec := rfc8522Request(t, srv, http.MethodGet, target, true)
+		rec := rfc8522Request(t, srv, http.MethodGet, target)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("GET %s status = %d, want 200; body=%s", target, rec.Code, rec.Body.String())
 		}
@@ -426,7 +426,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 
 	// 1. Success responses: ping (100% reachable), show route (found), routers, routers/0.
 	beforeOK := time.Now()
-	recOK := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1", true)
+	recOK := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1")
 	afterOK := time.Now()
 	if recOK.Code != http.StatusOK {
 		t.Fatalf("success status = %d, want 200", recOK.Code)
@@ -454,7 +454,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	}
 
 	// Success show route + routers + routers/0 extra-field placement inside data.
-	recRouteOK := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/show/route/192.0.2.0/24", true)
+	recRouteOK := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/show/route/192.0.2.0/24")
 	if recRouteOK.Code != http.StatusOK {
 		t.Fatalf("show route success status = %d, want 200", recRouteOK.Code)
 	}
@@ -464,14 +464,14 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 		t.Fatalf("show route success missing data.output")
 	}
 
-	recRouters := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers", true)
+	recRouters := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers")
 	bodyRouters := decodeJSend(t, recRouters)
 	assertJSendKeys(t, bodyRouters, jsendSuccess)
 	if _, has := bodyRouters["data"].(map[string]any)["routers"]; !has {
 		t.Fatalf("routers missing data.routers")
 	}
 
-	recDetails := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers/0", true)
+	recDetails := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers/0")
 	bodyDetails := decodeJSend(t, recDetails)
 	assertJSendKeys(t, bodyDetails, jsendSuccess)
 	detailsData := bodyDetails["data"].(map[string]any)
@@ -489,7 +489,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 		return baseMock(ctx, caller, cmd)
 	}, 0)
 	beforeSlow := time.Now()
-	recSlow := rfc8522Request(t, slowSrv, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1", true)
+	recSlow := rfc8522Request(t, slowSrv, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1")
 	afterSlow := time.Now()
 	if recSlow.Code != http.StatusOK {
 		t.Fatalf("slow ping status = %d, want 200", recSlow.Code)
@@ -512,7 +512,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 		return baseMock(ctx, caller, cmd)
 	}, 0)
 	beforeBoundary := time.Now()
-	recBoundary := rfc8522Request(t, boundarySrv, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1", true)
+	recBoundary := rfc8522Request(t, boundarySrv, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1")
 	afterBoundary := time.Now()
 	if recBoundary.Code != http.StatusOK {
 		t.Fatalf("boundary ping status = %d, want 200", recBoundary.Code)
@@ -529,7 +529,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 
 	// 3. Fail responses: 0% ping reachability AND missing route (HTTP 200, status "fail").
 	beforeFail := time.Now()
-	recFail := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.5", true)
+	recFail := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.5")
 	afterFail := time.Now()
 	if recFail.Code != http.StatusOK {
 		t.Fatalf("fail ping status = %d, want 200", recFail.Code)
@@ -549,7 +549,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	}
 
 	beforeMiss := time.Now()
-	recMiss := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/show/route/198.51.100.0/24", true)
+	recMiss := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/show/route/198.51.100.0/24")
 	afterMiss := time.Now()
 	if recMiss.Code != http.StatusOK {
 		t.Fatalf("missing route status = %d, want 200", recMiss.Code)
@@ -566,7 +566,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	}
 
 	// 4. Client error (HTTP 400) with meaningful cause message.
-	recClient := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/ping/bad%20host!", true)
+	recClient := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/ping/bad%20host!")
 	if recClient.Code != http.StatusBadRequest {
 		t.Fatalf("client error status = %d, want 400", recClient.Code)
 	}
@@ -587,7 +587,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewLGServer with auth: %v", err)
 	}
-	recAuth := rfc8522Request(t, authSrv, http.MethodGet, "/.well-known/looking-glass/v1/routers", true)
+	recAuth := rfc8522Request(t, authSrv, http.MethodGet, "/.well-known/looking-glass/v1/routers")
 	if recAuth.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthorized status = %d, want 401", recAuth.Code)
 	}
@@ -612,7 +612,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	}
 	srvFail := newRFC8522TestServer(t, failDispatch, 0)
 	beforeRouter := time.Now()
-	recRouter := rfc8522Request(t, srvFail, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1", true)
+	recRouter := rfc8522Request(t, srvFail, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1")
 	afterRouter := time.Now()
 	if recRouter.Code != http.StatusBadGateway {
 		t.Fatalf("router error status = %d, want 502", recRouter.Code)
@@ -634,7 +634,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 	}
 	srvTimeout := newRFC8522TestServer(t, timeoutDispatch, 0)
 	beforeTimeout := time.Now()
-	recTimeout := rfc8522Request(t, srvTimeout, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1?runtime=0.02", true)
+	recTimeout := rfc8522Request(t, srvTimeout, http.MethodGet, "/.well-known/looking-glass/v1/ping/192.0.2.1?runtime=0.02")
 	afterTimeout := time.Now()
 	if recTimeout.Code != http.StatusGatewayTimeout {
 		t.Fatalf("timeout status = %d, want 504; body=%s", recTimeout.Code, recTimeout.Body.String())
@@ -691,7 +691,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 	}
 	for _, tc := range pingCases {
 		before := time.Now()
-		rec := rfc8522Request(t, srv, http.MethodGet, tc.target, true)
+		rec := rfc8522Request(t, srv, http.MethodGet, tc.target)
 		after := time.Now()
 		if rec.Code != http.StatusOK {
 			t.Fatalf("ping %s status = %d, want 200; body=%s", tc.name, rec.Code, rec.Body.String())
@@ -716,7 +716,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 		"/.well-known/looking-glass/v1/ping/192.0.2.1?protocol=2,1",
 		"/.well-known/looking-glass/v1/ping/bad%20host!",
 	} {
-		rec := rfc8522Request(t, srv, http.MethodGet, badPing, true)
+		rec := rfc8522Request(t, srv, http.MethodGet, badPing)
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("GET %s status = %d, want 400", badPing, rec.Code)
 		}
@@ -725,7 +725,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 
 	// show route positive: CIDR (IPv4 & IPv6) + bare IP lookup + missing route fail.
 	beforeR4 := time.Now()
-	recRoute4 := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/show/route/192.0.2.0/24", true)
+	recRoute4 := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/show/route/192.0.2.0/24")
 	afterR4 := time.Now()
 	if recRoute4.Code != http.StatusOK {
 		t.Fatalf("show route v4 status = %d, want 200; body=%s", recRoute4.Code, recRoute4.Body.String())
@@ -738,7 +738,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 		t.Fatalf("show route v4 data.output = %q, want prefix and gateway", out)
 	}
 
-	recRoute6 := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/show/route/2001:DB8::/48?protocol=2,1", true)
+	recRoute6 := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/show/route/2001:DB8::/48?protocol=2,1")
 	if recRoute6.Code != http.StatusOK {
 		t.Fatalf("show route v6 status = %d, want 200; body=%s", recRoute6.Code, recRoute6.Body.String())
 	}
@@ -748,7 +748,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 		t.Fatalf("show route v6 data.output = %q, want 2001:db8::/48", out)
 	}
 
-	recLookup := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/show/route/192.0.2.1", true)
+	recLookup := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/show/route/192.0.2.1")
 	if recLookup.Code != http.StatusOK {
 		t.Fatalf("show route lookup status = %d, want 200; body=%s", recLookup.Code, recLookup.Body.String())
 	}
@@ -758,13 +758,13 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 		t.Fatalf("show route lookup data.output = %q, want 192.0.2.0/24", out)
 	}
 
-	recMissing := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/show/route/198.51.100.0/24", true)
+	recMissing := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/show/route/198.51.100.0/24")
 	if recMissing.Code != http.StatusOK {
 		t.Fatalf("missing route status = %d, want 200", recMissing.Code)
 	}
 	assertJSendKeys(t, decodeJSend(t, recMissing), jsendFail)
 
-	recLookupMissing := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/show/route/198.51.100.9", true)
+	recLookupMissing := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/show/route/198.51.100.9")
 	if recLookupMissing.Code != http.StatusOK {
 		t.Fatalf("missing route lookup status = %d, want 200", recLookupMissing.Code)
 	}
@@ -775,7 +775,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 		"/.well-known/looking-glass/v1/show/route/not-an-ip",
 		"/.well-known/looking-glass/v1/show/route/192.0.2.0/24?protocol=2,1",
 	} {
-		rec := rfc8522Request(t, srv, http.MethodGet, badRoute, true)
+		rec := rfc8522Request(t, srv, http.MethodGet, badRoute)
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("GET %s status = %d, want 400", badRoute, rec.Code)
 		}
@@ -784,7 +784,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 
 	// Organizational positive: routers list.
 	beforeRouters := time.Now()
-	recRouters := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers", true)
+	recRouters := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers")
 	afterRouters := time.Now()
 	if recRouters.Code != http.StatusOK {
 		t.Fatalf("routers status = %d, want 200", recRouters.Code)
@@ -800,7 +800,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 
 	// Organizational positive: router details (must include hostname and router index).
 	beforeDet := time.Now()
-	recDetails := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers/0", true)
+	recDetails := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers/0")
 	afterDet := time.Now()
 	if recDetails.Code != http.StatusOK {
 		t.Fatalf("routers/0 status = %d, want 200", recDetails.Code)
@@ -826,7 +826,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 		"/.well-known/looking-glass/v1/routers/0/extra",
 		"/.well-known/looking-glass/v1/cmd/extra",
 	} {
-		rec := rfc8522Request(t, srv, http.MethodGet, badRouter, true)
+		rec := rfc8522Request(t, srv, http.MethodGet, badRouter)
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("GET %s status = %d, want 400", badRouter, rec.Code)
 		}
@@ -835,7 +835,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 
 	// Organizational positive: cmd list with RFC 8522 Section 3.3.3 entry fields.
 	beforeCmd := time.Now()
-	recCmd := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/cmd", true)
+	recCmd := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/cmd")
 	afterCmd := time.Now()
 	if recCmd.Code != http.StatusOK {
 		t.Fatalf("cmd status = %d, want 200", recCmd.Code)
@@ -883,7 +883,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 		"/.well-known/looking-glass/v1/show/bgp/neighbors/10.0.0.1",
 		"/.well-known/looking-glass/v1/show/bgp/summary?format=application/yang,application/json",
 	} {
-		rec := rfc8522Request(t, srv, http.MethodGet, target, true)
+		rec := rfc8522Request(t, srv, http.MethodGet, target)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("GET %s status = %d, want 200; body=%s", target, rec.Code, rec.Body.String())
 		}
@@ -891,7 +891,7 @@ func TestRFC8522MandatoryCommands(t *testing.T) {
 	}
 
 	// Missing BGP neighbor returns JSend fail (HTTP 200).
-	recNoNbr := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/show/bgp/neighbors/192.0.2.99", true)
+	recNoNbr := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/show/bgp/neighbors/192.0.2.99")
 	if recNoNbr.Code != http.StatusOK {
 		t.Fatalf("missing neighbor status = %d, want 200", recNoNbr.Code)
 	}
@@ -1132,7 +1132,7 @@ func TestRFC8522NonCanonicalPathAnswersJSend(t *testing.T) {
 
 	for _, tc := range nonCanonical {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := rfc8522Request(t, srv, http.MethodGet, tc.path, true)
+			rec := rfc8522Request(t, srv, http.MethodGet, tc.path)
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("GET %s status = %d, want 400; location=%q body=%s",
 					tc.path, rec.Code, rec.Header().Get("Location"), rec.Body.String())
@@ -1155,14 +1155,14 @@ func TestRFC8522NonCanonicalPathAnswersJSend(t *testing.T) {
 	}
 
 	// Control: canonical RFC 8522 path still returns 200 JSend success.
-	recCanon := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers", true)
+	recCanon := rfc8522Request(t, srv, http.MethodGet, "/.well-known/looking-glass/v1/routers")
 	if recCanon.Code != http.StatusOK {
 		t.Fatalf("canonical routers status = %d, want 200", recCanon.Code)
 	}
 	assertJSendKeys(t, decodeJSend(t, recCanon), jsendSuccess)
 
 	// Control: non-canonical path outside /.well-known/looking-glass/ retains ServeMux redirect.
-	recOutside := rfc8522Request(t, srv, http.MethodGet, "/lg//peers", true)
+	recOutside := rfc8522Request(t, srv, http.MethodGet, "/lg//peers")
 	if recOutside.Code != http.StatusTemporaryRedirect {
 		t.Fatalf("outside non-canonical path status = %d, want 307", recOutside.Code)
 	}
