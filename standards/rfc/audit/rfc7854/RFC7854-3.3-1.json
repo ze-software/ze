@@ -3,9 +3,9 @@
   "requirement_sha": "9e950d05f2096cce",
   "tests": {
     "internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go::TestDumpMarkersFollowRoutesWithQueuedRIB": "77515ab27c2933d7",
-    "internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854AdjReplayCompletionIsSessionScoped": "5833d23c216987a0",
-    "internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854AdjReplayEndsEachFamily": "5833d23c216987a0",
-    "internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854IncompleteAdjReplayCannotClaimCompletion": "5833d23c216987a0",
+    "internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854AdjReplayCompletionIsSessionScoped": "d7ace853f6c8d854",
+    "internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854AdjReplayEndsEachFamily": "d7ace853f6c8d854",
+    "internal/component/bgp/plugins/bmp/rfc7854_replay_test.go::TestRFC7854IncompleteAdjReplayCannotClaimCompletion": "d7ace853f6c8d854",
     "test/plugin/bmp-locrib-dump-order.ci": "b02588913b3bf320",
     "test/plugin/bmp-locrib-forked-rib.ci": "26ddbc10f698d3d2"
   },

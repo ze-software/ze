@@ -2,8 +2,8 @@
   "note": "Re-judged against RFC 4271 Section 9.2.2.2: \"Routes that have different MULTI_EXIT_DISC attributes SHALL NOT be aggregated.\" aggregateCheckMED rejects differing explicit MED values and present-vs-absent MED, and preserves identical MED (or absence). TestRFC4271RouteAggregationMEDAndOrigin isolates MED with identical ORIGIN, AS_PATH and NEXT_HOP, proving matching MED=50 and both-absent MED install in Loc-RIB, emit wire AttrMED=50 (or omit it) on BestChange, and dispatch `nlri add` update-text commands, while differing MED (50 vs 80) and present-vs-absent MED withdraw from Loc-RIB, emit BestChangeWithdraw, and dispatch `nlri del`. Concurrency fixes (aggregatePublishMu and sh.mu held around replayPath) are in place. Both positive and negative discrimination records in rfc/discrimination/rfc4271/RFC4271-9.2.2.2-1.json are current (noting they are revert/body-panic producer-disable records rather than normal-return semantic mutants; also note peer-up replayAggregatesToPeer in rib.go:1562,1668 is gated on !ordinaryDestination).",
   "requirement_sha": "78780bd81895d19e",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationMEDAndOrigin": "42ea899ef7179125",
-    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationMEDAndOrigin#2": "42ea899ef7179125"
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationMEDAndOrigin": "3d10b94707da104f",
+    "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationMEDAndOrigin#2": "3d10b94707da104f"
   },
   "units": {
     "internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC4271RouteAggregationMEDAndOrigin": "168cdea770669be0",

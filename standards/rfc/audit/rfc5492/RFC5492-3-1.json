@@ -4,7 +4,7 @@
   "tests": {
     "internal/component/bgp/reactor/rfc5492_reactor_b_test.go::TestRFC5492UnsupportedCapabilityDataListsTheCausingSet": "3ff184a23c494343",
     "internal/component/bgp/reactor/rfc5492_reactor_b_test.go::TestRFC5492UnsupportedCapabilityDataListsTheCausingSet#2": "3ff184a23c494343",
-    "internal/component/bgp/reactor/session_test.go::TestSessionAcceptsRequiredCapability": "65b78caa8bc5491e",
+    "internal/component/bgp/reactor/session_test.go::TestSessionAcceptsRequiredCapability": "d503e561d1f1f8a4",
     "internal/component/bgp/reactor/session_validate_test.go::TestBuildUnsupportedCapabilityData": "691edbcfc38472b4"
   },
   "units": {

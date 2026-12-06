@@ -2,8 +2,8 @@
   "note": "Rejudged over the reworded note. RFC 7684 Section 2.1: \"the LSA flooding scope MUST satisfy the application-specific requirements for all the prefixes included in a single OSPFv2 Extended Prefix Opaque LSA.\" TestExtPrefixScopeSelection pins extPrefixScope (ext.go) literally: types 1, 3 and 7 map to area, type 5 to AS. The per-LSA pair drives the real extPrefixOnOriginate over stub, Type-3 and Type-5 self LSAs, checks every decoded TLV against its LSA's scope with literal counts (3 area, 2 AS), and proves the prefix needing two scopes never shares an LSA. Note verified: selfPrefixAdverts reads only Router, Summary-Network and AS-External self LSAs, so no route type 7 Extended Prefix TLV is originated, although Ze originates Type-7 LSAs (lsdb/nssa.go OriginateNSSA). RFC 7684 puts no obligation on originating an Extended Prefix TLV for NSSA prefixes: Section 2 leaves the LSA under the control of the advertising router.",
   "requirement_sha": "41725fd56f233bf5",
   "tests": {
-    "internal/plugins/ospf/rfc7684_ext_prefix_origin_test.go::TestExtPrefixScopeSelection": "934ac905e7263077",
-    "internal/plugins/ospf/rfc7684_ext_prefix_origin_test.go::TestExtPrefixScopeSelection#2": "934ac905e7263077",
+    "internal/plugins/ospf/rfc7684_ext_prefix_origin_test.go::TestExtPrefixScopeSelection": "4cd2264701ed0d3c",
+    "internal/plugins/ospf/rfc7684_ext_prefix_origin_test.go::TestExtPrefixScopeSelection#2": "4cd2264701ed0d3c",
     "internal/plugins/ospf/rfc7684_scope_per_lsa_test.go::TestRFC7684EveryPrefixInAnLSAFitsItsScope": "bec84401626d5712",
     "internal/plugins/ospf/rfc7684_scope_per_lsa_test.go::TestRFC7684PrefixNeedingTwoScopesNeverSharesAnLSA": "bec84401626d5712"
   },

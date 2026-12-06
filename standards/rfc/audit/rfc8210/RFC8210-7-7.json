@@ -3,8 +3,8 @@
   "requirement_sha": "c2e34e481c7b7121",
   "tests": {
     "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRUnknownVersionErrorReportIsNotAnswered": "32e957f944f0ee92",
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestRTRUnknownNegotiationVersion": "31df11c2e8885c70",
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestRTRUnknownNegotiationVersion#2": "31df11c2e8885c70"
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestRTRUnknownNegotiationVersion": "14f5a125bb046303",
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestRTRUnknownNegotiationVersion#2": "14f5a125bb046303"
   },
   "units": {
     "internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go::TestRTRUnknownVersionErrorReportIsNotAnswered": "58dfbd9e888614e9",

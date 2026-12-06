@@ -2,8 +2,8 @@
   "note": "TestRFC2328ReplacedInstanceLeavesSenderRetransmitList queues the old instance for 3.3.3.3, then the newer instance arrives FROM 3.3.3.3 so no flood can overwrite that entry; after install the list is empty for the key and a retransmit tick sends nothing on eth1. A no-op removeFromAllRetransmit turns it red while the older positive stays green. Negative: a duplicate leaves other lists intact (unchanged).",
   "requirement_sha": "c8b29952038365ae",
   "tests": {
-    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328DuplicateKeepsOtherRetransmitLists": "c4cd81c5b8b7e97a",
-    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328ReplacedInstanceLeavesRetransmitLists": "c4cd81c5b8b7e97a",
+    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328DuplicateKeepsOtherRetransmitLists": "96ff713138299abf",
+    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328ReplacedInstanceLeavesRetransmitLists": "96ff713138299abf",
     "internal/plugins/ospf/lsdb/rfc2328_replaced_retransmit_test.go::TestRFC2328ReplacedInstanceLeavesSenderRetransmitList": "3bee9ad489b41a5b"
   },
   "units": {

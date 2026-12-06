@@ -5,7 +5,7 @@
     "internal/component/bgp/message/rfc7606_attr_discard_test.go::TestRFC7606DiscardEntryReasonCodes": "c6ef70edfa51afe7",
     "internal/component/bgp/message/rfc7606_test.go::TestRFC7606LocalPrefEBGPDiscard": "bc2b72193ea95ce6",
     "internal/component/bgp/message/rfc7606_test.go::TestRFC7606LocalPrefIBGPValid": "bc2b72193ea95ce6",
-    "internal/component/bgp/reactor/session_test.go::TestSessionRFC7606AttributeDiscardContinues": "65b78caa8bc5491e"
+    "internal/component/bgp/reactor/session_test.go::TestSessionRFC7606AttributeDiscardContinues": "d503e561d1f1f8a4"
   },
   "units": {
     "internal/component/bgp/message/rfc7606_attr_discard_test.go::TestRFC7606DiscardEntryReasonCodes": "37b93f552b985f8b",

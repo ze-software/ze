@@ -2,8 +2,8 @@
   "note": "Re-judged 2026-10-21 (round 4 judge). lsdb units changed only by added 16.7-1 tag lines. spf/rfc2328_unreachable_summary_test drives OriginateSummaries with a real LSDB: an unreached destination's Type 3 goes to MaxAge and is reflooded, the reachable one stays; lsdb tests pin FlushStaleSummaryLSAs at MaxAge plus a MaxAge LS Update, and no flush for a kept key.",
   "requirement_sha": "a79d6f1c5a635fc1",
   "tests": {
-    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328AdvertisedSummaryNotFlushed": "c4cd81c5b8b7e97a",
-    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328WithdrawnSummaryFlushedAtMaxAge": "c4cd81c5b8b7e97a",
+    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328AdvertisedSummaryNotFlushed": "96ff713138299abf",
+    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328WithdrawnSummaryFlushedAtMaxAge": "96ff713138299abf",
     "internal/plugins/ospf/spf/rfc2328_unreachable_summary_test.go::TestRFC2328SummaryFlushedWhenDestinationUnreachable": "e9525b0202cb8e86",
     "internal/plugins/ospf/spf/rfc2328_unreachable_summary_test.go::TestRFC2328SummaryKeptWhileDestinationReachable": "e9525b0202cb8e86"
   },

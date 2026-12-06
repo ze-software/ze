@@ -2,8 +2,8 @@
   "note": "The local HTTPS metadata fixture advertises either an acceptable JWKS URL or an HTTP JWKS URL. The negative case now checks metadata fetching itself rejects the HTTP URL before the independent key-set fetcher's guard can mask the outcome; the original startup and end-to-end cases remain. This covers the jwks_uri transport scheme required in RFC 8414 section 2.",
   "requirement_sha": "a96dd431b6a7578b",
   "tests": {
-    "internal/component/mcp/oauth_e2e_test.go::TestRFC8414JWKSMetadataSecurity": "de0b81df973483ec",
-    "internal/component/mcp/oauth_e2e_test.go::TestRFC8414JWKSMetadataSecurity#2": "de0b81df973483ec"
+    "internal/component/mcp/oauth_e2e_test.go::TestRFC8414JWKSMetadataSecurity": "93a4224a4a72285d",
+    "internal/component/mcp/oauth_e2e_test.go::TestRFC8414JWKSMetadataSecurity#2": "93a4224a4a72285d"
   },
   "units": {
     "internal/component/mcp/oauth_e2e_test.go::TestRFC8414JWKSMetadataSecurity": "ddbe4eab21f76b91",

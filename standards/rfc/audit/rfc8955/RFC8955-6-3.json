@@ -2,8 +2,8 @@
   "note": "Independent re-judgment at HEAD (audit-b). RFC 8955 Section 6: \"Therefore, a revalidation of the Flow Specification NLRI MUST be performed whenever unicast routes change.\" TestFlowSpecUnicastLifecycleRevalidatesRetainedRule drives unicast covering-route add/withdraw/re-add, foreign more-specific add/withdraw, validation eligibility flip/recovery, and unicast session down, asserting exact install and withdraw FlowSpecChange events for the retained rule without a new FlowSpec UPDATE.",
   "requirement_sha": "508626fc308dfc4f",
   "tests": {
-    "internal/component/bgp/plugins/rib/rib_flowspec_validation_test.go::TestFlowSpecUnicastLifecycleRevalidatesRetainedRule": "41f1eeb965ccbf92",
-    "internal/component/bgp/plugins/rib/rib_flowspec_validation_test.go::TestFlowSpecUnicastLifecycleRevalidatesRetainedRule#2": "41f1eeb965ccbf92"
+    "internal/component/bgp/plugins/rib/rib_flowspec_validation_test.go::TestFlowSpecUnicastLifecycleRevalidatesRetainedRule": "5232bd9a9fd03346",
+    "internal/component/bgp/plugins/rib/rib_flowspec_validation_test.go::TestFlowSpecUnicastLifecycleRevalidatesRetainedRule#2": "5232bd9a9fd03346"
   },
   "units": {
     "internal/component/bgp/plugins/rib/rib_flowspec_validation_test.go::TestFlowSpecUnicastLifecycleRevalidatesRetainedRule": "ebc7c614aab712ed",

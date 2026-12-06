@@ -8,8 +8,8 @@
   "requirement_sha": "a13562e6f3b2682e",
   "tests": {
     "internal/component/bgp/reactor/rfc4271_aspath_empty_test.go::TestForwardPresentEmptyASPath": "d7b823866c1dbbb3",
-    "internal/component/bgp/reactor/rfc4271_reactor_batch_test.go::TestEstablishedAnnounce_ExplicitASPath_IBGPVerbatim": "bdfb0904a5ee4763",
-    "internal/component/bgp/reactor/rfc4271_reactor_batch_test.go::TestEstablishedAnnounce_ExplicitASPath_PrependsLocalAS": "bdfb0904a5ee4763",
+    "internal/component/bgp/reactor/rfc4271_reactor_batch_test.go::TestEstablishedAnnounce_ExplicitASPath_IBGPVerbatim": "ec8d67796addbdee",
+    "internal/component/bgp/reactor/rfc4271_reactor_batch_test.go::TestEstablishedAnnounce_ExplicitASPath_PrependsLocalAS": "ec8d67796addbdee",
     "internal/component/bgp/reactor/rfc4271_withdraw_aspath_pair_test.go::TestForwardWithdrawalDoesNotCreateASPath": "b89cc3c4ebca00c8",
     "internal/component/bgp/wireu/rfc4271_advertise_test.go::TestASPathSlotPrependOnlyWhenAdvertising": "774ddcc1c9e6b779",
     "internal/component/bgp/wireu/rfc4271_advertise_test.go::TestASPathSlotPrependOnlyWhenAdvertising#2": "774ddcc1c9e6b779",

@@ -2,8 +2,8 @@
   "note": "Forbidden: a metadata document without resource, or with a value other than the resource identifier. Red: oauth_test.go writeResourceMetadata test fails on got[\"resource\"] != \"https://mcp.example/\"; oauth_e2e_test.go checks the served document carries resource. Single-polarity marker on the row: the field is emitted unconditionally.",
   "requirement_sha": "6dd86ff04e64604d",
   "tests": {
-    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_MetadataEndpoint": "de0b81df973483ec",
-    "internal/component/mcp/rfc9728_oauth_test.go::TestResourceMetadata_Document": "03ef63ac8871aaba"
+    "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_MetadataEndpoint": "93a4224a4a72285d",
+    "internal/component/mcp/rfc9728_oauth_test.go::TestResourceMetadata_Document": "d85fe90f1f52f8d8"
   },
   "units": {
     "internal/component/mcp/oauth_e2e_test.go::TestNewStreamable_OAuth_MetadataEndpoint": "33b84f87a8f4a2ae",

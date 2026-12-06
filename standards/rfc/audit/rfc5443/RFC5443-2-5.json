@@ -4,8 +4,8 @@
   "tests": {
     "internal/plugins/ldp/rfc5443_sessionup_test.go::TestRFC5443NoSessionUpBeforePeerKeepAlive": "f62347683ef79ba4",
     "internal/plugins/ldp/rfc5443_sessionup_test.go::TestRFC5443SessionUpOnPeerKeepAlive": "f62347683ef79ba4",
-    "internal/plugins/ospf/ldp_sync_test.go::TestLDPSyncRestoresAfterHoldDown": "d3cf444cbd798f5e",
-    "internal/plugins/ospf/ldp_sync_test.go::TestLDPSyncSubscribesSessionEvents": "d3cf444cbd798f5e"
+    "internal/plugins/ospf/ldp_sync_test.go::TestLDPSyncRestoresAfterHoldDown": "31d3d85152c068e8",
+    "internal/plugins/ospf/ldp_sync_test.go::TestLDPSyncSubscribesSessionEvents": "31d3d85152c068e8"
   },
   "units": {
     "internal/plugins/ldp/rfc5443_sessionup_test.go::TestRFC5443NoSessionUpBeforePeerKeepAlive": "a9b9b12914b313b3",
