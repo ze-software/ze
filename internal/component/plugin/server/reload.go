@@ -547,6 +547,9 @@ func (s *Server) reloadConfig(ctx context.Context, newTree map[string]any, candi
 	if busCfgErr != nil {
 		return fmt.Errorf("bus config verify: %w", busCfgErr)
 	}
+	if err := s.RefuseChangedEndpointRIBTo(busCfg); err != nil {
+		return err
+	}
 
 	// Collect added and removed config keys for writer judgement, auto-load,
 	// and deferred stop (after verify+apply succeeds). Stopping plugins before

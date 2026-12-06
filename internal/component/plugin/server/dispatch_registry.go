@@ -89,6 +89,11 @@ var engineOps = []engineOp{
 	{method: rpc.MethodMetricsPublish, BusExemptReason: "acts on caller's own metric records", handle: (*Server).opMetricsPublish},
 	{method: rpc.MethodReportIssue, BusExemptReason: "acts on caller's own report-bus records", handle: (*Server).opReportIssue},
 	{
+		method:          rpc.MethodSetExitDisposition,
+		BusExemptReason: "states the caller's own exit disposition and addresses no participant",
+		handle:          (*Server).opSetExitDisposition,
+	},
+	{
 		method:            rpc.MethodUpdateRoute,
 		BusMessage:        busMsgDynamicUpdateRoute,
 		handle:            (*Server).opUpdateRoute,

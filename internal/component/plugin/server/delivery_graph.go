@@ -10,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -56,9 +57,30 @@ type DeliveryPeer struct {
 	// Dynamic reports whether this participant was admitted dynamically under
 	// ParentPath rather than statically configured.
 	Dynamic bool
+	// SourceOnly marks a node (such as a dynamic group's template) that
+	// participates in dissemination source evaluation and validation without
+	// becoming a live delivery target for events or commands.
+	SourceOnly bool
+	// CreatedBy names the authenticated bus endpoint whose command created this
+	// peer at run time; empty for configured peers or operator-created peers.
+	CreatedBy string
+	// GrantedEndpoints holds the bus endpoint names granted send access to this
+	// peer at creation time (in addition to CreatedBy).
+	GrantedEndpoints []string
+	// InheritedRIB holds fallback RIB exchange lines inherited from CreatedBy
+	// when no explicit bus rule matches this peer's path.
+	InheritedRIB plugin.BusRIBConfig
+	// InheritedRIBOrigin names the peer creation source displayed for InheritedRIB.
+	InheritedRIBOrigin string
 	// SessionFacts optionally carries key/value session properties evaluated
 	// against DisseminationProcess.ClaimSessionScope.
 	SessionFacts map[string]string
+}
+
+// PeerRIBState reports the compiled RIB exchange disables for one peer.
+type PeerRIBState struct {
+	FromDisabled bool
+	ToDisabled   bool
 }
 
 // ProcessEdges is the operator view of one endpoint's compiled delivery
@@ -119,25 +141,29 @@ type DeliveryGraph struct {
 	compiled           *CompiledBus
 	disseminationPeers []DeliveryPeer
 	peers              map[string]*peerDelivery
+	sourceOnlyPeers    map[string]*peerDelivery
 	pathToAddr         map[string]string
 	dynamicGroupByPath map[string]string
 	order              []string
+	sourceOnlyOrder    []string
 	namespace          string
 	ns                 events.NamespaceID
 }
 
 type peerDelivery struct {
-	name          string
-	path          string
-	parentPath    string
-	dynamic       bool
-	sessionFacts  map[string]string
-	procs         []processDelivery
-	receive       map[deliveryKey][]string
-	sendersByType map[string][]string
-	maySend       map[peerSendKey]bool
-	recvState     map[string]bool
-	allProcs      []string
+	name            string
+	path            string
+	parentPath      string
+	dynamic         bool
+	ribFromDisabled bool
+	ribToDisabled   bool
+	sessionFacts    map[string]string
+	procs           []processDelivery
+	receive         map[deliveryKey][]string
+	sendersByType   map[string][]string
+	maySend         map[peerSendKey]bool
+	recvState       map[string]bool
+	allProcs        []string
 }
 
 type processDelivery struct {
@@ -177,6 +203,7 @@ func buildDeliveryGraph(
 	}
 	parentContainers := make(map[string]bool)
 	parentOwnBus := make(map[string]parentBusSpec)
+	extraTargetsByEndpoint := make(map[string][]BusExtraSendTarget)
 
 	for i := range peers {
 		p := &peers[i]
@@ -218,18 +245,31 @@ func buildDeliveryGraph(
 			ownSource = p.BusSource
 		}
 
+		creatorEP := normalizeEndpointName(p.CreatedBy)
+		inheritedRIBSrc := p.InheritedRIBOrigin
+		if inheritedRIBSrc == "" && !p.InheritedRIB.IsEmpty() && creatorEP != "" {
+			inheritedRIBSrc = "peer creation by " + plugin.EndpointPath(creatorEP)
+		}
+
 		input := BusParticipantInput{
-			Path:           pPath,
-			SecondaryPaths: slices.Clone(p.SecondaryPaths),
-			ParentPath:     p.ParentPath,
-			Sends:          defaultSends,
-			Receives:       defaultReceives,
-			OwnBlock:       ownBlock,
-			OwnOrigin:      ownOrigin,
-			OwnSource:      ownSource,
+			Path:               pPath,
+			SecondaryPaths:     slices.Clone(p.SecondaryPaths),
+			ParentPath:         p.ParentPath,
+			Sends:              defaultSends,
+			Receives:           defaultReceives,
+			OwnBlock:           ownBlock,
+			OwnOrigin:          ownOrigin,
+			OwnSource:          ownSource,
+			InheritedRIB:       p.InheritedRIB,
+			InheritedRIBSource: inheritedRIBSrc,
+			SourceOnly:         p.SourceOnly,
 		}
 		applyCentralOverrideToInput(&input, busCfg, !hasParentBus)
 		inputs = append(inputs, input)
+
+		if !p.SourceOnly {
+			recordCreatedPeerSendGrants(extraTargetsByEndpoint, pPath, creatorEP, p.GrantedEndpoints)
+		}
 
 		if p.ParentPath != "" {
 			parentContainers[p.ParentPath] = true
@@ -248,7 +288,16 @@ func buildDeliveryGraph(
 			continue
 		}
 		seenPaths[ep.Path] = true
+		if !ep.DisseminationExplicit && len(ep.Dissemination) == 0 && ep.EndpointName != "" {
+			if reg := registry.LookupWithoutYANG(ep.EndpointName); reg != nil && len(reg.Dissemination) > 0 {
+				ep.Dissemination = reg.Dissemination
+				ep.Claims = reg.Claims
+			}
+		}
 		applyEndpointBusConfig(&ep, busCfg)
+		if extras := extraTargetsByEndpoint[ep.EndpointName]; len(extras) > 0 {
+			ep.ExtraSendTargets = appendUniqueExtraSendTargets(ep.ExtraSendTargets, extras)
+		}
 		inputs = append(inputs, ep)
 	}
 
@@ -291,6 +340,7 @@ func NewDeliveryGraphFromCompiled(namespace string, peers []DeliveryPeer, compil
 		compiled:           compiled,
 		disseminationPeers: cloneDeliveryPeers(peers),
 		peers:              make(map[string]*peerDelivery, len(peers)),
+		sourceOnlyPeers:    make(map[string]*peerDelivery),
 		pathToAddr:         make(map[string]string, len(peers)*2),
 		dynamicGroupByPath: make(map[string]string),
 		order:              make([]string, 0, len(peers)),
@@ -300,10 +350,42 @@ func NewDeliveryGraphFromCompiled(namespace string, peers []DeliveryPeer, compil
 
 	for i := range peers {
 		p := &peers[i]
+		pPath := deliveryPeerPath(namespace, p)
+		if p.SourceOnly {
+			key := p.Addr
+			if key == "" {
+				key = pPath
+			}
+			if key == "" {
+				continue
+			}
+			pd := &peerDelivery{
+				name:          p.Name,
+				path:          pPath,
+				parentPath:    p.ParentPath,
+				dynamic:       p.Dynamic,
+				sessionFacts:  maps.Clone(p.SessionFacts),
+				receive:       make(map[deliveryKey][]string),
+				sendersByType: make(map[string][]string),
+				maySend:       make(map[peerSendKey]bool),
+				recvState:     make(map[string]bool),
+			}
+			if compiled != nil {
+				populatePeerDeliveryFromCompiled(pd, namespace, nsID, stateETID, pPath, compiled)
+				if f := compiled.Filter(pPath); f != nil {
+					pd.ribFromDisabled = f.RIBFromDisabled()
+					pd.ribToDisabled = f.RIBToDisabled()
+				}
+			}
+			if _, exists := g.sourceOnlyPeers[key]; !exists {
+				g.sourceOnlyOrder = append(g.sourceOnlyOrder, key)
+			}
+			g.sourceOnlyPeers[key] = pd
+			continue
+		}
 		if p.Addr == "" {
 			continue
 		}
-		pPath := deliveryPeerPath(namespace, p)
 		g.pathToAddr[pPath] = p.Addr
 		for _, sp := range p.SecondaryPaths {
 			if sp != "" {
@@ -338,6 +420,10 @@ func NewDeliveryGraphFromCompiled(namespace string, peers []DeliveryPeer, compil
 
 		if compiled != nil {
 			populatePeerDeliveryFromCompiled(pd, namespace, nsID, stateETID, pPath, compiled)
+			if f := compiled.Filter(pPath); f != nil {
+				pd.ribFromDisabled = f.RIBFromDisabled()
+				pd.ribToDisabled = f.RIBToDisabled()
+			}
 		}
 
 		if _, exists := g.peers[p.Addr]; !exists {
@@ -347,6 +433,7 @@ func NewDeliveryGraphFromCompiled(namespace string, peers []DeliveryPeer, compil
 	}
 
 	slices.Sort(g.order)
+	slices.Sort(g.sourceOnlyOrder)
 	return g
 }
 
@@ -513,19 +600,24 @@ func cloneDeliveryPeers(peers []DeliveryPeer) []DeliveryPeer {
 	out := make([]DeliveryPeer, len(peers))
 	for i := range peers {
 		out[i] = DeliveryPeer{
-			Addr:            peers[i].Addr,
-			Name:            peers[i].Name,
-			Path:            peers[i].Path,
-			ParentPath:      peers[i].ParentPath,
-			SecondaryPaths:  slices.Clone(peers[i].SecondaryPaths),
-			Bus:             peers[i].Bus.Clone(),
-			BusOrigin:       peers[i].BusOrigin,
-			BusSource:       peers[i].BusSource,
-			OwnBus:          peers[i].OwnBus.Clone(),
-			ParentBus:       peers[i].ParentBus.Clone(),
-			ParentBusSource: peers[i].ParentBusSource,
-			Dynamic:         peers[i].Dynamic,
-			SessionFacts:    maps.Clone(peers[i].SessionFacts),
+			Addr:               peers[i].Addr,
+			Name:               peers[i].Name,
+			Path:               peers[i].Path,
+			ParentPath:         peers[i].ParentPath,
+			SecondaryPaths:     slices.Clone(peers[i].SecondaryPaths),
+			Bus:                peers[i].Bus.Clone(),
+			BusOrigin:          peers[i].BusOrigin,
+			BusSource:          peers[i].BusSource,
+			OwnBus:             peers[i].OwnBus.Clone(),
+			ParentBus:          peers[i].ParentBus.Clone(),
+			ParentBusSource:    peers[i].ParentBusSource,
+			Dynamic:            peers[i].Dynamic,
+			SourceOnly:         peers[i].SourceOnly,
+			CreatedBy:          peers[i].CreatedBy,
+			GrantedEndpoints:   slices.Clone(peers[i].GrantedEndpoints),
+			InheritedRIB:       peers[i].InheritedRIB,
+			InheritedRIBOrigin: peers[i].InheritedRIBOrigin,
+			SessionFacts:       maps.Clone(peers[i].SessionFacts),
 		}
 	}
 	return out
@@ -649,6 +741,39 @@ func applyCentralOverrideToInput(input *BusParticipantInput, busCfg plugin.BusCo
 	}
 }
 
+func normalizeEndpointName(raw string) string {
+	return strings.TrimPrefix(raw, plugin.BusEndpointPathPrefix)
+}
+
+func recordCreatedPeerSendGrants(
+	dst map[string][]BusExtraSendTarget,
+	peerPath, creatorEP string,
+	grantedEndpoints []string,
+) {
+	if creatorEP == "" && len(grantedEndpoints) == 0 {
+		return
+	}
+	var srcBuf textbuf.Buffer
+	srcBuf.Str("peer creation of ").Str(peerPath)
+	if creatorEP != "" {
+		srcBuf.Str(" by ").Str(plugin.EndpointPath(creatorEP))
+	}
+	target := BusExtraSendTarget{
+		Path:   peerPath,
+		Source: srcBuf.String(),
+	}
+	if creatorEP != "" {
+		dst[creatorEP] = appendUniqueExtraSendTargets(dst[creatorEP], []BusExtraSendTarget{target})
+	}
+	for _, rawEP := range grantedEndpoints {
+		epName := normalizeEndpointName(rawEP)
+		if epName == "" {
+			continue
+		}
+		dst[epName] = appendUniqueExtraSendTargets(dst[epName], []BusExtraSendTarget{target})
+	}
+}
+
 func applyEndpointBusConfig(ep *BusParticipantInput, busCfg plugin.BusConfig) {
 	if ep.BusSideBlock.IsEmpty() {
 		if blk, ok := busCfg.Endpoints[ep.EndpointName]; ok && !blk.IsEmpty() {
@@ -665,6 +790,35 @@ func applyEndpointBusConfig(ep *BusParticipantInput, busCfg plugin.BusConfig) {
 			ep.OwnSource = ov.Source
 		}
 	}
+	for _, sp := range ep.SecondaryPaths {
+		if ov, ok := busCfg.Participants[sp]; ok && !ov.Block.IsEmpty() {
+			if ep.BusSideBlock.IsEmpty() {
+				ep.BusSideBlock = ov.Block.Clone()
+				ep.BusSideSource = ov.Source
+				break
+			}
+			if ep.OwnBlock.IsEmpty() {
+				ep.OwnBlock = ov.Block.Clone()
+				ep.OwnSource = ov.Source
+				break
+			}
+		}
+	}
+	if ep.ParentBusSideBlock.IsEmpty() && len(busCfg.Participants) > 0 {
+		cur := ep.Path
+		for {
+			slash := strings.LastIndexByte(cur, '/')
+			if slash <= 0 {
+				break
+			}
+			cur = cur[:slash]
+			if ov, ok := busCfg.Participants[cur]; ok && !ov.Block.IsEmpty() {
+				ep.ParentBusSideBlock = ov.Block.Clone()
+				ep.ParentBusSideSource = ov.Source
+				break
+			}
+		}
+	}
 }
 
 // Compiled returns the underlying CompiledBus snapshot, or nil for the empty
@@ -674,6 +828,68 @@ func (g *DeliveryGraph) Compiled() *CompiledBus {
 		return nil
 	}
 	return g.compiled
+}
+
+// PeerRIBState returns the compiled RIB exchange disables for peerAddr.
+// Allocates nothing.
+func (g *DeliveryGraph) PeerRIBState(peerAddr string) PeerRIBState {
+	if g == nil {
+		return PeerRIBState{}
+	}
+	pd := g.peers[peerAddr]
+	// refuse-by-default: guards Server.ResolveDisseminationOwnerWithRIB -- an absent peer carries no compiled rib disable lines, so default-enabled PeerRIBState is intentional.
+	if pd == nil {
+		return PeerRIBState{}
+	}
+	return PeerRIBState{
+		FromDisabled: pd.ribFromDisabled,
+		ToDisabled:   pd.ribToDisabled,
+	}
+}
+
+// PeerRIBFromDisabled reports whether the peer at addr has `rib from disable`
+// in its compiled bus filter.
+func (g *DeliveryGraph) PeerRIBFromDisabled(addr netip.Addr) bool {
+	if g == nil {
+		return false
+	}
+	if !addr.IsValid() {
+		return false
+	}
+	return g.PeerRIBFromDisabledAddr(addr.String())
+}
+
+// PeerRIBToDisabled reports whether the peer at addr has `rib to disable` in
+// its compiled bus filter.
+func (g *DeliveryGraph) PeerRIBToDisabled(addr netip.Addr) bool {
+	if g == nil {
+		return false
+	}
+	if !addr.IsValid() {
+		return false
+	}
+	return g.PeerRIBToDisabledAddr(addr.String())
+}
+
+// PeerRIBFromDisabledAddr reports whether peerAddr has `rib from disable` in
+// its compiled bus filter. Allocates nothing.
+func (g *DeliveryGraph) PeerRIBFromDisabledAddr(peerAddr string) bool {
+	return g.PeerRIBState(peerAddr).FromDisabled
+}
+
+// PeerRIBToDisabledAddr reports whether peerAddr has `rib to disable` in its
+// compiled bus filter. Allocates nothing.
+func (g *DeliveryGraph) PeerRIBToDisabledAddr(peerAddr string) bool {
+	return g.PeerRIBState(peerAddr).ToDisabled
+}
+
+// SenderRIBToDisabled reports whether the endpoint named process has `rib to
+// disable` in its compiled bus filter. Allocates nothing.
+func (g *DeliveryGraph) SenderRIBToDisabled(process string) bool {
+	if g == nil {
+		return false
+	}
+	return g.compiled.SenderRIBToDisabled(process)
 }
 
 // Receivers returns the endpoint names that receive (ns, et, dir) from
@@ -1532,11 +1748,20 @@ func (s *Server) busEndpointInputsWithTree(namespace string, busCfg plugin.BusCo
 
 		var sends []rpc.MessageSendDecl
 		var receives []rpc.MessageReceiveDecl
+		var dissemination []rpc.DisseminationDecl
+		var claims []string
 		var singletonPath string
 
 		if liveReg != nil && (len(liveReg.Sends) > 0 || len(liveReg.Receives) > 0) {
 			sends = liveReg.Sends
 			receives = liveReg.Receives
+		}
+		if liveReg != nil && (liveReg.Done || len(liveReg.Dissemination) > 0 || len(liveReg.Claims) > 0) {
+			dissemination = liveReg.Dissemination
+			claims = liveReg.Claims
+		} else if compiled != nil {
+			dissemination = compiled.Dissemination
+			claims = compiled.Claims
 		}
 		if compiled != nil {
 			if len(sends) == 0 && len(receives) == 0 {
@@ -1575,14 +1800,17 @@ func (s *Server) busEndpointInputsWithTree(namespace string, busCfg plugin.BusCo
 		}
 
 		out = append(out, BusParticipantInput{
-			Path:           canonicalPath,
-			EndpointName:   epName,
-			SecondaryPaths: secondary,
-			Sends:          sends,
-			Receives:       receives,
-			OwnBlock:       ownBlock,
-			OwnOrigin:      ownOrigin,
-			OwnSource:      ownSource,
+			Path:                  canonicalPath,
+			EndpointName:          epName,
+			SecondaryPaths:        secondary,
+			Sends:                 sends,
+			Receives:              receives,
+			OwnBlock:              ownBlock,
+			OwnOrigin:             ownOrigin,
+			OwnSource:             ownSource,
+			Dissemination:         dissemination,
+			Claims:                claims,
+			DisseminationExplicit: true,
 		})
 	}
 

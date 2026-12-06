@@ -116,6 +116,9 @@ func (p *Parser) parseListFieldBlock(tree *Tree, name string, node *ListNode, ke
 			}
 			hint := node.retiredHint(fieldName)
 			if hint == "" {
+				hint = node.misplacedHint(fieldName)
+			}
+			if hint == "" {
 				hint = KeywordHint(p.path, fieldName, node.Children())
 			}
 			return unknownNodeLinef(tok.line, "unknown field in %s: %s%s", name, fieldName, hint)

@@ -8,6 +8,7 @@ package server
 
 import (
 	"maps"
+	"net/netip"
 	"slices"
 	"strings"
 
@@ -23,6 +24,7 @@ const (
 
 	busDirSend              = "send"
 	busDirReceive           = "receive"
+	busDirRIB               = "rib"
 	busKeyAllow             = "allow"
 	busKeyTo                = "to"
 	busKeyFrom              = "from"
@@ -105,6 +107,14 @@ func (r BusSendRefusalReason) String() string {
 	}
 }
 
+// BusExtraSendTarget records one additional send destination granted to a
+// participant outside its configured send > to list (such as a runtime-created
+// peer granted to its creator or to an endpoint named at peer creation).
+type BusExtraSendTarget struct {
+	Path   string `json:"path"`
+	Source string `json:"source,omitempty"`
+}
+
 // BusParticipantInput describes one participant's declarations and configured
 // bus blocks supplied to CompileBus.
 type BusParticipantInput struct {
@@ -147,6 +157,28 @@ type BusParticipantInput struct {
 	// ParentBusSideSource is the human-readable config location of
 	// ParentBusSideBlock.
 	ParentBusSideSource string
+	// RIB optionally carries explicit RIB exchange lines directly on the input
+	// when not already set on OwnBlock.RIB.
+	RIB plugin.BusRIBConfig
+	// InheritedRIB holds fallback RIB exchange lines inherited from a runtime
+	// creator when no explicit bus rule on this participant or its ancestors
+	// sets that direction.
+	InheritedRIB plugin.BusRIBConfig
+	// InheritedRIBSource names the creation origin of InheritedRIB.
+	InheritedRIBSource string
+	// Dissemination holds dissemination role declarations for this participant
+	// (from Stage 1 or compiled registration) used to identify ordinary role
+	// holders without naming any plugin.
+	Dissemination []rpc.DisseminationDecl
+	// Claims holds role names explicitly claimed by this participant.
+	Claims []string
+	// DisseminationExplicit marks Dissemination and Claims as authoritative
+	// (including empty), preventing fallback to compiled registry metadata.
+	DisseminationExplicit bool
+	// ExtraSendTargets holds runtime-granted send destinations (such as peers
+	// this endpoint created or was named for at creation). Grants cover target
+	// only and never widen send > allow or add receive grants.
+	ExtraSendTargets []BusExtraSendTarget
 	// RuntimeReceiveTags optionally supplies runtime-narrowed tag filters
 	// (message -> tag -> allowed values) declared after commit so empty
 	// intersections surface as dormant receptions instead of commit errors.
@@ -156,6 +188,10 @@ type BusParticipantInput struct {
 	// PureContainer marks a parent container participant (such as a group) that
 	// carries inheritable bus blocks but does not send or receive on its own.
 	PureContainer bool
+	// SourceOnly marks a participant (such as a dynamic group's template) that
+	// participates in dissemination source evaluation without becoming a live
+	// delivery target for events or commands.
+	SourceOnly bool
 }
 
 // BusRuleOrigin records why one compiled rule holds and which config source
@@ -171,19 +207,21 @@ type BusRuleOrigin struct {
 // BusCompiledSendRule holds the compiled effective send policy for one
 // declared message of a participant.
 type BusCompiledSendRule struct {
-	Message           string                   `json:"message"`
-	Allowed           bool                     `json:"allowed"`
-	AllowOrigin       BusRuleOrigin            `json:"allow-origin"`
-	ToNone            bool                     `json:"to-none,omitempty"`
-	ToAll             bool                     `json:"to-all,omitempty"`
-	ToPaths           []string                 `json:"to-paths,omitempty"`
-	ToOrigin          BusRuleOrigin            `json:"to-origin"`
-	ReplacedDefaults  []string                 `json:"replaced-defaults,omitempty"`
-	ResolvedPaths     []string                 `json:"resolved-paths,omitempty"`
-	ResolvedEndpoints []string                 `json:"resolved-endpoints,omitempty"`
-	OutboundTagMap    map[string][]string      `json:"outbound-tags,omitempty"`
-	OutboundTags      *BusTagMatcher           `json:"-"`
-	TagOrigins        map[string]BusRuleOrigin `json:"tag-origins,omitempty"`
+	Message            string                   `json:"message"`
+	Allowed            bool                     `json:"allowed"`
+	AllowOrigin        BusRuleOrigin            `json:"allow-origin"`
+	ToNone             bool                     `json:"to-none,omitempty"`
+	ToAll              bool                     `json:"to-all,omitempty"`
+	ToPaths            []string                 `json:"to-paths,omitempty"`
+	ToOrigin           BusRuleOrigin            `json:"to-origin"`
+	ExtraTargetSources map[string]string        `json:"extra-target-sources,omitempty"`
+	RIBCutOrigin       BusRuleOrigin            `json:"-"`
+	ReplacedDefaults   []string                 `json:"replaced-defaults,omitempty"`
+	ResolvedPaths      []string                 `json:"resolved-paths,omitempty"`
+	ResolvedEndpoints  []string                 `json:"resolved-endpoints,omitempty"`
+	OutboundTagMap     map[string][]string      `json:"outbound-tags,omitempty"`
+	OutboundTags       *BusTagMatcher           `json:"-"`
+	TagOrigins         map[string]BusRuleOrigin `json:"tag-origins,omitempty"`
 }
 
 // BusCompiledReceiveRule holds the compiled effective receive policy for one
@@ -244,8 +282,29 @@ type CompiledParticipantFilter struct {
 	ReceiveFromPaths        []string                           `json:"receive-from-paths,omitempty"`
 	ReceiveFromOrigin       BusRuleOrigin                      `json:"receive-from-origin"`
 	ReceiveRules            map[string]*BusCompiledReceiveRule `json:"receive-rules,omitempty"`
+	RIB                     plugin.BusRIBConfig                `json:"rib,omitempty"`
+	RIBToOrigin             BusRuleOrigin                      `json:"rib-to-origin,omitempty"`
+	RIBFromOrigin           BusRuleOrigin                      `json:"rib-from-origin,omitempty"`
+	ExtraSendTargets        []BusExtraSendTarget               `json:"extra-send-targets,omitempty"`
+	DormantReceptions       []BusDormantReception              `json:"dormant-receptions,omitempty"`
+}
 
-	DormantReceptions []BusDormantReception `json:"dormant-receptions,omitempty"`
+// RIBToDisabled reports whether this participant's compiled filter disables
+// sending routes or received updates into the RIB.
+func (f *CompiledParticipantFilter) RIBToDisabled() bool {
+	if f == nil {
+		return false
+	}
+	return f.RIB.ToDisabled()
+}
+
+// RIBFromDisabled reports whether this participant's compiled filter disables
+// receiving routes or messages from the RIB.
+func (f *CompiledParticipantFilter) RIBFromDisabled() bool {
+	if f == nil {
+		return false
+	}
+	return f.RIB.FromDisabled()
 }
 
 // BusCompiledEdge describes one effective (or dormant) delivery edge between
@@ -339,6 +398,7 @@ type CompiledBus struct {
 	interner           *TagInterner
 	pathToIdx          map[string]uint32
 	endpointToIdx      map[string]uint32
+	secondaryIPToIdx   map[netip.Addr]uint32
 	order              []string
 	filters            []*CompiledParticipantFilter
 	deliveryIndex      map[busDeliveryKey]busDeliveryEntry
@@ -361,14 +421,15 @@ func compileBus(interner *TagInterner, participants []BusParticipantInput, held 
 		interner = NewTagInterner()
 	}
 	bus := &CompiledBus{
-		interner:      interner,
-		pathToIdx:     make(map[string]uint32, len(participants)*2),
-		endpointToIdx: make(map[string]uint32, len(participants)),
-		order:         make([]string, 0, len(participants)),
-		filters:       make([]*CompiledParticipantFilter, len(participants)),
-		deliveryIndex: make(map[busDeliveryKey]busDeliveryEntry),
-		sendIndex:     make(map[busSendKey]*compiledSendEntry),
-		cliSends:      make(map[uint32][]compiledCLISend),
+		interner:         interner,
+		pathToIdx:        make(map[string]uint32, len(participants)*2),
+		endpointToIdx:    make(map[string]uint32, len(participants)),
+		secondaryIPToIdx: make(map[netip.Addr]uint32, len(participants)),
+		order:            make([]string, 0, len(participants)),
+		filters:          make([]*CompiledParticipantFilter, len(participants)),
+		deliveryIndex:    make(map[busDeliveryKey]busDeliveryEntry),
+		sendIndex:        make(map[busSendKey]*compiledSendEntry),
+		cliSends:         make(map[uint32][]compiledCLISend),
 	}
 	if len(participants) == 0 {
 		return bus, nil
@@ -415,6 +476,9 @@ func compileBus(interner *TagInterner, participants []BusParticipantInput, held 
 					"ensure each participant registers a unique secondary path")
 			}
 			bus.pathToIdx[sp] = idx
+			if addr, ok := secondaryPathIPAddr(sp); ok {
+				bus.secondaryIPToIdx[addr] = idx
+			}
 		}
 		if p.ParentPath != "" {
 			parentContainers[p.ParentPath] = true
@@ -751,6 +815,7 @@ type busRankLayer struct {
 	source  string
 	send    busDirRankLayer
 	receive busDirRankLayer
+	rib     busRIBRankLayer
 }
 
 type compiledParticipantState struct {
@@ -858,7 +923,17 @@ func buildSelfRankLayers(
 		busSrc = busParticipantSrcPrefix + p.Path
 	}
 
-	ownEmpty := p.OwnBlock.IsEmpty()
+	ownBlock := p.OwnBlock
+	if !p.RIB.IsEmpty() {
+		if ownBlock.RIB.To == "" && p.RIB.To != "" {
+			ownBlock.RIB.To = p.RIB.To
+		}
+		if ownBlock.RIB.From == "" && p.RIB.From != "" {
+			ownBlock.RIB.From = p.RIB.From
+		}
+	}
+
+	ownEmpty := ownBlock.IsEmpty()
 	busEmpty := p.BusSideBlock.IsEmpty()
 	if ownEmpty && busEmpty {
 		return nil, nil
@@ -872,7 +947,7 @@ func buildSelfRankLayers(
 			layers = append(layers, makeSingleRankLayer(BusOriginWritten, busSrc, &p.BusSideBlock))
 		}
 		if !ownEmpty {
-			layers = append(layers, makeSingleRankLayer(BusOriginInherited, ownSrc, &p.OwnBlock))
+			layers = append(layers, makeSingleRankLayer(BusOriginInherited, ownSrc, &ownBlock))
 		}
 		return layers, nil
 	}
@@ -881,16 +956,16 @@ func buildSelfRankLayers(
 		return []busRankLayer{makeSingleRankLayer(BusOriginWritten, busSrc, &p.BusSideBlock)}, nil
 	}
 	if busEmpty {
-		return []busRankLayer{makeSingleRankLayer(BusOriginWritten, ownSrc, &p.OwnBlock)}, nil
+		return []busRankLayer{makeSingleRankLayer(BusOriginWritten, ownSrc, &ownBlock)}, nil
 	}
 
 	// Same rank: check Refusal 6 between OwnBlock and BusSideBlock, using
 	// canonicalized target equivalence so canonical and secondary spellings of
 	// the same participant agree.
-	if err := checkSameRankBlockConflict(ownSrc, &p.OwnBlock, busSrc, &p.BusSideBlock, pathToIdx, canonicalPaths); err != nil {
+	if err := checkSameRankBlockConflict(ownSrc, &ownBlock, busSrc, &p.BusSideBlock, pathToIdx, canonicalPaths); err != nil {
 		return nil, err
 	}
-	merged := mergeSameRankLayer(ownSrc, &p.OwnBlock, busSrc, &p.BusSideBlock)
+	merged := mergeSameRankLayer(ownSrc, &ownBlock, busSrc, &p.BusSideBlock)
 	return []busRankLayer{merged}, nil
 }
 
@@ -900,6 +975,7 @@ func makeSingleRankLayer(origin BusEdgeOrigin, source string, block *plugin.BusB
 		source:  source,
 		send:    makeDirRankLayer(source, &block.Send),
 		receive: makeDirRankLayer(source, &block.Receive),
+		rib:     makeRIBRankLayer(source, block.RIB),
 	}
 }
 
@@ -941,6 +1017,7 @@ func mergeSameRankLayer(srcA string, a *plugin.BusBlock, srcB string, b *plugin.
 		source:  srcA,
 		send:    mergeSameRankDirLayer(srcA, &a.Send, srcB, &b.Send),
 		receive: mergeSameRankDirLayer(srcA, &a.Receive, srcB, &b.Receive),
+		rib:     mergeSameRankRIBLayer(srcA, a.RIB, srcB, b.RIB),
 	}
 }
 
@@ -1072,6 +1149,17 @@ func buildFullLayerStack(
 		}
 		curParent = participants[parentIndex].ParentPath
 	}
+	if !p.InheritedRIB.IsEmpty() {
+		src := p.InheritedRIBSource
+		if src == "" {
+			src = p.Path
+		}
+		stack = append(stack, busRankLayer{
+			origin: BusOriginInherited,
+			source: src,
+			rib:    makeRIBRankLayer(src, p.InheritedRIB),
+		})
+	}
 	return stack
 }
 
@@ -1086,7 +1174,10 @@ func checkSameRankBlockConflict(
 	if err := checkSameRankDirConflict(srcA, busDirReceive, busKeyFrom, &a.Receive, srcB, &b.Receive, pathToIdx, canonicalPaths); err != nil {
 		return err
 	}
-	return checkSameRankDirConflict(srcA, busDirSend, busKeyTo, &a.Send, srcB, &b.Send, pathToIdx, canonicalPaths)
+	if err := checkSameRankDirConflict(srcA, busDirSend, busKeyTo, &a.Send, srcB, &b.Send, pathToIdx, canonicalPaths); err != nil {
+		return err
+	}
+	return checkSameRankRIBConflict(srcA, a.RIB, srcB, b.RIB)
 }
 
 func checkSameRankDirConflict(
@@ -1205,14 +1296,20 @@ func compileParticipantFilter(
 		ownerEP = p.EndpointName
 	}
 
+	ribCfg, ribToOrigin, ribFromOrigin := resolveRIBFromLayers(layers)
+
 	filter := &CompiledParticipantFilter{
-		Path:           p.Path,
-		EndpointName:   p.EndpointName,
-		OwnerEndpoint:  ownerEP,
-		SecondaryPaths: slices.Clone(p.SecondaryPaths),
-		ParentPath:     p.ParentPath,
-		SendRules:      make(map[string]*BusCompiledSendRule, len(p.Sends)),
-		ReceiveRules:   make(map[string]*BusCompiledReceiveRule, len(p.Receives)),
+		Path:             p.Path,
+		EndpointName:     p.EndpointName,
+		OwnerEndpoint:    ownerEP,
+		SecondaryPaths:   slices.Clone(p.SecondaryPaths),
+		ParentPath:       p.ParentPath,
+		SendRules:        make(map[string]*BusCompiledSendRule, len(p.Sends)),
+		ReceiveRules:     make(map[string]*BusCompiledReceiveRule, len(p.Receives)),
+		RIB:              ribCfg,
+		RIBToOrigin:      ribToOrigin,
+		RIBFromOrigin:    ribFromOrigin,
+		ExtraSendTargets: slices.Clone(p.ExtraSendTargets),
 	}
 
 	sendDecls := make(map[string]*rpc.MessageSendDecl, len(p.Sends))
@@ -1939,7 +2036,8 @@ func compileDeliveryAndSendIndices(
 			}
 
 			if isCLI {
-				populateCLISendDestinations(entry, sendRule, participants, bus.pathToIdx, i)
+				populateCLISendDestinations(entry, sendRule, sInput, participants, bus.pathToIdx, i)
+				entry.toNone = sendRule.ToNone && len(entry.allowedDests) == 0
 				sendRule.ResolvedPaths = slices.Clone(entry.allowedPaths)
 				bus.sendIndex[busSendKey{senderIdx: s.idx, message: msg}] = entry
 				bus.cliSends[s.idx] = append(bus.cliSends[s.idx], compiledCLISend{
@@ -1957,6 +2055,16 @@ func compileDeliveryAndSendIndices(
 				d := &states[j]
 				dInput := &participants[j]
 
+				// Source-only template nodes never become live delivery targets.
+				if dInput.SourceOnly {
+					continue
+				}
+				// Endpoint `rib from disable` blocks messages whose sender holds
+				// an ordinary dissemination role (AC-18).
+				if dInput.EndpointName != "" && d.filter.RIBFromDisabled() && isOrdinaryDisseminationHolder(sInput) {
+					continue
+				}
+
 				// Condition 4: D's kind declared receiving msg.
 				recvRule := d.recvRules[msg]
 				if recvRule == nil {
@@ -1970,12 +2078,15 @@ func compileDeliveryAndSendIndices(
 				if recvRule.Dormant {
 					continue
 				}
-				// Condition 3: S's to for msg covers D.
-				if sendRule.ToNone {
-					continue
-				}
-				if !sendRule.ToAll && !anyPathCoversParticipant(sendRule.ToPaths, dInput, d.idx, bus.pathToIdx) {
-					continue
+				// Condition 3: S's to for msg covers D (or a runtime peer-creation grant covers D).
+				grantedExtra, extraSrc := matchExtraSendTarget(sInput.ExtraSendTargets, dInput, d.idx, bus.pathToIdx)
+				if !grantedExtra {
+					if sendRule.ToNone {
+						continue
+					}
+					if !sendRule.ToAll && !anyPathCoversParticipant(sendRule.ToPaths, dInput, d.idx, bus.pathToIdx) {
+						continue
+					}
 				}
 				// Condition 6: D's from for msg covers S.
 				if recvRule.FromNone {
@@ -1995,6 +2106,15 @@ func compileDeliveryAndSendIndices(
 				var effectiveDir events.Direction
 				if hasEventID {
 					effectiveDir = intersectEdgeDirection(sendRule.OutboundTagMap, recvRule.Direction)
+					// Peer `rib to disable` removes the ordinary dissemination role
+					// holder's source-only reception (bgp:update received) while
+					// preserving state, refresh, and update-sent (design item 3).
+					if sInput.EndpointName == "" && s.filter.RIBToDisabled() {
+						if cutDir := ordinarySourceOnlyDirections(dInput, msg); cutDir != events.DirUnspecified {
+							effectiveDir &^= cutDir
+							sendRule.RIBCutOrigin = s.filter.RIBToOrigin
+						}
+					}
 					// Disjoint outbound/inbound direction tags (e.g. sender only
 					// sends received while receiver only accepts sent) produce no
 					// active delivery edge.
@@ -2003,31 +2123,40 @@ func compileDeliveryAndSendIndices(
 					}
 				}
 
-				entry.allowedDests[d.idx] = struct{}{}
-				entry.allowedPaths = append(entry.allowedPaths, dInput.Path)
-				entry.allowedTargets = append(entry.allowedTargets, BusResolvedTarget{
-					Path:           dInput.Path,
-					EndpointName:   dInput.EndpointName,
-					SecondaryPaths: slices.Clone(dInput.SecondaryPaths),
-				})
-				sendRule.ResolvedPaths = append(sendRule.ResolvedPaths, dInput.Path)
-				if dInput.EndpointName != "" {
-					sendRule.ResolvedEndpoints = append(sendRule.ResolvedEndpoints, dInput.EndpointName)
-				}
-				recvRule.ResolvedPaths = append(recvRule.ResolvedPaths, sInput.Path)
+				if !sInput.SourceOnly {
+					if grantedExtra && extraSrc != "" {
+						if sendRule.ExtraTargetSources == nil {
+							sendRule.ExtraTargetSources = make(map[string]string)
+						}
+						sendRule.ExtraTargetSources[dInput.Path] = extraSrc
+					}
+					entry.allowedDests[d.idx] = struct{}{}
+					entry.allowedPaths = append(entry.allowedPaths, dInput.Path)
+					entry.allowedTargets = append(entry.allowedTargets, BusResolvedTarget{
+						Path:           dInput.Path,
+						EndpointName:   dInput.EndpointName,
+						SecondaryPaths: slices.Clone(dInput.SecondaryPaths),
+					})
+					sendRule.ResolvedPaths = append(sendRule.ResolvedPaths, dInput.Path)
+					if dInput.EndpointName != "" {
+						sendRule.ResolvedEndpoints = append(sendRule.ResolvedEndpoints, dInput.EndpointName)
+					}
+					recvRule.ResolvedPaths = append(recvRule.ResolvedPaths, sInput.Path)
 
-				edgeOrigin := computeEdgeOrigin(sInput.Required || dInput.Required, sendRule, recvRule)
-				bus.edges = append(bus.edges, BusCompiledEdge{
-					SenderPath:       sInput.Path,
-					ReceiverPath:     dInput.Path,
-					ReceiverEndpoint: dInput.EndpointName,
-					Message:          msg,
-					Origin:           edgeOrigin,
-					TagSummary:       formatTagSummary(recvRule.InboundTagMap),
-					ParentPath:       sInput.ParentPath,
-				})
+					edgeOrigin := computeEdgeOrigin(sInput.Required || dInput.Required, sendRule, recvRule)
+					bus.edges = append(bus.edges, BusCompiledEdge{
+						SenderPath:       sInput.Path,
+						ReceiverPath:     dInput.Path,
+						ReceiverEndpoint: dInput.EndpointName,
+						Message:          msg,
+						Origin:           edgeOrigin,
+						TagSummary:       formatTagSummary(recvRule.InboundTagMap),
+						ParentPath:       sInput.ParentPath,
+					})
+				}
 
 				if hasEventID {
+					edgeOrigin := computeEdgeOrigin(sInput.Required || dInput.Required, sendRule, recvRule)
 					rec := compiledReceiver{
 						EndpointName: dInput.EndpointName,
 						Path:         dInput.Path,
@@ -2038,6 +2167,7 @@ func compileDeliveryAndSendIndices(
 				}
 			}
 
+			entry.toNone = sendRule.ToNone && len(entry.allowedDests) == 0
 			slices.Sort(entry.allowedPaths)
 			slices.Sort(sendRule.ResolvedPaths)
 			slices.Sort(sendRule.ResolvedEndpoints)
@@ -2072,7 +2202,8 @@ func compileDeliveryAndSendIndices(
 					allowedDests: make(map[uint32]struct{}),
 					outboundTags: baseRule.OutboundTags,
 				}
-				populateCLISendDestinations(subEntry, baseRule, participants, bus.pathToIdx, i)
+				populateCLISendDestinations(subEntry, baseRule, sInput, participants, bus.pathToIdx, i)
+				subEntry.toNone = baseRule.ToNone && len(subEntry.allowedDests) == 0
 				bus.sendIndex[busSendKey{senderIdx: s.idx, message: allowedMsg}] = subEntry
 				bus.cliSends[s.idx] = append(bus.cliSends[s.idx], compiledCLISend{
 					prefix: allowedMsg,
@@ -2198,11 +2329,12 @@ func recordDormantReception(
 func populateCLISendDestinations(
 	entry *compiledSendEntry,
 	sendRule *BusCompiledSendRule,
+	sInput *BusParticipantInput,
 	participants []BusParticipantInput,
 	pathToIdx map[string]uint32,
 	senderIdx int,
 ) {
-	if sendRule.ToNone {
+	if sendRule.ToNone && len(sInput.ExtraSendTargets) == 0 {
 		return
 	}
 	for j := range participants {
@@ -2210,8 +2342,23 @@ func populateCLISendDestinations(
 			continue
 		}
 		dInput := &participants[j]
-		if !sendRule.ToAll && !anyPathCoversParticipant(sendRule.ToPaths, dInput, uint32(j), pathToIdx) {
+		if dInput.SourceOnly {
 			continue
+		}
+		grantedExtra, extraSrc := matchExtraSendTarget(sInput.ExtraSendTargets, dInput, uint32(j), pathToIdx)
+		if !grantedExtra {
+			if sendRule.ToNone {
+				continue
+			}
+			if !sendRule.ToAll && !anyPathCoversParticipant(sendRule.ToPaths, dInput, uint32(j), pathToIdx) {
+				continue
+			}
+		}
+		if grantedExtra && extraSrc != "" {
+			if sendRule.ExtraTargetSources == nil {
+				sendRule.ExtraTargetSources = make(map[string]string)
+			}
+			sendRule.ExtraTargetSources[dInput.Path] = extraSrc
 		}
 		entry.allowedDests[uint32(j)] = struct{}{}
 		entry.allowedPaths = append(entry.allowedPaths, dInput.Path)

@@ -190,6 +190,29 @@ Further changes use the same per-connection delivery order. Peer startup and
 other plugins proceed independently.
 <!-- source: internal/component/plugin/server/participant_filter_delivery.go -- configureParticipantFilter, settleParticipantFilter -->
 
+A plugin whose registration declares several participant nodes hosts those
+participants and is no endpoint itself: BGP declares its peers and groups, and
+they are the participants. Such a plugin has no projection of its own, so
+Stage 2 hands it none and post-startup expects none. Its registration decides
+this, not the namespace of the installed graph alone: the compiled-in
+registration, or for an external program the participant nodes of its Stage 1
+declaration. That namespace is empty until the host publishes its first
+graph, which its own Stage 2 configure triggers. The plugin a published
+namespace is named after is left out as well, whatever it declares. A plugin
+that declares one node is the singleton participant at that path, and a
+plugin that declares none is the endpoint `/bus/endpoint/<name>`.
+
+Until the host publishes, its participants are not in the graph, so a
+reception of a message only they send compiles dormant ("no sender registered
+for message"), as it does while the host has no participant configured. No
+participant exists to send it, and the host itself sends nothing as an
+endpoint. The host's first publication adds its participants as senders, and
+the push that follows each publication (`enqueueParticipantFilterPush`) hands
+every running receiver its new scope.
+<!-- source: internal/component/plugin/server/delivery_graph.go -- busEndpointInputs, hostsParticipants, singletonParticipantPath -->
+<!-- source: internal/component/plugin/server/bus_filter.go -- recordDormantReception -->
+<!-- source: internal/component/plugin/server/participant_filter_delivery.go -- enqueueParticipantFilterPush -->
+
 Peer-output ownership can be declared separately from bus filters.
 `DisseminationDecl` names an event namespace, an opaque role and the source
 receive and destination receive/send sets one process needs. The bus itself
@@ -197,17 +220,40 @@ performs no exclusive-role arbitration: forwarders limit themselves by session
 type (`bgp-rs` serves `rs-client` peers per RFC 7947; `bgp-rr` targets internal
 peers per RFC 4456). `DeliveryGraph.ResolveDisseminationOwner` evaluates
 eligibility against the compiled bus filters of the same configured endpoint.
+Each participant's `bus { endpoint <name> }` or `bus { participant <path> }`
+entry may also carry a `rib { to enable|disable; from enable|disable; }` block
+(default `enable` for both directions; forbidden on BGP nodes themselves):
+
+- `rib to disable` on a peer removes the ordinary dissemination role holder's
+  source-only reception (`bgp:update` received) while keeping `bgp:state`,
+  `bgp:refresh`, and `bgp:update` sent intact, and without cutting explicit
+  role claimants or other subscribed endpoints. `ValidateDisseminationBindings`
+  treats `rib to disable` on a node as a stated opt-out of the source half for
+  the ordinary role holder (passing over the "no complete source" and
+  "incomplete source grants" refusals on that node while still refusing
+  narrowed bus rules without `rib to disable` and explicit role claimants).
+- `rib from disable` on a peer causes ordinary owner resolution to answer none
+  while preserving any explicit role claimant; on an endpoint it blocks
+  messages whose sender holds the ordinary dissemination role while keeping
+  messages from peers and explicit claimants.
+- `DeliveryPeer.SourceOnly` lets dynamic-group template nodes sit in the live
+  published `DeliveryGraph` as dissemination sources without becoming live
+  delivery targets, so load, reload, process-start validation, and live owner
+  resolution (`ResolveDisseminationOwnerWithRIB`,
+  `ResolveDisseminationOwnersWithRIB`) walk one node set.
+
 A feature's required relationships are declared and checked against the compiled
 filters at validate, commit, reload, and start; an override that removes a
 required relationship (such as cutting `bgp-rib` from a peer when `redistribute`
 imports BGP, FlowSpec authorization, or explicit `aigp` requires it) is refused
 with the completing bus line.
-<!-- source: internal/component/plugin/server/dissemination_validate.go -- ValidateDisseminationBindings -->
+<!-- source: internal/component/plugin/server/bus_filter_rib.go -- ordinarySourceOnlyDirections, isOrdinaryDisseminationHolder, resolveRIBFromLayers -->
+<!-- source: internal/component/plugin/server/dissemination_validate.go -- ValidateDisseminationBindings, validateDisseminationProcess -->
 <!-- source: internal/component/bgp/config/dissemination.go -- validateDisseminationOnGraph -->
 <!-- source: internal/component/bgp/config/bus_requirements.go -- validateBGPBusRequirements -->
 <!-- source: internal/component/bgp/config/peers.go -- peersAndDynamicGroups -->
 <!-- source: pkg/plugin/rpc/dissemination.go -- DisseminationDecl -->
-<!-- source: internal/component/plugin/server/dissemination.go -- DisseminationOwner, ResolveDisseminationOwner, disseminationForPlugin -->
+<!-- source: internal/component/plugin/server/dissemination.go -- DisseminationOwner, ResolveDisseminationOwner, ResolveDisseminationOwnerWithRIB, ResolveDisseminationOwnersWithRIB, disseminationForPlugin -->
 <!-- source: internal/component/bgp/reactor/delivery_graph.go -- deliveryPeersFromSettings -->
 
 The selected writer reads an immutable dissemination snapshot from the exact
@@ -350,17 +396,20 @@ A group's `bus` block reaches every peer that group produces, inherited per
 item: a line a member writes (`send > to`, `receive > from`, `send > allow`,
 `receive > allow`, or a `message <name>` / `tag <t>` entry) replaces the
 group's line of that same item whole, while items the member omits continue to
-come from its group. Three cases and one rule:
+come from its group. Four cases and one rule:
 
 | The peer | What it gets |
 |----------|--------------|
 | A member that states no `bus` line for an item | its group's line for that item (or registered default if the group omits it) |
 | A member that writes a line for an item | its own line, replacing the group's line for that item whole (`none` replaces it with nothing) |
 | A peer created by a dynamic group | its group's `bus` block, plus any central `bus { participant /bgp/ip/<address> }` rule matching its remote address |
+| A peer created at run time (`create bgp peer`) | any central `bus { participant <path> }` rule matching its path; for any `rib` direction no rule matches, its creator endpoint's `rib` line (or `enable` for an operator command). Its path is added to the effective send targets (target only, preserving `send > allow`, `rib`, and receive rules) of its creator and of each endpoint named at creation, ending when the peer is removed, and surfaced in `BuildImpliedParticipants` with the peer creation as its origin |
 
 A dynamic member has no static peer stanza in config: ze creates the peer when
 its connection arrives and applies its group's compiled filter plus any dormant
 `/bgp/ip/<address>` rule accepted under a configured dynamic group's range.
+<!-- source: internal/component/plugin/server/delivery_graph.go -- recordCreatedPeerSendGrants -->
+<!-- source: internal/component/plugin/server/autoload_reasons.go -- BuildImpliedParticipants, resolveSendRuleOriginAndSource -->
 <!-- source: internal/component/bgp/reactor/reactor_dynamic.go -- buildDynamicPeerSettings -->
 <!-- source: internal/component/bgp/config/resolve.go -- ResolveBGPTree -->
 

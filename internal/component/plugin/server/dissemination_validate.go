@@ -29,7 +29,8 @@ func (g *DeliveryGraph) ValidateDisseminationBindings(processes []DisseminationP
 			if declaration.Namespace != g.namespace {
 				continue
 			}
-			if err := g.validateDisseminationProcess(process.Name, process.ClaimSessionScope, &declaration); err != nil {
+			ordinary := !slices.Contains(process.Claims, declaration.Role)
+			if err := g.validateDisseminationProcess(process.Name, ordinary, process.ClaimSessionScope, &declaration); err != nil {
 				return err
 			}
 			for _, peer := range g.order {
@@ -42,7 +43,7 @@ func (g *DeliveryGraph) ValidateDisseminationBindings(processes []DisseminationP
 	return nil
 }
 
-func (g *DeliveryGraph) validateDisseminationProcess(process string, scope []rpc.FilterSessionFact, declaration *rpc.DisseminationDecl) error {
+func (g *DeliveryGraph) validateDisseminationProcess(process string, ordinary bool, scope []rpc.FilterSessionFact, declaration *rpc.DisseminationDecl) error {
 	for _, peer := range g.order {
 		if !g.peerMatchesSessionFacts(peer, scope) {
 			continue
@@ -76,6 +77,9 @@ func (g *DeliveryGraph) validateDisseminationProcess(process string, scope []rpc
 					fix)
 			}
 			if !g.disseminationSource(process, declaration) {
+				if ordinary && g.PeerRIBToDisabledAddr(peer) {
+					continue
+				}
 				sourceFix := disseminationBusFixLine(process, declaration.Namespace, declaration.SourceReceive, nil)
 				var problem textbuf.Buffer
 				problem.Str("participant ").Quoted(name).Str(" destination endpoint ").Quoted(process).
@@ -90,6 +94,41 @@ func (g *DeliveryGraph) validateDisseminationProcess(process string, scope []rpc
 		if !g.disseminationReceive(peer, process, declaration.SourceReceive) {
 			if g.peerOptedOutOfProcess(peer, process) {
 				continue
+			}
+			if ordinary && g.PeerRIBToDisabledAddr(peer) {
+				continue
+			}
+			fix := disseminationBusFixLine(process, declaration.Namespace, declaration.SourceReceive, nil)
+			var problem textbuf.Buffer
+			problem.Str("participant ").Quoted(name).Str(" endpoint ").Quoted(process).
+				Str(" has incomplete source grants for dissemination role ").Quoted(declaration.Role)
+			return opererr.New(
+				problem.String(),
+				"the compiled bus filter narrows source messages required by this dissemination role",
+				fix)
+		}
+	}
+	for _, key := range g.sourceOnlyOrder {
+		pd := g.sourceOnlyPeers[key]
+		if pd == nil {
+			continue
+		}
+		if !g.peerMatchesSessionFactsPD(pd, scope) {
+			continue
+		}
+		if !slices.Contains(pd.allProcs, process) {
+			continue
+		}
+		if !g.disseminationReceivePD(pd, process, declaration.SourceReceive) {
+			if g.peerOptedOutOfProcessPD(pd, process) {
+				continue
+			}
+			if ordinary && pd.ribToDisabled {
+				continue
+			}
+			name := key
+			if pd.name != "" {
+				name = pd.name
 			}
 			fix := disseminationBusFixLine(process, declaration.Namespace, declaration.SourceReceive, nil)
 			var problem textbuf.Buffer
@@ -109,14 +148,19 @@ func (g *DeliveryGraph) validateDisseminationProcess(process string, scope []rpc
 // full declared receive set. Such a peer simply does not use process for
 // dissemination (S2, S3, S26) unless an active feature requirement demands it.
 func (g *DeliveryGraph) peerOptedOutOfProcess(peerAddr, process string) bool {
-	if len(g.receiveTokens(peerAddr, process)) > 0 {
+	return g.peerOptedOutOfProcessPD(g.peers[peerAddr], process)
+}
+
+func (g *DeliveryGraph) peerOptedOutOfProcessPD(pd *peerDelivery, process string) bool {
+	if pd == nil {
 		return false
+	}
+	for _, receivers := range pd.receive {
+		if slices.Contains(receivers, process) {
+			return false
+		}
 	}
 	if g.compiled == nil {
-		return false
-	}
-	pd := g.peers[peerAddr]
-	if pd == nil {
 		return false
 	}
 	peerFilter := g.compiled.Filter(pd.path)

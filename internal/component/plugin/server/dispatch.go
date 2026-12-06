@@ -1163,12 +1163,14 @@ func (s *Server) cleanupProcess(proc *process.Process) {
 // emitParticipantExit tells bus subscribers that proc's endpoint exited, so
 // each releases what it holds for that endpoint (bgp-watchdog withdraws the
 // routes the endpoint gave it). Two ends are not an exit and send nothing: an
-// endpoint that keeps its originated state across exit (on-exit keep), and the
-// whole-daemon teardown, where the daemon closes every plugin and the routing
-// protocols end their own sessions. A subscriber told then would withdraw
-// routes from peers that are about to receive the session's own end.
+// endpoint whose effective exit disposition keeps its originated state across
+// exit (operator on-exit keep, or a runtime set-exit-disposition keep when no
+// on-exit leaf was written), and the whole-daemon teardown, where the daemon
+// closes every plugin and the routing protocols end their own sessions. A
+// subscriber told then would withdraw routes from peers that are about to
+// receive the session's own end.
 func (s *Server) emitParticipantExit(proc *process.Process) {
-	if proc.Config().OnExit == plugin.OnExitKeep {
+	if proc.KeepsOnExit() {
 		return
 	}
 	if s.TearingDown() {

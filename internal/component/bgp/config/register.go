@@ -100,6 +100,23 @@ func init() {
 		zeconfig.MustRegisterRetiredLeaf(path, "next-hop", nil,
 			"export policy (filter { export { filters [ next-hop:self | next-hop:unchanged ]; } } or policy { statement <name> { rule <name> { set { next-hop ...; } action ...; } } })")
 	}
+	const ribMisplacedHint = "bus { participant <path> { rib { to disable; } } }"
+	for _, path := range [][]string{
+		{"bgp", "peer", "bus"},
+		{"bgp", "group", "bus"},
+		{"bgp", "group", "peer", "bus"},
+	} {
+		zeconfig.MustRegisterMisplacedBlock(path, "rib", ribMisplacedHint)
+	}
+	for _, path := range [][]string{
+		{"bgp", "rib"},
+		{"bgp", "peer", "rib"},
+		{"bgp", "group", "rib"},
+		{"bgp", "group", "peer", "rib"},
+	} {
+		zeconfig.MustRegisterMisplacedBlock(path, "to", ribMisplacedHint)
+		zeconfig.MustRegisterMisplacedBlock(path, "from", ribMisplacedHint)
+	}
 
 	if err := zeconfig.RegisterTreeValidator("bgp-filter-policy", validateFilterPolicies); err != nil {
 		panic("BUG: BGP filter policy validator registration failed: " + err.Error())

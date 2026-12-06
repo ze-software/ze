@@ -12,7 +12,14 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
-// Config map keys for the direction-oriented participant-bus YANG schema block.
+// RIB exchange policy values written inside a bus endpoint or central
+// participant's `rib { to ...; from ...; }` block.
+const (
+	BusRIBEnable  = "enable"
+	BusRIBDisable = "disable"
+)
+
+// Config map keys for the direction-oriented participant-bus YANG schema block
 // and central bus section.
 const (
 	busKeyBus         = "bus"
@@ -20,6 +27,7 @@ const (
 	busKeyParticipant = "participant"
 	busKeyReceive     = "receive"
 	busKeySend        = "send"
+	busKeyRIB         = "rib"
 	busKeyAllow       = "allow"
 	busKeyFrom        = "from"
 	busKeyTo          = "to"
@@ -110,16 +118,58 @@ func (d BusDirectionBlock) Clone() BusDirectionBlock {
 	return out
 }
 
-// BusBlock holds the parsed receive and send filter blocks for one participant
-// or override location.
+// BusRIBConfig holds the explicit RIB exchange rules written inside a bus
+// endpoint or central participant's `rib { to ...; from ...; }` container.
+// Empty strings mean the operator omitted that direction so explicit values
+// stay distinguishable from omitted defaults for conflict checks and merges.
+type BusRIBConfig struct {
+	To   string // "", BusRIBEnable, or BusRIBDisable.
+	From string // "", BusRIBEnable, or BusRIBDisable.
+}
+
+// IsEmpty reports whether neither To nor From was explicitly written.
+func (r BusRIBConfig) IsEmpty() bool {
+	if r.To != "" {
+		return false
+	}
+	return r.From == ""
+}
+
+// ToDisabled reports whether To is explicitly disabled.
+func (r BusRIBConfig) ToDisabled() bool {
+	return r.To == BusRIBDisable
+}
+
+// FromDisabled reports whether From is explicitly disabled.
+func (r BusRIBConfig) FromDisabled() bool {
+	return r.From == BusRIBDisable
+}
+
+// Equal reports whether r and other carry the same explicit RIB settings.
+func (r BusRIBConfig) Equal(other BusRIBConfig) bool {
+	if r.To != other.To {
+		return false
+	}
+	return r.From == other.From
+}
+
+// BusBlock holds the parsed receive, send, and RIB filter blocks for one
+// participant or override location.
 type BusBlock struct {
 	Receive BusDirectionBlock
 	Send    BusDirectionBlock
+	RIB     BusRIBConfig
 }
 
-// IsEmpty reports whether both Receive and Send are empty.
+// IsEmpty reports whether Receive, Send, and RIB are all empty.
 func (b BusBlock) IsEmpty() bool {
-	return b.Receive.IsEmpty() && b.Send.IsEmpty()
+	if !b.Receive.IsEmpty() {
+		return false
+	}
+	if !b.Send.IsEmpty() {
+		return false
+	}
+	return b.RIB.IsEmpty()
 }
 
 // Clone returns a deep copy of b.
@@ -127,6 +177,7 @@ func (b BusBlock) Clone() BusBlock {
 	return BusBlock{
 		Receive: b.Receive.Clone(),
 		Send:    b.Send.Clone(),
+		RIB:     b.RIB,
 	}
 }
 
@@ -163,7 +214,7 @@ func (c BusConfig) Clone() BusConfig {
 	}
 	if len(c.Participants) > 0 {
 		out.Participants = make(map[string]BusParticipantOverride, len(c.Participants))
-		for k, v := range c.Participants {
+		for k, v := range c.Participants { //nolint:gocritic // rangeValCopy: a map value cannot be addressed; Clone copies each entry once
 			out.Participants[k] = BusParticipantOverride{
 				Path:   v.Path,
 				Source: v.Source,
@@ -249,12 +300,15 @@ func ParseBusConfigFromMap(busMap map[string]any) (BusConfig, error) {
 
 // BusBlockEqual reports whether a and b represent the same bus filter rules,
 // comparing allow-lists, target lists, and tag value lists as order-independent
-// sets.
+// sets, and comparing explicit RIB settings exactly.
 func BusBlockEqual(a, b BusBlock) bool {
 	if !BusDirectionBlockEqual(a.Receive, b.Receive) {
 		return false
 	}
-	return BusDirectionBlockEqual(a.Send, b.Send)
+	if !BusDirectionBlockEqual(a.Send, b.Send) {
+		return false
+	}
+	return a.RIB.Equal(b.RIB)
 }
 
 // BusDirectionBlockEqual reports whether a and b represent the same rules for
@@ -373,7 +427,7 @@ func uniqueSortedStrings(in []string) []string {
 }
 
 // ParseBusBlockFromMap extracts a BusBlock from a config map containing
-// optional "receive" and "send" submaps (as produced by Tree.ToMap or
+// optional "receive", "send", and "rib" submaps (as produced by Tree.ToMap or
 // Tree.ToPluginMap). location names the enclosing block for operator errors.
 // It enforces Q-1 exclusivity: combining "none" with any other value in allow,
 // to, or from returns an *opererr.Error.
@@ -404,7 +458,70 @@ func ParseBusBlockFromMap(m map[string]any, location string) (BusBlock, error) {
 		}
 		block.Send = send
 	}
+	if rawRIB, ok := m[busKeyRIB]; ok {
+		ribMap, ok := rawRIB.(map[string]any)
+		if !ok {
+			return BusBlock{}, invalidBusContainerError(location, busKeyRIB)
+		}
+		ribCfg, err := parseBusRIBFromMap(ribMap, location+" > "+busKeyRIB)
+		if err != nil {
+			return BusBlock{}, err
+		}
+		block.RIB = ribCfg
+	}
 	return block, nil
+}
+
+func parseBusRIBFromMap(m map[string]any, ribLoc string) (BusRIBConfig, error) {
+	var cfg BusRIBConfig
+	for _, key := range slices.Sorted(maps.Keys(m)) {
+		switch key {
+		case busKeyTo:
+			val, err := parseBusRIBDirection(m[key], ribLoc, busKeyTo)
+			if err != nil {
+				return BusRIBConfig{}, err
+			}
+			cfg.To = val
+		case busKeyFrom:
+			val, err := parseBusRIBDirection(m[key], ribLoc, busKeyFrom)
+			if err != nil {
+				return BusRIBConfig{}, err
+			}
+			cfg.From = val
+		default:
+			var problem, fix textbuf.Buffer
+			problem.Str(ribLoc).Str(": unknown field ").Quoted(key)
+			fix.Str("remove ").Str(key).Str(" from ").Str(ribLoc).Str(" and write only to or from")
+			return BusRIBConfig{}, opererr.New(
+				problem.String(),
+				"rib accepts only to and from",
+				fix.String())
+		}
+	}
+	return cfg, nil
+}
+
+func parseBusRIBDirection(raw any, ribLoc, field string) (string, error) {
+	val, ok := raw.(string)
+	if !ok {
+		var problem, fix textbuf.Buffer
+		problem.Str(ribLoc).Str(" > ").Str(field).Str(": expected enable or disable")
+		fix.Str("set ").Str(field).Str(" enable; or ").Str(field).Str(" disable; inside ").Str(ribLoc)
+		return "", opererr.New(
+			problem.String(),
+			"rib direction values must be enable or disable",
+			fix.String())
+	}
+	if val != BusRIBEnable && val != BusRIBDisable {
+		var problem, fix textbuf.Buffer
+		problem.Str(ribLoc).Str(" > ").Str(field).Str(": invalid value ").Quoted(val)
+		fix.Str("set ").Str(field).Str(" enable; or ").Str(field).Str(" disable; inside ").Str(ribLoc)
+		return "", opererr.New(
+			problem.String(),
+			"rib direction values must be enable or disable",
+			fix.String())
+	}
+	return val, nil
 }
 
 func parseBusDirectionFromMap(m map[string]any, dirLoc, targetKey string) (BusDirectionBlock, error) {

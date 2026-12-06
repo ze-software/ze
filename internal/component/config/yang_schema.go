@@ -314,6 +314,7 @@ func schemaFromResolved(loader *yang.Resolved) (*Schema, error) {
 	}
 	markRelocations(schema)
 	markRetiredLeaves(schema)
+	markMisplacedBlocks(schema)
 	builder.markOtherOSNodes(schema)
 	return schema, nil
 }

@@ -1344,21 +1344,27 @@ bus {
         encoding json;               # json (default) or text
         receive { ... }              # optional inbound bus filter
         send { ... }                 # optional outbound bus filter
+        rib {                        # optional RIB exchange policy (enable by default)
+            to enable;               # enable (default) or disable
+            from enable;             # enable (default) or disable
+        }
     }
     endpoint <ext-name> {
         external {
             run <command>;           # command to execute
             respawn true;            # restart on exit (within plugin's failure-policy)
             timeout 10s;             # startup stall timeout (default: 5s)
-            on-exit withdraw;        # withdraw (default) or keep (ExaBGP compatibility)
+            on-exit withdraw;        # optional override: withdraw or keep (omit to allow runtime exit disposition)
         }
         encoding json;
         receive { ... }
         send { ... }
+        rib { to disable; from enable; }
     }
     participant /bgp/group/transit {
         receive { ... }
         send { ... }
+        rib { to disable; from enable; }
     }
     hub {
         server <name> { ... }
@@ -1374,11 +1380,21 @@ bus {
 | `external > run` | string | Command to execute for a foreign program |
 | `external > respawn` | bool | Whether to restart when the process exits (subject to Stage 1 `failure-policy`) |
 | `external > timeout` | duration | Startup stall timeout (e.g., `5s`, `1m`, `500ms`): how long a startup stage may go with no plugin completing one, not a budget for the stage itself. Default: 5s. 0 = use default. Negative rejected |
-| `external > on-exit` | enum | `withdraw` (default) withdraws originated routes when the endpoint exits; `keep` retains them (for ExaBGP compatibility) |
+| `external > on-exit` | enum | Overrides what happens to routes originated by this endpoint on exit (`withdraw` or `keep`). Omitting `on-exit` lets the process's runtime exit disposition apply (defaulting to `withdraw` when unstated) |
 | `encoding` | enum | Wire event encoding: `json` (default) or `text` |
-| `participant <path>` | list | Central `receive`/`send` filter for any bus participant named by its short YANG path (or `/bgp/ip/<address>`) |
+| `rib > to` | enum | Whether what this participant sends enters the RIB: `enable` (default) or `disable`. Valid only under `bus > endpoint` and `bus > participant` |
+| `rib > from` | enum | Whether the RIB sends routes to this participant: `enable` (default) or `disable`. Valid only under `bus > endpoint` and `bus > participant` |
+| `participant <path>` | list | Central `receive`/`send`/`rib` rules for any bus participant named by its short YANG path (or `/bgp/ip/<address>`) |
 | `hub` | container | TLS listener (`server`) and managed-config client (`client`) settings |
-<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container bus, list endpoint, list participant, container hub -->
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container bus, list endpoint, list participant, container hub, container rib -->
+<!-- source: internal/component/config/misplaced_block.go -- MustRegisterMisplacedBlock, markMisplacedBlocks -->
+<!-- source: internal/component/bgp/config/register.go -- init -->
+
+The `rib` block is allowed only under `bus > endpoint` and `bus > participant`,
+never under `bgp`, `bgp > peer`, `bgp > group`, or their augmented `bus` blocks.
+Writing `rib` under any BGP node is refused at parse time in both brace and
+`set` syntax with a misplaced-block hint pointing to
+`bus { participant <path> { rib { to disable; } } }`.
 
 **Timeout semantics:** During startup, all plugins synchronize at each stage. The timeout controls how long this plugin waits for all plugins to complete each stage. With multiple plugins, use the same timeout for all, or set the longest timeout on all plugins to avoid fast plugins timing out while waiting for slow ones.
 

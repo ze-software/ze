@@ -263,18 +263,17 @@ module ze-plugin-conf {
                 leaf on-exit {
                     type enumeration {
                         enum withdraw {
-                            ze:help "Withdraw routes originated by this endpoint when its process exits (default).";
+                            ze:help "Withdraw routes originated by this endpoint when its process exits.";
                         }
                         enum keep {
                             ze:help "Keep routes originated by this endpoint after its process exits (ExaBGP compatibility).";
                         }
                     }
-                    default "withdraw";
-                    description "Controls what happens to routes originated by this external endpoint
-                        when its process disappears. withdraw (the default) withdraws every route the
-                        endpoint originated. keep leaves its originated routes in place after exit and
-                        exists solely for ExaBGP compatibility.";
-                    ze:help "Disposition of routes originated by this endpoint when it exits (withdraw or keep).";
+                    description "Overrides what happens to routes originated by this external endpoint
+                        when its process exits. Omitting on-exit lets the process's runtime exit
+                        disposition apply (defaulting to withdraw when unstated). Writing withdraw or
+                        keep overrides any runtime statement.";
+                    ze:help "Override exit route disposition for this endpoint (withdraw or keep).";
                 }
             }
 
@@ -305,6 +304,45 @@ module ze-plugin-conf {
                 ze:help "Maximum queued events before lossless delivery backpressure (64..1048576).";
             }
 
+            container rib {
+                presence "Configure whether this participant exchanges routes with the RIB.";
+                description "Controls whether routes or received updates from this participant enter the RIB,
+                    and whether the RIB sends routes to this participant. Absent leaves both directions enabled.";
+                ze:help "RIB route exchange policy for this participant.";
+
+                leaf to {
+                    type enumeration {
+                        enum enable {
+                            ze:help "Allow what this participant sends to enter the RIB (default).";
+                        }
+                        enum disable {
+                            ze:help "Keep what this participant sends out of the RIB.";
+                        }
+                    }
+                    default "enable";
+                    description "Whether what this participant sends enters the RIB. On a route producer,
+                        disable sends announcements directly on the peer wire without RIB election. On a BGP
+                        peer, disable keeps its received routes out of the RIB and learned-route stores.";
+                    ze:help "Whether what this participant sends enters the RIB (enable or disable).";
+                }
+
+                leaf from {
+                    type enumeration {
+                        enum enable {
+                            ze:help "Allow the RIB to send routes to this participant (default).";
+                        }
+                        enum disable {
+                            ze:help "Prevent the RIB and automatic learned-route replay from sending to this participant.";
+                        }
+                    }
+                    default "enable";
+                    description "Whether the RIB sends this participant anything. disable prevents the RIB
+                        from owning or feeding this participant and stands down automatic learned-route
+                        peer-up replay; route refreshes are answered from configured and direct routes.";
+                    ze:help "Whether the RIB sends routes to this participant (enable or disable).";
+                }
+            }
+
             uses participant-bus;
         }
 
@@ -322,6 +360,45 @@ module ze-plugin-conf {
                 ze:validate "bus-participant-path";
                 description "Short-form participant path naming a configured participant or bus subtree.";
                 ze:help "Short-form participant path.";
+            }
+
+            container rib {
+                presence "Configure whether this participant exchanges routes with the RIB.";
+                description "Controls whether routes or received updates from this participant enter the RIB,
+                    and whether the RIB sends routes to this participant. Absent leaves both directions enabled.";
+                ze:help "RIB route exchange policy for this participant.";
+
+                leaf to {
+                    type enumeration {
+                        enum enable {
+                            ze:help "Allow what this participant sends to enter the RIB (default).";
+                        }
+                        enum disable {
+                            ze:help "Keep what this participant sends out of the RIB.";
+                        }
+                    }
+                    default "enable";
+                    description "Whether what this participant sends enters the RIB. On a route producer,
+                        disable sends announcements directly on the peer wire without RIB election. On a BGP
+                        peer, disable keeps its received routes out of the RIB and learned-route stores.";
+                    ze:help "Whether what this participant sends enters the RIB (enable or disable).";
+                }
+
+                leaf from {
+                    type enumeration {
+                        enum enable {
+                            ze:help "Allow the RIB to send routes to this participant (default).";
+                        }
+                        enum disable {
+                            ze:help "Prevent the RIB and automatic learned-route replay from sending to this participant.";
+                        }
+                    }
+                    default "enable";
+                    description "Whether the RIB sends this participant anything. disable prevents the RIB
+                        from owning or feeding this participant and stands down automatic learned-route
+                        peer-up replay; route refreshes are answered from configured and direct routes.";
+                    ze:help "Whether the RIB sends routes to this participant (enable or disable).";
+                }
             }
 
             uses participant-bus;

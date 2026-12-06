@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // MethodSelectRoutes submits one bounded destination batch and answers only
@@ -85,7 +87,32 @@ const (
 	SelectedAbsent
 	SelectedStaleRevision
 	SelectedUnchanged
+	SelectedHeldBack
 )
+
+// String returns the human-readable name of o.
+func (o SelectedRouteOutcome) String() string {
+	switch o {
+	case SelectedOutcomeUnspecified:
+		return "unspecified"
+	case SelectedWritten:
+		return "written"
+	case SelectedSuppressed:
+		return "suppressed"
+	case SelectedAbsent:
+		return "absent"
+	case SelectedStaleRevision:
+		return "stale-revision"
+	case SelectedUnchanged:
+		return "unchanged"
+	case SelectedHeldBack:
+		return "held-back"
+	default:
+		// Wire values are open; unknown numeric outcomes render clearly.
+		var tb textbuf.Buffer
+		return tb.Str("unknown(").Uint(uint64(o)).Byte(')').String()
+	}
+}
 
 // SelectedRouteResult echoes one requested identity and revision. CurrentRevision
 // is the final writer's stream frontier, not a sent-event or source message ID.
@@ -147,6 +174,10 @@ func selectedResultRevision(result *SelectedRouteResult, kind SelectedRouteKind,
 		}
 		if kind != SelectedRouteOrigin {
 			return errors.New("only a selected origin can complete as unchanged")
+		}
+	case SelectedHeldBack:
+		if kind == SelectedRouteAbsent {
+			return errors.New("absence cannot complete as held back")
 		}
 	case SelectedSuppressed:
 		if kind == SelectedRouteAbsent {

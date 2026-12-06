@@ -255,9 +255,16 @@ then skip automatic peer-up replay and still report readiness for that connectio
 This advisory grants no output eligibility or RPC permission. DOWN, a missing
 connection token, and destinations served by explicit roles carry false.
 Typed, JSON and text events carry the same advisory. Explicit replay commands
-keep their existing behavior.
+keep their existing behavior. Alongside it, `PeerInfo` and `StructuredEvent`
+carry the peer's compiled bus RIB opt-out facts `RIBFromDisable`
+(`rib-from-disable`, indicating the RIB and automatic learned-route replay send
+nothing to this peer) and `RIBToDisable` (`rib-to-disable`, indicating this
+peer's received routes stay out of the RIB and learned-route stores);
+`PutStructuredEvent` clears both flags before returning the struct to the pool.
 <!-- source: internal/component/bgp/server/selected_state.go -- selectedStatePeer -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- handleStructuredState, handleState -->
+<!-- source: internal/component/plugin/types_bgp.go -- PeerInfo -->
+<!-- source: pkg/plugin/rpc/bridge.go -- StructuredEvent, PutStructuredEvent -->
 
 Stage 1 negotiates replay settlement and fresh export-offer callbacks in
 opposite directions on the original connection. In the Stage 1 answer
@@ -2916,6 +2923,7 @@ bytes each) from the process's `stderrTailRing`. `Process.monitorCmd` clears
 | `emit-event` | `EmitEventInput` | `EmitEventOutput` | Queue an event, or join captured application with `await-applied` |
 | `subscribe-events` | `SubscribeEventsInput` | - | Subscribe to events |
 | `unsubscribe-events` | - | - | Unsubscribe from events |
+| `set-exit-disposition` | `SetExitDispositionInput` | - | State runtime exit disposition (`keep` or `withdraw`) for this process incarnation; overridden by operator-written `on-exit` |
 | `decode-nlri` | `DecodeNLRIInput` | `DecodeNLRIOutput` | Decode NLRI via registry |
 | `encode-nlri` | `EncodeNLRIInput` | `EncodeNLRIOutput` | Encode NLRI via registry |
 | `decode-mp-reach` | `DecodeMPReachInput` | `DecodeMPReachOutput` | Decode MP_REACH_NLRI |
@@ -2923,6 +2931,11 @@ bytes each) from the process's `stderrTailRing`. `Process.monitorCmd` clears
 | `decode-update` | `DecodeUpdateInput` | `DecodeUpdateOutput` | Decode full UPDATE |
 
 All methods are prefixed with `ze-plugin-engine:`.
+<!-- source: pkg/plugin/rpc/exit_disposition.go -- MethodSetExitDisposition, SetExitDispositionInput -->
+<!-- source: pkg/plugin/sdk/sdk_exit_disposition.go -- Plugin.SetExitDisposition -->
+<!-- source: internal/component/plugin/process/exit_disposition.go -- Process.SetExitDisposition, Process.EffectiveOnExit, Process.KeepsOnExit -->
+<!-- source: internal/component/plugin/server/dispatch_exit_disposition.go -- opSetExitDisposition -->
+<!-- source: internal/component/plugin/server/dispatch.go -- emitParticipantExit -->
 
 #### Selected-route output
 
@@ -3192,10 +3205,12 @@ the writer's `current-revision`.
 | `3` absent | The writer completed the requested retirement. |
 | `4` stale revision | The writer refused the requested revision. The RIB still owes reconciliation. |
 | `5` unchanged | An ordinary selected origin retained identical eligible output at the requested revision. The writer sent no duplicate announcement. |
+| `6` held back | A standing direct route held the prefix slot, so the writer left the direct route in place until it is withdrawn (`rpc.SelectedHeldBack`). |
 
-Outcome `5` requires a matching current revision. A refresh, a received route
-or an absence cannot complete as unchanged. Incomplete, unknown and
-mismatched receipts fail validation.
+Outcomes `5` and `6` require a matching current revision. A refresh, a received
+route or an absence cannot complete as unchanged; an absence cannot complete as
+held back. Incomplete, unknown and mismatched receipts fail validation.
+<!-- source: pkg/plugin/rpc/selected.go -- SelectedRouteOutcome, SelectedHeldBack, SelectRoutesOutput.Validate -->
 
 Success is final writer settlement, not queue admission or a later sent-event
 callback. The RIB scheduler must also join its queued and in-flight work to

@@ -1153,6 +1153,8 @@ type StructuredEvent struct {
 	DestinationSession  uint64           // Captured connection identity on state, actual SENT UPDATE and refresh events.
 	SelectedDestination bool             // This recipient is the complete ordinary output owner.
 	OrdinaryReplayOwned bool             // Captured UP has ordinary output; auxiliary automatic replay stands down, without granting authority.
+	RIBFromDisable      bool             // Peer's bus rib block disables RIB output and automatic learned-route replay; advisory only.
+	RIBToDisable        bool             // Peer's bus rib block disables feeding received routes to the RIB and learned-route stores; advisory only.
 	// UpdateSendDenied reports that the captured exact Peer grants this UP
 	// recipient no send-update permission. It suppresses destination work only;
 	// source identity remains live. False or absence grants no write authority.
@@ -1218,6 +1220,8 @@ func PutStructuredEvent(se *StructuredEvent) {
 	se.DestinationSession = 0
 	se.SelectedDestination = false
 	se.OrdinaryReplayOwned = false
+	se.RIBFromDisable = false
+	se.RIBToDisable = false
 	se.UpdateSendDenied = false
 	se.IsIBGP = false
 	se.RSClient = false

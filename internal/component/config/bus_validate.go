@@ -227,7 +227,7 @@ func parseSingleEndpointConfig(name string, ep *Tree) (plugin.PluginConfig, stri
 	var kind string
 	if internalSet {
 		compiled := strings.TrimPrefix(internalVal, "ze.")
-		reg := registry.Lookup(compiled)
+		reg := registry.LookupWithoutYANG(compiled)
 		if reg == nil {
 			var problem, why, fix textbuf.Buffer
 			problem.Str("bus > endpoint ").Quoted(name).Str(": unknown compiled-in plugin ").Quoted(internalVal)
@@ -749,7 +749,10 @@ func checkBusBlockConflict(srcA string, a plugin.BusBlock, srcB string, b plugin
 	if err := checkDirectionConflict(srcA, busDirectionReceive, busTargetKeyFrom, a.Receive, srcB, b.Receive); err != nil {
 		return err
 	}
-	return checkDirectionConflict(srcA, busDirectionSend, busTargetKeyTo, a.Send, srcB, b.Send)
+	if err := checkDirectionConflict(srcA, busDirectionSend, busTargetKeyTo, a.Send, srcB, b.Send); err != nil {
+		return err
+	}
+	return checkRIBConflict(srcA, a.RIB, srcB, b.RIB)
 }
 
 func checkBusBlockConflictResolved(
@@ -764,7 +767,20 @@ func checkBusBlockConflictResolved(
 	if err := checkDirectionConflictResolved(tree, participants, templates, srcA, busDirectionReceive, busTargetKeyFrom, a.Receive, srcB, b.Receive); err != nil {
 		return err
 	}
-	return checkDirectionConflictResolved(tree, participants, templates, srcA, busDirectionSend, busTargetKeyTo, a.Send, srcB, b.Send)
+	if err := checkDirectionConflictResolved(tree, participants, templates, srcA, busDirectionSend, busTargetKeyTo, a.Send, srcB, b.Send); err != nil {
+		return err
+	}
+	return checkRIBConflict(srcA, a.RIB, srcB, b.RIB)
+}
+
+func checkRIBConflict(srcA string, a plugin.BusRIBConfig, srcB string, b plugin.BusRIBConfig) error {
+	if a.To != "" && b.To != "" && a.To != b.To {
+		return refusal6ConflictError(srcA+" > rib > to", a.To, srcB+" > rib > to", b.To)
+	}
+	if a.From != "" && b.From != "" && a.From != b.From {
+		return refusal6ConflictError(srcA+" > rib > from", a.From, srcB+" > rib > from", b.From)
+	}
+	return nil
 }
 
 func checkDirectionConflict(srcA, dir, targetKey string, a plugin.BusDirectionBlock, srcB string, b plugin.BusDirectionBlock) error {
@@ -889,7 +905,19 @@ func mergeBusBlocks(a, b plugin.BusBlock) plugin.BusBlock {
 	return plugin.BusBlock{
 		Receive: mergeDirectionBlocks(a.Receive, b.Receive),
 		Send:    mergeDirectionBlocks(a.Send, b.Send),
+		RIB:     mergeRIBConfig(a.RIB, b.RIB),
 	}
+}
+
+func mergeRIBConfig(a, b plugin.BusRIBConfig) plugin.BusRIBConfig {
+	out := a
+	if out.To == "" {
+		out.To = b.To
+	}
+	if out.From == "" {
+		out.From = b.From
+	}
+	return out
 }
 
 func mergeDirectionBlocks(a, b plugin.BusDirectionBlock) plugin.BusDirectionBlock {

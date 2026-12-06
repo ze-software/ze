@@ -353,6 +353,14 @@ type PeerInfo struct {
 	// OrdinaryReplayOwned is advisory: automatic auxiliary replay stands down.
 	// It grants no selected-output authority and is derived from captured UP facts.
 	OrdinaryReplayOwned bool
+	// RIBFromDisable is advisory: the peer's compiled bus rib block says
+	// `from disable`, so neither the RIB nor automatic learned-route replay
+	// sends routes to this peer. It grants no output authority.
+	RIBFromDisable bool
+	// RIBToDisable is advisory: the peer's compiled bus rib block says
+	// `to disable`, so its received routes stay out of the RIB and
+	// learned-route stores.
+	RIBToDisable bool
 	// UpdateSendGrants is an immutable capture from this exact Peer's settings,
 	// never an address-merged delivery graph. Nil means uncaptured (including
 	// legacy synthetic observations); a nonnil empty slice records no grants.

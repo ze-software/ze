@@ -2162,11 +2162,36 @@ matching namespace and event-type.";
                     ze:help "Final writer selected-stream frontier";
                 }
                 leaf outcome {
-                    type uint8 { range "1..5"; }
+                    type uint8 { range "1..6"; }
                     mandatory true;
-                    description "1 written, 2 suppressed, 3 absent, 4 stale revision, 5 unchanged. Unchanged retains an ordinary local origin at the requested revision without another announcement.";
+                    description "1 written, 2 suppressed, 3 absent, 4 stale revision, 5 unchanged, 6 held back by a direct route. Unchanged retains an ordinary local origin at the requested revision without another announcement; held back leaves the standing direct route in place until it is withdrawn.";
                     ze:help "Final selected-output outcome";
                 }
+            }
+        }
+    }
+
+    rpc set-exit-disposition {
+        ze:method "ze-plugin-engine:set-exit-disposition";
+        description
+            "States what happens to routes originated by this process incarnation when it exits.
+             Sent after Stage 5 ready; applies to the calling process incarnation alone and
+             addresses no bus participant. An operator-written on-exit leaf on the endpoint
+             always overrides this runtime statement. When neither is set, exit withdraws.";
+        ze:help "State runtime exit disposition for routes originated by this process.";
+        input {
+            leaf disposition {
+                type enumeration {
+                    enum keep {
+                        ze:help "Keep routes originated by this process incarnation after it exits.";
+                    }
+                    enum withdraw {
+                        ze:help "Withdraw routes originated by this process incarnation when it exits.";
+                    }
+                }
+                mandatory true;
+                description "Exit disposition for routes originated by this process incarnation (keep or withdraw).";
+                ze:help "Exit disposition for this process incarnation (keep or withdraw).";
             }
         }
     }

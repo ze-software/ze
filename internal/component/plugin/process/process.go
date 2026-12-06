@@ -1,5 +1,6 @@
 // Design: docs/architecture/api/process-protocol.md — plugin process lifecycle
 // Detail: delivery.go — event delivery pipeline
+// Detail: exit_disposition.go — per-incarnation runtime exit disposition and precedence
 // Detail: connect_back.go — the connect-back bound, ze.plugin.connect-back.timeout, and its timeout error
 // Detail: manager.go — multi-process coordination and respawn
 // Detail: exitwait_linux.go — the Linux fork, and the unreaped exit wait the stop's group kill relies on
@@ -116,6 +117,10 @@ type Process struct {
 	// Note: ACK is controlled by serial prefix (#N), not per-process state
 	syncEnabled   atomic.Bool // Whether to wait for wire transmission (default: false)
 	cacheConsumer atomic.Bool // Whether plugin participates in cache consumer tracking
+	// runtimeExitDisposition records the latest exit disposition stated by this
+	// process incarnation via set-exit-disposition (0=unset, 1=keep, 2=withdraw).
+	// It belongs to this Process lifetime alone and starts unset on every respawn.
+	runtimeExitDisposition atomic.Uint32
 
 	// High-level encoding and format (bgp plugin encoding/format commands)
 	encoding       atomic.Value // string: "json" or "text" (default: "json")

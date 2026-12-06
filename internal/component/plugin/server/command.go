@@ -560,6 +560,13 @@ func PermitSenderPeer(ctx *CommandContext, addr netip.Addr) (*plugin.Response, e
 	if ok {
 		return nil, nil
 	}
+	if reason == SendRefusedDestination {
+		if canonPath := ctx.Server.DeliveryGraph().ParticipantPathForAddr(addr.String()); canonPath != "" && canonPath != peerPath {
+			if canonOK, _ := compiled.MaySend(senderPath, ctx.BusCLIMessage, canonPath); canonOK {
+				return nil, nil
+			}
+		}
+	}
 	rule := longestMatchingCLISendRule(f, ctx.BusCLIMessage)
 	if reason == SendRefusedDestination {
 		if _, known := compiled.pathToIdx[peerPath]; !known {

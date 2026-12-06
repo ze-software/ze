@@ -1279,17 +1279,24 @@ func (p *SetParser) unknownFieldHint(name string, parent Node, rest []string) st
 	return KeywordHint(before, name, known)
 }
 
-// movedFieldHint answers the hint of a block that moved from parent or a leaf
-// retired from it, naming the current form; "" when name is neither.
+// movedFieldHint answers the hint of a block that moved from parent, a leaf
+// retired from it, or a block explicitly forbidden under it, naming the current
+// form; "" when name is none of those.
 func movedFieldHint(name string, parent Node) string {
 	if container, ok := parent.(*ContainerNode); ok {
 		if hint, moved := container.relocatedHint(name); moved {
 			return hint
 		}
-		return container.retiredHint(name)
+		if hint := container.retiredHint(name); hint != "" {
+			return hint
+		}
+		return container.misplacedHint(name)
 	}
 	if list, ok := parent.(*ListNode); ok {
-		return list.retiredHint(name)
+		if hint := list.retiredHint(name); hint != "" {
+			return hint
+		}
+		return list.misplacedHint(name)
 	}
 	return ""
 }

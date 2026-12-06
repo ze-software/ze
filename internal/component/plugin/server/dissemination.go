@@ -50,6 +50,7 @@ func (owner DisseminationOwner) Explicit() bool { return owner.explicit }
 // concurrent use.
 func (g *DeliveryGraph) ResolveDisseminationOwner(peer, role string, processes []DisseminationProcess) (DisseminationOwner, error) {
 	var ordinary, explicit []string
+	peerRIBFromDisabled := g.PeerRIBFromDisabledAddr(peer)
 	for i := range processes {
 		process := &processes[i]
 		if process.Name == "" {
@@ -72,13 +73,17 @@ func (g *DeliveryGraph) ResolveDisseminationOwner(peer, role string, processes [
 			if decl.Role != role {
 				continue
 			}
+			isExplicit := slices.Contains(process.Claims, role)
+			if !isExplicit && peerRIBFromDisabled {
+				continue
+			}
 			if !g.disseminationDestination(peer, process.Name, decl) {
 				continue
 			}
 			if !g.disseminationSource(process.Name, decl) {
 				continue
 			}
-			if slices.Contains(process.Claims, role) {
+			if isExplicit {
 				explicit = appendDisseminationOwner(explicit, process.Name)
 				continue
 			}
@@ -92,10 +97,13 @@ func (g *DeliveryGraph) ResolveDisseminationOwner(peer, role string, processes [
 }
 
 func (g *DeliveryGraph) peerMatchesSessionFacts(peer string, scope []rpc.FilterSessionFact) bool {
+	return g.peerMatchesSessionFactsPD(g.peers[peer], scope)
+}
+
+func (g *DeliveryGraph) peerMatchesSessionFactsPD(pd *peerDelivery, scope []rpc.FilterSessionFact) bool {
 	if len(scope) == 0 {
 		return true
 	}
-	pd := g.peers[peer]
 	// refuse-by-default: guards DeliveryGraph.ResolveDisseminationOwner -- absent session facts keep scope unconstrained.
 	if pd == nil {
 		return true
@@ -145,6 +153,11 @@ func (g *DeliveryGraph) disseminationSource(process string, decl *rpc.Disseminat
 			return true
 		}
 	}
+	for _, key := range g.sourceOnlyOrder {
+		if g.disseminationReceivePD(g.sourceOnlyPeers[key], process, decl.SourceReceive) {
+			return true
+		}
+	}
 	return false
 }
 
@@ -161,7 +174,11 @@ func (g *DeliveryGraph) disseminationDestination(peer, process string, decl *rpc
 }
 
 func (g *DeliveryGraph) disseminationReceive(peer, process string, required []string) bool {
-	if g.peers[peer] == nil {
+	return g.disseminationReceivePD(g.peers[peer], process, required)
+}
+
+func (g *DeliveryGraph) disseminationReceivePD(pd *peerDelivery, process string, required []string) bool {
+	if pd == nil {
 		return false
 	}
 	for _, token := range required {
@@ -169,7 +186,7 @@ func (g *DeliveryGraph) disseminationReceive(peer, process string, required []st
 		if !known {
 			return false
 		}
-		if !g.disseminationReceives(peer, process, events.LookupEventTypeID(name), direction) {
+		if !g.disseminationReceivesPD(pd, process, events.LookupEventTypeID(name), direction) {
 			return false
 		}
 	}
@@ -184,17 +201,17 @@ func (g *DeliveryGraph) peerHasProcess(peer, process string) bool {
 	return slices.Contains(destination.allProcs, process)
 }
 
-func (g *DeliveryGraph) disseminationReceives(peer, process string, event events.EventTypeID, direction events.Direction) bool {
+func (g *DeliveryGraph) disseminationReceivesPD(pd *peerDelivery, process string, event events.EventTypeID, direction events.Direction) bool {
 	// This direction is parsed from an external declaration; unknown values
 	// grant nothing. Every named event direction is handled explicitly.
 	switch direction {
 	case events.DirReceived, events.DirSent:
-		return slices.Contains(g.Receivers(g.ns, event, direction, peer), process)
+		return slices.Contains(pd.receive[deliveryKey{ns: g.ns, et: event, dir: direction}], process)
 	case events.DirBoth:
-		if !slices.Contains(g.Receivers(g.ns, event, events.DirReceived, peer), process) {
+		if !slices.Contains(pd.receive[deliveryKey{ns: g.ns, et: event, dir: events.DirReceived}], process) {
 			return false
 		}
-		return slices.Contains(g.Receivers(g.ns, event, events.DirSent, peer), process)
+		return slices.Contains(pd.receive[deliveryKey{ns: g.ns, et: event, dir: events.DirSent}], process)
 	case events.DirUnspecified:
 		return false
 	default:
@@ -244,6 +261,17 @@ func (s *Server) disseminationGraphForPeers(namespace string, peers []DeliveryPe
 // This is a cold lifecycle lookup: it acquires process-manager locks and MUST
 // NOT run under a socket writer lock, reactor lock or peer lock.
 func (s *Server) ResolveDisseminationOwnerForPeer(peer DeliveryPeer, role string) (DisseminationOwner, error) {
+	owner, _, err := s.ResolveDisseminationOwnerWithRIB(peer, role)
+	return owner, err
+}
+
+// ResolveDisseminationOwnerWithRIB resolves one exact destination's grants and
+// returns both its DisseminationOwner and its compiled PeerRIBState from the
+// same immutable graph snapshot. Preserves all original source nodes (including
+// source-only dynamic group templates) even when peers share an IP address.
+// This is a cold lifecycle lookup and MUST NOT run under a socket writer lock,
+// reactor lock, or peer lock.
+func (s *Server) ResolveDisseminationOwnerWithRIB(peer DeliveryPeer, role string) (DisseminationOwner, PeerRIBState, error) {
 	graph := s.DeliveryGraph()
 	ns := graph.namespace
 	if ns == "" {
@@ -263,6 +291,7 @@ func (s *Server) ResolveDisseminationOwnerForPeer(peer DeliveryPeer, role string
 		peers = append(peers, source)
 	}
 	peer.Addr = "destination"
+	peer.SourceOnly = false
 	if peer.Path == "" {
 		peer.Path = tb.Reset().Byte('/').Str(ns).Str("/destination").String()
 		peer.SecondaryPaths = nil
@@ -270,9 +299,13 @@ func (s *Server) ResolveDisseminationOwnerForPeer(peer DeliveryPeer, role string
 	peers = append(peers, peer)
 	built, err := s.buildDeliveryGraphForPeers(ns, peers, plugin.BusConfig{})
 	if err != nil {
-		return DisseminationOwner{}, err
+		return DisseminationOwner{}, PeerRIBState{}, err
 	}
-	return built.ResolveDisseminationOwner("destination", role, s.disseminationProcesses())
+	owner, err := built.ResolveDisseminationOwner("destination", role, s.disseminationProcesses())
+	if err != nil {
+		return DisseminationOwner{}, PeerRIBState{}, err
+	}
+	return owner, built.PeerRIBState("destination"), nil
 }
 
 // ValidateDisseminationBindings applies the same complete-grant gate to
@@ -300,23 +333,40 @@ func (s *Server) ValidateDisseminationBindings() error {
 // including an empty claim or declaration list, supersede compiled metadata.
 // Callers MUST hold no reactor or peer lock while this reads declarations.
 func (s *Server) ResolveDisseminationOwners(namespace, role string, peers []DeliveryPeer) (map[string]DisseminationOwner, error) {
+	owners, _, err := s.ResolveDisseminationOwnersWithRIB(namespace, role, peers)
+	return owners, err
+}
+
+// ResolveDisseminationOwnersWithRIB verifies a complete candidate before
+// publication and returns both the resolved DisseminationOwner and compiled
+// PeerRIBState for every non-source-only peer from one immutable graph.
+// Callers MUST hold no reactor or peer lock while this reads declarations.
+func (s *Server) ResolveDisseminationOwnersWithRIB(
+	namespace, role string,
+	peers []DeliveryPeer,
+) (map[string]DisseminationOwner, map[string]PeerRIBState, error) {
 	graph, err := s.buildDeliveryGraphForPeers(namespace, peers, plugin.BusConfig{})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	processes := s.disseminationProcesses()
 	if err := graph.ValidateDisseminationBindings(processes); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	owners := make(map[string]DisseminationOwner, len(peers))
+	ribStates := make(map[string]PeerRIBState, len(peers))
 	for _, peer := range peers {
+		if peer.SourceOnly {
+			continue
+		}
 		owner, err := graph.ResolveDisseminationOwner(peer.Addr, role, processes)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		owners[peer.Addr] = owner
+		ribStates[peer.Addr] = graph.PeerRIBState(peer.Addr)
 	}
-	return owners, nil
+	return owners, ribStates, nil
 }
 
 func (s *Server) disseminationForPlugin(prospective prospectivePlugin) DisseminationProcess {

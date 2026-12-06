@@ -866,8 +866,21 @@ func resolveSendRuleOriginAndSource(
 	if isRequired {
 		return config.ImpliedOriginRequired, reasonPrefixFeatureReq + label
 	}
+	if len(r.ExtraTargetSources) > 0 {
+		extraSources := sortedExtraTargetSources(r.ExtraTargetSources)
+		if r.ToOrigin.Origin != BusOriginRegistered {
+			baseSrc := formatDirectionRuleSource(r.ToOrigin, busDirSend, busKeyTo, label, parentPath)
+			var tb textbuf.Buffer
+			tb.Str(baseSrc).Str("; ").Join(extraSources, "; ")
+			return config.ImpliedOriginInherited, tb.String()
+		}
+		return config.ImpliedOriginInherited, textbuf.Join(extraSources, "; ")
+	}
 	if r.ToOrigin.Origin != BusOriginRegistered {
 		return impliedOriginFromBus(r.ToOrigin.Origin), formatDirectionRuleSource(r.ToOrigin, busDirSend, busKeyTo, label, parentPath)
+	}
+	if r.RIBCutOrigin.Origin != BusOriginRegistered && len(r.RIBCutOrigin.Sources) > 0 {
+		return impliedOriginFromBus(r.RIBCutOrigin.Origin), formatDirectionRuleSource(r.RIBCutOrigin, busDirRIB, busKeyTo, label, parentPath)
 	}
 	if r.AllowOrigin.Origin != BusOriginRegistered {
 		return impliedOriginFromBus(r.AllowOrigin.Origin), formatAllowSource(r.AllowOrigin, busDirSend, label, parentPath)
@@ -879,6 +892,20 @@ func resolveSendRuleOriginAndSource(
 		}
 	}
 	return config.ImpliedOriginRegistered, reasonPrefixRegistration + label
+}
+
+func sortedExtraTargetSources(sources map[string]string) []string {
+	var out []string
+	for _, target := range slices.Sorted(maps.Keys(sources)) {
+		src := sources[target]
+		if src == "" {
+			continue
+		}
+		if !slices.Contains(out, src) {
+			out = append(out, src)
+		}
+	}
+	return out
 }
 
 func participantLabel(f *CompiledParticipantFilter) string {
@@ -1266,11 +1293,15 @@ func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.Impl
 		kind := ep.Name
 		var sends []rpc.MessageSendDecl
 		var receives []rpc.MessageReceiveDecl
+		var dissem []rpc.DisseminationDecl
+		var claims []string
 		if ep.IsCompiled() {
 			kind = ep.CompiledIdentity()
 			if reg := registry.LookupWithoutYANG(kind); reg != nil {
 				sends = reg.Sends
 				receives = reg.Receives
+				dissem = reg.Dissemination
+				claims = reg.Claims
 			}
 		} else if ext, ok := extDeclByName[ep.Name]; ok {
 			sends = ext.Sends
@@ -1281,6 +1312,9 @@ func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.Impl
 		if singletonPath, ok := singletonByKind[kind]; ok {
 			p := byPath[singletonPath]
 			p.EndpointName = ep.Name
+			p.Dissemination = dissem
+			p.Claims = claims
+			p.DisseminationExplicit = true
 			if !slices.Contains(p.SecondaryPaths, epPath) {
 				p.SecondaryPaths = append(p.SecondaryPaths, epPath)
 			}
@@ -1289,10 +1323,13 @@ func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.Impl
 		}
 
 		input := &BusParticipantInput{
-			Path:         epPath,
-			EndpointName: ep.Name,
-			Sends:        sends,
-			Receives:     receives,
+			Path:                  epPath,
+			EndpointName:          ep.Name,
+			Sends:                 sends,
+			Receives:              receives,
+			Dissemination:         dissem,
+			Claims:                claims,
+			DisseminationExplicit: true,
 		}
 		applyEndpointBusConfig(input, busCfg)
 		byPath[epPath] = input
@@ -1317,6 +1354,9 @@ func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.Impl
 		if singletonPath, ok := singletonByKind[reg.Name]; ok {
 			p := byPath[singletonPath]
 			p.EndpointName = imp.Name
+			p.Dissemination = reg.Dissemination
+			p.Claims = reg.Claims
+			p.DisseminationExplicit = true
 			if !slices.Contains(p.SecondaryPaths, epPath) {
 				p.SecondaryPaths = append(p.SecondaryPaths, epPath)
 			}
@@ -1338,11 +1378,14 @@ func CompileOfflineBusFromTree(tree *config.Tree, impliedEndpoints []config.Impl
 			continue
 		}
 		input := &BusParticipantInput{
-			Path:           canonicalPath,
-			EndpointName:   imp.Name,
-			SecondaryPaths: secondary,
-			Sends:          reg.Sends,
-			Receives:       reg.Receives,
+			Path:                  canonicalPath,
+			EndpointName:          imp.Name,
+			SecondaryPaths:        secondary,
+			Sends:                 reg.Sends,
+			Receives:              reg.Receives,
+			Dissemination:         reg.Dissemination,
+			Claims:                reg.Claims,
+			DisseminationExplicit: true,
 		}
 		applyEndpointBusConfig(input, busCfg)
 		byPath[canonicalPath] = input

@@ -8,8 +8,11 @@ package server
 
 import (
 	"slices"
+	"strings"
 
 	plugin "github.com/ze-software/ze/internal/component/plugin"
+	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -23,6 +26,12 @@ const restartDaemonFix = "restart ze"
 const declarationsFixedWhy = "ze starts the external plugins that the config and the command line declare once, when it starts, " +
 	"and reads the config schema of each one then. A reload starts none, stops none and reads no schema again, " +
 	"so ze refused the whole reload and keeps the config it was running. Every other part of the config changes without a restart"
+
+// endpointRIBToFixedWhy says why a reload cannot change rib to on a running
+// endpoint.
+const endpointRIBToFixedWhy = "routes a running endpoint already sent sit on one rail while its later withdrawal would take the other, " +
+	"so changing rib to on a running endpoint requires a new incarnation. A reload starts and stops no running endpoint, " +
+	"so ze refused the whole reload and keeps the config it was running"
 
 // RefuseChangedDeclarations refuses a reload whose config declares other
 // external plugins than the ones ze started with. started is the External
@@ -204,4 +213,162 @@ func declarationPhrase(lead, name string, leaves []string) string {
 		phrase.Str(" (").Join(leaves, ", ").Byte(')')
 	}
 	return phrase.String()
+}
+
+// RefuseChangedEndpointRIBTo refuses a reload that changes the effective
+// `rib to` setting of any currently running endpoint (internal or external).
+// Changing `rib from` alone, or changing `rib to` on a non-running endpoint,
+// is permitted and applies live. When refused, it returns an *opererr.Error
+// naming every changed endpoint, `rib to`, and `restart ze`, logs the refusal,
+// and raises doctor-config-reload-refused. Safe for concurrent use.
+func (s *Server) RefuseChangedEndpointRIBTo(newBusCfg plugin.BusConfig) error {
+	refusal := s.endpointRIBToChangeRefusal(newBusCfg)
+	if refusal == nil {
+		return nil
+	}
+	logger().Warn("config reload: running endpoint rib to changed", "error", refusal,
+		"fix", restartDaemonFix, "code", CodeDoctorConfigReloadRefused)
+	raiseReloadRefused(reloadRefusalMessage(
+		"the new configuration changes rib to on a running endpoint, so ze keeps the configuration it was running",
+		nil, refusal), refusal)
+	return refusal
+}
+
+func (s *Server) endpointRIBToChangeRefusal(newBusCfg plugin.BusConfig) error {
+	if s == nil {
+		return nil
+	}
+	pm := s.procManager.Load()
+	if pm == nil {
+		return nil
+	}
+	procs := pm.AllProcesses()
+	if len(procs) == 0 {
+		return nil
+	}
+	slices.SortFunc(procs, func(a, b *process.Process) int {
+		return strings.Compare(a.Name(), b.Name())
+	})
+
+	curGraph := s.DeliveryGraph()
+	curBusCfg := s.BusConfig()
+	var changes []string
+	for _, proc := range procs {
+		if proc == nil {
+			continue
+		}
+		if !proc.Running() {
+			continue
+		}
+		epName := proc.Name()
+		if epName == "" {
+			continue
+		}
+		if isParticipantHostProcess(proc) {
+			continue
+		}
+
+		var epPath string
+		var curDisabled bool
+		if curFilter := curGraph.endpointFilter(epName); curFilter != nil {
+			epPath = curFilter.Path
+			curDisabled = curFilter.RIBToDisabled()
+		} else {
+			epPath = endpointCanonicalPath(epName, proc.RegistrationName())
+			curDisabled = effectiveEndpointRIBToDisabled(epName, epPath, curBusCfg)
+		}
+		candDisabled := effectiveEndpointRIBToDisabled(epName, epPath, newBusCfg)
+		if curDisabled == candDisabled {
+			continue
+		}
+		var detail textbuf.Buffer
+		detail.Str("rib to: ").Str(ribStateWord(curDisabled)).Str(" -> ").Str(ribStateWord(candDisabled))
+		changes = append(changes, declarationPhrase("it changes endpoint ", epName, []string{detail.String()}))
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	var problem textbuf.Buffer
+	problem.Str("the new config changes rib to on running endpoints, which changes only when ze restarts: ").
+		Join(changes, "; ")
+	return opererr.New(problem.String(), endpointRIBToFixedWhy, restartDaemonFix)
+}
+
+func isParticipantHostProcess(proc *process.Process) bool {
+	epName := proc.Name()
+	regName := proc.RegistrationName()
+	var compiled *registry.Registration
+	if regName != "" {
+		compiled = registry.LookupWithoutYANG(regName)
+	}
+	if compiled != nil && epName == regName && hostsParticipants(compiled.ParticipantNodes) {
+		return true
+	}
+	liveReg := proc.Registration()
+	if compiled == nil && liveReg != nil && hostsParticipants(liveReg.ParticipantNodes) {
+		return true
+	}
+	return false
+}
+
+func endpointCanonicalPath(epName, regName string) string {
+	if regName != "" {
+		if compiled := registry.LookupWithoutYANG(regName); compiled != nil {
+			if singleton := singletonParticipantPath(compiled.ParticipantNodes); singleton != "" {
+				return singleton
+			}
+		}
+	}
+	return plugin.EndpointPath(epName)
+}
+
+func effectiveEndpointRIBToDisabled(epName, epPath string, busCfg plugin.BusConfig) bool {
+	if blk, ok := busCfg.Endpoints[epName]; ok && blk.RIB.To != "" {
+		return blk.RIB.ToDisabled()
+	}
+	if epPath != "" {
+		if ov, ok := busCfg.Participants[epPath]; ok && ov.Block.RIB.To != "" {
+			return ov.Block.RIB.ToDisabled()
+		}
+	}
+	defaultEPPath := plugin.EndpointPath(epName)
+	if defaultEPPath != epPath {
+		if ov, ok := busCfg.Participants[defaultEPPath]; ok && ov.Block.RIB.To != "" {
+			return ov.Block.RIB.ToDisabled()
+		}
+	}
+	if val, found := ancestorRIBToDisabled(epPath, busCfg.Participants); found {
+		return val
+	}
+	if defaultEPPath != epPath {
+		if val, found := ancestorRIBToDisabled(defaultEPPath, busCfg.Participants); found {
+			return val
+		}
+	}
+	return false
+}
+
+func ancestorRIBToDisabled(path string, overrides map[string]plugin.BusParticipantOverride) (bool, bool) {
+	if len(overrides) == 0 {
+		return false, false
+	}
+	cur := path
+	for {
+		slash := strings.LastIndexByte(cur, '/')
+		if slash <= 0 {
+			break
+		}
+		cur = cur[:slash]
+		if ov, ok := overrides[cur]; ok && ov.Block.RIB.To != "" {
+			return ov.Block.RIB.ToDisabled(), true
+		}
+	}
+	return false, false
+}
+
+func ribStateWord(disabled bool) string {
+	if disabled {
+		return plugin.BusRIBDisable
+	}
+	return plugin.BusRIBEnable
 }
