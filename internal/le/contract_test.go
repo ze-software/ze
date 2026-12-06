@@ -93,7 +93,7 @@ func TestNoPythonLeRemains(t *testing.T) {
 			t.Fatalf("stat legacy path %s: %v", legacy, err)
 		}
 	}
-	for _, launcher := range []string{"le", "ze"} {
+	for _, launcher := range []string{"le", "ze", "zem", "zem-demo"} {
 		path := filepath.Join(root, launcher)
 		body, err := os.ReadFile(path)
 		if err != nil {

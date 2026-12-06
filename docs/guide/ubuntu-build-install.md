@@ -77,7 +77,8 @@ The `check` action lists anything missing as `[missing] <tool>` and exits non-ze
 From the cloned repository, run the daemon launcher. Its first run generates
 the local built-in YANG cache and builds `bin/ze` with the feature gates
 and patched standard library this checkout requires.
-<!-- source: ze -- toolchain pin, feature gates and bootstrap build -->
+<!-- source: ze -- feature gates and bootstrap build -->
+<!-- source: launcher-lib -- launcher_build: toolchain pin -->
 
 ```bash
 ./ze version

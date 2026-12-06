@@ -43,7 +43,7 @@ feature_tags() {
 
 # Why this file carries no .sh extension: internal/le/contract_test.go refuses a
 # tracked first-party source ending .sh, .bash, .py or .mk, because every tool in
-# this repository is Go. The two launchers `le` and `ze` are the standing
+# this repository is Go. The root launchers (`le`, `ze`, `zem`, `zem-demo`) are the standing
 # exception and carry no extension either. This file is the same kind of thing:
 # bootstrap shell the launchers source, not tooling. The name follows theirs
 # rather than the gate being taught a new exemption.

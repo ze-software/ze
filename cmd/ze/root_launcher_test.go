@@ -33,9 +33,10 @@ func TestRootLaunchersBuildMissingBinary(t *testing.T) {
 	root := personalityRepoRoot(t)
 	const leTags = "ze_le,ze_alpha,ze_beta"
 	const zeTags = "ze_core,ze_distro,ze_alpha,ze_beta"
-	// zem builds from the script's own tag line and never reads the fixture's
-	// manifest, so ze_alpha and ze_beta must not reach its build.
-	zemBuildTags := strings.Join(zemTags(t, root), ",")
+	// zem and zem-demo build from their script's own tag line and never read the
+	// fixture's manifest, so ze_alpha and ze_beta must not reach their build.
+	zemBuildTags := strings.Join(managerTags(t, root, zemManager), ",")
+	zemDemoBuildTags := strings.Join(managerTags(t, root, zemDemoManager), ",")
 
 	tests := []struct {
 		name      string
@@ -52,6 +53,8 @@ func TestRootLaunchersBuildMissingBinary(t *testing.T) {
 		{name: "ze native admission", launcher: "ze", wantTags: zeTags, admitWith: true},
 		{name: "zem cold start", launcher: "zem", wantTags: zemBuildTags},
 		{name: "zem native admission", launcher: "zem", wantTags: zemBuildTags, admitWith: true},
+		{name: "zem-demo cold start", launcher: "zem-demo", wantTags: zemDemoBuildTags},
+		{name: "zem-demo native admission", launcher: "zem-demo", wantTags: zemDemoBuildTags, admitWith: true},
 	}
 
 	for _, tt := range tests {
@@ -166,7 +169,7 @@ func TestRootLaunchersBuildMissingBinary(t *testing.T) {
 
 func TestRootLaunchersExecExistingBinaryWithoutRebuild(t *testing.T) {
 	root := personalityRepoRoot(t)
-	for _, launcher := range []string{"le", "ze", "zem"} {
+	for _, launcher := range []string{"le", "ze", "zem", "zem-demo"} {
 		t.Run(launcher, func(t *testing.T) {
 			fixture := launcherFixture(t, root, launcher)
 			if launcher == "le" {
@@ -756,7 +759,10 @@ func TestLeLauncherRefusesUnsafeBuildNames(t *testing.T) {
 
 func TestRootLaunchersArePOSIXShellWithoutPython(t *testing.T) {
 	root := personalityRepoRoot(t)
-	for _, launcher := range []string{"le", "ze"} {
+	// The launchers run as programs. The sourced files run inside them, so they
+	// carry no #! line and no exec of their own, and owe everything else.
+	sourced := []string{"feature-tags", "launcher-lib"}
+	for _, launcher := range []string{"le", "ze", "zem", "zem-demo", "feature-tags", "launcher-lib"} {
 		t.Run(launcher, func(t *testing.T) {
 			path := filepath.Join(root, launcher)
 			body, err := os.ReadFile(path)
@@ -764,14 +770,16 @@ func TestRootLaunchersArePOSIXShellWithoutPython(t *testing.T) {
 				t.Fatalf("read %s: %v", launcher, err)
 			}
 			source := string(body)
-			if !strings.HasPrefix(source, "#!/bin/sh\n") {
-				t.Errorf("%s is not a POSIX shell launcher", launcher)
+			if !slices.Contains(sourced, launcher) {
+				if !strings.HasPrefix(source, "#!/bin/sh\n") {
+					t.Errorf("%s is not a POSIX shell launcher", launcher)
+				}
+				if !strings.Contains(source, `exec "$binary" "$@"`) {
+					t.Errorf("%s does not reach the binary through exec with the whole argv", launcher)
+				}
 			}
 			if strings.Contains(strings.ToLower(source), "python") {
 				t.Errorf("%s retains a Python path", launcher)
-			}
-			if !strings.Contains(source, `exec "$binary" "$@"`) {
-				t.Errorf("%s does not reach the binary through exec with the whole argv", launcher)
 			}
 			for _, split := range unquotedArgvExpansions(source) {
 				t.Errorf("%s expands argv as %s, which re-splits an argument on whitespace", launcher, split)
@@ -824,16 +832,19 @@ func launcherFixture(t *testing.T, root, launcher string) string {
 		t.Fatalf("read root %s: %v", launcher, err)
 	}
 	writeExecutable(t, filepath.Join(fixture, launcher), string(body))
-	// The launchers source feature-tags to learn which gates to compile, so a
-	// fixture without it is a launcher that cannot build at all. The real file is
-	// copied rather than restated here: it is the reader under test, and a second
-	// copy of its walk would let the two disagree without anything going red.
-	reader, err := os.ReadFile(filepath.Join(root, "feature-tags"))
-	if err != nil {
-		t.Fatalf("read root feature-tags: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(fixture, "feature-tags"), reader, 0o600); err != nil {
-		t.Fatalf("write feature-tags: %v", err)
+	// The launchers source feature-tags to learn which gates to compile, and
+	// launcher-lib for the build and the manager store, so a fixture without
+	// them is a launcher that cannot run at all. The real files are copied
+	// rather than restated here: they are the code under test, and a second
+	// copy would let the two disagree without anything going red.
+	for _, name := range []string{"feature-tags", "launcher-lib"} {
+		sourced, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatalf("read root %s: %v", name, err)
+		}
+		if err := os.WriteFile(filepath.Join(fixture, name), sourced, 0o600); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
 	}
 	writeFakeStdpatchGoroot(t, fixture)
 	gomod := "module launcher.test/fixture\n\ngo 1.27\ntoolchain " + checkoutToolchain(t, root) + "\n"

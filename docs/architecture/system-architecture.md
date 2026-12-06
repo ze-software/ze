@@ -54,12 +54,17 @@ the ordering and retention bounds.
 
 The repository builds `ze` and `le` from the one `cmd/ze` codebase. The root
 `./ze` launcher executes the cached `bin/ze` personality and builds it only
-when that cache is absent. Run as `./zem`, a link to the same script, it does
-the same for `bin/zem`, the fleet manager: `cmd/ze` with the core, the web and
-SSH servers and the fleet pages, and no protocol
+when that cache is absent. The root `./zem` and `./zem-demo` scripts do the
+same for `bin/zem` and `bin/zem-demo`, the fleet manager: `cmd/ze` with the
+core, the web and SSH servers and the fleet interface, and no protocol, the
+demo adding the sample estate to the fleet pages
 (`docs/architecture/fleet-interface.md`, "Building and starting the fleet
-manager: `./zem`").
-<!-- source: ze -- the zem_tags line, the case on the launcher name -->
+manager: `./zem` and `./zem-demo`"). The three scripts share their build
+steps through the sourced root file `launcher-lib`.
+<!-- source: ze -- the launcher_build call -->
+<!-- source: zem -- the zem_tags line -->
+<!-- source: zem-demo -- the zem_demo_tags line -->
+<!-- source: launcher-lib -- launcher_build -->
 
 The root `./le` is a dispatcher, and `bin/le` is an identical copy of it that
 `./le` installs by rename whenever the two differ. Both run the newest build in

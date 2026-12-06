@@ -665,20 +665,21 @@ func TestEnsureCacheLinkAcceptsTrailingSlash(t *testing.T) {
 }
 
 // TestLauncherLinkMatchesCacheTarget runs the ensure_cache_link function of the
-// `le` and the root `ze` scripts, the shell copies of EnsureCache that run
+// `le` script and of `launcher-lib`, the file the root `ze`, `zem` and
+// `zem-demo` scripts source to build, the shell copies of EnsureCache that run
 // before any le or ze binary exists, against throwaway checkouts.
 //
 // VALIDATES: R-6 of spec-le-one-go-cache-per-host. Each script links cache/ to
 // the directory cacheTarget names, under XDG_CACHE_HOME and under HOME, and
 // renames a real cache/ aside with the spelling EnsureCache uses; the two
-// scripts carry the same function body.
+// files carry the same function body.
 // PREVENTS: the launchers and the binary linking cache/ to three places, or a
 // first `./ze` building into a real cache/ the next le run then moves aside.
 // It lives here, not beside TestBootstrapCacheMatchesTheShellScript in
 // internal/le/go/toolchain, because scratch imports that package.
 func TestLauncherLinkMatchesCacheTarget(t *testing.T) {
 	functions := map[string]string{}
-	for _, name := range []string{"le", "ze"} {
+	for _, name := range []string{"le", "launcher-lib"} {
 		script, err := os.ReadFile(filepath.Join("..", "..", "..", name))
 		if err != nil {
 			t.Fatalf("read the %s script: %v", name, err)
@@ -688,8 +689,8 @@ func TestLauncherLinkMatchesCacheTarget(t *testing.T) {
 			t.Errorf("the %s script does not call ensure_cache_link right before it sets GOCACHE under cache/", name)
 		}
 	}
-	if functions["le"] != functions["ze"] {
-		t.Errorf("the ze script's ensure_cache_link differs from the le script's:\nle:\n%s\nze:\n%s", functions["le"], functions["ze"])
+	if functions["le"] != functions["launcher-lib"] {
+		t.Errorf("launcher-lib's ensure_cache_link differs from the le script's:\nle:\n%s\nlauncher-lib:\n%s", functions["le"], functions["launcher-lib"])
 	}
 	for name, function := range functions {
 		t.Run(name, func(t *testing.T) { checkLauncherLink(t, function) })

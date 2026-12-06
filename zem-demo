@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+
+root=$(CDPATH= cd "$(dirname "$0")" && pwd)
+
+# zem-demo is the fleet manager of ./zem with the built-in sample estate as the
+# data source of its fleet pages, for judging those pages before the hub's own
+# source lands. It builds bin/zem-demo, keeps its own store and listens on its
+# own ports, so it runs beside ./zem. It is a developer build and is never
+# shipped. TestZemDemoLinksOnlyItsOwnGates reads the tag line below, so the
+# list is declared there and nowhere else.
+zem_demo_tags=ze_core,ze_web,ze_ssh,ze_fleet_ui,ze_fleet_ui_sample
+binary=$root/bin/zem-demo
+
+. "$root/launcher-lib"
+
+# This is an existence cache, not a freshness check. An existing binary is
+# deliberately executed without asking the toolchain whether sources changed.
+# zem-demo never reads the manifest: its gates are the fixed list above.
+if [ ! -x "$binary" ]; then
+	launcher_build "$binary" "$zem_demo_tags" zem-demo-build
+fi
+
+# The demo keeps its own store, so ./zem-demo show fleet devices talks to the
+# demo hub and never to ./zem or a ze daemon this user runs.
+ZE_CONFIG_DIR=$root/tmp/zem-demo
+export ZE_CONFIG_DIR
+if [ "$#" -eq 0 ]; then
+	manager_start zem-demo "$binary" "$ZE_CONFIG_DIR" 7023 7792 7793 7444 \
+		"zem-demo: the fleet pages are at https://127.0.0.1:7444/fleet/ and show the built-in sample estate. ./zem-demo show fleet devices lists this hub's own devices."
+fi
+
+exec "$binary" "$@"

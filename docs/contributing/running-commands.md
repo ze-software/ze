@@ -1269,15 +1269,16 @@ without them, such as the published site, the wiki or a test's copy of a few
 subtrees, builds no Ze and gets no link. So `cache/go-cache`, which every le action writes,
 and `~/.cache/ze/go-cache`, which every verify worktree writes through its own
 link (see "A verify worktree shares that cache" below), are ONE cache. The
-step runs in three places, because the `le` and `ze` scripts build their binary
-before any le binary exists: the `le` script's `ensure_cache_link` ahead of
-`build_le`'s `mkdir`, the same function in the root `ze` script ahead of the
-`GOCACHE` it builds `bin/ze` through (or `bin/zem`, when it runs as `zem`, the
-root link to the same script), and `ensureCacheLink` in le's `run`
-(`internal/le/register.go`), ahead of the patched GOROOT that creates
-`cache/stdpatch`. The last covers a `bin/le` started directly, such as in a
-git-archive export. `TestLauncherLinkMatchesCacheTarget` (`internal/le/scratch`)
-runs both scripts' copies, compares the link each makes with `cacheTarget`, and
+step runs in three places, because the root scripts build their binary before
+any le binary exists: the `le` script's `ensure_cache_link` ahead of
+`build_le`'s `mkdir`, the same function in `launcher-lib`, the root file the
+`ze`, `zem` and `zem-demo` scripts source, ahead of the `GOCACHE` its
+`launcher_build` builds `bin/ze`, `bin/zem` or `bin/zem-demo` through, and
+`ensureCacheLink` in le's `run` (`internal/le/register.go`), ahead of the
+patched GOROOT that creates `cache/stdpatch`. The last covers a `bin/le`
+started directly, such as in a git-archive export.
+`TestLauncherLinkMatchesCacheTarget` (`internal/le/scratch`) runs the copies in
+`le` and `launcher-lib`, compares the link each makes with `cacheTarget`, and
 fails when the two function bodies differ.
 
 What each run finds, and does:
@@ -1304,7 +1305,7 @@ checkout is still what makes `df` answer correctly.
 <!-- source: internal/le/register.go -- run, ensureCacheLink -->
 <!-- source: internal/le/le/path/lepath.go -- IsCheckout -->
 <!-- source: le -- ensure_cache_link, build_le -->
-<!-- source: ze -- ensure_cache_link -->
+<!-- source: launcher-lib -- ensure_cache_link, launcher_build -->
 
 The built kernels under the same per-user target, `~/.cache/ze/runtime-kernel/`
 and `~/.cache/ze/installer-kernel/`, are NOT a reclamation target, and no

@@ -17,7 +17,7 @@ func TestZeLauncherBootstrapsPatchedGoWithoutLE(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkout := t.TempDir()
-	for _, name := range []string{"ze", "feature-tags", "feature-gates.txt", "go.mod"} {
+	for _, name := range []string{"ze", "feature-tags", "launcher-lib", "feature-gates.txt", "go.mod"} {
 		body, err := os.ReadFile(filepath.Join(repository, name))
 		if err != nil {
 			t.Fatal(err)

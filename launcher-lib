@@ -1,0 +1,220 @@
+# launcher-lib -- the build and the manager store, shared by the root launchers.
+#
+# The root `ze`, `zem` and `zem-demo` scripts source this file. Each one builds
+# its own binary from cmd/ze with its own tags, and the steps of that build (the
+# cache link, the toolchain pin, the cleared target, the YANG glue, admission
+# through le or the patched-stdlib bootstrap) are the same for all three, so they
+# live here once rather than in three copies that drift. `zem` and `zem-demo`
+# also share their store: created once with random credentials, refused when
+# unfinished, started from inside itself. Each script keeps only its own values:
+# its binary, its tags, its store and its ports.
+#
+# A sourcing script sets `root` to the checkout before calling anything here.
+# This file never reads feature-gates.txt: `ze` reads it through feature-tags,
+# and the two managers build from their own fixed tag line.
+#
+# Usage:  . "$root/launcher-lib"
+#         launcher_build "$binary" "$tags" ze-build
+#         manager_start zem "$binary" "$ZE_CONFIG_DIR" 7022 7790 7791 7443 "<start line>"
+
+# Makes $root/cache the link to the per-user cache, the one Go build cache of
+# this host, before the build below writes GOCACHE under it, so a checkout whose
+# first command is ./ze never makes cache/ a real directory. This is a copy of
+# the le script's ensure_cache_link, whose comment carries the reasons, and
+# TestLauncherLinkMatchesCacheTarget holds the two bodies equal. A failure here
+# leaves cache/ as it was, and the compiler below reports it.
+ensure_cache_link() {
+	cache_link=$root/cache
+	if [ -L "$cache_link" ]; then
+		return 0
+	fi
+	if [ -z "${XDG_CACHE_HOME:-}${HOME:-}" ]; then
+		return 0
+	fi
+	cache_target=${XDG_CACHE_HOME:-$HOME/.cache}/ze
+	if [ -d "$cache_link" ]; then
+		cache_stale=$cache_link.stale-$(date -u +%Y%m%dT%H%M%SZ)-$$
+		# A failed move is another le moving it first, or a cache/ this user
+		# cannot move: either way the checks below and build_le decide.
+		if mv "$cache_link" "$cache_stale" 2>/dev/null; then
+			cache_size=$(du -sh "$cache_stale" 2>/dev/null | cut -f1) || cache_size=
+			echo "$(basename "$0"): $cache_link was a real directory (${cache_size:-size unknown}); moved it to $cache_stale and linked $cache_link -> $cache_target, so every build shares the one per-user Go cache. Nothing was deleted" >&2
+		fi
+	fi
+	if [ -e "$cache_link" ] || [ -L "$cache_link" ]; then
+		return 0
+	fi
+	mkdir -p "$cache_target" 2>/dev/null || return 0
+	ln -s "$cache_target" "$cache_link" 2>/dev/null || return 0
+}
+
+# launcher_build builds cmd/ze into the binary $1 with the comma-separated build
+# tags $2, admitted through le as the job labelled $3 when bin/le exists. The
+# caller decides whether to build: each launcher builds only when its binary is
+# missing, an existence cache and not a freshness check.
+launcher_build() {
+	launcher_binary=$1
+	launcher_tags=$2
+	launcher_label=$3
+
+	ensure_cache_link
+	GOCACHE=$root/cache/go-cache
+	GOLANGCI_LINT_CACHE=$root/cache/golangci-lint-cache
+	CGO_ENABLED=0
+	export GOCACHE GOLANGCI_LINT_CACHE CGO_ENABLED
+	# The launchers build this machine's programs, so their build never takes a
+	# target from the caller: a tool running under GOOS=linux that reached ./ze
+	# while bin/ze was missing left a Linux binary there, which then failed to
+	# start with "cannot execute binary file" until it was removed by hand.
+	unset GOOS GOARCH GOARM GOARM64 GOAMD64 GO386 GOMIPS GOMIPS64 GOPPC64 GORISCV64 GOWASM
+	# A toolchain line wins; the go directive is the fallback, because a module
+	# stating `go 1.27.0` and no toolchain line still pins go1.27.0. Reading only
+	# the toolchain line left this build with no pin at all.
+	toolchain=$(awk '$1 == "toolchain" { print $2; exit }' "$root/go.mod")
+	if [ -z "$toolchain" ]; then
+		toolchain=$(awk '$1 == "go" { print "go" $2; exit }' "$root/go.mod")
+	fi
+	if [ -n "$toolchain" ]; then
+		GOTOOLCHAIN=$toolchain
+		export GOTOOLCHAIN
+	fi
+
+	# The standalone generator refreshes the compiled schema on a cache miss
+	# and refuses invalid YANG before the daemon build starts.
+	(cd "$root" && go run ./internal/le/yang/glue/gen ensure)
+
+	mkdir -p "$root/bin"
+	if [ -x "$root/bin/le" ]; then
+		ZE_REPO_ROOT=$root "$root/bin/le" job run label "$launcher_label" command \
+			go build -tags "$launcher_tags" -o "$launcher_binary" ./cmd/ze
+	else
+		# A fresh checkout has no le to select the patched standard library.
+		# Use the same bootstrap generator as le and the Docker image builds.
+		tree=$(cd "$root" && go run ./internal/le/go/stdpatch/goroot) || {
+			echo "$(basename "$launcher_binary"): the patched standard library could not be built; the message above says how to repair it" >&2
+			exit 1
+		}
+		(cd "$root" && GOROOT="$tree" GOTOOLCHAIN=local PATH="$tree/bin:$PATH" "$tree/bin/go" build -tags "$launcher_tags" -o "$launcher_binary" ./cmd/ze)
+	fi
+}
+
+# random_hex prints $1 random octets as hex. The caller checks the length,
+# because the status of the pipe is the status of tr, not of od.
+random_hex() {
+	od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'
+}
+
+# manager_random_failed stops a first start before it creates anything, when
+# random_hex gave a value of the wrong length.
+manager_random_failed() {
+	echo "$manager_name: /dev/urandom gave no random value, and the manager's store needs one for its admin password and hub secrets." >&2
+	echo "Check that this command prints random hex, then run ./$manager_name again:" >&2
+	echo "od -An -N8 -tx1 /dev/urandom" >&2
+	exit 1
+}
+
+# manager_store_unfinished stops a first start whose store is not complete: an
+# unfinished store can hold the interfaces ze init found on this host, which
+# do not start on every system, in place of the starter hub config.
+manager_store_unfinished() {
+	echo "$manager_name: $1, so the manager's store in $manager_store is not complete and ./$manager_name does not start it." >&2
+	echo "Remove the store, then run ./$manager_name again to create a new one:" >&2
+	echo "rm -rf \"$manager_store\" && \"$root/$manager_name\"" >&2
+	exit 1
+}
+
+# manager_hub_config prints the starter hub config: SSH for the CLI, the local
+# hub listener, and one fleet listener with two example devices.
+manager_hub_config() {
+	cat <<EOF
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $manager_ssh_port;
+        }
+    }
+}
+bus {
+    hub {
+        server local { ip 127.0.0.1; port $manager_hub_port; secret "$local_secret"; }
+        server remote-fleet { ip 127.0.0.1; port $manager_fleet_port; secret "$fleet_secret";
+            client edge-lon { secret "$lon_secret"; label site { value lon; } }
+            client edge-par { secret "$par_secret"; label site { value par; } }
+        }
+    }
+}
+EOF
+}
+
+# manager_create_store makes the manager's own store the first time it starts:
+# an admin account with a random password, and the starter hub config with
+# random secrets, so no credential is written in any script. Init writes the
+# host's interfaces into the config it creates, and the import replaces that
+# config, because those interfaces do not start on every system. The password
+# file is written last and marks the store complete.
+manager_create_store() {
+	password=$(random_hex 16)
+	[ "${#password}" -eq 32 ] || manager_random_failed
+	local_secret=$(random_hex 24)
+	[ "${#local_secret}" -eq 48 ] || manager_random_failed
+	fleet_secret=$(random_hex 24)
+	[ "${#fleet_secret}" -eq 48 ] || manager_random_failed
+	lon_secret=$(random_hex 24)
+	[ "${#lon_secret}" -eq 48 ] || manager_random_failed
+	par_secret=$(random_hex 24)
+	[ "${#par_secret}" -eq 48 ] || manager_random_failed
+
+	if ! (umask 077 && mkdir -p "$manager_store"); then
+		manager_store_unfinished "the store directory could not be created"
+	fi
+	if ! printf 'admin\n%s\n127.0.0.1\n%s\n%s-hub\n' "$password" "$manager_ssh_port" "$manager_name" | "$manager_binary" init; then
+		manager_store_unfinished "ze init did not create the store (its message is above)"
+	fi
+	starter=$manager_store/$manager_name-hub-starter.conf
+	if ! (umask 077 && manager_hub_config >"$starter"); then
+		manager_store_unfinished "the starter hub config could not be written to $starter"
+	fi
+	if ! "$manager_binary" config import --yes --name "$manager_name-hub.conf" "$starter"; then
+		manager_store_unfinished "ze config import refused the starter hub config $starter (its message is above)"
+	fi
+	rm -f "$starter"
+	if ! (umask 077 && printf '%s\n' "$password" >"$manager_store/admin-password"); then
+		manager_store_unfinished "the admin password could not be saved to $manager_store/admin-password"
+	fi
+	echo "$manager_name: created the manager's store in $manager_store. The admin password is in $manager_store/admin-password." >&2
+}
+
+# manager_start starts a fleet manager with no argument: $1 its name (the
+# launcher's own, so every message names the command to run again), $2 its
+# binary, $3 its store, $4 to $7 its SSH, local hub, fleet hub and web ports,
+# and $8 the line telling the operator where the manager answers. Only the
+# first start creates the store: a later one keeps the config the operator
+# changed. It does not return.
+manager_start() {
+	manager_name=$1
+	manager_binary=$2
+	manager_store=$3
+	manager_ssh_port=$4
+	manager_hub_port=$5
+	manager_fleet_port=$6
+	manager_web_port=$7
+
+	if [ ! -e "$manager_store" ]; then
+		manager_create_store
+	elif [ ! -f "$manager_store/admin-password" ]; then
+		manager_store_unfinished "an earlier first start stopped before it saved admin-password, its last step"
+	fi
+	printf '%s\n' "$8" >&2
+	# The daemon starts from inside its store, never from the checkout root:
+	# the PKI legacy guard reads the working directory, and finds the old
+	# meta/ca/ a checkout can hold there, which disables the managed listener.
+	cd "$manager_store"
+	exec "$manager_binary" start --web "$manager_web_port" --insecure-web
+}
+
+# Why this file carries no .sh extension: internal/le/contract_test.go refuses a
+# tracked first-party source ending .sh, .bash, .py or .mk, because every tool in
+# this repository is Go. It is bootstrap shell the launchers source, like
+# feature-tags, and its name follows theirs.

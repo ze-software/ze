@@ -130,7 +130,8 @@ Install Go and Git first. The Go version in `go.mod` is the supported toolchain;
 the launcher selects that version and builds `bin/ze` with Ze's patched standard
 library when the binary is absent. A first build takes longer than starting an
 existing binary. Windows is not a supported runtime platform.
-<!-- source: ze -- first-build bootstrap, toolchain pin and patched GOROOT -->
+<!-- source: ze -- first-build bootstrap -->
+<!-- source: launcher-lib -- launcher_build: toolchain pin and patched GOROOT -->
 <!-- source: go.mod -- Go version -->
 
 ### Optional: install the built command on PATH

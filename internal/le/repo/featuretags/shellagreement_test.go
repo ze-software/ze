@@ -121,12 +121,13 @@ func TestAManifestWithNoGateStopsBothReaders(t *testing.T) {
 }
 
 // runsAShell reports whether a shell executes the named file. The set is the
-// two launchers, an image recipe, a shell library, a make recipe, and a
-// functional test with inline commands. Prose that quotes an awk is not a
-// parser. The walk below therefore reads only these.
+// four root launchers, launcher-lib which three of them source, an image
+// recipe, a shell library, a make recipe, and a functional test with inline
+// commands. Prose that quotes an awk is not a parser. The walk below therefore
+// reads only these.
 func runsAShell(name string) bool {
 	switch name {
-	case "ze", "le", "Makefile":
+	case "ze", "le", "zem", "zem-demo", "launcher-lib", "Makefile":
 		return true
 	}
 	return strings.HasPrefix(name, "Dockerfile") ||
