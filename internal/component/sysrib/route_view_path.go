@@ -66,7 +66,7 @@ func routeViewCopyEntry(fam family.Family, prefix netip.Prefix, group *locrib.Pa
 	entry.Path = rpc.RouteViewPath{
 		Protocol: protocol, Instance: best.Instance, Distance: best.AdminDistance, Metric: best.Metric,
 		NextHop: best.NextHop, Interface: best.Interface, OnLink: best.OnLink, Weight: best.Weight,
-		Labels: slices.Clone(best.Labels), RouteType: uint8(best.RouteType), SRv6SID: best.SRv6SID,
+		Labels: slices.Clone(best.Labels), PathMTU: best.PathMTU, RouteType: uint8(best.RouteType), SRv6SID: best.SRv6SID,
 		IsEBGP: best.IsEBGP, IsBGP: best.IsBGP, AIGP: best.AIGP, AIGPPresent: best.AIGPPresent,
 		MetricRecursive: best.MetricRecursive, Tag: best.Tag, HasTag: best.HasTag,
 		Level: uint8(best.Level), OSPFRouteType: uint8(best.OSPFRouteType),

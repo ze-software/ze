@@ -254,14 +254,16 @@ a usable path without a gateway. Dependencies include recursive members, so a
 covering-route change can replace or remove one member while keeping the others.
 Live changes and replay use the same resolved group.
 
-`Interface`, `OnLink`, `Weight` and `SRv6SID` follow the `Labels` contract. They
-are excluded from `key()`: changing a source's forwarding target updates the
-same path. `Equal` compares them so the change reaches the FIB. `ECMP` stays out
+`Interface`, `OnLink`, `Weight`, `PathMTU` and `SRv6SID` follow the `Labels` contract. They
+are excluded from `key()`: changing a source's forwarding target or path MTU updates the
+same path. `Equal` compares them so the change reaches the FIB (including a
+`PathMTU`-only change on an RSVP-TE ingress LSP, which `recomputeForwarding`
+and `installedPath.matches` both compare). `ECMP` stays out
 of both. The authoritative forwarding comparison includes source ownership,
 targets, labels and Service SIDs. A sibling ownership or metadata change advances the revision and emits an
 update even when the winner and target set remain unchanged. Hidden and
-unequal-cost paths do not enter that comparison. The Service SID survives
-local changes, forked route-install RPC and replay.
+unequal-cost paths do not enter that comparison. `PathMTU` and the Service SID survive
+local changes, forked route-install RPC, external selected views (`RouteViewPath` and `BestChangeEntry`) and replay.
 
 Insertion resolves the offered path's distance once before comparison and
 storage. An unchanged effective path, including its explicit ECMP set, needs
@@ -283,13 +285,33 @@ same path and reaches consumers.
 <!-- source: internal/core/rib/nexthop/nexthop.go -- the NextHop value type -->
 <!-- source: internal/core/rib/distance/distance.go -- the declaration seam the Loc-RIB reads -->
 
-**The sources.** BGP, OSPF, IS-IS, the static plugin and the connected plugin
+**The sources.** BGP, OSPF, IS-IS, RSVP-TE (default distance `100` under `rib { distance { rsvp-te } }`), the static plugin and the connected plugin
 insert paths, and sysrib reads them. A connected path names NO next-hop, which is
 what the recursive resolver treats as the end of a chain, so a protocol next-hop
 covered only by an interface prefix resolves rather than reporting unreachable. A static route enters only when it is in the MAIN table: the store is
 keyed by (family, prefix) and carries no table, so a named-table route would
 collide with the main-table route for the same prefix
 (`docs/architecture/static-routes.md`).
+
+**LDP label-binding decoration in sysrib (internal and forked).** Remote LDP
+FEC-to-label bindings reach `sysrib` through declared bus events
+(`(mpls-fib, label-binding)` in `Receives`, `(mpls-fib, binding-replay-request)`
+in `Sends`) delivered through `routeViewClient.HandleEvent`, enqueued
+losslessly, and drained on the consumer worker in both `local-authority` and
+`selected-feed` placements. After initial synchronization and after every
+`reopenOnce` (which clears retained bindings first), the worker emits a
+broadcast `(mpls-fib, binding-replay-request)` so late or restarted consumers
+recover active remote bindings identically in internal and forked runs. In
+`fibChange`, each ordinary unicast primary path and resolved ECMP member is
+evaluated independently: `sysrib` attaches a peer's non-Implicit-NULL label
+(RFC 3032 Section 2.1) only when that path's protocol declared
+`redistevents.RegisterLDPDecoratable`, the path has no existing `Labels` or
+`SRv6SID`, and the advertising peer's next hops contain the path's resolved
+`NextHop` (RFC 5036 Section 3.5.7; multiple matching peers tie-break by lowest
+`PeerID`).
+<!-- source: internal/component/sysrib/ldp_binding.go -- decorateLDPPath, ldpLabelForNextHop, applyLabelBindings, handleMPLSFIBEvent, emitBindingReplayRequest -->
+<!-- source: internal/component/sysrib/fibimport.go -- fibChange -->
+<!-- source: internal/component/sysrib/register.go -- sysRIBSends, sysRIBReceives -->
 
 **Metric recursion is separate from forwarding recursion.** A terminal IGP path
 contributes its SPF metric once. Recursive static paths follow the next hop;

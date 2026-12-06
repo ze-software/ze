@@ -22,6 +22,7 @@ func TestRouteViewOutputSizeBranches(t *testing.T) {
 	wide.Changes[0].Weight = math.MaxUint8
 	wide.Changes[0].Metric = math.MaxUint32
 	wide.Changes[0].TableID = math.MaxUint32
+	wide.Changes[0].PathMTU = 1400
 	wide.Changes[0].Labels = []uint32{0, 9, 10, 999, math.MaxUint32}
 	wide.Changes[0].NextHop = netip.MustParseAddr("fe80::1").WithZone("é\"\\\n<&>\u2028\u2029")
 	wide.Changes[0].ECMPPaths = append(wide.Changes[0].ECMPPaths, sysribevents.ECMPPath{})

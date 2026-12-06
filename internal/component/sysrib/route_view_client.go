@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -39,6 +40,7 @@ type routeViewClient struct {
 	health        *routeViewHealth
 	failure       error
 	replays       map[uint64]uint64
+	labelBindings []mplsfib.LabelBindingBatch
 	wake          chan struct{}
 }
 

@@ -84,7 +84,7 @@ func projectionPath(wire *rpc.RouteViewPath, value *selectedProjectionPath) erro
 	value.path = locrib.Path{
 		Source: source, Instance: wire.Instance, AdminDistance: wire.Distance, Metric: wire.Metric,
 		NextHop: wire.NextHop, Interface: wire.Interface, OnLink: wire.OnLink, Weight: wire.Weight,
-		Labels: slices.Clone(wire.Labels), RouteType: routetype.Type(wire.RouteType), SRv6SID: wire.SRv6SID,
+		Labels: slices.Clone(wire.Labels), PathMTU: wire.PathMTU, RouteType: routetype.Type(wire.RouteType), SRv6SID: wire.SRv6SID,
 		IsEBGP: wire.IsEBGP, IsBGP: wire.IsBGP, AIGP: wire.AIGP, AIGPPresent: wire.AIGPPresent,
 		MetricRecursive: wire.MetricRecursive, Tag: wire.Tag, HasTag: wire.HasTag,
 		Level: ribpolicy.ISISLevel(wire.Level), OSPFRouteType: ribpolicy.OSPFRouteType(wire.OSPFRouteType),

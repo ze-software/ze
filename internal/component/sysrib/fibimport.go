@@ -278,7 +278,23 @@ func (s *sysRIB) trackNextHopGroup(key prefixKey) {
 // FIB owes rather than what Ze already holds. A caller that knows Ze holds an
 // install for the prefix overwrites the action with Update, which is the one
 // thing neither function can see.
-func fibChange(key prefixKey, route *protocolRoute, path forwardingPath, group []forwardingPath) outgoingChange {
+//
+// REQUIRES: the caller holds s.mu (read or write).
+func (s *sysRIB) fibChange(key prefixKey, route *protocolRoute, path forwardingPath, group []forwardingPath) outgoingChange {
+	labels := path.Labels
+	ecmp := ecmpPaths(group)
+	if key.family.SAFI == family.SAFIUnicast {
+		if isOrdinaryUnicastRouteType(route.routeType) {
+			if decorated, ok := s.decorateLDPPath(key.prefix, path); ok {
+				labels = decorated
+			}
+			for i := range group {
+				if decorated, ok := s.decorateLDPPath(key.prefix, group[i]); ok {
+					ecmp[i].Labels = decorated
+				}
+			}
+		}
+	}
 	return outgoingChange{
 		Action:    routeaction.Add,
 		Prefix:    key.prefix,
@@ -286,13 +302,14 @@ func fibChange(key prefixKey, route *protocolRoute, path forwardingPath, group [
 		Interface: path.Interface,
 		OnLink:    path.OnLink,
 		Weight:    path.Weight,
-		Labels:    path.Labels,
+		Labels:    labels,
+		PathMTU:   route.pathMTU,
 		SRv6SID:   path.srv6SID,
 		Protocol:  route.protocol,
 		RouteType: route.routeType,
 		Distance:  routeDistance(route.priority),
 		Metric:    route.metric,
-		ECMPPaths: ecmpPaths(group),
+		ECMPPaths: ecmp,
 		// The fast-reroute alternate is the PREFIX's: the winner's protocol
 		// computed a loop-free alternate for this prefix, and it stays one
 		// whichever equal-cost path carries the primary traffic.

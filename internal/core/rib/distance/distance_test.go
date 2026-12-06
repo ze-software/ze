@@ -81,3 +81,22 @@ func TestConnectedBootstrapIsFive(t *testing.T) {
 		t.Errorf("Resolve(connected) = (%d, %v), want (5, true)", got, ok)
 	}
 }
+
+// VALIDATES: rsvp-te defaults to administrative distance 100 in the bootstrap
+// table so RSVP-TE ingress LSPs beat OSPF (110), IS-IS (115), and iBGP (200)
+// while losing to connected (5), static (10), and eBGP (20) before sysrib
+// publishes the YANG declaration.
+// PREVENTS: rsvp-te routes ranking undeclared during startup before sysrib
+// publishes distances.
+func TestRSVPTEBootstrapIsHundred(t *testing.T) {
+	Set(nil)
+
+	got, ok := Resolve("rsvp-te")
+	if !ok || got != 100 {
+		t.Errorf("Resolve(rsvp-te) = (%d, %v), want (100, true)", got, ok)
+	}
+	boot := Bootstrap()
+	if boot["rsvp-te"] != 100 {
+		t.Errorf("Bootstrap()[rsvp-te] = %d, want 100", boot["rsvp-te"])
+	}
+}

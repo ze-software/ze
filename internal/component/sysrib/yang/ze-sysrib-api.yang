@@ -98,6 +98,7 @@ module ze-sysrib-api {
         leaf distance { type uint8; mandatory true; }
         leaf metric { type uint32; mandatory true; }
         uses next-hop;
+        leaf path-mtu { type uint32; }
         leaf route-type { type uint8; }
         leaf srv6-sid { type zt:ipv6-address; }
         leaf is-ebgp { type boolean; }
@@ -299,6 +300,7 @@ module ze-sysrib-api {
                              empty protocol field.";
                     }
                     leaf route-type { type uint8; }
+                    leaf path-mtu { type uint32; }
                     leaf distance { type uint8; }
                     leaf metric { type uint32; }
                     leaf table-id { type uint32; }

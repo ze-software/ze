@@ -186,6 +186,7 @@ type RouteViewPath struct {
 	OnLink             bool               `json:"on-link,omitempty"`
 	Weight             uint8              `json:"weight,omitempty"`
 	Labels             []uint32           `json:"labels,omitempty"`
+	PathMTU            uint32             `json:"path-mtu,omitempty"`
 	RouteType          uint8              `json:"route-type,omitempty"`
 	SRv6SID            netip.Addr         `json:"srv6-sid,omitzero"`
 	IsEBGP             bool               `json:"is-ebgp,omitempty"`

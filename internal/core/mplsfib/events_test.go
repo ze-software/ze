@@ -2,10 +2,16 @@
 package mplsfib
 
 import (
+	"encoding/json"
 	"errors"
+	"net/netip"
+	"reflect"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 
+	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/replay"
 )
 
@@ -192,5 +198,149 @@ func TestWriterStoppedHandle(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatalf("WriterStopped calls = %d, want 1", calls)
+	}
+}
+
+// TestLabelBindingJSONAndEventRegistration verifies JSON round-trip and bus
+// registration for (mpls-fib, label-binding) and
+// (mpls-fib, binding-replay-request).
+//
+// VALIDATES: AC-2, AC-9 -- LabelBindingBatch (add, withdraw, withdraw-peer)
+// and BindingReplayRequest round-trip cleanly through JSON, register under the
+// mpls-fib namespace as non-signal typed events and valid bus messages, and
+// deliver synchronously through their typed handles.
+// PREVENTS: forked LDP or sysrib failing JSON decode/encode or being refused by
+// the bus message validator on Sends/Receives registration.
+func TestLabelBindingJSONAndEventRegistration(t *testing.T) {
+	if !LabelBindingAdd.Valid() || !LabelBindingWithdraw.Valid() || !LabelBindingWithdrawPeer.Valid() {
+		t.Fatal("known LabelBindingAction constants must be valid")
+	}
+	if LabelBindingAction("").Valid() || LabelBindingAction("bogus").Valid() {
+		t.Fatal("empty and unknown LabelBindingAction values must be invalid")
+	}
+
+	batch := &LabelBindingBatch{
+		Bindings: []LabelBinding{
+			{
+				Action: LabelBindingAdd,
+				FEC:    netip.MustParsePrefix("10.10.0.0/24"),
+				PeerID: "192.0.2.1:0",
+				NextHops: []netip.Addr{
+					netip.MustParseAddr("192.0.2.1"),
+					netip.MustParseAddr("198.51.100.1"),
+				},
+				Label: 16,
+			},
+			{
+				Action: LabelBindingWithdraw,
+				FEC:    netip.MustParsePrefix("10.20.0.0/24"),
+				PeerID: "192.0.2.1:0",
+			},
+			{
+				Action: LabelBindingWithdrawPeer,
+				PeerID: "192.0.2.2:0",
+			},
+		},
+	}
+
+	wire, err := json.Marshal(batch)
+	if err != nil {
+		t.Fatalf("marshal LabelBindingBatch: %v", err)
+	}
+	if !strings.Contains(string(wire), `"action":"withdraw-peer"`) {
+		t.Errorf("marshaled batch missing withdraw-peer action: %s", wire)
+	}
+	var decoded LabelBindingBatch
+	if err := json.Unmarshal(wire, &decoded); err != nil {
+		t.Fatalf("unmarshal LabelBindingBatch: %v", err)
+	}
+	if len(decoded.Bindings) != 3 {
+		t.Fatalf("decoded bindings = %d, want 3", len(decoded.Bindings))
+	}
+	gotAdd := decoded.Bindings[0]
+	if gotAdd.Action != LabelBindingAdd ||
+		gotAdd.FEC != netip.MustParsePrefix("10.10.0.0/24") ||
+		gotAdd.PeerID != "192.0.2.1:0" ||
+		gotAdd.Label != 16 ||
+		!slices.Equal(gotAdd.NextHops, batch.Bindings[0].NextHops) {
+		t.Errorf("decoded add binding = %+v, want %+v", gotAdd, batch.Bindings[0])
+	}
+	gotWithdraw := decoded.Bindings[1]
+	if gotWithdraw.Action != LabelBindingWithdraw ||
+		gotWithdraw.FEC != netip.MustParsePrefix("10.20.0.0/24") ||
+		gotWithdraw.PeerID != "192.0.2.1:0" ||
+		gotWithdraw.Label != 0 {
+		t.Errorf("decoded withdraw binding = %+v, want %+v", gotWithdraw, batch.Bindings[1])
+	}
+	gotPeer := decoded.Bindings[2]
+	if gotPeer.Action != LabelBindingWithdrawPeer ||
+		gotPeer.FEC.IsValid() ||
+		gotPeer.PeerID != "192.0.2.2:0" {
+		t.Errorf("decoded withdraw-peer binding = %+v, want %+v", gotPeer, batch.Bindings[2])
+	}
+
+	req := &BindingReplayRequest{ReplayID: replay.Broadcast}
+	reqWire, err := json.Marshal(req)
+	if err != nil {
+		t.Fatalf("marshal BindingReplayRequest: %v", err)
+	}
+	var decodedReq BindingReplayRequest
+	if err := json.Unmarshal(reqWire, &decodedReq); err != nil {
+		t.Fatalf("unmarshal BindingReplayRequest: %v", err)
+	}
+	if decodedReq.ReplayID != replay.Broadcast {
+		t.Errorf("decoded ReplayID = %d, want %d", decodedReq.ReplayID, replay.Broadcast)
+	}
+
+	// Verify event registration in ValidEvents, bus message registry, and typeRegistry.
+	if LabelBindingEvent.Namespace() != Namespace || LabelBindingEvent.EventType() != EventLabelBinding {
+		t.Errorf("LabelBindingEvent = (%s, %s), want (%s, %s)",
+			LabelBindingEvent.Namespace(), LabelBindingEvent.EventType(), Namespace, EventLabelBinding)
+	}
+	if BindingReplayRequestEvent.Namespace() != Namespace || BindingReplayRequestEvent.EventType() != EventBindingReplayRequest {
+		t.Errorf("BindingReplayRequestEvent = (%s, %s), want (%s, %s)",
+			BindingReplayRequestEvent.Namespace(), BindingReplayRequestEvent.EventType(), Namespace, EventBindingReplayRequest)
+	}
+	if !events.IsValidEvent(Namespace, EventLabelBinding) {
+		t.Error("label-binding not registered in ValidEvents")
+	}
+	if !events.IsValidEvent(Namespace, EventBindingReplayRequest) {
+		t.Error("binding-replay-request not registered in ValidEvents")
+	}
+	if !events.IsValidMessage(Namespace + ":" + EventLabelBinding) {
+		t.Error("mpls-fib:label-binding not registered as valid bus message")
+	}
+	if !events.IsValidMessage(Namespace + ":" + EventBindingReplayRequest) {
+		t.Error("mpls-fib:binding-replay-request not registered as valid bus message")
+	}
+	typ, isSignal := events.PayloadInfo(Namespace, EventLabelBinding)
+	if isSignal || typ != reflect.TypeFor[*LabelBindingBatch]() {
+		t.Errorf("label-binding PayloadInfo = (%v, %v), want (*LabelBindingBatch, false)", typ, isSignal)
+	}
+	reqTyp, reqSignal := events.PayloadInfo(Namespace, EventBindingReplayRequest)
+	if reqSignal || reqTyp != reflect.TypeFor[*BindingReplayRequest]() {
+		t.Errorf("binding-replay-request PayloadInfo = (%v, %v), want (*BindingReplayRequest, false)", reqTyp, reqSignal)
+	}
+
+	bus := &syncBus{}
+	var gotBatch *LabelBindingBatch
+	var gotReplay *BindingReplayRequest
+	t.Cleanup(LabelBindingEvent.Subscribe(bus, func(b *LabelBindingBatch) {
+		gotBatch = b
+	}))
+	t.Cleanup(BindingReplayRequestEvent.Subscribe(bus, func(r *BindingReplayRequest) {
+		gotReplay = r
+	}))
+	if _, err := LabelBindingEvent.Emit(bus, batch); err != nil {
+		t.Fatalf("LabelBindingEvent.Emit: %v", err)
+	}
+	if gotBatch != batch {
+		t.Fatalf("LabelBindingEvent delivered %v, want emitted batch", gotBatch)
+	}
+	if _, err := BindingReplayRequestEvent.Emit(bus, req); err != nil {
+		t.Fatalf("BindingReplayRequestEvent.Emit: %v", err)
+	}
+	if gotReplay != req {
+		t.Fatalf("BindingReplayRequestEvent delivered %v, want emitted request", gotReplay)
 	}
 }

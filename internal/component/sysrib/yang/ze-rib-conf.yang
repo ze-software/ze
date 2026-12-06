@@ -61,7 +61,7 @@ module ze-rib-conf {
                              static (10) and every dynamic protocol while leaving
                              distances 1 to 4 free so an operator can override an
                              interface route when needed. This is the only distance
-                             leaf whose range starts at 0; the other five start at 1.
+                             leaf whose range starts at 0; the other six start at 1.
                              The value applies whether or not you write the rib block,
                              because sysrib resolves every protocol from these schema
                              defaults when it starts.";
@@ -100,6 +100,22 @@ module ze-rib-conf {
                     "External BGP routes.";
             }
 
+            leaf rsvp-te {
+                type uint8 {
+                    range "1..255";
+                }
+                default 100;
+                description "An RSVP-TE route is an ingress MPLS LSP headend installed
+                             into the main table. The default 100 ranks RSVP-TE above
+                             OSPF (110), IS-IS (115) and iBGP (200), and below
+                             connected (5), static (10) and eBGP (20). The range is
+                             1 to 255. The Loc-RIB ranks each RSVP-TE path at this
+                             value when it ranks it, and a change re-ranks the routes
+                             already installed.";
+                ze:help
+                    "RSVP-TE ingress LSP routes.";
+            }
+
             leaf ospf {
                 type uint8 {
                     range "1..255";
@@ -135,7 +151,7 @@ module ze-rib-conf {
                 }
                 default 200;
                 description "An iBGP route comes from a peer in the same autonomous
-                             system. The default 200 is the highest of the six declared
+                             system. The default 200 is the highest of the seven declared
                              here, so an iBGP route loses the prefix to any other
                              protocol that holds it. The range is 1 to 255. The Loc-RIB
                              ranks each iBGP path at this value when it ranks it. The eBGP distance is a separate leaf, so the

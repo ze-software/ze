@@ -102,7 +102,7 @@ func TestRouteViewFieldsRoundTrip(t *testing.T) {
 	path := locrib.Path{
 		Source: redistevents.RegisterProtocol("static"), Instance: 7, NextHop: netip.MustParseAddr("2001:db8:1::1"),
 		Interface: "port1", OnLink: true, Weight: 17, Metric: 34, DistanceOverride: 17, HasDistanceOverride: true,
-		Labels: []uint32{100, 200}, RouteType: routetype.Unicast, SRv6SID: netip.MustParseAddr("2001:db8:2::1"),
+		Labels: []uint32{100, 200}, PathMTU: 1400, RouteType: routetype.Unicast, SRv6SID: netip.MustParseAddr("2001:db8:2::1"),
 		IsEBGP: true, IsBGP: true, AIGP: 0, AIGPPresent: true, MetricRecursive: true,
 		Tag: 0, HasTag: true, Level: 2, OSPFRouteType: 3,
 		ECMP:          []locrib.NextHop{{Addr: netip.MustParseAddr("2001:db8:3::1"), Interface: "port2", OnLink: true, Weight: 21}},
@@ -121,7 +121,7 @@ func TestRouteViewFieldsRoundTrip(t *testing.T) {
 	}
 	want := rpc.RouteViewPath{
 		Protocol: "static", Instance: 7, Distance: 17, Metric: 34, NextHop: path.NextHop,
-		Interface: "port1", OnLink: true, Weight: 17, Labels: []uint32{100, 200}, RouteType: uint8(routetype.Unicast),
+		Interface: "port1", OnLink: true, Weight: 17, Labels: []uint32{100, 200}, PathMTU: 1400, RouteType: uint8(routetype.Unicast),
 		SRv6SID: path.SRv6SID, IsEBGP: true, IsBGP: true, AIGPPresent: true, MetricRecursive: true,
 		HasTag: true, Level: 2, OSPFRouteType: 3,
 		ECMP:          []rpc.RouteViewNextHop{{NextHop: netip.MustParseAddr("2001:db8:3::1"), Interface: "port2", OnLink: true, Weight: 21, Labels: []uint32{100, 200}, SRv6SID: path.SRv6SID}},

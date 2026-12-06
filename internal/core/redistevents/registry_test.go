@@ -74,6 +74,56 @@ func TestOSInstalledIsDeclaredNotDerived(t *testing.T) {
 	}
 }
 
+// TestLDPDecoratableIsDeclaredNotDerived pins the protocol-declared LDP
+// decoration property in the core registry.
+//
+// VALIDATES: RegisterLDPDecoratable marks a registered protocol decoratable
+// (idempotently), silent registered protocols return (false, true), unknown or
+// unspecified IDs fail closed with (false, false), registering an unknown ID
+// panics with BUG:, and PreserveForTest restores the flag.
+// PREVENTS: sysrib hardcoding plugin names or decorating routes from an
+// unregistered/unknown protocol.
+func TestLDPDecoratableIsDeclaredNotDerived(t *testing.T) {
+	t.Cleanup(PreserveForTest())
+	ResetForTest()
+
+	declared := RegisterProtocol("declares-ldp-decoratable")
+	silent := RegisterProtocol("declares-no-ldp")
+	RegisterLDPDecoratable(declared)
+	RegisterLDPDecoratable(declared) // idempotent
+
+	if decoratable, known := LDPDecoratable(declared); !decoratable || !known {
+		t.Errorf("LDPDecoratable(declared) = (%v, %v), want (true, true)", decoratable, known)
+	}
+	if decoratable, known := LDPDecoratable(silent); decoratable || !known {
+		t.Errorf("LDPDecoratable(silent) = (%v, %v), want (false, true)", decoratable, known)
+	}
+	if decoratable, known := LDPDecoratable(ProtocolID(9999)); decoratable || known {
+		t.Errorf("LDPDecoratable(unregistered) = (%v, %v), want (false, false)", decoratable, known)
+	}
+	if decoratable, known := LDPDecoratable(ProtocolUnspecified); decoratable || known {
+		t.Errorf("LDPDecoratable(ProtocolUnspecified) = (%v, %v), want (false, false)", decoratable, known)
+	}
+
+	for _, bad := range []ProtocolID{ProtocolUnspecified, ProtocolID(9999)} {
+		msg, panicked := capturePanicText(func() {
+			RegisterLDPDecoratable(bad)
+		})
+		require.True(t, panicked, "expected panic for unknown ProtocolID %d", bad)
+		assert.Contains(t, msg, "BUG:")
+	}
+
+	restore := PreserveForTest()
+	RegisterLDPDecoratable(silent)
+	if decoratable, known := LDPDecoratable(silent); !decoratable || !known {
+		t.Fatalf("precondition: LDPDecoratable(silent) = (%v, %v), want (true, true)", decoratable, known)
+	}
+	restore()
+	if decoratable, known := LDPDecoratable(silent); decoratable || !known {
+		t.Errorf("after PreserveForTest restore: LDPDecoratable(silent) = (%v, %v), want (false, true)", decoratable, known)
+	}
+}
+
 func capturePanicText(fn func()) (text string, panicked bool) {
 	defer func() {
 		if r := recover(); r != nil {

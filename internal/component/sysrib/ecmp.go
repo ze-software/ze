@@ -37,7 +37,8 @@ import (
 // that owns one can only carry it by being promoted to the primary next-hop.
 type forwardingPath struct {
 	sysribevents.ECMPPath
-	srv6SID netip.Addr
+	srv6SID  netip.Addr
+	protocol string
 }
 
 // routePath is the forwarding path a route names for itself. nextHop is the
@@ -52,7 +53,7 @@ func routePath(route *protocolRoute, nextHop netip.Addr) forwardingPath {
 		Weight:    route.nextHopWeight,
 		Labels:    route.labels,
 	}
-	return forwardingPath{ECMPPath: path, srv6SID: route.srv6SID}
+	return forwardingPath{ECMPPath: path, srv6SID: route.srv6SID, protocol: route.protocol}
 }
 
 // memberPath is the forwarding path of one equal-cost group member: the route
@@ -67,7 +68,7 @@ func memberPath(route *protocolRoute, nextHop netip.Addr, iface string, weight u
 		Weight:    ecmpWeight(weight),
 		Labels:    route.labels,
 	}
-	return forwardingPath{ECMPPath: path, srv6SID: route.srv6SID}
+	return forwardingPath{ECMPPath: path, srv6SID: route.srv6SID, protocol: route.protocol}
 }
 
 // siblingPath reads the target and its aligned metadata together. Explicit
@@ -77,6 +78,7 @@ func memberPath(route *protocolRoute, nextHop netip.Addr, iface string, weight u
 func siblingPath(route *protocolRoute, index int) forwardingPath {
 	hop := route.ecmpNextHops[index]
 	path := memberPath(route, hop.Addr, hop.Interface, hop.Weight, hop.OnLink)
+	path.protocol = siblingProtocol(route, index)
 	if route.ecmpMetadata != nil {
 		path.Labels = route.ecmpMetadata[index].labels
 		path.srv6SID = route.ecmpMetadata[index].sid

@@ -217,6 +217,7 @@ func parseRouteInstall(input rpc.RouteInstallInput) ([]installOp, error) {
 				HasDistanceOverride: hasOverride,
 				Metric:              e.Metric,
 				Labels:              e.Labels,
+				PathMTU:             e.PathMTU,
 				SRv6SID:             srv6SID,
 				IsEBGP:              e.IsEBGP,
 				IsBGP:               e.IsBGP,

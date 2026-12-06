@@ -14,6 +14,7 @@ import (
 
 	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/replay"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -128,6 +129,7 @@ func (worker *routeViewWorker) consume(ctx context.Context) error {
 		if err := worker.apply(ctx, changes, nil); err != nil {
 			return err
 		}
+		worker.emitBindingReplayRequest(ctx)
 		return worker.consumeLocal(ctx)
 	case routeViewClientSelected:
 		projection, err := newSelectedProjection(worker.client.view)
@@ -141,11 +143,34 @@ func (worker *routeViewWorker) consume(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		worker.emitBindingReplayRequest(ctx)
 		for {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			if err := worker.applyLabelBindings(ctx); err != nil {
+				if !errors.Is(err, errRouteViewReset) {
+					return err
+				}
+				rebuild, cancel := worker.operation(ctx)
+				err = worker.reopen(rebuild, worker.desired)
+				cancel()
+				if err != nil {
+					return err
+				}
+			}
 			if err := worker.readSelected(ctx); err != nil {
+				if !errors.Is(err, errRouteViewReset) {
+					return err
+				}
+				rebuild, cancel := worker.operation(ctx)
+				err = worker.reopen(rebuild, worker.desired)
+				cancel()
+				if err != nil {
+					return err
+				}
+			}
+			if err := worker.applyLabelBindings(ctx); err != nil {
 				if !errors.Is(err, errRouteViewReset) {
 					return err
 				}
@@ -275,9 +300,17 @@ func (client *routeViewClient) HandleEvent(event string) error {
 	if err != nil {
 		return err
 	}
-	if envelope.Namespace != sysribevents.Namespace {
-		return routeViewRefusal("The system RIB received an unrelated event", "Only system replay requests are subscribed", "ze request reload")
+	switch envelope.Namespace {
+	case sysribevents.Namespace:
+		return client.handleSysRIBEvent(envelope)
+	case mplsfib.Namespace:
+		return client.handleMPLSFIBEvent(envelope)
+	default:
+		return routeViewRefusal("The system RIB received an unrelated event", "Only system replay requests and MPLS label bindings are subscribed", "ze request reload")
 	}
+}
+
+func (client *routeViewClient) handleSysRIBEvent(envelope rpc.EventEnvelope) error {
 	if envelope.Event != sysribevents.EventReplayRequest {
 		return routeViewRefusal("The system RIB received an unknown event", "Only replay requests can trigger a system replay", "ze request reload")
 	}

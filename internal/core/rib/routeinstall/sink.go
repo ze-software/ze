@@ -88,6 +88,7 @@ func (s *Sink) InsertForward(fam family.Family, prefix netip.Prefix, p locrib.Pa
 		DistanceOverride:   distanceOverride(p),
 		Metric:             p.Metric,
 		Labels:             p.Labels,
+		PathMTU:            p.PathMTU,
 		SRv6SID:            addrString(p.SRv6SID),
 		IsEBGP:             p.IsEBGP,
 		IsBGP:              p.IsBGP,

@@ -10,9 +10,12 @@
 // sysrib's prefix best-path machinery for what are locally-unique, label-keyed
 // entries.
 //
-// Push entries (FEC prefix -> label) are prefix-keyed and could also flow via
-// sysrib; swap/pop entries are in-label-keyed and do not fit a best-path
-// table, so this dedicated channel carries all three uniformly.
+// Table-0 IP pushes (BGP-LU, OSPF SR, RSVP-TE ingress LSPs, and LDP-decorated
+// IGP/static routes) flow through locrib/sysrib; swap/pop entries are
+// in-label-keyed and do not fit a best-path table, so (mpls-fib, entry) carries
+// only AF_MPLS swap/pop entries and nonzero private-table push contexts
+// (RSVP-TE facility-backup bypasses). LDP publishes remote FEC-to-label
+// bindings to sysrib on (mpls-fib, label-binding).
 //
 // A writer that opens late (VPP connects after the producers started, or
 // reconnects after it lost its FIB) asks the producers to re-apply what they
@@ -78,9 +81,10 @@ type Entry struct {
 	// packet's network layer protocol." fib-kernel ignores it on a swap or a
 	// pop.
 	FEC netip.Prefix
-	// TableID isolates a push forwarding context. Zero selects the ordinary IP
-	// FIB; nonzero installs a private table selected by an equal packet mark.
-	// Swap/pop entries are in-label keyed and require zero.
+	// TableID isolates a private push forwarding context: nonzero installs a
+	// private table selected by an equal packet mark. Zero is refused for
+	// OpPush (table-0 IP pushes flow through sysrib) and required for
+	// in-label-keyed swap/pop entries.
 	TableID uint32
 
 	// OutLabels is the outgoing label stack for push/swap. Empty for pop. An
@@ -159,6 +163,75 @@ const EventWriterStopped = "writer-stopped"
 // one more targeted ReplayRequest with its own token so live label adds that
 // saw the stopping writer's refusal during the reload window clear and settle.
 var WriterStopped = events.RegisterSignal(Namespace, EventWriterStopped)
+
+// LabelBindingAction names the lifecycle change for a remote FEC-to-label
+// binding published to sysrib. The empty string is invalid.
+type LabelBindingAction string
+
+const (
+	// LabelBindingAdd advertises or updates a remote peer's label binding for
+	// FEC toward NextHops.
+	LabelBindingAdd LabelBindingAction = "add"
+	// LabelBindingWithdraw withdraws PeerID's label binding for FEC (including
+	// when a peer advertises Implicit NULL, RFC 5036 Section 3.5.7).
+	LabelBindingWithdraw LabelBindingAction = "withdraw"
+	// LabelBindingWithdrawPeer withdraws every label binding advertised by
+	// PeerID (peer down or LDP shutdown).
+	LabelBindingWithdrawPeer LabelBindingAction = "withdraw-peer"
+)
+
+// Valid reports whether a is one of the known label-binding actions.
+func (a LabelBindingAction) Valid() bool {
+	switch a {
+	case LabelBindingAdd, LabelBindingWithdraw, LabelBindingWithdrawPeer:
+		return true
+	default:
+		// Open boundary: bindings arrive over JSON from external/forked plugins.
+		return false
+	}
+}
+
+// LabelBinding is one remote FEC-to-label binding update emitted by a
+// label-distribution source (LDP) so sysrib can decorate eligible winning
+// routes whose resolved next hop matches NextHops (RFC 5036 Section 3.5.7).
+// Value-typed with owned slices so it crosses both in-process and forked
+// plugin transports identically.
+type LabelBinding struct {
+	Action   LabelBindingAction `json:"action"`
+	FEC      netip.Prefix       `json:"fec,omitzero"`
+	PeerID   string             `json:"peer-id"`
+	NextHops []netip.Addr       `json:"next-hops,omitempty"`
+	Label    uint32             `json:"label,omitempty"`
+}
+
+// LabelBindingBatch is the payload of (mpls-fib, label-binding): a set of
+// remote FEC-to-label binding updates emitted together.
+type LabelBindingBatch struct {
+	Bindings []LabelBinding `json:"bindings"`
+}
+
+// BindingReplayRequest is the payload of (mpls-fib, binding-replay-request).
+// It aliases replay.Request so label-binding replay shares Ze's replay
+// correlation vocabulary across internal and forked plugins.
+type BindingReplayRequest = replay.Request
+
+// EventLabelBinding is the event type carrying a batch of remote FEC-to-label
+// bindings for sysrib route decoration.
+const EventLabelBinding = "label-binding"
+
+// LabelBindingEvent is the typed handle for (mpls-fib, label-binding).
+// Internal and forked producers emit compact JSON via sdk.Plugin.EmitEvent or
+// Emit; pluginserver decodes it into *LabelBindingBatch for in-daemon
+// subscribers and delivers JSON envelopes to forked subscribers.
+var LabelBindingEvent = events.Register[*LabelBindingBatch](Namespace, EventLabelBinding)
+
+// EventBindingReplayRequest is the event type sysrib emits to ask label
+// binding producers (LDP) to re-emit every active remote binding.
+const EventBindingReplayRequest = "binding-replay-request"
+
+// BindingReplayRequestEvent is the typed handle for
+// (mpls-fib, binding-replay-request).
+var BindingReplayRequestEvent = events.Register[*BindingReplayRequest](Namespace, EventBindingReplayRequest)
 
 // replayTokens hands out targeted replay tokens for the whole process. It
 // starts at 1 so a token is never 0 (incremental) and never reaches

@@ -298,7 +298,7 @@ func newFIBKernel(backend routeBackend) *fibKernel {
 func hasRichFields(c *incomingChange) bool {
 	return c.RouteType != 0 || c.Distance != 0 || c.Metric != 0 || c.TableID != 0 || c.Interface != "" ||
 		c.OnLink || c.Weight != 0 || len(c.ECMPPaths) > 0 || len(c.Labels) > 0 ||
-		c.SRv6SID.IsValid() || len(c.Backup) > 0
+		c.PathMTU != 0 || c.SRv6SID.IsValid() || len(c.Backup) > 0
 }
 
 func changeToRichRoute(c *incomingChange) RichRoute {
@@ -313,6 +313,7 @@ func changeToRichRoute(c *incomingChange) RichRoute {
 		Metric:    c.Metric,
 		TableID:   c.TableID,
 		Labels:    c.Labels,
+		PathMTU:   c.PathMTU,
 		SRv6SID:   c.SRv6SID,
 		ECMPPaths: c.ECMPPaths,
 		Backup:    c.Backup,

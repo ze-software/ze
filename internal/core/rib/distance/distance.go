@@ -35,7 +35,8 @@ import (
 
 // Func returns the declared administrative distance for a protocol name, and
 // whether the declaration names that protocol. The names are the ones the
-// config leaves use: "connected", "static", "ebgp", "ospf", "isis", "ibgp".
+// config leaves use: "connected", "static", "ebgp", "rsvp-te", "ospf", "isis",
+// "ibgp".
 type Func func(protocol string) (uint8, bool)
 
 // fnPtr holds the registered lookup. Read on every ranking and written once per
@@ -77,6 +78,7 @@ var bootstrap = map[string]uint8{
 	"connected": 5,
 	"static":    10,
 	"ebgp":      20,
+	"rsvp-te":   100,
 	"ospf":      110,
 	"isis":      115,
 	"ibgp":      200,

@@ -254,6 +254,53 @@ func TestSinkInsertForwardCarriesFilterFields(t *testing.T) {
 	}
 }
 
+// VALIDATES: Sink.InsertForward copies PathMTU into rpc.RouteInstallEntry,
+// marshals non-zero values under "path-mtu", and omits zero values.
+// PREVENTS: forked RSVP-TE ingress LSPs silently losing PathMTU across the
+// route-install RPC boundary.
+func TestSinkInsertForwardCarriesPathMTU(t *testing.T) {
+	cc := &captureClient{}
+	sink := New(context.Background(), cc)
+	src := redistevents.RegisterProtocol("routeinstall-test-path-mtu")
+	sink.InsertForward(v4u(), netip.MustParsePrefix("10.8.2.0/24"), locrib.Path{
+		Source:   src,
+		Instance: 4,
+		NextHop:  netip.MustParseAddr("192.0.2.8"),
+		Labels:   []uint32{200},
+		PathMTU:  1400,
+	})
+	sink.InsertForward(v4u(), netip.MustParsePrefix("10.8.3.0/24"), locrib.Path{
+		Source:   src,
+		Instance: 5,
+		NextHop:  netip.MustParseAddr("192.0.2.8"),
+	})
+	sink.Flush()
+	if len(cc.installed) != 2 {
+		t.Fatalf("installed entries = %d, want 2", len(cc.installed))
+	}
+	wireWithMTU, err := json.Marshal(cc.installed[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	wireWithoutMTU, err := json.Marshal(cc.installed[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decodedWithMTU, decodedWithoutMTU rpc.RouteInstallEntry
+	if err := json.Unmarshal(wireWithMTU, &decodedWithMTU); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(wireWithoutMTU, &decodedWithoutMTU); err != nil {
+		t.Fatal(err)
+	}
+	if decodedWithMTU.PathMTU != 1400 {
+		t.Errorf("PathMTU = %d, want 1400", decodedWithMTU.PathMTU)
+	}
+	if decodedWithoutMTU.PathMTU != 0 {
+		t.Errorf("zero PathMTU decoded as %d, want 0", decodedWithoutMTU.PathMTU)
+	}
+}
+
 type blockingClient struct {
 	entered      chan struct{}
 	installCalls atomic.Int32

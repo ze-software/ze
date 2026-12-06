@@ -503,6 +503,7 @@ func TestDistanceMapIsPopulatedWithoutAConfigBlock(t *testing.T) {
 		"connected": 5,
 		"static":    10,
 		"ebgp":      20,
+		"rsvp-te":   100,
 		"ospf":      110,
 		"isis":      115,
 		"ibgp":      200,
@@ -517,14 +518,15 @@ func TestDistanceMapIsPopulatedWithoutAConfigBlock(t *testing.T) {
 }
 
 // TestDistancePartialBlockKeepsTheOtherDefaults covers AC-2. An operator who
-// names one protocol has not disclaimed the other five.
+// names one protocol has not disclaimed the other six.
 func TestDistancePartialBlockKeepsTheOtherDefaults(t *testing.T) {
 	got, err := parseAdminDistanceConfig(`{"rib":{"distance":{"ospf":90}}}`)
 	require.NoError(t, err)
 	require.Equal(t, 90, got["ospf"], "the operator's value wins")
 	require.Equal(t, 20, got["ebgp"], "and the others keep their declared value")
+	require.Equal(t, 100, got["rsvp-te"])
 	require.Equal(t, 200, got["ibgp"])
-	require.Len(t, got, 6, "naming one protocol does not drop the rest")
+	require.Len(t, got, 7, "naming one protocol does not drop the rest")
 }
 
 // VALIDATES: parseAdminDistanceConfig correctly parses JSON config tree.
@@ -536,7 +538,7 @@ func TestParseAdminDistanceConfig(t *testing.T) {
 		expected map[string]int
 		wantErr  bool
 	}{
-		// Every case below returns all six protocols. The map used to come
+		// Every case below returns all seven protocols. The map used to come
 		// back holding only what the operator wrote, and empty for a config
 		// with no block, which is what let effectivePriority silently change
 		// which declaration decided (spec-fixit-bgp-distance-declaration).
@@ -544,21 +546,21 @@ func TestParseAdminDistanceConfig(t *testing.T) {
 			name: "operator values win, the rest keep their declared value",
 			json: `{"rib":{"distance":{"ebgp":30,"ibgp":150,"static":10}}}`,
 			expected: map[string]int{
-				"connected": 5, "static": 10, "ebgp": 30, "ospf": 110, "isis": 115, "ibgp": 150,
+				"connected": 5, "static": 10, "ebgp": 30, "rsvp-te": 100, "ospf": 110, "isis": 115, "ibgp": 150,
 			},
 		},
 		{
 			name: "no distance block",
 			json: `{"rib":{}}`,
 			expected: map[string]int{
-				"connected": 5, "static": 10, "ebgp": 20, "ospf": 110, "isis": 115, "ibgp": 200,
+				"connected": 5, "static": 10, "ebgp": 20, "rsvp-te": 100, "ospf": 110, "isis": 115, "ibgp": 200,
 			},
 		},
 		{
 			name: "no sysrib block",
 			json: `{"other":{}}`,
 			expected: map[string]int{
-				"connected": 5, "static": 10, "ebgp": 20, "ospf": 110, "isis": 115, "ibgp": 200,
+				"connected": 5, "static": 10, "ebgp": 20, "rsvp-te": 100, "ospf": 110, "isis": 115, "ibgp": 200,
 			},
 		},
 		{
@@ -1398,9 +1400,10 @@ func TestDeclaredDistancesApplyWithNoRibBlock(t *testing.T) {
 	require.NoError(t, err, "the declaration must resolve with no config at all")
 
 	require.Equal(t, 20, declared["ebgp"], "eBGP must hold its declared value, not a producer constant")
+	require.Equal(t, 100, declared["rsvp-te"])
 	require.Equal(t, 110, declared["ospf"])
 	require.Equal(t, 5, declared["connected"])
-	require.Len(t, declared, 6, "every protocol the schema declares")
+	require.Len(t, declared, 7, "every protocol the schema declares")
 
 	// Apply the complete defaults through the real authority session before
 	// offering a candidate whose historical stamp must not decide its rank.

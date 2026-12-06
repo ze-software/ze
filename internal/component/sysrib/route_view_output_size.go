@@ -63,6 +63,9 @@ func routeViewOutputEntryBytes(entry *sysribevents.BestChangeEntry) int {
 	if len(entry.Labels) > 0 {
 		n += routeViewOutputFieldBytes("labels", routeViewOutputLabelsBytes(entry.Labels))
 	}
+	if entry.PathMTU != 0 {
+		n += routeViewOutputFieldBytes("path-mtu", routeViewOutputUintBytes(uint64(entry.PathMTU)))
+	}
 	if entry.RouteType != 0 {
 		n += routeViewOutputFieldBytes("route-type", routeViewOutputUintBytes(uint64(entry.RouteType)))
 	}

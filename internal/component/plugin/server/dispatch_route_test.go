@@ -7,8 +7,10 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -20,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/rib/locrib"
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
+	"github.com/ze-software/ze/internal/core/rib/routeinstall"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -260,6 +263,117 @@ func TestUnrecordStopsWithdrawal(t *testing.T) {
 	s.routeMu.Unlock()
 	if tracked {
 		t.Error("plugin still tracked after all its routes were unrecorded")
+	}
+}
+
+type captureRouteInstallClient struct {
+	installed []rpc.RouteInstallEntry
+}
+
+func (c *captureRouteInstallClient) RouteInstall(_ context.Context, routes []rpc.RouteInstallEntry) (uint32, error) {
+	c.installed = append(c.installed, routes...)
+	return uint32(len(routes)), nil
+}
+
+func (c *captureRouteInstallClient) RouteRemove(_ context.Context, routes []rpc.RouteRemoveEntry) (uint32, error) {
+	return uint32(len(routes)), nil
+}
+
+func (c *captureRouteInstallClient) Close() error { return nil }
+
+// TestPathMTUEqualAndRouteInstallRPC verifies that PathMTU survives the full
+// forked route-install path (routeinstall.Sink -> JSON -> applyRouteInstall ->
+// locrib) and that a PathMTU-only update triggers a Loc-RIB update without
+// creating a second path entry.
+//
+// VALIDATES: AC-7 -- PathMTU round-trips across routeinstall.Sink and
+// applyRouteInstall into locrib, and Path.Equal detects PathMTU-only changes.
+// PREVENTS: forked RSVP-TE ingress LSPs dropping PathMTU on install or
+// suppressing PathMTU updates across the RPC boundary.
+func TestPathMTUEqualAndRouteInstallRPC(t *testing.T) {
+	rib := locrib.NewRIB()
+	src, ok := redistevents.ProtocolIDOf("test-proto-install")
+	if !ok {
+		t.Fatal("test-proto-install not registered")
+	}
+	pfx := mustPfx(t, "10.99.0.0/24")
+	var changes []locrib.Change
+	unsub := rib.OnChange(func(c locrib.Change) {
+		changes = append(changes, c)
+	})
+	defer unsub()
+
+	sendThroughWire := func(p locrib.Path) {
+		t.Helper()
+		cc := &captureRouteInstallClient{}
+		sink := routeinstall.New(context.Background(), cc)
+		sink.InsertForward(v4u(), pfx, p)
+		sink.Flush()
+		if len(cc.installed) != 1 {
+			t.Fatalf("captured entries = %d, want 1", len(cc.installed))
+		}
+		wire, err := json.Marshal(rpc.RouteInstallInput{Routes: cc.installed})
+		if err != nil {
+			t.Fatalf("marshal RouteInstallInput: %v", err)
+		}
+		var in rpc.RouteInstallInput
+		if err := json.Unmarshal(wire, &in); err != nil {
+			t.Fatalf("unmarshal RouteInstallInput: %v", err)
+		}
+		if _, err := applyRouteInstall(rib, in); err != nil {
+			t.Fatalf("applyRouteInstall: %v", err)
+		}
+	}
+
+	initial := locrib.Path{
+		Source:              src,
+		Instance:            11,
+		NextHop:             netip.MustParseAddr("192.0.2.99"),
+		DistanceOverride:    100,
+		HasDistanceOverride: true,
+		Labels:              []uint32{200},
+		PathMTU:             1400,
+	}
+	sendThroughWire(initial)
+
+	best, ok := rib.Best(v4u(), pfx)
+	if !ok {
+		t.Fatal("route not installed in Loc-RIB")
+	}
+	if best.PathMTU != 1400 {
+		t.Errorf("PathMTU = %d, want 1400", best.PathMTU)
+	}
+	if !slices.Equal(best.Labels, []uint32{200}) {
+		t.Errorf("Labels = %v, want [200]", best.Labels)
+	}
+	if len(changes) != 1 || changes[0].Kind != locrib.ChangeAdd {
+		t.Fatalf("changes after add = %+v, want 1 ChangeAdd", changes)
+	}
+
+	// Update only PathMTU: same key replaces in place and fires ChangeUpdate.
+	updated := initial
+	updated.PathMTU = 1380
+	sendThroughWire(updated)
+
+	best, ok = rib.Best(v4u(), pfx)
+	if !ok {
+		t.Fatal("route missing after PathMTU update")
+	}
+	if best.PathMTU != 1380 {
+		t.Errorf("updated PathMTU = %d, want 1380", best.PathMTU)
+	}
+	group, ok := rib.Lookup(v4u(), pfx)
+	if !ok || len(group.Paths) != 1 {
+		t.Fatalf("path count after PathMTU update = %d, want 1", len(group.Paths))
+	}
+	if len(changes) != 2 || changes[1].Kind != locrib.ChangeUpdate {
+		t.Fatalf("changes after PathMTU update = %+v, want 2 with ChangeUpdate", changes)
+	}
+
+	// Re-applying identical PathMTU emits no extra change.
+	sendThroughWire(updated)
+	if len(changes) != 2 {
+		t.Errorf("changes after identical re-apply = %d, want 2", len(changes))
 	}
 }
 

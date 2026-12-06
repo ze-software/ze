@@ -219,3 +219,40 @@ func TestBestChangeEntryJSON_Distance(t *testing.T) {
 		t.Errorf("Distance = %d, want 20", decoded.Distance)
 	}
 }
+
+// VALIDATES: BestChangeEntry omits zero PathMTU and round-trips non-zero
+// PathMTU as "path-mtu" in JSON for external FIB plugins.
+// PREVENTS: External FIB processes losing RSVP-TE ingress PathMTU on the wire.
+func TestBestChangeEntryJSON_PathMTU(t *testing.T) {
+	plain := BestChangeEntry{
+		Action:   routeaction.Add,
+		Prefix:   netip.MustParsePrefix("198.51.100.0/24"),
+		NextHop:  netip.MustParseAddr("192.0.2.1"),
+		Protocol: "rsvp-te",
+	}
+	rawPlain, err := json.Marshal(plain)
+	if err != nil {
+		t.Fatalf("marshal plain: %v", err)
+	}
+	if contains(string(rawPlain), `"path-mtu"`) {
+		t.Errorf("zero PathMTU must be omitted from JSON, got %s", rawPlain)
+	}
+
+	withMTU := plain
+	withMTU.Labels = []uint32{200}
+	withMTU.PathMTU = 1400
+	rawMTU, err := json.Marshal(withMTU)
+	if err != nil {
+		t.Fatalf("marshal with path-mtu: %v", err)
+	}
+	if !contains(string(rawMTU), `"path-mtu":1400`) {
+		t.Errorf("expected \"path-mtu\":1400 in %s", rawMTU)
+	}
+	var decoded BestChangeEntry
+	if err := json.Unmarshal(rawMTU, &decoded); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if decoded.PathMTU != 1400 {
+		t.Errorf("PathMTU = %d, want 1400", decoded.PathMTU)
+	}
+}

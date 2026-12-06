@@ -141,11 +141,12 @@ func (d DrainDisposition) String() string {
 // protocolEntry is the value-typed record stored for each registered
 // protocol. No pointers escape the registry.
 type protocolEntry struct {
-	id          ProtocolID
-	name        string
-	hasProducer bool
-	osInstalled bool
-	disposition DrainDisposition
+	id             ProtocolID
+	name           string
+	hasProducer    bool
+	osInstalled    bool
+	ldpDecoratable bool
+	disposition    DrainDisposition
 }
 
 var (
@@ -275,6 +276,46 @@ func OSInstalled(id ProtocolID) (osInstalled, known bool) {
 		return false, false
 	}
 	return entries[id].osInstalled, true
+}
+
+// RegisterLDPDecoratable records that unlabeled ordinary unicast winners from
+// this protocol MAY be decorated by sysrib with a matching peer's LDP label
+// binding (RFC 5036 Section 3.5.7). Called from the protocol's own init(),
+// beside RegisterProtocol. Idempotent.
+//
+// It is a property the PROTOCOL declares rather than one sysrib derives from a
+// hardcoded plugin name (docs/architecture/core-design.md, "System RIB").
+//
+// Panics with the "BUG:" prefix if id is unknown: the caller registers the
+// protocol first, in the same init.
+func RegisterLDPDecoratable(id ProtocolID) {
+	mu.Lock()
+	defer mu.Unlock()
+	if id == ProtocolUnspecified {
+		panic("BUG: redistevents.RegisterLDPDecoratable: unknown ProtocolID")
+	}
+	if int(id) >= len(entries) {
+		panic("BUG: redistevents.RegisterLDPDecoratable: unknown ProtocolID")
+	}
+	entries[id].ldpDecoratable = true
+}
+
+// LDPDecoratable reports whether unlabeled unicast winners from this protocol
+// are eligible for LDP label decoration in sysrib, and whether the protocol is
+// registered at all.
+//
+// Unregistered or unspecified IDs fail closed with (false, false) so an
+// unknown protocol is never silently decorated with an LDP label.
+func LDPDecoratable(id ProtocolID) (decoratable, known bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+	if id == ProtocolUnspecified {
+		return false, false
+	}
+	if int(id) >= len(entries) {
+		return false, false
+	}
+	return entries[id].ldpDecoratable, true
 }
 
 // Producers returns a fresh slice of ProtocolIDs that have a registered

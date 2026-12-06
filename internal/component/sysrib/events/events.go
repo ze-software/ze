@@ -76,11 +76,15 @@ type BestChangeEntry struct {
 	// of the multipath group ECMPPaths completes. OnLink states that the
 	// gateway is directly reachable on Interface even outside its IP subnet.
 	// A device-only route leaves NextHop invalid and names its device here.
-	Interface string    `json:"interface,omitempty"`
-	OnLink    bool      `json:"on-link,omitempty"`
-	Weight    uint8     `json:"weight,omitempty"`
-	Protocol  string    `json:"protocol"`
-	Labels    []uint32  `json:"labels,omitempty"`
+	Interface string   `json:"interface,omitempty"`
+	OnLink    bool     `json:"on-link,omitempty"`
+	Weight    uint8    `json:"weight,omitempty"`
+	Protocol  string   `json:"protocol"`
+	Labels    []uint32 `json:"labels,omitempty"`
+	// PathMTU is the minimum downstream frame payload MTU carried by an
+	// ingress tunnel route (such as an RSVP-TE ingress LSP), including any
+	// imposed label stack. Zero means unset (use the output device MTU).
+	PathMTU   uint32    `json:"path-mtu,omitempty"`
 	RouteType RouteType `json:"route-type,omitempty"`
 	// Distance is the winning route's resolved administrative distance
 	// (1..255 for Ze-programmed routes). fib-kernel writes it as Linux's

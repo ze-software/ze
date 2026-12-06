@@ -1480,6 +1480,10 @@ type RouteInstallEntry struct {
 	DistanceOverride *uint8   `json:"distance,omitempty"`
 	Metric           uint32   `json:"metric"`
 	Labels           []uint32 `json:"labels,omitempty"`
+	// PathMTU is the minimum downstream frame payload MTU carried by an
+	// ingress tunnel route (such as an RSVP-TE ingress LSP), including any
+	// imposed label stack. Zero means unset (use the output device MTU).
+	PathMTU uint32 `json:"path-mtu,omitempty"`
 	// SRv6SID is the service SID selected for this path, in IPv6 text form.
 	SRv6SID         string `json:"srv6-sid,omitempty"`
 	IsEBGP          bool   `json:"is-ebgp,omitempty"`

@@ -14,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/events"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/rib/distance"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -26,12 +27,14 @@ const configRootRIB = "rib"
 func sysRIBSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
 		{Message: sysribevents.Namespace + ":" + sysribevents.EventBestChange},
+		{Message: mplsfib.Namespace + ":" + mplsfib.EventBindingReplayRequest},
 	}
 }
 
 func sysRIBReceives() []rpc.MessageReceiveDecl {
 	return []rpc.MessageReceiveDecl{
 		{Message: sysribevents.Namespace + ":" + sysribevents.EventReplayRequest},
+		{Message: mplsfib.Namespace + ":" + mplsfib.EventLabelBinding},
 	}
 }
 

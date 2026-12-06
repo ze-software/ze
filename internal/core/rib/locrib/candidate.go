@@ -116,6 +116,15 @@ type Path struct {
 	// BestChange path.
 	Labels []uint32
 
+	// PathMTU is the minimum downstream frame payload MTU carried by an
+	// ingress tunnel route (such as an RSVP-TE ingress LSP), including any
+	// imposed MPLS label stack. Zero means unset (use the output device MTU).
+	//
+	// Carry-through metadata on the Labels contract: EXCLUDED from key() and
+	// from best-path arbitration (AdminDistance then Metric), and compared by
+	// Equal so a PathMTU-only change re-programs the FIB.
+	PathMTU uint32
+
 	// SRv6SID is the Service SID selected from the route's Prefix-SID
 	// attribute. It is forwarding metadata, like Labels, and MUST survive
 	// local changes, replay and the forked route-install transport.
@@ -250,14 +259,14 @@ func (p Path) Valid() bool {
 }
 
 // Equal reports whether two Paths are identical for change detection: every
-// selection field, the outgoing interface and weight, the MPLS label stack, the
-// forwarding action, the tag, level and OSPF route type the import chains read,
-// and the hidden flag. The producer's original values are not compared:
-// consumers see only the values in effect. Required
-// because Path has a slice field (Labels) and cannot be compared with ==/!=.
-// Without the label comparison a relabel is missed: same next hop, new label.
-// Without the RouteType comparison a prefix turning into a discard with an
-// unchanged next-hop is missed the same way.
+// selection field, the outgoing interface and weight, the MPLS label stack,
+// the path MTU, the forwarding action, the tag, level and OSPF route type the
+// import chains read, and the hidden flag. The producer's original values are
+// not compared: consumers see only the values in effect. Required because Path
+// has a slice field (Labels) and cannot be compared with ==/!=. Without the
+// label comparison a relabel is missed: same next hop, new label. Without the
+// RouteType comparison a prefix turning into a discard with an unchanged
+// next-hop is missed the same way.
 func (p Path) Equal(q Path) bool {
 	return p.Source == q.Source &&
 		p.Instance == q.Instance &&
@@ -269,6 +278,7 @@ func (p Path) Equal(q Path) bool {
 		p.DistanceOverride == q.DistanceOverride &&
 		p.HasDistanceOverride == q.HasDistanceOverride &&
 		p.Metric == q.Metric &&
+		p.PathMTU == q.PathMTU &&
 		p.IsBGP == q.IsBGP &&
 		p.AIGP == q.AIGP &&
 		p.AIGPPresent == q.AIGPPresent &&

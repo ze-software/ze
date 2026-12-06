@@ -3280,7 +3280,7 @@ even when Stage 2 delivers no `rib` section.
 <!-- source: internal/component/sysrib/route_view_client.go -- openRouteViewClient -->
 <!-- source: internal/core/rib/distance/distance.go -- Set, Of, Resolve -->
 
-Producers do not carry a distance. BGP, OSPF, IS-IS, static, connected and a
+Producers do not carry a distance. BGP, OSPF, IS-IS, RSVP-TE, static, connected and a
 forked plugin over route-install hand their paths to the Loc-RIB without one,
 and the Loc-RIB looks the distance up by protocol each time it ranks a path:
 `(*PathGroup).upsert` sets `Path.AdminDistance` from `resolvedDistance`, which
@@ -3344,7 +3344,7 @@ again.
 <!-- source: internal/component/sysrib/distance_bootstrap_test.go -- TestBootstrapDistancesMatchTheDeclaration, TestOnlyTheLocRIBReadsTheDistanceSeam -->
 
 **Which protocols insert, and what winning means.** Every protocol that competes
-for a MAIN-table prefix inserts a `locrib.Path`: BGP, OSPF, IS-IS, static and
+for a MAIN-table prefix inserts a `locrib.Path`: BGP, OSPF, IS-IS, RSVP-TE, static and
 connected. A named routing table is outside this, because the Loc-RIB is keyed by
 (family, prefix) and carries no table
 (`docs/architecture/static-routes.md`).
@@ -3382,8 +3382,14 @@ and a protocol name each look like they could answer it, and the last would put 
 plugin's name inside a component (`ai/rules/plugins.md`). An unregistered protocol
 answers "not known", and sysrib programs it normally: reading "nobody declared
 this" as "do not program" would blackhole every route from a protocol that forgot
-to register.
-<!-- source: internal/core/redistevents/registry.go -- RegisterOSInstalled, OSInstalled -->
+to register. LDP decoration eligibility follows the same declared-property
+pattern: protocols whose unlabeled ordinary unicast winners may be decorated
+with a matching peer's LDP label binding declare it in their own `init()` via
+`redistevents.RegisterLDPDecoratable`, and `sysrib` queries
+`redistevents.LDPDecoratable` by ID (failing closed for unknown protocols) without
+hardcoding plugin names.
+<!-- source: internal/core/redistevents/registry.go -- RegisterOSInstalled, OSInstalled, RegisterLDPDecoratable, LDPDecoratable -->
+<!-- source: internal/component/sysrib/ldp_binding.go -- protocolLDPDecoratable, decorateLDPPath -->
 <!-- source: internal/plugins/connected/locrib.go -- the connected path and its distance -->
 
 **Where the FIB gate sits.** `rib { fib-withhold }` names the protocols sysrib
@@ -4700,6 +4706,7 @@ AC-11).
 | An incomplete BGP peer definition, an undecodable peer family or a dynamic group that cannot construct its members is reported for the affected peers. Ze remains in service when the BGP engine itself is running. | Treating a peer configuration failure as an essential BGP engine boot failure, or silently omitting the affected peers from doctor. | plan/records/ruling-bgp-peer-failures-and-retry.md | 2026-12-01 |
 | An accepted configuration commit retries every BGP neighbour whose effective definition requires re-establishment, including a neighbour held at startup whose configuration was corrected. This covers changes to the IP connection, negotiated capabilities and message encoding. A neighbour that can apply its change live keeps its session. | Leaving a corrected neighbour stopped until a daemon restart, starting peers from a tentative correction, or restarting an unrelated established neighbour. | plan/records/ruling-bgp-peer-failures-and-retry.md | 2026-12-01 |
 | A firewall term's `source-address` and `destination-address` are leaf-lists, so the config editor adds, removes and places one member at a time (`set`, `delete`, `insert`), and a single member is still written bare. This was chosen over comma text such as the port leaves use, because comma text is one value the editor cannot edit one entry of. In Thomas's words (voice-transcribed): "I agree list of value is the right way". | Writing several addresses of one match as comma text, or any other single-value list form the editor cannot add a member to or remove one from. | plan/records/ruling-firewall-address-leaf-list.md | 2026-12-04 |
+| Table-0 MPLS ingress pushes flow through `locrib` and `sysrib` in the hybrid router model rather than bypassing system-RIB arbitration on `(mpls-fib, entry)`: OSPF Segment Routing attaches outgoing Prefix-SID labels onto OSPF's own `locrib.Path`; RSVP-TE registers protocol `rsvp-te` with administrative distance under `rib { distance { rsvp-te } }` (default `100`) and inserts table-0 ingress LSPs (carrying `Labels` and `PathMTU`) into `locrib` / `routeinstall.Sink`; LDP publishes remote FEC-to-label bindings via `(mpls-fib, label-binding)` (with `(mpls-fib, binding-replay-request)` replay) so `sysrib` decorates unlabeled ordinary unicast paths from protocols declaring `redistevents.RegisterLDPDecoratable` (`ospf`, `isis`, `static`) when the resolved next hop matches the advertising peer (RFC 5036 Section 3.5.7). `(mpls-fib, entry)` carries only `AF_MPLS` transit `OpSwap`/`OpPop` entries and RSVP-TE private-table facility bypasses (`TableID != 0`), keeping synchronous `mplsfib.Apply` acceptance for those entries while table-0 ingress pushes follow the asynchronous `locrib`/`sysrib` model. | Programming table-0 IP routes from `(mpls-fib, entry)` outside `sysrib`, replacing a table-0 route without checking administrative distance, hardcoding LDP-decoratable protocol names in `sysrib`, or decorating `connected`, `bgp`, `rsvp-te`, already-labeled, SRv6, or non-unicast routes with LDP bindings. | plan/release/fixes/spec-fib-kernel-label-ownership.md | 2026-11-28 |
 
 ---
 

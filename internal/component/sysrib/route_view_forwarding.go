@@ -75,7 +75,7 @@ func prepareRouteViewSelectedMetadata(change *locrib.Change, members []projectio
 			protocol: protocol, protocolType: protocolType, osInstalled: protocolInstalledByOS(protocol),
 			nextHop: path.NextHop, nextHopInterface: path.Interface, nextHopWeight: path.Weight, nextHopOnLink: path.OnLink,
 			priority: int(path.AdminDistance),
-			metric:   path.Metric, labels: slices.Clone(path.Labels), srv6SID: path.SRv6SID, routeType: path.RouteType,
+			metric:   path.Metric, labels: slices.Clone(path.Labels), pathMTU: path.PathMTU, srv6SID: path.SRv6SID, routeType: path.RouteType,
 			backupNextHop: path.BackupNextHop, backupLabels: slices.Clone(path.BackupRepairLabels),
 			backupInterface: path.BackupInterface, backupOnLink: path.BackupOnLink, ecmpNextHops: slices.Clone(change.ECMP), ecmpMetadata: metadata,
 		}}, nil

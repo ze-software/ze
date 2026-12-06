@@ -356,7 +356,11 @@ func (worker *routeViewWorker) reopenOnce(ctx context.Context, configuration rou
 	clear(worker.client.rib.best)
 	clear(worker.client.rib.installed)
 	clear(worker.client.rib.lastECMP)
+	clear(worker.client.rib.ldpBindings)
 	worker.client.rib.mu.Unlock()
+	worker.client.mu.Lock()
+	worker.client.labelBindings = nil
+	worker.client.mu.Unlock()
 	worker.client.view = *opened
 	worker.client.distanceOp, worker.outputOp = 0, 0
 	if worker.pending != nil {
@@ -367,7 +371,11 @@ func (worker *routeViewWorker) reopenOnce(ctx context.Context, configuration rou
 	} else {
 		worker.projection = &routeViewProjectionReader{projection: projection}
 	}
-	return worker.configure(ctx, configuration)
+	if err := worker.configure(ctx, configuration); err != nil {
+		return err
+	}
+	worker.emitBindingReplayRequest(ctx)
+	return nil
 }
 
 func (worker *routeViewWorker) collect(fam family.Family, entries []outgoingChange) {

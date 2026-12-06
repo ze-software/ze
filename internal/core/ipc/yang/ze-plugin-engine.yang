@@ -111,6 +111,11 @@ module ze-plugin-engine {
             ze:help "Outgoing label stack";
             description "Label values retain their order and remain subject to the complete frame bound.";
         }
+        leaf path-mtu {
+            type uint32;
+            ze:help "Path MTU in octets";
+            description "Optional path MTU carried on forwarding routes such as RSVP-TE ingress LSPs; zero leaves the outgoing interface MTU unchanged.";
+        }
         leaf srv6-sid {
             type union {
                 type zt:ipv6-address;

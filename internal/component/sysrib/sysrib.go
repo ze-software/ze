@@ -93,6 +93,7 @@ type protocolRoute struct {
 	priority         int    // effective admin distance (lower wins)
 	metric           uint32
 	labels           []uint32   // MPLS label stack (nil for unlabeled routes)
+	pathMTU          uint32     // path MTU in octets (0 means unset / interface MTU)
 	srv6SID          netip.Addr // SRv6 SID from PrefixSID attribute (zero if absent)
 
 	// routeType is the forwarding action the FIB programs: an ordinary next-hop,
@@ -157,17 +158,18 @@ type installedPath struct {
 	iface   string
 	weight  uint8
 	labels  []uint32
+	pathMTU uint32
 	srv6SID netip.Addr
 	onLink  bool
 	proved  bool
 }
 
 // installedEntry retains the complete primary path so a cascade can observe
-// a device, label or weight change even when the resolved address is unchanged.
+// a device, label, MTU or weight change even when the resolved address is unchanged.
 func installedEntry(entry *outgoingChange, verdict fibVerdict) installedPath {
 	return installedPath{
 		nextHop: entry.NextHop, iface: entry.Interface, onLink: entry.OnLink,
-		weight: entry.Weight, labels: entry.Labels, srv6SID: entry.SRv6SID,
+		weight: entry.Weight, labels: entry.Labels, pathMTU: entry.PathMTU, srv6SID: entry.SRv6SID,
 		proved: verdict == fibProved,
 	}
 }
@@ -175,7 +177,7 @@ func installedEntry(entry *outgoingChange, verdict fibVerdict) installedPath {
 func (p installedPath) matches(entry *outgoingChange) bool {
 	return p.nextHop == entry.NextHop && p.iface == entry.Interface &&
 		p.onLink == entry.OnLink && p.weight == entry.Weight &&
-		p.srv6SID == entry.SRv6SID && labelsEqual(p.labels, entry.Labels)
+		p.pathMTU == entry.PathMTU && p.srv6SID == entry.SRv6SID && labelsEqual(p.labels, entry.Labels)
 }
 
 // sysRIB retains selected values and the forwarding state of one consumer.
@@ -200,6 +202,11 @@ type sysRIB struct {
 	// its next-hop stopped resolving, or when the operator withholds the
 	// protocol that holds it; the route stays in the system RIB in each case.
 	installed map[prefixKey]installedPath
+	// ldpBindings stores remote LDP FEC-to-label bindings keyed by prefix then
+	// advertising PeerID, guarded by mu. fibChange consults this table to
+	// decorate eligible unlabeled unicast winners whose resolved next hop
+	// matches a peer's advertised addresses (RFC 5036 Section 3.5.7).
+	ldpBindings map[netip.Prefix]map[string]ldpBinding
 	// adminDist maps protocol type (e.g., "ebgp", "ibgp", "static") to its
 	// administrative distance. parseAdminDistanceConfig returns every protocol
 	// the schema declares, so this is complete once configure has run, and is
@@ -224,11 +231,12 @@ type sysRIB struct {
 
 func newSysRIB() *sysRIB {
 	s := &sysRIB{
-		fibSpoken: make(map[string]bool),
-		routes:    make(map[prefixKey]map[string]*protocolRoute),
-		best:      make(map[prefixKey]*protocolRoute),
-		lastECMP:  make(map[prefixKey][]sysribevents.ECMPPath),
-		installed: make(map[prefixKey]installedPath),
+		fibSpoken:   make(map[string]bool),
+		routes:      make(map[prefixKey]map[string]*protocolRoute),
+		best:        make(map[prefixKey]*protocolRoute),
+		lastECMP:    make(map[prefixKey][]sysribevents.ECMPPath),
+		installed:   make(map[prefixKey]installedPath),
+		ldpBindings: make(map[netip.Prefix]map[string]ldpBinding),
 	}
 	return s
 }
@@ -470,6 +478,7 @@ func (s *sysRIB) recomputeForwarding(key prefixKey, winner *protocolRoute) *outg
 		prev.nextHopWeight == winner.nextHopWeight &&
 		prev.nextHopOnLink == winner.nextHopOnLink &&
 		prev.priority == winner.priority && prev.metric == winner.metric &&
+		prev.pathMTU == winner.pathMTU &&
 		prev.backupNextHop == winner.backupNextHop &&
 		prev.backupInterface == winner.backupInterface &&
 		prev.backupOnLink == winner.backupOnLink &&
@@ -679,17 +688,17 @@ func (s *sysRIB) resolvedFibEntry(key prefixKey, best *protocolRoute) (outgoingC
 	protocols := s.routes[key]
 	r := s.nextHopResolver()
 	if r == nil {
-		return fibChange(key, best, routePath(best, best.nextHop), s.ecmpCollect(protocols, best)), fibProved
+		return s.fibChange(key, best, routePath(best, best.nextHop), s.ecmpCollect(protocols, best)), fibProved
 	}
 	if !best.nextHop.IsValid() {
 		// Device-only and discard primaries need no gateway resolution, but
 		// recursive siblings still need their own reachability checked.
-		return fibChange(key, best, routePath(best, best.nextHop), s.ecmpCollectResolved(protocols, best, r)), fibProved
+		return s.fibChange(key, best, routePath(best, best.nextHop), s.ecmpCollectResolved(protocols, best, r)), fibProved
 	}
 
 	path, reachable := resolveMember(routePath(best, best.nextHop), r)
 	if reachable {
-		return fibChange(key, best, path, s.ecmpCollectResolved(protocols, best, r)), fibProved
+		return s.fibChange(key, best, path, s.ecmpCollectResolved(protocols, best, r)), fibProved
 	}
 
 	// The winner's gateway is unreachable, so an equal-cost member that still
@@ -700,7 +709,7 @@ func (s *sysRIB) resolvedFibEntry(key prefixKey, best *protocolRoute) (outgoingC
 		// SELECTION over the producers' own targets, which is what Ze programs
 		// for a prefix it has never resolved, and what a replay must hand back
 		// for one it programmed that way.
-		return fibChange(key, best, routePath(best, best.nextHop), s.ecmpCollect(protocols, best)), fibUnproved
+		return s.fibChange(key, best, routePath(best, best.nextHop), s.ecmpCollect(protocols, best)), fibUnproved
 	}
 	// The promoted member is the path the packets take now, so the entry
 	// carries the member's WHOLE path -- its gateway, its device, its share,
@@ -708,7 +717,7 @@ func (s *sysRIB) resolvedFibEntry(key prefixKey, best *protocolRoute) (outgoingC
 	// prefix owns. Overriding fields by name here carried the winner's label
 	// stack onto another protocol's path, which is an MPLS misforward
 	// (plan/journal/helper-bypassed-by-an-open-coded-copy.md).
-	return fibChange(key, best, paths[0], paths[1:]), fibProved
+	return s.fibChange(key, best, paths[0], paths[1:]), fibProved
 }
 
 // cascadeRecompute re-resolves the NH for a prefix whose covering route

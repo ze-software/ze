@@ -49,10 +49,10 @@ carries the outgoing device, the next-hop's weight, the forwarding action
 `RouteNextHop` per member). The primary and each equal-cost member also carry
 `on-link`. The engine preserves this direct-adjacency marker when it rebuilds
 the path, so a forked source retains the same gateway resolution behavior.
-It also carries labels, the Service SID, received AIGP with its presence bit,
-and the flags that distinguish BGP and recursively resolved metric paths. The
-engine therefore answers metric queries from the same metadata in either
-process layout.
+It also carries labels, `path-mtu`, the Service SID, received AIGP with its
+presence bit, and the flags that distinguish BGP and recursively resolved metric
+paths. The engine therefore answers metric queries from the same metadata in
+either process layout.
 
 Register-on-demand was the first cut and is a crash vector: a forked plugin
 could exhaust the global protocol registry, which panics at about 65535 names.

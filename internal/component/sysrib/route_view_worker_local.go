@@ -151,6 +151,9 @@ func (worker *routeViewWorker) consumeLocal(ctx context.Context) error {
 		if err := worker.serveTask(); err != nil {
 			return err
 		}
+		if err := worker.applyLabelBindings(ctx); err != nil {
+			return err
+		}
 		if err := worker.replay(ctx); err != nil {
 			return err
 		}
