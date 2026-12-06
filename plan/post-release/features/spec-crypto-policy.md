@@ -9,7 +9,7 @@
 | Scope | config |
 | Depends | - |
 | Phase | - |
-| Updated | 2026-08-01 |
+| Updated | 2026-12-06 |
 
 <!-- Scope drives which optional blocks below apply. Say which one this is, so
      an absent section reads as "inapplicable" rather than "skipped".
@@ -24,30 +24,60 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 Ze has no operator-facing crypto policy of any kind, and its TLS floor is
 inconsistent between components.
 
-Every `tls.Config` in the tree is a hardcoded literal. `selfcert.NewTLSConfig`
-(`internal/core/selfcert/selfcert.go`) sets `MinVersion: VersionTLS12` and no
-cipher suites and no curve preferences. The plugin hub
-(`internal/component/plugin/ipc/tls.go`) hardcodes TLS 1.3. So web,
-looking-glass, gNMI, MCP and gRPC sit at 1.2 while the hub sits at 1.3, and an
-operator cannot raise the floor. The TLS YANG containers across those components
-expose only `cert` and `key`.
+Following the December 2, 2026 NSA/CISA advisory on 256-bit elliptic curves and
+OpenSSH's December 3 shift to ECDSA P-384 and hybrid ML-DSA-87 + P-384, Ze's
+baseline defaults were upgraded on Go 1.27.4 (`crypto/ecdsa`, `crypto/mldsa`,
+`crypto/mlkem`, `tls.SecP384r1MLKEM1024`) and vendored `golang.org/x/crypto/ssh`
+v0.59.0:
 
-The SSH server (`internal/component/ssh/ssh.go`) sets no ciphers, key exchanges,
-MACs or host-key algorithms, and takes library defaults. The PKI component
-models storage only. Per-protocol algorithm selection does exist where an RFC
-requires negotiation (IPsec `encryption` and `hash`, OSPF and IS-IS
-`algorithm`), but that is per-protocol and is not a system policy.
+- **TLS key-exchange group preferences**: `selfcert.DefaultCurvePreferences()`
+  (`internal/core/selfcert/selfcert.go`) prefers `SecP384r1MLKEM1024`, then
+  `X25519MLKEM768`, then `CurveP384` and `CurveP521` ahead of `X25519` and
+  `CurveP256`. It is applied across `selfcert.NewTLSConfig` (web, DoT/DoH),
+  looking-glass (`internal/component/lg/server.go`), gNMI
+  (`internal/component/gnmi/tls.go`), MCP (`cmd/ze/hub/service_mcp.go`), gRPC
+  (`internal/component/api/grpc/server.go`), plugin IPC
+  (`internal/component/plugin/ipc/tls.go`), and managed hub/client TLS
+  (`internal/component/managed/tls.go`). EAP-TLS (`internal/core/eap/`)
+  intentionally stays on Go's default `CurvePreferences` to avoid extra
+  HelloRetryRequest fragmentation over RADIUS/EAP and to preserve its RFC 9190
+  group-order proofs.
+- **Local CA, self-signed TLS, and PKI ML-DSA**: `internal/component/pki/ca.go`
+  and `internal/core/selfcert/selfcert.go` generate ECDSA P-384 keys by default
+  while continuing to load stored P-256 keys unchanged. The PKI store
+  (`internal/component/pki/`) accepts ML-DSA-44/65/87 certificates and private
+  keys via Go 1.27.4's `crypto/mldsa` and `crypto/x509`.
+- **SSH server defaults**: `internal/component/ssh/ssh.go` generates ECDSA P-384
+  host keys on fresh installs while continuing to load existing
+  `ssh_host_ed25519_key` files unchanged, accepts `ssh-mldsa-44`/`65`/`87` user
+  keys, and sets `ServerConfigCallback` to prefer `mlkem768x25519-sha256`,
+  `ecdh-sha2-nistp384`, and `ecdh-sha2-nistp521` ahead of 256-bit classical KEX
+  while dropping legacy SHA-1 (`diffie-hellman-group14-sha1`, `ssh-rsa`).
+- **Self-update & appliance signing**: `pkg/updatesig/` supports
+  `ecdsa-sha2-nistp384` and `ssh-mldsa-87` (pure ML-DSA-87), rejecting
+  `ssh-ed25519`. Track upstream `golang.org/x/crypto/ssh` for OpenSSH's
+  composite `ssh-mldsa87-p384` key/signature format (and SSH agent ML-DSA
+  support) to add composite update signing behind `publicKeyImpl` without
+  expanding third-party crypto dependencies.
 
-There is no FIPS mode and no approved-algorithm restriction anywhere.
+What remains open for this spec: every `tls.Config` in the tree is still a
+hardcoded literal with no operator policy override. Web, looking-glass, gNMI,
+MCP, DoT/DoH, and gRPC sit at `MinVersion: VersionTLS12` while the plugin hub
+and managed transport sit at TLS 1.3, and an operator cannot raise the floor or
+select a named crypto policy profile. The TLS YANG containers across those
+components expose only `cert` and `key`. There is no FIPS mode and no
+operator-configured approved-algorithm restriction anywhere.
 
-Goal: decide and build a system crypto policy surface, and decide separately
-whether Ze offers a FIPS-140-3 mode.
+Goal: decide and build a system crypto policy surface, track OpenSSH composite
+`ssh-mldsa87-p384` adoption once `golang.org/x/crypto/ssh` ships it, and decide
+separately whether Ze offers a FIPS-140-3 mode.
 
 **Design is required before any code, and the design has a Ze-specific
-constraint.** Ze is Go 1.26, so a FIPS mode routes through the toolchain's own
-FIPS 140-3 module (`GOFIPS140`) plus a build variant and a runtime assertion. It
-does not route through an OpenSSL configuration file. Decide first whether a
-policy surface and a FIPS mode are one feature or two.
+constraint.** Ze runs on Go 1.27.4, so a FIPS mode routes through the
+toolchain's own FIPS 140-3 module (`GOFIPS140`, v1.26.0+ for `crypto/mldsa`)
+plus a build variant and a runtime assertion. It does not route through an
+OpenSSL configuration file. Decide first whether a policy surface and a FIPS
+mode are one feature or two.
 
 Provenance: VyOS T8529 added `system option fips` for OpenSSL. Their mechanism
 does not transfer, and they ship it with a runtime warning that support is

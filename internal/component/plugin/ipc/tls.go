@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/taskguard"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -378,8 +379,9 @@ func TLSConfigWithRoot(rootPEM []byte) (*tls.Config, error) {
 	}
 
 	return &tls.Config{
-		RootCAs:    pool,
-		MinVersion: tls.VersionTLS13,
+		RootCAs:          pool,
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: selfcert.DefaultCurvePreferences(),
 	}, nil
 }
 
@@ -402,8 +404,9 @@ func StartListeners(addrs []string, getCertificate func(*tls.ClientHelloInfo) (*
 	}
 
 	tlsConf := &tls.Config{
-		GetCertificate: getCertificate,
-		MinVersion:     tls.VersionTLS13,
+		GetCertificate:   getCertificate,
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: selfcert.DefaultCurvePreferences(),
 	}
 
 	var listeners []net.Listener

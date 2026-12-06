@@ -11,6 +11,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/privilege"
+	"github.com/ze-software/ze/internal/core/selfcert"
 )
 
 // The fix lines name both spellings of each setting: the config leaf and the
@@ -80,7 +81,8 @@ func loadTLSCredentials(certFile, keyFile string) (credentials.TransportCredenti
 				tlsCertSetting+" and "+tlsKeySetting+thenRestart())
 	}
 	return credentials.NewTLS(&tls.Config{
-		Certificates: []tls.Certificate{cert},
-		MinVersion:   tls.VersionTLS12,
+		Certificates:     []tls.Certificate{cert},
+		MinVersion:       tls.VersionTLS12,
+		CurvePreferences: selfcert.DefaultCurvePreferences(),
 	}), nil
 }

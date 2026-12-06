@@ -35,6 +35,7 @@ import (
 	zemcp "github.com/ze-software/ze/internal/component/mcp"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/privilege"
+	"github.com/ze-software/ze/internal/core/selfcert"
 )
 
 // mcpService adapts *mcpServerHandle to the Service interface. The handle
@@ -362,8 +363,9 @@ func loadMCPTLSConfig(certFile, keyFile string) (*tls.Config, error) {
 		return nil, fmt.Errorf("load keypair: %w", err)
 	}
 	return &tls.Config{
-		Certificates: []tls.Certificate{pair},
-		MinVersion:   tls.VersionTLS12,
+		Certificates:     []tls.Certificate{pair},
+		MinVersion:       tls.VersionTLS12,
+		CurvePreferences: selfcert.DefaultCurvePreferences(),
 	}, nil
 }
 

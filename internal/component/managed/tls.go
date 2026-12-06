@@ -12,6 +12,7 @@ import (
 	"fmt"
 
 	"github.com/ze-software/ze/internal/component/pki"
+	"github.com/ze-software/ze/internal/core/selfcert"
 )
 
 // errCANotConfigured refuses a client whose configured trust anchor does not
@@ -49,9 +50,10 @@ func clientTLSConfig(cfg *ClientConfig) (*tls.Config, error) {
 		pool := x509.NewCertPool()
 		pool.AddCert(entry.Certificate)
 		return &tls.Config{
-			ServerName: serverNameFromAddr(cfg.Server),
-			RootCAs:    pool,
-			MinVersion: tls.VersionTLS13,
+			ServerName:       serverNameFromAddr(cfg.Server),
+			RootCAs:          pool,
+			MinVersion:       tls.VersionTLS13,
+			CurvePreferences: selfcert.DefaultCurvePreferences(),
 		}, nil
 	}
 
@@ -59,9 +61,10 @@ func clientTLSConfig(cfg *ClientConfig) (*tls.Config, error) {
 		pool := x509.NewCertPool()
 		pool.AddCert(cfg.HubRoot)
 		return &tls.Config{
-			ServerName: serverNameFromAddr(cfg.Server),
-			RootCAs:    pool,
-			MinVersion: tls.VersionTLS13,
+			ServerName:       serverNameFromAddr(cfg.Server),
+			RootCAs:          pool,
+			MinVersion:       tls.VersionTLS13,
+			CurvePreferences: selfcert.DefaultCurvePreferences(),
 		}, nil
 	}
 
@@ -71,12 +74,14 @@ func clientTLSConfig(cfg *ClientConfig) (*tls.Config, error) {
 			ServerName:         serverNameFromAddr(cfg.Server),
 			InsecureSkipVerify: true, //nolint:gosec // opt-in via explicit config flag
 			MinVersion:         tls.VersionTLS13,
+			CurvePreferences:   selfcert.DefaultCurvePreferences(),
 		}, nil
 	}
 
 	return &tls.Config{
-		ServerName: serverNameFromAddr(cfg.Server),
-		MinVersion: tls.VersionTLS13,
+		ServerName:       serverNameFromAddr(cfg.Server),
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: selfcert.DefaultCurvePreferences(),
 	}, nil
 }
 
@@ -119,8 +124,9 @@ func FirstUseTLSConfig(server string) (*tls.Config, func() *x509.Certificate) {
 	var kept *x509.Certificate
 	serverName := serverNameFromAddr(server)
 	conf := &tls.Config{
-		ServerName: serverName,
-		MinVersion: tls.VersionTLS13,
+		ServerName:       serverName,
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: selfcert.DefaultCurvePreferences(),
 		// The chain is verified below against the authority it carries.
 		// The library's own verification has no root to verify against yet.
 		InsecureSkipVerify: true, //nolint:gosec // replaced by VerifyConnection, opt-in through ze init --hub-trust-first-use

@@ -55,6 +55,7 @@ import (
 	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/errorfragment"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/version"
 )
@@ -398,8 +399,9 @@ func NewLGServer(cfg LGConfig) (*LGServer, error) {
 		s.cert.Store(cert)
 	}
 	s.tlsCfg = &tls.Config{
-		MinVersion:     tls.VersionTLS12,
-		GetCertificate: s.getCertificate,
+		MinVersion:       tls.VersionTLS12,
+		CurvePreferences: selfcert.DefaultCurvePreferences(),
+		GetCertificate:   s.getCertificate,
 	}
 	s.server.TLSConfig = s.tlsCfg
 

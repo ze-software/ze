@@ -8,7 +8,7 @@
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | Depends | - |
 | Phase | - |
-| Updated | 2026-07-03 |
+| Updated | 2026-12-06 |
 
 ## Post-Compaction Recovery
 
@@ -22,7 +22,17 @@
 
 Ze's native IKEv2 implementation has a closed DH group registry with only 3 groups
 (MODP-2048/group 14, ECP-256/group 19, ECP-384/group 20). There is no post-quantum
-key exchange support (ML-KEM/Kyber, hybrid key exchange per RFC 9370).
+key exchange support (ML-KEM, hybrid key exchange per RFC 9370).
+
+Following the December 2, 2026 NSA/CISA advisory on 256-bit elliptic curves,
+hybrid key exchange designs should prioritize ECP-384 (group 20) + ML-KEM-1024
+ahead of 256-bit classical pairings alongside ML-KEM-768. Ze now builds on
+Go 1.27.4, which provides `crypto/mlkem` (ML-KEM-768 and ML-KEM-1024) and
+`crypto/mldsa` (ML-DSA-44/65/87) directly in the standard library, and Ze's PKI
+store (`internal/component/pki/`) already parses, validates, and serves
+ML-DSA-44/65/87 certificates. Do not add third-party crypto modules or expand
+`cloudflare/circl` usage when implementing IKEv2 PQ key exchange or ML-DSA
+authentication.
 
 This is a tracking spec for future PQ readiness. Ze's native IKEv2 requires its own
 implementation.
@@ -100,7 +110,7 @@ No dependency between ESN and ML-KEM/hybrid exchange has been established.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Go has mature ML-KEM libraries available | Go 1.23+ has `crypto/mlkem` | Would need vendored implementation | Check Go version and stdlib availability | unvalidated |
+| A-1 | Go standard library provides ML-KEM and ML-DSA without third-party modules | Go 1.27.4 ships `crypto/mlkem` (ML-KEM-768/1024) and `crypto/mldsa` (ML-DSA-44/65/87) in stdlib | Would need vendored implementation | Confirmed against Go 1.27.4 toolchain | confirmed |
 | A-2 | RFC 9370 hybrid approach is the right path | Industry consensus for IKEv2 PQ migration | Alternative approaches may emerge | Monitor IETF drafts | unvalidated |
 
 ### Risks

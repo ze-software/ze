@@ -72,8 +72,9 @@ const (
 // Offer dials address over TCP, sends a TLS 1.2 ClientHello offering exactly
 // suites and compression methods, and returns the server's first reply. The
 // ClientHello carries the extensions a Go server needs to pick an ECDHE suite
-// for an ECDSA or an RSA certificate (x25519 and P-256, uncompressed points,
-// ECDSA-P256, RSA-PSS and RSA PKCS#1 v1.5 signatures), plus renegotiation_info.
+// for an ECDSA or an RSA certificate (x25519, P-384, and P-256, uncompressed
+// points, ECDSA-P384, ECDSA-P256, RSA-PSS, and RSA PKCS#1 v1.5 signatures),
+// plus renegotiation_info.
 // An error means the probe itself failed, never that the server refused.
 func Offer(ctx context.Context, address string, suites []uint16, compression []uint8) (Answer, error) {
 	hello, err := clientHello(suites, compression)
@@ -100,9 +101,9 @@ func Offer(ctx context.Context, address string, suites []uint16, compression []u
 // 7.4.1.2) with a random 32-octet random and an empty session id.
 func clientHello(suites []uint16, compression []uint8) ([]byte, error) {
 	ext := make([]byte, 0, 64)
-	ext = appendExt(ext, extSupportedGroups, []byte{0x00, 0x04, 0x00, 0x1d, 0x00, 0x17})
+	ext = appendExt(ext, extSupportedGroups, []byte{0x00, 0x06, 0x00, 0x1d, 0x00, 0x18, 0x00, 0x17})
 	ext = appendExt(ext, extECPointFormats, []byte{0x01, 0x00})
-	ext = appendExt(ext, extSignatureAlgorithms, []byte{0x00, 0x06, 0x04, 0x03, 0x08, 0x04, 0x04, 0x01})
+	ext = appendExt(ext, extSignatureAlgorithms, []byte{0x00, 0x08, 0x05, 0x03, 0x04, 0x03, 0x08, 0x04, 0x04, 0x01})
 	ext = appendExt(ext, extExtendedMasterSecret, nil)
 	ext = appendExt(ext, extRenegotiationInfo, []byte{0x00})
 
