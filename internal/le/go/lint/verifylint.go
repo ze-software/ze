@@ -152,6 +152,9 @@ type runnerOps struct {
 	// listWorkers bounds concurrent `go list` flavor queries during planning.
 	// Zero or one runs sequentially (preserving single-threaded test fixtures).
 	listWorkers int
+	// pruneScopedFlavors skips additional matrix flavors during scoped planning
+	// when no unclaimed source file on disk under the scoped patterns can match.
+	pruneScopedFlavors bool
 }
 
 // listedPackage is the public go-list metadata used to distinguish authored
@@ -253,12 +256,13 @@ func newRunner(ctx context.Context, root string, chain gotoolchain.Toolchain, op
 
 func realRunnerOps() runnerOps {
 	return runnerOps{
-		lookPath:      exec.LookPath,
-		capture:       captureCommand,
-		stream:        streamCommand,
-		inputSnapshot: snapshotLintInputs,
-		inputChanges:  job.ChangedInputs,
-		listWorkers:   lintPlanWorkers(),
+		lookPath:           exec.LookPath,
+		capture:            captureCommand,
+		stream:             streamCommand,
+		inputSnapshot:      snapshotLintInputs,
+		inputChanges:       job.ChangedInputs,
+		listWorkers:        lintPlanWorkers(),
+		pruneScopedFlavors: true,
 	}
 }
 
@@ -435,7 +439,14 @@ func (r *Runner) plan(patterns []string, reportCoverage bool) (LintPlan, error) 
 	inputs := &planInputs{start: start, population: newLintPopulation(patterns)}
 	seen := make(map[string]bool)
 	base := basePasses()
-	if r.ops.listWorkers > 1 {
+	switch {
+	case r.shouldPruneScoped(reportCoverage, inputs):
+		scopedPasses, err := r.planScopedPasses(base, flavors, patterns, inputs, seen)
+		if err != nil {
+			return LintPlan{}, err
+		}
+		passes = append(passes, scopedPasses...)
+	case r.ops.listWorkers > 1:
 		allFlavors := make([]Flavor, 0, len(base)+len(flavors))
 		allFlavors = append(allFlavors, base...)
 		allFlavors = append(allFlavors, flavors...)
@@ -468,7 +479,7 @@ func (r *Runner) plan(patterns []string, reportCoverage bool) (LintPlan, error) 
 			}
 			passes = append(passes, r.passPlan(flavor, scope, len(scope) == 0))
 		}
-	} else {
+	default:
 		for _, flavor := range base {
 			packages, files, read, err := r.goList(flavor, patterns)
 			inputs.population.add(read)

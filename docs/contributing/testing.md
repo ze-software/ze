@@ -581,6 +581,15 @@ it under `GOOS=linux` for an architecture a pass builds for, with every
 project tag and `cgo` free. A file a Linux build could select that no pass
 linted still fails the run, including one that needs a tag no pass sets.
 
+For a scoped run (`./le go lint run scope "<pkg>"` over bounded
+checkout-relative patterns), the planner runs the two base `go list` passes
+first and checks the remaining unclaimed source files on disk against each
+additional flavor's `GOOS`, `GOARCH`, and effective build tags through
+`go/build`. Any flavor that cannot select an unclaimed file is skipped without
+spawning `go list`, preserving the full matrix order and falling back to
+querying every flavor when a pattern is unbounded or a file cannot be matched.
+<!-- source: internal/le/go/lint/scopeprune.go -- collectScopedCandidates, flavorCanSelectAny, selectScopedFlavors, planScopedPasses -->
+
 ### Waiting for the linter's own lock
 
 <!-- source: internal/le/go/lint/verifylint.go -- passPlan, allowSerial -->
