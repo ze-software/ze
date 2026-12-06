@@ -41,10 +41,17 @@ func executeTerminalEditorCommand(mgr *EditorManager, username string, path []st
 	}
 	answer.output = result.Output
 	if result.Feedback != "" {
-		answer.output = result.Feedback
 		switch cmd.Verb {
-		case verbShow, verbCompare, verbOption, verbLoad:
-			answer.output += "\n" + result.Output
+		case verbShow, verbCompare:
+			// A display's feedback is the editor's status line (the implied
+			// notice), which the CLI prints on stderr and its status bar. It
+			// stays out of the output, so a pipe after the display answers
+			// only the lines the pipe kept.
+			answer.notice = result.Feedback
+		case verbOption, verbLoad:
+			answer.output = result.Feedback + "\n" + result.Output
+		default:
+			answer.output = result.Feedback
 		}
 	}
 	answer.input = result.Input

@@ -150,6 +150,9 @@ func HandleGraphicalAction(mgr *EditorManager, schema *config.Schema, renderer *
 				BroadcastConfigChange(broker, username, "graphical configuration action")
 			}
 		}
+		// The actions pane has no message area, so a display's notice stays
+		// on the line above its output.
+		result.output = result.paneOutput()
 		status := http.StatusOK
 		if terminalCommandFailed(result.output) {
 			status = http.StatusBadRequest

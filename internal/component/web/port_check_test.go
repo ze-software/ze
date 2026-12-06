@@ -300,6 +300,7 @@ var webPortHandlers = map[string]string{
 	"post-login-ok.txt":                 portSecurityHeaders,
 
 	"post-cli-terminal.txt":           portCLITerminalKnowsShowBgp,
+	"get-config-download.txt":         "the interface and firewall backends the download carries are named kernel, where they were netlink and nft, since the data-plane compatibility guard renamed the retired selectors (1f82b2727d)",
 	"post-cli-mode.txt":               portCLIModeConfigRoots,
 	"get-admin-htmx.txt":              "fragment links encode schema paths as query values, and the mode switch labels Workbench experimental",
 	"post-cli.txt":                    "the CLI bar renders shared-editor show output and preserves the operator's context instead of changing it to the displayed path",

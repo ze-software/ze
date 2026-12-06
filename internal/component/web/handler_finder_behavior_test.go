@@ -163,7 +163,7 @@ func TestWebFinderHandlerBehavior(t *testing.T) {
 
 				// Follow the 303 redirect to GET /login and verify the login form preserves return_to.
 				loginRec := httptest.NewRecorder()
-				loginReq := httptest.NewRequest(http.MethodGet, loc, http.NoBody)
+				loginReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, loc, http.NoBody)
 				env.handler.ServeHTTP(loginRec, loginReq)
 				require.Equal(t, http.StatusOK, loginRec.Code)
 				doc := parseFinderHTML(t, loginRec.Body.String())

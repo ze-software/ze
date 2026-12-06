@@ -401,6 +401,9 @@ func dispatchCLICommand(w http.ResponseWriter, r *http.Request, cmd cliCommand, 
 		return
 	}
 	result := executeTerminalCommand(r.Context(), schema, mgr.snapshotTree(username), mgr, username, r.RemoteAddr, contextPath, terminalModeConfig, cmd, line, dispatch)
+	// The CLI bar's output pane has no message area, so a display's notice
+	// stays on the line above its output.
+	result.output = result.paneOutput()
 	if result.completion != nil {
 		defer result.completion.TransportComplete()
 	}

@@ -81,7 +81,7 @@ func TestGraphicalInspectionWordsImplied(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPost, "/config/action", strings.NewReader(tc.form.Encode()))
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/config/action", strings.NewReader(tc.form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			require.NoError(t, req.ParseForm())
 
@@ -94,7 +94,7 @@ func TestGraphicalInspectionWordsImplied(t *testing.T) {
 	}
 
 	// Invalid implied value is refused.
-	badInspect := httptest.NewRequest(http.MethodPost, "/config/action",
+	badInspect := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/config/action",
 		strings.NewReader(url.Values{"action": {"inspect"}, "source": {"candidate"}, "format": {"tree"}, "implied": {"bogus"}}.Encode()))
 	badInspect.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	require.NoError(t, badInspect.ParseForm())
@@ -103,7 +103,7 @@ func TestGraphicalInspectionWordsImplied(t *testing.T) {
 	require.Error(t, err)
 
 	// Metadata implied refuses non-candidate source.
-	badMeta := httptest.NewRequest(http.MethodPost, "/config/action",
+	badMeta := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/config/action",
 		strings.NewReader(url.Values{"action": {"inspect-metadata"}, "view": {"implied"}, "source": {"saved"}}.Encode()))
 	badMeta.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	require.NoError(t, badMeta.ParseForm())
