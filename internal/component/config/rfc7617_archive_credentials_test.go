@@ -51,7 +51,7 @@ func TestValidateArchiveUsername(t *testing.T) {
 	}
 	for _, user := range colonCases {
 		t.Run("colon/"+user, func(t *testing.T) {
-			src := buildArchiveTestConfig(testArchiveEntryName, testArchiveLocation, user, "", true, false)
+			src := buildArchiveTestConfig(testArchiveEntryName, user, "", true, false)
 			tree, parseErr := NewParser(schema).Parse(src)
 			require.NoError(t, parseErr)
 
@@ -81,7 +81,7 @@ func TestValidateArchiveUsername(t *testing.T) {
 	}
 	for _, tc := range ctrlCases {
 		t.Run("control/"+tc.name, func(t *testing.T) {
-			src := buildArchiveTestConfig(testArchiveEntryName, testArchiveLocation, tc.user, "", true, false)
+			src := buildArchiveTestConfig(testArchiveEntryName, tc.user, "", true, false)
 			tree, parseErr := NewParser(schema).Parse(src)
 			require.NoError(t, parseErr)
 
@@ -110,7 +110,7 @@ func TestValidateArchiveUsername(t *testing.T) {
 	}
 	for _, tc := range validCases {
 		t.Run("valid/"+tc.name, func(t *testing.T) {
-			src := buildArchiveTestConfig(testArchiveEntryName, testArchiveLocation, tc.user, "", true, false)
+			src := buildArchiveTestConfig(testArchiveEntryName, tc.user, "", true, false)
 			tree, parseErr := NewParser(schema).Parse(src)
 			require.NoError(t, parseErr)
 
@@ -170,7 +170,7 @@ func TestValidateArchivePassword(t *testing.T) {
 
 	for _, tc := range ctrlCases {
 		t.Run("plaintext/"+tc.name, func(t *testing.T) {
-			src := buildArchiveTestConfig(testArchiveEntryName, testArchiveLocation, "", tc.pass, false, true)
+			src := buildArchiveTestConfig(testArchiveEntryName, "", tc.pass, false, true)
 			tree, parseErr := NewParser(schema).Parse(src)
 			require.NoError(t, parseErr)
 
@@ -187,7 +187,7 @@ func TestValidateArchivePassword(t *testing.T) {
 		encoded, encErr := secret.Encode(rawTabSecret)
 		require.NoError(t, encErr)
 
-		src := buildArchiveTestConfig(testArchiveEntryName, testArchiveLocation, "", encoded, false, true)
+		src := buildArchiveTestConfig(testArchiveEntryName, "", encoded, false, true)
 		tree, parseErr := NewParser(schema).Parse(src)
 		require.NoError(t, parseErr)
 
@@ -212,7 +212,7 @@ func TestValidateArchivePassword(t *testing.T) {
 	}
 	for _, tc := range validCases {
 		t.Run("valid/"+tc.name, func(t *testing.T) {
-			src := buildArchiveTestConfig(testArchiveEntryName, testArchiveLocation, "", tc.pass, false, true)
+			src := buildArchiveTestConfig(testArchiveEntryName, "", tc.pass, false, true)
 			tree, parseErr := NewParser(schema).Parse(src)
 			require.NoError(t, parseErr)
 

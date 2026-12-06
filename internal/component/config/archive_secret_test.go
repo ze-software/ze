@@ -16,7 +16,8 @@ const (
 	testArchiveLocation  = "https://archive.example.com/configs"
 )
 
-func buildArchiveTestConfig(entryName, location, username, password string, setUser, setPass bool) string {
+func buildArchiveTestConfig(entryName, username, password string, setUser, setPass bool) string {
+	const location = testArchiveLocation
 	var tb textbuf.Buffer
 	tb.Str("system {\n\tarchive ").Str(entryName).Str(" {\n\t\tlocation ").
 		Str(quoteArchiveTestValue(location)).Str(";\n")
@@ -76,7 +77,7 @@ func TestArchivePasswordSensitiveSurfaces(t *testing.T) {
 	schema, err := YANGSchema()
 	require.NoError(t, err)
 
-	src := buildArchiveTestConfig(testArchiveEntryName, testArchiveLocation, plainUser, plainPass, true, true)
+	src := buildArchiveTestConfig(testArchiveEntryName, plainUser, plainPass, true, true)
 	tree, err := NewParser(schema).Parse(src)
 	require.NoError(t, err)
 
@@ -189,7 +190,7 @@ func TestArchiveCredentialLengthBounds(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			src := buildArchiveTestConfig("bounds", testArchiveLocation, tc.username, tc.password, tc.setUser, tc.setPass)
+			src := buildArchiveTestConfig("bounds", tc.username, tc.password, tc.setUser, tc.setPass)
 			_, parseErr := NewParser(schema).Parse(src)
 			if tc.wantError {
 				assert.Error(t, parseErr)
