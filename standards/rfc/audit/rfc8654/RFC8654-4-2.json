@@ -1,16 +1,17 @@
 {
-  "note": "Non-compliant: an UPDATE on the wire larger than the negotiated maximum. TestSendUpdateWithSplitBoundsAnOversizePayload drives Peer.sendUpdateWithSplit with an over-4096 payload to a non-extended peer and asserts every wire frame length <= 4096 with the NLRI preserved; TestSendUpdateWithSplitTracksTheNegotiatedMaximum asserts the bound is 65535 when negotiated; BuildUnicastWithMaxSize refuses an oversize build (ErrUpdateTooLarge). Both polarities.",
+  "note": "Independent rejudgment against full RFC 8654 Section 4 (\"Applications generating information that might be encapsulated within BGP messages MUST limit the size of their payload to take the maximum message size into account.\") after adding TestBuildOpenRefusesOver4096. All 10 tagged tests across 4 files were read with their producers. UPDATE generation bounds are enforced by Peer.sendUpdateWithSplit + Splitter.Split (TestSendUpdateWithSplitBoundsAnOversizePayload splits >4096 to <=4096 preserving full attributes and NLRI; TestSendUpdateWithSplitLeavesAFittingPayloadWhole keeps fitting payloads whole; TestSendUpdateWithSplitTracksTheNegotiatedMaximum raises the bound to 65535 when negotiated; TestSplitUpdate_VPNChunksFitMaxMessageSize enforces 4096 including VPN RD overhead), grouped plugin-route packing via sendPluginRoutesVia/packNLRIs (TestSendPluginRoutesBoundsAnOversizeGroup, TestSendPluginRoutesLeavesAFittingGroupWhole, TestSendPluginRoutesTracksTheNegotiatedMaximum), and UpdateBuilder.buildUnicastWithMaxSize (TestBuildUnicast_MaxSize_Fits, TestBuildUnicast_MaxSize_TooLarge). Newly tagged negative TestBuildOpenRefusesOver4096 isolates the 4096-octet OPEN ceiling in buildOpenMessage/Session.sendOpen/ValidatePeerOpenSize using valid RFC 9072 extended OPEN capability lists differing by 1 octet: 4096 builds, writes exactly 4096 bytes, and validates, while 4097 returns ErrOpenTooLarge (*OpenTooLargeError with Size=4097, Limit=4096, non-empty Capabilities), writes 0 bytes to the wire, leaves s.proposal nil, and fails ValidatePeerOpenSize. Removing openLen > message.MaxMsgLen in buildOpenMessage immediately fails the 4097 subtest (its discrimination record is a whole-body revert on buildOpenMessage). Both polarities are genuinely distinct and enforced.",
   "requirement_sha": "a3e1fd65268f54e7",
   "tests": {
     "internal/component/bgp/message/rfc8654_update_split_test.go::TestSplitUpdate_VPNChunksFitMaxMessageSize": "ecb979ab4ffb5948",
-    "internal/component/bgp/message/update_build_test.go::TestBuildUnicast_MaxSize_Fits": "afd14a1be985cdbf",
-    "internal/component/bgp/message/update_build_test.go::TestBuildUnicast_MaxSize_TooLarge": "afd14a1be985cdbf",
+    "internal/component/bgp/message/update_build_test.go::TestBuildUnicast_MaxSize_Fits": "327dbf9208782dce",
+    "internal/component/bgp/message/update_build_test.go::TestBuildUnicast_MaxSize_TooLarge": "327dbf9208782dce",
     "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendPluginRoutesBoundsAnOversizeGroup": "daf17dbc12a4e50a",
     "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendPluginRoutesLeavesAFittingGroupWhole": "daf17dbc12a4e50a",
     "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendPluginRoutesTracksTheNegotiatedMaximum": "daf17dbc12a4e50a",
     "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendUpdateWithSplitBoundsAnOversizePayload": "daf17dbc12a4e50a",
     "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendUpdateWithSplitLeavesAFittingPayloadWhole": "daf17dbc12a4e50a",
-    "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendUpdateWithSplitTracksTheNegotiatedMaximum": "daf17dbc12a4e50a"
+    "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendUpdateWithSplitTracksTheNegotiatedMaximum": "daf17dbc12a4e50a",
+    "internal/component/bgp/reactor/rfc8654_session_open_size_test.go::TestBuildOpenRefusesOver4096": "7b15bef41ef9f9d0"
   },
   "units": {
     "internal/component/bgp/message/rfc8654_update_split_test.go::TestSplitUpdate_VPNChunksFitMaxMessageSize": "4efbe639d79d5b32",
@@ -21,7 +22,8 @@
     "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendPluginRoutesTracksTheNegotiatedMaximum": "39a63c8b63ac95f4",
     "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendUpdateWithSplitBoundsAnOversizePayload": "d0b51a677c8ccf29",
     "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendUpdateWithSplitLeavesAFittingPayloadWhole": "4680d54e0c90591d",
-    "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendUpdateWithSplitTracksTheNegotiatedMaximum": "2582754ce6cc96e4"
+    "internal/component/bgp/reactor/rfc8654_max_message_size_test.go::TestSendUpdateWithSplitTracksTheNegotiatedMaximum": "2582754ce6cc96e4",
+    "internal/component/bgp/reactor/rfc8654_session_open_size_test.go::TestBuildOpenRefusesOver4096": "63af1413c7b62c7f"
   },
   "verdict": "enforced"
 }
