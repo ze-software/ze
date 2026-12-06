@@ -15,6 +15,8 @@ import (
 	"go.fd.io/govpp/binapi/ip"
 	"go.fd.io/govpp/binapi/mpls"
 
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/replay"
 )
@@ -214,9 +216,15 @@ func TestFibVPPLabelTTLUniform(t *testing.T) {
 	require.NoError(t, w.apply(swapEntry(100, []uint32{200, 201})))
 	require.NoError(t, w.apply(mplsfib.Entry{Action: mplsfib.ActionAdd, Op: mplsfib.OpPop, InLabel: 101,
 		NextHop: netip.MustParseAddr("192.0.2.1"), Source: 1}))
-	require.NoError(t, w.apply(mplsfib.Entry{Action: mplsfib.ActionAdd, Op: mplsfib.OpPush,
-		FEC: netip.MustParsePrefix("198.51.100.0/24"), OutLabels: []uint32{300},
-		NextHop: netip.MustParseAddr("192.0.2.1"), Source: 1}))
+	w.fib.processEvent(&incomingBatch{
+		Family: family.IPv4Unicast,
+		Changes: []incomingChange{{
+			Action:  routeaction.Add,
+			Prefix:  netip.MustParsePrefix("198.51.100.0/24"),
+			NextHop: netip.MustParseAddr("192.0.2.1"),
+			Labels:  []uint32{300},
+		}},
+	})
 	var paths []fib_types.FibPath
 	for _, m := range w.ch.requests {
 		switch req := m.(type) {
@@ -379,14 +387,20 @@ func TestFibVPPLabelAckWithoutWriter(t *testing.T) {
 	assert.NotErrorIs(t, err, cause)
 }
 
-// VALIDATES: AC-29 -- flush removes every label route and push entry the
+// VALIDATES: AC-29 -- flush removes every label route and labeled IP route the
 // writer installed, with the IP routes. Method: install, then flushRoutes.
 func TestFibVPPFlushRemovesLabelEntries(t *testing.T) {
 	w := newLabelWriter(t, 0)
 	require.NoError(t, w.apply(swapEntry(100, []uint32{200})))
-	require.NoError(t, w.apply(mplsfib.Entry{Action: mplsfib.ActionAdd, Op: mplsfib.OpPush,
-		FEC: netip.MustParsePrefix("198.51.100.0/24"), OutLabels: []uint32{300},
-		NextHop: netip.MustParseAddr("192.0.2.1"), Source: 1}))
+	w.fib.processEvent(&incomingBatch{
+		Family: family.IPv4Unicast,
+		Changes: []incomingChange{{
+			Action:  routeaction.Add,
+			Prefix:  netip.MustParsePrefix("198.51.100.0/24"),
+			NextHop: netip.MustParseAddr("192.0.2.1"),
+			Labels:  []uint32{300},
+		}},
+	})
 	before := len(w.ch.requests)
 	w.fib.flushRoutes()
 	var labelDels, ipDels int
@@ -405,5 +419,5 @@ func TestFibVPPFlushRemovesLabelEntries(t *testing.T) {
 	assert.Equal(t, 2, labelDels)
 	assert.Equal(t, 1, ipDels)
 	assert.Empty(t, w.fib.labelOwners)
-	assert.Empty(t, w.fib.labelPushes)
+	assert.Empty(t, w.fib.mplsInstalled)
 }

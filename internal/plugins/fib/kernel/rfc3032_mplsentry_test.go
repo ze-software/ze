@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 )
 
@@ -18,7 +19,7 @@ type mplsSwapRec struct {
 }
 
 // mplsMockBackend implements routeBackend, richRouteBackend (promoted) and
-// mplsBackend so handleMPLSEntry can dispatch push (rich) and swap/pop (MPLS).
+// mplsBackend so tests can verify labeled IP routes and AF_MPLS swap/pop.
 type mplsMockBackend struct {
 	*richMockBackend
 	swapsAdded   []mplsSwapRec
@@ -39,19 +40,39 @@ func newMPLSMockBackend() *mplsMockBackend {
 	return &mplsMockBackend{richMockBackend: newRichMockBackend()}
 }
 
-// VALIDATES: AC-4 -- a push entry programs an IP route with the imposed label
-// stack via the rich-route backend and is tracked for the gauge.
+// mplsContextMockBackend extends mplsMockBackend with mplsContextBackend so
+// private-table OpPush handling can be verified without Linux netlink.
+type mplsContextMockBackend struct {
+	*mplsMockBackend
+	contextsAdded []RichRoute
+}
+
+func (m *mplsContextMockBackend) addMPLSContext(r RichRoute) error { //nolint:unparam // mock satisfies the mplsContextBackend error contract
+	m.contextsAdded = append(m.contextsAdded, r)
+	return nil
+}
+
+func (m *mplsContextMockBackend) delMPLSContext(_ netip.Prefix, _ uint32) error { //nolint:unparam // mock satisfies the mplsContextBackend error contract
+	return nil
+}
+
+func (m *mplsContextMockBackend) mplsContextCount() int {
+	return len(m.contextsAdded)
+}
+
+// VALIDATES: AC-4 -- a labeled table-0 push arriving from sysrib programs an
+// IP route with the imposed label stack via the rich-route backend and is
+// tracked for the gauge.
 func TestHandleMPLSEntryPush(t *testing.T) {
 	mb := newMPLSMockBackend()
 	f := newFIBKernel(mb)
 
-	f.handleMPLSEntry(&mplsfibevents.EntryBatch{Entries: []mplsfibevents.Entry{{
-		Action:    mplsfibevents.ActionAdd,
-		Op:        mplsfibevents.OpPush,
-		FEC:       netip.MustParsePrefix("10.0.0.9/32"),
-		OutLabels: []uint32{16000},
-		NextHop:   netip.MustParseAddr("10.0.0.5"),
-	}}})
+	f.processEvent(makeSysribPayload([]incomingChange{{
+		Action:  routeaction.Add,
+		Prefix:  netip.MustParsePrefix("10.0.0.9/32"),
+		Labels:  []uint32{16000},
+		NextHop: netip.MustParseAddr("10.0.0.5"),
+	}}))
 
 	// First install uses Add (RouteAdd) so it fails safe on a foreign route rather
 	// than clobbering it; it does not Replace.
@@ -65,25 +86,52 @@ func TestHandleMPLSEntryPush(t *testing.T) {
 
 // TestHandleMPLSEntryPushImplicitNull: a push whose stack is empty, because the
 // producer's downstream label was Implicit NULL, installs the FEC as a plain
-// IP route via the next hop instead of being refused.
+// IP route via the next hop instead of being refused — both on table 0 via
+// sysrib and on a private push context via (mpls-fib, entry).
 //
 // RFC requirement: RFC3032-2.1-1 positive -- a push entry whose label stack is empty (the Implicit NULL label was dropped) installs the FEC as a route via the next hop with no label: 3 never appears in the encapsulation.
 func TestHandleMPLSEntryPushImplicitNull(t *testing.T) {
+	fec := netip.MustParsePrefix("10.0.0.9/32")
+	nh := netip.MustParseAddr("10.0.0.5")
+
+	// (a) Table-0 Implicit NULL route arrives via sysrib with empty Labels and
+	// installs as a plain IP route via the next hop with no MPLS encap.
 	mb := newMPLSMockBackend()
 	f := newFIBKernel(mb)
 
-	f.handleMPLSEntry(&mplsfibevents.EntryBatch{Entries: []mplsfibevents.Entry{{
-		Action:  mplsfibevents.ActionAdd,
-		Op:      mplsfibevents.OpPush,
-		FEC:     netip.MustParsePrefix("10.0.0.9/32"),
-		NextHop: netip.MustParseAddr("10.0.0.5"),
-	}}})
+	f.processEvent(makeSysribPayload([]incomingChange{{
+		Action:  routeaction.Add,
+		Prefix:  fec,
+		NextHop: nh,
+	}}))
 
-	require.Len(t, mb.richAdded, 1, "the empty stack is installed, not refused")
-	assert.Equal(t, netip.MustParsePrefix("10.0.0.9/32"), mb.richAdded[0].Prefix)
-	assert.Equal(t, netip.MustParseAddr("10.0.0.5"), mb.richAdded[0].NextHop, "forwarded via the next hop")
-	assert.Empty(t, mb.richAdded[0].Labels, "no label is imposed")
-	assert.True(t, f.mplsInstalled["10.0.0.9/32"], "tracked so the withdraw removes it")
+	assert.Equal(t, nh.String(), mb.added[fec.String()], "table-0 Implicit NULL route is installed via the next hop")
+	assert.Empty(t, mb.richAdded, "no MPLS encap or label 3 is imposed on table-0 Implicit NULL route")
+	assert.Equal(t, nh.String(), f.installed[fec.String()], "tracked so the withdraw removes it")
+	assert.Empty(t, f.mplsInstalled, "unlabeled Implicit NULL route carries no MPLS encap")
+
+	// (b) Private-table OpPush with empty OutLabels via (mpls-fib, entry)
+	// installs the private context with empty Labels and the next hop.
+	ctxMB := &mplsContextMockBackend{mplsMockBackend: newMPLSMockBackend()}
+	ctxF := newFIBKernel(ctxMB)
+	var ackErr error
+	ctxF.handleMPLSEntry(&mplsfibevents.EntryBatch{
+		Entries: []mplsfibevents.Entry{{
+			Action:  mplsfibevents.ActionAdd,
+			Op:      mplsfibevents.OpPush,
+			TableID: 0x5a000001,
+			FEC:     fec,
+			NextHop: nh,
+		}},
+		Acknowledge: func(err error) { ackErr = err },
+	})
+
+	require.NoError(t, ackErr, "private-table empty push stack is installed, not refused")
+	require.Len(t, ctxMB.contextsAdded, 1, "private context installed")
+	assert.Equal(t, uint32(0x5a000001), ctxMB.contextsAdded[0].TableID)
+	assert.Equal(t, fec, ctxMB.contextsAdded[0].Prefix)
+	assert.Equal(t, nh, ctxMB.contextsAdded[0].NextHop, "forwarded via the next hop")
+	assert.Empty(t, ctxMB.contextsAdded[0].Labels, "no label is imposed")
 }
 
 // VALIDATES: mpls-2 -- re-advertising a FEC with a new label Replaces ze's own
@@ -92,16 +140,20 @@ func TestHandleMPLSEntryPushRelabel(t *testing.T) {
 	mb := newMPLSMockBackend()
 	f := newFIBKernel(mb)
 	fec := netip.MustParsePrefix("10.0.0.9/32")
+	nh := netip.MustParseAddr("10.0.0.5")
 
-	for _, label := range []uint32{16000, 17000} {
-		f.handleMPLSEntry(&mplsfibevents.EntryBatch{Entries: []mplsfibevents.Entry{{
-			Action:    mplsfibevents.ActionAdd,
-			Op:        mplsfibevents.OpPush,
-			FEC:       fec,
-			OutLabels: []uint32{label},
-			NextHop:   netip.MustParseAddr("10.0.0.5"),
-		}}})
-	}
+	f.processEvent(makeSysribPayload([]incomingChange{{
+		Action:  routeaction.Add,
+		Prefix:  fec,
+		Labels:  []uint32{16000},
+		NextHop: nh,
+	}}))
+	f.processEvent(makeSysribPayload([]incomingChange{{
+		Action:  routeaction.Update,
+		Prefix:  fec,
+		Labels:  []uint32{17000},
+		NextHop: nh,
+	}}))
 
 	require.Len(t, mb.richAdded, 1, "first install uses Add")
 	assert.Equal(t, []uint32{16000}, mb.richAdded[0].Labels)

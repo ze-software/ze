@@ -23,7 +23,9 @@ import (
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/test/userns"
 )
 
@@ -352,13 +354,12 @@ func TestMPLSIntegration_Push(t *testing.T) {
 		setupDummyLink(t, h)
 
 		f := newFIBKernel(newTestBackend(h))
-		f.handleMPLSEntry(&mplsfibevents.EntryBatch{Entries: []mplsfibevents.Entry{{
-			Action:    mplsfibevents.ActionAdd,
-			Op:        mplsfibevents.OpPush,
-			FEC:       netip.MustParsePrefix("10.9.0.0/24"),
-			OutLabels: []uint32{300},
-			NextHop:   netip.MustParseAddr("10.0.0.2"),
-		}}})
+		f.processEvent(makeSysribPayload([]incomingChange{{
+			Action:  routeaction.Add,
+			Prefix:  netip.MustParsePrefix("10.9.0.0/24"),
+			Labels:  []uint32{300},
+			NextHop: netip.MustParseAddr("10.0.0.2"),
+		}}))
 
 		routes, err := h.RouteList(nil, netlink.FAMILY_V4)
 		require.NoError(t, err)
@@ -376,11 +377,10 @@ func TestMPLSIntegration_Push(t *testing.T) {
 		assert.Equal(t, []int{300}, enc.Labels)
 
 		// Withdraw removes the push route.
-		f.handleMPLSEntry(&mplsfibevents.EntryBatch{Entries: []mplsfibevents.Entry{{
-			Action: mplsfibevents.ActionRemove,
-			Op:     mplsfibevents.OpPush,
-			FEC:    netip.MustParsePrefix("10.9.0.0/24"),
-		}}})
+		f.processEvent(makeSysribPayload([]incomingChange{{
+			Action: routeaction.Withdraw,
+			Prefix: netip.MustParsePrefix("10.9.0.0/24"),
+		}}))
 		routes, err = h.RouteList(nil, netlink.FAMILY_V4)
 		require.NoError(t, err)
 		for i := range routes {
@@ -407,12 +407,11 @@ func TestMPLSIntegration_PushImplicitNull(t *testing.T) {
 		setupDummyLink(t, h)
 
 		f := newFIBKernel(newTestBackend(h))
-		f.handleMPLSEntry(&mplsfibevents.EntryBatch{Entries: []mplsfibevents.Entry{{
-			Action:  mplsfibevents.ActionAdd,
-			Op:      mplsfibevents.OpPush,
-			FEC:     netip.MustParsePrefix("10.9.0.0/24"),
+		f.processEvent(makeSysribPayload([]incomingChange{{
+			Action:  routeaction.Add,
+			Prefix:  netip.MustParsePrefix("10.9.0.0/24"),
 			NextHop: netip.MustParseAddr("10.0.0.2"),
-		}}})
+		}}))
 
 		routes, err := h.RouteList(nil, netlink.FAMILY_V4)
 		require.NoError(t, err)
@@ -427,11 +426,10 @@ func TestMPLSIntegration_PushImplicitNull(t *testing.T) {
 		assert.Nil(t, plain.Encap, "Implicit NULL imposes no label")
 		assert.Equal(t, "10.0.0.2", plain.Gw.String(), "forwarded via the next hop")
 
-		f.handleMPLSEntry(&mplsfibevents.EntryBatch{Entries: []mplsfibevents.Entry{{
-			Action: mplsfibevents.ActionRemove,
-			Op:     mplsfibevents.OpPush,
-			FEC:    netip.MustParsePrefix("10.9.0.0/24"),
-		}}})
+		f.processEvent(makeSysribPayload([]incomingChange{{
+			Action: routeaction.Withdraw,
+			Prefix: netip.MustParsePrefix("10.9.0.0/24"),
+		}}))
 		routes, err = h.RouteList(nil, netlink.FAMILY_V4)
 		require.NoError(t, err)
 		for i := range routes {
@@ -460,9 +458,9 @@ func pushEncapLabels(t *testing.T, h *netlink.Handle, dst string) []int { //noli
 	return nil
 }
 
-// VALIDATES: mpls-2 -- an MPLS push for a prefix another FIB writer already owns
-// does NOT clobber that route (first install uses RouteAdd, which fails EEXIST).
-// The MPLS push bypasses sysrib arbitration, so it must not stomp foreign routes.
+// VALIDATES: mpls-2 -- a labeled IP push for a prefix another FIB writer
+// already owns does NOT clobber that route (first install uses RouteAdd, which
+// fails EEXIST).
 func TestMPLSIntegration_PushNoClobberForeignRoute(t *testing.T) {
 	if !userns.Enter(t) {
 		return
@@ -479,11 +477,12 @@ func TestMPLSIntegration_PushNoClobberForeignRoute(t *testing.T) {
 		addProtocolRoute(t, h, "10.9.0.0/24", "10.0.0.2", foreignProto)
 
 		f := newFIBKernel(newTestBackend(h))
-		f.handleMPLSEntry(&mplsfibevents.EntryBatch{Entries: []mplsfibevents.Entry{{
-			Action: mplsfibevents.ActionAdd, Op: mplsfibevents.OpPush,
-			FEC: netip.MustParsePrefix("10.9.0.0/24"), OutLabels: []uint32{300},
+		f.processEvent(makeSysribPayload([]incomingChange{{
+			Action:  routeaction.Add,
+			Prefix:  netip.MustParsePrefix("10.9.0.0/24"),
+			Labels:  []uint32{300},
 			NextHop: netip.MustParseAddr("10.0.0.2"),
-		}}})
+		}}))
 
 		routes, err := h.RouteList(nil, netlink.FAMILY_V4)
 		require.NoError(t, err)
@@ -517,15 +516,165 @@ func TestMPLSIntegration_PushRelabel(t *testing.T) {
 		fec := netip.MustParsePrefix("10.9.0.0/24")
 		nh := netip.MustParseAddr("10.0.0.2")
 
-		f.handleMPLSEntry(&mplsfibevents.EntryBatch{Entries: []mplsfibevents.Entry{{
-			Action: mplsfibevents.ActionAdd, Op: mplsfibevents.OpPush, FEC: fec, OutLabels: []uint32{300}, NextHop: nh,
-		}}})
+		f.processEvent(makeSysribPayload([]incomingChange{{
+			Action: routeaction.Add, Prefix: fec, Labels: []uint32{300}, NextHop: nh,
+		}}))
 		require.Equal(t, []int{300}, pushEncapLabels(t, h, "10.9.0.0/24"), "initial label")
 
 		// Relabel the same FEC.
-		f.handleMPLSEntry(&mplsfibevents.EntryBatch{Entries: []mplsfibevents.Entry{{
-			Action: mplsfibevents.ActionAdd, Op: mplsfibevents.OpPush, FEC: fec, OutLabels: []uint32{400}, NextHop: nh,
-		}}})
+		f.processEvent(makeSysribPayload([]incomingChange{{
+			Action: routeaction.Update, Prefix: fec, Labels: []uint32{400}, NextHop: nh,
+		}}))
 		require.Equal(t, []int{400}, pushEncapLabels(t, h, "10.9.0.0/24"), "relabel must update the kernel route")
+	})
+}
+
+func requireMPLSSwapOutLabels(t *testing.T, h *netlink.Handle, inLabel int) []int {
+	t.Helper()
+	route, ok := mplsRoutes(t, h)[inLabel]
+	require.True(t, ok, "AF_MPLS route for in-label %d not found in kernel", inLabel)
+	require.NotNil(t, route.NewDst, "AF_MPLS route %d has nil NewDst", inLabel)
+	dst, ok := route.NewDst.(*netlink.MPLSDestination)
+	require.True(t, ok, "AF_MPLS route %d NewDst is %T, want *netlink.MPLSDestination", inLabel, route.NewDst)
+	return dst.Labels
+}
+
+// TestMPLSIntegration_LeftoverLabelReclaimedByNextWriter exercises real Linux
+// AF_MPLS persistence, restart reclaim, cross-source refusal, stale sweep, and
+// stop flush across two fibKernel writers sharing one netns and label-owner
+// state store.
+//
+// VALIDATES: spec-fib-kernel-label-ownership AC-12, AC-13, AC-14, AC-19 -- a
+// restarting fibKernel lists protocol-250 AF_MPLS in-labels at startupSweep,
+// refuses another source with EEXIST without touching the kernel, lets the
+// saved source reclaim its in-label in place, sweeps unreclaimed attributed
+// in-labels from the kernel and store, and flushes reclaimed AF_MPLS entries
+// when stopped with flush-on-stop true.
+// PREVENTS: EEXIST refusals on restarting fib-kernel's own AF_MPLS entries,
+// orphaned AF_MPLS entries after restart reconvergence, or AF_MPLS leaks on
+// flush-on-stop true.
+func TestMPLSIntegration_LeftoverLabelReclaimedByNextWriter(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	loadMPLSModules(t)
+	withNetNS(t, func() {
+		report.ResetForTest()
+		t.Cleanup(report.ResetForTest)
+
+		h, err := netlink.NewHandle()
+		require.NoError(t, err)
+		defer h.Close()
+		enableNetnsMPLS(t)
+		setupDummyLink(t, h)
+
+		const (
+			labelReclaimed uint32 = 16201
+			labelSwept     uint32 = 16202
+			sourceSaved    uint16 = 2
+			sourceOther    uint16 = 1
+		)
+		nh := netip.MustParseAddr("10.0.0.2")
+		store := newFakeLabelOwnerStore()
+
+		// 1. First fibKernel installs two AF_MPLS swaps for source 2 and stops
+		// with flush-on-stop false (both entries stay in the Linux AF_MPLS table).
+		first := newFIBKernel(newTestBackend(h))
+		first.setLabelOwnerStore(store)
+		var ackErr error
+		first.handleMPLSEntry(&mplsfibevents.EntryBatch{
+			Entries: []mplsfibevents.Entry{
+				{
+					Action:    mplsfibevents.ActionAdd,
+					Op:        mplsfibevents.OpSwap,
+					InLabel:   labelReclaimed,
+					OutLabels: []uint32{2001},
+					NextHop:   nh,
+					Source:    sourceSaved,
+				},
+				{
+					Action:    mplsfibevents.ActionAdd,
+					Op:        mplsfibevents.OpSwap,
+					InLabel:   labelSwept,
+					OutLabels: []uint32{2002},
+					NextHop:   nh,
+					Source:    sourceSaved,
+				},
+			},
+			Acknowledge: func(err error) { ackErr = err },
+		})
+		require.NoError(t, ackErr)
+		require.Equal(t, []int{2001}, requireMPLSSwapOutLabels(t, h, int(labelReclaimed)))
+		require.Equal(t, []int{2002}, requireMPLSSwapOutLabels(t, h, int(labelSwept)))
+
+		// Simulate stop with flush-on-stop false: admit no more writes, flush
+		// dirty store buckets, remove no kernel AF_MPLS entries.
+		first.beginStop()
+		first.flushDirtyLabelOwnerBuckets()
+		require.Equal(t, []int{2001}, requireMPLSSwapOutLabels(t, h, int(labelReclaimed)))
+		require.Equal(t, []int{2002}, requireMPLSSwapOutLabels(t, h, int(labelSwept)))
+		require.Equal(t, map[uint32]uint16{labelReclaimed: sourceSaved, labelSwept: sourceSaved},
+			store.bucketMap(t, labelOwnerBucket(labelReclaimed)))
+
+		// 2. Second fibKernel opens against the same netns and state store.
+		second := newFIBKernel(newTestBackend(h))
+		second.setLabelOwnerStore(store)
+		stale := second.startupSweep()
+		require.True(t, second.hasStaleMPLS(), "startupSweep must record leftover protocol-250 AF_MPLS in-labels")
+
+		// 3. AC-13: another source (1) trying to add 16201 is refused with EEXIST
+		// without touching the real kernel entry.
+		second.handleMPLSEntry(&mplsfibevents.EntryBatch{
+			Entries: []mplsfibevents.Entry{{
+				Action:    mplsfibevents.ActionAdd,
+				Op:        mplsfibevents.OpSwap,
+				InLabel:   labelReclaimed,
+				OutLabels: []uint32{3001},
+				NextHop:   nh,
+				Source:    sourceOther,
+			}},
+			Acknowledge: func(err error) { ackErr = err },
+		})
+		require.ErrorIs(t, ackErr, unix.EEXIST, "other source must be refused with EEXIST over saved-source leftover")
+		assert.Equal(t, []int{2001}, requireMPLSSwapOutLabels(t, h, int(labelReclaimed)),
+			"refused other-source add must leave kernel AF_MPLS entry untouched")
+
+		// 4. AC-12: saved source (2) reclaims 16201 cleanly in place with new out-label 2101.
+		second.handleMPLSEntry(&mplsfibevents.EntryBatch{
+			Entries: []mplsfibevents.Entry{{
+				Action:    mplsfibevents.ActionAdd,
+				Op:        mplsfibevents.OpSwap,
+				InLabel:   labelReclaimed,
+				OutLabels: []uint32{2101},
+				NextHop:   nh,
+				Source:    sourceSaved,
+			}},
+			Acknowledge: func(err error) { ackErr = err },
+		})
+		require.NoError(t, ackErr, "saved source must reclaim its own leftover AF_MPLS in-label without EEXIST")
+		assert.Equal(t, []int{2101}, requireMPLSSwapOutLabels(t, h, int(labelReclaimed)),
+			"reclaimed AF_MPLS entry must reflect updated out-label in kernel")
+
+		// 5. AC-14: sweepStale removes unreclaimed 16202 from kernel and store
+		// while leaving reclaimed 16201 intact.
+		second.sweepStale(stale)
+		routes := mplsRoutes(t, h)
+		_, stillHasSwept := routes[int(labelSwept)]
+		assert.False(t, stillHasSwept, "unreclaimed attributed in-label 16202 must be swept from kernel")
+		assert.Equal(t, []int{2101}, requireMPLSSwapOutLabels(t, h, int(labelReclaimed)),
+			"reclaimed in-label 16201 must survive stale sweep")
+		assert.Equal(t, map[uint32]uint16{labelReclaimed: sourceSaved},
+			store.bucketMap(t, labelOwnerBucket(labelReclaimed)),
+			"store must drop swept 16202 and retain reclaimed 16201")
+
+		// 6. AC-19: stopping second fibKernel with flush-on-stop true removes
+		// reclaimed 16201 from the kernel and forgets it in the store.
+		second.beginStop()
+		second.flushRoutes()
+		routes = mplsRoutes(t, h)
+		_, stillHasReclaimed := routes[int(labelReclaimed)]
+		assert.False(t, stillHasReclaimed, "flushRoutes must remove reclaimed AF_MPLS in-label 16201 from kernel")
+		assert.Nil(t, store.bucketMap(t, labelOwnerBucket(labelReclaimed)),
+			"flushRoutes must forget flushed AF_MPLS in-label from store")
 	})
 }

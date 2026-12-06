@@ -37,7 +37,7 @@ var fibBackupDiagnosticCode = diagnostic.CodeMeta{
 		"installed routes. The kernel carries only the primary path of these routes. The backup is not used " +
 		"when the primary link fails: traffic recovers only when the routing protocol converges again. " +
 		"The backups are shown by ze show ospf route fast-reroute.",
-	Examples: []string{"ze show warnings source fib", "ze show diagnostic " + reportCodeFIBBackupNotProgrammed},
+	Examples: []string{exampleShowWarnings, "ze show diagnostic " + reportCodeFIBBackupNotProgrammed},
 }
 
 // trackBackupLocked records whether the route just programmed for pfx holds a

@@ -11,7 +11,6 @@ package fibvpp
 import (
 	"errors"
 	"fmt"
-	"net/netip"
 	"syscall"
 
 	"github.com/ze-software/ze/internal/core/mplsfib"
@@ -53,7 +52,9 @@ func (f *fibVPP) applyLabelEntryLocked(e *mplsfib.Entry) error {
 	if err := mplsfib.ValidateEntry(e); err != nil {
 		return err
 	}
-	if e.Op == mplsfib.OpPush && e.TableID != 0 {
+	// ValidateEntry already refused table-0 OpPush, so any OpPush reaching here
+	// selects a nonzero private table.
+	if e.Op == mplsfib.OpPush {
 		return fmt.Errorf("mpls-fib: push for %s selects private table %#x, an RSVP-TE facility-backup "+
 			"context chosen by packet mark, and VPP has no packet-mark forwarding context", e.FEC, e.TableID)
 	}
@@ -75,7 +76,7 @@ func (f *fibVPP) applyLabelEntryLocked(e *mplsfib.Entry) error {
 func (f *fibVPP) addLabelEntryLocked(e *mplsfib.Entry) error {
 	switch e.Op {
 	case mplsfib.OpPush:
-		return f.addLabelPushLocked(e)
+		return fmt.Errorf("mpls-fib: fib-vpp refuses push for %s (table %#x)", e.FEC, e.TableID)
 	case mplsfib.OpSwap, mplsfib.OpPop:
 		owner, installed := f.labelOwners[e.InLabel]
 		if installed && owner != e.Source {
@@ -111,43 +112,10 @@ func (f *fibVPP) addLabelEntryLocked(e *mplsfib.Entry) error {
 	return nil
 }
 
-// addLabelPushLocked programs a push at table zero: an imposed stack takes the
-// labeled route path, an empty one the plain route path.
-func (f *fibVPP) addLabelPushLocked(e *mplsfib.Entry) error {
-	if !e.FEC.IsValid() {
-		return fmt.Errorf("mpls-fib: cannot program push without a valid FEC (got %s)", e.FEC)
-	}
-	f.warnPathMTULocked(e)
-	var err error
-	if len(e.OutLabels) > 0 {
-		// RFC 3032 Section 2.4.3
-		err = f.mplsBackend.addMPLSRoute(e.FEC, e.NextHop, e.OutLabels)
-	} else {
-		// RFC 3032 Section 2.1: the downstream label was Implicit NULL, so
-		// the FEC leaves as plain IP toward the next hop.
-		err = f.backend.addRoute(e.FEC, e.NextHop)
-	}
-	if err != nil {
-		logger().Error("fib-vpp: mpls push install failed", "fec", e.FEC, "error", err,
-			"code", mplsfib.CodeDoctorNoWriter)
-		return err
-	}
-	f.labelPushes[e.FEC] = len(e.OutLabels) > 0
-	f.countLabelInstallLocked()
-	return nil
-}
-
 func (f *fibVPP) delLabelEntryLocked(e *mplsfib.Entry) error {
 	switch e.Op {
 	case mplsfib.OpPush:
-		if !e.FEC.IsValid() {
-			return fmt.Errorf("mpls-fib: cannot remove push without a valid FEC (got %s)", e.FEC)
-		}
-		if err := f.delLabelPushLocked(e.FEC, len(e.OutLabels) > 0); err != nil {
-			return err
-		}
-		delete(f.labelPushes, e.FEC)
-		return nil
+		return fmt.Errorf("mpls-fib: fib-vpp refuses push for %s (table %#x)", e.FEC, e.TableID)
 	case mplsfib.OpSwap, mplsfib.OpPop:
 		owner, installed := f.labelOwners[e.InLabel]
 		if !installed {
@@ -226,16 +194,8 @@ func (f *fibVPP) countLabelInstallLocked() {
 	}
 }
 
-// delLabelPushLocked removes a push entry by the path it was installed on.
-func (f *fibVPP) delLabelPushLocked(fec netip.Prefix, labeled bool) error {
-	if labeled {
-		return f.mplsBackend.delMPLSRoute(fec, nil)
-	}
-	return f.backend.delRoute(fec)
-}
-
-// flushLabelRoutesLocked removes every label route and push entry this writer
-// installed. Caller holds f.mu.
+// flushLabelRoutesLocked removes every label route this writer installed.
+// Caller holds f.mu.
 func (f *fibVPP) flushLabelRoutesLocked() {
 	if f.mplsBackend == nil {
 		return
@@ -247,16 +207,5 @@ func (f *fibVPP) flushLabelRoutesLocked() {
 			continue
 		}
 		delete(f.labelOwners, label)
-	}
-	for fec, labeled := range f.labelPushes {
-		if err := f.delLabelPushLocked(fec, labeled); err != nil {
-			// The next writer's sweep reads MPLS table 0 only, so this
-			// labeled IP route stays until its source re-installs or
-			// withdraws the FEC.
-			logger().Warn("fib-vpp: flush MPLS push failed; the labeled route stays in VPP until its source "+
-				"installs or withdraws the FEC again", "fec", fec, "error", err, "code", codeStaleLabel)
-			continue
-		}
-		delete(f.labelPushes, fec)
 	}
 }

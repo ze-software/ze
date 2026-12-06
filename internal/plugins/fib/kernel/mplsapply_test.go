@@ -28,8 +28,8 @@ func newMPLSApplyBus(t *testing.T, f *fibKernel) ze.EventBus {
 
 // TestMPLSApplyRequiresOwner rejects delivery without a native forwarding owner.
 func TestMPLSApplyRequiresOwner(t *testing.T) {
-	entry := mplsfibevents.Entry{Action: mplsfibevents.ActionAdd, Op: mplsfibevents.OpPush,
-		FEC: netip.MustParsePrefix("192.0.2.1/32"), OutLabels: []uint32{100}}
+	entry := mplsfibevents.Entry{Action: mplsfibevents.ActionAdd, Op: mplsfibevents.OpSwap,
+		InLabel: 100, OutLabels: []uint32{200}, Source: 1}
 	if err := mplsfibevents.Apply(newMPLSApplyBus(t, nil), []mplsfibevents.Entry{entry}); err == nil {
 		t.Fatal("Apply accepted a batch without a forwarding owner")
 	}
@@ -41,21 +41,23 @@ func TestMPLSRemoveLabelSourceRequiresOwner(t *testing.T) {
 	}
 }
 
-type refusingMPLSPushBackend struct {
+type refusingMPLSSwapBackend struct {
 	*mplsMockBackend
 	err error
 }
 
-func (b *refusingMPLSPushBackend) addRichRoute(_ RichRoute) error { return b.err }
+func (b *refusingMPLSSwapBackend) addMPLSSwap(_ uint32, _ []uint32, _ netip.Addr, _ uint32, _ bool) error {
+	return b.err
+}
 
 // TestMPLSApplyPreservesBackendError requires the exact backend refusal to cross
 // the real bus and acknowledgment boundary, including the EEXIST conflict case.
 func TestMPLSApplyPreservesBackendError(t *testing.T) {
 	refusal := syscall.EEXIST
-	backend := &refusingMPLSPushBackend{mplsMockBackend: newMPLSMockBackend(), err: refusal}
+	backend := &refusingMPLSSwapBackend{mplsMockBackend: newMPLSMockBackend(), err: refusal}
 	f := newFIBKernel(backend)
-	entry := mplsfibevents.Entry{Action: mplsfibevents.ActionAdd, Op: mplsfibevents.OpPush,
-		FEC: netip.MustParsePrefix("192.0.2.1/32"), OutLabels: []uint32{100}}
+	entry := mplsfibevents.Entry{Action: mplsfibevents.ActionAdd, Op: mplsfibevents.OpSwap,
+		InLabel: 100, OutLabels: []uint32{200}, NextHop: netip.MustParseAddr("198.51.100.1"), Source: 1}
 	err := mplsfibevents.Apply(newMPLSApplyBus(t, f), []mplsfibevents.Entry{entry})
 	if !errors.Is(err, refusal) {
 		t.Fatalf("Apply error = %v, want backend EEXIST", err)
@@ -127,8 +129,8 @@ func TestHandleMPLSEntryIgnoresForeignReplay(t *testing.T) {
 // programs nothing for it: the rule lives once, in the core package.
 //
 // VALIDATES: AC-23 -- kernel half: in-label above 2^20-1, empty swap stack, a
-// stack deeper than MaxLabelStack, a pop carrying an out-label, a push label
-// above 2^20-1.
+// stack deeper than MaxLabelStack, a pop carrying an out-label, a private-table
+// push label above 2^20-1, and a table-0 push.
 func TestHandleMPLSEntryAppliesSharedValidation(t *testing.T) {
 	deep := make([]uint32, mplsfibevents.MaxLabelStack+1)
 	for i := range deep {
@@ -145,7 +147,9 @@ func TestHandleMPLSEntryAppliesSharedValidation(t *testing.T) {
 		"pop with out-label": {Action: mplsfibevents.ActionAdd, Op: mplsfibevents.OpPop,
 			InLabel: 100, OutLabels: []uint32{200}, NextHop: nh},
 		"push label above 20 bits": {Action: mplsfibevents.ActionAdd, Op: mplsfibevents.OpPush,
-			FEC: netip.MustParsePrefix("192.0.2.1/32"), OutLabels: []uint32{mplsfibevents.MaxLabel + 1}, NextHop: nh},
+			FEC: netip.MustParsePrefix("192.0.2.1/32"), TableID: 0x5a000001, OutLabels: []uint32{mplsfibevents.MaxLabel + 1}, NextHop: nh},
+		"table-0 push": {Action: mplsfibevents.ActionAdd, Op: mplsfibevents.OpPush,
+			FEC: netip.MustParsePrefix("192.0.2.1/32"), TableID: 0, OutLabels: []uint32{200}, NextHop: nh},
 	}
 	for name, entry := range cases {
 		t.Run(name, func(t *testing.T) {

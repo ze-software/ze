@@ -758,6 +758,131 @@ func TestKernelMPLSPush(t *testing.T) {
 	assert.Equal(t, []uint32{100, 200}, backend.richAdded[0].Labels)
 }
 
+// VALIDATES: AC-7 -- BestChangeEntry.PathMTU triggers rich route programming
+// and flows into RichRoute.PathMTU on both labeled and unlabeled routes, and
+// updates in place on PathMTU change.
+// PREVENTS: fib-kernel silently dropping RSVP-TE ingress LSP PathMTU.
+func TestFIBKernelPathMTUFromBestChange(t *testing.T) {
+	backend := newRichMockBackend()
+	f := newFIBKernel(backend)
+
+	labeledPfx := netip.MustParsePrefix("10.10.0.0/24")
+	plainPfx := netip.MustParsePrefix("10.20.0.0/24")
+	f.processEvent(makeSysribPayload([]incomingChange{
+		{
+			Action:   routeaction.Add,
+			Prefix:   labeledPfx,
+			NextHop:  netip.MustParseAddr("192.168.1.1"),
+			Protocol: "rsvp-te",
+			Distance: 100,
+			Labels:   []uint32{200},
+			PathMTU:  1400,
+		},
+		{
+			Action:   routeaction.Add,
+			Prefix:   plainPfx,
+			NextHop:  netip.MustParseAddr("192.168.1.2"),
+			Protocol: "rsvp-te",
+			PathMTU:  1480,
+		},
+	}))
+
+	require.Len(t, backend.richAdded, 2)
+	assert.Equal(t, uint32(1400), backend.richAdded[0].PathMTU)
+	assert.Equal(t, []uint32{200}, backend.richAdded[0].Labels)
+	assert.Equal(t, uint32(1480), backend.richAdded[1].PathMTU)
+	assert.Empty(t, backend.added, "PathMTU-only change must take rich route path")
+
+	f.processEvent(makeSysribPayload([]incomingChange{
+		{
+			Action:   routeaction.Update,
+			Prefix:   labeledPfx,
+			NextHop:  netip.MustParseAddr("192.168.1.1"),
+			Protocol: "rsvp-te",
+			Distance: 100,
+			Labels:   []uint32{200},
+			PathMTU:  1380,
+		},
+	}))
+	require.Len(t, backend.richReplaced, 1)
+	assert.Equal(t, uint32(1380), backend.richReplaced[0].PathMTU)
+}
+
+// TestFIBKernelRefusesTableZeroPush verifies fib-kernel refuses table-0 OpPush
+// adds and removes on (mpls-fib, entry) without writing or deleting IP routes
+// owned by sysrib.
+//
+// VALIDATES: AC-10 -- fib-kernel rejects table-0 OpPush (labeled, empty stack,
+// and remove) with an error naming sysrib and leaves sysrib's installed routes
+// and mplsInstalled gauge map untouched.
+// PREVENTS: a table-0 OpPush on mpls-fib clobbering or deleting a sysrib IP
+// route (D-1, D-2).
+func TestFIBKernelRefusesTableZeroPush(t *testing.T) {
+	mb := newMPLSMockBackend()
+	f := newFIBKernel(mb)
+	bus := newMPLSApplyBus(t, f)
+
+	// Install a labeled sysrib route first so a refused table-0 push withdraw
+	// proves sysrib's route is never touched.
+	pfx := netip.MustParsePrefix("10.0.0.9/32")
+	f.processEvent(makeSysribPayload([]incomingChange{{
+		Action:   routeaction.Add,
+		Prefix:   pfx,
+		NextHop:  netip.MustParseAddr("192.168.1.1"),
+		Protocol: "bgp",
+		Labels:   []uint32{100},
+	}}))
+	require.Len(t, mb.richAdded, 1)
+	require.True(t, f.mplsInstalled[pfx.String()])
+
+	cases := []struct {
+		name  string
+		entry mplsfibevents.Entry
+	}{
+		{
+			name: "add labeled table-0 push",
+			entry: mplsfibevents.Entry{
+				Action:    mplsfibevents.ActionAdd,
+				Op:        mplsfibevents.OpPush,
+				FEC:       pfx,
+				OutLabels: []uint32{16000},
+				NextHop:   netip.MustParseAddr("192.168.1.2"),
+			},
+		},
+		{
+			name: "add implicit-null table-0 push",
+			entry: mplsfibevents.Entry{
+				Action:  mplsfibevents.ActionAdd,
+				Op:      mplsfibevents.OpPush,
+				FEC:     netip.MustParsePrefix("10.0.0.10/32"),
+				NextHop: netip.MustParseAddr("192.168.1.2"),
+			},
+		},
+		{
+			name: "remove table-0 push",
+			entry: mplsfibevents.Entry{
+				Action: mplsfibevents.ActionRemove,
+				Op:     mplsfibevents.OpPush,
+				FEC:    pfx,
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := mplsfibevents.Apply(bus, []mplsfibevents.Entry{tc.entry})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "sysrib")
+		})
+	}
+
+	assert.Len(t, mb.richAdded, 1, "no additional rich routes added")
+	assert.Empty(t, mb.richReplaced, "sysrib route not replaced")
+	assert.Empty(t, mb.richDeleted, "sysrib rich route not deleted")
+	assert.Empty(t, mb.deleted, "sysrib route not deleted")
+	assert.True(t, f.mplsInstalled[pfx.String()], "sysrib mplsInstalled tracking intact")
+	assert.Len(t, f.mplsInstalled, 1)
+}
+
 // VALIDATES: AC-8 -- labeled prefixes are tracked for the MPLS route gauge,
 // added on install and removed on withdraw; unlabeled routes are not tracked.
 func TestKernelMPLSInstalledTracking(t *testing.T) {
@@ -1058,17 +1183,16 @@ func TestReloadWindowLiveLabelApplyRecoveredAfterDummyStops(t *testing.T) {
 		NextHop:   netip.MustParseAddr("10.0.0.5"),
 		Source:    2,
 	}
-	pushEntry := mplsfibevents.Entry{
-		Action:    mplsfibevents.ActionAdd,
-		Op:        mplsfibevents.OpPush,
-		FEC:       netip.MustParsePrefix("10.0.0.9/32"),
-		OutLabels: []uint32{26301},
-		NextHop:   netip.MustParseAddr("10.0.0.5"),
-		Source:    2,
+	popEntry := mplsfibevents.Entry{
+		Action:  mplsfibevents.ActionAdd,
+		Op:      mplsfibevents.OpPop,
+		InLabel: 16301,
+		FEC:     netip.MustParsePrefix("10.0.0.9/32"),
+		Source:  2,
 	}
 
 	srcMu.Lock()
-	wanted = []mplsfibevents.Entry{swapEntry, pushEntry}
+	wanted = []mplsfibevents.Entry{swapEntry, popEntry}
 	err := mplsfibevents.Apply(bus, wanted)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, dummyErr)
@@ -1081,8 +1205,7 @@ func TestReloadWindowLiveLabelApplyRecoveredAfterDummyStops(t *testing.T) {
 	require.Len(t, findings, 2, "window refusal must be recorded in doctor findings")
 	assert.Equal(t, mplsfibevents.CodeDoctorNoWriter, findings[0].Code)
 	assert.Contains(t, findings[0].Message, "fib dummy programs no label")
-	require.Len(t, mb.swapsAdded, 1, "fib-kernel already installed the swap during the window")
-	require.Len(t, mb.richAdded, 1, "fib-kernel already installed the push during the window")
+	require.Len(t, mb.swapsAdded, 2, "fib-kernel already installed the swap and pop during the window")
 
 	// Displaced fib-dummy stops and unsubscribes; stopCollectedProcesses emits WriterStopped.
 	unsubDummy()
@@ -1094,6 +1217,5 @@ func TestReloadWindowLiveLabelApplyRecoveredAfterDummyStops(t *testing.T) {
 	remaining := refusals.Findings("ldp", "fix")
 	srcMu.Unlock()
 	assert.Empty(t, remaining, "post-stop replay after WriterStopped must clear reload-window refusals")
-	assert.Len(t, mb.swapsAdded, 2, "owned swap replaced idempotently on post-stop replay")
-	assert.Len(t, mb.richReplaced, 1, "owned push replaced idempotently on post-stop replay")
+	assert.Len(t, mb.swapsAdded, 4, "owned swap and pop replaced idempotently on post-stop replay")
 }

@@ -9,7 +9,8 @@ The layer below the per-protocol RIBs (see `rib.md` for BGP's own Loc-RIB) that 
 winning route into the kernel (or an alternate dataplane). Two INDEPENDENT mechanisms feed
 the kernel, and they are easy to conflate:
 
-1. **Loc-RIB-arbitrated sources** (BGP, OSPF, IS-IS, main-table static, connected). Each
+1. **Loc-RIB-arbitrated sources** (BGP, OSPF including SR primary labels, IS-IS, RSVP-TE
+   table-0 ingress LSPs at default distance 100, main-table static, connected). Each
    inserts its path(s) into the shared cross-protocol `internal/core/rib/locrib` RIB
    (in-process directly, forked over the route-install RPC,
    `internal/core/rib/routeinstall`). The Loc-RIB writes each path's `AdminDistance`
@@ -17,7 +18,9 @@ the kernel, and they are easy to conflate:
    (`selectBest`, lower `AdminDistance` then lower `Metric` then first-seen) and fires a
    `Change`. `internal/component/sysrib` follows that selection through a local reader
    or the authenticated routing view, resolves the winner's next-hop recursively, folds
-   in ECMP/backup, and publishes on `(system-rib, best-change)`.
+   in ECMP/backup, decorates eligible unlabeled `LDPDecoratable` winners (`ospf`, `isis`,
+   `static`) with matching LDP peer bindings (`ldp_binding.go`), and publishes on
+   `(system-rib, best-change)` (including `PathMTU`).
    `internal/plugins/fib/kernel` (or the alternate `fib/vpp`, `fib/p4`, or
    `fib/dummy` plugins, where `fib-dummy` declares `ProgramsFIB` and
    `NoDataPlaneChoice` with empty `DataPlane`, holds routes in memory, and
@@ -139,37 +142,56 @@ Route wins in a protocol, then gets programmed in the kernel:
    was not asked for, answering ESRCH, which `delOwnedRoute` reads as "already gone".
    `flushRoutes` (flush-on-stop) deletes installed routes through `delChange` with
    their table, deletes retained startup routes from each table startup listed them
-   in (`staleTables`), lists the kernel afterwards across every table (`listZeRoutes`
-   filters on protocol 250 with table `RT_TABLE_UNSPEC`, skipping the MPLS
-   push-context tables; a failed listing reports no residue count),
-   and raises one `doctor-fib-flush-incomplete` error (subject `flush`, registered in
-   `register.go`, outside the `fib` health row) and its WARN line for failures or residue.
+   in (`staleTables`), deletes live `mplsSwaps` and attributed stale `AF_MPLS`
+   in-labels (`flushMPLSLocked`, forgetting removed entries in the persistent store
+   while leaving unattributed leftovers untouched), lists the kernel afterwards
+   across every table (`listZeRoutes` filters on protocol 250 with table
+   `RT_TABLE_UNSPEC`, skipping the MPLS push-context tables; a failed listing
+   reports no residue count), and raises one `doctor-fib-flush-incomplete` error
+   (subject `flush`, registered in `register.go`, outside the `fib` health row)
+   and its WARN line for failures, residue, or unattributed `AF_MPLS` leftovers.
+   When `flush-on-stop` is false, `fib-kernel` removes no IP or `AF_MPLS` route
+   and flushes any dirty label-owner store buckets once (`flushDirtyLabelOwnerBuckets`).
 10. **Startup reconciliation (fib-kernel side).** `runFIBKernelPlugin`'s `OnStarted`
-    (`internal/plugins/fib/kernel/register.go`) calls `startupSweep`
-    (`fibkernel.go`, lists existing `RTPROT_ZE` routes as "stale"), starts `f.run`
-    (`internal/plugins/fib/kernel/register.go`), then after `sweep-delay` (default 30s, `internal/plugins/fib/kernel/backend.go`) calls
-    `sweepStale` (`fibkernel.go`) to delete any route sysrib never refreshed
-    (crash recovery), raising one `doctor-fib-sweep-incomplete` error when the
-    kernel refuses a delete; `startupSweep` raises the same code when the listing
-    itself fails, since nothing is then swept. `f.run` (`fibkernel.go`) also emits `sysribevents.ReplayRequest`
-    on start so sysrib always replays even if fib-kernel started after it,
-    independent of which side came up first. sysrib's `HandleEvent`
-    (`route_view_worker.go`) admits only the Broadcast identity, and `replay` publishes
-    `replayChanges` (`sysrib.go`), the programmed prefixes only, through the same
-    ordered `publish`.
+    (`internal/plugins/fib/kernel/register.go`) attaches SDK `StateKeys`, calls
+    `startupSweep` (`fibkernel.go`, lists existing `RTPROT_ZE` IP routes as stale
+    and runs `startupMPLSSweep` in `mplsstale.go` to list protocol-250 `AF_MPLS`
+    in-labels, attach saved sources from `meta/fib-kernel/label-owner/in-label/{bucket}`,
+    reconcile unlisted saved entries out of the store unless listing failed, and
+    report unattributed leftovers under `doctor-fib-sweep-incomplete`), starts
+    `f.run` (`internal/plugins/fib/kernel/register.go`), then after `sweep-delay`
+    (default 30s, `internal/plugins/fib/kernel/backend.go`) or BGP
+    `SelectionComplete` calls `sweepStale` (`fibkernel.go`) to delete unrefreshed
+    IP routes and unreclaimed attributed `AF_MPLS` in-labels (`sweepStaleMPLSLocked`),
+    raising `doctor-fib-sweep-incomplete` on failures and calling
+    `emitLabelReplayRequest` once outside `f.mu` if a leftover refused another
+    source's add (`emitPostSweepLabelReplay`). `f.run` (`fibkernel.go`) also emits
+    `sysribevents.ReplayRequest` on start so sysrib always replays even if
+    fib-kernel started after it, independent of which side came up first.
+    sysrib's `HandleEvent` (`route_view_worker.go`) admits only the Broadcast
+    identity for replay requests and `(mpls-fib, label-binding)` batches for LDP
+    decoration, and `replay` publishes `replayChanges` (`sysrib.go`), the
+    programmed prefixes only, through the same ordered `publish`.
 11. **External-change re-assertion.** `fib-kernel`'s route monitor
     (`internal/plugins/fib/kernel/monitor_linux.go`) registers on the shared
     `routewatch.Global()` watcher; `handleExternalChange`
     (`internal/plugins/fib/kernel/monitor.go`) re-asserts (`backend.replaceRoute`) any
     ze-managed prefix that changed underneath it and publishes `(fib,
     external-change)` (`monitor.go`) for observability.
-12. **Parallel MPLS channel (bypasses sysrib).** RSVP-TE/LDP/OSPF-SR/BGP-EPE publish
-    `(mpls-fib, entry)` batches (`internal/core/mplsfib/events.go`, `Apply`) to the
-    writer of the selected data plane; each declares `NeedsDataPlane` and names no
+12. **Parallel MPLS channel (`AF_MPLS` swap/pop and private bypasses only).**
+    Table-0 MPLS pushes now flow exclusively through `locrib` / `sysrib` (OSPF SR
+    labels on OSPF's `locrib.Path`, RSVP-TE ingress LSPs in `locrib`, LDP remote
+    bindings over `(mpls-fib, label-binding)` decorated by `sysrib`);
+    `mplsfib.ValidateEntry` refuses `OpPush` with `TableID == 0`.
+    RSVP-TE/LDP/OSPF-SR/BGP-EPE publish `(mpls-fib, entry)` batches
+    (`internal/core/mplsfib/events.go`, `Apply`) only for `AF_MPLS` transit
+    `OpSwap`/`OpPop` entries and RSVP-TE private-table facility bypasses
+    (`OpPush` with `TableID != 0`); each declares `NeedsDataPlane` and names no
     writer. In fib-kernel `handleMPLSEntry` (`internal/plugins/fib/kernel/mplsentry.go`)
-    programs push entries through the rich-route path and swap/pop entries (AF_MPLS,
-    label-keyed, do not fit a prefix-keyed best-path table) through a dedicated
-    `mplsBackend`. In fib-vpp `handleMPLSEntry` (`internal/plugins/fib/vpp/mplsentry.go`)
+    programs private-table pushes through `mplsContextBackend` and `AF_MPLS`
+    swap/pop entries through `mplsBackend` with three-pass bucketed ownership
+    persistence (`mplsowner.go`, `fib-label-owner-unsaved` on store failure).
+    In fib-vpp `handleMPLSEntry` (`internal/plugins/fib/vpp/mplsentry.go`)
     programs two routes per swap/pop in VPP MPLS table 0. Both call
     `mplsfib.ValidateEntry`. `fib-dummy` also subscribes (`internal/plugins/fib/dummy/labels.go`,
     `handleMPLSEntry`) and consumes every addressed batch to refuse it so label
@@ -210,7 +232,8 @@ Route wins in a protocol, then gets programmed in the kernel:
 | `sysrib/nhresolver.go` | `nhResolver`: recursive next-hop resolution via Loc-RIB LPM, dependency tracking for cascade re-evaluation |
 | `sysrib/register.go` | Plugin registration (`configRootRIB="rib"`), distance config verify/apply/rollback (journaled) |
 | `sysrib/events/events.go` | `BestChangeBatch`/`BestChangeEntry` (system-rib's own outgoing shape), `RouteType`, `ECMPPath`, typed `BestChange`/`ReplayRequest` handles |
-| `sysrib/yang/ze-rib-conf.yang` | `rib/distance` leaves (connected/static/ebgp/ospf/isis/ibgp); see gotcha below |
+| `sysrib/ldp_binding.go` | LDP `(mpls-fib, label-binding)` store, `LDPDecoratable` per-path decoration, and `(mpls-fib, binding-replay-request)` emission |
+| `sysrib/yang/ze-rib-conf.yang` | `rib/distance` leaves (connected/static/ebgp/rsvp-te/ospf/isis/ibgp); see gotcha below |
 | `core/rib/locrib/manager.go` | `RIB`: sharded per-family store, `Insert`/`InsertForward`/`Remove`/`LPM`/`Iterate`, `OnChange` subscriber replication |
 | `core/rib/locrib/entry.go` | `PathGroup`, `selectBest` (the REAL cross-protocol distance decision) |
 | `core/rib/locrib/candidate.go` | `Path` value type: `Source`/`Instance`/`AdminDistance`/`Metric`/`Labels`/`BackupNextHop` |
@@ -225,7 +248,9 @@ Route wins in a protocol, then gets programmed in the kernel:
 | `fib/kernel/fibkernel.go` | `fibKernel`: `processEvent` (best-change dispatch), pending/lag tracking, `startupSweep`/`sweepStale`/`flushRoutes` |
 | `fib/kernel/backend_linux.go` | Linux kernel backend: `addRoute`/`delRoute`/`replaceRoute`/`listZeRoutes`, `RTPROT_ZE` |
 | `fib/kernel/richroute.go` | `RichRoute`/`richRouteBackend`: labels/ECMP/SRv6/table-ID programming interface; `Backup` is carried for replay identity and not programmed |
-| `fib/kernel/mplsentry.go` | `handleMPLSEntry`: push (rich-route) vs swap/pop (AF_MPLS) dispatch for the RSVP-TE/LDP channel |
+| `fib/kernel/mplsentry.go` | `handleMPLSEntry`: private-table bypass push (`mplsContextBackend`) and `AF_MPLS` swap/pop (`mplsBackend`) with three-pass owner persistence |
+| `fib/kernel/mplsowner.go` | Bucketed `meta/fib-kernel/label-owner/in-label/{bucket}` persistence, dirty-bucket retry, and `fib-label-owner-unsaved` warning |
+| `fib/kernel/mplsstale.go` | `mplsListBackend`, `AF_MPLS` startup listing/reconcile, saved-source reclaim, sweep, post-sweep replay, and stop flush |
 | `fib/kernel/monitor.go`, `monitor_linux.go` | External route-change detection (routewatch) and re-assertion |
 | `fib/kernel/register.go` | Plugin registration, `Dependencies: [rib, sysctl]`, startup sweep sequencing |
 | `fib/dummy/register.go`, `fibdummy.go`, `labels.go`, `show.go`, `doctor.go` | No-plane FIB backend (`ProgramsFIB` + `NoDataPlaneChoice`, empty `DataPlane`): holds selected routes in memory, refuses addressed MPLS label batches, serves `show fib dummy` / `show fib dummy counters`, `doctor-fib-dummy-holds-routes` |

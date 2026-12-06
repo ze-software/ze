@@ -2387,19 +2387,26 @@ set a condition's package adds its check to (`filter_prefix` adds
 also compiles its `set`, `del`, `increment`, and `decrement` blocks in process
 and chooses one of four actions (`accept`, `deny`, `next`, `continue`), with
 the statement `default` defaulting to `continue`. A statement whose rules read
-`prefix` judges each NLRI entry of the UPDATE, body and MP_REACH_NLRI
-announcements and body and MP_UNREACH_NLRI withdrawals (`View.Withdrawn`), as
-a `policychain.MatchRoute`: when every prefix shares one outcome, the single
-fast path allocates nothing and drops any denied entries (`DropNLRI`); when
-prefixes diverge onto different attribute deltas, `runLibraryChain` partitions
-and emits one rewritten UPDATE per distinct outcome. A FlowSpec rule is judged
+`prefix` judges each prefix the UPDATE announces, in the body NLRI and
+MP_REACH_NLRI, as a `policychain.MatchRoute`: when every prefix shares one
+outcome, the single fast path allocates nothing and drops any denied entries
+(`DropNLRI`); when prefixes diverge onto different attribute deltas,
+`runLibraryChain` partitions and emits one rewritten UPDATE per distinct
+outcome. A statement never judges a prefix the UPDATE withdraws (the body
+Withdrawn Routes, MP_UNREACH_NLRI), on the whole-UPDATE run and on the
+per-prefix run alike. The path attributes its rules read "apply to all
+destinations carried in the NLRI field" (RFC 4271 Section 4.3), not to the
+withdrawn ones, and the withdrawn routes "SHALL be removed from the
+Adj-RIB-In" (RFC 4271 Section 9). So no rule counts, lists or drops a
+withdrawal, an UPDATE that only withdraws passes the statement unjudged, and a
+statement that refuses every announcement rejects the UPDATE, which the
+reactor turns into the withdrawal of every route it names. A FlowSpec rule is judged
 by its destination prefix (`nlrisplit.FlowSpecDestination`, shared with the text
 projection): an absent destination, or a rejected one, rejects the whole UPDATE,
 since a rule is never rewritten. A labeled-unicast entry is judged by the prefix
-past its label field, read in place by `nlrisplit.LabeledPrefix`, the label walk
-the engine's prefix keys share: an announcement's label stack to the
-bottom-of-stack bit, a withdrawal's one Compatibility field (RFC 8277
-Sections 2.3 and 2.4). Each compiler gets the chain's
+past its label stack, read in place to the bottom-of-stack bit by
+`nlrisplit.LabeledPrefix`, the label walk the engine's prefix keys share
+(RFC 8277 Section 2.3). Each compiler gets the chain's
 `policy.InstanceResolver` (`registryResolver`), so a rule compiles the pure-data
 list (`prefix-list`, `as-path-list`, `community-match`, `reject-asn`) it names
 from instance config. Each condition's package also registers its decision line
@@ -2413,6 +2420,10 @@ chain, plugin filters alone included. Each plugin filter is an external member
 of that chain (below). A plugin filter that declares no reads is never sent the
 route: Ze has no field to send it, so such a member fails every route under
 `reject`, whatever on-error it declared (`judgeExternal`, `errExternalNoReads`).
+<!-- source: internal/component/bgp/policychain/statement.go -- compileBGPStatement, runStatementPerPrefix, singlePrefixEntry, runStatementMultiPrefix -->
+<!-- source: internal/component/bgp/policychain/statement_group.go -- collectAnnouncedCIDREntries, buildWithdrawalOnlyGroup -->
+<!-- source: internal/component/bgp/reactor/reactor_notify.go -- enqueueFilteredIngress -->
+<!-- test: internal/component/bgp/policychain/statement_withdrawn_test.go TestStatementJudgesNoWithdrawnPrefix, TestRunGroupedAndRunAgreeBesideWithdrawals -->
 
 - **Wired at peer load and on both policy steps.** `bgpServesFilterType`
   admits a type with an evaluator (`policychain.HasEvaluator`) at `bgp import`
@@ -3658,8 +3669,28 @@ for a route that is no longer there. A startup listing that fails marks
 nothing stale, so nothing is swept: startup raises the same error with the
 listing's error, and the same WARN line, rather than leaving the stale routes
 unreported.
+
+`fib-kernel` applies the same startup-list, reclaim, sweep, and stop-flush
+lifecycle to protocol-250 `AF_MPLS` swap/pop in-labels using bucketed daemon
+state keys (`meta/fib-kernel/label-owner/in-label/{bucket}`, saved before
+kernel add and forgotten after kernel delete, with dirty-bucket retry under
+`fib-label-owner-unsaved`). At open, `startupSweep` lists protocol-250
+`AF_MPLS` in-labels, attaches saved sources, reconciles unlisted saved entries
+out of the store (skipping reconcile when listing fails), and reports any
+unattributed leftover under `doctor-fib-sweep-incomplete` with the
+`ip -f mpls route del <label>` fix. Only the saved source reclaims or removes
+its leftover; `sweepStale` removes unreclaimed attributed leftovers (leaving
+unattributed and foreign-taken-over entries untouched) and `waitAndSweepStale`
+emits one post-sweep `emitLabelReplayRequest` outside `f.mu` if a leftover
+refused another source's add. On stop, `flush-on-stop true` removes live
+`mplsSwaps` and attributed stale in-labels (counting unattributed leftovers and
+failed deletes in `doctor-fib-flush-incomplete`), while `flush-on-stop false`
+removes nothing and flushes any dirty store buckets once.
 <!-- source: internal/plugins/fib/kernel/backend_linux.go -- listZeRoutes -->
 <!-- source: internal/plugins/fib/kernel/fibkernel.go -- startupSweep, sweepStale, sweepPrefixLocked, delListedLocked -->
+<!-- source: internal/plugins/fib/kernel/mplsowner.go -- writeLabelBucketsLocked, flushLabelBucketsLocked, flushDirtyLabelOwnerBuckets -->
+<!-- source: internal/plugins/fib/kernel/mplsstale.go -- mplsListBackend, startupMPLSSweep, sweepStaleMPLSLocked, emitPostSweepLabelReplay, flushMPLSLocked -->
+<!-- source: internal/plugins/fib/kernel/mplsentry_linux.go -- listZeMPLSSwaps -->
 <!-- test: internal/plugins/fib/kernel/named_table_integration_linux_test.go -- TestKernelStartupSweepRemovesNamedTableRoute, TestKernelFlushReportsNamedTableResidue -->
 <!-- test: internal/plugins/fib/kernel/fibkernel_flush_list_test.go -- TestFIBKernelSweepReportsRefusedDelete -->
 <!-- test: internal/plugins/fib/kernel/fibkernel_flush_tables_test.go -- TestFIBKernelFlushRetriesARouteTheSweepCouldNotDelete, TestFIBKernelFlushRetriesTheSweepsRefusedTable, TestFIBKernelFlushRetriesARefusedTableAfterAWithdraw, TestFIBKernelInstallsOverItsOwnRefusedStaleRoute, TestFIBKernelSweepLeavesARefreshedNamedTablePrefixAlone, TestFIBKernelSweepLeavesAWithdrawnNamedTablePrefixAlone, TestFIBKernelSweepLeavesAStaleRouteAWithdrawRemovedAlone, TestFIBKernelWithdrawForgetsOneStaleRouteOfTwo -->

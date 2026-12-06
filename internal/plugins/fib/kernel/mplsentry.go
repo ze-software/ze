@@ -1,13 +1,15 @@
 // Design: docs/architecture/rsvpte/mpls-rsvp-te.md -- MPLS forwarding-entry programming
 // Related: fibkernel.go -- run() subscribes handleMPLSEntry to (mpls-fib, entry)
-// Related: richroute.go -- push reuses the rich-route IP+label path
+// Related: richroute.go -- private push contexts reuse the rich-route IP+label path
 //
 // fib-kernel is the single owner of kernel forwarding state. It receives MPLS
-// label-switching entries from label-distribution sources (RSVP-TE, LDP) on the
-// (mpls-fib, entry) topic and programs them: push reuses the rich-route path (an
-// IP route with an imposed label stack), swap/pop use AF_MPLS routes keyed by
-// the incoming label. The AF_MPLS programming lives in mplsentry_linux.go.
-// Unsupported backends reject entries through the synchronous acknowledgment.
+// label-switching entries from label-distribution sources (RSVP-TE, LDP, OSPF
+// SR, BGP EPE) on the (mpls-fib, entry) topic and programs them: private-table
+// bypass pushes (TableID != 0) install mark-selected IP routes through
+// mplsContextBackend, and swap/pop use AF_MPLS routes keyed by the incoming
+// label. Table-0 IP pushes flow through sysrib rather than (mpls-fib, entry).
+// The AF_MPLS programming lives in mplsentry_linux.go. Unsupported backends
+// reject entries through the synchronous acknowledgment.
 // The entry rules it shares with every other label writer come from
 // mplsfib.ValidateEntry; it adds only the private-table namespace its packet-mark
 // contexts use. fib-kernel draws a targeted replay token on creation, asks the
@@ -20,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"syscall"
 
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
@@ -81,8 +84,15 @@ func (f *fibKernel) handleMPLSEntry(batch *mplsfibevents.EntryBatch) {
 		return
 	}
 
-	rb := f.asRichBackend()
 	mb := f.asMPLSBackend()
+
+	// Pass 1: persist ownership buckets for fresh AF_MPLS swap/pop adds before
+	// writing to the kernel (at most one write per touched bucket).
+	plannedAdds, pass1Buckets := f.planMPLSBatchAddsLocked(batch.Entries, mb)
+	storeFailed := f.writeLabelBucketsLocked(pass1Buckets, plannedAdds) != nil
+
+	// Pass 2: apply kernel writes in batch order.
+	pass3Buckets := make(map[uint32]struct{})
 	for i := range batch.Entries {
 		e := &batch.Entries[i]
 		if err := mplsfibevents.ValidateEntry(e); err != nil {
@@ -98,8 +108,9 @@ func (f *fibKernel) handleMPLSEntry(batch *mplsfibevents.EntryBatch) {
 			result = errors.Join(result, err)
 			continue
 		}
-		// ValidateEntry already refused a swap or pop carrying a table, so a
-		// nonzero table here is a push: a private packet-mark context.
+		// ValidateEntry already refused a swap or pop carrying a table, and a
+		// push at table zero, so a nonzero table here is a private packet-mark
+		// push context.
 		if e.TableID != 0 {
 			if e.TableID&mplsContextMask != mplsContextMark {
 				result = errors.Join(result, fmt.Errorf("mpls-fib: private table %#x is outside the bypass namespace", e.TableID))
@@ -108,11 +119,17 @@ func (f *fibKernel) handleMPLSEntry(batch *mplsfibevents.EntryBatch) {
 		}
 		switch e.Action {
 		case mplsfibevents.ActionAdd:
-			result = errors.Join(result, f.addMPLSEntryLocked(e, rb, mb))
+			result = errors.Join(result, f.addMPLSEntryLocked(e, mb, plannedAdds, pass3Buckets))
 		case mplsfibevents.ActionRemove:
-			result = errors.Join(result, f.delMPLSEntryLocked(e, rb, mb))
+			removed, err := f.delMPLSEntryLocked(e, mb)
+			if removed {
+				if e.Op == mplsfibevents.OpSwap || e.Op == mplsfibevents.OpPop {
+					pass3Buckets[labelOwnerBucket(e.InLabel)] = struct{}{}
+				}
+			}
+			result = errors.Join(result, err)
 		case mplsfibevents.ActionRemoveLabelSource:
-			result = errors.Join(result, f.delMPLSSourceLocked(e.Source, rb, mb))
+			result = errors.Join(result, f.delMPLSSourceLocked(e.Source, mb, pass3Buckets))
 		case mplsfibevents.ActionUnspecified:
 			result = errors.Join(result, fmt.Errorf("mpls-fib: unsupported entry action %d", e.Action))
 		default:
@@ -120,21 +137,82 @@ func (f *fibKernel) handleMPLSEntry(batch *mplsfibevents.EntryBatch) {
 			result = errors.Join(result, fmt.Errorf("mpls-fib: unsupported entry action %d", e.Action))
 		}
 	}
+
+	// Pass 3: write once each bucket whose recorded ownership changed after
+	// Pass 2 (removing refused adds and successful deletes) plus any dirty
+	// buckets from an earlier store failure.
+	f.flushLabelBucketsLocked(pass3Buckets, storeFailed)
 }
 
-func (f *fibKernel) addMPLSEntryLocked(e *mplsfibevents.Entry, rb richRouteBackend, mb mplsBackend) error {
+// isMPLSSwapOrPop reports whether op programs an AF_MPLS in-label entry.
+func isMPLSSwapOrPop(op mplsfibevents.Op) bool {
+	return op == mplsfibevents.OpSwap || op == mplsfibevents.OpPop
+}
+
+// planMPLSBatchAddsLocked collects the fresh AF_MPLS swap/pop adds that Pass 1
+// must save before Pass 2 writes to the kernel. Already-owned entries and
+// stale entries are already accounted for (or will be refused without a kernel
+// write) and need no Pass 1 overlay. Caller MUST hold f.mu.
+func (f *fibKernel) planMPLSBatchAddsLocked(
+	entries []mplsfibevents.Entry, mb mplsBackend,
+) (map[uint32]uint16, map[uint32]struct{}) {
+	if f.labelStore == nil {
+		return nil, nil
+	}
+	if mb == nil {
+		return nil, nil
+	}
+	var planned map[uint32]uint16
+	var buckets map[uint32]struct{}
+	for i := range entries {
+		e := &entries[i]
+		if e.Action != mplsfibevents.ActionAdd {
+			continue
+		}
+		if !isMPLSSwapOrPop(e.Op) {
+			continue
+		}
+		if e.Source == 0 {
+			continue
+		}
+		if mplsfibevents.ValidateEntry(e) != nil {
+			continue
+		}
+		if _, owned := f.mplsSwaps[e.InLabel]; owned {
+			continue
+		}
+		if _, stale := f.staleMPLS[e.InLabel]; stale {
+			continue
+		}
+		if _, dup := planned[e.InLabel]; dup {
+			continue
+		}
+		if planned == nil {
+			planned = make(map[uint32]uint16)
+			buckets = make(map[uint32]struct{})
+		}
+		planned[e.InLabel] = e.Source
+		buckets[labelOwnerBucket(e.InLabel)] = struct{}{}
+	}
+	return planned, buckets
+}
+
+func (f *fibKernel) addMPLSEntryLocked(
+	e *mplsfibevents.Entry, mb mplsBackend, plannedAdds map[uint32]uint16, pass3Buckets map[uint32]struct{},
+) error {
 	switch e.Op {
 	case mplsfibevents.OpPush:
 		// RFC 3032 Section 2.1: Implicit NULL is a label "which never actually
-		// appears in the encapsulation". An empty push stack is an LSP whose next hop is also its
-		// egress, so the FEC is programmed as a plain IP route via the next hop.
-		// handleMPLSEntry judged a non-empty stack with mplsfib.ValidateEntry.
-		if rb == nil || !e.FEC.IsValid() {
-			logger().Warn("fib-kernel: cannot program mpls push (no rich backend or invalid FEC)", "fec", e.FEC)
-			return fmt.Errorf("mpls-fib: cannot program push: backend available=%t, FEC=%s", rb != nil, e.FEC)
+		// appears in the encapsulation". An empty private-context push stack
+		// installs the FEC as a plain IP route in its private table.
+		// handleMPLSEntry judged the table and any non-empty stack with
+		// mplsfib.ValidateEntry.
+		if !e.FEC.IsValid() {
+			logger().Warn("fib-kernel: cannot program mpls push (invalid FEC)", "fec", e.FEC, "code", mplsfibevents.CodeDoctorNoWriter)
+			return fmt.Errorf("mpls-fib: cannot program push: invalid FEC %s", e.FEC)
 		}
-		if err := f.addMPLSPushLocked(e, rb); err != nil {
-			logger().Error("fib-kernel: mpls push install failed", "fec", e.FEC, "table", e.TableID, "error", err)
+		if err := f.addMPLSPushLocked(e); err != nil {
+			logger().Error("fib-kernel: mpls push install failed", "fec", e.FEC, "table", e.TableID, "error", err, "code", mplsfibevents.CodeDoctorNoWriter)
 			f.recordMPLSAddErrorLocked()
 			return err
 		}
@@ -142,20 +220,12 @@ func (f *fibKernel) addMPLSEntryLocked(e *mplsfibevents.Entry, rb richRouteBacke
 		// handleMPLSEntry judged the in-label and the stack with
 		// mplsfib.ValidateEntry.
 		if mb == nil {
-			logger().Warn("fib-kernel: cannot program mpls swap/pop (no AF_MPLS backend)", "in-label", e.InLabel)
+			logger().Warn("fib-kernel: cannot program mpls swap/pop (no AF_MPLS backend)", "in-label", e.InLabel, "code", mplsfibevents.CodeDoctorNoWriter)
 			return errors.New("mpls-fib: no AF_MPLS backend")
 		}
-		owner, installed := f.mplsSwaps[e.InLabel]
-		if installed && owner != e.Source {
-			return fmt.Errorf("mpls-fib: in-label %d belongs to source %d, not %d: %w",
-				e.InLabel, owner, e.Source, syscall.EEXIST)
-		}
-		if err := mb.addMPLSSwap(e.InLabel, e.OutLabels, e.NextHop, e.PathMTU, installed); err != nil {
-			logger().Error("fib-kernel: mpls swap/pop install failed", "in-label", e.InLabel, "error", err)
-			f.recordMPLSAddErrorLocked()
+		if err := f.addMPLSSwapOrPopLocked(e, mb, plannedAdds, pass3Buckets); err != nil {
 			return err
 		}
-		f.mplsSwaps[e.InLabel] = e.Source
 	case mplsfibevents.OpUnspecified:
 		return fmt.Errorf("mpls-fib: unsupported label operation %d", e.Op)
 	default:
@@ -169,75 +239,157 @@ func (f *fibKernel) addMPLSEntryLocked(e *mplsfibevents.Entry, rb richRouteBacke
 	return nil
 }
 
-func (f *fibKernel) delMPLSEntryLocked(e *mplsfibevents.Entry, rb richRouteBackend, mb mplsBackend) error {
-	switch e.Op {
-	case mplsfibevents.OpPush:
-		if e.TableID != 0 {
-			backend, ok := f.backend.(mplsContextBackend)
-			if !ok {
-				return errors.New("mpls-fib: backend cannot remove private push contexts")
-			}
-			if !e.FEC.IsValid() {
-				return errors.New("mpls-fib: cannot remove push without valid FEC")
-			}
-			if err := backend.delMPLSContext(e.FEC.Masked(), e.TableID); err != nil {
-				return err
-			}
-			break
-		}
-		if rb != nil && e.FEC.IsValid() {
-			if _, err := rb.delRichRoute(e.FEC, 0); err != nil {
-				logger().Warn("fib-kernel: mpls push remove failed", "fec", e.FEC, "error", err)
-				return err
-			}
-		}
-		if rb == nil || !e.FEC.IsValid() {
-			return errors.New("mpls-fib: cannot remove push without backend and valid FEC")
-		}
-		delete(f.mplsInstalled, e.FEC.String())
-	case mplsfibevents.OpSwap, mplsfibevents.OpPop:
-		owner, installed := f.mplsSwaps[e.InLabel]
-		if !installed {
-			break
-		}
+func (f *fibKernel) addMPLSSwapOrPopLocked(
+	e *mplsfibevents.Entry, mb mplsBackend, plannedAdds map[uint32]uint16, pass3Buckets map[uint32]struct{},
+) error {
+	if owner, installed := f.mplsSwaps[e.InLabel]; installed {
 		if owner != e.Source {
 			return fmt.Errorf("mpls-fib: in-label %d belongs to source %d, not %d: %w",
 				e.InLabel, owner, e.Source, syscall.EEXIST)
 		}
-		if mb != nil {
-			if err := mb.delMPLSSwap(e.InLabel); err != nil {
-				logger().Warn("fib-kernel: mpls swap/pop remove failed", "in-label", e.InLabel, "error", err)
-				return err
-			}
+		if err := mb.addMPLSSwap(e.InLabel, e.OutLabels, e.NextHop, e.PathMTU, true); err != nil {
+			logger().Error("fib-kernel: mpls swap/pop install failed", "in-label", e.InLabel, "error", err, "code", mplsfibevents.CodeDoctorNoWriter)
+			f.recordMPLSAddErrorLocked()
+			return err
 		}
-		if mb == nil {
-			return errors.New("mpls-fib: cannot remove label without AF_MPLS backend")
-		}
-		delete(f.mplsSwaps, e.InLabel)
-	case mplsfibevents.OpUnspecified:
-		return fmt.Errorf("mpls-fib: unsupported label operation %d", e.Op)
-	default:
-		// Label operations are open inputs from MPLS forwarding producers.
-		return fmt.Errorf("mpls-fib: unsupported label operation %d", e.Op)
+		f.mplsSwaps[e.InLabel] = e.Source
+		return nil
 	}
-	if m := fibMetricsPtr.Load(); m != nil {
-		m.mplsRoutesInstalled.Set(float64(f.mplsCountLocked()))
+
+	if staleEntry, isStale := f.staleMPLS[e.InLabel]; isStale {
+		if !staleEntry.attributed {
+			return fmt.Errorf("mpls-fib: in-label %d was left in the kernel with no saved owner (see %s report): %w",
+				e.InLabel, reportCodeFIBSweepIncomplete, syscall.EEXIST)
+		}
+		if staleEntry.source != e.Source {
+			f.mplsReplayOwed = true
+			return fmt.Errorf("mpls-fib: in-label %d belongs to previous-run source %d, not %d: %w",
+				e.InLabel, staleEntry.source, e.Source, syscall.EEXIST)
+		}
+		if err := mb.addMPLSSwap(e.InLabel, e.OutLabels, e.NextHop, e.PathMTU, true); err != nil {
+			logger().Error("fib-kernel: mpls swap/pop reclaim failed", "in-label", e.InLabel, "error", err, "code", mplsfibevents.CodeDoctorNoWriter)
+			f.recordMPLSAddErrorLocked()
+			return err
+		}
+		delete(f.staleMPLS, e.InLabel)
+		f.mplsSwaps[e.InLabel] = e.Source
+		return nil
+	}
+
+	if err := mb.addMPLSSwap(e.InLabel, e.OutLabels, e.NextHop, e.PathMTU, false); err != nil {
+		if _, planned := plannedAdds[e.InLabel]; planned {
+			pass3Buckets[labelOwnerBucket(e.InLabel)] = struct{}{}
+		}
+		logger().Error("fib-kernel: mpls swap/pop install failed", "in-label", e.InLabel, "error", err, "code", mplsfibevents.CodeDoctorNoWriter)
+		f.recordMPLSAddErrorLocked()
+		return err
+	}
+	f.mplsSwaps[e.InLabel] = e.Source
+	if e.Source != 0 {
+		plannedSource, planned := plannedAdds[e.InLabel]
+		if !planned || plannedSource != e.Source {
+			pass3Buckets[labelOwnerBucket(e.InLabel)] = struct{}{}
+		}
 	}
 	return nil
 }
 
-// delMPLSSourceLocked uses the retained owner map, not the producer's current
-// local view: a replacement producer may have no record of failed withdrawals.
-// Successful removals release their claims; each failed one remains for retry.
-func (f *fibKernel) delMPLSSourceLocked(source uint16, rb richRouteBackend, mb mplsBackend) error {
-	var result error
+func (f *fibKernel) delMPLSEntryLocked(e *mplsfibevents.Entry, mb mplsBackend) (bool, error) {
+	removed := false
+	switch e.Op {
+	case mplsfibevents.OpPush:
+		if e.TableID == 0 {
+			return false, errTableZeroPushRefused
+		}
+		backend, ok := f.backend.(mplsContextBackend)
+		if !ok {
+			return false, errors.New("mpls-fib: backend cannot remove private push contexts")
+		}
+		if !e.FEC.IsValid() {
+			return false, errors.New("mpls-fib: cannot remove push without valid FEC")
+		}
+		if err := backend.delMPLSContext(e.FEC.Masked(), e.TableID); err != nil {
+			return false, err
+		}
+		removed = true
+	case mplsfibevents.OpSwap, mplsfibevents.OpPop:
+		if owner, installed := f.mplsSwaps[e.InLabel]; installed {
+			if owner != e.Source {
+				return false, fmt.Errorf("mpls-fib: in-label %d belongs to source %d, not %d: %w",
+					e.InLabel, owner, e.Source, syscall.EEXIST)
+			}
+			if mb == nil {
+				return false, errors.New("mpls-fib: cannot remove label without AF_MPLS backend")
+			}
+			if err := mb.delMPLSSwap(e.InLabel); err != nil {
+				logger().Warn("fib-kernel: mpls swap/pop remove failed", "in-label", e.InLabel, "error", err, "code", mplsfibevents.CodeDoctorNoWriter)
+				return false, err
+			}
+			delete(f.mplsSwaps, e.InLabel)
+			removed = true
+			break
+		}
+		staleEntry, isStale := f.staleMPLS[e.InLabel]
+		if !isStale {
+			break
+		}
+		if !staleEntry.attributed {
+			return false, fmt.Errorf("mpls-fib: in-label %d was left in the kernel with no saved owner (see %s report): %w",
+				e.InLabel, reportCodeFIBSweepIncomplete, syscall.EEXIST)
+		}
+		if staleEntry.source != e.Source {
+			return false, fmt.Errorf("mpls-fib: in-label %d belongs to previous-run source %d, not %d: %w",
+				e.InLabel, staleEntry.source, e.Source, syscall.EEXIST)
+		}
+		if mb == nil {
+			return false, errors.New("mpls-fib: cannot remove label without AF_MPLS backend")
+		}
+		if err := mb.delMPLSSwap(e.InLabel); err != nil {
+			logger().Warn("fib-kernel: mpls swap/pop remove failed", "in-label", e.InLabel, "error", err, "code", mplsfibevents.CodeDoctorNoWriter)
+			return false, err
+		}
+		delete(f.staleMPLS, e.InLabel)
+		removed = true
+	case mplsfibevents.OpUnspecified:
+		return false, fmt.Errorf("mpls-fib: unsupported label operation %d", e.Op)
+	default:
+		// Label operations are open inputs from MPLS forwarding producers.
+		return false, fmt.Errorf("mpls-fib: unsupported label operation %d", e.Op)
+	}
+	if m := fibMetricsPtr.Load(); m != nil {
+		m.mplsRoutesInstalled.Set(float64(f.mplsCountLocked()))
+	}
+	return removed, nil
+}
+
+// delMPLSSourceLocked uses the retained owner map and attributed stale record,
+// not the producer's current local view: a replacement producer may have no
+// record of failed withdrawals. Successful removals release their claims; each
+// failed one remains for retry.
+func (f *fibKernel) delMPLSSourceLocked(source uint16, mb mplsBackend, changedBuckets map[uint32]struct{}) error {
+	var labels []uint32
 	for label, owner := range f.mplsSwaps {
-		if owner != source {
+		if owner == source {
+			labels = append(labels, label)
+		}
+	}
+	for label, st := range f.staleMPLS {
+		if st.attributed && st.source == source {
+			labels = append(labels, label)
+		}
+	}
+	slices.Sort(labels)
+
+	var result error
+	for _, label := range labels {
+		entry := mplsfibevents.Entry{Op: mplsfibevents.OpPop, InLabel: label, Source: source}
+		removed, err := f.delMPLSEntryLocked(&entry, mb)
+		if err != nil {
+			result = errors.Join(result, fmt.Errorf("remove MPLS source %d label %d: %w", source, label, err))
 			continue
 		}
-		entry := mplsfibevents.Entry{Op: mplsfibevents.OpPop, InLabel: label, Source: source}
-		if err := f.delMPLSEntryLocked(&entry, rb, mb); err != nil {
-			result = errors.Join(result, fmt.Errorf("remove MPLS source %d label %d: %w", source, label, err))
+		if removed {
+			changedBuckets[labelOwnerBucket(label)] = struct{}{}
 		}
 	}
 	return result

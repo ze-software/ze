@@ -25,7 +25,7 @@
     "rid": "RFC3032-2.4.3-1",
     "polarity": "positive",
     "unit": "internal/plugins/fib/vpp/rfc3032_mplsentry_test.go::TestFibVPPLabelTTLUniform",
-    "unit-sha": "edc60bfdba276b9c",
+    "unit-sha": "2ab7367026a8da84",
     "claim-sha": "315a6ce7af1286e1",
     "route": "mutant",
     "producer": "internal/plugins/fib/vpp/mpls.go::uniformLabels",

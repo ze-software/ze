@@ -163,11 +163,8 @@ type fibVPP struct {
 	srv6RestoreErr error
 	srv6Refusals   map[srv6RouteKey]srv6Refusal
 	// labelOwners maps each swap/pop in-label this writer installed to the
-	// source that owns it; labelPushes each (mpls-fib, entry) push FEC to
-	// whether it carries labels (false: the plain route of an Implicit NULL
-	// push).
+	// source that owns it.
 	labelOwners map[uint32]uint16
-	labelPushes map[netip.Prefix]bool
 	// labelTableReady records that MPLS table 0 exists on this connection.
 	labelTableReady bool
 	// labelStale holds the label routes MPLS table 0 carried when this
@@ -205,7 +202,6 @@ func newFibVPP(backend vppBackend) *fibVPP {
 		srv6Installed: make(map[srv6RouteKey]bool),
 		srv6Refusals:  make(map[srv6RouteKey]srv6Refusal),
 		labelOwners:   make(map[uint32]uint16),
-		labelPushes:   make(map[netip.Prefix]bool),
 		backend:       backend,
 	}
 }

@@ -96,13 +96,15 @@ func TestValidateEntry(t *testing.T) {
 		{"pop", Entry{Action: ActionAdd, Op: OpPop, InLabel: 100}, true},
 		{"pop with out-label", Entry{Action: ActionAdd, Op: OpPop, InLabel: 100, OutLabels: []uint32{200}}, false},
 		{"pop private table", Entry{Action: ActionAdd, Op: OpPop, InLabel: 100, TableID: 7}, false},
-		{"push implicit null", Entry{Action: ActionAdd, Op: OpPush}, true},
+		{"push implicit null", Entry{Action: ActionAdd, Op: OpPush, TableID: 7}, true},
 		{"push stack", Entry{Action: ActionAdd, Op: OpPush, OutLabels: []uint32{200}, TableID: 7}, true},
-		{"push label max+1", Entry{Action: ActionAdd, Op: OpPush, OutLabels: []uint32{MaxLabel + 1}}, false},
+		{"push label max+1", Entry{Action: ActionAdd, Op: OpPush, OutLabels: []uint32{MaxLabel + 1}, TableID: 7}, false},
+		{"push table zero", Entry{Action: ActionAdd, Op: OpPush, OutLabels: []uint32{200}}, false},
 		{"remove swap", Entry{Action: ActionRemove, Op: OpSwap, InLabel: 100}, true},
 		{"remove pop private table", Entry{Action: ActionRemove, Op: OpPop, InLabel: 100, TableID: 7}, false},
 		{"remove in-label max+1", Entry{Action: ActionRemove, Op: OpSwap, InLabel: MaxLabel + 1}, false},
 		{"remove push", Entry{Action: ActionRemove, Op: OpPush, TableID: 7}, true},
+		{"remove push table zero", Entry{Action: ActionRemove, Op: OpPush}, false},
 		{"remove label source", Entry{Action: ActionRemoveLabelSource, Source: 2}, true},
 		{"unspecified action", Entry{Op: OpSwap, InLabel: 100, OutLabels: []uint32{200}}, false},
 		{"unknown action", Entry{Action: 9, Op: OpSwap, InLabel: 100, OutLabels: []uint32{200}}, false},
@@ -117,6 +119,87 @@ func TestValidateEntry(t *testing.T) {
 			}
 			if !c.ok && err == nil {
 				t.Fatalf("ValidateEntry(%+v) accepted", c.entry)
+			}
+		})
+	}
+}
+
+// TestValidateEntryRefusesTableZeroPush verifies that ValidateEntry refuses
+// OpPush with TableID == 0 while accepting private-table OpPush, OpSwap, and
+// OpPop entries.
+//
+// VALIDATES: AC-10 -- table-0 OpPush (add or remove, labeled or empty stack) is
+// refused with an error naming sysrib; nonzero-table OpPush, OpSwap, and OpPop
+// stay accepted.
+// PREVENTS: any producer bypassing sysrib best-path arbitration by writing a
+// table-0 IP push through (mpls-fib, entry).
+func TestValidateEntryRefusesTableZeroPush(t *testing.T) {
+	refused := []struct {
+		name  string
+		entry Entry
+	}{
+		{
+			name:  "add table-0 push with label stack",
+			entry: Entry{Action: ActionAdd, Op: OpPush, TableID: 0, OutLabels: []uint32{200}},
+		},
+		{
+			name:  "add table-0 push empty stack",
+			entry: Entry{Action: ActionAdd, Op: OpPush, TableID: 0},
+		},
+		{
+			name:  "remove table-0 push",
+			entry: Entry{Action: ActionRemove, Op: OpPush, TableID: 0},
+		},
+	}
+	for _, tc := range refused {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateEntry(&tc.entry)
+			if err == nil {
+				t.Fatalf("ValidateEntry(%+v) accepted table-0 push, want refusal", tc.entry)
+			}
+			if !strings.Contains(err.Error(), "sysrib") {
+				t.Fatalf("ValidateEntry(%+v) = %v, want error naming sysrib", tc.entry, err)
+			}
+		})
+	}
+
+	accepted := []struct {
+		name  string
+		entry Entry
+	}{
+		{
+			name:  "add private-table push with label stack",
+			entry: Entry{Action: ActionAdd, Op: OpPush, TableID: 0x5a000001, OutLabels: []uint32{200}},
+		},
+		{
+			name:  "add private-table push empty stack",
+			entry: Entry{Action: ActionAdd, Op: OpPush, TableID: 0x5a000001},
+		},
+		{
+			name:  "remove private-table push",
+			entry: Entry{Action: ActionRemove, Op: OpPush, TableID: 0x5a000001},
+		},
+		{
+			name:  "add swap at table 0",
+			entry: Entry{Action: ActionAdd, Op: OpSwap, InLabel: 100, OutLabels: []uint32{200}},
+		},
+		{
+			name:  "remove swap at table 0",
+			entry: Entry{Action: ActionRemove, Op: OpSwap, InLabel: 100},
+		},
+		{
+			name:  "add pop at table 0",
+			entry: Entry{Action: ActionAdd, Op: OpPop, InLabel: 100},
+		},
+		{
+			name:  "remove pop at table 0",
+			entry: Entry{Action: ActionRemove, Op: OpPop, InLabel: 100},
+		},
+	}
+	for _, tc := range accepted {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := ValidateEntry(&tc.entry); err != nil {
+				t.Fatalf("ValidateEntry(%+v) = %v, want nil", tc.entry, err)
 			}
 		})
 	}

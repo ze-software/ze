@@ -13,6 +13,10 @@ import (
 const mplsContextMark = uint32(0x5a000000)
 const mplsContextMask = uint32(0xffff0000)
 
+// errTableZeroPushRefused guards fib-kernel against table-0 OpPush entries:
+// table-0 IP pushes flow through sysrib rather than (mpls-fib, entry).
+var errTableZeroPushRefused = errors.New("mpls-fib: table-0 push is refused; table-0 MPLS pushes flow through sysrib")
+
 // mplsContextBackend acknowledges a push only after both route and selector are
 // usable. Close removes each private context, but fixed namespace guards remain
 // fail-closed across concurrent producer shutdown and owner restart.
@@ -22,27 +26,14 @@ type mplsContextBackend interface {
 	mplsContextCount() int
 }
 
-func (f *fibKernel) addMPLSPushLocked(e *mplsfibevents.Entry, rb richRouteBackend) error {
+func (f *fibKernel) addMPLSPushLocked(e *mplsfibevents.Entry) error {
+	if e.TableID == 0 {
+		return errTableZeroPushRefused
+	}
+	backend, ok := f.backend.(mplsContextBackend)
+	if !ok {
+		return errors.New("mpls-fib: backend cannot select private push contexts")
+	}
 	route := RichRoute{Prefix: e.FEC, NextHop: e.NextHop, Labels: e.OutLabels, TableID: e.TableID, PathMTU: e.PathMTU}
-	if e.TableID != 0 {
-		backend, ok := f.backend.(mplsContextBackend)
-		if !ok {
-			return errors.New("mpls-fib: backend cannot select private push contexts")
-		}
-		return backend.addMPLSContext(route)
-	}
-
-	// The ordinary FIB is shared with other writers. Add refuses a foreign
-	// prefix; Replace is reserved for a push this owner already installed.
-	key := route.Prefix.String()
-	var err error
-	if f.mplsInstalled[key] {
-		err = rb.replaceRichRoute(route)
-	} else {
-		err = rb.addRichRoute(route)
-	}
-	if err == nil {
-		f.mplsInstalled[key] = true
-	}
-	return err
+	return backend.addMPLSContext(route)
 }

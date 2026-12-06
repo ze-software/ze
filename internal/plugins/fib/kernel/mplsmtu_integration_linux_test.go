@@ -20,6 +20,8 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/kernelcap"
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	"github.com/ze-software/ze/internal/core/family"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/test/userns"
 )
@@ -157,24 +159,44 @@ func TestMPLSIntegration_PathMTU(t *testing.T) {
 					require.NoError(t, h.LinkSetMTU(link, bound.link))
 					mplsMTUReturnRoutes(t, h, link)
 					backend := newTestBackend(h)
-					bus := newMPLSApplyBus(t, newFIBKernel(backend))
-					entry := mplsfibevents.Entry{
-						Action: mplsfibevents.ActionAdd, Op: mplsfibevents.OpPush,
-						FEC:       netip.MustParsePrefix("192.0.2.20/32"),
-						OutLabels: []uint32{200, 300}, NextHop: mplsNextHop,
-						PathMTU: bound.path,
-					}
+					f := newFIBKernel(backend)
 					var input []uint32
 					output := []uint32{200, 300}
 					if transit {
-						entry.Op, entry.InLabel = mplsfibevents.OpSwap, 100
+						bus := newMPLSApplyBus(t, f)
+						entry := mplsfibevents.Entry{
+							Action:    mplsfibevents.ActionAdd,
+							Op:        mplsfibevents.OpSwap,
+							InLabel:   100,
+							OutLabels: []uint32{200, 300},
+							NextHop:   mplsNextHop,
+							PathMTU:   bound.path,
+						}
 						input, output = []uint32{100, 900}, []uint32{200, 300, 900}
-					}
-					require.NoError(t, mplsfibevents.Apply(bus, []mplsfibevents.Entry{entry}))
-					if !transit {
-						entry.FEC = netip.MustParsePrefix("2001:db8:20::20/128")
-						entry.NextHop = netip.MustParseAddr("2001:db8:1::2")
 						require.NoError(t, mplsfibevents.Apply(bus, []mplsfibevents.Entry{entry}))
+					} else {
+						f.processEvent(&incomingBatch{
+							Family: family.IPv4Unicast,
+							Changes: []incomingChange{{
+								Action:  routeaction.Add,
+								Prefix:  netip.MustParsePrefix("192.0.2.20/32"),
+								NextHop: mplsNextHop,
+								Labels:  output,
+								PathMTU: bound.path,
+							}},
+						})
+						f.processEvent(&incomingBatch{
+							Family: family.IPv6Unicast,
+							Changes: []incomingChange{{
+								Action:  routeaction.Add,
+								Prefix:  netip.MustParsePrefix("2001:db8:20::20/128"),
+								NextHop: netip.MustParseAddr("2001:db8:1::2"),
+								Labels:  output,
+								PathMTU: bound.path,
+							}},
+						})
+						require.Contains(t, f.installed, "192.0.2.20/32")
+						require.Contains(t, f.installed, "2001:db8:20::20/128")
 					}
 					bed.enableInput()
 					frameLimit := min(int(bound.path), bound.link)
@@ -257,15 +279,24 @@ func TestMPLSIntegration_FragmentProgress(t *testing.T) {
 				for i := range labels {
 					labels[i] = uint32(200 + i)
 				}
-				bus := newMPLSApplyBus(t, newFIBKernel(newTestBackend(h)))
-				require.NoError(t, mplsfibevents.Apply(bus, []mplsfibevents.Entry{
-					{Action: mplsfibevents.ActionAdd, Op: mplsfibevents.OpPush,
-						FEC: netip.MustParsePrefix("192.0.2.20/32"), OutLabels: labels,
-						NextHop: mplsNextHop, PathMTU: tc.path},
-					{Action: mplsfibevents.ActionAdd, Op: mplsfibevents.OpPush,
-						FEC: netip.MustParsePrefix("192.0.2.21/32"), OutLabels: []uint32{777},
-						NextHop: mplsNextHop},
+				f := newFIBKernel(newTestBackend(h))
+				f.processEvent(makeSysribPayload([]incomingChange{
+					{
+						Action:  routeaction.Add,
+						Prefix:  netip.MustParsePrefix("192.0.2.20/32"),
+						NextHop: mplsNextHop,
+						Labels:  labels,
+						PathMTU: tc.path,
+					},
+					{
+						Action:  routeaction.Add,
+						Prefix:  netip.MustParsePrefix("192.0.2.21/32"),
+						NextHop: mplsNextHop,
+						Labels:  []uint32{777},
+					},
 				}))
+				require.Contains(t, f.installed, "192.0.2.20/32")
+				require.Contains(t, f.installed, "192.0.2.21/32")
 				// Keep the input below even the 68-byte physical MTU. Options
 				// consume forty bytes; the eight-byte UDP datagram still fits.
 				packet := mplsMTUDatagram(68, false, false)

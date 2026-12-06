@@ -69,11 +69,15 @@ func ValidateEntry(e *Entry) error {
 
 // validateEntryKey judges what identifies an entry: a swap or pop is keyed by
 // its incoming label in the one label space, so it carries no table and a
-// label within 20 bits. A push is keyed by its FEC and table, which the writer
-// judges against what its data plane can hold.
+// label within 20 bits. A push is keyed by its FEC and a nonzero private table
+// (such as an RSVP-TE facility-backup context); table-0 IP pushes flow through
+// sysrib rather than (mpls-fib, entry).
 func validateEntryKey(e *Entry) error {
 	switch e.Op {
 	case OpPush:
+		if e.TableID == 0 {
+			return errors.New("mpls-fib: table-0 push is refused; table-0 MPLS pushes flow through sysrib")
+		}
 		return nil
 	case OpSwap, OpPop:
 		if e.TableID != 0 {

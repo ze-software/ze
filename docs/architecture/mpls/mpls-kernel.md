@@ -5,15 +5,15 @@ system-RIB routes and native label-distribution entries have separate ownership.
 
 | Path | Producer | Kernel form |
 |------|----------|-------------|
-| BGP labeled-unicast push | a labeled best-change entry, through the rich-route path | an IP route with an `RTA_ENCAP` MPLS label stack |
-| Transit swap and pop (LDP, RSVP-TE) | `mplsfib` forwarding entries | an `AF_MPLS` route keyed by in-label |
-| RSVP bypass control push | acknowledged `mplsfib` entry with a private table | a mark-selected IP route with an MPLS stack |
+| Table-0 IP push (BGP-LU, OSPF SR, RSVP-TE ingress LSP, LDP-decorated IGP/static) | a labeled best-change entry from `sysrib`, through the rich-route path | an IP route with an `RTA_ENCAP` MPLS label stack |
+| Transit swap and pop (LDP, RSVP-TE, OSPF SR, BGP EPE) | `mplsfib` forwarding entries | an `AF_MPLS` route keyed by in-label |
+| RSVP bypass control push | acknowledged `mplsfib` entry with a private table (`TableID != 0`) | a mark-selected IP route with an MPLS stack |
 
 The writer of a data plane owns all of its forwarding state, labels included.
 LDP and RSVP-TE name no writer: each declares `Registration.NeedsDataPlane`,
 and the engine loads the writer of the data plane `interface { backend }`
 selects, `fib-kernel` for `kernel` and `fib-vpp` for `vpp`
-(`appendDataPlaneWriter`). Both data-plane writers subscribe to
+(`appendDataPlaneWriterWithReason`). Both data-plane writers subscribe to
 `(mpls-fib, entry)` and judge each entry with the one validation in
 `internal/core/mplsfib` (`ValidateEntry`, `ValidateOutLabels`). `fib-dummy`
 subscribes too and refuses every entry addressed to it so no label source
@@ -30,12 +30,15 @@ the existing rich-route path, which imposes the stack as an MPLS encapsulation.
 The alternative, a separate MPLS code path, was rejected: push, withdraw and
 relabel then reuse the IP-route plumbing instead of duplicating it.
 
-A push entry with an empty label stack is an LSP whose downstream label was
+A push with an empty label stack is an LSP whose downstream label was
 Implicit NULL, which RFC 3032 Section 2.1 says "never actually appears in the
-encapsulation". `addMPLSEntryLocked` installs it as a plain IP route via the
-next hop, and a withdraw removes it the same way as a labeled push. A swap
-still refuses an empty stack, because a transit with nothing to impose programs
-a pop.
+encapsulation". On table 0, the producer (OSPF SR `ActionPHP`, RSVP-TE Implicit
+NULL, or LDP Implicit NULL via `sysrib`) produces an unlabeled IP route in
+`locrib`/`sysrib`. On a private bypass table (`TableID != 0`),
+`addMPLSEntryLocked` installs it as a plain IP route via the next hop in that
+private table, and a withdraw removes it the same way as a labeled private
+push. A swap still refuses an empty stack, because a transit with nothing to
+impose programs a pop.
 
 <!-- source: internal/plugins/fib/kernel/mplsentry.go -- addMPLSEntryLocked -->
 
@@ -69,10 +72,26 @@ warning that carries the reason: a read that fails is never taken as a pass.
 
 ## Constraint: the push shares the FIB with other writers
 
-An MPLS push bypasses sysrib best-path arbitration, so it can meet a foreign
-route for the same prefix. A first install therefore uses `RouteAdd` and fails
-with `EEXIST` rather than clobbering that route. Only a genuine relabel of Ze's
-own push uses `RouteReplace`.
+Table-0 MPLS ingress pushes flow through `locrib` and `sysrib` (owner decision
+of 2026-11-28), so `sysrib` is the single IP-table arbiter for both `fib-kernel`
+and `fib-vpp` and a table-0 route is replaced only when a better route wins or
+the winning route's own attributes change:
+
+- **OSPF Segment Routing** attaches outgoing Prefix-SID labels directly onto
+  OSPF's own `locrib.Path` during SPF install.
+- **RSVP-TE** competes in `locrib` under `rib { distance { rsvp-te } }`
+  (default `100`), carrying its label stack and `PathMTU` through `sysrib`.
+- **LDP** publishes remote FEC-to-label bindings on `(mpls-fib, label-binding)`
+  and `sysrib` decorates unlabeled winners whose protocol declares
+  `redistevents.RegisterLDPDecoratable` (`ospf`, `isis`, `static`) when the
+  resolved next hop matches the advertising LDP peer (RFC 5036 Section 3.5.7).
+
+`(mpls-fib, entry)` carries only `AF_MPLS` transit `OpSwap`/`OpPop` entries and
+RSVP-TE private-table facility-backup bypasses (`OpPush` with `TableID != 0`);
+`mplsfib.ValidateEntry` refuses `OpPush` with `TableID == 0`. Table-0 IP pushes
+keep `fib-kernel`'s normal non-clobber rule against foreign-protocol routes
+through `processEvent` (`RouteAdd` on first install, `RouteReplace` on updates
+of Ze's own route).
 
 An `AF_MPLS` label is owned by its distribution source, not implicitly by every
 Ze protocol. Its first installation uses `RouteAdd` and refuses an existing
@@ -389,6 +408,68 @@ A route VPP refuses to remove, and a table 0 that could not be read, are
 reported by the runtime doctor check below, which a successful re-claim of the
 in-label clears.
 
+### Label routes a previous run left in the kernel
+
+Linux keeps protocol-250 `AF_MPLS` entries when `fib-kernel` stops with
+`flush-on-stop false` (or crashes), and `rtm_protocol` 250 does not record
+which Ze label source (LDP, RSVP-TE, OSPF-SR, BGP-EPE) owns each incoming
+label. `fib-kernel` therefore persists each in-label's source ID in bucketed
+daemon state keys under `meta/fib-kernel/label-owner/in-label/{bucket}`
+(`bucket = inLabel / 256`, at most 4096 buckets for 20-bit labels, fitting
+within the SDK's 4096-key list bound and 1 MiB value bound) and runs the same
+stale-mark-then-sweep lifecycle on `AF_MPLS`:
+
+1. **Three-pass batching and store resilience.** Under `f.mu` before
+   acknowledging a batch, `handleMPLSEntry` saves every bucket for fresh
+   `OpSwap`/`OpPop` adds in Pass 1 (at most one write per bucket) before
+   Pass 2 writes to the kernel; Pass 3 writes once each bucket whose ownership
+   changed after Pass 2 (dropping refused adds and successful deletes, and
+   removing empty bucket keys). On the first store error or timeout (5-second
+   SDK bound), store calls stop for that batch, remaining touched buckets are
+   marked dirty, `fib-label-owner-unsaved` is raised, and kernel writes and
+   acknowledgement proceed; dirty buckets are retried on the next batch and at
+   stop (whatever `flush-on-stop` says), clearing the warning once all succeed.
+2. **Open listing and reconcile.** `startupSweep` lists protocol-250 `AF_MPLS`
+   in-labels (`listZeMPLSSwaps` through `mplsListBackend`, beside
+   `mplsBackend`), loads the saved buckets via SDK `StateKeys` (called from
+   `OnStarted` onward), attaches each saved source to matching listed in-labels
+   in `f.staleMPLS`, and drops unlisted saved entries from the store (writing
+   each changed bucket once, with zero kernel writes). If the kernel listing
+   itself fails, reconcile is skipped so saved owners are kept intact. Any
+   failed listing, unreadable/corrupt bucket, or unattributed leftover in-label
+   is reported under `doctor-fib-sweep-incomplete` with the exact
+   `ip -f mpls route del <label>` fix.
+3. **Saved-source reclaim and refusal.** A leftover in-label whose saved source
+   matches is replaced in place (`addMPLSSwap(..., replace=true)`, with
+   `mplsSwapOwned` rechecking kernel protocol ownership) and moved to
+   `f.mplsSwaps`; removal and `ActionRemoveLabelSource` treat attributed stale
+   in-labels of that source as its own. Another source's add is refused with
+   `EEXIST` without touching the kernel and records that a post-sweep replay is
+   owed. An unattributed leftover is refused with `EEXIST` naming
+   `doctor-fib-sweep-incomplete` without touching the kernel.
+4. **Sweep and post-sweep replay.** `OnStarted` starts `waitAndSweepStale`
+   whenever either IP stale routes or `f.staleMPLS` is non-empty. Inside
+   `sweepStale`, `sweepStaleMPLSLocked` deletes every remaining attributed
+   stale in-label via `delMPLSSwap` (leaving any entry taken over by another
+   kernel protocol untouched via `mplsSwapOwned`, and leaving unattributed
+   in-labels untouched), forgets removed entries in Pass 3, and reports failed
+   deletes under `doctor-fib-sweep-incomplete` with the
+   `ip -f mpls route del <label>` fix. After `sweepStale` releases `f.mu`, if a
+   live add was refused over an attributed leftover, `waitAndSweepStale` calls
+   `emitLabelReplayRequest` once outside `f.mu`.
+5. **Stop flush.** When `flush-on-stop` is true, `flushRoutes` deletes every
+   live `f.mplsSwaps` entry and every attributed stale in-label via
+   `delMPLSSwap`, forgets removed entries in Pass 3, leaves unattributed stale
+   in-labels untouched, and counts unattributed entries and failed deletes in
+   `doctor-fib-flush-incomplete` with the `ip -f mpls route del <label>` fix.
+   When `flush-on-stop` is false, `fib-kernel` removes no IP route and no
+   `AF_MPLS` entry and flushes any dirty store buckets once.
+
+<!-- source: internal/plugins/fib/kernel/mplsowner.go -- labelOwnerStateStore, writeLabelBucketsLocked, flushLabelBucketsLocked, flushDirtyLabelOwnerBuckets -->
+<!-- source: internal/plugins/fib/kernel/mplsstale.go -- mplsListBackend, startupMPLSSweep, sweepStaleMPLSLocked, emitPostSweepLabelReplay, flushMPLSLocked -->
+<!-- source: internal/plugins/fib/kernel/mplsentry_linux.go -- listZeMPLSSwaps -->
+<!-- source: internal/plugins/fib/kernel/register.go -- labelOwnerStateKey -->
+
 ### Doctor checks
 
 Every label source and the VPP writer answer a runtime doctor check from their
@@ -398,19 +479,19 @@ forked:
 
 | Check | Answered by | Reports | Code |
 |-------|-------------|---------|------|
-| `ldp-label-entries` | LDP | each push or pop no writer carried out, with the writer's cause, until a later apply of the same FEC or in-label succeeds | `doctor-fib-mpls-no-writer` (error) |
-| `rsvp-te-label-entries` | RSVP-TE | each entry a writer refused on apply or a replay did not restore, until a later apply of the same slot succeeds | `doctor-fib-mpls-no-writer` (error) |
-| `ospf-sr-label-entries` | OSPF | each Segment Routing push, swap or pop of any OSPFv2 instance or OSPFv3 family that no writer carried out: refused on apply, not installed by a replay, or unprogrammable because OSPF runs forked with no event bus | `doctor-fib-mpls-no-writer` (error) |
+| `ldp-label-entries` | LDP | each `mpls-fib` pop or transit swap no writer carried out, with the writer's cause, until a later apply of the same in-label succeeds (remote label bindings flow through `(mpls-fib, label-binding)` and `sysrib`, where FIB failures report `fib-sync-failure`) | `doctor-fib-mpls-no-writer` (error) |
+| `rsvp-te-label-entries` | RSVP-TE | each `mpls-fib` transit swap, pop, or private-table facility bypass (`TableID != 0`) a writer refused on apply or a replay did not restore, until a later apply of the same slot succeeds (table-0 ingress LSPs flow through `locrib`/`sysrib`, where FIB failures report `fib-sync-failure`) | `doctor-fib-mpls-no-writer` (error) |
+| `ospf-sr-label-entries` | OSPF | each Segment Routing transit swap, pop, or Adj-SID pop of any OSPFv2 instance or OSPFv3 family that no writer carried out: refused on apply, not installed by a replay, or unprogrammable because OSPF runs forked with no event bus (primary SR pushes flow through `locrib` / `routeinstall.Sink` and `sysrib`, including when OSPF runs forked, with FIB failures reported under `fib-sync-failure`) | `doctor-fib-mpls-no-writer` (error) |
 | `bgp-epe-label-entries` | `bgp-epe` | each PeerNode SID label no writer installed, a removal no writer carried out, or a label a replay did not restore, until the data plane holds what EPE wants | `doctor-fib-mpls-no-writer` (error) |
 | `fib-vpp-label-entries` | `fib-vpp` | label entries installed without their path MTU | `doctor-fib-vpp-mpls-path-mtu` (warning) |
 | `fib-vpp-label-entries` | `fib-vpp` | a label route a previous run left that VPP refused to remove, or a table 0 the writer could not read | `doctor-fib-vpp-mpls-stale-label` (error) |
 | `fib-vpp-stale-routes` | `fib-vpp` | an IP route or labeled push a previous run left that VPP refused to remove, IP tables the writer could not read, or no FIB source to mark routes with (`docs/architecture/fib/fib-vpp-route-ownership.md`) | `doctor-fib-vpp-stale-route` (error) |
 
 The four label sources keep one shared record, `mplsfib.Refusals`: an entry
-per data-plane slot (a push by FEC and table, a swap or pop by in-label) with
-the writer's cause, cleared when a later apply of the slot succeeds. A
-writer's refusal, `fib-kernel`'s included, returns to the source through the
-acknowledgement, so the source's check is where it is reported.
+per data-plane slot (a private-table bypass push by FEC and table, a swap or
+pop by in-label) with the writer's cause, cleared when a later apply of the slot
+succeeds. A writer's refusal, `fib-kernel`'s included, returns to the source
+through the acknowledgement, so the source's check is where it is reported.
 
 Each check lists at most 32 entries or label routes, one finding each, and
 counts the rest in one more finding. With no

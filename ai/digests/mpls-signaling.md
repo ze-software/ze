@@ -6,19 +6,24 @@
 
 ## What it is
 Two independent MPLS label-signaling protocols run as plugin engines (one process each,
-driven by `pkg/plugin/sdk`) and push everything they learn into the kernel through one
-shared, dedicated event topic rather than touching netlink sockets themselves. `rsvpte/engine.go`
+driven by `pkg/plugin/sdk`) without touching netlink sockets themselves. `rsvpte/engine.go`
 runs RSVP-TE (RFC 3209/2205): explicit-route LSP setup with PATH/RESV soft-state,
 bandwidth admission, and RFC 4090 facility-backup Fast Reroute. `ldp/register.go` +
 `ldp/session.go` run LDP (RFC 5036): UDP Hello discovery, a per-peer TCP session FSM, and
-downstream-unsolicited FEC-to-label distribution. Both translate their decisions into
-`(mpls-fib, entry)` events (`internal/core/mplsfib/events.go`) on the shared EventBus;
-the writer of the data plane `interface { backend }` selects consumes them:
+downstream-unsolicited FEC-to-label distribution. Table-0 IP pushes flow through
+`locrib` / `sysrib` (RSVP-TE registers protocol `rsvp-te` at default distance 100 and
+inserts table-0 ingress LSPs with `Labels` and `PathMTU`; OSPF SR attaches primary
+Prefix-SID labels onto OSPF's `locrib.Path`; LDP publishes remote bindings on
+`(mpls-fib, label-binding)` so `sysrib` decorates matching unlabeled `ospf`/`isis`/`static`
+winners). `(mpls-fib, entry)` (`internal/core/mplsfib/events.go`) carries only `AF_MPLS`
+transit `OpSwap`/`OpPop` entries and RSVP-TE private-table facility bypasses
+(`OpPush` with `TableID != 0`); `mplsfib.ValidateEntry` refuses table-0 `OpPush`.
+The writer of the data plane `interface { backend }` selects consumes `(mpls-fib, entry)`:
 `fib-kernel` (`internal/plugins/fib/kernel/mplsentry.go`) on `kernel`, the only code that
 calls netlink APIs for these entries, and `fib-vpp` (`internal/plugins/fib/vpp/mplsentry.go`)
 on VPP. Neither producer names a writer: both declare `NeedsDataPlane`, and the
-writer unifies push/swap/pop programming, stale-sweep and metrics regardless of which
-protocol produced the entry.
+writer unifies swap/pop/bypass programming, persistent `AF_MPLS` ownership/stale-sweep,
+and metrics regardless of which protocol produced the entry.
 `internal/component/mpls` is a separate, read-only path: `show mpls forwarding`
 looks up the forwarding reader registered for the configured data plane in
 `internal/core/mplsfib/forwarding.go` (`ForwardingReaderFor`): on `kernel`,
@@ -64,30 +69,32 @@ state.
    `onOperational` callback (`ldp/register.go`) advertises every local
    binding downstream-unsolicited via `Session.SendLabelMapping`
    (`ldp/session.go`, called at `ldp/register.go`).
-6. **Label distribution in (LabelMapping/Withdraw → LIB → FIB).** `ReadLoop`
+6. **Label distribution in (LabelMapping/Withdraw → LIB → `(mpls-fib, label-binding)`).** `ReadLoop`
    dispatches `MsgTypeLabelMapping`/`MsgTypeLabelWithdraw` to the `onLabel`/
    `onWithdraw` closures (`ldp/session.go`) built in `runSession`
-   (`ldp/register.go`). On a mapping: resolve the data-plane next hop
-   from the peer's advertised Address-message interfaces (`pickNextHop`,
-   `ldp/local.go`), then atomically `lib.AddRemote` + `reconcileFEC` under
-   `fib.withReconcileLock` (`ldp/register.go`, `ldp/lib.go`,
-   `ldp/fib.go`). On a withdraw: `withdrawRemoteBinding`
-   (`ldp/fib.go`) removes the LIB entry and reconciles the same way.
-7. **FEC → mpls-fib entry.** `reconcileFEC` (`ldp/fib.go`) picks the
-   lowest-peer-key surviving binding for the FEC (`LIB.remainingForFEC`,
-   `ldp/lib.go`) and calls `applyRemoteBinding` (`ldp/fib.go`): implicit-null
-   (label 3, RFC 3032 §2.1 penultimate-hop-pop) clears any stale push and forwards
-   as plain IP (`fib.Remove`, `ldp/fib.go`); any other label calls
-   `fib.ProgramPush` (`ldp/fib.go`), which emits `(mpls-fib, entry)` Add/Push
-   (`ldp/fib.go`, `mplsfib/events.go`). No surviving binding withdraws the
-   push (`fib.Remove`).
+   (`ldp/register.go`). On a mapping: collect the peer's candidate next hops
+   (`bindingNextHops`, `ldp/lib.go`, combining `pickNextHop`, peer-advertised
+   addresses, and `PeerAddr`), then atomically `lib.AddRemoteWithNextHops` +
+   `applyRemoteBinding` under `fib.withReconcileLock` (`ldp/register.go`,
+   `ldp/lib.go`, `ldp/fib.go`). On a withdraw: `withdrawRemoteBinding`
+   (`ldp/fib.go`) removes the LIB entry and emits `LabelBindingWithdraw`.
+7. **FEC → `(mpls-fib, label-binding)` → `sysrib` decoration.** `applyRemoteBinding`
+   (`ldp/fib.go`) emits `(mpls-fib, label-binding)` (`mplsfib/events.go`):
+   implicit-null (label 3, RFC 3032 §2.1 penultimate-hop-pop) emits
+   `LabelBindingWithdraw` so `sysrib` forwards as plain IP; any other label emits
+   `LabelBindingAdd` carrying masked `FEC`, `PeerID`, `NextHops`, and `Label`.
+   `sysrib` (`internal/component/sysrib/ldp_binding.go`) decorates eligible
+   unlabeled `LDPDecoratable` (`ospf`, `isis`, `static`) winners whose resolved
+   next hop matches a binding (RFC 5036 §3.5.7). LDP answers
+   `(mpls-fib, binding-replay-request)` with all active remote non-Implicit-NULL
+   bindings (`replayRemoteBindings`, `ldp/fib.go`). Local egress `OpPop` stays on
+   synchronous `mplsfib.Apply` (`programPop`, `ldp/fib.go`).
 8. **Session/adjacency teardown.** Expired adjacencies (`ldp/register.go`,
    `AdjacencyTable.ExpireSweep`, `ldp/discovery.go`) or a closed TCP conn stop
    the `Session`; `runSession`'s deferred `onDone` (`ldp/register.go`) calls
    `reconcilePeerDown` (`ldp/fib.go`), which removes every FEC binding from
-   that peer and re-reconciles each FEC, re-pointing to a surviving peer or
-   withdrawing the push, per-FEC locked so one large peer's teardown does not
-   stall other sessions' label processing. `runSession` hands `onDone` whether
+   that peer and emits `LabelBindingWithdrawPeer` so `sysrib` drops that peer's
+   bindings in one step (and `withdrawAllPeerBindings` handles `OnBye`/shutdown). `runSession` hands `onDone` whether
    the session reached OPERATIONAL, from a local its on-operational callback
    sets (the state is unreadable by then: `Session.Stop` resets it). Operational:
    `onDone` deletes the adjacency's setup backoff entry and publishes one
@@ -186,16 +193,26 @@ state.
     `Source.ReplayLabels`. IS-IS emits no label entry.
 17. **fib-kernel programs it.** `fibKernel.run` subscribes `f.handleMPLSEntry` to
     `mplsfibevents.EntryChange` (`internal/plugins/fib/kernel/fibkernel.go`,
-    alongside the separate `sysribevents.BestChange` subscription that carries BGP-LU
-    labels through a different path, `internal/plugins/fib/kernel/fibkernel.go`).
-    `handleMPLSEntry` (`internal/plugins/fib/kernel/mplsentry.go`) dispatches each
-    entry: `OpPush` reuses the IP rich-route path, `Add`/`Replace` on a prefix route
-    carrying an MPLS label-stack encap (`addMPLSEntryLocked`,
-    `internal/plugins/fib/kernel/mplsentry.go`, Add on first install so a foreign
-    route for the same prefix is never clobbered, Replace only for ze's own re-label);
-    `OpSwap`/`OpPop` program an `AF_MPLS` route keyed by `InLabel` via the platform
-    `mplsBackend` (`internal/plugins/fib/kernel/mplsentry.go`, no-op with a
-    warning on a non-Linux backend). Removal is the mirror (`delMPLSEntryLocked`,
+    alongside the `sysribevents.BestChange` subscription that carries every
+    table-0 labeled IP route — BGP-LU, OSPF SR, RSVP-TE ingress LSPs with
+    `PathMTU`, and LDP-decorated IGP/static routes). `handleMPLSEntry`
+    (`internal/plugins/fib/kernel/mplsentry.go`) dispatches each entry:
+    `OpPush` with `TableID != 0` installs a private mark-selected bypass context
+    (`mplsContextBackend`, `mplscontext.go`); table-0 `OpPush` is refused by
+    `mplsfib.ValidateEntry`; `OpSwap`/`OpPop` program an `AF_MPLS` route keyed
+    by `InLabel` via `mplsBackend` (`mplsentry.go`, `mplsentry_linux.go`) with
+    three-pass bucketed ownership persistence (`mplsowner.go`,
+    `meta/fib-kernel/label-owner/in-label/{bucket}`, dirty retry under
+    `fib-label-owner-unsaved`). Across restart and stop (`mplsstale.go`),
+    `startupSweep` lists protocol-250 `AF_MPLS` in-labels (`listZeMPLSSwaps`),
+    attaches saved sources, reconciles unlisted saved entries out of the store
+    (unless listing failed), lets only the saved source reclaim or delete its
+    leftover, sweeps unreclaimed attributed leftovers in `sweepStale` (leaving
+    unattributed and foreign-taken-over entries untouched and emitting one
+    post-sweep `emitLabelReplayRequest` outside `f.mu` if a leftover refused
+    another source), and removes live + attributed stale `AF_MPLS` entries in
+    `flushRoutes` when `flush-on-stop` is true (or flushes dirty store buckets
+    when false). Removal is the mirror (`delMPLSEntryLocked`,
     `internal/plugins/fib/kernel/mplsentry.go`).
 18. **Observing the result.** `ze-mpls:show-forwarding` (`mpls/show_forwarding.go`,
     `handleShowMPLSForwarding`) resolves the active data plane from `interface { backend }`
@@ -234,7 +251,8 @@ state.
 | `internal/plugins/ldp/doctor.go` | Pre-start port-646 (UDP+TCP) bindability check |
 | `internal/core/mplsfib/events.go` | The `(mpls-fib, entry)` event contract: `Entry`/`EntryBatch`, `Action`/`Op` enums, `EntryChange` handle |
 | `internal/core/mplsfib/forwarding.go` | Data-plane forwarding reader registry (`RegisterForwardingReader`, `ForwardingReaderFor`), shared `ForwardingEntry` shape and `LabelOperation` |
-| `internal/plugins/fib/kernel/mplsentry.go` | Kernel consumer: programs push via rich-route IP+encap, swap/pop via `AF_MPLS`, on both add and remove |
+| `internal/plugins/fib/kernel/mplsentry.go` | Kernel consumer: programs private-table bypass pushes (`mplsContextBackend`) and `AF_MPLS` swap/pop (`mplsBackend`) with three-pass owner persistence |
+| `internal/plugins/fib/kernel/mplsowner.go`, `mplsstale.go` | Persistent `in-label -> source` store, startup listing/reconcile, saved-source reclaim, sweep, post-sweep replay, and stop flush |
 | `internal/plugins/fib/vpp/mplsforwarding.go` | Read-only VPP reader (`readMPLSForwarding`: MPLS table 0 + labeled IP routes) registered for `"vpp"` in `register_mpls_forwarding.go` |
 | `internal/component/mpls/forwarding_linux.go` | Read-only kernel-table dump (`netlink.FAMILY_MPLS` + ze-owned encap IP routes) registered for `"kernel"` in `register.go` |
 | `internal/component/mpls/show_forwarding.go` | `ze-mpls:show-forwarding` RPC handler, data-plane reader dispatch, limit/truncation |
@@ -249,12 +267,14 @@ state.
   This keeps stale-sweep, `RouteAdd`-vs-`RouteReplace` foreign-route safety, and
   the `ze_fibkernel_mpls_*` metrics unified across producers
   (`internal/plugins/fib/kernel/mplsentry.go`).
-- **Two distinct producer topics feed fib-kernel's MPLS state.** BGP labeled-unicast
-  rides `sysribevents.BestChange` through `fibKernel.processEvent` (rich-route path,
-  `internal/plugins/fib/kernel/fibkernel.go`); LDP/RSVP-TE ride the dedicated
+- **Two distinct producer topics feed fib-kernel's MPLS state.** All table-0
+  labeled IP pushes (BGP labeled-unicast, OSPF SR, RSVP-TE ingress LSPs with
+  `PathMTU`, and LDP-decorated IGP/static routes) ride `sysribevents.BestChange`
+  through `fibKernel.processEvent` (`internal/plugins/fib/kernel/fibkernel.go`),
+  making `locrib`/`sysrib` the single IP-table arbiter; `AF_MPLS` transit
+  swap/pop entries and RSVP-TE private-table bypasses (`TableID != 0`) ride
   `mplsfibevents.EntryChange` through `handleMPLSEntry`
-  (`internal/plugins/fib/kernel/fibkernel.go`). This digest covers only the
-  latter; read `internal/plugins/fib/kernel/` for the former.
+  (`internal/plugins/fib/kernel/mplsentry.go`).
 - **No shared label allocator between LDP and RSVP-TE.** LDP's local labels start
   at 16 (`ldp/lib.go`) and RSVP-TE's start at 1000 (`firstDynamicLabel`,
   `rsvpte/fsm.go`); both independently grow toward the same 20-bit ceiling

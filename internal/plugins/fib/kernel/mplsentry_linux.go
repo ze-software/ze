@@ -14,12 +14,14 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strconv"
 
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
 	"github.com/ze-software/ze/internal/component/kernelcap"
+	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 )
 
 func (n *netlinkBackend) addMPLSSwap(inLabel uint32, outLabels []uint32, nextHop netip.Addr, pathMTU uint32, replace bool) error {
@@ -144,6 +146,51 @@ func (n *netlinkBackend) mplsSwapOwned(inLabel uint32) (bool, error) {
 		owned = true
 	}
 	return owned, nil
+}
+
+// listZeMPLSSwaps lists every protocol-250 (rtproto.FIBKernel) AF_MPLS
+// incoming label currently present in the Linux kernel, sorted ascending.
+func (n *netlinkBackend) listZeMPLSSwaps() ([]uint32, error) {
+	n.contexts.mu.Lock()
+	defer n.contexts.mu.Unlock()
+	if n.contexts.closed {
+		return nil, errors.New("mpls label: backend closed")
+	}
+	routes, err := n.handle.RouteList(nil, unix.AF_MPLS)
+	if err != nil {
+		if errors.Is(err, unix.EAFNOSUPPORT) {
+			return nil, nil
+		}
+		if errors.Is(err, unix.EOPNOTSUPP) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("mpls label list: %w", err)
+	}
+	seen := make(map[uint32]struct{})
+	var labels []uint32
+	for i := range routes {
+		if routes[i].Protocol != rtprotZE {
+			continue
+		}
+		if routes[i].MPLSDst == nil {
+			continue
+		}
+		dst := *routes[i].MPLSDst
+		if dst < 0 {
+			continue
+		}
+		if uint64(dst) > uint64(mplsfibevents.MaxLabel) {
+			continue
+		}
+		label := uint32(dst)
+		if _, dup := seen[label]; dup {
+			continue
+		}
+		seen[label] = struct{}{}
+		labels = append(labels, label)
+	}
+	slices.Sort(labels)
+	return labels, nil
 }
 
 // resolveMPLSNextHop returns the directly connected neighbor's device. A link-local

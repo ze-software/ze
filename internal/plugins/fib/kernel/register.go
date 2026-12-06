@@ -22,12 +22,21 @@ import (
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
+	"github.com/ze-software/ze/internal/core/statestore"
 	fibevents "github.com/ze-software/ze/internal/plugins/fib/kernel/events"
 	fibyang "github.com/ze-software/ze/internal/plugins/fib/kernel/yang"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 	"github.com/ze-software/ze/pkg/ze"
+	"github.com/ze-software/ze/pkg/zefs"
 )
+
+// labelOwnerStateKey registers the bucketed AF_MPLS in-label -> source store
+// pattern in ZeFS so fib-kernel can persist ownership across restarts.
+var labelOwnerStateKey = zefs.MustRegister(zefs.KeyEntry{
+	Pattern:     labelOwnerStatePrefix + "{bucket}",
+	Description: "Kernel FIB AF_MPLS in-label source ownership buckets (JSON)",
+})
 
 func fibKernelSends() []rpc.MessageSendDecl {
 	return []rpc.MessageSendDecl{
@@ -201,6 +210,17 @@ func init() {
 		panic("BUG: register fib-kernel sync-failure event code: " + err.Error())
 	}
 
+	// The label-owner persistence warning (mplsowner.go) stays active while
+	// unsaved buckets await retry on the next batch or at stop.
+	if err := diagnostic.Register(fibLabelOwnerUnsavedDiagnosticCode); err != nil {
+		panic("BUG: register fib-kernel label-owner-unsaved diagnostic code: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: reportCodeFIBLabelOwnerUnsaved}); err != nil {
+		panic("BUG: register fib-kernel label-owner-unsaved event code: " + err.Error())
+	}
+
+	statestore.RegisterPluginKeys(pluginName, labelOwnerStateKey)
+
 	_ = events.RegisterNamespace(fibevents.Namespace, fibevents.EventExternalChange)
 
 	reg := registry.Registration{
@@ -286,9 +306,12 @@ func runFIBKernelPlugin(conn net.Conn) int {
 		}
 	}()
 
+	stateCtx, stateCancel := context.WithCancel(context.Background())
+	defer stateCancel()
+
 	ctx, cancel := sdk.SignalContext()
 	var workers sync.WaitGroup
-	// Cancel and join both workers before the deferred backend close.
+	// Cancel and join both workers before stateCancel and the deferred backend close.
 	defer func() {
 		cancel()
 		workers.Wait()
@@ -340,6 +363,7 @@ func runFIBKernelPlugin(conn net.Conn) int {
 		backendMu.Unlock()
 
 		f := fibPtr.Load()
+		f.setLabelOwnerStore(p.StateKeys(stateCtx))
 
 		emitForwardingDefaults()
 
@@ -353,7 +377,7 @@ func runFIBKernelPlugin(conn net.Conn) int {
 			return err
 		}
 
-		if len(stale) > 0 {
+		if len(stale) > 0 || f.hasStaleMPLS() {
 			delay := cfg.SweepDelay
 			sweepReady := make(chan struct{})
 			workers.Go(func() {

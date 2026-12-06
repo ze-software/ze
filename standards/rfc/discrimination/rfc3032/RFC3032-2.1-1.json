@@ -3,11 +3,11 @@
     "rid": "RFC3032-2.1-1",
     "polarity": "positive",
     "unit": "internal/plugins/fib/kernel/rfc3032_mplsentry_test.go::TestHandleMPLSEntryPushImplicitNull",
-    "unit-sha": "53f6ce6b683cdace",
+    "unit-sha": "095ac26e447953d4",
     "claim-sha": "e4fff422ba51863d",
     "route": "revert",
     "producer": "internal/plugins/fib/kernel/mplsentry.go::addMPLSEntryLocked",
-    "producer-sha": "b379e0e67b7eb4bf",
+    "producer-sha": "937fcd39d1d12f4e",
     "break": "body of addMPLSEntryLocked replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {

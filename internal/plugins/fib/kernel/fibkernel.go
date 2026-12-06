@@ -56,13 +56,16 @@ type fibMetrics struct {
 }
 
 // labelOperation is the metric label naming the backend operation that failed,
-// and keyOperation and keyPrefix are the diagnostic detail keys a failure
-// report carries. The label and the detail key hold the same text and belong to
-// two surfaces: renaming one must not rename the other.
+// and the key* constants are the diagnostic detail keys a report carries. The
+// label and keyOperation hold the same text and belong to two surfaces:
+// renaming one must not rename the other.
 const (
 	labelOperation = "operation"
 	keyOperation   = "operation"
 	keyPrefix      = "prefix"
+	keyBucket      = "bucket"
+	keyFailed      = "failed"
+	keyError       = "error"
 	opAdd          = "add"
 	opReplace      = "replace"
 )
@@ -185,6 +188,7 @@ const reportCodeFIBSyncFailure = "fib-sync-failure"
 const reportCodeFIBOrphan = "fib-orphan"
 const reportCodeFIBProgrammingLag = "fib-programming-lag"
 const exampleShowErrors = "ze show errors"
+const exampleShowWarnings = "ze show warnings source fib"
 
 // fibSyncFailureDiagnosticCode describes reportCodeFIBSyncFailure for
 // `ze show diagnostic`. The event-code registration in register.go requires it
@@ -197,7 +201,7 @@ var fibSyncFailureDiagnosticCode = diagnostic.CodeMeta{
 		"Failed installs and replacements are parked for bounded exponential backoff retry and also retried " +
 		"when a later batch makes progress; the active warning clears once the prefix installs or withdraws " +
 		"cleanly. Inspect the failing prefix and kernel error with `ze show errors` and `ze show warnings`.",
-	Examples: []string{exampleShowErrors, "ze show warnings source fib", "ze show diagnostic " + reportCodeFIBSyncFailure},
+	Examples: []string{exampleShowErrors, exampleShowWarnings, "ze show diagnostic " + reportCodeFIBSyncFailure},
 }
 
 const fibLagTimeout = 30 * time.Second
@@ -233,6 +237,21 @@ type fibKernel struct {
 	mplsInstalled map[string]bool
 	// mplsSwaps records the source that owns each AF_MPLS incoming label.
 	mplsSwaps map[uint32]uint16
+	// staleMPLS records protocol-250 AF_MPLS incoming labels startup listed,
+	// with their saved source when the persistent store attributed them.
+	staleMPLS map[uint32]staleMPLSLabel
+	// mplsReplayOwed records that a live AF_MPLS add was refused over a
+	// leftover attributed to another source so waitAndSweepStale emits one
+	// post-sweep label replay request outside f.mu.
+	mplsReplayOwed bool
+	// labelStore persists AF_MPLS in-label -> source ownership buckets across
+	// restarts. Attached in OnStarted; nil in unit tests without a store.
+	labelStore labelOwnerStateStore
+	// labelOwnerDirty holds bucket IDs whose on-disk state lags behind
+	// in-memory ownership after a store failure or timeout.
+	labelOwnerDirty map[uint32]struct{}
+	// labelOwnerUnsaved tracks whether fib-label-owner-unsaved is active.
+	labelOwnerUnsaved bool
 	// backups holds the installed prefixes whose route carries a fast-reroute
 	// backup the kernel does not hold (backup_report.go).
 	backups map[string]struct{}
@@ -277,6 +296,8 @@ func newFIBKernel(backend routeBackend) *fibKernel {
 		supersededTables: make(map[string][]uint32),
 		mplsInstalled:    make(map[string]bool),
 		mplsSwaps:        make(map[uint32]uint16),
+		staleMPLS:        make(map[uint32]staleMPLSLabel),
+		labelOwnerDirty:  make(map[uint32]struct{}),
 		backups:          make(map[string]struct{}),
 		pending:          make(map[string]time.Time),
 		pendingChanges:   make(map[string]*pendingRetry),
@@ -843,7 +864,8 @@ func (f *fibKernel) flushRoutes() {
 		}
 	}
 	residue, residueFirst, listErr := f.flushResidueLocked(owned)
-	f.reportFlushLocked(len(owned), failed, firstFailure, firstErr, residue, residueFirst, listErr)
+	mplsOut := f.flushMPLSLocked()
+	f.reportFlushLocked(len(owned), failed, firstFailure, firstErr, residue, residueFirst, listErr, mplsOut)
 
 	for prefix := range f.pending {
 		report.ClearWarning(reportSourceFIB, reportCodeFIBSyncFailure, prefix)
@@ -859,6 +881,7 @@ func (f *fibKernel) flushRoutes() {
 	clear(f.retained)
 	clear(f.staleTables)
 	clear(f.supersededTables)
+	clear(f.mplsInstalled)
 	clear(f.pending)
 	clear(f.pendingChanges)
 	clear(f.backups)
@@ -866,6 +889,7 @@ func (f *fibKernel) flushRoutes() {
 
 	if m := fibMetricsPtr.Load(); m != nil {
 		m.routesInstalled.Set(0)
+		m.mplsRoutesInstalled.Set(float64(f.mplsCountLocked()))
 	}
 }
 
@@ -960,13 +984,23 @@ func (f *fibKernel) flushResidueLocked(owned map[string]struct{}) (int, installe
 // counted, so neither the message nor the detail carries a residue figure: the
 // message says the kernel could not be read and carries the listing's error.
 func (f *fibKernel) reportFlushLocked(owned, failed int, firstFailure string, firstErr error,
-	residue int, residueFirst installedRoute, listErr error,
+	residue int, residueFirst installedRoute, listErr error, mplsOut mplsFlushOutcome,
 ) {
 	detail := map[string]any{keyOperation: "flush", "owned": owned}
 	if firstErr != nil {
-		detail["failed"] = failed
+		detail[keyFailed] = failed
 		detail["first-failure"] = firstFailure
 		detail["first-error"] = firstErr.Error()
+	}
+	fix := flushFix
+	if mplsOut.hasIssues() {
+		detail[keyMPLSOwned] = mplsOut.owned
+		detail[keyMPLSFailed] = mplsOut.failed
+		detail[keyMPLSUnattributed] = len(mplsOut.unattributed)
+		detail[keyMPLSFirstLabel] = mplsOut.firstLeftoverLabel()
+		if mplsOut.firstErr != nil && firstErr == nil {
+			detail["first-error"] = mplsOut.firstErr.Error()
+		}
 	}
 	if listErr != nil {
 		detail["list-error"] = listErr.Error()
@@ -976,20 +1010,44 @@ func (f *fibKernel) reportFlushLocked(owned, failed int, firstFailure string, fi
 				strconv.Itoa(failed) + " of " + strconv.Itoa(owned) +
 				" deletes failed, and the kernel could not be read to count what is left: " + listErr.Error()
 		}
+		if mplsOut.hasIssues() {
+			fix = flushFix + "; " + mplsRouteDelFix(mplsOut.firstLeftoverLabel())
+			message += "; AF_MPLS: " + strconv.Itoa(mplsOut.failed) + " deletes failed, " +
+				strconv.Itoa(len(mplsOut.unattributed)) + " unattributed in-labels left"
+		}
 		logger().Warn("fib-kernel: flush could not list the routes left in the kernel",
 			"owned", owned, "failed", failed, "first-failure", firstFailure, "first-error", firstErr,
-			"error", listErr, "fix", flushFix, "code", reportCodeFIBFlushIncomplete)
+			keyMPLSFailed, mplsOut.failed, keyMPLSUnattributed, len(mplsOut.unattributed),
+			"error", listErr, "fix", fix, "code", reportCodeFIBFlushIncomplete)
 		report.RaiseErrorFix(reportSourceFIB, reportCodeFIBFlushIncomplete, "flush",
-			report.FitMessage(message), flushFix, detail)
+			report.FitMessage(message), fix, detail)
 		return
 	}
 	if failed == 0 && residue == 0 {
+		if !mplsOut.hasIssues() {
+			return
+		}
+		mplsFix := mplsRouteDelFix(mplsOut.firstLeftoverLabel())
+		message := "FIB flush left Ze AF_MPLS label entries in the kernel, which keep forwarding after Ze stopped: " +
+			strconv.Itoa(mplsOut.failed) + " of " + strconv.Itoa(mplsOut.owned) + " deletes failed, " +
+			strconv.Itoa(len(mplsOut.unattributed)) + " unattributed in-labels left"
+		logger().Warn("fib-kernel: flush left AF_MPLS labels in the kernel",
+			keyMPLSOwned, mplsOut.owned, keyMPLSFailed, mplsOut.failed,
+			keyMPLSUnattributed, len(mplsOut.unattributed), keyMPLSFirstLabel, mplsOut.firstLeftoverLabel(),
+			"first-error", mplsOut.firstErr, "fix", mplsFix, "code", reportCodeFIBFlushIncomplete)
+		report.RaiseErrorFix(reportSourceFIB, reportCodeFIBFlushIncomplete, "flush",
+			report.FitMessage(message), mplsFix, detail)
 		return
 	}
 	message := "FIB flush left Ze routes in the kernel, which keeps forwarding after Ze stopped: " +
 		strconv.Itoa(failed) + " of " + strconv.Itoa(owned) + " deletes failed, " +
 		strconv.Itoa(residue) + " routes still listed"
-	detail["failed"] = failed
+	if mplsOut.hasIssues() {
+		fix = flushFix + "; " + mplsRouteDelFix(mplsOut.firstLeftoverLabel())
+		message += "; AF_MPLS: " + strconv.Itoa(mplsOut.failed) + " deletes failed, " +
+			strconv.Itoa(len(mplsOut.unattributed)) + " unattributed in-labels left"
+	}
+	detail[keyFailed] = failed
 	detail["residue"] = residue
 	if residueFirst.prefix != "" {
 		detail["first-residue"] = residueFirst.prefix
@@ -998,8 +1056,9 @@ func (f *fibKernel) reportFlushLocked(owned, failed int, firstFailure string, fi
 	logger().Warn("fib-kernel: flush left routes in the kernel", "owned", owned, "failed", failed,
 		"residue", residue, "first-failure", firstFailure, "first-error", firstErr,
 		"first-residue", residueFirst.prefix, "first-residue-table", residueFirst.table,
-		"fix", flushFix, "code", reportCodeFIBFlushIncomplete)
-	report.RaiseErrorFix(reportSourceFIB, reportCodeFIBFlushIncomplete, "flush", report.FitMessage(message), flushFix, detail)
+		keyMPLSFailed, mplsOut.failed, keyMPLSUnattributed, len(mplsOut.unattributed),
+		"fix", fix, "code", reportCodeFIBFlushIncomplete)
+	report.RaiseErrorFix(reportSourceFIB, reportCodeFIBFlushIncomplete, "flush", report.FitMessage(message), fix, detail)
 }
 
 // flushFix removes every route Ze's protocol owns, in every table and both
@@ -1016,34 +1075,35 @@ var fibFlushDiagnosticCode = diagnostic.CodeMeta{
 	Code:  reportCodeFIBFlushIncomplete,
 	Title: "The stop flush left Ze's routes in the kernel",
 	Description: "fib-kernel runs with flush-on-stop true, and when it stopped the kernel refused to delete " +
-		"one or more of Ze's routes (protocol 250), or still listed them after the delete, or could not be " +
-		"listed to check. Those routes keep forwarding traffic after Ze stopped, towards next hops nothing " +
-		"maintains any more. The detail counts the failed deletes and the routes left, and names the first. " +
-		"Remedy: " + flushFix + ".",
+		"one or more of Ze's IP routes or AF_MPLS in-label entries (protocol 250), or still listed them after " +
+		"the delete, or could not be listed to check, or unattributed AF_MPLS in-labels remained. Those routes " +
+		"keep forwarding traffic after Ze stopped, towards next hops nothing maintains any more. The detail " +
+		"counts the failed deletes and the routes or labels left, and names the first. " +
+		"Remedy: " + flushFix + "; ip -f mpls route del <label>.",
 	Examples: []string{exampleShowErrors, "ze show diagnostic " + reportCodeFIBFlushIncomplete},
 }
 
 // startupSweep implements stale-mark-then-sweep for crash recovery.
-// Marks existing ze routes as stale, then removes any not refreshed
-// by incoming sysrib events within the sweep window.
+// Marks existing ze routes and AF_MPLS in-labels as stale, then removes any
+// not refreshed or reclaimed within the sweep window.
 func (f *fibKernel) startupSweep() map[string]string {
 	routes, err := f.backend.listZeRoutes()
-	// refuse-by-default: guards runFIBKernelPlugin -- listing failure is raised on the report bus; nil stale map skips sweep
+	// refuse-by-default: guards runFIBKernelPlugin -- listing failure is raised on the report bus; nil stale map skips IP sweep
 	if err != nil {
-		// Nothing is marked stale, so the sweep removes nothing: every route a
-		// crashed run left stays in the kernel. The operator learns it here.
+		// Nothing is marked stale, so the IP sweep removes nothing: every route
+		// a crashed run left stays in the kernel. The operator learns it here.
 		logger().Warn("fib-kernel: list ze routes failed", "error", err,
 			"fix", sweepFix, "code", reportCodeFIBSweepIncomplete)
 		report.RaiseErrorFix(reportSourceFIB, reportCodeFIBSweepIncomplete, "sweep",
 			report.FitMessage("FIB startup sweep could not list the kernel's Ze routes, so no stale route a previous "+
 				"run left is removed and each keeps forwarding with no route behind it: "+err.Error()),
 			sweepFix, map[string]any{keyOperation: "list", "list-error": err.Error()})
+		f.startupMPLSSweep()
 		return nil
 	}
 
 	stale := make(map[string]string, len(routes))
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	for _, r := range routes {
 		stale[r.prefix] = r.nextHop
 		f.retained[r.prefix] = true
@@ -1051,6 +1111,9 @@ func (f *fibKernel) startupSweep() map[string]string {
 		// in several; the sweep and the flush remove each from its own table.
 		f.staleTables[r.prefix] = append(f.staleTables[r.prefix], r.table)
 	}
+	f.mu.Unlock()
+
+	f.startupMPLSSweep()
 
 	logger().Info("fib-kernel: startup sweep", "stale-routes", len(stale))
 	return stale
@@ -1114,12 +1177,12 @@ const reportCodeFIBSweepIncomplete = "doctor-fib-sweep-incomplete"
 var fibSweepDiagnosticCode = diagnostic.CodeMeta{
 	Code:  reportCodeFIBSweepIncomplete,
 	Title: "The startup sweep left a stale Ze route in the kernel",
-	Description: "fib-kernel looks at startup for routes a previous run of Ze left in the kernel (protocol 250) " +
-		"and removes those no routing protocol announces again. Either the kernel refused to delete one or more " +
-		"of them, and the detail counts the prefixes whose delete failed and names the first with the kernel's " +
-		"error, or the kernel's routes could not be listed at all (operation list), so nothing was swept and " +
-		"the detail carries the listing's error. Each route left keeps forwarding traffic towards a next hop " +
-		"nothing maintains. Remedy: " + sweepFix + ".",
+	Description: "fib-kernel looks at startup for IP routes and AF_MPLS in-label entries a previous run of Ze " +
+		"left in the kernel (protocol 250) and removes those no routing protocol announces or reclaims again. " +
+		"Either the kernel refused to delete one or more of them, or the kernel's routes or labels could not " +
+		"be listed at all, or a protocol-250 AF_MPLS in-label had no saved owner in the state store (or its " +
+		"bucket could not be read). Each route or label left keeps forwarding traffic towards a next hop " +
+		"nothing maintains. Remedy: " + sweepFix + "; " + mplsSweepFix + ".",
 	Examples: []string{exampleShowErrors, "ze show diagnostic " + reportCodeFIBSweepIncomplete},
 }
 
@@ -1171,7 +1234,7 @@ func (f *fibKernel) sweepStale(stale map[string]string) {
 			report.FitMessage("FIB startup sweep left stale Ze routes in the kernel, which keep forwarding with no route behind them: "+
 				strconv.Itoa(failed)+" of "+strconv.Itoa(len(stale))+" stale prefixes could not be deleted, first "+
 				firstFailure+": "+firstErr.Error()),
-			sweepFix, map[string]any{keyOperation: "sweep", "stale": len(stale), "failed": failed,
+			sweepFix, map[string]any{keyOperation: "sweep", "stale": len(stale), keyFailed: failed,
 				"first-failure": firstFailure, "first-error": firstErr.Error()})
 	}
 
@@ -1186,6 +1249,8 @@ func (f *fibKernel) sweepStale(stale map[string]string) {
 	if m := fibMetricsPtr.Load(); m != nil {
 		m.routesInstalled.Set(float64(len(f.installed)))
 	}
+
+	f.sweepStaleMPLSLocked()
 }
 
 // emitLabelReplayRequest asks every label source to re-apply the entries it
@@ -1276,6 +1341,8 @@ func (f *fibKernel) run(ctx context.Context, flushOnStop bool, ready chan<- erro
 
 	if flushOnStop {
 		f.flushRoutes()
+	} else {
+		f.flushDirtyLabelOwnerBuckets()
 	}
 	logger().Info("fib-kernel: stopped")
 }
@@ -1353,9 +1420,11 @@ func (f *fibKernel) waitAndSweepStale(ctx context.Context, stale map[string]stri
 			}
 		case <-completeCh:
 			f.sweepStale(stale)
+			f.emitPostSweepLabelReplay(eb)
 			return
 		case <-timer.C:
 			f.sweepStale(stale)
+			f.emitPostSweepLabelReplay(eb)
 			return
 		}
 	}

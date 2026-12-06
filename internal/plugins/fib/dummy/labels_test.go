@@ -84,9 +84,9 @@ func TestLabelBatchIsRefused(t *testing.T) {
 		},
 		{
 			Action:    mplsfib.ActionAdd,
-			Op:        mplsfib.OpPush,
-			FEC:       netip.MustParsePrefix("10.0.0.2/32"),
-			OutLabels: []uint32{16002},
+			Op:        mplsfib.OpSwap,
+			InLabel:   16002,
+			OutLabels: []uint32{26002},
 			NextHop:   netip.MustParseAddr("192.0.2.1"),
 			Source:    2,
 		},
