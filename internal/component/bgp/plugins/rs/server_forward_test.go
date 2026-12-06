@@ -178,7 +178,7 @@ func TestRouteServerServesItsClientSet(t *testing.T) {
 			mu.Unlock()
 
 			rs.withdrawalMu.Lock()
-			require.Empty(t, rs.withdrawals[i1Spec.addr], "non-RS-client UPDATE must not enter withdrawal inventory")
+			require.Zero(t, rs.withdrawals.PeerLen(i1Spec.addr), "non-RS-client UPDATE must not enter withdrawal inventory")
 			rs.withdrawalMu.Unlock()
 
 			// Positive control (end-to-end text dispatch): UPDATE from RS client c1 forwards to c2 and c3 only.

@@ -187,15 +187,14 @@ func (rs *routeServer) settleRetainedEvents(ctx context.Context) (result error) 
 			continue
 		}
 		addr := key.address.String()
-		entries := rs.withdrawals[addr]
-		for native, entry := range entries {
+		rs.deleteMatchingWithdrawalsLocked(addr, func(native withdrawalKey, entry withdrawalEntry) bool {
 			for _, scope := range actor.cleanup {
 				if cleanupMatches(scope, native, entry) {
-					rs.deleteWithdrawalLocked(addr, native)
-					break
+					return true
 				}
 			}
-		}
+			return false
+		})
 		actor.cleanup = nil
 	}
 	rs.mu.Unlock()

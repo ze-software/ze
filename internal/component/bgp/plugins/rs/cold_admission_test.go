@@ -150,11 +150,9 @@ func TestRSColdReplayRejectsWithdrawnPathAndKeepsUnseenSiblingBothTransports(t *
 			rs.peers[key].Up = true
 			rs.peers[key].adoptionOpen = true
 			rs.peers[key].processedMsgID = 400
-			for k := range rs.withdrawals[key.address.String()] {
-				if k.prefix.String() == "10.0.2.0/24" {
-					delete(rs.withdrawals[key.address.String()], k)
-				}
-			}
+			rs.withdrawals.UpdatePeer(key.address.String(), func(k withdrawalKey, _ *withdrawalEntry) (bool, bool) {
+				return false, k.prefix.String() == "10.0.2.0/24"
+			})
 			c := a
 			c.NLRIHex = "180a0003"
 			c.MsgID = 303
@@ -235,11 +233,9 @@ func TestRSColdReplayRechecksOriginalProgressAcrossHeldQueryBothTransports(t *te
 			actor.Up = true
 			actor.adoptionOpen = true
 			actor.processedMsgID = 400
-			for k := range rs.withdrawals[key.address.String()] {
-				if k.prefix.String() == "10.0.2.0/24" {
-					delete(rs.withdrawals[key.address.String()], k)
-				}
-			}
+			rs.withdrawals.UpdatePeer(key.address.String(), func(k withdrawalKey, _ *withdrawalEntry) (bool, bool) {
+				return false, k.prefix.String() == "10.0.2.0/24"
+			})
 			c := a
 			c.NLRIHex = "180a0003"
 			c.MsgID = 303
@@ -366,7 +362,7 @@ func TestRSFailedReleaseDoesNotAuthorizeFreshAdmissionBothTransports(t *testing.
 		t.Run(map[bool]string{false: "framed", true: "native"}[native], func(t *testing.T) {
 			rs, key, _, _ := retainedRSTestOwner(t)
 			rs.peers[key].Up = true
-			rs.withdrawals = make(map[string]map[withdrawalKey]withdrawalEntry)
+			rs.withdrawals.Clear()
 			var mu sync.Mutex
 			var calls []rpc.SourceLeaseAction
 			releases := 0
@@ -448,11 +444,9 @@ func TestRSColdFlowSpecUsesMandatoryCurrentOriginalPathBothTransports(t *testing
 					actor.Up = true
 					actor.adoptionOpen = true
 					actor.processedMsgID = 400
-					for k := range rs.withdrawals[key.address.String()] {
-						if k.prefix.String() == "10.0.2.0/24" {
-							delete(rs.withdrawals[key.address.String()], k)
-						}
-					}
+					rs.withdrawals.UpdatePeer(key.address.String(), func(k withdrawalKey, _ *withdrawalEntry) (bool, bool) {
+						return false, k.prefix.String() == "10.0.2.0/24"
+					})
 					b.Family = (family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIFlowSpec}).String()
 					b.NLRIHex = "0501180a0000"
 					c := b
@@ -556,7 +550,7 @@ func TestRSColdEmptyPageReleasesOnlyItsAcquiredSourceBothTransports(t *testing.T
 			}
 			rs.peers[sibling] = &PeerState{Address: key.address.String(), Up: true, RSClient: true, sourceLease: true, sourceReceipt: 202}
 			useful := withdrawalKey{owner: sibling.owner, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.9.0/24")}
-			rs.withdrawals[key.address.String()] = map[withdrawalKey]withdrawalEntry{useful: {owner: sibling.owner, connectionID: sibling.connectionID, sourceReceipt: 202, msgID: 309}}
+			rs.withdrawals.SetPeerMap(key.address.String(), map[withdrawalKey]withdrawalEntry{useful: {owner: sibling.owner, connectionID: sibling.connectionID, sourceReceipt: 202, msgID: 309}})
 			rs.receiveGate = "request bgp adj-rib-in eligibility"
 			var calls []rpc.SourceLeaseAction
 			rs.plugin = coldRSProtocol(t, native, func(_ context.Context, method string, value any) (any, error) {
@@ -598,10 +592,10 @@ func TestRSColdEmptyPageReleasesOnlyItsAcquiredSourceBothTransports(t *testing.T
 			if !rs.peers[sibling].sourceLease {
 				t.Fatal("empty original page released the useful same-address sibling lease")
 			}
-			if len(rs.withdrawals[key.address.String()]) != 1 {
+			if rs.withdrawals.PeerLen(key.address.String()) != 1 {
 				t.Fatal("empty original page changed sibling current membership")
 			}
-			if _, present := rs.withdrawals[key.address.String()][useful]; !present {
+			if _, present := rs.withdrawals.Get(key.address.String(), useful); !present {
 				t.Fatal("empty original page erased useful sibling route")
 			}
 		})

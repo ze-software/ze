@@ -289,12 +289,11 @@ type routeServer struct {
 	// No concurrent access per key — each worker is single-goroutine.
 	batches sync.Map // workerKey → *forwardBatch
 
-	// withdrawalMu protects the withdrawals map and its per-source count index.
+	// withdrawalMu protects the withdrawals store and its per-source count index.
 	withdrawalMu sync.Mutex
 	// withdrawals tracks announced routes per source peer for withdrawal on peer-down.
 	// Populated by processForward from NLRI parsing. Cleared by handleStateDown.
-	// sourcePeer → withdrawalKey → withdrawalEntry.
-	withdrawals map[string]map[withdrawalKey]withdrawalEntry
+	withdrawals withdrawalStore
 	// withdrawalCounts and addressTracked keep releaseEmptySource O(1) without
 	// scanning unrelated owners or connections sharing an address bucket.
 	withdrawalCounts map[withdrawalOwnerKey]int
@@ -383,11 +382,10 @@ func RunRouteServer(conn net.Conn) int {
 
 	downCtx, stopDown := context.WithCancel(context.Background())
 	rs := &routeServer{
-		plugin:      p,
-		peers:       make(map[workerKey]*PeerState),
-		withdrawals: make(map[string]map[withdrawalKey]withdrawalEntry),
-		clk:         clock.RealClock{},
-		downCtx:     downCtx,
+		plugin:  p,
+		peers:   make(map[workerKey]*PeerState),
+		clk:     clock.RealClock{},
+		downCtx: downCtx,
 	}
 
 	// ze.bgp.route-server.worker-queue-size overrides the per-source-peer worker channel capacity.

@@ -40,13 +40,13 @@ func newPolicyRouteServer(t *testing.T) (*routeServer, *departureLog) {
 	for index, peer := range []string{policySource, policyOther} {
 		rs.peers[rsFixtureKey(peer, uint64(index+1), uint64(index+101))] = &PeerState{Address: peer, DestinationSession: uint64(index + 201), SessionGeneration: 3, Up: true, RSClient: true, StateSeen: true}
 	}
-	rs.withdrawals[policySource] = map[withdrawalKey]withdrawalEntry{
+	rs.withdrawals.SetPeerMap(policySource, map[withdrawalKey]withdrawalEntry{
 		policyKey("10.1.0.0/24"): {owner: 1, connectionID: 101, sourceReceipt: 301, sourcePolicyEpoch: 5},
 		policyKey("10.2.0.0/24"): {owner: 1, connectionID: 101, sourceReceipt: 301, sourcePolicyEpoch: 5},
-	}
+	})
 	otherKey := policyKey("10.1.0.0/24")
 	otherKey.owner = 2
-	rs.withdrawals[policyOther] = map[withdrawalKey]withdrawalEntry{otherKey: {owner: 2, connectionID: 102, sourceReceipt: 302, sourcePolicyEpoch: 5}}
+	rs.withdrawals.SetPeerMap(policyOther, map[withdrawalKey]withdrawalEntry{otherKey: {owner: 2, connectionID: 102, sourceReceipt: 302, sourcePolicyEpoch: 5}})
 	log := &departureLog{}
 	rs.updateRouteHook = log.record
 	t.Cleanup(rs.stopDepartures)
@@ -92,9 +92,10 @@ func sourceEpochs(rs *routeServer) map[string]uint64 {
 	rs.withdrawalMu.Lock()
 	defer rs.withdrawalMu.Unlock()
 	epochs := make(map[string]uint64)
-	for key, entry := range rs.withdrawals[policySource] {
+	rs.withdrawals.RangePeer(policySource, func(key withdrawalKey, entry withdrawalEntry) bool {
 		epochs[key.prefix.String()] = entry.sourcePolicyEpoch
-	}
+		return true
+	})
 	return epochs
 }
 
@@ -135,9 +136,9 @@ func TestRFC8212SourcePolicyRSSettlesSource(t *testing.T) {
 		rs.mu.Lock()
 		rs.peers[rsFixtureKey(policySource, 1, 100)] = &PeerState{Address: policySource, StateSeen: true}
 		rs.mu.Unlock()
-		require.True(t, rs.enqueueDeparture(rsFixtureKey(policySource, 1, 100), map[withdrawalKey]withdrawalEntry{
+		require.True(t, rs.enqueueDeparture(rsFixtureKey(policySource, 1, 100), peerWithdrawalsFromMap(map[withdrawalKey]withdrawalEntry{
 			policyKey("10.9.0.0/24"): {owner: 1, connectionID: 100, sourceReceipt: 300, generation: 2},
-		}))
+		})))
 		require.True(t, rs.workers.Dispatch(rsFixtureKey(policySource, 1, 101), workItem{sourcePeer: policySource}))
 		require.NoError(t, policyPhase(t, rs, rpc.SourcePolicyPrepare, 0))
 		require.Equal(t, int32(1), finished.Load(), "the queued item was handled before prepare answered")
@@ -179,7 +180,7 @@ func TestRFC8212SourcePolicyRSPrepareRefusals(t *testing.T) {
 	})
 	t.Run("stale", func(t *testing.T) {
 		rs, _ := newPolicyRouteServer(t)
-		rs.withdrawals[policySource][policyKey("10.3.0.0/24")] = withdrawalEntry{owner: 1, connectionID: 101, sourceReceipt: 301, sourcePolicyEpoch: 9}
+		rs.withdrawals.Set(policySource, policyKey("10.3.0.0/24"), withdrawalEntry{owner: 1, connectionID: 101, sourceReceipt: 301, sourcePolicyEpoch: 9})
 		err := policyPhase(t, rs, rpc.SourcePolicyPrepare, 0)
 		require.ErrorContains(t, err, "is older than a route already forwarded")
 		require.ErrorContains(t, err, policySource)
@@ -203,7 +204,7 @@ func TestRFC8212SourcePolicyRSFinalize(t *testing.T) {
 	require.Len(t, sourceEpochs(rs), 2, "apply keeps the routes for abort")
 	require.NoError(t, policyPhase(t, rs, rpc.SourcePolicyFinalize, 0))
 	require.Empty(t, sourceEpochs(rs), "finalize drops the denied routes")
-	require.Len(t, rs.withdrawals[policyOther], 1, "the other source keeps its route")
+	require.Equal(t, 1, rs.withdrawals.PeerLen(policyOther), "the other source keeps its route")
 	require.ErrorContains(t, policyPhase(t, rs, rpc.SourcePolicyAbort, 7), "is finalized")
 
 	rs.handleStateDown(rsFixtureKey(policySource, 1, 101), 3)
@@ -250,14 +251,14 @@ func TestRFC8212SourcePolicyRSAbort(t *testing.T) {
 		require.NoError(t, policyPhase(t, rs, rpc.SourcePolicyPrepare, 0))
 		require.NoError(t, policyPhase(t, rs, rpc.SourcePolicyApply, 6))
 		rs.withdrawalMu.Lock()
-		delete(rs.withdrawals[policySource], policyKey("10.2.0.0/24"))
+		rs.withdrawals.Delete(policySource, policyKey("10.2.0.0/24"))
 		rs.withdrawalMu.Unlock()
 		require.NoError(t, policyPhase(t, rs, rpc.SourcePolicyAbort, 7))
 		require.Equal(t, map[string]uint64{"10.1.0.0/24": 7}, sourceEpochs(rs))
 		otherKey := policyKey("10.1.0.0/24")
 		otherKey.owner = 2
 		rs.withdrawalMu.Lock()
-		other, exists := rs.withdrawals[policyOther][otherKey]
+		other, exists := rs.withdrawals.Get(policyOther, otherKey)
 		rs.withdrawalMu.Unlock()
 		require.True(t, exists, "the independently owned sibling route remains current")
 		require.Equal(t, uint64(5), other.sourcePolicyEpoch)

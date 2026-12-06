@@ -219,7 +219,7 @@ func TestRSReplayRetriesWhenSourceDepartsMidPage(t *testing.T) {
 			rs.peers[source].adoptionOpen = false
 			rs.mu.Unlock()
 			rs.withdrawalMu.Lock()
-			delete(rs.withdrawals, source.address.String())
+			rs.withdrawals.DeletePeer(source.address.String())
 			rs.withdrawalMu.Unlock()
 			return &rpc.CachedWriteOutput{
 				Completed:  true,

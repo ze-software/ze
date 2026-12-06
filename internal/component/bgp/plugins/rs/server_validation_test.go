@@ -181,7 +181,7 @@ func TestPeerUpReplaysExistingFlowSpecBeforeEOR(t *testing.T) {
 				return rsFixtureBoundCommand(input), true, nil
 			})
 			bridge.SetReady()
-			rs := &routeServer{withdrawals: make(map[string]map[withdrawalKey]withdrawalEntry), plugin: plugin, seenMsgID: 42, peers: map[workerKey]*PeerState{
+			rs := &routeServer{plugin: plugin, seenMsgID: 42, peers: map[workerKey]*PeerState{
 				rsFixtureKey(source, 1, 101): {Address: source, DestinationSession: 201, SessionGeneration: 3, adoptionOpen: true, Up: true, RSClient: true},
 				rsFixtureKey(target, 2, 102): {Address: target, DestinationSession: 202, SessionGeneration: 3, Families: map[family.Family]bool{fam: true}},
 			}}
@@ -276,7 +276,7 @@ func TestPeerUpReplaysFlowSpecJudgedBeforeTheTargetWasUp(t *testing.T) {
 	bridge.SetReady()
 	// seenMsgID 42: this route server has not yet seen the UPDATE (43) the
 	// RIB has already judged, so the target's cut lands below the rule.
-	rs := &routeServer{withdrawals: make(map[string]map[withdrawalKey]withdrawalEntry), plugin: plugin, seenMsgID: 42, peers: map[workerKey]*PeerState{
+	rs := &routeServer{plugin: plugin, seenMsgID: 42, peers: map[workerKey]*PeerState{
 		rsFixtureKey(source, 1, 101): {Address: source, DestinationSession: 201, SessionGeneration: 3, adoptionOpen: true, Up: true, RSClient: true, StateSeen: true},
 		rsFixtureKey(target, 2, 102): {Address: target, DestinationSession: 202, SessionGeneration: 3, Families: map[family.Family]bool{fam: true}},
 	}}
@@ -371,7 +371,7 @@ func newFlowSpecOrderFixture(t *testing.T, ruleMsgID uint64) *flowSpecOrderFixtu
 	f.rs = &routeServer{plugin: plugin, peers: map[workerKey]*PeerState{
 		rsFixtureKey(source, 1, 101): {Address: source, DestinationSession: 201, SessionGeneration: 3, adoptionOpen: true, Up: true, RSClient: true, StateSeen: true},
 		rsFixtureKey(target, 2, 102): {Address: target, DestinationSession: 202, SessionGeneration: 3, adoptionOpen: true, Up: true, RSClient: true, StateSeen: true},
-	}, withdrawals: make(map[string]map[withdrawalKey]withdrawalEntry)}
+	}}
 	rsFixtureCurrentFlowSpec(t, f.rs, f.key, 301, 5, ruleMsgID, fam, "0501180a0000")
 	f.rs.forwardCachedHook = func(ids []uint64, _ []string) {
 		item := "forward"

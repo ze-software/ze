@@ -112,19 +112,25 @@ func (rs *routeServer) prepareSourcePolicy(ctx context.Context, source string, i
 		return originalErr
 	}
 	txn := &sourcePolicyTxn{source: original, ledger: sourcepolicy.NewLedger(input), pins: make(map[withdrawalKey]struct{})}
-	for key, entry := range rs.withdrawals[source] {
+	var staleEpochErr error
+	rs.withdrawals.RangePeer(source, func(key withdrawalKey, entry withdrawalEntry) bool {
 		if entry.owner != original.owner {
-			continue
+			return true
 		}
 		if entry.connectionID != original.connectionID {
-			continue
+			return true
 		}
 		if entry.sourcePolicyEpoch > input.Source.PolicyEpoch {
-			rs.withdrawalMu.Unlock()
-			return errors.New("bgp-rs: transaction " + input.TransactionID + " captured policy epoch of source " +
+			staleEpochErr = errors.New("bgp-rs: transaction " + input.TransactionID + " captured policy epoch of source " +
 				source + " is older than a route already forwarded; capture the source again")
+			return false
 		}
 		txn.pins[key] = struct{}{}
+		return true
+	})
+	if staleEpochErr != nil {
+		rs.withdrawalMu.Unlock()
+		return staleEpochErr
 	}
 	if rs.sourcePolicy == nil {
 		rs.sourcePolicy = make(map[uint64]*sourcePolicyTxn)
@@ -215,23 +221,24 @@ func (rs *routeServer) abortSourcePolicy(ctx context.Context, source string, inp
 		return err
 	}
 	bound := txn.ledger.Source().PolicyEpoch
-	entries := rs.withdrawals[source]
+	entries := rs.withdrawals.Peer(source)
+	var cache rsMetaCache
 	for key := range txn.pins {
-		entry, held := entries[key]
+		entry, held := entries.Get(key)
+		if !held {
+			continue
+		}
 		if entry.owner != txn.source.owner {
 			continue
 		}
 		if entry.connectionID != txn.source.connectionID {
 			continue
 		}
-		if !held {
-			continue
-		}
 		if entry.sourcePolicyEpoch > bound {
 			continue
 		}
 		entry.sourcePolicyEpoch = input.NextPolicyEpoch
-		entries[key] = entry
+		entries.SetCached(key, entry, &cache)
 	}
 	txn.pins = nil
 	rs.withdrawalMu.Unlock()
@@ -262,21 +269,18 @@ func (rs *routeServer) finalizeSourcePolicy(source string, input rpc.SourcePolic
 		return nil
 	}
 	bound := txn.ledger.Source().PolicyEpoch
-	entries := rs.withdrawals[source]
-	for key, entry := range entries {
+	rs.deleteMatchingWithdrawalsLocked(source, func(_ withdrawalKey, entry withdrawalEntry) bool {
 		if entry.owner != txn.source.owner {
-			continue
+			return false
 		}
 		if entry.connectionID != txn.source.connectionID {
-			continue
+			return false
 		}
 		if entry.owner != input.Source.PeerOwner {
-			continue
+			return false
 		}
-		if entry.sourcePolicyEpoch <= bound {
-			rs.deleteWithdrawalLocked(source, key)
-		}
-	}
+		return entry.sourcePolicyEpoch <= bound
+	})
 	txn.pins = nil
 	return txn.ledger.Record(input, sourcepolicy.StageFinalized, nil)
 }

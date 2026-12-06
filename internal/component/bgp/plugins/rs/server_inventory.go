@@ -493,50 +493,31 @@ func recordEntry(rec *nlriRecord, entry withdrawalEntry) withdrawalEntry {
 // setWithdrawalLocked inserts or replaces one withdrawal inventory entry and
 // keeps per-source counts synchronized. Caller MUST hold rs.withdrawalMu.
 func (rs *routeServer) setWithdrawalLocked(source string, key withdrawalKey, entry withdrawalEntry) {
-	if rs.withdrawals == nil {
-		rs.withdrawals = make(map[string]map[withdrawalKey]withdrawalEntry)
-	}
-	entries := rs.withdrawals[source]
-	if entries == nil {
-		entries = make(map[withdrawalKey]withdrawalEntry)
-		rs.withdrawals[source] = entries
-	}
+	rs.setWithdrawalCachedLocked(source, key, entry, nil)
+}
+
+// setWithdrawalCachedLocked inserts or replaces one withdrawal inventory entry
+// using cache to amortize per-session metadata interning across one UPDATE.
+// Caller MUST hold rs.withdrawalMu.
+func (rs *routeServer) setWithdrawalCachedLocked(source string, key withdrawalKey, entry withdrawalEntry, cache *rsMetaCache) {
 	if rs.withdrawalCounts == nil {
 		rs.withdrawalCounts = make(map[withdrawalOwnerKey]int)
 	}
 	if rs.addressTracked == nil {
 		rs.addressTracked = make(map[string]int)
 	}
-	if old, existed := entries[key]; existed {
-		oldKey := withdrawalOwnerKey{address: source, owner: old.owner, connectionID: old.connectionID}
-		if next := rs.withdrawalCounts[oldKey] - 1; next > 0 {
-			rs.withdrawalCounts[oldKey] = next
-		} else {
-			delete(rs.withdrawalCounts, oldKey)
-		}
-		if next := rs.addressTracked[source] - 1; next > 0 {
-			rs.addressTracked[source] = next
-		} else {
-			delete(rs.addressTracked, source)
-		}
+	old, existed := rs.withdrawals.SetCached(source, key, entry, cache)
+	if existed {
+		rs.decrementWithdrawalCountsLocked(source, old.owner, old.connectionID)
 	}
-	entries[key] = entry
 	ownerKey := withdrawalOwnerKey{address: source, owner: entry.owner, connectionID: entry.connectionID}
 	rs.withdrawalCounts[ownerKey]++
 	rs.addressTracked[source]++
 }
 
-// deleteWithdrawalLocked removes one withdrawal inventory entry and updates
-// per-source counts. Caller MUST hold rs.withdrawalMu.
-func (rs *routeServer) deleteWithdrawalLocked(source string, key withdrawalKey) {
-	entries := rs.withdrawals[source]
-	old, existed := entries[key]
-	if !existed {
-		return
-	}
-	delete(entries, key)
+func (rs *routeServer) decrementWithdrawalCountsLocked(source string, owner, connectionID uint64) {
 	if rs.withdrawalCounts != nil {
-		oldKey := withdrawalOwnerKey{address: source, owner: old.owner, connectionID: old.connectionID}
+		oldKey := withdrawalOwnerKey{address: source, owner: owner, connectionID: connectionID}
 		if next := rs.withdrawalCounts[oldKey] - 1; next > 0 {
 			rs.withdrawalCounts[oldKey] = next
 		} else {
@@ -550,8 +531,33 @@ func (rs *routeServer) deleteWithdrawalLocked(source string, key withdrawalKey) 
 			delete(rs.addressTracked, source)
 		}
 	}
-	if len(entries) == 0 {
-		delete(rs.withdrawals, source)
+}
+
+// deleteWithdrawalLocked removes one withdrawal inventory entry and updates
+// per-source counts. Caller MUST hold rs.withdrawalMu.
+func (rs *routeServer) deleteWithdrawalLocked(source string, key withdrawalKey) {
+	old, existed := rs.withdrawals.Delete(source, key)
+	if !existed {
+		return
+	}
+	rs.decrementWithdrawalCountsLocked(source, old.owner, old.connectionID)
+	if !rs.withdrawals.HasPeer(source) {
+		delete(rs.addressTracked, source)
+	}
+}
+
+// deleteMatchingWithdrawalsLocked visits every entry for source and deletes
+// each one for which match returns true, keeping per-source counts synchronized.
+// Caller MUST hold rs.withdrawalMu.
+func (rs *routeServer) deleteMatchingWithdrawalsLocked(source string, match func(key withdrawalKey, entry withdrawalEntry) bool) {
+	rs.withdrawals.UpdatePeer(source, func(key withdrawalKey, entry *withdrawalEntry) (bool, bool) {
+		if !match(key, *entry) {
+			return false, false
+		}
+		rs.decrementWithdrawalCountsLocked(source, entry.owner, entry.connectionID)
+		return false, true
+	})
+	if !rs.withdrawals.HasPeer(source) {
 		delete(rs.addressTracked, source)
 	}
 }
@@ -560,32 +566,26 @@ func (rs *routeServer) deleteWithdrawalLocked(source string, key withdrawalKey) 
 // belongs to key. Caller MUST hold rs.withdrawalMu.
 func (rs *routeServer) hasWithdrawalForSourceLocked(key workerKey) bool {
 	addr := key.address.String()
-	entries := rs.withdrawals[addr]
-	if len(entries) == 0 {
+	p := rs.withdrawals.Peer(addr)
+	total := p.Len()
+	if total == 0 {
 		return false
 	}
-	if rs.addressTracked[addr] == len(entries) {
+	if rs.addressTracked[addr] == total {
 		return rs.withdrawalCounts[withdrawalOwnerKey{address: addr, owner: key.owner, connectionID: key.connectionID}] > 0
 	}
-	for _, entry := range entries {
-		if entry.owner != key.owner {
-			continue
-		}
-		if entry.connectionID == key.connectionID {
-			return true
-		}
-	}
-	return false
+	return p.HasOwnerConnection(key.owner, key.connectionID)
 }
 
 // detachSourceWithdrawalsLocked removes and returns the withdrawal entries for
 // key that are not retained under keep, stamping each returned entry with
 // generation. Retained entries are marked in place. When every entry at addr
-// belongs to key and none is retained, the bucket map is detached directly
+// belongs to key and none is retained, the peer bucket is detached directly
 // without allocating a replacement. Caller MUST hold rs.withdrawalMu.
-func (rs *routeServer) detachSourceWithdrawalsLocked(addr string, key workerKey, leased bool, keep map[family.Family]bool, generation uint64) map[withdrawalKey]withdrawalEntry {
-	entries := rs.withdrawals[addr]
-	if len(entries) == 0 {
+func (rs *routeServer) detachSourceWithdrawalsLocked(addr string, key workerKey, leased bool, keep map[family.Family]bool, generation uint64) *peerWithdrawals {
+	p := rs.withdrawals.Peer(addr)
+	total := p.Len()
+	if total == 0 {
 		return nil
 	}
 	ownerKey := withdrawalOwnerKey{address: addr, owner: key.owner, connectionID: key.connectionID}
@@ -593,94 +593,186 @@ func (rs *routeServer) detachSourceWithdrawalsLocked(addr string, key workerKey,
 	if leased && len(keep) != 0 {
 		activeKeep = keep
 	}
-	indexed := rs.addressTracked[addr] == len(entries)
+	indexed := rs.addressTracked[addr] == total
 	if indexed {
 		owned := rs.withdrawalCounts[ownerKey]
 		if owned == 0 {
 			return nil
 		}
 		if len(activeKeep) == 0 {
-			if owned == len(entries) {
-				return rs.detachAllWithdrawalsLocked(addr, ownerKey, entries, generation)
+			if owned == total {
+				return rs.detachAllWithdrawalsLocked(addr, ownerKey, generation)
 			}
-			return rs.extractMatchingWithdrawalsLocked(addr, key, entries, owned, nil, generation)
+			return rs.extractMatchingWithdrawalsLocked(addr, key, nil, generation)
 		}
 	}
 	withdrawCount := 0
-	for native, entry := range entries {
-		if entry.owner != key.owner {
-			continue
+	for of, f := range p.families {
+		retainedFam := activeKeep[of.fam]
+		for k4, ce := range f.v4 {
+			meta := p.metaOf(ce.metaID)
+			if meta.owner != key.owner {
+				continue
+			}
+			if meta.connectionID != key.connectionID {
+				continue
+			}
+			if retainedFam {
+				ce.flags |= rsFlagRetained
+				f.v4[k4] = ce
+				continue
+			}
+			withdrawCount++
 		}
-		if entry.connectionID != key.connectionID {
-			continue
+		for k6, ce := range f.v6 {
+			meta := p.metaOf(ce.metaID)
+			if meta.owner != key.owner {
+				continue
+			}
+			if meta.connectionID != key.connectionID {
+				continue
+			}
+			if retainedFam {
+				ce.flags |= rsFlagRetained
+				f.v6[k6] = ce
+				continue
+			}
+			withdrawCount++
 		}
-		if activeKeep[native.fam] {
-			entry.retained = true
-			entries[native] = entry
-			continue
+		for native, entry := range f.opaque {
+			if entry.owner != key.owner {
+				continue
+			}
+			if entry.connectionID != key.connectionID {
+				continue
+			}
+			if retainedFam {
+				entry.retained = true
+				f.opaque[native] = entry
+				continue
+			}
+			withdrawCount++
 		}
-		withdrawCount++
 	}
 	if withdrawCount == 0 {
 		return nil
 	}
-	if withdrawCount == len(entries) {
-		return rs.detachAllWithdrawalsLocked(addr, ownerKey, entries, generation)
+	if withdrawCount == total {
+		return rs.detachAllWithdrawalsLocked(addr, ownerKey, generation)
 	}
-	return rs.extractMatchingWithdrawalsLocked(addr, key, entries, withdrawCount, activeKeep, generation)
+	return rs.extractMatchingWithdrawalsLocked(addr, key, activeKeep, generation)
 }
 
 // detachAllWithdrawalsLocked detaches the entire addr bucket directly when all
 // entries belong to ownerKey and none are retained. Caller MUST hold
 // rs.withdrawalMu.
-func (rs *routeServer) detachAllWithdrawalsLocked(addr string, ownerKey withdrawalOwnerKey, entries map[withdrawalKey]withdrawalEntry, generation uint64) map[withdrawalKey]withdrawalEntry {
-	for native, entry := range entries {
-		entry.generation = generation
-		entries[native] = entry
-	}
-	delete(rs.withdrawals, addr)
+func (rs *routeServer) detachAllWithdrawalsLocked(addr string, ownerKey withdrawalOwnerKey, generation uint64) *peerWithdrawals {
+	detached := rs.withdrawals.DetachPeer(addr)
+	detached.stampGeneration(generation)
 	delete(rs.withdrawalCounts, ownerKey)
 	delete(rs.addressTracked, addr)
-	return entries
+	return detached
 }
 
 // extractMatchingWithdrawalsLocked moves key's non-retained entries into a
-// pre-sized map while leaving other owners and retained entries untouched.
-// Caller MUST hold rs.withdrawalMu.
-func (rs *routeServer) extractMatchingWithdrawalsLocked(addr string, key workerKey, entries map[withdrawalKey]withdrawalEntry, capacity int, keep map[family.Family]bool, generation uint64) map[withdrawalKey]withdrawalEntry {
-	selected := make(map[withdrawalKey]withdrawalEntry, capacity)
-	for native, entry := range entries {
-		if entry.owner != key.owner {
+// compact peerWithdrawals bucket while leaving other owners and retained
+// entries untouched. Caller MUST hold rs.withdrawalMu.
+func (rs *routeServer) extractMatchingWithdrawalsLocked(addr string, key workerKey, keep map[family.Family]bool, generation uint64) *peerWithdrawals {
+	p := rs.withdrawals.Peer(addr)
+	if p == nil {
+		return nil
+	}
+	selected := &peerWithdrawals{}
+	var cache rsMetaCache
+	for of, f := range p.families {
+		if keep[of.fam] {
 			continue
 		}
-		if entry.connectionID != key.connectionID {
-			continue
+		for k4, ce := range f.v4 {
+			meta := p.metaOf(ce.metaID)
+			if meta.owner != key.owner {
+				continue
+			}
+			if meta.connectionID != key.connectionID {
+				continue
+			}
+			var wire string
+			if ce.flags&rsFlagHasWire != 0 {
+				wire = f.wire4[k4]
+				delete(f.wire4, k4)
+			}
+			entry := p.decodeCIDR(ce, wire)
+			entry.generation = generation
+			selected.putCIDR4(of, k4, entry, &cache)
+			delete(f.v4, k4)
+			p.releaseMeta(ce.metaID)
+			rs.decrementWithdrawalCountsLocked(addr, meta.owner, meta.connectionID)
 		}
-		if keep[native.fam] {
-			continue
+		for k6, ce := range f.v6 {
+			meta := p.metaOf(ce.metaID)
+			if meta.owner != key.owner {
+				continue
+			}
+			if meta.connectionID != key.connectionID {
+				continue
+			}
+			var wire string
+			if ce.flags&rsFlagHasWire != 0 {
+				wire = f.wire6[k6]
+				delete(f.wire6, k6)
+			}
+			entry := p.decodeCIDR(ce, wire)
+			entry.generation = generation
+			selected.putCIDR6(of, k6, entry, &cache)
+			delete(f.v6, k6)
+			p.releaseMeta(ce.metaID)
+			rs.decrementWithdrawalCountsLocked(addr, meta.owner, meta.connectionID)
 		}
-		entry.generation = generation
-		selected[native] = entry
-		rs.deleteWithdrawalLocked(addr, native)
+		for native, entry := range f.opaque {
+			if entry.owner != key.owner {
+				continue
+			}
+			if entry.connectionID != key.connectionID {
+				continue
+			}
+			owner := entry.owner
+			connID := entry.connectionID
+			entry.generation = generation
+			selected.putOpaque(of, native, entry)
+			delete(f.opaque, native)
+			rs.decrementWithdrawalCountsLocked(addr, owner, connID)
+		}
+		f.reclaimEmptyMaps()
+		if f.len() == 0 {
+			delete(p.families, of)
+		}
+	}
+	if len(p.families) == 0 {
+		delete(rs.withdrawals.peers, addr)
+		delete(rs.addressTracked, addr)
+	}
+	if selected.Empty() {
+		return nil
 	}
 	return selected
 }
 
-// applyNLRIRecords updates the withdrawal map from pre-extracted NLRI records.
+// applyNLRIRecords updates the withdrawal store from pre-extracted NLRI records.
 // Called AFTER forwarding, off the forward critical path.
 // Caller must hold rs.withdrawalMu.
 func (rs *routeServer) applyNLRIRecords(sourcePeer string, records *nlriRecords) {
 	announcement := withdrawalEntry{msgID: records.msgID, noLLGR: records.noLLGR,
 		connectionID: records.sourceConnection, owner: records.sourceOwner,
 		sourceReceipt: records.sourceReceipt, sourcePolicyEpoch: records.sourcePolicyEpoch}
+	var cache rsMetaCache
 	for i := range records.records {
 		rec := &records.records[i]
 		key := recordKey(rec, records.sourceOwner)
 		switch rec.action {
 		case actionAdd:
-			rs.setWithdrawalLocked(sourcePeer, key, recordEntry(rec, announcement))
+			rs.setWithdrawalCachedLocked(sourcePeer, key, recordEntry(rec, announcement), &cache)
 		case actionDel:
-			if entry, exists := rs.withdrawals[sourcePeer][key]; exists {
+			if entry, exists := rs.withdrawals.Get(sourcePeer, key); exists {
 				if entry.connectionID == records.sourceConnection {
 					rs.deleteWithdrawalLocked(sourcePeer, key)
 				}

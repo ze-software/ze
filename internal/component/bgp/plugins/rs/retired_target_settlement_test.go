@@ -100,9 +100,9 @@ func TestRSRetiredSessionRefusalDoesNotStickInUnknownOutputs(t *testing.T) {
 	rsUp(rs, live, liveSession)
 	rsUp(rs, source, 20)
 	rs.withdrawalMu.Lock()
-	rs.withdrawals[source.address.String()] = map[withdrawalKey]withdrawalEntry{
+	rs.withdrawals.SetPeerMap(source.address.String(), map[withdrawalKey]withdrawalEntry{
 		{owner: source.owner, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}: {owner: source.owner, connectionID: source.connectionID},
-	}
+	})
 	rs.withdrawalMu.Unlock()
 
 	rs.handleStateDown(source, 7)

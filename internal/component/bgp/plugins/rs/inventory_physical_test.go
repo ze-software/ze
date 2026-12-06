@@ -16,7 +16,8 @@ func TestRSPhysicalDepartureKeepsSuccessorAndNamedSibling(t *testing.T) {
 	first := withdrawalKey{owner: 7301, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.73.1.0/24")}
 	next := withdrawalKey{owner: 7301, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.73.2.0/24")}
 	sibling := withdrawalKey{owner: 7302, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.73.3.0/24")}
-	server := &routeServer{withdrawals: map[string]map[withdrawalKey]withdrawalEntry{source: {first: {owner: 7301, connectionID: 7311}, next: {owner: 7301, connectionID: 7312}, sibling: {owner: 7302, connectionID: 7321}}}}
+	server := &routeServer{}
+	server.withdrawals.SetPeerMap(source, map[withdrawalKey]withdrawalEntry{first: {owner: 7301, connectionID: 7311}, next: {owner: 7301, connectionID: 7312}, sibling: {owner: 7302, connectionID: 7321}})
 	if got := server.takeWithdrawalEntriesLocked(source, 7301, 0); len(got) != 0 {
 		t.Fatal("unrecorded connection selected rows")
 	}
@@ -28,7 +29,7 @@ func TestRSPhysicalDepartureKeepsSuccessorAndNamedSibling(t *testing.T) {
 		t.Fatal("original current row was not selected")
 	}
 	for _, key := range []withdrawalKey{next, sibling} {
-		if _, present := server.withdrawals[source][key]; !present {
+		if _, present := server.withdrawals.Get(source, key); !present {
 			t.Fatalf("useful unrelated physical membership disappeared: %+v", key)
 		}
 	}

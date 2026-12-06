@@ -203,10 +203,11 @@ func isUnicast(f family.Family) bool {
 	return f == (family.IPv4Unicast) || f == (family.IPv6Unicast)
 }
 
-// updateWithdrawalMapText updates the withdrawal map from text-parsed NLRI operations.
+// updateWithdrawalMapText updates the withdrawal store from text-parsed NLRI operations.
 // RFC 4271 Section 4.3 applies withdrawals before announcements so a prefix named
 // in both sections stays announced. Caller must hold rs.withdrawalMu.
 func (rs *routeServer) updateWithdrawalMapText(sourcePeer string, ops map[string][]FamilyOperation, announcement withdrawalEntry) {
+	var cache rsMetaCache
 	for _, action := range [2]string{actionDel, actionAdd} {
 		for famName, operations := range ops {
 			fam, known := family.LookupFamily(famName)
@@ -228,8 +229,8 @@ func (rs *routeServer) updateWithdrawalMapText(sourcePeer string, ops map[string
 						continue
 					}
 					if action == actionAdd {
-						rs.setWithdrawalLocked(sourcePeer, native, entry)
-					} else if old, exists := rs.withdrawals[sourcePeer][native]; exists {
+						rs.setWithdrawalCachedLocked(sourcePeer, native, entry, &cache)
+					} else if old, exists := rs.withdrawals.Get(sourcePeer, native); exists {
 						if old.connectionID == announcement.connectionID {
 							rs.deleteWithdrawalLocked(sourcePeer, native)
 						}

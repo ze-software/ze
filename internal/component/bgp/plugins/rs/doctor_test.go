@@ -462,7 +462,6 @@ func TestDoctorRouteServerTransientEvents(t *testing.T) {
 	logs := captureRSDoctorLogs(t)
 	rs := &routeServer{
 		peers:             make(map[workerKey]*PeerState),
-		withdrawals:       make(map[string]map[withdrawalKey]withdrawalEntry),
 		releaseCachedHook: func([]uint64) {},
 	}
 	pub, q := startRSDoctorQueue(t, rs)

@@ -121,13 +121,13 @@ func TestWithdrawOnePathKeepsTheOther(t *testing.T) {
 		returnNLRIRecords(records)
 	}
 	apply(rsAddPathUpdate(t, nil, origin, append(append([]byte{}, path1...), path2...)))
-	if got := len(rs.withdrawals["10.0.0.1"]); got != 2 {
-		t.Fatalf("inventory holds %d routes after announcing two paths, want 2: %v", got, rs.withdrawals["10.0.0.1"])
+	if got := rs.withdrawals.PeerLen("10.0.0.1"); got != 2 {
+		t.Fatalf("inventory holds %d routes after announcing two paths, want 2: %v", got, rs.withdrawals.Peer("10.0.0.1").ToMap())
 	}
 	apply(rsAddPathUpdate(t, path1, nil, nil))
-	entries := rs.withdrawals["10.0.0.1"]
-	if len(entries) != 1 {
-		t.Fatalf("inventory holds %d routes after withdrawing path 1, want 1 (path 2): %v", len(entries), entries)
+	entries := rs.withdrawals.Peer("10.0.0.1")
+	if entries.Len() != 1 {
+		t.Fatalf("inventory holds %d routes after withdrawing path 1, want 1 (path 2): %v", entries.Len(), entries.ToMap())
 	}
 
 	var mu sync.Mutex

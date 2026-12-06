@@ -10,7 +10,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -195,7 +194,7 @@ func (rs *routeServer) handleOwnerRemoved(event *Event) {
 	rs.clearOwnerDoctorState(event.PeerOwner)
 	rs.dropEndedUnknownOutputs()
 	for _, key := range keys {
-		if !rs.enqueueDeparture(key, make(map[withdrawalKey]withdrawalEntry)) {
+		if !rs.enqueueDeparture(key, nil) {
 			rs.warnLifecycle("terminal original departure was not admitted", "code", lifecycleDoctorCode, "fix", lifecycleDoctorFix, "peer-owner", key.owner, "connection-id", key.connectionID)
 		}
 	}
@@ -248,7 +247,7 @@ func (rs *routeServer) handleStateDown(key workerKey, generation uint64) {
 	}
 	// Empty is a real DOWN marker, not a synthetic route. The existing fixed
 	// departure workers perform the actual close, retain and reconciliation.
-	if !rs.enqueueDeparture(key, make(map[withdrawalKey]withdrawalEntry)) {
+	if !rs.enqueueDeparture(key, nil) {
 		rs.warnLifecycle("original source DOWN was not admitted", "code", lifecycleDoctorCode, "fix", lifecycleDoctorFix, "peer-owner", key.owner, "connection-id", key.connectionID)
 	}
 }
@@ -262,21 +261,20 @@ func (rs *routeServer) takeWithdrawalEntriesLocked(source string, owner, connect
 	if connection == 0 {
 		return nil
 	}
-	entries := rs.withdrawals[source]
 	var taken map[withdrawalKey]withdrawalEntry
-	for native, entry := range entries {
+	rs.deleteMatchingWithdrawalsLocked(source, func(native withdrawalKey, entry withdrawalEntry) bool {
 		if entry.owner != owner {
-			continue
+			return false
 		}
 		if entry.connectionID != connection {
-			continue
+			return false
 		}
 		if taken == nil {
 			taken = make(map[withdrawalKey]withdrawalEntry)
 		}
 		taken[native] = entry
-		rs.deleteWithdrawalLocked(source, native)
-	}
+		return true
+	})
 	return taken
 }
 
@@ -297,7 +295,7 @@ const departureWorkers = 8
 // event delivery goroutine: blocking it would hold back the events the
 // engine's recovery of an earlier departure may wait on. It answers false,
 // queuing nothing, once stopDepartures was called.
-func (rs *routeServer) enqueueDeparture(key workerKey, entries map[withdrawalKey]withdrawalEntry) bool {
+func (rs *routeServer) enqueueDeparture(key workerKey, entries *peerWithdrawals) bool {
 	rs.departureMu.Lock()
 	defer rs.departureMu.Unlock()
 	if rs.departuresStopped {
@@ -306,7 +304,7 @@ func (rs *routeServer) enqueueDeparture(key workerKey, entries map[withdrawalKey
 	if rs.departures == nil {
 		rs.departures = syncutil.NewCoalescer(departureWorkers,
 			func(waiting, next departureWork) departureWork {
-				waiting.entries = mergeWithdrawalEntries(waiting.entries, next.entries)
+				waiting.entries = mergePeerWithdrawals(waiting.entries, next.entries)
 				waiting.revision = next.revision
 				return waiting
 			},
@@ -366,27 +364,6 @@ type departureCommand struct {
 	owner      uint64
 	generation uint64
 	command    string
-}
-
-// mergeWithdrawalEntries combines dst and src, letting src win on key
-// collisions while avoiding copies when one side is empty or smaller.
-func mergeWithdrawalEntries(dst, src map[withdrawalKey]withdrawalEntry) map[withdrawalKey]withdrawalEntry {
-	if len(dst) == 0 {
-		return src
-	}
-	if len(src) == 0 {
-		return dst
-	}
-	if len(src) > len(dst) {
-		for k, v := range dst {
-			if _, exists := src[k]; !exists {
-				src[k] = v
-			}
-		}
-		return src
-	}
-	maps.Copy(dst, src)
-	return dst
 }
 
 // compareWithdrawalGroup orders batched departure groups deterministically so
@@ -492,7 +469,7 @@ func departureBatchCap(g withdrawalGroup, famStr string, legacy bool, batch []wi
 // An ADD-PATH unicast route goes out in hex too: the text form has no Path
 // Identifier in a batch, so its group is "update hex nlri <family> addpath del
 // <hex1> ...", carrying the source's identifier.
-func (rs *routeServer) sendBatchedWithdrawals(key workerKey, entries map[withdrawalKey]withdrawalEntry) {
+func (rs *routeServer) sendBatchedWithdrawals(key workerKey, entries *peerWithdrawals) {
 	rs.mu.RLock()
 	nativeActor := rs.peers[key]
 	rs.mu.RUnlock()
@@ -508,7 +485,7 @@ func (rs *routeServer) sendBatchedWithdrawals(key workerKey, entries map[withdra
 			rs.warnLifecycle("original source DOWN remains unsettled", "code", lifecycleDoctorCode, "fix", lifecycleDoctorFix, "error", err)
 			return
 		}
-		entries = mergeWithdrawalEntries(entries, selected)
+		entries = mergePeerWithdrawals(entries, selected)
 	}
 	rs.recordDeparture(key, entries)
 	if err := rs.settleDepartureLocked(rs.replayParent(), key); err != nil {
@@ -528,30 +505,98 @@ func buildDepartureCommands(entries map[withdrawalKey]withdrawalEntry) []departu
 	// allocations across large table teardowns.
 	byGroup := make(map[withdrawalGroup][]withdrawalItem, 2)
 	for wk, entry := range entries {
-		// CIDR and native VPN identities retain the latest announcement's hex.
-		if entry.wire != "" {
-			g := withdrawalGroup{fam: wk.fam, wireForm: true, addPath: entry.addPath,
-				owner: entry.owner, generation: entry.generation}
-			byGroup[g] = append(byGroup[g], withdrawalItem{raw: entry.wire})
-			continue
+		appendWithdrawalItem(byGroup, wk, entry)
+	}
+	return formatDepartureGroups(byGroup)
+}
+
+// buildDepartureCommandsFromPeer groups, sorts, and formats a compact
+// peerWithdrawals bucket into batched departure commands without materializing
+// withdrawalKey or withdrawalEntry structs for CIDR routes.
+func buildDepartureCommandsFromPeer(p *peerWithdrawals) []departureCommand {
+	if p.Empty() {
+		return nil
+	}
+	byGroup := make(map[withdrawalGroup][]withdrawalItem, len(p.families))
+	singleMeta := len(p.metaIndex) <= 1 && p.zeroMetaRefs == 0
+	for of, f := range p.families {
+		for k4, ce := range f.v4 {
+			meta := p.metaOf(ce.metaID)
+			if ce.flags&rsFlagHasWire != 0 {
+				g := withdrawalGroup{fam: of.fam, wireForm: true, addPath: meta.addPath,
+					owner: meta.owner, generation: meta.generation}
+				byGroup[g] = append(byGroup[g], withdrawalItem{raw: f.wire4[k4]})
+				continue
+			}
+			prefix := netip.PrefixFrom(netip.AddrFrom4(k4.addr), int(k4.prefixLen))
+			if k4.addPath {
+				g := withdrawalGroup{fam: of.fam, wireForm: true, addPath: true,
+					owner: meta.owner, generation: meta.generation}
+				byGroup[g] = append(byGroup[g], withdrawalItem{raw: addPathUnicastHex(k4.pathID, prefix)})
+				continue
+			}
+			g := withdrawalGroup{fam: of.fam, owner: meta.owner, generation: meta.generation}
+			items := byGroup[g]
+			if items == nil && singleMeta && len(f.wire4) == 0 {
+				items = make([]withdrawalItem, 0, len(f.v4))
+			}
+			byGroup[g] = append(items, withdrawalItem{prefix: prefix, isPrefix: true})
 		}
-		// An ADD-PATH unicast route has no text spelling that keeps its Path
-		// Identifier in a batch, so it goes out as its native NLRI.
-		if wk.nlriStr == "" && wk.addPath {
-			g := withdrawalGroup{fam: wk.fam, wireForm: true, addPath: true,
-				owner: entry.owner, generation: entry.generation}
-			byGroup[g] = append(byGroup[g], withdrawalItem{raw: addPathUnicastHex(wk.pathID, wk.prefix)})
-			continue
+		for k6, ce := range f.v6 {
+			meta := p.metaOf(ce.metaID)
+			if ce.flags&rsFlagHasWire != 0 {
+				g := withdrawalGroup{fam: of.fam, wireForm: true, addPath: meta.addPath,
+					owner: meta.owner, generation: meta.generation}
+				byGroup[g] = append(byGroup[g], withdrawalItem{raw: f.wire6[k6]})
+				continue
+			}
+			prefix := netip.PrefixFrom(netip.AddrFrom16(k6.addr), int(k6.prefixLen))
+			if k6.addPath {
+				g := withdrawalGroup{fam: of.fam, wireForm: true, addPath: true,
+					owner: meta.owner, generation: meta.generation}
+				byGroup[g] = append(byGroup[g], withdrawalItem{raw: addPathUnicastHex(k6.pathID, prefix)})
+				continue
+			}
+			g := withdrawalGroup{fam: of.fam, owner: meta.owner, generation: meta.generation}
+			items := byGroup[g]
+			if items == nil && singleMeta && len(f.wire6) == 0 {
+				items = make([]withdrawalItem, 0, len(f.v6))
+			}
+			byGroup[g] = append(items, withdrawalItem{prefix: prefix, isPrefix: true})
 		}
-		g := withdrawalGroup{fam: wk.fam, wireForm: wk.wireForm, addPath: wk.addPath,
-			owner: entry.owner, generation: entry.generation}
-		if wk.nlriStr == "" {
-			byGroup[g] = append(byGroup[g], withdrawalItem{prefix: wk.prefix, isPrefix: true})
-		} else {
-			byGroup[g] = append(byGroup[g], withdrawalItem{raw: wk.nlriStr})
+		for wk, entry := range f.opaque {
+			appendWithdrawalItem(byGroup, wk, entry)
 		}
 	}
+	return formatDepartureGroups(byGroup)
+}
 
+func appendWithdrawalItem(byGroup map[withdrawalGroup][]withdrawalItem, wk withdrawalKey, entry withdrawalEntry) {
+	// CIDR and native VPN identities retain the latest announcement's hex.
+	if entry.wire != "" {
+		g := withdrawalGroup{fam: wk.fam, wireForm: true, addPath: entry.addPath,
+			owner: entry.owner, generation: entry.generation}
+		byGroup[g] = append(byGroup[g], withdrawalItem{raw: entry.wire})
+		return
+	}
+	// An ADD-PATH unicast route has no text spelling that keeps its Path
+	// Identifier in a batch, so it goes out as its native NLRI.
+	if wk.nlriStr == "" && wk.addPath {
+		g := withdrawalGroup{fam: wk.fam, wireForm: true, addPath: true,
+			owner: entry.owner, generation: entry.generation}
+		byGroup[g] = append(byGroup[g], withdrawalItem{raw: addPathUnicastHex(wk.pathID, wk.prefix)})
+		return
+	}
+	g := withdrawalGroup{fam: wk.fam, wireForm: wk.wireForm, addPath: wk.addPath,
+		owner: entry.owner, generation: entry.generation}
+	if wk.nlriStr == "" {
+		byGroup[g] = append(byGroup[g], withdrawalItem{prefix: wk.prefix, isPrefix: true})
+	} else {
+		byGroup[g] = append(byGroup[g], withdrawalItem{raw: wk.nlriStr})
+	}
+}
+
+func formatDepartureGroups(byGroup map[withdrawalGroup][]withdrawalItem) []departureCommand {
 	groups := make([]withdrawalGroup, 0, len(byGroup))
 	totalCommands := 0
 	for g, nlris := range byGroup {

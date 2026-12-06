@@ -182,13 +182,13 @@ func (rs *routeServer) hasPendingDown(key workerKey) bool {
 // finishSourceDown is called only after the captured physical worker's final
 // flush and close callback joined. Only the actual pre-DOWN verdict can keep
 // current routes. Lease failure never falls back to a current address peer.
-func (rs *routeServer) finishSourceDown(ctx context.Context, key workerKey) (map[withdrawalKey]withdrawalEntry, error) {
+func (rs *routeServer) finishSourceDown(ctx context.Context, key workerKey) (*peerWithdrawals, error) {
 	rs.mu.RLock()
 	leaseActor := rs.peers[key]
 	rs.mu.RUnlock()
 	// refuse-by-default: guards settlePendingDown -- an actor already gone owes no departure, so the empty withdrawal set is the answer
 	if leaseActor == nil {
-		return nil, nil //nolint:nilnil // a nil map is the empty withdrawal set, read only by range and len
+		return nil, nil //nolint:nilnil // a nil peerWithdrawals is the empty withdrawal set
 	}
 	leaseActor.leaseMu.Lock()
 	defer leaseActor.leaseMu.Unlock()
@@ -197,11 +197,11 @@ func (rs *routeServer) finishSourceDown(ctx context.Context, key workerKey) (map
 	// refuse-by-default: guards settlePendingDown -- an actor removed while waiting for the lease owes no departure
 	if actor == nil {
 		rs.mu.RUnlock()
-		return nil, nil //nolint:nilnil // a nil map is the empty withdrawal set, read only by range and len
+		return nil, nil //nolint:nilnil // a nil peerWithdrawals is the empty withdrawal set
 	}
 	if !actor.downPending {
 		rs.mu.RUnlock()
-		return nil, nil //nolint:nilnil // a nil map is the empty withdrawal set, read only by range and len
+		return nil, nil //nolint:nilnil // a nil peerWithdrawals is the empty withdrawal set
 	}
 	receipt, leased, keep, generation, alreadyRetained := actor.sourceReceipt, actor.sourceLease, actor.retainedFamilies, actor.downGeneration, actor.sourceRetained
 	rs.mu.RUnlock()
@@ -299,18 +299,18 @@ func (rs *routeServer) releaseEmptySource(ctx context.Context, key workerKey) er
 // recordDeparture takes ownership of entries when starting a new departure or
 // merges entries into an existing unsettled departure. The caller MUST NOT
 // mutate entries after calling recordDeparture.
-func (rs *routeServer) recordDeparture(key workerKey, entries map[withdrawalKey]withdrawalEntry) {
+func (rs *routeServer) recordDeparture(key workerKey, entries *peerWithdrawals) {
 	rs.mu.Lock()
 	actor := rs.peers[key]
 	if actor == nil {
 		rs.mu.Unlock()
 		return
 	}
-	if len(entries) != 0 {
+	if !entries.Empty() {
 		if actor.departure == nil {
 			actor.departure = &sourceDeparture{routes: entries, targets: make(map[rpc.ForwardTarget]error)}
 		} else {
-			actor.departure.routes = mergeWithdrawalEntries(actor.departure.routes, entries)
+			actor.departure.routes = mergePeerWithdrawals(actor.departure.routes, entries)
 		}
 		for targetKey, peer := range rs.peers {
 			if targetKey.owner == key.owner || !peer.updateTarget() {
@@ -326,7 +326,7 @@ func (rs *routeServer) recordDeparture(key workerKey, entries map[withdrawalKey]
 }
 
 type sourceDeparture struct {
-	routes  map[withdrawalKey]withdrawalEntry
+	routes  *peerWithdrawals
 	targets map[rpc.ForwardTarget]error
 }
 
@@ -411,7 +411,7 @@ func (rs *routeServer) settleDepartureLocked(ctx context.Context, key workerKey)
 			rs.mu.RUnlock()
 			if current {
 				if !commandsBuilt {
-					commands = buildDepartureCommands(owed.routes)
+					commands = buildDepartureCommandsFromPeer(owed.routes)
 					commandsBuilt = true
 				}
 				if err := rs.sendDepartureTo(ctx, peerAddr, owed, target, commands); err != nil {
@@ -689,7 +689,7 @@ func (rs *routeServer) retryCurrentReplays(ctx context.Context) error {
 }
 
 type departureWork struct {
-	entries  map[withdrawalKey]withdrawalEntry
+	entries  *peerWithdrawals
 	revision uint64
 }
 

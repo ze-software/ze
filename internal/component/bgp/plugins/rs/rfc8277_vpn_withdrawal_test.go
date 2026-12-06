@@ -35,7 +35,7 @@ func TestVPNWithdrawalLeavesExactRouteServerInventory(t *testing.T) {
 			for _, compatibility := range []uint32{0x800000, 0, 0x000641, 0x123450, 0xffffff} {
 				name := fam.String() + "/addpath=" + strconv.FormatBool(addPath) + "/compat=" + strconv.FormatUint(uint64(compatibility), 16)
 				t.Run(name, func(t *testing.T) {
-					rs := &routeServer{withdrawals: make(map[string]map[withdrawalKey]withdrawalEntry)}
+					rs := &routeServer{}
 					routes := [][]byte{
 						rsVPNRoute(fam, addPath, 0, 1, 10, 0x000641),
 						rsVPNRoute(fam, addPath, 0, 2, 10, 0x000651),
@@ -75,7 +75,7 @@ func TestVPNWithdrawalLeavesExactRouteServerInventory(t *testing.T) {
 func rsAssertVPNInventory(t *testing.T, rs *routeServer, fam family.Family, want map[string]bool) {
 	t.Helper()
 	got := make(map[string]bool)
-	for key, entry := range rs.withdrawals[rsLabeledPeer] {
+	rs.withdrawals.RangePeer(rsLabeledPeer, func(key withdrawalKey, entry withdrawalEntry) bool {
 		if key.fam != fam {
 			t.Fatalf("inventory family = %v, want %v", key.fam, fam)
 		}
@@ -87,9 +87,10 @@ func rsAssertVPNInventory(t *testing.T, rs *routeServer, fam family.Family, want
 		} else {
 			got[entry.wire] = entry.addPath
 		}
-	}
-	if len(rs.withdrawals[rsLabeledPeer]) != len(want) || !maps.Equal(got, want) {
-		t.Fatalf("retained VPN routes = %v (%d entries), want exactly %v", got, len(rs.withdrawals[rsLabeledPeer]), want)
+		return true
+	})
+	if rs.withdrawals.PeerLen(rsLabeledPeer) != len(want) || !maps.Equal(got, want) {
+		t.Fatalf("retained VPN routes = %v (%d entries), want exactly %v", got, rs.withdrawals.PeerLen(rsLabeledPeer), want)
 	}
 }
 
@@ -170,7 +171,7 @@ func TestVPNRouteServerPeerDownEmitsOnlyRetainedNativeRoutes(t *testing.T) {
 				rsApplyVPN(t, rs, fam, addPath, 15, rsVPNRoute(fam, addPath, 0, 1, 10, 0x800000))
 				var commands []string
 				rs.updateRouteHook = func(_, command string) { commands = append(commands, command) }
-				rs.sendBatchedWithdrawals(source, rs.withdrawals[rsLabeledPeer])
+				rs.sendBatchedWithdrawals(source, rs.withdrawals.Peer(rsLabeledPeer))
 				if len(commands) != 1 {
 					t.Fatalf("peer-down emitted %d commands, want 1", len(commands))
 				}

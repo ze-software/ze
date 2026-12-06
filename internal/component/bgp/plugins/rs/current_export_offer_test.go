@@ -69,8 +69,7 @@ func newRSTestOfferFixture(t *testing.T) (*routeServer, workerKey, workerKey, rp
 	require.NoError(t, err)
 
 	rs := &routeServer{
-		peers:       make(map[workerKey]*PeerState),
-		withdrawals: make(map[string]map[withdrawalKey]withdrawalEntry),
+		peers: make(map[workerKey]*PeerState),
 	}
 	rs.peers[srcKey] = &PeerState{
 		Address:            srcKey.address.String(),
@@ -548,10 +547,10 @@ func TestRSCurrentExportOfferAbsentAndExclusions(t *testing.T) {
 		rs.peers[srcKey].Up = false
 		rs.peers[srcKey].sourceRetained = true
 		wKey := withdrawalKey{owner: srcKey.owner, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("198.51.100.0/24")}
-		entry := rs.withdrawals[srcKey.address.String()][wKey]
+		entry, _ := rs.withdrawals.Get(srcKey.address.String(), wKey)
 		entry.retained = true
 		entry.noLLGR = true
-		rs.withdrawals[srcKey.address.String()][wKey] = entry
+		rs.withdrawals.Set(srcKey.address.String(), wKey, entry)
 
 		in.StaleLevel = 2
 		out, err = rs.handleCurrentExportOffer(t.Context(), in)

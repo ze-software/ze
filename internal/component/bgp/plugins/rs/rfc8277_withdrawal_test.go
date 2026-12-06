@@ -79,28 +79,29 @@ func TestLabeledWithdrawalLeavesTheRouteServerSet(t *testing.T) {
 	t.Parallel()
 	rsLabeledCompatibilityMatrix(t)
 
-	rs := &routeServer{withdrawals: make(map[string]map[withdrawalKey]withdrawalEntry)}
+	rs := &routeServer{}
 	peer := rsLabeledPeer
 
 	// [Length 24+8][label 100, S set][10] and [Length 24+8][label 101, S set][11].
 	rsApplyLabeled(t, rs, 14, []byte{32, 0x00, 0x06, 0x41, 10, 32, 0x00, 0x06, 0x51, 11})
-	if got := len(rs.withdrawals[peer]); got != 2 {
-		t.Fatalf("withdrawal set holds %d routes after the announcement, want 2: %v", got, rs.withdrawals[peer])
+	if got := rs.withdrawals.PeerLen(peer); got != 2 {
+		t.Fatalf("withdrawal set holds %d routes after the announcement, want 2: %v", got, rs.withdrawals.Peer(peer).ToMap())
 	}
 
 	rsApplyLabeled(t, rs, 15, []byte{32, 0x80, 0x00, 0x00, 10})
 
-	if got := len(rs.withdrawals[peer]); got != 1 {
-		t.Fatalf("withdrawal set holds %d routes after withdrawing 10.0.0.0/8, want 1: %v", got, rs.withdrawals[peer])
+	if got := rs.withdrawals.PeerLen(peer); got != 1 {
+		t.Fatalf("withdrawal set holds %d routes after withdrawing 10.0.0.0/8, want 1: %v", got, rs.withdrawals.Peer(peer).ToMap())
 	}
-	for wk, entry := range rs.withdrawals[peer] {
+	rs.withdrawals.RangePeer(peer, func(wk withdrawalKey, entry withdrawalEntry) bool {
 		if wk.fam != rsLabeledIPv4 || wk.prefix.String() != "11.0.0.0/8" {
 			t.Fatalf("withdrawal set keeps %v, want ipv4/mpls-label 11.0.0.0/8", wk)
 		}
 		if entry.wire != "200006510b" {
 			t.Fatalf("11.0.0.0/8 would be withdrawn as %q, want the announcement 200006510b", entry.wire)
 		}
-	}
+		return true
+	})
 }
 
 // TestLabeledRelabelReplacesTheRouteServerEntry announces 10.0.0.0/8 under
@@ -115,23 +116,24 @@ func TestLabeledWithdrawalLeavesTheRouteServerSet(t *testing.T) {
 func TestLabeledRelabelReplacesTheRouteServerEntry(t *testing.T) {
 	t.Parallel()
 
-	rs := &routeServer{withdrawals: make(map[string]map[withdrawalKey]withdrawalEntry)}
+	rs := &routeServer{}
 	peer := rsLabeledPeer
 
 	rsApplyLabeled(t, rs, 14, []byte{32, 0x00, 0x06, 0x41, 10})
 	rsApplyLabeled(t, rs, 14, []byte{32, 0x00, 0x06, 0x51, 10})
-	if got := len(rs.withdrawals[peer]); got != 1 {
-		t.Fatalf("withdrawal set holds %d entries after relabeling 10.0.0.0/8, want 1: %v", got, rs.withdrawals[peer])
+	if got := rs.withdrawals.PeerLen(peer); got != 1 {
+		t.Fatalf("withdrawal set holds %d entries after relabeling 10.0.0.0/8, want 1: %v", got, rs.withdrawals.Peer(peer).ToMap())
 	}
-	for _, entry := range rs.withdrawals[peer] {
+	rs.withdrawals.RangePeer(peer, func(_ withdrawalKey, entry withdrawalEntry) bool {
 		if entry.wire != "200006510a" {
 			t.Fatalf("10.0.0.0/8 would be withdrawn as %q, want the label-101 announcement 200006510a", entry.wire)
 		}
-	}
+		return true
+	})
 
 	rsApplyLabeled(t, rs, 15, []byte{32, 0x00, 0x00, 0x00, 10})
-	if got := len(rs.withdrawals[peer]); got != 0 {
-		t.Fatalf("withdrawal set holds %d entries after withdrawing 10.0.0.0/8, want 0: %v", got, rs.withdrawals[peer])
+	if got := rs.withdrawals.PeerLen(peer); got != 0 {
+		t.Fatalf("withdrawal set holds %d entries after withdrawing 10.0.0.0/8, want 0: %v", got, rs.withdrawals.Peer(peer).ToMap())
 	}
 }
 
@@ -146,7 +148,7 @@ func rsLabeledCompatibilityMatrix(t *testing.T) {
 			for _, compatibility := range []uint32{0x800000, 0, 0x000641, 0x123450, 0xffffff} {
 				t.Run(fam.String()+"/addpath="+strconv.FormatBool(addPath)+"/compat="+strconv.FormatUint(uint64(compatibility), 16), func(t *testing.T) {
 					t.Parallel()
-					rs := &routeServer{withdrawals: make(map[string]map[withdrawalKey]withdrawalEntry)}
+					rs := &routeServer{}
 					prefixes := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("11.0.0.0/8")}
 					if afi == family.AFIIPv6 {
 						prefixes = []netip.Prefix{netip.MustParsePrefix("2001:db8::/32"), netip.MustParsePrefix("2001:db9::/32")}
@@ -190,13 +192,14 @@ func rsLabeledRoute(prefix netip.Prefix, addPath bool, pathID, label uint32) []b
 func rsAssertLabeledInventory(t *testing.T, rs *routeServer, fam family.Family, want map[string]bool) {
 	t.Helper()
 	got := make(map[string]bool)
-	for key, entry := range rs.withdrawals[rsLabeledPeer] {
+	rs.withdrawals.RangePeer(rsLabeledPeer, func(key withdrawalKey, entry withdrawalEntry) bool {
 		if key.fam != fam {
 			t.Fatalf("family = %v, want %v", key.fam, fam)
 		}
 		got[entry.wire] = entry.addPath
-	}
-	if len(rs.withdrawals[rsLabeledPeer]) != len(want) || !maps.Equal(got, want) {
+		return true
+	})
+	if rs.withdrawals.PeerLen(rsLabeledPeer) != len(want) || !maps.Equal(got, want) {
 		t.Fatalf("retained labeled routes = %v, want exactly %v", got, want)
 	}
 }

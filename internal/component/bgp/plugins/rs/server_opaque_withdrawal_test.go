@@ -104,10 +104,10 @@ func TestPeerDownWithdrawsOpaqueNLRIAsWireCommand(t *testing.T) {
 	rs.withdrawalMu.Lock()
 	rsFixtureOriginalRecords(records, source, 301, 5)
 	rs.applyNLRIRecords("10.0.0.1", records)
-	entries := rs.withdrawals["10.0.0.1"]
+	entries := rs.withdrawals.Peer("10.0.0.1")
 	rs.withdrawalMu.Unlock()
 	returnNLRIRecords(records)
-	require.Len(t, entries, 2)
+	require.Equal(t, 2, entries.Len())
 
 	var mu sync.Mutex
 	var commands []string

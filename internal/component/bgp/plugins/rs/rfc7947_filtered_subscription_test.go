@@ -41,8 +41,7 @@ func TestRouteServerTakesNoDeliveryOfFilteredUpdates(t *testing.T) {
 	// Drive the real structured event handler with EventKindUpdateFiltered and
 	// verify it neither dispatches nor mutates route-server tracking state.
 	rs := &routeServer{
-		peers:       make(map[workerKey]*PeerState),
-		withdrawals: make(map[string]map[withdrawalKey]withdrawalEntry),
+		peers: make(map[workerKey]*PeerState),
 	}
 	rs.handleStructuredEvent(&rpc.StructuredEvent{
 		EventType:    rpc.EventKindUpdateFiltered,
@@ -58,5 +57,5 @@ func TestRouteServerTakesNoDeliveryOfFilteredUpdates(t *testing.T) {
 		},
 	})
 	assert.Zero(t, rs.seenMsgID, "EventKindUpdateFiltered must not advance bgp-rs seenMsgID")
-	assert.Empty(t, rs.withdrawals, "EventKindUpdateFiltered must not record withdrawals in bgp-rs")
+	assert.Zero(t, rs.withdrawals.TotalLen(), "EventKindUpdateFiltered must not record withdrawals in bgp-rs")
 }

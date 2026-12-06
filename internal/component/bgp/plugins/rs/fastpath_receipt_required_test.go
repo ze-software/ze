@@ -78,7 +78,7 @@ func TestRSFastReceiptRequiresExplicitFields(t *testing.T) {
 			if !slices.Equal(forwarded, []string{target}) {
 				t.Fatalf("explicit false targets = %v, want its unserved target", forwarded)
 			}
-			if len(rs.withdrawals[source]) != 1 {
+			if rs.withdrawals.PeerLen(source) != 1 {
 				t.Fatal("explicit-zero receipt lost the source's DOWN inventory")
 			}
 		})

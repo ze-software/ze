@@ -56,7 +56,7 @@ func TestRSUpdateSendDenialKeepsSource(t *testing.T) {
 
 			rs.peers[third] = &PeerState{}
 			key := withdrawalKey{owner: 703, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("192.0.2.0/24")}
-			rs.recordDeparture(third, map[withdrawalKey]withdrawalEntry{key: {connectionID: 43, owner: 703}})
+			rs.recordDeparture(third, peerWithdrawalsFromMap(map[withdrawalKey]withdrawalEntry{key: {connectionID: 43, owner: 703}}))
 			require.Equal(t, map[rpc.ForwardTarget]error{permitted: nil}, rs.peers[third].departure.targets)
 			require.NoError(t, rs.unknownOutputFailure())
 		})

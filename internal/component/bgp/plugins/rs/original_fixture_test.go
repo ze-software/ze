@@ -58,10 +58,7 @@ func rsFixtureRetainedRoute(t *testing.T, rs *routeServer, key workerKey, receip
 		t.Fatal(err)
 	}
 	rs.withdrawalMu.Lock()
-	if rs.withdrawals[key.address.String()] == nil {
-		rs.withdrawals[key.address.String()] = make(map[withdrawalKey]withdrawalEntry)
-	}
-	rs.withdrawals[key.address.String()][native] = withdrawalEntry{owner: key.owner, connectionID: key.connectionID, sourceReceipt: receipt, sourcePolicyEpoch: epoch, msgID: message, retained: true}
+	rs.withdrawals.Set(key.address.String(), native, withdrawalEntry{owner: key.owner, connectionID: key.connectionID, sourceReceipt: receipt, sourcePolicyEpoch: epoch, msgID: message, retained: true})
 	rs.withdrawalMu.Unlock()
 	rs.mu.Lock()
 	rs.peers[key].Up = false
@@ -150,8 +147,5 @@ func rsFixtureCurrentFlowSpec(t *testing.T, rs *routeServer, source workerKey, r
 	}
 	rs.withdrawalMu.Lock()
 	defer rs.withdrawalMu.Unlock()
-	if rs.withdrawals[source.address.String()] == nil {
-		rs.withdrawals[source.address.String()] = make(map[withdrawalKey]withdrawalEntry)
-	}
-	rs.withdrawals[source.address.String()][key] = withdrawalEntry{owner: source.owner, connectionID: source.connectionID, sourceReceipt: receipt, sourcePolicyEpoch: epoch, msgID: message}
+	rs.withdrawals.Set(source.address.String(), key, withdrawalEntry{owner: source.owner, connectionID: source.connectionID, sourceReceipt: receipt, sourcePolicyEpoch: epoch, msgID: message})
 }

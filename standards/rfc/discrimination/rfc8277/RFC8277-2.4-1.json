@@ -201,56 +201,56 @@
     "rid": "RFC8277-2.4-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go::TestVPNRouteServerPeerDownEmitsOnlyRetainedNativeRoutes",
-    "unit-sha": "657f070b70a56d98",
+    "unit-sha": "4b152118987b9cf7",
     "claim-sha": "f5b38d892265bda0",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rs/server_handlers.go::sendBatchedWithdrawals",
-    "producer-sha": "24b4822e39979ca5",
+    "producer-sha": "d17748e42ff9db4e",
     "break": "body of sendBatchedWithdrawals replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8277-2.4-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go::TestVPNWithdrawalLeavesExactRouteServerInventory",
-    "unit-sha": "7c7961b0426cabca",
+    "unit-sha": "e0e411f216264db1",
     "claim-sha": "8583818e5f0d3543",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rs/server_inventory.go::appendOpaqueRecords",
-    "producer-sha": "54de24653a66fc25",
-    "break": "body of appendOpaqueRecords replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "23fd7cedd3491721",
+    "break": "body of appendOpaqueRecords replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8277-2.4-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go::TestVPNWithdrawalLeavesExactRouteServerInventory",
-    "unit-sha": "7c7961b0426cabca",
+    "unit-sha": "e0e411f216264db1",
     "claim-sha": "e681975e391a13e7",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rs/server_inventory.go::recordKey",
-    "producer-sha": "1bb3f3cfba973e57",
-    "break": "body of recordKey replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "dff8f269f989b27d",
+    "break": "body of recordKey replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8277-2.4-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rs/rfc8277_withdrawal_test.go::TestLabeledWithdrawalLeavesTheRouteServerSet",
-    "unit-sha": "b08214810382f89b",
+    "unit-sha": "66fba9bb9fe775d3",
     "claim-sha": "21320e062f148295",
     "route": "revert",
     "producer": "internal/component/bgp/wireu/mpwire.go::wrapNLRI",
     "producer-sha": "2f44d929356e14e0",
-    "break": "body of wrapNLRI replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of wrapNLRI replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8277-2.4-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rs/rfc8277_withdrawal_test.go::TestLabeledWithdrawalLeavesTheRouteServerSet",
-    "unit-sha": "b08214810382f89b",
+    "unit-sha": "66fba9bb9fe775d3",
     "claim-sha": "89be433d7ceb18c7",
     "route": "revert",
     "producer": "internal/component/bgp/plugins/rs/server_inventory.go::opaqueRouteCIDR",
     "producer-sha": "e0fac1c4e988d2c3",
-    "break": "body of opaqueRouteCIDR replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of opaqueRouteCIDR replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8277-2.4-1",

@@ -197,7 +197,7 @@ func storedKey(route rpc.StoredRoute, addPath bool) (withdrawalKey, error) {
 
 }
 
-func probeStoredKeyLocked(entries map[withdrawalKey]withdrawalEntry, source workerKey, base withdrawalKey, matchEntryAddPath, wantEntryAddPath bool) (withdrawalKey, withdrawalEntry, bool) {
+func probeStoredKeyLocked(entries *peerWithdrawals, source workerKey, base withdrawalKey, matchEntryAddPath, wantEntryAddPath bool) (withdrawalKey, withdrawalEntry, bool) {
 	wireFormCount := 1
 	wireForms := [2]bool{base.wireForm, !base.wireForm}
 	if !base.prefix.IsValid() {
@@ -208,7 +208,7 @@ func probeStoredKeyLocked(entries map[withdrawalKey]withdrawalEntry, source work
 			candidate := base
 			candidate.wireForm = wireForms[i]
 			candidate.addPath = keyAddPath
-			entry, exists := entries[candidate]
+			entry, exists := entries.Get(candidate)
 			if !exists {
 				continue
 			}
@@ -229,8 +229,8 @@ func probeStoredKeyLocked(entries map[withdrawalKey]withdrawalEntry, source work
 	return withdrawalKey{}, withdrawalEntry{}, false
 }
 
-func lookupStoredMembershipLocked(entries map[withdrawalKey]withdrawalEntry, source workerKey, route rpc.StoredRoute) (withdrawalKey, withdrawalEntry, bool) {
-	if len(entries) == 0 {
+func lookupStoredMembershipLocked(entries *peerWithdrawals, source workerKey, route rpc.StoredRoute) (withdrawalKey, withdrawalEntry, bool) {
+	if entries.Empty() {
 		return withdrawalKey{}, withdrawalEntry{}, false
 	}
 	if route.NLRIFraming == rpc.NLRIFramingPrefixOnly {
@@ -279,7 +279,7 @@ func (rs *routeServer) currentStoredRouteLocked(route rpc.StoredRoute) bool {
 	scopes := actor.cleanup
 	up, pending, sourceRetained, keep := actor.Up, actor.downPending, actor.sourceRetained, actor.retainedFamilies
 	rs.mu.RUnlock()
-	native, entry, found := lookupStoredMembershipLocked(rs.withdrawals[source.address.String()], source, route)
+	native, entry, found := lookupStoredMembershipLocked(rs.withdrawals.Peer(source.address.String()), source, route)
 	if !found {
 		return false
 	}
@@ -1042,13 +1042,13 @@ func (rs *routeServer) classifyRSOfferEntryLocked(source workerKey, actor *PeerS
 	return live, retained, inFlux, true
 }
 
-func lookupRSOfferEntryLocked(entries map[withdrawalKey]withdrawalEntry, source workerKey, offer rsOfferKey) (withdrawalKey, withdrawalEntry, bool) {
-	if len(entries) == 0 {
+func lookupRSOfferEntryLocked(entries *peerWithdrawals, source workerKey, offer rsOfferKey) (withdrawalKey, withdrawalEntry, bool) {
+	if entries.Empty() {
 		return withdrawalKey{}, withdrawalEntry{}, false
 	}
 	if offer.prefix.IsValid() {
 		wKey := withdrawalKey{owner: source.owner, fam: offer.fam, prefix: offer.prefix, pathID: offer.pathID, addPath: offer.addPath}
-		if entry, exists := entries[wKey]; exists {
+		if entry, exists := entries.Get(wKey); exists {
 			if entry.owner == source.owner && entry.connectionID == source.connectionID {
 				return wKey, entry, true
 			}
@@ -1061,7 +1061,7 @@ func lookupRSOfferEntryLocked(entries map[withdrawalKey]withdrawalEntry, source 
 				continue
 			}
 			wKey := withdrawalKey{owner: source.owner, fam: offer.fam, nlriStr: token, pathID: offer.pathID, wireForm: wireForm, addPath: offer.addPath}
-			if entry, exists := entries[wKey]; exists {
+			if entry, exists := entries.Get(wKey); exists {
 				if entry.owner == source.owner && entry.connectionID == source.connectionID {
 					return wKey, entry, true
 				}
@@ -1080,7 +1080,7 @@ func (rs *routeServer) collectRSOfferCandidatesLocked(destOwner uint64, fam fami
 		if excluded.matches(sourceKey.owner, sourceKey.address) {
 			continue
 		}
-		entries := rs.withdrawals[sourceKey.address.String()]
+		entries := rs.withdrawals.Peer(sourceKey.address.String())
 		wKey, wEntry, found := lookupRSOfferEntryLocked(entries, sourceKey, offer)
 		if !found {
 			continue
@@ -1123,8 +1123,7 @@ func (rs *routeServer) revalidateRSOfferLocked(destAddr netip.Addr, input *rpc.C
 	if actor != cand.actor {
 		return offerRecheckSourceGone
 	}
-	entries := rs.withdrawals[cand.source.address.String()]
-	nowEntry, present := entries[cand.key]
+	nowEntry, present := rs.withdrawals.Get(cand.source.address.String(), cand.key)
 	if !present {
 		return offerRecheckSourceGone
 	}

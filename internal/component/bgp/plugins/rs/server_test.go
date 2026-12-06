@@ -58,7 +58,7 @@ func newTestRouteServerWithPeerCommand(t *testing.T, peerCommand func(context.Co
 		return &rpc.DispatchCommandOutput{Status: statusDone}, nil
 	})
 	bridge.SetReady()
-	rs := &routeServer{plugin: p, peers: make(map[workerKey]*PeerState), withdrawals: make(map[string]map[withdrawalKey]withdrawalEntry), relayStoredRouteHook: func(string, []rpc.StoredRoute) error { return nil }}
+	rs := &routeServer{plugin: p, peers: make(map[workerKey]*PeerState), relayStoredRouteHook: func(string, []rpc.StoredRoute) error { return nil }}
 	rs.workers = newWorkerPool(rs.processForward, poolConfig{chanSize: 64, idleTimeout: 5 * time.Second, onDrained: rs.flushWorkerBatch})
 	t.Cleanup(func() {
 		rs.workers.Stop()
@@ -108,7 +108,7 @@ func TestHandleUpdate_ZeBGPFormat(t *testing.T) {
 	flushWorkers(t, rs)
 
 	rs.withdrawalMu.Lock()
-	peerWd := rs.withdrawals["10.0.0.1"]
+	peerWd := rs.withdrawals.Peer("10.0.0.1").ToMap()
 	rs.withdrawalMu.Unlock()
 	if len(peerWd) != 1 {
 		t.Fatalf("expected 1 withdrawal entry, got %d", len(peerWd))
@@ -133,18 +133,18 @@ func TestHandleUpdate_Withdraw_ZeBGPFormat(t *testing.T) {
 
 	// Pre-populate withdrawal map (simulating prior add).
 	rs.withdrawalMu.Lock()
-	rs.withdrawals["10.0.0.1"] = map[withdrawalKey]withdrawalEntry{
+	rs.withdrawals.SetPeerMap("10.0.0.1", map[withdrawalKey]withdrawalEntry{
 		{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}: {owner: 1, connectionID: 101, sourceReceipt: 301},
-	}
+	})
 	rs.withdrawalMu.Unlock()
 
 	rs.dispatchText("peer 10.0.0.1 remote as 65001 received update 124 peer-owner 1 connection-id 101 source-receipt 301 source-policy-epoch 5 nlri ipv4/unicast del prefix 10.0.0.0/24")
 	flushWorkers(t, rs)
 
 	rs.withdrawalMu.Lock()
-	peerWd := rs.withdrawals["10.0.0.1"]
+	_, found := rs.withdrawals.Get("10.0.0.1", withdrawalKey{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")})
 	rs.withdrawalMu.Unlock()
-	if _, found := peerWd[withdrawalKey{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}]; found {
+	if found {
 		t.Error("expected withdrawal entry removed after del")
 	}
 }
@@ -164,16 +164,16 @@ func TestHandleUpdate_MultiFamilyMixed(t *testing.T) {
 
 	// Pre-populate withdrawal map with route that will be withdrawn.
 	rs.withdrawalMu.Lock()
-	rs.withdrawals["10.0.0.1"] = map[withdrawalKey]withdrawalEntry{
+	rs.withdrawals.SetPeerMap("10.0.0.1", map[withdrawalKey]withdrawalEntry{
 		{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.2.0/24")}: {owner: 1, connectionID: 101, sourceReceipt: 301},
-	}
+	})
 	rs.withdrawalMu.Unlock()
 
 	rs.dispatchText("peer 10.0.0.1 remote as 65001 received update 125 peer-owner 1 connection-id 101 source-receipt 301 source-policy-epoch 5 origin igp next-hop 192.168.1.1 nlri ipv4/unicast add prefix 10.0.0.0/24 next-hop 2001:db8::1 nlri ipv6/unicast add prefix 2001:db8::/32 nlri ipv4/unicast del prefix 10.0.2.0/24")
 	flushWorkers(t, rs)
 
 	rs.withdrawalMu.Lock()
-	peerWd := rs.withdrawals["10.0.0.1"]
+	peerWd := rs.withdrawals.Peer("10.0.0.1").ToMap()
 	rs.withdrawalMu.Unlock()
 	if len(peerWd) != 2 {
 		t.Fatalf("expected 2 withdrawal entries, got %d", len(peerWd))
@@ -200,10 +200,10 @@ func TestHandleState_Down_ZeBGPFormat(t *testing.T) {
 
 	// Populate withdrawal map (replaces old rs.rib.Insert).
 	rs.withdrawalMu.Lock()
-	rs.withdrawals["10.0.0.1"] = map[withdrawalKey]withdrawalEntry{
+	rs.withdrawals.SetPeerMap("10.0.0.1", map[withdrawalKey]withdrawalEntry{
 		{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}: {owner: 1, connectionID: 101, sourceReceipt: 301},
 		{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.1.0/24")}: {owner: 1, connectionID: 101, sourceReceipt: 301},
-	}
+	})
 	rs.withdrawalMu.Unlock()
 
 	rs.dispatchText("peer 10.0.0.1 remote as 65001 state down peer-owner 1 connection-id 101 destination-session 201 session-generation 3")
@@ -212,7 +212,7 @@ func TestHandleState_Down_ZeBGPFormat(t *testing.T) {
 	}
 
 	rs.withdrawalMu.Lock()
-	wdLen := len(rs.withdrawals["10.0.0.1"])
+	wdLen := rs.withdrawals.PeerLen("10.0.0.1")
 	rs.withdrawalMu.Unlock()
 	if wdLen != 0 {
 		t.Errorf("expected 0 withdrawal entries after peer down, got %d", wdLen)
@@ -397,7 +397,7 @@ func TestFilterUpdateByFamily(t *testing.T) {
 	flushWorkers(t, rs)
 
 	rs.withdrawalMu.Lock()
-	peerWd := rs.withdrawals["10.0.0.1"]
+	peerWd := rs.withdrawals.Peer("10.0.0.1").ToMap()
 	rs.withdrawalMu.Unlock()
 	if len(peerWd) != 1 {
 		t.Fatalf("expected 1 withdrawal entry, got %d", len(peerWd))
@@ -978,7 +978,7 @@ func TestProcessForwardPopulatesWithdrawalMap(t *testing.T) {
 	flushWorkers(t, rs)
 
 	rs.withdrawalMu.Lock()
-	peerWd := rs.withdrawals["10.0.0.1"]
+	peerWd := rs.withdrawals.Peer("10.0.0.1").ToMap()
 	rs.withdrawalMu.Unlock()
 	if len(peerWd) != 1 {
 		t.Fatalf("expected 1 withdrawal entry, got %d", len(peerWd))
@@ -1018,8 +1018,8 @@ func TestProcessForwardSourceNotYetUp(t *testing.T) {
 	flushWorkers(t, rs)
 
 	rs.withdrawalMu.Lock()
-	notYetUp := len(rs.withdrawals["10.0.0.1"])
-	down := len(rs.withdrawals["10.0.0.3"])
+	notYetUp := rs.withdrawals.PeerLen("10.0.0.1")
+	down := rs.withdrawals.PeerLen("10.0.0.3")
 	rs.withdrawalMu.Unlock()
 
 	require.Equal(t, 1, notYetUp, "UPDATE from a not-yet-up source peer must be forwarded, not discarded")
@@ -1079,10 +1079,10 @@ func TestWithdrawalMapConsistency(t *testing.T) {
 
 	// All 5 routes should be in withdrawal map.
 	rs.withdrawalMu.Lock()
-	peerWd := rs.withdrawals["10.0.0.1"]
+	wdCount := rs.withdrawals.PeerLen("10.0.0.1")
 	rs.withdrawalMu.Unlock()
-	if len(peerWd) != 5 {
-		t.Fatalf("expected 5 withdrawal entries, got %d", len(peerWd))
+	if wdCount != 5 {
+		t.Fatalf("expected 5 withdrawal entries, got %d", wdCount)
 	}
 
 	// Simulate peer down.
@@ -1099,7 +1099,7 @@ func TestWithdrawalMapConsistency(t *testing.T) {
 	require.Eventually(t, func() bool {
 		rs.withdrawalMu.Lock()
 		defer rs.withdrawalMu.Unlock()
-		return len(rs.withdrawals["10.0.0.1"]) == 0
+		return rs.withdrawals.PeerLen("10.0.0.1") == 0
 	}, 2*time.Second, time.Millisecond, "expected 0 withdrawal entries after peer down")
 }
 
@@ -1578,10 +1578,10 @@ func TestWithdrawalOnPeerDown(t *testing.T) {
 
 	// Populate withdrawal map directly.
 	rs.withdrawalMu.Lock()
-	rs.withdrawals["10.0.0.1"] = map[withdrawalKey]withdrawalEntry{
+	rs.withdrawals.SetPeerMap("10.0.0.1", map[withdrawalKey]withdrawalEntry{
 		{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}: {owner: 1, connectionID: 101, sourceReceipt: 301, sourcePolicyEpoch: 5, msgID: 1},
 		{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.1.0/24")}: {owner: 1, connectionID: 101, sourceReceipt: 301, sourcePolicyEpoch: 5, msgID: 2},
-	}
+	})
 	rs.withdrawalMu.Unlock()
 
 	// Trigger peer down.
@@ -1619,7 +1619,7 @@ func TestWithdrawalOnPeerDown(t *testing.T) {
 
 	// Withdrawal map should be cleared.
 	rs.withdrawalMu.Lock()
-	wdLen := len(rs.withdrawals["10.0.0.1"])
+	wdLen := rs.withdrawals.PeerLen("10.0.0.1")
 	rs.withdrawalMu.Unlock()
 	if wdLen != 0 {
 		t.Errorf("expected withdrawal map cleared, got %d entries", wdLen)

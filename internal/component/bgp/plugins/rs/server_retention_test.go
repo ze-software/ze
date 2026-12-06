@@ -102,8 +102,8 @@ func TestPeerDownRetainedFamilies(t *testing.T) {
 			otherKey := v4a
 			otherKey.owner = 2
 			otherEntries := map[withdrawalKey]withdrawalEntry{otherKey: {owner: 2, connectionID: 102, sourceReceipt: 302, msgID: 2}}
-			rs.withdrawals[source] = entries
-			rs.withdrawals[other] = otherEntries
+			rs.withdrawals.SetPeerMap(source, entries)
+			rs.withdrawals.SetPeerMap(other, otherEntries)
 			type withdrawal struct {
 				selector string
 				command  string
@@ -119,12 +119,12 @@ func TestPeerDownRetainedFamilies(t *testing.T) {
 			keptVerdict, verdictErr := rs.retained.Take(1, 101)
 			require.NoError(t, verdictErr)
 			require.Empty(t, keptVerdict, "the DOWN did not consume its verdict")
-			require.Equal(t, otherEntries, rs.withdrawals[other])
+			require.Equal(t, otherEntries, rs.withdrawals.Peer(other).ToMap())
 			require.False(t, original.Up)
 			require.True(t, original.StateSeen)
 			var departed, retained []withdrawalKey
 			for _, native := range []withdrawalKey{v4a, v4b, v6, opaque, opaquePath} {
-				if entry, exists := rs.withdrawals[source][native]; exists {
+				if entry, exists := rs.withdrawals.Get(source, native); exists {
 					require.Equal(t, uint64(1), entry.owner)
 					require.Equal(t, uint64(101), entry.connectionID)
 					require.Equal(t, uint64(301), entry.sourceReceipt)
@@ -227,7 +227,7 @@ func TestPeerDownRecoveryUsesJoinedLifecycle(t *testing.T) {
 			rs.handleState(&Event{PeerAddr: "192.0.2.2", PeerOwner: 2, ConnectionID: 102, DestinationSession: 202, SessionGeneration: 8, State: "up", Reason: rpc.ReasonAttached, RSClient: true})
 			require.NoError(t, rs.acquireSource(source, 301))
 			original := rs.peers[source]
-			rs.withdrawals["192.0.2.1"] = map[withdrawalKey]withdrawalEntry{{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("192.0.2.0/24")}: {owner: 1, connectionID: 101, sourceReceipt: 301}}
+			rs.withdrawals.SetPeerMap("192.0.2.1", map[withdrawalKey]withdrawalEntry{{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("192.0.2.0/24")}: {owner: 1, connectionID: 101, sourceReceipt: 301}})
 			rs.handleState(&Event{PeerAddr: "192.0.2.1", PeerOwner: 1, ConnectionID: 101, SessionGeneration: 7, State: "down"})
 			var call originalCall
 			select {
@@ -263,7 +263,7 @@ func TestPeerDownRecoveryUsesJoinedLifecycle(t *testing.T) {
 			require.Equal(t, int32(0), releases.Load(), "a failed bounded request declared source cleanup complete")
 			require.True(t, original.sourceLease, "failed output lost its original source authority before reconciliation")
 			require.NotNil(t, original.departure, "failed output erased its current native route/target obligation")
-			require.Len(t, original.departure.routes, 1)
+			require.Equal(t, 1, original.departure.routes.Len())
 			require.Len(t, original.departure.targets, 1)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()

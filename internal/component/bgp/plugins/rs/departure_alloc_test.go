@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -37,10 +36,9 @@ func TestRecordDepartureTakesOwnershipAndMergesExisting(t *testing.T) {
 	k1 := withdrawalKey{owner: source.owner, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.1.0/24")}
 	k2 := withdrawalKey{owner: source.owner, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.2.0/24")}
 	k3 := withdrawalKey{owner: source.owner, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.3.0/24")}
-	first := map[withdrawalKey]withdrawalEntry{
+	first := peerWithdrawalsFromMap(map[withdrawalKey]withdrawalEntry{
 		k1: {owner: source.owner, connectionID: source.connectionID, generation: 1, msgID: 11},
-	}
-	firstPtr := reflect.ValueOf(first).Pointer()
+	})
 
 	rs.recordDeparture(source, first)
 
@@ -48,18 +46,17 @@ func TestRecordDepartureTakesOwnershipAndMergesExisting(t *testing.T) {
 	dep := rs.peers[source].departure
 	rs.mu.RUnlock()
 	require.NotNil(t, dep)
-	require.Equal(t, firstPtr, reflect.ValueOf(dep.routes).Pointer(), "fresh departure must take direct ownership without copying")
-	require.Len(t, dep.routes, 1)
+	require.Same(t, first, dep.routes, "fresh departure must take direct ownership without copying")
+	require.Equal(t, 1, dep.routes.Len())
 	require.Contains(t, dep.targets, rsFixtureTarget(target1.address.String(), 20, 202))
 
 	// Bring a second target up and merge a larger second departure with a colliding key.
 	rsUp(rs, target2, 203)
-	second := map[withdrawalKey]withdrawalEntry{
+	second := peerWithdrawalsFromMap(map[withdrawalKey]withdrawalEntry{
 		k1: {owner: source.owner, connectionID: source.connectionID, generation: 2, msgID: 21},
 		k2: {owner: source.owner, connectionID: source.connectionID, generation: 2, msgID: 22},
 		k3: {owner: source.owner, connectionID: source.connectionID, generation: 2, msgID: 23},
-	}
-	secondPtr := reflect.ValueOf(second).Pointer()
+	})
 
 	rs.recordDeparture(source, second)
 
@@ -67,12 +64,18 @@ func TestRecordDepartureTakesOwnershipAndMergesExisting(t *testing.T) {
 	dep = rs.peers[source].departure
 	rs.mu.RUnlock()
 	require.NotNil(t, dep)
-	require.Equal(t, secondPtr, reflect.ValueOf(dep.routes).Pointer(), "merging into a smaller map must reuse the larger incoming map")
-	require.Len(t, dep.routes, 3)
-	require.Equal(t, uint64(2), dep.routes[k1].generation, "newer entry must win on collision")
-	require.Equal(t, uint64(21), dep.routes[k1].msgID)
-	require.Equal(t, uint64(22), dep.routes[k2].msgID)
-	require.Equal(t, uint64(23), dep.routes[k3].msgID)
+	require.Same(t, second, dep.routes, "merging into a smaller bucket must reuse the larger incoming bucket")
+	require.Equal(t, 3, dep.routes.Len())
+	e1, ok := dep.routes.Get(k1)
+	require.True(t, ok)
+	require.Equal(t, uint64(2), e1.generation, "newer entry must win on collision")
+	require.Equal(t, uint64(21), e1.msgID)
+	e2, ok := dep.routes.Get(k2)
+	require.True(t, ok)
+	require.Equal(t, uint64(22), e2.msgID)
+	e3, ok := dep.routes.Get(k3)
+	require.True(t, ok)
+	require.Equal(t, uint64(23), e3.msgID)
 	require.Contains(t, dep.targets, rsFixtureTarget(target1.address.String(), 20, 202))
 	require.Contains(t, dep.targets, rsFixtureTarget(target2.address.String(), 30, 203))
 }
@@ -99,19 +102,20 @@ func TestFinishSourceDownDetachesSingleOwnerAndPreservesPartial(t *testing.T) {
 				owner: source.owner, connectionID: source.connectionID, msgID: uint64(i + 1),
 			})
 		}
-		origPtr := reflect.ValueOf(rs.withdrawals[addr]).Pointer()
+		origPeer := rs.withdrawals.Peer(addr)
 		rs.withdrawalMu.Unlock()
 
 		selected, err := rs.finishSourceDown(context.Background(), source)
 		require.NoError(t, err)
-		require.Len(t, selected, 64)
-		require.Equal(t, origPtr, reflect.ValueOf(selected).Pointer(), "single-owner finishSourceDown must detach the existing map directly")
-		for _, entry := range selected {
+		require.Equal(t, 64, selected.Len())
+		require.Same(t, origPeer, selected, "single-owner finishSourceDown must detach the existing peer bucket directly")
+		selected.Range(func(_ withdrawalKey, entry withdrawalEntry) bool {
 			require.Equal(t, uint64(77), entry.generation)
-		}
+			return true
+		})
 
 		rs.withdrawalMu.Lock()
-		_, bucketExists := rs.withdrawals[addr]
+		bucketExists := rs.withdrawals.HasPeer(addr)
 		_, trackedExists := rs.addressTracked[addr]
 		_, countExists := rs.withdrawalCounts[ownerKey]
 		hasSource := rs.hasWithdrawalForSourceLocked(source)
@@ -162,18 +166,19 @@ func TestFinishSourceDownDetachesSingleOwnerAndPreservesPartial(t *testing.T) {
 
 		selected, err := rs.finishSourceDown(context.Background(), source)
 		require.NoError(t, err)
-		require.Len(t, selected, 3)
-		for wk, entry := range selected {
+		require.Equal(t, 3, selected.Len())
+		selected.Range(func(wk withdrawalKey, entry withdrawalEntry) bool {
 			require.Equal(t, family.IPv4Unicast, wk.fam)
 			require.Equal(t, source.owner, entry.owner)
 			require.Equal(t, uint64(88), entry.generation)
-		}
+			return true
+		})
 
 		rs.withdrawalMu.Lock()
-		remaining := rs.withdrawals[addr]
-		require.Len(t, remaining, 6)
+		remaining := rs.withdrawals.Peer(addr)
+		require.Equal(t, 6, remaining.Len())
 		for _, wk := range retainedKeys {
-			entry, exists := remaining[wk]
+			entry, exists := remaining.Get(wk)
 			require.True(t, exists, "GR-retained IPv6 entry must stay in withdrawals")
 			require.True(t, entry.retained)
 		}
@@ -210,14 +215,15 @@ func TestFinishSourceDownDetachesSingleOwnerAndPreservesPartial(t *testing.T) {
 
 		selected, err := rs.finishSourceDown(context.Background(), source)
 		require.NoError(t, err)
-		require.Len(t, selected, 3)
-		for _, entry := range selected {
+		require.Equal(t, 3, selected.Len())
+		selected.Range(func(_ withdrawalKey, entry withdrawalEntry) bool {
 			require.Equal(t, source.owner, entry.owner)
 			require.Equal(t, uint64(99), entry.generation)
-		}
+			return true
+		})
 
 		rs.withdrawalMu.Lock()
-		require.Len(t, rs.withdrawals[addr], 2)
+		require.Equal(t, 2, rs.withdrawals.PeerLen(addr))
 		require.Equal(t, 2, rs.addressTracked[addr])
 		_, sourceCountExists := rs.withdrawalCounts[sourceOwnerKey]
 		require.False(t, sourceCountExists)
@@ -228,56 +234,60 @@ func TestFinishSourceDownDetachesSingleOwnerAndPreservesPartial(t *testing.T) {
 	})
 }
 
-// VALIDATES: mergeWithdrawalEntries avoids copying when either input is empty,
-// merges into the larger map when both are non-empty, and preserves src-wins
+// VALIDATES: mergePeerWithdrawals avoids copying when either input is empty,
+// merges into the larger bucket when both are non-empty, and preserves src-wins
 // collision semantics in every branch.
-// PREVENTS: copying a 300k-route selected map into an empty queued map in
+// PREVENTS: copying a 300k-route selected bucket into an empty queued bucket in
 // sendBatchedWithdrawals, or reversing precedence when merging into the larger
-// map.
+// bucket.
 func TestMergeWithdrawalEntriesPrecedenceAndOwnership(t *testing.T) {
 	k1 := withdrawalKey{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.10.1.0/24")}
 	k2 := withdrawalKey{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.10.2.0/24")}
 	k3 := withdrawalKey{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.10.3.0/24")}
 
-	empty := make(map[withdrawalKey]withdrawalEntry)
-	src := map[withdrawalKey]withdrawalEntry{k1: {generation: 2}}
-	got := mergeWithdrawalEntries(empty, src)
-	require.Equal(t, reflect.ValueOf(src).Pointer(), reflect.ValueOf(got).Pointer())
+	empty := &peerWithdrawals{}
+	src := peerWithdrawalsFromMap(map[withdrawalKey]withdrawalEntry{k1: {generation: 2}})
+	got := mergePeerWithdrawals(empty, src)
+	require.Same(t, src, got)
 
-	dst := map[withdrawalKey]withdrawalEntry{k1: {generation: 1}}
-	got = mergeWithdrawalEntries(dst, nil)
-	require.Equal(t, reflect.ValueOf(dst).Pointer(), reflect.ValueOf(got).Pointer())
+	dst := peerWithdrawalsFromMap(map[withdrawalKey]withdrawalEntry{k1: {generation: 1}})
+	got = mergePeerWithdrawals(dst, nil)
+	require.Same(t, dst, got)
 
 	// src larger than dst: reuse src while letting src win on k1.
 	k4 := withdrawalKey{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.10.4.0/24")}
-	smallDst := map[withdrawalKey]withdrawalEntry{
+	smallDst := peerWithdrawalsFromMap(map[withdrawalKey]withdrawalEntry{
 		k1: {generation: 1},
 		k2: {generation: 1},
-	}
-	largeSrc := map[withdrawalKey]withdrawalEntry{
+	})
+	largeSrc := peerWithdrawalsFromMap(map[withdrawalKey]withdrawalEntry{
 		k1: {generation: 2},
 		k3: {generation: 2},
 		k4: {generation: 2},
-	}
-	largeSrcPtr := reflect.ValueOf(largeSrc).Pointer()
-	got = mergeWithdrawalEntries(smallDst, largeSrc)
-	require.Equal(t, largeSrcPtr, reflect.ValueOf(got).Pointer())
-	require.Len(t, got, 4)
-	require.Equal(t, uint64(2), got[k1].generation, "src must win on collision when src is larger")
-	require.Equal(t, uint64(1), got[k2].generation)
+	})
+	got = mergePeerWithdrawals(smallDst, largeSrc)
+	require.Same(t, largeSrc, got)
+	require.Equal(t, 4, got.Len())
+	e1, ok := got.Get(k1)
+	require.True(t, ok)
+	require.Equal(t, uint64(2), e1.generation, "src must win on collision when src is larger")
+	e2, ok := got.Get(k2)
+	require.True(t, ok)
+	require.Equal(t, uint64(1), e2.generation)
 
 	// dst larger than src: reuse dst while letting src win on k1.
-	largeDst := map[withdrawalKey]withdrawalEntry{
+	largeDst := peerWithdrawalsFromMap(map[withdrawalKey]withdrawalEntry{
 		k1: {generation: 1},
 		k2: {generation: 1},
 		k3: {generation: 1},
-	}
-	smallSrc := map[withdrawalKey]withdrawalEntry{k1: {generation: 3}}
-	largeDstPtr := reflect.ValueOf(largeDst).Pointer()
-	got = mergeWithdrawalEntries(largeDst, smallSrc)
-	require.Equal(t, largeDstPtr, reflect.ValueOf(got).Pointer())
-	require.Len(t, got, 3)
-	require.Equal(t, uint64(3), got[k1].generation, "src must win on collision when dst is larger")
+	})
+	smallSrc := peerWithdrawalsFromMap(map[withdrawalKey]withdrawalEntry{k1: {generation: 3}})
+	got = mergePeerWithdrawals(largeDst, smallSrc)
+	require.Same(t, largeDst, got)
+	require.Equal(t, 3, got.Len())
+	e1, ok = got.Get(k1)
+	require.True(t, ok)
+	require.Equal(t, uint64(3), e1.generation, "src must win on collision when dst is larger")
 }
 
 // VALIDATES: settleDepartureLocked builds deterministic batched departure
@@ -399,7 +409,7 @@ func TestSettleDepartureMultiTargetDeterministicAndRetry(t *testing.T) {
 	targetBTuple := rsFixtureTarget(targetB.address.String(), 52, sessionB)
 	rs.mu.RLock()
 	require.NotNil(t, actor.departure)
-	require.Len(t, actor.departure.routes, withdrawalBatchSize+7)
+	require.Equal(t, withdrawalBatchSize+7, actor.departure.routes.Len())
 	require.Error(t, actor.departure.targets[targetBTuple])
 	rs.mu.RUnlock()
 

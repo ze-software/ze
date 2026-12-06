@@ -102,15 +102,16 @@ func TestRSFastReceiptSkippedAndReplayTargets(t *testing.T) {
 			}
 			rs.withdrawalMu.Lock()
 			defer rs.withdrawalMu.Unlock()
-			inventory := rs.withdrawals[source]
-			if len(inventory) != 1 {
-				t.Fatalf("DOWN inventory contains %d routes, want the source announcement", len(inventory))
+			inventory := rs.withdrawals.Peer(source)
+			if inventory.Len() != 1 {
+				t.Fatalf("DOWN inventory contains %d routes, want the source announcement", inventory.Len())
 			}
-			for _, entry := range inventory {
+			inventory.Range(func(_ withdrawalKey, entry withdrawalEntry) bool {
 				if entry.sourcePolicyEpoch != 7 {
 					t.Fatalf("inventory policy epoch = %d, want source epoch 7", entry.sourcePolicyEpoch)
 				}
-			}
+				return true
+			})
 		})
 	}
 }

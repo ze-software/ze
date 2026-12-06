@@ -7,17 +7,18 @@ import "testing"
 // both owners of one prefix. These passive DTO identities grant no send authority.
 func TestReceiveOwnerInventoryKeepsAliases(t *testing.T) {
 	rs := receiveOwnerInventory(t)
-	entries := rs.withdrawals["192.0.2.1"]
-	if len(entries) != 2 {
-		t.Fatalf("same-address aliases retained %d entries, want 2", len(entries))
+	entries := rs.withdrawals.Peer("192.0.2.1")
+	if entries.Len() != 2 {
+		t.Fatalf("same-address aliases retained %d entries, want 2", entries.Len())
 	}
 	want := map[uint64][3]uint64{41: {141, 5, 241}, 42: {142, 6, 242}}
-	for _, entry := range entries {
+	entries.Range(func(_ withdrawalKey, entry withdrawalEntry) bool {
 		if got := [3]uint64{entry.sourceReceipt, entry.sourcePolicyEpoch, entry.connectionID}; got != want[entry.owner] {
 			t.Fatalf("receive provenance changed: %+v", entry)
 		}
 		delete(want, entry.owner)
-	}
+		return true
+	})
 	if len(want) != 0 {
 		t.Fatalf("missing original owners: %v", want)
 	}
@@ -53,14 +54,14 @@ func TestReceiveOwnerLateDownIsIdempotent(t *testing.T) {
 	if taken := rs.takeWithdrawalEntriesLocked("192.0.2.1", 41, 241); len(taken) != 0 {
 		t.Fatalf("late DOWN took %d foreign routes", len(taken))
 	}
-	if got := len(rs.withdrawals["192.0.2.1"]); got != 1 {
+	if got := rs.withdrawals.PeerLen("192.0.2.1"); got != 1 {
 		t.Fatalf("late DOWN left %d survivors, want 1", got)
 	}
 }
 
 func receiveOwnerInventory(t *testing.T) *routeServer {
 	t.Helper()
-	rs := &routeServer{withdrawals: make(map[string]map[withdrawalKey]withdrawalEntry)}
+	rs := &routeServer{}
 	ops := map[string][]FamilyOperation{"ipv4/unicast": {{Action: actionAdd, NLRIs: []any{"prefix 203.0.113.0/24"}}}}
 	rs.updateWithdrawalMapText("192.0.2.1", ops, withdrawalEntry{sourcePolicyEpoch: 5, sourceReceipt: 141, owner: 41, connectionID: 241})
 	rs.updateWithdrawalMapText("192.0.2.1", ops, withdrawalEntry{sourcePolicyEpoch: 6, sourceReceipt: 142, owner: 42, connectionID: 242})

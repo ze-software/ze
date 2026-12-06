@@ -73,13 +73,13 @@ func TestRetentionBusOwnershipLifetime(t *testing.T) {
 			}
 			native := withdrawalKey{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
 			entries := map[withdrawalKey]withdrawalEntry{native: {owner: 1, connectionID: 101, sourceReceipt: 301, msgID: 1}}
-			rs.withdrawals[owned] = entries
+			rs.withdrawals.SetPeerMap(owned, entries)
 			emit(original, []family.Family{family.IPv4Unicast})
 			deliver("peer 192.0.2.1 remote as 65001 state down session-generation 7 peer-owner 1 connection-id 101")
 			if err := rs.settlePendingDown(ctx, original); err != nil {
 				t.Fatal(err)
 			}
-			entry, exists := rs.withdrawals[owned][native]
+			entry, exists := rs.withdrawals.Get(owned, native)
 			if !exists || !entry.retained || entry.owner != 1 || entry.connectionID != 101 || entry.sourceReceipt != 301 {
 				t.Fatal("owned verdict lost current exact retained family authority")
 			}
@@ -146,14 +146,14 @@ func TestRetentionStructuredOwnershipLifetime(t *testing.T) {
 		native := withdrawalKey{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}
 		entries := map[withdrawalKey]withdrawalEntry{native: {owner: 1, connectionID: physical, sourceReceipt: uint64(index + 301), msgID: uint64(index + 1)}}
 		rs.withdrawalMu.Lock()
-		rs.withdrawals[peer] = entries
+		rs.withdrawals.SetPeerMap(peer, entries)
 		rs.withdrawalMu.Unlock()
 		rs.handleState(parseStructuredState(&rpc.StructuredEvent{PeerAddress: peer, PeerOwner: 1, ConnectionID: physical, State: rpc.SessionStateDown, Reason: reason, SessionGeneration: uint64(index + 7)}))
 		if err := rs.settlePendingDown(t.Context(), original); err != nil {
 			t.Fatal(err)
 		}
 		rs.withdrawalMu.Lock()
-		entry, exists := rs.withdrawals[peer][native]
+		entry, exists := rs.withdrawals.Get(peer, native)
 		rs.withdrawalMu.Unlock()
 		if !exists || !entry.retained || entry.owner != 1 || entry.connectionID != physical || entry.sourceReceipt != uint64(index+301) {
 			t.Fatal("structured lifetime lost exact GR family authority before DOWN")

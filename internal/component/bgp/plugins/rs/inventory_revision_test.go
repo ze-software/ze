@@ -76,8 +76,8 @@ func TestProcessForwardStampsOnlyAnnouncedInventoryRows(t *testing.T) {
 			send(304, 115, false, false) // true -> false
 			send(305, 113, false, true)  // withdraw leaves siblings untouched
 
-			rows := rs.withdrawals[source.address.String()]
-			require.Len(t, rows, 2)
+			rows := rs.withdrawals.Peer(source.address.String())
+			require.Equal(t, 2, rows.Len())
 			require.Equal(t, 2, rs.addressTracked[source.address.String()])
 			for _, want := range []struct {
 				prefix string
@@ -88,8 +88,10 @@ func TestProcessForwardStampsOnlyAnnouncedInventoryRows(t *testing.T) {
 				{"203.0.115.0/24", 304, false},
 			} {
 				key := withdrawalKey{owner: source.owner, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix(want.prefix)}
+				got, ok := rows.Get(key)
+				require.True(t, ok, want.prefix)
 				require.Equal(t, withdrawalEntry{owner: source.owner, connectionID: source.connectionID, sourceReceipt: receipt,
-					sourcePolicyEpoch: epoch, msgID: want.msgID, noLLGR: want.noLLGR}, rows[key], want.prefix)
+					sourcePolicyEpoch: epoch, msgID: want.msgID, noLLGR: want.noLLGR}, got, want.prefix)
 			}
 		})
 	}
@@ -117,7 +119,7 @@ func TestProcessForwardTextWithdrawBeforeAnnounceAndNoLLGR(t *testing.T) {
 	rs.processForward(source, item)
 
 	key := withdrawalKey{owner: source.owner, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("198.51.100.0/24")}
-	entry, present := rs.withdrawals[source.address.String()][key]
+	entry, present := rs.withdrawals.Get(source.address.String(), key)
 	require.True(t, present, "RFC 4271 Section 4.3 requires add to win over del in the same UPDATE")
 	require.Equal(t, uint64(401), entry.msgID)
 	require.True(t, entry.noLLGR)
@@ -162,7 +164,7 @@ func TestExtractWireNLRIRecordsPopulatesFullProvenance(t *testing.T) {
 	rs.withdrawalMu.Unlock()
 
 	key := withdrawalKey{owner: source.owner, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("203.0.120.0/24"), pathID: 9, addPath: true}
-	entry, present := rs.withdrawals[source.address.String()][key]
+	entry, present := rs.withdrawals.Get(source.address.String(), key)
 	require.True(t, present)
 	require.Equal(t, uint64(505), entry.msgID)
 	require.True(t, entry.noLLGR)

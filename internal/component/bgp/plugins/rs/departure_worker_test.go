@@ -73,9 +73,9 @@ func TestPeerDownDepartureWorkersBounded(t *testing.T) {
 		addresses[i] = netip.AddrFrom4([4]byte{192, 0, 2, byte(i + 1)}).String()
 		keys[i] = rsFixtureKey(addresses[i], uint64(i+1), uint64(i+101))
 		rs.handleState(&Event{PeerAddr: addresses[i], PeerOwner: keys[i].owner, ConnectionID: keys[i].connectionID, DestinationSession: uint64(i + 201), SessionGeneration: 7, State: "up", Reason: rpc.ReasonAttached, RSClient: true})
-		rs.withdrawals[addresses[i]] = map[withdrawalKey]withdrawalEntry{
+		rs.withdrawals.SetPeerMap(addresses[i], map[withdrawalKey]withdrawalEntry{
 			{owner: keys[i].owner, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}: {owner: keys[i].owner, connectionID: keys[i].connectionID},
-		}
+		})
 	}
 
 	rs.handleStateDown(keys[0], 7)
@@ -157,7 +157,7 @@ func TestStopDeparturesWithoutDepartureStartsNothing(t *testing.T) {
 	if rs.departures != nil {
 		t.Fatal("stopDepartures started the departure workers with no departure queued")
 	}
-	if rs.enqueueDeparture(rsFixtureKey("192.0.2.1", 1, 101), map[withdrawalKey]withdrawalEntry{}) {
+	if rs.enqueueDeparture(rsFixtureKey("192.0.2.1", 1, 101), nil) {
 		t.Fatal("enqueueDeparture after stopDepartures answered true")
 	}
 	if rs.departures != nil {

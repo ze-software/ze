@@ -23,7 +23,7 @@ func retainedRSTestOwner(t *testing.T) (*routeServer, workerKey, rpc.StoredRoute
 	if err != nil {
 		t.Fatal(err)
 	}
-	rs := &routeServer{peers: make(map[workerKey]*PeerState), withdrawals: make(map[string]map[withdrawalKey]withdrawalEntry)}
+	rs := &routeServer{peers: make(map[workerKey]*PeerState)}
 	rs.peers[key] = &PeerState{Address: key.address.String(), Up: false, RSClient: true, StateSeen: true, sourceLease: true, sourceReceipt: 201}
 	a := rpc.StoredRoute{SourcePeer: key.address.String(), SourceOwner: key.owner, SourceConnectionID: key.connectionID, SourceReceipt: 201, SourcePolicyEpoch: 7, MsgID: 301, Family: family.IPv4Unicast.String(), NLRIFraming: rpc.NLRIFramingPrefixOnly, NLRIHex: "180a0001"}
 	b := a
@@ -37,10 +37,10 @@ func retainedRSTestOwner(t *testing.T) (*routeServer, workerKey, rpc.StoredRoute
 	if err != nil {
 		t.Fatal(err)
 	}
-	rs.withdrawals[key.address.String()] = map[withdrawalKey]withdrawalEntry{
+	rs.withdrawals.SetPeerMap(key.address.String(), map[withdrawalKey]withdrawalEntry{
 		ka: {owner: key.owner, connectionID: key.connectionID, sourceReceipt: 201, sourcePolicyEpoch: 7, msgID: 301, retained: true},
 		kb: {owner: key.owner, connectionID: key.connectionID, sourceReceipt: 201, sourcePolicyEpoch: 7, msgID: 302, retained: true, noLLGR: true},
-	}
+	})
 	return rs, key, a, b
 }
 
@@ -182,7 +182,7 @@ func TestRSCleanupFailedOutputJoinKeepsOriginalLeaseAndMembership(t *testing.T) 
 	if len(rs.peers[key].cleanup) != 1 || !rs.peers[key].sourceLease {
 		t.Fatal("failed settlement erased current owed scope or original lease")
 	}
-	if len(rs.withdrawals[key.address.String()]) != 2 {
+	if rs.withdrawals.PeerLen(key.address.String()) != 2 {
 		t.Fatal("failed settlement purged inventory before held output joined")
 	}
 	once.Do(func() { close(release) })
@@ -194,7 +194,7 @@ func TestRSCleanupFailedOutputJoinKeepsOriginalLeaseAndMembership(t *testing.T) 
 	if err := rs.settleRetainedEvents(live); err != nil {
 		t.Fatal(err)
 	}
-	if len(rs.withdrawals[key.address.String()]) != 1 {
+	if rs.withdrawals.PeerLen(key.address.String()) != 1 {
 		t.Fatal("retry did not remove exact NO_LLGR B after actual output joined")
 	}
 }
@@ -204,7 +204,7 @@ func TestRSFinalCurrentRouteReleasesOnlyItsOriginalLease(t *testing.T) {
 	sibling, _ := newWorkerKey(key.address.String(), 12, 102)
 	rs.peers[sibling] = &PeerState{Address: key.address.String(), Up: true, RSClient: true, sourceLease: true, sourceReceipt: 202}
 	siblingRoute := withdrawalKey{owner: sibling.owner, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.9.0/24")}
-	rs.withdrawals[key.address.String()][siblingRoute] = withdrawalEntry{owner: sibling.owner, connectionID: sibling.connectionID, sourceReceipt: 202, sourcePolicyEpoch: 7, msgID: 309}
+	rs.withdrawals.Set(key.address.String(), siblingRoute, withdrawalEntry{owner: sibling.owner, connectionID: sibling.connectionID, sourceReceipt: 202, sourcePolicyEpoch: 7, msgID: 309})
 	calls := []rpc.SourceLeaseInput{}
 	rs.sourceLeaseHook = func(_ context.Context, input rpc.SourceLeaseInput) error { calls = append(calls, input); return nil }
 	retainedRSCleanup(t, rs, key, false)
@@ -222,10 +222,10 @@ func TestRSFinalCurrentRouteReleasesOnlyItsOriginalLease(t *testing.T) {
 	if rs.peers[sibling] == nil || !rs.peers[sibling].sourceLease {
 		t.Fatal("same-address useful sibling lost its own live lease")
 	}
-	if len(rs.withdrawals[key.address.String()]) != 1 {
+	if rs.withdrawals.PeerLen(key.address.String()) != 1 {
 		t.Fatal("completed cleanup removed a useful sibling current route or retained removed rows")
 	}
-	if _, present := rs.withdrawals[key.address.String()][siblingRoute]; !present {
+	if _, present := rs.withdrawals.Get(key.address.String(), siblingRoute); !present {
 		t.Fatal("completed cleanup erased the useful same-address sibling membership")
 	}
 
@@ -233,7 +233,7 @@ func TestRSFinalCurrentRouteReleasesOnlyItsOriginalLease(t *testing.T) {
 
 func TestRSSourceLeaseAdmissionPrecedesActualRetainedDown(t *testing.T) {
 	rs, key, _, _ := retainedRSTestOwner(t)
-	rs.withdrawals = make(map[string]map[withdrawalKey]withdrawalEntry)
+	rs.withdrawals.Clear()
 	rs.peers[key].Up = true
 	rs.peers[key].sourceLease = false
 	rs.peers[key].sourceReceipt = 0
@@ -272,14 +272,15 @@ func TestRSSourceLeaseAdmissionPrecedesActualRetainedDown(t *testing.T) {
 	if len(calls) < 2 || calls[0] != rpc.SourceLeaseAcquire || calls[1] != rpc.SourceLeaseRetain {
 		t.Fatalf("original lease did not precede actual ordered DOWN: %v", calls)
 	}
-	if len(rs.withdrawals[key.address.String()]) != 1 {
+	if rs.withdrawals.PeerLen(key.address.String()) != 1 {
 		t.Fatal("actual retained DOWN discarded its admitted path")
 	}
-	for native, entry := range rs.withdrawals[key.address.String()] {
+	rs.withdrawals.RangePeer(key.address.String(), func(native withdrawalKey, entry withdrawalEntry) bool {
 		if native.pathID != 0 || !native.addPath || !entry.retained || entry.sourceReceipt != 201 || entry.connectionID != 101 {
 			t.Fatalf("actual retained row lost original path zero or session: %#v %#v", native, entry)
 		}
-	}
+		return true
+	})
 	retainedRSCleanup(t, rs, key, false)
 	if err := rs.settleRetainedEvents(ctx); err != nil {
 		t.Fatal(err)
@@ -292,22 +293,23 @@ func TestRSSourceLeaseAdmissionPrecedesActualRetainedDown(t *testing.T) {
 func TestRSTextCurrentNativePathZeroDoesNotRemoveSibling(t *testing.T) {
 	rs, key, _, _ := retainedRSTestOwner(t)
 	rs.peers[key].Up = true
-	rs.withdrawals = make(map[string]map[withdrawalKey]withdrawalEntry)
+	rs.withdrawals.Clear()
 	text := "peer 192.0.2.1 remote as 65001 received update 301 peer-owner 11 connection-id 101 source-receipt 201 source-policy-epoch 7 nlri ipv4/unicast info 0 add raw 180a0001 nlri ipv4/unicast info 7 add raw 180a0001"
 	announcement := withdrawalEntry{msgID: 301, sourcePolicyEpoch: 7, sourceReceipt: 201, owner: 11, connectionID: 101}
 	rs.updateWithdrawalMapText(key.address.String(), parseTextNLRIOps(text), announcement)
-	if len(rs.withdrawals[key.address.String()]) != 2 {
+	if rs.withdrawals.PeerLen(key.address.String()) != 2 {
 		t.Fatal("text original path zero was merged with its sibling identifier")
 	}
 	withdrawn := "peer 192.0.2.1 remote as 65001 received update 302 peer-owner 11 connection-id 101 source-receipt 201 source-policy-epoch 7 nlri ipv4/unicast info 0 del raw 180a0001"
 	announcement.msgID = 302
 	rs.updateWithdrawalMapText(key.address.String(), parseTextNLRIOps(withdrawn), announcement)
-	if len(rs.withdrawals[key.address.String()]) != 1 {
+	if rs.withdrawals.PeerLen(key.address.String()) != 1 {
 		t.Fatal("path-zero withdrawal removed another original current path")
 	}
-	for native := range rs.withdrawals[key.address.String()] {
+	rs.withdrawals.RangePeer(key.address.String(), func(native withdrawalKey, _ withdrawalEntry) bool {
 		if native.pathID != 7 {
 			t.Fatalf("wrong source path survived original zero withdrawal: %#v", native)
 		}
-	}
+		return true
+	})
 }

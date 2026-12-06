@@ -109,7 +109,7 @@ func TestForkedRSReplaysFlowSpecThroughGate(t *testing.T) {
 		return rsFixtureBoundCommand(input), true, nil
 	})
 	bridge.SetReady()
-	rs := &routeServer{withdrawals: make(map[string]map[withdrawalKey]withdrawalEntry), plugin: plugin, seenMsgID: 42, peers: map[workerKey]*PeerState{
+	rs := &routeServer{plugin: plugin, seenMsgID: 42, peers: map[workerKey]*PeerState{
 		rsFixtureKey(source, 1, 101): {Address: source, DestinationSession: 201, SessionGeneration: 3, adoptionOpen: true, Up: true, RSClient: true},
 		rsFixtureKey(target, 2, 102): {Address: target, DestinationSession: 202, SessionGeneration: 3, Families: map[family.Family]bool{fam: true}},
 	}}

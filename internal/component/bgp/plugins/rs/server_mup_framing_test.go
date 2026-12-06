@@ -93,9 +93,9 @@ func TestMUPInventoryCommandRoundTrip(t *testing.T) {
 				rsFixtureOriginalRecords(records, source, 301, 5)
 				rs.applyNLRIRecords("10.0.0.1", records)
 				returnNLRIRecords(records)
-				entries := rs.withdrawals["10.0.0.1"]
-				if len(entries) != len(routes)-1 {
-					t.Fatalf("withdrawal left %d entries, want %d", len(entries), len(routes)-1)
+				entries := rs.withdrawals.Peer("10.0.0.1")
+				if entries.Len() != len(routes)-1 {
+					t.Fatalf("withdrawal left %d entries, want %d", entries.Len(), len(routes)-1)
 				}
 				var commands []string
 				rs.updateRouteHook = func(_, command string) { commands = append(commands, command) }

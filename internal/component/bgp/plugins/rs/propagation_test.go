@@ -29,7 +29,7 @@ func newIntegrationRouteServer(t *testing.T) (*routeServer, *rsIntegrationWire) 
 	pluginEnd, engineEnd := net.Pipe()
 	p := sdk.NewWithConn("rs-integration", pluginEnd)
 	wire := newRSIntegrationWire(t, engineEnd)
-	rs := &routeServer{plugin: p, peers: make(map[workerKey]*PeerState), withdrawals: make(map[string]map[withdrawalKey]withdrawalEntry)}
+	rs := &routeServer{plugin: p, peers: make(map[workerKey]*PeerState)}
 	rs.workers = newWorkerPool(rs.processForward, poolConfig{chanSize: 64, idleTimeout: 5 * time.Second, onDrained: rs.flushWorkerBatch})
 	t.Cleanup(func() {
 		wire.cancel()
@@ -912,7 +912,7 @@ func TestPropagation_ThreePeers_SingleFamily(t *testing.T) {
 
 	// Verify withdrawal map has the route.
 	rs.withdrawalMu.Lock()
-	wdLen := len(rs.withdrawals["10.0.0.1"])
+	wdLen := rs.withdrawals.PeerLen("10.0.0.1")
 	rs.withdrawalMu.Unlock()
 	if wdLen != 1 {
 		t.Fatalf("expected 1 withdrawal entry, got %d", wdLen)
@@ -1106,7 +1106,7 @@ func TestPropagation_VPNRoute(t *testing.T) {
 	flushWorkers(t, rs)
 
 	rs.withdrawalMu.Lock()
-	peerWd := rs.withdrawals["10.0.0.1"]
+	peerWd := rs.withdrawals.Peer("10.0.0.1").ToMap()
 	rs.withdrawalMu.Unlock()
 	if len(peerWd) != 1 {
 		t.Fatalf("expected 1 VPN withdrawal entry, got %d", len(peerWd))
@@ -1153,7 +1153,7 @@ func TestPropagation_WithdrawClearsWithdrawalMap(t *testing.T) {
 	flushWorkers(t, rs)
 
 	rs.withdrawalMu.Lock()
-	addLen := len(rs.withdrawals["10.0.0.1"])
+	addLen := rs.withdrawals.PeerLen("10.0.0.1")
 	rs.withdrawalMu.Unlock()
 	if addLen != 1 {
 		t.Fatal("route not added to withdrawal map")
@@ -1165,7 +1165,7 @@ func TestPropagation_WithdrawClearsWithdrawalMap(t *testing.T) {
 	flushWorkers(t, rs)
 
 	rs.withdrawalMu.Lock()
-	delLen := len(rs.withdrawals["10.0.0.1"])
+	delLen := rs.withdrawals.PeerLen("10.0.0.1")
 	rs.withdrawalMu.Unlock()
 	if delLen != 0 {
 		t.Error("route not withdrawn from withdrawal map")
@@ -1186,11 +1186,11 @@ func TestPropagation_PeerDownClearsAllRoutes(t *testing.T) {
 
 	// Populate withdrawal map for multiple families.
 	rs.withdrawalMu.Lock()
-	rs.withdrawals["10.0.0.1"] = map[withdrawalKey]withdrawalEntry{
+	rs.withdrawals.SetPeerMap("10.0.0.1", map[withdrawalKey]withdrawalEntry{
 		{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.0.0/24")}:   {owner: 1, connectionID: 101, sourceReceipt: 301},
 		{owner: 1, fam: family.IPv4Unicast, prefix: netip.MustParsePrefix("10.0.1.0/24")}:   {owner: 1, connectionID: 101, sourceReceipt: 301},
 		{owner: 1, fam: family.IPv6Unicast, prefix: netip.MustParsePrefix("2001:db8::/32")}: {owner: 1, connectionID: 101, sourceReceipt: 301},
-	}
+	})
 	rs.withdrawalMu.Unlock()
 
 	// Peer goes down.
@@ -1201,7 +1201,7 @@ func TestPropagation_PeerDownClearsAllRoutes(t *testing.T) {
 	}
 
 	rs.withdrawalMu.Lock()
-	wdLen := len(rs.withdrawals["10.0.0.1"])
+	wdLen := rs.withdrawals.PeerLen("10.0.0.1")
 	rs.withdrawalMu.Unlock()
 	if wdLen != 0 {
 		t.Error("withdrawal map not cleared on peer down")
