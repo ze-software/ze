@@ -4,8 +4,8 @@
 # that row.
 #
 # QUESTION: with `ddos flowspec` configured, a record in the store, and the
-#           daemon holding the plugin recorded stopped after its startup
-#           handshake failed, does `show doctor | json` report the record under
+#           daemon holding the plugin recorded stopped after its process ended,
+#           does `show doctor | json` report the record under
 #           doctor-ddos-flowspec-orphan-announcement, with the victim
 #           203.0.113.9/32, why the plugin is not running, and
 #           `ze request plugin restart ddos-flowspec` as the fix of that row?
@@ -24,7 +24,8 @@
 #
 # HOW THE DAEMON REACHES THE STATE, with no packet flood:
 #   1. A first daemon run creates the live store, and is stopped. `ze init` is
-#      not used: it stores an initial configuration of its own.
+#      not used: it stores an initial configuration of its own. The plugin runs
+#      in that daemon too, on an empty store, and records nothing.
 #   2. `ze data write` stores the record, in the format encodeAnnouncementRecord
 #      writes (responder.go: a JSON object whose "victim" is the prefix). The
 #      store refuses a second writer while a daemon owns it, so this runs
@@ -34,20 +35,35 @@
 #      configuration. Doctor in the daemon judges the store's active
 #      configuration, never the file `ze start` was given, so the post-config
 #      check reads the section as configured.
-#   4. The daemon starts with ddos flowspec configured and the plugin run as
-#      its own process. ddos-flowspec cannot run that way: it refuses its
-#      configuration stage with "event bus not configured", so its startup
-#      handshake fails. The startup path rolls the process back and records the
-#      plugin stopped (server/startup.go, RecordStopped with
-#      StopHandshakeFailed after rollbackStartupProcess), whatever failure
-#      policy the plugin declares, and holds no process for it. That raises
-#      doctor-plugin-stopped: the await is the barrier on that. No plugin
-#      reached its start, so nothing withdrew the recorded rule and nothing
-#      removed the record. A command that only exits is not used: the daemon
-#      then waits out the plugin's connect-back before it answers anything.
-#      If ddos-flowspec ever runs as its own process, this step no longer
-#      produces a stopped plugin and the await below fails: stop it another way.
-#   5. show doctor reports the record from the daemon's runtime check
+#   4. The daemon starts with ddos flowspec configured and the compiled plugin
+#      forked as its own process (`internal ddos-flowspec; process separate;`),
+#      so the endpoint keeps its compiled identity: the stopped-record check
+#      matches on it (doctor.go pluginRunFromSnapshot), and an
+#      `external { run ...; }` endpoint of the same name is a foreign program
+#      that check does not take for the plugin (PluginConfig.CompiledIdentity).
+#      The plugin starts, and its start tries to withdraw the recorded rule
+#      (withdrawRecordedAnnouncement, from OnStarted). The endpoint's send
+#      filter names nobody for bgp:update, so every peer refuses the withdrawal
+#      (reactor/send_permission.go filterPermittedPeers) and the record stays:
+#      a withdrawal the engine accepted would remove it, even with no session
+#      established. The first barrier waits for the running plugin's own check
+#      to report the record: the plugin runs, and holds no live rule.
+#   5. The plugin's process is KILLED, with the PID the daemon reports for it
+#      (`show runtime memory | plugin ddos-flowspec`, as
+#      test/plugin/plugin-runtime-inspect.ci reads it). A killed process
+#      withdraws nothing and removes no record. ddos-flowspec declares no
+#      failure policy, so the daemon does not start it again: it retires the
+#      ended process and records the plugin stopped (server/failure_policy.go
+#      retirePolicyExit, StopPolicyExit). That raises doctor-plugin-stopped: the
+#      second barrier waits for it. A SIGTERM is not used: a forked plugin
+#      sent SIGTERM while the daemon runs returns through its own deferred exit
+#      (register.go runEngine; exit_signal_test.go), which withdraws what it
+#      holds, and the question here is the end that withdraws nothing.
+#      A stop at boot is not used either: a configured plugin whose startup
+#      handshake fails stops `ze start` (server/startup.go recordStartupFailure;
+#      test/plugin/plugin-exits-before-connect-back.ci, step 1), so no daemon
+#      answers doctor in that state.
+#   6. show doctor reports the record from the daemon's runtime check
 #      ddos-flowspec-stopped-record. The plugin's own runtime check cannot
 #      answer, because the daemon asks only the processes it holds, and the
 #      post-config check stands down while the section is configured: the
@@ -60,13 +76,15 @@
 # NOT PROVEN HERE:
 #   - That running the printed fix clears the report. A restart starts the
 #     plugin, and its start withdraws the recorded rule and removes the record:
-#     test/plugin/ddos-flowspec-orphan-doctor.ci proves that half, with a plugin
-#     that runs. Here the plugin cannot run as its own process, so a restart
-#     would fail again.
-#   - The state "the plugin ran, then ended under no failure policy, and the
-#     daemon still holds its process" (server/failure_policy.go,
-#     StopPolicyExit): only the unit tests over pluginRunFromSnapshot and
-#     judgeStoppedRecord cover it, as they cover a stop whose cleanup is owed.
+#     test/plugin/ddos-flowspec-orphan-doctor.ci proves that half, with a send
+#     the peers permit. Here the send filter names nobody, so a restart would
+#     leave the record and the running plugin's check would report it again.
+#   - The state "the plugin's startup handshake failed, and the daemon runs
+#     without it" (process.StopHandshakeFailed): a boot refuses to start in it
+#     (step 5), so only the unit tests over pluginRunFromSnapshot and
+#     judgeStoppedRecord cover that cause, as they cover a stop whose cleanup
+#     is owed. The report differs from this one only in the cause clause
+#     process.StoppedMessage writes.
 #   - The local route: a `ze doctor` that no daemon answers runs no runtime
 #     check, and its doctor-runtime-not-checked row says so.
 #
@@ -78,7 +96,11 @@
 #   Run: ./le test bgp plugin --draft --pattern ddos-flowspec-stopped-orphan-doctor
 # The record has to be in the store before the daemon starts.
 option=storage:value=disk
-option=timeout:value=90s
+option=timeout:value=120s
+# The two options every test that forks a compiled plugin sets
+# (test/plugin/bus-aliased-forked-state-doctor.ci, plugin-runtime-inspect.ci).
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
 option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass
 option=env:var=ze.ssh.port:value=$PORT2
@@ -86,6 +108,35 @@ option=env:var=ze.ssh.port:value=$PORT2
 tmpfs=record.json:terminator=EOF_RECORD
 {"victim":"203.0.113.9/32"}
 EOF_RECORD
+
+# Ends the forked plugin's process. The daemon names the PID, and the script
+# refuses a plugin the daemon runs in its own process, whose PID is the daemon's.
+tmpfs=kill-plugin.py:mode=755:terminator=EOF_KILL
+#!/usr/bin/env python3
+import json
+import os
+import signal
+import subprocess
+
+
+def cli_json(cmd):
+    out = subprocess.check_output(["ze", "cli", "-c", cmd + " | json"], text=True)
+    return json.loads(out)
+
+
+def must(cond, msg):
+    if not cond:
+        raise SystemExit("FAIL: " + msg)
+
+
+mem = cli_json("show runtime memory | plugin ddos-flowspec")
+must(mem.get("plugin") == "ddos-flowspec", f"plugin field: {mem}")
+must(mem.get("process-mode") == "external", f"ddos-flowspec does not run as its own process: {mem}")
+pid = mem.get("pid", 0)
+must(isinstance(pid, int) and pid > 1, f"ddos-flowspec pid invalid: {mem}")
+os.kill(pid, signal.SIGKILL)
+print(f"KILLED ddos-flowspec pid={pid}")
+EOF_KILL
 
 tmpfs=running.conf:terminator=EOF_CONF
 system {
@@ -107,10 +158,13 @@ environment {
 }
 bus {
 	endpoint ddos-flowspec {
-		external {
-			run "le mock plugin-external ddos-flowspec";
+		internal ddos-flowspec;
+		process separate;
+		send {
+			message bgp:update {
+				to none;
+			}
 		}
-		encoding json;
 	}
 }
 ddos {
@@ -157,12 +211,19 @@ cmd=foreground:seq=3:exec=ze data write meta/ddos-flowspec/announcement record.j
 cmd=foreground:seq=4:exec=ze config import --yes --name ze.conf running.conf:exit=0
 cmd=background:seq=5:exec=ze start running.conf:name=daemon:ready=Ze running.
 
-# Barrier: the daemon recorded the plugin stopped.
-cmd=foreground:seq=6:exec=le test fixture daemon/await-answer doctor-plugin-stopped "show warnings | json":exit=0
+# Barrier: the plugin runs, the record survived its start, and it holds no
+# live rule. Only the running plugin's own check writes this sentence.
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-ddos-flowspec-orphan-announcement 'no running responder holds that rule as its live announcement':exit=0
 
-cmd=foreground:seq=7:exec=ze cli -c "show doctor | json":exit=0
+cmd=foreground:seq=7:exec=python3 kill-plugin.py:exit=0
+expect=stdout:contains=KILLED ddos-flowspec pid=
+
+# Barrier: the daemon recorded the plugin stopped.
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer doctor-plugin-stopped "show warnings | json":exit=0
+
+cmd=foreground:seq=9:exec=ze cli -c "show doctor | json":exit=0
 expect=stdout:contains="code": "doctor-ddos-flowspec-orphan-announcement"
-expect=stdout:contains=ddos-flowspec holds the record of a FlowSpec rule it announced for 203.0.113.9/32, and no running plugin holds that rule: configured plugin ddos-flowspec is not running: its startup handshake failed
+expect=stdout:contains=ddos-flowspec holds the record of a FlowSpec rule it announced for 203.0.113.9/32, and no running plugin holds that rule: configured plugin ddos-flowspec is not running: it exited and its failure policy does not start it again
 expect=stdout:contains="fix": "ze request plugin restart ddos-flowspec"
 expect=stdout:pattern=(?s)"code": "doctor-ddos-flowspec-orphan-announcement",\s*"fix": "ze request plugin restart ddos-flowspec",
 expect=stdout:contains="code": "doctor-plugin-stopped"
@@ -171,4 +232,4 @@ reject=stdout:contains=the ddos flowspec section is not configured
 reject=stdout:contains=cannot tell yet whether the plugin runs
 reject=stdout:contains=ze refuses that restart
 
-cmd=stop:seq=8:name=daemon:signal=term
+cmd=stop:seq=10:name=daemon:signal=term
