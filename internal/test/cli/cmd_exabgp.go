@@ -441,8 +441,10 @@ func parseExaBGPCI(configDir string, rec *runner.Record, ciFile string) (*exabgp
 	}
 
 	signals := 0
+	lineNo := 0
 	scanner := interopbgp.NewExaBGPCaseScanner(file)
 	for scanner.Scan() {
+		lineNo++
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -529,6 +531,14 @@ func parseExaBGPCI(configDir string, rec *runner.Record, ciFile string) (*exabgp
 			test.allowedError = text
 			continue
 		}
+		if option, ok := strings.CutPrefix(line, "option="); ok {
+			if !isKnownExaBGPMockOption(option) {
+				var tb textbuf.Buffer
+				return nil, errors.New(tb.Str(ciFile).Byte(':').Int(int64(lineNo)).Str(": unknown option ").
+					Quoted(line).Str(" is read by neither this runner nor the mock BGP server: ").
+					Str("remove it, or teach parseExaBGPCI (internal/test/cli/cmd_exabgp.go) and readExaBGPOption (internal/le/interoplab/bgp/exabgp_case.go) what it means").String())
+			}
+		}
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("reading ExaBGP fixture %s: %w", ciFile, err)
@@ -553,6 +563,29 @@ func parseExaBGPCI(configDir string, rec *runner.Record, ciFile string) (*exabgp
 			Str("and each signal reloads the next one, so a case owes one config more than it has signals").String())
 	}
 	return test, nil
+}
+
+// isKnownExaBGPMockOption reports whether option (the text after `option=`) is
+// a directive read by the mock BGP server (readExaBGPOption in
+// internal/le/interoplab/bgp/exabgp_case.go).
+func isKnownExaBGPMockOption(option string) bool {
+	switch option {
+	case "bind:ipv6",
+		"frames:none",
+		"notification:send-notification",
+		"open:inspect-open-message",
+		"open:send-unknown-capability",
+		"open:send-unknown-message",
+		"update:send-default-route":
+		return true
+	}
+	if value, ok := strings.CutPrefix(option, "asn:"); ok {
+		return value != ""
+	}
+	if value, ok := strings.CutPrefix(option, "timeout:"); ok {
+		return value != ""
+	}
+	return false
 }
 
 // printShortExaBGPList prints the ids of listed, the tests Listed answered for

@@ -1517,7 +1517,7 @@ func TestMuxConnEventTranslation(t *testing.T) {
 // and injects a flush after route commands.
 //
 // VALIDATES: ExaBGP commands translated, wrapped in MuxConn dispatch-command RPC,
-// followed by a ze-bgp:peer-flush RPC that blocks until response.
+// followed by a `request peer <sel> flush` dispatch that blocks until response.
 // PREVENTS: Commands dropped by ze because bridge writes raw text instead of MuxConn frames.
 func TestMuxConnCommandFormatting(t *testing.T) {
 	pluginOutput := "neighbor 10.0.0.1 announce route 192.168.1.0/24 next-hop 1.1.1.1\n"
@@ -1551,8 +1551,8 @@ func TestMuxConnCommandFormatting(t *testing.T) {
 	assert.Contains(t, zeOutput, "ze-plugin-engine:dispatch-command")
 	assert.Contains(t, zeOutput, "send bgp 10.0.0.1 update text")
 	assert.Contains(t, zeOutput, "nlri add 192.168.1.0/24")
-	assert.Contains(t, zeOutput, "ze-bgp:peer-flush")
-	assert.Contains(t, zeOutput, `"selector":"10.0.0.1"`)
+	assert.Contains(t, zeOutput, "request peer 10.0.0.1 flush")
+	assert.Contains(t, zeOutput, `{"command":"request peer 10.0.0.1 flush"}`)
 }
 
 // TestMuxConnDeliverEvent verifies single event delivery via deliver-event RPC.
@@ -1910,8 +1910,8 @@ func TestFlushBlocksUntilResponse(t *testing.T) {
 	// the fact this test exists for: a flush naming nobody drains nobody, and
 	// nothing else in the run would say so.
 	written := zeBuf.String()
-	assert.Contains(t, written, "ze-bgp:peer-flush", "a route command owes a flush")
-	assert.Contains(t, written, `{"selector":"10.0.0.1"}`,
+	assert.Contains(t, written, "ze-plugin-engine:dispatch-command", "a route command owes a flush")
+	assert.Contains(t, written, `{"command":"request peer 10.0.0.1 flush"}`,
 		"the flush must name the peer the ExaBGP line named")
 }
 

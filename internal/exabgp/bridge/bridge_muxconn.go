@@ -61,17 +61,13 @@ func extractBatchEvents(payload string) ([]string, error) {
 	return batch.Events, nil
 }
 
-// formatFlushRequest formats a MuxConn peer-flush RPC request:
-// #<id> ze-bgp:peer-flush {"selector":"<addr>"}.
+// formatFlushRequest formats a MuxConn dispatch-command request for
+// `request peer <selector> flush`, matching bridgerun/script.go (`script.flush`):
+// #<id> ze-plugin-engine:dispatch-command {"command":"request peer <selector> flush"}.
 func formatFlushRequest(id uint64, selector string) string {
-	payload, err := json.Marshal(map[string]string{"selector": selector})
-	if err != nil {
-		// selector is always a plain string, so this is the same unreachable
-		// branch formatDispatchRequest carries, built the same way.
-		var b textbuf.Buffer
-		payload = json.RawMessage(b.Str(`{"selector":`).Quoted(selector).Byte('}').String())
-	}
-	return string(rpc.AppendRequest(nil, id, "ze-bgp:peer-flush", payload))
+	var cmd textbuf.Buffer
+	cmd.Str("request peer ").Str(selector).Str(" flush")
+	return formatDispatchRequest(id, cmd.String())
 }
 
 // pendingResult captures the outcome of a dispatched request: success or

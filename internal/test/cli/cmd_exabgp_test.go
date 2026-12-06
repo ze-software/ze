@@ -569,3 +569,92 @@ func TestExaBGPFixtureEnvReachesMigration(t *testing.T) {
 		}
 	}
 }
+
+// VALIDATES: AC-9, parseExaBGPCI refuses any `option=` directive outside the
+// union of runner-owned and mock-BGP-owned options, naming the file, line,
+// option, and fix, while accepting every known runner and mock option and
+// every tracked ExaBGP compatibility fixture.
+// PREVENTS: an unread or misspelled `option=` line being silently dropped at
+// discovery so a case runs as if the option were absent.
+func TestParseExaBGPCIRefusesUnknownOption(t *testing.T) {
+	dir := t.TempDir()
+	configDir := filepath.Join(dir, "etc")
+	write := func(name, body string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	unknowns := []string{
+		"option=bogus:1",
+		"option=bogus",
+		"option=serial:1",
+		"option=update:send-other-route",
+		"option=open:unknown",
+		"option=bind:ipv4",
+		"option=frames:all",
+		"option=notification:other",
+		"option=asn:",
+		"option=timeout:",
+	}
+	for _, bad := range unknowns {
+		t.Run("refuses/"+bad, func(t *testing.T) {
+			tests := runner.NewTests()
+			path := write("bad.ci", "option=file:a.conf\n"+bad+"\n1:raw:FF\n")
+			_, err := parseExaBGPCI(configDir, tests.Add("bad"), path)
+			if err == nil {
+				t.Fatalf("parseExaBGPCI accepted unknown option %q", bad)
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, bad) {
+				t.Errorf("error %q does not name option %q", msg, bad)
+			}
+			if !strings.Contains(msg, ":2:") {
+				t.Errorf("error %q does not name line 2", msg)
+			}
+			if !strings.Contains(msg, "remove it") {
+				t.Errorf("error %q does not name the fix", msg)
+			}
+		})
+	}
+
+	t.Run("accepts-known-runner-and-mock-options", func(t *testing.T) {
+		tests := runner.NewTests()
+		body := strings.Join([]string{
+			"option=file:a.conf",
+			"option=tcp_connections:1",
+			"option=serial",
+			"option=env:exabgp.api.version=4",
+			"option=asn:65000",
+			"option=bind:ipv6",
+			"option=frames:none",
+			"option=notification:send-notification",
+			"option=open:inspect-open-message",
+			"option=open:send-unknown-capability",
+			"option=open:send-unknown-message",
+			"option=timeout:5",
+			"option=update:send-default-route",
+			"1:raw:FF",
+		}, "\n") + "\n"
+		path := write("good.ci", body)
+		if _, err := parseExaBGPCI(configDir, tests.Add("good"), path); err != nil {
+			t.Fatalf("parseExaBGPCI refused known options: %v", err)
+		}
+	})
+
+	t.Run("accepts-every-tracked-exabgp-compat-fixture", func(t *testing.T) {
+		base := filepath.Join("..", "..", "..")
+		for _, suiteName := range exabgpSuites {
+			suite, err := discoverExaBGPSuite(base, suiteName, false)
+			if err != nil {
+				t.Fatalf("discoverExaBGPSuite(%q): %v", suiteName, err)
+			}
+			if suite.tests.Count() == 0 {
+				t.Fatalf("discoverExaBGPSuite(%q) found 0 fixtures", suiteName)
+			}
+		}
+	})
+}

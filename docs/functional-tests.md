@@ -4671,8 +4671,10 @@ where upstream's list spans every session of the run.
 | `timeout:<seconds>` | the mock | How long ze may send nothing, at most the session's 60 seconds |
 | `frames:none` | the mock | The case asserts no frame from ze (below) |
 
-Any other option is refused, naming it, because an option nobody reads makes the
-case run as if it were absent.
+Any other `option=` directive is refused by both the runner at discovery
+(`parseExaBGPCI`) and the mock BGP server (`readExaBGPOption`), naming the
+file, line, option, and fix, because an option nobody reads makes the case run
+as if it were absent.
 
 The mock refuses a case before it listens when the script could pass without
 asserting anything: no step at all, no `raw:` frame, a session letter skipped,
@@ -4688,6 +4690,8 @@ Until 2026-10-17 the mock skipped a `raw:` line written without colons, read a
 bare number as a session it never served, and passed a script with no frame on
 the OPEN exchange alone, so a case could go green with ze sending nothing it
 expected (`plan/journal/green-that-could-not-have-been-red.md`).
+<!-- source: internal/test/cli/cmd_exabgp.go -- parseExaBGPCI, isKnownExaBGPMockOption -->
+<!-- test: internal/test/cli/cmd_exabgp_test.go -- TestParseExaBGPCIRefusesUnknownOption -->
 <!-- source: internal/le/interoplab/bgp/exabgp_case.go -- readExaBGPCase, readExaBGPOption, readExaBGPStep, orderExaBGPCase, exabgpCasePosition, exabgpEndOfRIB -->
 <!-- source: internal/le/interoplab/bgp/exabgp_server.go -- runExaBGPServer, serveExaBGPConnection, matchExaBGPFrames, exabgpReplay, addExaBGPUnknownCapability -->
 <!-- source: internal/le/interoplab/bgp/exabgp_old.go -- matchExaBGPRoutes, exabgpLegacyRoutes, notifyExaBGPUntilClosed -->

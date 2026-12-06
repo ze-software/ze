@@ -654,7 +654,12 @@ sets one variable in the environment of the daemon under test, ze and
 `--dut exabgp` alike, appended after the runner's own variables so a case can
 override one: `api-version-env.ci` writes `option=env:exabgp.api.version=4` to
 hold every script to API 4 from its start. A line naming no key or no `=` is
-refused at discovery. A helper a configuration runs as `le ...`
+refused at discovery. Any `option=` directive outside the union of runner-owned
+keys (`file:`, `tcp_connections:`, `serial`, `env:`, `allowed:`, `allowed-error:`,
+`allowed-wire:`, `allowed-wire-window:`) and mock-BGP-owned directives (`asn:`,
+`bind:ipv6`, `frames:none`, `notification:send-notification`, `open:*`,
+`timeout:`, `update:send-default-route`) is also refused at discovery, naming
+the file, line, unknown option, and fix. A helper a configuration runs as `le ...`
 reaches the le that runs the suite: that le's directory is first on the daemon's
 PATH, then the ze under test's, and `ZE_LE_BUILD_NAME` is removed, so the named
 build of `./le --name <name>` accepts the call. Those populations are chosen
@@ -665,8 +670,8 @@ The shared draft boundary also excludes `test/draft` before discovery; a
 malformed unpromoted fixture must not redden repository gates.
 <!-- source: internal/test/runner/peer_asn_corpus_test.go -- peerASCorpus, TestPeerASCorpusRejectsNativeParseFailures, TestPeerASCorpusUsesExecutionParsers -->
 <!-- source: internal/test/runner/decoding_ci.go -- DecodingTests.parseCIFile -->
-<!-- source: internal/test/cli/cmd_exabgp.go -- parseExaBGPCI, exaBGPClientEnv -->
-<!-- test: internal/test/cli/cmd_exabgp_test.go -- TestParseExaBGPCIEnvOption -->
+<!-- source: internal/test/cli/cmd_exabgp.go -- parseExaBGPCI, isKnownExaBGPMockOption, exaBGPClientEnv -->
+<!-- test: internal/test/cli/cmd_exabgp_test.go -- TestParseExaBGPCIEnvOption, TestParseExaBGPCIRefusesUnknownOption -->
 
 #### Observer completion barriers
 

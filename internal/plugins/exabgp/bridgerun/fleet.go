@@ -20,6 +20,7 @@ import (
 
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/events"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/exabgp/bridge"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -66,7 +67,18 @@ type Fleet struct {
 	onExit     func(exitCode int)
 	capPeers   []string
 	capNoPeers bool
-	mu         sync.Mutex
+	// receiveFilterSet, receiveNone, receiveDefault, and receiveAllowed mirror
+	// the receive side of the participant's compiled bus filter so Broadcast
+	// distinguishes subscribed unencodable events (Warn once per type) from
+	// routine no-message envelopes (Debug).
+	receiveFilterSet bool
+	receiveNone      bool
+	receiveDefault   bool
+	receiveAllowed   map[string]bool
+	// warnedUnencodable deduplicates unencodable subscribed-event warnings to
+	// once per event type for the lifetime of this Fleet.
+	warnedUnencodable map[string]bool
+	mu                sync.Mutex
 
 	// apiSetting is `exabgp.api.version` as a bridge.APIVersion: what each
 	// script starts held to. Start reads it from the env, and a script's
@@ -113,10 +125,15 @@ func (f *Fleet) notifyScriptExit(exitCode int) {
 func (f *Fleet) ApplyFilter(filter *rpc.BusParticipantFilter) {
 	peers, noPeers := deriveSendScope(filter)
 	negScope, negPeers := deriveNegotiatedGrant(filter)
+	receiveNone, receiveDefault, receiveAllowed := deriveReceiveSubscription(filter)
 
 	f.mu.Lock()
 	f.capPeers = slices.Clone(peers)
 	f.capNoPeers = noPeers
+	f.receiveFilterSet = filter != nil
+	f.receiveNone = receiveNone
+	f.receiveDefault = receiveDefault
+	f.receiveAllowed = receiveAllowed
 	f.mu.Unlock()
 
 	for _, s := range f.scripts {
@@ -225,9 +242,26 @@ func (f *Fleet) Broadcast(event string) {
 		f.log.Warn("exabgp-bridge: invalid JSON event", "error", err)
 		return
 	}
+	if eventType := unencodableEnvelopeEventType(zebgp); eventType != "" {
+		if f.isExplicitlySubscribedEvent(eventType) {
+			f.warnUnencodableOnce(eventType)
+			return
+		}
+		f.log.Debug("exabgp-bridge: event carries no BGP message", "event", event)
+		return
+	}
 	read := bridge.ReadEvent(zebgp)
 	if read.Kind == "" {
 		f.log.Debug("exabgp-bridge: event carries no BGP message", "event", event)
+		return
+	}
+	eventType := bgpevents.Namespace + ":" + read.Kind
+	if !isEncodableBGPKind(read.Kind) {
+		if f.isSubscribedEvent(eventType) {
+			f.warnUnencodableOnce(eventType)
+			return
+		}
+		f.log.Debug("exabgp-bridge: unsubscribed event cannot be encoded", "event_type", eventType)
 		return
 	}
 	f.sessions.Note(&read)
@@ -236,10 +270,17 @@ func (f *Fleet) Broadcast(event string) {
 	// multi-script render cache and redundant slice copy on the common path.
 	if len(f.scripts) == 1 {
 		s := f.scripts[0]
+		format := s.api.Format()
 		forms := s.forms.For(read.Peer, read.Direction)
 		variant := read.ForGrant(s.grantsNegotiated(read.Peer))
-		if line := variant.Lines(s.api.Format(), forms, f.log); len(line) > 0 {
+		if line := variant.Lines(format, forms, slogutil.DiscardLogger()); len(line) > 0 {
 			s.sendOwned(line)
+			return
+		}
+		if !isSilentTextEvent(format, read.Kind) {
+			if f.isSubscribedEvent(eventType) {
+				f.warnUnencodableOnce(eventType)
+			}
 		}
 		return
 	}
@@ -249,14 +290,20 @@ func (f *Fleet) Broadcast(event string) {
 	var rendered [2][bridge.FormsCount][bridge.FormatCount][]byte
 	variants := [2]bridge.Event{read.ForGrant(true), read.ForGrant(false)}
 	for _, s := range f.scripts {
+		format := s.api.Format()
 		forms := s.forms.For(read.Peer, read.Direction)
 		grant := 0
 		if !s.grantsNegotiated(read.Peer) {
 			grant = 1
 		}
 		variant, cache := variants[grant], &rendered[grant][forms]
-		line, ok := f.render(cache, s.api.Format(), forms, variant)
+		line, ok := f.render(cache, format, forms, variant)
 		if !ok {
+			if !isSilentTextEvent(format, read.Kind) {
+				if f.isSubscribedEvent(eventType) {
+					f.warnUnencodableOnce(eventType)
+				}
+			}
 			continue
 		}
 		s.send(line)
@@ -325,12 +372,171 @@ func (f *Fleet) render(cache *[bridge.FormatCount][]byte, format bridge.Format, 
 		return cache[slot], len(cache[slot]) > 0
 	}
 
-	line := event.Lines(format, forms, f.log)
+	line := event.Lines(format, forms, slogutil.DiscardLogger())
 	if line == nil {
 		line = []byte{}
 	}
 	cache[slot] = line
 	return line, len(line) > 0
+}
+
+// warnUnencodableOnce logs one warning per unencodable subscribed event type
+// for this Fleet so repeated deliveries do not flood the log.
+func (f *Fleet) warnUnencodableOnce(eventType string) {
+	f.mu.Lock()
+	if f.warnedUnencodable == nil {
+		f.warnedUnencodable = make(map[string]bool)
+	}
+	if f.warnedUnencodable[eventType] {
+		f.mu.Unlock()
+		return
+	}
+	f.warnedUnencodable[eventType] = true
+	f.mu.Unlock()
+
+	f.log.Warn("exabgp-bridge: subscribed event cannot be encoded for ExaBGP scripts",
+		"code", codeDoctorUnencodableEvent,
+		"event_type", eventType)
+}
+
+// isSubscribedEvent reports whether this Fleet's receive filter admits
+// eventType. Before ApplyFilter runs (or when given a nil filter), every
+// delivered BGP event type is treated as subscribed.
+func (f *Fleet) isSubscribedEvent(eventType string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if !f.receiveFilterSet {
+		return true
+	}
+	if f.receiveNone {
+		return false
+	}
+	if allowed, ok := f.receiveAllowed[eventType]; ok {
+		return allowed
+	}
+	if ns, _, hasSep := strings.Cut(eventType, ":"); hasSep {
+		if allowed, ok := f.receiveAllowed[ns]; ok {
+			return allowed
+		}
+	}
+	return f.receiveDefault
+}
+
+// isExplicitlySubscribedEvent reports whether ApplyFilter explicitly admitted
+// eventType in ReceiveRules.
+func (f *Fleet) isExplicitlySubscribedEvent(eventType string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if !f.receiveFilterSet {
+		return false
+	}
+	if f.receiveNone {
+		return false
+	}
+	if allowed, ok := f.receiveAllowed[eventType]; ok {
+		return allowed
+	}
+	if ns, _, hasSep := strings.Cut(eventType, ":"); hasSep {
+		if allowed, ok := f.receiveAllowed[ns]; ok {
+			return allowed
+		}
+	}
+	return false
+}
+
+// isEncodableBGPKind reports whether kind is one of the BGP event kinds the
+// ExaBGP bridge encoders support.
+func isEncodableBGPKind(kind string) bool {
+	switch kind {
+	case bgpevents.EventState,
+		bgpevents.EventFSM,
+		bgpevents.EventSignal,
+		bgpevents.EventUpdate,
+		bgpevents.EventOpen,
+		bgpevents.EventNotification,
+		bgpevents.EventKeepalive,
+		bgpevents.EventNegotiated,
+		bgpevents.EventRefresh:
+		return true
+	default:
+		return false
+	}
+}
+
+// isSilentTextEvent reports whether format intentionally emits no line for
+// kind. ExaBGP's text encoder writes nothing for negotiated, fsm, and signal.
+func isSilentTextEvent(format bridge.Format, kind string) bool {
+	if format != bridge.FormatV4Text {
+		return false
+	}
+	switch kind {
+	case bgpevents.EventNegotiated, bgpevents.EventFSM, bgpevents.EventSignal:
+		return true
+	default:
+		return false
+	}
+}
+
+// unencodableEnvelopeEventType extracts a non-BGP bus event type from a JSON
+// envelope before bridge.ReadEvent inspects it, so a non-BGP message carrying
+// `message.type` is not misclassified under the `bgp:` namespace. Envelopes
+// with no `type` or with `type: "bgp"` return "".
+func unencodableEnvelopeEventType(zebgp map[string]any) string {
+	rootType, _ := zebgp["type"].(string)
+	if rootType == "" {
+		return ""
+	}
+	if rootType == bgpevents.Namespace {
+		return ""
+	}
+	if isEncodableBGPKind(rootType) {
+		return ""
+	}
+	if msg, ok := zebgp["message"].(map[string]any); ok {
+		if sub, ok := msg["type"].(string); ok {
+			if sub != "" {
+				return rootType + ":" + sub
+			}
+		}
+	}
+	if sub, ok := zebgp["event"].(string); ok {
+		if sub != "" {
+			return rootType + ":" + sub
+		}
+	}
+	return rootType
+}
+
+// deriveReceiveSubscription extracts the receive allow-set from filter for
+// unencodable subscribed-event warnings.
+func deriveReceiveSubscription(filter *rpc.BusParticipantFilter) (none, allowDefault bool, rules map[string]bool) {
+	if filter == nil {
+		return false, true, nil
+	}
+	if filter.ReceiveNone {
+		return true, false, nil
+	}
+	if filter.ReceiveFromNone {
+		return true, false, nil
+	}
+	if len(filter.ReceiveRules) > 0 {
+		rules = make(map[string]bool, len(filter.ReceiveRules))
+		for _, rule := range filter.ReceiveRules {
+			if !rule.Allowed {
+				rules[rule.Message] = false
+				continue
+			}
+			if rule.TargetNone {
+				rules[rule.Message] = false
+				continue
+			}
+			rules[rule.Message] = true
+		}
+	}
+	allowDefault = filter.ReceiveAll && filter.ReceiveFromAll
+	return false, allowDefault, rules
 }
 
 // Shutdown writes every script ExaBGP's shutdown line (bridge.ShutdownLine),

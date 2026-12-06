@@ -982,3 +982,136 @@ func TestDeriveSendScopePreservesTargetsWhenSendBGPDisallowed(t *testing.T) {
 		})
 	}
 }
+
+// syncLogBuffer is a mutex-guarded bytes.Buffer for slog capture under -race.
+type syncLogBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncLogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// VALIDATES: AC-10, Fleet.Broadcast logs a Warn once per event type (with the
+// registered doctor code and event type) when a subscribed event cannot be
+// encoded, keeps routine no-message envelopes at Debug, keeps intentionally
+// silent text events (`negotiated`) silent, and continues delivering valid
+// subscribed events to running scripts.
+// PREVENTS: subscribed unencodable events being silently dropped at Debug or
+// flooding the log on every delivery.
+func TestFleetWarnsOnUnencodableSubscribedEvent(t *testing.T) {
+	const logLevelWarn = "level=WARN"
+
+	t.Run("warns-once-per-type-and-keeps-routine-envelopes-at-debug", func(t *testing.T) {
+		dir := t.TempDir()
+		outPath := filepath.Join(dir, "script.events")
+		scriptPath := writeScript(t, dir, "sink.sh", "cat > "+outPath+"\n")
+
+		var logBuf syncLogBuffer
+		log := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		fleet := New(log, testFamilies, []Script{
+			{Name: "sink", Argv: []string{scriptPath}, Encoder: bridge.EncoderJSON},
+		})
+		fleet.ApplyFilter(&rpc.BusParticipantFilter{
+			ReceiveRules: []rpc.BusFilterRule{
+				{Message: "bgp:state", Allowed: true, TargetAll: true},
+				{Message: "bgp:operational", Allowed: true, TargetAll: true},
+				{Message: "bgp:congested", Allowed: true, TargetAll: true},
+				{Message: "rpki:vrp", Allowed: true, TargetAll: true},
+			},
+		})
+		if err := fleet.Start(ctx, &recorder{}); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+
+		// Routine no-message envelopes stay at Debug with zero Warn.
+		fleet.Broadcast(`{"direction":"received","peer":"127.0.0.1"}`)
+		fleet.Broadcast(`{"type":"bgp","bgp":{"peer":{"remote":{"address":"127.0.0.1"}}}}`)
+		if strings.Contains(logBuf.String(), logLevelWarn) {
+			t.Fatalf("routine no-message envelopes emitted a Warn:\n%s", logBuf.String())
+		}
+		if !strings.Contains(logBuf.String(), "exabgp-bridge: event carries no BGP message") {
+			t.Errorf("routine no-message envelopes were not logged at Debug:\n%s", logBuf.String())
+		}
+
+		// Repeated subscribed unencodable BGP events warn once per type.
+		opEvent := `{"type":"bgp","bgp":{"message":{"type":"operational"},"peer":{"remote":{"address":"127.0.0.1"}}}}`
+		congEvent := `{"type":"bgp","bgp":{"message":{"type":"congested"},"peer":{"remote":{"address":"127.0.0.1"}}}}`
+		rpkiEvent := `{"type":"rpki","message":{"type":"vrp"}}`
+		fleet.Broadcast(opEvent)
+		fleet.Broadcast(opEvent)
+		fleet.Broadcast(congEvent)
+		fleet.Broadcast(congEvent)
+		fleet.Broadcast(rpkiEvent)
+		fleet.Broadcast(rpkiEvent)
+
+		// Valid subscribed event still delivers normally.
+		fleet.Broadcast(peerStateEvent("127.0.0.1"))
+		waitFor(t, "valid state event to reach script", func() bool {
+			return strings.Contains(readFile(t, outPath), `"state": "up"`)
+		})
+
+		cancel()
+		fleet.Stop()
+
+		logs := logBuf.String()
+		for _, wantType := range []string{"bgp:operational", "bgp:congested", "rpki:vrp"} {
+			needle := "event_type=" + wantType
+			if got := strings.Count(logs, needle); got != 1 {
+				t.Errorf("count of %q in logs = %d, want 1:\n%s", needle, got, logs)
+			}
+		}
+		if got := strings.Count(logs, "code="+codeDoctorUnencodableEvent); got != 3 {
+			t.Errorf("count of doctor code %q = %d, want 3:\n%s", codeDoctorUnencodableEvent, got, logs)
+		}
+		if got := strings.Count(logs, logLevelWarn); got != 3 {
+			t.Errorf("warn count = %d, want 3:\n%s", got, logs)
+		}
+	})
+
+	t.Run("text-encoder-warns-once-on-unencodable-state-and-silences-negotiated", func(t *testing.T) {
+		var logBuf syncLogBuffer
+		log := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+		fleet := New(log, testFamilies, []Script{
+			{Name: "txt", Argv: []string{"/bin/true"}, Encoder: bridge.EncoderText},
+		})
+		fleet.ApplyFilter(&rpc.BusParticipantFilter{
+			ReceiveAll:     true,
+			ReceiveFromAll: true,
+		})
+
+		// Text encoder intentionally writes nothing for negotiated events: no Warn.
+		negEvent := `{"type":"bgp","bgp":{"message":{"type":"negotiated"},"peer":{"remote":{"address":"127.0.0.1","as":65001}},"negotiated":{"asn4":true}}}`
+		fleet.Broadcast(negEvent)
+		if strings.Contains(logBuf.String(), logLevelWarn) {
+			t.Fatalf("negotiated event on text encoder emitted unexpected Warn:\n%s", logBuf.String())
+		}
+
+		// Unencodable state value on text encoder warns once for bgp:state.
+		badState := `{"type":"bgp","bgp":{"message":{"type":"state"},"peer":{"remote":{"address":"127.0.0.1","as":65001}},"state":"mystery"}}`
+		fleet.Broadcast(badState)
+		fleet.Broadcast(badState)
+
+		logs := logBuf.String()
+		if got := strings.Count(logs, "event_type=bgp:state"); got != 1 {
+			t.Errorf("count of event_type=bgp:state = %d, want 1:\n%s", got, logs)
+		}
+		if got := strings.Count(logs, "code="+codeDoctorUnencodableEvent); got != 1 {
+			t.Errorf("count of doctor code = %d, want 1:\n%s", got, logs)
+		}
+	})
+}
