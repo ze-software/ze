@@ -1,9 +1,9 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU": "4e2e1822df356d21",
+    "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU": "24d06cd0eb913bfd",
     "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.syncOnce": "536ea897312fa900"
   },
-  "note": "Independent rejudgment 2026-11-22 after Router Key (type 9) handling was added to RTRSession.handlePDU. RFC 6810 Section 6.4 requires that after No Data Available, if no other caches are available, the router MUST issue periodic Reset Queries until it gets a new usable load from the cache in protocol version 0. While handlePDU accepts a version-0 Error Report header before response establishment, it never adopts version 0 (rtrVersionMin=1) and syncOnce never retries below version 1, so subsequent Reset Queries stay v1/v2 and no version-0 load can succeed. Adding pduRouterKey staging does not change version-0 support. No test carries this id; the row remains unimplemented.",
+  "note": "Independent re-audit against RFC 6810 Section 6.4 ('If no other caches are available, the router MUST issue periodic Reset Queries until it gets a new usable load from the cache') after RTRSession.handlePDU added Doctor non-fatal Error Report logging via s.logNonFatalErrorReport (b27a08d04d). Although handlePDU logs errNoDataAvail and resets serial/fullSync, rtrVersionMin remains 1 and syncOnce never adopts or retries protocol version 0, so no version-0 Reset Query load can succeed. No test carries this id; the row remains an owed version-0 implementation gap (superseded by RFC8210-8.4-1).",
   "requirement_sha": "584bb4830ad685a3",
   "verdict": "unimplemented"
 }

@@ -1,25 +1,25 @@
 {
   "code": {
-    "internal/component/bgp/policychain/match_rpki.go::compileBGPRPKIValidationState": "c8311a185bd4520e",
+    "internal/component/bgp/policychain/match_rpki.go::compileBGPRPKIValidationState": "d6594cad06eda0c0",
     "internal/component/policy/match_route.go::ParseRPKIValidationStates": "91e6be84f919a319",
     "internal/component/policy/match_route.go::compileRouteRPKIValidationState": "a56b4d3852c312f1",
     "internal/core/rib/policy/rpki.go::SetLocalOriginAS": "3ddab5855b882e04",
     "internal/plugins/redistribute/redistribute.go::applyBatchOriginAS": "10594c375b1eefe8",
     "internal/plugins/redistribute/redistribute.go::redistRoute": "8540c6d4c2e95d16"
   },
-  "note": "Independent re-judgment against RFC 8893 Section 3 (\"BGP implementations supporting RPKI-based origin validation MUST provide the same policy configuration primitives for decisions based on the validation state available for use in ingress, redistribution, and egress policies.\"). Re-read rfc/full/rfc8893.txt and diffs since d103bf2cda in rfc8893_egress_validation_test.go (no cited producer in policychain, policy, rib/policy, or redistribute changed). Test changes were strictly passing &session by pointer and removing the constant FinalAccept argument from compileRFC8893ExportChain. All four tagged units still prove the identical rpki-validation-state primitive across bgp import, redistribute import, and bgp export plus invalid-config and inactive-validator rejection. Verdict unchanged: enforced.",
+  "note": "Independent re-audit against RFC 8893 Section 3 ('BGP implementations supporting RPKI-based origin validation MUST provide the same policy configuration primitives for decisions based on the validation state available for use in ingress, redistribution, and egress policies') after unified policy statements replaced MatchFilterType with StatementFilterType across BGP import, redistribute import, and BGP export. compileBGPRPKIValidationState removed its dead Withdraw branch (statements only evaluate announced prefixes), while ParseRPKIValidationStates, compileRouteRPKIValidationState, SetLocalOriginAS, applyBatchOriginAS, and redistRoute remain unchanged. All four tagged tests (TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress, TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator, TestRFC8893RedistributePolicyFiltersByRPKIValidationState, TestRFC8893RedistributeInactiveValidatorRefusesValidMatch) compile the identical rpki-validation-state statement config across bgp import, route/redistribute import (including handleBatch for BGP and static sources), and bgp export, proving Valid/NotFound acceptance, Invalid rejection, unknown/empty state refusal, and fail-closed rejection with no active validator.",
   "requirement_sha": "0e0937b7f269de82",
   "tests": {
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress": "28dd0e4b7c3ccd49",
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator": "28dd0e4b7c3ccd49",
-    "internal/plugins/redistribute/rfc8893_redistribute_validation_test.go::TestRFC8893RedistributeInactiveValidatorRefusesValidMatch": "b6bd5f9fd25a058b",
-    "internal/plugins/redistribute/rfc8893_redistribute_validation_test.go::TestRFC8893RedistributePolicyFiltersByRPKIValidationState": "b6bd5f9fd25a058b"
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress": "0349f0cf05925bf6",
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator": "0349f0cf05925bf6",
+    "internal/plugins/redistribute/rfc8893_redistribute_validation_test.go::TestRFC8893RedistributeInactiveValidatorRefusesValidMatch": "56cb1d0a72251b0d",
+    "internal/plugins/redistribute/rfc8893_redistribute_validation_test.go::TestRFC8893RedistributePolicyFiltersByRPKIValidationState": "56cb1d0a72251b0d"
   },
   "units": {
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress": "9d58d29cdf8f7575",
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator": "5f26f5252d2246e5",
-    "internal/plugins/redistribute/rfc8893_redistribute_validation_test.go::TestRFC8893RedistributeInactiveValidatorRefusesValidMatch": "428d0b53aa29a5b0",
-    "internal/plugins/redistribute/rfc8893_redistribute_validation_test.go::TestRFC8893RedistributePolicyFiltersByRPKIValidationState": "e81f9feddd46a3df"
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress": "96e4a54e443ece04",
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator": "a2acd8c2c71f5451",
+    "internal/plugins/redistribute/rfc8893_redistribute_validation_test.go::TestRFC8893RedistributeInactiveValidatorRefusesValidMatch": "19b3e740d8f6f259",
+    "internal/plugins/redistribute/rfc8893_redistribute_validation_test.go::TestRFC8893RedistributePolicyFiltersByRPKIValidationState": "1c528b82950cbad0"
   },
   "verdict": "enforced"
 }

@@ -1,21 +1,21 @@
 {
-  "note": "RFC 4271 Section 9.1.2 requires removing unresolvable routes from Loc-RIB and the routing table. TestRFC4271NextHopLossReselectsAndRestorationRecovers proves removing all resolving interior covers removes the BGP route from Loc-RIB while keeping Adj-RIB-In, whereas a reachable alternate stays installed and cover restoration recovers the preferred path. Both internal and forked rfc4271-next-hop-kernel .ci tests verify removal from BGP best, Loc-RIB, and every Linux kernel routing table while preserving a directly reachable BGP control.",
+  "note": "Re-audited against RFC 4271 Section 9.1.2 (\"Unresolvable routes SHALL be removed from the Loc-RIB and the routing table.\") after commit e8457ed0ce migrated rfc4271-next-hop-kernel.ci and rfc4271-next-hop-kernel-forked.ci from retired plugin/attach/netlink syntax to bus/kernel syntax and commit 77c8838f90 repointed header comments. TestRFC4271NextHopLossReselectsAndRestorationRecovers and both internal and forked kernel .ci tests retain identical assertions proving complete removal from BGP best, Loc-RIB, and every kernel table when resolving covers disappear while keeping Adj-RIB-In and directly reachable controls intact.",
   "requirement_sha": "2efd16c5fdb04172",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc4271_next_hop_reachability_test.go::TestRFC4271NextHopLossReselectsAndRestorationRecovers": "714b8ad402d2e358",
-    "internal/component/bgp/plugins/rib/rfc4271_next_hop_reachability_test.go::TestRFC4271NextHopLossReselectsAndRestorationRecovers#2": "714b8ad402d2e358",
-    "test/plugin/rfc4271-next-hop-kernel-forked.ci": "5cea263b11f61ae2",
-    "test/plugin/rfc4271-next-hop-kernel-forked.ci#2": "5cea263b11f61ae2",
-    "test/plugin/rfc4271-next-hop-kernel.ci": "64948ca2f5db639c",
-    "test/plugin/rfc4271-next-hop-kernel.ci#2": "64948ca2f5db639c"
+    "internal/component/bgp/plugins/rib/rfc4271_next_hop_reachability_test.go::TestRFC4271NextHopLossReselectsAndRestorationRecovers": "d1b9142ebe89edec",
+    "internal/component/bgp/plugins/rib/rfc4271_next_hop_reachability_test.go::TestRFC4271NextHopLossReselectsAndRestorationRecovers#2": "d1b9142ebe89edec",
+    "test/plugin/rfc4271-next-hop-kernel-forked.ci": "3e409257b57d6282",
+    "test/plugin/rfc4271-next-hop-kernel-forked.ci#2": "3e409257b57d6282",
+    "test/plugin/rfc4271-next-hop-kernel.ci": "465f9ba3c1e1bb02",
+    "test/plugin/rfc4271-next-hop-kernel.ci#2": "465f9ba3c1e1bb02"
   },
   "units": {
     "internal/component/bgp/plugins/rib/rfc4271_next_hop_reachability_test.go::TestRFC4271NextHopLossReselectsAndRestorationRecovers": "45a025e7ee4f36fb",
     "internal/component/bgp/plugins/rib/rfc4271_next_hop_reachability_test.go::TestRFC4271NextHopLossReselectsAndRestorationRecovers#2": "45a025e7ee4f36fb",
-    "test/plugin/rfc4271-next-hop-kernel-forked.ci": "5cea263b11f61ae2",
-    "test/plugin/rfc4271-next-hop-kernel-forked.ci#2": "5cea263b11f61ae2",
-    "test/plugin/rfc4271-next-hop-kernel.ci": "64948ca2f5db639c",
-    "test/plugin/rfc4271-next-hop-kernel.ci#2": "64948ca2f5db639c"
+    "test/plugin/rfc4271-next-hop-kernel-forked.ci": "3e409257b57d6282",
+    "test/plugin/rfc4271-next-hop-kernel-forked.ci#2": "3e409257b57d6282",
+    "test/plugin/rfc4271-next-hop-kernel.ci": "465f9ba3c1e1bb02",
+    "test/plugin/rfc4271-next-hop-kernel.ci#2": "465f9ba3c1e1bb02"
   },
   "verdict": "enforced"
 }

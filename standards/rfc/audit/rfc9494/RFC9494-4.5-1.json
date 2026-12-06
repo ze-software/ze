@@ -1,9 +1,9 @@
 {
   "code": {
     "internal/component/bgp/plugins/gr/gr.go::forgetGRCapability": "881090e441f66c11",
-    "internal/component/bgp/plugins/gr/gr.go::handleOpenEvent": "f8f08daf58b9ca9a"
+    "internal/component/bgp/plugins/gr/gr.go::handleOpenEvent": "54bf4e9041d29360"
   },
-  "note": "Independent current-source rejudgment, not authored by this judge. Read the complete normative Sections4.1-4.6 and5 context, current requirement/derived ledger, every whole tagged question and actual helpers/producers for this row. Preserve the existing verdict and scope, without claiming whole-RFC conformance. Section4.5 requires behaving as though LLGR was absent when GR is absent. Both whole JSON OPEN tests read. A valid code71-only OPEN leaves no GR or LLGR map entry; the valid code64+71 control keeps actual decoded family/F-bit/LLST3600 data and RestartTime120. The event carries owner701/connection41, and handleOpenEvent ends in forgetGRCapability when code64 was not found, so its removal is conditional on missing GR, not universal capability suppression. No new machine record exists for these tags; this is current source assertion judgment, not a new runtime observation.",
+  "note": "Independent re-audit against RFC 9494 Section 4.5 ('If the LLGR Capability is received without an accompanying GR Capability, the LLGR Capability MUST be ignored, that is, the implementation MUST behave as though no LLGR Capability has been received') after handleOpenEvent added unreadable-code warning skip and clearOpenDecodeFailure tracking. When code 64 is absent, foundGR remains false and handleOpenEvent still calls forgetGRCapability(source), removing any decoded code 71 entry. Both tagged JSON OPEN tests (TestHandleEventOpenLLGR_NoGR positive, TestHandleEventOpenLLGR negative) are unchanged and verify exact absence of GR/LLGR entries without code 64 and exact decoded GR+LLGR values when both are present.",
   "requirement_sha": "cbb5de307607c9dd",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_gr_event_test.go::TestHandleEventOpenLLGR": "393a4c61833e66b4",

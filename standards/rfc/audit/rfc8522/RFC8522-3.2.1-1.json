@@ -1,13 +1,13 @@
 {
-  "note": "TestRFC8522MandatoryCommands proves both polarities: positive recRoute4, recRoute6, and recLookup assert StatusOK, jsendSuccess, and route prefix/gateway in rfc8522OutputText, while recMissing and recLookupMissing return jsendFail; negative badRoute rejects malformed address and protocol mismatch with StatusBadRequest and jsendError.",
+  "note": "Re-audited against RFC 8522 Section 3.2.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522MandatoryCommands proves both polarities: positive IPv4/IPv6 CIDR and bare IP lookups assert HTTP 200, jsendSuccess, and expected prefix/gateway in output while missing routes return jsendFail; negative malformed address and protocol mismatch return HTTP 400 JSend error.",
   "requirement_sha": "5f70b5ae9969ba35",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "bb403d4ad4cc6472",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "bb403d4ad4cc6472"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "4883f3c118b5e409",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "4883f3c118b5e409"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "c8d2a301ba39ceae",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "c8d2a301ba39ceae"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "058b28250ca158f4",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "058b28250ca158f4"
   },
   "verdict": "enforced"
 }

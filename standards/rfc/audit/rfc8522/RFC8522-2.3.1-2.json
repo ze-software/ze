@@ -1,11 +1,11 @@
 {
-  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts a non-null JSON data object via assertJSendKeys on recOK, recRouteOK, recRouters, and recDetails, and checks performed_at, runtime, router, format, and non-empty output line array inside data on recOK. {single-polarity: positive} holds against source: every writeRFC8522Success caller in handler_rfc8522.go passes a non-nil map constructed by rfc8522BaseData.",
+  "note": "Re-audited against RFC 8522 Section 2.3.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts a non-null JSON data object via assertJSendKeys on recOK, recRouteOK, recRouters, and recDetails, and checks performed_at, runtime, router, format, and non-empty output inside data. {single-polarity: positive} holds because writeRFC8522Success and rfc8522BaseData unconditionally emit a non-nil data object.",
   "requirement_sha": "89b9c95dc2120d03",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "bb403d4ad4cc6472"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "4883f3c118b5e409"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "b0452396c9d80a94"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "175fec212960bbaf"
   },
   "verdict": "enforced"
 }

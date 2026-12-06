@@ -1,11 +1,11 @@
 {
-  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts extra command fields (min, avg, max, rate on ping; routers on /routers; id and name on /routers/0) reside inside data and are absent at top level, and assertJSendKeys rejects any success/fail response with top-level keys other than status and data. {single-polarity: positive} holds against source: writeRFC8522Success and writeRFC8522Fail emit a fixed two-key top-level map.",
+  "note": "Re-audited against RFC 8522 Section 2.3.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts extra fields (min, avg, max, rate, routers, id, name) reside inside data and never leak to top level, and assertJSendKeys enforces exactly two top-level keys (status, data) on success and fail. {single-polarity: positive} holds against writeRFC8522Success and writeRFC8522Fail.",
   "requirement_sha": "2ede2194d0cbc386",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "bb403d4ad4cc6472"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "4883f3c118b5e409"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "b0452396c9d80a94"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "175fec212960bbaf"
   },
   "verdict": "enforced"
 }

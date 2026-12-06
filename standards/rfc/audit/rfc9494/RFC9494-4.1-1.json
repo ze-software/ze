@@ -1,10 +1,11 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr.go::extractGRCaps": "2a6ff9620542d93e",
+    "internal/component/bgp/plugins/gr/gr.go::extractGRCaps": "1cc6f74cfe899fb2",
+    "internal/component/bgp/plugins/gr/gr.go::extractGRCapsWithStatus": "a794df6d486cd536",
     "internal/component/bgp/plugins/gr/gr.go::forgetGRCapability": "881090e441f66c11",
-    "internal/component/bgp/plugins/gr/gr.go::handleStructuredOpen": "6ee95f26a461ac66"
+    "internal/component/bgp/plugins/gr/gr.go::handleStructuredOpen": "ed458a01707b5a0b"
   },
-  "note": "Independent current-source rejudgment, not authored by this judge. Read the complete normative Sections4.1-4.6 and5 context, current requirement/derived ledger, every whole tagged question and actual helpers/producers for this row. Preserve the existing verdict and scope, without claiming whole-RFC conformance. Section4.1 requires disregarding LLGR received without GR. Both complete structured OPEN tests use correctly framed capability TLVs: absent code64 leaves neither capability in the owner701 map; the conforming code64+71 input preserves two families, F bits, RestartTime240 and exact received LLST7200/3600. These are exact absent/present capability outcomes, not malformed OPEN rejection. The captured original connection41 comes from grEventFixture and matches the stored capabilities. No new machine record exists for these two tags; the enforced verdict is the source assertion judgment, not a new runtime claim.",
+  "note": "Independent re-audit against RFC 9494 Section 4.1 ('If it is not so advertised, the LLGR Capability MUST be disregarded') after Doctor runtime decode-failure tracking refactored extractGRCaps to delegate to extractGRCapsWithStatus and added clearOpenDecodeFailure in handleStructuredOpen. Control flow for missing GR is unchanged: handleStructuredOpen still calls forgetGRCapability when !foundGR. Both tagged structured OPEN tests (TestHandleStructuredOpenLLGRNoGR positive, TestHandleStructuredOpenGRPlusLLGR negative) are unchanged and assert exact absence of GR/LLGR entries without code 64 and exact decoded families, F bits, RestartTime 240, and LLST 7200/3600 when code 64+71 are both present.",
   "requirement_sha": "c9df9da8f9bbf93f",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_gr_event_test.go::TestHandleStructuredOpenGRPlusLLGR": "393a4c61833e66b4",

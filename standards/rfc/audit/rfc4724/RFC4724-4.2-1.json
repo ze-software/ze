@@ -1,14 +1,14 @@
 {
   "code": {
-    "internal/component/bgp/reactor/peer_connection.go::Peer.finishCollisionHandoff": "a7ce4ee0ae264f12",
+    "internal/component/bgp/reactor/peer_connection.go::Peer.finishCollisionHandoff": "e2b34e8ad09d6d55",
     "internal/component/bgp/reactor/session.go::Session.detectCollision": "a87d2664ca2f495f",
     "internal/component/bgp/reactor/session.go::Session.peerAdvertisedGRFamilies": "d534a44710245821"
   },
-  "note": "Independent re-judgment against RFC 4724 Sections 4.2 and 5 after lint cleanup in rfc4724_collision_test.go (d3fcd1cfd7: dropped unused third return from setupEstablishedGRSession and replaced res.err != io.EOF with !errors.Is(res.err, io.EOF)). Producers detectCollision, peerAdvertisedGRFamilies, and finishCollisionHandoff are unchanged. TestRFC4724EstablishedGRCollisionClosesOldWithoutNotification establishes a real wire OPEN+KEEPALIVE session with GR capability carrying 1 AFI/SAFI (local BGP ID > remote BGP ID to isolate from RFC 4271 tie-break) and proves detectCollision returns (true, true) and finishCollisionHandoff closes the old TCP session silently (0 bytes, io.EOF) while retaining the new connection; negative subtests prove no-GR and 0-family empty GR return (false, false) and reject the new connection with NOTIFICATION Cease/Connection Collision (6/7) while leaving the old session open.",
+  "note": "Independent re-audit against RFC 4724 Sections 4.2 and 5 ('In case it does not detect the termination of the old TCP session and still considers the BGP session as being established, it MUST treat the subsequent open connection from the peer as an indication of the termination of the old TCP session and act accordingly (when the Graceful Restart Capability has been received from the peer)') after finishCollisionHandoff added a refuse-by-default comment above Session.CloseWithNotification (f49458370c) and rfc4724_collision_test.go updated its header path to standards/rfc/short/rfc4724.md. Zero code or test logic changed: detectCollision returns (true, true) when StateEstablished has peerAdvertisedGRFamilies() and (false, false) for absent or 0-family GR; finishCollisionHandoff silently closes the old TCP socket and retains the new one.",
   "requirement_sha": "623e237c93101375",
   "tests": {
-    "internal/component/bgp/reactor/rfc4724_collision_test.go::TestRFC4724EstablishedGRCollisionClosesOldWithoutNotification": "21aeefca860bb429",
-    "internal/component/bgp/reactor/rfc4724_collision_test.go::TestRFC4724EstablishedGRCollisionClosesOldWithoutNotification#2": "21aeefca860bb429"
+    "internal/component/bgp/reactor/rfc4724_collision_test.go::TestRFC4724EstablishedGRCollisionClosesOldWithoutNotification": "f1926724c6a937ba",
+    "internal/component/bgp/reactor/rfc4724_collision_test.go::TestRFC4724EstablishedGRCollisionClosesOldWithoutNotification#2": "f1926724c6a937ba"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4724_collision_test.go::TestRFC4724EstablishedGRCollisionClosesOldWithoutNotification": "b410d9d9776a668e",

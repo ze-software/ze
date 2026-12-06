@@ -1,11 +1,11 @@
 {
-  "note": "Independent re-judgment against RFC 4271 Section 5.1.5 ('A BGP speaker MUST NOT include this attribute in UPDATE messages it sends to external peers, except in the case of BGP Confederations [RFC3065].'). Since the prior verdict, only TestRFC4271LocalPrefIncludedForInternalPeers in internal/component/bgp/reactor/rfc4271_test.go changed: commit 4c9f7d0592 narrowed only the 3-line doc comment for its sibling RFC4271-9.1.1-2 tag with no executable statement change. All 9 other tagged units (forward strip including beating an egress filter Set, localPrefAllowedTo predicate, batch/queued announce rails, full-frame wire expectation in test/plugin/local-pref-strip-ebgp.ci, and interop GoBGP checkLocalPrefStrip with negative TestLocalPrefExternalWireViolationRefused) are unchanged, and Ze has no BGP confederation surface. Verdict remains enforced.",
+  "note": "Re-audited against RFC 4271 Section 5.1.5 (\"A BGP speaker MUST NOT include this attribute in UPDATE messages it sends to external peers, except in the case of BGP Confederations [RFC3065].\") after commit 639ee524cb adapted buildBatchAnnounceUpdate calls in TestAnnounceStripsLocalPrefTowardExternalPeer to pass &bgptypes.NLRIBatch. All 10 tagged units across reactor unit tests (forward strip beating filter set, localPrefAllowedTo, batch/queued/builder announce rails), test/plugin/local-pref-strip-ebgp.ci, and interoplab checkLocalPrefStrip + TestLocalPrefExternalWireViolationRefused preserve exact LOCAL_PREF omission toward external peers and retention toward internal peers; Ze has no BGP confederation surface.",
   "requirement_sha": "82f98f8417a1cee3",
   "tests": {
     "internal/component/bgp/reactor/rfc4271_forward_local_pref_test.go::TestForwardLocalPrefStripBeatsAFilterSet": "33e3a14230a4a91e",
     "internal/component/bgp/reactor/rfc4271_forward_local_pref_test.go::TestForwardLocalPrefStrippedToExternalPeer": "33e3a14230a4a91e",
     "internal/component/bgp/reactor/rfc4271_forward_local_pref_test.go::TestLocalPrefAllowedToIsTheOnlyAnswer": "33e3a14230a4a91e",
-    "internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go::TestAnnounceStripsLocalPrefTowardExternalPeer": "130297db967addd6",
+    "internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go::TestAnnounceStripsLocalPrefTowardExternalPeer": "6bfa371dfc4b0d20",
     "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "5fb7fd57e0a480c4",
     "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefOmittedForExternalPeers": "5fb7fd57e0a480c4",
     "internal/le/interoplab/bgp/check_local_pref_negative_test.go::TestLocalPrefExternalWireViolationRefused": "dfe20c37f01b7b9b",
@@ -17,7 +17,7 @@
     "internal/component/bgp/reactor/rfc4271_forward_local_pref_test.go::TestForwardLocalPrefStripBeatsAFilterSet": "c19c725eeb824ac2",
     "internal/component/bgp/reactor/rfc4271_forward_local_pref_test.go::TestForwardLocalPrefStrippedToExternalPeer": "73e599b61c252e0c",
     "internal/component/bgp/reactor/rfc4271_forward_local_pref_test.go::TestLocalPrefAllowedToIsTheOnlyAnswer": "635195b862c7b4e2",
-    "internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go::TestAnnounceStripsLocalPrefTowardExternalPeer": "165f41675250d78c",
+    "internal/component/bgp/reactor/rfc4271_reactor_api_origin_test.go::TestAnnounceStripsLocalPrefTowardExternalPeer": "f1ee5e9d9845292f",
     "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefIncludedForInternalPeers": "fefd154d8ba3c8a8",
     "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271LocalPrefOmittedForExternalPeers": "4b0a4ab61fcb46ea",
     "internal/le/interoplab/bgp/check_local_pref_negative_test.go::TestLocalPrefExternalWireViolationRefused": "20655c76e7c96853",

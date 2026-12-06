@@ -1,9 +1,9 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU": "4e2e1822df356d21",
+    "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU": "24d06cd0eb913bfd",
     "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.syncOnce": "536ea897312fa900"
   },
-  "note": "Independent rejudgment 2026-11-22 after Router Key (type 9) handling was added to RTRSession.handlePDU. RFC 6810 Section 7 requires unprotected TCP transport on port rpki-rtr (323) carrying this document's version-0 binary PDUs. Ze implements unprotected TCP defaulting to port 323, but current handlePDU still rejects initial version-0 PDUs and refuses version-0 downgrade (rtrVersionMin=1), and syncOnce never establishes a version below 1. Adding pduRouterKey handling in handlePDU adds no version-0 protocol support. No test carries this id; the row remains unimplemented.",
+  "note": "Independent re-audit against RFC 6810 Section 7 ('Caches and routers MUST implement unprotected transport over TCP using a port, rpki-rtr (323); see Section 12') after RTRSession.handlePDU added Doctor non-fatal Error Report logging via s.logNonFatalErrorReport (b27a08d04d). Ze implements unprotected TCP defaulting to port 323, but rtrVersionMin remains 1 (rtr_pdu.go), handlePDU refuses version-0 PDUs and version-0 downgrade, and syncOnce never speaks version 0 over that transport. No test carries this id; the row remains an owed version-0 implementation gap (superseded by RFC8210-9-1).",
   "requirement_sha": "de4bab7f792829e2",
   "verdict": "unimplemented"
 }

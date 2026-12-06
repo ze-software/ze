@@ -1,21 +1,21 @@
 {
-  "note": "RFC 4271 Section 9.1.2 requires re-running Phase 2 Route Selection when either the immediate next-hop or the IGP cost to NEXT_HOP changes. TestIGPCostChangeReselectsWithoutAIGP changes only the Loc-RIB interior metric (10->30->5) and verifies runAIGPSelection moves best A->B->A without BGP UPDATEs; TestRFC4271NextHopLossReselectsAndRestorationRecovers and both internal/forked kernel .ci tests verify cover loss and restoration reselect without UPDATEs; TestRFC4271ImmediateNextHopChangeRepeatsSelection changes only the interior route's immediate next hop with unchanged metric, proving reselection runs against the new immediate hop while keeping the still-reachable BGP route intact.",
+  "note": "Re-audited against RFC 4271 Section 9.1.2 (\"If either the immediate next-hop or the IGP cost to the NEXT_HOP (where the NEXT_HOP is resolved through an IGP route) changes, Phase 2 Route Selection MUST be performed again.\") after commit e8457ed0ce migrated rfc4271-next-hop-kernel.ci and rfc4271-next-hop-kernel-forked.ci to bus/kernel syntax and commit 77c8838f90 repointed header comments. TestIGPCostChangeReselectsWithoutAIGP (cost-only 10->30->5 reselection without UPDATEs), TestRFC4271NextHopLossReselectsAndRestorationRecovers + internal/forked kernel .ci tests (cover loss/restoration reselection without UPDATEs), and TestRFC4271ImmediateNextHopChangeRepeatsSelection (immediate next-hop change with constant cost re-runs selection while keeping the reachable route intact) remain intact.",
   "requirement_sha": "893ab89901e0af7d",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc4271_igp_cost_reselect_test.go::TestIGPCostChangeReselectsWithoutAIGP": "5504b4e3e2845724",
-    "internal/component/bgp/plugins/rib/rfc4271_next_hop_reachability_test.go::TestRFC4271NextHopLossReselectsAndRestorationRecovers": "714b8ad402d2e358",
-    "internal/component/bgp/plugins/rib/rfc4271_next_hop_reselection_proof_test.go::TestRFC4271ImmediateNextHopChangeRepeatsSelection": "1ff749c9d06c4051",
-    "internal/component/bgp/plugins/rib/rfc4271_next_hop_reselection_proof_test.go::TestRFC4271ImmediateNextHopChangeRepeatsSelection#2": "1ff749c9d06c4051",
-    "test/plugin/rfc4271-next-hop-kernel-forked.ci": "5cea263b11f61ae2",
-    "test/plugin/rfc4271-next-hop-kernel.ci": "64948ca2f5db639c"
+    "internal/component/bgp/plugins/rib/rfc4271_igp_cost_reselect_test.go::TestIGPCostChangeReselectsWithoutAIGP": "46f835098c4339f5",
+    "internal/component/bgp/plugins/rib/rfc4271_next_hop_reachability_test.go::TestRFC4271NextHopLossReselectsAndRestorationRecovers": "d1b9142ebe89edec",
+    "internal/component/bgp/plugins/rib/rfc4271_next_hop_reselection_proof_test.go::TestRFC4271ImmediateNextHopChangeRepeatsSelection": "0fa0ed1c14827187",
+    "internal/component/bgp/plugins/rib/rfc4271_next_hop_reselection_proof_test.go::TestRFC4271ImmediateNextHopChangeRepeatsSelection#2": "0fa0ed1c14827187",
+    "test/plugin/rfc4271-next-hop-kernel-forked.ci": "3e409257b57d6282",
+    "test/plugin/rfc4271-next-hop-kernel.ci": "465f9ba3c1e1bb02"
   },
   "units": {
     "internal/component/bgp/plugins/rib/rfc4271_igp_cost_reselect_test.go::TestIGPCostChangeReselectsWithoutAIGP": "413a3c67693d4da3",
     "internal/component/bgp/plugins/rib/rfc4271_next_hop_reachability_test.go::TestRFC4271NextHopLossReselectsAndRestorationRecovers": "45a025e7ee4f36fb",
     "internal/component/bgp/plugins/rib/rfc4271_next_hop_reselection_proof_test.go::TestRFC4271ImmediateNextHopChangeRepeatsSelection": "4bad246a863c6c9f",
     "internal/component/bgp/plugins/rib/rfc4271_next_hop_reselection_proof_test.go::TestRFC4271ImmediateNextHopChangeRepeatsSelection#2": "4bad246a863c6c9f",
-    "test/plugin/rfc4271-next-hop-kernel-forked.ci": "5cea263b11f61ae2",
-    "test/plugin/rfc4271-next-hop-kernel.ci": "64948ca2f5db639c"
+    "test/plugin/rfc4271-next-hop-kernel-forked.ci": "3e409257b57d6282",
+    "test/plugin/rfc4271-next-hop-kernel.ci": "465f9ba3c1e1bb02"
   },
   "verdict": "enforced"
 }

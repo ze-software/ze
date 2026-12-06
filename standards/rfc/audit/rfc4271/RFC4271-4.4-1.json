@@ -14,7 +14,7 @@
     "internal/component/bgp/fsm/timer.go::Timers.stopKeepaliveTimerLocked": "1795ad93cbaaf590",
     "internal/component/bgp/fsm/timer.go::jitter": "5fa94c9622af99d2",
     "internal/component/bgp/reactor/peer_settings.go::NewPeerSettings": "8cf94b05c62370f3",
-    "internal/component/bgp/reactor/session.go::NewSession": "03b411c8d83f0681",
+    "internal/component/bgp/reactor/session.go::NewSession": "13c7f93cc075a0b4",
     "internal/component/bgp/reactor/session_bfd_strict.go::Session.advanceAfterOpen": "16df4308e609f230",
     "internal/component/bgp/reactor/session_handlers.go::Session.handleKeepalive": "4bd9ae8fd775c489",
     "internal/component/bgp/reactor/session_negotiate.go::Session.publishNegotiation": "444cc80512736299",
@@ -29,7 +29,7 @@
     "internal/test/sim/sim.go::NewFakeClock": "e997efe2e64185a0",
     "internal/test/sim/sim.go::fakeTimer.Stop": "8f67ed17bbad9914"
   },
-  "note": "Independent re-judgment after 562bc0139d against RFC 4271 Section 4.4 (KEEPALIVE messages MUST NOT be sent more frequently than one per second). writeMessageHeld's new step applies to *message.Notification only; a KEEPALIVE passes unchanged. publishNegotiation still raises a negotiated hold of 1-2 s to 3 s and replaces a configured keepalive at or above the negotiated hold with hold/3; the configured keepalive is whole seconds (reactor/config.go), so no configured interval is sub-second. The tests are unchanged: the positive pins the first and the periodic fire at exactly 1 s with zero jitter at hold 3; the negative checks that hold 3, 30 and 90 fire at hold/3 and never inside the first second, and that hold 0 sends none. The one-shot KEEPALIVEs on OPEN receipt and on BFD strict-mode release (session_bfd_strict.go) are one per transition. Limit of the proof: the tests drive the fsm timer, not publishNegotiation's clamp; a hold of 1 or 2 from the peer is refused before negotiation by the RFC4271-4.2-1 validator negative, not by these tests.",
+  "note": "Re-audited against RFC 4271 Section 4.4 (\"KEEPALIVE messages MUST NOT be sent more frequently than one per second.\") after reactor session/settings updates in cited code units (NewSession context/forwardCondition fields and sendKeepalive comment, Session.publishNegotiation unchanged on hold/keepalive clamping). Timers.StartKeepaliveTimer still enforces max(time.Second, jitter(keepaliveInterval, t.random)) on both initial arm and periodic re-arm, and publishNegotiation clamps negotiated hold of 1-2s to 3s and keepalive >= negotiatedHold to hold/3. TestRFC4271KeepaliveNotFasterThanOnePerSecond (positive) and TestRFC4271KeepaliveIntervalNeverSubSecond (negative) are unchanged and prove the 1s floor at hold 3s/30s/90s and zero periodic keepalives at hold 0.",
   "requirement_sha": "4dee94933d7e1a35",
   "tests": {
     "internal/component/bgp/fsm/rfc4271_test.go::TestRFC4271KeepaliveIntervalNeverSubSecond": "732afd46f5d9b58f",

@@ -1,13 +1,13 @@
 {
   "code": {
-    "internal/component/bgp/reactor/peer_connection.go::Peer.finishCollisionHandoff": "a7ce4ee0ae264f12",
+    "internal/component/bgp/reactor/peer_connection.go::Peer.finishCollisionHandoff": "e2b34e8ad09d6d55",
     "internal/component/bgp/reactor/session.go::Session.peerAdvertisedGRFamilies": "d534a44710245821"
   },
-  "note": "Independent re-judgment against RFC 4724 Section 4.2 ('\"Acting accordingly\" in this context means that the previous TCP session MUST be closed, and the new one retained.') after lint cleanup in rfc4724_collision_test.go (d3fcd1cfd7: dropped unused third return from setupEstablishedGRSession and used !errors.Is(res.err, io.EOF)). Producers finishCollisionHandoff and peerAdvertisedGRFamilies are unchanged. Positive subtest proves finishCollisionHandoff on an Established session with received GR families closes the old TCP socket with 0 bytes / io.EOF (no NOTIFICATION) while retaining the new connection in peer.inbound and keeping it readable/writable (1-byte probe succeeds). Negative subtest without GR families proves the new connection receives NOTIFICATION Cease/Connection Collision (6/7) while oldSession.Conn() remains non-nil.",
+  "note": "Independent re-audit against RFC 4724 Section 4.2 ('\"Acting accordingly\" in this context means that the previous TCP session MUST be closed, and the new one retained') after finishCollisionHandoff added a refuse-by-default comment above Session.CloseWithNotification (f49458370c) and rfc4724_collision_test.go updated its header path to standards/rfc/short/rfc4724.md. Zero code or test logic changed: positive subtest in TestRFC4724EstablishedGRCollisionClosesOldWithoutNotification proves 0 bytes / io.EOF on the old TCP socket and a retained readable/writable new socket in peer.inbound; negative subtest proves NOTIFICATION Cease/Connection Collision (6/7) on the new socket with oldSession.Conn() kept open when GR families are absent.",
   "requirement_sha": "e5b8b1ed907dfc34",
   "tests": {
-    "internal/component/bgp/reactor/rfc4724_collision_test.go::TestRFC4724EstablishedGRCollisionClosesOldWithoutNotification": "21aeefca860bb429",
-    "internal/component/bgp/reactor/rfc4724_collision_test.go::TestRFC4724EstablishedGRCollisionClosesOldWithoutNotification#2": "21aeefca860bb429"
+    "internal/component/bgp/reactor/rfc4724_collision_test.go::TestRFC4724EstablishedGRCollisionClosesOldWithoutNotification": "f1926724c6a937ba",
+    "internal/component/bgp/reactor/rfc4724_collision_test.go::TestRFC4724EstablishedGRCollisionClosesOldWithoutNotification#2": "f1926724c6a937ba"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4724_collision_test.go::TestRFC4724EstablishedGRCollisionClosesOldWithoutNotification": "b410d9d9776a668e",

@@ -1,15 +1,15 @@
 {
-  "note": "Forbidden: hold expiry with no Hold Timer Expired NOTIFICATION. TestRFC4271HoldTimerExpirySendsNotification reads the production hold-expiry write and asserts 21 octets, type NOTIFICATION, code 4, subcode 0; it is red on a bare close or another code. Negative: at 1ms before expiry nothing is written, red on a NOTIFICATION sent early. deadpeer-holddown.ci is byte-exact.",
+  "note": "Re-audited against RFC 4271 Section 8.2.2 Event 10 (\"If the HoldTimer_Expires event occurs (Event 10), the local system: - sends a NOTIFICATION message with the Error Code Hold Timer Expired\") after commit b1eba99cf9 migrated test/plugin/deadpeer-holddown.ci from plugin {} to bus {} syntax. All assertions are unchanged: TestRFC4271HoldTimerExpirySendsNotification asserts exact 21-octet NOTIFICATION code 4 subcode 0 on expiry, TestRFC4271HoldTimerNotYetExpiredSendsNoNotification asserts nothing written 1ms before expiry, and deadpeer-holddown.ci asserts byte-exact FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0015030400 off a real TCP socket before teardown on first hold expiry.",
   "requirement_sha": "0fcc2a581de2f547",
   "tests": {
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271HoldTimerExpirySendsNotification": "4e6d4c69499e564a",
-    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271HoldTimerNotYetExpiredSendsNoNotification": "4e6d4c69499e564a",
-    "test/plugin/deadpeer-holddown.ci": "387298137fcf4127"
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271HoldTimerExpirySendsNotification": "5fb7fd57e0a480c4",
+    "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271HoldTimerNotYetExpiredSendsNoNotification": "5fb7fd57e0a480c4",
+    "test/plugin/deadpeer-holddown.ci": "78d0078c1286be7f"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271HoldTimerExpirySendsNotification": "a5f5277db6e73360",
     "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271HoldTimerNotYetExpiredSendsNoNotification": "d9b1115838dba12a",
-    "test/plugin/deadpeer-holddown.ci": "387298137fcf4127"
+    "test/plugin/deadpeer-holddown.ci": "78d0078c1286be7f"
   },
   "verdict": "enforced"
 }

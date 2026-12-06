@@ -1,13 +1,13 @@
 {
-  "note": "TestRFC8522WellKnownPrefixAndRejections isolates the well-known prefix in both polarities: positive GET /.well-known/looking-glass/v1/routers over TLS asserts StatusOK and jsendSuccess, and negative GET /looking-glass/v1/routers (recOutside) asserts StatusNotFound.",
+  "note": "Re-audited against RFC 8522 Section 2 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request (which still populates req.TLS via rfc8522RequestFrom(..., true)). TestRFC8522WellKnownPrefixAndRejections isolates the /.well-known/looking-glass prefix in both polarities: positive GET /.well-known/looking-glass/v1/routers asserts HTTP 200, no Location redirect, and jsendSuccess; negative GET /looking-glass/v1/routers asserts HTTP 404.",
   "requirement_sha": "a1974089924a4797",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "bb403d4ad4cc6472",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "bb403d4ad4cc6472"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "4883f3c118b5e409",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "4883f3c118b5e409"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "627d40edd72fb0dd",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "627d40edd72fb0dd"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "a4b03f1ee6a1e457",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "a4b03f1ee6a1e457"
   },
   "verdict": "enforced"
 }

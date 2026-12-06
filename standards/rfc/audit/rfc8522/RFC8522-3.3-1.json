@@ -1,13 +1,13 @@
 {
-  "note": "TestRFC8522MandatoryCommands proves both polarities: positive recRouters, recDetails (routers/0), and recCmd (asserting command, href, description, arguments on every cmdList entry plus ping and show route) return StatusOK and jsendSuccess; negative badRouter rejects /v1/routers/1, /v1/routers/abc, /v1/routers/0/extra, and /v1/cmd/extra with StatusBadRequest and jsendError.",
+  "note": "Re-audited against RFC 8522 Section 3.3 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522MandatoryCommands proves both polarities: positive routers, routers/0, and cmd (verifying command, href, description, arguments on every entry plus mandatory ping and show route) return HTTP 200 JSend success; negative /v1/routers/1, /v1/routers/abc, /v1/routers/0/extra, and /v1/cmd/extra return HTTP 400 JSend error.",
   "requirement_sha": "1d598576bade34cf",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "bb403d4ad4cc6472",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "bb403d4ad4cc6472"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "4883f3c118b5e409",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "4883f3c118b5e409"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "c8d2a301ba39ceae",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "c8d2a301ba39ceae"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "058b28250ca158f4",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "058b28250ca158f4"
   },
   "verdict": "enforced"
 }

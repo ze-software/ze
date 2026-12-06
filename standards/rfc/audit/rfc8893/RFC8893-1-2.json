@@ -4,15 +4,15 @@
     "internal/component/bgp/reactor/peer_forward_facts.go::Peer.buildForwardFacts": "c9b6ece78af0ef4c",
     "internal/component/bgp/reactor/peer_settings.go::PeerSettings.SessionFacts": "1a12bbb7f7e6c394"
   },
-  "note": "Independent re-judgment after BGP export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified RFC 8893 Section 1 ('Any AS_PATH modifications resulting in effective origin AS change MUST be taken into account.'), policyview/rpki_origin.go (EffectiveOriginAS), peer_forward_facts.go (buildForwardFacts), peer_settings.go (SessionFacts), and both tagged tests. PeerSettings removed NextHopMode/NextHopAddress, buildForwardFacts switched to export-chain next-hop precomputation while keeping ASOverride and SecondaryAS propagation intact, and live-forward subtests in rfc8893_egress_validation_test.go replaced NextHopMode=NextHopUnchanged with BuiltinNextHopUnchanged. Q1: positive covers all five effective-origin-changing mechanisms (remove-private-as strip to empty -> LocalAS, remove-private-as peer-as replacement -> PeerAS, live-forwarded as-override -> LocalAS, RFC 7705 SecondaryAS on empty AS_PATH, and external raw AS_PATH rewrite); negative verifies live-forwarded as-override and RFC 7705 SecondaryAS flipping to unauthorized origins reject while transit-only as-override preserves rightmost Valid origin. Q2: ignoring any of the five AS_PATH modifications or miscomputing origin AS fails exact accept/reject and socket-output assertions. Q3: VRPs authorize only the expected post-modification origin (or only the stale origin on negative) and BuiltinNextHopUnchanged does not alter AS_PATH. Q4: covers every egress AS_PATH modification mechanism in Ze.",
+  "note": "Independent re-audit against RFC 8893 Section 1 ('Any AS_PATH modifications resulting in effective origin AS change MUST be taken into account') after unified policy statements migrated only-valid from MatchFilterType to StatementFilterType (rfc8893OnlyValidConfig: default deny, accept when rpki-validation-state [ valid ]) and policyview/rpki_origin.go updated comments only. EffectiveOriginAS, buildForwardFacts, and SessionFacts still propagate ASOverride and RFC 7705 SecondaryAS unchanged. Both tagged tests (TestRFC8893ASPathModificationsChangingEffectiveOriginAS positive, TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected negative) keep exact assertions across all five AS_PATH modification mechanisms (remove-private-as strip to empty -> LocalAS, remove-private-as peer-as replacement -> PeerAS, live-forwarded as-override -> LocalAS, RFC 7705 SecondaryAS on empty AS_PATH, and external raw AS_PATH rewrite) plus unauthorized-origin rejection and transit-only as-override control.",
   "requirement_sha": "3032a3a8b3da9688",
   "tests": {
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected": "28dd0e4b7c3ccd49",
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ASPathModificationsChangingEffectiveOriginAS": "28dd0e4b7c3ccd49"
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected": "0349f0cf05925bf6",
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ASPathModificationsChangingEffectiveOriginAS": "0349f0cf05925bf6"
   },
   "units": {
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected": "8336066612f3e2fc",
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ASPathModificationsChangingEffectiveOriginAS": "7b46c60a0d6ae2d3"
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected": "b31e78c8dd32d5f8",
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ASPathModificationsChangingEffectiveOriginAS": "43ab94c11e504b74"
   },
   "verdict": "enforced"
 }

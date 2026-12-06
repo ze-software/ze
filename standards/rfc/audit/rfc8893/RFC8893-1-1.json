@@ -2,23 +2,24 @@
   "code": {
     "internal/component/bgp/plugins/rpki/rpki.go::rPKIPlugin.validateOriginForPolicy": "9a95264d48115775",
     "internal/component/bgp/reactor/egress_inject_filter.go::Peer.captureOriginatedFacts": "528a6f140940b779",
-    "internal/component/bgp/reactor/filter_library.go::Reactor.runPostEgressRPKIValidation": "3c151a7b37fc6fd0",
-    "internal/component/bgp/reactor/filter_ordered.go::Reactor.runEgressPolicyChainASN4ForPeer": "89e3237a2ac2d78b",
-    "internal/component/bgp/reactor/policy_dryrun_library.go::Reactor.traceLibraryChain": "9d6cf4f909552e8b",
+    "internal/component/bgp/reactor/filter_library.go::Reactor.runPostEgressRPKIValidation": "b5a43a5829b2745c",
+    "internal/component/bgp/reactor/filter_ordered.go::Reactor.runEgressPolicyChainASN4ForPeer": "979d1199762720a5",
+    "internal/component/bgp/reactor/policy_dryrun_library.go::Reactor.traceLibraryChain": "ca36032f4ef90a03",
+    "internal/component/bgp/reactor/policy_dryrun_library.go::Reactor.traceLibraryChainWithGroups": "bbdf2f1eaefd8bb0",
     "internal/component/bgp/reactor/stale_readvertise_chain.go::Reactor.runStaleChain": "d0e667f3cab878b9",
     "internal/component/bgp/reactor/stale_readvertise_chain.go::Reactor.runStaleChainWithMeta": "cc8e640ce17b6567"
   },
-  "note": "Independent re-judgment after spec-rfc2545-readvertise-on-condition-flip.md against RFC 8893 Section 1 (\"A validating BGP speaker MUST apply Route Origin Validation policy semantics (see Section 2 of [RFC6811] and Section 4 of [RFC8481]) after applying any egress configuration and policy.\"). Re-read standards/rfc/full/rfc8893.txt Section 1, standards/rfc/short/rfc8893.md, standards/rfc/discrimination/rfc8893/RFC8893-1-1.json, stale_readvertise_chain.go (Reactor.runStaleChain, Reactor.runStaleChainWithMeta, evaluateStaleForwardWholeChain, noteLinkScopeWrite), and all three tagged tests (TestRPKIPluginPublishesOriginValidatorSeam, TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy, TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy). In stale_readvertise_chain.go, Reactor.runStaleChain now delegates to Reactor.runStaleChainWithMeta (now also fingerprinted in code), which adds applyStaleOriginatedNextHop after Pass 1 non-validating policy while preserving skipRPKIValidation=rpkiExport during Pass 1 and running runPostEgressRPKIValidation strictly after all non-validating egress policy, opted readvertise members, and final judges; evaluateStaleForwardWholeChain preserves the same post-egress RPKI ordering after all forwarding and AS_PATH edits; noteLinkScopeWrite only stamps/checks link-scope generation for re-advertisement without touching RPKI validation ordering. The other five cited producers (validateOriginForPolicy, captureOriginatedFacts, runPostEgressRPKIValidation, runEgressPolicyChainASN4ForPeer, traceLibraryChain) and all three tagged positive/negative tests (with verified discrimination records breaking validateOriginForPolicy and runPostEgressRPKIValidation) are unchanged and enforce exact post-egress accept/reject semantics across live forwarding, export chain, stale readvertise, dry-run, originated facts, and the ROA validator seam. Verdict remains enforced.",
+  "note": "Independent re-audit against RFC 8893 Section 1 ('A validating BGP speaker MUST apply Route Origin Validation policy semantics (see Section 2 of [RFC6811] and Section 4 of [RFC8481]) after applying any egress configuration and policy') after unified policy statements (policy.StatementFilterType) and multi-prefix split-group support landed in filter_library.go, filter_ordered.go, policy_dryrun_library.go, and rfc8893_egress_validation_test.go. runPostEgressRPKIValidation preserves Pass-2 post-egress ordering (extending it across split groups via runPostPassAcrossGroups), runEgressPolicyChainASN4ForPeer and runStaleChainWithMeta still skip RPKI validation during Pass 1 and invoke runPostEgressRPKIValidation strictly after non-validating egress policy and final judges, and traceLibraryChain delegates to traceLibraryChainWithGroups with the identical ordering. Both rfc8893_egress_validation_test.go tests migrated drop-invalid from retired MatchFilterType to StatementFilterType (rfc8893DropInvalidConfig) while preserving all exact assertions across export chain ordering, live as-override forwarding, multi-prefix partial drop, stale readvertise, dry-run trace order, SessionFacts/captureOriginatedFacts, and AS_SET OriginNone rejection; TestRPKIPluginPublishesOriginValidatorSeam is unchanged.",
   "requirement_sha": "fd66d767fd60e8ac",
   "tests": {
     "internal/component/bgp/plugins/rpki/rfc8893_policy_seam_test.go::TestRPKIPluginPublishesOriginValidatorSeam": "8ceb85cfe200ee3f",
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy": "28dd0e4b7c3ccd49",
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy": "28dd0e4b7c3ccd49"
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy": "0349f0cf05925bf6",
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy": "0349f0cf05925bf6"
   },
   "units": {
     "internal/component/bgp/plugins/rpki/rfc8893_policy_seam_test.go::TestRPKIPluginPublishesOriginValidatorSeam": "766e8cb729fddf6f",
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy": "03ce724d9af05415",
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy": "d75a73c5ed008e51"
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy": "d2f305741558852e",
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy": "110bae49c71c6c48"
   },
   "verdict": "enforced"
 }

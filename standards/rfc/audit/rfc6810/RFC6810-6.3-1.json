@@ -1,9 +1,9 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU": "4e2e1822df356d21",
+    "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU": "24d06cd0eb913bfd",
     "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.syncOnce": "536ea897312fa900"
   },
-  "note": "Independent rejudgment 2026-11-22 after Router Key (type 9) handling was added to RTRSession.handlePDU. RFC 6810 Section 6.3 requires that on Cache Reset, if there are no more preferred caches, the router MUST issue a Reset Query and get an entire new load from the cache in protocol version 0. Current handlePDU still rejects a version-0 Cache Reset before entering its pduCacheReset branch (rtrVersionMin=1), rejects version-0 downgrade in its code-4 branch, and syncOnce retries only versions 1 through 2. Adding pduRouterKey staging does not reach version-0 Cache Reset recovery. No test carries this id; the declared version-0 gap remains unimplemented.",
+  "note": "Independent re-audit against RFC 6810 Section 6.3 ('If there are no more preferred caches, it MUST issue a Reset Query and get an entire new load from the cache') after RTRSession.handlePDU added Doctor non-fatal Error Report logging via s.logNonFatalErrorReport (b27a08d04d). handlePDU still rejects a version-0 Cache Reset before entering its pduCacheReset branch (rtrVersionMin=1) and refuses version-0 downgrade, and syncOnce retries only versions 1 through 2. No test carries this id; the row remains an owed version-0 implementation gap (superseded by RFC8210-8.3-1).",
   "requirement_sha": "ffe9f790aa8a5991",
   "verdict": "unimplemented"
 }

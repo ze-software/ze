@@ -1,13 +1,13 @@
 {
-  "note": "TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive recPing dispatches exclusively through CommandDispatcher with no Location redirect and recErr verifies backend errors return StatusBadGateway without leaking errRFC8522TestEngineFailed; negative upRec rejects Upgrade: websocket with StatusBadRequest, jsendError, and len(calls) == 0.",
+  "note": "Re-audited against RFC 8522 Section 2 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. TestRFC8522WellKnownPrefixAndRejections proves both polarities: positive recPing dispatches solely through CommandDispatcher with empty Location header and recErr returns HTTP 502 without leaking errRFC8522TestEngineFailed; negative Upgrade: websocket request returns HTTP 400 JSend error with len(calls) == 0.",
   "requirement_sha": "4aba6937c2af7c95",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "bb403d4ad4cc6472",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "bb403d4ad4cc6472"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "4883f3c118b5e409",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "4883f3c118b5e409"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "627d40edd72fb0dd",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "627d40edd72fb0dd"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections": "a4b03f1ee6a1e457",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522WellKnownPrefixAndRejections#2": "a4b03f1ee6a1e457"
   },
   "verdict": "enforced"
 }

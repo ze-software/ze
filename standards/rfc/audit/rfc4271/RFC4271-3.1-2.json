@@ -1,21 +1,21 @@
 {
-  "note": "Re-judged at HEAD against RFC 4271 Section 3.2 (\"The next hop for each of these routes MUST be resolvable via the local BGP speaker's Routing Table.\"). The four tagged functional CI tests (rfc4271-next-hop-kernel.ci, rfc4271-next-hop-kernel-forked.ci, rfc4271-prospective-next-hop-kernel.ci, rfc4271-prospective-next-hop-kernel-forked.ci) run real daemons in both internal and forked bgp-rib placements over TCP BGP sessions. Positive cases prove unresolved higher-LOCAL_PREF inputs cannot become Loc-RIB winners, cover loss withdraws subjects from BGP best, Loc-RIB and all kernel tables, and direct/indirect prospective self-capture excludes and withdraws seeds. Negative cases prove a longer interior host route and independent direct BGP control remain selected in Loc-RIB and installed. Producer rib_next_hop.go (candidateNextHopResolved -> nextHopResolved -> ResolveProspective/prospectiveDistance) enforces the check.",
+  "note": "Re-audited against RFC 4271 Section 3.2 (\"The next hop for each of these routes MUST be resolvable via the local BGP speaker's Routing Table.\") after commit e8457ed0ce migrated the four tagged .ci files (rfc4271-next-hop-kernel.ci, rfc4271-next-hop-kernel-forked.ci, rfc4271-prospective-next-hop-kernel.ci, rfc4271-prospective-next-hop-kernel-forked.ci) from retired plugin/attach/netlink syntax to bus/kernel syntax. All four tests retain identical fixture drivers, TCP BGP sessions, internal and forked bgp-rib placements, and kernel-table assertions proving unresolved and direct/indirect prospective self-capturing routes cannot remain in Loc-RIB or kernel tables while longer interior host routes and direct BGP controls remain installed.",
   "requirement_sha": "c1aa2c8627ec891a",
   "tests": {
-    "test/plugin/rfc4271-next-hop-kernel-forked.ci": "5cea263b11f61ae2",
-    "test/plugin/rfc4271-next-hop-kernel.ci": "64948ca2f5db639c",
-    "test/plugin/rfc4271-prospective-next-hop-kernel-forked.ci": "9402f3522fd0e7a9",
-    "test/plugin/rfc4271-prospective-next-hop-kernel-forked.ci#2": "9402f3522fd0e7a9",
-    "test/plugin/rfc4271-prospective-next-hop-kernel.ci": "c111e0fc4ab5de40",
-    "test/plugin/rfc4271-prospective-next-hop-kernel.ci#2": "c111e0fc4ab5de40"
+    "test/plugin/rfc4271-next-hop-kernel-forked.ci": "3e409257b57d6282",
+    "test/plugin/rfc4271-next-hop-kernel.ci": "465f9ba3c1e1bb02",
+    "test/plugin/rfc4271-prospective-next-hop-kernel-forked.ci": "0604d47041df39d8",
+    "test/plugin/rfc4271-prospective-next-hop-kernel-forked.ci#2": "0604d47041df39d8",
+    "test/plugin/rfc4271-prospective-next-hop-kernel.ci": "6579d62f38e1aaac",
+    "test/plugin/rfc4271-prospective-next-hop-kernel.ci#2": "6579d62f38e1aaac"
   },
   "units": {
-    "test/plugin/rfc4271-next-hop-kernel-forked.ci": "5cea263b11f61ae2",
-    "test/plugin/rfc4271-next-hop-kernel.ci": "64948ca2f5db639c",
-    "test/plugin/rfc4271-prospective-next-hop-kernel-forked.ci": "9402f3522fd0e7a9",
-    "test/plugin/rfc4271-prospective-next-hop-kernel-forked.ci#2": "9402f3522fd0e7a9",
-    "test/plugin/rfc4271-prospective-next-hop-kernel.ci": "c111e0fc4ab5de40",
-    "test/plugin/rfc4271-prospective-next-hop-kernel.ci#2": "c111e0fc4ab5de40"
+    "test/plugin/rfc4271-next-hop-kernel-forked.ci": "3e409257b57d6282",
+    "test/plugin/rfc4271-next-hop-kernel.ci": "465f9ba3c1e1bb02",
+    "test/plugin/rfc4271-prospective-next-hop-kernel-forked.ci": "0604d47041df39d8",
+    "test/plugin/rfc4271-prospective-next-hop-kernel-forked.ci#2": "0604d47041df39d8",
+    "test/plugin/rfc4271-prospective-next-hop-kernel.ci": "6579d62f38e1aaac",
+    "test/plugin/rfc4271-prospective-next-hop-kernel.ci#2": "6579d62f38e1aaac"
   },
   "verdict": "enforced"
 }

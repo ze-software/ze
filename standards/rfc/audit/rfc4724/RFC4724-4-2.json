@@ -1,12 +1,12 @@
 {
   "code": {
     "internal/component/bgp/plugins/gr/gr.go::handleStateEvent": "e7cb0b130901d0f5",
-    "internal/component/bgp/plugins/gr/gr.go::handleStructuredState": "f150c34a7f21ff3c",
+    "internal/component/bgp/plugins/gr/gr.go::handleStructuredState": "c60d21b8d91fcbe0",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownDeferred": "4eb8f02d590623e5",
     "internal/component/bgp/plugins/gr/gr_state.go::onSessionDownPlan": "75fd43c28561b4b2",
     "internal/component/bgp/reactor/peer_close.go::sessionCloseFor": "77c4c0befb43a191"
   },
-  "note": "Independent re-audit after 26d70dfa0d against RFC 4724 Section 4. handleStructuredState still takes onSessionDownPlan's plan, which short-circuits a NOTIFICATION close (rpc.ReasonForbidsRetention) to activated=false; the only change on that branch is dropEarlierRetained, a map deletion, and a prior cycle's purge-stale now reaches every retained connection through dispatchRetained, which for a single restart is the previous connection alone. No retain-routes or mark-stale is sent for a NOTIFICATION close. Tagged roots unchanged: TestRFC4724NotificationCloseRetainsNothing requires zero dispatched commands; TestRFC4724TransportCloseRetains requires exact source-scoped retain-routes and mark-stale for tcp-failure and local-close; the peer_close pair distinguishes Cease from transport loss on a running Peer; the state-manager pair contrasts activation. Sent-NOTIFICATION handling shares sessionCloseFor, covered by the untagged TestSessionCloseForCoversEveryCause, as before.",
+  "note": "Independent re-audit against RFC 4724 Section 4 ('It is noted that the normal BGP procedures MUST be followed when the TCP session terminates due to the sending or receiving of a BGP NOTIFICATION message') after handleStructuredState added clearOpenDecodeFailureForConnection on SessionStateDown and onSessionReestablishedComplete + release-routes on SessionStateUp. The NOTIFICATION branch (rpc.ReasonForbidsRetention) in handleStructuredState, handleStateEvent, and onSessionDownPlan is untouched and still dispatches no retain-routes or mark-stale commands. All 6 tagged tests (gr_state_test.go, rfc4724_close_reason_test.go, peer_close_test.go) are unchanged in body and prove zero retention on NOTIFICATION vs exact source-scoped retain-routes + mark-stale on tcp-failure and local-close.",
   "requirement_sha": "27edc6747b36ca46",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerNotificationBypass": "9f3429deeea442b3",

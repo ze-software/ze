@@ -1,8 +1,8 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "0866a95102444b74"
+    "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "fb4fc74c3ace9c70"
   },
-  "note": "Independent current-source rejudgment, not authored by this judge. Read the complete normative Sections4.1-4.6 and5 context, current requirement/derived ledger, every whole tagged question and actual helpers/producers for this row. Preserve the existing verdict and scope, without claiming whole-RFC conformance. Section4.6 requires NO_EXPORT on the partial-deployment stale delivery. All3whole roots read. Loaded-state and unloaded-state internal non-LLGR inputs require a COMMUNITIES Add operation with exactly four bytes0xffffff01; presence is required independently of the loop, preventing an empty operations list from passing. The LLGR-capable peer is a valid contrast with mods.Len0. Current LLGREgressFilter selects partial delivery by captured IsIBGP and applies exact communityNoExport bytes. These are exact filter-operation assertions, not a newly observed destination wire encoding or machine mutant record.",
+  "note": "Independent re-audit against RFC 9494 Section 4.6 ('The NO_EXPORT community [RFC1997] MUST be attached to the stale routes') after LLGREgressFilter added diagnostic code and fix fields to its latched nil-state warning. No filter modification logic changed. All three tagged tests (TestLLGREgressFilter_IBGPPartial, TestLLGREgressFilter_NilStateDepreferencesIBGP positives; TestLLGREgressFilter_LLGRPeer negative) are unchanged and require exact 4-byte COMMUNITIES Add 0xffffff01 on internal non-LLGR delivery and zero mods for LLGR-capable peers.",
   "requirement_sha": "bc3c13cb72f95a87",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_IBGPPartial": "ae7137c4592b2dfc",

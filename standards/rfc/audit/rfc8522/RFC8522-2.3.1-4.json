@@ -1,11 +1,11 @@
 {
-  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming asserts numeric data.runtime >= 0 via assertRequiredDataFields and pins both lower and upper wallclock-second bounds: [0.01, measured+1ms] on a 15ms dispatch (recSlow) and [0.015, measured+1ms] on a 20ms timeout (recTimeout), catching missing, zero, default-30, or millisecond-scaled values. {single-polarity: positive} holds against source: rfc8522BaseData unconditionally computes now.Sub(start).Seconds() rounded to milliseconds.",
+  "note": "Re-audited against RFC 8522 Section 2.3.1 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming verifies numeric data.runtime >= 0 and bounds wallclock seconds in [0.01, measured+1ms] on a 15ms dispatch and [0.015, measured+1ms] on a 20ms timeout. {single-polarity: positive} holds against rfc8522BaseData unconditionally computing now.Sub(start).Seconds().",
   "requirement_sha": "a0d2a8cea1d16fab",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "bb403d4ad4cc6472"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "4883f3c118b5e409"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "b0452396c9d80a94"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "175fec212960bbaf"
   },
   "verdict": "enforced"
 }

@@ -1,21 +1,21 @@
 {
-  "note": "Re-judged 2026-11-03 by an independent auditor who authored none of ee1025b381. RFC 4271 Section 5.1.4: \"If a BGP speaker is configured to remove the MULTI_EXIT_DISC attribute from a route, then this removal MUST be done prior to determining the degree of preference of the route and prior to performing route selection (Decision Process phases 1 and 2).\" The only change to test/plugin/med-removal-before-decision.ci is its header comment, which the previous verdict flagged as a nit: it named the deleted TestMEDRemovalMechanismIsConfigurable. It now names four live carriers, each read and found to assert what the header says: filter_modify TestHandleFilterUpdateMEDRemoveIsImportOnly (med remove on import, withheld on export), policychain TestExternalMEDRemove (one AttrModSuppress of code 4 on import, no op without a MED, a failed route on export), reactor TestLibraryMEDRemovalFollowsTheChainOrder (the later import member decides, three subtests) and TestLibraryMEDRemovalLeavesNoZeroLengthAttribute (no attribute 4, no zero-length attribute, ORIGIN survives). No option, input, expect or requirement-tag line moved, so the .ci still requires the Adj-RIB-In stored route to carry no MED with the exact ORIGIN, AS_PATH and COMMUNITIES survivors. The other carriers (TestHandleFilterUpdateMEDRemoveIsImportOnly, med-removal-configured.ci, med-removal-export-refused.ci) are unchanged. Verdict unchanged: enforced.",
+  "note": "Re-audited against RFC 4271 Section 5.1.4 (\"If a BGP speaker is configured to remove the MULTI_EXIT_DISC attribute from a route, then this removal MUST be done prior to determining the degree of preference of the route and prior to performing route selection (Decision Process phases 1 and 2).\") after commit ce33b20113 retired bgp-filter-modify and migrated configured MED removal to policy statements. TestStatementMEDRemoveIsImportOnly (policychain/rfc4271_statement_modify_test.go) proves both polarities: import chains with del { med; } compile and emit AttrMED AttrModSuppress (alone or paired with local-preference), while export chains refuse del { med; } at compile time citing RFC 4271 Section 5.1.4. test/plugin/med-removal-before-decision.ci verifies MED is removed in Adj-RIB-In (input to Phase 1/2) while ORIGIN, AS_PATH, and COMMUNITIES survive; test/plugin/med-removal-configured.ci verifies byte-exact MED removal on a route-server client exempt from automatic MED strip; test/plugin/med-removal-export-refused.ci verifies startup refusal (exit 1) when del { med; } is attached to an export chain.",
   "requirement_sha": "ccf89bedacdc9dd9",
   "tests": {
-    "internal/component/bgp/plugins/filter_modify/rfc4271_modify_test.go::TestHandleFilterUpdateMEDRemoveIsImportOnly": "a12413ae460ed2c8",
-    "internal/component/bgp/plugins/filter_modify/rfc4271_modify_test.go::TestHandleFilterUpdateMEDRemoveIsImportOnly#2": "a12413ae460ed2c8",
-    "test/plugin/med-removal-before-decision.ci": "db9f570c6129b29e",
-    "test/plugin/med-removal-before-decision.ci#2": "db9f570c6129b29e",
-    "test/plugin/med-removal-configured.ci": "9f5e7669f875e3a5",
-    "test/plugin/med-removal-export-refused.ci": "4a8da3d70e198e2a"
+    "internal/component/bgp/policychain/rfc4271_statement_modify_test.go::TestStatementMEDRemoveIsImportOnly": "55eb459d1d812fbb",
+    "internal/component/bgp/policychain/rfc4271_statement_modify_test.go::TestStatementMEDRemoveIsImportOnly#2": "55eb459d1d812fbb",
+    "test/plugin/med-removal-before-decision.ci": "0470cb1c9696f752",
+    "test/plugin/med-removal-before-decision.ci#2": "0470cb1c9696f752",
+    "test/plugin/med-removal-configured.ci": "1377329891c63feb",
+    "test/plugin/med-removal-export-refused.ci": "69986ef5aa8cb233"
   },
   "units": {
-    "internal/component/bgp/plugins/filter_modify/rfc4271_modify_test.go::TestHandleFilterUpdateMEDRemoveIsImportOnly": "c79ad47cecfcba29",
-    "internal/component/bgp/plugins/filter_modify/rfc4271_modify_test.go::TestHandleFilterUpdateMEDRemoveIsImportOnly#2": "c79ad47cecfcba29",
-    "test/plugin/med-removal-before-decision.ci": "db9f570c6129b29e",
-    "test/plugin/med-removal-before-decision.ci#2": "db9f570c6129b29e",
-    "test/plugin/med-removal-configured.ci": "9f5e7669f875e3a5",
-    "test/plugin/med-removal-export-refused.ci": "4a8da3d70e198e2a"
+    "internal/component/bgp/policychain/rfc4271_statement_modify_test.go::TestStatementMEDRemoveIsImportOnly": "751c7b5480e32620",
+    "internal/component/bgp/policychain/rfc4271_statement_modify_test.go::TestStatementMEDRemoveIsImportOnly#2": "751c7b5480e32620",
+    "test/plugin/med-removal-before-decision.ci": "0470cb1c9696f752",
+    "test/plugin/med-removal-before-decision.ci#2": "0470cb1c9696f752",
+    "test/plugin/med-removal-configured.ci": "1377329891c63feb",
+    "test/plugin/med-removal-export-refused.ci": "69986ef5aa8cb233"
   },
   "verdict": "enforced"
 }

@@ -1,8 +1,8 @@
 {
   "code": {
-    "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "0866a95102444b74"
+    "internal/component/bgp/plugins/gr/gr_egress.go::LLGREgressFilter": "fb4fc74c3ace9c70"
   },
-  "note": "Independent current-source rejudgment, not authored by this judge. Read the complete normative Sections4.1-4.6 and5 context, current requirement/derived ledger, every whole tagged question and actual helpers/producers for this row. Preserve the existing verdict and scope, without claiming whole-RFC conformance. Section4.6 permits partial delivery only to an internal neighbor. Both whole tests read. The external non-LLGR input requires mods.IsWithdraw; the internal non-LLGR input requires delivered, not withdrawn output modifications including exact NO_EXPORT0xffffff01 and LOCAL_PREF0. Current production uses dest.IsIBGP, the captured session classification, rather than comparing AS numbers; the migrated internal fixture explicitly sets it. Existing owner/physical-connection capability lookup prevents another destination capability from granting this branch. No new machine record or actual socket-wire observation exists for these filter-unit tags.",
+  "note": "Independent re-audit against RFC 9494 Section 4.6 ('The neighbors MUST be internal (Internal BGP (IBGP) or Confederation) neighbors') after LLGREgressFilter added diagnostic code and fix fields to its latched nil-state warning. No decision logic changed: non-LLGR external neighbors are still withdrawn (mods.IsWithdraw) and only internal (dest.IsIBGP) neighbors enter the partial-deployment delivery branch. Both tagged tests (TestLLGREgressFilter_IBGPPartial positive, TestLLGREgressFilter_EBGPNonLLGR negative) are unchanged and assert the exact withdraw vs delivered+modified outcomes.",
   "requirement_sha": "e7ee81b6b57096e6",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_gr_egress_test.go::TestLLGREgressFilter_EBGPNonLLGR": "ae7137c4592b2dfc",

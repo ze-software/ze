@@ -3,9 +3,9 @@
     "internal/component/bgp/plugins/rib/selection_deferral.go::parseSelectionDeferralConfig": "31fc2f86f4297abb",
     "internal/component/bgp/plugins/rib/selection_deferral.go::parseUpdateDelaySecondsValue": "ed335fcbc0d7e543",
     "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.arm": "b25f46f6be549a01",
-    "internal/component/bgp/reactor/update_delay.go::updateDelayHold.arm": "eb8f20388669c802"
+    "internal/component/bgp/reactor/update_delay.go::updateDelayHold.arm": "3a5b3863756ee981"
   },
-  "note": "Independent re-audit against RFC 4724 Section 4.1. TestRFC4724RIBSelectionDeferralPerFamilyAndTimer configures bgp update-delay max-delay using Ze's real string-serialized YANG leaf across two distinct positive values (\"45\" -> held at 44s, released + selected into Loc-RIB + SelectionComplete at 45s; \"90\" -> held at 89s, released + selected at 90s) and \"0\" (negative -> does not arm deferral, selects immediately). TestRFC4724SelectionDeferralTimerAndExclusions likewise proves 45s, 90s, and 0 in reactor updateDelayHold.",
+  "note": "Independent re-audit against RFC 4724 Section 4.1 ('To put an upper bound on the amount of time a router defers its route selection, an implementation MUST support a (configurable) timer that imposes this upper bound') after updateDelayHold.arm changed its held map value type from *Session to heldInitialUpdate (carrying optional deferred peer-up delivery) and header comments updated to standards/rfc/short/rfc4724.md. Timer arming and MaxDelay deadline logic are unchanged. Both pairs of tagged tests (TestRFC4724RIBSelectionDeferralPerFamilyAndTimer in bgp-rib and TestRFC4724SelectionDeferralTimerAndExclusions in reactor) remain unchanged in body and prove configurable 45s and 90s upper bounds plus 0 disabling deferral.",
   "requirement_sha": "cbb447e289521efb",
   "tests": {
     "internal/component/bgp/plugins/rib/rfc4724_selection_deferral_test.go::TestRFC4724RIBSelectionDeferralPerFamilyAndTimer": "cfc540c2cfb1ac9e",

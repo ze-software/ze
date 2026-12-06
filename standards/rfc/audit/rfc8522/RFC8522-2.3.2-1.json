@@ -1,13 +1,13 @@
 {
-  "note": "Positive: TestRFC8522JSendEnvelopeAndTiming exercises 0% ping reachability (recFail) and missing route (recMiss), asserting HTTP 200, exact status \"fail\", strict two-key JSend envelope, and data carrying performed_at, runtime, format text/plain, non-empty output line array, and rate 0 for ping. Negative: reachable ping (recOK) and found route (recRouteOK) assert exact status \"success\" rather than \"fail\".",
+  "note": "Re-audited against RFC 8522 Section 2.3.2 after commit 8951ded4f9 dropped the always-true useTLS arg on rfc8522Request. Positive TestRFC8522JSendEnvelopeAndTiming asserts 0% ping (recFail) and missing route (recMiss) return HTTP 200, exact status \"fail\", strict two-key JSend envelope, performed_at, runtime, format, non-empty output, and rate 0 on ping. Negative reachable ping and found route assert status \"success\", not \"fail\".",
   "requirement_sha": "c40cd4b03db1ccc1",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "bb403d4ad4cc6472",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "bb403d4ad4cc6472"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "4883f3c118b5e409",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "4883f3c118b5e409"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "b0452396c9d80a94",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "b0452396c9d80a94"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming": "175fec212960bbaf",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522JSendEnvelopeAndTiming#2": "175fec212960bbaf"
   },
   "verdict": "enforced"
 }

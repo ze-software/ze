@@ -1,9 +1,9 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU": "4e2e1822df356d21",
+    "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.handlePDU": "24d06cd0eb913bfd",
     "internal/component/bgp/plugins/rpki/rtr_session.go::RTRSession.syncOnce": "536ea897312fa900"
   },
-  "note": "Independent rejudgment 2026-11-22 after Router Key (type 9) handling was added to RTRSession.handlePDU. RFC 6810 Section 5.1 defines Protocol Version as 0 and states of Max Length: 'This MUST NOT be less than the Prefix Length element.' Current handlePDU still refuses initial version-0 data PDUs before parseIPv4Prefix or parseIPv6Prefix because rtrVersionMin remains 1 (rtr_pdu.go); its Unsupported Protocol Version branch refuses downgrade below rtrVersionMin=1, and syncOnce retries only versions 1 through 2. Adding pduRouterKey staging (a v1/v2 PDU unassigned in v0) does not enable version 0. No test carries this id; the row remains an owed version-0 implementation gap with no credit from v1/v2 parser behavior.",
+  "note": "Independent re-audit against RFC 6810 Section 5.1 ('Max Length: An 8-bit unsigned integer denoting the longest prefix allowed by the prefix. This MUST NOT be less than the Prefix Length element') after RTRSession.handlePDU added Doctor non-fatal Error Report logging via s.logNonFatalErrorReport (b27a08d04d). Version handling is unchanged: rtrVersionMin remains 1 (rtr_pdu.go), handlePDU rejects version-0 data PDUs with errRtrUnsupportedProtocol before reaching prefix parsing, refuses version-0 downgrade in its errUnsupportedVersion branch, and syncOnce only loops over versions 2 and 1. No test carries this id; the row remains an owed version-0 implementation gap (superseded by RFC8210-5.1-2).",
   "requirement_sha": "66e805741a47791a",
   "verdict": "unimplemented"
 }
