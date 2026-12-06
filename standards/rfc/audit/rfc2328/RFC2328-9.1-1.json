@@ -1,13 +1,13 @@
 {
-  "note": "Forbidden: the Designated Router for a network not originating its network-LSA. Red: TestRFC2328DROriginatesNetworkLSA fails unless OriginateFromTopology produces a network-LSA for eth1 (where 1.1.1.1 is DR) listing exactly [1.1.1.1 3.3.3.3]. Other polarity: TestRFC2328NonDROriginatesNoNetworkLSA fails if the Backup on eth0 originates one. One clause, both polarities.",
+  "note": "Independent re-judgment against RFC 2328 Section 9.1 (\"DR: ... The router must also originate a network-LSA for the network node.\"). Re-read standards/rfc/full/rfc2328.txt Section 9.1 and internal/plugins/ospf/lsdb/rfc2328_flooding_test.go (TestRFC2328DROriginatesNetworkLSA and TestRFC2328NonDROriginatesNoNetworkLSA). The only change in both units since the prior verdict is passing maxMetricStub=false as the new third argument to db.OriginateFromTopology(rid(\"1.1.1.1\"), false, false). Positive still verifies that DR 1.1.1.1 originates a Type-2 network-LSA for eth1 (10.0.1.1) listing attached routers [1.1.1.1 3.3.3.3]; negative still verifies that Backup on eth0 originates no network-LSA. Both polarities remain isolated and exact. Verdict unchanged: enforced.",
   "requirement_sha": "5c008f2f47472d5d",
   "tests": {
-    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328DROriginatesNetworkLSA": "c4cd81c5b8b7e97a",
-    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NonDROriginatesNoNetworkLSA": "c4cd81c5b8b7e97a"
+    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328DROriginatesNetworkLSA": "96ff713138299abf",
+    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NonDROriginatesNoNetworkLSA": "96ff713138299abf"
   },
   "units": {
-    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328DROriginatesNetworkLSA": "303170d7596ede38",
-    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NonDROriginatesNoNetworkLSA": "c5f2b48b91c4cc3a"
+    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328DROriginatesNetworkLSA": "5dd589d1f80f5ca8",
+    "internal/plugins/ospf/lsdb/rfc2328_flooding_test.go::TestRFC2328NonDROriginatesNoNetworkLSA": "868550e6fbe8e35a"
   },
   "verdict": "enforced"
 }

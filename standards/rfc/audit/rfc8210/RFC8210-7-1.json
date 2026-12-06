@@ -1,13 +1,13 @@
 {
-  "note": "Forbidden: a transport connection on which the router does not speak first with a Reset or Serial Query. TestFirstPDUOnConnectionIsAQuery accepts the connection at a real listener and require.NoError on io.ReadFull of the first PDU (a silent router times out), then asserts buf[1] == pduResetQuery for a fresh session and pduSerialQuery for a resuming one. Row carries {single-polarity: positive}.",
+  "note": "Independent re-judgment against RFC 8210 Section 7 (\"A router MUST start each transport connection by issuing either a Reset Query or a Serial Query.\"). Re-read standards/rfc/full/rfc8210.txt Section 7 and internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery. The only change in the unit since the prior verdict is logging the error received on <-done (commit 3dcab67c2a, errcheck cleanup). The test still accepts a real TCP connection, requires io.ReadFull of the opening PDU to succeed without timeout, and asserts exact protocol version, PDU type (pduResetQuery fresh, pduSerialQuery resuming), length, Session ID, and serial. Row carries valid {single-polarity: positive}. Verdict unchanged: enforced.",
   "requirement_sha": "98981788af06ce75",
   "tests": {
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery": "31df11c2e8885c70",
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery#2": "31df11c2e8885c70"
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery": "14f5a125bb046303",
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery#2": "14f5a125bb046303"
   },
   "units": {
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery": "cd7fc1c865e783f3",
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery#2": "cd7fc1c865e783f3"
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery": "5ace6583e910023c",
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery#2": "5ace6583e910023c"
   },
   "verdict": "enforced"
 }

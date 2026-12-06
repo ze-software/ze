@@ -1,13 +1,13 @@
 {
-  "note": "Forbidden: a new transport on which the router sends nothing first, or something other than a Reset/Serial Query. TestFirstPDUOnConnectionIsAQuery requires io.ReadFull of the first PDU to succeed and asserts buf[1] == pduResetQuery (fresh) and == pduSerialQuery (resuming). Row carries {single-polarity: positive}.",
+  "note": "Independent re-judgment against RFC 8210 Section 8.1 (\"When a transport connection is first established, the router MUST send either a Reset Query or a Serial Query.\"). Re-read standards/rfc/full/rfc8210.txt Section 8.1 and internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery. The only change in the unit since the prior verdict is logging the error received on <-done (commit 3dcab67c2a, errcheck cleanup). Both subtests still verify exact opening Reset Query (fresh) and Serial Query (resuming) wire fields on a freshly established transport. Row carries valid {single-polarity: positive}. Verdict unchanged: enforced.",
   "requirement_sha": "b87d62e0795b6161",
   "tests": {
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery": "31df11c2e8885c70",
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery#2": "31df11c2e8885c70"
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery": "14f5a125bb046303",
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery#2": "14f5a125bb046303"
   },
   "units": {
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery": "cd7fc1c865e783f3",
-    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery#2": "cd7fc1c865e783f3"
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery": "5ace6583e910023c",
+    "internal/component/bgp/plugins/rpki/rtr_session_test.go::TestFirstPDUOnConnectionIsAQuery#2": "5ace6583e910023c"
   },
   "verdict": "enforced"
 }

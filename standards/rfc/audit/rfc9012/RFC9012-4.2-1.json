@@ -1,9 +1,9 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "14172d9784884319",
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "2d2b5a8c82e03a07",
     "internal/core/bgp/attribute/tunnel_encap.go::SubTLVs": "c2a120d98ccff785"
   },
-  "note": "Independent re-judgment against RFC 9012 Section 4.2 (\"In case of such a conflict, the information in the Router's MAC Extended Community MUST be used.\"). Re-read rfc/full/rfc9012.txt Section 4.2 and internal/component/bgp/plugins/rib/rib_bestchange.go at HEAD and diff since 581613edc5. checkRouteBestChange changed only for CIDR aggregate recomputation, bestPeer owner-keyed interner, and learned-vs-local candidate partitioning; scoped search across fib/, sysrib/, and rib/ confirms no attribute-23 encapsulation consumer exists to compare VXLAN/NVGRE Encapsulation sub-TLV MAC against Router's MAC Extended Community. The declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Both guard keys retained. Verdict unchanged: unimplemented.",
+  "note": "Independent re-judgment against RFC 9012 Section 4.2 (\"In case of such a conflict, the information in the Router's MAC Extended Community MUST be used.\"). Re-read standards/rfc/full/rfc9012.txt Section 4.2, standards/rfc/short/rfc9012.md, and internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange; searched internal/plugins/fib/, internal/component/sysrib/, and internal/component/bgp/plugins/rib/. Recent diffs in rib_bestchange.go and tunnel_encap.go add no attribute-23 encapsulation consumer to resolve conflicts between VXLAN/NVGRE Encapsulation sub-TLV MAC and Router's MAC Extended Community. The declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Both guard keys retained. Verdict unchanged: unimplemented.",
   "requirement_sha": "f487da5fee2161d6",
   "verdict": "unimplemented"
 }

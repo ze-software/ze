@@ -1,18 +1,18 @@
 {
   "code": {
-    "internal/component/bgp/reactor/session_coalesce.go::readAndProcessCoalesced": "faf7f3aed4203f49",
+    "internal/component/bgp/reactor/session_coalesce.go::readAndProcessCoalesced": "aa4e42cd2702861e",
     "internal/component/bgp/reactor/session_negotiate.go::prepareNegotiation": "677fd4798e92618c",
     "internal/component/bgp/reactor/session_negotiate.go::publishNegotiation": "444cc80512736299",
-    "internal/component/bgp/reactor/session_read.go::readFrame": "2d04919734555e8e",
+    "internal/component/bgp/reactor/session_read.go::readFrame": "88a21212d4223c82",
     "internal/core/bgp/capability/negotiated.go::Negotiate": "a5e816d5c1e28c2a"
   },
-  "note": "Independent rejudgment 2026-11-24 against RFC 8654 Section 5 (rfc/full/rfc8654.txt): \"A BGP speaker that has the ability to use BGP Extended Messages but has not advertised the BGP Extended Message Capability, presumably due to configuration, MUST NOT accept a BGP Extended Message.\" Verified the sole change since 12ae330a4b (34227d6869): capability.Negotiate added `case *FQDN: neg.PeerFQDN = sanitizeFQDN(cap)`, which touches neither ExtendedMessageRecv nor ExtendedMessageSend. All other four producers (prepareNegotiation, publishNegotiation, readFrame, readAndProcessCoalesced) and all six tagged test entries (TestValidateLengthWithMax #1/#2, TestRFC8654ReceiveLimitFollowsLocalOPEN #1/#2, checkExtendedNeitherRejectFRR, checkExtendedRemoteOnlyRejectFRR) are byte-identical and enforce exact 4096/4097/65535 limits and NOTIFICATION 1/2 based strictly on local capability 6 advertisement. Verdict stands: enforced.",
+  "note": "Independent re-judgment against RFC 8654 Section 5 (\"A BGP speaker that has the ability to use BGP Extended Messages but has not advertised the BGP Extended Message Capability, presumably due to configuration, MUST NOT accept a BGP Extended Message.\"). Re-read standards/rfc/full/rfc8654.txt Section 5 and reviewed diffs across all 5 producers and all 6 tagged test entries since the prior verdict. Producer diffs in session_coalesce.go::readAndProcessCoalesced and session_read.go::readFrame only factored observeReceivedFrame and beginFrameAdmission without changing the ExtendedMessageRecv / MaxMessageLen guard; session_negotiate.go added OPEN 4096-octet validation and ADD-PATH coalescing without altering Extended Message negotiation; capability.Negotiate only added FQDN sanitization. All tagged test units are unchanged (header comment path only). All five producer guard keys retained. Verdict unchanged: enforced.",
   "requirement_sha": "2f0a7ba066004af5",
   "tests": {
     "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax": "4eb31663a97bb3a8",
     "internal/component/bgp/message/header_test.go::TestValidateLengthWithMax#2": "4eb31663a97bb3a8",
-    "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654ReceiveLimitFollowsLocalOPEN": "b5c0e637b6312d80",
-    "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654ReceiveLimitFollowsLocalOPEN#2": "b5c0e637b6312d80",
+    "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654ReceiveLimitFollowsLocalOPEN": "d8443b8267e33c7a",
+    "internal/component/bgp/reactor/rfc8654_directional_session_test.go::TestRFC8654ReceiveLimitFollowsLocalOPEN#2": "d8443b8267e33c7a",
     "internal/le/interoplab/bgp/check_extended_message_scenarios.go::checkExtendedNeitherRejectFRR": "e385d68f3d8d0839",
     "internal/le/interoplab/bgp/check_extended_message_scenarios.go::checkExtendedRemoteOnlyRejectFRR": "e385d68f3d8d0839"
   },

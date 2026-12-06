@@ -1,8 +1,8 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "14172d9784884319"
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "2d2b5a8c82e03a07"
   },
-  "note": "Independent re-judgment against RFC 9012 Section 13 (\"Sub-TLVs of this sort MUST be disregarded.\" followed by \"That is, they MUST NOT affect the creation of the encapsulation header.\"). Re-read rfc/full/rfc9012.txt Section 13 and internal/component/bgp/plugins/rib/rib_bestchange.go at HEAD and diff since 581613edc5. checkRouteBestChange changed only for CIDR aggregate recomputation, bestPeer owner-keyed interner, and learned-vs-local candidate partitioning; scoped search across fib/, sysrib/, and rib/ confirms no attribute-23 encapsulation header consumer exists. The declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Guard key retained. Verdict unchanged: unimplemented.",
+  "note": "Independent re-judgment against RFC 9012 Section 13 (\"Sub-TLVs of this sort MUST be disregarded.\" / \"That is, they MUST NOT affect the creation of the encapsulation header.\"). Re-read standards/rfc/full/rfc9012.txt Section 13, standards/rfc/short/rfc9012.md, and internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange; searched internal/plugins/fib/, internal/component/sysrib/, and internal/component/bgp/plugins/rib/. Recent diffs in rib_bestchange.go add no attribute-23 encapsulation header consumer. The declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Guard key retained. Verdict unchanged: unimplemented.",
   "requirement_sha": "6eb9e53c070a2d18",
   "verdict": "unimplemented"
 }

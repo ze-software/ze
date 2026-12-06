@@ -1,12 +1,12 @@
 {
-  "note": "Independent re-audit against RFC 8671 Section 5.2 ('All mandatory attributes, such as next hop, MUST be either zero or have an empty length if they are unknown at the pre-policy phase completion.') at HEAD. normalizePrePolicyAdjRIBOutBody (bmp_pre_policy_out.go), called on both live handleSenderPrePolicyOut and cacheAdjUpdate, encodes missing ORIGIN/AS_PATH with empty length 0, zero-fills unknown/missing IPv4 NEXT_HOP as 0.0.0.0, encodes unknown MP_REACH_NLRI next hop with length 0 via appendMPReachEmptyNextHop while keeping AFI/SAFI/reserved/NLRI intact, and leaves withdrawals unchanged. Positive TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs verifies all four paths (IPv4 unknown next hop, missing ORIGIN/AS_PATH/NEXT_HOP, IPv6 MP_REACH empty next hop, and primeSender replay) on decoded wire frames. Negative TestRFC8671PrePolicyAdjRIBOutPreservesKnownMandatoryAttrsAndWithdrawals proves known IPv4/IPv6 mandatory attributes are preserved byte-for-byte verbatim and withdrawal-only UPDATEs gain no mandatory attributes.",
+  "note": "Independent re-judgment against RFC 8671 Section 5.2 (\"All mandatory attributes, such as next hop, MUST be either zero or have an empty length if they are unknown at the pre-policy phase completion.\"). Re-read standards/rfc/full/rfc8671.txt Section 5.2 and internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go. In TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs, redundant uint8() casts on PeerFlagO were dropped and the replay subtest added a disconnected sender session (`senders: []*senderSession{newTestSession(t, \"disconnected\", nil)}`) so caching executes with a configured collector. TestRFC8671PrePolicyAdjRIBOutPreservesKnownMandatoryAttrsAndWithdrawals is unchanged. All positive assertions (zeroed IPv4 NEXT_HOP 0.0.0.0, empty-length missing ORIGIN/AS_PATH, IPv6 MP_REACH empty next-hop length 0, primeSender replay keeping zeroed NEXT_HOP) and negative assertions (known attributes conveyed verbatim, withdrawal-only UPDATE gains no mandatory attributes) remain exact. Verdict unchanged: enforced.",
   "requirement_sha": "f664efe918e6b3f0",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs": "0de1712b8ebf48d2",
-    "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutPreservesKnownMandatoryAttrsAndWithdrawals": "0de1712b8ebf48d2"
+    "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs": "faf9fb9cb0900049",
+    "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutPreservesKnownMandatoryAttrsAndWithdrawals": "faf9fb9cb0900049"
   },
   "units": {
-    "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs": "0bc9e5d5fe826126",
+    "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs": "380f73c0ddfddfd9",
     "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutPreservesKnownMandatoryAttrsAndWithdrawals": "cf0acd669d8172ed"
   },
   "verdict": "enforced"

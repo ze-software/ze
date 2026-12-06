@@ -1,19 +1,19 @@
 {
-  "note": "Independent re-judgment on 2026-11-25 against RFC 1997 Well-known Communities ('All routes received carrying a communities attribute containing this value [NO_EXPORT_SUBCONFED] MUST NOT be advertised to external BGP peers (this includes peers in other members autonomous systems inside a BGP confederation).'). Reviewed all diffs since the prior verdict across rfc1997_forward_wellknown_test.go (wkPeer helper Bus wiring update; tagged unit body unchanged) and wellknown-no-advertise-egress.ci (bus/bgp-rib config migration with static 1.1.1.1/32 -> lo, option=needs-linux, external-peer local 127.0.0.13, and comment wording in 1f82b2727d). No action, expect, or reject assertion changed: external peer expects fence 192.0.2.0/24 and rejects NO_EXPORT_SUBCONFED prefix 10.2.0.0/24 in announced and withdrawn scopes while internal peer expects 10.2.0.0/24, paired with unchanged unit tests. Enforcement is unchanged.",
+  "note": "Independent re-judgment against RFC 1997 Well-known Communities (\"NO_EXPORT_SUBCONFED (0xFFFFFF03) All routes received carrying a communities attribute containing this value MUST NOT be advertised to external BGP peers (this includes peers in other members autonomous systems inside a BGP confederation).\"). Re-read standards/rfc/full/rfc1997.txt, test/plugin/wellknown-no-advertise-egress.ci, and diffs across all tagged files since the prior verdict. In wellknown-no-advertise-egress.ci, only the internal peer's fence expect moved from seq=2 to seq=1 to share a seq group with 10.2.0.0/24; internal peer still expects both 10.2.0.0/24 and 192.0.2.0/24, external peer still expects fence 192.0.2.0/24 and rejects 10.2.0.0/24 in announced and withdrawn scopes across the whole connection/linger hold, and the observer enforces exact UPDATE counts. Tagged Go units in rfc1997_forward_wellknown_test.go and rfc1997_wellknown_test.go are unchanged. Verdict unchanged: enforced.",
   "requirement_sha": "2e97581e9ff97478",
   "tests": {
     "internal/component/bgp/reactor/rfc1997_forward_wellknown_test.go::TestForwardNoExportSubconfedSkipsExternalPeerOnly": "3a5d9380438cb774",
     "internal/component/bgp/wireu/rfc1997_wellknown_test.go::TestWellKnownNoExportSubconfedAllowsInternalPeer": "dec76563936c7c9c",
     "internal/component/bgp/wireu/rfc1997_wellknown_test.go::TestWellKnownNoExportSubconfedRefusesExternalPeer": "dec76563936c7c9c",
-    "test/plugin/wellknown-no-advertise-egress.ci": "f6ed39b6b35a89ef",
-    "test/plugin/wellknown-no-advertise-egress.ci#2": "f6ed39b6b35a89ef"
+    "test/plugin/wellknown-no-advertise-egress.ci": "c0348cf20d6a758c",
+    "test/plugin/wellknown-no-advertise-egress.ci#2": "c0348cf20d6a758c"
   },
   "units": {
     "internal/component/bgp/reactor/rfc1997_forward_wellknown_test.go::TestForwardNoExportSubconfedSkipsExternalPeerOnly": "a241dcab4770c262",
     "internal/component/bgp/wireu/rfc1997_wellknown_test.go::TestWellKnownNoExportSubconfedAllowsInternalPeer": "9a5811345372fbe9",
     "internal/component/bgp/wireu/rfc1997_wellknown_test.go::TestWellKnownNoExportSubconfedRefusesExternalPeer": "8fd1df316654acf4",
-    "test/plugin/wellknown-no-advertise-egress.ci": "f6ed39b6b35a89ef",
-    "test/plugin/wellknown-no-advertise-egress.ci#2": "f6ed39b6b35a89ef"
+    "test/plugin/wellknown-no-advertise-egress.ci": "c0348cf20d6a758c",
+    "test/plugin/wellknown-no-advertise-egress.ci#2": "c0348cf20d6a758c"
   },
   "verdict": "enforced"
 }

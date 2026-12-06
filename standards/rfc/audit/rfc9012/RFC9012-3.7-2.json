@@ -1,10 +1,10 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "14172d9784884319",
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "2d2b5a8c82e03a07",
     "internal/component/bgp/reactor/session_tunnel_encap.go::tunnelTLVLayout": "f5585ad13f73f3ad",
     "internal/core/bgp/attribute/tunnel_encap.go::SubTLVs": "c2a120d98ccff785"
   },
-  "note": "Independent re-judgment against RFC 9012 Section 3.7 (\"If included in a BGP UPDATE for any other address family, it MUST be ignored.\"). Re-read rfc/full/rfc9012.txt Section 3.7 and internal/component/bgp/plugins/rib/rib_bestchange.go at HEAD and diff since 581613edc5, plus searched internal/plugins/fib/, internal/component/sysrib/, and internal/component/bgp/plugins/rib/ for any attribute-23 consumer. checkRouteBestChange changed only for CIDR aggregate recomputation, bestPeer owner-keyed interner, and learned-vs-local candidate partitioning. No consumer interprets attribute 23 or its Prefix-SID sub-TLV (type 11) by address family, so opaque receipt still does not satisfy this requirement and the declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. All three guard keys retained. Verdict unchanged: unimplemented.",
+  "note": "Independent re-judgment against RFC 9012 Section 3.7 (\"If included in a BGP UPDATE for any other address family, it MUST be ignored.\"). Re-read standards/rfc/full/rfc9012.txt Section 3.7, standards/rfc/short/rfc9012.md, and internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange; searched internal/plugins/fib/, internal/component/sysrib/, and internal/component/bgp/plugins/rib/ for any attribute-23 consumer. Recent diffs in rib_bestchange.go, session_tunnel_encap.go, and tunnel_encap.go cover doctor error codes, replay ordering locks (bestChangeEmitMu), partial flag handling, and header comment paths only. No consumer interprets attribute 23 or its Prefix-SID sub-TLV (type 11) by address family, so the declared gap under plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. All three guard keys retained. Verdict unchanged: unimplemented.",
   "requirement_sha": "67155b9bc6553dff",
   "verdict": "unimplemented"
 }

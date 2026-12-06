@@ -1,21 +1,21 @@
 {
-  "note": "Re-judged 2026-11-02 by an independent auditor who authored none of the change, over all four carriers. RFC 7947 Section 2.2: \"Optional recognized and unrecognized BGP attributes, whether transitive or non-transitive, SHOULD NOT be updated by the route server (unless enforced by local IXP operator configuration) and SHOULD be passed on to other route server clients.\" Since ce79316b65 Ze's transparency for optional attributes is bgp-rs's inserted export step bgp-rs:transparency (rs/transparency.go rsInsertions on session rs-client true, evaluateRSFilter setting preserve-opaque-attributes), read by both forward rails (forward_rs.go and reactor_api_forward.go treatments bit, forward_body.go forwardWire). The reactor pair (TestRFC7947AllAttributesReachClient, TestRouteServerTransparencyStopsAtOrdinaryPeer) now gets that treatment from a test-only export member, so on its own it would stay green if bgp-rs stopped inserting or setting it; it still proves the engine half byte-exact: well-known ORIGIN, AS_PATH (no prepend), NEXT_HOP, MED and COMMUNITY unchanged toward an rs-client, the preserve branch on the RS rail, and confinement (0xF2 dropped, 0xF1 Partial for the ordinary peer). The bgp-rs half is now carried by test/plugin/bgp-rs-opaque-transparency.ci and its -forked twin (2c7013ba98): receiver A (rs-client) asserted byte-identical to the source UPDATE as exact hex, receiver B (ordinary eBGP) asserted 0xF2 dropped, 0xF1 Partial set and AS prepended, through bgp-rs in-process and forked. Their four hand-written mutants are sound and minimal at the producer: evaluateRSFilter Sets nil gave receiver A 0035 ... E0F103112233 with 0xF2 gone (positive red for the stated reason, both files); rsInsertions also matching rs-client false gave receiver B 0xF2 kept and 0xF1 without Partial (negative red, both files; B keeps the AS prepend, which is engine RSClient behaviour, so the commit's 'byte-identical' wording for B is loose but the red is the claimed leak). Positive inputs are genuinely conforming, negatives violate this requirement's client confinement, and no buffer trips another rule first. Verdict: enforced over the four carriers together.",
+  "note": "Independent re-judgment against RFC 7947 Section 2.2 (\"Optional recognized and unrecognized BGP attributes, whether transitive or non-transitive, SHOULD NOT be updated by the route server (unless enforced by local IXP operator configuration) and SHOULD be passed on to other route server clients.\"). Re-read standards/rfc/full/rfc7947.txt Section 2.2, internal/component/bgp/reactor/rfc7947_consumer_test.go, test/plugin/bgp-rs-opaque-transparency.ci, and test/plugin/bgp-rs-opaque-transparency-forked.ci. In TestRouteServerTransparencyStopsAtOrdinaryPeer, only installLiveNextHop(t, source.Address) was added; client byte-identical attribute assertion and ordinary-peer confinement (attr 242 stripped, attr 241 Partial 0xe0 set) are unchanged. In both .ci files, config migrated to bus { ... } with needs-linux + dummy fib + static lo next-hop and plain-ebgp-receiver local 127.0.0.13 (so ordinary eBGP NEXT_HOP is 127.0.0.13 per RFC 4271 \u00a75.1.3 while still proving AS_PATH prepend, 0xF1 Partial, and 0xF2 absent); receiver A (rs-client) still asserts byte-identical hex. Verdict unchanged: enforced.",
   "requirement_sha": "0f08a7920d99c327",
   "tests": {
-    "internal/component/bgp/reactor/rfc7947_consumer_test.go::TestRFC7947AllAttributesReachClient": "c5173f29b7a754e6",
-    "internal/component/bgp/reactor/rfc7947_consumer_test.go::TestRouteServerTransparencyStopsAtOrdinaryPeer": "c5173f29b7a754e6",
-    "test/plugin/bgp-rs-opaque-transparency-forked.ci": "8f5abd0ed2e7900f",
-    "test/plugin/bgp-rs-opaque-transparency-forked.ci#2": "8f5abd0ed2e7900f",
-    "test/plugin/bgp-rs-opaque-transparency.ci": "105994bcbc33a7b3",
-    "test/plugin/bgp-rs-opaque-transparency.ci#2": "105994bcbc33a7b3"
+    "internal/component/bgp/reactor/rfc7947_consumer_test.go::TestRFC7947AllAttributesReachClient": "264bc4db91a02fbe",
+    "internal/component/bgp/reactor/rfc7947_consumer_test.go::TestRouteServerTransparencyStopsAtOrdinaryPeer": "264bc4db91a02fbe",
+    "test/plugin/bgp-rs-opaque-transparency-forked.ci": "4ed137bd3e0b760c",
+    "test/plugin/bgp-rs-opaque-transparency-forked.ci#2": "4ed137bd3e0b760c",
+    "test/plugin/bgp-rs-opaque-transparency.ci": "c3c44d920b3dc127",
+    "test/plugin/bgp-rs-opaque-transparency.ci#2": "c3c44d920b3dc127"
   },
   "units": {
     "internal/component/bgp/reactor/rfc7947_consumer_test.go::TestRFC7947AllAttributesReachClient": "4b71c044df7e103e",
-    "internal/component/bgp/reactor/rfc7947_consumer_test.go::TestRouteServerTransparencyStopsAtOrdinaryPeer": "6e0a52b63addcc24",
-    "test/plugin/bgp-rs-opaque-transparency-forked.ci": "8f5abd0ed2e7900f",
-    "test/plugin/bgp-rs-opaque-transparency-forked.ci#2": "8f5abd0ed2e7900f",
-    "test/plugin/bgp-rs-opaque-transparency.ci": "105994bcbc33a7b3",
-    "test/plugin/bgp-rs-opaque-transparency.ci#2": "105994bcbc33a7b3"
+    "internal/component/bgp/reactor/rfc7947_consumer_test.go::TestRouteServerTransparencyStopsAtOrdinaryPeer": "27ff14cb1c6b9cf5",
+    "test/plugin/bgp-rs-opaque-transparency-forked.ci": "4ed137bd3e0b760c",
+    "test/plugin/bgp-rs-opaque-transparency-forked.ci#2": "4ed137bd3e0b760c",
+    "test/plugin/bgp-rs-opaque-transparency.ci": "c3c44d920b3dc127",
+    "test/plugin/bgp-rs-opaque-transparency.ci#2": "c3c44d920b3dc127"
   },
   "verdict": "enforced"
 }

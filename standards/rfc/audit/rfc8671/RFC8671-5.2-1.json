@@ -1,13 +1,13 @@
 {
-  "note": "Independent re-audit against RFC 8671 Section 5.2 ('The L flag MUST be set to 0 to indicate pre-policy') at HEAD. peerHeaderFromEvent (bmp_events.go) sets PeerFlagO and clears PeerFlagL for EventKindUpdatePrePolicyOut; replayPeerLocked (bmp_replay.go) emits cached pre-policy routes and pre-policy Adj-RIB-Out EORs with O=1, L=0. Positive TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero drives reload enabling adj-rib-out-pre-policy (asserting bounced pre-policy EOR has PeerFlagO), live handleStructuredEvent over net.Pipe (asserting O=1, L=0, reserved=0), and primeSender replay (asserting replayed route carries O=1, L=0). Negative TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff verifies YANG default false, confirms disabled senders emit nothing for pre-policy Adj-RIB-Out, and confirms post-policy Adj-RIB-Out keeps O=1, L=1 and Adj-RIB-In keeps O=0, L=0 whether pre-policy out is off or on.",
+  "note": "Independent re-judgment against RFC 8671 Section 5.2 (\"The L flag MUST be set to 0 to indicate pre-policy\"). Re-read standards/rfc/full/rfc8671.txt Section 5.2 and internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go (commit dcd5ce5bfb). TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero dropped redundant uint8() casts on uint8 constants PeerFlagO/PeerFlagL; TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff updated the YANG boolean kind comparison from retired gyang.Ybool to compiled model.TypeBoolean and dropped redundant uint8() casts. All positive assertions (O=1, L=0, reserved=0 on live pipe and primeSender replay) and negative assertions (YANG boolean default false, disabled sender emits nothing, post-policy keeps O=1, L=1 and Adj-RIB-In keeps O=0, L=0) are preserved verbatim. Verdict unchanged: enforced.",
   "requirement_sha": "99e25e40e322ae66",
   "tests": {
-    "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff": "0de1712b8ebf48d2",
-    "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero": "0de1712b8ebf48d2"
+    "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff": "faf9fb9cb0900049",
+    "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero": "faf9fb9cb0900049"
   },
   "units": {
-    "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff": "1b5d9ea15deb00d4",
-    "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero": "81699299ba71a269"
+    "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff": "da6c6ea44350e493",
+    "internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go::TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero": "77cac3916231b313"
   },
   "verdict": "enforced"
 }

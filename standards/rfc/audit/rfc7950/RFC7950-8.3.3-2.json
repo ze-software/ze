@@ -1,12 +1,12 @@
 {
   "code": {
     "internal/component/cli/editor_commit.go::validateStagedTree": "7912ef6d1500911d",
-    "internal/component/cli/validator.go::sectionErrors": "7ad1863492a78a90",
+    "internal/component/cli/validator.go::sectionErrors": "5153a5623a4a7f54",
     "internal/component/config/validate_sections.go::ValidateCustomSections": "ead6f2959870e2be",
     "internal/component/config/validate_sections.go::referenceFailures": "e1e55f84309db161",
     "internal/component/config/validate_sections.go::validateCustomSectionsSchema": "2bfeb2c8dc2b3e46"
   },
-  "note": "RFC 7950 Section 8.3.3 requires enforcing all validation constraints at the end of a running or startup datastore edit or copy. LoadConfig runs the refusal walk, validateStagedTree invokes injected pre-commit validation, and sectionErrors invokes ValidateCustomSections on a pruned clone. Its compiled-schema helper still checks registered validation, mandatory leaves and whole-tree references. It does not add validation of when, unique or choice exclusivity. The shipped interface schema declares unique mac/address, which the schema converter carries but this walk does not enforce. The end-of-operation gap still stands under spec-config-yang-when-unique-choice.",
+  "note": "Independent re-judgment against RFC 7950 Section 8.3.3 (\"If the datastore is \"running\" or \"startup\", these constraints MUST be enforced at the end of the <edit-config> or <copy-config> operation.\"). Re-read standards/rfc/full/rfc7950.txt Section 8.3.3, internal/component/cli/validator.go::sectionErrors, and internal/component/config/validate_sections.go::ValidateCustomSections and validateCustomSectionsSchema. Recent diffs in validator.go and validate_sections.go cover pruned activeConfig/candidateKeys addressing, coded GNMI/LG errors, and secret redaction only. None of LoadConfig, validateStagedTree, sectionErrors, or ValidateCustomSections evaluates YANG when, unique, or choice exclusivity constraints, while shipped modules declare unique. The gap under plan/release/fixes/spec-config-yang-when-unique-choice.md stands. All five guard keys retained. Verdict unchanged: unimplemented.",
   "requirement_sha": "9b94aa906a82e0f8",
   "verdict": "unimplemented"
 }

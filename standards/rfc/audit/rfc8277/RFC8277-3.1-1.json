@@ -2,23 +2,23 @@
   "code": {
     "internal/component/bgp/plugins/rib/bestpath.go::SelectBest": "1a85108312068087",
     "internal/component/bgp/plugins/rib/bestpath_selection.go::selectBestCandidates": "a14c6115d5271b89",
-    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "14172d9784884319",
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "2d2b5a8c82e03a07",
     "internal/component/bgp/plugins/rib/rib_bestchange.go::routeIdentity": "3fe1794e12b4a68a",
-    "internal/component/bgp/plugins/rib/rib_commands.go::gatherCandidatesLocked": "0d38ec5a7538747a",
-    "internal/component/bgp/plugins/rib/rib_commands.go::gatherKeyCandidatesForLocked": "5acd0190ad58473c",
+    "internal/component/bgp/plugins/rib/rib_commands.go::gatherCandidatesLocked": "95223f66340c4eeb",
+    "internal/component/bgp/plugins/rib/rib_commands.go::gatherKeyCandidatesForLocked": "3ef781171a1810be",
     "internal/component/bgp/plugins/rib/rib_commands.go::gatherKeyCandidatesLocked": "dd9f55709af6df5d",
-    "internal/component/bgp/plugins/rib/rib_commands.go::gatherPrefixCandidatesForLocked": "b5d9ada7f785ad60",
+    "internal/component/bgp/plugins/rib/rib_commands.go::gatherPrefixCandidatesForLocked": "8f262148ec6e25fc",
     "internal/component/bgp/plugins/rib/rib_commands.go::gatherPrefixCandidatesLocked": "f92d52cfb4df2c1e",
     "internal/component/bgp/plugins/rib/storage/familyrib_opaque.go::RouteKey": "ade35a4de934ef1d",
     "internal/core/bgp/nlri/nlrisplit/prefix_key.go::keyVPN": "88f5b8497f1f9e06"
   },
-  "note": "Independent re-judgment at HEAD (audit-b). RFC 8277 Section 3.1: \"These two routes MUST be considered to be comparable, even if they specify different labels.\" All 4 tagged tests (5 tags) and all 11 producers verified at HEAD: TestLabeledRoutesWithDifferentLabelsAreComparable proves two-session SAFI 4 comparability and label-swap invariance (negative); TestRFC8277AddPathRoutesOnOneSessionAreComparable proves one-session ADD-PATH SAFI 4 comparability; TestAddPathOpaqueMixedModeMeetInOneElection and TestRFC8277VPNAddPathLabelsAreOneElection prove SAFI 128 comparability across plain/ADD-PATH and one-session ADD-PATH.",
+  "note": "Independent re-judgment against RFC 8277 Section 3.1 (\"These two routes MUST be considered to be comparable, even if they specify different labels.\"). Re-read standards/rfc/full/rfc8277.txt Section 3.1 and reviewed diffs across all 4 tagged test units (5 tags) and 11 cited producers since the prior verdict. All tagged test bodies are unchanged (only header comment path updates). Changes in rib_bestchange.go::checkRouteBestChange and rib_commands.go::gather*Candidates* cover stack-backed scratch/unresolved slices, self-next-hop tracking, replay ordering locks, and doctor diagnostics only; none partitions election keys by label. All 11 producer guard keys retained. Verdict unchanged: enforced.",
   "requirement_sha": "688242e75d18672d",
   "tests": {
-    "internal/component/bgp/plugins/rib/rfc8277_addpath_comparable_test.go::TestRFC8277AddPathRoutesOnOneSessionAreComparable": "b23c8a4fe5a3c80c",
+    "internal/component/bgp/plugins/rib/rfc8277_addpath_comparable_test.go::TestRFC8277AddPathRoutesOnOneSessionAreComparable": "8c7edb2da7e59be5",
     "internal/component/bgp/plugins/rib/rfc8277_addpath_opaque_best_per_route_test.go::TestAddPathOpaqueMixedModeMeetInOneElection": "a37f9d65da38636d",
-    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledRoutesWithDifferentLabelsAreComparable": "b65e6897ffc919c6",
-    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledRoutesWithDifferentLabelsAreComparable#2": "b65e6897ffc919c6",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledRoutesWithDifferentLabelsAreComparable": "b025cff1556368a0",
+    "internal/component/bgp/plugins/rib/rfc8277_test.go::TestLabeledRoutesWithDifferentLabelsAreComparable#2": "b025cff1556368a0",
     "internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_addpath_test.go::TestRFC8277VPNAddPathLabelsAreOneElection": "7aa9129dd5876ca8"
   },
   "units": {

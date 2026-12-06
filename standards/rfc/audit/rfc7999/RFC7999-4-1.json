@@ -1,17 +1,17 @@
 {
-  "note": "Independent re-judgment at HEAD against RFC 7999 Section 4 ('Without an explicit configuration directive set by the operator, network elements SHOULD NOT discard traffic destined towards IP prefixes that are tagged with the BLACKHOLE community.'). Verified blackholeRouteTypeForBest/blackholeRouteType (rib_blackhole.go) return routetype.Type(0) when unconfigured or when no community is agreed, and filter_modify/match.go::matchCond.matches fires only on explicitly configured communities. Positives assert exact routetype.Type(0) on both rails for an unconfigured peer (TestBlackholeNotStampedWithoutAgreement) and an authorized peer with no agreed community (TestBlackholeNotStampedWhenNoCommunityAgreedButAuthorizationExists), plus FilterAccept with zero Sets when modify matches only 65001:100 (TestBlackholeCommunityLeavesNextHopAloneWithoutAgreement). Negative proves the counter-case: with explicit match community blackhole configured, filter_modify rewrites next-hop (TestBlackholeCommunityRewritesNextHopWhenAgreed). Q1-Q4 pass.",
+  "note": "Independent re-judgment against RFC 7999 Section 4 (\"Without an explicit configuration directive set by the operator, network elements SHOULD NOT discard traffic destined towards IP prefixes that are tagged with the BLACKHOLE community.\"). Re-read standards/rfc/full/rfc7999.txt Section 4, internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go, and the migrated policy-statement tests in internal/component/bgp/policychain/rfc7999_statement_match_test.go (replacing retired filter_modify). Positives assert exact routetype.Type(0) on both RIB rails for an unconfigured peer and an authorized peer with no agreed community, plus OutcomeAccept and zero ModAccumulator ops in policychain when a statement matches only 65001:100 while the UPDATE carries 65535:666. Negative asserts the counter-case: explicit `when { community [ blackhole ] }` or `65535:666` with `set { next-hop 192.0.2.1 }` rewrites AttrNextHop to 192.0.2.1. Q1-Q4 and polarity isolation pass. Verdict unchanged: enforced.",
   "requirement_sha": "c006b51aa3795b1a",
   "tests": {
-    "internal/component/bgp/plugins/filter_modify/rfc7999_match_test.go::TestBlackholeCommunityLeavesNextHopAloneWithoutAgreement": "1f1a42233f6fbee5",
-    "internal/component/bgp/plugins/filter_modify/rfc7999_match_test.go::TestBlackholeCommunityRewritesNextHopWhenAgreed": "1f1a42233f6fbee5",
     "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeNotStampedWhenNoCommunityAgreedButAuthorizationExists": "40fde84b18ee32d3",
-    "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeNotStampedWithoutAgreement": "40fde84b18ee32d3"
+    "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeNotStampedWithoutAgreement": "40fde84b18ee32d3",
+    "internal/component/bgp/policychain/rfc7999_statement_match_test.go::TestBlackholeCommunityLeavesNextHopAloneWithoutAgreement": "a53f93e0045f407e",
+    "internal/component/bgp/policychain/rfc7999_statement_match_test.go::TestBlackholeCommunityRewritesNextHopWhenAgreed": "a53f93e0045f407e"
   },
   "units": {
-    "internal/component/bgp/plugins/filter_modify/rfc7999_match_test.go::TestBlackholeCommunityLeavesNextHopAloneWithoutAgreement": "25482949b179f6a0",
-    "internal/component/bgp/plugins/filter_modify/rfc7999_match_test.go::TestBlackholeCommunityRewritesNextHopWhenAgreed": "651dc5e9709063b0",
     "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeNotStampedWhenNoCommunityAgreedButAuthorizationExists": "c294b0b1117712e0",
-    "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeNotStampedWithoutAgreement": "63cabbd3663eb2a4"
+    "internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go::TestBlackholeNotStampedWithoutAgreement": "63cabbd3663eb2a4",
+    "internal/component/bgp/policychain/rfc7999_statement_match_test.go::TestBlackholeCommunityLeavesNextHopAloneWithoutAgreement": "36939f85be52f0e5",
+    "internal/component/bgp/policychain/rfc7999_statement_match_test.go::TestBlackholeCommunityRewritesNextHopWhenAgreed": "e9f9e64264566874"
   },
   "verdict": "enforced"
 }

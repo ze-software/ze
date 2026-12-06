@@ -1,19 +1,19 @@
 {
-  "note": "Re-judged 2026-11-14 by an independent auditor who authored none of the change. RFC 7999 Section 3.2: \"A BGP speaker receiving an announcement tagged with the BLACKHOLE community SHOULD add the NO_ADVERTISE or NO_EXPORT community as defined in [RFC1997], or a similar community, to prevent propagation of the prefix outside the local AS.\" The only edit to test/plugin/community-blackhole-noexport-forked.ci since the last judgement is ca5abaf0db, which rewrites the two comment lines above option=env:var=ze_log_bgp_filter_community:value=info to say the forked plugin also receives the dotted key; the option line itself and every input, expect, reject and requirement-tag line are unchanged. The other four tagged units are byte-identical to the last judgement. What the file proves is unchanged: the forked bgp-filter-community answers the ingress chain member and the stored route carries both 65535:666 and 65535:65281. Verdict unchanged: enforced. This is a source rejudgment; the .ci was not re-run by this auditor.",
+  "note": "Independent re-judgment against RFC 7999 Section 3.2 (\"A BGP speaker receiving an announcement tagged with the BLACKHOLE community SHOULD add the NO_ADVERTISE or NO_EXPORT community as defined in [RFC1997], or a similar community, to prevent propagation of the prefix outside the local AS.\"). Re-read standards/rfc/full/rfc7999.txt Section 3.2 and diffs since the prior verdict. test/plugin/community-blackhole-noexport.ci and community-blackhole-noexport-forked.ci changed only by migrating legacy plugin/attach config to bus { endpoint ... } (keeping process separate in the forked twin); all peer wire inputs, expect/reject assertions, and all three tagged Go unit tests in internal/component/bgp/plugins/filter_community/ are unchanged. Verdict unchanged: enforced.",
   "requirement_sha": "d39585bfbbd1e803",
   "tests": {
     "internal/component/bgp/plugins/filter_community/rfc7999_blackhole_guard_test.go::TestRFC7999BlackholeFieldHasReader": "4bbcfd3a57bbed31",
     "internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go::TestRFC7999ReceivedBlackholeRouteGainsThePropagationCommunity": "5bee8846594dbe6a",
     "internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go::TestRFC7999RouteWithoutBlackholeGainsNoPropagationCommunity": "5bee8846594dbe6a",
-    "test/plugin/community-blackhole-noexport-forked.ci": "bc2d1fc9578f20dd",
-    "test/plugin/community-blackhole-noexport.ci": "262b318fb755b525"
+    "test/plugin/community-blackhole-noexport-forked.ci": "2844c27e7be100bc",
+    "test/plugin/community-blackhole-noexport.ci": "3b962c06d5940df9"
   },
   "units": {
     "internal/component/bgp/plugins/filter_community/rfc7999_blackhole_guard_test.go::TestRFC7999BlackholeFieldHasReader": "eacfe9ac70880fbc",
     "internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go::TestRFC7999ReceivedBlackholeRouteGainsThePropagationCommunity": "e89478426e039e95",
     "internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go::TestRFC7999RouteWithoutBlackholeGainsNoPropagationCommunity": "71a267ba2179b3d3",
-    "test/plugin/community-blackhole-noexport-forked.ci": "bc2d1fc9578f20dd",
-    "test/plugin/community-blackhole-noexport.ci": "262b318fb755b525"
+    "test/plugin/community-blackhole-noexport-forked.ci": "2844c27e7be100bc",
+    "test/plugin/community-blackhole-noexport.ci": "3b962c06d5940df9"
   },
   "verdict": "enforced"
 }

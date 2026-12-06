@@ -1,13 +1,13 @@
 {
-  "note": "c22 re-judge. Forbidden: a grace-LSA without the Graceful restart reason TLV (Type=2, Length=1). Positive: same origination unit asserts the literal 00 02 00 01 <reason> 00 00 00 after the period TLV for reason 2 and 0, body exactly 16 octets, so a wrong type number, length or omission goes red (recorded revert of v3 lsa_grace.go::tlvs). Negative under OWNER RULING 2: a period-only (600) v3 Grace-LSA through grInspectV6Update leaves the helper session and its grace end unchanged while the both-TLV control applies 600, isolating the hasReason check (author overlay; recorded revert of ::decodeGraceLSA). Tags moved off the OSPFv2 codec units (D-15).",
+  "note": "Independent re-judgment against RFC 5187 Section 2.2 (\"Graceful restart reason (Type=2, Length=1). ... This TLV MUST always appear in a grace-LSA.\"). Re-read standards/rfc/full/rfc5187.txt Section 2.2 and internal/plugins/ospf/rfc5187_grace_tlv_test.go. The only change in TestRFC5187OriginatedGraceLSACarriesPeriodAndReasonTLVs since the prior verdict is adapting to the two-value return of e.v6OriginateGraceLSA(router, info, tc.period, tc.reason, false); TestRFC5187HelperIgnoresGraceLSAMissingMandatoryTLV is unchanged. Positive still asserts exact installed 16-octet Grace-LSA body ending with 00 02 00 01 <reason> 00 00 00 for reason 2 and 0; negative still asserts grInspectV6Update ignores a peer Grace-LSA lacking the Restart Reason TLV while applying the complete control. Verdict unchanged: enforced.",
   "requirement_sha": "8fd2ecb5b3d69054",
   "tests": {
-    "internal/plugins/ospf/rfc5187_grace_tlv_test.go::TestRFC5187HelperIgnoresGraceLSAMissingMandatoryTLV": "9b3524b8afee74d5",
-    "internal/plugins/ospf/rfc5187_grace_tlv_test.go::TestRFC5187OriginatedGraceLSACarriesPeriodAndReasonTLVs": "9b3524b8afee74d5"
+    "internal/plugins/ospf/rfc5187_grace_tlv_test.go::TestRFC5187HelperIgnoresGraceLSAMissingMandatoryTLV": "adc744fdcfdef481",
+    "internal/plugins/ospf/rfc5187_grace_tlv_test.go::TestRFC5187OriginatedGraceLSACarriesPeriodAndReasonTLVs": "adc744fdcfdef481"
   },
   "units": {
     "internal/plugins/ospf/rfc5187_grace_tlv_test.go::TestRFC5187HelperIgnoresGraceLSAMissingMandatoryTLV": "432a4746e0ebc120",
-    "internal/plugins/ospf/rfc5187_grace_tlv_test.go::TestRFC5187OriginatedGraceLSACarriesPeriodAndReasonTLVs": "be719a1509d006d9"
+    "internal/plugins/ospf/rfc5187_grace_tlv_test.go::TestRFC5187OriginatedGraceLSACarriesPeriodAndReasonTLVs": "01432bd46c6fac3e"
   },
   "verdict": "enforced"
 }

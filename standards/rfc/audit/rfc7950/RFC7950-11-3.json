@@ -1,9 +1,9 @@
 {
   "code": {
-    "internal/le/yang/glue/compiled.go::compileFiles": "e13ccc8de1c018a2",
-    "internal/le/yang/glue/compiled_manifest.go::CheckDaemonYANGInputs": "7abed1e869a408ae"
+    "internal/le/yang/glue/compiled.go::compileFiles": "f8b2061d19fab2e7",
+    "internal/le/yang/glue/compiled_manifest.go::CheckDaemonYANGInputs": "f1a5f95502955b3c"
   },
-  "note": "The rule governs ordering across revisions of published YANG modules. The built-in generator compiles one current source snapshot. It preserves that snapshot's declaration order and does not compare it to previous revisions, so a reordered revision can still build. The authoring-checks spec continues to carry the gap.",
+  "note": "Independent re-judgment against RFC 7950 Section 11 (\"In statements that have any data definition statements as substatements, those data definition substatements MUST NOT be reordered.\"). Re-read standards/rfc/full/rfc7950.txt Section 11 and recent diffs in internal/le/yang/glue/compiled.go::compileFiles and compiled_manifest.go::CheckDaemonYANGInputs. Recent changes pass participantTargets to CompileWithBusParticipants and validate checkoutGeneratorManifestFormat; neither compares data definition statement ordering against prior published revisions. The gap under plan/post-release/engineering/spec-config-yang-authoring-checks.md stands. Both guard keys retained. Verdict unchanged: unimplemented.",
   "requirement_sha": "01c29bfdc98dfa83",
   "verdict": "unimplemented"
 }
