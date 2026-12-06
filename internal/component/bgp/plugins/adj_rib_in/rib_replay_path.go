@@ -105,14 +105,6 @@ func (r *AdjRIBInManager) replayPathCommand(args []string) (string, any, error) 
 	return statusDone, ribevents.ReplayPage{Routes: []rpc.StoredRoute{route}}, nil
 }
 
-// replayFlowSpecs supplies self-owned peer-up replay from the mandatory
-// selecting RIB, never from this optional store's copies. The bounded relay
-// preserves source generation and delegates destination family/session checks
-// and export policy to the same reactor path used by RS and RR replay.
-func (r *AdjRIBInManager) replayFlowSpecs(targetPeer netip.Addr) error {
-	return r.replayFlowSpecsTo(targetPeer, rpc.RelayStoredRouteInput{Destination: targetPeer.String()})
-}
-
 func (r *AdjRIBInManager) replayFlowSpecsTo(targetPeer netip.Addr, input rpc.RelayStoredRouteInput) error {
 	var routes []rpc.StoredRoute
 	for _, key := range ribevents.FlowSpecRoutes() {

@@ -43,13 +43,13 @@ func (r *AdjRIBInManager) rememberValidationPeer(source receivedPeer, connection
 func (r *AdjRIBInManager) validationRouteData(peer receivedPeer, key compactRouteKey, route *RawRoute) map[string]any {
 	identity := r.validationPeers[validationPeerKey{source: peer, connection: route.ConnectionID}]
 	data := map[string]any{
-		"peer": peer.address.String(), "peer-name": identity.Name, "peer-group": identity.Group,
+		routeKeyPeer: peer.address.String(), "peer-name": identity.Name, "peer-group": identity.Group,
 		"local-as":     identity.LocalAS,
 		routeKeyFamily: route.Family.String(), "prefix": key.Prefix.String(),
 		routeKeyAttrHex: route.AttrHex, routeKeyNHopHex: route.NHopHex, routeKeyNLRIHex: route.NLRIHex,
 		routeKeyValidationState: route.ValidationState, routeKeyIneligible: route.Ineligible,
-		"path-id": route.PathID, "msg-id": route.MsgID,
-		"peer-owner": textbuf.StringUint(route.SourceOwner), "connection-id": textbuf.StringUint(route.ConnectionID),
+		routeKeyPathID: route.PathID, "msg-id": route.MsgID,
+		"peer-owner": textbuf.StringUint(route.SourceOwner), routeKeyConnectionID: textbuf.StringUint(route.ConnectionID),
 		"source-receipt": textbuf.StringUint(route.SourceReceipt),
 		"gr-retained":    route.retainedForValidation,
 	}

@@ -471,12 +471,12 @@ func TestFormatSubscriptionRespectsEncoding(t *testing.T) {
 	msg := keepaliveMsg()
 
 	// JSON encoding → JSON output
-	jsonOut := formatMessageForSubscription(encoder, peer, msg, plugin.FormatParsed, plugin.EncodingJSON)
+	jsonOut := formatMessageForSubscription(encoder, peer, &msg, plugin.FormatParsed, plugin.EncodingJSON)
 	require.True(t, strings.HasPrefix(jsonOut, "{"),
 		"json encoding should produce JSON, got: %s", jsonOut)
 
 	// Text encoding → text output
-	textOut := formatMessageForSubscription(encoder, peer, msg, plugin.FormatParsed, plugin.EncodingText)
+	textOut := formatMessageForSubscription(encoder, peer, &msg, plugin.FormatParsed, plugin.EncodingText)
 	require.True(t, strings.HasPrefix(textOut, "peer "),
 		"text encoding should produce text starting with 'peer', got: %s", textOut)
 
@@ -498,8 +498,8 @@ func TestCacheKeyIncludesEncoding(t *testing.T) {
 	msg := keepaliveMsg()
 
 	// Same format (parsed), different encoding — must produce different output.
-	jsonOut := formatMessageForSubscription(encoder, peer, msg, plugin.FormatParsed, plugin.EncodingJSON)
-	textOut := formatMessageForSubscription(encoder, peer, msg, plugin.FormatParsed, plugin.EncodingText)
+	jsonOut := formatMessageForSubscription(encoder, peer, &msg, plugin.FormatParsed, plugin.EncodingJSON)
+	textOut := formatMessageForSubscription(encoder, peer, &msg, plugin.FormatParsed, plugin.EncodingText)
 
 	require.NotEqual(t, jsonOut, textOut,
 		"same format + different encoding should produce different output")

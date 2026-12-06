@@ -22,7 +22,7 @@ func receiptEnvelope(t *testing.T, message *bgptypes.RawMessage, peer string, ch
 	t.Helper()
 	payload := string(format.AppendMessage(nil, &plugin.PeerInfo{
 		Address: netip.MustParseAddr(peer), PeerAS: rpc.RemoteASOf(65001), PeerOwner: message.SourceOwner, ConnectionID: message.SourceConnectionID,
-	}, *message, bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatParsed}))
+	}, message, bgptypes.ContentConfig{Encoding: plugin.EncodingText, Format: plugin.FormatParsed}))
 	metadata := map[string]any{"peer": peer, "peer-owner": message.SourceOwner, "message-id": message.MessageID,
 		"source-policy-epoch": message.SourcePolicyEpoch, "source-receipt": message.SourceReceipt, "reactor-forwarded": message.ReactorForwarded,
 		"fast-path-skipped": message.FastPathSkipped}

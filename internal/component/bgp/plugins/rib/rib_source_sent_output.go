@@ -129,13 +129,11 @@ func (output *ribSourceSentOutput) join(ctx context.Context, r *RIBManager) erro
 			continue
 		}
 		attempt.failure = err
-		var notDispatched *rpc.CachedWriteNotDispatchedError
-		var joined *rpc.CachedWriteJoinedError
-		if errors.As(err, &notDispatched) {
+		if _, ok := errors.AsType[*rpc.CachedWriteNotDispatchedError](err); ok {
 			refused = errors.Join(refused, err)
 			continue
 		}
-		if errors.As(err, &joined) {
+		if _, ok := errors.AsType[*rpc.CachedWriteJoinedError](err); ok {
 			refused = errors.Join(refused, err)
 			continue
 		}

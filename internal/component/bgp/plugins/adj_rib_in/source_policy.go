@@ -235,7 +235,7 @@ func (r *AdjRIBInManager) finalizeSourcePolicy(peer netip.Addr, input rpc.Source
 
 // restoreDenialLocked puts back the source's bound from before an aborted
 // apply: zero means the source held none. MUST hold mu.
-func (r *AdjRIBInManager) restoreDenialLocked(owner uint64, previous uint64) {
+func (r *AdjRIBInManager) restoreDenialLocked(owner, previous uint64) {
 	if previous == 0 {
 		delete(r.policyDenied, owner)
 		return

@@ -512,7 +512,8 @@ func newTestRIBManagerWithInstanceName(t *testing.T, instanceName string) *RIBMa
 	_ = mux.Close()
 	_ = engineEnd.Close()
 	select {
-	case <-runDone:
+	case err := <-runDone:
+		t.Logf("runDone delivered: %v", err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for SDK Run exit")
 	}
@@ -1146,7 +1147,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 			{name: "bound_request_nil_output", run: func(t *testing.T) error {
 				r := setupDirect(t, 5001)
 				r.replaySendHook = func(context.Context, rpc.UpdateRouteInput) (*rpc.UpdateRouteOutput, error) {
-					return nil, nil
+					return nil, nil //nolint:nilnil // the case under test is an engine answer with neither output nor error
 				}
 				st, _, err := r.handleCommand(ribevents.RefeedLocalCommand, "", validArgs)
 				require.Equal(t, statusError, st)

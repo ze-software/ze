@@ -118,7 +118,7 @@ func BenchmarkJSONPath(b *testing.B) {
 
 	for range b.N {
 		// Engine side: format to JSON text.
-		jsonStr := formatMessageForSubscription(encoder, d.peer, d.msg, "parsed", "json")
+		jsonStr := formatMessageForSubscription(encoder, d.peer, &d.msg, "parsed", "json")
 		// Plugin side: parse JSON back to Event.
 		event, parseErr := bgp.ParseEvent([]byte(jsonStr))
 		if parseErr != nil {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -497,13 +498,7 @@ func (s *ribSourceLeases) holdSourceOutput(receipts []uint64, active []*selected
 				continue
 			default:
 			}
-			duplicate := false
-			for _, previous := range lease.outputs {
-				if previous == destination {
-					duplicate = true
-					break
-				}
-			}
+			duplicate := slices.Contains(lease.outputs, destination)
 			if !duplicate {
 				lease.outputs = append(lease.outputs, destination)
 			}

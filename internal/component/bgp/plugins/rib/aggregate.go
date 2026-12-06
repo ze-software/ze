@@ -15,9 +15,9 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/ze-software/ze/internal/component/bgp/textparse"
+	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
@@ -270,22 +270,9 @@ func parseAggregateASN(raw any) (uint32, error) {
 		}
 		return uint32(v), nil
 	case string:
-		if highStr, lowStr, hasDot := strings.Cut(v, "."); hasDot {
-			high, err := strconv.ParseUint(highStr, 10, 16)
-			if err != nil {
-				return 0, fmt.Errorf("invalid asdot ASN %q: %w", v, err)
-			}
-			low, err := strconv.ParseUint(lowStr, 10, 16)
-			if err != nil {
-				return 0, fmt.Errorf("invalid asdot ASN %q: %w", v, err)
-			}
-			return uint32(high)<<16 | uint32(low), nil
-		}
-		n, err := strconv.ParseUint(v, 10, 32)
-		if err != nil {
-			return 0, fmt.Errorf("invalid ASN %q: %w", v, err)
-		}
-		return uint32(n), nil
+		// asn.Parse reads every RFC 5396 spelling (asplain and asdot) and
+		// its error already names the value and the accepted forms.
+		return asn.Parse(v)
 	default:
 		return 0, fmt.Errorf("unsupported ASN type %T", raw)
 	}
@@ -325,7 +312,7 @@ func parseAggregateASN(raw any) (uint32, error) {
 // right-most instance of the desired origin AS for the aggregate."
 func synthesizeAggregate(rule aggregateRule, speaker aggregateSpeaker, localAddrs []netip.Addr, contributors []aggregateContributor) (*synthesizedAggregate, error) {
 	if len(contributors) == 0 {
-		return nil, nil
+		return nil, nil //nolint:nilnil // no contributors means no aggregate; the caller branches on nil
 	}
 
 	// RFC 4271 Section 9.2.2.2: refuse aggregation if MED differs.

@@ -23,6 +23,11 @@ import (
 
 const prePolicyCommand = "show bgp adj-rib-in pre-policy"
 
+// coverageStatusComplete is the coverage status of a family whose retained
+// paths are all present; the answer's "complete" summary tests every family
+// for it.
+const coverageStatusComplete = "complete"
+
 type prePolicySelection struct {
 	peer     string
 	peerAddr netip.Addr
@@ -66,12 +71,12 @@ func readPrePolicySelection(peer string, pipes []sdk.PipeOperation) (prePolicySe
 		}
 		value := pipe.Args[0]
 		switch pipe.Name {
-		case "peer":
+		case routeKeyPeer:
 			selection.peer = value
 			if value == "*" {
 				selection.peer = ""
 			}
-		case "family":
+		case routeKeyFamily:
 			fam, ok := family.LookupFamily(value)
 			if !ok {
 				return prePolicySelection{}, fmt.Errorf("unknown address family %q; use a registered AFI/SAFI such as ipv4/unicast", value)
@@ -144,7 +149,7 @@ func (s *prePolicyStore) snapshot(selection prePolicySelection) (prePolicyView, 
 				}
 			}
 			if !matched && (selection.peer == "" || selection.peer == name) {
-				view.coverage = append(view.coverage, map[string]any{"peer": name, "family": fam.String(), "status": "no-observed-session"})
+				view.coverage = append(view.coverage, map[string]any{routeKeyPeer: name, routeKeyFamily: fam.String(), "status": "no-observed-session"})
 			}
 		}
 	}
@@ -166,15 +171,15 @@ func (v *prePolicyView) addSession(session *prePolicySession, fam family.Family,
 		case routes.refreshing:
 			state = "refreshing"
 		case routes.ready:
-			state = "complete"
+			state = coverageStatusComplete
 		}
 		paths = len(routes.paths)
 	}
 	if !session.snapshotFromOpen && state == "awaiting-initial-routes" {
 		state = "awaiting-full-refresh"
 	}
-	v.coverage = append(v.coverage, map[string]any{"peer": identity.Address.String(), "peer-name": identity.Name,
-		"peer-owner": identity.Owner, "connection-id": identity.Connection, "family": fam.String(), "status": state, "retained-paths": paths})
+	v.coverage = append(v.coverage, map[string]any{routeKeyPeer: identity.Address.String(), "peer-name": identity.Name,
+		"peer-owner": identity.Owner, routeKeyConnectionID: identity.Connection, routeKeyFamily: fam.String(), "status": state, "retained-paths": paths})
 	if routes == nil {
 		return
 	}
@@ -205,7 +210,7 @@ func (s *prePolicyStore) show(peer string, pipes []sdk.PipeOperation) (any, erro
 			cmp.Compare(a.key.identity, b.key.identity), cmp.Compare(a.key.pathID, b.key.pathID))
 	})
 	slices.SortFunc(view.coverage, func(a, b map[string]any) int {
-		return cmp.Or(cmp.Compare(a["peer"].(string), b["peer"].(string)), cmp.Compare(a["family"].(string), b["family"].(string)))
+		return cmp.Or(cmp.Compare(a[routeKeyPeer].(string), b[routeKeyPeer].(string)), cmp.Compare(a[routeKeyFamily].(string), b[routeKeyFamily].(string)))
 	})
 	rows := make([]map[string]any, 0, len(view.paths))
 	type destination struct {
@@ -213,12 +218,13 @@ func (s *prePolicyStore) show(peer string, pipes []sdk.PipeOperation) (any, erro
 		key    string
 	}
 	prefixes := make(map[destination]struct{})
-	for _, held := range view.paths {
+	for i := range view.paths {
+		held := &view.paths[i]
 		rows = append(rows, held.row())
 		prefixes[destination{family: held.family, key: held.key.identity}] = struct{}{}
 	}
 	complete := !slices.ContainsFunc(view.coverage, func(familyStatus map[string]any) bool {
-		return familyStatus["status"] != "complete"
+		return familyStatus["status"] != coverageStatusComplete
 	})
 	return map[string]any{
 		"coverage":         map[string]any{"complete": complete, "families": view.coverage},
@@ -229,15 +235,15 @@ func (s *prePolicyStore) show(peer string, pipes []sdk.PipeOperation) (any, erro
 
 func (held prePolicyViewPath) row() map[string]any {
 	path := held.path
-	row := map[string]any{"peer": held.peer.Address.String(), "peer-name": held.peer.Name, "peer-owner": held.peer.Owner,
-		"connection-id": held.peer.Connection, "family": held.family.String()}
+	row := map[string]any{routeKeyPeer: held.peer.Address.String(), "peer-name": held.peer.Name, "peer-owner": held.peer.Owner,
+		routeKeyConnectionID: held.peer.Connection, routeKeyFamily: held.family.String()}
 	if held.prefix.IsValid() {
 		row["prefix"] = held.prefix.String()
 	} else {
 		row["destination"] = hex.EncodeToString([]byte(held.key.identity))
 	}
 	if held.key.hasPathID {
-		row["path-id"] = held.key.pathID
+		row[routeKeyPathID] = held.key.pathID
 	}
 	profile := attribute.MPNextHopProfile(attribute.AFI(held.family.AFI), attribute.SAFI(held.family.SAFI))
 	if hops, err := profile.DecodeNextHops(attribute.AFI(held.family.AFI), path.nextHop); err == nil && hops.Len() != 0 {
@@ -277,6 +283,9 @@ func appendPrePolicyAttributes(row map[string]any, path prePolicyPath) {
 			}
 		}
 		attributes[name] = map[string]any{"value": value, "optional": flags.IsOptional(), "transitive": flags.IsTransitive(), "partial": flags.IsPartial()}
+		// Only these attributes are also projected as top-level row fields; every
+		// attribute is already in the attributes map above.
+		//exhaustive:ignore
 		switch code {
 		case attribute.AttrASPath, attribute.AttrOrigin, attribute.AttrMED, attribute.AttrLocalPref, attribute.AttrCommunity:
 			if formatter != nil && err == nil && known {

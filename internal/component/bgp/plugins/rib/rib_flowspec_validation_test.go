@@ -1031,7 +1031,9 @@ func TestFlowSpecRedirectConfigSwitchRejudges(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r.installConfig(cfg, false)
+			if err := r.installConfig(cfg, false); err != nil {
+				t.Fatalf("enabled %q: install config: %v", step.enabled, err)
+			}
 		}
 		if got := ribevents.FlowSpecRedirectRefused(key, 3); got != step.refused {
 			t.Fatalf("enabled %q: redirect refused = %v, want %v", step.enabled, got, step.refused)

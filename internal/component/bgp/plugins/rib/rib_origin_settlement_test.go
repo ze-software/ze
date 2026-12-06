@@ -47,7 +47,7 @@ func startOriginSettlementFixture(t *testing.T, ctx context.Context, native bool
 	t.Helper()
 	pluginEnd, engineEnd := net.Pipe()
 	conn := ipc.NewMuxPluginConn(rpc.NewMuxConn(rpc.NewConn(engineEnd, engineEnd)))
-	pluginConn := net.Conn(pluginEnd)
+	pluginConn := pluginEnd
 	var bridge *rpc.DirectBridge
 	if native {
 		bridge = rpc.NewDirectBridge()

@@ -45,12 +45,12 @@ func adjRIBInBusReceives() []rpc.MessageReceiveDecl {
 
 func init() {
 	command.RegisterPipeFilters([]string{prePolicyCommand},
-		command.PipeFilter{Name: "peer", Description: "Filter watched peers by name or address", Argument: command.ArgText},
-		command.PipeFilter{Name: "family", Description: "Filter routes by address family", Argument: command.ArgText},
+		command.PipeFilter{Name: routeKeyPeer, Description: "Filter watched peers by name or address", Argument: command.ArgText},
+		command.PipeFilter{Name: routeKeyFamily, Description: "Filter routes by address family", Argument: command.ArgText},
 		command.PipeFilter{Name: "exact", Description: "Show one exact destination prefix", Argument: command.ArgText},
 	)
 	command.RegisterColumns([]string{prePolicyCommand}, command.ColumnOrder{
-		"peer", "peer-name", "family", "prefix", "destination", "next-hop", "path-id", "as-path", "origin", "local-preference", "med", "community",
+		routeKeyPeer, "peer-name", routeKeyFamily, "prefix", "destination", "next-hop", routeKeyPathID, "as-path", "origin", "local-preference", "med", "community",
 	})
 	reg := registry.Registration{
 		Name:                    "bgp-adj-rib-in",

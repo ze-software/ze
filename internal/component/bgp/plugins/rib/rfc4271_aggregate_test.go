@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -77,9 +78,9 @@ type aggCapture struct {
 func (c *aggCapture) lastChangeFor(pfx netip.Prefix) (ribevents.BestChangeEntry, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for i := len(c.changes) - 1; i >= 0; i-- {
-		if c.changes[i].Prefix == pfx {
-			return c.changes[i], true
+	for _, change := range slices.Backward(c.changes) {
+		if change.Prefix == pfx {
+			return change, true
 		}
 	}
 	return ribevents.BestChangeEntry{}, false
@@ -88,9 +89,9 @@ func (c *aggCapture) lastChangeFor(pfx netip.Prefix) (ribevents.BestChangeEntry,
 func (c *aggCapture) lastCommandContaining(substr string) (string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for i := len(c.commands) - 1; i >= 0; i-- {
-		if strings.Contains(c.commands[i], substr) {
-			return c.commands[i], true
+	for _, command := range slices.Backward(c.commands) {
+		if strings.Contains(command, substr) {
+			return command, true
 		}
 	}
 	return "", false
