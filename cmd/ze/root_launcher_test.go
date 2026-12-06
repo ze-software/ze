@@ -33,6 +33,9 @@ func TestRootLaunchersBuildMissingBinary(t *testing.T) {
 	root := personalityRepoRoot(t)
 	const leTags = "ze_le,ze_alpha,ze_beta"
 	const zeTags = "ze_core,ze_distro,ze_alpha,ze_beta"
+	// zem builds from the script's own tag line and never reads the fixture's
+	// manifest, so ze_alpha and ze_beta must not reach its build.
+	zemBuildTags := strings.Join(zemTags(t, root), ",")
 
 	tests := []struct {
 		name      string
@@ -47,6 +50,8 @@ func TestRootLaunchersBuildMissingBinary(t *testing.T) {
 		{name: "le named build uses the live checkout", launcher: "le", wantTags: leTags, named: true},
 		{name: "ze cold start", launcher: "ze", wantTags: zeTags},
 		{name: "ze native admission", launcher: "ze", wantTags: zeTags, admitWith: true},
+		{name: "zem cold start", launcher: "zem", wantTags: zemBuildTags},
+		{name: "zem native admission", launcher: "zem", wantTags: zemBuildTags, admitWith: true},
 	}
 
 	for _, tt := range tests {
@@ -119,7 +124,7 @@ func TestRootLaunchersBuildMissingBinary(t *testing.T) {
 				}
 			}
 
-			if tt.launcher == "ze" {
+			if tt.launcher != "le" {
 				toolchain := checkoutToolchain(t, root)
 				if !tt.admitWith {
 					// Bootstrap selects the pin, then the build keeps that tree
@@ -147,9 +152,9 @@ func TestRootLaunchersBuildMissingBinary(t *testing.T) {
 			admissionRecord := filepath.Join(fixture, "admission.record")
 			if tt.admitWith {
 				wantAdmission := []string{
-					"job", "run", "label", "ze-build", "command",
+					"job", "run", "label", tt.launcher + "-build", "command",
 					"go", "build", "-tags", tt.wantTags, "-o",
-					filepath.Join(fixture, "bin", "ze"), "./cmd/ze",
+					filepath.Join(fixture, "bin", tt.launcher), "./cmd/ze",
 				}
 				assertLauncherRecord(t, admissionRecord, wantAdmission)
 			} else if _, statErr := os.Stat(admissionRecord); !errors.Is(statErr, os.ErrNotExist) {
@@ -161,7 +166,7 @@ func TestRootLaunchersBuildMissingBinary(t *testing.T) {
 
 func TestRootLaunchersExecExistingBinaryWithoutRebuild(t *testing.T) {
 	root := personalityRepoRoot(t)
-	for _, launcher := range []string{"le", "ze"} {
+	for _, launcher := range []string{"le", "ze", "zem"} {
 		t.Run(launcher, func(t *testing.T) {
 			fixture := launcherFixture(t, root, launcher)
 			if launcher == "le" {

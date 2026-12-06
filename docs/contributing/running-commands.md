@@ -1272,7 +1272,8 @@ link (see "A verify worktree shares that cache" below), are ONE cache. The
 step runs in three places, because the `le` and `ze` scripts build their binary
 before any le binary exists: the `le` script's `ensure_cache_link` ahead of
 `build_le`'s `mkdir`, the same function in the root `ze` script ahead of the
-`GOCACHE` it builds `bin/ze` through, and `ensureCacheLink` in le's `run`
+`GOCACHE` it builds `bin/ze` through (or `bin/zem`, when it runs as `zem`, the
+root link to the same script), and `ensureCacheLink` in le's `run`
 (`internal/le/register.go`), ahead of the patched GOROOT that creates
 `cache/stdpatch`. The last covers a `bin/le` started directly, such as in a
 git-archive export. `TestLauncherLinkMatchesCacheTarget` (`internal/le/scratch`)
@@ -2816,7 +2817,30 @@ by `xargs` or `find -exec` after a command that names a governed tree, one
 handed its files by `$(find plan ...)`, and, after a `cd` or `pushd` into a
 governed tree, any in-place editor or a relative redirect, `tee`, copy or move
 target. A read into scratch passes, because the scratch variable never held a
-governed path: `grep x plan/a.md > "$S/out"` is free. A file list read from a
+governed path: `grep x plan/a.md > "$S/out"` is free. An awk comparison is no
+redirect: in a call typed as `awk`, a `>` before the first `{` of its
+single-quoted program, with no `"` before that `{`, is read as the comparison
+it is, since awk redirects only from a print inside an action, so
+`cd plan/journal; awk 'NR>2{print $2}' f` passes (`awkComparisonsMasked`,
+`bash_governed_redirect.go`). The guard reads this from the syntax tree and
+never asks the reader set. A `>` inside an action (`{print > "x.md"}`), in a
+`-v` value, in an awk string a `system()` or getline runs, or on a line with
+a node of any kind but the plain ones (`awkMaskDefeated`, refuse by default)
+is read as before. The plain kinds are a statement, a pipe or list, a group,
+a subshell, a command substitution, a word, a literal, a quoted string, a
+comment, a redirection with a digit descriptor, a plain parameter, and a
+call whose literal command word is no builtin of `awkNameBinders` (`eval`,
+`alias`, `hash`, `source`, `read`, `export`, `wait` and the rest). So a loop
+variable, arithmetic, `[[`, a coprocess, a function, a declaration, any
+assignment, an expansion with an operator, slice or index, an indirect
+`${!x}` and a named descriptor (`{PATH}>`) each keep the line read as
+before, and so does a parameter that reads the line's own text back (`$_`,
+`$BASH_EXECUTION_STRING`, `$ZSH_EXECUTION_STRING`, `$BASH_COMMAND`, `$$`,
+`$PPID`), so `awk 'echo hi>plan/a.md' </dev/null; sh -c "$_"` stays refused.
+Not seen: a masked line that reads its own text back by a route no node
+shows, such as `ps` without `$$` (`ps -ef | grep awk | sh`) or `/proc/self`
+reached another way, and a `cd` into a directory where a relative `PATH`
+entry finds another `awk`. A file list read from a
 file that is not itself governed, such as `sed -i x $(cat list.txt)`, is not
 seen. Reading stays free: `grep`, `cat`, `sed -n` and `./le commit create file plan/spec-x.md
 dry-run` bind on the write, not on the path.

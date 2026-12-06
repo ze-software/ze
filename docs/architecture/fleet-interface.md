@@ -3,8 +3,8 @@
 The fleet interface is the web interface an operator uses to see and manage
 every device a hub manages. It is served by the web server under `/fleet/`.
 This page describes its package, how it reads its data, the two build tags
-that decide whether it is linked and whether it is served, and how a review
-build is made.
+that decide whether it is linked and whether it is served, and how `./zem`
+builds and starts the fleet manager to review it.
 
 The interface is being built as a prototype first: the real routes, shell and
 markup, reading a sample estate. No page acts on a real estate yet.
@@ -626,7 +626,7 @@ lists no fleet entry. That is every shipped build today.
 | Tag | In `feature-gates.txt` | Links | Set by |
 |-----|------------------------|-------|--------|
 | `ze_fleet_ui` | Yes | `internal/component/web/fleetui`, through `cmd/ze/hub/register_fleet_ui.go` (`//go:build ze_web && ze_fleet_ui`) | Every standard build, like every gate |
-| `ze_fleet_ui_sample` | No | `internal/component/web/fleetui/sample/register`, and through it the sample, by `cmd/ze/hub/register_fleet_ui_sample.go` (`//go:build ze_web && ze_fleet_ui && ze_fleet_ui_sample`) | A review build only |
+| `ze_fleet_ui_sample` | No | `internal/component/web/fleetui/sample/register`, and through it the sample, by `cmd/ze/hub/register_fleet_ui_sample.go` (`//go:build ze_web && ze_fleet_ui && ze_fleet_ui_sample`) | A review build only, such as `./zem` |
 
 `ze_fleet_ui` is a dependent gate: the package nests under the web package, so
 it exists only in a `ze_web` build. Neither package carries a source build
@@ -645,35 +645,61 @@ development tooling, and no shipped `ze` links le.
 <!-- source: cmd/ze/hub/register_fleet_ui_sample.go -- the tagged blank import -->
 <!-- source: cmd/ze/fleet_sample_absent_test.go -- TestShippedZeLinksNoFleetSample -->
 
-## Making and starting a review build
+## Building and starting the fleet manager: `./zem`
 
-A review build is the distro daemon with the sample tag added, built into a
-scratch directory. It never replaces `bin/ze`.
-
-```
-scratch=$(./le session scratch ensure)
-tags="ze_core ze_distro $(awk '$1 ~ /^ze_/ {print $1}' feature-gates.txt | sort -u | tr '\n' ' ')ze_fleet_ui_sample"
-./le job run label fleet-review-build command go build -tags "$tags" -o "$scratch/ze-fleet-review" ./cmd/ze
-```
-
-The tag list is the recipe of `docs/contributing/running-commands.md`, "A bare
-`go test` is not `./le test unit`", with `ze_distro` and the sample tag added.
-
-Start it web-only and without login, with its configuration directory in
-scratch:
+A review build is any build that carries the sample tag. `./zem` builds and
+starts one, the fleet manager: the same `cmd/ze` as `ze`, with only the core,
+the web and SSH servers and the fleet pages, and no protocol. It is a
+developer build and is never shipped.
 
 ```
-ZE_CONFIG_DIR="$scratch/fleet-review-config" "$scratch/ze-fleet-review" start --web <port> --web-only --insecure-web
+./zem
 ```
+
+`zem` is a link to the root `ze` script, which reads the name it runs under to
+choose what it builds. Its tags are the one `zem_tags=` line of that script:
+`ze_core ze_web ze_ssh ze_fleet_ui ze_fleet_ui_sample`. It does not read
+`feature-gates.txt`. Like `./ze`, it builds `bin/zem` only when that file is
+missing, so remove `bin/zem` to build it again after a change.
+`TestZemLinksOnlyItsOwnGates` lists the dependencies of that build and refuses
+every package the manifest gates behind a tag outside the line.
+<!-- source: ze -- the zem_tags line, the case on the launcher name -->
+<!-- source: cmd/ze/zem_test.go -- zemTags, TestZemLinksOnlyItsOwnGates -->
+
+The manager keeps its own store in `tmp/zem`: every `./zem` call sets
+`ZE_CONFIG_DIR` to it, so `./zem <command>` runs `bin/zem <command>` against
+the manager and never against a `ze` daemon of the same user. The first `./zem`
+with no argument creates the store, and no later one changes it:
+
+| Step | What it does |
+|------|--------------|
+| `ze init` | Creates the account `admin` with a random password, the SSH listener `127.0.0.1:7022` and the name `zem-hub` |
+| `ze config import --yes --name zem-hub.conf` | Replaces the config init wrote, which holds this host's interfaces, with a starter hub config: SSH on port 7022, the hub listener `local` on port 7790, and the fleet listener `remote-fleet` on port 7791 with the two example devices `edge-lon` and `edge-par`. Every secret is random |
+| `tmp/zem/admin-password` | Saves the password, readable only by its owner. It is written last, so a store without it is unfinished: `./zem` refuses it and prints the `rm -rf` that removes it |
+
+The script holds no credential: each one is made at that first start.
+<!-- source: ze -- create_zem_store, zem_hub_config, zem_store_unfinished -->
+<!-- source: cmd/ze/zem_test.go -- TestZemFirstStartCreatesItsStoreOnce, TestZemRefusesAnUnfinishedStore -->
+
+`./zem` then starts the daemon from inside `tmp/zem` with
+`start --web 7443 --insecure-web`. The working directory matters: the PKI
+legacy guard reads the directory of the start, and an old `meta/ca/` in the
+checkout root disables the managed listener (`docs/architecture/pki/pki-store.md`).
+<!-- source: internal/component/pki/local_ca_legacy_unix.go -- CheckLegacyLocalCA -->
 
 | Option | Effect |
 |--------|--------|
-| `--web-only` | Starts the web interface alone, with no daemon. It still mounts every registered web route |
+| `--web 7443` | Serves the web interface over HTTPS on port 7443 beside the daemon |
 | `--insecure-web` | Binds to `127.0.0.1` only and replaces the login with a fixed account named `insecure`, so the authenticated wrap lets every request through |
 | `ZE_CONFIG_DIR` | The `ze.config.dir` setting. The directory must hold a store, which `ze init` creates: the web server does not start without one |
 
-The interface is then at `/fleet/` on `127.0.0.1:<port>`. The browser test
-harness starts its web server the same way, and seeds the store itself.
+The fleet pages are then at `https://127.0.0.1:7443/fleet/`. They show the
+sample estate, because the sample is the only data source today: the hub's
+own devices are listed by `./zem show fleet devices` and the other
+`./zem show fleet` commands, which log in with the stored account. The browser
+test harness starts a web-only server (`--web-only`) and seeds its store
+itself.
+<!-- source: ze -- the zem branch before the final exec -->
 <!-- source: cmd/ze/ze_core_start.go -- the --web, --web-only and --insecure-web handling -->
 <!-- source: cmd/ze/hub/service_web.go -- runWebOnly, startWebServer -->
 <!-- source: internal/component/web/auth.go -- InsecureMiddleware -->

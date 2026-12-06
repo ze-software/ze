@@ -55,7 +55,9 @@ func TestShippedZeLinksNoFleetSample(t *testing.T) {
 }
 
 // TestFleetSampleTagLinksTheSample lists the dependencies of the distro
-// flavor with the sample tag added, which is the review build.
+// flavor with the sample tag added, which is a review build.
+// TestZemLinksOnlyItsOwnGates (zem_test.go) covers ./zem, the review build
+// the root ze script makes.
 //
 // It is the other half of the test above: the tag that no shipped build sets
 // is the one that links both sample packages, through
