@@ -11,6 +11,22 @@ count-only assertions, wrapper struct pattern, plugin placement anchor bias).
 - [user_trust_and_delegation.md](user_trust_and_delegation.md) - User trusts Claude with hard, long work and delegates the difficult parts. Honor that trust with thoroughness.
 - [user_profile_expertise.md](user_profile_expertise.md) - 20+yr director/engineer, real-time high-perf (asm/C, Python), ExaBGP author. Requests are expert judgment, not "instinct": no praise, no second-guessing.
 
+## Public: what never goes here
+
+This folder is tracked and pushed, so it is public. Never record private work
+here (`plan/private/`, or anything Thomas says is not public). Its notes stay
+under `plan/private/`. Facts other agents need about the development machines
+belong here or in `ai/owner/machines.md`.
+
+Owner rules for agent behaviour live in `ai/META-DECISIONS.md` as plain rules,
+never here, and are never cited by a label.
+
+## Project knowledge
+
+- [ls-wc-counts-are-inflated.md](ls-wc-counts-are-inflated.md) - `ls <dir> | wc -l` is off by one here; use `find` before stating a file count
+- [lsp-diagnostics-not-tree-state.md](lsp-diagnostics-not-tree-state.md) - pushed compile errors include tmp/ worktrees; confirm with go vet + git status
+- [ze-agent-spawn-gate-wording.md](ze-agent-spawn-gate-wording.md) - keyword gate on agent briefs is gone since 2026-09-26; write briefs plainly
+
 ## Reference
 
 - [reference_discord_bot.md](reference_discord_bot.md) - Discord bot in ~/Unix/bin/discord.sh; weekly style and archives under `website/changes/discord/`; publish with `./le weekly`
