@@ -128,40 +128,48 @@ func runProcessCleanupHooks(processName string) {
 // peerNodeName is the container keyword every peer command hangs off.
 const peerNodeName = "peer"
 
+// peerSelectorLeaf is the leaf name an executable `peer` container declares
+// when it accepts a peer selector directly after `peer`.
+const peerSelectorLeaf = "selector"
+
 // bgpPathKeyword is the `bgp` an operator TYPES, which is a separate fact from
 // the config root of the same name and from the plugin that declares it.
 const bgpPathKeyword = "bgp"
 
 // PeerKeywords is what the BGP `peer` containers declare, and which of those
-// words an operator can type IMMEDIATELY after `peer`. The two are separate
-// questions and a caller asks one of them: a word can be a peer keyword and
-// still be safe as a peer name.
+// words an operator can type IMMEDIATELY after `peer` in a slot that also
+// accepts a peer selector. The two are separate questions and a caller asks one
+// of them: a word can be a peer keyword and still be safe as a peer name.
 type PeerKeywords struct {
 	// Declared is every keyword any BGP `peer` container declares, whatever the
 	// operator must type before it. A name absent from this set names no peer
 	// command at all.
 	Declared map[string]bool
 	// Colliding is the subset an operator types straight after `peer`, with no
-	// value in between. A peer NAME from this set stands in the same slot as
-	// the word, so config validation refuses it.
+	// value in between, under a `peer` container that also accepts a peer
+	// selector in that same slot. A peer NAME from this set stands in the same
+	// slot as the word, so config validation refuses it.
 	Colliding map[string]bool
 }
 
 // PeerSubcommandKeywords reads the merged command tree and answers both halves
 // of PeerKeywords for every BGP `peer` container in it.
 //
-// A verb under a `peer` container does NOT collide with a peer name when the
-// model puts a mandatory value between the two. `show bgp peer <selector>
-// detail` declares the selector on the `peer` container, so a peer named
-// `detail` is read in the selector slot with the verb still to come, and the
-// grammar cannot produce the ambiguity. `show bgp peer list` is the other case:
-// it declares ze:inherit none, takes no selector, and `list` therefore follows
-// `peer` directly.
+// A verb under a `peer` container collides with a peer name ONLY when the same
+// `peer` container accepts both a peer selector and a literal keyword
+// immediately after `peer`:
+//   - If a `peer` container accepts no peer selector immediately after `peer`
+//     (a display container such as bare `show bgp peer`, which narrows through
+//     `| limit peer <sel>` instead of a path selector), no peer name can ever
+//     stand in that slot, so its subcommands (`history`, `rib`) cannot collide.
+//   - If a `peer` container accepts a mandatory peer selector immediately after
+//     `peer` (action containers such as `request peer <sel> teardown` or
+//     `update bgp peer <sel> prefix`), any child that takes that mandatory
+//     selector is guarded, while any child reached without a selector collides
+//     with a peer name in that slot.
 //
 // The MERGED tree is the input because the children of one `peer` container
-// come from several modules and only the merge holds them together: the
-// top-level container declares its selector in ze-cli-announce-cmd.yang while
-// ze-raw-cmd.yang and ze-update-cmd.yang contribute children to it
+// come from several modules and only the merge holds them together
 // (BuildCommandTree, internal/component/config/yang/command.go).
 //
 // The derivation this replaced read adjacency in the space-joined PATH STRING.
@@ -198,16 +206,87 @@ func collectPeerSubcommandKeywords(node *command.Node, parent, grandparent strin
 }
 
 // readPeerContainer records one `peer` container's children, and marks the ones
-// the operator reaches with no selector in front.
+// the operator reaches with no selector in front when this `peer` container
+// also accepts a peer selector immediately after `peer`.
 func readPeerContainer(peer *command.Node, keywords PeerKeywords) {
+	takesSelector := peerContainerTakesSelector(peer)
 	for name, child := range peer.Children {
 		lower := strings.ToLower(name)
 		keywords.Declared[lower] = true
+		if !takesSelector {
+			continue
+		}
 		if !reachedWithoutSelector(child) {
 			continue
 		}
 		keywords.Colliding[lower] = true
 	}
+}
+
+// peerContainerTakesSelector reports whether any command at or under peer
+// accepts a peer selector immediately after the `peer` keyword.
+//
+// In a merged tree built by BuildCommandTree, a grouping `peer` container's
+// leaves have been moved onto its inheriting descendants anchored to `peer`
+// (inheritArgDefs), while an executable `peer` container (`delete bgp peer`)
+// keeps its own `selector` leaf on peer.ArgDefs. Both forms mean an operator
+// can type a peer name immediately after `peer`.
+func peerContainerTakesSelector(peer *command.Node) bool {
+	if peer == nil {
+		return false
+	}
+	if hasDirectPeerSelector(peer.ArgDefs) {
+		return true
+	}
+	return subtreeTakesValueAfterPeer(peer)
+}
+
+// hasDirectPeerSelector reports whether defs on the `peer` container itself
+// declares a peer selector typed immediately after `peer`.
+func hasDirectPeerSelector(defs []command.ArgDef) bool {
+	for i := range defs {
+		if defs[i].Name() == peerSelectorLeaf {
+			return true
+		}
+		if strings.EqualFold(defs[i].Anchor(), peerNodeName) {
+			return true
+		}
+	}
+	return false
+}
+
+// subtreeTakesValueAfterPeer reports whether any descendant command under node
+// holds an argument anchored to `peer` (mandatory or optional), meaning the
+// operator can type a peer selector immediately after `peer`.
+//
+// The recursion is over a tree this process built from its own embedded
+// modules. No peer chooses its depth (docs/contributing/ze-go-style.md).
+func subtreeTakesValueAfterPeer(node *command.Node) bool {
+	if node == nil {
+		return false
+	}
+	for _, child := range node.Children {
+		if child == nil {
+			continue
+		}
+		if child.WireMethod != "" && hasAnchorAtPeer(child.ArgDefs) {
+			return true
+		}
+		if subtreeTakesValueAfterPeer(child) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasAnchorAtPeer reports whether defs holds any argument anchored to `peer`.
+func hasAnchorAtPeer(defs []command.ArgDef) bool {
+	for i := range defs {
+		if strings.EqualFold(defs[i].Anchor(), peerNodeName) {
+			return true
+		}
+	}
+	return false
 }
 
 // reachedWithoutSelector reports whether any command at or under node is typed
@@ -218,9 +297,8 @@ func readPeerContainer(peer *command.Node, keywords PeerKeywords) {
 // declares down to every command below it and ANCHORS it to that container's
 // keyword, so a command taking the peer selector before its verb holds a
 // mandatory ArgDef anchored to `peer`. A command holding none is one the
-// operator types straight after the keyword: it declares ze:inherit none
-// (`show bgp peer list`), or it declares a selector of its own, which the model
-// then places after the verb (`show policy chain peer <selector>`).
+// operator types straight after the keyword: it declares ze:inherit none, or
+// it declares a selector of its own after the verb.
 //
 // A node with no command under it contributes nothing, because a keyword that
 // dispatches nothing takes no peer name.
