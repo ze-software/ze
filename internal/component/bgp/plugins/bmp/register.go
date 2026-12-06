@@ -57,12 +57,13 @@ func init() {
 		RFCs:        []string{"7854", "8671"},
 		Features:    "yang",
 		YANG:        bmpyang.ZeBMPConf,
-		// ConfigRoots decides auto-load. The system root is read through
-		// WantsConfig (bmp.go) for the Initiation identity only, so a config
-		// holding just `system` must not start BMP. The receiver is claimed
-		// at `environment bmp`, so a config holding only another environment
-		// block (api-server, log) must not start BMP either.
-		ConfigRoots: []string{configRootBGP, configPathReceiver},
+		// ConfigRoots decides auto-load. The sender is claimed at `bgp bmp` and
+		// the receiver at `environment bmp`, so a bare `bgp` block, an unrelated
+		// `environment` block (api-server, log), or `system` alone must not start
+		// BMP. Once loaded, bmp.go requests the full `bgp`, `environment`, and
+		// `system` roots through WantsConfig for router identity, receiver
+		// settings, and Initiation identity.
+		ConfigRoots: []string{configPathSender, configPathReceiver},
 		RunEngine:   runBMPPlugin,
 		Commands:    commandDecls(),
 		Sends:       bmpBusSends(),

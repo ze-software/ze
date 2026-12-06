@@ -257,7 +257,7 @@ func TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs(t *testing.T) 
 		got := <-res
 		require.NoError(t, got.err)
 		rm := got.msg.(*RouteMonitoring)
-		require.Equal(t, uint8(PeerFlagO), rm.Peer.Flags&(PeerFlagO|PeerFlagL))
+		require.Equal(t, PeerFlagO, rm.Peer.Flags&(PeerFlagO|PeerFlagL))
 
 		wireBody := rm.BGPUpdate[message.HeaderLen:]
 		sections, err := wire.ParseUpdateSections(wireBody)
@@ -326,7 +326,7 @@ func TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs(t *testing.T) 
 		got := <-res
 		require.NoError(t, got.err)
 		rm := got.msg.(*RouteMonitoring)
-		require.Equal(t, uint8(PeerFlagO), rm.Peer.Flags&(PeerFlagO|PeerFlagL))
+		require.Equal(t, PeerFlagO, rm.Peer.Flags&(PeerFlagO|PeerFlagL))
 
 		wireBody := rm.BGPUpdate[message.HeaderLen:]
 		sections, err := wire.ParseUpdateSections(wireBody)
@@ -343,6 +343,7 @@ func TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs(t *testing.T) 
 	t.Run("replay snapshot preserves normalized zero/empty next hop", func(t *testing.T) {
 		bp := &BMPPlugin{
 			state:              newBMPState(),
+			senders:            []*senderSession{newTestSession(t, "disconnected", nil)},
 			openCache:          make(map[string]*openPair),
 			dedupState:         make(map[string]map[uint64]struct{}),
 			peerUps:            map[string]*peerUpState{"10.0.0.1": establishedPeer("10.0.0.1", 65001)},
@@ -350,7 +351,7 @@ func TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs(t *testing.T) 
 			adjRIBOutPrePolicy: true,
 			stopCh:             make(chan struct{}),
 		}
-		// Cache while no collector is connected.
+		// Cache while the configured collector is disconnected.
 		bp.handleStructuredEvent(prePolicyOutEvent("10.0.0.1", buildIPv4TestUpdate(), true))
 
 		server, client := net.Pipe()

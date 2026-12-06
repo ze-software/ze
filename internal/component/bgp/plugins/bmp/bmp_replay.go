@@ -53,7 +53,10 @@ func (r *adjRoute) storageBytes() int {
 	return len(r.attrs) + len(r.nextHop) + len(r.nlri)
 }
 
-// cacheAdjUpdate maintains both directions even with no connected collectors.
+// cacheAdjUpdate maintains Adj-RIB replay state whenever at least one collector
+// is configured, even while collectors are disconnected (AC-3). Regular UPDATEs
+// are cached in both directions so live route-monitoring-policy widening can
+// replay the newly selected direction without reconnecting peers.
 // Caller MUST hold eventMu, which primeSender's caller also holds. A collector
 // therefore sees either the state before this event followed by its live UPDATE,
 // or the state after it, never an old snapshot after a newer withdrawal.

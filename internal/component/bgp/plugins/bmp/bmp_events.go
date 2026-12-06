@@ -87,16 +87,11 @@ func (bp *BMPPlugin) handleStructuredEvent(se *rpc.StructuredEvent) {
 	statistics := bp.statisticsInterval > 0
 	bp.mu.RUnlock()
 
-	if se.EventType == rpc.EventKindUpdate || se.EventType == rpc.EventKindUpdatePrePolicyOut {
-		if err := bp.cacheAdjUpdate(se); err != nil {
-			bp.replayFailure(se, err, senders)
-			return
-		}
-	}
-
-	// An UPDATE that reaches no dedup still changed the routes a collector
-	// will be replayed, so its stream forgets the body before it
-	// (forgetSkippedBody).
+	// Zero configured collectors owe no Adj-RIB replay snapshot (AC-3 covers
+	// configured collectors that are temporarily disconnected, where
+	// len(senders) > 0). Still forget any prior dedup memo for this stream so a
+	// collector removed and re-added later does not suppress a return to an
+	// earlier body.
 	if len(senders) == 0 {
 		bp.forgetSkippedBody(se)
 		return
@@ -110,16 +105,28 @@ func (bp *BMPPlugin) handleStructuredEvent(se *rpc.StructuredEvent) {
 			bp.handleSenderMirror(se, senders)
 		}
 	case rpc.EventKindUpdate:
+		// Maintain both directions whenever at least one collector is configured,
+		// because live reload can widen route-monitoring-policy (e.g. pre-policy
+		// to all) and bounceMonitoredPeers replays the newly selected direction
+		// without reconnecting the BGP peer.
+		if err := bp.cacheAdjUpdate(se); err != nil {
+			bp.replayFailure(se, err, senders)
+			return
+		}
 		bp.handleSenderUpdate(se, senders, policyStreams(policy, se.Direction), statistics)
 		if mirroring {
 			bp.handleSenderMirror(se, senders)
 		}
 	case rpc.EventKindUpdatePrePolicyOut:
-		if prePolicyOut {
-			bp.handleSenderPrePolicyOut(se, senders)
-		} else {
+		if !prePolicyOut {
 			bp.forgetSkippedBody(se)
+			return
 		}
+		if err := bp.cacheAdjUpdate(se); err != nil {
+			bp.replayFailure(se, err, senders)
+			return
+		}
+		bp.handleSenderPrePolicyOut(se, senders)
 	case rpc.EventKindNotification, rpc.EventKindKeepalive, rpc.EventKindRefresh:
 		if mirroring {
 			bp.handleSenderMirror(se, senders)

@@ -101,6 +101,11 @@ const (
 	configRootSystem      = "system"
 	protocolBMP           = "bmp"
 
+	// configPathSender is the one bgp container BMP owns. Auto-load matches it,
+	// not the bare bgp root, so a bgp config without a bmp block does not start
+	// BMP.
+	configPathSender = configRootBGP + "/" + protocolBMP
+
 	// configPathReceiver is the one environment container BMP owns. Auto-load
 	// matches it, not the environment root, because every other environment
 	// block (api-server, log) belongs to another owner.

@@ -16,11 +16,13 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// replayPlugin observes the OPEN exchange and Established event with no
-// collector attached. Subsequent UPDATEs use the production event handler.
+// replayPlugin observes the OPEN exchange and Established event with one
+// configured collector that is not connected yet (AC-3). Subsequent UPDATEs use
+// the production event handler.
 func replayPlugin(t *testing.T) *BMPPlugin {
 	t.Helper()
 	bp := &BMPPlugin{
+		senders:            []*senderSession{newTestSession(t, "disconnected", nil)},
 		routeMonitorPolicy: policyPrePolicy,
 		openCache:          make(map[string]*openPair),
 		dedupState:         make(map[string]map[uint64]struct{}),
@@ -419,5 +421,117 @@ func TestBMPMalformedMPReplayResetsCollector(t *testing.T) {
 				t.Fatal("malformed MP next hop became a completed empty snapshot")
 			}
 		}
+	}
+}
+
+// TestAdjReplaySkipsCachingWithZeroCollectors verifies that UPDATE and
+// pre-policy Adj-RIB-Out events do not populate the Adj-RIB replay cache when
+// zero BMP collectors are configured.
+//
+// VALIDATES: with len(senders) == 0, handleStructuredEvent skips cacheAdjUpdate
+// for EventKindUpdate (received and sent) and EventKindUpdatePrePolicyOut.
+// PREVENTS: unconditional route caching and memory growth when bgp-bmp runs
+// without configured sender collectors (for example receiver-only mode).
+func TestAdjReplaySkipsCachingWithZeroCollectors(t *testing.T) {
+	bp := replayPlugin(t)
+	bp.mu.Lock()
+	bp.senders = nil
+	bp.routeMonitorPolicy = policyAll
+	bp.adjRIBOutPrePolicy = true
+	bp.mu.Unlock()
+
+	replayUpdate(bp, rpc.DirectionReceived, announceBody(1), time.Time{}, 0)
+	replayUpdate(bp, rpc.DirectionSent, announceBody(2), time.Time{}, 0)
+	bp.handleStructuredEvent(prePolicyOutEvent("192.0.2.1", announceBody(3), false))
+
+	bp.eventMu.Lock()
+	bp.mu.RLock()
+	st := bp.peerUps["192.0.2.1"]
+	routeCount := len(st.routes)
+	cachedRoutes := bp.adjReplayRoutes
+	cachedBytes := bp.adjReplayBytes
+	bp.mu.RUnlock()
+	bp.eventMu.Unlock()
+
+	if routeCount != 0 {
+		t.Fatalf("peer replay cache stored %d routes with zero collectors, want 0", routeCount)
+	}
+	if cachedRoutes != 0 {
+		t.Fatalf("adjReplayRoutes = %d with zero collectors, want 0", cachedRoutes)
+	}
+	if cachedBytes != 0 {
+		t.Fatalf("adjReplayBytes = %d with zero collectors, want 0", cachedBytes)
+	}
+}
+
+// TestAdjReplayCachesDisconnectedCollectorAndSkipsDisabledPrePolicyOut checks
+// caching behavior when a collector is configured but disconnected.
+//
+// VALIDATES: with len(senders) > 0, AC-3 replay caching stores EventKindUpdate
+// in both directions (supporting reconnect replay and live policy widening),
+// skips EventKindUpdatePrePolicyOut when adjRIBOutPrePolicy is false, and
+// caches EventKindUpdatePrePolicyOut once adjRIBOutPrePolicy is enabled.
+// PREVENTS: caching unused pre-policy Adj-RIB-Out routes when disabled, or
+// regressing AC-3 caching for configured disconnected collectors.
+func TestAdjReplayCachesDisconnectedCollectorAndSkipsDisabledPrePolicyOut(t *testing.T) {
+	bp := replayPlugin(t)
+
+	// Pre-policy Adj-RIB-Out is off by default: must not populate the replay cache.
+	bp.handleStructuredEvent(prePolicyOutEvent("192.0.2.1", announceBody(1), false))
+	bp.eventMu.Lock()
+	if bp.adjReplayRoutes != 0 {
+		t.Fatalf("adjReplayRoutes = %d with adjRIBOutPrePolicy disabled, want 0", bp.adjReplayRoutes)
+	}
+	bp.eventMu.Unlock()
+
+	// Regular UPDATEs (both directions) ARE cached while the configured collector
+	// is disconnected, even under pre-policy, so live reload widening to all
+	// retains a complete snapshot.
+	replayUpdate(bp, rpc.DirectionReceived, announceBody(2), time.Time{}, 0)
+	replayUpdate(bp, rpc.DirectionSent, announceBody(3), time.Time{}, 0)
+	bp.eventMu.Lock()
+	if bp.adjReplayRoutes != 2 {
+		t.Fatalf("adjReplayRoutes = %d after received and sent UPDATEs, want 2", bp.adjReplayRoutes)
+	}
+	bp.eventMu.Unlock()
+
+	// Enabling adjRIBOutPrePolicy starts caching pre-policy Adj-RIB-Out routes
+	// and replays them to a newly connected collector.
+	bp.setSenderPolicy(policyAll, true, false)
+	bp.handleStructuredEvent(prePolicyOutEvent("192.0.2.1", announceBody(4), false))
+	bp.eventMu.Lock()
+	if bp.adjReplayRoutes != 3 {
+		t.Fatalf("adjReplayRoutes = %d after enabling adjRIBOutPrePolicy, want 3", bp.adjReplayRoutes)
+	}
+	bp.eventMu.Unlock()
+
+	_, conn := primeReplayCollector(t, bp)
+	var prePolicyIn, postPolicyOut, prePolicyOutCount int
+	for _, msg := range decodeBMPStream(t, conn.written()) {
+		mon, ok := msg.(*RouteMonitoring)
+		if !ok {
+			continue
+		}
+		if isEndOfRIB(mon) {
+			continue
+		}
+		if !mon.Peer.isAdjRIBOut() {
+			prePolicyIn++
+			continue
+		}
+		if mon.Peer.isPostPolicy() {
+			postPolicyOut++
+			continue
+		}
+		prePolicyOutCount++
+	}
+	if prePolicyIn != 1 {
+		t.Fatalf("replayed Adj-RIB-In routes = %d, want 1", prePolicyIn)
+	}
+	if postPolicyOut != 1 {
+		t.Fatalf("replayed post-policy Adj-RIB-Out routes = %d, want 1", postPolicyOut)
+	}
+	if prePolicyOutCount != 1 {
+		t.Fatalf("replayed pre-policy Adj-RIB-Out routes = %d, want 1", prePolicyOutCount)
 	}
 }
