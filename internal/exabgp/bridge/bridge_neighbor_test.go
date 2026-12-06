@@ -52,7 +52,7 @@ func TestNeighborTeardownCarriesTheNotification(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			translation, ok, err := convertNeighborControl(tc.selector, tc.rest)
+			translation, ok, err := (Translator{}).convertNeighborControl(tc.selector, tc.rest)
 			if !ok {
 				t.Fatalf("teardown is a neighbor lifecycle command, got ok=false for %q", tc.rest)
 			}
@@ -97,7 +97,7 @@ func TestNeighborTeardownRefusals(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.rest, func(t *testing.T) {
-			translation, ok, err := convertNeighborControl("127.0.0.1", tc.rest)
+			translation, ok, err := (Translator{}).convertNeighborControl("127.0.0.1", tc.rest)
 			if !ok {
 				t.Fatalf("the line names teardown, so it is ours to refuse, got ok=false")
 			}
@@ -144,7 +144,7 @@ func TestNeighborTeardownWritesThePinsOctets(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			translation, ok, err := convertNeighborControl("127.0.0.1", tc.rest)
+			translation, ok, err := (Translator{}).convertNeighborControl("127.0.0.1", tc.rest)
 			if !ok {
 				t.Fatalf("teardown is a neighbor lifecycle command, got ok=false")
 			}
@@ -168,51 +168,60 @@ func TestNeighborTeardownWritesThePinsOctets(t *testing.T) {
 // METHOD: translate the api-peer-lifecycle line and compare the whole command
 // string, because a dropped parameter is invisible in a substring match.
 //
-// VALIDATES: peer-as becomes asn, local-address and router-id travel, `api`
-// process clauses are accepted as tolerated no-ops (no `attach` keyword is
-// emitted under the bus model), and the created address is the selector.
+// VALIDATES: peer-as becomes asn, local-address and router-id travel, mapped
+// `api <process>` clauses become repeatable `endpoint <ze-endpoint>` arguments,
+// and the created address is the selector.
 // PREVENTS: a parameter accepted and dropped, or emitting a retired `attach`
 // keyword that `create bgp peer` no longer accepts (ai/rules/principles.md).
 func TestNeighborCreateWritesTheZeCreateCommand(t *testing.T) {
 	cases := []struct {
-		name string
-		rest string
-		want string
+		name      string
+		endpoints map[string]string
+		rest      string
+		want      string
 	}{
 		{
 			"api-peer-lifecycle",
+			map[string]string{"peer-lifecycle": "peer-lifecycle"},
 			"create neighbor 127.0.0.1 local-address 127.0.0.1 local-as 1 peer-as 1 router-id 1.2.3.4 api peer-lifecycle",
-			"create bgp peer 127.0.0.1 asn 1 local-as 1 local-address 127.0.0.1 router-id 1.2.3.4 accept false",
+			"create bgp peer 127.0.0.1 asn 1 local-as 1 local-address 127.0.0.1 router-id 1.2.3.4 accept false endpoint peer-lifecycle",
 		},
 		{
 			"the smallest line ExaBGP accepts",
+			nil,
 			"create neighbor 10.0.0.2 local-address 10.0.0.1 local-as 65001 peer-as 65002",
 			"create bgp peer 10.0.0.2 asn 65002 local-as 65001 local-address 10.0.0.1 accept false",
 		},
 		{
 			"local-ip is the second spelling of local-address",
+			nil,
 			"create neighbor 10.0.0.2 local-ip 10.0.0.1 local-as 65001 peer-as 65002",
 			"create bgp peer 10.0.0.2 asn 65002 local-as 65001 local-address 10.0.0.1 accept false",
 		},
 		{
-			"two api processes are tolerated without emitting attach",
+			"two api processes map in order to comma-separated endpoint argument",
+			map[string]string{"proc1": "ep-one", "proc2": "ep-two"},
 			"create neighbor 10.0.0.2 local-address 10.0.0.1 local-as 65001 peer-as 65002 api proc1 api proc2",
-			"create bgp peer 10.0.0.2 asn 65002 local-as 65001 local-address 10.0.0.1 accept false",
+			"create bgp peer 10.0.0.2 asn 65002 local-as 65001 local-address 10.0.0.1 accept false endpoint ep-one,ep-two",
 		},
 		{
 			"the family list changes separator and joiner",
+			nil,
 			"create neighbor 10.0.0.2 local-address 10.0.0.1 local-as 65001 peer-as 65002 family-allowed ipv4-unicast/ipv6-unicast",
 			"create bgp peer 10.0.0.2 asn 65002 local-as 65001 local-address 10.0.0.1 accept false family ipv4/unicast,ipv6/unicast",
 		},
 		{
 			"graceful-restart and group-updates travel",
+			nil,
 			"create neighbor 10.0.0.2 local-address 10.0.0.1 local-as 65001 peer-as 65002 graceful-restart 120 group-updates false",
 			"create bgp peer 10.0.0.2 asn 65002 local-as 65001 local-address 10.0.0.1 accept false graceful-restart 120 group-updates false",
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			translation, ok, err := convertNeighborControl(bridgeEveryPeer, tc.rest)
+			var tr Translator
+			tr.SetAPIEndpointMap(tc.endpoints)
+			translation, ok, err := tr.convertNeighborControl(bridgeEveryPeer, tc.rest)
 			if !ok {
 				t.Fatalf("create names a neighbor lifecycle command, got ok=false for %q", tc.rest)
 			}
@@ -241,7 +250,7 @@ func TestNeighborCreateWritesTheZeCreateCommand(t *testing.T) {
 func TestNeighborCreateSelectorIsTheCreatedPeer(t *testing.T) {
 	const line = "create neighbor 192.0.2.7 local-address 192.0.2.1 local-as 1 peer-as 2"
 
-	translation, _, err := convertNeighborControl(bridgeEveryPeer, line)
+	translation, _, err := (Translator{}).convertNeighborControl(bridgeEveryPeer, line)
 	if err != nil {
 		t.Fatalf("error = %v, want a translation", err)
 	}
@@ -258,9 +267,9 @@ func TestNeighborCreateSelectorIsTheCreatedPeer(t *testing.T) {
 // METHOD: translate one line per refusal and require the named error with no
 // command.
 //
-// VALIDATES: `family-allowed in-open`, an unknown parameter, a duplicate, a
-// value-less parameter, a missing required parameter and a missing address each
-// answer their own error.
+// VALIDATES: `family-allowed in-open`, an unmapped `api <process>`, an unknown
+// parameter, a duplicate, a value-less parameter, a missing required parameter
+// and a missing address each answer their own error.
 // PREVENTS: a peer built with fewer families, no plugin binding, or the wrong
 // AS, which every test that reads only the session state would pass
 // (ai/rules/principles.md).
@@ -279,6 +288,11 @@ func TestNeighborCreateRefusesWhatZeCannotHonour(t *testing.T) {
 			"a family that is not afi-safi",
 			"create neighbor 10.0.0.2 local-address 10.0.0.1 local-as 1 peer-as 2 family-allowed ipv4",
 			errNeighborFamilyForm,
+		},
+		{
+			"an api process with no mapped bus endpoint",
+			"create neighbor 10.0.0.2 local-address 10.0.0.1 local-as 1 peer-as 2 api ghost",
+			errNeighborAPIProcess,
 		},
 		{
 			"a parameter the bridge does not read",
@@ -313,7 +327,7 @@ func TestNeighborCreateRefusesWhatZeCannotHonour(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			translation, ok, err := convertNeighborControl(bridgeEveryPeer, tc.rest)
+			translation, ok, err := (Translator{}).convertNeighborControl(bridgeEveryPeer, tc.rest)
 			if !ok {
 				t.Fatal("create names a neighbor lifecycle command, so the bridge owns the refusal")
 			}
@@ -327,6 +341,77 @@ func TestNeighborCreateRefusesWhatZeCannotHonour(t *testing.T) {
 	}
 }
 
+// TestWrapperMapsAPINamesToEndpoints verifies C-4 and AC-21 across both API 4
+// (`create neighbor`) and API 6 (`peer create`): mapped process names emit
+// repeatable `endpoint <ze-endpoint>` arguments in order (deduplicated), an
+// unconfigured wrapper maps its own endpoint name alone, and any unmapped
+// process name refuses the whole creation naming the missing process.
+//
+// VALIDATES: C-4, AC-21.
+// PREVENTS: silently dropping `api <process>` or creating a peer that a named
+// script cannot address.
+func TestWrapperMapsAPINamesToEndpoints(t *testing.T) {
+	t.Run("mapped_v4_and_v6_preserve_order_and_deduplicate", func(t *testing.T) {
+		var tr Translator
+		tr.SetAPIEndpointMap(map[string]string{
+			"api_v6.proc": "api-v6-proc",
+			"peer_helper": "peer-helper",
+		})
+
+		v4Line := "create neighbor 127.0.0.9 local-address 127.0.0.1 local-as 1 peer-as 1 router-id 1.2.3.4 api peer_helper api api_v6.proc api peer_helper"
+		v4Got, err := tr.Line(v4Line)
+		if err != nil {
+			t.Fatalf("v4 Line: %v", err)
+		}
+		want := "create bgp peer 127.0.0.9 asn 1 local-as 1 local-address 127.0.0.1 router-id 1.2.3.4 accept false endpoint peer-helper,api-v6-proc"
+		if got := onlyCommand(v4Got); got != want {
+			t.Errorf("v4 command = %q, want %q", got, want)
+		}
+
+		v6Line := "peer create 127.0.0.9 local-address 127.0.0.1 local-as 1 peer-as 1 router-id 1.2.3.4 api api_v6.proc"
+		v6Got, err := tr.Line(v6Line)
+		if err != nil {
+			t.Fatalf("v6 Line: %v", err)
+		}
+		wantV6 := "create bgp peer 127.0.0.9 asn 1 local-as 1 local-address 127.0.0.1 router-id 1.2.3.4 accept false endpoint api-v6-proc"
+		if got := onlyCommand(v6Got); got != wantV6 {
+			t.Errorf("v6 command = %q, want %q", got, wantV6)
+		}
+	})
+
+	t.Run("unmapped_name_refused_by_name", func(t *testing.T) {
+		var tr Translator
+		tr.SetAPIEndpointMap(map[string]string{"known": "known"})
+		got, err := tr.Line("peer create 127.0.0.9 local-address 127.0.0.1 local-as 1 peer-as 1 api known api missing-proc")
+		if !errors.Is(err, errNeighborAPIProcess) {
+			t.Fatalf("error = %v, want errNeighborAPIProcess", err)
+		}
+		if !strings.Contains(err.Error(), "missing-proc") {
+			t.Errorf("error = %q, want missing process name", err.Error())
+		}
+		if onlyCommand(got) != "" {
+			t.Errorf("refused create emitted command %q", onlyCommand(got))
+		}
+	})
+
+	t.Run("no_map_maps_own_endpoint_alone", func(t *testing.T) {
+		tr := Translator{OwnEndpointName: "api-v6-vocabulary"}
+		got, err := tr.Line("peer create 127.0.0.9 local-address 127.0.0.1 local-as 1 peer-as 1 router-id 1.2.3.4 api api-v6-vocabulary")
+		if err != nil {
+			t.Fatalf("own endpoint create: %v", err)
+		}
+		want := "create bgp peer 127.0.0.9 asn 1 local-as 1 local-address 127.0.0.1 router-id 1.2.3.4 accept false endpoint api-v6-vocabulary"
+		if cmd := onlyCommand(got); cmd != want {
+			t.Errorf("command = %q, want %q", cmd, want)
+		}
+
+		_, err = tr.Line("peer create 127.0.0.9 local-address 127.0.0.1 local-as 1 peer-as 1 api other-script")
+		if !errors.Is(err, errNeighborAPIProcess) || !strings.Contains(err.Error(), "other-script") {
+			t.Fatalf("error = %v, want errNeighborAPIProcess naming other-script", err)
+		}
+	})
+}
+
 // TestNeighborDeleteReachesTheZeDeleteCommand holds the sibling of create.
 //
 // GOAL: `delete neighbor <ip>` reaches `delete bgp peer <ip>`, and a line
@@ -337,7 +422,7 @@ func TestNeighborCreateRefusesWhatZeCannotHonour(t *testing.T) {
 // errNeighborDeleteFilter.
 // PREVENTS: a filtered delete that removes a peer the script did not name.
 func TestNeighborDeleteReachesTheZeDeleteCommand(t *testing.T) {
-	translation, ok, err := convertNeighborControl(bridgeEveryPeer, "delete neighbor 127.0.0.1")
+	translation, ok, err := (Translator{}).convertNeighborControl(bridgeEveryPeer, "delete neighbor 127.0.0.1")
 	if !ok {
 		t.Fatal("delete names a neighbor lifecycle command")
 	}
@@ -348,12 +433,12 @@ func TestNeighborDeleteReachesTheZeDeleteCommand(t *testing.T) {
 		t.Errorf("command = %q, want %q", got, "delete bgp peer 127.0.0.1")
 	}
 
-	_, _, err = convertNeighborControl(bridgeEveryPeer, "delete neighbor 127.0.0.1 local-as 1")
+	_, _, err = (Translator{}).convertNeighborControl(bridgeEveryPeer, "delete neighbor 127.0.0.1 local-as 1")
 	if !errors.Is(err, errNeighborDeleteFilter) {
 		t.Fatalf("error = %v, want errNeighborDeleteFilter", err)
 	}
 
-	_, _, err = convertNeighborControl(bridgeEveryPeer, "delete neighbor")
+	_, _, err = (Translator{}).convertNeighborControl(bridgeEveryPeer, "delete neighbor")
 	if !errors.Is(err, errNeighborDeleteAddress) {
 		t.Fatalf("error = %v, want errNeighborDeleteAddress", err)
 	}
@@ -371,7 +456,7 @@ func TestNeighborDeleteReachesTheZeDeleteCommand(t *testing.T) {
 func TestNeighborReceiveIsRefusedAsAnEvent(t *testing.T) {
 	const rest = "receive update announced 0.0.0.0/32 next-hop 127.0.0.1 origin igp local-preference 100"
 
-	translation, ok, err := convertNeighborControl("127.0.0.1", rest)
+	translation, ok, err := (Translator{}).convertNeighborControl("127.0.0.1", rest)
 	if !ok {
 		t.Fatal("receive names the event vocabulary, so the bridge owns the refusal")
 	}
@@ -408,7 +493,7 @@ func TestConvertNeighborControlLeavesEveryOtherLine(t *testing.T) {
 		"receiver update",
 	} {
 		t.Run(rest, func(t *testing.T) {
-			translation, ok, err := convertNeighborControl("127.0.0.1", rest)
+			translation, ok, err := (Translator{}).convertNeighborControl("127.0.0.1", rest)
 			if ok {
 				t.Errorf("this converter claimed %q, which belongs to another one", rest)
 			}
@@ -444,7 +529,7 @@ func TestNeighborDisableEnable(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			translation, ok, err := convertNeighborControl("127.0.0.1", tc.rest)
+			translation, ok, err := (Translator{}).convertNeighborControl("127.0.0.1", tc.rest)
 			if !ok || err != nil {
 				t.Fatalf("ok=%v err=%v, want a translation", ok, err)
 			}
@@ -465,7 +550,7 @@ func TestNeighborDisableEnableRefusals(t *testing.T) {
 		`disable "back soon`: "No closing quotation",
 		"enable now":         "enable takes no argument",
 	} {
-		_, ok, err := convertNeighborControl("127.0.0.1", rest)
+		_, ok, err := (Translator{}).convertNeighborControl("127.0.0.1", rest)
 		if !ok || err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: ok=%v err=%v, want a refusal containing %q", rest, ok, err, want)
 		}

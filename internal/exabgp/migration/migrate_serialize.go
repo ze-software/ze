@@ -541,16 +541,20 @@ func serializeAddPathLeaves(tree *config.Tree, buf *textbuf.Buffer, indent strin
 	}
 }
 
-// serializeBus renders the top-level `bus { endpoint <name> { ... } }` block.
+// serializeBus renders the top-level `bus { endpoint <name> { ... } participant <path> { ... } }` block.
 func serializeBus(bus *config.Tree, buf *textbuf.Buffer, indent string) {
 	endpoints := bus.GetListOrdered(busEndpointListKey)
-	if len(endpoints) == 0 {
+	participants := bus.GetListOrdered(busParticipantListKey)
+	if len(endpoints) == 0 && len(participants) == 0 {
 		return
 	}
 	buf.Str(indent).Str(busContainerKey).Str(" {\n")
-	epIndent := indent + "\t"
+	childIndent := indent + "\t"
 	for _, entry := range endpoints {
-		serializeBusEndpoint(entry.Key, entry.Value, buf, epIndent)
+		serializeBusEndpoint(entry.Key, entry.Value, buf, childIndent)
+	}
+	for _, entry := range participants {
+		serializeBusParticipant(entry.Key, entry.Value, buf, childIndent)
 	}
 	buf.Str(indent).Str("}\n")
 }
@@ -571,6 +575,9 @@ func serializeBusEndpoint(name string, ep *config.Tree, buf *textbuf.Buffer, ind
 	if enc, ok := ep.Get("encoding"); ok && enc != "" {
 		buf.Str(bodyIndent).Str("encoding ").Str(enc).Byte('\n')
 	}
+	if rib := ep.GetContainer(busRIBContainerKey); rib != nil {
+		serializeBusRIB(rib, buf, bodyIndent)
+	}
 	if recv := ep.GetContainer(busReceiveContainerKey); recv != nil {
 		serializeBusDirection(busReceiveContainerKey, busFromLeafKey, recv, buf, bodyIndent)
 	}
@@ -578,6 +585,37 @@ func serializeBusEndpoint(name string, ep *config.Tree, buf *textbuf.Buffer, ind
 		serializeBusDirection(busSendContainerKey, busToLeafKey, send, buf, bodyIndent)
 	}
 
+	buf.Str(indent).Str("}\n")
+}
+
+func serializeBusParticipant(path string, part *config.Tree, buf *textbuf.Buffer, indent string) {
+	buf.Str(indent).Str(busParticipantListKey).Byte(' ')
+	writeBusToken(buf, path)
+	buf.Str(" {\n")
+	bodyIndent := indent + "\t"
+
+	if rib := part.GetContainer(busRIBContainerKey); rib != nil {
+		serializeBusRIB(rib, buf, bodyIndent)
+	}
+	if recv := part.GetContainer(busReceiveContainerKey); recv != nil {
+		serializeBusDirection(busReceiveContainerKey, busFromLeafKey, recv, buf, bodyIndent)
+	}
+	if send := part.GetContainer(busSendContainerKey); send != nil {
+		serializeBusDirection(busSendContainerKey, busToLeafKey, send, buf, bodyIndent)
+	}
+
+	buf.Str(indent).Str("}\n")
+}
+
+func serializeBusRIB(rib *config.Tree, buf *textbuf.Buffer, indent string) {
+	buf.Str(indent).Str(busRIBContainerKey).Str(" {\n")
+	leafIndent := indent + "\t"
+	if toVal, ok := rib.Get(busToLeafKey); ok && toVal != "" {
+		writeBusLeaf(buf, leafIndent, busToLeafKey, toVal)
+	}
+	if fromVal, ok := rib.Get(busFromLeafKey); ok && fromVal != "" {
+		writeBusLeaf(buf, leafIndent, busFromLeafKey, fromVal)
+	}
 	buf.Str(indent).Str("}\n")
 }
 

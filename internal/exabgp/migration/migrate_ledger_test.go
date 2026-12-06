@@ -218,7 +218,7 @@ neighbor 10.0.0.1 {
 }
 `
 		out := migrateSource(t, input)
-		assert.Contains(t, out, `run "ze exabgp plugin --family ipv4/mpls-vpn --family ipv6/unicast ./helper.py"`)
+		assert.Contains(t, out, `run "ze exabgp plugin --family ipv4/mpls-vpn --family ipv6/unicast --api-endpoint helper=helper ./helper.py"`)
 	})
 
 	t.Run("family-all-expands-explicit-flags", func(t *testing.T) {
@@ -239,7 +239,7 @@ neighbor 10.0.0.1 {
 }
 `
 		out := migrateSource(t, input)
-		wantRun := `run "ze exabgp plugin ` + wantAllFamilyFlags() + ` --encoder json ./helper.py"`
+		wantRun := `run "ze exabgp plugin ` + wantAllFamilyFlags() + ` --encoder json --api-endpoint helper=helper ./helper.py"`
 		assert.Contains(t, out, wantRun)
 	})
 
@@ -257,7 +257,7 @@ neighbor 10.0.0.1 {
 }
 `
 		out := migrateSource(t, input)
-		wantRun := `run "ze exabgp plugin ` + wantAllFamilyFlags() + ` ./helper.py"`
+		wantRun := `run "ze exabgp plugin ` + wantAllFamilyFlags() + ` --api-endpoint helper=helper ./helper.py"`
 		assert.Contains(t, out, wantRun)
 	})
 
@@ -278,6 +278,6 @@ neighbor 2001:db8::1 {
 }
 `
 		out := migrateSource(t, input)
-		assert.Contains(t, out, `run "ze exabgp plugin --family ipv6/unicast ./helper.py"`)
+		assert.Contains(t, out, `run "ze exabgp plugin --family ipv6/unicast --api-endpoint helper=helper ./helper.py"`)
 	})
 }

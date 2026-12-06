@@ -135,3 +135,40 @@ func TestStandaloneRunnerHeldToDetectedVersion(t *testing.T) {
 		t.Errorf("event to a v4 helper = %q, want the 4.0.1 envelope", events.String())
 	}
 }
+
+// TestScriptVersionOnAdoptCallback verifies that ScriptVersion.SetOnAdopt fires
+// on pinned Reset (APIV4 / APIV6), on auto-detected Detect (once per adoption),
+// and again after `api version` changes the setting and Reset restarts the child.
+//
+// VALIDATES: AC-3, AC-10 -- ScriptVersion adoption hook for runtime exit disposition.
+// PREVENTS: missing adopt notifications on pinned startup or double-firing on later commands.
+func TestScriptVersionOnAdoptCallback(t *testing.T) {
+	var setting atomic.Uint32
+	setting.Store(uint32(APIVersionAuto))
+	v := NewScriptVersion("adopt-test", slog.New(slog.DiscardHandler), EncoderText, &setting)
+
+	var adopted []APIVersion
+	v.SetOnAdopt(func(ver APIVersion) {
+		adopted = append(adopted, ver)
+	})
+
+	// Auto reset adopts nothing yet.
+	v.Reset()
+	require.Empty(t, adopted)
+
+	// First deciding v4 line fires once; subsequent lines do not re-fire.
+	require.Equal(t, APIV4, v.Detect("announce route 1.1.1.1/32 next-hop 10.0.0.1"))
+	require.Equal(t, APIV4, v.Detect("announce route 2.2.2.2/32 next-hop 10.0.0.1"))
+	require.Equal(t, []APIVersion{APIV4}, adopted)
+
+	// Switching setting via `api version 6` takes effect on next Reset.
+	_, failed := v.Answer(APIVersionRequest{Words: []string{"6"}})
+	require.False(t, failed)
+	v.Reset()
+	require.Equal(t, []APIVersion{APIV4, APIV6}, adopted)
+
+	// Pinned v4 Reset fires APIV4 immediately.
+	setting.Store(uint32(APIV4))
+	v.Reset()
+	require.Equal(t, []APIVersion{APIV4, APIV6, APIV4}, adopted)
+}

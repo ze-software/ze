@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"slices"
@@ -468,6 +469,23 @@ type Bridge struct {
 
 	// AddPathMode sets ADD-PATH capability mode: "receive", "send", "both", or "" (disabled).
 	AddPathMode string
+
+	// APIEndpoints maps ExaBGP process names to Ze bus endpoint names for
+	// `create neighbor ... api <process>`.
+	APIEndpoints map[string]string
+
+	// OwnEndpointName is this wrapper's endpoint name fallback when APIEndpoints
+	// is empty.
+	OwnEndpointName string
+}
+
+// SetAPIEndpointMap installs a copy of endpoints on this standalone Bridge.
+func (b *Bridge) SetAPIEndpointMap(endpoints map[string]string) {
+	if len(endpoints) == 0 {
+		b.APIEndpoints = nil
+		return
+	}
+	b.APIEndpoints = maps.Clone(endpoints)
 }
 
 // NewBridge creates a new bridge for the given ExaBGP plugin command.
@@ -863,12 +881,16 @@ func (b *Bridge) pluginToZebgp(ctx context.Context, r io.Reader, pluginW io.Writ
 // It runs OFF the read path, on the goroutine pluginToZebgp owns.
 func (b *Bridge) dispatchBatch(ctx context.Context, lines []string, pluginW io.Writer, zeOut *syncWriter, pending *pendingResponses) {
 	ScriptLines{
-		Name:       b.pluginCmd[0],
-		Log:        slog.Default(),
-		Translator: Translator{Families: b.Families},
-		API:        b.api,
-		Ack:        &b.ack,
-		Group:      &b.group,
+		Name: b.pluginCmd[0],
+		Log:  slog.Default(),
+		Translator: Translator{
+			Families:        b.Families,
+			APIEndpoints:    b.APIEndpoints,
+			OwnEndpointName: b.OwnEndpointName,
+		},
+		API:   b.api,
+		Ack:   &b.ack,
+		Group: &b.group,
 	}.Batch(ctx, muxRunner{b: b, zeOut: zeOut, pending: pending}, pluginW, lines)
 }
 

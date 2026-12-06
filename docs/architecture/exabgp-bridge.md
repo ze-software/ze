@@ -677,14 +677,21 @@ Each parameter maps to the `create bgp peer` keyword that means the same thing.
 | `family-allowed ipv4-unicast/ipv6-unicast` | `family ipv4/unicast,ipv6/unicast` |
 | `graceful-restart <seconds>` | `graceful-restart <seconds>` |
 | `group-updates true\|false` | `group-updates true\|false` |
-| `api <process>`, repeated | accepted and dropped: `create bgp peer` has no keyword for it |
+| `api <process>`, repeated | `endpoint <ze-endpoint>[,<ze-endpoint>...]` (mapped via `--api-endpoint <exabgp>=<endpoint>`) |
 
-`api <process>` is read and dropped (`convertNeighborCreate`). An ExaBGP script
-is a bus endpoint of its own, so no plugin is attached to the created peer on
-its behalf, and `create bgp peer` carries no `attach` keyword. Which peers the
-script addresses is decided by its endpoint's `send` and `receive` blocks, as
-"Bus scoping replaces ExaBGP's neighbor `api` block" describes.
-<!-- source: internal/exabgp/bridge/bridge_neighbor.go -- convertNeighborCreate -->
+Each repeated `api <process>` word is resolved through the wrapper's
+`--api-endpoint <exabgp-name>=<ze-endpoint-name>` map (written on the wrapper's
+`run` line by `ze exabgp migrate` for every migrated process; a run line without
+`--api-endpoint` maps the wrapper's own endpoint name alone) and emitted as a
+comma-separated `endpoint <ze-endpoint>[,<ze-endpoint>...]` argument on
+`create bgp peer` (deduplicated in order). An `api <process>` name that has no mapped endpoint refuses the whole
+command by name and creates no peer. When the daemon creates the peer, its
+creator and every named `endpoint` receive that created peer as a send target
+beside any written `send > to` list, while keeping their own `send > allow` and
+`rib` settings.
+<!-- source: internal/exabgp/bridge/bridge_neighbor.go -- Translator.convertNeighborCreate, Translator.resolveAPIEndpoint -->
+<!-- source: internal/exabgp/bridge/bridge_command.go -- Translator.SetAPIEndpointMap -->
+<!-- source: internal/plugins/exabgp/main.go -- parseAPIEndpointFlags -->
 
 Four lines are refused, and each refusal names what it refused rather than
 dropping it. `family-allowed in-open` is ExaBGP's "let the OPEN decide the
@@ -1010,7 +1017,10 @@ became available after Stage 2. The wrapper uses that peer list to narrow explic
 addresses the peers its compiled filter admits. An ExaBGP `api { processes [ p ]; }`
 block with no direction grants translates to `receive { allow none; }` (or
 `from none;`) so the script receives nothing from that peer while retaining its
-`send > to` scope.
+`send > to` scope. A peer created at run time via `create neighbor` / `peer
+create` is also added to the send targets of its creator and of every endpoint
+named by `api <process>` (translated to `endpoint <ze-endpoint>`), beside any
+written `send > to` list, for the lifetime of that created peer.
 
 <!-- source: internal/exabgp/migration/migrate_api_events.go -- apiBlockEvents -->
 <!-- source: internal/plugins/exabgp/bridgerun/fleet.go -- deriveSendScope, collectTargetAddresses -->
@@ -1349,17 +1359,28 @@ originated routes by default (and `bgp-watchdog` forgets any routes given by
 that endpoint upon receiving the generic bus participant-exit lifecycle
 message), restoring configured static routes where applicable.
 
-Setting `external { on-exit keep; }` keeps the endpoint's originated routes
-(and skips the watchdog forget step) when its process disappears. This option
-exists for ExaBGP compatibility (`ze exabgp migrate` emits it when ExaBGP's
-`on-exit keep` or API 4 keep-on-exit behavior requires it) and is not intended
-for general use. The standalone runner (`ze exabgp plugin <command>`) mirrors
-its script's exit and writes no withdrawals to stdout.
+When an endpoint wrapper adopts an ExaBGP API version for its script — at start
+when `exabgp.api.version` is pinned, or on the script's first deciding command
+when `auto` (`ScriptVersion.SetOnAdopt` -> `script.bindExitDisposition`) — it
+states its incarnation's runtime exit disposition through
+`ze-plugin-engine:set-exit-disposition` (`sdk.Plugin.SetExitDisposition`):
+`keep` for API 4 and `withdraw` for API 6, before the script's first route is
+dispatched. An explicit `external { on-exit keep; }` or `external { on-exit
+withdraw; }` leaf written by the operator overrides that runtime statement (and
+when omitted with no runtime statement, the engine withdraws on exit). Because
+the wrapper states `keep` at run time whenever its script is held to API 4,
+`ze exabgp migrate` copies `on-exit` verbatim (`keep` and `withdraw` alike) and
+leaves the leaf omitted when the ExaBGP process block omitted it. The standalone
+runner (`ze exabgp plugin <command>`) mirrors its script's exit and writes no
+withdrawals to stdout.
 
 <!-- source: internal/plugins/exabgp/main_sdk.go -- runSDKMode -->
+<!-- source: internal/plugins/exabgp/bridgerun/script.go -- script.bindExitDisposition -->
+<!-- source: internal/exabgp/bridge/bridge_script_version.go -- ScriptVersion.SetOnAdopt, ScriptVersion.adopt -->
 <!-- source: internal/component/bgp/reactor/peer_static_restore.go -- restoreConfigured -->
 <!-- source: internal/component/plugin/server/failure_policy.go -- (*Server).applyFailurePolicy -->
 <!-- source: internal/exabgp/migration/migrate.go -- exabgpOnExit -->
+<!-- source: internal/exabgp/migration/migrate_bus.go -- resolveEndpointOnExit -->
 
 ## One script cannot stall another
 

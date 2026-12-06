@@ -212,11 +212,12 @@ neighbor 10.0.0.1 {
 	})
 }
 
-// TestMigrateIgnoreProcessEnvOption verifies that IgnoreProcessEnv prevents
-// ambient `exabgp_api_version=4` from leaking into migrated endpoint output.
+// TestMigrateIgnoreProcessEnvOption verifies that ambient `exabgp_api_version=4`
+// never leaks `on-exit keep` into migrated endpoint output (the wrapper states
+// keep at run time from the script's API version instead, AC-3, AC-10).
 //
-// VALIDATES: remote daemon migration output depends only on the supplied config.
-// PREVENTS: daemon environment variables contaminating remote migration RPCs.
+// VALIDATES: migration output depends only on the supplied config.
+// PREVENTS: ambient environment variables synthesizing `on-exit keep`.
 func TestMigrateIgnoreProcessEnvOption(t *testing.T) {
 	t.Setenv("exabgp_api_version", "4")
 	env.ResetCache()
@@ -241,7 +242,7 @@ neighbor 10.0.0.1 {
 
 	withEnv, err := MigrateFromExaBGP(tree)
 	require.NoError(t, err)
-	assert.Contains(t, SerializeTree(withEnv.Tree), "on-exit keep")
+	assert.NotContains(t, SerializeTree(withEnv.Tree), "on-exit keep")
 
 	withoutEnv, err := MigrateFromExaBGPWithOptions(tree, MigrateOptions{IgnoreProcessEnv: true})
 	require.NoError(t, err)

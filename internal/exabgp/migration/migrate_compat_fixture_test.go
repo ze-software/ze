@@ -53,7 +53,7 @@ func TestMigrateCompatFixtures(t *testing.T) {
 			fixture: "api-check",
 			want: []string{
 				"endpoint check-and-announce {",
-				`run "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast ./run/api-check.run"`,
+				`run "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast --api-endpoint check-and-announce=check-and-announce ./run/api-check.run"`,
 				"ipv4/unicast add 127.0.0.1/32",
 			},
 		},
@@ -80,7 +80,7 @@ func TestMigrateCompatFixtures(t *testing.T) {
 			fixture: "api-announce-processes-match",
 			want: []string{
 				"endpoint add-remove {",
-				`run "ze exabgp plugin --family ipv4/unicast --encoder json ./run/api-announce.run"`,
+				`run "ze exabgp plugin --family ipv4/unicast --encoder json --api-endpoint add-remove=add-remove ./run/api-announce.run"`,
 			},
 		},
 		{

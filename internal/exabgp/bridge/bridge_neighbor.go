@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -56,6 +57,11 @@ var (
 	errNeighborDeleteFilter = errors.New("delete neighbor takes one address, and ze's delete carries no filter")
 
 	errNeighborDeleteAddress = errors.New("delete neighbor takes one address")
+
+	// `api <process>` names an ExaBGP process whose Ze bus endpoint is not in
+	// this wrapper's --api-endpoint map. Dropping the name would create a peer
+	// the named script cannot reach, so the whole creation is refused by name.
+	errNeighborAPIProcess = errors.New("create neighbor api process has no mapped bus endpoint")
 )
 
 // errNeighborReceive is the answer for `receive`. It names ExaBGP's own EVENT
@@ -120,7 +126,7 @@ const (
 // `neighbor`, so both ignore the selector they arrive with: the line begins
 // with the verb rather than with `neighbor`, so splitNeighborSelector had
 // nothing to read and answered the wildcard.
-func convertNeighborControl(selector, rest string) (Translation, bool, error) {
+func (t Translator) convertNeighborControl(selector, rest string) (Translation, bool, error) {
 	fields := strings.Fields(rest)
 	if len(fields) == 0 {
 		return Translation{}, false, nil
@@ -137,7 +143,7 @@ func convertNeighborControl(selector, rest string) (Translation, bool, error) {
 	case verb == "enable":
 		return convertEnable(selector, fields)
 	case verb == createVerb && names:
-		return convertNeighborCreate(fields[2:])
+		return t.convertNeighborCreate(fields[2:])
 	case verb == deleteVerb && names:
 		return convertNeighborDelete(fields[2:])
 	case verb == "receive":
@@ -493,6 +499,7 @@ const (
 	zeKeywordFamily          = "family"
 	zeKeywordGracefulRestart = "graceful-restart"
 	zeKeywordGroupUpdates    = "group-updates"
+	zeKeywordEndpoint        = "endpoint"
 
 	exabgpKeywordLocalIP = "local-ip"
 	exabgpKeywordPeerAS  = "peer-as"
@@ -556,17 +563,24 @@ var neighborCreateRequired = []string{zeKeywordASN, zeKeywordLocalAS, zeKeywordL
 // and the rest are parameter pairs.
 //
 //	create neighbor 127.0.0.1 local-address 127.0.0.1 local-as 1 peer-as 1 api peer-lifecycle
-//	create bgp peer 127.0.0.1 asn 1 local-as 1 local-address 127.0.0.1 accept false
+//	create bgp peer 127.0.0.1 asn 1 local-as 1 local-address 127.0.0.1 accept false endpoint peer-lifecycle
+//
+// Each repeated `api <process>` word is resolved through t.APIEndpoints (or
+// t.OwnEndpointName when no map was passed on the run line) and emitted as
+// `endpoint <ze-endpoint>` (deduplicated, preserving order). An unmapped
+// process name refuses the whole command by name so no peer is created without
+// its named script grants (C-4, AC-21).
 //
 // The peer ze builds lives in the reactor alone, which is what ExaBGP's own
 // dynamic peer does: neither writes the configuration file.
-func convertNeighborCreate(fields []string) (Translation, bool, error) {
+func (t Translator) convertNeighborCreate(fields []string) (Translation, bool, error) {
 	if len(fields) == 0 {
 		return Translation{}, true, errNeighborCreateAddress
 	}
 	address := fields[0]
 
 	values := make(map[string]string, len(fields)/2)
+	var endpoints []string
 
 	for i := 1; i < len(fields); i++ {
 		name := strings.ToLower(fields[i])
@@ -576,10 +590,14 @@ func convertNeighborCreate(fields []string) (Translation, bool, error) {
 		value := fields[i+1]
 		i++
 
-		// `api <process>` is accepted as a tolerated no-op: under the bus
-		// model, runtime peers inherit bus wiring automatically and `create bgp
-		// peer` carries no `attach` keyword.
-		if name == "api" {
+		if name == apiWord {
+			endpoint, ok := t.resolveAPIEndpoint(value)
+			if !ok {
+				return Translation{}, true, fmt.Errorf("%w: %q", errNeighborAPIProcess, value)
+			}
+			if !slices.Contains(endpoints, endpoint) {
+				endpoints = append(endpoints, endpoint)
+			}
 			continue
 		}
 
@@ -628,8 +646,29 @@ func convertNeighborCreate(fields []string) (Translation, bool, error) {
 		}
 		tb.Byte(' ').Str(keyword).Byte(' ').Str(value)
 	}
+	if len(endpoints) > 0 {
+		tb.Byte(' ').Str(zeKeywordEndpoint).Byte(' ').Str(textbuf.Join(endpoints, ","))
+	}
 
 	return Translation{Commands: textCommands(tb.String()), Selector: address}, true, nil
+}
+
+// resolveAPIEndpoint resolves one ExaBGP `api <process>` name to its Ze bus
+// endpoint name. When APIEndpoints is populated, only names present in that map
+// resolve. When no map was configured on the run line, OwnEndpointName maps the
+// wrapper's own script alone.
+func (t Translator) resolveAPIEndpoint(processName string) (string, bool) {
+	if len(t.APIEndpoints) > 0 {
+		endpoint, ok := t.APIEndpoints[processName]
+		if ok && endpoint != "" {
+			return endpoint, true
+		}
+		return "", false
+	}
+	if t.OwnEndpointName != "" && processName == t.OwnEndpointName {
+		return t.OwnEndpointName, true
+	}
+	return "", false
 }
 
 // convertNeighborDelete writes the ze command that removes a peer from the

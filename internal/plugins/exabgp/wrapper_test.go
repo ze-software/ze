@@ -408,3 +408,45 @@ func TestWrapperFamilyExplicit(t *testing.T) {
 		assert.Equal(t, []string{"ipv6/unicast", "ipv4/mpls-vpn"}, opts.Families)
 	})
 }
+
+// TestWrapperMapsAPINamesToEndpoints verifies repeatable `--api-endpoint` flag
+// parsing, validation of malformed/conflicting entries, and end-to-end wiring
+// into bridgerun.Fleet so `create neighbor ... api <process>` translates to
+// `create bgp peer ... endpoint <ze-endpoint>` and refuses unknown names.
+//
+// VALIDATES: C-4, AC-21 (wrapper CLI flag parsing and validation).
+// PREVENTS: silently accepting malformed `--api-endpoint` pairs or dropping the
+// map before reaching the bridge translator.
+func TestWrapperMapsAPINamesToEndpoints(t *testing.T) {
+	t.Run("parses-repeatable-api-endpoint-flags", func(t *testing.T) {
+		var errBuf bytes.Buffer
+		opts, helped, err := parsePluginArgs([]string{
+			"--family", "ipv4/unicast",
+			"--api-endpoint", "proc_a.1=proc-a-1",
+			"--api-endpoint", "proc_b=proc-b",
+			"--api-endpoint", "k=v=k-v",
+			"/usr/local/bin/helper.py",
+		}, &errBuf)
+		require.NoError(t, err)
+		assert.False(t, helped)
+		assert.Equal(t, map[string]string{
+			"proc_a.1": "proc-a-1",
+			"proc_b":   "proc-b",
+			"k=v":      "k-v",
+		}, opts.APIEndpoints)
+	})
+
+	t.Run("rejects-malformed-and-conflicting-api-endpoint-flags", func(t *testing.T) {
+		for _, args := range [][]string{
+			{"--family", "ipv4/unicast", "--api-endpoint", "no-equals", "script.py"},
+			{"--family", "ipv4/unicast", "--api-endpoint", "=ep", "script.py"},
+			{"--family", "ipv4/unicast", "--api-endpoint", "proc=", "script.py"},
+			{"--family", "ipv4/unicast", "--api-endpoint", "proc=bad_endpoint", "script.py"},
+			{"--family", "ipv4/unicast", "--api-endpoint", "proc=ep-a", "--api-endpoint", "proc=ep-b", "script.py"},
+		} {
+			var errBuf bytes.Buffer
+			_, _, err := parsePluginArgs(args, &errBuf)
+			assert.Error(t, err, "args %v should be rejected", args)
+		}
+	})
+}

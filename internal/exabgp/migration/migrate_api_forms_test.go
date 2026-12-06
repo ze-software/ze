@@ -44,7 +44,7 @@ neighbor 127.0.0.1 {
 	}
 }
 `)
-	wantRun := `run "ze exabgp plugin ` + wantAllFamilyFlags() + ` --encoder json --form receive-consolidate --form receive-packets --form receive-parsed ./run/watcher.run"`
+	wantRun := `run "ze exabgp plugin ` + wantAllFamilyFlags() + ` --encoder json --form receive-consolidate --form receive-packets --form receive-parsed --api-endpoint watcher=watcher ./run/watcher.run"`
 	if !strings.Contains(output, wantRun) {
 		t.Errorf("migrated config does not carry %q:\n%s", wantRun, output)
 	}

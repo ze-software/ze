@@ -27,6 +27,10 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
+// Compile-time check that *sdk.Plugin satisfies bridgerun.ExitDispositionSetter
+// so ScriptVersion.SetOnAdopt reaches ze-plugin-engine:set-exit-disposition.
+var _ bridgerun.ExitDispositionSetter = (*sdk.Plugin)(nil)
+
 // buildRegistration constructs the pure Stage 1 sdk.Registration for an ExaBGP
 // wrapper endpoint from its validated --family list and translator tables.
 func buildRegistration(families []string) (sdk.Registration, error) {
@@ -121,10 +125,11 @@ func runSDKWithPlugin(ctx context.Context, p *sdk.Plugin, endpointName string, o
 	defer cancelFleet()
 
 	scripts := []bridgerun.Script{{
-		Name:    endpointName,
-		Argv:    opts.Cmd,
-		Encoder: opts.Encoder,
-		Forms:   opts.Forms,
+		Name:         endpointName,
+		Argv:         opts.Cmd,
+		Encoder:      opts.Encoder,
+		Forms:        opts.Forms,
+		APIEndpoints: opts.APIEndpoints,
 	}}
 	fleet := bridgerun.New(slogutil.Logger("exabgp-bridge"), opts.Families, scripts)
 

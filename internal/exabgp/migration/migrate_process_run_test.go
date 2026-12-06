@@ -86,6 +86,7 @@ neighbor 10.0.0.1 {
 	}
 	argvWant = append(argvWant,
 		"--encoder", "json",
+		"--api-endpoint", "inject=inject",
 		"python3", "/opt/scripts/inject.py", "--label", "two words", "--quote", "it's", "plain",
 	)
 	if !slices.Equal(argv, argvWant) {

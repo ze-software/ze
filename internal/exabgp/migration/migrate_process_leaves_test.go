@@ -69,9 +69,9 @@ neighbor 192.168.0.1 {
 
 	want := []string{
 		"endpoint public {",
-		`run "ze exabgp plugin ` + wantAllFamilyFlags() + ` ./run/api-multiple-public.run"`,
+		`run "ze exabgp plugin ` + wantAllFamilyFlags() + ` --api-endpoint private=private --api-endpoint public=public ./run/api-multiple-public.run"`,
 		"endpoint private {",
-		`run "ze exabgp plugin ` + wantAllFamilyFlags() + ` --encoder json ./run/api-multiple-private.run"`,
+		`run "ze exabgp plugin ` + wantAllFamilyFlags() + ` --encoder json --api-endpoint private=private --api-endpoint public=public ./run/api-multiple-private.run"`,
 	}
 	for _, line := range want {
 		if !strings.Contains(output, line) {
@@ -228,11 +228,11 @@ neighbor 10.0.0.1 {
 }
 
 // TestMigrateOnExit checks `on-exit keep` becomes `external { on-exit keep }`,
-// while `on-exit withdraw` and unset (under default API version) omit `on-exit`
-// because withdrawal is the endpoint default (E-2, E-6, Q-E11).
+// `on-exit withdraw` becomes `external { on-exit withdraw }` (so operator
+// intent overrides runtime API 4 keep), and unset omits `on-exit` (A-5, AC-3, AC-10).
 //
-// VALIDATES: AC-41 / S38 on-exit emission on external endpoints.
-// PREVENTS: Writing redundant `on-exit withdraw` or leaking `--on-exit` onto `run`.
+// VALIDATES: AC-41 / S38 / A-5 on-exit emission on external endpoints.
+// PREVENTS: Dropping explicit `on-exit withdraw` or leaking `--on-exit` onto `run`.
 func TestMigrateOnExit(t *testing.T) {
 	const neighbor = `
 neighbor 10.0.0.1 {
@@ -253,8 +253,8 @@ neighbor 10.0.0.1 {
 	}
 
 	withdrawOut := migrateSource(t, "process helper {\n\trun ./run/helper.run;\n\ton-exit withdraw;\n}\n"+neighbor)
-	if strings.Contains(withdrawOut, "on-exit") {
-		t.Errorf("on-exit withdraw is the default and should be omitted:\n%s", withdrawOut)
+	if !strings.Contains(withdrawOut, "on-exit withdraw") {
+		t.Errorf("explicit on-exit withdraw must be copied as written:\n%s", withdrawOut)
 	}
 
 	unsetOut := migrateSource(t, "process helper {\n\trun ./run/helper.run;\n}\n"+neighbor)

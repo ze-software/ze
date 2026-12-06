@@ -102,7 +102,7 @@ neighbor 192.0.2.2 {
 		p1 := endpoints["p1"]
 		require.NotNil(t, p1)
 		p1Run, _ := p1.GetContainer("external").Get("run")
-		assert.Equal(t, "ze exabgp plugin "+wantAllFamilyFlags()+" --encoder json ./p1.py", p1Run)
+		assert.Equal(t, "ze exabgp plugin "+wantAllFamilyFlags()+" --encoder json --api-endpoint p1=p1 --api-endpoint p2=p2 ./p1.py", p1Run)
 		p1Recv := p1.GetContainer("receive")
 		require.NotNil(t, p1Recv)
 		assert.Equal(t, []string{"/bgp/group/default/peer/peerA"}, p1Recv.GetSlice("from"))
@@ -120,7 +120,7 @@ neighbor 192.0.2.2 {
 		p2 := endpoints["p2"]
 		require.NotNil(t, p2)
 		p2Run, _ := p2.GetContainer("external").Get("run")
-		assert.Equal(t, "ze exabgp plugin "+wantAllFamilyFlags()+" ./p2.py", p2Run)
+		assert.Equal(t, "ze exabgp plugin "+wantAllFamilyFlags()+" --api-endpoint p1=p1 --api-endpoint p2=p2 ./p2.py", p2Run)
 		p2Recv := p2.GetContainer("receive")
 		require.NotNil(t, p2Recv)
 		assert.Equal(t, []string{"none"}, p2Recv.GetSlice("from"))
@@ -156,7 +156,8 @@ neighbor 192.0.2.1 {
 	}
 }
 `
-		// Default API version (auto/6): only explicit `on-exit keep` emits on-exit keep.
+		// Explicit `on-exit keep` and `on-exit withdraw` are copied as written;
+		// omitted `on-exit` stays omitted so the wrapper's runtime disposition decides.
 		output, _, reparsed := migrateAndValidate(t, source)
 		assert.NotContains(t, output, "--on-exit")
 		assert.NotContains(t, output, "--respawn")
@@ -166,17 +167,19 @@ neighbor 192.0.2.1 {
 		assert.True(t, ok)
 		assert.Equal(t, "keep", kOnExit)
 
-		_, wHasOnExit := endpoints["w"].GetContainer("external").Get("on-exit")
-		assert.False(t, wHasOnExit, "on-exit withdraw is the default and must be omitted")
+		wOnExit, wHasOnExit := endpoints["w"].GetContainer("external").Get("on-exit")
+		assert.True(t, wHasOnExit, "explicit on-exit withdraw must be copied as written so it overrides runtime API 4 keep")
+		assert.Equal(t, "withdraw", wOnExit)
 
 		_, v4HasOnExit := endpoints["v4"].GetContainer("external").Get("on-exit")
-		assert.False(t, v4HasOnExit, "unset on-exit under default API version must be omitted")
+		assert.False(t, v4HasOnExit, "unset on-exit must be omitted")
 
 		rRespawn, ok := endpoints["r"].GetContainer("external").Get("respawn")
 		assert.True(t, ok)
 		assert.Equal(t, "false", rRespawn)
 
-		// API version 4 via OS env: unset on-exit emits `on-exit keep`, explicit withdraw still omitted.
+		// API version 4 via OS env: unset on-exit stays omitted (wrapper states keep at run time);
+		// explicit withdraw stays `withdraw`.
 		t.Run("api_v4_env", func(t *testing.T) {
 			t.Setenv("exabgp_api_version", "4")
 			env.ResetCache()
@@ -187,24 +190,24 @@ neighbor 192.0.2.1 {
 			assert.NotContains(t, outputV4, "--respawn")
 
 			epV4 := reparsedV4.GetContainer("bus").GetList("endpoint")
-			v4OnExit, ok := epV4["v4"].GetContainer("external").Get("on-exit")
-			assert.True(t, ok, "API version 4 with unset on-exit must emit external { on-exit keep }")
-			assert.Equal(t, "keep", v4OnExit)
+			_, ok := epV4["v4"].GetContainer("external").Get("on-exit")
+			assert.False(t, ok, "API version 4 with unset on-exit must omit on-exit so wrapper runtime disposition decides")
 
-			_, wV4HasOnExit := epV4["w"].GetContainer("external").Get("on-exit")
-			assert.False(t, wV4HasOnExit, "explicit on-exit withdraw must stay omitted under API version 4")
+			wV4OnExit, wV4HasOnExit := epV4["w"].GetContainer("external").Get("on-exit")
+			assert.True(t, wV4HasOnExit, "explicit on-exit withdraw must be preserved under API version 4")
+			assert.Equal(t, "withdraw", wV4OnExit)
 		})
 
-		// API version 4 via tree environment container (with env restored).
+		// API version 4 via tree environment container is consumed by the ledger
+		// without synthesizing `on-exit keep`.
 		tree, err := ParseExaBGPConfig(source)
 		require.NoError(t, err)
 		tree.GetOrCreateContainer("environment").GetOrCreateContainer("exabgp").GetOrCreateContainer("api").Set("version", "4")
 		resTreeV4, err := MigrateFromExaBGP(tree)
 		require.NoError(t, err)
 		reparsedTreeV4 := parseAndValidateMigrated(t, SerializeTree(resTreeV4.Tree))
-		treeV4OnExit, ok := reparsedTreeV4.GetContainer("bus").GetList("endpoint")["v4"].GetContainer("external").Get("on-exit")
-		assert.True(t, ok)
-		assert.Equal(t, "keep", treeV4OnExit)
+		_, ok = reparsedTreeV4.GetContainer("bus").GetList("endpoint")["v4"].GetContainer("external").Get("on-exit")
+		assert.False(t, ok)
 	})
 
 	t.Run("AC12_per_neighbor_forms_message_subsets_and_sanitization", func(t *testing.T) {
@@ -253,7 +256,7 @@ neighbor 192.0.2.2 {
 		require.NotNil(t, ep)
 
 		runLine, _ := ep.GetContainer("external").Get("run")
-		assert.Equal(t, "ze exabgp plugin "+wantAllFamilyFlags()+" --encoder json --form 192.0.2.1:receive-packets ./p1.py", runLine)
+		assert.Equal(t, "ze exabgp plugin "+wantAllFamilyFlags()+" --encoder json --form 192.0.2.1:receive-packets --api-endpoint watch_routes.1=watch-routes-1 ./p1.py", runLine)
 
 		recv := ep.GetContainer("receive")
 		require.NotNil(t, recv)
@@ -311,17 +314,17 @@ neighbor 192.0.2.1 {
 		endpoints := reparsed.GetContainer("bus").GetList("endpoint")
 
 		s1Run, _ := endpoints["s1"].GetContainer("external").Get("run")
-		assert.Equal(t, "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast --route-refresh --add-path both ./s1.py", s1Run)
+		assert.Equal(t, "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast --route-refresh --add-path both --api-endpoint s1=s1 --api-endpoint s2=s2 ./s1.py", s1Run)
 
 		s2Run, _ := endpoints["s2"].GetContainer("external").Get("run")
-		assert.Equal(t, "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast --route-refresh --add-path both ./s2.py", s2Run)
+		assert.Equal(t, "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast --route-refresh --add-path both --api-endpoint s1=s1 --api-endpoint s2=s2 ./s2.py", s2Run)
 
 		// Without route-refresh or add-path, neither flag is emitted.
 		noCapSource := strings.Replace(source, "route-refresh;", "", 1)
 		noCapSource = strings.Replace(noCapSource, "add-path send/receive;", "", 1)
 		_, _, reparsedNoCap := migrateAndValidate(t, noCapSource)
 		s1NoCapRun, _ := reparsedNoCap.GetContainer("bus").GetList("endpoint")["s1"].GetContainer("external").Get("run")
-		assert.Equal(t, "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast ./s1.py", s1NoCapRun)
+		assert.Equal(t, "ze exabgp plugin --family ipv4/unicast --family ipv6/unicast --api-endpoint s1=s1 --api-endpoint s2=s2 ./s1.py", s1NoCapRun)
 
 		// Conflicting ADD-PATH modes across neighbors naming one process must error.
 		const conflictSource = `
@@ -424,8 +427,144 @@ process solo {
 		ep := reparsed.GetContainer("bus").GetList("endpoint")["solo"]
 		require.NotNil(t, ep)
 		runLine, _ := ep.GetContainer("external").Get("run")
-		assert.Equal(t, "ze exabgp plugin "+wantAllFamilyFlags()+" ./solo.py", runLine)
+		assert.Equal(t, "ze exabgp plugin "+wantAllFamilyFlags()+" --api-endpoint solo=solo ./solo.py", runLine)
 		assert.Nil(t, ep.GetContainer("receive"))
 		assert.Nil(t, ep.GetContainer("send"))
 	})
+}
+
+// TestMigrateWritesRIBLinesAndOnExitAsWritten verifies AC-8, A-5, C-4, and AC-10:
+// every migrated script endpoint and every converted BGP peer participant carries
+// explicit `rib { to disable; from enable; }`, the `bgp` block carries no `rib`
+// block, internal endpoints carry no `rib` block, a warning names the lines,
+// `on-exit` is copied as written (`withdraw` included, pinned API 4 omitted),
+// `--api-endpoint` flags map every process in sorted order, and
+// `environment > exabgp > api > version` remains consumed by the ledger.
+//
+// VALIDATES: AC-8, A-5, C-4, AC-3, AC-10.
+// PREVENTS: writing `rib` under `bgp`, writing `from disable`, omitting explicit
+// `on-exit withdraw`, synthesizing `on-exit keep` for pinned API 4, or refusing
+// configs with `environment > exabgp > api > version`.
+func TestMigrateWritesRIBLinesAndOnExitAsWritten(t *testing.T) {
+	const source = `
+process alpha_1 {
+	run ./alpha.py;
+	on-exit withdraw;
+}
+process beta {
+	run ./beta.py;
+	on-exit keep;
+}
+process gamma {
+	run ./gamma.py;
+}
+neighbor 192.0.2.1 {
+	description "edgeA";
+	router-id 1.1.1.1;
+	local-as 65001;
+	peer-as 65002;
+	family {
+		ipv4 unicast;
+	}
+	api {
+		processes [ alpha_1 beta ];
+	}
+}
+neighbor 192.0.2.2 {
+	description "edgeB";
+	router-id 1.1.1.1;
+	local-as 65001;
+	peer-as 65003;
+	family {
+		ipv4 unicast;
+	}
+}
+`
+	t.Setenv("exabgp_api_version", "4")
+	env.ResetCache()
+	t.Cleanup(env.ResetCache)
+
+	tree, err := ParseExaBGPConfig(source)
+	require.NoError(t, err)
+	tree.GetOrCreateContainer("environment").GetOrCreateContainer("exabgp").GetOrCreateContainer("api").Set("version", "4")
+
+	result, err := MigrateFromExaBGP(tree)
+	require.NoError(t, err, "environment > exabgp > api > version must remain consumed by ledger")
+
+	output := SerializeTree(result.Tree)
+	reparsed := parseAndValidateMigrated(t, output)
+
+	// Migration warning names `rib { to disable; from enable; }`.
+	joinedWarnings := strings.Join(result.Warnings, "\n")
+	assert.Contains(t, joinedWarnings, "rib { to disable; from enable; }")
+
+	bus := reparsed.GetContainer("bus")
+	require.NotNil(t, bus)
+
+	// Every script endpoint (scoped and unscoped) carries `rib { to disable; from enable; }`.
+	endpoints := bus.GetList("endpoint")
+	for _, epName := range []string{"alpha-1", "beta", "gamma"} {
+		ep := endpoints[epName]
+		require.NotNil(t, ep, "missing endpoint %s", epName)
+		rib := ep.GetContainer("rib")
+		require.NotNil(t, rib, "endpoint %s missing rib block", epName)
+		toVal, ok := rib.Get("to")
+		assert.True(t, ok)
+		assert.Equal(t, "disable", toVal)
+		fromVal, ok := rib.Get("from")
+		assert.True(t, ok)
+		assert.Equal(t, "enable", fromVal)
+	}
+
+	// Internal endpoints do NOT carry a rib block.
+	for _, internalName := range []string{"bgp-rib", "bgp-watchdog"} {
+		if ep := endpoints[internalName]; ep != nil {
+			assert.Nil(t, ep.GetContainer("rib"), "internal endpoint %s must not carry rib block", internalName)
+		}
+	}
+
+	// Every converted BGP peer has a central `bus > participant <path>` carrying `rib { to disable; from enable; }`.
+	participants := bus.GetList("participant")
+	for _, peerPath := range []string{"/bgp/group/default/peer/edgeA", "/bgp/group/default/peer/edgeB"} {
+		part := participants[peerPath]
+		require.NotNil(t, part, "missing bus > participant %s:\n%s", peerPath, output)
+		rib := part.GetContainer("rib")
+		require.NotNil(t, rib, "participant %s missing rib block", peerPath)
+		toVal, ok := rib.Get("to")
+		assert.True(t, ok)
+		assert.Equal(t, "disable", toVal)
+		fromVal, ok := rib.Get("from")
+		assert.True(t, ok)
+		assert.Equal(t, "enable", fromVal)
+	}
+
+	// `bgp` block (root, group, peer, peer > bus) carries NO `rib` block.
+	bgpTree := reparsed.GetContainer("bgp")
+	require.NotNil(t, bgpTree)
+	assert.Nil(t, bgpTree.GetContainer("rib"))
+	for _, group := range bgpTree.GetList("group") {
+		assert.Nil(t, group.GetContainer("rib"))
+		for _, peer := range group.GetList("peer") {
+			assert.Nil(t, peer.GetContainer("rib"))
+			if peerBus := peer.GetContainer("bus"); peerBus != nil {
+				assert.Nil(t, peerBus.GetContainer("rib"))
+			}
+		}
+	}
+
+	// `on-exit` copied verbatim (`withdraw` kept, `keep` kept, omitted stays omitted even under pinned API 4).
+	alphaOnExit, ok := endpoints["alpha-1"].GetContainer("external").Get("on-exit")
+	assert.True(t, ok)
+	assert.Equal(t, "withdraw", alphaOnExit)
+
+	betaOnExit, ok := endpoints["beta"].GetContainer("external").Get("on-exit")
+	assert.True(t, ok)
+	assert.Equal(t, "keep", betaOnExit)
+
+	_, gammaHasOnExit := endpoints["gamma"].GetContainer("external").Get("on-exit")
+	assert.False(t, gammaHasOnExit, "omitted on-exit must stay omitted even under pinned API 4")
+
+	// Wrapper run lines carry sorted `--api-endpoint` flags for all processes.
+	alphaRun, _ := endpoints["alpha-1"].GetContainer("external").Get("run")
+	assert.Contains(t, alphaRun, "--api-endpoint alpha_1=alpha-1 --api-endpoint beta=beta --api-endpoint gamma=gamma ./alpha.py")
 }

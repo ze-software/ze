@@ -129,7 +129,7 @@ func TestMigrateShellQuotesWrapperRunFlags(t *testing.T) {
 	st := &scriptEndpointState{
 		families: map[string]bool{"ipv4/unicast;id": true},
 	}
-	cmd := buildWrapperRunCommand(proc, st, []string{"10.0.0.1$(whoami):receive-packets"})
+	cmd := buildWrapperRunCommand(proc, st, []string{"10.0.0.1$(whoami):receive-packets"}, nil)
 	assert.Contains(t, cmd, "--family 'ipv4/unicast;id'")
 	assert.Contains(t, cmd, "--form '10.0.0.1$(whoami):receive-packets'")
 	assert.Contains(t, cmd, " -- -script.py")

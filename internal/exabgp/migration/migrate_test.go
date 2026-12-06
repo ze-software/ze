@@ -424,7 +424,7 @@ neighbor 10.0.0.1 {
 	rendered := SerializeTree(result.Tree)
 	assert.Contains(t, rendered, "bus {", "bus root declares endpoints")
 	assert.Contains(t, rendered, "endpoint my-plugin {", "the script endpoint is declared")
-	assert.Contains(t, rendered, `run "ze exabgp plugin `+wantAllFamilyFlags()+` --encoder json /path/to/plugin.py"`, "the wrapper run line")
+	assert.Contains(t, rendered, `run "ze exabgp plugin `+wantAllFamilyFlags()+` --encoder json --api-endpoint my-plugin=my-plugin /path/to/plugin.py"`, "the wrapper run line")
 	assert.NotContains(t, rendered, "exabgp {", "retired exabgp bridge root must not be emitted")
 	assert.False(t, strings.HasPrefix(rendered, "plugin {"), "retired plugin root must not be emitted")
 	assert.NotContains(t, rendered, "\nplugin {", "retired plugin root must not be emitted")

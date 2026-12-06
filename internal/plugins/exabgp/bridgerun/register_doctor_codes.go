@@ -12,6 +12,10 @@ const codeDoctorInvalidBase64Update = "doctor-exabgp-invalid-base64-update"
 // subscribed event whose type cannot be encoded for ExaBGP helper scripts.
 const codeDoctorUnencodableEvent = "doctor-exabgp-unencodable-event"
 
+// codeDoctorExitDispositionFailed reports that the ExaBGP wrapper failed to
+// report its runtime exit disposition (`keep` or `withdraw`) to the daemon.
+const codeDoctorExitDispositionFailed = "doctor-exabgp-exit-disposition-failed"
+
 var invalidBase64UpdateCodeMeta = diagnostic.CodeMeta{
 	Code:  codeDoctorInvalidBase64Update,
 	Title: "ExaBGP wrapper refused an invalid base64 UPDATE event",
@@ -40,6 +44,21 @@ var unencodableEventCodeMeta = diagnostic.CodeMeta{
 	},
 }
 
+var exitDispositionFailedCodeMeta = diagnostic.CodeMeta{
+	Code:  codeDoctorExitDispositionFailed,
+	Title: "ExaBGP wrapper failed to report its exit disposition",
+	Description: "The ExaBGP wrapper adopted a script API version and attempted to tell " +
+		"the daemon whether routes originated by this endpoint should be kept or withdrawn " +
+		"on exit (`ze-plugin-engine:set-exit-disposition`), but the RPC returned an error. " +
+		"Until the RPC succeeds or an explicit `external { on-exit ...; }` leaf is set, the " +
+		"engine uses its default exit policy (`withdraw`).",
+	Examples: []string{
+		"ze show doctor",
+		"ze show warnings",
+		"ze show diagnostic " + codeDoctorExitDispositionFailed,
+	},
+}
+
 func init() {
 	if err := diagnostic.Register(invalidBase64UpdateCodeMeta); err != nil {
 		panic("BUG: bridgerun: register invalid-base64-update diagnostic code: " + err.Error())
@@ -52,5 +71,11 @@ func init() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorUnencodableEvent}); err != nil {
 		panic("BUG: bridgerun: register unencodable-event event code: " + err.Error())
+	}
+	if err := diagnostic.Register(exitDispositionFailedCodeMeta); err != nil {
+		panic("BUG: bridgerun: register exit-disposition-failed diagnostic code: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorExitDispositionFailed}); err != nil {
+		panic("BUG: bridgerun: register exit-disposition-failed event code: " + err.Error())
 	}
 }

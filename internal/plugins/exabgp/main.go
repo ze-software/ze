@@ -16,6 +16,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/ze-software/ze/internal/component/plugin/ipc"
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -39,6 +40,7 @@ type pluginOptions struct {
 	AddPath      string
 	Encoder      bridge.Encoder
 	Forms        bridgerun.FormSpecs
+	APIEndpoints map[string]string
 	Cmd          []string
 }
 
@@ -111,6 +113,63 @@ func (f *formList) Set(v string) error {
 	return nil
 }
 
+// apiEndpointList is a custom flag type for repeatable --api-endpoint flags.
+type apiEndpointList []string
+
+func (a *apiEndpointList) String() string { return textbuf.Join(*a, ",") }
+func (a *apiEndpointList) Set(v string) error {
+	*a = append(*a, v)
+	return nil
+}
+
+// parseAPIEndpointFlags parses repeatable `--api-endpoint <exabgp-name>=<ze-endpoint>`
+// values into a map from ExaBGP process name to Ze bus endpoint name.
+func parseAPIEndpointFlags(specs []string) (map[string]string, error) {
+	mapping := make(map[string]string, len(specs))
+	for _, spec := range specs {
+		idx := strings.LastIndexByte(spec, '=')
+		if idx <= 0 {
+			return nil, invalidAPIEndpointSpec(spec)
+		}
+		if idx == len(spec)-1 {
+			return nil, invalidAPIEndpointSpec(spec)
+		}
+		exabgpName := spec[:idx]
+		endpointName := spec[idx+1:]
+		if err := ipc.CheckPluginName(endpointName); err != nil {
+			var what textbuf.Buffer
+			what.Str("invalid --api-endpoint target ").Quoted(endpointName).Str(" for process ").Quoted(exabgpName)
+			return nil, opererr.New(
+				what.String(),
+				err.Error(),
+				"map each ExaBGP process name to a valid bus endpoint name ("+ipc.PluginNameForm+")",
+			)
+		}
+		if prev, exists := mapping[exabgpName]; exists && prev != endpointName {
+			var what textbuf.Buffer
+			what.Str("conflicting --api-endpoint mappings for process ").Quoted(exabgpName).
+				Str(": ").Quoted(prev).Str(" and ").Quoted(endpointName)
+			return nil, opererr.New(
+				what.String(),
+				"each ExaBGP process name maps to one Ze bus endpoint",
+				"pass at most one endpoint name per ExaBGP process name",
+			)
+		}
+		mapping[exabgpName] = endpointName
+	}
+	return mapping, nil
+}
+
+func invalidAPIEndpointSpec(spec string) error {
+	var what textbuf.Buffer
+	what.Str("invalid --api-endpoint value ").Quoted(spec)
+	return opererr.New(
+		what.String(),
+		"each --api-endpoint flag must pair a non-empty ExaBGP process name with a Ze bus endpoint name using '='",
+		"write --api-endpoint <exabgp-name>=<ze-endpoint-name>",
+	)
+}
+
 // parsePluginArgs parses and validates `ze exabgp plugin` flags and script
 // argv. When help is requested, it returns (pluginOptions{}, true, nil).
 func parsePluginArgs(args []string, errOut io.Writer) (pluginOptions, bool, error) {
@@ -124,6 +183,8 @@ func parsePluginArgs(args []string, errOut io.Writer) (pluginOptions, bool, erro
 	encoderName := fs.String("encoder", "text", "Script event encoding: text or json (default: text)")
 	var forms formList
 	fs.Var(&forms, "form", "Message rendering form modifier <[neighbor:]direction-form> (repeatable)")
+	var apiEndpoints apiEndpointList
+	fs.Var(&apiEndpoints, "api-endpoint", "Map ExaBGP process name to Ze bus endpoint name <exabgp-name>=<ze-endpoint> (repeatable)")
 
 	fs.Usage = func() {
 		p := helpfmt.Page{
@@ -137,6 +198,7 @@ func parsePluginArgs(args []string, errOut io.Writer) (pluginOptions, bool, erro
 					{Name: "--add-path <mode>", Desc: "ADD-PATH mode: receive, send, both (RFC 7911)"},
 					{Name: "--encoder <text|json>", Desc: "Event encoding written to the script (default: text)"},
 					{Name: "--form <[neighbor:]direction-form>", Desc: "Message form modifier: receive|send + parsed|packets|consolidate (repeatable)"},
+					{Name: "--api-endpoint <exabgp>=<endpoint>", Desc: "Map ExaBGP process name to Ze bus endpoint for create neighbor api (repeatable)"},
 				}},
 			},
 			Examples: []string{
@@ -189,6 +251,11 @@ func parsePluginArgs(args []string, errOut io.Writer) (pluginOptions, bool, erro
 		return pluginOptions{}, false, err
 	}
 
+	apiEndpointMap, err := parseAPIEndpointFlags(apiEndpoints)
+	if err != nil {
+		return pluginOptions{}, false, err
+	}
+
 	if len(families) == 0 {
 		return pluginOptions{}, false, opererr.New(
 			"missing --family flag for `ze exabgp plugin`",
@@ -209,6 +276,7 @@ func parsePluginArgs(args []string, errOut io.Writer) (pluginOptions, bool, erro
 		AddPath:      strings.ToLower(*addPath),
 		Encoder:      enc,
 		Forms:        formSpecs,
+		APIEndpoints: apiEndpointMap,
 		Cmd:          fs.Args(),
 	}, false, nil
 }
@@ -266,6 +334,8 @@ func cmdPlugin(args []string) int {
 	b.Families = opts.Families
 	b.RouteRefresh = opts.RouteRefresh
 	b.AddPathMode = opts.AddPath
+	b.OwnEndpointName = resolveEndpointName(opts.Cmd)
+	b.SetAPIEndpointMap(opts.APIEndpoints)
 	b.SetEncoder(opts.Encoder)
 	if runErr := b.Run(ctx); runErr != nil {
 		if exitErr, ok := errors.AsType[*exec.ExitError](runErr); ok {

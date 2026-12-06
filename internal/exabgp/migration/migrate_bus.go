@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/exabgp/bridge"
@@ -19,11 +20,13 @@ import (
 const (
 	busContainerKey         = "bus"
 	busEndpointListKey      = "endpoint"
+	busParticipantListKey   = "participant"
 	busInternalLeafKey      = "internal"
 	busExternalContainerKey = "external"
 	busRunLeafKey           = "run"
 	busRespawnLeafKey       = "respawn"
 	busOnExitLeafKey        = "on-exit"
+	busRIBContainerKey      = "rib"
 	busReceiveContainerKey  = "receive"
 	busSendContainerKey     = "send"
 	busAllowLeafKey         = "allow"
@@ -36,12 +39,15 @@ const (
 	busDirectionReceived    = "received"
 	busDirectionSent        = "sent"
 	busKeywordNone          = "none"
-	onExitKeep              = "keep"
-	onExitWithdraw          = "withdraw"
 	addPathModeBoth         = "both"
 	addPathModeSend         = "send"
 	addPathModeReceive      = "receive"
+	capabilityEnable        = "enable"
 )
+
+// migratedRIBWarning explains why ze exabgp migrate writes explicit RIB opt-out
+// lines on migrated script endpoints and converted peer participants (AC-8).
+const migratedRIBWarning = "bus: added rib { to disable; from enable; } on migrated script endpoints and converted peer participants so migrated script routes go directly to peers and converted peers do not feed the RIB until you change those lines or add a peer that feeds the RIB"
 
 // migratedProcess describes one ExaBGP process block ready to become an
 // external bus endpoint running the `ze exabgp plugin` wrapper.
@@ -173,8 +179,8 @@ func (s *scriptEndpointSet) record(peerPath, peerAddr string, caps neighborCaps,
 }
 
 // write emits every migrated ExaBGP process as an external endpoint under
-// `bus > endpoint <name>`.
-func (s *scriptEndpointSet) write(dst *config.Tree, apiVersion4 bool) {
+// `bus > endpoint <name>` carrying `rib { to disable; from enable; }`.
+func (s *scriptEndpointSet) write(dst *config.Tree, endpointNames map[string]string) {
 	if len(s.processes) == 0 {
 		return
 	}
@@ -187,20 +193,48 @@ func (s *scriptEndpointSet) write(dst *config.Tree, apiVersion4 bool) {
 		ext := config.NewTree()
 
 		formSpecs := collectFormSpecs(st.feeds)
-		ext.Set(busRunLeafKey, buildWrapperRunCommand(proc, st, formSpecs))
+		ext.Set(busRunLeafKey, buildWrapperRunCommand(proc, st, formSpecs, endpointNames))
 
 		if !proc.Respawn {
 			ext.Set(busRespawnLeafKey, configFalse)
 		}
-		if onExit := resolveEndpointOnExit(proc.OnExit, apiVersion4); onExit != "" {
+		if onExit := resolveEndpointOnExit(proc.OnExit); onExit != "" {
 			ext.Set(busOnExitLeafKey, onExit)
 		}
 		ep.SetContainer(busExternalContainerKey, ext)
+		populateRIBOptOut(ep)
 
 		if !st.unscoped && len(st.feeds) > 0 {
 			populateEndpointBusFilters(ep, st.feeds)
 		}
 		bus.AddListEntry(busEndpointListKey, proc.EndpointName, ep)
+	}
+}
+
+// populateRIBOptOut writes `rib { to disable; from enable; }` explicitly on a
+// migrated script endpoint or central converted-peer participant entry (AC-8).
+func populateRIBOptOut(node *config.Tree) {
+	rib := config.NewTree()
+	rib.Set(busToLeafKey, plugin.BusRIBDisable)
+	rib.Set(busFromLeafKey, plugin.BusRIBEnable)
+	node.SetContainer(busRIBContainerKey, rib)
+}
+
+// writeConvertedPeerParticipants emits a central `bus > participant <peer-path>`
+// entry carrying `rib { to disable; from enable; }` for every converted BGP
+// peer in sorted order (AC-8).
+func writeConvertedPeerParticipants(dst *config.Tree, peerPaths []string) {
+	if len(peerPaths) == 0 {
+		return
+	}
+	bus := dst.GetOrCreateContainer(busContainerKey)
+	sorted := slices.Clone(peerPaths)
+	slices.Sort(sorted)
+	sorted = slices.Compact(sorted)
+	for _, peerPath := range sorted {
+		part := config.NewTree()
+		populateRIBOptOut(part)
+		bus.AddListEntry(busParticipantListKey, peerPath, part)
 	}
 }
 
@@ -216,62 +250,49 @@ func ensureInternalEndpoint(dst *config.Tree, name string) {
 	bus.AddListEntry(busEndpointListKey, name, ep)
 }
 
-// isExaBGPAPIVersion4 reports whether the migration input (or caller process
-// environment when ignoreProcessEnv is false) pins the ExaBGP API version to 4
-// (where an unset process on-exit keeps routes).
-func isExaBGPAPIVersion4(tree *config.Tree, ignoreProcessEnv bool, ledger *consumptionLedger) bool {
-	if tree != nil {
-		if envTree := tree.GetContainer("environment"); envTree != nil {
-			if exaTree := envTree.GetContainer("exabgp"); exaTree != nil {
-				if apiTree := exaTree.GetContainer("api"); apiTree != nil {
-					if raw, ok := apiTree.Get("version"); ok {
-						ledger.markContainer(tree, "environment")
-						ledger.markContainer(envTree, "exabgp")
-						ledger.markContainer(exaTree, "api")
-						ledger.markValue(apiTree, "version")
-						if raw != "" {
-							v, err := bridge.ParseAPIVersion(strings.Trim(raw, `"';`))
-							if err == nil {
-								return v == bridge.APIV4
-							}
-						}
-					}
-				}
-			}
-		}
+// consumeExaBGPAPIVersion marks `environment > exabgp > api > version` in
+// ledger when present in the input tree so ledger.check does not refuse
+// migrated configs carrying an ExaBGP API version pin. Exit disposition is
+// stated at run time by the wrapper from the script's adopted API version.
+func consumeExaBGPAPIVersion(tree *config.Tree, ledger *consumptionLedger) {
+	if tree == nil {
+		return
 	}
-	if ignoreProcessEnv {
-		return false
+	envTree := tree.GetContainer("environment")
+	if envTree == nil {
+		return
 	}
-	v, err := bridge.APIVersionFromEnv()
-	return err == nil && v == bridge.APIV4
+	exaTree := envTree.GetContainer("exabgp")
+	if exaTree == nil {
+		return
+	}
+	apiTree := exaTree.GetContainer("api")
+	if apiTree == nil {
+		return
+	}
+	if _, ok := apiTree.Get("version"); ok {
+		ledger.markContainer(tree, "environment")
+		ledger.markContainer(envTree, "exabgp")
+		ledger.markContainer(exaTree, "api")
+		ledger.markValue(apiTree, "version")
+	}
 }
 
-// resolveEndpointOnExit returns the `external > on-exit` value to emit, or ""
-// when the endpoint's default (`withdraw`) applies (E-2, E-6, Q-E11).
-func resolveEndpointOnExit(onExit string, apiVersion4 bool) string {
-	switch onExit {
-	case onExitKeep:
-		return onExitKeep
-	case onExitWithdraw:
-		return ""
-	case "":
-		if apiVersion4 {
-			return onExitKeep
-		}
-		return ""
-	default:
-		// Carry unrecognized words so Ze refuses them by name at config load.
-		return onExit
-	}
+// resolveEndpointOnExit returns the `external > on-exit` value to emit. It
+// preserves whatever the ExaBGP process block wrote (`keep`, `withdraw`, or any
+// unrecognized word for Ze to refuse at load) and omits the leaf when unset so
+// the wrapper's runtime exit disposition applies (A-5, AC-3, AC-10).
+func resolveEndpointOnExit(onExit string) string {
+	return onExit
 }
 
 // buildWrapperRunCommand builds the `external > run` shell line invoking
 // `ze exabgp plugin` with deterministic options followed by the original script
 // command line. Always writes explicit `--family` flags so `ze exabgp plugin`
-// never narrows silently to `ipv4/unicast`. Never emits --respawn or --on-exit
-// (E-6, Q-E11).
-func buildWrapperRunCommand(proc *migratedProcess, st *scriptEndpointState, formSpecs []string) string {
+// never narrows silently to `ipv4/unicast`, and writes `--api-endpoint` flags
+// mapping every migrated ExaBGP process name to its bus endpoint name (C-4).
+// Never emits --respawn or --on-exit (E-6, Q-E11).
+func buildWrapperRunCommand(proc *migratedProcess, st *scriptEndpointState, formSpecs []string, endpointNames map[string]string) string {
 	var tb textbuf.Buffer
 	tb.Str("ze exabgp plugin")
 
@@ -293,6 +314,15 @@ func buildWrapperRunCommand(proc *migratedProcess, st *scriptEndpointState, form
 	}
 	for _, spec := range formSpecs {
 		tb.Str(" --form ").Str(bridge.JoinCommandLine([]string{spec}))
+	}
+	for _, exabgpName := range slices.Sorted(maps.Keys(endpointNames)) {
+		epName := endpointNames[exabgpName]
+		if epName == "" {
+			continue
+		}
+		var pair textbuf.Buffer
+		pair.Str(exabgpName).Byte('=').Str(epName)
+		tb.Str(" --api-endpoint ").Str(bridge.JoinCommandLine([]string{pair.String()}))
 	}
 	if strings.HasPrefix(proc.RunCmd, "-") {
 		tb.Str(" --")
@@ -518,9 +548,9 @@ func neighborAddPathMode(src *config.Tree) string {
 			}
 		} else if v, ok := srcCap.GetFlex("add-path"); ok {
 			switch strings.ToLower(strings.Trim(v, `"';`)) {
-			case "", configTrue, "enable", dirSendReceive, addPathModeBoth:
+			case "", configTrue, capabilityEnable, dirSendReceive, addPathModeBoth:
 				direction = dirSendReceive
-			case configFalse, "disable", "no":
+			case configFalse, capabilityDisable, "no":
 				direction = ""
 			case addPathModeSend:
 				direction = addPathModeSend

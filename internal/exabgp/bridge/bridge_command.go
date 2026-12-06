@@ -8,6 +8,7 @@ package bridge
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"strings"
 
@@ -337,6 +338,24 @@ type Translator struct {
 	// peers (`send { to none; }`). Every peer-scoped command then fails with
 	// errSelectorMatchesNoPeer rather than falling back to the wildcard.
 	NoPeers bool
+	// APIEndpoints maps ExaBGP process names written in `create neighbor ... api <process>`
+	// and `peer create ... api <process>` to Ze bus endpoint names. When empty,
+	// OwnEndpointName (when set) maps the wrapper's own script alone; any
+	// unmapped process name refuses the peer creation by name.
+	APIEndpoints map[string]string
+	// OwnEndpointName is this wrapper's bus endpoint name, used as the fallback
+	// mapping for its own process name when APIEndpoints is not populated.
+	OwnEndpointName string
+}
+
+// SetAPIEndpointMap installs a copy of endpoints as the ExaBGP process-name to
+// Ze bus endpoint-name map used by `create neighbor ... api <process>`.
+func (t *Translator) SetAPIEndpointMap(endpoints map[string]string) {
+	if len(endpoints) == 0 {
+		t.APIEndpoints = nil
+		return
+	}
+	t.APIEndpoints = maps.Clone(endpoints)
 }
 
 // errSelectorMatchesNoPeer refuses a line whose selector names no peer this
@@ -435,7 +454,7 @@ func (t Translator) Line(line string) (Translation, error) {
 	if translation, ok := convertLocalControl(collapsed); ok {
 		return translation, nil
 	}
-	if translation, ok, err := convertPeerIndependent(collapsed, line); ok {
+	if translation, ok, err := t.convertPeerIndependent(collapsed, line); ok {
 		return translation, err
 	}
 	selector, rest, unmatched := splitNeighborSelector(collapsed, t.everyPeer())
@@ -453,7 +472,7 @@ func (t Translator) Line(line string) (Translation, error) {
 	if translation, ok := convertControl(selector, rest); ok {
 		return translation, nil
 	}
-	if translation, ok, err := convertNeighborControl(selector, rest); ok {
+	if translation, ok, err := t.convertNeighborControl(selector, rest); ok {
 		if err != nil {
 			return Translation{}, fmt.Errorf("%w: %q", err, line)
 		}
@@ -554,16 +573,16 @@ const (
 // `create neighbor`, `delete neighbor`) so a receive-only endpoint with
 // `Translator.NoPeers == true` can still translate them; daemon-side bus and
 // command authorization remains authoritative.
-func convertPeerIndependent(collapsed, rawLine string) (Translation, bool, error) {
+func (t Translator) convertPeerIndependent(collapsed, rawLine string) (Translation, bool, error) {
 	fields := strings.Fields(strings.ToLower(collapsed))
 	if len(fields) == 0 {
 		return Translation{}, false, nil
 	}
 	if fields[0] == createVerb {
-		return convertPeerIndependentNeighbor(collapsed, rawLine)
+		return t.convertPeerIndependentNeighbor(collapsed, rawLine)
 	}
 	if fields[0] == deleteVerb {
-		return convertPeerIndependentNeighbor(collapsed, rawLine)
+		return t.convertPeerIndependentNeighbor(collapsed, rawLine)
 	}
 	if len(fields) == 1 && fields[0] == shutdownWord {
 		return Translation{Commands: textCommands("request shutdown"), Selector: bridgeEveryPeer}, true, nil
@@ -586,8 +605,8 @@ func convertPeerIndependent(collapsed, rawLine string) (Translation, bool, error
 	return Translation{}, false, nil
 }
 
-func convertPeerIndependentNeighbor(collapsed, rawLine string) (Translation, bool, error) {
-	translation, ok, err := convertNeighborControl(bridgeEveryPeer, collapsed)
+func (t Translator) convertPeerIndependentNeighbor(collapsed, rawLine string) (Translation, bool, error) {
+	translation, ok, err := t.convertNeighborControl(bridgeEveryPeer, collapsed)
 	if !ok {
 		return Translation{}, false, nil
 	}

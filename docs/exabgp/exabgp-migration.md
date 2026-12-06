@@ -190,22 +190,35 @@ entries) carries the neighbor scope, and the wrapper's `run` line always carries
 explicit `--family` flags for every effective family of the neighbors naming the
 process (expanding omitted `family` blocks and `family { all; }` to all
 registered families, and `family { minimal; }` to the peer's transport unicast
-family), alongside `--route-refresh`, `--add-path`, `--encoder`, and `--form`
-modifiers where applicable (`docs/architecture/exabgp-bridge.md`). A quoted
-argument on the ExaBGP `run` line stays one argument: `run python3
-/opt/inject.py "two words";` preserves the argument boundary inside the wrapper
-command line.
+family), alongside `--route-refresh`, `--add-path`, `--encoder`, `--form`, and
+`--api-endpoint <exabgp-name>=<ze-endpoint>` flags (mapping every migrated
+ExaBGP process name to its bus endpoint name so `create neighbor ... api
+<process>` grants the created peer to named scripts) where applicable
+(`docs/architecture/exabgp-bridge.md`). A quoted argument on the ExaBGP `run`
+line stays one argument: `run python3 /opt/inject.py "two words";` preserves the
+argument boundary inside the wrapper command line.
+
+To preserve ExaBGP's direct per-neighbor route behavior without RIB election or
+re-advertisement between converted neighbors, `ze exabgp migrate` writes
+`rib { to disable; from enable; }` explicitly on every migrated script endpoint
+and on a central `bus { participant /bgp/group/<group>/peer/<name> { rib { to
+disable; from enable; } } }` entry for every converted BGP peer (never inside
+the `bgp` block), and emits a migration warning naming those lines. Migrated
+script routes therefore go directly to peers and converted peers do not feed the
+RIB until you change those lines or add a peer that feeds the RIB.
 <!-- source: internal/exabgp/migration/migrate.go -- migrateProcesses -->
-<!-- source: internal/exabgp/migration/migrate_bus.go -- buildWrapperRunCommand, extractNeighborCaps, populateEndpointBusFilters -->
+<!-- source: internal/exabgp/migration/migrate_bus.go -- buildWrapperRunCommand, extractNeighborCaps, populateEndpointBusFilters, populateRIBOptOut, writeConvertedPeerParticipants -->
 <!-- source: internal/exabgp/migration/migrate_family.go -- effectiveNeighborFamilies -->
 
 A process block's `respawn` leaf becomes `external { respawn false; }` when
 explicitly disabled (`true` is both ExaBGP's default and what the wrapper's
-`FailurePolicy` restart requests, so it writes nothing). Its `on-exit` leaf
-becomes `external { on-exit keep; }` for `on-exit keep` and for a process held
-to API version 4 with no `on-exit` leaf; `on-exit withdraw` is Ze's default and
-writes nothing, because the engine withdraws an exited participant's originated
-routes by default (`docs/architecture/exabgp-bridge.md`).
+`FailurePolicy` restart requests, so it writes nothing). Its `on-exit` leaf is
+copied as written: `on-exit keep` becomes `external { on-exit keep; }`,
+`on-exit withdraw` becomes `external { on-exit withdraw; }` (so the operator's
+word overrides the wrapper's runtime API 4 keep statement), and an omitted
+`on-exit` stays omitted even when API version 4 is pinned because the wrapper
+states `keep` or `withdraw` at run time from the script's adopted API version
+(`docs/architecture/exabgp-bridge.md`).
 <!-- source: internal/exabgp/migration/migrate.go -- exabgpOnExit -->
 <!-- source: internal/exabgp/migration/migrate_bus.go -- resolveEndpointOnExit -->
 

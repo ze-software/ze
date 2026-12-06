@@ -37,17 +37,28 @@ type Dispatcher interface {
 	DispatchCommand(ctx context.Context, command string) (string, json.RawMessage, error)
 }
 
+// ExitDispositionSetter is an optional engine surface a Dispatcher may
+// implement so the wrapper can state its incarnation's runtime exit disposition
+// ("keep" or "withdraw") when its script adopts API 4 or API 6. *sdk.Plugin
+// implements it via SetExitDisposition.
+type ExitDispositionSetter interface {
+	SetExitDisposition(ctx context.Context, disposition string) error
+}
+
 // Script is one operator script the ExaBGP wrapper runs.
 //
 // Argv is the command already split into its executable and its arguments.
 // Encoder is the script-side event encoding (`bridge.EncoderText` or
 // `bridge.EncoderJSON`); every construction site states it explicitly because
 // the zero value names no format. Forms holds any `--form` rendering modifiers.
+// APIEndpoints maps ExaBGP process names to Ze bus endpoint names for
+// `create neighbor ... api <process>`.
 type Script struct {
-	Name    string
-	Argv    []string
-	Encoder bridge.Encoder
-	Forms   FormSpecs
+	Name         string
+	Argv         []string
+	Encoder      bridge.Encoder
+	Forms        FormSpecs
+	APIEndpoints map[string]string
 }
 
 // Fleet runs the ExaBGP script(s) owned by one wrapper process.
@@ -93,10 +104,22 @@ type Fleet struct {
 func New(log *slog.Logger, families []string, scripts []Script) *Fleet {
 	f := &Fleet{log: log}
 	for _, s := range scripts {
-		translator := bridge.Translator{Families: families}
+		translator := bridge.Translator{
+			Families:        families,
+			OwnEndpointName: s.Name,
+		}
+		translator.SetAPIEndpointMap(s.APIEndpoints)
 		f.scripts = append(f.scripts, newScript(log, translator, &f.apiSetting, s))
 	}
 	return f
+}
+
+// SetAPIEndpointMap installs endpoints as the ExaBGP process-name to Ze bus
+// endpoint-name map on every script in this Fleet. Safe for concurrent use.
+func (f *Fleet) SetAPIEndpointMap(endpoints map[string]string) {
+	for _, s := range f.scripts {
+		s.setAPIEndpointMap(endpoints)
+	}
 }
 
 // SetOnExit registers a callback invoked when a script exits on its own (while
@@ -202,6 +225,7 @@ func (f *Fleet) Start(ctx context.Context, d Dispatcher) error {
 		if s.api.Encoder() == bridge.EncoderUnspecified {
 			return fmt.Errorf("exabgp-bridge: script %s: no encoder was set for it", s.name)
 		}
+		s.bindExitDisposition(ctx, d)
 		if err := s.start(ctx); err != nil {
 			s.logStartFailure(err)
 			return fmt.Errorf("exabgp-bridge: script %s: %w", s.name, err)

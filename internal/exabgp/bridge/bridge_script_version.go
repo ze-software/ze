@@ -6,6 +6,7 @@ package bridge
 
 import (
 	"log/slog"
+	"sync"
 	"sync/atomic"
 )
 
@@ -31,6 +32,10 @@ type ScriptVersion struct {
 	// `api version <v>` moves. It is shared by every script of one runner, as
 	// ExaBGP's environment setting is shared by every helper.
 	setting *atomic.Uint32
+
+	// onAdoptMu guards onAdopt across Reset, Detect, and SetOnAdopt.
+	onAdoptMu sync.Mutex
+	onAdopt   func(APIVersion)
 }
 
 // NewScriptVersion answers the version state of the script called name, whose
@@ -40,6 +45,15 @@ func NewScriptVersion(name string, log *slog.Logger, encoder Encoder, setting *a
 	v := &ScriptVersion{name: name, log: log, encoder: encoder, setting: setting}
 	v.current.Store(setting.Load())
 	return v
+}
+
+// SetOnAdopt registers an optional callback invoked whenever this script adopts
+// an API version (APIV4 or APIV6), both at Reset when pinned and at Detect on
+// its first deciding command. Safe for concurrent use.
+func (v *ScriptVersion) SetOnAdopt(fn func(APIVersion)) {
+	v.onAdoptMu.Lock()
+	v.onAdopt = fn
+	v.onAdoptMu.Unlock()
 }
 
 // Encoder answers the `encoder` leaf the script was declared with.
@@ -94,16 +108,20 @@ func (v *ScriptVersion) Detect(line string) APIVersion {
 
 // adopt logs what ExaBGP's _adopt_v4 and _adopt_v6 log when a helper is held
 // to a version: the v4 API is deprecated, and a v6 helper whose encoder asks
-// for text reads JSON regardless.
+// for text reads JSON regardless. It then notifies any registered onAdopt hook.
 func (v *ScriptVersion) adopt(version APIVersion) {
 	if version == APIV4 {
 		v.log.Warn("exabgp-bridge script uses the deprecated ExaBGP API 4; ExaBGP 6.0 helpers write peer <selector> ...",
 			"script", v.name)
-		return
-	}
-	if version == APIV6 && v.encoder == EncoderText {
+	} else if version == APIV6 && v.encoder == EncoderText {
 		v.log.Warn("exabgp-bridge script uses ExaBGP API 6, which is JSON only; its encoder text is ignored",
 			"script", v.name)
+	}
+	v.onAdoptMu.Lock()
+	fn := v.onAdopt
+	v.onAdoptMu.Unlock()
+	if fn != nil {
+		fn(version)
 	}
 }
 

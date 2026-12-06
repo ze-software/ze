@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/exabgp/bridge"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // queueDepth bounds the lines held for one script's stdin.
@@ -122,6 +123,45 @@ func (s *script) setFilter(peers []string, noPeers bool, negScope negotiatedScop
 	s.negScope = negScope
 	s.negPeers = negPeers
 	s.filterMu.Unlock()
+}
+
+// setAPIEndpointMap updates the script's ExaBGP process-name to Ze bus
+// endpoint-name map under filterMu.
+func (s *script) setAPIEndpointMap(endpoints map[string]string) {
+	s.filterMu.Lock()
+	s.translator.SetAPIEndpointMap(endpoints)
+	s.filterMu.Unlock()
+}
+
+// bindExitDisposition wires ScriptVersion.SetOnAdopt so adopting API 4 states
+// "keep" and adopting API 6 states "withdraw" through SetExitDisposition before
+// any route from that command is dispatched.
+func (s *script) bindExitDisposition(ctx context.Context, d Dispatcher) {
+	setter, ok := d.(ExitDispositionSetter)
+	if !ok {
+		s.api.SetOnAdopt(nil)
+		return
+	}
+	s.api.SetOnAdopt(func(version bridge.APIVersion) {
+		var disposition string
+		switch version {
+		case bridge.APIV4:
+			disposition = rpc.ExitDispositionKeep
+		case bridge.APIV6:
+			disposition = rpc.ExitDispositionWithdraw
+		case bridge.APIVersionUnspecified, bridge.APIVersionAuto:
+			return
+		default:
+			panic("BUG: bridgerun: invalid bridge API version")
+		}
+		if err := setter.SetExitDisposition(ctx, disposition); err != nil {
+			if ctx.Err() == nil {
+				s.log.Warn("exabgp-bridge: set exit disposition failed",
+					"code", codeDoctorExitDispositionFailed,
+					"script", s.name, "disposition", disposition, "error", err)
+			}
+		}
+	})
 }
 
 // snapshotTranslator returns a safe copy of the script's current Translator.

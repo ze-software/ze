@@ -97,10 +97,10 @@ func MigrateFromExaBGPWithOptions(tree *config.Tree, opts MigrateOptions) (*Migr
 
 	// Migrate ExaBGP process definitions -> external bus endpoint metadata.
 	processes, endpointNames := migrateProcesses(tree, result, ledger)
-	apiVersion4 := isExaBGPAPIVersion4(tree, opts.IgnoreProcessEnv, ledger)
+	consumeExaBGPAPIVersion(tree, ledger)
 
 	// Migrate neighbors -> peers (with template expansion) and emit script endpoints.
-	if err := migrateNeighbors(tree, result, processes, endpointNames, apiVersion4, templates, ledger); err != nil {
+	if err := migrateNeighbors(tree, result, processes, endpointNames, templates, ledger); err != nil {
 		return nil, err
 	}
 
@@ -189,14 +189,12 @@ func neighborNeedsRIB(neighborTree *config.Tree) bool {
 		}
 	}
 
-	// A neighbor fed by a process owes the RIB whatever the process asks to
-	// receive. ExaBGP keeps every route a process announced (adj-rib-out
-	// defaults to true: "keep the routes sent, to send them again on a route
-	// refresh or a new session", src/exabgp/configuration/grammar/tree/neighbor.py)
-	// and ze keeps them only in the RIB plugin, so without it a reconnect
-	// would lose them (qa/old/4.2 api-teardown). It also covers a process
-	// asking for received UPDATEs. A neighbor can carry several api blocks,
-	// named or anonymous (exabgp.yang, list api).
+	// A neighbor fed by a process still loads bgp-rib so sent-history route
+	// refresh answers (flush adj-rib out / RFC 2918 ROUTE-REFRESH on peers
+	// keeping `rib { from enable; }`) and graceful restart remain available;
+	// direct script routes survive reconnects in the reactor's own direct
+	// record rather than only in bgp-rib. A neighbor can carry several api
+	// blocks, named or anonymous (exabgp.yang, list api).
 	for _, api := range neighborTree.GetList("api") {
 		if len(extractProcessList(api, "processes")) > 0 {
 			return true
@@ -313,7 +311,7 @@ func exabgpRespawn(process *config.Tree) bool {
 
 // exabgpFalse are the words an ExaBGP config writes to turn a flag OFF. Every
 // other word, the bare keyword included, turns it on.
-var exabgpFalse = []string{"false", "disable", "no"}
+var exabgpFalse = []string{"false", capabilityDisable, "no"}
 
 // exabgpBoolean reads one ExaBGP flag value. It is the one place the OFF
 // vocabulary is written down, so the respawn leaf and an api block's event
@@ -330,7 +328,6 @@ func migrateNeighbors(
 	result *MigrateResult,
 	processes []migratedProcess,
 	endpointNames map[string]string,
-	apiVersion4 bool,
 	templates map[string]*config.Tree,
 	ledger *consumptionLedger,
 ) error {
@@ -338,6 +335,7 @@ func migrateNeighbors(
 	groups := make(map[string]*config.Tree) // group name -> group tree
 
 	endpoints := newScriptEndpointSet(processes)
+	var peerPaths []string
 
 	// Counter for generating peer names when no description is available,
 	// plus global peer-name uniqueness tracking across all groups and a
@@ -413,6 +411,7 @@ func migrateNeighbors(
 		}
 		var pathBuf textbuf.Buffer
 		peerPath := pathBuf.Str("/bgp/group/").Str(groupName).Str("/peer/").Str(peerName).String()
+		peerPaths = append(peerPaths, peerPath)
 		if err := endpoints.record(peerPath, addr, extractNeighborCaps(expandedTree, addr), bound); err != nil {
 			return err
 		}
@@ -464,7 +463,11 @@ func migrateNeighbors(
 		result.Tree.AddListEntry("group", name, groups[name])
 	}
 
-	endpoints.write(result.Tree, apiVersion4)
+	endpoints.write(result.Tree, endpointNames)
+	writeConvertedPeerParticipants(result.Tree, peerPaths)
+	if len(processes) > 0 || len(peerPaths) > 0 {
+		result.Warnings = append(result.Warnings, migratedRIBWarning)
+	}
 	return nil
 }
 
@@ -1263,7 +1266,7 @@ func migrateAddPathToUnified(srcCap, src, dstCap *config.Tree, hasCapabilities *
 			switch {
 			case isExaBGPDisabledValue(v):
 				// Disabled ADD-PATH emits no add-path container.
-			case v == configTrue || v == "enable" || v == "":
+			case v == configTrue || v == capabilityEnable || v == "":
 				direction = dirSendReceive
 			default:
 				direction = v
