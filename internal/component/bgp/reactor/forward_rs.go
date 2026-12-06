@@ -174,7 +174,7 @@ func reactorForwardRSSectionResult(r *Reactor, update *ReceivedUpdate, wire *wir
 		for _, peer := range r.peers {
 			addr := peer.Settings().Address
 			if addr == sourcePeerAddr {
-				srcIsIBGP = peer.Settings().IsIBGP()
+				srcIsIBGP = peer.isIBGPLockFree()
 				srcIsRRClient = peer.Settings().RouteReflectorClient
 				srcRemoteRouterID = peer.RemoteRouterID()
 				continue

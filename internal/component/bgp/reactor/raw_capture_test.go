@@ -161,3 +161,68 @@ func TestBGPRawCaptureRingRefusesUnwireableMessage(t *testing.T) {
 		t.Errorf("captured %d entries for a body past the wire maximum, want none", len(snap))
 	}
 }
+
+// VALIDATES: BGPRawCaptureSnapshot and CaptureSnapshot format capture timestamps
+// with RFC 3339 Nano sub-second precision so messages within the same second
+// preserve their chronological order across the plugin boundary.
+// PREVENTS: truncating sub-second digits to whole seconds ("2006-01-02T15:04:05Z07:00"),
+// which collapsed same-second bursts onto identical pcap timestamps.
+func TestBGPRawCaptureSnapshotPreservesSubsecondPrecision(t *testing.T) {
+	const (
+		wantFirstStamp  = "2026-01-01T12:00:00.1Z"
+		wantSecondStamp = "2026-01-01T12:00:00.2505Z"
+	)
+	firstTime := time.Date(2026, 1, 1, 12, 0, 0, 100_000_000, time.UTC)
+	secondTime := time.Date(2026, 1, 1, 12, 0, 0, 250_500_000, time.UTC)
+
+	clk := sim.NewFakeClock(firstTime)
+	r := New(&Config{})
+	r.SetClock(clk)
+	r.EnableRawCapture()
+	r.EnableCapture()
+
+	rc := r.rawCapture.Load()
+	rc.Append(0, rawTestPeer, rawTestLocal, msgtype.TypeKEEPALIVE, nil)
+	r.capture.Append(false, rawTestPeer, msgtype.TypeKEEPALIVE, message.HeaderLen, 0, 0)
+
+	clk.Set(secondTime)
+	rc.Append(1, rawTestPeer, rawTestLocal, msgtype.TypeKEEPALIVE, nil)
+	r.capture.Append(true, rawTestPeer, msgtype.TypeKEEPALIVE, message.HeaderLen, 0, 0)
+
+	rawSnap := r.BGPRawCaptureSnapshot(0)
+	if len(rawSnap) != 2 {
+		t.Fatalf("raw snapshot count = %d, want 2", len(rawSnap))
+	}
+	if rawSnap[0].Timestamp != wantSecondStamp {
+		t.Errorf("newest raw timestamp = %q, want %q", rawSnap[0].Timestamp, wantSecondStamp)
+	}
+	if rawSnap[1].Timestamp != wantFirstStamp {
+		t.Errorf("oldest raw timestamp = %q, want %q", rawSnap[1].Timestamp, wantFirstStamp)
+	}
+
+	// Both RFC3339Nano and RFC3339 parsers must preserve the sub-second ordering.
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
+		tOlder, err := time.Parse(layout, rawSnap[1].Timestamp)
+		if err != nil {
+			t.Fatalf("parse older with %s: %v", layout, err)
+		}
+		tNewer, err := time.Parse(layout, rawSnap[0].Timestamp)
+		if err != nil {
+			t.Fatalf("parse newer with %s: %v", layout, err)
+		}
+		if !tOlder.Before(tNewer) {
+			t.Errorf("layout %s lost sub-second ordering: older=%v newer=%v", layout, tOlder, tNewer)
+		}
+	}
+
+	capSnap := r.CaptureSnapshot(0, netip.Addr{})
+	if len(capSnap) != 2 {
+		t.Fatalf("capture snapshot count = %d, want 2", len(capSnap))
+	}
+	if capSnap[0].Timestamp != wantSecondStamp {
+		t.Errorf("newest capture timestamp = %q, want %q", capSnap[0].Timestamp, wantSecondStamp)
+	}
+	if capSnap[1].Timestamp != wantFirstStamp {
+		t.Errorf("oldest capture timestamp = %q, want %q", capSnap[1].Timestamp, wantFirstStamp)
+	}
+}

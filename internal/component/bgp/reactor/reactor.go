@@ -1358,7 +1358,7 @@ func (r *Reactor) BGPRawCaptureSnapshot(limit int) []plugin.BGPRawCaptureEntry {
 			dir = capDirOut
 		}
 		out[i] = plugin.BGPRawCaptureEntry{
-			Timestamp:   e.Timestamp.UTC().Format("2006-01-02T15:04:05Z07:00"),
+			Timestamp:   e.Timestamp.UTC().Format(time.RFC3339Nano),
 			Direction:   dir,
 			PeerAddr:    e.PeerAddr.String(),
 			LocalAddr:   e.LocalAddr.String(),

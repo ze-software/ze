@@ -420,9 +420,13 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 		return // A queued teardown ended the session: no End-of-RIB phase.
 	}
 
-	// The initial sync no longer owns the wire order, so the forwarded UPDATEs
-	// parked behind it may go out.
-	p.wakeForwardOverflow()
+	// When the peer-up notification is still waiting behind the gate we just
+	// opened, wake the forward overflow before waiting for that notification so
+	// parked writers can complete; otherwise wake it after the End-of-RIB phase
+	// below so forwarded UPDATEs do not race the initial-sync markers for writeMu.
+	if start == initialSyncStartGateWaiter {
+		p.wakeForwardOverflow()
+	}
 
 	// The marker follows ze's OWN table and waits for nobody, because a process
 	// that creates routes stands where a peer stands (owner ruling,
@@ -532,6 +536,9 @@ func (p *Peer) sendInitialRoutes(session *Session) {
 	// session owes no other one, so pendingSync settles and AnnounceEOR stops
 	// deferring to this producer (peer.go, reactor_api_forward.go).
 	session.initialSyncEOROwed.Store(false)
+	if start != initialSyncStartGateWaiter {
+		p.wakeForwardOverflow()
+	}
 }
 
 // logRetiredAcceptedDropped records that a drain dropped a queued accepted

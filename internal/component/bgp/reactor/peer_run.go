@@ -420,7 +420,7 @@ func (p *Peer) runOnce() (runErr error) {
 				}
 			}
 
-			peerLogger().Info("session established", "peer", addr, "localAS", p.settings.LocalAS, "peerAS", p.settings.PeerAS)
+			peerLogger().Info("session established", "peer", addr, "localAS", p.settings.LocalAS, "peerAS", p.PeerAS())
 			// RFC 8212 Section 3: say which direction the absent policy closes,
 			// once per session and after the dynamic AS is known.
 			p.warnRFC8212AbsentPolicy()

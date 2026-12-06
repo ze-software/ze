@@ -8,9 +8,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"net/netip"
 	"reflect"
 
+	"github.com/ze-software/ze/internal/component/bgp/fsm"
 	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
@@ -144,11 +146,12 @@ func (p *Peer) sendStaticRoutesWithNextHops(session *Session, routes []StaticRou
 		message.PutUpdateBuilder(ub)
 		if err != nil {
 			p.recordOriginRefusal(err, 1, routeWriteFailed)
-			routesLogger().Debug("send error", "peer", addr, "error", err)
-			if isRouteScopedSendError(err) {
-				continue
+			if isSessionFatalStaticSendError(session, err) {
+				routesLogger().Debug("static route send stopped: session closed", "peer", addr, "prefix", route.Prefix.String(), "error", err)
+				return sent, sentNH
 			}
-			return sent, sentNH
+			p.warnStaticSendFailed(addr, "static route send failed", route.Prefix.String(), err)
+			continue
 		}
 		sent = append(sent, *route)
 		sentNH[route.RouteKey()] = nextHop
@@ -255,11 +258,12 @@ func (p *Peer) sendStaticRoutesGroupedWithNextHops(session *Session, routes []St
 			message.PutUpdateBuilder(ub)
 			if err != nil {
 				p.recordOriginRefusal(err, 1, routeWriteFailed)
-				routesLogger().Debug("send error", "peer", addr, "error", err)
-				if isRouteScopedSendError(err) {
-					continue
+				if isSessionFatalStaticSendError(session, err) {
+					routesLogger().Debug("static route send stopped: session closed", "peer", addr, "prefix", route.Prefix.String(), "error", err)
+					return sent, sentNH
 				}
-				return sent, sentNH
+				p.warnStaticSendFailed(addr, "static route send failed", route.Prefix.String(), err)
+				continue
 			}
 			sent = append(sent, *route)
 			sentNH[route.RouteKey()] = nextHop
@@ -280,11 +284,13 @@ func (p *Peer) sendStaticRoutesGroupedWithNextHops(session *Session, routes []St
 		message.PutUpdateBuilder(ub)
 		if err != nil {
 			p.recordOriginRefusal(err, unsent, routeWriteFailed)
-			routesLogger().Debug("grouped unicast error", "peer", addr, "error", err)
-			if isRouteScopedSendError(err) {
-				continue
+			firstPrefix := included[0].Prefix.String()
+			if isSessionFatalStaticSendError(session, err) {
+				routesLogger().Debug("grouped static route send stopped: session closed", "peer", addr, "prefix", firstPrefix, "error", err)
+				return sent, sentNH
 			}
-			return sent, sentNH
+			p.warnStaticSendFailed(addr, "grouped static route send failed", firstPrefix, err)
+			continue
 		}
 		sent = append(sent, included...)
 		for i := range included {
@@ -493,14 +499,15 @@ func (p *Peer) reconcileStaticRouteList(ctx context.Context, session *Session, r
 		message.PutUpdateBuilder(ub)
 		if err != nil {
 			p.recordOriginRefusal(err, 1, routeWriteFailed)
-			routesLogger().Debug("static route reconcile send error", "peer", addr, "prefix", route.Prefix, "error", err)
-			if isRouteScopedSendError(err) {
-				if wasHeld {
-					surviving = append(surviving, *route)
-				}
-				continue
+			if isSessionFatalStaticSendError(session, err) {
+				routesLogger().Debug("static route reconcile stopped: session closed", "peer", addr, "prefix", route.Prefix.String(), "error", err)
+				return keepRemainingHeld(i)
 			}
-			return keepRemainingHeld(i)
+			p.warnStaticSendFailed(addr, "static route reconcile send failed", route.Prefix.String(), err)
+			if wasHeld {
+				surviving = append(surviving, *route)
+			}
+			continue
 		}
 		switch {
 		case owner.reconcileFailed:
@@ -639,15 +646,16 @@ func (p *Peer) readvertiseStaticRoutesForFamily(ctx context.Context, session *Se
 		message.PutUpdateBuilder(ub)
 		if err != nil {
 			p.recordOriginRefusal(err, 1, routeWriteFailed)
-			routesLogger().Debug("static route readvertise send error", "peer", addr, "prefix", route.Prefix, "error", err)
-			if isRouteScopedSendError(err) {
-				if wasHeld {
-					survivingFam = append(survivingFam, *route)
-				}
-				continue
+			if isSessionFatalStaticSendError(session, err) {
+				routesLogger().Debug("static route readvertise stopped: session closed", "peer", addr, "prefix", route.Prefix.String(), "error", err)
+				keepRemainingHeld(i)
+				break
 			}
-			keepRemainingHeld(i)
-			break
+			p.warnStaticSendFailed(addr, "static route readvertise send failed", route.Prefix.String(), err)
+			if wasHeld {
+				survivingFam = append(survivingFam, *route)
+			}
+			continue
 		}
 		survivingFam = append(survivingFam, *route)
 		sentFamNH[key] = nextHop
@@ -743,11 +751,12 @@ func (p *Peer) withdrawStaticRoutes(session *Session, routes []StaticRoute, maxM
 		owner := fwdItem{peer: p, session: session, originated: true, configStatic: true, scopeGeneration: scopeGen}
 		if err := session.sendBodyOwnedWithSplit(context.Background(), withdrawn, maxMsgSize, addPath, bgptypes.ReplayNone, &owner); err != nil {
 			p.recordOriginRefusal(err, 1, routeWriteFailed)
-			routesLogger().Debug("withdraw send error", "peer", p.addrString, "prefix", route.Prefix, "error", err)
-			if isRouteScopedSendError(err) {
-				continue
+			if isSessionFatalStaticSendError(session, err) {
+				routesLogger().Debug("static route withdraw stopped: session closed", "peer", p.addrString, "prefix", route.Prefix.String(), "error", err)
+				return
 			}
-			return
+			p.warnStaticSendFailed(p.addrString, "static route withdraw failed", route.Prefix.String(), err)
+			continue
 		}
 		routesLogger().Debug("route withdrawn", "peer", p.addrString, "prefix", route.Prefix.String())
 	}
@@ -865,6 +874,62 @@ func sameStaticRouteSet(a, b []StaticRoute) bool {
 		return true
 	}
 	return &a[0] == &b[0]
+}
+
+// isSessionFatalStaticSendError reports whether err or session state means the
+// BGP session can no longer accept further static-route writes. Every other
+// error (such as route-scoped build, split, or Adj-RIB-Out filter errors)
+// condemns only the current route so later independent static routes still go
+// out while the session remains Established.
+func isSessionFatalStaticSendError(session *Session, err error) bool {
+	if session == nil {
+		return true
+	}
+	if session.tearingDown.Load() {
+		return true
+	}
+	if session.State() != fsm.StateEstablished {
+		return true
+	}
+	if errors.Is(err, ErrNotConnected) {
+		return true
+	}
+	if errors.Is(err, ErrInvalidState) {
+		return true
+	}
+	if errors.Is(err, ErrSessionTearingDown) {
+		return true
+	}
+	if errors.Is(err, context.Canceled) {
+		return true
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	return false
+}
+
+// warnStaticSendFailed reports a static route skipped because sending it failed
+// while the BGP session remained up. Rate-limited per peer so a bulk failure
+// emits one coded warning per second.
+func (p *Peer) warnStaticSendFailed(addr, operation, prefixStr string, err error) {
+	subject := addr
+	if subject == "" {
+		subject = p.peerAddrLabel()
+	}
+	if emit, suppressed := p.routeNotSentLog.allow(p.nowUnixNano()); emit {
+		routesLogger().Warn(operation,
+			"code", codeDoctorBGPRouteNotSent,
+			"peer", subject,
+			"prefix", prefixStr,
+			"why", "the configured static route was skipped while the BGP session stays up",
+			"fix", fixRouteNotSent,
+			"suppressed-since-last", suppressed,
+			"error", err)
+	}
+	report.RaiseErrorFixOnce(reportSourceBGP, codeDoctorBGPRouteNotSent, subject,
+		report.FitMessage("BGP "+operation+" ("+prefixStr+") on peer "+subject+": "+err.Error()),
+		fixRouteNotSent, wellKnownScanLogInterval)
 }
 
 // warnStaticNextHopUnresolved reports a static route skipped because its next

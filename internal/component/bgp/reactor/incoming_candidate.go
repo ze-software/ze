@@ -142,6 +142,9 @@ func (p *Peer) beginIncoming(conn net.Conn) (*pendingSocket, context.Context) {
 	if p.incomingClosed {
 		return nil, nil
 	}
+	if p.stopping.Load() {
+		return nil, nil
+	}
 	if p.pending == nil {
 		p.pending = &pendingSocket{conn: conn}
 	}
@@ -262,16 +265,30 @@ func (r *Reactor) handlePendingCollision(peer *Peer, conn net.Conn) {
 	if err := candidate.session.startDamped(); err != nil {
 		return
 	}
-	if err := candidate.session.Accept(conn); err != nil {
+	// Publish the candidate under peer.mu with the stopping check BEFORE Accept
+	// writes any wire bytes: Reactor.stop marks peer.stopping and then seals
+	// p.pending under this same lock (Peer.sealSession), so either stopping is
+	// observed here and no OPEN goes out, or sealSession seals candidate.session
+	// before connectionEstablished publishes s.conn.
+	peer.mu.Lock()
+	if peer.stopping.Load() {
+		peer.mu.Unlock()
 		return
 	}
-	peer.mu.Lock()
+	if peer.incomingClosed {
+		peer.mu.Unlock()
+		return
+	}
 	if peer.pending != admission {
 		peer.mu.Unlock()
 		return
 	}
 	peer.pending = candidate
 	peer.mu.Unlock()
+
+	if err := candidate.session.Accept(conn); err != nil {
+		return
+	}
 
 	reader := candidate.session.bufReader
 	initial, err := candidate.readOpen(firstOpenContext, reader)

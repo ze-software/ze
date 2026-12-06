@@ -279,6 +279,12 @@ func testMRTWinningCollision(t *testing.T, handoffPhase string, overlap bool) {
 	keepalive[18] = 4
 	write(winner, keepalive)
 	mrtCollisionWait(t, func() bool { return peer.State() == PeerStateEstablished }, "winning Established")
+	// Wait for the session's initial-sync End-of-RIB markers (IPv4 and IPv6) to
+	// leave the wire before SendRawMessage writes directly to the socket; raw
+	// writes bypass the initial-sync gate and can otherwise precede an EOR.
+	mrtCollisionWait(t, func() bool {
+		return peer.Stats().EORSent >= 2 && !peer.initialSyncMarkerOwed()
+	}, "winning initial EORs")
 
 	incoming := buildUpdateMsg([]byte{0, 4, 24, 10, 1, 0, 0, 15, 0x80, 15, 12, 0, 2, 1, 1, 2, 3, 4, 32, 0x20, 1, 0x0d, 0xb9})
 	write(winner, incoming)

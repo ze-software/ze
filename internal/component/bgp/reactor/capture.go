@@ -47,7 +47,7 @@ func (r *bgpCaptureRecord) format() BGPCaptureEntry {
 		dir = capDirOut
 	}
 	e := BGPCaptureEntry{
-		Timestamp: r.timestamp.UTC().Format("2006-01-02T15:04:05Z07:00"),
+		Timestamp: r.timestamp.UTC().Format(time.RFC3339Nano),
 		Direction: dir,
 		PeerAddr:  r.peerAddr.String(),
 		MsgType:   r.msgType.String(),

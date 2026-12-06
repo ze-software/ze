@@ -54,7 +54,7 @@ func (p *Peer) SendAnnounce(route bgptypes.RouteSpec, localAS uint32) error {
 		return ErrNotConnected
 	}
 
-	isIBGP := p.settings.IsIBGP()
+	isIBGP := p.IsIBGP()
 	fam := family.IPv4Unicast
 	if route.Prefix.Addr().Is6() {
 		fam = family.IPv6Unicast

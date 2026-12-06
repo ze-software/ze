@@ -1038,6 +1038,26 @@ func (p *Peer) IsEBGP() bool {
 	return p.settings.IsEBGP()
 }
 
+// peerASLockFree returns the peer's ASN without taking p.mu. For dynamic peers
+// it reads only the atomic resolvedPeerAS mirror written under p.mu by
+// publishDynamicResolution, so hot-path readers never race p.settings.PeerAS.
+func (p *Peer) peerASLockFree() uint32 {
+	if p.settings.IsDynamic {
+		return p.resolvedPeerAS.Load()
+	}
+	if peerAS := p.resolvedPeerAS.Load(); peerAS != 0 {
+		return peerAS
+	}
+	return p.settings.PeerAS
+}
+
+// isIBGPLockFree classifies this peer as IBGP without taking p.mu, using the
+// atomic resolvedPeerAS mirror for dynamic peers and the immutable LocalAS and
+// MigrationAS fields.
+func (p *Peer) isIBGPLockFree() bool {
+	return p.settings.isIBGPWith(p.peerASLockFree())
+}
+
 // NegotiatedHoldTime returns the negotiated hold time in seconds.
 func (p *Peer) NegotiatedHoldTime() uint32 { return p.negotiatedHoldTime.Load() }
 
@@ -2546,10 +2566,30 @@ func (p *Peer) shutdownNotify() {
 func (p *Peer) sealSession() {
 	p.mu.Lock()
 	session := p.session
+	var pendingSession *Session
+	if candidate, ok := p.pending.(*incomingCandidate); ok {
+		pendingSession = candidate.session
+	}
+	var inboundSession *Session
+	if candidate := inboundCandidate(p.inbound); candidate != nil {
+		inboundSession = candidate.session
+	}
 	p.mu.Unlock()
 
 	if session != nil {
 		session.seal()
+	}
+	if pendingSession != nil {
+		if pendingSession != session {
+			pendingSession.seal()
+		}
+	}
+	if inboundSession != nil {
+		if inboundSession != session {
+			if inboundSession != pendingSession {
+				inboundSession.seal()
+			}
+		}
 	}
 }
 

@@ -281,3 +281,57 @@ func TestRecoveryPackLiveDepartureOneUpdatePerFit(t *testing.T) {
 			keys, updates, want, fit)
 	}
 }
+
+// TestRecoveryChunkKeysUsesReclaimable64KHeadroom proves that recoveryChunkKeys
+// counts idle 64K sibling blocks on the shared budget (minPoolBudget) instead
+// of pinning the lookup chunk to the remaining free slots of a single 4K block.
+//
+// VALIDATES: recoveryChunkKeys returns recoveryLookupKeysMax (500 >= 300) when
+// bufMuxStd holds one partially used 4K block and bufMuxExt holds one idle 64K
+// block under minPoolBudget, keeping a 300-prefix departure in one admission.
+// PREVENTS: the 2026-11-13 regression where an idle 64K block starved 4K
+// lendable() down to ~14-30 slots and split 300 elected prefixes across 10-21
+// recovery UPDATEs.
+func TestRecoveryChunkKeysUsesReclaimable64KHeadroom(t *testing.T) {
+	bufMuxGlobalMu.Lock()
+	oldStd, oldExt := bufMuxStd, bufMuxExt
+	std := newProbedPool(message.MaxMsgLen, bufMuxBlockSize)
+	ext := newProbedPool(message.ExtMsgLen, bufMuxBlockSize)
+	minPoolBudget := int64(bufMuxBlockSize) * (int64(message.MaxMsgLen) + int64(message.ExtMsgLen))
+	cb := newCombinedBudget(minPoolBudget)
+	std.setBudget(cb)
+	ext.setBudget(cb)
+	bufMuxStd, bufMuxExt = std, ext
+	defer func() {
+		bufMuxStd, bufMuxExt = oldStd, oldExt
+		bufMuxGlobalMu.Unlock()
+	}()
+
+	// Warm one idle 64K block on bufMuxExt (8.38 MB of the ~8.9 MB floor).
+	hExt := ext.Get()
+	if hExt.Buf == nil {
+		t.Fatal("bufMuxExt refused its initial block under minPoolBudget")
+	}
+	ext.Return(hExt)
+
+	// Hold 100 of the 128 slots in bufMuxStd's first block, leaving 28 free.
+	held := make([]BufHandle, 0, 100)
+	defer func() {
+		for _, h := range held {
+			std.Return(h)
+		}
+	}()
+	for range 100 {
+		h := std.Get()
+		if h.Buf == nil {
+			t.Fatal("bufMuxStd refused a slot in its initial block")
+		}
+		held = append(held, h)
+	}
+
+	got := recoveryChunkKeys()
+	if got != recoveryLookupKeysMax {
+		t.Fatalf("recoveryChunkKeys() = %d with idle 64K sibling block under minPoolBudget, want %d",
+			got, recoveryLookupKeysMax)
+	}
+}

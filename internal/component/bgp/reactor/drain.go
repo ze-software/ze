@@ -344,11 +344,7 @@ func metaReplayKind(meta map[string]any) bgptypes.ReplayKind {
 // peerIsIBGPLockFree classifies p as iBGP without taking Peer.mu (which
 // precedes Session.writeMu and adjRIBOut.mu in the lock hierarchy).
 func peerIsIBGPLockFree(p *Peer) bool {
-	peerAS := p.resolvedPeerAS.Load()
-	if peerAS == 0 {
-		peerAS = p.settings.PeerAS
-	}
-	return p.settings.isIBGPWith(peerAS)
+	return p.isIBGPLockFree()
 }
 
 // drainPeer returns the Peer owning this session without acquiring Peer.mu.
@@ -389,7 +385,9 @@ func (s *Session) drainDestClass() drainverdict.DestClass {
 		peerAS = s.negotiated.PeerASN
 	}
 	if peerAS == 0 {
-		peerAS = s.settings.PeerAS
+		if !s.settings.IsDynamic {
+			peerAS = s.settings.PeerAS
+		}
 	}
 	if s.settings.isIBGPWith(peerAS) {
 		return drainverdict.DestIBGP

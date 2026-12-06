@@ -68,6 +68,9 @@ func (p *Peer) setPendingConnection(conn net.Conn) error {
 	if p.incomingClosed {
 		return ErrSessionTearingDown
 	}
+	if p.stopping.Load() {
+		return ErrSessionTearingDown
+	}
 	if p.pending != nil {
 		return errors.New("pending connection already exists")
 	}
@@ -99,12 +102,12 @@ func (p *Peer) setInboundConnection(conn net.Conn) {
 		closeConnQuietly(conn)
 		return
 	}
+	if p.stopping.Load() {
+		p.mu.Unlock()
+		closeConnQuietly(conn)
+		return
+	}
 	if p.cancel == nil {
-		if p.stopping.Load() {
-			p.mu.Unlock()
-			closeConnQuietly(conn)
-			return
-		}
 		if p.openTooLarge.Load() != nil {
 			p.mu.Unlock()
 			closeConnQuietly(conn)
