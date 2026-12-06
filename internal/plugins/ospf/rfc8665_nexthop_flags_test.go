@@ -17,9 +17,11 @@ import (
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 )
 
-// rfc8665PushTowardOriginator installs the intra-area prefix 10.0.0.9/32 whose only next-hop
-// is its originator 10.0.0.9, advertising index 9 with flags, and returns the out-label pushed
-// toward it, or false when no label is pushed (penultimate-hop popping).
+// rfc8665PushTowardOriginator attaches primary Prefix-SID labels onto RouteEntry.Labels
+// and installs transit mpls-fib entries for the intra-area prefix 10.0.0.9/32 whose only
+// next-hop is its originator 10.0.0.9, advertising index 9 with flags. It verifies the
+// matching transit swap/pop and zero OpPush on mpls-fib, and returns the primary label
+// imposed toward the originator, or false when no label is imposed (penultimate-hop popping).
 func rfc8665PushTowardOriginator(t *testing.T, flags sr.SIDFlags) (uint32, bool) {
 	t.Helper()
 	bus := &srCaptureBus{}
@@ -30,15 +32,48 @@ func rfc8665PushTowardOriginator(t *testing.T, flags sr.SIDFlags) (uint32, bool)
 	sids := map[netip.Prefix]srRemotePrefixSID{fec: {Originator: orig, SID: sr.PrefixSID{Flags: flags, Index: 9}}}
 	caps := map[types.RouterID]sr.SRGB{orig: sr.NewSRGB([]sr.LabelRange{{Base: 16000, Size: 100}})}
 	algos := map[types.RouterID][]uint8{orig: {0}}
+	spfRoutes := []ospfspf.RouteEntry{{Prefix: fec, Origin: orig, Type: ospfspf.RouteIntraArea, NextHops: []ospfspf.NextHop{{Addr: nhOrig, Router: orig}}}}
+	inst.attachPrimaryLabels(spfRoutes, nil, sids, caps, algos)
+	var primary uint32
+	var hasPrimary bool
+	if len(spfRoutes[0].Labels) > 0 && len(spfRoutes[0].Labels[0]) > 0 {
+		if len(spfRoutes[0].Labels[0]) != 1 {
+			t.Fatalf("primary label stack toward the originator carries %d labels, want 1: %v", len(spfRoutes[0].Labels[0]), spfRoutes[0].Labels[0])
+		}
+		primary, hasPrimary = spfRoutes[0].Labels[0][0], true
+	}
+
 	routes := []srRoute{{Prefix: fec, Origin: orig, Type: ospfspf.RouteIntraArea, NextHops: []srNextHop{{Addr: nhOrig, Router: orig}}}}
 	inst.installRoutes(routes, sids, caps, algos, sr.NewSRGB([]sr.LabelRange{{Base: 18000, Size: 100}}))
+	var sawSwap, sawPop bool
 	for _, e := range bus.entries {
-		if e.Op == mplsfibevents.OpPush && e.Action == mplsfibevents.ActionAdd && e.NextHop == nhOrig {
-			if len(e.OutLabels) != 1 {
-				t.Fatalf("push toward the originator carries %d labels, want 1: %+v", len(e.OutLabels), e)
-			}
-			return e.OutLabels[0], true
+		if e.Action != mplsfibevents.ActionAdd {
+			continue
 		}
+		if e.Op == mplsfibevents.OpPush {
+			t.Fatalf("srInstaller must emit zero OpPush, got %+v", e)
+		}
+		if e.NextHop != nhOrig {
+			continue
+		}
+		if e.Op == mplsfibevents.OpSwap && e.InLabel == 18009 {
+			if len(e.OutLabels) != 1 || e.OutLabels[0] != primary {
+				t.Fatalf("transit swap OutLabels = %v, want [%d]: %+v", e.OutLabels, primary, e)
+			}
+			sawSwap = true
+		}
+		if e.Op == mplsfibevents.OpPop && e.InLabel == 18009 {
+			sawPop = true
+		}
+	}
+	if hasPrimary {
+		if !sawSwap || sawPop {
+			t.Fatalf("expected transit OpSwap 18009->%d (sawSwap=%v, sawPop=%v): %+v", primary, sawSwap, sawPop, bus.entries)
+		}
+		return primary, true
+	}
+	if !sawPop || sawSwap {
+		t.Fatalf("expected transit OpPop 18009 for PHP (sawPop=%v, sawSwap=%v): %+v", sawPop, sawSwap, bus.entries)
 	}
 	return 0, false
 }

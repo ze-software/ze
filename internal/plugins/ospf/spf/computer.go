@@ -96,8 +96,11 @@ type Computer struct {
 
 	// frr is the resolved fast-reroute config; srResolver reads ext-5's SR label
 	// maps for a TI-LFA repair list (nil for base-LFA-only, e.g. the v6 engine).
-	frr        FastRerouteConfig
-	srResolver SRResolver
+	// primaryLabeler attaches primary Prefix-SID label stacks to selected routes
+	// right before Installer.Apply (both IPv4 and IPv6 SR).
+	frr            FastRerouteConfig
+	srResolver     SRResolver
+	primaryLabeler func([]RouteEntry)
 
 	mFRRProtected    metrics.GaugeVec
 	mFRRUnprotected  metrics.GaugeVec
@@ -206,6 +209,16 @@ func (c *Computer) SetFastReroute(cfg FastRerouteConfig) {
 func (c *Computer) SetSRResolver(r SRResolver) {
 	c.mu.Lock()
 	c.srResolver = r
+	c.mu.Unlock()
+}
+
+// SetPrimaryLabeler installs the primary Prefix-SID labeler hook invoked right
+// after selectBestRoutes and before Installer.Apply so outgoing SR labels are
+// attached directly to RouteEntry.Labels -> locrib.Path.Labels. A nil hook
+// leaves primary routes unlabeled.
+func (c *Computer) SetPrimaryLabeler(fn func([]RouteEntry)) {
+	c.mu.Lock()
+	c.primaryLabeler = fn
 	c.mu.Unlock()
 }
 
@@ -345,9 +358,10 @@ func (c *Computer) SetOnChange(fn func(RouteDelta)) {
 
 // SetPostRun registers a read-only callback after each published SPF run and after
 // the Installer has applied its IP route delta. Segment Routing uses it to install
-// labels over the new IP routes; BGP-LS uses it to publish native reachability even
-// when no selected IP prefix changed. A nil callback disables it. The callback
-// MUST NOT mutate SPF state; it may use Routes, Snapshot and Reachability.
+// transit swap/pop entries on mpls-fib (primary Prefix-SID pushes are attached
+// before Installer.Apply via SetPrimaryLabeler); BGP-LS uses it to publish native
+// reachability even when no selected IP prefix changed. A nil callback disables it.
+// The callback MUST NOT mutate SPF state; it may use Routes, Snapshot and Reachability.
 func (c *Computer) SetPostRun(fn func()) {
 	c.mu.Lock()
 	c.postRun = fn
@@ -443,6 +457,7 @@ func (c *Computer) Run() RouteDelta {
 	maxPaths := c.maxPaths
 	frr := c.frr
 	srResolver := c.srResolver
+	primaryLabeler := c.primaryLabeler
 	areaOptions := copyAreaOptions(c.areaOptions)
 	areaRanges := copyAreaRanges(c.areaRanges)
 	areaPolicies := copyAreaPolicies(c.areaPolicies)
@@ -515,6 +530,12 @@ func (c *Computer) Run() RouteDelta {
 	}
 	external := c.strategy.ComputeExternal(ExternalInput{Source: c.src, Root: root, BorderRouters: border, Routes: candidates, Resolver: c.resolver, MaxPaths: maxPaths, NSSAAreas: nssaAreas, NSSAPolicies: areaPolicies, NSSABorderRouter: IsABR(activeAreas), knownOrigins: knownOrigins})
 	selected := selectBestRoutes(append(internal, external...), maxPaths)
+	// Segment Routing primary Prefix-SID labels: attach per-next-hop outgoing
+	// label stacks right after route selection and before Installer.Apply so
+	// routes and their primary MPLS labels land in locrib atomically.
+	if primaryLabeler != nil {
+		primaryLabeler(selected)
+	}
 	// spec-ospf-ext-14: retain every candidate route (raw intra/inter + external, before
 	// the per-prefix collapse) so the read-only explain view can show what each winner beat.
 	rawCandidates := append(append([]RouteEntry(nil), candidates...), external...)
@@ -569,10 +590,11 @@ func (c *Computer) Run() RouteDelta {
 	if onChange != nil && !delta.Empty() {
 		onChange(delta)
 	}
-	// Segment Routing post-run hook: fires after the IP-route Installer.Apply so SR
-	// label pushes ride the just-installed IP routes (spec-ospf-ext-5 R-8). It fires
-	// on every run, outside the lock, because a remote SR LSA change must be reflected
-	// even when the IP route table is unchanged.
+	// Segment Routing post-run hook: fires after Installer.Apply to program transit
+	// AF_MPLS swap/pop entries (primary Prefix-SID labels were already attached on
+	// RouteEntry.Labels before Installer.Apply). It fires on every run, outside the
+	// lock, because a remote SR LSA change must be reflected even when the IP route
+	// table is unchanged.
 	if postRun != nil {
 		postRun()
 	}

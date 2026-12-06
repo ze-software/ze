@@ -7,9 +7,11 @@ package ospf
 
 import (
 	"net/netip"
+	"slices"
 	"testing"
 
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
+	ospfspf "github.com/ze-software/ze/internal/plugins/ospf/spf"
 	"github.com/ze-software/ze/internal/plugins/ospf/sr"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 )
@@ -31,10 +33,11 @@ func newOffBestPathRouters() offBestPathRouters {
 
 // installOffBestPath builds the received Prefix-SID view through the real table
 // (srPrefixSIDTable, the producer srRemotePrefixSIDs and srRemotePrefixSIDsV6 both use),
-// with the best-path advertiser received first, then runs the installer for a route whose
-// best path ends at r.best and whose single next hop is r.next. It returns every mpls-fib
-// entry emitted.
-func installOffBestPath(t *testing.T, inst *srInstaller, bus *srCaptureBus, r offBestPathRouters, prefix netip.Prefix, nh netip.Addr, received []srRemotePrefixSID) []mplsfibevents.Entry {
+// with the best-path advertiser received first, then runs attachPrimaryLabels and
+// installRoutes for a route whose best path ends at r.best and whose single next hop is
+// r.next. It returns the primary label stack attached onto RouteEntry.Labels[0] and every
+// transit mpls-fib entry emitted.
+func installOffBestPath(t *testing.T, inst *srInstaller, bus *srCaptureBus, r offBestPathRouters, prefix netip.Prefix, nh netip.Addr, received []srRemotePrefixSID) ([]uint32, []mplsfibevents.Entry) {
 	t.Helper()
 	table := newSRPrefixSIDTable()
 	for _, rs := range received {
@@ -50,9 +53,15 @@ func installOffBestPath(t *testing.T, inst *srInstaller, bus *srCaptureBus, r of
 		r.other: sr.NewSRGB([]sr.LabelRange{{Base: 19000, Size: 100}}),
 	}
 	algos := map[types.RouterID][]uint8{r.best: {0}, r.next: {0}, r.other: {0}}
+	spfRoutes := []ospfspf.RouteEntry{{Prefix: prefix, Origin: r.best, NextHops: []ospfspf.NextHop{{Addr: nh, Router: r.next}}}}
+	inst.attachPrimaryLabels(spfRoutes, nil, sids, caps, algos)
+	var primaryLabels []uint32
+	if len(spfRoutes[0].Labels) > 0 {
+		primaryLabels = spfRoutes[0].Labels[0]
+	}
 	routes := []srRoute{{Prefix: prefix, Origin: r.best, NextHops: []srNextHop{{Addr: nh, Router: r.next}}}}
 	inst.installRoutes(routes, sids, caps, algos, sr.NewSRGB([]sr.LabelRange{{Base: 18000, Size: 100}}))
-	return bus.entries
+	return primaryLabels, bus.entries
 }
 
 // TestRFC8665NextHopFlagsAppliedOffBestPath checks that the flags of a next hop which
@@ -81,22 +90,27 @@ func TestRFC8665NextHopFlagsAppliedOffBestPath(t *testing.T) {
 			prefix := netip.MustParsePrefix("10.0.0.99/32")
 			nh := netip.MustParseAddr("10.0.12.2")
 			bus := &srCaptureBus{}
-			entries := installOffBestPath(t, newTestInstaller(bus), bus, r, prefix, nh, []srRemotePrefixSID{
+			primaryLabels, entries := installOffBestPath(t, newTestInstaller(bus), bus, r, prefix, nh, []srRemotePrefixSID{
 				{Originator: r.best, SID: sr.PrefixSID{Flags: sr.SIDFlags{NP: true}, Index: 9}},
 				{Originator: r.next, SID: sr.PrefixSID{Flags: tc.flags, Index: 9}},
 			})
-			push := entryOp(entries, mplsfibevents.OpPush)
+			if push := entryOp(entries, mplsfibevents.OpPush); push != nil {
+				t.Fatalf("srInstaller must emit zero OpPush: %+v", push)
+			}
 			if tc.pop {
-				if push != nil {
-					t.Fatalf("NP clear from the advertising next hop must impose no label toward it: %+v", push)
+				if primaryLabels != nil {
+					t.Fatalf("NP clear from the advertising next hop must impose no label toward it: %v", primaryLabels)
 				}
 				if pop := entryOp(entries, mplsfibevents.OpPop); pop == nil || pop.InLabel != 18009 || pop.NextHop != nh {
 					t.Fatalf("NP clear from the advertising next hop must program the PHP pop of 18009: %+v", entries)
 				}
 				return
 			}
-			if push == nil || len(push.OutLabels) != 1 || push.OutLabels[0] != tc.push || push.NextHop != nh {
-				t.Fatalf("flags %+v from the advertising next hop must impose label %d: %+v", tc.flags, tc.push, push)
+			if !slices.Equal(primaryLabels, []uint32{tc.push}) {
+				t.Fatalf("flags %+v from the advertising next hop must impose label %d: %v", tc.flags, tc.push, primaryLabels)
+			}
+			if swap := entryOp(entries, mplsfibevents.OpSwap); swap == nil || swap.InLabel != 18009 || !slices.Equal(swap.OutLabels, []uint32{tc.push}) || swap.NextHop != nh {
+				t.Fatalf("flags %+v from the advertising next hop must swap 18009 -> %d: %+v", tc.flags, tc.push, swap)
 			}
 		})
 	}
@@ -115,13 +129,18 @@ func TestRFC8665OffPathAdvertiserFlagsNotAppliedToNextHop(t *testing.T) {
 	prefix := netip.MustParsePrefix("10.0.0.99/32")
 	nh := netip.MustParseAddr("10.0.12.2")
 	bus := &srCaptureBus{}
-	entries := installOffBestPath(t, newTestInstaller(bus), bus, r, prefix, nh, []srRemotePrefixSID{
+	primaryLabels, entries := installOffBestPath(t, newTestInstaller(bus), bus, r, prefix, nh, []srRemotePrefixSID{
 		{Originator: r.best, SID: sr.PrefixSID{Index: 9}},
 		{Originator: r.other, SID: sr.PrefixSID{Index: 9}},
 	})
-	push := entryOp(entries, mplsfibevents.OpPush)
-	if push == nil || len(push.OutLabels) != 1 || push.OutLabels[0] != 17009 || push.NextHop != nh {
-		t.Fatalf("a next hop that advertised no SID must get its SRGB label 17009 imposed: %+v", push)
+	if push := entryOp(entries, mplsfibevents.OpPush); push != nil {
+		t.Fatalf("srInstaller must emit zero OpPush: %+v", push)
+	}
+	if !slices.Equal(primaryLabels, []uint32{17009}) {
+		t.Fatalf("a next hop that advertised no SID must get its SRGB label 17009 imposed: %v", primaryLabels)
+	}
+	if swap := entryOp(entries, mplsfibevents.OpSwap); swap == nil || swap.InLabel != 18009 || !slices.Equal(swap.OutLabels, []uint32{17009}) || swap.NextHop != nh {
+		t.Fatalf("a next hop that advertised no SID must swap 18009 -> 17009: %+v", swap)
 	}
 	if pop := entryOp(entries, mplsfibevents.OpPop); pop != nil {
 		t.Fatalf("no PHP pop toward a next hop that advertised no SID: %+v", pop)

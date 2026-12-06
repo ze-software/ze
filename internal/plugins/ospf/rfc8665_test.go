@@ -15,11 +15,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"net/netip"
+	"slices"
 	"testing"
 
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 	ospflsdb "github.com/ze-software/ze/internal/plugins/ospf/lsdb"
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
+	ospfspf "github.com/ze-software/ze/internal/plugins/ospf/spf"
 	"github.com/ze-software/ze/internal/plugins/ospf/sr"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 )
@@ -322,15 +324,27 @@ func TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised(t *testing.T) {
 		fec: {Originator: orig, SID: sr.PrefixSID{Flags: sr.SIDFlags{NP: true}, Index: 9}},
 	}
 	caps := map[types.RouterID]sr.SRGB{orig: sr.NewSRGB([]sr.LabelRange{{Base: 16000, Size: 100}})}
-	inst.installRoutes(routes, sids, caps, map[types.RouterID][]uint8{orig: {0}}, sr.SRGB{})
-	var pushed bool
+	algos := map[types.RouterID][]uint8{orig: {0}}
+	mySRGB := sr.NewSRGB([]sr.LabelRange{{Base: 18000, Size: 100}})
+
+	spfRoutes := []ospfspf.RouteEntry{{Prefix: fec, Origin: orig, NextHops: []ospfspf.NextHop{{Addr: nh, Router: orig}}}}
+	inst.attachPrimaryLabels(spfRoutes, nil, sids, caps, algos)
+	if len(spfRoutes[0].Labels) != 1 || !slices.Equal(spfRoutes[0].Labels[0], []uint32{16009}) {
+		t.Fatalf("a Prefix-SID for an advertised algorithm must attach primary label 16009: %v", spfRoutes[0].Labels)
+	}
+
+	inst.installRoutes(routes, sids, caps, algos, mySRGB)
+	var swapped bool
 	for _, e := range bus.entries {
-		if e.Op == mplsfibevents.OpPush && e.Action == mplsfibevents.ActionAdd && e.OutLabels[0] == 16009 {
-			pushed = true
+		if e.Op == mplsfibevents.OpPush {
+			t.Fatalf("srInstaller must emit zero OpPush, got %+v", e)
+		}
+		if e.Op == mplsfibevents.OpSwap && e.Action == mplsfibevents.ActionAdd && e.InLabel == 18009 && slices.Equal(e.OutLabels, []uint32{16009}) && e.NextHop == nh {
+			swapped = true
 		}
 	}
-	if !pushed {
-		t.Fatalf("a Prefix-SID for an advertised algorithm must install: %+v", bus.entries)
+	if !swapped {
+		t.Fatalf("a Prefix-SID for an advertised algorithm must install transit swap 18009 -> 16009: %+v", bus.entries)
 	}
 }
 
@@ -441,23 +455,30 @@ func TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised(t *testing.T) {
 		transit: sr.NewSRGB([]sr.LabelRange{{Base: 17000, Size: 100}}),
 	}
 	algos := map[types.RouterID][]uint8{orig: {0}, transit: {0}}
+	spfRoutes := []ospfspf.RouteEntry{{Prefix: fec, Origin: orig, NextHops: []ospfspf.NextHop{
+		{Addr: nhTransit, Router: transit},
+		{Addr: nhOrig, Router: orig},
+	}}}
+	inst.attachPrimaryLabels(spfRoutes, nil, sids, caps, algos)
+	if len(spfRoutes[0].Labels) != 2 || !slices.Equal(spfRoutes[0].Labels[0], []uint32{17009}) || spfRoutes[0].Labels[1] != nil {
+		t.Fatalf("ECMP primary Labels = %v, want [[17009] nil]", spfRoutes[0].Labels)
+	}
+
 	routes := []srRoute{{Prefix: fec, Origin: orig, NextHops: []srNextHop{
 		{Addr: nhTransit, Router: transit},
 		{Addr: nhOrig, Router: orig},
 	}}}
 	inst.installRoutes(routes, sids, caps, algos, sr.NewSRGB([]sr.LabelRange{{Base: 18000, Size: 100}}))
+	var popToOrigin bool
 	for _, e := range bus.entries {
-		if e.Op == mplsfibevents.OpPush && e.Action == mplsfibevents.ActionAdd && e.NextHop == nhOrig {
-			t.Fatalf("the originator next-hop advertised NP=0, so PHP applies and no label is pushed toward it: %+v", e)
+		if e.Op == mplsfibevents.OpPush {
+			t.Fatalf("srInstaller must emit zero OpPush, got %+v", e)
+		}
+		if e.Op == mplsfibevents.OpPop && e.Action == mplsfibevents.ActionAdd && e.InLabel == 18009 && e.NextHop == nhOrig {
+			popToOrigin = true
 		}
 	}
-	var swapToOrigin bool
-	for _, e := range bus.entries {
-		if e.Op == mplsfibevents.OpPop && e.NextHop == nhOrig {
-			swapToOrigin = true
-		}
-	}
-	if !swapToOrigin {
+	if !popToOrigin {
 		t.Fatalf("the penultimate-hop next-hop must get a pop entry: %+v", bus.entries)
 	}
 }
@@ -481,16 +502,28 @@ func TestRFC8665OriginatorFlagsNotAppliedAtTransitHop(t *testing.T) {
 		transit: sr.NewSRGB([]sr.LabelRange{{Base: 17000, Size: 100}}),
 	}
 	algos := map[types.RouterID][]uint8{orig: {0}, transit: {0}}
+	spfRoutes := []ospfspf.RouteEntry{{Prefix: fec, Origin: orig, NextHops: []ospfspf.NextHop{{Addr: nhTransit, Router: transit}}}}
+	inst.attachPrimaryLabels(spfRoutes, nil, sids, caps, algos)
+	if len(spfRoutes[0].Labels) != 1 || !slices.Equal(spfRoutes[0].Labels[0], []uint32{17009}) {
+		t.Fatalf("transit hop must attach next-hop SRGB label 17009 with no PHP: %v", spfRoutes[0].Labels)
+	}
+
 	routes := []srRoute{{Prefix: fec, Origin: orig, NextHops: []srNextHop{{Addr: nhTransit, Router: transit}}}}
 	inst.installRoutes(routes, sids, caps, algos, sr.NewSRGB([]sr.LabelRange{{Base: 18000, Size: 100}}))
-	var push *mplsfibevents.Entry
+	var swap *mplsfibevents.Entry
 	for i := range bus.entries {
-		if bus.entries[i].Op == mplsfibevents.OpPush && bus.entries[i].Action == mplsfibevents.ActionAdd {
-			push = &bus.entries[i]
+		if bus.entries[i].Op == mplsfibevents.OpPush {
+			t.Fatalf("srInstaller must emit zero OpPush, got %+v", bus.entries[i])
+		}
+		if bus.entries[i].Op == mplsfibevents.OpPop && bus.entries[i].Action == mplsfibevents.ActionAdd {
+			t.Fatalf("transit hop must not program a pop: %+v", bus.entries[i])
+		}
+		if bus.entries[i].Op == mplsfibevents.OpSwap && bus.entries[i].Action == mplsfibevents.ActionAdd {
+			swap = &bus.entries[i]
 		}
 	}
-	if push == nil || push.OutLabels[0] != 17009 {
-		t.Fatalf("transit hop must push the next-hop SRGB label 17009 with no PHP: %+v", push)
+	if swap == nil || swap.InLabel != 18009 || !slices.Equal(swap.OutLabels, []uint32{17009}) || swap.NextHop != nhTransit {
+		t.Fatalf("transit hop must swap 18009 -> 17009 with no PHP: %+v", swap)
 	}
 }
 

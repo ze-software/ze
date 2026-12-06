@@ -65,13 +65,16 @@ func (e *engine) initSPFWithLocRIB(loc *locrib.RIB) {
 		e.requestBGPLS()
 		e.triggerSPF(area)
 	})
-	// Segment Routing (spec-ospf-ext-5): install SR MPLS labels from the post-SPF hook,
-	// AFTER the IP-route Installer applied, so a label push rides an existing IP route
-	// (R-8). The mpls-fib Source tag and the Explicit NULL label are address-family
-	// specific; the install decision is shared.
+	// Segment Routing (spec-ospf-ext-5, spec-fib-kernel-label-ownership): primary
+	// Prefix-SID pushes are attached onto RouteEntry.Labels before Installer.Apply
+	// (SetPrimaryLabeler), so they reach locrib / routeinstall.Sink atomically with
+	// OSPF's IP routes in both in-process and forked modes. The post-SPF hook
+	// programs only transit AF_MPLS swap/pop entries on mpls-fib. The mpls-fib
+	// Source tag and the Explicit NULL label are address-family specific; both
+	// OSPFv2 and OSPFv3 share the install decision.
 	srFib := newSRFIB(getEventBus(), e.srSourceTag())
-	// A label writer that opens after SPF installed SR labels (fib-vpp once VPP
-	// connects, or after VPP restarted with an empty FIB) asks for every entry
+	// A label writer that opens after SPF installed SR transit labels (fib-vpp once
+	// VPP connects, or after VPP restarted with an empty FIB) asks for every entry
 	// SR wants installed; subscribe before the first SPF run so none is missed.
 	// The ospf-sr-label-entries doctor check answers from every srFIB the
 	// process holds, until shutdown forgets this one.
@@ -82,6 +85,7 @@ func (e *engine) initSPFWithLocRIB(loc *locrib.RIB) {
 		forgetLabels()
 	}
 	e.srInstaller = newSRInstaller(srFib, e.srAF(), e.srExplicitNull())
+	e.spf.SetPrimaryLabeler(e.srAttachPrimaryLabels)
 	e.spf.SetPostRun(func() {
 		e.srInstallFromRoutes()
 		e.requestBGPLS()

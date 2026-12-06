@@ -19,6 +19,7 @@ import (
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 	ospflsdb "github.com/ze-software/ze/internal/plugins/ospf/lsdb"
 	"github.com/ze-software/ze/internal/plugins/ospf/packet"
+	ospfspf "github.com/ze-software/ze/internal/plugins/ospf/spf"
 	"github.com/ze-software/ze/internal/plugins/ospf/sr"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 )
@@ -30,8 +31,9 @@ var (
 	rfc8665SPFExtern = netip.MustParsePrefix("10.2.0.0/24")
 )
 
-// rfc8665SPFOutcome is what reached the mpls-fib for one FEC: the pushed label (push
-// true), and whether the transit entry for this node's label is a pop or a swap.
+// rfc8665SPFOutcome is the SR forwarding outcome for one FEC: the primary label attached
+// onto RouteEntry.Labels (push true), and whether the transit mpls-fib entry for this
+// node's label is a pop or a swap.
 type rfc8665SPFOutcome struct {
 	label uint32
 	push  bool
@@ -63,8 +65,9 @@ func rfc8665SPFOriginate(t *testing.T, eng *engine, router types.RouterID, opaqu
 // Summary-LSA for 10.1.0.0/24 and an AS-external LSA (Type 2) for 10.2.0.0/24. 10.0.0.2
 // and the Mapping Server 10.0.0.50 advertise SRGB 16000/100; the Mapping Server binds index
 // 9 to 10.1.0.0/24 and index 10 to 10.2.0.0/24 with the M-Flag set. Each entry of attach
-// becomes an Extended Prefix TLV with the A-Flag. SPF runs, srInstallFromRoutes runs, and
-// the mpls-fib entries toward 10.0.0.2 are read per FEC.
+// becomes an Extended Prefix TLV with the A-Flag. SPF runs with srAttachPrimaryLabels
+// wired as PrimaryLabeler, srInstallFromRoutes runs, and primary SPF route labels plus
+// transit mpls-fib entries toward 10.0.0.2 are read per FEC.
 func rfc8665SPFInstall(t *testing.T, attach []rfc8665SPFAttach) map[netip.Prefix]rfc8665SPFOutcome {
 	t.Helper()
 	srTestReset(t)
@@ -113,31 +116,42 @@ func rfc8665SPFInstall(t *testing.T, attach []rfc8665SPFAttach) map[netip.Prefix
 			packet.EncodeExtPrefixLSA(packet.ExtPrefixLSA{Prefixes: []packet.ExtPrefixTLV{tlv}}))
 	}
 
+	eng.spf.SetPrimaryLabeler(eng.srAttachPrimaryLabels)
 	eng.spf.Run()
 	eng.srInstallFromRoutes()
-	return rfc8665SPFRead(t, bus.entries)
+	return rfc8665SPFRead(t, eng.spf.Routes(), bus.entries)
 }
 
-// rfc8665SPFRead sorts the mpls-fib entries toward 10.0.0.2 by FEC: a push names its FEC,
-// and a transit entry is keyed by this node's label, 18009 for 10.1.0.0/24 and 18010 for
-// 10.2.0.0/24.
-func rfc8665SPFRead(t *testing.T, entries []mplsfibevents.Entry) map[netip.Prefix]rfc8665SPFOutcome {
+// rfc8665SPFRead collects primary labels from the SPF route table and transit mpls-fib
+// entries toward 10.0.0.2 by FEC (18009 for 10.1.0.0/24 and 18010 for 10.2.0.0/24),
+// rejecting any mpls-fib OpPush.
+func rfc8665SPFRead(t *testing.T, routes []ospfspf.RouteEntry, entries []mplsfibevents.Entry) map[netip.Prefix]rfc8665SPFOutcome {
 	t.Helper()
 	nh := netip.MustParseAddr("10.0.0.2")
 	byLabel := map[uint32]netip.Prefix{18009: rfc8665SPFInter, 18010: rfc8665SPFExtern}
 	out := make(map[netip.Prefix]rfc8665SPFOutcome)
+	for _, r := range routes {
+		for j, hop := range r.NextHops {
+			if hop.Addr != nh {
+				continue
+			}
+			if j < len(r.Labels) && len(r.Labels[j]) > 0 {
+				if len(r.Labels[j]) != 1 {
+					t.Fatalf("primary label stack for %s carries %d labels, want 1: %v", r.Prefix, len(r.Labels[j]), r.Labels[j])
+				}
+				o := out[r.Prefix]
+				o.label, o.push = r.Labels[j][0], true
+				out[r.Prefix] = o
+			}
+		}
+	}
 	for _, e := range entries {
 		if e.Action != mplsfibevents.ActionAdd || e.NextHop != nh {
 			continue
 		}
 		switch e.Op {
 		case mplsfibevents.OpPush:
-			if len(e.OutLabels) != 1 {
-				t.Fatalf("push for %s carries %d labels, want 1: %+v", e.FEC, len(e.OutLabels), e)
-			}
-			o := out[e.FEC]
-			o.label, o.push = e.OutLabels[0], true
-			out[e.FEC] = o
+			t.Fatalf("srInstaller must emit zero OpPush toward %s: %+v", nh, e)
 		case mplsfibevents.OpPop:
 			o := out[byLabel[e.InLabel]]
 			o.pop = true

@@ -12,10 +12,12 @@ package ospf
 
 import (
 	"net/netip"
+	"slices"
 	"testing"
 
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 	ospflsdb "github.com/ze-software/ze/internal/plugins/ospf/lsdb"
+	ospfspf "github.com/ze-software/ze/internal/plugins/ospf/spf"
 	"github.com/ze-software/ze/internal/plugins/ospf/sr"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 	ospfv3packet "github.com/ze-software/ze/internal/plugins/ospf/v3/packet"
@@ -46,10 +48,11 @@ func newRFC8666Fixture() rfc8666Fixture {
 	}
 }
 
-// installV6 runs the IPv6 SR installer for one Prefix-SID carried through the real OSPFv3
-// wire codec (encode as an E-Intra-Area-Prefix TLV, decode it back) toward one next-hop
-// router, and returns every mpls-fib entry it emitted.
-func (f rfc8666Fixture) installV6(t *testing.T, sid sr.PrefixSID, nhRouter types.RouterID) []mplsfibevents.Entry {
+// installV6WithPrimary runs attachPrimaryLabels and installRoutes for one Prefix-SID
+// carried through the real OSPFv3 wire codec (encode as an E-Intra-Area-Prefix TLV, decode
+// it back) toward one next-hop router, returning the primary label stack attached onto
+// RouteEntry.Labels[0] and every transit mpls-fib entry emitted.
+func (f rfc8666Fixture) installV6WithPrimary(t *testing.T, sid sr.PrefixSID, nhRouter types.RouterID) ([]uint32, []mplsfibevents.Entry) {
 	t.Helper()
 	value := ospfv3packet.AppendSubTLVs(
 		v6PrefixTLVFixed(f.prefix),
@@ -61,10 +64,25 @@ func (f rfc8666Fixture) installV6(t *testing.T, sid sr.PrefixSID, nhRouter types
 	}
 	bus := &srCaptureBus{}
 	inst := newTestInstallerV6(bus)
-	routes := []srRoute{{Prefix: pfx, Origin: f.orig, NextHops: []srNextHop{{Addr: f.nh, Router: nhRouter}}}}
 	sids := map[netip.Prefix]srRemotePrefixSID{pfx: {Originator: f.orig, SID: decoded}}
+	spfRoutes := []ospfspf.RouteEntry{{Prefix: pfx, Origin: f.orig, NextHops: []ospfspf.NextHop{{Addr: f.nh, Router: nhRouter}}}}
+	inst.attachPrimaryLabels(spfRoutes, nil, sids, f.caps, f.algos)
+	var primaryLabels []uint32
+	if len(spfRoutes[0].Labels) > 0 {
+		primaryLabels = spfRoutes[0].Labels[0]
+	}
+	routes := []srRoute{{Prefix: pfx, Origin: f.orig, NextHops: []srNextHop{{Addr: f.nh, Router: nhRouter}}}}
 	inst.installRoutes(routes, sids, f.caps, f.algos, f.mySRGB)
-	return bus.entries
+	return primaryLabels, bus.entries
+}
+
+// installV6 runs the IPv6 SR installer for one Prefix-SID carried through the real OSPFv3
+// wire codec (encode as an E-Intra-Area-Prefix TLV, decode it back) toward one next-hop
+// router, and returns every mpls-fib entry it emitted.
+func (f rfc8666Fixture) installV6(t *testing.T, sid sr.PrefixSID, nhRouter types.RouterID) []mplsfibevents.Entry {
+	t.Helper()
+	_, entries := f.installV6WithPrimary(t, sid, nhRouter)
+	return entries
 }
 
 // v6PrefixTLVFixed builds the RFC 8362 §3.11 Intra-Area Prefix TLV fixed fields for a
@@ -102,21 +120,23 @@ func entryOp(entries []mplsfibevents.Entry, op mplsfibevents.Op) *mplsfibevents.
 // NULL label.
 func TestRFC8666NoPHPKeepsPrefixSIDOnStack(t *testing.T) {
 	f := newRFC8666Fixture()
-	entries := f.installV6(t, sr.PrefixSID{Flags: sr.SIDFlags{NP: true}, Index: 9}, f.orig)
+	primaryLabels, entries := f.installV6WithPrimary(t, sr.PrefixSID{Flags: sr.SIDFlags{NP: true}, Index: 9}, f.orig)
 
-	push := entryOp(entries, mplsfibevents.OpPush)
-	if push == nil || len(push.OutLabels) != 1 || push.OutLabels[0] != 16009 || push.NextHop != f.nh {
-		t.Fatalf("NP set must impose the Prefix-SID label 16009 at ingress: %+v", push)
+	if !slices.Equal(primaryLabels, []uint32{16009}) {
+		t.Fatalf("NP set must impose the Prefix-SID label 16009 at ingress: %v", primaryLabels)
+	}
+	if primaryLabels[0] == sr.ExplicitNullV6 {
+		t.Fatalf("E clear must not impose the IPv6 Explicit NULL label")
+	}
+	if push := entryOp(entries, mplsfibevents.OpPush); push != nil {
+		t.Fatalf("OSPFv3 srInstaller must emit zero OpPush: %+v", push)
 	}
 	swap := entryOp(entries, mplsfibevents.OpSwap)
-	if swap == nil || swap.InLabel != 18009 || swap.OutLabels[0] != 16009 {
+	if swap == nil || swap.InLabel != 18009 || !slices.Equal(swap.OutLabels, []uint32{16009}) || swap.NextHop != f.nh {
 		t.Fatalf("NP set must swap 18009 -> 16009 in transit: %+v", swap)
 	}
 	if pop := entryOp(entries, mplsfibevents.OpPop); pop != nil {
 		t.Fatalf("NP set must not program a pop (no PHP): %+v", pop)
-	}
-	if push.OutLabels[0] == sr.ExplicitNullV6 {
-		t.Fatalf("E clear must not impose the IPv6 Explicit NULL label")
 	}
 }
 
@@ -130,14 +150,17 @@ func TestRFC8666NoPHPKeepsPrefixSIDOnStack(t *testing.T) {
 // top of the stack.
 func TestRFC8666PHPPopsPrefixSID(t *testing.T) {
 	f := newRFC8666Fixture()
-	entries := f.installV6(t, sr.PrefixSID{Flags: sr.SIDFlags{}, Index: 9}, f.orig)
+	primaryLabels, entries := f.installV6WithPrimary(t, sr.PrefixSID{Flags: sr.SIDFlags{}, Index: 9}, f.orig)
 
+	if primaryLabels != nil {
+		t.Fatalf("PHP must not impose an ingress label: %v", primaryLabels)
+	}
+	if push := entryOp(entries, mplsfibevents.OpPush); push != nil {
+		t.Fatalf("OSPFv3 srInstaller must emit zero OpPush: %+v", push)
+	}
 	pop := entryOp(entries, mplsfibevents.OpPop)
 	if pop == nil || pop.InLabel != 18009 || pop.NextHop != f.nh {
 		t.Fatalf("NP clear must program a PHP pop of 18009: %+v", pop)
-	}
-	if push := entryOp(entries, mplsfibevents.OpPush); push != nil {
-		t.Fatalf("PHP must not impose an ingress label: %+v", push)
 	}
 	if swap := entryOp(entries, mplsfibevents.OpSwap); swap != nil {
 		t.Fatalf("PHP must pop, not swap: %+v", swap)
@@ -150,17 +173,19 @@ func TestRFC8666PHPPopsPrefixSID(t *testing.T) {
 // label at ingress and in the transit swap.
 func TestRFC8666ExplicitNullReplacesPrefixSID(t *testing.T) {
 	f := newRFC8666Fixture()
-	entries := f.installV6(t, sr.PrefixSID{Flags: sr.SIDFlags{NP: true, E: true}, Index: 9}, f.orig)
+	primaryLabels, entries := f.installV6WithPrimary(t, sr.PrefixSID{Flags: sr.SIDFlags{NP: true, E: true}, Index: 9}, f.orig)
 
-	push := entryOp(entries, mplsfibevents.OpPush)
-	if push == nil || push.OutLabels[0] != sr.ExplicitNullV6 {
-		t.Fatalf("E set must impose the IPv6 Explicit NULL label 2: %+v", push)
-	}
 	if sr.ExplicitNullV6 != 2 {
 		t.Fatalf("IPv6 Explicit NULL label = %d, want 2", sr.ExplicitNullV6)
 	}
+	if !slices.Equal(primaryLabels, []uint32{sr.ExplicitNullV6}) {
+		t.Fatalf("E set must impose the IPv6 Explicit NULL label 2: %v", primaryLabels)
+	}
+	if push := entryOp(entries, mplsfibevents.OpPush); push != nil {
+		t.Fatalf("OSPFv3 srInstaller must emit zero OpPush: %+v", push)
+	}
 	swap := entryOp(entries, mplsfibevents.OpSwap)
-	if swap == nil || swap.InLabel != 18009 || swap.OutLabels[0] != sr.ExplicitNullV6 {
+	if swap == nil || swap.InLabel != 18009 || !slices.Equal(swap.OutLabels, []uint32{sr.ExplicitNullV6}) || swap.NextHop != f.nh {
 		t.Fatalf("E set must swap our label to the Explicit NULL label: %+v", swap)
 	}
 }
@@ -170,14 +195,20 @@ func TestRFC8666ExplicitNullReplacesPrefixSID(t *testing.T) {
 // which is exactly what ignoring NP and E produces.
 func TestRFC8666MappingServerFlagIgnoresNPAndE(t *testing.T) {
 	f := newRFC8666Fixture()
-	entries := f.installV6(t, sr.PrefixSID{Flags: sr.SIDFlags{M: true, E: true}, Index: 9}, f.orig)
+	primaryLabels, entries := f.installV6WithPrimary(t, sr.PrefixSID{Flags: sr.SIDFlags{M: true, E: true}, Index: 9}, f.orig)
 
-	push := entryOp(entries, mplsfibevents.OpPush)
-	if push == nil || push.OutLabels[0] != 16009 {
-		t.Fatalf("M set must keep the Prefix-SID label 16009: %+v", push)
+	if !slices.Equal(primaryLabels, []uint32{16009}) {
+		t.Fatalf("M set must keep the Prefix-SID label 16009: %v", primaryLabels)
 	}
-	if push.OutLabels[0] == sr.ExplicitNullV6 {
+	if primaryLabels[0] == sr.ExplicitNullV6 {
 		t.Fatalf("M set must ignore the E-Flag, not impose Explicit NULL")
+	}
+	if push := entryOp(entries, mplsfibevents.OpPush); push != nil {
+		t.Fatalf("OSPFv3 srInstaller must emit zero OpPush: %+v", push)
+	}
+	swap := entryOp(entries, mplsfibevents.OpSwap)
+	if swap == nil || swap.InLabel != 18009 || !slices.Equal(swap.OutLabels, []uint32{16009}) || swap.NextHop != f.nh {
+		t.Fatalf("M set must swap 18009 -> 16009 in transit: %+v", swap)
 	}
 	if pop := entryOp(entries, mplsfibevents.OpPop); pop != nil {
 		t.Fatalf("M set must ignore the clear NP-Flag, not pop: %+v", pop)
@@ -190,13 +221,16 @@ func TestRFC8666MappingServerFlagIgnoresNPAndE(t *testing.T) {
 // the upstream neighbor pops the Prefix-SID (PHP) and imposes no Explicit NULL.
 func TestRFC8666WithoutMappingServerFlagNPAndEApply(t *testing.T) {
 	f := newRFC8666Fixture()
-	entries := f.installV6(t, sr.PrefixSID{Flags: sr.SIDFlags{E: true}, Index: 9}, f.orig)
+	primaryLabels, entries := f.installV6WithPrimary(t, sr.PrefixSID{Flags: sr.SIDFlags{E: true}, Index: 9}, f.orig)
 
-	if pop := entryOp(entries, mplsfibevents.OpPop); pop == nil || pop.InLabel != 18009 {
-		t.Fatalf("without M, NP clear must still pop: %+v", pop)
+	if primaryLabels != nil {
+		t.Fatalf("without M, NP clear must not impose an ingress label: %v", primaryLabels)
 	}
 	if push := entryOp(entries, mplsfibevents.OpPush); push != nil {
-		t.Fatalf("without M, NP clear must not impose an ingress label: %+v", push)
+		t.Fatalf("OSPFv3 srInstaller must emit zero OpPush: %+v", push)
+	}
+	if pop := entryOp(entries, mplsfibevents.OpPop); pop == nil || pop.InLabel != 18009 || pop.NextHop != f.nh {
+		t.Fatalf("without M, NP clear must still pop: %+v", pop)
 	}
 }
 
@@ -205,9 +239,15 @@ func TestRFC8666WithoutMappingServerFlagNPAndEApply(t *testing.T) {
 func TestRFC8666PrefixSIDAdvertisedAlgorithmInstalls(t *testing.T) {
 	f := newRFC8666Fixture()
 	f.algos = map[types.RouterID][]uint8{f.orig: {0, 1}}
-	entries := f.installV6(t, sr.PrefixSID{Flags: sr.SIDFlags{NP: true}, Algorithm: 0, Index: 9}, f.orig)
-	if push := entryOp(entries, mplsfibevents.OpPush); push == nil || push.OutLabels[0] != 16009 {
-		t.Fatalf("an advertised algorithm must install: %+v", push)
+	primaryLabels, entries := f.installV6WithPrimary(t, sr.PrefixSID{Flags: sr.SIDFlags{NP: true}, Algorithm: 0, Index: 9}, f.orig)
+	if !slices.Equal(primaryLabels, []uint32{16009}) {
+		t.Fatalf("an advertised algorithm must impose primary label 16009: %v", primaryLabels)
+	}
+	if push := entryOp(entries, mplsfibevents.OpPush); push != nil {
+		t.Fatalf("OSPFv3 srInstaller must emit zero OpPush: %+v", push)
+	}
+	if swap := entryOp(entries, mplsfibevents.OpSwap); swap == nil || swap.InLabel != 18009 || !slices.Equal(swap.OutLabels, []uint32{16009}) || swap.NextHop != f.nh {
+		t.Fatalf("an advertised algorithm must install transit swap 18009 -> 16009: %+v", swap)
 	}
 }
 
@@ -327,14 +367,19 @@ func TestRFC8666OutgoingLabelUsesNextHopRouter(t *testing.T) {
 	f := newRFC8666Fixture()
 	transit := types.RouterID{2, 2, 2, 2}
 	f.caps[transit] = sr.NewSRGB([]sr.LabelRange{{Base: 20000, Size: 100}})
-	entries := f.installV6(t, sr.PrefixSID{Flags: sr.SIDFlags{NP: true}, Index: 9}, transit)
+	primaryLabels, entries := f.installV6WithPrimary(t, sr.PrefixSID{Flags: sr.SIDFlags{NP: true}, Index: 9}, transit)
 
-	push := entryOp(entries, mplsfibevents.OpPush)
-	if push == nil || push.OutLabels[0] != 20009 {
-		t.Fatalf("the label must come from the next-hop router's SRGB (20009): %+v", push)
+	if !slices.Equal(primaryLabels, []uint32{20009}) {
+		t.Fatalf("the label must come from the next-hop router's SRGB (20009): %v", primaryLabels)
 	}
-	if push.OutLabels[0] == 16009 {
+	if primaryLabels[0] == 16009 {
 		t.Fatalf("the originator's SRGB must not source the outgoing label")
+	}
+	if push := entryOp(entries, mplsfibevents.OpPush); push != nil {
+		t.Fatalf("OSPFv3 srInstaller must emit zero OpPush: %+v", push)
+	}
+	if swap := entryOp(entries, mplsfibevents.OpSwap); swap == nil || swap.InLabel != 18009 || !slices.Equal(swap.OutLabels, []uint32{20009}) || swap.NextHop != f.nh {
+		t.Fatalf("transit swap must be 18009 -> 20009: %+v", swap)
 	}
 }
 
@@ -345,11 +390,16 @@ func TestRFC8666TransitHopIgnoresOriginatorPHPFlags(t *testing.T) {
 	f := newRFC8666Fixture()
 	transit := types.RouterID{2, 2, 2, 2}
 	f.caps[transit] = sr.NewSRGB([]sr.LabelRange{{Base: 20000, Size: 100}})
-	entries := f.installV6(t, sr.PrefixSID{Flags: sr.SIDFlags{}, Index: 9}, transit)
+	primaryLabels, entries := f.installV6WithPrimary(t, sr.PrefixSID{Flags: sr.SIDFlags{}, Index: 9}, transit)
 
-	push := entryOp(entries, mplsfibevents.OpPush)
-	if push == nil || push.OutLabels[0] != 20009 {
-		t.Fatalf("a transit hop must impose the next-hop label despite NP=0: %+v", push)
+	if !slices.Equal(primaryLabels, []uint32{20009}) {
+		t.Fatalf("a transit hop must impose the next-hop label despite NP=0: %v", primaryLabels)
+	}
+	if push := entryOp(entries, mplsfibevents.OpPush); push != nil {
+		t.Fatalf("OSPFv3 srInstaller must emit zero OpPush: %+v", push)
+	}
+	if swap := entryOp(entries, mplsfibevents.OpSwap); swap == nil || swap.InLabel != 18009 || !slices.Equal(swap.OutLabels, []uint32{20009}) || swap.NextHop != f.nh {
+		t.Fatalf("a transit hop must swap 18009 -> 20009 despite NP=0: %+v", swap)
 	}
 	if pop := entryOp(entries, mplsfibevents.OpPop); pop != nil {
 		t.Fatalf("a transit hop must not apply the originator's PHP: %+v", pop)
@@ -379,20 +429,25 @@ func TestRFC8666NextHopAdvertisedFlagsShapeOutgoingLabel(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRFC8666Fixture()
-			entries := f.installV6(t, sr.PrefixSID{Flags: tc.flags, Index: 9}, f.orig)
+			primaryLabels, entries := f.installV6WithPrimary(t, sr.PrefixSID{Flags: tc.flags, Index: 9}, f.orig)
 
-			push := entryOp(entries, mplsfibevents.OpPush)
+			if push := entryOp(entries, mplsfibevents.OpPush); push != nil {
+				t.Fatalf("OSPFv3 srInstaller must emit zero OpPush: %+v", push)
+			}
 			if tc.push == 0 {
-				if push != nil {
-					t.Fatalf("NP clear from the advertising next hop must impose no label: %+v", push)
+				if primaryLabels != nil {
+					t.Fatalf("NP clear from the advertising next hop must impose no label: %v", primaryLabels)
 				}
-				if pop := entryOp(entries, mplsfibevents.OpPop); pop == nil || pop.InLabel != 18009 {
+				if pop := entryOp(entries, mplsfibevents.OpPop); pop == nil || pop.InLabel != 18009 || pop.NextHop != f.nh {
 					t.Fatalf("NP clear from the advertising next hop must program the PHP pop of 18009: %+v", pop)
 				}
 				return
 			}
-			if push == nil || len(push.OutLabels) != 1 || push.OutLabels[0] != tc.push || push.NextHop != f.nh {
-				t.Fatalf("flags %+v from the advertising next hop must impose label %d: %+v", tc.flags, tc.push, push)
+			if !slices.Equal(primaryLabels, []uint32{tc.push}) {
+				t.Fatalf("flags %+v from the advertising next hop must impose label %d: %v", tc.flags, tc.push, primaryLabels)
+			}
+			if swap := entryOp(entries, mplsfibevents.OpSwap); swap == nil || swap.InLabel != 18009 || !slices.Equal(swap.OutLabels, []uint32{tc.push}) || swap.NextHop != f.nh {
+				t.Fatalf("flags %+v from the advertising next hop must swap 18009 -> %d: %+v", tc.flags, tc.push, swap)
 			}
 		})
 	}

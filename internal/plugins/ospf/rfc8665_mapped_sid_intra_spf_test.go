@@ -31,9 +31,10 @@ var (
 // backbone: a point-to-point link to 10.0.0.2, which carries the stub 10.3.0.0/24 and a
 // point-to-point link to 10.0.0.3, which carries the stub 10.4.0.0/24. 10.0.0.2 and the
 // Mapping Server 10.0.0.50 advertise SRGB 16000/100; the Mapping Server binds index 11 to
-// 10.3.0.0/24 and index 12 to 10.4.0.0/24 (Route Type 1, M-Flag). SPF runs,
-// srInstallFromRoutes runs, and the mpls-fib entries toward 10.0.0.2 are read per FEC: a
-// push names its FEC, a transit entry is keyed by this node's label (18011, 18012).
+// 10.3.0.0/24 and index 12 to 10.4.0.0/24 (Route Type 1, M-Flag). SPF runs with
+// srAttachPrimaryLabels wired as PrimaryLabeler, srInstallFromRoutes runs, primary
+// labels are read from the SPF routes, and transit mpls-fib entries toward 10.0.0.2
+// (keyed by 18011, 18012) are read per FEC (with OpPush rejected).
 func rfc8665IntraInstall(t *testing.T) map[netip.Prefix]rfc8665SPFOutcome {
 	t.Helper()
 	srTestReset(t)
@@ -75,24 +76,34 @@ func rfc8665IntraInstall(t *testing.T) map[netip.Prefix]rfc8665SPFOutcome {
 		Prefixes: []packet.ExtPrefixTLV{mapped([4]byte{10, 3, 0, 0}, 11), mapped([4]byte{10, 4, 0, 0}, 12)},
 	}))
 
+	eng.spf.SetPrimaryLabeler(eng.srAttachPrimaryLabels)
 	eng.spf.Run()
 	eng.srInstallFromRoutes()
 
 	nh := netip.MustParseAddr("10.0.0.2")
 	byLabel := map[uint32]netip.Prefix{18011: rfc8665IntraNear, 18012: rfc8665IntraFar}
 	out := make(map[netip.Prefix]rfc8665SPFOutcome)
+	for _, r := range eng.spf.Routes() {
+		for j, hop := range r.NextHops {
+			if hop.Addr != nh {
+				continue
+			}
+			if j < len(r.Labels) && len(r.Labels[j]) > 0 {
+				if len(r.Labels[j]) != 1 {
+					t.Fatalf("primary label stack for %s carries %d labels, want 1: %v", r.Prefix, len(r.Labels[j]), r.Labels[j])
+				}
+				o := out[r.Prefix]
+				o.label, o.push = r.Labels[j][0], true
+				out[r.Prefix] = o
+			}
+		}
+	}
 	for _, e := range bus.entries {
 		if e.Action != mplsfibevents.ActionAdd || e.NextHop != nh {
 			continue
 		}
 		if e.Op == mplsfibevents.OpPush {
-			if len(e.OutLabels) != 1 {
-				t.Fatalf("push for %s carries %d labels, want 1: %+v", e.FEC, len(e.OutLabels), e)
-			}
-			o := out[e.FEC]
-			o.label, o.push = e.OutLabels[0], true
-			out[e.FEC] = o
-			continue
+			t.Fatalf("srInstaller must emit zero OpPush toward %s: %+v", nh, e)
 		}
 		fec, ok := byLabel[e.InLabel]
 		if !ok {

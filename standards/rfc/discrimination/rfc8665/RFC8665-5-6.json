@@ -36,12 +36,12 @@
     "rid": "RFC8665-5-6",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/rfc8665_test.go::TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised",
-    "unit-sha": "c3d1093bbd69314c",
+    "unit-sha": "d9f846666905315c",
     "claim-sha": "8bb378428f376ad5",
     "route": "revert",
     "producer": "internal/plugins/ospf/sr_install.go::installRoutes",
-    "producer-sha": "7957318333c8bc33",
-    "break": "body of installRoutes replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "6fd0510d7a40a41a",
+    "break": "body of installRoutes replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8665-5-6",

@@ -1,17 +1,22 @@
 // Design: docs/architecture/wire/ospf.md -- OSPF Segment Routing reception->install
-// driver. On the post-SPF hook (after the IP-route Installer applied, R-8), it reads
-// remote SR capabilities (RI LSAs) and Prefix-SIDs (Extended Prefix LSAs) from the
-// LSDB, computes each outgoing label from the SPF NEXT-HOP router's advertised SRGB
-// (RFC 8665 §5: the pushed/swapped label is SRGB(next-hop).Label(index)), applies the
-// NP/E PHP/Explicit-NULL rules ONLY when the next-hop router itself advertised the SID
-// (this node is the penultimate hop), with that router's own flags whether or not the
-// best path ends at it, and swaps unconditionally at a transit hop, decides PHP
-// for a Mapping Server SID (M-Flag) from the route type and A-Flag advertisers, and emits
-// an mpls-fib push/swap/pop toward the SPF next-hop. Stale FECs are withdrawn
+// driver. Reads remote SR capabilities (RI LSAs) and Prefix-SIDs (Extended Prefix
+// LSAs) from the LSDB, computes each outgoing label from the SPF NEXT-HOP router's
+// advertised SRGB (RFC 8665 §5: the pushed/swapped label is
+// SRGB(next-hop).Label(index)), applies the NP/E PHP/Explicit-NULL rules ONLY when
+// the next-hop router itself advertised the SID (this node is the penultimate hop),
+// with that router's own flags whether or not the best path ends at it, and swaps
+// unconditionally at a transit hop, and decides PHP for a Mapping Server SID
+// (M-Flag) from the route type and A-Flag advertisers.
+//
+// Primary ingress pushes are attached directly onto spf.RouteEntry.Labels before
+// Installer.Apply (attachPrimaryLabels -> locrib.Path.Labels, in-process and forked).
+// The post-SPF hook (installRoutes) emits only AF_MPLS transit swap/pop entries on
+// mpls-fib toward the SPF next-hop and withdraws stale transit in-labels
 // idempotently. Shared logic; only the LSDB carriage the maps are built from differs
 // by address family.
 // RFC: standards/rfc/short/rfc8665.md -- §5 outgoing label
 // RFC: standards/rfc/short/rfc8666.md -- §6 outgoing label
+// RFC: standards/rfc/short/rfc3032.md -- §2.1 Implicit NULL never appears on wire
 
 package ospf
 
@@ -89,14 +94,101 @@ type srInstaller struct {
 	active       map[netip.Prefix]uint32 // FEC -> transit in-label (0 = none)
 }
 
+// srForwardingStatus names the outcome of resolving one next-hop's SR outgoing
+// label so callers distinguish a resolved label, a non-SR skip, and an SRGB
+// index-out-of-range error explicitly.
+type srForwardingStatus uint8
+
+const (
+	srForwardUnspecified srForwardingStatus = iota
+	srForwardOK
+	srForwardSkip
+	srForwardOutOfRange
+)
+
 func newSRInstaller(fib *srFIB, af string, explicitNull uint32) *srInstaller {
 	return &srInstaller{fib: fib, af: af, explicitNull: explicitNull, active: make(map[netip.Prefix]uint32)}
 }
 
-// installRoutes computes and installs SR forwarding for the current SPF routes and
-// withdraws any FEC that is no longer active. remoteCaps maps an originator to its
-// advertised SRGB; algos maps an originator to its advertised SR-Algorithm list;
-// mySRGB is this node's SRGB (for the transit swap in-label).
+// attachPrimaryLabels populates RouteEntry.Labels on each selected SPF route
+// from remote Prefix-SIDs and SR capabilities right before Loc-RIB installation.
+// Each route's Labels slice is aligned with NextHops:
+//   - ActionKeep         -> []uint32{outLabel}
+//   - ActionExplicitNull -> []uint32{explicitNull}
+//   - ActionPHP          -> nil (plain IP, RFC 3032 Section 2.1)
+//
+// Routes with no applicable primary SR label leave Labels nil so the route is
+// installed as plain IP.
+func (s *srInstaller) attachPrimaryLabels(
+	routes []ospfspf.RouteEntry,
+	attached map[srAttachKey][]types.RouterID,
+	prefixSIDs map[netip.Prefix]srRemotePrefixSID,
+	remoteCaps map[types.RouterID]sr.SRGB,
+	algos map[types.RouterID][]uint8,
+) {
+	installedPush := 0
+	for i := range routes {
+		r := &routes[i]
+		r.Labels = nil
+		if !r.Prefix.IsValid() {
+			continue
+		}
+		if len(r.NextHops) == 0 {
+			continue
+		}
+		rs, ok := prefixSIDs[r.Prefix]
+		if !ok {
+			continue
+		}
+		if rs.Duplicate {
+			continue
+		}
+		// RFC 8665 §5 / RFC 8666 §6: only Algorithm 0 is computed and must be
+		// advertised by the originator.
+		if rs.SID.Algorithm != 0 {
+			continue
+		}
+		if !sr.HasAlgorithm(algos[rs.Originator], 0) {
+			continue
+		}
+		srr := srRoute{Prefix: r.Prefix, Origin: r.Origin, Type: r.Type}
+		if r.Type != ospfspf.RouteIntraArea && attached != nil {
+			srr.Attached = attached[srAttachKey{prefix: r.Prefix, external: r.Type != ospfspf.RouteInterArea}]
+		}
+		var labels [][]uint32
+		for j, nh := range r.NextHops {
+			if !nh.Addr.IsValid() {
+				continue
+			}
+			outLabel, action, status := s.resolveForwarding(&srr, rs, srNextHop{Addr: nh.Addr, Router: nh.Router}, remoteCaps)
+			if status != srForwardOK {
+				continue
+			}
+			// RFC 3032 Section 2.1: "A value of 3 represents the 'Implicit NULL
+			// Label'. This is a label that an LSR may assign and distribute, but
+			// which never actually appears in the encapsulation." For ActionPHP,
+			// OutgoingLabel returns impose=false so Labels[j] remains nil.
+			label, impose := sr.OutgoingLabel(outLabel, action, s.explicitNull)
+			if !impose {
+				continue
+			}
+			if labels == nil {
+				labels = make([][]uint32, len(r.NextHops))
+			}
+			labels[j] = []uint32{label}
+			installedPush++
+		}
+		r.Labels = labels
+	}
+	srMetrics.Load().observeLabelsInstalled(s.af, "push", installedPush)
+}
+
+// installRoutes computes and installs AF_MPLS transit SR forwarding (OpSwap and
+// OpPop for this node's own SID in-label) for the current SPF routes and withdraws
+// any transit in-label that is no longer active. Primary ingress pushes ride
+// RouteEntry.Labels -> locrib.Path.Labels rather than mpls-fib. remoteCaps maps an
+// originator to its advertised SRGB; algos maps an originator to its advertised
+// SR-Algorithm list; mySRGB is this node's SRGB (for the transit swap/pop in-label).
 func (s *srInstaller) installRoutes(
 	routes []srRoute,
 	prefixSIDs map[netip.Prefix]srRemotePrefixSID,
@@ -108,13 +200,15 @@ func (s *srInstaller) installRoutes(
 		s.active = make(map[netip.Prefix]uint32)
 	}
 	next := make(map[netip.Prefix]uint32)
-	installedPush := 0
+	installedSwap := 0
+	installedPop := 0
 	for _, r := range routes {
 		rs, ok := prefixSIDs[r.Prefix]
-		if !ok || rs.Duplicate {
-			if rs.Duplicate {
-				srMetrics.Load().observeComputeError(s.af, "duplicate")
-			}
+		if !ok {
+			continue
+		}
+		if rs.Duplicate {
+			srMetrics.Load().observeComputeError(s.af, "duplicate")
 			continue
 		}
 		// RFC 8665 §5 / RFC 8666 §6: a Prefix-SID for an algorithm Ze does not compute
@@ -127,7 +221,7 @@ func (s *srInstaller) installRoutes(
 		if !sr.HasAlgorithm(algos[rs.Originator], 0) {
 			continue // non-SR / algorithm-not-advertised originator
 		}
-		// The transit swap in-label is this node's own SID label for the destination.
+		// The transit swap/pop in-label is this node's own SID label for the destination.
 		var myLabel uint32
 		myOK := false
 		if !rs.SID.IsLabel {
@@ -139,27 +233,35 @@ func (s *srInstaller) installRoutes(
 			if !ok {
 				continue // next-hop not SR-capable, or index out of its SRGB
 			}
-			s.fib.installPrefixSID(r.Prefix, action, myLabel, myOK, outLabel, s.explicitNull, nh.Addr)
-			installedPush++
+			if !myOK {
+				continue
+			}
+			s.fib.installTransitPrefixSID(action, myLabel, outLabel, s.explicitNull, nh.Addr)
+			if action == sr.ActionPHP {
+				installedPop++
+			} else {
+				installedSwap++
+			}
 			installedFEC = true
 		}
 		if installedFEC {
 			next[r.Prefix] = myLabel
 		}
 	}
-	// Withdraw FECs installed on a previous run that are no longer active.
+	// Withdraw transit in-labels installed on a previous run that are no longer
+	// active (or whose local in-label changed after an SRGB update).
 	for fec, inLabel := range s.active {
-		if _, still := next[fec]; still {
+		if nextLabel, still := next[fec]; still && nextLabel == inLabel {
 			continue
 		}
-		s.fib.removePush(fec)
 		if inLabel != 0 {
 			s.fib.removeSwap(inLabel)
 			s.fib.removePop(inLabel)
 		}
 	}
 	s.active = next
-	srMetrics.Load().observeLabelsInstalled(s.af, "push", installedPush)
+	srMetrics.Load().observeLabelsInstalled(s.af, "swap", installedSwap)
+	srMetrics.Load().observeLabelsInstalled(s.af, "pop", installedPop)
 }
 
 // forwarding resolves the outgoing label and forwarding action for one SPF next-hop
@@ -180,39 +282,61 @@ func (s *srInstaller) installRoutes(
 // This MUST be done regardless of whether the next-hop router contributes to the best
 // path to the prefix." advertisedBy finds that router's own advertisement.
 func (s *srInstaller) forwarding(r *srRoute, rs srRemotePrefixSID, nh srNextHop, remoteCaps map[types.RouterID]sr.SRGB) (uint32, sr.OutgoingAction, bool) {
+	label, action, status := s.resolveForwarding(r, rs, nh, remoteCaps)
+	switch status {
+	case srForwardOK:
+		return label, action, true
+	case srForwardOutOfRange:
+		srMetrics.Load().observeComputeError(s.af, "index-out-of-range")
+		return 0, sr.ActionKeep, false
+	case srForwardSkip:
+		return 0, sr.ActionKeep, false
+	case srForwardUnspecified:
+		panic("BUG: srInstaller.forwarding: unspecified forwarding status")
+	default:
+		panic("BUG: srInstaller.forwarding: invalid forwarding status")
+	}
+}
+
+// resolveForwarding is the metric-free core of forwarding so attachPrimaryLabels
+// and installRoutes share the exact RFC 8665 §5 / RFC 8666 §6 label computation
+// without double-counting compute error metrics in a single SPF run.
+func (s *srInstaller) resolveForwarding(r *srRoute, rs srRemotePrefixSID, nh srNextHop, remoteCaps map[types.RouterID]sr.SRGB) (uint32, sr.OutgoingAction, srForwardingStatus) {
 	own, advertised := rs.advertisedBy(nh.Router)
 	if rs.SID.IsLabel {
 		// An absolute local label (V=1/L=1) is assigned by its advertiser and is only
 		// meaningful where the next-hop is that advertiser (directly attached). Apply the
 		// next-hop's own NP/E/M flags; a transit next-hop cannot map an absolute label.
 		if !advertised {
-			return 0, sr.ActionKeep, false
+			return 0, sr.ActionKeep, srForwardSkip
 		}
-		return own.Label, sr.OutgoingActionFor(own.Flags), true
+		return own.Label, sr.OutgoingActionFor(own.Flags), srForwardOK
 	}
 	srgb, ok := remoteCaps[nh.Router]
-	if !ok || srgb.Empty() {
-		return 0, sr.ActionKeep, false // next-hop is not SR-capable (R-13)
+	if !ok {
+		return 0, sr.ActionKeep, srForwardSkip // next-hop is not SR-capable (R-13)
+	}
+	if srgb.Empty() {
+		return 0, sr.ActionKeep, srForwardSkip // next-hop is not SR-capable (R-13)
 	}
 	label, ok := srgb.Label(rs.SID.Index)
 	if !ok {
-		srMetrics.Load().observeComputeError(s.af, "index-out-of-range")
-		return 0, sr.ActionKeep, false
+		return 0, sr.ActionKeep, srForwardOutOfRange
 	}
 	// Penultimate hop (the next-hop advertised the SID): apply the PHP/E rules of its own
 	// advertisement. RFC 8665 Section 5: "When the M-Flag is set, the NP-Flag and the
 	// E-Flag MUST be ignored on reception."
 	if advertised {
 		if own.Flags.M {
-			return label, srMappedSIDAction(r, nh), true
+			return label, srMappedSIDAction(r, nh), srForwardOK
 		}
-		return label, sr.OutgoingActionFor(own.Flags), true
+		return label, sr.OutgoingActionFor(own.Flags), srForwardOK
 	}
 	if rs.SID.Flags.M {
-		return label, srMappedSIDAction(r, nh), true
+		return label, srMappedSIDAction(r, nh), srForwardOK
 	}
 	// Transit hop: swap the label on unconditionally (ActionKeep).
-	return label, sr.ActionKeep, true
+	return label, sr.ActionKeep, srForwardOK
 }
 
 // srMappedSIDAction is the forwarding action toward nh for a Prefix-SID a Mapping Server
@@ -253,11 +377,41 @@ func (s *srInstaller) withdrawAll() { s.installRoutes(nil, nil, nil, nil, sr.SRG
 
 // ---- Engine driver: build the maps from the LSDB and drive the installer ----
 
+// srAttachPrimaryLabels is the pre-install SPF hook (SetPrimaryLabeler). It reads
+// remote SR capabilities and Prefix-SIDs from the LSDB and attaches primary
+// outgoing Prefix-SID label stacks onto selected RouteEntry values before
+// Installer.Apply inserts locrib.Path values (in-process and forked alike).
+func (e *engine) srAttachPrimaryLabels(routes []ospfspf.RouteEntry) {
+	if e.srInstaller == nil {
+		return
+	}
+	if e.lsdb == nil {
+		return
+	}
+	e.mu.Lock()
+	routerID := e.cfg.RouterID
+	e.mu.Unlock()
+	cfg, enabled := srWire.get(routerID)
+	if !enabled {
+		srMetrics.Load().observeLabelsInstalled(e.srAF(), "push", 0)
+		return
+	}
+	if !cfg.Enabled {
+		srMetrics.Load().observeLabelsInstalled(e.srAF(), "push", 0)
+		return
+	}
+	remoteCaps, algos := e.srRemoteCapabilities()
+	prefixSIDs := e.srRemotePrefixSIDs()
+	attached := e.srAttachedAdvertisers()
+	e.srInstaller.attachPrimaryLabels(routes, attached, prefixSIDs, remoteCaps, algos)
+}
+
 // srInstallFromRoutes is the post-SPF hook. It rebuilds the remote SR state from the
-// LSDB and (re)installs SR forwarding for the current SPF routes. IPv4 reads the RFC 7684
-// Extended Prefix Opaque LSAs; IPv6 reads the RFC 8362 Extended prefix LSAs
-// (srRemotePrefixSIDs dispatches by address family). The label computation, NP/E/M
-// forwarding decision and mpls-fib install are shared.
+// LSDB and (re)installs transit AF_MPLS swap/pop entries for the current SPF routes.
+// Primary ingress pushes were already attached onto locrib.Path.Labels before
+// Installer.Apply. IPv4 reads the RFC 7684 Extended Prefix Opaque LSAs; IPv6 reads
+// the RFC 8362 Extended prefix LSAs (srRemotePrefixSIDs dispatches by address family).
+// The label computation, NP/E/M forwarding decision and mpls-fib install are shared.
 func (e *engine) srInstallFromRoutes() {
 	if e.srInstaller == nil || e.spf == nil || e.lsdb == nil {
 		return

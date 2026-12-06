@@ -149,10 +149,13 @@ func backupEqual(a, b Backup) bool {
 }
 
 // RouteEntry is one OSPF route selected for installation. It carries the path
-// type because locrib.Path does not. Backups, when fast-reroute is enabled, is a
-// per-primary parallel slice: Backups[i] protects NextHops[i]. It is nil (never
-// allocated) when fast-reroute is disabled, so the route set, diff and snapshot
-// are byte-for-byte identical to a router without fast-reroute.
+// type because locrib.Path does not. Labels, when Segment Routing attaches
+// primary Prefix-SIDs, is a per-primary parallel slice: Labels[i] is the
+// outgoing MPLS label stack for NextHops[i] (nil for plain IP / PHP, RFC 3032
+// Section 2.1). Backups, when fast-reroute is enabled, is a per-primary
+// parallel slice: Backups[i] protects NextHops[i]. Both are nil (never
+// allocated) when unused, so the route set, diff and snapshot are byte-for-byte
+// identical to a router without those features.
 type RouteEntry struct {
 	AreaID   types.AreaID
 	Prefix   netip.Prefix
@@ -160,6 +163,7 @@ type RouteEntry struct {
 	Type     RouteType
 	Origin   types.RouterID
 	NextHops []NextHop
+	Labels   [][]uint32
 	Backups  []Backup
 	// Tag is an external route's tag from its LSA, meaningful only when
 	// HasTag is set; an intra-area or inter-area route carries none.
@@ -406,6 +410,15 @@ func routeEqual(a, b RouteEntry) bool {
 			return false
 		}
 	}
+	// Segment Routing: a Prefix-SID or SRGB change (same primary next hops,
+	// different outgoing labels) MUST re-install so locrib.Path carries the
+	// updated label stack.
+	labelCount := max(len(a.NextHops), max(len(a.Labels), len(b.Labels)))
+	for i := range labelCount {
+		if !slices.Equal(routeLabelsAt(a.Labels, i), routeLabelsAt(b.Labels, i)) {
+			return false
+		}
+	}
 	// RFC 5286: a backup-only change (same primary, new backup) MUST re-install so
 	// the forwarding plane never fails over onto a stale alternate.
 	if len(a.Backups) != len(b.Backups) {
@@ -417,6 +430,13 @@ func routeEqual(a, b RouteEntry) bool {
 		}
 	}
 	return true
+}
+
+func routeLabelsAt(labels [][]uint32, i int) []uint32 {
+	if i >= len(labels) {
+		return nil
+	}
+	return labels[i]
 }
 
 // IndexByPrefix turns a route slice into a prefix-keyed map for diffing.

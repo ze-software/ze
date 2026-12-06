@@ -1,10 +1,11 @@
-// Design: docs/architecture/wire/ospf.md -- OSPF Segment Routing MPLS install.
+// Design: docs/architecture/wire/ospf.md -- OSPF Segment Routing MPLS transit install.
 // srFIB is the OSPF-SR producer on the mpls-fib bus (the same seam LDP and
 // RSVP-TE use). It applies the shared NP/E/M truth table (internal/plugins/ospf/sr)
-// to apply ingress push, transit swap and PHP/Adj-SID pop entries through the
-// writer of the selected data plane (fib-kernel on the Linux kernel, fib-vpp on
-// VPP); OSPF names no writer. Two distinct Source tags keep the two address
-// families separable in diagnostics.
+// to apply transit swap and PHP/Adj-SID pop entries through the writer of the
+// selected data plane (fib-kernel on the Linux kernel, fib-vpp on VPP); OSPF
+// names no writer. Primary ingress Prefix-SID pushes ride OSPF's locrib.Path.Labels
+// rather than mpls-fib. Two distinct Source tags keep the two address families
+// separable in diagnostics.
 // RFC: standards/rfc/short/rfc8665.md (§5 outgoing-label rules); standards/rfc/short/rfc8666.md (§6)
 
 package ospf
@@ -28,8 +29,8 @@ const (
 	mplsSourceOSPFv3SR uint16 = 4
 )
 
-// srFIB translates SR forwarding decisions into (mpls-fib, entry) batches it
-// applies through the writer of the selected data plane. Its three sets record
+// srFIB translates SR transit forwarding decisions into (mpls-fib, entry) batches
+// it applies through the writer of the selected data plane. Its two sets record
 // what SR WANTS installed, not what a writer accepted: an entry a writer
 // refused, or one applied before any writer was running (fib-vpp opens when
 // VPP connects), stays wanted, and replay re-applies it when a writer asks.
@@ -41,8 +42,7 @@ type srFIB struct {
 
 	// mu guards the sets and is held across each Apply, so the set update and
 	// the bus batch stay ordered; no label writer calls back into srFIB.
-	mu     sync.Mutex
-	pushed map[string]mplsfibevents.Entry
+	mu sync.Mutex
 	// pops and swaps are keyed by in-label, and an in-label is in at most one
 	// of them: a writer holds one entry per in-label, so a SID label that moves
 	// between swap and pop replaces the old entry, and replay must not re-apply
@@ -62,7 +62,6 @@ func newSRFIB(bus ze.EventBus, source uint16) *srFIB {
 		bus:    bus,
 		log:    slog.Default(),
 		source: source,
-		pushed: make(map[string]mplsfibevents.Entry),
 		pops:   make(map[uint32]mplsfibevents.Entry),
 		swaps:  make(map[uint32]mplsfibevents.Entry),
 	}
@@ -81,49 +80,20 @@ func (f *srFIB) emit(e mplsfibevents.Entry) {
 			return
 		}
 		f.refusals.Record(&e, errSRNoEventBus)
-		f.log.Warn("ospf-sr: no event bus, so this Segment Routing label entry cannot reach a forwarding writer; Segment Routing labels are programmed only when OSPF runs inside the daemon; run `ze show doctor` to list the entries",
-			"op", e.Op, "in-label", e.InLabel, "fec", e.FEC, "source", e.Source,
+		f.log.Warn("ospf-sr: no event bus, so this Segment Routing transit/Adj-SID label entry cannot reach a forwarding writer; transit swap/pop and Adj-SID labels are programmed only when OSPF runs inside the daemon; run `ze show doctor` to list the entries",
+			"op", e.Op, "in-label", e.InLabel, "source", e.Source,
 			"code", mplsfibevents.CodeDoctorNoWriter)
 		return
 	}
 	if err := mplsfibevents.Apply(f.bus, []mplsfibevents.Entry{e}); err != nil {
 		f.refusals.Record(&e, err)
 		f.log.Warn("ospf-sr: the forwarding writer refused a Segment Routing label entry, so the data plane does not hold what SR wants for this SID; an added entry stays wanted and is applied again when a writer opens; run `ze show doctor` to see why the data plane's writer refused it",
-			"action", e.Action, "op", e.Op, "fec", e.FEC, "in-label", e.InLabel,
+			"action", e.Action, "op", e.Op, "in-label", e.InLabel,
 			"out-labels", e.OutLabels, "next-hop", e.NextHop, "source", e.Source, "error", err,
 			"code", mplsfibevents.CodeDoctorNoWriter)
 		return
 	}
 	f.refusals.Clear(&e)
-}
-
-// programPush installs an ingress push (FEC -> OutLabels toward NextHop).
-func (f *srFIB) programPush(fec netip.Prefix, label uint32, nh netip.Addr) {
-	e := mplsfibevents.Entry{
-		Action:    mplsfibevents.ActionAdd,
-		Op:        mplsfibevents.OpPush,
-		FEC:       fec,
-		OutLabels: []uint32{label},
-		NextHop:   nh,
-		Source:    f.source,
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.pushed[fec.String()] = e
-	f.emit(e)
-}
-
-// removePush withdraws an ingress push. It is idempotent: removing a FEC that is
-// not installed is a no-op (RFC 8665 §5 PHP forwards as plain IP with no push).
-func (f *srFIB) removePush(fec netip.Prefix) {
-	key := fec.String()
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if _, wanted := f.pushed[key]; !wanted {
-		return
-	}
-	delete(f.pushed, key)
-	f.emit(mplsfibevents.Entry{Action: mplsfibevents.ActionRemove, Op: mplsfibevents.OpPush, FEC: fec, Source: f.source})
 }
 
 // programSwap installs a transit swap (InLabel -> OutLabel toward NextHop). It
@@ -195,10 +165,10 @@ func (f *srFIB) subscribeReplay() func() {
 }
 
 // replay answers a label writer's (mpls-fib, replay-request): it re-applies
-// every entry SR wants installed, tagged with the request's token, so only the
-// writer that asked consumes it. A writer opens after SPF installed the SR
-// labels (VPP connects late), or after it lost its FIB (VPP restarted), and
-// holds none of them until this answer.
+// every transit swap and pop entry SR wants installed, tagged with the request's
+// token, so only the writer that asked consumes it. A writer opens after SPF
+// installed the SR labels (VPP connects late), or after it lost its FIB (VPP
+// restarted), and holds none of them until this answer.
 //
 // It runs on the requesting writer's goroutine, synchronously, and takes
 // f.mu: the writer MUST NOT hold the lock its own (mpls-fib, entry) handler
@@ -212,14 +182,11 @@ func (f *srFIB) replay(req *replay.Request) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	entries := make([]mplsfibevents.Entry, 0, len(f.pops)+len(f.swaps)+len(f.pushed))
+	entries := make([]mplsfibevents.Entry, 0, len(f.pops)+len(f.swaps))
 	for _, e := range f.pops {
 		entries = append(entries, e)
 	}
 	for _, e := range f.swaps {
-		entries = append(entries, e)
-	}
-	for _, e := range f.pushed {
 		entries = append(entries, e)
 	}
 	if len(entries) == 0 {
@@ -241,30 +208,20 @@ func (f *srFIB) replay(req *replay.Request) {
 	}
 }
 
-// installPrefixSID programs the ingress and transit forwarding for one reachable
-// Prefix-SID toward one next-hop. action is the already-resolved forwarding action
-// (the caller applies the NP/E/M truth table only at the penultimate hop, RFC 8665
-// §5 / RFC 8666 §6, and swaps unconditionally at a transit hop); outLabel is the
-// label computed from the NEXT-HOP router's SRGB; myLabel is this node's own incoming
-// label for the SID (its SRGB[index]); explicitNull is the address family's Explicit
+// installTransitPrefixSID programs the AF_MPLS transit swap or pop entry for one
+// reachable Prefix-SID toward one next-hop. Primary ingress pushes ride OSPF's
+// locrib.Path.Labels rather than mpls-fib. action is the already-resolved
+// forwarding action (RFC 8665 §5 / RFC 8666 §6); myLabel is this node's own
+// incoming label for the SID (its SRGB[index]); outLabel is the label computed
+// from the NEXT-HOP router's SRGB; explicitNull is the address family's Explicit
 // NULL label.
-func (f *srFIB) installPrefixSID(fec netip.Prefix, action sr.OutgoingAction, myLabel uint32, myLabelOK bool, outLabel, explicitNull uint32, nh netip.Addr) {
-	// Ingress (local traffic to the prefix): push, or forward as plain IP on PHP.
+func (f *srFIB) installTransitPrefixSID(action sr.OutgoingAction, myLabel, outLabel, explicitNull uint32, nh netip.Addr) {
 	if action == sr.ActionPHP {
-		f.removePush(fec)
-	} else {
-		label, _ := sr.OutgoingLabel(outLabel, action, explicitNull)
-		f.programPush(fec, label, nh)
+		f.programPop(myLabel, nh)
+		return
 	}
-	// Transit (labeled traffic arriving with our own SID label): swap or pop.
-	if myLabelOK {
-		if action == sr.ActionPHP {
-			f.programPop(myLabel, nh)
-		} else {
-			label, _ := sr.OutgoingLabel(outLabel, action, explicitNull)
-			f.programSwap(myLabel, label, nh)
-		}
-	}
+	label, _ := sr.OutgoingLabel(outLabel, action, explicitNull)
+	f.programSwap(myLabel, label, nh)
 }
 
 // installAdjSID installs a pop/forward entry for one of this node's Adj-SIDs: the

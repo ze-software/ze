@@ -29,10 +29,11 @@ var (
 	rfc8665Other         = types.RouterID{10, 0, 0, 2}
 )
 
-// rfc8665MappedInstall installs fec through one next-hop router nh for a Prefix-SID index 9
-// the Mapping Server advertised with flags, and reports what reached the mpls-fib toward nh:
-// the pushed label (push true), and whether the transit entry for this node's label 18009
-// is a pop (PHP) rather than a swap.
+// rfc8665MappedInstall runs attachPrimaryLabels and installRoutes for fec through one
+// next-hop router nh for a Prefix-SID index 9 the Mapping Server advertised with flags,
+// rejects any mpls-fib OpPush, and reports the primary label attached onto RouteEntry.Labels
+// (push true) and whether the transit mpls-fib entry for this node's label 18009 is a pop
+// (PHP) rather than a swap.
 func rfc8665MappedInstall(t *testing.T, route srRoute, nh types.RouterID, flags sr.SIDFlags) (label uint32, push, pop bool) {
 	t.Helper()
 	bus := &srCaptureBus{}
@@ -43,6 +44,26 @@ func rfc8665MappedInstall(t *testing.T, route srRoute, nh types.RouterID, flags 
 	sids := map[netip.Prefix]srRemotePrefixSID{route.Prefix: {Originator: rfc8665MappingServer, SID: sr.PrefixSID{Flags: flags, Index: 9}}}
 	caps := map[types.RouterID]sr.SRGB{nh: srgb, rfc8665MappingServer: srgb}
 	algos := map[types.RouterID][]uint8{rfc8665MappingServer: {0}}
+	var attached map[srAttachKey][]types.RouterID
+	if len(route.Attached) > 0 && route.Type != ospfspf.RouteIntraArea {
+		attached = map[srAttachKey][]types.RouterID{
+			{prefix: route.Prefix, external: route.Type != ospfspf.RouteInterArea}: route.Attached,
+		}
+	}
+	spfRoutes := []ospfspf.RouteEntry{{
+		Prefix:   route.Prefix,
+		Origin:   route.Origin,
+		Type:     route.Type,
+		NextHops: []ospfspf.NextHop{{Addr: nhAddr, Router: nh}},
+	}}
+	inst.attachPrimaryLabels(spfRoutes, attached, sids, caps, algos)
+	if len(spfRoutes[0].Labels) > 0 && len(spfRoutes[0].Labels[0]) > 0 {
+		if len(spfRoutes[0].Labels[0]) != 1 {
+			t.Fatalf("primary label stack toward %s carries %d labels, want 1: %v", nh, len(spfRoutes[0].Labels[0]), spfRoutes[0].Labels[0])
+		}
+		label, push = spfRoutes[0].Labels[0][0], true
+	}
+
 	inst.installRoutes([]srRoute{route}, sids, caps, algos, sr.NewSRGB([]sr.LabelRange{{Base: 18000, Size: 100}}))
 	transit := false
 	for _, e := range bus.entries {
@@ -51,10 +72,7 @@ func rfc8665MappedInstall(t *testing.T, route srRoute, nh types.RouterID, flags 
 		}
 		switch e.Op {
 		case mplsfibevents.OpPush:
-			if len(e.OutLabels) != 1 {
-				t.Fatalf("push toward %s carries %d labels, want 1: %+v", nh, len(e.OutLabels), e)
-			}
-			label, push = e.OutLabels[0], true
+			t.Fatalf("srInstaller must emit zero OpPush toward %s: %+v", nh, e)
 		case mplsfibevents.OpPop:
 			transit, pop = true, e.InLabel == 18000+9
 		case mplsfibevents.OpSwap:

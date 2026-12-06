@@ -1,17 +1,19 @@
 // VALIDATES: spec-ospf-ext-5 AC-5/AC-6/AC-8/AC-9/AC-11/AC-16/AC-19 (IPv6) -- a received
 // IPv6 Prefix-SID (Intra-Area Prefix TLV or Extended Prefix Range TLV) is parsed, keyed by
-// prefix, and drives the shared install to the right mpls-fib push/swap label (originator
-// SRGB base + index) with the IPv6 Explicit NULL label 2; conflicting duplicates are
-// ignored; malformed carriage never panics.
+// prefix, and drives the shared install to primary RouteEntry.Labels and transit mpls-fib
+// swap/pop entries (next-hop SRGB base + index) with the IPv6 Explicit NULL label 2;
+// conflicting duplicates are ignored; malformed carriage never panics.
 // PREVENTS: a v6 Prefix-SID that never installs, a wrong label from the SRGB math, a panic
 // on a hostile Extended LSA, a duplicate installing anyway.
 package ospf
 
 import (
 	"net/netip"
+	"slices"
 	"testing"
 
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
+	ospfspf "github.com/ze-software/ze/internal/plugins/ospf/spf"
 	"github.com/ze-software/ze/internal/plugins/ospf/sr"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 	ospfv3packet "github.com/ze-software/ze/internal/plugins/ospf/v3/packet"
@@ -53,28 +55,28 @@ func TestOSPFv3PrefixSIDInstallsPush(t *testing.T) {
 	algos := map[types.RouterID][]uint8{orig: {0}}
 	mySRGB := sr.NewSRGB([]sr.LabelRange{{Base: 18000, Size: 100}})
 
+	spfRoutes := []ospfspf.RouteEntry{{Prefix: pfx, Origin: orig, NextHops: []ospfspf.NextHop{{Addr: nh, Router: orig}}}}
+	inst.attachPrimaryLabels(spfRoutes, nil, sids, caps, algos)
+	if len(spfRoutes[0].Labels) != 1 || !slices.Equal(spfRoutes[0].Labels[0], []uint32{16009}) {
+		t.Fatalf("primary Labels = %v, want [[16009]]", spfRoutes[0].Labels)
+	}
+
 	inst.installRoutes(routes, sids, caps, algos, mySRGB)
-	var push, swap *mplsfibevents.Entry
+	var swap *mplsfibevents.Entry
 	for i := range bus.entries {
-		// This assertion selects only push and swap forwarding entries.
-		//exhaustive:ignore
-		switch bus.entries[i].Op {
-		case mplsfibevents.OpPush:
-			push = &bus.entries[i]
-		case mplsfibevents.OpSwap:
+		if bus.entries[i].Op == mplsfibevents.OpPush {
+			t.Fatalf("OSPFv3 srInstaller must emit zero OpPush, got %+v", bus.entries[i])
+		}
+		if bus.entries[i].Op == mplsfibevents.OpSwap {
 			swap = &bus.entries[i]
-		default:
 		}
 	}
-	// NP set (no PHP) -> keep the label: push 16009 at ingress, swap our 18009 -> 16009 transit.
-	if push == nil || push.OutLabels[0] != 16009 || push.NextHop != nh {
-		t.Fatalf("ingress push wrong: %+v", push)
-	}
-	if swap == nil || swap.InLabel != 18009 || swap.OutLabels[0] != 16009 {
+	// NP set (no PHP) -> keep the label: primary 16009 on RouteEntry.Labels, swap our 18009 -> 16009 transit.
+	if swap == nil || swap.InLabel != 18009 || len(swap.OutLabels) != 1 || swap.OutLabels[0] != 16009 || swap.NextHop != nh {
 		t.Fatalf("transit swap wrong: %+v", swap)
 	}
-	if bus.entries[0].Source != mplsSourceOSPFv3SR {
-		t.Fatalf("v6 SR entries must carry the OSPFv3 SR source tag, got %d", bus.entries[0].Source)
+	if swap.Source != mplsSourceOSPFv3SR {
+		t.Fatalf("v6 SR entries must carry the OSPFv3 SR source tag, got %d", swap.Source)
 	}
 }
 
@@ -89,37 +91,67 @@ func TestOSPFv3PrefixSIDExplicitNull(t *testing.T) {
 	}
 	bus := &srCaptureBus{}
 	inst := newTestInstallerV6(bus)
-	routes := []srRoute{{Prefix: pfx, Origin: orig, NextHops: []srNextHop{{Addr: netip.MustParseAddr("fe80::2"), Router: orig}}}}
+	nh := netip.MustParseAddr("fe80::2")
+	routes := []srRoute{{Prefix: pfx, Origin: orig, NextHops: []srNextHop{{Addr: nh, Router: orig}}}}
 	sids := map[netip.Prefix]srRemotePrefixSID{pfx: {Originator: orig, SID: ps}}
 	caps := map[types.RouterID]sr.SRGB{orig: sr.NewSRGB([]sr.LabelRange{{Base: 16000, Size: 100}})}
-	inst.installRoutes(routes, sids, caps, map[types.RouterID][]uint8{orig: {0}}, sr.SRGB{})
-	var push *mplsfibevents.Entry
+	algos := map[types.RouterID][]uint8{orig: {0}}
+	mySRGB := sr.NewSRGB([]sr.LabelRange{{Base: 18000, Size: 100}})
+
+	spfRoutes := []ospfspf.RouteEntry{{Prefix: pfx, Origin: orig, NextHops: []ospfspf.NextHop{{Addr: nh, Router: orig}}}}
+	inst.attachPrimaryLabels(spfRoutes, nil, sids, caps, algos)
+	if len(spfRoutes[0].Labels) != 1 || !slices.Equal(spfRoutes[0].Labels[0], []uint32{2}) {
+		t.Fatalf("Explicit-NULL primary Labels = %v, want [[2]]", spfRoutes[0].Labels)
+	}
+
+	inst.installRoutes(routes, sids, caps, algos, mySRGB)
+	var swap *mplsfibevents.Entry
 	for i := range bus.entries {
 		if bus.entries[i].Op == mplsfibevents.OpPush {
-			push = &bus.entries[i]
+			t.Fatalf("OSPFv3 srInstaller must emit zero OpPush, got %+v", bus.entries[i])
+		}
+		if bus.entries[i].Op == mplsfibevents.OpSwap {
+			swap = &bus.entries[i]
 		}
 	}
-	if push == nil || push.OutLabels[0] != sr.ExplicitNullV6 {
-		t.Fatalf("Explicit-NULL push must impose IPv6 label 2, got %+v", push)
+	if swap == nil || swap.InLabel != 18009 || len(swap.OutLabels) != 1 || swap.OutLabels[0] != 2 || swap.NextHop != nh {
+		t.Fatalf("Explicit-NULL transit swap must be 18009 -> 2, got %+v", swap)
 	}
 }
 
 func TestOSPFv3PrefixSIDPHP(t *testing.T) {
 	orig := types.RouterID{9, 9, 9, 9}
 	loop := netip.MustParsePrefix("2001:db8::9/128")
-	// NP clear -> PHP: no ingress push (forward as plain IP).
+	// NP clear -> PHP: nil primary Labels (plain IP), transit OpPop 18009, zero OpPush.
 	body := v6EIntraAreaPrefixBody(orig, []sr.PrefixSIDConfig{{Prefix: loop, Index: 9}})
 	pfx, ps := v6ReceivedPrefixSIDFromBody(t, body)
 	bus := &srCaptureBus{}
 	inst := newTestInstallerV6(bus)
-	routes := []srRoute{{Prefix: pfx, Origin: orig, NextHops: []srNextHop{{Addr: netip.MustParseAddr("fe80::2"), Router: orig}}}}
+	nh := netip.MustParseAddr("fe80::2")
+	routes := []srRoute{{Prefix: pfx, Origin: orig, NextHops: []srNextHop{{Addr: nh, Router: orig}}}}
 	sids := map[netip.Prefix]srRemotePrefixSID{pfx: {Originator: orig, SID: ps}}
 	caps := map[types.RouterID]sr.SRGB{orig: sr.NewSRGB([]sr.LabelRange{{Base: 16000, Size: 100}})}
-	inst.installRoutes(routes, sids, caps, map[types.RouterID][]uint8{orig: {0}}, sr.SRGB{})
+	algos := map[types.RouterID][]uint8{orig: {0}}
+	mySRGB := sr.NewSRGB([]sr.LabelRange{{Base: 18000, Size: 100}})
+
+	spfRoutes := []ospfspf.RouteEntry{{Prefix: pfx, Origin: orig, NextHops: []ospfspf.NextHop{{Addr: nh, Router: orig}}}}
+	inst.attachPrimaryLabels(spfRoutes, nil, sids, caps, algos)
+	if spfRoutes[0].Labels != nil {
+		t.Fatalf("PHP (NP=0) must leave primary Labels nil, got %v", spfRoutes[0].Labels)
+	}
+
+	inst.installRoutes(routes, sids, caps, algos, mySRGB)
+	var pop *mplsfibevents.Entry
 	for i := range bus.entries {
-		if bus.entries[i].Op == mplsfibevents.OpPush && bus.entries[i].Action == mplsfibevents.ActionAdd {
-			t.Fatalf("PHP (NP=0) must not impose an ingress push: %+v", bus.entries[i])
+		if bus.entries[i].Op == mplsfibevents.OpPush {
+			t.Fatalf("PHP (NP=0) must emit zero OpPush: %+v", bus.entries[i])
 		}
+		if bus.entries[i].Op == mplsfibevents.OpPop && bus.entries[i].Action == mplsfibevents.ActionAdd {
+			pop = &bus.entries[i]
+		}
+	}
+	if pop == nil || pop.InLabel != 18009 || pop.NextHop != nh {
+		t.Fatalf("PHP (NP=0) must program transit OpPop 18009 toward %v: %+v", nh, bus.entries)
 	}
 }
 

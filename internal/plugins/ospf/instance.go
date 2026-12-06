@@ -65,9 +65,10 @@ type engine struct {
 	neighbors *ospfneighbor.Table
 	lsdb      *ospflsdb.LSDB
 	spf       *ospfspf.Computer
-	// srInstaller programs Segment Routing MPLS forwarding (spec-ospf-ext-5) from the
-	// post-SPF hook; nil until initSPF wires it. It reads remote SR state from the LSDB
-	// and emits push/swap/pop entries on the shared mpls-fib bus.
+	// srInstaller attaches primary Segment Routing Prefix-SID labels onto SPF
+	// routes for Loc-RIB installation and programs transit AF_MPLS swap/pop
+	// entries on the shared mpls-fib bus from the post-SPF hook; nil until
+	// initSPF wires it.
 	srInstaller *srInstaller
 	// srReplayUnsub ends the SR producer's answer to (mpls-fib, replay-request)
 	// and drops it from the ospf-sr-label-entries doctor check; nil until

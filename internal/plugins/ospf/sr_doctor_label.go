@@ -3,12 +3,14 @@
 // Related: register.go -- the ospf-sr-label-entries runtime check and its OnDoctorCheck answer
 // Related: ../../core/mplsfib/refusal.go -- Refusals, the record every label source keeps
 //
-// OSPF Segment Routing hands every label entry to the writer of the selected
-// data plane and learns from the acknowledgement whether it was installed.
-// An entry no writer carried out (no writer running, the writer refused it,
-// a replay the writer asked for that it did not install, or no event bus at
-// all) is kept, with the cause, until a later apply of the same slot
-// succeeds. Each OSPF engine (every OSPFv2 instance, every OSPFv3 address
+// OSPF Segment Routing hands every transit swap/pop and Adj-SID pop entry to the
+// writer of the selected data plane on mpls-fib and learns from the
+// acknowledgement whether it was installed (primary ingress Prefix-SID pushes
+// flow through locrib / routeinstall.Sink and report FIB errors via
+// fib-sync-failure). An entry no writer carried out (no writer running, the
+// writer refused it, a replay the writer asked for that it did not install, or
+// no event bus at all) is kept, with the cause, until a later apply of the same
+// slot succeeds. Each OSPF engine (every OSPFv2 instance, every OSPFv3 address
 // family) owns one srFIB, so the check answers from every srFIB the process
 // holds. It runs in the runtime phase, through OSPF's own doctor callback,
 // because the record lives in OSPF's process, which may be a forked one.
@@ -34,8 +36,9 @@ const srLabelEntriesFix = "fix the cause named in the message; OSPF Segment Rout
 // errSRNoEventBus is the cause recorded when an SR producer has no event bus
 // to reach a writer through. The engine hands its bus only to a plugin it runs
 // in its own process, so an OSPF the operator runs as a forked process
-// (`bus { endpoint ... { external { ... } } }`) meets this for every SR label it wants.
-var errSRNoEventBus = errors.New("OSPF has no event bus, so no forwarding writer can be reached: Segment Routing labels are programmed only when OSPF runs inside the daemon, not as an external plugin")
+// (`bus { endpoint ... { external { ... } } }`) meets this for transit swap/pop
+// and Adj-SID pop entries (primary ingress SR pushes travel over routeinstall.Sink).
+var errSRNoEventBus = errors.New("OSPF has no event bus, so no forwarding writer can be reached: Segment Routing transit swap/pop and Adj-SID labels are programmed only when OSPF runs inside the daemon, not as an external plugin")
 
 // srLabelEntriesCheckDecl declares the runtime check in OSPF's Stage 1
 // registration, so `show doctor` asks OSPF's process for it.

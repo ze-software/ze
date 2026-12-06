@@ -43,7 +43,7 @@ type Installer struct {
 	fam     family.Family
 	afLabel string
 
-	installed map[netip.Prefix]installedRoute
+	installed map[netip.Prefix]*installedRoute
 
 	// suppress, when set and true, makes Apply and RemoveAll no-ops. OSPF Graceful Restart
 	// (RFC 3623 sec 2/2.1) sets it so the restarting router neither churns routes while in
@@ -125,7 +125,7 @@ func NewInstallerFamily(loc *locrib.RIB, fam family.Family) *Installer {
 		loc:             loc,
 		fam:             fam,
 		afLabel:         famAFLabel(fam),
-		installed:       make(map[netip.Prefix]installedRoute),
+		installed:       make(map[netip.Prefix]*installedRoute),
 		routesInstalled: metrics.NopRegistry{}.GaugeVec("", "", nil),
 	}
 }
@@ -202,6 +202,13 @@ func (in *Installer) insert(r RouteEntry) {
 		if !in.hasSink() {
 			continue
 		}
+		// Segment Routing primary Prefix-SID label stack for this next-hop
+		// (outermost first; nil for plain IP / PHP, RFC 3032 Section 2.1).
+		// Shared, never mutated, following locrib.Path.Labels's contract.
+		var labels []uint32
+		if i < len(r.Labels) && len(r.Labels[i]) > 0 {
+			labels = r.Labels[i]
+		}
 		// RFC 5286 / TI-LFA: carry this primary's pre-computed backup (address +
 		// optional SR repair label stack) as carry-through metadata on the Path. It
 		// is excluded from arbitration and reaches the FIB writer beside the primary;
@@ -226,6 +233,7 @@ func (in *Installer) insert(r RouteEntry) {
 			// No distance: the Loc-RIB ranks the path at the distance
 			// `rib { distance { ospf N } }` declares, and re-ranks on a reload.
 			Metric:             metric,
+			Labels:             labels,
 			BackupNextHop:      backupNH,
 			BackupRepairLabels: repair,
 			// The backup follows the primary's rule: an adjacency that names its
@@ -247,7 +255,7 @@ func (in *Installer) insert(r RouteEntry) {
 			}
 		}
 	}
-	in.installed[r.Prefix] = installedRoute{entry: r, instances: newInstances}
+	in.installed[r.Prefix] = &installedRoute{entry: r, instances: newInstances}
 }
 
 func (in *Installer) remove(pfx netip.Prefix) {
@@ -273,7 +281,7 @@ func (in *Installer) RemoveAll() {
 			}
 		}
 	}
-	in.installed = make(map[netip.Prefix]installedRoute)
+	in.installed = make(map[netip.Prefix]*installedRoute)
 	in.flushRemote()
 	in.publishCounts()
 }

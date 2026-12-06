@@ -29,73 +29,44 @@ func (c *srCaptureBus) last() mplsfibevents.Entry {
 	return c.entries[len(c.entries)-1]
 }
 
-func TestSRFIBProgramPush(t *testing.T) {
-	bus := &srCaptureBus{}
-	f := newSRFIB(bus, mplsSourceOSPFSR)
-	fec := netip.MustParsePrefix("10.0.0.9/32")
-	nh := netip.MustParseAddr("10.0.0.2")
-	f.programPush(fec, 16009, nh)
-	e := bus.last()
-	if e.Action != mplsfibevents.ActionAdd || e.Op != mplsfibevents.OpPush {
-		t.Fatalf("push action/op = %v/%v", e.Action, e.Op)
-	}
-	if e.Source != mplsSourceOSPFSR {
-		t.Fatalf("source = %d want %d", e.Source, mplsSourceOSPFSR)
-	}
-	if len(e.OutLabels) != 1 || e.OutLabels[0] != 16009 || e.NextHop != nh || e.FEC != fec {
-		t.Fatalf("push entry = %+v", e)
-	}
-}
-
 func TestSRFIBInstallPrefixSIDPush(t *testing.T) {
 	bus := &srCaptureBus{}
 	f := newSRFIB(bus, mplsSourceOSPFSR)
-	fec := netip.MustParsePrefix("10.0.0.9/32")
 	nh := netip.MustParseAddr("10.0.0.2")
-	// ActionKeep (NP=1, E=0 penultimate, or a transit swap): ingress push of outLabel,
-	// transit swap. The caller resolves the action; the FIB just programs it.
-	f.installPrefixSID(fec, sr.ActionKeep, 16509, true, 16009, sr.ExplicitNullV4, nh)
-	var push, swap *mplsfibevents.Entry
+	// ActionKeep (NP=1, E=0 penultimate, or a transit swap): transit swap only;
+	// primary ingress pushes ride locrib.Path.Labels rather than mpls-fib.
+	f.installTransitPrefixSID(sr.ActionKeep, 16509, 16009, sr.ExplicitNullV4, nh)
+	var swap *mplsfibevents.Entry
 	for i := range bus.entries {
-		// This test extracts only push and swap entries for ActionKeep.
-		//exhaustive:ignore
-		switch bus.entries[i].Op {
-		case mplsfibevents.OpPush:
-			push = &bus.entries[i]
-		case mplsfibevents.OpSwap:
+		if bus.entries[i].Op == mplsfibevents.OpPush {
+			t.Fatalf("srFIB must emit zero OpPush, got %+v", bus.entries[i])
+		}
+		if bus.entries[i].Op == mplsfibevents.OpSwap {
 			swap = &bus.entries[i]
-		default:
 		}
 	}
-	if push == nil || push.OutLabels[0] != 16009 {
-		t.Fatalf("expected ingress push of 16009, got %+v", push)
-	}
-	if swap == nil || swap.InLabel != 16509 || swap.OutLabels[0] != 16009 {
-		t.Fatalf("expected transit swap 16509->16009, got %+v", swap)
+	if swap == nil || swap.InLabel != 16509 || len(swap.OutLabels) != 1 || swap.OutLabels[0] != 16009 || swap.NextHop != nh {
+		t.Fatalf("expected transit swap 16509->16009 toward %v, got %+v", nh, swap)
 	}
 }
 
 func TestSRFIBPHPBehavior(t *testing.T) {
 	bus := &srCaptureBus{}
 	f := newSRFIB(bus, mplsSourceOSPFSR)
-	fec := netip.MustParsePrefix("10.0.0.9/32")
 	nh := netip.MustParseAddr("10.0.0.2")
-	// ActionPHP (NP=0 at the penultimate hop): no ingress push, transit pop.
-	f.installPrefixSID(fec, sr.ActionPHP, 16509, true, 16009, sr.ExplicitNullV4, nh)
-	var sawPush, sawPop bool
+	// ActionPHP (NP=0 at the penultimate hop): transit pop, zero OpPush.
+	f.installTransitPrefixSID(sr.ActionPHP, 16509, 16009, sr.ExplicitNullV4, nh)
+	var sawPop bool
 	for _, e := range bus.entries {
-		if e.Op == mplsfibevents.OpPush && e.Action == mplsfibevents.ActionAdd {
-			sawPush = true
+		if e.Op == mplsfibevents.OpPush {
+			t.Fatalf("PHP must not install an OpPush, got %+v", e)
 		}
 		if e.Op == mplsfibevents.OpPop {
 			sawPop = true
-			if e.InLabel != 16509 {
-				t.Fatalf("PHP pop InLabel = %d want 16509", e.InLabel)
+			if e.InLabel != 16509 || e.NextHop != nh {
+				t.Fatalf("PHP pop = %+v want InLabel 16509 toward %v", e, nh)
 			}
 		}
-	}
-	if sawPush {
-		t.Fatalf("PHP must not install an ingress push")
 	}
 	if !sawPop {
 		t.Fatalf("PHP must install a transit pop")
@@ -105,18 +76,20 @@ func TestSRFIBPHPBehavior(t *testing.T) {
 func TestSRFIBExplicitNull(t *testing.T) {
 	bus := &srCaptureBus{}
 	f := newSRFIB(bus, mplsSourceOSPFv3SR)
-	fec := netip.MustParsePrefix("10.0.0.9/32")
 	nh := netip.MustParseAddr("10.0.0.2")
-	// ActionExplicitNull (NP=1,E=1 at the penultimate hop): Explicit NULL (IPv6 = 2).
-	f.installPrefixSID(fec, sr.ActionExplicitNull, 16509, true, 16009, sr.ExplicitNullV6, nh)
-	var push *mplsfibevents.Entry
+	// ActionExplicitNull (NP=1,E=1 at the penultimate hop): transit swap to Explicit NULL (IPv6 = 2), zero OpPush.
+	f.installTransitPrefixSID(sr.ActionExplicitNull, 16509, 16009, sr.ExplicitNullV6, nh)
+	var swap *mplsfibevents.Entry
 	for i := range bus.entries {
 		if bus.entries[i].Op == mplsfibevents.OpPush {
-			push = &bus.entries[i]
+			t.Fatalf("srFIB must emit zero OpPush, got %+v", bus.entries[i])
+		}
+		if bus.entries[i].Op == mplsfibevents.OpSwap {
+			swap = &bus.entries[i]
 		}
 	}
-	if push == nil || push.OutLabels[0] != 2 {
-		t.Fatalf("expected ingress push of Explicit NULL 2, got %+v", push)
+	if swap == nil || swap.InLabel != 16509 || len(swap.OutLabels) != 1 || swap.OutLabels[0] != 2 || swap.NextHop != nh {
+		t.Fatalf("expected transit swap 16509->2 toward %v, got %+v", nh, swap)
 	}
 }
 
@@ -150,27 +123,5 @@ func TestSRFIBWithdrawSwapAndAdjSID(t *testing.T) {
 	f.withdrawAdjSID(40001)
 	if e := bus.last(); e.Action != mplsfibevents.ActionRemove || e.Op != mplsfibevents.OpPop || e.InLabel != 40001 {
 		t.Fatalf("withdrawAdjSID entry = %+v", e)
-	}
-}
-
-func TestSRFIBIdempotentRemoval(t *testing.T) {
-	bus := &srCaptureBus{}
-	f := newSRFIB(bus, mplsSourceOSPFSR)
-	fec := netip.MustParsePrefix("10.0.0.9/32")
-	// Removing a never-pushed FEC emits nothing.
-	f.removePush(fec)
-	if len(bus.entries) != 0 {
-		t.Fatalf("removing a never-pushed FEC must be a no-op")
-	}
-	f.programPush(fec, 16009, netip.MustParseAddr("10.0.0.2"))
-	n := len(bus.entries)
-	f.removePush(fec)
-	if len(bus.entries) != n+1 {
-		t.Fatalf("removePush of a pushed FEC must emit exactly one removal")
-	}
-	// Second removal is a no-op.
-	f.removePush(fec)
-	if len(bus.entries) != n+1 {
-		t.Fatalf("double removePush must be idempotent")
 	}
 }

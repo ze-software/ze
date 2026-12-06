@@ -3,33 +3,33 @@
     "rid": "RFC8666-6-8",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/rfc8666_test.go::TestRFC8666NextHopAdvertisedFlagsShapeOutgoingLabel",
-    "unit-sha": "03a1adbe981d8ce6",
+    "unit-sha": "fa99c7089fcb06f7",
     "claim-sha": "751e4f1cf7804ce7",
     "route": "revert",
     "producer": "internal/plugins/ospf/sr_install.go::forwarding",
-    "producer-sha": "423fc2948aa8cbb7",
-    "break": "body of forwarding replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "82e6c6a32a5a6e6d",
+    "break": "body of forwarding replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8666-6-8",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/rfc8666_test.go::TestRFC8666OutgoingLabelUsesNextHopRouter",
-    "unit-sha": "abbad233754a029e",
+    "unit-sha": "8310adaf74dd8832",
     "claim-sha": "6d7ddf3a78046441",
     "route": "revert",
     "producer": "internal/plugins/ospf/sr_install.go::forwarding",
-    "producer-sha": "423fc2948aa8cbb7",
-    "break": "body of forwarding replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "82e6c6a32a5a6e6d",
+    "break": "body of forwarding replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8666-6-8",
     "polarity": "negative",
     "unit": "internal/plugins/ospf/rfc8666_test.go::TestRFC8666TransitHopIgnoresOriginatorPHPFlags",
-    "unit-sha": "78848da21a910a4a",
+    "unit-sha": "e03ae7c0bdab36fb",
     "claim-sha": "057f562796b29112",
     "route": "revert",
     "producer": "internal/plugins/ospf/sr_install.go::forwarding",
-    "producer-sha": "423fc2948aa8cbb7",
-    "break": "body of forwarding replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "82e6c6a32a5a6e6d",
+    "break": "body of forwarding replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

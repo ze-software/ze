@@ -105,10 +105,10 @@ func TestSRFIBEmitLogsMissingWriter(t *testing.T) {
 // replay request with every entry it wants installed, tagged with the request's
 // token, so only the asking writer consumes it.
 //
-// VALIDATES: AC-25 -- OSPF-SR re-applies every wanted push, swap and pop with
-// the token; a withdrawn entry is not re-applied; an in-label that moved from
-// swap to pop is re-applied once, as the pop; a writer holding no token
-// (fib-kernel) does not receive the replay batch; a request with the
+// VALIDATES: AC-25 -- OSPF-SR re-applies every wanted transit swap and pop with
+// the token and zero OpPush; a withdrawn entry is not re-applied; an in-label
+// that moved from swap to pop is re-applied once, as the pop; a writer holding
+// no token (fib-kernel) does not receive the replay batch; a request with the
 // incremental token asks for nothing.
 // METHOD: two writers on the production bus, one holding a fresh token; the
 // producer subscribes through subscribeReplay, the path initSPF uses.
@@ -120,10 +120,6 @@ func TestSRFIBReplayReappliesWantedEntries(t *testing.T) {
 	t.Cleanup(f.subscribeReplay())
 
 	nh := netip.MustParseAddr("10.0.0.2")
-	keptFEC, goneFEC := netip.MustParsePrefix("10.0.0.9/32"), netip.MustParsePrefix("10.0.0.8/32")
-	f.programPush(keptFEC, 16009, nh)
-	f.programPush(goneFEC, 16008, nh)
-	f.removePush(goneFEC)
 	f.programSwap(16510, 16010, nh)
 	f.programSwap(16509, 16009, nh)
 	f.programPop(16509, nh) // the same SID label, now penultimate hop
@@ -153,13 +149,15 @@ func TestSRFIBReplayReappliesWantedEntries(t *testing.T) {
 	}
 	got := map[key]mplsfibevents.Entry{}
 	for _, e := range answer.Entries {
+		if e.Op == mplsfibevents.OpPush {
+			t.Fatalf("replayed entry %+v must not be OpPush", e)
+		}
 		if e.Action != mplsfibevents.ActionAdd || e.Source != mplsSourceOSPFSR {
 			t.Fatalf("replayed entry %+v: want an add with source %d", e, mplsSourceOSPFSR)
 		}
 		got[key{e.Op, e.InLabel, e.FEC}] = e
 	}
 	want := []key{
-		{mplsfibevents.OpPush, 0, keptFEC},
 		{mplsfibevents.OpSwap, 16510, netip.Prefix{}},
 		{mplsfibevents.OpPop, 16509, netip.Prefix{}},
 		{mplsfibevents.OpPop, 40001, netip.Prefix{}},
@@ -176,8 +174,8 @@ func TestSRFIBReplayReappliesWantedEntries(t *testing.T) {
 			t.Fatalf("replayed %+v next hop = %v, want %v", k, e.NextHop, nh)
 		}
 	}
-	if e := got[key{mplsfibevents.OpPush, 0, keptFEC}]; !slices.Equal(e.OutLabels, []uint32{16009}) {
-		t.Fatalf("replayed push out-labels = %v, want [16009]", e.OutLabels)
+	if e := got[key{mplsfibevents.OpSwap, 16510, netip.Prefix{}}]; !slices.Equal(e.OutLabels, []uint32{16010}) {
+		t.Fatalf("replayed swap out-labels = %v, want [16010]", e.OutLabels)
 	}
 
 	if _, err := mplsfibevents.ReplayRequest.Emit(bus, &replay.Request{}); err != nil {

@@ -3,7 +3,7 @@
     "rid": "RFC8666-6-2",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/rfc8666_test.go::TestRFC8666ExplicitNullReplacesPrefixSID",
-    "unit-sha": "e398a26f1d0da41d",
+    "unit-sha": "83c9b9eb11f56fff",
     "claim-sha": "ea31283cfc3b16bb",
     "route": "mutant",
     "producer": "internal/plugins/ospf/sr/install.go::OutgoingActionFor",

@@ -8,28 +8,28 @@
     "route": "revert",
     "producer": "internal/plugins/ospf/sr_install.go::srMappedSIDAction",
     "producer-sha": "352ef73bd17313c0",
-    "break": "body of srMappedSIDAction replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of srMappedSIDAction replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8665-5-7",
     "polarity": "positive",
     "unit": "internal/plugins/ospf/rfc8665_test.go::TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised",
-    "unit-sha": "b2417f7b29a34c3b",
+    "unit-sha": "fe259dba72aa6798",
     "claim-sha": "c6d58fd08b1c93cd",
     "route": "revert",
     "producer": "internal/plugins/ospf/sr_install.go::forwarding",
-    "producer-sha": "423fc2948aa8cbb7",
-    "break": "body of forwarding replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "82e6c6a32a5a6e6d",
+    "break": "body of forwarding replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8665-5-7",
     "polarity": "negative",
     "unit": "internal/plugins/ospf/rfc8665_test.go::TestRFC8665OriginatorFlagsNotAppliedAtTransitHop",
-    "unit-sha": "70466821973feea5",
+    "unit-sha": "54a7f62f3604c275",
     "claim-sha": "e71a1f202161e0c9",
     "route": "revert",
     "producer": "internal/plugins/ospf/sr_install.go::forwarding",
-    "producer-sha": "423fc2948aa8cbb7",
-    "break": "body of forwarding replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "producer-sha": "82e6c6a32a5a6e6d",
+    "break": "body of forwarding replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   }
 ]

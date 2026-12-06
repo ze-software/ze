@@ -192,3 +192,12 @@ func TestISISInstallNilLocRIB(t *testing.T) {
 		t.Errorf("installed set = %d, want 1 (tracked even with nil Loc-RIB)", len(got))
 	}
 }
+
+// TestISISDeclaresLDPDecoratable validates that IS-IS declares LDP-decoration
+// eligibility in init() via redistevents.RegisterLDPDecoratable.
+func TestISISDeclaresLDPDecoratable(t *testing.T) {
+	decoratable, known := redistevents.LDPDecoratable(ProtocolID())
+	if !known || !decoratable {
+		t.Fatalf("LDPDecoratable(isis) = (%v, %v), want (true, true)", decoratable, known)
+	}
+}
