@@ -479,14 +479,16 @@ func TestEvidenceKindsSumToTheProofNumerator(t *testing.T) {
 // added the first aggregate file is the migration, and its parent holds the
 // retired `<section> <rank>` cells. Before that commit exists the two sides are
 // HEAD and the working tree. Both sides are fixed once the commit lands, so a
-// later edit to a row's Status is never read as a migration defect.
+// later edit to a row's Status, or a row a summary gains later, is never read
+// as a migration defect. The summaries are read at the directory they held at
+// the migration, which a later move of the store does not change.
 func TestStatusPageRowSetUnchanged(t *testing.T) {
 	files, metas, root := ledgerFixture(t)
-	before, after := supportMigrationRevisions(t, root)
-	old := summaryMetasAt(t, root, before)
+	before, after, summaries := supportMigrationRevisions(t, root)
+	old := summaryMetasAt(t, root, before, summaries)
 	current := metas
 	if after != "" {
-		current = summaryMetasAt(t, root, after)
+		current = summaryMetasAt(t, root, after, summaries)
 	}
 
 	rows := 0
@@ -559,33 +561,47 @@ func TestStatusPageRowSetUnchanged(t *testing.T) {
 }
 
 // supportMigrationRevisions names the two sides of the Support migration: the
-// parent of the commit that added standards/rfc/profiles/<FixtureAggregate>.md and that
-// commit, or HEAD and "" (the working tree) while the commit does not exist.
-func supportMigrationRevisions(t *testing.T, root string) (string, string) {
+// parent of the commit that first added the aggregate file
+// <FixtureAggregate>.md and that commit, with the summary directory the store
+// held at that commit; or HEAD, "" (the working tree) and summaryRel while
+// the commit does not exist.
+//
+// The log follows renames: the move of the store from rfc/ to standards/rfc/
+// (83c0d5fa79) is a rename, so the migration stays the commit that added the
+// file at its first path, and its summaries are read where they lived then.
+func supportMigrationRevisions(t *testing.T, root string) (before, after, summaries string) {
 	t.Helper()
-	out, ok := gitOutput(root, "log", "--diff-filter=A", "--format=%H", "--", FixtureAggregateRel)
+	out, ok := gitOutput(root, "log", "--follow", "--diff-filter=A", "--format=%H", "--name-only", "--", FixtureAggregateRel)
 	if !ok {
 		t.Fatalf("git cannot answer which commit added %s", FixtureAggregateRel)
 	}
-	commits := strings.Fields(string(out))
-	if len(commits) == 0 {
-		return headRevision, ""
+	// Each added commit prints its hash, then the path it added the file at.
+	fields := strings.Fields(string(out))
+	if len(fields) == 0 {
+		return headRevision, "", summaryRel
 	}
-	migration := commits[len(commits)-1]
-	return migration + "^", migration
+	if len(fields)%2 != 0 {
+		t.Fatalf("git log of %s printed no path beside a commit: %q", FixtureAggregateRel, out)
+	}
+	migration, added := fields[len(fields)-2], fields[len(fields)-1]
+	store, found := strings.CutSuffix(added, strings.TrimPrefix(FixtureAggregateRel, RootDir))
+	if !found {
+		t.Fatalf("%s added the aggregate at %s, which is not under a store's profile directory", migration, added)
+	}
+	return migration + "^", migration, store + strings.TrimPrefix(summaryRel, RootDir)
 }
 
-// summaryMetasAt parses every summary git holds at revision, reading the
-// retired Support shape the way the ratchet baseline does.
-func summaryMetasAt(t *testing.T, root, revision string) map[string]Meta {
+// summaryMetasAt parses every summary git holds in dir at revision, reading
+// the retired Support shape the way the ratchet baseline does.
+func summaryMetasAt(t *testing.T, root, revision, dir string) map[string]Meta {
 	t.Helper()
-	paths, ok := gitTreePaths(root, revision, summaryRel, ".md")
+	paths, ok := gitTreePaths(root, revision, dir, ".md")
 	if !ok {
-		t.Fatalf("git cannot list %s at %s", summaryRel, revision)
+		t.Fatalf("git cannot list %s at %s", dir, revision)
 	}
 	blobs, known := gitCatBlobs(root, revision, paths)
 	if !known {
-		t.Fatalf("git cannot read %s at %s", summaryRel, revision)
+		t.Fatalf("git cannot read %s at %s", dir, revision)
 	}
 	out := map[string]Meta{}
 	for _, rel := range paths {

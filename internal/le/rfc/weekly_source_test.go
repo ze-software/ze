@@ -110,9 +110,14 @@ func weeklyRepo(t *testing.T, recordChanged bool) (repo, from, to string) {
 	if recordChanged {
 		record := weeklyGit(t, repo, "[]\n", "hash-object", "-w", "--stdin")
 		stem := weeklyGit(t, repo, "100644 blob "+record+"\tRFC9999-2-1.json\n", "mktree")
-		discrimination := weeklyGit(t, repo, "040000 tree "+stem+"\trfc9999\n", "mktree")
-		rfcDir := weeklyGit(t, repo, "040000 tree "+discrimination+"\tdiscrimination\n", "mktree")
-		listing += "040000 tree " + rfcDir + "\trfc\n"
+		tree := weeklyGit(t, repo, "040000 tree "+stem+"\trfc9999\n", "mktree")
+		// Nest the stem's directory under every segment of discriminationRel,
+		// innermost first, so the record sits where changedRecordStems diffs.
+		segments := strings.Split(discriminationRel, "/")
+		for index := len(segments) - 1; index > 0; index-- {
+			tree = weeklyGit(t, repo, "040000 tree "+tree+"\t"+segments[index]+"\n", "mktree")
+		}
+		listing += "040000 tree " + tree + "\t" + segments[0] + "\n"
 	}
 	to = weeklyGit(t, repo, "to", append(identity, weeklyGit(t, repo, listing, "mktree"), "-p", from)...)
 	return repo, from, to

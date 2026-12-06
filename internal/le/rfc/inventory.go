@@ -963,10 +963,34 @@ var paragraphRE = regexp.MustCompile(`\n\s*\n`)
 // sitesFor answers every normative sentence, located as <section>:<n> in
 // document order, the text cut under reading (sourceReadingOf).
 func sitesFor(text string, pattern *regexp.Regexp, reading headingReading) []Site {
+	return sitesIn(sentencesBySection(sectionBodies(text, reading)), pattern)
+}
+
+// sectionSentences is one section's sentences, in document order.
+type sectionSentences struct {
+	id        string
+	sentences []string
+}
+
+// sentencesBySection splits each section body into its sentences once, so a
+// caller reading two patterns (InventoryUnder) pays for the split once.
+// sectionBodies and sentences are pure functions of their input, so the
+// sites read from one split are those a fresh split per pattern answers.
+func sentencesBySection(bodies []sectionBody) []sectionSentences {
+	out := make([]sectionSentences, 0, len(bodies))
+	for _, section := range bodies {
+		out = append(out, sectionSentences{id: section.id, sentences: sentences(section.body)})
+	}
+	return out
+}
+
+// sitesIn answers every sentence of split that pattern matches and the
+// key-words boilerplate does not, located as <section>:<n> in document order.
+func sitesIn(split []sectionSentences, pattern *regexp.Regexp) []Site {
 	var out []Site
-	for _, section := range sectionBodies(text, reading) {
+	for _, section := range split {
 		n := 0
-		for _, sentence := range sentences(section.body) {
+		for _, sentence := range section.sentences {
 			if !pattern.MatchString(sentence) {
 				continue
 			}
@@ -1088,12 +1112,16 @@ func (d *Deriver) InventoryUnder(stem string, sourced int, signed string) (*Inve
 	}
 
 	stripped := stripPageFurniture(raw)
-	keyword := sitesFor(stripped, siteKeywordRE, reading)
+	// One section split and one sentence split serve both patterns and the
+	// section list below: each pass over the whole text costs the same.
+	bodies := sectionBodies(stripped, reading)
+	split := sentencesBySection(bodies)
+	keyword := sitesIn(split, siteKeywordRE)
 	register := DeriveRegister(len(keyword), 0, sourced)
 	// The prose scan runs only where a site set or the register reads it.
 	var prose []Site
 	if register != registerRFC2119 {
-		prose = sitesFor(stripped, siteProseRE, reading)
+		prose = sitesIn(split, siteProseRE)
 		register = DeriveRegister(len(keyword), len(prose), sourced)
 	}
 	// Only prose lowers the set. A manual-walk sign-off rests on a declared
@@ -1109,7 +1137,7 @@ func (d *Deriver) InventoryUnder(stem string, sourced int, signed string) (*Inve
 	}
 	if under == registerProse {
 		if register == registerRFC2119 {
-			prose = sitesFor(stripped, siteProseRE, reading)
+			prose = sitesIn(split, siteProseRE)
 		}
 		sites = prose
 	}
@@ -1118,7 +1146,6 @@ func (d *Deriver) InventoryUnder(stem string, sourced int, signed string) (*Inve
 	for _, site := range sites {
 		counts[site.Section]++
 	}
-	bodies := sectionBodies(stripped, reading)
 	sections := make([]SectionEntry, 0, len(bodies))
 	for _, section := range bodies {
 		sections = append(sections, SectionEntry{ID: section.id, Sites: counts[section.id]})

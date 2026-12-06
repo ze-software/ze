@@ -40,15 +40,31 @@ var retiredSelectorValues = [...]string{
 }
 
 // retiredSelectorNotZePrefixes declares file class F-2: vendored code, copied
-// RFCs and references, and patches to Linux or vendored modules whose words Ze
-// does not write.
+// references, the website's vendored xterm.js build, and patches to Linux or
+// vendored modules whose words Ze does not write. A published standard kept under
+// standards/<publisher>/full/ is F-2 too (retiredSelectorStandardsCopy).
 var retiredSelectorNotZePrefixes = [...]string{
 	"vendor/",
 	"third_party/",
-	"standards/rfc/full/",
 	"reference/",
+	"website/assets/vendor/xterm/",
 	"gokrazy/kernel/patches/",
 	"internal/le/vendorpatch/patches/",
+}
+
+// retiredSelectorStandardsCopy reports whether rel is a published standard
+// kept verbatim under standards/<publisher>/full/, for any publisher (file
+// class F-2): its words are the publisher's, never Ze's.
+func retiredSelectorStandardsCopy(rel string) bool {
+	rest, found := strings.CutPrefix(rel, "standards/")
+	if !found {
+		return false
+	}
+	_, rest, found = strings.Cut(rest, "/")
+	if !found {
+		return false
+	}
+	return strings.HasPrefix(rest, "full/")
 }
 
 // retiredSelectorSweepFiles and retiredSelectorSweepDir declare file class
@@ -82,6 +98,7 @@ var retiredSelectorNetlinkWords = [...]string{
 	"route", "address", "neighbor", "neighbour", //nolint:misspell // UK spelling is matched intentionally in mechanism prose
 	"notification", "update",
 	"deadline", "timeout", "failure",
+	"batch", "batching", "buffer", "send", "writer", "exchange", "dial",
 }
 
 var retiredSelectorNFTWords = [...]string{
@@ -106,6 +123,7 @@ var retiredSelectorNetlinkPrefixes = map[string]bool{
 	"generic": true,
 	"raw":     true,
 	"rt":      true,
+	"linux":   true,
 }
 
 // mechanismWordsByValue maps each retired selector value to the lower-case
@@ -161,6 +179,8 @@ const (
 	selectorFragmentFile              = "website/changes/fragments/dataplane-compatibility-guard.md"
 	selectorFragmentLine              = "the previous implementation names (`netlink`, `nft`, and `tc`) are refused without aliasing."
 	selectorFragmentWhy               = "change fragment records the retired selector names for operator migration"
+	selectorWeeklyRetiredLine         = "The old names `netlink`, `nft` and `tc` are refused."
+	selectorWeeklyRetiredWhy          = "published weekly update records the retired selector names for operator migration"
 )
 
 // selectorDecisionCopies is the N-1 line exception for the named design specs.
@@ -235,7 +255,9 @@ var selectorDecisionCopies = struct {
 		"plan/release/fixes/spec-tombstone-forwarding-policy.md":                                    true,
 		"plan/release/fixes/spec-typed-identity-keys.md":                                            true,
 		"plan/release/fixes/spec-update-block-name-is-the-list-key.md":                              true,
-		"plan/release/fixes/spec-vrrp-owner-arp-rfc-defects.md":                                     true,
+		"plan/post-release/features/spec-vrrp-owner-arp-rfc-defects.md":                             true,
+		"plan/post-release/features/spec-appliance-perm-format.md":                                  true,
+		"plan/post-release/features/spec-onie-7-relocated-proof.md":                                 true,
 		"plan/release/fixes/spec-yang-defaults-applied-once.md":                                     true,
 		"plan/release/fixes/spec-yang-enum-vocabulary-agreement-gate.md":                            true,
 		"plan/release/fixes/spec-yang-single-source-of-truth.md":                                    true,
@@ -411,6 +433,101 @@ var retiredSelectorLiterals = [...]retiredSelectorException{
 		old:   selectorValNetlink,
 		lines: []string{"the missing `vxlan` `ttl` leaf (YANG + netlink wiring)", "`vxlan` `ttl` + netlink) | Unit tests in `bgp/config`"},
 		why:   "the T-4 owner disposition and its recorded review describe the VXLAN kernel implementation",
+	},
+	{
+		file:  "docs/architecture/bgp/interface-event-reactions.md",
+		old:   selectorValNetlink,
+		lines: []string{"live netlink condition-flip re-advertisement", "the same netlink flip"},
+		why:   "the Linux kernel interface-state change the daemon tests drive through netlink, not a selector value",
+	},
+	{
+		file:  "test/plugin/rfc2545-condition-flip-forked-adj-rib-in.ci",
+		old:   selectorValNetlink,
+		lines: []string{"netlink condition flip"},
+		why:   "the Linux kernel interface-state change the test drives through netlink, not a selector value",
+	},
+	{
+		file:  "gokrazy/patches/signed-update.patch",
+		old:   selectorValTC,
+		lines: []string{"for _, tc := range []struct {"},
+		why:   "a Go table-test loop variable in the patched gokrazy updater code, not a selector value",
+	},
+	{
+		file:  "internal/component/bgp/reactor/doctor_runtime_convergence_test.go",
+		old:   selectorValNetlink,
+		lines: []string{`"dmesg | grep -i -e netlink -e neigh"`, `"dmesg | grep -i netlink"`},
+		why:   selectorDmesgNetlinkWhy,
+	},
+	{
+		file:  "internal/component/cli/validated_span_test.go",
+		old:   selectorValTC,
+		lines: []string{`e := spanEditor(t, "bgp {\n\tdescription d\n\traw {\n\t\ta b\n\t\tc d\n\t}\n}\n")`},
+		why:   "the Go escape for a tab followed by the letter c in the editor fixture, not a selector value",
+	},
+	{
+		file:  "internal/plugins/fib/kernel/backend_linux.go",
+		old:   selectorValNetlink,
+		lines: []string{"netlink decodes RTA_PRIORITY from a uint32."},
+		why:   "the vishvananda/netlink library decoding a kernel route attribute, not a selector value",
+	},
+	{
+		file: "internal/test/fixture/storage_restore_filters.go",
+		old:  selectorValNFT,
+		lines: []string{
+			"a failed nft read cannot satisfy the required complete set.",
+			"nft can show intervals as prefixes or ranges.",
+			"static nft is built without JSON.",
+			"nft prints each top-level table without indentation.",
+		},
+		why: selectorNftBinaryWhy,
+	},
+	{
+		file:  "test/firewall/firewall-address-list.ci",
+		old:   selectorValNFT,
+		lines: []string{"# nft sorts the elements of an anonymous set"},
+		why:   selectorNftBinaryWhy,
+	},
+	{
+		file:  "plan/post-release/features/spec-conntrack-sync.md",
+		old:   selectorValNetlink,
+		lines: []string{"integrating with netlink `nfnetlink_conntrack`"},
+		why:   "the Linux conntrack netlink subsystem a future plugin reads, not a selector value",
+	},
+	{
+		file:  "plan/post-release/features/spec-doctor-reports-failed-plugin-startup-1-mandatory-value-holds-boot.md",
+		old:   selectorValNFT,
+		lines: []string{"names an nft feature the kernel lacks"},
+		why:   "an nftables kernel feature, not a selector value",
+	},
+	{
+		file:  "plan/post-release/features/spec-doctor-reports-failed-plugin-startup-3-essential-service-warning.md",
+		old:   selectorValNetlink,
+		lines: []string{"`iface-netlink`"},
+		why:   selectorIfaceNetlinkNameWhy,
+	},
+	{
+		file:  "website/changes/discord/2026-11-23-weekly.md",
+		old:   selectorValNetlink,
+		lines: []string{selectorWeeklyRetiredLine},
+		why:   selectorWeeklyRetiredWhy,
+	},
+	{
+		file:  "website/changes/discord/2026-11-23-weekly.md",
+		old:   selectorValNFT,
+		lines: []string{selectorWeeklyRetiredLine},
+		why:   selectorWeeklyRetiredWhy,
+	},
+	{
+		file:  "website/changes/discord/2026-11-23-weekly.md",
+		old:   selectorValTC,
+		lines: []string{selectorWeeklyRetiredLine},
+		why:   selectorWeeklyRetiredWhy,
+	},
+	{
+		file:  "website/data/wiki.json",
+		old:   selectorValNetlink,
+		lines: []string{"backed by pure netlink."},
+		why:   "wiki index summary naming the netlink mechanism the iface component uses, not a selector value",
 	},
 }
 
@@ -1869,6 +1986,9 @@ func retiredSelectorFileExcluded(recordMatch func(string) bool) func(string) boo
 			return true
 		}
 		// F-2: not Ze's text.
+		if retiredSelectorStandardsCopy(rel) {
+			return true
+		}
 		for _, prefix := range &retiredSelectorNotZePrefixes {
 			if strings.HasPrefix(rel, prefix) {
 				return true

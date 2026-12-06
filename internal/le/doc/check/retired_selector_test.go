@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ze-software/ze/internal/le/doc/consistency"
+	docconsistency "github.com/ze-software/ze/internal/le/doc/consistency"
 	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
