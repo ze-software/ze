@@ -12,6 +12,7 @@ import (
 	_ "github.com/ze-software/ze/internal/component/bgp/cli/yang"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugin"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/adj_rib_in"
+	_ "github.com/ze-software/ze/internal/component/bgp/plugins/adj_rib_in/yang"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/aigp"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/capa"
 	_ "github.com/ze-software/ze/internal/component/bgp/plugins/cmd/announce"
