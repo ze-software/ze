@@ -813,6 +813,14 @@ func (t *Tree) mergeFrom(other *Tree, schema ChildProvider) error {
 				t.addListEntryLocked(k, written, v[key])
 				continue
 			}
+			if exists && schema != nil {
+				if il, isInline := schema.Get(k).(*InlineListNode); isInline {
+					if allowsDuplicateInlineListEntry(il, replaced, v[key]) {
+						t.addListEntryLocked(k, written, v[key])
+						continue
+					}
+				}
+			}
 			if !exists {
 				t.listOrder[k] = append(t.listOrder[k], key)
 			}
@@ -905,6 +913,8 @@ func keepsRepeatedEntries(schema ChildProvider, name string) bool {
 	case *ListNode:
 		return n.Ordered
 	case *FlexNode:
+		return n.Ordered
+	case *InlineListNode:
 		return n.Ordered
 	}
 	return false

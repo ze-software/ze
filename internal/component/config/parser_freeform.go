@@ -458,12 +458,41 @@ func (p *Parser) addParsedInlineListEntry(
 }
 
 func allowsDuplicateInlineListEntry(node *InlineListNode, existing, incoming *Tree) bool {
-	if node == nil || node.Get("path-information") == nil {
+	if node == nil {
 		return false
 	}
-	incomingPathInfo, incomingOK := incoming.Get("path-information")
-	existingPathInfo, existingOK := existing.Get("path-information")
-	return incomingOK && existingOK && incomingPathInfo != existingPathInfo
+	if node.Ordered {
+		return true
+	}
+	if node.Get("path-information") != nil {
+		incomingPathInfo, incomingOK := incoming.Get("path-information")
+		existingPathInfo, existingOK := existing.Get("path-information")
+		if incomingOK && existingOK && incomingPathInfo != existingPathInfo {
+			return true
+		}
+	}
+	if inlineRouteRD(node, existing) != "" && inlineRouteRD(node, incoming) != "" {
+		if inlineRouteRD(node, existing) != inlineRouteRD(node, incoming) {
+			return true
+		}
+	}
+	return false
+}
+
+// inlineRouteRD returns the route-distinguisher value ("rd" or
+// "route-distinguisher") when node declares it and entry holds one.
+func inlineRouteRD(node *InlineListNode, entry *Tree) string {
+	if node.Get("rd") != nil {
+		if v, ok := entry.Get("rd"); ok && v != "" {
+			return v
+		}
+	}
+	if node.Get("route-distinguisher") != nil {
+		if v, ok := entry.Get("route-distinguisher"); ok && v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // skipBlock skips a nested block { ... }, including nested blocks.

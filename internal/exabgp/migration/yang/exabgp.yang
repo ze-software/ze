@@ -148,6 +148,10 @@ module exabgp {
         // its name, and the migration unions the entries the same way.
         list api {
             key "name";
+            // ExaBGP invents a unique name for each anonymous `api { }` block
+            // and unions every api block on a neighbor (ParseAPI.pre/flatten),
+            // so two anonymous blocks in one neighbor are a sequence, not duplicates.
+            ze:ordered;
             leaf name { type string; }
             leaf-list processes { ze:syntax "bracket"; type string; }
             leaf-list processes-match { ze:syntax "bracket"; type string; }

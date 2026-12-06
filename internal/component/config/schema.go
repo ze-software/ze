@@ -792,6 +792,7 @@ type InlineListNode struct {
 	KeyType  ValueType
 	children map[string]Node
 	order    []string
+	Ordered  bool     // ze:ordered -- sequence semantics, keeps repeated keys on parse and merge
 	Backend  []string // ze:backend -- supporting backends; nil = unrestricted (see backend_gate.go)
 }
 

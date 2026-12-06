@@ -267,3 +267,82 @@ rib = FALSE
 	assert.Contains(t, output, "bgp.wire debug;")
 	assert.Contains(t, output, "plugin.bgp-rib disabled;")
 }
+
+// TestMigrateTwoAnonymousAPIBlocksInOneNeighbor verifies that a single
+// neighbor with two anonymous `api { }` blocks parses cleanly (via `ze:ordered`
+// on `list api` in exabgp.yang) and unions both processes onto the bus.
+//
+// VALIDATES: two anonymous `api { }` blocks in one neighbor do not fail as
+// duplicate list keys and bind both scripts.
+// PREVENTS: valid multi-api ExaBGP neighbors failing at parse time.
+func TestMigrateTwoAnonymousAPIBlocksInOneNeighbor(t *testing.T) {
+	const input = `
+process p1 {
+	run ./p1.py;
+}
+process p2 {
+	run ./p2.py;
+}
+neighbor 10.0.0.1 {
+	router-id 1.1.1.1;
+	local-address 10.0.0.2;
+	local-as 65001;
+	peer-as 65002;
+	api {
+		processes [ p1 ];
+	}
+	api {
+		processes [ p2 ];
+	}
+}
+`
+	tree, err := ParseExaBGPConfig(input)
+	require.NoError(t, err)
+	res, err := MigrateFromExaBGP(tree)
+	require.NoError(t, err)
+	output := SerializeTree(res.Tree)
+	assert.Contains(t, output, "endpoint p1 {")
+	assert.Contains(t, output, "endpoint p2 {")
+}
+
+// TestMigrateRepeatedStaticAddPathAndDistinctRD verifies that repeated static
+// routes with distinct `path-information` across two `static` blocks or across
+// template+neighbor inheritance, and same-prefix L3VPN routes with distinct
+// `rd`, are all preserved rather than rejected or overwritten.
+//
+// VALIDATES: InlineListNode repeat preservation in parser_freeform.go and tree.go.
+// PREVENTS: silent ADD-PATH overwrite on merge and duplicate-key refusal on L3VPN RDs.
+func TestMigrateRepeatedStaticAddPathAndDistinctRD(t *testing.T) {
+	const input = `
+template {
+	neighbor base {
+		router-id 1.1.1.1;
+		local-address 10.0.0.2;
+		local-as 65001;
+		peer-as 65002;
+		static {
+			route 192.0.2.0/24 next-hop 10.0.0.10 path-information 0.0.0.1;
+		}
+	}
+}
+neighbor 10.0.0.1 {
+	inherit base;
+	static {
+		route 192.0.2.0/24 next-hop 10.0.0.20 path-information 0.0.0.2;
+	}
+	static {
+		route 198.51.100.0/24 next-hop 10.0.0.30 rd 65001:1 label [ 100 ];
+		route 198.51.100.0/24 next-hop 10.0.0.40 rd 65001:2 label [ 200 ];
+	}
+}
+`
+	tree, err := ParseExaBGPConfig(input)
+	require.NoError(t, err)
+	res, err := MigrateFromExaBGP(tree)
+	require.NoError(t, err)
+	output := SerializeTree(res.Tree)
+	assert.Contains(t, output, "10.0.0.10")
+	assert.Contains(t, output, "10.0.0.20")
+	assert.Contains(t, output, "rd 65001:1")
+	assert.Contains(t, output, "rd 65001:2")
+}

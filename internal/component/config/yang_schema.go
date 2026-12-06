@@ -1159,6 +1159,7 @@ func (b *schemaBuilder) yangToInlineListWithKey(cursor yang.Cursor, path string,
 
 	l := InlineList(keyType, fields...)
 	l.Backend = getBackendExtension(entry)
+	l.Ordered = getOrderedExtension(entry)
 	return l
 }
 
