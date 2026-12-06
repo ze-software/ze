@@ -7,4 +7,4 @@ header: X-Content-Type-Options: nosniff
 header: X-Frame-Options: DENY
 header: X-Ze-Version: <VERSION>
 
-{"output":"name   remote-as  state        routes-received  routes-accepted  routes-sent  peer-address\nalpha  65002      established  100              95               50           127.0.0.1\n","output-bytes":{"blob":{"encoding":"utf-8","content":"name   remote-as  state        routes-received  routes-accepted  routes-sent  peer-address\nalpha  65002      established  100              95               50           127.0.0.1\n"}},"output-byte-count":179,"feedback":"","path":"","prompt":"ze\u003e ","mode":"operational","output-complete":true}
+{"output":"Peer             alpha\nRemote AS        65002\nState            established\nroutes-received  100\nroutes-accepted  95\nroutes-sent      50\npeer-address     127.0.0.1\n","output-bytes":{"blob":{"encoding":"utf-8","content":"Peer             alpha\nRemote AS        65002\nState            established\nroutes-received  100\nroutes-accepted  95\nroutes-sent      50\npeer-address     127.0.0.1\n"}},"output-byte-count":163,"feedback":"","path":"","prompt":"ze\u003e ","mode":"operational","output-complete":true}
