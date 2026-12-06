@@ -4,6 +4,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -82,9 +83,7 @@ func TestGeneratedToolRetainsTypedSelectorAndLiteralValues(t *testing.T) {
 		t.Run(input.name, func(t *testing.T) {
 			before := calls
 			values := map[string]any{"action": "id", "id": 7}
-			for key, value := range input.values {
-				values[key] = value
-			}
+			maps.Copy(values, input.values)
 			body, err := json.Marshal(values)
 			require.NoError(t, err)
 			result := s.dispatchGenerated(prefix, map[string]bool{"id": false}, body)

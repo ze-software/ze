@@ -544,7 +544,7 @@ func addYANGParams(actions []action, properties map[string]any) (bool, []string)
 				schemaKeyType: yangTypeToJSON(p.Type),
 			}
 			if p.Flag {
-				prop[schemaKeyType] = "boolean"
+				prop[schemaKeyType] = jsonSchemaTypeBoolean
 			}
 			// JSON Schema names the short text `title` and the long one
 			// `description`. Each is written only when the leaf declares it.
@@ -575,7 +575,7 @@ var yangTypeToJSONMap = map[string]string{
 	"int16":   elicitTypeInteger,
 	"int32":   elicitTypeInteger,
 	"int64":   elicitTypeInteger,
-	"boolean": "boolean",
+	"boolean": jsonSchemaTypeBoolean,
 }
 
 func yangTypeToJSON(yangType string) string {
@@ -789,7 +789,7 @@ func (s *server) generatedCommand(prefix string, actionSelector map[string]bool,
 	action, _ := all["action"].(string)
 	arguments, _ := all["arguments"].(string)
 	peer, _ := all["peer"].(string)
-	// The pipe list is read strictly, from its own bytes: a misspelt element
+	// The pipe list is read strictly, from its own bytes: a misspelled element
 	// key is refused rather than dropped (command.DecodePipeList).
 	var members map[string]json.RawMessage
 	if err := json.Unmarshal(args, &members); err != nil {
@@ -1081,7 +1081,7 @@ var toolHandlers = map[string]func(s *server, args json.RawMessage) map[string]a
 	// ze_reference returns the full machine-readable AI reference, assembled
 	// from the same source as `ze help ai --json` (internal/component/aihelp),
 	// so an MCP client can discover this instance's capabilities on connect.
-	"ze_reference": func(_ *server, _ json.RawMessage) map[string]any {
+	toolNameReference: func(_ *server, _ json.RawMessage) map[string]any {
 		ref, err := aihelp.Build()
 		if err != nil {
 			return ErrResult(err.Error())
@@ -1250,7 +1250,7 @@ var handcraftedTools = []map[string]any{
 		},
 	},
 	{
-		toolKeyName:          "ze_reference",
+		toolKeyName:          toolNameReference,
 		schemaKeyDescription: "Full machine-readable reference for this ze daemon: CLI commands, daemon API endpoints (ze-bgp:*, ze-iface:*, ...) with dispatch keys, loaded plugins, address families, and config services. Call this first to discover what this instance can do. Returns the same JSON as 'ze help ai --json'.",
 		schemaKeyInputSchema: map[string]any{
 			schemaKeyType:       elicitTypeObject,
@@ -1258,3 +1258,9 @@ var handcraftedTools = []map[string]any{
 		},
 	},
 }
+
+// toolNameReference is the MCP tool that answers the machine-readable AI reference.
+const toolNameReference = "ze_reference"
+
+// jsonSchemaTypeBoolean is the JSON Schema type of a boolean property.
+const jsonSchemaTypeBoolean = "boolean"

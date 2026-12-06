@@ -172,12 +172,19 @@ func peersLabeled(container *config.Tree) bool {
 // IPsecInUse reports whether the configuration installs an IPsec Security
 // Association, and therefore needs the kernel XFRM dataplane.
 //
-// An EMPTY `vpn { ipsec { } }` block installs nothing. ParseIPsecConfig
-// (internal/component/ike/ipsec/config.go) fills Peers only from
-// `site-to-site/peer` and RemoteAccess only from `remote-access`, so a block
-// carrying neither describes no tunnel. Reporting it as in use refused a start,
-// opened two UDP listeners and warned about kernel modules, all for a
-// configuration that would have carried no packet.
+// A `vpn { ipsec { } }` block with neither `site-to-site/peer` nor
+// `remote-access` describes no tunnel and installs no Security Association:
+// ParseIPsecConfig (internal/component/ike/ipsec/config.go) fills Peers only
+// from `site-to-site/peer` and RemoteAccess only from `remote-access`, and this
+// predicate answers false for it. Such a block still reaches the kernel: the
+// IKE engine's first apply of any `vpn ipsec` block installs the XFRM SPD
+// catch-all (`unmatched`, discard by default) and, under the default
+// `application-override deny`, attaches the setsockopt guard (applyConfig,
+// internal/component/ike/engine/apply.go). Whether a block that installs only
+// those should be gated on XFRM is open in
+// plan/release/validation/spec-kernel-capability-gate.md, AC-11. Reporting a
+// peerless block as in use once refused a start, opened two UDP listeners and
+// warned about kernel modules for a configuration that negotiates no tunnel.
 func IPsecInUse(tree *config.Tree) bool {
 	if tree == nil {
 		return false

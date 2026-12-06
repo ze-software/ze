@@ -71,7 +71,7 @@ func TestGRPCExecutePipeList(t *testing.T) {
 	require.NotContains(t, string(bare.Data), `"count"`, "an absent list changed the answer")
 
 	refused, err := client.Execute(t.Context(), &zepb.CommandRequest{Command: path, Pipe: []*zepb.PipeOperation{{Name: "bogus"}}})
-	message := ""
+	var message string
 	if err != nil {
 		message = err.Error()
 	} else {

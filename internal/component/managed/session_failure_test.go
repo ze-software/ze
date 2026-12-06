@@ -88,7 +88,7 @@ func startTLSRejectServer(t *testing.T, cert tls.Certificate) string {
 				return
 			}
 			go func(c net.Conn) {
-				defer c.Close()
+				defer func() { _ = c.Close() }()
 				var buf [1]byte
 				_, _ = c.Read(buf[:])
 			}(conn)
@@ -185,7 +185,7 @@ func TestRunConnectionClassesCertificateFailure(t *testing.T) {
 // rejections, and TCP connect failures each report their own step and cause.
 func TestRunConnectionClassesHandshakeAndAuthFailure(t *testing.T) {
 	// 1. Listener that closes immediately during TLS handshake.
-	closeLn, err := net.Listen("tcp", "127.0.0.1:0")
+	closeLn, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = closeLn.Close() })
 	go func() {
@@ -208,7 +208,7 @@ func TestRunConnectionClassesHandshakeAndAuthFailure(t *testing.T) {
 	require.Equal(t, HubSessionCauseHandshakeOther, got.Cause)
 
 	// 2. Plaintext non-TLS listener.
-	plainLn, err := net.Listen("tcp", "127.0.0.1:0")
+	plainLn, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = plainLn.Close() })
 	go func() {
@@ -218,7 +218,7 @@ func TestRunConnectionClassesHandshakeAndAuthFailure(t *testing.T) {
 				return
 			}
 			go func(conn net.Conn) {
-				defer conn.Close()
+				defer func() { _ = conn.Close() }()
 				_, _ = conn.Write([]byte("HTTP/1.1 200 OK\r\n\r\n"))
 			}(c)
 		}
@@ -242,7 +242,7 @@ func TestRunConnectionClassesHandshakeAndAuthFailure(t *testing.T) {
 				return
 			}
 			go func(conn net.Conn) {
-				defer conn.Close()
+				defer func() { _ = conn.Close() }()
 				_, _ = pluginipc.AuthenticateWithLookup(t.Context(), conn, "", func(string) (string, bool) {
 					return "different-secret-at-least-32-chars", true
 				})
@@ -260,7 +260,7 @@ func TestRunConnectionClassesHandshakeAndAuthFailure(t *testing.T) {
 	require.Equal(t, HubSessionCauseAuthRejected, got.Cause)
 
 	// 4. Refused TCP connect reports connect step.
-	deadLn, err := net.Listen("tcp", "127.0.0.1:0")
+	deadLn, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	deadAddr := deadLn.Addr().String()
 	require.NoError(t, deadLn.Close())
@@ -286,7 +286,7 @@ func TestRunConnectionAuthenticatedClearsFailure(t *testing.T) {
 				return
 			}
 			go func(conn net.Conn) {
-				defer conn.Close()
+				defer func() { _ = conn.Close() }()
 				_, authErr := pluginipc.AuthenticateWithLookup(t.Context(), conn, "", func(name string) (string, bool) {
 					if name == "edge-01" {
 						return testHubToken, true

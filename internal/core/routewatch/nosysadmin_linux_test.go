@@ -147,7 +147,10 @@ func dropSysAdmin() error {
 	}
 	defer func() { _ = self.Close() }()
 	if err := netns.Set(self); !errors.Is(err, unix.EPERM) {
-		return fmt.Errorf("setns into the thread's own namespace answered %v without CAP_SYS_ADMIN, want EPERM: the test cannot reproduce a daemon without CAP_SYS_ADMIN", err)
+		if err == nil {
+			return errors.New("setns into the thread's own namespace succeeded without CAP_SYS_ADMIN, want EPERM: the test cannot reproduce a daemon without CAP_SYS_ADMIN")
+		}
+		return fmt.Errorf("setns into the thread's own namespace answered %w without CAP_SYS_ADMIN, want EPERM: the test cannot reproduce a daemon without CAP_SYS_ADMIN", err)
 	}
 	return nil
 }

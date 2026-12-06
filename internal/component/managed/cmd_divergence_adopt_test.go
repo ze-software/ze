@@ -36,8 +36,9 @@ func adoptHub(t *testing.T) storage.Storage {
 }
 
 // adoptArgsOf answers the validated arguments of an adopt of client at version.
-func adoptArgsOf(t *testing.T, client, version string) command.ValidatedArgs {
+func adoptArgsOf(t *testing.T, version string) command.ValidatedArgs {
 	t.Helper()
+	const client = divergenceClient
 	name, err := command.NewStringArg(leafDivergenceName, nil, nil, command.ArgOptions{})
 	require.NoError(t, err)
 	hash, err := command.NewStringArg(leafDivergenceVersion, nil, nil, command.ArgOptions{})
@@ -83,7 +84,7 @@ func TestAdoptServesHeldBytes(t *testing.T) {
 	t.Cleanup(func() { InstallDivergenceTarget(nil) })
 	device := fleet.VersionHash([]byte(adoptHeldConfig))
 
-	resp, err := handleDivergenceAdopt(nil, adoptArgsOf(t, divergenceClient, device))
+	resp, err := handleDivergenceAdopt(nil, adoptArgsOf(t, device))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status, "refused: %s", resp.Error)
 	adopted, isAdopted := resp.Data.(divergenceAdopted)
@@ -282,7 +283,7 @@ func TestAdoptRefusesStagedCandidate(t *testing.T) {
 func TestAdoptDaemonWithoutTarget(t *testing.T) {
 	InstallDivergenceTarget(nil)
 
-	resp, err := handleDivergenceAdopt(nil, adoptArgsOf(t, divergenceClient, fleet.VersionHash([]byte(adoptHeldConfig))))
+	resp, err := handleDivergenceAdopt(nil, adoptArgsOf(t, fleet.VersionHash([]byte(adoptHeldConfig))))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "runs no managed server")
@@ -315,7 +316,7 @@ func TestAdoptLocalOnStoppedHubRefused(t *testing.T) {
 		return nil, errNoDaemon
 	}
 
-	got := adoptLocal(adoptArgsOf(t, divergenceClient, device), noAsk)
+	got := adoptLocal(adoptArgsOf(t, device), noAsk)
 	assert.Equal(t, 1, got.Code)
 	assert.Contains(t, got.Diagnostic, "the hub is stopped")
 	assert.True(t, strings.HasSuffix(strings.TrimSpace(got.Diagnostic), "ze start"), "the fix is last: %s", got.Diagnostic)

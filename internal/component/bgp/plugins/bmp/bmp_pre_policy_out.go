@@ -52,6 +52,9 @@ func normalizePrePolicyAdjRIBOutBody(body []byte, nextHopUnknown bool) []byte {
 		if !ok {
 			return body
 		}
+		// Only the mandatory and next-hop attributes are recorded here; every other
+		// attribute passes through unexamined.
+		//exhaustive:ignore
 		switch code {
 		case attribute.AttrOrigin:
 			hasOrigin = true
@@ -112,6 +115,9 @@ func normalizePrePolicyAdjRIBOutBody(body []byte, nextHopUnknown bool) []byte {
 			return body
 		}
 		end := it.Offset()
+		// Only the next-hop carriers are rewritten; every other attribute is
+		// copied as received.
+		//exhaustive:ignore
 		switch code {
 		case attribute.AttrNextHop:
 			if nextHopNeedsZero {

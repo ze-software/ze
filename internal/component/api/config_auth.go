@@ -4,7 +4,10 @@
 
 package api
 
-import "errors"
+import (
+	"errors"
+	"slices"
+)
 
 var (
 	// errReadOnlyCaller reports that a read-only caller attempted a config write.
@@ -30,10 +33,8 @@ func AuthorizeConfigWrite(caller CallerIdentity, commands ...string) error {
 	if len(commands) == 0 {
 		return errConfigWriteDenied
 	}
-	for _, command := range commands {
-		if command == "" {
-			return errConfigWriteDenied
-		}
+	if slices.Contains(commands, "") {
+		return errConfigWriteDenied
 	}
 	// refuse-by-default: guards errReadOnlyCaller -- nil Authorizer means no RBAC store is configured (single-admin mode); ReadOnly was enforced above.
 	if caller.Authorizer == nil {

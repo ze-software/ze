@@ -22,6 +22,7 @@ const (
 	schemaKeyTitle       = "title"
 	schemaKeyType        = "type"
 
+	schemaTypeBoolean = "boolean"
 	schemaTypeInteger = "integer"
 	schemaTypeObject  = "object"
 	schemaTypeString  = "string"
@@ -39,7 +40,7 @@ var yangTypeToJSON = map[string]string{
 	"int16":   schemaTypeInteger,
 	"int32":   schemaTypeInteger,
 	"int64":   schemaTypeInteger,
-	"boolean": "boolean",
+	"boolean": schemaTypeBoolean,
 }
 
 // jsonSchemaType converts a YANG type name to a JSON Schema type.
@@ -63,7 +64,7 @@ func CommandSchema(cmd CommandMeta) map[string]any {
 			schemaKeyType: jsonSchemaType(p.Type),
 		}
 		if p.Flag {
-			prop[schemaKeyType] = "boolean"
+			prop[schemaKeyType] = schemaTypeBoolean
 		}
 		if p.ShortHelp != "" {
 			prop[schemaKeyTitle] = p.ShortHelp
@@ -130,7 +131,7 @@ func OpenAPISchema(commands []CommandMeta) ([]byte, error) {
 						schemaKeySchema: map[string]any{
 							schemaKeyType: schemaTypeObject,
 							schemaKeyProperties: map[string]any{
-								"command": map[string]any{
+								schemaPropertyCommand: map[string]any{
 									schemaKeyType:        schemaTypeString,
 									schemaKeyDescription: "Command to execute",
 								},
@@ -142,7 +143,7 @@ func OpenAPISchema(commands []CommandMeta) ([]byte, error) {
 								// tool schema publishes too.
 								command.PipeListParameter: command.PipeListSchema(),
 							},
-							schemaKeyRequired: []string{"command"},
+							schemaKeyRequired: []string{schemaPropertyCommand},
 						},
 					},
 				},
@@ -196,14 +197,14 @@ func OpenAPISchema(commands []CommandMeta) ([]byte, error) {
 // render as a blank paragraph.
 func commandRequestSchema(cmd CommandMeta) map[string]any {
 	params := CommandSchema(cmd)
-	required := []string{"command"}
+	required := []string{schemaPropertyCommand}
 	if _, ok := params[schemaKeyRequired]; ok {
 		required = append(required, "params")
 	}
 	schema := map[string]any{
 		schemaKeyType: schemaTypeObject,
 		schemaKeyProperties: map[string]any{
-			"command": map[string]any{
+			schemaPropertyCommand: map[string]any{
 				schemaKeyType: schemaTypeString,
 				"const":       cmd.Name,
 			},
@@ -239,3 +240,6 @@ func operationID(name string) string {
 	}
 	return b.String()
 }
+
+// schemaPropertyCommand is the request property that carries the command text.
+const schemaPropertyCommand = "command"

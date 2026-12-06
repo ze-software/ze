@@ -662,7 +662,8 @@ func startReloadEngine(t *testing.T, bp *BMPPlugin, startupBGP string) *reloadEn
 		closeLog(mux, "engine-mux")
 		closeLog(plugin, "plugin")
 		select {
-		case <-runResult:
+		case err := <-runResult:
+			t.Logf("runResult delivered: %v", err)
 		case <-time.After(5 * time.Second):
 			t.Error("plugin.Run did not return after the transport closed")
 		}

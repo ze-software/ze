@@ -597,8 +597,8 @@ func TestTaskGuardRecordsBadPacketRawFrame(t *testing.T) {
 		task := guard.Task("read", testRestart)
 
 		_, err := guardedTask(task, "no frame panic")
-		var p *Panic
-		if !errors.As(err, &p) {
+		_, isPanic := errors.AsType[*Panic](err)
+		if !isPanic {
 			t.Fatalf("task returned %v, want *Panic", err)
 		}
 

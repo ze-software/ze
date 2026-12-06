@@ -395,13 +395,13 @@ func TestDivergenceAdoptAndRevertEmitAudit(t *testing.T) {
 
 	// Refused revert (wrong version) must emit NO audit entry.
 	writeHeld()
-	resp, err := handleDivergenceRevert(cmdCtx, revertArgsOf(t, divergenceClient, "sha256:0000", hubHash))
+	resp, err := handleDivergenceRevert(cmdCtx, revertArgsOf(t, "sha256:0000", hubHash))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusError, resp.Status)
 	require.Empty(t, recorded, "refused revert must not emit an audit entry")
 
 	// Accepted revert emits divergence.revert with winner=hub.
-	resp, err = handleDivergenceRevert(cmdCtx, revertArgsOf(t, divergenceClient, heldHash, hubHash))
+	resp, err = handleDivergenceRevert(cmdCtx, revertArgsOf(t, heldHash, hubHash))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 	require.Len(t, recorded, 1)
@@ -415,13 +415,13 @@ func TestDivergenceAdoptAndRevertEmitAudit(t *testing.T) {
 	assert.Equal(t, "hub", recorded[0].Metadata["winner"])
 
 	// Refused adopt (wrong version) must emit NO audit entry.
-	resp, err = handleDivergenceAdopt(cmdCtx, adoptArgsOf(t, divergenceClient, "sha256:bad"))
+	resp, err = handleDivergenceAdopt(cmdCtx, adoptArgsOf(t, "sha256:bad"))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusError, resp.Status)
 	require.Len(t, recorded, 1, "refused adopt must not emit an audit entry")
 
 	// Accepted adopt emits divergence.adopt with winner=device and stamp.
-	resp, err = handleDivergenceAdopt(cmdCtx, adoptArgsOf(t, divergenceClient, heldHash))
+	resp, err = handleDivergenceAdopt(cmdCtx, adoptArgsOf(t, heldHash))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status)
 	require.Len(t, recorded, 2)

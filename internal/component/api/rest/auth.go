@@ -18,7 +18,7 @@ import (
 
 const (
 	// RFC 7235 Section 2.2: "For historical reasons, a sender MUST only generate the quoted-string syntax."
-	restBearerChallenge = `Bearer realm="ze api"`
+	restBearerChallenge = `Bearer realm="ze api"` //nolint:gosec // G101: an RFC 7235 challenge naming the realm, no credential
 )
 
 type callerKeyType struct{}

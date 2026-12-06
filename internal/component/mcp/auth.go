@@ -58,7 +58,7 @@ func (m AuthMode) String() string {
 	case AuthNone:
 		return "none"
 	case AuthSecret:
-		return "secret"
+		return authModeNameSecret
 	case AuthSecretList:
 		return "secret-list"
 	case AuthOAuth:
@@ -82,7 +82,7 @@ func ParseAuthMode(s string) (AuthMode, error) {
 		return AuthUnspecified, nil
 	case "none":
 		return AuthNone, nil
-	case "secret":
+	case authModeNameSecret:
 		return AuthSecret, nil
 	case "secret-list":
 		return AuthSecretList, nil
@@ -213,3 +213,6 @@ func extractBearerToken(r *http.Request) string {
 	}
 	return h[len(prefix):]
 }
+
+// authModeNameSecret is the config spelling of AuthSecret.
+const authModeNameSecret = "secret"

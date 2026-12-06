@@ -74,8 +74,8 @@ func TestReceivedInterfaceWithoutReceivedRefused(t *testing.T) {
 		{ReceivedInterfaces: []string{"eth0"}},
 	} {
 		_, err := NewWrittenList("system dns-source", FamilyAll, AudienceZe, &written)
-		var refused *ReceivedInterfaceError
-		if !errors.As(err, &refused) {
+		_, isRefused := errors.AsType[*ReceivedInterfaceError](err)
+		if !isRefused {
 			t.Fatalf("%+v: err = %v, want *ReceivedInterfaceError", written, err)
 		}
 		for _, want := range []string{
@@ -121,8 +121,7 @@ func TestWrittenListRefusesConsumerClasses(t *testing.T) {
 
 	_, err = NewWrittenList("system dns-source", FamilyAll, AudienceZe,
 		&Written{Sources: []Class{ClassReceived, ClassConfigured}}, routerSelf, routerRadius)
-	var mode *ModeRequiredError
-	if !errors.As(err, &mode) {
+	if _, isMode := errors.AsType[*ModeRequiredError](err); !isMode {
 		t.Fatalf("two allowed sources, no mode: err = %v, want *ModeRequiredError", err)
 	}
 }

@@ -259,7 +259,8 @@ func TestRTRTLSStopCancelsHandshake(t *testing.T) {
 		close(release)
 		peer.stop()
 		select {
-		case <-done:
+		case err := <-done:
+			t.Logf("done delivered: %v", err)
 		case <-time.After(10 * time.Second):
 			t.Error("session worker failed to exit after socket cleanup")
 		}

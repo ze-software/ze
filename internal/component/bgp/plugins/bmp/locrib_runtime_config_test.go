@@ -228,7 +228,8 @@ func startBMPRuntimeConfig(t *testing.T, sections []sdk.ConfigSection) (*BMPPlug
 		closeLog(mux, "runtime-engine")
 		closeLog(plugin, "runtime-plugin")
 		select {
-		case <-runResult:
+		case err := <-runResult:
+			t.Logf("runResult delivered: %v", err)
 		case <-time.After(5 * time.Second):
 			t.Error("runtime plugin did not stop after its transport closed")
 		}

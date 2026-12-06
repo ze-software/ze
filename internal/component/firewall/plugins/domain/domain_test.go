@@ -844,10 +844,11 @@ func TestDomainGroupConfigureRegistersSet(t *testing.T) {
 // VALIDATES: the SDK's startup contract. A resolve is an engine call, and
 // OnConfigure runs while the engine is waiting for its response
 // (Plugin.OnStarted, pkg/plugin/sdk/sdk_callbacks.go), so a worker started here
-// resolves a never-cached name at once and the startup coordinator reads that
-// request where it expects this plugin's `ready`.
-// PREVENTS: the daemon refusing to start with "plugin firewall-domain failed
-// during startup at stage Ready: stage 5: expected ready, got
+// resolves a never-cached name at once, before the engine accepted this
+// plugin's `ready`, and the engine refuses resolve-dns until then.
+// PREVENTS: a first resolve that the engine refuses, so the group starts
+// with no answers. Before the startup driver answered such calls, the same
+// request failed startup with "stage 5: expected ready, got
 // ze-plugin-engine:resolve-dns", which is what
 // test/firewall/firewall-cli-domain-group-show.ci met on its first run.
 func TestDomainGroupConfigureStartsNoRefreshWorker(t *testing.T) {

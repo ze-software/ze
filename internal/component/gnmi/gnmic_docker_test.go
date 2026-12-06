@@ -133,7 +133,7 @@ func TestGnmicInterop(t *testing.T) {
 		if len(notifications) != 1 {
 			t.Fatalf("Get answered %d notifications, want 1: %s", len(notifications), result.Stdout)
 		}
-		requireRouterIDUpdate(t, notifications[0].GetUpdate(), gnmicRouterID)
+		requireRouterIDUpdate(t, notifications[0].GetUpdate())
 	})
 
 	t.Run("get in gnmic's default encoding answers the running value", func(t *testing.T) {
@@ -145,7 +145,7 @@ func TestGnmicInterop(t *testing.T) {
 		if len(notifications) != 1 {
 			t.Fatalf("Get answered %d notifications, want 1: %s", len(notifications), result.Stdout)
 		}
-		requireRouterIDUpdate(t, notifications[0].GetUpdate(), gnmicRouterID)
+		requireRouterIDUpdate(t, notifications[0].GetUpdate())
 	})
 
 	t.Run("get of an absent path is NotFound", func(t *testing.T) {
@@ -165,7 +165,7 @@ func TestGnmicInterop(t *testing.T) {
 		if len(responses) != 2 {
 			t.Fatalf("Subscribe ONCE answered %d responses, want an update and the sync: %s", len(responses), result.Stdout)
 		}
-		requireRouterIDUpdate(t, responses[0].GetUpdate().GetUpdate(), gnmicRouterID)
+		requireRouterIDUpdate(t, responses[0].GetUpdate().GetUpdate())
 		if !responses[1].GetSyncResponse() {
 			t.Errorf("second response %v is not sync_response true", responses[1])
 		}
@@ -244,7 +244,7 @@ func TestGnmicInterop(t *testing.T) {
 		userAddr := userSrv.Address()
 
 		t.Run("capabilities", func(t *testing.T) {
-			result := runGnmicUser(t, certs, userAddr, gnmicUser, gnmicPassword, "capabilities")
+			result := runGnmicUser(t, certs, userAddr, gnmicPassword, "capabilities")
 			requireGnmicSuccess(t, result)
 			var answer gpb.CapabilityResponse
 			decodeGnmicOutput(t, result.Stdout, &answer)
@@ -262,7 +262,7 @@ func TestGnmicInterop(t *testing.T) {
 		})
 
 		t.Run("get answers the running value", func(t *testing.T) {
-			result := runGnmicUser(t, certs, userAddr, gnmicUser, gnmicPassword, "get", "--encoding", "json_ietf", "--path", "/bgp/router-id")
+			result := runGnmicUser(t, certs, userAddr, gnmicPassword, "get", "--encoding", "json_ietf", "--path", "/bgp/router-id")
 			requireGnmicSuccess(t, result)
 			var answer gpb.GetResponse
 			decodeGnmicOutput(t, result.Stdout, &answer)
@@ -270,24 +270,24 @@ func TestGnmicInterop(t *testing.T) {
 			if len(notifications) != 1 {
 				t.Fatalf("Get answered %d notifications, want 1: %s", len(notifications), result.Stdout)
 			}
-			requireRouterIDUpdate(t, notifications[0].GetUpdate(), gnmicRouterID)
+			requireRouterIDUpdate(t, notifications[0].GetUpdate())
 		})
 
 		t.Run("subscribe once sends the value then the sync", func(t *testing.T) {
-			result := runGnmicUser(t, certs, userAddr, gnmicUser, gnmicPassword, "subscribe", "--encoding", "json_ietf", "--mode", "once", "--path", "/bgp/router-id")
+			result := runGnmicUser(t, certs, userAddr, gnmicPassword, "subscribe", "--encoding", "json_ietf", "--mode", "once", "--path", "/bgp/router-id")
 			requireGnmicSuccess(t, result)
 			responses := decodeGnmicSubscribeOutput(t, result.Stdout)
 			if len(responses) != 2 {
 				t.Fatalf("Subscribe ONCE answered %d responses, want an update and the sync: %s", len(responses), result.Stdout)
 			}
-			requireRouterIDUpdate(t, responses[0].GetUpdate().GetUpdate(), gnmicRouterID)
+			requireRouterIDUpdate(t, responses[0].GetUpdate().GetUpdate())
 			if !responses[1].GetSyncResponse() {
 				t.Errorf("second response %v is not sync_response true", responses[1])
 			}
 		})
 
 		t.Run("set commits the update and audits under username", func(t *testing.T) {
-			result := runGnmicUser(t, certs, userAddr, gnmicUser, gnmicPassword, "set", "--update", "/bgp/router-id:::string:::"+gnmicUserSetRouterID)
+			result := runGnmicUser(t, certs, userAddr, gnmicPassword, "set", "--update", "/bgp/router-id:::string:::"+gnmicUserSetRouterID)
 			requireGnmicSuccess(t, result)
 			var answer gpb.SetResponse
 			decodeGnmicOutput(t, result.Stdout, &answer)
@@ -317,7 +317,7 @@ func TestGnmicInterop(t *testing.T) {
 		})
 
 		t.Run("wrong password is Unauthenticated", func(t *testing.T) {
-			result := runGnmicUser(t, certs, userAddr, gnmicUser, "not-"+gnmicPassword, "capabilities")
+			result := runGnmicUser(t, certs, userAddr, "not-"+gnmicPassword, "capabilities")
 			requireGnmicRefusal(t, result, "code = Unauthenticated desc = "+gnmiUserAuthProblem)
 		})
 	})
@@ -342,8 +342,9 @@ func runGnmic(t *testing.T, certs, address, secret string, command ...string) in
 
 // runGnmicUser runs one gnmic command against address over CA-verified TLS
 // using --username and --password metadata credentials (AC-11).
-func runGnmicUser(t *testing.T, certs, address, username, password string, command ...string) interoplab.CommandResult {
+func runGnmicUser(t *testing.T, certs, address, password string, command ...string) interoplab.CommandResult {
 	t.Helper()
+	const username = gnmicUser
 	arguments := []string{"--address", address, "--tls-ca", gnmicCertDirectory + "/ca.pem",
 		"--format", "protojson", "--timeout", "10s"}
 	if username != "" {
@@ -379,8 +380,9 @@ func requireGnmicRefusal(t *testing.T, result interoplab.CommandResult, status s
 	}
 }
 
-func requireRouterIDUpdate(t *testing.T, updates []*gpb.Update, value string) {
+func requireRouterIDUpdate(t *testing.T, updates []*gpb.Update) {
 	t.Helper()
+	const value = gnmicRouterID
 	if len(updates) != 1 {
 		t.Fatalf("notification holds %d updates, want 1", len(updates))
 	}

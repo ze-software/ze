@@ -20,8 +20,9 @@ var revertDecidedAt = time.Date(2026, time.November, 19, 11, 0, 0, 0, time.UTC)
 
 // revertArgsOf answers the validated arguments of a revert of client at
 // version (D) and hubVersion (V): adopt's two leaves and the hub hash.
-func revertArgsOf(t *testing.T, client, version, hubVersion string) command.ValidatedArgs {
+func revertArgsOf(t *testing.T, version, hubVersion string) command.ValidatedArgs {
 	t.Helper()
+	const client = divergenceClient
 	name, err := command.NewStringArg(leafDivergenceName, nil, nil, command.ArgOptions{})
 	require.NoError(t, err)
 	device, err := command.NewStringArg(leafDivergenceVersion, nil, nil, command.ArgOptions{})
@@ -75,7 +76,7 @@ func TestRevertStoresDecisionAndNotifies(t *testing.T) {
 		NotifyConfigChanged: func(name string) { notified = append(notified, name) }})
 	t.Cleanup(func() { InstallDivergenceTarget(nil) })
 
-	resp, err := handleDivergenceRevert(&pluginserver.CommandContext{Username: "operator"}, revertArgsOf(t, divergenceClient, revertDevice(), revertHub()))
+	resp, err := handleDivergenceRevert(&pluginserver.CommandContext{Username: "operator"}, revertArgsOf(t, revertDevice(), revertHub()))
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status, "refused: %s", resp.Error)
 	reverted, isReverted := resp.Data.(divergenceReverted)
@@ -228,7 +229,7 @@ func TestRevertRefusesUndeclaredClient(t *testing.T) {
 func TestRevertDaemonWithoutTarget(t *testing.T) {
 	InstallDivergenceTarget(nil)
 
-	resp, err := handleDivergenceRevert(nil, revertArgsOf(t, divergenceClient, revertDevice(), revertHub()))
+	resp, err := handleDivergenceRevert(nil, revertArgsOf(t, revertDevice(), revertHub()))
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "runs no managed server")
@@ -258,7 +259,7 @@ func TestRevertLocalOnStoppedHubRefused(t *testing.T) {
 		return nil, errNoDaemon
 	}
 
-	got := revertLocal(revertArgsOf(t, divergenceClient, revertDevice(), revertHub()), noAsk)
+	got := revertLocal(revertArgsOf(t, revertDevice(), revertHub()), noAsk)
 	assert.Equal(t, 1, got.Code)
 	assert.Contains(t, got.Diagnostic, "the hub is stopped")
 	assert.True(t, strings.HasSuffix(strings.TrimSpace(got.Diagnostic), "ze start"), "the fix is last: %s", got.Diagnostic)

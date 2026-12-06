@@ -363,11 +363,11 @@ func (plug *domainPlugin) configure(cfg *domainConfig) error {
 	// The schedule is armed here and the worker is NOT started here. Each unit
 	// is armed at its stored expiry, or due at once with none, and the worker
 	// is started by OnStarted after this configure returns (runFirewallDomain):
-	// a resolve is an engine call, and one made during the handshake is read
-	// where the startup coordinator expects the plugin's `ready`, so the daemon
-	// refuses to start with "stage 5: expected ready, got
-	// ze-plugin-engine:resolve-dns". A nudge arriving before the worker exists
-	// is not lost, because the worker reads the schedule as its first act.
+	// a resolve is an engine call, and the engine refuses one made before it
+	// accepted the plugin's `ready` (resolve-dns is not configure-safe), so a
+	// worker started here would see its first resolves fail. A nudge arriving
+	// before the worker exists is not lost, because the worker reads the
+	// schedule as its first act.
 	plug.rearmSchedule(cfg)
 
 	logger().Debug("configured", "groups", len(cfg.groups), "references", len(cfg.refs))

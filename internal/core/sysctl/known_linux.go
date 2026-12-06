@@ -17,7 +17,7 @@ func init() {
 		// forwards IPv4 only on a device whose own forwarding is 1
 		// (ip_route_input_slow reads IN_DEV_FORWARD), so a unit with ipv4
 		// forwarding false is re-applied after the copy.
-		Propagates: []string{"net.ipv4.conf.<iface>.forwarding"},
+		Propagates: []string{keyIPv4IfaceForwarding},
 	})
 	MustRegister(KeyDef{
 		Name: "net.ipv6.conf.all.forwarding", Type: TypeBool,
@@ -30,7 +30,7 @@ func init() {
 		// device is a router. A device whose forwarding a unit or a config
 		// value sets is re-applied.
 		Propagates: []string{
-			"net.ipv6.conf.<iface>.forwarding",
+			keyIPv6IfaceForwarding,
 			"net.ipv6.conf.<iface>.force_forwarding",
 		},
 	})
@@ -53,7 +53,7 @@ func init() {
 
 	// Per-interface templates.
 	MustRegister(KeyDef{
-		Name: "net.ipv4.conf.<iface>.forwarding", Type: TypeBool, Template: true,
+		Name: keyIPv4IfaceForwarding, Type: TypeBool, Template: true,
 		Description: "Enable IPv4 forwarding on interface", Platform: PlatformLinux,
 	})
 	MustRegister(KeyDef{
@@ -93,7 +93,7 @@ func init() {
 		Description: "Accept Router Advertisements (0=off, 1=if-forwarding-off, 2=always)", Platform: PlatformLinux,
 	})
 	MustRegister(KeyDef{
-		Name: "net.ipv6.conf.<iface>.forwarding", Type: TypeBool, Template: true,
+		Name: keyIPv6IfaceForwarding, Type: TypeBool, Template: true,
 		Description: "Enable IPv6 forwarding on interface", Platform: PlatformLinux,
 	})
 

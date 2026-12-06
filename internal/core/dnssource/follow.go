@@ -15,7 +15,7 @@ import (
 )
 
 // RejectedMetricName is the counter of the system-dns snapshots a consumer
-// received and could not apply, labelled by consumer (the name it publishes its selections under). A
+// received and could not apply, labeled by consumer (the name it publishes its selections under). A
 // consumer that rejects a snapshot logs it at WARN, counts it here, and
 // answers its event handler with no error: a handler error ends the SDK's
 // batched delivery (pkg/plugin/sdk activateBridge, OnEvent), so a newer

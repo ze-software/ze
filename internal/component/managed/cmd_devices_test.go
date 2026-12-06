@@ -183,9 +183,10 @@ func TestShowFleetDevicesNotServing(t *testing.T) {
 }
 
 func TestShowFleetDevicesConfigState(t *testing.T) {
-	device := pluginserver.ManagedDevice{ManagedDeviceRecord: pluginserver.ManagedDeviceRecord{
+	device := pluginserver.ManagedDevice{
 		AckResult: pluginserver.ManagedAckRefused, AckVersion: "v1",
-	}, HubVersion: "v1", Diverged: true}
+		HubVersion: "v1", Diverged: true,
+	}
 	require.Equal(t, "diverged", deviceConfigState(&device))
 	device.Diverged = false
 	require.Equal(t, "never-fetched", deviceConfigState(&device))
@@ -207,9 +208,9 @@ func TestShowFleetDevicesConfigState(t *testing.T) {
 }
 
 func TestShowFleetDevicesEverConnectedAfterForgettingHistory(t *testing.T) {
-	device := pluginserver.ManagedDevice{Persisted: true, ManagedDeviceRecord: pluginserver.ManagedDeviceRecord{
-		ConnectedSince: time.Now().UTC(), LastSeen: time.Now().UTC(),
-	}}
+	device := pluginserver.ManagedDevice{
+		Persisted: true, ConnectedSince: time.Now().UTC(), LastSeen: time.Now().UTC(),
+	}
 	require.True(t, rowForDevice(&device).EverConnected)
 	device.ConnectedSince = time.Time{}
 	require.True(t, rowForDevice(&device).EverConnected)

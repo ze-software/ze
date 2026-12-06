@@ -1020,7 +1020,7 @@ func TestBufferReadToken(t *testing.T) {
 	assert.Equal(t, []byte("10.0.0.1"), tok1)
 	assert.Same(t, &raw[0], &tok1[0])
 	assert.Equal(t, len(tok1), cap(tok1))
-	tok1 = append(tok1, '!')
+	_ = append(tok1, '!')
 	assert.Equal(t, byte(' '), raw[len("10.0.0.1")], "append must not overwrite following space")
 
 	tok2, err := rb.ReadTokenBytesSpace()

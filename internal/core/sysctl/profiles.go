@@ -120,8 +120,8 @@ var builtinProfiles = []ProfileDef{
 		Description: "Enable IPv4 and IPv6 forwarding",
 		Builtin:     true,
 		Settings: []ProfileSetting{
-			{Key: "net.ipv4.conf.<iface>.forwarding", Value: "1"},
-			{Key: "net.ipv6.conf.<iface>.forwarding", Value: "1"},
+			{Key: keyIPv4IfaceForwarding, Value: "1"},
+			{Key: keyIPv6IfaceForwarding, Value: "1"},
 		},
 	},
 	{
@@ -159,3 +159,10 @@ func resetProfiles() {
 	defer profileMu.Unlock()
 	profileRegistry = map[string]ProfileDef{}
 }
+
+// The per-interface forwarding keys, set by the forwarding profile and
+// propagated from the all-interface keys.
+const (
+	keyIPv4IfaceForwarding = "net.ipv4.conf.<iface>.forwarding"
+	keyIPv6IfaceForwarding = "net.ipv6.conf.<iface>.forwarding"
+)

@@ -15,10 +15,10 @@ import (
 	"encoding/binary"
 	"net"
 	"net/netip"
-	"strconv"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/bgp/asn"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 )
 
@@ -168,8 +168,8 @@ func checkBMPLocRIBIdentity(ctx diagnostic.DoctorCheckContext) []diagnostic.Diag
 
 	var localASN string
 	if session := bgp.GetContainer("session"); session != nil {
-		if asn := session.GetContainer("asn"); asn != nil {
-			localASN, _ = asn.Get("local")
+		if asnContainer := session.GetContainer("asn"); asnContainer != nil {
+			localASN, _ = asnContainer.Get("local")
 		}
 	}
 	if !validLocRIBLocalASN(localASN) {
@@ -202,6 +202,8 @@ func validLocRIBLocalASN(s string) bool {
 	if s == "" {
 		return false
 	}
-	asn, err := strconv.ParseUint(s, 10, 32)
-	return err == nil && asn != 0
+	// asn.Parse takes every RFC 5396 spelling the config accepts, asdot
+	// included, so a local AS written as 1.10 is an identity like 65546.
+	number, err := asn.Parse(s)
+	return err == nil && number != 0
 }

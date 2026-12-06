@@ -45,7 +45,8 @@ const NamespaceBus = "bus"
 
 // EventParticipantExit is emitted when a bus participant exits without
 // keep-on-exit policy, so subscribers holding per-participant state can
-// release it.
+// release it. A whole-daemon stop closes every participant and emits none:
+// nothing exited, and every subscriber is about to be closed as well.
 const EventParticipantExit = "participant-exit"
 
 // MessageParticipantExit is the canonical "namespace:name" identifier for

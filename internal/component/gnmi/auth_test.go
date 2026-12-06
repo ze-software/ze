@@ -105,7 +105,7 @@ func ctxWithPeer(ctx context.Context, ip string, port int) context.Context {
 func counterVecValue(t *testing.T, reg *metrics.PrometheusRegistry, metricName, labelKey, labelVal string) float64 {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", http.NoBody)
 	reg.Handler().ServeHTTP(rec, req)
 	text := rec.Body.String()
 	prefix := metricName + `{` + labelKey + `="` + labelVal + `"} `

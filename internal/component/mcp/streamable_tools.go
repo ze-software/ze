@@ -535,7 +535,7 @@ func (s *Streamable) checkHandcraftedScope(req *request, scope requestScope, par
 		return nil
 	}
 	switch params.Name {
-	case "ze_reference":
+	case toolNameReference:
 		if !identityHasToolScope(scope.Identity, ScopeRead) {
 			return &response{authErr: scopeDeniedError(ScopeRead)}
 		}

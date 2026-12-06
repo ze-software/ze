@@ -242,7 +242,7 @@ func (a *algorithm) digestOf(key, salt []byte, rounds int) []byte {
 
 	// Steps 13 to 16: the P sequence, from the key repeated once per key byte.
 	pDigest := a.newHash()
-	for range len(key) {
+	for range key {
 		write(pDigest, key)
 	}
 	pSequence := repeatTo(pDigest.Sum(nil), len(key))

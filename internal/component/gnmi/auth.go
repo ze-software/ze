@@ -34,7 +34,9 @@ import (
 const (
 	// gnmiSecretAuthWhy and gnmiSecretAuthFix explain shared-secret refusals in
 	// auth-mode secret.
+	//nolint:gosec // G101: refusal text that names the secret, no credential
 	gnmiSecretAuthWhy = "this gNMI server accepts only requests that carry its shared secret"
+	//nolint:gosec // G101: the fix text names the metadata key, no credential
 	gnmiSecretAuthFix = "send gRPC metadata 'authorization: Bearer <secret>' with the secret set by environment gnmi secret on the router"
 
 	// gnmiUserAuthProblem, gnmiUserAuthWhy, and gnmiUserAuthFix form the one

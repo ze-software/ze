@@ -24,7 +24,7 @@ import (
 // them received. The body's list `received` then `count` must answer the data
 // the same route answers for `<path> | received | count`, a count of 2; with
 // no list, the bare command's three rows; a name the command does not take is
-// refused naming the valid ones; a misspelt element key is refused.
+// refused naming the valid ones; a misspelled element key is refused.
 //
 // MUTATION: drop the Pipe field from the domain request; the answer is the
 // three rows.
@@ -96,5 +96,5 @@ func TestRESTExecutePipeList(t *testing.T) {
 	code, _, _, body = execute(map[string]any{
 		"command": path, command.PipeListParameter: []map[string]any{{"name": "match", "arguments": []string{"a"}}},
 	})
-	require.Equal(t, http.StatusBadRequest, code, "a misspelt element key was accepted: %s", body)
+	require.Equal(t, http.StatusBadRequest, code, "a misspelled element key was accepted: %s", body)
 }
