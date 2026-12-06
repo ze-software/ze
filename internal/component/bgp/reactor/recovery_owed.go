@@ -62,6 +62,17 @@ type recoveryWorker struct {
 	done          chan struct{}
 	ownerLog      sync.Once
 	unattachedLog sync.Once
+
+	// Reusable per-chunk buffers owned exclusively by run() while draining a
+	// burst of owed keys, released by releaseIdleBuffers() before parking on
+	// wake. Slices passed into recoveryAdmission (admitKeysBuf, itemsBuf,
+	// itemKeysBuf) are detached from the worker before dispatch and reclaimed
+	// only after admitRecovery confirms exclusive ownership returned.
+	snapshotBuf  []recoveryOwedKey
+	reqKeysBuf   []ribevents.RecoveryKey
+	admitKeysBuf []recoveryAdmitKey
+	itemsBuf     []fwdItem
+	itemKeysBuf  []int
 }
 
 // recoveryOwedKey is one key of a round's snapshot: the record it read, and
@@ -238,19 +249,23 @@ func (w *recoveryWorker) logOwnerless() {
 // before the worker existed is never stranded.
 func (w *recoveryWorker) run() {
 	defer close(w.done)
+	defer w.releaseIdleBuffers()
 	stalls := 0
+	prevDecided := false
 	for {
 		again, err := w.round()
 		if w.ctx.Err() != nil {
 			return
 		}
-		if !errors.Is(err, errRecoveryBufferStalled) {
-			stalls = 0 // Only consecutive rounds that decided nothing count.
-		}
-		if errors.Is(err, errRecoveryBufferPartial) {
-			continue // The decided keys returned their buffers.
-		}
 		if errors.Is(err, errRecoveryBufferStalled) {
+			if prevDecided {
+				// An earlier chunk of this burst was decided, so the burst is
+				// partial, not a stall: reset the stall count and retry at
+				// once now that the decided chunk's buffers are back.
+				prevDecided = false
+				stalls = 0
+				continue
+			}
 			stalls++
 			if stalls < recoveryStallMax {
 				if !w.stallWait(stalls) {
@@ -258,6 +273,13 @@ func (w *recoveryWorker) run() {
 				}
 				continue
 			}
+		}
+		if !errors.Is(err, errRecoveryBufferStalled) {
+			stalls = 0 // Only consecutive rounds that decided nothing count.
+		}
+		if errors.Is(err, errRecoveryBufferPartial) {
+			prevDecided = true
+			continue // The decided keys returned their buffers.
 		}
 		if errors.Is(err, errRecoveryDestinationClosed) {
 			// The session already left Established: its close drops the owed
@@ -272,8 +294,11 @@ func (w *recoveryWorker) run() {
 			return
 		}
 		if again {
+			prevDecided = true
 			continue
 		}
+		prevDecided = false
+		w.releaseIdleBuffers()
 		select {
 		case <-w.ctx.Done():
 			return
@@ -309,36 +334,31 @@ func (w *recoveryWorker) retire(err error) {
 	_ = w.session.teardownAutomatic(message.NotifyCeaseOutOfResources, "")
 }
 
-// round decides every key owed when it started, one family and one bounded
-// chunk at a time. It reports again when a key of its snapshot is still owed
-// after its admission: left owed on a moved epoch, or on a candidate that
-// withdrew the key, re-owed with a source excluded, or re-owed because an
-// announcement reached the key since the snapshot. Each such retry needs a
-// merge, an exclusion or a new write of that key by a source since the
-// snapshot, so rounds are paced by those UPDATEs and cannot hot-loop on
-// their own.
+// round decides one bounded chunk of one family from the session's owed set.
+// It reports again when more owed keys remain in the table or a key of the
+// chunk is still owed after its admission: left owed on a moved epoch, or on
+// a candidate that withdrew the key, re-owed with a source excluded, or re-owed
+// because an announcement reached the key since the snapshot. Each such retry
+// needs a merge, an exclusion or a new write of that key by a source since the
+// snapshot, so rounds are paced by those UPDATEs and cannot hot-loop on their
+// own.
 func (w *recoveryWorker) round() (bool, error) {
-	owed := w.snapshot()
-	decided := false
-	for fam, keys := range owed {
-		for start := 0; start < len(keys); {
-			chunk := keys[start:min(start+recoveryChunkKeys(), len(keys))]
-			start += len(chunk)
-			err := w.decide(fam, chunk)
-			if errors.Is(err, errRecoveryBufferStalled) && decided {
-				// An earlier chunk of this round was decided, so the round
-				// is partial, not a stall.
-				return false, errRecoveryBufferPartial
-			}
-			if err != nil {
-				// A buffer shortage ends the round too: its undecided keys
-				// stay owed, and run starts the next round.
-				return false, err
-			}
-			decided = true
-		}
+	fam, chunk, more := w.snapshotChunk(w.snapshotBuf, recoveryChunkKeys())
+	if len(chunk) == 0 {
+		w.snapshotBuf = chunk[:0]
+		return false, nil
 	}
-	return w.stillOwed(owed), nil
+	defer func() {
+		clear(chunk)
+		w.snapshotBuf = chunk[:0]
+	}()
+	if err := w.decide(fam, chunk); err != nil {
+		return false, err
+	}
+	if more {
+		return true, nil
+	}
+	return w.stillOwedChunk(chunk), nil
 }
 
 // recoveryChunkKeys sizes the next lookup chunk: at most recoveryLookupKeysMax
@@ -351,50 +371,135 @@ func recoveryChunkKeys() int {
 	return max(1, min(recoveryLookupKeysMax, bufMuxStd.lendable()))
 }
 
-// snapshot copies the owed set of this session under the table mutex, and
-// clears each record's movers and its announced mark: a write after this
-// point is noted again. The excluded sources it asks with are the record's
-// minus its current announcers (adjOutOwed.electableExcluded).
-// It is taken before the source cuts are captured, so a withdrawal landing
-// between the two is either drained or recorded.
-func (w *recoveryWorker) snapshot() map[family.Family][]recoveryOwedKey {
+// snapshotChunk extracts up to limit owed keys of the first family encountered
+// for this session under the table mutex into dst, clearing movers and
+// announced ONLY for the extracted records. Unextracted records keep their
+// marks until their own chunk runs. more reports whether at least one other
+// owed record for this session remained unextracted. It runs immediately
+// before decide captures source cuts, so a withdrawal landing between the two
+// is either drained or recorded.
+func (w *recoveryWorker) snapshotChunk(dst []recoveryOwedKey, limit int) (family.Family, []recoveryOwedKey, bool) {
+	if limit <= 0 {
+		return family.Family{}, dst[:0], false
+	}
+	if w.session.tearingDown.Load() {
+		return family.Family{}, dst[:0], false
+	}
 	table := &w.peer.adjOut
 	table.mu.Lock()
 	defer table.mu.Unlock()
 
 	if table.session != w.session {
-		return nil
+		return family.Family{}, dst[:0], false
 	}
 	if len(table.owed) == 0 {
-		return nil
+		return family.Family{}, dst[:0], false
 	}
-	owed := make(map[family.Family][]recoveryOwedKey)
+	want := min(limit, len(table.owed))
+	if cap(dst) < want {
+		dst = make([]recoveryOwedKey, 0, want)
+	} else {
+		dst = dst[:0]
+	}
+	var fam family.Family
+	hasFam := false
+	more := false
 	for key, record := range table.owed {
 		if record.session != w.session {
 			continue
 		}
+		if !hasFam {
+			fam = record.family
+			hasFam = true
+		}
+		if record.family != fam {
+			more = true
+			if len(dst) >= limit {
+				break
+			}
+			continue
+		}
+		if len(dst) >= limit {
+			more = true
+			break
+		}
 		record.movers = record.movers[:0]
 		record.announced = false
-		owed[record.family] = append(owed[record.family], recoveryOwedKey{key: key, record: record,
-			epoch: record.epoch, excluded: record.electableExcluded()})
+		dst = append(dst, recoveryOwedKey{
+			key:      key,
+			record:   record,
+			epoch:    record.epoch,
+			excluded: record.electableExcluded(),
+		})
 	}
-	return owed
+	return fam, dst, more
 }
 
-// stillOwed reports whether any key of the snapshot is owed after the round.
-func (w *recoveryWorker) stillOwed(owed map[family.Family][]recoveryOwedKey) bool {
+// stillOwedChunk reports whether any key of chunk is still owed for this
+// session after its admission.
+func (w *recoveryWorker) stillOwedChunk(chunk []recoveryOwedKey) bool {
+	if w.session.tearingDown.Load() {
+		return false
+	}
 	table := &w.peer.adjOut
 	table.mu.Lock()
 	defer table.mu.Unlock()
 
-	for _, keys := range owed {
-		for i := range keys {
-			if table.owed[keys[i].key] != nil {
-				return true
-			}
+	if table.session != w.session {
+		return false
+	}
+	for i := range chunk {
+		if table.owed[chunk[i].key] != nil {
+			return true
 		}
 	}
 	return false
+}
+
+// takeAdmitKeys transfers ownership of a length-n recoveryAdmitKey slice from
+// the worker's reusable buffer and clears the worker's reference so early
+// context cancellation never races with an in-flight admission.
+func (w *recoveryWorker) takeAdmitKeys(n int) []recoveryAdmitKey {
+	buf := w.admitKeysBuf
+	w.admitKeysBuf = nil
+	if cap(buf) < n {
+		return make([]recoveryAdmitKey, n)
+	}
+	return buf[:n]
+}
+
+// takeItems transfers ownership of a zero-length, capacity-at-least-n fwdItem
+// slice from the worker's reusable buffer and clears the worker's reference.
+func (w *recoveryWorker) takeItems(n int) []fwdItem {
+	buf := w.itemsBuf
+	w.itemsBuf = nil
+	if cap(buf) < n {
+		return make([]fwdItem, 0, n)
+	}
+	return buf[:0]
+}
+
+// takeItemKeys transfers ownership of a zero-length, capacity-at-least-n int
+// slice from the worker's reusable buffer and clears the worker's reference.
+func (w *recoveryWorker) takeItemKeys(n int) []int {
+	buf := w.itemKeysBuf
+	w.itemKeysBuf = nil
+	if cap(buf) < n {
+		return make([]int, 0, n)
+	}
+	return buf[:0]
+}
+
+// releaseIdleBuffers drops reusable per-chunk buffers once the owed set has
+// drained so idle peers retain no peak burst capacity. reqKeysBuf's backing
+// array is not cleared in place because lookup observers may still inspect the
+// last buffered RecoveryRequest after the worker parks.
+func (w *recoveryWorker) releaseIdleBuffers() {
+	w.snapshotBuf = nil
+	w.reqKeysBuf = nil
+	w.admitKeysBuf = nil
+	w.itemsBuf = nil
+	w.itemKeysBuf = nil
 }
 
 // decide runs one lookup and one admission for a chunk of owed keys of one
@@ -406,7 +511,8 @@ func (w *recoveryWorker) decide(fam family.Family, chunk []recoveryOwedKey) erro
 	if w.session.tearingDown.Load() {
 		return nil // The table resets with the session; nothing stays owed.
 	}
-	admission := w.adapter.newRecoveryAdmission(w.ctx, w.peer, w.session, make([]recoveryAdmitKey, len(chunk)))
+	admitKeys := w.takeAdmitKeys(len(chunk))
+	admission := w.adapter.newRecoveryAdmission(w.ctx, w.peer, w.session, admitKeys)
 	stopped, err := drainRecoverySources(w.ctx, admission.sources.receipts)
 	if err != nil {
 		return err
@@ -418,8 +524,17 @@ func (w *recoveryWorker) decide(fam family.Family, chunk []recoveryOwedKey) erro
 	if err := command.Process.DrainEventsApplied(w.ctx); err != nil {
 		return err
 	}
+	if cap(w.reqKeysBuf) < len(chunk) {
+		w.reqKeysBuf = make([]ribevents.RecoveryKey, len(chunk))
+	} else {
+		prev := w.reqKeysBuf
+		w.reqKeysBuf = w.reqKeysBuf[:len(chunk)]
+		if len(chunk) < len(prev) {
+			clear(prev[len(chunk):])
+		}
+	}
 	request := ribevents.RecoveryRequest{Destination: w.peer.Settings().Address, DestinationOwner: w.peer.sourceOwner, Family: fam,
-		Keys: make([]ribevents.RecoveryKey, len(chunk))}
+		Keys: w.reqKeysBuf}
 	for i := range chunk {
 		// The snapshot's excluded set is a copy, so appending to it is safe.
 		request.Keys[i] = ribevents.RecoveryKey{NLRI: chunk[i].record.nlri,
@@ -456,6 +571,16 @@ func (w *recoveryWorker) decide(fam family.Family, chunk []recoveryOwedKey) erro
 	if err != nil {
 		return err
 	}
+	admission.items = w.takeItems(len(outcomes))
+	admission.itemKeys = w.takeItemKeys(len(outcomes))
 	sender := plugin.ProcessSender(command.Process.Name())
-	return w.adapter.admitRecovery(admission, outcomes, fam, sender)
+	reclaimItems, reclaimItemKeys, safe, err := w.adapter.admitRecovery(admission, outcomes, fam, sender)
+	if safe {
+		clear(reclaimItems)
+		w.itemsBuf = reclaimItems[:0]
+		w.itemKeysBuf = reclaimItemKeys[:0]
+		clear(admitKeys)
+		w.admitKeysBuf = admitKeys[:0]
+	}
+	return err
 }

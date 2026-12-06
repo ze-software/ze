@@ -541,6 +541,9 @@ func oweDeparture(destination *Peer, session *Session, batch *bgptypes.NLRIBatch
 		}
 		record := table.owe(key, session, batch.Family, raw)
 		record.exclude(departed)
+		// Initialize record.done lazily under table.mu; recoverNLRIBatch waits
+		// on it after table.mu is released.
+		_ = record.doneCh()
 		owed = append(owed, record)
 	}
 	return owed, nil
@@ -668,11 +671,17 @@ func (a *reactorAPIAdapter) lookupRecovery(ctx context.Context, request *ribeven
 
 // admitRecovery stages one outcome per owed key on the destination's forward
 // worker as one admission, and waits for it. Outcomes are in key order.
+// When safe is true (either pre-dispatch stall or after <-admission.done closed
+// with admission.err == nil), exclusive ownership of the staging slices
+// (reclaimItems, reclaimItemKeys) and admission.keys returned to the caller,
+// which may clear and reuse them for the next chunk. When safe is false (early
+// context cancellation, stopped pool, or fatal write error), the caller MUST
+// NOT touch or reuse those slices.
 // RFC 4271 Section 6: "Before the invalid routes are deleted from the system,
 // it advertises, to its peers, either withdraws for the routes marked as
 // invalid, or the new best routes before the invalid routes are deleted from
 // the system." Selection is the RIB's; export runs on the ordinary rail.
-func (a *reactorAPIAdapter) admitRecovery(admission *recoveryAdmission, outcomes []ribevents.RecoveryOutcome, fam family.Family, sender plugin.Sender) error {
+func (a *reactorAPIAdapter) admitRecovery(admission *recoveryAdmission, outcomes []ribevents.RecoveryOutcome, fam family.Family, sender plugin.Sender) ([]fwdItem, []int, bool, error) {
 	// On every pre-dispatch exit this producer MUST release staged references.
 	// After dispatch, releaseItem owns them and the single completion instead.
 	dispatched := false
@@ -696,32 +705,39 @@ func (a *reactorAPIAdapter) admitRecovery(admission *recoveryAdmission, outcomes
 			break
 		}
 		if err != nil {
-			return err
+			return nil, nil, false, err
 		}
 		admission.mark(k)
 	}
 	if len(admission.keys) == 0 {
-		return errRecoveryBufferStalled
+		// Never dispatched: defer releases any staged items before returning,
+		// and exclusive ownership stays on the recovery worker.
+		return admission.items, admission.itemKeys, true, errRecoveryBufferStalled
 	}
+	// Save the final staging slices before dispatch because releaseRecoveryItems
+	// sets admission.items = nil on the forward worker before closing done.
+	stagedItems := admission.items
+	stagedItemKeys := admission.itemKeys
 	// One queue entry decides every key under one writeMu hold, so a key
 	// with nothing to write is settled in the same section as its siblings.
 	dispatched = true
 	if !a.r.fwdPool.dispatchOverflow(fwdKey{peerAddr: admission.peer.Settings().PeerKey()},
 		&fwdItem{peer: admission.peer, recovery: admission}) {
-		return errForwardPoolStopped
+		return nil, nil, false, errForwardPoolStopped
 	}
 	select {
 	case <-admission.done:
 	case <-admission.ctx.Done():
-		return admission.ctx.Err()
+		// Forward worker may still own admission's slices; never reclaim.
+		return nil, nil, false, admission.ctx.Err()
 	}
 	if admission.err != nil {
-		return admission.err
+		return nil, nil, false, admission.err
 	}
 	if partial {
-		return errRecoveryBufferPartial
+		return stagedItems, stagedItemKeys, true, errRecoveryBufferPartial
 	}
-	return nil
+	return stagedItems, stagedItemKeys, true, nil
 }
 
 // releaseRecoveryTail releases the items staged for a key that was not
@@ -740,6 +756,7 @@ func (a *reactorAPIAdapter) releaseRecoveryItemsFrom(admission *recoveryAdmissio
 		}
 		a.r.fwdPool.releaseItem(&admission.items[i])
 	}
+	clear(admission.items[start:])
 	admission.items = admission.items[:start]
 }
 

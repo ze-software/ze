@@ -278,6 +278,20 @@ const (
 	recoveryPackWithdraw                     // Section packs adjacent staged recovery withdrawals of one family and demotion state.
 )
 
+// recoveryPackBufCapMax bounds the capacity of a scratch NLRI accumulation
+// buffer retained by recoveryPackBufPool (one RFC 8654 64 KiB extended UPDATE).
+const recoveryPackBufCapMax = 65536
+
+// recoveryPackBufPool reuses the scratch NLRI accumulation slice inside
+// recoveryBucketMerge. Packed bytes are copied into freshly sized UPDATE bodies
+// by finalizeRecoverySection before the buffer returns to the pool.
+var recoveryPackBufPool = sync.Pool{
+	New: func() any {
+		buf := make([]byte, 0, 4096)
+		return &buf
+	},
+}
+
 // recoveryBucketMerge returns the sections of a recovery admission that admit
 // decided to write, in staging order, with ADJACENT sections packed into
 // shared UPDATEs. Recovery stages one item per owed key, so without the pack
@@ -327,34 +341,62 @@ const (
 // RFC 8654 Section 2: "BGP Extended Messages have a maximum message size of
 // 65,535 octets."
 func recoveryBucketMerge(admission *recoveryAdmission, maxBodySize int) (sections []fwdItem, staged [][]int) {
+	var packed []byte // The NLRI pieces the last section packs so far.
+	bufPtr, pooled := recoveryPackBufPool.Get().(*[]byte)
+	if pooled {
+		packed = (*bufPtr)[:0]
+		defer func() {
+			if cap(packed) <= recoveryPackBufCapMax {
+				*bufPtr = packed[:0]
+				recoveryPackBufPool.Put(bufPtr)
+			}
+		}()
+	}
+
+	var flatStaged []int
+	secStart := 0
 	var lead bucketBodyParts // Parts of the last section's first member (announcements only).
-	var packed []byte        // The NLRI pieces the last section packs so far.
 	leadKind := recoveryPackNone
 	for j := range admission.items {
 		if !admission.writes(j) {
 			continue
 		}
+		if flatStaged == nil {
+			flatStaged = make([]int, 0, len(admission.items)-j)
+		}
 		item := &admission.items[j]
 		last := len(sections) - 1
 		if recoveryWithdrawShape(item) {
 			piece := item.recoveryWithdrawNLRI
+			addPath := recoveryWithdrawIsAddPath(admission, j)
 			// RFC 4271 Section 4.3, RFC 4760 Section 4: pack consecutive
-			// withdrawals of the same family and demotion state within the
-			// negotiated maximum UPDATE body size.
-			if leadKind == recoveryPackWithdraw &&
+			// non-ADD-PATH withdrawals of the same family and demotion state
+			// within the negotiated maximum UPDATE body size. ADD-PATH
+			// withdrawals stay alone, matching ADD-PATH announcements.
+			if !addPath && leadKind == recoveryPackWithdraw &&
 				recoveryWithdrawJoins(&sections[last], item) &&
 				recoveryWithdrawBodyLen(item.recoveryWithdrawFam, len(packed)+len(piece)) <= maxBodySize {
 				packed = append(packed, piece...)
-				staged[last] = append(staged[last], j)
+				flatStaged = append(flatStaged, j)
 				continue
 			}
 			if last >= 0 {
+				staged[last] = flatStaged[secStart:len(flatStaged):len(flatStaged)]
 				finalizeRecoverySection(&sections[last], leadKind, &lead, packed, len(staged[last]))
 			}
+			secStart = len(flatStaged)
+			flatStaged = append(flatStaged, j)
 			sections = append(sections, *item)
-			staged = append(staged, []int{j})
-			lead, leadKind = bucketBodyParts{}, recoveryPackWithdraw
-			packed = append(packed[:0], piece...)
+			staged = append(staged, nil)
+			if addPath {
+				sec := &sections[len(sections)-1]
+				finalizeRecoverySection(sec, recoveryPackWithdraw, &lead, piece, 1)
+				lead, leadKind = bucketBodyParts{}, recoveryPackNone
+				packed = packed[:0]
+			} else {
+				lead, leadKind = bucketBodyParts{}, recoveryPackWithdraw
+				packed = append(packed[:0], piece...)
+			}
 			continue
 		}
 		parts, piece, packs := recoveryPackParts(item)
@@ -365,14 +407,17 @@ func recoveryBucketMerge(admission *recoveryAdmission, maxBodySize int) (section
 		if packs && leadKind == recoveryPackAnnounce && recoveryPackJoins(&sections[last], item, &lead, &parts) &&
 			4+lead.attrLen+len(packed)+len(piece) <= maxBodySize {
 			packed = append(packed, piece...)
-			staged[last] = append(staged[last], j)
+			flatStaged = append(flatStaged, j)
 			continue
 		}
 		if last >= 0 {
+			staged[last] = flatStaged[secStart:len(flatStaged):len(flatStaged)]
 			finalizeRecoverySection(&sections[last], leadKind, &lead, packed, len(staged[last]))
 		}
+		secStart = len(flatStaged)
+		flatStaged = append(flatStaged, j)
 		sections = append(sections, *item)
-		staged = append(staged, []int{j})
+		staged = append(staged, nil)
 		if packs {
 			lead, leadKind = parts, recoveryPackAnnounce
 			packed = append(packed[:0], piece...)
@@ -382,6 +427,7 @@ func recoveryBucketMerge(admission *recoveryAdmission, maxBodySize int) (section
 		}
 	}
 	if last := len(sections) - 1; last >= 0 {
+		staged[last] = flatStaged[secStart:len(flatStaged):len(flatStaged)]
 		finalizeRecoverySection(&sections[last], leadKind, &lead, packed, len(staged[last]))
 	}
 	return sections, staged
@@ -406,6 +452,23 @@ func finalizeRecoverySection(section *fwdItem, kind recoveryPackKind, lead *buck
 	case recoveryPackUnspecified:
 		panic("BUG: recovery section finalized with unspecified pack kind")
 	}
+}
+
+// recoveryWithdrawIsAddPath reports whether admission item j withdraws an
+// ADD-PATH identifier (RFC 7911). ADD-PATH recovery withdrawals stay in
+// individual UPDATEs, matching ADD-PATH announcements above.
+func recoveryWithdrawIsAddPath(admission *recoveryAdmission, itemIdx int) bool {
+	if itemIdx >= len(admission.itemKeys) {
+		return false
+	}
+	keyIdx := admission.itemKeys[itemIdx]
+	if keyIdx < 0 {
+		return false
+	}
+	if keyIdx >= len(admission.keys) {
+		return false
+	}
+	return admission.keys[keyIdx].key.addPath
 }
 
 // recoveryWithdrawShape reports whether item is a staged recovery withdrawal

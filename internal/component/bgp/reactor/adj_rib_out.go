@@ -45,6 +45,9 @@ type adjRIBOut struct {
 	// (adjOutWrite.allow). Every reset of routes clears it: a record is framed
 	// for the session it was owed to.
 	owed map[adjOutKey]*adjOutOwed
+	// owedSlab allocates the adjOutOwed records owed points at in chunks;
+	// cleared when owed drains past adjRIBOutOwedReclaimThreshold or on dropOwed.
+	owedSlab adjRIBOutOwedSlab
 	// tombstones holds the keys of source-owned entries a write deleted
 	// outside a recovery decision, at a destination without ADD-PATH send:
 	// a candidate still in flight to this writer, or dropped on a generation
@@ -162,31 +165,27 @@ type adjOutExclusion struct {
 // worker. It names the destination session it was owed to, and carries a copy
 // of the destination-framed NLRI, because the writer's bytes are pooled. A key
 // keeps ONE record while it is owed: every later owe merges into it, so a
-// round deciding the key never loses an owe made while it ran. Every field is
-// read and written under adjRIBOut.mu.
+// round deciding the key never loses an owe made while it ran. Pointer-bearing
+// fields sit first to minimize GC ptrdata scanning. Every field is read and
+// written under adjRIBOut.mu (except nlri, which is immutable once the record
+// is published, and done after doneCh initializes it under adjRIBOut.mu).
 type adjOutOwed struct {
 	session *Session
-	family  family.Family
-	nlri    []byte
+	// nlri points into nlriInline for NLRIs up to len(nlriInline) octets
+	// (IPv4/IPv6 with or without 4-octet ADD-PATH Path ID, VPNv4), or a
+	// dedicated heap slice for longer NLRIs (e.g. FlowSpec, EVPN). Immutable
+	// after creation (apart from oweAnnouncementFraming before releasing mu).
+	nlri []byte
 	// excluded names the sources whose candidates the election skips, each
 	// up to its session bound: a departed source, and a chosen survivor whose
 	// session ended before its write. An owner withdrawal or a lifecycle
 	// removal excludes nobody. Bounded by the configured sources.
 	excluded []adjOutExclusion
-	// epoch moves whenever the question asked of the RIB changes (a source
-	// is excluded), so an admission answering an older question leaves the
-	// key owed for the next round instead of writing a stale answer.
-	epoch uint64
 	// movers are the owner identities of forwarded WITHDRAWALS of the key
 	// since the last round's snapshot. Only the chosen candidate's own
 	// withdrawal makes a decision's route dead, so the admission compares the
 	// candidate with this set. Bounded by the distinct paths that wrote.
 	movers []adjOutPath
-	// announced reports a forwarded or initial-replay ANNOUNCEMENT of the key
-	// since the last round's snapshot: a route the round's drain may not
-	// have applied. The admission still decides, and leaves the key owed with
-	// its epoch moved, so the next round elects with the newer route.
-	announced bool
 	// announcers are the source sessions that announced the key while it was
 	// owed. Unlike movers it is not cleared at snapshot and dies with the
 	// record: a round subtracts from excluded every source whose announcer is
@@ -195,16 +194,45 @@ type adjOutOwed struct {
 	// re-announcement reached the writer first, and after that new session
 	// ended under graceful restart. Bounded by the configured sources.
 	announcers []adjOutAnnouncer
-	// done is closed when the record leaves the owed set, whatever removed
-	// it: a decision, an originated announcement, or a table reset. A
-	// departure waits on it.
+	// done is allocated lazily by doneCh when a waiter (oweDeparture) needs
+	// completion notification, and closed when the record leaves the owed set,
+	// whatever removed it: a decision, an originated announcement, or a table
+	// reset. Nil when no waiter ever asked for it.
 	done chan struct{}
+	// epoch moves whenever the question asked of the RIB changes (a source
+	// is excluded), so an admission answering an older question leaves the
+	// key owed for the next round instead of writing a stale answer.
+	epoch  uint64
+	family family.Family
+	// announced reports a forwarded or initial-replay ANNOUNCEMENT of the key
+	// since the last round's snapshot: a route the round's drain may not
+	// have applied. The admission still decides, and leaves the key owed with
+	// its epoch moved, so the next round elects with the newer route.
+	announced bool
+	// nlriInline stores small destination-framed NLRIs inline inside the slab
+	// slot so owe avoids a per-prefix heap allocation. 24 octets covers IPv4,
+	// IPv6 /128, IPv4/IPv6 with 4-octet ADD-PATH Path ID (21 octets max), and
+	// VPNv4 without increasing struct size past 152 octets on 64-bit targets.
+	nlriInline [24]byte
 }
 
-// owe returns the key's record, creating it when the key is not owed. The
-// copy is deliberate: raw is the write's staging storage (adjOutWrite.stageOwe),
-// which the pooled writer reuses, and the record outlives the write. MUST be
-// called with mu held.
+// doneCh returns the record's completion channel, allocating it lazily on the
+// first waiter (oweDeparture). Explicit withdrawals and PATHS-LIMIT elections
+// never wait on a record, so leaving done nil avoids allocating a channel per
+// owed key. MUST be called with adjRIBOut.mu held.
+func (o *adjOutOwed) doneCh() <-chan struct{} {
+	if o.done == nil {
+		o.done = make(chan struct{})
+	}
+	return o.done
+}
+
+// owe returns the key's record, creating it from owedSlab when the key is not
+// owed. The copy is deliberate: raw is the write's staging storage
+// (adjOutWrite.stageOwe), which the pooled writer reuses, and the record
+// outlives the write. Small NLRIs copy into record.nlriInline with zero extra
+// heap allocation, and done stays nil until doneCh is called. MUST be called
+// with mu held.
 func (a *adjRIBOut) owe(key adjOutKey, session *Session, fam family.Family, raw []byte) *adjOutOwed {
 	if record := a.owed[key]; record != nil {
 		return record
@@ -212,8 +240,17 @@ func (a *adjRIBOut) owe(key adjOutKey, session *Session, fam family.Family, raw 
 	if a.owed == nil {
 		a.owed = make(map[adjOutKey]*adjOutOwed)
 	}
-	record := &adjOutOwed{session: session, family: fam, nlri: append([]byte(nil), raw...),
-		done: make(chan struct{})}
+	record := a.owedSlab.take(len(a.owed))
+	record.session = session
+	record.family = fam
+	if len(raw) > 0 {
+		if len(raw) <= len(record.nlriInline) {
+			n := copy(record.nlriInline[:], raw)
+			record.nlri = record.nlriInline[:n:n]
+		} else {
+			record.nlri = append([]byte(nil), raw...)
+		}
+	}
 	a.owed[key] = record
 	if len(a.owed) > a.peakOwed {
 		a.peakOwed = len(a.owed)
@@ -295,13 +332,20 @@ func (o *adjOutOwed) noteAnnouncer(owner adjOutPath, mover bool) {
 // or newer than the exclusion's bound. A current session's route for the
 // key is a valid candidate, a newer session's route that graceful restart
 // retained is one too, and the RIB already released or replaced the departed
-// session's paths unless GR retained them. The result is a fresh slice the
-// caller may append to. MUST be called with adjRIBOut.mu held.
+// session's paths unless GR retained them. Returns nil with zero allocations
+// when no excluded source applies; otherwise returns a fresh slice the caller
+// may append to. MUST be called with adjRIBOut.mu held.
 func (o *adjOutOwed) electableExcluded() []uint64 {
-	excluded := make([]uint64, 0, len(o.excluded))
+	if len(o.excluded) == 0 {
+		return nil
+	}
+	var excluded []uint64
 	for _, exclusion := range o.excluded {
 		if o.announcerLifts(exclusion) {
 			continue
+		}
+		if excluded == nil {
+			excluded = make([]uint64, 0, len(o.excluded))
 		}
 		excluded = append(excluded, exclusion.source)
 	}
@@ -351,7 +395,7 @@ func (o *adjOutOwed) moved(candidate adjOutPath) bool {
 }
 
 // removeOwed removes the key's record when it is still record, and completes
-// its waiters. MUST be called with mu held.
+// its waiters if any asked for doneCh. MUST be called with mu held.
 func (a *adjRIBOut) removeOwed(key adjOutKey, record *adjOutOwed) {
 	if record == nil {
 		return
@@ -360,12 +404,17 @@ func (a *adjRIBOut) removeOwed(key adjOutKey, record *adjOutOwed) {
 		return
 	}
 	delete(a.owed, key)
-	if len(a.owed) == 0 && a.peakOwed >= adjRIBOutReclaimThreshold {
-		a.owed = nil
-		a.peakOwed = 0
+	if len(a.owed) == 0 {
+		if a.peakOwed >= adjRIBOutOwedReclaimThreshold {
+			a.owed = nil
+			a.owedSlab.clear()
+			a.peakOwed = 0
+		}
 	}
 	a.outputCut++
-	close(record.done)
+	if record.done != nil {
+		close(record.done)
+	}
 }
 
 // dropOwed empties the owed set with the table it belongs to, and completes
@@ -376,9 +425,12 @@ func (a *adjRIBOut) dropOwed() {
 		a.outputCut++
 	}
 	for _, record := range a.owed {
-		close(record.done)
+		if record.done != nil {
+			close(record.done)
+		}
 	}
 	a.owed = nil
+	a.owedSlab.clear()
 	a.peakOwed = 0
 }
 

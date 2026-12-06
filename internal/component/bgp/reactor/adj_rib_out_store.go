@@ -75,3 +75,64 @@ func (s *adjRIBOutEntries) free(entry *adjRIBOutRoute) {
 func (s *adjRIBOutEntries) clear() {
 	*s = adjRIBOutEntries{}
 }
+
+// adjRIBOutOwedReclaimThreshold is the peak owed-map population at which
+// draining the owed set drops both the oversized map bucket array and the
+// active owed slab chunk.
+const adjRIBOutOwedReclaimThreshold = 1024
+
+// adjRIBOutOwedChunkMin and adjRIBOutOwedChunkMax bound the bump-allocated
+// slab chunk sizes for adjOutOwed records. Small steady-state cycles stay at
+// the minimum chunk size; mass withdrawals double up to the maximum so large
+// bursts allocate one chunk per 256 owed keys instead of one heap object per
+// key.
+const (
+	adjRIBOutOwedChunkMin = 16
+	adjRIBOutOwedChunkMax = 256
+)
+
+// adjRIBOutOwedSlab allocates adjOutOwed records in bump-allocated chunks.
+//
+// Individual slots are never reused in place: readers outside adjRIBOut.mu
+// (recoveryAdmission, recoveryBucketMerge, oweDeparture) may hold a
+// *adjOutOwed pointer or a slice into record.nlriInline after removeOwed
+// deletes the key from adjRIBOut.owed. Dropping the slab reference when the
+// owed set drains lets Go's GC keep any still-referenced chunk alive until
+// those readers finish and reclaim it immediately afterward, with zero data
+// races.
+//
+// Every method MUST be called with adjRIBOut.mu held. Not safe for concurrent
+// use.
+type adjRIBOutOwedSlab struct {
+	chunk   []adjOutOwed
+	cut     int
+	nextCap int
+}
+
+// take returns a fresh zeroed *adjOutOwed slot from the current chunk,
+// allocating a new chunk when full. liveCount is len(adjRIBOut.owed) before
+// inserting the new record: when zero, the next chunk resets to
+// adjRIBOutOwedChunkMin so small steady-state cycles stay compact; when
+// nonzero, chunk size doubles up to adjRIBOutOwedChunkMax for bulk bursts.
+func (s *adjRIBOutOwedSlab) take(liveCount int) *adjOutOwed {
+	if s.cut == len(s.chunk) {
+		size := adjRIBOutOwedChunkMin
+		if liveCount > 0 {
+			if s.nextCap > 0 {
+				size = min(s.nextCap*2, adjRIBOutOwedChunkMax)
+			}
+		}
+		s.chunk = make([]adjOutOwed, size)
+		s.cut = 0
+		s.nextCap = size
+	}
+	record := &s.chunk[s.cut]
+	s.cut++
+	return record
+}
+
+// clear drops the current slab reference so GC can reclaim it once all
+// outstanding pointers and inline-NLRI slices are released.
+func (s *adjRIBOutOwedSlab) clear() {
+	*s = adjRIBOutOwedSlab{}
+}
