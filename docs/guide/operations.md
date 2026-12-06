@@ -292,7 +292,8 @@ Every stop takes the same path: SIGTERM, Ctrl+C, `ze signal stop`,
 policy. Ze first lets a config commit already running finish, then runs the
 stop drain: each plugin that declared a drain budget is asked, in parallel, to
 make Ze unattractive to its neighbours before the sessions close, and Ze waits
-for the answers. The wait ends at the latest 60 s after the stop began. Only
+for the answers, for each plugin no longer than the budget it declared. The
+wait ends at the latest 60 s after the stop began. Only
 then does teardown start, and BGP sends Cease (Administrative Shutdown) to every
 peer. With no drain-registered plugin the stop is as fast as it was.
 

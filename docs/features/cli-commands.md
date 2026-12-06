@@ -123,7 +123,7 @@ cannot support, by name, before the command runs:
 
 ```
 show bgp rib status | count
-count cannot apply here: this command answers one document, and count acts on rows
+count cannot apply here: this command answers one document, and count acts on rows; to act on the rendered lines instead, use | text | count
 ```
 
 `ze help command "<path>" --json` lists the operators a declared command

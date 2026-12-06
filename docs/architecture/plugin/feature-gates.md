@@ -546,7 +546,7 @@ unknown backend refuses without inventing a writer or a build tag.
 <!-- source: internal/le/repo/inventory/registrations.go -- registrations.field, metadataField -->
 <!-- source: internal/le/plugin/gatedtable/gatedtable.go -- renderDataPlanes -->
 <!-- source: internal/component/plugin/registry/gated_plugins.go -- GatedDataPlaneWriter -->
-<!-- source: internal/component/plugin/server/startup_autoload.go -- appendDataPlaneWriter -->
+<!-- source: internal/component/plugin/server/startup_autoload.go -- appendDataPlaneWriterWithReason -->
 
 ### Refusing a root whose plugin is compiled out
 

@@ -118,7 +118,7 @@ environment {
 <!-- source: cmd/ze/hub/service_lg.go -- startLGService -->
 <!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
 <!-- source: cmd/ze/hub/lg_transport.go -- lgListenerConfigFrom -->
-<!-- source: cmd/ze/hub/main_reload.go -- lgCertificateName and the reload refusal -->
+<!-- source: internal/component/config/lg_transport.go -- ResolveEffectiveLG and the reload refusal -->
 <!-- source: cmd/ze/hub/listener_migrate.go -- updateLGTransport (rotation and protocol change without rebind) -->
 
 ### Authentication modes

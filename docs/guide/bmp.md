@@ -258,7 +258,7 @@ snapshots (`doctor-bmp-snapshot-aborted`), inert Loc-RIB monitoring
 doctor check (`bgp-bmp-runtime`). Run `ze show bmp collectors` or
 `ze show bmp sessions` to inspect the sessions.
 <!-- source: internal/component/bgp/plugins/bmp/bmp_locrib.go -- BMPPlugin.handleBestChange -->
-<!-- source: internal/component/bgp/plugins/bmp/doctor_runtime.go -- bmpRuntimeDoctorCheck -->
+<!-- source: internal/component/bgp/plugins/bmp/doctor_runtime.go -- BMPPlugin.runtimeDoctorCheck, bmpDoctorDeclarations -->
 <!-- source: internal/component/doctor/checks_recent_events.go -- checkRecentEvents, recentEventsDiagnostic -->
 
 If writing or queuing a BMP sender message fails for a collector, Ze increments

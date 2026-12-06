@@ -547,7 +547,7 @@ for these counters. The command process must not publish a second copy of
 daemon-owned observations.
 <!-- source: internal/plugins/crashes/register.go -- init -->
 <!-- source: internal/component/bgp/plugins/filter_path_asn/register.go -- init -->
-<!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- setMetricsRegistry, recordReject -->
+<!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- setMetricsRegistry, rejectCounter -->
 
 
 ### A plugin run in its own process
@@ -714,7 +714,7 @@ series count with the session count.
 
 <!-- source: internal/component/bgp/plugins/role/metrics.go -- recordDrop -->
 <!-- source: internal/component/bgp/plugins/role/otc.go -- decideOTCIngress, OTCEgressFilter -->
-<!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- recordReject -->
+<!-- source: internal/component/bgp/plugins/filter_path_asn/metrics.go -- rejectCounter -->
 
 A filter that rewrites a received route is the same case again: the route is
 the only trace of the rewrite. `bgp-filter-community` counts the values its

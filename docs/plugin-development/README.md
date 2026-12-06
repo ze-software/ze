@@ -305,6 +305,13 @@ its process that nothing reads. `Issue.Code` is a registered event code, and
 the engine refuses any other, a field past its bound, a raise flood and a new
 warning past the plugin's share of active warnings
 (`docs/architecture/api/process-protocol.md`, "Plugin problems").
+Unlike the other engine calls, `RaiseIssue` and `ClearIssue` may be called
+before startup ends, from `OnConfigure` or a worker it started: while `Run`
+drives the handshake the SDK holds them, in order, and sends them once the
+engine has accepted ready. Any other engine call made then is served only
+when it is a configure-safe operation; the engine answers every other one with
+an error, and startup goes on (`process-protocol.md`, "Engine calls between
+configure and ready").
 
 ### Lifecycle
 
