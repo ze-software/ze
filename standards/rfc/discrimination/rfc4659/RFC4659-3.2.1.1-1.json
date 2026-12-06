@@ -3,7 +3,7 @@
     "rid": "RFC4659-3.2.1.1-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc4659_configured_ipv6_transport_integration_linux_test.go::TestRFC4659ConfiguredIPv6TransportNextHopWire",
-    "unit-sha": "1f8a4b77478462b3",
+    "unit-sha": "7521de13c4f76d27",
     "claim-sha": "2b90ef467a3004c4",
     "route": "revert",
     "producer": "internal/component/bgp/message/update_build_vpn.go::buildMPReachVPN",

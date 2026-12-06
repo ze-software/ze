@@ -150,7 +150,8 @@ func TestRFC4659ConfiguredIPv6TransportNextHopWire(t *testing.T) {
 				defer func() {
 					cancel()
 					select {
-					case <-done:
+					case err := <-done:
+						t.Logf("done delivered: %v", err)
 					case <-time.After(5 * time.Second):
 						t.Error("recipient Session did not stop")
 					}
