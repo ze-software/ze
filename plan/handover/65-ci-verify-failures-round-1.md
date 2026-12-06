@@ -443,3 +443,82 @@ forked rib/static duplicate `show rib`, fib replay/IPv6 default tests, IPsec
 out-of-sa notify, interop suite 9000s bound, QEMU guest lacks git, hosted-kernel
 PPPoE integration tests. Owner: perf record on the Mac (`./le setup docker host
 start`, then `./le perf record evidence`), push.
+
+## Session 5 state (2026-12-06)
+
+Landed 17 commits (each with scoped test evidence and judge approvals where
+owed):
+- CodeQL alerts #583 (`go/bad-redirect-check` at `return_to.go:48`) and #571
+  (`go/unvalidated-url-redirection` at `lg/auth.go:359`): `705a14cb0c` restores
+  explicit second-byte `/` and `\` checks in `IsSameOriginPath` alongside the
+  full-string scan and adds `url.Parse` (`Scheme`/`Host`/`Hostname`/`Opaque`
+  empty) returning `parsed.RequestURI()` in `SanitizeReturnTo` (also rejects
+  malformed percent-escapes). Verified in `httpsession`, `lg`, and `web`.
+- `ecd42cece8` (`lg` pageAssets + gosec annotations), `a21d8fe275`
+  (`policychain` grouped reporting, withdrawal rule, `filter_prefix` parity
+  edits applied & judged, `SameMembers`), `3182731f8f` (`ddos/flowspec`
+  plugin-protocol event delivery), `1526108405` (`command` pipe column ordering
+  and ambiguity fix text), `68470e89d4` (`le/repo/changed` reverse-walk stop at
+  test-only importers), `35ce3a6a83` (`le/doc` unified consistency check +
+  IS-IS emit-wiring allowlist), `ff16058291` (`cmd/ze/install` lazy root
+  registration), `913191b197` (`engine.OnStarted`), `c7d87ce282` (`hub`
+  operational SSH welcome + PTY fixtures), `5c46413ffc` (policy unit tests +
+  5 verified policy `.ci` tests), `c4337c1844` (`bus-send-allow-list-namespaces`
+  + exemption), `7044567e1d` (`ddos-flowspec-stopped-orphan-doctor.ci`, fresh
+  judge), `4634c02717` (`bmp-receiver-bind-conflict-external.ci` + 3
+  `bgp-best-route-start-*.ci`).
+- `639ee524cb` (165 files): BGP `*NLRIBatch` pointer helpers, `rr` retired-
+  target settlement, rewritten `rr/receive_owner_test.go` exercising the live
+  `handleStateDown->sendDeparture->releaseEndedSource` path (honoring judge
+  refusal of the earlier `stopDepartures()` rewrite), `doRemovePeer`,
+  `gr`/`rs`/`cmd` lint + 3 `doctor-coverage` fixes, `.golangci.yml`, and 8
+  re-recorded reactor RFC discrimination proofs. **HEAD now compiles
+  `internal/component/bgp/reactor` tests cleanly again.**
+- `2ba3fc843b` (75 files): ~65 lab fixtures through `answerQuery` +
+  `TestEndpointFixturesAnswerDeclarationQuery`, `leArgv`, `register_stop_fence`,
+  managed-fleet readiness poll `waitHubServesFleet`, and promoted
+  `prefix-filter-rule-order.ci` (fixed `192.0.2.0/24` to `NEXT_HOP=1.1.1.2` so
+  ingress coalescing in `session_read.go` keeps the two UPDATEs separate)
+  removing `prefix-filter-entry-order.ci` and `p12PrefixEntryOrder`.
+- `458976014d` (58 files): `plugin/server`, `l2tp`, `hub` readiness hold
+  (`HoldPostStartup` / `announceReadyAfterSubsystems`), early plugin calls,
+  command timeouts + Stage 1 check, per-plugin drain budgets, whole-daemon
+  teardown (`TearingDown` / `SealOriginOwner`), `lookupCommandHelp` operator
+  errors, and companion docs.
+
+Still uncommitted in the working tree for next pass:
+- `bgp/format` `*RawMessage` pointer set (`internal/component/bgp/format/*`,
+  `bgp/event_attr_test.go`, `bgp/server/events*.go`, `exabgp/bridge/*`,
+  `plugins/exabgp/wrapper_base64_test.go`, `plugin/process/recovery_sent_observer_test.go`,
+  and the `format.AppendMessage` test callers in `reactor`/`rr`/`rs`/`adj_rib_in`/`rib` —
+  wait for concurrent `rib` refactor to finish settling or commit cleanly once
+  `forward_next_hop.go` compiles).
+- `peer_static_wire.go` `unparam` (`prefixSIDAllowed`) + its 2 RFC test files
+  (`draft_ietf_idr_linklocal_capability_announce_test.go`,
+  `rfc2545_own_link_local_red_test.go`, already RFC-approved in `b40ddfa1`,
+  owes 5 `./le rfc record` runs) + Linux-only `rfc4659_configured_ipv6_transport_integration_linux_test.go`.
+- Config validation speed (`internal/component/config/*`, `bgp/config/*`,
+  `pki/local_ca_validation.go`, `validate_registry_clone_test.go`) — run
+  `TestRepositoryConfigsValidate` timed and land.
+- Remaining judged working-tree test edits: `test/editor/*` (7), `test/install/*`
+  (2), `test/ui/*` (5) + `ui_fixture_*`, `test/plugin/*` (7 edited in place),
+  `test/web/graphical-prefix-key-path.wb`, plus `bgp_best_route_origin_distance.go`,
+  `misc_fixture_observers.go`, `rfc8212_reload_fault.go`.
+- Remaining drafts in `test/draft/plugin/` and `test/draft/web/`:
+  `filter-wire-match-conditions-one-instance.ci` (needs-linux/QEMU),
+  `export-chain-nexthop-precedence.ci` and `wellknown-no-advertise-egress.ci`
+  (needs-linux/QEMU + 4 RFC1997 re-records), `enum-refusal-daemon-start*`,
+  `bgp-bfd-profile-undefined-boot`, `bgp-listen-privileged-port-refused`,
+  `llnh-refuses-without-link-local`, `kernel-capability-unused-starts`,
+  `rpki-renamed-block-pki`, `session-editor-commit-{force,verify}`,
+  `exabgp-script-exit`, `bus-route-ownership`, `drain-plugin-never-replies`,
+  `diag-correlation-and-watchdog`, and the 5 `test/draft/web/*.wb` drafts.
+- YANG `ze-raw-cmd` imports in `cmd/{announce,cache,update}/yang/` (`./le yang glue update`),
+  lint outside bgp (~256 files), web goldens, doc-drift ledger deletion
+  (`remove plan/doc-reviewed/5d346469.md`), and final `hookSourcesDigest`
+  re-seal.
+- Approval ledger cleanup owed once concurrent session's `forward_next_hop.go:1264`
+  (`f.isIBGP undefined`) compiles: drop spent rows from
+  `tmp/commit-rfc-approved-{a81aa2ee,b40ddfa1}.md` and
+  `tmp/commit-weakening-approved-{a81aa2ee,b40ddfa1}.md` (commits `639ee524cb`,
+  `2ba3fc843b`, `458976014d` landed cleanly).
