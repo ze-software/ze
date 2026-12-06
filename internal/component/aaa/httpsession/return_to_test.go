@@ -45,6 +45,7 @@ func TestSanitizeReturnToAndCurrentURL(t *testing.T) {
 			{"encoded tab kept", "/show/%09x/", "/show/%09x/"},
 			{"encoded slash kept", "/%2F/evil.example/", "/%2F/evil.example/"},
 			{"encoded backslash kept", "/%5Cevil.example/", "/%5Cevil.example/"},
+			{"malformed percent-escape refused", "/%zz/evil.example/", "/"},
 			{"query with space and colon kept", "/lg/search?prefix=10.0.0.0/24&q=a b:c", "/lg/search?prefix=10.0.0.0/24&q=a b:c"},
 			{"relative no slash", "show/bgp/", "/"},
 			{"login path exact", "/login", "/"},
