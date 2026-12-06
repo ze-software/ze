@@ -888,6 +888,20 @@ $ kill -TERM $(pgrep -f "ze start config.conf")
 
 ---
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| `golang.org/x/sys/unix.Capset` and `unix.Prctl` invoke single-thread `RawSyscall`/`Syscall6` on Linux, whereas Go's `syscall.Setgroups`, `syscall.Setgid`, and `syscall.Setuid` apply across all OS threads through `syscall.AllThreadsSyscall`. | vendor/golang.org/x/sys/unix/zsyscall_linux.go Capset, vendor/golang.org/x/sys/unix/zsyscall_linux.go Prctl, vendor/golang.org/x/sys/unix/syscall_linux.go PrctlRetInt | verified: read vendored `golang.org/x/sys v0.50.0` and Go 1.27.4 `syscall/syscall_linux.go` (`AllThreadsSyscall`) | 2026-12-06 |
+| `plugin.StartChild` starts a permanently locked OS thread (`runSpawner`) on the first plugin fork during `joinDeclaredPlugins` / `eng.Start`, before `dropPrivileges` runs in `runYANGConfig`, so per-thread capability syscalls miss `runSpawner` and other worker threads. | internal/component/plugin/sysproc_linux.go runSpawner, cmd/ze/hub/main.go runYANGConfig | verified: read `runSpawner` (`runtime.LockOSThread`) and `runYANGConfig` startup call order | 2026-12-06 |
+| `CAP_BPF` is Linux capability bit 39 (`>= 32`), which sits in word 1 (`data[1]`, bit `1 << 7`) of Linux's two-word `LINUX_CAPABILITY_VERSION_3` `[2]unix.CapUserData` array. | internal/core/privilege/capabilities.go daemonCapabilities | verified: read `daemonCapabilities` bit declaration and `capabilities_linux_test.go` (`unix.CAP_BPF`) | 2026-12-06 |
+| When a thread switches real, effective, and saved UID from 0 to all non-zero values, Linux's `cap_emulate_setxuid` clears `cap_ambient` unconditionally, clears `cap_effective` when `euid` leaves 0, and clears `cap_permitted` unless `SECURE_KEEP_CAPS` is set (`PR_SET_KEEPCAPS` sets or clears `SECURE_KEEP_CAPS` and returns `-EPERM` if `SECURE_KEEP_CAPS_LOCKED` is set). | https://github.com/torvalds/linux v7.3 security/commoncap.c cap_emulate_setxuid, https://github.com/torvalds/linux v7.3 security/commoncap.c cap_task_prctl | verified: read `cap_emulate_setxuid`, `cap_task_fix_setuid`, and `cap_task_prctl` (`PR_SET_KEEPCAPS`) in Linux `v7.3` `security/commoncap.c` | 2026-12-06 |
+| Linux's `cap_capset` requires `new->cap_inheritable` to be a subset of `old->cap_inheritable \| old->cap_bset` unconditionally (even with `CAP_SETPCAP`), requires `new->cap_inheritable` to be a subset of `old->cap_inheritable \| old->cap_permitted` without `CAP_SETPCAP`, requires `new->cap_permitted` to be a subset of `old->cap_permitted`, and requires `new->cap_effective` to be a subset of `new->cap_permitted`. | https://github.com/torvalds/linux v7.3 security/commoncap.c cap_capset | verified: read `cap_capset` whole in Linux `v7.3` `security/commoncap.c` | 2026-12-06 |
+| Linux's `PR_CAP_AMBIENT` with `PR_CAP_AMBIENT_RAISE` returns `-EPERM` unless the capability is raised in both `cap_permitted` and `cap_inheritable` and `SECURE_NO_CAP_AMBIENT_RAISE` is not set. | https://github.com/torvalds/linux v7.3 security/commoncap.c cap_task_prctl | verified: read `cap_task_prctl` (`PR_CAP_AMBIENT`) whole in Linux `v7.3` `security/commoncap.c` | 2026-12-06 |
+| Linux's `PR_CAPBSET_DROP` checks `ns_capable(current_user_ns(), CAP_SETPCAP)` and returns `-EPERM` when the thread does not hold `CAP_SETPCAP` in its effective set. | https://github.com/torvalds/linux v7.3 security/commoncap.c cap_prctl_drop | verified: read `cap_prctl_drop` whole in Linux `v7.3` `security/commoncap.c` | 2026-12-06 |
+
+---
+
 ## Related Documents
 
 - [Core Design](core-design.md) - Canonical architecture (describes in-process mode)
