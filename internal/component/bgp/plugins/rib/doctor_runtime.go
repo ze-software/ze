@@ -505,17 +505,46 @@ func (r *RIBManager) reportForwardRefused(op, peerSelector, action string, err e
 		issuequeue.Outcome(reportErr))
 }
 
+// reportRecoveryDestinationUntracked logs and raises a transient issue when
+// ADD-PATH source-DOWN recovery queries a destination that has never delivered
+// sent-route events to bgp-rib. Safe while holding peerMu.
+func (r *RIBManager) reportRecoveryDestinationUntracked(dest netip.Addr, destOwner uint64, fam family.Family, keyCount int) {
+	destStr := unknownPeerLabel
+	if dest.IsValid() {
+		destStr = dest.String()
+	}
+	fix := peerDetailFix(destStr)
+	famStr := fam.String()
+	var msgBuf textbuf.Buffer
+	msgBuf.Str("bgp-rib: source-DOWN ADD-PATH recovery for destination ").Str(destStr).
+		Str(" family ").Str(famStr).
+		Str(" found no sent-route inventory (").Int(int64(keyCount)).
+		Str(" key(s)); destination is not attached to bgp-rib so ADD-PATH withdrawals cannot be named and stale routes may remain until the peer resets")
+	msg := msgBuf.String()
+	var subjBuf textbuf.Buffer
+	subject := subjBuf.Str(destStr).Byte('/').Str(famStr).String()
+	reportErr := raiseTransientIssue(r.issues, codeDoctorBGPRecoveryDestinationUntracked, subject, msg, fix)
+	logger().Warn(msg,
+		"code", codeDoctorBGPRecoveryDestinationUntracked,
+		"destination", destStr,
+		"destination-owner", destOwner,
+		"family", famStr,
+		"keys", keyCount,
+		"fix", fix,
+		issuequeue.Outcome(reportErr))
+}
+
 // runtimeHealthDoctorCheck reports live bgp-rib runtime health findings.
 // Safe for concurrent use; reads in-memory state and makes no engine RPCs.
 func (r *RIBManager) runtimeHealthDoctorCheck() []rpc.DoctorCheckDiagnostic {
-	var findings []rpc.DoctorCheckDiagnostic
-	findings = append(findings, r.unstorableFamilyDiagnostics()...)
-	findings = append(findings, r.nlriSplitDiagnostics()...)
-	findings = append(findings, r.gateUnannouncedDiagnostics()...)
-	findings = append(findings, r.bestChangeUntrackedDiagnostics()...)
-	findings = append(findings, r.nextHopSelfExcludedDiagnostics()...)
-	findings = append(findings, r.sessionReadyFailedDiagnostics()...)
-	return findings
+	return slices.Concat(
+		r.unstorableFamilyDiagnostics(),
+		r.nlriSplitDiagnostics(),
+		r.gateUnannouncedDiagnostics(),
+		r.bestChangeUntrackedDiagnostics(),
+		r.nextHopSelfExcludedDiagnostics(),
+		r.sessionReadyFailedDiagnostics(),
+	)
 }
 
 func (r *RIBManager) unstorableFamilyDiagnostics() []rpc.DoctorCheckDiagnostic {

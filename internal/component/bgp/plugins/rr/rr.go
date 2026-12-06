@@ -482,6 +482,11 @@ func (rr *routeReflector) reportUpdateFailure(peerSelector, command string, err 
 			"peer", peerSelector, "command", command, "error", err)
 		return
 	}
+	if isNoEstablishedPeersError(err) {
+		logger().Debug("update-route skipped (no established peers to forward to)",
+			"peer", peerSelector, "command", command, "error", err)
+		return
+	}
 	fix := peerDetailFix(peerSelector)
 	peerLabel := peerSelector
 	if peerLabel == "" {
@@ -534,6 +539,15 @@ func isConnectionError(err error) bool {
 	return strings.Contains(msg, "broken pipe") ||
 		strings.Contains(msg, "connection reset") ||
 		strings.Contains(msg, "use of closed network connection")
+}
+
+// isNoEstablishedPeersError reports whether err indicates the normal transient
+// state where no destination peer is established to receive a reflected route.
+// RPC errors cross a string boundary, so errors.Is cannot unwrap them.
+func isNoEstablishedPeersError(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "no established peers to forward to") ||
+		strings.Contains(msg, "no established peers match destinations")
 }
 
 // handleStructuredState processes state events from DirectBridge.

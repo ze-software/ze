@@ -526,3 +526,51 @@ func TestBGPPluginRuntimeChecksAnswerBothTransports(t *testing.T) {
 		})
 	}
 }
+
+// TestReportUpdateFailureNoEstablishedPeersLogsAtDebug proves that forwarding
+// when no destination peers are established logs at Debug without raising a
+// transient doctor issue, while transport errors still log at Warn and real
+// engine refusals still log at Error under doctor-bgp-forward-refused.
+//
+// VALIDATES: spec-bgp-one-off-defects-2-bgp-plugins AC-4 (rr/rr.go).
+// PREVENTS: normal empty-destination state escalating to ERROR and burying
+// actionable engine refusals.
+func TestReportUpdateFailureNoEstablishedPeersLogsAtDebug(t *testing.T) {
+	logs := &doctorSyncBuf{}
+	prev := logger()
+	setLogger(slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { setLogger(prev) })
+
+	rr := &routeReflector{
+		peers:       make(map[peerIdentity]*peerState),
+		withdrawals: make(map[string]map[withdrawalKey]withdrawalInfo),
+	}
+	pub, q := startRRDoctorQueue(t, rr)
+
+	rr.reportUpdateFailure("*", "cached 1", errors.New("no established peers to forward to"))
+	rr.reportUpdateFailure("*", "cached 2", errors.New("forward-cached: no established peers match destinations"))
+	q.Flush()
+
+	assert.Empty(t, pub.snapshot(), "empty-destination state must not raise a transient doctor issue")
+	emptyOut := logs.String()
+	assert.Contains(t, emptyOut, "level=DEBUG")
+	assert.Contains(t, emptyOut, "no established peers to forward to")
+	assert.Contains(t, emptyOut, "no established peers match destinations")
+	assert.NotContains(t, emptyOut, "level=WARN")
+	assert.NotContains(t, emptyOut, "level=ERROR")
+
+	rr.reportUpdateFailure("192.0.2.20", "cached 3", errors.New("write tcp: broken pipe"))
+	rr.reportUpdateFailure("192.0.2.21", "cached 4", errors.New("bus permission denied"))
+	q.Flush()
+
+	issues := pub.snapshot()
+	require.Len(t, issues, 2)
+	assert.Equal(t, codeDoctorBGPForwardRefused, issues[0].Code)
+	assert.Equal(t, codeDoctorBGPForwardRefused, issues[1].Code)
+
+	fullOut := logs.String()
+	assert.Contains(t, fullOut, "level=WARN")
+	assert.Contains(t, fullOut, "peer disconnected")
+	assert.Contains(t, fullOut, "level=ERROR")
+	assert.Contains(t, fullOut, "bus permission denied")
+}

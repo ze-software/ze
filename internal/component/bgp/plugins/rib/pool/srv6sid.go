@@ -5,6 +5,8 @@ package pool
 
 import (
 	"net/netip"
+
+	"github.com/ze-software/ze/internal/core/family"
 )
 
 // SRv6 Prefix-SID TLV types (RFC 9252 Section 3.1).
@@ -42,21 +44,63 @@ func ExtractSRv6SID(prefixSIDValue []byte) netip.Addr {
 }
 
 // ExtractSRv6SIDFull parses the BGP Prefix-SID attribute and returns the
-// SRv6 SID along with transposition parameters. Use this when the caller
-// needs to apply transposition (VPN/EVPN SAFIs where label carries SID bits).
+// SRv6 SID along with transposition parameters, consulting both L3 and L2
+// Service TLVs without family filtering. Callers that know the route's address
+// family MUST use ExtractSRv6SIDForFamily so L3 routes read only L3 Service
+// TLVs and L2 routes read only L2 Service TLVs.
 //
 // Only the first SRv6 L3 Service TLV and the first SRv6 L2 Service TLV are
 // read. A later instance of a type already met is skipped whatever it holds,
 // so a first instance with no valid SID leaves that type with no SID rather
-// than handing the question to the second. When the first L3 instance holds
-// no valid SID, the first L2 instance is still consulted: the sentences below
-// each bind one type.
+// than handing the question to the second.
 //
 // The SID Structure Sub-Sub-TLV is judged here, family-free: a SID whose
 // structure fails a Section 3.2.1 condition is answered as no SID. The
 // family-bound checks (label width, Transposition Scheme applicability) are
 // the caller's, because the attribute does not carry the route family.
 func ExtractSRv6SIDFull(prefixSIDValue []byte) SRv6SIDResult {
+	return extractSRv6SID(prefixSIDValue, true, true)
+}
+
+// ExtractSRv6SIDForFamily parses the BGP Prefix-SID attribute and returns the
+// SRv6 SID along with transposition parameters for routes of fam, reading only
+// the RFC 9252 Service TLV type applicable to fam without falling through
+// between L3 and L2 Service TLVs.
+//
+// RFC 9252 Section 5.1: "The SRv6 Service SID is encoded as part of the SRv6 L3 Service TLV."
+// RFC 9252 Section 5.2: "The SRv6 Service SID is encoded as part of the SRv6 L3 Service TLV."
+// RFC 9252 Section 5.3: "SRv6 Service SID is encoded as part of the SRv6 L3 Service TLV."
+// RFC 9252 Section 5.4: "The SRv6 Service SID is encoded as part of the SRv6 L3 Service TLV."
+// RFC 9252 Section 6.1.1: "A Service SID enclosed in an SRv6 L2 Service TLV within the BGP Prefix-SID attribute is advertised along with the A-D route."
+// RFC 9252 Section 7: "If multiple instances of the SRv6 L3 Service TLV are encountered, all but the first instance MUST be ignored."
+// RFC 9252 Section 7: "If multiple instances of the SRv6 L2 Service TLV are encountered, all but the first instance MUST be ignored."
+func ExtractSRv6SIDForFamily(fam family.Family, prefixSIDValue []byte) SRv6SIDResult {
+	wantL3, wantL2 := serviceTLVFlagsForFamily(fam)
+	if !wantL3 && !wantL2 {
+		return SRv6SIDResult{}
+	}
+	return extractSRv6SID(prefixSIDValue, wantL3, wantL2)
+}
+
+// serviceTLVFlagsForFamily reports which RFC 9252 Service TLV type applies to fam.
+// Both flags are false for families that carry no RFC 9252 SRv6 Service TLV.
+func serviceTLVFlagsForFamily(fam family.Family) (wantL3, wantL2 bool) {
+	switch fam {
+	case family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIVPN},
+		family.Family{AFI: family.AFIIPv6, SAFI: family.SAFIVPN},
+		family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIUnicast},
+		family.Family{AFI: family.AFIIPv6, SAFI: family.SAFIUnicast},
+		family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIMPLSLabel},
+		family.Family{AFI: family.AFIIPv6, SAFI: family.SAFIMPLSLabel}:
+		return true, false
+	case family.Family{AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN}:
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+func extractSRv6SID(prefixSIDValue []byte, wantL3, wantL2 bool) SRv6SIDResult {
 	var seenL3, seenL2 bool
 	off := 0
 	for off+3 <= len(prefixSIDValue) {
@@ -70,6 +114,9 @@ func ExtractSRv6SIDFull(prefixSIDValue []byte) SRv6SIDResult {
 		off += tlvLen
 		switch tlvType {
 		case tlvTypeSRv6L3Service:
+			if !wantL3 {
+				continue
+			}
 			// RFC 9252 Section 7: "If multiple instances of the SRv6 L3 Service
 			// TLV are encountered, all but the first instance MUST be ignored."
 			if seenL3 {
@@ -77,6 +124,9 @@ func ExtractSRv6SIDFull(prefixSIDValue []byte) SRv6SIDResult {
 			}
 			seenL3 = true
 		case tlvTypeSRv6L2Service:
+			if !wantL2 {
+				continue
+			}
 			// RFC 9252 Section 7: "If multiple instances of the SRv6 L2 Service
 			// TLV are encountered, all but the first instance MUST be ignored."
 			if seenL2 {

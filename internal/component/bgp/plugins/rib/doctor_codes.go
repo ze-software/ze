@@ -40,6 +40,9 @@ const (
 	// codeDoctorBGPForwardRefused fires when the BGP engine refuses an
 	// update-route or dispatch peer-action request.
 	codeDoctorBGPForwardRefused = "doctor-bgp-forward-refused"
+	// codeDoctorBGPRecoveryDestinationUntracked fires when ADD-PATH source-DOWN
+	// recovery queries a destination that has no sent-route inventory in bgp-rib.
+	codeDoctorBGPRecoveryDestinationUntracked = "doctor-bgp-recovery-destination-untracked"
 
 	exampleShowDoctor     = "ze show doctor"
 	exampleDoctorJSON     = "ze doctor --json"
@@ -169,6 +172,15 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"and verify the destination peer session and bus permissions.",
 		Examples: []string{exampleDoctorJSON, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPForwardRefused},
 	},
+	{
+		Code:  codeDoctorBGPRecoveryDestinationUntracked,
+		Title: "BGP ADD-PATH recovery destination has no sent-route inventory in bgp-rib",
+		Description: "Source-DOWN ADD-PATH recovery asked bgp-rib for the path identifiers advertised to a destination " +
+			"peer that has never delivered sent-route events to bgp-rib, so no ADD-PATH withdrawal identifiers could be " +
+			"named and the destination may retain stale routes from the departed source. Attach the destination peer " +
+			"to bgp-rib for sent updates or reset the destination session to clear stale routes.",
+		Examples: []string{exampleShowDoctor, exampleShowErrors, exampleShowDiagPrefix + codeDoctorBGPRecoveryDestinationUntracked},
+	},
 }
 
 // doctorEventCodes declares the transient report-bus event codes this package raises.
@@ -178,6 +190,7 @@ var doctorEventCodes = []diagnostic.EventCode{
 	{Code: codeDoctorBGPInjectNoSession},
 	{Code: codeDoctorBGPSessionReadyFailed},
 	{Code: codeDoctorBGPForwardRefused},
+	{Code: codeDoctorBGPRecoveryDestinationUntracked},
 }
 
 // registerDoctorCodes registers this package's doctor diagnostic codes.

@@ -48,7 +48,13 @@ func (r *RIBManager) recoveryRoutes(request ribevents.RecoveryRequest) ([]ribeve
 		// RFC 7911 Section 3: ADD-PATH already advertised the surviving paths,
 		// so no election runs; each excluded source's sent identifiers,
 		// including zero, are withdrawn. A limited request elects below.
-		if err := recoverySentAddPathLocked(&request, identities, r.ribOut[request.DestinationOwner][request.Family], outcomes); err != nil {
+		entries := r.ribOut[request.DestinationOwner][request.Family]
+		if entries == nil {
+			if _, seen := r.ribOutMultipleIDs[request.DestinationOwner][request.Family]; !seen {
+				r.reportRecoveryDestinationUntracked(request.Destination, request.DestinationOwner, request.Family, len(request.Keys))
+			}
+		}
+		if err := recoverySentAddPathLocked(&request, identities, entries, outcomes); err != nil {
 			return nil, err
 		}
 		return outcomes, nil

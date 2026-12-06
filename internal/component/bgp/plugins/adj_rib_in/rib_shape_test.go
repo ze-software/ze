@@ -91,21 +91,8 @@ const (
 func declareShapes(t *testing.T) {
 	t.Helper()
 
-	decls := commandDecls()
-	declared := make([]command.PluginShape, 0, len(decls))
-	for i := range decls {
-		if decls[i].Shape == "" {
-			continue
-		}
-		shape, known := command.ParseAnswerShape(decls[i].Shape)
-		require.True(t, known, "%s declares shape %q, which Stage 1 refuses", decls[i].Name, decls[i].Shape)
-		declared = append(declared, command.PluginShape{
-			Command:       decls[i].Name,
-			Shape:         shape,
-			Columns:       command.ColumnOrder(decls[i].Columns),
-			AddressFields: decls[i].AddressFields,
-		})
-	}
+	declared, err := command.PluginShapesFromDecls(commandDecls())
+	require.NoError(t, err)
 	require.NoError(t, command.RegisterPluginShapes(pluginShapeOwner, declared))
 	t.Cleanup(func() { command.UnregisterPluginShapes(pluginShapeOwner) })
 }

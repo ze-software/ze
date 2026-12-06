@@ -1559,7 +1559,8 @@ func entrySRv6SID(fam family.Family, p storedPath, entry storage.RouteEntry) net
 	if !b.HasOtherAttrs() {
 		return netip.Addr{}
 	}
-	return srv6SIDFromResult(fam, p.nlri, p.addPath, extractSRv6SIDResultFromOtherAttrs(b))
+	// RFC 9252 Section 5 and Section 7
+	return srv6SIDFromResult(fam, p.nlri, p.addPath, extractSRv6SIDResultFromOtherAttrs(fam, b))
 }
 
 // srv6SIDFromResult reconstructs the SRv6 Service SID an UPDATE signaled.
@@ -1665,7 +1666,8 @@ func isSRv6Ineligible(fam family.Family, entry storage.RouteEntry) bool {
 			if !prefixSIDHasSRv6TLVs(value) {
 				return false
 			}
-			return !srv6SIDValidForFamily(fam, pool.ExtractSRv6SIDFull(value))
+			// RFC 9252 Section 5 and Section 7
+			return !srv6SIDValidForFamily(fam, pool.ExtractSRv6SIDForFamily(fam, value))
 		}
 		off += length
 	}
@@ -1692,9 +1694,9 @@ func prefixSIDHasSRv6TLVs(prefixSIDValue []byte) bool {
 }
 
 // extractSRv6SIDResultFromOtherAttrs finds PrefixSID (code 40) in OtherAttrs and
-// extracts the SRv6 SID with transposition parameters.
+// extracts the SRv6 SID for fam with transposition parameters.
 // OtherAttrs format: [type(1)][flags(1)][length(2)][value(n)]...
-func extractSRv6SIDResultFromOtherAttrs(b storage.Bundle) pool.SRv6SIDResult {
+func extractSRv6SIDResultFromOtherAttrs(fam family.Family, b storage.Bundle) pool.SRv6SIDResult {
 	data, err := pool.OtherAttrs.Get(b.OtherAttrs)
 	if err != nil {
 		return pool.SRv6SIDResult{}
@@ -1708,7 +1710,8 @@ func extractSRv6SIDResultFromOtherAttrs(b storage.Bundle) pool.SRv6SIDResult {
 			break
 		}
 		if typeCode == 40 {
-			return pool.ExtractSRv6SIDFull(data[off : off+length])
+			// RFC 9252 Section 5 and Section 7
+			return pool.ExtractSRv6SIDForFamily(fam, data[off:off+length])
 		}
 		off += length
 	}

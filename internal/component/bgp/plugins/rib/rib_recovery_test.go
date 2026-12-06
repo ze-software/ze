@@ -4,6 +4,7 @@ package rib
 import (
 	"bytes"
 	"encoding/binary"
+	"log/slog"
 	"net/netip"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
+	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 )
 
@@ -888,4 +890,76 @@ func TestRecoveryCommandParsesLimit(t *testing.T) {
 			require.Nil(t, answer)
 		})
 	}
+}
+
+// TestRecoveryAddPathUntrackedDestinationWarnsAndRaisesIssue proves that
+// ADD-PATH source-DOWN recovery for a destination not attached to bgp-rib logs
+// a coded warning and raises a transient issue via issuequeue (sdk.Plugin.RaiseIssue)
+// instead of silently returning empty Sent with no diagnostic, while an
+// attached destination retains its quiet recovery path even after all sent
+// routes are withdrawn.
+//
+// VALIDATES: spec-bgp-one-off-defects-2-bgp-plugins AC-6 (rib_recovery.go).
+// PREVENTS: silent fall-through leaving dead routes on unattached ADD-PATH
+// destinations with no log line or doctor event.
+func TestRecoveryAddPathUntrackedDestinationWarnsAndRaisesIssue(t *testing.T) {
+	require.NotNil(t, diagnostic.Lookup(codeDoctorBGPRecoveryDestinationUntracked))
+	require.Contains(t, diagnostic.EventCodes(), codeDoctorBGPRecoveryDestinationUntracked)
+
+	var logBuf bytes.Buffer
+	prevLog := logger()
+	SetLogger(slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { SetLogger(prevLog) })
+
+	r, _ := sourceLeaseTestRIB(t, true)
+	recoveryTestCleanup(t, r)
+	pub := attachTestIssues(t, r)
+
+	unattached := netip.MustParseAddr("192.0.2.30")
+	prefix := []byte{24, 198, 51, 100}
+	outcomes, err := r.recoveryRoutes(ribevents.RecoveryRequest{
+		Destination:      unattached,
+		DestinationOwner: 301,
+		Family:           family.IPv4Unicast,
+		SentAddPath:      true,
+		Keys:             []ribevents.RecoveryKey{recoveryKey(prefix, 101)},
+	})
+	require.NoError(t, err)
+	require.Len(t, outcomes, 1)
+	require.True(t, outcomes[0].Withdraw)
+	require.Empty(t, outcomes[0].Sent)
+
+	r.issues.Flush()
+	raised := pub.issues()
+	require.Len(t, raised, 1)
+	require.Equal(t, codeDoctorBGPRecoveryDestinationUntracked, raised[0].Code)
+	require.Equal(t, "192.0.2.30/ipv4/unicast", raised[0].Subject)
+	require.Equal(t, "ze show bgp peer 192.0.2.30 detail", raised[0].Fix)
+	require.Contains(t, raised[0].Message, "192.0.2.30")
+	require.Contains(t, logBuf.String(), "level=WARN")
+	require.Contains(t, logBuf.String(), "code="+codeDoctorBGPRecoveryDestinationUntracked)
+
+	// Attached destination: once handleSent records and later withdraws its route,
+	// recoveryRoutes must not emit a false warning or raise a second issue.
+	logBuf.Reset()
+	attached := netip.MustParseAddr("192.0.2.31")
+	sentRaw := append([]byte{0, 0, 0, 7}, prefix...)
+	r.handleSent(nativeSentEvent(t, attached, 302, 101, family.IPv4Unicast, sentRaw, nativeSentAttrs(), true, false))
+	r.handleSent(nativeSentEvent(t, attached, 302, 101, family.IPv4Unicast, sentRaw, nil, true, true))
+
+	outcomes, err = r.recoveryRoutes(ribevents.RecoveryRequest{
+		Destination:      attached,
+		DestinationOwner: 302,
+		Family:           family.IPv4Unicast,
+		SentAddPath:      true,
+		Keys:             []ribevents.RecoveryKey{recoveryKey(prefix, 101)},
+	})
+	require.NoError(t, err)
+	require.Len(t, outcomes, 1)
+	require.True(t, outcomes[0].Withdraw)
+	require.Empty(t, outcomes[0].Sent)
+
+	r.issues.Flush()
+	require.Len(t, pub.issues(), 1, "attached destination must not raise untracked-destination issue")
+	require.Empty(t, logBuf.String(), "attached destination must not log untracked-destination warning")
 }
