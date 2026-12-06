@@ -1,6 +1,6 @@
 # Test: ze doctor reports a probe the host's security policy denied as its own answer
 # Spec: spec-docker-hosts-run-the-ze-kernel, AC-15, AC-16
-# VALIDATES: a denied l2tp-ppp probe reaches the operator from both entry points.
+# VALIDATES: a denied flowexport-conntrack probe reaches the operator from both entry points.
 # With a config, `ze doctor --json` carries doctor-kernel-capability-denied, a
 # WARNING (exit 0), and not the subsystem's unknown or unavailable code. The
 # all-capabilities mode spells the row "denied" and exits 1, because a denied
@@ -12,6 +12,11 @@
 # on any host; the real policy path (EACCES under docker-default) is
 # TestMPLSIPMTUPolicyDenialIsDenied, and was observed live on colima 2026-10-10.
 #
+# flowexport-conntrack is used rather than l2tp-ppp because enabling l2tp also
+# runs l2tp-original-ppp-support (doctor-ppp-original-unit-attachment, ERROR on
+# unprivileged callers or kernels without query42), which sets exit 1 outside
+# kernelcap.
+#
 # environment/ntp is enabled so the exit code answers for the denied probe alone.
 # On Ze's own system (gokrazy) a disabled NTP client is doctor-clock-no-sync at
 # ERROR severity (clockNoSyncSeverity, internal/plugins/ntp/doctor.go), which
@@ -19,11 +24,13 @@
 # no server reports nothing.
 option=needs-linux
 
-option=env:var=ze.test.kernelcap.force:value=l2tp-ppp=denied,l2tp=present
+option=env:var=ze.test.kernelcap.force:value=flowexport-conntrack=denied
 
-tmpfs=l2tp.conf:terminator=EOF_CONF
-l2tp {
-    enabled true
+tmpfs=flowexport.conf:terminator=EOF_CONF
+flow-export {
+    conntrack {
+        enabled true
+    }
 }
 environment {
     ntp {
@@ -32,12 +39,12 @@ environment {
 }
 EOF_CONF
 
-cmd=foreground:seq=1:exec=ze doctor --json config l2tp.conf:exit=0
+cmd=foreground:seq=1:exec=ze doctor --json config flowexport.conf:exit=0
 expect=stdout:contains=doctor-kernel-capability-denied
-expect=stdout:contains=CONFIG_PPPOL2TP
+expect=stdout:contains=CONFIG_NF_CT_NETLINK
 expect=stdout:contains=security policy
-reject=stdout:contains=doctor-l2tp-ppp-unknown
-reject=stdout:contains=doctor-l2tp-ppp-unavailable
+reject=stdout:contains=doctor-flowexport-conntrack-kernel-unknown
+reject=stdout:contains=doctor-flowexport-conntrack-kernel-unavailable
 
 cmd=foreground:seq=2:exec=ze doctor --json kernel-capabilities:exit=1
 expect=stdout:contains="state": "denied"

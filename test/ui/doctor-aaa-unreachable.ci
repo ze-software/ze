@@ -1,12 +1,6 @@
 # Test: ze doctor --json reports unreachable AAA backends
 # VALIDATES: AC-6 and AC-7 TACACS+ and RADIUS server readiness emit dedicated diagnostics.
 
-option=env:var=ze.test.doctor.modules-file:value=modules.ok
-
-tmpfs=modules.ok:terminator=EOF_MODULES
-l2tp_ppp 16384 0 - Live 0x0
-EOF_MODULES
-
 tmpfs=aaa.conf:terminator=EOF_CONF
 system {
     authentication {
@@ -19,8 +13,12 @@ system {
         }
     }
 }
+# l2tp is disabled so l2tp-original-ppp-support (doctor-ppp-original-unit-attachment,
+# an ERROR when /dev/ppp cannot answer query42) does not set exit 1 for a kernel
+# check this test does not ask about; authradius's doctor check still probes
+# l2tp.auth.radius directly.
 l2tp {
-    enabled true
+    enabled false
     auth {
         radius {
             server radius1 {
