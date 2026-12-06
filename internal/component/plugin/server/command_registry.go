@@ -20,11 +20,13 @@ import (
 var errCommandNameCannotBeEmpty = errors.New("command name cannot be empty")
 
 // frozenCommands holds an immutable snapshot of the CommandRegistry's command
-// map. Created by Freeze() after startup, used by Lookup() on the hot path
-// to avoid RLock.
+// maps and maxTokens bound. Created by Freeze() after startup, used by
+// Lookup(), hasCommandPath(), and maxCommandTokens() on the hot path to avoid
+// RLock.
 type frozenCommands struct {
 	commands   map[string]*RegisteredCommand
 	deprecated map[string]*deprecatedAlias
+	maxTokens  int
 }
 
 // deprecatedAlias maps an old command name to the canonical (new) name.
@@ -196,6 +198,10 @@ type CommandRegistry struct {
 	// frozen holds an immutable snapshot for lock-free Lookup after startup.
 	// nil before Freeze() is called.
 	frozen atomic.Pointer[frozenCommands]
+
+	// maxTokens is the maximum token count among all registered commands and
+	// active deprecated aliases. Updated under mu; read lock-free before Freeze.
+	maxTokens atomic.Int64
 }
 
 // newCommandRegistry creates a new command registry.
@@ -241,6 +247,7 @@ func (r *CommandRegistry) Register(proc *process.Process, defs []CommandDef) []R
 
 	results := make([]RegisterResult, len(defs))
 	now := time.Now()
+	maxTok := int(r.maxTokens.Load())
 
 	for i, def := range defs {
 		key := strings.ToLower(def.Name)
@@ -276,7 +283,16 @@ func (r *CommandRegistry) Register(proc *process.Process, defs []CommandDef) []R
 			Process:      proc,
 			RegisteredAt: now,
 		}
+		if n := commandTokenCount(key); n > maxTok {
+			maxTok = n
+		}
 		results[i].OK = true
+	}
+
+	if len(r.deprecated) > 0 {
+		r.recomputeMaxTokensLocked()
+	} else {
+		r.maxTokens.Store(int64(maxTok))
 	}
 
 	return results
@@ -358,6 +374,7 @@ func (r *CommandRegistry) Unregister(proc *process.Process, names []string) {
 		}
 	}
 
+	r.recomputeMaxTokensLocked()
 	r.republishFrozen()
 }
 
@@ -380,6 +397,7 @@ func (r *CommandRegistry) unregisterAll(proc *process.Process) {
 		}
 	}
 
+	r.recomputeMaxTokensLocked()
 	r.republishFrozen()
 }
 
@@ -444,7 +462,40 @@ func (r *CommandRegistry) registerDeprecated(proc *process.Process, oldName, new
 		NewLowerName: newKey,
 		Process:      proc,
 	}
+	if n := commandTokenCount(oldKey); n > int(r.maxTokens.Load()) {
+		r.maxTokens.Store(int64(n))
+	}
 	return nil
+}
+
+// recomputeMaxTokensLocked recalculates the maximum token count across all
+// registered commands and active deprecated aliases and stores it in maxTokens.
+// Caller MUST hold r.mu.Lock.
+func (r *CommandRegistry) recomputeMaxTokensLocked() {
+	maxTok := 0
+	for key := range r.commands {
+		if n := commandTokenCount(key); n > maxTok {
+			maxTok = n
+		}
+	}
+	for oldKey, alias := range r.deprecated {
+		if r.commands[alias.NewLowerName] == nil {
+			continue
+		}
+		if n := commandTokenCount(oldKey); n > maxTok {
+			maxTok = n
+		}
+	}
+	r.maxTokens.Store(int64(maxTok))
+}
+
+// maxCommandTokens returns the maximum token count among registered plugin
+// commands and active deprecated aliases. Safe for concurrent use; lock-free.
+func (r *CommandRegistry) maxCommandTokens() int {
+	if snap := r.frozen.Load(); snap != nil {
+		return snap.maxTokens
+	}
+	return int(r.maxTokens.Load())
 }
 
 // republishFrozen rebuilds and stores a new frozen snapshot from the current
@@ -456,6 +507,7 @@ func (r *CommandRegistry) republishFrozen() {
 	snap := &frozenCommands{
 		commands:   make(map[string]*RegisteredCommand, len(r.commands)),
 		deprecated: make(map[string]*deprecatedAlias, len(r.deprecated)),
+		maxTokens:  int(r.maxTokens.Load()),
 	}
 	maps.Copy(snap.commands, r.commands)
 	maps.Copy(snap.deprecated, r.deprecated)
@@ -473,6 +525,7 @@ func (r *CommandRegistry) Freeze() {
 	snap := &frozenCommands{
 		commands:   make(map[string]*RegisteredCommand, len(r.commands)),
 		deprecated: make(map[string]*deprecatedAlias, len(r.deprecated)),
+		maxTokens:  int(r.maxTokens.Load()),
 	}
 	maps.Copy(snap.commands, r.commands)
 	maps.Copy(snap.deprecated, r.deprecated)

@@ -23,11 +23,13 @@ import (
 
 var errSubsystemConnectionClosedBeforeProtocol = errors.New("subsystem connection closed before protocol")
 
-// frozenSubsystems holds an immutable snapshot of the SubsystemManager's handler
-// map. Created by Freeze() after startup, used by Get() and FindHandler()
-// on the hot path to avoid RLock.
+// frozenSubsystems holds an immutable snapshot of the SubsystemManager's
+// handler map and maxTokens bound. Created by Freeze() after startup, used by
+// Get(), FindHandler(), hasCommandPath(), and maxCommandTokens() on the hot
+// path to avoid RLock.
 type frozenSubsystems struct {
-	handlers map[string]*SubsystemHandler
+	handlers  map[string]*SubsystemHandler
+	maxTokens int
 }
 
 // ErrSubsystemNotRunning is returned when a command targets a non-running subsystem.
@@ -422,9 +424,11 @@ func (m *SubsystemManager) StartAll(ctx context.Context) error {
 					h.Stop()
 				}
 			}
+			m.publishFrozenLocked(false)
 			return fmt.Errorf("start subsystem %s: %w", name, err)
 		}
 	}
+	m.publishFrozenLocked(false)
 	return nil
 }
 
@@ -454,7 +458,8 @@ func (m *SubsystemManager) publishFrozenLocked(force bool) {
 		return
 	}
 	snap := &frozenSubsystems{
-		handlers: make(map[string]*SubsystemHandler, len(m.handlers)),
+		handlers:  make(map[string]*SubsystemHandler, len(m.handlers)),
+		maxTokens: handlersMaxTokens(m.handlers),
 	}
 	maps.Copy(snap.handlers, m.handlers)
 
@@ -510,6 +515,49 @@ func (m *SubsystemManager) FindHandler(command string) *SubsystemHandler {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return findHandlerByCommand(m.handlers, command)
+}
+
+// maxCommandTokens returns the maximum token count among all commands declared
+// by registered subsystems. After Freeze(), uses lock-free atomic.Load on the
+// frozen snapshot. Before Freeze(), computes directly under RLock without
+// allocating so tests that populate handlers directly still see an accurate
+// bound. Safe for concurrent use.
+func (m *SubsystemManager) maxCommandTokens() int {
+	if snap := m.frozen.Load(); snap != nil {
+		return snap.maxTokens
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if len(m.handlers) == 0 {
+		return 0
+	}
+	return handlersMaxTokens(m.handlers)
+}
+
+// handlersMaxTokens returns the maximum token count across all subsystem
+// handlers without allocating.
+func handlersMaxTokens(handlers map[string]*SubsystemHandler) int {
+	maxTok := 0
+	for _, handler := range handlers {
+		if n := handler.maxCommandTokens(); n > maxTok {
+			maxTok = n
+		}
+	}
+	return maxTok
+}
+
+// maxCommandTokens returns the maximum token count among the commands this
+// subsystem declares without allocating. Safe for concurrent use.
+func (h *SubsystemHandler) maxCommandTokens() int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	maxTok := 0
+	for _, cmd := range h.commands {
+		if n := commandTokenCount(cmd); n > maxTok {
+			maxTok = n
+		}
+	}
+	return maxTok
 }
 
 // hasCommandPath reports whether a subsystem declares path as one of its

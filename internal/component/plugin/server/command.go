@@ -115,6 +115,7 @@ func LoadBuiltins(d *Dispatcher, wireToPath, pathToDesc, pathToHelp map[string]s
 			Complete:                  reg.Complete,
 			AuditAction:               reg.AuditAction,
 			HandlerTimeout:            reg.HandlerTimeout,
+			ProxyTimeout:              d.proxyHandlerTimeout(&reg),
 		}); err != nil {
 			return err
 		}
@@ -179,6 +180,7 @@ func loadBuiltinsWithAliases(d *Dispatcher, regs []RPCRegistration, wireToPaths 
 				Complete:                  reg.Complete,
 				AuditAction:               reg.AuditAction,
 				HandlerTimeout:            reg.HandlerTimeout,
+				ProxyTimeout:              d.proxyHandlerTimeout(&reg),
 			}); err != nil {
 				return err
 			}
@@ -743,6 +745,12 @@ type Command struct {
 	// HandlerTimeout optionally returns the execution timeout budget for a
 	// single invocation of this command. Nil uses the dispatcher default.
 	HandlerTimeout func(command.ValidatedArgs) time.Duration
+	// ProxyTimeout answers, for a builtin that proxies to a plugin command,
+	// the budget the bound that plugin declared for it needs
+	// (proxyHandlerTimeout). It only raises the operator default of an
+	// operator dispatch (resolveHandlerTimeout). Nil means the builtin proxies
+	// to no plugin command.
+	ProxyTimeout func() time.Duration
 }
 
 // TakesInlineSelector reports whether Dispatch would consume an INLINE selector
@@ -786,6 +794,7 @@ type RegisterOptions struct {
 	Complete                  ArgCompleter                              // The argument completer the builtin RPC declares (nil = none declared)
 	AuditAction               string                                    // The audit action a successful run records (empty = no audit entry)
 	HandlerTimeout            func(command.ValidatedArgs) time.Duration // Optional per-command execution timeout hook
+	ProxyTimeout              func() time.Duration                      // The budget a plugin proxy's declared bound needs (nil = proxies to no plugin command)
 }
 
 // ErrCommandHeld is the refusal Dispatcher.RegisterWithOptions returns for a
@@ -799,6 +808,7 @@ var ErrSelectorLeafMissing = errors.New("the command model has no selector leaf"
 type Dispatcher struct {
 	commands         map[string]*Command
 	sortedKeys       []string          // sorted keys for longest-match lookup (longest first)
+	maxTokens        int               // max token count among registered builtin command keys
 	registry         *CommandRegistry  // Plugin commands
 	pending          *PendingRequests  // In-flight plugin requests
 	subsystems       *SubsystemManager // Forked subsystem processes
@@ -892,6 +902,7 @@ func (d *Dispatcher) RegisterWithOptions(name string, handler Handler, help stri
 		Complete:                  opts.Complete,
 		AuditAction:               opts.AuditAction,
 		HandlerTimeout:            opts.HandlerTimeout,
+		ProxyTimeout:              opts.ProxyTimeout,
 	}
 	if cmd.RequiresSelector && selectorDef(cmd) == nil {
 		var problem textbuf.Buffer
@@ -906,6 +917,9 @@ func (d *Dispatcher) RegisterWithOptions(name string, handler Handler, help stri
 	}
 	d.commands[key] = cmd
 	d.updateSortedKeys(key)
+	if tokens := commandTokenCount(key); tokens > d.maxTokens {
+		d.maxTokens = tokens
+	}
 
 	// Plugin proxy handlers must not block the plugin from registering
 	// the same command name in the CommandRegistry. ForwardToPlugin needs
@@ -966,26 +980,66 @@ func (d *Dispatcher) matchBuiltinTokens(tokens []string) (*Command, []string, ma
 	return nil, nil, nil, false
 }
 
+// commandTokenCount returns the number of whitespace-separated tokens in path
+// without allocating.
+func commandTokenCount(path string) int {
+	count := 0
+	inToken := false
+	for i := range len(path) {
+		switch path[i] {
+		case ' ', '\t', '\n', '\r', '\v', '\f':
+			inToken = false
+		default:
+			if !inToken {
+				count++
+				inToken = true
+			}
+		}
+	}
+	return count
+}
+
+// maxCommandTokens returns the maximum token count across all commands
+// registered in builtins, the plugin command registry, and forked subsystems.
+func (d *Dispatcher) maxCommandTokens() int {
+	maxTok := d.maxTokens
+	if d.registry != nil {
+		maxTok = max(maxTok, d.registry.maxCommandTokens())
+	}
+	if d.subsystems != nil {
+		maxTok = max(maxTok, d.subsystems.maxCommandTokens())
+	}
+	return maxTok
+}
+
 // longerCommandPath reports whether a prefix of tokens longer than consumed is
 // itself a registered command path. consumed is how many input tokens the
 // builtin match claimed, so the walk starts one token past it.
 //
-// The walk stops at the first hit, and it does no work at all for the common
-// case where the match consumed every token.
+// The walk is bounded by the longest registered command path across builtins,
+// plugins, and subsystems, so long argument lists (such as batched prefix
+// withdrawals) never build O(N^2) prefixes. It stops at the first hit and does
+// no work at all when the match already reached or passed the longest
+// registered path.
 func (d *Dispatcher) longerCommandPath(tokens []string, consumed int) bool {
-	if consumed >= len(tokens) {
+	limit := min(len(tokens), d.maxCommandTokens())
+	if consumed >= limit {
 		return false
 	}
 	var tb textbuf.Buffer
+	tb.Reset()
 	for i := range consumed {
 		if i > 0 {
 			tb.Byte(' ')
 		}
 		tb.Str(strings.ToLower(tokens[i]))
 	}
-	for i := consumed; i < len(tokens); i++ {
-		tb.Byte(' ').Str(strings.ToLower(tokens[i]))
-		if d.isCommandPath(tb.Bytes()) {
+	for i := consumed; i < limit; i++ {
+		if i > 0 {
+			tb.Byte(' ')
+		}
+		tb.Str(strings.ToLower(tokens[i]))
+		if d.isCommandPath(tb.Bytes(), i+1) {
 			return true
 		}
 	}
@@ -997,18 +1051,25 @@ func (d *Dispatcher) longerCommandPath(tokens []string, consumed int) bool {
 // `show bgp` subtrees this guard protects are PLUGIN names, so a guard reading
 // the builtin keys alone would see none of them.
 //
-// lowerPath must already be lowercased by the caller.
+// lowerPath must already be lowercased by the caller, and depth is the number
+// of tokens in lowerPath.
 //
 // A nil registry or subsystem manager is not missing data. NewDispatcher builds
 // both, so nil means no command of that kind can be registered here.
-func (d *Dispatcher) isCommandPath(lowerPath []byte) bool {
-	if d.commands[string(lowerPath)] != nil {
+func (d *Dispatcher) isCommandPath(lowerPath []byte, depth int) bool {
+	if depth <= d.maxTokens && d.commands[string(lowerPath)] != nil {
 		return true
 	}
-	if d.registry != nil && d.registry.hasCommandPath(string(lowerPath)) {
+	checkRegistry := d.registry != nil && depth <= d.registry.maxCommandTokens()
+	checkSubsystems := d.subsystems != nil && depth <= d.subsystems.maxCommandTokens()
+	if !checkRegistry && !checkSubsystems {
+		return false
+	}
+	path := string(lowerPath)
+	if checkRegistry && d.registry.hasCommandPath(path) {
 		return true
 	}
-	return d.subsystems != nil && d.subsystems.hasCommandPath(string(lowerPath))
+	return checkSubsystems && d.subsystems.hasCommandPath(path)
 }
 
 // RecognizesCommand reports whether Dispatch can resolve input, without running
