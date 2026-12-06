@@ -119,6 +119,7 @@ func pluginPipeFilterSets(declared []PluginPipeFilter) (map[string]pipeFilterSet
 		path := normalizeCommand(declaration.Command)
 		filter := declaration.Filter
 		filter.Name = strings.ToLower(strings.TrimSpace(filter.Name))
+		filter.Keys = normalizePipeFilterKeys(filter.Keys)
 		if path == "" {
 			var tb textbuf.Buffer
 			return nil, nil, errors.New(tb.Str("pipe operation ").Str(filter.Name).Str(" names no command path").String())

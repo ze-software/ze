@@ -111,25 +111,54 @@ func completePipeArg(command, opName string, typed []string, last string) []Sugg
 	// zero kind, which is not this one.
 	//
 	// `| display` takes field names, which are per-command and live in the
-	// column registry. Every other operator takes keywords, which are the same
-	// for every command and sit in pipeSubArgs. Neither set is ever mixed with
-	// the other, because a token that is a field name in one position and a
-	// keyword in another is a token nobody can complete.
+	// column registry. Generic sub-arguments sit in pipeSubArgs. Keyed
+	// command-owned pipe operations (`PipeFilter.Keys`, such as `| limit
+	// <key> <val>`) complete their registered YANG keys for the first argument
+	// from PipeOperationsForCommand.
 	if knownPipeOps[opName] == pipeDisplay {
 		return completeDisplayFields(command, typed, last)
 	}
 
 	subs, ok := pipeSubArgs[opName]
-	if !ok {
-		return nil // the operator takes no argument
-	}
-	var completions []Suggestion
-	for _, s := range subs {
-		if last == "" || strings.HasPrefix(s.Text, last) {
-			completions = append(completions, s)
+	if ok {
+		var completions []Suggestion
+		for _, s := range subs {
+			if last == "" || strings.HasPrefix(s.Text, last) {
+				completions = append(completions, s)
+			}
 		}
+		return completions
 	}
-	return completions
+
+	return completePipeKeys(command, opName, typed, last)
+}
+
+// completePipeKeys offers the registered YANG key names for the first argument
+// of a keyed command-owned pipe operation (`| <op> <key> <val>`), derived
+// strictly from PipeOperationsForCommand with no hardcoded command names. Once
+// a key has already been typed (`len(typed) > 0`), the cursor is in the value
+// position and key names are not offered again.
+func completePipeKeys(command, opName string, typed []string, last string) []Suggestion {
+	if len(typed) > 0 {
+		return nil
+	}
+	for _, operation := range PipeOperationsForCommand(command) {
+		if !strings.EqualFold(operation.Name, opName) {
+			continue
+		}
+		if len(operation.Keys) == 0 {
+			return nil
+		}
+		var completions []Suggestion
+		for _, key := range operation.Keys {
+			if !strings.HasPrefix(key, last) {
+				continue
+			}
+			completions = append(completions, Suggestion{Text: key, Description: "Key", Type: SuggestionValue})
+		}
+		return completions
+	}
+	return nil
 }
 
 // completeDisplayFields offers the field names the command declared, which is

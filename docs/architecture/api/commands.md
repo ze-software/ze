@@ -4062,7 +4062,7 @@ and never apply to subcommands by inheritance.
 | `RegisterShape` | whether the answer holds rows (`tab`, `map`) or one document (`doc`) | `validateDeclaredShape`, before the command runs, and `ze help command --json` |
 | `RegisterColumns` | the order the table and text renderers put this command's columns in | `tableStyle.orderKeys`, through the four `ProcessPipes*` wrappers, and the four catalog readers as `column-orders` |
 | `RegisterAddressFields` | that a field of the answer holds an IP address | `validateDeclaredShape`, which admits `\| resolve` and `\| origin` only where a field is declared |
-| `RegisterPipeFilters` | the pipe operations this command runs in its own handler, each with its argument kind (`PipeFilter.Argument`: none, optional, text, count, fields or path). A generic's name is an override, allowed only where the catalog entry says so (every data operator: `match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`; never a format, `no-more`, `save` or `log`) and held to the generic's argument kind when recorded and to its answer shape when it answers: one object holding an integer `count` for `count`, the command's rows and at most N of them for `first N` and `last N`, the command's rows for every other data operator. On a monitor each event is held to it instead ("The stream route partitions in one lookup") | `partitionPipeChain`, which hands them to the handler in `ValidatedArgs.PipeOperations`; `RefusePipeOperationWords`, which refuses one typed as an argument with the pipe form as its fix; `CheckOverrideAnswer` and, on the stream route, `StreamLine.Run`; the completer |
+| `RegisterPipeFilters` | the pipe operations this command runs in its own handler, each with its argument kind (`PipeFilter.Argument`: none, optional, text, count, fields or path) and optional YANG key names (`PipeFilter.Keys`, requiring `ArgText` on non-override operations, for keyed `<key> <value>` pipes such as `\| limit <key> <val>`). A generic's name is an override, allowed only where the catalog entry says so (every data operator: `match`, `count`, `first`, `last`, `display`, `fill`, `resolve`, `origin`; never a format, `no-more`, `save` or `log`) and held to the generic's argument kind when recorded (without `Keys`) and to its answer shape when it answers: one object holding an integer `count` for `count`, the command's rows and at most N of them for `first N` and `last N`, the command's rows for every other data operator. On a monitor each event is held to it instead ("The stream route partitions in one lookup") | `partitionPipeChain`, which validates declared arguments (including exact `<key> <value>` arity, registered key membership, non-empty value and the `maxArgLength` byte cap for keyed operations) and hands them to the handler in `ValidatedArgs.PipeOperations`; `RefusePipeOperationWords`, which refuses one typed as an argument with the pipe form as its fix; `CheckOverrideAnswer` and, on the stream route, `StreamLine.Run`; the completer |
 | `RegisterAliases` | a name an operator types in the operator slot, standing for a chain (see "Pipe aliases" below) | `lookupAlias` |
 | `RegisterFailures` | optional operational failure modes (`message`, optional `why`, `fix` without a leading `fix: ` prefix), matched by exact normalized command path with no prefix inheritance | `FailuresForCommand` (for daemon `show command help`, `system command help`, and `plugin command help` as `failures`) and `DeclaredForCommand` (for `ze <verb> ... --help`, `ze help command --json` and `--verbose`, `./le cli list`, `./le cli catalog`, and `./le site`) |
 
@@ -4726,11 +4726,13 @@ Every surface below answers what a command takes after a pipe as ONE list,
 `pipe-operations`, from one function (`command.PipeOperations`; the daemon view
 is `command.PipeOperationsForCommand`). Each entry carries `name`, `source`
 (`generic`, `override`, `command` or `alias`), `argument`, `available`
-(`always`, `with-rows` or `when-streaming`) and `description`; a generic and an
-override also carry `class`, a generic `overridable` and `local-only`, and an
-alias `expansion`. An override sits in its generic's place with the command's
-own description, so the RIB's `count` appears once. Tab completion after `|`
-offers exactly this list.
+(`always`, `with-rows` or `when-streaming`) and `description`; a keyed command
+operation also carries `keys` (its registered YANG key names, omitted when not
+keyed), a generic and an override carry `class`, a generic `overridable` and
+`local-only`, and an alias `expansion`. An override sits in its generic's place
+with the command's own description, so the RIB's `count` appears once. Tab
+completion after `|` offers exactly this list, and for a keyed command operation
+Tab after the operation name offers its registered `keys`.
 
 | Surface | Reads | Alias | Shape, column order, address fields | Failures |
 |---------|-------|-------|-------------------------------------|----------|

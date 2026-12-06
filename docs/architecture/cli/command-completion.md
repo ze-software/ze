@@ -134,11 +134,15 @@ After a pipe, Tab offers exactly the command's `pipe-operations` list, the one
 `show command help` answers (`PipeOperationsForCommand`), each name with the
 description that list carries: the RIB's `count` shows the RIB's own
 description, and an operation the chain would refuse on that command is not
-offered. The command part is read by `ReadCommandPart`, and the stage being
-typed starts after the last pipe the chain grammar (`scanChain`) reads as a
-separator, so a bar inside a quoted value (`| match "a|b`) stays in its stage
-rather than starting a new one.
-<!-- source: internal/component/command/completer.go -- completePipeForCommand, typedPipeStage -->
+offered. For a keyed command-owned pipe operation declaring `PipeFilter.Keys`
+(such as `| limit <key> <value>`), Tab on the first argument offers the
+command's registered key names from `PipeOperationsForCommand`, filtered by any
+typed prefix, and stops offering keys once a key word is complete so the value
+position stays clear. The command part is read by `ReadCommandPart`, and the
+stage being typed starts after the last pipe the chain grammar (`scanChain`)
+reads as a separator, so a bar inside a quoted value (`| match "a|b`) stays in
+its stage rather than starting a new one.
+<!-- source: internal/component/command/completer.go -- completePipeForCommand, completePipeArg, completePipeKeys, typedPipeStage -->
 
 The local `set cli format` preference is offered only in the session's current
 operational mode. Browser completion preserves that distinction even when an

@@ -15,6 +15,7 @@ package command
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -126,6 +127,11 @@ func partitionPipeChainWith(trimmed string, ops []pipeOp, lookupFilters func() (
 			part.residual = append(part.residual, pipeOp{kind: pipeInvalid, arg: msg})
 			continue
 		}
+		if len(filter.Keys) > 0 {
+			// Copy and normalize the key token so line.chain keeps the exact
+			// words typed for accounting and authorization.
+			args = []string{strings.ToLower(args[0]), args[1]}
+		}
 		part.declared = append(part.declared, PipeOperation{Name: filter.Name, Args: args})
 	}
 	if len(late) > 0 {
@@ -187,10 +193,16 @@ func lookupFilter(set pipeFilterSet, words []string) (PipeFilter, []string, bool
 
 // validateDeclaredArgument judges the argument words the chain grammar decoded
 // for a declared operation against its argument kind, the closed vocabulary a
-// builtin's PipeFilter and a plugin's declaration share. An override's words
-// were already judged against the catalog by validateKnownPipeArguments, and
-// its recorded kind is the catalog's, so the two judgments agree.
+// builtin's PipeFilter and a plugin's declaration share. When filter declares
+// Keys, values MUST carry exact `<key> <value>` arity, a registered key, a
+// non-empty value, and a value within maxArgLength bytes (without re-splitting
+// already-decoded quoted words). An override's words were already judged
+// against the catalog by validateKnownPipeArguments, and its recorded kind is
+// the catalog's, so the two judgments agree.
 func validateDeclaredArgument(filter PipeFilter, values []string) string {
+	if len(filter.Keys) > 0 {
+		return validateKeyedDeclaredArgument(filter, values)
+	}
 	var tb textbuf.Buffer
 	tb.Str("pipe filter ").Str(filter.Name)
 	switch filter.Argument {
@@ -229,6 +241,53 @@ func validateDeclaredArgument(filter PipeFilter, values []string) string {
 	default:
 		panic("BUG: pipe filter " + filter.Name + " was recorded with an argument kind outside the vocabulary")
 	}
+}
+
+// validateKeyedDeclaredArgument judges the already-decoded argument words of a
+// keyed pipe operation (`| <op> <key> <value>`). It reads values directly
+// without re-splitting so quoted values carrying spaces or pipes survive as
+// one word, and never echoes the value in refusals so secrets stay out of
+// diagnostics.
+func validateKeyedDeclaredArgument(filter PipeFilter, values []string) string {
+	const valuePlaceholder = " <value>"
+
+	var tb textbuf.Buffer
+	validKeys := textbuf.Join(filter.Keys, ", ")
+	firstKey := filter.Keys[0]
+	tb.Str("pipe filter ").Str(filter.Name)
+
+	if len(values) == 0 {
+		return tb.Str(" requires <key> <value> (valid keys: ").Str(validKeys).
+			Str("); use: | ").Str(filter.Name).Byte(' ').Str(firstKey).Str(valuePlaceholder).String()
+	}
+
+	key := strings.ToLower(values[0])
+	if !slices.Contains(filter.Keys, key) {
+		return tb.Str(" does not accept key ").Quoted(echoValue(values[0])).
+			Str(" (valid keys: ").Str(validKeys).
+			Str("); use: | ").Str(filter.Name).Byte(' ').Str(firstKey).Str(valuePlaceholder).String()
+	}
+
+	switch {
+	case len(values) == 1:
+		return tb.Str(" requires a value after key ").Str(key).
+			Str("; use: | ").Str(filter.Name).Byte(' ').Str(key).Str(valuePlaceholder).String()
+	case len(values) > 2:
+		return tb.Str(" accepts <key> <value> and got extra unquoted words; quote a value containing spaces: | ").
+			Str(filter.Name).Byte(' ').Str(key).Str(` "value with spaces"`).String()
+	}
+
+	val := values[1]
+	if val == "" {
+		return tb.Str(" requires a non-empty value after key ").Str(key).
+			Str("; use: | ").Str(filter.Name).Byte(' ').Str(key).Str(valuePlaceholder).String()
+	}
+	if len(val) > maxArgLength {
+		return tb.Str(" value for key ").Str(key).Str(" is too long (").
+			Int(int64(len(val))).Str(" bytes, max ").Int(maxArgLength).
+			Str(" bytes); shorten it to ").Int(maxArgLength).Str(" bytes or fewer").String()
+	}
+	return ""
 }
 
 // unknownFilterError names the operation words holds, its name first, as no

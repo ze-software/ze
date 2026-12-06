@@ -898,3 +898,140 @@ func TestAliasesForCommandListsPluginAliases(t *testing.T) {
 		t.Errorf("completePipeForCommand(%s, %q) = %+v, want the declared alias", declaring, "tot", offered)
 	}
 }
+
+// TestLimitAndExtensiveRegistrationDoesNotCollide proves registering `limit`
+// (with Keys) and `extensive` beside `summary` and `peers` aliases on a
+// `show bgp`-shaped path succeeds, defensively copies Keys on write and read,
+// and refuses invalid key tokens or incompatible argument kinds at both
+// RegisterPipeFilters (panic) and RegisterPluginPipeFilters (error).
+//
+// VALIDATES: spec-fixit-selector-narrows-through-a-pipe A-3, Phase 1 wiring.
+// PREVENTS: init-time panics against existing BGP aliases, caller mutation of
+// registered Keys slices, or malformed keyed-pipe declarations entering the
+// registry.
+func TestLimitAndExtensiveRegistrationDoesNotCollide(t *testing.T) {
+	resetAliasTables(t)
+
+	RegisterAliases([]string{"show bgp"},
+		Alias{Name: "summary", Description: "Summary view", Expansion: "display state"},
+		Alias{Name: "peers", Description: "Peer rows", Expansion: "display peers"},
+	)
+
+	inputKeys := []string{"Peer"}
+	RegisterPipeFilters([]string{"show bgp peer"},
+		PipeFilter{Name: "limit", Description: "Narrow peers by selector", Argument: ArgText, Keys: inputKeys},
+		PipeFilter{Name: "extensive", Description: "Include full peer detail", Argument: ArgNone},
+	)
+
+	// Mutating the caller's slice must not mutate the registry.
+	inputKeys[0] = "tampered"
+	filters := PipeFiltersForCommand("show bgp peer")
+	if len(filters) != 2 || filters[0].Name != "extensive" || filters[1].Name != "limit" {
+		t.Fatalf("PipeFiltersForCommand = %+v, want [extensive, limit]", filters)
+	}
+	if !reflect.DeepEqual(filters[1].Keys, []string{"peer"}) {
+		t.Fatalf("limit.Keys = %v, want [peer]", filters[1].Keys)
+	}
+
+	// Mutating the returned slice must not mutate the registry.
+	filters[1].Keys[0] = "mutated"
+	again := PipeFiltersForCommand("show bgp peer")
+	if !reflect.DeepEqual(again[1].Keys, []string{"peer"}) {
+		t.Fatalf("registry Keys mutated through read: %v", again[1].Keys)
+	}
+
+	invalid := []struct {
+		name   string
+		filter PipeFilter
+		want   string
+	}{
+		{
+			name:   "empty key",
+			filter: PipeFilter{Name: "limit", Argument: ArgText, Keys: []string{""}},
+			want:   "invalid key",
+		},
+		{
+			name:   "whitespace-only key",
+			filter: PipeFilter{Name: "limit", Argument: ArgText, Keys: []string{"  "}},
+			want:   "invalid key",
+		},
+		{
+			name:   "key containing space",
+			filter: PipeFilter{Name: "limit", Argument: ArgText, Keys: []string{"my key"}},
+			want:   "invalid key",
+		},
+		{
+			name:   "key with leading and trailing spaces",
+			filter: PipeFilter{Name: "limit", Argument: ArgText, Keys: []string{" peer "}},
+			want:   "invalid key",
+		},
+		{
+			name:   "key containing pipe",
+			filter: PipeFilter{Name: "limit", Argument: ArgText, Keys: []string{"a|b"}},
+			want:   "invalid key",
+		},
+		{
+			name:   "key containing quote",
+			filter: PipeFilter{Name: "limit", Argument: ArgText, Keys: []string{`a"b`}},
+			want:   "invalid key",
+		},
+		{
+			name:   "key containing control character",
+			filter: PipeFilter{Name: "limit", Argument: ArgText, Keys: []string{"a\nb"}},
+			want:   "invalid key",
+		},
+		{
+			name:   "key starting with hyphen",
+			filter: PipeFilter{Name: "limit", Argument: ArgText, Keys: []string{"-peer"}},
+			want:   "invalid key",
+		},
+		{
+			name:   "duplicate keys",
+			filter: PipeFilter{Name: "limit", Argument: ArgText, Keys: []string{"peer", "Peer"}},
+			want:   "duplicate key",
+		},
+		{
+			name:   "keys with ArgNone",
+			filter: PipeFilter{Name: "limit", Argument: ArgNone, Keys: []string{"peer"}},
+			want:   "must use argument text",
+		},
+		{
+			name:   "keys with ArgCount",
+			filter: PipeFilter{Name: "limit", Argument: ArgCount, Keys: []string{"peer"}},
+			want:   "must use argument text",
+		},
+		{
+			name:   "keys with ArgPath",
+			filter: PipeFilter{Name: "limit", Argument: ArgPath, Keys: []string{"peer"}},
+			want:   "must use argument text",
+		},
+		{
+			name:   "generic override with keys",
+			filter: PipeFilter{Name: "match", Argument: ArgText, Keys: []string{"peer"}},
+			want:   "cannot declare keys",
+		},
+	}
+
+	for _, tc := range invalid {
+		t.Run("in-tree "+tc.name, func(t *testing.T) {
+			resetAliasTables(t)
+			msg := refusalMessage(t, func() {
+				RegisterPipeFilters([]string{"show bad keys"}, tc.filter)
+			})
+			requireMentions(t, msg, tc.want)
+		})
+		t.Run("plugin "+tc.name, func(t *testing.T) {
+			resetAliasTables(t)
+			err := RegisterPluginPipeFilters(testOwner, []string{"show bad keys"}, []PluginPipeFilter{
+				{Command: "show bad keys", Filter: tc.filter},
+			})
+			if err == nil {
+				t.Fatalf("RegisterPluginPipeFilters accepted %+v", tc.filter)
+			}
+			requireMentions(t, err.Error(), tc.want)
+			if got := PipeFiltersForCommand("show bad keys"); got != nil {
+				t.Errorf("refused plugin registration left filters: %+v", got)
+			}
+		})
+	}
+}

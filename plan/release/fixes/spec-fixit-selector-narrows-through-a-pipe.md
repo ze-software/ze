@@ -2,13 +2,13 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | in-progress |
 | Priority | P1 |
 | Subsystem | config-cli |
 | Release reason | Repair owner-defined display grammar and ambiguous command-name versus selector behavior. |
 | Scope | CLI display selectors and BGP family views. The token-position check covers all modeled operational commands. Any action spelling needed to enable the check is a separate decision. Current send forms are documented in `docs/architecture/api/commands.md`. |
 | Depends | - |
-| Phase | - |
+| Phase | 1/5 |
 | Handoff | - |
 | Updated | 2026-12-06 |
 

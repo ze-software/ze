@@ -28,6 +28,13 @@ type PipeFilter struct {
 	// ArgFields, ArgPath). The partition validates the typed words against it
 	// before the handler runs. An override MUST state the generic's own kind.
 	Argument PipeArgKind
+	// Keys names the YANG key tokens accepted as the first word of a keyed
+	// command-owned pipe operation (`| <op> <key> <val>`, such as `| limit
+	// peer <sel>`). When non-empty, Argument MUST be ArgText: partitionPipeChain
+	// validates exact `<key> <val>` arity, key membership, non-empty value and
+	// the byte cap, PipeOperationsForCommand publishes the keys, and
+	// completePipeArg offers them when completing the first argument.
+	Keys []string
 }
 
 type pipeFilterSet struct {
@@ -68,26 +75,92 @@ func RegisterPipeFilters(commands []string, filters ...PipeFilter) {
 			path)
 	}
 
-	set := pipeFilterSet{filters: append([]PipeFilter(nil), filters...), byName: make(map[string]PipeFilter, len(filters))}
+	set := pipeFilterSet{
+		filters: make([]PipeFilter, 0, len(filters)),
+		byName:  make(map[string]PipeFilter, len(filters)),
+	}
 	for i := range filters {
 		name := strings.ToLower(strings.TrimSpace(filters[i].Name))
 		if name == "" {
 			continue
 		}
-		set.filters[i].Name = name
-		if refusal := declaredFilterRefusal(commands, set.filters[i]); refusal != "" {
+		filter := filters[i]
+		filter.Name = name
+		filter.Keys = normalizePipeFilterKeys(filter.Keys)
+		if refusal := declaredFilterRefusal(commands, filter); refusal != "" {
 			panic("BUG: " + refusal)
 		}
-		set.byName[name] = set.filters[i]
+		set.filters = append(set.filters, filter)
+		set.byName[name] = filter
 	}
 	pipeFilterRegistry.declare(commands, set)
 }
 
+// pipeFilterKeyLenMax bounds a declared keyed-pipe token to the same 64-byte
+// identifier budget declared command field names carry.
+const pipeFilterKeyLenMax = 64
+
+// normalizePipeFilterKeys returns a fresh lowercase copy of keys, or nil when
+// keys is empty. It does not trim whitespace so a key carrying leading or
+// trailing space is refused by validPipeFilterKey instead of silently altered.
+func normalizePipeFilterKeys(keys []string) []string {
+	if len(keys) == 0 {
+		return nil
+	}
+	out := make([]string, len(keys))
+	for i, key := range keys {
+		out[i] = strings.ToLower(key)
+	}
+	return out
+}
+
+// clonePipeFilterKeys returns a defensive copy of keys, or nil when empty.
+func clonePipeFilterKeys(keys []string) []string {
+	if len(keys) == 0 {
+		return nil
+	}
+	return slices.Clone(keys)
+}
+
+// clonePipeFilter returns filter with an owned copy of Keys.
+func clonePipeFilter(filter PipeFilter) PipeFilter {
+	filter.Keys = clonePipeFilterKeys(filter.Keys)
+	return filter
+}
+
+// validPipeFilterKey reports whether key is a non-empty lowercase ASCII
+// identifier token (alphanumeric, hyphen or underscore, starting with a letter
+// or digit) with no whitespace, pipe, quote or control characters.
+func validPipeFilterKey(key string) bool {
+	if key == "" {
+		return false
+	}
+	if len(key) > pipeFilterKeyLenMax {
+		return false
+	}
+	for i := range len(key) {
+		ch := key[i]
+		if ch >= 'a' && ch <= 'z' {
+			continue
+		}
+		if ch >= '0' && ch <= '9' {
+			continue
+		}
+		if i > 0 && (ch == '-' || ch == '_') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 // declaredFilterRefusal answers why a declared operation cannot be recorded,
-// or "" when it can: its argument kind is outside the closed vocabulary, or
-// its name is a generic operator's that the catalog does not let a command
-// override, or that it overrides with another argument contract. filter.Name
-// is already lowercased.
+// or "" when it can: its argument kind is outside the closed vocabulary, its
+// name is a generic operator's that the catalog does not let a command
+// override or that it overrides with another argument contract or with keys,
+// or its declared Keys use an incompatible argument kind, an invalid key
+// token, or a duplicate key. filter.Name and filter.Keys are already
+// lowercased.
 func declaredFilterRefusal(commands []string, filter PipeFilter) string {
 	var tb textbuf.Buffer
 	paths := textbuf.Join(commands, ", ")
@@ -96,18 +169,44 @@ func declaredFilterRefusal(commands []string, filter PipeFilter) string {
 			Str(" states an argument kind outside none, optional, text, count, fields and path").String()
 	}
 	generic, isGeneric := lookupPipeOperatorByName(filter.Name)
-	if !isGeneric {
+	if isGeneric {
+		if !generic.Overridable() {
+			return tb.Str("pipe filter ").Str(filter.Name).Str(" of ").Str(paths).
+				Str(" is the generic pipe operator ").Str(generic.Name).
+				Str(", which a command cannot override; give the operation a name of its own").String()
+		}
+		if filter.Argument != generic.Arg {
+			return tb.Str("pipe filter ").Str(filter.Name).Str(" of ").Str(paths).
+				Str(" overrides the generic ").Str(generic.Name).Str(" with argument ").Str(filter.Argument.String()).
+				Str(", but the generic takes ").Str(generic.Arg.String()).String()
+		}
+		if len(filter.Keys) > 0 {
+			return tb.Str("pipe filter ").Str(filter.Name).Str(" of ").Str(paths).
+				Str(" overrides the generic ").Str(generic.Name).
+				Str(" and cannot declare keys").String()
+		}
 		return ""
 	}
-	if !generic.Overridable() {
-		return tb.Str("pipe filter ").Str(filter.Name).Str(" of ").Str(paths).
-			Str(" is the generic pipe operator ").Str(generic.Name).
-			Str(", which a command cannot override; give the operation a name of its own").String()
+	if len(filter.Keys) == 0 {
+		return ""
 	}
-	if filter.Argument != generic.Arg {
+	if filter.Argument != ArgText {
 		return tb.Str("pipe filter ").Str(filter.Name).Str(" of ").Str(paths).
-			Str(" overrides the generic ").Str(generic.Name).Str(" with argument ").Str(filter.Argument.String()).
-			Str(", but the generic takes ").Str(generic.Arg.String()).String()
+			Str(" declares keys with argument ").Str(filter.Argument.String()).
+			Str(", but a keyed pipe filter must use argument text").String()
+	}
+	seen := make(map[string]bool, len(filter.Keys))
+	for _, key := range filter.Keys {
+		if !validPipeFilterKey(key) {
+			return tb.Str("pipe filter ").Str(filter.Name).Str(" of ").Str(paths).
+				Str(" declares invalid key ").Quoted(key).
+				Str(": keys must be non-empty lowercase ASCII tokens without spaces, pipes or control characters").String()
+		}
+		if seen[key] {
+			return tb.Str("pipe filter ").Str(filter.Name).Str(" of ").Str(paths).
+				Str(" declares duplicate key ").Quoted(key).String()
+		}
+		seen[key] = true
 	}
 	return ""
 }
@@ -126,7 +225,43 @@ func PipeFiltersForCommand(command string) []PipeFilter {
 	if !ok || len(set.filters) == 0 {
 		return nil
 	}
-	return sortedPipeFilters(append([]PipeFilter(nil), set.filters...))
+	out := make([]PipeFilter, len(set.filters))
+	for i := range set.filters {
+		out[i] = clonePipeFilter(set.filters[i])
+	}
+	return sortedPipeFilters(out)
+}
+
+// HasPipeOperation reports whether ops contains a declared operation with the
+// given name (compared case-insensitively).
+func HasPipeOperation(ops []PipeOperation, name string) bool {
+	for _, op := range ops {
+		if strings.EqualFold(op.Name, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// PipeKeyValues returns the values passed to every occurrence of a keyed pipe
+// operation (`| <opName> <key> <val>`) in ops matching opName and key
+// (compared case-insensitively), in chain order. It returns nil when no
+// operation matches.
+func PipeKeyValues(ops []PipeOperation, opName, key string) []string {
+	var values []string
+	for _, op := range ops {
+		if !strings.EqualFold(op.Name, opName) {
+			continue
+		}
+		if len(op.Args) != 2 {
+			continue
+		}
+		if !strings.EqualFold(op.Args[0], key) {
+			continue
+		}
+		values = append(values, op.Args[1])
+	}
+	return values
 }
 
 // sortedPipeFilters sorts filters by name in place and answers them, the

@@ -7,7 +7,7 @@
 package cmd
 
 import (
-	"slices"
+	"reflect"
 	"testing"
 
 	"github.com/ze-software/ze/internal/component/command"
@@ -45,7 +45,7 @@ func TestCommandHelpPipeOperations(t *testing.T) {
 	if !isList {
 		t.Fatalf("pipe-operations = %T, want []command.PipeOperationEntry", data[keyPipeOperations])
 	}
-	if want := command.PipeOperationsForCommand(path); !slices.Equal(operations, want) {
+	if want := command.PipeOperationsForCommand(path); !reflect.DeepEqual(operations, want) {
 		t.Errorf("pipe-operations = %+v, want the introspection list %+v", operations, want)
 	}
 	sources := make(map[string]string, len(operations))

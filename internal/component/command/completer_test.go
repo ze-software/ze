@@ -1056,3 +1056,78 @@ func TestCompleterSkipsKeywordRepeatingPathWord(t *testing.T) {
 		t.Errorf("Complete(%q) lost the unrelated keyword %q: %+v", "peer name ", "detail", completions)
 	}
 }
+
+// TestCompletionOffersLimitKeysAfterLimit proves `completePipeForCommand`
+// offers `limit` and `extensive`, and `completePipeArg` completes each
+// command's registered `PipeFilter.Keys` after `| limit ` (respecting typed
+// prefixes) without hardcoding command names and without re-offering keys in
+// the value position after `<key> `.
+//
+// VALIDATES: spec-fixit-selector-narrows-through-a-pipe AC-7, A-5.
+// PREVENTS: missing Tab key discovery after `| limit `, cross-command key
+// leakage, or repeating key names in the `<val>` position.
+func TestCompletionOffersLimitKeysAfterLimit(t *testing.T) {
+	ResetPipeFiltersForTest()
+	t.Cleanup(ResetPipeFiltersForTest)
+
+	const (
+		peerPath  = "show bgp peer"
+		ifacePath = "show interface"
+	)
+	RegisterPipeFilters([]string{peerPath},
+		PipeFilter{Name: "limit", Description: "Narrow peers by selector", Argument: ArgText, Keys: []string{"peer"}},
+		PipeFilter{Name: "extensive", Description: "Include full peer detail", Argument: ArgNone},
+	)
+	RegisterPipeFilters([]string{ifacePath},
+		PipeFilter{Name: "limit", Description: "Narrow interfaces by key", Argument: ArgText, Keys: []string{"name", "type"}},
+		PipeFilter{Name: "extensive", Description: "Include full interface detail", Argument: ArgNone},
+	)
+
+	cc := NewTreeCompleter(nil)
+
+	pipeOps := suggestionTexts(cc.Complete(peerPath + " | "))
+	for _, want := range []string{"limit", "extensive"} {
+		if !slices.Contains(pipeOps, want) {
+			t.Errorf("Complete(%q) = %v, want %q offered", peerPath+" | ", pipeOps, want)
+		}
+	}
+
+	peerKeys := cc.Complete(peerPath + " | limit ")
+	if got := suggestionTexts(peerKeys); !slices.Equal(got, []string{"peer"}) {
+		t.Errorf("Complete(%q) = %v, want [peer]", peerPath+" | limit ", got)
+	}
+	if len(peerKeys) == 1 && peerKeys[0].Type != SuggestionValue {
+		t.Errorf("key suggestion type = %q, want %q", peerKeys[0].Type, SuggestionValue)
+	}
+
+	ifaceKeys := suggestionTexts(cc.Complete(ifacePath + " | limit "))
+	if !slices.Equal(ifaceKeys, []string{"name", "type"}) {
+		t.Errorf("Complete(%q) = %v, want [name type]", ifacePath+" | limit ", ifaceKeys)
+	}
+
+	if got := suggestionTexts(cc.Complete(ifacePath + " | limit n")); !slices.Equal(got, []string{"name"}) {
+		t.Errorf("Complete(%q) = %v, want [name]", ifacePath+" | limit n", got)
+	}
+	if got := suggestionTexts(cc.Complete(ifacePath + " | limit t")); !slices.Equal(got, []string{"type"}) {
+		t.Errorf("Complete(%q) = %v, want [type]", ifacePath+" | limit t", got)
+	}
+	if got := cc.Complete(ifacePath + " | limit z"); len(got) != 0 {
+		t.Errorf("Complete(%q) = %v, want empty", ifacePath+" | limit z", got)
+	}
+	if ghost := cc.GhostText(ifacePath + " | limit n"); ghost != "ame" {
+		t.Errorf("GhostText(%q) = %q, want %q", ifacePath+" | limit n", ghost, "ame")
+	}
+
+	// Once a key is complete, the cursor is in the <val> position and keys MUST
+	// NOT be offered again.
+	for _, valuePos := range []string{
+		peerPath + " | limit peer ",
+		ifacePath + " | limit name ",
+		ifacePath + " | limit name t",
+		peerPath + " | extensive ",
+	} {
+		if got := cc.Complete(valuePos); len(got) != 0 {
+			t.Errorf("Complete(%q) = %v, want empty in value/argless position", valuePos, got)
+		}
+	}
+}

@@ -50,6 +50,10 @@ type PipeOperationEntry struct {
 	// catalog's for a generic and an override, the declaration's own for a
 	// command operation, and none for an alias.
 	Argument string `json:"argument"`
+	// Keys names the YANG key tokens accepted as the first argument of a keyed
+	// command operation (`| <op> <key> <val>`), omitted when the operation is
+	// not keyed.
+	Keys []string `json:"keys,omitempty"`
 	// Available is one of the PipeAvailable values.
 	Available string `json:"available"`
 	// Class is the catalog class of a generic and an override, absent for a
@@ -120,7 +124,7 @@ func PipeOperations(declared Declared) []PipeOperationEntry {
 		}
 		entries = append(entries, PipeOperationEntry{
 			Name: operation.Name, Source: PipeSourceCommand, Argument: operation.Argument.String(),
-			Available: PipeAvailableAlways, Description: operation.Description,
+			Keys: clonePipeFilterKeys(operation.Keys), Available: PipeAvailableAlways, Description: operation.Description,
 		})
 	}
 	for _, alias := range declared.Aliases {

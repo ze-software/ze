@@ -1,6 +1,9 @@
 package command
 
 import (
+	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -202,5 +205,62 @@ func wantAbsent(t *testing.T, what string, byName map[string]PipeOperationEntry,
 		if entry, listed := byName[name]; listed {
 			t.Errorf("%s: %s is listed (%+v), want it absent", what, name, entry)
 		}
+	}
+}
+
+// TestPipeOperationsPublishesKeysAndDefensivelyCopies proves `PipeOperationEntry`
+// carries `Keys` for keyed command operations, omits `"keys"` in JSON when
+// empty, and returns defensive copies so callers cannot mutate registry state.
+//
+// VALIDATES: spec-fixit-selector-narrows-through-a-pipe AC-7, Phase 1 wiring.
+// PREVENTS: missing `keys` in `show command help` / `ze help command --json`,
+// or caller mutation of registry-backed key slices.
+func TestPipeOperationsPublishesKeysAndDefensivelyCopies(t *testing.T) {
+	const path = "show introspection keyed"
+	ResetPipeFiltersForTest()
+	t.Cleanup(ResetPipeFiltersForTest)
+
+	RegisterPipeFilters([]string{path},
+		PipeFilter{Name: "limit", Description: "Narrow rows by key", Argument: ArgText, Keys: []string{"name", "type"}},
+		PipeFilter{Name: "extensive", Description: "Include full detail", Argument: ArgNone},
+	)
+
+	listed := byOperationName(PipeOperationsForCommand(path))
+	limitEntry, ok := listed["limit"]
+	if !ok {
+		t.Fatal("limit not listed in PipeOperationsForCommand")
+	}
+	if !slices.Equal(limitEntry.Keys, []string{"name", "type"}) {
+		t.Fatalf("limit.Keys = %v, want [name type]", limitEntry.Keys)
+	}
+
+	rawLimit, err := json.Marshal(limitEntry)
+	if err != nil {
+		t.Fatalf("marshal limit entry: %v", err)
+	}
+	if !strings.Contains(string(rawLimit), `"keys":["name","type"]`) {
+		t.Errorf("limit JSON = %s, want keys array", rawLimit)
+	}
+
+	extensiveEntry, ok := listed["extensive"]
+	if !ok {
+		t.Fatal("extensive not listed in PipeOperationsForCommand")
+	}
+	if extensiveEntry.Keys != nil {
+		t.Errorf("extensive.Keys = %v, want nil", extensiveEntry.Keys)
+	}
+	rawExtensive, err := json.Marshal(extensiveEntry)
+	if err != nil {
+		t.Fatalf("marshal extensive entry: %v", err)
+	}
+	if strings.Contains(string(rawExtensive), `"keys"`) {
+		t.Errorf("extensive JSON = %s, want keys omitted", rawExtensive)
+	}
+
+	// Mutating the returned Keys must not leak back into subsequent reads.
+	limitEntry.Keys[0] = "tampered"
+	again := byOperationName(PipeOperationsForCommand(path))
+	if !slices.Equal(again["limit"].Keys, []string{"name", "type"}) {
+		t.Errorf("second read limit.Keys = %v, want [name type]", again["limit"].Keys)
 	}
 }

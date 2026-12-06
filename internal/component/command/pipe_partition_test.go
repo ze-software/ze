@@ -512,3 +512,210 @@ func TestValidateArgsRefusesPipeOperationWord(t *testing.T) {
 		}
 	})
 }
+
+// TestLimitKeyedValidationAndPartition proves keyed pipe operations (`| limit
+// <key> <val>`) validate exact arity, registered keys, quoted values carrying
+// spaces or pipes, non-empty values, the maxArgLength byte cap, and prefix
+// ordering before any handler runs.
+//
+// VALIDATES: spec-fixit-selector-narrows-through-a-pipe Phase 1 (R-5, security
+// input validation, boundary lengths 0/1024/1025, arity 0/1/2/3).
+// PREVENTS: re-splitting quoted values on whitespace, accepting unknown keys
+// or oversized values, mutating typed accounting tokens on key normalization,
+// or echoing long secret values in refusals.
+func TestLimitKeyedValidationAndPartition(t *testing.T) {
+	ResetPipeFiltersForTest()
+	t.Cleanup(ResetPipeFiltersForTest)
+
+	const (
+		itemsCmd = "show keyed items"
+		peerCmd  = "show keyed peer"
+	)
+	RegisterPipeFilters([]string{itemsCmd},
+		PipeFilter{Name: "limit", Description: "Narrow items by key", Argument: ArgText, Keys: []string{"name", "type"}},
+	)
+	RegisterPipeFilters([]string{peerCmd},
+		PipeFilter{Name: "limit", Description: "Narrow peers by selector", Argument: ArgText, Keys: []string{"peer"}},
+	)
+
+	t.Run("valid keyed limit and quoted spaces or pipes", func(t *testing.T) {
+		exactMax := strings.Repeat("a", maxArgLength)
+		for _, tc := range []struct {
+			name  string
+			input string
+			want  []PipeOperation
+		}{
+			{
+				name:  "simple key and value",
+				input: peerCmd + " | limit peer edge1",
+				want:  []PipeOperation{{Name: "limit", Args: []string{"peer", "edge1"}}},
+			},
+			{
+				name:  "quoted value with spaces and pipe",
+				input: itemsCmd + ` | limit name "my | key"`,
+				want:  []PipeOperation{{Name: "limit", Args: []string{"name", "my | key"}}},
+			},
+			{
+				name:  "exact 1024-byte boundary value",
+				input: itemsCmd + " | limit name " + exactMax,
+				want:  []PipeOperation{{Name: "limit", Args: []string{"name", exactMax}}},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				part := partitionOf(tc.input)
+				if len(part.residual) != 0 {
+					t.Fatalf("residual = %+v, want none", part.residual)
+				}
+				if !samePipeOperations(part.declared, tc.want) {
+					t.Errorf("declared = %+v, want %+v", part.declared, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("uppercase key normalizes in declared without mutating typed tokens", func(t *testing.T) {
+		line, err := ReadDispatchLine(peerCmd + " | limit PEER edge1")
+		if err != nil {
+			t.Fatalf("ReadDispatchLine: %v", err)
+		}
+		if err := line.ResidualRefusal(); err != nil {
+			t.Fatalf("ResidualRefusal: %v", err)
+		}
+		wantDeclared := []PipeOperation{{Name: "limit", Args: []string{"peer", "edge1"}}}
+		if got := line.DeclaredOperations(); !samePipeOperations(got, wantDeclared) {
+			t.Errorf("DeclaredOperations = %+v, want %+v", got, wantDeclared)
+		}
+		if !slices.Contains(line.TypedTokens(), "PEER") {
+			t.Errorf("TypedTokens = %v, want original typed token PEER preserved", line.TypedTokens())
+		}
+		if vals := PipeKeyValues(line.DeclaredOperations(), "limit", "peer"); !slices.Equal(vals, []string{"edge1"}) {
+			t.Errorf("PipeKeyValues = %v, want [edge1]", vals)
+		}
+		if !HasPipeOperation(line.DeclaredOperations(), "limit") {
+			t.Error("HasPipeOperation(limit) = false, want true")
+		}
+	})
+
+	t.Run("refusals cover arity, unknown key, empty value, and 1025-byte overflow", func(t *testing.T) {
+		tooLong := strings.Repeat("s", maxArgLength+1)
+		for _, tc := range []struct {
+			name     string
+			input    string
+			want     []string
+			mustHide string
+		}{
+			{
+				name:  "missing key and value (0 args)",
+				input: itemsCmd + " | limit",
+				want:  []string{"<key> <value>", "name, type", "| limit name <value>"},
+			},
+			{
+				name:  "missing value for valid key (1 arg)",
+				input: itemsCmd + " | limit name",
+				want:  []string{"requires a value after key name", "| limit name <value>"},
+			},
+			{
+				name:  "unknown key with missing value (1 arg)",
+				input: itemsCmd + " | limit bogus",
+				want:  []string{"bogus", "name, type", "| limit name <value>"},
+			},
+			{
+				name:  "unknown key with value",
+				input: itemsCmd + " | limit bogus edge1",
+				want:  []string{"bogus", "name, type", "| limit name <value>"},
+			},
+			{
+				name:  "empty quoted value",
+				input: itemsCmd + ` | limit name ""`,
+				want:  []string{"non-empty value", "name", "| limit name <value>"},
+			},
+			{
+				name:  "extra unquoted word (3 args)",
+				input: itemsCmd + " | limit name foo bar",
+				want:  []string{"extra unquoted words", `"value with spaces"`},
+			},
+			{
+				name:     "value over 1024 bytes",
+				input:    itemsCmd + " | limit name " + tooLong,
+				want:     []string{"too long", "1025", "1024"},
+				mustHide: tooLong,
+			},
+			{
+				name:  "limit after residual operator",
+				input: peerCmd + " | json | limit peer edge1",
+				want:  []string{"limit", "before json", "use: " + peerCmd + " | limit peer edge1 | json"},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				part := partitionOf(tc.input)
+				if len(part.declared) != 0 {
+					t.Errorf("declared = %+v, want none", part.declared)
+				}
+				if len(part.residual) != 1 || part.residual[0].kind != pipeInvalid {
+					t.Fatalf("residual = %+v, want one refusal", part.residual)
+				}
+				msg := part.residual[0].arg
+				for _, fragment := range tc.want {
+					if !strings.Contains(msg, fragment) {
+						t.Errorf("refusal %q missing %q", msg, fragment)
+					}
+				}
+				if tc.mustHide != "" && strings.Contains(msg, tc.mustHide) {
+					t.Errorf("refusal leaked oversized value")
+				}
+			})
+		}
+	})
+}
+
+// TestLimitAndExtensivePartitionWithResidualFormat proves chained declared
+// operations (`| limit peer edge1 | extensive`) arrive in order in declared
+// while trailing formatting (`| json`) stays in residual with the command
+// string never rewritten.
+//
+// VALIDATES: spec-fixit-selector-narrows-through-a-pipe AC-4, A-2.
+// PREVENTS: command-line rewriting or dropping a chained declared operation
+// when composed with a residual formatter.
+func TestLimitAndExtensivePartitionWithResidualFormat(t *testing.T) {
+	ResetPipeFiltersForTest()
+	t.Cleanup(ResetPipeFiltersForTest)
+
+	const path = "show bgp peer"
+	RegisterPipeFilters([]string{path},
+		PipeFilter{Name: "limit", Description: "Narrow peers by selector", Argument: ArgText, Keys: []string{"peer"}},
+		PipeFilter{Name: "extensive", Description: "Include full peer detail", Argument: ArgNone},
+	)
+
+	input := path + " | limit peer edge1 | extensive | json"
+	part := partitionOf(input)
+	if part.command != path {
+		t.Errorf("command = %q, want %q unchanged", part.command, path)
+	}
+	wantDeclared := []PipeOperation{
+		{Name: "limit", Args: []string{"peer", "edge1"}},
+		{Name: "extensive"},
+	}
+	if !samePipeOperations(part.declared, wantDeclared) {
+		t.Errorf("declared = %+v, want %+v", part.declared, wantDeclared)
+	}
+	if got := residualKinds(part.residual); !slices.Equal(got, []pipeKind{pipeJSON}) {
+		t.Errorf("residual = %v, want [json]", got)
+	}
+
+	line, err := ReadDispatchLine(input)
+	if err != nil {
+		t.Fatalf("ReadDispatchLine: %v", err)
+	}
+	if err := line.ResidualRefusal(); err != nil {
+		t.Fatalf("ResidualRefusal: %v", err)
+	}
+	if line.Command() != path {
+		t.Errorf("line.Command() = %q, want %q", line.Command(), path)
+	}
+	if got := line.DeclaredOperations(); !samePipeOperations(got, wantDeclared) {
+		t.Errorf("line.DeclaredOperations() = %+v, want %+v", got, wantDeclared)
+	}
+	if !HasPipeOperation(line.DeclaredOperations(), "extensive") {
+		t.Error("HasPipeOperation(extensive) = false, want true")
+	}
+}
