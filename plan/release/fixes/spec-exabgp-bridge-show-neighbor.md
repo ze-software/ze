@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-03 |
+| Updated | 2026-12-06 |
 
 ## Task
 
@@ -602,4 +602,4 @@ is now closed and shipped (`peer-state` and `state-reason` in `internal/componen
 `handleBgpPeerDetail` and replaced exclusive `txLock` acquisition on read paths with a non-blocking
 `appliedGen` generation check; re-approve the updated digest before implementation.
 
-Updated 2026-12-06: refreshed stale and newly added design-document rows and added the two December 5 refinements to the design presentation. An independent Antigravity judge (`antigravity+385ac2c7-913c-41bb-8d38-e5ac65c95521`) recorded approval for digest `2ad756a3009c68db9b1860a2e16c7826f76c02bd5083cad66e5138468d6a7929`; awaiting Thomas's terminal re-approval.
+Updated 2026-12-06: refreshed stale and newly added design-document rows and added the two December 5 refinements to the design presentation. An independent Antigravity judge (`antigravity+385ac2c7-913c-41bb-8d38-e5ac65c95521`) recorded approval for digest `2ad756a3009c68db9b1860a2e16c7826f76c02bd5083cad66e5138468d6a7929`. Thomas approved that digest from his terminal on 2026-12-06 with the words “I approve the updated ExaBGP neighbor inspection design”.
