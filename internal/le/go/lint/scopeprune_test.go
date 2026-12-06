@@ -50,7 +50,7 @@ func newRealScopedModule(t *testing.T, files map[string]string) string {
 	for _, argv := range [][]string{
 		{"init", "--quiet"},
 		{"add", "."},
-		{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "--quiet", "-m", "scoped prune fixture"},
+		{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "scoped prune fixture"},
 	} {
 		cmd := exec.CommandContext(t.Context(), "git", argv...)
 		cmd.Dir = root

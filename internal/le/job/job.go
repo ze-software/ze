@@ -105,14 +105,40 @@ const (
 // ever, so it is refused rather than clamped.
 const SlotsMin = 1
 
+// darwinSlotsMax caps the default admitted job count on macOS. A macOS host is
+// an interactive workstation running editors, browsers, multiple sessions, and
+// out-of-slot post-edit hooks, so capping default admitted jobs at two keeps
+// the box responsive while leaving Linux servers (claude) at
+// runtime.NumCPU() / gotoolchain.CoresPerJob(). ZE_RUN_SLOTS still overrides
+// explicitly on any OS.
+const darwinSlotsMax = 2
+
+// slotsFor derives the default admitted job count for a host operating system,
+// CPU count, and per-job core share. It always returns at least SlotsMin and
+// caps macOS defaults at darwinSlotsMax.
+func slotsFor(goos string, cpus, coresPerJob int) int {
+	if coresPerJob < 1 {
+		return SlotsMin
+	}
+	slots := cpus / coresPerJob
+	if slots < SlotsMin {
+		return SlotsMin
+	}
+	if goos == "darwin" && slots > darwinSlotsMax {
+		return darwinSlotsMax
+	}
+	return slots
+}
+
 // defaultSlots answers how many admitted jobs this machine runs at once, and
 // never fewer than one.
 //
 // The number is DERIVED rather than chosen: every heavy job in this repository
 // is already capped at one share of the cores (gotoolchain.CoresPerJob, which
-// sets GOMAXPROCS for a test run and -j for a lint run), so the machine holds
-// exactly as many jobs as it holds shares. On the 32-core development box that
-// is four.
+// sets GOMAXPROCS for a test run and -j for a lint run), so a Linux server
+// holds as many jobs as it holds shares (four on the 32-core development box),
+// while macOS caps the default at darwinSlotsMax to keep an interactive
+// workstation responsive. ZE_RUN_SLOTS overrides explicitly on any OS.
 //
 // It was a constant 1 until 2026-09-05, which is what the Makefile left behind
 // when ZE_RUN_SLOTS stopped being exported: eight sessions then queued for a
@@ -121,11 +147,7 @@ const SlotsMin = 1
 // run` invocations waited thirteen minutes behind one holder on an otherwise
 // idle machine.
 func defaultSlots() int {
-	slots := runtime.NumCPU() / gotoolchain.CoresPerJob()
-	if slots < SlotsMin {
-		return SlotsMin
-	}
-	return slots
+	return slotsFor(runtime.GOOS, runtime.NumCPU(), gotoolchain.CoresPerJob())
 }
 
 // slotsDefaultText spells defaultSlots for the environment registry, which
@@ -374,7 +396,9 @@ func (a *Admission) Validate() error {
 		var tb textbuf.Buffer
 		return errors.New(tb.Str("slot count ").Int(int64(a.Slots)).Str(" is out of range (").
 			Int(int64(SlotsMin)).Str("..").Int(int64(slotsMax)).
-			Str("); set ZE_RUN_SLOTS. It defaults to one slot per core share this machine holds; use ZE_RUN_SLOTS=1 to serialize").
+			Str("); set ZE_RUN_SLOTS. It defaults to one slot per core share on Linux and at most ").
+			Int(int64(darwinSlotsMax)).
+			Str(" on macOS; use ZE_RUN_SLOTS=1 to serialize").
 			String())
 	}
 	return nil

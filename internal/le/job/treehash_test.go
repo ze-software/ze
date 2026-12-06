@@ -217,6 +217,7 @@ func fixtureRepo(t *testing.T) string {
 	runGit(t, dir, "init", "--quiet")
 	runGit(t, dir, "config", "user.email", "test@example.com")
 	runGit(t, dir, "config", "user.name", "test")
+	runGit(t, dir, "config", "commit.gpgsign", "false")
 
 	write(t, dir, ".gitignore", "tmp/\n")
 	write(t, dir, "tracked.txt", "one")

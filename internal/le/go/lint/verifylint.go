@@ -677,9 +677,15 @@ func (r *Runner) goList(flavor Flavor, patterns []string) (map[string]map[string
 	if err != nil {
 		return nil, nil, queryInputs{}, fmt.Errorf("resolve lint root: %w", err)
 	}
-	var pathText textbuf.Buffer
-	prefix := pathText.Str(filepath.Clean(root)).Byte(byte(filepath.Separator)).String()
-	parentPrefix := pathText.Reset().Str("..").Byte(byte(filepath.Separator)).String()
+	root = filepath.Clean(root)
+	// When root sits under a symlinked parent (such as macOS /var/folders ->
+	// /private/var/folders), go list reports pkg.Dir under the resolved path.
+	// If EvalSymlinks fails, resolvedRoot stays empty and job.CheckLintInputs
+	// below still fails closed on the unresolvable checkout root.
+	var resolvedRoot string
+	if evaluated, evalErr := filepath.EvalSymlinks(root); evalErr == nil {
+		resolvedRoot = filepath.Clean(evaluated)
+	}
 	packages := make(map[string]map[string]bool)
 	files := make(map[string]bool)
 	read := newQueryInputs()
@@ -691,7 +697,7 @@ func (r *Runner) goList(flavor Flavor, patterns []string) (map[string]map[string
 			continue
 		}
 		direct := !pkg.DepOnly && pkg.ForTest == ""
-		if dir, inside := checkoutDir(root, pkg.Dir); inside {
+		if dir, inside := canonicalRootMatch(root, resolvedRoot, pkg.Dir); inside {
 			read.addPackage(dir, direct, pkg.EmbedPatterns)
 		}
 		addSources := func(names []string, authored bool) {
@@ -701,14 +707,13 @@ func (r *Runner) goList(flavor Flavor, patterns []string) (map[string]map[string
 					path = filepath.Join(pkg.Dir, path)
 				}
 				path = filepath.Clean(path)
-				if path == "." || !strings.HasPrefix(path, prefix) {
+				relative, inside := canonicalRootMatch(root, resolvedRoot, path)
+				if !inside {
 					continue
 				}
-				relative, relErr := filepath.Rel(root, path)
-				if relErr != nil || relative == "." || strings.HasPrefix(relative, parentPrefix) {
+				if relative == "." {
 					continue
 				}
-				relative = filepath.ToSlash(relative)
 				read.files[relative] = true
 				if !authored {
 					continue
@@ -740,6 +745,28 @@ func (r *Runner) goList(flavor Flavor, patterns []string) (map[string]map[string
 		return nil, nil, read, fmt.Errorf("go list for lint flavor %s returned no files inside the checkout", flavor.Name)
 	}
 	return packages, files, read, nil
+}
+
+// canonicalRootMatch returns the slash-form path of absPath relative to root
+// when absPath lies inside the checkout. It checks root lexically first so
+// paths already under root preserve their lexical form, and falls back to
+// resolvedRoot only when root sits under a symlinked parent directory (such as
+// macOS /var/folders -> /private/var/folders) and go list reported pkg.Dir
+// under the resolved path.
+func canonicalRootMatch(root, resolvedRoot, absPath string) (string, bool) {
+	if !filepath.IsAbs(absPath) {
+		return "", false
+	}
+	if relative, inside := checkoutDir(root, absPath); inside {
+		return relative, true
+	}
+	if resolvedRoot == "" {
+		return "", false
+	}
+	if resolvedRoot == root {
+		return "", false
+	}
+	return checkoutDir(resolvedRoot, absPath)
 }
 
 func (r *Runner) effectiveTags(flavor Flavor) []string {

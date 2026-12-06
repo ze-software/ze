@@ -469,7 +469,7 @@ func TestAPolicyOutsideItsRangeIsRefusedRatherThanClamped(t *testing.T) {
 func TestTheDocumentedKnobsReachThePolicy(t *testing.T) {
 	detach(t)
 
-	t.Setenv("ZE_RUN_SLOTS", "2")
+	t.Setenv("ZE_RUN_SLOTS", "1")
 	t.Setenv("ZE_JOB_STALL_SECONDS", "900")
 	t.Setenv("MAY_ATTACH", "0")
 	env.ResetCache()
@@ -478,14 +478,28 @@ func TestTheDocumentedKnobsReachThePolicy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the policy was refused: %v", err)
 	}
-	if adm.Slots != 2 {
-		t.Errorf("ZE_RUN_SLOTS=2 gave %d slots", adm.Slots)
+	if adm.Slots != 1 {
+		t.Errorf("ZE_RUN_SLOTS=1 gave %d slots", adm.Slots)
 	}
 	if adm.Stall != 900*time.Second {
 		t.Errorf("ZE_JOB_STALL_SECONDS=900 gave a %s window", adm.Stall)
 	}
 	if adm.MayAttach {
 		t.Error("MAY_ATTACH=0 still shares another job's verdict")
+	}
+
+	if runtime.NumCPU() >= darwinSlotsMax+1 {
+		const aboveDarwinCap = darwinSlotsMax + 1
+		t.Setenv("ZE_RUN_SLOTS", strconv.Itoa(aboveDarwinCap))
+		env.ResetCache()
+
+		raised, err := NewIn(t.TempDir())
+		if err != nil {
+			t.Fatalf("ZE_RUN_SLOTS=%d was refused: %v", aboveDarwinCap, err)
+		}
+		if raised.Slots != aboveDarwinCap {
+			t.Errorf("ZE_RUN_SLOTS=%d gave %d slots", aboveDarwinCap, raised.Slots)
+		}
 	}
 }
 
@@ -1118,13 +1132,55 @@ func TestTheSlotCountIsDerivedFromTheMachineWhenNobodyStatesIt(t *testing.T) {
 		t.Fatalf("the policy was refused: %v", err)
 	}
 
-	shares := max(runtime.NumCPU()/gotoolchain.CoresPerJob(), SlotsMin)
-	if adm.Slots != shares {
-		t.Errorf("admission offered %d slots on a machine holding %d core shares", adm.Slots, shares)
+	want := slotsFor(runtime.GOOS, runtime.NumCPU(), gotoolchain.CoresPerJob())
+	if adm.Slots != want {
+		t.Errorf("admission offered %d slots on %s (%d CPUs, %d cores/job), want %d",
+			adm.Slots, runtime.GOOS, runtime.NumCPU(), gotoolchain.CoresPerJob(), want)
 	}
 	if runtime.NumCPU() >= 4 && adm.Slots < 2 {
 		t.Errorf("admission offered %d slot(s) on a %d-core machine: the derived count reverted to a constant",
 			adm.Slots, runtime.NumCPU())
+	}
+}
+
+// TestSlotsForCapsDarwinAtTwoAndPreservesLinuxShares checks the OS-aware
+// default slot derivation directly across workstation and server shapes.
+//
+// VALIDATES: slotsFor caps macOS defaults at darwinSlotsMax (2), preserves
+// full core-share parallelism on Linux, and floors at SlotsMin.
+// PREVENTS: macOS workstations oversubscribing under default admission or
+// Linux servers losing core-share parallelism.
+func TestSlotsForCapsDarwinAtTwoAndPreservesLinuxShares(t *testing.T) {
+	const (
+		goosLinux  = "linux"
+		goosDarwin = "darwin"
+	)
+	tests := []struct {
+		name        string
+		goos        string
+		cpus        int
+		coresPerJob int
+		want        int
+	}{
+		{name: "linux-32c-8cpj", goos: goosLinux, cpus: 32, coresPerJob: 8, want: 4},
+		{name: "linux-16c-4cpj", goos: goosLinux, cpus: 16, coresPerJob: 4, want: 4},
+		{name: "linux-non-four-quotient", goos: goosLinux, cpus: 6, coresPerJob: 2, want: 3},
+		{name: "darwin-16c-4cpj", goos: goosDarwin, cpus: 16, coresPerJob: 4, want: 2},
+		{name: "darwin-8c-2cpj", goos: goosDarwin, cpus: 8, coresPerJob: 2, want: 2},
+		{name: "darwin-1c-1cpj", goos: goosDarwin, cpus: 1, coresPerJob: 1, want: 1},
+		{name: "cpus-below-cores-per-job", goos: goosLinux, cpus: 1, coresPerJob: 4, want: SlotsMin},
+		{name: "zero-cpus", goos: goosLinux, cpus: 0, coresPerJob: 4, want: SlotsMin},
+		{name: "negative-cpus", goos: goosDarwin, cpus: -4, coresPerJob: 2, want: SlotsMin},
+		{name: "zero-cores-per-job", goos: goosLinux, cpus: 4, coresPerJob: 0, want: SlotsMin},
+		{name: "negative-cores-per-job", goos: goosDarwin, cpus: 16, coresPerJob: -1, want: SlotsMin},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := slotsFor(test.goos, test.cpus, test.coresPerJob); got != test.want {
+				t.Errorf("slotsFor(%q, %d, %d) = %d, want %d",
+					test.goos, test.cpus, test.coresPerJob, got, test.want)
+			}
+		})
 	}
 }
 

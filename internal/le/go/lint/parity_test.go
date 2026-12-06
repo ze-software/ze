@@ -635,7 +635,7 @@ func commitFixture(t *testing.T, root string, paths ...string) {
 	t.Helper()
 	for _, argv := range [][]string{
 		append([]string{"add", "--"}, paths...),
-		{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "--quiet", "-m", "another session"},
+		{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "another session"},
 	} {
 		command := exec.CommandContext(t.Context(), "git", argv...)
 		command.Dir = root
@@ -913,7 +913,7 @@ func lintInputRepository(t *testing.T) (string, []string) {
 	for _, argv := range [][]string{
 		{"init", "--quiet"},
 		{"add", "."},
-		{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "--quiet", "-m", "lint input fixture"},
+		{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "lint input fixture"},
 	} {
 		command := exec.CommandContext(t.Context(), "git", argv...)
 		command.Dir = root
@@ -1519,5 +1519,84 @@ func TestScopedPlanNormalizesBareCheckoutPaths(t *testing.T) {
 	}
 	if !reflect.DeepEqual(plan.Passes[0].Packages, want) {
 		t.Fatalf("host pass packages = %q, want %q", plan.Passes[0].Packages, want)
+	}
+}
+
+// TestGoListResolvesSymlinkedCheckoutParent verifies that goList matches
+// checkout packages and sources when the checkout root is reached through a
+// symlinked parent directory (such as macOS /var/folders -> /private/var/folders)
+// and go list reports pkg.Dir under the resolved path.
+//
+// VALIDATES: goList falls back to filepath.EvalSymlinks(root) when pkg.Dir is
+// reported under the symlink-resolved parent of r.root, recording checkout
+// packages and relative source paths while still ignoring sibling directories
+// whose name shares the resolved root prefix.
+// PREVENTS: goList returning "no files inside the checkout" under a symlinked
+// TMPDIR or checkout parent while preserving lexical matching for in-checkout
+// file symlinks.
+func TestGoListResolvesSymlinkedCheckoutParent(t *testing.T) {
+	base := t.TempDir()
+	realRoot := filepath.Join(base, "real")
+	linkRoot := filepath.Join(base, "link")
+	writeLintFile(t, realRoot, "go.mod", "module symlinkparent\n\ngo 1.26.0\n")
+	writeLintFile(t, realRoot, "pkg/sample/sample.go", "package sample\n\n// Value is exported for go list.\nconst Value = 1\n")
+	for _, argv := range [][]string{
+		{"init", "--quiet"},
+		{"add", "."},
+		{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "symlink parent fixture"},
+	} {
+		command := exec.CommandContext(t.Context(), "git", argv...)
+		command.Dir = realRoot
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("git %q: %v: %s", argv, err, output)
+		}
+	}
+	if err := os.Symlink(realRoot, linkRoot); err != nil {
+		t.Fatalf("symlink checkout root: %v", err)
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(realRoot)
+	if err != nil {
+		t.Fatalf("EvalSymlinks(%q): %v", realRoot, err)
+	}
+	pkgDir := filepath.Join(resolvedRoot, "pkg", "sample")
+	outsideDir := filepath.Join(filepath.Dir(resolvedRoot), filepath.Base(resolvedRoot)+"-other")
+	listJSON := fmt.Appendf(
+		nil,
+		`{"Dir":%q,"Name":"sample","ImportPath":"symlinkparent/pkg/sample","GoFiles":["sample.go"]}`+"\n"+
+			`{"Dir":%q,"Name":"other","ImportPath":"other/outside","DepOnly":true,"GoFiles":["outside.go"]}`+"\n",
+		pkgDir, outsideDir,
+	)
+	ops := runnerOps{
+		capture: func(_ context.Context, _ []string, _ string, _ []string) commandResult {
+			return commandResult{stdout: listJSON}
+		},
+	}
+	runner := &Runner{
+		ctx:       t.Context(),
+		root:      linkRoot,
+		toolchain: fixtureChain(linkRoot),
+		ops:       ops,
+	}
+	packages, files, read, err := runner.goList(Flavor{Name: "host"}, []string{"./..."})
+	if err != nil {
+		t.Fatalf("goList under symlinked parent root: %v", err)
+	}
+	if !files["pkg/sample/sample.go"] {
+		t.Fatalf("goList files = %v, want pkg/sample/sample.go", files)
+	}
+	if !packages["pkg/sample"]["pkg/sample/sample.go"] {
+		t.Fatalf("goList packages = %v, want pkg/sample -> pkg/sample/sample.go", packages)
+	}
+	if !read.linted["pkg/sample"] {
+		t.Fatalf("goList read.linted = %v, want pkg/sample", read.linted)
+	}
+	if len(read.deps) != 0 {
+		t.Fatalf("goList read.deps = %v, want empty for sibling outside directory", read.deps)
+	}
+	if len(read.files) != 1 {
+		t.Fatalf("goList read.files = %v, want 1 file", read.files)
+	}
+	if !read.files["pkg/sample/sample.go"] {
+		t.Fatalf("goList read.files = %v, want pkg/sample/sample.go", read.files)
 	}
 }
