@@ -245,6 +245,23 @@ func (settings *PeerSettings) prefixFamilyKey(name string) (uint32, bool) {
 	return familyKey(fam), ok
 }
 
+// maxShortPrefixKeyLen is the largest wire prefix identity that packs losslessly
+// into a uint64 alongside its 1-byte length tag (bits 56..63). Covers 100% of
+// non-ADD-PATH IPv4 prefixes (1..5 octets) and IPv6 prefixes up to /48 (1..7
+// octets).
+const maxShortPrefixKeyLen = 7
+
+// packShortPrefixKey packs a wire prefix identity of length 0..7 into a uint64
+// with its length in the top byte, guaranteeing bijection across distinct
+// lengths with zero heap allocations.
+func packShortPrefixKey(key []byte) uint64 {
+	v := uint64(len(key)) << 56
+	for i, b := range key {
+		v |= uint64(b) << (uint(i) * 8)
+	}
+	return v
+}
+
 // prefixCounts tracks the current number of received prefixes per family.
 // Incremented on announced NLRIs, decremented on withdrawn NLRIs.
 // Reset when the session is destroyed (Peer creates a new Session per connection).
@@ -253,10 +270,22 @@ type prefixCounts struct {
 	counts map[uint32]int64
 	warned map[uint32]bool // true once warning has been logged for a family (reset on drop below)
 
-	// sets holds, per PrefixCountInstalled family, the registered route identity
-	// of every accepted NLRI, including its negotiated ADD-PATH identifier.
-	// counts[fk] is len(sets[fk]) for such a family, always: the installed count is the
-	// CARDINALITY OF A SET, never a tally of wire events.
+	// shortSets holds, per installed or retained family, every accepted NLRI
+	// identity of length <= maxShortPrefixKeyLen (7 octets) packed into a uint64
+	// via packShortPrefixKey. This covers all non-ADD-PATH IPv4 prefixes (1..5
+	// octets) and IPv6 prefixes up to /48 (1..7 octets) in pointer-free Go map
+	// buckets with zero per-prefix heap allocations.
+	shortSets map[uint32]map[uint64]struct{}
+
+	// sets holds, per installed or retained family, every accepted NLRI identity
+	// longer than maxShortPrefixKeyLen octets (such as IPv6 /49../128, VPN, and
+	// ADD-PATH prefixes >= 8 octets), including its negotiated ADD-PATH
+	// identifier.
+	//
+	// Together shortSets[fk] and sets[fk] form one logical set per family whose
+	// cardinality is setLen(fk) = len(shortSets[fk]) + len(sets[fk]).
+	// counts[fk] is setLen(fk) for a PrefixCountInstalled family, always: the
+	// installed count is the CARDINALITY OF A SET, never a tally of wire events.
 	//
 	// That is what the two reference implementations count. FRR reads
 	// peer->pcount[afi][safi], which bgp_pcount_adjust maintains on path add and
@@ -264,11 +293,13 @@ type prefixCounts struct {
 	// enters or leaves the table. Neither can be moved by a peer re-announcing
 	// one prefix, because neither counts the announcement.
 	//
-	// Nil unless a family asked for the mode, so a peer that states nothing
-	// carries no set and pays nothing.
+	// Both maps stay nil unless a family asked for installed or retained mode,
+	// and each per-family inner map is allocated lazily on first insertion of a
+	// key in its length class, so an IPv4-only peer never allocates sets[fk].
 	sets map[uint32]map[string]struct{}
 
-	// peakSet records the highest cardinality reached by each sets[fk] map so
+	// peakSet records the highest total cardinality (len(shortSets[fk]) +
+	// len(sets[fk])) reached by each family's prefix set so
 	// reclaimEmptyPrefixSets can delete empty maps that grew past
 	// prefixSetReclaimMinPeak and release their Go map buckets.
 	peakSet map[uint32]int
@@ -323,21 +354,51 @@ func newPrefixCounts(settings *PeerSettings) *prefixCounts {
 			pc.retained[fk] = true
 		}
 	}
-	if setCount := len(pc.installed) + len(pc.retained); setCount > 0 {
-		pc.sets = make(map[uint32]map[string]struct{}, setCount)
-	}
 	return pc
 }
 
-// setFor returns fk's installed set, building it on first use. Only a family in
-// prefixCounts.installed reaches here.
+// shortSetFor returns fk's packed short-key set, building the outer and inner
+// maps lazily on first use. Only a family in installed or retained reaches here.
+func (pc *prefixCounts) shortSetFor(fk uint32) map[uint64]struct{} {
+	if pc.shortSets == nil {
+		pc.shortSets = make(map[uint32]map[uint64]struct{}, len(pc.installed)+len(pc.retained))
+	}
+	set, ok := pc.shortSets[fk]
+	if !ok {
+		set = make(map[uint64]struct{})
+		pc.shortSets[fk] = set
+	}
+	return set
+}
+
+// setFor returns fk's long-key set, building the outer and inner maps lazily on
+// first use. Only a family in installed or retained reaches here.
 func (pc *prefixCounts) setFor(fk uint32) map[string]struct{} {
+	if pc.sets == nil {
+		pc.sets = make(map[uint32]map[string]struct{}, len(pc.installed)+len(pc.retained))
+	}
 	set, ok := pc.sets[fk]
 	if !ok {
 		set = make(map[string]struct{})
 		pc.sets[fk] = set
 	}
 	return set
+}
+
+// setLen returns the total number of distinct prefix identities currently held
+// for fk across both the packed short-key set and the string long-key set.
+func (pc *prefixCounts) setLen(fk uint32) int {
+	return len(pc.shortSets[fk]) + len(pc.sets[fk])
+}
+
+// hasKey reports whether fk's prefix set currently holds the wire identity key.
+func (pc *prefixCounts) hasKey(fk uint32, key []byte) bool {
+	if len(key) <= maxShortPrefixKeyLen {
+		_, ok := pc.shortSets[fk][packShortPrefixKey(key)]
+		return ok
+	}
+	_, ok := pc.sets[fk][string(key)]
+	return ok
 }
 
 // installedPrefixFamilies returns the family keys that asked for
@@ -577,6 +638,7 @@ func (s *Session) checkPrefixLimits(wu *wireu.WireUpdate) (notif *message.Notifi
 				s.restoreInstalledPrefixCounts(sections)
 			}
 			s.reclaimEmptyPrefixSets(sections)
+			s.prefixSetWalk.shortSet = nil
 			s.prefixSetWalk.set = nil
 			clear(s.prefixSetJournal)
 			s.prefixSetJournal = s.prefixSetJournal[:0]
@@ -636,15 +698,19 @@ func (s *Session) checkPrefixLimits(wu *wireu.WireUpdate) (notif *message.Notifi
 	return nil, false
 }
 
-// prefixSetChange is one mutation an UPDATE made to an installed family's set.
-// entry is a VIEW into the message payload, so a change is only replayable while
-// that message is being checked. checkPrefixLimits clears the journal before it
-// returns, which is exactly that window.
+// prefixSetChange is one mutation an UPDATE made to an installed or retained
+// family's set. When isShort is true, shortKey holds the packed uint64 key
+// directly so rollback allocates nothing. Otherwise entry is a VIEW into the
+// message payload, so a change is only replayable while that message is being
+// checked; checkPrefixLimits clears the journal before it returns, which is
+// exactly that window.
 type prefixSetChange struct {
-	fk      uint32
-	entry   []byte
-	addPath bool
-	added   bool
+	fk       uint32
+	isShort  bool
+	addPath  bool
+	added    bool
+	shortKey uint64
+	entry    []byte
 }
 
 // applyInstalledPrefixSections settles every PrefixCountInstalled family of one
@@ -698,7 +764,7 @@ func (s *Session) applyInstalledPrefixSections(
 		}
 		// The set size is read before the caller's rollback runs, so the
 		// operator is told the size at which the family crossed its bound.
-		current := int64(len(s.prefixCounts.sets[sec.fk]))
+		current := int64(s.prefixCounts.setLen(sec.fk))
 		return s.reportPrefixExceeded(sec.fk, s.prefixFamilyName(sec.fk), current, maximum)
 	}
 
@@ -710,7 +776,7 @@ func (s *Session) applyInstalledPrefixSections(
 		if !s.prefixCounts.installed[sec.fk] || containsPrefixSectionFamily(sections[:i], sec.fk) {
 			continue
 		}
-		delta := int64(len(s.prefixCounts.sets[sec.fk])) - s.prefixCounts.counts[sec.fk]
+		delta := int64(s.prefixCounts.setLen(sec.fk)) - s.prefixCounts.counts[sec.fk]
 		if delta == 0 {
 			continue
 		}
@@ -743,13 +809,14 @@ func (s *Session) applyInstalledPrefixSection(sec prefixSection, hasLimits bool)
 	}
 
 	if !sec.announce {
-		if set := s.prefixCounts.sets[sec.fk]; len(set) == 0 {
+		if s.prefixCounts.setLen(sec.fk) == 0 {
 			return 0, false, countPrefixEntries(sec.fk, sec.bytes, sec.addPath, true)
 		}
 	}
 
 	w := &s.prefixSetWalk
-	w.set = s.prefixCounts.setFor(sec.fk)
+	w.shortSet = s.prefixCounts.shortSets[sec.fk]
+	w.set = s.prefixCounts.sets[sec.fk]
 	w.fk = sec.fk
 	w.announce = sec.announce
 	w.addPath = sec.addPath
@@ -764,13 +831,14 @@ func (s *Session) applyInstalledPrefixSection(sec prefixSection, hasLimits bool)
 
 	visited = forEachPrefixEntry(sec.fk, sec.bytes, sec.addPath, !sec.announce, s.prefixSetVisit)
 	if sec.announce {
-		if n := len(w.set); n > s.prefixCounts.peakSet[sec.fk] {
+		if n := len(w.shortSet) + len(w.set); n > s.prefixCounts.peakSet[sec.fk] {
 			if s.prefixCounts.peakSet == nil {
-				s.prefixCounts.peakSet = make(map[uint32]int, len(s.prefixCounts.sets))
+				s.prefixCounts.peakSet = make(map[uint32]int, len(s.prefixCounts.installed)+len(s.prefixCounts.retained))
 			}
 			s.prefixCounts.peakSet[sec.fk] = n
 		}
 	}
+	w.shortSet = nil
 	w.set = nil
 
 	return w.maximum, w.over, visited
@@ -782,8 +850,8 @@ const prefixSetReclaimMinPeak = 4096
 
 // reclaimEmptyPrefixSets deletes per-family sets that grew to at least
 // prefixSetReclaimMinPeak entries and have drained to zero, releasing Go map
-// bucket allocations on long-lived sessions. setFor recreates the map lazily
-// on the next announcement.
+// bucket allocations on long-lived sessions. shortSetFor and setFor recreate
+// the maps lazily on the next announcement.
 func (s *Session) reclaimEmptyPrefixSets(sections []prefixSection) {
 	pc := s.prefixCounts
 	if pc.peakSet == nil {
@@ -793,13 +861,10 @@ func (s *Session) reclaimEmptyPrefixSets(sections []prefixSection) {
 		if pc.peakSet[sec.fk] < prefixSetReclaimMinPeak {
 			continue
 		}
-		set, ok := pc.sets[sec.fk]
-		if !ok {
+		if pc.setLen(sec.fk) != 0 {
 			continue
 		}
-		if len(set) != 0 {
-			continue
-		}
+		delete(pc.shortSets, sec.fk)
 		delete(pc.sets, sec.fk)
 		delete(pc.peakSet, sec.fk)
 	}
@@ -816,6 +881,7 @@ func (s *Session) reclaimEmptyPrefixSets(sections []prefixSection) {
 // is overwritten for each walk; identity scratch is reused by that same goroutine.
 type prefixSetWalk struct {
 	session    *Session
+	shortSet   map[uint64]struct{}
 	set        map[string]struct{}
 	fk         uint32
 	maximum    uint32
@@ -842,25 +908,63 @@ func (w *prefixSetWalk) visit(entry []byte) bool {
 	if err != nil {
 		return true // The registered key rejects malformed NLRIs; none enters the set.
 	}
+	if len(key) <= maxShortPrefixKeyLen {
+		w.visitShort(packShortPrefixKey(key))
+		return true
+	}
+	w.visitLong(key, entry)
+	return true
+}
+
+// visitShort applies one packed uint64 identity (wire length <= 7 octets) to
+// w.shortSet with zero heap allocations.
+func (w *prefixSetWalk) visitShort(sk uint64) {
+	if !w.announce {
+		if _, held := w.shortSet[sk]; !held {
+			return
+		}
+		delete(w.shortSet, sk)
+		w.session.prefixSetJournal = append(w.session.prefixSetJournal, prefixSetChange{
+			fk: w.fk, isShort: true, shortKey: sk,
+		})
+		return
+	}
+	if _, held := w.shortSet[sk]; held {
+		return
+	}
+	if w.shortSet == nil {
+		w.shortSet = w.session.prefixCounts.shortSetFor(w.fk)
+	}
+	w.shortSet[sk] = struct{}{}
+	w.session.prefixSetJournal = append(w.session.prefixSetJournal, prefixSetChange{
+		fk: w.fk, isShort: true, added: true, shortKey: sk,
+	})
+	w.over = w.hasMax && int64(len(w.shortSet)+len(w.set)) > int64(w.maximum)
+}
+
+// visitLong applies one long wire identity (> 7 octets) to w.set.
+func (w *prefixSetWalk) visitLong(key, entry []byte) {
 	if !w.announce {
 		if _, held := w.set[string(key)]; !held {
-			return true
+			return
 		}
 		delete(w.set, string(key))
 		w.session.prefixSetJournal = append(w.session.prefixSetJournal, prefixSetChange{
-			fk: w.fk, entry: entry, addPath: w.addPath,
+			fk: w.fk, addPath: w.addPath, entry: entry,
 		})
-		return true
+		return
 	}
 	if _, held := w.set[string(key)]; held {
-		return true
+		return
+	}
+	if w.set == nil {
+		w.set = w.session.prefixCounts.setFor(w.fk)
 	}
 	w.set[string(key)] = struct{}{}
 	w.session.prefixSetJournal = append(w.session.prefixSetJournal, prefixSetChange{
-		fk: w.fk, entry: entry, addPath: w.addPath, added: true,
+		fk: w.fk, addPath: w.addPath, added: true, entry: entry,
 	})
-	w.over = w.hasMax && int64(len(w.set)) > int64(w.maximum)
-	return true
+	w.over = w.hasMax && int64(len(w.shortSet)+len(w.set)) > int64(w.maximum)
 }
 
 // identity returns a borrowed registered key, retaining the negotiated Path ID.
@@ -910,6 +1014,15 @@ func (w *prefixSetWalk) identity(entry []byte, addPath, withdraw bool) ([]byte, 
 // same identity, and only replaying backwards puts that prefix back.
 func (s *Session) rollbackPrefixSets() {
 	for _, c := range slices.Backward(s.prefixSetJournal) {
+		if c.isShort {
+			set := s.prefixCounts.shortSets[c.fk]
+			if c.added {
+				delete(set, c.shortKey)
+				continue
+			}
+			set[c.shortKey] = struct{}{}
+			continue
+		}
 		set := s.prefixCounts.sets[c.fk]
 		// Rebuild from the unchanged journal input, never the reused key scratch.
 		// RFC 8277 Section 2.4 requires withdrawal context for Compatibility.
@@ -941,7 +1054,7 @@ func (s *Session) restoreInstalledPrefixCounts(sections []prefixSection) {
 		if !s.prefixCounts.installed[sec.fk] || containsPrefixSectionFamily(sections[:i], sec.fk) {
 			continue
 		}
-		delta := int64(len(s.prefixCounts.sets[sec.fk])) - s.prefixCounts.counts[sec.fk]
+		delta := int64(s.prefixCounts.setLen(sec.fk)) - s.prefixCounts.counts[sec.fk]
 		if delta == 0 {
 			continue
 		}

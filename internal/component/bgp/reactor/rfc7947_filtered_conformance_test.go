@@ -174,30 +174,30 @@ func TestRFC7947FilteredRetainedPopulationBound(t *testing.T) {
 		// Announce A (10.0.0.0/24): offered=1, retained={A}.
 		checkOK(t, s, announceBody(t, 0, 1))
 		assert.Equal(t, int64(1), s.prefixCounts.counts[ipv4UKey])
-		assert.Len(t, s.prefixCounts.sets[ipv4UKey], 1)
+		assert.Equal(t, 1, s.prefixCounts.setLen(ipv4UKey))
 
 		// Unmatched withdrawal B (10.0.1.0/24): offered drops to 0, retained still {A}.
 		checkOK(t, s, withdrawBody(t, 1, 1))
 		assert.Equal(t, int64(0), s.prefixCounts.counts[ipv4UKey], "offered mode still decrements on withdrawal")
-		assert.Len(t, s.prefixCounts.sets[ipv4UKey], 1, "retained set keeps A because B was not held")
+		assert.Equal(t, 1, s.prefixCounts.setLen(ipv4UKey), "retained set keeps A because B was not held")
 
 		// Announce C (10.0.2.0/24): offered would move 0->1, but retained would exceed max=1 -> dropped!
 		notif, drop := s.checkPrefixLimits(testWireUpdate(announceBody(t, 2, 1)))
 		assert.Nil(t, notif)
 		assert.True(t, drop, "denied C must be refused when unique retained population would exceed maximum=1")
-		assert.Len(t, s.prefixCounts.sets[ipv4UKey], 1, "rollback must leave only A in retained set")
+		assert.Equal(t, 1, s.prefixCounts.setLen(ipv4UKey), "rollback must leave only A in retained set")
 
 		// Replace A (10.0.0.0/24) while offered=0: does not consume a second slot.
 		checkOK(t, s, announceBody(t, 0, 1))
-		assert.Len(t, s.prefixCounts.sets[ipv4UKey], 1, "replacing A must not consume a second slot")
+		assert.Equal(t, 1, s.prefixCounts.setLen(ipv4UKey), "replacing A must not consume a second slot")
 
 		// Withdraw A: releases its slot.
 		checkOK(t, s, withdrawBody(t, 0, 1))
-		assert.Empty(t, s.prefixCounts.sets[ipv4UKey], "withdrawing held key A must release its slot")
+		assert.Zero(t, s.prefixCounts.setLen(ipv4UKey), "withdrawing held key A must release its slot")
 
 		// Announce D (10.0.3.0/24): occupies the released slot cleanly.
 		checkOK(t, s, announceBody(t, 3, 1))
-		assert.Len(t, s.prefixCounts.sets[ipv4UKey], 1)
+		assert.Equal(t, 1, s.prefixCounts.setLen(ipv4UKey))
 	})
 
 	t.Run("live-rs-client-sequence", func(t *testing.T) {

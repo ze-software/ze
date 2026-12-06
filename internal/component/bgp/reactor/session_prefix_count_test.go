@@ -115,8 +115,8 @@ func TestPrefixCountInstalledIgnoresDroppedPrefixes(t *testing.T) {
 
 	// The refused prefix never entered the set, so nothing about it is
 	// remembered and nothing about it can be spent later.
-	assert.Equal(t, 2, len(s.prefixCounts.sets[ipv4UKey]))
-	assert.NotContains(t, s.prefixCounts.sets[ipv4UKey], string([]byte{24, 10, 0, 2}))
+	assert.Equal(t, 2, s.prefixCounts.setLen(ipv4UKey))
+	assert.False(t, s.prefixCounts.hasKey(ipv4UKey, []byte{24, 10, 0, 2}))
 }
 
 // TestPrefixCountInstalledIgnoresWithdrawOfRefusedPrefix is the fail-closed
@@ -280,10 +280,9 @@ func TestPrefixCountInstalledRefusalLeavesTheSetUntouched(t *testing.T) {
 	require.True(t, drop)
 
 	assert.Equal(t, int64(2), s.prefixCounts.counts[ipv4UKey])
-	set := s.prefixCounts.sets[ipv4UKey]
-	assert.Contains(t, set, string([]byte{24, 10, 0, 0}), "the withdrawal was rolled back")
-	assert.Contains(t, set, string([]byte{24, 10, 0, 1}), "a re-announced prefix was not lost")
-	assert.Len(t, set, 2, "no new prefix stayed and no phantom appeared")
+	assert.True(t, s.prefixCounts.hasKey(ipv4UKey, []byte{24, 10, 0, 0}), "the withdrawal was rolled back")
+	assert.True(t, s.prefixCounts.hasKey(ipv4UKey, []byte{24, 10, 0, 1}), "a re-announced prefix was not lost")
+	assert.Equal(t, 2, s.prefixCounts.setLen(ipv4UKey), "no new prefix stayed and no phantom appeared")
 }
 
 // twoFamilyMixedModeSettings gives ipv4/unicast the installed mode with room to
@@ -338,7 +337,7 @@ func TestPrefixCountInstalledRefusalByAnotherFamilyLeavesTheSetUntouched(t *test
 			require.True(t, notif != nil || drop, "four IPv6 prefixes overrun a maximum of 3")
 			assert.Equal(t, int64(0), s.prefixCounts.counts[ipv4UKey],
 				"a refused message must not move an installed family's count")
-			assert.Empty(t, s.prefixCounts.sets[ipv4UKey],
+			assert.Zero(t, s.prefixCounts.setLen(ipv4UKey),
 				"a refused message must not move an installed family's set")
 		})
 	}
@@ -352,7 +351,7 @@ func TestPrefixCountInstalledRefusalByAnotherFamilyLeavesTheSetUntouched(t *test
 		checkOK(t, s, mixedFamilyBody())
 
 		assert.Equal(t, int64(2), s.prefixCounts.counts[ipv4UKey])
-		assert.Len(t, s.prefixCounts.sets[ipv4UKey], 2)
+		assert.Equal(t, 2, s.prefixCounts.setLen(ipv4UKey))
 		assert.Equal(t, int64(4), s.prefixCounts.counts[ipv6UKey],
 			"the offered family counts what it was sent")
 	})
@@ -380,9 +379,9 @@ func TestPrefixCountInstalledRefusalByAnotherFamilyRestoresAWithdrawal(t *testin
 
 	assert.Equal(t, int64(2), s.prefixCounts.counts[ipv4UKey],
 		"a refused withdrawal must not free a slot")
-	assert.Contains(t, s.prefixCounts.sets[ipv4UKey], string([]byte{24, 10, 0, 0}),
+	assert.True(t, s.prefixCounts.hasKey(ipv4UKey, []byte{24, 10, 0, 0}),
 		"the withdrawal was rolled back")
-	assert.Len(t, s.prefixCounts.sets[ipv4UKey], 2)
+	assert.Equal(t, 2, s.prefixCounts.setLen(ipv4UKey))
 }
 
 // TestPrefixCountInstalledStopsGrowingAtTheMaximum bounds what one refused
@@ -410,7 +409,7 @@ func TestPrefixCountInstalledStopsGrowingAtTheMaximum(t *testing.T) {
 	require.NotNil(t, notif)
 	require.False(t, drop)
 	assert.Equal(t, int64(0), s.prefixCounts.counts[ipv4UKey])
-	assert.Empty(t, s.prefixCounts.sets[ipv4UKey], "the refused message left nothing")
+	assert.Zero(t, s.prefixCounts.setLen(ipv4UKey), "the refused message left nothing")
 
 	// The same message against the producer of the bound, on a fresh session so no
 	// rollback has run. With the bound the set holds maximum+1; without it, all 40.
@@ -422,7 +421,7 @@ func TestPrefixCountInstalledStopsGrowingAtTheMaximum(t *testing.T) {
 	maximum, over, _ := s.applyInstalledPrefixSection(sections[0], true)
 	require.True(t, over, "40 prefixes must cross a maximum of 2")
 	assert.Equal(t, uint32(testCountMaximum), maximum)
-	assert.Len(t, s.prefixCounts.sets[ipv4UKey], testCountMaximum+1,
+	assert.Equal(t, testCountMaximum+1, s.prefixCounts.setLen(ipv4UKey),
 		"the family stopped taking prefixes at maximum+1")
 }
 
@@ -473,7 +472,7 @@ func TestPrefixCountInstalledReachesZeroWhenPeerWithdrawsEverything(t *testing.T
 	// than repaired (ai/rules/no-layering.md). The set below is the replacement
 	// coverage: it is the thing the count is now derived from, so asserting it
 	// is empty is a stronger statement than the credit balance ever was.
-	assert.Empty(t, s.prefixCounts.sets[ipv4UKey])
+	assert.Zero(t, s.prefixCounts.setLen(ipv4UKey))
 
 	// The family is open again.
 	checkOK(t, s, announceBody(t, 0, 2))
@@ -518,10 +517,11 @@ func TestPrefixCountInstalledReplacementUpdateIsNotAnOverflow(t *testing.T) {
 	// set membership below is the replacement, and it says more: it names WHICH
 	// two prefixes the family now holds, which a credit balance of zero could
 	// not distinguish from the wrong two.
-	assert.Equal(t, map[string]struct{}{
-		string([]byte{24, 10, 0, 5}): {},
-		string([]byte{24, 10, 0, 6}): {},
-	}, s.prefixCounts.sets[ipv4UKey])
+	assert.Equal(t, map[uint64]struct{}{
+		packShortPrefixKey([]byte{24, 10, 0, 5}): {},
+		packShortPrefixKey([]byte{24, 10, 0, 6}): {},
+	}, s.prefixCounts.shortSets[ipv4UKey])
+	assert.Empty(t, s.prefixCounts.sets[ipv4UKey])
 }
 
 // TestPrefixCountInstalledTeardownStillStopsTheSession proves the mode chooses
@@ -561,7 +561,7 @@ func TestPrefixCountInstalledNeedsNoLimitToCount(t *testing.T) {
 	// (see TestPrefixCountInstalledReachesZeroWhenPeerWithdrawsEverything).
 	// Nothing can be refused without a maximum, so the replacement assertion is
 	// that the count and the set agree, which is the mode's whole invariant.
-	assert.Len(t, s.prefixCounts.sets[ipv4UKey], 1)
+	assert.Equal(t, 1, s.prefixCounts.setLen(ipv4UKey))
 }
 
 // TestPrefixCountInstalledFamilyIsResolvedOnce proves the per-session set that
