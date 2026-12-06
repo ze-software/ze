@@ -1256,45 +1256,42 @@ func TestSSHServerKEXAndPubKeyPolicy(t *testing.T) {
 
 	// Fresh server presents ECDSA P-384 host key and accepts mlkem768x25519-sha256.
 	var hostKeyType string
-	client, err := gossh.Dial("tcp", addr, &gossh.ClientConfig{
+	pqCfg := &gossh.ClientConfig{
 		User: "alice",
 		Auth: []gossh.AuthMethod{gossh.PublicKeys(rsaSHA256Signer)},
-		Config: gossh.Config{
-			KeyExchanges: []string{gossh.KeyExchangeMLKEM768X25519},
-		},
 		HostKeyCallback: func(_ string, _ net.Addr, key gossh.PublicKey) error {
 			hostKeyType = key.Type()
 			return nil
 		},
 		Timeout: 3 * time.Second,
-	})
+	}
+	pqCfg.KeyExchanges = []string{gossh.KeyExchangeMLKEM768X25519}
+	client, err := gossh.Dial("tcp", addr, pqCfg)
 	require.NoError(t, err, "PQ KEX + rsa-sha2-256 auth must succeed")
 	_ = client.Close()
 	assert.Equal(t, gossh.KeyAlgoECDSA384, hostKeyType, "fresh server must present ECDSA P-384 host key")
 
 	// Classical P-384 KEX must succeed.
-	clientP384, err := gossh.Dial("tcp", addr, &gossh.ClientConfig{
-		User: "alice",
-		Auth: []gossh.AuthMethod{gossh.PublicKeys(rsaSHA256Signer)},
-		Config: gossh.Config{
-			KeyExchanges: []string{gossh.KeyExchangeECDHP384},
-		},
+	p384Cfg := &gossh.ClientConfig{
+		User:            "alice",
+		Auth:            []gossh.AuthMethod{gossh.PublicKeys(rsaSHA256Signer)},
 		HostKeyCallback: gossh.InsecureIgnoreHostKey(), //nolint:gosec // test loopback dial
 		Timeout:         3 * time.Second,
-	})
+	}
+	p384Cfg.KeyExchanges = []string{gossh.KeyExchangeECDHP384}
+	clientP384, err := gossh.Dial("tcp", addr, p384Cfg)
 	require.NoError(t, err, "ecdh-sha2-nistp384 KEX must succeed")
 	_ = clientP384.Close()
 
 	// Legacy SHA-1 KEX must be rejected.
-	_, sha1KexErr := gossh.Dial("tcp", addr, &gossh.ClientConfig{
-		User: "alice",
-		Auth: []gossh.AuthMethod{gossh.PublicKeys(rsaSHA256Signer)},
-		Config: gossh.Config{
-			KeyExchanges: []string{gossh.InsecureKeyExchangeDH14SHA1},
-		},
+	sha1Cfg := &gossh.ClientConfig{
+		User:            "alice",
+		Auth:            []gossh.AuthMethod{gossh.PublicKeys(rsaSHA256Signer)},
 		HostKeyCallback: gossh.InsecureIgnoreHostKey(), //nolint:gosec // test loopback dial
 		Timeout:         3 * time.Second,
-	})
+	}
+	sha1Cfg.KeyExchanges = []string{gossh.InsecureKeyExchangeDH14SHA1}
+	_, sha1KexErr := gossh.Dial("tcp", addr, sha1Cfg)
 	assert.Error(t, sha1KexErr, "diffie-hellman-group14-sha1 KEX must be refused")
 
 	// Legacy SHA-1 ssh-rsa signature must be rejected.

@@ -61,7 +61,7 @@ func TestSignThenSSHKeygenFormat(t *testing.T) {
 				t.Errorf("body line %d length = %d, want %d", i, len(gotLines[i]), sshsigArmorWidth)
 			}
 		}
-		if last := gotLines[len(gotLines)-2]; len(last) == 0 || len(last) > sshsigArmorWidth {
+		if last := gotLines[len(gotLines)-2]; last == "" || len(last) > sshsigArmorWidth {
 			t.Errorf("final body line length = %d, want 1..%d", len(last), sshsigArmorWidth)
 		}
 	})

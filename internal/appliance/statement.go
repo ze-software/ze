@@ -6,8 +6,8 @@ package appliance
 import (
 	"bytes"
 	"crypto"
-	"crypto/ecdsa"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -23,8 +23,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"crypto/x509"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -117,12 +115,9 @@ func parsePrivateKeySigner(raw []byte) (imageSigner, func(), error) {
 	if err != nil {
 		return imageSigner{}, noop, err
 	}
-	cleanup := func() {
-		if ecKey, isEC := signerKey.(*ecdsa.PrivateKey); isEC && ecKey.D != nil {
-			ecKey.D.SetInt64(0)
-		}
-	}
-	return imageSigner{pub: pub, signFn: signFn}, cleanup, nil
+	// Go 1.26+ deprecates mutating ecdsa.PrivateKey.D directly; callers already
+	// zero the raw decrypted PEM/DER byte slices returned by ReadSecret.
+	return imageSigner{pub: pub, signFn: signFn}, noop, nil
 }
 
 func parseRawSigningKey(raw []byte) (any, error) {
@@ -202,11 +197,6 @@ func generateInstanceSigningKey(dir, name string, passphrase []byte, rotate bool
 	if err != nil {
 		return updatesig.PublicKey{}, fmt.Errorf("generate image signing key: %w", err)
 	}
-	defer func() {
-		if priv.D != nil {
-			priv.D.SetInt64(0)
-		}
-	}()
 
 	pub, err := rawPub.WithComment("ze-appliance-" + name)
 	if err != nil {

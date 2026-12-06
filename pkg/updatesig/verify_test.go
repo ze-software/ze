@@ -179,8 +179,7 @@ func TestVerifyMLDSA87RoundTripAndNegatives(t *testing.T) {
 
 	t.Run("wrong namespace rejected", func(t *testing.T) {
 		_, err := VerifyImage(binStmt, binSig, []PublicKey{parsed})
-		var nsErr *NamespaceMismatchError
-		if !errors.As(err, &nsErr) {
+		if _, ok := errors.AsType[*NamespaceMismatchError](err); !ok {
 			t.Fatalf("VerifyImage(binary sig) err = %v, want *NamespaceMismatchError", err)
 		}
 	})

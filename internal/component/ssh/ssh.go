@@ -805,12 +805,11 @@ func (s *Server) Stop(ctx context.Context) error {
 func withCryptoServerConfig() ssh.Option {
 	return func(srv *ssh.Server) error {
 		srv.ServerConfigCallback = func(_ ssh.Context) *gossh.ServerConfig {
-			return &gossh.ServerConfig{
-				Config: gossh.Config{
-					KeyExchanges: slices.Clone(preferredSSHKeyExchanges),
-				},
+			cfg := &gossh.ServerConfig{
 				PublicKeyAuthAlgorithms: slices.Clone(preferredSSHPublicKeyAuthAlgos),
 			}
+			cfg.KeyExchanges = slices.Clone(preferredSSHKeyExchanges)
+			return cfg
 		}
 		return nil
 	}
