@@ -157,11 +157,11 @@ func TestRunExaBGPPreservesFirstFailureCodeAndCleanup(t *testing.T) {
 	}{
 		{name: "ze build", stage: "build-ze", code: 37, wantCalls: 1},
 		{name: "le build", stage: "build-le", code: 38, wantCalls: 2},
-		// The encoding stage failing stops the run before the api stage, which is
-		// the point of the first-failure contract: the builds, the first pin's
-		// probe and its encoding subject, and nothing after.
-		{name: "compatibility subject", stage: "exabgp-5.0.15-encoding", code: 42, wantCalls: 4},
-		{name: "pin install", stage: "version-main", code: 2, wantCalls: 6},
+		// The first pin's api stage failing stops the run before the second pin,
+		// proving the first-failure contract: the builds, the first pin's
+		// probe and its api subject, and nothing after.
+		{name: "compatibility subject", stage: "exabgp-5.0.15-api", code: 42, wantCalls: 4},
+		{name: "pin install", stage: "version-main", code: 2, wantCalls: 5},
 	}
 	for _, one := range tests {
 		t.Run(one.name, func(t *testing.T) {
@@ -209,23 +209,23 @@ func TestRunExaBGPFailsClosedOnMissingArtifactAndOutput(t *testing.T) {
 	t.Run("suite output", func(t *testing.T) {
 		root := exaBGPFixture(t)
 		recorder := &exaBGPRecorder{failures: map[string]exaBGPExecution{
-			"exabgp-5.0.15-encoding": {},
+			"exabgp-5.0.15-api": {},
 		}}
 		report, code := runExaBGP(t.Context(), root, recorder)
 		if code != 1 || report.Code != 1 {
 			t.Fatalf("exit = %d report code = %d, want 1", code, report.Code)
 		}
 		// The silent suite is the one that must carry the error, and it is not
-		// necessarily the last child: this stage runs two suites, and a guard
-		// that only read the last one would pass a silent encoding run on the
-		// strength of the api run's output.
+		// necessarily the last child: this stage runs multiple suites, and a guard
+		// that only read the last one would pass a silent run on the strength of
+		// a later suite's output.
 		var named string
 		for _, child := range report.Children {
 			if child.Error == "ExaBGP suite produced no output" {
 				named = child.Stage
 			}
 		}
-		if named != "exabgp-5.0.15-encoding" {
+		if named != "exabgp-5.0.15-api" {
 			t.Fatalf("no child names the silent suite: %#v", report.Children)
 		}
 	})
@@ -415,7 +415,7 @@ func TestExaBGPReportTextSaysSomethingWhenEveryChildPassed(t *testing.T) {
 	}
 	want := "functional/exabgp: pin 5.0.15 ran ExaBGP 5.0.15\n" +
 		"functional/exabgp: pin main ran ExaBGP main\n" +
-		"functional/exabgp: 10 children passed\n"
+		"functional/exabgp: 9 children passed\n"
 	if report.Text() != want {
 		t.Errorf("text = %q, want %q", report.Text(), want)
 	}
@@ -452,12 +452,15 @@ func TestExaBGPMainPinCommands(t *testing.T) {
 		ran[command.Stage] = true
 	}
 	for _, stage := range []string{
-		"version-5.0.15", "exabgp-5.0.15-encoding", "exabgp-5.0.15-api",
-		"version-main", "exabgp-main-encoding", "exabgp-main-api",
+		"version-5.0.15", "exabgp-5.0.15-api",
+		"version-main", "exabgp-main-api", "exabgp-main-encoding",
 	} {
 		if !ran[stage] {
 			t.Fatalf("stage %s did not run; ran %v", stage, ran)
 		}
+	}
+	if ran["exabgp-5.0.15-encoding"] {
+		t.Fatalf("config-only encoding suite must run once (under main), not duplicated under 5.0.15: ran %v", ran)
 	}
 	// The main pin is a commit, never a branch or a tag: forty hex digits.
 	main := exaBGPPins[1].Requirement

@@ -203,11 +203,19 @@ class APITest:
             self.log(f'FAIL: {test_desc} (no response)')
             return False
 
-        if isinstance(response, dict) and response.get('answer') == 'error':
+        if isinstance(response, dict) and (response.get('answer') == 'error' or 'error' in response):
             self.failed += 1
             self.errors.append(f'{test_desc}: got error: {response}')
             self.log(f'FAIL: {test_desc} (got error)')
             return False
+
+        if isinstance(response, str):
+            stripped = response.strip()
+            if stripped == 'error' or stripped.startswith('error:'):
+                self.failed += 1
+                self.errors.append(f'{test_desc}: got error: {response}')
+                self.log(f'FAIL: {test_desc} (got error)')
+                return False
 
         self.passed += 1
         self.log(f'PASS: {test_desc}')

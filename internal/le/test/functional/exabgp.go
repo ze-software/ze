@@ -87,23 +87,18 @@ var exaBGPPins = [...]exaBGPPin{
 }
 
 // exaBGPSuites are the predecessor populations each pin runs, in order.
-// `encoding` drives ze from a migrated config alone; `api` drives it through
-// the ExaBGP bridge, which runs the script the config's process block names.
-//
-// Until 2026-09-05 this stage ran `encoding` and nothing else, and
-// zeTestExabgpMain refused every other name with "only predecessor encoding
-// tests are available". So `exabgp-test` (now `exabgp`) was 42 config-to-wire cases and the
-// ExaBGP API line protocol had no gate at all, which is how 46 run scripts
-// came to sit in the tree with no runner.
-var exaBGPSuites = [...]string{"encoding", "api"}
+// Only `api` imports ExaBGP's own Python distribution (for example,
+// api-healthcheck-module imports `exabgp.application.healthcheck`), so `api`
+// runs under every pin.
+var exaBGPSuites = [...]string{"api"}
 
-// exaBGPOldSuites are the populations copied from ExaBGP's 4.2 and 5.0
-// branches (qa/old/<branch> at the main pin's commit). They run once per
-// stage, under the last pin's uv environment for its named Python, rather than
-// once per pin: ze is the daemon, their helpers import no ExaBGP (only the
-// exabgp_api.py beside them), so a run under each pin would drive the same code
-// twice.
-var exaBGPOldSuites = [...]string{"old-4.2", "old-5.0"}
+// exaBGPOldSuites are the pin-independent populations that run once per stage,
+// under the last pin's uv environment for its named Python, rather than once
+// per pin: `encoding` drives ze from a migrated config alone (no Python ExaBGP
+// code), and `old-4.2` / `old-5.0` import only the local `exabgp_api.py`
+// helper beside them, so running any of them under each pin would drive the
+// exact same code twice.
+var exaBGPOldSuites = [...]string{"encoding", "old-4.2", "old-5.0"}
 
 // exaBGPVersionProbe prints the version of the distribution a pin resolved,
 // so the report names what ran rather than what was asked for.
