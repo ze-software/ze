@@ -224,21 +224,25 @@ path before it is a file at the checkout root. Both readers of the bullets,
 the source files and the modified pages, take the list this way
 (`speccitation.BulletPaths`, through `speccitation.FileSectionPaths`).
 
-<!-- source: internal/le/spec/design/check.go -- checkSpec, missingRows, judgeRow, quoteProblems, silentProblems, presentationProblems -->
+<!-- source: internal/le/spec/design/check.go -- checkSpec, missingRows, missingDecisionRows, judgeRow, agreedDecisionProblems, departedDecisionProblems, quoteProblems, silentProblems, presentationProblems -->
 <!-- source: internal/le/spec/design/answers.go -- answerCheck -->
 `./le spec design check spec <path>` judges the table against that derivation
 and the presentation, and prints one line per problem with its fix:
 
 - a derived page that carries a decision row and has no row, followed by each
-  decision row of that page, so the author sees what the judge will read the
-  verdicts against, and a derived page the checkout does not hold. A derived
-  page with no decision row owes no row. The check does not match rows to the
-  decisions of a page that has a row: the judge does ("The judge", below);
+  decision row of that page, and a derived page the checkout does not hold. A
+  derived page with no decision row owes no row;
+- a decision row on a derived page the table already names that has no
+  uniquely matching `agrees` or `departs` row on `Design decisions`;
 - a verdict other than the three, a page the checkout does not hold, or a
   section the page does not hold;
 - an `agrees` or `departs` row whose Binding statement is empty or is not a
   verbatim span of the section it names (runs of blanks compare as one);
-- a `departs` row on `Design decisions` whose Binding statement does not hold
+- an `agrees` row on `Design decisions` whose Binding statement cites no
+  decision row's Decision or It forbids cell, or matches more than one
+  decision row (an exact match on one Decision or It forbids cell resolves
+  uniquely before substring matching);
+- a `departs` row on `Design decisions` whose Binding statement does not equal
   one decision row's Decision cell whole, since Thomas's approval of the
   departure is matched to that row by it when the row later changes;
 - a `silent` row with no reason, on a page the spec modifies, or on a decision
@@ -317,12 +321,12 @@ wording, so it records a placeholder as a verdict once every section is read:
 a judge runs it only once it has decided. The record is replaced on each verdict, so a
 later `approve` replaces a `refuse`.
 
-The judge, not the tooling, matches the table to the decision rows. It reads
-each page's `## Design decisions` section once, and while it reads it checks
-that every decision row on it has a verdict row in the table and that each
-citation (the page and a few words of the row) still names that row as the
-page writes it. A citation that names no row means the decision changed or no
-longer exists, and the judge refuses. A spec quotes a decision row in full only
+`./le spec design check` matches the table to the decision rows, checking that
+every decision row on every derived page has a uniquely matching `agrees` or
+`departs` row and refusing any citation that matches none or more than one.
+The judge reads each page's `## Design decisions` section once and judges
+whether each verdict holds against the full text of the decision row it
+matches. A spec quotes a decision row in full only
 where its own argument needs the words, as a departure does: a `departs` row's
 Binding statement holds the row's Decision cell whole, because Thomas's
 approval records the departure by that statement and the gate that lets the
@@ -381,7 +385,7 @@ only when all of this holds:
 | `## Task`, `## Acceptance Criteria`, `## Design presentation` without `### Choices for Thomas`, the directories `## Subsystems changed` declares | Nothing: each is compared as the digest reads it, so a ticked checklist under `## Subsystems changed` carries |
 | `## Design documents` outside its table rows | Nothing |
 | A row of the approved table | It stays as approved, or only its Binding statement changes, the row is not `departs`, the section it names no longer holds the approved quote and holds the new one: a rename on the page. A row removed, or changed in any other cell, is refused |
-| A row the table gained | Its Section is `Design decisions`, its verdict is `agrees` or `silent`, and its page is one `./le spec design documents` derives for the spec. Which decision row of the page it cites is the judge's to check. Any other added row is refused, a `departs` row included |
+| A row the table gained | Its Section is `Design decisions`, its verdict is `agrees` or `silent`, and its page is one `./le spec design documents` derives for the spec (`check`, which runs first, requires every derived decision row to have a uniquely matching verdict row, and the judge still judges whether the verdict holds). Any other added row is refused, a `departs` row included |
 
 The text he approved comes from the most recent of: the carried record's own
 copy, the copy `approve` kept, then each `Design-approved:` line reachable

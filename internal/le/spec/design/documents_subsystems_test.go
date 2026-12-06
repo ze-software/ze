@@ -1,11 +1,13 @@
 // VALIDATES: a spec that declares the directories it changes under
 // ## Subsystems changed owes the pages and decision rows the tracked source
 // files under them owe, through the one derivation an older spec's file
-// bullets take; the check asks for one row per owed page and matches no row
-// to a decision; the carry accepts an added decision row on an owed page only.
+// bullets take; the check asks for a uniquely matching verdict row per owed
+// decision row (an agrees row may cite a short unique span); the carry accepts
+// an added decision row on an owed page only.
 // PREVENTS: a spec written from the current template owing nothing because it
-// names no file, the check forcing a quote of every decision row, and an
-// approval carried over a row on a page the spec does not owe.
+// names no file, a derived decision row left without a verdict on a page the
+// table already names, and an approval carried over a row on a page the spec
+// does not owe.
 package specdesign_test
 
 import (
@@ -192,18 +194,37 @@ func TestDesignDocumentsTableFileSectionOwesWhatItsBulletsOwe(t *testing.T) {
 	requireContains(t, "the check", output, "the spec modifies "+widgetPage+", so it cannot be silent on it")
 }
 
-// TestDesignCheckOwesOneRowPerPage pins that the check matches no row to a
-// decision. Method: the widget page carries two decision rows; the complete
-// spec's one row on it, quoting the first, passes with a current judge
-// approval, and so does a row that cites the first by a few of its words
-// rather than its whole Decision cell; neither row names the second decision.
-// A table with no row on the page exits 1 listing both decisions under it.
+// TestDesignCheckOwesOneRowPerPage pins that the check holds every decision
+// row on a derived page to a uniquely matching verdict row, while allowing an
+// agrees row to cite its decision row by a short unique span rather than its
+// whole Decision cell. Method: the widget page carries two decision rows; the
+// complete spec's one row on it, and a row citing the first decision by a few
+// of its words, each exit 1 naming the missing second decision; adding a row
+// citing a short snippet of the second decision makes both pass with a current
+// judge approval. A table with no row on the page still exits 1 listing both
+// decisions under it.
 func TestDesignCheckOwesOneRowPerPage(t *testing.T) {
 	root := widgetRoot(t)
 	writeTree(t, root, map[string]string{widgetPage: pageWithSecondDecision})
 	cited := strings.Replace(completeSpecText, "\""+widgetDecision+"\" | agrees", "\"answers data\" | agrees", 1)
-	for name, text := range map[string]string{"one row quoting one of two decisions": completeSpecText, "a row citing a few words of its decision row": cited} {
-		t.Run(name, func(t *testing.T) {
+	for name, text := range map[string]string{
+		"one row quoting one of two decisions":         completeSpecText,
+		"a row citing a few words of one decision row": cited,
+	} {
+		t.Run("missing second decision: "+name, func(t *testing.T) {
+			output, code := checkWithJudge(t, root, text)
+			if code != 1 {
+				t.Fatalf("answered %d, want 1:\n%s", code, output)
+			}
+			requireContains(t, "the check", output, "is missing a verdict for 1 decision row", secondDecision)
+		})
+	}
+	citedSecondRow := "| `" + widgetPage + "` | Design decisions | Decision of 2026-11-24 | \"keeps no cache\" | agrees | No cache is added |\n"
+	for name, text := range map[string]string{
+		"whole first plus short second": withRow(completeSpecText, citedSecondRow),
+		"short first plus short second": withRow(cited, citedSecondRow),
+	} {
+		t.Run("both decisions covered: "+name, func(t *testing.T) {
 			output, code := checkWithJudge(t, root, text)
 			if code != 0 {
 				t.Fatalf("answered %d, want 0:\n%s", code, output)
@@ -238,7 +259,7 @@ func TestCarryAcceptsAnAddedRowOnAnOwedPageOnly(t *testing.T) {
 		want string
 	}{
 		{"a row citing a decision of an owed page", withRow(carryBaseText, citedRow), 0, `"rows-added":1`},
-		{"a row on a page the spec does not owe", withRow(carryBaseText, otherRow), 2, "a page ./le spec design documents does not derive for this spec"},
+		{"a row on a page the spec does not owe", withRow(withRow(carryBaseText, citedRow), otherRow), 2, "a page ./le spec design documents does not derive for this spec"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := approvedRoot(t)

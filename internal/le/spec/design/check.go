@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 	docconsistency "github.com/ze-software/ze/internal/le/doc/consistency"
@@ -94,6 +95,11 @@ func checkSpec(root string, spec specFile, derived derivation, step judgeStep) (
 	problems = append(problems, shape...)
 	problems = append(problems, missingRows(spec, derived, rows)...)
 	pages := pageCache{root: root, texts: map[string]pageText{}}
+	missingDecisions, err := missingDecisionRows(spec, derived, rows, &pages)
+	if err != nil {
+		return nil, err
+	}
+	problems = append(problems, missingDecisions...)
 	for _, row := range rows {
 		rowProblems, err := judgeRow(spec, derived, row, &pages)
 		if err != nil {
@@ -120,14 +126,12 @@ func checkSpec(root string, spec specFile, derived derivation, step judgeStep) (
 
 // missingRows names each derived page that carries a decision row and that the
 // table gives no row, and under it each decision row the derivation lists on
-// that page, so the author sees what the judge will read the verdicts against.
-// A page with no decision row owes no row: the table carries one only for a
-// section the design relies on or departs from, which the derivation cannot
-// know. A page the checkout does not hold is named too, since its header is
-// what needs correcting. It does not match rows to the decision rows of a page
-// that has a row: the design judge reads each page's Design decisions section
-// once and holds every decision row on it to a verdict, so the check asks only
-// for a row on every page that carries one.
+// that page, so the author sees every decision row it owes. A page with no
+// decision row owes no row: the table carries one only for a section the design
+// relies on or departs from, which the derivation cannot know. A page the
+// checkout does not hold is named too, since its header is what needs
+// correcting. Decision rows on pages the table already names are checked by
+// missingDecisionRows.
 func missingRows(spec specFile, derived derivation, rows []tableRow) []string {
 	var missing []string
 	pages := 0
@@ -148,8 +152,7 @@ func missingRows(spec specFile, derived derivation, rows []tableRow) []string {
 			if decision.Document != page.Document {
 				continue
 			}
-			missing = append(missing, "  - "+decision.Document+", "+decisionsSection+", decision of "+decision.Date+
-				": \""+decision.Decision+"\"")
+			missing = append(missing, formatDecisionBullet(decision))
 		}
 	}
 	if pages == 0 {
@@ -166,12 +169,217 @@ func missingRows(spec specFile, derived derivation, rows []tableRow) []string {
 	return append(append([]string{head}, missing...), tail...)
 }
 
+// missingDecisionRows checks every derived decision row on pages that rows
+// already names (skipping missing pages, which missingRows reports) and reports
+// any decision row that has no uniquely matching agrees or departs verdict row.
+func missingDecisionRows(spec specFile, derived derivation, rows []tableRow, pages *pageCache) ([]string, error) {
+	hasRow := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		hasRow[row.document] = true
+	}
+	missingPage := map[string]bool{}
+	for _, page := range derived.Pages {
+		if page.Missing {
+			missingPage[page.Document] = true
+		}
+	}
+	var missing []owedDecision
+	for _, decision := range derived.Decisions {
+		if !hasRow[decision.Document] {
+			continue
+		}
+		if missingPage[decision.Document] {
+			continue
+		}
+		page, err := pages.page(decision.Document)
+		if err != nil {
+			return nil, err
+		}
+		decRow := findDecisionRow(page.decisions, decision)
+		if decisionCovered(decision, decRow, rows, page.decisions) {
+			continue
+		}
+		missing = append(missing, decision)
+	}
+	if len(missing) == 0 {
+		return nil, nil
+	}
+	lines := make([]string, 0, len(missing)+3)
+	lines = append(lines, spec.name()+": ## "+documentsHeading+" is missing a verdict for "+
+		itoaDecisions(len(missing))+" on pages it already names")
+	for _, decision := range missing {
+		lines = append(lines, formatDecisionBullet(decision))
+	}
+	lines = append(lines,
+		"  why: every decision row on a derived design page owes an agrees or departs verdict in ## "+documentsHeading+
+			" that identifies it uniquely, so no decision of Thomas's is passed over",
+		"  fix: add an agrees row citing a unique span of its Decision or It forbids cell, "+
+			"or a departs row quoting its Decision cell whole; "+listCommand(spec),
+	)
+	return lines, nil
+}
+
+// findDecisionRow locates the parsed DecisionRow on a page matching target,
+// first by line number, then by normalized Decision and Date, falling back to
+// target's own Decision and Date.
+func findDecisionRow(decisions []docconsistency.DecisionRow, target owedDecision) docconsistency.DecisionRow {
+	for _, decision := range decisions {
+		if decision.Line == target.Line {
+			return decision
+		}
+	}
+	wantDecision := normalized(target.Decision)
+	for _, decision := range decisions {
+		if normalized(decision.Decision) == wantDecision && decision.Date == target.Date {
+			return decision
+		}
+	}
+	return docconsistency.DecisionRow{Decision: target.Decision, Date: target.Date}
+}
+
+// decisionCovered reports whether rows contains an agrees or departs row on
+// decision's page and Design decisions section that uniquely covers decRow.
+func decisionCovered(decision owedDecision, decRow docconsistency.DecisionRow, rows []tableRow, pageDecisions []docconsistency.DecisionRow) bool {
+	for _, row := range rows {
+		if row.document != decision.Document {
+			continue
+		}
+		if row.section != decisionsSection {
+			continue
+		}
+		if row.verdict == verdictDeparts {
+			if departsDecisionMatches(row.statement, decision.Decision) {
+				return true
+			}
+			continue
+		}
+		if row.verdict != verdictAgrees {
+			continue
+		}
+		quote := normalized(unquoted(row.statement))
+		matched := matchingDecisions(pageDecisions, quote)
+		if len(matched) == 1 && sameDecisionRow(matched[0], decRow) {
+			return true
+		}
+	}
+	return false
+}
+
+// departsDecisionMatches reports whether statement quotes decision whole,
+// blanks compared as one, with or without one surrounding pair of quotes.
+func departsDecisionMatches(statement, decision string) bool {
+	want := normalized(decision)
+	if want == "" {
+		return false
+	}
+	if normalized(unquoted(statement)) == want {
+		return true
+	}
+	return normalized(statement) == want
+}
+
+// sameDecisionRow reports whether a and b identify the same decision row on a
+// page: by line number when both carry one, else by normalized Decision and
+// Date.
+func sameDecisionRow(a, b docconsistency.DecisionRow) bool {
+	if a.Line != 0 && b.Line != 0 {
+		return a.Line == b.Line
+	}
+	return normalized(a.Decision) == normalized(b.Decision) && a.Date == b.Date
+}
+
+// hasLetterOrDigit reports whether text contains at least one Unicode letter
+// or digit, so punctuation-only placeholders like "-" never match a decision
+// row.
+func hasLetterOrDigit(text string) bool {
+	for _, r := range text {
+		if unicode.IsLetter(r) {
+			return true
+		}
+		if unicode.IsDigit(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// decisionRowExactMatches reports whether quote, already normalized, contains
+// at least one letter or digit and equals row's Decision cell or its non-empty
+// It forbids cell whole.
+func decisionRowExactMatches(row docconsistency.DecisionRow, quote string) bool {
+	if !hasLetterOrDigit(quote) {
+		return false
+	}
+	if normalized(row.Decision) == quote {
+		return true
+	}
+	if row.Forbids == "" {
+		return false
+	}
+	return normalized(row.Forbids) == quote
+}
+
+// decisionRowMatches reports whether quote, already normalized, contains at
+// least one letter or digit and appears in row's Decision cell or its
+// non-empty It forbids cell.
+func decisionRowMatches(row docconsistency.DecisionRow, quote string) bool {
+	if !hasLetterOrDigit(quote) {
+		return false
+	}
+	if strings.Contains(normalized(row.Decision), quote) {
+		return true
+	}
+	if row.Forbids == "" {
+		return false
+	}
+	return strings.Contains(normalized(row.Forbids), quote)
+}
+
+// matchingDecisions answers the decision rows of decisions that quote
+// identifies: if any row matches quote as an exact Decision or It forbids cell,
+// only those exact-matching rows are returned (so quoting a short decision
+// whole is unambiguous even when another decision embeds its text); otherwise
+// every row whose Decision or It forbids cell contains quote is returned.
+func matchingDecisions(decisions []docconsistency.DecisionRow, quote string) []docconsistency.DecisionRow {
+	var exact []docconsistency.DecisionRow
+	for _, decision := range decisions {
+		if decisionRowExactMatches(decision, quote) {
+			exact = append(exact, decision)
+		}
+	}
+	if len(exact) > 0 {
+		return exact
+	}
+	var partial []docconsistency.DecisionRow
+	for _, decision := range decisions {
+		if decisionRowMatches(decision, quote) {
+			partial = append(partial, decision)
+		}
+	}
+	return partial
+}
+
+// formatDecisionBullet formats one owed decision row as a bullet line for a
+// missing-rows problem.
+func formatDecisionBullet(decision owedDecision) string {
+	return "  - " + decision.Document + ", " + decisionsSection + ", decision of " + decision.Date +
+		": \"" + decision.Decision + "\""
+}
+
 // itoaPages spells a page count.
 func itoaPages(count int) string {
 	if count == 1 {
 		return "1 page"
 	}
 	return strconv.Itoa(count) + " pages"
+}
+
+// itoaDecisions spells a decision row count.
+func itoaDecisions(count int) string {
+	if count == 1 {
+		return "1 decision row"
+	}
+	return strconv.Itoa(count) + " decision rows"
 }
 
 // pageText is one page as read for the check: its sections and the rows of
@@ -233,19 +441,47 @@ func judgeRow(spec specFile, derived derivation, row tableRow, pages *pageCache)
 			"; fix: name the heading of the section the binding statement is quoted from")
 	}
 	switch row.verdict {
-	case verdictAgrees, verdictDeparts:
+	case verdictAgrees:
+		stmtProblems := statementProblems(where, row, page, section, found)
+		problems = append(problems, stmtProblems...)
+		if found {
+			if len(stmtProblems) == 0 {
+				problems = append(problems, agreedDecisionProblems(where, row, page)...)
+			}
+		}
+	case verdictDeparts:
 		problems = append(problems, statementProblems(where, row, page, section, found)...)
-	case verdictSilent:
-		problems = append(problems, silentProblems(where, derived, row)...)
-	}
-	if row.verdict == verdictDeparts {
 		if row.section == factsSection {
 			problems = append(problems, where+": a fact row cannot depart, since a design corrects a wrong fact rather than "+
 				"departing from it; fix: give agrees, or correct the fact on "+row.document+" with the new evidence")
 		}
 		problems = append(problems, departedDecisionProblems(where, row, page)...)
+	case verdictSilent:
+		problems = append(problems, silentProblems(where, derived, row)...)
 	}
 	return append(problems, contractProblems(where, row)...), nil
+}
+
+// agreedDecisionProblems judges an agrees row on a Design decisions section
+// whose binding statement is already a verbatim span of that section: the quote
+// must match exactly one decision row of the page, so the table identifies
+// which decision row the verdict stands against.
+func agreedDecisionProblems(where string, row tableRow, page pageText) []string {
+	// refuse-by-default: guards judgeRow -- an agrees row on any other section quotes a span, which quoteProblems judges
+	if row.section != decisionsSection {
+		return nil
+	}
+	quote := normalized(unquoted(row.statement))
+	matches := len(matchingDecisions(page.decisions, quote))
+	if matches == 0 {
+		return []string{where + ": the agrees row cites no decision row of " + row.document +
+			"; fix: cite a span of the Decision or It forbids cell of the decision row it stands against"}
+	}
+	if matches > 1 {
+		return []string{where + ": the agrees row matches " + strconv.Itoa(matches) + " decision rows of " + row.document +
+			", so it does not identify which one; fix: cite a longer span that appears in only the decision row it stands against"}
+	}
+	return nil
 }
 
 // departedDecisionProblems judges a departs row on a Design decisions
@@ -260,9 +496,8 @@ func departedDecisionProblems(where string, row tableRow, page pageText) []strin
 	if row.section != decisionsSection {
 		return nil
 	}
-	departure := Departure{Page: row.document, Section: row.section, Statement: row.statement}
 	for _, decision := range page.decisions {
-		if departure.names(row.document, decision.Decision) {
+		if departsDecisionMatches(row.statement, decision.Decision) {
 			return nil
 		}
 	}
@@ -273,9 +508,9 @@ func departedDecisionProblems(where string, row tableRow, page pageText) []strin
 
 // statementProblems judges the binding statement of an agrees or departs row:
 // a fact row quotes one Fact cell whole, every other row a verbatim span of
-// its section. A row on a Design decisions section cites its decision row by a
-// few of the row's words, a span of the section like any other; which row the
-// words name is the judge's to check, not this one's.
+// its section. For a Design decisions row, judgeRow also checks that an agrees
+// quote matches one decision row uniquely and that a departs quote holds the
+// Decision cell whole.
 func statementProblems(where string, row tableRow, page pageText, section readrecord.Section, found bool) []string {
 	if row.section == factsSection {
 		return factCellProblems(where, row, page.facts, found)

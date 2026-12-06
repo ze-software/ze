@@ -382,9 +382,9 @@ func renamedQuoteProblem(where, document, text, before, after string) string {
 
 // addedRowProblem answers why a row the table gained is not a verdict on a
 // decision of Thomas's, or "": a row on the Design decisions section of a page
-// the derivation owes, agrees or silent. Which decision row of the page it
-// gives its verdict on is not matched here: the judge, whose approval of the
-// later text the carry owes, reads the section and checks the citation.
+// the derivation owes, agrees or silent. Matching each row uniquely to a
+// decision row is already enforced by checkSpec before carryChanges runs, and
+// the judge checks that the verdict holds.
 func addedRowProblem(row tableRow, derived derivation) string {
 	where := "the added " + row.where()
 	if row.section != decisionsSection {

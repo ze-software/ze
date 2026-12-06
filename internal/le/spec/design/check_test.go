@@ -326,6 +326,199 @@ func TestDesignCheckContractRows(t *testing.T) {
 	}
 }
 
+// TestDesignCheckDecisionRowMatching pins how the check matches Design
+// decisions rows against a page's decision rows. Method: exercises agrees
+// quoting an It forbids cell, non-decision cells (table header, Date, Source),
+// a punctuation-only hyphen placeholder on a hyphenated decision, an ambiguous
+// span, exact cell matching when another decision embeds the text versus true
+// duplicate rows, departs quoting a decision whole versus embedding a shorter
+// decision or malformed wrappers, and a page named only via another section.
+func TestDesignCheckDecisionRowMatching(t *testing.T) {
+	t.Run("agrees quoting It forbids cell passes", func(t *testing.T) {
+		root := widgetRoot(t)
+		forbidsSpec := strings.Replace(completeSpecText, "\""+widgetDecision+"\" | agrees", "\"Rendering text in the widget\" | agrees", 1)
+		if forbidsSpec == completeSpecText {
+			t.Fatal("the complete spec holds no widget decision agrees row to replace")
+		}
+		output, code := checkWithJudge(t, root, forbidsSpec)
+		if code != 0 {
+			t.Fatalf("answered %d, want 0:\n%s", code, output)
+		}
+		requireContains(t, "the clean check", output, "ready to present")
+	})
+
+	t.Run("agrees quoting table header cites no decision row", func(t *testing.T) {
+		root := widgetRoot(t)
+		headerSpec := strings.Replace(completeSpecText, "\""+widgetDecision+"\" | agrees", "\"It forbids\" | agrees", 1)
+		if headerSpec == completeSpecText {
+			t.Fatal("the complete spec holds no widget decision agrees row to replace")
+		}
+		output, code := checkWithJudge(t, root, headerSpec)
+		if code != 1 {
+			t.Fatalf("answered %d, want 1:\n%s", code, output)
+		}
+		requireContains(t, "the check", output, "cites no decision row")
+	})
+
+	t.Run("agrees quoting ambiguous span reports match count and uncovered rows", func(t *testing.T) {
+		root := widgetRoot(t)
+		writeTree(t, root, map[string]string{widgetPage: pageWithSecondDecision})
+		ambiguousSpec := strings.Replace(completeSpecText, "\""+widgetDecision+"\" | agrees", "\"The widget\" | agrees", 1)
+		if ambiguousSpec == completeSpecText {
+			t.Fatal("the complete spec holds no widget decision agrees row to replace")
+		}
+		output, code := checkWithJudge(t, root, ambiguousSpec)
+		if code != 1 {
+			t.Fatalf("answered %d, want 1:\n%s", code, output)
+		}
+		requireContains(t, "the check", output, "matches 2 decision rows", "is missing a verdict for 2 decision rows",
+			widgetDecision, secondDecision)
+	})
+
+	t.Run("departs quoting second decision whole alongside agrees on first passes", func(t *testing.T) {
+		root := widgetRoot(t)
+		writeTree(t, root, map[string]string{widgetPage: pageWithSecondDecision})
+		departSecondRow := "| `" + widgetPage + "` | Design decisions | Decision of 2026-11-24 | \"" + secondDecision +
+			"\" | departs | A cache is added |\n"
+		spec := strings.Replace(withRow(completeSpecText, departSecondRow),
+			"### Documents departed from\n\nnone\n",
+			"### Documents departed from\n\n`"+widgetPage+"`: before, no cache; after, a cache.\n", 1)
+		output, code := checkWithJudge(t, root, spec)
+		if code != 0 {
+			t.Fatalf("answered %d, want 0:\n%s", code, output)
+		}
+		requireContains(t, "the clean check", output, "ready to present")
+	})
+
+	const (
+		shortDecision = "Keep state on disk"
+		longDecision  = "Keep state on disk and sync it"
+		embeddedPage  = "# Widget\n\n## Design decisions\n\n| Decision | It forbids | Source | Date |\n|---|---|---|---|\n" +
+			"| " + shortDecision + " | Memory-only state | " + widgetRecord + " | 2026-08-21 |\n" +
+			"| " + longDecision + " | Unsynced writes | " + widgetRecord + " | 2026-11-24 |\n" +
+			"\n## Wire format\n\nThe answer is JSON.\n"
+	)
+
+	t.Run("departs on longer decision embedding shorter leaves shorter uncovered", func(t *testing.T) {
+		root := widgetRoot(t)
+		writeTree(t, root, map[string]string{widgetPage: embeddedPage})
+		spec := strings.Replace(completeSpecText, "\""+widgetDecision+"\" | agrees", "\""+longDecision+"\" | departs", 1)
+		spec = strings.Replace(spec, "### Documents departed from\n\nnone\n",
+			"### Documents departed from\n\n`"+widgetPage+"`: before, synced; after, async.\n", 1)
+		output, code := checkWithJudge(t, root, spec)
+		if code != 1 {
+			t.Fatalf("answered %d, want 1:\n%s", code, output)
+		}
+		requireContains(t, "the check", output, "is missing a verdict for 1 decision row", shortDecision)
+		if strings.Contains(output, longDecision) {
+			t.Errorf("the covered longer decision was reported missing:\n%s", output)
+		}
+	})
+
+	t.Run("malformed departs rows fail both departedDecisionProblems and missingDecisionRows", func(t *testing.T) {
+		root := widgetRoot(t)
+		for _, tc := range []struct {
+			name      string
+			statement string
+		}{
+			{"short snippet", "answers data"},
+			{"extra text wrapper", "bogus " + widgetDecision},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				spec := strings.Replace(departingSpecText, "\""+widgetDecision+"\" | departs", "\""+tc.statement+"\" | departs", 1)
+				if spec == departingSpecText {
+					t.Fatal("the departing fixture holds no departs row to replace")
+				}
+				output, code := checkWithJudge(t, root, spec)
+				if code != 1 {
+					t.Fatalf("answered %d, want 1:\n%s", code, output)
+				}
+				requireContains(t, "the check", output,
+					"the departs row does not quote a Decision cell of "+widgetPage+" whole",
+					"is missing a verdict for 1 decision row", widgetDecision)
+			})
+		}
+	})
+
+	t.Run("exact cell match resolves uniquely when another decision embeds it", func(t *testing.T) {
+		root := widgetRoot(t)
+		writeTree(t, root, map[string]string{widgetPage: embeddedPage})
+		shortRow := "| `" + widgetPage + "` | Design decisions | Design header of `" + widgetCode + "` | \"" + shortDecision + "\" | agrees | State stays on disk |\n"
+		longRow := "| `" + widgetPage + "` | Design decisions | Decision of 2026-11-24 | \"and sync it\" | agrees | Writes sync |\n"
+		specBoth := withRow(strings.Replace(completeSpecText, widgetPageRow, shortRow, 1), longRow)
+		output, code := checkWithJudge(t, root, specBoth)
+		if code != 0 {
+			t.Fatalf("both decisions with exact short quote answered %d, want 0:\n%s", code, output)
+		}
+		requireContains(t, "the clean check", output, "ready to present")
+
+		specOnlyShort := strings.Replace(completeSpecText, widgetPageRow, shortRow, 1)
+		output, code = checkWithJudge(t, root, specOnlyShort)
+		if code != 1 {
+			t.Fatalf("only short decision covered answered %d, want 1:\n%s", code, output)
+		}
+		requireContains(t, "the check", output, "is missing a verdict for 1 decision row", longDecision)
+		if strings.Contains(output, "matches 2 decision rows") {
+			t.Errorf("an exact match on the shorter decision was reported ambiguous:\n%s", output)
+		}
+	})
+
+	t.Run("duplicate identical decision rows remain ambiguous", func(t *testing.T) {
+		const duplicatePage = "# Widget\n\n## Design decisions\n\n| Decision | It forbids | Source | Date |\n|---|---|---|---|\n" +
+			"| " + shortDecision + " | Memory-only state | " + widgetRecord + " | 2026-08-21 |\n" +
+			"| " + shortDecision + " | Ephemeral state | " + widgetRecord + " | 2026-11-24 |\n"
+		root := widgetRoot(t)
+		writeTree(t, root, map[string]string{widgetPage: duplicatePage})
+		spec := strings.Replace(completeSpecText, "\""+widgetDecision+"\" | agrees", "\""+shortDecision+"\" | agrees", 1)
+		output, code := checkWithJudge(t, root, spec)
+		if code != 1 {
+			t.Fatalf("answered %d, want 1:\n%s", code, output)
+		}
+		requireContains(t, "the check", output, "matches 2 decision rows", "is missing a verdict for 2 decision rows")
+	})
+
+	t.Run("agrees quoting Date, Source, or hyphen placeholder cites no decision row", func(t *testing.T) {
+		const hyphenPage = "# Widget\n\n## Design decisions\n\n| Decision | It forbids | Source | Date |\n|---|---|---|---|\n" +
+			"| The widget uses read-only buffers | In-place mutation | " + widgetRecord + " | 2026-08-21 |\n"
+		for _, tc := range []struct {
+			name      string
+			page      string
+			statement string
+		}{
+			{"Date cell", widgetPageText, "2026-08-21"},
+			{"Source cell", widgetPageText, widgetRecord},
+			{"hyphen placeholder on hyphenated decision", hyphenPage, "-"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				root := widgetRoot(t)
+				writeTree(t, root, map[string]string{widgetPage: tc.page})
+				spec := strings.Replace(completeSpecText, "\""+widgetDecision+"\" | agrees", "\""+tc.statement+"\" | agrees", 1)
+				output, code := checkWithJudge(t, root, spec)
+				if code != 1 {
+					t.Fatalf("answered %d, want 1:\n%s", code, output)
+				}
+				requireContains(t, "the check", output, "cites no decision row", "is missing a verdict for 1 decision row")
+			})
+		}
+	})
+
+	t.Run("row on another section of a page with decisions still fails missingDecisionRows", func(t *testing.T) {
+		root := widgetRoot(t)
+		spec := strings.Replace(completeSpecText, widgetPageRow, wireRow, 1)
+		if spec == completeSpecText {
+			t.Fatal("the complete spec holds no widget page row to replace")
+		}
+		output, code := checkWithJudge(t, root, spec)
+		if code != 1 {
+			t.Fatalf("answered %d, want 1:\n%s", code, output)
+		}
+		requireContains(t, "the check", output, "is missing a verdict for 1 decision row", widgetDecision)
+		if strings.Contains(output, "is missing a row for 1 page") {
+			t.Errorf("a page already named via another section triggered missingRows:\n%s", output)
+		}
+	})
+}
+
 // requireRemoved removes path under root, which may not exist.
 func requireRemoved(t *testing.T, root, path string) {
 	t.Helper()

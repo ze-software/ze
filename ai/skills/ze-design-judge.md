@@ -11,11 +11,13 @@ subsystems reach, and each section the design relies on or departs from, each
 with a verdict, `agrees` or `departs` (an older spec may still carry `silent`
 rows, which are never needed). A page with nothing to say about the change
 gets no row. A decision row is cited by its page and a few words of the row,
-not by a copy of it. The tooling checks only that each page carrying a
-decision row has a row; you check the decision rows. Before the main session presents the design to Thomas, an agent that
-did not write the spec judges those verdicts here and records the result
-(`docs/contributing/spec-workflow.md`, "Design approval"). Thomas approves
-only a design whose current text this judge approved.
+not by a copy of it. `./le spec design check` checks that every decision row
+on every derived page has a uniquely matching `agrees` or `departs` row in the
+table (with `departs` quoting the Decision cell whole); you judge whether each
+verdict holds against the design. Before the main session presents the design
+to Thomas, an agent that did not write the spec judges those verdicts here and
+records the result (`docs/contributing/spec-workflow.md`, "Design approval").
+Thomas approves only a design whose current text this judge approved.
 
 **You did not write the spec.** The agent that wrote or revised its design
 never runs this skill on it. If you authored any part of the spec's Task,
@@ -66,10 +68,11 @@ conversation's transcript, and refuses if this conversation edited the spec.
    not. Never run the judge action to learn the ranges: it records whatever
    reason it is given once every section is read, so a placeholder becomes
    your verdict. While you read a page's `## Design decisions` section, the
-   one read of it, match its rows to the table: each decision row has a
-   verdict row, and each citation still names one row as the page now
-   writes it. An `agrees` row cites its row by a few of its words; a
-   `departs` row quotes the row's Decision cell whole.
+   one read of it, check that each verdict holds against the full text of the
+   decision row it matches (`./le spec design check` already checks that every
+   decision row has a uniquely matching `agrees` row citing a span of its
+   Decision or It forbids cell, or a `departs` row quoting its Decision cell
+   whole).
 4. Read the producing code where a row's truth depends on it: the function
    the design changes, not its doc comment (`ai/rules/evidence.md`).
 5. Read `## Existing Mechanisms` against the pages: each mechanism the design
