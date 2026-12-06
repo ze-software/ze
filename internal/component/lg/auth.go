@@ -52,7 +52,7 @@ const (
 	lgRateLimitNotice = "Too many failed login attempts. Please wait and try again."
 
 	// RFC 7235 Section 2.2: "For historical reasons, a sender MUST only generate the quoted-string syntax."
-	lgBearerChallenge = `Bearer realm="looking glass"`
+	lgBearerChallenge = `Bearer realm="looking glass"` //nolint:gosec // G101: an RFC 7235 challenge naming the realm, no credential
 
 	// RFC 7235 Section 2.2: "For historical reasons, a sender MUST only generate the quoted-string syntax."
 	// RFC 7617 Section 2: "The authentication parameter 'realm' is REQUIRED ([RFC7235], Section 2.2)."
@@ -341,7 +341,10 @@ func (s *LGServer) handleUILoginPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.SetCookie(w, &http.Cookie{
+	// Secure follows the listener: plain HTTP is served only where the owner
+	// rulings allow it (loopback in credential modes), and a browser drops a
+	// Secure cookie set over HTTP.
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure is set whenever the request arrived over TLS
 		Name:     lgSessionCookieName,
 		Value:    sess.Token,
 		Path:     "/",
@@ -356,7 +359,7 @@ func (s *LGServer) handleUILoginPost(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	http.Redirect(w, r, target, http.StatusSeeOther)
+	http.Redirect(w, r, target, http.StatusSeeOther) //nolint:gosec // G710: target passed httpsession.SanitizeReturnTo, a local path only
 }
 
 // handleUILogout invalidates the caller's ze-lg-session cookie and redirects
@@ -371,7 +374,7 @@ func (s *LGServer) handleUILogout(w http.ResponseWriter, r *http.Request) {
 			s.sessions.Invalidate(sess)
 		}
 	}
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: clears the cookie; Secure follows the listener as at login
 		Name:     lgSessionCookieName,
 		Value:    "",
 		Path:     "/",
@@ -423,7 +426,7 @@ func writeLGLoginRedirect(w http.ResponseWriter, r *http.Request, returnTo strin
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	http.Redirect(w, r, target, http.StatusSeeOther)
+	http.Redirect(w, r, target, http.StatusSeeOther) //nolint:gosec // G710: LoginRedirectURL builds the login path around a sanitized local return path
 }
 
 func (s *LGServer) writeUnauthorized(w http.ResponseWriter, r *http.Request, challenge string) {

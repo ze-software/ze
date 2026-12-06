@@ -147,7 +147,7 @@ const (
 	// is external is drawn as its AS number and never as its address.
 	lgPortOutsideAsAS = "the next-hop graph draws a peer whose session is external as its AS number, never as its address"
 	// lgPortASNameOnHover covers every AS a page or a graph shows: the AS
-	// number is the visible text, and the organisation name, when the resolve
+	// number is the visible text, and the organization name, when the resolve
 	// command gives one, is in a title shown on mouse-over.
 	lgPortASNameOnHover = "an AS is shown by its number, and its name, when one is known, only on mouse-over"
 	// lgPortTraceButton covers the result panel of a search that names a

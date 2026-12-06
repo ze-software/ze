@@ -12,6 +12,8 @@ type pageID string
 
 // The pages of this package, each named after the component that renders it.
 const (
+	// pgLoginPage is rendered by internal/component/lg/login.templ.
+	pgLoginPage pageID = "loginPage"
 	// pgHelpPage is rendered by internal/component/lg/layout.templ.
 	pgHelpPage pageID = "helpPage"
 	// pgPeerRoutesPage is rendered by internal/component/lg/layout.templ.
@@ -24,6 +26,7 @@ const (
 
 // pageAssetSets maps each page onto the assets its head block loads.
 var pageAssetSets = map[pageID][]string{
+	pgLoginPage:      {},
 	pgHelpPage:       {"/lg/assets/htmx.min.js"},
 	pgPeerRoutesPage: {"/lg/assets/htmx.min.js"},
 	pgPeersPage:      {"/lg/assets/htmx.min.js", "/lg/assets/hx-sse.min.js"},

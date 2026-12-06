@@ -11,6 +11,9 @@ templ loginPage(v loginView) {
 			<meta name="viewport" content="width=device-width, initial-scale=1">
 			<title>Sign In - Ze Looking Glass</title>
 			<link rel="stylesheet" href="/lg/assets/style.css">
+			for _, src := range pageAssets(pgLoginPage) {
+				<script src={ src }></script>
+			}
 			<script src="/lg/assets/theme.js"></script>
 		</head>
 		<body>
