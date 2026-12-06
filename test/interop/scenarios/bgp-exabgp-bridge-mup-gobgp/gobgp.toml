@@ -1,0 +1,18 @@
+# draft-ietf-bess-mup-safi IPv4 MUP Interwork Segment Discovery route announced
+# by an ExaBGP API script through the bridge, read back by GoBGP v4.11.0 via
+# gobgp-paths (AFI 1, SAFI 85).
+[global.config]
+  as = 65002
+  router-id = "172.30.0.5"
+  port = 179
+
+[[neighbors]]
+  [neighbors.config]
+    neighbor-address = "172.30.0.2"
+    peer-as = 65001
+  [[neighbors.afi-safis]]
+    [neighbors.afi-safis.config]
+      afi-safi-name = "ipv4-unicast"
+  [[neighbors.afi-safis]]
+    [neighbors.afi-safis.config]
+      afi-safi-name = "ipv4-mup"
