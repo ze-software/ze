@@ -5,16 +5,16 @@
     "internal/core/bgp/ribevents/ribevents.go::ActiveSelectionDeferral": "c46dd4e344976104",
     "internal/core/bgp/ribevents/ribevents.go::ClearSelectionDeferred": "6ec7bef1e00a5345",
     "internal/core/bgp/ribevents/ribevents.go::NoteSelectionDeferred": "6fd3b85a58a779cb",
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.processEvent": "6fb4361f8054ef4b",
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.sweepStale": "2d3bab8c947324f9",
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.waitAndSweepStale": "63c94212a96ecdbd",
-    "internal/plugins/fib/kernel/register.go::runFIBKernelPlugin": "6b1fd51113b9ff92"
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.processEvent": "c58269e528b87b32",
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.sweepStale": "01e340f2eaede1d3",
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.waitAndSweepStale": "cfa0b9d52157932e",
+    "internal/plugins/fib/kernel/register.go::runFIBKernelPlugin": "1c38817afdd712dd"
   },
-  "note": "Independent re-judgment on 2026-11-25 against RFC 4724 Section 4.1 ('After the BGP speaker performs route selection, the forwarding state of the speaker MUST be updated and any previously marked stale information MUST be removed.'). Reviewed all diffs since the prior verdict across all 9 cited code units and TestRFC4724RestartingSpeakerForwardingState: the only change in any cited unit is runFIBKernelPlugin adding Sends: fibKernelSends() to sdk.Registration (register.go), while init() updated DataPlane to kernelPlaneName in 1f82b2727d and fibkernel.go added MPLS label replay outside the cited processEvent/sweepStale/waitAndSweepStale methods. OnStarted still runs startupSweep, waits for run readiness, and starts waitAndSweepStale when stale entries exist. Unchanged TestRFC4724RestartingSpeakerForwardingState continues to prove Stage 2 -> Stage 5 deferral ordering, hold past 25ms fallback SweepDelay, forwarding update of 198.51.100.0/24 and add of 198.18.0.0/24, and immediate post-SelectionComplete removal of unrefreshed stale 203.0.113.0/24 while preserving refreshed and fresh routes (negative). Enforcement is unchanged.",
+  "note": "Re-judged against RFC 4724 Section 4.1 ('After the BGP speaker performs route selection, the forwarding state of the speaker MUST be updated and any previously marked stale information MUST be removed.') after link-flap recovery (9792828dc3, ebb7407544) and spec-fib-kernel-label-ownership Phase 4 (bfed5941ca). All five bgp-rib/ribevents deferral producers are unchanged; fibKernel.processEvent still updates forwarding state and clears staleTables on install/replace; fibKernel.sweepStale clears forwardingEpoch and runs sweepStaleMPLSLocked after removing unrefreshed stale IP prefixes; fibKernel.waitAndSweepStale calls emitPostSweepLabelReplay outside f.mu after sweepStale (no-op unless mplsReplayOwed); runFIBKernelPlugin wires labelStore in OnStarted and starts waitAndSweepStale whenever len(stale) > 0 || f.hasStaleMPLS(). Unchanged TestRFC4724RestartingSpeakerForwardingState still proves Stage 2 -> Stage 5 deferral ordering, hold past 25ms fallback SweepDelay, forwarding update of 198.51.100.0/24 and add of 198.18.0.0/24, and immediate post-SelectionComplete removal of unrefreshed stale 203.0.113.0/24 (positive) while preserving refreshed and fresh routes (negative).",
   "requirement_sha": "702f26d8a1c2ef0b",
   "tests": {
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "1577840eac90ea3b",
-    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "1577840eac90ea3b"
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "d8244b578fb327c2",
+    "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState#2": "d8244b578fb327c2"
   },
   "units": {
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "16a11e28acc2223f",

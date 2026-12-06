@@ -1,9 +1,9 @@
 {
   "code": {
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.processEvent": "6fb4361f8054ef4b",
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "1b259b49657a4164"
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.processEvent": "c58269e528b87b32",
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "d8b9088538d543c1"
   },
-  "note": "Independent re-judgment against RFC 4724 Section 4.1 ('When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB and MUST mark them as stale.') after fib-kernel processEvent refactor (20d642984c). processEvent now delegates install/replace to programRouteLocked -> recordInstalledLocked, which still calls forgetStaleTableLocked and deletes retained for refreshed prefixes while never marking newly installed prefixes stale; startupSweep only gained a comment. Unchanged TestRFC4724RestartingSpeakerForwardingState asserts both surviving routes are retained and marked in fib.retained and fib.staleTables with 0 deletes (positive), refreshed 198.51.100.0/24 clears staleTables and fresh 198.18.0.0/24 stays unmarked (negative), and post-selection sweep deletes only unrefreshed 203.0.113.0/24.",
+  "note": "Re-judged against RFC 4724 Section 4.1 ('When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB and MUST mark them as stale.') after link-flap recovery (9792828dc3, ebb7407544) and spec-fib-kernel-label-ownership Phase 4 (bfed5941ca). fibKernel.processEvent only added forwardingEpoch updates on VerbRemove and still clears staleTables/retained on refresh via programRouteLocked -> recordInstalledLocked while never marking newly installed prefixes stale; fibKernel.startupSweep still records every listed Ze IP route in retained and staleTables with 0 deletes before calling startupMPLSSweep (which touches only staleMPLS/labelStore). Unchanged TestRFC4724RestartingSpeakerForwardingState asserts both surviving routes are retained and marked in fib.retained and fib.staleTables with 0 deletes (positive), refreshed 198.51.100.0/24 clears staleTables and fresh 198.18.0.0/24 stays unmarked (negative), and post-selection sweep removes only unrefreshed 203.0.113.0/24.",
   "requirement_sha": "b6752ce2c70f05c9",
   "tests": {
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "d8244b578fb327c2",

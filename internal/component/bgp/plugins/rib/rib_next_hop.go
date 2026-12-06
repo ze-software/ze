@@ -92,10 +92,11 @@ func (r *RIBManager) nextHopResolved(fam family.Family, prefix netip.Prefix, nex
 	if !prefix.IsValid() {
 		return r.igpDistance(nextHop).Resolved
 	}
+	locFam, locInst := bgpLocRIBTarget(fam)
 	// These are the policy/rank fields mirrorToLocRIB offers. Labels and the
 	// forwarding handle neither rank paths nor change next-hop resolvability.
 	path := locrib.Path{
-		Source: bgpProtocolID, Instance: bgpLocRIBInstance,
+		Source: bgpProtocolID, Instance: locInst,
 		NextHop: nextHop, IsBGP: true,
 		IsEBGP: isEBGP,
 		Metric: med, AIGP: aigp, AIGPPresent: hasAIGP,
@@ -105,9 +106,9 @@ func (r *RIBManager) nextHopResolved(fam family.Family, prefix netip.Prefix, nex
 	// the route was installed in the routing table, the BGP route MUST be
 	// excluded from the Phase 2 decision function."
 	if remote := r.forkRIB; remote != nil {
-		return remote.prospectiveDistance(fam, prefix, path).Resolved
+		return remote.prospectiveDistance(locFam, prefix, path).Resolved
 	}
-	return igpcost.ResolveProspective(r.locRIB.Load(), nextHop, fam, prefix, path).Resolved
+	return igpcost.ResolveProspective(r.locRIB.Load(), nextHop, locFam, prefix, path).Resolved
 }
 
 // nextHopResolvedCached evaluates next-hop resolvability from in-memory remote
@@ -124,13 +125,14 @@ func (r *RIBManager) nextHopResolvedCached(fam family.Family, prefix netip.Prefi
 	if !prefix.IsValid() {
 		return remote.igpDistanceCached(nextHop).Resolved
 	}
+	locFam, locInst := bgpLocRIBTarget(fam)
 	path := locrib.Path{
-		Source: bgpProtocolID, Instance: bgpLocRIBInstance,
+		Source: bgpProtocolID, Instance: locInst,
 		NextHop: nextHop, IsBGP: true,
 		IsEBGP: isEBGP,
 		Metric: med, AIGP: aigp, AIGPPresent: hasAIGP,
 	}
-	return remote.prospectiveDistanceCached(fam, prefix, path).Resolved
+	return remote.prospectiveDistanceCached(locFam, prefix, path).Resolved
 }
 
 // ownerClassAndGroup reads the eBGP classification and enclosing peer-group
@@ -241,6 +243,7 @@ func (r *RIBManager) entrySRv6SIDResolved(fam family.Family, prefix netip.Prefix
 type prospectiveMetricKey struct {
 	fam      family.Family
 	prefix   netip.Prefix
+	instance uint32
 	nextHop  netip.Addr
 	metric   uint32
 	aigp     uint64
@@ -253,7 +256,7 @@ type prospectiveMetricKey struct {
 // zero unresolved Distance (fail-closed) so show commands never stall on a
 // failing route-metrics RPC.
 func (remote *remoteRIB) prospectiveDistanceCached(fam family.Family, prefix netip.Prefix, path locrib.Path) igpcost.Distance {
-	key := prospectiveMetricKey{fam: fam, prefix: prefix, nextHop: path.NextHop,
+	key := prospectiveMetricKey{fam: fam, prefix: prefix, instance: path.Instance, nextHop: path.NextHop,
 		metric: path.Metric, aigp: path.AIGP, hasAIGP: path.AIGPPresent, external: path.IsEBGP}
 	remote.mu.Lock()
 	distance := remote.prospective[key]
@@ -262,7 +265,7 @@ func (remote *remoteRIB) prospectiveDistanceCached(fam family.Family, prefix net
 }
 
 func (remote *remoteRIB) prospectiveDistance(fam family.Family, prefix netip.Prefix, path locrib.Path) igpcost.Distance {
-	key := prospectiveMetricKey{fam: fam, prefix: prefix, nextHop: path.NextHop,
+	key := prospectiveMetricKey{fam: fam, prefix: prefix, instance: path.Instance, nextHop: path.NextHop,
 		metric: path.Metric, aigp: path.AIGP, hasAIGP: path.AIGPPresent, external: path.IsEBGP}
 	remote.mu.Lock()
 	defer remote.mu.Unlock()

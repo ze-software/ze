@@ -1,10 +1,10 @@
 {
-  "note": "Rejudged 2026-11-11 (independent judge) after the fib-vpp tag move, against rfc/full/rfc3032.txt Section 2.1 iv: \"When an LSR would otherwise replace the label at the top of the stack with a new label, but the new label is \"Implicit NULL\", the LSR will pop the stack instead of doing the replacement.\" fib-vpp positive TestFibVPPLabelPenultimatePop: an OpPop with a next hop reaches VPP as the S=1 and S=0 routes, each with exactly one path carrying exactly the literal label stack {3} in uniform mode toward the IPv6 next hop; recorded break of swapOrPopStack (empty stack) reds it. fib-vpp negative TestFibVPPLabelSwapProgramsBothStackPositions: swaps to ordinary stacks {200} and {300,301} impose exactly that stack on both S routes, never label 3; recorded break (swapOrPopStack always returning Implicit NULL) reds it. Claims match the bodies. Earlier units unchanged and still enforce item iv at the rsvpte imposing sites and fib-kernel empty push, and item v (TestLSPTableAllocateSkipsReservedLabels). The VPP units prove what Ze sends; VPP's own reading of out label 3 as a pop is not proven against a running VPP. Not covered: that VPP run, the transit backup stack that empties to a pop, and TestMPLSIntegration_PushImplicitNull in the QEMU guest.",
+  "note": "Rejudged 2026-12-06 after spec-fib-kernel-label-ownership moved table-0 OpPush off (mpls-fib, entry) onto sysrib, against standards/rfc/full/rfc3032.txt Section 2.1 iv (\"A value of 3 represents the 'Implicit NULL Label'. This is a label that an LSR may assign and distribute, but which never actually appears in the encapsulation. When an LSR would otherwise replace the label at the top of the stack with a new label, but the new label is 'Implicit NULL', the LSR will pop the stack instead of doing the replacement.\") and v (\"Values 4-15 are reserved.\"). Updated positive TestHandleMPLSEntryPushImplicitNull now proves both remaining ingress paths: (a) a table-0 Implicit NULL route arriving via sysrib (f.processEvent with empty Labels) installs as a plain IP route via nh with mb.richAdded and f.mplsInstalled empty (no MPLS encap or label 3), and (b) a private-table OpPush (TableID 0x5a000001) with empty OutLabels via handleMPLSEntry installs without error (ackErr nil) with Labels empty and NextHop nh; a fresh revert discrimination record on addMPLSEntryLocked was observed red. All eight other tagged units (fib-vpp penultimate pop and swap, rsvpte reserved-label allocator skip, and rsvpte ingress/bypass/transit Implicit NULL vs ordinary label tests) are unchanged and still enforce items iv and v. Uncovered note preserved: VPP's own execution of out label 3 as a pop is not proven against a running VPP.",
   "requirement_sha": "c262dc601eab8a95",
   "tests": {
-    "internal/plugins/fib/kernel/rfc3032_mplsentry_test.go::TestHandleMPLSEntryPushImplicitNull": "7a9e7c6eecbe4457",
-    "internal/plugins/fib/vpp/rfc3032_mplsentry_test.go::TestFibVPPLabelPenultimatePop": "9e9b153e3ea11275",
-    "internal/plugins/fib/vpp/rfc3032_mplsentry_test.go::TestFibVPPLabelSwapProgramsBothStackPositions": "9e9b153e3ea11275",
+    "internal/plugins/fib/kernel/rfc3032_mplsentry_test.go::TestHandleMPLSEntryPushImplicitNull": "f01cfab7b5f01e00",
+    "internal/plugins/fib/vpp/rfc3032_mplsentry_test.go::TestFibVPPLabelPenultimatePop": "2415f2e807927991",
+    "internal/plugins/fib/vpp/rfc3032_mplsentry_test.go::TestFibVPPLabelSwapProgramsBothStackPositions": "2415f2e807927991",
     "internal/plugins/rsvpte/rfc3032_fsm_test.go::TestLSPTableAllocateSkipsReservedLabels": "5d4454f4e719f058",
     "internal/plugins/rsvpte/rfc3032_implicit_null_test.go::TestRFC3032ImplicitNullBypassLabelNotStacked": "c9a7284defa2fbd5",
     "internal/plugins/rsvpte/rfc3032_implicit_null_test.go::TestRFC3032ImplicitNullResvProgramsPop": "c9a7284defa2fbd5",
@@ -13,7 +13,7 @@
     "internal/plugins/rsvpte/rfc3032_implicit_null_test.go::TestRFC3032OrdinaryResvLabelSwapped": "c9a7284defa2fbd5"
   },
   "units": {
-    "internal/plugins/fib/kernel/rfc3032_mplsentry_test.go::TestHandleMPLSEntryPushImplicitNull": "f69858cd8b84da9e",
+    "internal/plugins/fib/kernel/rfc3032_mplsentry_test.go::TestHandleMPLSEntryPushImplicitNull": "271eb917fd5fcff2",
     "internal/plugins/fib/vpp/rfc3032_mplsentry_test.go::TestFibVPPLabelPenultimatePop": "2510d5c66d020446",
     "internal/plugins/fib/vpp/rfc3032_mplsentry_test.go::TestFibVPPLabelSwapProgramsBothStackPositions": "c269301889a1c7b1",
     "internal/plugins/rsvpte/rfc3032_fsm_test.go::TestLSPTableAllocateSkipsReservedLabels": "4f34e2f4e8374f00",

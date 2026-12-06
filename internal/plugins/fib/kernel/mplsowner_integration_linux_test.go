@@ -5,6 +5,7 @@ package fibkernel
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/netip"
@@ -13,11 +14,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
+	sysribevents "github.com/ze-software/ze/internal/component/sysrib/events"
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
+	"github.com/ze-software/ze/internal/core/family"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
+	"github.com/ze-software/ze/internal/core/redistevents"
+	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/rib/locrib"
 	"github.com/ze-software/ze/internal/test/userns"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 func requireOwnedSwapFrame(t *testing.T, bed *mplsTestbed, labels []uint32, nextHop net.HardwareAddr) {
@@ -343,5 +353,206 @@ func TestMPLSIntegration_SourceResetRetainsFailedDeletes(t *testing.T) {
 			t.Fatalf("completed source reset is not idempotent: %v", err)
 		}
 		requireOwnedSwapFrame(t, bed, []uint32{800}, mplsNextMAC)
+	})
+}
+
+func requireSingleZeV4Route(t *testing.T, h *netlink.Handle, prefix netip.Prefix) netlink.Route {
+	t.Helper()
+	_, cidr, err := net.ParseCIDR(prefix.String())
+	require.NoError(t, err)
+	listed, err := h.RouteListFiltered(
+		netlink.FAMILY_V4,
+		&netlink.Route{Dst: cidr, Table: unix.RT_TABLE_MAIN},
+		netlink.RT_FILTER_DST|netlink.RT_FILTER_TABLE,
+	)
+	require.NoError(t, err)
+	var owned []netlink.Route
+	for i := range listed {
+		if listed[i].Protocol == rtprotZE {
+			owned = append(owned, listed[i])
+		}
+	}
+	require.Len(t, owned, 1, "expected exactly one Ze kernel route for %s, got %+v", prefix, owned)
+	return owned[0]
+}
+
+// TestOwnershipIntegration_RSVPTEDistanceAndPathMTU drives locrib, sysrib, and
+// fib-kernel against a real Linux kernel in an isolated network namespace to
+// verify RSVP-TE default administrative distance (100) competition against OSPF
+// (110) and static (10), RTAX_MTU propagation for PathMTU, Implicit NULL plain
+// IP installation, and immediate fallback on teardown.
+//
+// VALIDATES: spec-fib-kernel-label-ownership AC-7, AC-8 -- RSVP-TE ingress LSP
+// beats OSPF with MPLS encap label 200 and RTAX_MTU 1400, loses to static (10),
+// restores on static removal, installs plain IP with no label 3 on Implicit
+// NULL, and falls back immediately to plain OSPF on teardown.
+// PREVENTS: RSVP-TE table-0 ingress LSPs bypassing sysrib arbitration, dropping
+// PathMTU before netlink RTAX_MTU, clobbering static routes, or imposing
+// Implicit NULL label 3 on the wire.
+func TestOwnershipIntegration_RSVPTEDistanceAndPathMTU(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	loadMPLSModules(t)
+	withNetNS(t, func() {
+		report.ResetForTest()
+		t.Cleanup(report.ResetForTest)
+
+		h, err := netlink.NewHandle()
+		require.NoError(t, err)
+		defer h.Close()
+		enableNetnsMPLS(t)
+		setupDummyLink(t, h)
+
+		ospfProto := redistevents.RegisterProtocol("ospf")
+		rsvpteProto := redistevents.RegisterProtocol("rsvp-te")
+		staticProto := redistevents.RegisterProtocol("static")
+
+		ctx, cancel := context.WithTimeout(context.Background(), withholdWait)
+		defer cancel()
+
+		bus := newWithholdBus()
+		setEventBus(bus)
+		writer := newFIBKernel(newTestBackend(h))
+		pending := make(chan *sysribevents.BestChangeBatch, 32)
+		unsubscribe := sysribevents.BestChange.Subscribe(bus, func(batch *sysribevents.BestChangeBatch) {
+			select {
+			case pending <- batch:
+			case <-ctx.Done():
+			}
+		})
+		defer unsubscribe()
+
+		startSysRIB(ctx, t, bus, rpc.ConfigSection{Root: sysribRoot, Data: "{}"})
+
+		apply := func(prefix netip.Prefix, action routeaction.Action) {
+			t.Helper()
+			for {
+				select {
+				case batch := <-pending:
+					wire, marshalErr := json.Marshal(batch)
+					require.NoError(t, marshalErr)
+					var received sysribevents.BestChangeBatch
+					require.NoError(t, json.Unmarshal(wire, &received))
+					writer.processEvent(&received)
+					for _, change := range received.Changes {
+						if change.Prefix == prefix && change.Action == action {
+							return
+						}
+					}
+				case <-ctx.Done():
+					t.Fatalf("no %s for %s reached fib-kernel: %v", action, prefix, ctx.Err())
+				}
+			}
+		}
+
+		routes := locrib.Default()
+		require.NotNil(t, routes)
+		prefix := netip.MustParsePrefix("10.99.40.0/24")
+		const tunnelInstance uint32 = 1
+		ospfNH := netip.MustParseAddr("10.0.0.2")
+		rsvpteNH := netip.MustParseAddr("10.0.0.3")
+		staticNH := netip.MustParseAddr("10.0.0.4")
+
+		t.Cleanup(func() {
+			routes.Remove(family.IPv4Unicast, prefix, staticProto, 0)
+			routes.Remove(family.IPv4Unicast, prefix, rsvpteProto, tunnelInstance)
+			routes.Remove(family.IPv4Unicast, prefix, ospfProto, 0)
+		})
+
+		// 1. OSPF (default distance 110) installs plain IP route.
+		routes.Insert(family.IPv4Unicast, prefix, locrib.Path{
+			Source:  ospfProto,
+			NextHop: ospfNH,
+			Metric:  10,
+		})
+		apply(prefix, routeaction.Add)
+		got := requireSingleZeV4Route(t, h, prefix)
+		assert.True(t, got.Gw.Equal(net.ParseIP(ospfNH.String())), "OSPF gw = %v, want %s", got.Gw, ospfNH)
+		assert.Equal(t, 110, got.Priority, "OSPF route must install at default distance 110")
+		assert.Nil(t, got.Encap, "plain OSPF route must carry no MPLS encap")
+		assert.Equal(t, 0, got.MTU, "plain OSPF route must carry no PathMTU")
+
+		// 2. RSVP-TE ingress LSP (default distance 100, label 200, PathMTU 1400) beats OSPF.
+		routes.Insert(family.IPv4Unicast, prefix, locrib.Path{
+			Source:   rsvpteProto,
+			Instance: tunnelInstance,
+			NextHop:  rsvpteNH,
+			Labels:   []uint32{200},
+			PathMTU:  1400,
+		})
+		apply(prefix, routeaction.Update)
+		got = requireSingleZeV4Route(t, h, prefix)
+		assert.True(t, got.Gw.Equal(net.ParseIP(rsvpteNH.String())), "RSVP-TE gw = %v, want %s", got.Gw, rsvpteNH)
+		assert.Equal(t, 100, got.Priority, "RSVP-TE route must install at default distance 100")
+		require.NotNil(t, got.Encap, "RSVP-TE route must carry an MPLS encap")
+		enc, ok := got.Encap.(*netlink.MPLSEncap)
+		require.True(t, ok, "RSVP-TE encap is *netlink.MPLSEncap")
+		assert.Equal(t, []int{200}, enc.Labels)
+		assert.Equal(t, 1400, got.MTU, "RSVP-TE PathMTU must program kernel RTAX_MTU=1400")
+
+		// 3. Static route (default distance 10) beats RSVP-TE and replaces with plain IP.
+		routes.Insert(family.IPv4Unicast, prefix, locrib.Path{
+			Source:  staticProto,
+			NextHop: staticNH,
+		})
+		apply(prefix, routeaction.Update)
+		got = requireSingleZeV4Route(t, h, prefix)
+		assert.True(t, got.Gw.Equal(net.ParseIP(staticNH.String())), "static gw = %v, want %s", got.Gw, staticNH)
+		assert.Equal(t, 10, got.Priority, "static route must install at default distance 10")
+		assert.Nil(t, got.Encap, "static route must carry no MPLS encap")
+		assert.Equal(t, 0, got.MTU, "static route must carry no 1400 PathMTU")
+
+		// 4. Removing static restores RSVP-TE with label 200 and RTAX_MTU 1400.
+		routes.Remove(family.IPv4Unicast, prefix, staticProto, 0)
+		apply(prefix, routeaction.Update)
+		got = requireSingleZeV4Route(t, h, prefix)
+		assert.True(t, got.Gw.Equal(net.ParseIP(rsvpteNH.String())), "restored RSVP-TE gw = %v, want %s", got.Gw, rsvpteNH)
+		assert.Equal(t, 100, got.Priority)
+		require.NotNil(t, got.Encap, "restored RSVP-TE route must carry MPLS encap")
+		enc, ok = got.Encap.(*netlink.MPLSEncap)
+		require.True(t, ok)
+		assert.Equal(t, []int{200}, enc.Labels)
+		assert.Equal(t, 1400, got.MTU)
+
+		// 5. AC-8: Implicit NULL RSVP-TE ingress LSP installs plain IP (no label 3) with PathMTU preserved.
+		routes.Insert(family.IPv4Unicast, prefix, locrib.Path{
+			Source:   rsvpteProto,
+			Instance: tunnelInstance,
+			NextHop:  rsvpteNH,
+			Labels:   nil,
+			PathMTU:  1400,
+		})
+		apply(prefix, routeaction.Update)
+		got = requireSingleZeV4Route(t, h, prefix)
+		assert.True(t, got.Gw.Equal(net.ParseIP(rsvpteNH.String())))
+		assert.Equal(t, 100, got.Priority)
+		assert.Nil(t, got.Encap, "Implicit NULL RSVP-TE ingress LSP must impose no MPLS label")
+		assert.Equal(t, 1400, got.MTU)
+
+		// 6. Tearing down RSVP-TE falls back immediately to plain OSPF.
+		routes.Remove(family.IPv4Unicast, prefix, rsvpteProto, tunnelInstance)
+		apply(prefix, routeaction.Update)
+		got = requireSingleZeV4Route(t, h, prefix)
+		assert.True(t, got.Gw.Equal(net.ParseIP(ospfNH.String())), "fallback OSPF gw = %v, want %s", got.Gw, ospfNH)
+		assert.Equal(t, 110, got.Priority)
+		assert.Nil(t, got.Encap, "fallback OSPF route must carry no MPLS encap")
+		assert.Equal(t, 0, got.MTU, "fallback OSPF route must carry no PathMTU")
+
+		// 7. Removing OSPF leaves no Ze route for the prefix.
+		routes.Remove(family.IPv4Unicast, prefix, ospfProto, 0)
+		apply(prefix, routeaction.Withdraw)
+		_, cidr, err := net.ParseCIDR(prefix.String())
+		require.NoError(t, err)
+		remaining, err := h.RouteListFiltered(
+			netlink.FAMILY_V4,
+			&netlink.Route{Dst: cidr, Table: unix.RT_TABLE_MAIN},
+			netlink.RT_FILTER_DST|netlink.RT_FILTER_TABLE,
+		)
+		require.NoError(t, err)
+		for i := range remaining {
+			assert.NotEqual(t, netlink.RouteProtocol(rtprotZE), remaining[i].Protocol, "route should be absent after withdraw")
+		}
+		assert.Equal(t, 0, syncFailuresFor(prefix.String()), "no fib-sync-failure during RSVP-TE/OSPF/static transitions")
 	})
 }

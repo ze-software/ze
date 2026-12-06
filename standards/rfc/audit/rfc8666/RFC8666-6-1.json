@@ -1,13 +1,13 @@
 {
-  "note": "NP set through the real OSPFv3 carriage and installer: push 16009, swap 18009->16009, no pop entry; negative shows NP clear does pop",
+  "note": "Rejudged 2026-12-06 after commit 38666fea01 moved OSPFv3 SR primary pushes onto RouteEntry.Labels via srInstaller.attachPrimaryLabels, against standards/rfc/full/rfc8666.txt Section 6 (\"If set, then the penultimate hop MUST NOT pop the Prefix-SID before delivering packets to the node that advertised the Prefix-SID.\"). Both tests round-trip through the real OSPFv3 E-Intra-Area-Prefix wire codec and run installV6WithPrimary (both attachPrimaryLabels and installRoutes with local SRGB 18000..18099): positive TestRFC8666NoPHPKeepsPrefixSIDOnStack asserts primaryLabels==[16009], transit OpSwap 18009->16009, zero OpPop, and zero OpPush; negative TestRFC8666PHPPopsPrefixSID asserts NP clear yields primaryLabels==nil, transit OpPop 18009, zero OpSwap, and zero OpPush.",
   "requirement_sha": "598e389887c7dcad",
   "tests": {
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666NoPHPKeepsPrefixSIDOnStack": "4729a15d3adeda26",
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PHPPopsPrefixSID": "4729a15d3adeda26"
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666NoPHPKeepsPrefixSIDOnStack": "e621fbf8add55b89",
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PHPPopsPrefixSID": "e621fbf8add55b89"
   },
   "units": {
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666NoPHPKeepsPrefixSIDOnStack": "8beab265bab70aba",
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PHPPopsPrefixSID": "c6ed225cb7ebf033"
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666NoPHPKeepsPrefixSIDOnStack": "2491a2b328cb528a",
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PHPPopsPrefixSID": "2d3d579311132929"
   },
   "verdict": "enforced"
 }

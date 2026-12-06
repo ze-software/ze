@@ -1,13 +1,13 @@
 {
-  "note": "Re-judged 2026-10-21 after the doc comment of TestRFC8666WithoutMappingServerFlagNPAndEApply gained an RFC8666-6-13 tag; its body is unchanged. Positive TestRFC8666MappingServerFlagIgnoresNPAndE: M=1, NP=0, E=1 keeps 16009, no Explicit NULL, no pop, so both flags are ignored. Negative: the same NP=0/E=1 without M pops 18009 and pushes nothing, so the ignore is conditional on M. OutgoingActionFor returns ActionKeep on M first.",
+  "note": "Rejudged 2026-12-06 after commit 38666fea01 moved OSPFv3 SR primary pushes onto RouteEntry.Labels, against standards/rfc/full/rfc8666.txt Section 6 (\"When the M-Flag is set, the NP-Flag and the E-Flag MUST be ignored on reception.\"). Through installV6WithPrimary, positive TestRFC8666MappingServerFlagIgnoresNPAndE (M=1, NP=0, E=1) asserts primaryLabels==[16009] (!= 2), transit OpSwap 18009->16009, zero OpPop, and zero OpPush, proving both NP and E are ignored; negative TestRFC8666WithoutMappingServerFlagNPAndEApply (M=0, NP=0, E=1) asserts primaryLabels==nil, transit OpPop 18009, and zero OpPush, proving the ignore is conditional on M.",
   "requirement_sha": "b364b405b60ae381",
   "tests": {
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666MappingServerFlagIgnoresNPAndE": "4729a15d3adeda26",
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666WithoutMappingServerFlagNPAndEApply": "4729a15d3adeda26"
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666MappingServerFlagIgnoresNPAndE": "e621fbf8add55b89",
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666WithoutMappingServerFlagNPAndEApply": "e621fbf8add55b89"
   },
   "units": {
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666MappingServerFlagIgnoresNPAndE": "e3beb9349250fa3b",
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666WithoutMappingServerFlagNPAndEApply": "0183e144a1e3a85c"
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666MappingServerFlagIgnoresNPAndE": "016a3c3cede2205b",
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666WithoutMappingServerFlagNPAndEApply": "41d730fcfc077cd3"
   },
   "verdict": "enforced"
 }

@@ -25,12 +25,12 @@
     "rid": "RFC8665-5-6",
     "polarity": "negative",
     "unit": "internal/plugins/ospf/rfc8665_test.go::TestRFC8665DuplicatePrefixSIDsAllIgnored",
-    "unit-sha": "7c1f7ce63f1cf288",
+    "unit-sha": "7be69f1909c6e376",
     "claim-sha": "a23bf59d8f7af977",
     "route": "revert",
     "producer": "internal/plugins/ospf/sr_malformed.go::resolve",
     "producer-sha": "be407fb21636aa8d",
-    "break": "body of resolve replaced by panic(\"BUG: ./le rfc discriminate-record disabled this producer to observe the red\")"
+    "break": "body of resolve replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
   },
   {
     "rid": "RFC8665-5-6",

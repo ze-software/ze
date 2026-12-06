@@ -3,7 +3,7 @@
   "requirement_sha": "b2e55f70bb2d49c5",
   "tests": {
     "internal/plugins/ospf/rfc8665_range_order_test.go::TestRFC8665RangeOrderStableThroughConfigRestart": "ff2ad4dd3deb0343",
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665RangeOrderStableAcrossRestart": "36bc3a95636848f2"
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665RangeOrderStableAcrossRestart": "b8c68d7e84841c0d"
   },
   "units": {
     "internal/plugins/ospf/rfc8665_range_order_test.go::TestRFC8665RangeOrderStableThroughConfigRestart": "a07106b17e254da7",

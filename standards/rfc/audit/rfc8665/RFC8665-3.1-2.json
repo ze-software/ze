@@ -2,7 +2,7 @@
   "note": "single polarity (annotated, argument holds): the obligation binds only a node claiming Algorithm 1, and the only producer of that claim is srBuildAlgorithm. Forbidden precondition: advertising Algorithm 1; TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly decodes the emitted TLV and fails unless it is exactly {0}, so any Algorithm 1 claim goes red. With no claim there is no Algorithm 1 SPF for local policy to alter and no violating input exists",
   "requirement_sha": "59953f8d15f9e1b2",
   "tests": {
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly": "36bc3a95636848f2"
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly": "b8c68d7e84841c0d"
   },
   "units": {
     "internal/plugins/ospf/rfc8665_test.go::TestRFC8665SRAlgorithmTLVAdvertisesAlgorithmZeroOnly": "31a2982f80bad2ac"

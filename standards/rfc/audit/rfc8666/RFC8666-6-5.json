@@ -1,13 +1,13 @@
 {
-  "note": "algorithm 0 not in the originator's SR-Algorithm list installs no mpls-fib entry; advertised algorithm installs push 16009",
+  "note": "Rejudged 2026-12-06 against standards/rfc/full/rfc8666.txt Section 6 (\"A router receiving a Prefix-SID from a remote node and with an algorithm value that the remote node has not advertised in the SR-Algorithm TLV [RFC8665] MUST ignore the Prefix-SID sub-TLV.\"). Positive TestRFC8666PrefixSIDAdvertisedAlgorithmInstalls (rfc8666_test.go:230-243) and strengthened negative TestRFC8666PrefixSIDUnadvertisedAlgorithmIgnored (rfc8666_test.go:247-257) now both drive installV6WithPrimary (real OSPFv3 wire codec into both srInstaller.attachPrimaryLabels and srInstaller.installRoutes with local SRGB 18000..18099), differing only in f.algos ({0,1} vs {1}), and assert both primaryLabels and transit entries. However, a second wired OSPFv3 Prefix-SID consumer -- ABR inter-area propagation v6InterAreaPropagationSet (sr_interarea_v6.go:89-103, called by v6OriginateInterAreaSR from v6OriginateSR at sr_origination_v6.go:96-98) -- reads e.v6ReceivedPrefixSIDs directly without checking e.srRemoteCapabilities() algos, so an OSPFv3 ABR propagates a remote intra-area Prefix-SID whose algorithm the remote node never advertised in its SR-Algorithm TLV while both tagged tests stay green.",
   "requirement_sha": "14f6b666aa332fb3",
   "tests": {
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PrefixSIDAdvertisedAlgorithmInstalls": "4729a15d3adeda26",
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PrefixSIDUnadvertisedAlgorithmIgnored": "4729a15d3adeda26"
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PrefixSIDAdvertisedAlgorithmInstalls": "e621fbf8add55b89",
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PrefixSIDUnadvertisedAlgorithmIgnored": "e621fbf8add55b89"
   },
   "units": {
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PrefixSIDAdvertisedAlgorithmInstalls": "af8e4917c7867ac2",
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PrefixSIDUnadvertisedAlgorithmIgnored": "beb27cde8f9a57dd"
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PrefixSIDAdvertisedAlgorithmInstalls": "f5c7272555f67c64",
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PrefixSIDUnadvertisedAlgorithmIgnored": "3adb73e1c2c33b44"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

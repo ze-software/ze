@@ -1,13 +1,13 @@
 {
-  "note": "Judged 2026-10-21 over current tags, units and records. Quote verified in RFC 8665 Section 5: 'the E-, NP-, and M-Flags advertised by the next-hop router if that router advertised the SID for the prefix. This MUST be done regardless of whether the next-hop router contributes to the best path'. Product fix read: srInstaller.forwarding now applies the next hop's own advertisement (advertisedBy over Originator and Also), and sr_malformed resolve lists the other advertisers of the same SID. The positive has the best path end at 10.0.0.9 (NP set) with next hop 10.0.0.2 also advertising: NP clear must PHP-pop 18009 with no push, and NP+E must push 0, never 17009. The old originator-only code swapped 17009 and fails it. The negative checks that a next hop that advertised nothing gets 17009 with no pop, even though both other advertisers have NP clear.",
+  "note": "Rejudged 2026-12-06 after commit 38666fea01 moved OSPF SR primary pushes onto RouteEntry.Labels, against standards/rfc/full/rfc8665.txt Section 5 (\"This MUST be done regardless of whether the next-hop router contributes to the best path to the prefix.\"). Shared helper installOffBestPath runs through the real srPrefixSIDTable, attachPrimaryLabels, and installRoutes (with local SRGB 18000..18099). Positive TestRFC8665NextHopFlagsAppliedOffBestPath keeps the best path ending at 10.0.0.9 (NP=1) while next hop 10.0.0.2 also advertises index 9 and asserts zero OpPush, primaryLabels==nil + transit OpPop 18009 for NP clear, and primaryLabels==[0] + transit OpSwap 18009->0 for NP+E. Negative TestRFC8665OffPathAdvertiserFlagsNotAppliedToNextHop checks a non-advertising next hop gets primaryLabels==[17009] and transit OpSwap 18009->17009 with zero OpPop and zero OpPush despite NP clear on both best-path and off-path advertisers.",
   "requirement_sha": "27094f45d37eb7e9",
   "tests": {
-    "internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go::TestRFC8665NextHopFlagsAppliedOffBestPath": "431adf56914944df",
-    "internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go::TestRFC8665OffPathAdvertiserFlagsNotAppliedToNextHop": "431adf56914944df"
+    "internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go::TestRFC8665NextHopFlagsAppliedOffBestPath": "41c5e4f6a5b14e3f",
+    "internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go::TestRFC8665OffPathAdvertiserFlagsNotAppliedToNextHop": "41c5e4f6a5b14e3f"
   },
   "units": {
-    "internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go::TestRFC8665NextHopFlagsAppliedOffBestPath": "c5eb41ff222b98cc",
-    "internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go::TestRFC8665OffPathAdvertiserFlagsNotAppliedToNextHop": "9e95abbfd0630227"
+    "internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go::TestRFC8665NextHopFlagsAppliedOffBestPath": "9d2ce92271e0293d",
+    "internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go::TestRFC8665OffPathAdvertiserFlagsNotAppliedToNextHop": "e876aa8b74085c21"
   },
   "verdict": "enforced"
 }

@@ -2,8 +2,8 @@
   "note": "Judged 2026-10-21 over current tags, units and records. Quote verified in RFC 8665 Section 3.3 ('For the purpose of SRLB TLV advertisement, area-scoped flooding is REQUIRED'). Type 14 is registered at area scope and absent at AS and link scope.",
   "requirement_sha": "23190d73f525a885",
   "tests": {
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes": "36bc3a95636848f2",
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665SRCapabilityTLVsAreAreaScoped": "36bc3a95636848f2"
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes": "b8c68d7e84841c0d",
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665SRCapabilityTLVsAreAreaScoped": "b8c68d7e84841c0d"
   },
   "units": {
     "internal/plugins/ospf/rfc8665_test.go::TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes": "4b5864b34ec78fa4",

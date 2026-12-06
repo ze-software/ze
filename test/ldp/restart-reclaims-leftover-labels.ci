@@ -1,0 +1,36 @@
+# Test: Restarting Ze with `fib kernel { flush-on-stop false; }` preserves
+# forwarding, reclaims leftover protocol-250 AF_MPLS in-labels without EEXIST,
+# reclaims and relabels IPv4 routes cleanly, and sweeps dropped attributed
+# AF_MPLS in-labels after `sweep-delay`.
+#
+# Question: Across a real Ze daemon restart on disk storage with flush-on-stop
+#           false, does fib-kernel persist AF_MPLS in-label ownership under
+#           meta/fib-kernel/label-owner/in-label/{bucket}, reclaim active LDP
+#           egress pops (labels 16 and 17) without EEXIST, and sweep a dropped
+#           attributed in-label (label 18) after sweep-delay?
+# Why a .ci: Unit and netlink integration tests drive fibKernel in one process
+#            with an in-memory store. This test runs two real Ze processes
+#            against the same disk zefs store and Linux network namespace,
+#            proving end-to-end persistence, restart reclaim, sweep, and doctor
+#            cleanliness.
+#
+# VALIDATES: spec-fib-kernel-label-ownership AC-12, AC-14, AC-16 (D-4, D-5) --
+#            leftover protocol-250 AF_MPLS and labeled IPv4 routes survive a
+#            non-flushing restart, the restarting daemon reclaims active labels
+#            and routes in place with zero EEXIST, and sweeps dropped labels and
+#            routes after sweep-delay.
+# PREVENTS:  EEXIST refusal on restarting fib-kernel's own AF_MPLS entries or
+#            orphaned AF_MPLS labels lingering forever after config change.
+#
+# STATUS: Linux/QEMU test. Creates network namespaces, a veth pair, and a dummy
+# interface, and inspects Linux IPv4 + AF_MPLS tables (`./le test qemu ci test test/ldp/restart-reclaims-leftover-labels.ci`).
+option=needs-linux:caps=net-admin
+option=storage:value=disk
+option=timeout:value=120s
+
+cmd=foreground:seq=1:exec=le test fixture ldp/neighbor-link netns zlr$PORT run le test fixture ldp/restart-reclaims-leftover-labels netns zlr$PORT-n:timeout=115s
+expect=exit:code=0
+expect=stderr:contains=OK: restart reclaimed AF_MPLS labels 16 and 17 without EEXIST, updated IPv4 route to 16020, and swept dropped label 18
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

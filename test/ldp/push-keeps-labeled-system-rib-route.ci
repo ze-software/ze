@@ -1,0 +1,34 @@
+# Test: BGP labeled-unicast wins over OSPF+LDP in the Linux kernel without being
+# clobbered by LDP, falls back to LDP-decorated OSPF when BGP-LU withdraws,
+# relabels in place on LDP relabel, and leaves plain OSPF intact when LDP
+# withdraws its label binding.
+#
+# Question: When BGP-LU (distance 20) wins 198.51.100.0/24 beside OSPF (110) and
+#           a live LDP neighbor advertises a label binding for that FEC via the
+#           matching next hop, does the Linux kernel keep the BGP-LU route
+#           untouched, fall back to LDP-decorated OSPF on BGP withdraw, update
+#           in place on LDP relabel, and keep plain OSPF on LDP withdraw?
+# Why a .ci: Unit tests in sysrib/ldp_binding_test.go and ldp/fib_test.go test
+#            each plugin separately in memory. This test boots a real Ze daemon
+#            with bgp-rib, ospf, ldp, rib, and fib-kernel against a real Linux
+#            kernel over a veth pair, driving RFC 8277 BGP-LU and RFC 5036 LDP
+#            wire messages and asserting on the Linux IPv4 routing table.
+#
+# VALIDATES: spec-fib-kernel-label-ownership AC-1, AC-2 (D-1, D-2, D-3) --
+#            sysrib is the sole IP-table arbiter: LDP decorates only eligible
+#            unlabeled winners (never BGP-LU), and withdrawing an LDP binding
+#            updates OSPF back to plain IP without deleting the OSPF route.
+# PREVENTS:  an LDP table-0 push clobbering a live BGP labeled-unicast route or
+#            an LDP withdraw deleting the underlying OSPF route from Linux.
+#
+# STATUS: Linux/QEMU test. Creates network namespaces and a veth pair and reads
+# kernel routes via netlink (`./le test qemu ci test test/ldp/push-keeps-labeled-system-rib-route.ci`).
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture ldp/neighbor-link netns zlp$PORT run le test fixture ldp/push-keeps-labeled-system-rib-route netns zlp$PORT-n:timeout=85s
+expect=exit:code=0
+expect=stderr:contains=OK: BGP-LU kept over OSPF+LDP, fell back to LDP-decorated OSPF (16016 -> 16018), then plain OSPF on LDP withdraw
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

@@ -1,13 +1,13 @@
 {
-  "note": "NP+E set imposes ExplicitNullV6 (2) at ingress and in the transit swap; E clear imposes the SRGB label. IPv4 clause (label 0) does not arise: OSPFv3 reception rejects a non-IPv6 AF",
+  "note": "Rejudged 2026-12-06 after commit 38666fea01 moved OSPFv3 SR primary pushes onto RouteEntry.Labels, against standards/rfc/full/rfc8666.txt Section 6 (\"If set, any upstream neighbor of the Prefix-SID originator MUST replace the Prefix-SID with the Explicit NULL label (0 for IPv4, 2 for IPv6) before forwarding the packet.\"). Positive TestRFC8666ExplicitNullReplacesPrefixSID asserts sr.ExplicitNullV6==2, primaryLabels==[2], transit OpSwap 18009->2, and zero OpPush; negative TestRFC8666NoPHPKeepsPrefixSIDOnStack asserts E clear yields primaryLabels==[16009] (!= 2) and transit OpSwap 18009->16009. The IPv4 clause (label 0) does not arise because OSPFv3 SR reception handles IPv6 AF only.",
   "requirement_sha": "35b6c0124c279ad8",
   "tests": {
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666ExplicitNullReplacesPrefixSID": "4729a15d3adeda26",
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666NoPHPKeepsPrefixSIDOnStack": "4729a15d3adeda26"
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666ExplicitNullReplacesPrefixSID": "e621fbf8add55b89",
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666NoPHPKeepsPrefixSIDOnStack": "e621fbf8add55b89"
   },
   "units": {
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666ExplicitNullReplacesPrefixSID": "5a3a3999bf6f1576",
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666NoPHPKeepsPrefixSIDOnStack": "8beab265bab70aba"
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666ExplicitNullReplacesPrefixSID": "1e76fe8308c0fe92",
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666NoPHPKeepsPrefixSIDOnStack": "2491a2b328cb528a"
   },
   "verdict": "enforced"
 }

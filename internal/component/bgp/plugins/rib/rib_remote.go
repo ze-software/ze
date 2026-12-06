@@ -230,25 +230,47 @@ func (r *RIBManager) reportRemoteMetricFailure(ctx context.Context) {
 	}
 }
 
+// bgpLocRIBInstanceLabeled is the Loc-RIB Instance BGP labeled-unicast
+// (SAFI 4, RFC 8277) best paths are mirrored under in the matching unicast
+// family (SAFI 1), so BGP-LU arbitrates against OSPF, IS-IS, static, connected
+// and BGP unicast in one PathGroup without overwriting BGP unicast
+// (bgpLocRIBInstance) or aggregates (bgpLocRIBInstance + 1).
+const bgpLocRIBInstanceLabeled uint32 = bgpLocRIBInstance + 2
+
+// bgpLocRIBTarget returns the Loc-RIB family and instance a BGP family mirrors
+// into. Labeled unicast (SAFI 4) shares the forwarding table with SAFI 1
+// unicast routes under bgpLocRIBInstanceLabeled so cross-protocol distance
+// arbitration and prospective next-hop checks see one table; every other
+// mirrored family keeps its own family and bgpLocRIBInstance.
+func bgpLocRIBTarget(fam family.Family) (family.Family, uint32) {
+	if fam.SAFI == family.SAFIMPLSLabel {
+		return family.Family{AFI: fam.AFI, SAFI: family.SAFIUnicast}, bgpLocRIBInstanceLabeled
+	}
+	return fam, bgpLocRIBInstance
+}
+
 func (r *RIBManager) removeLocRIB(fam family.Family, prefix netip.Prefix) {
+	locFam, locInst := bgpLocRIBTarget(fam)
 	if loc := r.locRIB.Load(); loc != nil {
-		loc.Remove(fam, prefix, bgpProtocolID, bgpLocRIBInstance)
+		loc.Remove(locFam, prefix, bgpProtocolID, locInst)
 	} else if remote := r.forkRIB; remote != nil {
 		remote.mu.Lock()
 		defer remote.mu.Unlock()
-		delete(remote.installed, remoteRoute{fam: fam, prefix: prefix, instance: bgpLocRIBInstance})
-		remote.sink.Remove(fam, prefix, bgpProtocolID, bgpLocRIBInstance)
+		delete(remote.installed, remoteRoute{fam: locFam, prefix: prefix, instance: locInst})
+		remote.sink.Remove(locFam, prefix, bgpProtocolID, locInst)
 		remote.sink.Flush()
 	}
 }
 
 func (r *RIBManager) insertLocRIB(fam family.Family, prefix netip.Prefix, path locrib.Path, forward locrib.ForwardHandle) {
+	locFam, locInst := bgpLocRIBTarget(fam)
+	path.Instance = locInst
 	if loc := r.locRIB.Load(); loc != nil {
-		loc.InsertForward(fam, prefix, path, forward)
+		loc.InsertForward(locFam, prefix, path, forward)
 	} else if remote := r.forkRIB; remote != nil {
 		remote.mu.Lock()
 		defer remote.mu.Unlock()
-		key := remoteRoute{fam: fam, prefix: prefix, instance: path.Instance}
+		key := remoteRoute{fam: locFam, prefix: prefix, instance: path.Instance}
 		if sent, ok := remote.installed[key]; ok && remoteUnchanged(&sent, &path) {
 			return
 		}
@@ -256,7 +278,7 @@ func (r *RIBManager) insertLocRIB(fam family.Family, prefix netip.Prefix, path l
 		// route this plugin owns, so recording before the flush cannot leave a
 		// route the engine lacks marked as sent.
 		remote.installed[key] = path
-		remote.sink.InsertForward(fam, prefix, path)
+		remote.sink.InsertForward(locFam, prefix, path)
 		remote.sink.Flush()
 	}
 }

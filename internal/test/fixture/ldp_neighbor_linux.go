@@ -371,6 +371,9 @@ type ldpNeighborSession struct {
 	// zeInitID is the Message ID of Ze's Initialization, which a rejection names.
 	zeInitID uint32
 
+	writeMu   sync.Mutex
+	nextMsgID uint32
+
 	closeOnce sync.Once
 	closeErr  error
 	drained   chan struct{} // nil until establish starts the worker
@@ -505,7 +508,19 @@ func (s *ldpNeighborSession) sendKeepAlive() error {
 	return s.write(keepalive[:writeLDPKeepAlive(keepalive[:])])
 }
 
+func (s *ldpNeighborSession) nextMessageID() uint32 {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if s.nextMsgID < 10 {
+		s.nextMsgID = 10
+	}
+	s.nextMsgID++
+	return s.nextMsgID
+}
+
 func (s *ldpNeighborSession) write(pdu []byte) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	if err := s.conn.SetWriteDeadline(time.Now().Add(ldpNeighborReadWait)); err != nil {
 		return err
 	}

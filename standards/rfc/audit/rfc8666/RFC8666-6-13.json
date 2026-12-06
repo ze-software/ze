@@ -1,15 +1,15 @@
 {
-  "note": "Re-judged 2026-10-21 against the widened row (Section 6: \"If both the NP-Flag and E-Flag are set, then: Any upstream neighbor of the Prefix-SID originator MUST replace the Prefix-SID with an Explicit NULL label.\"). Action: positive TestRFC8666ExplicitNullReplacesPrefixSID (NP+E) imposes label 2 at ingress and swaps 18009 -> 2. Condition, both halves: TestRFC8666NoPHPKeepsPrefixSIDOnStack (NP set, E clear) imposes 16009, not 2; TestRFC8666WithoutMappingServerFlagNPAndEApply, newly tagged (E set, NP clear), pops 18009 and pushes nothing. An E-only Explicit NULL rule now reddens the latter. OutgoingActionFor (sr/install.go) checks M, then !NP, then E; revert record on it for the new negative. The earlier weak finding is closed by the added tag.",
+  "note": "Rejudged 2026-12-06 after commit 38666fea01 moved OSPFv3 SR primary pushes onto RouteEntry.Labels, against standards/rfc/full/rfc8666.txt Section 6 (\"If both the NP-Flag and E-Flag are set, then: Any upstream neighbor of the Prefix-SID originator MUST replace the Prefix-SID with an Explicit NULL label.\"). Through installV6WithPrimary, positive TestRFC8666ExplicitNullReplacesPrefixSID asserts NP=1/E=1 imposes IPv6 Explicit NULL label 2 on both primaryLabels and transit OpSwap 18009->2 with zero OpPush; negative TestRFC8666NoPHPKeepsPrefixSIDOnStack (NP=1/E=0) imposes 16009 (!= 2) on both; negative TestRFC8666WithoutMappingServerFlagNPAndEApply (NP=0/E=1) yields primaryLabels==nil, transit OpPop 18009, and zero OpPush, isolating both halves of the conjunction.",
   "requirement_sha": "623098e9a447553f",
   "tests": {
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666ExplicitNullReplacesPrefixSID": "4729a15d3adeda26",
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666NoPHPKeepsPrefixSIDOnStack": "4729a15d3adeda26",
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666WithoutMappingServerFlagNPAndEApply": "4729a15d3adeda26"
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666ExplicitNullReplacesPrefixSID": "e621fbf8add55b89",
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666NoPHPKeepsPrefixSIDOnStack": "e621fbf8add55b89",
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666WithoutMappingServerFlagNPAndEApply": "e621fbf8add55b89"
   },
   "units": {
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666ExplicitNullReplacesPrefixSID": "5a3a3999bf6f1576",
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666NoPHPKeepsPrefixSIDOnStack": "8beab265bab70aba",
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666WithoutMappingServerFlagNPAndEApply": "0183e144a1e3a85c"
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666ExplicitNullReplacesPrefixSID": "1e76fe8308c0fe92",
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666NoPHPKeepsPrefixSIDOnStack": "2491a2b328cb528a",
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666WithoutMappingServerFlagNPAndEApply": "41d730fcfc077cd3"
   },
   "verdict": "enforced"
 }

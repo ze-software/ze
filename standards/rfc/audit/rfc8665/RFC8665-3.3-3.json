@@ -2,7 +2,7 @@
   "note": "The new receive test gives the SRLB decoder a local block containing two SID/Label sub-TLVs and a valid neighboring block in the same LSA. Only the valid block may survive. This exercises the RFC 8665 section 3.3 requirement to ignore the offending TLV, alongside the original single-sub-TLV acceptance and malformed-range cases.",
   "requirement_sha": "7d877e03d312ab62",
   "tests": {
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665LocalBlockWithTwoSIDLabelsIgnored": "36bc3a95636848f2",
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665LocalBlockWithTwoSIDLabelsIgnored": "b8c68d7e84841c0d",
     "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665RangeWithSingleSIDLabelAccepted": "dcc89abea6ba13ce",
     "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665RangeWithTwoSIDLabelSubTLVsIgnored": "dcc89abea6ba13ce"
   },

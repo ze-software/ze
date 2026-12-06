@@ -1,13 +1,13 @@
 {
-  "note": "The receive-side route fixture now tests the advertised-algorithm set independently of normal presence of a usable SRGB. The unsupported Prefix-SID must produce no matching MPLS route, while the supported advertisement programs the expected label. This discriminates the remote algorithm match in RFC 8665 section 5.",
+  "note": "Rejudged 2026-12-06 against standards/rfc/full/rfc8665.txt Section 5 (\"A router receiving a Prefix-SID from a remote node and with an algorithm value that the remote node has not advertised in the SR-Algorithm TLV (Section 3.1) MUST ignore the Prefix-SID Sub-TLV.\"). The strengthened negative TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised (rfc8665_test.go:354-395) and positive TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised (rfc8665_test.go:316-349) now strictly enforce both srInstaller.attachPrimaryLabels (sr_install.go:148-153) and srInstaller.installRoutes (sr_install.go:217-223) with a non-empty local SRGB and inline positive controls. However, a second wired OSPFv2 Prefix-SID consumer -- srTILFAResolver.PrefixSIDLabel (sr_tilfa.go:28-53, wired at spf_wiring.go:104) -- discards algos (`caps, _ := r.e.srRemoteCapabilities()` at sr_tilfa.go:32) and never checks rs.SID.Algorithm or sr.HasAlgorithm(algos[router], rs.SID.Algorithm), while srRemotePrefixSIDs (sr_install.go:563-601) does not filter by algos either. A remote Prefix-SID with an unadvertised algorithm (or from a node advertising no SR-Algorithm TLV) therefore still resolves to a TI-LFA repair label while both tagged tests stay green.",
   "requirement_sha": "cfb9a27534da99af",
   "tests": {
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised": "36bc3a95636848f2",
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised": "36bc3a95636848f2"
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised": "b8c68d7e84841c0d",
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised": "b8c68d7e84841c0d"
   },
   "units": {
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised": "ae26c01251784057",
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised": "6f7ee6897ce94b04"
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised": "5c6a7576e207be1d",
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised": "98892ba166fed6bc"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

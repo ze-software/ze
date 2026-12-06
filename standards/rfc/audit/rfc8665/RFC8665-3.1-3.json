@@ -2,8 +2,8 @@
   "note": "forbidden: using a later SR-Algorithm TLV of the same RI LSA. TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored feeds srDecodeRemoteCapabilities (the receive decode) one body with {0} then {1} and fails unless the result is exactly {0}, red on last-wins and on union; positive TestRFC8665SingleAlgorithmAndSRMSInstanceUsed pins the single-TLV case",
   "requirement_sha": "9155d796d7562864",
   "tests": {
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored": "36bc3a95636848f2",
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665SingleAlgorithmAndSRMSInstanceUsed": "36bc3a95636848f2"
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored": "b8c68d7e84841c0d",
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665SingleAlgorithmAndSRMSInstanceUsed": "b8c68d7e84841c0d"
   },
   "units": {
     "internal/plugins/ospf/rfc8665_test.go::TestRFC8665RepeatedAlgorithmAndSRMSInstancesIgnored": "4f0455a9b04e2cbb",

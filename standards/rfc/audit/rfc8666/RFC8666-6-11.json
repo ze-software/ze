@@ -1,13 +1,13 @@
 {
-  "note": "NP clear programs a PHP pop of 18009 and no push or swap; negative: NP set programs no pop",
+  "note": "Rejudged 2026-12-06 after commit 38666fea01 moved OSPFv3 SR primary pushes onto RouteEntry.Labels, against standards/rfc/full/rfc8666.txt Section 6 (\"If the NP-Flag is not set, then: Any upstream neighbor of the Prefix-SID originator MUST pop the Prefix-SID.\"). Through installV6WithPrimary, positive TestRFC8666PHPPopsPrefixSID asserts NP clear produces primaryLabels==nil, transit OpPop 18009, zero OpSwap, and zero OpPush; negative TestRFC8666NoPHPKeepsPrefixSIDOnStack asserts NP set produces primaryLabels==[16009], transit OpSwap 18009->16009, zero OpPop, and zero OpPush.",
   "requirement_sha": "61e796d1eb8192ba",
   "tests": {
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666NoPHPKeepsPrefixSIDOnStack": "4729a15d3adeda26",
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PHPPopsPrefixSID": "4729a15d3adeda26"
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666NoPHPKeepsPrefixSIDOnStack": "e621fbf8add55b89",
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PHPPopsPrefixSID": "e621fbf8add55b89"
   },
   "units": {
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666NoPHPKeepsPrefixSIDOnStack": "8beab265bab70aba",
-    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PHPPopsPrefixSID": "c6ed225cb7ebf033"
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666NoPHPKeepsPrefixSIDOnStack": "2491a2b328cb528a",
+    "internal/plugins/ospf/rfc8666_test.go::TestRFC8666PHPPopsPrefixSID": "2d3d579311132929"
   },
   "verdict": "enforced"
 }

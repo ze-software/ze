@@ -1,15 +1,15 @@
 {
-  "note": "Re-judged 2026-10-02 (independent judge, ospf c27). Both c26 gaps closed. Claims now name srInstaller.forwarding / installRoutes and state what the bodies assert (bodies unchanged): + TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised (next hop = SID advertiser with NP clear, transit next hop listed first: no push and a pop toward the originator next hop); - TestRFC8665OriginatorFlagsNotAppliedAtTransitHop (next hop did not advertise the SID: originator NP=0 not applied, push 17009 from the transit SRGB). Revert records on forwarding for both, observed red. Judge replayed overlays on forwarding: penultimate test forced true -> only the - red ('<nil>', PHP at transit); forced false -> only the + red (push 16009 toward the originator). TestRFC8665NextHopEAndMFlagsApplied keeps the E/NP/M cases (record on srMappedSIDAction).",
+  "note": "Rejudged 2026-12-06 after commit 38666fea01 moved OSPF SR primary pushes onto RouteEntry.Labels via srInstaller.attachPrimaryLabels, against standards/rfc/full/rfc8665.txt Section 5 (\"When calculating the outgoing label for the prefix, the router MUST take into account, as described below, the E-, NP-, and M-Flags advertised by the next-hop router if that router advertised the SID for the prefix.\"). All three tagged tests drive both attachPrimaryLabels and installRoutes (with non-empty local SRGB 18000..18099) and assert zero OpPush on mpls-fib: positive TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised verifies ECMP RouteEntry.Labels [[17009], nil] and transit OpPop 18009 toward the advertising originator next hop; positive TestRFC8665NextHopEAndMFlagsApplied verifies NP=1 (16009), NP=1+E=1 (Explicit NULL 0), and M=1 ignoring NP/E (PHP pop for intra-area originator) across both primary Labels and matching transit OpSwap/OpPop; negative TestRFC8665OriginatorFlagsNotAppliedAtTransitHop verifies a non-advertising transit next hop gets primary label 17009 and transit OpSwap 18009->17009 with zero OpPop.",
   "requirement_sha": "02d16f90eaa7e273",
   "tests": {
-    "internal/plugins/ospf/rfc8665_nexthop_flags_test.go::TestRFC8665NextHopEAndMFlagsApplied": "fe90cd16451cc24a",
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised": "36bc3a95636848f2",
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665OriginatorFlagsNotAppliedAtTransitHop": "36bc3a95636848f2"
+    "internal/plugins/ospf/rfc8665_nexthop_flags_test.go::TestRFC8665NextHopEAndMFlagsApplied": "8815516925e7e34d",
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised": "b8c68d7e84841c0d",
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665OriginatorFlagsNotAppliedAtTransitHop": "b8c68d7e84841c0d"
   },
   "units": {
     "internal/plugins/ospf/rfc8665_nexthop_flags_test.go::TestRFC8665NextHopEAndMFlagsApplied": "809375afe11f06d7",
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised": "0a1119a7fba41e9d",
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665OriginatorFlagsNotAppliedAtTransitHop": "6f63fe724e64c681"
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised": "a89a6ae5128d550d",
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665OriginatorFlagsNotAppliedAtTransitHop": "12b3d88922cfb210"
   },
   "verdict": "enforced"
 }

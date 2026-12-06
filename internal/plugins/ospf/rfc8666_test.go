@@ -76,15 +76,6 @@ func (f rfc8666Fixture) installV6WithPrimary(t *testing.T, sid sr.PrefixSID, nhR
 	return primaryLabels, bus.entries
 }
 
-// installV6 runs the IPv6 SR installer for one Prefix-SID carried through the real OSPFv3
-// wire codec (encode as an E-Intra-Area-Prefix TLV, decode it back) toward one next-hop
-// router, and returns every mpls-fib entry it emitted.
-func (f rfc8666Fixture) installV6(t *testing.T, sid sr.PrefixSID, nhRouter types.RouterID) []mplsfibevents.Entry {
-	t.Helper()
-	_, entries := f.installV6WithPrimary(t, sid, nhRouter)
-	return entries
-}
-
 // v6PrefixTLVFixed builds the RFC 8362 §3.11 Intra-Area Prefix TLV fixed fields for a
 // prefix: Metric(4) PrefixLength(1) PrefixOptions(1) Reserved(2) AddressPrefix(words).
 func v6PrefixTLVFixed(prefix netip.Prefix) []byte {
@@ -256,7 +247,10 @@ func TestRFC8666PrefixSIDAdvertisedAlgorithmInstalls(t *testing.T) {
 func TestRFC8666PrefixSIDUnadvertisedAlgorithmIgnored(t *testing.T) {
 	f := newRFC8666Fixture()
 	f.algos = map[types.RouterID][]uint8{f.orig: {1}} // algorithm 0 is NOT advertised
-	entries := f.installV6(t, sr.PrefixSID{Flags: sr.SIDFlags{NP: true}, Algorithm: 0, Index: 9}, f.orig)
+	primaryLabels, entries := f.installV6WithPrimary(t, sr.PrefixSID{Flags: sr.SIDFlags{NP: true}, Algorithm: 0, Index: 9}, f.orig)
+	if primaryLabels != nil {
+		t.Fatalf("a Prefix-SID with an unadvertised algorithm must impose no primary labels: %v", primaryLabels)
+	}
 	if len(entries) != 0 {
 		t.Fatalf("a Prefix-SID with an unadvertised algorithm must install nothing: %+v", entries)
 	}

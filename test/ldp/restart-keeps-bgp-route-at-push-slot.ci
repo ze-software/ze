@@ -1,0 +1,35 @@
+# Test: Restarting Ze with `fib kernel { flush-on-stop false; }`, BGP graceful
+# restart, BGP labeled-unicast without MED, OSPF, and LDP preserves the BGP-LU
+# route in the Linux kernel through GR deferral and after SelectionComplete.
+#
+# Question: When Ze restarts in RFC 4724 Restarting Speaker mode (R=1, F=1) with
+#           flush-on-stop false over BGP-LU routes carrying no MED while LDP
+#           advertises a binding for the same FEC, does the Linux kernel keep
+#           the BGP-LU routes untouched through GR deferral, update the
+#           refreshed BGP-LU route cleanly in place on SelectionComplete, and
+#           sweep the unrefreshed BGP-LU route immediately?
+# Why a .ci: Proves the full multi-process interaction between disk GR restart
+#            marker, BGP OPEN R=1/F=1 negotiation, SelectionDeferred holding
+#            fib-kernel's stale sweep, live LDP bindings arriving during GR
+#            deferral, SelectionComplete sweeping unrefreshed routes, and OSPF
+#            + LDP coexisting after reconvergence against a real Linux kernel.
+#
+# VALIDATES: spec-fib-kernel-label-ownership AC-16 (D-5, RFC 4724 Section 4.1)
+#            -- a BGP-LU route without MED retained across restart survives GR
+#            deferral untouched by LDP, refreshes cleanly in place on
+#            SelectionComplete, and is never clobbered by OSPF+LDP afterwards.
+# PREVENTS:  an LDP push colliding with or sweeping a retained BGP-LU route
+#            during BGP graceful restart deferral.
+#
+# STATUS: Linux/QEMU test. Creates network namespaces and a veth pair and reads
+# kernel IPv4 routes via netlink (`./le test qemu ci test test/ldp/restart-keeps-bgp-route-at-push-slot.ci`).
+option=needs-linux:caps=net-admin
+option=storage:value=disk
+option=timeout:value=120s
+
+cmd=foreground:seq=1:exec=le test fixture ldp/neighbor-link netns zlb$PORT run le test fixture ldp/restart-keeps-bgp-route-at-push-slot netns zlb$PORT-n:timeout=115s
+expect=exit:code=0
+expect=stderr:contains=OK: restart preserved BGP-LU 198.51.100.0/24 through GR deferral (R=1 F=1), updated to label 501, and swept unrefreshed 198.51.102.0/24 on SelectionComplete
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error

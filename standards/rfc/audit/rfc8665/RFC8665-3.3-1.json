@@ -2,7 +2,7 @@
   "note": "The local type-14 SRLB now has a direct wire assertion for its configured nonzero three-octet size of 100. Existing decoder cases continue to reject zero and accept a valid range. These assertions cover both transmitting and receiving the positive range size required by RFC 8665 section 3.3.",
   "requirement_sha": "81436ba447ddc544",
   "tests": {
-    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665LocalBlockAdvertisesRangeAndSIDLabel": "36bc3a95636848f2",
+    "internal/plugins/ospf/rfc8665_test.go::TestRFC8665LocalBlockAdvertisesRangeAndSIDLabel": "b8c68d7e84841c0d",
     "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665RangeSizeZeroRejected": "dcc89abea6ba13ce",
     "internal/plugins/ospf/sr/rfc8665_test.go::TestRFC8665RangeTLVRoundTrip": "dcc89abea6ba13ce"
   },

@@ -356,23 +356,39 @@ func TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised(t *testing.T) {
 	inst := newTestInstaller(bus)
 	orig := types.RouterID{10, 0, 0, 9}
 	fec := netip.MustParsePrefix("10.0.0.9/32")
-	routes := []srRoute{{Prefix: fec, Origin: orig, NextHops: []srNextHop{{Addr: netip.MustParseAddr("10.0.0.2"), Router: orig}}}}
+	nh := netip.MustParseAddr("10.0.0.2")
+	routes := []srRoute{{Prefix: fec, Origin: orig, NextHops: []srNextHop{{Addr: nh, Router: orig}}}}
 	sids := map[netip.Prefix]srRemotePrefixSID{fec: {Originator: orig, SID: sr.PrefixSID{Index: 9}}}
+	noPHPSIDs := map[netip.Prefix]srRemotePrefixSID{fec: {Originator: orig, SID: sr.PrefixSID{Flags: sr.SIDFlags{NP: true}, Index: 9}}}
 	caps := map[types.RouterID]sr.SRGB{orig: sr.NewSRGB([]sr.LabelRange{{Base: 16000, Size: 100}})}
 	// The originator advertises Algorithm 1 only: Algorithm 0 is not in its list.
-	inst.installRoutes(routes, sids, caps, map[types.RouterID][]uint8{orig: {1}}, sr.SRGB{})
+	unadvAlgos := map[types.RouterID][]uint8{orig: {1}}
+	advAlgos := map[types.RouterID][]uint8{orig: {0}}
+	local := sr.NewSRGB([]sr.LabelRange{{Base: 18000, Size: 100}})
+
+	// Primary label path: with NP set, NoPHP keeps label 16009 when Algorithm 0 is advertised.
+	// When the originator advertises Algorithm 1 only, no primary label is attached.
+	spfRoutes := []ospfspf.RouteEntry{{Prefix: fec, Origin: orig, NextHops: []ospfspf.NextHop{{Addr: nh, Router: orig}}}}
+	inst.attachPrimaryLabels(spfRoutes, nil, noPHPSIDs, caps, unadvAlgos)
+	if spfRoutes[0].Labels != nil {
+		t.Fatalf("a Prefix-SID for an unadvertised algorithm must attach no primary labels: %v", spfRoutes[0].Labels)
+	}
+	inst.attachPrimaryLabels(spfRoutes, nil, noPHPSIDs, caps, advAlgos)
+	if len(spfRoutes[0].Labels) != 1 || !slices.Equal(spfRoutes[0].Labels[0], []uint32{16009}) {
+		t.Fatalf("control: advertising algorithm 0 must attach primary label 16009: %v", spfRoutes[0].Labels)
+	}
+
+	// Transit path: a penultimate hop with a local SRGB can program a swap (NP set) or pop
+	// (NP clear) for this SID. Keep that label available and change only the algorithm list.
+	inst.installRoutes(routes, noPHPSIDs, caps, unadvAlgos, local)
 	if len(bus.entries) != 0 {
 		t.Fatalf("a Prefix-SID for an unadvertised algorithm must not install: %+v", bus.entries)
 	}
-
-	// A penultimate hop with a local SRGB can program a pop for this SID.
-	// Keep that label available and change only the algorithm advertisement.
-	local := sr.NewSRGB([]sr.LabelRange{{Base: 18000, Size: 100}})
-	inst.installRoutes(routes, sids, caps, map[types.RouterID][]uint8{orig: {1}}, local)
+	inst.installRoutes(routes, sids, caps, unadvAlgos, local)
 	if len(bus.entries) != 0 {
 		t.Fatalf("unadvertised algorithm programmed a local label: %+v", bus.entries)
 	}
-	inst.installRoutes(routes, sids, caps, map[types.RouterID][]uint8{orig: {0}}, local)
+	inst.installRoutes(routes, sids, caps, advAlgos, local)
 	if pop := entryOp(bus.entries, mplsfibevents.OpPop); pop == nil || pop.Action != mplsfibevents.ActionAdd || pop.InLabel != 18009 {
 		t.Fatalf("advertising algorithm 0 must install a pop for label 18009: %+v", bus.entries)
 	}
@@ -426,11 +442,31 @@ func TestRFC8665DuplicatePrefixSIDsAllIgnored(t *testing.T) {
 	}
 	bus := &srCaptureBus{}
 	inst := newTestInstaller(bus)
-	routes := []srRoute{{Prefix: fec, Origin: adv, NextHops: []srNextHop{{Addr: netip.MustParseAddr("10.0.0.2"), Router: adv}}}}
+	nh := netip.MustParseAddr("10.0.0.2")
+	routes := []srRoute{{Prefix: fec, Origin: adv, NextHops: []srNextHop{{Addr: nh, Router: adv}}}}
+	spfRoutes := []ospfspf.RouteEntry{{Prefix: fec, Origin: adv, NextHops: []ospfspf.NextHop{{Addr: nh, Router: adv}}}}
 	caps := map[types.RouterID]sr.SRGB{adv: sr.NewSRGB([]sr.LabelRange{{Base: 16000, Size: 100}})}
-	inst.installRoutes(routes, dup, caps, map[types.RouterID][]uint8{adv: {0}}, sr.SRGB{})
+	algos := map[types.RouterID][]uint8{adv: {0}}
+	local := sr.NewSRGB([]sr.LabelRange{{Base: 18000, Size: 100}})
+
+	inst.attachPrimaryLabels(spfRoutes, nil, dup, caps, algos)
+	if spfRoutes[0].Labels != nil {
+		t.Fatalf("duplicate Prefix-SIDs must attach no primary labels: %v", spfRoutes[0].Labels)
+	}
+	inst.installRoutes(routes, dup, caps, algos, local)
 	if len(bus.entries) != 0 {
 		t.Fatalf("duplicate Prefix-SIDs must all be ignored: %+v", bus.entries)
+	}
+
+	// Control: the non-duplicate single advertisement emits both primary and transit labels,
+	// proving the duplicate guard alone suppressed them above.
+	inst.attachPrimaryLabels(spfRoutes, nil, single, caps, algos)
+	if len(spfRoutes[0].Labels) != 1 || !slices.Equal(spfRoutes[0].Labels[0], []uint32{16009}) {
+		t.Fatalf("control: non-duplicate Prefix-SID must attach primary label 16009: %v", spfRoutes[0].Labels)
+	}
+	inst.installRoutes(routes, single, caps, algos, local)
+	if swap := entryOp(bus.entries, mplsfibevents.OpSwap); swap == nil || swap.InLabel != 18009 || !slices.Equal(swap.OutLabels, []uint32{16009}) || swap.NextHop != nh {
+		t.Fatalf("control: non-duplicate Prefix-SID must install transit swap 18009 -> 16009: %+v", bus.entries)
 	}
 }
 

@@ -1,10 +1,10 @@
 {
   "code": {
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.run": "8abb79b8871f055f",
-    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "1b259b49657a4164",
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.run": "a4abd7e03ca71c65",
+    "internal/plugins/fib/kernel/fibkernel.go::fibKernel.startupSweep": "d8b9088538d543c1",
     "internal/plugins/fib/kernel/register.go::parseFIBConfig": "5d239669c5e02957"
   },
-  "note": "Re-judged against RFC 4724 Section 4.1 ('When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB') after fib-kernel added targeted MPLS label replay on open and WriterStopped in fibKernel.run (4e6ad5d5c4). Neither addition alters default FlushOnStop=false in parseFIBConfig, shutdown route retention across fib.run(ctx, false, ready) (runRetryLoop blocks until ctx.Done() before beginStop, the f.mu barrier, and conditional flushRoutes), startupSweep retaining surviving kernel routes with 0 deletes, or explicit flush-on-stop=true flushing 198.51.100.0/24 on shutdown (negative). TestRFC4724RestartingSpeakerForwardingState is unchanged and still fails if forwarding state is flushed on default restart.",
+  "note": "Re-judged against RFC 4724 Section 4.1 ('When the Restarting Speaker restarts, it MUST retain, if possible, the forwarding state for the BGP routes in the Loc-RIB') after link-flap recovery (ebb7407544) and spec-fib-kernel-label-ownership Phase 4 (bfed5941ca). fibKernel.run added an interface-up recovery subscription and flushes only dirty AF_MPLS label-owner buckets to the state store when flushOnStop is false (zero kernel route deletes); fibKernel.startupSweep now also calls startupMPLSSweep (zero kernel writes) after listing and retaining Ze IP routes; parseFIBConfig is unchanged (FlushOnStop defaults to false). Unchanged TestRFC4724RestartingSpeakerForwardingState still fails if default FlushOnStop flips, if fib.run(ctx, false, ready) deletes 198.51.100.0/24 on shutdown, if startupSweep deletes surviving kernel routes (positive), or if explicit flush-on-stop=true fails to flush 198.51.100.0/24 on shutdown (negative).",
   "requirement_sha": "2ddf81c616c9924e",
   "tests": {
     "internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go::TestRFC4724RestartingSpeakerForwardingState": "d8244b578fb327c2",
