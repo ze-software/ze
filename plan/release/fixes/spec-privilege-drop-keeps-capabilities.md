@@ -162,8 +162,8 @@ fix from `privilege.CapabilityRemedy`.
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Ze to Linux kernel (all OS threads) | `syscall.AllThreadsSyscall` / `AllThreadsSyscall6` (`PR_SET_KEEPCAPS`, `SYS_CAPSET`, `PR_CAP_AMBIENT`), `syscall.Setgroups`/`Setgid`/`Setuid`, `/proc/self/status` | No |
-| `privilege.Drop` to `cmd/ze/hub` | Go function return (`*opererr.Error` / `error`) | No |
+| Ze to Linux kernel (all OS threads) | `syscall.AllThreadsSyscall` / `AllThreadsSyscall6` (`PR_SET_KEEPCAPS`, `SYS_CAPSET`, `PR_CAP_AMBIENT`), `syscall.Setgroups`/`Setgid`/`Setuid`, `/proc/self/status` | Yes (QEMU `7.3.0-ze`) |
+| `privilege.Drop` to `cmd/ze/hub` | Go function return (`*opererr.Error` / `error`) | Yes (QEMU `7.3.0-ze` + `.ci`) |
 
 ### Integration Points
 - `dropPrivileges` (`cmd/ze/hub/main_system.go`), the sole caller of `privilege.Drop`.
@@ -178,13 +178,13 @@ No network, IPC, config-file, or plugin-RPC wire format changes: this fix only c
 
 | ID | Assumption / Risk | Basis / Early signal | Validation / Mitigation | Status |
 |----|-------------------|----------------------|-------------------------|--------|
-| A-1 | Go's `syscall.AllThreadsSyscall` / `AllThreadsSyscall6` on Linux applies `PR_SET_KEEPCAPS`, `SYS_CAPSET` (`Pid: 0`), and `PR_CAP_AMBIENT` atomically to every OS thread, including permanently locked threads like `runSpawner`. | Verified Go 1.27.4 / `vendor/golang.org/x/sys/unix/zsyscall_linux.go` (`unix.Prctl`/`unix.Capset` are per-thread; stdlib `Setuid` uses `AllThreadsSyscall`). | Guest-root test spawns a locked OS thread before `Drop` and verifies `/proc/self/task/*/status` on every thread plus XFRM install from a non-main thread. | unvalidated |
+| A-1 | Go's `syscall.AllThreadsSyscall` / `AllThreadsSyscall6` on Linux applies `PR_SET_KEEPCAPS`, `SYS_CAPSET` (`Pid: 0`), and `PR_CAP_AMBIENT` atomically to every OS thread, including permanently locked threads like `runSpawner`. | Verified Go 1.27.4 / `vendor/golang.org/x/sys/unix/zsyscall_linux.go` (`unix.Prctl`/`unix.Capset` are per-thread; stdlib `Setuid` uses `AllThreadsSyscall`). | Guest-root test spawns a locked OS thread before `Drop` and verifies `/proc/self/task/*/status` on every thread plus XFRM install from a non-main thread. | confirmed |
 | A-2 | `cmdStart` opens/creates disk `database/` as root (`uid 0`), causing post-drop `secureNode` (`internal/component/config/storage/tree.go`) to reject writes after `dropPrivileges()` switches `euid`. | Verified in `cmd/ze/ze_core_start.go` (`cmdStart`), `cmd/ze/hub/main.go` (`runYANGConfig`), and `storage/tree.go` (`secureNode`). | Confirmed out of scope at Research Gate (tracked in its own journal row and separate skeleton spec); AC-1 functional test boots with stdin config (`ze start -`) or non-disk store so capability retention is proven cleanly without being blocked by store ownership. | validated |
-| A-3 | `CAP_BPF` (bit 39) requires `LINUX_CAPABILITY_VERSION_3` with a 2-element `[2]unix.CapUserData` array (`data[1]` bit 7) and is rejected if masked into a single 32-bit word. | Verified in `internal/core/privilege/capabilities.go` (`daemonCapabilities`). | Unit test verifies 2-word mask encoding for all bits in `DaemonCapabilities` including bit 39; guest-root test proves `CapEff` includes bit 39. | unvalidated |
-| R-1 | Running in a container or restricted bounding set where root holds only a subset of `DaemonCapabilities` (e.g., `CAP_NET_ADMIN` alone for interfaces-and-SSH, without `CAP_BPF`). | `docs/architecture/system-architecture.md` ("Capabilities without root") guarantees an interfaces-and-SSH config starts with `CAP_NET_ADMIN` alone, and Linux `cap_capset` refuses adding a bit to `CapInh` outside `old->cap_inheritable \| old->cap_bset`. | Compute `wantMask = daemonMask & pre.CapPrm & (pre.CapBnd \| pre.CapInh)` so `Drop` retains every held daemon capability, sheds all others, and lets per-feature checks and `daemon-capabilities` doctor reporting surface any capability the host omitted. | open |
-| R-2 | `PR_SET_KEEPCAPS` left enabled after `setuid`, or left enabled if `Setgroups`/`Setgid`/`Setuid` fails before switching user, or extra root capabilities left in `CapPrm`/`CapInh`. | Linux `v7.3` `cap_emulate_setxuid` and `PR_SET_KEEPCAPS` semantics (`security/commoncap.c`). | Explicitly clear `PR_SET_KEEPCAPS` to 0 after `setuid` and on pre-`setuid` error paths; set `CapEff = CapPrm = CapInh = wantMask` via all-threads `SYS_CAPSET`, clear/raise `CapAmb = wantMask`, and verify all four sets from `/proc/self/status`. | open |
+| A-3 | `CAP_BPF` (bit 39) requires `LINUX_CAPABILITY_VERSION_3` with a 2-element `[2]unix.CapUserData` array (`data[1]` bit 7) and is rejected if masked into a single 32-bit word. | Verified in `internal/core/privilege/capabilities.go` (`daemonCapabilities`). | Unit test verifies 2-word mask encoding for all bits in `DaemonCapabilities` including bit 39; guest-root test proves `CapEff` includes bit 39. | confirmed |
+| R-1 | Running in a container or restricted bounding set where root holds only a subset of `DaemonCapabilities` (e.g., `CAP_NET_ADMIN` alone for interfaces-and-SSH, without `CAP_BPF`). | `docs/architecture/system-architecture.md` ("Capabilities without root") guarantees an interfaces-and-SSH config starts with `CAP_NET_ADMIN` alone, and Linux `cap_capset` refuses adding a bit to `CapInh` outside `old->cap_inheritable \| old->cap_bset`. | Compute `wantMask = daemonMask & pre.CapPrm & (pre.CapBnd \| pre.CapInh)` so `Drop` retains every held daemon capability, sheds all others, and lets per-feature checks and `daemon-capabilities` doctor reporting surface any capability the host omitted. | mitigated |
+| R-2 | `PR_SET_KEEPCAPS` left enabled after `setuid`, or left enabled if `Setgroups`/`Setgid`/`Setuid` fails before switching user, or extra root capabilities left in `CapPrm`/`CapInh`. | Linux `v7.3` `cap_emulate_setxuid` and `PR_SET_KEEPCAPS` semantics (`security/commoncap.c`). | Explicitly clear `PR_SET_KEEPCAPS` to 0 after `setuid` and on pre-`setuid` error paths; set `CapEff = CapPrm = CapInh = wantMask` via all-threads `SYS_CAPSET`, clear/raise `CapAmb = wantMask`, and verify all four sets from `/proc/self/status`. | mitigated |
 | R-3 | Leaving `CapBnd` and `PR_SET_NO_NEW_PRIVS` untouched (Option A, approved at Design Gate) means `Drop` does not narrow the kernel bounding set when running as root with `ze.user`, unlike `systemd/unit.go`. | Linux `v7.3` `cap_prctl_drop` requires `CAP_SETPCAP` (absent in some root containers) and `NoNewPrivileges` can block external plugins using file capabilities. | Documented explicitly in `docs/architecture/system-architecture.md`; `CapEff`, `CapPrm`, `CapInh`, and `CapAmb` are strictly narrowed to `wantMask` (at most `DaemonCapabilities`) on every thread, including when `ze.user` resolves to `uid == 0`. | accepted |
-| R-4 | Restricted root lacking `CAP_SETUID`/`CAP_SETGID`, or running with `SECURE_KEEP_CAPS_LOCKED` (with `SECURE_KEEP_CAPS` unset) or `SECURE_NO_CAP_AMBIENT_RAISE`, causes the kernel to refuse keeping or raising capabilities. | Linux `v7.3` `cap_task_prctl` returns `-EPERM` for `PR_SET_KEEPCAPS` under `SECURE_KEEP_CAPS_LOCKED` and for `PR_CAP_AMBIENT_RAISE` under `SECURE_NO_CAP_AMBIENT_RAISE`. | Pre-check `PR_GET_SECUREBITS` before `setuid` when `wantMask != 0`, and wrap every syscall or post-drop verification failure in `*opererr.Error` naming the affected capabilities/condition and `privilege.CapabilityRemedy`. | open |
+| R-4 | Restricted root lacking `CAP_SETUID`/`CAP_SETGID`, or running with `SECURE_KEEP_CAPS_LOCKED` (with `SECURE_KEEP_CAPS` unset) or `SECURE_NO_CAP_AMBIENT_RAISE`, causes the kernel to refuse keeping or raising capabilities. | Linux `v7.3` `cap_task_prctl` returns `-EPERM` for `PR_SET_KEEPCAPS` under `SECURE_KEEP_CAPS_LOCKED` and for `PR_CAP_AMBIENT_RAISE` under `SECURE_NO_CAP_AMBIENT_RAISE`. | Pre-check `PR_GET_SECUREBITS` before `setuid` when `wantMask != 0`, and wrap every syscall or post-drop verification failure in `*opererr.Error` naming the affected capabilities/condition and `privilege.CapabilityRemedy`. | mitigated |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -205,24 +205,24 @@ No network, IPC, config-file, or plugin-RPC wire format changes: this fix only c
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestDaemonCapabilityMaskWords` (`internal/core/privilege/`) | Two-word `[2]unix.CapUserData` mask covers all `DaemonCapabilities` including `CAP_BPF` bit 39 in word 1 and sets no extra bits (AC-1) | |
-| `TestParseStatusCapabilities` (`internal/core/privilege/`) | Parses `CapPrm`, `CapBnd`, `CapEff`, `CapInh`, `CapAmb` from `/proc/self/status` text and rejects missing or malformed lines (AC-1, AC-2) | |
-| `TestRetainedDaemonCapabilityMask` (`internal/core/privilege/`) | Computes `wantMask = daemonMask & CapPrm & (CapBnd \| CapInh)` for full root, restricted subset (e.g., `CAP_NET_ADMIN` alone), and zero held capabilities, shedding all bits outside `DaemonCapabilities` (AC-1) | |
-| `TestCheckDropSecurebitsRefusal` (`internal/core/privilege/`) | Pre-check refuses `SECURE_KEEP_CAPS_LOCKED` (with `SECURE_KEEP_CAPS` unset) and `SECURE_NO_CAP_AMBIENT_RAISE` when `wantMask != 0`, returning `*opererr.Error` naming the affected capabilities and `CapabilityRemedy` (AC-2) | |
-| `TestVerifyDroppedCapabilities` (`internal/core/privilege/`) | Post-drop verification rejects both lost capabilities from `wantMask` and extra capabilities outside `wantMask` in any of `CapEff`, `CapPrm`, `CapInh`, `CapAmb` (AC-1, AC-2) | |
-| `TestDropNotRoot` (`internal/core/privilege/drop_test.go`, existing) | Preserves `nil` no-op when `os.Getuid() != 0` (AC-3) | |
+| `TestDaemonCapabilityMaskWords` (`internal/core/privilege/`) | Two-word `[2]unix.CapUserData` mask covers all `DaemonCapabilities` including `CAP_BPF` bit 39 in word 1 and sets no extra bits (AC-1) | PASS |
+| `TestParseStatusCapabilities` (`internal/core/privilege/`) | Parses `CapPrm`, `CapBnd`, `CapEff`, `CapInh`, `CapAmb` from `/proc/self/status` text and rejects missing or malformed lines (AC-1, AC-2) | PASS |
+| `TestRetainedDaemonCapabilityMask` (`internal/core/privilege/`) | Computes `wantMask = daemonMask & CapPrm & (CapBnd \| CapInh)` for full root, restricted subset (e.g., `CAP_NET_ADMIN` alone), and zero held capabilities, shedding all bits outside `DaemonCapabilities` (AC-1) | PASS |
+| `TestCheckDropSecurebitsRefusal` (`internal/core/privilege/`) | Pre-check refuses `SECURE_KEEP_CAPS_LOCKED` (with `SECURE_KEEP_CAPS` unset) and `SECURE_NO_CAP_AMBIENT_RAISE` when `wantMask != 0`, returning `*opererr.Error` naming the affected capabilities and `CapabilityRemedy` (AC-2) | PASS |
+| `TestVerifyDroppedCapabilities` (`internal/core/privilege/`) | Post-drop verification rejects both lost capabilities from `wantMask` and extra capabilities outside `wantMask` in any of `CapEff`, `CapPrm`, `CapInh`, `CapAmb` (AC-1, AC-2) | PASS |
+| `TestDropNotRoot` (`internal/core/privilege/drop_test.go`, existing) | Preserves `nil` no-op when `os.Getuid() != 0` (AC-3) | PASS |
 
 ### Integration Tests (Linux guest-root)
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestDropKeepsDaemonCapabilitiesAllThreads` (`internal/core/privilege/drop_integration_linux_test.go`, `//go:build integration && linux`, `//ze:guest-root`) | Re-execs helper subprocess as root with a permanently locked secondary OS thread, calls `privilege.Drop`, asserts every `/proc/self/task/*/status` thread holds target uid/gid and exact `DaemonCapabilities` in `CapEff`/`CapPrm`/`CapInh`/`CapAmb`, verifies a forked child inherits `CapEff`, and installs an XFRM state in an isolated `CLONE_NEWNET` namespace from a non-main thread (AC-1) | |
-| `TestDropKeepsRestrictedDaemonCapabilitySubset` (`internal/core/privilege/drop_integration_linux_test.go`, `//go:build integration && linux`, `//ze:guest-root`) | Re-execs helper subprocess as root, drops `CAP_BPF` from `CapBnd` and `CapPrm`, calls `privilege.Drop`, asserts the drop succeeds keeping `CAP_NET_ADMIN \| CAP_NET_RAW \| CAP_NET_BIND_SERVICE` across `CapEff`/`CapPrm`/`CapInh`/`CapAmb` and shedding all non-daemon capabilities (AC-1, `Capabilities without root`) | |
-| `TestDropRefusesUnkeepableCapabilities` (`internal/core/privilege/drop_integration_linux_test.go`, `//go:build integration && linux`, `//ze:guest-root`) | Re-execs helper subprocess as root, sets `SECBIT_NO_CAP_AMBIENT_RAISE` (and a second subtest with `SECBIT_KEEP_CAPS_LOCKED`), calls `privilege.Drop`, asserts it refuses BEFORE switching UID (stays uid 0) and returns `*opererr.Error` naming the affected `DaemonCapabilities` and `CapabilityRemedy` (AC-2) | |
+| `TestDropKeepsDaemonCapabilitiesAllThreads` (`internal/core/privilege/drop_integration_linux_test.go`, `//go:build integration && linux`, `//ze:guest-root`) | Re-execs helper subprocess as root with a permanently locked secondary OS thread, calls `privilege.Drop`, asserts every `/proc/self/task/*/status` thread holds target uid/gid and exact `DaemonCapabilities` in `CapEff`/`CapPrm`/`CapInh`/`CapAmb`, verifies a forked child inherits `CapEff`, and installs an XFRM state in an isolated `CLONE_NEWNET` namespace from a non-main thread (AC-1) | RED (`7dae3adebf`) -> PASS (`0b5af21683`, QEMU `7.3.0-ze`) |
+| `TestDropKeepsRestrictedDaemonCapabilitySubset` (`internal/core/privilege/drop_integration_linux_test.go`, `//go:build integration && linux`, `//ze:guest-root`) | Re-execs helper subprocess as root, drops `CAP_BPF` from `CapBnd` and `CapPrm`, calls `privilege.Drop`, asserts the drop succeeds keeping `CAP_NET_ADMIN \| CAP_NET_RAW \| CAP_NET_BIND_SERVICE` across `CapEff`/`CapPrm`/`CapInh`/`CapAmb` and shedding all non-daemon capabilities (AC-1, `Capabilities without root`) | RED (`7dae3adebf`) -> PASS (`0b5af21683`, QEMU `7.3.0-ze`) |
+| `TestDropRefusesUnkeepableCapabilities` (`internal/core/privilege/drop_integration_linux_test.go`, `//go:build integration && linux`, `//ze:guest-root`) | Re-execs helper subprocess as root, sets `SECBIT_NO_CAP_AMBIENT_RAISE` (and a second subtest with `SECBIT_KEEP_CAPS_LOCKED`), calls `privilege.Drop`, asserts it refuses BEFORE switching UID (stays uid 0) and returns `*opererr.Error` naming the affected `DaemonCapabilities` and `CapabilityRemedy` (AC-2) | RED (`7dae3adebf`) -> PASS (`0b5af21683`, QEMU `7.3.0-ze`) |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `privilege-drop-keeps-capabilities` | `test/plugin/privilege-drop-keeps-capabilities.ci` (`option=needs-linux:caps=net-admin,net-raw,net-bind,bpf`, guest-root `plugin` suite) | Starts real `ze start -` as root with `ze_user=65534`, verifies the running daemon's uid and `/proc/<pid>/status` `CapEff`/`CapPrm`/`CapInh`/`CapAmb` equal `DaemonCapabilities`, verifies `show doctor` reports zero missing daemon capabilities, and proves a dropped daemon starts and operates with those capabilities (AC-1, AC-2) | |
+| `privilege-drop-keeps-capabilities` | `test/plugin/privilege-drop-keeps-capabilities.ci` (`option=needs-linux:caps=net-admin,net-raw,net-bind,bpf`, guest-root `plugin` suite) | Starts real `ze start -` as root with `ze_user=65534`, verifies the running daemon's uid and `/proc/<pid>/status` `CapEff`/`CapPrm`/`CapInh`/`CapAmb` equal `DaemonCapabilities`, verifies `show doctor` reports zero missing daemon capabilities, and proves a dropped daemon starts and operates with those capabilities (AC-1, AC-2) | PASS (`0b3a0dad85`, QEMU `7.3.0-ze`) |
 
 ## Subsystems changed
 
@@ -231,15 +231,15 @@ No network, IPC, config-file, or plugin-RPC wire format changes: this fix only c
 - `test/plugin` - add `test/plugin/privilege-drop-keeps-capabilities.ci` (`option=needs-linux:caps=net-admin,net-raw,net-bind,bpf`) exercising `ze start` with `ze.user` through the real daemon binary.
 
 ### Integration Checklist
-- [ ] YANG schema / validation: N-A (no config leaf added or changed; `ze.user` and `ze.group` already exist).
-- [ ] CLI grammar / completion: N-A (no CLI verb or flag changed).
-- [ ] Doctor check / diagnostic code: N-A (existing `daemon-capabilities` check in `internal/component/doctor/checks_daemon_capabilities.go` reads `privilege.CheckPrivileges` and already covers missing capabilities; `Drop` fails startup via existing `logStartupFailure("drop privileges", err)` with `*opererr.Error` using `CapabilityRemedy`).
-- [ ] Functional test: Yes (`test/plugin/privilege-drop-keeps-capabilities.ci`) and QEMU integration package registration (`internal/le/test/qemu`).
-- [ ] Env var: N-A (`ze.user` and `ze.group` already registered in `internal/core/privilege/drop.go`).
+- [x] YANG schema / validation: N-A (no config leaf added or changed; `ze.user` and `ze.group` already exist).
+- [x] CLI grammar / completion: N-A (no CLI verb or flag changed).
+- [x] Doctor check / diagnostic code: N-A (existing `daemon-capabilities` check in `internal/component/doctor/checks_daemon_capabilities.go` reads `privilege.CheckPrivileges` and already covers missing capabilities; `Drop` fails startup via existing `logStartupFailure("drop privileges", err)` with `*opererr.Error` using `CapabilityRemedy`).
+- [x] Functional test: Yes (`test/plugin/privilege-drop-keeps-capabilities.ci`) and QEMU integration package registration (`internal/le/test/qemu`).
+- [x] Env var: N-A (`ze.user` and `ze.group` already registered in `internal/core/privilege/drop.go`).
 
 ### Documentation Update Checklist
-- [ ] `docs/architecture/system-architecture.md` - update "Privilege Dropping (ExaBGP Pattern)" and "Capabilities without root" (verified via `./le doc check all` and `./le spec citation anchors spec plan/release/fixes/spec-privilege-drop-keeps-capabilities.md`); `## Facts` updated during design.
-- [ ] `internal/core/privilege/drop.go` - fix stale package comment claiming drop runs before spawning plugins.
+- [x] `docs/architecture/system-architecture.md` - update "Privilege Dropping (ExaBGP Pattern)" and "Capabilities without root" (verified via `./le doc check all` and `./le spec citation anchors spec plan/release/fixes/spec-privilege-drop-keeps-capabilities.md`); `## Facts` updated during design.
+- [x] `internal/core/privilege/drop.go` - fix stale package comment claiming drop runs before spawning plugins.
 
 ## Design presentation
 
@@ -287,7 +287,7 @@ none
 
 ## Checklist
 
-- [ ] Tests written
-- [ ] Tests FAIL
-- [ ] Tests PASS
-- [ ] Scoped verification run by main thread: `./le test unit pkg path ./internal/core/privilege/`, `./le go lint run scope "./internal/core/privilege"`, `./le go vet-platforms darwin`, `./le arch tier check`, `./le doc check all`, and guest-root QEMU proof on Ze's runtime kernel (`TestDropKeepsDaemonCapabilitiesAllThreads`, `TestDropKeepsRestrictedDaemonCapabilitySubset`, `TestDropRefusesUnkeepableCapabilities`, `test/plugin/privilege-drop-keeps-capabilities.ci`)
+- [x] Tests written
+- [x] Tests FAIL
+- [x] Tests PASS
+- [x] Scoped verification run by main thread: `./le test unit pkg path ./internal/core/privilege/`, `./le go lint run scope "./internal/core/privilege"`, `./le test unit pkg path ./internal/core/privilege/ vet`, `./le arch tier check`, `./le doc check all`, and guest-root QEMU proof on Ze's runtime kernel (`TestDropKeepsDaemonCapabilitiesAllThreads`, `TestDropKeepsRestrictedDaemonCapabilitySubset`, `TestDropRefusesUnkeepableCapabilities`, `test/plugin/privilege-drop-keeps-capabilities.ci`)
