@@ -7,7 +7,8 @@ package ssh
 
 import (
 	"context"
-	"crypto/ed25519"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
@@ -80,10 +81,43 @@ func getSessionAuthorizer(sess ssh.Session) plugin.Authorizer {
 
 // Default configuration values.
 const (
-	defaultListen      = "127.0.0.1:2222"
-	defaultMaxSessions = 8
-	defaultIdleTimeout = 600 // seconds
-	defaultHostKeyFile = "ssh_host_ed25519_key"
+	defaultListen            = "127.0.0.1:2222"
+	defaultMaxSessions       = 8
+	defaultIdleTimeout       = 600 // seconds
+	defaultHostKeyFile       = "ssh_host_ecdsa_key"
+	legacyDefaultHostKeyFile = "ssh_host_ed25519_key"
+)
+
+var (
+	// preferredSSHKeyExchanges keeps post-quantum hybrid KEX first, orders
+	// ECDSA P-384 and P-521 ahead of 256-bit classical fallbacks, and drops
+	// legacy SHA-1 key exchange (diffie-hellman-group14-sha1).
+	preferredSSHKeyExchanges = []string{
+		gossh.KeyExchangeMLKEM768X25519,
+		gossh.KeyExchangeECDHP384,
+		gossh.KeyExchangeECDHP521,
+		gossh.KeyExchangeCurve25519,
+		gossh.KeyExchangeECDHP256,
+		gossh.KeyExchangeDH14SHA256,
+		gossh.KeyExchangeDH16SHA512,
+	}
+
+	// preferredSSHPublicKeyAuthAlgos lists accepted client user-key signature
+	// algorithms, placing post-quantum ML-DSA and ECDSA P-384/P-521 first and
+	// dropping legacy SHA-1 ssh-rsa.
+	preferredSSHPublicKeyAuthAlgos = []string{
+		gossh.KeyAlgoMLDSA87,
+		gossh.KeyAlgoMLDSA65,
+		gossh.KeyAlgoMLDSA44,
+		gossh.KeyAlgoECDSA384,
+		gossh.KeyAlgoECDSA521,
+		gossh.KeyAlgoED25519,
+		gossh.KeyAlgoSKED25519,
+		gossh.KeyAlgoSKECDSA256,
+		gossh.KeyAlgoECDSA256,
+		gossh.KeyAlgoRSASHA512,
+		gossh.KeyAlgoRSASHA256,
+	}
 )
 
 // CommandExecutor executes an operational command and carries the response
@@ -178,6 +212,7 @@ const commandReboot = "reboot"
 // and Stop serialize generations; Stop joins model cleanup even on network error.
 type Server struct {
 	config                   Config
+	defaultedHostKey         bool
 	lifecycle                sync.Mutex // Serializes Start/Stop through the model drain.
 	mu                       sync.Mutex // Protects wish/models, factories and lifecycle callbacks.
 	wish                     *ssh.Server
@@ -224,10 +259,12 @@ func truncateProfiles(profiles []string) string {
 
 // NewServer creates a new SSH server with the given configuration.
 // It applies defaults for unset fields but does not start listening.
-// If HostKeyPath is empty, it defaults to ssh_host_ed25519_key in ConfigDir.
+// If HostKeyPath is empty, it defaults to ssh_host_ecdsa_key in ConfigDir
+// (while continuing to load an existing ssh_host_ed25519_key if present).
 // If ConfigDir is also empty, it resolves from the binary location via paths.DefaultConfigDir().
-// Wish auto-generates the key file if it does not exist.
+// ResolveHostKeyOption auto-generates an ECDSA P-384 host key if none exists.
 func NewServer(cfg Config) (*Server, error) {
+	defaultedHostKey := false
 	if cfg.HostKeyPath == "" {
 		dir := cfg.ConfigDir
 		if dir == "" {
@@ -237,6 +274,7 @@ func NewServer(cfg Config) (*Server, error) {
 			return nil, errHostKeyPathCannotBeResolved
 		}
 		cfg.HostKeyPath = filepath.Join(dir, defaultHostKeyFile)
+		defaultedHostKey = true
 	}
 	if cfg.Listen == "" {
 		cfg.Listen = defaultListen
@@ -249,9 +287,10 @@ func NewServer(cfg Config) (*Server, error) {
 	}
 
 	return &Server{
-		config:          cfg,
-		logger:          slog.Default().With("subsystem", componentSSH),
-		modelDrainLimit: modelDrainLimitDefault,
+		config:           cfg,
+		defaultedHostKey: defaultedHostKey,
+		logger:           slog.Default().With("subsystem", componentSSH),
+		modelDrainLimit:  modelDrainLimitDefault,
 	}, nil
 }
 
@@ -464,9 +503,10 @@ func (s *Server) Start(ctx context.Context, _ ze.EventBus, _ ze.ConfigProvider) 
 	// Always register a password auth handler.
 	// When no users are configured, reject all attempts (never allow NoClientAuth).
 	subsystems := s.subsystemOptions()
-	opts := make([]ssh.Option, 0, 6+len(subsystems))
+	opts := make([]ssh.Option, 0, 7+len(subsystems))
 	opts = append(opts,
 		hostKeyOpt,
+		withCryptoServerConfig(),
 		// Announce a distinctive "SSH-2.0-ze" identification banner. This is a
 		// positive ze marker that the `ze init` daemon-liveness probe requires
 		// to tell a live ze daemon apart from a generic SSH server (host
@@ -760,6 +800,52 @@ func (s *Server) Stop(ctx context.Context) error {
 	return err
 }
 
+// withCryptoServerConfig returns an ssh.Option configuring KEX preference order
+// and public-key authentication algorithms while dropping legacy SHA-1 entries.
+func withCryptoServerConfig() ssh.Option {
+	return func(srv *ssh.Server) error {
+		srv.ServerConfigCallback = func(_ ssh.Context) *gossh.ServerConfig {
+			return &gossh.ServerConfig{
+				Config: gossh.Config{
+					KeyExchanges: slices.Clone(preferredSSHKeyExchanges),
+				},
+				PublicKeyAuthAlgorithms: slices.Clone(preferredSSHPublicKeyAuthAlgos),
+			}
+		}
+		return nil
+	}
+}
+
+// loadStoredHostKey reads an existing host key from storage. When the caller
+// left host-key unset and ssh_host_ecdsa_key does not yet exist, it checks for
+// a legacy ssh_host_ed25519_key so existing installations keep their host key
+// unchanged without breaking clients' known_hosts.
+func (s *Server) loadStoredHostKey(store storage.Storage, keyPath string) ([]byte, bool, error) {
+	if store == nil {
+		return nil, false, nil
+	}
+	if store.Exists(keyPath) {
+		data, err := store.ReadFile(keyPath)
+		if err != nil {
+			return nil, false, fmt.Errorf("read host key from storage: %w", err)
+		}
+		return data, true, nil
+	}
+	if !s.defaultedHostKey {
+		return nil, false, nil
+	}
+	legacyKeyPath := filepath.Join(filepath.Dir(keyPath), legacyDefaultHostKeyFile)
+	if !store.Exists(legacyKeyPath) {
+		return nil, false, nil
+	}
+	data, err := store.ReadFile(legacyKeyPath)
+	if err != nil {
+		return nil, false, fmt.Errorf("read legacy host key from storage: %w", err)
+	}
+	s.logger.Info("loaded existing SSH host key", "path", legacyKeyPath)
+	return data, true, nil
+}
+
 // resolveHostKeyOption returns the Wish host key option.
 // The key is always read from (or generated into) the storage layer and
 // served from memory via WithHostKeyPEM. Never uses WithHostKeyPath, which
@@ -772,28 +858,24 @@ func (s *Server) resolveHostKeyOption() (ssh.Option, error) {
 	store := s.config.Storage
 	keyPath := s.config.HostKeyPath
 
-	var keyPEM []byte
-
-	if store != nil && store.Exists(keyPath) {
-		data, err := store.ReadFile(keyPath)
-		if err != nil {
-			return nil, fmt.Errorf("read host key from storage: %w", err)
+	keyPEM, found, err := s.loadStoredHostKey(store, keyPath)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		priv, genErr := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+		if genErr != nil {
+			return nil, fmt.Errorf("generate host key: %w", genErr)
 		}
-		keyPEM = data
-	} else {
-		_, priv, err := ed25519.GenerateKey(rand.Reader)
-		if err != nil {
-			return nil, fmt.Errorf("generate host key: %w", err)
-		}
-		pkcs8Bytes, err := x509.MarshalPKCS8PrivateKey(priv)
-		if err != nil {
-			return nil, fmt.Errorf("marshal host key: %w", err)
+		pkcs8Bytes, marshalErr := x509.MarshalPKCS8PrivateKey(priv)
+		if marshalErr != nil {
+			return nil, fmt.Errorf("marshal host key: %w", marshalErr)
 		}
 		keyPEM = pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8Bytes})
 
 		if store != nil {
-			if err := store.WriteFile(keyPath, keyPEM, 0o600); err != nil {
-				return nil, fmt.Errorf("store host key: %w", err)
+			if writeErr := store.WriteFile(keyPath, keyPEM, 0o600); writeErr != nil {
+				return nil, fmt.Errorf("store host key: %w", writeErr)
 			}
 		}
 		s.logger.Info("generated SSH host key", "path", keyPath)

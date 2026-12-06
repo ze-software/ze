@@ -3,9 +3,13 @@ package ssh
 import (
 	"bufio"
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	cryptoRand "crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"io"
 	"net"
@@ -130,7 +134,7 @@ func TestServerName(t *testing.T) {
 	assert.Equal(t, "ssh", srv.Name(), "subsystem name")
 }
 
-// VALIDATES: host-key defaults to ConfigDir/ssh_host_ed25519_key when omitted.
+// VALIDATES: host-key defaults to ConfigDir/ssh_host_ecdsa_key when omitted.
 // PREVENTS: server failing to start because no host key path was configured.
 func TestNewServerDefaultHostKeyFromConfigDir(t *testing.T) {
 	cfg := Config{
@@ -140,7 +144,7 @@ func TestNewServerDefaultHostKeyFromConfigDir(t *testing.T) {
 
 	srv, err := NewServer(cfg)
 	require.NoError(t, err)
-	assert.Equal(t, "/opt/ze/etc/ssh_host_ed25519_key", srv.config.HostKeyPath)
+	assert.Equal(t, "/opt/ze/etc/ssh_host_ecdsa_key", srv.config.HostKeyPath)
 }
 
 // VALIDATES: NewServer without host-key or ConfigDir falls back to binary-relative resolution.
@@ -159,7 +163,7 @@ func TestNewServerNoHostKeyNoConfigDir(t *testing.T) {
 		return
 	}
 	assert.NotEmpty(t, srv.config.HostKeyPath)
-	assert.Contains(t, srv.config.HostKeyPath, "ssh_host_ed25519_key")
+	assert.Contains(t, srv.config.HostKeyPath, "ssh_host_ecdsa_key")
 }
 
 // VALIDATES: host key generated and stored when blob storage is set and key is missing.
@@ -1122,4 +1126,183 @@ func TestExecCommandRawAnswersTheDispatcherJSON(t *testing.T) {
 	rendered, err := sshclient.ExecCommand(creds, "show version")
 	require.NoError(t, err)
 	assert.True(t, isTableRendering(rendered), "the operator surface lost the configured default; got:\n%s", rendered)
+}
+
+// TestResolveHostKeyGeneratesECDSAP384AndPreservesLegacyEd25519 proves that
+// fresh installs generate an ECDSA P-384 host key while existing installs with
+// a stored ssh_host_ed25519_key keep serving that key unchanged.
+//
+// VALIDATES: ECDSA P-384 default host key generation and known_hosts preservation.
+// PREVENTS: generating Ed25519 on fresh installs or breaking known_hosts on upgrade.
+func TestResolveHostKeyGeneratesECDSAP384AndPreservesLegacyEd25519(t *testing.T) {
+	t.Run("fresh install generates ECDSA P-384", func(t *testing.T) {
+		dir := t.TempDir()
+		store, err := storage.Create(dir)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = store.Close() })
+
+		srv, err := NewServer(Config{
+			Listen:    "127.0.0.1:0",
+			ConfigDir: dir,
+			Storage:   store,
+		})
+		require.NoError(t, err)
+		_, err = srv.resolveHostKeyOption()
+		require.NoError(t, err)
+
+		keyPath := filepath.Join(dir, defaultHostKeyFile)
+		require.True(t, store.Exists(keyPath))
+		raw, err := store.ReadFile(keyPath)
+		require.NoError(t, err)
+
+		block, _ := pem.Decode(raw)
+		require.NotNil(t, block)
+		parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+		require.NoError(t, err)
+		ecKey, ok := parsed.(*ecdsa.PrivateKey)
+		require.True(t, ok, "generated host key is %T, want *ecdsa.PrivateKey", parsed)
+		assert.Equal(t, elliptic.P384(), ecKey.Curve)
+	})
+
+	t.Run("existing ssh_host_ed25519_key preserved unchanged", func(t *testing.T) {
+		dir := t.TempDir()
+		store, err := storage.Create(dir)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = store.Close() })
+
+		_, edPriv, err := ed25519Generate()
+		require.NoError(t, err)
+		legacyPEM := marshalED25519PrivateKey(t, edPriv)
+		legacyPath := filepath.Join(dir, legacyDefaultHostKeyFile)
+		require.NoError(t, store.WriteFile(legacyPath, legacyPEM, 0o600))
+
+		srv, err := NewServer(Config{
+			Listen:    "127.0.0.1:0",
+			ConfigDir: dir,
+			Storage:   store,
+		})
+		require.NoError(t, err)
+
+		var gotHostKeyType string
+		require.NoError(t, srv.Start(context.Background(), nil, nil))
+		t.Cleanup(func() {
+			stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			require.NoError(t, srv.Stop(stopCtx))
+		})
+
+		_, _ = gossh.Dial("tcp", srv.Address(), &gossh.ClientConfig{
+			User: "nobody",
+			Auth: []gossh.AuthMethod{gossh.Password("wrong")},
+			HostKeyCallback: func(_ string, _ net.Addr, key gossh.PublicKey) error {
+				gotHostKeyType = key.Type()
+				return nil
+			},
+			Timeout: 3 * time.Second,
+		})
+		assert.Equal(t, gossh.KeyAlgoED25519, gotHostKeyType, "existing ssh_host_ed25519_key must be served unchanged")
+		assert.False(t, store.Exists(filepath.Join(dir, defaultHostKeyFile)), "new ECDSA host key must not be generated over an existing Ed25519 install")
+	})
+}
+
+// TestSSHServerKEXAndPubKeyPolicy verifies that the SSH server prefers
+// mlkem768x25519-sha256, orders P-384 and P-521 ahead of 256-bit classical KEX,
+// drops diffie-hellman-group14-sha1, and drops legacy SHA-1 ssh-rsa user auth.
+//
+// VALIDATES: SSH ServerConfigCallback KEX order and SHA-1 removal.
+// PREVENTS: silent fallback to SHA-1 KEX or SHA-1 RSA signatures.
+func TestSSHServerKEXAndPubKeyPolicy(t *testing.T) {
+	require.GreaterOrEqual(t, len(preferredSSHKeyExchanges), 5)
+	assert.Equal(t, gossh.KeyExchangeMLKEM768X25519, preferredSSHKeyExchanges[0])
+	assert.Equal(t, gossh.KeyExchangeECDHP384, preferredSSHKeyExchanges[1])
+	assert.Equal(t, gossh.KeyExchangeECDHP521, preferredSSHKeyExchanges[2])
+	assert.NotContains(t, preferredSSHKeyExchanges, gossh.InsecureKeyExchangeDH14SHA1)
+	assert.NotContains(t, preferredSSHPublicKeyAuthAlgos, gossh.KeyAlgoRSA)
+
+	rsaPriv, err := rsa.GenerateKey(cryptoRand.Reader, 2048)
+	require.NoError(t, err)
+	rsaSigner, err := gossh.NewSignerFromKey(rsaPriv)
+	require.NoError(t, err)
+	rsaAlgoSigner, ok := rsaSigner.(gossh.AlgorithmSigner)
+	require.True(t, ok)
+	rsaSHA1Signer, err := gossh.NewSignerWithAlgorithms(rsaAlgoSigner, []string{gossh.KeyAlgoRSA})
+	require.NoError(t, err)
+	rsaSHA256Signer, err := gossh.NewSignerWithAlgorithms(rsaAlgoSigner, []string{gossh.KeyAlgoRSASHA256})
+	require.NoError(t, err)
+	rsaB64 := base64.StdEncoding.EncodeToString(rsaSigner.PublicKey().Marshal())
+
+	srv, err := NewServer(Config{
+		Listen:    "127.0.0.1:0",
+		ConfigDir: t.TempDir(),
+		Users: []authz.UserConfig{
+			{
+				Name:     "alice",
+				Profiles: []string{"admin"},
+				PublicKeys: []authz.SSHPublicKey{
+					{Name: "rsa", Type: "ssh-rsa", Key: rsaB64},
+				},
+			},
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, srv.Start(context.Background(), nil, nil))
+	t.Cleanup(func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		require.NoError(t, srv.Stop(stopCtx))
+	})
+
+	addr := srv.Address()
+
+	// Fresh server presents ECDSA P-384 host key and accepts mlkem768x25519-sha256.
+	var hostKeyType string
+	client, err := gossh.Dial("tcp", addr, &gossh.ClientConfig{
+		User: "alice",
+		Auth: []gossh.AuthMethod{gossh.PublicKeys(rsaSHA256Signer)},
+		Config: gossh.Config{
+			KeyExchanges: []string{gossh.KeyExchangeMLKEM768X25519},
+		},
+		HostKeyCallback: func(_ string, _ net.Addr, key gossh.PublicKey) error {
+			hostKeyType = key.Type()
+			return nil
+		},
+		Timeout: 3 * time.Second,
+	})
+	require.NoError(t, err, "PQ KEX + rsa-sha2-256 auth must succeed")
+	_ = client.Close()
+	assert.Equal(t, gossh.KeyAlgoECDSA384, hostKeyType, "fresh server must present ECDSA P-384 host key")
+
+	// Classical P-384 KEX must succeed.
+	clientP384, err := gossh.Dial("tcp", addr, &gossh.ClientConfig{
+		User: "alice",
+		Auth: []gossh.AuthMethod{gossh.PublicKeys(rsaSHA256Signer)},
+		Config: gossh.Config{
+			KeyExchanges: []string{gossh.KeyExchangeECDHP384},
+		},
+		HostKeyCallback: gossh.InsecureIgnoreHostKey(), //nolint:gosec // test loopback dial
+		Timeout:         3 * time.Second,
+	})
+	require.NoError(t, err, "ecdh-sha2-nistp384 KEX must succeed")
+	_ = clientP384.Close()
+
+	// Legacy SHA-1 KEX must be rejected.
+	_, sha1KexErr := gossh.Dial("tcp", addr, &gossh.ClientConfig{
+		User: "alice",
+		Auth: []gossh.AuthMethod{gossh.PublicKeys(rsaSHA256Signer)},
+		Config: gossh.Config{
+			KeyExchanges: []string{gossh.InsecureKeyExchangeDH14SHA1},
+		},
+		HostKeyCallback: gossh.InsecureIgnoreHostKey(), //nolint:gosec // test loopback dial
+		Timeout:         3 * time.Second,
+	})
+	assert.Error(t, sha1KexErr, "diffie-hellman-group14-sha1 KEX must be refused")
+
+	// Legacy SHA-1 ssh-rsa signature must be rejected.
+	_, sha1AuthErr := gossh.Dial("tcp", addr, &gossh.ClientConfig{
+		User:            "alice",
+		Auth:            []gossh.AuthMethod{gossh.PublicKeys(rsaSHA1Signer)},
+		HostKeyCallback: gossh.InsecureIgnoreHostKey(), //nolint:gosec // test loopback dial
+		Timeout:         3 * time.Second,
+	})
+	assert.Error(t, sha1AuthErr, "legacy SHA-1 ssh-rsa authentication must be refused")
 }

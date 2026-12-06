@@ -3,6 +3,7 @@ package ssh
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rand"
 	"encoding/base64"
 	"sync"
@@ -370,4 +371,69 @@ func TestSSHPublicKeyLoginHonoursLoginSet(t *testing.T) {
 	assert.Equal(t, "excluded", entries[0].Actor)
 	assert.Equal(t, audit.SSH, entries[0].Surface)
 	assert.Equal(t, audit.OutcomeDenied, entries[0].Outcome)
+}
+
+// TestPublicKeyMLDSAMatchAndAuthenticate proves that ssh-mldsa-44, ssh-mldsa-65,
+// and ssh-mldsa-87 user public keys parse cleanly, match configured accounts,
+// and authenticate over a live SSH connection.
+//
+// VALIDATES: ML-DSA user public-key support across YANG enum types and live SSH auth.
+// PREVENTS: ML-DSA public keys failing parseConfiguredKey or ServerConfigCallback.
+func TestPublicKeyMLDSAMatchAndAuthenticate(t *testing.T) {
+	cases := []struct {
+		keyType string
+		params  mldsa.Parameters
+	}{
+		{keyType: gossh.KeyAlgoMLDSA44, params: mldsa.MLDSA44()},
+		{keyType: gossh.KeyAlgoMLDSA65, params: mldsa.MLDSA65()},
+		{keyType: gossh.KeyAlgoMLDSA87, params: mldsa.MLDSA87()},
+	}
+
+	var users []authz.UserConfig
+	signers := make(map[string]gossh.Signer, len(cases))
+
+	for _, tc := range cases {
+		priv, err := mldsa.GenerateKey(tc.params)
+		require.NoError(t, err)
+		signer, err := gossh.NewSignerFromKey(priv)
+		require.NoError(t, err)
+		require.Equal(t, tc.keyType, signer.PublicKey().Type())
+		b64 := base64.StdEncoding.EncodeToString(signer.PublicKey().Marshal())
+
+		parsed, err := parseConfiguredKey(tc.keyType, b64)
+		require.NoError(t, err)
+		assert.Equal(t, tc.keyType, parsed.Type())
+
+		user := "user-" + tc.keyType
+		users = append(users, authz.UserConfig{
+			Name:     user,
+			Profiles: []string{"admin"},
+			PublicKeys: []authz.SSHPublicKey{
+				{Name: tc.keyType, Type: tc.keyType, Key: b64},
+			},
+		})
+		signers[user] = signer
+
+		profiles, matched := matchPublicKey(users, user, signer.PublicKey())
+		assert.True(t, matched)
+		assert.Equal(t, []string{"admin"}, profiles)
+	}
+
+	srv, err := NewServer(Config{
+		Listen:    "127.0.0.1:0",
+		ConfigDir: t.TempDir(),
+		Users:     users,
+	})
+	require.NoError(t, err)
+	require.NoError(t, srv.Start(context.Background(), nil, nil))
+	t.Cleanup(func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		require.NoError(t, srv.Stop(stopCtx))
+	})
+
+	addr := srv.Address()
+	for user, signer := range signers {
+		require.NoError(t, dialWithKey(addr, user, signer), "ML-DSA login for %s must succeed", user)
+	}
 }

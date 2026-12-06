@@ -84,14 +84,26 @@ func checkSSHHostKey(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic 
 	var diags []diagnostic.Diagnostic
 
 	keyPath := ""
+	defaultedKey := false
 	if v, ok := sshBlock.Get("host-key"); ok && v != "" {
 		keyPath = diagnostic.DoctorConfigPath(v, ctx.ConfigDir)
 	}
 	if keyPath == "" {
 		keyPath = filepath.Join(ctx.ConfigDir, defaultHostKeyFile)
+		defaultedKey = true
 	}
 	var tb textbuf.Buffer
-	if _, err := os.Stat(keyPath); err != nil {
+	hostKeyPresent := false
+	if _, err := os.Stat(keyPath); err == nil {
+		hostKeyPresent = true
+	}
+	if !hostKeyPresent && defaultedKey {
+		legacyPath := filepath.Join(ctx.ConfigDir, legacyDefaultHostKeyFile)
+		if _, err := os.Stat(legacyPath); err == nil {
+			hostKeyPresent = true
+		}
+	}
+	if !hostKeyPresent {
 		diags = append(diags, diagnostic.Diagnostic{
 			Code:     codeSSHHostKeyMissing,
 			Severity: diagnostic.SeverityWarning,

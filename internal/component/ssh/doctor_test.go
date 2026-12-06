@@ -40,6 +40,13 @@ func TestCheckSSHHostKey_Present(t *testing.T) {
 	assert.Empty(t, diags)
 }
 
+func TestCheckSSHHostKey_LegacyEd25519Present(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, legacyDefaultHostKeyFile), []byte("key"), 0o600))
+	diags := checkSSHHostKey(diagnostic.DoctorCheckContext{Tree: sshEnabledTree(), ConfigDir: dir})
+	assert.Empty(t, diags, "existing ssh_host_ed25519_key must satisfy default host-key check")
+}
+
 func TestCheckSSHHostKey_NotEnabled(t *testing.T) {
 	dir := t.TempDir()
 	diags := checkSSHHostKey(diagnostic.DoctorCheckContext{Tree: config.NewTree(), ConfigDir: dir})

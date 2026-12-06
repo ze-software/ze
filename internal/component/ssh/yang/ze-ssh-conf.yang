@@ -40,9 +40,12 @@ module ze-ssh-conf {
                     enum ecdsa-sha2-nistp256 { ze:help "An ECDSA key on the NIST P-256 curve."; }
                     enum ecdsa-sha2-nistp384 { ze:help "An ECDSA key on the NIST P-384 curve."; }
                     enum ecdsa-sha2-nistp521 { ze:help "An ECDSA key on the NIST P-521 curve."; }
+                    enum ssh-mldsa-44 { ze:help "An ML-DSA-44 post-quantum key."; }
+                    enum ssh-mldsa-65 { ze:help "An ML-DSA-65 post-quantum key."; }
+                    enum ssh-mldsa-87 { ze:help "An ML-DSA-87 post-quantum key."; }
                 }
                 description "The algorithm is the first field of an SSH public key line,
-                             such as ssh-ed25519.";
+                             such as ecdsa-sha2-nistp384 or ssh-mldsa-87.";
                 ze:help "SSH public key algorithm.";
             }
 
@@ -97,7 +100,9 @@ module ze-ssh-conf {
             leaf host-key {
                 type string;
                 description "The default path is the config directory plus
-                             ssh_host_ed25519_key. Ze generates that key when the
+                             ssh_host_ecdsa_key. On an existing installation that
+                             already holds ssh_host_ed25519_key, Ze loads that key
+                             unchanged. Ze generates an ECDSA P-384 key when the
                              file is missing.";
                 ze:help "Path to the SSH host key file.";
             }
