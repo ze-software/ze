@@ -58,14 +58,14 @@ func (v *View) effectiveASPath() (*attribute.ASPath, error) {
 		return nil, err
 	}
 	if attrs == nil {
-		return nil, nil
+		return nil, nil //nolint:nilnil // no attributes means no AS_PATH; the caller branches on a nil path
 	}
 	rawAS, err := attrs.GetRaw(attribute.AttrASPath)
 	if err != nil {
 		return nil, err
 	}
 	if len(rawAS) == 0 {
-		return nil, nil
+		return nil, nil //nolint:nilnil // an absent AS_PATH; the caller branches on a nil path
 	}
 	path, err := attribute.ParseASPath(rawAS, false)
 	if err != nil {

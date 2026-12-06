@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/lg"
 	"github.com/ze-software/ze/internal/component/plugin"
 )
@@ -47,6 +48,11 @@ func CmdLG(args []string) int {
 
 	srv, err := lg.NewLGServer(lg.LGConfig{
 		ListenAddrs: []lg.ListenAddr{{Addr: *listen}},
+		// The looking glass fails closed on an empty auth-mode, so a server
+		// that names none answers every page with 401. The .wb tests that
+		// start this server drive the engine-error paths of an open looking
+		// glass; the auth modes have their own fixtures (lg_auth_fixtures.go).
+		AuthMode: zeconfig.LGAuthModeOpen,
 		Dispatch: func(context.Context, plugin.CallerIdentity, string) (*plugin.Response, error) {
 			return nil, errLGEngineUnavailable
 		},

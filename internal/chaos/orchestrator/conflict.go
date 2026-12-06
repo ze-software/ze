@@ -146,7 +146,8 @@ func ValidateConfigRangeConflicts(cfg *orchestratorConfig) error {
 	// flag path passes as *port and *listen-base.
 	bgpBase := cfg.Profiles[0].ZePort
 	listenBase := cfg.Profiles[0].Port
-	for _, p := range cfg.Profiles {
+	for index := range cfg.Profiles {
+		p := &cfg.Profiles[index]
 		if p.ZePort < bgpBase {
 			bgpBase = p.ZePort
 		}

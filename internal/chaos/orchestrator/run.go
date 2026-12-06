@@ -331,7 +331,8 @@ func replayPeerProfiles(cfg *orchestratorConfig) ([]bool, [][]string) {
 	if cfg.Target == scenario.TargetZe {
 		ibgp = make([]bool, len(cfg.Profiles))
 	}
-	for _, profile := range cfg.Profiles {
+	for index := range cfg.Profiles {
+		profile := &cfg.Profiles[index]
 		families[profile.Index] = profile.Families
 		if ibgp != nil {
 			ibgp[profile.Index] = profile.IsIBGP
@@ -383,8 +384,8 @@ func setupReporting(ctx context.Context, cfg *orchestratorConfig, convergence *v
 
 	if cfg.MRTFile != "" {
 		peers := make([]report.MRTPeer, len(cfg.Profiles))
-		for i, p := range cfg.Profiles {
-			peers[i] = report.MRTPeer{ASN: p.ASN, Addr: p.RouterID}
+		for i := range cfg.Profiles {
+			peers[i] = report.MRTPeer{ASN: cfg.Profiles[i].ASN, Addr: cfg.Profiles[i].RouterID}
 		}
 		localAddr := netip.MustParseAddr(cfg.LocalAddr)
 		mrtlog := report.NewMRTLog(cfg.MRTFile, report.MRTLogConfig{

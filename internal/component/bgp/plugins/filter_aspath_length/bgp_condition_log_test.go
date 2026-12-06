@@ -29,11 +29,11 @@ func captureLogger(t *testing.T, level slog.Level) *bytes.Buffer {
 // runLogged runs chain over update as a live run from 192.0.2.9 in
 // direction, or as a display-only trace when trace is set, and answers the
 // lines the logger wrote.
-func runLogged(t *testing.T, chain *policychain.Chain, update *wireu.WireUpdate, session policyview.Session, direction string, trace bool) string {
+func runLogged(t *testing.T, chain *policychain.Chain, update *wireu.WireUpdate, session *policyview.Session, direction string, trace bool) string {
 	t.Helper()
 	buf := captureLogger(t, slog.LevelDebug)
 	var view policyview.View
-	view.Reset(update, session)
+	view.Reset(update, *session)
 	defer view.Clear()
 	sets := new(policychain.RunSets)
 	sets.SetRoute(policychain.ExternalRoute{Direction: direction, Peer: "192.0.2.9"})
@@ -71,12 +71,12 @@ func pathOf(asns ...uint32) []byte {
 func TestBGPMatchLogsASPathLengthReject(t *testing.T) {
 	chain := matchChain(t, "short")
 	long := bgpUpdate(t, pathOf(65001, 65002, 65003, 65004))
-	wantLine(t, runLogged(t, chain, long, policyview.Session{}, "import", false),
+	wantLine(t, runLogged(t, chain, long, &policyview.Session{}, "import", false),
 		"level=INFO", `msg="as-path-length reject"`, "filter=short", "peer=192.0.2.9", "length=4", "max=3", "min=-1")
-	if lines := runLogged(t, chain, bgpUpdate(t, pathOf(65001)), policyview.Session{}, "import", false); lines != "" {
+	if lines := runLogged(t, chain, bgpUpdate(t, pathOf(65001)), &policyview.Session{}, "import", false); lines != "" {
 		t.Fatalf("an accept wrote %q, want nothing", lines)
 	}
-	if lines := runLogged(t, chain, long, policyview.Session{}, "import", true); lines != "" {
+	if lines := runLogged(t, chain, long, &policyview.Session{}, "import", true); lines != "" {
 		t.Fatalf("a trace wrote %q, want nothing", lines)
 	}
 }

@@ -1,9 +1,10 @@
 // Design: docs/architecture/core-design.md -- the BGP route view
 // Related: readers.go -- nlriSections, the announced half
 //
-// The withdrawn half of an UPDATE's NLRI, for a member that judges every
-// prefix the UPDATE names: a match's prefix-list drops a denied withdrawal as
-// it drops a denied announcement.
+// The withdrawn half of an UPDATE's NLRI: the withdrawn field a plugin filter
+// declares (readWithdrawn), and what the chain's per-prefix run keeps when it
+// refuses every announcement. A statement judges announced prefixes only, so
+// no rule of it reads, counts or drops a withdrawal.
 
 package policyview
 

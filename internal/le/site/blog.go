@@ -645,12 +645,6 @@ func blogIndexCard(article *blogArticle) string {
 	return card.String()
 }
 
-// blogIndexMirror renders the Markdown sibling of the index: one line for each
-// article, linking the article's own mirror rather than its page.
-func blogIndexMirror(articles []blogArticle) string {
-	return blogIndexMirrorGrouped(articles, nil)
-}
-
 // blogIndexMirrorGrouped renders the Markdown sibling grouped by topic when
 // topic sections are active, or as one flat list otherwise.
 func blogIndexMirrorGrouped(articles []blogArticle, groups []blogTopicGroup) string {

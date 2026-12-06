@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -665,7 +666,7 @@ func TestFirstBootPersistsInitialChainAnchor(t *testing.T) {
 		if err != nil {
 			t.Fatalf("fetchInitialConfig: %v", err)
 		}
-		if string(fetched) != string(v1Bytes) {
+		if !bytes.Equal(fetched, v1Bytes) {
 			t.Fatalf("fetched config bytes differ from hub bytes")
 		}
 		if unexpectedRPC.Load() != 0 {

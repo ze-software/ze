@@ -551,8 +551,10 @@ func TestBlogIndexGroupsArticlesByDeclaredTopics(t *testing.T) {
 	}
 
 	feed := readArtifact(t, output, blogFeedDest)
-	if !(strings.Index(feed, "/alpha/") < strings.Index(feed, "/beta/") &&
-		strings.Index(feed, "/beta/") < strings.Index(feed, "/gamma/")) {
+	if strings.Index(feed, "/alpha/") >= strings.Index(feed, "/beta/") {
+		t.Errorf("RSS feed was not kept in chronological order across topics")
+	}
+	if strings.Index(feed, "/beta/") >= strings.Index(feed, "/gamma/") {
 		t.Errorf("RSS feed was not kept in chronological order across topics")
 	}
 }

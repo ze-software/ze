@@ -41,7 +41,7 @@ func TestComparisonPagesExplainAIGeneratedClaims(t *testing.T) {
 			t.Errorf("%s has no comparison notice after its introduction", source)
 			continue
 		}
-		for _, want := range []string{"AI-generated comparison", "apologise for any inaccuracies", "misrepresentations",
+		for _, want := range []string{"AI-generated comparison", "apologise for any inaccuracies", "misrepresentations", //nolint:misspell // the published notice's own spelling, asserted verbatim
 			"will correct confirmed mistakes", "https://github.com/ze-software/ze/issues"} {
 			if !strings.Contains(paragraphs[2], want) {
 				t.Errorf("%s comparison notice lacks %q", source, want)

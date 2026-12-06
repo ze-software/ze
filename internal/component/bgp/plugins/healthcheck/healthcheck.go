@@ -262,17 +262,14 @@ func (m *probeManager) markReady() {
 // A probe MUST NOT dispatch before this returns true. applyConfig runs from
 // OnConfigure -- stage 2 of the 5-stage startup protocol -- so a probe goroutine
 // started there is live while stages 3, 4 and 5 are still on the wire. With
-// interval 1 and rise 1 a probe reaches UP and dispatches inside that window;
-// the dispatch frame then lands in the stream the engine is reading for the
-// stage-5 `ready` RPC, which fails startup outright:
-//
-//	dispatch failed ... error="rpc error: expected ready, got ze-plugin-engine:dispatch-command-args"
-//	plugin startup failed ... plugin=bgp-healthcheck stage=Ready
-//
-// after which every later dispatch gets "mux conn read error: EOF" and the
-// plugin is dead for the process lifetime. Only load makes the window wide
-// enough to hit, which is why it surfaced under internal/le/test/stressrepro/actions.go and
-// not in a quiet run. ai/rules/plugins.md states the rule this restores:
+// interval 1 and rise 1 a probe reaches UP and dispatches inside that window,
+// and the engine refuses a dispatch made before it accepted the plugin's
+// `ready` (dispatch-command-args is not configure-safe), so that announcement
+// is lost. Before the startup driver answered such calls, the dispatch frame
+// was read where the engine expected `ready` and failed startup outright. Only
+// load makes the window wide enough to hit, which is why it surfaced under
+// internal/le/test/stressrepro/actions.go and not in a quiet run.
+// ai/rules/plugins.md states the rule this restores:
 // a DispatchCommand aimed at another plugin's command (here bgp-watchdog's
 // "request bgp watchdog announce") belongs after the dispatcher command
 // registry is frozen, which is what OnAllPluginsReady signals.

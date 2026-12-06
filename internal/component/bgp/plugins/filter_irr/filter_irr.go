@@ -614,11 +614,17 @@ func judgeListed(in *sdk.FilterUpdateInput, judged *routeNLRI) *sdk.FilterUpdate
 //
 // keepWithdrawals answers an UPDATE that announces no prefix the filter
 // accepts, and reports false when it carries no withdrawal to keep. The
-// engine drops a rejected UPDATE whole, its withdrawals with it. A withdrawal
-// alone is accepted. Beside rejected announcements it is kept by removing
-// every rejected prefix: the engine drops those entries, removes an
+// filter judges announcements only, so it refuses no withdrawal: a withdrawal
+// alone is accepted, and beside rejected announcements the verdict is a modify
+// removing every rejected prefix. The engine drops those entries, removes an
 // MP_REACH_NLRI left empty, and sends the withdrawals on (policychain
-// applyPrefixIntent). Callers MUST have ruled out an accepted prefix first.
+// applyPrefixIntent). A reject would not lose the withdrawals: the engine
+// turns a rejected UPDATE into the withdrawal of every route it names, its
+// explicit withdrawals included (reactor enqueueFilteredIngress on import,
+// forwardUpdateCore on export). It would deny the whole UPDATE, which a
+// route-server client's Adj-RIB-In then retains whole as import-filtered,
+// where the modify denies the rejected announcements alone. Callers MUST have
+// ruled out an accepted prefix first.
 func keepWithdrawals(judged *routeNLRI) (*sdk.FilterUpdateOutput, bool) {
 	if !judged.withdraws {
 		return nil, false

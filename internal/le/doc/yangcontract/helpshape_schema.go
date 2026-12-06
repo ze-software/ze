@@ -100,8 +100,10 @@ func walkSchema(entry yang.Cursor, module string, path []string,
 	for _, cursor := range children {
 		child := cursor.Node()
 		// Operations with parameters are judged by collectRPCs.
-		switch {
-		case child.Kind == model.NodeRPC, child.Kind == model.NodeAction:
+		if child.Kind == model.NodeRPC {
+			continue
+		}
+		if child.Kind == model.NodeAction {
 			continue
 		}
 		// Choices and cases are schema structure. Completion walks through them

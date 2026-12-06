@@ -358,7 +358,7 @@ func writeFileAtomically(destPath string, writeFn func(io.Writer) error) (err er
 	if err := stage.Close(); err != nil {
 		return err
 	}
-	if err := os.Chmod(stagePath, archiveFileMode); err != nil {
+	if err := os.Chmod(stagePath, archiveFileMode); err != nil { //nolint:gosec // G302: a published release archive is world-readable by design
 		return err
 	}
 	if err := os.Rename(stagePath, destPath); err != nil {

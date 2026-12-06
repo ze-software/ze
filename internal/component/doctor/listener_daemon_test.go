@@ -33,7 +33,15 @@ func TestDoctorRunningDaemonDoesNotReportItsOccupiedListeners(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = wireguard.Close() })
-	wireguardPort := wireguard.LocalAddr().(*net.UDPAddr).Port
+	wireguardAddr, isUDP := wireguard.LocalAddr().(*net.UDPAddr)
+	if !isUDP {
+		t.Fatalf("wireguard listener address %v is not UDP", wireguard.LocalAddr())
+	}
+	wireguardPort := wireguardAddr.Port
+	sshAddr, isTCP := ssh.Addr().(*net.TCPAddr)
+	if !isTCP {
+		t.Fatalf("ssh listener address %v is not TCP", ssh.Addr())
+	}
 	configText := fmt.Sprintf(`
 environment {
     ssh {
@@ -48,7 +56,7 @@ interface {
         listen-port %d;
     }
 }
-`, ssh.Addr().(*net.TCPAddr).Port, wireguardPort)
+`, sshAddr.Port, wireguardPort)
 	store := storage.CreateMemory()
 	t.Cleanup(func() { _ = store.Close() })
 	if err := store.WriteFile(resolve.DefaultConfigName, []byte(configText), 0o600); err != nil {

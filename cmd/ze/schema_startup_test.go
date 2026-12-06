@@ -67,7 +67,7 @@ func TestStartWithoutExternalPluginsCompilesNothing(t *testing.T) {
 	t.Cleanup(func() {
 		if !waited {
 			_ = cmd.Process.Kill()
-			<-done
+			<-done //nolint:errcheck // the killed process exits with an error this cleanup expects
 		}
 	})
 

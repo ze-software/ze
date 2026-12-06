@@ -467,7 +467,7 @@ func localCommandRegistryFiles(root string) ([]string, error) {
 	}
 	files := []string{filepath.Join(root, "cmd", "ze", "main.go")}
 	for _, path := range candidates {
-		if localCommandRegistrySource(path) {
+		if LocalCommandRegistrySource(path) {
 			files = append(files, path)
 		}
 	}
@@ -490,7 +490,7 @@ func localCommandRegistryFiles(root string) ([]string, error) {
 		if info.IsDir() {
 			return nil
 		}
-		if !localCommandRegistrySource(path) {
+		if !LocalCommandRegistrySource(path) {
 			return nil
 		}
 		// Every registration source is read, because registration is where a
@@ -509,9 +509,12 @@ func localCommandRegistryFiles(root string) ([]string, error) {
 	return files, nil
 }
 
-// localCommandRegistrySource recognizes the owner's registration files at
+// LocalCommandRegistrySource recognizes the owner's registration files at
 // both discovery roots without counting tests or source backups as handlers.
-func localCommandRegistrySource(path string) bool {
+// It is the one declaration of which files register a local command: the
+// ui/le-docvalid-answers fixture snapshots exactly these files into the tree
+// it runs the command contract over, so it MUST NOT keep a list of its own.
+func LocalCommandRegistrySource(path string) bool {
 	name := filepath.Base(path)
 	if name == "register.go" {
 		return true

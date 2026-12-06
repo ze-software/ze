@@ -14,7 +14,7 @@ import (
 // VALIDATES: AC-7 prepares an isolated IRR firewall copy and acknowledges an exact rollback.
 // PREVENTS: preparing from the destination cache, publishing a separate firewall batch, or retaining rejected inputs.
 func TestFirewallIRRLiveRestoreRollsBackPreparedCopy(t *testing.T) {
-	const set = "AS-RESTORE"
+	const set = restoreTestSet
 	native, staged := newFakeConsumerState(), newFakeConsumerState()
 	before := netip.MustParsePrefix("192.0.2.0/24")
 	after := netip.MustParsePrefix("198.51.100.0/24")
@@ -26,21 +26,25 @@ func TestFirewallIRRLiveRestoreRollsBackPreparedCopy(t *testing.T) {
 	plug.reader.readAll()
 	require.NoError(t, plug.reader.pass(t.Context()))
 	priorApplies := backend.count()
-	assert.ElementsMatch(t, []netip.Prefix{before}, restoreTestIPv4(plug, set))
+	assert.ElementsMatch(t, []netip.Prefix{before}, restoreTestIPv4(plug))
 
 	require.NoError(t, plug.prepareRestore(t.Context(), "restore", cfg, staged))
-	assert.ElementsMatch(t, []netip.Prefix{before}, restoreTestIPv4(plug, set))
+	assert.ElementsMatch(t, []netip.Prefix{before}, restoreTestIPv4(plug))
 	require.NoError(t, plug.applyRestore(t.Context(), "restore"))
 	require.NoError(t, plug.commitRestore(t.Context(), "restore"))
-	assert.ElementsMatch(t, []netip.Prefix{after}, restoreTestIPv4(plug, set))
+	assert.ElementsMatch(t, []netip.Prefix{after}, restoreTestIPv4(plug))
 	assert.Equal(t, priorApplies, backend.count(), "only the complete central merge programs the firewall")
 	require.NoError(t, plug.rollbackRestore(t.Context(), "restore"))
-	assert.ElementsMatch(t, []netip.Prefix{before}, restoreTestIPv4(plug, set))
+	assert.ElementsMatch(t, []netip.Prefix{before}, restoreTestIPv4(plug))
 	require.NoError(t, plug.completeRestore(t.Context(), "restore", false))
 	assert.Equal(t, priorApplies, backend.count())
 }
 
-func restoreTestIPv4(plug *irrPlugin, name string) []netip.Prefix {
+// restoreTestSet is the IRR set the restore test prepares and rolls back.
+const restoreTestSet = "AS-RESTORE"
+
+// restoreTestIPv4 answers the IPv4 prefixes the plugin holds for restoreTestSet.
+func restoreTestIPv4(plug *irrPlugin) []netip.Prefix {
 	_, lists := plug.snapshot()
-	return lists[name].IPv4
+	return lists[restoreTestSet].IPv4
 }
