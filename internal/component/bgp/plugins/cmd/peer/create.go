@@ -345,6 +345,12 @@ func setGroupUpdates(tree map[string]any, value string) error {
 	return nil
 }
 
+// defaultDynamicPeerPrefixMax is the RFC 4486 prefix maximum assigned to each
+// address family created via `create bgp peer ... family <list>`, matching the
+// ExaBGP migration default so parsePeerFromTree accepts dynamic peers created
+// with explicit families.
+const defaultDynamicPeerPrefixMax = "10000"
+
 // setFamilies enables each named family in the session's OPEN.
 //
 // The value is comma separated because the dispatcher binds exactly ONE token
@@ -356,7 +362,10 @@ func setFamilies(tree map[string]any, value string) error {
 		if _, known := family.LookupFamily(name); !known {
 			return fmt.Errorf("no such address family: %q", name)
 		}
-		families[name] = "enable"
+		families[name] = map[string]any{
+			"mode":   "enable",
+			"prefix": map[string]any{"maximum": defaultDynamicPeerPrefixMax},
+		}
 	}
 	return nil
 }

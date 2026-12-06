@@ -534,6 +534,7 @@ func TestBespokeCheckerBranches(t *testing.T) {
 	t.Run(peerStopsReadingScenario, peerStopsReadingCheckerBranches)
 	t.Run(manualEORScenario, manualEORCheckerBranches)
 	t.Run(routeRefreshPrependScenario, routeRefreshPrependCheckerBranches)
+	t.Run(refreshRIBFromDisableScenario, refreshRIBFromDisableCheckerBranches)
 	t.Run(exportPolicyReloadScenario, exportPolicyReloadCheckerBranches)
 	t.Run(scenarioGRRetentionBIRD, grRetentionBIRDCheckerBranches)
 

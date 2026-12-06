@@ -40,9 +40,14 @@ type peerUpDelivery struct {
 // the answer once the notification has returned: the sync waits for one of the
 // two. Called once per session, by Peer.startEstablishedSession.
 func (s *Session) openPeerUpDelivery() *peerUpDelivery {
+	if existing := s.peerUpDelivery.Load(); existing != nil {
+		return existing
+	}
 	delivery := &peerUpDelivery{returned: make(chan struct{}), gateWaiter: make(chan struct{})}
-	s.peerUpDelivery.Store(delivery)
-	return delivery
+	if s.peerUpDelivery.CompareAndSwap(nil, delivery) {
+		return delivery
+	}
+	return s.peerUpDelivery.Load()
 }
 
 // finish records that the plugin notification has returned. Safe to call more

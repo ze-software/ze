@@ -80,8 +80,10 @@ func TestCreateBgpPeerReachesTheReactorFromTheCommandLine(t *testing.T) {
 	assert.Equal(t, "5", treeValue(t, tree, "timer", "connect-retry"))
 	assert.Equal(t, "false", treeValue(t, tree, "connection", "remote", "connect"))
 	assert.Equal(t, "true", treeValue(t, tree, "connection", "local", "accept"))
-	assert.Equal(t, "enable", treeValue(t, tree, "session", "family", "ipv4/unicast"))
-	assert.Equal(t, "enable", treeValue(t, tree, "session", "family", "ipv6/unicast"))
+	assert.Equal(t, "enable", treeValue(t, tree, "session", "family", "ipv4/unicast", "mode"))
+	assert.Equal(t, defaultDynamicPeerPrefixMax, treeValue(t, tree, "session", "family", "ipv4/unicast", "prefix", "maximum"))
+	assert.Equal(t, "enable", treeValue(t, tree, "session", "family", "ipv6/unicast", "mode"))
+	assert.Equal(t, defaultDynamicPeerPrefixMax, treeValue(t, tree, "session", "family", "ipv6/unicast", "prefix", "maximum"))
 	assert.Equal(t, "120", treeValue(t, tree, "session", "capability", "graceful-restart", "short-lived", "restart-time"))
 	assert.Equal(t, "false", treeValue(t, tree, "behavior", "group-updates"))
 

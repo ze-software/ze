@@ -396,6 +396,11 @@ func (p *Peer) runOnce() (runErr error) {
 			// Before Established is published, so the first owed key has a worker.
 			session.startRecovery(p)
 			p.cycleReachedEstablished.Store(true)
+			// Open the peer-up delivery latch before enterEstablished publishes
+			// PeerStateEstablished so any origin offer racing right after
+			// Established waits for the deciding process's UP acknowledgement
+			// (peer_up_delivery.go, AC-12).
+			peerUp := session.openPeerUpDelivery()
 			// RFC 8212 Section 3: establishment joins the import swap's
 			// admission boundary before the first UPDATE is read.
 			p.enterEstablished(session)
@@ -413,6 +418,7 @@ func (p *Peer) runOnce() (runErr error) {
 			}
 			if p.reactor != nil {
 				if err := session.captureSourceReceipt(p, &sourceReceipts); err != nil {
+					peerUp.finish()
 					reportSourceReceiptAdmissionFailure(p, err)
 					session.setCloseReason(err)
 					session.closeConn()
