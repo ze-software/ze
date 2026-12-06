@@ -80,11 +80,30 @@ func findCachedRuntimeModulesBuiltin(repoRoot string) (string, bool) {
 	tree, err := appliance.CachedRuntimeKernelTree(repoRoot, arch, func(a string) string {
 		return "./le build host-driver && " + kernelbuilder.HostDriver + " appliance kernel --arch " + a
 	})
+	if err == nil {
+		cachePattern := filepath.Join(tree, "lib", "modules", "*", "modules.builtin")
+		if path, ok := firstZeModulesBuiltin(cachePattern); ok {
+			return path, true
+		}
+	}
+
+	return runningZeHostModulesBuiltin()
+}
+
+func runningZeHostModulesBuiltin() (string, bool) {
+	releaseBytes, err := os.ReadFile("/proc/sys/kernel/osrelease")
 	if err != nil {
 		return "", false
 	}
-	cachePattern := filepath.Join(tree, "lib", "modules", "*", "modules.builtin")
-	return firstZeModulesBuiltin(cachePattern)
+	release := strings.TrimSpace(string(releaseBytes))
+	if !kernelrelease.IsZe(release) {
+		return "", false
+	}
+	candidate := "/lib/modules/" + release + "/modules.builtin"
+	if _, err := os.Stat(candidate); err != nil {
+		return "", false
+	}
+	return candidate, true
 }
 
 func firstZeModulesBuiltin(pattern string) (string, bool) {
